@@ -345,14 +345,24 @@ class LegacyDeviceProfileBackfillTests(PostgresTestCase):
         self.assertEqual(self.when, envelope["updated_at"])
         self.assertEqual("source_row_updated", envelope["provenance"]["time_basis"])
 
+    def test_unsupported_python_tls_profile_is_preserved_but_not_selected(self):
+        from core.accounts.password_setup.reset import _select_reset_identity
+
+        self.plan()
+        self.apply()
+        saved = device_profiles.load_profile(self.account_id, self.email)
+        self.assertEqual("chrome149", saved["browser_profile"]["impersonate"])
+        self.assertIsNone(_select_reset_identity(saved, {}))
+
     def test_migrated_profile_is_selected_and_consumed_by_real_session_without_network(self):
         from core.accounts.password_setup.reset import _select_reset_identity
         from core.auth.protocol.session import BrowserSession
 
-        self.change_data(extra_json={"device_id": "legacy-device", "browser_profile": {
-            **self.profile, "device_os": "Windows", "browser_os": "Windows",
+        profile = {
+            **self.profile, "impersonate": "chrome146", "device_os": "Windows", "browser_os": "Windows",
             "webgl_vendor": "fixture-vendor", "webgl_renderer": "fixture-renderer",
-        }})
+        }
+        self.change_data(extra_json={"device_id": "legacy-device", "browser_profile": profile})
         self.plan()
         self.apply()
         saved = device_profiles.load_profile(self.account_id, self.email)

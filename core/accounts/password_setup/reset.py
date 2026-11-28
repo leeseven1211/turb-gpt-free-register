@@ -131,6 +131,22 @@ def _has_login_cookies(payload: dict) -> bool:
     )
 
 
+def _protocol_impersonate_supported(value: str) -> bool:
+    """当前 Python 协议传输能否真正构造该 TLS 档位。
+
+    设备表可能保存 Rust 内核的 chrome149/152 画像；把这类画像原样交给
+    curl_cffi 会在第一条请求时才报 ImpersonateError。这里只做支持性判断，
+    不修改画像值，也不把不支持的档位降级成另一个版本。
+    """
+    try:
+        from curl_cffi.requests import BrowserType
+
+        return value in {item.value for item in BrowserType}
+    except Exception:
+        # 探测失败不阻断流程；真实构造仍会给出明确错误。
+        return True
+
+
 def _select_reset_identity(remembered: dict, cached: dict) -> dict | None:
     """整份选择同源的可用设备资料；缺失历史画像时沿用普通认证。"""
     required_fields = (
@@ -174,10 +190,16 @@ def _select_reset_identity(remembered: dict, cached: dict) -> dict | None:
                 continue
         except (TypeError, ValueError, OverflowError):
             continue
+        impersonate = str(profile.get("impersonate") or device.get("impersonate") or "").strip()
+        if impersonate and not _protocol_impersonate_supported(impersonate):
+            logger.info(
+                "[改密] 跳过当前传输不支持的设备 TLS 档位：%s",
+                impersonate,
+            )
+            continue
         identity = {"device_id": device_id, "browser_profile": dict(profile)}
-        impersonate = profile.get("impersonate") or device.get("impersonate")
         if impersonate:
-            identity["chrome_identity"] = {"impersonate": str(impersonate)}
+            identity["chrome_identity"] = {"impersonate": impersonate}
         return identity
     return None
 
