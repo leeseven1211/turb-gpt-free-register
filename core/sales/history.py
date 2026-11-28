@@ -1,11 +1,15 @@
 """店铺历史库存和订单同步。"""
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from datetime import datetime, timezone
 
 from . import jobs, matching, service, store
 from .errors import SalesError
+
+
+logger = logging.getLogger(__name__)
 
 
 def _read_sources(emails):
@@ -20,14 +24,16 @@ def _read_sources(emails):
     for source in sources:
         try:
             client = service.account_source(source)
-        except SalesError:
+        except SalesError as error:
+            logger.warning("销售来源初始化失败，source_id=%s error_code=%s", source["id"], error.code)
             unavailable.update(emails)
             continue
         for group in jobs.chunks(sorted(emails)):
             jobs.checkpoint()
             try:
                 accounts = client.find_accounts(group)
-            except SalesError:
+            except SalesError as error:
+                logger.warning("销售来源账号查询失败，source_id=%s error_code=%s", source["id"], error.code)
                 unavailable.update(group)
                 continue
             for account in accounts:

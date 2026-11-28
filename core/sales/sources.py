@@ -258,38 +258,55 @@ class AccountSource:
         ))
         if self.kind == "local":
             from core import db
+            from core.storage import admin_repository
 
             candidates = []
             for email in normalized:
-                offset = 0
                 page_size = 500
+                page_number = 1
+                total = None
                 while True:
-                    page = db.list_accounts_page(
-                        limit=page_size,
-                        offset=offset,
+                    page = admin_repository.list_accounts(
+                        admin_repository.PageRequest(
+                            page=page_number,
+                            page_size=page_size,
+                        ),
                         archived="all",
-                        q=email,
+                        q=f"邮箱:{json.dumps(email, ensure_ascii=False)}",
+                        include_facets=False,
                     )
                     if not isinstance(page, dict) or not isinstance(page.get("items"), list):
                         raise SalesError("source_response_invalid", "本地账号分页响应无效")
                     rows = page["items"]
-                    candidates.extend(
-                        row for row in rows
-                        if _normalize_email(row.get("email")) == email
-                    )
                     try:
-                        total = int(page.get("total", len(rows)))
+                        current_total = int(page.get("total", len(rows)))
                     except (TypeError, ValueError):
                         raise SalesError("source_response_invalid", "本地账号分页 total 无效")
-                    offset += len(rows)
-                    if offset >= total:
+                    if total is None:
+                        total = current_total
+                    elif total != current_total:
+                        raise SalesError("source_response_invalid", "本地账号分页 total 发生变化")
+                    candidates.extend(
+                        row for row in rows
+                        if isinstance(row, dict)
+                        and _normalize_email(row.get("email")) == email
+                    )
+                    page_offset = (page_number - 1) * page_size
+                    if page_offset + len(rows) >= total:
                         break
                     if not rows:
                         raise SalesError("source_response_incomplete", "本地账号分页在 total 前结束")
-            return [
-                self._public_account(row, _delivery_line(row))
-                for row in candidates
-            ]
+                    page_number += 1
+            result = []
+            for row in candidates:
+                try:
+                    account_id = int(row["id"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                material = db.get_account(account_id)
+                if material:
+                    result.append(self._public_account(material, _delivery_line(material)))
+            return result
 
         candidates = []
         for email in normalized:

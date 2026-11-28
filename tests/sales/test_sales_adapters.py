@@ -342,11 +342,10 @@ class SalesAdaptersTest(unittest.TestCase):
         ]
         with patch("core.db.get_account", side_effect=lambda account_id: next(
             (row for row in accounts if row["id"] == account_id), None
-        )), patch("core.storage.db_legacy._load_accounts", return_value=accounts), \
-                patch(
-                    "core.storage.db_legacy._decorate_account",
-                    side_effect=lambda row: dict(row),
-                ):
+        )), patch(
+            "core.storage.admin_repository.list_accounts",
+            return_value={"items": list(reversed(accounts)), "total": len(accounts)},
+        ):
             source = AccountSource({"id": "local", "kind": "local"})
             self.assertEqual(
                 [{
@@ -395,11 +394,21 @@ class SalesAdaptersTest(unittest.TestCase):
             },
         ])
 
-        with patch("core.storage.db_legacy._load_accounts", return_value=rows), \
-                patch(
-                    "core.storage.db_legacy._decorate_account",
-                    side_effect=lambda row: dict(row),
-                ):
+        ordered = list(reversed(rows))
+
+        def list_accounts(request, **kwargs):
+            offset = (request.page - 1) * request.page_size
+            return {
+                "items": ordered[offset:offset + request.page_size],
+                "total": len(ordered),
+            }
+
+        with patch("core.db.get_account", side_effect=lambda account_id: next(
+            (row for row in rows if row["id"] == account_id), None
+        )), patch(
+            "core.storage.admin_repository.list_accounts",
+            side_effect=list_accounts,
+        ):
             result = AccountSource({"id": "local", "kind": "local"}).find_accounts([target])
         self.assertEqual([5002, 5001], [row["id"] for row in result])
         self.assertEqual([False, True], [row["archived"] for row in result])
