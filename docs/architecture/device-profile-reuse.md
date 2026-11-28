@@ -271,7 +271,7 @@ HTTP 和 VM 分别记录。高熵真值与请求头发送状态至少区分“�
 - native 设备事实使用运行时 `device_id`、原始 fingerprint、实际 emulation、kernel build、HTTP/VM 观测作为一个来源载荷；禁止把不同来源的 device ID 和 raw fingerprint 拼接。
 - HTTP 只记录显式传给 native client 的设备相关请求头及其发送状态，native 默认头仍为未观测；不能把显式构造对象称为 wire 已验证。
 - Rust 的 `oai-did` 只在严格设备上下文中校验，并拒绝缺失、冲突、重复或错误域的值；它不构成完整设备或 TLS 等价证明。
-- 最新 coverage（as of `2026-11-28T08:14:46.373121Z`，上海 `16:14:46`）记录总账号 `7,798`（含归档），registration `2` 行 / `2` 个账号、missing registration `7,796`；operation `4,602` 行 / `4,599` 个账号（`legacy_import=4,597` 行 / `4,597` 个账号，`password_reset=5` 行 / `2` 个账号），总 snapshot `4,604` 行且全部可读，raw 可用账号 `4,599`，10 项交叉检查全为 true。证据为 `latest-coverage-final-post539900-20261128T081436Z-b2a8efd8-kind-breakdown.json` 及同前缀 dry-run 文件；旧 postdeploy 统计仅作历史记录，不能把历史回填升级为真实注册采集。
+- 2026-11-28 上海 `16:14:46` 的历史覆盖率记录总账号 `7,798`（含归档），registration `2` 行 / `2` 个账号、missing registration `7,796`。operation `4,602` 行 / `4,599` 个账号（`legacy_import=4,597` 行 / `4,597` 个账号，`password_reset=5` 行 / `2` 个账号）。总 snapshot `4,604` 行且全部可读，raw 可用账号 `4,599`，10 项交叉检查全为 true。证据为 `latest-coverage-final-post539900-20261128T081436Z-b2a8efd8-kind-breakdown.json` 及同前缀 dry-run 文件。
 - 2026-11-28 上海 `15:18:49` 的历史检查中，`#4598/#4599` source eligibility 均通过：Python 9 项源码与 installed wreq 完整 manifest 相等，Rust 33 项源码 build fingerprint 相等，generator 均相等；source HTTP 仅为 observed、VM 为 eligible=true，`source_http_match`、`source_vm_match`、`full_tls` 均为 false。`source_bound` 不等于 strict full；Rust `timezone_iana` 仍 unobserved，Python HTTP native defaults 未观测。证据为 `latest-source-eligibility-20261128T071852Z-c6523c67.json`。发布新 Rust 构建后，旧 `#4599` 的构建指纹与当前构建不匹配。
 - 2026-11-28 上海 `16:46:02` 的本地资源清单记录，`outlook`、`generic_api`、`cloudflare_domain`、`icloud_hide`、`email_butler` 五个本地池的 `eligible_for_new_registration` 均为 `0`。该库存记录的范围限于当时的本地资格检查。证据为 `logs/run/diagnostics/device-profiles-p3-20261128/recent-registration-source-inventory-frozen-20261128T090526Z-3a842dd7.json`。
 - Rust 任务 `536321` / Run `539830` 已进入 native 注册并经历两轮等码，最终分类为 `sentinel_rs_otp_timeout`；第二轮 resend 未核对 HTTP 状态。账号 `#8717` 的 registration snapshot `#4599` 已入库，emulation 为 Chrome146，manifest 为 `sha1:3726df081af3617f04fc507cc987c72431f19357`，snapshot digest 为 `0ba64625ef6e200ecb990a2e836fc132835f7b8233e25ef09057ef522aa731a6`。这证明真实采集入库，不证明邮箱验证或完整注册成功。
@@ -354,6 +354,8 @@ Rust 改密后续复用现有认证能力，但提升 `read_session/authenticate
 ### 8.2 后续阶段的验收要求
 
 P2 检查原始值可还原、快照不会被后续操作覆盖、来源与构建可追溯、HTTP 发送状态与 VM 事实区分，以及采集失败不改变注册行为。P3 分层检查配置、HTTP、VM、传输与真实操作，并保留不支持及证据缺失的具体结果。
+
+当前构建已保存两个新样本的注册快照。Python `#4605` 和 Rust `#4606` 均保留实际采集与来源绑定，快照的 `observation_status` 为 `partial`。两个样本的注册均停在邮箱验证码阶段。[当前构建的严格改密验收进展](../reports/2026-11-28-current-build-password-reset-acceptance.md)
 
 本地运行版本已从诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd` 更新到 `24491ba74b952f9d70f8951ac355f18401fe825c`。发码响应判定、实际重置页落点和 Rust 隐式重发的修复已通过受控回归并完成本地发布。完整 TLS/SDK challenge、Python/Rust 真实严格改密、新密码认证、凭据写回、业务接口核验和冷却样本仍待验收。Oracle 未部署、代码未推送远端。涉及任何注册驱动执行行为的变化，先说明根因、位置、行为与影响并取得明确确认。[发码判定修复报告](../reports/2026-11-28-password-reset-send-contract-fix.md)
 
