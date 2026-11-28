@@ -1,6 +1,6 @@
 # 真实设备采集、严格重放与 Rust 改密实施计划
 
-> 状态：代码、本地部署和技术数据阶段已完成并有受控证据；本地 main/deployed 诊断修订为 `1068bad533bf2223a7d8c26051ebbd166ccb95bd`。Python 重跑 `18970` 已终态为 `email_otp_no_mail`，Rust native 采集任务 `18971` 已以 OTP 超时结束，Rust strict 改密仍为 OTP 超时且未提交变更。Python strict retry `539897` 在 preflight 以原生 wreq `TimeoutError` 终态且未派发密码；`539900` 已通过预检，现有解析路径将 reset OTP 发码响应判为接受，但历史原始响应未保留、业务发码未确认，随后在 `wait_otp` 阶段以 `butler_transport_timeout` / `password_reset_otp_mailbox_unavailable` 标签失败，未提交 mutation/action，未进入最终密码提交或新密码认证。底层根因待定，P3 完整真实闭环未通过。本计划覆盖完整 P2/P3，不以离线证据代替真实业务验收。
+> 状态：代码、本地部署和技术证据已推进至 `24491ba74b952f9d70f8951ac355f18401fe825c`，运行态与新 Rust artifact 均已核验，回归为 Python `126 passed/271 subtests`、Rust `144 passed`。已修明确负 200、重置页落点与 Rust 隐式重发。当前新构建不匹配旧注册快照 `#4599`，须使用新真实注册快照完成 Python/Rust 严格改密、新密码登录、凭据写回和业务核验；完整目标仍 active。历史 `539900/539858` 的原始响应缺失，不升级为业务发码已证。
 > 执行方式：使用 superpowers:writing-plans 与 superpowers:subagent-driven-development，独立工作区并行实现，按接口整合、定向回归、独立审查后本地发布。
 
 **目标：** 注册时采对设备事实、独立持久化原始快照，后续由来源内核重放并完成协议或 Rust 改密，提供配置、HTTP、VM、传输与真实任务证据。
@@ -9,7 +9,7 @@
 
 **技术栈：** Python 3.12、PostgreSQL、Python wreq 0.13、项目固定 Rust wreq/wreq-util、既有 QuickJS/Node 与 Rust VM、受管账号任务。
 
-**依据：** [设备画像复用与协议改密方案](../../architecture/device-profile-reuse.md) 第 5–8 节。该文已更新为当前实现和证据状态，真实业务与发布结论仍需单独补证。
+本计划依据《设备画像复用与协议改密方案》第 5–8 节。实现与本地发布已有记录，真实业务验收仍需补证。[设备画像复用与协议改密方案](../../architecture/device-profile-reuse.md)
 
 ## 全局约束
 
@@ -92,8 +92,8 @@ list_snapshot_metadata(account_id, email) -> list[dict]
 - [x] 历史 latest/JSON 资料仅按真实来源导入为历史操作证据，版本和发送事实未知即标未知。
 - [x] 已完成一次历史资料应用：4,597 个账号写入 `legacy_import` 操作证据，3,199 个账号因没有可用 legacy profile 保持无操作快照，不伪造注册快照。
 - [x] 最新 coverage（as of `2026-11-28T08:14:46.373121Z`，上海 `16:14:46`）显示总账号 `7,798`（含归档），registration `2` 行 / `2` 个账号、missing registration `7,796`；operation `4,602` 行 / `4,599` 个账号（`legacy_import=4,597` 行 / `4,597` 个账号，`password_reset=5` 行 / `2` 个账号），总 snapshot `4,604` 行且全部可读，raw 可用账号 `4,599`，10 项交叉检查全为 true。证据为 `latest-coverage-final-post539900-20261128T081436Z-b2a8efd8-kind-breakdown.json` 及同前缀 dry-run 文件，明确区分行数、账号数、历史回填和真实注册采集。
-- [x] `#4598/#4599` source eligibility 均通过：Python 9 项源码与 installed wreq 完整 manifest 相等，Rust 33 项源码 build fingerprint 相等，generator 均相等；source HTTP 仅为 observed、VM 为 eligible=true，`source_http_match`、`source_vm_match`、`full_tls` 均为 false。`source_bound` 不等于 strict full；Rust `timezone_iana` 仍 unobserved，Python HTTP native defaults 未观测。证据为 `latest-source-eligibility-20261128T071852Z-c6523c67.json`。
-- [x] 最新本地 registration source inventory 为 `logs/run/diagnostics/device-profiles-p3-20261128/recent-registration-source-inventory-frozen-20261128T090526Z-3a842dd7.json`（inventory as of `2026-11-28T08:46:02Z`）；`outlook`、`generic_api`、`cloudflare_domain`、`icloud_hide`、`email_butler` 五个本地池的 `eligible_for_new_registration` 均为 `0`。该库存结果只支持当前本地资格与来源未知边界，不能推导上游资源可用性或历史任务根因。
+- [x] 核对早期构建的 `#4598/#4599` source eligibility。Python 9 项源码与 installed wreq 完整 manifest 相等，Rust 33 项源码 build fingerprint 相等，generator 均相等。source HTTP 仅为 observed、VM 为 eligible=true，`source_http_match`、`source_vm_match`、`full_tls` 均为 false。`source_bound` 只证明绑定了来源。Rust `timezone_iana` 仍 unobserved，Python HTTP native defaults 未观测。证据为 `latest-source-eligibility-20261128T071852Z-c6523c67.json`，本地更新后 Rust 需使用当前构建采集的新快照。
+- [x] 核对 2026-11-28 上海 `16:46:02` 的本地资源清单。`outlook`、`generic_api`、`cloudflare_domain`、`icloud_hide`、`email_butler` 五个本地池的 `eligible_for_new_registration` 均为 `0`。该库存记录的范围限于当时的本地资格检查。证据为 `logs/run/diagnostics/device-profiles-p3-20261128/recent-registration-source-inventory-frozen-20261128T090526Z-3a842dd7.json`。
 - [x] 缺注册快照任务 `536318` / Run `539828` 返回 `registration_snapshot_missing`，strict unavailable，未提交 mutation/action，远端回执为 `not_submitted`，未发码或重置。
 - [x] `#8716/#8717` 终态后的 API readback 显示密码、AT 和原 registration digest 均未变化；两账号均无 AT 与新密码认证闭环，不能将只读回读写成改密成功。
 - [x] 提供账号级覆盖率、缺失字段与具体原因的脱敏技术报告，不能把回填称为真实注册采集。
@@ -106,21 +106,22 @@ list_snapshot_metadata(account_id, email) -> list[dict]
 - [x] 动态 random/GREASE/keyshare 等与稳定项分别比较，不宣称整个 TLS 会话逐字节等价。
 - [x] Python/Rust 新采集快照可读回，刷新、改密及回填不覆盖注册原文。
 - [x] 完成 OTP 浏览器与收件调查：`#8716` 自然 signup 的发码、物理收件、pipeline 入库和签名/收件绑定已证实；`#8717` 自然发码请求返回 200，先观察约 302 秒，再扩展观察至上海 `18:00:13`（累计约 11 分 33 秒），均没有目标收件、raw cache、v2 或 code event；两个样本仍是 `passwordless_signup`，冻结注册证据均记录 `password_create_http_status=200` 的密码创建请求接受里程碑，但均未完成 email OTP 验证、完整 signup 和完整 session/AT，该 200 不等于完整账号可用。详见 [OTP 调查报告](../../reports/2026-11-28-password-reset-otp-investigation.md)。
-- [ ] 对 Python 与 Rust 分别执行真实改密、新密码认证、完整凭据写回和业务核验，记录全部结果与冷却；当前 Rust `536445/539858` 已为 `password_reset_otp_timeout` 且无变更提交，Python `539900` 的现有解析路径判接受但历史原始响应和业务发码未确认，随后在 `wait_otp` 阶段失败且无变更提交，wait_otp 失败根因待定，未到最终密码提交或新密码认证。
+- [ ] 对 Python 与 Rust 分别执行真实改密、新密码认证、完整凭据写回和业务核验，记录全部结果与冷却。历史 Rust `536445/539858` 终态为 `password_reset_otp_timeout`，无变更提交。历史 Python `539900` 的当时解析路径判接受，原始响应和业务发码未确认，随后在 `wait_otp` 阶段失败且无变更提交。该失败根因待定，任务未进入最终密码提交或新密码认证。
 - [ ] 验证完成后同任务只读重跑、缺失快照、错误来源/档位及失效执行反例。
 
 ## 任务 8：审查、本地部署与交付
 
-- [x] 完成本轮差异的独立审查，控制器定向回归为 `167 passed`、`342 subtests`，另有 `27` 个非相关 WebUI 测试未选；独立审查无阻断。Roxy 既有 fixture 缺 P3 checkpoint lookup mock 的 RED 已在 `cc280acd` 上复现，仅修 fixture 隔离后转绿；public 与 DB nested whitelist 的 3 个阴性反例 RED/GREEN 均通过。
+- [x] 完成早期 P3 集成差异的独立审查，控制器定向回归为 `167 passed`、`342 subtests`，另有 `27` 个非相关 WebUI 测试未选。独立审查无阻断。Roxy 既有 fixture 缺 P3 checkpoint lookup mock 的 RED 已在 `cc280acd` 上复现，仅修 fixture 隔离后转绿。public 与 DB nested whitelist 的 3 个阴性反例 RED/GREEN 均通过。
 - [x] 按影响完成数据库备份。
 - [x] 已检查空间，上海 `16:02:47` 可用约 `39.758 GiB`。
 - [x] 按真实启动配置 probe 两角色 effective `SENTINEL_PROTOCOL=true`；未写入 `.env`，数据库 revision `122` 无同名键。
 - [x] 审查后通过统一部署入口本地发布诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd`，release 为 `20261128-155844-456749-1068bad5`，receipt 为 `logs/run/deploy/local/20261128-155844-456749/deployment.json`，Rust pinned SHA256 仍为 `7bbc1794db6a44499299739c0f89d671005f02393558d8b3d14ef8a093cefd56`。
-- [x] 核对最新发布 web/worker PID `15115/15050`、8000 仅由 Web 监听、运行 release 和 `/healthz`、`/readyz`、`/login` 健康检查；运行态核验上海 `16:02:47` 通过，2,389 个 release 文件及锁完整，磁盘可用约 `39.758 GiB`，证据为 `runtime-checks-20261128T080247706204Z.json`。
-- [ ] 补齐完整受管 API 真实验收；先完成自然 signup 和可用性验收，再修正 send-otp 响应判定/诊断和阶段选择；Python retry `539900` 停在 `wait_otp` 阶段，历史业务发码未确认，P3 完整真实闭环仍未完成。
+- [x] 核对 `1068bad5` 历史发布的 Web/Worker PID `15115/15050`、8000 仅由 Web 监听、运行 release 和 `/healthz`、`/readyz`、`/login` 健康检查。运行态核验上海 `16:02:47` 通过，2,389 个 release 文件及锁完整，磁盘可用约 `39.758 GiB`，证据为 `runtime-checks-20261128T080247706204Z.json`。
+- [x] 已修复 send-otp 回执判定、可信重置页落点和 Rust 隐式重发。`24491ba7` 已在本地发布，Web/Worker 为 `70338/70306`，Rust SHA256 为 `b250d61d2ced19dc018d7e7f98fdc346fdf2b5cd6c97ebf6a429782c13dcdc89`。直接相关 Python `126 passed/271 subtests`，Rust 完整离线 `144 passed`。[发码判定修复报告](../../reports/2026-11-28-password-reset-send-contract-fix.md)
+- [ ] 补齐受管 API 的真实业务验收。先用当前内核取得完成自然注册、已确认可用的同源样本，再分内核验证严格改密、新密码认证、凭据写回和业务接口。历史 Python Run `539900` 停在 `wait_otp`，当时的业务发码未确认，未进入最终密码提交。
 - [x] 统一 deploy 已等待 `18970` 原 OTP 窗口结束并排空后重启，补录最终 PID、监听端口和运行态；最终业务验收仍未完成。
 - [x] 部署后任务终态已补录：`18969` 历史上分类为 `sentinel_rs_email_source_unsupported` 且 native 未启动，`18970` 终态为 `email_otp_no_mail`；Rust native 证据以 `18971` / `536321` / `539830` 为准。两角色 effective probe 为启用只证明配置解析，不能写成 native 或业务执行成功。
-- [x] 诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd` 已在本地 main 并部署；改密发码 `RequestError` 保留 `0600` 私有原文/栈，public 仅保留有限固定字段 `AUTH-PWD-RESET-012` / `failure_stage=email_otp`。native/upstream 和设备 manifest 不变；本轮无远端推送和 Oracle 部署。
+- [x] 早期诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd` 已在本地 main 并部署。改密发码 `RequestError` 保留 `0600` 私有原文/栈，public 仅保留有限固定字段 `AUTH-PWD-RESET-012` / `failure_stage=email_otp`。当次 native、upstream 和设备 manifest 均未变化。本轮无远端推送和 Oracle 部署。
 
 ## 完成判断
 

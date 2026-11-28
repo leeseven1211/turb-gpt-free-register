@@ -2,7 +2,9 @@
 
 日期：2026-11-28
 
-状态：代码与本机受控证据已整理，本地 main 已包含并部署诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd`，Rust 二进制 SHA256 仍为 `7bbc1794db6a44499299739c0f89d671005f02393558d8b3d14ef8a093cefd56`。真实账号业务验收仍未完成；本文只记录有证据的任务、快照、导入和运行态结果。
+状态：代码与本机受控证据已整理，本地 main 已包含并部署 `24491ba74b952f9d70f8951ac355f18401fe825c`，Rust SHA256 为 `b250d61d2ced19dc018d7e7f98fdc346fdf2b5cd6c97ebf6a429782c13dcdc89`。真实账号严格改密及新密码登录业务验收仍未完成。下文早期提交、运行态及测试数字均为有时间边界的历史证据。
+
+最新发布增量见[发码判定修复报告](2026-11-28-password-reset-send-contract-fix.md)：Python 直接范围 `126 passed/271 subtests`、Rust 完整离线 `144 passed`，Web/Worker `70338/70306`，新 release 和 pinned native 均完成运行态核验。当前 Rust 构建指纹为 `sha1:3def06cde31646e3b96ebe22ba19024efd193ae9`，与旧 `#4599` 不匹配；历史来源 eligibility 不能当作新构建兼容证明。
 
 ## 交付范围
 
@@ -13,11 +15,11 @@
 - Rust JSONL/sidecar → Python bridge → PostgreSQL 的设备快照链路。真实 native probe 的结果可经 bridge 读回并保存，再从 PostgreSQL 读回原始设备字段、VM、HTTP 观测、构建信息、时间、device ID 和 emulation。
 - Python 原注册内核的严格重放适配，以及 Rust 同源设备、VM、HTTP、Sentinel 和改密 bridge/reset 的受管接口。
 - 改密入口的 `auto`、`strict`、`compatible` 路由，单账号 durable data 固化 `replay_mode`；严格路径绑定注册来源、原内核、构建、设备 ID、原始 fingerprint 和账号/邮箱来源。
-- 部署工具的 native artifact 校验与本地重启保护；本地已发布小修版本 `cc280acd0c85dd47b1c4786bf0694cecaca8d6fb` 及对应 Rust 二进制，诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd` 已在本地 main 并部署。该发布不代表真实业务验收完成，也不代表已部署 Oracle。
+- 部署工具的 native artifact 校验与本地重启保护已落实。早期本地发布包括小修版本 `cc280acd0c85dd47b1c4786bf0694cecaca8d6fb` 及其 Rust 二进制、后续诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd`。真实业务验收仍待完成，Oracle 未部署。
 
 ## 证据
 
-Rust 完整离线套件 136 项通过；Python、隔离 PostgreSQL 和本机协议链路另行验证，覆盖快照契约、来源绑定、严格重放条件、Rust bridge/reset、设备 Cookie、失败回收、入口路由和普通路径隔离。相关工作区审查记录位于：
+早期 Rust 完整离线套件 136 项通过。同期 Python、隔离 PostgreSQL 和本机协议链路另行验证，覆盖快照契约、来源绑定、严格重放条件、Rust bridge/reset、设备 Cookie、失败回收、入口路由和普通路径隔离。相关工作区审查记录位于以下文件。
 
 - `.superpowers/sdd/2026-11-28-device-profiles-p3/capture-report.md`
 - `.superpowers/sdd/2026-11-28-device-profiles-p3/python-replay-report.md`
@@ -36,11 +38,12 @@ Rust 完整离线套件 136 项通过；Python、隔离 PostgreSQL 和本机协�
 - 集成回归先发现并修复检查点只读探针行字段和普通 Roxy 隔离问题；冻结后的改密来源、P1 恢复、凭据仓储、受管入口和持久回执五组复验为 88 tests、5 subtests 通过。
 - 冻结版本的补充回归为 197 项离线测试、337 个 subtests、49 项真实隔离 PostgreSQL 测试（2 个 subtests）和 47 项本地 main 合并 smoke 测试；这些是代码、存储和合并后的受控证据，不是远端业务成功。
 - 本地发布记录：诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd` 已在本地 main 并部署，使用上述未变更的 Rust 二进制；receipt 为 `logs/run/deploy/local/20261128-155844-456749/deployment.json`，release 为 `20261128-155844-456749-1068bad5`，数据库备份已完成，历史资料导入已完成 4,597 条 `legacy_import` 操作证据写入，未伪造注册快照。
-- 最新发布回执记录 web PID `15115`、worker PID `15050`，8000 仅由 Web 监听，运行 release 与版本一致，`/healthz`、`/readyz`、`/login` 均通过，native pinned SHA 未变。运行态核验（上海 `2026-11-28 16:02:47`）记录 2,389 个 release 文件及锁完整，磁盘可用约 `39.758 GiB`，证据为 `runtime-checks-20261128T080247706204Z.json`。
+- `1068bad5` 的历史发布回执记录 Web PID `15115`、Worker PID `15050`，8000 仅由 Web 监听，运行 release 与版本一致，`/healthz`、`/readyz`、`/login` 均通过，当时的 native pinned SHA 保持不变。运行态核验（上海 `2026-11-28 16:02:47`）记录 2,389 个 release 文件及锁完整，磁盘可用约 `39.758 GiB`，证据为 `runtime-checks-20261128T080247706204Z.json`。
 - 最新 coverage（as of `2026-11-28T08:14:46.373121Z`，上海 `16:14:46`）记录总账号 `7,798`（含归档），registration `2` 行 / `2` 个账号、missing registration `7,796`；operation `4,602` 行 / `4,599` 个账号（`legacy_import=4,597` 行 / `4,597` 个账号，`password_reset=5` 行 / `2` 个账号），总 snapshot `4,604` 行且全部可读，raw 可用账号 `4,599`，10 项交叉检查全为 true。证据为 `latest-coverage-final-post539900-20261128T081436Z-b2a8efd8-kind-breakdown.json` 及同前缀 dry-run 文件。旧 postdeploy 统计仅作历史记录，不能替代当前 coverage，也不能把历史回填升级为真实注册采集。
-- `#4598/#4599` source eligibility 均通过：Python 9 项源码与 installed wreq 完整 manifest 相等，Rust 33 项源码 build fingerprint 相等，generator 均相等；source HTTP 仅为 observed、VM 为 eligible=true，`source_http_match`、`source_vm_match`、`full_tls` 均为 false。`source_bound` 不等于 strict full；Rust `timezone_iana` 仍 unobserved，Python HTTP native defaults 未观测。证据为 `latest-source-eligibility-20261128T071852Z-c6523c67.json`。
-- 最新本地 registration source inventory 为 `recent-registration-source-inventory-frozen-20261128T090526Z-3a842dd7.json`（inventory as of `2026-11-28T08:46:02Z`）；`outlook`、`generic_api`、`cloudflare_domain`、`icloud_hide`、`email_butler` 五个本地池的 `eligible_for_new_registration` 均为 `0`。该库存结果只支持当前本地资格与来源未知边界，不能推导上游资源可用性或历史任务根因。
-- 控制器最终定向回归为 `167 passed`、`342 subtests`，另有 `27` 个非相关 WebUI 测试未选；独立审查无阻断。Roxy 既有 fixture 缺 P3 checkpoint lookup mock 的 RED 已在 `cc280acd` 上复现，仅修 fixture 隔离后转绿；public 与 DB nested whitelist 的 3 个阴性反例 RED/GREEN 均通过。与历史分组回归有重叠，不合并为误导性总数。
+- 2026-11-28 上海 `15:18:49` 的历史检查中，`#4598/#4599` source eligibility 均通过：Python 9 项源码与 installed wreq 完整 manifest 相等，Rust 33 项源码 build fingerprint 相等，generator 均相等；source HTTP 仅为 observed、VM 为 eligible=true，`source_http_match`、`source_vm_match`、`full_tls` 均为 false。`source_bound` 不等于 strict full；Rust `timezone_iana` 仍 unobserved，Python HTTP native defaults 未观测。证据为 `latest-source-eligibility-20261128T071852Z-c6523c67.json`。
+- 2026-11-28 上海 `16:46:02` 的本地资源清单记录，`outlook`、`generic_api`、`cloudflare_domain`、`icloud_hide`、`email_butler` 五个本地池的 `eligible_for_new_registration` 均为 `0`。该库存记录的范围限于当时的本地资格检查。证据为 `recent-registration-source-inventory-frozen-20261128T090526Z-3a842dd7.json`。
+- 同日上海 `19:06:41` 的只读核对确认上游有 94 个可用资源。随后导入批次成功准备 2 个新验收样本所需的邮箱资源，失败及跳过均为 0，导入时尚未启动这两个样本的注册。证据为 `otp-investigation/parent-preflight-sanitized-20261128T110640Z.json` 与 `acceptance/24491-import-status.json`。
+- 早期 P3 集成的控制器定向回归为 `167 passed`、`342 subtests`，另有 `27` 个非相关 WebUI 测试未选，独立审查无阻断。Roxy 既有 fixture 缺 P3 checkpoint lookup mock 的 RED 已在 `cc280acd` 上复现，仅修 fixture 隔离后转绿。public 与 DB nested whitelist 的 3 个阴性反例 RED/GREEN 均通过。该范围与早期分组回归有重叠。
 - 缺快照门禁任务 `536318` / Run `539828` 返回 `registration_snapshot_missing` 和 strict unavailable，`mutation_submitted=false`、`action_dispatched=false`、`remote_receipt_state=not_submitted`，未发码、未发起重置。该证据验证了门禁和无副作用边界。
 - `#8716/#8717` 终态后的 API readback 显示密码、AT 和原 registration digest 均未变化；两账号均无 AT 与新密码认证闭环，不能将只读回读写成改密成功。
 - 本地真实验收补充：协议任务 `18967` 关联账号 `#8716`，注册快照 `#4598` 已可读回，但原任务停在等待邮箱验证码；重跑 `18970` 已终态为 `email_otp_no_mail`，不能写成注册或业务成功。Rust 原任务 `18968` 被旧 guard 阻断，流程未启动；重跑 `18969` 已终态失败，分类为 `sentinel_rs_email_source_unsupported`，根因是本地 `SENTINEL_PROTOCOL` 启动 flag 未开启，native 仍未启动。后续 Rust native 真实证据以任务 `18971`、Task `536321` / Run `539830` 为准。

@@ -25,6 +25,10 @@ Python 在独立 `turb_test` 通过项目隔离入口验证，直接相关的 8 
 
 独立审查通过；`git diff --check` 通过。本轮没有数据库结构或迁移变更。发布结果以本地 `logs/run/deploy/local/last-success.json` 的精确提交、二进制 SHA256、进程身份及健康检查为准，不以本文的实现状态推断已经发布。
 
+上海 `19:03:23` 发起的本地发布已成功：运行提交 `24491ba74b952f9d70f8951ac355f18401fe825c`，Web/Worker PID `70338/70306`，Rust SHA256 `b250d61d2ced19dc018d7e7f98fdc346fdf2b5cd6c97ebf6a429782c13dcdc89`。固定 release 的完整 manifest、实际进程 cwd/入口、仅 Web 监听 8000、两个启动配置的 native SHA、健康/就绪/登录均已独立核验。首次 180 秒总预算不足导致 `web_ready_timeout` 并成功回退；增加总预算后通过，失败回执保留，不计为成功发布。
+
+发布前完成 8 张账号、凭据、设备和配置表的范围备份，`143,049,438` 字节，`pg_restore --list` 校验 60 项通过。先前全库备份尝试超时，其未完成文件保留且不作为有效备份。发布回执为 `logs/run/deploy/local/20261128-190323-602492/deployment.json`，运行态为私有 `otp-investigation/runtime-24491ba7-postdeploy.json`。未推送代码或部署 Oracle。
+
 Rust 构建指纹按现有 `build.rs` 包含改密模块，因此新构建无法严格匹配旧注册快照 `#4599`。旧快照和原二进制保持有效，不修改其指纹或放宽 strict。新构建的完整严格验收需要由该构建实际完成注册并生成新的不可变注册快照；旧二进制结果不能证明新修复通过。
 
 ## 收件调查增量
