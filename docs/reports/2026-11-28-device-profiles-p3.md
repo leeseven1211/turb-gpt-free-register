@@ -2,9 +2,9 @@
 
 日期：2026-11-28
 
-状态：代码与本机受控证据已整理，本地 main 已包含并部署 `24491ba74b952f9d70f8951ac355f18401fe825c`，Rust SHA256 为 `b250d61d2ced19dc018d7e7f98fdc346fdf2b5cd6c97ebf6a429782c13dcdc89`。真实账号严格改密及新密码登录业务验收仍未完成。下文早期提交、运行态及测试数字均为有时间边界的历史证据。
+状态：代码与本机受控证据已整理，本地 main 已包含并部署 `54d9dcee0efbe030b0af0e9e3da30e6f0ed12416`，Rust SHA256 为 `914d575e1c279aac6c7641d54e8706216e2604393dbbbe87edf0470f544a3e41`。真实账号严格改密及新密码登录业务验收仍未完成。下文早期提交、运行态及测试数字均为有时间边界的历史证据。
 
-最新发布增量见[发码判定修复报告](2026-11-28-password-reset-send-contract-fix.md)：Python 直接范围 `126 passed/271 subtests`、Rust 完整离线 `144 passed`，Web/Worker `70338/70306`，新 release 和 pinned native 均完成运行态核验。当前 Rust 构建指纹为 `sha1:3def06cde31646e3b96ebe22ba19024efd193ae9`，与旧 `#4599` 不匹配；历史来源 eligibility 不能当作新构建兼容证明。
+最新发布增量见[冷却详情与任务展示报告](2026-11-28-password-reset-cooldown-projection.md)：Python 直接范围 `321 passed/2,881 subtests`，另有 8 项独立数据库测试、8 个 subtests；Rust 完整离线 `145 passed`，Web/Worker `94808/94769`，新 release 和 pinned native 均完成运行态核验。当前 Rust 构建指纹为 `sha1:935561ba243eccc4a59478f23764dd784995e99c`，与旧 `#4599/#4606` 不匹配；历史来源 eligibility 和旧二进制重放不能当作新构建兼容证明。[前次发码判定修复](2026-11-28-password-reset-send-contract-fix.md)
 
 当前 Python/Rust 构建各取得一份新的真实注册设备快照，两个样本均停在邮箱验证。严格改密的业务验收仍待完成。[当前构建的严格改密验收进展](2026-11-28-current-build-password-reset-acceptance.md)
 

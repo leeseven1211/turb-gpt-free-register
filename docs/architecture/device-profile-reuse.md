@@ -357,7 +357,7 @@ P2 检查原始值可还原、快照不会被后续操作覆盖、来源与构�
 
 当前构建已保存两个新样本的注册快照。Python `#4605` 和 Rust `#4606` 均保留实际采集与来源绑定，快照的 `observation_status` 为 `partial`。两个样本的注册均停在邮箱验证码阶段。[当前构建的严格改密验收进展](../reports/2026-11-28-current-build-password-reset-acceptance.md)
 
-本地运行版本已从诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd` 更新到 `24491ba74b952f9d70f8951ac355f18401fe825c`。发码响应判定、实际重置页落点和 Rust 隐式重发的修复已通过受控回归并完成本地发布。完整 TLS/SDK challenge、Python/Rust 真实严格改密、新密码认证、凭据写回、业务接口核验和冷却样本仍待验收。Oracle 未部署、代码未推送远端。涉及任何注册驱动执行行为的变化，先说明根因、位置、行为与影响并取得明确确认。[发码判定修复报告](../reports/2026-11-28-password-reset-send-contract-fix.md)
+本地运行版本已更新到 `54d9dcee0efbe030b0af0e9e3da30e6f0ed12416`。发码响应判定、实际重置页落点、Rust 隐式重发以及冷却原因和详情的完整投影均已通过受控回归并完成本地发布。Python 当前真实来源快照的已观测 VM 和设备头本机重放已匹配；Rust `#4606` 的相应结果仅绑定原 `b250d61d`，不作为新构建兼容证明。完整 TLS/SDK challenge、Python/Rust 真实严格改密、新密码认证、凭据写回、业务接口核验和冷却样本仍待验收。Oracle 未部署、代码未推送远端。涉及任何注册驱动执行行为的变化，先说明根因、位置、行为与影响并取得明确确认。[冷却修复与发布报告](../reports/2026-11-28-password-reset-cooldown-projection.md)
 
 历史覆盖率截至 2026-11-28 上海 `16:14:46` 为总账号 `7,798`、可读 registration `2`、operation `4,602`、总 snapshot 行 `4,604`，当时的直接范围回归和 source eligibility 均已记录。Python 重跑任务 `18970` 已终态为 `email_otp_no_mail`。Rust 任务 `18968` 被旧 guard 阻断，重跑任务 `18969` 已按 `sentinel_rs_email_source_unsupported` 分类且 native 未启动，native 真实证据以 `18971/536321/539830` 为准。Python retry `539897` 已在 preflight 以原生 wreq `TimeoutError` 终态。`539900` 的当时解析路径判接受，历史原始响应和业务发码未确认，随后在 `wait_otp` 阶段失败，未到最终密码提交或新密码认证。API readback 也显示 `#8716/#8717` 密码、AT 和 registration digest 未变化。[OTP 调查报告](../reports/2026-11-28-password-reset-otp-investigation.md)
 

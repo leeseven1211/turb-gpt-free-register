@@ -24,6 +24,10 @@
 
 发布以 `logs/run/deploy/local/last-success.json` 和对应 deployment receipt 为准；当前报告的测试不能单独证明已切换运行进程。没有数据库结构变更。新 Rust 构建包含本次改密模块，必须保留旧快照与旧固定 artifact，不能修改旧快照指纹或放宽严格校验来迁就新二进制。
 
+上海 `20:42:06` 发起的本地发布成功，运行提交为 `54d9dcee0efbe030b0af0e9e3da30e6f0ed12416`，Web/Worker PID 为 `94808/94769`。新固定 native 的 SHA256 为 `914d575e1c279aac6c7641d54e8706216e2604393dbbbe87edf0470f544a3e41`，构建指纹为 `sha1:935561ba243eccc4a59478f23764dd784995e99c`。33 项源码摘要与已提交 main 完全匹配，本机无凭据 GET probe 返回 204；这是新 artifact 的构建身份校验，不是真实注册快照重放。
+
+部署前只读排空检查的所有 16 个计数、执行许可和账号租约均为零。上海 `20:43:44` 独立核对 release 的 2,395 个文件、实际进程 cwd/入口/启动身份、两角色的两个 native 配置键、二进制摘要、8000 仅由 Web 监听和健康/就绪/登录，均通过。发布后另有非本轮任务恢复执行，后续不再声称全局队列为空。receipt 为 `logs/run/deploy/local/20261128-204206-369678/deployment.json`。
+
 真实来源重放及浏览器补验见[当前构建验收报告](2026-11-28-current-build-password-reset-acceptance.md)。Python/Rust 均仍需实际完成同源严格改密、新密码登录、凭据读回、业务身份核验与终态只读复验。仅部署本地，不推送或部署 Oracle。
 
 ## 私有证据
@@ -38,3 +42,5 @@
 - `root-cooldown-python-pg-receipt-regression.json`
 - `root-cooldown-full-rust-tests-toolchain.json`
 - `root-cooldown-frontend-build.json`
+- `cooldown-54d9-release-build.json`、`cooldown-54d9-pinned-native-identity.json`
+- `predeploy-idle-54d9.json`、`runtime-54d9-postdeploy.json` 与 `54d9-postdeploy-active-permits.json`
