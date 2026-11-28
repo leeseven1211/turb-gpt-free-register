@@ -152,6 +152,12 @@ def _identity(filename: str, content: dict) -> tuple[str, tuple[str, ...]]:
 def _identity_exists(identity: tuple[str, ...], rows: list[dict]) -> bool:
     if identity[0] == "account_id":
         return any(str(row.get("account_id") or "") == identity[1] for row in rows)
+    if identity[0] == "account_email":
+        return any(
+            str(row.get("account_id") or "") == identity[1]
+            and str(row.get("email") or "").strip().lower() == identity[2]
+            for row in rows
+        )
     return any(
         str(row.get("email") or "").lower() == identity[1]
         and str(row.get("plan") or "").lower() == identity[2]
@@ -168,6 +174,12 @@ def _current_credential_match(conn, filename: str, identity: tuple[str, ...]) ->
             return "filename"
         if identity[0] == "account_id":
             cur.execute(f"SELECT 1 FROM {table} WHERE account_id = %s LIMIT 1", (identity[1],))
+        elif identity[0] == "account_email":
+            cur.execute(
+                f"SELECT 1 FROM {table} WHERE account_id = %s "
+                "AND lower(btrim(COALESCE(email, ''))) = %s LIMIT 1",
+                identity[1:],
+            )
         else:
             cur.execute(
                 f"SELECT 1 FROM {table} WHERE lower(COALESCE(email, '')) = %s "
