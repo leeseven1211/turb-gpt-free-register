@@ -213,7 +213,9 @@ P1 为改密独立生成符合现有密码规则、且不同于原密码的候�
 
 2026-11-28 的浏览器与收件链路调查显示：账号 `#8716` 的自然 `passwordless/signup` 发码、物理收件、pipeline 入库和签名/收件绑定均已证实；同一自然注册 context 手动切换到 `/log-in/password` 后再进入忘记密码，`password/send-otp` 返回 `400 invalid_auth_step`。账号 `#8717` 的自然发码请求返回 200，但观察窗口内没有物理收件、raw cache、v2 message 或 code event；其母账号 `1628` 的自然 login 发码也返回 200，335.373 秒观察后仍无对应新增记录。Apple 管理接口的 `icloud_session_expired` 只说明管理会话不可读，不能证明 alias 永久失效。详见 [OTP 调查报告](../reports/2026-11-28-password-reset-otp-investigation.md)。
 
-历史 `539900` 的原始响应体未保留，Python/Rust 只能证明现有 sender parser 按控制流判接受；server challenge、实际邮件派发和物理投递未确认。空 JSON 或 error object 不能作为业务发码成功证据。两个官方浏览器样本仍处于 `passwordless_signup`；冻结注册证据均记录 `password_create_http_status=200` 的密码创建请求接受里程碑，但均未完成 email OTP 验证、完整 signup 和完整 session/AT，该 200 不等于完整账号可用。注册续跑生成新设备或回退 Python 时，也不能标为同源 strict。应先完成这两个样本的自然注册验收；对 `#8717` 母资源下一次发码对照，先恢复 Apple 管理会话核验 live alias 与转发目的地，不无条件重复发码。
+历史 `539900` 的原始响应体未保留，Python/Rust 只能证明当时 sender parser 按控制流判接受；server challenge、实际邮件派发和物理投递未确认。空 JSON 或 error object 不能作为业务发码成功证据。两个官方浏览器样本仍处于 `passwordless_signup`；冻结注册证据均记录 `password_create_http_status=200` 的密码创建请求接受里程碑，但均未完成 email OTP 验证、完整 signup 和完整 session/AT，该 200 不等于完整账号可用。注册续跑生成新设备或回退 Python 时，也不能标为同源 strict。应先完成这两个样本的自然注册验收，不无条件重复发码。用户确认同一最终转发邮箱且无需更新 Apple Cookie；后续继续以实际最终收件证据调查，不要求恢复管理会话。
+
+后续已修复改密明确负 200、精确重置页落点和 Rust 底层发码重试，并取得 `#8714` 官方浏览器正常 reset send 结构对照。该修复没有改变注册或共享入口阶段选择，也不使旧 Rust 快照自动兼容新构建。测试、收件增量与发布边界见[发码判定修复报告](../reports/2026-11-28-password-reset-send-contract-fix.md)。
 
 ### 4.5 并发与观测
 

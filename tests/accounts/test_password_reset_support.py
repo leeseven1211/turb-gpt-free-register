@@ -52,6 +52,58 @@ class PasswordResetResponseTests(unittest.TestCase):
 
         self.assertEqual({}, check_reset_response(response, stage="send_otp"))
 
+    def test_rejects_explicit_failure_inside_http_200_for_each_reset_stage(self):
+        for stage in ("send_otp", "validate_otp", "reset"):
+            for payload, cause in (
+                ({"error": {"code": "invalid_auth_step", "message": "private-message"}}, "invalid_auth_step"),
+                ({"errors": [{"code": "invalid_otp"}]}, "invalid_otp"),
+                ({"success": False}, "remote_success_false"),
+                ({"error": {"message": "private-message"}}, "remote_error"),
+            ):
+                with self.subTest(stage=stage, payload=payload):
+                    with self.assertRaises(ProtocolPasswordResetError) as raised:
+                        check_reset_response(_Response(200, payload), stage=stage, result_unknown=stage == "reset")
+                    self.assertEqual(
+                        "password_reset_otp_rejected" if stage == "validate_otp" else "password_reset_rejected",
+                        raised.exception.code,
+                    )
+                    self.assertEqual(cause, raised.exception.cause_code)
+                    self.assertEqual(stage == "reset", raised.exception.request_unknown)
+                    self.assertEqual(200, raised.exception.detail["http_status"])
+                    self.assertNotIn("private-message", str(raised.exception))
+
+    def test_error_object_code_takes_precedence_over_top_level_metadata(self):
+        response = _Response(400, {
+            "code": "page_metadata", "type": "response_metadata",
+            "error": {"code": "invalid_auth_step"},
+        })
+        with self.assertRaises(ProtocolPasswordResetError) as raised:
+            check_reset_response(response, stage="send_otp")
+        self.assertEqual("invalid_auth_step", raised.exception.cause_code)
+
+    def test_http_200_cooldown_is_explicit_rejection_with_unlock_detail(self):
+        response = _Response(200, {
+            "code": "page_metadata",
+            "error": {"code": "sensitive_action_cooldown", "retryAfter": 120, "private_token": "private-value"},
+        })
+        with self.assertRaises(ProtocolPasswordResetError) as raised:
+            check_reset_response(response, stage="reset", result_unknown=True)
+        self.assertEqual("password_reset_cooldown", raised.exception.code)
+        self.assertEqual("sensitive_action_cooldown", raised.exception.cause_code)
+        self.assertTrue(raised.exception.retryable)
+        self.assertTrue(raised.exception.request_unknown)
+        self.assertEqual(120, raised.exception.detail["retryAfter"])
+        self.assertNotIn("private_token", raised.exception.detail)
+
+    def test_keeps_compatible_object_success_without_inventing_a_positive_contract(self):
+        for payload in (
+            {}, {"success": True}, {"success": 0}, {"success": "false"},
+            {"error": None, "errors": []}, {"challenge": None},
+            {"page": {"type": "email_otp_verification"}, "continue_url": "/email-verification"},
+        ):
+            with self.subTest(payload=payload):
+                self.assertEqual(payload, check_reset_response(_Response(200, payload), stage="send_otp"))
+
     def test_requires_json_object_for_empty_validate_otp_success_body(self):
         response = _Response(200, text="")
 

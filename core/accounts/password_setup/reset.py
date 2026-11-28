@@ -38,9 +38,11 @@ from core.accounts.password_setup.reset_support import (
     PasswordResetAuthPageSession,
     ProtocolPasswordResetError,
     check_reset_mailbox as _check_reset_mailbox,
+    check_reset_page_response,
     check_reset_response,
     classify_reset_mailbox_error,
     generate_reset_password,
+    reset_send_response_diagnostics,
 )
 
 logger = logging.getLogger(__name__)
@@ -252,6 +254,16 @@ def _refresh_before_reset(
 def _send_reset_otp(session: BrowserSession, *, report=None, check=None) -> None:
     headers = session.get_auth_headers(referer=_RESET_PAGE)
     response = session.post(_SEND_OTP, headers=headers, data="{}", allow_redirects=False)
+    if callable(report):
+        try:
+            report(
+                stage="password_reset_otp", state="running", message="重置密码发码请求已返回响应",
+                detail=reset_send_response_diagnostics(response, headers),
+            )
+        except (CancellationRequested, OperationCancelled, OperationLeaseLost):
+            raise
+        except Exception:
+            pass
     payload = check_reset_response(response, stage="send_otp")
     observe = getattr(session, "observe_payload", None)
     if callable(observe):
@@ -756,6 +768,7 @@ def _run_password_reset(
             _RESET_PAGE, headers=session.get_auth_navigate_headers(referer=_AUTH + "/log-in/password"),
             allow_redirects=True,
         )
+        check_reset_page_response(reset_response)
         note(
             "password_reset", "已请求密码重置页面",
             authorize_status=getattr(authorize_response, "status_code", None),
@@ -780,7 +793,7 @@ def _run_password_reset(
                 checkpoint()
             otp_after_ts = time.time()
             try:
-                _send_reset_otp(session)
+                _send_reset_otp(session, report=report)
             except (CancellationRequested, OperationCancelled, OperationLeaseLost):
                 raise
             except ProtocolPasswordResetError:
@@ -807,7 +820,7 @@ def _run_password_reset(
                     retryable=True,
                     detail=diagnostics,
                 ) from None
-            note("password_reset_otp", f"已发送重置验证码（{attempt}/{attempts}）")
+            note("password_reset_otp", f"发码请求返回，开始等待重置验证码（{attempt}/{attempts}）")
             try:
                 otp_code = _wait_reset_otp(email, otp_after_ts, check=checkpoint)
                 break

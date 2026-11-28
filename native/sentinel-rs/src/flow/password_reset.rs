@@ -193,16 +193,48 @@ impl AuthPageContext {
 }
 
 fn remote_code(payload: &Value) -> String {
-    let candidate = payload.pointer("/error/code").or_else(|| payload.get("code"))
-        .and_then(Value::as_str).unwrap_or_default();
-    if !candidate.is_empty()
-        && candidate.len() <= 100
-        && candidate.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || "_.-".contains(ch))
-    {
-        candidate.into()
-    } else {
-        String::new()
+    fn visit(value: &Value, depth: usize) -> Option<String> {
+        if depth > 3 {
+            return None;
+        }
+        match value {
+            Value::Object(object) => {
+                for key in ["error", "errors"] {
+                    if let Some(found) = object.get(key).and_then(|value| visit(value, depth + 1)) {
+                        return Some(found);
+                    }
+                }
+                for key in ["code", "error_code", "errorCode"] {
+                    if let Some(candidate) = object.get(key).and_then(Value::as_str) {
+                        if !candidate.is_empty()
+                            && candidate.len() <= 100
+                            && candidate.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || "_.-".contains(ch))
+                        {
+                            return Some(candidate.into());
+                        }
+                    }
+                }
+                None
+            }
+            Value::Array(items) => items.iter().take(8).find_map(|value| visit(value, depth + 1)),
+            _ => None,
+        }
     }
+    visit(payload, 0).unwrap_or_default()
+}
+
+fn explicit_negative_payload(payload: &Value) -> bool {
+    payload.get("success").and_then(Value::as_bool) == Some(false)
+        || remote_code(payload) == "sensitive_action_cooldown"
+        || ["error", "errors"].iter().any(|key| {
+            payload.get(key).is_some_and(|value| match value {
+                Value::Null | Value::Bool(false) => false,
+                Value::String(text) => !text.trim().is_empty(),
+                Value::Array(items) => !items.is_empty(),
+                Value::Object(object) => !object.is_empty(),
+                _ => true,
+            })
+        })
 }
 
 fn response_error(status: u16, payload: &Value, stage: &str, final_write: bool) -> ResetFailure {
@@ -222,7 +254,13 @@ fn response_error(status: u16, payload: &Value, stage: &str, final_write: bool) 
         stage,
         if status >= 500 || status == 429 { "network" } else { "auth" },
     );
-    error.cause = if cause.is_empty() { format!("http_{status}") } else { cause };
+    error.cause = if !cause.is_empty() {
+        cause
+    } else if explicit_negative_payload(payload) {
+        "response_declared_failure".into()
+    } else {
+        format!("http_{status}")
+    };
     error.retryable = status >= 500 || status == 429 || error.cause == "sensitive_action_cooldown";
     // A client status alone cannot establish whether a final credential write
     // took effect. Only a structured, known rejection is definitive.
@@ -312,6 +350,16 @@ async fn navigate(
     Err(ResetFailure::new("auth_redirect_limit", "navigation", "response"))
 }
 
+fn require_reset_landing(target: &str) -> std::result::Result<(), ResetFailure> {
+    let target = trusted_url(target, AUTH_BASE)?;
+    let uri = target.parse::<wreq::Uri>()
+        .map_err(|_| ResetFailure::new("password_reset_page_unconfirmed", "send_otp", "auth"))?;
+    if uri.host() != Some("auth.openai.com") || uri.path() != "/reset-password" {
+        return Err(ResetFailure::new("password_reset_page_unconfirmed", "send_otp", "auth"));
+    }
+    Ok(())
+}
+
 async fn post(
     client: &http::Client,
     page: &mut AuthPageContext,
@@ -320,14 +368,19 @@ async fn post(
     context: &PreparedDeviceContext,
 ) -> std::result::Result<Value, ResetFailure> {
     page.apply(&mut spec);
-    let response = client.execute(&spec).await.map_err(|_| network_error(stage, false))?;
+    let response = if stage == "send_otp" {
+        // A send timeout or cooldown must reach the caller before another OTP is dispatched.
+        client.execute_once(&spec).await
+    } else {
+        client.execute(&spec).await
+    }.map_err(|_| network_error(stage, false))?;
     validate_device_id(client, context, stage)?;
     let payload: Value = if response.body.trim().is_empty() && stage == "send_otp" {
         json!({})
     } else {
         serde_json::from_str(&response.body).unwrap_or(Value::Null)
     };
-    if response.status != 200 {
+    if response.status != 200 || explicit_negative_payload(&payload) {
         return Err(response_error(response.status, &payload, stage, false));
     }
     if !payload.is_object() {
@@ -451,7 +504,7 @@ async fn submit_final_reset(
     let payload = if response.body.trim().is_empty() { json!({}) } else {
         serde_json::from_str(&response.body).unwrap_or(Value::Null)
     };
-    if response.status != 200 {
+    if response.status != 200 || explicit_negative_payload(&payload) {
         return Err(response_error(response.status, &payload, "reset", true));
     }
     if !payload.is_object() {
@@ -491,7 +544,8 @@ async fn execute_reset(
     if page_path(&landing) == "/email-verification" {
         landing = navigate(client, &builder, &mut page, auth::PAGE_LOG_IN_PASSWORD, &landing, context).await?;
     }
-    navigate(client, &builder, &mut page, RESET_PAGE, &landing, context).await?;
+    let reset_landing = navigate(client, &builder, &mut page, RESET_PAGE, &landing, context).await?;
+    require_reset_landing(&reset_landing)?;
 
     let attempts = 1 + cfg.resend_count.unwrap_or_else(crate::protocol::otp_resend_count);
     let wait = cfg.otp_max_wait.unwrap_or_else(crate::protocol::otp_max_wait_seconds).max(1);
@@ -730,9 +784,12 @@ mod tests {
         }
     }
 
-    async fn final_write_fixture(response: Option<&'static str>) -> (ResetFailure, usize) {
+    async fn final_response_fixture(
+        response: Option<&str>,
+    ) -> (std::result::Result<(), ResetFailure>, usize) {
         use std::io::{Read, Write};
         use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+        let response = response.map(str::to_owned);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -747,7 +804,7 @@ mod tests {
                         stream.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
                         let mut bytes = [0; 8192];
                         let _ = stream.read(&mut bytes);
-                        if let Some(response) = response {
+                        if let Some(response) = &response {
                             let _ = stream.write_all(response.as_bytes());
                         }
                     }
@@ -765,9 +822,14 @@ mod tests {
             None,
             Some(json!({"password": "fixture-candidate"})),
         );
-        let error = submit_final_reset(&client, &spec).await.unwrap_err();
+        let outcome = submit_final_reset(&client, &spec).await;
         server.join().unwrap();
-        (error, count.load(Ordering::SeqCst))
+        (outcome, count.load(Ordering::SeqCst))
+    }
+
+    async fn final_write_fixture(response: Option<&str>) -> (ResetFailure, usize) {
+        let (outcome, count) = final_response_fixture(response).await;
+        (outcome.unwrap_err(), count)
     }
 
     #[tokio::test]
@@ -814,6 +876,149 @@ mod tests {
         }
     }
 
+    fn http_fixture_response(status: u16, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status} Fixture\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len(),
+        )
+    }
+
+    async fn send_fixture(
+        response: Option<(u16, &str)>,
+    ) -> (std::result::Result<Value, ResetFailure>, usize, AuthPageContext) {
+        use std::io::{Read, Write};
+        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+        let response = response.map(|(status, body)| http_fixture_response(status, body));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let count = Arc::new(AtomicUsize::new(0));
+        let observed_count = count.clone();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_millis(1900);
+            while std::time::Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        observed_count.fetch_add(1, Ordering::SeqCst);
+                        stream.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+                        let mut bytes = [0; 8192];
+                        let _ = stream.read(&mut bytes);
+                        if let Some(response) = &response {
+                            let _ = stream.write_all(response.as_bytes());
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+        });
+        let fp = crate::fingerprint::DeviceFingerprint::generate(Some("reset-send-fixture"));
+        let context = PreparedDeviceContext::for_registration(&fp, "fixture-device");
+        let client = context.build_client(None).unwrap();
+        let mut page = AuthPageContext { value: "before-send".into() };
+        let request = RequestSpec::post_json(
+            "auth.password_reset_send_otp",
+            format!("http://{address}/send"),
+            None,
+            Some(json!({})),
+        );
+        let outcome = post(&client, &mut page, request, "send_otp", &context).await;
+        server.join().unwrap();
+        (outcome, count.load(Ordering::SeqCst), page)
+    }
+
+    #[tokio::test]
+    async fn reset_send_429_is_returned_before_any_transport_retry() {
+        let (outcome, count, _) = send_fixture(Some((
+            429, r#"{"error":{"code":"sensitive_action_cooldown","cooldownAction":"password_reset"}}"#,
+        ))).await;
+        let error = outcome.unwrap_err();
+        assert_eq!(error.cause, "sensitive_action_cooldown");
+        assert_eq!(error.detail["cooldownAction"], "password_reset");
+        assert_eq!(count, 1);
+    }
+
+    #[tokio::test]
+    async fn reset_send_server_failure_is_not_repeated() {
+        let (outcome, count, _) = send_fixture(Some((503, "{}"))).await;
+        let error = outcome.unwrap_err();
+        assert_eq!(error.cause, "http_503");
+        assert!(!error.unknown);
+        assert_eq!(count, 1);
+    }
+
+    #[tokio::test]
+    async fn reset_send_disconnect_is_not_repeated() {
+        let (outcome, count, _) = send_fixture(None).await;
+        let error = outcome.unwrap_err();
+        assert_eq!(error.cause, "transport_failed");
+        assert!(!error.unknown);
+        assert_eq!(count, 1);
+    }
+
+    #[tokio::test]
+    async fn reset_send_200_rejections_stop_before_observing_next_auth_page() {
+        for (body, cause) in [
+            (
+                r#"{"error":{"code":"invalid_auth_step"},"continue_url":"/reset-password?auth_page=unaccepted"}"#,
+                "invalid_auth_step",
+            ),
+            (r#"{"errors":[{"code":"invalid_auth_step"}]}"#, "invalid_auth_step"),
+            (
+                r#"{"code":"not_the_error","error":{"code":"sensitive_action_cooldown"}}"#,
+                "sensitive_action_cooldown",
+            ),
+            (r#"{"code":"sensitive_action_cooldown"}"#, "sensitive_action_cooldown"),
+            (r#"{"success":false}"#, "response_declared_failure"),
+        ] {
+            let (outcome, count, page) = send_fixture(Some((200, body))).await;
+            assert_eq!(outcome.unwrap_err().cause, cause, "{body}");
+            assert_eq!(page.value, "before-send");
+            assert_eq!(count, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn reset_send_keeps_empty_200_and_non_error_objects_compatible() {
+        for body in [
+            "",
+            "{}",
+            r#"{"success":true,"error":null,"errors":[]}"#,
+        ] {
+            let (outcome, count, _) = send_fixture(Some((200, body))).await;
+            assert!(outcome.is_ok(), "{body}");
+            assert_eq!(count, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn final_200_negative_receipts_are_unconfirmed_and_keep_unknown_state() {
+        for body in [
+            r#"{"error":{"code":"invalid_auth_step"}}"#,
+            r#"{"error":{"code":"password_not_allowed"}}"#,
+            r#"{"errors":[{"code":"sensitive_action_cooldown"}]}"#,
+            r#"{"success":false}"#,
+        ] {
+            let response = http_fixture_response(200, body);
+            let (error, count) = final_write_fixture(Some(&response)).await;
+            assert!(error.unknown, "{body}");
+            assert_eq!(error.code, "password_reset_request_unknown");
+            assert_eq!(count, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn final_empty_200_and_non_error_receipts_keep_existing_compatibility() {
+        for body in ["", "{}", r#"{"success":true,"error":null,"errors":[]}"#] {
+            let response = http_fixture_response(200, body);
+            let (outcome, count) = final_response_fixture(Some(&response)).await;
+            assert!(outcome.is_ok(), "{body}");
+            assert_eq!(count, 1);
+        }
+    }
+
     #[test]
     fn payload_uses_first_explicit_trusted_auth_page() {
         let mut page = AuthPageContext::default();
@@ -843,5 +1048,26 @@ mod tests {
             assert!(trusted_url(target, AUTH_BASE).is_err(), "{target:?}");
         }
         assert_eq!(trusted_url("/reset-password", AUTH_BASE).unwrap(), RESET_PAGE);
+    }
+
+    #[test]
+    fn reset_send_requires_the_auth_reset_page_after_navigation() {
+        for target in [
+            "https://chatgpt.com/reset-password",
+            "https://auth.openai.com/email-verification",
+            "https://auth.openai.com/create-account/password",
+            "https://auth.openai.com/log-in/password",
+            "https://auth.openai.com/reset-password/",
+            "https://auth.openai.com/reset%2Dpassword",
+            "https://auth.openai.com/other/../reset-password",
+        ] {
+            assert!(require_reset_landing(target).is_err(), "{target}");
+        }
+        for target in [
+            RESET_PAGE,
+            "https://auth.openai.com/reset-password?auth_page=selected",
+        ] {
+            assert!(require_reset_landing(target).is_ok(), "{target}");
+        }
     }
 }

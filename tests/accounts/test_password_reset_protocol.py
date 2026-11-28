@@ -227,7 +227,7 @@ class ProtocolPasswordResetRefreshTests(unittest.TestCase):
 class _Response:
     def __init__(self, status_code, payload=None):
         self.status_code = status_code
-        self.text = ""
+        self.text = json.dumps(payload) if payload is not None else ""
         self._payload = payload or {}
 
     def json(self):
@@ -245,8 +245,10 @@ class _ResetSession:
     def get_auth_navigate_headers(self, **_kwargs):
         return {}
 
-    def get(self, *_args, **_kwargs):
-        return _Response(200)
+    def get(self, url, **_kwargs):
+        response = _Response(200)
+        response.url = url
+        return response
 
     def post(self, *_args, **_kwargs):
         return self._post_responses.pop(0)

@@ -83,6 +83,8 @@
 
 ## 后续建议
 
+以下是证据冻结时的建议。后续用户确认无需更新 Apple Cookie，已改为继续核对同一最终邮箱；All Mail/Trash 增量检查及有证据的改密代码修复见[后续报告](2026-11-28-password-reset-send-contract-fix.md)。历史响应仍不能补造。
+
 1. 先保证两个账号完成自然注册并得到完整 session/AT，再把它们作为密码重置验收样本；不要对尚未完成 signup 的样本强制执行完整 strict reset。
 2. 修正 Python/Rust `send-otp` 判定和诊断：保留 HTTP 状态、响应 body schema、challenge/page state 和可关联的服务端标识；空 JSON 或 error object 不应直接等同于业务发码成功。
 3. 选择执行阶段时使用自然浏览器状态和实际 `auth_page`/challenge 事实。仅能 GET 到密码页不代表可以从 signup 分支切换到 reset。
