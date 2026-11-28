@@ -67,6 +67,12 @@ describe('Team 状态标签使用后端公开枚举', () => {
     expect(TEAM_ACTIVE_EXECUTION_STATUSES.has('waiting')).toBe(true);
     expect(TEAM_ACTIVE_EXECUTION_STATUSES.has('partial_success')).toBe(false);
   });
+
+  it('外部邀请的等待与托管限制使用明确的中文原因', () => {
+    expect(teamReasonLabel('waiting_external_acceptance')).toBe('等待对方接受邀请');
+    expect(teamReasonLabel('external_invite_only')).toBe('仅发送邀请，由对方接受');
+    expect(teamReasonLabel('account_managed')).toBe('邮箱已关联本系统账号');
+  });
 });
 
 describe('Team 未知数量与明确零值', () => {
@@ -137,6 +143,31 @@ describe('邀请业务事实与执行结果分别展示', () => {
     expect(formatInvitationResultSummary({
       membership_state: 'unconfirmed', invitation_state: 'pending', latest_execution: execution(),
     })).toEqual({ label: '待接受邀请', secondary: '可继续加入', detail: '', tone: 'warning' });
+  });
+
+  it.each([
+    { account: null },
+    { invite_only: true, account: { id: '41', email: 'friend@example.test', archived: false } },
+  ])('仅发送邀请的目标等待对方接受，不提示自动加入', target => {
+    expect(formatInvitationResultSummary({
+      ...target, membership_state: 'unconfirmed', invitation_state: 'pending',
+      latest_execution: execution({ status: 'success' }),
+    })).toEqual({ label: '等待对方接受', secondary: '由对方自行接受邀请', detail: '', tone: 'warning' });
+  });
+
+  it('外部账号活跃执行展示发送邀请，保留队列与等待原因', () => {
+    expect(formatInvitationResultSummary({
+      account: null, membership_state: 'unconfirmed', invitation_state: 'not_sent',
+      latest_execution: execution({ status: 'running', stage: 'invite' }),
+    }).label).toBe('正在发送邀请');
+    expect(formatInvitationExecutionFacts({
+      account: null, latest_execution: execution({ status: 'queued', stage: 'queued' }),
+    })).toEqual({ primary: '排队发送邀请', secondary: '排队等待', tone: 'active' });
+    expect(formatInvitationExecutionFacts({
+      invite_only: true, latest_execution: execution({
+        status: 'waiting', stage: 'invite', waiting_reason_code: 'waiting_capacity',
+      }),
+    })).toEqual({ primary: '等待发送邀请', secondary: '发送邀请 · 等待可用名额', tone: 'active' });
   });
 });
 

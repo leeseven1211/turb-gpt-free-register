@@ -398,6 +398,7 @@ from core.storage.teams.reads import (  # noqa: E402
     get_account_states, get_account_memberships,
 )
 from core.storage.teams.joins import (  # noqa: E402
+    prepare_external_invitation,
     create_join_request, create_retry_join_request, get_join_request, update_join_request, list_join_items, get_pending_join_items,
     accept_join_item, accept_join_window, mark_join_item, get_capacity, reserve_capacity,
     update_invitation, start_invitation_execution, apply_sync_snapshot, save_execution_receipt,

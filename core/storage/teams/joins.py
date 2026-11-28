@@ -211,6 +211,29 @@ def _find_intent(db, team_id, *, account_id=None, email=None, remote_id=None):
                   "ORDER BY (account_id IS NOT NULL) DESC,id LIMIT 1 FOR UPDATE", values)
 
 
+def prepare_external_invitation(team_id, email, *, conn=None):
+    """外部邮箱只保存邀请意图，不建立托管账号或账号业务占用。"""
+    normalized = str(email or "").strip().casefold()
+    if not normalized:
+        r._error("parameter_invalid", "邮箱不能为空", status=422)
+    with r._write_connection(conn) as db:
+        team = r._require_team(db, team_id, lock=True)
+        managed = r._one(db, f"SELECT id FROM {r.table(r.records.ACCOUNTS.name)} "
+                         "WHERE lower(btrim(COALESCE(email,'')))=%s LIMIT 1", (normalized,))
+        if managed is not None:
+            r._error("account_managed", "此邮箱已由本系统管理，请使用“加入账号”。", status=409)
+        invitation = _find_intent(db, team_id, email=normalized)
+        if invitation is not None:
+            if not invitation["invite_only"]:
+                r._error("account_managed", "此邮箱已有本系统账号的加入记录，请从“加入账号”继续。", status=409)
+            return invitation
+        return r._one(db, f"""
+            INSERT INTO {r.table('team_invitations')}
+              (team_id,target_key,email_snapshot,invite_only,manager_revision)
+            VALUES (%s,%s,%s,TRUE,%s) RETURNING *
+        """, (int(team_id), f"email:{normalized}", normalized, team["manager_revision"]))
+
+
 def accept_join_item(team_id, request_id, ordinal, *, task_factory=None, conn=None):
     with r._write_connection(conn) as db:
         request = get_join_request(team_id, request_id, conn=db)
@@ -222,6 +245,7 @@ def accept_join_item(team_id, request_id, ordinal, *, task_factory=None, conn=No
         if item is None or item["acceptance_status"] != "pending":
             return item
         supplied = None
+        invite_only = False
         if item.get("input_invitation_id") is not None:
             supplied = r._one(db, f"SELECT * FROM {r.table('team_invitations')} WHERE team_id=%s AND id=%s",
                               (int(team_id), item["input_invitation_id"]))
@@ -229,35 +253,48 @@ def accept_join_item(team_id, request_id, ordinal, *, task_factory=None, conn=No
                 return mark_join_item(team_id, request_id, ordinal, changes={
                     "acceptance_status": "skipped", "reason_code": "invitation_not_found",
                     "message": "邀请不存在或不属于此Team"}, conn=db)
-            resolved_account_id = supplied["account_id"] or _account_by_email(db, supplied["email_snapshot"])
-            if (item["account_id"] != resolved_account_id or
+            invite_only = bool(supplied["invite_only"])
+        account_id = None if invite_only else item["account_id"]
+        if account_id is not None:
+            r._lock_account(db, account_id)
+        team = r._require_team(db, team_id, lock=True)
+        if supplied is not None:
+            # 初读只决定账号锁；在 Team→邀请锁内重读并发受理后的执行引用。
+            supplied = _invitation(db, team_id, supplied["id"], lock=True)
+            invite_only = bool(supplied["invite_only"])
+            resolved_account_id = (None if invite_only else
+                                   supplied["account_id"] or _account_by_email(db, supplied["email_snapshot"]))
+            if ((not invite_only and item["account_id"] != resolved_account_id) or
                 (item["email_snapshot"] or "").strip().casefold() !=
                 (supplied["email_snapshot"] or "").strip().casefold()):
                 return mark_join_item(team_id, request_id, ordinal, changes={
                     "acceptance_status": "skipped", "reason_code": "account_identity_changed",
                     "message": "账号身份变化"}, conn=db)
-        account_id = item["account_id"]
-        if account_id is not None:
-            r._lock_account(db, account_id)
-        team = r._require_team(db, team_id, lock=True)
-        states = r.get_account_states(team_id, [account_id] if account_id else [], conn=db)
-        state = states.get(account_id)
-        category, reason = classify(state, item.get("email_snapshot"))
-        # 已加入但本地保存未完成的目标，只补保存，不伪造第二次远端加入。
-        save_pending = bool(supplied and supplied["membership_state"] == "joined" and not supplied["local_saved"])
-        if category in {"unavailable", "another_team", "already_member", "missing_auth"} and not (
-            category == "already_member" and save_pending
-        ):
-            return mark_join_item(team_id, request_id, ordinal, changes={
-                "account_id": account_id, "invitation_id": supplied["id"] if supplied else None,
-                "acceptance_status": "skipped", "reason_code": reason, "message": reason,
-            }, conn=db)
-        if not r._claim_ownership(db, account_id, team_id, kind="intent"):
-            return mark_join_item(team_id, request_id, ordinal, changes={
-                "acceptance_status": "skipped", "reason_code": "already_in_another_team",
-                "message": "已属其他Team"}, conn=db)
-        intent = supplied or _find_intent(db, team_id, account_id=account_id, email=state["email"])
-        if intent and intent["account_id"] is None:
+        account_id = None if invite_only else item["account_id"]
+        if invite_only:
+            state, intent = None, supplied
+        else:
+            states = r.get_account_states(team_id, [account_id] if account_id else [], conn=db)
+            state = states.get(account_id)
+            category, reason = classify(state, item.get("email_snapshot"))
+            # 已加入但本地保存未完成的目标，只补保存，不伪造第二次远端加入。
+            save_pending = bool(supplied and supplied["membership_state"] == "joined" and not supplied["local_saved"])
+            if category in {"unavailable", "another_team", "already_member", "missing_auth"} and not (
+                category == "already_member" and save_pending
+            ):
+                return mark_join_item(team_id, request_id, ordinal, changes={
+                    "account_id": account_id, "invitation_id": supplied["id"] if supplied else None,
+                    "acceptance_status": "skipped", "reason_code": reason, "message": reason,
+                }, conn=db)
+            intent = supplied or _find_intent(db, team_id, account_id=account_id, email=state["email"])
+            invite_only = bool(intent and intent["invite_only"])
+            if invite_only:
+                account_id = None
+            elif not r._claim_ownership(db, account_id, team_id, kind="intent"):
+                return mark_join_item(team_id, request_id, ordinal, changes={
+                    "acceptance_status": "skipped", "reason_code": "already_in_another_team",
+                    "message": "已属其他Team"}, conn=db)
+        if intent and intent["account_id"] is None and not invite_only:
             intent = r._one(db, f"UPDATE {r.table('team_invitations')} SET account_id=%s,updated_at=now() "
                             "WHERE team_id=%s AND id=%s AND account_id IS NULL RETURNING *",
                             (int(account_id), int(team_id), intent["id"]))
@@ -274,7 +311,8 @@ def accept_join_item(team_id, request_id, ordinal, *, task_factory=None, conn=No
                 VALUES (%s,%s,%s,%s,'queued',%s) RETURNING *
             """, (int(team_id), f"account:{account_id}", account_id,
                   item["email_snapshot"] or state["email"], team["manager_revision"]))
-        r._claim_ownership(db, account_id, team_id, kind="intent", invitation_id=intent["id"])
+        if not invite_only:
+            r._claim_ownership(db, account_id, team_id, kind="intent", invitation_id=intent["id"])
         capacity = get_capacity(team_id, conn=db)
         waiting = "waiting_sync" if capacity["occupied_count"] is None else None
         if waiting is None and not intent["seat_reserved"] and intent["invitation_state"] != "pending":
@@ -284,6 +322,7 @@ def accept_join_item(team_id, request_id, ordinal, *, task_factory=None, conn=No
         refs, _ = r._task_and_outbox(db, "team_join_target", "invitation", intent["id"],
             {"team_id": int(team_id), "request_id": int(request_id), "invitation_id": intent["id"],
              "account_id": account_id, "manager_account_id": team["manager_account_id"],
+             "invite_only": invite_only,
              "manager_revision": team["manager_revision"], "parent_task_id": request["task_id"],
              "parent_run_id": request["run_id"], "operation": request["operation"],
              "request_key": f"team-join-item:{request_id}:{ordinal}"},
@@ -379,7 +418,7 @@ def reserve_capacity(team_id, invitation_id, *, for_invite=True, conn=None):
         team = r._require_team(db, team_id, lock=True)
         invitation = _invitation(db, team_id, invitation_id, lock=True)
         capacity = get_capacity(team_id, conn=db)
-        if invitation["account_id"] is not None:
+        if invitation["account_id"] is not None and not invitation["invite_only"]:
             owner = r._one(db, f"SELECT team_id FROM {r.table('team_account_ownership')} WHERE account_id=%s",
                            (invitation["account_id"],))
             if owner is None or owner["team_id"] != int(team_id):
@@ -539,11 +578,13 @@ def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_re
         ):
             return team
         sequence = int(snapshot_sequence) if snapshot_sequence is not None else team["snapshot_sequence"] + 1
-        seen_members, seen_invitations = [], []
+        seen_members, seen_invitations, confirmed_external_emails = [], [], []
         if members is not None:
             for item in members:
                 member = _apply_member(db, team_id, item, at=at, source_revision=sequence, task_id=task_id, run_id=run_id)
                 seen_members.append(member["id"])
+                if member["membership_state"] == "joined" and member["email"]:
+                    confirmed_external_emails.append(member["email"].strip().casefold())
         if invitations is not None:
             for item in invitations:
                 email = item.get("email_snapshot") or item.get("email")
@@ -554,10 +595,10 @@ def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_re
                     key = f"account:{account_id}" if account_id is not None else (
                         f"email:{str(email).strip().casefold()}" if email else "remote:" + str(item["remote_invitation_id"]))
                     intent = r._one(db, f"""
-                        INSERT INTO {r.table('team_invitations')}(team_id,target_key,account_id,email_snapshot)
-                        VALUES (%s,%s,%s,%s) RETURNING *
-                    """, (int(team_id), key, account_id, email))
-                elif intent["account_id"] is None and account_id is not None:
+                        INSERT INTO {r.table('team_invitations')}(team_id,target_key,account_id,email_snapshot,invite_only)
+                        VALUES (%s,%s,%s,%s,%s) RETURNING *
+                    """, (int(team_id), key, account_id, email, account_id is None))
+                elif intent["account_id"] is None and account_id is not None and not intent["invite_only"]:
                     # 尚未关联的远端记录可按唯一邮箱关联；已有账号关联不随显示邮箱变化改换。
                     with db.cursor() as cur:
                         cur.execute(f"UPDATE {r.table('team_invitations')} SET account_id=%s WHERE id=%s",
@@ -574,6 +615,17 @@ def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_re
                     "membership_state": item.get("membership_state", intent["membership_state"]),
                     "last_verified_at": at,
                 }, conn=db)
+        if confirmed_external_emails:
+            # 当前快照中的成员正证据足以确认加入；不完整名单只限制缺项推断。
+            confirmed = r._all(db, f"""
+                UPDATE {r.table('team_invitations')} SET invitation_state='accepted',
+                  membership_state='joined',local_saved=TRUE,last_verified_at=%s,
+                  absent_complete_count=0,updated_at=now()
+                WHERE team_id=%s AND invite_only
+                  AND lower(btrim(COALESCE(email_snapshot,'')))=ANY(%s::text[])
+                  AND (last_verified_at IS NULL OR last_verified_at<=%s) RETURNING id
+            """, (at, int(team_id), confirmed_external_emails, at))
+            seen_invitations.extend(row["id"] for row in confirmed)
         # 首次完整缺项只增加证据；后续完整读取再次确认缺项，才消退当前关系。
         # 邀请缺项并不证明具体撤回原因，保留历史接受事实并将 pending 改为 unconfirmed。
         if members_complete and members is not None:
@@ -601,6 +653,7 @@ def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_re
                       AND (last_verified_at IS NULL OR last_verified_at<=%s)
                 """, (int(team_id), seen_invitations, at))
         if members_complete and invitations_complete and members is not None and invitations is not None:
+            _release_external_departed_members(db, team_id, at=at)
             _release_confirmed_absent(db, team_id)
         changes = {"members_complete": bool(members_complete), "invitations_complete": bool(invitations_complete),
                    "last_snapshot_at": at, "snapshot_sequence": sequence,
@@ -624,6 +677,38 @@ def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_re
         fields, values = zip(*changes.items())
         return r._one(db, f"UPDATE {r.table('team_workspaces')} SET " + ",".join(f"{key}=%s" for key in fields) +
                       ",updated_at=now() WHERE id=%s RETURNING *", (*values, int(team_id)))
+
+
+def _release_external_departed_members(db, team_id, *, at):
+    """已接受的历史邀请不能覆盖成员名单连续完整缺项的离开事实。"""
+    with db.cursor() as cur:
+        cur.execute(f"""
+            UPDATE {r.table('team_invitations')} i SET membership_state='left',
+              seat_reserved=CASE WHEN execution_status IN
+                ('queued','running','waiting','cancelling','settling','stopping')
+                THEN seat_reserved ELSE FALSE END,
+              active=CASE WHEN execution_status IN
+                ('queued','running','waiting','cancelling','settling','stopping')
+                THEN active ELSE FALSE END,updated_at=now()
+            WHERE i.team_id=%s AND i.invite_only AND i.membership_state='joined'
+              AND i.invitation_state<>'pending'
+              AND (i.last_verified_at IS NULL OR i.last_verified_at<=%s)
+              AND EXISTS (
+                SELECT 1 FROM {r.table('team_members')} m WHERE m.team_id=i.team_id
+                  AND lower(btrim(COALESCE(m.email,'')))=lower(btrim(COALESCE(i.email_snapshot,'')))
+                  AND m.membership_state='left' AND m.absent_complete_count>=2
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM {r.table('team_members')} m WHERE m.team_id=i.team_id
+                  AND lower(btrim(COALESCE(m.email,'')))=lower(btrim(COALESCE(i.email_snapshot,'')))
+                  AND m.membership_state='joined'
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM {r.table('team_invitations')} pending WHERE pending.team_id=i.team_id
+                  AND lower(btrim(COALESCE(pending.email_snapshot,'')))=lower(btrim(COALESCE(i.email_snapshot,'')))
+                  AND pending.invitation_state='pending'
+              )
+        """, (int(team_id), at))
 
 
 def _release_confirmed_absent(db, team_id):

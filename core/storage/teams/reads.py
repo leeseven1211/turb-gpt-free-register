@@ -26,7 +26,7 @@ _MEMBER_COLUMNS = (
     "last_run_id", "execution_status", "source_revision", "created_at", "updated_at",
 )
 _INVITATION_COLUMNS = (
-    "id", "team_id", "target_key", "account_id", "email_snapshot",
+    "id", "team_id", "target_key", "account_id", "invite_only", "email_snapshot",
     "remote_invitation_id", "invitation_state", "membership_state",
     "execution_status", "stage", "waiting_reason_code", "reason_code",
     "error_message", "last_task_id", "last_run_id", "active", "seat_reserved",

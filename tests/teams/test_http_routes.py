@@ -120,7 +120,13 @@ def _assert_response_contract(response, method, path):
     for template, methods in _openapi()["paths"].items():
         expression = re.sub(r"\{[^}]+\}", "[^/]+", template)
         if re.fullmatch(expression, path) and method in methods:
-            schema = methods[method]["responses"][str(response.status_code)]["content"]["application/json"]["schema"]
+            definition = methods[method]["responses"][str(response.status_code)]
+            while "$ref" in definition:
+                reference = definition["$ref"]
+                definition = _openapi()
+                for part in reference.removeprefix("#/").split("/"):
+                    definition = definition[part]
+            schema = definition["content"]["application/json"]["schema"]
             _assert_contract(response.get_json(), schema)
             return
     raise AssertionError(f"OpenAPI 未声明 {method} {path}")
@@ -197,6 +203,7 @@ def http(monkeypatch):
             "capacity": CAPACITY,
         },
         submit_join=lambda team_id, payload, key: deepcopy(JOIN),
+        invite_external=lambda team_id, payload, key: deepcopy(JOIN),
         get_join_request=lambda team_id, request_id, query: {
             "request": deepcopy(JOIN), "items": [], "total": 0, "page": 1, "page_size": 20, "revision": "join:1",
         },
@@ -250,6 +257,7 @@ def test_existing_authentication_gate_uses_team_error_envelope(http):
     ("post", "/api/teams/1/candidates/resolve", {"values": ["101"]}, 200, "items"),
     ("post", "/api/teams/1/join-preview", {"account_ids": ["101"]}, 200, "capacity"),
     ("post", "/api/teams/1/join", {"account_ids": ["101"]}, 202, "items_url"),
+    ("post", "/api/teams/1/invitations/external", {"email": "friend@example.test"}, 202, "items_url"),
     ("get", "/api/teams/1/join-requests/27", None, 200, "request"),
     ("post", "/api/teams/1/invitations/3/continue", {}, 202, "operation"),
     ("post", "/api/teams/1/invitations/3/retry", {}, 202, "operation"),
@@ -314,6 +322,24 @@ def test_body_key_is_trimmed_and_removed_before_service_call(http):
     boundary.sync_team = sync
     result = web.post("/api/teams/9007199254740993/sync", headers=AUTH, json={"idempotency_key": f"  {KEY}  "})
     assert result.status_code == 202
+
+
+def test_external_invitation_requires_auth_idempotency_and_normalizes_email(http):
+    web, boundary = http
+    path = "/api/teams/9007199254740993/invitations/external"
+    body = {"email": " Friend@Example.test "}
+    _assert_error(web.post(path, json=body), 401, "authentication_required")
+    _assert_error(web.post(path, json=body, headers=AUTH), 422, "idempotency_key_required")
+
+    def invite(team_id, payload, key):
+        assert team_id == "9007199254740993"
+        assert payload == {"email": "friend@example.test"}
+        assert key == KEY
+        return deepcopy(JOIN)
+    boundary.invite_external = invite
+    response = web.post(path, json=body, headers={**AUTH, "Idempotency-Key": KEY})
+    assert response.status_code == 202
+    _assert_response_contract(response, "post", path)
 
 
 @pytest.mark.parametrize("path", [

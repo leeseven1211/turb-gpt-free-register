@@ -5,6 +5,7 @@ import TeamBindModal from './TeamBindModal.vue';
 import TeamCandidatePickerModal from './TeamCandidatePickerModal.vue';
 import TeamDetailView from './TeamDetailView.vue';
 import TeamEditModal from './TeamEditModal.vue';
+import TeamExternalInviteModal from './TeamExternalInviteModal.vue';
 import TeamJoinModal from './TeamJoinModal.vue';
 import TeamsListView from './TeamsListView.vue';
 import {
@@ -59,7 +60,7 @@ const activeDetailTeam = shallowRef<TeamDTO | null>(null);
 const listRef = ref<InstanceType<typeof TeamsListView> | null>(null);
 const detailRef = ref<InstanceType<typeof TeamDetailView> | null>(null);
 
-// 4 个并发弹窗状态
+// 弹窗状态
 const bindModalOpen = ref(false);
 const bindModalMode = ref<'bind' | 'change_manager'>('bind');
 const bindTargetTeam = shallowRef<TeamDTO | null>(null);
@@ -73,6 +74,9 @@ const candidateTeam = shallowRef<TeamDTO | null>(null);
 const joinModalOpen = ref(false);
 const joinInitialTeam = shallowRef<TeamDTO | null>(null);
 const joinTarget = shallowRef<AccountsJoinRequestPayload | null>(null);
+
+const externalInviteModalOpen = ref(false);
+const externalInviteTeam = shallowRef<TeamDTO | null>(null);
 
 function clearJoinRequestFilter(teamId: TeamDecimalId | null = activeTeamId.value): void {
   if (!teamId) return;
@@ -103,6 +107,9 @@ function navigate(
 ): void {
   const normalized = normalizeState(next);
   const wasList = view.value === 'list';
+  if (normalized.view !== 'detail' || normalized.team_id !== externalInviteTeam.value?.id) {
+    externalInviteModalOpen.value = false;
+  }
 
   if (normalized.view === 'detail' && normalized.team_id) {
     if (wasList && typeof window !== 'undefined') {
@@ -170,6 +177,11 @@ function handleOpenJoinFromTeam(team: TeamDTO): void {
   candidateModalOpen.value = true;
 }
 
+function handleOpenExternalInvite(team: TeamDTO): void {
+  externalInviteTeam.value = team;
+  externalInviteModalOpen.value = true;
+}
+
 function openJoinFromAccounts(payload: AccountsJoinRequestPayload): void {
   joinInitialTeam.value =
     payload.targetTeamId && activeDetailTeam.value?.id === payload.targetTeamId
@@ -226,6 +238,9 @@ function handleTeamUpdated(team: TeamDTO): void {
   if (candidateTeam.value?.id === team.id) {
     candidateTeam.value = team;
   }
+  if (externalInviteTeam.value?.id === team.id) {
+    externalInviteTeam.value = team;
+  }
   if (view.value === 'detail' && activeTeamId.value === team.id) {
     detailRef.value?.updateTeamSnapshot(team);
   }
@@ -247,11 +262,21 @@ function handleJoinSubmitted(receipt: JoinRequestDTO, teamId: TeamDecimalId): vo
   void listRef.value?.refresh({ silent: true });
 }
 
+function handleExternalInviteSubmitted(receipt: JoinRequestDTO, teamId: TeamDecimalId): void {
+  if (view.value !== 'detail' || activeTeamId.value !== teamId) return;
+  externalInviteModalOpen.value = false;
+  joinRequestFilters.value = { ...joinRequestFilters.value, [teamId]: receipt.id };
+  navigate({ view: 'detail', team_id: teamId, section: 'invitations' }, 'replace');
+  void nextTick(() => detailRef.value?.refreshAll());
+  void listRef.value?.refresh({ silent: true });
+}
+
 function closeDialogs(): void {
   bindModalOpen.value = false;
   editModalOpen.value = false;
   candidateModalOpen.value = false;
   joinModalOpen.value = false;
+  externalInviteModalOpen.value = false;
 }
 
 function setVisible(nextVisible: boolean): void {
@@ -306,6 +331,7 @@ defineExpose({
       @open-edit="handleOpenEdit"
       @open-change-manager="handleOpenChangeManager"
       @open-join="handleOpenJoinFromTeam"
+      @open-external-invite="handleOpenExternalInvite"
       @team-loaded="activeDetailTeam = $event"
       @clear-join-request="clearJoinRequestFilter()"
     />
@@ -357,6 +383,16 @@ defineExpose({
       @open-task="(taskId, runId) => callbacks.openTask(taskId, runId)"
       @open-team-detail="(teamId) => { joinModalOpen = false; navigate({ view: 'detail', team_id: teamId, section: 'invitations' }, 'push'); }"
       @team-updated="handleTeamUpdated"
+      @notify="callbacks.notify"
+    />
+
+    <TeamExternalInviteModal
+      :open="externalInviteModalOpen"
+      :api="api"
+      :team="externalInviteTeam"
+      :visible="visible"
+      @close="externalInviteModalOpen = false"
+      @submitted="handleExternalInviteSubmitted"
       @notify="callbacks.notify"
     />
   </div>

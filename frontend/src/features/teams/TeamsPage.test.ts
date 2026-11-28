@@ -6,6 +6,7 @@ import TeamsListView from './TeamsListView.vue';
 import TeamDetailView from './TeamDetailView.vue';
 import TeamInvitationsTab from './TeamInvitationsTab.vue';
 import TeamJoinModal from './TeamJoinModal.vue';
+import TeamExternalInviteModal from './TeamExternalInviteModal.vue';
 import type { TeamsApi } from '../../api/teams';
 import type { components } from '../../api/teams-schema';
 import type { TeamsHostCallbacks } from './contracts';
@@ -79,6 +80,7 @@ function createStubApi(): TeamsApi {
         sync: { enabled: true, reason_code: null },
         reverify: { enabled: true, reason_code: null },
         join: { enabled: true, reason_code: null },
+        invite_external: { enabled: true, reason_code: null },
       },
       permission_verified_at: '2026-11-27T14:40:00Z',
     })),
@@ -100,7 +102,7 @@ function createStubApi(): TeamsApi {
       items: [failedInvitation], total: 1, page: 1, page_size: 20, revision: 'invitations:1', facets: {},
     })),
     getInvitation: vi.fn(), listCandidates: vi.fn(), resolveCandidates: vi.fn(),
-    previewJoin: vi.fn(), submitJoin: vi.fn(),
+    previewJoin: vi.fn(), submitJoin: vi.fn(), inviteExternal: vi.fn(async () => receipt),
     getJoinRequest: vi.fn(async () => ({
       request: receipt, items: [{
         ordinal: 0, account_id: '9007199254740999', invitation_id: '8001',
@@ -135,6 +137,84 @@ afterEach(() => {
 });
 
 describe('Team 页面真实 DTO 与导航接缝', () => {
+  it('从详情邀请外部邮箱，受理后进入邀请列表并保留请求筛选', async () => {
+    const api = createStubApi(), host = callbacks();
+    const wrapper = mount(TeamsPageShell, {
+      attachTo: document.body, props: {
+        api, callbacks: host,
+        initialNavigation: { view: 'detail', team_id: teamAlpha.id, section: 'members' },
+      },
+    });
+    mounted.push(wrapper);
+    await flushPromises();
+    const detail = wrapper.findComponent(TeamDetailView);
+    await detail.findAll('button').find(button => button.text() === '邀请外部账号')!.trigger('click');
+    const modal = wrapper.findComponent(TeamExternalInviteModal);
+    expect(modal.props('open')).toBe(true);
+    expect(modal.props('team')).toEqual(teamAlpha);
+    await modal.find('input[type="email"]').setValue('friend@example.test');
+    await modal.find('form').trigger('submit');
+    await flushPromises();
+    expect(api.inviteExternal).toHaveBeenCalledWith(teamAlpha.id, { email: 'friend@example.test' }, expect.any(AbortSignal));
+    expect(modal.props('open')).toBe(false);
+    expect(wrapper.vm.navigationState()).toEqual({
+      tab: 'teams', view: 'detail', team_id: teamAlpha.id, section: 'invitations',
+    });
+    expect(wrapper.findComponent(TeamInvitationsTab).props('joinRequestId')).toBe('9101');
+    expect(host.notify).toHaveBeenCalledWith('外部邀请请求已受理，可在邀请列表查看发送进度');
+  });
+
+  it('切换工作区时关闭外部邀请弹窗，旧提交回包不改变新工作区', async () => {
+    let resolve!: (value: ReturnType<typeof joinReceipt>) => void;
+    const pending = new Promise<ReturnType<typeof joinReceipt>>(done => { resolve = done; });
+    const api = createStubApi(), host = callbacks();
+    vi.mocked(api.inviteExternal).mockReturnValue(pending);
+    const wrapper = mount(TeamsPageShell, {
+      attachTo: document.body, props: {
+        api, callbacks: host,
+        initialNavigation: { view: 'detail', team_id: teamAlpha.id, section: 'members' },
+      },
+    });
+    mounted.push(wrapper);
+    await flushPromises();
+    await wrapper.findComponent(TeamDetailView).findAll('button')
+      .find(button => button.text() === '邀请外部账号')!.trigger('click');
+    const modal = wrapper.findComponent(TeamExternalInviteModal);
+    await modal.find('input[type="email"]').setValue('friend@example.test');
+    await modal.find('form').trigger('submit');
+    wrapper.vm.navigate({ view: 'detail', team_id: teamUnsynced.id, section: 'members' });
+    await flushPromises();
+    expect(modal.props('open')).toBe(false);
+    resolve(joinReceipt());
+    await flushPromises();
+    expect(wrapper.vm.navigationState()).toEqual({
+      tab: 'teams', view: 'detail', team_id: teamUnsynced.id, section: 'members',
+    });
+    expect(host.notify).not.toHaveBeenCalled();
+  });
+
+  it('外部邀请入口遵循独立权限动作，并给出禁止原因', async () => {
+    const api = createStubApi(), host = callbacks();
+    vi.mocked(api.detail).mockResolvedValue({
+      team: teamAlpha, permission_verified_at: null,
+      actions: {
+        sync: { enabled: true, reason_code: null },
+        reverify: { enabled: true, reason_code: null },
+        join: { enabled: true, reason_code: null },
+        invite_external: { enabled: false, reason_code: 'team_permission_denied' },
+      },
+    });
+    const wrapper = mount(TeamDetailView, {
+      attachTo: document.body,
+      props: { api, callbacks: host, teamId: teamAlpha.id, section: 'members', visible: true },
+    });
+    mounted.push(wrapper);
+    await flushPromises();
+    const invite = wrapper.findAll('button').find(button => button.text() === '邀请外部账号')!;
+    expect(invite.attributes('disabled')).toBeDefined();
+    expect(invite.attributes('title')).toContain('权限');
+  });
+
   it('保留未知计数与独立摘要，不从摘要相加推导可用席位，并保持大 ID 导航', async () => {
     const api = createStubApi(), host = callbacks();
     const wrapper = mount(TeamsPageShell, { attachTo: document.body, props: { api, callbacks: host } });

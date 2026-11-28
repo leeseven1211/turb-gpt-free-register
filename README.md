@@ -766,6 +766,8 @@ Team 管理引用已有账号，通过 `/api/teams` 提供绑定探测、工作�
 
 批量名单通过既有 selection API 的 `team_join/v1` 和 `parameters.team_id` 固定；通用批量创建目录继续只列原六类操作，Team 专用元数据位于 `selection_operations`，执行提交走 `/api/teams/{team_id}/join`。所有新 Team 写入使用统一幂等键命名空间，读接口与 `join-preview` 不登录、不请求远端、不写入占位。
 
+Team 详情的“邀请外部账号”可以填写未由本系统管理的朋友邮箱。`POST /api/teams/{team_id}/invitations/external` 接收单个 `email` 和统一幂等键，返回原有固定请求回执；HTTP 202 仅表示已排队。后台只由母号发送普通成员邀请，对方自行接受，不创建本地注册账号。邀请与成员列表将未关联账号显示为“外部账号／非本系统管理”。邀请确认后显示“等待对方接受”，后续同步确认同一工作区成员后才显示“已加入”。外部邀请计入席位；重跑和重启恢复保持仅邀请模式。已在本地管理的邮箱返回 `account_managed`，通过原“加入账号”入口操作。
+
 本轮验证范围、真实单账号验收及未达的预检性能目标见[后端验收记录](docs/superpowers/reviews/2026-11-27-team-backend-acceptance.md)。真实接受 POST 尚未验收，后端与页面均未在本轮部署。
 
 ### 4. 配置 Codex OAuth

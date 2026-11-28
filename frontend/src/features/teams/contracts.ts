@@ -44,6 +44,7 @@ export type JoinPreviewCounts = Schemas['PreviewCounts'];
 export type JoinPreviewCapacity = Schemas['Capacity'];
 export type JoinPreviewResponse = Schemas['JoinPreviewDTO'];
 export type JoinSubmitPayload = Schemas['JoinRequest'];
+export type ExternalInvitationPayload = Schemas['ExternalInvitationRequest'];
 export type JoinRequestDTO = Schemas['JoinRequestDTO'];
 export type JoinRequestItemDTO = Schemas['JoinItemDTO'];
 export type JoinRequestItemsResponse = Schemas['JoinRequestItems'];

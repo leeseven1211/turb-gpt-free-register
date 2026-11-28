@@ -41,6 +41,7 @@ const emit = defineEmits<{
   'open-edit': [team: TeamDTO];
   'open-change-manager': [team: TeamDTO];
   'open-join': [team: TeamDTO];
+  'open-external-invite': [team: TeamDTO];
   'team-loaded': [team: TeamDTO];
   'clear-join-request': [];
 }>();
@@ -91,6 +92,13 @@ const joinButtonTitle = computed(() => {
     return '当前未返回已购席位，点击可先配置本地上限或选人并设置上限';
   }
   return teamReasonLabel(joinAction.reason_code);
+});
+
+const externalInviteAction = computed(() => actions.value?.invite_external);
+const externalInviteTitle = computed(() => {
+  const action = externalInviteAction.value;
+  if (!action) return '正在读取外部邀请操作状态';
+  return action.enabled ? '向外部邮箱发送工作区邀请，由对方自行接受' : teamReasonLabel(action.reason_code);
 });
 
 const syncDisabled = computed(() => {
@@ -404,6 +412,15 @@ defineExpose({
             @click="emit('open-join', team)"
           >
             加入账号
+          </button>
+          <button
+            type="button"
+            class="tm-btn"
+            :disabled="!externalInviteAction?.enabled"
+            :title="externalInviteTitle"
+            @click="emit('open-external-invite', team)"
+          >
+            邀请外部账号
           </button>
           <button
             type="button"

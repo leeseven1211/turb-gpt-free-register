@@ -20,6 +20,7 @@ import {
   formatInvitationBusinessFacts,
   formatInvitationExecutionFacts,
   formatInvitationResultSummary,
+  isInviteOnlyInvitation,
   TEAM_ACTIVE_EXECUTION_STATUSES,
   TEAM_EXECUTION_LABELS,
   TEAM_JOIN_STAGE_LABELS,
@@ -87,6 +88,7 @@ const facets = ref<TeamFacets>({});
 const trackedRequestId = ref(props.joinRequestId || '');
 const requestActive = ref(Boolean(props.joinRequestId));
 const selectedIds = ref<Set<TeamDecimalId>>(new Set());
+const selectedInviteOnlyIds = ref<Set<TeamDecimalId>>(new Set());
 const actingIds = ref<Set<TeamDecimalId>>(new Set());
 
 // 严格 6 列：目标账号 | 业务事实 | 执行与阶段 | 结果摘要 | 时间 | 操作
@@ -120,25 +122,50 @@ function facetCount(field: string, value: string): number | null {
 
 const pageSelected = computed(() => items.value.length > 0 && items.value.every(row => selectedIds.value.has(row.id)));
 const pageIndeterminate = computed(() => !pageSelected.value && items.value.some(row => selectedIds.value.has(row.id)));
+const showBulkContinue = computed(() => selectedIds.value.size
+  ? selectedInviteOnlyIds.value.size === 0
+  : items.value.some(row => !isInviteOnlyInvitation(row)));
+const bulkRetryLabel = computed(() => {
+  const count = selectedIds.value.size;
+  const inviteOnlyCount = selectedInviteOnlyIds.value.size;
+  if (count && inviteOnlyCount) return inviteOnlyCount === count ? '批量重试发送' : '批量重试处理';
+  if (!count && items.value.length && items.value.every(isInviteOnlyInvitation)) return '批量重试发送';
+  return '批量重跑';
+});
 
 function toggleSelectAllPage(checked: boolean): void {
   const next = new Set(selectedIds.value);
+  const inviteOnlyNext = new Set(selectedInviteOnlyIds.value);
   for (const row of items.value) {
-    if (checked) next.add(row.id);
-    else next.delete(row.id);
+    if (checked) {
+      next.add(row.id);
+      if (isInviteOnlyInvitation(row)) inviteOnlyNext.add(row.id);
+    } else {
+      next.delete(row.id);
+      inviteOnlyNext.delete(row.id);
+    }
   }
   selectedIds.value = next;
+  selectedInviteOnlyIds.value = inviteOnlyNext;
 }
 
-function toggleSelectRow(invitationId: TeamDecimalId, checked: boolean): void {
+function toggleSelectRow(row: TeamInvitationDTO, checked: boolean): void {
   const next = new Set(selectedIds.value);
-  if (checked) next.add(invitationId);
-  else next.delete(invitationId);
+  const inviteOnlyNext = new Set(selectedInviteOnlyIds.value);
+  if (checked) {
+    next.add(row.id);
+    if (isInviteOnlyInvitation(row)) inviteOnlyNext.add(row.id);
+  } else {
+    next.delete(row.id);
+    inviteOnlyNext.delete(row.id);
+  }
   selectedIds.value = next;
+  selectedInviteOnlyIds.value = inviteOnlyNext;
 }
 
 function clearSelection(): void {
   selectedIds.value = new Set();
+  selectedInviteOnlyIds.value = new Set();
 }
 
 const activeFilterChips = computed(() => {
@@ -312,6 +339,7 @@ async function fetchInvitations(options: { silent?: boolean; includeFacets?: 0 |
 }
 
 async function handleContinueRow(row: TeamInvitationDTO): Promise<void> {
+  if (isInviteOnlyInvitation(row)) return;
   const scope = operationScope();
   const next = new Set(actingIds.value);
   next.add(row.id);
@@ -353,13 +381,15 @@ async function handleRetryRow(row: TeamInvitationDTO): Promise<void> {
     props.callbacks.notify(
       res.reused
         ? `已复用当前活跃执行（${row.email_snapshot}）`
-        : `已创建重跑任务（${row.email_snapshot}）`,
+        : isInviteOnlyInvitation(row)
+          ? `已受理重新发送邀请（${row.email_snapshot}），由对方自行接受`
+          : `已创建重跑任务（${row.email_snapshot}）`,
     );
     await fetchInvitations({ silent: true, includeFacets: 0 });
     if (scope.current()) emit('refresh-team');
   } catch (err) {
     if (!scope.current()) return;
-    props.callbacks.notify(err instanceof Error ? err.message : '重跑提交失败');
+    props.callbacks.notify(err instanceof Error ? err.message : isInviteOnlyInvitation(row) ? '重试发送提交失败' : '重跑提交失败');
   } finally {
     if (scope.current()) {
       const cleaned = new Set(actingIds.value);
@@ -371,7 +401,7 @@ async function handleRetryRow(row: TeamInvitationDTO): Promise<void> {
 
 async function handleBulkContinue(): Promise<void> {
   const ids = [...selectedIds.value];
-  if (!ids.length || bulkBusy.value) return;
+  if (!ids.length || bulkBusy.value || selectedInviteOnlyIds.value.size) return;
   const scope = operationScope();
   bulkBusy.value = true;
   try {
@@ -396,6 +426,8 @@ async function handleBulkContinue(): Promise<void> {
 async function handleBulkRetry(): Promise<void> {
   const ids = [...selectedIds.value];
   if (!ids.length || bulkBusy.value) return;
+  const operationLabel = bulkRetryLabel.value;
+  const onlyInvites = selectedInviteOnlyIds.value.size === ids.length;
   const scope = operationScope();
   bulkBusy.value = true;
   try {
@@ -404,14 +436,14 @@ async function handleBulkRetry(): Promise<void> {
     trackedRequestId.value = res.id;
     requestActive.value = true;
     props.callbacks.notify(
-      `批量重跑已持久受理 ${res.counts.unique_count} 项，等待后台逐项处理`,
+      `${operationLabel}已持久受理 ${res.counts.unique_count} 项，${onlyInvites ? '由对方自行接受邀请' : '等待后台逐项处理'}`,
     );
     clearSelection();
     await fetchInvitations({ silent: true, includeFacets: 0 });
     if (scope.current()) emit('refresh-team');
   } catch (err) {
     if (!scope.current()) return;
-    props.callbacks.notify(err instanceof Error ? err.message : '批量重跑失败');
+    props.callbacks.notify(err instanceof Error ? err.message : `${operationLabel}失败`);
   } finally {
     if (scope.current()) bulkBusy.value = false;
   }
@@ -526,6 +558,7 @@ defineExpose({
 
       <template #actions>
         <button
+          v-if="showBulkContinue"
           type="button"
           class="tm-btn tm-btn--soft"
           :disabled="!selectedIds.size || bulkBusy"
@@ -539,7 +572,7 @@ defineExpose({
           :disabled="!selectedIds.size || bulkBusy"
           @click="void handleBulkRetry()"
         >
-          批量重跑
+          {{ bulkRetryLabel }}
         </button>
         <button
           type="button"
@@ -561,7 +594,7 @@ defineExpose({
 
     <div class="ui-table-wrap ui-table-scroll" tabindex="0" aria-label="邀请与入组表格，可横向滚动" :aria-busy="loading">
       <table class="ui-table ui-table--sticky-end ui-table--cards" :style="{ '--ui-table-width': `${tableWidth}px` }">
-        <caption class="ui-sr-only">工作区邀请记录与自动入组状态（严格六列）</caption>
+        <caption class="ui-sr-only">工作区邀请记录与入组状态（严格六列）</caption>
         <colgroup>
           <col v-for="(width, idx) in widths" :key="idx" :style="{ width: `${width}px` }" />
         </colgroup>
@@ -718,7 +751,7 @@ defineExpose({
                   style="margin-top: 3px;"
                   :aria-label="`选择邀请记录 ${row.email_snapshot}`"
                   :checked="selectedIds.has(row.id)"
-                  @change="toggleSelectRow(row.id, ($event.target as HTMLInputElement).checked)"
+                  @change="toggleSelectRow(row, ($event.target as HTMLInputElement).checked)"
                 />
                 <div class="tm-cell-stack">
                   <div class="tm-cell-primary">
@@ -733,7 +766,10 @@ defineExpose({
                     >
                       #{{ row.account?.id }}
                     </button>
-                    <span v-else class="tm-badge tm-badge--neutral">未入库</span>
+                    <template v-else>
+                      <span class="tm-badge tm-badge--neutral">外部账号</span>
+                      <span>非本系统管理</span>
+                    </template>
                     <span v-if="row.account?.archived" class="tm-badge tm-badge--neutral">已归档</span>
 
                   </div>
@@ -806,7 +842,7 @@ defineExpose({
             <td data-label="操作">
               <div class="tm-row-actions">
                 <button
-                  v-if="row.actions.continue.enabled"
+                  v-if="row.actions.continue.enabled && !isInviteOnlyInvitation(row)"
                   type="button"
                   class="tm-btn tm-btn--sm tm-btn--soft"
                   :disabled="actingIds.has(row.id)"
@@ -821,7 +857,7 @@ defineExpose({
                   :disabled="actingIds.has(row.id)"
                   @click="void handleRetryRow(row)"
                 >
-                  重跑
+                  {{ isInviteOnlyInvitation(row) ? '重试发送' : '重跑' }}
                 </button>
                 <button
                   v-if="row.actions.view_task.enabled && row.latest_execution.task_id"
@@ -832,7 +868,7 @@ defineExpose({
                   查看任务
                 </button>
                 <span
-                  v-if="!row.actions.continue.enabled && !row.actions.retry.enabled && !(row.actions.view_task.enabled && row.latest_execution.task_id)"
+                  v-if="(!row.actions.continue.enabled || isInviteOnlyInvitation(row)) && !row.actions.retry.enabled && !(row.actions.view_task.enabled && row.latest_execution.task_id)"
                   class="tm-cell-sub"
                 >
                   —
@@ -847,10 +883,10 @@ defineExpose({
             :loading="loading"
             :error="error"
             loading-title="正在加载邀请与入组记录"
-            loading-text="同步当前工作区的远端邀请与自动加入进度"
+            loading-text="同步当前工作区的远端邀请与入组进度"
             error-title="加载邀请记录失败"
             :title="isFiltered ? '没有匹配的邀请记录' : '暂无邀请与入组记录'"
-            :text="isFiltered ? '可调整搜索或筛选条件后重试。' : '点击上方「加入账号」批量发起邀请，或等待工作区同步返回远端待接受邀请。'"
+            :text="isFiltered ? '可调整搜索或筛选条件后重试。' : '可通过「加入账号」或「邀请外部账号」发起邀请，也可同步工作区读取已有邀请。'"
             retry-label="重试"
             @retry="void fetchInvitations()"
           >

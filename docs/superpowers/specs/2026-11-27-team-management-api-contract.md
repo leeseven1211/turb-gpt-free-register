@@ -2,6 +2,8 @@
 
 日期：2026-11-27。状态：HTTP 契约 v1 已收口，后端端点、存储迁移和任务处理已在独立工作区实现，前端页面由 Antigravity 独立开发。本文与[菜单及业务设计](2026-11-27-team-management-design.md)配套；机器契约见 [OpenAPI](../../../contracts/teams.openapi.json)，生成类型见 [teams-schema.d.ts](../../../frontend/src/api/teams-schema.d.ts)，验证边界见[后端验收记录](../reviews/2026-11-27-team-backend-acceptance.md)。
 
+2026-11-28 增补：`POST /api/teams/{team_id}/invitations/external` 接收 `{email,idempotency_key?}`，认证与幂等规则同其他写接口。邮箱规范化后只接受一个目标，最长 254 字符；拒绝认证材料、角色与自动接受选项。返回 HTTP 202 `JoinRequestDTO`，只表示持久排队。邀请 DTO 增加 `invite_only`；Team 动作增加 `invite_external`。外部任务只由母号发送邀请，对方自行接受，邀请待接受不提前变为成员。重复、失败重试与恢复沿用现有固定请求和席位机制。已由本系统管理的邮箱返回 HTTP 409 `account_managed`，缺人数上限返回 HTTP 409 `team_limit_required`。
+
 ## 1. 公共约定
 
 ### 1.1 身份、时间与响应

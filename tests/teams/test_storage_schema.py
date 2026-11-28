@@ -49,6 +49,53 @@ class TeamSchemaTests(PostgresTestCase):
             actual = {row[0] for row in cur.fetchall()}
         self.assertTrue(expected.issubset(actual), expected - actual)
 
+    def test_upgrade_preserves_managed_invites_and_marks_unlinked_invites_external(self):
+        team_id = self._team()
+        invitations = postgres.qualified("team_invitations")
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"ALTER TABLE {invitations} DROP COLUMN IF EXISTS invite_only")
+            cur.execute(
+                f"DELETE FROM {postgres.qualified('team_schema_migrations')} WHERE version=2"
+            )
+            cur.execute(
+                f"INSERT INTO {invitations}(team_id,target_key,email_snapshot,account_id) "
+                "VALUES (%s,'email:friend','friend@example.test',NULL),"
+                "(%s,'account:manager','manager@example.test',%s)",
+                (team_id, team_id, self.manager_id),
+            )
+        self.storage_schema.reset_ready()
+        self.storage_schema.init()
+        self.storage_schema.reset_ready()
+        self.storage_schema.init()
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"SELECT target_key,invite_only FROM {invitations} ORDER BY target_key"
+            )
+            self.assertEqual(cur.fetchall(), [("account:manager", False), ("email:friend", True)])
+            cur.execute(
+                f"INSERT INTO {invitations}(team_id,target_key,email_snapshot,account_id) "
+                "VALUES (%s,'email:new','new@example.test',NULL) RETURNING invite_only",
+                (team_id,),
+            )
+            self.assertFalse(cur.fetchone()[0])
+
+    def test_invitation_reads_preserve_external_mode_after_email_matches_local_account(self):
+        from core.storage.teams import reads
+
+        team_id = self._team()
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"INSERT INTO {postgres.qualified('team_invitations')} "
+                "(team_id,target_key,email_snapshot,invite_only) "
+                "VALUES (%s,'email:manager','manager@example.test',TRUE) RETURNING id",
+                (team_id,),
+            )
+            invitation_id = cur.fetchone()[0]
+        saved = reads.get_invitation(team_id, invitation_id)
+        self.assertEqual(saved["account_id"], self.manager_id)
+        self.assertTrue(saved["invite_only"])
+        self.assertTrue(reads.list_invitations(team_id)["items"][0]["invite_only"])
+
     def test_unknown_counts_and_remote_facts_remain_null(self):
         team_id = self._team()
         with postgres.connect() as conn, conn.cursor() as cur:

@@ -111,6 +111,29 @@ describe('真实 Team 窄 DTO 与精确 ID', () => {
     expect(JSON.parse((mock.mock.calls[0]![1] as RequestInit).body as string)).toEqual(payload);
     expect(await api.getJoinRequest(BIG_ID_A, BIG_ID_B, { page: 1, page_size: 20 })).toEqual(page);
   });
+  it('外部邀请只发送邮箱并返回异步请求回执，网络失败重试复用幂等键', async () => {
+    const mock = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse(JOIN, 202));
+    vi.stubGlobal('fetch', mock);
+    const api = createTeamsApi();
+    const payload = { email: 'friend@example.test' };
+    await expect(api.inviteExternal(BIG_ID_A, payload)).rejects.toThrow('Failed to fetch');
+    expect(await api.inviteExternal(BIG_ID_A, payload)).toEqual(JOIN);
+    expect(mock.mock.calls[1]![0]).toBe(`/api/teams/${BIG_ID_A}/invitations/external`);
+    expect(JSON.parse((mock.mock.calls[1]![1] as RequestInit).body as string)).toEqual(payload);
+    expect(headerKey(mock, 0).length).toBeGreaterThanOrEqual(16);
+    expect(headerKey(mock, 0)).toBe(headerKey(mock, 1));
+  });
+  it('外部邀请显式幂等键与取消信号按契约发送', async () => {
+    const mock = vi.fn().mockResolvedValue(jsonResponse(JOIN, 202));
+    vi.stubGlobal('fetch', mock);
+    const controller = new AbortController();
+    await createTeamsApi().inviteExternal(BIG_ID_A, {
+      email: 'friend@example.test', idempotency_key: 'external-invite-test-123456',
+    }, controller.signal);
+    expect(headerKey(mock, 0)).toBe('external-invite-test-123456');
+    expect((mock.mock.calls[0]![1] as RequestInit).signal).toBe(controller.signal);
+  });
 });
 
 describe('Team 错误与幂等', () => {

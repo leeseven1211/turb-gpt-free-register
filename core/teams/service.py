@@ -117,6 +117,11 @@ def _invitation(row):
     complete = row.get("membership_state") == "joined" and row.get("local_saved")
     reason = "already_member" if complete else (
         "account_not_found" if not row.get("account_id") else None)
+    invite_only = bool(row.get("invite_only"))
+    if invite_only and not complete:
+        reason = ("waiting_external_acceptance"
+                  if row["invitation_state"] == "pending" and status in {"none", "success"}
+                  else None)
     error = None
     if row.get("reason_code") and status in {"failed", "partial_success", "unsupported", "interrupted"}:
         error = {"code": row["reason_code"], "message": row.get("error_message") or row["reason_code"],
@@ -125,6 +130,7 @@ def _invitation(row):
         "id": _id(row["id"]), "team_id": _id(row["team_id"]),
         "remote_invitation_id": row.get("remote_invitation_id"), "account": _account(row),
         "email_snapshot": row.get("email_snapshot"), "invitation_state": row["invitation_state"],
+        "invite_only": invite_only,
         "membership_state": row["membership_state"],
         "latest_execution": {
             "task_id": _id(row.get("last_task_id")), "run_id": _id(row.get("last_run_id")),
@@ -133,7 +139,8 @@ def _invitation(row):
         },
         "updated_at": row.get("updated_at"), "last_verified_at": row.get("last_verified_at"),
         "actions": {
-            "continue": {"enabled": reason is None, "reason_code": reason},
+            "continue": {"enabled": reason is None and not invite_only,
+                         "reason_code": reason or ("external_invite_only" if invite_only else None)},
             "retry": {"enabled": reason is None and not active,
                       "reason_code": reason or ("same_team_active" if active else None)},
             "view_task": {"enabled": row.get("last_task_id") is not None, "reason_code": None},
@@ -161,6 +168,8 @@ def get_team(team_id):
                 "sync": {"enabled": True, "reason_code": None},
                 "reverify": {"enabled": True, "reason_code": None},
                 "join": {"enabled": limited, "reason_code": None if limited else "team_limit_required"},
+                "invite_external": {"enabled": limited,
+                                    "reason_code": None if limited else "team_limit_required"},
             },
         }
 
@@ -283,6 +292,27 @@ def get_invitation(team_id, invitation_id):
         if row is None:
             raise TeamError("invitation_not_found", "邀请不存在。", status=404)
         return {"invitation": _invitation(row)}
+
+
+def invite_external(team_id, payload, key):
+    """仅持久受理外部邮箱；后台由母号发送邀请，对方自行接受。"""
+    def action(conn):
+        _team_or_error(team_id, conn=conn, for_update=True)
+        invitation = _repo().prepare_external_invitation(team_id, payload["email"], conn=conn)
+        current_capacity = domain.capacity(
+            _repo().get_capacity(team_id, conn=conn),
+            additional_required=0 if invitation["invitation_state"] == "pending"
+            or invitation["membership_state"] == "joined" else 1,
+            eligible_count=1,
+        )
+        request = _repo().create_join_request(
+            team_id, operation="join",
+            targets=[{"account_id": None, "email_snapshot": invitation["email_snapshot"],
+                      "input_invitation_id": invitation["id"]}],
+            requested_count=1, capacity=current_capacity, task_factory=_enqueue, conn=conn,
+        )
+        return _request(_repo().get_join_request(team_id, request["id"], conn=conn))
+    return _write(f"/api/teams/{team_id}/invitations/external", payload, key, 202, action)
 
 
 def list_candidates(team_id, query):

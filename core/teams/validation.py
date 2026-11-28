@@ -43,6 +43,7 @@ _PAYLOAD_FIELDS = {
     "resolve": {"values"},
     "preview": {"account_ids", "expected_emails", "selection_id", "selection_revision"},
     "join": {"account_ids", "expected_emails", "selection_id", "selection_revision"},
+    "external_invitation": {"email"},
     "invitation": set(), "invitation_bulk": {"invitation_ids"},
 }
 _READ_POSTS = {"resolve", "preview"}
@@ -191,10 +192,20 @@ def validate_payload(kind, payload):
         "create": {"manager_account_id", "workspace_id", "probe_id", "probe_revision"},
         "update": {"expected_revision"}, "sync_bulk": {"team_ids"}, "resolve": {"values"},
         "invitation_bulk": {"invitation_ids"},
+        "external_invitation": {"email"},
     }.get(kind, set())
     for field in sorted(required):
         if field not in result:
             _invalid(field, "缺少必填字段。")
+    if kind == "external_invitation":
+        email = result["email"]
+        if not isinstance(email, str):
+            _invalid("email", "请填写一个有效邮箱。")
+        email = email.strip().casefold()
+        if (len(email) > 254 or _EMAIL.fullmatch(email) is None
+                or any(ord(char) < 32 or ord(char) == 127 or char in ',;<>:"\\' for char in email)):
+            _invalid("email", "请填写一个有效邮箱，每次邀请一位朋友。")
+        result["email"] = email
     for field in {"manager_account_id", "probe_id", "selection_id"} & result.keys():
         local_id(result[field], field)
     for field in {"expected_revision", "probe_revision", "selection_revision"} & result.keys():

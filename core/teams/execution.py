@@ -764,11 +764,13 @@ def _join(context):
                 or int(invitation.get("last_run_id") or 0) != context.run_id):
             raise TeamError("team_execution_lost", "加入执行围栏已变化", retryable=True)
         team = _team(team_id)
-        for phase in ("invite", "accept"):
+        invite_only = bool(invitation.get("invite_only"))
+        for phase in (("invite",) if invite_only else ("invite", "accept")):
             stage = phase
             if phase == "invite" and invitation["membership_state"] == "joined":
                 continue
-            if phase == "invite" and invitation["invitation_state"] in {"pending", "accepted"}:
+            if phase == "invite" and (invitation["invitation_state"] == "pending" or
+                                       (not invite_only and invitation["invitation_state"] == "accepted")):
                 continue
             child_id = data.get(f"{phase}_run_id")
             child = _operations().get_run(int(child_id)) if child_id else None
@@ -811,15 +813,26 @@ def _join(context):
                           "child_task_id": child["task_id"], "child_run_id": child["id"]}
                 return gateway.OperationResult.failed("Team 子任务未完成，可继续或重跑", values)
         invitation = store.get_invitation(team_id, invitation_id)
-        if invitation["membership_state"] != "joined" or not invitation["local_saved"]:
+        if invite_only:
+            if not ((invitation["membership_state"] == "joined" and invitation["local_saved"])
+                    or invitation["invitation_state"] == "pending"):
+                raise TeamError("team_save_failed", "外部邀请事实尚未完整保存", retryable=True)
+        elif invitation["membership_state"] != "joined" or not invitation["local_saved"]:
             raise TeamError("team_save_failed", "成员核验与保存尚未完整", retryable=True)
         store.update_invitation(team_id, invitation_id, execution_fence=int(fence), changes={
             "execution_status": "success", "stage": "complete", "active": False,
             "waiting_reason_code": None, "reason_code": None, "error_message": None,
         })
+        message = "指定 Team 成员关系已核验并保存"
+        if invite_only:
+            message = ("外部成员加入事实已核验并保存" if invitation["membership_state"] == "joined"
+                       else "外部邀请已保存，等待对方接受")
         return gateway.OperationResult.success(
-            {"team_id": team_id, "invitation_id": invitation_id, "membership_state": "joined",
-             "local_saved": True}, message="指定 Team 成员关系已核验并保存",
+            {"team_id": team_id, "invitation_id": invitation_id,
+             "membership_state": invitation["membership_state"],
+             "invitation_state": invitation["invitation_state"],
+             "local_saved": invitation["local_saved"], "invite_only": invite_only},
+            message=message,
         )
     except OperationCancelled:
         if fence is not None:
@@ -875,7 +888,9 @@ def _restart_recoverable(run):
 def _spawn_join_child(context, phase, team, invitation, fence):
     payload = {
         "team_id": team["id"], "workspace_id": team["workspace_id"],
-        "invitation_id": invitation["id"], "account_id": invitation["account_id"],
+        "invitation_id": invitation["id"],
+        "account_id": None if invitation.get("invite_only") else invitation["account_id"],
+        "invite_only": bool(invitation.get("invite_only")),
         "email_snapshot": invitation["email_snapshot"], "parent_task_id": context.task_id,
         "parent_run_id": context.run_id, "intent_fence": fence,
         "manager_account_id": team["manager_account_id"], "manager_revision": team["manager_revision"],
@@ -886,10 +901,11 @@ def _spawn_join_child(context, phase, team, invitation, fence):
 
 def _validate_target(context, team, invitation):
     from core.teams.domain import classify
-    state = _store().get_account_states(team["id"], [invitation["account_id"]]).get(invitation["account_id"])
-    category, reason = classify(state, invitation["email_snapshot"])
-    if category in {"unavailable", "another_team", "missing_auth"}:
-        raise TeamError(reason, "Team 目标账号当前不能执行", retryable=True)
+    if not invitation.get("invite_only"):
+        state = _store().get_account_states(team["id"], [invitation["account_id"]]).get(invitation["account_id"])
+        category, reason = classify(state, invitation["email_snapshot"])
+        if category in {"unavailable", "another_team", "missing_auth"}:
+            raise TeamError(reason, "Team 目标账号当前不能执行", retryable=True)
     check = _store().reserve_capacity(team["id"], invitation["id"], for_invite=False)
     if not check["reserved"]:
         raise TeamError(check["reason_code"], "账号 Team 业务归属已变化", retryable=True)
@@ -941,11 +957,17 @@ def _invite(context):
             snapshot = _snapshot(context, team)
             remote = snapshot["_snapshot_result"]
             invitation = _store().get_invitation(team["id"], invitation["id"])
-            states = _store().get_account_states(team["id"], [invitation["account_id"]])
-            if invitation["membership_state"] == "joined" or states[invitation["account_id"]].get("already_member"):
+            already_member = invitation["membership_state"] == "joined"
+            if not invitation.get("invite_only"):
+                states = _store().get_account_states(team["id"], [invitation["account_id"]])
+                already_member = already_member or states[invitation["account_id"]].get("already_member")
+            if already_member:
                 return gateway.OperationResult.success({"already_member": True}, message="成员已存在，继续核验保存")
             if invitation["invitation_state"] == "pending":
-                return gateway.OperationResult.success({"invitation_exists": True}, message="有效邀请已存在，继续接受")
+                return gateway.OperationResult.success(
+                    {"invitation_exists": True},
+                    message="有效邀请已存在，等待对方接受" if invitation.get("invite_only") else "有效邀请已存在，继续接受",
+                )
             if not (remote.get("members_complete") is True and remote.get("invitations_complete") is True):
                 return _wait_intent(context, invitation, int(data["intent_fence"]), "waiting_sync", stage)
             stage = "invite"
@@ -1021,6 +1043,8 @@ def _accept(context):
     with context.lease(resource_family=RESOURCE_FAMILY, scope_kind="final"):
         try:
             team, invitation = _invitation_for_child(context)
+            if invitation.get("invite_only"):
+                raise TeamError("team_external_accept_forbidden", "外部邀请由对方自行接受")
             _validate_target(context, team, invitation)
             context.report(stage=stage, state="running", message="正在核验成员账号与指定工作区")
             adapter = remote_adapter()

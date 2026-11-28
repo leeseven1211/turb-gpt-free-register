@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import copy
 import unittest
+from unittest.mock import patch
 
-from core.storage import postgres
+from core.storage import postgres, records
 from core.storage.operations import store as operations
 from tests.teams import test_execution as execution_support
 
@@ -17,6 +18,49 @@ class TeamBatchRetryTests(execution_support.PostgresTestCase):
     bind = execution_support.TeamExecutionTests.bind
     run_task = execution_support.TeamExecutionTests.run_task
     ready = execution_support.TeamExecutionTests.ready
+    child = execution_support.TeamExecutionTests.child
+
+    def test_external_task_center_retry_preserves_mode_after_email_import_and_reuses_pending_invite(self):
+        team = self.bind()
+        invitation = self.store.prepare_external_invitation(team["id"], "friend@example.test")
+        request = self.store.create_join_request(
+            team["id"], targets=[{"account_id": None, "email_snapshot": invitation["email_snapshot"],
+                                  "input_invitation_id": invitation["id"]}],
+            task_factory=self.execution.enqueue_operation,
+        )
+        remote = execution_support._Remote(self.accounts)
+        with patch.object(self.execution, "remote_adapter", return_value=remote):
+            self.run_task("team_join_request", request["run_id"])
+            original = self.store.list_join_items(team["id"], request["id"])["items"][0]
+            self.ready(original["run_id"])
+            self.run_task("team_join", original["run_id"])
+            self.ready(original["run_id"])
+            self.run_task("team_join", original["run_id"])
+            invite = self.child(original["task_id"], "team_invite")
+            self.assertEqual("success", self.run_task("team_invite", invite["last_run_id"])["status"])
+            self.ready(original["run_id"])
+            self.assertEqual("success", self.run_task("team_join", original["run_id"])["status"])
+            self.seed(records.ACCOUNTS, [{"email": "friend@example.test", "password": "test-only-password"}])
+            retried = self.execution.retry_task(
+                operations.get_task(original["task_id"]), request_key="external-task-center-retry-0001",
+            )
+            copied = self.store.get_join_request(team["id"], retried["id"])
+            self.run_task("team_join_request", copied["run_id"])
+            item = self.store.list_join_items(team["id"], copied["id"])["items"][0]
+            self.assertEqual("accepted", item["acceptance_status"])
+            self.assertIsNone(item["account_id"])
+            self.assertTrue(operations.get_run(item["run_id"])["data"]["invite_only"])
+            self.ready(item["run_id"])
+            self.run_task("team_join", item["run_id"])
+            self.ready(item["run_id"])
+            self.assertEqual("success", self.run_task("team_join", item["run_id"])["status"])
+        self.assertEqual([self.accounts[0]], remote.invite_accounts)
+        self.assertEqual([], remote.accept_accounts)
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT count(*) FROM {postgres.qualified('operation_tasks')} WHERE task_type='team_accept'")
+            self.assertEqual(0, cur.fetchone()[0])
+            cur.execute(f"SELECT count(*) FROM {postgres.qualified('team_auth_contexts')}")
+            self.assertEqual(0, cur.fetchone()[0])
 
     def test_parent_retry_creates_new_request_without_rewriting_old_items(self):
         team = self.bind()
