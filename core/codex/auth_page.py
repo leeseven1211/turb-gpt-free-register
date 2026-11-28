@@ -15,6 +15,41 @@ _ENTRY_PATH = re.compile(r"^/(?:api|authorize|oauth/authorize)(?:/|$)", re.I)
 _SOURCES = {"document", "bootstrap", "password", "mfa", "continue", "request", "response", "redirect", "post"}
 
 
+class AuthPageResponseHeadersError(RuntimeError):
+    code = cause_code = "auth_page_response_headers_invalid"
+    category = "runtime"
+    retryable = False
+
+    def __init__(self):
+        super().__init__(self.code)
+
+
+def _response_location(headers):
+    """读取 Mapping 响应头或原生 wreq HeaderMap 的字节视图。"""
+    if headers is None:
+        return None
+
+    def text(value):
+        if isinstance(value, str):
+            return value
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            return bytes(value).decode("utf-8")
+        raise AuthPageResponseHeadersError()
+
+    try:
+        items = getattr(headers, "items", None)
+        pairs = items() if callable(items) else iter(headers)
+        for pair in pairs:
+            if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+                raise AuthPageResponseHeadersError()
+            key, value = pair
+            if text(key).lower() == "location":
+                return text(value)
+    except (AttributeError, TypeError, ValueError):
+        raise AuthPageResponseHeadersError() from None
+    return None
+
+
 def _trusted_url(url):
     if not isinstance(url, str) or any(ord(char) <= 32 or ord(char) == 127 for char in url) or "\\" in url:
         return None
@@ -116,8 +151,7 @@ class CodexAuthPageSession:
             item_url = getattr(item, "url", "")
             self.observe_url(item_url, source="response")
             if _trusted_url(item_url) is not None:
-                locations = getattr(item, "headers", None) or {}
-                location = next((value for key, value in locations.items() if key.lower() == "location"), None)
+                location = _response_location(getattr(item, "headers", None))
                 if location and _trusted_url(location) is not None:
                     self.observe_url(urljoin(item_url, location), source="redirect")
         return response

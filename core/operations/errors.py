@@ -1389,6 +1389,9 @@ _CAUSE_DETAILS: dict[str, tuple[str, str]] = {
     "worker_interrupted": ("SYS-WORKER-001", "执行进程中断"),
     "access_token_missing": ("AUTH-AT-001", "账号缺少可用 AT"),
     "auth_page_unknown": ("AUTH-PAGE-001", "认证页面状态未识别"),
+    "auth_page_response_headers_invalid": (
+        "SYS-AUTH-PAGE-001", "认证页面响应头格式无法解析",
+    ),
     "auth_route_rejected": ("OA-AUTH-000", "授权路由被拒绝"),
     "auth_cloudflare_challenge": ("OA-AUTH-CF-CHALLENGE", "认证请求被 Cloudflare 挑战阻断"),
     "browser_auth_navigation_failed": ("NET-AUTH-NAVIGATION", "浏览器认证导航失败"),

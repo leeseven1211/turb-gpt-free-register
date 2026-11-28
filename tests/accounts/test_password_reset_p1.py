@@ -5,6 +5,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from core.accounts.password_setup import reset
+from core.codex.auth_page import AuthPageResponseHeadersError
 from tests.accounts.test_password_reset_protocol import _ResetSession, _Response
 
 
@@ -79,7 +80,8 @@ class PasswordResetP1Tests(TestCase):
         self.assertEqual("new-token", result["access_token"])
 
     def _run_reset(self, *, state="prepared", verification=None, clock=None, completion_pending=None,
-                   validation_error=None, refresh_before_reset=False, authorize_landing=None):
+                   validation_error=None, refresh_before_reset=False, authorize_landing=None,
+                   preflight_session=None):
         recovery = Mock()
         recovery.checkpoint = SimpleNamespace(
             state=state, password="Candidate-password-42",
@@ -124,7 +126,10 @@ class PasswordResetP1Tests(TestCase):
                 **fixture_auth["session"], "accessToken": self.account["access_token"],
             }))
             stack.enter_context(patch.object(reset, "_session_stale", return_value=False))
-            stack.enter_context(patch.object(reset, "_network_preflight_with_retry", return_value=(session, "https://auth.openai.com/authorize")))
+            stack.enter_context(patch.object(
+                reset, "_network_preflight_with_retry",
+                return_value=(preflight_session or session, "https://auth.openai.com/authorize"),
+            ))
             send = stack.enter_context(patch.object(reset, "_send_reset_otp", side_effect=lambda *_a, **_k: sent_at.append(clock[0] if clock else 0)))
 
             def wait(_email, after_ts, **_kwargs):
@@ -157,6 +162,33 @@ class PasswordResetP1Tests(TestCase):
             )
             recovery.refresh_before_reset = refreshed
         return result, recovery, send, verify, complete, sent_at, waited_after
+
+    def test_invalid_response_headers_before_dispatch_are_terminal_and_unsubmitted(self):
+        # 在最终改密请求派发前模拟真实畸形 redirect headers，验证不会生成未知回执。
+        preflight = _ResetSession([])
+        preflight.get = Mock(return_value=SimpleNamespace(
+            url="https://auth.openai.com/authorize",
+            history=[SimpleNamespace(
+                url="https://auth.openai.com/authorize",
+                headers=object(),
+            )],
+        ))
+
+        result, recovery, send, verify, complete, _, _ = self._run_reset(
+            preflight_session=preflight,
+        )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual("auth_page_response_headers_invalid", result["cause_code"])
+        self.assertFalse(result["retryable"])
+        self.assertFalse(result["mutation_submitted"])
+        self.assertFalse(result["action_dispatched"])
+        self.assertEqual("not_submitted", result["remote_receipt_state"])
+        self.assertEqual("prepared", recovery.checkpoint.state)
+        send.assert_not_called()
+        verify.assert_not_called()
+        complete.assert_not_called()
+        self.assertTrue(issubclass(AuthPageResponseHeadersError, RuntimeError))
 
     def test_confirmed_completion_does_not_reset_password_again(self):
         result, recovery, send, verify, complete, _, _ = self._run_reset(state="confirmed")

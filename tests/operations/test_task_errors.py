@@ -135,6 +135,24 @@ class TaskErrorClassificationTests(unittest.TestCase):
                 self.assertTrue(info["reconcile_required"])
                 self.assertEqual({"cause_code": code, "outcome": "request_unknown"}, summary)
 
+    def test_invalid_auth_page_response_headers_keep_a_fixed_runtime_cause(self):
+        info = classify_task_error(
+            "AuthPageResponseHeadersError: response headers are not readable",
+            task_type="token_refresh",
+            stage="authenticate",
+            error_code="auth_page_response_headers_invalid",
+            result_summary={
+                "cause_code": "auth_page_response_headers_invalid",
+                "error_category": "runtime",
+            },
+            task_status="failed",
+        )
+        self.assertEqual("auth_page_response_headers_invalid", info["code"])
+        self.assertEqual("SYS-AUTH-PAGE-001", info["display_code"])
+        self.assertEqual("认证页面响应头格式无法解析", info["summary"])
+        self.assertEqual("internal", info["source"])
+        self.assertNotIn("diagnostics_missing", info["code"])
+
     def test_shared_login_page_exception_has_specific_reason_in_other_task_entries(self):
         for task_type in ("registration", "codex_retry"):
             for message, code in (

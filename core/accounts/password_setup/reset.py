@@ -916,7 +916,8 @@ def _run_password_reset(
             "password_reset_completion_failed" if confirmed else "password_reset_stage_failed",
             str(getattr(exc, "category", "") or "runtime"),
             message=f"{'密码已确认，收尾' if confirmed else '改密'}在 {active_stage} 阶段未完成：{cause}",
-            retryable=True, request_unknown=(remote_dispatched or pending_unknown()) and not confirmed,
+            retryable=cause != "auth_page_response_headers_invalid",
+            request_unknown=(remote_dispatched or pending_unknown()) and not confirmed,
             password_confirmed=confirmed, stage=active_stage, cause_code=cause,
             mutation_submitted=dispatched_fact(),
         )

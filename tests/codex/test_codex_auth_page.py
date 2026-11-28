@@ -128,6 +128,16 @@ class CodexAuthPageTests(unittest.TestCase):
         self.assertEqual(len(self.base.calls), 2)
         self.assertEqual(self.base.calls[0][3], {"allow_redirects": True})
 
+    def test_invalid_response_headers_report_fixed_local_contract_error(self):
+        self.base.response.headers = ["private-invalid-header-shape"]
+        with self.assertRaises(RuntimeError) as caught:
+            self.session.get("https://auth.openai.com/log-in")
+        self.assertEqual(caught.exception.code, "auth_page_response_headers_invalid")
+        self.assertEqual(caught.exception.category, "runtime")
+        self.assertIs(caught.exception.retryable, False)
+        self.assertNotIn("private-invalid", str(caught.exception))
+        self.assertEqual(len(self.base.calls), 1)
+
     def test_get_does_not_leak_action_header_or_trust_external_response_location(self):
         self.session.observe_url("/add-phone?auth_page=selected")
         self.base.response = SimpleNamespace(
