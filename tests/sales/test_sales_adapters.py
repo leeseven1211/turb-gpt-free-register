@@ -251,6 +251,37 @@ class SalesAdaptersTest(unittest.TestCase):
             result,
         )
 
+    def test_orders_requests_all_status_to_avoid_empty_filter_truncation(self):
+        class StatusFilteredTransport(FixtureTransport):
+            def __call__(self, path, body, **kwargs):
+                self.calls.append((path, body, kwargs))
+                if path == "/merchantApi/order/list":
+                    if body["status"] != 999:
+                        return {"code": 1, "data": {"list": [], "total": 0}}
+                    return {"code": 1, "data": {"list": [{
+                        "trade_no": "T-999",
+                        "quantity": 1,
+                        "sendout": 1,
+                        "status": 1,
+                        "goods": {"goods_key": "g-11"},
+                    }], "total": 1}}
+                if path == "/merchantApi/Order/orderInfo":
+                    return {"code": 1, "data": {
+                        "trade_no": "T-999",
+                        "quantity": 1,
+                        "sendout": 1,
+                        "status": 1,
+                        "goods": {"goods_key": "g-11"},
+                        "response": {"cards": ["a----b----c"]},
+                    }}
+                raise AssertionError(f"未预期的请求: {path}")
+
+        transport = StatusFilteredTransport([])
+        with patch.dict(os.environ, {"TEST_LIANDONG_TOKEN": "fixture-token"}):
+            result = LiandongAdapter(self.shop, transport=transport).orders()
+        self.assertEqual(["T-999"], [row["order_ref"] for row in result])
+        self.assertEqual(999, transport.calls[0][1]["status"])
+
     def test_order_invalid_counts_are_classified(self):
         for field in ("quantity", "sendout"):
             with self.subTest(field=field):

@@ -337,7 +337,7 @@ class LiandongAdapter:
         summaries = self._paged(
             "/merchantApi/order/list",
             {
-                "status": "",
+                "status": 999,
                 "trade_no": "",
                 "contact": "",
                 "card_no": "",
