@@ -2,7 +2,7 @@
 
 日期：2026-11-28
 
-状态：代码与本机受控证据已整理，真实账号业务验收和发布终态待补。本文不填写未取得证据的任务号、发布 SHA、PID、端口或部署结论。
+状态：代码与本机受控证据已整理，本地版本 `0b89ee49` 已发布，Rust 二进制 SHA256 为 `7bbc1794db6a44499299739c0f89d671005f02393558d8b3d14ef8a093cefd56`。真实账号业务验收仍未完成；本文只记录有证据的任务、快照和导入结果，不填写未取得的 PID、端口或健康检查结论。
 
 ## 交付范围
 
@@ -13,7 +13,7 @@
 - Rust JSONL/sidecar → Python bridge → PostgreSQL 的设备快照链路。真实 native probe 的结果可经 bridge 读回并保存，再从 PostgreSQL 读回原始设备字段、VM、HTTP 观测、构建信息、时间、device ID 和 emulation。
 - Python 原注册内核的严格重放适配，以及 Rust 同源设备、VM、HTTP、Sentinel 和改密 bridge/reset 的受管接口。
 - 改密入口的 `auto`、`strict`、`compatible` 路由，单账号 durable data 固化 `replay_mode`；严格路径绑定注册来源、原内核、构建、设备 ID、原始 fingerprint 和账号/邮箱来源。
-- 部署工具的 native artifact 校验与本地重启保护。该能力只提供受控发布入口，不代表已经发布或已经运行真实业务。
+- 部署工具的 native artifact 校验与本地重启保护；本地已发布版本 `0b89ee49` 及对应 Rust 二进制。该发布不代表真实业务验收完成，也不代表已部署 Oracle。
 
 ## 证据
 
@@ -34,6 +34,8 @@ Rust 完整离线套件 136 项通过；Python、隔离 PostgreSQL 和本机协�
 - Rust reset/device：报告记录 `cargo test --lib` 50/50 通过；Rust reset loopback 覆盖 400、429、401、503 和断连分类及单次请求边界。
 - Rust 最终 `cargo test --offline` 为 136/136 通过；release 二进制 SHA256 为 `7bbc1794db6a44499299739c0f89d671005f02393558d8b3d14ef8a093cefd56`，33 项源码、锁文件及构建文件摘要与构建清单一致。
 - 集成回归先发现并修复检查点只读探针行字段和普通 Roxy 隔离问题；冻结后的改密来源、P1 恢复、凭据仓储、受管入口和持久回执五组复验为 88 tests、5 subtests 通过。
+- 本地发布记录：版本 `0b89ee49` 已发布，使用上述 Rust 二进制；数据库备份已完成，历史资料导入已完成 4,597 条 `legacy_import` 操作证据写入，另有 3,199 个账号没有可用 legacy device profile，未伪造注册快照。
+- 本地真实验收补充：协议任务 `18967` 关联账号 `#8716`，注册快照 `#4598` 已可读回，但任务停在等待邮箱验证码，报告为“无邮件”而非注册或业务成功；Rust 任务 `18968` 被旧 guard 阻断，流程未启动，补丁待发布后重试。
 - 真实 native → bridge → PostgreSQL：隔离测试启动真实 `sentinel-rs device-probe --protocol`，读取 JSONL/sidecar，经 bridge 读回后写入隔离 PostgreSQL，再通过快照仓储读回并逐字段比较。该证据是本机链路证据，不是生产部署或真实账号业务证据。
 - Python/Rust 本机 TLS 条件结构与 VM：受控 ClientHello 结构、动态/随机字段分类、显式 HTTP 设备头边界和实际 VM 观测均有测试与诊断工具覆盖。证据只支持条件结构和观测范围，不能推出完整 TLS 会话等价。
 
@@ -55,6 +57,8 @@ Rust redirect 使用显式无自动重试/受控策略；当前证据可覆盖�
 
 SDK challenge 的真实目标挑战、完整 TLS/HTTP wire、跨内核等价和服务器冷却行为尚未完成真实业务验收。离线 VM、loopback、模拟响应和本机 probe 不能替代这些验收。
 
+失败任务也可能写入 `challenge_executed` 或 `collector_snapshot_executed`。这些标签只证明原挑战实例的来源 VM 可读环境被采到，不能单独证明 SDK challenge 程序执行成功、挑战通过、完整 TLS 等价或业务请求成功。
+
 ## 未完成事项
 
 以下事项保持待验收：
@@ -62,7 +66,7 @@ SDK challenge 的真实目标挑战、完整 TLS/HTTP wire、跨内核等价和�
 - Python 与 Rust 分别对真实账号执行改密、新密码认证、AT/session/Cookie 完整写回和业务接口身份核验。
 - 真实 SDK challenge、完整 TLS/HTTP wire 和跨内核等价证据。
 - 真实账号冷却、错误分类、只读复验和失败恢复样本。
-- 本地发布后的版本、二进制 SHA、进程 PID、工作目录、监听端口、健康检查及受管 API 验收。
+- 本地发布后的进程 PID、工作目录、监听端口、健康检查及受管 API 验收；版本 `0b89ee49` 和二进制 SHA 已有发布记录。
 - Oracle 部署、远端推送和任何生产业务结论。
 
-发布完成后由负责部署的任务补充真实任务号、发布 SHA、进程和健康检查证据；在此之前不得把本报告中的本机受控证据写成已部署或已完成真实业务。
+后续由负责验收的任务补充 Python/Rust 真实业务结果、进程和健康检查证据；在此之前不得把本报告中的本机受控证据写成完整业务成功。

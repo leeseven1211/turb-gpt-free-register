@@ -23,6 +23,9 @@ _SAFE_REPLAY_EVIDENCE_KEYS = frozenset({
     "matched", "mismatched_fields", "missing_fields", "reason", "snapshot_id",
     "status", "strict", "compatible", "registration_snapshot_present",
     "source_kernel_bound", "full_tls_equivalence_verified",
+    "source_vm_observed", "source_vm_unobserved",
+    "source_http_explicit_headers_observed",
+    "source_vm_match_verified", "source_http_match_verified",
 })
 
 
@@ -31,11 +34,20 @@ def _safe_replay_evidence(value: Any, depth: int = 0) -> Any:
     if depth > 4:
         return "[truncated]"
     if isinstance(value, Mapping):
-        return {
-            str(key): _safe_replay_evidence(item, depth + 1)
-            for key, item in list(value.items())[:80]
-            if str(key).lower() in _SAFE_REPLAY_EVIDENCE_KEYS
-        }
+        result = {}
+        for key, item in list(value.items())[:80]:
+            name = str(key).lower()
+            if name not in _SAFE_REPLAY_EVIDENCE_KEYS:
+                continue
+            if name == "source_vm_unobserved":
+                paths = item if isinstance(item, (list, tuple)) else ()
+                result[name] = [
+                    path[:300] for path in list(paths)[:80]
+                    if isinstance(path, str) and re.fullmatch(r"[A-Za-z0-9_.\[\]-]{1,300}", path)
+                ]
+            else:
+                result[name] = _safe_replay_evidence(item, depth + 1)
+        return result
     if isinstance(value, (list, tuple)):
         return [_safe_replay_evidence(item, depth + 1) for item in list(value)[:80]]
     if value is None or isinstance(value, (bool, int, float)):

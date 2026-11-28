@@ -7,6 +7,18 @@ from contextlib import ExitStack, contextmanager
 import pytest
 
 from core.accounts.password_setup import replay
+from tests.accounts.test_device_replay import _source_vm_environment
+
+
+def _native_source_vm():
+    environment = _source_vm_environment()
+    environment["navigator"]["deviceMemory"] = 8
+    environment.update(
+        observation_scope="sentinel_vm_device_allowlist", observation_status="partial",
+        execution_status="challenge_executed", timezone_iana=None, timezone_status="unavailable",
+        webgl_vendor=environment["webgl"]["vendor"], webgl_renderer=environment["webgl"]["renderer"],
+    )
+    return environment
 
 
 ACCOUNT = {
@@ -18,7 +30,7 @@ SNAPSHOT = {
     "profile_source": "native_registration", "device_id": "fixture-device",
     "emulation": "Chrome149", "raw_payload": {"emulation": "Chrome149"},
     "kernel_build": {"source_sha256": "fixture-build"},
-    "vm_observation": {"status": "observed"}, "generator_version": "fixture",
+    "vm_observation": _native_source_vm(), "generator_version": "fixture",
     "binding": {"account_id": 42, "normalized_email": ACCOUNT["email"]},
 }
 
@@ -44,6 +56,29 @@ def test_explicit_strict_request_rejects_missing_snapshot_before_network():
         with pytest.raises(replay.ReplaySelectionError) as caught:
             replay.select_replay_context(ACCOUNT, mode="strict")
     assert caught.value.code == "registration_snapshot_missing"
+
+
+def test_strict_vm_rejection_reports_source_presence_without_dispatch_or_private_payload():
+    recovery = Mock()
+    recovery.checkpoint = None
+    snapshot = {**SNAPSHOT, "vm_observation": {"observation_status": "unobserved"},
+                "raw_payload": {"user_agent": "private-source-device-value"}}
+    with (
+        _reset_dependencies(recovery) as reset,
+        patch.object(replay.device_snapshots, "load_registration_snapshot", return_value=snapshot),
+        patch("core.kernels.rust.sentinel_rs.run_native_password_reset") as native,
+        patch.object(reset, "_network_preflight_with_retry") as ordinary,
+    ):
+        result = reset.run_protocol_password_reset(ACCOUNT["email"], replay_mode="strict")
+    assert result["replay_status"] == "unavailable"
+    assert result["replay_snapshot_id"] == 8
+    assert result["mutation_submitted"] is False
+    assert result["replay_evidence"]["registration_snapshot_present"] is True
+    assert result["replay_evidence"]["source_kernel_bound"] is False
+    assert result["replay_evidence"]["source_vm_unobserved"] == ["vm_observation.observation_status"]
+    assert "private-source-device-value" not in repr(result)
+    native.assert_not_called()
+    ordinary.assert_not_called()
 
 
 @pytest.mark.parametrize("changes", [

@@ -88,6 +88,11 @@ class PasswordChangePendingReceiptTests(PostgresTestCase):
                 "registration_snapshot_present": True,
                 "source_kernel_bound": True,
                 "full_tls_equivalence_verified": False,
+                "source_vm_observed": True,
+                "source_vm_unobserved": ["vm_observation.timezone_iana"],
+                "source_http_explicit_headers_observed": False,
+                "source_vm_match_verified": False,
+                "source_http_match_verified": False,
                 "private_snapshot": {"raw_payload": "must not persist"},
             },
         }
@@ -118,6 +123,11 @@ class PasswordChangePendingReceiptTests(PostgresTestCase):
             "registration_snapshot_present": True,
             "source_kernel_bound": True,
             "full_tls_equivalence_verified": False,
+            "source_vm_observed": True,
+            "source_vm_unobserved": ["vm_observation.timezone_iana"],
+            "source_http_explicit_headers_observed": False,
+            "source_vm_match_verified": False,
+            "source_http_match_verified": False,
         }
         assert "private_snapshot" not in persisted_detail["replay_evidence"]
         finished = operation.finish_run(

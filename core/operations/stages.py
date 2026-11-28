@@ -57,6 +57,7 @@ STAGE_EVENT_FIELDS = frozenset({
 STAGES: dict[str, dict[str, str]] = {
     "authenticate": {"label": "登录与身份验证", "group": "identity"},
     "set_password": {"label": "设置账号密码", "group": "security"},
+    "device_replay": {"label": "设备证据重放", "group": "security"},
     "set_twofa": {"label": "配置 Authenticator 2FA", "group": "security"},
     "phone_verify": {"label": "手机验证", "group": "identity"},
     "credential": {"label": "保存与确认凭证", "group": "codex"},

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import queue
 import re
@@ -59,6 +60,12 @@ class SentinelRsUnavailable(RuntimeError):
     """原生二进制不存在或不可执行。"""
 
     cause_code = "sentinel_rs_binary_unavailable"
+
+
+class SentinelRsEmailSourceUnsupported(RuntimeError):
+    """所选邮箱来源没有当前原生交付模式所需的取码能力。"""
+
+    cause_code = "sentinel_rs_email_source_unsupported"
 
 
 class SentinelRsFailed(RuntimeError):
@@ -289,6 +296,7 @@ def run_registration_protocol(
 ) -> BridgeAccount:
     """协议模式：JSON Lines 双向通信，密码落库后才允许内核发 user/register。"""
     hooks = hooks or {}
+    managed_otp = hooks.get("email_source") == "email_butler"
     email_pool = _write_email_pool(request)
     db_path = request.workdir / "accounts.db"
     command = [
@@ -341,10 +349,21 @@ def run_registration_protocol(
                 max_wait=int(max_wait) if max_wait else None,
                 email_source=hooks.get("email_source"),
             )
+            if managed_otp:
+                from core.auth.email_guard import checkpoint
+
+                checkpoint()
             status = "ok" if str(code or "").strip() else "malformed"
             logger.info("sentinel-rs 协议取码完成：status=%s", status)
             note = "" if status == "ok" else "邮箱服务返回空验证码"
         except Exception as exc:  # noqa: BLE001 - 取码异常必须回给内核
+            if managed_otp:
+                from core.storage.email.address_allocations import StaleOtpFence
+
+                if isinstance(exc, StaleOtpFence):
+                    raise
+                # A failed managed read must never return an earlier candidate.
+                code = ""
             text = str(exc)
             status = "timeout" if ("超时" in text or "timeout" in text.lower() or "no_mail" in text) else "malformed"
             note = text[:200]
@@ -356,6 +375,14 @@ def run_registration_protocol(
             })
         except Exception:
             logger.exception("sentinel-rs 协议取码回执写入失败")
+
+    def run_observed_otp(callback, challenge: str, address: str, after_ts: float) -> None:
+        try:
+            callback(challenge, address, after_ts)
+        except BaseException as exc:
+            # Preserve cancellation/fence identity on the owner thread. A
+            # failed observer never sends an OTP receipt to the native child.
+            incoming.put({"callback_exception": exc})
 
     def reader() -> None:
         assert process.stdout is not None
@@ -407,6 +434,8 @@ def run_registration_protocol(
                 if process.poll() is not None:
                     break
                 continue
+            if "callback_exception" in message:
+                raise message["callback_exception"]
             kind = str(message.get("type") or "")
             data = message.get("data") if isinstance(message.get("data"), dict) else {}
             if kind == "ready":
@@ -434,8 +463,21 @@ def run_registration_protocol(
                     after_ts = float(data.get("after_ts") or 0)
                 except (TypeError, ValueError):
                     after_ts = 0.0
+                callback = fetch_otp
+                if managed_otp:
+                    if (not str(data.get("email") or "").strip()
+                            or address.strip().casefold() != request.email.strip().casefold()):
+                        raise SentinelRsResultInvalid("sentinel_rs_otp_request_email_mismatch")
+                    if (not challenge.strip() or isinstance(data.get("after_ts"), bool)
+                            or not math.isfinite(after_ts) or after_ts <= 0):
+                        raise SentinelRsResultInvalid("sentinel_rs_otp_request_invalid")
+                    from core.auth.email_guard import bind_auth_observer
+
+                    callback = bind_auth_observer(fetch_otp)
                 thread = threading.Thread(
-                    target=fetch_otp, args=(challenge, address, after_ts),
+                    target=run_observed_otp if managed_otp else fetch_otp,
+                    args=(callback, challenge, request.email, after_ts) if managed_otp
+                    else (challenge, address, after_ts),
                     name="sentinel-rs-otp", daemon=True,
                 )
                 otp_threads.append(thread)
@@ -903,7 +945,8 @@ def run_registration(
 
 __all__ = [
     "BridgeAccount", "BridgeRequest", "SentinelRsFailed", "SentinelRsResultInvalid",
-    "SentinelRsUnavailable", "binary_status", "protocol_enabled", "read_accounts",
+    "SentinelRsUnavailable", "SentinelRsEmailSourceUnsupported",
+    "binary_status", "protocol_enabled", "read_accounts",
     "resolve_binary", "run_registration", "run_registration_protocol",
     "run_password_reset_protocol", "timeout_seconds", "log_level",
 ]

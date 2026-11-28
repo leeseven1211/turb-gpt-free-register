@@ -16,6 +16,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 _SUPPORTED_EMAIL_SOURCE = "generic_api"
+_MANAGED_PROTOCOL_CODE_URL = "https://127.0.0.1:1/managed-otp"
 
 
 def _cleanup_registration_workdir(workdir: Path, identity: tuple[int, int]) -> None:
@@ -170,7 +171,8 @@ def _run_sentinel_rs_flow(
 ):
     """把一次已分配邮箱/线路交给原生进程，并返回本地后处理需要的会话事实。"""
     from core.kernels.rust.sentinel_rs.bridge import (
-        BridgeRequest, log_level, protocol_enabled, resolve_binary, run_registration, timeout_seconds,
+        BridgeRequest, SentinelRsEmailSourceUnsupported, log_level, protocol_enabled,
+        resolve_binary, run_registration, timeout_seconds,
     )
     from core.registration.service import (
         adopt_progress_thread_context,
@@ -184,10 +186,9 @@ def _run_sentinel_rs_flow(
     if otp_code:
         raise RuntimeError("Rust 内核尚不支持外部手工验证码输入")
     source = str(email_source or "").strip().lower()
-    if source != _SUPPORTED_EMAIL_SOURCE:
-        raise RuntimeError(
-            f"Rust 内核当前只支持 generic_api 邮箱来源（当前 {source or '未知'}）"
-        )
+    managed_otp = protocol_enabled() and source == "email_butler"
+    if source != _SUPPORTED_EMAIL_SOURCE and not managed_otp:
+        raise SentinelRsEmailSourceUnsupported("当前 Rust 交付模式不支持所选邮箱来源")
     email = str(email or "").strip()
     proxy = str(getattr(session, "proxy", "") or "").strip()
     if not proxy:
@@ -195,10 +196,16 @@ def _run_sentinel_rs_flow(
 
     from core import db
 
-    row = db.get_generic_api_email_by_email(email) or {}
-    code_url = str(row.get("code_url") or "").strip()
-    if not code_url:
-        raise RuntimeError("通用 API 邮箱缺少取码地址，无法交给 Rust 内核")
+    if managed_otp:
+        # Native requires a syntactically valid URL in its static pool, even
+        # though protocol OTP is served only through Python. This placeholder
+        # has no external destination or mailbox credentials.
+        code_url = _MANAGED_PROTOCOL_CODE_URL
+    else:
+        row = db.get_generic_api_email_by_email(email) or {}
+        code_url = str(row.get("code_url") or "").strip()
+        if not code_url:
+            raise RuntimeError("通用 API 邮箱缺少取码地址，无法交给 Rust 内核")
 
     workdir = Path(tempfile.mkdtemp(prefix="turb-sentinel-rs-"))
     workdir_stat = workdir.stat()

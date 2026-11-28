@@ -344,6 +344,20 @@ def run_protocol_oss_2_lifecycle(
         if not isinstance(capture_account_id, int) or not isinstance(snapshot, dict):
             return
         capture_persist_attempted = True
+        if snapshot.get("capture_kind") == "registration" and snapshot.get("operation") == "registration":
+            try:
+                from core.registration.service import registration_fact_context
+                from core.storage.accounts.registration_provenance import fill_pending_registration_driver
+
+                facts = registration_fact_context()
+                if all(facts.get(key) for key in ("attempt_id", "run_id", "execution_id", "job_id")):
+                    session._registration_driver_persistence = fill_pending_registration_driver(
+                        capture_account_id, email, _driver_name,
+                        attempt_id=facts["attempt_id"], run_id=facts["run_id"],
+                        execution_id=facts["execution_id"], job_id=facts["job_id"],
+                    )
+            except Exception as provenance_error:
+                logger.warning("注册驱动来源保存失败：type=%s", type(provenance_error).__name__)
         try:
             from core.accounts.device_capture import persist_captured_snapshot
 

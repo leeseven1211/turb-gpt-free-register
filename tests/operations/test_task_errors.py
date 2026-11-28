@@ -1902,6 +1902,26 @@ class RegistrationBrowserFailureCauseTests(unittest.TestCase):
         self.assertEqual("sentinel_rs_result_invalid", info["code"])
         self.assertEqual("profile", info["stage"])
 
+    def test_device_replay_causes_keep_explicit_local_evidence_codes(self):
+        from core.operations.errors import _DEVICE_REPLAY_CAUSE_DETAILS
+
+        for cause_code, (display_code, _summary) in _DEVICE_REPLAY_CAUSE_DETAILS.items():
+            with self.subTest(cause_code=cause_code):
+                info = classify_task_error(
+                    cause_code,
+                    stage="device_replay",
+                    task_type="password_change",
+                    error_code=cause_code,
+                    task_status="failed",
+                    result_summary={"cause_code": cause_code, "stage": "device_replay"},
+                )
+                self.assertEqual(cause_code, info["code"])
+                self.assertEqual(cause_code, info["cause_code"])
+                self.assertEqual(display_code, info["display_code"])
+                self.assertEqual("internal", info["source"])
+                self.assertNotIn("diagnostics_missing", info["code"])
+                self.assertEqual("inspect_failure", info["next_action"])
+
     def test_sentinel_rs_otp_timeout_is_not_attributed_to_other_kernels(self):
         info = classify_task_error(
             '"code":"no_code" 第 98 次取码：还没有验证码', task_type="registration",

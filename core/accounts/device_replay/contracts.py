@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from core.accounts.device_evidence import source_vm_evidence
 
 class DeviceReplayError(RuntimeError):
     """A sanitized and machine-readable failure before a strict replay can proceed."""
@@ -236,6 +237,9 @@ def validate_registration_snapshot(account: dict, snapshot: dict, current_build:
         for name in ("sec_ch_ua", "sec_ch_ua_mobile", "sec_ch_ua_platform", "device_memory"):
             if name not in profile or profile[name] is None or profile[name] == "":
                 missing.append("raw_payload." + name)
+    vm_evidence = source_vm_evidence(snapshot)
+    if not vm_evidence["eligible"]:
+        missing.extend(vm_evidence["missing"])
     missing = list(dict.fromkeys(missing))
     ok = not missing and not differences
     return ReplayValidation(ok, "" if ok else "device_replay_snapshot_ineligible",

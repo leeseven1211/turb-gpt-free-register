@@ -3,16 +3,19 @@ from __future__ import annotations
 
 import json
 import hashlib
+import re
 
 from core.storage.accounts import device_snapshots
+from core.accounts.device_evidence import source_http_observed, source_vm_evidence
 
 
 class ReplaySelectionError(RuntimeError):
-    def __init__(self, code: str):
+    def __init__(self, code: str, *, detail: dict | None = None):
         self.code = self.cause_code = code
         self.category = "device"
         self.retryable = False
         self.request_unknown = False
+        self.detail = detail or {}
         super().__init__(code)
 
 
@@ -28,6 +31,21 @@ def registration_driver(account: dict) -> str:
     ) or "")
 
 
+def _source_metadata(snapshot: dict | None) -> dict:
+    """Keep safe source facts apart from the snapshot eligible for execution."""
+    if not isinstance(snapshot, dict):
+        return {}
+    vm = source_vm_evidence(snapshot)
+    snapshot_id = snapshot.get("id")
+    return {
+        "registration_snapshot_present": True,
+        "snapshot_id": snapshot_id if type(snapshot_id) is int and snapshot_id > 0 else None,
+        "source_vm_observed": vm["eligible"],
+        "source_vm_unobserved": list(dict.fromkeys([*vm["missing"], *vm["unobserved"]])),
+        "source_http_explicit_headers_observed": source_http_observed(snapshot),
+    }
+
+
 def select_replay_context(account: dict, *, mode: str = "auto") -> dict:
     """仅消费独立的注册快照；自动模式缺证据时明确标记普通路径。"""
     if mode not in {"auto", "strict", "compatible"}:
@@ -38,6 +56,8 @@ def select_replay_context(account: dict, *, mode: str = "auto") -> dict:
         return selection
     driver = registration_driver(account)
     reason = ""
+    detail = {}
+    source_metadata = {}
     snapshot = None
     if driver not in {"protocol_oss_2", "sentinel_rs"}:
         reason = "registration_driver_not_supported" if driver else "registration_driver_missing"
@@ -60,25 +80,50 @@ def select_replay_context(account: dict, *, mode: str = "auto") -> dict:
               or snapshot.get("registration_driver") != driver
               or snapshot.get("profile_driver") != driver):
             reason = "registration_snapshot_source_mismatch"
-        elif any(not snapshot.get(key) for key in (
-            "raw_payload", "device_id", "emulation", "kernel_build",
-            "generator_version", "vm_observation", "profile_source",
-        )):
-            reason = "registration_snapshot_incomplete"
+        else:
+            # Only an account-bound registration row may expose its safe ID.
+            source_metadata = _source_metadata(snapshot)
+            if any(not snapshot.get(key) for key in (
+                "raw_payload", "device_id", "emulation", "kernel_build",
+                "generator_version", "vm_observation", "profile_source",
+            )):
+                reason = "registration_snapshot_incomplete"
+            else:
+                vm_evidence = source_vm_evidence(snapshot)
+                if not vm_evidence["eligible"]:
+                    reason = vm_evidence["reason"]
+                    detail = {"missing": vm_evidence["missing"]}
     elif snapshot is not None:
         reason = "registration_snapshot_invalid"
     if reason:
+        if source_metadata:
+            detail["source_metadata"] = source_metadata
         if mode == "strict":
-            raise ReplaySelectionError(reason)
-        return {**selection, "status": "unavailable", "reason": reason}
+            raise ReplaySelectionError(reason, detail=detail)
+        return {**selection, "status": "unavailable", "reason": reason,
+                "source_metadata": source_metadata}
     return {**selection, "status": "source_bound", "driver": driver, "snapshot": snapshot}
 
 
 def public_replay_result(selection: dict) -> dict:
     snapshot = selection.get("snapshot") or {}
+    metadata = selection.get("source_metadata")
+    if not isinstance(metadata, dict):
+        metadata = _source_metadata(snapshot) if snapshot else {}
+    snapshot_id = metadata.get("snapshot_id")
+    unobserved = metadata.get("source_vm_unobserved")
+    unobserved = [
+        item for item in unobserved
+        if isinstance(item, str) and re.fullmatch(r"vm_observation(?:\.[A-Za-z0-9_]+|\[\d+\])*", item)
+    ] if isinstance(unobserved, list) else []
     evidence = {
-        "registration_snapshot_present": bool(snapshot),
+        "registration_snapshot_present": metadata.get("registration_snapshot_present") is True,
         "source_kernel_bound": selection.get("status") == "source_bound",
+        "source_vm_observed": metadata.get("source_vm_observed") is True,
+        "source_vm_unobserved": unobserved,
+        "source_http_explicit_headers_observed": metadata.get("source_http_explicit_headers_observed") is True,
+        "source_vm_match_verified": False,
+        "source_http_match_verified": False,
         "full_tls_equivalence_verified": False,
     }
     if selection.get("reason"):
@@ -87,7 +132,7 @@ def public_replay_result(selection: dict) -> dict:
         "replay_mode": selection["mode"],
         "replay_status": selection["status"],
         "replay_driver": selection.get("driver") or "",
-        "replay_snapshot_id": snapshot.get("id"),
+        "replay_snapshot_id": snapshot_id if type(snapshot_id) is int and snapshot_id > 0 else None,
         "replay_evidence": evidence,
     }
 

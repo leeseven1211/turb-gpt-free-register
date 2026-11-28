@@ -600,11 +600,14 @@ def _run_password_reset(
             ))
         except ReplaySelectionError as exc:
             replay_context.update(status="unavailable", reason=exc.code)
+            if isinstance(exc.detail.get("source_metadata"), dict):
+                replay_context["source_metadata"] = exc.detail["source_metadata"]
             return _error(
                 exc.code, "device", message="缺少严格重放所需的注册设备证据",
                 stage="device_replay", cause_code=exc.code, mutation_submitted=False,
                 request_unknown=getattr(recovered, "state", "") in {"started", "unknown"},
                 password_confirmed=getattr(recovered, "state", "") == "confirmed",
+                detail=exc.detail,
             )
         replay_snapshot = replay_context.get("snapshot")
         replay_provenance = replay_context.get("recovery_provenance")

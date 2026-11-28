@@ -4,6 +4,27 @@ from copy import deepcopy
 import pytest
 
 
+def _source_vm_environment():
+    return {
+        "observation_status": "observed",
+        "navigator": {
+            "userAgent": "Mozilla/5.0 Chrome/152.0.0.0", "platform": "Win32", "vendor": "Google Inc.",
+            "language": "en-US", "languages": ["en-US", "en"], "hardwareConcurrency": 12,
+            "deviceMemory": {"state": "value", "value": 8}, "maxTouchPoints": 0,
+        },
+        "screen": {"width": 1536, "height": 864, "availWidth": 1536, "availHeight": 864,
+                   "colorDepth": 24, "pixelDepth": 24},
+        "window": {"innerWidth": 1536, "innerHeight": 864, "outerWidth": 1536,
+                   "outerHeight": 944, "devicePixelRatio": 1.25},
+        "webgl": {"vendor": "Google Inc. (Intel)", "renderer": "Intel D3D11"},
+        "timezone": {"name": "America/New_York", "offset_minutes": 240},
+    }
+
+
+def _source_vm_build():
+    return {"script_sha256": "a" * 64, "sdk_sha256": "b" * 64}
+
+
 def _snapshot():
     return {
         "capture_kind": "registration",
@@ -43,7 +64,9 @@ def _snapshot():
             "ua_arch": '"x86"',
         },
         "http_observation": {"status": "partial", "requests": []},
-        "vm_observation": {"status": "not_observed", "observations": []},
+        "vm_observation": {"status": "observed", "observations": [{
+            "action": "requirements", "environment": _source_vm_environment(), "build": _source_vm_build(),
+        }]},
     }
 
 
@@ -159,14 +182,10 @@ def test_probe_compares_actual_upstream_vm_with_all_saved_vm_fields(monkeypatch)
     from core.accounts.device_replay import session as replay_session
 
     snapshot = _snapshot()
-    snapshot["vm_observation"] = {
-        "status": "observed",
-        "observations": [{"action": "requirements", "environment": {
-            "navigator": {"platform": "MacIntel", "vendor": "Apple Computer, Inc."},
-            "screen": {"width": 1728, "height": 1117},
-            "webgl": {"vendor": "Apple Inc.", "renderer": "Apple GPU"},
-        }}],
-    }
+    source_environment = snapshot["vm_observation"]["observations"][0]["environment"]
+    source_environment["navigator"].update(platform="MacIntel", vendor="Apple Computer, Inc.")
+    source_environment["screen"].update(width=1728, height=1117)
+    source_environment["webgl"].update(vendor="Apple Inc.", renderer="Apple GPU")
     monkeypatch.setattr(replay_session, "current_kernel_build", lambda: snapshot["kernel_build"])
     report = probe_snapshot(
         {"email": "replay@example.test", "registration_driver": "protocol_oss_2"}, snapshot,
@@ -386,6 +405,9 @@ def test_probe_reports_matching_observed_layers_without_claiming_full_tls(monkey
         actual_vm = observe_replayed_vm(session)
     finally:
         session.close()
+    # Explicit loaded-SDK fixture; the actual offline action itself never
+    # provides this evidence and is rejected by the dedicated eligibility tests.
+    actual_vm["vm_build"]["sdk_sha256"] = "b" * 64
     snapshot["vm_observation"] = {"status": "observed", "observations": [{
         "action": "requirements", "environment": actual_vm["vm_observation"],
         "build": actual_vm["vm_build"],
@@ -433,8 +455,8 @@ def test_probe_prefers_observation_from_same_sdk_session(monkeypatch):
 
     snapshot = _snapshot()
     account = {"email": "replay@example.test", "registration_driver": "protocol_oss_2"}
-    environment = {"observation_status": "observed", "navigator": {"platform": "Win32"}}
-    build = {"sdk_sha256": "actual-loaded-sdk-sha"}
+    environment = _source_vm_environment()
+    build = _source_vm_build()
     snapshot["vm_observation"] = {"status": "observed", "observations": [{
         "action": "solve", "environment": environment, "build": build,
     }]}
@@ -447,7 +469,7 @@ def test_probe_prefers_observation_from_same_sdk_session(monkeypatch):
         report = probe_snapshot(account, snapshot, session=session)
         assert report["vm"]["matches"] is True
         assert report["vm"]["comparison_complete"] is True
-        assert report["vm"]["build"]["sdk_sha256"] == "actual-loaded-sdk-sha"
+        assert report["vm"]["build"]["sdk_sha256"] == "b" * 64
     finally:
         session.close()
 
@@ -573,6 +595,7 @@ def test_probe_missing_known_http_scope_cannot_verify_whole_source(monkeypatch):
         actual_vm = observe_replayed_vm(session)
     finally:
         session.close()
+    actual_vm["vm_build"]["sdk_sha256"] = "b" * 64
     snapshot["vm_observation"] = {"status": "observed", "observations": [{
         "action": "requirements", "environment": actual_vm["vm_observation"],
         "build": actual_vm["vm_build"],

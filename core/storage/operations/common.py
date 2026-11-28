@@ -99,6 +99,9 @@ _SAFE_REPLAY_EVIDENCE_KEYS = frozenset({
     "matched", "mismatched_fields", "missing_fields", "reason", "snapshot_id",
     "status", "strict", "compatible", "registration_snapshot_present",
     "source_kernel_bound", "full_tls_equivalence_verified",
+    "source_vm_observed", "source_vm_unobserved",
+    "source_http_explicit_headers_observed",
+    "source_vm_match_verified", "source_http_match_verified",
 })
 
 
@@ -213,7 +216,16 @@ def _scrub(value: Any, depth: int = 0) -> Any:
                             return "[truncated]"
                         if isinstance(item, dict):
                             return {
-                                str(child_key): scrub_evidence(child_value, depth + 1)
+                                str(child_key): (
+                                    [
+                                        path[:300] for path in list(child_value)[:80]
+                                        if isinstance(path, str)
+                                        and re.fullmatch(r"[A-Za-z0-9_.\[\]-]{1,300}", path)
+                                    ]
+                                    if str(child_key).lower() == "source_vm_unobserved"
+                                    and isinstance(child_value, (list, tuple))
+                                    else scrub_evidence(child_value, depth + 1)
+                                )
                                 for child_key, child_value in list(item.items())[:80]
                                 if str(child_key).lower() in _SAFE_REPLAY_EVIDENCE_KEYS
                             }

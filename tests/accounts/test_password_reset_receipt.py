@@ -137,6 +137,33 @@ def test_p1_confirmed_completion_failure_keeps_password_receipt_and_specific_cau
     assert normalized.summary["completion_pending"] is True
 
 
+def test_replay_source_evidence_keeps_exact_public_boolean_and_path_fields():
+    result = _setup_result(_password_result(
+        replay_evidence={
+            "source_vm_observed": True,
+            "source_vm_unobserved": [
+                "vm_observation.timezone_iana",
+                "private@example.test",
+                "path with secret",
+            ],
+            "source_http_explicit_headers_observed": False,
+            "source_vm_match_verified": False,
+            "source_http_match_verified": False,
+            "private_snapshot": {"raw_payload": "must not persist"},
+        },
+    ))
+
+    normalized = operation_results.safe_operation_result(result)
+
+    assert normalized.summary["replay_evidence"] == {
+        "source_vm_observed": True,
+        "source_vm_unobserved": ["vm_observation.timezone_iana"],
+        "source_http_explicit_headers_observed": False,
+        "source_vm_match_verified": False,
+        "source_http_match_verified": False,
+    }
+
+
 def test_completed_recheck_is_not_submitted_and_preserves_failed_readback_evidence():
     result = _setup_result(_password_result(
         ok=False,
