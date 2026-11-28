@@ -1,0 +1,115 @@
+# 真实设备采集、严格重放与 Rust 改密实施计划
+
+> 状态：代码实现与本机受控证据已落地，真实账号业务验收、本地发布和最终交付仍进行中。本计划覆盖完整 P2/P3，不以离线证据代替真实业务验收。
+> 执行方式：使用 superpowers:writing-plans 与 superpowers:subagent-driven-development，独立工作区并行实现，按接口整合、定向回归、独立审查后本地发布。
+
+**目标：** 注册时采对设备事实、独立持久化原始快照，后续由来源内核重放并完成协议或 Rust 改密，提供配置、HTTP、VM、传输与真实任务证据。
+
+**架构：** 保留 P1 的密码候选、执行租约和凭据收尾。新增独立加密设备快照仓储；注册采集只附加观察和结果输出，不改变注册请求序列。严格路径使用原始快照及原内核；历史缺失继续支持普通操作，但不得报告严格重放成功。
+
+**技术栈：** Python 3.12、PostgreSQL、Python wreq 0.13、项目固定 Rust wreq/wreq-util、既有 QuickJS/Node 与 Rust VM、受管账号任务。
+
+**依据：** [设备画像复用与协议改密方案](../../architecture/device-profile-reuse.md) 第 5–8 节。该文已更新为当前实现和证据状态，真实业务与发布结论仍需单独补证。
+
+## 全局约束
+
+- 本轮只部署本地，不推送远端或部署 Oracle。
+- 不执行 `rm -r` / `rm -rf`，保留其他任务修改与数据。
+- 注册快照保存原值；缺失历史事实标为缺失，不按当前配置补造原注册画像。
+- HTTP、VM 与传输观测分别说明采集方法和范围，不能用配置对象自比较证明实际一致。
+- 注册采集失败记录具体诊断，不改变注册结果、请求、重试、超时或邮箱租约。
+- 最终改密写请求只派发一次；候选持久化与派发许可仍由 Python 的既有检查点和租约控制。
+- 不升级 Rust 传输依赖。本轮严格支持实际可用档位，Python 152 与 Rust 149 分别由来源内核运行。
+- 账号秘密仅通过私有通道/仓储处理，技术报告与任务摘要不保存密码、OTP、Token 或 Cookie。
+- 测试使用 `turb_test` 和项目隔离工具，开发代码不绕过生产库保护。
+
+## 任务 1：独立设备快照仓储
+
+**文件：** `core/storage/accounts/device_snapshots.py`、`tests/storage/test_device_snapshots.py`。
+
+**接口：**
+
+```python
+save_snapshot(account_id, email, snapshot, *, conn=None) -> dict
+load_registration_snapshot(account_id, email, *, registration_driver=None) -> dict | None
+load_latest_operation_snapshot(account_id, email, *, profile_driver=None) -> dict | None
+list_snapshot_metadata(account_id, email) -> list[dict]
+```
+
+- [x] 先验证注册快照不可覆盖、幂等、账号邮箱绑定、原值保留和凭据过滤的失败用例。
+- [x] 实现加密表、唯一性与事务边界；注册快照不受 latest、刷新或回填覆盖。
+- [x] 通过真实隔离 PostgreSQL 测试，包括竞争写入、回滚与密文交换反例。
+
+## 任务 2：真实注册采集和技术来源
+
+**文件：** `core/accounts/device_capture.py`、协议上游 runner/HTTP/JS 观察点、注册生命周期、Roxy 观察点。
+
+- [x] 在协议画像合并到本地混合对象之前保留真实上游输入。
+- [x] 分别记录实际发送边界的设备头、实际 VM 可读取事实及观测范围。
+- [x] 记录源码、依赖、生成器与 VM 摘要；保留未知值。
+- [x] Rust 注册结果、失败后的已建号结果和 CLI/JSONL 均能回传真实设备快照。
+- [x] Roxy 保存真实绑定和实际观测值，接口未返回的字段不推测。
+- [x] 采集/持久化错误不改变注册执行行为，补相关回归。
+
+## 任务 3：Python 原内核重放
+
+**文件：** `core/accounts/device_replay/`、`core/auth/protocol/session.py` 的可选适配。
+
+- [x] 校验注册快照来源、原驱动、构建、设备和实际档位；错误返回具体缺失或差异。
+- [x] 使用 Python wreq 与原上游 VM，隔离旧认证态，原始字段不归一。
+- [x] 记录必要映射，不补发原本未发送的高熵头，不按 OS 猜测 GPU。
+- [x] 预检、密码重置和后续候选认证保持来源内核，不回退到 curl 或其他驱动后声称严格成功。
+- [x] 新可选参数不改变已有普通注册/刷新路径。
+
+## 任务 4：Rust 同源设备与 VM
+
+**文件：** `native/sentinel-rs/src/device.rs`、fingerprint/env/vm/http/refresh、构建清单。
+
+- [x] 原始 `DeviceFingerprint` 可序列化与直接输入，严格模式不按种子重新生成。
+- [x] 在一个设备上下文中固定 device_id、HTTP/TLS、UA/语言与 Sentinel/VM。
+- [x] VM 参数与原注册的实际观测对应；生成输入和 VM 事实分别保存。
+- [x] 编译清单能够追溯源码、锁文件和二进制；不以 Cargo 包版本代替构建身份。
+- [x] 严格模式不接受未知档位，不静默回退；提供最终写请求单次发送。
+
+## 任务 5：Rust 改密与 Python 围栏桥接
+
+**文件：** Rust `flow/password_reset.rs`、CLI/protocol，Python `reset_bridge.py`。
+
+- [x] Rust 执行原生预检、认证页面上下文、发码、验码与最终重置。
+- [x] OTP 由 Python 原邮箱服务提供，发码前记录时间锚点。
+- [x] `password_commit` 请求由 Python 持久化候选后才回复。
+- [x] `password_dispatch` 请求由 Python 重新核验租约、持久化 started 后才授权。
+- [x] 派发后无明确回执保持 unknown；重跑沿用候选，确认后只补收尾。
+- [ ] 最终 reset 成功后用相同 Rust 设备事实明确提交新密码认证，并沿用 P1 完整凭据写回与业务验证。
+
+## 任务 6：受管入口和历史技术资料
+
+**文件：** P1 reset 整合、现有账号操作入口、新诊断/迁移工具。
+
+- [x] 有可信注册快照时自动选来源内核；支持显式严格请求，缺条件明确返回不具备严格重放条件。
+- [x] 历史无快照不新增普通操作与批量重跑禁令，结果区分普通成功和严格成功。
+- [x] 历史 latest/JSON 资料仅按真实来源导入为历史操作证据，版本和发送事实未知即标未知。
+- [x] 提供账号级覆盖率、缺失字段与具体原因的脱敏技术报告，不能把回填称为真实注册采集。
+
+## 任务 7：技术证据与完整验收
+
+**文件：** `tools/diagnostics/device_replay_evidence.py`、相关测试与私有运行证据。
+
+- [x] 受控 loopback 捕获同内核注册/重放的真实 ClientHello，保留原始摘要和结构差异。
+- [x] 动态 random/GREASE/keyshare 等与稳定项分别比较，不宣称整个 TLS 会话逐字节等价。
+- [x] Python/Rust 新采集快照可读回，刷新、改密及回填不覆盖注册原文。
+- [ ] 对 Python 与 Rust 分别执行真实改密、新密码认证、完整凭据写回和业务核验，记录全部结果与冷却。
+- [ ] 验证完成后同任务只读重跑、缺失快照、错误来源/档位及失效执行反例。
+
+## 任务 8：审查、本地部署与交付
+
+- [x] 对本轮完整差异做独立审查，运行直接相关的 Python/PG 与 Rust 回归。
+- [ ] 按影响备份数据库，检查空间与本地运行配置。
+- [ ] 审查后提交，通过统一部署入口预览并本地发布已提交版本与对应 Rust 二进制。
+- [ ] 核对代码/二进制构建、PID、工作目录、监听端口、日志和健康检查。
+- [ ] 部署后通过受管 API 做真实验收，保存技术证据、覆盖率与限制，更新总设计及验收文档。
+- [ ] 安全合并本地 main；无远端推送和 Oracle 部署。
+
+## 完成判断
+
+所有任务均有实际实现及与要求相匹配的验收证据后才完成目标。未知历史注册事实可以保留未知，但必须有可查询的来源、缺失说明与普通/严格操作边界。只有离线结构验证、单一内核成功或 P1 旧证据均不足以宣布 P3 完成交付。

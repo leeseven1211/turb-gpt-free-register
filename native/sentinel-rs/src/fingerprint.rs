@@ -520,7 +520,8 @@ pub const COUNTRY_PROFILES: &[CountryProfile] = &[
 /// 一位桌面 Chrome（Windows）用户的完整设备画像。
 ///
 /// 所有字段都是**同一台机器**上能同时成立的值；`PartialEq` 用于"同 seed 可复现"的断言。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeviceFingerprint {
     // ── 身份 ──
     /// `fp_` + 12 字节 urlsafe base64（16 字符），对齐 Python `secrets.token_urlsafe(12)`
@@ -629,13 +630,14 @@ impl DeviceFingerprint {
             "navigator_language": self.locale,
             "navigator_languages": languages,
             "accept_language": self.lang_full,
-            "timezone_iana": self.timezone,
+            "timezone_iana": serde_json::Value::Null,
+            "raw_timezone_iana": self.timezone,
             "screen_width": self.screen_width,
             "screen_height": self.screen_height,
             "screen_avail_width": self.screen_width,
-            "screen_avail_height": self.screen_height - 40,
+            "screen_avail_height": self.screen_height,
             "outer_width": self.screen_width,
-            "outer_height": self.screen_height - 40,
+            "outer_height": self.screen_height + 80,
             "viewport_width": self.viewport_w,
             "viewport_height": self.viewport_h,
             "color_depth": 24,
@@ -658,8 +660,8 @@ impl DeviceFingerprint {
             "sec_ch_ua_bitness": self.ua_bitness,
             "sec_ch_ua_model": self.ua_model,
             "send_client_hints": true,
-            "webgl_vendor": "Google Inc. (NVIDIA)",
-            "webgl_renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)",
+            "webgl_vendor": crate::env::DEFAULT_WEBGL_VENDOR,
+            "webgl_renderer": crate::env::DEFAULT_WEBGL_RENDERER,
         })
     }
 

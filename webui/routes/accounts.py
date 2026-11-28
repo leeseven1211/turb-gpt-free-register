@@ -23,6 +23,7 @@ from core import account_task_store
 from core.storage import admin_repository
 from core.storage.accounts import bulk_mutations as account_bulk_mutations
 from core.storage.accounts import bulk_reads as account_bulk_reads
+from core.storage.accounts import device_snapshots
 from core.accounts import bulk_submission as account_bulk_submission
 from core.storage.task_query_context import task_query
 from core.codex import operation_service as codex_operation_service, retry_service as codex_retry_service, token_refresh_service as codex_token_refresh_service
@@ -481,8 +482,14 @@ def create_accounts_blueprint(context: WebUIContext):
             return jsonify({"ok": False, **result}), 409
         return jsonify({"ok": True, **result}), 202
 
-    def _account_action_result(acc_id: int, action: str, *, trigger: str):
+    def _account_action_result(acc_id: int, action: str, *, trigger: str, replay_mode=None):
         action = str(action or "").strip().lower()
+        if replay_mode is not None:
+            replay_mode = str(replay_mode).strip().lower()
+            if replay_mode not in {"auto", "strict", "compatible"}:
+                return {"accepted": False, "error": "replay_mode 只支持 auto、strict、compatible"}, 400
+            if action != "password_change":
+                return {"accepted": False, "error": "replay_mode 仅支持 password_change"}, 400
         if action == "password":
             queued = _enqueue_account_setup(acc_id, trigger=trigger, steps={"password"}, task_type="password_setup")
         elif action == "twofa":
@@ -494,6 +501,7 @@ def create_accounts_blueprint(context: WebUIContext):
                 steps={"password"},
                 task_type="password_change",
                 operation="password_change",
+                replay_mode=replay_mode,
             )
         elif action == "twofa_change":
             queued = _enqueue_account_setup(
@@ -523,8 +531,43 @@ def create_accounts_blueprint(context: WebUIContext):
             acc_id,
             data.get("action"),
             trigger=f"manual_account_{str(data.get('action') or 'action').strip().lower()}",
+            replay_mode=data.get("replay_mode"),
         )
         return jsonify({"ok": status < 400, **payload}), status
+
+    @bp.get("/api/accounts/<int:acc_id>/device-evidence")
+    def api_account_device_evidence(acc_id: int):
+        account = db.get_account(acc_id)
+        if not account:
+            return jsonify({"ok": False, "error": "账号不存在"}), 404
+        kind = str(request.args.get("kind") or "").strip().lower()
+        if kind and kind not in {"registration", "operation"}:
+            return jsonify({"ok": False, "error": "kind 只支持 registration、operation"}), 400
+        email = str(account.get("email") or "").strip()
+        try:
+            items = device_snapshots.list_snapshot_metadata(acc_id, email)
+        except Exception:
+            logger.exception("读取设备证据 metadata 失败：account_id=%s", acc_id)
+            return jsonify({"ok": False, "error": "设备证据读取失败"}), 503
+        if kind:
+            items = [item for item in items if item.get("capture_kind") == kind]
+        missing = sorted({
+            str(field)
+            for item in items
+            for field in (item.get("missing_fields") or [])
+            if isinstance(field, str)
+        })
+        return jsonify({
+            "ok": True,
+            "account_id": acc_id,
+            "kind": kind or None,
+            "items": items,
+            "coverage": {
+                "available": bool(items),
+                "captured_count": len(items),
+                "missing_fields": missing,
+            },
+        })
 
     @bp.post("/api/accounts/complete-bulk")
     def api_accounts_complete_bulk():

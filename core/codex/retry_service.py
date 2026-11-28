@@ -152,6 +152,107 @@ def _attach_auth_projection(
     return result
 
 
+def _select_password_replay_route(
+    account: dict,
+    *,
+    password_driver: str,
+    execution_settings: dict | None,
+    force_password_reset: bool,
+    task_id: int | None = None,
+    execution_fence: dict | None = None,
+) -> dict:
+    """在账号改密入口选择重放来源，避免严格模式落入 Roxy mutation。"""
+    from core.accounts.password_setup.replay import select_replay_context
+
+    mode = str((execution_settings or {}).get("replay_mode") or "auto").strip().lower()
+    selection = {
+        "mode": mode,
+        "status": "compatible",
+        "driver": "",
+        "snapshot": None,
+        "reason": "",
+    }
+    if not force_password_reset:
+        return {
+            "password_driver": password_driver,
+            "selection": selection,
+            "pass_replay_mode": None,
+        }
+    try:
+        from core.storage.accounts.password_recovery import (
+            has_manual_password_change_checkpoint,
+        )
+
+        checkpoint_lookup = {}
+        if isinstance(task_id, int) and task_id > 0:
+            checkpoint_lookup["task_id"] = int(task_id)
+        if isinstance(execution_fence, dict) and execution_fence.get("run_id"):
+            checkpoint_lookup["operation_run_id"] = int(execution_fence["run_id"])
+        if isinstance(execution_fence, dict) and execution_fence.get("execution_id"):
+            checkpoint_lookup["operation_execution_id"] = str(execution_fence["execution_id"])
+        has_checkpoint = has_manual_password_change_checkpoint(
+            int(account.get("id") or 0),
+            str(account.get("email") or ""),
+            **checkpoint_lookup,
+        )
+    except Exception:
+        return {
+            "password_driver": "protocol",
+            "selection": {
+                **selection,
+                "status": "deferred",
+                "reason": "manual_password_change_checkpoint_read_failed",
+            },
+            "pass_replay_mode": mode if mode in {"strict", "compatible"} else None,
+        }
+    if has_checkpoint:
+        return {
+            "password_driver": "protocol",
+            "selection": {
+                **selection,
+                "status": "deferred",
+                "reason": "manual_password_change_checkpoint_present",
+            },
+            "pass_replay_mode": mode if mode in {"strict", "compatible"} else None,
+        }
+    if mode == "strict":
+        # reset.py 需要先恢复 durable checkpoint，再在其内部拒绝缺失的
+        # 注册快照；入口不能提前返回而跳过已完成改密的只读收尾。
+        return {
+            "password_driver": "protocol",
+            "selection": {**selection, "status": "deferred"},
+            "pass_replay_mode": "strict",
+        }
+    if mode == "compatible":
+        return {
+            "password_driver": password_driver,
+            "selection": selection,
+            "pass_replay_mode": "compatible" if password_driver == "protocol" else None,
+        }
+    try:
+        selection = select_replay_context(account, mode="auto")
+    except Exception:
+        return {
+            "password_driver": "protocol",
+            "selection": {**selection, "status": "deferred", "reason": "registration_snapshot_read_failed"},
+            "pass_replay_mode": None,
+        }
+    effective_driver = password_driver
+    if selection.get("status") == "source_bound":
+        # 受管改密必须先进入协议 reset 入口，由 reset.py 再按快照选择
+        # 对应的源内核；这里不把 source driver 暴露成旧配置值。
+        effective_driver = "protocol"
+    elif selection.get("reason") == "registration_snapshot_read_failed":
+        # 快照读取失败不能静默退回 Roxy；让 reset.py 保持协议入口并
+        # 按其现有 auto 逻辑分类，避免跨 Run 误发浏览器 mutation。
+        effective_driver = "protocol"
+    return {
+        "password_driver": effective_driver,
+        "selection": selection,
+        "pass_replay_mode": None,
+    }
+
+
 class CodexRetryStopped(RuntimeError):
     """用户手动停止 Codex 补跑。"""
 
@@ -1437,6 +1538,17 @@ def run_twofa_worker(
             if password_driver_override is not None
             else getattr(account_cfg, "ACCOUNT_PASSWORD_DRIVER", "roxy")
         ).strip().lower()
+        replay_route = _select_password_replay_route(
+            account,
+            password_driver=password_driver,
+            execution_settings=execution_settings,
+            force_password_reset=force_password_reset,
+            task_id=task_id,
+            execution_fence=execution_fence,
+        ) if "password" in requested_steps else {
+            "password_driver": password_driver,
+        }
+        password_driver = str(replay_route["password_driver"]).strip().lower()
         plan_driver = str(
             plan_driver_override
             if plan_driver_override is not None
@@ -1702,6 +1814,9 @@ def run_twofa_worker(
                             "refresh_driver": execution_settings.get("at_refresh_driver"),
                             "refresh_protocol_version": execution_settings.get("protocol_version"),
                         }} if execution_settings else {}),
+                        **({"replay_mode": str(execution_settings.get("replay_mode")).strip().lower()}
+                           if str((execution_settings or {}).get("replay_mode") or "").strip().lower()
+                           in {"strict", "compatible"} else {}),
                     )
                 else:
                     password_result = run_protocol_password_setup(

@@ -5,7 +5,9 @@ const vm = require('node:vm');
 const cryptoMod = require('node:crypto');
 
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-const sdkRaw = fs.readFileSync(process.env.OPENAI_SENTINEL_SDK_FILE, 'utf8');
+const snapshotOnly = input.action === 'device_snapshot';
+const sdkBytes = snapshotOnly ? null : fs.readFileSync(process.env.OPENAI_SENTINEL_SDK_FILE);
+const sdkRaw = sdkBytes ? sdkBytes.toString('utf8') : '';
 
 // ─── SDK hook strings ──────────────────────────────────────────
 // 这三处替换是整条 Sentinel 链路的命门：外面（node）能拿到 SDK 内部函数，
@@ -56,9 +58,11 @@ function mustReplace(src, pattern, replacement, label) {
 }
 
 let sdk = sdkRaw;
-sdk = mustReplace(sdk, SDK_GLOBAL_PATCH, SDK_GLOBAL_REPLACEMENT, 'SDK_GLOBAL');
-sdk = mustReplace(sdk, INSTANCE_PATCH, INSTANCE_REPLACEMENT, 'INSTANCE');
-sdk = mustReplace(sdk, EXPOSE_PATCH, EXPOSE_REPLACEMENT, 'EXPOSE');
+if (!snapshotOnly) {
+  sdk = mustReplace(sdk, SDK_GLOBAL_PATCH, SDK_GLOBAL_REPLACEMENT, 'SDK_GLOBAL');
+  sdk = mustReplace(sdk, INSTANCE_PATCH, INSTANCE_REPLACEMENT, 'INSTANCE');
+  sdk = mustReplace(sdk, EXPOSE_PATCH, EXPOSE_REPLACEMENT, 'EXPOSE');
+}
 
 // ─── Helpers ───────────────────────────────────────────────────
 
@@ -664,9 +668,74 @@ context.self = context;
 context.top = context;
 context.parent = context;
 
+function observeDeviceEnvironment() {
+  // Read the same objects exposed to sdk.js; never copy the caller's input.
+  return vm.runInContext(`(() => {
+    const nav = navigator;
+    const gl = document.createElement('canvas').getContext('webgl');
+    const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    return {
+      observation_status: 'observed',
+      navigator: {
+        userAgent: nav.userAgent, platform: nav.platform, vendor: nav.vendor,
+        language: nav.language, languages: Array.from(nav.languages || []),
+        hardwareConcurrency: nav.hardwareConcurrency,
+        deviceMemory: typeof nav.deviceMemory === 'undefined'
+          ? {state: 'undefined'} : {state: 'value', value: nav.deviceMemory},
+        maxTouchPoints: nav.maxTouchPoints, webdriver: nav.webdriver,
+        userAgentData: typeof nav.userAgentData === 'undefined'
+          ? {state: 'undefined'} : {state: 'present'},
+      },
+      screen: {
+        width: screen.width, height: screen.height,
+        availWidth: screen.availWidth, availHeight: screen.availHeight,
+        colorDepth: screen.colorDepth, pixelDepth: screen.pixelDepth,
+      },
+      window: {
+        innerWidth, innerHeight, outerWidth, outerHeight, devicePixelRatio,
+      },
+      webgl: gl && dbg ? {
+        vendor: gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL),
+        renderer: gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL),
+      } : {state: 'not_available'},
+      timezone: {
+        name: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+        offset_minutes: new Date().getTimezoneOffset(),
+      },
+    };
+  })()`, context, {timeout: 1000});
+}
+
+function writeResult(result) {
+  if (input.capture_device_environment || snapshotOnly) {
+    try {
+      result.vm_observation = observeDeviceEnvironment();
+      result.vm_build = {
+        node: process.version, v8: process.versions.v8, icu: process.versions.icu,
+        unicode: process.versions.unicode, cldr: process.versions.cldr,
+        timezone_database: process.versions.tz,
+        script_sha256: cryptoMod.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex'),
+      };
+      if (sdkBytes) {
+        result.vm_build.sdk_sha256 = cryptoMod.createHash('sha256').update(sdkBytes).digest('hex');
+      }
+    } catch (_) {
+      // Observation cannot replace a successful token or expose SDK/input data.
+      result.vm_observation = {
+        observation_status: 'failed', diagnostic: 'vm_capture_failed',
+      };
+    }
+  }
+  process.stdout.write(JSON.stringify(result));
+}
+
 // ─── Create VM sandbox & load SDK ──────────────────────────────
 
 vm.createContext(context);
+if (snapshotOnly) {
+  writeResult({});
+  process.exit(0);
+}
 vm.runInContext(sdk, context, { timeout: 10000 });
 
 // ─── Hook 生效校验（替换"命中"≠"生效"） ───────────────────────
@@ -770,12 +839,12 @@ async function dispatchBehavior(durationMs) {
         new Promise((_, rej) => setTimeout(() => rej(new Error('init timeout')), 8000)),
       ]);
       if (capturedProof) {
-        process.stdout.write(JSON.stringify({ request_p: capturedProof }));
+        writeResult({ request_p: capturedProof });
         return;
       }
     } catch (_) {}
     const requestP = await context.__debugP.getRequirementsToken();
-    process.stdout.write(JSON.stringify({ request_p: requestP }));
+    writeResult({ request_p: requestP });
     return;
   }
 
@@ -798,7 +867,7 @@ async function dispatchBehavior(durationMs) {
         } catch (_) {
           soToken = '';
         }
-        process.stdout.write(JSON.stringify({ token: mainToken, so_token: soToken || '' }));
+        writeResult({ token: mainToken, so_token: soToken || '' });
         return;
       }
     } catch (_) {}
@@ -823,13 +892,13 @@ async function dispatchBehavior(durationMs) {
       id: String(input.device_id || ''),
       flow,
     });
-    process.stdout.write(JSON.stringify({
+    writeResult({
       token: fallbackToken,
       final_p: finalP,
       t: tValue,
       so_token: '',
       fallback: true,
-    }));
+    });
     return;
   }
 

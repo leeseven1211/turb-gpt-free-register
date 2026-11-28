@@ -327,14 +327,25 @@ class WebUIContext:
         steps: set[str] | tuple[str, ...] | list[str] | None = None,
         task_type: str | None = None,
         operation: str | None = None,
+        replay_mode: str | None = None,
     ) -> dict:
         """委托共享账号协调器，保留现有入口与配置捕获。"""
         from config.account import completion_settings
         from core.accounts import operation_coordinator
+        kwargs = {
+            "trigger": trigger,
+            "steps": steps,
+            "task_type": task_type,
+            "operation": operation,
+            "snapshot_bundle": _runtime_execution_settings(completion_settings()),
+            "register_handlers": _register_runtime_handlers,
+            "operation_logger": self.logger,
+        }
+        normalized_replay_mode = str(replay_mode or "").strip().lower()
+        if normalized_replay_mode in {"strict", "compatible"}:
+            kwargs["replay_mode"] = normalized_replay_mode
         return operation_coordinator.enqueue_account_setup(
-            account_id, trigger=trigger, steps=steps, task_type=task_type, operation=operation,
-            snapshot_bundle=_runtime_execution_settings(completion_settings()),
-            register_handlers=_register_runtime_handlers, operation_logger=self.logger,
+            account_id, **kwargs,
         )
 
     def enqueue_account_completion(

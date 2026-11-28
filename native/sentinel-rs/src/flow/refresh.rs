@@ -75,6 +75,18 @@ pub struct RefreshConfig {
     pub user_agent: Option<String>,
     #[serde(default)]
     pub accept_language: Option<String>,
+    /// 原始 Rust 设备结构；提供后禁止重新生成或补值。
+    #[serde(default)]
+    pub fingerprint: Option<crate::fingerprint::DeviceFingerprint>,
+    #[serde(default)]
+    pub strict_replay: bool,
+    #[serde(default)]
+    pub strict_vm: Option<Value>,
+    #[serde(default)]
+    pub strict_kernel_build: Option<Value>,
+    /// 仅供本机隔离传输证据采集，真实认证操作不会读取此项。
+    #[serde(default)]
+    pub device_probe_url: Option<String>,
 }
 
 /// 成功结果：只带刷新事实，不带密码。
@@ -88,6 +100,7 @@ pub struct RefreshOutcome {
     pub device_id: String,
     /// 本次刷新实际使用的设备画像（供 Python 侧复用同一台设备）。
     pub profile: serde_json::Value,
+    pub device_snapshot: serde_json::Value,
 }
 
 // ─────────────────────────── 错误 ───────────────────────────
@@ -173,34 +186,24 @@ pub async fn refresh_once(
     cfg: &RefreshConfig,
     sentinel: &dyn SentinelTokenSource,
 ) -> Result<RefreshOutcome> {
+    let prepared = crate::device::PreparedDeviceContext::prepare(cfg)?;
+    refresh_once_prepared(cfg, sentinel, &prepared).await
+}
+
+/// 调用方先固定设备，再用同一设备创建 Sentinel 源和认证客户端。
+pub async fn refresh_once_prepared(
+    cfg: &RefreshConfig,
+    sentinel: &dyn SentinelTokenSource,
+    prepared: &crate::device::PreparedDeviceContext,
+) -> Result<RefreshOutcome> {
     if cfg.email.trim().is_empty() {
         bail!("refresh.email 不能为空");
     }
     let email = cfg.email.trim().to_string();
-    let ua = cfg
-        .user_agent
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| super::DEFAULT_USER_AGENT.to_string());
-    let lang = cfg
-        .accept_language
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| super::DEFAULT_ACCEPT_LANGUAGE.to_string());
-
-    // 指纹：有 device_id 时用它当 seed，保证同一账号画像稳定。
-    let fp = crate::fingerprint::DeviceFingerprint::generate_for_country(
-        Some(cfg.device_id.trim()).filter(|value| !value.is_empty()),
-        cfg.country.as_deref(),
-    );
-    let emulation = http::parse_emulation(&fp.emulation);
-
-    let client = http::Client::build_with_emulation(
-        &ua,
-        cfg.proxy.as_deref(),
-        http::RetryPolicy::default(),
-        emulation,
-    )?;
+    let ua = &prepared.user_agent;
+    let lang = &prepared.accept_language;
+    let fp = &prepared.fingerprint;
+    let client = prepared.build_client(cfg.proxy.as_deref())?;
 
     // 1) 注入会话 Cookie（过期/异域的直接丢弃）。
     let now = now_ts();
@@ -220,19 +223,16 @@ pub async fn refresh_once(
             .ok();
         injected += 1;
     }
-    let mut device_id = cfg.device_id.trim().to_string();
-    if device_id.is_empty() {
-        for item in &cfg.cookies {
-            if item.name.eq_ignore_ascii_case("oai-did") && !item.value.trim().is_empty() {
-                device_id = item.value.trim().to_string();
-                break;
-            }
+    let mut device_id = prepared.device_id.clone();
+    if prepared.strict_replay {
+        for domain in [".chatgpt.com", ".auth.openai.com"] {
+            client.add_cookie("oai-did", &device_id, domain, "/", true)?;
         }
     }
-    if device_id.is_empty() {
-        device_id = uuid::Uuid::new_v4().to_string();
-    }
     let builder = AuthRequestBuilder::new(&ua, &lang, &device_id).with_fingerprint(&fp);
+    let capture = crate::device::DeviceCapture::new(
+        prepared, &client, sentinel, "refresh_at", "operation",
+    );
 
     // 2) 快路径：只读会话，不登录。
     if injected > 0 {
@@ -240,7 +240,8 @@ pub async fn refresh_once(
         match read_session(&client, &builder, true).await {
             Ok(Some(info)) => {
                 verify_identity(&info, &email, cfg)?;
-                let outcome = build_outcome(&client, &builder, info, true, vec!["session_cookie".into()], &device_id, &fp);
+                let mut outcome = build_outcome(&client, &builder, info, true, vec!["session_cookie".into()], &device_id, &fp);
+                outcome.device_snapshot = capture.snapshot();
                 crate::protocol::progress("session_cache", "success", Some("会话有效，已取得新 AT"));
                 crate::protocol::progress("token", "success", Some("已取得并核验最新 AT"));
                 return Ok(outcome);
@@ -261,7 +262,8 @@ pub async fn refresh_once(
 
     // 3) 重登：warmup → signin → authorize。
     crate::protocol::progress("authenticate", "running", Some("开始重新登录"));
-    let probe = builder_for_merge(&ua, &lang, "");
+    let probe = AuthRequestBuilder::new(&ua, &lang, if prepared.strict_replay { &device_id } else { "" });
+    let probe = if prepared.legacy_refresh_policy { probe } else { probe.with_fingerprint(fp) };
     let warm = super::authorize::warmup(&client, &probe)
         .await
         .map_err(|error| {
@@ -269,8 +271,12 @@ pub async fn refresh_once(
                 .retryable(true)
                 .detail(error.to_string())
         })?;
-    if device_id.is_empty() || device_id != warm.device_id {
+    if prepared.strict_replay && device_id != warm.device_id {
+        bail!("strict_replay_device_id_changed");
+    }
+    if !prepared.strict_replay && (device_id.is_empty() || device_id != warm.device_id) {
         device_id = warm.device_id.clone();
+        capture.set_device_id(&device_id);
     }
     let builder = AuthRequestBuilder::new(&ua, &lang, &device_id).with_fingerprint(&fp);
     let auth_url = super::authorize::fetch_authorize_url(
@@ -305,13 +311,10 @@ pub async fn refresh_once(
     )
     .await?;
     verify_identity(&info, &email, cfg)?;
-    let outcome = build_outcome(&client, &builder, info, false, methods, &device_id, &fp);
+    let mut outcome = build_outcome(&client, &builder, info, false, methods, &device_id, &fp);
+    outcome.device_snapshot = capture.snapshot();
     crate::protocol::progress("token", "success", Some("已取得并核验最新 AT"));
     Ok(outcome)
-}
-
-fn builder_for_merge(ua: &str, lang: &str, device_id: &str) -> AuthRequestBuilder {
-    AuthRequestBuilder::new(ua, lang, device_id)
 }
 
 fn build_outcome(
@@ -336,6 +339,7 @@ fn build_outcome(
         methods,
         device_id: device_id.to_string(),
         profile: fp.python_profile(),
+        device_snapshot: Value::Null,
     }
 }
 

@@ -89,6 +89,18 @@ _SAFE_PASSWORD_RECEIPT_KEYS = frozenset({
     "business_verified",
 })
 
+_SAFE_REPLAY_KEYS = frozenset({
+    "replay_mode", "replay_status", "replay_driver", "replay_snapshot_id",
+    "replay_evidence",
+})
+
+_SAFE_REPLAY_EVIDENCE_KEYS = frozenset({
+    "available", "capture_kind", "compared_fields", "coverage", "driver",
+    "matched", "mismatched_fields", "missing_fields", "reason", "snapshot_id",
+    "status", "strict", "compatible", "registration_snapshot_present",
+    "source_kernel_bound", "full_tls_equivalence_verified",
+})
+
 
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{8,}\b")
 
@@ -194,7 +206,30 @@ def _scrub(value: Any, depth: int = 0) -> Any:
         for raw_key, raw_value in list(value.items())[:120]:
             key = str(raw_key)[:100]
             lowered = key.lower()
-            if lowered in _SAFE_PASSWORD_RECEIPT_KEYS:
+            if lowered in _SAFE_REPLAY_KEYS:
+                if lowered == "replay_evidence":
+                    def scrub_evidence(item, depth=0):
+                        if depth > 4:
+                            return "[truncated]"
+                        if isinstance(item, dict):
+                            return {
+                                str(child_key): scrub_evidence(child_value, depth + 1)
+                                for child_key, child_value in list(item.items())[:80]
+                                if str(child_key).lower() in _SAFE_REPLAY_EVIDENCE_KEYS
+                            }
+                        if isinstance(item, (list, tuple)):
+                            return [scrub_evidence(child, depth + 1) for child in list(item)[:80]]
+                        if item is None or isinstance(item, (bool, int, float)):
+                            return item
+                        return str(item)[:300]
+                    raw_value = scrub_evidence(raw_value)
+                elif lowered == "replay_mode":
+                    raw_value = str(raw_value or "").strip().lower()
+                    if raw_value not in {"auto", "strict", "compatible"}:
+                        continue
+                elif not isinstance(raw_value, (str, int, bool)):
+                    continue
+            elif lowered in _SAFE_PASSWORD_RECEIPT_KEYS:
                 if lowered == "password_reset":
                     if str(raw_value).strip().lower() != "confirmed":
                         continue

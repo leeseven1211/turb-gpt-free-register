@@ -5,14 +5,45 @@ import base64
 import binascii
 import json
 import logging
-import shutil
+import os
+import stat
 import tempfile
+from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 _SUPPORTED_EMAIL_SOURCE = "generic_api"
+
+
+def _cleanup_registration_workdir(workdir: Path, identity: tuple[int, int]) -> None:
+    """Remove each entry only from the temporary directory this run created."""
+    try:
+        current = workdir.lstat()
+        if (not stat.S_ISDIR(current.st_mode)
+                or (current.st_dev, current.st_ino) != identity):
+            return
+        # Anchored directory descriptors and follow_symlinks=False keep a link
+        # to a user directory from becoming a traversal target.
+        for _path, directories, files, directory_fd in os.fwalk(
+            workdir, topdown=False, follow_symlinks=False,
+        ):
+            for name in files:
+                os.unlink(name, dir_fd=directory_fd)
+            for name in directories:
+                entry = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                if stat.S_ISLNK(entry.st_mode):
+                    os.unlink(name, dir_fd=directory_fd)
+                else:
+                    os.rmdir(name, dir_fd=directory_fd)
+        current = workdir.lstat()
+        if (current.st_dev, current.st_ino) == identity and stat.S_ISDIR(current.st_mode):
+            workdir.rmdir()
+    except OSError as exc:
+        # Temporary cleanup must not replace registration or salvage facts.
+        logger.warning("sentinel-rs 临时文件逐项清理未完成：type=%s", type(exc).__name__)
 
 
 def _jwt_payload(token: str) -> dict:
@@ -89,6 +120,7 @@ def _salvage_kernel_account(
 ) -> None:
     """内核失败时也把已生成的密码存成候选凭据，避免远端账号无凭据。"""
     from core.kernels.rust.sentinel_rs.bridge import read_accounts
+    from core.kernels.rust.sentinel_rs.device_bridge import native_runtime_snapshot
 
     try:
         accounts = [
@@ -102,13 +134,21 @@ def _salvage_kernel_account(
     if not accounts:
         return
     account = accounts[-1]
+    snapshot = (native_runtime_snapshot(account.device_snapshot)
+                or native_runtime_snapshot(getattr(exc, "device_snapshot", None)))
+    account = replace(account, device_snapshot=snapshot)
+    if isinstance(snapshot, dict):
+        setattr(exc, "device_snapshot", snapshot)
+        setattr(exc, "kernel_account", account)
     try:
         from core.registration.checkpoints import save_protocol_password_checkpoint
 
-        save_protocol_password_checkpoint(
+        saved_checkpoint = save_protocol_password_checkpoint(
             email=email, password=account.password, state="confirmed",
             proxy=proxy, email_source=email_source,
         )
+        if isinstance(saved_checkpoint, dict) and saved_checkpoint.get("account_id"):
+            setattr(exc, "registration_capture_account_id", saved_checkpoint["account_id"])
     except Exception:
         # 保存失败不能改变任务原本的失败原因，只记录日志。
         logger.exception("sentinel-rs 失败后保存内核密码失败")
@@ -161,6 +201,8 @@ def _run_sentinel_rs_flow(
         raise RuntimeError("通用 API 邮箱缺少取码地址，无法交给 Rust 内核")
 
     workdir = Path(tempfile.mkdtemp(prefix="turb-sentinel-rs-"))
+    workdir_stat = workdir.stat()
+    workdir_identity = (workdir_stat.st_dev, workdir_stat.st_ino)
     try:
         request = BridgeRequest(
             email=email, proxy=proxy, code_url=code_url, binary=resolve_binary(),
@@ -231,9 +273,13 @@ def _run_sentinel_rs_flow(
         )
         raise
     finally:
-        shutil.rmtree(workdir, ignore_errors=True)
+        _cleanup_registration_workdir(workdir, workdir_identity)
 
     _install_cookies(session, account.cookies)
+    if isinstance(account.device_snapshot, dict):
+        # This carrier belongs to the registration kernel. The Python session
+        # still has its own profile for post-processing requests.
+        session._registration_device_snapshot = account.device_snapshot
     session_info = _session_info(session, account.access_token, email)
     return {
         "access_token": account.access_token,
@@ -332,6 +378,7 @@ def run_refresh_at(
     )
     from core.storage import accounts as db
     from core.storage.accounts import device_profiles, protocol_sessions
+    from core.kernels.rust.sentinel_rs.device_bridge import native_replay_input
 
     email = str(email or "").strip()
     checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -357,7 +404,32 @@ def run_refresh_at(
         country = str(getattr(account_config, "ACCOUNT_AT_REFRESH_COUNTRY", "") or "")
     password, secret = get_account_login_credentials(email)
     identity_payload = identity if isinstance(identity, dict) else {}
-    if reuse_session:
+    replay = native_replay_input(identity_payload)
+    replay_snapshot = identity_payload.get("device_snapshot") if replay else None
+    replay_marker = None
+    if isinstance(replay_snapshot, dict) and all(
+        replay_snapshot.get(field) for field in ("id", "digest", "binding")
+    ):
+        # Storage validates this loader reference against the checkpoint and
+        # immutable source row. Native result fields cannot replace its origin.
+        replay_marker = {
+            "profile_driver": replay_snapshot["profile_driver"],
+            "registration_snapshot_id": replay_snapshot["id"],
+            "snapshot_digest": replay_snapshot["digest"],
+            "kernel_build": deepcopy(replay_snapshot["kernel_build"]),
+            "device_id": replay_snapshot["device_id"],
+            "generator_version": deepcopy(replay_snapshot.get("generator_version")),
+            "emulation": replay_snapshot.get("emulation"),
+            "binding": deepcopy(replay_snapshot["binding"]),
+        }
+    if replay:
+        device_id = replay["device_id"]
+        # Cookie sessions are identity-bearing too; an unrelated cache cannot
+        # be mixed with the original snapshot's native fingerprint.
+        cookies = tuple(
+            item for item in (cached.get("cookies") or []) if isinstance(item, dict)
+        ) if reuse_session and str(cached.get("device_id") or "") == device_id else ()
+    elif reuse_session:
         device_id = str(
             cached.get("device_id") or remembered.get("device_id")
             or identity_payload.get("device_id") or ""
@@ -405,8 +477,20 @@ def run_refresh_at(
         cookies=cookies,
         timeout_seconds=timeout_seconds(),
         log_level=log_level(),
+        fingerprint=replay.get("fingerprint"),
+        strict_replay=bool(replay),
+        strict_vm=replay.get("strict_vm"),
+        strict_kernel_build=replay.get("strict_kernel_build"),
     )
     payload = run_refresh_protocol(request, on_progress=on_progress)
+    if replay and payload.get("ok"):
+        from core.kernels.rust.sentinel_rs.bridge import SentinelRsResultInvalid
+
+        observed_device_id = payload.get("device_id")
+        if not isinstance(observed_device_id, str) or not observed_device_id:
+            raise SentinelRsResultInvalid("sentinel_rs_replay_result_device_id_missing")
+        if observed_device_id != replay["device_id"]:
+            raise SentinelRsResultInvalid("sentinel_rs_replay_result_device_id_mismatch")
 
     remote_started = bool(payload.get("remote_request_started") or remote["started"])
     if remote_started and payload.get("ok") and callable(on_remote_request_started):
@@ -415,30 +499,44 @@ def run_refresh_at(
     result = _rust_refresh_result(
         email=email, checked_at=checked_at, payload=payload, remote_started=remote_started,
     )
+    device_snapshot = payload.get("device_snapshot")
+    if isinstance(device_snapshot, dict):
+        result["_device_snapshot"] = device_snapshot
+        if actual_id and persist_session:
+            from core.accounts.device_capture import persist_captured_snapshot
 
-    if result["ok"] and not persist_session:
+            evidence = dict(device_snapshot)
+            evidence["registration_driver"] = str(target.get("registration_driver") or "")
+            saved_snapshot = persist_captured_snapshot(actual_id, email, evidence)
+            if not saved_snapshot.get("ok"):
+                result["device_snapshot_diagnostic"] = saved_snapshot.get("diagnostic")
+
+    private_session = None
+    if result["ok"]:
         session = result.get("session") or {}
-        result["_protocol_session"] = {
+        private_session = {
             "cookies": list(payload.get("cookies") or []),
             "device_id": str(payload.get("device_id") or device_id),
-            "browser_profile": _rust_profile(payload, cached or remembered),
+            "browser_profile": (
+                deepcopy(replay["fingerprint"]) if replay
+                else _rust_profile(payload, cached or remembered)
+            ),
             "user_id": str((session.get("user") or {}).get("id") or ""),
             "chatgpt_account_id": str((session.get("account") or {}).get("id") or ""),
+            "device_snapshot": device_snapshot if isinstance(device_snapshot, dict) else None,
         }
+        if replay_marker is not None:
+            private_session["_registration_replay"] = replay_marker
+        if not persist_session:
+            result["_protocol_session"] = private_session
 
     if result["ok"] and actual_id and persist_session:
         try:
-            saved = protocol_sessions.save_session(actual_id, email, {
-                "cookies": list(payload.get("cookies") or []),
-                "device_id": str(payload.get("device_id") or device_id),
-                "browser_profile": _rust_profile(payload, cached or remembered),
-                "user_id": str((result.get("session") or {}).get("user", {}).get("id") or ""),
-                "chatgpt_account_id": str((result.get("session") or {}).get("account", {}).get("id") or ""),
-            })
+            saved = protocol_sessions.save_session(actual_id, email, private_session)
             result["session_cache_status"] = "saved" if saved is not False else "unavailable"
             device_profiles.remember_session(actual_id, email, {
                 "device_id": str(payload.get("device_id") or device_id),
-                "browser_profile": _rust_profile(payload, cached or remembered),
+                "browser_profile": private_session["browser_profile"],
             }, origin="refresh_at_rust")
         except Exception:
             result["session_cache_status"] = "unavailable"
@@ -447,6 +545,47 @@ def run_refresh_at(
     if callable(on_authenticated):
         return on_authenticated(result, None)
     return result
+
+
+def run_native_password_reset(
+    email: str, *, snapshot: dict, prepare_candidate, before_dispatch, wait_for_otp,
+    checkpoint=None, report=None, proxy=None, account=None, cached_session=None,
+    password=None, totp_secret=None,
+) -> dict:
+    """Execute native reset only; P1 retains password confirmation and writeback."""
+    from core.kernels.rust.sentinel_rs.bridge import (
+        _otp_settings, log_level, resolve_binary, run_password_reset_protocol, timeout_seconds,
+    )
+    from core.kernels.rust.sentinel_rs.device_bridge import native_replay_input
+
+    replay = native_replay_input({"device_snapshot": snapshot})
+    target = account if isinstance(account, dict) else {}
+    cached = cached_session if isinstance(cached_session, dict) else {}
+    if password is None or totp_secret is None:
+        from core.accounts.credentials import get_account_login_credentials
+
+        saved_password, saved_secret = get_account_login_credentials(email)
+        if password is None:
+            password = saved_password
+        if totp_secret is None:
+            totp_secret = saved_secret
+    otp_wait, otp_resend = _otp_settings()
+    cookies = tuple(
+        item for item in (cached.get("cookies") or []) if isinstance(item, dict)
+    ) if str(cached.get("device_id") or "") == replay["device_id"] else ()
+    return run_password_reset_protocol(
+        resolve_binary(), email=str(email or "").strip(),
+        password=str(password or ""), totp_secret=str(totp_secret or ""),
+        proxy=str(proxy or ""), device_id=replay["device_id"],
+        fingerprint=replay["fingerprint"], strict_vm=replay.get("strict_vm"),
+        strict_kernel_build=replay.get("strict_kernel_build"), cookies=cookies,
+        user_id=str(target.get("user_id") or ""),
+        account_id=str(target.get("chatgpt_account_id") or ""),
+        prepare_candidate=prepare_candidate, before_dispatch=before_dispatch,
+        wait_for_otp=wait_for_otp, checkpoint=checkpoint, on_progress=report,
+        otp_max_wait=otp_wait, otp_resend_count=otp_resend,
+        timeout_seconds=timeout_seconds(), log_level=log_level(),
+    )
 
 
 def run_sentinel_rs_registration(
@@ -481,4 +620,4 @@ def run_sentinel_rs_registration(
     )
 
 
-__all__ = ["run_sentinel_rs_registration", "run_refresh_at"]
+__all__ = ["run_sentinel_rs_registration", "run_refresh_at", "run_native_password_reset"]

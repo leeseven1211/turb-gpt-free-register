@@ -29,6 +29,7 @@ Public API:
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import os
 import subprocess
@@ -156,6 +157,56 @@ def _fetch_sentinel_challenge(
     return payload
 
 
+def _capture_collector(session: Any):
+    try:
+        collector = getattr(session, "device_capture", None)
+        return collector if callable(getattr(collector, "observe_vm", None)) else None
+    except Exception:
+        logger.warning("Sentinel VM 采集诊断：collector_unavailable")
+        return None
+
+
+def _capture_diagnostic(collector, code: str, error: Exception | None = None) -> None:
+    try:
+        diagnostic = getattr(collector, "diagnostic", None)
+        if callable(diagnostic):
+            diagnostic(code, error=error)
+    except Exception:
+        # The diagnostics sink must not acquire control over authentication.
+        pass
+
+
+def _observe_vm_result(collector, result: dict, *, action: str, sdk_file: Path, script: Path) -> None:
+    """Attach only VM-selected device observations; token return values stay private."""
+    if collector is None:
+        return
+    try:
+        observation = result.get("vm_observation")
+        if not isinstance(observation, dict):
+            _capture_diagnostic(collector, "vm_observation_missing")
+            logger.warning("Sentinel VM 采集诊断：observation_missing action=%s", action)
+            return
+        runtime = result.get("vm_build")
+        build = {
+            key: value for key, value in (runtime.items() if isinstance(runtime, dict) else [])
+            if key in {
+                "node", "v8", "icu", "unicode", "cldr", "timezone_database",
+                "script_sha256", "sdk_sha256",
+            }
+            and isinstance(value, str)
+        }
+        if "script_sha256" not in build:
+            build["script_sha256"] = hashlib.sha256(script.read_bytes()).hexdigest()
+        if "sdk_sha256" not in build:
+            build["sdk_sha256"] = hashlib.sha256(sdk_file.read_bytes()).hexdigest()
+        collector.observe_vm(observation, action=action, build=build)
+    except Exception as exc:
+        # Exceptions may contain tokens or caller input: log the type only.
+        _capture_diagnostic(collector, "vm_observation_failed", exc)
+        logger.warning("Sentinel VM 采集诊断：observation_failed action=%s type=%s",
+                       action, type(exc).__name__)
+
+
 def get_sentinel_token_via_quickjs(
     session: Any,
     device_id: str,
@@ -249,6 +300,9 @@ def get_sentinel_token_via_quickjs(
     # deviceMemory 仅 Chromium 暴露；None 时不下发该键，JS 侧保持 undefined
     if device_memory is not None:
         env_payload["device_memory"] = int(device_memory)
+    collector = _capture_collector(session)
+    if collector is not None:
+        env_payload["capture_device_environment"] = True
 
     try:
         sdk_file = _ensure_sdk_file(session, timeout_ms)
@@ -259,6 +313,9 @@ def get_sentinel_token_via_quickjs(
             quickjs_script=quickjs_script,
             payload=env_payload,
             timeout_ms=timeout_ms,
+        )
+        _observe_vm_result(
+            collector, requirements, action="requirements", sdk_file=sdk_file, script=quickjs_script,
         )
         request_p = str(requirements.get("request_p") or "").strip()
         if not request_p:
@@ -286,6 +343,9 @@ def get_sentinel_token_via_quickjs(
             quickjs_script=quickjs_script,
             payload=solve_payload,
             timeout_ms=timeout_ms,
+        )
+        _observe_vm_result(
+            collector, solved, action="solve", sdk_file=sdk_file, script=quickjs_script,
         )
 
         so_token_raw = str(solved.get("so_token") or "").strip()

@@ -19,9 +19,12 @@ import sqlite3
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
+
+from .reset_bridge import run_password_reset_protocol
+from .device_bridge import SNAPSHOT_FILENAME, native_runtime_snapshot, read_device_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +79,10 @@ class SentinelRsResultInvalid(RuntimeError):
 
 
 def configured_binary() -> str:
-    """读取显式配置的二进制路径（默认空 = 自动查找）。"""
+    """先取本进程部署固定路径，再读取运行配置（默认空 = 自动查找）。"""
+    deployed = str(os.getenv("TURB_SENTINEL_RS_BIN") or "").strip()
+    if deployed:
+        return deployed
     try:
         from config import sentinel_rs as cfg
 
@@ -172,6 +178,7 @@ class BridgeAccount:
     cookies: str
     status: str
     account_id: int | None = None
+    device_snapshot: dict | None = None
 
 
 def _write_email_pool(request: BridgeRequest) -> Path:
@@ -213,7 +220,8 @@ def read_accounts(db_path: Path) -> list[BridgeAccount]:
         return []
     finally:
         con.close()
-    return [_account_from_row(row) for row in rows]
+    snapshot = read_device_snapshot(path.parent)
+    return [replace(_account_from_row(row), device_snapshot=snapshot) for row in rows]
 
 
 def _read_account(db_path: Path, email: str) -> BridgeAccount | None:
@@ -229,7 +237,7 @@ def protocol_enabled() -> bool:
     return os.getenv("SENTINEL_PROTOCOL", "").strip() == "1"
 
 
-_SENSITIVE_PROTOCOL_FIELDS = ("password", "code", "access_token", "cookies", "totp_secret")
+_SENSITIVE_PROTOCOL_FIELDS = ("password", "candidate", "code", "access_token", "cookies", "totp_secret")
 
 
 def _protocol_line_for_diagnostics(line: str) -> str:
@@ -296,6 +304,7 @@ def run_registration_protocol(
         "SENTINEL_ENABLE_2FA": "1" if enable_2fa else "0",
         "SENTINEL_FP_GEO_PROBE": "1",
         "SENTINEL_PROTOCOL": "1",
+        "SENTINEL_DEVICE_SNAPSHOT_PATH": str(request.workdir / SNAPSHOT_FILENAME),
         "OTP_MAX_WAIT": str(min(request.timeout_seconds, _otp_settings()[0])),
         "OTP_RESEND_COUNT": str(_otp_settings()[1]),
     }
@@ -377,6 +386,7 @@ def run_registration_protocol(
     deadline = time.monotonic() + request.timeout_seconds
     started = False
     landing_verdict = ""
+    device_snapshot = None
     cancelled = False
     try:
         while True:
@@ -415,6 +425,8 @@ def run_registration_protocol(
             elif kind == "landing":
                 landing_verdict = str(data.get("verdict") or "")
                 logger.info("sentinel-rs 授权落地判定：%s", landing_verdict or "unknown")
+            elif kind == "device_snapshot":
+                device_snapshot = native_runtime_snapshot(data)
             elif kind == "otp_request":
                 challenge = str(data.get("challenge_id") or "")
                 address = str(data.get("email") or "") or request.email
@@ -455,6 +467,10 @@ def run_registration_protocol(
                             logger.exception("sentinel-rs 密码确认升级失败")
             else:
                 logger.debug("sentinel-rs 协议消息未处理：%s", kind)
+    except BaseException as exc:
+        if device_snapshot is not None:
+            setattr(exc, "device_snapshot", device_snapshot)
+        raise
     finally:
         if process.poll() is None:
             try:
@@ -484,10 +500,17 @@ def run_registration_protocol(
         raise SentinelRsFailed("sentinel-rs 注册已取消", exit_code=exit_code, diagnostics=diagnostics)
     if exit_code != 0:
         logger.error("sentinel-rs 协议失败：exit=%s diagnostics=%s", exit_code, diagnostics)
-        raise SentinelRsFailed(f"sentinel-rs 退出码 {exit_code}", exit_code=exit_code, diagnostics=diagnostics)
+        failure = SentinelRsFailed(
+            f"sentinel-rs 退出码 {exit_code}", exit_code=exit_code, diagnostics=diagnostics,
+        )
+        if device_snapshot is not None:
+            failure.device_snapshot = device_snapshot
+        raise failure
     if not started:
         raise SentinelRsResultInvalid("sentinel-rs 未完成协议握手")
     account = _read_account(db_path, request.email)
+    if account is not None and account.device_snapshot is None and device_snapshot is not None:
+        account = replace(account, device_snapshot=device_snapshot)
     logger.info(
         "sentinel-rs 协议完成：exit=0 account=%s landing=%s",
         account.email if account else "missing", landing_verdict or "unknown",
@@ -519,6 +542,10 @@ class RefreshBridgeRequest:
     cookies: tuple[dict, ...] = ()
     timeout_seconds: int = 1200
     log_level: str = "info"
+    fingerprint: dict | None = None
+    strict_replay: bool = False
+    strict_vm: dict | None = None
+    strict_kernel_build: dict | None = None
 
 
 def run_refresh_protocol(
@@ -561,6 +588,7 @@ def run_refresh_protocol(
     payload_result: dict | None = None
     remote_started = False
     otp_failure: dict = {}
+    device_snapshot = None
 
     def send_protocol(message: dict) -> None:
         with send_lock:
@@ -652,6 +680,10 @@ def run_refresh_protocol(
                         "proxy": request.proxy or None,
                         "country": request.country or None,
                         "cookies": list(request.cookies),
+                        "fingerprint": request.fingerprint,
+                        "strict_replay": request.strict_replay,
+                        "strict_vm": request.strict_vm,
+                        "strict_kernel_build": request.strict_kernel_build,
                     },
                 })
                 started = True
@@ -664,6 +696,8 @@ def run_refresh_protocol(
                         on_progress(stage, str(data.get("state") or "running"), data.get("detail"))
                     except Exception:
                         logger.exception("sentinel-rs 刷新进度上报失败")
+            elif kind == "device_snapshot":
+                device_snapshot = dict(data)
             elif kind == "otp_request":
                 challenge = str(data.get("challenge_id") or "")
                 address = str(data.get("email") or "") or request.email
@@ -716,6 +750,8 @@ def run_refresh_protocol(
     payload_result["remote_request_started"] = bool(
         payload_result.get("remote_request_started") or remote_started
     )
+    if device_snapshot is not None:
+        payload_result.setdefault("device_snapshot", device_snapshot)
     if payload_result.get("ok"):
         token = str(payload_result.get("access_token") or "").strip()
         if not token:
@@ -763,6 +799,7 @@ def run_registration(
         "SENTINEL_LOG": request.log_level,
         "SENTINEL_ENABLE_2FA": "1" if enable_2fa else "0",
         "SENTINEL_FP_GEO_PROBE": "1",
+        "SENTINEL_DEVICE_SNAPSHOT_PATH": str(request.workdir / SNAPSHOT_FILENAME),
         "OTP_MAX_WAIT": str(min(request.timeout_seconds, 300)),
     }
     lines: list[str] = []
@@ -868,5 +905,5 @@ __all__ = [
     "BridgeAccount", "BridgeRequest", "SentinelRsFailed", "SentinelRsResultInvalid",
     "SentinelRsUnavailable", "binary_status", "protocol_enabled", "read_accounts",
     "resolve_binary", "run_registration", "run_registration_protocol",
-    "timeout_seconds", "log_level",
+    "run_password_reset_protocol", "timeout_seconds", "log_level",
 ]

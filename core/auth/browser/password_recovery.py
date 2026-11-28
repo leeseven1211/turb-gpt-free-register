@@ -11,41 +11,84 @@ from core.storage.accounts import password_recovery as store
 class PasswordRecoverySession:
     """绑定真实执行归属，所有读取和推进仍经过存储层执行围栏。"""
 
-    def __init__(self, **owner):
+    def __init__(self, *, device_replay_provenance: dict | None = None, **owner):
         self._owner = dict(owner)
         self._checkpoint: store.PrivateCheckpoint | None = None
+        self._device_replay_provenance = device_replay_provenance
 
     @property
     def checkpoint(self) -> store.PrivateCheckpoint | None:
         return self._checkpoint
 
-    def resume(self) -> bool:
-        self._checkpoint = store.resume_password_recovery(**self._owner, intent="password_change")
+    def resume(self, *, device_replay_provenance: dict | None = None) -> bool:
+        provenance = (
+            device_replay_provenance
+            if device_replay_provenance is not None
+            else self._device_replay_provenance
+        )
+        self._checkpoint = store.resume_password_recovery(
+            **self._owner, intent="password_change",
+            **({"device_replay_provenance": provenance} if provenance is not None else {}),
+        )
+        if self._checkpoint is not None and provenance is not None:
+            self._device_replay_provenance = provenance
         return self._checkpoint is not None
 
-    def resume_manual_password_change(self) -> bool:
-        self._checkpoint = store.resume_manual_password_change(**self._owner)
+    def resume_manual_password_change(self, *, device_replay_provenance: dict | None = None) -> bool:
+        provenance = (
+            device_replay_provenance
+            if device_replay_provenance is not None
+            else self._device_replay_provenance
+        )
+        self._checkpoint = store.resume_manual_password_change(
+            **self._owner,
+            **({"device_replay_provenance": provenance} if provenance is not None else {}),
+        )
+        if self._checkpoint is not None and provenance is not None:
+            self._device_replay_provenance = provenance
         return self._checkpoint is not None
 
-    def prepare(self, candidate_factory) -> str:
+    def prepare(self, candidate_factory, *, device_replay_provenance: dict | None = None) -> str:
+        provenance = (
+            device_replay_provenance
+            if device_replay_provenance is not None
+            else self._device_replay_provenance
+        )
         if self._checkpoint is None:
             self._checkpoint = store.prepare_password_recovery(
                 **self._owner, candidate_factory=candidate_factory,
+                **({"device_replay_provenance": provenance} if provenance is not None else {}),
             )
+            if provenance is not None:
+                self._device_replay_provenance = provenance
         else:
             self._checkpoint = store.get_password_recovery(self._checkpoint.recovery_id, **self._owner)
             if self._checkpoint.intent != "password_change":
                 raise store.PasswordRecoveryError("recovery_intent_conflict")
+            if provenance is not None:
+                store.validate_device_replay_provenance(
+                    self._checkpoint.device_replay_provenance, provenance,
+                )
+                self._device_replay_provenance = provenance
         return self._checkpoint.password
 
     def _transition(self, state: str, confirmation: str | None = None,
-                    completion_pending: bool | None = None) -> str:
+                    completion_pending: bool | None = None,
+                    device_replay_provenance: dict | None = None) -> str:
         if self._checkpoint is None:
             raise store.PasswordRecoveryError("checkpoint_missing")
+        provenance = (
+            device_replay_provenance
+            if device_replay_provenance is not None
+            else self._device_replay_provenance
+        )
+        if provenance is None:
+            provenance = self._checkpoint.device_replay_provenance
         self._checkpoint = store.transition_password_recovery(
             self._checkpoint.recovery_id, **self._owner,
             expected_version=self._checkpoint.version, state=state, confirmation=confirmation,
             **({"completion_pending": completion_pending} if completion_pending is not None else {}),
+            **({"device_replay_provenance": provenance} if provenance is not None else {}),
         )
         return self._checkpoint.password
 

@@ -205,7 +205,18 @@ pub fn mint_so_full(
     profile: &Profile,
     rng: &mut Rng,
 ) -> Result<SoOutput, String> {
-    let mut machine = new_vm(profile);
+    mint_so_full_in(collector_dx, snapshot_dx, p, profile, rng, new_vm(profile))
+}
+
+/// 重放路径向 collector 和 snapshot 注入同一台已配置的 VM。
+pub fn mint_so_full_in(
+    collector_dx: &str,
+    snapshot_dx: &str,
+    p: &str,
+    profile: &Profile,
+    rng: &mut Rng,
+    mut machine: Vm,
+) -> Result<SoOutput, String> {
 
     // Python `_run_program(collector_dx, request_p, ctx)`
     machine.set(16.0, s(p));

@@ -100,6 +100,13 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
             ))
     settings = operation_settings.completion_settings_from_snapshot(context.config_snapshot)
     task_trigger = str(data.get("task_trigger") or context.run.get("trigger") or "manual_account_setup")
+    replay_mode = str(data.get("replay_mode") or "auto").strip().lower()
+    if replay_mode not in {"auto", "strict", "compatible"}:
+        return operation_results.finish_native_context(
+            context, task_gateway.OperationResult.failed("改密重放模式无效"),
+        )
+    if replay_mode != "auto":
+        settings = {**settings, "replay_mode": replay_mode}
     # 持久化脱敏会移除含 password 的键；改密任务仍须保留其明确操作意图。
     force_password_reset = context.task_type == "password_change" or bool(data.get("force_password_reset"))
     force_twofa_change = bool(data.get("force_twofa_change"))
@@ -160,7 +167,7 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
                 execution_fence=context.execution_fence,
                 **({"execution_settings": dict(settings)}
                    if (data.get("bulk_target_round_id") or data.get("registration_completion")
-                       or context.task_type == "password_change") else {}),
+                       or context.task_type == "password_change" or replay_mode != "auto") else {}),
                 **({"proxy_country_override": country} if country is not None else {}),
             )
         except (task_gateway.OperationSettlementPending, task_gateway.OperationSettlementConflict, task_gateway.OperationSettlementFenced):

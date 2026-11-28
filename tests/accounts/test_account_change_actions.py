@@ -18,6 +18,285 @@ from webui import runtime
 
 
 class AccountChangeActionTests(unittest.TestCase):
+    def test_password_change_compatible_checkpoint_forces_protocol_reset(self):
+        account = {"id": 17, "email": "account@example.com"}
+        with patch(
+            "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+            return_value=True,
+        ):
+            routed = retry_service._select_password_replay_route(
+                account,
+                password_driver="roxy",
+                execution_settings={"replay_mode": "compatible"},
+                force_password_reset=True,
+            )
+
+        self.assertEqual("protocol", routed["password_driver"])
+        self.assertEqual("manual_password_change_checkpoint_present", routed["selection"]["reason"])
+        self.assertEqual("compatible", routed["pass_replay_mode"])
+
+    def test_password_change_auto_checkpoint_forces_protocol_reset_before_snapshot_fallback(self):
+        account = {"id": 17, "email": "account@example.com"}
+        with (
+            patch(
+                "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+                return_value=True,
+            ),
+            patch("core.accounts.password_setup.replay.select_replay_context") as select_context,
+        ):
+            routed = retry_service._select_password_replay_route(
+                account,
+                password_driver="roxy",
+                execution_settings={"replay_mode": "auto"},
+                force_password_reset=True,
+            )
+
+        self.assertEqual("protocol", routed["password_driver"])
+        self.assertEqual("manual_password_change_checkpoint_present", routed["selection"]["reason"])
+        select_context.assert_not_called()
+
+    def test_password_change_compatible_without_checkpoint_keeps_configured_roxy_driver(self):
+        account = {"id": 17, "email": "account@example.com"}
+        with patch(
+            "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+            return_value=False,
+        ):
+            routed = retry_service._select_password_replay_route(
+                account,
+                password_driver="roxy",
+                execution_settings={"replay_mode": "compatible"},
+                force_password_reset=True,
+            )
+
+        self.assertEqual("roxy", routed["password_driver"])
+        self.assertIsNone(routed["pass_replay_mode"])
+
+    def test_password_change_checkpoint_lookup_failure_forces_protocol_reset(self):
+        account = {"id": 17, "email": "account@example.com"}
+        with patch(
+            "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+            side_effect=RuntimeError("database unavailable"),
+        ):
+            routed = retry_service._select_password_replay_route(
+                account,
+                password_driver="roxy",
+                execution_settings={"replay_mode": "auto"},
+                force_password_reset=True,
+            )
+
+        self.assertEqual("protocol", routed["password_driver"])
+        self.assertEqual("manual_password_change_checkpoint_read_failed", routed["selection"]["reason"])
+
+    def test_password_change_auto_promotes_trusted_replay_source_to_protocol(self):
+        account = {"id": 17, "email": "account@example.com"}
+        selection = {
+            "mode": "auto", "status": "source_bound", "driver": "sentinel_rs",
+            "snapshot": {"id": 88}, "reason": "",
+        }
+        with (
+            patch(
+                "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+                return_value=False,
+            ),
+            patch("core.accounts.password_setup.replay.select_replay_context",
+                  return_value=selection),
+        ):
+            routed = retry_service._select_password_replay_route(
+                account,
+                password_driver="roxy",
+                execution_settings={"replay_mode": "auto"},
+                force_password_reset=True,
+            )
+
+        self.assertEqual("protocol", routed["password_driver"])
+        self.assertEqual("source_bound", routed["selection"]["status"])
+        self.assertIsNone(routed["pass_replay_mode"])
+
+    def test_password_change_compatible_keeps_configured_roxy_driver(self):
+        account = {"id": 17, "email": "account@example.com"}
+        selection = {
+            "mode": "compatible", "status": "compatible", "driver": "",
+            "snapshot": None, "reason": "",
+        }
+        with (
+            patch(
+                "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+                return_value=False,
+            ),
+            patch("core.accounts.password_setup.replay.select_replay_context",
+                  return_value=selection),
+        ):
+            routed = retry_service._select_password_replay_route(
+                account,
+                password_driver="roxy",
+                execution_settings={"replay_mode": "compatible"},
+                force_password_reset=True,
+            )
+
+        self.assertEqual("roxy", routed["password_driver"])
+        self.assertEqual("compatible", routed["selection"]["status"])
+        self.assertIsNone(routed["pass_replay_mode"])
+
+    def test_password_change_auto_without_snapshot_keeps_configured_roxy_driver(self):
+        account = {"id": 17, "email": "account@example.com"}
+        selection = {
+            "mode": "auto", "status": "unavailable", "driver": "",
+            "snapshot": None, "reason": "registration_snapshot_missing",
+        }
+        with (
+            patch(
+                "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+                return_value=False,
+            ),
+            patch("core.accounts.password_setup.replay.select_replay_context",
+                  return_value=selection),
+        ):
+            routed = retry_service._select_password_replay_route(
+                account,
+                password_driver="roxy",
+                execution_settings={"replay_mode": "auto"},
+                force_password_reset=True,
+            )
+
+        self.assertEqual("roxy", routed["password_driver"])
+        self.assertEqual("registration_snapshot_missing", routed["selection"]["reason"])
+
+    def test_password_change_auto_snapshot_read_failure_stays_in_protocol_entry(self):
+        account = {"id": 17, "email": "account@example.com"}
+        with (
+            patch(
+                "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+                return_value=False,
+            ),
+            patch(
+                "core.accounts.password_setup.replay.select_replay_context",
+                side_effect=OSError("database unavailable"),
+            ),
+        ):
+            routed = retry_service._select_password_replay_route(
+                account,
+                password_driver="roxy",
+                execution_settings={"replay_mode": "auto"},
+                force_password_reset=True,
+            )
+
+        self.assertEqual("protocol", routed["password_driver"])
+        self.assertEqual("registration_snapshot_read_failed", routed["selection"]["reason"])
+
+    def test_password_change_strict_defers_selection_to_reset_entry(self):
+        account = {"id": 17, "email": "account@example.com"}
+        with patch(
+            "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+            return_value=False,
+        ):
+            routed = retry_service._select_password_replay_route(
+                account,
+                password_driver="roxy",
+                execution_settings={"replay_mode": "strict"},
+                force_password_reset=True,
+            )
+
+        self.assertEqual("protocol", routed["password_driver"])
+        self.assertEqual("deferred", routed["selection"]["status"])
+        self.assertEqual("strict", routed["pass_replay_mode"])
+
+    def test_worker_strict_replay_enters_reset_without_roxy_mutation(self):
+        account = {"id": 17, "email": "account@example.com", "registration_driver": "sentinel_rs"}
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(retry_service.db, "get_account_by_email", return_value=account),
+            patch(
+                "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+                return_value=False,
+            ),
+            patch.object(retry_service.account_task_store, "get_task", return_value={}),
+            patch.object(retry_service, "check_stop_requested"),
+            patch("config.reload_all"),
+            patch("core.proxy.account_routes.acquire_account_proxy") as acquire_route,
+            patch(
+                "core.accounts.password_setup.reset.run_protocol_password_reset",
+                return_value={
+                    "ok": False, "status": "failed",
+                    "message": "缺少严格重放所需的注册设备证据",
+                    "error_code": "registration_snapshot_missing",
+                    "cause_code": "registration_snapshot_missing",
+                    "mutation_submitted": False,
+                    "replay_mode": "strict", "replay_status": "unavailable",
+                },
+            ) as reset,
+            patch("core.codex.roxy.oauth.run_roxy_chatgpt_account_action") as roxy_action,
+        ):
+            result = retry_service.run_twofa_worker(
+                "account@example.com",
+                target_log_path=Path(directory) / "action.log",
+                task_id=0,
+                steps={"password"},
+                manage_task=False,
+                password_driver_override="roxy",
+                force_password_reset=True,
+                execution_settings={"replay_mode": "strict"},
+            )
+
+        self.assertEqual("registration_snapshot_missing", result["error_code"])
+        self.assertFalse(result["mutation_submitted"])
+        self.assertEqual("registration_snapshot_missing", result["password_setup"]["error_code"])
+        reset.assert_called_once()
+        self.assertEqual("strict", reset.call_args.kwargs["replay_mode"])
+        acquire_route.assert_called_once()
+        roxy_action.assert_not_called()
+
+    def test_worker_auto_trusted_replay_enters_protocol_reset_when_global_driver_is_roxy(self):
+        account = {"id": 17, "email": "account@example.com", "registration_driver": "sentinel_rs"}
+        route = Mock(proxy_url="http://proxy.example", provider="unit", region="JP", mode="pool")
+        route.public_dict.return_value = {"network_route": "proxy"}
+        selection = {
+            "mode": "auto", "status": "source_bound", "driver": "sentinel_rs",
+            "snapshot": {"id": 88}, "reason": "",
+        }
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(retry_service.db, "get_account_by_email", return_value=account),
+            patch(
+                "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+                return_value=False,
+            ),
+            patch.object(retry_service.account_task_store, "get_task", return_value={}),
+            patch.object(retry_service.account_task_store, "append_event"),
+            patch.object(retry_service, "check_stop_requested"),
+            patch("config.reload_all"),
+            patch(
+                "core.accounts.password_setup.replay.select_replay_context",
+                return_value=selection,
+            ),
+            patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
+            patch(
+                "core.accounts.password_setup.reset.run_protocol_password_reset",
+                return_value={
+                    "ok": True, "status": "success", "message": "改密成功",
+                    "mutation_submitted": True, "remote_receipt_state": "confirmed",
+                    "replay_mode": "auto", "replay_status": "source_bound",
+                    "replay_driver": "sentinel_rs", "replay_snapshot_id": 88,
+                },
+            ) as reset,
+            patch("core.codex.roxy.oauth.run_roxy_chatgpt_account_action") as roxy_action,
+        ):
+            result = retry_service.run_twofa_worker(
+                "account@example.com",
+                target_log_path=Path(directory) / "action.log",
+                task_id=0,
+                steps={"password"},
+                manage_task=False,
+                password_driver_override="roxy",
+                force_password_reset=True,
+                execution_settings={"replay_mode": "auto", "password_change_refresh_before_reset": False},
+            )
+
+        reset.assert_called_once()
+        self.assertNotIn("replay_mode", reset.call_args.kwargs)
+        self.assertEqual("source_bound", result["replay_status"])
+        self.assertEqual(88, result["replay_snapshot_id"])
+        roxy_action.assert_not_called()
+
     def test_manual_worker_reuses_private_session_and_requires_confirmation(self):
         from core.auth.browser import password_recovery
 
@@ -41,6 +320,10 @@ class AccountChangeActionTests(unittest.TestCase):
                 with (
                     tempfile.TemporaryDirectory() as directory,
                     patch.object(retry_service.db, "get_account_by_email", return_value=account),
+                    patch(
+                        "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+                        return_value=False,
+                    ),
                     patch.object(retry_service.db, "update_account_login_password") as legacy_write,
                     patch.object(retry_service.account_task_store, "get_task", return_value={}),
                     patch.object(retry_service.account_task_store, "append_event"),
@@ -96,6 +379,26 @@ class AccountChangeActionTests(unittest.TestCase):
         self.assertEqual("success", result.status)
         self.assertEqual(fence, worker.call_args.kwargs["execution_fence"])
         self.assertEqual(settings, worker.call_args.kwargs["execution_settings"])
+
+    def test_manual_change_handler_passes_frozen_replay_mode_to_worker_settings(self):
+        fence = {"run_id": 702, "execution_id": "current-worker", "lease_token": "current-lease"}
+        context = SimpleNamespace(
+            run={"data": {"steps": ["password"], "replay_mode": "strict"}},
+            task_type="password_change", config_snapshot={},
+            account_id=17, task_id=701, run_id=702, email="account@example.com",
+            report=Mock(), finished=False, last_result=None, execution_fence=fence,
+            lease=Mock(return_value=nullcontext()), remote_request_started=Mock(),
+            remote_request_receipt=Mock(), finish=Mock(),
+        )
+        with (
+            patch.object(operation_settings, "completion_settings_from_snapshot", return_value={}),
+            patch.object(runtime.codex_retry_service, "run_twofa_worker", return_value={
+                "ok": True, "status": "success",
+            }) as worker,
+            patch.object(operation_results, "account_setup_receipt", return_value=("confirmed", {})),
+        ):
+            runtime._handle_native_account_setup(context)
+        self.assertEqual("strict", worker.call_args.kwargs["execution_settings"]["replay_mode"])
 
     def test_password_reset_calls_confirmed_checkpoint_only_after_relogin(self):
         driver = Mock()
@@ -180,6 +483,64 @@ class AccountChangeActionTests(unittest.TestCase):
         self.assertEqual("password_change", submit.call_args.kwargs["task_type"])
         self.assertTrue(submit.call_args.kwargs["data"]["force_password_reset"])
         self.assertFalse(submit.call_args.kwargs["data"]["force_twofa_change"])
+
+    def test_change_queue_freezes_replay_mode(self):
+        from core.accounts import operation_coordinator
+
+        account = {"id": 17, "email": "account@example.com", "account_status": "active"}
+        with (
+            patch.object(operation_coordinator.db, "get_account", return_value=account),
+            patch.object(operation_coordinator.db, "account_is_deactivated", return_value=False),
+            patch.object(operation_coordinator, "_runtime_execution_settings",
+                         return_value=({}, (), {"password_driver": "protocol"})),
+            patch("core.runtime.capabilities.account_setup_unavailable", return_value=None),
+            patch.object(
+                operation_coordinator.account_task_store,
+                "submit_durable_operation",
+                return_value={"accepted": True, "task_id": 701, "run_id": 702, "status": "queued"},
+            ) as submit,
+        ):
+            result = operation_coordinator.enqueue_account_setup(
+                17, steps={"password"}, task_type="password_change",
+                operation="password_change", replay_mode="strict",
+            )
+
+        self.assertTrue(result["accepted"])
+        self.assertEqual("strict", submit.call_args.kwargs["data"]["replay_mode"])
+
+    def test_runtime_forwards_only_explicit_non_auto_replay_mode(self):
+        context = runtime.WebUIContext(Flask("test-runtime-replay"), logging.getLogger("test-runtime-replay"))
+        with (
+            patch("config.account.completion_settings", return_value={}),
+            patch.object(runtime, "_runtime_execution_settings", return_value=({}, (), {})),
+            patch.object(runtime, "_register_runtime_handlers"),
+            patch("core.accounts.operation_coordinator.enqueue_account_setup", return_value={"accepted": True}) as enqueue,
+        ):
+            context.enqueue_account_setup(
+                17, steps={"password"}, task_type="password_change",
+                operation="password_change", replay_mode="auto",
+            )
+            self.assertNotIn("replay_mode", enqueue.call_args.kwargs)
+            context.enqueue_account_setup(
+                17, steps={"password"}, task_type="password_change",
+                operation="password_change", replay_mode="strict",
+            )
+            self.assertEqual("strict", enqueue.call_args.kwargs["replay_mode"])
+
+    def test_action_route_rejects_replay_mode_for_non_password_change(self):
+        from webui.routes.accounts import create_accounts_blueprint
+
+        app = Flask("test-replay-mode-route")
+        context = runtime.WebUIContext(app, logging.getLogger("test-replay-mode-route"))
+        context.enqueue_account_setup = Mock()
+        app.register_blueprint(create_accounts_blueprint(context))
+        response = app.test_client().post(
+            "/api/accounts/17/action",
+            json={"action": "twofa_change", "replay_mode": "strict"},
+        )
+
+        self.assertEqual(400, response.status_code)
+        context.enqueue_account_setup.assert_not_called()
 
     def test_change_task_types_have_progress_templates(self):
         self.assertEqual(

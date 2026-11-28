@@ -68,7 +68,8 @@ class BrowserSession:
     使用 curl_cffi 的 impersonate 功能绕过 Cloudflare TLS 指纹检测。
     """
 
-    def __init__(self, proxy: str = None, *, detect_exit_geo: bool = True, identity=None):
+    def __init__(self, proxy: str = None, *, detect_exit_geo: bool = True, identity=None,
+                 transport_factory=None, preserve_identity: bool = False):
         """
         初始化会话。
 
@@ -80,6 +81,8 @@ class BrowserSession:
                              套餐查询等短请求可关闭，避免额外网络等待。
             identity: 可选的账号级稳定 Protocol identity。未传时完全保持
                       现有每会话随机 device_id / 设备画像行为。
+            transport_factory: 显式使用独立传输；默认仍是原 curl Session。
+            preserve_identity: 保留调用方已验证的原始设备值，不执行本地画像合并。
         """
         # proxy=None  → 仅静态池模式允许从池里随机抽；代理平台模式必须由
         #                registration/account_proxy 先领取租约并显式传入。
@@ -159,7 +162,7 @@ class BrowserSession:
             self.chrome_identity = merged_chrome
         else:
             self.chrome_identity = configured_chrome
-        self.session = Session(impersonate=self.chrome_identity["impersonate"])
+        self.session = (transport_factory or Session)(impersonate=self.chrome_identity["impersonate"])
 
         # 设置代理
         if self.proxy:
@@ -190,9 +193,13 @@ class BrowserSession:
                 "screen_width", "screen_height", "device_pixel_ratio",
                 "hardware_concurrency", "device_memory", "js_heap_size_limit",
             }
-            if not required_profile_fields.issubset(identity_profile):
+            if not preserve_identity and not required_profile_fields.issubset(identity_profile):
                 raise ValueError("Protocol identity 的设备画像不完整")
-        if identity_profile:
+        if preserve_identity:
+            if identity is None or not identity_profile:
+                raise ValueError("preserve_identity requires an explicit device profile")
+            self.browser_profile = dict(identity_profile)
+        elif identity_profile:
             # build_browser_environment overlays the current route's geo/locale
             # on top of the immutable device layer.  Session/trace keys remain
             # newly generated below, so fallback sessions get fresh cookies and
@@ -210,7 +217,10 @@ class BrowserSession:
         self.browser_profile["react_listening_key"] = self.react_listening_key
         self.browser_profile["react_container_key"] = self.react_container_key
         self.browser_profile["react_resources_key"] = self.react_resources_key
-        issues = validate_browser_profile(self.browser_profile)
+        # A strict upstream replay has its own source-schema validation. The
+        # local schema assumes local Chrome/locale projection fields and would
+        # produce false warnings for an unchanged upstream fingerprint.
+        issues = [] if preserve_identity else validate_browser_profile(self.browser_profile)
         if issues:
             logger.warning("[指纹] 浏览器画像存在不一致: %s", "; ".join(issues))
 

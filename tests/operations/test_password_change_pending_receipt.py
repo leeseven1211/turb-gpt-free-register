@@ -82,7 +82,15 @@ class PasswordChangePendingReceiptTests(PostgresTestCase):
 
     def test_pending_receipt_uses_local_commit_required_and_keeps_failed_cause(self):
         run_id, fence = self.make_run()
-        summary = self.pending_summary(writeback=False)
+        summary = {
+            **self.pending_summary(writeback=False),
+            "replay_evidence": {
+                "registration_snapshot_present": True,
+                "source_kernel_bound": True,
+                "full_tls_equivalence_verified": False,
+                "private_snapshot": {"raw_payload": "must not persist"},
+            },
+        }
 
         operation.record_remote_receipt(
             run_id,
@@ -106,6 +114,12 @@ class PasswordChangePendingReceiptTests(PostgresTestCase):
         assert persisted_detail["completion_pending"] is True
         assert persisted_detail["credentials_saved"] is False
         assert persisted_detail["business_verified"] is False
+        assert persisted_detail["replay_evidence"] == {
+            "registration_snapshot_present": True,
+            "source_kernel_bound": True,
+            "full_tls_equivalence_verified": False,
+        }
+        assert "private_snapshot" not in persisted_detail["replay_evidence"]
         finished = operation.finish_run(
             run_id,
             **fence,

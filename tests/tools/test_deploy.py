@@ -47,6 +47,65 @@ def test_explicit_local_http_threads_plans_restart_even_without_code_changes(tmp
     assert plan["http_threads"] == 16
 
 
+def test_explicit_local_sentinel_binary_plans_restart_and_freezes_file_hashes(tmp_path, monkeypatch):
+    import hashlib
+    from tools import deploy
+
+    binary = tmp_path / "sentinel-rs-v1"
+    binary.write_bytes(b"fixture native binary")
+    binary.chmod(0o700)
+    monkeypatch.setattr(deploy, "git", lambda *args: "" if args[1] in {"status", "diff"} else "a" * 40)
+    monkeypatch.setattr(deploy, "local_layout", lambda: {"backend_commit": "a" * 40})
+    monkeypatch.setattr(deploy, "local_manager_hashes", lambda: {"web": "w" * 64, "worker": "k" * 64})
+    args = deploy.parser().parse_args(["local", "--source", str(tmp_path), "--sentinel-binary", str(binary)])
+    plan = deploy.build_plan(args)
+    assert plan["action"] == "restart"
+    assert plan["sentinel_binary"] == {
+        "path": str(binary), "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+    }
+    assert plan["manager_sha256"] == {"web": "w" * 64, "worker": "k" * 64}
+
+
+@pytest.mark.parametrize("arguments,error", [
+    (["oracle", "--sentinel-binary", "/fixture/native"], "deployment_sentinel_binary_local_only"),
+    (["local", "--check", "--sentinel-binary", "/fixture/native"], "deployment_sentinel_binary_check_conflict"),
+])
+def test_sentinel_binary_invalid_scope_never_accesses_services(arguments, error, capsys):
+    from tools import deploy
+
+    assert deploy.main(arguments) == 1
+    assert json.loads(capsys.readouterr().out)["error_code"] == error
+
+
+def test_execute_carries_preview_binary_and_original_hashes_to_local_cutover(tmp_path, monkeypatch):
+    from tools import deploy, deploy_local, release
+
+    prepared = tmp_path / "releases" / "prepared"
+    prepared.mkdir(parents=True)
+    (prepared / release.MANIFEST_NAME).write_text(json.dumps({"source_commit": "a" * 40}))
+    selected = tmp_path / "native-artifact"
+    selected.write_bytes(b"artifact")
+    selected.chmod(0o700)
+    arguments = deploy.parser().parse_args([
+        "local", "--source", str(tmp_path), "--sentinel-binary", str(selected),
+    ])
+    plan = {
+        "target": "local", "source_commit": "a" * 40, "checkout_commit": "a" * 40,
+        "action": "restart", "running_release": str(tmp_path / "releases" / "old"),
+        "sentinel_binary": {"path": str(selected), "sha256": "b" * 64},
+        "manager_sha256": {"web": "c" * 64, "worker": "d" * 64},
+    }
+    seen = []
+    monkeypatch.setattr(deploy, "git", lambda *args: "a" * 40)
+    monkeypatch.setattr(release, "prepare_release", lambda *args: prepared)
+    monkeypatch.setattr(deploy_local, "deploy_local", lambda **kw: seen.append(kw) or {"http": {"ok": True}})
+    deploy.execute(arguments, plan)
+    assert seen[0]["sentinel_binary"] == selected
+    assert seen[0]["expected_sentinel_sha256"] == "b" * 64
+    assert seen[0]["expected_manager_sha256"] == {"web": "c" * 64, "worker": "d" * 64}
+    assert seen[0]["allow_same_release"] is True
+
+
 @pytest.mark.parametrize(
     ("paths", "fixed_release", "expected"),
     [

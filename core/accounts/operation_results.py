@@ -18,6 +18,44 @@ from core.operations.proxy_resources import capture_proxy_pool_child
 from core.storage.accounts import protocol_sessions
 
 
+_SAFE_REPLAY_EVIDENCE_KEYS = frozenset({
+    "available", "capture_kind", "compared_fields", "coverage", "driver",
+    "matched", "mismatched_fields", "missing_fields", "reason", "snapshot_id",
+    "status", "strict", "compatible", "registration_snapshot_present",
+    "source_kernel_bound", "full_tls_equivalence_verified",
+})
+
+
+def _safe_replay_evidence(value: Any, depth: int = 0) -> Any:
+    """只保留重放比对结论，过滤 raw、candidate 和凭据内容。"""
+    if depth > 4:
+        return "[truncated]"
+    if isinstance(value, Mapping):
+        return {
+            str(key): _safe_replay_evidence(item, depth + 1)
+            for key, item in list(value.items())[:80]
+            if str(key).lower() in _SAFE_REPLAY_EVIDENCE_KEYS
+        }
+    if isinstance(value, (list, tuple)):
+        return [_safe_replay_evidence(item, depth + 1) for item in list(value)[:80]]
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return value[:300]
+    return None
+
+
+def _replay_result_fields(result: Mapping[str, Any]) -> dict[str, Any]:
+    fields = {}
+    for key in ("replay_mode", "replay_status", "replay_driver", "replay_snapshot_id"):
+        if result.get(key) is not None:
+            fields[key] = result[key]
+    evidence = _safe_replay_evidence(result.get("replay_evidence"))
+    if evidence:
+        fields["replay_evidence"] = evidence
+    return fields
+
+
 class AccountRouteCleanup:
     """Retain one original route and confirm its exact local release."""
 
@@ -374,6 +412,7 @@ def account_setup_receipt(
                 "mutation_submitted": False,
                 "action_dispatched": False,
             })
+            detail.update(_replay_result_fields(password_result))
             return "not_submitted", detail
         local_confirmed, checks = account_setup_readback(account_id, email, completed, result)
         detail.update({
@@ -383,6 +422,7 @@ def account_setup_receipt(
             "local_readback_checks": checks,
         })
         if password_result is not None:
+            detail.update(_replay_result_fields(password_result))
             for key in (
                 "password_reset", "password_confirmed", "credentials_saved",
                 "business_verified", "completion_pending", "completed_recheck",
@@ -433,6 +473,8 @@ def safe_operation_result(
             "password_reset", "password_confirmed", "credentials_saved", "business_verified",
             "credential_writeback", "business_verification", "completion_pending",
             "completed_recheck", "stage",
+            "replay_mode", "replay_status", "replay_driver", "replay_snapshot_id",
+            "replay_evidence",
             "retryable",
         )
         if key in result and result.get(key) is not None
@@ -440,6 +482,7 @@ def safe_operation_result(
     cause_code = str(result.get("cause_code") or result.get("error_code") or "")
     password_result = _password_reset_outcome(result)
     if password_result is not None:
+        summary.update(_replay_result_fields(password_result))
         for key in (
             "password_reset", "password_confirmed", "credentials_saved",
             "business_verified", "completion_pending", "completed_recheck",

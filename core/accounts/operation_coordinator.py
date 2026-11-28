@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 RUNTIME_SOURCE_SYSTEM = "webui_runtime"
 COMPLETION_RESOURCE_FAMILY = "completion_coordinator"
+_REPLAY_MODES = frozenset({"auto", "strict", "compatible"})
 
 # 保留旧私有名称兼容，持久身份与资源族仅在此定义。
 _RUNTIME_SOURCE_SYSTEM = RUNTIME_SOURCE_SYSTEM
@@ -60,6 +61,7 @@ def enqueue_account_setup(
     steps: set[str] | tuple[str, ...] | list[str] | None = None,
     task_type: str | None = None,
     operation: str | None = None,
+    replay_mode: str | None = None,
 ) -> dict:
     """Queue selected account configuration repair (legacy setup by default)."""
     try:
@@ -80,6 +82,12 @@ def enqueue_account_setup(
     requested_steps &= {"password", "plan_check", "twofa"}
     if not requested_steps:
         return {"accepted": False, "error": "没有可执行的账号配置步骤"}
+    operation_name = str(operation or "").strip().lower()
+    normalized_replay_mode = str(replay_mode or "auto").strip().lower()
+    if normalized_replay_mode not in _REPLAY_MODES:
+        return {"accepted": False, "error": "replay_mode 只支持 auto、strict、compatible"}
+    if replay_mode is not None and operation_name != "password_change":
+        return {"accepted": False, "error": "replay_mode 仅支持 password_change"}
     if requested_steps == {"password"} and str(operation or "").strip().lower() != "password_change":
         from core.accounts.completion import completion_plan
 
@@ -136,6 +144,7 @@ def enqueue_account_setup(
                 "task_trigger": task_trigger,
                 "force_password_reset": str(operation or "").strip().lower() == "password_change",
                 "force_twofa_change": str(operation or "").strip().lower() == "twofa_change",
+                **({"replay_mode": normalized_replay_mode} if operation_name == "password_change" else {}),
             },
             config_snapshot=snapshot,
             config_allowlist=allowlist,
@@ -150,6 +159,7 @@ def enqueue_account_setup(
         "email": email,
         "trigger": task_trigger,
         "steps": sorted(requested_steps),
+        **({"replay_mode": normalized_replay_mode} if operation_name == "password_change" else {}),
     }
 
 def enqueue_account_completion(

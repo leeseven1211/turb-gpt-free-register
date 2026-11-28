@@ -40,9 +40,11 @@ fn run() -> Result<()> {
         "register" => cmd_register(rest),
         "email-pool" | "mail-pool" | "pool" => cmd_email_pool(rest),
         "refresh" => cmd_refresh(rest),
+        "password-reset" => cmd_password_reset(rest),
+        "device-probe" => cmd_device_probe(rest),
         other => {
             print_help();
-            bail!("未知子命令: {other:?}（可选：mint / register / refresh / email-pool / help）")
+            bail!("未知子命令: {other:?}（可选：mint / register / refresh / password-reset / device-probe / email-pool / help）")
         }
     }
 }
@@ -326,23 +328,14 @@ fn cmd_refresh(argv: &[String]) -> Result<()> {
         return Ok(());
     }
 
-    let ua = cfg
-        .user_agent
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| flow::DEFAULT_USER_AGENT.to_string());
-    let lang = cfg
-        .accept_language
-        .clone()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| flow::DEFAULT_ACCEPT_LANGUAGE.to_string());
-    let sentinel = flow::sentinel::live_source(&ua, &lang, cfg.proxy.as_deref(), None)?;
+    let context = sentinel_rs::device::PreparedDeviceContext::prepare(&cfg)?;
+    let sentinel = flow::sentinel::live_source_prepared(&context, cfg.proxy.as_deref())?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .context("构建 tokio runtime 失败")?;
-    let result = runtime.block_on(flow::refresh::refresh_once(&cfg, &sentinel));
+    let result = runtime.block_on(flow::refresh::refresh_once_prepared(&cfg, &sentinel, &context));
 
     match result {
         Ok(outcome) => {
@@ -375,6 +368,101 @@ fn cmd_refresh(argv: &[String]) -> Result<()> {
             bail!("刷新失败")
         }
     }
+}
+
+fn private_protocol_command(argv: &[String]) -> Result<()> {
+    for arg in argv {
+        match arg.as_str() {
+            "--protocol" => std::env::set_var("SENTINEL_PROTOCOL", "1"),
+            other => bail!("private protocol command does not support: {other}"),
+        }
+    }
+    if !sentinel_rs::protocol::enabled() {
+        bail!("this command requires --protocol");
+    }
+    // The shared transport's debug/trace mode prints response snippets and routes.
+    // Private password/probe commands keep those values out of stdout/stderr.
+    std::env::set_var("SENTINEL_LOG", "warn");
+    init_tracing();
+    Ok(())
+}
+
+fn cmd_password_reset(argv: &[String]) -> Result<()> {
+    private_protocol_command(argv)?;
+    let payload = sentinel_rs::protocol::handshake_password_reset()?;
+    let cfg: flow::password_reset::ResetConfig = match serde_json::from_value(payload) {
+        Ok(value) => value,
+        Err(_) => {
+            sentinel_rs::protocol::result_partial(serde_json::json!({
+                "ok": false, "reset_accepted": false, "remote_request_started": false,
+                "mutation_submitted": false, "action_dispatched": false, "request_unknown": false,
+                "stage": "configuration", "error_code": "password_reset_config_invalid",
+                "cause_code": "config_invalid", "error_category": "configuration",
+                "device_id": "", "device_snapshot": null,
+            }));
+            return Ok(());
+        }
+    };
+    let prepared = sentinel_rs::device::PreparedDeviceContext::prepare(&cfg.auth);
+    let context = match prepared {
+        Ok(value) => value,
+        Err(error) => {
+            sentinel_rs::protocol::result_partial(serde_json::json!({
+                "ok": false, "reset_accepted": false, "remote_request_started": false,
+                "mutation_submitted": false, "action_dispatched": false, "request_unknown": false,
+                "stage": "preflight", "error_code": "password_reset_device_invalid",
+                "cause_code": flow::password_reset::device_cause_code(&error), "error_category": "configuration",
+                "device_id": cfg.auth.device_id, "device_snapshot": null,
+            }));
+            return Ok(());
+        }
+    };
+    let sentinel = match flow::sentinel::live_source_prepared(&context, cfg.auth.proxy.as_deref()) {
+        Ok(value) => value,
+        Err(_) => {
+            sentinel_rs::protocol::result_partial(serde_json::json!({
+                "ok": false, "reset_accepted": false, "remote_request_started": false,
+                "mutation_submitted": false, "action_dispatched": false, "request_unknown": false,
+                "stage": "preflight", "error_code": "password_reset_sentinel_unavailable",
+                "cause_code": "sentinel_client_invalid", "error_category": "configuration",
+                "device_id": context.device_id, "device_snapshot": null,
+            }));
+            return Ok(());
+        }
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("construct password reset runtime")?;
+    match runtime.block_on(flow::password_reset::reset_once_prepared(&cfg, &sentinel, &context)) {
+        Ok(payload) if payload.get("ok").and_then(serde_json::Value::as_bool) == Some(true) => {
+            sentinel_rs::protocol::result_ok(payload);
+        }
+        Ok(payload) => sentinel_rs::protocol::result_partial(payload),
+        Err(_) => sentinel_rs::protocol::result_partial(serde_json::json!({
+            "ok": false, "reset_accepted": false, "remote_request_started": false,
+            "mutation_submitted": false, "action_dispatched": false, "request_unknown": false,
+            "stage": "preflight", "error_code": "password_reset_client_unavailable",
+            "cause_code": "client_invalid", "error_category": "configuration",
+            "device_id": context.device_id, "device_snapshot": null,
+        })),
+    }
+    Ok(())
+}
+
+fn cmd_device_probe(argv: &[String]) -> Result<()> {
+    private_protocol_command(argv)?;
+    let payload = sentinel_rs::protocol::handshake_device_probe()?;
+    let cfg: flow::refresh::RefreshConfig = serde_json::from_value(payload)
+        .context("invalid private device probe configuration")?;
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    match runtime.block_on(sentinel_rs::device::probe_device(&cfg)) {
+        Ok(payload) => sentinel_rs::protocol::result_ok(payload),
+        Err(_) => sentinel_rs::protocol::result_partial(serde_json::json!({
+            "ok": false, "error_code": "device_probe_failed", "stage": "device_probe",
+        })),
+    }
+    Ok(())
 }
 
 // ─────────────────────────── email-pool ───────────────────────────
@@ -736,6 +824,8 @@ fn print_help() {
   mint        解码 challenge，生成 sentinel token（可选同时生成 SO token）
   register    跑注册流程；默认 dry-run，只打印计划（含真实 sentinel 步骤），不联网
   refresh     刷新 ChatGPT access token（快路径复用会话 Cookie；失败重登）
+  password-reset  由 Python 检查点控制的原生改密（仅 --protocol 私有管道）
+  device-probe    对受控本机采集器执行设备观测（仅 --protocol 私有管道）
   email-pool  只解析静态邮箱池（不注册）：打印前 N 条 + 总行数 + 跳过行数
   help        显示本帮助（等价 --help / -h）
 
@@ -759,6 +849,9 @@ refresh 选项:
   --config, -c <PATH>  刷新配置 JSON（email/password/totp_secret/cookies/proxy/…）
   --live               真实联网刷新（默认只打印计划）
   --proxy <URL>        覆盖配置里的代理
+
+password-reset / device-probe 选项:
+  --protocol           从私有 stdin JSON Lines 接收参数，不从命令行接收凭据
 
 register 选项:
   -n, --count <N> 注册数量（默认取 SENTINEL_COUNT，缺省 1）

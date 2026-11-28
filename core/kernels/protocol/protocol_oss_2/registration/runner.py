@@ -5,6 +5,7 @@ password facts, OTP source selection, progress, recovery audit and request-unkno
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict, dataclass
 from typing import Any, Callable
 from urllib.parse import urlsplit
@@ -12,6 +13,8 @@ from urllib.parse import urlsplit
 from core.kernels.protocol.protocol_oss_2.upstream.auth_flow import AuthFlow, RegistrationIdentityRecoveryError
 from core.kernels.protocol.protocol_oss_2.upstream.config import Config
 from core.kernels.protocol.protocol_oss_2.upstream.fingerprint import generate_fingerprint
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -177,10 +180,14 @@ def execute_upstream_protocol(
 
         def after_password_submit(self, address, password):
             context["password_register_accepted"] = True
-            callbacks.save_password_checkpoint(
+            if not self._is_existing_account:
+                context["registration_created_here"] = True
+            checkpoint = callbacks.save_password_checkpoint(
                 email=address, password=password, state="confirmed",
                 proxy=session.proxy, email_source=email_source,
             )
+            if isinstance(checkpoint, dict) and checkpoint.get("account_id"):
+                session._registration_capture_account_id = checkpoint["account_id"]
             progress("password", "running", "密码创建请求已接受，候选密码已保存；等待邮箱验证和 Token")
 
         def signup(self, *args, **kwargs):
@@ -236,6 +243,9 @@ def execute_upstream_protocol(
                 record_recovery_audit(exc)
                 raise
             progress("profile", "success", "上游已确认注册资料")
+            context["registration_profile_accepted"] = True
+            if not self._is_existing_account:
+                context["registration_created_here"] = True
             target = urlsplit(str(result or ""))
             if (target.scheme == "https" and target.hostname == "auth.openai.com"
                     and target.port in (None, 443) and not target.username and not target.password
@@ -296,6 +306,43 @@ def execute_upstream_protocol(
 
     token = callbacks.activate_context(context)
     flow = None
+    device_capture = None
+
+    def freeze_device_capture():
+        if device_capture is None:
+            return None
+        try:
+            device_id = str(getattr(getattr(flow, "result", None), "device_id", "") or "")
+            created_here = registration_intent != "resume" and context.get("registration_created_here") is True
+            snapshot = device_capture.snapshot(
+                device_id=device_id,
+                capture_kind="registration" if created_here else "operation",
+                operation="registration" if created_here else
+                "registration_resume" if registration_intent == "resume" else "registration_login",
+                registration_driver="protocol_oss_2" if created_here else "",
+                profile_source="upstream_registration" if created_here else
+                "upstream_registration_resume" if registration_intent == "resume" else
+                "upstream_registration_login",
+            )
+            session._registration_device_snapshot = snapshot
+            return snapshot
+        except Exception as exc:
+            logger.warning("注册设备采集失败：type=%s", type(exc).__name__)
+            return None
+
+    def capture_http_session(**kwargs):
+        transport = callbacks.create_http_session(**kwargs)
+        if device_capture is not None:
+            try:
+                transport.device_capture = device_capture
+                # ObservedSession owns flow control; WreqSession owns final dispatch.
+                underlying = getattr(transport, "_transport", None)
+                if underlying is not None:
+                    underlying.device_capture = device_capture
+            except Exception as exc:
+                device_capture.diagnostic("device_http_capture_attach_failed", exc)
+        return transport
+
     try:
         progress("browser", "running", "正在初始化开源protocol-2 会话")
         fingerprint = generate_fingerprint(
@@ -304,9 +351,18 @@ def execute_upstream_protocol(
         # 与指定仓库桥接入口一致，使用 Chrome152 网络画像。
         fingerprint["impersonate"] = "chrome152"
         fingerprint["fallback_impersonates"] = ["chrome152"]
+        try:
+            from core.accounts.device_capture import CaptureCollector
+
+            device_capture = CaptureCollector(
+                registration_driver="protocol_oss_2", profile_driver="protocol_oss_2",
+                profile_source="upstream_registration", raw_payload=fingerprint,
+            )
+        except Exception as exc:
+            logger.warning("注册设备采集初始化失败：type=%s", type(exc).__name__)
         flow = LocalAuthFlow(
             Config(proxy=session.proxy), fingerprint=fingerprint,
-            session_factory=callbacks.create_http_session,
+            session_factory=capture_http_session,
             fingerprint_browser_family="chrome", proxy_pool=[session.proxy],
             env_overrides={
                 "WEBUI_ALLOW_LOGIN": "1", "OTP_TIMEOUT": str(options.get("otp_timeout") or callbacks.otp_max_wait()),
@@ -397,6 +453,7 @@ def execute_upstream_protocol(
             progress("password", "success", "本轮密码创建及认证已完成，已取得 Token")
         elif context["password_verified"]:
             progress("login_password", "success", "本轮原密码校验及认证已完成，已取得 Token")
+        device_snapshot = freeze_device_capture()
         session.session.close()
         session.session = flow.session
         session.device_id = result.device_id
@@ -415,6 +472,7 @@ def execute_upstream_protocol(
             "remote_identity": "existing" if flow._is_existing_account else "new",
             "challenge_chain": (["password"] if password_validated else []) + ["email_otp"],
             "route_unknown_operations": sorted(context.get("route_unknown_operations", set())),
+            **({"device_snapshot": device_snapshot} if device_snapshot is not None else {}),
         }
     except _VendorCancelled as exc:
         raise exc.reason
@@ -466,6 +524,9 @@ def execute_upstream_protocol(
             raise unknown from exc
         raise
     finally:
+        # Failure after user/register must retain the same evidence before transports close.
+        if not isinstance(getattr(session, "_registration_device_snapshot", None), dict):
+            freeze_device_capture()
         callbacks.reset_context(token)
         for transport in context["sessions"]:
             if transport is not session.session:

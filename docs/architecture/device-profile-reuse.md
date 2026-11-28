@@ -1,7 +1,7 @@
 # 设备画像复用与协议改密方案（2026-11-27 修订）
 
-> 状态：**P1 实现、直接相关定向回归和本地真实账号/API 验收已完成。应用版本 `3b8e312e` 已在本地上线并完成健康检查；代码未推送远端，未部署 Oracle。P2/P3 当前只做离线 probe。**
-> P1 的完整凭据写回、恢复收尾、邮箱错误分类和业务核验代码已通过本地真实任务验收。P2/P3 的真实画像采集、严格重放与 Rust 改密仍未实施。
+> 状态：**P1 已完成；P2/P3 的采集、快照存储、来源内核重放、Rust bridge/reset 和受管入口已实现，并有离线、本机受控及本地 PostgreSQL 证据。尚未完成真实账号业务验收或本地发布验收。**
+> 当前证据包括 136 项 Rust/Python 分组离线证据、真实 native → Python bridge → PostgreSQL 的快照链路，以及 Python/Rust 本机 TLS 条件结构和 VM 观测。它们不能替代完整 TLS 等价、SDK challenge 实际挑战、真实改密/登录/业务核验。发布版本、任务号、PID 和部署状态待发布后补录；代码未推送远端，Oracle 未部署。
 > 本文取代旧稿中的“三部分必须全部完成才能改密”“入库归一”和“未知结果必须人工对账”等约定。注册主流程的具体改动仍须另行说明并获得确认。
 
 ## 0. 目标、分层与交付范围
@@ -13,8 +13,8 @@
 | 阶段 | 内容 | 边界 |
 |---|---|---|
 | P1：协议改密闭环 | 沿用现有操作入口和驱动配置，补齐重新登录结果写回、业务核验、检查点恢复与邮箱错误分类 | **实现、定向回归与本地真实验收已完成**；不改注册流程，不要求历史账号先达到完整 L2 重放条件 |
-| P2：真实画像采集 | 区分不可变注册快照与最近操作快照，保存真实来源、HTTP 与 VM 环境事实 | **当前仅离线 probe**；不启动真实采集，不改写原值；注册采集接入点单独确认，Rust 回传另列具体方案 |
-| P3：严格重放与 Rust 改密 | 在证据完整的画像上验证重放，再接入 Rust 改密执行 | **当前仅离线 probe**；不启动真实重放，不将普通操作成功称作完整重放，不静默更换内核 |
+| P2：真实画像采集 | 区分不可变注册快照与最近操作快照，保存真实来源、HTTP 与 VM 环境事实 | **代码已实现并完成离线、本机受控及 PostgreSQL 链路证据**；真实账号采集和发布后验收待完成 |
+| P3：严格重放与 Rust 改密 | 在证据完整的画像上验证重放，再接入 Rust 改密执行 | **代码和受控证据已落地**；完整 TLS/SDK challenge、真实账号改密和业务核验仍待验收，不把普通成功称为完整重放 |
 
 P1 基于现有实现完善，不另建调度系统、密码状态机或通用认证框架。Roxy 改密保持现行行为；不把本设计扩大为注册自动改密、换绑邮箱或其他账号操作的重构。
 
@@ -214,7 +214,7 @@ P1 为改密独立生成符合现有密码规则、且不同于原密码的候�
 
 沿用 Run 阶段、远端回执和本地读回记录：密码确认、账号 AT/session 写回、私有 Cookie 保存、业务核验分别可见。摘要可记录驱动、画像来源、步骤、HTTP 状态与具体错误，不输出密码、完整 Token、Cookie 或带凭据的代理。
 
-## 5. P2：真实画像采集与存储（当前仅离线 probe）
+## 5. P2：真实画像采集与存储（实现已落，真实业务待验收）
 
 ### 5.1 两类快照
 
@@ -225,7 +225,7 @@ P1 为改密独立生成符合现有密码规则、且不同于原密码的候�
 
 现有 `account_device_profiles` 是按账号覆盖的最近画像表；`extra_json.browser_profile` 也可能包含注册结束后合并的字段。二者均不能直接升级为“不可变、完整真实的注册快照”。
 
-注册快照必须独立于现有 latest 覆盖语义保存。P2 实施方案再明确物理表、唯一键及迁移方式；本文只规定数据契约，不把逻辑字段写成已经存在的数据库列。存储继续使用 PostgreSQL，遵守现有加密、账号邮箱绑定、迁移和隔离测试规则。
+注册快照已独立保存于 `account_device_snapshots`：注册行按账号、规范化邮箱和注册类型保持不可变，设备事实加密保存并以摘要校验，最近操作快照另行追加。快照仓储校验账号与邮箱绑定，读回时校验密文、摘要和来源；旧 latest/JSON 资料只能作为 `legacy_import` 操作证据，来源未知不补造注册快照，也不把未知资料升级为可信原注册画像。
 
 ### 5.2 逻辑采集字段
 
@@ -255,7 +255,15 @@ HTTP 和 VM 分别记录。高熵真值与请求头发送状态至少区分“�
 
 新采集或历史回填都不能悄悄改写原始 OS、WebGL、Client Hints。旧稿的“A 入库归一”撤销；是否调整实际生成器，须先有真实请求不一致的证据，再单独设计和验证。
 
-## 6. P3：严格画像重放（当前仅离线 probe）
+### 5.4 已实现的存储与回传边界
+
+- `account_device_snapshots` 是独立的加密快照登记表；注册快照不可被最近操作、刷新或回填覆盖，原始字段不通过重新生成或归一化替换。
+- Python 注册、Roxy、Rust native 结果都使用同一快照封装；Rust 的 JSONL/sidecar 设备事实经过 bridge 后可进入 PostgreSQL。没有本地账号 ID 时只保留内存/失败诊断，不伪造持久化账号关联。
+- native 设备事实使用运行时 `device_id`、原始 fingerprint、实际 emulation、kernel build、HTTP/VM 观测作为一个来源载荷；禁止把不同来源的 device ID 和 raw fingerprint 拼接。
+- HTTP 只记录显式传给 native client 的设备相关请求头及其发送状态，native 默认头仍为未观测；不能把显式构造对象称为 wire 已验证。
+- Rust 的 `oai-did` 只在严格设备上下文中校验，并拒绝缺失、冲突、重复或错误域的值；它不构成完整设备或 TLS 等价证明。
+
+## 6. P3：严格画像重放（实现已落，真实业务待验收）
 
 ### 6.1 与普通操作的区别
 
@@ -279,6 +287,14 @@ HTTP 和 VM 分别记录。高熵真值与请求头发送状态至少区分“�
 “L2”仅用作上述 UA/HTTP、VM、语言时区和传输各项实际一致的目标，不作为既有账号操作的新增前置门禁。缺失项和差异如实报告，不能补造字段后强制输出零差异。
 
 版本信息用于追溯和兼容验证；版本字符串变化本身不自动使所有历史账号不可操作。实际行为变化时明确兼容范围，原始快照保持不变，不把历史缺版本当成当前版本。
+
+### 6.3 受管路由、候选绑定与实现边界
+
+改密入口接受 `auto`、`strict`、`compatible` 三种 `replay_mode`。`strict` 要求注册快照、原注册驱动、来源内核、构建、设备 ID、原始 fingerprint 和绑定账号一致；`auto` 在有可信快照时选择来源内核，快照缺失或读取异常时保留普通操作路径；`compatible` 保持既有配置驱动。普通操作缺少注册快照时不被新增全局阻断，也不能报告严格重放成功。
+
+严格路径把候选密码、账号、邮箱、Run、执行 ID 和租约继续交给 P1 围栏；设备来源只作为受管入口的技术条件，不改变注册主流程。内核档位必须是已安装且被来源内核支持的档位，不能静默回退到另一内核或用版本字符串冒充兼容。当前 Python/Rust 的本机 TLS 证据限于条件结构和受控 ClientHello/传输边界，动态字段、完整握手和跨内核等价仍未证明。
+
+Python Wreq 重放保留显式请求边界；Rust Wreq 的 redirect policy 在最终显式响应处可观察，但没有逐跳设备检查证据时不宣称每一跳均已验证。SDK challenge 仍需在真实目标环境中验收；离线 VM、loopback 和本机受控请求只能证明观测与分类链路。
 
 ## 7. Rust 与原四项问题的处理
 
@@ -315,7 +331,7 @@ Rust 改密后续复用现有认证能力，但提升 `read_session/authenticate
 
 P2 检查原始值可还原、快照不会被后续操作覆盖、来源与构建可追溯、HTTP 发送状态与 VM 事实区分，以及采集失败不改变注册行为。P3 分层检查配置、HTTP、VM、传输与真实操作，并保留不支持及证据缺失的具体结果。
 
-P2/P3 当前只进行离线 probe，不为这些阶段操作真实账号、修改业务代码、增加配置、迁移数据库或部署服务。P1 的本地真实账号/API 验收、本地上线和健康检查已完成；当前版本 `3b8e312e` 未推送远端，未部署 Oracle。涉及任何注册驱动执行行为的变化，先说明根因、位置、行为与影响并取得明确确认。
+P2/P3 的代码和受控证据已完成，但完整 TLS/SDK challenge、真实 Python/Rust 改密、新密码认证、凭据写回、业务接口核验和冷却样本仍待验收。当前不填写未取得证据的任务号、发布 SHA、PID、监听端口或部署结论；本地/Oracle 是否发布由后续部署记录分别确认。涉及任何注册驱动执行行为的变化，先说明根因、位置、行为与影响并取得明确确认。
 
 ## 9. 代码与既有规则参考
 
@@ -323,8 +339,8 @@ P2/P3 当前只进行离线 probe，不为这些阶段操作真实账号、修�
 - [密码检查点](../../core/storage/accounts/password_recovery.py)与[原 Roxy 恢复设计](../superpowers/specs/2026-11-02-password-reset-recovery-design.md)
 - [账号操作执行与租约](../../core/accounts/setup_execution.py)、[回执与本地读回](../../core/accounts/operation_results.py)
 - [私有会话仓储](../../core/storage/accounts/protocol_sessions.py)、[最近设备画像仓储](../../core/storage/accounts/device_profiles.py)
-- [协议注册画像合并](../../core/kernels/protocol/protocol_oss_2/registration/runner.py)、[上游生成器](../../core/kernels/protocol/protocol_oss_2/upstream/fingerprint.py)、[注册 Sentinel 环境](../../core/kernels/protocol/protocol_oss_2/upstream/openai_sentinel_quickjs.js)
-- [Rust 桥接](../../core/kernels/rust/sentinel_rs/bridge.py)、[Rust 画像投影](../../native/sentinel-rs/src/fingerprint.rs)、[Rust 环境](../../native/sentinel-rs/src/env.rs)、[Rust VM](../../native/sentinel-rs/src/vm.rs)
+- [设备采集与快照](../../core/accounts/device_capture.py)、[独立快照仓储](../../core/storage/accounts/device_snapshots.py)、[协议注册画像合并](../../core/kernels/protocol/protocol_oss_2/registration/runner.py)、[上游生成器](../../core/kernels/protocol/protocol_oss_2/upstream/fingerprint.py)、[注册 Sentinel 环境](../../core/kernels/protocol/protocol_oss_2/upstream/openai_sentinel_quickjs.js)
+- [Rust 桥接](../../core/kernels/rust/sentinel_rs/bridge.py)、[Rust 设备回传](../../core/kernels/rust/sentinel_rs/device_bridge.py)、[Rust 改密桥接](../../core/kernels/rust/sentinel_rs/reset_bridge.py)、[Rust 画像投影](../../native/sentinel-rs/src/fingerprint.rs)、[Rust 环境](../../native/sentinel-rs/src/env.rs)、[Rust VM](../../native/sentinel-rs/src/vm.rs)
 - [存储规则](storage-architecture.md)、[发布与验证](../development/release-verification.md)
 
-上述路径用于核对现状；P1 已实现部分以当前代码、定向回归和本地真实闭环验收为准，P2/P3 仍仅是离线 probe 约定。详细账号、Cookie、Token、原始日志和本地验收产物留在私有运行目录，不复制进方案。
+上述路径用于核对现状；P1、P2、P3 已实现部分以当前代码、定向回归和本机受控证据为准，真实业务发布与完整传输验收另行记录。详细账号、Cookie、Token、原始日志和本地验收产物留在私有运行目录，不复制进方案。

@@ -19,6 +19,14 @@ use std::rc::Rc;
 
 const ENV_DUMP: &str = include_str!("env_dump.json");
 
+/// 仅严格重放启用的环境配置；隐藏键不会进入 JS 枚举和 JSON。
+pub const DEVICE_TIMEZONE_KEY: &str = "$device_timezone";
+pub const DEVICE_WEBGL_VENDOR_KEY: &str = "$device_webgl_vendor";
+pub const DEVICE_WEBGL_RENDERER_KEY: &str = "$device_webgl_renderer";
+pub const DEFAULT_WEBGL_VENDOR: &str = "Google Inc. (Intel)";
+pub const DEFAULT_WEBGL_RENDERER: &str =
+    "ANGLE (Intel, Intel(R) UHD Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)";
+
 fn s(v: &str) -> Value {
     Value::Str(Rc::from(v))
 }
@@ -279,6 +287,13 @@ pub struct EnvProfile {
     pub screen_width: i64,
     pub screen_height: i64,
     pub device_pixel_ratio: f64,
+    pub timezone: String,
+    pub webgl_vendor: String,
+    pub webgl_renderer: String,
+    /// 普通注册继续使用旧 VM；只有严格重放启用这些运行时覆盖。
+    pub enable_runtime_overrides: bool,
+    pub viewport_width: Option<i64>,
+    pub viewport_height: Option<i64>,
 }
 
 impl Default for EnvProfile {
@@ -297,6 +312,12 @@ impl Default for EnvProfile {
             screen_width: 1920,
             screen_height: 1080,
             device_pixel_ratio: 1.0,
+            timezone: "UTC".to_string(),
+            webgl_vendor: DEFAULT_WEBGL_VENDOR.to_string(),
+            webgl_renderer: DEFAULT_WEBGL_RENDERER.to_string(),
+            enable_runtime_overrides: false,
+            viewport_width: None,
+            viewport_height: None,
         }
     }
 }
@@ -332,6 +353,34 @@ pub fn apply_profile(window: &ObjRef, p: &EnvProfile) {
     obj_set(window, "outerWidth", Value::Num(sw));
     obj_set(window, "outerHeight", Value::Num(sh + 80.0));
     obj_set(window, "devicePixelRatio", Value::Num(p.device_pixel_ratio));
+    if p.enable_runtime_overrides {
+        obj_set(window, DEVICE_WEBGL_VENDOR_KEY, s(&p.webgl_vendor));
+        obj_set(window, DEVICE_WEBGL_RENDERER_KEY, s(&p.webgl_renderer));
+        if !p.timezone.is_empty() {
+            obj_set(window, DEVICE_TIMEZONE_KEY, s(&p.timezone));
+            let intl = match obj_get(window, "Intl") {
+                Some(Value::Obj(intl)) => intl,
+                _ => {
+                    let intl = new_obj(vec![(HIDDEN_KIND.to_string(), s("d"))]);
+                    obj_set(window, "Intl", Value::Obj(intl.clone()));
+                    intl
+                }
+            };
+            obj_set(&intl, "DateTimeFormat", b("Intl.DateTimeFormat"));
+        } else {
+            // 原快照没有可用 Intl 时保留该事实，仍允许复现 GPU 和视口。
+            window.borrow_mut().retain(|(key, _)| key != DEVICE_TIMEZONE_KEY);
+            if let Some(Value::Obj(intl)) = obj_get(window, "Intl") {
+                obj_set(&intl, "DateTimeFormat", Value::Null);
+            }
+        }
+        if let Some(width) = p.viewport_width {
+            obj_set(window, "innerWidth", Value::Num(width as f64));
+        }
+        if let Some(height) = p.viewport_height {
+            obj_set(window, "innerHeight", Value::Num(height as f64));
+        }
+    }
     for (key, value) in [
         ("__oai_so_sx0", (sw / 4.0).floor()),
         ("__oai_so_sy0", (sh / 4.0).floor()),
@@ -347,6 +396,94 @@ pub fn build_window_for(profile: &EnvProfile) -> ObjRef {
     let w = build_window(&profile.user_agent, &profile.language, profile.screen_width, profile.screen_height);
     apply_profile(&w, profile);
     w
+}
+
+/// 只采集设备白名单；时区和 WebGL 通过实际 VM 函数读取，缺失值保留 null。
+pub fn observe_window(window: &ObjRef) -> serde_json::Value {
+    use serde_json::{json, Map, Value as JsonValue};
+
+    fn primitive(value: Option<Value>) -> JsonValue {
+        match value {
+            Some(Value::Bool(v)) => JsonValue::Bool(v),
+            Some(Value::Num(v)) => serde_json::Number::from_f64(v)
+                .map(JsonValue::Number)
+                .unwrap_or(JsonValue::Null),
+            Some(Value::Str(v)) => JsonValue::String(v.to_string()),
+            Some(Value::Arr(v)) => {
+                JsonValue::Array(v.borrow().iter().cloned().map(|v| primitive(Some(v))).collect())
+            }
+            _ => JsonValue::Null,
+        }
+    }
+
+    fn fields(obj: Option<ObjRef>, names: &[&str]) -> JsonValue {
+        let values: Map<String, JsonValue> = names
+            .iter()
+            .map(|name| {
+                (
+                    (*name).to_string(),
+                    primitive(obj.as_ref().and_then(|obj| obj_get(obj, name))),
+                )
+            })
+            .collect();
+        JsonValue::Object(values)
+    }
+
+    let nav = match obj_get(window, "navigator") {
+        Some(Value::Obj(nav)) => Some(nav),
+        _ => None,
+    };
+    let screen = match obj_get(window, "screen") {
+        Some(Value::Obj(screen)) => Some(screen),
+        _ => None,
+    };
+    let navigator = fields(
+        nav,
+        &[
+            "userAgent", "language", "languages", "platform", "vendor",
+            "hardwareConcurrency", "deviceMemory", "maxTouchPoints",
+        ],
+    );
+    let screen = fields(
+        screen,
+        &["width", "height", "availWidth", "availHeight", "colorDepth", "pixelDepth"],
+    );
+    let dimensions = fields(
+        Some(window.clone()),
+        &["innerWidth", "innerHeight", "outerWidth", "outerHeight", "devicePixelRatio"],
+    );
+    let mut machine = crate::vm::Vm::new(window.clone());
+    let timezone = (|| {
+        let Value::Obj(intl) = obj_get(window, "Intl")? else { return None };
+        let constructor = obj_get(&intl, "DateTimeFormat")?;
+        let Value::Obj(formatter) = machine.call(&constructor, &[]).ok()? else { return None };
+        let resolved = obj_get(&formatter, "resolvedOptions")?;
+        let Value::Obj(options) = machine.call(&resolved, &[]).ok()? else { return None };
+        obj_get(&options, "timeZone")
+    })();
+    let timezone_available = matches!(&timezone, Some(Value::Str(_)));
+    let webgl = webgl(&Value::Null);
+    let get_parameter = obj_get(&webgl, "getParameter").unwrap_or(Value::Undef);
+    let vendor = machine.call(&get_parameter, &[Value::Num(37445.0)]).ok();
+    let renderer = machine.call(&get_parameter, &[Value::Num(37446.0)]).ok();
+    let fields_available = [&navigator, &screen, &dimensions].iter().all(|section| {
+        section.as_object().is_some_and(|fields| fields.values().all(|value| !value.is_null()))
+    });
+    let complete = timezone_available
+        && fields_available
+        && matches!(&vendor, Some(Value::Str(_)))
+        && matches!(&renderer, Some(Value::Str(_)));
+    json!({
+        "observation_scope": "sentinel_vm_device_allowlist",
+        "observation_status": if complete { "complete" } else { "partial" },
+        "navigator": navigator,
+        "screen": screen,
+        "window": dimensions,
+        "timezone_iana": primitive(timezone),
+        "timezone_status": if timezone_available { "observed" } else { "unavailable" },
+        "webgl_vendor": primitive(vendor),
+        "webgl_renderer": primitive(renderer),
+    })
 }
 
 /// 手写兜底（仅在 env_dump.json 无法解析时使用；字段比 dump 少）。
@@ -504,4 +641,72 @@ pub fn build_window_manual(ua: &str, lang: &str, width: i64, height: i64) -> Obj
     w.push((HIDDEN_KIND.to_string(), s("d")));
     *root.borrow_mut() = w;
     root
+}
+
+#[cfg(test)]
+mod device_observation_tests {
+    use super::*;
+
+    #[test]
+    fn strict_vm_exposes_selected_timezone_and_webgl_through_real_calls() {
+        let p = EnvProfile {
+            timezone: "Asia/Tokyo".into(),
+            webgl_vendor: "Vendor selected without normalization".into(),
+            webgl_renderer: "Renderer selected without normalization".into(),
+            enable_runtime_overrides: true,
+            viewport_width: Some(1024),
+            viewport_height: Some(700),
+            screen_width: 1536,
+            screen_height: 864,
+            ..EnvProfile::default()
+        };
+        let window = build_window_for(&p);
+        let facts = observe_window(&window);
+        assert_eq!(facts["timezone_iana"], "Asia/Tokyo");
+        assert_eq!(facts["webgl_vendor"], p.webgl_vendor);
+        assert_eq!(facts["webgl_renderer"], p.webgl_renderer);
+        assert_eq!(facts["screen"]["height"].as_f64(), Some(864.0));
+        assert_eq!(facts["window"]["outerHeight"].as_f64(), Some(944.0));
+        assert_eq!(facts["window"]["innerWidth"].as_f64(), Some(1024.0));
+        assert_eq!(facts["window"]["innerHeight"].as_f64(), Some(700.0));
+        assert_eq!(facts["navigator"]["userAgent"], p.user_agent);
+    }
+
+    #[test]
+    fn ordinary_vm_preserves_unavailable_intl_and_legacy_intel() {
+        let window = build_window_for(&EnvProfile::default());
+        let facts = observe_window(&window);
+        assert_eq!(facts["timezone_iana"], serde_json::Value::Null);
+        assert_eq!(facts["timezone_status"], "unavailable");
+        assert_eq!(facts["webgl_vendor"], "Google Inc. (Intel)");
+        assert!(facts["webgl_renderer"].as_str().unwrap().contains("Intel(R) UHD"));
+        assert!(obj_get(&window, DEVICE_TIMEZONE_KEY).is_none());
+    }
+
+    #[test]
+    fn strict_replay_can_preserve_unavailable_timezone_with_selected_gpu_and_viewport() {
+        let p = EnvProfile {
+            timezone: String::new(),
+            webgl_vendor: "Recorded GPU".into(),
+            enable_runtime_overrides: true,
+            viewport_width: Some(1280),
+            ..EnvProfile::default()
+        };
+        let facts = observe_window(&build_window_for(&p));
+        assert_eq!(facts["timezone_iana"], serde_json::Value::Null);
+        assert_eq!(facts["timezone_status"], "unavailable");
+        assert_eq!(facts["webgl_vendor"], "Recorded GPU");
+        assert_eq!(facts["window"]["innerWidth"].as_f64(), Some(1280.0));
+    }
+
+    #[test]
+    fn observation_omits_cookies_storage_and_session_state() {
+        let window = build_window_for(&EnvProfile::default());
+        obj_set(&window, "accessToken", s("secret-token"));
+        let facts = observe_window(&window).to_string();
+        assert!(!facts.contains("secret-token"));
+        assert!(!facts.contains("oai-did"));
+        assert!(!facts.contains("cookie"));
+        assert!(!facts.contains("localStorage"));
+    }
 }

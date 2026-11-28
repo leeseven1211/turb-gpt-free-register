@@ -47,9 +47,15 @@ pub fn new_vm(profile: &Profile) -> Vm {
         screen_width: profile.screen_width,
         screen_height: profile.screen_height,
         device_pixel_ratio: profile.device_pixel_ratio,
+        ..env::EnvProfile::default()
     };
     let window = env::build_window_for(&envp);
     Vm::new(window)
+}
+
+/// 严格重放使用显式保存的 VM 环境；普通入口仍使用原有构造规则。
+pub fn new_vm_for(environment: &env::EnvProfile) -> Vm {
+    Vm::new(env::build_window_for(environment))
 }
 
 /// 跑 dx 程序，产出 `t`（turnstile token，base64 字符串）

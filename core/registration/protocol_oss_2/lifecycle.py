@@ -324,6 +324,36 @@ def run_protocol_oss_2_lifecycle(
     account_id = None
     core_persistence_started = False
     flow_result = None
+    capture_persist_attempted = False
+
+    def adopt_exception_capture(error):
+        capture_checkpoint_account = getattr(error, "registration_capture_account_id", None)
+        if isinstance(capture_checkpoint_account, int):
+            session._registration_capture_account_id = capture_checkpoint_account
+        failed_snapshot = getattr(error, "device_snapshot", None)
+        if isinstance(failed_snapshot, dict):
+            session._registration_device_snapshot = failed_snapshot
+
+    def persist_device_capture():
+        nonlocal capture_persist_attempted
+        if capture_persist_attempted:
+            return
+        capture_account_id = account_id or getattr(session, "_registration_capture_account_id", None)
+        snapshot = ((flow_result.get("device_snapshot") if isinstance(flow_result, dict) else None)
+                    or getattr(session, "_registration_device_snapshot", None))
+        if not isinstance(capture_account_id, int) or not isinstance(snapshot, dict):
+            return
+        capture_persist_attempted = True
+        try:
+            from core.accounts.device_capture import persist_captured_snapshot
+
+            session._device_capture_persistence = persist_captured_snapshot(
+                capture_account_id, email, snapshot,
+            )
+        except Exception as capture_error:
+            # Capture cannot change the registration result, retry or mailbox ownership.
+            logger.warning("注册设备快照保存失败：type=%s", type(capture_error).__name__)
+
     try:
         initial_stage = "authenticate" if _driver_name == "sentinel_rs" else "browser"
         initial_detail = f"正在运行{_label}注册" if _driver_name == "sentinel_rs" else f"正在启动{_label}注册"
@@ -383,6 +413,7 @@ def run_protocol_oss_2_lifecycle(
                 "registration_driver": _driver_name,
             },
         )
+        persist_device_capture()
         report_job_progress("token", "success", f"{_label}核心账号已写入 PostgreSQL")
         if not bool(options.get("plan_check_enabled", True)):
             try:
@@ -442,11 +473,14 @@ def run_protocol_oss_2_lifecycle(
             **({"cause_code": local_result["cause_code"], "error_code": local_result["cause_code"]}
                if local_result.get("cause_code") else {}),
         }
-    except (StopRequested, OperationLeaseLost):
+    except (StopRequested, OperationLeaseLost) as exc:
+        adopt_exception_capture(exc)
         raise
     except AuthCancelledError as exc:
+        adopt_exception_capture(exc)
         raise StopRequested("用户停止开源protocol-2 注册") from exc
     except Exception as exc:
+        adopt_exception_capture(exc)
         if core_persistence_started and account_id is None:
             logger.exception("[Job] 核心账号持久化失败：%s", type(exc).__name__)
         from core.registration.errors import (
@@ -519,6 +553,9 @@ def run_protocol_oss_2_lifecycle(
 
         salvaged_core = False
         salvaged_account = getattr(exc, "kernel_account", None)
+        salvaged_snapshot = getattr(salvaged_account, "device_snapshot", None)
+        if isinstance(salvaged_snapshot, dict):
+            session._registration_device_snapshot = salvaged_snapshot
         if salvaged_account is not None and str(getattr(salvaged_account, "access_token", "") or "").strip():
             # 内核在 2FA 之前已写回 AT：即使整单失败也要把账号保存下来。
             try:
@@ -592,6 +629,7 @@ def run_protocol_oss_2_lifecycle(
             "error": error,
         }
     finally:
+        persist_device_capture()
         close = getattr(session, "close", None)
         if callable(close):
             try:

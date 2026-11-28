@@ -35,6 +35,7 @@ pub mod authorize;
 pub mod email;
 pub mod http;
 pub mod otp;
+pub mod password_reset;
 pub mod refresh;
 pub mod sentinel;
 pub mod store;
@@ -385,6 +386,8 @@ pub struct SentinelToken {
 /// 能跨线程共享，否则 future 不是 `Send`，`tokio::spawn` 用不了。
 pub trait SentinelTokenSource: Send + Sync {
     fn token(&self, flow: &str, device_id: &str) -> Result<SentinelToken>;
+    fn device_vm_observation(&self) -> Option<serde_json::Value> { None }
+    fn device_http_observation(&self) -> Option<serde_json::Value> { None }
 }
 
 /// 占位实现：`sentinel_rs::mint::mint_t` 由 mint 代理实现中。
@@ -755,6 +758,14 @@ async fn live_register(
     let probe = cfg.auth_builder("");
     let warm = authorize::warmup(&http, &probe).await?;
 
+    // 不改变注册步骤；warmup 已取得真实 DID 时立即保留设备事实。
+    let device_context = cfg.fingerprint.as_ref().map(|fp| {
+        crate::device::PreparedDeviceContext::for_registration(fp, &warm.device_id)
+    });
+    let device_capture = device_context.as_ref().map(|context| {
+        crate::device::DeviceCapture::new(context, &http, sentinel, "registration_attempt", "operation")
+    });
+
     // 1) 建/领邮箱：静态池优先（用户给的固定邮箱 + 取码链接），否则调 POST /mailboxes
     let mailbox = match &cfg.static_email_pool {
         Some(pool) => pool.next().context("从静态邮箱池取下一行失败")?,
@@ -770,7 +781,6 @@ async fn live_register(
     // 凭空 uuid4 服务端不认这个会话 —— 那正是 409 invalid_state 的上游根因）
     identity.device_id = warm.device_id.clone();
     let builder = cfg.auth_builder(&identity.device_id);
-
     // 2) signin → authorize URL。邮箱靠 login_hint 透传进去；
     //    Python 当前**不再 POST authorize/continue**（那个 POST 0 次调用）。
     let auth_url = authorize::fetch_authorize_url(
@@ -859,6 +869,9 @@ async fn live_register(
         );
     }
     info!("[5/10] 密码注册成功（账号已在服务端建立）");
+    if let Some(capture) = &device_capture {
+        capture.confirm_registration();
+    }
 
     // ⚠️ 立刻落库：密码只活在内存里，后面发码/验证码/create_account 任何一步挂掉，
     //    这个号就永久进不去了（Python 在 POST 200 之后同样立刻回调落盘）。

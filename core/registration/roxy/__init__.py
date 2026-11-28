@@ -23,7 +23,9 @@ from core.email.provider import wait_for_otp, resolve_email_source, validate_ema
 from core.auth.humanize import delay as human_delay
 from core.network.response_diagnostics import auth_submission_endpoint, safe_response_headers
 from core.auth.protocol.openai_auth import AccountUnusableError
-from core.browser.roxy.client import RoxyBrowserClient, RoxyOpenResult, RoxyProfileQuotaExceeded
+from core.browser.roxy.client import (
+    RoxyBrowserClient, RoxyOpenResult, RoxyProfileQuotaExceeded, _roxy_device_projection,
+)
 from core.auth.protocol.session import BrowserSession
 from core.auth.state_machine import PageState, StageBudget, StageTimeout, can_resend_otp, classify_page
 from core.auth.browser.auth_context import AuthExecutionContext
@@ -898,6 +900,121 @@ def _registration_otp_attempt_wait_seconds(deadline: float, attempt: int, max_at
     return int(math.ceil(remaining / attempts_left)) if remaining > 0 else 0
 
 
+def _freeze_roxy_device_capture(opened) -> None:
+    """Freeze API values before authentication; their operation kind is still unknown."""
+    try:
+        capture = getattr(opened, "device_capture", None)
+        opened.device_capture = copy.deepcopy(capture) if isinstance(capture, dict) else {
+            "profile_id": str(opened.profile_id),
+            "request_input": {},
+            "api_returned": {"open": _roxy_device_projection(getattr(opened, "raw", {}))},
+        }
+        opened.device_capture_snapshot = None
+        opened._device_capture_scope = {}
+    except Exception as exc:
+        logger.warning("[Roxy注册][设备采集] raw_capture_failed type=%s", type(exc).__name__)
+
+
+def _roxy_capture_receipts(driver) -> list[BrowserSubmissionReceipt]:
+    history = getattr(driver, "_browser_submission_receipts", None)
+    receipts = list(history) if isinstance(history, (list, tuple)) else []
+    current = getattr(driver, "_browser_submission_receipt", None)
+    if isinstance(current, BrowserSubmissionReceipt) and all(current is not item for item in receipts):
+        receipts.append(current)
+    return [item for item in receipts if isinstance(item, BrowserSubmissionReceipt)]
+
+
+def _roxy_capture_scope(opened, **changes) -> None:
+    try:
+        scope = getattr(opened, "_device_capture_scope", None)
+        scope = dict(scope) if isinstance(scope, dict) else {}
+        scope.update(changes)
+        opened._device_capture_scope = scope
+    except Exception as exc:
+        logger.warning("[Roxy注册][设备采集] capture_scope_failed type=%s", type(exc).__name__)
+
+
+def _roxy_new_account_submission_accepted(driver, previous_ids, *, profile_only: bool = False) -> bool:
+    try:
+        for receipt in _roxy_capture_receipts(driver):
+            if receipt.submission_id in previous_ids:
+                continue
+            creation_submission = (
+                not profile_only and receipt.stage == "password_create" and receipt.endpoint_kind == "password_submit"
+                or receipt.stage == "profile" and receipt.endpoint_kind == "profile_submit"
+            )
+            if (creation_submission and receipt.http_method == "POST"
+                    and receipt.phase == "confirmed" and receipt.result == "success"
+                    and not receipt.auth_error
+                    and (receipt.http_status is None
+                         or type(receipt.http_status) is int and 200 <= receipt.http_status < 300)):
+                return True
+        return False
+    except Exception as exc:
+        logger.warning("[Roxy注册][设备采集] creation_evidence_unavailable type=%s", type(exc).__name__)
+        return False
+
+
+def _capture_roxy_device_snapshot(opened, *, registration_driver: str = "roxy") -> dict | None:
+    """Keep resume/login observations separate from proved new-account evidence."""
+    try:
+        scope = getattr(opened, "_device_capture_scope", None)
+        scope = scope if isinstance(scope, dict) else {}
+        is_resume = scope.get("resume") is True or scope.get("action_type") == "registration_resume"
+        is_registration = not is_resume and scope.get("action_type") == "registration" and (
+            scope.get("registration_created_here") is True
+            or scope.get("remote_identity") == "new_candidate" and scope.get("new_account_accepted") is True
+        )
+        kind = "registration" if is_registration else "operation"
+        operation = "registration" if is_registration else (
+            "registration_resume" if is_resume else "registration_login"
+        )
+        original_driver = registration_driver if is_registration else ""
+        existing = getattr(opened, "device_capture_snapshot", None)
+        if (isinstance(existing, dict) and (existing.get("capture_kind"), existing.get("operation"),
+                                           existing.get("registration_driver")) == (kind, operation, original_driver)):
+            return existing
+        from core.accounts.device_capture import build_snapshot, kernel_build_manifest
+
+        capture = getattr(opened, "device_capture", None)
+        if not isinstance(capture, dict):
+            capture = {
+                "profile_id": str(opened.profile_id),
+                "request_input": {},
+                "api_returned": {"open": _roxy_device_projection(getattr(opened, "raw", {}))},
+            }
+        build = kernel_build_manifest("browser_roxy")
+        build["runtime_kernel"] = {"status": "not_observed"}
+        snapshot = build_snapshot(
+            capture_kind=kind, operation=operation,
+            registration_driver=original_driver, profile_driver="browser_roxy",
+            profile_source="roxy_api_binding_partial", raw_payload=capture,
+            captured_fields=sorted(capture),
+            http_observation={"status": "not_observed"},
+            vm_observation={"status": "not_observed"},
+            kernel_build=build, observation_status="partial",
+        )
+        opened.device_capture_snapshot = snapshot
+        return snapshot
+    except Exception as exc:
+        logger.warning("[Roxy注册][设备采集] snapshot_build_failed type=%s", type(exc).__name__)
+        return None
+
+
+def _persist_roxy_device_snapshot(account_id, email, opened, *, registration_driver: str = "roxy") -> None:
+    try:
+        snapshot = _capture_roxy_device_snapshot(opened, registration_driver=registration_driver)
+        if snapshot is None:
+            return
+        from core.accounts.device_capture import persist_captured_snapshot
+
+        result = persist_captured_snapshot(account_id, email, snapshot)
+        if not result.get("ok"):
+            logger.warning("[Roxy注册][设备采集] snapshot_persist_incomplete")
+    except Exception as exc:
+        logger.warning("[Roxy注册][设备采集] snapshot_persist_failed type=%s", type(exc).__name__)
+
+
 def _save_roxy_account_checkpoint(
     *,
     email: str,
@@ -960,6 +1077,7 @@ def _save_roxy_account_checkpoint(
     )
     opened.account_bound = True
     RoxyBrowserClient.mark_profile_bound(opened.profile_id)
+    _persist_roxy_device_snapshot(account_id, email, opened, registration_driver=registration_driver)
     return account_id
 
 
@@ -987,6 +1105,7 @@ def _save_pending_email_verification_checkpoint(
     )
     opened.account_bound = True
     RoxyBrowserClient.mark_profile_bound(opened.profile_id)
+    _persist_roxy_device_snapshot(account_id, email, opened)
     return account_id
 
 
@@ -1192,6 +1311,13 @@ def _run_roxy_authentication(
         return save_protocol_password_checkpoint(**kwargs)
 
     def save_pending_checkpoint(*, email, openai_password):
+        scope = getattr(opened, "_device_capture_scope", None)
+        scope = scope if isinstance(scope, dict) else {}
+        if (
+            state.remote_identity == "new_candidate"
+            and _roxy_new_account_submission_accepted(driver, scope.get("previous_receipt_ids", ()))
+        ):
+            _roxy_capture_scope(opened, registration_created_here=True)
         return _save_pending_email_verification_checkpoint(
             email=email, openai_password=openai_password, opened=opened, proxy=proxy,
             email_source=selected_email_source,
@@ -1423,6 +1549,7 @@ def run_roxy_registration(
             **({"prefer_existing_profile": True} if explicit_retry_route and profile_id else {}),
             **({"preclosed_profile": True} if route_state is not None else {}),
         )
+    _freeze_roxy_device_capture(opened)
     try:
         from core.browser import traffic as browser_traffic
         if retained:
@@ -1530,17 +1657,23 @@ def run_roxy_registration(
         # 普通注册人工重跑即使带着旧密码，也不能借 resume_login 绕过旧未知围栏。
         resume_scope = False
         context = driver._registration_fact_context or {}
-        if existing_password and context.get("run_id") is not None:
+        capture_action_type = ""
+        if context.get("run_id") is not None:
             try:
                 from core.storage import registration
 
                 run = registration.get_run(int(context["run_id"])) or {}
+                capture_action_type = str(run.get("action_type") or "")
                 resume_scope = (
-                    str(run.get("action_type") or "") == "registration_resume"
+                    bool(existing_password)
+                    and capture_action_type == "registration_resume"
                     and str(run.get("status") or "") in {"queued", "running"}
                 )
-            except Exception:
-                logger.exception("[Roxy注册] 校验 registration_resume Run 失败，关闭恢复提交范围")
+            except Exception as exc:
+                if existing_password:
+                    logger.exception("[Roxy注册] 校验 registration_resume Run 失败，关闭恢复提交范围")
+                else:
+                    logger.warning("[Roxy注册][设备采集] run_scope_unavailable type=%s", type(exc).__name__)
         if route_state is not None and existing_password:
             # 普通 registration 同 Run 由业务层另行授予原候选登录派发许可；
             # 仅 prepared 的候选仍用新邮箱前置认证，不改成原账号登录动作。
@@ -1549,6 +1682,9 @@ def run_roxy_registration(
                 private, run_id=context.get("run_id"), execution_id=context.get("execution_id"),
             )
         driver._registration_resume_login = resume_scope
+        _roxy_capture_scope(opened, action_type=capture_action_type, resume=bool(resume_scope))
+        previous_capture_receipts = frozenset(item.submission_id for item in _roxy_capture_receipts(driver))
+        _roxy_capture_scope(opened, previous_receipt_ids=previous_capture_receipts)
         from core.auth.browser.password_auth import _install_auth_initialization_observer
         _install_auth_initialization_observer(driver)
         from core.browser.asset_policy import start_registration_asset_cache
@@ -1600,6 +1736,7 @@ def run_roxy_registration(
             email_entry_waiting=email_entry_waiting,
             resume_login_get_transport_failure=resume_login_get_transport_failure,
         )
+        authentication_completed = False
         try:
             authentication = _run_roxy_authentication(
                 driver, email=email, name=name, birthday=birthday, proxy=proxy, otp_code=otp_code,
@@ -1613,6 +1750,7 @@ def run_roxy_registration(
                 native_signin_diagnostics=native_signin_diagnostics, submit_email=submit_email,
                 complete_profile=complete_profile, state=authentication_state,
             )
+            authentication_completed = True
         finally:
             existing_password = authentication_state.existing_password
             openai_password = authentication_state.openai_password
@@ -1627,6 +1765,12 @@ def run_roxy_registration(
             password_recovery = authentication_state.password_recovery
             email_entry_waiting = authentication_state.email_entry_waiting
             resume_login_get_transport_failure = authentication_state.resume_login_get_transport_failure
+            _roxy_capture_scope(
+                opened, remote_identity=remote_identity,
+                new_account_accepted=_roxy_new_account_submission_accepted(
+                    driver, previous_capture_receipts, profile_only=not authentication_completed,
+                ),
+            )
         session_info = authentication.session_info
         lightweight_post_auth = authentication.lightweight_post_auth
         token_budget = authentication.token_budget
@@ -1660,6 +1804,7 @@ def run_roxy_registration(
             route_observer.begin_stage(driver, "completed")
         opened.account_bound = True
         client.mark_profile_bound(opened.profile_id)
+        _persist_roxy_device_snapshot(account_id, email, opened, registration_driver=registration_driver)
         logger.info("[Roxy注册] 注册主体已保存检查点：id=%s email=%s", account_id, email)
 
         _check_manual_stop()
@@ -2111,6 +2256,8 @@ def run_roxy_registration(
         }
     except Exception as exc:
         failed = True
+        if account_id and not core_persisted:
+            _persist_roxy_device_snapshot(account_id, email, opened, registration_driver=registration_driver)
         route_current = (
             route_observer.current(driver)
             if route_observer is not None and current_lease_route_verified and not core_persisted

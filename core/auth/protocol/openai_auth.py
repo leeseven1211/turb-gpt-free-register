@@ -441,6 +441,9 @@ def request_sentinel_token(session: BrowserSession, flow: str) -> dict:
     Returns:
         sentinel 响应 JSON，包含 token、turnstile、proofofwork 等
     """
+    replay_sentinel = getattr(session, "request_reset_sentinel", None)
+    if callable(replay_sentinel):
+        return {"_replayed_flow": flow, "_replayed_sentinel": replay_sentinel(flow)}
     iframe_flow = flow == "username_password_create"
     context_name = "password" if iframe_flow else "top_level"
     ready_contexts = getattr(session, "_sentinel_frame_contexts", None)
@@ -605,6 +608,16 @@ def build_sentinel_header(session: BrowserSession, sentinel_resp: dict, flow: st
         sentinel_header: openai-sentinel-token 请求头的值（runner 直接产出的 JSON 字符串）
         so_header: openai-sentinel-so-token 请求头的值（若 SDK 输出含 so 字段则填充，否则为 None）
     """
+    if "_replayed_sentinel" in sentinel_resp:
+        if (not callable(getattr(session, "request_reset_sentinel", None))
+                or sentinel_resp.get("_replayed_flow") != flow):
+            raise ValueError("replayed_sentinel_flow_mismatch")
+        bundle = sentinel_resp["_replayed_sentinel"]
+        if (not isinstance(bundle, tuple) or len(bundle) != 2
+                or not isinstance(bundle[0], str) or not bundle[0]
+                or not isinstance(bundle[1], (str, type(None)))):
+            raise ValueError("replayed_sentinel_bundle_invalid")
+        return bundle
     from config import USER_AGENT
 
     iframe_flow = flow == "username_password_create"

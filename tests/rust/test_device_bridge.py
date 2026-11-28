@@ -1,0 +1,282 @@
+"""Keep the native fingerprint envelope across process and facade boundaries."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import stat
+import tempfile
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from core.kernels.rust import sentinel_rs
+from core.kernels.rust.sentinel_rs import bridge
+
+
+def _snapshot():
+    return {
+        "capture_kind": "registration", "operation": "registration",
+        "profile_driver": "sentinel_rs", "profile_source": "runtime",
+        "device_id": "original-device", "raw_payload": {"user_agent": "raw-UA", "timezone_offset": -540},
+        "kernel_build": {"fingerprint": "build-1"},
+        "vm_observation": {"timezone": None},
+    }
+
+
+def _bound_snapshot():
+    return {
+        **_snapshot(), "id": 811, "digest": "a" * 64,
+        "registration_driver": "sentinel_rs", "generator_version": "native-fp-v1",
+        "emulation": "Chrome149",
+        "binding": {"account_id": 7, "normalized_email": "fixture@example.test"},
+    }
+
+
+def _db(path):
+    with sqlite3.connect(path) as con:
+        con.execute("CREATE TABLE accounts(id INTEGER,email TEXT,password TEXT,access_token TEXT,totp_secret TEXT,cookies TEXT,status TEXT)")
+        con.execute("INSERT INTO accounts VALUES(1,'fixture@example.test','pw','at','','','registered')")
+
+
+def test_read_accounts_preserves_the_native_sidecar_on_failure_salvage(tmp_path):
+    _db(tmp_path / "accounts.db")
+    snapshot = _snapshot()
+    (tmp_path / "device_snapshot.json").write_text(json.dumps(snapshot))
+    account = bridge.read_accounts(tmp_path / "accounts.db")[0]
+    assert getattr(account, "device_snapshot", None) == snapshot
+
+
+def test_registration_consumes_jsonl_snapshot_before_sqlite_result(tmp_path, monkeypatch):
+    snapshot = _snapshot()
+    script = tmp_path / "native"
+    script.write_text(
+        "#!/usr/bin/env python3\nimport json,os,sys,sqlite3\n"
+        "print(json.dumps({'type':'ready','data':{}}),flush=True)\n"
+        "sys.stdin.readline()\n"
+        f"print(json.dumps({{'type':'device_snapshot','data':{snapshot!r}}}),flush=True)\n"
+        "db=sys.argv[sys.argv.index('--db')+1]\n"
+        "con=sqlite3.connect(db)\n"
+        "con.execute('CREATE TABLE accounts(id INTEGER,email TEXT,password TEXT,access_token TEXT,totp_secret TEXT,cookies TEXT,status TEXT)')\n"
+        "con.execute(\"INSERT INTO accounts VALUES(1,'fixture@example.test','pw','at','','','registered')\")\n"
+        "con.commit()\n",
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    request = bridge.BridgeRequest(
+        email="fixture@example.test", proxy="proxy", code_url="http://mail.invalid",
+        binary=script, workdir=tmp_path, timeout_seconds=5, log_level="info",
+    )
+    result = bridge.run_registration_protocol(request)
+    assert getattr(result, "device_snapshot", None) == snapshot
+
+
+def test_protocol_failure_keeps_snapshot_when_sidecar_has_not_flushed(tmp_path):
+    snapshot = _snapshot()
+    script = tmp_path / "native"
+    script.write_text(
+        "#!/usr/bin/env python3\nimport json,sys\n"
+        "print(json.dumps({'type':'ready','data':{}}),flush=True)\n"
+        "sys.stdin.readline()\n"
+        f"print(json.dumps({{'type':'device_snapshot','data':{snapshot!r}}}),flush=True)\n"
+        "raise SystemExit(3)\n",
+    )
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    request = bridge.BridgeRequest(
+        email="fixture@example.test", proxy="proxy", code_url="http://mail.invalid",
+        binary=script, workdir=tmp_path, timeout_seconds=5, log_level="info",
+    )
+    with pytest.raises(bridge.SentinelRsFailed) as caught:
+        bridge.run_registration_protocol(request)
+    assert getattr(caught.value, "device_snapshot", None) == snapshot
+
+
+def test_refresh_strict_input_uses_one_snapshot_source_and_defers_persistence(monkeypatch):
+    snapshot = _snapshot()
+    payload = {
+        "ok": True, "access_token": "new-at", "device_id": "original-device",
+        "device_snapshot": {**snapshot, "capture_kind": "operation", "operation": "refresh_at"},
+        "session": {"accessToken": "new-at", "user": {"id": "u"}, "account": {"id": "a"}},
+        "cookies": [], "methods": ["password"],
+    }
+    seen = []
+    with mock.patch("core.storage.accounts.get_account", return_value={"id": 7, "email": "fixture@example.test"}), \
+        mock.patch("core.accounts.credentials.get_account_login_credentials", return_value=("candidate", "")), \
+        mock.patch("core.storage.accounts.protocol_sessions.load_session", return_value={"device_id": "foreign-cache", "cookies": [{"name": "old"}]}), \
+        mock.patch("core.storage.accounts.device_profiles.load_profile", return_value={"device_id": "foreign-latest"}), \
+        mock.patch("core.storage.accounts.protocol_sessions.save_session") as save, \
+        mock.patch.object(bridge, "resolve_binary", return_value="/bin/true"), \
+        mock.patch.object(bridge, "run_refresh_protocol", side_effect=lambda req, **kw: seen.append(req) or payload):
+        result = sentinel_rs.run_refresh_at(
+            "fixture@example.test", account_id=7, identity={"device_snapshot": snapshot},
+            reuse_session=False, persist_session=False,
+        )
+    assert seen[0].device_id == "original-device"
+    assert getattr(seen[0], "fingerprint", None) == snapshot["raw_payload"]
+    assert getattr(seen[0], "strict_replay", None) is True
+    assert getattr(seen[0], "strict_vm", None) == snapshot["vm_observation"]
+    assert getattr(seen[0], "strict_kernel_build", None) == snapshot["kernel_build"]
+    assert result["_device_snapshot"] == payload["device_snapshot"]
+    assert result["_protocol_session"]["device_snapshot"] == payload["device_snapshot"]
+    assert not save.called
+
+
+def test_native_reset_facade_replays_original_facts_without_rebuilding_profile():
+    snapshot = _snapshot()
+    assert hasattr(sentinel_rs, "run_native_password_reset"), "public native reset facade is missing"
+    with mock.patch.object(bridge, "resolve_binary", return_value="/bin/true"), \
+        mock.patch.object(bridge, "run_password_reset_protocol", return_value={"ok": True}) as run:
+        sentinel_rs.run_native_password_reset(
+            "fixture@example.test", snapshot=snapshot, password="old-password", totp_secret="",
+            account={"user_id": "u", "chatgpt_account_id": "a"},
+            prepare_candidate=lambda: "candidate", before_dispatch=lambda: None,
+            wait_for_otp=lambda after_ts: "123456",
+        )
+    args = run.call_args.kwargs
+    assert args["fingerprint"] == snapshot["raw_payload"]
+    assert args["device_id"] == snapshot["device_id"]
+    assert args["strict_vm"] == snapshot["vm_observation"]
+    assert args["strict_kernel_build"] == snapshot["kernel_build"]
+
+
+def test_registration_cleanup_unlinks_its_files_without_following_symlinks(tmp_path):
+    workdir = Path(tempfile.mkdtemp(prefix="turb-sentinel-rs-", dir=tmp_path))
+    work_stat = workdir.stat()
+    protected = tmp_path / "protected"
+    protected.mkdir()
+    protected_file = protected / "user-file"
+    protected_file.write_text("keep")
+    (workdir / "nested").mkdir()
+    (workdir / "nested" / "native.sqlite").write_text("temporary")
+    (workdir / "linked-user-directory").symlink_to(protected, target_is_directory=True)
+    assert hasattr(sentinel_rs, "_cleanup_registration_workdir"), "individual file cleanup is missing"
+    sentinel_rs._cleanup_registration_workdir(workdir, (work_stat.st_dev, work_stat.st_ino))
+    assert not workdir.exists()
+    assert protected_file.read_text() == "keep"
+
+
+def test_registration_cleanup_preserves_a_replaced_workdir(tmp_path):
+    workdir = tmp_path / "turb-sentinel-rs-replaced"
+    workdir.mkdir()
+    child = workdir / "user-file"
+    child.write_text("keep")
+    assert hasattr(sentinel_rs, "_cleanup_registration_workdir"), "individual file cleanup is missing"
+    sentinel_rs._cleanup_registration_workdir(workdir, (-1, -1))
+    assert child.read_text() == "keep"
+
+
+def test_salvage_rejects_python_placeholder_as_native_registration_evidence(tmp_path):
+    _db(tmp_path / "accounts.db")
+    placeholder = {
+        "capture_kind": "registration", "operation": "registration",
+        "profile_driver": "sentinel_rs", "profile_source": "local_placeholder",
+        "device_id": "python-device", "raw_payload": {"browser_type": "sentinel_rs"},
+    }
+    (tmp_path / "device_snapshot.json").write_text(json.dumps(placeholder))
+    failure = bridge.SentinelRsFailed("native failed")
+    failure.device_snapshot = placeholder
+    with mock.patch(
+        "core.registration.checkpoints.save_protocol_password_checkpoint",
+        return_value={"account_id": 7},
+    ):
+        sentinel_rs._salvage_kernel_account(
+            failure, workdir=tmp_path, email="fixture@example.test",
+            proxy="proxy", email_source="generic_api",
+        )
+    assert getattr(failure.kernel_account, "device_snapshot", None) is None
+
+
+def _strict_refresh(snapshot, *, persist_session=False, returned_device_id="source"):
+    payload = {
+        "ok": True, "access_token": "new-at", "device_id": snapshot["device_id"],
+        "device_snapshot": {**snapshot, "capture_kind": "operation", "operation": "refresh_at"},
+        "browser_profile": {"user_agent": "projected-UA", "screen_width": 999},
+        "session": {"accessToken": "new-at", "user": {"id": "u"}, "account": {"id": "a"}},
+        "cookies": [{"name": "__Secure-next-auth.session-token", "value": "cookie", "domain": "chatgpt.com"}],
+        "methods": ["password"],
+        "_registration_replay": {"registration_snapshot_id": 999, "snapshot_digest": "f" * 64},
+    }
+    if returned_device_id is None:
+        payload.pop("device_id")
+    elif returned_device_id != "source":
+        payload["device_id"] = returned_device_id
+    with mock.patch("core.storage.accounts.get_account", return_value={"id": 7, "email": "fixture@example.test"}), \
+        mock.patch("core.accounts.credentials.get_account_login_credentials", return_value=("candidate", "")), \
+        mock.patch("core.storage.accounts.device_profiles.load_profile", return_value={}), \
+        mock.patch("core.storage.accounts.device_profiles.remember_session"), \
+        mock.patch("core.accounts.device_capture.persist_captured_snapshot", return_value={"ok": True}), \
+        mock.patch("core.storage.accounts.protocol_sessions.save_session", return_value=True) as save, \
+        mock.patch.object(bridge, "resolve_binary", return_value="/bin/true"), \
+        mock.patch.object(bridge, "run_refresh_protocol", return_value=payload):
+        result = sentinel_rs.run_refresh_at(
+            "fixture@example.test", account_id=7, identity={"device_snapshot": snapshot},
+            reuse_session=False, persist_session=persist_session,
+        )
+    return result, save.call_args
+
+
+def test_strict_private_session_keeps_raw_profile_and_loader_source_for_fenced_writeback():
+    from core.storage.accounts import device_snapshots, password_recovery
+
+    snapshot = _bound_snapshot()
+    result, _ = _strict_refresh(snapshot)
+    private = result["_protocol_session"]
+    assert private["browser_profile"] == snapshot["raw_payload"]
+    assert private["_registration_replay"] == {
+        "profile_driver": "sentinel_rs", "registration_snapshot_id": snapshot["id"],
+        "snapshot_digest": snapshot["digest"], "kernel_build": snapshot["kernel_build"],
+        "device_id": snapshot["device_id"], "generator_version": snapshot["generator_version"],
+        "emulation": snapshot["emulation"], "binding": snapshot["binding"],
+    }
+    expected = password_recovery._normalize_device_replay_provenance(private["_registration_replay"], required=True)
+    owner = password_recovery._Owner(
+        email="fixture@example.test", account_id=7, purpose="manual",
+        operation_run_id=1, operation_execution_id="fixture-execution",
+    )
+    with mock.patch.object(device_snapshots, "load_registration_snapshot", return_value=snapshot), \
+        mock.patch.object(device_snapshots, "list_snapshot_metadata", return_value=[
+            {"id": snapshot["id"], "digest": snapshot["digest"]},
+        ]):
+        password_recovery._validate_protocol_session(private, result["session"], owner, expected)
+    private["browser_profile"]["user_agent"] = "changed-after-return"
+    assert snapshot["raw_payload"]["user_agent"] == "raw-UA"
+
+
+def test_forged_strict_session_marker_cannot_replace_checkpoint_source():
+    from core.storage.accounts import device_snapshots, password_recovery
+
+    snapshot = _bound_snapshot()
+    result, _ = _strict_refresh(snapshot)
+    private = result["_protocol_session"]
+    expected = password_recovery._normalize_device_replay_provenance(private.get("_registration_replay"), required=True)
+    private["_registration_replay"]["snapshot_digest"] = "b" * 64
+    owner = password_recovery._Owner(
+        email="fixture@example.test", account_id=7, purpose="manual",
+        operation_run_id=1, operation_execution_id="fixture-execution",
+    )
+    with mock.patch.object(device_snapshots, "load_registration_snapshot", return_value=snapshot), \
+        mock.patch.object(device_snapshots, "list_snapshot_metadata", return_value=[
+            {"id": snapshot["id"], "digest": snapshot["digest"]},
+        ]):
+        with pytest.raises(password_recovery.PasswordRecoveryError, match="protocol_session_invalid"):
+            password_recovery._validate_protocol_session(private, result["session"], owner, expected)
+
+
+def test_strict_cache_write_preserves_loader_marker_and_raw_structure():
+    snapshot = _bound_snapshot()
+    result, saved = _strict_refresh(snapshot, persist_session=True)
+    assert result["session_cache_status"] == "saved"
+    private = saved.args[2]
+    assert private["browser_profile"] == snapshot["raw_payload"]
+    assert private["_registration_replay"]["registration_snapshot_id"] == snapshot["id"]
+    assert private["_registration_replay"]["snapshot_digest"] == snapshot["digest"]
+    assert private["_registration_replay"]["binding"] == snapshot["binding"]
+
+
+def test_strict_success_without_observed_native_device_id_is_rejected():
+    with pytest.raises(bridge.SentinelRsResultInvalid, match="device_id"):
+        _strict_refresh(_bound_snapshot(), returned_device_id=None)
+
+
+def test_strict_success_with_different_native_device_id_is_rejected():
+    with pytest.raises(bridge.SentinelRsResultInvalid, match="device_id"):
+        _strict_refresh(_bound_snapshot(), returned_device_id="different-native-device")

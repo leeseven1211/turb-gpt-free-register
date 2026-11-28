@@ -32,7 +32,7 @@
 use anyhow::{bail, Context, Result};
 use serde::de::DeserializeOwned;
 use serde_json::Value as JsonValue;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tracing::{debug, warn};
 use wreq::cookie::{CookieStore, Cookies, Jar};
@@ -55,6 +55,75 @@ pub const EMULATION_ENV: &str = "TURB_WREQ_EMULATION";
 pub enum Method {
     Get,
     Post,
+}
+
+#[cfg(test)]
+mod device_header_tests {
+    use super::*;
+
+    #[test]
+    fn observation_preserves_absent_empty_values_and_omits_credentials() {
+        let client = Client::build_strict("test-ua", None, RetryPolicy::default(), "Chrome149").unwrap();
+        let mut spec = RequestSpec::get("device-test", "https://auth.openai.com/?email=private");
+        spec.headers = vec![
+            ("user-agent".into(), "saved-ua".into()),
+            ("accept-language".into(), "".into()),
+            ("authorization".into(), "Bearer private-at".into()),
+            ("cookie".into(), "private-session".into()),
+        ];
+        let mut headers = HeaderMap::new();
+        for (name, value) in &spec.headers {
+            headers.insert(HeaderName::from_bytes(name.as_bytes()).unwrap(), HeaderValue::from_str(value).unwrap());
+        }
+        client.record_device_headers(&spec, &headers);
+        let observed = client.observations();
+        let fields = &observed["requests"][0]["headers"];
+        assert_eq!(fields["user-agent"]["value"], "saved-ua");
+        assert_eq!(fields["accept-language"]["state"], "sent_empty");
+        assert_eq!(fields["sec-ch-ua-platform-version"]["state"], "not_sent");
+        let encoded = observed.to_string();
+        for secret in ["private-at", "private-session", "email=private"] {
+            assert!(!encoded.contains(secret));
+        }
+        assert_eq!(observed["requests"][0]["site"], "auth.openai.com");
+    }
+
+    #[test]
+    fn unsupported_strict_emulation_never_falls_back() {
+        assert!(Client::build_strict("test", None, RetryPolicy::default(), "Chrome152").is_err());
+    }
+
+    #[tokio::test]
+    async fn execute_once_does_not_retry_server_failure() {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let count = Arc::new(AtomicUsize::new(0));
+        let observed_count = count.clone();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_millis(600);
+            while std::time::Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        observed_count.fetch_add(1, Ordering::SeqCst);
+                        let mut bytes = [0; 8192];
+                        stream.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+                        let _ = stream.read(&mut bytes);
+                        stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(5)),
+                    Err(error) => panic!("{error}"),
+                }
+            }
+        });
+        let client = Client::build_strict("test", None, RetryPolicy::default(), "Chrome149").unwrap();
+        let response = client.execute_once(&RequestSpec::post_json("device-test", format!("http://{address}/"), None, Some(serde_json::json!({"test": true})))).await.unwrap();
+        assert_eq!(response.status, 503);
+        server.join().unwrap();
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
 }
 
 impl std::fmt::Display for Method {
@@ -542,9 +611,27 @@ pub struct Client {
     pub user_agent: String,
     /// 实际生效的 TLS/HTTP2 emulation（`TURB_WREQ_EMULATION` 可覆盖）。
     pub emulation: Profile,
+    default_device_headers: HeaderMap,
+    device_observations: Mutex<Vec<JsonValue>>,
+    single_attempt_inner: wreq::Client,
 }
 
 impl Client {
+    /// 严格设备路径不读取环境档位，也不在不支持时回落到其它 Chrome。
+    pub fn build_strict(
+        user_agent: &str,
+        proxy: Option<&str>,
+        policy: RetryPolicy,
+        emulation_name: &str,
+    ) -> Result<Self> {
+        if !matches!(emulation_name, "Chrome140" | "Chrome145" | "Chrome146" | "Chrome149") {
+            bail!("strict_replay_unsupported_emulation: {emulation_name}");
+        }
+        let emulation = parse_emulation(emulation_name)
+            .with_context(|| format!("strict_replay_unsupported_emulation: {emulation_name}"))?;
+        Self::build_with_emulation(user_agent, proxy, policy, Some(emulation))
+    }
+
     /// 只构造，不发请求 —— 可以在离线环境调用。
     ///
     /// emulation 取 `TURB_WREQ_EMULATION` 或默认 [`DEFAULT_EMULATION`]；要按设备指纹
@@ -584,11 +671,14 @@ impl Client {
         let timeout_secs = timeout_secs.max(1);
         let jar = Arc::new(Jar::default());
         let emulation = emulation.unwrap_or_else(emulation_from_env);
+        let emulation_config = wreq::IntoEmulation::into_emulation(emulation);
+        let default_device_headers = emulation_config.headers.clone();
 
+        let build_transport = |single_attempt: bool| -> Result<wreq::Client> {
         let mut builder = wreq::Client::builder()
             // Chrome TLS(JA3/JA4) + HTTP/2 (SETTINGS/窗口/伪头顺序) + 默认头。
             // 注意：emulation 必须在 http1/http2/tls 细调之前设置（会覆盖）。
-            .emulation(emulation)
+            .emulation(emulation_config.clone())
             .cookie_provider(jar.clone())
             .timeout(Duration::from_secs(timeout_secs))
             // 手动跟随重定向，注册链需要看 302 的 Location。
@@ -609,7 +699,13 @@ impl Client {
             }
         }
 
-        let inner = builder.build().context("构建 wreq HTTP client 失败")?;
+        if single_attempt {
+            builder = builder.retry(wreq::retry::Policy::never());
+        }
+        builder.build().context("构建 wreq HTTP client 失败")
+        };
+        let single_attempt_inner = build_transport(true)?;
+        let inner = build_transport(false)?;
         debug!(
             "[http] client 就绪：emulation={emulation:?} proxy={} timeout={timeout_secs}s",
             proxy.map(str::trim).filter(|p| !p.is_empty()).unwrap_or("<直连>")
@@ -621,6 +717,9 @@ impl Client {
             proxy: proxy.map(str::to_string),
             user_agent: user_agent.to_string(),
             emulation,
+            default_device_headers,
+            device_observations: Mutex::new(Vec::new()),
+            single_attempt_inner,
         })
     }
 
@@ -727,7 +826,66 @@ impl Client {
         }
     }
 
+    /// 最终凭据变更请求只能发送一次；传输未知状态交给上层恢复协议处理。
+    pub async fn execute_once(&self, spec: &RequestSpec) -> Result<HttpResponse> {
+        self.send_once_with(spec, &self.single_attempt_inner).await
+    }
+
+    /// 这里只报告本进程发送边界的设备头，不承诺代理之后的线上头或握手一致。
+    pub fn observations(&self) -> JsonValue {
+        let observations = self.device_observations.lock().unwrap_or_else(|e| e.into_inner());
+        serde_json::json!({
+            "scope": "transport_dispatch_effective_device_headers",
+            "observation_scope": "execute_boundary_effective_device_headers",
+            "observation_status": if observations.is_empty() { "unobserved" } else { "observed" },
+            "wire_verified": false,
+            "native_defaults_not_observed": false,
+            "requests": *observations,
+        })
+    }
+
+    fn record_device_headers(&self, spec: &RequestSpec, explicit: &HeaderMap) {
+        // 默认头和请求头按 wreq 的同名覆盖规则合并，只保留白名单设备字段。
+        let mut effective = self.default_device_headers.clone();
+        for (name, value) in explicit {
+            effective.insert(name.clone(), value.clone());
+        }
+        let mut values = serde_json::Map::new();
+        for name in [
+            "user-agent", "accept-language", "sec-ch-ua", "sec-ch-ua-mobile",
+            "sec-ch-ua-platform", "sec-ch-ua-platform-version",
+            "sec-ch-ua-full-version-list", "sec-ch-ua-arch", "sec-ch-ua-bitness",
+            "sec-ch-ua-model", "sec-ch-ua-full-version",
+        ] {
+            let value = match effective.get(name) {
+                Some(value) => {
+                    let value = value.to_str().unwrap_or_default();
+                    serde_json::json!({"state": if value.is_empty() { "sent_empty" } else { "sent_value" }, "value": value})
+                }
+                None => serde_json::json!({"state": "not_sent"}),
+            };
+            values.insert(name.to_string(), value);
+        }
+        // URL 只保留站点；路径、查询和标签可能包含邮箱或授权资料。
+        let site = spec.url.parse::<wreq::Uri>().ok()
+            .and_then(|uri| uri.host().map(str::to_string));
+        let mut observations = self.device_observations.lock().unwrap_or_else(|e| e.into_inner());
+        observations.push(serde_json::json!({
+            "site": site,
+            "scope": "transport_dispatch_effective_device_headers",
+            "observed_at": crate::device::capture_time(),
+            "request_category": spec.label,
+            "method": format!("{}", spec.method),
+            "emulation": format!("{:?}", self.emulation),
+            "headers": values,
+        }));
+    }
+
     async fn send_once(&self, spec: &RequestSpec) -> Result<HttpResponse> {
+        self.send_once_with(spec, &self.inner).await
+    }
+
+    async fn send_once_with(&self, spec: &RequestSpec, transport: &wreq::Client) -> Result<HttpResponse> {
         let mut headers = HeaderMap::new();
         for (name, value) in &spec.headers {
             let name = HeaderName::from_bytes(name.as_bytes())
@@ -767,9 +925,9 @@ impl Client {
             }
         }
 
+        self.record_device_headers(spec, &headers);
         debug!("[http] {} {}", spec.method, spec.url);
-        let mut request = self
-            .inner
+        let mut request = transport
             .request(spec.method.to_wreq(), spec.url.as_str())
             .headers(headers);
         if let Some(raw) = &spec.raw_body {

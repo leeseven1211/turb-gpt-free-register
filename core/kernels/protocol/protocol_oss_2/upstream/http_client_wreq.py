@@ -721,6 +721,22 @@ class WreqSession:
         last = None
         for attempt in range(self._retries + 1):
             try:
+                capture = getattr(self, "device_capture", None)
+                if capture is not None:
+                    try:
+                        capture.observe_http(
+                            method, url, kw.get("headers", {}),
+                            emulation=str(self._emulation),
+                        )
+                    except Exception as capture_error:
+                        # Observe only. Capture failure cannot repeat or reject an HTTP request.
+                        try:
+                            diagnostic = getattr(capture, "diagnostic", None)
+                            if callable(diagnostic):
+                                diagnostic("device_http_observation_failed", error=capture_error)
+                        except Exception:
+                            pass
+                        logger.warning("设备 HTTP 采集失败：type=%s", type(capture_error).__name__)
                 raw = fn(url, **kw)
                 self.cookies._sync()
                 resp = WreqResponse(raw, self)

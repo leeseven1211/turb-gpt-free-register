@@ -58,6 +58,7 @@ class PrivateCheckpoint:
     candidate_login_original_fact: dict | None = field(default=None, repr=False, compare=False)
     intent: str = "password_change"
     completion_pending: bool = False
+    device_replay_provenance: dict | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -294,6 +295,91 @@ def _protocol_session_digest(protocol_session: dict) -> str:
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
+def _json_digest(value) -> str:
+    material = json.dumps(value, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _text_digest(value: str) -> str:
+    return hashlib.sha256(str(value).encode("utf-8")).hexdigest()
+
+
+def _normalize_device_replay_provenance(value: dict | None, *, required: bool = False) -> dict | None:
+    """Normalize a source marker without accepting a partial source identity."""
+    if value is None:
+        if required:
+            raise PasswordRecoveryError("recovery_source_binding_invalid")
+        return None
+    if not isinstance(value, dict):
+        raise PasswordRecoveryError("recovery_source_binding_invalid")
+    source = value.get("_registration_replay") if isinstance(value.get("_registration_replay"), dict) else value
+    if not isinstance(source, dict):
+        raise PasswordRecoveryError("recovery_source_binding_invalid")
+    driver = str(source.get("driver") or source.get("profile_driver") or "").strip()
+    snapshot_id = source.get("registration_snapshot_id", source.get("snapshot_id"))
+    digest = str(source.get("snapshot_digest", source.get("digest") or "")).strip().lower()
+    build = source.get("kernel_build")
+    build_digest = str(source.get("kernel_build_digest") or "").strip().lower()
+    if not build_digest and isinstance(build, dict) and build:
+        build_digest = _json_digest(build)
+    device_id = str(source.get("device_id") or "").strip()
+    device_id_digest = str(source.get("device_id_digest") or "").strip().lower()
+    if not device_id_digest and device_id:
+        device_id_digest = _text_digest(device_id)
+    if (not driver or type(snapshot_id) is not int or snapshot_id < 1
+            or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest)
+            or len(build_digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in build_digest)):
+        raise PasswordRecoveryError("recovery_source_binding_invalid")
+    if device_id_digest and (
+            len(device_id_digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in device_id_digest)):
+        raise PasswordRecoveryError("recovery_source_binding_invalid")
+    mode = source.get("mode")
+    mode = str(mode).strip() if mode is not None else None
+    marker = {
+        "mode": mode,
+        "driver": driver,
+        "registration_snapshot_id": snapshot_id,
+        "snapshot_digest": digest,
+        "kernel_build_digest": build_digest,
+    }
+    if device_id_digest:
+        marker["device_id_digest"] = device_id_digest
+    if "generator_version" in source:
+        marker["generator_version"] = source["generator_version"]
+    if "emulation" in source:
+        marker["emulation"] = source["emulation"]
+    return marker
+
+
+def _same_device_replay_provenance(left: dict | None, right: dict | None) -> bool:
+    if left is None or right is None:
+        return left is right
+    keys = (
+        "driver", "registration_snapshot_id", "snapshot_digest",
+        "kernel_build_digest", "device_id_digest", "generator_version", "emulation",
+    )
+    if any(left.get(key) != right.get(key) for key in keys):
+        return False
+    return not left.get("mode") or not right.get("mode") or left["mode"] == right["mode"]
+
+
+def validate_device_replay_provenance(
+    actual: dict | None,
+    expected: dict,
+) -> dict:
+    """校验已持久化来源；旧无来源候选不会被本次调用补绑定。"""
+    actual_marker = _normalize_device_replay_provenance(actual, required=False)
+    expected_marker = _normalize_device_replay_provenance(expected, required=True)
+    if actual_marker is None:
+        raise PasswordRecoveryError("recovery_source_binding_missing")
+    if not _same_device_replay_provenance(actual_marker, expected_marker):
+        raise PasswordRecoveryError("recovery_source_binding_conflict")
+    return expected_marker
+
+
 def _identity(row: dict, owner: _Owner) -> bool:
     return all(row.get(key) == getattr(owner, key) for key in (
         "account_id", "email", "purpose", "operation_run_id", "operation_execution_id",
@@ -315,12 +401,19 @@ def _credentials(row: dict, cipher: Fernet) -> dict:
 
 def _checkpoint(row: dict, cipher: Fernet) -> PrivateCheckpoint:
     payload = _credentials(row, cipher)
+    try:
+        provenance = _normalize_device_replay_provenance(
+            payload.get("device_replay_provenance"), required=False
+        )
+    except PasswordRecoveryError:
+        raise PasswordRecoveryError("credential_decryption_failed") from None
     return PrivateCheckpoint(recovery_id=int(row["id"]), **{key: row[key] for key in (
         "state", "version", "account_id", "email", "purpose", "operation_run_id", "operation_execution_id",
         "attempt_id", "registration_run_id", "registration_execution_id")},
         **{key: payload[key] for key in ("account_password_version", "old_password", "password")},
         intent=payload.get("intent", "password_change"),
-        completion_pending=payload.get("completion_pending", False))
+        completion_pending=payload.get("completion_pending", False),
+        device_replay_provenance=provenance)
 
 
 def _restore_recovery_intent(cur, row: dict, payload: dict, cipher: Fernet) -> tuple[dict, dict]:
@@ -367,8 +460,12 @@ def _takeover(cur, row: dict, owner: _Owner) -> dict:
 
 
 def _prepare_or_resume(owner_values: dict, candidate_factory: Callable[[], str] | None,
-                       intent: str | None = None) -> PrivateCheckpoint | None:
+                       intent: str | None = None,
+                       device_replay_provenance: dict | None = None) -> PrivateCheckpoint | None:
     owner = _owner(owner_values)
+    expected_provenance = _normalize_device_replay_provenance(
+        device_replay_provenance, required=device_replay_provenance is not None
+    )
     if intent not in {None, "password_change", "password_add"} or (
             intent == "password_add" and owner.purpose != "manual"):
         raise PasswordRecoveryError("recovery_intent_invalid")
@@ -384,6 +481,14 @@ def _prepare_or_resume(owner_values: dict, candidate_factory: Callable[[], str] 
             pending, payload = _restore_recovery_intent(cur, pending, payload, cipher)
             if intent is not None and payload.get("intent", "password_change") != intent:
                 raise PasswordRecoveryError("recovery_intent_conflict")
+            stored_provenance = _normalize_device_replay_provenance(
+                payload.get("device_replay_provenance"), required=False
+            )
+            if expected_provenance is not None:
+                if stored_provenance is None:
+                    raise PasswordRecoveryError("recovery_source_binding_missing")
+                if not _same_device_replay_provenance(stored_provenance, expected_provenance):
+                    raise PasswordRecoveryError("recovery_source_binding_conflict")
             _validate_password(owner, account, attempts, payload, key,
                                allow_candidate=pending["state"] in {"started", "unknown"})
             taken = _takeover(cur, pending, owner)
@@ -426,6 +531,8 @@ def _prepare_or_resume(owner_values: dict, candidate_factory: Callable[[], str] 
                    "email": owner.email, "old_password": old_password, "password": candidate,
                    "intent": intent or "password_change",
                    "account_password_version": _password_version(owner, old_password, key)}
+        if expected_provenance is not None:
+            payload["device_replay_provenance"] = expected_provenance
         task_id = _manual_password_change_task_id(cur, owner)
         if task_id is not None:
             payload["completion_task_ids"] = [task_id]
@@ -439,21 +546,28 @@ def _prepare_or_resume(owner_values: dict, candidate_factory: Callable[[], str] 
 
 
 def prepare_password_recovery(*, candidate_factory: Callable[[], str], intent: str = "password_change",
+                               device_replay_provenance: dict | None = None,
                                **owner) -> PrivateCheckpoint:
     """提交前持久化唯一候选；已存在的未完成候选永远复用。"""
-    return _prepare_or_resume(owner, candidate_factory, intent)
+    return _prepare_or_resume(owner, candidate_factory, intent, device_replay_provenance)
 
 
-def resume_password_recovery(*, intent: str | None = None, **owner) -> PrivateCheckpoint | None:
+def resume_password_recovery(*, intent: str | None = None,
+                             device_replay_provenance: dict | None = None,
+                             **owner) -> PrivateCheckpoint | None:
     """只恢复待完成候选，允许在原执行结束后交给合法的新执行。"""
-    return _prepare_or_resume(owner, None, intent)
+    return _prepare_or_resume(owner, None, intent, device_replay_provenance)
 
 
-def resume_manual_password_change(**owner) -> PrivateCheckpoint | None:
+def resume_manual_password_change(*, device_replay_provenance: dict | None = None,
+                                  **owner) -> PrivateCheckpoint | None:
     """优先恢复本任务已确认改密，否则接管唯一待收尾改密。"""
     identity = _owner(owner)
     if identity.purpose != "manual":
         raise PasswordRecoveryError("recovery_owner_mismatch")
+    expected_provenance = _normalize_device_replay_provenance(
+        device_replay_provenance, required=device_replay_provenance is not None
+    )
     cipher, key = _cipher()
     init()
     with _database_errors(), pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
@@ -485,9 +599,34 @@ def resume_manual_password_change(**owner) -> PrivateCheckpoint | None:
             candidates = [item for item in candidates if item[1].get("completion_pending") is True]
         if not candidates:
             return None
+        if expected_provenance is not None:
+            matched = []
+            for item in candidates:
+                stored_provenance = _normalize_device_replay_provenance(
+                    item[1].get("device_replay_provenance"), required=False
+                )
+                if stored_provenance is None:
+                    continue
+                if _same_device_replay_provenance(stored_provenance, expected_provenance):
+                    matched.append(item)
+            if not matched:
+                if any(not _normalize_device_replay_provenance(
+                        item[1].get("device_replay_provenance"), required=False
+                ) for item in candidates):
+                    raise PasswordRecoveryError("recovery_source_binding_missing")
+                raise PasswordRecoveryError("recovery_source_binding_conflict")
+            candidates = matched
         if len(candidates) != 1:
             raise PasswordRecoveryError("recovery_ambiguous")
         row, payload = candidates[0]
+        stored_provenance = _normalize_device_replay_provenance(
+            payload.get("device_replay_provenance"), required=False
+        )
+        if expected_provenance is not None:
+            if stored_provenance is None:
+                raise PasswordRecoveryError("recovery_source_binding_missing")
+            if not _same_device_replay_provenance(stored_provenance, expected_provenance):
+                raise PasswordRecoveryError("recovery_source_binding_conflict")
         _validate_password(identity, account, attempts, payload, key, confirmed=True)
         taken = _takeover(cur, row, identity)
         task_ids = _completion_task_ids(payload)
@@ -524,6 +663,79 @@ def get_password_recovery(recovery_id: int, **owner) -> PrivateCheckpoint:
         return _checkpoint(_owned_checkpoint(cur, recovery_id, identity), cipher)
 
 
+def has_manual_password_change_checkpoint(
+    account_id: int,
+    email: str,
+    *,
+    task_id: int | None = None,
+    operation_run_id: int | None = None,
+    operation_execution_id: str | None = None,
+) -> bool:
+    """只读探针：只为仍需收尾的改密候选返回 True。
+
+    未确认候选以及 ``completion_pending`` 候选始终需要进入 reset。已确认且
+    已收尾的历史候选只有在其 completion task 与当前 durable task 相同时才
+    允许继续 reset，避免新的普通 Roxy 改密任务被历史记录接管。
+    """
+    try:
+        account_id = int(account_id)
+        normalized = str(email or "").strip().casefold()
+        if account_id < 1 or not normalized:
+            return False
+        current_task_id = int(task_id) if task_id is not None else None
+        if current_task_id is not None and current_task_id < 1:
+            current_task_id = None
+        run_id = int(operation_run_id) if operation_run_id is not None else None
+        if run_id is not None and run_id < 1:
+            run_id = None
+        execution_id = str(operation_execution_id or "").strip() or None
+        cipher, _ = _cipher()
+        with _database_errors(), pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+            if run_id is not None:
+                cur.execute(
+                    f"SELECT task_id, execution_id FROM {pg.qualified('operation_runs')} "
+                    "WHERE id=%s",
+                    (run_id,),
+                )
+                run = cur.fetchone()
+                if not run:
+                    raise PasswordRecoveryError("manual_password_change_checkpoint_identity_invalid")
+                if execution_id and run.get("execution_id") != execution_id:
+                    raise PasswordRecoveryError("manual_password_change_checkpoint_identity_mismatch")
+                resolved_task_id = run.get("task_id")
+                if (current_task_id is not None and resolved_task_id != current_task_id):
+                    raise PasswordRecoveryError("manual_password_change_checkpoint_identity_mismatch")
+                if current_task_id is None and isinstance(resolved_task_id, int) and resolved_task_id > 0:
+                    current_task_id = resolved_task_id
+            cur.execute(
+                f"SELECT account_id,email,state,credential_ciphertext FROM {pg.qualified(_TABLE)} "
+                "WHERE account_id=%s AND lower(email)=%s AND purpose='manual' "
+                "ORDER BY id DESC",
+                (account_id, normalized),
+            )
+            for row in cur.fetchall():
+                payload = _credentials(row, cipher)
+                if payload.get("intent", "password_change") != "password_change":
+                    continue
+                completion_pending = payload.get("completion_pending")
+                if row.get("state") != "confirmed" or completion_pending is True:
+                    return True
+                if completion_pending is not False:
+                    continue
+                completion_task_ids = _completion_task_ids(payload)
+                if current_task_id is not None and current_task_id in completion_task_ids:
+                    return True
+        return False
+    except PasswordRecoveryError:
+        raise
+    except (psycopg.Error, PoolTimeout) as exc:
+        raise PasswordRecoveryError(
+            f"database_{getattr(exc, 'sqlstate', None) or type(exc).__name__}"
+        ) from None
+    except (TypeError, ValueError):
+        raise PasswordRecoveryError("manual_password_change_checkpoint_lookup_invalid") from None
+
+
 def _session_context(identity: _Owner, access_token: str, session_info: dict) -> dict:
     from core.accounts.plans.client import token_claims
 
@@ -546,7 +758,88 @@ def _session_context(identity: _Owner, access_token: str, session_info: dict) ->
     return claims
 
 
-def _validate_protocol_session(protocol_session: dict, session_info: dict, identity: _Owner) -> None:
+def _validate_registration_replay_session(
+    protocol_session: dict,
+    session_info: dict,
+    identity: _Owner,
+    expected_provenance: dict,
+    *,
+    conn=None,
+) -> None:
+    from core.storage.accounts import device_snapshots
+
+    source = protocol_session.get("_registration_replay")
+    source_binding = source.get("binding") if isinstance(source, dict) else None
+    if (not isinstance(source_binding, dict)
+            or source_binding.get("account_id") != identity.account_id
+            or str(source_binding.get("normalized_email") or "").strip().casefold() != identity.email):
+        raise PasswordRecoveryError("protocol_session_invalid")
+    try:
+        replay = _normalize_device_replay_provenance(source, required=True)
+    except PasswordRecoveryError:
+        raise PasswordRecoveryError("protocol_session_invalid") from None
+    if not _same_device_replay_provenance(replay, expected_provenance):
+        raise PasswordRecoveryError("protocol_session_invalid")
+    snapshot = device_snapshots.load_registration_snapshot(
+        identity.account_id, identity.email, conn=conn,
+    )
+    if (not isinstance(snapshot, dict)
+            or snapshot.get("id") != replay["registration_snapshot_id"]
+            or snapshot.get("digest") != replay["snapshot_digest"]):
+        raise PasswordRecoveryError("protocol_session_invalid")
+    metadata = device_snapshots.list_snapshot_metadata(
+        identity.account_id, identity.email, conn=conn,
+    )
+    metadata_row = next(
+        (item for item in metadata if item.get("id") == replay["registration_snapshot_id"]),
+        None,
+    )
+    if not isinstance(metadata_row, dict) or metadata_row.get("digest") != replay["snapshot_digest"]:
+        raise PasswordRecoveryError("protocol_session_invalid")
+    binding = snapshot.get("binding") or {}
+    snapshot_registration_driver = str(snapshot.get("registration_driver") or "").strip()
+    snapshot_profile_driver = str(snapshot.get("profile_driver") or "").strip()
+    source_profile_driver = str(source.get("profile_driver") or "").strip()
+
+    def same_driver(left: str, right: str) -> bool:
+        aliases = {"rust", "sentinel_rs"}
+        left = left.casefold()
+        right = right.casefold()
+        return left == right or (left in aliases and right in aliases)
+
+    if (binding.get("account_id") != identity.account_id
+            or binding.get("normalized_email") != identity.email
+            or not snapshot_registration_driver
+            or not snapshot_profile_driver
+            or not same_driver(snapshot_registration_driver, replay["driver"])
+            or (source_profile_driver
+                and not same_driver(snapshot_profile_driver, source_profile_driver))):
+        raise PasswordRecoveryError("protocol_session_invalid")
+    if replay.get("device_id_digest") and (
+            _text_digest(str(snapshot.get("device_id") or "")) != replay["device_id_digest"]):
+        raise PasswordRecoveryError("protocol_session_invalid")
+    if replay.get("kernel_build_digest") != _json_digest(snapshot.get("kernel_build")):
+        raise PasswordRecoveryError("protocol_session_invalid")
+    for key in ("generator_version", "emulation"):
+        if key in replay and replay[key] != snapshot.get(key):
+            raise PasswordRecoveryError("protocol_session_invalid")
+    device_id = protocol_session.get("device_id")
+    profile = protocol_session.get("browser_profile")
+    if (not isinstance(device_id, str) or not device_id.strip()
+            or device_id != str(snapshot.get("device_id") or "")
+            or not isinstance(profile, dict)
+            or profile != (snapshot.get("raw_payload") or {})):
+        raise PasswordRecoveryError("protocol_session_invalid")
+
+
+def _validate_protocol_session(
+    protocol_session: dict,
+    session_info: dict,
+    identity: _Owner,
+    expected_provenance: dict | None = None,
+    *,
+    conn=None,
+) -> None:
     if not isinstance(protocol_session, dict):
         raise PasswordRecoveryError("protocol_session_invalid")
     device_id = protocol_session.get("device_id")
@@ -554,8 +847,6 @@ def _validate_protocol_session(protocol_session: dict, session_info: dict, ident
     cookies = protocol_session.get("cookies")
     if (not isinstance(device_id, str) or not device_id.strip()
             or not isinstance(profile, dict)
-            or not {"screen_width", "screen_height", "device_pixel_ratio",
-                    "hardware_concurrency", "device_memory", "js_heap_size_limit"}.issubset(profile)
             or not isinstance(cookies, list) or not cookies):
         raise PasswordRecoveryError("protocol_session_invalid")
     if not any(
@@ -572,6 +863,18 @@ def _validate_protocol_session(protocol_session: dict, session_info: dict, ident
     account_info = session_info.get("account") or {}
     if (str(protocol_session.get("user_id") or "") != str(user.get("id") or "")
             or str(protocol_session.get("chatgpt_account_id") or "") != str(account_info.get("id") or "")):
+        raise PasswordRecoveryError("protocol_session_invalid")
+    if protocol_session.get("_registration_replay") is not None:
+        if expected_provenance is None:
+            raise PasswordRecoveryError("protocol_session_invalid")
+        _validate_registration_replay_session(
+            protocol_session, session_info, identity, expected_provenance, conn=conn,
+        )
+        return
+    if expected_provenance is not None:
+        raise PasswordRecoveryError("protocol_session_invalid")
+    if not {"screen_width", "screen_height", "device_pixel_ratio",
+            "hardware_concurrency", "device_memory", "js_heap_size_limit"}.issubset(profile):
         raise PasswordRecoveryError("protocol_session_invalid")
 
 
@@ -642,11 +945,11 @@ def save_manual_password_change_session(
     if identity.purpose != "manual":
         raise PasswordRecoveryError("session_context_invalid")
     claims = _session_context(identity, access_token, session_info)
-    _validate_protocol_session(protocol_session, session_info, identity)
     cipher, key = _cipher()
     init()
-    from core.storage.accounts import protocol_sessions
+    from core.storage.accounts import device_snapshots, protocol_sessions
 
+    device_snapshots.init()
     protocol_sessions.init()
     with _database_errors(), pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         account, attempts = _fence(cur, identity)
@@ -655,6 +958,12 @@ def save_manual_password_change_session(
         if (row["state"] != "confirmed" or payload.get("intent", "password_change") != "password_change"
                 or payload.get("completion_pending") is not True):
             raise PasswordRecoveryError("password_change_completion_not_pending")
+        expected_provenance = _normalize_device_replay_provenance(
+            payload.get("device_replay_provenance"), required=False
+        )
+        _validate_protocol_session(
+            protocol_session, session_info, identity, expected_provenance, conn=cur.connection,
+        )
         _validate_password(identity, account, attempts, payload, key, confirmed=True)
         if not protocol_sessions.save_session(
             identity.account_id, identity.email, protocol_session, conn=cur.connection
@@ -693,8 +1002,9 @@ def complete_manual_password_change(
         raise PasswordRecoveryError("recovery_owner_mismatch")
     cipher, key = _cipher()
     init()
-    from core.storage.accounts import protocol_sessions
+    from core.storage.accounts import device_snapshots, protocol_sessions
 
+    device_snapshots.init()
     protocol_sessions.init()
     with _database_errors(), pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         account, attempts = _fence(cur, identity)
@@ -711,7 +1021,12 @@ def complete_manual_password_change(
         cached_protocol_session = protocol_sessions.load_session(
             identity.account_id, identity.email, conn=cur.connection
         )
-        _validate_protocol_session(cached_protocol_session, session_info, identity)
+        expected_provenance = _normalize_device_replay_provenance(
+            payload.get("device_replay_provenance"), required=False
+        )
+        _validate_protocol_session(
+            cached_protocol_session, session_info, identity, expected_provenance, conn=cur.connection,
+        )
         if payload.get("protocol_session_digest") != _protocol_session_digest(cached_protocol_session):
             raise PasswordRecoveryError("protocol_session_digest_mismatch")
         _validate_password(identity, account, attempts, payload, key, confirmed=True)
@@ -778,11 +1093,15 @@ def _confirm(cur, row: dict, owner: _Owner, account: dict, attempts: list[dict],
 def transition_password_recovery(recovery_id: int, *, expected_version: int, state: str,
                                  confirmation: str | None = None,
                                  completion_pending: bool | None = None,
+                                 device_replay_provenance: dict | None = None,
                                  candidate_login_submission_id: str | None = None,
                                  candidate_login_original_submission_id: str | None = None,
                                  candidate_login_job_id: int | None = None, **owner) -> PrivateCheckpoint:
     """推进检查点；明确确认时，同一事务更新账号与关联 Attempt 当前密码。"""
     identity = _owner(owner)
+    expected_provenance = _normalize_device_replay_provenance(
+        device_replay_provenance, required=device_replay_provenance is not None
+    )
     if state not in {"prepared", "started", "unknown", "confirmed"}:
         raise PasswordRecoveryError("state_invalid")
     if (state == "confirmed" and confirmation not in _CONFIRMATIONS) or (state != "confirmed" and confirmation is not None):
@@ -801,6 +1120,14 @@ def transition_password_recovery(recovery_id: int, *, expected_version: int, sta
         account, attempts = _fence(cur, identity)
         row = _owned_checkpoint(cur, recovery_id, identity)
         payload = _credentials(row, cipher)
+        stored_provenance = _normalize_device_replay_provenance(
+            payload.get("device_replay_provenance"), required=False
+        )
+        if expected_provenance is not None:
+            if stored_provenance is None:
+                raise PasswordRecoveryError("recovery_source_binding_missing")
+            if not _same_device_replay_provenance(stored_provenance, expected_provenance):
+                raise PasswordRecoveryError("recovery_source_binding_conflict")
         row, payload = _restore_recovery_intent(cur, row, payload, cipher)
         if confirmation == "password_add_response" and (
                 identity.purpose != "manual" or payload.get("intent") != "password_add"):
@@ -869,4 +1196,5 @@ def transition_password_recovery(recovery_id: int, *, expected_version: int, sta
 __all__ = ["PrivateCheckpoint", "PasswordRecoveryError", "prepare_password_recovery", "resume_password_recovery",
            "resume_manual_password_change", "get_password_recovery", "transition_password_recovery",
            "save_password_recovery_session", "save_manual_password_change_session",
-           "complete_manual_password_change"]
+           "complete_manual_password_change", "has_manual_password_change_checkpoint",
+           "validate_device_replay_provenance"]

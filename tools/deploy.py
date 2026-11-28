@@ -82,6 +82,12 @@ def local_layout() -> dict:
     }
 
 
+def local_manager_hashes() -> dict[str, str]:
+    from tools.deploy_local import manager_hashes
+
+    return manager_hashes()
+
+
 def oracle_identity() -> dict:
     from core.runtime.role_launcher import inspect_process
 
@@ -138,7 +144,8 @@ def build_plan(args: argparse.Namespace) -> dict:
     pending = git(source, "diff", "--name-only", "--no-renames", head, revision).splitlines()
     action = classify_changes(changed, fixed_release=args.target == "local")
     http_threads = getattr(args, "http_threads", None)
-    if args.restart or http_threads is not None or args.target == "oracle" and backend is None:
+    sentinel_binary = getattr(args, "sentinel_binary", None)
+    if args.restart or http_threads is not None or sentinel_binary is not None or args.target == "oracle" and backend is None:
         action = "restart"
     dependency_paths = changed if backend else pending
     dependencies_changed = "requirements.txt" in dependency_paths
@@ -151,6 +158,13 @@ def build_plan(args: argparse.Namespace) -> dict:
     }
     if http_threads is not None:
         plan["http_threads"] = http_threads
+    if sentinel_binary is not None:
+        if args.target != "local":
+            raise DeployError("deployment_sentinel_binary_local_only")
+        from tools.deploy_local import sentinel_binary_identity
+
+        plan["sentinel_binary"] = sentinel_binary_identity(Path(sentinel_binary))
+        plan["manager_sha256"] = local_manager_hashes()
     if args.target == "oracle" and backend is None:
         plan["reason"] = "尚无法核对当前进程的运行版本，执行时需重启建立版本基线"
     return plan
@@ -292,8 +306,13 @@ def execute(args: argparse.Namespace, plan: dict) -> dict:
         result = deploy_local(
             source=source, release=release, receipt_dir=receipt_dir, timeout=args.timeout,
             interpreter=Path(args.interpreter) if args.interpreter else None,
-            allow_same_release=args.restart or args.http_threads is not None,
+            allow_same_release=args.restart or args.http_threads is not None or bool(getattr(args, "sentinel_binary", None)),
             http_threads=args.http_threads,
+            **({
+                "sentinel_binary": Path(plan["sentinel_binary"]["path"]),
+                "expected_sentinel_sha256": plan["sentinel_binary"]["sha256"],
+                "expected_manager_sha256": plan["manager_sha256"],
+            } if plan.get("sentinel_binary") else {}),
         )
         plan.update(result, backend_commit=plan["source_commit"])
     elif args.target == "oracle" and (
@@ -335,6 +354,7 @@ def parser() -> argparse.ArgumentParser:
     value.add_argument("--revision", help="目标端已有的提交；Oracle 只允许快进合并，默认该端 HEAD")
     value.add_argument("--interpreter", help="依赖变化时指定已准备好的本地包外 Python 环境")
     value.add_argument("--http-threads", type=int, help="显式设置本地 Web HTTP 线程数并重启")
+    value.add_argument("--sentinel-binary", help="本地重启时使用已准备好的包外原生二进制绝对路径")
     value.add_argument("--host", default="oracle", help="Oracle SSH 别名")
     value.add_argument("--base-url", default="http://127.0.0.1:8000")
     value.add_argument("--timeout", type=float, default=180, help="等待空闲和启动的秒数")
@@ -347,6 +367,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if not math.isfinite(args.timeout) or args.timeout <= 0:
             raise DeployError("deployment_timeout_invalid")
+        if args.sentinel_binary is not None:
+            if args.target != "local":
+                raise DeployError("deployment_sentinel_binary_local_only")
+            if args.check:
+                raise DeployError("deployment_sentinel_binary_check_conflict")
         if args.http_threads is not None:
             if args.target != "local":
                 raise DeployError("deployment_http_threads_local_only")

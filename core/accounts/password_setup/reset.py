@@ -397,6 +397,32 @@ def run_protocol_password_reset(
     refresh_before_reset: bool = True,
     new_password: str | None = None,
     refresh_config_snapshot: dict | None = None,
+    replay_mode: str = "auto",
+) -> dict:
+    """按可用注册快照选择来源内核，保留没有历史快照的普通改密能力。"""
+    from core.accounts.password_setup.replay import public_replay_result
+
+    replay_context = {"mode": replay_mode, "status": "compatible", "driver": "",
+                      "snapshot": None, "reason": ""}
+    result = _run_password_reset(
+        email, proxy=proxy, proxy_supplier=proxy_supplier, execution_fence=execution_fence,
+        checkpoint=checkpoint, report=report, refresh_before_reset=refresh_before_reset,
+        new_password=new_password, refresh_config_snapshot=refresh_config_snapshot,
+        replay_context=replay_context,
+    )
+    if (not result.get("ok") and replay_context.get("prior_request_unknown")
+            and result.get("password_confirmed") is not True):
+        # 前次未知不能因本轮发码/预检失败被投影为已明确拒绝。
+        result.update(request_unknown=True, outcome="request_unknown", remote_receipt_state="unknown")
+        result.setdefault("mutation_submitted", False)
+        result.setdefault("action_dispatched", False)
+    return {**result, **public_replay_result(replay_context)}
+
+
+def _run_password_reset(
+    email: str, *, proxy=None, proxy_supplier=None, execution_fence=None,
+    checkpoint=None, report=None, refresh_before_reset=True, new_password=None,
+    refresh_config_snapshot=None, replay_context: dict,
 ) -> dict:
     """走忘记密码流程重置账号密码；返回与账号补全一致的结果字典。"""
     from core import db
@@ -430,6 +456,8 @@ def run_protocol_password_reset(
             "runtime",
             message=f"改密检查点不可用：{exc.code}",
         )
+    prior_request_unknown = getattr(recovery.checkpoint, "state", "") in {"started", "unknown"}
+    replay_context["prior_request_unknown"] = prior_request_unknown
 
     active_stage = "preflight"
 
@@ -461,11 +489,33 @@ def run_protocol_password_reset(
     identity = _select_reset_identity(remembered, cached)
 
     session: BrowserSession | None = None
+    replay_snapshot = None
+    replay_provenance = None
     remote_dispatched = False
     reset_response_accepted = False
     from core.accounts.liveness import service as live_service
 
     refresh_driver = live_service._resolve_refresh_driver(None, config_snapshot=refresh_config_snapshot)
+
+    def persist_operation_evidence(observed) -> None:
+        if not isinstance(observed, dict):
+            return
+        try:
+            from core.accounts.device_capture import persist_captured_snapshot
+
+            persist_captured_snapshot(account_id, email, observed)
+        except (CancellationRequested, OperationCancelled, OperationLeaseLost):
+            raise
+        except Exception as exc:
+            # 证据保存失败不撤销已经确认的远端密码或替换原始业务错误。
+            logger.warning("[改密] 设备证据保存失败：type=%s", type(exc).__name__)
+
+    def persist_error_evidence(exc) -> None:
+        persist_operation_evidence(
+            getattr(exc, "_device_operation_snapshot", None)
+            or getattr(exc, "device_operation_snapshot", None)
+            or getattr(exc, "device_snapshot", None)
+        )
 
     def finish(auth: dict) -> dict:
         _validate_reset_auth(account, email, auth)
@@ -483,15 +533,32 @@ def run_protocol_password_reset(
         )
 
     def verify_candidate(password: str) -> dict:
-        note("login_password", "正在使用已保存的新密码重新登录",
-             driver="protocol_v2" if refresh_driver in {"legacy", "protocol_v1"} else refresh_driver,
-             configured_driver=refresh_driver, checkpoint="password_change_verification")
-        return _run_password_verification(
-            email, password, account=account,
-            proxy=getattr(session, "proxy", None) or proxy,
-            proxy_supplier=None if session is not None else proxy_supplier,
-            identity=identity, refresh_driver=refresh_driver, checkpoint=checkpoint,
+        if replay_snapshot and replay_context["driver"] == "protocol_oss_2":
+            from core.accounts.device_replay import authenticate_replayed_password
+
+            note("login_password", "正在使用原协议内核和候选新密码重新登录",
+                 driver="protocol_oss_2", checkpoint="password_change_verification")
+            verification = authenticate_replayed_password(
+                email, password, account=account, snapshot=replay_snapshot,
+                proxy=proxy, checkpoint=checkpoint,
+            )
+        else:
+            selected_driver = "rust" if replay_snapshot else refresh_driver
+            note("login_password", "正在使用已保存的新密码重新登录",
+                 driver="protocol_v2" if selected_driver in {"legacy", "protocol_v1"} else selected_driver,
+                 configured_driver=refresh_driver, checkpoint="password_change_verification")
+            verification = _run_password_verification(
+                email, password, account=account,
+                proxy=getattr(session, "proxy", None) or proxy,
+                proxy_supplier=None if session is not None else proxy_supplier,
+                identity={"device_snapshot": replay_snapshot} if replay_snapshot else identity,
+                refresh_driver=selected_driver, checkpoint=checkpoint,
+            )
+        persist_operation_evidence(
+            verification.get("_device_snapshot") or verification.get("_device_operation_snapshot")
+            if isinstance(verification, dict) else None
         )
+        return verification
 
     def mark_unknown() -> None:
         checkpoint_state = recovery.checkpoint
@@ -499,11 +566,19 @@ def run_protocol_password_reset(
             return
         recovery.mark_unknown()
 
-    def dispatched_fact() -> bool | None:
-        if remote_dispatched:
-            return True
-        state = getattr(recovery.checkpoint, "state", "")
-        return None if state in {"started", "unknown", "confirmed"} else False
+    def dispatched_fact() -> bool:
+        """本 Run 的派发事实独立于此前候选的未知结果。"""
+        return remote_dispatched
+
+    def pending_unknown() -> bool:
+        return prior_request_unknown
+
+    def prepare_candidate(factory) -> str:
+        return recovery.prepare(
+            factory,
+            **({"device_replay_provenance": replay_provenance}
+               if replay_provenance is not None else {}),
+        )
 
     try:
         if callable(checkpoint):
@@ -511,11 +586,31 @@ def run_protocol_password_reset(
         recovered = recovery.checkpoint
         if (recovered is not None and recovered.state == "confirmed"
                 and getattr(recovered, "completion_pending", None) is False):
+            replay_context.update(status="completed_recheck")
             return _complete_reset(
                 recovery=recovery, owner=owner, account=account, email=email,
                 auth=None,
                 proxy=proxy, checkpoint=checkpoint, report=report,
             )
+        from core.accounts.password_setup.replay import ReplaySelectionError, select_recovery_replay_context
+
+        try:
+            replay_context.update(select_recovery_replay_context(
+                account, recovered, mode=replay_context["mode"],
+            ))
+        except ReplaySelectionError as exc:
+            replay_context.update(status="unavailable", reason=exc.code)
+            return _error(
+                exc.code, "device", message="缺少严格重放所需的注册设备证据",
+                stage="device_replay", cause_code=exc.code, mutation_submitted=False,
+                request_unknown=getattr(recovered, "state", "") in {"started", "unknown"},
+                password_confirmed=getattr(recovered, "state", "") == "confirmed",
+            )
+        replay_snapshot = replay_context.get("snapshot")
+        replay_provenance = replay_context.get("recovery_provenance")
+        if replay_context.get("reason"):
+            note("device_replay", "注册设备证据不足，本次按普通改密执行",
+                 replay_status=replay_context["status"], cause_code=replay_context["reason"])
         if recovered is not None and recovered.state in {"started", "unknown", "confirmed"}:
             verification = verify_candidate(recovered.password)
             if _password_verification_accepted(verification):
@@ -532,10 +627,70 @@ def run_protocol_password_reset(
                     retryable=True, request_unknown=recovered.state != "confirmed",
                     password_confirmed=recovered.state == "confirmed", stage="login_password",
                     cause_code=code or "password_auth_evidence_missing",
+                    mutation_submitted=False,
                 )
 
         _check_reset_mailbox(email)
-        if refresh_before_reset and (_session_stale(account) or not _has_login_cookies(cached)):
+        if replay_snapshot and replay_context["driver"] == "sentinel_rs":
+            from core.kernels.rust.sentinel_rs import run_native_password_reset
+
+            def prepare_native_candidate():
+                return prepare_candidate(
+                    lambda: str(new_password) if new_password is not None else generate_reset_password(
+                        _saved_password(account),
+                    ),
+                )
+
+            def dispatch_native_candidate():
+                nonlocal remote_dispatched
+                if callable(checkpoint):
+                    checkpoint()
+                prepare_candidate(lambda: recovery.checkpoint.password)
+                if recovery.checkpoint is not None and recovery.checkpoint.state == "prepared":
+                    recovery.mark_started()
+                # ACK may reach native even if its pipe flush later fails.
+                remote_dispatched = True
+
+            native = run_native_password_reset(
+                email, snapshot=replay_snapshot, account=account, cached_session=None,
+                proxy=proxy, prepare_candidate=prepare_native_candidate,
+                before_dispatch=dispatch_native_candidate,
+                wait_for_otp=lambda after_ts: _wait_reset_otp(email, after_ts, check=checkpoint),
+                checkpoint=checkpoint,
+                report=lambda stage, state, detail=None: note(
+                    stage, detail or "正在执行原生改密", state=state,
+                ),
+            )
+            persist_operation_evidence(native.get("device_snapshot"))
+            remote_dispatched = remote_dispatched or native.get("mutation_submitted") is True
+            if native.get("reset_accepted") is not True:
+                if remote_dispatched:
+                    mark_unknown()
+                return _error(
+                    str(native.get("error_code") or native.get("cause_code") or "native_password_reset_failed"),
+                    str(native.get("error_category") or "auth"),
+                    message="原生改密尚未取得明确成功回执",
+                    stage=str(native.get("stage") or "password_reset"),
+                    cause_code=str(native.get("cause_code") or native.get("error_code") or "native_reset_unconfirmed"),
+                    retryable=bool(native.get("retryable")),
+                    request_unknown=bool(native.get("request_unknown")),
+                    mutation_submitted=remote_dispatched,
+                    rejected=remote_dispatched and native.get("request_unknown") is not True,
+                )
+            reset_response_accepted = True
+            verify = verify_candidate(recovery.checkpoint.password)
+            if not _password_verification_accepted(verify):
+                mark_unknown()
+                return _error(
+                    "password_reset_unconfirmed", "auth",
+                    message="新密码已提交，原内核密码认证尚未完成",
+                    retryable=True, request_unknown=True, stage="login_password",
+                    cause_code=str((verify or {}).get("error") or "password_auth_evidence_missing"),
+                    mutation_submitted=True,
+                )
+            return finish(verify)
+
+        if not replay_snapshot and refresh_before_reset and (_session_stale(account) or not _has_login_cookies(cached)):
             note("refresh_at", "改密前建立完整登录上下文，取得可重置的会话")
             refreshed_context = {}
             failure = _refresh_before_reset(
@@ -548,17 +703,24 @@ def run_protocol_password_reset(
             cached = refreshed_context or protocol_sessions.load_session(account_id, email) or {}
             remembered = device_profiles.load_profile(account_id, email) or {}
             identity = _select_reset_identity(remembered, cached)
-        try:
-            session, authorize = _network_preflight_with_retry(
-                email, proxy, proxy_supplier=proxy_supplier, identity=identity,
+        if replay_snapshot:
+            from core.accounts.device_replay import preflight_replayed_session
+
+            session, authorize = preflight_replayed_session(
+                email, proxy, replay_snapshot, checkpoint, account=account,
             )
-        except ValueError:
-            # 画像不完整时退回无 identity，至少保证流程可跑。
-            session, authorize = _network_preflight_with_retry(
-                email, proxy, proxy_supplier=proxy_supplier,
-            )
+        else:
+            try:
+                session, authorize = _network_preflight_with_retry(
+                    email, proxy, proxy_supplier=proxy_supplier, identity=identity,
+                )
+            except ValueError:
+                # 旧普通路径允许缺失画像；严格重放不会进入此分支。
+                session, authorize = _network_preflight_with_retry(
+                    email, proxy, proxy_supplier=proxy_supplier,
+                )
         session = PasswordResetAuthPageSession(session)
-        if cached.get("cookies"):
+        if not replay_snapshot and cached.get("cookies"):
             from core.accounts.liveness.protocol.v3 import _restore_cookies
 
             _restore_cookies(session, cached)
@@ -649,7 +811,7 @@ def run_protocol_password_reset(
         note("password_reset", "验证码通过，准备提交新密码")
 
         try:
-            password = recovery.prepare(
+            password = prepare_candidate(
                 lambda: str(new_password) if new_password is not None else generate_reset_password(
                     _saved_password(account),
                 ),
@@ -670,9 +832,12 @@ def run_protocol_password_reset(
         headers["openai-sentinel-token"] = sentinel_header
         if so_header:
             headers["openai-sentinel-so-token"] = so_header
+        if replay_snapshot:
+            # 原设备检查必须先于 started/派发事实，避免本地拒绝被记为远端未知。
+            session._check()
         try:
             # unknown 重跑仍沿用同一候选，但每次最终 POST 前重新校验 Run 与租约。
-            password = recovery.prepare(lambda: password)
+            password = prepare_candidate(lambda: password)
             if recovery.checkpoint is not None and recovery.checkpoint.state == "prepared":
                 recovery.mark_started()
         except (CancellationRequested, OperationCancelled, OperationLeaseLost):
@@ -698,9 +863,11 @@ def run_protocol_password_reset(
                 message="新密码已提交，但未取得明确的密码认证成功证据",
                 retryable=True, request_unknown=True, stage="login_password",
                 cause_code=str((verify or {}).get("error") or "password_auth_evidence_missing"),
+                mutation_submitted=True,
             )
         return finish(verify)
-    except (CancellationRequested, OperationCancelled, OperationLeaseLost):
+    except (CancellationRequested, OperationCancelled, OperationLeaseLost) as exc:
+        persist_error_evidence(exc)
         if remote_dispatched:
             try:
                 mark_unknown()
@@ -710,26 +877,29 @@ def run_protocol_password_reset(
                 logger.warning("[改密] 取消后未知回执状态保存失败", exc_info=True)
         raise
     except ProtocolPasswordResetError as exc:
+        persist_error_evidence(exc)
         confirmed = recovery.checkpoint is not None and recovery.checkpoint.state == "confirmed"
         if remote_dispatched and not confirmed:
             mark_unknown()
         return _error(
             exc.code, exc.category, message=str(exc), retryable=exc.retryable,
-            request_unknown=(exc.request_unknown or reset_response_accepted) and not confirmed, stage=exc.stage,
+            request_unknown=(exc.request_unknown or reset_response_accepted or pending_unknown()) and not confirmed, stage=exc.stage,
             cause_code=exc.cause_code, password_confirmed=confirmed, detail=exc.detail,
             mutation_submitted=dispatched_fact(),
             rejected=remote_dispatched and not reset_response_accepted and not exc.request_unknown and not confirmed,
         )
     except recovery_store.PasswordRecoveryError as exc:
+        persist_error_evidence(exc)
         confirmed = recovery.checkpoint is not None and recovery.checkpoint.state == "confirmed"
         return _error(
             "password_reset_checkpoint_failed", "runtime",
             message=f"改密检查点或收尾写回失败：{exc.code}", retryable=True,
-            request_unknown=remote_dispatched and not confirmed, stage=active_stage,
+            request_unknown=(remote_dispatched or pending_unknown()) and not confirmed, stage=active_stage,
             cause_code=exc.code, password_confirmed=confirmed,
             mutation_submitted=dispatched_fact(),
         )
     except Exception as exc:  # noqa: BLE001
+        persist_error_evidence(exc)
         confirmed = recovery.checkpoint is not None and recovery.checkpoint.state == "confirmed"
         if remote_dispatched and not confirmed:
             try:
@@ -743,12 +913,22 @@ def run_protocol_password_reset(
             "password_reset_completion_failed" if confirmed else "password_reset_stage_failed",
             str(getattr(exc, "category", "") or "runtime"),
             message=f"{'密码已确认，收尾' if confirmed else '改密'}在 {active_stage} 阶段未完成：{cause}",
-            retryable=True, request_unknown=remote_dispatched and not confirmed,
+            retryable=True, request_unknown=(remote_dispatched or pending_unknown()) and not confirmed,
             password_confirmed=confirmed, stage=active_stage, cause_code=cause,
             mutation_submitted=dispatched_fact(),
         )
     finally:
         if session is not None:
+            try:
+                collector = getattr(session, "device_capture", None)
+                if collector is not None:
+                    persist_operation_evidence(collector.snapshot(
+                        device_id=session.device_id,
+                        emulation=getattr(session, "replay_emulation", ""),
+                        capture_kind="operation", operation="password_reset",
+                    ))
+            except Exception as exc:
+                logger.warning("[改密] 设备观察收尾失败：type=%s", type(exc).__name__)
             try:
                 session.session.close()
             except Exception:

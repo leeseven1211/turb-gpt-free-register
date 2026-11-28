@@ -26,7 +26,7 @@
 //! * SO token 走 [`crate::so::mint_so_with_rng`]（真随机的事件序列）；拿不到 so blob
 //!   时降级为"不带 `openai-sentinel-so-token` 头"，与 Python 同路径行为一致。
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value as JsonValue;
@@ -305,6 +305,7 @@ fn snippet(body: &str) -> String {
 /// `Fn(&ChallengeRequest) -> Result<Challenge>` 有 blanket impl）。
 pub trait ChallengeTransport: Send + Sync {
     fn fetch(&self, request: &ChallengeRequest) -> Result<Challenge>;
+    fn device_http_observation(&self) -> Option<JsonValue> { None }
 }
 
 impl<F> ChallengeTransport for F
@@ -332,6 +333,10 @@ impl HttpTransport {
 }
 
 impl ChallengeTransport for HttpTransport {
+    fn device_http_observation(&self) -> Option<JsonValue> {
+        Some(self.client.observations())
+    }
+
     fn fetch(&self, request: &ChallengeRequest) -> Result<Challenge> {
         let spec = request.spec(&self.accept_language);
         let client = Arc::clone(&self.client);
@@ -408,6 +413,7 @@ impl SoMint {
 ///
 /// 抽成 trait 是为了让单测能断言"调用顺序 + 入参"，不用真跑 dx 程序。
 pub trait MintEngine: Send + Sync {
+    fn device_vm_observation(&self) -> Option<JsonValue> { None }
     /// 跑 `turnstile.dx`，得到 `t`（`p` 同时是 XOR key）。
     fn mint_t(&self, dx: &str, p: &str, profile: &Profile) -> Result<String>;
     /// 跑 SO 的 collector + snapshot，得到 so blob。
@@ -423,6 +429,66 @@ pub trait MintEngine: Send + Sync {
 /// 生产引擎：[`crate::mint::mint_t`] + [`mint_so_best_effort`]。
 #[derive(Debug, Default, Clone, Copy)]
 pub struct VmMintEngine;
+
+/// 采集同一构造器真正交给 challenge 的 VM，严格路径才启用保存的环境覆盖。
+pub struct ObservedVmMintEngine {
+    context: crate::device::PreparedDeviceContext,
+    observation: Mutex<Option<JsonValue>>,
+}
+
+impl ObservedVmMintEngine {
+    fn new(context: crate::device::PreparedDeviceContext) -> Self {
+        Self { context, observation: Mutex::new(None) }
+    }
+
+    fn machine(&self, profile: &Profile) -> Result<crate::vm::Vm> {
+        let machine = if self.context.strict_replay {
+            self.context.new_vm()?
+        } else {
+            crate::mint::new_vm(profile)
+        };
+        self.observe(&machine.window, "created_for_challenge");
+        Ok(machine)
+    }
+
+    fn observe(&self, window: &crate::value::ObjRef, stage: &str) {
+        let mut observation = crate::env::observe_window(window);
+        observation["execution_status"] = serde_json::json!(stage);
+        *self.observation.lock().unwrap_or_else(|e| e.into_inner()) = Some(observation);
+    }
+}
+
+impl MintEngine for ObservedVmMintEngine {
+    fn device_vm_observation(&self) -> Option<JsonValue> {
+        self.observation.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn mint_t(&self, dx: &str, p: &str, profile: &Profile) -> Result<String> {
+        let mut machine = self.machine(profile)?;
+        let result = crate::mint::mint_t_in(&mut machine, dx, p);
+        self.observe(&machine.window, "challenge_executed");
+        result.map_err(|error| anyhow!("mint_t 失败: {error}"))
+    }
+
+    fn mint_so(&self, collector_dx: &str, snapshot_dx: Option<&str>, p: &str, profile: &Profile) -> SoMint {
+        if collector_dx.trim().is_empty() {
+            return SoMint::Skipped;
+        }
+        let machine = match self.machine(profile) {
+            Ok(machine) => machine,
+            Err(_) => return SoMint::NotReady("strict_replay_vm_unavailable".into()),
+        };
+        let window = machine.window.clone();
+        let result = crate::so::mint_so_full_in(
+            collector_dx, snapshot_dx.unwrap_or(""), p, profile, &mut Rng::system(), machine,
+        );
+        self.observe(&window, "collector_snapshot_executed");
+        match result {
+            Ok(output) => SoMint::Ready(output.so),
+            Err(error) => SoMint::NotReady(format!("mint_so 失败: {error}")),
+        }
+    }
+}
 
 impl MintEngine for VmMintEngine {
     fn mint_t(&self, dx: &str, p: &str, profile: &Profile) -> Result<String> {
@@ -515,6 +581,14 @@ impl SentinelSource {
 }
 
 impl SentinelTokenSource for SentinelSource {
+    fn device_vm_observation(&self) -> Option<JsonValue> {
+        self.engine.device_vm_observation()
+    }
+
+    fn device_http_observation(&self) -> Option<JsonValue> {
+        self.transport.device_http_observation()
+    }
+
     fn token(&self, flow: &str, device_id: &str) -> Result<SentinelToken> {
         // sentinel 走独立 HTTP 客户端，代理隧道偶发失败不应直接判整任务失败。
         let mut last_error = None;
@@ -739,7 +813,35 @@ pub fn live_source(
         None => profile_for(user_agent, accept_language),
     };
     let transport = Arc::new(HttpTransport::new(client, accept_language.to_string()));
-    Ok(SentinelSource::new(profile, transport).with_accept_language(accept_language.to_string()))
+    let source = match fp {
+        Some(fp) => SentinelSource::with_engine(profile, transport, Arc::new(
+            ObservedVmMintEngine::new(crate::device::PreparedDeviceContext::for_registration(fp, "")),
+        )),
+        None => SentinelSource::new(profile, transport),
+    };
+    Ok(source.with_accept_language(accept_language.to_string()))
+}
+
+/// 调用方解析一次设备后，认证、Sentinel HTTP 和 VM 都复用这份上下文。
+pub fn live_source_prepared(
+    context: &crate::device::PreparedDeviceContext,
+    proxy: Option<&str>,
+) -> Result<SentinelSource> {
+    let client = Arc::new(if context.legacy_refresh_policy {
+        http::Client::build(&context.user_agent, proxy, http::RetryPolicy::default())?
+    } else {
+        context.build_client(proxy)?
+    });
+    let transport = Arc::new(HttpTransport::new(client, context.accept_language.clone()));
+    Ok(SentinelSource::with_engine(
+        if context.legacy_refresh_policy {
+            profile_for(&context.user_agent, &context.accept_language)
+        } else {
+            profile_from_fp(&context.fingerprint)
+        },
+        transport,
+        Arc::new(ObservedVmMintEngine::new(context.clone())),
+    ).with_accept_language(context.accept_language.clone()))
 }
 
 // ─────────────────────────── 单测（模块内小工具） ───────────────────────────

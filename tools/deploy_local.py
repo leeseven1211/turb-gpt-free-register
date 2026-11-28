@@ -7,11 +7,13 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
 import plistlib
 import re
+import stat
 import subprocess
 import time
 import urllib.error
@@ -80,6 +82,45 @@ def _manager_path(role: str) -> Path:
     return MANAGER_DIR / f"{LABELS[role]}.plist"
 
 
+def sentinel_binary_identity(path: Path) -> dict[str, str]:
+    """Read a real executable artifact without following a substituted symlink."""
+    path = Path(path)
+    if not path.is_absolute():
+        _fail("sentinel_binary_invalid")
+    try:
+        before = path.lstat()
+        if not stat.S_ISREG(before.st_mode) or not os.access(path, os.X_OK):
+            _fail("sentinel_binary_invalid")
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(descriptor, "rb") as stream:
+            opened = os.fstat(stream.fileno())
+            if (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
+                _fail("sentinel_binary_changed_concurrently")
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+            digest = digest.hexdigest()
+            after = os.fstat(stream.fileno())
+        final = path.lstat()
+        identity = lambda value: (value.st_dev, value.st_ino, value.st_mode, value.st_size,
+                                  value.st_mtime_ns, value.st_ctime_ns)
+        if identity(opened) != identity(after) or identity(after) != identity(final):
+            _fail("sentinel_binary_changed_concurrently")
+    except OSError as exc:
+        raise DeployLocalError("sentinel_binary_invalid") from exc
+    return {"path": str(path), "sha256": digest}
+
+
+def manager_hashes() -> dict[str, str]:
+    result = {}
+    for role in ROLES:
+        path = _manager_path(role)
+        if path.is_symlink() or not path.is_file():
+            _fail("manager_file_invalid")
+        result[role] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
 def _atomic_write(path: Path, payload: bytes) -> None:
     if path.is_symlink():
         _fail("manager_symlink_rejected")
@@ -103,6 +144,7 @@ def _retarget_plist(
     release: Path,
     interpreter: Path | None = None,
     http_threads: int | None = None,
+    sentinel_binary: Path | None = None,
 ) -> dict[str, Any]:
     """改变包目录、入口脚本及明确传入的本地启动参数。"""
     if role not in ROLES:
@@ -128,6 +170,11 @@ def _retarget_plist(
         if not interpreter.is_absolute():
             _fail("interpreter_invalid")
         arguments[0] = str(interpreter)
+    if sentinel_binary is not None:
+        if not Path(sentinel_binary).is_absolute():
+            _fail("sentinel_binary_invalid")
+        environment["SENTINEL_RS_BIN"] = str(sentinel_binary)
+        environment["TURB_SENTINEL_RS_BIN"] = str(sentinel_binary)
     arguments[1] = str(release / entrypoint)
     if role == "web" and http_threads is not None:
         if "--http-threads" in arguments:
@@ -311,6 +358,9 @@ class _Deployment:
         interpreter: Path | None,
         allow_same_release: bool,
         http_threads: int | None = None,
+        sentinel_binary: Path | None = None,
+        expected_sentinel_sha256: str | None = None,
+        expected_manager_sha256: dict[str, str] | None = None,
     ) -> None:
         self.source = source.resolve()
         self.release = release.resolve()
@@ -319,6 +369,10 @@ class _Deployment:
         self.interpreter = interpreter
         self.allow_same_release = allow_same_release
         self.http_threads = http_threads
+        self.sentinel_binary = sentinel_binary
+        self.expected_sentinel_sha256 = expected_sentinel_sha256
+        self.expected_manager_sha256 = expected_manager_sha256
+        self.sentinel_identity: dict[str, str] | None = None
         self.configs: dict[str, dict[str, Any]] = {}
         self.original: dict[str, bytes] = {}
         self.next: dict[str, dict[str, Any]] = {}
@@ -344,11 +398,19 @@ class _Deployment:
             _fail("release_invalid")
         report = _check_release(self.release, validate_project=True)
         self.target = str(report["source_commit"])
+        if self.sentinel_binary is not None:
+            self.sentinel_identity = sentinel_binary_identity(self.sentinel_binary)
+            if (self.expected_sentinel_sha256 is not None
+                    and self.sentinel_identity["sha256"] != self.expected_sentinel_sha256):
+                _fail("sentinel_binary_changed_during_preview")
         for role in ROLES:
             path = _manager_path(role)
             if path.is_symlink() or not path.is_file():
                 _fail("manager_file_invalid")
             payload = path.read_bytes()
+            if (self.expected_manager_sha256 is not None
+                    and hashlib.sha256(payload).hexdigest() != self.expected_manager_sha256.get(role)):
+                _fail("manager_changed_during_preview")
             try:
                 config = plistlib.loads(payload)
             except (OSError, plistlib.InvalidFileException, ValueError) as exc:
@@ -360,6 +422,7 @@ class _Deployment:
             self.next[role] = _retarget_plist(
                 config, role=role, release=self.release, interpreter=self.interpreter,
                 http_threads=self.http_threads,
+                sentinel_binary=self.sentinel_binary,
             )
             environment = config.get("EnvironmentVariables", {})
             for key in ("StandardOutPath", "StandardErrorPath"):
@@ -522,8 +585,12 @@ class _Deployment:
 
     def _verify_originals(self) -> None:
         for role in ROLES:
-            if _manager_path(role).read_bytes() != self.original[role]:
+            path = _manager_path(role)
+            if path.is_symlink() or not path.is_file() or path.read_bytes() != self.original[role]:
                 _fail("manager_changed_concurrently")
+        if self.sentinel_identity is not None:
+            if sentinel_binary_identity(self.sentinel_binary) != self.sentinel_identity:
+                _fail("sentinel_binary_changed_concurrently")
 
     def run(self) -> dict[str, Any]:
         self._load()
@@ -551,10 +618,12 @@ class _Deployment:
         receipt = self._write_receipt({
             "ok": True, "status": "deployed", "release": self.target,
             "previous_release": self.previous, "pids": pids, "http": http,
+            **({"sentinel_binary": self.sentinel_identity} if self.sentinel_identity else {}),
         })
         return {
             "ok": True, "release": self.target, "status": "deployed",
             "pids": pids, "http": http, "engine_receipt": str(receipt),
+            **({"sentinel_binary": self.sentinel_identity} if self.sentinel_identity else {}),
         }
 
 
@@ -567,6 +636,9 @@ def deploy_local(
     interpreter: Path | None = None,
     allow_same_release: bool = False,
     http_threads: int | None = None,
+    sentinel_binary: Path | None = None,
+    expected_sentinel_sha256: str | None = None,
+    expected_manager_sha256: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """切换本机 launchd 固定 release，并在失败时恢复原 plist。"""
     if not isinstance(timeout, (int, float)) or timeout <= 0:
@@ -576,6 +648,9 @@ def deploy_local(
         timeout=float(timeout), interpreter=Path(interpreter) if interpreter is not None else None,
         allow_same_release=allow_same_release,
         http_threads=http_threads,
+        sentinel_binary=Path(sentinel_binary) if sentinel_binary is not None else None,
+        expected_sentinel_sha256=expected_sentinel_sha256,
+        expected_manager_sha256=expected_manager_sha256,
     )
     try:
         return task.run()
@@ -599,6 +674,7 @@ def deploy_local(
                 "previous_release": task.previous or None,
                 "error_code": error.code,
                 "rollback": rollback,
+                **({"sentinel_binary": task.sentinel_identity} if task.sentinel_identity else {}),
             })
             error.receipt = str(receipt)
         except BaseException:

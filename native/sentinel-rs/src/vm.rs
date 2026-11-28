@@ -950,6 +950,27 @@ impl Vm {
             "Date.now" => Ok(Value::Num(self.clock_now)),
             "Date.parse" | "Date.UTC" => Ok(Value::Num(0.0)),
             "MathStub.random" => Ok(Value::Num(self.random)),
+            // 严格重放的 Intl 入口由 EnvProfile 显式安装，普通 VM 保持原先不可用。
+            "Intl.DateTimeFormat" => Ok(Value::Obj(new_obj(vec![
+                (
+                    "resolvedOptions".into(),
+                    b("Intl.DateTimeFormat.resolvedOptions"),
+                ),
+                (HIDDEN_KIND.into(), s("d")),
+            ]))),
+            "Intl.DateTimeFormat.resolvedOptions" => {
+                let timezone = obj_get(&self.window, crate::env::DEVICE_TIMEZONE_KEY)
+                    .unwrap_or_else(|| s("UTC"));
+                let language = match obj_get(&self.window, "navigator") {
+                    Some(Value::Obj(nav)) => obj_get(&nav, "language").unwrap_or_else(|| s("en-US")),
+                    _ => s("en-US"),
+                };
+                Ok(Value::Obj(new_obj(vec![
+                    ("timeZone".into(), timezone),
+                    ("locale".into(), language),
+                    (HIDDEN_KIND.into(), s("d")),
+                ])))
+            }
 
             // ---- Math
             "MathStub.floor" => Ok(Value::Num(to_number(&arg(0)).floor())),
@@ -1437,17 +1458,18 @@ impl Vm {
             }
             "WebGL.getParameter" => {
                 let p = to_number(&arg(0)) as i64;
-                let v = match p {
-                    37445 | 7936 => "Google Inc. (Intel)",
-                    37446 | 7937 => {
-                        "ANGLE (Intel, Intel(R) UHD Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
-                    }
-                    _ => "",
-                };
-                if v.is_empty() {
-                    Ok(Value::Num(0.0))
-                } else {
-                    Ok(s(v))
+                match p {
+                    37445 | 7936 => Ok(obj_get(
+                        &self.window,
+                        crate::env::DEVICE_WEBGL_VENDOR_KEY,
+                    )
+                    .unwrap_or_else(|| s(crate::env::DEFAULT_WEBGL_VENDOR))),
+                    37446 | 7937 => Ok(obj_get(
+                        &self.window,
+                        crate::env::DEVICE_WEBGL_RENDERER_KEY,
+                    )
+                    .unwrap_or_else(|| s(crate::env::DEFAULT_WEBGL_RENDERER))),
+                    _ => Ok(Value::Num(0.0)),
                 }
             }
             "WebGL.getSupportedExtensions" => Ok(Value::Arr(new_arr(vec![s(

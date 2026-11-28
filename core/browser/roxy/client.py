@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import copy
 import logging
+import math
 import random
 import re
 import threading
@@ -308,6 +310,8 @@ class RoxyOpenResult:
     traffic_capture: object | None = None
     proxy_relay: object | None = None
     proxy_route_retained: bool = False
+    device_capture: dict | None = None
+    device_capture_snapshot: dict | None = None
 
 
 class RoxyProfileQuotaExceeded(RuntimeError):
@@ -466,11 +470,45 @@ def _random_roxy_profile_name() -> str:
     return f"{prefix}-{int(time.time() * 1000)}-{random.randrange(0x10000):04x}"
 
 
+_DEVICE_CAPTURE_FIELDS = frozenset({
+    "os", "osVersion", "browserType", "browserVersion", "userAgent", "ua",
+    "platform", "vendor", "language", "languages", "timezone", "timeZone",
+    "hardwareConcurrency", "deviceMemory", "screenWidth", "screenHeight",
+    "screenResolution", "width", "height", "availWidth", "availHeight",
+    "innerWidth", "innerHeight", "outerWidth", "outerHeight", "colorDepth",
+    "pixelDepth", "devicePixelRatio", "pixelRatio", "webglVendor",
+    "webglRenderer", "webGLVendor", "webGLRenderer", "renderer",
+})
+_DEVICE_CAPTURE_CONTAINERS = frozenset({
+    "data", "fingerInfo", "fingerprint", "browserProfile", "navigator",
+    "screen", "window", "webgl", "webGL",
+})
+
+
+def _roxy_device_projection(source: dict) -> dict:
+    """Select returned device fields; API connections and credentials stay out."""
+    if not isinstance(source, dict):
+        return {}
+    selected = {}
+    for key, value in source.items():
+        if key in _DEVICE_CAPTURE_CONTAINERS and isinstance(value, dict):
+            nested = _roxy_device_projection(value)
+            if nested:
+                selected[key] = nested
+        elif key in _DEVICE_CAPTURE_FIELDS:
+            values = value if isinstance(value, list) else [value]
+            if all(item is None or isinstance(item, (str, bool, int))
+                   or isinstance(item, float) and math.isfinite(item) for item in values):
+                selected[key] = copy.deepcopy(value)
+    return selected
+
+
 class RoxyBrowserClient:
     def __init__(self, api_base: str | None = None, token: str | None = None):
         self.api_base = (api_base or _cfg.ROXY_API_BASE).strip()
         self.token = (token if token is not None else _cfg.ROXY_API_TOKEN).strip()
         self.http = requests.Session()
+        self._device_captures: dict[str, dict] = {}
         if self.token:
             # 官方文档要求所有接口请求头必须加 token。这里同时兼容 token / Authorization。
             self.http.headers.update({
@@ -479,6 +517,16 @@ class RoxyBrowserClient:
                 "Content-Type": "application/json",
                 "Accept": "application/json",
             })
+
+    def _record_created_device_capture(self, profile_id: str, body: dict, result: dict | None) -> None:
+        try:
+            self._device_captures[str(profile_id)] = {
+                "profile_id": str(profile_id),
+                "request_input": _roxy_device_projection(body),
+                "api_returned": {"create": _roxy_device_projection(result)} if result is not None else {},
+            }
+        except Exception as exc:
+            logger.warning("[Roxy][设备采集] create_capture_failed type=%s", type(exc).__name__)
 
     @staticmethod
     def _is_retryable_error(exc: Exception) -> bool:
@@ -870,6 +918,7 @@ class RoxyBrowserClient:
                             "[Roxy] create 返回失败但环境已存在，复用核对结果：name=%s profile=%s",
                             body.get("windowName") or "-", existing_id,
                         )
+                        self._record_created_device_capture(existing_id, body, None)
                         return existing_id
                     delay = base_delay * attempt
                     logger.warning(
@@ -886,6 +935,7 @@ class RoxyBrowserClient:
         ])
         if not profile_id:
             raise RuntimeError(f"Roxy 创建环境成功但未返回 dirId/profile_id: {result}")
+        self._record_created_device_capture(profile_id, body, result)
         return profile_id
 
     @staticmethod
@@ -1014,6 +1064,14 @@ class RoxyBrowserClient:
             created_by_run=created_by_run,
             proxy_relay=_profile_relay(pid),
         )
+        try:
+            capture = copy.deepcopy(self._device_captures.get(str(pid))) or {
+                "profile_id": str(pid), "request_input": {}, "api_returned": {},
+            }
+            capture["api_returned"]["open"] = _roxy_device_projection(result)
+            opened.device_capture = capture
+        except Exception as exc:
+            logger.warning("[Roxy][设备采集] open_capture_failed type=%s", type(exc).__name__)
         try:
             from core.browser import traffic as browser_traffic
 
