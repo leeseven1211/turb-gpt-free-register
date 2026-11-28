@@ -3129,9 +3129,30 @@ def _codex_identity_lock_key(filename: str, content: dict) -> tuple[str, tuple[A
     email, plan = _codex_identity(filename, content)
     account_id = str(content.get("account_id") or "").strip()
     if account_id:
+        # Team/enterprise 的 account_id 是共享 workspace，必须再区分成员。
+        # 锁仍按 workspace 获取，与旧 account_id 分支共用以避免混合并发。
+        if _codex_is_shared_workspace(plan, content):
+            return f"codex-account:{account_id}", ("account_email", account_id, email.strip().lower())
         return f"codex-account:{account_id}", ("account_id", account_id)
     plan = str(plan or "").strip().lower()
     return f"codex-email:{email.strip().lower()}:{plan}", ("email_plan", email, plan)
+
+
+def _codex_is_shared_workspace(filename_plan: str, content: dict) -> bool:
+    """仅以明确的共享套餐标识区分 workspace；保留普通账号的更名语义。"""
+    from core.codex.workspace_policy import _decode_jwt_payload
+
+    shared_plans = {"team", "enterprise"}
+    plans = (filename_plan, content.get("plan_type"), content.get("chatgpt_plan_type"))
+    if any(str(plan or "").strip().lower() in shared_plans for plan in plans):
+        return True
+    for token_name in ("id_token", "access_token"):
+        claims = _decode_jwt_payload(content.get(token_name))
+        auth = claims.get("https://api.openai.com/auth")
+        auth = auth if isinstance(auth, dict) else {}
+        if str(auth.get("chatgpt_plan_type") or "").strip().lower() in shared_plans:
+            return True
+    return False
 
 
 def _upsert_codex_credential_record(filename: str, content: dict) -> int:
@@ -3148,6 +3169,17 @@ def _upsert_codex_credential_record(filename: str, content: dict) -> int:
             cur.execute(
                 f"SELECT id FROM {table} WHERE account_id = %s ORDER BY updated_at DESC, id DESC LIMIT 1 FOR UPDATE",
                 (identity[1],),
+            )
+        elif identity[0] == "account_email":
+            cur.execute(
+                f"""
+                SELECT id FROM {table}
+                 WHERE account_id = %s
+                   AND lower(btrim(COALESCE(email, ''))) = %s
+                 ORDER BY updated_at DESC, id DESC
+                 LIMIT 1 FOR UPDATE
+                """,
+                identity[1:],
             )
         else:
             cur.execute(

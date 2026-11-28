@@ -114,6 +114,32 @@ class CodexCompletionRegistrationGuardTests(PostgresTestCase):
         active.assert_not_called()
         oauth.assert_called_once()
 
+    def test_free_account_authorization_receives_confirmed_team_target(self):
+        from core.storage import postgres
+        from core.storage.teams import schema
+        schema.reset_ready()
+        schema.init()
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"INSERT INTO {postgres.qualified('team_workspaces')}"
+                "(workspace_id,name,manager_account_id) VALUES ('team-second','测试团队',%s) RETURNING id",
+                (self.account_id,),
+            )
+            team_id = cur.fetchone()[0]
+            cur.execute(
+                f"INSERT INTO {postgres.qualified('team_members')}"
+                "(team_id,account_id,identity_key,role,membership_state,last_verified_at)"
+                " VALUES (%s,%s,%s,'member','joined',now())",
+                (team_id, self.account_id, str(self.account_id)),
+            )
+        submitted = self._submit()
+        returned, _, _, oauth = self._execute(submitted, active_job=None)
+        self.assertEqual(returned["status"], "success")
+        self.assertEqual(oauth.call_args.kwargs["workspace_target"], {
+            "kind": "team", "workspace_id": "team-second",
+            "team_id": str(team_id), "name": "测试团队",
+        })
+
     def test_remote_lease_exception_keeps_existing_reconciliation_behavior(self):
         submitted = self._submit()
 

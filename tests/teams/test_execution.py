@@ -213,6 +213,72 @@ class TeamExecutionTests(PostgresTestCase):
         self.assertEqual([self.accounts[0]], remote.invite_accounts)
         self.assertEqual([self.accounts[1]], remote.accept_accounts)
 
+    def test_external_join_only_invites_and_succeeds_without_member_auth_or_accept_task(self):
+        team = self.bind()
+        invitation = self.store.prepare_external_invitation(team["id"], "friend@example.test")
+        request = self.store.create_join_request(
+            team["id"], targets=[{"account_id": None, "email_snapshot": invitation["email_snapshot"],
+                                  "input_invitation_id": invitation["id"]}],
+            task_factory=self.execution.enqueue_operation,
+        )
+        remote = _Remote(self.accounts)
+        with patch.object(self.execution, "remote_adapter", return_value=remote):
+            self.run_task("team_join_request", request["run_id"])
+            item = self.store.list_join_items(team["id"], request["id"])["items"][0]
+            self.assertEqual("accepted", item["acceptance_status"])
+            self.assertTrue(operations.get_run(item["run_id"])["data"]["invite_only"])
+            self.ready(item["run_id"])
+            self.run_task("team_join", item["run_id"])
+            self.ready(item["run_id"])
+            self.run_task("team_join", item["run_id"])
+            invite = self.child(item["task_id"], "team_invite")
+            self.assertTrue(operations.get_run(invite["last_run_id"])["data"]["invite_only"])
+            self.assertEqual("success", self.run_task("team_invite", invite["last_run_id"])["status"])
+            self.ready(item["run_id"])
+            result = self.run_task("team_join", item["run_id"])
+            self.assertEqual("success", result["status"], result)
+        saved = self.store.get_invitation(team["id"], invitation["id"])
+        self.assertEqual("pending", saved["invitation_state"])
+        self.assertEqual("unconfirmed", saved["membership_state"])
+        self.assertFalse(saved["local_saved"])
+        self.assertEqual("success", saved["execution_status"])
+        self.assertEqual([self.accounts[0]], remote.invite_accounts)
+        self.assertEqual([], remote.accept_accounts)
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT count(*) FROM {postgres.qualified('operation_tasks')} WHERE task_type='team_accept'")
+            self.assertEqual(0, cur.fetchone()[0])
+            cur.execute(f"SELECT count(*) FROM {postgres.qualified('team_auth_contexts')}")
+            self.assertEqual(0, cur.fetchone()[0])
+
+    def test_departed_external_member_with_accepted_history_is_invited_again(self):
+        team = self.bind()
+        invitation = self.store.prepare_external_invitation(team["id"], "friend@example.test")
+        self.store.update_invitation(team["id"], invitation["id"], changes={
+            "invitation_state": "accepted", "membership_state": "left",
+            "local_saved": True, "active": False,
+        })
+        request = self.store.create_join_request(
+            team["id"], targets=[{"account_id": None, "email_snapshot": invitation["email_snapshot"],
+                                  "input_invitation_id": invitation["id"]}],
+            task_factory=self.execution.enqueue_operation,
+        )
+        self.run_task("team_join_request", request["run_id"])
+        item = self.store.list_join_items(team["id"], request["id"])["items"][0]
+        self.ready(item["run_id"])
+        self.run_task("team_join", item["run_id"])
+        self.ready(item["run_id"])
+        self.assertEqual("deferred", self.run_task("team_join", item["run_id"])["status"])
+        invite = self.child(item["task_id"], "team_invite")
+        remote = _Remote(self.accounts)
+        with patch.object(self.execution, "remote_adapter", return_value=remote):
+            self.assertEqual("success", self.run_task("team_invite", invite["last_run_id"])["status"])
+            self.ready(item["run_id"])
+            self.assertEqual("success", self.run_task("team_join", item["run_id"])["status"])
+        saved = self.store.get_invitation(team["id"], invitation["id"])
+        self.assertEqual("pending", saved["invitation_state"])
+        self.assertEqual([self.accounts[0]], remote.invite_accounts)
+        self.assertEqual([], remote.accept_accounts)
+
     def test_capacity_wait_and_cancel_keep_business_ownership_and_reservation(self):
         team = self.bind()
         self.store.apply_sync_snapshot(
@@ -498,6 +564,7 @@ class _Remote:
         self.invited = False
         self.invite_accounts = []
         self.accept_accounts = []
+        self.invitation_email = "execution-1@example.test"
         self.on_discover = None
 
     def discover(self, account_id, target_workspace_id=None):
@@ -519,7 +586,7 @@ class _Remote:
             "workspace": {"id": workspace_id, "name": "执行团队", "role": "owner", "can_manage": True},
             "members": [{"remote_user_id": "owner", "email": "execution-0@example.test",
                          "account_id": self.accounts[0], "role": "owner"}],
-            "invitations": ([{"remote_invitation_id": "invite-test", "email": "execution-1@example.test",
+            "invitations": ([{"remote_invitation_id": "invite-test", "email": self.invitation_email,
                               "invitation_state": "pending"}] if self.invited else []),
             "members_complete": True, "invitations_complete": True,
             "confirmed_member_count": 1, "pending_invite_count": 0, "purchased_seats": 3,
@@ -527,6 +594,7 @@ class _Remote:
 
     def invite(self, manager_account_id, workspace_id, email):
         self.invited = True
+        self.invitation_email = email
         self.invite_accounts.append(manager_account_id)
         return {"workspace_id": workspace_id, "remote_invitation_id": "invite-test",
                 "invitation_state": "pending", "email": email}

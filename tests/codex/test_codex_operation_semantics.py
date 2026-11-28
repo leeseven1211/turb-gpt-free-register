@@ -248,7 +248,7 @@ class CodexFailureDiagnosticsPersistenceTests(PostgresTestCase):
             fixture.close()
         self.stack.close()
 
-    def _execute_oauth_result(self, result, *, snapshot=None, account_state=None):
+    def _execute_oauth_result(self, result, *, snapshot=None, account_state=None, oauth_side_effect=None):
         email = "consent-valid@example.test" if account_state else "consent@example.test"
         account_id = record_store.insert_row(record_store.ACCOUNTS, {
             "email": email,
@@ -266,13 +266,59 @@ class CodexFailureDiagnosticsPersistenceTests(PostgresTestCase):
         with (
             patch.object(codex_operation_service, "_feature_ready", return_value=(True, "")),
             patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
-            patch.object(codex_oauth, "run_codex_oauth", return_value=result) as authorize,
+            patch.object(codex_oauth, "run_codex_oauth", return_value=result, side_effect=oauth_side_effect) as authorize,
         ):
             returned = codex_operation_service._execute_run(int(task["run"]["id"]))
         self.authorize_call = authorize.call_args
         detail = store.get_task(int(task["id"]))
         run = store.get_run(int(task["run"]["id"]))
         return returned, detail, run
+
+    def test_same_team_other_member_callback_never_saves_or_uploads(self):
+        from types import SimpleNamespace
+        from tests.codex.test_codex_task_member_identity import member_credential
+
+        real_authorize = codex_oauth.run_codex_oauth
+        callback = "http://localhost:1455/auth/callback?code=synthetic&state=synthetic"
+
+        def authorize(email, **options):
+            return real_authorize(email, **{**options, "proxy": ""})
+
+        with (
+            patch("core.codex.workspace_target.resolve_workspace_target", return_value={
+                "kind": "team", "workspace_id": "shared-team",
+            }),
+            patch.object(codex_oauth, "BrowserSession"),
+            patch.object(codex_oauth, "CodexAuthPageSession", return_value=SimpleNamespace(close=Mock())),
+            patch.object(codex_oauth, "_codex_auth_url_source", return_value="sub2"),
+            patch.object(codex_oauth, "_request_sub2_authorize_url", return_value={
+                "state": "synthetic", "auth_url": "https://auth.example.test", "session_id": "synthetic",
+            }),
+            patch.object(codex_oauth, "network_preflight"),
+            patch.object(codex_oauth, "human_delay"),
+            patch.object(codex_oauth, "_bootstrap_authorize"),
+            patch.object(codex_oauth, "_submit_email", return_value=("callback", callback, 100.0)),
+            patch.object(codex_oauth, "_login_target", return_value=(callback, True)),
+            patch.object(codex_oauth, "_extract_code", return_value="synthetic"),
+            patch.object(codex_oauth, "_submit_sub2_callback", return_value={
+                "auth_json": member_credential("other-member@example.test"),
+            }),
+            patch("core.codex.sub2api_sync.sync_confirmed_credential", return_value={
+                "status": "success", "uploaded": True, "enabled": True,
+            }) as sync,
+        ):
+            returned, detail, run = self._execute_oauth_result(
+                None, snapshot={"oauth_driver": "protocol", "auto_upload_sub2api": True},
+                oauth_side_effect=authorize,
+            )
+
+        self.assertFalse(returned["credential_confirmed"])
+        self.assertNotEqual("success", returned["status"])
+        self.assertEqual("codex_workspace_mismatch", run["result_summary"]["cause_code"])
+        self.assertEqual(0, record_store.count_rows(record_store.CODEX_CREDENTIALS))
+        account = codex_operation_service.db.get_account(detail["account_id"])
+        self.assertNotEqual("valid", account.get("codex_credential_state"))
+        sync.assert_not_called()
 
     def test_session_diagnostic_stops_without_changing_credential_or_syncing(self):
         for existing in (False, True):

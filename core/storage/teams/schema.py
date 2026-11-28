@@ -8,7 +8,7 @@ from core.storage import postgres, records
 
 _LOCK = threading.RLock()
 _READY_KEY = None
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 _ROLES = "'owner','admin','member','unknown'"
 _MEMBERSHIP_STATES = "'joined','left','unconfirmed'"
 _INVITATION_STATES = "'not_sent','pending','accepted','revoked','expired','unconfirmed'"
@@ -107,6 +107,7 @@ def _apply(cur) -> None:
             team_id BIGINT NOT NULL REFERENCES {workspaces}(id),
             target_key TEXT NOT NULL CHECK (btrim(target_key) <> ''),
             account_id BIGINT REFERENCES {account_table}(id),
+            invite_only BOOLEAN NOT NULL DEFAULT FALSE,
             email_snapshot TEXT,
             remote_invitation_id TEXT,
             invitation_state TEXT NOT NULL DEFAULT 'not_sent'
@@ -369,6 +370,13 @@ def init() -> None:
             cur.execute(f"SELECT 1 FROM {migrations} WHERE version=%s", (_SCHEMA_VERSION,))
             if cur.fetchone() is None:
                 _apply(cur)
+                # 旧表不会由 CREATE TABLE IF NOT EXISTS 补列；历史未关联邀请只发送邀请。
+                invitations = _table("team_invitations")
+                cur.execute(
+                    f"ALTER TABLE {invitations} "
+                    "ADD COLUMN IF NOT EXISTS invite_only BOOLEAN NOT NULL DEFAULT FALSE"
+                )
+                cur.execute(f"UPDATE {invitations} SET invite_only=TRUE WHERE account_id IS NULL")
                 cur.execute(f"INSERT INTO {migrations}(version) VALUES (%s)", (_SCHEMA_VERSION,))
         _READY_KEY = key
 

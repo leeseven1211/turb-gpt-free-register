@@ -388,6 +388,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/teams/{team_id}/invitations/external": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 邀请外部邮箱加入工作区
+         * @description 持久受理一位非本系统管理账号的邮箱，复用普通成员邀请与任务恢复机制。只由母号发送邀请，对方自行接受，不创建本地注册账号、不执行朋友认证或自动接受。202仅表示已排队；邀请确认后显示pending，后续同步到同工作区成员才显示joined。相同邮箱按规范化目标复用；邮箱已由本系统管理返回409 account_managed。缺上限返回409 team_limit_required；未知容量或席位不足可排队等待。
+         */
+        post: operations["inviteExternalTeamAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -604,6 +624,8 @@ export interface components {
             updated_at: components["schemas"]["Timestamp"];
             last_verified_at: components["schemas"]["Timestamp"] | null;
             actions: components["schemas"]["InvitationActions"];
+            /** @description 仅发送邀请模式；继续、重跑与恢复均不得自动认证或接受邀请，实际加入由同步确认。 */
+            invite_only?: boolean;
         };
         /** @description 未确认能力用 null。 */
         ProbeCapabilities: {
@@ -646,6 +668,7 @@ export interface components {
             sync: components["schemas"]["AllowedAction"];
             reverify: components["schemas"]["AllowedAction"];
             join: components["schemas"]["AllowedAction"];
+            invite_external?: components["schemas"]["AllowedAction"];
         };
         TeamDetail: {
             team: components["schemas"]["TeamDTO"];
@@ -1092,7 +1115,7 @@ export interface components {
             maximum?: number;
         };
         /** @enum {string} */
-        HttpErrorCode: "invalid_json" | "authentication_required" | "access_denied" | "team_not_found" | "account_not_found" | "probe_not_found" | "invitation_not_found" | "join_request_not_found" | "selection_not_found" | "idempotency_conflict" | "revision_conflict" | "probe_not_ready" | "probe_expired" | "probe_revision_conflict" | "probe_identity_mismatch" | "manager_permission_unconfirmed" | "team_already_bound" | "already_in_another_team" | "selection_not_ready" | "selection_revision_mismatch" | "selection_operation_mismatch" | "selection_team_mismatch" | "selection_consumed" | "team_limit_required" | "selection_expired" | "parameter_invalid" | "field_not_supported" | "idempotency_key_required" | "idempotency_key_invalid" | "idempotency_key_mismatch" | "team_store_unavailable";
+        HttpErrorCode: "invalid_json" | "authentication_required" | "access_denied" | "team_not_found" | "account_not_found" | "probe_not_found" | "invitation_not_found" | "join_request_not_found" | "selection_not_found" | "idempotency_conflict" | "revision_conflict" | "probe_not_ready" | "probe_expired" | "probe_revision_conflict" | "probe_identity_mismatch" | "manager_permission_unconfirmed" | "team_already_bound" | "already_in_another_team" | "selection_not_ready" | "selection_revision_mismatch" | "selection_operation_mismatch" | "selection_team_mismatch" | "selection_consumed" | "team_limit_required" | "selection_expired" | "parameter_invalid" | "field_not_supported" | "idempotency_key_required" | "idempotency_key_invalid" | "idempotency_key_mismatch" | "team_store_unavailable" | "account_managed";
         ApiError: {
             code: components["schemas"]["HttpErrorCode"];
             /** @description 公开中文原因。 */
@@ -1170,7 +1193,7 @@ export interface components {
         };
         Http409Error: {
             /** @enum {string} */
-            code: "idempotency_conflict" | "revision_conflict" | "probe_not_ready" | "probe_expired" | "probe_revision_conflict" | "probe_identity_mismatch" | "manager_permission_unconfirmed" | "team_already_bound" | "already_in_another_team" | "selection_not_ready" | "selection_revision_mismatch" | "selection_operation_mismatch" | "selection_team_mismatch" | "selection_consumed" | "team_limit_required";
+            code: "idempotency_conflict" | "revision_conflict" | "probe_not_ready" | "probe_expired" | "probe_revision_conflict" | "probe_identity_mismatch" | "manager_permission_unconfirmed" | "team_already_bound" | "already_in_another_team" | "selection_not_ready" | "selection_revision_mismatch" | "selection_operation_mismatch" | "selection_team_mismatch" | "selection_consumed" | "team_limit_required" | "account_managed";
             /** @description 公开中文原因。 */
             message: string;
             field: string | null;
@@ -1340,6 +1363,14 @@ export interface components {
             /** @description 本次 HTTP 追踪编号，不是幂等键。 */
             request_id: string;
             data: components["schemas"]["JoinRequestItems"];
+        };
+        ExternalInvitationRequest: {
+            /**
+             * Format: email
+             * @description 一位朋友的邮箱；去除首尾空白并转小写，仅发送普通成员邀请，不获取朋友登录材料。
+             */
+            email: string;
+            idempotency_key?: components["schemas"]["IdempotencyKey"];
         };
     };
     responses: {
@@ -2220,6 +2251,45 @@ export interface operations {
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
             409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    inviteExternalTeamAccount: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 写请求至少从此头或 JSON idempotency_key 提供一份；两处均提供时 trim 后必须完全相同，否则 422。request_id 不能代替本键。 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description 精确本地 ID，正整数十进制字符串。 */
+                team_id: components["parameters"]["team_id"];
+            };
+            cookie?: never;
+        };
+        /** @description 必须为 JSON 对象，只接受本文列出的字段。也可仅通过请求头提供幂等键。 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description 已持久受理。 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinRequestDTOResponse"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            410: components["responses"]["Error410"];
             422: components["responses"]["Error422"];
             503: components["responses"]["Error503"];
         };

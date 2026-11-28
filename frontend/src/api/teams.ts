@@ -8,6 +8,7 @@ import {
   type BindingProbeCreateResponse,
   type BindingProbeDTO,
   type CandidateResolveResponse,
+  type ExternalInvitationPayload,
   type InvitationActionResponse,
   type InvitationBulkActionResponse,
   type JoinPreviewResponse,
@@ -291,6 +292,7 @@ export interface TeamsApi {
   resolveCandidates(teamId: TeamDecimalId, values: readonly string[], signal?: AbortSignal): Promise<CandidateResolveResponse>;
   previewJoin(teamId: TeamDecimalId, payload: JoinPreviewTargetPayload, signal?: AbortSignal): Promise<JoinPreviewResponse>;
   submitJoin(teamId: TeamDecimalId, payload: JoinSubmitPayload, signal?: AbortSignal): Promise<JoinRequestDTO>;
+  inviteExternal(teamId: TeamDecimalId, payload: ExternalInvitationPayload, signal?: AbortSignal): Promise<JoinRequestDTO>;
   getJoinRequest(
     teamId: TeamDecimalId,
     joinRequestId: TeamDecimalId,
@@ -422,6 +424,13 @@ export function createTeamsApi(): TeamsApi {
     submitJoin: (teamId, payload, signal) => {
       const id = teamDecimalId(teamId, 'Team ID');
       return teamMutate<JoinRequestDTO>(`join:${id}`, 'POST', `/api/teams/${id}/join`, payload, signal);
+    },
+
+    inviteExternal: (teamId, payload, signal) => {
+      const id = teamDecimalId(teamId, 'Team ID');
+      return teamMutate<JoinRequestDTO>(
+        `external_invite:${id}`, 'POST', `/api/teams/${id}/invitations/external`, payload, signal,
+      );
     },
 
     getJoinRequest: (teamId, joinRequestId, query = {}, signal) =>

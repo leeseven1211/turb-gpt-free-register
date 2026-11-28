@@ -33,6 +33,12 @@ from core.auth.browser.password_entry import open_offered_password_entry
 from core.auth.browser.password_evidence import password_evidence, password_receipt_ids
 from core.auth.browser.selenium_auth import build_driver as _build_driver, center_browser_window as _center_browser_window, click_any as _click_any, click_continue as _click_continue, find_any as _find_any, maybe_accept as _maybe_accept, quit_driver as _quit_driver, type_any as _type_any, type_email_address as _type_email_address, submit_email_step as _submit_email_step, recover_email_submit_if_stuck as _recover_email_submit_if_stuck, submit_email_via_browser_nextauth as _submit_email_via_browser_nextauth, click_email_entry_option as _click_email_entry_option, type_otp as _type_otp, clear_otp_inputs as _clear_otp_inputs, click_resend_email_otp as _click_resend_email_otp, email_otp_page_state as _email_otp_page_state, has_access_token as _has_access_token, is_email_verification_page as _is_email_verification_page, is_login_password_page as _is_login_password_page, fill_password_page_if_present as _fill_password_page_if_present, click_passwordless_signup_if_present as _click_passwordless_signup_if_present, safe_get as _safe_get, human_click as _human_click, human_type_text as _human_type_text
 from core.auth.challenge import MfaSecretMissingError, PasswordRejectedError
+from core.codex.workspace_policy import (
+    CodexWorkspaceError,
+    confirm_workspace_candidate,
+    current_workspace_target,
+    workspace_scoped,
+)
 
 _base_logger = logging.getLogger('core.roxy_codex_oauth')
 _CODEX_BROWSER_KIND: ContextVar[str] = ContextVar("codex_browser_kind", default="Roxy")
@@ -2987,7 +2993,13 @@ def _do_phone_verification_if_present(driver, *, phone_enabled: bool | None = No
             pass
 
 
-def _finish_consent_workspace(driver, email: str = "", *, phone_enabled: bool | None = None) -> str:
+def _finish_consent_workspace(
+    driver,
+    email: str = "",
+    *,
+    phone_enabled: bool | None = None,
+    workspace_target: dict | None = None,
+) -> str:
     """点击 Codex consent/workspace 页面里的继续/允许按钮，直到 callback。
 
     手机验证页可能在最初 8 秒探测窗口之后才出现。Callback 循环必须持续识别
@@ -2995,7 +3007,13 @@ def _finish_consent_workspace(driver, email: str = "", *, phone_enabled: bool | 
     """
     from core.kernels.browser.roxy.codex_oauth import _finish_consent_workspace as execute
 
-    return execute(_browser_execution_context(), driver, email, phone_enabled=phone_enabled)
+    return execute(
+        _browser_execution_context(),
+        driver,
+        email,
+        phone_enabled=phone_enabled,
+        workspace_target=workspace_target,
+    )
 
 
 
@@ -3054,6 +3072,7 @@ def _run_roxy_codex_oauth_once(
     allow_password_reset: bool = False,
     on_password_reset_submitted=None,
     phone_enabled: bool | None = None,
+    workspace_target: dict | None = None,
 ) -> dict:
     """指纹浏览器 Codex OAuth 入口。
 
@@ -3113,6 +3132,7 @@ def _run_roxy_codex_oauth_once(
     owns_driver = not reuse_existing_profile
     data_saver = None
     asset_cache = None
+    callback_submitted = False
     try:
         auth_source = proto._codex_auth_url_source()
         code_verifier = None
@@ -3199,13 +3219,19 @@ def _run_roxy_codex_oauth_once(
         _do_phone_verification_if_present(driver, phone_enabled=phone_enabled)
         report_stage("phone_check", "手机验证已完成或无需验证", state="success")
         logger.info("[Codex][Browser] 手机验证处理完成/无需处理，等待授权确认和 callback")
-        callback_url = _finish_consent_workspace(driver, email=email, phone_enabled=phone_enabled)
+        callback_url = _finish_consent_workspace(
+            driver,
+            email=email,
+            phone_enabled=phone_enabled,
+            workspace_target=workspace_target,
+        )
         report_stage("callback", "已捕获 OAuth callback", state="success")
         code = proto._extract_code(callback_url, state)
         logger.info("[Codex][Browser] 已捕获 OAuth callback code")
 
         if auth_source == "cpa":
             submit_payload = proto._submit_cpa_callback(callback_url)
+            callback_submitted = True
             return proto._remote_callback_result(
                 source="cpa", email=email, callback_url=callback_url,
                 auth_url=auth_url, state=state, submit_payload=submit_payload,
@@ -3219,6 +3245,7 @@ def _run_roxy_codex_oauth_once(
                 session_id=(sub2_auth or {}).get("session_id", ""),
                 redirect_uri=(proto.parse_qs(proto.urlparse(auth_url or "").query).get("redirect_uri") or [""])[0],
             )
+            callback_submitted = True
             return proto._remote_callback_result(
                 source="sub2", email=email, callback_url=callback_url,
                 auth_url=auth_url, state=state, submit_payload=submit_payload,
@@ -3232,7 +3259,9 @@ def _run_roxy_codex_oauth_once(
         id_claims = proto._parse_id_token(token_resp.get("id_token", ""))
         effective_email = id_claims.get("email") or email
         storage = proto.build_codex_storage(token_resp, id_claims)
-        path = proto.save_codex_credential(storage, effective_email, id_claims.get("plan_type", ""))
+        path = proto.save_codex_credential(
+            storage, effective_email, id_claims.get("plan_type", ""), expected_email=email,
+        )
         report_stage("credential_persist", "Codex 凭证已写入数据库", state="success")
         return proto._codex_result(
             status="success",
@@ -3257,6 +3286,19 @@ def _run_roxy_codex_oauth_once(
     except proto.CodexPhoneVerificationDisabled as exc:
         logger.warning("[Codex][Browser] %s", exc)
         return proto._phone_verification_disabled_result(email, exc)
+    except CodexWorkspaceError as exc:
+        logger.warning("[Codex][Browser] workspace 选择失败：%s=%s", exc.code, exc)
+        result = proto._codex_result(
+            status="failed",
+            email=email,
+            message=f"{exc.code}: {exc}",
+            callback_submitted=callback_submitted,
+            credential_confirmed=False,
+        )
+        result["cause_code"] = exc.code
+        result["error_category"] = "auth"
+        result["error_code"] = exc.code
+        return result
     except Exception as exc:
         logger.warning("[Codex][Browser] 授权失败：%s", type(exc).__name__)
         code = getattr(exc, "code", "")
@@ -3265,10 +3307,22 @@ def _run_roxy_codex_oauth_once(
             "profile_completion_required": "密码步骤已推进，服务端要求补全账号资料",
         }
         if isinstance(code, str) and code in known_failure_messages:
-            result = proto._codex_result(status="failed", email=email, message=f"{code}: {known_failure_messages[code]}")
+            result = proto._codex_result(
+                status="failed",
+                email=email,
+                message=f"{code}: {known_failure_messages[code]}",
+                callback_submitted=callback_submitted,
+                credential_confirmed=False,
+            )
             result["error_code"] = code
             return result
-        return proto._codex_result(status="failed", email=email, message=f"{type(exc).__name__}: 浏览器授权流程未完成")
+        return proto._codex_result(
+            status="failed",
+            email=email,
+            message=f"{type(exc).__name__}: 浏览器授权流程未完成",
+            callback_submitted=callback_submitted,
+            credential_confirmed=False,
+        )
     finally:
         from core.browser import asset_policy as browser_asset_policy, traffic as browser_traffic
 
@@ -3451,6 +3505,7 @@ def run_roxy_chatgpt_account_action(
 
 
 @serialize_email_auth
+@workspace_scoped
 def run_roxy_codex_oauth(
     email: str,
     otp_provider=None,
@@ -3465,10 +3520,16 @@ def run_roxy_codex_oauth(
     allow_password_reset: bool = False,
     on_password_reset_submitted=None,
     phone_enabled: bool | None = None,
+    workspace_target: dict | None = None,
 ) -> dict:
     """指纹浏览器 Codex OAuth 入口；可恢复错误时重新开启一轮授权。"""
     from core.codex import oauth as proto
 
+    effective_workspace_target = (
+        workspace_target
+        if workspace_target is not None
+        else current_workspace_target()
+    )
     max_rounds = 2
     last_result = None
     for round_no in range(1, max_rounds + 1):
@@ -3492,13 +3553,25 @@ def run_roxy_codex_oauth(
             allow_password_reset=allow_password_reset,
             on_password_reset_submitted=on_password_reset_submitted,
             phone_enabled=phone_enabled,
+            workspace_target=effective_workspace_target,
         )
         last_result = result
         if result.get("ok"):
             return result
         msg = result.get("message") or result.get("error") or ""
         retry_whatsapp = (not reuse_existing_profile) and "whatsapp" in str(msg).lower()
-        if not (proto._is_cpa_callback_reauth_error(msg) or retry_whatsapp):
+        retry_workspace = (
+            workspace_target is not None
+            and not reuse_existing_profile
+            and not result.get("callback_submitted")
+            and result.get("error_category") == "auth"
+            and result.get("cause_code") in {
+                "codex_workspace_missing",
+                "codex_workspace_ambiguous",
+                "codex_workspace_unconfirmed",
+            }
+        )
+        if not (proto._is_cpa_callback_reauth_error(msg) or retry_whatsapp or retry_workspace):
             return result
     if last_result:
         last_result = dict(last_result)
@@ -3546,6 +3619,7 @@ def _browser_execution_context():
         click_any=_click_any,
         click_consent_retry_button=_click_consent_retry_button,
         click_if_present=_click_if_present,
+        confirm_workspace_candidate=confirm_workspace_candidate,
         click_passwordless_signup_if_present=_click_passwordless_signup_if_present,
         current_execution_context=current_execution_context,
         detect_account_unusable_login_state=_detect_account_unusable_login_state,
@@ -3595,4 +3669,5 @@ def _browser_execution_context():
         type_otp=_type_otp,
         uses_roxy_saved_password_entry=_uses_roxy_saved_password_entry,
         wait_for_callback=_wait_for_callback,
+        workspace_error=CodexWorkspaceError,
     )

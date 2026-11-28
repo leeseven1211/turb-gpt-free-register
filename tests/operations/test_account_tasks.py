@@ -421,6 +421,71 @@ class AccountStatusTests(PostgresTestCase):
 
 
 class CodexRetryTaskTests(unittest.TestCase):
+    def test_inline_workspace_conflict_finishes_task_with_specific_cause(self):
+        from core.codex.workspace_policy import CodexWorkspaceError
+
+        parent = Mock(
+            task_type="codex_retry",
+            claimed_run={"account_id": 9, "email_snapshot": "a@example.com"},
+        )
+        with (
+            patch("core.operations.concurrency.current_execution", return_value=parent),
+            patch("core.operations.concurrency.validate_execution", return_value=True),
+            patch.object(codex_retry_service.db, "get_account_by_email", return_value={"id": 9}),
+            patch.object(codex_retry_service.db, "update_account_codex_status"),
+            patch.object(codex_retry_service.account_task_store, "start_task"),
+            patch.object(codex_retry_service.account_task_store, "finish_task") as finish,
+            patch("core.codex.workspace_target.resolve_workspace_target", side_effect=CodexWorkspaceError(
+                "codex_workspace_ambiguous", "账号存在多个已确认 Team 归属",
+            )),
+            patch("core.codex.oauth.run_codex_oauth") as oauth,
+        ):
+            result = codex_retry_service.run_worker("a@example.com", task_id=101)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["cause_code"], "codex_workspace_ambiguous")
+        self.assertEqual(finish.call_args.args[0], 101)
+        self.assertEqual(finish.call_args.kwargs["status"], "failed")
+        self.assertEqual(
+            finish.call_args.kwargs["result_summary"]["cause_code"],
+            "codex_workspace_ambiguous",
+        )
+        oauth.assert_not_called()
+
+    def test_worker_preserves_workspace_failure_cause_and_target(self):
+        target = {"kind": "team", "workspace_id": "target-workspace", "team_id": "1", "name": "测试团队"}
+        failure = {
+            "ok": False, "status": "failed", "message": "凭证工作区不符",
+            "cause_code": "codex_workspace_mismatch", "error_category": "auth",
+            "callback_url": "sensitive", "access_token": "synthetic-private-token",
+        }
+        with (
+            tempfile.TemporaryDirectory() as tempdir,
+            patch.object(codex_retry_service.db, "get_account_by_email", return_value={"id": 9, "email": "a@example.com"}),
+            patch.object(codex_retry_service.db, "update_account_codex_status"),
+            patch.object(codex_retry_service.account_task_store, "create_task", return_value=101),
+            patch.object(codex_retry_service.account_task_store, "start_task"),
+            patch.object(codex_retry_service.account_task_store, "get_task", return_value={}),
+            patch.object(codex_retry_service.account_task_store, "append_event"),
+            patch.object(codex_retry_service.account_task_store, "finish_task") as finish,
+            patch("config.reload_all"),
+            patch("config.codex.CODEX_OAUTH_DRIVER", "protocol"),
+            patch("core.proxy.account_routes.acquire_account_proxy", return_value=Mock(
+                proxy_url="", provider="test", region="", mode="direct",
+                public_dict=lambda: {"network_route": "test", "proxy_used": False},
+            )),
+            patch("core.codex.oauth.run_codex_oauth", return_value=failure),
+        ):
+            result = codex_retry_service._run_worker_legacy(
+                "a@example.com", target_log_path=Path(tempdir) / "codex.log", workspace_target=target,
+            )
+        self.assertFalse(result["ok"])
+        summary = finish.call_args.kwargs["result_summary"]
+        self.assertEqual(summary["cause_code"], "codex_workspace_mismatch")
+        self.assertEqual(summary["workspace_target"], target)
+        self.assertNotIn("callback_url", summary)
+        self.assertNotIn("access_token", summary)
+
     def test_worker_records_sanitized_task_instance(self):
         with (
             tempfile.TemporaryDirectory() as tempdir,

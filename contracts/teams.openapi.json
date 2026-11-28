@@ -1726,6 +1726,85 @@
           "description": "必须为 JSON 对象，只接受本文列出的字段。也可仅通过请求头提供幂等键。"
         }
       }
+    },
+    "/api/teams/{team_id}/invitations/external": {
+      "post": {
+        "operationId": "inviteExternalTeamAccount",
+        "summary": "邀请外部邮箱加入工作区",
+        "tags": [
+          "Team 管理"
+        ],
+        "responses": {
+          "202": {
+            "description": "已持久受理。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinRequestDTOResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error410"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "持久受理一位非本系统管理账号的邮箱，复用普通成员邀请与任务恢复机制。只由母号发送邀请，对方自行接受，不创建本地注册账号、不执行朋友认证或自动接受。202仅表示已排队；邀请确认后显示pending，后续同步到同工作区成员才显示joined。相同邮箱按规范化目标复用；邮箱已由本系统管理返回409 account_managed。缺上限返回409 team_limit_required；未知容量或席位不足可排队等待。",
+        "x-reject-unknown-query-parameters": true,
+        "x-idempotency": {
+          "required-one-of": [
+            "header:Idempotency-Key",
+            "body:idempotency_key"
+          ],
+          "normalization": "trim",
+          "equal-when-both-present": true,
+          "normalized-min-length": 16,
+          "normalized-max-length": 128,
+          "namespace": "teams",
+          "receipt-before-current-validation": true,
+          "description": "同键同路径同规范化请求复用原持久状态码与回执；同键变更路径、Team、操作、目标或执行选项返回 409 idempotency_conflict。先查原回执，再查名单到期、版本、当前权限。网络重发保留原键，新的人工作业使用新键；同目标未终态执行仍复用。"
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/team_id"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalInvitationRequest"
+              }
+            }
+          },
+          "description": "必须为 JSON 对象，只接受本文列出的字段。也可仅通过请求头提供幂等键。"
+        }
+      }
     }
   },
   "components": {
@@ -2764,6 +2843,10 @@
           },
           "actions": {
             "$ref": "#/components/schemas/InvitationActions"
+          },
+          "invite_only": {
+            "type": "boolean",
+            "description": "仅发送邀请模式；继续、重跑与恢复均不得自动认证或接受邀请，实际加入由同步确认。"
           }
         },
         "required": [
@@ -2988,6 +3071,9 @@
             "$ref": "#/components/schemas/AllowedAction"
           },
           "join": {
+            "$ref": "#/components/schemas/AllowedAction"
+          },
+          "invite_external": {
             "$ref": "#/components/schemas/AllowedAction"
           }
         },
@@ -4897,7 +4983,8 @@
           "idempotency_key_required",
           "idempotency_key_invalid",
           "idempotency_key_mismatch",
-          "team_store_unavailable"
+          "team_store_unavailable",
+          "account_managed"
         ]
       },
       "ApiError": {
@@ -5229,7 +5316,8 @@
               "selection_operation_mismatch",
               "selection_team_mismatch",
               "selection_consumed",
-              "team_limit_required"
+              "team_limit_required",
+              "account_managed"
             ]
           },
           "message": {
@@ -5837,6 +5925,25 @@
           "ok",
           "request_id",
           "data"
+        ]
+      },
+      "ExternalInvitationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "minLength": 3,
+            "maxLength": 254,
+            "description": "一位朋友的邮箱；去除首尾空白并转小写，仅发送普通成员邀请，不获取朋友登录材料。"
+          },
+          "idempotency_key": {
+            "$ref": "#/components/schemas/IdempotencyKey"
+          }
+        },
+        "required": [
+          "email"
         ]
       }
     }

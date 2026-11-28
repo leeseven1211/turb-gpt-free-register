@@ -215,7 +215,7 @@ class PasswordResetDeviceIdentityTests(TestCase):
         self.assertIsNone(preflight.call_args.kwargs["identity"])
 
     def test_refresh_reselects_complete_cached_identity_with_its_tls(self):
-        refreshed = self._device("refreshed-device", impersonate="chrome149")
+        refreshed = self._device("refreshed-device", impersonate="chrome146")
         preflight = self._run_reset(
             remembered=self._device("old-device", impersonate="chrome146"), cached={},
             refreshed_remembered={"device_id": "partial-device"}, refreshed_context=refreshed,
@@ -223,7 +223,36 @@ class PasswordResetDeviceIdentityTests(TestCase):
         identity = preflight.call_args.kwargs["identity"]
         self.assertEqual("refreshed-device", identity["device_id"])
         self.assertEqual(refreshed["browser_profile"], identity["browser_profile"])
-        self.assertEqual({"impersonate": "chrome149"}, identity["chrome_identity"])
+        self.assertEqual({"impersonate": "chrome146"}, identity["chrome_identity"])
+
+    def test_unsupported_tls_falls_back_to_supported_cached_identity(self):
+        remembered = self._device("remembered-device", impersonate="chrome149")
+        cached = self._device("cached-device", impersonate="chrome146")
+        preflight = self._run_reset(remembered=remembered, cached=cached)
+        identity = preflight.call_args.kwargs["identity"]
+        self.assertEqual("cached-device", identity["device_id"])
+        self.assertEqual({"impersonate": "chrome146"}, identity["chrome_identity"])
+
+    def test_unsupported_tls_without_alternative_uses_plain_authentication(self):
+        for impersonate in ("chrome149", "chrome152"):
+            with self.subTest(impersonate=impersonate):
+                preflight = self._run_reset(
+                    remembered=self._device("remembered-device", impersonate=impersonate),
+                    cached={},
+                )
+                self.assertIsNone(preflight.call_args.kwargs["identity"])
+
+    def test_protocol_impersonate_support_is_probed_without_rewriting(self):
+        self.assertTrue(reset._protocol_impersonate_supported("chrome146"))
+        self.assertFalse(reset._protocol_impersonate_supported("chrome149"))
+        self.assertFalse(reset._protocol_impersonate_supported("chrome152"))
+
+    def test_refresh_with_unsupported_tls_without_stored_device_uses_plain_authentication(self):
+        preflight = self._run_reset(
+            remembered={}, cached={}, refreshed_remembered={},
+            refreshed_context=self._device("refreshed-device", impersonate="chrome149"),
+        )
+        self.assertIsNone(preflight.call_args.kwargs["identity"])
 
     def test_refresh_keeps_complete_device_priority_and_profile_tls_priority(self):
         remembered = self._device("remembered-device", impersonate="chrome146")

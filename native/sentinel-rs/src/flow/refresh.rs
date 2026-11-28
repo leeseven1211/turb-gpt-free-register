@@ -179,6 +179,13 @@ fn err(code: &str, category: &str) -> RefreshError {
     RefreshError::new(code, category)
 }
 
+fn request_error(code: &str, error: anyhow::Error) -> RefreshError {
+    if http::is_device_id_changed(&error) {
+        return err("strict_replay_device_id_changed", "response").no_roxy();
+    }
+    err(code, "network").retryable(true).detail(error.to_string())
+}
+
 // ─────────────────────────── 入口 ───────────────────────────
 
 /// 执行一次刷新。`sentinel` 与注册共用，flow 名用 `password_verify`。
@@ -203,7 +210,7 @@ pub async fn refresh_once_prepared(
     let ua = &prepared.user_agent;
     let lang = &prepared.accept_language;
     let fp = &prepared.fingerprint;
-    let client = prepared.build_client(cfg.proxy.as_deref())?;
+    let mut client = prepared.build_client(cfg.proxy.as_deref())?;
 
     // 1) 注入会话 Cookie（过期/异域的直接丢弃）。
     let now = now_ts();
@@ -228,6 +235,7 @@ pub async fn refresh_once_prepared(
         for domain in [".chatgpt.com", ".auth.openai.com"] {
             client.add_cookie("oai-did", &device_id, domain, "/", true)?;
         }
+        client.pin_device_id(&device_id);
     }
     let builder = AuthRequestBuilder::new(&ua, &lang, &device_id).with_fingerprint(&fp);
     let capture = crate::device::DeviceCapture::new(
@@ -252,6 +260,7 @@ pub async fn refresh_once_prepared(
             Err(error) => {
                 if error.code == "cached_session_network_failed"
                     || error.code == "cached_session_http_failed"
+                    || error.code == "strict_replay_device_id_changed"
                 {
                     return Err(error.into());
                 }
@@ -266,13 +275,9 @@ pub async fn refresh_once_prepared(
     let probe = if prepared.legacy_refresh_policy { probe } else { probe.with_fingerprint(fp) };
     let warm = super::authorize::warmup(&client, &probe)
         .await
-        .map_err(|error| {
-            err("network_preflight_failed", "network")
-                .retryable(true)
-                .detail(error.to_string())
-        })?;
+        .map_err(|error| request_error("network_preflight_failed", error))?;
     if prepared.strict_replay && device_id != warm.device_id {
-        bail!("strict_replay_device_id_changed");
+        return Err(err("strict_replay_device_id_changed", "response").no_roxy().into());
     }
     if !prepared.strict_replay && (device_id.is_empty() || device_id != warm.device_id) {
         device_id = warm.device_id.clone();
@@ -287,18 +292,10 @@ pub async fn refresh_once_prepared(
         &device_id,
     )
     .await
-    .map_err(|error| {
-        err("network_preflight_failed", "network")
-            .retryable(true)
-            .detail(error.to_string())
-    })?;
+    .map_err(|error| request_error("network_preflight_failed", error))?;
     let init = super::authorize::auth_oauth_init(&client, &builder, &auth_url, &device_id)
         .await
-        .map_err(|error| {
-            err("network_preflight_failed", "network")
-                .retryable(true)
-                .detail(error.to_string())
-        })?;
+        .map_err(|error| request_error("network_preflight_failed", error))?;
 
     let (info, methods) = authenticate(
         &client,
@@ -427,7 +424,11 @@ async fn authenticate(
             }
             "email_otp" => {
                 crate::protocol::progress("email_otp", "running", None);
-                let _ = client.execute(&builder.otp_send()).await;
+                if let Err(error) = client.execute(&builder.otp_send()).await {
+                    if http::is_device_id_changed(&error) {
+                        return Err(request_error("email_otp_failed", error));
+                    }
+                }
                 let attempts = 1 + crate::protocol::otp_resend_count();
                 let wait_secs = crate::protocol::otp_max_wait_seconds();
                 let mut received = None;
@@ -452,7 +453,11 @@ async fn authenticate(
                                     "running",
                                     Some("等待超时，正在重发验证码"),
                                 );
-                                let _ = client.execute(&builder.otp_send()).await;
+                                if let Err(error) = client.execute(&builder.otp_send()).await {
+                                    if http::is_device_id_changed(&error) {
+                                        return Err(request_error("email_otp_failed", error));
+                                    }
+                                }
                             }
                         }
                     }
@@ -560,11 +565,8 @@ async fn post_json(
     spec: &RequestSpec,
     operation: &str,
 ) -> Result<Value, RefreshError> {
-    let response = client.execute(spec).await.map_err(|error| {
-        err(&format!("{operation}_failed"), "network")
-            .retryable(true)
-            .detail(error.to_string())
-    })?;
+    let response = client.execute(spec).await
+        .map_err(|error| request_error(&format!("{operation}_failed"), error))?;
     if !(200..300).contains(&response.status) {
         // 密码被明确拒绝/要求改密：这是账号凭据决定，不是网络故障，也不该自动回落浏览器。
         let parsed: Option<Value> = serde_json::from_str(&response.body).ok();
@@ -613,11 +615,8 @@ async fn follow(
     let mut referer = referer.to_string();
     for _ in 0..MAX_REDIRECTS {
         let spec = builder.navigation_from(&current, &referer);
-        let response = client.execute(&spec).await.map_err(|error| {
-            err("auth_navigation_failed", "network")
-                .retryable(true)
-                .detail(error.to_string())
-        })?;
+        let response = client.execute(&spec).await
+            .map_err(|error| request_error("auth_navigation_failed", error))?;
         if matches!(response.status, 301 | 302 | 303 | 307 | 308) {
             let location = response
                 .header("location")
@@ -649,14 +648,9 @@ async fn read_session(
     let response = client
         .execute(&builder.chat_session_nextauth())
         .await
-        .map_err(|error| {
-            err(
-                if cached { "cached_session_network_failed" } else { "session_fetch_failed" },
-                "network",
-            )
-            .retryable(true)
-            .detail(error.to_string())
-        })?;
+        .map_err(|error| request_error(
+            if cached { "cached_session_network_failed" } else { "session_fetch_failed" }, error,
+        ))?;
     if cached && response.status == 401 {
         return Ok(None);
     }
@@ -1048,6 +1042,42 @@ mod tests {
     fn b64(value: &Value) -> String {
         base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(serde_json::to_vec(value).unwrap())
+    }
+
+    #[test]
+    fn strict_device_failure_keeps_non_retryable_response_classification() {
+        let source = anyhow::Error::new(http::StrictDeviceIdChanged)
+            .context("fixture navigation");
+        let error = request_error("network_preflight_failed", source);
+        assert_eq!(error.code, "strict_replay_device_id_changed");
+        assert_eq!(error.category, "response");
+        assert!(!error.retryable);
+        assert!(!error.roxy_fallback_allowed);
+        assert!(error.detail.is_empty());
+        let ordinary = request_error("network_preflight_failed", anyhow::anyhow!("fixture network"));
+        assert_eq!(ordinary.code, "network_preflight_failed");
+        assert_eq!(ordinary.category, "network");
+        assert!(ordinary.retryable);
+        assert!(ordinary.roxy_fallback_allowed);
+    }
+
+    #[tokio::test]
+    async fn strict_device_failure_stops_before_warmup_retry_or_otp_wait() {
+        let mut client = http::Client::build("fixture-UA", None, http::RetryPolicy::default()).unwrap();
+        client.pin_device_id("saved-device");
+        let builder = AuthRequestBuilder::new("fixture-UA", "en-US", "saved-device");
+        let failure = super::super::authorize::warmup(&client, &builder).await.unwrap_err();
+        assert!(http::is_device_id_changed(&failure));
+        let config = RefreshConfig {
+            email: "fixture@example.test".into(), strict_replay: true, ..Default::default()
+        };
+        let sentinel = super::super::MissingSentinelSource;
+        let failure = authenticate(
+            &client, &builder, "https://auth.openai.com/email-verification",
+            &config.email, &config, &sentinel, "saved-device",
+        ).await.unwrap_err();
+        assert_eq!(failure.code, "strict_replay_device_id_changed");
+        assert!(!failure.retryable);
     }
 
     #[test]

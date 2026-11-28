@@ -96,6 +96,9 @@ pub async fn warmup(http: &http::Client, builder: &AuthRequestBuilder) -> Result
                 }
             }
             Err(err) => {
+                if http::is_device_id_changed(&err) {
+                    return Err(err);
+                }
                 last_error = format!("{err:#}");
                 warn!("[warmup] 第 {attempt}/{WARMUP_ATTEMPTS} 次请求失败: {last_error}");
             }

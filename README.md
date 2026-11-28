@@ -766,6 +766,8 @@ Team 管理引用已有账号，通过 `/api/teams` 提供绑定探测、工作�
 
 批量名单通过既有 selection API 的 `team_join/v1` 和 `parameters.team_id` 固定；通用批量创建目录继续只列原六类操作，Team 专用元数据位于 `selection_operations`，执行提交走 `/api/teams/{team_id}/join`。所有新 Team 写入使用统一幂等键命名空间，读接口与 `join-preview` 不登录、不请求远端、不写入占位。
 
+Team 详情的“邀请外部账号”可以填写未由本系统管理的朋友邮箱。`POST /api/teams/{team_id}/invitations/external` 接收单个 `email` 和统一幂等键，返回原有固定请求回执；HTTP 202 仅表示已排队。后台只由母号发送普通成员邀请，对方自行接受，不创建本地注册账号。邀请与成员列表将未关联账号显示为“外部账号／非本系统管理”。邀请确认后显示“等待对方接受”，后续同步确认同一工作区成员后才显示“已加入”。外部邀请计入席位；重跑和重启恢复保持仅邀请模式。已在本地管理的邮箱返回 `account_managed`，通过原“加入账号”入口操作。
+
 本轮验证范围、真实单账号验收及未达的预检性能目标见[后端验收记录](docs/superpowers/reviews/2026-11-27-team-backend-acceptance.md)。真实接受 POST 尚未验收，后端与页面均未在本轮部署。
 
 ### 4. 配置 Codex OAuth
@@ -1375,6 +1377,8 @@ WebUI 账号页可单个或批量补跑 Codex；注册任务在账号已创建�
 
 Protocol Codex 授权沿服务端返回的后续地址跳转，不再按域名白名单阻断；相对地址按当前响应地址解析。回调仍须包含有效的 `code` 和匹配本轮的 `state`。工作区响应与后续跳转日志记录状态、目标域名、端口、路径类别和查询字段名，不记录查询值。
 
+账号单个、批量和重跑 Codex 授权时，在执行开始后读取已确认的 Team 成员关系：已加入 Team 的账号选择对应团队工作区，未加入的账号选择个人工作区，不依据 Free/Team 套餐标签或工作区列表顺序。Roxy 与协议使用相同目标；任务预检和结果保存目标工作区信息。目标缺失、不唯一、凭证归属不符或无法核验时分别分类，保留已有凭证并允许后续重跑。注册流程内嵌的 Codex 调用未指定目标时继续沿用原有行为。
+
 CLI 单独补跑：
 
 ```bash
@@ -1528,9 +1532,9 @@ WebUI 配置页保存后会调用热加载；Roxy、Codex、邮箱、代理、�
 关闭/删除 Roxy Profile
 ```
 
-Codex Protocol 登录后若进入 `/sign-in-with-chatgpt/codex/consent`，仅在受信任页面返回 HTTP 200、
-未返回 JSON 后续状态且当前 Cookie / Auth 元数据确认唯一一致的工作区时，继续提交工作区选择并校验
-callback 的 `state`。工作区缺失或冲突时仍需浏览器驱动；任务详情会显示
+Codex Protocol 登录后若进入 `/sign-in-with-chatgpt/codex/consent`，仅在页面返回 HTTP 200、
+且当前 Cookie / Auth 元数据能确认本次目标工作区时，继续提交工作区选择并校验 callback 的 `state`。
+未指定目标的旧调用还要求页面未返回 JSON 后续状态，且工作区唯一一致；账号任务按明确目标匹配，不能自动改选个人空间。即使服务端直接返回 callback，也会在保存凭证前核对其工作区归属。旧调用工作区缺失或冲突时仍需浏览器驱动；任务详情会显示
 `OA-CODEX-CONSENT-001` 和具体原因，同时保留远端结果核验状态。
 
 ### Codex Roxy 授权流程

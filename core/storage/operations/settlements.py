@@ -27,6 +27,22 @@ _CLEANUP_KINDS = frozenset({
 })
 _CLEANUP_SCAN_CURSORS: dict[str,int] = {}
 _CLEANUP_SCAN_LOCK = threading.Lock()
+_CONFIRMED_RESOURCE_RELEASE_SQL = """(
+    state = 'released' OR (
+        resource_type = 'sms_activation' AND provider = 'grizzly'
+        AND state = 'completed' AND released_at IS NOT NULL
+    )
+)"""
+
+
+def _resource_release_confirmed(resource: Mapping) -> bool:
+    # Grizzly 完成激活后保留 completed；不能据此放行取消中或其他供应商的资源。
+    return resource.get('state') == 'released' or (
+        resource.get('resource_type') == 'sms_activation'
+        and resource.get('provider') == 'grizzly'
+        and resource.get('state') == 'completed'
+        and resource.get('released_at') is not None
+    )
 
 
 def _protocol():
@@ -532,7 +548,7 @@ def submit_intent(intent, *, domain, deadline=None):
                         'child_result': actual.get('result_summary') or {},
                     }, True))
                 cur.execute(f'''SELECT id,resource_uuid,external_id,detail FROM {_common._table('operation_resources')}
-                    WHERE run_id=%s AND state <> 'released' ''',(int(origin['run_id']),))
+                    WHERE run_id=%s AND NOT {_CONFIRMED_RESOURCE_RELEASE_SQL}''',(int(origin['run_id']),))
                 for resource in cur.fetchall():
                     detail=_common._decode(resource.get('detail')) or {}
                     resource_payload={'resource_id':int(resource['id']),'resource_uuid':str(resource['resource_uuid']),
@@ -880,7 +896,7 @@ def cleanup_blocks_permit(permit_id, execution_id, *, domain, conn=None, deadlin
             if cur.fetchone() is not None:
                 return True
             cur.execute(f'''SELECT 1 FROM {_common._table('operation_resources')}
-                WHERE run_id=%s AND state <> 'released' LIMIT 1''',(int(receipt['run_id']),))
+                WHERE run_id=%s AND NOT {_CONFIRMED_RESOURCE_RELEASE_SQL} LIMIT 1''',(int(receipt['run_id']),))
             return cur.fetchone() is not None
 
 
@@ -1213,7 +1229,7 @@ def _execute_cleanup(job, *, domain, deadline=None):
                     (int(payload['resource_id']), int(job['run_id']), str(payload['resource_uuid'])))
                 resource = cur.fetchone()
                 _resource_release_identity(resource,payload)
-        if resource.get('state')!='released':
+        if not _resource_release_confirmed(resource):
             if not isinstance(payload.get('proxy_pool_child'),Mapping):
                 raise ValueError('physical_resource_release_unproved')
             _reconcile_resource_release(job,payload,domain=domain,deadline=deadline)

@@ -104,6 +104,7 @@ function createStubTeamsApi(overrides: Partial<TeamsApi> = {}): TeamsApi {
     resolveCandidates: vi.fn<TeamsApi['resolveCandidates']>(),
     previewJoin: vi.fn<TeamsApi['previewJoin']>(),
     submitJoin: vi.fn<TeamsApi['submitJoin']>(),
+    inviteExternal: vi.fn<TeamsApi['inviteExternal']>(),
     getJoinRequest: vi.fn<TeamsApi['getJoinRequest']>(),
     continueInvitation: vi.fn<TeamsApi['continueInvitation']>(),
     retryInvitation: vi.fn<TeamsApi['retryInvitation']>(),

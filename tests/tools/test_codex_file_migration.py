@@ -136,6 +136,69 @@ class CodexFileMigrationTests(PostgresTestCase):
         self.assertEqual(1, record_store.count_rows(record_store.CODEX_CREDENTIALS))
         self.assertEqual(before, record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", filename))
 
+    def test_new_team_members_in_same_workspace_are_distinct_imports(self):
+        for member in ("first", "second"):
+            email = f"{member}@example.test"
+            self.write(f"codex-{email}-team.json", {
+                **self.credential(email), "account_id": "shared-team",
+            })
+
+        result = migration.migrate(self.root, apply=True)
+
+        self.assertEqual({}, result["errors"])
+        self.assertEqual(2, result["inserted_credentials"])
+        self.assertEqual(2, record_store.count_rows(record_store.CODEX_CREDENTIALS))
+
+    def test_existing_team_member_does_not_hide_another_member_during_migration(self):
+        filename = "codex-First@example.test-team.json"
+        db.save_codex_credential_record(filename, {
+            **self.credential("First@example.test"), "account_id": "shared-team",
+        })
+        self.write("codex-first@example.test-team.json", {
+            **self.credential(" first@example.test "), "account_id": "shared-team",
+        })
+        self.write("codex-second@example.test-team.json", {
+            **self.credential("second@example.test"), "account_id": "shared-team",
+        })
+        before = record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", filename)
+
+        preview = migration.migrate(self.root)
+        result = migration.migrate(self.root, apply=True)
+
+        self.assertEqual(1, preview["existing_identity_credentials"])
+        self.assertEqual(1, preview["missing_credentials"])
+        self.assertEqual(1, result["inserted_credentials"])
+        self.assertEqual(2, record_store.count_rows(record_store.CODEX_CREDENTIALS))
+        self.assertEqual(before, record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", filename))
+
+    def test_apply_rechecks_same_team_member_identity_after_concurrent_save(self):
+        filename = "codex-Member@example.test-team.json"
+        content = {
+            **self.credential("Member@example.test"), "account_id": "shared-team",
+            "access_token": "current-access",
+        }
+        self.write("codex-member@example.test-team.json", {
+            **self.credential(" member@example.test "), "account_id": "shared-team",
+        })
+        original_transaction = record_store.transaction
+        injected = False
+
+        def save_before_transaction():
+            nonlocal injected
+            if not injected:
+                injected = True
+                db.save_codex_credential_record(filename, content)
+            return original_transaction()
+
+        with patch.object(record_store, "transaction", side_effect=save_before_transaction):
+            result = migration.migrate(self.root, apply=True)
+
+        self.assertEqual(0, result["inserted_credentials"])
+        self.assertEqual(1, result["existing_identity_credentials"])
+        self.assertEqual(1, record_store.count_rows(record_store.CODEX_CREDENTIALS))
+        row = record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", filename)
+        self.assertEqual("current-access", row["content"]["access_token"])
+
     def test_conflicting_new_filenames_for_same_identity_abort_all_imports(self):
         self.write("codex-old@example.test-free.json", {**self.credential("old@example.test"), "account_id": "acct-duplicate"})
         self.write("codex-new@example.test-plus.json", {**self.credential("new@example.test"), "account_id": "acct-duplicate"})

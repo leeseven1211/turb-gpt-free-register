@@ -149,6 +149,11 @@ def _is_confirmed_account_deactivation(result: Mapping[str, Any]) -> bool:
 def _safe_codex_failure_details(result: Mapping[str, Any]) -> dict[str, Any]:
     """只持久化已知原因和固定诊断值，不透传驱动返回的认证上下文。"""
     cause_code = result.get("cause_code")
+    if isinstance(cause_code, str) and cause_code in {
+        "codex_workspace_missing", "codex_workspace_ambiguous",
+        "codex_workspace_mismatch", "codex_workspace_unconfirmed",
+    }:
+        return {"cause_code": cause_code, "error_category": "auth"}
     if cause_code == "codex_phone_verification_failed":
         from core.codex.phone_errors import safe_phone_diagnostics
 
@@ -965,6 +970,7 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
     route_resource_id: int | None = None
     route_cleanup: _RouteCleanup | None = None
     result: dict = {"status": "failed", "ok": False, "message": "OAuth 未返回结果"}
+    workspace_target = None
     preflight_open = True
     network_open = False
     browser_open = False
@@ -1045,7 +1051,13 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
             if not isinstance(raw_data.get("config_snapshot"), dict):
                 # 存量任务没有冻结此开关，不能因升级后的全局设置新增远端写入。
                 snapshot["auto_upload_sub2api"] = False
-            report(stage="preflight", message="配置预检通过", state="success", detail={"config_snapshot": snapshot})
+            from core.codex.workspace_target import resolve_workspace_target
+
+            workspace_target = resolve_workspace_target(db.get_account(account_id) or {"id": account_id})
+            report(
+                stage="preflight", message="配置与授权工作区预检通过", state="success",
+                detail={"config_snapshot": snapshot, "workspace_target": workspace_target},
+            )
             preflight_open = False
             token.checkpoint()
 
@@ -1152,6 +1164,7 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
                     phone_enabled=snapshot.get("phone_enabled"),
                     allow_password_reset=allow_password_reset,
                     on_password_reset_submitted=(_checkpoint_password_reset if allow_password_reset else None),
+                    workspace_target=workspace_target,
                     **({"diagnostic_after_mfa": True} if diagnostic_mode else {}),
                 )
             except (OperationCancelled, task_gateway.OperationLeaseLost):
@@ -1252,6 +1265,7 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
                 "oauth_driver": driver,
                 "execution_id": execution_id,
                 "lease_owner": execution_id,
+                "workspace_target": workspace_target,
             }
             run_summary.update(_safe_codex_failure_details(result))
             if lease_guard is not None and lease_guard.lost:
@@ -1513,7 +1527,10 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
             "message": message,
             "execution_id": execution_id,
             "lease_owner": execution_id,
+            "workspace_target": workspace_target,
         }
+        failure_code = getattr(exc, "code", None)
+        final_summary.update(_safe_codex_failure_details({"cause_code": failure_code}))
         if final_status == "attention_required":
             final_summary.update({
                 "outcome": "request_unknown",

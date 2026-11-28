@@ -236,3 +236,78 @@ class TeamServiceShapeTests(PostgresTestCase):
                     self.assertEqual("none", item["execution_status"])
                     self.assertIsNone(item["task_id"])
                     self.assertIsNone(item["run_id"])
+
+    def test_external_invitation_is_durable_idempotent_and_does_not_create_account(self):
+        from core.storage import postgres
+        from core.teams import service
+        team = self.bind()["team"]
+        service.update_team(team["id"], {
+            "expected_revision": team["revision"], "planned_member_limit": 4,
+        }, "external-invite-plan-limit-0001")
+        path = f"/api/teams/{team['id']}/invitations/external"
+        payload = {"email": " Friend@Example.test "}
+        receipt = self.request_data("post", path, payload, status=202, key="external-invite-shapes-0001")
+        replay = self.request_data(
+            "post", path, {"email": "friend@example.test"}, status=202, key="external-invite-shapes-0001",
+        )
+        self.assertEqual(receipt, replay)
+        self.assertEqual(1, receipt["counts"]["unique_count"])
+        self.assertIsNotNone(receipt["task_id"])
+        items = self.request_data("get", receipt["items_url"])["items"]
+        self.assertEqual(1, len(items))
+        self.assertIsNone(items[0]["account_id"])
+        listed = self.request_data("get", f"/api/teams/{team['id']}/invitations")
+        self.assertEqual(1, listed["total"])
+        invitation = listed["items"][0]
+        self.assertIsNone(invitation["account"])
+        self.assertTrue(invitation["invite_only"])
+        self.assertEqual("friend@example.test", invitation["email_snapshot"])
+        with postgres.connect() as conn:
+            count = conn.execute(f"SELECT count(*) FROM {postgres.qualified('registered_accounts')}").fetchone()[0]
+        self.assertEqual(1, count)
+
+    def test_external_pending_waits_for_friend_and_failed_invite_can_retry(self):
+        from core.teams import service
+        team = self.bind()["team"]
+        self.snapshot(team["id"], members=[], invitations=[{
+            "remote_invitation_id": "external-pending", "email": "friend@example.test",
+        }], seats=3)
+        path = f"/api/teams/{team['id']}/invitations"
+        row = self.request_data("get", path)["items"][0]
+        self.assertTrue(row["invite_only"])
+        self.assertFalse(row["actions"]["continue"]["enabled"])
+        self.assertFalse(row["actions"]["retry"]["enabled"])
+        self.repository.update_invitation(team["id"], row["id"], changes={
+            "invitation_state": "unconfirmed", "execution_status": "failed", "active": False,
+            "reason_code": "team_invite_receipt_missing", "error_message": "合成测试的未知回执",
+        })
+        failed = self.request_data("get", path)["items"][0]
+        self.assertTrue(failed["actions"]["retry"]["enabled"])
+        receipt = self.request_data(
+            "post", f"{path}/{row['id']}/retry", {}, status=202, key="external-retry-shapes-0001",
+        )
+        self.assertEqual("retry", receipt["operation"])
+        self.assertIsNone(self.request_data("get", receipt["items_url"])["items"][0]["account_id"])
+
+    def test_external_invitation_of_managed_email_returns_clear_conflict(self):
+        from core.teams import service
+        team = self.bind()["team"]
+        service.update_team(team["id"], {
+            "expected_revision": team["revision"], "planned_member_limit": 4,
+        }, "external-invite-plan-limit-0002")
+        response = self.client.post(f"/api/teams/{team['id']}/invitations/external", json={
+            "email": " MANAGER@example.test ",
+        }, headers={"Idempotency-Key": "external-invite-managed-0001"})
+        self.assertEqual(409, response.status_code, response.get_json())
+        self.assertEqual("account_managed", response.get_json()["error"]["code"])
+        _assert_response_contract(response, "post", f"/api/teams/{team['id']}/invitations/external")
+
+    def test_external_invitation_without_limit_rolls_back_target_and_receipt(self):
+        team = self.bind()["team"]
+        response = self.client.post(f"/api/teams/{team['id']}/invitations/external", json={
+            "email": "friend@example.test",
+        }, headers={"Idempotency-Key": "external-invite-no-limit-0001"})
+        self.assertEqual(409, response.status_code, response.get_json())
+        self.assertEqual("team_limit_required", response.get_json()["error"]["code"])
+        _assert_response_contract(response, "post", f"/api/teams/{team['id']}/invitations/external")
+        self.assertEqual(0, self.repository.list_invitations(team["id"])["total"])

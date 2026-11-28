@@ -165,3 +165,73 @@ it('过期普通和静默请求的 finally 不得清除接替它们的新普通�
   expect(wrapper.get('.ui-refresh-button').attributes('disabled')).toBeUndefined();
   expect(wrapper.get('.ui-table-wrap').attributes('aria-busy')).toBe('false');
 });
+
+it('外部邀请标记非本系统管理并等待对方接受，不能继续自动加入',async()=>{
+  const api=apiForActions(),row=invitation('7');
+  row.account=null;
+  api.listInvitations.mockResolvedValue({
+    items:[row],total:1,page:1,page_size:20,revision:'invitations:external',
+  });
+  wrapper=mount(TeamInvitationsTab,{props:{api:api as unknown as TeamsApi,teamId:'7',visible:true,callbacks:host()}});
+  await flushPromises();
+  const target=wrapper.get('tbody tr');
+  expect(target.text()).toContain('外部账号');
+  expect(target.text()).toContain('非本系统管理');
+  expect(target.text()).toContain('等待对方接受');
+  expect(target.findAll('button').map(button=>button.text())).not.toContain('继续加入');
+  expect(wrapper.findAll('button').map(button=>button.text())).not.toContain('批量继续加入');
+});
+
+it('外部失败邀请只能重试发送，受理提示不宣称对方已经加入',async()=>{
+  const api=apiForActions(),callbacks=host(),row=invitation('7');
+  row.account=null;
+  row.latest_execution.status='failed';
+  row.latest_execution.error_info={code:'team_invite_rejected',message:'远端拒绝本次邀请',stage:'invite',retryable:true};
+  api.listInvitations.mockResolvedValue({
+    items:[row],total:1,page:1,page_size:20,revision:'invitations:external',
+  });
+  api.retryInvitation.mockResolvedValue(receipt('7','9101'));
+  wrapper=mount(TeamInvitationsTab,{props:{api:api as unknown as TeamsApi,teamId:'7',visible:true,callbacks}});
+  await flushPromises();
+  await wrapper.findAll('tbody button').find(button=>button.text()==='重试发送')!.trigger('click');
+  await flushPromises();
+  expect(api.retryInvitation).toHaveBeenCalledWith('7','8001');
+  expect(callbacks.notify).toHaveBeenCalledWith('已受理重新发送邀请（member@example.test），由对方自行接受');
+});
+
+it('仅发送邀请的本地已关联账号仍不显示自动加入入口',async()=>{
+  const api=apiForActions(),row={...invitation('7'),invite_only:true};
+  api.listInvitations.mockResolvedValue({
+    items:[row],total:1,page:1,page_size:20,revision:'invitations:invite-only',
+  });
+  wrapper=mount(TeamInvitationsTab,{props:{api:api as unknown as TeamsApi,teamId:'7',visible:true,callbacks:host()}});
+  await flushPromises();
+  expect(wrapper.get('tbody tr').text()).toContain('等待对方接受');
+  expect(wrapper.findAll('tbody button').map(button=>button.text())).not.toContain('继续加入');
+  await wrapper.get<HTMLInputElement>('tbody input[type="checkbox"]').setValue(true);
+  expect(wrapper.findAll('button').map(button=>button.text())).toContain('批量重试发送');
+  expect(wrapper.findAll('button').map(button=>button.text())).not.toContain('批量继续加入');
+});
+
+it.each([
+  {mixed:false,label:'批量重试发送',notice:'批量重试发送已持久受理 1 项，由对方自行接受邀请'},
+  {mixed:true,label:'批量重试处理',notice:'批量重试处理已持久受理 2 项，等待后台逐项处理'},
+])('外部批量重试 mixed=$mixed 使用准确的操作与受理语义',async({mixed,label,notice})=>{
+  const api=apiForActions(),callbacks=host(),external=invitation('7');
+  external.account=null;
+  const managed={...invitation('7'),id:'8002'};
+  api.listInvitations.mockResolvedValue({
+    items:mixed?[external,managed]:[external],total:mixed?2:1,page:1,page_size:20,revision:'invitations:external',
+  });
+  const accepted=receipt('7','9101');
+  if(mixed)Object.assign(accepted.counts,{requested_count:2,unique_count:2,pending_count:2});
+  api.retryInvitationsBulk.mockResolvedValue(accepted);
+  wrapper=mount(TeamInvitationsTab,{props:{api:api as unknown as TeamsApi,teamId:'7',visible:true,callbacks}});
+  await flushPromises();
+  await wrapper.get<HTMLInputElement>('thead input[type="checkbox"]').setValue(true);
+  expect(wrapper.findAll('button').map(button=>button.text())).not.toContain('批量继续加入');
+  await wrapper.findAll('button').find(button=>button.text()===label)!.trigger('click');
+  await flushPromises();
+  expect(api.retryInvitationsBulk).toHaveBeenCalledWith('7',mixed?['8001','8002']:['8001']);
+  expect(callbacks.notify).toHaveBeenCalledWith(notice);
+});

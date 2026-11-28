@@ -21,6 +21,8 @@ export const TEAM_REASON_LABELS: Readonly<Record<string, string>> = Object.freez
   team_execution_lost: '执行租约已失效', team_store_unavailable: '团队存储不可用',
   waiting_account: '等待账号空闲', waiting_child: '等待执行步骤', waiting_sync: '等待完整同步',
   waiting_capacity: '等待可用名额', waiting_remote: '等待远端回执',
+  waiting_external_acceptance: '等待对方接受邀请', external_invite_only: '仅发送邀请，由对方接受',
+  account_managed: '邮箱已关联本系统账号',
   same_team_active: '本组已有活跃执行', no_eligible_targets: '没有可处理目标',
   selection_expired: '固定名单已过期', selection_consumed: '固定名单已使用',
 });
@@ -76,17 +78,25 @@ export function formatSeatLimitDisplay(team: Pick<TeamDTO, 'purchased_seats' | '
 export function formatInvitationBusinessFacts(row: Pick<TeamInvitationDTO, 'invitation_state' | 'membership_state'>): { primary: string; secondary: string; tone: BadgeTone } {
   return { primary: teamInvitationStateLabel(row.invitation_state), secondary: `成员：${teamMembershipLabel(row.membership_state)}`, tone: row.membership_state === 'joined' ? 'success' : row.invitation_state === 'pending' ? 'active' : row.invitation_state === 'revoked' || row.invitation_state === 'expired' ? 'danger' : 'neutral' };
 }
-export function formatInvitationExecutionFacts(row: Pick<TeamInvitationDTO, 'latest_execution'>): { primary: string; secondary: string; tone: BadgeTone } {
-  const execution = row.latest_execution;
-  return { primary: teamExecutionLabel(execution.status), secondary: [teamJoinStageLabel(execution.stage), execution.waiting_reason_code ? teamReasonLabel(execution.waiting_reason_code) : ''].filter(Boolean).join(' · '), tone: teamExecutionTone(execution.status) };
+type InvitationTarget = { account?: TeamInvitationDTO['account']; invite_only?: boolean };
+export function isInviteOnlyInvitation(row: InvitationTarget): boolean {
+  return row.invite_only === true || row.account === null;
 }
-export function formatInvitationResultSummary(row: Pick<TeamInvitationDTO, 'latest_execution' | 'membership_state' | 'invitation_state'>): { label: string; secondary: string; detail: string; tone: BadgeTone } {
+export function formatInvitationExecutionFacts(row: Pick<TeamInvitationDTO, 'latest_execution'> & InvitationTarget): { primary: string; secondary: string; tone: BadgeTone } {
+  const execution = row.latest_execution;
+  const sendingLabel = isInviteOnlyInvitation(row)
+    ? ({ queued: '排队发送邀请', running: '正在发送邀请', waiting: '等待发送邀请' } as Record<string, string>)[execution.status]
+    : undefined;
+  return { primary: sendingLabel || teamExecutionLabel(execution.status), secondary: [teamJoinStageLabel(execution.stage), execution.waiting_reason_code ? teamReasonLabel(execution.waiting_reason_code) : ''].filter(Boolean).join(' · '), tone: teamExecutionTone(execution.status) };
+}
+export function formatInvitationResultSummary(row: Pick<TeamInvitationDTO, 'latest_execution' | 'membership_state' | 'invitation_state'> & InvitationTarget): { label: string; secondary: string; detail: string; tone: BadgeTone } {
   const execution = row.latest_execution;
   const error = execution.error_info;
   if (error) return { label: teamReasonLabel(error.code, error), secondary: error.code, detail: error.message, tone: 'danger' };
   if (execution.waiting_reason_code) return { label: teamReasonLabel(execution.waiting_reason_code), secondary: '等待处理', detail: '', tone: 'warning' };
   if (row.membership_state === 'joined') return { label: '已确认入组', secondary: '', detail: '', tone: 'success' };
-  if (TEAM_ACTIVE_EXECUTION_STATUSES.has(execution.status)) return { label: '正在处理加入', secondary: '', detail: '', tone: 'active' };
+  if (TEAM_ACTIVE_EXECUTION_STATUSES.has(execution.status)) return { label: isInviteOnlyInvitation(row) ? '正在发送邀请' : '正在处理加入', secondary: '', detail: '', tone: 'active' };
+  if (isInviteOnlyInvitation(row) && row.invitation_state === 'pending') return { label: '等待对方接受', secondary: '由对方自行接受邀请', detail: '', tone: 'warning' };
   return { label: row.invitation_state === 'pending' ? '待接受邀请' : '—', secondary: row.invitation_state === 'pending' ? '可继续加入' : '', detail: '', tone: row.invitation_state === 'pending' ? 'warning' : 'neutral' };
 }
 export const CANDIDATE_ELIGIBILITY_BADGES: Readonly<Record<string, { label: string; tone: BadgeTone }>> = Object.freeze({ new: { label: '可提交加入', tone: 'success' }, resume_invite: { label: '续接已有邀请', tone: 'active' }, already_member: { label: '已是本组成员', tone: 'neutral' }, same_team_active: { label: '复用活跃执行', tone: 'active' }, another_team: { label: '已属其他Team', tone: 'warning' }, missing_auth: { label: '缺认证材料', tone: 'danger' }, unavailable: { label: '账号不可用', tone: 'danger' } });

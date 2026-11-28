@@ -16,6 +16,7 @@ TABLES = {
     '_DISPLAY_CODES', '_DISPLAY_SUMMARIES', '_CAUSE_DETAILS', '_BUTLER_RECIPIENT_CAUSES',
     '_OTP_PAGE_NETWORK_CAUSES', '_PASSWORD_RECOVERY_STORAGE_CAUSES',
     '_PASSWORD_RECOVERY_WORKFLOW_CAUSES', '_PASSWORD_RECOVERY_UNKNOWN_CAUSES',
+    '_DEVICE_REPLAY_CAUSE_DETAILS',
     '_SUB2API_ERROR_DETAILS', '_C2A_ERROR_DETAILS', '_CONCURRENCY_ERROR_DETAILS',
     '_CONCURRENCY_WAIT_REASONS', '_CAUSES', 'ROXY_LOGIN_CAUSES',
 }
@@ -48,6 +49,31 @@ class TaskErrorLabelTests(unittest.TestCase):
                 with self.subTest(table=table, code=code):
                     self.assertTrue(code in CAUSE_CODE_LABELS or code in CODE_LABELS, code)
         self.assertGreater(len(known), 490)
+
+    def test_device_replay_causes_and_display_codes_keep_specific_labels(self):
+        generic = {'本地执行异常', FALLBACK_LABEL}
+        for table, node in classifier_tables():
+            if table != '_DEVICE_REPLAY_CAUSE_DETAILS':
+                continue
+            for key, value in zip(node.keys, node.values):
+                code = ast.literal_eval(key)
+                display_code = ast.literal_eval(value)[0]
+                with self.subTest(code=code, display_code=display_code):
+                    cause_label = label_for_code('cause_code', code)
+                    self.assertIsNotNone(cause_label)
+                    self.assertNotIn(cause_label, generic)
+                    self.assertEqual(cause_label, label_for_code('cause_display_code', display_code))
+                    self.assertEqual(cause_label, short_error_label({
+                        'cause_code': code, 'cause_display_code': display_code,
+                        'source': 'internal',
+                    }))
+        for info, expected in (
+            ({'cause_code': 'registration_snapshot_missing', 'source': 'internal'}, '注册设备快照缺失'),
+            ({'cause_display_code': 'SYS-DEVICE-003', 'source': 'internal'}, '注册设备绑定不符'),
+            ({'cause_code': 'device_replay_transport_unavailable', 'source': 'internal'}, '设备重放传输不可用'),
+        ):
+            with self.subTest(info=info):
+                self.assertEqual(expected, short_error_label(info))
 
     def test_stable_enum_and_derived_integration_categories_are_covered(self):
         tree = ast.parse((ROOT / SOURCES[0]).read_text())

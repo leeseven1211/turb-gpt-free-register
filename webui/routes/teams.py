@@ -45,7 +45,8 @@ _MEMBER = {
     "account": _ACCOUNT, "latest_task": _TASK,
 }
 _INVITATION = {
-    **_fields("id team_id remote_invitation_id email_snapshot invitation_state membership_state updated_at last_verified_at"),
+    **_fields("id team_id remote_invitation_id email_snapshot invitation_state membership_state "
+              "invite_only updated_at last_verified_at"),
     "account": _ACCOUNT,
     "latest_execution": {
         **_fields("task_id run_id status stage waiting_reason_code"), "error_info": _ERROR_INFO,
@@ -90,7 +91,8 @@ _RESOLVE = {
     "items": [{**_fields("input match_status reason_code"), "candidates": [_CANDIDATE]}],
 }
 _TEAM_DETAIL = {
-    "team": _TEAM, "actions": {"sync": _ALLOWED, "reverify": _ALLOWED, "join": _ALLOWED},
+    "team": _TEAM, "actions": {"sync": _ALLOWED, "reverify": _ALLOWED, "join": _ALLOWED,
+                              "invite_external": _ALLOWED},
     "permission_verified_at": None,
 }
 
@@ -274,6 +276,12 @@ def create_teams_blueprint(_context):
     def get_invitation(team_id, invitation_id):
         _query("empty")
         return _json(service.get_invitation(team_id, invitation_id), {"invitation": _INVITATION})
+
+    @bp.post("/api/teams/<team_id>/invitations/external")
+    @_endpoint
+    def invite_external(team_id):
+        payload, key = _payload("external_invitation")
+        return _json(service.invite_external(team_id, payload, key), _JOIN, 202)
 
     @bp.get("/api/teams/<team_id>/candidates")
     @_endpoint

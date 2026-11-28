@@ -50,6 +50,22 @@ pub const DEFAULT_EMULATION: Profile = Emulation::Chrome146;
 /// 覆盖 emulation 的环境变量名。
 pub const EMULATION_ENV: &str = "TURB_WREQ_EMULATION";
 
+/// 只由严格刷新开启的设备身份围栏；不输出 Cookie 原值。
+#[derive(Debug)]
+pub struct StrictDeviceIdChanged;
+
+impl std::fmt::Display for StrictDeviceIdChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("strict_replay_device_id_changed")
+    }
+}
+
+impl std::error::Error for StrictDeviceIdChanged {}
+
+pub fn is_device_id_changed(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<StrictDeviceIdChanged>().is_some()
+}
+
 /// HTTP 方法（只用到 GET/POST，够注册链用）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -123,6 +139,149 @@ mod device_header_tests {
         assert_eq!(response.status, 503);
         server.join().unwrap();
         assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[cfg(test)]
+mod strict_refresh_device_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn client() -> Client {
+        let mut client = Client::build_strict("fixture-UA", None, RetryPolicy {
+            max_attempts: 2, base_delay_ms: 1, ..RetryPolicy::default()
+        }, "Chrome149").unwrap();
+        for domain in [".auth.openai.com", ".chatgpt.com", "127.0.0.1"] {
+            client.add_cookie("oai-did", "saved-device", domain, "/", false).unwrap();
+        }
+        client.pin_device_id("saved-device");
+        client
+    }
+
+    #[tokio::test]
+    async fn strict_refresh_rejects_changed_cookie_before_dispatch() {
+        let client = client();
+        client.add_cookie("oai-did", "changed-device", ".auth.openai.com", "/", true).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let spec = RequestSpec::get("fixture", format!("http://{}/", listener.local_addr().unwrap()));
+        let error = client.execute(&spec).await.unwrap_err();
+        assert_eq!(error.to_string(), "strict_replay_device_id_changed");
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    }
+
+    #[tokio::test]
+    async fn strict_refresh_rejects_response_cookie_before_retry() {
+        let client = client();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let count = Arc::new(AtomicUsize::new(0));
+        let received = count.clone();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_millis(300);
+            while std::time::Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        received.fetch_add(1, Ordering::SeqCst);
+                        let mut bytes = Vec::new();
+                        stream.set_nonblocking(false).unwrap();
+                        stream.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+                        while !bytes.windows(4).any(|part| part == b"\r\n\r\n") {
+                            let mut chunk = [0; 8192];
+                            let size = stream.read(&mut chunk).unwrap();
+                            if size == 0 { break; }
+                            bytes.extend_from_slice(&chunk[..size]);
+                        }
+                        stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nSet-Cookie: oai-did=changed-device; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::yield_now(),
+                    Err(error) => panic!("{error}"),
+                }
+            }
+        });
+        let error = client.execute(&RequestSpec::get("fixture", format!("http://{address}/"))).await.unwrap_err();
+        server.join().unwrap();
+        assert_eq!(error.to_string(), "strict_replay_device_id_changed", "{error:#}; count={}", count.load(Ordering::SeqCst));
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn strict_refresh_rejects_missing_or_path_conflicting_cookie() {
+        let client = client();
+        client.add_cookie("oai-did", "changed-device", ".auth.openai.com", "/api/accounts", true).unwrap();
+        assert!(client.check_device_id("https://auth.openai.com/api/accounts/password/verify").is_err());
+        let deleted = self::client();
+        deleted.jar.add(
+            "oai-did=; Domain=chatgpt.com; Path=/; Max-Age=0",
+            "https://chatgpt.com/",
+        );
+        assert!(deleted.check_device_id("https://auth.openai.com/").is_err());
+        let mut missing = Client::build("fixture-UA", None, RetryPolicy::default()).unwrap();
+        missing.pin_device_id("saved-device");
+        assert!(missing.check_device_id("https://auth.openai.com/").is_err());
+    }
+
+    #[tokio::test]
+    async fn default_clients_preserve_request_and_retry_after_cookie_change() {
+        let client = Client::build_strict("fixture-UA", None, RetryPolicy {
+            max_attempts: 2, base_delay_ms: 1, ..RetryPolicy::default()
+        }, "Chrome149").unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            let mut requests = Vec::new();
+            while requests.len() < 2 && std::time::Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
+                        stream.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+                        let mut bytes = Vec::new();
+                        while !bytes.windows(4).any(|part| part == b"\r\n\r\n") {
+                            let mut chunk = [0; 8192];
+                            let size = stream.read(&mut chunk).unwrap();
+                            if size == 0 { break; }
+                            bytes.extend_from_slice(&chunk[..size]);
+                        }
+                        requests.push(String::from_utf8(bytes).unwrap());
+                        let response = if requests.len() == 1 {
+                            b"HTTP/1.1 503 Service Unavailable\r\nSet-Cookie: oai-did=changed-device; Path=/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice()
+                        } else {
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice()
+                        };
+                        stream.write_all(response).unwrap();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::yield_now(),
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            requests
+        });
+        let mut spec = RequestSpec::get("fixture", format!("http://{address}/fixture?scope=same"));
+        spec.set_header("x-fixture", "same-parameter");
+        assert_eq!(client.execute(&spec).await.unwrap().status, 200);
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        for request in &requests {
+            assert!(request.starts_with("GET /fixture?scope=same HTTP/1.1\r\n"));
+            assert!(request.to_ascii_lowercase().contains("x-fixture: same-parameter\r\n"));
+        }
+        assert!(requests[1].contains("oai-did=changed-device"));
+    }
+
+    #[test]
+    fn default_clients_keep_device_guard_disabled() {
+        for client in [
+            Client::build("fixture-UA", None, RetryPolicy::default()).unwrap(),
+            Client::build_strict("fixture-UA", None, RetryPolicy::default(), "Chrome149").unwrap(),
+        ] {
+            client.add_cookie("oai-did", "changed-device", ".auth.openai.com", "/", true).unwrap();
+            assert!(client.check_device_id("https://auth.openai.com/").is_ok());
+        }
+        assert!(client().check_device_id("https://auth.openai.com/").is_ok());
     }
 }
 
@@ -614,9 +773,38 @@ pub struct Client {
     default_device_headers: HeaderMap,
     device_observations: Mutex<Vec<JsonValue>>,
     single_attempt_inner: wreq::Client,
+    pinned_device_id: Option<String>,
 }
 
 impl Client {
+    /// 初始 Cookie 安装完成后才启用；普通刷新与注册保持默认关闭。
+    pub fn pin_device_id(&mut self, device_id: &str) {
+        self.pinned_device_id = Some(device_id.to_string());
+    }
+
+    fn check_device_id(&self, url: &str) -> Result<()> {
+        let Some(expected) = self.pinned_device_id.as_deref() else { return Ok(()) };
+        // 当前路径包括同名多路径 Cookie；基址保证两认证站点的设备没有被删除或替换。
+        for target in ["https://chatgpt.com/", "https://auth.openai.com/", url] {
+            let header = self.cookie_header_for(target);
+            let mut found = false;
+            for pair in header.split(';') {
+                if let Some((name, value)) = pair.trim().split_once('=') {
+                    if name.eq_ignore_ascii_case("oai-did") {
+                        if value != expected {
+                            return Err(StrictDeviceIdChanged.into());
+                        }
+                        found = true;
+                    }
+                }
+            }
+            if !found {
+                return Err(StrictDeviceIdChanged.into());
+            }
+        }
+        Ok(())
+    }
+
     /// 严格设备路径不读取环境档位，也不在不支持时回落到其它 Chrome。
     pub fn build_strict(
         user_agent: &str,
@@ -720,6 +908,7 @@ impl Client {
             default_device_headers,
             device_observations: Mutex::new(Vec::new()),
             single_attempt_inner,
+            pinned_device_id: None,
         })
     }
 
@@ -798,6 +987,9 @@ impl Client {
         loop {
             attempt += 1;
             let result = self.send_once(spec).await;
+            if result.as_ref().err().is_some_and(is_device_id_changed) {
+                return result;
+            }
 
             let (retryable, status) = match &result {
                 Ok(resp) => (
@@ -882,10 +1074,17 @@ impl Client {
     }
 
     async fn send_once(&self, spec: &RequestSpec) -> Result<HttpResponse> {
-        self.send_once_with(spec, &self.inner).await
+        // 严格路径由外层执行原有重试预算，每个响应都必须先过设备围栏。
+        let transport = if self.pinned_device_id.is_some() {
+            &self.single_attempt_inner
+        } else {
+            &self.inner
+        };
+        self.send_once_with(spec, transport).await
     }
 
     async fn send_once_with(&self, spec: &RequestSpec, transport: &wreq::Client) -> Result<HttpResponse> {
+        self.check_device_id(&spec.url)?;
         let mut headers = HeaderMap::new();
         for (name, value) in &spec.headers {
             let name = HeaderName::from_bytes(name.as_bytes())
@@ -939,6 +1138,8 @@ impl Client {
         let resp = request.send().await.with_context(|| {
             format!("请求失败: {} {} ({})", spec.method, spec.url, spec.label)
         })?;
+        // wreq 在返回响应前同步完成 Set-Cookie 入 jar；这里读取已经生效的 Cookie。
+        self.check_device_id(&spec.url)?;
         let status = resp.status().as_u16();
         let headers = resp
             .headers()

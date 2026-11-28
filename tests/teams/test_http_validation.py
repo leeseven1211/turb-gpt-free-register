@@ -45,6 +45,30 @@ def test_explicit_target_duplicates_and_email_snapshot_survive_for_correct_recei
     assert body["expected_emails"]["101"] == " first@example.test "
 
 
+def test_external_invitation_normalizes_email_without_accepting_account_or_auth_options():
+    assert validate_payload("external_invitation", {
+        "email": " Friend@Example.test ", "idempotency_key": "external-invite-request-0001",
+    }) == {"email": "friend@example.test"}
+    for field in ("account_id", "password", "accept", "role"):
+        with pytest.raises(TeamError) as caught:
+            validate_payload("external_invitation", {"email": "friend@example.test", field: "unexpected"})
+        assert caught.value.code == "field_not_supported"
+        assert caught.value.field == field
+
+
+@pytest.mark.parametrize("body", [
+    {}, {"email": None}, {"email": 123}, {"email": ""},
+    {"email": "not-an-email"}, {"email": "friend @example.test"},
+    {"email": "one@example.test,two@example.test"}, {"email": "one@@example.test"},
+    {"email": "friend\x00@example.test"}, {"email": "x" * 250 + "@test.test"},
+])
+def test_external_invitation_rejects_missing_or_invalid_single_email(body):
+    with pytest.raises(TeamError) as caught:
+        validate_payload("external_invitation", body)
+    assert caught.value.code == "parameter_invalid"
+    assert caught.value.field == "email"
+
+
 def test_resolve_rejects_ids_outside_storage_range_before_query():
     with pytest.raises(TeamError) as caught:
         validate_payload("resolve", {"values": ["9223372036854775808"]})

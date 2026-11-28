@@ -462,7 +462,10 @@ defineExpose({
                   {{ member.account.email }}
                 </div>
               </div>
-              <span v-else class="tm-badge tm-badge--neutral">外部成员</span>
+              <div v-else class="tm-cell-stack">
+                <span class="tm-badge tm-badge--neutral">外部账号</span>
+                <span class="tm-cell-sub">非本系统管理</span>
+              </div>
             </td>
 
             <td data-label="角色">

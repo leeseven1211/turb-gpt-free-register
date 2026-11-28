@@ -7,6 +7,7 @@ import importlib.util
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from threading import Barrier, local
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -70,6 +71,143 @@ class TeamRepositoryTests(PostgresTestCase):
     def accept(self, team, index=2):
         request = self.request(team, index)
         return self.store.accept_join_item(team["id"], request["id"], 0)
+
+    def test_external_invitation_normalizes_and_reuses_without_creating_managed_account(self):
+        team = self.bind()
+        self.joined_snapshot(team)
+        first = self.store.prepare_external_invitation(team["id"], " Friend@Example.test ")
+        second = self.store.prepare_external_invitation(team["id"], "friend@example.test")
+        self.assertEqual(first["id"], second["id"])
+        self.assertEqual("email:friend@example.test", first["target_key"])
+        self.assertEqual("friend@example.test", first["email_snapshot"])
+        self.assertIsNone(first["account_id"])
+        self.assertTrue(first["invite_only"])
+        self.assertEqual(1, self.store.get_capacity(team["id"])["occupied_count"])
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT count(*) FROM {postgres.qualified(records.ACCOUNTS.name)}")
+            self.assertEqual(8, cur.fetchone()[0])
+        with self.assertRaises(self.store.TeamError) as caught:
+            self.store.prepare_external_invitation(team["id"], " PERSON-2@EXAMPLE.TEST ")
+        self.assertEqual("account_managed", caught.exception.code)
+        self.assertEqual(409, caught.exception.status)
+
+    def test_external_retry_keeps_invite_only_after_email_becomes_managed(self):
+        team = self.bind()
+        invitation = self.store.prepare_external_invitation(team["id"], "friend@example.test")
+        request = self.store.create_join_request(team["id"], targets=[{
+            "account_id": None, "email_snapshot": invitation["email_snapshot"],
+            "input_invitation_id": invitation["id"],
+        }])
+        linked = self.seed(records.ACCOUNTS, [{"email": "friend@example.test"}])[0]
+        first = self.store.accept_join_item(team["id"], request["id"], 0)
+        self.assertEqual("accepted", first["acceptance_status"])
+        self.assertIsNone(first["account_id"])
+        self.assertEqual(linked, self.store.get_invitation(team["id"], invitation["id"])["account_id"])
+        self.store.update_invitation(team["id"], invitation["id"], changes={
+            "execution_status": "failed", "active": False,
+        })
+        copied = self.store.create_retry_join_request(team["id"], request["id"])
+        retried = self.store.accept_join_item(team["id"], copied["id"], 0)
+        self.assertEqual("accepted", retried["acceptance_status"])
+        self.assertIsNone(retried["account_id"])
+        jobs = self.store.claim_outbox(kinds=["team_join_target"])
+        self.assertTrue(jobs)
+        self.assertTrue(all(job["payload"]["invite_only"] is True for job in jobs))
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT count(*) FROM {postgres.qualified('team_account_ownership')} WHERE account_id=%s",
+                        (linked,))
+            self.assertEqual(0, cur.fetchone()[0])
+
+    def test_concurrent_external_requests_reuse_one_target_and_exact_execution(self):
+        team = self.bind()
+        invitation = self.store.prepare_external_invitation(team["id"], "friend@example.test")
+        requests = [self.store.create_join_request(team["id"], targets=[{
+            "account_id": None, "email_snapshot": invitation["email_snapshot"],
+            "input_invitation_id": invitation["id"],
+        }]) for _ in range(2)]
+        barrier, worker_state = Barrier(2), local()
+        require_team = self.store._require_team
+
+        def synchronized_team_lock(db, team_id, *, lock=False):
+            if lock and not getattr(worker_state, "reached_team_lock", False):
+                worker_state.reached_team_lock = True
+                barrier.wait(timeout=10)
+            return require_team(db, team_id, lock=lock)
+
+        def enqueue(db, kind, payload):
+            return {"task_id": 1001, "run_id": 2001}
+
+        with patch.object(self.store, "_require_team", side_effect=synchronized_team_lock):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                accepted = list(pool.map(
+                    lambda request: self.store.accept_join_item(
+                        team["id"], request["id"], 0, task_factory=enqueue), requests))
+        self.assertEqual(["accepted", "reused"], sorted(row["acceptance_status"] for row in accepted))
+        self.assertEqual({1001}, {row["task_id"] for row in accepted})
+        self.assertEqual({2001}, {row["run_id"] for row in accepted})
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT count(*) FROM {postgres.qualified('team_outbox')} WHERE kind='team_join_target'")
+            self.assertEqual(1, cur.fetchone()[0])
+
+    def test_positive_member_snapshot_confirms_external_join_without_auth_context(self):
+        team = self.bind()
+        invitation = self.store.prepare_external_invitation(team["id"], "friend@example.test")
+        self.store.update_invitation(team["id"], invitation["id"], changes={"invitation_state": "pending"})
+        joined_at = datetime.now(timezone.utc)
+        arguments = dict(
+            workspace_id=team["workspace_id"], manager_account_id=team["manager_account_id"],
+            manager_revision=team["manager_revision"], invitations=[],
+            members=[{"remote_user_id": "external-friend", "email": " FRIEND@example.test ",
+                      "membership_state": "joined", "role": "member"}],
+        )
+        self.store.apply_sync_snapshot(team["id"], **{**arguments, "members": []}, observed_at=joined_at,
+                                       members_complete=False, invitations_complete=False)
+        pending = self.store.get_invitation(team["id"], invitation["id"])
+        self.assertEqual("unconfirmed", pending["membership_state"])
+        self.assertFalse(pending["local_saved"])
+        self.store.apply_sync_snapshot(team["id"], **arguments, observed_at=joined_at + timedelta(seconds=1),
+                                       members_complete=False, invitations_complete=False)
+        confirmed = self.store.get_invitation(team["id"], invitation["id"])
+        self.assertEqual("accepted", confirmed["invitation_state"])
+        self.assertEqual("joined", confirmed["membership_state"])
+        self.assertTrue(confirmed["local_saved"])
+        self.store.apply_sync_snapshot(
+            team["id"], **{**arguments, "members": []}, observed_at=joined_at - timedelta(seconds=1),
+            members_complete=True, invitations_complete=True,
+        )
+        self.assertEqual("joined", self.store.get_invitation(team["id"], invitation["id"])["membership_state"])
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT count(*) FROM {postgres.qualified('team_auth_contexts')}")
+            self.assertEqual(0, cur.fetchone()[0])
+
+    def test_unlinked_remote_invitation_is_marked_invite_only(self):
+        team = self.bind()
+        self.joined_snapshot(team, invitations=[{
+            "remote_invitation_id": "outside-system", "email": "friend@example.test",
+            "invitation_state": "pending",
+        }])
+        invitation = self.store.list_invitations(team["id"])["items"][0]
+        self.assertTrue(invitation["invite_only"])
+        self.assertIsNone(invitation["account_id"])
+
+    def test_external_accepted_history_does_not_keep_departed_member_or_reserved_seat(self):
+        team = self.bind()
+        invitation = self.store.prepare_external_invitation(team["id"], "friend@example.test")
+        history = [{"email": "friend@example.test", "remote_invitation_id": "friend-history",
+                    "invitation_state": "accepted"}]
+        self.joined_snapshot(team, extra_members=[{
+            "email": "friend@example.test", "remote_user_id": "friend", "membership_state": "joined",
+        }], invitations=history)
+        self.store.update_invitation(team["id"], invitation["id"], changes={"seat_reserved": True})
+        self.joined_snapshot(team, invitations=history)
+        first = self.store.get_invitation(team["id"], invitation["id"])
+        self.assertEqual("joined", first["membership_state"])
+        self.joined_snapshot(team, invitations=history)
+        departed = self.store.get_invitation(team["id"], invitation["id"])
+        self.assertEqual("accepted", departed["invitation_state"])
+        self.assertEqual("left", departed["membership_state"])
+        self.assertFalse(departed["seat_reserved"])
+        self.assertEqual(1, self.store.get_capacity(team["id"])["occupied_count"])
 
     def test_binding_and_first_sync_outbox_commit_together(self):
         team = self.bind()
