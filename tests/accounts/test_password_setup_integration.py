@@ -189,6 +189,10 @@ class PasswordSetupIntegrationTests(unittest.TestCase):
             )
             stack.enter_context(patch.object(worker, "_build_roxy_account_setup", return_value=Mock()))
             stack.enter_context(patch.object(worker, "_manual_password_recovery_owner", return_value={}))
+            stack.enter_context(patch(
+                "core.storage.accounts.password_recovery.has_manual_password_change_checkpoint",
+                return_value=False,
+            ))
             stack.enter_context(
                 patch(
                     "core.auth.browser.password_recovery.PasswordRecoverySession",
@@ -502,6 +506,15 @@ class PasswordSetupIntegrationTests(unittest.TestCase):
                     "status": "success",
                     "password": "fixture-raw-secret",
                     "password_driver": "protocol",
+                    "cause_diagnostics": {
+                        "operation": "email_otp_send",
+                        "endpoint": "password_reset_send_otp",
+                        "method": "POST",
+                        "native_wreq_error": True,
+                        "native_category": "request",
+                        "private_artifact_written": True,
+                        "exception_text": "private-text",
+                    },
                 },
                 "account_password": "fixture-raw-secret",
                 "login_password": "fixture-raw-secret",
@@ -511,8 +524,26 @@ class PasswordSetupIntegrationTests(unittest.TestCase):
         )
         self.assertEqual("protocol", value["password_driver"])
         self.assertTrue(value["password_setup"]["ok"])
+        self.assertEqual(
+            "password_reset_send_otp",
+            value["password_setup"]["cause_diagnostics"]["endpoint"],
+        )
+        self.assertNotIn("exception_text", value["password_setup"]["cause_diagnostics"])
         self.assertEqual({"password": True}, value["local_readback_checks"])
         self.assertNotIn("fixture-raw-secret", str(value))
+
+    def test_storage_drops_unrecognized_nested_password_diagnostics(self):
+        for diagnostics in (
+            {"exception_text": "fixture-private-error"},
+            {"operation": "email_otp_send", "exception_text": "fixture-private-error"},
+            {"endpoint": "password_reset_send_otp", "exception_text": "fixture-private-error"},
+        ):
+            with self.subTest(diagnostics=diagnostics):
+                value = operation_store._scrub({
+                    "password_setup": {"ok": False, "cause_diagnostics": diagnostics},
+                })
+                self.assertNotIn("cause_diagnostics", value["password_setup"])
+                self.assertNotIn("fixture-private-error", str(value))
 
 
 class PasswordSetupDurableIntegrationTests(PostgresTestCase):

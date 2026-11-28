@@ -81,7 +81,7 @@ class PasswordResetP1Tests(TestCase):
 
     def _run_reset(self, *, state="prepared", verification=None, clock=None, completion_pending=None,
                    validation_error=None, refresh_before_reset=False, authorize_landing=None,
-                   preflight_session=None):
+                   preflight_session=None, send_error=None):
         recovery = Mock()
         recovery.checkpoint = SimpleNamespace(
             state=state, password="Candidate-password-42",
@@ -130,7 +130,25 @@ class PasswordResetP1Tests(TestCase):
                 reset, "_network_preflight_with_retry",
                 return_value=(preflight_session or session, "https://auth.openai.com/authorize"),
             ))
-            send = stack.enter_context(patch.object(reset, "_send_reset_otp", side_effect=lambda *_a, **_k: sent_at.append(clock[0] if clock else 0)))
+            send = stack.enter_context(patch.object(
+                reset, "_send_reset_otp",
+                side_effect=send_error or (lambda *_a, **_k: sent_at.append(clock[0] if clock else 0)),
+            ))
+            diagnostics = stack.enter_context(patch.object(
+                reset, "_capture_reset_request_error", create=True,
+                return_value={
+                    "method": "POST",
+                    "endpoint": "password_reset_send_otp",
+                    "exception_type": "RequestError",
+                    "exception_module": "exceptions",
+                    "native_wreq_error": True,
+                    "native_category": "request",
+                    "native_source": "incomplete_message",
+                    "causes": [],
+                    "cause_chain_truncated": False,
+                    "private_artifact_written": True,
+                },
+            ))
 
             def wait(_email, after_ts, **_kwargs):
                 waited_after.append(after_ts)
@@ -162,6 +180,25 @@ class PasswordResetP1Tests(TestCase):
             )
             recovery.refresh_before_reset = refreshed
         return result, recovery, send, verify, complete, sent_at, waited_after
+
+    def test_send_otp_request_error_has_fixed_cause_and_unsubmitted_receipt(self):
+        result, recovery, send, verify, complete, _, _ = self._run_reset(
+            send_error=RuntimeError("native request failure"),
+        )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual("password_reset_request_failed", result["cause_code"])
+        self.assertEqual("email_otp", result["stage"])
+        self.assertTrue(result["retryable"])
+        self.assertFalse(result["mutation_submitted"])
+        self.assertFalse(result["action_dispatched"])
+        self.assertEqual("not_submitted", result["remote_receipt_state"])
+        self.assertEqual("email_otp_send", result["cause_diagnostics"]["operation"])
+        self.assertFalse(result["cause_diagnostics"]["response_observed"])
+        send.assert_called_once()
+        recovery.mark_started.assert_not_called()
+        verify.assert_not_called()
+        complete.assert_not_called()
 
     def test_invalid_response_headers_before_dispatch_are_terminal_and_unsubmitted(self):
         # 在最终改密请求派发前模拟真实畸形 redirect headers，验证不会生成未知回执。

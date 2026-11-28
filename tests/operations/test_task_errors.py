@@ -153,6 +153,35 @@ class TaskErrorClassificationTests(unittest.TestCase):
         self.assertEqual("internal", info["source"])
         self.assertNotIn("diagnostics_missing", info["code"])
 
+    def test_password_reset_send_request_error_keeps_fixed_cause_and_stage(self):
+        info = classify_task_error(
+            "重置密码发码请求未完成，未收到远端响应",
+            task_type="account_setup_retry",
+            stage="network",
+            error_code="password_reset_request_failed",
+            result_summary={
+                "cause_code": "password_reset_request_failed",
+                "failure_stage": "email_otp",
+                "mutation_submitted": False,
+                "action_dispatched": False,
+                "remote_receipt_state": "not_submitted",
+                "cause_diagnostics": {
+                    "operation": "email_otp_send",
+                    "response_observed": False,
+                    "method": "POST",
+                    "endpoint": "password_reset_send_otp",
+                    "native_wreq_error": True,
+                },
+            },
+            task_status="failed",
+        )
+
+        self.assertEqual("password_reset_request_failed", info["code"])
+        self.assertEqual("AUTH-PWD-RESET-012", info["display_code"])
+        self.assertEqual("email_otp", info["stage"])
+        self.assertEqual("重置密码发码请求未完成，未收到远端响应", info["summary"])
+        self.assertNotIn("diagnostics_missing", info["code"])
+
     def test_shared_login_page_exception_has_specific_reason_in_other_task_entries(self):
         for task_type in ("registration", "codex_retry"):
             for message, code in (

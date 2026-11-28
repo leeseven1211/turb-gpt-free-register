@@ -28,6 +28,99 @@ _SAFE_REPLAY_EVIDENCE_KEYS = frozenset({
     "source_vm_match_verified", "source_http_match_verified",
 })
 
+_SAFE_PASSWORD_RESET_NATIVE_CATEGORIES = frozenset({
+    "request", "tls", "connection", "proxy_connection", "connection_reset",
+    "body", "builder", "decoding", "http_status", "redirect", "upgrade",
+    "websocket", "timeout", "not_observed",
+})
+_SAFE_PASSWORD_RESET_NATIVE_SOURCES = frozenset({
+    "incomplete_message", "not_observed",
+})
+_SAFE_PASSWORD_RESET_EXCEPTION_TYPES = frozenset({
+    "TlsError", "ConnectionError", "ProxyConnectionError", "ConnectionResetError",
+    "BodyError", "BuilderError", "DecodingError", "StatusError", "RequestError",
+    "RedirectError", "UpgradeError", "WebSocketError", "TimeoutError",
+    "RuntimeError", "ValueError", "TypeError", "OSError", "BrokenPipeError",
+    "ConnectionAbortedError", "ConnectionRefusedError", "other",
+})
+_SAFE_PASSWORD_RESET_EXCEPTION_MODULES = frozenset({"exceptions", "builtins", "other"})
+
+
+def _safe_password_reset_request_diagnostics(value: Any) -> dict | None:
+    """只透传发码请求 helper 的固定事实，不公开异常原文或现场路径。"""
+    if not isinstance(value, Mapping):
+        return None
+    if (
+        value.get("endpoint") != "password_reset_send_otp"
+        or value.get("operation") != "email_otp_send"
+    ):
+        return None
+    result: dict[str, Any] = {}
+    if value.get("method") == "POST":
+        result["method"] = "POST"
+    if value.get("endpoint") == "password_reset_send_otp":
+        result["endpoint"] = "password_reset_send_otp"
+    if value.get("operation") == "email_otp_send":
+        result["operation"] = "email_otp_send"
+    if isinstance(value.get("response_observed"), bool):
+        result["response_observed"] = value["response_observed"]
+    if isinstance(value.get("native_wreq_error"), bool):
+        result["native_wreq_error"] = value["native_wreq_error"]
+    if value.get("native_category") in _SAFE_PASSWORD_RESET_NATIVE_CATEGORIES:
+        result["native_category"] = value["native_category"]
+    if value.get("native_source") in _SAFE_PASSWORD_RESET_NATIVE_SOURCES:
+        result["native_source"] = value["native_source"]
+    if isinstance(value.get("private_artifact_written"), bool):
+        result["private_artifact_written"] = value["private_artifact_written"]
+    if isinstance(value.get("cause_chain_truncated"), bool):
+        result["cause_chain_truncated"] = value["cause_chain_truncated"]
+    for key in ("exception_type", "exception_module"):
+        text = str(value.get(key) or "").strip()
+        if (
+            (key == "exception_type" and text in _SAFE_PASSWORD_RESET_EXCEPTION_TYPES)
+            or (key == "exception_module" and text in _SAFE_PASSWORD_RESET_EXCEPTION_MODULES)
+        ):
+            result[key] = text
+    causes = value.get("causes")
+    if isinstance(causes, (list, tuple)):
+        safe_causes = []
+        for item in list(causes)[:3]:
+            if not isinstance(item, Mapping):
+                continue
+            cause = {}
+            for key in ("exception_type", "exception_module"):
+                text = str(item.get(key) or "").strip()
+                if (
+                    (key == "exception_type" and text in _SAFE_PASSWORD_RESET_EXCEPTION_TYPES)
+                    or (key == "exception_module" and text in _SAFE_PASSWORD_RESET_EXCEPTION_MODULES)
+                ):
+                    cause[key] = text
+            if item.get("native_category") in _SAFE_PASSWORD_RESET_NATIVE_CATEGORIES:
+                cause["native_category"] = item["native_category"]
+            if cause:
+                safe_causes.append(cause)
+        if safe_causes:
+            result["causes"] = safe_causes
+    return result or None
+
+
+def _safe_password_result_tree(value: Any) -> Any:
+    """递归清洗改密步骤中的专用发码诊断，保留其他结果字段原样。"""
+    if isinstance(value, Mapping):
+        result = {}
+        for key, item in value.items():
+            if key == "cause_diagnostics":
+                diagnostics = _safe_password_reset_request_diagnostics(item)
+                result[key] = diagnostics if diagnostics is not None else item
+            else:
+                result[key] = _safe_password_result_tree(item)
+        return result
+    if isinstance(value, list):
+        return [_safe_password_result_tree(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_safe_password_result_tree(item) for item in value)
+    return value
+
 
 def _safe_replay_evidence(value: Any, depth: int = 0) -> Any:
     """只保留重放比对结论，过滤 raw、candidate 和凭据内容。"""
@@ -484,7 +577,7 @@ def safe_operation_result(
             "stop_requested", "step_results", "setup_step_results", "requested_steps",
             "password_reset", "password_confirmed", "credentials_saved", "business_verified",
             "credential_writeback", "business_verification", "completion_pending",
-            "completed_recheck", "stage",
+            "completed_recheck", "stage", "failure_stage",
             "replay_mode", "replay_status", "replay_driver", "replay_snapshot_id",
             "replay_evidence",
             "retryable",
@@ -493,12 +586,16 @@ def safe_operation_result(
     }
     cause_code = str(result.get("cause_code") or result.get("error_code") or "")
     password_result = _password_reset_outcome(result)
+    if password_result is None:
+        candidate = _setup_step_result(result, "password")
+        if isinstance(candidate, Mapping) and candidate is not result:
+            password_result = candidate
     if password_result is not None:
         summary.update(_replay_result_fields(password_result))
         for key in (
             "password_reset", "password_confirmed", "credentials_saved",
             "business_verified", "completion_pending", "completed_recheck",
-            "stage", "cause_code", "retryable",
+            "stage", "failure_stage", "cause_code", "retryable",
         ):
             if key not in summary and password_result.get(key) is not None:
                 summary[key] = password_result.get(key)
@@ -518,9 +615,22 @@ def safe_operation_result(
     if re.fullmatch(r"[a-z][a-z0-9_]{0,79}", cause_code):
         summary["cause_code"] = cause_code
     for key in ("auth_diagnostics", "cause_diagnostics"):
-        diagnostics = live_check_service._safe_refresh_auth_diagnostics(result.get(key))
+        diagnostics = (
+            _safe_password_reset_request_diagnostics(result.get(key))
+            if key == "cause_diagnostics"
+            else live_check_service._safe_refresh_auth_diagnostics(result.get(key))
+        )
+        if not diagnostics and key == "cause_diagnostics":
+            diagnostics = live_check_service._safe_refresh_auth_diagnostics(result.get(key))
+        if not diagnostics and password_result is not None and key == "cause_diagnostics":
+            diagnostics = _safe_password_reset_request_diagnostics(password_result.get(key))
+            if not diagnostics:
+                diagnostics = live_check_service._safe_refresh_auth_diagnostics(password_result.get(key))
         if diagnostics:
             summary[key] = diagnostics
+    for key in ("password_setup", "step_results", "setup_step_results"):
+        if key in summary:
+            summary[key] = _safe_password_result_tree(summary[key])
     if password_result is not None and password_result.get("completion_pending") is True:
         return task_gateway.OperationResult(
             "failed",

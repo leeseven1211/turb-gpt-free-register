@@ -86,6 +86,7 @@ def _error(
         "live_check_driver": "protocol_reset",
         "auth_method": "protocol_reset",
         "stage": stage,
+        "failure_stage": stage,
         "cause_code": cause_code or code,
     }
     if password_confirmed:
@@ -255,6 +256,15 @@ def _send_reset_otp(session: BrowserSession, *, report=None, check=None) -> None
     observe = getattr(session, "observe_payload", None)
     if callable(observe):
         observe(payload)
+
+
+def _capture_reset_request_error(error: BaseException) -> dict:
+    """只提取发码请求的受控诊断，原始异常由 helper 独立写入私有现场。"""
+    from core.accounts.password_setup.transport_diagnostics import capture_reset_request_error
+
+    return capture_reset_request_error(
+        error, method="POST", endpoint="password_reset_send_otp",
+    )
 
 
 def _wait_reset_otp(email: str, after_ts: float, *, check=None) -> str:
@@ -769,7 +779,34 @@ def _run_password_reset(
             if callable(checkpoint):
                 checkpoint()
             otp_after_ts = time.time()
-            _send_reset_otp(session)
+            try:
+                _send_reset_otp(session)
+            except (CancellationRequested, OperationCancelled, OperationLeaseLost):
+                raise
+            except ProtocolPasswordResetError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                try:
+                    diagnostics = _capture_reset_request_error(exc)
+                except Exception:
+                    diagnostics = None
+                if (
+                    not isinstance(diagnostics, dict)
+                    or diagnostics.get("native_wreq_error") is not True
+                    or diagnostics.get("native_category") != "request"
+                ):
+                    raise
+                diagnostics = dict(diagnostics)
+                diagnostics.update(operation="email_otp_send", response_observed=False)
+                raise ProtocolPasswordResetError(
+                    "password_reset_request_failed",
+                    "重置密码发码请求未完成，未收到远端响应",
+                    stage="email_otp",
+                    category="network",
+                    cause_code="password_reset_request_failed",
+                    retryable=True,
+                    detail=diagnostics,
+                ) from None
             note("password_reset_otp", f"已发送重置验证码（{attempt}/{attempts}）")
             try:
                 otp_code = _wait_reset_otp(email, otp_after_ts, check=checkpoint)

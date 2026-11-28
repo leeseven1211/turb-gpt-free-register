@@ -104,6 +104,70 @@ _SAFE_REPLAY_EVIDENCE_KEYS = frozenset({
     "source_vm_match_verified", "source_http_match_verified",
 })
 
+_PASSWORD_RESET_NATIVE_CATEGORIES = frozenset({
+    "request", "tls", "connection", "proxy_connection", "connection_reset",
+    "body", "builder", "decoding", "http_status", "redirect", "upgrade",
+    "websocket", "timeout", "not_observed",
+})
+_PASSWORD_RESET_NATIVE_SOURCES = frozenset({"incomplete_message", "not_observed"})
+_PASSWORD_RESET_EXCEPTION_TYPES = frozenset({
+    "TlsError", "ConnectionError", "ProxyConnectionError", "ConnectionResetError",
+    "BodyError", "BuilderError", "DecodingError", "StatusError", "RequestError",
+    "RedirectError", "UpgradeError", "WebSocketError", "TimeoutError",
+    "RuntimeError", "ValueError", "TypeError", "OSError", "BrokenPipeError",
+    "ConnectionAbortedError", "ConnectionRefusedError", "other",
+})
+_PASSWORD_RESET_EXCEPTION_MODULES = frozenset({"exceptions", "builtins", "other"})
+
+
+def _scrub_password_reset_request_diagnostics(value: Any) -> dict | None:
+    """只保留改密发码 helper 的稳定事实，拒绝异常正文和现场路径。"""
+    if not isinstance(value, dict):
+        return None
+    if value.get("endpoint") != "password_reset_send_otp" or value.get("operation") != "email_otp_send":
+        return None
+    safe = {}
+    for key, expected in (("method", "POST"), ("endpoint", "password_reset_send_otp"),
+                          ("operation", "email_otp_send")):
+        if value.get(key) == expected:
+            safe[key] = expected
+    for key in ("response_observed", "native_wreq_error", "private_artifact_written",
+                "cause_chain_truncated"):
+        if isinstance(value.get(key), bool):
+            safe[key] = value[key]
+    if value.get("native_category") in _PASSWORD_RESET_NATIVE_CATEGORIES:
+        safe["native_category"] = value["native_category"]
+    if value.get("native_source") in _PASSWORD_RESET_NATIVE_SOURCES:
+        safe["native_source"] = value["native_source"]
+    for key in ("exception_type", "exception_module"):
+        text = str(value.get(key) or "").strip()
+        if (
+            (key == "exception_type" and text in _PASSWORD_RESET_EXCEPTION_TYPES)
+            or (key == "exception_module" and text in _PASSWORD_RESET_EXCEPTION_MODULES)
+        ):
+            safe[key] = text
+    causes = value.get("causes")
+    if isinstance(causes, (list, tuple)):
+        safe_causes = []
+        for item in list(causes)[:3]:
+            if not isinstance(item, dict):
+                continue
+            cause = {}
+            for key in ("exception_type", "exception_module"):
+                text = str(item.get(key) or "").strip()
+                if (
+                    (key == "exception_type" and text in _PASSWORD_RESET_EXCEPTION_TYPES)
+                    or (key == "exception_module" and text in _PASSWORD_RESET_EXCEPTION_MODULES)
+                ):
+                    cause[key] = text
+            if item.get("native_category") in _PASSWORD_RESET_NATIVE_CATEGORIES:
+                cause["native_category"] = item["native_category"]
+            if cause:
+                safe_causes.append(cause)
+        if safe_causes:
+            safe["causes"] = safe_causes
+    return safe or None
+
 
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{8,}\b")
 
@@ -209,6 +273,10 @@ def _scrub(value: Any, depth: int = 0) -> Any:
         for raw_key, raw_value in list(value.items())[:120]:
             key = str(raw_key)[:100]
             lowered = key.lower()
+            if lowered == "cause_diagnostics":
+                scrubbed = _scrub_password_reset_request_diagnostics(raw_value)
+                if scrubbed is not None:
+                    raw_value = scrubbed
             if lowered in _SAFE_REPLAY_KEYS:
                 if lowered == "replay_evidence":
                     def scrub_evidence(item, depth=0):
@@ -255,11 +323,16 @@ def _scrub(value: Any, depth: int = 0) -> Any:
                     if not (isinstance(raw_value, bool) or valid_driver or valid_mode):
                         continue
                 elif lowered == "password_setup" and isinstance(raw_value, dict):
+                    diagnostics = _scrub_password_reset_request_diagnostics(
+                        raw_value.get("cause_diagnostics"),
+                    )
                     raw_value = {k: v for k, v in raw_value.items() if k in {
                         "ok", "status", "message", "error", "error_code", "cause_code", "failure_stage",
                         "remote_receipt_state", "mutation_submitted", "action_dispatched", "reconcile_required",
                         "browser_opened", "password_driver", *_SAFE_PASSWORD_RECEIPT_KEYS,
                     }}
+                    if diagnostics is not None:
+                        raw_value["cause_diagnostics"] = diagnostics
                 elif lowered != "password" or not isinstance(raw_value, bool):
                     continue
             out[key] = _scrub(raw_value, depth + 1)

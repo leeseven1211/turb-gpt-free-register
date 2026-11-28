@@ -79,6 +79,55 @@ class WebUIRuntimeTests(unittest.TestCase):
         self.assertNotIn("cookie", result.summary["auth_diagnostics"])
         self.assertNotIn("password", result.summary)
 
+    def test_safe_operation_result_projects_failed_nested_password_reset_diagnostics(self):
+        result = runtime._safe_operation_result({
+            "status": "failed",
+            "message": "重置密码发码请求未完成",
+            "error": "password_reset_stage_failed",
+            "password_setup": {
+                "status": "failed",
+                "error": "password_reset_stage_failed",
+                "cause_code": "password_reset_request_failed",
+                "stage": "email_otp",
+                "mutation_submitted": False,
+                "action_dispatched": False,
+                "remote_receipt_state": "not_submitted",
+                "cause_diagnostics": {
+                    "operation": "email_otp_send",
+                    "response_observed": False,
+                    "method": "POST",
+                    "endpoint": "password_reset_send_otp",
+                    "native_wreq_error": True,
+                    "private_artifact_written": True,
+                    "exception_text": "private text must not pass",
+                },
+            },
+        })
+
+        self.assertEqual("password_reset_request_failed", result.summary["cause_code"])
+        self.assertEqual("email_otp_send", result.summary["cause_diagnostics"]["operation"])
+        self.assertFalse(result.summary["cause_diagnostics"]["response_observed"])
+        self.assertNotIn("exception_text", result.summary["cause_diagnostics"])
+        self.assertNotIn("exception_text", str(result.summary))
+
+    def test_safe_operation_result_keeps_generic_cause_diagnostics(self):
+        result = runtime._safe_operation_result({
+            "status": "failed",
+            "message": "密码前置校验失败",
+            "error": "password_sentinel_failed",
+            "cause_code": "password_sentinel_failed",
+            "cause_diagnostics": {
+                "operation": "password_sentinel",
+                "failure_kind": "http_error",
+                "http_status": 403,
+                "curl_error_code": 35,
+            },
+        })
+
+        self.assertEqual("password_sentinel", result.summary["cause_diagnostics"]["operation"])
+        self.assertEqual(403, result.summary["cause_diagnostics"]["http_status"])
+        self.assertEqual(35, result.summary["cause_diagnostics"]["curl_error_code"])
+
     def test_start_runtime_recovers_and_starts_periodic_workers_once(self):
         with ExitStack() as stack:
             start_settlement = stack.enter_context(patch.object(runtime, "_start_legacy_settlement"))

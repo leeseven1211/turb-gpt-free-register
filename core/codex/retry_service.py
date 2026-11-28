@@ -2306,6 +2306,9 @@ def run_twofa_worker(
         )
         try:
             if manage_task:
+                from core.accounts.operation_results import safe_operation_result
+
+                failure_summary = safe_operation_result(result).summary
                 account_task_store.finish_task(
                     task_id,
                     status=task_status,
@@ -2335,6 +2338,9 @@ def run_twofa_worker(
                         "fallback_failure": result.get("fallback_failure"),
                         "browser_retry_attempts": result.get("browser_retry_attempts", browser_retry_attempts),
                         "account_status_persisted": result.get("account_status_persisted"),
+                        "failure_stage": failure_summary.get("failure_stage"),
+                        "cause_code": failure_summary.get("cause_code"),
+                        "cause_diagnostics": failure_summary.get("cause_diagnostics"),
                     },
                     route={
                         "network_route": route_summary.get("network_route"),

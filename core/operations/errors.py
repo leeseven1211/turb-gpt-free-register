@@ -1490,6 +1490,9 @@ _CAUSE_DETAILS: dict[str, tuple[str, str]] = {
     "password_reset_request_unknown": ("AUTH-PWD-RESET-009", "重置密码结果未知"),
     "password_reset_execution_fence_missing": ("AUTH-PWD-RESET-010", "改密缺少当前执行租约"),
     "password_reset_failed": ("AUTH-PWD-RESET-011", "协议改密执行失败"),
+    "password_reset_request_failed": (
+        "AUTH-PWD-RESET-012", "重置密码发码请求未完成，未收到远端响应",
+    ),
     "password_page_error": ("AUTH-PWD-PAGE", "密码登录页返回明确错误"),
     "auth_operation_timeout": ("AUTH-PAGE-TIMEOUT", "认证页面操作超时"),
     "auth_context_missing": ("AUTH-PAGE-CONTEXT", "登录上下文缺失，需要重新发起登录"),
