@@ -1,6 +1,6 @@
 # 真实设备采集、严格重放与 Rust 改密实施计划
 
-> 状态：代码、本地部署和技术数据阶段已完成并有受控证据；本地 main/deployed 诊断修订为 `1068bad533bf2223a7d8c26051ebbd166ccb95bd`。Python 重跑 `18970` 已终态为 `email_otp_no_mail`，Rust native 采集任务 `18971` 已以 OTP 超时结束，Rust strict 改密仍为 OTP 超时且未提交变更。Python strict retry `539897` 在 preflight 以原生 wreq `TimeoutError` 终态且未派发密码；`539900` 已通过预检，reset OTP 发码请求获得成功回执，但在 `wait_otp` 阶段以 `butler_transport_timeout` / `password_reset_otp_mailbox_unavailable` 标签失败，未提交 mutation/action，未进入最终密码提交或新密码认证。底层根因待定，P3 完整真实闭环未通过。本计划覆盖完整 P2/P3，不以离线证据代替真实业务验收。
+> 状态：代码、本地部署和技术数据阶段已完成并有受控证据；本地 main/deployed 诊断修订为 `1068bad533bf2223a7d8c26051ebbd166ccb95bd`。Python 重跑 `18970` 已终态为 `email_otp_no_mail`，Rust native 采集任务 `18971` 已以 OTP 超时结束，Rust strict 改密仍为 OTP 超时且未提交变更。Python strict retry `539897` 在 preflight 以原生 wreq `TimeoutError` 终态且未派发密码；`539900` 已通过预检，现有解析路径将 reset OTP 发码响应判为接受，但历史原始响应未保留、业务发码未确认，随后在 `wait_otp` 阶段以 `butler_transport_timeout` / `password_reset_otp_mailbox_unavailable` 标签失败，未提交 mutation/action，未进入最终密码提交或新密码认证。底层根因待定，P3 完整真实闭环未通过。本计划覆盖完整 P2/P3，不以离线证据代替真实业务验收。
 > 执行方式：使用 superpowers:writing-plans 与 superpowers:subagent-driven-development，独立工作区并行实现，按接口整合、定向回归、独立审查后本地发布。
 
 **目标：** 注册时采对设备事实、独立持久化原始快照，后续由来源内核重放并完成协议或 Rust 改密，提供配置、HTTP、VM、传输与真实任务证据。
@@ -47,7 +47,7 @@ list_snapshot_metadata(account_id, email) -> list[dict]
 - [x] 在协议画像合并到本地混合对象之前保留真实上游输入。
 - [x] 分别记录实际发送边界的设备头、实际 VM 可读取事实及观测范围。
 - [x] 记录源码、依赖、生成器与 VM 摘要；保留未知值。
-- [x] Rust 注册结果、失败后的已建号结果和 CLI/JSONL 均能回传真实设备快照；Python 账号 `#8716/#4598` 与 Rust native 账号 `#8717/#4599` 的真实采集均已入库。Rust 任务 `536321` / Run `539830` 实际完成 native 建号和两轮发码后为 `sentinel_rs_otp_timeout`，这证明采集入库，不证明邮箱验证或完整注册成功。
+- [x] Rust 注册结果、已有密码创建里程碑后的失败结果和 CLI/JSONL 均能回传真实设备快照；Python 账号 `#8716/#4598` 与 Rust native 账号 `#8717/#4599` 的真实采集均已入库。Rust 任务 `536321` / Run `539830` 进入 native 注册并经历两轮等码后为 `sentinel_rs_otp_timeout`，第二轮 resend 未核对 HTTP 状态。这证明采集入库，不证明邮箱验证或完整注册成功。
 - [x] Roxy 保存真实绑定和实际观测值，接口未返回的字段不推测。
 - [x] 采集/持久化错误不改变注册执行行为，补相关回归。
 
@@ -60,7 +60,7 @@ list_snapshot_metadata(account_id, email) -> list[dict]
 - [x] 记录必要映射，不补发原本未发送的高熵头，不按 OS 猜测 GPU。
 - [x] 预检、密码重置和后续候选认证保持来源内核，不回退到 curl 或其他驱动后声称严格成功。
 - [x] 新可选参数不改变已有普通注册/刷新路径。
-- [ ] 真实 Python 严格任务 `536447` 原 Run `539860` 的 HeaderMap 接口错误已定位并修复；旧 retry Run `539870` 的 `RequestError` 仍无法回溯原细因，新 retry `539897` 在 preflight 以原生 wreq `TimeoutError` 终态且未派发密码；手动 retry `539900` 已通过预检，reset OTP 发码请求获得成功回执，但在 `wait_otp` 阶段以 `butler_transport_timeout` / `password_reset_otp_mailbox_unavailable` 标签失败，`source_bound=4598`、`mutation_submitted=false`、`action_dispatched=false`、`remote_receipt_state=not_submitted`，未进入最终密码提交或新密码认证。常规 W20/T25、run 未记录的可裁剪 `bounded_timeout` 和最终一次 `retryable` 标签不足以确认底层根因。
+- [ ] 真实 Python 严格任务 `536447` 原 Run `539860` 的 HeaderMap 接口错误已定位并修复；旧 retry Run `539870` 的 `RequestError` 仍无法回溯原细因，新 retry `539897` 在 preflight 以原生 wreq `TimeoutError` 终态且未派发密码；手动 retry `539900` 已通过预检，现有解析路径将 reset OTP 发码响应判为接受，但历史原始响应未保留、业务发码未确认，随后在 `wait_otp` 阶段以 `butler_transport_timeout` / `password_reset_otp_mailbox_unavailable` 标签失败，`source_bound=4598`、`mutation_submitted=false`、`action_dispatched=false`、`remote_receipt_state=not_submitted`，未进入最终密码提交或新密码认证。常规 W20/T25、run 未记录的可裁剪 `bounded_timeout` 和最终一次 `retryable` 标签不足以确认底层根因。
 
 ## 任务 4：Rust 同源设备与 VM
 
@@ -105,7 +105,8 @@ list_snapshot_metadata(account_id, email) -> list[dict]
 - [x] 受控 loopback 捕获同内核注册/重放的真实 ClientHello，保留原始摘要和结构差异。
 - [x] 动态 random/GREASE/keyshare 等与稳定项分别比较，不宣称整个 TLS 会话逐字节等价。
 - [x] Python/Rust 新采集快照可读回，刷新、改密及回填不覆盖注册原文。
-- [ ] 对 Python 与 Rust 分别执行真实改密、新密码认证、完整凭据写回和业务核验，记录全部结果与冷却；当前 Rust `536445/539858` 已为 `password_reset_otp_timeout` 且无变更提交，Python `539900` 已在 `wait_otp` 阶段以 `butler_transport_timeout` / `password_reset_otp_mailbox_unavailable` 标签失败且无变更提交，wait_otp 失败根因待定，未到最终密码提交或新密码认证。
+- [x] 完成 OTP 浏览器与收件调查：`#8716` 自然 signup 的发码、物理收件、pipeline 入库和签名/收件绑定已证实；`#8717` 自然发码请求返回 200，先观察约 302 秒，再扩展观察至上海 `18:00:13`（累计约 11 分 33 秒），均没有目标收件、raw cache、v2 或 code event；两个样本仍是 `passwordless_signup`，冻结注册证据均记录 `password_create_http_status=200` 的密码创建请求接受里程碑，但均未完成 email OTP 验证、完整 signup 和完整 session/AT，该 200 不等于完整账号可用。详见 [OTP 调查报告](../../reports/2026-11-28-password-reset-otp-investigation.md)。
+- [ ] 对 Python 与 Rust 分别执行真实改密、新密码认证、完整凭据写回和业务核验，记录全部结果与冷却；当前 Rust `536445/539858` 已为 `password_reset_otp_timeout` 且无变更提交，Python `539900` 的现有解析路径判接受但历史原始响应和业务发码未确认，随后在 `wait_otp` 阶段失败且无变更提交，wait_otp 失败根因待定，未到最终密码提交或新密码认证。
 - [ ] 验证完成后同任务只读重跑、缺失快照、错误来源/档位及失效执行反例。
 
 ## 任务 8：审查、本地部署与交付
@@ -116,7 +117,7 @@ list_snapshot_metadata(account_id, email) -> list[dict]
 - [x] 按真实启动配置 probe 两角色 effective `SENTINEL_PROTOCOL=true`；未写入 `.env`，数据库 revision `122` 无同名键。
 - [x] 审查后通过统一部署入口本地发布诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd`，release 为 `20261128-155844-456749-1068bad5`，receipt 为 `logs/run/deploy/local/20261128-155844-456749/deployment.json`，Rust pinned SHA256 仍为 `7bbc1794db6a44499299739c0f89d671005f02393558d8b3d14ef8a093cefd56`。
 - [x] 核对最新发布 web/worker PID `15115/15050`、8000 仅由 Web 监听、运行 release 和 `/healthz`、`/readyz`、`/login` 健康检查；运行态核验上海 `16:02:47` 通过，2,389 个 release 文件及锁完整，磁盘可用约 `39.758 GiB`，证据为 `runtime-checks-20261128T080247706204Z.json`。
-- [ ] 补齐完整受管 API 真实验收；Python retry `539900` 停在 `wait_otp` 阶段，当前标签不足以确认底层根因，P3 完整真实闭环仍未完成。
+- [ ] 补齐完整受管 API 真实验收；先完成自然 signup 和可用性验收，再修正 send-otp 响应判定/诊断和阶段选择；Python retry `539900` 停在 `wait_otp` 阶段，历史业务发码未确认，P3 完整真实闭环仍未完成。
 - [x] 统一 deploy 已等待 `18970` 原 OTP 窗口结束并排空后重启，补录最终 PID、监听端口和运行态；最终业务验收仍未完成。
 - [x] 部署后任务终态已补录：`18969` 历史上分类为 `sentinel_rs_email_source_unsupported` 且 native 未启动，`18970` 终态为 `email_otp_no_mail`；Rust native 证据以 `18971` / `536321` / `539830` 为准。两角色 effective probe 为启用只证明配置解析，不能写成 native 或业务执行成功。
 - [x] 诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd` 已在本地 main 并部署；改密发码 `RequestError` 保留 `0600` 私有原文/栈，public 仅保留有限固定字段 `AUTH-PWD-RESET-012` / `failure_stage=email_otp`。native/upstream 和设备 manifest 不变；本轮无远端推送和 Oracle 部署。
