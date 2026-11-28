@@ -29,6 +29,13 @@ from core.codex import cpa_download
 from core.codex.phone_errors import CodexPhoneVerificationError, phone_failure_from_response
 from core.codex.auth_page import CodexAuthPageSession
 from core.codex.session_diagnostics import CodexDiagnosticSession, safe_session_diagnostics
+from core.codex.workspace_policy import (
+    CodexWorkspaceError,
+    current_workspace_target,
+    validate_codex_credential,
+    confirm_workspace_candidate,
+    workspace_scoped,
+)
 from core.sms import provider as sms_provider
 from core.operations.runtime import OperationCancelled, call_cancellable, check_cancelled, current_token, report_stage
 from curl_cffi import requests as curl_requests
@@ -584,6 +591,8 @@ def _confirm_cpa_credential_after_callback(email: str, baseline: dict) -> Path |
                 effective_email = str(usable.get("email") or email)
                 plan = str(usable.get("plan_type") or usable.get("chatgpt_plan_type") or "")
                 return save_codex_credential(usable, effective_email, plan)
+        except CodexWorkspaceError:
+            raise
         except Exception as exc:
             logger.debug("[Codex][CPA] 等待远端凭证确认：%s", str(exc)[:160])
         if time.monotonic() >= deadline:
@@ -1298,6 +1307,7 @@ def _credential_file_name(email: str, plan_type: str) -> str:
 
 def save_codex_credential(storage: dict, email: str, plan_type: str) -> Path:
     """保存 Codex 凭证到数据库；返回兼容路径标识，不生成本地文件。"""
+    validate_codex_credential(storage, email)
     out_dir = _PROJECT_ROOT / _cfg.CODEX_OUTPUT_DIRNAME
     fname = _credential_file_name(email, plan_type)
     path = out_dir / fname
@@ -1490,6 +1500,7 @@ def _remote_callback_result(
 # ============================================================
 
 @serialize_email_auth
+@workspace_scoped
 def run_codex_oauth(
     email: str,
     otp_provider=None,
@@ -1504,6 +1515,7 @@ def run_codex_oauth(
     login_totp_secret: str | None = None,
     phone_enabled: bool | None = None,
     diagnostic_after_mfa: bool = False,
+    workspace_target: dict | None = None,
 ) -> dict:
     """
     Codex OAuth 授权入口。Protocol 使用独立 BrowserSession，并根据服务端
@@ -1519,6 +1531,7 @@ def run_codex_oauth(
         login_totp_secret: 新注册本轮启用的 TOTP secret，仅在内存中传递。
         phone_enabled: 入队时的手机接码开关；未传时读取当前配置。
         diagnostic_after_mfa: 本次登录仅在 MFA 后查询一次会话并停止，不申请号码。
+        workspace_target: 账号任务指定的 Team 或 Personal workspace 目标。
 
     Returns:
         结构化结果 dict。已提交验证但结果未知时返回 attention_required。
@@ -1550,6 +1563,10 @@ def run_codex_oauth(
                 route.region or "-",
                 route.public_dict().get("network_route"),
             )
+            workspace_kwargs = (
+                {"workspace_target": workspace_target}
+                if workspace_target is not None else {}
+            )
             return run_codex_oauth(
                 email,
                 otp_provider=otp_provider,
@@ -1563,6 +1580,7 @@ def run_codex_oauth(
                 login_totp_secret=login_totp_secret,
                 phone_enabled=phone_enabled,
                 diagnostic_after_mfa=diagnostic_after_mfa,
+                **workspace_kwargs,
             )
         finally:
             route.release(reason=f"codex-oauth-{email}")
@@ -1585,6 +1603,10 @@ def run_codex_oauth(
             run_roxy_codex_oauth = resolve_operation_runner(
                 operation_binding("codex_oauth", "roxy")
             )
+            workspace_kwargs = (
+                {"workspace_target": workspace_target}
+                if workspace_target is not None else {}
+            )
             return run_roxy_codex_oauth(
                 email,
                 otp_provider=otp_provider,
@@ -1593,6 +1615,7 @@ def run_codex_oauth(
                 allow_password_reset=allow_password_reset,
                 on_password_reset_submitted=on_password_reset_submitted,
                 phone_enabled=phone_enabled,
+                **workspace_kwargs,
             )
         if oauth_driver not in ("protocol", "api", "http"):
             raise RuntimeError(f"[Codex] 不支持的 CODEX_OAUTH_DRIVER={oauth_driver!r}，当前仅支持 protocol / roxy / same_as_registration")
@@ -1605,6 +1628,7 @@ def run_codex_oauth(
 
     session_type = CodexDiagnosticSession if diagnostic_after_mfa else CodexAuthPageSession
     session = session_type(BrowserSession(proxy=proxy))
+    callback_submitted = False
     try:
         check_cancelled()
         logger.info(f"[Codex] 开始授权（全新 session）：{email}")
@@ -1755,6 +1779,7 @@ def run_codex_oauth(
         #     本地不再用 code 换 token；仅保存 CPA 返回的授权文件或回调回执。
         if auth_source == "cpa":
             submit_payload = _submit_cpa_callback(callback_url)
+            callback_submitted = True
             result = _remote_callback_result(
                 source="cpa", email=email, callback_url=callback_url,
                 auth_url=auth_url or "", state=state, submit_payload=submit_payload,
@@ -1770,6 +1795,7 @@ def run_codex_oauth(
                 session_id=(sub2_auth or {}).get("session_id", ""),
                 redirect_uri=(parse_qs(urlparse(auth_url or "").query).get("redirect_uri") or [""])[0],
             )
+            callback_submitted = True
             result = _remote_callback_result(
                 source="sub2", email=email, callback_url=callback_url,
                 auth_url=auth_url or "", state=state, submit_payload=submit_payload,
@@ -1850,11 +1876,24 @@ def run_codex_oauth(
                 "page_path": "/sign-in-with-chatgpt/codex/consent",
             },
         }
+    except CodexWorkspaceError as exc:
+        logger.warning("[Codex] workspace 归属校验失败：%s", exc)
+        return {
+            **_codex_result(status="failed", email=email, message=str(exc)),
+            "cause_code": exc.code,
+            "error_category": "auth",
+            "callback_submitted": callback_submitted,
+            "credential_confirmed": False,
+        }
     except Exception as exc:
         if not diagnostic_after_mfa and _is_cpa_callback_reauth_error(exc) and _cpa_reauth_round < 2:
             logger.warning(
                 "[Codex][CPA] callback 返回 Timeout waiting for OAuth callback，重新开启第 %s/2 轮 Codex 授权：%s",
                 _cpa_reauth_round + 1, email,
+            )
+            workspace_kwargs = (
+                {"workspace_target": workspace_target}
+                if workspace_target is not None else {}
             )
             return run_codex_oauth(
                 email,
@@ -1868,6 +1907,7 @@ def run_codex_oauth(
                 login_password=login_password,
                 login_totp_secret=login_totp_secret,
                 phone_enabled=phone_enabled,
+                **workspace_kwargs,
             )
         logger.warning(f"[Codex] 失败：{email}，{type(exc).__name__}: {str(exc)[:200]}")
         logger.debug("[Codex] 失败详情:", exc_info=True)
@@ -1907,6 +1947,8 @@ def _protocol_execution_context():
         confirm_email_step=_confirm_email_step,
         confirmed_consent_workspace_id=_confirmed_consent_workspace_id,
         current_workspace_id=_current_workspace_id,
+        current_workspace_target=current_workspace_target,
+        confirm_workspace_candidate=confirm_workspace_candidate,
         decode_auth_session_metadata=_decode_auth_session_metadata,
         decode_jwt_segment=_decode_jwt_segment,
         detect_account_unusable_response_body=detect_account_unusable_response_body,
@@ -1944,6 +1986,7 @@ def _protocol_execution_context():
         with_net_retry=_with_net_retry,
         workspace_cookie_wait_seconds=_WORKSPACE_COOKIE_WAIT_SECONDS,
         workspace_poll_interval_seconds=_WORKSPACE_POLL_INTERVAL_SECONDS,
+        workspace_error=CodexWorkspaceError,
     )
 
 

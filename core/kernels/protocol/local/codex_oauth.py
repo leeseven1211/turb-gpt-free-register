@@ -53,6 +53,8 @@ class ProtocolExecutionContext:
     confirm_email_step: Callable[..., Any]
     confirmed_consent_workspace_id: Callable[..., Any]
     current_workspace_id: Callable[..., Any]
+    current_workspace_target: Callable[..., Any]
+    confirm_workspace_candidate: Callable[..., Any]
     decode_auth_session_metadata: Callable[..., Any]
     decode_jwt_segment: Callable[..., Any]
     detect_account_unusable_response_body: Any
@@ -90,6 +92,7 @@ class ProtocolExecutionContext:
     with_net_retry: Callable[..., Any]
     workspace_cookie_wait_seconds: Any
     workspace_poll_interval_seconds: Any
+    workspace_error: Callable[..., Exception]
 
 
 def _with_net_retry(execution: ProtocolExecutionContext, label: str, fn):
@@ -203,11 +206,31 @@ def _cache_auth_session_payload(execution: ProtocolExecutionContext,
         value = payload.get("auth_session") or payload.get("authSession")
     decoded = execution.decode_auth_session_metadata(value)
     workspaces = decoded.get("workspaces") if isinstance(decoded, dict) else None
+    target = execution.current_workspace_target()
+    if not isinstance(workspaces, list) and target is not None:
+        workspaces = payload.get("workspaces")
     if not isinstance(workspaces, list):
         return
-    ids = [str(item.get("id")) for item in workspaces if isinstance(item, dict) and item.get("id")]
+    ids = [
+        str(item.get("id"))
+        for item in workspaces
+        if isinstance(item, dict) and item.get("id")
+    ]
     if ids:
         session._codex_auth_session_payload = {"workspaces": [{"id": item} for item in ids]}
+    # 旧缓存契约只保留 ID；personal 结构单独缓存，避免把 Team 当成个人 workspace。
+    if target is None:
+        return
+    personal_candidates = [
+        str(item.get("id"))
+        for item in workspaces
+        if isinstance(item, dict)
+        and item.get("id")
+        and _workspace_structure(item) == "personal"
+    ]
+    # 某些响应只携带 ID；此时保留同一轮较早响应中已确认的结构信息。
+    if any(_workspace_structure(item) for item in workspaces if isinstance(item, dict)):
+        session._codex_personal_workspace_candidates = personal_candidates
 
 
 def _bootstrap_authorize(execution: ProtocolExecutionContext,
@@ -519,42 +542,32 @@ def _submit_email_otp(execution: ProtocolExecutionContext, session: Any, code: s
     return execution.resp_json(resp)
 
 
-def _current_workspace_id(execution: ProtocolExecutionContext, session: Any) -> tuple[str, str, bool]:
-    """只读取当前会话已确认的工作区 ID；不发请求、不等待。"""
-    def find_workspace_id(payload: dict) -> str:
-        workspaces = payload.get("workspaces") if isinstance(payload, dict) else None
-        for workspace in workspaces if isinstance(workspaces, list) else []:
-            if isinstance(workspace, dict) and workspace.get("id"):
-                return str(workspace["id"])
+def _workspace_structure(workspace: dict) -> str:
+    """读取 workspace 的结构标记；不使用套餐字段推断个人/Team。"""
+    if not isinstance(workspace, dict):
         return ""
-
-    raw = None
-    try:
-        for cookie in session.session.cookies.jar:
-            if cookie.name == "oai-client-auth-session":
-                raw = cookie.value
-                break
-    except Exception:
-        pass
-    if not raw:
-        try:
-            raw = session.session.cookies.get("oai-client-auth-session")
-        except Exception:
-            raw = None
-
-    if raw:
-        workspace_id = find_workspace_id(execution.decode_auth_session_metadata(raw))
-        if workspace_id:
-            return workspace_id, "cookie", True
-    workspace_id = find_workspace_id(getattr(session, "_codex_auth_session_payload", {}) or {})
-    if workspace_id:
-        return workspace_id, "cache", bool(raw)
-    return "", "", bool(raw)
+    value = (
+        workspace.get("structure")
+        or workspace.get("workspace_type")
+        or workspace.get("type")
+        or ""
+    )
+    value = str(value).strip().lower()
+    return value if value in {"personal", "team", "workspace"} else ""
 
 
-def _confirmed_consent_workspace_id(execution: ProtocolExecutionContext, session: Any) -> str:
-    """确认 Cookie 与本轮 Auth 元数据中只有一个一致的工作区。"""
-    payloads = [getattr(session, "_codex_auth_session_payload", {}) or {}]
+def _workspace_entries(payload: dict) -> list[dict]:
+    workspaces = payload.get("workspaces") if isinstance(payload, dict) else None
+    return [
+        workspace
+        for workspace in (workspaces if isinstance(workspaces, list) else [])
+        if isinstance(workspace, dict) and workspace.get("id")
+    ]
+
+
+def _workspace_payloads(execution: ProtocolExecutionContext, session: Any) -> tuple[list[dict], bool]:
+    payloads = []
+    cookie_present = False
     raw_cookies = []
     try:
         raw_cookies = [
@@ -570,15 +583,140 @@ def _confirmed_consent_workspace_id(execution: ProtocolExecutionContext, session
                 raw_cookies.append(raw)
         except Exception:
             pass
-    payloads.extend(execution.decode_auth_session_metadata(raw) for raw in raw_cookies)
-    workspace_ids = set()
-    for payload in payloads:
-        workspaces = payload.get("workspaces") if isinstance(payload, dict) else None
-        for workspace in workspaces if isinstance(workspaces, list) else []:
-            workspace_id = workspace.get("id") if isinstance(workspace, dict) else None
-            if not isinstance(workspace_id, str) or not workspace_id.strip():
-                return ""
-            workspace_ids.add(workspace_id.strip())
+    cookie_present = bool(raw_cookies)
+    payloads.extend(
+        execution.decode_auth_session_metadata(raw) for raw in raw_cookies
+    )
+    cached = getattr(session, "_codex_auth_session_payload", {}) or {}
+    if cached:
+        payloads.append(cached)
+    return payloads, cookie_present
+
+
+def _select_workspace_id(
+    execution: ProtocolExecutionContext, session: Any,
+) -> tuple[str, str, bool, str]:
+    """按当前目标选择 workspace，并返回失败原因供错误分类。"""
+    payloads, cookie_present = _workspace_payloads(execution, session)
+    entries = [entry for payload in payloads for entry in _workspace_entries(payload)]
+    target = execution.current_workspace_target()
+    if target is None:
+        return (
+            str(entries[0]["id"]) if entries else "",
+            "cookie" if cookie_present and entries else "cache" if entries else "",
+            cookie_present,
+            "ok" if entries else "unconfirmed",
+        )
+
+    expected = str(target.get("workspace_id") or "").strip()
+    if expected:
+        for entry in entries:
+            if str(entry.get("id") or "").strip() == expected:
+                return expected, "cookie" if cookie_present else "cache", cookie_present, "ok"
+        return "", "", cookie_present, "missing" if entries else "unconfirmed"
+
+    if str(target.get("kind") or "").strip().lower() == "personal":
+        personal_ids = {
+            str(entry.get("id") or "").strip()
+            for entry in entries
+            if _workspace_structure(entry) == "personal"
+        }
+        personal_ids.update(
+            str(value).strip()
+            for value in (getattr(session, "_codex_personal_workspace_candidates", []) or [])
+            if str(value).strip()
+        )
+        if len(personal_ids) == 1:
+            workspace_id = next(iter(personal_ids))
+            execution.confirm_workspace_candidate(
+                workspace_id, structure="personal"
+            )
+            return workspace_id, "cookie" if cookie_present else "cache", cookie_present, "ok"
+        if len(personal_ids) > 1:
+            return "", "", cookie_present, "ambiguous"
+        return "", "", cookie_present, "missing" if entries else "unconfirmed"
+    return "", "", cookie_present, "unconfirmed"
+
+
+def _current_workspace_id(execution: ProtocolExecutionContext, session: Any) -> tuple[str, str, bool]:
+    """只读取当前会话已确认的工作区 ID；不发请求、不等待。"""
+    # 未指定目标时保持注册主流程的旧 cookie/cache 语义：只读取 jar
+    # 中首个同名 cookie，解析失败后再回退缓存，不扫描后续同名 cookie。
+    if execution.current_workspace_target() is None:
+        def find_workspace_id(payload: dict) -> str:
+            workspaces = payload.get("workspaces") if isinstance(payload, dict) else None
+            for workspace in workspaces if isinstance(workspaces, list) else []:
+                if isinstance(workspace, dict) and workspace.get("id"):
+                    return str(workspace["id"])
+            return ""
+
+        raw = None
+        try:
+            for cookie in session.session.cookies.jar:
+                if cookie.name == "oai-client-auth-session":
+                    raw = cookie.value
+                    break
+        except Exception:
+            pass
+        if not raw:
+            try:
+                raw = session.session.cookies.get("oai-client-auth-session")
+            except Exception:
+                raw = None
+
+        if raw:
+            workspace_id = find_workspace_id(execution.decode_auth_session_metadata(raw))
+            if workspace_id:
+                return workspace_id, "cookie", True
+        workspace_id = find_workspace_id(getattr(session, "_codex_auth_session_payload", {}) or {})
+        if workspace_id:
+            return workspace_id, "cache", bool(raw)
+        return "", "", bool(raw)
+
+    workspace_id, source, cookie_present, _reason = _select_workspace_id(execution, session)
+    return workspace_id, source, cookie_present
+
+
+def _confirmed_consent_workspace_id(execution: ProtocolExecutionContext, session: Any) -> str:
+    """确认 Cookie 与本轮 Auth 元数据中只有一个一致的工作区。"""
+    payloads, _cookie_present = _workspace_payloads(execution, session)
+    if execution.current_workspace_target() is None:
+        workspace_ids = set()
+        for payload in payloads:
+            workspaces = payload.get("workspaces") if isinstance(payload, dict) else None
+            for workspace in workspaces if isinstance(workspaces, list) else []:
+                workspace_id = workspace.get("id") if isinstance(workspace, dict) else None
+                if not isinstance(workspace_id, str) or not workspace_id.strip():
+                    return ""
+                workspace_ids.add(workspace_id.strip())
+        return next(iter(workspace_ids)) if len(workspace_ids) == 1 else ""
+    entries = [entry for payload in payloads for entry in _workspace_entries(payload)]
+    workspace_ids = {
+        str(entry.get("id") or "").strip() for entry in entries if entry.get("id")
+    }
+    target = execution.current_workspace_target()
+    if target is not None:
+        expected = str(target.get("workspace_id") or "").strip()
+        if expected and expected in workspace_ids:
+            return expected
+        if not expected and str(target.get("kind") or "").strip().lower() == "personal":
+            personal_ids = {
+                str(entry.get("id") or "").strip()
+                for entry in entries
+                if _workspace_structure(entry) == "personal"
+            }
+            personal_ids.update(
+                str(value).strip()
+                for value in (getattr(session, "_codex_personal_workspace_candidates", []) or [])
+                if str(value).strip()
+            )
+            if len(personal_ids) == 1:
+                workspace_id = next(iter(personal_ids))
+                execution.confirm_workspace_candidate(
+                    workspace_id, structure="personal"
+                )
+                return workspace_id
+        return ""
     return next(iter(workspace_ids)) if len(workspace_ids) == 1 else ""
 
 
@@ -596,9 +734,19 @@ def _get_workspace_id(execution: ProtocolExecutionContext, session: Any) -> str:
 
         remaining = deadline - execution.clock.monotonic()
         if remaining <= 0:
-            if not cookie_present:
-                raise RuntimeError("[Codex] 找不到 oai-client-auth-session cookie，无法取 workspace_id")
-            raise RuntimeError("[Codex] oai-client-auth-session 中无可用 workspace_id")
+            _workspace_id, _source, _cookie, reason = _select_workspace_id(execution, session)
+            if execution.current_workspace_target() is None:
+                if not cookie_present:
+                    raise RuntimeError("[Codex] 找不到 oai-client-auth-session cookie，无法取 workspace_id")
+                raise RuntimeError("[Codex] oai-client-auth-session 中无可用 workspace_id")
+            codes = {
+                "missing": "codex_workspace_missing",
+                "ambiguous": "codex_workspace_ambiguous",
+                "mismatch": "codex_workspace_mismatch",
+                "unconfirmed": "codex_workspace_unconfirmed",
+            }
+            code = codes.get(reason, "codex_workspace_unconfirmed")
+            raise execution.workspace_error(code, "Codex workspace 目标未能从本轮 Auth 会话确认")
         execution.clock.sleep(min(execution.workspace_poll_interval_seconds, remaining))
 
 
@@ -781,7 +929,12 @@ def _follow_login_continue_step(execution: ProtocolExecutionContext,
         if final_path == "/api/accounts/workspace/select":
             return "workspace", ""
         if final_path == "/sign-in-with-chatgpt/codex/consent":
-            workspace_id = execution.confirmed_consent_workspace_id(session) if status == 200 and not payload else ""
+            target = execution.current_workspace_target()
+            workspace_id = (
+                execution.confirmed_consent_workspace_id(session)
+                if status == 200 and (not payload or target is not None)
+                else ""
+            )
             if workspace_id:
                 execution.logger.info("[Codex] 已确认授权页及单一工作区，继续工作区选择")
                 return "workspace", workspace_id

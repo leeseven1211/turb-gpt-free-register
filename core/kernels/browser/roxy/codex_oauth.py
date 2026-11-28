@@ -44,6 +44,7 @@ class BrowserExecutionContext:
     click_any: Any
     click_consent_retry_button: Callable[..., Any]
     click_if_present: Callable[..., Any]
+    confirm_workspace_candidate: Callable[..., Any]
     click_passwordless_signup_if_present: Any
     current_execution_context: Any
     detect_account_unusable_login_state: Callable[..., Any]
@@ -93,6 +94,7 @@ class BrowserExecutionContext:
     type_otp: Any
     uses_roxy_saved_password_entry: Callable[..., Any]
     wait_for_callback: Callable[..., Any]
+    workspace_error: Callable[..., Exception]
 
 
 def _is_callback_url(execution: BrowserExecutionContext, url: str) -> bool:
@@ -1374,7 +1376,270 @@ def _read_email_otp_validate_dead_code(execution: BrowserExecutionContext, drive
     return ""
 
 
-def _finish_consent_workspace(execution: BrowserExecutionContext, driver, email: str = "", *, phone_enabled: bool | None = None) -> str:
+def _workspace_candidate_scan(execution: BrowserExecutionContext, driver) -> dict:
+    """读取工作区选择控件，保留候选元素供调用方精确点击。"""
+    script = r"""
+    return (() => {
+      const visible = el => !!el && !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+        && getComputedStyle(el).visibility !== 'hidden'
+        && getComputedStyle(el).display !== 'none';
+      const text = el => String(el?.innerText || el?.textContent || '')
+        .replace(/\s+/g, ' ').trim();
+      const attr = (el, names) => {
+        for (const name of names) {
+          const value = el?.getAttribute?.(name);
+          if (value) return String(value).trim();
+        }
+        return '';
+      };
+      const ancestorAttr = (el, names) => {
+        let current = el;
+        for (let i = 0; current && i < 5; i += 1, current = current.parentElement) {
+          const value = attr(current, names);
+          if (value) return value;
+        }
+        return '';
+      };
+      const explicitPersonal = el => {
+        const values = [
+          attr(el, ['data-workspace-kind', 'data-kind', 'data-type']),
+          attr(el, ['aria-label']),
+          text(el),
+        ].join(' ').toLowerCase();
+        return /\bpersonal\b|个人工作区|个人空间|个人账户|个人帳戶/.test(values);
+      };
+      const roots = [...document.querySelectorAll(
+        'input[type="radio"],[role="radio"],[role="option"],' +
+        '[data-workspace-id],[data-team-id],[data-testid*="workspace" i],' +
+        '[name*="workspace" i],button[name*="workspace" i],label'
+      )].filter(node => node.tagName !== 'SELECT').filter(visible);
+      const selects = [...document.querySelectorAll(
+        'select[name*="workspace" i],[data-workspace-select]'
+      )].filter(visible);
+      const bodyText = text(document.body);
+      const panelSignal = /choose (?:a )?workspace|select (?:a )?workspace|workspace selection|选择工作区|选择团队|选择團隊/i.test(bodyText);
+      const candidates = [];
+      const seen = new Set();
+      for (const node of roots) {
+        const nodeTag = String(node.tagName || '').toLowerCase();
+        const nodeRole = String(node.getAttribute('role') || '').toLowerCase();
+        const nodeIsControl = nodeTag === 'input' || nodeTag === 'button' ||
+          nodeTag === 'select' || nodeRole === 'radio' || nodeRole === 'option';
+        const nestedControl = node.querySelector?.(
+          'input[type="radio"],button,select,[role="radio"],[role="option"]'
+        );
+        if (nodeTag !== 'label' && !nodeIsControl && nestedControl &&
+            !node.hasAttribute('data-workspace-id') &&
+            !node.hasAttribute('data-team-id')) continue;
+        if (String(node.getAttribute('type') || '').toLowerCase() === 'radio' && node.id) {
+          const associatedLabel = [...document.querySelectorAll('label')]
+            .find(label => (label.getAttribute('for') || label.htmlFor || '') === node.id);
+          if (associatedLabel && visible(associatedLabel)) continue;
+        }
+        const root = node.closest('[data-workspace-id],[data-team-id],label,[role="radio"],[role="option"]') || node;
+        if (!visible(root) || seen.has(root)) continue;
+        seen.add(root);
+        const linkedId = root.tagName === 'LABEL'
+          ? (root.getAttribute('for') || root.htmlFor || '')
+          : '';
+        const linked = linkedId ? document.getElementById(linkedId) : null;
+        const field = linked || root.querySelector?.('input[type="radio"],[role="radio"],[role="option"]') || node;
+        const fieldName = attr(field, ['name']);
+        const fieldValue = attr(field, ['value']);
+        const workspaceId = ancestorAttr(field, ['data-workspace-id', 'data-workspaceid']) ||
+          (/(^|[_-])workspace(?:[_-]id)?$/i.test(fieldName) ? fieldValue : '');
+        const teamId = ancestorAttr(node, ['data-team-id', 'data-teamid']);
+        const testId = attr(field, ['data-testid']) || attr(root, ['data-testid']);
+        const role = String(node.getAttribute('role') || root.getAttribute('role') || '').toLowerCase();
+        const nodeText = text(root);
+        const workspaceSignal = !!workspaceId || !!teamId ||
+          /workspace|team|工作区|工作空间|工作區|團隊|团队|personal|个人/i.test(nodeText) ||
+          /workspace/i.test(testId);
+        if (!workspaceSignal && role !== 'radio' && role !== 'option' &&
+            String(node.getAttribute('type') || '').toLowerCase() !== 'radio') continue;
+        if (!workspaceSignal && !panelSignal) continue;
+        const selected = !!field.checked ||
+          String(node.getAttribute('aria-checked') || root.getAttribute('aria-checked') || '').toLowerCase() === 'true' ||
+          String(node.getAttribute('data-selected') || root.getAttribute('data-selected') || '').toLowerCase() === 'true';
+        candidates.push({
+          element: root,
+          workspace_id: workspaceId,
+          candidate_id: ancestorAttr(field, [
+            'data-workspace-id', 'data-workspaceid', 'data-account-id',
+            'data-id', 'value'
+          ]),
+          option_value: '',
+          team_id: teamId,
+          name: nodeText,
+          explicit_personal: explicitPersonal(root),
+          selected,
+        });
+      }
+      for (const select of selects) {
+        const selectIsWorkspaceControl = !!select.name || select.hasAttribute('data-workspace-select');
+        for (const option of (select.options ? [...select.options] : [])) {
+          const optionValue = attr(option, ['value']);
+          const optionName = text(option);
+          const workspaceId = attr(option, ['data-workspace-id', 'data-workspaceid']) ||
+            (optionValue && selectIsWorkspaceControl ? optionValue : '');
+          const workspaceSignal = !!workspaceId ||
+            /workspace|team|工作区|工作空间|工作區|團隊|团队|personal|个人/i.test(optionName) ||
+            panelSignal;
+          if (!workspaceSignal) continue;
+          candidates.push({
+            element: select,
+            workspace_id: workspaceId,
+            candidate_id: workspaceId || optionValue,
+            option_value: optionValue,
+            team_id: '',
+            name: optionName,
+            explicit_personal: explicitPersonal(option),
+            selected: !!option.selected,
+          });
+        }
+      }
+      return {
+        page_visible: !!document.body,
+        workspace_panel: panelSignal,
+        workspace_ui: candidates.length > 0 || panelSignal,
+        candidates,
+      };
+    })();
+    """
+    try:
+        result = driver.execute_script(script) or {}
+    except Exception as exc:
+        execution.logger.debug("[Codex][Browser] 读取工作区选择控件失败：%s", type(exc).__name__)
+        return {}
+    return result if isinstance(result, dict) else {}
+
+
+def _workspace_candidate_name(candidate: dict) -> str:
+    return " ".join(str(candidate.get("name") or "").split()).strip()
+
+
+def _workspace_target_match(target: dict, candidates: list[dict]) -> tuple[dict | None, str]:
+    """按工作区契约选择唯一候选，不把邮箱账号项当工作区。"""
+    if not isinstance(target, dict):
+        return None, "workspace_target_invalid"
+    kind = str(target.get("kind") or "").strip().lower()
+    workspace_id = str(target.get("workspace_id") or "").strip()
+    target_name = " ".join(str(target.get("name") or "").split()).strip()
+    if kind == "personal":
+        personal = [item for item in candidates if item.get("explicit_personal")]
+        if len(personal) == 1:
+            return personal[0], "explicit_personal"
+        return None, "personal_candidate_missing_or_ambiguous"
+    if kind != "team":
+        return None, "workspace_target_kind_invalid"
+
+    visible_ids = [
+        item for item in candidates
+        if str(item.get("workspace_id") or "").strip()
+        or str(item.get("team_id") or "").strip()
+    ]
+    non_personal = [item for item in candidates if not item.get("explicit_personal")]
+    if workspace_id:
+        # 已知远端 workspace ID 是强匹配，即使展示文案包含 “Personal”
+        # 也不能让名称启发式覆盖精确身份。
+        matches = [item for item in candidates if str(item.get("workspace_id") or "").strip() == workspace_id]
+        if len(matches) == 1:
+            return matches[0], "workspace_id"
+        if len(matches) > 1:
+            return None, "workspace_id_ambiguous"
+    # 只有页面没有暴露任何 ID 时，才允许用精确且唯一的名称兜底。
+    if not visible_ids and target_name:
+        matches = [
+            item for item in non_personal
+            if _workspace_candidate_name(item) == target_name
+        ]
+        if len(matches) == 1:
+            return matches[0], "name"
+        if len(matches) > 1:
+            return None, "name_ambiguous"
+    return None, "workspace_candidate_missing"
+
+
+def _select_workspace_target(execution: BrowserExecutionContext, driver, target: dict) -> dict:
+    """选择目标工作区；页面尚未出现时返回 not_ready，禁止绕过选择。"""
+    scan = _workspace_candidate_scan(execution, driver)
+    if not scan.get("page_visible"):
+        return {"status": "not_ready"}
+    candidates = [item for item in scan.get("candidates") or [] if isinstance(item, dict)]
+    if not candidates:
+        # 标题先渲染、候选项后异步挂载时不能立刻把页面判为 missing。
+        # 旧版/模拟 driver 没有 workspace_panel 字段时保持 not_ready 兼容。
+        if (
+            scan.get("workspace_panel")
+            or scan.get("workspace_ui")
+            or "workspace_panel" not in scan
+        ):
+            return {"status": "not_ready"}
+        # 页面已可见且明确没有 workspace 控件，交由 consent 页判断是否可以
+        # 继续通用授权。普通登录页不能在这里被视为已选择目标。
+        return {"status": "no_workspace_ui"}
+    matched, matched_by = _workspace_target_match(target, candidates)
+    if matched is None:
+        return {"status": "mismatch", "reason": matched_by}
+    candidate_id = str(
+        matched.get("workspace_id")
+        or matched.get("candidate_id")
+        or ""
+    ).strip()
+    is_personal_without_id = (
+        str(target.get("kind") or "").strip().lower() == "personal"
+        and not str(target.get("workspace_id") or "").strip()
+    )
+    if is_personal_without_id and candidate_id:
+        execution.confirm_workspace_candidate(candidate_id, structure="personal")
+    if matched.get("selected"):
+        return {"status": "already_selected", "matched_by": matched_by}
+    element = matched.get("element")
+    try:
+        option_value = str(matched.get("option_value") or "")
+        if option_value:
+            driver.execute_script(
+                "arguments[0].value=arguments[1];"
+                "arguments[0].dispatchEvent(new Event('change', {bubbles:true}));",
+                element,
+                option_value,
+            )
+        else:
+            driver.execute_script("arguments[0].click();", element)
+    except Exception:
+        try:
+            element.click()
+        except Exception as exc:
+            execution.logger.debug("[Codex][Browser] 点击目标工作区失败：%s", type(exc).__name__)
+            return {"status": "mismatch", "reason": "target_click_failed"}
+    return {"status": "selected", "matched_by": matched_by}
+
+
+def _is_explicit_codex_consent_page(driver) -> bool:
+    """仅识别明确的 Codex 授权页面，避免把普通登录页当成无工作区 consent。"""
+    try:
+        parsed = urlparse(str(driver.current_url or ""))
+    except Exception:
+        return False
+    if parsed.scheme.lower() != "https" or (parsed.hostname or "").lower() != "auth.openai.com":
+        return False
+    path = parsed.path.rstrip("/").lower()
+    return path in {
+        "/consent",
+        "/oauth/authorize",
+        "/sign-in-with-chatgpt/codex/consent",
+        "/sign-in-with-chatgpt/codex/oauth/authorize",
+    }
+
+
+def _finish_consent_workspace(
+    execution: BrowserExecutionContext,
+    driver,
+    email: str = "",
+    *,
+    phone_enabled: bool | None = None,
+    workspace_target: dict | None = None,
+) -> str:
     """点击 Codex consent/workspace 页面里的继续/允许按钮，直到 callback。
 
     手机验证页可能在最初 8 秒探测窗口之后才出现。Callback 循环必须持续识别
@@ -1383,6 +1648,7 @@ def _finish_consent_workspace(execution: BrowserExecutionContext, driver, email:
     end = execution.clock.time() + int(execution.load_callback_timeout())
     consent_retry_attempts = 0
     max_consent_retry_attempts = 3
+    workspace_selected = workspace_target is None
     while execution.clock.time() < end:
         execution.check_cancelled()
         callback = execution.extract_callback_url_from_any_window(driver)
@@ -1395,6 +1661,50 @@ def _finish_consent_workspace(execution: BrowserExecutionContext, driver, email:
                 execution.auth_path_for_log(current),
             )
             execution.do_phone_verification_if_present(driver, phone_enabled=phone_enabled)
+            continue
+        if not workspace_selected:
+            selection = _select_workspace_target(execution, driver, workspace_target)
+            status = str(selection.get("status") or "")
+            if status == "mismatch":
+                reason = str(selection.get("reason") or "target_not_found")
+                code_suffix = (
+                    "ambiguous" if "ambiguous" in reason
+                    else "mismatch" if "mismatch" in reason
+                    else "missing" if "missing" in reason
+                    else "unconfirmed"
+                )
+                raise execution.workspace_error(
+                    f"codex_workspace_{code_suffix}",
+                    f"目标工作区无法确认：{reason}",
+                )
+            if status in {"selected", "already_selected"}:
+                workspace_selected = True
+                execution.logger.info(
+                    "[Codex][Browser] 已精确选择目标工作区：matched_by=%s",
+                    selection.get("matched_by") or "selected",
+                )
+                execution.human_delay("form")
+                continue
+            if (
+                status == "no_workspace_ui"
+                and _is_explicit_codex_consent_page(driver)
+            ):
+                workspace_selected = True
+                execution.logger.info(
+                    "[Codex][Browser] 明确 consent 页面未提供工作区控件，继续通用授权并保留凭证归属校验"
+                )
+                continue
+            if (
+                consent_retry_attempts < max_consent_retry_attempts
+                and execution.click_consent_retry_button(driver)
+            ):
+                consent_retry_attempts += 1
+                execution.human_delay("form")
+                continue
+            if email and execution.select_existing_account_if_present(driver, email):
+                execution.human_delay("form")
+                continue
+            execution.cancellable_sleep(0.8)
             continue
         if consent_retry_attempts < max_consent_retry_attempts and execution.click_consent_retry_button(driver):
             consent_retry_attempts += 1
@@ -1421,4 +1731,9 @@ def _finish_consent_workspace(execution: BrowserExecutionContext, driver, email:
                 break
         if not clicked:
             execution.cancellable_sleep(0.8)
+    if workspace_target is not None and not workspace_selected:
+        raise execution.workspace_error(
+            "codex_workspace_missing",
+            "目标工作区未出现或未能确认：workspace_candidate_missing",
+        )
     return execution.wait_for_callback(driver, timeout=5)

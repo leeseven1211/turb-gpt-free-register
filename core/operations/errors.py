@@ -1399,6 +1399,18 @@ _CAUSE_DETAILS: dict[str, tuple[str, str]] = {
     "codex_phone_verification_disabled": (
         "CFG-CODEX-PHONE-001", "Codex OAuth 需要手机号验证，但手机接码已关闭，已退出授权",
     ),
+    "codex_workspace_missing": (
+        "OA-CODEX-WORKSPACE-001", "本轮授权未找到目标工作区，可在确认成员关系后重跑",
+    ),
+    "codex_workspace_ambiguous": (
+        "OA-CODEX-WORKSPACE-002", "Codex 授权目标工作区不唯一，未自动选择默认项",
+    ),
+    "codex_workspace_mismatch": (
+        "OA-CODEX-WORKSPACE-003", "Codex 凭证所属工作区与目标不符，未覆盖已有本地凭证",
+    ),
+    "codex_workspace_unconfirmed": (
+        "OA-CODEX-WORKSPACE-004", "Codex 凭证未提供可核验的目标工作区，授权结果待确认",
+    ),
     "email_otp_failed": ("MAIL-OTP-001", "邮箱验证码验证未完成"),
     "email_otp_code_rejected": ("OA-OTP-CODE-001", "验证码被远端拒绝（wrong_email_otp_code）"),
     "email_otp_send_failed": ("MAIL-SEND-001", "验证码发送请求失败"),

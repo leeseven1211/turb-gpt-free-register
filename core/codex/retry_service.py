@@ -10,6 +10,7 @@ from pathlib import Path
 
 from config.operation_drivers import operation_driver_values, registration_codex_driver
 from core import db
+from core.codex.workspace_policy import CodexWorkspaceError
 from core.operations import run_log as task_run_log
 from core.accounts.credentials import get_account_totp_secret_candidate
 from core.operations.runtime import OperationCancelled, report_stage
@@ -2357,6 +2358,8 @@ def _run_worker_legacy(
     target_log_path: str | Path | None = None,
     task_id: int | None = None,
     task_trigger: str = "manual",
+    workspace_target: dict | None = None,
+    resolve_workspace: bool = False,
 ) -> dict:
     """执行一次 Codex 补跑，并把脱敏后的关键阶段写入统一任务实例。"""
     fh: logging.Handler | None = None
@@ -2389,6 +2392,10 @@ def _run_worker_legacy(
         check_stop_requested(email)
 
         account_task_store.start_task(task_id, message="开始补跑 Codex OAuth 授权")
+        if resolve_workspace and workspace_target is None:
+            from core.codex.workspace_target import resolve_workspace_target
+
+            workspace_target = resolve_workspace_target(db.get_account_by_email(email) or {})
 
         from core.codex.oauth import run_codex_oauth
 
@@ -2543,6 +2550,7 @@ def _run_worker_legacy(
                 ),
                 allow_password_reset=allow_password_reset,
                 on_password_reset_submitted=(_checkpoint_password_reset if allow_password_reset else None),
+                **({"workspace_target": workspace_target} if workspace_target is not None else {}),
             )
         else:
             result = run_codex_oauth(
@@ -2551,6 +2559,7 @@ def _run_worker_legacy(
                 force=True,
                 allow_password_reset=allow_password_reset,
                 on_password_reset_submitted=(_checkpoint_password_reset if allow_password_reset else None),
+                **({"workspace_target": workspace_target} if workspace_target is not None else {}),
             )
         if account_route is not None:
             # 标准任务页需要展示补跑实际使用的平台/地区；只写公开元数据，绝不落代理凭据。
@@ -2601,6 +2610,14 @@ def _run_worker_legacy(
         db.update_account_codex_status(email, "stopped", result["message"])
         logger.warning("[Codex 补跑] %s 已停止: %s", email, result["message"])
         return result
+    except CodexWorkspaceError as exc:
+        result = {
+            "status": "failed", "ok": False, "message": str(exc),
+            "cause_code": exc.code, "error_category": "auth",
+        }
+        db.update_account_codex_status(email, "failed", result["message"])
+        logger.warning("[Codex 补跑] 授权工作区未确认：%s", exc.code)
+        return result
     except Exception as exc:
         if is_stop_requested(email):
             result = {"status": "stopped", "ok": False, "message": "用户手动停止 Codex 补跑"}
@@ -2642,6 +2659,8 @@ def _run_worker_legacy(
                 "proxy_used": route_summary.get("proxy_used"),
             }
             try:
+                from core.codex.operation_service import _safe_codex_failure_details
+
                 account_task_store.finish_task(
                     task_id,
                     status=task_status,
@@ -2658,6 +2677,8 @@ def _run_worker_legacy(
                         "message": result.get("message"),
                         "credential_saved": bool(result.get("file_path")),
                         "oauth_driver": oauth_driver or None,
+                        **_safe_codex_failure_details(result),
+                        **({"workspace_target": workspace_target} if workspace_target is not None else {}),
                     },
                     route=route,
                     validation_method=f"codex_oauth:{oauth_driver or 'unknown'}",
@@ -2697,9 +2718,14 @@ def run_worker(
                 or (expected_account and expected_account != int(account.get("id") or 0))
                 or (not expected_email and not expected_account)):
             raise concurrency.ConcurrencyPolicyError("concurrency_policy_invalid", "Codex 内联调用与父许可账号不一致")
+        workspace_options = {}
+        if parent.task_type in {"codex_retry", "account_setup_retry", "twofa_retry"}:
+            # 工作区解析也须进入 worker 的异常收口，避免兼容任务永久排队。
+            workspace_options["resolve_workspace"] = True
         return _run_worker_legacy(
             email, batch_label=batch_label, clear_log=clear_log, target_log_path=target_log_path,
             task_id=task_id, task_trigger=task_trigger,
+            **workspace_options,
         )
 
     queued = codex_operation_service.submit(email, trigger=task_trigger)
