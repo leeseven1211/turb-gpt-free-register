@@ -1,7 +1,7 @@
 # 设备画像复用与协议改密方案（2026-11-27 修订）
 
-> 状态：**P1 已完成；P2/P3 的采集、快照存储、来源内核重放、Rust bridge/reset 和受管入口已实现，并有离线、本机受控及本地 PostgreSQL 证据。本地版本 `0b89ee49` 已发布，Rust 二进制 SHA256 为 `7bbc1794db6a44499299739c0f89d671005f02393558d8b3d14ef8a093cefd56`。真实账号业务验收仍未完成。**
-> 当前证据包括 136 项 Rust/Python 分组离线证据、真实 native → Python bridge → PostgreSQL 的快照链路，以及 Python/Rust 本机 TLS 条件结构和 VM 观测。它们不能替代完整 TLS 等价、SDK challenge 实际挑战、真实改密/登录/业务核验。已完成数据库备份和 4,597 条 `legacy_import` 操作证据写入；Oracle 未部署、代码未推送远端。进程 PID、监听端口和健康检查以发布验收记录为准，当前不补写未取得的值。
+> 状态：**P1 已完成；P2/P3 的采集、快照存储、来源内核重放、Rust bridge/reset 和受管入口已实现，并有离线、本机受控及本地 PostgreSQL 证据。本地 main 最新诊断修订为 `1068bad533bf2223a7d8c26051ebbd166ccb95bd`，Rust 二进制 SHA256 仍为 `7bbc1794db6a44499299739c0f89d671005f02393558d8b3d14ef8a093cefd56`。真实账号业务验收仍未完成。**
+> 当前证据包括既有冻结回归、最新直接范围 `167 passed/342 subtests` 的受控回归、真实 native → Python bridge → PostgreSQL 的快照链路、Python/Rust 本机 TLS 条件结构和 VM 观测；另有 `27` 个非相关 WebUI 测试未选，独立审查无阻断，Roxy fixture 隔离和 3 个 whitelist 阴性反例已分别验证。它们不能替代完整 TLS 等价、SDK challenge 实际挑战、真实改密/登录/业务核验。最新发布诊断修订为 `1068bad533bf2223a7d8c26051ebbd166ccb95bd`，web/worker PID 为 `15115/15050`，8000 仅由 Web 监听，`/healthz`、`/readyz`、`/login` 均已通过。Python 重跑 `18970` 已终态为 `email_otp_no_mail`；Rust strict `536445/539858` 已为 OTP 超时且未提交变更，Python retry `539897` 在 preflight 以原生 wreq `TimeoutError` 终态，`539900` 已因 `butler_transport_timeout` / `password_reset_otp_mailbox_unavailable` 失败且未提交变更。Oracle 未部署、代码未推送远端。
 > 本文取代旧稿中的“三部分必须全部完成才能改密”“入库归一”和“未知结果必须人工对账”等约定。注册主流程的具体改动仍须另行说明并获得确认。
 
 ## 0. 目标、分层与交付范围
@@ -13,7 +13,7 @@
 | 阶段 | 内容 | 边界 |
 |---|---|---|
 | P1：协议改密闭环 | 沿用现有操作入口和驱动配置，补齐重新登录结果写回、业务核验、检查点恢复与邮箱错误分类 | **实现、定向回归与本地真实验收已完成**；不改注册流程，不要求历史账号先达到完整 L2 重放条件 |
-| P2：真实画像采集 | 区分不可变注册快照与最近操作快照，保存真实来源、HTTP 与 VM 环境事实 | **代码已实现并完成离线、本机受控及 PostgreSQL 链路证据；本地账号 `#8716` 的注册快照 `#4598` 已读回**；更广泛真实业务验收待完成 |
+| P2：真实画像采集 | 区分不可变注册快照与最近操作快照，保存真实来源、HTTP 与 VM 环境事实 | **Python 账号 `#8716/#4598` 与 Rust native 账号 `#8717/#4599` 的真实采集均已入库**；前者停在邮箱 OTP，后者两轮发码后 `sentinel_rs_otp_timeout`，均不能写成完整注册成功 |
 | P3：严格重放与 Rust 改密 | 在证据完整的画像上验证重放，再接入 Rust 改密执行 | **代码和受控证据已落地**；完整 TLS/SDK challenge、真实账号改密和业务核验仍待验收，不把普通成功称为完整重放 |
 
 P1 基于现有实现完善，不另建调度系统、密码状态机或通用认证框架。Roxy 改密保持现行行为；不把本设计扩大为注册自动改密、换绑邮箱或其他账号操作的重构。
@@ -199,6 +199,7 @@ P1 为改密独立生成符合现有密码规则、且不同于原密码的候�
 | 邮箱明确过期/撤销/凭据失效 | 邮箱资源原因；不与暂时网络故障混合 |
 | 邮箱超时、限流、服务错误、解析错误 | 分别保留来源、HTTP/传输/格式原因，允许后续重跑 |
 | OTP 等待超时、验证码拒绝 | 保留取码或验码阶段与远端具体回执 |
+| Butler 只读取码证据不足 | 账号 `#8717` 的三种 `since` 只读查询均为 pending/no_code；已排除本地时间窗口和去重过滤，但不能据此断言物理邮箱没有任何邮件 |
 | 明确 `sensitive_action_cooldown` | 记录真实冷却原因，本轮停止重复派发 |
 | reset 请求读超时、断连、无响应 | 传输原因 + 结果未知；保留同一候选，不禁止重跑 |
 | 明确密码认证失败、MFA 失败、身份不一致 | 分别分类，不用会话 200 代替认证 |
@@ -262,7 +263,11 @@ HTTP 和 VM 分别记录。高熵真值与请求头发送状态至少区分“�
 - native 设备事实使用运行时 `device_id`、原始 fingerprint、实际 emulation、kernel build、HTTP/VM 观测作为一个来源载荷；禁止把不同来源的 device ID 和 raw fingerprint 拼接。
 - HTTP 只记录显式传给 native client 的设备相关请求头及其发送状态，native 默认头仍为未观测；不能把显式构造对象称为 wire 已验证。
 - Rust 的 `oai-did` 只在严格设备上下文中校验，并拒绝缺失、冲突、重复或错误域的值；它不构成完整设备或 TLS 等价证明。
-- 本地发布后的协议注册验收记录了任务 `18967`、账号 `#8716` 和注册快照 `#4598`；任务停在等待邮箱验证码，未形成完整业务成功。Rust 任务 `18968` 在旧 guard 阻断处未启动改密/注册流程，待补丁发布后重新验收。
+- 最新 coverage（as of `2026-11-28T08:14:46.373121Z`，上海 `16:14:46`）记录总账号 `7,798`（含归档），registration `2` 行 / `2` 个账号、missing registration `7,796`；operation `4,602` 行 / `4,599` 个账号（`legacy_import=4,597` 行 / `4,597` 个账号，`password_reset=5` 行 / `2` 个账号），总 snapshot `4,604` 行且全部可读，raw 可用账号 `4,599`，10 项交叉检查全为 true。证据为 `latest-coverage-final-post539900-20261128T081436Z-b2a8efd8-kind-breakdown.json` 及同前缀 dry-run 文件；旧 postdeploy 统计仅作历史记录，不能把历史回填升级为真实注册采集。
+- `#4598/#4599` source eligibility 均通过：Python 9 项源码与 installed wreq 完整 manifest 相等，Rust 33 项源码 build fingerprint 相等，generator 均相等；source HTTP 仅为 observed、VM 为 eligible=true，`source_http_match`、`source_vm_match`、`full_tls` 均为 false。`source_bound` 不等于 strict full；Rust `timezone_iana` 仍 unobserved，Python HTTP native defaults 未观测。证据为 `latest-source-eligibility-20261128T071852Z-c6523c67.json`。
+- Rust 任务 `536321` / Run `539830` 已实际运行 native 建号并完成两轮发码，最终分类为 `sentinel_rs_otp_timeout`；账号 `#8717` 的 registration snapshot `#4599` 已入库，emulation 为 Chrome146，manifest 为 `sha1:3726df081af3617f04fc507cc987c72431f19357`，snapshot digest 为 `0ba64625ef6e200ecb990a2e836fc132835f7b8233e25ef09057ef522aa731a6`。这证明真实采集入库，不证明邮箱验证或完整注册成功。
+- 本地发布后的协议注册验收记录了任务 `18967`、账号 `#8716` 和注册快照 `#4598`；原任务停在等待邮箱验证码，重跑任务 `18970` 已终态为 `email_otp_no_mail`，未形成完整业务成功。Rust 任务 `18968` 在旧 guard 阻断处未启动改密/注册流程，重跑 `18969` 仍仅为配置来源不支持分类。后续 Rust native 真实证据以任务 `18971`、Task `536321` / Run `539830` 为准。
+- Rust 重跑任务 `18969` 已终态失败，错误分类为 `sentinel_rs_email_source_unsupported`：本地 `SENTINEL_PROTOCOL` 启动 flag 未开启，Rust native 未启动。两角色备份已完成，`.env` 未写入同名键，数据库 revision `122` 也不存在同名键；两角色 effective 配置 probe 均为启用。配置 probe 只证明启动配置解析结果，不能写成 native 或业务执行成功。
 - `challenge_executed` 与 `collector_snapshot_executed` 即使在执行失败时写入，也只证明原挑战实例的来源 VM 可读环境被采到；它们不能单独证明 SDK challenge 程序已执行成功、挑战已通过或业务请求成功。
 
 ## 6. P3：严格画像重放（实现已落，真实业务待验收）
@@ -298,18 +303,24 @@ HTTP 和 VM 分别记录。高熵真值与请求头发送状态至少区分“�
 
 Python Wreq 重放保留显式请求边界；Rust Wreq 的 redirect policy 在最终显式响应处可观察，但没有逐跳设备检查证据时不宣称每一跳均已验证。SDK challenge 仍需在真实目标环境中验收；离线 VM、loopback 和本机受控请求只能证明观测与分类链路。
 
+缺少注册快照时，受管严格入口应返回 `registration_snapshot_missing` 并标记 strict unavailable；本地任务 `536318`、Run `539828` 已复验该边界，`mutation_submitted=false`、`action_dispatched=false`、`remote_receipt_state=not_submitted`，且未发码或发起重置。该门禁证明不会在缺少注册证据时执行变更，不证明真实账号业务成功。
+
+P3 真实入口当前分开记录：Rust 严格任务 `536445` / Run `539858` 已确认 `source_bound` 和注册快照 `#4599`，最终为 `password_reset_otp_timeout`；`mutation_submitted=false`、`action_dispatched=false`、`remote_receipt_state=not_submitted`，账号密码和注册 digest 未变化，仅生成 operation snapshot `#4601`。Python 严格任务原 Run `539860` 的 HeaderMap 接口错误已定位并修复；旧 retry Run `539870` 的 `RequestError` 原细因无法回溯。retry Run `539897` 在 preflight 以原生 wreq `TimeoutError` 终态，未进入 send-OTP；手动 retry Run `539900` 已通过预检并成功发送 reset OTP，但 wait_otp 因 `butler_transport_timeout` / `password_reset_otp_mailbox_unavailable` 失败，`source_bound=4598` 且未提交 mutation/action，未进入最终密码提交或新密码认证。诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd` 已部署，仅收紧改密发码错误的私有/public 诊断边界，不改变 native、upstream 或设备 manifest。
+
+`#8716/#8717` 终态后的 API readback 显示密码、AT 和原 registration digest 均未变化；两账号均无 AT 与新密码认证闭环。只读回读不能替代改密成功证据。
+
 ## 7. Rust 与原四项问题的处理
 
 | 原问题 | 修订后的结论 |
 |---|---|
 | settings 是否支持免邮箱改密 | 已验证一个样本仍需邮箱码，P1 采用现有接码路径，不再把 settings 核实当作开发阻碍，也不泛化为所有账号唯一入口 |
-| Rust 注册回传画像 | 真实采集确实缺失；先写明完整输出与消费通道，待具体方案确认，当前文档修订不授权修改注册链路 |
+| Rust 注册回传画像 | `536321/539830` 已证明 native 设备事实经 JSONL/sidecar、Python bridge 和快照仓储入库；`#8717/#4599` 的邮箱验证仍未完成，不能把部分建号证据写成完整注册成功 |
 | Rust Chrome152 | 当前固定依赖/画像能力最高 149；本轮核实的已发布 util 版本也仍不含 152，Git 源码已有更高档位。按发布版路线等待，不在本方案中升级或重新编译 |
 | 上游生成器补 WebGL/OS | 原“存档 Apple 就是注册实际发送 Apple”判断撤销。先修正采集与回放口径；本阶段不改生成器实际发送内容 |
 
 Rust 的实际维护入口为 `native/sentinel-rs`，Python 桥接默认优先查找该目录下二进制，显式配置可以覆盖。`packages/sentinel-rs-at-refresh` 副本不能当作当前实际运行实现。
 
-后续 Rust 采集方案必须覆盖真实设备固定后的采集、CLI/协议输出、Python 桥接消费和独立持久化。当前注册结果不是直接消费一份完整 result JSON，不能只给 Rust 结构加字段就宣称通道完成；部分已建号但后处理失败的路径也要保留设备事实。
+Rust 采集方案已覆盖真实设备固定后的采集、CLI/协议输出、Python 桥接消费和独立持久化；部分已建号但后处理失败的路径保留设备事实。当前仍需把邮箱验证、完整注册结果和业务身份核验与采集快照分开验收。
 
 采集不得为方便落库而覆盖仍参与后处理请求的 Python 会话。保存原始结构已足以避免依赖种子重新生成；如需保存种子，还要记录国家与生成器版本。刷新画像也依赖输入 device_id、国家和生成规则，不能无条件承诺“第一次刷新之后永远不变”。
 
@@ -333,7 +344,7 @@ Rust 改密后续复用现有认证能力，但提升 `read_session/authenticate
 
 P2 检查原始值可还原、快照不会被后续操作覆盖、来源与构建可追溯、HTTP 发送状态与 VM 事实区分，以及采集失败不改变注册行为。P3 分层检查配置、HTTP、VM、传输与真实操作，并保留不支持及证据缺失的具体结果。
 
-P2/P3 的代码和受控证据已完成，本地版本 `0b89ee49` 已发布并补齐了数据库备份与 4,597 条历史操作证据导入；但完整 TLS/SDK challenge、Python/Rust 真实改密、新密码认证、凭据写回、业务接口核验和冷却样本仍待验收。Python 任务 `18967` 因无邮箱验证码停在等待阶段；Rust 任务 `18968` 被旧 guard 阻断且未启动，不能写成 Rust 流程失败或成功。当前不填写未取得证据的 PID、监听端口或健康检查结论；Oracle 未部署、代码未推送远端。涉及任何注册驱动执行行为的变化，先说明根因、位置、行为与影响并取得明确确认。
+P2/P3 的代码和受控证据已完成，本地 main 已包含并部署诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd`；最新 coverage 为总账号 `7,798`、可读 registration `2`、operation `4,602`、总 snapshot 行 `4,604`，直接范围回归和 source eligibility 均已记录。但完整 TLS/SDK challenge、Python/Rust 真实改密、新密码认证、凭据写回、业务接口核验和冷却样本仍待验收。Python 重跑任务 `18970` 已终态为 `email_otp_no_mail`；Rust 任务 `18968` 被旧 guard 阻断，重跑任务 `18969` 已按 `sentinel_rs_email_source_unsupported` 分类且 native 未启动，native 真实证据以 `18971/536321/539830` 为准。Python retry `539897` 已在 preflight 以原生 wreq `TimeoutError` 终态，`539900` 已因 `butler_transport_timeout` / `password_reset_otp_mailbox_unavailable` 失败，未到最终密码提交或新密码认证；API readback 也显示 `#8716/#8717` 密码、AT 和 registration digest 未变化。Oracle 未部署、代码未推送远端。涉及任何注册驱动执行行为的变化，先说明根因、位置、行为与影响并取得明确确认。
 
 ## 9. 代码与既有规则参考
 
