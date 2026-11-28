@@ -1,8 +1,27 @@
 # 当前构建的严格改密验收进展
 
-2026 年 11 月 28 日，本机以 `24491ba7` 和 Rust 二进制 `b250d61d` 运行 Python、Rust 各一个新验收样本。本轮开始时本地 `main` 的文档提交为 `7b73f4a6`。两个样本均在邮箱验证码阶段失败，当前构建的注册设备快照已写入。P3 的严格改密、新密码认证、凭据写回和业务接口验收仍待完成。[发码判定修复及发布记录](2026-11-28-password-reset-send-contract-fix.md)
+2026 年 11 月 28 日，本机运行 `54d9dcee`，Rust 二进制 SHA256 为 `914d575e1c279aac6c7641d54e8706216e2604393dbbbe87edf0470f544a3e41`。本次又以最终部署的 Python、Rust 内核各尝试一个新的真实注册样本，两个样本均因未收到邮箱验证码结束。新的不可变注册设备快照已保存并核验，P3 的严格改密、新密码认证、凭据写回和业务接口验收仍待完成。[当前发布记录](2026-11-28-password-reset-cooldown-projection.md)
 
-## 真实采集与样本状态
+## 最终部署构建的真实采集
+
+本批通过既有 Email Butler 导入入口取得两个独立 iCloud 资源。导入回执、租约归属、本地邮箱池和收件绑定的全部只读校验通过；开始前本地可领库存为零，导入后可领资源恰好为本批两份。两次注册均经正常 `/api/jobs` 入口提交。
+
+| 驱动 | Job / Task / Run | 账号 / 邮箱资源 / 注册快照 | 终态 |
+|---|---|---|---|
+| Python `protocol_oss_2` | `18976` / `536696` / `540113` | `#8720` / `2735` / `#4607` | `email_otp_no_mail` |
+| Rust `sentinel_rs` | `18977` / `536713` / `540130` | `#8721` / `2736` / `#4608` | `sentinel_rs_otp_timeout` |
+
+`13:13:06Z` 的独立只读核验确认，两份快照均可解密，摘要、账号、邮箱、设备 ID 和原注册来源绑定通过，第二个只读连接中的密文和摘要均保持不变。Python 的 9 项源码完整清单、已安装 wreq 和生成器版本与来源匹配；保留 40 个原始设备字段、7 条 HTTP 派发观测、91 项设备头状态，来源 requirements VM 可用。Rust 的完整 33 项源码清单与最终二进制匹配，指纹为 `sha1:935561ba243eccc4a59478f23764dd784995e99c`；保留 35 个原始字段、11 条 HTTP 派发观测、121 项设备头状态和原 VM 观测，`timezone_iana` 明确为未观测。两份快照状态仍为 `partial`，来源绑定不等于完整注册或严格业务验收通过。
+
+`13:18:41Z` 完成当前二进制对真实来源 `#4608` 的本机重放。35 个原始字段、设备 ID、构建、生成器、档位和已知 VM 设备事实均与来源相等；来源两次 authorize 的 22 项设备头状态，与重放派发和本机接收的 11 项状态一致。仅执行一次无凭据的 `127.0.0.1` GET，返回 204，源快照密文和摘要未变。该 probe 的 VM 状态为 `configured_vm_not_challenge_execution`，没有重新执行来源 SDK challenge、认证站请求或完整 TLS 握手，也没有执行注册、发码或改密。
+
+`13:19:38Z` 的全量只读覆盖率统计为：账号 `7,802`；注册快照 `6` 行、覆盖 `6` 个账号；缺少注册快照行的账号 `7,796`；操作快照 `4,603` 行、覆盖 `4,599` 个账号，其中 `legacy_import` 为 `4,597` 行、覆盖 `4,597` 个账号。共 `4,609` 行快照均可解密。两份新账号均有本地密码字段，均无 AT、完整 session 和可读未过期协议会话；这些是存储存在性检查，不能证明远端密码可用。
+
+`13:12:58.914Z` 的数据库只读快照中，两个地址自 `13:01:20Z` 起的 raw、兼容收件、v2 和 code event 均为零。物理邮箱的完整只读头部检查于 `13:13:56.712Z` 结束，INBOX、All Mail、Junk 和 Trash 均未发现目标地址、母地址或同地址族邮件；source、地址、配置和管道绑定校验均通过。远端实际派发和转发环节仍缺直接证据，不能据此断言验证码已经发送或邮箱永久失效。
+
+以下章节保留前次 `24491ba7` / `b250d61d` 的历史样本、重放和浏览器结果。[前次发布记录](2026-11-28-password-reset-send-contract-fix.md)
+
+## 前次构建的真实采集与样本状态
 
 导入批次通过现有入口原样导入两个 iCloud `plus_alias` 资源。导入数量、资源与租约归属、两个独立地址以及本地绑定的只读校验均通过。
 
@@ -49,12 +68,29 @@ Rust `#4606` 的数据库解密读回与独立复核均通过：原始画像、�
 
 现有 Turb 客户端仅允许从 Email Butler 的 `icloud_hme` 来源领用，两个新资源所属的地址族均没有已验证投递证据。截至 `11:36:02Z`，剩余 `92` 个 iCloud 候选及其地址族也都没有此类证据。Oracle 现有授权范围为只读，其他 provider 仍被该客户端的授权配置拒绝。
 
-可靠的后续验收需要可验证实际收件的邮箱资源。使用 Cloudflare 来源的验证方案仍待用户授权。取得可用资源后，分别用当前 Python、Rust 内核完成自然注册，确认账号可用并核对同源快照，再完成严格改密、新密码登录、凭据读回和业务身份核验。
+最终部署构建的两份新增 iCloud 资源也已按正常入口尝试，仍未收到验证码，结果见文首。另通过原 `#8716` / Job `18975` 的正常重试入口，显式选择 `roxy`、关闭 debug，于 `13:12:51.150006Z` 创建 Job `18978` / Task `536389` / Run `540164`，用于同一已验证收件邮箱的指纹浏览器对照。该次也以 `external.email`、`email_otp` 阶段失败。它使用新设备和会话，不构成原注册设备严格重放。
+
+本轮 Roxy 逐条网络记录显示，邮箱阶段的 `POST /api/accounts/passwordless/send-otp` 返回 200，随后页面进入 `/create-account/password`，密码提交对应 `password_create` 回执和 `POST /api/accounts/user/register` 返回 200，之后进入邮箱验证码页。没有 `/password/verify` 的证据，因此不能将日志中的 `resume_login` 名称或进入 OTP 页面解释为保存密码已经登录成功。数据库截至 `13:21:02.117Z` 的 raw、兼容收件、v2 和 code event 为零；物理邮箱检查于 `13:21:04.366Z` 结束，同样无目标、母地址或同地址族邮件。
+
+浏览器清理日志记录 `13:19:15.619Z` 关闭、`13:19:16.520Z` 删除本轮环境；`13:27:09.907Z` 的 Roxy 连接列表返回成功且为空。环境删除后无法再按原 profile 做独立列表核验，清理结论范围为日志和当前连接状态。三个本轮任务的终态、许可和资源在 `13:27:02Z` 已只读核对：有效账号租约与未释放执行许可均为零，三个代理租约均已释放；该结论仅限本批任务，不代表全局队列为空。
+
+可靠的后续验收仍需要完整注册且可验证实际收件的同源账号。Cloudflare 来源方案仍待既有授权问题回复，尚未修改策略。取得可用样本后，分别完成严格改密、新密码登录、凭据读回、业务身份核验和同任务只读复验。
+
+`13:21:41Z` 的上游只读库存核查确认，当前授权虽允许 `primary` 和 `plus_alias`，可领 iCloud 资源实际为 primary `0`、plus_alias `90`。`4,266` 个 primary 中，`3,694` 个已有同服务活动租约、`56` 个被 `new_only` 历史使用条件排除，其余 `516` 个来源或生命周期不可用、或被现有条件过滤。Turb 正常导入预览仅支持 provider 和数量，不能指定 primary；本次未更改权限、租约和分配条件，也未继续随机领用剩余 plus 地址。
 
 ## 本地证据
 
 脱敏记录位于 `logs/run/diagnostics/device-profiles-p3-20261128/`。
 
+- `acceptance/54dfinal-import-verified-sanitized-20261128T130112872313Z.json`
+- `acceptance/54dfinal-source-verification-readonly-20261128T131306311447Z.json`
+- `acceptance/54dfinal-rust-4608-strict-loopback.json`
+- `acceptance/54dfinal-coverage-readonly-20261128T131943018903Z.json`
+- `acceptance/privateacceptance/54dfinal-mail-sanitized-20261128T131355988409Z.json`
+- `acceptance/privateacceptance/54d-primary-hme-inventory-readonly-20261128T132140202390Z.json`
+- `acceptance/privateacceptance/54droxycontrol-mail-sanitized-20261128T132102908065Z.json`
+- `acceptance/privateacceptance/roxy18978-final-local-readonly-20261128T132709907518Z.json`
+- `acceptance/54dfinal-batch-terminal-readonly-20261128T132702428196Z.json`
 - `acceptance/24491-import-verified-sanitized-20261128T111455912954Z.json` 与 `acceptance/24491-current-sample-bindings.json`
 - `acceptance/24491-current-capture-coverage.json` 与两条注册 Job 终态记录
 - `acceptance/24491-root-rust-source-match.json` 与 `otp-investigation/rust-registration-4606-persisted-source-verification.json`

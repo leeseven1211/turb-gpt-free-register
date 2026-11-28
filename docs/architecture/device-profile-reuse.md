@@ -1,7 +1,8 @@
 # 设备画像复用与协议改密方案（2026-11-27 修订）
 
-> 状态：**P1 已完成；P2/P3 的采集、不可变快照、来源内核重放、Rust bridge/reset 和受管入口已实现并本地部署。本地运行修订为 `24491ba74b952f9d70f8951ac355f18401fe825c`，Rust SHA256 为 `b250d61d2ced19dc018d7e7f98fdc346fdf2b5cd6c97ebf6a429782c13dcdc89`。Python/Rust 真实严格改密、新密码重新登录及业务验收仍未完成。**
-> 当前直接范围回归 `126 passed/271 subtests`，Rust 完整离线 `144 passed`；既有快照存储、本机 TLS 条件结构和 VM 证据继续保留。Web/Worker PID 为 `70338/70306`，release、native SHA、监听端口、健康、就绪和登录均通过。新 Rust 构建不能严格匹配旧快照 `#4599`，原二进制与旧快照均保留；须取得当前构建的新真实注册快照后完成严格改密。最新修复与发布详见[发码判定报告](../reports/2026-11-28-password-reset-send-contract-fix.md)。历史 OTP 失败记录不代表新版本真实业务验收结果。代码未推送远端、Oracle 未部署。
+> **P1 已完成。P2/P3 的采集、不可变快照、来源内核重放、Rust bridge/reset 和受管入口已实现并本地部署。** 本地运行修订为 `54d9dcee0efbe030b0af0e9e3da30e6f0ed12416`，Rust SHA256 为 `914d575e1c279aac6c7641d54e8706216e2604393dbbbe87edf0470f544a3e41`。Python 和 Rust 的真实严格改密、新密码重新登录及业务验收仍待完成。
+> 本次发布的 Python 定向回归为 `321 passed/2,881 subtests`，另有 `8 passed/8 subtests` 独立数据库验证，Rust 完整离线测试为 `145 passed`。Web/Worker PID 为 `94808/94769`，已核验 release、native SHA、监听端口、健康、就绪和登录。旧 Rust 快照 `#4599/#4606` 与当前构建指纹不匹配，继续绑定各自的原构建。当前 Rust 构建的严格业务验收需要对应构建的真实注册快照。代码未推送远端，Oracle 未部署。[冷却修复与发布报告](../reports/2026-11-28-password-reset-cooldown-projection.md)
+> 历史发布 `24491ba74b952f9d70f8951ac355f18401fe825c` 使用 Rust 二进制 `b250d61d2ced19dc018d7e7f98fdc346fdf2b5cd6c97ebf6a429782c13dcdc89`，Web/Worker PID 为 `70338/70306`。该版本的 Python 定向回归为 `126 passed/271 subtests`，Rust 完整离线测试为 `144 passed`。快照存储、本机 TLS 条件结构、VM 观测和 OTP 结果按原版本记录。[发码判定及历史发布报告](../reports/2026-11-28-password-reset-send-contract-fix.md)
 > 本文取代旧稿中的“三部分必须全部完成才能改密”“入库归一”和“未知结果必须人工对账”等约定。注册主流程的具体改动仍须另行说明并获得确认。
 
 ## 0. 目标、分层与交付范围
@@ -355,9 +356,9 @@ Rust 改密后续复用现有认证能力，但提升 `read_session/authenticate
 
 P2 检查原始值可还原、快照不会被后续操作覆盖、来源与构建可追溯、HTTP 发送状态与 VM 事实区分，以及采集失败不改变注册行为。P3 分层检查配置、HTTP、VM、传输与真实操作，并保留不支持及证据缺失的具体结果。
 
-当前构建已保存两个新样本的注册快照。Python `#4605` 和 Rust `#4606` 均保留实际采集与来源绑定，快照的 `observation_status` 为 `partial`。两个样本的注册均停在邮箱验证码阶段。[当前构建的严格改密验收进展](../reports/2026-11-28-current-build-password-reset-acceptance.md)
+最终部署构建已保存 Python `#4607` 和 Rust `#4608` 两份新注册快照，均通过实际采集、账号绑定和完整来源构建校验，`observation_status` 为 `partial`。两个样本的注册均因未收到验证码失败。前次 `24491ba7` 的 Python `#4605` 和 Rust `#4606` 按原版本保留。[当前构建的严格改密验收进展](../reports/2026-11-28-current-build-password-reset-acceptance.md)
 
-本地运行版本已更新到 `54d9dcee0efbe030b0af0e9e3da30e6f0ed12416`。发码响应判定、实际重置页落点、Rust 隐式重发以及冷却原因和详情的完整投影均已通过受控回归并完成本地发布。Python 当前真实来源快照的已观测 VM 和设备头本机重放已匹配；Rust `#4606` 的相应结果仅绑定原 `b250d61d`，不作为新构建兼容证明。完整 TLS/SDK challenge、Python/Rust 真实严格改密、新密码认证、凭据写回、业务接口核验和冷却样本仍待验收。Oracle 未部署、代码未推送远端。涉及任何注册驱动执行行为的变化，先说明根因、位置、行为与影响并取得明确确认。[冷却修复与发布报告](../reports/2026-11-28-password-reset-cooldown-projection.md)
+本地运行版本已更新到 `54d9dcee0efbe030b0af0e9e3da30e6f0ed12416`。发码响应判定、实际重置页落点、Rust 隐式重发以及冷却原因和详情的完整投影均已通过受控回归并完成本地发布。Python `#4605` 的同构建来源已观测 VM 和设备头本机重放已匹配；Rust `#4608` 已与当前 `914d575e` 完成真实来源的已知 VM、原始设备和 authorize 显式设备头本机重放，源密文与摘要不变。Rust `#4606` 的旧结果仍只绑定 `b250d61d`。这些 loopback 结果均不代表认证站 wire、服务端 challenge 重放、完整 TLS 或业务成功。Python/Rust 真实严格改密、新密码认证、凭据写回、业务接口核验和冷却样本仍待验收。Oracle 未部署、代码未推送远端。涉及任何注册驱动执行行为的变化，先说明根因、位置、行为与影响并取得明确确认。[冷却修复与发布报告](../reports/2026-11-28-password-reset-cooldown-projection.md)
 
 历史覆盖率截至 2026-11-28 上海 `16:14:46` 为总账号 `7,798`、可读 registration `2`、operation `4,602`、总 snapshot 行 `4,604`，当时的直接范围回归和 source eligibility 均已记录。Python 重跑任务 `18970` 已终态为 `email_otp_no_mail`。Rust 任务 `18968` 被旧 guard 阻断，重跑任务 `18969` 已按 `sentinel_rs_email_source_unsupported` 分类且 native 未启动，native 真实证据以 `18971/536321/539830` 为准。Python retry `539897` 已在 preflight 以原生 wreq `TimeoutError` 终态。`539900` 的当时解析路径判接受，历史原始响应和业务发码未确认，随后在 `wait_otp` 阶段失败，未到最终密码提交或新密码认证。API readback 也显示 `#8716/#8717` 密码、AT 和 registration digest 未变化。[OTP 调查报告](../reports/2026-11-28-password-reset-otp-investigation.md)
 

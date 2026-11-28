@@ -1,6 +1,6 @@
 # 真实设备采集、严格重放与 Rust 改密实施计划
 
-> 状态：代码、本地部署和技术证据已推进至 `54d9dcee0efbe030b0af0e9e3da30e6f0ed12416`，运行态与新 Rust artifact 均已核验。最新回归为 Python `321 passed/2,881 subtests`，另有 8 项独立数据库测试和 8 个 subtests；Rust `145 passed`。已补齐冷却原因、详情、公共/DB 投影和准确回执展示。当前新 Rust 构建不匹配旧注册快照 `#4599/#4606`，须使用新真实注册快照完成 Python/Rust 严格改密、新密码登录、凭据写回和业务核验；完整目标仍 active。[本轮发布](../../reports/2026-11-28-password-reset-cooldown-projection.md)
+> 状态：代码、本地部署和技术证据已推进至 `54d9dcee0efbe030b0af0e9e3da30e6f0ed12416`，运行态与新 Rust artifact 均已核验。最新回归为 Python `321 passed/2,881 subtests`，另有 8 项独立数据库测试和 8 个 subtests；Rust `145 passed`。已补齐冷却原因、详情、公共/DB 投影和准确回执展示。最终构建的 Python/Rust 注册快照 `#4607/#4608` 已保存并通过来源校验，Rust `#4608` 本机设备、已知 VM 和显式设备头重放通过；两个注册样本均因未收到验证码失败。严格改密、新密码登录、凭据写回和业务核验仍待完成，完整目标仍 active。[本轮发布](../../reports/2026-11-28-password-reset-cooldown-projection.md)
 > 执行方式：使用 superpowers:writing-plans 与 superpowers:subagent-driven-development，独立工作区并行实现，按接口整合、定向回归、独立审查后本地发布。
 
 **目标：** 注册时采对设备事实、独立持久化原始快照，后续由来源内核重放并完成协议或 Rust 改密，提供配置、HTTP、VM、传输与真实任务证据。
@@ -119,7 +119,8 @@ list_snapshot_metadata(account_id, email) -> list[dict]
 - [x] 审查后通过统一部署入口本地发布诊断修订 `1068bad533bf2223a7d8c26051ebbd166ccb95bd`，release 为 `20261128-155844-456749-1068bad5`，receipt 为 `logs/run/deploy/local/20261128-155844-456749/deployment.json`，Rust pinned SHA256 仍为 `7bbc1794db6a44499299739c0f89d671005f02393558d8b3d14ef8a093cefd56`。
 - [x] 核对 `1068bad5` 历史发布的 Web/Worker PID `15115/15050`、8000 仅由 Web 监听、运行 release 和 `/healthz`、`/readyz`、`/login` 健康检查。运行态核验上海 `16:02:47` 通过，2,389 个 release 文件及锁完整，磁盘可用约 `39.758 GiB`，证据为 `runtime-checks-20261128T080247706204Z.json`。
 - [x] 已修复 send-otp 回执判定、可信重置页落点和 Rust 隐式重发。`24491ba7` 已在本地发布，Web/Worker 为 `70338/70306`，Rust SHA256 为 `b250d61d2ced19dc018d7e7f98fdc346fdf2b5cd6c97ebf6a429782c13dcdc89`。直接相关 Python `126 passed/271 subtests`，Rust 完整离线 `144 passed`。[发码判定修复报告](../../reports/2026-11-28-password-reset-send-contract-fix.md)
-- [x] 核对当前构建的真实采集增量。Python `#4605` 与 Rust `#4606` 均可读回，注册状态分别停在邮箱验证码阶段。已记录受管续跑的发码回执和实际收件对照。[当前构建的严格改密验收进展](../../reports/2026-11-28-current-build-password-reset-acceptance.md)
+- [x] 核对前次 `24491ba7` 构建的真实采集增量。Python `#4605` 与 Rust `#4606` 均可读回，注册状态分别停在邮箱验证码阶段。已记录受管续跑的发码回执和实际收件对照。[当前构建的严格改密验收进展](../../reports/2026-11-28-current-build-password-reset-acceptance.md)
+- [x] 最终 `54d9dcee` 构建的 Python `#4607` 与 Rust `#4608` 来源、完整构建、设备和密文稳定性校验通过；Rust `#4608` 对当前 `914d575e` 的一次真实 loopback 重放通过。实际注册仍分别为 `email_otp_no_mail` 和 `sentinel_rs_otp_timeout`，不计入真实改密成功。
 - [ ] 补齐受管 API 的真实业务验收。先用当前内核取得完成自然注册、已确认可用的同源样本，再分内核验证严格改密、新密码认证、凭据写回和业务接口。历史 Python Run `539900` 停在 `wait_otp`，当时的业务发码未确认，未进入最终密码提交。
 - [x] 统一 deploy 已等待 `18970` 原 OTP 窗口结束并排空后重启，补录最终 PID、监听端口和运行态；最终业务验收仍未完成。
 - [x] 部署后任务终态已补录：`18969` 历史上分类为 `sentinel_rs_email_source_unsupported` 且 native 未启动，`18970` 终态为 `email_otp_no_mail`；Rust native 证据以 `18971` / `536321` / `539830` 为准。两角色 effective probe 为启用只证明配置解析，不能写成 native 或业务执行成功。
