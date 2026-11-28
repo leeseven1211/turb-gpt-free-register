@@ -2,6 +2,16 @@
 
 2026 年 11 月 28 日，本机运行 `54d9dcee`，Rust 二进制 SHA256 为 `914d575e1c279aac6c7641d54e8706216e2604393dbbbe87edf0470f544a3e41`。本次又以最终部署的 Python、Rust 内核各尝试一个新的真实注册样本，两个样本均因未收到邮箱验证码结束。新的不可变注册设备快照已保存并核验，P3 的严格改密、新密码认证、凭据写回和业务接口验收仍待完成。[当前发布记录](2026-11-28-password-reset-cooldown-projection.md)
 
+## 11 月 29 日收件复核（北京时间）
+
+截至 00:06:11，共用最终邮箱有 6 条入站记录匹配 OpenAI 发件特征，最近一条在 00:05:55。00:10:56 复核同一批记录，其中 1 封解析出验证码，生成了 v2 收件记录和对应的验证码事件。该事件未匹配三个测试样本，汇总也未记录这封邮件所在的文件夹。
+
+00:06:30 和 00:22:51 两次检查最终邮箱。两次均在收件箱读到 30 个邮件头，在“所有邮件”读到 32 个，两者有重叠。垃圾邮件和废纸篓当时均为空。`#8720`、`#8721` 的核查窗口从 11 月 28 日 21:01:20 开始，`#8716` 从 21:12:51 开始。三个样本在窗口内匹配的邮件头、原始入站、兼容收件、v2 收件和验证码事件均为 0。上游转发邮箱的文件夹不在扫描范围内。
+
+11 月 28 日 21:33 至 11 月 29 日 00:14:53，本地新增 `password_change`、`password_reset` 任务均为 0，三个样本也无新增任务或运行。本次确认共用邮箱能收到并解析至少一封验证码邮件。三个样本的记录仍对应修复前的请求，修复后的重新发码和两条内核的真实改密均待验证。
+
+同日，本地 Web 和 Worker 的运行版本均为 `54d9dcee`，`/healthz` 返回 200。00:19:39 的 `/readyz` 返回 503，数据库检查通过，Worker 心跳距检查仅 0.34 秒。17 个必需组件中，任务收尾 `settlement` 和历史清理 `task_retention` 返回 `component_error`。该状态能解释服务未就绪，现有记录未显示它与邮件投递有因果关系。
+
 ## 最终部署构建的真实采集
 
 本批通过既有 Email Butler 导入入口取得两个独立 iCloud 资源。导入回执、租约归属、本地邮箱池和收件绑定的全部只读校验通过；开始前本地可领库存为零，导入后可领资源恰好为本批两份。两次注册均经正常 `/api/jobs` 入口提交。
@@ -90,6 +100,9 @@ Rust `#4606` 的数据库解密读回与独立复核均通过：原始画像、�
 - `acceptance/privateacceptance/54d-primary-hme-inventory-readonly-20261128T132140202390Z.json`
 - `acceptance/privateacceptance/54droxycontrol-mail-sanitized-20261128T132102908065Z.json`
 - `acceptance/privateacceptance/roxy18978-final-local-readonly-20261128T132709907518Z.json`
+- `acceptance/privateacceptance/54dfinal-union-delayed-mail-sanitized-20261128T133313822561Z.json`、`acceptance/privateacceptance/54dfinal-union-delayed-mail-sanitized-20261128T160629695542Z.json`
+- `acceptance/privateacceptance/54dfinal-union-delayed-mail-sanitized-20261128T162249728679Z.json`
+- `acceptance/privateacceptance/mail-control-aggregate-20261128T161055Z.json`
 - `acceptance/54dfinal-batch-terminal-readonly-20261128T132702428196Z.json`
 - `acceptance/24491-import-verified-sanitized-20261128T111455912954Z.json` 与 `acceptance/24491-current-sample-bindings.json`
 - `acceptance/24491-current-capture-coverage.json` 与两条注册 Job 终态记录
