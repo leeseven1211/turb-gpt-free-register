@@ -14,6 +14,9 @@ from core.storage import postgres as postgres_store, records as record_store
 from core.operations import task_gateway as account_task_store
 from core.operations.errors import classify_task_error
 from core.operations.stages import normalize_step_state, resolve_step, stage_label
+from core.accounts.password_setup.transport_diagnostics import (
+    safe_password_reset_request_diagnostics,
+)
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -104,69 +107,8 @@ _SAFE_REPLAY_EVIDENCE_KEYS = frozenset({
     "source_vm_match_verified", "source_http_match_verified",
 })
 
-_PASSWORD_RESET_NATIVE_CATEGORIES = frozenset({
-    "request", "tls", "connection", "proxy_connection", "connection_reset",
-    "body", "builder", "decoding", "http_status", "redirect", "upgrade",
-    "websocket", "timeout", "not_observed",
-})
-_PASSWORD_RESET_NATIVE_SOURCES = frozenset({"incomplete_message", "not_observed"})
-_PASSWORD_RESET_EXCEPTION_TYPES = frozenset({
-    "TlsError", "ConnectionError", "ProxyConnectionError", "ConnectionResetError",
-    "BodyError", "BuilderError", "DecodingError", "StatusError", "RequestError",
-    "RedirectError", "UpgradeError", "WebSocketError", "TimeoutError",
-    "RuntimeError", "ValueError", "TypeError", "OSError", "BrokenPipeError",
-    "ConnectionAbortedError", "ConnectionRefusedError", "other",
-})
-_PASSWORD_RESET_EXCEPTION_MODULES = frozenset({"exceptions", "builtins", "other"})
-
-
 def _scrub_password_reset_request_diagnostics(value: Any) -> dict | None:
-    """只保留改密发码 helper 的稳定事实，拒绝异常正文和现场路径。"""
-    if not isinstance(value, dict):
-        return None
-    if value.get("endpoint") != "password_reset_send_otp" or value.get("operation") != "email_otp_send":
-        return None
-    safe = {}
-    for key, expected in (("method", "POST"), ("endpoint", "password_reset_send_otp"),
-                          ("operation", "email_otp_send")):
-        if value.get(key) == expected:
-            safe[key] = expected
-    for key in ("response_observed", "native_wreq_error", "private_artifact_written",
-                "cause_chain_truncated"):
-        if isinstance(value.get(key), bool):
-            safe[key] = value[key]
-    if value.get("native_category") in _PASSWORD_RESET_NATIVE_CATEGORIES:
-        safe["native_category"] = value["native_category"]
-    if value.get("native_source") in _PASSWORD_RESET_NATIVE_SOURCES:
-        safe["native_source"] = value["native_source"]
-    for key in ("exception_type", "exception_module"):
-        text = str(value.get(key) or "").strip()
-        if (
-            (key == "exception_type" and text in _PASSWORD_RESET_EXCEPTION_TYPES)
-            or (key == "exception_module" and text in _PASSWORD_RESET_EXCEPTION_MODULES)
-        ):
-            safe[key] = text
-    causes = value.get("causes")
-    if isinstance(causes, (list, tuple)):
-        safe_causes = []
-        for item in list(causes)[:3]:
-            if not isinstance(item, dict):
-                continue
-            cause = {}
-            for key in ("exception_type", "exception_module"):
-                text = str(item.get(key) or "").strip()
-                if (
-                    (key == "exception_type" and text in _PASSWORD_RESET_EXCEPTION_TYPES)
-                    or (key == "exception_module" and text in _PASSWORD_RESET_EXCEPTION_MODULES)
-                ):
-                    cause[key] = text
-            if item.get("native_category") in _PASSWORD_RESET_NATIVE_CATEGORIES:
-                cause["native_category"] = item["native_category"]
-            if cause:
-                safe_causes.append(cause)
-        if safe_causes:
-            safe["causes"] = safe_causes
-    return safe or None
+    return safe_password_reset_request_diagnostics(value)
 
 
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{8,}\b")

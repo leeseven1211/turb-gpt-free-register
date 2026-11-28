@@ -161,6 +161,66 @@ def test_native_reset_uses_original_kernel_and_existing_candidate_fence():
     recovery.mark_started.assert_called_once()
 
 
+def test_native_cooldown_failure_keeps_only_safe_retry_details():
+    from core.accounts.password_setup import reset
+
+    recovery = Mock()
+    recovery.checkpoint = SimpleNamespace(
+        state="prepared", password="fixture-candidate", completion_pending=True,
+        device_replay_provenance=replay.recovery_provenance({
+            "mode": "strict", "driver": "sentinel_rs", "snapshot": SNAPSHOT,
+        }),
+    )
+    recovery.prepare.return_value = "fixture-candidate"
+    recovery.mark_started.side_effect = lambda: setattr(recovery.checkpoint, "state", "started")
+    native_result = {
+        "ok": False,
+        "reset_accepted": False,
+        "error_code": "password_reset_cooldown",
+        "cause_code": "sensitive_action_cooldown",
+        "error_category": "auth",
+        "stage": "reset",
+        "retryable": True,
+        "request_unknown": False,
+        "http_status": 403,
+        "detail": {
+            "cooldownAction": "password_change",
+            "retryAfter": "120",
+            "unlockAt": "2026-11-27T12:00:00Z",
+            "cooldown_until": "2026-11-27T12:02:00Z",
+            "private_token": "must-not-copy",
+            "cooldown_action": ["password_change"],
+            "retry_after": 10 ** 10000,
+            "nested": {"retry_after": float("nan")},
+        },
+    }
+    with (
+        _reset_dependencies(recovery) as reset,
+        patch.object(replay, "select_replay_context", return_value={
+            "mode": "strict", "status": "source_bound", "driver": "sentinel_rs",
+            "snapshot": SNAPSHOT, "reason": "",
+        }),
+        patch("core.kernels.rust.sentinel_rs.run_native_password_reset", return_value=native_result),
+    ):
+        result = reset.run_protocol_password_reset(ACCOUNT["email"], replay_mode="strict")
+
+    assert result["ok"] is False
+    assert result["cause_diagnostics"] == {
+        "endpoint": "password_reset",
+        "operation": "password_reset",
+        "source": "native_password_reset",
+        "stage": "reset",
+        "http_status": 403,
+        "remote_error_code": "sensitive_action_cooldown",
+        "cooldownAction": "password_change",
+        "retryAfter": "120",
+        "unlockAt": "2026-11-27T12:00:00Z",
+        "cooldown_until": "2026-11-27T12:02:00Z",
+    }
+    assert "private_token" not in repr(result)
+    assert "nan" not in repr(result)
+
+
 @contextmanager
 def _reset_dependencies(recovery, *, cached=None):
     from core.accounts.password_setup import reset

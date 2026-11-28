@@ -766,6 +766,11 @@ _ERROR_METADATA: dict[str, dict[str, str]] = {
         "remote_state_impact": "unknown",
         "next_action": "retry_request_or_reconcile",
     },
+    "sensitive_action_cooldown": {
+        "retryability": "retryable",
+        "remote_state_impact": "unknown",
+        "next_action": "retry_after_cooldown",
+    },
     "unknown.unclassified": {
         "retryability": "manual_only",
         "remote_state_impact": "unknown",
@@ -812,6 +817,7 @@ _DISPLAY_CODES = {
     "internal.code": "SYS-CODE-001",
     "internal.browser": "SYS-BROWSER-001",
     "internal.request_prepare": "SYS-REQ-001",
+    "sensitive_action_cooldown": "AUTH-PWD-RESET-013",
     "sentinel_rs_binary_unavailable": "SYS-KERNEL-001",
     "sentinel_rs_remote_account_exists": "SYS-KERNEL-005",
     "sentinel_rs_twofa_failed": "SYS-KERNEL-006",
@@ -868,6 +874,7 @@ _DISPLAY_SUMMARIES = {
     "internal.code": "本地代码错误",
     "internal.browser": "浏览器自动化异常",
     "internal.request_prepare": "请求在本地准备阶段失败",
+    "sensitive_action_cooldown": "重置密码请求处于冷却期，请等待后重试",
     "sentinel_rs_binary_unavailable": "Rust 内核不可用",
     "sentinel_rs_remote_account_exists": "远端已存在该邮箱账号",
     "sentinel_rs_twofa_failed": "Rust 内核 2FA 设置失败",
@@ -1493,6 +1500,8 @@ _CAUSE_DETAILS: dict[str, tuple[str, str]] = {
     "password_reset_request_failed": (
         "AUTH-PWD-RESET-012", "重置密码发码请求未完成，未收到远端响应",
     ),
+    "sensitive_action_cooldown": ("AUTH-PWD-RESET-013", "重置密码请求处于冷却期，请等待后重试"),
+    "password_reset_cooldown": ("AUTH-PWD-RESET-013", "重置密码请求处于冷却期，请等待后重试"),
     "password_page_error": ("AUTH-PWD-PAGE", "密码登录页返回明确错误"),
     "auth_operation_timeout": ("AUTH-PAGE-TIMEOUT", "认证页面操作超时"),
     "auth_context_missing": ("AUTH-PAGE-CONTEXT", "登录上下文缺失，需要重新发起登录"),
@@ -2063,6 +2072,8 @@ def _specific_error_cause(summary: dict[str, Any], *, task_type: str = "") -> di
                           if isinstance(value := summary.get(key), dict)]
     diagnostics = diagnostic_sources[0] if diagnostic_sources else {}
     code = str(summary.get("cause_code") or "").strip()
+    if code == "password_reset_cooldown":
+        code = "sensitive_action_cooldown"
     if not code:
         setup_code = str(summary.get("error_code") or "").strip()
         if setup_code.startswith("password_setup_") and setup_code in _CAUSE_DETAILS:
@@ -2505,6 +2516,12 @@ def _cause_error_projection(
     if cause["cause_code"] == "local_config_schema_mismatch":
         projection.update(source="internal", source_label="本地配置", remote_state_impact="unknown",
                           next_action="restart_and_retry")
+    if cause["cause_code"] == "sensitive_action_cooldown":
+        projection.update(
+            retryability="retryable",
+            remote_state_impact="unknown",
+            next_action="retry_after_cooldown",
+        )
     if cause["cause_code"] == "codex_phone_verification_disabled":
         projection.update(remote_state_impact="not_started", next_action="fix_configuration")
     if cause["cause_code"] in _TEAM_CAUSE_DETAILS:
@@ -3203,6 +3220,12 @@ def classify_task_error(
         projection = _plan_failure_projection(
             raw, summary_data, stage=stage, task_status=task_status, previous=projection,
         )
+    if (
+        projection is not None
+        and projection.get("cause_code") == "sensitive_action_cooldown"
+        and summary_data.get("remote_receipt_state") in ("not_submitted", "rejected")
+    ):
+        projection["remote_state_impact"] = "remote_unchanged"
     if projection is not None and reconcile_required:
         # 保留防重复执行的恢复语义，但主错误仍是已证实的具体失败原因。
         projection.update({

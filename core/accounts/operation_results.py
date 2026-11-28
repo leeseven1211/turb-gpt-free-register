@@ -15,6 +15,9 @@ from core import db, operation_task_store
 from core.accounts.liveness import service as live_check_service
 from core.operations import task_gateway
 from core.operations.proxy_resources import capture_proxy_pool_child
+from core.accounts.password_setup.transport_diagnostics import (
+    safe_password_reset_request_diagnostics,
+)
 from core.storage.accounts import protocol_sessions
 
 
@@ -28,80 +31,8 @@ _SAFE_REPLAY_EVIDENCE_KEYS = frozenset({
     "source_vm_match_verified", "source_http_match_verified",
 })
 
-_SAFE_PASSWORD_RESET_NATIVE_CATEGORIES = frozenset({
-    "request", "tls", "connection", "proxy_connection", "connection_reset",
-    "body", "builder", "decoding", "http_status", "redirect", "upgrade",
-    "websocket", "timeout", "not_observed",
-})
-_SAFE_PASSWORD_RESET_NATIVE_SOURCES = frozenset({
-    "incomplete_message", "not_observed",
-})
-_SAFE_PASSWORD_RESET_EXCEPTION_TYPES = frozenset({
-    "TlsError", "ConnectionError", "ProxyConnectionError", "ConnectionResetError",
-    "BodyError", "BuilderError", "DecodingError", "StatusError", "RequestError",
-    "RedirectError", "UpgradeError", "WebSocketError", "TimeoutError",
-    "RuntimeError", "ValueError", "TypeError", "OSError", "BrokenPipeError",
-    "ConnectionAbortedError", "ConnectionRefusedError", "other",
-})
-_SAFE_PASSWORD_RESET_EXCEPTION_MODULES = frozenset({"exceptions", "builtins", "other"})
-
-
 def _safe_password_reset_request_diagnostics(value: Any) -> dict | None:
-    """只透传发码请求 helper 的固定事实，不公开异常原文或现场路径。"""
-    if not isinstance(value, Mapping):
-        return None
-    if (
-        value.get("endpoint") != "password_reset_send_otp"
-        or value.get("operation") != "email_otp_send"
-    ):
-        return None
-    result: dict[str, Any] = {}
-    if value.get("method") == "POST":
-        result["method"] = "POST"
-    if value.get("endpoint") == "password_reset_send_otp":
-        result["endpoint"] = "password_reset_send_otp"
-    if value.get("operation") == "email_otp_send":
-        result["operation"] = "email_otp_send"
-    if isinstance(value.get("response_observed"), bool):
-        result["response_observed"] = value["response_observed"]
-    if isinstance(value.get("native_wreq_error"), bool):
-        result["native_wreq_error"] = value["native_wreq_error"]
-    if value.get("native_category") in _SAFE_PASSWORD_RESET_NATIVE_CATEGORIES:
-        result["native_category"] = value["native_category"]
-    if value.get("native_source") in _SAFE_PASSWORD_RESET_NATIVE_SOURCES:
-        result["native_source"] = value["native_source"]
-    if isinstance(value.get("private_artifact_written"), bool):
-        result["private_artifact_written"] = value["private_artifact_written"]
-    if isinstance(value.get("cause_chain_truncated"), bool):
-        result["cause_chain_truncated"] = value["cause_chain_truncated"]
-    for key in ("exception_type", "exception_module"):
-        text = str(value.get(key) or "").strip()
-        if (
-            (key == "exception_type" and text in _SAFE_PASSWORD_RESET_EXCEPTION_TYPES)
-            or (key == "exception_module" and text in _SAFE_PASSWORD_RESET_EXCEPTION_MODULES)
-        ):
-            result[key] = text
-    causes = value.get("causes")
-    if isinstance(causes, (list, tuple)):
-        safe_causes = []
-        for item in list(causes)[:3]:
-            if not isinstance(item, Mapping):
-                continue
-            cause = {}
-            for key in ("exception_type", "exception_module"):
-                text = str(item.get(key) or "").strip()
-                if (
-                    (key == "exception_type" and text in _SAFE_PASSWORD_RESET_EXCEPTION_TYPES)
-                    or (key == "exception_module" and text in _SAFE_PASSWORD_RESET_EXCEPTION_MODULES)
-                ):
-                    cause[key] = text
-            if item.get("native_category") in _SAFE_PASSWORD_RESET_NATIVE_CATEGORIES:
-                cause["native_category"] = item["native_category"]
-            if cause:
-                safe_causes.append(cause)
-        if safe_causes:
-            result["causes"] = safe_causes
-    return result or None
+    return safe_password_reset_request_diagnostics(value)
 
 
 def _safe_password_result_tree(value: Any) -> Any:
@@ -111,7 +42,8 @@ def _safe_password_result_tree(value: Any) -> Any:
         for key, item in value.items():
             if key == "cause_diagnostics":
                 diagnostics = _safe_password_reset_request_diagnostics(item)
-                result[key] = diagnostics if diagnostics is not None else item
+                if diagnostics is not None:
+                    result[key] = diagnostics
             else:
                 result[key] = _safe_password_result_tree(item)
         return result

@@ -3,6 +3,7 @@ import re
 import unittest
 from unittest.mock import patch
 
+from core.operations.error_labels import short_error_label
 from core.operations.errors import classify_task_error
 
 
@@ -181,6 +182,108 @@ class TaskErrorClassificationTests(unittest.TestCase):
         self.assertEqual("email_otp", info["stage"])
         self.assertEqual("重置密码发码请求未完成，未收到远端响应", info["summary"])
         self.assertNotIn("diagnostics_missing", info["code"])
+
+    def test_password_reset_cooldown_has_its_own_retryable_classification(self):
+        cases = (
+            {
+                "error_code": "password_reset_cooldown",
+                "result_summary": {
+                    "cause_code": "sensitive_action_cooldown",
+                    "retryable": True,
+                    "remote_receipt_state": "not_submitted",
+                },
+            },
+            {
+                "error_code": "sensitive_action_cooldown",
+                "result_summary": {
+                    "cause_code": "sensitive_action_cooldown",
+                    "remote_receipt_state": "rejected",
+                },
+            },
+        )
+        for options in cases:
+            with self.subTest(error_code=options["error_code"]):
+                info = classify_task_error(
+                    "改密请求被限流或冷却",
+                    task_type="account_setup_retry",
+                    stage="network",
+                    task_status="failed",
+                    **options,
+                )
+                self.assertEqual("sensitive_action_cooldown", info["code"])
+                self.assertEqual("sensitive_action_cooldown", info["cause_code"])
+                self.assertEqual("AUTH-PWD-RESET-013", info["display_code"])
+                self.assertEqual("retryable", info["retryability"])
+                self.assertEqual("remote_unchanged", info["remote_state_impact"])
+                self.assertEqual("retry_after_cooldown", info["next_action"])
+                self.assertEqual("重置冷却", short_error_label(info))
+                self.assertNotIn("failure_diagnostics_missing", info["code"])
+
+    def test_cooldown_cause_alone_does_not_prove_remote_state_unchanged(self):
+        for receipt in (None, "unknown"):
+            with self.subTest(receipt=receipt):
+                summary = {"cause_code": "sensitive_action_cooldown"}
+                if receipt is not None:
+                    summary["remote_receipt_state"] = receipt
+                info = classify_task_error(
+                    "改密请求处于冷却期",
+                    task_type="password_change",
+                    error_code="password_reset_cooldown",
+                    result_summary=summary,
+                    task_status="failed",
+                )
+                self.assertEqual("unknown", info["remote_state_impact"])
+                self.assertEqual("retryable", info["retryability"])
+        info = classify_task_error(
+            "改密结果待核验",
+            task_type="password_change",
+            error_code="password_reset_request_unknown",
+            result_summary={
+                "cause_code": "sensitive_action_cooldown",
+                "request_unknown": True,
+                "remote_receipt_state": "unknown",
+            },
+            task_status="attention_required",
+        )
+        self.assertEqual("unknown", info["remote_state_impact"])
+        self.assertEqual("manual_only", info["retryability"])
+        self.assertEqual("manual_reconcile", info["next_action"])
+
+    def test_password_reset_other_http_outcomes_keep_their_existing_causes(self):
+        cases = (
+            (
+                "password_reset_rate_limited",
+                {"cause_code": "http_429"},
+                "password_reset_rate_limited",
+                "AUTH-PWD-RESET-006",
+            ),
+            (
+                "password_reset_rejected",
+                {"cause_code": "invalid_auth_step"},
+                "password_reset_rejected",
+                "AUTH-PWD-RESET-005",
+            ),
+            (
+                "password_reset_otp_rejected",
+                {"cause_code": "invalid_auth_step"},
+                "password_reset_otp_rejected",
+                "AUTH-PWD-RESET-003",
+            ),
+        )
+        for error_code, result_summary, expected_code, expected_display in cases:
+            with self.subTest(error_code=error_code):
+                info = classify_task_error(
+                    "改密请求失败",
+                    task_type="account_setup_retry",
+                    stage="network",
+                    task_status="failed",
+                    error_code=error_code,
+                    result_summary=result_summary,
+                )
+                self.assertEqual(expected_code, info["code"])
+                self.assertEqual(expected_code, info["cause_code"])
+                self.assertEqual(expected_display, info["display_code"])
+                self.assertNotEqual("sensitive_action_cooldown", info["code"])
 
     def test_shared_login_page_exception_has_specific_reason_in_other_task_entries(self):
         for task_type in ("registration", "codex_retry"):

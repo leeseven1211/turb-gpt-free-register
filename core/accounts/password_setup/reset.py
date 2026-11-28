@@ -658,6 +658,9 @@ def _run_password_reset(
         _check_reset_mailbox(email)
         if replay_snapshot and replay_context["driver"] == "sentinel_rs":
             from core.kernels.rust.sentinel_rs import run_native_password_reset
+            from core.accounts.password_setup.transport_diagnostics import (
+                native_password_reset_failure_diagnostics,
+            )
 
             def prepare_native_candidate():
                 return prepare_candidate(
@@ -701,6 +704,7 @@ def _run_password_reset(
                     request_unknown=bool(native.get("request_unknown")),
                     mutation_submitted=remote_dispatched,
                     rejected=remote_dispatched and native.get("request_unknown") is not True,
+                    detail=native_password_reset_failure_diagnostics(native),
                 )
             reset_response_accepted = True
             verify = verify_candidate(recovery.checkpoint.password)

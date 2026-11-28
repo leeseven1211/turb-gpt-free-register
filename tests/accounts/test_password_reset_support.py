@@ -155,6 +155,107 @@ class PasswordResetResponseTests(unittest.TestCase):
         self.assertEqual(120, raised.exception.detail["retryAfter"])
         self.assertNotIn("private_token", raised.exception.detail)
 
+    def test_python_cooldown_detail_survives_public_projection_without_fake_endpoint(self):
+        from core.accounts import operation_results
+
+        response = _Response(429, {
+            "error": {
+                "code": "sensitive_action_cooldown",
+                "cooldownAction": "password_change",
+                "retryAfter": "120",
+                "unlockAt": "2026-11-27T12:00:00Z",
+                "private_token": "must-not-copy",
+            },
+        })
+        with self.assertRaises(ProtocolPasswordResetError) as raised:
+            check_reset_response(response, stage="reset", result_unknown=True)
+
+        projected = operation_results.safe_operation_result({
+            "ok": False,
+            "status": "failed",
+            "error": "password_reset_cooldown",
+            "cause_diagnostics": raised.exception.detail,
+        }).summary
+        self.assertEqual(429, projected["cause_diagnostics"]["http_status"])
+        self.assertEqual("sensitive_action_cooldown", projected["cause_diagnostics"]["remote_error_code"])
+        self.assertEqual("password_change", projected["cause_diagnostics"]["cooldownAction"])
+        self.assertEqual("120", projected["cause_diagnostics"]["retryAfter"])
+        self.assertNotIn("endpoint", projected["cause_diagnostics"])
+        self.assertNotIn("private_token", repr(projected))
+
+    def test_cooldown_fields_follow_selected_error_instead_of_sibling_metadata(self):
+        response = _Response(429, {
+            "retryAfter": 120, "unlockAt": "root-unlock",
+            "error": {"code": "sensitive_action_cooldown", "retryAfter": 30},
+            "errors": [{"code": "other_error", "retryAfter": 999, "cooldownUntil": "unrelated-sibling"}],
+            "details": {"unlockAt": "unrelated-details", "cooldownAction": "unrelated-action"},
+        })
+
+        with self.assertRaises(ProtocolPasswordResetError) as raised:
+            check_reset_response(response, stage="reset", result_unknown=True)
+
+        self.assertEqual("sensitive_action_cooldown", raised.exception.cause_code)
+        self.assertEqual({
+            "http_status": 429, "remote_error_code": "sensitive_action_cooldown",
+            "retryAfter": 30, "unlockAt": "root-unlock",
+        }, raised.exception.detail)
+        self.assertFalse(raised.exception.request_unknown)
+
+    def test_cooldown_selection_preserves_string_details_and_bounded_code_shapes(self):
+        cases = (
+            (
+                {"error": "SENSITIVE_ACTION_COOLDOWN", "retryAfter": 31,
+                 "errors": [{"code": "other_error", "retryAfter": 999}]},
+                "sensitive_action_cooldown", 31,
+            ),
+            (
+                {"code": "not a code", "retryAfter": 100,
+                 "details": {"errorCode": "sensitive_action_cooldown", "retryAfter": 32}},
+                "sensitive_action_cooldown", 32,
+            ),
+            (
+                {"errors": {"type": "sensitive_action_cooldown", "retryAfter": 33}},
+                "sensitive_action_cooldown", 33,
+            ),
+            (
+                {"error": {"errors": [
+                    {"code": "sensitive_action_cooldown", "retryAfter": 34},
+                    {"code": "other_error", "retryAfter": 999},
+                ]}},
+                "sensitive_action_cooldown", 34,
+            ),
+            (
+                {"code": "sensitive_action_cooldown", "retryAfter": 35,
+                 "errors": [None] * 8 + [{"code": "sensitive_action_cooldown", "retryAfter": 999}],
+                 "error": {"errors": [{"error": {
+                     "code": "sensitive_action_cooldown", "retryAfter": 999,
+                 }}]}},
+                "sensitive_action_cooldown", 35,
+            ),
+            (
+                {"retryAfter": 100, "error": {"retryAfter": 36}},
+                "http_429", 36,
+            ),
+            (
+                {"code": "sensitive_action_cooldown", "retryAfter": 37,
+                 "error": {"retryAfter": 999}},
+                "sensitive_action_cooldown", 37,
+            ),
+            (
+                {"error": {"code": "rate_limited", "retryAfter": 38},
+                 "errors": [{"code": "sensitive_action_cooldown", "retryAfter": 999}]},
+                "rate_limited", 38,
+            ),
+        )
+        for payload, cause, retry_after in cases:
+            with self.subTest(payload=payload):
+                with self.assertRaises(ProtocolPasswordResetError) as raised:
+                    check_reset_response(_Response(429, payload), stage="send_otp")
+                self.assertEqual(cause, raised.exception.cause_code)
+                self.assertEqual(retry_after, raised.exception.detail["retryAfter"])
+                self.assertTrue(raised.exception.retryable)
+                self.assertFalse(raised.exception.request_unknown)
+
     def test_classifies_rate_limit_even_when_error_body_is_not_json(self):
         response = _Response(429, text="gateway unavailable")
 

@@ -168,33 +168,37 @@ def _error(
     )
 
 
-def _safe_remote_code(payload: Any) -> str:
-    candidates: list[Any] = []
+def _selected_remote_error(payload: Any) -> tuple[str, dict | None]:
+    candidates: list[tuple[Any, dict | None]] = []
 
-    def visit(value: Any, *, depth: int = 0):
+    def visit(value: Any, *, depth: int = 0, owner: dict | None = None):
         if depth > 3:
             return
         if isinstance(value, dict):
             for key in ("error", "errors"):
                 if key in value:
-                    visit(value[key], depth=depth + 1)
+                    visit(value[key], depth=depth + 1, owner=value)
             for key in ("code", "error_code", "errorCode", "type"):
                 if key in value:
-                    candidates.append(value[key])
+                    candidates.append((value[key], value))
             if "details" in value:
-                visit(value["details"], depth=depth + 1)
+                visit(value["details"], depth=depth + 1, owner=value)
         elif isinstance(value, list):
             for item in value[:8]:
-                visit(item, depth=depth + 1)
+                visit(item, depth=depth + 1, owner=owner)
         elif isinstance(value, str):
-            candidates.append(value)
+            candidates.append((value, owner))
 
     visit(payload)
-    for value in candidates:
+    for value, owner in candidates:
         code = str(value or "").strip().lower()
         if _SAFE_CODE.fullmatch(code):
-            return code
-    return ""
+            return code, owner
+    return "", None
+
+
+def _safe_remote_code(payload: Any) -> str:
+    return _selected_remote_error(payload)[0]
 
 
 def reset_send_response_diagnostics(response: Any, headers: dict) -> dict:
@@ -293,19 +297,16 @@ def _stage_allows_empty_success(stage: str) -> bool:
 
 def _cooldown_detail(payload: Any) -> dict:
     detail: dict = {}
-
-    def visit(value: Any):
-        if isinstance(value, dict):
-            for key, item in value.items():
+    _, selected = _selected_remote_error(payload)
+    if selected is None and isinstance(payload, dict):
+        selected = payload.get("error")
+    # Root fields are fallback only; metadata follows the selected cause, never
+    # unrelated error siblings or arbitrary nested response objects.
+    for source in (payload, selected):
+        if isinstance(source, dict):
+            for key, item in source.items():
                 if key in _COOLDOWN_DETAIL_KEYS and isinstance(item, (str, int, float, bool)):
                     detail[key] = item
-                elif isinstance(item, (dict, list)):
-                    visit(item)
-        elif isinstance(value, list):
-            for item in value[:8]:
-                visit(item)
-
-    visit(payload)
     return detail
 
 

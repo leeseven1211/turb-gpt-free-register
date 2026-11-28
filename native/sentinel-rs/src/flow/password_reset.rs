@@ -192,8 +192,8 @@ impl AuthPageContext {
     }
 }
 
-fn remote_code(payload: &Value) -> String {
-    fn visit(value: &Value, depth: usize) -> Option<String> {
+fn remote_error(payload: &Value) -> Option<(&Value, &str)> {
+    fn visit(value: &Value, depth: usize) -> Option<(&Value, &str)> {
         if depth > 3 {
             return None;
         }
@@ -210,7 +210,7 @@ fn remote_code(payload: &Value) -> String {
                             && candidate.len() <= 100
                             && candidate.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || "_.-".contains(ch))
                         {
-                            return Some(candidate.into());
+                            return Some((value, candidate));
                         }
                     }
                 }
@@ -220,7 +220,11 @@ fn remote_code(payload: &Value) -> String {
             _ => None,
         }
     }
-    visit(payload, 0).unwrap_or_default()
+    visit(payload, 0)
+}
+
+fn remote_code(payload: &Value) -> String {
+    remote_error(payload).map(|(_, code)| code.to_owned()).unwrap_or_default()
 }
 
 fn explicit_negative_payload(payload: &Value) -> bool {
@@ -238,7 +242,8 @@ fn explicit_negative_payload(payload: &Value) -> bool {
 }
 
 fn response_error(status: u16, payload: &Value, stage: &str, final_write: bool) -> ResetFailure {
-    let cause = remote_code(payload);
+    let selected_error = remote_error(payload);
+    let cause = selected_error.map(|(_, code)| code.to_owned()).unwrap_or_default();
     let mut error = ResetFailure::new(
         if cause == "sensitive_action_cooldown" {
             "sensitive_action_cooldown"
@@ -272,7 +277,11 @@ fn response_error(status: u16, payload: &Value, stage: &str, final_write: bool) 
     error.http_status = Some(status);
     let mut detail = serde_json::Map::new();
     if error.cause == "sensitive_action_cooldown" || status == 429 {
-        for object in [Some(payload), payload.get("error")].into_iter().flatten() {
+        // Root fields are fallback only; unrelated error siblings cannot replace
+        // metadata from the exact object whose code won the bounded traversal.
+        let selected_object = selected_error.map(|(object, _)| object)
+            .or_else(|| payload.get("error").filter(|object| object.is_object()));
+        for object in [Some(payload), selected_object].into_iter().flatten() {
             for key in ["cooldownAction", "cooldown_action", "unlockAt", "unlock_at", "retryAfter", "retry_after", "cooldownUntil", "cooldown_until"] {
                 if let Some(value) = object.get(key) {
                     if value.is_number() || value.as_str().is_some_and(|text| text.len() <= 120 && !text.chars().any(char::is_control)) {
@@ -735,6 +744,103 @@ mod tests {
         for status in [201, 204, 302] {
             assert!(response_error(status, &json!({}), "reset", true).unknown);
         }
+    }
+
+    #[test]
+    fn cooldown_metadata_follows_the_selected_remote_error() {
+        let cases = [
+            (
+                json!({"errors": [{
+                    "code": "sensitive_action_cooldown",
+                    "cooldownAction": "password_reset", "cooldown_action": "password_change",
+                    "unlockAt": "2026-11-29T00:00:00Z", "unlock_at": 1795910400,
+                    "retryAfter": 60, "retry_after": 61,
+                    "cooldownUntil": "2026-11-29T00:00:01Z", "cooldown_until": 1795910401,
+                    "message": "private error text", "unrelated": {"password": "private"}
+                }]}),
+                "sensitive_action_cooldown",
+                json!({
+                    "cooldownAction": "password_reset", "cooldown_action": "password_change",
+                    "unlockAt": "2026-11-29T00:00:00Z", "unlock_at": 1795910400,
+                    "retryAfter": 60, "retry_after": 61,
+                    "cooldownUntil": "2026-11-29T00:00:01Z", "cooldown_until": 1795910401
+                }),
+            ),
+            (
+                json!({
+                    "code": "root_code", "retryAfter": 90, "unlockAt": "root-unlock",
+                    "error": {
+                        "code": "wrapper_code", "unlockAt": "unrelated-wrapper",
+                        "errors": [{
+                            "errorCode": "sensitive_action_cooldown",
+                            "unlockAt": "selected-unlock", "cooldownAction": "password_reset"
+                        }, {"code": "sensitive_action_cooldown", "retryAfter": 999}]
+                    },
+                    "errors": [{"code": "sensitive_action_cooldown", "unlockAt": "unrelated-sibling"}]
+                }),
+                "sensitive_action_cooldown",
+                json!({"retryAfter": 90, "unlockAt": "selected-unlock", "cooldownAction": "password_reset"}),
+            ),
+            (
+                json!({
+                    "errors": {"error_code": "sensitive_action_cooldown", "retry_after": 45}
+                }),
+                "sensitive_action_cooldown",
+                json!({"retry_after": 45}),
+            ),
+            (
+                json!({
+                    "retryAfter": 90,
+                    "errors": [
+                        {"code": "rate_limited", "retryAfter": 30},
+                        {"code": "sensitive_action_cooldown", "retryAfter": 999, "unlockAt": "unrelated"}
+                    ]
+                }),
+                "rate_limited",
+                json!({"retryAfter": 30}),
+            ),
+            (
+                json!({
+                    "code": "sensitive_action_cooldown", "retryAfter": 10,
+                    "error": {"retryAfter": 999, "unlockAt": "unrelated"}
+                }),
+                "sensitive_action_cooldown",
+                json!({"retryAfter": 10}),
+            ),
+            (
+                json!({"retryAfter": 90, "error": {"retryAfter": 30}}),
+                "response_declared_failure",
+                json!({"retryAfter": 30}),
+            ),
+            (
+                json!({"errors": [{
+                    "code": "sensitive_action_cooldown",
+                    "cooldownAction": true, "cooldown_action": ["password_reset"],
+                    "unlockAt": {"value": "private"}, "unlock_at": "control\n",
+                    "retryAfter": "x".repeat(121), "retry_after": 15
+                }]}),
+                "sensitive_action_cooldown",
+                json!({"retry_after": 15}),
+            ),
+        ];
+        for (payload, cause, detail) in cases {
+            let error = response_error(429, &payload, "send_otp", false);
+            assert_eq!(error.cause, cause);
+            assert_eq!(error.detail, detail);
+            assert!(error.retryable);
+            assert!(!error.unknown);
+        }
+        let bounded = json!({
+            "code": "sensitive_action_cooldown", "retryAfter": 10,
+            "errors": [null, null, null, null, null, null, null, null,
+                {"code": "sensitive_action_cooldown", "retryAfter": 999}],
+            "error": {"errors": [{"error": {
+                "code": "sensitive_action_cooldown", "retryAfter": 999
+            }}]}
+        });
+        let error = response_error(429, &bounded, "send_otp", false);
+        assert_eq!(error.cause, "sensitive_action_cooldown");
+        assert_eq!(error.detail, json!({"retryAfter": 10}));
     }
 
     #[test]

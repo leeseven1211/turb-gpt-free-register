@@ -545,12 +545,157 @@ class PasswordSetupIntegrationTests(unittest.TestCase):
                 self.assertNotIn("cause_diagnostics", value["password_setup"])
                 self.assertNotIn("fixture-private-error", str(value))
 
+    def test_native_cooldown_diagnostics_survive_public_and_storage_projection(self):
+        from core.accounts import operation_results
+
+        diagnostics = {
+            "endpoint": "password_reset",
+            "operation": "password_reset",
+            "source": "native_password_reset",
+            "stage": "reset",
+            "http_status": 429,
+            "remote_error_code": "sensitive_action_cooldown",
+            "cooldown_action": "wait",
+            "retry_after": "120",
+            "unlock_at": "2026-11-27T12:00:00Z",
+            "cooldownUntil": "not-a-date",
+            "retryAfter": -1,
+            "private_token": "fixture-private-token",
+            "body": "fixture-private-body",
+        }
+        result = operation_results.safe_operation_result({
+            "ok": False,
+            "status": "failed",
+            "error": "password_reset_cooldown",
+            "cause_code": "sensitive_action_cooldown",
+            "password_setup": {
+                "ok": False,
+                "cause_diagnostics": diagnostics,
+            },
+            "cause_diagnostics": diagnostics,
+        })
+
+        public = result.summary
+        assert public["cause_diagnostics"]["retry_after"] == "120"
+        assert public["cause_diagnostics"]["unlock_at"] == "2026-11-27T12:00:00Z"
+        assert public["password_setup"]["cause_diagnostics"]["cooldown_action"] == "wait"
+        assert "private_token" not in repr(public)
+        assert "fixture-private-body" not in repr(public)
+        assert "cooldownUntil" not in public["cause_diagnostics"]
+        assert "retryAfter" not in public["cause_diagnostics"]
+
+        stored = operation_store._scrub({
+            "password_setup": {
+                "ok": False,
+                "cause_diagnostics": diagnostics,
+            },
+        })
+        assert stored["password_setup"]["cause_diagnostics"]["retry_after"] == "120"
+        assert stored["password_setup"]["cause_diagnostics"]["unlock_at"] == "2026-11-27T12:00:00Z"
+        assert "private_token" not in repr(stored)
+        assert "fixture-private-body" not in repr(stored)
+
+    def test_native_cooldown_diagnostics_reject_malformed_types_without_raising(self):
+        from core.accounts.password_setup.transport_diagnostics import (
+            native_password_reset_failure_diagnostics,
+            safe_password_reset_request_diagnostics,
+        )
+
+        base = {
+            "endpoint": "password_reset",
+            "operation": "password_reset",
+            "source": "native_password_reset",
+            "stage": "reset",
+            "http_status": 429,
+            "remote_error_code": "sensitive_action_cooldown",
+            "retryAfter": "120",
+        }
+        for key, value in (
+            ("native_category", []),
+            ("native_source", {}),
+            ("exception_type", []),
+            ("remote_error_code", {}),
+        ):
+            with self.subTest(key=key):
+                candidate = dict(base)
+                candidate[key] = value
+                safe = safe_password_reset_request_diagnostics(candidate)
+                assert isinstance(safe, dict)
+                assert key not in safe
+
+        malformed_stage = dict(base, stage={})
+        malformed_safe = safe_password_reset_request_diagnostics(malformed_stage)
+        assert isinstance(malformed_safe, dict)
+        assert "stage" not in malformed_safe
+        cycle = {}
+        cycle["cycle"] = cycle
+        assert isinstance(
+            safe_password_reset_request_diagnostics(dict(base, nested=cycle)),
+            dict,
+        )
+        assert native_password_reset_failure_diagnostics({
+            "cause_code": [],
+            "stage": {},
+            "http_status": 429,
+            "detail": {"retryAfter": "120"},
+        }) is None
+
 
 class PasswordSetupDurableIntegrationTests(PostgresTestCase):
     def setUp(self):
         operation_store.reset_ready()
         operation_store.init()
         self.settlement_fixture = install_native_settlement_fixture(self)
+
+    def test_native_cooldown_diagnostics_survive_persisted_run_readback(self):
+        account_id = records.insert_row(
+            records.ACCOUNTS,
+            {"email": "durable-cooldown@example.test"},
+        )
+        created = operation_store.create_runtime_task(
+            task_type="password_setup",
+            account_id=account_id,
+            email="durable-cooldown@example.test",
+            source_system="webui_runtime",
+            resource_family="openai_interactive",
+            data={"steps": ["password"]},
+        )
+        run_id = int(created["run"]["id"])
+        operation_store.claim_run(run_id, execution_id="fixture-owner", worker_pid=os.getpid())
+        lease = operation_store.acquire_account_lease(account_id=account_id, run_id=run_id)
+        diagnostics = {
+            "endpoint": "password_reset",
+            "operation": "password_reset",
+            "source": "native_password_reset",
+            "stage": "reset",
+            "http_status": 429,
+            "remote_error_code": "sensitive_action_cooldown",
+            "cooldownAction": "password_change",
+            "retryAfter": "120",
+            "unlockAt": "2026-11-27T12:00:00Z",
+            "private_token": "fixture-private-token",
+            "body": "fixture-private-body",
+        }
+        operation_store.finish_run(
+            run_id,
+            execution_id="fixture-owner",
+            lease_token=lease,
+            status="failed",
+            result_summary={
+                "password_setup": {
+                    "ok": False,
+                    "cause_diagnostics": diagnostics,
+                },
+            },
+        )
+
+        persisted = operation_store.get_run(run_id)
+        stored = persisted["result_summary"]["password_setup"]["cause_diagnostics"]
+        self.assertEqual("password_change", stored["cooldownAction"])
+        self.assertEqual("120", stored["retryAfter"])
+        self.assertEqual("2026-11-27T12:00:00Z", stored["unlockAt"])
+        self.assertNotIn("fixture-private-token", repr(persisted))
+        self.assertNotIn("fixture-private-body", repr(persisted))
 
     def finish_partial(
         self,
