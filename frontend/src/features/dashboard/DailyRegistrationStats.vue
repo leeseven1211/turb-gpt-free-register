@@ -166,7 +166,7 @@ watch(chartRows,value=>{if(!value.some(item=>item.row.date===selectedDate.value)
   <template v-else-if="state.data">
    <div v-if="chartRows.length" class="daily-chart-card">
     <div class="daily-section-heading">
-     <div><h3 id="daily-combined-title">每日账号数与优惠占比</h3><p class="daily-chart-note"><span>柱形：账号数（按优惠拆分）</span><span>柱顶：账号数 / 优惠占比</span><span v-if="showShareLegend">折线：优惠占比</span><span>占比 = 有优惠 ÷ 总账号</span><span v-if="hiddenDataDays>0">仅显示有账号的日期</span></p></div>
+     <div><h3 id="daily-combined-title">每日账号数与优惠占比</h3><p class="daily-chart-note"><span>柱形：账号数<template v-if="activeKinds.length">（按优惠拆分）</template></span><span v-if="showShareLegend">柱顶：账号数 / 优惠占比</span><span v-else>柱顶：账号数</span><span v-if="showShareLegend">折线：优惠占比</span><span v-if="showShareLegend">占比 = 有优惠 ÷ 总账号</span><span v-if="hiddenDataDays>0">仅显示有账号的日期</span></p></div>
      <div v-if="activeKinds.length||showShareLegend" class="daily-legend" aria-label="图例">
       <span v-for="kind in activeKinds" :key="kind.key"><i :style="{background:kind.color}"></i>{{kind.label}}</span>
       <span v-if="showShareLegend"><i class="is-line"></i>优惠占比</span>
