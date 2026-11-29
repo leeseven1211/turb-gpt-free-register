@@ -63,7 +63,11 @@ function barAria(item:ChartRow):string{
  return parts.join('，');
 }
 
-const chartRows=computed<ChartRow[]>(()=>rows.value.map((row,index)=>{
+function hasChartData(row:DailyRegistrationRow):boolean{
+ const total=knownNumber(row.accounts_total);
+ return total!==null&&total>0;
+}
+const chartRows=computed<ChartRow[]>(()=>rows.value.filter(hasChartData).map((row,index)=>{
  const total=knownNumber(row.accounts_total);
  const values=presence(row);
  const segments=values&&total!==null&&total>0
@@ -101,6 +105,15 @@ const lineSegments=computed(()=>{
  if(current.length)groups.push(current);
  return groups.filter(group=>group.length>1).map(group=>group.map(point=>`${point.left},${point.top}`).join(' '));
 });
+const activeKinds=computed(()=>{
+ const totals=new Map<string,number>();
+ for(const item of chartRows.value){
+  for(const segment of item.segments)totals.set(segment.key,(totals.get(segment.key)||0)+segment.count);
+ }
+ return presenceKinds.filter(kind=>(totals.get(kind.key)||0)>0);
+});
+const showShareLegend=computed(()=>shareMarkers.value.length>0);
+const hiddenDataDays=computed(()=>rows.value.length-chartRows.value.length);
 const summary=computed(()=>{
  const value=props.state.data?.summary;
  if(!value)return null;
@@ -111,13 +124,14 @@ const summary=computed(()=>{
 });
 function selectDate(date:string){selectedDate.value=date;}
 function moveDate(event:KeyboardEvent,index:number){
+ const items=chartRows.value;
  let next=index;
- if(event.key==='ArrowRight')next=Math.min(rows.value.length-1,index+1);
+ if(event.key==='ArrowRight')next=Math.min(items.length-1,index+1);
  else if(event.key==='ArrowLeft')next=Math.max(0,index-1);
  else if(event.key==='Home')next=0;
- else if(event.key==='End')next=rows.value.length-1;
+ else if(event.key==='End')next=items.length-1;
  else return;
- event.preventDefault();const row=rows.value[next];if(!row)return;
+ event.preventDefault();const row=items[next]?.row;if(!row)return;
  selectDate(row.date);
  const buttons=(event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLButtonElement>('[data-daily-bar]');
  buttons?.[next]?.focus({preventScroll:true});buttons?.[next]?.scrollIntoView?.({block:'nearest',inline:'nearest'});
@@ -132,7 +146,7 @@ function beijingToday():string{
 function choosePreset(value:Exclude<RangeMode,'custom'>){mode.value=value;const end=beijingToday();void props.state.load(dayFrom(end,-(Number(value)-1)),end);}
 function chooseCustom(){mode.value='custom';customFrom.value=props.state.displayedRange?.from||dataRange.value.from;customTo.value=props.state.displayedRange?.to||dataRange.value.to;}
 function applyCustom(){if(mode.value==='custom'&&customFrom.value&&customTo.value&&customFrom.value<=customTo.value)void props.state.load(customFrom.value,customTo.value);}
-watch(rows,value=>{if(!value.some(row=>row.date===selectedDate.value))selectedDate.value=value[0]?.date||'';},{immediate:true});
+watch(chartRows,value=>{if(!value.some(item=>item.row.date===selectedDate.value))selectedDate.value=value[0]?.row.date||'';},{immediate:true});
 </script>
 
 <template>
@@ -150,22 +164,20 @@ watch(rows,value=>{if(!value.some(row=>row.date===selectedDate.value))selectedDa
   <div v-if="state.data&&!state.scopeCurrent" class="daily-stats-stale" data-daily-stale role="status">{{state.loading?'正在读取新日期范围，当前仍显示上一成功范围。':'新日期范围读取失败，当前仍显示上一成功范围，请重试。'}}</div>
   <div v-if="state.loading&&!state.data" class="daily-stats-loading" aria-live="polite">正在读取每日账号与优惠统计…</div>
   <template v-else-if="state.data">
-   <div v-if="rows.length" class="daily-chart-card">
+   <div v-if="chartRows.length" class="daily-chart-card">
     <div class="daily-section-heading">
-     <div><h3 id="daily-combined-title">每日账号数与优惠占比</h3><p class="daily-chart-note"><span>柱形：账号数（按优惠拆分）</span><span>柱顶：账号数 / 优惠占比</span><span>折线：优惠占比</span><span>占比 = 有优惠 ÷ 总账号</span></p></div>
-     <div class="daily-legend" aria-label="图例">
-      <span><i style="background:#5b5ce2"></i>有优惠</span>
-      <span><i style="background:#a2aabc"></i>无优惠</span>
-      <span><i style="background:#dbaf52"></i>待确认</span>
-      <span><i class="is-line"></i>优惠占比</span>
+     <div><h3 id="daily-combined-title">每日账号数与优惠占比</h3><p class="daily-chart-note"><span>柱形：账号数（按优惠拆分）</span><span>柱顶：账号数 / 优惠占比</span><span v-if="showShareLegend">折线：优惠占比</span><span>占比 = 有优惠 ÷ 总账号</span><span v-if="hiddenDataDays>0">仅显示有账号的日期</span></p></div>
+     <div v-if="activeKinds.length||showShareLegend" class="daily-legend" aria-label="图例">
+      <span v-for="kind in activeKinds" :key="kind.key"><i :style="{background:kind.color}"></i>{{kind.label}}</span>
+      <span v-if="showShareLegend"><i class="is-line"></i>优惠占比</span>
      </div>
     </div>
-    <div class="daily-combo-chart" role="group" aria-label="每日账号数与优惠占比组合图">
+    <div class="daily-combo-chart" :class="{'has-share':showShareLegend}" role="group" aria-label="每日账号数与优惠占比组合图">
      <div class="daily-chart-axis daily-chart-axis--left" data-daily-axis><span>账号数</span><div aria-hidden="true"><span v-for="tick in axisTicks" :key="tick" data-daily-axis-tick>{{display(tick)}}</span></div></div>
      <div class="daily-chart-scroll">
       <div class="daily-quantity-plot" :style="{gridTemplateColumns:`repeat(${rows.length},minmax(76px,1fr))`,minWidth:`${rows.length*80}px`}">
        <div class="daily-chart-grid" aria-hidden="true"><i v-for="tick in axisTicks" :key="tick"></i></div>
-       <div class="daily-share-overlay" aria-hidden="true">
+       <div v-if="showShareLegend" class="daily-share-overlay" aria-hidden="true">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none">
          <template v-for="(points,index) in lineSegments" :key="index">
           <polyline class="daily-share-line-halo" :points="points" vector-effect="non-scaling-stroke"/>
@@ -191,9 +203,9 @@ watch(rows,value=>{if(!value.some(row=>row.date===selectedDate.value))selectedDa
        </button>
       </div>
      </div>
-     <div class="daily-chart-axis daily-chart-axis--right" data-daily-share-axis><span>优惠占比</span><div aria-hidden="true"><span v-for="tick in shareTicks" :key="tick">{{tick}}%</span></div></div>
+     <div v-if="showShareLegend" class="daily-chart-axis daily-chart-axis--right" data-daily-share-axis><span>优惠占比</span><div aria-hidden="true"><span v-for="tick in shareTicks" :key="tick">{{tick}}%</span></div></div>
     </div>
-    <p v-if="rows.length>3" class="daily-scroll-hint">左右滑动查看全部日期</p>
+    <p v-if="chartRows.length>3" class="daily-scroll-hint">左右滑动查看全部日期</p>
    </div>
    <p v-else class="daily-stats-empty">所选日期暂无账号统计。</p>
    <div v-if="summary" class="daily-stats-summary" data-daily-summary>
@@ -213,7 +225,7 @@ watch(rows,value=>{if(!value.some(row=>row.date===selectedDate.value))selectedDa
 .daily-stats button:focus-visible,.daily-stats input:focus-visible{outline:2px solid var(--daily-purple);outline-offset:2px}.daily-stats-error{padding:9px 11px;border:1px solid #efc2c7;border-radius:8px;background:#fff7f8;color:#9f2f39;font-size:12px}.daily-stats-error button{min-height:30px;padding:0 10px;border:1px solid #b03a44;border-radius:6px;background:#fff;color:#9f2f39;font:inherit;cursor:pointer}.daily-stats-stale{padding:9px 11px;border:1px solid #f0cf9b;border-radius:8px;background:#fff9ed;color:#8a5a12;font-size:12px;line-height:1.5}.daily-stats-loading,.daily-stats-empty{padding:20px;color:var(--daily-muted);font-size:12px;text-align:center}
 .daily-chart-card{display:flex;flex-direction:column;gap:12px;min-width:0;padding-top:12px;border-top:1px solid #edf0f5}.daily-section-heading{align-items:flex-start;flex-direction:row;justify-content:space-between;gap:8px 16px}.daily-section-heading h3{margin:0;font-size:13px;line-height:1.5;font-weight:650}.daily-section-heading p{margin:0}.daily-chart-note{display:flex;flex-wrap:wrap;gap:2px 10px}.daily-chart-note span{white-space:nowrap}
 .daily-legend{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;color:#475569;font-size:11.5px}.daily-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.daily-legend i{width:9px;height:9px;border-radius:2px;flex:none}.daily-legend i.is-line{width:16px;height:0;border-top:2px solid var(--daily-line);border-radius:0;background:none}
-.daily-combo-chart{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;min-width:0}.daily-chart-axis{display:grid;grid-template-rows:var(--daily-header-height) var(--daily-plot-height) 28px;color:var(--daily-muted);font-size:11px;font-variant-numeric:tabular-nums}.daily-chart-axis>span{white-space:nowrap}.daily-chart-axis>div{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end}.daily-chart-axis--right>div{align-items:flex-start}.daily-chart-axis--left>div span,.daily-chart-axis--right>div span{line-height:1;transform:translateY(-50%)}.daily-chart-axis>div span:last-child{transform:translateY(50%)}
+.daily-combo-chart{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;min-width:0}.daily-combo-chart.has-share{grid-template-columns:auto minmax(0,1fr) auto}.daily-chart-axis{display:grid;grid-template-rows:var(--daily-header-height) var(--daily-plot-height) 28px;color:var(--daily-muted);font-size:11px;font-variant-numeric:tabular-nums}.daily-chart-axis>span{white-space:nowrap}.daily-chart-axis>div{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end}.daily-chart-axis--right>div{align-items:flex-start}.daily-chart-axis--left>div span,.daily-chart-axis--right>div span{line-height:1;transform:translateY(-50%)}.daily-chart-axis>div span:last-child{transform:translateY(50%)}
 .daily-chart-scroll{min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding-bottom:3px}.daily-quantity-plot{position:relative;display:grid}.daily-chart-grid{position:absolute;inset:var(--daily-header-height) 0 28px;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}.daily-chart-grid i{height:0;border-top:1px dashed #edf0f5}.daily-chart-grid i:last-child{border-top:1px solid #dfe3eb}
 .daily-share-overlay{position:absolute;inset:var(--daily-header-height) 0 28px;pointer-events:none;z-index:2}.daily-share-overlay svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.daily-share-overlay polyline{fill:none;stroke:var(--daily-line);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.daily-share-overlay polyline.daily-share-line-halo{stroke:#fff;stroke-width:4}.daily-share-dot{position:absolute;width:9px;height:9px;border-radius:50%;background:var(--daily-line);border:2px solid #fff;transform:translate(-50%,-50%);box-shadow:0 0 0 1px #f2994a55}
 .daily-bar-column{position:relative;display:grid;grid-template-rows:var(--daily-header-height) var(--daily-plot-height) 28px;justify-items:center;min-width:0;padding:0 5px;border:0;border-radius:6px;background:transparent;color:var(--daily-muted);font:inherit;cursor:pointer;z-index:1}.daily-bar-column:hover{background:#f8f9fd}.daily-bar-column.selected{background:transparent}.daily-bar-column.selected .daily-date-label{color:var(--daily-purple);font-weight:700}.daily-bar-column.is-empty::after{content:'';position:absolute;bottom:28px;left:50%;width:1px;height:calc(var(--daily-plot-height) - 10px);border-left:1px dashed #dfe3eb;pointer-events:none}.daily-bar-head{display:flex;align-items:baseline;justify-content:center;gap:4px;min-width:0;font-variant-numeric:tabular-nums}.daily-bar-head strong{font-size:14px;font-weight:700;color:#172033}.daily-bar-head em{font-style:normal;font-size:11.5px;font-weight:700;line-height:1.3}.daily-bar-head em[data-daily-share-label]{padding:1px 5px;border-radius:4px;background:#d9f2f0;color:#08605e}.daily-bar-head em.is-pending,.daily-bar-head em.is-empty{padding:0;background:none;color:#98a2b3;font-weight:500}.daily-quantity-track{display:flex;align-items:flex-end;justify-content:center;width:100%;height:100%}.daily-stack{display:flex;flex-direction:column-reverse;width:36px;max-width:65%;overflow:hidden;border-radius:4px 4px 0 0}.daily-stack i{display:block;width:100%;flex:none}.daily-stack--neutral{background:#cbd5e1}.daily-date-label{align-self:center;color:#475569;font-size:11.5px;font-variant-numeric:tabular-nums}
