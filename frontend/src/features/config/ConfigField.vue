@@ -42,7 +42,7 @@ function buildCountryOptions(
 </script>
 
 <script setup lang="ts">
-import {computed} from 'vue';
+import {computed, ref} from 'vue';
 import type {ConfigDraftOwner, ConfigField as Field, ConfigValue} from './contracts';
 import type {ConfigActions} from './configActions';
 import ConfigChoicePicker from './ConfigChoicePicker.vue';
@@ -242,6 +242,20 @@ const structuredHelp = computed<HelpSegment[] | null>(() => {
   return kvCount >= 2 ? segments : null;
 });
 
+const HELP_PREVIEW_LIMIT = 64;
+const helpExpanded = ref(false);
+
+/** 长说明默认只展示一个短摘要，完整内容通过“详情”展开。 */
+const shortHelp = computed(() => {
+  const text = (props.field.help || '').trim();
+  if (text.length <= HELP_PREVIEW_LIMIT) return text;
+  const window = text.slice(0, HELP_PREVIEW_LIMIT);
+  const punct = Math.max(...['。', '；', '，', '、'].map(mark => window.lastIndexOf(mark)));
+  const end = punct >= 24 ? punct + 1 : HELP_PREVIEW_LIMIT;
+  const preview = text.slice(0, end).replace(/[，、；：\s]+$/, '');
+  return `${preview}${preview.length < text.length ? '…' : ''}`;
+});
+
 const quotaKeys = [
   'EXTRACT_LINK_HUANGUANG_CDK',
   'EXTRACT_LINK_HUANGUANG_PAYMENT_CDK',
@@ -267,7 +281,7 @@ const quotaKeys = [
         <label :for="id" :title="field.key">{{ field.label || field.key }}</label>
         <span v-if="status" class="config-vue-field-status" :class="statusTone" role="status">{{ status }}</span>
       </div>
-      <p v-if="field.help" :id="`${id}-help`" class="hint" :class="{'is-structured-hint': !!structuredHelp}"><template v-if="structuredHelp"><span v-for="(part, index) in structuredHelp" :key="index" class="config-hint-segment" :class="{'is-plain': !part.key}"><template v-if="part.key"><span v-if="part.leading" class="config-hint-sep">{{ part.leading }}</span><span class="config-hint-key">{{ part.key }}</span><span class="config-hint-eq">=</span><span class="config-hint-val">{{ part.val }}</span></template><template v-else>{{ part.raw }}</template><span v-if="part.sep" class="config-hint-sep">{{ part.sep }}</span></span></template><template v-else>{{ field.help }}</template></p>
+      <p v-if="field.help" :id="`${id}-help`" class="hint" :class="{'is-structured-hint': !!structuredHelp}"><template v-if="structuredHelp"><span v-for="(part, index) in structuredHelp" :key="index" class="config-hint-segment" :class="{'is-plain': !part.key}"><template v-if="part.key"><span v-if="part.leading" class="config-hint-sep">{{ part.leading }}</span><span class="config-hint-key">{{ part.key }}</span><span class="config-hint-eq">=</span><span class="config-hint-val">{{ part.val }}</span></template><template v-else>{{ part.raw }}</template><span v-if="part.sep" class="config-hint-sep">{{ part.sep }}</span></span></template><template v-else>{{ helpExpanded ? field.help : shortHelp }}<button v-if="shortHelp !== field.help" type="button" class="config-hint-toggle" :aria-expanded="helpExpanded" @click="helpExpanded = !helpExpanded">{{ helpExpanded ? '收起' : '详情' }}</button></template></p>
       <code v-if="field.label && field.label !== field.key">{{ field.key }}</code>
     </div>
 

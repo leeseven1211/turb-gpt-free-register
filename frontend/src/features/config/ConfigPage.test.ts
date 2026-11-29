@@ -23,6 +23,20 @@ describe('configuration renderer with one draft owner',()=>{
 });
 
 
+it('collapses long help to a short preview and expands on demand', async () => {
+ const help = '第一句说明当前配置的作用和默认行为。第二句补充了更多细节和边界条件，第三句还有额外注意事项，第四句说明默认值和取值范围，第五句是最后的说明。';
+ const {wrapper}=setup([field('LONG_HELP','通用配置','',{help})]);
+ await flushPromises();
+ const hint = wrapper.get('[data-config-setting="LONG_HELP"] .hint');
+ expect(hint.text()).toContain('第一句说明当前配置的作用和默认行为。');
+ expect(hint.text()).not.toContain('第五句是最后的说明');
+ const toggle = hint.get('button.config-hint-toggle');
+ expect(toggle.text()).toBe('详情');
+ await toggle.trigger('click');
+ expect(hint.text()).toContain('第五句是最后的说明');
+ expect(hint.get('button.config-hint-toggle').text()).toBe('收起');
+});
+
 it('keeps C2A monitor settings in scheduled tasks and submits a check from the connection page', async () => {
  const {wrapper,request}=setup([
   field('C2A_API_BASE','C2A','saved-base'),
