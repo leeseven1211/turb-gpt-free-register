@@ -367,6 +367,42 @@ def run_protocol_oss_2_lifecycle(
         except Exception as capture_error:
             # Capture cannot change the registration result, retry or mailbox ownership.
             logger.warning("注册设备快照保存失败：type=%s", type(capture_error).__name__)
+        # Rust native registration carries the authoritative device facts. Project
+        # the same values into the mutable profile store so AT refresh and normal
+        # login can reuse the registration device instead of creating a new UUID.
+        try:
+            if (snapshot.get("capture_kind") == "registration"
+                    and snapshot.get("profile_driver") in {"sentinel_rs", "rust"}):
+                raw_profile = snapshot.get("raw_payload")
+                native_device_id = snapshot.get("device_id")
+                if (isinstance(raw_profile, dict) and raw_profile
+                        and isinstance(native_device_id, str) and native_device_id.strip()):
+                    from core.storage.accounts import device_profiles
+
+                    profile = dict(raw_profile)
+                    required = (
+                        "screen_width", "screen_height", "device_pixel_ratio",
+                        "hardware_concurrency", "device_memory", "js_heap_size_limit",
+                    )
+                    if not all(type(profile.get(field)) in (int, float) and profile[field] > 0
+                               for field in required):
+                        # Partial failure captures may not contain a reusable profile;
+                        # do not create a row that would block a later complete backfill.
+                        return
+                    impersonate = str(profile.get("impersonate") or snapshot.get("emulation") or "").strip()
+                    if impersonate.lower().startswith("profile."):
+                        impersonate = impersonate.split(".", 1)[1]
+                    if impersonate:
+                        profile["impersonate"] = impersonate.lower()
+                    session._registration_profile_persistence = device_profiles.save_profile(
+                        capture_account_id, email,
+                        {"device_id": native_device_id.strip(), "browser_profile": profile,
+                         "impersonate": impersonate.lower() if impersonate else None},
+                        origin="registration_native",
+                    )
+        except Exception as profile_error:
+            # Profile persistence is post-processing; never replace registration outcome.
+            logger.warning("注册设备画像保存失败：type=%s", type(profile_error).__name__)
 
     try:
         initial_stage = "authenticate" if _driver_name == "sentinel_rs" else "browser"

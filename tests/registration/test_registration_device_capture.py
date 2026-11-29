@@ -174,6 +174,55 @@ def test_lifecycle_saves_capture_for_account_even_when_postprocessing_fails(post
     assert result["account_id"] == 71
 
 
+def test_rust_registration_projects_native_snapshot_into_profile_store():
+    snapshot = {
+        "capture_kind": "registration", "operation": "registration",
+        "profile_driver": "sentinel_rs", "profile_source": "runtime",
+        "device_id": "native-device", "emulation": "Chrome146",
+        "raw_payload": {
+            "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/146.0.0.0",
+            "browser_os": "Windows", "navigator_platform": "Win32",
+            "screen_width": 1920, "screen_height": 1080,
+            "device_pixel_ratio": 1.0, "hardware_concurrency": 8,
+            "device_memory": 8, "js_heap_size_limit": 4294967296,
+            "impersonate": "Chrome146", "timezone": "Asia/Tokyo",
+        },
+    }
+    session = SimpleNamespace(
+        proxy="http://proxy.fixture:80", device_id="fixture-device", browser_profile={},
+        _registration_device_snapshot=snapshot, close=lambda: None,
+    )
+    profile_writes = []
+    with ExitStack() as stack:
+        stack.enter_context(patch("core.email.provider.validate_email_source", return_value="generic_api"))
+        stack.enter_context(patch("core.registration.service.report_job_progress"))
+        stack.enter_context(patch("core.registration.service.persist_registration_core", return_value=74))
+        stack.enter_context(patch("core.accounts.device_capture.persist_captured_snapshot",
+                                  return_value={"ok": True}))
+        stack.enter_context(patch("core.storage.accounts.device_profiles.save_profile",
+                                  side_effect=lambda *args, **kwargs: profile_writes.append((args, kwargs)) or True))
+        stack.enter_context(patch.object(lifecycle, "_run_local_postprocessing", return_value={"postprocess_success": True}))
+        result = lifecycle.run_protocol_oss_2_lifecycle(
+            "fixture@example.test", "Fixture", proxy="http://proxy.fixture:80",
+            email_source="generic_api", _session_factory=lambda **kw: session,
+            _driver_name="sentinel_rs",
+            _flow_runner=lambda *args, **kw: {
+                "access_token": "fixture-at",
+                "session_info": {"user": {"email": "fixture@example.test"}},
+                "device_snapshot": snapshot,
+            },
+        )
+    assert result["account_id"] == 74
+    assert len(profile_writes) == 1
+    args, kwargs = profile_writes[0]
+    assert args[0] == 74 and args[1] == "fixture@example.test"
+    assert args[2]["device_id"] == "native-device"
+    assert args[2]["browser_profile"]["user_agent"].endswith("Chrome/146.0.0.0")
+    assert args[2]["browser_profile"]["impersonate"] == "chrome146"
+    assert args[2]["impersonate"] == "chrome146"
+    assert kwargs["origin"] == "registration_native"
+
+
 def test_lifecycle_saves_failed_registration_capture_with_checkpoint_account():
     snapshot = {"capture_kind": "registration", "raw_payload": {"screen": "1536x864"}}
     session = SimpleNamespace(

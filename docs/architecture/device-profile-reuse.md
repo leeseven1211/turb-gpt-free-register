@@ -323,6 +323,13 @@ P3 历史真实入口分开记录。Rust 严格任务 `536445` / Run `539858` �
 
 ## 7. Rust 与原四项问题的处理
 
+### 7.1 注册快照投影到最近画像（2026-11-29）
+
+- Rust native 注册的 `device_snapshot` 继续写入 `account_device_snapshots` 的 registration 行；同时，在六个基础设备字段完整时，将同一 `device_id` / `raw_payload` 投影到 `account_device_profiles`，来源标记为 `registration_native`。
+- 这样账号第一次普通 AT 刷新可以从最近画像复用注册设备，而不是在既无私有会话又无画像时生成新 UUID。
+- 不完整或失败阶段的快照不写最近画像，避免留下不可用行并阻塞后续完整补缺。
+- `extra_json.browser_profile` 仍是 Python 会话画像，不作为 Rust native 来源；Rust 注册的真实设备事实以 registration snapshot 和 `registration_native` 画像为准。
+
 | 原问题 | 修订后的结论 |
 |---|---|
 | settings 是否支持免邮箱改密 | 已验证一个样本仍需邮箱码，P1 采用现有接码路径，不再把 settings 核实当作开发阻碍，也不泛化为所有账号唯一入口 |
