@@ -1,8 +1,13 @@
 """Additive capture must not change protocol registration outcomes or requests."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from copy import deepcopy
+import os
+from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from cryptography.fernet import Fernet
 import pytest
 
 from core.accounts.device_capture import CaptureCollector
@@ -10,6 +15,7 @@ from core.kernels.protocol.protocol_oss_2.upstream import http_client_wreq
 from core.kernels.protocol.protocol_oss_2.upstream.auth_flow import AuthFlow
 from core.registration.protocol_oss_2 import lifecycle
 from tests.registration.test_protocol_oss_2 import registration_run_context, run_flow, upstream
+from tests.support_pg import PostgresTestCase
 
 
 @pytest.fixture(autouse=True)
@@ -174,20 +180,56 @@ def test_lifecycle_saves_capture_for_account_even_when_postprocessing_fails(post
     assert result["account_id"] == 71
 
 
-def test_rust_registration_projects_native_snapshot_into_profile_store():
-    snapshot = {
+def _native_registration_snapshot():
+    """保持 DeviceFingerprint 原始结构，不把 Python 投影字段伪装成 native 输入。"""
+    raw = {
+        "fingerprint_id": "fp_fixture", "browser_type": "chrome", "browser_family": "chrome",
+        "country_code": "JP", "browser_version": "146.0.0.0", "chrome_major": "146",
+        "chrome_full_version": "146.0.7680.80", "emulation": "Chrome146", "impersonate": "chrome146",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/146.0.0.0",
+        "accept_language": "ja-JP,ja;q=0.9,en;q=0.8",
+        "sec_ch_ua": '"Chromium";v="146", "Google Chrome";v="146"',
+        "sec_ch_ua_mobile": "?0", "sec_ch_ua_platform": '"Windows"',
+        "ua_full_version_list": '"Chromium";v="146.0.7680.80"',
+        "ua_arch": '"x86"', "ua_bitness": '"64"', "ua_model": '""',
+        "ua_platform_version": '"15.0.0"',
+        "lang": "ja-JP", "locale": "ja-JP", "lang_full": "ja-JP,ja;q=0.9,en;q=0.8",
+        "platform": "Win32", "vendor": "Google Inc.", "hardware_concurrency": 8,
+        "device_memory": 8, "max_touch_points": 0, "is_mobile": False, "has_touch": False,
+        "device_pixel_ratio": 1.0, "screen_width": 1920, "screen_height": 1080,
+        "viewport_w": 1920, "viewport_h": 1080, "timezone": "Asia/Tokyo",
+    }
+    return {
         "capture_kind": "registration", "operation": "registration",
         "profile_driver": "sentinel_rs", "profile_source": "runtime",
+        "registration_driver": "sentinel_rs",
+        "generator_version": "sentinel-rs/device-fingerprint-v1/vm-observation-v2",
         "device_id": "native-device", "emulation": "Chrome146",
-        "raw_payload": {
-            "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/146.0.0.0",
-            "browser_os": "Windows", "navigator_platform": "Win32",
-            "screen_width": 1920, "screen_height": 1080,
-            "device_pixel_ratio": 1.0, "hardware_concurrency": 8,
-            "device_memory": 8, "js_heap_size_limit": 4294967296,
-            "impersonate": "Chrome146", "timezone": "Asia/Tokyo",
+        "raw_payload": raw,
+        "vm_observation": {
+            "navigator": {
+                "userAgent": raw["user_agent"], "language": "ja-JP",
+                "languages": ["ja-JP", "ja", "en"], "platform": "Win32",
+                "vendor": "Google Inc.", "hardwareConcurrency": 8,
+                "deviceMemory": 8, "maxTouchPoints": 0,
+            },
+            "screen": {"width": 1920, "height": 1080, "availWidth": 1920,
+                       "availHeight": 1080, "colorDepth": 24, "pixelDepth": 24},
+            "window": {"innerWidth": 1920, "innerHeight": 1080, "outerWidth": 1920,
+                       "outerHeight": 1160, "devicePixelRatio": 1},
+            "timezone_iana": None, "timezone_status": "unavailable",
+            "webgl_vendor": "Google Inc. (Intel)",
+            "webgl_renderer": "ANGLE (Intel, D3D11)",
         },
     }
+
+
+@pytest.mark.parametrize("postprocessing_fails", [False, True])
+def test_rust_registration_projects_native_snapshot_into_profile_store(postprocessing_fails):
+    from config.browser import build_browser_environment
+
+    snapshot = _native_registration_snapshot()
+    original = deepcopy(snapshot)
     session = SimpleNamespace(
         proxy="http://proxy.fixture:80", device_id="fixture-device", browser_profile={},
         _registration_device_snapshot=snapshot, close=lambda: None,
@@ -195,13 +237,18 @@ def test_rust_registration_projects_native_snapshot_into_profile_store():
     profile_writes = []
     with ExitStack() as stack:
         stack.enter_context(patch("core.email.provider.validate_email_source", return_value="generic_api"))
+        stack.enter_context(patch("core.email.provider.retain_email"))
         stack.enter_context(patch("core.registration.service.report_job_progress"))
         stack.enter_context(patch("core.registration.service.persist_registration_core", return_value=74))
         stack.enter_context(patch("core.accounts.device_capture.persist_captured_snapshot",
                                   return_value={"ok": True}))
         stack.enter_context(patch("core.storage.accounts.device_profiles.save_profile",
                                   side_effect=lambda *args, **kwargs: profile_writes.append((args, kwargs)) or True))
-        stack.enter_context(patch.object(lifecycle, "_run_local_postprocessing", return_value={"postprocess_success": True}))
+        stack.enter_context(patch.object(
+            lifecycle, "_run_local_postprocessing",
+            side_effect=RuntimeError("fixture") if postprocessing_fails else None,
+            return_value={"postprocess_success": True},
+        ))
         result = lifecycle.run_protocol_oss_2_lifecycle(
             "fixture@example.test", "Fixture", proxy="http://proxy.fixture:80",
             email_source="generic_api", _session_factory=lambda **kw: session,
@@ -221,6 +268,131 @@ def test_rust_registration_projects_native_snapshot_into_profile_store():
     assert args[2]["browser_profile"]["impersonate"] == "chrome146"
     assert args[2]["impersonate"] == "chrome146"
     assert kwargs["origin"] == "registration_native"
+    assert kwargs["overwrite"] is False
+    profile = args[2]["browser_profile"]
+    assert profile["js_heap_size_limit"] == 4294967296
+    assert profile["device_os"] == "Windows"
+    assert profile["navigator_language"] == "ja-JP"
+    assert profile["navigator_languages"] == ["ja-JP", "ja", "en"]
+    assert profile["sec_ch_ua_full_version_list"] == '"Chromium";v="146.0.7680.80"'
+    assert profile["viewport_height"] == 1080
+    assert profile["outer_height"] == 1160
+    assert profile["webgl_vendor"] == "Google Inc. (Intel)"
+    assert profile["timezone_iana"] is None
+    consumed = build_browser_environment({}, profile)
+    assert consumed["user_agent"] == original["raw_payload"]["user_agent"]
+    assert consumed["browser_os"] == "Windows"
+    assert consumed["navigator_platform"] == "Win32"
+    assert consumed["webgl_vendor"] == "Google Inc. (Intel)"
+    assert snapshot == original
+    assert session.device_id == "fixture-device"
+    assert session.browser_profile == {}
+
+
+@pytest.mark.parametrize(("section", "field", "value"), [
+    (None, "profile_source", "local_placeholder"),
+    (None, "capture_kind", "operation"),
+    (None, "operation", "registration_resume"),
+    (None, "generator_version", "unknown-generator"),
+    ("raw_payload", "screen_width", None),
+    ("raw_payload", "device_pixel_ratio", float("inf")),
+    ("raw_payload", "hardware_concurrency", True),
+    ("raw_payload", "user_agent", "Mozilla/5.0 (Macintosh) Chrome/146.0.0.0"),
+    ("vm_observation", "webgl_vendor", None),
+    ("vm_observation", "window", {}),
+])
+def test_native_registration_profile_rejects_unusable_or_untrusted_capture(section, field, value):
+    from core.kernels.rust.sentinel_rs.device_bridge import native_registration_profile
+
+    snapshot = _native_registration_snapshot()
+    (snapshot[section] if section else snapshot)[field] = value
+    original = deepcopy(snapshot)
+    assert native_registration_profile(snapshot) is None
+    assert snapshot == original
+
+
+def test_native_profile_uses_actual_vm_dimensions_without_claiming_unobserved_timezone():
+    from core.kernels.rust.sentinel_rs.device_bridge import native_registration_profile
+
+    snapshot = _native_registration_snapshot()
+    snapshot["vm_observation"]["screen"]["width"] = 1536
+    snapshot["vm_observation"]["window"]["devicePixelRatio"] = 1.25
+    snapshot["vm_observation"]["timezone_iana"] = "Asia/Tokyo"
+    profile = native_registration_profile(snapshot)
+    assert profile["screen_width"] == 1536
+    assert profile["device_pixel_ratio"] == 1.25
+    assert profile["timezone_iana"] is None
+
+
+def test_native_profile_rejects_conflicting_vm_user_agent():
+    from core.kernels.rust.sentinel_rs.device_bridge import native_registration_profile
+
+    snapshot = _native_registration_snapshot()
+    snapshot["vm_observation"]["navigator"]["userAgent"] = "different-UA"
+    assert native_registration_profile(snapshot) is None
+
+
+class NativeRegistrationProfileStorageTests(PostgresTestCase):
+    def setUp(self):
+        from core.storage import records
+        from core.storage.accounts import device_profiles
+
+        self.store = device_profiles
+        key = patch.dict(os.environ, {"TURB_CONFIG_ENCRYPTION_KEY": Fernet.generate_key().decode()})
+        key.start()
+        self.addCleanup(key.stop)
+        records.init()
+        self.email = "native-profile@example.test"
+        self.account_id = records.insert_row(records.ACCOUNTS, {"email": self.email})
+        self.store.init()
+
+    def test_default_save_still_updates_latest_authenticated_device(self):
+        assert self.store.save_profile(
+            self.account_id, self.email, {"device_id": "first-device"}, origin="refresh_at",
+        )
+        assert self.store.save_profile(
+            self.account_id, self.email, {"device_id": "new-device"}, origin="password_reset",
+        )
+        stored = self.store.load_profile(self.account_id, self.email)
+        assert stored["device_id"] == "new-device"
+        assert stored["source"] == "password_reset"
+
+    def test_registration_fill_preserves_existing_identity_and_ciphertext(self):
+        from core.storage import postgres
+
+        original = {"device_id": "existing-device", "browser_profile": {"screen_width": 1234}}
+        assert self.store.save_profile(self.account_id, self.email, original, origin="refresh_at")
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT encrypted_payload, source, updated_at FROM {postgres.qualified('account_device_profiles')} "
+                        "WHERE account_id=%s", (self.account_id,))
+            before = cur.fetchone()
+        assert self.store.save_profile(
+            self.account_id, self.email, {"device_id": "native-device"},
+            origin="registration_native", overwrite=False,
+        ) is False
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT encrypted_payload, source, updated_at FROM {postgres.qualified('account_device_profiles')} "
+                        "WHERE account_id=%s", (self.account_id,))
+            assert cur.fetchone() == before
+        assert self.store.load_profile(self.account_id, self.email)["device_id"] == "existing-device"
+
+    def test_concurrent_registration_fill_keeps_one_complete_identity(self):
+        ready = Barrier(2)
+
+        def save(device_id):
+            ready.wait(timeout=10)
+            return self.store.save_profile(
+                self.account_id, self.email,
+                {"device_id": device_id, "browser_profile": {"user_agent": device_id}},
+                origin="registration_native", overwrite=False,
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(save, ("native-first", "native-second")))
+        assert sorted(results) == [False, True]
+        stored = self.store.load_profile(self.account_id, self.email)
+        assert stored["device_id"] in {"native-first", "native-second"}
+        assert stored["browser_profile"]["user_agent"] == stored["device_id"]
 
 
 def test_lifecycle_saves_failed_registration_capture_with_checkpoint_account():

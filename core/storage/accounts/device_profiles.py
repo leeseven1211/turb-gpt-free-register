@@ -75,8 +75,9 @@ def save_profile(
     *,
     origin: str = "",
     now=None,
+    overwrite: bool = True,
 ) -> bool:
-    """写入/更新账号最近一次实际使用的设备层信息；没有 device_id 直接跳过。"""
+    """保存最近设备；overwrite=False 只填缺，不覆盖已有身份。"""
     normalized = str(email or "").strip().lower()
     payload = _device_payload(source if isinstance(source, dict) else {})
     if not normalized or not payload.get("device_id"):
@@ -96,18 +97,19 @@ def save_profile(
         )
         if not cur.fetchone():
             return False
-        cur.execute(f"""
-            INSERT INTO {postgres_store.qualified(_TABLE)}
-                (account_id, normalized_email, encrypted_payload, source, last_used_at, updated_at)
-            VALUES (%s,%s,%s,%s,%s,now())
-            ON CONFLICT (account_id) DO UPDATE SET
+        conflict = """DO UPDATE SET
                 normalized_email=EXCLUDED.normalized_email,
                 encrypted_payload=EXCLUDED.encrypted_payload,
                 source=EXCLUDED.source,
                 last_used_at=EXCLUDED.last_used_at,
-                updated_at=now()
+                updated_at=now()""" if overwrite else "DO NOTHING"
+        cur.execute(f"""
+            INSERT INTO {postgres_store.qualified(_TABLE)}
+                (account_id, normalized_email, encrypted_payload, source, last_used_at, updated_at)
+            VALUES (%s,%s,%s,%s,%s,now())
+            ON CONFLICT (account_id) {conflict}
         """, (int(account_id), normalized, encrypted, str(origin or "")[:64], current))
-    return True
+        return cur.rowcount == 1
 
 
 def load_profile(account_id: int, email: str) -> dict | None:

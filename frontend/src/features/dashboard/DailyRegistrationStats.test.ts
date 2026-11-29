@@ -47,6 +47,27 @@ describe('DailyRegistrationStats',()=>{
   expect(wrapper.get('[data-daily-range-3]').classes()).toContain('active');
  });
 
+ it('隐藏首日和中间空日期后，柱形与对应日期的折线点保持对齐',()=>{
+  const wrapper=render({...state,data:{...state.data!,rows:[
+   {...state.data!.rows![2]!,date:'2026-11-23'},
+   state.data!.rows![0]!,
+   {...state.data!.rows![2]!,date:'2026-11-25'},
+   {...state.data!.rows![1]!,date:'2026-11-26'},
+  ]}});
+  const bars=wrapper.findAll('[data-daily-bar]');
+  expect(bars.map(bar=>bar.attributes('data-daily-bar'))).toEqual(['2026-11-24','2026-11-26']);
+  const plot=wrapper.get('.daily-quantity-plot').element as HTMLElement;
+  const columns=Number(plot.style.gridTemplateColumns.match(/^repeat\((\d+),/)?.[1]);
+  expect(columns).toBe(2);
+  expect(plot.style.minWidth).toBe('160px');
+  for(const [index,date,left] of [[0,'2026-11-24',25],[1,'2026-11-26',75]] as const){
+   const point=wrapper.get(`[data-daily-share-point="${date}"]`).element as HTMLElement;
+   expect(Number.parseFloat(point.style.left)).toBe(left);
+   expect((index+0.5)/columns*100).toBe(left);
+  }
+  expect(wrapper.get('.daily-share-line').attributes('points')).toBe('25,60 75,60');
+ });
+
  it('hides the chart when the selected range has no account data',()=>{
   const wrapper=render({...state,data:{...state.data!,rows:[state.data!.rows![2]!]}});
   expect(wrapper.findAll('[data-daily-bar]')).toHaveLength(0);

@@ -175,7 +175,7 @@ watch(chartRows,value=>{if(!value.some(item=>item.row.date===selectedDate.value)
     <div class="daily-combo-chart" :class="{'has-share':showShareLegend}" role="group" aria-label="每日账号数与优惠占比组合图">
      <div class="daily-chart-axis daily-chart-axis--left" data-daily-axis><span>账号数</span><div aria-hidden="true"><span v-for="tick in axisTicks" :key="tick" data-daily-axis-tick>{{display(tick)}}</span></div></div>
      <div class="daily-chart-scroll">
-      <div class="daily-quantity-plot" :style="{gridTemplateColumns:`repeat(${rows.length},minmax(76px,1fr))`,minWidth:`${rows.length*80}px`}">
+      <div class="daily-quantity-plot" :style="{gridTemplateColumns:`repeat(${chartRows.length},minmax(76px,1fr))`,minWidth:`${chartRows.length*80}px`}">
        <div class="daily-chart-grid" aria-hidden="true"><i v-for="tick in axisTicks" :key="tick"></i></div>
        <div v-if="showShareLegend" class="daily-share-overlay" aria-hidden="true">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none">

@@ -1,4 +1,4 @@
-import { C as e, F as t, H as n, K as r, L as i, M as a, S as o, _ as s, b as c, d as l, dt as u, et as d, ft as f, h as p, j as m, lt as h, m as g, n as _, o as v, st as y, t as b, v as x, x as S } from "./_plugin-vue_export-helper-BSZsFlS8.js";
+import { C as e, F as t, H as n, K as r, L as i, M as a, S as o, _ as s, b as c, d as l, dt as u, et as d, ft as f, h as p, j as m, lt as h, m as g, n as _, o as v, st as y, t as b, v as x, x as S } from "./_plugin-vue_export-helper-CBsH_ZoE.js";
 import { r as C, t as w } from "./client-B5R_MNgP.js";
 // src/features/dashboard/useDashboard.ts
 var ee = 2e4, T = (e) => Number(e || 0);
@@ -438,8 +438,8 @@ var k = {
 					p("div", de, [p("div", {
 						class: "daily-quantity-plot",
 						style: u({
-							gridTemplateColumns: `repeat(${y.value.length},minmax(76px,1fr))`,
-							minWidth: `${y.value.length * 80}px`
+							gridTemplateColumns: `repeat(${Z.value.length},minmax(76px,1fr))`,
+							minWidth: `${Z.value.length * 80}px`
 						})
 					}, [
 						p("div", H, [(t(!0), x(l, null, i(Pe.value, (e) => (t(), x("i", { key: e }))), 128))]),
@@ -506,7 +506,7 @@ var k = {
 			])) : (t(), x("p", Ce, "所选日期暂无账号统计。")), $.value ? (t(), x("div", we, [a[11] ||= p("strong", null, "区间汇总", -1), $.value.values ? (t(), x("span", Te, "账号 " + f(O($.value.total)) + " · 有优惠 " + f(O($.value.values[0]?.count)) + "（" + f(X($.value.share)) + "） · 无优惠 " + f(O($.value.values[1]?.count)) + " · 待确认 " + f(O($.value.values[2]?.count)), 1)) : (t(), x("span", Y, "账号 " + f(O($.value.total)) + " · 优惠数据待查", 1))])) : s("", !0)], 64)) : s("", !0)
 		]));
 	}
-}), [["__scopeId", "data-v-f69d40e0"]]), Ee = { class: "ov-section-head" }, De = { class: "ov-section-actions" }, Oe = { class: "ov-updated" }, ke = ["disabled"], Ae = {
+}), [["__scopeId", "data-v-e0267035"]]), Ee = { class: "ov-section-head" }, De = { class: "ov-section-actions" }, Oe = { class: "ov-updated" }, ke = ["disabled"], Ae = {
 	key: 0,
 	class: "ov-error",
 	role: "alert"

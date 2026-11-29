@@ -23,7 +23,7 @@ P3 strict 样本与业务闭环已完成。剩余工作是历史指纹补缺：`
 
 ### 样本
 
-- 账号 `#12693`，邮箱 `section_riposte2k+tgxgdi@icloud.com`，`account_registration_driver=protocol_oss_2`，`account_totp_enabled=true`。
+- 账号 `#12693`，邮箱已脱敏，`account_registration_driver=protocol_oss_2`，`account_totp_enabled=true`。
 - registration snapshot `5286`，digest `5599728a1ddbc1b8d7acf515dcbfd023746ce605251ba1bb85e5910c3462da8e`。
 - 账号由 2026-11-29 10:05 UTC 的 P3 注册任务创建；OTP request `8677` confirmed/offered，注册阶段 `auth_redirect → password → email_otp → profile → token`，10:07:35 success。
 

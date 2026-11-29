@@ -325,9 +325,10 @@ P3 历史真实入口分开记录。Rust 严格任务 `536445` / Run `539858` �
 
 ### 7.1 注册快照投影到最近画像（2026-11-29）
 
-- Rust native 注册的 `device_snapshot` 继续写入 `account_device_snapshots` 的 registration 行；同时，在六个基础设备字段完整时，将同一 `device_id` / `raw_payload` 投影到 `account_device_profiles`，来源标记为 `registration_native`。
-- 这样账号第一次普通 AT 刷新可以从最近画像复用注册设备，而不是在既无私有会话又无画像时生成新 UUID。
-- 不完整或失败阶段的快照不写最近画像，避免留下不可用行并阻塞后续完整补缺。
+- Rust native 注册的 `device_snapshot` 继续原样写入 `account_device_snapshots` 的 registration 行；对已知 native 生成器，把同一快照的原始字段和 VM 采集显式映射为普通 Python 登录可消费的兼容画像，连同原 `device_id` 填入 `account_device_profiles`，来源标记为 `registration_native`。
+- 最近画像只在账号尚无该行时原子插入，保留现有画像、私有会话和不可变注册快照。第一次普通 AT 刷新可复用注册 `device_id`；这不等于普通刷新已完成原始 fingerprint 或 VM/HTTP/TLS 严格重放。
+- 设备基础字段或必要 VM 采集不完整、来源不可信或生成器版本未知时跳过投影。已经确认创建账号、但随后 OTP 或后处理失败的完整注册采集，仍可在已有账号关联时填缺；不会据此改写注册成功状态。
+- UA、Windows 平台和 Client Hints 显式对应，窗口和 GPU 采用同一快照的 VM 采集；未观测的时区保持未知，不用原始声明代替。`js_heap_size_limit=4294967296` 来自该已知版本 native `python_profile()` / VM 的固定兼容值，不是 `raw_payload` 中的实测字段，也不补写进原始快照。
 - `extra_json.browser_profile` 仍是 Python 会话画像，不作为 Rust native 来源；Rust 注册的真实设备事实以 registration snapshot 和 `registration_native` 画像为准。
 
 | 原问题 | 修订后的结论 |
