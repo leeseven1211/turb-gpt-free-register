@@ -314,7 +314,12 @@ def _cookie_payload(session, info: dict, *, _deps: CookiePayloadDependencies) ->
     for item in getattr(cookie_jar, "jar", cookie_jar):
         domain = str(getattr(item, "domain", "") or "").lower().lstrip(".")
         expiry = getattr(item, "expires", None)
-        if domain not in _COOKIE_HOSTS or (expiry and float(expiry) <= time.time()):
+        if expiry is not None and not isinstance(expiry, (int, float)):
+            # Native wreq cookie jars expose expiry as datetime; persist the
+            # portable epoch value instead of leaking a non-JSON object.
+            convert = getattr(expiry, "timestamp", None)
+            expiry = int(convert()) if callable(convert) else None
+        if domain not in _COOKIE_HOSTS or (expiry is not None and expiry <= time.time()):
             continue
         cookies.append({"name": str(item.name), "value": str(item.value), "domain": str(item.domain),
                         "path": str(item.path or "/"), "secure": bool(item.secure), "expires": expiry})
@@ -523,6 +528,13 @@ def _authenticate(session, initial_url, *, email, target, password, secret, prog
         elif stage == "mfa":
             if not secret:
                 raise _error("mfa_secret_missing", category="configuration")
+            # The MFA page URL carries the auth-page context issued to this
+            # step; the API rejects a challenge when the previous page token
+            # is still attached. The browser advances this context on
+            # navigation, so mirror that before the POST.
+            observe_url = getattr(session, "observe_url", None)
+            if callable(observe_url):
+                observe_url(url, source="mfa")
             factor = _factor(payload, url)
             _mfa_issue_challenge(session, factor)
             payload = _mfa_verify(session, factor, _totp_code(secret))

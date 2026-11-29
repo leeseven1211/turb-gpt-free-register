@@ -44,7 +44,12 @@ class Session:
                        ("GET", CHAT + "/api/auth/callback/openai"): Response({})}
         self.routes.update(routes or {})
         self.calls = []
+        self.observed = []
         self.closed = False
+
+    def observe_url(self, url, *, source="document"):
+        self.observed.append((url, source))
+        return True
 
     def close(self):
         self.closed = True
@@ -120,6 +125,34 @@ class ProtocolV3RefreshTests(unittest.TestCase):
             ("POST", AUTH + "/api/accounts/mfa/verify"): Response({"continue_url": CHAT + "/api/auth/callback/openai"}),
         })
         self.assertTrue(self.run_flow(session)["ok"])
+
+    def test_mfa_advances_auth_page_context_before_issue(self):
+        page = AUTH + "/mfa-challenge/factor-1?auth_page=page-token"
+        session = Session(routes={
+            ("POST", AUTH + "/api/accounts/password/verify"): Response({
+                "page": {"type": "mfa_challenge", "payload": {"factor_id": "factor-1"}},
+                "continue_url": page,
+            }),
+            ("POST", AUTH + "/api/accounts/mfa/issue_challenge"): Response({}),
+            ("POST", AUTH + "/api/accounts/mfa/verify"): Response({"continue_url": CHAT + "/api/auth/callback/openai"}),
+        })
+        self.assertTrue(self.run_flow(session)["ok"])
+        self.assertIn((page, "mfa"), session.observed)
+
+    def test_cookie_payload_converts_datetime_expiry(self):
+        from datetime import datetime, timedelta, timezone
+        expiry = datetime.now(timezone.utc) + timedelta(hours=1)
+        cookie = SimpleNamespace(
+            name="auth-session-minimized", value="fixture", domain="auth.openai.com",
+            path="/", secure=True, expires=expiry,
+        )
+        session = SimpleNamespace(
+            session=SimpleNamespace(cookies=SimpleNamespace(jar=[cookie])),
+            device_id="fixture-device", browser_profile={},
+        )
+        payload = self.v3._cookie_payload(session, SESSION)
+        self.assertIsInstance(payload["cookies"][0]["expires"], int)
+
 
     def test_workspace_selection_uses_target_account_not_first_workspace(self):
         session = Session(routes={
