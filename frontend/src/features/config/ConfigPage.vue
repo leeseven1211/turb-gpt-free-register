@@ -92,7 +92,7 @@ const tool = computed<'roxy' | 'proxy' | 'butler' | 'sentinel' | 'sub2api' | 'c2
   }
   if (current.domain === '邮箱 / OTP' && current.section === 'Email Butler') return 'butler';
   if (current.domain === '通用配置') return 'sentinel';
-  if (current.domain === 'Codex' && current.section === 'sub2api') return 'sub2api';
+  if (current.domain === 'Sub2API') return 'sub2api';
   if (current.domain === 'C2A') return 'c2a';
   if (current.domain === '并发控制') return 'concurrency';
   return null;

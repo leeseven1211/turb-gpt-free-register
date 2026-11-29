@@ -22,7 +22,7 @@ async function createView(value = '', request = async () => ({ok:true,groups:[]}
   };
 }
 
-test('定时任务仅有一个分组配置入口并提供查询及空选全部说明',async()=>{
+test('Sub2API 巡检范围仅有一个分组配置入口并提供查询及空选全部说明',async()=>{
   const ui=await createView('17');
   assert.equal(ui.wrapper.findAll(`[data-key="${key}"]`).length,1);
   assert.equal(ui.input().attributes('id'),`config-field-${key}`);

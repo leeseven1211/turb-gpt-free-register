@@ -99,7 +99,7 @@ async function run(name, metadata = []) {
           assert.equal(view.wrapper.find('[data-lifecycle-section-v2]').exists(), false);
         }
         await view.open('系统与维护');
-        assert.deepEqual(domains(), ['并发控制', '通用配置', 'WebUI 授权', '定时任务', '任务中心', '注册调试']);
+        assert.deepEqual(domains(), ['并发控制', '通用配置', 'WebUI 授权', '定时任务', '任务历史保留', '注册调试']);
         await view.wrapper.get('[data-config-domain-v2="注册调试"]').trigger('click');
         assert.equal(view.wrapper.get('[data-config-section]').attributes('data-config-section'), '注册调试');
         assert.ok(view.wrapper.find('[data-config-setting]').exists());

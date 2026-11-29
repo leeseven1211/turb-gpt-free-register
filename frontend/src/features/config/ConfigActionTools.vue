@@ -246,8 +246,8 @@ const waitReason = (value: unknown) => {
 
     <template v-else-if="tool === 'sub2api'">
       <div class="config-tool-head">
-        <strong>同步与异常巡检</strong>
-        <p class="hint">使用已保存配置检查远端异常账号，修复进度可在任务中心查看。</p>
+        <strong>Sub2API 同步与巡检</strong>
+        <p class="hint">使用已保存配置检查远端异常账号；巡检开关、间隔和冷却在「系统与维护 → 定时任务 → Sub2API 同步与异常巡检」维护，巡检范围在本页「巡检范围」维护。修复进度可在任务中心查看。</p>
       </div>
       <div class="config-tool-controls">
         <button type="button" class="btn" :disabled="busy" @click="actions.refreshSub2Api()">查看状态</button>
@@ -259,8 +259,8 @@ const waitReason = (value: unknown) => {
 
     <template v-else-if="tool === 'c2a'">
       <div class="config-tool-head">
-        <strong>C2A 同步与异常巡检</strong>
-        <p class="hint">立即巡检使用已保存的 C2A 配置，扫描和修复任务可在任务中心查看。</p>
+        <strong>C2A 同步与巡检</strong>
+        <p class="hint">立即巡检使用已保存的 C2A 配置；巡检开关、间隔和冷却在「系统与维护 → 定时任务 → C2A 异常巡检」维护。扫描和修复任务可在任务中心查看。</p>
       </div>
       <div class="config-tool-controls">
         <button type="button" class="btn" :disabled="busy" @click="actions.refreshC2a()">查看状态</button>

@@ -25,7 +25,9 @@ export const menus: Record<string,string[]> = {
     "人工节奏"
   ],
   "服务集成": [
-    "Codex",
+    "Codex 授权路由",
+    "CPA",
+    "Sub2API",
     "C2A"
   ],
   "提链": [
@@ -36,7 +38,7 @@ export const menus: Record<string,string[]> = {
     "通用配置",
     "WebUI 授权",
     "定时任务",
-    "任务中心",
+    "任务历史保留",
     "注册调试"
   ]
 };
@@ -49,7 +51,11 @@ export const aliases: Record<string,string> = {
   "接码平台": "接码平台",
   "邮箱": "邮箱 / OTP",
   "浏览器设置": "RoxyBrowser",
-  "Codex": "Codex",
+  "Codex": "Codex 授权路由",
+  "Codex 授权": "Codex 授权路由",
+  "sub2api": "Sub2API",
+  "cpa": "CPA",
+  "任务中心": "任务历史保留",
   "提链": "提链",
   "系统设置": "通用配置",
   "网站配置": "WebUI 授权"
@@ -95,16 +101,6 @@ export const actions: Record<string,[string,string[]][]> = {
       [
         "ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK",
         "ACCOUNT_AUTH_PROFILE_MODE"
-      ]
-    ],
-    [
-      "自动刷新",
-      [
-        "AT_AUTO_REFRESH_ENABLED",
-        "AT_REFRESH_SCAN_INTERVAL_SECONDS",
-        "AT_REFRESH_BEFORE_HOURS",
-        "AT_REFRESH_INITIAL_DELAY_SECONDS",
-        "AT_REFRESH_MAX_PER_CYCLE"
       ]
     ]
   ],
@@ -207,26 +203,6 @@ export const overrides: [string,string][] = [
     "刷新 AT"
   ],
   [
-    "AT_AUTO_REFRESH_ENABLED",
-    "刷新 AT"
-  ],
-  [
-    "AT_REFRESH_SCAN_INTERVAL_SECONDS",
-    "刷新 AT"
-  ],
-  [
-    "AT_REFRESH_BEFORE_HOURS",
-    "刷新 AT"
-  ],
-  [
-    "AT_REFRESH_INITIAL_DELAY_SECONDS",
-    "刷新 AT"
-  ],
-  [
-    "AT_REFRESH_MAX_PER_CYCLE",
-    "刷新 AT"
-  ],
-  [
     "ACCOUNT_PASSWORD_DRIVER",
     "补密码"
   ],
@@ -265,7 +241,31 @@ export const overrides: [string,string][] = [
   [
     "ACCOUNT_EMAIL_CHANGE_MIN_ACCOUNT_AGE_HOURS",
     "邮箱换绑"
-  ]
+  ],
+  ["CODEX_AUTH_URL_SOURCE", "Codex 授权路由"],
+  ["CPA_MANAGEMENT_URL", "CPA"],
+  ["CPA_MANAGEMENT_KEY", "CPA"],
+  ["CPA_REQUEST_TIMEOUT", "CPA"],
+  ["CPA_CREDENTIAL_CONFIRM_TIMEOUT", "CPA"],
+  ["CPA_SAVE_CALLBACK_RECEIPT", "CPA"],
+  ["SUB2API_API_BASE", "Sub2API"],
+  ["SUB2API_API_KEY", "Sub2API"],
+  ["SUB2API_API_TIMEOUT", "Sub2API"],
+  ["SUB2API_UPLOAD_GROUP_IDS", "Sub2API"],
+  ["SUB2API_UPLOAD_PROXY_ID", "Sub2API"],
+  ["SUB2API_UPLOAD_CONCURRENCY", "Sub2API"],
+  ["SUB2API_UPLOAD_PRIORITY", "Sub2API"],
+  ["SUB2API_UPLOAD_LOAD_FACTOR", "Sub2API"],
+  ["SUB2API_UPLOAD_MODELS", "Sub2API"],
+  ["CODEX_OAUTH_AUTO_UPLOAD_SUB2API", "Sub2API"],
+  ["CODEX_TOKEN_AUTO_SYNC_SUB2API", "Sub2API"],
+  ["SUB2API_MONITOR_GROUP_IDS", "Sub2API"],
+  ["C2A_MONITOR_ENABLED", "定时任务"],
+  ["C2A_MONITOR_INTERVAL_SECONDS", "定时任务"],
+  ["C2A_MONITOR_COOLDOWN_SECONDS", "定时任务"],
+  ["C2A_MONITOR_MAX_PER_CYCLE", "定时任务"],
+  ["TASK_CENTER_RETENTION_DAYS", "任务历史保留"],
+  ["TASK_CENTER_ARCHIVE_RETENTION_DAYS", "任务历史保留"]
 ];
 const PROXY_PROVIDER_CONFIG_V2 = {'1024proxy':{prefix:'PROXY_1024_'},'711proxy':{prefix:'PROXY_711_'}};
 export function emailConfigSectionForKey(key: string): string[] {
@@ -329,20 +329,27 @@ export function smsConfigSectionForKey(key: string): string[] {
   return ['其他接码配置', ''];
 }
 
-export function codexConfigSectionForKey(key: string): string[] {
-  if (['CODEX_OAUTH_DRIVER','CODEX_AUTH_URL_SOURCE'].includes(key)) {
-    return ['基础配置', 'Codex 授权驱动和授权地址来源配置'];
+export function cpaConfigSectionForKey(key: string): string[] {
+  if (['CPA_MANAGEMENT_URL','CPA_MANAGEMENT_KEY','CPA_REQUEST_TIMEOUT'].includes(key)) {
+    return ['连接', 'CPA 管理接口的地址、密钥和请求超时'];
   }
-  if (key.startsWith('CODEX_TOKEN_')) {
-    return ['Token 自动刷新', '使用 refresh_token 提前换新 Codex access token，不重新登录、不消耗邮箱 OTP 或短信'];
+  return ['凭证确认', 'Callback 后等待 CPA 生成真实凭证，以及是否保存回执'];
+}
+
+export function sub2apiConfigSectionForKey(key: string): string[] {
+  if (['SUB2API_API_BASE','SUB2API_API_KEY','SUB2API_API_TIMEOUT'].includes(key)) {
+    return ['连接', 'Sub2API 管理接口的地址、密钥和请求超时'];
   }
-  if (key.startsWith('CPA_')) {
-    return ['CPA配置', 'CPA 授权链接生成、回调上传和管理接口配置'];
+  if (key.startsWith('SUB2API_UPLOAD_')) {
+    return ['上传目标', '上传到 Sub2API 后的分组、代理、调度属性和模型映射'];
   }
-  if (key.startsWith('SUB2API_') || key === 'CODEX_OAUTH_AUTO_UPLOAD_SUB2API') {
-    return ['sub2api', 'sub2api 的 API 基址、鉴权和超时配置；用于 Codex OAuth 授权和凭证上传'];
+  if (['CODEX_OAUTH_AUTO_UPLOAD_SUB2API','CODEX_TOKEN_AUTO_SYNC_SUB2API'].includes(key)) {
+    return ['自动同步', '授权完成或 Token 刷新后，是否自动把凭证同步到 Sub2API'];
   }
-  return ['基础配置', ''];
+  if (key === 'SUB2API_MONITOR_GROUP_IDS') {
+    return ['巡检范围', '异常巡检只扫描这些分组；留空扫描全部账号'];
+  }
+  return ['连接', ''];
 }
 
 
@@ -427,7 +434,8 @@ export function subsectionFor(field: ConfigField, fields: readonly ConfigField[]
   if (domain === '邮箱 / OTP') return emailConfigSectionForKey(key)[0]!;
   if (domain === '代理与网络') return proxyConfigSectionForKey(key)[0]!;
   if (domain === '接码平台') return smsConfigSectionForKey(key)[0]!;
-  if (domain === 'Codex') return codexConfigSectionForKey(key)[0]!;
+  if (domain === 'CPA') return cpaConfigSectionForKey(key)[0]!;
+  if (domain === 'Sub2API') return sub2apiConfigSectionForKey(key)[0]!;
   if (domain === '提链') {
     if (key.startsWith('EXTRACT_LINK_PAYMENT_')) return '独立支付';
     const providers = readExtractProviders(fields);
@@ -439,7 +447,9 @@ export function subsectionFor(field: ConfigField, fields: readonly ConfigField[]
 const subsectionOrder: Record<string,string[]> = {
   '邮箱 / OTP':['通用邮箱 / OTP','iCloud 隐藏邮箱','Email Butler','Remail','其他邮箱配置'],
   '接码平台':['通用接码','GrizzlySMS','H 接码','L 接码','其他接码配置'],
-  '代理与网络':['任务用池','代理来源','库存策略','高级兼容'], 'Codex':['基础配置','CPA配置','sub2api','Token 自动刷新'],
+  '代理与网络':['任务用池','代理来源','库存策略','高级兼容'],
+  'CPA':['连接','凭证确认'],
+  'Sub2API':['连接','上传目标','自动同步','巡检范围'],
 };
 export function subsectionsFor(domain: string, fields: readonly ConfigField[]): string[] {
   if (domain === '提链') return ['通用配置',...readExtractProviders(fields).map(provider => provider.label),'独立支付'];
@@ -489,8 +499,17 @@ export function findDestination(query: string, fields: readonly ConfigField[], c
   if (!needle) return null;
   const visible = readProjectedFields(fields);
   const exact = visible.find(field => field.key.toLowerCase() === needle);
+  if (exact) return fieldDestination(exact,fields);
+  // 域名和菜单名优先于字段正文匹配；避免搜索 Sub2API/C2A 时先落到并发 worker。
+  const domains = [...new Set(visible.map(field => field.group))];
+  const aliasTarget = Object.entries(aliases).find(([alias]) => alias.toLowerCase() === needle)?.[1];
+  const exactDomain = domains.find(domain => domain.toLowerCase() === needle)
+    || (aliasTarget && domains.includes(aliasTarget) ? aliasTarget : undefined);
+  if (exactDomain) return {menu:menuFor(exactDomain),domain:exactDomain,section:subsectionsFor(exactDomain,fields)[0] || ''};
+  const exactMenu = Object.keys(menus).find(menu => menu.toLowerCase() === needle);
+  if (exactMenu) return destination(exactMenu,fields);
   const matches = visible.filter(field => searchText(field,fields).includes(needle));
-  const hit = exact || matches.find(field => menuFor(field.group) === currentMenu) || matches[0];
+  const hit = matches.find(field => menuFor(field.group) === currentMenu) || matches[0];
   if (hit) return fieldDestination(hit,fields);
   const menu = orderedMenus(fields).find(name => name.toLowerCase().includes(needle));
   return menu ? destination(menu,fields) : null;
@@ -514,8 +533,17 @@ export function visibleFields(owner: ConfigDraftOwner, current: Destination, sea
 const sectionKeys: Record<string,[string,string[]][]> = {
   ...actions,
   'C2A': [
-    ['C2A 连接', ['C2A_API_BASE', 'C2A_API_KEY', 'C2A_API_TIMEOUT']],
-    ['异常巡检', ['C2A_MONITOR_ENABLED', 'C2A_MONITOR_INTERVAL_SECONDS', 'C2A_MONITOR_COOLDOWN_SECONDS', 'C2A_MONITOR_MAX_PER_CYCLE']],
+    ['连接', ['C2A_API_BASE', 'C2A_API_KEY', 'C2A_API_TIMEOUT']],
+  ],
+  'CPA': [
+    ['连接', ['CPA_MANAGEMENT_URL', 'CPA_MANAGEMENT_KEY', 'CPA_REQUEST_TIMEOUT']],
+    ['凭证确认', ['CPA_CREDENTIAL_CONFIRM_TIMEOUT', 'CPA_SAVE_CALLBACK_RECEIPT']],
+  ],
+  'Sub2API': [
+    ['连接', ['SUB2API_API_BASE', 'SUB2API_API_KEY', 'SUB2API_API_TIMEOUT']],
+    ['上传目标', ['SUB2API_UPLOAD_GROUP_IDS', 'SUB2API_UPLOAD_PROXY_ID', 'SUB2API_UPLOAD_CONCURRENCY', 'SUB2API_UPLOAD_PRIORITY', 'SUB2API_UPLOAD_LOAD_FACTOR', 'SUB2API_UPLOAD_MODELS']],
+    ['自动同步', ['CODEX_OAUTH_AUTO_UPLOAD_SUB2API', 'CODEX_TOKEN_AUTO_SYNC_SUB2API']],
+    ['巡检范围', ['SUB2API_MONITOR_GROUP_IDS']],
   ],
   '注册主链路':[['注册基础流程',['REGISTRATION_DRIVER','REGISTRATION_COUNTRY','REGISTRATION_AUTH_MODE','REGISTER_NAME','REGISTRATION_PASSWORD_TRANSITION_TIMEOUT_SECONDS']],['注册后能力',['REGISTRATION_PLAN_CHECK_ENABLED','ENABLE_2FA','TWOFA_DRIVER','ENABLE_CODEX_AUTO','CODEX_OAUTH_DRIVER','ENABLE_FLOW_TRIGGER']]],
   '账号补全':[['补全项目',['ACCOUNT_COMPLETION_PASSWORD_ENABLED','ACCOUNT_COMPLETION_PLAN_CHECK_ENABLED','ACCOUNT_COMPLETION_2FA_ENABLED','ACCOUNT_COMPLETION_CODEX_ENABLED','ACCOUNT_COMPLETION_REFRESH_AT_ENABLED']],['账号处理策略',['ACCOUNT_AUTH_V2_ENABLED','ACCOUNT_AUTH_RAW_CONTEXT_ENABLED','ACCOUNT_AUTH_RAW_CONTEXT_RETENTION_DAYS','ACCOUNT_CODEX_DRIVER']]],
@@ -524,7 +552,7 @@ const sectionKeys: Record<string,[string,string[]][]> = {
 export function settingGroups(domain: string, fields: ConfigField[]): {title:string;fields:ConfigField[]}[] {
   if (domain === '注册与账号') return [{title:'查询套餐',fields}];
   let definitions = sectionKeys[domain];
-  if (domain === '定时任务') definitions = [['Email Butler 风险扫描',['EMAIL_BUTLER_']],['ChatGPT AT 自动刷新',['AT_']],['Codex Token 自动刷新',['CODEX_TOKEN_']],['sub2api 同步与异常巡检',['SUB2API_']]].map(([title,prefixes]) => [title as string,fields.filter(field => (prefixes as string[]).some(prefix => field.key.startsWith(prefix))).map(field => field.key)]);
+  if (domain === '定时任务') definitions = [['Email Butler 风险扫描',['EMAIL_BUTLER_']],['ChatGPT AT 自动刷新',['AT_']],['Codex Token 自动刷新',['CODEX_TOKEN_']],['Sub2API 同步与异常巡检',['SUB2API_']],['C2A 异常巡检',['C2A_MONITOR_']]].map(([title,prefixes]) => [title as string,fields.filter(field => (prefixes as string[]).some(prefix => field.key.startsWith(prefix))).map(field => field.key)]);
   if (!definitions) return [{title:'',fields}];
   const seen = new Set(definitions.flatMap(([,keys]) => keys));
   return [...definitions.map(([title,keys]) => ({title,fields:keys.flatMap(key => fields.find(field => field.key===key) || [])})),{title:'其他参数',fields:fields.filter(field => !seen.has(field.key))}].filter(group => group.fields.length);

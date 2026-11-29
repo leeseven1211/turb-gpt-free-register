@@ -400,9 +400,9 @@
     "help": "临近过期时自动刷新 ChatGPT accessToken；关闭后仍可在账号页手动刷新",
     "value": false,
     "legacyNavigation": {
-      "domain": "刷新 AT",
-      "menu": "注册与账号",
-      "section": "刷新 AT"
+      "domain": "定时任务",
+      "menu": "系统与维护",
+      "section": ""
     }
   },
   {
@@ -414,9 +414,9 @@
     "help": "两轮扫描之间的最短间隔，范围 300-86400；默认 3600（1 小时）",
     "value": 0,
     "legacyNavigation": {
-      "domain": "刷新 AT",
-      "menu": "注册与账号",
-      "section": "刷新 AT"
+      "domain": "定时任务",
+      "menu": "系统与维护",
+      "section": ""
     }
   },
   {
@@ -428,9 +428,9 @@
     "help": "ChatGPT access token 距离过期进入此窗口后才入队刷新，范围 1-168",
     "value": 0,
     "legacyNavigation": {
-      "domain": "刷新 AT",
-      "menu": "注册与账号",
-      "section": "刷新 AT"
+      "domain": "定时任务",
+      "menu": "系统与维护",
+      "section": ""
     }
   },
   {
@@ -442,9 +442,9 @@
     "help": "服务启动后首次扫描 AT 的等待时间；修改后重启调度线程生效，范围 10-3600",
     "value": 0,
     "legacyNavigation": {
-      "domain": "刷新 AT",
-      "menu": "注册与账号",
-      "section": "刷新 AT"
+      "domain": "定时任务",
+      "menu": "系统与维护",
+      "section": ""
     }
   },
   {
@@ -456,9 +456,9 @@
     "help": "每轮最多加入刷新队列的账号数，范围 1-200",
     "value": 0,
     "legacyNavigation": {
-      "domain": "刷新 AT",
-      "menu": "注册与账号",
-      "section": "刷新 AT"
+      "domain": "定时任务",
+      "menu": "系统与维护",
+      "section": ""
     }
   },
   {
@@ -1090,7 +1090,7 @@
     "help": "每天自动归档并清理超过此天数的终态任务；默认 7 天，设置为 0 关闭自动清理",
     "value": 0,
     "legacyNavigation": {
-      "domain": "任务中心",
+      "domain": "任务历史保留",
       "menu": "系统与维护",
       "section": ""
     }
@@ -1104,7 +1104,7 @@
     "help": "清理前生成的脱敏本地归档保留天数；默认 30 天，设置为 0 表示永久保留归档",
     "value": 0,
     "legacyNavigation": {
-      "domain": "任务中心",
+      "domain": "任务历史保留",
       "menu": "系统与维护",
       "section": ""
     }
@@ -1750,9 +1750,9 @@
     "help": "仅对曾由当前页面成功上传过 sub2api 的凭证自动更新，避免 refresh_token 轮换后 sub2api 仍使用旧值",
     "value": false,
     "legacyNavigation": {
-      "domain": "定时任务",
-      "menu": "系统与维护",
-      "section": ""
+      "domain": "Sub2API",
+      "menu": "服务集成",
+      "section": "自动同步"
     }
   },
   {
@@ -4304,9 +4304,9 @@
     "help": "新建 Codex OAuth 任务成功确认真实凭证后，自动上传并覆盖同账号、重置错误状态、开启调度；提交任务时固定开关，不主动扫描或发起重授权，不影响 Token 刷新后的同步设置",
     "value": false,
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "Sub2API",
       "menu": "服务集成",
-      "section": "sub2api"
+      "section": "自动同步"
     }
   },
   {
@@ -4318,9 +4318,9 @@
     "help": "sub2api 服务地址；用于 Codex OAuth 授权和凭证上传，例如 http://127.0.0.1:8080",
     "value": "",
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "Sub2API",
       "menu": "服务集成",
-      "section": "sub2api"
+      "section": "连接"
     }
   },
   {
@@ -4334,9 +4334,9 @@
     "secret": true,
     "value": "",
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "Sub2API",
       "menu": "服务集成",
-      "section": "sub2api"
+      "section": "连接"
     }
   },
   {
@@ -4348,9 +4348,9 @@
     "help": "sub2api 请求超时秒数",
     "value": 0,
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "Sub2API",
       "menu": "服务集成",
-      "section": "sub2api"
+      "section": "连接"
     }
   },
   {
@@ -4406,9 +4406,9 @@
     "help": "多个分组用逗号分隔；留空保留远端分组；异常巡检分组另行配置",
     "value": "",
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "Sub2API",
       "menu": "服务集成",
-      "section": "sub2api"
+      "section": "上传目标"
     }
   },
   {
@@ -4420,9 +4420,9 @@
     "help": "填写 Sub2API 中的代理 ID；留空保留原代理",
     "value": "",
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "Sub2API",
       "menu": "服务集成",
-      "section": "sub2api"
+      "section": "上传目标"
     }
   },
   {
@@ -4434,9 +4434,9 @@
     "help": "这是上传到 Sub2API 账号的远端调度属性，不控制 Turb 本地上传 worker；本地上传上限在并发控制的 Sub2API 上传与同步中维护。正整数；留空保留已有账号配置，新账号采用后端默认值。",
     "value": "",
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "Sub2API",
       "menu": "服务集成",
-      "section": "sub2api"
+      "section": "上传目标"
     }
   },
   {
@@ -4448,9 +4448,9 @@
     "help": "不小于 0 的整数；留空保留原配置",
     "value": "",
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "Sub2API",
       "menu": "服务集成",
-      "section": "sub2api"
+      "section": "上传目标"
     }
   },
   {
@@ -4462,9 +4462,9 @@
     "help": "大于 0 的整数；留空保留原配置",
     "value": "",
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "Sub2API",
       "menu": "服务集成",
-      "section": "sub2api"
+      "section": "上传目标"
     }
   },
   {
@@ -4476,9 +4476,9 @@
     "help": "每行一个或逗号分隔；填写后更新模型映射，留空保留原映射",
     "value": "",
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "Sub2API",
       "menu": "服务集成",
-      "section": "sub2api"
+      "section": "上传目标"
     }
   },
   {
@@ -4518,9 +4518,9 @@
     "help": "留空扫描全部账号；可查询分组后选择，或填写多个逗号分隔的分组 ID。只影响异常扫描范围",
     "value": "",
     "legacyNavigation": {
-      "domain": "定时任务",
-      "menu": "系统与维护",
-      "section": ""
+      "domain": "Sub2API",
+      "menu": "服务集成",
+      "section": "巡检范围"
     }
   },
   {
@@ -4574,9 +4574,9 @@
     "help": "cpa=CPA生成并上传CPA；sub2=sub2生成并上传sub2；local=本地PKCE",
     "value": "",
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "Codex 授权路由",
       "menu": "服务集成",
-      "section": "基础配置"
+      "section": ""
     }
   },
   {
@@ -4588,9 +4588,9 @@
     "help": "例如 http://localhost:8317/admin/oauth；程序会取 origin 调用 /v0/management/*",
     "value": "",
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "CPA",
       "menu": "服务集成",
-      "section": "CPA配置"
+      "section": "连接"
     }
   },
   {
@@ -4604,9 +4604,9 @@
     "secret": true,
     "value": "",
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "CPA",
       "menu": "服务集成",
-      "section": "CPA配置"
+      "section": "连接"
     }
   },
   {
@@ -4618,9 +4618,9 @@
     "help": "请求 CPA 管理接口的超时时间",
     "value": 0,
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "CPA",
       "menu": "服务集成",
-      "section": "CPA配置"
+      "section": "连接"
     }
   },
   {
@@ -4632,9 +4632,9 @@
     "help": "Callback 接收后等待 CPA 生成真实 auth JSON 的最长时间；超时则标记待确认。",
     "value": 0,
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "CPA",
       "menu": "服务集成",
-      "section": "CPA配置"
+      "section": "凭证确认"
     }
   },
   {
@@ -4646,9 +4646,9 @@
     "help": "CPA/sub2 未返回完整授权文件时，在数据库单独保存 callback 回执，不作为可用凭证",
     "value": false,
     "legacyNavigation": {
-      "domain": "Codex",
+      "domain": "CPA",
       "menu": "服务集成",
-      "section": "CPA配置"
+      "section": "凭证确认"
     }
   },
   {
