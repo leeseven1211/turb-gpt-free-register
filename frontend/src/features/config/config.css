@@ -106,15 +106,16 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--config-brand);
+  color: var(--config-muted);
   font: inherit;
+  font-size: 11px;
   cursor: pointer;
-  text-decoration: underline;
+  text-decoration: underline dotted;
   text-underline-offset: 2px;
 }
 
 .config-hint-toggle:hover {
-  color: var(--config-brand-strong, var(--config-brand));
+  color: var(--config-brand);
 }
 
 .config-hint-segment {

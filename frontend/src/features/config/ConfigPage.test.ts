@@ -37,6 +37,27 @@ it('collapses long help to a short preview and expands on demand', async () => {
  expect(hint.get('button.config-hint-toggle').text()).toBe('收起');
 });
 
+it('keeps critical help fully visible without a details link', async () => {
+ const help = '管理员 Key 保存在 .env（C2A_API_KEY）。首次配置、轮换或清除后，需重启该部署的 Worker 才会生效。';
+ const {wrapper}=setup([field('C2A_API_KEY','C2A','',{help,secret:true})]);
+ await flushPromises();
+ const hint = wrapper.get('[data-config-setting="C2A_API_KEY"] .hint');
+ expect(hint.text()).toContain('需重启该部署的 Worker');
+ expect(hint.find('button.config-hint-toggle').exists()).toBe(false);
+});
+
+it('compacts structured option help into a key summary and expands it', async () => {
+ const help = 'cpa=CPA生成并上传CPA；sub2=sub2生成并上传sub2；local=本地PKCE';
+ const {wrapper}=setup([field('CODEX_AUTH_URL_SOURCE','Codex 授权路由','cpa',{help})]);
+ await flushPromises();
+ const hint = wrapper.get('[data-config-setting="CODEX_AUTH_URL_SOURCE"] .hint');
+ expect(hint.text()).toContain('cpa / sub2 / local');
+ expect(hint.text()).not.toContain('CPA生成并上传CPA');
+ await hint.get('button.config-hint-toggle').trigger('click');
+ expect(hint.text()).toContain('CPA生成并上传CPA');
+ expect(hint.get('button.config-hint-toggle').text()).toBe('收起');
+});
+
 it('keeps C2A monitor settings in scheduled tasks and submits a check from the connection page', async () => {
  const {wrapper,request}=setup([
   field('C2A_API_BASE','C2A','saved-base'),

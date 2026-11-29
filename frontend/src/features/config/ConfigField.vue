@@ -242,19 +242,36 @@ const structuredHelp = computed<HelpSegment[] | null>(() => {
   return kvCount >= 2 ? segments : null;
 });
 
-const HELP_PREVIEW_LIMIT = 64;
+const HELP_PREVIEW_LIMIT = 40;
+const CRITICAL_HELP_LIMIT = 72;
+const CRITICAL_HELP_MARKERS = ['重启', '默认关闭', '默认开启', '高风险', '不可', '必须', '仅保存', '留空'];
 const helpExpanded = ref(false);
 
-/** 长说明默认只展示一个短摘要，完整内容通过“详情”展开。 */
+/** 长说明默认只展示一个短摘要，完整内容通过“详情”展开；含关键警告的字段放宽到 72 字。 */
+const fullHelp = computed(() => (props.field.help || '').trim());
+const helpLimit = computed(() => CRITICAL_HELP_MARKERS.some(marker => fullHelp.value.includes(marker))
+  ? CRITICAL_HELP_LIMIT
+  : HELP_PREVIEW_LIMIT);
 const shortHelp = computed(() => {
-  const text = (props.field.help || '').trim();
-  if (text.length <= HELP_PREVIEW_LIMIT) return text;
-  const window = text.slice(0, HELP_PREVIEW_LIMIT);
+  const text = fullHelp.value;
+  const limit = helpLimit.value;
+  if (text.length <= limit) return text;
+  const window = text.slice(0, limit);
   const punct = Math.max(...['。', '；', '，', '、'].map(mark => window.lastIndexOf(mark)));
-  const end = punct >= 24 ? punct + 1 : HELP_PREVIEW_LIMIT;
+  const end = punct >= Math.min(18, Math.floor(limit / 2)) ? punct + 1 : limit;
   const preview = text.slice(0, end).replace(/[，、；：\s]+$/, '');
   return `${preview}${preview.length < text.length ? '…' : ''}`;
 });
+const structuredSummary = computed(() => {
+  const segments = structuredHelp.value;
+  if (!segments) return '';
+  if (segments.some(segment => !segment.key && segment.raw.trim())) return shortHelp.value;
+  const keys = segments.map(segment => segment.key).filter(Boolean);
+  const booleanOnly = keys.length >= 2 && keys.every(key => ['true', 'false'].includes(key.toLowerCase()));
+  return keys.length >= 2 && !booleanOnly ? keys.join(' / ') : shortHelp.value;
+});
+const compactHelp = computed(() => structuredHelp.value ? structuredSummary.value : shortHelp.value);
+const needsHelpToggle = computed(() => fullHelp.value.length > helpLimit.value);
 
 const quotaKeys = [
   'EXTRACT_LINK_HUANGUANG_CDK',
@@ -281,7 +298,42 @@ const quotaKeys = [
         <label :for="id" :title="field.key">{{ field.label || field.key }}</label>
         <span v-if="status" class="config-vue-field-status" :class="statusTone" role="status">{{ status }}</span>
       </div>
-      <p v-if="field.help" :id="`${id}-help`" class="hint" :class="{'is-structured-hint': !!structuredHelp}"><template v-if="structuredHelp"><span v-for="(part, index) in structuredHelp" :key="index" class="config-hint-segment" :class="{'is-plain': !part.key}"><template v-if="part.key"><span v-if="part.leading" class="config-hint-sep">{{ part.leading }}</span><span class="config-hint-key">{{ part.key }}</span><span class="config-hint-eq">=</span><span class="config-hint-val">{{ part.val }}</span></template><template v-else>{{ part.raw }}</template><span v-if="part.sep" class="config-hint-sep">{{ part.sep }}</span></span></template><template v-else>{{ helpExpanded ? field.help : shortHelp }}<button v-if="shortHelp !== field.help" type="button" class="config-hint-toggle" :aria-expanded="helpExpanded" @click="helpExpanded = !helpExpanded">{{ helpExpanded ? '收起' : '详情' }}</button></template></p>
+      <p
+        v-if="field.help"
+        :id="`${id}-help`"
+        class="hint"
+        :class="{'is-structured-hint': !!structuredHelp && (!needsHelpToggle || helpExpanded)}"
+      >
+        <template v-if="structuredHelp && (!needsHelpToggle || helpExpanded)">
+          <span v-for="(part, index) in structuredHelp" :key="index" class="config-hint-segment" :class="{'is-plain': !part.key}">
+            <template v-if="part.key">
+              <span v-if="part.leading" class="config-hint-sep">{{ part.leading }}</span>
+              <span class="config-hint-key">{{ part.key }}</span>
+              <span class="config-hint-eq">=</span>
+              <span class="config-hint-val">{{ part.val }}</span>
+            </template>
+            <template v-else>{{ part.raw }}</template>
+            <span v-if="part.sep" class="config-hint-sep">{{ part.sep }}</span>
+          </span>
+          <button
+            v-if="needsHelpToggle"
+            type="button"
+            class="config-hint-toggle"
+            :aria-expanded="helpExpanded"
+            @click="helpExpanded = !helpExpanded"
+          >收起</button>
+        </template>
+        <template v-else>
+          {{ helpExpanded ? fullHelp : compactHelp }}
+          <button
+            v-if="needsHelpToggle"
+            type="button"
+            class="config-hint-toggle"
+            :aria-expanded="helpExpanded"
+            @click="helpExpanded = !helpExpanded"
+          >{{ helpExpanded ? '收起' : '详情' }}</button>
+        </template>
+      </p>
       <code v-if="field.label && field.label !== field.key">{{ field.key }}</code>
     </div>
 
