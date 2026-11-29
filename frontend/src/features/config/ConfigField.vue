@@ -42,7 +42,7 @@ function buildCountryOptions(
 </script>
 
 <script setup lang="ts">
-import {computed, ref} from 'vue';
+import {computed} from 'vue';
 import type {ConfigDraftOwner, ConfigField as Field, ConfigValue} from './contracts';
 import type {ConfigActions} from './configActions';
 import ConfigChoicePicker from './ConfigChoicePicker.vue';
@@ -245,9 +245,8 @@ const structuredHelp = computed<HelpSegment[] | null>(() => {
 const HELP_PREVIEW_LIMIT = 40;
 const CRITICAL_HELP_LIMIT = 72;
 const CRITICAL_HELP_MARKERS = ['重启', '默认关闭', '默认开启', '高风险', '不可', '必须', '仅保存', '留空'];
-const helpExpanded = ref(false);
 
-/** 长说明默认只展示一个短摘要，完整内容通过“详情”展开；含关键警告的字段放宽到 72 字。 */
+/** 所有字段只展示短说明；含关键警告的字段放宽到 72 字，不再提供“详情”展开。 */
 const fullHelp = computed(() => (props.field.help || '').trim());
 const helpLimit = computed(() => CRITICAL_HELP_MARKERS.some(marker => fullHelp.value.includes(marker))
   ? CRITICAL_HELP_LIMIT
@@ -270,8 +269,8 @@ const structuredSummary = computed(() => {
   const booleanOnly = keys.length >= 2 && keys.every(key => ['true', 'false'].includes(key.toLowerCase()));
   return keys.length >= 2 && !booleanOnly ? keys.join(' / ') : shortHelp.value;
 });
+const showStructuredFull = computed(() => !!structuredHelp.value && fullHelp.value.length <= helpLimit.value);
 const compactHelp = computed(() => structuredHelp.value ? structuredSummary.value : shortHelp.value);
-const needsHelpToggle = computed(() => fullHelp.value.length > helpLimit.value);
 
 const quotaKeys = [
   'EXTRACT_LINK_HUANGUANG_CDK',
@@ -302,9 +301,9 @@ const quotaKeys = [
         v-if="field.help"
         :id="`${id}-help`"
         class="hint"
-        :class="{'is-structured-hint': !!structuredHelp && (!needsHelpToggle || helpExpanded)}"
+        :class="{'is-structured-hint': showStructuredFull}"
       >
-        <template v-if="structuredHelp && (!needsHelpToggle || helpExpanded)">
+        <template v-if="showStructuredFull">
           <span v-for="(part, index) in structuredHelp" :key="index" class="config-hint-segment" :class="{'is-plain': !part.key}">
             <template v-if="part.key">
               <span v-if="part.leading" class="config-hint-sep">{{ part.leading }}</span>
@@ -315,24 +314,8 @@ const quotaKeys = [
             <template v-else>{{ part.raw }}</template>
             <span v-if="part.sep" class="config-hint-sep">{{ part.sep }}</span>
           </span>
-          <button
-            v-if="needsHelpToggle"
-            type="button"
-            class="config-hint-toggle"
-            :aria-expanded="helpExpanded"
-            @click="helpExpanded = !helpExpanded"
-          >收起</button>
         </template>
-        <template v-else>
-          {{ helpExpanded ? fullHelp : compactHelp }}
-          <button
-            v-if="needsHelpToggle"
-            type="button"
-            class="config-hint-toggle"
-            :aria-expanded="helpExpanded"
-            @click="helpExpanded = !helpExpanded"
-          >{{ helpExpanded ? '收起' : '详情' }}</button>
-        </template>
+        <template v-else>{{ compactHelp }}</template>
       </p>
       <code v-if="field.label && field.label !== field.key">{{ field.key }}</code>
     </div>

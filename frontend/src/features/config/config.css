@@ -101,23 +101,6 @@
   margin-top: 6px;
 }
 
-.config-hint-toggle {
-  margin-left: 4px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--config-muted);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  text-decoration: underline dotted;
-  text-underline-offset: 2px;
-}
-
-.config-hint-toggle:hover {
-  color: var(--config-brand);
-}
-
 .config-hint-segment {
   position: relative;
   display: inline-flex;
