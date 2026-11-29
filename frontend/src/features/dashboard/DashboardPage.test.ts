@@ -43,7 +43,8 @@ describe('dashboard Vue owner',()=>{
   };
   const wrapper=mount(DashboardPage,{attachTo:document.body,props:{api,deps:{visible:true}}});wrappers.push(wrapper);
   await flushPromises();
-  expect(wrapper.get('[data-daily-presence="2026-11-26"]').text()).toContain('有优惠 1 个 · 50%');
+  expect(wrapper.get('[data-daily-bar="2026-11-26"]').attributes('aria-label')).toContain('有优惠 1 个，占比 50%');
+  expect(wrapper.get('[data-daily-share-point="2026-11-26"]').attributes('title')).toContain('有优惠 50%');
   expect(wrapper.get('[data-daily-bar="2026-11-26"]').text()).toContain('2');
   expect(wrapper.find('[data-daily-offer-row]').exists()).toBe(false);
   expect(wrapper.find('[data-daily-bulk]').exists()).toBe(false);

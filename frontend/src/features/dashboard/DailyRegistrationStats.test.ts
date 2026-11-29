@@ -31,69 +31,91 @@ beforeEach(()=>{vi.useFakeTimers();});
 afterEach(()=>{wrappers.splice(0).forEach(wrapper=>wrapper.unmount());vi.useRealTimers();});
 
 describe('DailyRegistrationStats',()=>{
- it('总览只展示每日账号总数和有无优惠占比',()=>{
+ it('renders one combined chart for daily accounts and eligible share',()=>{
   const wrapper=render();
-  expect(wrapper.text()).toContain('每日账号总数');
-  expect(wrapper.text()).toContain('每日有无优惠占比');
+  expect(wrapper.text()).toContain('每日账号数与优惠占比');
+  expect(wrapper.text()).toContain('优惠占比');
+  expect(wrapper.text()).not.toContain('每日账号总数');
+  expect(wrapper.text()).not.toContain('每日有无优惠占比');
   expect(wrapper.text()).not.toContain('每日优惠种类占比');
-  expect(wrapper.text()).not.toContain('优惠覆盖数');
-  expect(wrapper.text()).not.toContain('注册任务总数');
-  expect(wrapper.text()).not.toContain('成功 90');
   expect(wrapper.findAll('[data-daily-bar]')).toHaveLength(3);
-  expect(wrapper.findAll('[data-daily-presence]')).toHaveLength(3);
-  expect(wrapper.findAll('[data-daily-offer-cell]')).toHaveLength(0);
+  expect(wrapper.findAll('[data-daily-share-point]')).toHaveLength(2);
+  expect(wrapper.findAll('[data-daily-presence]')).toHaveLength(0);
   expect(wrapper.get('[data-daily-range]').text()).toContain('2026-11-24 至 2026-11-26');
   expect(wrapper.get('[data-daily-range-3]').classes()).toContain('active');
  });
 
- it('sizes quantity columns by unique account totals and keeps the zero date without a fake quantity',()=>{
+ it('sizes account columns and stacks eligible, none and unknown segments',()=>{
   const wrapper=render();
   expect(wrapper.get('[data-daily-axis]').text()).toContain('账号数');
   expect(wrapper.findAll('[data-daily-axis-tick]').map(tick=>tick.text())).toEqual(['200','150','100','50','0']);
+  expect(wrapper.get('[data-daily-share-axis]').text()).toContain('优惠占比');
+  expect(wrapper.get('[data-daily-share-axis]').text()).toContain('100%');
   const first=wrapper.get('[data-daily-bar="2026-11-24"]');
   expect(first.get('[data-daily-account-total]').text()).toBe('100');
+  expect(first.get('[data-daily-share-label]').text()).toBe('40%');
   expect(first.get('[data-daily-quantity]').attributes('style')).toContain('height: 50%');
+  expect(first.get('[data-daily-segment="eligible"]').attributes('style')).toContain('height: 40%');
+  expect(first.get('[data-daily-segment="none"]').attributes('style')).toContain('height: 50%');
+  expect(first.get('[data-daily-segment="unknown"]').attributes('style')).toContain('height: 10%');
   expect(first.attributes('aria-label')).toContain('账号总数 100');
-  expect(wrapper.get('[data-daily-bar="2026-11-26"] [data-daily-quantity]').attributes('style')).toContain('height: 0%');
+  expect(first.attributes('aria-label')).toContain('有优惠 40 个，占比 40%');
+  const empty=wrapper.get('[data-daily-bar="2026-11-26"]');
+  expect(empty.get('[data-daily-quantity]').attributes('style')).toContain('height: 0%');
+  expect(empty.find('[data-daily-segment="eligible"]').exists()).toBe(false);
+  expect(empty.find('[data-daily-neutral]').exists()).toBe(true);
+  expect(empty.get('.daily-bar-head').text()).toContain('无账号');
  });
 
- it('shows mutually exclusive daily presence labels using the entire day account denominator',()=>{
+ it('draws eligible share points from the full day account denominator',()=>{
   const wrapper=render();
-  const first=wrapper.get('[data-daily-presence="2026-11-24"]');
-  expect(first.text()).toContain('有优惠 40 个 · 40%');
-  expect(first.text()).toContain('无优惠 50 个 · 50%');
-  expect(first.text()).toContain('待确认 10 个 · 10%');
-  expect(first.get('[data-presence-segment="eligible"]').attributes('style')).toContain('width: 40%');
-  expect(first.get('[data-presence-segment="none"]').attributes('style')).toContain('width: 50%');
-  expect(first.get('[data-presence-segment="unknown"]').attributes('style')).toContain('width: 10%');
-  expect(wrapper.get('[data-daily-presence="2026-11-25"]').text()).toContain('有优惠 80 个 · 40%');
-  expect(wrapper.get('[data-daily-presence="2026-11-26"]').text()).toContain('暂无账号');
-  expect(wrapper.get('[data-daily-presence="2026-11-26"]').findAll('[data-presence-segment]')).toHaveLength(0);
+  const first=wrapper.get('[data-daily-share-point="2026-11-24"]');
+  expect(first.attributes('title')).toContain('有优惠 40%');
+  expect(first.attributes('style')).toContain('top: 60%');
+  expect(first.attributes('style')).toContain('16.66');
+  const second=wrapper.get('[data-daily-share-point="2026-11-25"]');
+  expect(second.attributes('title')).toContain('有优惠 40%');
+  expect(second.attributes('style')).toContain('top: 60%');
+  expect(second.attributes('style')).toContain('50%');
+  expect(wrapper.find('[data-daily-share-point="2026-11-26"]').exists()).toBe(false);
  });
 
- it('小幅非零优惠占比仍可见',async()=>{
+ it('keeps small non-zero share points visible in their labels',async()=>{
   const wrapper=render();
   for(const [accounts,count,share] of [[999,1,'0.1%'],[999,26,'2.6%'],[67,4,'5.97%'],[100000,1,'<0.01%']] as const){
    await wrapper.setProps({state:{...state,data:{...state.data!,rows:[{date:'2026-11-24',accounts_total:accounts,promotion_presence:{eligible:count,none:accounts-count,unknown:0}}]}}});
-   expect(wrapper.get('[data-daily-presence="2026-11-24"]').text()).toContain(`有优惠 ${count} 个 · ${share}`);
+   expect(wrapper.get('[data-daily-share-point="2026-11-24"]').attributes('title')).toContain(`有优惠 ${share}`);
   }
  });
 
- it('缺失有无优惠数据时保留待查，不把其余账号算为无优惠',()=>{
+ it('keeps a neutral bar and no share point when presence data is missing',()=>{
   const wrapper=render({...state,data:{...state.data!,rows:[{...state.data!.rows![0]!,promotion_presence:null,offers:null,unpromoted_count:null},state.data!.rows![1]!]}});
-  const first=wrapper.get('[data-daily-presence="2026-11-24"]');
-  expect(first.text()).toContain('有无优惠数据待查');
-  expect(first.findAll('[data-presence-segment]')).toHaveLength(0);
-  expect(first.text()).not.toContain('无优惠 100');
+  const first=wrapper.get('[data-daily-bar="2026-11-24"]');
+  expect(first.find('[data-daily-neutral]').exists()).toBe(true);
+  expect(first.find('[data-daily-segment="eligible"]').exists()).toBe(false);
+  expect(first.attributes('aria-label')).toContain('优惠数据待查');
+  expect(wrapper.find('[data-daily-share-point="2026-11-24"]').exists()).toBe(false);
+  expect(wrapper.get('[data-daily-bar="2026-11-25"]').find('[data-daily-segment="eligible"]').exists()).toBe(true);
  });
 
- it('does not render misleading presence ratios when counts disagree with the day total',()=>{
+ it('does not draw a misleading share when presence counts disagree with the day total',()=>{
   const wrapper=render({...state,data:{...state.data!,rows:[{...state.data!.rows![0]!,promotion_presence:{eligible:40,none:100,unknown:10}}]}});
-  expect(wrapper.get('[data-daily-presence="2026-11-24"]').text()).toContain('有无优惠数据待查');
-  expect(wrapper.get('[data-daily-presence="2026-11-24"]').findAll('[data-presence-segment]')).toHaveLength(0);
+  const first=wrapper.get('[data-daily-bar="2026-11-24"]');
+  expect(first.find('[data-daily-neutral]').exists()).toBe(true);
+  expect(first.attributes('aria-label')).toContain('优惠数据待查');
+  expect(wrapper.find('[data-daily-share-point="2026-11-24"]').exists()).toBe(false);
  });
 
- it('已有日和区间筛选快照时也不展示查套餐批量入口或日期操作条',async()=>{
+ it('shows the range summary with eligible share',()=>{
+  const wrapper=render();
+  const summary=wrapper.get('[data-daily-summary]').text();
+  expect(summary).toContain('账号 300');
+  expect(summary).toContain('有优惠 120（40%）');
+  expect(summary).toContain('无优惠 150');
+  expect(summary).toContain('待确认 30');
+ });
+
+ it('does not render the old bulk entry or date row actions',async()=>{
   const wrapper=render();
   expect(wrapper.find('[data-daily-bulk]').exists()).toBe(false);
   expect(wrapper.find('[data-daily-summary-bulk]').exists()).toBe(false);
@@ -123,7 +145,7 @@ describe('DailyRegistrationStats',()=>{
  it('keeps old successful figures visible during a local error and retries only the daily read',async()=>{
   const load=vi.fn();const wrapper=render({...state,error:'统计暂不可用',load});
   expect(wrapper.get('[data-daily-error]').text()).toContain('统计暂不可用');
-  expect(wrapper.findAll('[data-daily-presence]')).toHaveLength(3);
+  expect(wrapper.findAll('[data-daily-bar]')).toHaveLength(3);
   await wrapper.get('[data-daily-retry]').trigger('click');expect(load).toHaveBeenCalledOnce();
  });
 
@@ -133,11 +155,11 @@ describe('DailyRegistrationStats',()=>{
   expect(wrapper.get('[data-daily-stale]').text()).toContain('正在读取新日期范围');
   expect(wrapper.get('[data-daily-stale]').text()).toContain('上一成功范围');
   expect(wrapper.get('[data-daily-stale]').text()).not.toContain('查套餐批量');
-  expect(wrapper.findAll('[data-daily-presence]')).toHaveLength(3);
+  expect(wrapper.findAll('[data-daily-bar]')).toHaveLength(3);
   await wrapper.setProps({state:{...pending,loading:false,error:'统计暂不可用'}});
   expect(wrapper.get('[data-daily-stale]').text()).toContain('读取失败');
   expect(wrapper.get('[data-daily-stale]').text()).not.toContain('查套餐批量');
-  expect(wrapper.findAll('[data-daily-presence]')).toHaveLength(3);
+  expect(wrapper.findAll('[data-daily-bar]')).toHaveLength(3);
   await wrapper.setProps({state});
   expect(wrapper.find('[data-daily-stale]').exists()).toBe(false);
  });
