@@ -13,7 +13,7 @@
 - 账号 `#877` 为 `email_butler` 来源，Butler 绑定 active；OTP 请求 `8674` 取得候选并完成提交。
 - 账号 `#877` 只验证 `replay_mode=compatible`；`replay_evidence.registration_snapshot_present=false`，不能写成严格重放成功。
 - 账号 `#877` 的密码已按验收流程变更；密码、OTP、Token、Cookie 不进入报告或 Git。
-- 历史指纹补缺（strict 验收后）：设备画像 `5,287/12,508`，操作证据快照 `5,289`，registration 快照 `1`；`sentinel_rs` 缺口仍为 `7,205`，另有 `15` 个未知驱动账号无可信画像。旧 legacy 画像保留原值，未重写。
+- 历史指纹补缺（strict 验收后）：设备画像 `5,288/12,508`（验收后从账号 `12693` 的完整 `extra_json` 补入 1 条），操作证据快照 `5,289`，registration 快照 `1`；`sentinel_rs` 缺口仍为 `7,205`，另有 `15` 个未知驱动账号无可信画像。旧 legacy 画像保留原值，未重写。
 
 ## 后续
 
