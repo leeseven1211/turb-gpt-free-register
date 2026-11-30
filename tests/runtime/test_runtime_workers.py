@@ -104,7 +104,9 @@ class WorkerStoreTests(unittest.TestCase):
         for code in ('settlement_storage_permission_denied',
                      'settlement_storage_authentication_failed',
                      'settlement_storage_sqlstate_unknown',
-                     'settlement_carrier_unavailable'):
+                     'settlement_carrier_unavailable', 'settlement_io_timeout',
+                     'settlement_registry_missing', 'settlement_cleanup_pending',
+                     'settlement_cleanup_waiting'):
             with self.subTest(code=code):
                 normalized = store.normalize_status({'state': 'running', 'ready': False,
                     'components': {'settlement': {'healthy': False, 'error_code': code,
@@ -124,11 +126,23 @@ class WorkerStoreTests(unittest.TestCase):
                     self.assertEqual(component['counts']['unverified_scan_pending'], 1)
                     self.assertFalse(projected['ready'])
 
+    def test_settlement_gate_preserves_boolean_and_older_heartbeat(self):
+        for value in (True, False):
+            components = {name: {'admission_blocked': value} for name in ('settlement', 'proxy_pool')}
+            projected = store.normalize_status({'components': components})['components']
+            self.assertIs(projected['settlement']['admission_blocked'], value)
+            self.assertNotIn('admission_blocked', projected['proxy_pool'])
+        older = store.normalize_status({'components': {'settlement': {}}})
+        self.assertNotIn('admission_blocked', older['components']['settlement'])
+        for invalid in (None, 0, 1, 'true'):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, '^runtime_worker_invalid_status$'):
+                store.normalize_status({'components': {'settlement': {'admission_blocked': invalid}}})
+
     def test_cleanup_scan_error_code_uses_fixed_safe_allowlist(self):
         private = 'postgresql://private-user:private-password@private-host/private-db'
         for code, expected in ((None, None), ('', None),
                                ('settlement_storage_unavailable', 'settlement_storage_unavailable'),
-                               (private, 'component_error')):
+                               ('config_timeout', 'component_error'), (private, 'component_error')):
             with self.subTest(expected=expected):
                 normalized = store.normalize_status({'components': {'settlement': {
                     'error_code': code, 'cleanup_scan_error_code': code,

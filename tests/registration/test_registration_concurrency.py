@@ -135,6 +135,16 @@ class RegistrationConcurrencyTests(PostgresTestCase):
         self.assertEqual("pending", db.get_job(second[1]["id"])["status"])
         self.assertEqual(4, concurrency.get_concurrency_status()["global"]["occupied"])
 
+    def test_dispatch_skips_unscoped_job_ahead_of_independent_account(self):
+        first = self.job()
+        second = {**self.job(), "account_id": 22}
+
+        def matches_independent_account(key, scopes):
+            return any(scope["kind"] == "account" and scope["key"] == "22:openai_interactive" for scope in scopes)
+
+        with patch("core.operations.settlement.claim_scope_may_match", side_effect=matches_independent_account):
+            self.assertEqual([second], admission.dispatch_candidates([first, second], limit=1))
+
     def test_roxy_and_proto2_have_independent_type_limits(self):
         self.policy(GLOBAL_TASK_WORKERS=3, REGISTRATION_ROXY_WORKERS=1, REGISTRATION_PROTO2_WORKERS=2)
         self.assertTrue(self.admit(self.job("roxy-one", driver="roxy")))

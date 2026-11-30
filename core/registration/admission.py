@@ -76,6 +76,8 @@ def _job_extra_scopes(job: Mapping) -> list[dict]:
 
 def dispatch_candidates(jobs: list[dict], *, in_flight=(), limit: int) -> list[dict]:
     """满额候选留在持久队列，不提交线程争抢准入锁或借用连接等待。"""
+    from core.operations.settlement import claim_scope_may_match
+
     if not jobs or limit <= 0:
         return []
     try:
@@ -122,6 +124,8 @@ def dispatch_candidates(jobs: list[dict], *, in_flight=(), limit: int) -> list[d
             continue
         scopes = scopes_for(job)
         if any(counts.get((scope["kind"], scope["key"]), 0) >= scope["limit"] for scope in scopes):
+            continue
+        if not claim_scope_may_match(f"registration_job:{job_id}", scopes):
             continue
         reserve(scopes)
         selected.append(job)
@@ -182,9 +186,9 @@ def run_job(job_id: int, execute: Callable[[], object]):
     """兼容入口统一获准后执行，清理及调试保留都发生在许可归还之前。"""
     context = concurrency.current_execution()
     owns_permit = context is None
-    from core.runtime.execution_access import execution_allowed
+    from core.runtime.execution_access import scoped_claim_allowed
     if owns_permit:
-        if not execution_allowed():
+        if not scoped_claim_allowed():
             return None
         job = db.get_job(int(job_id))
         if not job or job.get("status") != "pending":
@@ -197,12 +201,12 @@ def run_job(job_id: int, execute: Callable[[], object]):
         raise RuntimeError("注册 worker 不能复用其他任务的执行许可")
     try:
         with concurrency.execution_scope(context):
-            if not execution_allowed():
+            if not scoped_claim_allowed(context):
                 _rollback_unstarted_job(job_id, context.execution_id)
                 return None
             # 读模型同步必须在准入事务提交之后，不持有准入锁等待另一连接。
             db._sync_operation_job(int(job_id))
-            if not execution_allowed():
+            if not scoped_claim_allowed(context):
                 _rollback_unstarted_job(job_id, context.execution_id)
                 return None
             return execute()

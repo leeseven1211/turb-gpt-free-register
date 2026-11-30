@@ -8,11 +8,16 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from concurrent.futures import Future, ThreadPoolExecutor
+from functools import partial
 from typing import Any, Callable
 
 
 _MIN_WORKERS = 1
 _LOG_SCOPE = ContextVar("operation_log_scope", default=None)
+
+
+class ScopedClaimWork(partial):
+    """回调进入业务前必须经过带账号及资源范围检查的许可入口。"""
 
 
 @contextmanager
@@ -205,8 +210,9 @@ class AccountOperationExecutor:
         its durable ready/queued state instead of growing an unbounded
         executor backlog or waiting while holding an account lease.
         """
-        from core.runtime.execution_access import execution_allowed
-        if not execution_allowed():
+        from core.runtime.execution_access import execution_allowed, scoped_claim_allowed
+        allowed = scoped_claim_allowed if isinstance(fn, ScopedClaimWork) else execution_allowed
+        if not allowed():
             return None
         executor = self._current_executor()
         with self._condition:

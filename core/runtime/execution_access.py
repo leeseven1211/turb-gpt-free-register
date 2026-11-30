@@ -33,6 +33,23 @@ def execution_allowed() -> bool:
     return bool(execution_admitted())
 
 
+def scoped_claim_allowed(execution=None) -> bool:
+    """有范围限制时允许筛选候选，启动已领取的回调还须复核其许可范围。"""
+    if execution_allowed():
+        return True
+    context = _context()
+    if context is None or not context.executes or context.admission.reasons() != ("settlement_scope",):
+        return False
+    from core.runtime.process import scoped_claim_admitted
+    if not scoped_claim_admitted():
+        return False
+    if execution is None:
+        return True
+    from core.operations.settlement import claim_scope_may_match
+    return claim_scope_may_match(execution.execution_key, getattr(execution, "admission_scopes", ()),
+                                 claimed=execution.claimed_run)
+
+
 def execution_owner_valid() -> bool:
     """Existing work may settle during drain while the same owner is valid."""
     context = _context()

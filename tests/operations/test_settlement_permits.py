@@ -341,6 +341,32 @@ class SettlementPermitTests(unittest.TestCase):
         self.assertEqual([], claims)
         self.assertEqual(("settlement_capacity",), result.blocked_by)
 
+    def test_candidate_scope_denial_precedes_all_claim_callbacks(self):
+        for key, kind in (("operation_run:7", "plan_check"), ("registration_job:7", "registration_roxy"),
+                          ("legacy:7", "maintenance_check")):
+            with self.subTest(key=key), ExitStack() as stack:
+                database = _AdmissionDatabase()
+                classification = concurrency.resolve_admission_class(kind)
+                values = {"GLOBAL_TASK_WORKERS": 3, classification.config_key: 2}
+                account_scope = {"kind": "account", "key": "11:family", "limit": 1}
+                stack.enter_context(patch.object(concurrency, "_policy", return_value=(values, 1, False)))
+                stack.enter_context(patch.object(permits, "current_owner", return_value={"pid": 101}))
+                stack.enter_context(patch.object(permits.postgres, "connect", return_value=database))
+                stack.enter_context(patch.object(permits, "ensure_tables"))
+                check = stack.enter_context(patch.object(settlement, "claim_allowed", return_value=False))
+
+                def extra_scopes(conn):
+                    self.assertIs(database, conn)
+                    return [account_scope]
+
+                result = concurrency.try_admit_and_claim(execution_key=key, task_type=kind,
+                    claim=lambda *_: self.fail("候选已被拒绝，不能执行业务领取"), extra_scopes=extra_scopes)
+                self.assertEqual(("account_busy",), result.blocked_by)
+                check.assert_called_once_with(key, [
+                    {"kind": "global", "key": "deployment", "limit": 3},
+                    {"kind": "type", "key": kind, "limit": 2}, account_scope,
+                ], conn=database)
+
     def test_owner_probe_retry_detects_inflight_nonparticipating_claim(self):
         from core.runtime.context import AdmissionGate
 

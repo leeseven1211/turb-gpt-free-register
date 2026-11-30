@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from enum import Enum
 import logging
 import threading
@@ -19,6 +20,7 @@ class AdmissionGate:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._reasons = {"startup"}
+        self._unblock_notices: dict[str, Callable[[], None]] = {}
 
     def block(self, reason: str) -> None:
         if not isinstance(reason, str) or not reason.strip():
@@ -29,6 +31,19 @@ class AdmissionGate:
     def unblock(self, reason: str) -> None:
         with self._lock:
             self._reasons.discard(reason)
+            notify = self._unblock_notices.pop(reason, None)
+        if notify is not None:
+            notify()
+
+    def notify_once_when_unblocked(self, reason: str, notify: Callable[[], None] | None) -> None:
+        """替换或取消该原因的一次性通知；若采样后已解除，立即通知。"""
+        with self._lock:
+            self._unblock_notices.pop(reason, None)
+            if notify is not None and reason in self._reasons:
+                self._unblock_notices[reason] = notify
+                return
+        if notify is not None:
+            notify()
 
     def is_open(self) -> bool:
         with self._lock:

@@ -71,6 +71,13 @@ def execution_admitted() -> bool:
     return runtime is not None and runtime.execution_admitted()
 
 
+def scoped_claim_admitted() -> bool:
+    """允许由许可事务继续筛选候选，仍需原实例持有执行权。"""
+    with _LOCK:
+        runtime = _RUNTIME
+    return runtime is not None and runtime.execution_admitted(scoped_claim=True)
+
+
 def execution_owner_valid() -> bool:
     """Owner fence for existing work settlement, independent of admission."""
     with _LOCK:

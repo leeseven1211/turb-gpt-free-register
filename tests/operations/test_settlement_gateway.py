@@ -521,6 +521,7 @@ def test_legacy_runtime_starts_owned_settlement_before_recovery_without_implicit
          patch.object(runtime.operation_task_store,"init",side_effect=lambda:events.append("storage")), \
          patch.object(bulk,"init",side_effect=lambda:events.append("bulk")), \
          patch.object(c2a,"init",side_effect=lambda:events.append("c2a")), \
+         patch("core.sales.store.init"), \
          patch.object(settlement,"start_runtime",side_effect=lambda:events.append("settlement") or True), \
          patch.object(runtime.reconciliation,"recover_before_handlers",side_effect=recovery), \
          patch("atexit.register"):

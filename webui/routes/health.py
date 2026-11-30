@@ -18,6 +18,7 @@ from typing import Any
 from flask import jsonify
 
 from core.storage import postgres as postgres_store
+from core.storage.runtime_workers import settlement_error_code
 from webui import runtime
 from webui.blueprint import LegacyEndpointBlueprint
 from webui.runtime import WebUIContext
@@ -121,6 +122,22 @@ def _runtime_check() -> dict[str, Any]:
         "workers": component_results,
         "executor": executor_result,
     }
+    settlement = raw.get("settlement")
+    if isinstance(settlement, dict):
+        counts = settlement.get("counts")
+        public_counts = {}
+        if isinstance(counts, dict):
+            for key in ("settlement_pending", "resource_pending", "permit_pending"):
+                value = counts.get(key)
+                if type(value) is int and value >= 0:
+                    public_counts[key] = value
+        detail: dict[str, Any] = {"counts": public_counts}
+        if type(settlement.get("admission_blocked")) is bool:
+            detail["admission_blocked"] = settlement["admission_blocked"]
+        error_code = settlement_error_code(settlement.get("error_code"))
+        if error_code:
+            detail["error_code"] = error_code
+        result["settlement"] = detail
     if isinstance(raw.get("pid"), int) and not isinstance(raw.get("pid"), bool):
         result["pid"] = int(raw["pid"])
     started_at = raw.get("started_at")

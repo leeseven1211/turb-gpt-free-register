@@ -849,6 +849,60 @@ def reconcile_superseded(intent, *, domain, deadline=None):
             return _superseded_proof(_common._row(dict(cur.fetchone())),intent,origin)
 
 
+def account_tail_isolated(ticket, *, domain, account_id, resource_family, deadline=None, conn=None) -> bool:
+    """按同一数据库快照核实原账号执行的独占许可及资源释放情况。"""
+    if (not isinstance(ticket, Mapping) or type(account_id) is not int or account_id <= 0
+            or not isinstance(resource_family, str) or not resource_family.strip()):
+        return False
+    origin = _thaw(ticket)
+    if (origin.get('version') != _RECEIPT_VERSION or origin.get('domain_id') != domain.domain_id
+            or origin.get('operation_schema') != domain.operation_schema
+            or origin.get('permit_schema') != domain.permit_schema
+            or any(type(origin.get(key)) is not int or origin[key] <= 0 for key in ('task_id', 'run_id'))
+            or any(not origin.get(key) for key in ('task_uuid', 'run_uuid', 'ticket_id', 'permit_id',
+                                                   'execution_id', 'execution_key', 'owner'))):
+        return False
+    _verify_domain_identity(domain)
+    with _common.settlement_scope(domain, deadline=deadline):
+        permit_schema = _common._quote(domain.permit_schema)
+        connection = _common._connect() if conn is None else nullcontext(conn)
+        with connection as current, current.cursor() as cur:
+            cur.execute(f'''SELECT 1 FROM {permit_schema}."operation_execution_permits" p
+                JOIN {_common._table('operation_runs')} r ON r.id=p.run_id
+                JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
+                WHERE p.permit_id=%s AND p.execution_id=%s AND p.execution_key=%s
+                  AND p.released_at IS NULL AND p.verification_state='alive'
+                  AND p.metadata->'settlement_ticket'=%s::jsonb
+                  AND r.id=%s AND r.run_uuid=%s AND t.id=%s AND t.task_uuid=%s
+                  AND r.account_id=%s AND r.resource_family=%s
+                  AND (r.execution_id=p.execution_id OR (
+                      r.execution_id IS NULL AND r.status='queued' AND EXISTS (
+                          SELECT 1 FROM {_common._table('operation_settlement_receipts')} defer
+                          WHERE defer.domain_id=%s AND defer.ticket_id=%s AND defer.permit_id=p.permit_id
+                            AND defer.execution_id=p.execution_id AND defer.task_id=t.id
+                            AND defer.run_id=r.id AND defer.run_uuid=r.run_uuid
+                            AND defer.transition_kind='defer' AND defer.actual_result->>'status'='queued')))
+                  AND EXISTS (SELECT 1 FROM {_common._table('operation_settlement_domains')}
+                      WHERE domain_id=%s AND operation_schema=%s AND permit_schema=%s
+                        AND schema_version=%s AND capabilities @> %s::jsonb)
+                  AND (SELECT count(*)=1 AND bool_and(scope_key=%s AND units=1 AND limit_snapshot=1)
+                       FROM {permit_schema}."operation_execution_permit_scopes"
+                       WHERE permit_id=p.permit_id AND scope_kind='account')
+                  AND NOT EXISTS (SELECT 1 FROM {_common._table('operation_resources')}
+                      WHERE run_id=r.id AND NOT {_CONFIRMED_RESOURCE_RELEASE_SQL})
+                  AND NOT EXISTS (SELECT 1 FROM {_common._table('operation_settlement_receipts')} receipt
+                      JOIN {_common._table('operation_settlement_cleanup')} job ON job.receipt_id=receipt.id
+                      WHERE receipt.domain_id=%s AND receipt.permit_id=p.permit_id
+                        AND receipt.execution_id=p.execution_id AND job.action_kind='resource_release'
+                        AND job.state NOT IN ('done','superseded'))''',
+                (origin['permit_id'], origin['execution_id'], origin['execution_key'], _json(origin),
+                 origin['run_id'], origin['run_uuid'], origin['task_id'], origin['task_uuid'],
+                 account_id, resource_family, domain.domain_id, origin['ticket_id'],
+                 domain.domain_id, domain.operation_schema, domain.permit_schema,
+                 _RECEIPT_VERSION, _json(_CAPABILITIES), f'{account_id}:{resource_family}', domain.domain_id))
+            return cur.fetchone() is not None
+
+
 def cleanup_blocks_permit(permit_id, execution_id, *, domain, conn=None, deadline=None):
     """Absence of a durable acknowledgement is unproved, so remains blocking."""
     from psycopg.rows import dict_row

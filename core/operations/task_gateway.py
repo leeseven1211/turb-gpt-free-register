@@ -2043,14 +2043,14 @@ def _handoff_execution(execution, *, reason="worker_exit") -> None:
 
 def execute_admitted(execution, callback: Callable[[], Any]):
     from core.operations import concurrency, settlement
-    from core.runtime.execution_access import execution_allowed
+    from core.runtime.execution_access import scoped_claim_allowed
 
     participant = _participates(execution)
     callback_started = False
     rolled_back = False
     try:
         with concurrency.execution_scope(execution):
-            if not execution_allowed():
+            if not scoped_claim_allowed(execution):
                 rolled_back = True
                 rollback_admission(execution, reason="runtime_execution_paused")
                 return None
@@ -2121,8 +2121,8 @@ def rollback_admission(execution, *, reason: str = "executor_submit_failed") -> 
 
 def dispatch_registered_once(*, limit: int | None = None) -> int:
     """所有类型共享持久公平游标与数据库业务预算，线程承载保留领域隔离。"""
-    from core.runtime.execution_access import execution_allowed
-    if not execution_allowed():
+    from core.runtime.execution_access import scoped_claim_allowed
+    if not scoped_claim_allowed():
         return 0
     handlers, capacity_handlers = _run_handler_snapshot()
     if not handlers:
@@ -2131,6 +2131,8 @@ def dispatch_registered_once(*, limit: int | None = None) -> int:
 
 
 def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int | None = None) -> int:
+    from core.operations.executor import ScopedClaimWork
+
     global _PREFER_EXTRACT_CONTINUATIONS
     # 每轮只读一次承载配置；最终许可和try_submit仍在实际提交时校验。
     account_pool = pool if pool is not None else _executor() if any(name != "extract_link" for name in handlers) else None
@@ -2197,10 +2199,10 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
             continue
         execution = admission.context
         try:
-            future = selected_pool.try_submit(
-                lambda run_id, execution=execution, handler=handler: execute_admitted(execution, lambda: handler(run_id)),
-                int(run["id"]),
-            )
+            def start(run_id, execution=execution, handler=handler):
+                return execute_admitted(execution, lambda: handler(run_id))
+
+            future = selected_pool.try_submit(ScopedClaimWork(start), int(run["id"]))
         except Exception:
             release_dispatch(int(run["id"]))
             rollback_admission(execution)
@@ -2263,12 +2265,13 @@ def _recover_stale_runtime_runs_if_due(*, now: float | None = None) -> int:
 
 
 def _run_dispatch_loop() -> None:
-    from core.runtime.execution_access import execution_allowed
+    from core.runtime.execution_access import execution_allowed, scoped_claim_allowed
     while not _RUN_DISPATCH_STOP.is_set():
         try:
             submitted = 0
-            if execution_allowed():
-                _recover_stale_runtime_runs_if_due()
+            if scoped_claim_allowed():
+                if execution_allowed():
+                    _recover_stale_runtime_runs_if_due()
                 submitted = dispatch_registered_once()
         except Exception:
             submitted = 0

@@ -284,6 +284,97 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
                             (execution.permit_id, execution.execution_id))
                 return dict(cur.fetchone())
 
+        def test_account_tail_isolation_checks_original_permit_scope_and_resources(self):
+            task, execution = self._create()
+            ticket = execution.settlement_ticket
+            run = task["run"]
+            account_id = execution.claimed_run["account_id"]
+            family = execution.claimed_run["resource_family"]
+
+            def isolated(ticket=ticket, account_id=account_id, family=family, conn=None):
+                return settlements.account_tail_isolated(ticket, domain=execution.settlement_domain,
+                    account_id=account_id, resource_family=family, deadline=time.monotonic() + 2, conn=conn)
+
+            self.assertTrue(isolated())
+            self.assertFalse(isolated(account_id=account_id + 1))
+            self.assertFalse(isolated(family='other'))
+            self.assertFalse(isolated(ticket={**ticket, 'ticket_id': 'other'}))
+            resource = store.register_resource(run["id"], resource_type="sms_activation",
+                                               provider="grizzly", external_id="local-test")
+            self.assertFalse(isolated())
+            store.release_resource(resource["id"], state="completed")
+            self.assertTrue(isolated())
+            # 用另一个连接复查事务边界：未提交的附加账号必须只在原连接可见。
+            with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+                scopes = postgres.qualified('operation_execution_permit_scopes')
+                cur.execute(f"INSERT INTO {scopes} (permit_id,scope_kind,scope_key,units,limit_snapshot) "
+                            "VALUES (%s,'account',%s,1,1)", (execution.permit_id, f"{account_id}:other"))
+                self.assertFalse(isolated(conn=conn))
+                self.assertTrue(isolated())
+                conn.rollback()
+            self.assertTrue(isolated())
+
+        def test_requeued_account_tail_requires_original_defer_receipt_and_no_successor(self):
+            task, execution = self._create()
+            run_id = task["run"]["id"]
+            runs = common._table('operation_runs')
+            receipts = common._table('operation_settlement_receipts')
+
+            def isolated(conn):
+                return settlements.account_tail_isolated(execution.settlement_ticket,
+                    domain=execution.settlement_domain, account_id=execution.claimed_run["account_id"],
+                    resource_family=execution.claimed_run["resource_family"], conn=conn)
+
+            def callback():
+                context = gateway.OperationHandlerContext(execution.claimed_run, execution_id=execution.execution_id)
+                self.handler_contexts[execution.execution_id] = context
+                with postgres.connect() as conn, conn.cursor() as cur:
+                    cur.execute(f"UPDATE {runs} SET status='queued',execution_id=NULL WHERE id=%s", (run_id,))
+                    self.assertFalse(isolated(conn))
+                    conn.rollback()
+                    deferred = context.defer(delay_seconds=30, reason="等待下次调度")
+                    self.assertEqual(deferred["database_status"], "queued")
+                    cur.execute(f"SELECT status,execution_id FROM {runs} WHERE id=%s", (run_id,))
+                    self.assertEqual(cur.fetchone(), ("queued", None))
+                    self.assertTrue(isolated(conn))
+
+                    cur.execute(f"UPDATE {receipts} SET ticket_id='other' WHERE permit_id=%s", (execution.permit_id,))
+                    self.assertEqual(cur.rowcount, 1)
+                    self.assertFalse(isolated(conn))
+                    conn.rollback()
+                    cur.execute(f"UPDATE {runs} SET status='running',execution_id='successor' WHERE id=%s", (run_id,))
+                    self.assertFalse(isolated(conn))
+                    conn.rollback()
+
+            gateway.execute_admitted(execution, callback)
+
+        def test_account_tail_waits_for_receipt_resource_release_confirmation(self):
+            task, execution = self._create()
+            resource = store.register_resource(task["run"]["id"], resource_type="sms_activation",
+                                               provider="grizzly", external_id="local-test")
+
+            def callback():
+                context = gateway.OperationHandlerContext(execution.claimed_run, execution_id=execution.execution_id)
+                self.handler_contexts[execution.execution_id] = context
+                context.finish(status="success")
+                store.release_resource(resource["id"], state="completed")
+                # 物理资源已归还，仍须等原收据里的释放义务得到确认。
+                with postgres.connect() as conn, conn.cursor() as cur:
+                    jobs = common._table('operation_settlement_cleanup')
+                    for state in ('pending', 'claimed', 'reconciliation_required', 'done', 'superseded'):
+                        with self.subTest(state=state):
+                            cur.execute(f"UPDATE {jobs} SET state=%s WHERE permit_id=%s AND "
+                                        "execution_id=%s AND action_kind='resource_release'",
+                                        (state, execution.permit_id, execution.execution_id))
+                            self.assertEqual(cur.rowcount, 1)
+                            isolated = settlements.account_tail_isolated(execution.settlement_ticket,
+                                domain=execution.settlement_domain, account_id=execution.claimed_run["account_id"],
+                                resource_family=execution.claimed_run["resource_family"], conn=conn)
+                            self.assertEqual(isolated, state in ('done', 'superseded'))
+                    conn.rollback()
+
+            gateway.execute_admitted(execution, callback)
+
         def _lease_row(self, run_id):
             with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
                 cur.execute(f"SELECT * FROM {common._table('account_operation_leases')} WHERE run_id=%s",
@@ -320,6 +411,34 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
                 sql.startswith("DELETE") and '"account_operation_leases"' in sql
                 and tuple(params or ()) == (handle.run_id, handle.token),
                 rollbacks=rollbacks, ack_losses=ack_losses)
+
+        def test_resource_change_notification_covers_committed_state(self):
+            task, execution = self._create()
+            run_id = task["run"]["id"]
+            seen = []
+
+            def read_state():
+                with postgres.connect() as conn, conn.cursor() as cur:
+                    cur.execute(f"SELECT state FROM {common._table('operation_resources')} WHERE run_id=%s", (run_id,))
+                    row = cur.fetchone()
+                    return row[0] if row else None
+
+            @contextmanager
+            def observe(resource_run, *, domain):
+                self.assertEqual(run_id, resource_run)
+                self.assertEqual(execution.settlement_domain, domain)
+                seen.append(read_state())
+                yield
+                seen.append(read_state())
+
+            with patch.object(settlement, 'resource_change', observe, create=True):
+                resource = store.register_resource(run_id, resource_type='proxy_lease', external_id='local-test')
+                try:
+                    self.assertTrue(store.release_resource(resource['id'], state='pending'))
+                finally:
+                    self.assertTrue(store.release_resource(resource['id']))
+            self.assertEqual([None, 'acquired', 'acquired', 'pending'], seen)
+            self.assertEqual('released', read_state())
 
         def _permit_fault(self, execution):
             return TransactionFault(postgres.connect, lambda sql, params:

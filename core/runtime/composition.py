@@ -216,12 +216,17 @@ class RuntimeController:
         """Only a terminal failure tells the Worker entrypoint to exit."""
         return self._execution_owner_state() == "lost"
 
-    def execution_admitted(self) -> bool:
+    def execution_admitted(self, *, scoped_claim: bool = False) -> bool:
         """Fast admission hint; task/permit CAS remains authoritative."""
-        if self._state != "started" or not self.context.admission.is_open():
+        def gate_open():
+            if scoped_claim:
+                return all(reason == "settlement_scope" for reason in self.context.admission.reasons())
+            return self.context.admission.is_open()
+
+        if self._state != "started" or not gate_open():
             return False
         return (
             self.execution_owner_valid()
             and self._state == "started"
-            and self.context.admission.is_open()
+            and gate_open()
         )

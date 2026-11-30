@@ -11,6 +11,7 @@ from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from types import MappingProxyType
 from typing import Any
 
 from core.storage.operations import permits
@@ -131,6 +132,7 @@ class ExecutionContext:
     settlement_ticket: Mapping | None = field(default=None, repr=False)
     settlement_domain: Any = field(default=None, repr=False)
     _release_lock: Any = field(default_factory=threading.RLock, repr=False, compare=False)
+    admission_scopes: tuple[Mapping, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)
@@ -297,7 +299,8 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
                         provider_key: str | None = None, provider_limit: int | None = None,
                         run_id: int | None = None, metadata: Mapping | None = None,
                         extra_scopes: list[dict] | None = None) -> AdmissionResult:
-    from core.runtime.execution_access import execution_allowed
+    from core.operations import settlement
+    from core.runtime.execution_access import scoped_claim_allowed
     from core.runtime.process import get_runtime_context
 
     global _ADMISSION_INFLIGHT
@@ -308,31 +311,41 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
     try:
         if _REGISTRATION_FAILED.is_set():
             return AdmissionResult(blocked_by=("settlement_registration",))
-        if not execution_allowed():
+        if not scoped_claim_allowed():
             return AdmissionResult(blocked_by=("runtime_not_ready",))
         classification = resolve_admission_class(task_type)
         execution_id = str(execution_id or uuid.uuid4().hex)
         if not execution_key or not callable(claim):
             raise ConcurrencyPolicyError("concurrency_policy_invalid", "准入缺少稳定执行身份或原子认领函数")
         owner = permits.current_owner()
-        policy = _scope_policy(classification, batch_key=batch_key, batch_limit=batch_limit,
-                               provider_key=provider_key, provider_limit=provider_limit, extra_scopes=extra_scopes)
+        read_policy = _scope_policy(classification, batch_key=batch_key, batch_limit=batch_limit,
+                                    provider_key=provider_key, provider_limit=provider_limit, extra_scopes=extra_scopes)
+        admission_scopes = []
+
+        def policy(conn):
+            nonlocal admission_scopes
+            admission_scopes, revision, blocks = read_policy(conn)
+            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn):
+                blocks.append("account_busy")
+            return admission_scopes, revision, blocks
 
         def guarded_claim(conn, claim_execution_id):
-            if not execution_allowed():
+            if not scoped_claim_allowed():
                 return None
             claimed = claim(conn, claim_execution_id)
-            # Returning None rolls back the claim savepoint if it crossed a pause.
-            return claimed if claimed is None or execution_allowed() else None
-
-        from core.operations import settlement
+            if claimed is None or not scoped_claim_allowed():
+                return None
+            # 领取结果可能确定新的账号或任务，保存点内再次核对才能回滚本次领取。
+            if not settlement.claim_allowed(execution_key, admission_scopes, conn=conn, claimed=claimed):
+                raise permits.ClaimUnavailable("account_busy")
+            return claimed
 
         participates = permits._participates_settlement(str(execution_key), classification.key, metadata or {})
         reservation = settlement.reserve_admission() if participates else nullcontext(True)
         with reservation as reserved:
             if not reserved:
                 return AdmissionResult(blocked_by=("settlement_capacity",))
-            if not execution_allowed():
+            if not scoped_claim_allowed():
                 return AdmissionResult(blocked_by=("runtime_not_ready",))
             try:
                 result = permits.try_admit(execution_key=str(execution_key), task_type=classification.key,
@@ -350,7 +363,8 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
                 with _RELEASE_LOCK:
                     _LEGACY_ADMISSIONS.add((result["permit_id"], execution_id))
             context = ExecutionContext(result["permit_id"], execution_id, str(execution_key), classification.key,
-                                       result["claimed_run"], int(result["policy_revision"]))
+                                       result["claimed_run"], int(result["policy_revision"]),
+                                       admission_scopes=tuple(MappingProxyType(scope) for scope in admission_scopes))
             if result.get("settlement_ticket"):
                 context.settlement_ticket = result["settlement_ticket"]
                 context.settlement_domain = result["settlement_domain"]

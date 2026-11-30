@@ -46,16 +46,20 @@ _BOOL_FIELDS = frozenset({'started', 'alive', 'healthy', 'running', 'idle', 'dis
 _STATES = frozenset({'unknown', 'new', 'starting', 'running', 'ready', 'applied', 'pending',
                      'idle', 'disabled', 'degraded', 'error', 'failed', 'start_failed',
                      'draining', 'stopping', 'stopped', 'stop_incomplete', 'fenced', 'held', 'lost'})
-_ERROR_CODES = frozenset({'component_error', 'config_read_failed', 'config_apply_failed',
+_SETTLEMENT_ERROR_CODES = frozenset({
+    'component_error', 'operation_settlement_pending', 'operation_settlement_conflict',
+    'operation_settlement_fenced', 'settlement_storage_unavailable',
+    'settlement_storage_permission_denied', 'settlement_storage_authentication_failed',
+    'settlement_storage_sqlstate_unknown', 'settlement_carrier_unavailable',
+    'settlement_permit_unconfirmed', 'settlement_io_timeout', 'settlement_registry_missing',
+    'settlement_cleanup_pending', 'settlement_cleanup_waiting',
+})
+_ERROR_CODES = _SETTLEMENT_ERROR_CODES | frozenset({'config_read_failed', 'config_apply_failed',
     'config_timeout', 'config_inactive', 'config_revision_regressed', 'config_invalid_revision',
     'config_observer_interrupted', 'config_thread_dead', 'config_start_failed',
     'heartbeat_write_failed', 'heartbeat_collect_failed', 'heartbeat_timeout',
     'heartbeat_fenced', 'heartbeat_thread_dead', 'heartbeat_interrupted',
-    'heartbeat_start_failed', 'runtime_not_ready', 'owner_lost',
-    'operation_settlement_pending', 'operation_settlement_conflict', 'operation_settlement_fenced',
-    'settlement_storage_unavailable', 'settlement_storage_permission_denied',
-    'settlement_storage_authentication_failed', 'settlement_storage_sqlstate_unknown',
-    'settlement_carrier_unavailable', 'settlement_permit_unconfirmed'})
+    'heartbeat_start_failed', 'runtime_not_ready', 'owner_lost'})
 
 
 class RuntimeWorkerStoreError(RuntimeError):
@@ -87,10 +91,15 @@ def _nonnegative(value):
     return value
 
 
-def _error_code(value):
+def _error_code(value, allowed=_ERROR_CODES):
     if value in (None, ''):
         return None
-    return value if isinstance(value, str) and value in _ERROR_CODES else 'component_error'
+    return value if isinstance(value, str) and value in allowed else 'component_error'
+
+
+def settlement_error_code(value: object) -> str | None:
+    """心跳和公开探针使用相同的结算错误分类。"""
+    return _error_code(value, _SETTLEMENT_ERROR_CODES)
 
 
 def normalize_status(value: Mapping) -> dict:
@@ -118,7 +127,8 @@ def normalize_status(value: Mapping) -> dict:
         if not isinstance(source, Mapping):
             raise ValueError('runtime_worker_invalid_status')
         component = {}
-        for key in _BOOL_FIELDS:
+        bool_fields = _BOOL_FIELDS | {'admission_blocked'} if name == 'settlement' else _BOOL_FIELDS
+        for key in bool_fields:
             if key in source:
                 if type(source[key]) is not bool:
                     raise ValueError('runtime_worker_invalid_status')
@@ -130,10 +140,11 @@ def normalize_status(value: Mapping) -> dict:
             state = source['state']
             component['state'] = state if isinstance(state, str) and state in _STATES else 'unknown'
         if 'error_code' in source:
-            component['error_code'] = _error_code(source['error_code'])
+            classify = settlement_error_code if name == 'settlement' else _error_code
+            component['error_code'] = classify(source['error_code'])
         if name == 'settlement':
             if 'cleanup_scan_error_code' in source:
-                component['cleanup_scan_error_code'] = _error_code(source['cleanup_scan_error_code'])
+                component['cleanup_scan_error_code'] = settlement_error_code(source['cleanup_scan_error_code'])
             if 'oldest_age_seconds' in source:
                 age = source['oldest_age_seconds']
                 if (type(age) not in (int, float) or not math.isfinite(age)

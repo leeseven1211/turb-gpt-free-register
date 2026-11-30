@@ -1920,8 +1920,9 @@ def dispatch_pending_once() -> int:
     """先只读筛选剩余业务容量，再提交候选；原子认领仍在 worker 内完成。"""
     from core.registration.admission import dispatch_candidates, pending_jobs
 
-    from core.runtime.execution_access import execution_allowed
-    if not execution_allowed():
+    from core.operations.executor import ScopedClaimWork
+    from core.runtime.execution_access import scoped_claim_allowed
+    if not scoped_claim_allowed():
         return 0
     if not _DISPATCH_PASS_LOCK.acquire(blocking=False):
         return 0
@@ -1940,7 +1941,7 @@ def dispatch_pending_once() -> int:
             with _DISPATCH_LOCK:
                 _DISPATCHING_JOBS[job_id] = job
             try:
-                future = pool.try_submit(_execute_queued_job, job)
+                future = pool.try_submit(ScopedClaimWork(_execute_queued_job), job)
             except Exception:
                 with _DISPATCH_LOCK:
                     _DISPATCHING_JOBS.pop(job_id, None)

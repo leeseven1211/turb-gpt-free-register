@@ -2517,13 +2517,20 @@ def mark_run_settling(run_id: int) -> bool:
         return True
 
 
+def _resource_change(run_id):
+    from core.operations import settlement
+    from core.storage.operations import permits
+    return settlement.resource_change(int(run_id), domain=permits._settlement_domain())
+
+
 def register_resource(
     run_id: int, *, resource_type: str, provider: str = "", external_id: str = "",
     detail: dict | None = None,
 ) -> dict:
     _schema.init_operation_schema()
     resource_uuid = uuid.uuid4().hex
-    with _common._connect() as conn, conn.cursor() as cur:
+    # 写入一开始就撤回旧的隔离证明，直至数据库提交或回滚。
+    with _resource_change(run_id), _common._connect() as conn, conn.cursor() as cur:
         cur.execute(
             f"""
             INSERT INTO {_common._table('operation_resources')} (
@@ -2544,7 +2551,16 @@ def register_resource(
 def release_resource(resource_id: int, *, state: str = "released", detail: dict | None = None) -> bool:
     if _common.current_settlement_domain() is None:
         _schema.init_operation_schema()
-    with _common._connect() as conn, conn.cursor() as cur:
+    change = nullcontext()
+    if state != "released":
+        # 其他状态可能让已归还的资源重新阻塞。先找到所属执行，再进入写事务。
+        with _common._connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT run_id FROM {_common._table('operation_resources')} WHERE id=%s", (int(resource_id),))
+            resource = cur.fetchone()
+        if resource is None:
+            return False
+        change = _resource_change(resource["run_id"])
+    with change, _common._connect() as conn, conn.cursor() as cur:
         cur.execute(
             f"""
             UPDATE {_common._table('operation_resources')}

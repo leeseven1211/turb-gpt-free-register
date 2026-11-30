@@ -12,13 +12,13 @@ from .bindings import build_components
 from .bootstrap import RuntimeBootstrap
 from .composition import ComponentHooks, RuntimeController
 from .config_observer import create_config_observer
-from .context import RuntimeContext
+from .context import RuntimeContext, RuntimeMode
 from .instance_owner import ExecutionOwner, OwnerError
 from .managed import ManagedRuntime
 from .finalizer import BoundedFinalizer
 from .manifest import COMPONENTS
-from .readiness import (compatibility_status, execution_ready, remote_status,
-                        SETTLEMENT_COUNT_KEYS)
+from .readiness import (compatibility_status, component_ready, execution_ready, remote_status,
+                        REQUIRED_COMPONENTS, SETTLEMENT_COUNT_KEYS)
 
 _PRODUCERS = ('deactivation_scanner', 'at_refresher', 'codex_refresher', 'sub2api_sync',
               'sub2api_monitor', 'c2a_monitor', 'auth_context_cleanup', 'task_retention',
@@ -82,12 +82,18 @@ class _HeartbeatBinding:
         self.generation = None
         self._pause_epoch = 0
         self._epoch_lock = Lock()
+        self._settlement_refresh_pending = False
 
     def owner_pause_changed(self):
         with self._epoch_lock:
             self._pause_epoch += 1
         if self.reporter is not None:
             self.reporter.request_refresh()
+
+    def _settlement_unblocked(self):
+        with self._epoch_lock:
+            self._settlement_refresh_pending = True
+        self.reporter.request_refresh()
 
     def start(self):
         from core.storage import postgres, runtime_workers
@@ -103,9 +109,19 @@ class _HeartbeatBinding:
         def collect():
             with self._epoch_lock:
                 epoch = self._pause_epoch
-            return {**self.collector(), '_owner_pause_epoch': epoch}
+                accelerated = self._settlement_refresh_pending
+                self._settlement_refresh_pending = False
+            status = {**self.collector(), '_owner_pause_epoch': epoch}
+            if accelerated:
+                # 每个常规心跳最多补采一次，防止结算反复开关造成连续写入。
+                status['_settlement_only_blocked'] = False
+            return status
 
         def write(status):
+            self.context.admission.notify_once_when_unblocked('settlement', None)
+            observe_recovery = (self.context.mode == RuntimeMode.WORKER
+                                and status.get('_settlement_only_blocked') is True
+                                and status.get('ready') is False)
             with postgres.connect() as conn:
                 # Pool checkout can outlive an ownership pause. Recheck here,
                 # then use the same single writer and generation CAS as usual.
@@ -115,16 +131,24 @@ class _HeartbeatBinding:
                     if exc.code != 'owner_probe_paused':
                         raise
                     status = {**status, 'ready': False}
+                    observe_recovery = False
                 with self._epoch_lock:
                     if status.get('_owner_pause_epoch') != self._pause_epoch:
                         status = {**status, 'ready': False}
-                return runtime_workers.heartbeat(self.generation, status, conn=conn)
+                        observe_recovery = False
+                accepted = runtime_workers.heartbeat(self.generation, status, conn=conn)
+            if accepted and observe_recovery:
+                # 事务提交后订阅。即使采样与提交之间已放行，也能及时补发。
+                self.context.admission.notify_once_when_unblocked('settlement', self._settlement_unblocked)
+            return accepted
         self.reporter = WorkerHeartbeat(admission=self.context.admission,
             write_heartbeat=write, collect_status=collect)
         self.reporter.start()
 
     def stop(self, timeout=3.0):
-        return True if self.reporter is None else self.reporter.stop(timeout=timeout)
+        stopped = self.reporter is None or self.reporter.stop(timeout=timeout)
+        self.context.admission.notify_once_when_unblocked('settlement', None)
+        return stopped
 
     def status(self):
         return {'healthy': False, 'state': 'new'} if self.reporter is None else self.reporter.status()
@@ -187,12 +211,23 @@ class InstalledRuntime:
         context = self.controller.context
         # The reporter must be able to repair its own admission reason. Its
         # current failure is represented by the durable heartbeat's freshness.
-        other_reasons = set(context.admission.reasons()) - {'heartbeat'}
+        other_reasons = set(context.admission.reasons()) - {'heartbeat', 'settlement_scope'}
         state = self.manager.status()['state']
+        owner_valid = self.controller.execution_owner_valid()
+        settlement = components.get('settlement')
+        if isinstance(settlement, dict):
+            components = {**components, 'settlement': {**settlement, 'admission_blocked': bool(
+                other_reasons.intersection({'settlement', 'settlement_registry_missing',
+                    'settlement_carrier_unavailable', 'settlement_version', 'settlement_registration'}))}}
         ready = execution_ready(state=state, admission_open=not other_reasons,
-            owner_valid=self.controller.execution_owner_valid(), components=components)
+            owner_valid=owner_valid, components=components)
+        # 心跳仅在其余组件及所有权都正常时，订阅这一次结算门禁的恢复。
+        settlement_only = (other_reasons == {'settlement'} and state == 'running' and owner_valid
+                           and all(component_ready(name, components.get(name))
+                                   for name in REQUIRED_COMPONENTS if name != 'settlement'))
         config = components['config_observer']
         return {'state': state, 'ready': ready, 'components': components,
+                '_settlement_only_blocked': settlement_only,
                 'applied_db_revision': config.get('applied_db_revision'),
                 'local_snapshot_revision': config.get('local_snapshot_revision'),
                 'counts': _active_counts()}

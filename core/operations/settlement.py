@@ -61,6 +61,10 @@ class ExecutionResponsibility:
     _reconcile_required: bool = False
     _blocked_error: str = ""
     _blocked_cleanup: Any = field(default=None, repr=False)
+    _account_scope: tuple[int, str] | None = None
+    _scope_error: str = ""
+    _resource_generation: int = 0
+    _resource_mutations: int = 0
 
     @property
     def receipt(self):
@@ -93,6 +97,7 @@ _DEADLINE: float | None = None
 _ADMISSION = None
 _MAX_RESPONSIBILITIES = 4096
 _ATTEMPT_SECONDS = 5.0
+_OPERATION_DEADLINES: dict[object, float] = {}
 _RESERVATIONS = 0
 _RESERVATION: ContextVar[list | None] = ContextVar("settlement_admission_reservation", default=None)
 
@@ -176,7 +181,7 @@ def reserve_admission():
         active = len(_EXPECTED)
         owner_blocked = _owner_blocks_claiming()
         granted = (not owner_blocked and _check_integrity() and _check_carrier_health()
-                   and not (_THREAD is not None and _STOP)
+                   and not (_THREAD is not None and _STOP) and not _overdue_operation()
                    and active + _RESERVATIONS < _MAX_RESPONSIBILITIES)
         if granted:
             _RESERVATIONS += 1
@@ -302,6 +307,27 @@ def _attempt_deadline():
     return min(candidate, _DEADLINE) if _DEADLINE is not None else candidate
 
 
+@contextmanager
+def _operation_deadline(deadline=None):
+    """按实际调用登记截止时间，允许其他线程在 I/O 未返回时观察。"""
+    token = object()
+    with _LOCK:
+        if deadline is None:
+            deadline = _attempt_deadline()
+        _OPERATION_DEADLINES[token] = deadline
+    try:
+        yield deadline
+    finally:
+        with _LOCK:
+            del _OPERATION_DEADLINES[token]
+
+
+def _overdue_operation():
+    """调用方持有登记锁，同时检查各线程当前执行的结算操作。"""
+    now = time.monotonic()
+    return any(deadline <= now for deadline in _OPERATION_DEADLINES.values())
+
+
 def _remember_domain(domain):
     domain_id = str(domain.domain_id)
     prior = _DOMAINS.get(domain_id)
@@ -333,18 +359,174 @@ def _failure(item, exc):
     item.next_attempt = time.monotonic() + min(5.0, 0.05 * 2 ** min(item.attempts, 7))
 
 
+def _pending_tails():
+    return [item for item in _REGISTRY.values()
+            if not item.released and (item.error_code or item._scope_error or item.intent is not None)]
+
+
+@contextmanager
+def resource_change(run_id, *, domain):
+    """资源写入及提交期间撤销旧的账号隔离证据。"""
+    with _CONDITION:
+        affected = [
+            item for item in _REGISTRY.values()
+            if not item.released and item.ticket.get("domain_id") == domain.domain_id
+            and item.ticket.get("run_id") == run_id
+        ]
+        for item in affected:
+            item._resource_mutations += 1
+            item._resource_generation += 1
+            item._account_scope = None
+        _update_admission()
+    try:
+        yield
+    finally:
+        with _CONDITION:
+            for item in affected:
+                item._resource_mutations -= 1
+                item._resource_generation += 1
+                item._account_scope = None
+            _update_admission()
+            _CONDITION.notify_all()
+
+
+def _cleanup_account_local(execution, cleanup):
+    if _cleanup_confirmed(cleanup):
+        return True
+    from .concurrency import _PermitRenewal
+    handle = cleanup.handle
+    return (type(handle) is _PermitRenewal and handle.participating
+            and handle is getattr(execution, "_permit_renewal", None)
+            and cleanup.key == f"permit_heartbeat:{execution.permit_id}"
+            and handle.identity == (
+                str(execution._domain_url), str(execution.domain_schema),
+                str(execution.permit_id), str(execution.execution_id)))
+
+
+def _local_account_scope(item, intent):
+    run = getattr(item.execution, "claimed_run", None)
+    if (not isinstance(run, Mapping) or getattr(item.execution, "settlement_domain", None) is None
+            or not run.get("id") or item.ticket.get("execution_key") != f"operation_run:{run['id']}"
+            or item._disposition is not None or item._reconcile_required or item._blocked_error
+            or item.error_code or item._scope_error or item._resource_mutations or intent is None
+            or any(not _cleanup_account_local(item.execution, cleanup) for cleanup in item._cleanups)
+            or any(obligation.get("action_kind") not in {"run_log", "dependency_ready"}
+                   for obligation in intent.obligations)):
+        return None
+    account, family = run.get("account_id"), run.get("resource_family")
+    if type(account) is not int or account <= 0 or not isinstance(family, str) or not family:
+        return None
+    for lease, _ in item._leases:
+        if not _lease_confirmed(lease) and (
+                getattr(lease, "run_id", None) != run["id"] or getattr(lease, "account_id", None) != account
+                or getattr(lease, "resource_family", None) != family):
+            return None
+    return account, family
+
+
+def _scope_is_proven(item):
+    return item._account_scope is not None and item._account_scope == _local_account_scope(item, item.intent)
+
+
+def _scope_in_storage(item, scope, *, conn=None):
+    from core.storage.operations import settlements
+    with _operation_deadline() as deadline:
+        try:
+            isolated = settlements.account_tail_isolated(
+                item.ticket, domain=item.execution.settlement_domain, account_id=scope[0],
+                resource_family=scope[1], deadline=deadline, conn=conn)
+            if time.monotonic() >= deadline:
+                raise TimeoutError("账号隔离取证超时")
+            return isolated
+        except Exception as exc:
+            with _LOCK:
+                # 先保留故障事实，再注销本次截止时间，避免其他采样短暂重新放行。
+                item._scope_error = classify_failure(exc)[0]
+                _update_admission()
+            raise
+
+
 def _update_admission():
-    if _ADMISSION is not None:
-        full = len(_EXPECTED) + _RESERVATIONS >= _MAX_RESPONSIBILITIES
-        blocked = (not _check_carrier_health() or (_THREAD is not None and _STOP)
-                   or full or bool(_SCAN_BLOCKED) or any(not item.released and (item.error_code or
-                      (item.intent is not None and (not _has_authority(item) or _resources_pending(item)
-                       or (item.release_requested and item.callback_exited))))
-                      for item in _REGISTRY.values()))
-        if blocked:
-            _ADMISSION.block("settlement")
-        else:
-            _ADMISSION.unblock("settlement")
+    if _ADMISSION is None:
+        return
+    tails = _pending_tails()
+    full = len(_EXPECTED) + _RESERVATIONS >= _MAX_RESPONSIBILITIES
+    blocked = (not _check_carrier_health() or (_THREAD is not None and _STOP)
+               or _overdue_operation() or full or bool(_SCAN_BLOCKED)
+               or any(not _scope_is_proven(item) for item in tails))
+    # 先关闭旧入口，再解除全局阻塞，避免切换中旧调用绕过范围检查。
+    if tails:
+        _ADMISSION.block("settlement_scope")
+    if blocked:
+        _ADMISSION.block("settlement")
+    else:
+        _ADMISSION.unblock("settlement")
+    if not tails:
+        _ADMISSION.unblock("settlement_scope")
+
+
+def _candidate_scope(execution_key, scopes, claimed):
+    kind, _, identifier = execution_key.partition(":")
+    if kind not in {"operation_run", "registration_job"} or not identifier.isdecimal():
+        return None
+    accounts = [scope for scope in scopes if scope["kind"] == "account"]
+    if len(accounts) != 1 or accounts[0].get("limit") != 1 or accounts[0].get("units", 1) != 1:
+        return None
+    account, _, family = str(accounts[0]["key"]).partition(":")
+    if not account.isascii() or not account.isdecimal() or not family or int(account) <= 0:
+        return None
+    if claimed is not None:
+        actual_family = "openai_interactive" if kind == "registration_job" else claimed.get("resource_family")
+        if (str(claimed.get("id")) != identifier or str(claimed.get("account_id")) != account
+                or actual_family != family):
+            return None
+    return int(account), family
+
+
+def _candidate_fits(tails, execution_key, scopes, claimed=None):
+    if not tails:
+        return True
+    candidate = _candidate_scope(execution_key, scopes, claimed)
+    return candidate is not None and all(
+        _scope_is_proven(item) and item._account_scope[0] != candidate[0]
+        and item._account_scope[1] == candidate[1] for item in tails)
+
+
+def claim_scope_may_match(execution_key, scopes, *, claimed=None):
+    """调度预筛只读内存；真实认领仍需在事务内核对范围。"""
+    with _LOCK:
+        return _candidate_fits(_pending_tails(), execution_key, scopes, claimed)
+
+
+def _claim_healthy():
+    reserved = _RESERVATION.get()
+    used = len(_EXPECTED) + _RESERVATIONS - int(reserved is not None and not reserved[0])
+    return (not _owner_blocks_claiming() and _check_integrity() and _check_carrier_health()
+            and not (_THREAD is not None and _STOP) and not _SCAN_BLOCKED
+            and used < _MAX_RESPONSIBILITIES and not _overdue_operation())
+
+
+def claim_allowed(execution_key, scopes, *, conn, claimed=None):
+    """在认领事务内复核责任和物理资源；查询期间允许原任务继续收尾。"""
+    with _LOCK:
+        if not _claim_healthy():
+            _update_admission()
+            return False
+        tails = _pending_tails()
+        if not _candidate_fits(tails, execution_key, scopes, claimed):
+            return False
+        checks = [(item, item._account_scope) for item in tails]
+    for item, scope in checks:
+        isolated = _scope_in_storage(item, scope, conn=conn)
+        if not isolated:
+            with _LOCK:
+                item._account_scope = None
+                _update_admission()
+            return False
+    with _LOCK:
+        current = _pending_tails()
+        return (_claim_healthy() and all(item in tails for item in current)
+                and _candidate_fits(current, execution_key, scopes, claimed))
 
 
 def _check_integrity():
@@ -372,7 +554,8 @@ def _check_carrier_health():
 
 def _submit_once(item):
     try:
-        receipt = item._submit(item.intent, _attempt_deadline())
+        with _operation_deadline() as deadline:
+            receipt = item._submit(item.intent, deadline)
         if not isinstance(receipt, Mapping):
             raise OperationSettlementPending("settlement_receipt_missing")
         if str(receipt.get("transition_id", "")) != item.intent.transition_id:
@@ -407,6 +590,20 @@ def settle(execution, intent, submit):
         raise TypeError("settle requires a sealed intent")
     retry_resources = False
     durable_retry = None
+    # 首次移交前核实账号范围，避免健康请求在每次正常移交时先采到一次全局关闭。
+    with _LOCK:
+        original = _find(execution)
+        scope = _local_account_scope(original, intent) if original and original.intent is None else None
+        resource_generation = original._resource_generation if original is not None else None
+    scope_error = ""
+    if scope is not None:
+        try:
+            if not _scope_in_storage(original, scope):
+                scope = None
+        except Exception:
+            # 隔离证据读取失败时保守阻止其他准入，原任务仍应正常提交回执。
+            scope_error = original._scope_error
+            scope = None
     with _CONDITION:
         item = _find(execution)
         if item is None:
@@ -442,6 +639,8 @@ def settle(execution, intent, submit):
             raise OperationSettlementFenced("settlement_original_intent_superseded")
         if item.intent is None:
             item.intent, item._submit = intent, submit
+            item._account_scope = scope if item._resource_generation == resource_generation else None
+            item._scope_error = scope_error or item._scope_error
         if rollback:
             # Winning this lock proves the callback has never started and
             # irrevocably closes its admission, including a cancelled future.
@@ -552,13 +751,13 @@ def _run_cleanups(item, *, before_transition):
         for lease, kind in item._leases:
             if kind != "step" or _lease_confirmed(lease):
                 continue
-            _call_cleanup(lease.release, deadline=_attempt_deadline())
+            _call_cleanup(lease.release)
             if not _lease_confirmed(lease):
                 raise OperationSettlementPending("settlement_step_scope_unconfirmed")
     for cleanup in item._cleanups:
         if cleanup.before_transition != before_transition or _cleanup_confirmed(cleanup):
             continue
-        result = _call_cleanup(cleanup.handle.release, deadline=_attempt_deadline())
+        result = _call_cleanup(cleanup.handle.release)
         if not _confirmed(cleanup.handle, result):
             raise OperationSettlementPending("settlement_cleanup_unconfirmed")
         with _LOCK:
@@ -591,19 +790,21 @@ def _release_execution(execution, reason, deadline):
     return release_execution(execution, reason=reason, deadline=deadline)
 
 
-def _call_cleanup(method, receipt=None, deadline=None):
+def _call_cleanup(method, receipt=None):
     parameters = inspect.signature(method).parameters
     keywords = any(item.kind == inspect.Parameter.VAR_KEYWORD for item in parameters.values())
-    kwargs = {"deadline": deadline} if "deadline" in parameters or keywords else {}
-    if receipt is not None and ("receipt" in parameters or keywords):
-        kwargs["receipt"] = receipt
-    return method(**kwargs)
+    with _operation_deadline() as deadline:
+        kwargs = {"deadline": deadline} if "deadline" in parameters or keywords else {}
+        if receipt is not None and ("receipt" in parameters or keywords):
+            kwargs["receipt"] = receipt
+        return method(**kwargs)
 
 
 def _join_lease(lease):
     heartbeat = vars(lease).get("_heartbeat_thread")
     if heartbeat is not None and heartbeat is not threading.current_thread():
-        heartbeat.join(max(0.0, _attempt_deadline() - time.monotonic()))
+        with _operation_deadline() as deadline:
+            heartbeat.join(max(0.0, deadline - time.monotonic()))
 
 
 def _reconcile_once(item):
@@ -613,8 +814,8 @@ def _reconcile_once(item):
     _run_cleanups(item, before_transition=True)
     _run_cleanups(item, before_transition=False)
     from core.storage.operations import settlements
-    disposition = settlements.reconcile_superseded(
-        item.intent, domain=domain, deadline=_attempt_deadline())
+    with _operation_deadline() as deadline:
+        disposition = settlements.reconcile_superseded(item.intent, domain=domain, deadline=deadline)
     if not isinstance(disposition, Mapping):
         raise OperationSettlementPending("settlement_supersession_unproved")
     if disposition.get("disposition_kind") == "original_receipt":
@@ -702,11 +903,12 @@ def _progress(item):
                 if method is None:
                     raise OperationSettlementPending("settlement_final_scope_unconfirmed")
                 if item._receipt is not None:
-                    _call_cleanup(method, receipt=item.receipt, deadline=_attempt_deadline())
+                    _call_cleanup(method, receipt=item.receipt)
                 else:
-                    method(item.disposition)
+                    with _operation_deadline():
+                        method(item.disposition)
             else:
-                result = _call_cleanup(lease.release, deadline=_attempt_deadline())
+                result = _call_cleanup(lease.release)
             _join_lease(lease)
             if not _lease_confirmed(lease):
                 raise OperationSettlementPending("settlement_scope_unconfirmed")
@@ -720,19 +922,20 @@ def _progress(item):
                 # original resource was still reconciliation_required.
                 # Readback is pure and lets storage append the exact resource
                 # confirmation after its own lock/CAS proof.
-                refreshed = settlements.reconcile_superseded(
-                    item.intent, domain=domain, deadline=_attempt_deadline())
+                with _operation_deadline() as deadline:
+                    refreshed = settlements.reconcile_superseded(item.intent, domain=domain, deadline=deadline)
                 if isinstance(refreshed, Mapping) and refreshed.get("disposition_kind") == "live_superseded":
                     with _LOCK:
                         item._disposition = _freeze(refreshed)
             if item._receipt is not None:
-                handoff = settlements.mark_cleanup_handoff(
-                    item.ticket, domain=domain, deadline=_attempt_deadline())
+                with _operation_deadline() as deadline:
+                    handoff = settlements.mark_cleanup_handoff(item.ticket, domain=domain, deadline=deadline)
                 if not handoff:
                     raise OperationSettlementPending("settlement_cleanup_handoff_unconfirmed")
-                cleanup_outcome = settlements.run_cleanup_once(
-                    domain=domain, deadline=_attempt_deadline(),
-                    permit_id=item.execution.permit_id, execution_id=item.execution.execution_id)
+                with _operation_deadline() as deadline:
+                    cleanup_outcome = settlements.run_cleanup_once(
+                        domain=domain, deadline=deadline, permit_id=item.execution.permit_id,
+                        execution_id=item.execution.execution_id)
                 with _LOCK:
                     cleanup_result = _cleanup_failure_result(cleanup_outcome)
                     if (_record_cleanup_result(domain, cleanup_result, scoped=True)
@@ -757,12 +960,17 @@ def _progress(item):
                             # loss. Its successful scoped DB read can retire a
                             # transport failure without reopening domain scans.
                             _clear_scan_diagnostic(domain)
-            blocks = settlements.cleanup_blocks_permit(
-                item.execution.permit_id, item.execution.execution_id,
-                domain=domain, deadline=_attempt_deadline())
+            with _operation_deadline() as deadline:
+                blocks = settlements.cleanup_blocks_permit(item.execution.permit_id, item.execution.execution_id,
+                                                          domain=domain, deadline=deadline)
             with _LOCK:
                 item._durable_pending = bool(blocks)
             if blocks:
+                with _CONDITION:
+                    if _scope_is_proven(item):
+                        # 原许可继续等待剩余回执动作，独立账号仍可按范围认领。
+                        item.next_attempt = time.monotonic() + 0.05
+                        return
                 raise OperationSettlementPending("settlement_durable_cleanup_pending")
         with _CONDITION:
             item.inflight = False
@@ -770,8 +978,10 @@ def _progress(item):
             item.stage = "permit"
             eligible = item.release_requested and release_eligible(item.execution)
             item._release_inflight = eligible
+            _update_admission()
         if eligible:
-            _release_execution(item.execution, item.reason, _attempt_deadline())
+            with _operation_deadline() as deadline:
+                _release_execution(item.execution, item.reason, deadline)
             if not getattr(item.execution, "released", False):
                 code = getattr(item.execution, "_permit_release_error_code", "")
                 if code in _PERMANENT_CODES:
@@ -829,9 +1039,13 @@ def drain_counts():
 def runtime_status():
     with _LOCK:
         counts = active_counts()
+        overdue = _overdue_operation()
+        if overdue and _ADMISSION is not None:
+            # 采样可立即阻止新领取，恢复由处理完本次 I/O 结果的路径发布。
+            _ADMISSION.block("settlement")
         alive = bool(_THREAD is not None and _THREAD.is_alive())
-        errors = sorted({item.error_code for item in _REGISTRY.values()
-                         if not item.released and item.error_code})
+        errors = sorted({code for item in _REGISTRY.values() if not item.released
+                         for code in (item.error_code, item._scope_error) if code})
         if _CARRIER_ERROR:
             errors.insert(0, _CARRIER_ERROR)
         if _REGISTRY_ERROR:
@@ -840,6 +1054,8 @@ def runtime_status():
             errors.extend(sorted(set(_SCAN_BLOCKED.values())))
         elif _SCAN_ERROR:
             errors.append(_SCAN_ERROR)
+        if overdue:
+            errors.append("settlement_io_timeout")
         oldest = max((time.monotonic() - item.created_at for item in _REGISTRY.values()
                       if not item.released), default=0.0)
         for domain_id in _SCAN_BLOCKED:
@@ -974,8 +1190,10 @@ def retry_cleanup(*, domain, identity):
         _SCAN_INFLIGHT += 1
     try:
         from core.storage.operations import settlements
-        result = settlements.retry_cleanup(domain=domain, identity=identity, deadline=_attempt_deadline())
-        diagnostics = settlements.cleanup_diagnostics(domain=domain, deadline=_attempt_deadline())
+        with _operation_deadline() as deadline:
+            result = settlements.retry_cleanup(domain=domain, identity=identity, deadline=deadline)
+        with _operation_deadline() as deadline:
+            diagnostics = settlements.cleanup_diagnostics(domain=domain, deadline=deadline)
         with _CONDITION:
             if _SCAN_DIAGNOSTICS.get(domain.domain_id, {}).get("requires_domain_scan"):
                 # Retrying an exact job cannot prove the rest of the domain.
@@ -989,11 +1207,11 @@ def retry_cleanup(*, domain, identity):
                 _SCAN_ERROR = sorted(set(_SCAN_BLOCKED.values()))[0] if _SCAN_BLOCKED else ""
                 _SCAN_FAILURES[domain.domain_id] = 0
                 _SCAN_NEXT[domain.domain_id] = 0.0
-            _update_admission()
         return result
     finally:
         with _CONDITION:
             _SCAN_INFLIGHT -= 1
+            _update_admission()
             _CONDITION.notify_all()
 
 
@@ -1017,12 +1235,11 @@ def _scan_domains():
             _SCAN_INFLIGHT += 1
         try:
             from core.storage.operations import settlements
-            deadline = _attempt_deadline()
-            result = settlements.run_cleanup_once(domain=domain, deadline=deadline)
-            if check_unfinished and settlements.has_unfinished_blocking_cleanup(domain=domain, deadline=deadline):
-                # A successful bounded scan can omit claims whose lease has
-                # not expired and pending actions whose retry is not due.
-                raise OperationSettlementPending("settlement_cleanup_scan_still_unverified")
+            with _operation_deadline() as deadline:
+                result = settlements.run_cleanup_once(domain=domain, deadline=deadline)
+                if check_unfinished and settlements.has_unfinished_blocking_cleanup(domain=domain, deadline=deadline):
+                    # 有限扫描可能跳过尚未到期的认领或等待重试的清理任务。
+                    raise OperationSettlementPending("settlement_cleanup_scan_still_unverified")
             with _LOCK:
                 if not _record_cleanup_result(domain, result):
                     _SCAN_BLOCKED.pop(domain.domain_id, None)
@@ -1113,10 +1330,13 @@ def start_runtime(*, domain=None, admission=None):
             # Startup is the only capability probe. Status never opens a
             # database connection or treats absence as an upgrade invitation.
             from core.storage.operations import settlements
-            settlements.verify_domain(domain, deadline=time.monotonic() + _ATTEMPT_SECONDS)
+            with _operation_deadline(time.monotonic() + _ATTEMPT_SECONDS) as deadline:
+                settlements.verify_domain(domain, deadline=deadline)
         except Exception:
             if admission is not None:
                 admission.block("settlement_version")
+            with _LOCK:
+                _update_admission()
             raise
     with _CONDITION:
         if not _check_carrier_health() or not _domain_rearm_allowed(domain, admission):

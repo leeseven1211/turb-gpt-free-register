@@ -369,6 +369,30 @@ class RuntimeCompositionTests(unittest.TestCase):
         self.assertFalse(facade.execution_admitted())
         self.assertIn("owner_lost", runtime.context.admission.reasons())
 
+    def test_scoped_settlement_keeps_legacy_pool_and_other_gates_closed(self):
+        from core.operations.executor import AccountOperationExecutor, ScopedClaimWork
+        from core.runtime import execution_access
+
+        runtime, owner = self.runtime()
+        self.process.install_runtime(runtime)
+        runtime.start()
+        runtime.context.admission.block("settlement_scope")
+        pool = AccountOperationExecutor(lambda: 1)
+        self.addCleanup(pool.shutdown)
+        self.assertFalse(execution_access.execution_allowed())
+        self.assertIsNone(pool.try_submit(lambda: self.fail("旧入口越过范围限制")))
+        self.assertTrue(execution_access.scoped_claim_allowed())
+        self.assertEqual(7, pool.try_submit(ScopedClaimWork(int), "7").result(timeout=3))
+        for reason in ("settlement", "settlement_registry_missing", "owner_probe_paused", "draining"):
+            with self.subTest(reason=reason):
+                runtime.context.admission.block(reason)
+                self.assertFalse(execution_access.scoped_claim_allowed())
+                self.assertIsNone(pool.try_submit(ScopedClaimWork(int), "7"))
+                runtime.context.admission.unblock(reason)
+        owner.alive = False
+        self.assertFalse(execution_access.scoped_claim_allowed())
+        self.assertIn("owner_lost", runtime.context.admission.reasons())
+
     def test_web_never_grants_execution_even_when_someone_clears_its_gate(self):
         facade = self.process
         self.assertTrue(hasattr(facade, "execution_admitted"))
