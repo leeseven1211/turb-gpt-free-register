@@ -144,7 +144,8 @@ export function createAccountActions(deps: AccountActionDependencies): AccountAc
         const result = responseObject(await deps.request(`/api/accounts/${ids[0]}/secret?field=${encodeURIComponent(value)}`));
         const text = secretValue(result.value);
         if (!text) {deps.notify('可复制内容为空'); return;}
-        await deps.clipboard(text); deps.notify(secretLabels[value]!);
+        const copied = await deps.clipboard(text, false);
+        deps.notify(copied ? secretLabels[value]! : '复制失败');
       } else if (name === 'account-totp-copy') {
         const result = responseObject(await deps.request(`/api/accounts/${ids[0]}/totp-code`));
         const code = secretValue(result.code);

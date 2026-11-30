@@ -4827,7 +4827,8 @@ function Pa(e) {
 					e.notify("可复制内容为空");
 					return;
 				}
-				await e.clipboard(n), e.notify(Ca[f]);
+				let r = await e.clipboard(n, !1);
+				e.notify(r ? Ca[f] : "复制失败");
 			} else if (d === "account-totp-copy") {
 				let n = Oa(await e.request(`/api/accounts/${t[0]}/totp-code`)), r = ka(n.code);
 				if (!r) throw Error("验证码为空");
