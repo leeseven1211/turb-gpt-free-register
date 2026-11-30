@@ -44,7 +44,7 @@ COUNT_NAMES = frozenset({'accepted', 'active', 'active_batches', 'pending_owner_
 _BOOL_FIELDS = frozenset({'started', 'alive', 'healthy', 'running', 'idle', 'disabled', 'stopping',
                           'thread_alive'})
 _STATES = frozenset({'unknown', 'new', 'starting', 'running', 'ready', 'applied', 'pending',
-                     'idle', 'disabled', 'degraded', 'error', 'failed', 'start_failed',
+                     'idle', 'disabled', 'blocked', 'degraded', 'error', 'failed', 'start_failed',
                      'draining', 'stopping', 'stopped', 'stop_incomplete', 'fenced', 'held', 'lost'})
 _SETTLEMENT_ERROR_CODES = frozenset({
     'component_error', 'operation_settlement_pending', 'operation_settlement_conflict',
@@ -59,7 +59,8 @@ _ERROR_CODES = _SETTLEMENT_ERROR_CODES | frozenset({'config_read_failed', 'confi
     'config_observer_interrupted', 'config_thread_dead', 'config_start_failed',
     'heartbeat_write_failed', 'heartbeat_collect_failed', 'heartbeat_timeout',
     'heartbeat_fenced', 'heartbeat_thread_dead', 'heartbeat_interrupted',
-    'heartbeat_start_failed', 'runtime_not_ready', 'owner_lost'})
+    'heartbeat_start_failed', 'runtime_not_ready', 'owner_lost',
+    'scheduler_cycle_retry_pending', 'scheduler_cycle_failed', 'scheduler_state_unavailable'})
 
 
 class RuntimeWorkerStoreError(RuntimeError):

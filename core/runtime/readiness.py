@@ -33,6 +33,12 @@ def sanitized_counts(values: object) -> dict:
 def component_ready(name: str, status: object) -> bool:
     if not isinstance(status, dict):
         return False
+    if (name == 'task_retention' and status.get('error_code') == 'scheduler_cycle_retry_pending'
+            and not status.get('error')):
+        # 明确的待续重试保留诊断；只有原线程存活且未进入停止状态才仍可用。
+        return (status.get('started') is True and status.get('alive') is True
+                and status.get('stopping') is not True
+                and status.get('state') in {'error', 'blocked', 'running', 'idle', 'disabled'})
     if status.get('error_code') or status.get('error'):
         return False
     if name == 'config_observer':
