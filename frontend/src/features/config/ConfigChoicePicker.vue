@@ -31,9 +31,14 @@ const searchable = computed(() => {
     return {item, text: `${item.value} ${item.label} ${english}`.toLowerCase()};
   });
 });
-const filtered = computed(() => searchable.value
-  .filter(({text}) => text.includes(query.value.trim().toLowerCase()))
-  .map(({item}) => item));
+const filtered = computed(() => {
+  const search = query.value.trim().toLowerCase();
+  const exactCode = props.single && props.country && /^[a-z]{2}$/.test(search)
+    ? all.value.find(item => item.value.toLowerCase() === search)
+    : undefined;
+  if (exactCode) return [exactCode];
+  return searchable.value.filter(({text}) => text.includes(search)).map(({item}) => item);
+});
 
 const summary = computed(
   () => props.values.map(value => all.value.find(item => item.value === value)?.label || value).join('、') || props.emptyLabel,

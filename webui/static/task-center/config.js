@@ -712,7 +712,10 @@ var je = {
 					text: `${t.value} ${t.label} ${n}`.toLowerCase()
 				};
 			});
-		}), _ = x(() => f.value.filter(({ text: e }) => e.includes(o.value.trim().toLowerCase())).map(({ item: e }) => e)), b = x(() => r.values.map((e) => d.value.find((t) => t.value === e)?.label || e).join("、") || r.emptyLabel);
+		}), _ = x(() => {
+			let e = o.value.trim().toLowerCase(), t = r.single && r.country && /^[a-z]{2}$/.test(e) ? d.value.find((t) => t.value.toLowerCase() === e) : void 0;
+			return t ? [t] : f.value.filter(({ text: t }) => t.includes(e)).map(({ item: e }) => e);
+		}), b = x(() => r.values.map((e) => d.value.find((t) => t.value === e)?.label || e).join("、") || r.emptyLabel);
 		function S(e) {
 			r.disabled || (r.single ? (a("change", [e]), C(!0)) : a("change", r.values.includes(e) ? r.values.filter((t) => t !== e) : [...r.values, e]));
 		}

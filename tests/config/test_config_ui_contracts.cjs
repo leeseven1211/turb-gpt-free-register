@@ -40,7 +40,7 @@ test('country_pickers_search_names_and_codes_and_keep_ordered_pending_selection'
 test('默认国家支持中英文与代码搜索，搜索不改值，单选仍通过原保存入口提交', async () => {
   const key = 'PROXY_POOL_DEFAULT_COUNTRY';
   const view = createConfigView([field(key, '代理与网络', {
-    label: '默认国家', value: 'US', country_codes: ['US', 'JP', 'IN', 'NA'],
+    label: '默认国家', value: 'US', country_codes: ['US', 'JP', 'IN', 'CN', 'FI', 'NA'],
   })]);
   const picker = view.mountField(key).get('details');
   assert.match(picker.get('summary').text(), /美国 · US/);
@@ -48,10 +48,10 @@ test('默认国家支持中英文与代码搜索，搜索不改值，单选仍�
   await picker.trigger('toggle');
   const search = picker.get('input[type=search]');
   assert.equal(harness.document.activeElement, search.element);
-  for (const query of ['日本', 'japan', ' jp ']) {
+  for (const [query, expected] of [['日本', '日本 · JP'], ['japan', '日本 · JP'], [' jp ', '日本 · JP'], [' in ', '印度 · IN']]) {
     await search.setValue(query);
     assert.equal(choices(picker).length, 1);
-    assert.match(choices(picker)[0].text(), /日本 · JP/);
+    assert.ok(choices(picker)[0].text().includes(expected));
     assert.equal(view.owner.readField(key), 'US');
     assert.equal(view.owner.dirtyCount.value, 0);
   }
@@ -95,6 +95,19 @@ test('默认国家支持键盘选择、取消和外部关闭，重新打开清�
   await open();
   harness.document.body.dispatchEvent(new Event('pointerdown', {bubbles: true}));
   assert.equal(picker.element.open, false);
+});
+
+test('默认国家保留历史未知值且不遮蔽名称搜索', async () => {
+  const key = 'PROXY_POOL_DEFAULT_COUNTRY';
+  const view = createConfigView([field(key, '代理与网络', {
+    label: '默认国家', value: 'Japan', country_codes: ['US', 'JP'],
+  })]);
+  const picker = view.mountField(key).get('details');
+  assert.match(picker.get('summary').text(), /当前配置（Japan）/);
+  await picker.get('input[type=search]').setValue('japan');
+  assert.equal(choices(picker).length, 2);
+  await namedChoice(picker, '日本 · JP').trigger('click');
+  assert.equal(view.owner.readField(key), 'JP');
 });
 
 test('empty_country_selection_explains_each_feature_and_overrides_saved_values', async () => {
