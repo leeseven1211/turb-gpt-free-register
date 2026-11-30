@@ -17,6 +17,8 @@ import EmailChange from './EmailChange.vue';
 import C2aReimport from './C2aReimport.vue';
 import RegistrationRetryReceipt from './RegistrationRetryReceipt.vue';
 import AccountOperationReceipts from './AccountOperationReceipts.vue';
+import AccountManualImport from './AccountManualImport.vue';
+import {useAccountManualImport} from './useAccountManualImport';
 import type {RegistrationRetryEntry,RegistrationRetryReceipt as RegistrationReceipt} from './setupActions';
 import type {C2aReimportDependencies} from './useC2aReimport';
 import type {AccountEmailChangeDependencies} from './useAccountEmailChange';
@@ -43,6 +45,12 @@ const toolbarSnapshot=shallowRef<AccountsLegacyState>(),capabilities=shallowRef(
 const busyLabels=shallowRef<Readonly<Record<string,string>>>({});
 const targetTeam=ref<{team_id:string;effective_name:string}|null>(null);
 const submittingTeamSelection=ref(false);
+const manualImport=useAccountManualImport({
+  importAccounts:async(text)=> {
+    if (!props.api.importAccounts) throw new Error('账号导入接口尚未就绪，请刷新页面后重试');
+    return props.api.importAccounts(text);
+  },
+},{refresh:()=>owner().refreshForImport(),notify:message=>props.callbacks.notify?.(message)});
 let accountsVisible=false,teamSelectionVersion=0;
 let teamSelectionController:AbortController|undefined;
 function invalidateTeamSelection(){
@@ -124,9 +132,9 @@ const callbacks:AccountsCallbacks={...props.callbacks,
   closeConsumers:(restoreFocus=true)=>{drawer.value?.close(restoreFocus);props.callbacks.closeConsumers?.(restoreFocus);},
 };
 const detailCallbacks={notify:(message:string)=>props.callbacks.notify?.(message),syncModalScrollLock:()=>props.syncModalScrollLock()};
-onBeforeUnmount(()=>{accountsVisible=false;invalidateTeamSelection();props.actions.dispose();});
+onBeforeUnmount(()=>{accountsVisible=false;invalidateTeamSelection();manualImport.dispose();props.actions.dispose();});
 defineExpose({
-  setVisible:(value:boolean)=>{accountsVisible=value;if(!value)invalidateTeamSelection();props.actions.setVisible(value);owner().setVisible(value);},setArchived:(value:boolean)=>owner().setArchived(value),
+  setVisible:(value:boolean)=>{accountsVisible=value;if(!value)invalidateTeamSelection();manualImport.setActive(value);props.actions.setVisible(value);owner().setVisible(value);},setArchived:(value:boolean)=>owner().setArchived(value),
   setAccountView:(view:'active'|'team'|'archived')=>owner().setViewScope(view),
   enterTeamCandidateMode:(team:{team_id:string;effective_name:string})=>{invalidateTeamSelection();targetTeam.value={team_id:String(team.team_id),effective_name:String(team.effective_name||'')};},
   clearTeamCandidateMode,
@@ -190,7 +198,10 @@ defineExpose({
       </div>
     </template>
     <template #actions>
-      <AccountsToolbar ref="toolbar" :state="toolbarState" :capabilities="capabilities" :get-context="()=>owner().getActionContext()" :invoke="invoke" :notify="callbacks.notify"/>
+      <div class="ac-actions-row">
+        <AccountsToolbar ref="toolbar" :state="toolbarState" :capabilities="capabilities" :get-context="()=>owner().getActionContext()" :invoke="invoke" :notify="callbacks.notify"/>
+        <AccountManualImport :owner="manualImport" :active="accountsVisible"/>
+      </div>
     </template>
     <template #feedback>
       <AccountOperationReceipts v-if="actions.receipts" :receipts="actions.receipts"/>

@@ -60,6 +60,7 @@ function setArchived(value:boolean){openFilter.value=null;list.setArchived(value
 function setViewScope(view:'active'|'team'|'archived'){openFilter.value=null;list.setViewScope(view);}
 function clearSearch(){list.clearSearch();search.value?.focus();}
 function resetColumns(){table.value?.resetColumns();}
+async function refreshForImport():Promise<boolean>{await list.refresh();return !error.value;}
 watch([list.selected,list.selectedEmails,total,page,size,query,loading,visible],()=>props.callbacks.onStateChange?.(Object.freeze({
   selectedIds:Object.freeze([...selected.value]),selectedEmails:Object.freeze({...list.selectedEmails.value}),
   total:total.value,page:page.value,size:size.value,archived:query.value.archived,loading:loading.value,visible:visible.value,
@@ -67,7 +68,7 @@ watch([list.selected,list.selectedEmails,total,page,size,query,loading,visible],
 const visibilityChanged=()=>{documentVisible.value=!document.hidden;if(document.hidden){openFilter.value=null;props.callbacks.closeConsumers?.();}};
 if(typeof document!=='undefined')document.addEventListener('visibilitychange',visibilityChanged);
 onBeforeUnmount(()=>{if(typeof document!=='undefined')document.removeEventListener('visibilitychange',visibilityChanged);props.callbacks.closeConsumers?.();});
-defineExpose({refresh:list.refresh,pollStatuses:list.pollStatuses,setVisible,setArchived,setViewScope,openDetail:detail,setPage:list.setPage,setSize:list.setSize,
+defineExpose({refresh:list.refresh,refreshForImport,pollStatuses:list.pollStatuses,setVisible,setArchived,setViewScope,openDetail:detail,setPage:list.setPage,setSize:list.setSize,
   closeMoreMenus:()=>table.value?.closeMenu(),
   updateQuery:list.updateQuery,updateFilters:list.updateFilters,resetFilters:list.resetFilters,resetColumns,
   getAccountSelectionSnapshot:list.getAccountSelectionSnapshot,getActionContext:list.getActionContext,getRowSnapshot:list.getRowSnapshot,

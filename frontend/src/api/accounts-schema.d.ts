@@ -170,6 +170,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/accounts/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description 逐行导入账号，返回导入、重复和格式错误的原始行号。 */
+        post: operations["importAccounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -489,6 +506,10 @@ export interface components {
             live_check_http_status?: number | null;
             live_check_status?: string | null;
             live_checked_at?: string | null;
+            /** @description 导入时的原始行号 */
+            manual_import_line?: number;
+            /** @description 本地导入时间 */
+            manual_imported_at?: string;
             note?: string | null;
             plan_check_countries?: string[];
             plan_check_country_results?: components["schemas"]["CountryResult"][];
@@ -784,6 +805,19 @@ export interface components {
             membership_state: "joined";
             /** Format: date-time */
             last_verified_at: string | null;
+        };
+        AccountImportReceipt: {
+            /** @constant */
+            ok: true;
+            imported_count: number;
+            duplicate_count: number;
+            invalid_count: number;
+            rows: {
+                line: number;
+                /** @enum {string} */
+                status: "imported" | "duplicate" | "invalid";
+                reason: string;
+            }[];
         };
     };
     responses: never;
@@ -1354,6 +1388,60 @@ export interface operations {
             };
             /** @description 提交失败或操作当前不可用。 */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    importAccounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 每行一条，以 ---- 分隔邮箱、密码、2FA 密钥和可选的邮箱取码链接。 */
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 逐行导入结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountImportReceipt"];
+                };
+            };
+            /** @description 缺少导入文本 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 需要登录 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 导入资料暂时无法保存 */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

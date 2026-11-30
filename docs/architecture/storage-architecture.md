@@ -24,7 +24,8 @@ core/email/remail/order_coordinator.py  Remail 意图 CAS、原订单恢复和�
 
 | 表 | 内容 |
 |---|---|
-| `registered_accounts` | 注册成功的账号 |
+| `registered_accounts` | 注册成功或手动导入的账号。手动导入记录保存本地编号、导入时间、来源和邮箱失效标记 |
+| `account_manual_import_materials` | 按账号 ID 关联的加密导入资料。账号和资料一起写入，删除账号时级联删除资料 |
 | `registration_jobs` | 注册/Codex 任务 |
 | `registration_attempts` / `registration_runs` | 原始注册意图、检查点与每次执行实例；CLI 与 WebUI 都持久化恢复事实 |
 | `registration_batch_email_claims` | 注册批次内邮箱领取历史；失败任务释放邮箱后仍保留去重记录 |
