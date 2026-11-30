@@ -4,7 +4,7 @@ import {tasksApi, type OperationTask, type TaskAction, type TaskFilters, type Ta
 import {BulkMutationPendingError} from '../../api/bulkMutations';
 import TaskDetail from './detail/TaskDetail.vue';
 import TaskFiltersMenu from './TaskFilters.vue';
-import {clearColumnFilter, filterColumns, filterSummary, isFilterActive} from './filterDefinitions';
+import {clearColumnFilter, filterColumns, filterSummary, isFilterActive, selectedTaskTypes} from './filterDefinitions';
 import TaskTable from './TaskTable.vue';
 import ListPagination from '../../components/ListPagination.vue';
 import ListFilterSummary from '../../components/ListFilterSummary.vue';
@@ -34,12 +34,15 @@ watch(openFilter, key => {
 const activeFilters = computed(() => filterColumns.filter(column => isFilterActive(column, filters)));
 const hasTeamFilter = computed(() => Boolean(filters.team_id));
 const filterChips = computed(() => {
-  const chips = activeFilters.value.map(column => ({key: column.key as string,
-    label: `${column.label}：${filterSummary(column, filters, facets.value)}`,
-    removeLabel: `清除${column.label}筛选`,
-  }));
+  const chips = activeFilters.value.map(column => {
+    const title = `${column.label}：${filterSummary(column, filters, facets.value)}`;
+    const count = column.key === 'type' ? selectedTaskTypes(filters.type).length : 0;
+    return {key: column.key as string, label: count > 2 ? `类型：已选 ${count} 种` : title,
+      title, removeLabel: `清除${column.label}筛选`};
+  });
   if (filters.team_id) {
-    chips.push({key: 'team_id', label: `Team：#${filters.team_id}`, removeLabel: '清除 Team 筛选'});
+    const label = `Team：#${filters.team_id}`;
+    chips.push({key: 'team_id', label, title: label, removeLabel: '清除 Team 筛选'});
   }
   return chips;
 });

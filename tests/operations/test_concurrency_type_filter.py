@@ -15,8 +15,9 @@ class ConcurrencyTypeFilterTests(unittest.TestCase):
         self.assertEqual([["sub2api_sync", "sub2api_manual_upload"]], params)
         self.assertFalse(any("sub2api_manual_upload" in item for item in where))
 
-    def test_empty_unknown_and_bounded_lists_are_safe(self):
+    def test_empty_unknown_and_long_lists_keep_the_selected_types(self):
         self.assertEqual([], _operation_task_where(task_type=" , , ")[1])
         self.assertEqual([["future_type"]], _operation_task_where(task_type="future_type")[1])
-        self.assertEqual(20, len(_operation_task_where(task_type=",".join(f"type_{i}" for i in range(30)))[1][0]))
+        values = [f"type_{i}" for i in range(30)]
+        self.assertEqual([values], _operation_task_where(task_type=",".join(values))[1])
         self.assertEqual([], _operation_task_where(task_type="plan_check,live_check", exclude="task_type")[1])

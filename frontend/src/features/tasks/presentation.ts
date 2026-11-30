@@ -83,8 +83,18 @@ Object.defineProperties(labels.task_type, {
   account_inspection_item: {value: '账号巡检项', configurable: true},
 });
 
+export const teamTaskTypeLabels: Record<string, string> = {
+  team_probe: 'Team 工作区探测', team_reverify: 'Team 管理权限复核', team_sync: 'Team 同步',
+  team_join_request: 'Team 加入请求', team_join: '加入 Team', team_invite: 'Team 发送邀请',
+  team_accept: 'Team 接受邀请', team_outbox_drain: 'Team 待发任务派发',
+};
+
 export function label(group: string, value: unknown): string {
   const key = String(value || '');
+  if (group === 'task_type') {
+    if (Object.hasOwn(teamTaskTypeLabels, key)) return teamTaskTypeLabels[key];
+    return Object.hasOwn(labels.task_type, key) ? labels.task_type[key] : key || '—';
+  }
   return labels[group]?.[key] || key || '—';
 }
 export function formatDuration(value: unknown): string {

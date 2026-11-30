@@ -12,7 +12,7 @@ const activeCount = computed(() => filterColumns.filter(item => isFilterActive(i
 </script>
 <template>
   <div class="tc-mobile-filters">
-    <FilterPopover label="任务条件" :trigger-label="activeCount ? `筛选（${activeCount}）` : '筛选'" :active="activeCount > 0" :open="open" @update:open="emit('update:open', $event)">
+    <FilterPopover label="任务条件" :wide="selected === 'type'" :trigger-label="activeCount ? `筛选（${activeCount}）` : '筛选'" :active="activeCount > 0" :open="open" @update:open="emit('update:open', $event)">
       <label class="tc-filter-column-picker">筛选列<select v-model="selected"><option v-for="item in filterColumns" :key="item.key" :value="item.key">{{ item.label }}{{ isFilterActive(item, modelValue) ? ' · 已筛选' : '' }}</option></select></label>
       <TaskFilterFields :key="selected" :column="column" :model-value="modelValue" :facets="facets" @update:model-value="emit('update:modelValue', $event)" @done="emit('update:open', false)"/>
     </FilterPopover>

@@ -3,6 +3,7 @@ import {computed, useId} from 'vue';
 import type {Facets, TaskFilters} from '../../api/tasks';
 import {clearColumnFilter, filterSummary, isFilterActive, type FilterColumn} from './filterDefinitions';
 import {label, labels} from './presentation';
+import TaskTypeFilter from './TaskTypeFilter.vue';
 
 const props = defineProps<{column: FilterColumn; modelValue: TaskFilters; facets: Facets}>();
 const emit = defineEmits<{'update:modelValue': [TaskFilters]; done: []}>();
@@ -37,7 +38,9 @@ function clear() {
 </script>
 
 <template>
-  <form class="tc-filter-fields" @submit.prevent="emit('done')">
+  <TaskTypeFilter v-if="column.key === 'type'" :value="modelValue.type" :facets="facets.task_type || []"
+    @apply="value => { update('type', value); emit('done'); }" />
+  <form v-else class="tc-filter-fields" @submit.prevent="emit('done')">
     <div v-if="column.kind === 'search'" class="tc-filter-field">
       <label :for="`${fieldId}-search`">{{ column.key === 'task_id' ? '任务 ID' : column.label }}</label>
       <input :id="`${fieldId}-search`" :value="selected" type="search" :inputmode="column.key === 'task_id' ? 'numeric' : undefined"

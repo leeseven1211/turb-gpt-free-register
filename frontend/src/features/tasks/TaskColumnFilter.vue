@@ -9,7 +9,7 @@ const emit = defineEmits<{'update:modelValue': [TaskFilters]; 'update:open': [bo
 </script>
 
 <template>
-  <FilterPopover :label="column.label" :active="isFilterActive(column, modelValue)" :summary="filterSummary(column, modelValue, facets)"
+  <FilterPopover :label="column.label" :wide="column.key === 'type'" :active="isFilterActive(column, modelValue)" :summary="filterSummary(column, modelValue, facets)"
     :open="open" @update:open="emit('update:open', $event)">
     <TaskFilterFields :column="column" :model-value="modelValue" :facets="facets"
       @update:model-value="emit('update:modelValue', $event)" @done="emit('update:open', false)" />

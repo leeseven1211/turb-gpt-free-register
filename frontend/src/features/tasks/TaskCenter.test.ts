@@ -50,7 +50,7 @@ describe('任务中心组件', () => {
     await retry.trigger('click'); await flushPromises();
     expect(tasksApi.action).toHaveBeenCalledWith(1, 'retry'); expect(confirm).not.toHaveBeenCalled();
   });
-  it('外部筛选在表头标记已选，统计缺少组合类型时菜单仍保留该条件', async () => {
+  it('外部组合类型分别回显，跨分类勾选只在应用时查询一次并保留其他条件', async () => {
     const wrapper = mount(TaskCenter, {attachTo: document.body, global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
     wrapper.vm.setVisible(true);
     await wrapper.vm.open({filters: {type: 'password_setup,twofa_setup', result: '超时'}}); await flushPromises();
@@ -59,10 +59,63 @@ describe('任务中心组件', () => {
     expect(wrapper.get('thead button[aria-label="筛选结果 / 错误"]').classes()).toContain('is-active');
     await trigger.trigger('click'); await flushPromises();
     expect(trigger.attributes('aria-expanded')).toBe('true');
-    const chosen = new DOMWrapper(document.body).get<HTMLInputElement>('.tc-filter-popover input[value="password_setup,twofa_setup"]');
-    expect(chosen.element.checked).toBe(true);
-    expect(chosen.element.closest('label')?.textContent).toContain('补密码、补 2FA');
-    expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({type: 'password_setup,twofa_setup', result: '超时'}), expect.any(AbortSignal));
+    const popover = new DOMWrapper(document.body).get('.tc-filter-popover');
+    const option = (value: string) => popover.get<HTMLInputElement>(`input[type="checkbox"][value="${value}"]`);
+    expect(option('password_setup').element.checked).toBe(true);
+    expect(option('twofa_setup').element.checked).toBe(true);
+    vi.mocked(tasksApi.list).mockClear();
+    await option('twofa_setup').setValue(false);
+    await popover.findAll('button').find(button => button.text() === 'Team 管理')!.trigger('click');
+    await option('team_invite').setValue(true);
+    expect(trigger.attributes('aria-expanded')).toBe('true');
+    expect(tasksApi.list).not.toHaveBeenCalled();
+    await popover.get('form').trigger('submit');
+    await flushPromises();
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+    expect(tasksApi.list).toHaveBeenCalledTimes(1);
+    expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({type: 'password_setup,team_invite', result: '超时'}), expect.any(AbortSignal));
+    expect(wrapper.get('[aria-label="清除类型筛选"]').text()).toContain('补密码、Team 发送邀请');
+  });
+  it('统计刷新后保留未应用的扩展类型，并允许取消选择', async () => {
+    const filters = {...emptyFilters(), type: 'previous_type'};
+    const wrapper = mount(TaskFilterFields, {props: {
+      column: filterColumns.find(column => column.key === 'type')!, modelValue: filters,
+      facets: {task_type: [{value: 'new_type', count: 1}]},
+    }}); wrappers.push(wrapper);
+    const option = (value: string) => wrapper.get<HTMLInputElement>(`input[value="${value}"]`);
+    await option('previous_type').setValue(false);
+    await option('new_type').setValue(true);
+    await wrapper.setProps({facets: {}});
+    expect(option('previous_type').element.checked).toBe(false);
+    expect(option('new_type').element.checked).toBe(true);
+    await option('new_type').setValue(false);
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{...filters, type: ''}]);
+  });
+  it('整组多选后摘要显示数量，关闭未应用的清空操作保留原条件', async () => {
+    const wrapper = mount(TaskCenter, {attachTo: document.body, global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
+    wrapper.vm.setVisible(true); await flushPromises();
+    const trigger = wrapper.get('thead button[aria-label="筛选类型"]');
+    const page = new DOMWrapper(document.body);
+    await trigger.trigger('click'); await flushPromises();
+    const clickButton = (text: string) => page.findAll('.tc-type-filter button')
+      .find(button => button.text() === text)!.trigger('click');
+    await clickButton('Team 管理');
+    await clickButton('全选本组');
+    await page.get('.tc-type-filter').trigger('submit'); await flushPromises();
+    const chip = wrapper.get('[aria-label="清除类型筛选"]');
+    expect(chip.text()).toContain('已选 8 种');
+    expect(chip.attributes('title')).toContain('Team 发送邀请');
+    await trigger.trigger('click'); await flushPromises();
+    await clickButton('清空选择');
+    await page.get('button[aria-label="关闭类型筛选"]').trigger('click'); await flushPromises();
+    expect(chip.text()).toContain('已选 8 种');
+    await trigger.trigger('click'); await flushPromises();
+    expect(page.findAll('.tc-type-filter input:checked')).toHaveLength(8);
+    await clickButton('清空选择');
+    await page.get('.tc-type-filter').trigger('submit'); await flushPromises();
+    expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({type: ''}), expect.any(AbortSignal));
+    expect(wrapper.find('[aria-label="清除类型筛选"]').exists()).toBe(false);
   });
   it('表头执行状态按原 status 字段筛选，并从后续页回到第一页', async () => {
     vi.mocked(tasksApi.list).mockImplementation(async query => ({ok: true, items: [], total: 45, page: query.page, page_size: 20, revision: 'r1'}));

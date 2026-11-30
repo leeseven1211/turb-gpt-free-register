@@ -97,8 +97,7 @@ def _operation_task_where(
 
     add("visibility", "t.task_deleted_by_user IS FALSE")
     if task_type:
-        # 并发分类可涵盖多个真实任务类型，保持单值兼容且始终参数化查询。
-        selected_types = list(dict.fromkeys(part.strip() for part in str(task_type).split(",") if part.strip()))[:20]
+        selected_types = list(dict.fromkeys(part.strip() for part in str(task_type).split(",") if part.strip()))
         if selected_types:
             add("task_type", "t.task_type = ANY(%s)", selected_types)
     # ``r`` is the current run selected by the list query below.  Filtering on

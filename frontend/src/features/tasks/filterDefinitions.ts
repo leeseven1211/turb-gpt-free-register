@@ -1,5 +1,6 @@
 import type {Facets, TaskFilters} from '../../api/tasks';
 import {label} from './presentation';
+import {taskTypeLabel} from './taskTypeGroups';
 
 export type FilterColumnKey = 'task_id' | 'type' | 'target' | 'status' | 'target_status' | 'batch' | 'run_count' | 'stage' | 'created' | 'result';
 export interface FilterColumn {
@@ -37,11 +38,19 @@ export function filterSummary(column: FilterColumn, filters: TaskFilters, facets
   if (!value || column.kind !== 'select') return value;
   const group = column.group || '';
   const options = facets[group] || [];
+  if (column.key === 'type') {
+    return selectedTaskTypes(value).map(type =>
+      taskTypeLabel(type, options.find(option => option.value === type)?.label)).join('、');
+  }
   const whole = options.find(item => item.value === value)?.label;
   return whole || value.split(',').map(item => {
     const normalized = item.trim();
     return options.find(option => option.value === normalized)?.label || label(group, normalized);
   }).join('、');
+}
+
+export function selectedTaskTypes(value: string): string[] {
+  return [...new Set(value.split(',').map(type => type.trim()).filter(Boolean))];
 }
 
 export function clearColumnFilter(column: FilterColumn, filters: TaskFilters): TaskFilters {

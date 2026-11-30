@@ -199,6 +199,21 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
         self.assertEqual(2, row["run_count"])
         self.assertEqual(before, self._facts())
 
+    def test_long_type_selection_filters_rows_total_and_other_facets(self):
+        selected = [f"read-type-{index}" for index in range(21)]
+        first, _ = self._seed_task("first", task_type=selected[0], status="success", runs=0)
+        last, _ = self._seed_task("last", task_type=selected[-1], status="failed", runs=0)
+        self._seed_task("outside", task_type="read-outside", status="queued", runs=0)
+
+        response = query_service.list_operations(OperationQuery(
+            task_type=",".join(selected), include_batches=False,
+        ))
+        self.assertEqual(2, response["total"])
+        self.assertCountEqual([first, last], [row["id"] for row in response["items"]])
+        facets = self._facets(response)
+        self.assertCountEqual([(selected[0], 1), (selected[-1], 1), ("read-outside", 1)], facets["task_type"])
+        self.assertCountEqual([("success", 1), ("failed", 1)], facets["status"])
+
     def test_public_running_fast_path_keeps_winner_and_no_run_fallback(self):
         excluded_id, excluded_runs = self._seed_task(
             "running-newer-queued", status="running", runs=2, created_second=1,

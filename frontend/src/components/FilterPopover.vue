@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {PopoverClose, PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger} from 'reka-ui';
 
-defineProps<{label: string; triggerLabel?: string; active?: boolean; summary?: string; open: boolean}>();
+defineProps<{label: string; triggerLabel?: string; active?: boolean; summary?: string; open: boolean; wide?: boolean}>();
 const emit = defineEmits<{'update:open': [boolean]}>();
 </script>
 
@@ -18,7 +18,7 @@ const emit = defineEmits<{'update:open': [boolean]}>();
       </button>
     </PopoverTrigger>
     <PopoverPortal>
-      <PopoverContent class="tc-filter-popover list-filter-popover" :aria-label="`筛选${label}`" side="bottom" align="start" :side-offset="6" :collision-padding="10" hide-when-detached @escape-key-down="event=>{event.preventDefault();emit('update:open',false)}">
+      <PopoverContent class="tc-filter-popover list-filter-popover" :class="{'list-filter-popover--wide': wide}" :aria-label="`筛选${label}`" side="bottom" align="start" :side-offset="6" :collision-padding="10" hide-when-detached @escape-key-down="event=>{event.preventDefault();emit('update:open',false)}">
         <div class="tc-filter-popover-heading list-filter-popover__heading">筛选{{ label }}</div>
         <slot />
         <PopoverClose class="tc-filter-popover-close list-filter-popover__close" :aria-label="`关闭${label}筛选`" title="关闭筛选">
@@ -43,6 +43,7 @@ const emit = defineEmits<{'update:open': [boolean]}>();
 /* Reka 的 Portal 根节点不透传 SFC scope 属性，使用组件专属全局类定位真实 DOM。 */
 :global(.list-filter-popover) {display:flex;flex-direction:column;box-sizing:border-box;z-index:1200;width:280px;max-width:calc(100vw - 20px);max-height:min(520px,var(--reka-popover-content-available-height, 85dvh));overflow:auto;overscroll-behavior:contain;padding:14px;border:1px solid var(--ui-color-border);border-radius:12px;background:var(--ui-color-surface);color:var(--ui-color-text);box-shadow:0 12px 32px rgb(17 19 33 / 12%),0 2px 8px rgb(17 19 33 / 5%);font:13px/1.5 var(--ui-font-sans)}
 :global(.list-filter-popover *) {box-sizing:border-box}
+:global(.list-filter-popover.list-filter-popover--wide) {width:640px}
 :global(.list-filter-popover > :not(button)),:global(.list-filter-popover fieldset) {min-width:0}
 :global(.list-filter-popover :is(button,input,select)) {font:inherit}
 :global(.list-filter-popover button) {cursor:pointer}
