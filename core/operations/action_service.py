@@ -500,45 +500,6 @@ def _registration_retry_job_id(task: Mapping) -> int | None:
     return None
 
 
-def _accept_registration_retries(
-    tasks: dict[int, dict],
-    *,
-    managed_task_ids: set[int],
-    request_key: str | None,
-    operation_logger: logging.Logger | None,
-) -> dict[int, tuple[dict, int]]:
-    if request_key and len(request_key) > 128:
-        return {}
-    selected: dict[int, int] = {}
-    for task_id, task in tasks.items():
-        if (task_id in managed_task_ids or task_gateway.operation_is_deactivated(task)
-                or task.get("status") in active_operation_statuses):
-            continue
-        task_type = str(task.get("task_type") or "").strip()
-        source_system = str(task.get("source_system") or "").strip()
-        if (task_gateway.operation_action(task_type, "retry", source_system=source_system) is not None
-                or source_system == "native_operations" and task_type == "codex_retry"):
-            continue
-        source_job_id = _registration_retry_job_id(task)
-        if source_job_id is not None:
-            selected[task_id] = source_job_id
-    if not selected:
-        return {}
-    try:
-        # 注册服务逐来源恢复冻结配置、原批次额度和父上下文。
-        results = registration_service.retry_jobs(list(dict.fromkeys(selected.values())), workers=1)
-    except Exception:
-        (operation_logger or action_logger).exception("任务中心批量注册重跑入队失败")
-        return {task_id: ({"ok": False, "error": "原注册任务入队失败，请刷新任务状态后重试"}, 503)
-                for task_id in selected}
-    replies = {}
-    for task_id, source_job_id in selected.items():
-        result = dict(results.get(source_job_id) or {"ok": False, "error": "原注册任务当前不可重跑"})
-        status = int(result.pop("status", 200 if result.get("ok") else 400))
-        replies[task_id] = result, status
-    return replies
-
-
 def _accept_pending_cancellations(tasks: dict[int, dict]) -> dict[int, str | None]:
     from core.storage.operations import bulk_facts
 

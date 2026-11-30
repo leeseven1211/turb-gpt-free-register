@@ -63,7 +63,8 @@ def main(argv=None):
             value=manager.read(roles[0]) or {};log=Path(value.get('log',runtime_dir/'logs'/f'{roles[0]}.log'))
             if not log.exists():raise RoleError('log_absent')
             return subprocess.call(['tail','-n','120','-f',str(log)])
-        with control_lock(runtime_dir):
+        read_only = args.command in {'status', 'check', 'ready'}
+        with contextlib.nullcontext() if read_only else control_lock(runtime_dir):
             if args.command=='start' and args.role=='all':results=manager.start_all(timeout)
             elif args.command=='start':results=[manager.start(roles[0],timeout)]
             elif args.command=='restart':

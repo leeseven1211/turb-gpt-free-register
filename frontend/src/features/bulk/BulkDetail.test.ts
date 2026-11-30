@@ -23,6 +23,20 @@ function fixture(view:BulkNavigation['view']='detail',visible?:boolean,initial:P
   const wrapper=mount(BulkDetail,{attachTo:document.body,props:{navigation:{tab:'bulk',view,batch_id:'9007199254740993',...initial},deps,...(visible===undefined?{}:{visible})}});wrappers.push(wrapper);return {wrapper,request,submit,callbacks};
 }
 describe('真实批次详情组件',()=>{
+  it('按范围选择全部未成功后，重跑勾选仍只提交一个勾选目标',async()=>{
+    const h=fixture();
+    await flushPromises();
+    await h.wrapper.get('select[aria-label="重跑范围"]').setValue('unsuccessful');
+    await h.wrapper.get('[data-bulk-target="6"]').setValue(true);
+    await h.wrapper.get('[data-bulk-action="retry-selected"]').trigger('click');
+    await flushPromises();
+    expect(h.submit).toHaveBeenCalledTimes(1);
+    expect(h.submit).toHaveBeenCalledWith('retry:9007199254740993','/batches/9007199254740993/rounds',expect.objectContaining({
+      selection:{kind:'targets',target_ids:['6']},
+      source:expect.objectContaining({observed_target_count:1}),
+    }));
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  });
   it('确认取消/提交只有一个写入，原焦点返回；scope切换关闭旧确认',async()=>{
     const h=fixture();await flushPromises();const button=h.wrapper.get('[data-bulk-action="retry"]');(button.element as HTMLElement).focus();await button.trigger('click');await flushPromises();
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('11 个账号');

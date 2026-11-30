@@ -303,80 +303,6 @@ def _normalize_config_value(value, vtype: str):
     return value
 
 
-def _format_literal(value, vtype: str) -> str:
-    """把前端传来的值格式化成 Python 字面量字符串。"""
-    if vtype == "bool":
-        if isinstance(value, str):
-            value = value.strip().lower() in ("true", "1", "yes", "on")
-        return "True" if value else "False"
-    if vtype == "int":
-        return str(int(value))
-    if vtype == "float":
-        return repr(float(value))
-    if vtype == "str":
-        s = str(value)
-        # 用 repr 保证转义安全，但统一成双引号风格
-        return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    raise ValueError(f"_format_literal 不支持的类型: {vtype}")
-
-
-def _replace_scalar(source: str, key: str, literal: str) -> str:
-    """替换 `KEY[: 类型] = 旧值` 行的右值，保留行内注释和类型标注。"""
-    pattern = re.compile(
-        rf"^(?P<head>{re.escape(key)}\s*(?::[^=\n]+)?=\s*)"
-        rf"(?P<val>.+?)"
-        rf"(?P<tail>\s*(?:#.*)?)$",
-        re.MULTILINE,
-    )
-    if not pattern.search(source):
-        raise ValueError(f"未在源码中找到可替换的赋值: {key}")
-    return pattern.sub(lambda m: f"{m.group('head')}{literal}{m.group('tail')}", source, count=1)
-
-
-def _replace_proxy_pool(source: str, lines: list[str]) -> str:
-    """整块替换 PROXY_POOL = [ ... ] 列表字面量（保留前面的赋值头）。"""
-    items = [ln.strip() for ln in lines if ln.strip()]
-    if items:
-        body = "\n".join(
-            '    "' + it.replace("\\", "\\\\").replace('"', '\\"') + '",'
-            for it in items
-        )
-        literal = "[\n" + body + "\n]"
-    else:
-        literal = "[]"
-
-    # 匹配 PROXY_POOL = [ ... ]（含跨行），用 AST 定位起止偏移最稳
-    tree = ast.parse(source)
-    for node in tree.body:
-        targets = node.targets if isinstance(node, ast.Assign) else (
-            [node.target] if isinstance(node, ast.AnnAssign) else []
-        )
-        for t in targets:
-            if isinstance(t, ast.Name) and t.id == "PROXY_POOL":
-                src_lines = source.splitlines(keepends=True)
-                start = node.value.lineno          # 值（[）所在行，1-based
-                end = node.value.end_lineno        # 值（]）所在行，1-based
-                col = node.value.col_offset         # [ 在起始行的列偏移
-                # 保留起始行 [ 之前的内容（即 "PROXY_POOL = " 或 "PROXY_POOL: list = "）
-                prefix = src_lines[start - 1][:col]
-                # 保留结束行 ] 之后的内容（行内注释 / 换行）
-                end_line = src_lines[end - 1]
-                suffix = end_line[node.value.end_col_offset:]
-                new_lines = (
-                    src_lines[: start - 1]
-                    + [prefix + literal + suffix]
-                    + src_lines[end:]
-                )
-                return "".join(new_lines)
-    raise ValueError("未找到 PROXY_POOL 赋值")
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
-
-
 def _format_env_value(value, vtype: str) -> str:
     """把 schema 已校验的值序列化到 .env，保留合法枚举的原义。"""
     if vtype == "bool":
@@ -390,8 +316,6 @@ def _format_env_value(value, vtype: str) -> str:
     if vtype == "list_str_multiline":
         lines = _normalize_config_value(value, vtype)
         return "\n".join(lines) if lines else "[]"
-    if vtype == "str":
-        return "" if value is None else str(value)
     return "" if value is None else str(value)
 
 

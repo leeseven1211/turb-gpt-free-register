@@ -3,8 +3,9 @@ import {computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,watch} from '
 import BulkList from './BulkList.vue';
 import BulkCreate from './BulkCreate.vue';
 import BulkDetail from './BulkDetail.vue';
+import BulkReceiptRecovery from './BulkReceiptRecovery.vue';
 import {normalizeBulkNavigation} from './navigation';
-import {bulkId,type BulkDraft,type BulkIntentClient,type BulkIntentRecord,type BulkNavigation,type BulkPageDependencies,type BulkRecord,type BulkSliceCallbacks} from './contracts';
+import {bulkId,findPendingBulkIntent,type BulkDraft,type BulkIntentClient,type BulkIntentRecord,type BulkNavigation,type BulkPageDependencies,type BulkRecord,type BulkSliceCallbacks} from './contracts';
 import type {AccountQuerySpec} from '../accounts/queryAdapter';
 const props=defineProps<{deps:BulkPageDependencies;initialNavigation?:BulkNavigation}>();
 const navigation=shallowRef(normalizeBulkNavigation(props.initialNavigation));
@@ -20,7 +21,7 @@ const callbacks:BulkSliceCallbacks={...props.deps.callbacks,navigate:(view,extra
  notify:message=>{notice.value=message;pendingRevision.value++;props.deps.callbacks.notify(message);},
  copyBatch:(query,source,operationKey)=>{void openDraft(query,source,operationKey);}};
 const intents:BulkIntentClient={
- pending:()=>props.deps.intents.pending(),
+ pending:()=>{pendingRevision.value;return props.deps.intents.pending();},
  submit:async<T=BulkRecord>(scope:string,path:string,body:BulkRecord)=>{try{return await props.deps.intents.submit<T>(scope,path,body);}finally{pendingRevision.value++;}},
  recover:async<T=BulkRecord>(record:BulkIntentRecord)=>{try{return await props.deps.intents.recover<T>(record);}finally{pendingRevision.value++;}},
 };
@@ -98,9 +99,9 @@ async function fromAccounts(selected=false,operationKey='plan_check',snapshot?:A
 }
 async function newBatch(){await openDraft(props.deps.adapter.normalize(),null);}
 async function restoreSelectionRequest(body:BulkRecord,result:BulkRecord){await nextTick();create.value?.restoreSelectionRequest(body,result);}
-async function recover(){
+async function recover(selected?:BulkIntentRecord){
  if(recovering.value)return;recovering.value=true;error.value='';const ticket=navigationEpoch;
- try{const saved=props.deps.intents.pending()[0];if(!saved)return;const result=await props.deps.intents.recover(saved);
+ try{const saved=findPendingBulkIntent(props.deps.intents,selected);if(!saved)return;const result=await props.deps.intents.recover(saved);
   if(disposed||ticket!==navigationEpoch||!visible.value){
    const id=result.id||result.batch_id||result.round_id;
    callbacks.notify(saved.path==='/batches'?`原批次 #${bulkId(id)} 已创建`:`原请求回执已找回${id?'，编号 #'+String(id):''}。`);return;
@@ -124,7 +125,7 @@ defineExpose({activate,setVisible,refresh,showReport,navigationState,restoreNavi
   </header>
   <p v-if="error" class="bulk-error" data-bulk-error role="alert">{{error}}</p>
   <p v-if="notice" class="bulk-notice" data-bulk-notice role="status">{{notice}}</p>
-  <div v-if="pending.length&&navigation.view!=='create'" class="bulk-notice bulk-global-recovery" data-bulk-recovery role="status"><span>有 {{pending.length}} 个请求未收到回执，草稿已保留。</span><button type="button" class="jobs-tb-btn" :disabled="recovering" @click="recover">{{recovering?'正在找回…':'找回原请求'}}</button></div>
+  <BulkReceiptRecovery v-if="navigation.view!=='create'" :pending="pending" :disabled="recovering" :recovering="recovering" @recover="recover"/>
   <div data-bulk-content>
    <BulkList v-show="navigation.view==='list'" ref="list" :navigation="navigation" :deps="listDeps"/>
    <BulkCreate v-show="navigation.view==='create'" ref="create" :navigation="navigation" :deps="createDeps" :seed="seed" :visible="visible&&navigation.view==='create'"/>
@@ -138,7 +139,6 @@ defineExpose({activate,setVisible,refresh,showReport,navigationState,restoreNavi
 .bulk-page-heading h2{font-size:17px;font-weight:700;margin:0}
 .bulk-page-heading .jobs-tb-btn{min-height:32px;height:32px;padding:0 12px}
 .bulk-page-heading .jobs-tb-btn.is-current{border-color:var(--ui-color-brand);background:var(--ui-color-brand-soft);color:var(--ui-color-brand);box-shadow:none}
-.bulk-global-recovery{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 @media(max-width:680px){.bulk-page-heading{align-items:flex-start;flex-wrap:wrap;padding:10px 12px}.bulk-page-heading .bulk-actions{flex-wrap:wrap}}
 .bulk-page-shell[data-bulk-view="detail"]{row-gap:10px}
 .bulk-page-shell[data-bulk-view="detail"]>.bulk-page-heading{flex-wrap:wrap;margin-bottom:0}

@@ -70,18 +70,18 @@ describe('批次详情范围与写入契约', () => {
   });
   it('确认前冻结重跑body，路由变化取消未提交确认', async () => {
     const h = fixture({round_id: round}); await flushPromises();
-    await h.state.retry(false, 'unsuccessful');
+    await h.state.retry('unsuccessful');
     expect(h.state.confirmation.value?.body).toMatchObject({source: {view: 'round', round_id: round, observed_summary_revision: 7, observed_target_count: 20}, selection: {kind: 'result_filter', states: ['failed', 'partial_success', 'not_executed', 'cancelled']}});
     h.navigation.value = {...h.navigation.value, batch_id: '42'}; await flushPromises();
     await h.state.confirm(); expect(h.submit).not.toHaveBeenCalled(); expect(h.state.confirmation.value).toBeNull();
   });
   it.each(['failed', 'partial_success', 'not_executed', 'cancelled', 'unsuccessful'])('重跑集合%s有固定revision与计数', async choice => {
-    const h = fixture(); await flushPromises(); await h.state.retry(false, choice); if(h.state.confirmation.value) await h.state.confirm();
+    const h = fixture(); await flushPromises(); await h.state.retry(choice); if(h.state.confirmation.value) await h.state.confirm();
     expect(h.submit).toHaveBeenCalledWith(`retry:${batch}`, `/batches/${batch}/rounds`, expect.objectContaining({source: expect.objectContaining({observed_summary_revision: 7}), retry_mode: 'automatic', selection: {kind: 'result_filter', states: choice === 'unsuccessful' ? ['failed', 'partial_success', 'not_executed', 'cancelled'] : [choice]}}));
     expect(h.state.pendingRound.value).toBe(round);
   });
   it('勾选重跑发送名单目标ID，控制四动作有正确batch/round范围', async () => {
-    const h = fixture({round_id: round}); await flushPromises(); h.state.toggleTarget('41', true); await h.state.retry(true);
+    const h = fixture({round_id: round}); await flushPromises(); h.state.toggleTarget('41', true); await h.state.retry('selected');
     expect(h.submit.mock.calls[0]).toEqual([`retry:${batch}`, `/batches/${batch}/rounds`, expect.objectContaining({selection: {kind: 'targets', target_ids: ['41']}})]);
     for(const action of ['pause', 'resume', 'cancel_not_started', 'request_stop']) {
       h.state.detail.value = detail({control: {state: 'active', revision: 9, paused: action === 'resume'}});
@@ -151,13 +151,39 @@ describe('批次详情范围与写入契约', () => {
     expect(h.state.report.value?.operation_key).toBe('plan_check');
   });
   it('确认冻结revision与选中列表，后续刷新不偷换请求',async()=>{
-    const h=fixture();await flushPromises();for(let index=1;index<=10;index++)h.state.toggleTarget(String(index),true);await h.state.retry(true);
+    const h=fixture();await flushPromises();for(let index=1;index<=10;index++)h.state.toggleTarget(String(index),true);await h.state.retry('selected');
+    expect(h.submit).not.toHaveBeenCalled();
     const captured=h.state.confirmation.value!.body;h.state.clearSelection();h.state.detail.value=detail({summary_revision:100});await h.state.confirm();expect(h.submit).toHaveBeenCalledWith(`retry:${batch}`,`/batches/${batch}/rounds`,captured);expect(captured.source).toMatchObject({observed_summary_revision:7,observed_target_count:10});
+  });
+  it('按范围重跑全部未成功即使只有一个目标也需要确认',async()=>{
+    const h=fixture();await flushPromises();
+    h.state.detail.value=detail({summary:{failed:1}});
+    await h.state.retry('unsuccessful');
+    expect(h.submit).not.toHaveBeenCalled();
+    expect(h.state.confirmation.value?.count).toBe(1);
+    await h.state.confirm();
+    expect(h.submit).toHaveBeenCalledTimes(1);
   });
   it('重跑准备取消只通知归属不变，pending/能力禁止控制',async()=>{
     const h=fixture();await flushPromises();h.state.pendingRound.value=round;
     h.request.mockResolvedValueOnce(detail({rounds_head:[{id:round,round_no:2,state:'completed',completion_reason:'cancelled_before_freeze'}]}));await h.state.refresh();expect(h.state.pendingRound.value).toBeNull();expect(h.callbacks.notify).toHaveBeenLastCalledWith('重跑准备已取消，当前结果归属不变。');
     h.state.detail.value=detail({control:{state:'active',pending:true}});await h.state.control('pause');expect(h.submit).not.toHaveBeenCalled();h.state.detail.value=detail({capabilities:{request_stop:false}});await h.state.control('request_stop');expect(h.state.confirmation.value).toBeNull();
+  });
+  it.each([
+    ['failed','target_outside_batch','重跑名单准备失败（target_outside_batch）。'],
+    ['failed',null,'重跑名单准备失败。'],
+    ['active',null,'重跑名单已固定，可以切换查看新轮次。'],
+  ])('重跑轮次 %s 根据准备结果提示，保留服务端错误码 %s',async(state,code,notice)=>{
+    const h=fixture();await flushPromises();
+    h.state.pendingRound.value=round;
+    const result=detail({rounds_head:[{id:round,round_no:2,state,preparation_error_code:code}]});
+    h.request.mockResolvedValueOnce(result);
+    await h.state.refresh();
+    expect(h.callbacks.notify).toHaveBeenCalledWith(notice);
+    expect(h.state.pendingRound.value).toBeNull();
+    h.request.mockResolvedValueOnce(result);
+    await h.state.refresh();
+    expect(h.callbacks.notify).toHaveBeenCalledTimes(1);
   });
   it('同scope并发refresh复用读取，Shell重复activate不取消前次',async()=>{
     const h=fixture();await flushPromises();let release!:(value:unknown)=>void;h.request.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));const first=h.state.refresh();const signal=(h.request.mock.calls.at(-1) as unknown as [string,RequestInit])[1].signal;const count=h.request.mock.calls.length;const second=h.state.refresh();expect(h.request).toHaveBeenCalledTimes(count);expect(signal?.aborted).toBe(false);release(detail());await Promise.all([first,second]);
