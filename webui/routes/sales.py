@@ -128,6 +128,10 @@ def create_sales_blueprint(_context: WebUIContext):
             raise SalesError("sales_shop_not_found", "店铺不存在", 404)
         return _response({"products": store.list_products(shop_id)})
 
+    @bp.delete("/shops/<int:shop_id>")
+    def sales_shop_delete(shop_id):
+        return _response(service.delete_shop(shop_id))
+
     @bp.post("/shops/<int:shop_id>/check")
     def sales_shop_check(shop_id):
         if request.get_data(cache=True):

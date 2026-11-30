@@ -31,6 +31,7 @@ function fixture(initialVisible=true) {
     async events(){return {ok:true,events:[]};},
     async saveSource(){return {ok:true,source:{id:'oracle',name:'Oracle',kind:'remote',base_url:'https://example.test',auth_env:'AUTH_ENV',enabled:true}};},
     async saveShop(){return {ok:true,shop:{id:7,name:'测试店铺',platform:'liandong',base_url:'https://wzyp.cn',token_env:'TOKEN_ENV',external_shop_id:'external-shop-7',enabled:true,owner_id:'local',sync_interval:60,last_synced_at:'2026-11-27T00:00:00Z',error_code:'shop_timeout',error_message:'上次同步超时',created_at:'2026-11-26T00:00:00Z',updated_at:'2026-11-27T00:00:00Z',token_configured:true}};},
+    async deleteShop(shopId){calls.push({path:'deleteShop',body:shopId});return {ok:true,shop_id:shopId,deleted:true,archived:false};},
   };
   const wrapper=mount(SalesPage,{attachTo:document.body,props:{api,initialVisible}});
   return {wrapper,calls,api};
@@ -39,6 +40,78 @@ function fixture(initialVisible=true) {
 afterEach(()=>{document.body.replaceChildren();vi.restoreAllMocks();});
 
 describe('SalesPage',()=>{
+  it('按库存确认事实区分已同步、未上架和待上架',async()=>{
+    const {wrapper,api}=fixture();
+    vi.spyOn(api,'list').mockResolvedValue(response([
+      item(1),
+      {...item(2),status:'listed',shop_id:7,listed_at:'2026-11-27T00:00:00Z'},
+      {...item(3),shop_id:7,sync_status:'pending'},
+    ]));
+    await flushPromises();
+    await wrapper.get('.sales-toolbar .ui-list-toolbar__actions .ui-button:nth-last-child(2)').trigger('click');
+    await flushPromises();
+    const rows=wrapper.findAll('tbody tr');
+    expect(rows[0]!.text()).toContain('未上架');
+    expect(rows[1]!.text()).toContain('已同步');
+    expect(rows[2]!.text()).toContain('等待上架');
+    expect(wrapper.text()).not.toContain('待同步');
+    expect(wrapper.get('[data-shop-sync-error="7"]').text()).toContain('上次同步超时');
+  });
+
+  it('优先显示订单实付，并给未售条目显示商品价格',async()=>{
+    const {wrapper,api}=fixture();
+    vi.spyOn(api,'list').mockResolvedValue(response([
+      {...item(1),status:'sold',order_ref:'ORDER-1',order_amount:20.6,price:30,product_price:25},
+      {...item(2),status:'listed',product_price:18,shop_id:7},
+      {...item(3),status:'listed',price:0,product_price:18,shop_id:7},
+      {...item(4),status:'sold',order_ref:'ORDER-2',product_price:29},
+    ]));
+    await flushPromises();
+    await wrapper.get('.sales-toolbar .ui-list-toolbar__actions .ui-button:nth-last-child(2)').trigger('click');
+    await flushPromises();
+    const rows=wrapper.findAll('tbody tr');
+    expect(rows[0]!.get('td:nth-child(5) strong').text()).toBe('20.60 CNY');
+    expect(rows[0]!.text()).toContain('订单实付');
+    expect(rows[0]!.text()).toContain('ORDER-1');
+    expect(rows[1]!.get('td:nth-child(5) strong').text()).toBe('18.00 CNY');
+    expect(rows[1]!.text()).toContain('商品价');
+    expect(rows[2]!.get('td:nth-child(5) strong').text()).toBe('0.00 CNY');
+    expect(rows[3]!.get('td:nth-child(5) strong').text()).toBe('—');
+    expect(rows[3]!.text()).toContain('订单金额待补全');
+  });
+
+  it('删除先确认，取消保留店铺，确认后刷新并清空已删除店铺的筛选',async()=>{
+    const {wrapper,calls,api}=fixture();
+    await flushPromises();
+    await wrapper.get('[aria-label="店铺"]').setValue('7');
+    await wrapper.get('[data-open-management]').trigger('click');
+    await wrapper.get('[data-delete-shop="7"]').trigger('click');
+    expect(calls.some(call=>call.path==='deleteShop')).toBe(false);
+    await wrapper.get('[data-cancel-delete-shop]').trigger('click');
+    expect(wrapper.find('[role="alertdialog"]').exists()).toBe(false);
+    await wrapper.get('[data-delete-shop="7"]').trigger('click');
+    vi.spyOn(api,'shops').mockResolvedValue({ok:true,shops:[]});
+    await wrapper.get('[data-confirm-delete-shop]').trigger('click');
+    await flushPromises();
+    expect(calls.find(call=>call.path==='deleteShop')?.body).toBe(7);
+    expect(wrapper.find('[data-delete-shop="7"]').exists()).toBe(false);
+    expect((wrapper.get('[aria-label="店铺"]').element as HTMLSelectElement).selectedIndex).toBe(0);
+    expect(wrapper.text()).toContain('店铺已删除');
+  });
+
+  it('删除失败时在确认区域显示原因并允许重试',async()=>{
+    const {wrapper,api}=fixture();
+    vi.spyOn(api,'deleteShop').mockRejectedValue(new Error('店铺仍有排队或执行中的任务'));
+    await flushPromises();
+    await wrapper.get('[data-open-management]').trigger('click');
+    await wrapper.get('[data-delete-shop="7"]').trigger('click');
+    await wrapper.get('[data-confirm-delete-shop]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[role="alertdialog"]').text()).toContain('店铺仍有排队或执行中的任务');
+    expect(wrapper.get('[data-confirm-delete-shop]').attributes('disabled')).toBeUndefined();
+    expect(wrapper.find('[data-delete-shop="7"]').exists()).toBe(true);
+  });
+
   it('切换销售状态时清空旧视图选择',async()=>{
     const {wrapper}=fixture();
     await flushPromises();

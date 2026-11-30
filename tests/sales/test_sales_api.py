@@ -7,6 +7,7 @@ from unittest.mock import patch
 from flask import Flask
 
 from core.sales import service, store
+from core.sales.errors import SalesError
 from tests.sales.test_sales_service import FakeSource, make_account
 from tests.support_pg import PostgresTestCase
 from webui.auth import init_auth, register_auth_routes
@@ -110,6 +111,66 @@ class SalesApiTests(PostgresTestCase):
                                      json={"id": shop["id"], "owner_id": "oracle"})
         self.assertEqual(409, moved.status_code)
         self.assertEqual("local", store.get_shop(shop["id"])["owner_id"])
+
+    def test_delete_shop_requires_authentication_and_returns_not_found(self):
+        self.assertEqual(401, self.client.delete("/api/sales/shops/1").status_code)
+        missing = self.client.delete("/api/sales/shops/1", headers=self.headers)
+        self.assertEqual(404, missing.status_code)
+        self.assertEqual("sales_shop_not_found", missing.json["error_code"])
+
+    def test_delete_empty_shop_returns_cascade_result(self):
+        shop = store.save_shop({"name": "API 空店铺", "owner_id": "local"})
+        product = store.replace_products(
+            shop["id"], [{"external_product_id": "api-delete-goods", "name": "API 商品"}],
+        )[0]
+
+        with patch.object(service, "executor_id", return_value="local"):
+            response = self.client.delete(f"/api/sales/shops/{shop['id']}", headers=self.headers)
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(
+            {"ok": True, "shop_id": shop["id"], "deleted": True, "archived": False},
+            response.json,
+        )
+        self.assertIsNone(store.get_product(product["id"]))
+
+    def test_delete_historical_shop_archives_and_blocks_mutations(self):
+        shop = store.save_shop({"name": "API 历史店铺", "owner_id": "local"})
+        product = store.replace_products(
+            shop["id"], [{"external_product_id": "api-history-goods", "name": "API 历史商品"}],
+        )[0]
+        item = store.add_item(source_id="local", account_id=503, email="api-history@example.test")
+        store.freeze_listing(
+            item["id"], shop_id=shop["id"], product_id=product["id"],
+            fingerprint="api-history-material", delivery_ciphertext="ciphertext",
+        )
+
+        with patch.object(service, "executor_id", return_value="local"), \
+                patch.object(service, "shop_adapter", side_effect=AssertionError("归档店铺不应检查远端")):
+            deleted = self.client.delete(f"/api/sales/shops/{shop['id']}", headers=self.headers)
+            repeated = self.client.delete(f"/api/sales/shops/{shop['id']}", headers=self.headers)
+            changed = self.client.post(
+                "/api/sales/shops", headers=self.headers,
+                json={"id": shop["id"], "name": "不应修改"},
+            )
+            checked = self.client.post(
+                f"/api/sales/shops/{shop['id']}/check", headers=self.headers, json={},
+            )
+            synced = self.client.post(
+                f"/api/sales/shops/{shop['id']}/sync", headers=self.headers, json={},
+            )
+            with self.assertRaises(SalesError) as listed:
+                service.submit_listing(
+                    shop["id"], product["id"], [item["id"]], "archived-shop-listing",
+                )
+
+        self.assertEqual(200, deleted.status_code)
+        self.assertEqual(deleted.json, repeated.json)
+        self.assertEqual({"ok": True, "shop_id": shop["id"], "deleted": False, "archived": True}, deleted.json)
+        for response in (changed, checked, synced):
+            self.assertEqual(409, response.status_code)
+            self.assertEqual("sales_shop_archived", response.json["error_code"])
+        self.assertEqual("sales_shop_archived", listed.exception.code)
 
     def test_bound_shop_credential_change_requires_identity_check_before_saving(self):
         shop = store.save_shop({"name": "测试店铺", "external_shop_id": "fixture-merchant"})

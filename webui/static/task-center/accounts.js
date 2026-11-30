@@ -5,7 +5,7 @@ import { t as q } from "./ListPagination-CSFkV2Gz.js";
 import { a as ee, i as J, n as Y, o as te, r as ne, s as re, t as ie } from "./queryAdapter-DOc4xJ_Q.js";
 import { n as ae, t as oe } from "./ColumnResizer-XOclQup1.js";
 import { t as se } from "./TableState-CxHYH8ID.js";
-import { t as ce } from "./errorLabels-TW02cgqy.js";
+import { t as ce } from "./errorLabels-DD_9Zgl1.js";
 import { n as le, r as X, t as ue } from "./client-B5R_MNgP.js";
 import { a as de, n as fe } from "./taskIds-BlchWwUp.js";
 import { a as pe, i as me, t as he } from "./bulkMutations-3wwPI3-H.js";

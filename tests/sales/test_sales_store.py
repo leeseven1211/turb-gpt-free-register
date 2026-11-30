@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+from unittest.mock import patch
 
+from core.storage import records
 from tests.support_pg import PostgresTestCase
+from tests.sales.test_sales_service import FakeSource
 
-from core.sales import store
+from core.sales import service, store
 try:
     from core.sales.errors import SalesError
 except ModuleNotFoundError:
@@ -112,7 +115,7 @@ class SalesStoreTests(PostgresTestCase):
         self.assertEqual(2, len(store.list_products(shop["id"])))
         replacement = store.replace_products(
             shop["id"],
-            [{"external_product_id": "goods-1", "goods_key": "key-1", "name": "商品一改名"}],
+            [{"external_product_id": "goods-1", "goods_key": "key-1", "name": "商品一改名", "price": 20}],
         )
         self.assertEqual(2, len(replacement))
         statuses = {row["external_product_id"]: row["status"] for row in store.list_products(shop["id"])}
@@ -134,6 +137,108 @@ class SalesStoreTests(PostgresTestCase):
         )
         self.assertEqual("listed", confirmed["status"])
         self.assertEqual("inventory-1", confirmed["external_inventory_id"])
+        self.assertEqual(20.0, store.get_item(item["id"])["product_price"])
+
+    def test_delete_empty_shop_hard_deletes_products(self):
+        shop = store.save_shop({"name": "空店铺"})
+        product = store.replace_products(
+            shop["id"], [{"external_product_id": "delete-goods", "name": "待删除商品"}],
+        )[0]
+
+        with patch.object(service, "executor_id", return_value="local"):
+            result = service.delete_shop(shop["id"])
+
+        self.assertEqual(
+            {"shop_id": shop["id"], "deleted": True, "archived": False},
+            result,
+        )
+        self.assertIsNone(store.get_shop(shop["id"]))
+        self.assertIsNone(store.get_product(product["id"]))
+        self.assertNotIn(shop["id"], [row["id"] for row in store.list_shops()])
+
+    def test_delete_shop_with_history_archives_shop_and_preserves_sales_history(self):
+        shop = store.save_shop({"name": "历史店铺"})
+        product = store.replace_products(
+            shop["id"], [{"external_product_id": "history-goods", "name": "历史商品", "price": 39.5}],
+        )[0]
+        item = store.add_item(source_id="local", account_id=501, email="history-delete@example.test")
+        store.freeze_listing(
+            item["id"], shop_id=shop["id"], product_id=product["id"],
+            fingerprint="history-delete-material", delivery_ciphertext="ciphertext",
+        )
+        store.confirm_inventory(
+            item["id"], shop_id=shop["id"], product_id=product["id"],
+            external_inventory_id="history-delete-inventory", sold=True,
+            order_ref="history-delete-order", order_amount=39.5,
+            paid_at="2026-11-30T10:00:00+00:00",
+        )
+
+        with patch.object(service, "executor_id", return_value="local"):
+            result = service.delete_shop(shop["id"])
+            repeated = service.delete_shop(shop["id"])
+
+        self.assertEqual(
+            {"shop_id": shop["id"], "deleted": False, "archived": True},
+            result,
+        )
+        self.assertEqual(result, repeated)
+        archived_shop = store.get_shop(shop["id"])
+        self.assertFalse(archived_shop["enabled"])
+        self.assertIsNotNone(archived_shop["archived_at"])
+        self.assertEqual([], [row["id"] for row in store.list_shops()])
+        self.assertEqual(product["id"], store.get_product(product["id"])["id"])
+        saved_item = store.get_item(item["id"])
+        self.assertEqual(shop["id"], saved_item["shop_id"])
+        self.assertEqual(product["id"], saved_item["product_id"])
+        self.assertEqual(39.5, saved_item["order_amount"])
+        self.assertEqual("history-delete-order", saved_item["order_ref"])
+
+    def test_archive_recovery_still_archives_source_after_shop_archived(self):
+        shop = store.save_shop({"name": "归档恢复店铺", "owner_id": "local"})
+        product = store.replace_products(
+            shop["id"], [{"external_product_id": "archive-recovery-goods", "name": "归档恢复商品"}],
+        )[0]
+        item = store.add_item(source_id="oracle", account_id=502, email="archive-recovery@example.test")
+        store.freeze_listing(
+            item["id"], shop_id=shop["id"], product_id=product["id"],
+            fingerprint="archive-recovery-material", delivery_ciphertext="ciphertext",
+        )
+        store.confirm_inventory(
+            item["id"], shop_id=shop["id"], product_id=product["id"],
+            external_inventory_id="archive-recovery-inventory",
+        )
+
+        source = FakeSource({
+            "id": 502, "email": "archive-recovery@example.test", "archived": False,
+            "delivery_line": "archive-recovery@example.test----password----2FA",
+        })
+        with patch.object(service, "executor_id", return_value="local"), \
+                patch.object(service, "account_source", return_value=source):
+            service.delete_shop(shop["id"])
+            result = service.process_archives()
+
+        self.assertEqual(1, result["archived_count"])
+        self.assertEqual([502], source.archive_calls)
+        self.assertTrue(store.get_item(item["id"])["archived"])
+
+    def test_delete_shop_rejects_active_task_under_shop_lock(self):
+        shop = store.save_shop({"name": "任务中的店铺", "owner_id": "local"})
+        with patch.object(service, "executor_id", return_value="local"), \
+                patch.object(service.task_gateway, "notify_dispatch"):
+            service.submit_sync(shop["id"], request_key="delete-busy")
+            with records.transaction() as conn, conn.cursor() as cur:
+                cur.execute(
+                    f"UPDATE {store._table('operation_runs')} SET status='stopping' "
+                    "WHERE task_id=(SELECT id FROM "
+                    f"{store._table('operation_tasks')} WHERE task_type=%s ORDER BY id DESC LIMIT 1)",
+                    ("sales_sync",),
+                )
+            with self.assertRaises(SalesError) as raised:
+                service.delete_shop(shop["id"])
+
+        self.assertEqual("shop_delete_busy", raised.exception.code)
+        self.assertEqual(409, raised.exception.status)
+        self.assertIsNotNone(store.get_shop(shop["id"]))
 
     def test_freeze_sets_pending_and_confirm_archive_intent_is_atomic(self):
         shop = store.save_shop({"name": "小铺"})

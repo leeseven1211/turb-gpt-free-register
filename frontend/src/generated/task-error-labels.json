@@ -729,6 +729,8 @@
     "sales_task_submission_failed": "销售任务入队失败",
     "shop_auth_invalid": "店铺鉴权失败",
     "shop_config_busy": "店铺配置繁忙",
+    "shop_delete_busy": "店铺删除繁忙",
+    "sales_shop_archived": "店铺已归档",
     "shop_configuration_changed": "店铺配置已变化",
     "shop_executor_mismatch": "店铺执行端不匹配",
     "shop_http_error": "店铺接口异常",

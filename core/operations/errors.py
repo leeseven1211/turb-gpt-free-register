@@ -128,6 +128,8 @@ SALES_ERROR_DETAILS: dict[str, tuple[str, str]] = {
     "sales_task_submission_failed": ("SALES-TASK-503", "销售任务入队失败"),
     "shop_auth_invalid": ("SALES-SHOP-AUTH", "店铺鉴权失败"),
     "shop_config_busy": ("SALES-SHOP-BUSY", "店铺配置繁忙"),
+    "shop_delete_busy": ("SALES-SHOP-DELETE-BUSY", "店铺删除繁忙"),
+    "sales_shop_archived": ("SALES-SHOP-ARCHIVED", "店铺已归档"),
     "shop_configuration_changed": ("SALES-SHOP-409", "店铺配置已变化"),
     "shop_executor_mismatch": ("SALES-SHOP-403", "店铺执行端不匹配"),
     "shop_http_error": ("SALES-SHOP-HTTP", "店铺接口异常"),

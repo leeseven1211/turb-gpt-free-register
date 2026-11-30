@@ -6,13 +6,13 @@ export interface SalesItem {
   id:number; source_id:string; account_id:number; email:string; plan:string; status:SalesStatus;
   shop_id:number|null; product_id:number|null; shop_name:string; product_name:string;
   external_inventory_id:string; order_ref:string; order_amount:number|null; currency:string; channel:string;
-  price:number|null; sold_at:string|null; paid_at:string|null; note:string; listed_at:string|null;
+  price:number|null; product_price?:number|null; sold_at:string|null; paid_at:string|null; note:string; listed_at:string|null;
   archived:boolean; archive_pending:boolean; sync_status:SalesSyncStatus; error_code:string; error_message:string;
   created_at:string; updated_at:string;
 }
 export interface SalesListResponse {ok:true;items:SalesItem[];total:number;page:number;page_size:number;counts:{all:number;for_sale:number;listed:number;sold:number}}
 export interface SalesSource {id:string;name:string;kind:'local'|'remote';base_url:string;auth_env:string;enabled:boolean;created_at?:string|null;updated_at?:string|null;auth_configured?:boolean}
-export interface SalesShop {id:number;name:string;platform:string;base_url:string;token_env:string;external_shop_id:string;enabled:boolean;owner_id:string;sync_interval:number;last_synced_at:string|null;error_code:string;error_message:string;created_at?:string|null;updated_at?:string|null;token_configured?:boolean}
+export interface SalesShop {id:number;name:string;platform:string;base_url:string;token_env:string;external_shop_id:string;enabled:boolean;owner_id:string;sync_interval:number;last_synced_at:string|null;error_code:string;error_message:string;created_at?:string|null;updated_at?:string|null;archived_at?:string|null;token_configured?:boolean}
 export interface SalesProduct {id:number;shop_id:number;external_product_id:string;goods_key:string;name:string;status:string;price:number|null}
 export interface SalesEvent {id:number;item_id:number;event:string;changes:Record<string,unknown>;created_at:string}
 export interface SalesReceipt {id:number;status:string;error_code?:string;message?:string}
@@ -32,6 +32,7 @@ export interface SalesApi {
   events(itemId:number):Promise<{ok:true;events:SalesEvent[]}>;
   saveSource(body:Partial<SalesSource>):Promise<{ok:true;source:SalesSource}>;
   saveShop(body:Partial<SalesShop>):Promise<{ok:true;shop:SalesShop}>;
+  deleteShop(shopId:number):Promise<{ok:true;shop_id:number;deleted:boolean;archived:boolean}>;
 }
 export interface SalesJob {
   id:number|string; task_id?:string; run_id?:string; status:string; action:string; shop_id?:number|null;
@@ -57,5 +58,6 @@ export function createSalesApi(request:Requester=defaultRequest):SalesApi {
     async events(itemId){return ok(await request(`/api/sales/items/${encodeURIComponent(itemId)}/events`),'events') as {ok:true;events:SalesEvent[]};},
     async saveSource(body){return ok(await request('/api/sales/sources',json(body))) as {ok:true;source:SalesSource};},
     async saveShop(body){return ok(await request('/api/sales/shops',json(body))) as {ok:true;shop:SalesShop};},
+    async deleteShop(shopId){return ok(await request(`/api/sales/shops/${encodeURIComponent(shopId)}`,{method:'DELETE'})) as {ok:true;shop_id:number;deleted:boolean;archived:boolean};},
   };
 }

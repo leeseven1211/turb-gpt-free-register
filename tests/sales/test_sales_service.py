@@ -290,6 +290,30 @@ class SalesServiceTests(PostgresTestCase):
         self.assertEqual("sold", refunded["status"])
         self.assertEqual("refunded", refunded["order_status"])
 
+    def test_record_order_backfills_missing_amount_and_paid_at_without_overwriting_facts(self):
+        remote, = self._add("oracle", 17)
+        store.freeze_listing(
+            remote, shop_id=self.shop["id"], product_id=self.product["id"],
+            fingerprint="order-backfill-material", delivery_ciphertext="ciphertext",
+        )
+        store.confirm_inventory(
+            remote, shop_id=self.shop["id"], product_id=self.product["id"],
+            external_inventory_id="order-backfill-inventory",
+        )
+        item = store.get_item(remote)
+        first_order = order(self.remote.rows[17]["delivery_line"])
+        service._record_order(item, self.shop, first_order, conn=None)
+        saved = store.get_item(remote)
+        self.assertEqual(20.0, saved["order_amount"])
+        self.assertIsNotNone(saved["paid_at"])
+
+        second_order = dict(first_order, amount="99.00", paid_at="2026-11-30T10:00:00+00:00", status="refunded")
+        service._record_order(saved, self.shop, second_order, conn=None)
+        unchanged = store.get_item(remote)
+        self.assertEqual(20.0, unchanged["order_amount"])
+        self.assertEqual(saved["paid_at"], unchanged["paid_at"])
+        self.assertEqual("refunded", unchanged["order_status"])
+
     def test_only_delivered_order_without_inventory_prevents_duplicate_import(self):
         remote, = self._add("oracle", 17)
         self._submit(remote)
@@ -394,6 +418,34 @@ class SalesServiceTests(PostgresTestCase):
         self.assertEqual([], self.merchant.writes)
         self.assertEqual([], self.remote.archive_calls)
         self.assertEqual(1, runtime.enqueue_recoveries())
+
+    def test_archived_shop_archive_recovery_is_queued_and_executed(self):
+        fixture = install_native_settlement_fixture(self)
+        self.addCleanup(fixture.close)
+        runtime.register_handler()
+        self.addCleanup(task_gateway.unregister_operation_handler, "sales_sync")
+        remote, = self._add("oracle", 17)
+        store.freeze_listing(
+            remote, shop_id=self.shop["id"], product_id=self.product["id"],
+            fingerprint="archived-recovery-material", delivery_ciphertext="ciphertext",
+        )
+        store.confirm_inventory(
+            remote, shop_id=self.shop["id"], product_id=self.product["id"],
+            external_inventory_id="archived-recovery-inventory",
+        )
+        self.assertTrue(store.get_item(remote)["archive_pending"])
+
+        service.delete_shop(self.shop["id"])
+        self.assertEqual(1, runtime.enqueue_recoveries())
+        job, = service.list_jobs()
+        self.assertEqual("queued", job["status"])
+        task_gateway._execute_operation_handler("sales_sync", job["run_id"])
+        fixture.wait_for_run_released(job["run_id"])
+
+        self.assertEqual([17], self.remote.archive_calls)
+        self.assertTrue(store.get_item(remote)["archived"])
+        self.assertFalse(store.get_item(remote)["archive_pending"])
+        self.assertEqual("success", service.list_jobs()[0]["status"])
 
     def test_shared_worker_runs_listing_and_persists_public_result(self):
         fixture = install_native_settlement_fixture(self)

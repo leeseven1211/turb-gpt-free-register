@@ -282,6 +282,40 @@ class SalesAdaptersTest(unittest.TestCase):
         self.assertEqual(["T-999"], [row["order_ref"] for row in result])
         self.assertEqual(999, transport.calls[0][1]["status"])
 
+    def test_orders_normalizes_empty_amount_and_rejects_invalid_amount(self):
+        def transport_for(amount):
+            return FixtureTransport([
+                {"code": 1, "data": {"list": [{
+                    "trade_no": "T-AMOUNT",
+                    "quantity": 1,
+                    "sendout": 1,
+                    "status": 1,
+                    "total_amount": amount,
+                    "goods": {"goods_key": "g-11"},
+                }], "total": 1}},
+                {"code": 1, "data": {
+                    "trade_no": "T-AMOUNT",
+                    "quantity": 1,
+                    "sendout": 1,
+                    "status": 1,
+                    "total_amount": amount,
+                    "goods": {"goods_key": "g-11"},
+                    "response": {"cards": ["a----b----c"]},
+                }},
+            ])
+
+        with patch.dict(os.environ, {"TEST_LIANDONG_TOKEN": "fixture-token"}):
+            for amount in (None, "", "   "):
+                with self.subTest(amount=repr(amount)):
+                    result = LiandongAdapter(self.shop, transport=transport_for(amount)).orders()
+                    self.assertIsNone(result[0]["amount"])
+
+            for amount in ("invalid", -1, "NaN", "Infinity"):
+                with self.subTest(amount=repr(amount)):
+                    with self.assertRaises(SalesError) as raised:
+                        LiandongAdapter(self.shop, transport=transport_for(amount)).orders()
+                    self.assertEqual("shop_response_invalid", raised.exception.code)
+
     def test_order_invalid_counts_are_classified(self):
         for field in ("quantity", "sendout"):
             with self.subTest(field=field):

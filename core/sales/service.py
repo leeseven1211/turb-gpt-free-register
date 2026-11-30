@@ -32,12 +32,14 @@ def require_executor():
     return current
 
 
-def require_shop(shop_id, *, conn=None):
+def require_shop(shop_id, *, conn=None, allow_archived=False):
     shop = store.get_shop(jobs.positive_id(shop_id), conn=conn)
     if shop is None:
         raise SalesError("sales_shop_not_found", "店铺不存在", 404)
     if shop["owner_id"] != require_executor():
         raise SalesError("shop_executor_mismatch", "当前执行端无权操作此店铺", 403)
+    if shop.get("archived_at") and not allow_archived:
+        raise SalesError("sales_shop_archived", "店铺已归档，不能继续执行此操作", 409)
     return shop
 
 
@@ -45,9 +47,9 @@ def _shop_settings(shop):
     return tuple(shop[key] for key in ("platform", "base_url", "token_env", "owner_id", "external_shop_id"))
 
 
-def _same_shop(shop, *, conn):
+def _same_shop(shop, *, conn, allow_archived=False):
     jobs.lock(conn, f"shop:{shop['id']}")
-    current = require_shop(shop["id"], conn=conn)
+    current = require_shop(shop["id"], conn=conn, allow_archived=allow_archived)
     if _shop_settings(current) != _shop_settings(shop):
         raise SalesError("shop_configuration_changed", "店铺配置已变更，请重新执行操作", 409)
     return current
@@ -135,6 +137,22 @@ def save_shop(data):
                 "id", "name", "platform", "base_url", "token_env", "external_shop_id", "enabled", "owner_id", "sync_interval",
             )
         }, conn=conn)
+
+
+def delete_shop(shop_id):
+    """删除无历史店铺，或归档仍保留销售历史的店铺。"""
+    current_owner = require_executor()
+    operations.init()
+    with records.transaction() as conn:
+        jobs.lock(conn, f"shop:{jobs.positive_id(shop_id)}")
+        shop = require_shop(shop_id, conn=conn, allow_archived=True)
+        if shop["owner_id"] != current_owner:
+            raise SalesError("shop_executor_mismatch", "当前执行端无权操作此店铺", 403)
+        if not shop.get("archived_at") and any(
+            job.get("shop_id") == shop["id"] for job in jobs.active_payloads(conn=conn)
+        ):
+            raise SalesError("shop_delete_busy", "店铺仍有排队或执行中的任务，请在任务结束后删除", 409)
+        return store.delete_shop(shop["id"], conn=conn)
 
 
 def _result(item_id, status="", error=None, **fields):
@@ -481,9 +499,18 @@ def _confirm(item, shop, product, fact, *, archive, conn):
 
 
 def _record_order(item, shop, order, *, conn):
-    return store.patch_item(
-        item["id"], {"order_status": order["status"]}, event="order_status", conn=conn,
-    )
+    if conn is None:
+        with records.transaction() as own:
+            return _record_order(item, shop, order, conn=own)
+    current = store.get_item(item["id"], private=True, conn=conn, for_update=True)
+    if current is None:
+        raise SalesError("item_not_found", "销售条目不存在", 404)
+    changes = {"order_status": order["status"]}
+    if current.get("order_amount") is None and order.get("amount") is not None:
+        changes["order_amount"] = order["amount"]
+    if current.get("paid_at") is None and order.get("paid_at") is not None:
+        changes["paid_at"] = order["paid_at"]
+    return store.patch_item(item["id"], changes, event="order_status", conn=conn)
 
 
 def _record_listing_error(item, shop, product, error):
@@ -619,9 +646,9 @@ def _import_missing(group, shop, product, adapter, results):
 def _archive_item(item, current_owner):
     item_id = item["id"]
     with jobs.transaction() as conn:
-        shop = require_shop(item["shop_id"], conn=conn) if item["shop_id"] else None
+        shop = require_shop(item["shop_id"], conn=conn, allow_archived=True) if item["shop_id"] else None
         if shop:
-            _same_shop(shop, conn=conn)
+            _same_shop(shop, conn=conn, allow_archived=True)
         item = store.get_item(item_id, private=True, conn=conn, for_update=True)
         if item is None or not item["archive_pending"]:
             return None
@@ -648,7 +675,7 @@ def _archive_item(item, current_owner):
         event = "archive_confirmed"
     with jobs.transaction() as conn:
         if shop:
-            _same_shop(shop, conn=conn)
+            _same_shop(shop, conn=conn, allow_archived=True)
         current = store.get_item(item_id, private=True, conn=conn, for_update=True)
         if current is None or (error and not current["archive_pending"]):
             return None

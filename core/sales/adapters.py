@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import inspect
 import json
 import os
@@ -99,6 +100,22 @@ def _order_count(value: Any, field: str) -> int:
     if count < 0:
         raise SalesError("shop_response_invalid", f"订单{field}不能为负数")
     return count
+
+
+def _order_amount(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = value.strip()
+        if not value:
+            return None
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise SalesError("shop_response_invalid", "订单金额格式无效")
+    if not amount.is_finite() or amount < 0:
+        raise SalesError("shop_response_invalid", "订单金额不能为负数或非有限值")
+    return amount
 
 
 class _LiandongTransport:
@@ -392,7 +409,7 @@ class LiandongAdapter:
                     "sendout",
                 ),
                 "cards": cards,
-                "amount": detail.get("total_amount", summary.get("total_amount")),
+                "amount": _order_amount(detail.get("total_amount", summary.get("total_amount"))),
                 "fee": detail.get("fee", summary.get("fee")),
                 "fee_payer": detail.get("fee_payer", summary.get("fee_payer")),
                 "paid_at": _timestamp(detail.get("success_time", summary.get("success_time"))),

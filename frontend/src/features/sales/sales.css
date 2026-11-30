@@ -50,6 +50,15 @@
 .sales-config-list article,.sales-jobs article{display:grid;gap:3px;padding:10px 12px;border:1px solid var(--ui-color-border);border-radius:var(--ui-radius-sm);background:var(--ui-color-surface-subtle)}
 .sales-config-list article strong,.sales-jobs article strong{font-size:13px}
 .sales-config-list article span,.sales-jobs article span,.sales-jobs article small{color:var(--ui-color-text-secondary);font-size:11.5px;overflow-wrap:anywhere}
+.sales-config-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.sales-config-actions .ui-link{min-height:28px}
+.sales-config-list .sales-error,.sales-config-actions .sales-delete-action{color:var(--ui-color-danger)}
+.sales-delete-confirm{display:grid;gap:8px;margin-top:5px;padding:10px;border:1px solid var(--ui-color-border-strong);border-radius:var(--ui-radius-sm);background:var(--ui-color-surface)}
+.sales-delete-confirm p{margin:0;font-size:12px;line-height:1.5;color:var(--ui-color-text-secondary)}
+.sales-delete-confirm p.sales-error{color:var(--ui-color-danger)}
+.sales-sync-error{display:grid;gap:4px;padding:10px 16px;border-bottom:1px solid var(--ui-color-border);background:var(--ui-color-warning-soft);font-size:12px;line-height:1.5}
+.sales-sync-error strong{color:var(--ui-color-danger);font-weight:600}
+.sales-sync-error span{color:var(--ui-color-text-secondary)}
 .sales-form-grid{display:grid;gap:10px;padding:12px;border:1px solid var(--ui-color-border);border-radius:var(--ui-radius-sm);background:var(--ui-color-surface-subtle)}
 .sales-form-grid label{display:grid;gap:4px;color:var(--ui-color-text-secondary);font-size:12px}
 .sales-form-grid .sales-check{display:flex;grid-template-columns:none;align-items:center;gap:7px}

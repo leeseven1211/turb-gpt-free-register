@@ -22,7 +22,10 @@ _RECOVERY_RETRY_SECONDS = 60
 
 def _check_payload_owner(payload):
     if payload.get("shop_id") is not None:
-        service.require_shop(payload["shop_id"])
+        service.require_shop(
+            payload["shop_id"],
+            allow_archived=bool(payload.get("archive_only") and payload.get("action") != "list"),
+        )
     elif not (payload.get("archive_only") and payload.get("owner_id") == service.require_executor()):
         raise SalesError("shop_executor_mismatch", "当前执行端无权操作此销售任务", 403)
 

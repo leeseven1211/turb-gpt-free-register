@@ -10,6 +10,7 @@ list_sources() -> list[dict]
 save_source(data: dict) -> dict
 get_source(source_id: str) -> dict | None
 list_shops() -> list[dict]
+delete_shop(shop_id, *, conn=None) -> dict  # {shop_id, deleted, archived}
 save_shop(data: dict) -> dict
 get_shop(shop_id: int) -> dict | None
 patch_shop(shop_id: int, changes: dict, *, conn=None) -> dict
@@ -36,11 +37,13 @@ list_events(item_id: int) -> list[dict]
 
 来源数据：`id/name/kind/base_url/auth_env/enabled`。内置 `local`，`kind=local`，其他来源 `kind=remote`；`id` 限小写字母、数字、下划线、短横线，长度 1–40。
 
-店铺数据：`id/name/platform/base_url/token_env/external_shop_id/enabled/owner_id/sync_interval/last_synced_at/error_code/error_message`。默认平台 `liandong`、地址 `https://wzyp.cn`、owner `local`、周期 60 秒、初始 disabled。`token_env` 和来源 `auth_env` 为环境变量名称，不是真实值。布尔校验严格。
+店铺数据：`id/name/platform/base_url/token_env/external_shop_id/enabled/owner_id/sync_interval/last_synced_at/error_code/error_message/archived_at`。默认平台 `liandong`、地址 `https://wzyp.cn`、owner `local`、周期 60 秒、初始 disabled。`token_env` 和来源 `auth_env` 为环境变量名称，不是真实值。布尔校验严格。
+
+`DELETE /api/sales/shops/<id>` 返回 `{ok:true, shop_id, deleted, archived}`。无销售条目时删除店铺及商品，有关联条目时写入 `archived_at` 并禁用；默认店铺列表不返回归档项，历史条目继续保留店铺、商品及金额关联。删除与提交任务共用店铺锁，排队、执行和停止中的任务结束前不允许删除。归档店铺不再提交普通同步或上架，既有来源账号归档待办继续恢复。
 
 商品标准结构：`id` 为本地 ID，`shop_id/external_product_id/goods_key/name/status/price`。`replace_products` 更新同步快照，缺失商品标记不可用，不删除已关联销售记录。
 
-条目公开结构：`id/source_id/account_id/email/plan/status/shop_id/product_id/shop_name/product_name/external_inventory_id/order_ref/order_amount/currency/channel/price/sold_at/paid_at/note/listed_at/archived/archive_pending/sync_status/error_code/error_message/created_at/updated_at`。`status` 默认 `for_sale`，`sync_status` 默认 `idle`。
+条目公开结构：`id/source_id/account_id/email/plan/status/shop_id/product_id/shop_name/product_name/external_inventory_id/order_ref/order_amount/currency/channel/price/product_price/sold_at/paid_at/note/listed_at/archived/archive_pending/sync_status/error_code/error_message/created_at/updated_at`。`status` 默认 `for_sale`，`sync_status` 默认 `idle`；`idle` 表示没有待执行上架意图，界面根据 `listed_at` 区分已确认库存和未上架、手工标记。`product_price` 为商品快照价格，不代表订单实付；订单实付读取 `order_amount`，后续订单同步仅补写缺失金额及付款时间，不覆盖既有事实。
 
 条目私有字段：`fingerprint/delivery_ciphertext/listing_binding/archive_owner_id`，仅 `private=True` 返回。公开投影禁止包含这些字段。`listing_binding` 独立保存最初商户 ID、外部商品 ID 和 `goods_key`，不依赖统一任务的历史保留期。
 

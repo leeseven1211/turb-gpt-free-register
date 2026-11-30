@@ -101,7 +101,7 @@ def active_payloads(*, conn):
             SELECT t.data
             FROM {tasks} t JOIN {runs} r ON r.task_id=t.id
             WHERE t.task_type=%s AND t.source_system=%s
-              AND r.status IN ('queued','running','cancelling','settling','waiting')
+              AND r.status IN ('queued','running','cancelling','settling','stopping','waiting')
             """, (TASK_TYPE, SOURCE_SYSTEM))
         return [row["data"] for row in cur.fetchall()]
 

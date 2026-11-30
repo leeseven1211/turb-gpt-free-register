@@ -37,7 +37,7 @@ _ITEM_FIELDS = {
 _PUBLIC_ITEM_FIELDS = (
     "id", "source_id", "account_id", "email", "plan", "status", "shop_id",
     "product_id", "shop_name", "product_name", "external_inventory_id", "order_ref",
-    "order_amount", "currency", "channel", "price", "sold_at", "paid_at", "note",
+    "order_amount", "currency", "channel", "price", "product_price", "sold_at", "paid_at", "note",
     "listed_at", "archived", "archive_pending", "sync_status", "error_code",
     "error_message", "order_status", "created_at", "updated_at",
 )
@@ -92,7 +92,7 @@ def _public_shop(row: dict[str, Any]) -> dict[str, Any]:
     return {key: _json_value(row.get(key)) for key in (
         "id", "name", "platform", "base_url", "token_env", "external_shop_id",
         "enabled", "owner_id", "sync_interval", "last_synced_at", "error_code",
-        "error_message", "created_at", "updated_at",
+        "error_message", "archived_at", "created_at", "updated_at",
     )}
 
 
@@ -147,7 +147,8 @@ def _item_sql(*, private: bool = True) -> str:
             )
         )
     return (
-        f"SELECT {columns}, s.name AS shop_name, p.name AS product_name "
+        f"SELECT {columns}, s.name AS shop_name, p.name AS product_name, "
+        "p.price AS product_price "
         f"FROM {_table('sales_items')} i "
         f"LEFT JOIN {_table('sales_shops')} s ON s.id=i.shop_id "
         f"LEFT JOIN {_table('sales_products')} p ON p.id=i.product_id "
@@ -198,10 +199,15 @@ def init() -> None:
                         last_synced_at TIMESTAMPTZ,
                         error_code TEXT NOT NULL DEFAULT '',
                         error_message TEXT NOT NULL DEFAULT '',
+                        archived_at TIMESTAMPTZ,
                         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
                     )
                 """)
+                cur.execute(
+                    f"ALTER TABLE {_table('sales_shops')} "
+                    "ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ"
+                )
                 cur.execute(f"""
                     CREATE TABLE IF NOT EXISTS {_table('sales_products')} (
                         id BIGSERIAL PRIMARY KEY,
@@ -344,8 +350,40 @@ def get_source(source_id: str, *, conn=None) -> dict | None:
 def list_shops() -> list[dict]:
     init()
     with records.transaction() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {_table('sales_shops')} ORDER BY id")
+        cur.execute(f"SELECT * FROM {_table('sales_shops')} WHERE archived_at IS NULL ORDER BY id")
         return [_public_shop(row) for row in cur.fetchall()]
+
+
+def delete_shop(shop_id: int, *, conn=None) -> dict:
+    """删除没有销售历史的店铺，保留有历史条目的店铺作为归档快照。"""
+    with _tx(conn) as tx, tx.cursor() as cur:
+        cur.execute(
+            f"SELECT archived_at FROM {_table('sales_shops')} WHERE id=%s FOR UPDATE",
+            (shop_id,),
+        )
+        shop = cur.fetchone()
+        if shop is None:
+            raise _error("shop_not_found", f"店铺不存在: {shop_id}", 404)
+        if shop["archived_at"] is not None:
+            return {"shop_id": shop_id, "deleted": False, "archived": True}
+        cur.execute(
+            f"SELECT EXISTS("
+            f"SELECT 1 FROM {_table('sales_items')} WHERE shop_id=%s"
+            f") AS has_history",
+            (shop_id,),
+        )
+        if cur.fetchone()["has_history"]:
+            cur.execute(
+                f"""
+                UPDATE {_table('sales_shops')}
+                SET archived_at=COALESCE(archived_at, now()), enabled=FALSE, updated_at=now()
+                WHERE id=%s
+                """,
+                (shop_id,),
+            )
+            return {"shop_id": shop_id, "deleted": False, "archived": True}
+        cur.execute(f"DELETE FROM {_table('sales_shops')} WHERE id=%s", (shop_id,))
+        return {"shop_id": shop_id, "deleted": True, "archived": False}
 
 
 def save_shop(data: dict, *, conn=None) -> dict:
@@ -879,6 +917,7 @@ def list_listing_pending(*, limit: int = 100, owner_id: str | None = None) -> li
             + f"""
             WHERE i.sync_status='pending'
               AND i.shop_id IS NOT NULL AND i.product_id IS NOT NULL
+              AND s.archived_at IS NULL
               AND NULLIF(i.fingerprint, '') IS NOT NULL
               AND NULLIF(i.delivery_ciphertext, '') IS NOT NULL
               AND i.status <> 'sold'

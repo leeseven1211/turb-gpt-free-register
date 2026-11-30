@@ -19,10 +19,17 @@ const addOpen=ref(false),addSourceId=ref('local'),addAccountIds=ref(''),addBusy=
 const sourceDraft=ref<Partial<SalesSource>>({id:'',name:'',kind:'remote',base_url:'',auth_env:'',enabled:true});
 const shopDraft=ref<Partial<SalesShop>>({name:'',platform:'liandong',base_url:'https://wzyp.cn',token_env:'',enabled:false,owner_id:props.executorId,sync_interval:60});
 const editingShopId=ref<number|null>(null),editingSourceId=ref<string|null>(null);
+const deletingShop=ref<SalesShop|null>(null),deleteBusy=ref(false),deleteError=ref('');
 const dialog=ref<HTMLElement|null>(null),restoreFocus=ref<HTMLElement|null>(null);
 const statusTabs=[['','全部','all'],['for_sale','待售','for_sale'],['listed','已上架','listed'],['sold','已售出','sold']] as const;
 const statusLabel=(value:string)=>({for_sale:'待售',listed:'已上架',sold:'已售出'} as Record<string,string>)[value]||value||'全部';
-const syncLabel=(value:string)=>({idle:'待同步',pending:'排队中',running:'同步中',success:'已同步',failed:'同步失败',paused:'已暂停',unknown:'待确认'} as Record<string,string>)[value]||value||'未知';
+const syncLabel=(item:SalesItem)=>item.sync_status==='idle'?(item.listed_at?'已同步':item.status==='for_sale'?'未上架':'手工标记'):({pending:'等待上架',running:'同步中',success:'已同步',failed:'同步失败',paused:'已暂停',unknown:'待确认'} as Record<string,string>)[item.sync_status]||'待确认';
+const money=(value:number|null|undefined,currency:string)=>value==null?'—':`${value.toFixed(2)} ${currency}`;
+const displayAmount=(item:SalesItem)=>money(item.order_amount??(item.order_ref?null:item.price??(item.status==='sold'?null:item.product_price)),item.currency);
+const amountLabel=(item:SalesItem)=>item.order_amount!=null?'订单实付':item.order_ref?'订单金额待补全':item.price!=null?'标记价格':item.status==='sold'?'售出金额未记录':item.product_price!=null?'商品价 · 尚未售出':'尚未产生订单';
+const syncErrors=computed(()=>shops.value.filter(shop=>shop.error_code&&(list.shopId.value==null||list.shopId.value===shop.id)));
+const syncError=(shop:SalesShop)=>shop.error_code==='shop_auth_invalid'?'商户授权已失效，请更新 Token 后检查连接，再重新同步。':shop.error_message||`同步失败（${shop.error_code}）`;
+const syncTime=(value:string|null)=>value?new Date(value).toLocaleString('zh-CN',{hour12:false}):'尚未成功同步';
 const statusTone=(value:string)=>value==='sold'?'success':value==='listed'?'active':'neutral';
 const fmt=(value:unknown)=>value==null||value===''?'—':String(value);
 const shopName=(id:number|null)=>shops.value.find(shop=>shop.id===id)?.name||'未选店铺';
@@ -39,6 +46,7 @@ async function loadMeta(){
   finally{if(current===metaGeneration)metaLoading.value=false;}
 }
 async function loadProducts(shopId:number|null){products.value=[];listingProductId.value=null;if(shopId==null)return;try{products.value=(await props.api.products(shopId)).products;}catch(cause){report(cause instanceof Error?cause.message:'商品加载失败，请重试。','error');}}
+async function refreshAll(){await Promise.all([loadMeta(),list.refresh()]);}
 function setVisible(value:boolean){visible.value=value;list.setVisible(value);}
 function toggleAll(event:Event){list.togglePage((event.target as HTMLInputElement).checked);}
 function toggle(id:number,event:Event){list.toggle(id,(event.target as HTMLInputElement).checked);}
@@ -85,6 +93,23 @@ async function openEvents(item:SalesItem){
   void focusDialog();
 }
 function editShop(shop:SalesShop){editingShopId.value=shop.id;shopDraft.value={...shop};}
+function resetShopDraft(){editingShopId.value=null;shopDraft.value={name:'',platform:'liandong',base_url:'https://wzyp.cn',token_env:'',enabled:false,owner_id:props.executorId,sync_interval:60};}
+function requestDeleteShop(shop:SalesShop){deletingShop.value=shop;deleteError.value='';}
+async function deleteShop(){
+  const shop=deletingShop.value;
+  if(!shop||deleteBusy.value)return;
+  deleteBusy.value=true;deleteError.value='';
+  try{
+    const result=await props.api.deleteShop(shop.id);
+    if(editingShopId.value===shop.id)resetShopDraft();
+    if(listingShopId.value===shop.id){listingShopId.value=null;products.value=[];listingProductId.value=null;}
+    if(list.shopId.value===shop.id){list.shopId.value=null;list.page.value=1;list.clearSelection();}
+    deletingShop.value=null;
+    report(result.archived?'店铺已移除，销售历史已保留。':'店铺已删除。');
+    await Promise.all([loadMeta(),list.refresh()]);
+  }catch(cause){deleteError.value=cause instanceof Error?cause.message:'店铺删除失败，请重试。';}
+  finally{deleteBusy.value=false;}
+}
 function editSource(source:SalesSource){editingSourceId.value=source.id;sourceDraft.value={...source};}
 async function saveSource(){
   if(!sourceDraft.value.id||!sourceDraft.value.name){report('请填写来源 ID 和名称。','warning');return;}
@@ -99,7 +124,7 @@ async function saveShop(){
   try{await props.api.saveShop(payload);report('店铺已保存。');await loadMeta();editingShopId.value=null;shopDraft.value={name:'',platform:'liandong',base_url:'https://wzyp.cn',token_env:'',enabled:false,owner_id:props.executorId,sync_interval:60};}catch(cause){report(cause instanceof Error?cause.message:'店铺保存失败，请重试。','error');}
 }
 async function focusDialog(){await new Promise(resolve=>requestAnimationFrame(resolve));dialog.value?.querySelector<HTMLElement>('button,input,select')?.focus();}
-function closeDialogs(){listingOpen.value=false;managementOpen.value=false;jobsOpen.value=false;eventsOpen.value=false;addOpen.value=false;jobsGeneration++;eventsGeneration++;restoreFocus.value?.focus?.({preventScroll:true});restoreFocus.value=null;}
+function closeDialogs(){if(deleteBusy.value)return;listingOpen.value=false;managementOpen.value=false;jobsOpen.value=false;eventsOpen.value=false;addOpen.value=false;deletingShop.value=null;deleteError.value='';jobsGeneration++;eventsGeneration++;restoreFocus.value?.focus?.({preventScroll:true});restoreFocus.value=null;}
 function onKeydown(event:KeyboardEvent){if(event.key==='Escape'&&(listingOpen.value||managementOpen.value||jobsOpen.value||eventsOpen.value||addOpen.value)){event.preventDefault();closeDialogs();}}
 const jobActionLabel=(value:string)=>({sync:'同步店铺',list:'上架商品',sales_sync:'销售同步'} as Record<string,string>)[value]||value||'销售任务';
 const jobStatusLabel=(value:string)=>({queued:'排队中',waiting:'等待中',running:'执行中',settling:'收口中',success:'已完成',completed:'已完成',failed:'失败',partial_success:'部分成功',interrupted:'已中断',cancelling:'停止中',cancelled:'已取消',stopped:'已停止',for_sale:'待售',listed:'已上架',sold:'已售出',archived:'已归档'} as Record<string,string>)[value]||value||'待确认';
@@ -149,11 +174,12 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
           <button type="button" class="ui-button" :disabled="!selectedCount" data-bulk-status="listed" @click="list.changeStatus('listed')">标记已上架</button>
           <button type="button" class="ui-button" :disabled="!selectedCount" data-bulk-status="sold" @click="list.changeStatus('sold')">标记已售出</button>
           <button type="button" class="ui-button" :disabled="!selectedCount" data-bulk-status="for_sale" @click="list.changeStatus('for_sale')">撤销售出</button>
-          <button type="button" class="ui-button" :disabled="list.loading.value" @click="list.refresh">刷新</button>
+          <button type="button" class="ui-button" :disabled="list.loading.value" @click="refreshAll">刷新</button>
           <button type="button" class="ui-button" :disabled="list.shopId.value==null" @click="syncShop">立即同步</button>
         </div>
       </div>
       <div v-if="metaError||feedback||batchReceipts.length" class="ui-list-feedback" :class="{'is-error':metaError||feedbackTone==='error'}" role="alert"><p v-if="metaError||feedback">{{metaError||feedback}}</p><ul v-if="batchReceipts.length" class="sales-receipt-list"><li v-for="receipt in batchReceipts" :key="receipt.id">#{{receipt.id}} · {{receipt.status}}<template v-if="receipt.error_code"> · {{receipt.error_code}}</template><template v-if="receipt.message">：{{receipt.message}}</template></li></ul></div>
+      <div v-for="shop in syncErrors" :key="shop.id" class="sales-sync-error" :data-shop-sync-error="shop.id" role="alert"><strong>{{shop.name}}：{{syncError(shop)}}</strong><span>上次成功同步：{{syncTime(shop.last_synced_at)}}；列表保留上次确认的数据。</span></div>
       <div v-if="list.loading.value" class="sales-loading" aria-live="polite">正在加载销售条目…</div>
       <div class="ui-table-scroll">
         <table class="ui-table ui-table--sticky-end sales-table">
@@ -165,8 +191,8 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
               <td><strong>{{item.email}}</strong><small>{{item.source_id}} · 账号 #{{item.account_id}} · {{item.plan||'套餐未记录'}}</small></td>
               <td><span class="ui-badge" :class="`ui-badge--${statusTone(item.status)}`">{{statusLabel(item.status)}}</span><small v-if="item.error_message" class="sales-error">{{item.error_message}}</small></td>
               <td><strong>{{item.shop_name||'未上架'}}</strong><small>{{item.product_name||'尚未选择商品'}}</small></td>
-              <td><strong v-if="item.order_ref">{{item.order_ref}}</strong><strong v-else>{{item.price==null?'—':`${item.price} ${item.currency}`}}</strong><small v-if="item.order_amount!=null">{{item.order_amount}} {{item.currency}}</small></td>
-              <td><span class="ui-badge" :class="item.sync_status==='failed'?'ui-badge--danger':item.sync_status==='running'?'ui-badge--active':''">{{syncLabel(item.sync_status)}}</span><small v-if="item.archive_pending" class="sales-warning">归档待办</small><small v-if="item.archived" class="sales-muted">来源已归档</small></td>
+              <td><strong>{{displayAmount(item)}}</strong><small>{{amountLabel(item)}}</small><small v-if="item.order_ref">{{item.order_ref}}</small></td>
+              <td><span class="ui-badge" :class="item.sync_status==='failed'?'ui-badge--danger':item.sync_status==='running'?'ui-badge--active':''">{{syncLabel(item)}}</span><small v-if="item.archive_pending" class="sales-warning">归档待办</small><small v-if="item.archived" class="sales-muted">来源已归档</small></td>
               <td><button type="button" class="ui-link" @click="openEvents(item)">历史</button></td>
             </tr>
           </tbody>
@@ -187,7 +213,7 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
 <template v-if="managementTab==='shops'">
 <div class="sales-config-list">
 <article v-for="shop in shops" :key="shop.id">
-<strong>{{shop.name}}</strong><span>{{shop.platform}} · {{shop.enabled?'已启用':'未启用'}} · {{shop.token_env||'未配置环境变量'}} · Token {{shop.token_configured?'已配置':'缺失'}}</span><button type="button" class="ui-link" @click="editShop(shop)">编辑</button><button type="button" class="ui-link" @click="checkShop(shop.id)">检查连接</button></article><p v-if="!shops.length" class="sales-empty">还没有店铺配置。</p></div><div class="sales-form-grid"><label>店铺名称<input v-model="shopDraft.name"></label><label>Token 环境变量<input v-model="shopDraft.token_env" placeholder="LIANDONG_TOKEN"></label><label>基础地址<input v-model="shopDraft.base_url"></label><label>执行端<input v-model="shopDraft.owner_id"></label><label>同步周期（秒）<input v-model.number="shopDraft.sync_interval" type="number" min="1" step="1"></label><label class="sales-check"><input v-model="shopDraft.enabled" type="checkbox">启用店铺</label><button type="button" class="ui-button ui-button--primary" @click="saveShop">{{editingShopId?'保存修改':'保存店铺'}}</button><button v-if="editingShopId" type="button" class="ui-link" @click="editingShopId=null;shopDraft={name:'',platform:'liandong',base_url:'https://wzyp.cn',token_env:'',enabled:false,owner_id:props.executorId,sync_interval:60}">新建店铺</button></div></template><template v-else><div class="sales-config-list">
+<strong>{{shop.name}}</strong><span>{{shop.platform}} · {{shop.enabled?'已启用':'未启用'}} · {{shop.token_env||'未配置环境变量'}} · Token {{shop.token_configured?'已配置':'缺失'}}</span><span v-if="shop.error_code" class="sales-error">{{syncError(shop)}}</span><span>上次成功同步：{{syncTime(shop.last_synced_at)}}</span><div class="sales-config-actions"><button type="button" class="ui-link" :disabled="deleteBusy" @click="editShop(shop)">编辑</button><button type="button" class="ui-link" :disabled="deleteBusy" @click="checkShop(shop.id)">检查连接</button><button type="button" class="ui-link sales-delete-action" :data-delete-shop="shop.id" :disabled="deleteBusy" @click="requestDeleteShop(shop)">删除</button></div><div v-if="deletingShop?.id===shop.id" class="sales-delete-confirm" role="alertdialog" :aria-labelledby="`deleteShopTitle-${shop.id}`"><strong :id="`deleteShopTitle-${shop.id}`">删除店铺“{{shop.name}}”？</strong><p>空店铺将直接删除；已有销售记录的店铺会移出列表并停止同步，历史记录继续保留。店铺平台上的商品和库存不会被删除。</p><p v-if="deleteError" class="sales-error" role="alert">{{deleteError}}</p><div class="sales-config-actions"><button type="button" class="ui-button" data-cancel-delete-shop :disabled="deleteBusy" @click="deletingShop=null;deleteError=''">取消</button><button type="button" class="ui-button sales-delete-action" data-confirm-delete-shop :disabled="deleteBusy" @click="deleteShop">{{deleteBusy?'删除中…':'确认删除'}}</button></div></div></article><p v-if="!shops.length" class="sales-empty">还没有店铺配置。</p></div><div class="sales-form-grid"><label>店铺名称<input v-model="shopDraft.name"></label><label>Token 环境变量<input v-model="shopDraft.token_env" placeholder="LIANDONG_TOKEN"></label><label>基础地址<input v-model="shopDraft.base_url"></label><label>执行端<input v-model="shopDraft.owner_id"></label><label>同步周期（秒）<input v-model.number="shopDraft.sync_interval" type="number" min="1" step="1"></label><label class="sales-check"><input v-model="shopDraft.enabled" type="checkbox">启用店铺</label><button type="button" class="ui-button ui-button--primary" :disabled="deleteBusy" @click="saveShop">{{editingShopId?'保存修改':'保存店铺'}}</button><button v-if="editingShopId" type="button" class="ui-link" @click="resetShopDraft">新建店铺</button></div></template><template v-else><div class="sales-config-list">
 <article v-for="source in sources" :key="source.id">
 <strong>{{source.name}}</strong><span>{{source.id}} · {{source.kind==='remote'?'远端':'本地'}} · {{source.enabled?'已启用':'未启用'}} · Auth {{source.auth_configured?'已配置':'缺失'}}</span><button type="button" class="ui-link" @click="editSource(source)">编辑</button></article></div><div class="sales-form-grid"><label>来源 ID<input v-model="sourceDraft.id" placeholder="oracle" :disabled="!!editingSourceId"></label><label>来源名称<input v-model="sourceDraft.name"></label><label>基础地址<input v-model="sourceDraft.base_url"></label><label>Auth 环境变量<input v-model="sourceDraft.auth_env" placeholder="ORACLE_SALES_AUTH"></label><label>来源类型<select v-model="sourceDraft.kind"><option value="local">本地</option><option value="remote">远端</option></select></label><label class="sales-check"><input v-model="sourceDraft.enabled" type="checkbox">启用来源</label><button type="button" class="ui-button ui-button--primary" @click="saveSource">{{editingSourceId?'保存修改':'保存来源'}}</button><button v-if="editingSourceId" type="button" class="ui-link" @click="editingSourceId=null;sourceDraft={id:'',name:'',kind:'remote',base_url:'',auth_env:'',enabled:true}">新建来源</button></div></template></div></section>
 
