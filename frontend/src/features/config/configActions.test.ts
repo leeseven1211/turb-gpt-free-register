@@ -257,3 +257,37 @@ describe('Sub2API monitor group compatibility', () => {
     expect(actions.sub2apiGroups.value).toEqual([]);
   });
 });
+
+describe('toast notifications for config actions', () => {
+  it('emits toast on manual tool actions and suppresses toast during background polling', async () => {
+    vi.useFakeTimers();
+    const notify = vi.fn();
+    const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>(async path => {
+      if (path === '/api/maintenance/sentinel') return {ok: true, running: true};
+      if (path === '/api/roxy/workspaces') return {ok: true, items: [{id: '19', projectId: '23', label: '团队'}]};
+      if (path === '/api/sub2api/groups') return {ok: true, groups: [{id: 16, name: 'Plus'}]};
+      return {ok: true};
+    });
+    const {actions, dirty} = setup(request, {notify});
+    actions.setVisible('sentinel', true);
+    await flush();
+    await vi.advanceTimersByTimeAsync(1500);
+    await flush();
+    expect(notify).not.toHaveBeenCalled();
+
+    await actions.refreshSentinel();
+    expect(notify).toHaveBeenCalledWith('正在检查 Sentinel 更新…', {tone: 'info'});
+
+    await actions.loadRoxyWorkspaces();
+    expect(notify).toHaveBeenLastCalledWith('已获取 1 个团队/项目', {tone: 'success'});
+    await actions.saveRoxySelection('19', '23');
+    expect(notify).toHaveBeenLastCalledWith('Roxy 团队/项目已保存。', {tone: 'success'});
+
+    await actions.querySub2ApiGroups();
+    expect(notify).toHaveBeenLastCalledWith('已查询 1 个分组', {tone: 'success'});
+
+    dirty.EXTRACT_LINK_HUANGUANG_CDK = 'unsaved';
+    await actions.queryHuanguangQuota('extraction');
+    expect(notify).toHaveBeenLastCalledWith('请先保存此 CDK 或服务地址的更改，再查询剩余次数', {tone: 'warning'});
+  });
+});

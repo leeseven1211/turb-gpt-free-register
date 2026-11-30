@@ -45,15 +45,6 @@ const state = computed(() => (action.value ? props.actions.states[action.value.n
     >
       {{ state.loading || state.posting ? '正在查询…' : action.label }}
     </button>
-    <p
-      v-if="state.error || state.text"
-      class="config-setting-short-help-v2"
-      :class="{'config-action-error': state.error}"
-      role="status"
-      aria-live="polite"
-    >
-      {{ state.error || state.text }}
-    </p>
   </div>
 </template>
 
@@ -64,24 +55,6 @@ const state = computed(() => (action.value ? props.actions.states[action.value.n
   align-items: center;
   gap: 8px;
   margin-top: 8px;
-}
-
-.config-field-actions p {
-  margin: 0;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: var(--config-subtle, #f8f9fc);
-  border: 1px solid var(--config-border, #e5e8ef);
-  font-size: 12px;
-  line-height: 1.4;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.config-action-error {
-  color: var(--config-danger, #b42318) !important;
-  background: var(--config-danger-soft, #fef3f2) !important;
-  border-color: var(--config-danger-border, #fecdca) !important;
 }
 
 button {

@@ -24,7 +24,7 @@ window.CodexCredentials = (() => {
       }
       const module = await import(root.dataset.moduleUrl);
       instance = module.mountCodexCredentials(root, {
-        notify: message => showToast(message),
+        notify: (message, options) => showToast(message, options),
         confirm: message => confirm(message),
         operationWorkers: () => getAccountOperationWorkers(),
         openTasks: type => window.TaskCenter.open({filters: type ? {target: '', type} : {}}),

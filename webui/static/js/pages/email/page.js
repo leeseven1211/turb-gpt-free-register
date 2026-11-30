@@ -25,7 +25,7 @@ window.EmailPage = (() => {
           const style = document.createElement('link');style.id = 'task-center-style';style.rel = 'stylesheet';style.href = root.dataset.styleUrl;document.head.append(style);
         }
         const module = await import(root.dataset.moduleUrl);
-        instance = module.mountEmail(root, {visible:false, view, notify:message => showToast(message), confirm:message => window.confirm(message), clipboard:async text => {if (!await copyText(text,false)) throw new Error('复制失败');}, onNavigate:value => setModuleView('outlook',value), onInventoryChanged:inventoryChanged});
+        instance = module.mountEmail(root, {visible:false, view, notify:(message, options) => showToast(message, options), confirm:message => window.confirm(message), clipboard:async text => {if (!await copyText(text,false)) throw new Error('复制失败');}, onNavigate:value => setModuleView('outlook',value), onInventoryChanged:inventoryChanged});
         deliveredVisible = false;sync();return instance;
       })().catch(error => {
         loading = null;

@@ -151,12 +151,7 @@
     #qrPanel img { display:block; max-width:min(360px, calc(100vw - 96px)); max-height:420px; margin:12px auto; border:1px solid var(--line); border-radius:10px; background:#fff; }
     #qrPanel .qr-link { display:block; word-break:break-all; white-space:normal; font-size:12px; color:var(--muted); margin-top:8px; }
     .hidden { display: none !important; }
-    #toast {
-      position: fixed; right: 18px; bottom: 18px; padding: 10px 14px; border-radius: 8px;
-      background: #101827; color: #fff; box-shadow: 0 14px 30px rgba(15,23,42,.24);
-      opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .18s ease, transform .18s ease;
-    }
-    #toast.show { opacity: 1; transform: translateY(0); }
+    /* 全局右上角通知容器的完整样式定义在 shared/ui-foundation.css */
     /* 分页条 */
     .pager-bar {
       display: flex; align-items: center; gap: 8px; padding: 10px 16px;
@@ -1483,7 +1478,6 @@
     #accountsToolbarV2 .acc-v2-btn-group, .codex-filter-v2 .acc-v2-btn-group {
       border-radius: 9px; border-color: #e8eaf0; background: #f8f9fb;
     }
-    #toast { z-index: 5000; border: 1px solid rgba(255,255,255,.12); border-radius: 10px; background: #171927; }
 
     /* ---- 平台总览 ---- */
     .overview-hero {

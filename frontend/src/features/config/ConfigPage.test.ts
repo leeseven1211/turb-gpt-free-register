@@ -5,11 +5,11 @@ import ConfigPage from './ConfigPage.vue';
 import ConfigField from './ConfigField.vue';
 import {createConfigDraft} from './useConfigDraft';
 import {createConfigActions} from './configActions';
-import type {ConfigField as Field,ConfigValue} from './contracts';
+import type {ConfigApi,ConfigField as Field,ConfigValue} from './contracts';
 const field=(key:string,group:string,value:ConfigValue='',extra:Partial<Field>={}):Field=>({key,group,value,label:key,type:'str',...extra});
 const disposers:(()=>void)[]=[];
 afterEach(()=>{disposers.splice(0).forEach(dispose=>dispose());localStorage.clear();});
-function setup(fields:Field[]){const api={getSchema:vi.fn(async()=>fields),save:vi.fn(async(updates)=>({ok:true,updated:Object.keys(updates),reloaded:true})),invalidate:vi.fn()};const owner=createConfigDraft({api,initialFields:fields});const request=vi.fn(async()=>({items:[{type:'plus',label:'Plus'}]}));const actions=createConfigActions(owner,{request});const wrapper=mount(ConfigPage,{props:{owner,actions},attachTo:document.body});disposers.push(()=>{wrapper.unmount();actions.dispose();owner.dispose();});return {owner,api,actions,request,wrapper};}
+function setup(fields:Field[],notify=vi.fn()){const api:ConfigApi={getSchema:vi.fn(async()=>fields),save:vi.fn(async(updates)=>({ok:true,updated:Object.keys(updates),reloaded:true})),invalidate:vi.fn()};const owner=createConfigDraft({api,initialFields:fields,notify});const request=vi.fn(async()=>({items:[{type:'plus',label:'Plus'}]}));const actions=createConfigActions(owner,{request,notify});const wrapper=mount(ConfigPage,{props:{owner,actions,notify},attachTo:document.body});disposers.push(()=>{wrapper.unmount();actions.dispose();owner.dispose();});return {owner,api,actions,request,notify,wrapper};}
 async function search(wrapper:ReturnType<typeof mount>,value:string){await wrapper.get('#config-vue-search').setValue(value);await nextTick();}
 describe('configuration renderer with one draft owner',()=>{
  it('keeps cross-menu drafts and submits one full save without menu HTTP',async()=>{const {owner,api,wrapper}=setup([field('REGISTER_NAME','注册主链路','old'),field('C2A_API_BASE','C2A','old')]);await flushPromises();await wrapper.get('[data-key="REGISTER_NAME"]').setValue('new');await wrapper.get('[data-config-nav="服务集成"]').trigger('click');await wrapper.get('[data-key="C2A_API_BASE"]').setValue('new-base');expect(owner.dirtyCount.value).toBe(2);expect(api.getSchema).toHaveBeenCalledTimes(0);await wrapper.get('.config-vue-savebar .primary').trigger('click');await flushPromises();expect(api.save).toHaveBeenCalledWith({REGISTER_NAME:'new',C2A_API_BASE:'new-base'});});
@@ -53,7 +53,7 @@ it('compacts structured option help into a key summary without a details toggle'
 });
 
 it('keeps C2A monitor settings in scheduled tasks and submits a check from the connection page', async () => {
- const {wrapper,request}=setup([
+ const {wrapper,request,notify}=setup([
   field('C2A_API_BASE','C2A','saved-base'),
   field('C2A_MONITOR_ENABLED','C2A',false,{type:'bool'}),
   field('C2A_MONITOR_INTERVAL_SECONDS','C2A',300,{type:'int'}),
@@ -68,6 +68,7 @@ it('keeps C2A monitor settings in scheduled tasks and submits a check from the c
  await wrapper.get('[data-config-nav="服务集成"]').trigger('click');
  await wrapper.get('[data-config-domain-v2="C2A"]').trigger('click');
  const tool=wrapper.get('[data-config-tool="c2a"]');
+ expect(tool.find('.config-action-status').exists()).toBe(false);
  await wrapper.get('[data-key="C2A_API_BASE"]').setValue('draft-base');
  request.mockResolvedValueOnce({ok:true,monitor:{
   enabled:false,interval_seconds:300,max_per_cycle:500,state_available:true,
@@ -76,13 +77,39 @@ it('keeps C2A monitor settings in scheduled tasks and submits a check from the c
  await tool.findAll('button').find(button=>button.text()==='查看状态')!.trigger('click');
  await flushPromises();
  expect(request).toHaveBeenLastCalledWith('/api/c2a/automation',expect.objectContaining({method:'GET'}));
- expect(tool.get('[role="status"]').text()).toContain('已关闭');
- expect(tool.get('[role="status"]').text()).toContain('刷新冷却 1，刷新失败已跳过 2');
+ expect(notify).toHaveBeenLastCalledWith(expect.stringContaining('刷新冷却 1，刷新失败已跳过 2'), {tone: 'info'});
  request.mockResolvedValueOnce({ok:true,accepted:true,task_id:'101',run_id:'202'} as never);
  await tool.get('[data-config-action="check-c2a"]').trigger('click');
  await flushPromises();
  expect(request).toHaveBeenLastCalledWith('/api/c2a/automation/check',expect.objectContaining({method:'POST',body:'{}'}));
- expect(tool.get('[role="status"]').text()).toContain('任务 #101');
+ expect(notify).toHaveBeenLastCalledWith(expect.stringContaining('任务 #101'), {tone: 'success'});
+});
+
+it('hides savebar after save, notifies on save outcomes, and keeps type-B inline errors', async () => {
+ const {owner,api,notify,wrapper}=setup([field('REGISTER_NAME','注册主链路','old')]);
+ await flushPromises();
+ expect(wrapper.find('.config-vue-savebar').exists()).toBe(false);
+ await wrapper.get('[data-key="REGISTER_NAME"]').setValue('new');
+ expect(wrapper.find('.config-vue-savebar').exists()).toBe(true);
+ vi.mocked(api.save).mockResolvedValueOnce({ok:true,updated:['REGISTER_NAME'],persisted_db_revision:11,worker_application:{state:'applied'}});
+ await wrapper.get('.config-vue-savebar .primary').trigger('click');
+ await flushPromises();
+ expect(wrapper.find('.config-vue-savebar').exists()).toBe(false);
+ expect(notify).toHaveBeenLastCalledWith('配置已保存 · 数据库保存版本 11 · Worker 已应用', {tone: 'success'});
+
+ await wrapper.get('[data-key="REGISTER_NAME"]').setValue('broken');
+ vi.mocked(api.save).mockRejectedValueOnce(new Error('network error'));
+ await wrapper.get('.config-vue-savebar .primary').trigger('click');
+ await flushPromises();
+ expect(wrapper.find('.config-vue-banner.config-vue-error').exists()).toBe(false);
+ expect(notify).toHaveBeenLastCalledWith('配置保存失败，草稿已保留', {tone: 'error'});
+ expect(wrapper.find('.config-vue-savebar').exists()).toBe(true);
+ expect(wrapper.get('.config-vue-savebar').text()).not.toContain('保存失败，请重试');
+
+ vi.mocked(api.getSchema).mockRejectedValueOnce(new Error('read failed'));
+ await owner.refresh({force:true}).catch(()=>{});
+ await nextTick();
+ expect(wrapper.get('.config-vue-banner.config-vue-error').text()).toContain('重新读取配置');
 });
 
 it('preserves monitor group ID input, saved group query, multi selection and blank all-groups scope',async()=>{

@@ -3,7 +3,7 @@ window.DashboardPage = window.createPageBridge({
   rootId:'dashboard-page-root', tabId:'tab-overview', mount:'mountDashboard',
   notify: message => showToast(`总览加载失败：${message}`),
   dependencies: () => ({
-    notify: message => showToast(message), onNavigate: tab => activateTab(tab),
+    notify: (message, options) => showToast(message, options), onNavigate: tab => activateTab(tab),
     onConfig: group => openConfigGroup(group), onReady: () => markViewReady('overview'),
     // 总览可加入全局正在读取的请求，轮询时仍按原频率重新取数。
     pendingCapabilities: () => API_INFLIGHT.get('/api/capabilities'),

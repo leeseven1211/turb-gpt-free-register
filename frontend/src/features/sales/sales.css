@@ -13,6 +13,8 @@
 .sales-toolbar .ui-list-toolbar__main{gap:8px;flex-wrap:wrap}
 .sales-search,.sales-toolbar select,.sales-dialog select,.sales-dialog input{box-sizing:border-box;height:34px;min-height:34px;padding:5px 9px;border:1px solid var(--ui-color-border-strong);border-radius:var(--ui-radius-sm,6px);background:var(--ui-color-surface);color:var(--ui-color-text);font:inherit;font-size:12px}
 .sales-search{width:min(280px,100%)}
+.sales-meta-error{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sales-receipt-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .sales-receipt-list{margin:6px 0 0;padding-left:18px;line-height:1.55}
 .sales-receipt-list li{overflow-wrap:anywhere}
 .sales-toolbar select{min-width:118px}

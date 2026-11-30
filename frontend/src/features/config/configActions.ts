@@ -1,6 +1,7 @@
 import {computed, reactive, watch, type ComputedRef} from 'vue';
 import {request as apiRequest} from '../../api/client';
 import {optionalTaskId, parseTaskJson, taskId, type TaskId} from '../../api/taskIds';
+import {notifyToast, type NotifyFn, type ToastTone} from '../../shared/toast';
 import type {ConfigDraftOwner, ConfigOption, ConfigSaveOutcome} from './contracts';
 
 export type ConfigActionName = 'extractTypes' | 'roxy' | 'proxy' | 'butler' | 'huanguangExtraction'
@@ -20,6 +21,7 @@ export interface RoxyWorkspace {id: string; projectId: string; label: string}
 export interface ConfigActionDependencies {
   request?: (path: string, options?: RequestInit) => Promise<unknown>;
   onNavigateTasks?: (target: {registration?: boolean; types?: string[]}) => void;
+  notify?: NotifyFn;
 }
 export interface ConfigActions {
   states: Record<ConfigActionName, ConfigActionState>;
@@ -35,14 +37,14 @@ export interface ConfigActions {
   queryHuanguangQuota(kind: 'extraction' | 'payment'): Promise<void>;
   queryHuanguangXxsyun(): Promise<void>;
   queryXxsyunBalance(): Promise<void>;
-  refreshSentinel(): Promise<void>;
+  refreshSentinel(options?: {silent?: boolean}): Promise<void>;
   checkSentinel(): Promise<void>;
   refreshSub2Api(): Promise<void>;
   checkSub2Api(): Promise<void>;
   refreshC2a(): Promise<void>;
   checkC2a(): Promise<void>;
-  refreshConcurrency(options?: {details?: boolean}): Promise<void>;
-  loadConcurrencyPreview(): Promise<void>;
+  refreshConcurrency(options?: {details?: boolean; silent?: boolean}): Promise<void>;
+  loadConcurrencyPreview(options?: {silent?: boolean}): Promise<void>;
   applyConcurrencyPreview(): string[];
   locateConcurrencyTasks(key: string): void;
   setVisible(action: PollingAction, visible: boolean): void;
@@ -135,15 +137,19 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     if (raw.run_id != null) receipt.run_id = optionalTaskId(raw.run_id);
     return receipt;
   }
+  function emitToast(message: string, tone?: ToastTone) {
+    if (disposed || !message) return;
+    notifyToast(message, tone ? {tone} : undefined, dependencies.notify);
+  }
   function schedule(name: PollingAction) {
     clearTimer(name);
     if (disposed || !foreground || !pageActive || !visible[name] || states[name].loading || states[name].posting) return;
     if (name === 'sentinel' && (!states.sentinel.snapshot?.running || states.sentinel.error)) return;
-    timers.set(name, setTimeout(() => {timers.delete(name); void (name === 'sentinel' ? refreshSentinel() : refreshConcurrency());}, name === 'sentinel' ? 1500 : 3000));
+    timers.set(name, setTimeout(() => {timers.delete(name); void (name === 'sentinel' ? refreshSentinel({silent: true}) : refreshConcurrency({silent: true}));}, name === 'sentinel' ? 1500 : 3000));
   }
   interface RunOptions {
-    posting?: boolean; label?: string; error?: (error: unknown) => string;
-    apply: (response: Record<string, unknown>, receipt: ConfigActionReceipt | null) => void;
+    posting?: boolean; label?: string; silent?: boolean; error?: (error: unknown) => string;
+    apply: (response: Record<string, unknown>, receipt: ConfigActionReceipt | null) => ToastTone | void;
   }
   function run(name: ConfigActionName, path: string, options: RequestInit, behavior: RunOptions): Promise<void> {
     if (disposed) return Promise.resolve();
@@ -170,11 +176,16 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
         const receipt = behavior.label ? publishReceipt(response) : null;
         if (!current()) return;
         states[name].receipt = receipt;
-        behavior.apply(response, receipt);
+        const tone = behavior.apply(response, receipt);
+        if (!behavior.silent && current()) {
+          if (states[name].error) emitToast(states[name].error, 'error');
+          else if (states[name].text) emitToast(states[name].text, tone || 'success');
+        }
       } catch (error) {
         if (!current()) return;
         states[name].error = behavior.error?.(error) || '请求未完成，请稍后重试。';
         states[name].text = states[name].error;
+        if (!behavior.silent) emitToast(states[name].error, 'error');
       } finally {
         if (tracksSubmission) submissions.delete(name);
         if (inflight.get(name)?.generation === generation) inflight.delete(name);
@@ -189,10 +200,12 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     return promise;
   }
   function refuse(name: ConfigActionName, message: string): Promise<void> {
-    states[name].text = message; states[name].error = ''; return Promise.resolve();
+    states[name].text = message; states[name].error = '';
+    emitToast(message, 'warning');
+    return Promise.resolve();
   }
   function loadExtractTypes() {
-    return run('extractTypes', '/api/extract-link/types', {method: 'GET'}, {apply: response => {
+    return run('extractTypes', '/api/extract-link/types', {method: 'GET'}, {silent: true, apply: response => {
       const seen = new Set<string>(); const options: ConfigOption[] = [];
       for (const raw of list(response.items)) {
         const item = record(raw), type = text(item.type).trim().toLowerCase();
@@ -210,6 +223,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       }).filter(item => item.id);
       if (!items.length) invalid();
       states.roxy.snapshot = {items}; states.roxy.text = `已获取 ${items.length} 个团队/项目`;
+      return 'success';
     }, error: () => '获取团队/项目失败，请检查已保存的 Roxy 连接配置后重试。'});
   }
   async function saveRoxySelection(workspaceId: string, projectId: string) {
@@ -218,9 +232,16 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     try {
       const outcome = await owner.saveSubset({ROXY_WORKSPACE_ID: workspaceId, ROXY_PROJECT_ID: projectId});
       if (disposed) return outcome;
-      states.roxy.text = outcome.status === 'saved' ? 'Roxy 团队/项目已保存。' : outcome.status === 'busy' ? '配置正在保存，请稍后重试。' : '保存未完成，请检查配置反馈。';
+      const message = outcome.status === 'saved' ? 'Roxy 团队/项目已保存。' : outcome.status === 'busy' ? '配置正在保存，请稍后重试。' : '保存未完成，请检查配置反馈。';
+      states.roxy.text = message;
+      emitToast(message, outcome.status === 'saved' ? 'success' : outcome.status === 'busy' ? 'warning' : 'error');
       return outcome;
-    } catch {if (!disposed) states.roxy.error = '保存未完成，请稍后重试。';}
+    } catch {
+      if (!disposed) {
+        states.roxy.error = '保存未完成，请稍后重试。';
+        emitToast(states.roxy.error, 'error');
+      }
+    }
     finally {if (!disposed) states.roxy.posting = false;}
   }
   function testProxy() {
@@ -229,11 +250,12 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     if (!prefix) return refuse('proxy', '请选择支持提取测试的代理供应商。');
     return run('proxy', '/api/proxy-provider/test', post({provider, api_url: value(`${prefix}API_URL`), region: value('PROXY_POOL_DEFAULT_COUNTRY', 'JP'), protocol: value(`${prefix}PROTOCOL`, 'http'), session_minutes: value(`${prefix}SESSION_MINUTES`, 30), ...(provider === '1024proxy' ? {validate: value('PROXY_1024_VALIDATE', true)} : {})}), {
       posting: true, label: '代理提取测试', apply: (response, receipt) => {
-        if (receipt) {states.proxy.text = `测试已入队 · 任务 #${receipt.task_id}`; return;}
+        if (receipt) {states.proxy.text = `测试已入队 · 任务 #${receipt.task_id}`; return 'success';}
         const lease = record(response.lease);
         const endpoint = text(lease.endpoint, '—').replace(/\/\/[^/]*@/, '//').replace(/^[^/]*@/, '');
         states.proxy.snapshot = {provider: text(lease.provider, provider), endpoint, exit_ip: text(lease.exit_ip, '—'), region: text(lease.region, '—'), expires_at: text(lease.expires_at, '—')};
         states.proxy.text = `测试成功 · ${text(lease.provider, provider)} · ${endpoint} · 出口 ${text(lease.exit_ip, '—')} · ${text(lease.region, '—')} · 有效至 ${text(lease.expires_at, '—')}`;
+        return 'success';
       }, error: () => '代理提取测试失败，请检查供应商配置后重试。'});
   }
   function testButler() {
@@ -242,6 +264,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       states.butler.snapshot = {name: text(response.name, 'Email Butler'), consumer: text(response.consumer), service: text(response.service), missing_permissions: missing};
       const policy = [text(response.consumer), text(response.service)].filter(Boolean).join(' / ') || '未绑定策略';
       states.butler.text = missing.length ? `连接成功，权限尚未齐全：${missing.join('、')}。请在 Butler 为原客户端补充权限。` : `连接成功：${text(response.name, 'Email Butler')} · ${policy}`;
+      return missing.length ? 'warning' : 'success';
     }, error: () => 'Email Butler 连接失败，请检查地址和客户端权限后重试。'});
   }
   function queryHuanguangQuota(kind: 'extraction' | 'payment') {
@@ -253,6 +276,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       if (typeof quota.required !== 'boolean' || !(quota.remaining === null || count(quota.remaining)) || !(quota.reserved === null || count(quota.reserved)) || !(quota.active === null || typeof quota.active === 'boolean')) invalid();
       states[name].snapshot = {required: quota.required, remaining: quota.remaining, reserved: quota.reserved, active: quota.active};
       states[name].text = quota.required ? `剩余 ${quota.remaining ?? '未知'} 次 · 占用 ${quota.reserved ?? '未知'} · ${quota.active === false ? '已停用' : quota.active === true ? '已启用' : '可用状态未知'}` : '平台免计次';
+      return quota.active === false ? 'warning' : 'success';
     }, error: error => quotaError(error, false, kind === 'extraction' ? '幻光提链 CDK' : '幻光支付扫码 CDK')});
   }
   function queryHuanguangXxsyun() {
@@ -261,6 +285,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       if (!count(response.remainingUses) || !(response.totalUses == null || count(response.totalUses)) || !(response.reservedUses == null || count(response.reservedUses))) invalid();
       states.huanguangXxsyun.snapshot = {remainingUses: response.remainingUses, totalUses: response.totalUses ?? null, reservedUses: response.reservedUses ?? null};
       states.huanguangXxsyun.text = `剩余 ${response.remainingUses} 次 · 总次数 ${response.totalUses ?? '未知'} · 占用 ${response.reservedUses ?? '未知'}`;
+      return 'success';
     }, error: error => quotaError(error)});
   }
   function queryXxsyunBalance() {
@@ -271,34 +296,39 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       states.xxsyunBalance.snapshot = Object.fromEntries(keys.map(key => [key, balance[key] ?? null]));
       const points = (item: unknown) => item == null ? '未知' : `${item} 积分`;
       states.xxsyunBalance.text = `可用 ${points(balance.available_points)} · 预占 ${points(balance.pending_points)} · 已用 ${points(balance.used_points)} · 每单 ${points(balance.cost_points)}`;
+      return 'success';
     }, error: error => quotaError(error, true)});
   }
-  function sentinel(check: boolean) {
+  function sentinel(check: boolean, silent = false) {
     if (check && states.sentinel.snapshot?.running) return Promise.resolve();
-    return run('sentinel', check ? '/api/maintenance/sentinel/check' : '/api/maintenance/sentinel', check ? post({}) : {method: 'GET'}, {posting: check, label: check ? 'Sentinel 检查' : undefined, apply: (response, receipt) => {
+    return run('sentinel', check ? '/api/maintenance/sentinel/check' : '/api/maintenance/sentinel', check ? post({}) : {method: 'GET'}, {posting: check, label: check ? 'Sentinel 检查' : undefined, silent, apply: (response, receipt) => {
       const previous = states.sentinel.snapshot;
       states.sentinel.snapshot = {...response, candidate: response.candidate || previous?.candidate || null, comparison: !response.candidate && previous?.candidate ? previous.comparison : response.comparison};
       states.sentinel.text = receipt ? `检查已入队 · 任务 #${receipt.task_id}` : response.running ? '正在检查 Sentinel 更新…' : '已读取 Sentinel 检查状态。';
       if (!response.running && (['failed', 'corrupt'].includes(text(response.last_status)) || response.error_code)) {
         states.sentinel.error = response.last_status === 'corrupt' ? '候选资源不可用，请重试。' : '检查失败，请重试。';
+        return 'error';
       }
+      return receipt ? 'success' : response.running ? 'info' : 'success';
     }, error: () => check ? '检查请求未完成，请重试。' : '状态读取失败，请重试。'});
   }
-  function refreshSentinel() {return sentinel(false);}
-  function checkSentinel() {return sentinel(true);}
+  function refreshSentinel(options: {silent?: boolean} = {}) {return sentinel(false, Boolean(options.silent));}
+  function checkSentinel() {return sentinel(true, false);}
   function sub2api(check: boolean) {
     return run('sub2api', check ? '/api/sub2api/automation/check' : '/api/sub2api/automation', check ? post({}) : {method: 'GET'}, {posting: check, label: check ? 'Sub2API 异常扫描' : undefined, apply: (response, receipt) => {
       states.sub2api.snapshot = response;
-      if (receipt) {states.sub2api.text = `异常扫描已入队 · 任务 #${receipt.task_id}，最终结果在任务回执中更新。`; return;}
+      if (receipt) {states.sub2api.text = `异常扫描已入队 · 任务 #${receipt.task_id}，最终结果在任务回执中更新。`; return 'success';}
       if (check) {
         const summary = record(response.result);
         const labels: Record<string, string> = {account_busy: '账号忙碌', cooldown: '冷却中', account_archived: '账号已归档', account_deactivated: '账号已停用', automatic_login_material_missing: '自动登录资料不足', unrecognized_remote_error: '远端错误原因未识别', remote_transient_error: '远端网络或限流错误', needs_reconciliation: '上次请求结果待核实', repair_in_progress: '修复进行中'};
         const reasons = Object.entries(record(summary.reasons)).filter(([, value]) => count(value)).map(([code, value]) => `${labels[code] || '其他原因'} ${value}`).join('，');
         states.sub2api.text = `本轮检查 ${summary.remote_errors ?? 0} 条异常记录，已调度同步 ${summary.sync_queued ?? 0}、刷新 ${summary.refresh_queued ?? 0}、重授权 ${summary.reauth_queued ?? 0}。${reasons ? `处理说明：${reasons}。` : ''}`;
+        return 'success';
       } else {
         const sync = record(response.sync), monitor = record(response.monitor), counts = record(sync.counts);
         const groupIds=list(monitor.group_ids).map(id=>text(id)).filter(Boolean),scope=groupIds.length?`分组 ID ${groupIds.join('、')}`:'全部分组';
         states.sub2api.text = `自动补传${sync.enabled ? '已开启' : '已关闭'}；异常巡检${monitor.enabled ? '已开启' : '已关闭'}；巡检范围：${scope}。待同步 ${counts.pending ?? 0}，排队 ${counts.queued ?? 0}，执行 ${counts.running ?? 0}。`;
+        return 'info';
       }
     }, error: () => 'Sub2API 状态或巡检请求未完成，请稍后重试。'});
   }
@@ -308,6 +338,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       const groups=[...new Map(response.groups.map(raw=>{const group=record(raw);return [group.id,group] as const;})).values()];
       states.sub2apiGroups.snapshot={options:groups.map(group=>({value:String(group.id),label:`${group.name}（ID ${group.id}）`}))};
       states.sub2apiGroups.text=`已查询 ${groups.length} 个分组`;
+      return 'success';
     },error:error=>{const detail=error instanceof Error?error.message:text(record(error).error);return detail==='分组响应格式无效，请重试'?detail:`查询分组失败：${detail||'请检查已保存的连接配置后重试'}`;}});
   }
   function refreshSub2Api() {return sub2api(false);}
@@ -320,34 +351,41 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       const enabled = `自动巡检${monitor.enabled ? '已开启' : '已关闭'}`;
       if (monitor.error_code === 'c2a_config_invalid') {
         states.c2a.text = `${enabled}。请检查并保存 C2A 连接配置。`;
-        return;
+        return 'warning';
       }
       if (!monitor.state_available) {
         states.c2a.text = `${enabled}。修复状态暂不可用，请稍后重试。`;
-        return;
+        return 'warning';
       }
       const stages = record(monitor.repair_stages);
       const stageCount = (key: string) => count(stages[key]) ? stages[key] : 0;
       states.c2a.text = `${enabled}。待提交刷新 ${stageCount('refresh_pending')}，等待刷新 ${stageCount('refresh_wait')}，刷新冷却 ${stageCount('refresh_retry')}，刷新失败已跳过 ${stageCount('refresh_exhausted')}，同步待完成 ${stageCount('sync_wait')}，已结束 ${stageCount('done')}，已取消 ${stageCount('cancelled')}。`;
+      return 'info';
     }, error: () => '暂时无法读取 C2A 巡检状态，请稍后重试。'});
   }
   function checkC2a() {
     return run('c2a', '/api/c2a/automation/check', post({}), {posting: true, label: 'C2A 异常巡检', apply: (_response, receipt) => {
       if (!receipt) invalid();
       states.c2a.text = `C2A 异常巡检已入队 · 任务 #${receipt.task_id}。扫描结果在任务回执中更新。`;
+      return 'success';
     }, error: error => record(error).code === 'c2a_config_invalid' || record(error).error_code === 'c2a_config_invalid'
       ? 'C2A 连接配置无效，请检查并保存 API 基址和管理员 Key。'
       : 'C2A 巡检暂时无法入队，请稍后重试。'});
   }
-  function loadConcurrencyPreview() {
-    return run('concurrencyPreview', '/api/config/concurrency-preview', {method: 'GET'}, {apply: response => {states.concurrencyPreview.snapshot = response;}, error: () => '迁移预览暂不可用，请刷新重试。'});
+  function loadConcurrencyPreview(options: {silent?: boolean} = {}) {
+    return run('concurrencyPreview', '/api/config/concurrency-preview', {method: 'GET'}, {silent: Boolean(options.silent), apply: response => {
+      states.concurrencyPreview.snapshot = response;
+      if (!options.silent) states.concurrencyPreview.text = '迁移预览已刷新';
+      return 'success';
+    }, error: () => '迁移预览暂不可用，请刷新重试。'});
   }
-  async function refreshConcurrency(options: {details?: boolean} = {}) {
-    const preview = states.concurrencyPreview.snapshot ? Promise.resolve() : loadConcurrencyPreview();
-    await Promise.all([preview, run('concurrency', `/api/operations/concurrency${options.details ? '?details=1' : ''}`, {method: 'GET'}, {apply: response => {
+  async function refreshConcurrency(options: {details?: boolean; silent?: boolean} = {}) {
+    const preview = states.concurrencyPreview.snapshot ? Promise.resolve() : loadConcurrencyPreview({silent: true});
+    await Promise.all([preview, run('concurrency', `/api/operations/concurrency${options.details ? '?details=1' : ''}`, {method: 'GET'}, {silent: Boolean(options.silent), apply: response => {
       states.concurrency.snapshot = response;
       const global = record(response.global);
       states.concurrency.text = `当前占用 ${global.occupied ?? 0} / ${global.limit ?? '—'}${global.draining ? '，等待现有任务结束' : ''}；预约 ${global.reserved ?? 0} · 执行 ${global.executing ?? 0} · 清理 ${global.cleaning ?? 0} · 调试保留 ${global.debug_hold ?? 0}；排队 ${response.queued ?? 0} · 远端等待 ${response.remote_waiting ?? '—'}`;
+      return 'info';
     }, error: () => '状态读取失败，请重试；显示的数据为上次观察结果。'})]);
   }
   function applyConcurrencyPreview(): string[] {
@@ -358,7 +396,12 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       if (!field || field.group !== '并发控制' || field.type !== 'int' || owner.isDirty(key) || !count(proposed) || Number(proposed) <= 0) continue;
       owner.setField(key, Number(proposed), {force: true}); changed.push(key);
     }
-    states.concurrencyPreview.text = '迁移建议已填入草稿；核对全局和各类型上限后点击保存。'; return changed;
+    const message = changed.length
+      ? '迁移建议已填入草稿；核对全局和各类型上限后点击保存。'
+      : '没有可填入的迁移建议，或相关字段已有未保存修改。';
+    states.concurrencyPreview.text = message;
+    emitToast(message, changed.length ? 'success' : 'warning');
+    return changed;
   }
   function locateConcurrencyTasks(key: string) {
     if (disposed) return;
@@ -371,7 +414,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     if (disposed || visible[name] === enabled) return;
     visible[name] = enabled;
     if (!enabled) {clearTimer(name); invalidate(name, true); if (name === 'concurrency') invalidate('concurrencyPreview', true);}
-    else if (foreground && pageActive) void (name === 'sentinel' ? refreshSentinel() : refreshConcurrency());
+    else if (foreground && pageActive) void (name === 'sentinel' ? refreshSentinel({silent: true}) : refreshConcurrency({silent: true}));
   }
   function setForeground(enabled: boolean) {
     if (disposed || foreground === enabled) return;
@@ -379,7 +422,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     for (const name of ['sentinel', 'concurrency'] as const) {
       clearTimer(name);
       if (!enabled) {invalidate(name, true); if (name === 'concurrency') invalidate('concurrencyPreview', true);}
-      else if (pageActive && visible[name]) void (name === 'sentinel' ? refreshSentinel() : refreshConcurrency());
+      else if (pageActive && visible[name]) void (name === 'sentinel' ? refreshSentinel({silent: true}) : refreshConcurrency({silent: true}));
     }
   }
   function setPageActive(enabled: boolean) {
@@ -389,8 +432,8 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     if (!enabled) {
       for (const name of NAMES) invalidate(name, true);
     } else if (foreground) {
-      if (visible.sentinel) void refreshSentinel();
-      if (visible.concurrency) void refreshConcurrency();
+      if (visible.sentinel) void refreshSentinel({silent: true});
+      if (visible.concurrency) void refreshConcurrency({silent: true});
     }
   }
   function dispose() {

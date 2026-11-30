@@ -7,7 +7,7 @@ window.ProxyTraffic = window.createPageBridge({
   notify: message => showToast(`代理与流量加载失败：${message}`),
   dependencies: () => ({
     facetLabel,
-    notify: message => showToast(message),
+    notify: (message, options) => showToast(message, options),
     onReady: () => markViewReady('proxy-traffic'),
   }),
 });

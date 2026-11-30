@@ -94,4 +94,11 @@ describe('真实批次详情组件',()=>{
     expect(h.callbacks.updateNavigation).toHaveBeenLastCalledWith({result_state:'',cursor:''});
     expect(h.submit).not.toHaveBeenCalled();
   });
+  it('控制操作失败时通过通知提示，不在明细区渲染内联红条',async()=>{
+    const h=fixture();await flushPromises();
+    h.submit.mockRejectedValueOnce(new Error('控制请求被拒绝'));
+    await h.wrapper.get('[data-bulk-action="pause"]').trigger('click');await flushPromises();
+    expect(h.callbacks.notify).toHaveBeenLastCalledWith(expect.stringContaining('控制请求被拒绝'));
+    expect(h.wrapper.find('.bulk-results-card [role="alert"]').exists()).toBe(false);
+  });
 });

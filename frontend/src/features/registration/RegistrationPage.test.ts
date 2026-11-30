@@ -7,7 +7,7 @@ const wrappers:ReturnType<typeof mount>[]=[];
 function setup(initialJobs: {items?: RegistrationJob[]; total?: number} = {
  items:[{id:'9007199254740993',email:'long-address@example.test',email_source:'outlook',status:'failed',error_message:'raw diagnostic details that must remain available only in expansion'}],
  total:125,
-}){
+}, notify?: (message: string) => void){
  const api:RegistrationApi={
   metadata:vi.fn(async()=>({sources:[{value:'outlook',label:'Outlook',enabled:true}],registration_drivers:[],capabilities:{features:{register:{enabled:true}}}})),
   summary:vi.fn(async()=>({accounts:0})),
@@ -15,7 +15,7 @@ function setup(initialJobs: {items?: RegistrationJob[]; total?: number} = {
   progress:vi.fn(async(id)=>({ok:true,job:{id,progress:{main_steps:[]}}})),
   create:vi.fn(async()=>({})),action:vi.fn(async()=>({})),log:vi.fn(async()=>({})),debug:vi.fn(async()=>({})),diagnostics:vi.fn(async()=>({})),compare:vi.fn(async()=>({})),
  };
- const wrapper=mount(RegistrationPage,{attachTo:document.body,props:{deps:{api,visible:false,view:'tasks'}}});wrappers.push(wrapper);
+ const wrapper=mount(RegistrationPage,{attachTo:document.body,props:{deps:{api,visible:false,view:'tasks',notify}}});wrappers.push(wrapper);
  (wrapper.vm as unknown as {setVisible(value:boolean):void}).setVisible(true);
  return {wrapper,api};
 }
@@ -257,10 +257,33 @@ describe('registration list standards',()=>{
   expect(wrapper.get('[data-registration-step-duration]').text()).toContain('2.2');const step=wrapper.get('.registration-steps button');expect(step.attributes('title')).toContain('开始：');expect(step.attributes('title')).toContain('结束：');expect(step.attributes('title')).toContain('<img src=x onerror=alert(1)>');expect(wrapper.find('img').exists()).toBe(false);
   const paused=wrapper.findAll('.registration-steps li')[1]!;expect(paused.text()).toContain('暂停于');expect(paused.text()).toContain('保留至');await paused.get('[aria-label="查看登录验证的关系与证据"]').trigger('click');await flushPromises();expect(wrapper.get('dialog[open]').text()).toContain('等待结束调试');
  });
- it('retains a rejected manual code for retry and shows the owner receipt',async()=>{
-  const {wrapper,api}=setup();vi.mocked(api.jobs).mockResolvedValue({items:[{id:8,email:'otp@example.test',email_source:'outlook',status:'running',manual_otp_required:true}],total:1});vi.mocked(api.action).mockRejectedValue(new Error('验证码未接受'));
+ it('retains a rejected manual code for retry and notifies via toast without inline receipt',async()=>{
+  const notify=vi.fn();
+  const {wrapper,api}=setup(undefined,notify);vi.mocked(api.jobs).mockResolvedValue({items:[{id:8,email:'otp@example.test',email_source:'outlook',status:'running',manual_otp_required:true}],total:1});vi.mocked(api.action).mockRejectedValue(new Error('验证码未接受'));
   await (wrapper.vm as any).load();await flushPromises();const code=wrapper.get('[placeholder="邮箱验证码"]');await code.setValue('123456');await wrapper.findAll('button').find(button=>button.text()==='提交验证码')!.trigger('click');await flushPromises();
-  expect(wrapper.text()).toContain('验证码未接受');expect((code.element as HTMLInputElement).value).toBe('123456');expect(api.action).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenCalledWith('验证码未接受');expect(wrapper.find('.registration-receipt').exists()).toBe(false);expect((code.element as HTMLInputElement).value).toBe('123456');expect(api.action).toHaveBeenCalledTimes(1);
+ });
+ it('routes launch and otp validation warnings to single-arg notify instead of inline receipt',async()=>{
+  const notify=vi.fn();
+  const {wrapper,api}=setup(undefined,notify);
+  vi.mocked(api.jobs).mockResolvedValue({items:[{id:8,email:'otp@example.test',email_source:'outlook',status:'running',manual_otp_required:true}],total:1});
+  await (wrapper.vm as any).load();await flushPromises();
+  await wrapper.findAll('button').find(button=>button.text()==='提交验证码')!.trigger('click');
+  expect(notify).toHaveBeenLastCalledWith('请先填写邮箱验证码');
+  expect(notify.mock.calls.at(-1)).toHaveLength(1);
+  expect(api.action).not.toHaveBeenCalled();
+
+  (wrapper.vm as any).setView('launch');await flushPromises();
+  await wrapper.get('.registration-launcher select').setValue('outlook');
+  const [countInput,workersInput]=wrapper.findAll<HTMLInputElement>('.registration-launcher input[type="number"]');
+  await countInput!.setValue('0');
+  await wrapper.get('.registration-launch-panel form').trigger('submit');
+  expect(notify).toHaveBeenLastCalledWith('注册数量必须为有效的正整数');
+  await countInput!.setValue('1');
+  await workersInput!.setValue('0');
+  await wrapper.get('.registration-launch-panel form').trigger('submit');
+  expect(notify).toHaveBeenLastCalledWith('并发线程数必须为有效的正整数');
+  expect(wrapper.find('.registration-receipt').exists()).toBe(false);
  });
  it('shows the explicit disabled registration reason and prevents a launch click',async()=>{
   const {wrapper,api}=setup();await flushPromises();vi.mocked(api.metadata).mockResolvedValue({sources:[{value:'outlook',label:'Outlook',enabled:true}],registration_drivers:[],capabilities:{features:{register:{enabled:false,reason:'synthetic unavailable'}}}});

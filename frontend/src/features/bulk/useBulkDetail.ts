@@ -16,7 +16,7 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
   const selected = ref(new Set<string>()), previousCursors = ref<string[]>([]), pendingRound = ref<string|null>(null);
   const reportOpen = ref(false);
   const loading = ref(false), targetsLoading = ref(false), reportLoading = ref(false), roundsLoading = ref(false), writing = ref(false);
-  const error = ref(''), targetError = ref(''), reportError = ref(''), actionError = ref('');
+  const error = ref(''), targetError = ref(''), reportError = ref('');
   const confirmation = shallowRef<BulkConfirmation|null>(null);
   let disposed = false, reportLoadedAt = 0, roundsStarted = false;
   let reportControlRevision: unknown;
@@ -150,7 +150,7 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
     if(!visible.value || navigation.value.view!=='detail' || !roundsCursor.value||roundsLoading.value)return;const request=begin('rounds');roundsLoading.value=true;
     try {const p=new URLSearchParams({page_size:'20',cursor:roundsCursor.value});const data=await deps.api.request<BulkPageData>(`${path('/rounds')}?${p}`,{signal:request.controller.signal});
       if(valid('rounds',request)){mergeRounds(data.items);roundsCursor.value=data.page.has_more?data.page.next_cursor||null:null;roundsStarted=true;}
-    }catch(cause){if(valid('rounds',request))actionError.value=message(cause);}finally{if(valid('rounds',request))roundsLoading.value=false;}
+    }catch(cause){if(valid('rounds',request)){const msg=message(cause);deps.callbacks.notify(/失败|错误/.test(msg)?msg:`加载更多轮次失败：${msg}`);}}finally{if(valid('rounds',request))roundsLoading.value=false;}
   }
   function change(extra: Partial<BulkNavigation>, keepHistory=false) {
     if(!keepHistory)previousCursors.value=[];
@@ -168,13 +168,13 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
   function cancelConfirmation() {confirmation.value=null;}
   async function execute(intent: BulkConfirmation) {
     if(writing.value || disposed || !visible.value || navigation.value.view!=='detail' || intent.navigationKey!==navigationKey())return;
-    writing.value=true;actionError.value='';confirmation.value=null;
+    writing.value=true;confirmation.value=null;
     try {const result=await deps.intents.submit<BulkRecord>(intent.intentScope,intent.path,intent.body);
       deps.callbacks.notify(intent.kind==='retry'?'重跑已受理，正在按固定时点的结果准备新轮次。':'控制请求已受理，正在读取批次最新状态。');
       if(disposed || intent.navigationKey!==navigationKey())return;
       if(intent.kind==='retry'){pendingRound.value=bulkId(result.round_id||result.id);clearSelection();}
       await refresh(true);
-    }catch(cause){if(!disposed && intent.navigationKey===navigationKey()){actionError.value=message(cause);const code=object(cause).code;if(['control_revision_conflict','control_revision_changed'].includes(String(code)))await refresh(true);}}
+    }catch(cause){if(!disposed && intent.navigationKey===navigationKey()){const msg=message(cause);deps.callbacks.notify(/失败|错误/.test(msg)?msg:`${intent.kind==='retry'?'重跑失败':'操作失败'}：${msg}`);const code=object(cause).code;if(['control_revision_conflict','control_revision_changed'].includes(String(code)))await refresh(true);}}
     finally{writing.value=false;}
   }
   async function confirm() {const intent=confirmation.value;if(intent)await execute(intent);}
@@ -199,7 +199,7 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
   watch(getNavigation, value=>{if(JSON.stringify(value)!==JSON.stringify(navigation.value)){previousCursors.value=[];navigation.value={...value};}}, {deep:true,flush:'sync'});
   watch(()=>navigation.value.view,value=>{if(value!=='detail'){closeReport();setVisible(false);}},{flush:'sync'});
   watch(()=>[scopeKey(),targetKey(),navigation.value.cursor||'',navigation.value.batch_id],(current,old)=>{
-    confirmation.value=null;actionError.value='';
+    confirmation.value=null;
     if(!old||current[0]!==old[0]){
       if(current[3]!==old?.[3])reportOpen.value=false;
       abort('detail','targets','report','rounds');detail.value=null;targets.value=null;report.value=null;rounds.value=[];roundsCursor.value=null;roundsStarted=false;reportLoadedAt=0;reportControlRevision=undefined;error.value='';reportError.value='';targetError.value='';loading.value=false;targetsLoading.value=false;reportLoading.value=false;roundsLoading.value=false;clearSelection();previousCursors.value=[];pendingRound.value=null;void refresh();
@@ -207,5 +207,5 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
     else {if(current[1]!==old[1]){clearSelection();previousCursors.value=[];}targets.value=null;void loadTargets();}
   },{immediate:true,flush:'sync'});
   onScopeDispose(()=>{disposed=true;abort('detail','targets','report','rounds');confirmation.value=null;});
-  return {navigation,detail,targets,report,reportOpen,rounds,roundsCursor,selected,pendingRound,loading,targetsLoading,reportLoading,roundsLoading,writing,error,targetError,reportError,actionError,confirmation,counts,ended,paused,needsPolling,hasReport,hasPrevious,nextCursor,controlDisabled,refresh,loadTargets,openReport,closeReport,refreshReport,moreRounds,next,previous,first,setFilter,setRound,toggleTarget,selectPage,clearSelection,retryCount,retry,control,confirm,cancelConfirmation,copyBatch,setVisible};
+  return {navigation,detail,targets,report,reportOpen,rounds,roundsCursor,selected,pendingRound,loading,targetsLoading,reportLoading,roundsLoading,writing,error,targetError,reportError,confirmation,counts,ended,paused,needsPolling,hasReport,hasPrevious,nextCursor,controlDisabled,refresh,loadTargets,openReport,closeReport,refreshReport,moreRounds,next,previous,first,setFilter,setRound,toggleTarget,selectPage,clearSelection,retryCount,retry,control,confirm,cancelConfirmation,copyBatch,setVisible};
 }

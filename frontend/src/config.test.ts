@@ -52,3 +52,42 @@ it('the production mount respects initial document visibility and keeps a depart
   mounted!.setVisible(true);
   await flushPromises(); expect(polls()).toBe(1);
 });
+
+it('the production mount forwards notify to config save and tool actions', async () => {
+  const notify = vi.fn();
+  const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/api/config' && init?.method === 'POST') {
+      return new Response(JSON.stringify({
+        ok: true,
+        updated: ['SYSTEM_FIELD'],
+        persisted_db_revision: 42,
+        worker_application: {state: 'applied'},
+      }), {headers: {'Content-Type': 'application/json'}});
+    }
+    if (path === '/api/config') {
+      return new Response(JSON.stringify([
+        {key: 'SYSTEM_FIELD', group: '通用配置', label: '通用字段', type: 'str', value: 'old'},
+      ]), {headers: {'Content-Type': 'application/json'}});
+    }
+    if (path === '/api/maintenance/sentinel') {
+      return new Response(JSON.stringify({ok: true, running: false}), {headers: {'Content-Type': 'application/json'}});
+    }
+    return new Response(JSON.stringify({items: []}), {headers: {'Content-Type': 'application/json'}});
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const element = document.createElement('div');
+  document.body.append(element);
+  mounted = mountConfig(element, {notify, onSavedFields() {}, onNavigateTasks() {}});
+  await mounted.load();
+  await flushPromises();
+  expect(notify).not.toHaveBeenCalled();
+
+  const input = element.querySelector<HTMLInputElement>('[data-key="SYSTEM_FIELD"]')!;
+  input.value = 'new';
+  input.dispatchEvent(new Event('input', {bubbles: true}));
+  await flushPromises();
+  element.querySelector<HTMLButtonElement>('.config-vue-savebar .primary')!.click();
+  await flushPromises();
+  expect(notify).toHaveBeenCalledWith(expect.stringContaining('配置已保存 · 数据库保存版本 42 · Worker 已应用'), {tone: 'success'});
+  expect(element.querySelector('.config-vue-savebar')).toBeNull();
+});

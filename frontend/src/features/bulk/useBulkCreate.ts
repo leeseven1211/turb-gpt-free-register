@@ -51,8 +51,14 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
  function restoreDraft(raw:unknown,saved:unknown){const next=normalizedDraft(raw);draft.value=next.draft;const selected=record(saved);selection.value=typeof selected.id==='string'?clone(selected) as Selection:null;if(next.limited||hasOverrides(selection.value))selection.value=null;saveDraft();saveSelection();}
  restoreDraft(readSaved(draftKey),readSaved(selectionKey));
  function clearError(){error.value='';errorField.value='';existingBatchId.value='';}
+ function formatFailure(value:unknown,prefix=''){
+  const failure=value as Partial<BulkApiError>;return prefix+(failure.message||String(value))+(failure.code?`（${failure.code}）`:'')+(failure.status===401?'，请重新登录后返回，草稿与请求身份已保留。':'');
+ }
  function report(value:unknown,prefix=''){
-  const failure=value as Partial<BulkApiError>;error.value=prefix+(failure.message||String(value))+(failure.code?`（${failure.code}）`:'')+(failure.status===401?'，请重新登录后返回，草稿与请求身份已保留。':'');errorField.value=failure.field||'';
+  const failure=value as Partial<BulkApiError>;
+  const text=formatFailure(value,prefix);
+  if(failure.field){error.value=text;errorField.value=failure.field;return;}
+  error.value='';errorField.value='';deps.callbacks.notify(text);
  }
  const aborted=(value:unknown)=>record(value).name==='AbortError';
  function setVisible(value:boolean){visible=value;if(!value){clearTimeout(facetTimer);reads.forEach(controller=>controller.abort());}}
@@ -121,11 +127,12 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
   return initializePromise;
  }
  async function creationFailure(failure:unknown,currentEpoch:number){
-  if(aborted(failure)||disposed||currentEpoch!==epoch)return;pendingCreation=null;creating.value=false;report(failure,'创建失败：');
+  if(aborted(failure)||disposed||currentEpoch!==epoch)return;pendingCreation=null;creating.value=false;
   const detail=failure as BulkApiError;
-  if(['config_revision_changed','selection_settings_mismatch'].includes(detail.code)){selection.value=null;saveSelection();try{await loadCatalog(true);}catch(reloadFailure){report(reloadFailure,'配置读取失败：');}if(!disposed&&currentEpoch===epoch)deps.callbacks.notify('配置已更新，请重新创建批次。');}
-  else if(detail.code==='selection_consumed'&&detail.details?.existing_batch_id){existingBatchId.value=String(detail.details.existing_batch_id);deps.callbacks.notify(`该范围已用于批次 #${existingBatchId.value}`);}
-  else if(detail.code==='selection_expired'){selection.value=null;saveSelection();}
+  if(detail.code==='selection_consumed'&&detail.details?.existing_batch_id){existingBatchId.value=String(detail.details.existing_batch_id);errorField.value='';error.value=formatFailure(failure,'创建失败：');deps.callbacks.notify(`该范围已用于批次 #${existingBatchId.value}`);return;}
+  if(['config_revision_changed','selection_settings_mismatch'].includes(detail.code)){selection.value=null;saveSelection();error.value='';errorField.value='';try{await loadCatalog(true);}catch(reloadFailure){report(reloadFailure,'配置读取失败：');}if(!disposed&&currentEpoch===epoch)deps.callbacks.notify('配置已更新，请重新创建批次。');return;}
+  if(detail.code==='selection_expired'){selection.value=null;saveSelection();}
+  report(failure,'创建失败：');
  }
  async function advanceCreation(){
   const pending=pendingCreation;if(!pending||pending.epoch!==epoch||advancingEpoch===epoch||disposed||!visible)return;const currentEpoch=epoch;advancingEpoch=currentEpoch;

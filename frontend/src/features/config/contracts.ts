@@ -1,4 +1,5 @@
 import type {ComputedRef, DeepReadonly, Ref} from 'vue';
+import type {NotifyFn} from '../../shared/toast';
 
 export type ConfigValue = string | number | boolean | null | string[];
 export type ConfigUpdates = Record<string, ConfigValue>;
@@ -108,6 +109,7 @@ export interface ConfigApi {
 export interface ConfigDraftDependencies {
   api: ConfigApi;
   initialFields?: ConfigField[];
+  notify?: NotifyFn;
   onNavigateField?: (key: string) => void;
   validate?: (updates: ConfigUpdates, fields: readonly ConfigField[]) => ConfigFieldErrors;
 }
@@ -134,7 +136,7 @@ export interface ConfigDraftOwner {
   reset(keys?: readonly string[]): void;
   initialize(): Promise<void>;
   refresh(options?: {force?: boolean}): Promise<void>;
-  saveAll(): Promise<ConfigSaveOutcome>;
+  saveAll(options?: {notify?: NotifyFn | false}): Promise<ConfigSaveOutcome>;
   /** An explicit update map is the Roxy immediate-save command; no unrelated drafts are submitted. */
   saveSubset(keysOrUpdates: readonly string[] | ConfigUpdates): Promise<ConfigSaveOutcome>;
   navigateField(key: string): void;

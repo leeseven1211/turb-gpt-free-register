@@ -84,7 +84,7 @@ window.TeamsPage = (() => {
           navigation: { ...navigation },
           visible: isVisible(),
           callbacks: {
-            notify: msg => showToast(msg),
+            notify: (msg, options) => showToast(msg, options),
             formatDateTime: v => (v ? formatDateTime(v) : '—'),
             openTask: (taskId, runId) => (
               window.TaskCenter

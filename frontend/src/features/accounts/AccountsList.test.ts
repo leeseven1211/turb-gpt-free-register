@@ -48,7 +48,7 @@ describe('账号列表实际controller整合',()=>{
  });
  it.each(['cancel','reject'])('确认取消或请求失败后释放防重，允许重试（%s）',async(outcome)=>{
   const confirmation=deferred<void>();const invoke=vi.fn().mockImplementationOnce(async()=>{await confirmation.promise;if(outcome==='reject')throw new Error('提交失败');});const {w,callbacks}=await page({invoke,notify:vi.fn()});
-  await menuAction(w);await menuAction(w);expect(invoke).toHaveBeenCalledTimes(1);confirmation.resolve();await flushPromises();await menuAction(w);expect(invoke).toHaveBeenCalledTimes(2);expect(callbacks.notify).toHaveBeenCalledTimes(outcome==='reject'?1:0);
+  await menuAction(w);await menuAction(w);expect(invoke).toHaveBeenCalledTimes(1);confirmation.resolve();await flushPromises();await menuAction(w);expect(invoke).toHaveBeenCalledTimes(2);expect(callbacks.notify).toHaveBeenCalledTimes(outcome==='reject'?1:0);expect(w.find('[role="alert"]').exists()).toBe(false);
  });
  it('防重仅限制相同账号及动作，跨页后仍阻止原请求重复提交',async()=>{
   const pending=deferred<void>();const invoke=vi.fn<AccountsCallbacks['invoke']>(()=>pending.promise);const {w}=await page({invoke});await menuAction(w);await menuAction(w,'[data-account-delete]');expect(invoke).toHaveBeenCalledTimes(2);

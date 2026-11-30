@@ -36,7 +36,7 @@ window.SalesPage = (() => {
       const module = await import(element.dataset.moduleUrl);
       const executorId = await readExecutorId(element);
       instance = module.mountSales(element, {
-        notify: message => showToast(message),
+        notify: (message, options) => showToast(message, options),
         executorId,
         openTask: (taskId, runId) => window.TaskCenter?.open?.({taskId, runId}),
         initialVisible: false,

@@ -43,20 +43,20 @@ window.AccountsPage = (() => {
         detailPresentation: {renderBody: _accountDetailMarkup, sourceLabel: value => facetLabel('source', value)},
         syncModalScrollLock: () => updateModalScrollLock(),
         inspectionDependencies: {
-          notify: message => showToast(message), operationWorkers: () => getAccountOperationWorkers(),
+          notify: (message, options) => showToast(message, options), operationWorkers: () => getAccountOperationWorkers(),
           randomUUID: () => crypto.randomUUID(), refreshAccounts: () => window.AccountsPage.refresh(),
           refreshSummary: () => loadSummary(), openTask: id => openAccountTaskLog(id),
           openTasks: options => window.TaskCenter.open(options),
           formatDateTime: value => formatDateTime(value), fallbackFocus: () => document.getElementById('btnAccountInspection'),
         },
         emailChangeDependencies: {
-          notify: message => showToast(message), refreshAccounts: context => accountActionRefresh(context),
+          notify: (message, options) => showToast(message, options), refreshAccounts: context => accountActionRefresh(context),
           openTasks: options => window.TaskCenter.open(options),
           openTask: (id, runId) => openAccountTaskLog(id, runId),
           syncModalScrollLock: () => updateModalScrollLock(), fallbackFocus: () => document.getElementById('btnEmailChangeSelectedV2'),
         },
         c2aDependencies: {
-          notify: message => showToast(message), refreshAccounts: context => accountActionRefresh(context),
+          notify: (message, options) => showToast(message, options), refreshAccounts: context => accountActionRefresh(context),
           selectionChanged: context => accountActionSelectionUi(context),
           openTasks: options => window.TaskCenter.open(options),
           beginBusy: (trigger, label) => {
@@ -68,7 +68,7 @@ window.AccountsPage = (() => {
           },
         },
         actionDependencies: {
-          notify: message => showToast(message), confirm: message => confirm(message),
+          notify: (message, options) => showToast(message, options), confirm: message => confirm(message),
           clipboard: (text, feedback) => copyText(text, feedback), reloadCodex: () => loadCodex(),
           setup: {
             refresh: context => accountActionRefresh(context), pollStatuses: context => accountActionPollStatuses(context),
@@ -110,7 +110,7 @@ window.AccountsPage = (() => {
           },
         },
         callbacks: {
-          notify: message => showToast(message),
+          notify: (message, options) => showToast(message, options),
           invoke: (action, context, trigger) => invokeAccountAction(action, context, trigger),
           onStateChange: state => updateAccountSelectionUi(null, state),
           afterRender: () => { applyFeatureGates(); syncAccountsVueTooltip(); },

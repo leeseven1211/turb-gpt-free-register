@@ -12,15 +12,10 @@ const options = computed(() => [
     .filter(value => !props.actions.sub2apiGroups.value.some(item => item.value === value))
     .map(value => ({value, label: `已配置分组（ID ${value}）`})),
 ]);
-const status = computed(
-  () =>
-    `${
-      state.value.error ||
-      state.value.text ||
-      (state.value.snapshot === null
-        ? '可查询分组后勾选，也可直接填写 ID'
-        : `已查询 ${props.actions.sub2apiGroups.value.length} 个分组`)
-    }；${selected.value.length ? `当前选择分组 ID：${selected.value.join('、')}` : '当前选择全部分组'}。`,
+const status = computed(() =>
+  selected.value.length
+    ? `当前选择分组 ID：${selected.value.join('、')}。`
+    : '当前选择全部分组（可查询分组后勾选，也可直接填写 ID）。',
 );
 
 function toggle(id: string, checked: boolean) {

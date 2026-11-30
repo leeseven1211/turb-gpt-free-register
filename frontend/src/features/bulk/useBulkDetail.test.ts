@@ -89,14 +89,14 @@ describe('批次详情范围与写入契约', () => {
       expect(h.submit).toHaveBeenLastCalledWith(`control:${batch}:${action}`, `/batches/${batch}/control`, {action, expected_control_revision: 9, scope: ['pause', 'resume'].includes(action) ? {kind: 'batch'} : {kind: 'round', round_id: round}});
     }
   });
-  it('禁用/取消不写入，冲突刷新，401和断网展示错误而不虚报成功', async () => {
+  it('禁用/取消不写入，冲突刷新，401和断网通过通知提示错误而不虚报成功', async () => {
     const h = fixture(); await flushPromises(); h.state.detail.value = detail({control: {state: 'ended', revision: 9}});
     await h.state.control('pause'); expect(h.submit).not.toHaveBeenCalled(); h.state.detail.value = detail();
     await h.state.control('request_stop'); h.state.cancelConfirmation(); expect(h.submit).not.toHaveBeenCalled();
     for(const error of [Object.assign(new Error('修订冲突'), {code: 'control_revision_conflict'}), Object.assign(new Error('请登录'), {status: 401}), new Error('断网')]) {
-      h.submit.mockRejectedValueOnce(error); await h.state.control('pause'); expect(h.state.actionError.value).toContain(error.message);
+      h.submit.mockRejectedValueOnce(error); await h.state.control('pause'); expect(h.callbacks.notify).toHaveBeenLastCalledWith(expect.stringContaining(error.message));
     }
-    expect(h.callbacks.notify).not.toHaveBeenCalled();
+    expect(h.callbacks.notify).toHaveBeenCalledTimes(3);
   });
   it('报告节流，结束revision变化立即刷新；失败保留报告', async () => {
     const h = fixture(); await flushPromises(); const reports = () => h.request.mock.calls.filter(([p]) => p.includes('/report?')).length;

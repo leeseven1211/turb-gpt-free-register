@@ -9,7 +9,7 @@ import './sales.css';
 const props=withDefaults(defineProps<{api:SalesApi;initialVisible?:boolean;notify?:(message:string)=>void;executorId?:string;openTask?:(taskId:string,runId?:string)=>void}>(),{initialVisible:true,executorId:'local'});
 const notify=props.notify||((message:string)=>{});
 const sources=ref<SalesSource[]>([]),shops=ref<SalesShop[]>([]),products=ref<SalesProduct[]>([]);
-const metaLoading=ref(false),metaError=ref(''),feedback=ref(''),feedbackTone=ref<'success'|'warning'|'error'>('success'),metaLoaded=ref(false);
+const metaLoading=ref(false),metaError=ref(''),metaLoaded=ref(false);
 const visible=ref(props.initialVisible),listingOpen=ref(false),managementOpen=ref(false),managementTab=ref<'shops'|'sources'>('shops');
 const jobsOpen=ref(false),jobs=ref<Awaited<ReturnType<SalesApi['jobs']>>['jobs']>([]),jobsLoading=ref(false),jobsError=ref('');
 const eventsOpen=ref(false),events=ref<SalesEvent[]>([]),eventsItem=ref<SalesItem|null>(null),eventsLoading=ref(false),eventsError=ref('');
@@ -35,8 +35,8 @@ const fmt=(value:unknown)=>value==null||value===''?'—':String(value);
 const shopName=(id:number|null)=>shops.value.find(shop=>shop.id===id)?.name||'未选店铺';
 const selectedItems=computed(()=>list.items.value.filter(item=>list.selected.value.has(item.id)));
 const ownerWarning=computed(()=>{const shop=shops.value.find(item=>item.id===listingShopId.value);return shop&&shop.owner_id!==props.executorId?`当前执行端为 ${props.executorId}，店铺绑定 ${shop.owner_id}；提交后由后端校验执行端权限。`:'';});
-function report(message:string,tone:'success'|'warning'|'error'='success'){feedback.value=message;feedbackTone.value=tone;notify(message);}
-const list=useSalesList(props.api,(message)=>report(message,'warning'),items=>{batchReceipts.value=items;});
+function report(message:string){notify(message);}
+const list=useSalesList(props.api,(message)=>report(message),items=>{batchReceipts.value=items.filter(item=>item.status==='failed'||Boolean(item.error_code));});
 const selectedCount=computed(()=>list.selected.value.size),pageSelected=computed(()=>list.items.value.length>0&&list.items.value.every(item=>list.selected.value.has(item.id)));
 let metaGeneration=0,jobsGeneration=0,eventsGeneration=0;
 async function loadMeta(){
@@ -45,36 +45,36 @@ async function loadMeta(){
   catch(cause){if(current===metaGeneration&&visible.value)metaError.value=cause instanceof Error?cause.message:'销售配置加载失败，请重试。';}
   finally{if(current===metaGeneration)metaLoading.value=false;}
 }
-async function loadProducts(shopId:number|null){products.value=[];listingProductId.value=null;if(shopId==null)return;try{products.value=(await props.api.products(shopId)).products;}catch(cause){report(cause instanceof Error?cause.message:'商品加载失败，请重试。','error');}}
+async function loadProducts(shopId:number|null){products.value=[];listingProductId.value=null;if(shopId==null)return;try{products.value=(await props.api.products(shopId)).products;}catch(cause){report(cause instanceof Error?cause.message:'商品加载失败，请重试。');}}
 async function refreshAll(){await Promise.all([loadMeta(),list.refresh()]);}
 function setVisible(value:boolean){visible.value=value;list.setVisible(value);}
 function toggleAll(event:Event){list.togglePage((event.target as HTMLInputElement).checked);}
 function toggle(id:number,event:Event){list.toggle(id,(event.target as HTMLInputElement).checked);}
 function openListing(){
-  if(!selectedCount.value){report('请先选择待售条目。','warning');return;}
+  if(!selectedCount.value){report('请先选择待售条目。');return;}
   restoreFocus.value=document.activeElement as HTMLElement;listingOpen.value=true;listingShopId.value=shops.value.find(shop=>shop.enabled)?.id||shops.value[0]?.id||null;if(listingShopId.value!=null)void loadProducts(listingShopId.value);void focusDialog();
 }
 async function submitListing(){
-  if(listingShopId.value==null||listingProductId.value==null){report('请选择店铺和商品。','warning');return;}
+  if(listingShopId.value==null||listingProductId.value==null){report('请选择店铺和商品。');return;}
   listingBusy.value=true;
   try{const result=await props.api.listItems({shop_id:listingShopId.value,product_id:listingProductId.value,item_ids:[...list.selected.value],request_key:globalThis.crypto?.randomUUID?.()||`sales-${Date.now()}`});list.clearSelection();listingOpen.value=false;report(`上架任务已受理：${result.task_id}`);await list.refresh();}
-  catch(cause){report(cause instanceof Error?cause.message:'上架任务提交失败，请重试。','error');}
+  catch(cause){report(cause instanceof Error?cause.message:'上架任务提交失败，请重试。');}
   finally{listingBusy.value=false;}
 }
 async function submitAdd(){
   const ids=addAccountIds.value.split(/[,\s，]+/).map(value=>Number(value)).filter(value=>Number.isSafeInteger(value)&&value>0);
-  if(!addSourceId.value||!ids.length){report('请输入账号 ID，并选择账号来源。','warning');return;}
+  if(!addSourceId.value||!ids.length){report('请输入账号 ID，并选择账号来源。');return;}
   addBusy.value=true;
-  try{const result=await props.api.addItems({source_id:addSourceId.value,account_ids:[...new Set(ids)]});addOpen.value=false;addAccountIds.value='';report(result.failed_count?`已加入 ${result.success_count} 个，失败 ${result.failed_count} 个`:`已加入 ${result.success_count} 个`,result.failed_count?'warning':'success');await list.refresh();}
-  catch(cause){report(cause instanceof Error?cause.message:'加入待售失败，请重试。','error');}
+  try{const result=await props.api.addItems({source_id:addSourceId.value,account_ids:[...new Set(ids)]});addOpen.value=false;addAccountIds.value='';report(result.failed_count?`已加入 ${result.success_count} 个，失败 ${result.failed_count} 个`:`已加入 ${result.success_count} 个`);await list.refresh();}
+  catch(cause){report(cause instanceof Error?cause.message:'加入待售失败，请重试。');}
   finally{addBusy.value=false;}
 }
 async function syncShop(){
-  if(list.shopId.value==null){report('请先选择店铺。','warning');return;}
-  try{const result=await props.api.syncShop(list.shopId.value,globalThis.crypto?.randomUUID?.()||`sync-${Date.now()}`);report(`同步任务已受理：${result.task_id}`);await loadMeta();await list.refresh();}catch(cause){report(cause instanceof Error?cause.message:'同步任务提交失败，请重试。','error');}
+  if(list.shopId.value==null){report('请先选择店铺。');return;}
+  try{const result=await props.api.syncShop(list.shopId.value,globalThis.crypto?.randomUUID?.()||`sync-${Date.now()}`);report(`同步任务已受理：${result.task_id}`);await loadMeta();await list.refresh();}catch(cause){report(cause instanceof Error?cause.message:'同步任务提交失败，请重试。');}
 }
 async function checkShop(shopId:number){
-  try{const result=await props.api.checkShop(shopId);report(`连接成功，已读取 ${result.product_count} 个商品。`);await loadMeta();}catch(cause){report(cause instanceof Error?cause.message:'店铺连接检查失败，请重试。','error');}
+  try{const result=await props.api.checkShop(shopId);report(`连接成功，已读取 ${result.product_count} 个商品。`);await loadMeta();}catch(cause){report(cause instanceof Error?cause.message:'店铺连接检查失败，请重试。');}
 }
 async function openJobs(){
   restoreFocus.value=document.activeElement as HTMLElement;jobsOpen.value=true;jobs.value=[];jobsError.value='';jobsLoading.value=true;
@@ -112,16 +112,16 @@ async function deleteShop(){
 }
 function editSource(source:SalesSource){editingSourceId.value=source.id;sourceDraft.value={...source};}
 async function saveSource(){
-  if(!sourceDraft.value.id||!sourceDraft.value.name){report('请填写来源 ID 和名称。','warning');return;}
+  if(!sourceDraft.value.id||!sourceDraft.value.name){report('请填写来源 ID 和名称。');return;}
   const draft=sourceDraft.value;
   const payload:Partial<SalesSource>={id:editingSourceId.value||draft.id,name:draft.name,kind:draft.kind,base_url:draft.base_url||'',auth_env:draft.auth_env||'',enabled:draft.enabled!==false};
-  try{await props.api.saveSource(payload);report('来源已保存。');await loadMeta();editingSourceId.value=null;sourceDraft.value={id:'',name:'',kind:'remote',base_url:'',auth_env:'',enabled:true};}catch(cause){report(cause instanceof Error?cause.message:'来源保存失败，请重试。','error');}
+  try{await props.api.saveSource(payload);report('来源已保存。');await loadMeta();editingSourceId.value=null;sourceDraft.value={id:'',name:'',kind:'remote',base_url:'',auth_env:'',enabled:true};}catch(cause){report(cause instanceof Error?cause.message:'来源保存失败，请重试。');}
 }
 async function saveShop(){
-  if(!shopDraft.value.name){report('请填写店铺名称。','warning');return;}
+  if(!shopDraft.value.name){report('请填写店铺名称。');return;}
   const draft=shopDraft.value;
   const payload:Partial<SalesShop>={id:editingShopId.value||draft.id,name:draft.name,platform:draft.platform||'liandong',base_url:draft.base_url||'https://wzyp.cn',token_env:draft.token_env||'',enabled:draft.enabled===true,owner_id:draft.owner_id||props.executorId,sync_interval:Number(draft.sync_interval??60)};
-  try{await props.api.saveShop(payload);report('店铺已保存。');await loadMeta();editingShopId.value=null;shopDraft.value={name:'',platform:'liandong',base_url:'https://wzyp.cn',token_env:'',enabled:false,owner_id:props.executorId,sync_interval:60};}catch(cause){report(cause instanceof Error?cause.message:'店铺保存失败，请重试。','error');}
+  try{await props.api.saveShop(payload);report('店铺已保存。');await loadMeta();editingShopId.value=null;shopDraft.value={name:'',platform:'liandong',base_url:'https://wzyp.cn',token_env:'',enabled:false,owner_id:props.executorId,sync_interval:60};}catch(cause){report(cause instanceof Error?cause.message:'店铺保存失败，请重试。');}
 }
 async function focusDialog(){await new Promise(resolve=>requestAnimationFrame(resolve));dialog.value?.querySelector<HTMLElement>('button,input,select')?.focus();}
 function closeDialogs(){if(deleteBusy.value)return;listingOpen.value=false;managementOpen.value=false;jobsOpen.value=false;eventsOpen.value=false;addOpen.value=false;deletingShop.value=null;deleteError.value='';jobsGeneration++;eventsGeneration++;restoreFocus.value?.focus?.({preventScroll:true});restoreFocus.value=null;}
@@ -178,7 +178,8 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
           <button type="button" class="ui-button" :disabled="list.shopId.value==null" @click="syncShop">立即同步</button>
         </div>
       </div>
-      <div v-if="metaError||feedback||batchReceipts.length" class="ui-list-feedback" :class="{'is-error':metaError||feedbackTone==='error'}" role="alert"><p v-if="metaError||feedback">{{metaError||feedback}}</p><ul v-if="batchReceipts.length" class="sales-receipt-list"><li v-for="receipt in batchReceipts" :key="receipt.id">#{{receipt.id}} · {{receipt.status}}<template v-if="receipt.error_code"> · {{receipt.error_code}}</template><template v-if="receipt.message">：{{receipt.message}}</template></li></ul></div>
+      <div v-if="metaError" class="ui-list-feedback is-error sales-meta-error" data-sales-meta-error role="alert"><span>{{metaError}}</span><button type="button" class="ui-link" :disabled="metaLoading" @click="loadMeta">重试</button></div>
+      <div v-if="batchReceipts.length" class="ui-list-feedback is-error sales-receipt-banner" data-sales-batch-receipts role="alert"><div class="sales-receipt-head"><span>部分条目状态更新失败（已保留勾选以便重试）：</span><button type="button" class="ui-link" data-dismiss-receipts @click="batchReceipts=[]">关闭</button></div><ul class="sales-receipt-list"><li v-for="receipt in batchReceipts" :key="receipt.id">#{{receipt.id}} · {{receipt.status}}<template v-if="receipt.error_code"> · {{receipt.error_code}}</template><template v-if="receipt.message">：{{receipt.message}}</template></li></ul></div>
       <div v-for="shop in syncErrors" :key="shop.id" class="sales-sync-error" :data-shop-sync-error="shop.id" role="alert"><strong>{{shop.name}}：{{syncError(shop)}}</strong><span>上次成功同步：{{syncTime(shop.last_synced_at)}}；列表保留上次确认的数据。</span></div>
       <div v-if="list.loading.value" class="sales-loading" aria-live="polite">正在加载销售条目…</div>
       <div class="ui-table-scroll">

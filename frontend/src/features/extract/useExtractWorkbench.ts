@@ -126,16 +126,16 @@ export function createExtractWorkbench(input:ExtractDeps={}){
    await load({force:true});
   }catch(error){
    if(error instanceof BulkMutationPendingError){state.receipt={command_id:error.commandId,accepted:true};notify(error.message);}
-   else state.error=message(error);
+   else{const msg=message(error);notify(/失败|错误/.test(msg)?msg:`操作失败：${msg}`);}
   }finally{state.bulkBusy=false;}
  }
  async function cancelBatch(options:{confirmed?:boolean}={}){
   const id=state.query.batch;if(!id||state.cancellingBatch)return;state.cancellingBatch=id;
   try{if(!options.confirmed&&!(await (input.confirm?input.confirm('确认取消当前整批尚未开始的排队任务？运行中与已完成任务保留，不受当前筛选和分页限制。'):window.confirm('确认取消当前整批尚未开始的排队任务？运行中与已完成任务保留。'))))return;
    const result=await api.cancel(id);if(result.ok===false)throw Error(result.error||'取消批次失败');state.receipt=result;notify(`批次 #${id}：已取消 ${result.cancelled||0} 个排队任务，跳过 ${result.skipped||0} 个${result.failed?`，失败 ${result.failed} 个，可再次处理剩余任务`:''}。`);await load({force:true});
-  }catch(error){state.error=message(error);}finally{state.cancellingBatch='';}
+  }catch(error){const msg=message(error);notify(/失败|错误/.test(msg)?msg:`取消批次失败：${msg}`);}finally{state.cancellingBatch='';}
  }
- async function exportRows(filtered=true){try{if(filtered){download(await api.export({...state.query}),'extract-workbench.csv');notify('已导出当前筛选结果（最多 5000 条）');return;}const rows=state.items.filter(item=>state.selected.has(String(item.task_id)));download(new Blob([selectedCsv(rows)],{type:'text/csv;charset=utf-8'}),'extract-workbench-selected.csv');}catch(error){state.error=message(error);}}
+ async function exportRows(filtered=true){try{if(filtered){download(await api.export({...state.query}),'extract-workbench.csv');notify('已导出当前筛选结果（最多 5000 条）');return;}const rows=state.items.filter(item=>state.selected.has(String(item.task_id)));download(new Blob([selectedCsv(rows)],{type:'text/csv;charset=utf-8'}),'extract-workbench-selected.csv');}catch(error){const msg=message(error);notify(/失败|错误/.test(msg)?msg:`导出失败：${msg}`);}}
  function suspend(){life++;listVersion++;detailVersion++;clearTimer();controllers.forEach(c=>c.abort());controllers.clear();listController=undefined;configRead=undefined;summaryRead=undefined;batchReads.clear();detailReads.clear();batchLoadingVersion=0;state.batchPage=batchesPage||1;state.batchLoading=false;state.loading=false;}
  function setVisible(value:boolean){if(state.visible===value){if(value&&!state.loading)void load({},true);return;}state.visible=value;if(value)void load({},true);else suspend();}
  function onVisibility(){if(document.hidden)suspend();else if(state.visible)void load({},true);}

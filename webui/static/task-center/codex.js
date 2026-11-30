@@ -1,8 +1,8 @@
-import { A as e, C as t, F as n, G as r, H as i, K as a, L as o, Q as s, S as c, V as l, Z as u, _ as d, c as f, d as p, dt as m, et as h, ft as g, g as _, h as v, j as y, k as b, l as x, lt as S, m as C, n as w, s as T, st as E, v as D, x as O } from "./_plugin-vue_export-helper-CBsH_ZoE.js";
-import { a as k, i as A, n as j, o as M, r as N, s as P, t as F } from "./ListFilterSummary-DwGug9cc.js";
-import { t as I } from "./ListPagination-CSFkV2Gz.js";
-import { n as L, t as R } from "./ColumnResizer-XOclQup1.js";
-import { t as z } from "./TableState-CxHYH8ID.js";
+import { A as e, C as t, F as n, G as r, H as i, K as a, L as o, Q as s, S as c, V as l, Z as u, _ as d, c as f, d as p, dt as m, et as h, ft as g, g as _, h as v, j as y, k as b, l as x, lt as S, m as C, n as w, s as T, st as E, v as D, x as O } from "./_plugin-vue_export-helper-BSZsFlS8.js";
+import { a as k, i as A, n as j, o as M, r as N, s as P, t as F } from "./ListFilterSummary-DN3J0ibO.js";
+import { t as I } from "./ListPagination-DkDYBtdx.js";
+import { n as L, t as R } from "./ColumnResizer-SH_iGXBa.js";
+import { t as z } from "./TableState-DIqc-308.js";
 import { t as B } from "./time-DOD6oyhP.js";
 import { n as V, r as H, t as U } from "./client-B5R_MNgP.js";
 import { a as W, i as G, n as K, t as q } from "./bulkMutations-3wwPI3-H.js";
@@ -1078,7 +1078,7 @@ var ot = {
 			archived: b,
 			refresh: i.refresh,
 			callbacks: r.callbacks
-		}), { busy: N, error: P, uploadProgress: L } = M, R = h(), z = h(null), B = h(!document.hidden), V = C(() => te(j, l.value)), H = [
+		}), { busy: N, uploadProgress: P } = M, L = h(), R = h(null), z = h(!document.hidden), B = C(() => te(j, l.value)), V = [
 			{
 				kind: "refreshToken",
 				id: "btnCodexRefreshTokenBulkV2",
@@ -1123,33 +1123,33 @@ var ot = {
 				danger: !0
 			}
 		];
+		function H(e) {
+			e || (R.value = null), i.setVisible(e);
+		}
 		function U(e) {
-			e || (z.value = null), i.setVisible(e);
+			R.value = null, i.setArchived(e);
 		}
-		function W(e) {
-			z.value = null, i.setArchived(e);
-		}
-		async function G() {
+		async function W() {
 			await i.refresh();
 		}
-		function K(e, t) {
+		function G(e, t) {
 			M.run(e, [t.filename], t);
 		}
-		function q(e) {
+		function K(e) {
 			i.updateFilters(ne(j, e));
 		}
-		let J = () => {
-			B.value = !document.hidden, document.hidden && (z.value = null);
+		let q = () => {
+			z.value = !document.hidden, document.hidden && (R.value = null);
 		};
-		return document.addEventListener("visibilitychange", J), y(() => document.removeEventListener("visibilitychange", J)), t({
-			refresh: G,
-			setVisible: U,
-			setArchived: W
+		return document.addEventListener("visibilitychange", q), y(() => document.removeEventListener("visibilitychange", q)), t({
+			refresh: W,
+			setVisible: H,
+			setArchived: U
 		}), (e, t) => a((n(), D("section", ot, [v("div", st, [
 			v("div", ct, [v("div", lt, [
 				v("span", ut, [O(g(E(u).toLocaleString()) + " 个凭证", 1), E(b) ? (n(), D("span", dt, " · 已归档")) : d("", !0)]),
 				E(x).size ? (n(), D("span", ft, "已选 " + g(E(x).size) + " 项", 1)) : d("", !0),
-				E(x).size ? (n(), D("div", pt, [(n(), D(p, null, o(H, (e) => v("button", {
+				E(x).size ? (n(), D("div", pt, [(n(), D(p, null, o(V, (e) => v("button", {
 					id: e.id,
 					key: e.kind,
 					type: "button",
@@ -1159,30 +1159,30 @@ var ot = {
 					onClick: (t) => E(M).run(e.kind)
 				}, g(e.kind === "archiveBulk" && E(b) ? "恢复选中" : e.label), 11, mt)), 64))])) : d("", !0),
 				c(F, {
-					items: V.value,
-					onRemove: q
+					items: B.value,
+					onRemove: K
 				}, null, 8, ["items"])
 			]), v("div", ht, [
 				c(he, {
 					"model-value": E(j),
 					facets: E(l),
-					open: B.value && z.value === "all",
+					open: z.value && R.value === "all",
 					"onUpdate:modelValue": E(i).updateFilters,
-					"onUpdate:open": t[0] ||= (e) => z.value = e ? "all" : null
+					"onUpdate:open": t[0] ||= (e) => R.value = e ? "all" : null
 				}, null, 8, [
 					"model-value",
 					"facets",
 					"open",
 					"onUpdate:modelValue"
 				]),
-				V.value.length ? (n(), D("button", {
+				B.value.length ? (n(), D("button", {
 					key: 0,
 					id: "btnResetCodexFiltersV2",
 					type: "button",
 					class: "ui-link",
 					onClick: t[1] ||= (...e) => E(i).resetFilters && E(i).resetFilters(...e)
 				}, "清除筛选")) : d("", !0),
-				E(L) ? (n(), D("button", {
+				E(P) ? (n(), D("button", {
 					key: 1,
 					id: "btnCodexUploadProgressV2",
 					type: "button",
@@ -1194,25 +1194,24 @@ var ot = {
 					type: "button",
 					class: "ui-link cx-reset-columns",
 					title: "恢复 Codex 列表默认列宽",
-					onClick: t[3] ||= (e) => R.value?.resetColumns()
+					onClick: t[3] ||= (e) => L.value?.resetColumns()
 				}, "恢复列宽"),
 				v("button", {
 					id: "btnRefreshCodexV2",
 					type: "button",
 					class: "ui-button ui-refresh-button",
 					disabled: E(w),
-					onClick: G
+					onClick: W
 				}, g(E(w) ? "刷新中…" : "刷新"), 9, gt)
 			])]),
-			E(P) || E(k) && E(s).length ? (n(), D("div", _t, [v("span", null, g(E(P) || E(k)), 1), E(k) ? (n(), D("button", {
-				key: 0,
+			E(k) && E(s).length ? (n(), D("div", _t, [v("span", null, g(E(k)), 1), v("button", {
 				type: "button",
 				class: "ui-link",
-				onClick: G
-			}, "重试")) : d("", !0)])) : d("", !0),
+				onClick: W
+			}, "重试")])) : d("", !0),
 			c(Ke, {
 				ref_key: "table",
-				ref: R,
+				ref: L,
 				items: E(s),
 				selected: E(x),
 				filters: E(j),
@@ -1220,14 +1219,14 @@ var ot = {
 				loading: E(w),
 				error: E(k),
 				busy: E(N),
-				visible: E(A) && B.value,
-				"open-filter": z.value,
-				"onUpdate:openFilter": t[4] ||= (e) => z.value = e,
+				visible: E(A) && z.value,
+				"open-filter": R.value,
+				"onUpdate:openFilter": t[4] ||= (e) => R.value = e,
 				"onUpdate:filters": E(i).updateFilters,
 				onSelect: E(i).toggle,
 				onSelectPage: E(i).togglePage,
-				onAction: K,
-				onRetry: G
+				onAction: G,
+				onRetry: W
 			}, null, 8, [
 				"items",
 				"selected",

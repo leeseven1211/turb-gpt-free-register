@@ -1,6 +1,7 @@
 import {computed,getCurrentInstance,onBeforeUnmount,reactive,ref} from 'vue';
 import {isAbort} from '../../api/client';
 import {taskId} from '../../api/taskIds';
+import {notifyToast} from '../../shared/toast';
 import {createRegistrationApi,type RegistrationId,type RegistrationJob,type RegistrationSummary} from '../../api/registration';
 import type {RegistrationAction,RegistrationDeps,RegistrationLoadOptions,RegistrationQuery,RegistrationState} from './contracts';
 
@@ -25,7 +26,7 @@ export function useRegistration(deps:RegistrationDeps){
     query:RegistrationQuery;batchId:string;batchRefreshGeneration:number;statusCounts:Record<string,number>;facets:Record<string,any>;
     creating:boolean;pendingActions:Record<string,boolean>;lastCreate:any;lastAction:any;
     detail:ReturnType<typeof emptyDetail>;metaError:string;
-  }>({jobs:[],total:0,batch:null,batches:[],meta:null,summary:null,view:deps.view||'launch',loading:false,error:'',receipt:null,
+  }>({jobs:[],total:0,batch:null,batches:[],meta:null,summary:null,view:deps.view||'launch',loading:false,error:'',
     query:emptyQuery(),batchId:'',batchRefreshGeneration:0,statusCounts:{},facets:{},creating:false,pendingActions:{},lastCreate:null,lastAction:null,detail:emptyDetail(),metaError:''});
   const creating=computed(()=>state.creating);
   const registrationUnavailable=computed(()=>{
@@ -34,7 +35,7 @@ export function useRegistration(deps:RegistrationDeps){
     if(!state.meta)return state.metaError||'注册资格未确认，请刷新后重试';
     return feature?.enabled===true?'':String(feature?.reason||'注册资格未确认，请刷新后重试');
   });
-  const notify=(text:string)=>deps.notify?.(text);
+  const notify=(text:string)=>notifyToast(text,undefined,deps.notify);
   let readVersion=0,refreshGeneration=0,summaryVersion=0,metaVersion=0,detailVersion=0;
   let loadedScopeSignature='';
   let jobsTimer:number|undefined,summaryTimer:number|undefined,detailTimer:number|undefined;
@@ -204,8 +205,7 @@ export function useRegistration(deps:RegistrationDeps){
       :value.deleted_count!=null?`已删除 ${value.deleted_count} 个任务`
       :value.cancelled!=null?`已取消 ${value.cancelled} 个排队任务`:fallback);
     const skipped=Array.isArray(value.skipped)?value.skipped.length:0;
-    state.receipt={tone:value.warning?'warning':'success',message:String(detail)+(skipped?`，跳过 ${skipped} 个`:'')};
-    notify(state.receipt.message);
+    notify(String(detail)+(skipped?`，跳过 ${skipped} 个`:''));
   }
   function selectAcceptedBatch(receipt:Record<string,any>){
     const id=batchString(receipt.jobs?.[0]?.batch_id||receipt.job?.batch_id||receipt.batch_id);
@@ -227,7 +227,7 @@ export function useRegistration(deps:RegistrationDeps){
         void load();
         if(state.detail.id!==null)void refreshDetail();
         return receipt;
-      }catch(error){state.receipt={tone:'danger',message:message(error)};notify(state.receipt.message);throw error;}
+      }catch(error){notify(message(error));throw error;}
       finally{actionFlights.delete(key);delete state.pendingActions[key];}
     })();
     actionFlights.set(key,promise);return promise;
@@ -236,7 +236,7 @@ export function useRegistration(deps:RegistrationDeps){
     if(createFlight)return createFlight;
     if(registrationUnavailable.value){
       const reason=registrationUnavailable.value;
-      state.receipt={tone:'warning',message:reason};notify(reason);
+      notify(reason);
       return Promise.reject(new Error(reason));
     }
     if(!Number.isSafeInteger(payload.count)||payload.count<1||!Number.isSafeInteger(payload.workers)||payload.workers<1){
@@ -248,7 +248,7 @@ export function useRegistration(deps:RegistrationDeps){
         const receipt=await api.create({...payload});state.lastCreate=receipt;selectAcceptedBatch(receipt);
         mutationReceipt(receipt,`已提交 ${receipt.submitted||0} 个任务`);
         void load();return receipt;
-      }catch(error){state.receipt={tone:'danger',message:message(error)};notify(state.receipt.message);throw error;}
+      }catch(error){notify(message(error));throw error;}
       finally{state.creating=false;createFlight=undefined;}
     })();
     return createFlight;

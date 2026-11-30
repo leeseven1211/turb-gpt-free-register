@@ -36,6 +36,7 @@ window.TaskCenter = (() => {
       }
       const module = await import(root.dataset.moduleUrl);
       instance = module.mountTaskCenter(root, {
+        notify: (message, options) => showToast(message, options),
         onBatch: (batchId, roundId) => window.BulkTasks?.navigate('detail', {batch_id: batchId, round_id: roundId || ''}),
         onChanged: () => { if (ACTIVE_TAB === 'accounts') loadAccounts(); },
       });

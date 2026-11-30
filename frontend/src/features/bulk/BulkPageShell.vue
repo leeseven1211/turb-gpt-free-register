@@ -12,13 +12,13 @@ const navigation=shallowRef(normalizeBulkNavigation(props.initialNavigation));
 const reportNavigation=shallowRef<BulkNavigation|null>(null);
 const detailNavigation=computed(()=>reportNavigation.value??navigation.value);
 const listNavigation=shallowRef<BulkNavigation>(navigation.value.view==='list'?{...navigation.value}:{tab:'bulk',view:'list'});
-const active=ref(false),hostVisible=ref(false),error=ref(''),notice=ref(''),recovering=ref(false),pendingRevision=ref(0);
+const active=ref(false),hostVisible=ref(false),recovering=ref(false),pendingRevision=ref(0);
 const seed=shallowRef<BulkDraft|null>(null);
 const list=ref<InstanceType<typeof BulkList>|null>(null),create=ref<InstanceType<typeof BulkCreate>|null>(null),detail=ref<InstanceType<typeof BulkDetail>|null>(null);
 let disposed=false,navigationEpoch=0,visibilityEpoch=0,lastVisible=false,timer:ReturnType<typeof setTimeout>|undefined,refreshing:Promise<void>|null=null,refreshKey='';
 const visible=computed(()=>active.value&&hostVisible.value);
 const callbacks:BulkSliceCallbacks={...props.deps.callbacks,navigate:(view,extra,focus)=>{void navigate(view,extra,focus);},updateNavigation:extra=>{void updateNavigation(extra);},
- notify:message=>{notice.value=message;pendingRevision.value++;props.deps.callbacks.notify(message);},
+ notify:message=>{pendingRevision.value++;props.deps.callbacks.notify(message);},
  copyBatch:(query,source,operationKey)=>{void openDraft(query,source,operationKey);}};
 const intents:BulkIntentClient={
  pending:()=>{pendingRevision.value;return props.deps.intents.pending();},
@@ -64,15 +64,15 @@ function restoreNavigation(value:Partial<BulkNavigation>){
  if(navigation.value.view==='list')listNavigation.value={...navigation.value};
  navigationEpoch++;navigation.value=normalizeBulkNavigation(value);
  if(navigation.value.view==='list')listNavigation.value={...navigation.value};
- error.value='';notice.value='';reportNavigation.value=null;
+ reportNavigation.value=null;
 }
 async function navigate(view:BulkNavigation['view'],extra:Partial<BulkNavigation>={},report=false){
  if(report&&view==='detail'){
   const ticket=++navigationEpoch;
-  reportNavigation.value=normalizeBulkNavigation({tab:'bulk',view,...extra});error.value='';active.value=true;
+  reportNavigation.value=normalizeBulkNavigation({tab:'bulk',view,...extra});active.value=true;
   await nextTick();syncVisibility();await detail.value?.refresh(false);
   if(disposed||ticket!==navigationEpoch||!visible.value||!reportNavigation.value)return;
-  if(detail.value?.error){error.value=detail.value.error;closeListReport();return;}
+  if(detail.value?.error){const msg=detail.value.error;props.deps.callbacks.notify(/失败|错误/.test(msg)?msg:`打开报告失败：${msg}`);closeListReport();return;}
   await detail.value?.showReport();schedule();return;
  }
  restoreNavigation({tab:'bulk',view,...extra});active.value=true;
@@ -100,7 +100,7 @@ async function fromAccounts(selected=false,operationKey='plan_check',snapshot?:A
 async function newBatch(){await openDraft(props.deps.adapter.normalize(),null);}
 async function restoreSelectionRequest(body:BulkRecord,result:BulkRecord){await nextTick();create.value?.restoreSelectionRequest(body,result);}
 async function recover(selected?:BulkIntentRecord){
- if(recovering.value)return;recovering.value=true;error.value='';const ticket=navigationEpoch;
+ if(recovering.value)return;recovering.value=true;const ticket=navigationEpoch;
  try{const saved=findPendingBulkIntent(props.deps.intents,selected);if(!saved)return;const result=await props.deps.intents.recover(saved);
   if(disposed||ticket!==navigationEpoch||!visible.value){
    const id=result.id||result.batch_id||result.round_id;
@@ -109,7 +109,7 @@ async function recover(selected?:BulkIntentRecord){
   if(saved.path==='/selections'){seed.value=null;await restoreSelectionRequest(saved.body,result);await navigate('create');callbacks.notify('已找回原账号范围，新批次使用配置页已保存的设置。');}
   else if(saved.path==='/batches'){try{props.deps.storage.removeItem('turb_bulk_selection_v1');}catch{/* The accepted receipt is authoritative even when local cleanup is unavailable. */}await navigate('detail',{batch_id:bulkId(result.id||result.batch_id)});}
   else{const match=saved.path.match(/^\/batches\/([1-9]\d*)\//);if(match)await navigate('detail',{batch_id:match[1]});callbacks.notify('原请求回执已找回。');}
- }catch(cause){error.value=cause instanceof Error?cause.message:String(cause);}finally{recovering.value=false;pendingRevision.value++;}
+ }catch(cause){const msg=cause instanceof Error?cause.message:String(cause);props.deps.callbacks.notify(/失败|错误/.test(msg)?msg:`找回请求失败：${msg}`);}finally{recovering.value=false;pendingRevision.value++;}
 }
 function visibilityChanged(){const was=visible.value;syncVisibility();if(!was&&visible.value)void refresh(false);else schedule();}
 watch(delay,schedule,{flush:'post'});
@@ -123,8 +123,6 @@ defineExpose({activate,setVisible,refresh,showReport,navigationState,restoreNavi
    <h2 data-bulk-title>{{title}} <span v-if="navigation.view==='detail'" class="bulk-heading-id">#{{navigation.batch_id}}</span></h2>
    <div class="bulk-actions"><button v-if="navigation.view!=='list'" type="button" class="jobs-tb-btn" data-bulk-action="back-list" @click="navigation.view==='detail'?closeDetail():navigate('list')">批次列表</button><button type="button" class="jobs-tb-btn" data-bulk-action="refresh" @click="refresh(true)">刷新</button><button type="button" class="jobs-tb-btn" :class="navigation.view==='create'?'is-current':'jobs-tb-btn--primary'" :aria-current="navigation.view==='create'?'page':undefined" data-bulk-action="new" @click="newBatch">新建批次</button></div>
   </header>
-  <p v-if="error" class="bulk-error" data-bulk-error role="alert">{{error}}</p>
-  <p v-if="notice" class="bulk-notice" data-bulk-notice role="status">{{notice}}</p>
   <BulkReceiptRecovery v-if="navigation.view!=='create'" :pending="pending" :disabled="recovering" :recovering="recovering" @recover="recover"/>
   <div data-bulk-content>
    <BulkList v-show="navigation.view==='list'" ref="list" :navigation="navigation" :deps="listDeps"/>

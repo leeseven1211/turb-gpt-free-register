@@ -341,12 +341,18 @@ const waitReason = (value: unknown) => {
           远端账号并发属性在服务集成中维护。
         </p>
       </details>
-      <p v-if="preview.text || preview.error" class="config-tool-notice" role="status">{{ preview.error || preview.text }}</p>
+      <div v-if="preview.error" class="config-tool-notice config-action-error" role="alert">
+        <span>{{ preview.error }}</span>
+        <button
+          type="button"
+          class="btn"
+          :disabled="preview.loading"
+          @click="actions.loadConcurrencyPreview()"
+        >
+          重试迁移预览
+        </button>
+      </div>
     </template>
-
-    <p class="config-action-status" :class="{'config-action-error': state.error}" role="status" aria-live="polite">
-      {{ state.error || state.text || (busy ? '正在请求…' : '尚未查询') }}
-    </p>
   </div>
 </template>
 
@@ -503,16 +509,14 @@ const waitReason = (value: unknown) => {
 }
 
 .config-tool-notice {
-  font-size: 12px;
-  color: var(--config-muted, #596274);
-}
-
-.config-action-status {
-  min-height: 1.5em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
   padding: 8px 11px;
   border-radius: 8px;
   border: 1px solid var(--config-border, #e5e8ef);
-  background: var(--config-surface, #fff);
   font-size: 12px;
   color: var(--config-muted, #596274);
 }

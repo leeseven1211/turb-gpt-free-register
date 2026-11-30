@@ -6,7 +6,6 @@ import ListFilterSummary from '../../components/ListFilterSummary.vue';
 import {dateTimeLines} from '../../shared/time';
 import {useColumnWidths} from '../../shared/useColumnWidths';
 import EmailColumnFilter from './EmailColumnFilter.vue';
-import EmailReceipt from './EmailReceipt.vue';
 import ColumnResizer from '../../components/ColumnResizer.vue';
 import TableState from '../../components/TableState.vue';
 import ListToolbar from '../../components/ListToolbar.vue';
@@ -35,7 +34,7 @@ function removeFilter(key:string){if(key==='parent_id')props.owner.clearParent()
     <button class="ui-link" @click="widths.resetColumns">恢复列宽</button>
    </template>
   </ListToolbar>
-  <div v-if="state.error" class="ui-list-feedback is-error" role="alert">{{ state.error }} <button class="ui-link" @click="owner.refresh()">重试</button></div><EmailReceipt :receipt="state.receipt"/>
+  <div v-if="state.error" class="ui-list-feedback is-error" role="alert">{{ state.error }} <button class="ui-link" @click="owner.refresh()">重试</button></div>
   <div class="ui-table-scroll" tabindex="0" aria-label="历史子邮箱列表，可横向滚动"><table class="ui-table em-table" :style="{'--ui-table-width':`${widths.total.value}px`}"><colgroup><col v-for="(value,index) in widths.widths.value" :key="index" :style="{width:`${value}px`}"></colgroup><thead><tr>
    <th class="ui-col-check"><input type="checkbox" aria-label="全选当前页子邮箱" :checked="!!state.items.length&&checked===state.items.length" :indeterminate="checked>0&&checked<state.items.length" :disabled="!state.items.length" @change="owner.togglePage(($event.target as HTMLInputElement).checked)"><ColumnResizer label="选择" @start="widths.resize(0,$event)" @nudge="widths.resizeWithKeyboard(0,$event)"/></th>
    <th><EmailColumnFilter label="子邮箱" :value="state.filters.q" :active="active" @change="owner.updateFilters({q:$event})"/><ColumnResizer label="子邮箱" @start="widths.resize(1,$event)" @nudge="widths.resizeWithKeyboard(1,$event)"/></th>

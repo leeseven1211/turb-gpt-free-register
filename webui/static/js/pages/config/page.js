@@ -13,6 +13,7 @@ window.ConfigPage = (() => {
         const module = await import(root.dataset.moduleUrl);
         instance = module.mountConfig(root, {
           visible,
+          notify: (message, options) => showToast(message, options),
           onSavedFields(fields) {CONFIG = fields.map(field => ({...field}));},
           onSaved() {
             invalidateApiCache('/api/config');invalidateApiCache('/api/ui-settings');

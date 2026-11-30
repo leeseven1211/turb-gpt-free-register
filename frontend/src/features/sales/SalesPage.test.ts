@@ -33,8 +33,9 @@ function fixture(initialVisible=true) {
     async saveShop(){return {ok:true,shop:{id:7,name:'测试店铺',platform:'liandong',base_url:'https://wzyp.cn',token_env:'TOKEN_ENV',external_shop_id:'external-shop-7',enabled:true,owner_id:'local',sync_interval:60,last_synced_at:'2026-11-27T00:00:00Z',error_code:'shop_timeout',error_message:'上次同步超时',created_at:'2026-11-26T00:00:00Z',updated_at:'2026-11-27T00:00:00Z',token_configured:true}};},
     async deleteShop(shopId){calls.push({path:'deleteShop',body:shopId});return {ok:true,shop_id:shopId,deleted:true,archived:false};},
   };
-  const wrapper=mount(SalesPage,{attachTo:document.body,props:{api,initialVisible}});
-  return {wrapper,calls,api};
+  const notify=vi.fn();
+  const wrapper=mount(SalesPage,{attachTo:document.body,props:{api,initialVisible,notify}});
+  return {wrapper,calls,api,notify};
 }
 
 afterEach(()=>{document.body.replaceChildren();vi.restoreAllMocks();});
@@ -81,7 +82,7 @@ describe('SalesPage',()=>{
   });
 
   it('删除先确认，取消保留店铺，确认后刷新并清空已删除店铺的筛选',async()=>{
-    const {wrapper,calls,api}=fixture();
+    const {wrapper,calls,api,notify}=fixture();
     await flushPromises();
     await wrapper.get('[aria-label="店铺"]').setValue('7');
     await wrapper.get('[data-open-management]').trigger('click');
@@ -96,7 +97,8 @@ describe('SalesPage',()=>{
     expect(calls.find(call=>call.path==='deleteShop')?.body).toBe(7);
     expect(wrapper.find('[data-delete-shop="7"]').exists()).toBe(false);
     expect((wrapper.get('[aria-label="店铺"]').element as HTMLSelectElement).selectedIndex).toBe(0);
-    expect(wrapper.text()).toContain('店铺已删除');
+    expect(notify).toHaveBeenCalledWith('店铺已删除。');
+    expect(wrapper.text()).not.toContain('店铺已删除。');
   });
 
   it('删除失败时在确认区域显示原因并允许重试',async()=>{
@@ -135,19 +137,54 @@ describe('SalesPage',()=>{
     expect(body?.item_ids).toEqual([1,3]);
   });
 
-  it('展示部分失败回执，并保留失败条目选择供重试',async()=>{
-    const {wrapper,calls,api}=fixture();
+  it('仅内联展示失败回执且支持关闭，全部成功仅走右上角通知',async()=>{
+    const {wrapper,calls,api,notify}=fixture();
     await flushPromises();
     await wrapper.get('[data-item-check="1"]').setValue(true);
-    vi.spyOn(api,'changeStatus').mockResolvedValue({
-      ok:true,items:[{id:1,status:'failed',error_code:'source_unavailable',message:'来源不可达'}],
-      total:1,success_count:0,failed_count:1,
+    await wrapper.get('[data-item-check="2"]').setValue(true);
+    vi.spyOn(api,'changeStatus').mockResolvedValueOnce({
+      ok:true,items:[{id:2,status:'listed'},{id:1,status:'failed',error_code:'source_unavailable',message:'来源不可达'}],
+      total:2,success_count:1,failed_count:1,
     });
     await wrapper.get('[data-bulk-status="listed"]').trigger('click');
     await flushPromises();
-    expect(wrapper.text()).toContain('来源不可达');
+    const banner=wrapper.get('[data-sales-batch-receipts]');
+    expect(banner.text()).toContain('来源不可达');
+    expect(banner.text()).not.toContain('#2 · listed');
     expect(wrapper.findAll('tbody input:checked')).toHaveLength(1);
     expect(calls.some(call=>call.path==='status')).toBe(false);
+    await wrapper.get('[data-dismiss-receipts]').trigger('click');
+    expect(wrapper.find('[data-sales-batch-receipts]').exists()).toBe(false);
+
+    vi.spyOn(api,'changeStatus').mockResolvedValueOnce({
+      ok:true,items:[{id:1,status:'listed'}],
+      total:1,success_count:1,failed_count:0,
+    });
+    await wrapper.get('[data-bulk-status="listed"]').trigger('click');
+    await flushPromises();
+    expect(notify).toHaveBeenCalledWith('已更新 1 项');
+    expect(wrapper.find('[data-sales-batch-receipts]').exists()).toBe(false);
+  });
+
+  it('销售配置加载失败显示独立重试横幅，瞬态同步失败仅走右上角通知',async()=>{
+    const {wrapper,api,notify}=fixture(false);
+    const shopsSpy=vi.spyOn(api,'shops')
+      .mockRejectedValueOnce(new Error('销售配置接口超时'))
+      .mockResolvedValueOnce({ok:true,shops:[{id:7,name:'测试店铺',platform:'liandong',base_url:'https://wzyp.cn',token_env:'TOKEN_ENV',external_shop_id:'external-shop-7',enabled:true,owner_id:'local',sync_interval:60,last_synced_at:null,error_code:'',error_message:'',created_at:'2026-11-26T00:00:00Z',updated_at:'2026-11-27T00:00:00Z',token_configured:true}]});
+    (wrapper.vm as unknown as {setVisible:(value:boolean)=>void}).setVisible(true);
+    await flushPromises();
+    expect(wrapper.get('[data-sales-meta-error]').text()).toContain('销售配置接口超时');
+    await wrapper.get('[data-sales-meta-error] button').trigger('click');
+    await flushPromises();
+    expect(shopsSpy).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[data-sales-meta-error]').exists()).toBe(false);
+
+    vi.spyOn(api,'syncShop').mockRejectedValueOnce(new Error('同步队列拥堵'));
+    await wrapper.get('[aria-label="店铺"]').setValue('7');
+    await wrapper.findAll('.sales-toolbar .ui-list-toolbar__actions .ui-button').at(-1)!.trigger('click');
+    await flushPromises();
+    expect(notify).toHaveBeenCalledWith('同步队列拥堵');
+    expect(wrapper.find('.ui-list-feedback').exists()).toBe(false);
   });
 
   it('initialVisible=false 时延迟加载配置，隐藏后不接收迟到响应',async()=>{

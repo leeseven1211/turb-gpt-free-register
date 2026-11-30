@@ -33,23 +33,23 @@ export function useEmailInventory(api:EmailApi,deps:EmailMountDependencies){
  }
  async function bulkDelete(){
   const items=Array.from(state.selected.values(),identity),source=state.filters.source;if(!items.length||state.busy)return;
-  await write(async()=>{if(!await deps.confirm(`确定从本地邮箱池移除选中的 ${items.length} 个邮箱吗？\n\n${deletionWarning}`))return;const result=await api.bulkDelete({items,source},bulkOptions());const requested=new Set(items.map(keyOf)),removed=new Set((Array.isArray(result.deleted)?result.deleted:[]).map(keyOf).filter(key=>requested.has(key)));for(const key of removed)state.selected.delete(key);if(removed.size){state.items=state.items.filter(row=>!removed.has(keyOf(row)));state.total=Math.max(0,state.total-removed.size);}state.receipt=receipt('删除结果',mutationDetail(result,'delete'),result.skipped?.length?'warning':'success');await sharedRefresh();});
+  await write(async()=>{if(!await deps.confirm(`确定从本地邮箱池移除选中的 ${items.length} 个邮箱吗？\n\n${deletionWarning}`))return;const result=await api.bulkDelete({items,source},bulkOptions());const requested=new Set(items.map(keyOf)),removed=new Set((Array.isArray(result.deleted)?result.deleted:[]).map(keyOf).filter(key=>requested.has(key)));for(const key of removed)state.selected.delete(key);if(removed.size){state.items=state.items.filter(row=>!removed.has(keyOf(row)));state.total=Math.max(0,state.total-removed.size);}state.receipt=receipt('删除结果',mutationDetail(result,'delete'),result.skipped?.length?'warning':'success');const deletedCount=result.deleted_count??removed.size,skippedCount=result.skipped?.length||0;deps.notify(`已删除 ${deletedCount} 个${skippedCount?`，跳过 ${skippedCount} 个`:''}`);await sharedRefresh();});
  }
  async function bulkStatus(status:string){
   const items=Array.from(state.selected.values(),identity),source=state.filters.source;if(!items.length||state.busy)return;
   const label=({available:'未使用/可用',disabled:'停用',failed:'失败'} as Record<string,string>)[status]||status;
-  await write(async()=>{if(!await deps.confirm(`确定把选中的 ${items.length} 个邮箱标记为${label}吗？`))return;const result=await api.bulkStatus({items,status,source,note:`批量标记${label}`},bulkOptions());for(const row of Array.isArray(result.updated)?result.updated:[])if(items.some(item=>keyOf(item)===keyOf(row)))state.selected.delete(keyOf(row));state.receipt=receipt('状态更新',mutationDetail(result,'status'),result.skipped?.length?'warning':'success');await sharedRefresh();});
+  await write(async()=>{if(!await deps.confirm(`确定把选中的 ${items.length} 个邮箱标记为${label}吗？`))return;const result=await api.bulkStatus({items,status,source,note:`批量标记${label}`},bulkOptions());for(const row of Array.isArray(result.updated)?result.updated:[])if(items.some(item=>keyOf(item)===keyOf(row)))state.selected.delete(keyOf(row));state.receipt=receipt('状态更新',mutationDetail(result,'status'),result.skipped?.length?'warning':'success');const updatedCount=result.updated_count??(Array.isArray(result.updated)?result.updated.length:0),skippedCount=result.skipped?.length||0;deps.notify(`已更新 ${updatedCount} 个${skippedCount?`，跳过 ${skippedCount} 个`:''}`);await sharedRefresh();});
  }
  async function rowAction(row:EmailRow,action:string){
   const item=identity(row);await write(async()=>{
    if(action==='delete'){
     if(!await deps.confirm(`确定从本地邮箱池移除 ${item.email}？\n\n${deletionWarning}`))return;
-    const result=await api.delete(item);if(result.deleted){state.selected.delete(keyOf(item));state.items=state.items.filter(row=>keyOf(row)!==keyOf(item));state.total=Math.max(0,state.total-1);state.receipt=receipt('本地已移除',result.sync?.message||'本地已移除，保留使用历史','success');await sharedRefresh();}
-    else state.receipt=receipt('未移除',result.reason||'邮箱未移除','warning');
+    const result=await api.delete(item);if(result.deleted){state.selected.delete(keyOf(item));state.items=state.items.filter(row=>keyOf(row)!==keyOf(item));state.total=Math.max(0,state.total-1);const msg=result.sync?.message||'本地已移除，保留使用历史';state.receipt=receipt('本地已移除',msg,'success');deps.notify(msg);await sharedRefresh();}
+    else{const reason=result.reason||'邮箱未能移除';state.receipt=receipt('未移除',reason,'warning');deps.notify(result.reason?`未能移除：${result.reason}`:'邮箱未能移除');}
    }else{
     if(['replaced','pending_sync'].includes(row.status||''))return;
     const notes:Record<string,string>={available:'手动恢复可用',disabled:'手动停用',failed:'手动标记失败'};
-    if(!notes[action])return;await api.status({...item,status:action,note:notes[action]});state.receipt=receipt('状态已更新',`${item.email}：${notes[action]}`,'success');await sharedRefresh();
+    if(!notes[action])return;await api.status({...item,status:action,note:notes[action]});state.receipt=receipt('状态已更新',`${item.email}：${notes[action]}`,'success');deps.notify(`状态已更新：${item.email}`);await sharedRefresh();
    }
   });
  }

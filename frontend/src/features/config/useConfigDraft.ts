@@ -1,10 +1,26 @@
 import {computed, getCurrentScope, onScopeDispose, reactive, readonly, ref, shallowRef} from 'vue';
 import {ConfigApiError, sanitizeConfigFields} from '../../api/config';
+import {notifyToast, type NotifyFn, type ToastTone} from '../../shared/toast';
 import {normalizeConfigReceipt, validateConfigUpdates} from './configState';
 import type {
   ConfigCompositeDraft, ConfigDraftDependencies, ConfigDraftOwner, ConfigField, ConfigFieldErrors,
   ConfigSavedEvent, ConfigSaveOutcome, ConfigSaveReceipt, ConfigUpdates, ConfigValue, SecretDraft,
 } from './contracts';
+
+function formatSaveToast(saved: ConfigSaveReceipt): {message: string; tone: ToastTone} {
+  const dbPart = saved.persistedDbRevision !== null ? `数据库保存版本 ${saved.persistedDbRevision}` : '数据库保存成功';
+  const workerPart = saved.workerApplication.state === 'applied'
+    ? 'Worker 已应用'
+    : saved.workerApplication.state === 'error'
+      ? 'Worker 应用异常'
+      : saved.workerApplication.state === 'pending'
+        ? 'Worker 等待应用'
+        : 'Worker 应用状态待确认';
+  const parts = ['配置已保存', dbPart, workerPart];
+  if (saved.restartRequired.length) parts.push(`需重启：${saved.restartRequired.join('、')}`);
+  const tone: ToastTone = saved.restartRequired.length || saved.workerApplication.state === 'error' ? 'warning' : 'success';
+  return {message: parts.join(' · '), tone};
+}
 
 interface Entry {value: ConfigValue; generation: number; secret?: SecretDraft; composite?: ConfigCompositeDraft; forced?: boolean}
 const clone = <T>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value));
@@ -142,7 +158,7 @@ export function createConfigDraft(deps: ConfigDraftDependencies): ConfigDraftOwn
     const first = Object.keys(found)[0];
     if (first) navigateField(first);
   }
-  async function save(keys: readonly string[]): Promise<ConfigSaveOutcome> {
+  async function save(keys: readonly string[], options: {notify?: NotifyFn | false} = {}): Promise<ConfigSaveOutcome> {
     if (disposed) return {status: 'disposed'};
     if (saving.value) return {status: 'busy'};
     const snapshot = new Map<string, Entry>();
@@ -156,6 +172,10 @@ export function createConfigDraft(deps: ConfigDraftDependencies): ConfigDraftOwn
     const invalid = validate(updates);
     if (Object.keys(invalid).length) {showErrors(invalid); return {status: 'validation-error', fields: invalid};}
     saving.value = true; error.value = ''; submittedKeys = new Set(snapshot.keys());
+    const emitToast = (message: string, tone: ToastTone) => {
+      if (options.notify === false) return;
+      notifyToast(message, {tone}, options.notify ?? deps.notify);
+    };
     try {
       const response = await deps.api.save(updates);
       if (disposed) return {status: 'disposed'};
@@ -180,6 +200,8 @@ export function createConfigDraft(deps: ConfigDraftDependencies): ConfigDraftOwn
       receipt.value = saved;
       try {await refresh({force: true});} catch {saved.refreshFailed = true; receipt.value = {...saved};}
       if (!disposed) {
+        const toastSpec = formatSaveToast(saved);
+        emitToast(toastSpec.message, toastSpec.tone);
         const event = {keys: saved.savedKeys, receipt: clone(saved), fields: clone(fields.value)};
         for (const callback of listeners) {
           try {callback(event);} catch {/* A consumer cannot turn committed persistence into a failed save. */}
@@ -197,7 +219,9 @@ export function createConfigDraft(deps: ConfigDraftDependencies): ConfigDraftOwn
         showErrors(current);
         return {status: 'validation-error', fields: clone(current)};
       }
-      error.value = failure instanceof ConfigApiError ? failure.message : '配置保存失败，草稿已保留';
+      const message = failure instanceof ConfigApiError ? failure.message : '配置保存失败，草稿已保留';
+      error.value = message;
+      emitToast(message, 'error');
       return {status: 'error'};
     } finally {
       saving.value = false; submittedKeys = new Set();
@@ -206,9 +230,9 @@ export function createConfigDraft(deps: ConfigDraftDependencies): ConfigDraftOwn
   async function saveSubset(keysOrUpdates: readonly string[] | ConfigUpdates): Promise<ConfigSaveOutcome> {
     if (disposed) return {status: 'disposed'};
     if (saving.value) return {status: 'busy'};
-    if (Array.isArray(keysOrUpdates)) return save(keysOrUpdates);
+    if (Array.isArray(keysOrUpdates)) return save(keysOrUpdates, {notify: false});
     for (const [key, value] of Object.entries(keysOrUpdates)) setField(key, value, {force: true});
-    return save(Object.keys(keysOrUpdates));
+    return save(Object.keys(keysOrUpdates), {notify: false});
   }
   function dispose() {
     disposed = true; readGeneration++;
@@ -222,7 +246,7 @@ export function createConfigDraft(deps: ConfigDraftDependencies): ConfigDraftOwn
     navigationTarget, field, readField, isDirty: key => Boolean(entries[key]), secretDraft,
     readComposite: key => clone(entries[key]?.composite), setField, setSecret,
     clearSecret: key => setSecret(key, {mode: 'clear'}), setComposite, reset, initialize, refresh,
-    saveAll: () => save(dirtyKeys.value), saveSubset, navigateField,
+    saveAll: (options?: {notify?: NotifyFn | false}) => save(dirtyKeys.value, options), saveSubset, navigateField,
     subscribeSaved(callback) {listeners.add(callback); return () => listeners.delete(callback);},
     dispose,
   };

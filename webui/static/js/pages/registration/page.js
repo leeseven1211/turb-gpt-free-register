@@ -4,7 +4,7 @@ window.RegistrationPage = (() => {
   const bridge = window.createPageBridge({
     rootId:'registrationRoot', tabId:'tab-register', mount:'mountRegistration', initialView:'launch',
     notify: message => showToast(`注册页面加载失败：${message}`),
-    dependencies: () => ({notify:message=>showToast(message), confirm:message=>window.confirm(message),
+    dependencies: () => ({notify:(message,options)=>showToast(message,options), confirm:message=>window.confirm(message),
       openTask:(taskId,runId,stepId)=>window.TaskCenter?.openDetail(taskId,runId,stepId)}),
   });
   return {

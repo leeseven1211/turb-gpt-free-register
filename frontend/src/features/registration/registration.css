@@ -526,7 +526,6 @@
 .registration-selection{flex:none;display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:var(--ui-radius-pill);background:var(--ui-color-brand-soft);color:var(--ui-color-brand);font-size:12px;font-weight:600;white-space:nowrap}
 .registration-status-badge{gap:5px}
 .registration-status-badge::before{content:'';width:6px;height:6px;border-radius:50%;flex:none;background:currentColor;opacity:.85}
-.registration-receipt{position:sticky;bottom:12px;margin:10px 0;padding:9px 14px;border:1px solid var(--ui-color-border);border-radius:var(--ui-radius-md);background:#eef1f5;box-shadow:var(--ui-shadow-sm)}.registration-receipt.is-success{background:var(--ui-color-success-soft);border-color:var(--ui-color-success-border)}.registration-receipt.is-warning{background:var(--ui-color-warning-soft);border-color:var(--ui-color-warning-border)}.registration-receipt.is-danger{background:var(--ui-color-danger-soft);border-color:var(--ui-color-danger-border)}
 .registration-dialog{position:fixed;inset:0;margin:auto;z-index:1300;overflow:auto;padding:0;border-radius:var(--ui-radius-lg);background:var(--ui-color-surface,#fff);color:var(--ui-color-text,#222);box-shadow:var(--ui-shadow-md)}
 .registration-dialog header{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;border-bottom:1px solid var(--ui-color-border);background:rgba(255,255,255,.96);backdrop-filter:blur(8px)}
 .registration-dialog-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;flex:1}

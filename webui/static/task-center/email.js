@@ -1,14 +1,14 @@
-import { B as e, C as t, F as n, G as r, H as i, K as a, L as o, Q as s, S as c, X as l, _ as u, d, dt as f, et as p, ft as m, g as h, h as g, j as _, k as v, l as y, lt as b, m as x, n as S, s as C, st as w, v as T, x as E } from "./_plugin-vue_export-helper-CBsH_ZoE.js";
+import { B as e, C as t, F as n, G as r, H as i, K as a, L as o, Q as s, S as c, X as l, _ as u, d, dt as f, et as p, ft as m, g as h, h as g, j as _, k as v, l as y, lt as b, m as x, n as S, s as C, st as w, v as T, x as E } from "./_plugin-vue_export-helper-BSZsFlS8.js";
 import { n as D, r as O, t as k } from "./client-B5R_MNgP.js";
 import { a as A, i as j, r as M, t as N } from "./bulkMutations-3wwPI3-H.js";
-import { a as ee, i as P, n as F, o as te, r as I, s as ne, t as L } from "./ListFilterSummary-DwGug9cc.js";
-import { t as R } from "./ListResult-JHNNs3JY.js";
-import { t as z } from "./ListPagination-CSFkV2Gz.js";
+import { a as ee, i as P, n as F, o as te, r as I, s as ne, t as L } from "./ListFilterSummary-DN3J0ibO.js";
+import { t as R } from "./ListResult-CDSUTaxx.js";
+import { t as z } from "./ListPagination-DkDYBtdx.js";
 import { n as re, t as B } from "./time-DOD6oyhP.js";
-import { n as V, t as H } from "./ColumnResizer-XOclQup1.js";
-import { t as ie } from "./TableState-CxHYH8ID.js";
-import { t as ae } from "./ListToolbar-B8ViQxj1.js";
-import { t as oe } from "./useNativeDialog-BgHdu813.js";
+import { n as V, t as H } from "./ColumnResizer-SH_iGXBa.js";
+import { t as ie } from "./TableState-DIqc-308.js";
+import { t as ae } from "./ListToolbar-DKzsGzeg.js";
+import { t as oe } from "./useNativeDialog-DWisXYg9.js";
 import { r as se } from "./taskIds-BlchWwUp.js";
 // src/features/email/presentation.ts
 var U = {
@@ -241,7 +241,9 @@ function fe(e, t) {
 				source: i
 			}, d()), o = new Set(r.map(J)), s = new Set((Array.isArray(a.deleted) ? a.deleted : []).map(J).filter((e) => o.has(e)));
 			for (let e of s) n.selected.delete(e);
-			s.size && (n.items = n.items.filter((e) => !s.has(J(e))), n.total = Math.max(0, n.total - s.size)), n.receipt = X("删除结果", f(a, "delete"), a.skipped?.length ? "warning" : "success"), await l();
+			s.size && (n.items = n.items.filter((e) => !s.has(J(e))), n.total = Math.max(0, n.total - s.size)), n.receipt = X("删除结果", f(a, "delete"), a.skipped?.length ? "warning" : "success");
+			let c = a.deleted_count ?? s.size, u = a.skipped?.length || 0;
+			t.notify(`已删除 ${c} 个${u ? `，跳过 ${u} 个` : ""}`), await l();
 		});
 	}
 	async function m(r) {
@@ -261,7 +263,9 @@ function fe(e, t) {
 				note: `批量标记${o}`
 			}, d());
 			for (let e of Array.isArray(s.updated) ? s.updated : []) i.some((t) => J(t) === J(e)) && n.selected.delete(J(e));
-			n.receipt = X("状态更新", f(s, "status"), s.skipped?.length ? "warning" : "success"), await l();
+			n.receipt = X("状态更新", f(s, "status"), s.skipped?.length ? "warning" : "success");
+			let c = s.updated_count ?? (Array.isArray(s.updated) ? s.updated.length : 0), u = s.skipped?.length || 0;
+			t.notify(`已更新 ${c} 个${u ? `，跳过 ${u} 个` : ""}`), await l();
 		});
 	}
 	async function h(r, i) {
@@ -270,20 +274,27 @@ function fe(e, t) {
 			if (i === "delete") {
 				if (!await t.confirm(`确定从本地邮箱池移除 ${a.email}？\n\n仅本地移除，不抹历史；存在本地址账号或换绑账号时会跳过；已用、未知或有成功历史的地址保留租约；母子地址分别判断，保留必要收码资料。`)) return;
 				let r = await e.delete(a);
-				r.deleted ? (n.selected.delete(J(a)), n.items = n.items.filter((e) => J(e) !== J(a)), n.total = Math.max(0, n.total - 1), n.receipt = X("本地已移除", r.sync?.message || "本地已移除，保留使用历史", "success"), await l()) : n.receipt = X("未移除", r.reason || "邮箱未移除", "warning");
+				if (r.deleted) {
+					n.selected.delete(J(a)), n.items = n.items.filter((e) => J(e) !== J(a)), n.total = Math.max(0, n.total - 1);
+					let e = r.sync?.message || "本地已移除，保留使用历史";
+					n.receipt = X("本地已移除", e, "success"), t.notify(e), await l();
+				} else {
+					let e = r.reason || "邮箱未能移除";
+					n.receipt = X("未移除", e, "warning"), t.notify(r.reason ? `未能移除：${r.reason}` : "邮箱未能移除");
+				}
 			} else {
 				if (["replaced", "pending_sync"].includes(r.status || "")) return;
-				let t = {
+				let o = {
 					available: "手动恢复可用",
 					disabled: "手动停用",
 					failed: "手动标记失败"
 				};
-				if (!t[i]) return;
+				if (!o[i]) return;
 				await e.status({
 					...a,
 					status: i,
-					note: t[i]
-				}), n.receipt = X("状态已更新", `${a.email}：${t[i]}`, "success"), await l();
+					note: o[i]
+				}), n.receipt = X("状态已更新", `${a.email}：${o[i]}`, "success"), t.notify(`状态已更新：${a.email}`), await l();
 			}
 		});
 	}
@@ -367,8 +378,7 @@ function pe(e, t) {
 		parentEmail: "",
 		selected: /* @__PURE__ */ new Map(),
 		loading: !1,
-		error: "",
-		receipt: null
+		error: ""
 	}), r = de(n, async (t, r) => {
 		for (let i = 0; i < 2; i++) {
 			let a = await e.history({
@@ -430,9 +440,9 @@ function pe(e, t) {
 			let e = n.selected.size ? Array.from(n.selected.values()) : n.items;
 			if (!e.length) t.notify("当前没有可复制的子邮箱");
 			else try {
-				await t.clipboard(e.map((e) => e.email).filter(Boolean).join("\n")), n.receipt = X("已复制", `已复制 ${e.length} 条历史子邮箱`, "success");
+				await t.clipboard(e.map((e) => e.email).filter(Boolean).join("\n")), t.notify(`已复制 ${e.length} 条历史子邮箱`);
 			} catch (e) {
-				n.receipt = X("复制失败", Y(e), "danger");
+				t.notify(`复制失败：${Y(e)}`);
 			}
 		}
 	};
@@ -1814,7 +1824,6 @@ var Te = ["aria-busy"], Ee = { class: "em-heading" }, De = ["disabled"], Oe = {
 				class: "ui-link",
 				onClick: x[3] ||= (t) => e.owner.refresh()
 			}, "重试")])) : u("", !0),
-			c($e, { receipt: w(i).receipt }, null, 8, ["receipt"]),
 			g("div", Dt, [g("table", {
 				class: "ui-table em-table",
 				style: f({ "--ui-table-width": `${w(a).total.value}px` })

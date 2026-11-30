@@ -107,9 +107,20 @@ describe('registration owner lifecycle',()=>{
     const api=apiFixture(),notify=vi.fn(),owner=makeOwner({api,visible:true,notify});
     await owner.ensureMeta();
     await owner.create({count:1,workers:3,email_source:'outlook',debug_enabled:false});
-    expect(owner.state.receipt).toEqual({tone:'success',message:'已提交 1 个任务'});
     expect(notify).toHaveBeenCalledWith('已提交 1 个任务');
+    expect('receipt' in owner.state).toBe(false);
     owner.setVisible(false);
+  });
+  it('notifies errors on failed action or create and falls back to globalThis.showToast',async()=>{
+    const showToast=vi.fn();
+    vi.stubGlobal('showToast',showToast);
+    try{
+      const api=apiFixture(),owner=makeOwner({api,visible:true});
+      vi.mocked(api.action).mockRejectedValueOnce(new Error('操作被拒绝'));
+      await expect(owner.action('/api/jobs/1/stop',{})).rejects.toThrow('操作被拒绝');
+      expect(showToast).toHaveBeenCalledWith('操作被拒绝');
+      owner.setVisible(false);
+    }finally{vi.unstubAllGlobals();}
   });
   it('批次重跑只提交失败与部分成功任务，取消项仍可单条重试',async()=>{
     const api=apiFixture(),confirm=vi.fn(async()=>true),owner=makeOwner({api,visible:true,confirm});

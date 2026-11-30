@@ -73,8 +73,8 @@ describe('批次创建 owner',()=>{
   vi.useFakeTimers();const h=setup();let ready=false;h.handlers.read=async path=>path==='/catalog'?catalog():path.startsWith('/query-facets')?{facets:{},matched:4}:{id:'71',state:ready?'ready':'preparing',target_count:4,selection_revision:2};await h.owner.initialize();await h.owner.createBatch();await h.owner.createBatch(true);const reads=h.calls.length;await vi.advanceTimersByTimeAsync(10000);expect(h.calls).toHaveLength(reads);expect(h.owner.creating.value).toBe(true);expect(h.owner.needsRefresh.value).toBe(true);
   ready=true;await Promise.all([h.owner.refresh(),h.owner.refresh()]);expect(h.calls.filter(call=>call.path==='/selections')).toHaveLength(1);expect(h.calls.filter(call=>call.path==='/batches')).toHaveLength(1);expect(h.owner.creating.value).toBe(false);
  });
- it('准备结果为空或失败时不创建批次',async()=>{
-  for(const selection of [{id:'71',state:'ready',target_count:0,selection_revision:1},{id:'71',state:'failed',error_code:'snapshot_failed',error:{message:'范围准备失败'}}]){const h=setup();h.handlers.post=async()=>selection;await h.owner.initialize();await h.owner.createBatch();expect(h.calls.some(call=>call.path==='/batches')).toBe(false);expect(h.owner.error.value).toMatch(/没有匹配账号|范围准备失败/);expect(h.owner.creating.value).toBe(false);}
+ it('准备结果为空或失败时不创建批次并通知错误',async()=>{
+  for(const selection of [{id:'71',state:'ready',target_count:0,selection_revision:1},{id:'71',state:'failed',error_code:'snapshot_failed',error:{message:'范围准备失败'}}]){const h=setup();h.handlers.post=async()=>selection;await h.owner.initialize();await h.owner.createBatch();expect(h.calls.some(call=>call.path==='/batches')).toBe(false);expect(h.owner.error.value).toBe('');expect(h.callbacks.notify).toHaveBeenLastCalledWith(expect.stringMatching(/没有匹配账号|范围准备失败/));expect(h.owner.creating.value).toBe(false);}
  });
  it('并发数校验定位字段且不提交',async()=>{
   const h=setup();await h.owner.initialize();h.owner.setDraftField('max_concurrency',129);await h.owner.createBatch();expect(h.calls.some(call=>call.body)).toBe(false);expect(h.owner.errorField.value).toBe('max_concurrency');h.owner.setDraftField('max_concurrency',2.5);await h.owner.createBatch();expect(h.calls.some(call=>call.body)).toBe(false);
@@ -100,8 +100,8 @@ describe('批次创建 owner',()=>{
  it('选择回执恢复重新还原原账号范围，清除旧limit后不能沿用截断选择',async()=>{
   const h=setup();const body={operation:{key:'plan_check',version:1},source:{kind:'query',query:h.deps.adapter.normalize({limit:5,filters:{email:'saved@example.test'}})},parameters:{timezone_offset_min:0},expected_config_revision:'r1'};h.store.setItem('turb_bulk_intent:selection',JSON.stringify({key:'saved-key',signature:JSON.stringify({path:'/selections',body})}));h.handlers.post=async()=>({id:'71',state:'ready',target_count:5,selection_revision:1});await h.owner.recover();expect(h.owner.draft.value.query.filters.email).toBe('saved@example.test');expect(h.owner.draft.value.query.limit).toBeNull();expect(h.owner.selection.value).toBeNull();expect(h.callbacks.navigate).toHaveBeenCalledWith('create');
  });
- it('真实401保留草稿与请求，错误提示重新登录',async()=>{
-  const h=setup();h.owner.applySeed(h.draft({name:'保留草稿'}));h.handlers.post=async()=>{throw new BulkApiError('登录失效',401);};await h.owner.initialize();await h.owner.createBatch();expect(h.owner.error.value).toContain('请重新登录');expect(JSON.parse(h.store.getItem('turb_bulk_draft_v1')!).name).toBe('保留草稿');expect(h.owner.pendingCount.value).toBe(1);
+ it('真实401保留草稿与请求，通知提示重新登录',async()=>{
+  const h=setup();h.owner.applySeed(h.draft({name:'保留草稿'}));h.handlers.post=async()=>{throw new BulkApiError('登录失效',401);};await h.owner.initialize();await h.owner.createBatch();expect(h.owner.error.value).toBe('');expect(h.callbacks.notify).toHaveBeenLastCalledWith(expect.stringContaining('请重新登录'));expect(JSON.parse(h.store.getItem('turb_bulk_draft_v1')!).name).toBe('保留草稿');expect(h.owner.pendingCount.value).toBe(1);
  });
  it('卸载取消读取且不会在稍后继续创建',async()=>{
   const h=setup();const pending=deferred<unknown>();h.handlers.post=async()=>pending.promise;await h.owner.initialize();const writing=h.owner.createBatch();h.scope.stop();pending.resolve({id:'71',state:'ready',target_count:3});await writing;expect(h.calls.some(call=>call.path==='/batches')).toBe(false);expect(h.callbacks.navigate).not.toHaveBeenCalled();

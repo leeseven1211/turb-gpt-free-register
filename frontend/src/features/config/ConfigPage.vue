@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch} from 'vue';
+import type {NotifyFn} from '../../shared/toast';
 import type {ConfigDraftOwner, ConfigField as Field} from './contracts';
 import type {ConfigActions} from './configActions';
 import ConfigNavigation from './ConfigNavigation.vue';
@@ -23,7 +24,7 @@ import {
 } from './navigation';
 import './config.css';
 
-const props = withDefaults(defineProps<{owner: ConfigDraftOwner; actions: ConfigActions; active?: boolean}>(), {
+const props = withDefaults(defineProps<{owner: ConfigDraftOwner; actions: ConfigActions; active?: boolean; notify?: NotifyFn}>(), {
   active: true,
 });
 
@@ -199,7 +200,7 @@ function protectDraft(event: BeforeUnloadEvent) {
 }
 
 async function save() {
-  const result = await props.owner.saveAll();
+  const result = await props.owner.saveAll({notify: props.notify});
   if (result.status === 'validation-error') {
     const key = Object.keys(result.fields || {})[0];
     if (key) props.owner.navigateField(key);
@@ -260,7 +261,6 @@ const poolRules = [
 <template>
   <div ref="root" class="config-vue-page">
     <p v-if="owner.loading.value" class="config-vue-banner" role="status">正在读取配置…</p>
-    <p v-if="owner.error.value" class="config-vue-banner config-vue-error" role="alert">{{ owner.error.value }}</p>
     <p v-if="owner.refreshError.value" class="config-vue-banner config-vue-error" role="status">
       <span>{{ owner.refreshError.value }}</span>
       <button type="button" @click="owner.refresh({force: true})">重新读取配置</button>
@@ -470,36 +470,19 @@ const poolRules = [
       </div>
     </div>
 
-    <div v-if="owner.dirtyCount.value || owner.receipt.value" class="config-vue-savebar">
+    <div v-if="owner.dirtyCount.value > 0 || owner.saving.value" class="config-vue-savebar">
       <div class="config-vue-save-state" role="status" aria-live="polite">
         <strong>
           {{
             errors.length
               ? '请检查标记的配置项'
-              : owner.error.value
-                ? '保存失败，请重试'
-                : owner.dirtyCount.value
-                  ? `${owner.dirtyCount.value} 项待保存`
-                  : '配置已保存'
+              : owner.saving.value
+                ? '正在保存配置…'
+                : `${owner.dirtyCount.value} 项待保存`
           }}
         </strong>
-        <span v-if="owner.error.value && !errors.length">请检查网络或服务状态后重试</span>
-        <span v-if="owner.receipt.value">
-          数据库保存{{ owner.receipt.value.persistedDbRevision !== null ? `版本 ${owner.receipt.value.persistedDbRevision}` : '成功' }}
-          · Worker
-          {{
-            owner.receipt.value.workerApplication.state === 'applied'
-              ? '已应用'
-              : owner.receipt.value.workerApplication.state === 'error'
-                ? '应用异常'
-                : owner.receipt.value.workerApplication.state === 'pending'
-                  ? '等待应用'
-                  : '应用状态待确认'
-          }}
-        </span>
-        <span v-if="owner.receipt.value?.restartRequired.length">
-          需重启：{{ owner.receipt.value.restartRequired.join('、') }}
-        </span>
+        <span v-if="errors.length">请修正标红项后重新保存</span>
+        <span v-else-if="owner.dirtyCount.value">草稿仅保留在当前页面，点击右侧按钮保存全部修改</span>
       </div>
       <div class="config-vue-save-actions">
         <button type="button" :disabled="!owner.dirtyCount.value || owner.saving.value" @click="discard">撤销修改</button>

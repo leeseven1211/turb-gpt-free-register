@@ -3,7 +3,7 @@ window.ExtractWorkbenchPage = (() => {
   const bridge = window.createPageBridge({
     rootId:'extractWorkbenchRoot', tabId:'tab-extract-workbench', mount:'mountExtractWorkbench',
     notify:message=>showToast(`提链工作台加载失败：${message}`),
-    dependencies:()=>({notify:message=>showToast(message), confirm:message=>window.confirm(message),
+    dependencies:()=>({notify:(message,options)=>showToast(message,options), confirm:message=>window.confirm(message),
       copyText:async value=>{if(!await copyText(value,false))throw new Error('复制失败');},
       accountSources:{...LIST_FACET_LABELS.source,manual:'手动配置邮箱'},
       onReady:()=>markViewReady('extract-workbench')}),

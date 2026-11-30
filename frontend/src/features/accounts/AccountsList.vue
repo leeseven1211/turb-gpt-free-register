@@ -14,7 +14,7 @@ const props=defineProps<{adapter:AccountQueryAdapter;api:AccountsReadApi;present
 const list=useAccounts(props.adapter,props.api);
 const {query,items,facets,searchTerms,total,page,size,pages,selected,loading,error,visible,invalidSearch,draftSearch,stale,pageSelected,pageIndeterminate}=list;
 const table=ref<InstanceType<typeof AccountsTable>>(),search=ref<HTMLInputElement>();
-const openFilter=ref<string|null>(null),documentVisible=ref(typeof document==='undefined'||!document.hidden),actionError=ref('');
+const openFilter=ref<string|null>(null),documentVisible=ref(typeof document==='undefined'||!document.hidden);
 // Portal menus recreate their buttons; keep pending actions with the list owner.
 const pendingActions=new Set<string>();
 const emailStatus=accountFilters.find(column=>column.key==='email_status')!;
@@ -34,13 +34,12 @@ function clearFilter(key:string){
   const column=accountFilters.find(column=>column.key===key);
   if(column)changeFilter(column.key as AccountFilterField,column.kind==='text'?'':[]);
 }
-function report(cause:unknown){actionError.value=cause instanceof Error?cause.message:'账号操作暂不可用';props.callbacks.notify?.(actionError.value);}
+function report(cause:unknown){props.callbacks.notify?.(cause instanceof Error?cause.message:'账号操作暂不可用');}
 async function invoke(action:string,id:string,trigger:HTMLElement|null){
   if(stale.value||!visible.value||!documentVisible.value)return;
   const pendingKey=JSON.stringify([id,action]);
   if(pendingActions.has(pendingKey))return;
   pendingActions.add(pendingKey);
-  actionError.value='';
   try{
     const context=list.getActionContext({ids:[id],requireEmails:action.startsWith('account-email-invalid:')});
     await props.callbacks.invoke(action,context,trigger);
@@ -48,7 +47,6 @@ async function invoke(action:string,id:string,trigger:HTMLElement|null){
 }
 function detail(id:string,trigger:HTMLElement|null){
   if(stale.value||!visible.value||!documentVisible.value)return;
-  actionError.value='';
   const row=list.getRowSnapshot(id);
   if(!row){report(new Error('账号详情暂不可用，请先刷新列表'));return;}
   let lease:ReturnType<typeof list.openPlanDetailsConsumer>|undefined;
@@ -91,7 +89,7 @@ defineExpose({refresh:list.refresh,pollStatuses:list.pollStatuses,setVisible,set
     </div>
     <slot name="feedback"/>
     <p v-if="invalidSearch" id="accountAdvancedSearchErrorV2" class="ac-feedback" role="alert">{{ error }}</p>
-    <div v-else-if="actionError||(error&&items.length)" class="ac-feedback" role="alert"><span>{{ actionError||error }}</span><button v-if="error" type="button" class="ac-link" @click="list.refresh">重试</button></div>
+    <div v-else-if="error&&items.length" class="ac-feedback" role="alert"><span>{{ error }}</span><button type="button" class="ac-link" @click="list.refresh">重试</button></div>
     <AccountsTable ref="table" :items="items" :selected="selected" :query="query" :facets="facets" :presentation="presentation" :loading="loading" :error="error" :invalid-search="invalidSearch" :stale="stale" :visible="visible&&documentVisible" :page-selected="pageSelected" :page-indeterminate="pageIndeterminate" :open-filter="openFilter" @update:open-filter="openFilter=$event" @filter="changeFilter" @clear-filter="clearFilter" @select="list.toggle" @select-page="list.togglePage" @action="invoke" @detail="detail" @retry="list.refresh" @rendered="callbacks.afterRender?.($event)"/>
     <ListPagination compact :page="page" :size="size" :pages="pages" :total="total" :busy="loading" :page-sizes="[10,20,30,50,100]" label="账号列表分页" @update:page="list.setPage" @update:size="list.setSize"/>
   </section>

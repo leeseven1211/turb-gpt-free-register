@@ -272,4 +272,45 @@ describe('one configuration draft owner', () => {
     await reading;
     expect(api.save).toHaveBeenCalledTimes(1);
   });
+
+  it('notifies success, restart warning, and error on saveAll and falls back to globalThis.showToast', async () => {
+    const notify = vi.fn();
+    const api: ConfigApi = {
+      getSchema: vi.fn().mockResolvedValue(fields()),
+      save: vi.fn()
+        .mockResolvedValueOnce({updated: ['ONE'], persisted_db_revision: 5, worker_application: {state: 'applied'}})
+        .mockResolvedValueOnce({updated: ['ONE'], persisted_db_revision: 6, worker_application: {state: 'applied'}, restart_required: ['ONE']})
+        .mockRejectedValueOnce(new ConfigApiError('保存通道异常', 500, '')),
+      invalidate: vi.fn(),
+    };
+    const owner = createConfigDraft({api, initialFields: fields(), notify});
+    owner.setField('ONE', 2);
+    await owner.saveAll();
+    expect(notify).toHaveBeenLastCalledWith('配置已保存 · 数据库保存版本 5 · Worker 已应用', {tone: 'success'});
+
+    owner.setField('ONE', 3);
+    await owner.saveAll();
+    expect(notify).toHaveBeenLastCalledWith('配置已保存 · 数据库保存版本 6 · Worker 已应用 · 需重启：ONE', {tone: 'warning'});
+
+    owner.setField('ONE', 4);
+    expect((await owner.saveAll()).status).toBe('error');
+    expect(notify).toHaveBeenLastCalledWith('保存通道异常', {tone: 'error'});
+
+    const showToast = vi.fn();
+    vi.stubGlobal('showToast', showToast);
+    try {
+      const fallbackOwner = createConfigDraft({api: {
+        getSchema: vi.fn().mockResolvedValue(fields()),
+        save: vi.fn().mockResolvedValue({updated: ['ONE'], persisted_db_revision: 7, worker_application: {state: 'applied'}}),
+        invalidate: vi.fn(),
+      }, initialFields: fields()});
+      fallbackOwner.setField('ONE', 5);
+      await fallbackOwner.saveAll();
+      expect(showToast).toHaveBeenCalledWith('配置已保存 · 数据库保存版本 7 · Worker 已应用', {tone: 'success'});
+      fallbackOwner.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    owner.dispose();
+  });
 });

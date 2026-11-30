@@ -235,7 +235,7 @@ window.BulkTasks = (() => {
         instance = module.mountBulk(root, {
           query: window.AccountQuery, navigation, isVisible,
           callbacks: {
-            navigate() {}, updateNavigation() {}, notify: message => showToast(message),
+            navigate() {}, updateNavigation() {}, notify: (message, options) => showToast(message, options),
             formatDateTime: value => value ? formatDateTime(value) : '—',
             facetLabel: (group,value) => facetLabel(group,value),
             openTask: (taskId,runId) => openAccountTaskLog(taskId,runId || null),

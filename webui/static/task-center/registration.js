@@ -1,21 +1,22 @@
-import { C as e, F as t, G as n, H as r, K as i, L as a, M as o, Q as s, S as c, _ as l, a as u, c as d, d as f, dt as p, et as m, ft as h, g, h as _, i as v, j as y, l as b, lt as x, m as S, n as C, o as w, s as T, st as E, t as D, v as O, w as ee, x as k } from "./_plugin-vue_export-helper-CBsH_ZoE.js";
-import { n as A, r as j, t as M } from "./ListFilterSummary-DwGug9cc.js";
-import { n as te, t as ne } from "./ColumnResizer-XOclQup1.js";
-import { t as re } from "./TableState-CxHYH8ID.js";
-import { t as ie } from "./ListResult-JHNNs3JY.js";
+import { C as e, F as t, G as n, H as r, K as i, L as a, M as o, Q as s, S as c, _ as l, a as u, c as d, d as f, dt as p, et as m, ft as h, g, h as _, i as v, j as y, l as b, lt as x, m as S, n as C, o as w, s as T, st as E, t as D, v as O, w as ee, x as k } from "./_plugin-vue_export-helper-BSZsFlS8.js";
+import { n as A, r as j, t as M } from "./ListFilterSummary-DN3J0ibO.js";
+import { n as te, t as ne } from "./ColumnResizer-SH_iGXBa.js";
+import { t as re } from "./TableState-DIqc-308.js";
+import { t as ie } from "./ListResult-CDSUTaxx.js";
 import { n as N, r as ae } from "./client-B5R_MNgP.js";
 import { t as oe } from "./errorLabels-DD_9Zgl1.js";
 import { n as P, t as F } from "./time-DOD6oyhP.js";
-import { A as se, C as I, _ as L, a as R, b as z, g as ce, i as B, m as V, n as H, o as U, t as W, v as G, x as K, y as q } from "./StepEvidence-DXyLTI1s.js";
-import { t as J } from "./useNativeDialog-BgHdu813.js";
-import { t as le } from "./ListPagination-CSFkV2Gz.js";
+import { A as se, C as I, _ as L, a as R, b as z, g as ce, i as B, m as V, n as H, o as U, t as W, v as G, x as K, y as q } from "./StepEvidence-DaX4WNr8.js";
+import { t as J } from "./useNativeDialog-DWisXYg9.js";
+import { t as le } from "./ListPagination-DkDYBtdx.js";
 import { a as Y, r as ue } from "./taskIds-BlchWwUp.js";
+import { t as de } from "./toast-T1KNFB7d.js";
 // src/features/registration/RegistrationFilters.vue?vue&type=script&setup=true&lang.ts
-var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"], pe = ["value", "aria-label"], me = ["value"], he = ["value"], Z = ["value"], ge = [
+var fe = { class: "registration-filter-fields" }, X = { key: 0 }, pe = ["value"], me = ["value", "aria-label"], he = ["value"], ge = ["value"], Z = ["value"], _e = [
 	"type",
 	"value",
 	"aria-label"
-], _e = { class: "list-filter-actions" }, ve = /*#__PURE__*/ D(/* @__PURE__ */ e({
+], ve = { class: "list-filter-actions" }, ye = /*#__PURE__*/ D(/* @__PURE__ */ e({
 	__name: "RegistrationFilters",
 	props: {
 		column: {},
@@ -71,14 +72,14 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 			open: e.open,
 			"onUpdate:open": s[7] ||= (e) => c("update:open", e)
 		}, {
-			default: n(() => [_("div", de, [
-				e.column ? l("", !0) : (t(), O("label", fe, [s[8] ||= k("筛选列", -1), i(_("select", {
+			default: n(() => [_("div", fe, [
+				e.column ? l("", !0) : (t(), O("label", X, [s[8] ||= k("筛选列", -1), i(_("select", {
 					"onUpdate:modelValue": s[0] ||= (e) => p.value = e,
 					"aria-label": "选择注册任务筛选列"
 				}, [(t(), O(f, null, a(o, (e, t) => _("option", {
 					key: t,
 					value: t
-				}, h(e), 9, X)), 64))], 512), [[u, p.value]])])),
+				}, h(e), 9, pe)), 64))], 512), [[u, p.value]])])),
 				_("label", null, [k(h(o[v.value]) + " ", 1), v.value === "email_source" ? (t(), O("select", {
 					key: 0,
 					value: y.value,
@@ -87,7 +88,7 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 				}, [s[9] ||= _("option", { value: "" }, "全部邮箱来源", -1), (t(!0), O(f, null, a(e.sources, (e) => (t(), O("option", {
 					key: e.value,
 					value: e.value
-				}, h(e.label || e.value), 9, me))), 128))], 40, pe)) : v.value === "status" ? (t(), O("select", {
+				}, h(e.label || e.value), 9, he))), 128))], 40, me)) : v.value === "status" ? (t(), O("select", {
 					key: 1,
 					value: y.value,
 					"aria-label": "筛选状态值",
@@ -95,15 +96,15 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 				}, [s[10] ||= _("option", { value: "" }, "全部状态", -1), (t(!0), O(f, null, a(b.value, (e) => (t(), O("option", {
 					key: e,
 					value: e
-				}, h(x(e)), 9, Z))), 128))], 40, he)) : (t(), O("input", {
+				}, h(x(e)), 9, Z))), 128))], 40, ge)) : (t(), O("input", {
 					key: 2,
 					type: v.value.startsWith("date_") ? "date" : "search",
 					value: y.value,
 					"aria-label": `筛选${o[v.value]}值`,
 					onChange: s[3] ||= (e) => C(e.target.value),
 					onKeydown: s[4] ||= d((e) => c("update:open", !1), ["enter"])
-				}, null, 40, ge))]),
-				_("div", _e, [_("button", {
+				}, null, 40, _e))]),
+				_("div", ve, [_("button", {
 					type: "button",
 					onClick: s[5] ||= (e) => C("")
 				}, "清除此列"), _("button", {
@@ -121,52 +122,52 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 			"open"
 		]));
 	}
-}), [["__scopeId", "data-v-e4a53bb8"]]), ye = { class: "registration-progress" }, be = {
+}), [["__scopeId", "data-v-e4a53bb8"]]), be = { class: "registration-progress" }, xe = {
 	key: 0,
 	class: "registration-stage-heading"
-}, xe = { key: 0 }, Se = [
+}, Se = { key: 0 }, Ce = [
 	"title",
 	"aria-pressed",
 	"onClick"
-], Ce = { class: "registration-step-title" }, we = {
+], we = { class: "registration-step-title" }, Te = {
 	key: 0,
-	class: "registration-step-mark",
-	"aria-hidden": "true"
-}, Te = {
-	key: 1,
 	class: "registration-step-mark",
 	"aria-hidden": "true"
 }, Ee = {
+	key: 1,
+	class: "registration-step-mark",
+	"aria-hidden": "true"
+}, De = {
 	key: 2,
 	class: "registration-step-dot is-pulse",
 	"aria-hidden": "true"
-}, De = {
+}, Oe = {
 	key: 3,
 	class: "registration-step-dot is-warning",
 	"aria-hidden": "true"
-}, Oe = {
+}, ke = {
 	key: 4,
 	class: "registration-step-dot is-muted",
 	"aria-hidden": "true"
-}, ke = { class: "registration-step-name" }, Ae = { class: "registration-step-meta" }, je = { class: "registration-step-state" }, Me = { "data-registration-step-duration": "" }, Ne = {
+}, Ae = { class: "registration-step-name" }, je = { class: "registration-step-meta" }, Me = { class: "registration-step-state" }, Ne = { "data-registration-step-duration": "" }, Pe = {
 	key: 0,
 	class: "registration-step-pause"
-}, Pe = {
+}, Fe = {
 	key: 1,
 	class: "registration-step-dep"
-}, Fe = ["aria-label", "onClick"], Ie = ["data-tone"], Le = {
+}, Ie = ["aria-label", "onClick"], Le = ["data-tone"], Q = {
 	class: "registration-stage-selected-info",
 	"aria-live": "polite"
-}, Q = { class: "registration-stage-selected-head" }, Re = { class: "registration-stage-selected-state" }, ze = { key: 0 }, Be = { key: 1 }, Ve = { class: "registration-batch-actions registration-stage-selected-actions" }, He = ["aria-label"], Ue = {
+}, Re = { class: "registration-stage-selected-head" }, ze = { class: "registration-stage-selected-state" }, Be = { key: 0 }, Ve = { key: 1 }, He = { class: "registration-batch-actions registration-stage-selected-actions" }, Ue = ["aria-label"], We = {
 	key: 3,
 	class: "registration-step-note"
-}, We = {
+}, Ge = {
 	key: 4,
 	class: "registration-relations-details"
-}, Ge = { class: "registration-relations-list" }, Ke = { class: "registration-relations-head" }, qe = { class: "registration-relations-state" }, Je = { class: "registration-dialog-title" }, Ye = ["data-tone"], Xe = { class: "registration-dialog-body" }, Ze = {
+}, Ke = { class: "registration-relations-list" }, qe = { class: "registration-relations-head" }, Je = { class: "registration-relations-state" }, Ye = { class: "registration-dialog-title" }, Xe = ["data-tone"], Ze = { class: "registration-dialog-body" }, Qe = {
 	key: 0,
 	class: "registration-dialog-pause"
-}, Qe = /* @__PURE__ */ e({
+}, $e = /* @__PURE__ */ e({
 	__name: "RegistrationProgress",
 	props: {
 		job: {},
@@ -239,8 +240,8 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 				r.inline ? "点击步骤查看阶段摘要" : "点击步骤查看对应日志"
 			].filter(Boolean).join("\n");
 		}
-		return (n, r) => (t(), O("div", ye, [
-			o.value.length ? (t(), O("div", be, [e.inline ? (t(), O("h3", xe, "执行阶段")) : l("", !0), r[5] ||= _("p", { class: "registration-step-note" }, "按首次记录排列，不代表固定执行顺序", -1)])) : l("", !0),
+		return (n, r) => (t(), O("div", be, [
+			o.value.length ? (t(), O("div", xe, [e.inline ? (t(), O("h3", Se, "执行阶段")) : l("", !0), r[5] ||= _("p", { class: "registration-step-note" }, "按首次记录排列，不代表固定执行顺序", -1)])) : l("", !0),
 			o.value.length ? (t(), O("ul", {
 				key: 1,
 				class: x(["registration-steps", `is-count-${o.value.length === 1 ? "1" : o.value.length === 2 ? "2" : "many"}`]),
@@ -255,18 +256,18 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 				"aria-pressed": e.inline ? v.value === n : void 0,
 				onClick: (e) => y(n)
 			}, [
-				_("strong", Ce, [E(K)(n) === "success" || E(K)(n) === "recovered" ? (t(), O("span", we, "✓")) : [
+				_("strong", we, [E(K)(n) === "success" || E(K)(n) === "recovered" ? (t(), O("span", Te, "✓")) : [
 					"failed",
 					"request_unknown",
 					"manual_reconcile",
 					"password_confirmation_pending"
-				].includes(E(K)(n)) ? (t(), O("span", Te, "!")) : [
+				].includes(E(K)(n)) ? (t(), O("span", Ee, "!")) : [
 					"running",
 					"active",
 					"queued",
 					"waiting",
 					"awaiting_confirmation"
-				].includes(E(K)(n)) ? (t(), O("span", Ee)) : [
+				].includes(E(K)(n)) ? (t(), O("span", De)) : [
 					"stopped",
 					"interrupted",
 					"debug_paused",
@@ -275,38 +276,38 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 					"unconfirmed",
 					"record_incomplete",
 					"deferred"
-				].includes(E(K)(n)) ? (t(), O("span", De)) : (t(), O("span", Oe)), _("span", ke, h(E(z)(n)), 1)]),
-				_("span", Ae, [_("small", je, h(E(R)(n)), 1), _("small", Me, "耗时 " + h(C(n)), 1)]),
+				].includes(E(K)(n)) ? (t(), O("span", Oe)) : (t(), O("span", ke)), _("span", Ae, h(E(z)(n)), 1)]),
+				_("span", je, [_("small", Me, h(E(R)(n)), 1), _("small", Ne, "耗时 " + h(C(n)), 1)]),
 				(t(!0), O(f, null, a(E(B)(n), (e) => (t(), O("small", {
 					key: e,
 					class: "registration-step-marker"
 				}, h(e), 1))), 128)),
-				ee(n) ? (t(), O("small", Ne, h(ee(n)), 1)) : l("", !0),
-				T(n) ? (t(), O("span", Pe, h(T(n)), 1)) : l("", !0)
-			], 8, Se), e.inline ? l("", !0) : (t(), O("button", {
+				ee(n) ? (t(), O("small", Pe, h(ee(n)), 1)) : l("", !0),
+				T(n) ? (t(), O("span", Fe, h(T(n)), 1)) : l("", !0)
+			], 8, Ce), e.inline ? l("", !0) : (t(), O("button", {
 				key: 0,
 				type: "button",
 				"aria-label": `查看${E(z)(n)}的关系与证据`,
 				onClick: (e) => s.value = n
-			}, "详情", 8, Fe))], 2))), 128))], 6)) : l("", !0),
+			}, "详情", 8, Ie))], 2))), 128))], 6)) : l("", !0),
 			v.value ? (t(), O("div", {
 				key: 2,
 				class: "registration-stage-selected",
 				"data-tone": E(K)(v.value)
-			}, [_("div", Le, [_("div", Q, [_("strong", null, h(E(z)(v.value)), 1), _("span", Re, " · " + h(E(R)(v.value)), 1)]), v.value.reason || v.value.message ? (t(), O("p", ze, h(v.value.reason || v.value.message), 1)) : e.focusFailure && E(q)(v.value) === E(V)(e.job.progress?.failure).step_id && E(V)(e.job.progress?.failure).message ? (t(), O("p", Be, h(E(V)(e.job.progress?.failure).message), 1)) : l("", !0)]), _("div", Ve, [_("button", {
+			}, [_("div", Q, [_("div", Re, [_("strong", null, h(E(z)(v.value)), 1), _("span", ze, " · " + h(E(R)(v.value)), 1)]), v.value.reason || v.value.message ? (t(), O("p", Be, h(v.value.reason || v.value.message), 1)) : e.focusFailure && E(q)(v.value) === E(V)(e.job.progress?.failure).step_id && E(V)(e.job.progress?.failure).message ? (t(), O("p", Ve, h(E(V)(e.job.progress?.failure).message), 1)) : l("", !0)]), _("div", He, [_("button", {
 				type: "button",
 				class: "registration-stage-btn-detail",
 				"aria-label": `查看${E(z)(v.value)}的关系与证据`,
 				onClick: r[0] ||= (e) => s.value = v.value
-			}, "阶段详情", 8, He), _("button", {
+			}, "阶段详情", 8, Ue), _("button", {
 				type: "button",
 				class: "registration-stage-btn-log",
 				onClick: r[1] ||= (e) => i("log", E(q)(v.value))
-			}, "阶段日志")])], 8, Ie)) : o.value.length ? l("", !0) : (t(), O("p", Ue, "暂无阶段记录，可查看任务日志。")),
-			o.value.length ? (t(), O("details", We, [r[6] ||= _("summary", null, "依赖与执行记录", -1), _("div", Ge, [(t(!0), O(f, null, a(o.value, (e) => (t(), O("div", {
+			}, "阶段日志")])], 8, Le)) : o.value.length ? l("", !0) : (t(), O("p", We, "暂无阶段记录，可查看任务日志。")),
+			o.value.length ? (t(), O("details", Ge, [r[6] ||= _("summary", null, "依赖与执行记录", -1), _("div", Ke, [(t(!0), O(f, null, a(o.value, (e) => (t(), O("div", {
 				key: E(q)(e),
 				class: "registration-relations-item"
-			}, [_("div", Ke, [_("strong", null, h(E(z)(e)), 1), _("span", qe, h(E(R)(e)), 1)]), c(H, {
+			}, [_("div", qe, [_("strong", null, h(E(z)(e)), 1), _("span", Je, h(E(R)(e)), 1)]), c(H, {
 				step: e,
 				siblings: o.value
 			}, null, 8, ["step", "siblings"])]))), 128))])])) : l("", !0),
@@ -318,81 +319,81 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 				onCancel: r[3] ||= b((e) => s.value = void 0, ["prevent"]),
 				onClose: r[4] ||= (e) => s.value = void 0,
 				onClick: D
-			}, [_("header", null, [_("div", Je, [_("h3", null, h(s.value ? E(z)(s.value) : "步骤详情"), 1), s.value ? (t(), O("span", {
+			}, [_("header", null, [_("div", Ye, [_("h3", null, h(s.value ? E(z)(s.value) : "步骤详情"), 1), s.value ? (t(), O("span", {
 				key: 0,
 				class: "registration-dialog-pill",
 				"data-tone": E(K)(s.value)
-			}, h(E(R)(s.value)), 9, Ye)) : l("", !0)]), _("button", {
+			}, h(E(R)(s.value)), 9, Xe)) : l("", !0)]), _("button", {
 				type: "button",
 				class: "ui-button registration-dialog-close",
 				onClick: r[2] ||= (e) => s.value = void 0
-			}, "关闭")]), _("div", Xe, [s.value && ee(s.value) ? (t(), O("p", Ze, h(ee(s.value)), 1)) : l("", !0), s.value ? (t(), g(W, {
+			}, "关闭")]), _("div", Ze, [s.value && ee(s.value) ? (t(), O("p", Qe, h(ee(s.value)), 1)) : l("", !0), s.value ? (t(), g(W, {
 				key: 1,
 				step: s.value,
 				siblings: o.value
 			}, null, 8, ["step", "siblings"])) : l("", !0)])], 544)
 		]));
 	}
-}), $e = ["aria-busy"], et = { class: "registration-batch-header" }, tt = { class: "registration-batch-title" }, nt = ["data-tone"], rt = {
+}), et = ["aria-busy"], tt = { class: "registration-batch-header" }, nt = { class: "registration-batch-title" }, rt = ["data-tone"], it = {
 	key: 1,
 	class: "registration-hint"
-}, it = {
+}, at = {
 	key: 0,
 	class: "registration-hint registration-batch-meta"
-}, at = { key: 0 }, ot = { key: 1 }, st = {
+}, ot = { key: 0 }, st = { key: 1 }, ct = {
 	key: 0,
 	class: "registration-batch-actions"
-}, ct = ["value"], lt = ["value"], ut = ["disabled"], dt = ["disabled"], ft = ["disabled"], pt = {
+}, lt = ["value"], ut = ["value"], dt = ["disabled"], ft = ["disabled"], pt = ["disabled"], mt = {
 	key: 0,
 	class: "registration-batch-notice",
 	role: "alert"
-}, mt = {
+}, ht = {
 	key: 1,
 	class: "registration-batch-notice"
-}, ht = {
+}, gt = {
 	class: "registration-batch-meter",
 	"aria-hidden": "true"
-}, gt = ["data-tone"], _t = {
+}, _t = ["data-tone"], vt = {
 	class: "registration-batch-filters",
 	role: "group",
 	"aria-label": "按批次任务状态筛选"
-}, vt = [
+}, yt = [
 	"data-batch-filter",
 	"aria-pressed",
 	"onClick"
-], yt = ["data-tone"], bt = ["data-tone"], xt = { class: "registration-batch-row" }, St = { class: "registration-batch-identity" }, Ct = { class: "registration-batch-result" }, wt = ["data-tone"], Tt = { key: 0 }, Et = {
+], bt = ["data-tone"], xt = ["data-tone"], St = { class: "registration-batch-row" }, Ct = { class: "registration-batch-identity" }, wt = { class: "registration-batch-result" }, Tt = ["data-tone"], Et = { key: 0 }, Dt = {
 	key: 0,
 	class: "registration-batch-timing"
-}, Dt = { key: 0 }, Ot = { class: "registration-batch-dates" }, kt = { key: 0 }, At = ["datetime", "title"], jt = { key: 1 }, Mt = ["datetime", "title"], Nt = { class: "registration-batch-actions registration-batch-row-actions" }, Pt = [
+}, Ot = { key: 0 }, kt = { class: "registration-batch-dates" }, At = { key: 0 }, jt = ["datetime", "title"], Mt = { key: 1 }, Nt = ["datetime", "title"], Pt = { class: "registration-batch-actions registration-batch-row-actions" }, Ft = [
 	"aria-label",
 	"aria-expanded",
 	"aria-controls",
 	"onClick"
-], Ft = ["aria-label", "onClick"], It = ["disabled", "onClick"], Lt = [
+], It = ["aria-label", "onClick"], Lt = ["disabled", "onClick"], Rt = [
 	"id",
 	"hidden",
 	"data-progress-state"
-], Rt = {
+], zt = {
 	key: 0,
 	class: "registration-step-note",
 	role: "alert"
-}, zt = ["onClick"], Bt = {
+}, Bt = ["onClick"], Vt = {
 	key: 1,
 	class: "registration-step-note",
 	role: "status"
-}, Vt = { key: 0 }, Ht = { class: "registration-diagnostic-code" }, Ut = { key: 1 }, Wt = { class: "registration-attempt-head" }, Gt = {
+}, Ht = { key: 0 }, Ut = { class: "registration-diagnostic-code" }, Wt = { key: 1 }, Gt = { class: "registration-attempt-head" }, Kt = {
 	key: 0,
 	class: "registration-diagnostic-code"
-}, Kt = { key: 1 }, qt = { class: "registration-attempt-head" }, Jt = {
+}, qt = { key: 1 }, Jt = { class: "registration-attempt-head" }, Yt = {
 	key: 0,
 	class: "registration-diagnostic-code"
-}, Yt = { key: 1 }, Xt = {
+}, Xt = { key: 1 }, Zt = {
 	key: 0,
 	class: "registration-batch-notice"
-}, Zt = {
+}, Qt = {
 	class: "registration-batch-footer registration-hint",
 	"aria-live": "polite"
-}, Qt = /* @__PURE__ */ e({
+}, $t = /* @__PURE__ */ e({
 	__name: "RegistrationBatchPanel",
 	props: {
 		batch: {},
@@ -597,19 +598,19 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 			"aria-labelledby": "registration-batch-title",
 			"aria-busy": e.loading
 		}, [
-			_("header", et, [_("div", null, [_("div", tt, [
+			_("header", tt, [_("div", null, [_("div", nt, [
 				r[5] ||= _("h2", { id: "registration-batch-title" }, "任务批次进度", -1),
 				e.batch ? (t(), O("span", {
 					key: 0,
 					class: "registration-state",
 					"data-tone": te.value.tone
-				}, h(te.value.label), 9, nt)) : l("", !0),
-				e.batch?.projection_delayed ? (t(), O("span", rt, "进度同步中")) : l("", !0)
-			]), e.batch ? (t(), O("p", it, [
+				}, h(te.value.label), 9, rt)) : l("", !0),
+				e.batch?.projection_delayed ? (t(), O("span", it, "进度同步中")) : l("", !0)
+			]), e.batch ? (t(), O("p", at, [
 				_("span", null, h(ie(e.batch.total ?? w.value.all)) + " 个任务", 1),
-				e.batch.workers ? (t(), O("span", at, "并发 " + h(e.batch.workers), 1)) : l("", !0),
-				re.value ? (t(), O("span", ot, "批次耗时 " + h(re.value), 1)) : l("", !0)
-			])) : l("", !0)]), b.value.length ? (t(), O("div", st, [
+				e.batch.workers ? (t(), O("span", ot, "并发 " + h(e.batch.workers), 1)) : l("", !0),
+				re.value ? (t(), O("span", st, "批次耗时 " + h(re.value), 1)) : l("", !0)
+			])) : l("", !0)]), b.value.length ? (t(), O("div", ct, [
 				_("select", {
 					value: e.batchId,
 					"aria-label": "选择任务批次",
@@ -617,37 +618,37 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 				}, [(t(!0), O(f, null, a(b.value, (e) => (t(), O("option", {
 					key: String(e.batch_id),
 					value: String(e.batch_id)
-				}, h(W(e)), 9, lt))), 128))], 40, ct),
+				}, h(W(e)), 9, ut))), 128))], 40, lt),
 				e.actions.stopBatch ? (t(), O("button", {
 					key: 0,
 					type: "button",
 					disabled: e.mutating,
 					onClick: r[1] ||= (e) => o("batchAction", "stopBatch")
-				}, "停止运行", 8, ut)) : l("", !0),
+				}, "停止运行", 8, dt)) : l("", !0),
 				e.actions.cancelBatch ? (t(), O("button", {
 					key: 1,
 					type: "button",
 					disabled: e.mutating,
 					onClick: r[2] ||= (e) => o("batchAction", "cancelBatch")
-				}, "取消排队", 8, dt)) : l("", !0),
+				}, "取消排队", 8, ft)) : l("", !0),
 				e.actions.retryBatch ? (t(), O("button", {
 					key: 2,
 					type: "button",
 					disabled: e.mutating,
 					onClick: r[3] ||= (e) => o("batchAction", "retryBatch")
-				}, "重跑失败", 8, ft)) : l("", !0)
+				}, "重跑失败", 8, pt)) : l("", !0)
 			])) : l("", !0)]),
-			e.error ? (t(), O("div", pt, [k(h(e.error) + " ", 1), _("button", {
+			e.error ? (t(), O("div", mt, [k(h(e.error) + " ", 1), _("button", {
 				type: "button",
 				onClick: r[4] ||= (e) => o("refresh")
-			}, "刷新批次")])) : !e.batch || !v.value.length ? (t(), O("p", mt, h(e.loading ? "正在读取任务批次…" : "暂无注册任务批次"), 1)) : l("", !0),
+			}, "刷新批次")])) : !e.batch || !v.value.length ? (t(), O("p", ht, h(e.loading ? "正在读取任务批次…" : "暂无注册任务批次"), 1)) : l("", !0),
 			e.batch && w.value.all ? (t(), O(f, { key: 2 }, [
-				_("div", ht, [(t(!0), O(f, null, a(T.value.slice(1), (e) => (t(), O("span", {
+				_("div", gt, [(t(!0), O(f, null, a(T.value.slice(1), (e) => (t(), O("span", {
 					key: e.key,
 					"data-tone": e.key,
 					style: p({ flexGrow: w.value[e.key] })
-				}, null, 12, gt))), 128))]),
-				_("div", _t, [(t(!0), O(f, null, a(T.value, (e) => (t(), O("button", {
+				}, null, 12, _t))), 128))]),
+				_("div", vt, [(t(!0), O(f, null, a(T.value, (e) => (t(), O("button", {
 					key: e.key,
 					type: "button",
 					"data-batch-filter": e.key,
@@ -658,58 +659,58 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 					class: "registration-status-dot",
 					"data-tone": e.key,
 					"aria-hidden": "true"
-				}, null, 8, yt)), k(h(e.label) + " " + h(ie(w.value[e.key])), 1)], 8, vt))), 128))]),
+				}, null, 8, bt)), k(h(e.label) + " " + h(ie(w.value[e.key])), 1)], 8, yt))), 128))]),
 				(t(!0), O(f, null, a(R.value, ({ job: n, tone: i, result: s, identity: u, elapsed: p, started: m, completed: v }) => (t(), O("article", {
 					key: String(n.id),
 					class: "registration-batch-card",
 					"data-tone": i
-				}, [_("div", xt, [
-					_("div", St, [_("strong", null, h(n.email || ([
+				}, [_("div", St, [
+					_("div", Ct, [_("strong", null, h(n.email || ([
 						"pending",
 						"queued",
 						"waiting"
 					].includes(x(n)) ? "等待执行…" : "准备邮箱中…")), 1), _("small", null, h(u), 1)]),
-					_("div", Ct, [_("span", {
+					_("div", wt, [_("span", {
 						class: "registration-state",
 						"data-tone": i
-					}, h(B(n)), 9, wt), s ? (t(), O("small", Tt, h(s), 1)) : l("", !0)]),
-					p || m || v ? (t(), O("div", Et, [p ? (t(), O("strong", Dt, "运行耗时 " + h(p), 1)) : l("", !0), _("div", Ot, [m ? (t(), O("small", kt, [r[6] ||= k("开始 ", -1), _("time", {
+					}, h(B(n)), 9, Tt), s ? (t(), O("small", Et, h(s), 1)) : l("", !0)]),
+					p || m || v ? (t(), O("div", Dt, [p ? (t(), O("strong", Ot, "运行耗时 " + h(p), 1)) : l("", !0), _("div", kt, [m ? (t(), O("small", At, [r[6] ||= k("开始 ", -1), _("time", {
 						datetime: n.started_at || void 0,
 						title: m.full
-					}, h(m.label), 9, At)])) : l("", !0), v ? (t(), O("small", jt, [r[7] ||= k("结束 ", -1), _("time", {
+					}, h(m.label), 9, jt)])) : l("", !0), v ? (t(), O("small", Mt, [r[7] ||= k("结束 ", -1), _("time", {
 						datetime: n.completed_at || void 0,
 						title: v.full
-					}, h(v.label), 9, Mt)])) : l("", !0)])])) : l("", !0),
-					_("div", Nt, [
+					}, h(v.label), 9, Nt)])) : l("", !0)])])) : l("", !0),
+					_("div", Pt, [
 						_("button", {
 							type: "button",
 							"aria-label": `查看阶段 · ${n.email || `任务 #${n.id}`}`,
 							"aria-expanded": d.value === String(n.id),
 							"aria-controls": `registration-stages-${n.id}`,
 							onClick: (e) => K(n)
-						}, "阶段", 8, Pt),
+						}, "阶段", 8, Ft),
 						_("button", {
 							type: "button",
 							"aria-label": `查看日志 · ${n.email || `任务 #${n.id}`}`,
 							onClick: (e) => o("log", n.id)
-						}, "日志", 8, Ft),
+						}, "日志", 8, It),
 						n.retryable ? (t(), O("button", {
 							key: 0,
 							type: "button",
 							disabled: e.mutating,
 							onClick: (e) => o("retry", n)
-						}, h(n.retry_label || "重试"), 9, It)) : l("", !0)
+						}, h(n.retry_label || "重试"), 9, Lt)) : l("", !0)
 					])
 				]), _("div", {
 					id: `registration-stages-${n.id}`,
 					class: "registration-batch-evidence",
 					hidden: d.value !== String(n.id),
 					"data-progress-state": d.value === String(n.id) ? j.value ? "error" : A.value ? "ready" : "loading" : void 0
-				}, [d.value === String(n.id) ? (t(), O(f, { key: 0 }, [j.value ? (t(), O("p", Rt, [k(h(j.value) + " ", 1), _("button", {
+				}, [d.value === String(n.id) ? (t(), O(f, { key: 0 }, [j.value ? (t(), O("p", zt, [k(h(j.value) + " ", 1), _("button", {
 					type: "button",
 					onClick: (e) => le(n)
-				}, "重试读取", 8, zt)])) : A.value ? l("", !0) : (t(), O("p", Bt, "正在读取阶段详情…")), A.value ? (t(), O(f, { key: 2 }, [
-					c(Qe, {
+				}, "重试读取", 8, Bt)])) : A.value ? l("", !0) : (t(), O("p", Vt, "正在读取阶段详情…")), A.value ? (t(), O(f, { key: 2 }, [
+					c($e, {
 						job: A.value,
 						active: e.active,
 						inline: "",
@@ -721,41 +722,41 @@ var de = { class: "registration-filter-fields" }, fe = { key: 0 }, X = ["value"]
 						"focus-failure",
 						"onLog"
 					]),
-					A.value.error_message ? (t(), O("details", Vt, [r[8] ||= _("summary", null, "原始错误摘要", -1), _("pre", Ht, h(U(A.value.error_message)), 1)])) : l("", !0),
-					E(L)(A.value.attempts).length || E(L)(A.value.route_attempts).length ? (t(), O("details", Ut, [
+					A.value.error_message ? (t(), O("details", Ht, [r[8] ||= _("summary", null, "原始错误摘要", -1), _("pre", Ut, h(U(A.value.error_message)), 1)])) : l("", !0),
+					E(L)(A.value.attempts).length || E(L)(A.value.route_attempts).length ? (t(), O("details", Wt, [
 						r[9] ||= _("summary", null, "尝试与线路记录", -1),
 						(t(!0), O(f, null, a(E(L)(A.value.attempts), (n) => (t(), O("div", {
 							key: E(I)(n.id || n.attempt_id),
 							class: "registration-attempt-item"
-						}, [_("span", Wt, h(e.statusLabel(n.status)), 1), H(n.error_message) ? (t(), O("pre", Gt, h(U(n.error_message)), 1)) : (t(), O("p", Kt, h(n.error_message || "已记录"), 1))]))), 128)),
+						}, [_("span", Gt, h(e.statusLabel(n.status)), 1), H(n.error_message) ? (t(), O("pre", Kt, h(U(n.error_message)), 1)) : (t(), O("p", qt, h(n.error_message || "已记录"), 1))]))), 128)),
 						(t(!0), O(f, null, a(E(L)(A.value.route_attempts), (n) => (t(), O("div", {
 							key: E(I)(n.route_attempt_no),
 							class: "registration-attempt-item"
-						}, [_("span", qt, "线路尝试 " + h(n.route_attempt_no || 1), 1), H(n.retry_reason) ? (t(), O("pre", Jt, h(U(n.retry_reason)), 1)) : (t(), O("p", Yt, h(n.retry_reason || e.statusLabel(n.status)), 1))]))), 128))
+						}, [_("span", Jt, "线路尝试 " + h(n.route_attempt_no || 1), 1), H(n.retry_reason) ? (t(), O("pre", Yt, h(U(n.retry_reason)), 1)) : (t(), O("p", Xt, h(n.retry_reason || e.statusLabel(n.status)), 1))]))), 128))
 					])) : l("", !0)
-				], 64)) : l("", !0)], 64)) : l("", !0)], 8, Lt)], 8, bt))), 128)),
-				D.value.length ? l("", !0) : (t(), O("p", Xt, "没有符合条件的任务")),
-				_("p", Zt, "显示 " + h(ie(D.value.length)) + " 条任务", 1)
+				], 64)) : l("", !0)], 64)) : l("", !0)], 8, Rt)], 8, xt))), 128)),
+				D.value.length ? l("", !0) : (t(), O("p", Zt, "没有符合条件的任务")),
+				_("p", Qt, "显示 " + h(ie(D.value.length)) + " 条任务", 1)
 			], 64)) : l("", !0)
-		], 8, $e));
+		], 8, et));
 	}
-}), $ = (e, t = {}) => ae(e, t, ue), $t = (e) => ({
+}), $ = (e, t = {}) => ae(e, t, ue), en = (e) => ({
 	method: "POST",
 	headers: { "Content-Type": "application/json" },
 	body: JSON.stringify(e ?? {})
 });
-function en() {
+function tn() {
 	return {
 		metadata: (e) => $("/api/email-sources", { signal: e }),
 		summary: (e) => $("/api/summary", { signal: e }),
 		jobs: (e, t) => $(`/api/jobs?${new URLSearchParams(Object.entries(e).map(([e, t]) => [e, String(t)]))}`, { signal: t }),
 		progress: (e, t) => $(`/api/jobs/${encodeURIComponent(String(e))}/progress`, { signal: t }),
 		create: (e, t) => $("/api/jobs", {
-			...$t(e),
+			...en(e),
 			signal: t
 		}),
 		action: (e, t = {}, n) => $(e, {
-			...$t(t),
+			...en(t),
 			signal: n
 		}),
 		log: (e, t) => $(`/api/jobs/${encodeURIComponent(String(e))}/log`, { signal: t }),
@@ -765,11 +766,11 @@ function en() {
 	};
 }
 // src/features/registration/useRegistration.ts
-var tn = [
+var nn = [
 	"pending",
 	"queued",
 	"waiting"
-], nn = ["running", "stopping"], rn = [...tn, ...nn], an = [
+], rn = ["running", "stopping"], an = [...nn, ...rn], on = [
 	"success",
 	"partial_success",
 	"failed",
@@ -782,14 +783,14 @@ var tn = [
 	"password_confirmation_pending",
 	"unsupported",
 	"deactivated"
-], on = [
+], sn = [
 	"failed",
 	"partial_success",
 	"interrupted",
 	"request_unknown",
 	"manual_reconcile",
 	"attention_required"
-], sn = 1e4, cn = () => ({
+], cn = 1e4, ln = () => ({
 	page: 1,
 	page_size: 20,
 	status: "",
@@ -800,7 +801,7 @@ var tn = [
 	error: "",
 	date_from: "",
 	date_to: ""
-}), ln = (e) => e instanceof Error ? e.message : "请求失败", un = (e) => e == null ? "" : String(e).trim(), dn = (e) => encodeURIComponent(String(Y(e))), fn = () => ({
+}), un = (e) => e instanceof Error ? e.message : "请求失败", dn = (e) => e == null ? "" : String(e).trim(), fn = (e) => encodeURIComponent(String(Y(e))), pn = () => ({
 	id: null,
 	job: null,
 	log: "",
@@ -812,8 +813,8 @@ var tn = [
 	compareError: "",
 	comparing: !1
 });
-function pn(e) {
-	let t = e.api || en(), n = m(!!e.visible), r = m(!document.hidden), i = !1, a = S(() => n.value && r.value && !i), o = s({
+function mn(e) {
+	let t = e.api || tn(), n = m(!!e.visible), r = m(!document.hidden), i = !1, a = S(() => n.value && r.value && !i), o = s({
 		jobs: [],
 		total: 0,
 		batch: null,
@@ -823,8 +824,7 @@ function pn(e) {
 		view: e.view || "launch",
 		loading: !1,
 		error: "",
-		receipt: null,
-		query: cn(),
+		query: ln(),
 		batchId: "",
 		batchRefreshGeneration: 0,
 		statusCounts: {},
@@ -833,12 +833,12 @@ function pn(e) {
 		pendingActions: {},
 		lastCreate: null,
 		lastAction: null,
-		detail: fn(),
+		detail: pn(),
 		metaError: ""
 	}), c = S(() => o.creating), l = S(() => {
 		let e = o.meta?.capabilities?.features?.register;
 		return o.metaError ? o.metaError : o.meta ? e?.enabled === !0 ? "" : String(e?.reason || "注册资格未确认，请刷新后重试") : o.metaError || "注册资格未确认，请刷新后重试";
-	}), u = (t) => e.notify?.(t), d = 0, f = 0, p = 0, h = 0, g = 0, _ = "", v, b, x, C = !1, w, T, E, D, O, k = "", A = 0, j = 0, M = !0, te, ne = /* @__PURE__ */ new Map(), re = 0, ie = () => !i && r.value && o.detail.id !== null, ae = (e, t) => ie() && e === g && String(o.detail.id) === String(t);
+	}), u = (t) => de(t, void 0, e.notify), d = 0, f = 0, p = 0, h = 0, g = 0, _ = "", v, b, x, C = !1, w, T, E, D, O, k = "", A = 0, j = 0, M = !0, te, ne = /* @__PURE__ */ new Map(), re = 0, ie = () => !i && r.value && o.detail.id !== null, ae = (e, t) => ie() && e === g && String(o.detail.id) === String(t);
 	function oe() {
 		d++, w?.controller.abort(), w = void 0, o.loading = !1;
 	}
@@ -852,10 +852,10 @@ function pn(e) {
 		if (!a.value || re > 0) return !1;
 		if (o.view === "tasks") return !0;
 		let e = o.batch;
-		return !e || String(e.batch_id) !== o.batchId || e.projection_delayed ? !0 : rn.some((t) => Number(e.status_counts?.[t] || 0) > 0) || e.items.some((e) => rn.includes(String(e.status || "")));
+		return !e || String(e.batch_id) !== o.batchId || e.projection_delayed ? !0 : an.some((t) => Number(e.status_counts?.[t] || 0) > 0) || e.items.some((e) => an.includes(String(e.status || "")));
 	}
 	function I(e) {
-		for (let t of Object.keys(cn())) {
+		for (let t of Object.keys(ln())) {
 			let n = e[t];
 			if (n !== void 0) {
 				if (t === "page" || t === "page_size") {
@@ -865,7 +865,7 @@ function pn(e) {
 			}
 		}
 		if (e.progress_batch_id !== void 0) {
-			let t = un(e.progress_batch_id);
+			let t = dn(e.progress_batch_id);
 			t !== o.batchId && (o.batchId = t, o.batch = null);
 		}
 	}
@@ -899,10 +899,10 @@ function pn(e) {
 						o.batches = a.progress_batches || [];
 						let e = a.progress_batch || null;
 						if (!e && o.batchId) {
-							let e = un(o.batches[0]?.batch_id);
+							let e = dn(o.batches[0]?.batch_id);
 							if (e !== o.batchId && (o.batchId = e, o.batch = null, e && !n)) continue;
 						}
-						!o.batchId && e?.batch_id && (o.batchId = un(e.batch_id)), o.batch = e, o.batchRefreshGeneration = l;
+						!o.batchId && e?.batch_id && (o.batchId = dn(e.batch_id)), o.batch = e, o.batchRefreshGeneration = l;
 					} else {
 						o.total = Math.max(0, Number(a.total ?? a.items?.length ?? 0) || 0), Object.prototype.hasOwnProperty.call(a, "facets") && (o.facets = a.facets || {}, k = r, A = Date.now());
 						let e = Math.max(1, Math.ceil(o.total / o.query.page_size));
@@ -920,7 +920,7 @@ function pn(e) {
 					return;
 				}
 			} catch (e) {
-				p() && !N(e) && (o.error = ln(e));
+				p() && !N(e) && (o.error = un(e));
 			} finally {
 				i === d && (o.loading = !1, w = void 0);
 			}
@@ -933,7 +933,7 @@ function pn(e) {
 		}, m;
 	}
 	function R(e) {
-		return L({ progress_batch_id: un(e) });
+		return L({ progress_batch_id: dn(e) });
 	}
 	function z(e, n) {
 		return t.progress(Y(e), n);
@@ -986,7 +986,7 @@ function pn(e) {
 	}
 	function G(e = !1) {
 		if (E) return E.promise;
-		if (e && (M = !0), !a.value || !M && o.meta && Date.now() - j < sn) return Promise.resolve();
+		if (e && (M = !0), !a.value || !M && o.meta && Date.now() - j < cn) return Promise.resolve();
 		let n = ++h, r = new AbortController(), i = (async () => {
 			try {
 				let e = await t.metadata(r.signal);
@@ -997,7 +997,7 @@ function pn(e) {
 				}, o.metaError = "", j = Date.now(), M = !1;
 			} catch (e) {
 				if (n === h && a.value && !N(e)) {
-					let t = ln(e);
+					let t = un(e);
 					o.metaError = /[\u3400-\u9fff]/.test(t) ? t : `邮箱来源读取失败，请稍后重试${t ? `（${t}）` : ""}`;
 				}
 			} finally {
@@ -1025,71 +1025,59 @@ function pn(e) {
 	}
 	function le(e, t = "已受理") {
 		let n = e.message || e.warning || (e.started_count == null ? e.deleted_count == null ? e.cancelled == null ? t : `已取消 ${e.cancelled} 个排队任务` : `已删除 ${e.deleted_count} 个任务` : `已提交 ${e.started_count} 个失败任务`), r = Array.isArray(e.skipped) ? e.skipped.length : 0;
-		o.receipt = {
-			tone: e.warning ? "warning" : "success",
-			message: String(n) + (r ? `，跳过 ${r} 个` : "")
-		}, u(o.receipt.message);
+		u(String(n) + (r ? `，跳过 ${r} 个` : ""));
 	}
 	function ue(e) {
-		let t = un(e.jobs?.[0]?.batch_id || e.job?.batch_id || e.batch_id);
+		let t = dn(e.jobs?.[0]?.batch_id || e.job?.batch_id || e.batch_id);
 		t && (o.batchId = t, o.batch = null);
 	}
-	function de(e, n = {}) {
+	function fe(e, n = {}) {
 		let r = JSON.stringify([e, n]), i = ne.get(r);
 		if (i) return i;
 		o.pendingActions[r] = !0, re += 1, P();
 		let a = (async () => {
 			try {
 				let r = await t.action(e, n);
-				return o.lastAction = r, ue(r), le(r), /\/delete(?:-bulk)?$/.test(e) && o.detail.id !== null && (Array.isArray(r.deleted) ? r.deleted : r.deleted === !0 ? [e.split("/").at(-2)] : []).some((e) => String(e) === String(o.detail.id)) && _e(), L(), o.detail.id !== null && Z(), r;
+				return o.lastAction = r, ue(r), le(r), /\/delete(?:-bulk)?$/.test(e) && o.detail.id !== null && (Array.isArray(r.deleted) ? r.deleted : r.deleted === !0 ? [e.split("/").at(-2)] : []).some((e) => String(e) === String(o.detail.id)) && ve(), L(), o.detail.id !== null && Z(), r;
 			} catch (e) {
-				throw o.receipt = {
-					tone: "danger",
-					message: ln(e)
-				}, u(o.receipt.message), e;
+				throw u(un(e)), e;
 			} finally {
 				ne.delete(r), delete o.pendingActions[r];
 			}
 		})();
 		return ne.set(r, a), a;
 	}
-	function fe(e) {
+	function X(e) {
 		if (te) return te;
 		if (l.value) {
 			let e = l.value;
-			return o.receipt = {
-				tone: "warning",
-				message: e
-			}, u(e), Promise.reject(Error(e));
+			return u(e), Promise.reject(Error(e));
 		}
 		return !Number.isSafeInteger(e.count) || e.count < 1 || !Number.isSafeInteger(e.workers) || e.workers < 1 ? Promise.reject(/* @__PURE__ */ Error("注册数量与并发线程数必须为有效的正整数")) : (o.creating = !0, te = (async () => {
 			try {
 				let n = await t.create({ ...e });
 				return o.lastCreate = n, ue(n), le(n, `已提交 ${n.submitted || 0} 个任务`), L(), n;
 			} catch (e) {
-				throw o.receipt = {
-					tone: "danger",
-					message: ln(e)
-				}, u(o.receipt.message), e;
+				throw u(un(e)), e;
 			} finally {
 				o.creating = !1, te = void 0;
 			}
 		})(), te);
 	}
-	function X(e) {
+	function pe(e) {
 		let t = o.batch?.items || [], n = (e) => String(e.display_status || e.status || "");
-		return e === "stopBatch" ? t.filter((e) => nn.includes(n(e))) : e === "cancelBatch" ? t.filter((e) => tn.includes(n(e))) : t.filter((e) => {
+		return e === "stopBatch" ? t.filter((e) => rn.includes(n(e))) : e === "cancelBatch" ? t.filter((e) => nn.includes(n(e))) : t.filter((e) => {
 			let t = String(e.status || "");
-			return t === "cancelled" || t === "stopped" ? !1 : on.includes(n(e)) && e.retryable;
+			return t === "cancelled" || t === "stopped" ? !1 : sn.includes(n(e)) && e.retryable;
 		});
 	}
-	let pe = S(() => ({
-		stopBatch: !!o.batchId && X("stopBatch").length > 0,
-		cancelBatch: !!o.batchId && X("cancelBatch").length > 0,
-		retryBatch: X("retryBatch").length > 0
+	let me = S(() => ({
+		stopBatch: !!o.batchId && pe("stopBatch").length > 0,
+		cancelBatch: !!o.batchId && pe("cancelBatch").length > 0,
+		retryBatch: pe("retryBatch").length > 0
 	}));
-	async function me(t, n, r = [], i = !1) {
-		let a = t === "stopBatch" || t === "cancelBatch" || t === "retryBatch" ? X(t) : [], s = t === "retryBulk" || t === "deleteBulk" ? r.map((e) => Y(e)) : a.map((e) => Y(e.id));
+	async function he(t, n, r = [], i = !1) {
+		let a = t === "stopBatch" || t === "cancelBatch" || t === "retryBatch" ? pe(t) : [], s = t === "retryBulk" || t === "deleteBulk" ? r.map((e) => Y(e)) : a.map((e) => Y(e.id));
 		if ([
 			"stopBatch",
 			"cancelBatch",
@@ -1114,8 +1102,8 @@ function pn(e) {
 			retry: `${n?.retry_label || "重试"}任务 #${n?.id}`,
 			deleteBulk: `删除选中的 ${s.length} 个任务与对应日志`,
 			retryBulk: `重试选中的 ${s.length} 个任务`
-		}, l = t === "retry" && n?.retry_action === "codex" ? "仅补跑 Codex 授权" : t === "retry" && n?.retry_action === "twofa" ? "重新登录检查并补齐 Authenticator 2FA" : t === "retry" && n?.retry_action === "registration_resume" ? "使用已保存账号密码继续邮箱验证" : "有原邮箱则复用，没有原邮箱则重新领取；已创建账号的任务按缺失步骤补跑，不能重试的由后端校验", d = t === "retry" || t === "retryBulk" || t === "retryBatch" ? `\n${l}。原任务记录和日志会保留。` : t === "stop" || t === "stopBatch" ? "\n任务会在当前步骤检查点退出。" : t === "cancelAll" || t === "cancelBatch" ? "\n运行中的任务不受影响。" : "", f = encodeURIComponent(o.batchId), p = n ? dn(n.id) : "";
-		return await (e.confirm ? e.confirm(`确定${c[t]}吗？${d}`) : window.confirm(`确定${c[t]}吗？${d}`)) ? de(...{
+		}, l = t === "retry" && n?.retry_action === "codex" ? "仅补跑 Codex 授权" : t === "retry" && n?.retry_action === "twofa" ? "重新登录检查并补齐 Authenticator 2FA" : t === "retry" && n?.retry_action === "registration_resume" ? "使用已保存账号密码继续邮箱验证" : "有原邮箱则复用，没有原邮箱则重新领取；已创建账号的任务按缺失步骤补跑，不能重试的由后端校验", d = t === "retry" || t === "retryBulk" || t === "retryBatch" ? `\n${l}。原任务记录和日志会保留。` : t === "stop" || t === "stopBatch" ? "\n任务会在当前步骤检查点退出。" : t === "cancelAll" || t === "cancelBatch" ? "\n运行中的任务不受影响。" : "", f = encodeURIComponent(o.batchId), p = n ? fn(n.id) : "";
+		return await (e.confirm ? e.confirm(`确定${c[t]}吗？${d}`) : window.confirm(`确定${c[t]}吗？${d}`)) ? fe(...{
 			cancelAll: ["/api/jobs/cancel-pending", {}],
 			stopBatch: [`/api/jobs/batches/${f}/stop`, {}],
 			cancelBatch: [`/api/jobs/batches/${f}/cancel`, {}],
@@ -1133,7 +1121,7 @@ function pn(e) {
 			}]
 		}[t]) : null;
 	}
-	function he() {
+	function ge() {
 		g++, D?.abort(), O?.abort(), D = O = void 0, window.clearTimeout(x), x = void 0, o.detail.loading = !1, o.detail.comparing = !1;
 	}
 	async function Z(e = C, n = !1) {
@@ -1156,22 +1144,22 @@ function pn(e) {
 			}
 			C = !0, o.detail.error = "";
 		} catch (e) {
-			s() && !N(e) && (o.detail.error = ln(e));
+			s() && !N(e) && (o.detail.error = un(e));
 		} finally {
-			s() && (o.detail.loading = !1, an.includes(String(o.detail.job?.status || "")) || (x = window.setTimeout(() => void Z(), 2e3)));
+			s() && (o.detail.loading = !1, on.includes(String(o.detail.job?.status || "")) || (x = window.setTimeout(() => void Z(), 2e3)));
 		}
 	}
-	function ge(t, n) {
+	function _e(t, n) {
 		let r = Y(t), i = [...o.jobs, ...o.batch?.items || []].find((e) => String(e.id) === String(r));
-		i?.operation_task_id && e.openTask ? e.openTask(i.operation_task_id, i.operation_run_id || null, n || null) : (he(), C = !1, o.detail = {
-			...fn(),
+		i?.operation_task_id && e.openTask ? e.openTask(i.operation_task_id, i.operation_run_id || null, n || null) : (ge(), C = !1, o.detail = {
+			...pn(),
 			id: r
 		}, Z(!1, !0));
 	}
-	function _e() {
-		he(), C = !1, o.detail = fn();
+	function ve() {
+		ge(), C = !1, o.detail = pn();
 	}
-	async function ve(e) {
+	async function ye(e) {
 		let n = Y(e);
 		if (!ae(g, n)) return null;
 		O?.abort();
@@ -1183,19 +1171,19 @@ function pn(e) {
 			let e = await t.compare(n, r.signal);
 			return i() ? (o.detail.comparison = e, e) : null;
 		} catch (e) {
-			if (i() && !N(e)) throw o.detail.compareError = ln(e), e;
+			if (i() && !N(e)) throw o.detail.compareError = un(e), e;
 			return null;
 		} finally {
 			i() && (o.detail.comparing = !1, O = void 0);
 		}
 	}
-	function ye() {
-		r.value = !document.hidden, r.value ? (K(!0), o.detail.id !== null && Z()) : (F(), P(), he());
-	}
 	function be() {
-		i = !0, F(), P(), he(), document.removeEventListener("visibilitychange", ye);
+		r.value = !document.hidden, r.value ? (K(!0), o.detail.id !== null && Z()) : (F(), P(), ge());
 	}
-	return document.addEventListener("visibilitychange", ye), ee() && y(be), {
+	function xe() {
+		i = !0, F(), P(), ge(), document.removeEventListener("visibilitychange", be);
+	}
+	return document.addEventListener("visibilitychange", be), ee() && y(xe), {
 		state: o,
 		active: a,
 		creating: c,
@@ -1212,77 +1200,77 @@ function pn(e) {
 		setPage: B,
 		setSize: V,
 		shouldPollJobs: se,
-		create: fe,
-		action: de,
-		executeAction: me,
-		compare: ve,
-		openLog: ge,
+		create: X,
+		action: fe,
+		executeAction: he,
+		compare: ye,
+		openLog: _e,
 		refreshDetail: Z,
-		closeDetail: _e,
+		closeDetail: ve,
 		notify: u,
-		terminalStatuses: an,
-		activeStatuses: rn,
-		batchActions: pe,
+		terminalStatuses: on,
+		activeStatuses: an,
+		batchActions: me,
 		readBatchProgress: z,
-		dispose: be
+		dispose: xe
 	};
 }
 // src/features/registration/RegistrationPage.vue?vue&type=script&setup=true&lang.ts
-var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
+var hn = ["data-view"], gn = { class: "registration-launch" }, _n = {
 	class: "registration-summary",
 	"aria-label": "注册与本地邮箱概览"
-}, _n = {
+}, vn = {
 	class: "registration-launch-panel",
 	"aria-labelledby": "registration-launch-title"
-}, vn = { class: "registration-launcher" }, yn = ["disabled", "aria-describedby"], bn = ["value"], xn = { class: "registration-debug" }, Sn = ["disabled", "title"], Cn = { class: "registration-hint registration-hint-bar" }, wn = {
+}, yn = { class: "registration-launcher" }, bn = ["disabled", "aria-describedby"], xn = ["value"], Sn = { class: "registration-debug" }, Cn = ["disabled", "title"], wn = { class: "registration-hint registration-hint-bar" }, Tn = {
 	id: "registrationEmailSupplyHint",
 	class: "registration-supply-note"
-}, Tn = { class: "ui-list registration-tasks" }, En = {
+}, En = { class: "ui-list registration-tasks" }, Dn = {
 	class: "ui-list-toolbar registration-count-row",
 	"data-registration-count-row": ""
-}, Dn = { class: "ui-list-toolbar__main registration-count-main" }, On = { class: "ui-list-count registration-count" }, kn = {
+}, On = { class: "ui-list-toolbar__main registration-count-main" }, kn = { class: "ui-list-count registration-count" }, An = {
 	key: 0,
 	class: "registration-selection",
 	role: "status"
-}, An = { class: "ui-list-toolbar__actions registration-count-actions" }, jn = {
+}, jn = { class: "ui-list-toolbar__actions registration-count-actions" }, Mn = {
 	class: "registration-toolbar",
 	role: "group",
 	"aria-label": "注册任务操作"
-}, Mn = ["disabled"], Nn = ["disabled"], Pn = { class: "registration-mobile-filter" }, Fn = {
+}, Nn = ["disabled"], Pn = ["disabled"], Fn = { class: "registration-mobile-filter" }, In = {
 	key: 0,
 	class: "ui-list-feedback is-error registration-list-error",
 	role: "alert"
-}, In = {
+}, Ln = {
 	class: "ui-table-scroll registration-table-wrap",
 	tabindex: "0",
 	"aria-label": "注册任务列表，可横向滚动"
-}, Ln = { key: 2 }, Rn = { class: "ui-col-check" }, zn = [
+}, Rn = { key: 2 }, zn = { class: "ui-col-check" }, Bn = [
 	"aria-label",
 	"checked",
 	"disabled",
 	"onChange"
-], Bn = { class: "registration-col-email" }, Vn = ["title"], Hn = { key: 0 }, Un = { class: "registration-row-actions" }, Wn = { class: "ui-row-actions registration-row-actions-inner" }, Gn = ["onClick"], Kn = ["onUpdate:modelValue"], qn = ["onClick"], Jn = ["onClick"], Yn = ["onClick"], Xn = ["disabled", "onClick"], Zn = { class: "registration-dialog-title" }, Qn = { id: "registration-log-title" }, $n = ["title"], er = { class: "registration-dialog-body" }, tr = {
+], Vn = { class: "registration-col-email" }, Hn = ["title"], Un = { key: 0 }, Wn = { class: "registration-row-actions" }, Gn = { class: "ui-row-actions registration-row-actions-inner" }, Kn = ["onClick"], qn = ["onUpdate:modelValue"], Jn = ["onClick"], Yn = ["onClick"], Xn = ["onClick"], Zn = ["disabled", "onClick"], Qn = { class: "registration-dialog-title" }, $n = { id: "registration-log-title" }, er = ["title"], tr = { class: "registration-dialog-body" }, nr = {
 	key: 0,
 	class: "registration-dialog-status"
-}, nr = {
+}, rr = {
 	key: 1,
 	class: "registration-dialog-error",
 	role: "alert"
-}, rr = { class: "registration-dialog-log" }, ir = {
+}, ir = { class: "registration-dialog-log" }, ar = {
 	key: 2,
 	class: "registration-dialog-section"
-}, ar = { class: "registration-dialog-actions" }, or = ["disabled"], sr = ["href"], cr = { key: 0 }, lr = {
+}, or = { class: "registration-dialog-actions" }, sr = ["disabled"], cr = ["href"], lr = { key: 0 }, ur = {
 	key: 1,
 	class: "registration-dialog-error",
 	role: "alert"
-}, ur = {
+}, dr = {
 	key: 3,
 	class: "registration-dialog-section"
-}, dr = ["href"], fr = { class: "registration-dialog-details" }, pr = /* @__PURE__ */ e({
+}, fr = ["href"], pr = { class: "registration-dialog-details" }, mr = /* @__PURE__ */ e({
 	__name: "RegistrationPage",
 	props: { deps: {} },
 	setup(e, { expose: s }) {
-		let d = e, y = pn(d.deps), { state: C } = y, D = te({
+		let d = e, y = mn(d.deps), { state: C } = y, D = te({
 			defaults: [
 				38,
 				100,
@@ -1302,7 +1290,7 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 			max: 2e3
 		});
 		function ee() {
-			D.resetColumns(), d.deps.notify?.("已恢复默认列宽");
+			D.resetColumns(), y.notify("已恢复默认列宽");
 		}
 		let j = [
 			{ label: "选择" },
@@ -1365,7 +1353,7 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 			label: `${me[e]}：${e === "status" ? je(t) : e === "email_source" ? Ae(t) : t}`,
 			removeLabel: `清除${me[e]}筛选`
 		})));
-		function Z(e, t) {
+		function ge(e, t) {
 			let n = {
 				id: z,
 				email: ce,
@@ -1378,11 +1366,11 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 			};
 			n[e].value = t, X.value = null, ze();
 		}
-		let ge = (e) => e.error_info ? oe(e.error_info) : e.error_message ? "执行异常" : "—", _e = S(() => C.statusCounts.active ?? [
+		let Z = (e) => e.error_info ? oe(e.error_info) : e.error_message ? "执行异常" : "—", _e = S(() => C.statusCounts.active ?? [
 			"pending",
 			"running",
 			"stopping"
-		].reduce((e, t) => e + Number((Object.keys(C.statusCounts).length ? C.statusCounts : C.batch?.status_counts || {})[t] || 0), 0)), ye = S(() => !!C.meta?.manual_mode), be = m(!1), xe = S(() => {
+		].reduce((e, t) => e + Number((Object.keys(C.statusCounts).length ? C.statusCounts : C.batch?.status_counts || {})[t] || 0), 0)), ve = S(() => !!C.meta?.manual_mode), be = m(!1), xe = S(() => {
 			let e = new Map((C.meta?.sources || []).map((e) => [String(e.value), {
 				value: String(e.value),
 				label: e.label || String(e.value)
@@ -1398,10 +1386,10 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 				value: B.value,
 				label: B.value
 			}), [...e.values()];
-		}), Se = S(() => ye.value ? [{
+		}), Se = S(() => ve.value ? [{
 			value: "manual",
 			label: "手动配置邮箱"
-		}] : C.meta?.sources?.filter((e) => e.enabled === !0) || []), Ce = S(() => C.metaError || C.meta && (y.registrationUnavailable.value || (Se.value.length ? "" : "没有可用的邮箱来源。请先导入本地邮箱，再重新选择。")) || ""), we = S(() => Ce.value || C.metaError || (C.meta ? ye.value ? "使用手动配置的邮箱来源。" : I.value ? "" : "请选择本批使用的邮箱来源。" : "正在读取邮箱来源…")), Te = S(() => C.summary?.email_supply || {}), Ee = (e) => {
+		}] : C.meta?.sources?.filter((e) => e.enabled === !0) || []), Ce = S(() => C.metaError || C.meta && (y.registrationUnavailable.value || (Se.value.length ? "" : "没有可用的邮箱来源。请先导入本地邮箱，再重新选择。")) || ""), we = S(() => Ce.value || C.metaError || (C.meta ? ve.value ? "使用手动配置的邮箱来源。" : I.value ? "" : "请选择本批使用的邮箱来源。" : "正在读取邮箱来源…")), Te = S(() => C.summary?.email_supply || {}), Ee = (e) => {
 			let t = Te.value[e];
 			return Number.isInteger(t) && Number(t) >= 0 ? t : Te.value.status === "error" ? "读取失败" : "未知";
 		}, De = S(() => `仅统计本地库存；用完后请手动导入；邮箱由 Email Butler 等邮箱服务准备${Te.value.reason ? `；${Te.value.reason}` : ""}`), Oe = S(() => [
@@ -1490,32 +1478,20 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 		async function Le() {
 			if (C.creating || be.value) return;
 			if (Ce.value) {
-				C.receipt = {
-					tone: "warning",
-					message: Ce.value
-				};
+				y.notify(Ce.value);
 				return;
 			}
 			let e = Number(ae.value), t = Number(se.value);
 			if (!Number.isSafeInteger(e) || e < 1) {
-				C.receipt = {
-					tone: "warning",
-					message: "注册数量必须为有效的正整数"
-				};
+				y.notify("注册数量必须为有效的正整数");
 				return;
 			}
 			if (!Number.isSafeInteger(t) || t < 1) {
-				C.receipt = {
-					tone: "warning",
-					message: "并发线程数必须为有效的正整数"
-				};
+				y.notify("并发线程数必须为有效的正整数");
 				return;
 			}
 			if (!Se.value.some((e) => e.value === I.value)) {
-				C.receipt = {
-					tone: "warning",
-					message: "请选择本次注册使用的邮箱来源"
-				};
+				y.notify("请选择本次注册使用的邮箱来源");
 				return;
 			}
 			let n = {
@@ -1588,10 +1564,7 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 					...Y.value,
 					[String(e.id)]: ""
 				};
-			}).catch(() => {}) : C.receipt = {
-				tone: "warning",
-				message: "请先填写邮箱验证码"
-			};
+			}).catch(() => {}) : y.notify("请先填写邮箱验证码");
 		}
 		async function Ke() {
 			if (C.detail.id != null) try {
@@ -1615,28 +1588,28 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 			closeDetail: y.closeDetail
 		}), r(() => ({ ...C.query }), (e) => {
 			G.value = e.page, K.value = e.page_size, z.value = e.id, ce.value = e.email, B.value = e.email_source, R.value = e.status, V.value = e.proxy, H.value = e.error, U.value = e.date_from, W.value = e.date_to;
-		}, { immediate: !0 }), r([ye, Se], () => {
-			ye.value ? I.value = "manual" : Se.value.some((e) => e.value === I.value) || (I.value = "");
+		}, { immediate: !0 }), r([ve, Se], () => {
+			ve.value ? I.value = "manual" : Se.value.some((e) => e.value === I.value) || (I.value = "");
 		}, { immediate: !0 }), o(() => {
 			y.ensureMeta();
 		}), (e, r) => (t(), O("div", {
 			class: "registration-vue-page",
 			"data-view": E(C).view
 		}, [
-			i(_("section", hn, [
-				_("dl", gn, [(t(!0), O(f, null, a(Oe.value, (e) => (t(), O("div", { key: e.label }, [_("dt", null, h(e.label), 1), _("dd", null, h(typeof e.value == "number" ? e.value.toLocaleString("zh-CN") : e.value), 1)]))), 128))]),
-				_("section", _n, [r[24] ||= _("h2", { id: "registration-launch-title" }, "新建注册批次", -1), _("form", {
+			i(_("section", gn, [
+				_("dl", _n, [(t(!0), O(f, null, a(Oe.value, (e) => (t(), O("div", { key: e.label }, [_("dt", null, h(e.label), 1), _("dd", null, h(typeof e.value == "number" ? e.value.toLocaleString("zh-CN") : e.value), 1)]))), 128))]),
+				_("section", vn, [r[24] ||= _("h2", { id: "registration-launch-title" }, "新建注册批次", -1), _("form", {
 					novalidate: "",
 					onSubmit: b(Le, ["prevent"])
-				}, [_("div", vn, [
+				}, [_("div", yn, [
 					_("label", null, [r[20] ||= k("邮箱来源 ", -1), i(_("select", {
 						"onUpdate:modelValue": r[0] ||= (e) => I.value = e,
-						disabled: !E(C).meta || ye.value || !Se.value.length,
+						disabled: !E(C).meta || ve.value || !Se.value.length,
 						"aria-describedby": we.value ? "registration-launch-hint registrationEmailSupplyHint" : "registrationEmailSupplyHint"
 					}, [r[19] ||= _("option", { value: "" }, "请选择本次邮箱来源", -1), (t(!0), O(f, null, a(Se.value, (e) => (t(), O("option", {
 						key: String(e.value),
 						value: String(e.value)
-					}, h(e.label || e.value), 9, bn))), 128))], 8, yn), [[u, I.value]])]),
+					}, h(e.label || e.value), 9, xn))), 128))], 8, bn), [[u, I.value]])]),
 					_("label", null, [r[21] ||= k("注册数量", -1), i(_("input", {
 						"onUpdate:modelValue": r[1] ||= (e) => ae.value = e,
 						min: "1",
@@ -1660,7 +1633,7 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 						void 0,
 						{ number: !0 }
 					]])]),
-					_("label", xn, [i(_("input", {
+					_("label", Sn, [i(_("input", {
 						"onUpdate:modelValue": r[3] ||= (e) => L.value = e,
 						type: "checkbox"
 					}, null, 512), [[v, L.value]]), r[23] ||= k(" 调试模式", -1)]),
@@ -1669,8 +1642,8 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 						class: "registration-start",
 						disabled: E(C).creating || be.value || !I.value || !!Ce.value,
 						title: Ce.value || void 0
-					}, h(E(C).creating ? "提交中…" : "开始注册"), 9, Sn)
-				]), _("p", Cn, [
+					}, h(E(C).creating ? "提交中…" : "开始注册"), 9, Cn)
+				]), _("p", wn, [
 					we.value ? (t(), O("span", {
 						key: 0,
 						id: "registration-launch-hint",
@@ -1684,9 +1657,9 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 						"data-registration-source-retry": "",
 						onClick: r[4] ||= (e) => E(y).ensureMeta(!0)
 					}, "重试")) : l("", !0),
-					_("span", wn, h(De.value), 1)
+					_("span", Tn, h(De.value), 1)
 				])], 32)]),
-				ue.value ? (t(), g(Qt, {
+				ue.value ? (t(), g($t, {
 					key: 0,
 					batch: E(C).batch,
 					batches: E(C).batches,
@@ -1720,28 +1693,28 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 					"onLog"
 				])) : l("", !0)
 			], 512), [[T, ue.value]]),
-			i(_("section", Tn, [
-				_("div", En, [_("div", Dn, [
-					_("span", On, "共 " + h(E(C).total.toLocaleString()) + " 条任务", 1),
-					q.value.size ? (t(), O("span", kn, "已选 " + h(q.value.size) + " 项", 1)) : l("", !0),
+			i(_("section", En, [
+				_("div", Dn, [_("div", On, [
+					_("span", kn, "共 " + h(E(C).total.toLocaleString()) + " 条任务", 1),
+					q.value.size ? (t(), O("span", An, "已选 " + h(q.value.size) + " 项", 1)) : l("", !0),
 					c(M, {
 						items: he.value,
-						onRemove: r[8] ||= (e) => Z(e, "")
+						onRemove: r[8] ||= (e) => ge(e, "")
 					}, null, 8, ["items"])
-				]), _("div", An, [
-					_("div", jn, [
+				]), _("div", jn, [
+					_("div", Mn, [
 						_("button", {
 							type: "button",
 							class: x(["ui-button registration-toolbar-bulk", { "is-idle": !q.value.size }]),
 							onClick: r[9] ||= (e) => Q("retryBulk"),
 							disabled: !q.value.size
-						}, "重试", 10, Mn),
+						}, "重试", 10, Nn),
 						_("button", {
 							type: "button",
 							class: x(["ui-button ui-button--danger registration-toolbar-bulk", { "is-idle": !q.value.size }]),
 							onClick: r[10] ||= (e) => Q("deleteBulk"),
 							disabled: !q.value.size
-						}, "删除", 10, Nn),
+						}, "删除", 10, Pn),
 						_("button", {
 							type: "button",
 							class: "ui-button",
@@ -1759,12 +1732,12 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 						"aria-label": "恢复注册任务列宽",
 						onClick: ee
 					}, "恢复列宽"),
-					_("span", Pn, [c(ve, {
+					_("span", Fn, [c(ye, {
 						values: pe.value,
 						sources: xe.value,
 						open: X.value === "all",
 						"onUpdate:open": r[12] ||= (e) => X.value = e ? "all" : null,
-						onChange: Z
+						onChange: ge
 					}, null, 8, [
 						"values",
 						"sources",
@@ -1777,12 +1750,12 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 						onClick: Re
 					}, "清筛")) : l("", !0)
 				])]),
-				E(C).error ? (t(), O("div", Fn, [k(h(E(C).error) + " ", 1), _("button", {
+				E(C).error ? (t(), O("div", In, [k(h(E(C).error) + " ", 1), _("button", {
 					type: "button",
 					class: "ui-link",
 					onClick: ze
 				}, "重试")])) : l("", !0),
-				_("div", In, [_("table", {
+				_("div", Ln, [_("table", {
 					class: "ui-table ui-table--sticky-end registration-table",
 					style: p({ "--ui-table-width": `${E(D).total.value}px` })
 				}, [
@@ -1798,21 +1771,21 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 						type: "checkbox",
 						"aria-label": "选择本页可操作任务",
 						onChange: Be
-					}, null, 32)) : e.filter ? (t(), g(ve, {
+					}, null, 32)) : e.filter ? (t(), g(ye, {
 						key: 1,
 						column: e.filter,
 						values: pe.value,
 						sources: xe.value,
 						open: X.value === e.filter,
 						"onUpdate:open": (t) => X.value = t ? e.filter : null,
-						onChange: Z
+						onChange: ge
 					}, null, 8, [
 						"column",
 						"values",
 						"sources",
 						"open",
 						"onUpdate:open"
-					])) : (t(), O("span", Ln, h(e.label), 1)), n < j.length - 1 ? (t(), g(ne, {
+					])) : (t(), O("span", Rn, h(e.label), 1)), n < j.length - 1 ? (t(), g(ne, {
 						key: 3,
 						label: e.label,
 						onStart: (e) => E(D).resize(n, e),
@@ -1832,18 +1805,18 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 						key: String(e.id),
 						class: x({ "is-selected": q.value.has(String(e.id)) })
 					}, [
-						_("td", Rn, [_("input", {
+						_("td", zn, [_("input", {
 							type: "checkbox",
 							"aria-label": `选择任务 ${e.id}`,
 							checked: q.value.has(String(e.id)),
 							disabled: ["running", "stopping"].includes(String(e.status)),
 							onChange: (t) => Ve(e.id, t)
-						}, null, 40, zn)]),
+						}, null, 40, Bn)]),
 						_("td", null, [c(A, {
 							text: `#${e.id}`,
 							secondary: e.parent_job_id ? `↳ #${e.parent_job_id}` : void 0
 						}, null, 8, ["text", "secondary"])]),
-						_("td", Bn, [c(A, {
+						_("td", Vn, [c(A, {
 							text: String(e.email || "—"),
 							title: e.email ? String(e.email) : void 0
 						}, null, 8, ["text", "title"])]),
@@ -1856,7 +1829,7 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 						_("td", null, [_("span", {
 							class: x(["ui-badge registration-status-badge", `ui-badge--${Me(e)}`]),
 							title: je(e.debug_state === "paused" ? "debug_paused" : e.display_status || e.status)
-						}, h(je(e.debug_state === "paused" ? "debug_paused" : e.display_status || e.status)), 11, Vn)]),
+						}, h(je(e.debug_state === "paused" ? "debug_paused" : e.display_status || e.status)), 11, Hn)]),
 						_("td", null, [c(A, {
 							class: "ui-time",
 							text: E(F)(e.started_at).text,
@@ -1880,31 +1853,31 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 						_("td", null, [e.error_message || e.error_info ? (t(), g(ie, {
 							key: 0,
 							"data-registration-result": "",
-							label: ge(e),
-							title: String(e.error_message || ge(e)),
+							label: Z(e),
+							title: String(e.error_message || Z(e)),
 							tone: "danger"
 						}, {
-							details: n(() => [_("p", null, h(e.error_message || ge(e)), 1), e.error_info ? (t(), O("p", Hn, h(e.error_info), 1)) : l("", !0)]),
+							details: n(() => [_("p", null, h(e.error_message || Z(e)), 1), e.error_info ? (t(), O("p", Un, h(e.error_info), 1)) : l("", !0)]),
 							_: 2
 						}, 1032, ["label", "title"])) : (t(), g(A, {
 							key: 1,
 							text: "—"
 						}))]),
-						_("td", Un, [_("div", Wn, [
+						_("td", Wn, [_("div", Gn, [
 							_("button", {
 								type: "button",
 								class: "ui-link",
 								onClick: (t) => E(y).openLog(e.id)
-							}, "日志", 8, Gn),
+							}, "日志", 8, Kn),
 							e.manual_otp_required && e.status === "running" ? (t(), O(f, { key: 0 }, [i(_("input", {
 								"onUpdate:modelValue": (t) => Y.value[String(e.id)] = t,
 								class: "registration-otp-input",
 								placeholder: "邮箱验证码"
-							}, null, 8, Kn), [[w, Y.value[String(e.id)]]]), _("button", {
+							}, null, 8, qn), [[w, Y.value[String(e.id)]]]), _("button", {
 								type: "button",
 								class: "ui-button registration-otp-btn",
 								onClick: (t) => Ge(e)
-							}, "提交验证码", 8, qn)], 64)) : l("", !0),
+							}, "提交验证码", 8, Jn)], 64)) : l("", !0),
 							[
 								"pending",
 								"running",
@@ -1914,19 +1887,19 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 								type: "button",
 								class: "ui-link ui-link--danger",
 								onClick: (t) => Q("stop", e)
-							}, "停止", 8, Jn)) : l("", !0),
+							}, "停止", 8, Yn)) : l("", !0),
 							e.retryable ? (t(), O("button", {
 								key: 2,
 								type: "button",
 								class: "ui-link",
 								onClick: (t) => Q("retry", e)
-							}, "重试", 8, Yn)) : l("", !0),
+							}, "重试", 8, Xn)) : l("", !0),
 							_("button", {
 								type: "button",
 								class: "ui-link ui-link--danger",
 								disabled: ["running", "stopping"].includes(String(e.status)),
 								onClick: (t) => Q("delete", e)
-							}, "删除", 8, Xn)
+							}, "删除", 8, Zn)
 						])])
 					], 2))), 128))])
 				], 4)]),
@@ -1949,11 +1922,6 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 					"busy"
 				])
 			], 512), [[T, de.value]]),
-			E(C).receipt ? (t(), O("div", {
-				key: 0,
-				class: x(["registration-receipt", `is-${E(C).receipt.tone}`]),
-				role: "status"
-			}, h(E(C).receipt.message), 3)) : l("", !0),
 			_("dialog", {
 				ref_key: "logDialog",
 				ref: N,
@@ -1962,42 +1930,42 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 				onCancel: r[17] ||= b((...e) => E(y).closeDetail && E(y).closeDetail(...e), ["prevent"]),
 				onClose: r[18] ||= (...e) => E(y).closeDetail && E(y).closeDetail(...e),
 				onClick: Ie
-			}, [_("header", null, [_("div", Zn, [_("h2", Qn, "任务 #" + h(E(C).detail.id) + " 日志", 1), E(C).detail.job ? (t(), O(f, { key: 0 }, [E(C).detail.job.email ? (t(), O("span", {
+			}, [_("header", null, [_("div", Qn, [_("h2", $n, "任务 #" + h(E(C).detail.id) + " 日志", 1), E(C).detail.job ? (t(), O(f, { key: 0 }, [E(C).detail.job.email ? (t(), O("span", {
 				key: 0,
 				class: "registration-dialog-email",
 				title: String(E(C).detail.job.email)
-			}, h(E(C).detail.job.email), 9, $n)) : l("", !0), _("span", { class: x(["ui-badge registration-status-badge", `ui-badge--${Me(E(C).detail.job)}`]) }, h(je(E(C).detail.job.debug_state === "paused" ? "debug_paused" : E(C).detail.job.display_status || E(C).detail.job.status)), 3)], 64)) : l("", !0)]), _("button", {
+			}, h(E(C).detail.job.email), 9, er)) : l("", !0), _("span", { class: x(["ui-badge registration-status-badge", `ui-badge--${Me(E(C).detail.job)}`]) }, h(je(E(C).detail.job.debug_state === "paused" ? "debug_paused" : E(C).detail.job.display_status || E(C).detail.job.status)), 3)], 64)) : l("", !0)]), _("button", {
 				type: "button",
 				class: "ui-button registration-dialog-close",
 				onClick: r[15] ||= (...e) => E(y).closeDetail && E(y).closeDetail(...e)
-			}, "关闭")]), _("div", er, [
-				E(C).detail.loading ? (t(), O("p", tr, "加载中…")) : l("", !0),
-				E(C).detail.error ? (t(), O("p", nr, h(E(C).detail.error), 1)) : l("", !0),
-				_("pre", rr, h(E(C).detail.log || "（暂无日志）"), 1),
-				E(C).detail.debug?.enabled ? (t(), O("div", ir, [
+			}, "关闭")]), _("div", tr, [
+				E(C).detail.loading ? (t(), O("p", nr, "加载中…")) : l("", !0),
+				E(C).detail.error ? (t(), O("p", rr, h(E(C).detail.error), 1)) : l("", !0),
+				_("pre", ir, h(E(C).detail.log || "（暂无日志）"), 1),
+				E(C).detail.debug?.enabled ? (t(), O("div", ar, [
 					r[25] ||= _("strong", null, "网络调试", -1),
-					_("div", ar, [
+					_("div", or, [
 						_("button", {
 							type: "button",
 							class: "ui-button",
 							disabled: E(C).detail.comparing,
 							onClick: Ke
-						}, "与同批成功任务对比", 8, or),
+						}, "与同批成功任务对比", 8, sr),
 						_("a", {
 							class: "ui-link",
 							href: `/api/jobs/${E(C).detail.id}/debug/har`,
 							download: ""
-						}, "下载脱敏 HAR", 8, sr),
+						}, "下载脱敏 HAR", 8, cr),
 						_("button", {
 							type: "button",
 							class: "ui-button ui-button--primary",
 							onClick: r[16] ||= (e) => E(y).action(`/api/jobs/${E(C).detail.id}/debug/release`, { action: "finish" })
 						}, "结束调试并收口")
 					]),
-					E(C).detail.comparison ? (t(), O("pre", cr, h(typeof E(C).detail.comparison == "object" ? JSON.stringify(E(C).detail.comparison, null, 2) : E(C).detail.comparison), 1)) : l("", !0),
-					E(C).detail.compareError ? (t(), O("p", lr, h(E(C).detail.compareError), 1)) : l("", !0)
+					E(C).detail.comparison ? (t(), O("pre", lr, h(typeof E(C).detail.comparison == "object" ? JSON.stringify(E(C).detail.comparison, null, 2) : E(C).detail.comparison), 1)) : l("", !0),
+					E(C).detail.compareError ? (t(), O("p", ur, h(E(C).detail.compareError), 1)) : l("", !0)
 				])) : l("", !0),
-				E(C).detail.diagnostics?.captured ? (t(), O("div", ur, [
+				E(C).detail.diagnostics?.captured ? (t(), O("div", dr, [
 					r[27] ||= _("strong", null, "失败诊断", -1),
 					E(C).detail.diagnostics.screenshot_url ? (t(), O("a", {
 						key: 0,
@@ -2005,18 +1973,18 @@ var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 						href: String(E(C).detail.diagnostics.screenshot_url),
 						target: "_blank",
 						rel: "noopener"
-					}, "打开失败截图", 8, dr)) : l("", !0),
-					_("details", fr, [r[26] ||= _("summary", null, "完整诊断证据", -1), _("pre", null, h(typeof E(C).detail.diagnostics == "object" ? JSON.stringify(E(C).detail.diagnostics, null, 2) : E(C).detail.diagnostics), 1)])
+					}, "打开失败截图", 8, fr)) : l("", !0),
+					_("details", pr, [r[26] ||= _("summary", null, "完整诊断证据", -1), _("pre", null, h(typeof E(C).detail.diagnostics == "object" ? JSON.stringify(E(C).detail.diagnostics, null, 2) : E(C).detail.diagnostics), 1)])
 				])) : l("", !0)
 			])], 544)
-		], 8, mn));
+		], 8, hn));
 	}
 });
 // src/registration.ts
-function mr(e, t = {}) {
-	let n = C(pr, { deps: {
+function hr(e, t = {}) {
+	let n = C(mr, { deps: {
 		...t,
-		api: t.api || en()
+		api: t.api || tn()
 	} }), r = n.mount(e);
 	return {
 		load: r.load,
@@ -2036,4 +2004,4 @@ function mr(e, t = {}) {
 		destroy: () => n.unmount()
 	};
 }
-export { mr as mountRegistration };
+export { hr as mountRegistration };

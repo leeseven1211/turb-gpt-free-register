@@ -42,13 +42,16 @@ describe('任务中心组件', () => {
   });
   it('单条重跑直接调用原接口，选择后只允许符合资格的批量操作', async () => {
     const confirm = vi.spyOn(window, 'confirm');
-    const wrapper = mount(TaskCenter, {global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
+    const notify = vi.fn();
+    const wrapper = mount(TaskCenter, {props: {notify}, global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
     wrapper.vm.setVisible(true); await flushPromises();
     await wrapper.get('input[aria-label="选择任务 #1"]').setValue(true);
     expect(wrapper.text()).toContain('已选 1 项');
     const retry = wrapper.findAll('button').find(button => button.text() === '重跑')!;
     await retry.trigger('click'); await flushPromises();
     expect(tasksApi.action).toHaveBeenCalledWith(1, 'retry'); expect(confirm).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith('任务已重新入队');
+    expect(wrapper.find('.tc-feedback').exists()).toBe(false);
   });
   it('外部组合类型分别回显，跨分类勾选只在应用时查询一次并保留其他条件', async () => {
     const wrapper = mount(TaskCenter, {attachTo: document.body, global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
@@ -148,54 +151,70 @@ describe('任务中心组件', () => {
   });
 });
 
-it('批量删除只提交非活动选择，保留跳过原因；单条删除使用既有确认', async () => {
+it('批量删除只提交非活动选择，保留跳过原因并支持关闭，单条删除使用既有确认', async () => {
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const notify = vi.fn();
   vi.mocked(tasksApi.bulk).mockResolvedValue({ok: true, accepted_count: 0, skipped: [{task_id: 1, error: '任务状态已变化'}], skipped_count: 1});
-  const wrapper = mount(TaskCenter, {global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
+  const wrapper = mount(TaskCenter, {props: {notify}, global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
   wrapper.vm.setVisible(true); await flushPromises();
   await wrapper.get('input[aria-label="全选当前页任务"]').setValue(true);
   await wrapper.findAll('.tc-bulk-actions button').find(button => button.text().startsWith('删除'))!.trigger('click'); await flushPromises();
-  expect(tasksApi.bulk).toHaveBeenCalledWith('delete', [1]); expect(wrapper.text()).toContain('任务状态已变化');
+  expect(tasksApi.bulk).toHaveBeenCalledWith('delete', [1]);
+  expect(notify).toHaveBeenCalledWith('已删除 0 个，跳过 1 个');
+  expect(wrapper.get('.tc-feedback').text()).toContain('查看跳过原因（1）');
+  expect(wrapper.get('.tc-feedback').text()).toContain('任务状态已变化');
+  await wrapper.get('.tc-feedback-dismiss').trigger('click');
+  expect(wrapper.find('.tc-feedback').exists()).toBe(false);
   await wrapper.findAll('.tc-row-actions button').find(button => button.text() === '删除')!.trigger('click'); await flushPromises();
   expect(tasksApi.action).toHaveBeenCalledWith(1, 'delete'); expect(confirm).toHaveBeenCalledTimes(2);
+  expect(notify).toHaveBeenLastCalledWith('任务已删除');
 });
 
 it('批量取消按实际回执区分已取消与取消中，并保留跳过和运行中选择', async () => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const notify = vi.fn();
   const items = [11, 12, 13, 14].map(id => ({id, task_type: 'token_refresh', status: id === 14 ? 'running' : 'queued', source_system: 'native_operations'}));
   vi.mocked(tasksApi.list).mockResolvedValue({ok: true, items, total: 4, page: 1, page_size: 20, revision: 'cancel-before'});
   vi.mocked(tasksApi.bulk).mockResolvedValue({ok: true, accepted_count: 2, skipped_count: 1,
     accepted: [{task_id: 11, state: 'cancelled'}, {task_id: 12, state: 'cancelling'}],
     skipped: [{task_id: 13, error: '任务状态已变化，请刷新后重试'}]});
-  const wrapper = mount(TaskCenter, {global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
+  const wrapper = mount(TaskCenter, {props: {notify}, global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
   wrapper.vm.setVisible(true); await flushPromises();
   await wrapper.get('input[aria-label="全选当前页任务"]').setValue(true);
   await wrapper.findAll('.tc-bulk-actions button').find(button => button.text().startsWith('取消排队'))!.trigger('click');
   await flushPromises();
   expect(tasksApi.bulk).toHaveBeenCalledWith('cancel', [11, 12, 13]);
-  expect(wrapper.get('.tc-feedback').text()).toContain('已取消 1 个，取消中 1 个，跳过 1 个');
+  expect(notify).toHaveBeenCalledWith('已取消 1 个，取消中 1 个，跳过 1 个');
   expect(wrapper.get('.tc-feedback').text()).toContain('#13：任务状态已变化，请刷新后重试');
   const checked = wrapper.findAll<HTMLInputElement>('tbody input[type="checkbox"]').filter(input => input.element.checked);
   expect(checked.map(input => input.attributes('aria-label'))).toEqual(['选择任务 #13', '选择任务 #14']);
 });
 
-it('批量终止按实际回执只清除成功选择，查询未确认时保留命令提示', async () => {
+it('批量终止按实际回执只清除成功选择，查询未确认时通知保留命令提示，列表错误仍内联显示重试', async () => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const notify = vi.fn();
   const items = [21, 22].map(id => ({id, task_type: 'plan_check', status: 'running', source_system: 'native_operations'}));
   vi.mocked(tasksApi.list).mockResolvedValue({ok: true, items, total: 2, page: 1, page_size: 20, revision: 'terminate'});
   vi.mocked(tasksApi.bulk).mockResolvedValueOnce({ok: true, accepted_count: 1, accepted: [{task_id: 21, state: 'stopped'}],
     skipped: [{task_id: 22, error: '原执行已变化'}], skipped_count: 1})
     .mockRejectedValueOnce(new BulkMutationPendingError('9007199254740993', {accepted: true, command_id: '9007199254740993'}));
-  const wrapper = mount(TaskCenter, {global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
+  const wrapper = mount(TaskCenter, {props: {notify}, global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
   wrapper.vm.setVisible(true); await flushPromises();
   await wrapper.get('input[aria-label="全选当前页任务"]').setValue(true);
   const terminate = () => wrapper.findAll('.tc-bulk-actions button').find(button => button.text().startsWith('终止运行'))!;
   await terminate().trigger('click'); await flushPromises();
-  expect(wrapper.get('.tc-feedback').text()).toContain('已终止运行 1 个，跳过 1 个');
+  expect(notify).toHaveBeenCalledWith('已终止运行 1 个，跳过 1 个');
+  expect(wrapper.get('.tc-feedback').text()).toContain('#22：原执行已变化');
   expect(wrapper.findAll<HTMLInputElement>('tbody input[type="checkbox"]').filter(input => input.element.checked)
     .map(input => input.attributes('aria-label'))).toEqual(['选择任务 #22']);
   await terminate().trigger('click'); await flushPromises();
-  expect(wrapper.get('.tc-feedback').text()).toContain('9007199254740993');
-  expect(wrapper.get('.tc-feedback').text()).not.toContain('终止运行失败');
+  expect(notify).toHaveBeenLastCalledWith(expect.stringContaining('9007199254740993'));
+  expect(notify.mock.calls.at(-1)?.[0]).not.toContain('终止运行失败');
+  expect(wrapper.find('.tc-feedback').exists()).toBe(false);
   expect(wrapper.get<HTMLInputElement>('tbody input[aria-label="选择任务 #22"]').element.checked).toBe(true);
+
+  vi.mocked(tasksApi.list).mockRejectedValueOnce(new Error('列表刷新异常'));
+  await wrapper.vm.refresh(); await flushPromises();
+  expect(wrapper.get('.tc-feedback').text()).toContain('列表刷新异常');
+  expect(wrapper.get('.tc-feedback button').text()).toBe('重试');
 });

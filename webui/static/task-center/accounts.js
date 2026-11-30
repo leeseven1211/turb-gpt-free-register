@@ -1,10 +1,10 @@
-import { $ as e, A as t, C as n, D as r, F as i, G as a, H as o, K as s, L as c, M as l, N as u, P as d, R as f, S as p, X as m, Z as h, _ as g, a as _, c as v, d as y, dt as b, et as x, f as S, ft as C, g as w, h as T, j as E, k as D, l as O, lt as k, m as A, n as j, nt as M, o as N, s as P, st as F, t as I, tt as L, v as R, x as z } from "./_plugin-vue_export-helper-CBsH_ZoE.js";
+import { $ as e, A as t, C as n, D as r, F as i, G as a, H as o, K as s, L as c, M as l, N as u, P as d, R as f, S as p, X as m, Z as h, _ as g, a as _, c as v, d as y, dt as b, et as x, f as S, ft as C, g as w, h as T, j as E, k as D, l as O, lt as k, m as A, n as j, nt as M, o as N, s as P, st as F, t as I, tt as L, v as R, x as z } from "./_plugin-vue_export-helper-BSZsFlS8.js";
 import { r as B } from "./teams-VDDS7DlO.js";
-import { a as V, i as H, n as U, o as W, r as G, s as K, t as q } from "./ListFilterSummary-DwGug9cc.js";
-import { t as ee } from "./ListPagination-CSFkV2Gz.js";
+import { a as V, i as H, n as U, o as W, r as G, s as K, t as q } from "./ListFilterSummary-DN3J0ibO.js";
+import { t as ee } from "./ListPagination-DkDYBtdx.js";
 import { a as J, i as Y, n as te, o as ne, r as re, s as ie, t as ae } from "./queryAdapter-DOc4xJ_Q.js";
-import { n as oe, t as se } from "./ColumnResizer-XOclQup1.js";
-import { t as ce } from "./TableState-CxHYH8ID.js";
+import { n as oe, t as se } from "./ColumnResizer-SH_iGXBa.js";
+import { t as ce } from "./TableState-DIqc-308.js";
 import { t as le } from "./errorLabels-DD_9Zgl1.js";
 import { n as ue, r as X, t as de } from "./client-B5R_MNgP.js";
 import { a as fe, n as pe } from "./taskIds-BlchWwUp.js";
@@ -1620,16 +1620,16 @@ var Pt = {
 		callbacks: {}
 	},
 	setup(e, { expose: t }) {
-		let n = e, r = Nt(n.adapter, n.api), { query: a, items: c, facets: l, searchTerms: u, total: d, page: m, size: h, pages: _, selected: y, loading: b, error: S, visible: w, invalidSearch: D, draftSearch: k, stale: j, pageSelected: M, pageIndeterminate: N } = r, I = x(), L = x(), z = x(null), B = x(typeof document > "u" || !document.hidden), V = x(""), H = /* @__PURE__ */ new Set(), U = te.find((e) => e.key === "email_status"), W = A(() => [...J(a.value, n.presentation.facetLabel, l.value), ...u.value.map((e, t) => ({
+		let n = e, r = Nt(n.adapter, n.api), { query: a, items: c, facets: l, searchTerms: u, total: d, page: m, size: h, pages: _, selected: y, loading: b, error: S, visible: w, invalidSearch: D, draftSearch: k, stale: j, pageSelected: M, pageIndeterminate: N } = r, I = x(), L = x(), z = x(null), B = x(typeof document > "u" || !document.hidden), V = /* @__PURE__ */ new Set(), H = te.find((e) => e.key === "email_status"), U = A(() => [...J(a.value, n.presentation.facetLabel, l.value), ...u.value.map((e, t) => ({
 			key: `search:${t}`,
 			label: `${e.label}：${e.display_value}`,
 			title: `高级搜索 · 同时满足：${e.label}：${e.display_value}`,
 			removeLabel: `移除${e.label}：${e.display_value}`
 		}))]);
-		function G(e, t) {
+		function W(e, t) {
 			e === "plan" ? r.updateQuery({ plan: [...t] }) : e === "date_from" || e === "date_to" ? r.updateQuery({ [e]: String(t) }) : e === "id" || e === "email" ? r.updateFilters({ [e]: String(t) }, 250) : r.updateFilters({ [e]: [...t] });
 		}
-		function K(e) {
+		function G(e) {
 			if (e.startsWith("search:")) {
 				let t = u.value[Number(e.slice(7))];
 				t && r.removeSearchTerm({ ...t }), L.value?.focus();
@@ -1643,16 +1643,16 @@ var Pt = {
 				return;
 			}
 			let t = te.find((t) => t.key === e);
-			t && G(t.key, t.kind === "text" ? "" : []);
+			t && W(t.key, t.kind === "text" ? "" : []);
 		}
-		function Y(e) {
-			V.value = e instanceof Error ? e.message : "账号操作暂不可用", n.callbacks.notify?.(V.value);
+		function K(e) {
+			n.callbacks.notify?.(e instanceof Error ? e.message : "账号操作暂不可用");
 		}
-		async function ne(e, t, i) {
+		async function Y(e, t, i) {
 			if (j.value || !w.value || !B.value) return;
 			let a = JSON.stringify([t, e]);
-			if (!H.has(a)) {
-				H.add(a), V.value = "";
+			if (!V.has(a)) {
+				V.add(a);
 				try {
 					let a = r.getActionContext({
 						ids: [t],
@@ -1660,40 +1660,39 @@ var Pt = {
 					});
 					await n.callbacks.invoke(e, a, i);
 				} catch (e) {
-					Y(e);
+					K(e);
 				} finally {
-					H.delete(a);
+					V.delete(a);
 				}
 			}
 		}
-		function re(e, t) {
+		function ne(e, t) {
 			if (j.value || !w.value || !B.value) return;
-			V.value = "";
 			let i = r.getRowSnapshot(e);
 			if (!i) {
-				Y(/* @__PURE__ */ Error("账号详情暂不可用，请先刷新列表"));
+				K(/* @__PURE__ */ Error("账号详情暂不可用，请先刷新列表"));
 				return;
 			}
 			let a;
 			try {
 				a = r.openPlanDetailsConsumer(e), n.callbacks.openDetail(e, i, a, t);
 			} catch (e) {
-				a?.release(), Y(e);
+				a?.release(), K(e);
 			}
 		}
-		function ie(e) {
+		function re(e) {
 			e || (z.value = null, n.callbacks.closeConsumers?.(!1)), r.setVisible(e);
 		}
-		function ae(e) {
+		function ie(e) {
 			z.value = null, r.setArchived(e);
 		}
-		function oe(e) {
+		function ae(e) {
 			z.value = null, r.setViewScope(e);
 		}
-		function se() {
+		function oe() {
 			r.clearSearch(), L.value?.focus();
 		}
-		function ce() {
+		function se() {
 			I.value?.resetColumns();
 		}
 		o([
@@ -1718,25 +1717,25 @@ var Pt = {
 			immediate: !0,
 			flush: "post"
 		});
-		let le = () => {
+		let ce = () => {
 			B.value = !document.hidden, document.hidden && (z.value = null, n.callbacks.closeConsumers?.());
 		};
-		return typeof document < "u" && document.addEventListener("visibilitychange", le), E(() => {
-			typeof document < "u" && document.removeEventListener("visibilitychange", le), n.callbacks.closeConsumers?.();
+		return typeof document < "u" && document.addEventListener("visibilitychange", ce), E(() => {
+			typeof document < "u" && document.removeEventListener("visibilitychange", ce), n.callbacks.closeConsumers?.();
 		}), t({
 			refresh: r.refresh,
 			pollStatuses: r.pollStatuses,
-			setVisible: ie,
-			setArchived: ae,
-			setViewScope: oe,
-			openDetail: re,
+			setVisible: re,
+			setArchived: ie,
+			setViewScope: ae,
+			openDetail: ne,
 			setPage: r.setPage,
 			setSize: r.setSize,
 			closeMoreMenus: () => I.value?.closeMenu(),
 			updateQuery: r.updateQuery,
 			updateFilters: r.updateFilters,
 			resetFilters: r.resetFilters,
-			resetColumns: ce,
+			resetColumns: se,
 			getAccountSelectionSnapshot: r.getAccountSelectionSnapshot,
 			getActionContext: r.getActionContext,
 			getRowSnapshot: r.getRowSnapshot,
@@ -1746,9 +1745,9 @@ var Pt = {
 		}), (t, n) => s((i(), R("section", Pt, [
 			f(t.$slots, "banner"),
 			T("div", Ft, [
-				W.value.length ? (i(), R("div", It, [p(q, {
-					items: W.value,
-					onRemove: K
+				U.value.length ? (i(), R("div", It, [p(q, {
+					items: U.value,
+					onRemove: G
 				}, null, 8, ["items"])])) : g("", !0),
 				f(t.$slots, "actions"),
 				T("div", Lt, [
@@ -1758,8 +1757,8 @@ var Pt = {
 						label: e.presentation.facetLabel,
 						open: B.value && z.value === "all",
 						"onUpdate:open": n[0] ||= (e) => z.value = e ? "all" : null,
-						onChange: G,
-						onClear: K
+						onChange: W,
+						onClear: G
 					}, null, 8, [
 						"query",
 						"facets",
@@ -1778,7 +1777,7 @@ var Pt = {
 						type: "button",
 						class: "ac-link",
 						title: "恢复账号列表默认列宽",
-						onClick: ce
+						onClick: se
 					}, "恢复列宽"),
 					T("button", {
 						id: "btnRefreshAccountsV2",
@@ -1804,7 +1803,7 @@ var Pt = {
 								autocomplete: "off",
 								"aria-describedby": "accountAdvancedSearchHintV2 accountAdvancedSearchErrorV2",
 								"aria-invalid": F(D) || void 0,
-								onKeydown: v(O(se, ["prevent"]), ["esc"]),
+								onKeydown: v(O(oe, ["prevent"]), ["esc"]),
 								onInput: n[3] ||= (e) => F(r).setSearchDraft(e.target.value),
 								onCompositionstart: n[4] ||= (...e) => F(r).compositionStart && F(r).compositionStart(...e),
 								onCompositionend: n[5] ||= (e) => F(r).compositionEnd(e.target.value)
@@ -1814,7 +1813,7 @@ var Pt = {
 								type: "button",
 								"aria-label": "清空高级搜索",
 								title: "清空高级搜索",
-								onClick: se
+								onClick: oe
 							}, "×")) : g("", !0)
 						], 32),
 						n[12] ||= T("span", {
@@ -1822,14 +1821,14 @@ var Pt = {
 							class: "ac-sr-only"
 						}, "空格或 / 表示同时满足；支持方式、地区、邮箱、姓名、来源、备注、ID。完整文字加双引号。", -1),
 						p(Be, {
-							column: F(U),
+							column: F(H),
 							query: F(a),
 							facets: F(l),
 							label: e.presentation.facetLabel,
 							open: B.value && z.value === "email_status",
 							"onUpdate:open": n[7] ||= (e) => z.value = e ? "email_status" : null,
-							onChange: G,
-							onClear: K
+							onChange: W,
+							onClear: G
 						}, null, 8, [
 							"column",
 							"query",
@@ -1841,12 +1840,11 @@ var Pt = {
 				])
 			]),
 			f(t.$slots, "feedback"),
-			F(D) ? (i(), R("p", Ht, C(F(S)), 1)) : V.value || F(S) && F(c).length ? (i(), R("div", Ut, [T("span", null, C(V.value || F(S)), 1), F(S) ? (i(), R("button", {
-				key: 0,
+			F(D) ? (i(), R("p", Ht, C(F(S)), 1)) : F(S) && F(c).length ? (i(), R("div", Ut, [T("span", null, C(F(S)), 1), T("button", {
 				type: "button",
 				class: "ac-link",
 				onClick: n[8] ||= (...e) => F(r).refresh && F(r).refresh(...e)
-			}, "重试")) : g("", !0)])) : g("", !0),
+			}, "重试")])) : g("", !0),
 			p(Tt, {
 				ref_key: "table",
 				ref: I,
@@ -1864,12 +1862,12 @@ var Pt = {
 				"page-indeterminate": F(N),
 				"open-filter": z.value,
 				"onUpdate:openFilter": n[9] ||= (e) => z.value = e,
-				onFilter: G,
-				onClearFilter: K,
+				onFilter: W,
+				onClearFilter: G,
 				onSelect: F(r).toggle,
 				onSelectPage: F(r).togglePage,
-				onAction: ne,
-				onDetail: re,
+				onAction: Y,
+				onDetail: ne,
 				onRetry: F(r).refresh,
 				onRendered: n[10] ||= (t) => e.callbacks.afterRender?.(t)
 			}, null, 8, [

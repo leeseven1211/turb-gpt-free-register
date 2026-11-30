@@ -100,7 +100,7 @@ it.each(['list','create'] as const)('%s 入口首条回执返回 503 后，可�
  const panel=h.wrapper.findAll('[data-bulk-recovery]').find(item=>item.isVisible())!;
  h.request.mockRejectedValueOnce(Object.assign(new Error('回执服务暂时不可用'),{status:503}));
  await panel.get('button').trigger('click');await flushPromises();
- expect(h.wrapper.text()).toContain('回执服务暂时不可用');
+ expect(h.deps.callbacks.notify).toHaveBeenCalledWith(expect.stringContaining('回执服务暂时不可用'));
  const select=panel.get('select');
  const options=select.findAll('option');
  expect(options).toHaveLength(2);
@@ -123,11 +123,11 @@ it.each(['list','create'] as const)('%s 入口首条回执返回 503 后，可�
  expect(remaining.find('details').exists()).toBe(false);
  expect(remaining.get('button').text()).toBe('找回原请求');
 });
-it('storage failure is visible without destroying a usable list',async()=>{
+it('storage failure is notified without destroying a usable list',async()=>{
  const h=fixture();await h.wrapper.vm.activate();await flushPromises();
  h.deps.intents.pending=()=>{throw new Error('存储被禁用');};
  await h.wrapper.vm.recover();await flushPromises();
- expect(h.wrapper.get('[data-bulk-error]').text()).toContain('存储被禁用');expect(h.wrapper.text()).toContain('批量套餐');
+ expect(h.deps.callbacks.notify).toHaveBeenCalledWith(expect.stringContaining('存储被禁用'));expect(h.wrapper.find('[data-bulk-error]').exists()).toBe(false);expect(h.wrapper.text()).toContain('批量套餐');
 });
 it('late accepted recovery preserves the new navigation and reports the original batch',async()=>{
  const h=fixture();await h.wrapper.vm.activate();
@@ -221,11 +221,12 @@ it.each(['list','detail'] as const)('隐藏批量任务时关闭 %s 报告并停
  expect(h.wrapper.get(view==='detail'?'.bulk-detail-owner':'[aria-label="批次列表"]').isVisible()).toBe(true);
  if(view==='list')expect(h.wrapper.vm.navigationState().q).toBe('套餐');
 });
-it('查看报告时详情读取失败会保留页面错误，不打开空白浮窗',async()=>{
+it('查看报告时详情读取失败会通知错误，不打开空白浮窗',async()=>{
  const h=fixture();await h.wrapper.vm.activate();await flushPromises();
  h.request.mockRejectedValueOnce(new Error('批次详情读取失败'));
  await h.wrapper.get('[data-bulk-report]').trigger('click');await flushPromises();
- expect(h.wrapper.get('[data-bulk-error]').text()).toContain('批次详情读取失败');
+ expect(h.deps.callbacks.notify).toHaveBeenCalledWith(expect.stringContaining('批次详情读取失败'));
+ expect(h.wrapper.find('[data-bulk-error]').exists()).toBe(false);
  expect(h.wrapper.get('[aria-label="批次列表"]').isVisible()).toBe(true);
  expect(document.querySelector('dialog[open]')).toBeNull();
  expect(h.request.mock.calls.some(([path])=>path.includes('/report?'))).toBe(false);

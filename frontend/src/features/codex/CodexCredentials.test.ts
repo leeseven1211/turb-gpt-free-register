@@ -5,6 +5,7 @@ import type {CodexCallbacks} from '../../api/codex';
 const wrappers:ReturnType<typeof mount>[]=[];
 const callbacks:CodexCallbacks={notify:vi.fn(),confirm:vi.fn(()=>true),openTasks:vi.fn(),operationWorkers:()=>2};
 let listFailure=false;
+let uploadFailure=false;
 const fetchMock=vi.fn(async(path:string,options?:RequestInit)=>{
   const url=new URL(path,'http://localhost');
   if(url.pathname==='/api/codex'){
@@ -12,11 +13,14 @@ const fetchMock=vi.fn(async(path:string,options?:RequestInit)=>{
     const page=Number(url.searchParams.get('page')||1);
     return new Response(JSON.stringify({accounts:[{filename:`page-${page}.json`,email:`page-${page}@example.test`,plan:'plus',oauth_status:'valid'}],total:45,page,page_size:Number(url.searchParams.get('page_size')||20),facets:{plan:[{value:'plus',count:45}]}}),{headers:{'Content-Type':'application/json'}});
   }
-  if(url.pathname==='/api/codex/upload-sub2-bulk')return new Response(JSON.stringify({ok:true,accepted:true,queued_count:1,queued:[{filename:'page-1.json',accepted:true,task_id:99,run_id:100}],skipped_count:1,skipped:[{filename:'page-2.json',reason:'保留'}]}),{status:202,headers:{'Content-Type':'application/json'}});
+  if(url.pathname==='/api/codex/upload-sub2-bulk'){
+    if(uploadFailure)return new Response(JSON.stringify({ok:false,error:'凭证已被锁定'}),{status:409,headers:{'Content-Type':'application/json'}});
+    return new Response(JSON.stringify({ok:true,accepted:true,queued_count:1,queued:[{filename:'page-1.json',accepted:true,task_id:99,run_id:100}],skipped_count:1,skipped:[{filename:'page-2.json',reason:'保留'}]}),{status:202,headers:{'Content-Type':'application/json'}});
+  }
   throw new Error(`测试禁止未声明请求 ${path} ${options?.method||'GET'}`);
 });
 async function page(){const w=mount(CodexCredentials,{attachTo:document.body,props:{callbacks}});wrappers.push(w);w.vm.setVisible(true);await flushPromises();return w;}
-beforeEach(()=>{listFailure=false;fetchMock.mockClear();vi.clearAllMocks();vi.stubGlobal('fetch',fetchMock);vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});Object.defineProperty(document,'hidden',{configurable:true,value:false});});
+beforeEach(()=>{listFailure=false;uploadFailure=false;fetchMock.mockClear();vi.clearAllMocks();vi.stubGlobal('fetch',fetchMock);vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});Object.defineProperty(document,'hidden',{configurable:true,value:false});});
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());localStorage.clear();vi.unstubAllGlobals();});
 describe('Codex整页接入',()=>{
   it('数量和列筛选摘要处于同栏，隐藏页面关闭筛选Portal',async()=>{
@@ -74,5 +78,13 @@ describe('Codex整页接入',()=>{
     expect(new DOMWrapper(document.body).find('.cx-row-menu').exists()).toBe(false);
     Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'));await flushPromises();
     expect(new DOMWrapper(document.body).find('.cx-row-menu').exists()).toBe(false);
+  });
+  it('操作失败只触发右上角通知，不在顶部渲染无关闭按钮的内联红条',async()=>{
+    const w=await page();uploadFailure=true;
+    await w.get('input[aria-label="选择凭证 page-1.json"]').setValue(true);
+    await w.get('#btnCodexUploadSub2V2').trigger('click');await flushPromises();
+    expect(callbacks.notify).toHaveBeenCalledWith(expect.stringContaining('凭证已被锁定'));
+    expect(w.find('.cx-feedback').exists()).toBe(false);
+    expect(w.find('[role="alert"]').exists()).toBe(false);
   });
 });

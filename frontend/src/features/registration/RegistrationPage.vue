@@ -21,7 +21,7 @@ const props=defineProps<{deps:RegistrationDeps}>();
 const owner=useRegistration(props.deps);
 const {state}=owner;
 const columnWidths=useColumnWidths({defaults:[38,100,220,156,136,170,104,116,116,148,132],storageKey:'gpt_console_table_widths_jobs',totalStorageKey:'gpt_console_table_total_jobs',min:28,max:2000});
-function resetColumns(){columnWidths.resetColumns();props.deps.notify?.('已恢复默认列宽');}
+function resetColumns(){columnWidths.resetColumns();owner.notify('已恢复默认列宽');}
 const headers:{label:string;filter?:FilterKey}[]=[{label:'选择'},{label:'ID',filter:'id'},{label:'邮箱',filter:'email'},{label:'邮箱来源',filter:'email_source'},{label:'注册协议'},{label:'代理',filter:'proxy'},{label:'状态',filter:'status'},{label:'开始日期',filter:'date_from'},{label:'截止日期',filter:'date_to'},{label:'错误',filter:'error'},{label:'操作'}];
 const logDialog=ref<HTMLDialogElement>();
 useNativeDialog(logDialog,()=>state.detail.id!==null,()=>owner.active.value);
@@ -75,11 +75,11 @@ function setView(value:'launch'|'tasks'){openFilter.value=null;owner.setView(val
 function logBackdrop(event:MouseEvent){const dialog=logDialog.value;if(!dialog||event.target!==dialog)return;const box=dialog.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)owner.closeDetail();}
 async function start(){
   if (state.creating || confirmingStart.value) return;
-  if(launchBlock.value){state.receipt={tone:'warning',message:launchBlock.value};return;}
+  if(launchBlock.value){owner.notify(launchBlock.value);return;}
   const c=Number(count.value),w=Number(workers.value);
-  if(!Number.isSafeInteger(c)||c<1){state.receipt={tone:'warning',message:'注册数量必须为有效的正整数'};return;}
-  if(!Number.isSafeInteger(w)||w<1){state.receipt={tone:'warning',message:'并发线程数必须为有效的正整数'};return;}
-  if(!sourceOptions.value.some(item => item.value === source.value)){state.receipt={tone:'warning',message:'请选择本次注册使用的邮箱来源'};return;}
+  if(!Number.isSafeInteger(c)||c<1){owner.notify('注册数量必须为有效的正整数');return;}
+  if(!Number.isSafeInteger(w)||w<1){owner.notify('并发线程数必须为有效的正整数');return;}
+  if(!sourceOptions.value.some(item => item.value === source.value)){owner.notify('请选择本次注册使用的邮箱来源');return;}
   const payload = {count:c, workers:w, email_source:source.value, debug_enabled:debug.value};
   confirmingStart.value = true;
   try {
@@ -101,7 +101,7 @@ function toggle(idValue:RegistrationId,event:Event){const next=new Set(selected.
 function displayProxy(row:any){return [row.proxy_provider,row.proxy_endpoint&&row.proxy_endpoint!=='-'?row.proxy_endpoint:'',row.proxy_region&&row.proxy_region!=='-'?row.proxy_region:''].filter(Boolean).join(' · ')||'-';}
 function chooseBatch(value:string){page.value=1;void owner.setBatch(value);}
 function applyFilterParams(){return {status:status.value,id:id.value,email:email.value,email_source:sourceFilter.value,proxy:proxy.value,error:errorFilter.value,date_from:dateFrom.value,date_to:dateTo.value,page:page.value,page_size:size.value};}
-function submitOtp(job:any){const code=String(otpValues.value[String(job.id)]||'').trim();if(!code){state.receipt={tone:'warning',message:'请先填写邮箱验证码'};return;}void owner.action('/api/manual-otp',{email:job.email,code,job_id:job.id}).then(()=>{otpValues.value={...otpValues.value,[String(job.id)]:''};}).catch(()=>{});}
+function submitOtp(job:any){const code=String(otpValues.value[String(job.id)]||'').trim();if(!code){owner.notify('请先填写邮箱验证码');return;}void owner.action('/api/manual-otp',{email:job.email,code,job_id:job.id}).then(()=>{otpValues.value={...otpValues.value,[String(job.id)]:''};}).catch(()=>{});}
 async function compareDebug(){if(state.detail.id==null)return;try{await owner.compare(state.detail.id);}catch{}}
 defineExpose({create:owner.create,runAction:owner.executeAction,setBatch:owner.setBatch,loadSources:()=>owner.ensureMeta(true),load:owner.load,ensureMeta:owner.ensureMeta,setVisible,setView,loadSummary:owner.loadSummary,renderEmailSupply:owner.renderEmailSupply,applySummary:owner.applySummary,action:owner.action,openLog:owner.openLog,closeDetail:owner.closeDetail});
 watch(()=>({...state.query}),value=>{page.value=value.page;size.value=value.page_size;id.value=value.id;email.value=value.email;sourceFilter.value=value.email_source;status.value=value.status;proxy.value=value.proxy;errorFilter.value=value.error;dateFrom.value=value.date_from;dateTo.value=value.date_to;},{immediate:true});
@@ -175,7 +175,6 @@ onMounted(()=>{void owner.ensureMeta();});
         </tr></tbody></table></div>
       <ListPagination label="注册任务分页" :page="page" :size="size" :total="state.total" :busy="state.loading" @update:page="page=$event;owner.load(applyFilterParams())" @update:size="size=$event;page=1;owner.load(applyFilterParams())"/>
     </section>
-    <div v-if="state.receipt" class="registration-receipt" :class="`is-${state.receipt.tone}`" role="status">{{ state.receipt.message }}</div>
     <dialog ref="logDialog" class="registration-dialog registration-log-dialog" aria-labelledby="registration-log-title" @cancel.prevent="owner.closeDetail" @close="owner.closeDetail" @click="logBackdrop">
      <header>
        <div class="registration-dialog-title">

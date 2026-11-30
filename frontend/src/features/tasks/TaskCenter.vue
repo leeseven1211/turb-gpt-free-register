@@ -10,15 +10,17 @@ import ListPagination from '../../components/ListPagination.vue';
 import ListFilterSummary from '../../components/ListFilterSummary.vue';
 import ListToolbar from '../../components/ListToolbar.vue';
 import {eligible, isActive, record} from './presentation';
+import {notifyToast, type NotifyFn} from '../../shared/toast';
 import {useTaskList} from './useTaskList';
 import '../../styles/task-center.css';
 
+const props = defineProps<{notify?: NotifyFn}>();
 const emit = defineEmits<{batch: [string, string?]; changed: []}>();
 const list = useTaskList();
 const {filters, page, size, pages, total, items, facets, selected, loading, error, visible} = list;
 const detail = ref<InstanceType<typeof TaskDetail> | null>(null);
 const table = ref<InstanceType<typeof TaskTable> | null>(null);
-const busy = ref(false), notice = ref(''), actionError = ref('');
+const busy = ref(false);
 const openFilter = ref<string | null>(null);
 const targetInput = ref<HTMLInputElement | null>(null);
 const targetDraft = ref(filters.target || '');
@@ -110,16 +112,17 @@ async function action(task: OperationTask, action: TaskAction) {
         : `确定终止任务 #${task.id}？\n\n任务会立即收口，已发出的远端请求证据会保留。`;
     if (!window.confirm(text)) return;
   }
-  busy.value = true; actionError.value = ''; skipped.value = []; notice.value = '';
+  busy.value = true; skipped.value = [];
   try {
     const result = await tasksApi.action(task.id, action);
     const response = record(result.data || result);
-    notice.value = action === 'retry' ? response.round_id || response.bulk_round_id ? '重跑已受理，已创建所属批次的新轮次' : '任务已重新入队'
+    const msg = action === 'retry' ? response.round_id || response.bulk_round_id ? '重跑已受理，已创建所属批次的新轮次' : '任务已重新入队'
       : action === 'delete' ? '任务已删除' : result.state === 'cancelled' ? '任务已取消' : '任务已终止，原请求证据已保留';
+    notifyToast(msg, undefined, props.notify);
     selected.value.delete(task.id);
     await refresh();
     emit('changed');
-  } catch (cause) { actionError.value = `${labels[action]}失败：${cause instanceof Error ? cause.message : String(cause)}`; }
+  } catch (cause) { notifyToast(`${labels[action]}失败：${cause instanceof Error ? cause.message : String(cause)}`, undefined, props.notify); }
   finally { busy.value = false; }
 }
 async function bulk(action: TaskAction) {
@@ -130,28 +133,30 @@ async function bulk(action: TaskAction) {
     : action === 'cancel' ? '只取消尚未开始的排队任务。' : action === 'delete'
       ? '任务会从任务中心隐藏，历史审计记录仍会保留。' : '运行中的任务会立即收口，已发出的远端请求证据会保留。';
   if (!window.confirm(`确定${labels[action]}选中的 ${targets.length} 个任务吗？\n\n${help}`)) return;
-  busy.value = true; actionError.value = ''; notice.value = ''; skipped.value = [];
+  busy.value = true; skipped.value = [];
   try {
     const ids = targets.map(task => task.id);
     const result = action === 'terminate'
       ? await tasksApi.bulk(action, ids, {onAccepted: receipt => {
-        notice.value = `终止请求已受理，正在等待结果（命令 ${receipt.command_id}）`;
+        notifyToast(`终止请求已受理，正在等待结果（命令 ${receipt.command_id}）`, undefined, props.notify);
       }})
       : await tasksApi.bulk(action, ids);
     const accepted = Array.isArray(result.accepted) ? result.accepted : [];
     skipped.value = (result.skipped || []).map(item => ({id: item.task_id, message: item.error || item.message || '操作未接受'}));
     const acceptedCount = Number(result.accepted_count ?? accepted.length);
+    let msg = '';
     if (action === 'cancel') {
       const cancelled = accepted.filter(item => item.state === 'cancelled').length;
       const cancelling = accepted.filter(item => item.state === 'cancelling').length;
-      notice.value = `已取消 ${cancelled} 个，取消中 ${cancelling} 个${acceptedCount - cancelled - cancelling > 0 ? `，已受理 ${acceptedCount - cancelled - cancelling} 个` : ''}`;
-    } else { notice.value = `已${labels[action]} ${acceptedCount} 个`; }
+      msg = `已取消 ${cancelled} 个，取消中 ${cancelling} 个${acceptedCount - cancelled - cancelling > 0 ? `，已受理 ${acceptedCount - cancelled - cancelling} 个` : ''}`;
+    } else { msg = `已${labels[action]} ${acceptedCount} 个`; }
     const acceptedIds = new Set(accepted.map(item => String(item.task_id)));
     selected.value = new Set([...selected.value].filter(id => !acceptedIds.has(String(id))));
-    if (skipped.value.length) notice.value += `，跳过 ${skipped.value.length} 个`;
+    if (skipped.value.length) msg += `，跳过 ${skipped.value.length} 个`;
+    notifyToast(msg, undefined, props.notify);
     await refresh(); emit('changed');
-  } catch (cause) { actionError.value = cause instanceof BulkMutationPendingError
-    ? cause.message : `${labels[action]}失败：${cause instanceof Error ? cause.message : String(cause)}`; }
+  } catch (cause) { notifyToast(cause instanceof BulkMutationPendingError
+    ? cause.message : `${labels[action]}失败：${cause instanceof Error ? cause.message : String(cause)}`, undefined, props.notify); }
   finally { busy.value = false; }
 }
 defineExpose({open, refresh, closeDetail, setVisible});
@@ -177,7 +182,19 @@ defineExpose({open, refresh, closeDetail, setVisible});
           <button id="btnRefreshTasksV2" type="button" class="ui-button ui-refresh-button" :disabled="loading" @click="list.refresh()">{{ loading ? '刷新中…' : '刷新' }}</button>
         </template>
       </ListToolbar>
-      <div v-if="notice || actionError || (error && items.length)" class="ui-list-feedback tc-feedback" :class="{'is-error': actionError || error}" :role="actionError || error ? 'alert' : 'status'">{{ actionError || error || notice }}<button v-if="error" type="button" class="ui-link" @click="list.refresh()">重试</button><details v-if="skipped.length"><summary>查看跳过原因</summary><ul><li v-for="item in skipped" :key="item.id">#{{ item.id }}：{{ item.message }}</li></ul></details></div>
+      <div v-if="(error && items.length) || skipped.length" class="ui-list-feedback tc-feedback" :class="{'is-error': error && items.length}" :role="error && items.length ? 'alert' : 'status'">
+        <template v-if="error && items.length">
+          <span>{{ error }}</span>
+          <button type="button" class="ui-link" @click="list.refresh()">重试</button>
+        </template>
+        <div v-if="skipped.length" class="tc-skipped-feedback">
+          <details>
+            <summary>查看跳过原因（{{ skipped.length }}）</summary>
+            <ul><li v-for="item in skipped" :key="item.id">#{{ item.id }}：{{ item.message }}</li></ul>
+          </details>
+          <button type="button" class="ui-link tc-feedback-dismiss" aria-label="关闭跳过原因" @click="skipped = []">关闭</button>
+        </div>
+      </div>
       <TaskTable ref="table" :filters="filters" :facets="facets" v-model:open-filter="openFilter" @update:filters="updateFilters" :items="items" :selected="selected" :loading="loading" :error="error" :busy="busy" @select="list.toggle" @select-page="list.togglePage" @detail="openDetail" @action="action" @batch="(id, round) => emit('batch', id, round)" @retry="list.refresh()"/>
       <ListPagination v-model:page="page" v-model:size="size" :pages="pages" :total="total" :busy="loading"/>
     </div>
@@ -237,6 +254,21 @@ defineExpose({open, refresh, closeDetail, setVisible});
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+}
+.tc-skipped-feedback {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+.tc-skipped-feedback details {
+  flex: 1;
+  min-width: 0;
+}
+.tc-feedback-dismiss {
+  flex: none;
+  font-size: 12px;
 }
 .tc-table td,
 .tc-table .list-cell-primary,

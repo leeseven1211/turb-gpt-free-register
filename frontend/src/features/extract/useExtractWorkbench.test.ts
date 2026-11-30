@@ -326,3 +326,25 @@ it('retains an accepted sync command when waiting stops without claiming failure
  const owner=createExtractWorkbench({api,notify});await owner.load();owner.state.selected.add('1');await owner.bulkAction('sync');
  expect(actionBulk).toHaveBeenCalledOnce();expect(owner.state.receipt).toMatchObject({command_id:'99',accepted:true});expect(owner.state.error).toBe('');expect(owner.state.selected.has('1')).toBe(true);expect(notify).toHaveBeenCalledWith(expect.stringContaining('仍在执行'));owner.destroy();
 });
+
+it('notifies errors for bulkAction, cancelBatch and exportRows without polluting list state.error',async()=>{
+ const api=apiStub(),notify=vi.fn(),actionBulk=vi.fn(async()=>{throw new Error('批量同步超时');});
+ Object.assign(api,{actionBulk});
+ vi.mocked(api.tasks).mockResolvedValue({items:[{task_id:1}],total:1,page:1,counts:{}});
+ vi.mocked(api.cancel).mockRejectedValueOnce(new Error('取消请求被拒绝'));
+ vi.mocked(api.export).mockRejectedValueOnce(new Error('导出生成异常'));
+ const owner=createExtractWorkbench({api,notify,confirm:()=>true});
+ await owner.load();
+ owner.state.selected.add('1');
+ await owner.bulkAction('sync');
+ expect(owner.state.error).toBe('');
+ expect(notify).toHaveBeenLastCalledWith(expect.stringContaining('批量同步超时'));
+ owner.state.query.batch='7';
+ await owner.cancelBatch({confirmed:true});
+ expect(owner.state.error).toBe('');
+ expect(notify).toHaveBeenLastCalledWith(expect.stringContaining('取消请求被拒绝'));
+ await owner.exportRows(true);
+ expect(owner.state.error).toBe('');
+ expect(notify).toHaveBeenLastCalledWith(expect.stringContaining('导出生成异常'));
+ owner.destroy();
+});
