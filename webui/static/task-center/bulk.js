@@ -1486,7 +1486,7 @@ function Qt(e) {
 		query: e.adapter.normalize(),
 		source: null,
 		parameters: {},
-		max_concurrency: 3
+		max_concurrency: 10
 	}), n = (t) => {
 		try {
 			return JSON.parse(e.storage.getItem(t) || "null");
@@ -1528,7 +1528,7 @@ function Qt(e) {
 				}),
 				source: a,
 				parameters: {},
-				max_concurrency: Number(r.max_concurrency ?? 3)
+				max_concurrency: Number(r.max_concurrency ?? 10)
 			}
 		};
 	}
@@ -4233,7 +4233,7 @@ var vo = ["data-bulk-view"], yo = { class: "bulk-page-heading" }, bo = { "data-b
 				}),
 				source: a.source,
 				parameters: {},
-				max_concurrency: 3
+				max_concurrency: 10
 			}, await oe("create");
 		}
 		async function de(e = !1, t = "plan_check", n) {
@@ -4371,7 +4371,7 @@ var vo = ["data-bulk-view"], yo = { class: "bulk-page-heading" }, bo = { "data-b
 			])
 		], 8, vo));
 	}
-}), [["__scopeId", "data-v-f60ff2f7"]]), Eo = "turb_bulk_intent:", Do = /* @__PURE__ */ new Set([
+}), [["__scopeId", "data-v-c4ed22c2"]]), Eo = "turb_bulk_intent:", Do = /* @__PURE__ */ new Set([
 	400,
 	403,
 	404,

@@ -88,7 +88,7 @@ test('旧名单含隐藏操作参数时重新固定范围，纯时区名单仍�
  const h=createFixture(t,{saved:{turb_bulk_selection_v1:{id:'62',state:'ready',target_count:5,selection_revision:1,request_parameters:{timezone_offset_min:0}}}});const read=h.handlers.read;h.handlers.read=route=>route.startsWith('/selections/')?{id:'62',state:'ready',target_count:5,selection_revision:1}:read(route);await h.initialize();await h.owner.createBatch();assert.equal(h.writes().length,1);assert.equal(h.writes()[0].body.selection_id,'62');assert.deepEqual(h.writes()[0].body.parameters,{timezone_offset_min:0});
 });
 test('创建并暂停使用同一创建链路并将暂停意图随批次原子提交',async t=>{
- const h=createFixture(t);await h.initialize();await h.owner.createBatch(true);assert.equal(h.owner.error.value,'');assert.deepEqual(h.writes().at(-1).body.execution,{max_concurrency:3,start_paused:true});assert.equal(h.owner.selection.value,null);
+ const h=createFixture(t);await h.initialize();await h.owner.createBatch(true);assert.equal(h.owner.error.value,'');assert.deepEqual(h.writes().at(-1).body.execution,{max_concurrency:10,start_paused:true});assert.equal(h.owner.selection.value,null);
 });
 test('固定范围为空时不创建批次并报告分类错误',async t=>{
  const h=createFixture(t);const read=h.handlers.read;h.handlers.read=route=>route.startsWith('/selections/')?{id:'71',state:'ready',target_count:0,selection_revision:1}:read(route);await h.initialize();await h.owner.createBatch();assert.equal(h.calls.some(call=>call.path==='/batches'),false);assert.match(h.owner.error.value,/selection_empty/);assert.equal(h.navigations.length,0);assert.equal(h.owner.creating.value,false);

@@ -88,7 +88,7 @@ async function updateNavigation(extra:Partial<BulkNavigation>){
 }
 async function openDraft(query:AccountQuerySpec,source:BulkRecord|null,operationKey='plan_check',name=''){
  const frozen=JSON.parse(JSON.stringify({query,source})) as {query:AccountQuerySpec;source:BulkRecord|null};
- seed.value={name:String(name||''),operation_key:operationKey,query:props.deps.adapter.normalize({...frozen.query,limit:null}),source:frozen.source,parameters:{},max_concurrency:3};
+ seed.value={name:String(name||''),operation_key:operationKey,query:props.deps.adapter.normalize({...frozen.query,limit:null}),source:frozen.source,parameters:{},max_concurrency:10};
  await navigate('create');
 }
 async function fromAccounts(selected=false,operationKey='plan_check',snapshot?:AccountSnapshot){

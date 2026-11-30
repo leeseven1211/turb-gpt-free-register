@@ -14,7 +14,7 @@ const record=(value:unknown):BulkRecord=>value&&typeof value==='object'&&!Array.
 
 /** Owns the create form. The containing page alone schedules selection polling. */
 export function useBulkCreate(deps:BulkCreateDependencies) {
- const defaultDraft=():BulkDraft=>({name:'',operation_key:'plan_check',query:deps.adapter.normalize(),source:null,parameters:{},max_concurrency:3});
+ const defaultDraft=():BulkDraft=>({name:'',operation_key:'plan_check',query:deps.adapter.normalize(),source:null,parameters:{},max_concurrency:10});
  const readSaved=(key:string):unknown=>{try{return JSON.parse(deps.storage.getItem(key)||'null');}catch{return null;}};
  const draft=ref<BulkDraft>(defaultDraft()),selection=ref<Selection|null>(null),catalog=ref<BulkCatalog|null>(null);
  const facets=ref<Facets>({}),matched=ref<number|null>(null),loading=ref(false),creating=ref(false),recovering=ref(false);
@@ -46,7 +46,7 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
   const source=value.source&&typeof value.source==='object'?clone(value.source as BulkRecord):null;
   const limited=!source&&Boolean(value.limit||query.limit);
   return{limited,draft:{...defaultDraft(),name:String(value.name||''),operation_key:String(value.operation_key||'plan_check'),
-   query:deps.adapter.normalize({...query,limit:null}),source,parameters:{},max_concurrency:Number(value.max_concurrency??3)}};
+   query:deps.adapter.normalize({...query,limit:null}),source,parameters:{},max_concurrency:Number(value.max_concurrency??10)}};
  }
  function restoreDraft(raw:unknown,saved:unknown){const next=normalizedDraft(raw);draft.value=next.draft;const selected=record(saved);selection.value=typeof selected.id==='string'?clone(selected) as Selection:null;if(next.limited||hasOverrides(selection.value))selection.value=null;saveDraft();saveSelection();}
  restoreDraft(readSaved(draftKey),readSaved(selectionKey));

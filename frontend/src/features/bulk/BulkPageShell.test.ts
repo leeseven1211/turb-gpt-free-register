@@ -72,7 +72,7 @@ it('daily registration snapshot keeps its name and query while only opening the 
   operation_key:'plan_check',
   query:{q:'注册任务日期:2026-11-26..2026-11-26',archived:'0',filters:{promotion:['none']}},
   source:null,
-  max_concurrency:3,
+  max_concurrency:10,
  });
  expect(h.request.mock.calls.some(([,options])=>options?.method==='POST')).toBe(false);
  expect(h.wrapper.vm.navigationState()).toEqual({tab:'bulk',view:'create'});
