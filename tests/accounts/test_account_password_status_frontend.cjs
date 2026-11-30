@@ -94,4 +94,8 @@ test('手动导入资料显示已导入但不冒领远端密码或2FA验证', ()
   assert.doesNotMatch(detail, /data-account-totp-copy/);
   assert.doesNotMatch(detail, /<strong>已验证<\/strong>/);
   assert.match(detail, /manual_import_line/);
+  assert.match(detail, /此账号尚无访问令牌（AT），当前无法在 Turb 刷新/);
+  for (const other of [{id: 13}, {id: 14, email_source: 'manual_import', has_access_token: true}]) {
+    assert.doesNotMatch(page._accountDetailMarkup(other), /当前无法在 Turb 刷新/);
+  }
 });

@@ -290,8 +290,27 @@ class AccountBulkSubmissionTests(PostgresTestCase):
             plan = bulk_submission.submit_accounts([8], operation="plan")
         self.assertEqual(token["failed_count"], 1)
         self.assertEqual(token["skipped_count"], 0)
+        self.assertNotIn("not_registered", token["failed"][0])
         self.assertEqual(plan["busy_count"], 1)
         self.assertEqual(plan["skipped_count"], 0)
+
+    def test_manual_import_missing_at_returns_classified_failure_without_registration_retry(self):
+        self.account(7, access_token="", email_source="manual_import")
+        snapshot = {"refresh_driver": "protocol", "refresh_protocol_version": "v1"}
+        with patch.object(bulk_submission, "_capture", return_value=(snapshot, tuple(snapshot), snapshot)), \
+                patch("core.accounts.liveness.service.deployment_unavailable", return_value=None), \
+                patch("core.operations.task_gateway.notify_dispatch") as notify:
+            result = bulk_submission.submit_accounts([7], operation="token")
+
+        self.assertEqual(result["started_count"], 0)
+        self.assertEqual(result["failed_count"], 1)
+        self.assertEqual(result["skipped_count"], 0)
+        failure = result["failed"][0]
+        self.assertEqual(failure["error_code"], "imported_account_missing_access_token")
+        self.assertEqual(failure["error"], "此账号尚无访问令牌（AT），当前无法在 Turb 刷新。")
+        self.assertNotIn("not_registered", failure)
+        self.assertEqual(self.tasks(), [])
+        notify.assert_not_called()
 
     def test_execution_routes_submit_whole_selection_once(self):
         from webui.app import create_app

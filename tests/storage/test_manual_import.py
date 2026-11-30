@@ -11,7 +11,7 @@ from psycopg.rows import dict_row
 
 from core.storage import postgres as pg
 from core.storage import records
-from core.storage.accounts import manual_import
+from core.storage.accounts import bulk_mutations, manual_import
 from core.storage.runtime_config import RuntimeConfigStoreError
 from tests.support_pg import PostgresTestCase
 
@@ -65,6 +65,21 @@ class ManualImportStorageTests(PostgresTestCase):
         assert len(rows) == 2
         assert rows[0]["normalized_email"] in {"one@example.test", "two@example.test"}
         assert all(secret not in rows[0]["encrypted_payload"] for secret in ("pass-one", "totp-one"))
+
+    def test_imported_account_without_token_supports_note_archive_and_restore(self):
+        email = "local-management@example.test"
+        manual_import.import_accounts(f"{email}----example----example")
+        account = records.get_row_by(records.ACCOUNTS, "email", email)
+        account_id = account["id"]
+        assert not account.get("access_token")
+        assert bulk_mutations.update_note_many([account_id], "待核对")[0].status == "updated"
+        for archived in (True, False):
+            assert bulk_mutations.archive_many([account_id], archived)[0].status == "updated"
+            current = records.get_row(records.ACCOUNTS, account_id)
+            assert current["archived"] is archived
+            assert current["note"] == "待核对"
+            assert current["email_invalid"] is True
+            assert not current.get("access_token")
 
     def test_duplicate_archived_and_same_batch_rows_keep_line_numbers(self):
         existing_id = records.insert_row(
