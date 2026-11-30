@@ -30,8 +30,15 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _normalized_email(value: str) -> str:
-    return str(value or "").strip().lower()
+def _normalized_emails(conn, addresses: set[str]) -> dict[str, str]:
+    """与账号规范邮箱索引共用数据库大小写规则，保留完整地址。"""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT email, lower(btrim(COALESCE(email, ''))) AS normalized_email "
+            "FROM unnest(%s::text[]) AS inputs(email)",
+            (sorted(addresses),),
+        )
+        return {row["email"]: row["normalized_email"] for row in cur.fetchall()}
 
 
 def _ensure_schema(conn) -> None:
@@ -110,7 +117,7 @@ def _find_account(conn, normalized_email: str) -> bool:
             f"""
             SELECT 1 AS present
             FROM {postgres_store.qualified(record_store.ACCOUNTS.name)}
-            WHERE lower(btrim(email)) = %s
+            WHERE lower(btrim(COALESCE(email, ''))) = %s
             LIMIT 1
             """,
             (normalized_email,),
@@ -154,13 +161,13 @@ def import_accounts(text: str) -> dict:
     """导入账号列表，认证材料只写入账号专属加密私有表。"""
     init()
     parsed_lines = []
-    lock_addresses = set()
+    addresses = set()
     for line_number, raw_line in enumerate(text.splitlines(), start=1):
         if not raw_line.strip():
             continue
         material, parse_reason = _parse_line(raw_line)
         if material and not parse_reason:
-            lock_addresses.add(_normalized_email(material["email"]))
+            addresses.add(material["email"])
         parsed_lines.append((line_number, material, parse_reason))
     result_rows = []
     imported_count = duplicate_count = invalid_count = 0
@@ -168,6 +175,10 @@ def import_accounts(text: str) -> dict:
 
     with record_store.transaction() as conn:
         lock_email_validity(conn, shared=True)
+        normalized_emails = _normalized_emails(conn, addresses)
+        lock_addresses = set(normalized_emails.values())
+        # 兼容已有注册写入口的 Python 小写地址锁，同时固定数据库规范地址锁。
+        lock_addresses.update(address.lower() for address in addresses)
         for normalized_email in sorted(lock_addresses):
             record_store.advisory_xact_lock(conn, f"registered-account:{normalized_email}")
         for line_number, material, parse_reason in parsed_lines:
@@ -181,7 +192,7 @@ def import_accounts(text: str) -> dict:
                 continue
 
             email = material["email"]
-            normalized_email = _normalized_email(email)
+            normalized_email = normalized_emails[email]
             if normalized_email in seen:
                 duplicate_count += 1
                 result_rows.append({
@@ -205,7 +216,7 @@ def import_accounts(text: str) -> dict:
             at = _now()
             code_url_missing = not material["code_url"]
             email_facts = facts_for_address(
-                normalized_email,
+                email,
                 source="",
                 conn=conn,
             )

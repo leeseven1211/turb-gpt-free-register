@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from time import sleep
+from time import monotonic, sleep
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
@@ -15,8 +15,8 @@ from core.runtime import assembly, process, readiness
 from core.runtime.composition import ComponentHooks, RuntimeController
 from core.runtime.context import RuntimeContext
 from core.runtime.manifest import COMPONENTS
-from core.storage import records
-from core.storage.operations import legacy_task_store, permits, settlements, store
+from core.storage import postgres, records
+from core.storage.operations import common, legacy_task_store, permits, settlements, store
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from webui.routes import health
@@ -129,6 +129,93 @@ class SettlementClaimReadinessCase(PostgresTestCase):
 
 
 class SettlementClaimReadinessTests(SettlementClaimReadinessCase):
+    def test_scope_sql_timeout_releases_claim_admission_lock(self):
+        candidate = self.create_run(1)
+        entered = Event()
+        actual = settlements.account_tail_isolated
+
+        def observe_scope(*args, **kwargs):
+            if kwargs.get("conn") is not None:
+                entered.set()
+            return actual(*args, **kwargs)
+
+        with self.pending_settlement(settlements, "mark_cleanup_handoff", "resource_pending"):
+            with postgres.connect() as blocker, blocker.cursor() as cur:
+                cur.execute(f"LOCK TABLE {common._table('operation_resources')} IN ACCESS EXCLUSIVE MODE")
+                with patch.object(settlement, "_ATTEMPT_SECONDS", .1), \
+                        patch.object(settlements, "account_tail_isolated", observe_scope), \
+                        ThreadPoolExecutor(1) as pool:
+                    result = pool.submit(task_gateway.admit_operation_run, candidate)
+                    try:
+                        self.assertTrue(entered.wait(2))
+                        with self.assertRaises(concurrency.ConcurrencyStoreUnavailable) as failure:
+                            result.result(timeout=1)
+                        self.assertIn(getattr(failure.exception.__cause__, "sqlstate", None), {"55P03", "57014"})
+                        with postgres.connect() as observer, observer.cursor() as check:
+                            check.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0))",
+                                          (f"operation-execution-admission:{permits._settlement_domain().permit_schema}",))
+                            self.assertIs(check.fetchone()[0], True)
+                    finally:
+                        blocker.rollback()
+                        try:
+                            result.result(timeout=2)
+                        except concurrency.ConcurrencyStoreUnavailable:
+                            pass
+        self.assertEqual("queued", store.get_run(candidate["id"])["status"])
+        self.assertFalse(concurrency.has_active_execution(f"operation_run:{candidate['id']}"))
+
+    def test_scope_sql_restores_existing_transaction_timeouts(self):
+        with self.pending_settlement(settlements, "mark_cleanup_handoff", "resource_pending") as execution:
+            with postgres.connect() as conn, conn.cursor() as cur:
+                cur.execute("SELECT set_config('statement_timeout','2s',true), "
+                            "set_config('lock_timeout','1500ms',true), txid_current()")
+                before = cur.fetchone()
+                self.assertTrue(settlements.account_tail_isolated(
+                    execution.settlement_ticket, domain=execution.settlement_domain,
+                    account_id=execution.claimed_run["account_id"],
+                    resource_family=execution.claimed_run["resource_family"],
+                    deadline=settlement.time.monotonic() + .1, conn=conn))
+                cur.execute("SELECT current_setting('statement_timeout'), current_setting('lock_timeout'), "
+                            "txid_current(), pg_sleep(.15)")
+                self.assertEqual(before, cur.fetchone()[:3])
+
+    def test_scope_sql_timeout_preserves_borrowed_transaction(self):
+        entered = Event()
+        actual = settlements.account_tail_isolated
+
+        def observe_scope(*args, **kwargs):
+            entered.set()
+            return actual(*args, **kwargs)
+
+        with self.pending_settlement(settlements, "mark_cleanup_handoff", "resource_pending") as execution:
+            def read_scope():
+                from psycopg import Error
+
+                with postgres.connect() as conn, conn.cursor() as cur:
+                    cur.execute("SELECT set_config('statement_timeout','2s',true), "
+                                "set_config('lock_timeout','1500ms',true), txid_current()")
+                    before = cur.fetchone()
+                    with self.assertRaises(Error) as failure:
+                        observe_scope(
+                            execution.settlement_ticket, domain=execution.settlement_domain,
+                            account_id=execution.claimed_run["account_id"],
+                            resource_family=execution.claimed_run["resource_family"],
+                            deadline=settlement.time.monotonic() + .1, conn=conn)
+                    self.assertIn(failure.exception.sqlstate, {"55P03", "57014"})
+                    cur.execute("SELECT current_setting('statement_timeout'), current_setting('lock_timeout'), "
+                                "txid_current(), pg_sleep(.15)")
+                    self.assertEqual(before, cur.fetchone()[:3])
+
+            with postgres.connect() as blocker, blocker.cursor() as cur:
+                cur.execute(f"LOCK TABLE {common._table('operation_resources')} IN ACCESS EXCLUSIVE MODE")
+                with ThreadPoolExecutor(1) as pool:
+                    result = pool.submit(read_scope)
+                    try:
+                        self.assertTrue(entered.wait(2))
+                        result.result(timeout=1)
+                    finally:
+                        blocker.rollback()
+
     def test_stale_candidate_account_rolls_back_claimed_run_and_task(self):
         actual = self.create_run(1)
         candidate = {**actual, "account_id": self.account_ids[2]}
@@ -282,3 +369,53 @@ class SettlementClaimReadinessTests(SettlementClaimReadinessCase):
         result = task_gateway.execute_admitted(admitted.context, lambda: self.finish(admitted.context))
         self.assertEqual("success", result["status"])
         self.fixture.wait_for_execution_released(admitted.context)
+
+
+class BorrowedScopeCursorTests(PostgresTestCase):
+    def test_short_lock_timeout_does_not_shorten_unlocked_statement(self):
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT set_config('statement_timeout','2s',true), "
+                        "set_config('lock_timeout','20ms',true)")
+            with settlements._account_tail_cursor(conn, borrowed=True, deadline=monotonic() + .5) as scoped:
+                scoped.execute("SELECT pg_sleep(.08)")
+            cur.execute("SELECT current_setting('statement_timeout'), current_setting('lock_timeout')")
+            self.assertEqual(("2s", "20ms"), cur.fetchone())
+
+    def test_idle_borrowed_connection_retains_callers_transaction(self):
+        from psycopg.pq import TransactionStatus
+
+        with postgres.connect() as conn:
+            self.assertEqual(TransactionStatus.IDLE, conn.info.transaction_status)
+            with settlements._account_tail_cursor(conn, borrowed=True, deadline=monotonic() + .5) as cur:
+                cur.execute("SELECT txid_current()")
+                transaction_id = cur.fetchone()[0]
+            self.assertEqual(TransactionStatus.INTRANS, conn.info.transaction_status)
+            with conn.cursor() as cur:
+                cur.execute("SELECT txid_current()")
+                self.assertEqual(transaction_id, cur.fetchone()[0])
+
+    def test_existing_statement_budget_remains_stricter_than_scope(self):
+        from psycopg.errors import QueryCanceled
+
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT set_config('statement_timeout','20ms',true), "
+                        "set_config('lock_timeout','2s',true), txid_current()")
+            before = cur.fetchone()
+            with self.assertRaises(QueryCanceled):
+                with settlements._account_tail_cursor(conn, borrowed=True, deadline=monotonic() + .5) as scoped:
+                    scoped.execute("SELECT pg_sleep(.08)")
+            cur.execute("SELECT current_setting('statement_timeout'), current_setting('lock_timeout'), txid_current()")
+            self.assertEqual(before, cur.fetchone())
+
+    def test_existing_deadline_wrapper_retains_earlier_budget(self):
+        from psycopg.errors import QueryCanceled
+
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT txid_current()")
+            transaction_id = cur.fetchone()[0]
+            bounded = postgres._DeadlineConnection(conn, monotonic() + .05)
+            with self.assertRaises(QueryCanceled):
+                with settlements._account_tail_cursor(bounded, borrowed=True, deadline=monotonic() + .5) as scoped:
+                    scoped.execute("SELECT pg_sleep(.15)")
+            cur.execute("SELECT txid_current()")
+            self.assertEqual(transaction_id, cur.fetchone()[0])

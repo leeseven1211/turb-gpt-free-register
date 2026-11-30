@@ -169,6 +169,95 @@ class ManualImportStorageTests(PostgresTestCase):
             "reason": "同批邮箱重复",
         }
 
+    def test_unicode_duplicate_after_commit_preserves_materials_and_imports_later_rows(self):
+        email = "İ@example.test"
+        manual_import.import_accounts(f"{email}----original-pass----original-totp----original-url")
+        account = records.get_row_by(records.ACCOUNTS, "email", email)
+        materials = manual_import.read_import_materials(account["id"])
+
+        result = manual_import.import_accounts(
+            f"{email}----changed-pass----changed-totp----changed-url\n"
+            "later@example.test----new-pass----new-totp----new-url",
+        )
+
+        assert result["imported_count"] == 1
+        assert result["duplicate_count"] == 1
+        assert result["rows"] == [
+            {"line": 1, "status": "duplicate", "reason": "账号已存在"},
+            {"line": 2, "status": "imported", "reason": ""},
+        ]
+        assert records.get_row(records.ACCOUNTS, account["id"]) == account
+        assert manual_import.read_import_materials(account["id"]) == materials
+
+    def test_unicode_database_case_variants_share_duplicate_and_concurrent_lock_scope(self):
+        manual_import.init()
+        start = Barrier(2)
+
+        def import_batch(emails):
+            start.wait(timeout=10)
+            return manual_import.import_accounts("\n".join(
+                f"{email}----pass----totp----url" for email in emails
+            ))
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(import_batch, [
+                ["İ@example.test", "i@example.test"],
+                ["i@example.test", "İ@example.test"],
+            ]))
+
+        assert sorted(
+            (result["imported_count"], result["duplicate_count"])
+            for result in results
+        ) == [(0, 2), (1, 1)]
+        assert records.count_rows(records.ACCOUNTS) == 1
+
+    def test_duplicate_preserves_existing_credentials_and_plus_addresses_stay_distinct(self):
+        existing_id = records.insert_row(records.ACCOUNTS, {
+            "email": "existing@example.test",
+            "access_token": "existing-token",
+            "account_password": "existing-password",
+            "totp_secret": "existing-totp",
+        })
+        existing = records.get_row(records.ACCOUNTS, existing_id)
+
+        result = manual_import.import_accounts(
+            "existing@example.test----new-pass----new-totp----new-url\n"
+            "existing+one@example.test----new-pass----new-totp----new-url\n"
+            "existing+two@example.test----new-pass----new-totp----new-url",
+        )
+
+        assert result["imported_count"] == 2
+        assert result["duplicate_count"] == 1
+        assert records.get_row(records.ACCOUNTS, existing_id) == existing
+        assert records.count_rows(records.ACCOUNTS) == 3
+
+    def test_unicode_import_preserves_existing_allocation_invalid_fact(self):
+        records.insert_row(records.EMAIL_ADDRESS_ALLOCATIONS, {
+            "address": "İ@example.test",
+            "address_norm": "i\u0307@example.test",
+            "source": "generic_api",
+            "parent_kind": "pool",
+            "parent_id": 1,
+            "parent_address": "parent@example.test",
+            "inbox_profile_id": 1,
+            "strategy": "plus_tag",
+            "tag": "synthetic",
+            "state": "used",
+            "email_invalid": True,
+            "email_invalid_reason": "已确认收件失败",
+            "email_invalid_source": "manual",
+        })
+
+        result = manual_import.import_accounts("İ@example.test----pass----totp----url")
+
+        assert result["rows"] == [{
+            "line": 1, "status": "imported", "reason": "邮箱已存在失效标记",
+        }]
+        account = records.get_row_by(records.ACCOUNTS, "email", "İ@example.test")
+        assert account["email_invalid"] is True
+        assert account["email_invalid_reason"] == "已确认收件失败"
+        assert account["email_invalid_source"] == "manual"
+
     def test_missing_code_url_imports_account_and_records_email_invalid_fact(self):
         result = manual_import.import_accounts("missing-url@example.test----pass----totp")
 

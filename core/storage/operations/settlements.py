@@ -849,6 +849,45 @@ def reconcile_superseded(intent, *, domain, deadline=None):
             return _superseded_proof(_common._row(dict(cur.fetchone())),intent,origin)
 
 
+@contextmanager
+def _account_tail_cursor(connection, *, borrowed, deadline):
+    if not borrowed or deadline is None:
+        with connection.cursor() as cur:
+            yield cur
+        return
+    postgres = _common.postgres_store
+    # 保存点只拥有本次取证；失败不能回滚外层认领，局部超时也不能留给后续 SQL。
+    with connection.cursor() as cur:
+        while isinstance(cur, postgres._DeadlineCursor):
+            deadline = min(deadline, cur._deadline)
+            cur = cur._cursor
+        if deadline <= time.monotonic():
+            raise TimeoutError("账号隔离取证截止时间已到")
+        cur.execute("""SELECT current_setting('statement_timeout') AS statement_timeout,
+            current_setting('lock_timeout') AS lock_timeout,
+            current_setting('statement_timeout')::interval AS statement_budget,
+            current_setting('lock_timeout')::interval AS lock_budget""")
+        settings = cur.fetchone()
+        values = tuple(settings[key] for key in (
+            "statement_timeout", "lock_timeout", "statement_budget", "lock_budget"
+        )) if isinstance(settings, Mapping) else settings
+        # 上面的读取先建立调用者隐式事务，IDLE 借用连接也只创建嵌套保存点。
+        with connection.transaction():
+            now = time.monotonic()
+            statement_seconds, lock_seconds = (budget.total_seconds() for budget in values[2:])
+            statement_deadline = min(deadline, now + statement_seconds) if statement_seconds > 0 else deadline
+            postgres._apply_deadline(cur, statement_deadline)
+            lock_remaining = deadline - time.monotonic()
+            if lock_remaining <= 0:
+                raise TimeoutError("账号隔离取证截止时间已到")
+            if lock_seconds > 0:
+                lock_remaining = min(lock_remaining, lock_seconds)
+            cur.execute("SELECT set_config('lock_timeout',%s,true)", (str(max(1, int(lock_remaining * 1000))),))
+            yield cur
+            cur.execute("SELECT set_config('statement_timeout',%s,true), set_config('lock_timeout',%s,true)",
+                        values[:2])
+
+
 def account_tail_isolated(ticket, *, domain, account_id, resource_family, deadline=None, conn=None) -> bool:
     """按同一数据库快照核实原账号执行的独占许可及资源释放情况。"""
     if (not isinstance(ticket, Mapping) or type(account_id) is not int or account_id <= 0
@@ -866,7 +905,8 @@ def account_tail_isolated(ticket, *, domain, account_id, resource_family, deadli
     with _common.settlement_scope(domain, deadline=deadline):
         permit_schema = _common._quote(domain.permit_schema)
         connection = _common._connect() if conn is None else nullcontext(conn)
-        with connection as current, current.cursor() as cur:
+        with connection as current, _account_tail_cursor(
+                current, borrowed=conn is not None, deadline=_common.postgres_store._SCOPED_DEADLINE.get()) as cur:
             cur.execute(f'''SELECT 1 FROM {permit_schema}."operation_execution_permits" p
                 JOIN {_common._table('operation_runs')} r ON r.id=p.run_id
                 JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
