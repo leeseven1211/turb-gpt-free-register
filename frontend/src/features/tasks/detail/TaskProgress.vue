@@ -34,6 +34,7 @@ const inspector = ref<HTMLDialogElement>();
 let returnFocus: HTMLElement | null = null;
 const children = computed(() => records(props.progress?.outcome?.child_tasks).flatMap(child=>{try{return [{...child,task_id:taskId(child.task_id),run_id:optionalTaskId(child.run_id),task_type:child.task_type,status:child.status}];}catch{return [];}}));
 const teamChildren = computed(() => props.progress?.outcome?.child_tasks || []);
+const hasAvailableTeamChild = computed(() => teamChildren.value.some(child => child.available === true && child.task_id != null && child.run_id != null));
 const currentText = computed(() => {
   const pause = object(props.progress?.debug_pause);
   if (pause.state === 'paused') return `调试暂停 · 等待结束调试${pause.paused_at ? ` · ${formatDateTime(text(pause.paused_at))}` : ''}`;
@@ -110,7 +111,7 @@ onBeforeUnmount(() => inspector.value?.close());
         </div>
       </details>
     </template>
-    <TaskFailure :failure="progress.failure" :execution="execution" :status="progress.outcome.status" />
+    <TaskFailure :failure="progress.failure" :execution="execution" :status="progress.outcome.status" :suppress-inferred-failure="isTeamJoin && hasAvailableTeamChild" />
     <div v-if="!isTeamJoin && children.length" class="tc-child-tasks"><strong>独立子任务</strong><button v-for="child in children" :key="child.task_id" type="button" @click="emit('child', child.task_id, child.run_id)">{{ label('task_type', text(child.task_type)) }} #{{ child.task_id }} · {{ progressLabel(child.status) }}</button></div>
     <dialog ref="inspector" class="tc-step-dialog" aria-labelledby="tc-step-title" @cancel.prevent="closeInspector" @close="inspectedId = null" @wheel.stop="scrollInspector" @click="event => { if (event.target === inspector) closeInspector(); }">
       <header><h3 id="tc-step-title">{{ inspected ? stepLabel(inspected) : '步骤详情' }}</h3><button type="button" autofocus @click="closeInspector">关闭</button></header>

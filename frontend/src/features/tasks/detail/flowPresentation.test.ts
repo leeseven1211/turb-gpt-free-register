@@ -213,6 +213,64 @@ describe('阶段与依赖展示', () => {
     expect(wrapper.emitted('child')).toBeUndefined();
     wrapper.unmount();
   });
+  it('team_join 子任务已有失败证据时隐藏旧父阶段推断，但保留父任务独立真实错误', () => {
+    const inferredFailure = {
+      step_id: 'preflight', label: '配置预检', stage: 'preflight',
+      message: 'Team 子任务未完成，可继续或重跑',
+      evidence: 'inferred',
+      error_info: { code: 'preflight_failure_diagnostics_missing', display_code: 'SYS-DIAG-PREFLIGHT', cause_summary: '配置预检阶段失败，诊断记录缺少错误细项' },
+    };
+    const child = {
+      task_id: '537221', run_id: '540639', task_type: 'team_accept',
+      status: 'failed', current_stage: 'state_check', current_stage_label: '核对业务事实',
+      error_message: '网络服务异常 · 团队认证网络失败',
+      error_info: { cause_summary: '团队认证网络失败' }, available: true,
+    };
+    const wrapper = mount(TaskProgress, { props: {
+      taskType: 'team_join', filter: null, active: true, context: '1:10',
+      execution: { error_message: inferredFailure.message, error_info: inferredFailure.error_info },
+      progress: { task_id: 1, run_id: 10, revision: '1', outcome: { status: 'failed', child_tasks: [child] }, failure: inferredFailure, main_steps: [] },
+    } });
+    expect(wrapper.text()).toContain('团队认证网络失败');
+    expect(wrapper.text()).not.toContain('配置预检阶段失败');
+    expect(wrapper.text()).not.toContain('SYS-DIAG-PREFLIGHT');
+    wrapper.unmount();
+
+    const withParentError = mount(TaskProgress, { props: {
+      taskType: 'team_join', filter: null, active: true, context: '1:10',
+      execution: { error_message: '父任务保存工作区失败', error_info: { cause_summary: '父任务独立错误' } },
+      progress: { task_id: 1, run_id: 10, revision: '1', outcome: { status: 'failed', child_tasks: [child] }, failure: inferredFailure, main_steps: [] },
+    } });
+    expect(withParentError.text()).toContain('父任务独立错误');
+    expect(withParentError.text()).not.toContain('配置预检阶段失败');
+    withParentError.unmount();
+
+    const withDifferentParentMessage = mount(TaskProgress, { props: {
+      taskType: 'team_join', filter: null, active: true, context: '1:10',
+      execution: { error_message: '父任务保存工作区失败', error_info: inferredFailure.error_info },
+      progress: { task_id: 1, run_id: 10, revision: '1', outcome: { status: 'failed', child_tasks: [child] }, failure: inferredFailure, main_steps: [] },
+    } });
+    expect(withDifferentParentMessage.get('.tc-task-failure summary').text()).toContain('执行失败');
+    expect(withDifferentParentMessage.get('.tc-task-failure pre').text()).toContain('父任务保存工作区失败');
+    withDifferentParentMessage.unmount();
+
+    const withExplicitParentFailure = mount(TaskProgress, { props: {
+      taskType: 'team_join', filter: null, active: true, context: '1:10',
+      progress: { task_id: 1, run_id: 10, revision: '1', outcome: { status: 'failed', child_tasks: [child] },
+        failure: { ...inferredFailure, evidence: 'explicit', message: '父任务明确失败', error_info: null }, main_steps: [] },
+    } });
+    expect(withExplicitParentFailure.text()).toContain('父任务明确失败');
+    withExplicitParentFailure.unmount();
+
+    const withoutAvailableChild = mount(TaskProgress, { props: {
+      taskType: 'team_join', filter: null, active: true, context: '1:10',
+      progress: { task_id: 1, run_id: 10, revision: '1', outcome: { status: 'failed', child_tasks: [
+        { ...child, task_id: null as unknown as string, run_id: null, available: false },
+      ] }, failure: inferredFailure, main_steps: [] },
+    } });
+    expect(withoutAvailableChild.text()).toContain('配置预检阶段失败');
+    withoutAvailableChild.unmount();
+  });
   it('当前阶段刚完成时衔接提示下一阶段，并按来源区分右上角副标题', async () => {
     const wrapper = mount(TaskProgress, { props: {
       filter: null, active: true, context: '1:10',
