@@ -1,5 +1,6 @@
 import {createApp} from 'vue';
 import AccountsPageShell from './features/accounts/AccountsPageShell.vue';
+import {copyAccountEmailKey} from './features/accounts/AccountEmailCopyButton.vue';
 import {createAccountsApi} from './api/accounts';
 import {createAccountDetailApi} from './api/accountDetail';
 import type {AccountViewRow} from './features/accounts/useAccounts';
@@ -37,5 +38,5 @@ export function mountAccounts(element: HTMLElement, options: {
     emailChangeDependencies:{...options.emailChangeDependencies,request},
     c2aDependencies:{...options.c2aDependencies,request},
     initialCapabilities:options.capabilities,
-  }).mount(element) as InstanceType<typeof AccountsPageShell>;
+  }).provide(copyAccountEmailKey, options.actionDependencies.clipboard).mount(element) as InstanceType<typeof AccountsPageShell>;
 }

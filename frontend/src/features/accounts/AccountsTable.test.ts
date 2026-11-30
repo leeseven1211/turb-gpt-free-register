@@ -1,9 +1,10 @@
 import {DOMWrapper,flushPromises,mount} from '@vue/test-utils';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import AccountsTable from './AccountsTable.vue';
+import {copyAccountEmailKey} from './AccountEmailCopyButton.vue';
 import {accountRow,presentation,realAdapter} from './uiTestSupport';
 const wrappers:ReturnType<typeof mount>[]=[];
-function table(extra:Record<string,unknown>={}){const w=mount(AccountsTable,{attachTo:document.body,props:{items:[accountRow()],selected:new Set<string>(),query:realAdapter().normalize(),facets:{},presentation,loading:false,error:'',invalidSearch:false,stale:false,visible:true,pageSelected:false,pageIndeterminate:false,openFilter:null,...extra}});wrappers.push(w);return w;}
+function table(extra:Record<string,unknown>={},copyEmail=vi.fn()){const w=mount(AccountsTable,{attachTo:document.body,global:{provide:{[copyAccountEmailKey]:copyEmail}},props:{items:[accountRow()],selected:new Set<string>(),query:realAdapter().normalize(),facets:{},presentation,loading:false,error:'',invalidSearch:false,stale:false,visible:true,pageSelected:false,pageIndeterminate:false,openFilter:null,...extra}});wrappers.push(w);return w;}
 beforeEach(()=>{vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}));});
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());localStorage.clear();vi.unstubAllGlobals();});
 describe('账号16列表格',()=>{
@@ -19,6 +20,22 @@ describe('账号16列表格',()=>{
  it('当前页保持16列且单行选择只发绑定ID，页选使用owner提供状态',async()=>{
   const w=table({pageSelected:false,pageIndeterminate:true});expect(w.findAll('thead th')).toHaveLength(16);expect(w.findAll('tbody tr td')).toHaveLength(16);expect(w.findAll('col')).toHaveLength(16);
   expect(w.get<HTMLInputElement>('#accountsSelectAllV2').element.indeterminate).toBe(true);await w.get('input[data-account-id="1"]').setValue(true);expect(w.emitted('select')).toEqual([['1',true]]);
+ });
+ it('复制本行完整邮箱，点击邮箱文字才打开详情',async()=>{
+  vi.stubGlobal('matchMedia',()=>({matches:true,addEventListener(){},removeEventListener(){}}));
+  const email='account-with-a-long-name+archive@example.test',copyEmail=vi.fn();
+  const w=table({items:[accountRow(1),accountRow(2,{email,archived:true}),accountRow(3,{email:''})]},copyEmail);
+  const row=w.get('[data-account-row="2"]'),copy=row.get('button[aria-label="复制邮箱"]');
+  await copy.trigger('click');
+  expect(copyEmail).toHaveBeenCalledTimes(1);
+  expect(copyEmail).toHaveBeenCalledWith(email);
+  expect(w.emitted('detail')).toBeUndefined();
+  expect(w.emitted('select')).toBeUndefined();
+  expect(w.find('[data-account-row="3"] button[aria-label="复制邮箱"]').exists()).toBe(false);
+  const detail=row.get('.acc-v2-email-link');
+  await detail.trigger('click');
+  expect(w.emitted('detail')).toEqual([['2',detail.element]]);
+  expect(copyEmail).toHaveBeenCalledTimes(1);
  });
  it('旧copy-id事件消费一次，不再冒泡到文档复制委托',async()=>{
   const w=table();const globalCopy=vi.fn((event:Event)=>{if((event.target as Element).closest('[data-copy-id]'))return;});document.addEventListener('click',globalCopy);

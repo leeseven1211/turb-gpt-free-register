@@ -9,7 +9,7 @@ from jinja2 import Environment, FileSystemLoader
 WEBUI = Path(__file__).resolve().parents[2] / 'webui'
 
 
-def _exercise_current_page(width, *, team_promotions=False):
+def _exercise_current_page(width, *, team_promotions=False, check_dialog=False):
     playwright = pytest.importorskip('playwright.sync_api')
     template = Environment(loader=FileSystemLoader(WEBUI / 'templates')).get_template('index.html')
     html = template.render(url_for=lambda _, filename, **kwargs: f'/static/{filename}')
@@ -122,6 +122,11 @@ def _exercise_current_page(width, *, team_promotions=False):
             items = page.locator('#accounts-list-root tr[data-account-row]')
             playwright.expect(items).to_have_count(3)
             assert '/static/task-center/accounts.js' in assets
+            if check_dialog:
+                _check_floating_detail(page, items, playwright.expect, width)
+                assert not unexpected, unexpected
+                assert not errors, errors
+                return
             batch_summary = page.locator('#accountsMoreActionsV2 summary')
             batch_menu = page.locator('#accountsMoreActionsV2 .toolbar-overflow-menu')
             batch_summary.click()
@@ -209,6 +214,60 @@ def _exercise_current_page(width, *, team_promotions=False):
             assert not errors, errors
         finally:
             browser.close()
+
+
+def _check_floating_detail(page, items, expect, width):
+    second_copy = items.nth(1).get_by_role('button', name='复制邮箱')
+    second_copy.click()
+    page.wait_for_function("window.syntheticCopies.length === 1")
+    assert page.evaluate('window.syntheticCopies') == ['second@example.test']
+    expect(page.get_by_role('dialog')).not_to_be_visible()
+
+    trigger = items.first.get_by_role('button', name='first@example.test', exact=True)
+    if width < 600:
+        trigger.tap()
+    else:
+        trigger.click()
+    dialog = page.get_by_role('dialog', name='first@example.test', exact=True)
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_role('button', name='关闭账号详情')).to_be_focused()
+    bounds = dialog.bounding_box()
+    # 页面会为系统滚动条预留空间，浮窗应在可用的遮罩区域居中。
+    backdrop = page.locator('#accountDetailBackdrop').bounding_box()
+    left, top = bounds['x'] - backdrop['x'], bounds['y'] - backdrop['y']
+    margins = (left, backdrop['width'] - left - bounds['width'],
+               top, backdrop['height'] - top - bounds['height'])
+    assert min(margins) > 0, '浮窗四周应有留白'
+    assert abs(margins[0] - margins[1]) <= 2 and abs(margins[2] - margins[3]) <= 2, '浮窗应在视口居中'
+
+    body = dialog.locator('#accountDetailBody')
+    heading = dialog.get_by_role('heading', name='first@example.test', exact=True)
+    heading_top = heading.bounding_box()['y']
+    assert body.evaluate("""el => {
+        if (!['auto', 'scroll'].includes(getComputedStyle(el).overflowY)) return false;
+        el.scrollTop = el.scrollHeight;
+        return el.scrollTop > 0;
+    }"""), '长详情应能在正文区域内滚动'
+    assert heading.bounding_box()['y'] == pytest.approx(heading_top), '滚动正文时标题应保持可见'
+
+    detail_copy = dialog.get_by_role('button', name='复制邮箱')
+    detail_copy.click()
+    page.wait_for_function("window.syntheticCopies.length === 2")
+    assert page.evaluate('window.syntheticCopies') == ['second@example.test', 'first@example.test']
+    expect(dialog).to_be_visible()
+    if width >= 600:
+        for key in ('Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab'):
+            page.keyboard.press(key)
+            assert dialog.evaluate('el => el.contains(document.activeElement)'), 'Tab 焦点应留在浮窗内'
+
+    page.keyboard.press('Escape')
+    expect(dialog).not_to_be_visible()
+    expect(trigger).to_be_focused()
+
+
+@pytest.mark.parametrize('width', [1440, 375])
+def test_floating_account_detail_and_email_copy(width):
+    _exercise_current_page(width, check_dialog=True)
 
 
 @pytest.mark.parametrize('width', [1440, 375])

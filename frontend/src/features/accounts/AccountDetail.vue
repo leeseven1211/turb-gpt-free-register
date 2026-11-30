@@ -3,9 +3,11 @@ import {computed, nextTick, onBeforeUnmount, onUnmounted, ref} from 'vue';
 import type {AccountDetailReadApi} from '../../api/accountDetail';
 import type {AccountViewRow} from './useAccounts';
 import {useAccountDetail, type AccountDetailCallbacks, type AccountDetailPresentation, type PlanDetailsConsumer} from './useAccountDetail';
+import AccountEmailCopyButton from './AccountEmailCopyButton.vue';
 
 const props = defineProps<{api: AccountDetailReadApi; presentation: AccountDetailPresentation; callbacks: AccountDetailCallbacks}>();
 const closeButton = ref<HTMLButtonElement>();
+const detailBody = ref<HTMLElement>();
 let unmounting = false;
 let pendingFocus: HTMLElement | null = null;
 function restorePendingFocus() {
@@ -20,6 +22,7 @@ const owner = useAccountDetail(props.api, {
     void nextTick(() => {
       if (unmounting || owner.generation.value !== generation || !owner.isOpen.value) return;
       props.callbacks.syncModalScrollLock();
+      if (detailBody.value) detailBody.value.scrollTop = 0;
       closeButton.value?.focus({preventScroll: true});
     });
   },
@@ -43,6 +46,17 @@ function open(id: string, row: AccountViewRow, lease: PlanDetailsConsumer, trigg
   return owner.open(id, row, lease, trigger || active);
 }
 function close(restoreFocus = true) { owner.close(restoreFocus); }
+function cycleFocus(event: KeyboardEvent) {
+  const panel = event.currentTarget as HTMLElement;
+  const first = panel.querySelector<HTMLElement>('button:not(:disabled)');
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    detailBody.value?.focus();
+  } else if (!event.shiftKey && document.activeElement === detailBody.value) {
+    event.preventDefault();
+    first?.focus();
+  }
+}
 onBeforeUnmount(() => { unmounting = true; owner.close(); });
 onUnmounted(() => { props.callbacks.syncModalScrollLock(); restorePendingFocus(); });
 defineExpose({open, close});
@@ -50,24 +64,37 @@ defineExpose({open, close});
 <template>
   <Teleport to="#accountDetailHost">
     <div id="accountDetailBackdrop" class="account-detail-backdrop" :class="{hidden: !isOpen}"
-      :aria-hidden="!isOpen" @click.self="close()"></div>
-    <aside id="accountDetailDrawer" class="account-detail-drawer" :class="{hidden: !isOpen}"
-      :data-account-id="isOpen ? accountId : undefined" role="dialog" aria-modal="true" aria-labelledby="accountDetailTitle">
-      <div class="account-detail-head">
-        <div><div class="data-panel-kicker">ACCOUNT DETAIL</div><h2 id="accountDetailTitle">{{ title }}</h2><p id="accountDetailSubtitle">{{ subtitle }}</p></div>
-        <button id="btnCloseAccountDetail" ref="closeButton" type="button" class="account-detail-close" aria-label="关闭账号详情" @click="close()">×</button>
-      </div>
-      <!-- The bridge supplies only the existing escaped, pure account presenter. -->
-      <div id="accountDetailBody" class="account-detail-body" v-html="body"></div>
-    </aside>
+      :aria-hidden="!isOpen" @click.self="close()">
+      <section id="accountDetailDrawer" class="account-detail-dialog" :class="{hidden: !isOpen}"
+        :data-account-id="isOpen ? accountId : undefined" role="dialog" aria-modal="true" aria-labelledby="accountDetailTitle"
+        @keydown.esc.stop.prevent="close()" @keydown.tab="cycleFocus">
+        <header class="account-detail-head">
+          <div class="account-detail-heading">
+            <div class="data-panel-kicker">账号详情</div>
+            <div class="account-detail-email"><h2 id="accountDetailTitle">{{ title }}</h2><AccountEmailCopyButton :email="account?.email"/></div>
+            <p id="accountDetailSubtitle">{{ subtitle }}</p>
+          </div>
+          <button id="btnCloseAccountDetail" ref="closeButton" type="button" class="account-detail-close" aria-label="关闭账号详情" @click="close()">×</button>
+        </header>
+        <div id="accountDetailBody" ref="detailBody" class="account-detail-body" tabindex="0" role="region"
+          aria-label="账号详细信息" v-html="body"></div>
+      </section>
+    </div>
   </Teleport>
 </template>
 <style>
 #accountDetailDrawer .account-detail-head {
+  flex: none;
   padding: 16px 20px;
   border-bottom: 1px solid var(--ui-color-border, #e2e8f0);
   background: var(--ui-color-surface, #ffffff);
   gap: 12px;
+}
+#accountDetailDrawer .account-detail-heading { min-width: 0; }
+#accountDetailDrawer .account-detail-email {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 #accountDetailDrawer .account-detail-head .data-panel-kicker {
   font-size: 11px;
@@ -80,7 +107,9 @@ defineExpose({open, close});
   font-size: 17px;
   line-height: 1.35;
   margin: 0;
-  word-break: break-all;
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 #accountDetailDrawer #accountDetailSubtitle {
   font-size: 12px;
@@ -108,6 +137,9 @@ defineExpose({open, close});
   color: var(--ui-color-brand, #4f46e5);
 }
 #accountDetailDrawer .account-detail-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px 20px 24px;
   display: flex;
   flex-direction: column;
@@ -133,7 +165,7 @@ defineExpose({open, close});
 }
 #accountDetailDrawer .account-detail-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(175px, 100%), 1fr));
   gap: 8px;
 }
 #accountDetailDrawer .account-detail-state {

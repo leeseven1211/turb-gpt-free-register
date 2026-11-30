@@ -656,32 +656,31 @@ tr:hover td,
 
 /* Keep secondary actions visually quieter than the primary selection actions. */
 
-/* Account detail drawer */
+/* 账号详情浮窗 */
 .account-detail-backdrop {
   position: fixed;
   inset: 0;
   z-index: 4800;
+  display: grid;
+  place-items: center;
+  padding: 12px;
   background: rgba(15, 23, 42, .42);
   backdrop-filter: blur(2px);
 }
 
-.account-detail-drawer {
-  position: fixed;
-  z-index: 4900;
-  top: 0;
-  right: 0;
-  bottom: 0;
+.account-detail-dialog {
   display: flex;
   flex-direction: column;
-  width: min(520px, calc(100vw - 24px));
-  padding: 24px;
-  overflow: auto;
-  border-left: 1px solid var(--ui-color-border);
+  min-width: 0;
+  width: min(760px, 100%);
+  max-height: min(840px, calc(100dvh - 32px));
+  overflow: hidden;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-lg);
   background: var(--ui-color-surface);
-  box-shadow: -18px 0 40px rgba(15, 23, 42, .18);
+  box-shadow: var(--ui-shadow-lg, 0 20px 50px rgba(15, 23, 42, .2));
 }
 
-.account-detail-drawer.hidden,
 .account-detail-backdrop.hidden {
   display: none !important;
 }
@@ -961,11 +960,6 @@ tr:hover td,
 .account-detail-dot--danger { background: var(--ui-color-danger); }
 
 @media (max-width: 560px) {
-
-  .account-detail-drawer {
-    width: 100%;
-    padding: 18px 14px;
-  }
 
   .account-detail-grid {
     grid-template-columns: 1fr;

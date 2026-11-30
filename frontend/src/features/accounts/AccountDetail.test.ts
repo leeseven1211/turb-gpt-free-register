@@ -3,6 +3,7 @@ import {DOMWrapper, flushPromises, mount} from '@vue/test-utils';
 import type {VueWrapper} from '@vue/test-utils';
 import {nextTick} from 'vue';
 import AccountDetail from './AccountDetail.vue';
+import {copyAccountEmailKey} from './AccountEmailCopyButton.vue';
 import type {AccountPlanDetailsSnapshot} from './useAccounts';
 import {accountRow, deferred} from './uiTestSupport';
 import type {AccountDetailPresentation} from './useAccountDetail';
@@ -18,20 +19,21 @@ function setup() {
   const host = document.createElement('div'); host.id = 'accountDetailHost'; tab.append(host); document.body.append(tab);
   const trigger = document.createElement('button'); trigger.textContent = '查看账号详情'; tab.prepend(trigger);
   const callbacks = {notify: vi.fn(), syncModalScrollLock: vi.fn()};
+  const copyEmail = vi.fn().mockResolvedValue(true);
   const presentation: AccountDetailPresentation = {
     sourceLabel: value => value === 'outlook' ? 'Outlook' : '',
     renderBody: row => `<div class="account-detail-section"><div class="account-detail-section-title">账号与注册</div><p>账号 #${row.id}</p></div><div class="account-detail-section">健康与安全</div><div class="account-detail-section">最近认证指纹</div><div class="account-detail-section">套餐与授权</div>`,
   };
-  const w = mount(AccountDetail, {attachTo: tab, props: {
+  const w = mount(AccountDetail, {attachTo: tab, global: {provide: {[copyAccountEmailKey]: copyEmail}}, props: {
     api: {roxyProfile: vi.fn().mockResolvedValue({ok: true, profile_id: '', window_name: ''})}, presentation, callbacks,
   }});
   mounted.push(w);
-  return {w, trigger, callbacks, tab, body: new DOMWrapper(document.body)};
+  return {w, trigger, callbacks, copyEmail, tab, body: new DOMWrapper(document.body)};
 }
 
-describe('Vue 账号详情 drawer DOM 和焦点', () => {
+describe('账号详情浮窗和焦点', () => {
   it('保留原 shell/标题/正文，Teleport 位于账号页内，打开后焦点在关闭按钮', async () => {
-    const {w, trigger, callbacks, body} = setup(), l = lease();
+    const {w, trigger, callbacks, copyEmail, body} = setup(), l = lease();
     expect(body.get('#accountDetailDrawer').classes()).toContain('hidden');
     trigger.focus();
     expect(w.vm.open('7', accountRow(7, {email: '<b>safe</b>@example.test', email_source: 'outlook'}), l, trigger)).toBe(true);
@@ -39,7 +41,7 @@ describe('Vue 账号详情 drawer DOM 和焦点', () => {
     const drawer = body.get('#accountDetailDrawer');
     expect(drawer.attributes()).toMatchObject({role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'accountDetailTitle', 'data-account-id': '7'});
     expect(drawer.classes()).not.toContain('hidden');
-    expect(drawer.element.parentElement?.id).toBe('accountDetailHost');
+    expect(drawer.element.closest('#accountDetailHost')).not.toBeNull();
     expect(body.get('#accountDetailTitle').text()).toBe('<b>safe</b>@example.test');
     expect(body.get('#accountDetailTitle').find('b').exists()).toBe(false);
     expect(body.get('#accountDetailSubtitle').text()).toBe('账号 #7 · Outlook');
@@ -47,7 +49,9 @@ describe('Vue 账号详情 drawer DOM 和焦点', () => {
     expect(body.get('#accountDetailBackdrop').attributes('aria-hidden')).toBe('false');
     expect(document.activeElement?.id).toBe('btnCloseAccountDetail');
     expect(callbacks.syncModalScrollLock).toHaveBeenCalledTimes(1);
-    expect(drawer.findAll('button')).toHaveLength(1);
+    await drawer.get('button[aria-label="复制邮箱"]').trigger('click');
+    expect(copyEmail).toHaveBeenCalledWith('<b>safe</b>@example.test');
+    expect(drawer.classes()).not.toContain('hidden');
   });
 
   it.each(['#btnCloseAccountDetail', '#accountDetailBackdrop'])('点击 %s 关闭、释放、回焦点并在 DOM tick 后更新滚动锁', async selector => {
@@ -89,6 +93,7 @@ describe('Vue 账号详情 drawer DOM 和焦点', () => {
     const {w, trigger, body} = setup(), l = lease(); trigger.focus();
     w.vm.open('7', accountRow(7, {email: '', email_source: ''}), l, null); await nextTick();
     expect(body.get('#accountDetailTitle').text()).toBe('账号 #7');
+    expect(body.find('button[aria-label="复制邮箱"]').exists()).toBe(false);
     expect(body.get('#accountDetailSubtitle').text()).toBe('账号 #7 · 未知来源');
     w.vm.close(); await nextTick(); expect(document.activeElement).toBe(trigger);
   });

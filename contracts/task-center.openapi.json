@@ -2163,8 +2163,10 @@
                 "task_id": {
                   "type": [
                     "integer",
-                    "string"
-                  ]
+                    "string",
+                    "null"
+                  ],
+                  "description": "缺失的子任务引用保留为空，页面展示记录不可用，不能改指其他任务。"
                 },
                 "run_id": {
                   "type": [
@@ -2189,6 +2191,51 @@
                   "type": [
                     "string",
                     "null"
+                  ]
+                },
+                "available": {
+                  "type": "boolean",
+                  "description": "所选父 Run 关联的子 Run 是否仍可读取；不可用记录只展示引用，不跳转到其他 Run。"
+                },
+                "current_stage": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "current_stage_label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "duration_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "started_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "completed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "error_info": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorInfo"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 }
               },
