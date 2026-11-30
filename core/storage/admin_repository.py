@@ -343,6 +343,7 @@ def _offer_filter_values(filters: dict[str, str]) -> list[str]:
 def _account_facet_predicates(
     plan: str, filters: dict[str, str], expressions: dict[str, str], *,
     account_ref: str = "a.id",
+    snapshot_presence_ref: str = "a.account_snapshot_presence",
 ) -> list[tuple[str, str, list[Any]]]:
     """生成带列名的筛选条件，方便统计时仅跳过当前列。"""
     predicates: list[tuple[str, str, list[Any]]] = []
@@ -366,12 +367,14 @@ def _account_facet_predicates(
     if promotions:
         values = _promotion_filter_values(filters)
         offers = _offer_filter_values(filters)
-        categories = [value for value in values if value not in offers]
+        categories = [value for value in values if value not in offers and value != "all_none"]
         parts = []
         params = []
         if categories:
             parts.append(f"({expressions['promotion']}) = ANY(%s)")
             params.append(categories)
+        if "all_none" in values:
+            parts.append(f"{snapshot_presence_ref} = 'none'")
         if offers:
             predicate, predicate_params = _promotion_offer_predicate(offers, account_ref)
             parts.append(predicate)
@@ -400,7 +403,7 @@ def _promotion_dynamic_facet_sql(
     other_params: list[Any],
     include_latest: bool = False,
 ) -> tuple[str, list[Any]]:
-    """生成动态优惠分面，跨国家按账号和组合键去重。"""
+    """生成动态优惠与全套餐无优惠分面，跨国家按账号和组合键去重。"""
     table = _promotion_table()
     eligible_kinds = "('free_trial', 'discount', 'other_promo')"
     where = [f"p.eligible IS TRUE", f"p.kind IN {eligible_kinds}", *other_predicates]
@@ -419,10 +422,23 @@ def _promotion_dynamic_facet_sql(
           JOIN {table} p ON p.account_id = b.__account_id
          WHERE {' AND '.join(where)}
          GROUP BY p.offer_key
+        UNION ALL
+        SELECT 'promotion'::text AS facet,
+               'all_none'::text AS value,
+               COUNT(*) AS count{latest_column},
+               NULL::text AS offer_plan,
+               NULL::text AS offer_kind,
+               NULL::numeric AS offer_percentage,
+               NULL::numeric AS offer_periods,
+               NULL::text AS offer_period
+          FROM base b
+         WHERE b.__snapshot_presence = 'none'
+           AND {' AND '.join(other_predicates) if other_predicates else 'TRUE'}
+        HAVING COUNT(*) > 0
     """
-    # 其他条件在动态优惠计数中出现一次；选中旧细项时，旧细项计数还会再次出现。
+    # 其他条件分别用于动态优惠和全套餐无优惠计数，选中旧细项时还会再次出现。
     # 返回参数必须严格按照 SQL 占位符出现的顺序排列。
-    params: list[Any] = [*other_params]
+    params: list[Any] = [*other_params, *other_params]
     if selected_values:
         sql += f"""
         UNION ALL
@@ -814,6 +830,7 @@ def account_query_facets(spec: dict) -> dict:
     predicate_specs = _account_facet_predicates(
         ",".join(normalized["plan"]), filters, {key: f"b.{key}" for key in expressions},
         account_ref="b.__account_id",
+        snapshot_presence_ref="b.__snapshot_presence",
     )
     for key, predicate, values in predicate_specs:
         if key == "promotion":
@@ -827,7 +844,7 @@ def account_query_facets(spec: dict) -> dict:
     )
     columns = ", ".join(f"{expression} AS {key}" for key, expression in expressions.items())
     columns += f", ({promotion_match}) AS __promotion_matches"
-    columns += ", a.id AS __account_id"
+    columns += ", a.id AS __account_id, a.account_snapshot_presence AS __snapshot_presence"
     facet_values = ", ".join(f"('{key}',b.{key})" for key in expressions)
     dynamic_predicates = [
         predicate for key, predicate, _values in predicate_specs if key != "promotion"
@@ -899,7 +916,7 @@ def _account_list_grouped_facets_sql(
     columns = ", ".join(
         f"{expression} AS {key}" for key, expression in expressions.items()
     )
-    columns += ", a.id AS __account_id"
+    columns += ", a.id AS __account_id, a.account_snapshot_presence AS __snapshot_presence"
     gated = ", ".join(
         f"CASE WHEN TRUE THEN NULLIF(m.{dimension}, '') END AS __a2_dim_{index}"
         for index, dimension in enumerate(dimensions)
@@ -978,7 +995,7 @@ def _list_account_facet_query(
             request.filters, expressions, "a.id",
         )
         facet_columns += f", ({promotion_match}) AS __promotion_matches"
-        facet_columns += ", a.id AS __account_id"
+        facet_columns += ", a.id AS __account_id, a.account_snapshot_presence AS __snapshot_presence"
         latest_column = ""
         if share_search_scope:
             facet_columns += ", a.updated_at"
@@ -990,6 +1007,7 @@ def _list_account_facet_query(
         predicate_specs = _account_facet_predicates(
             plan, request.filters, {key: f"b.{key}" for key in expressions},
             account_ref="b.__account_id",
+            snapshot_presence_ref="b.__snapshot_presence",
         )
         for key, predicate, values in predicate_specs:
             if key == "promotion":

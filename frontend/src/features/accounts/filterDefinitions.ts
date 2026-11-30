@@ -41,7 +41,7 @@ export function columnActive(query:DeepReadonly<AccountQuerySpec>,column:Account
 }
 const promotionGroups:Readonly<Record<string,string>>={team:'Team',plus:'Plus',go:'Go',status:'状态',legacy:'兼容条件'};
 const promotionGroupOrder=['team','plus','go','status','legacy'] as const;
-const promotionStatusOrder=['none','unknown','pending','failed','not_applicable'];
+const promotionStatusOrder=['all_none','none','unknown','pending','failed','not_applicable'];
 const legacyPromotionValues=new Set(['free_trial','half_price','other_discount','discount','other_promo','team_eligible',
   'plus_100','plus_50','plus_other','go_100','go_50','go_other','plus_50_1m','plus_50_2m','plus_50_3m']);
 const promotionStatusValues=new Set(promotionStatusOrder);
@@ -95,9 +95,12 @@ function promotionOptions(query:DeepReadonly<AccountQuerySpec>,facets:FacetColle
   const found=new Map<string,AccountFacetOption>();
   for(const item of source){
     const value=String(item.value||'');
-    if(!value||(!(Number(item.count||0)>0)&&!selected.has(value)))continue;
+    if(!value||(value!=='all_none'&&!(Number(item.count||0)>0)&&!selected.has(value)))continue;
     const displayLabel=promotionText(item,label,selected.has(value));
     found.set(value,{...item,value,count:item.count==null?0:Number(item.count),group:promotionGroup(value,item.group,displayLabel),label:displayLabel});
+  }
+  if(!found.has('all_none')){
+    found.set('all_none',{value:'all_none',count:0,group:'status',label:promotionText({value:'all_none'},label)});
   }
   for(const value of selected){
     if(!found.has(value)){

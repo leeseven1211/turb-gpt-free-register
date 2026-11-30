@@ -27,6 +27,7 @@ describe('账号列筛选组件',()=>{
    {value:offer,count:0,group:'plus',label:'Plus 其他折扣 12 个月'},
    {value:'offer_v1_0000000000000000000000000000000b',count:4,group:'team',label:'Team 免费 1 个月'},
    {value:'none',count:2,group:'status',label:'Plus 无优惠'},
+   {value:'all_none',count:0,group:'status',label:'无优惠'},
   ]},label:(_g:string,v:string)=>v, column:{key:'promotion',label:'套餐优惠',kind:'enum'},open:true}});
   wrappers.push(w);await flushPromises();
   const body=new DOMWrapper(document.body);
@@ -36,5 +37,7 @@ describe('账号列筛选组件',()=>{
   expect(body.text()).toContain('Plus 其他折扣 12 个月');
   expect(body.text()).not.toContain(offer);
   expect(body.get<HTMLInputElement>(`input[value="${offer}"]`).element.checked).toBe(true);
+  await body.get('input[value="all_none"]').setValue(true);
+  expect(w.emitted('change')?.at(-1)).toEqual(['promotion',[offer,'all_none']]);
  });
 });

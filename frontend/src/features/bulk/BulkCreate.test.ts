@@ -27,8 +27,11 @@ describe('BulkCreate 实际表单',()=>{
   expect(options.map(option=>option.text())).toEqual([
    'Team 免费 1 个月7',
    'Plus 其他折扣 12 个月0',
+   'promotion:all_none0',
   ]);
   expect(w.get<HTMLInputElement>(`[data-filter-field="promotion"] input[value="${offer}"]`).element.checked).toBe(true);
+  await w.get('[data-filter-field="promotion"] input[value="all_none"]').setValue(true);
+  expect(JSON.parse(sessionStorage.getItem('turb_bulk_draft_v1')!).query.filters.promotion).toEqual(['all_none',offer]);
  });
  it('非优惠 catalog 选项不显示伪造数量',async()=>{
   const{w}=page();

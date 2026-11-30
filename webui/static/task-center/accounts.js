@@ -2,7 +2,7 @@ import { $ as e, A as t, C as n, D as r, F as i, G as a, H as o, K as s, L as c,
 import { r as V } from "./teams-VDDS7DlO.js";
 import { a as H, i as U, n as W, o as G, r as K, s as q, t as ee } from "./ListFilterSummary-DN3J0ibO.js";
 import { t as te } from "./ListPagination-DkDYBtdx.js";
-import { a as J, i as ne, n as Y, o as re, r as ie, s as ae, t as oe } from "./queryAdapter-DOc4xJ_Q.js";
+import { a as J, i as ne, n as Y, o as re, r as ie, s as ae, t as oe } from "./queryAdapter-xphiISw4.js";
 import { n as X, t as se } from "./ColumnResizer-SH_iGXBa.js";
 import { t as ce } from "./TableState-DIqc-308.js";
 import { t as le } from "./errorLabels-DD_9Zgl1.js";

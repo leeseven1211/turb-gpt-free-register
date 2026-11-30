@@ -25,7 +25,7 @@ STATIC_VALUES = {
     "registration_driver": ["roxy", "roxy_oss", "protocol", "protocol_oss", "protocol_oss_2", "sentinel_rs", "cloakbrowser", "unknown"],
     "token": ["has", "none", "expired", "invalid_401", "invalid_403", "invalid_other"],
     "password": ["has", "none"],
-    "promotion": ["free_trial", "half_price", "other_discount", "other_promo", "none", "unknown", "pending", "failed", "not_applicable", *PROMOTION_OFFER_VALUES],
+    "promotion": ["free_trial", "half_price", "other_discount", "other_promo", "all_none", "none", "unknown", "pending", "failed", "not_applicable", *PROMOTION_OFFER_VALUES],
     "totp": ["enabled", "disabled"], "risk": ["detected", "clear", "pending"],
     "email_status": ["invalid", "unmarked"],
 }

@@ -38,7 +38,8 @@ _PROMOTION_OFFERS_SCHEMA_VERSION = 3
 _UI_QUERY_COLUMNS_SCHEMA_VERSION = 4
 _UI_QUERY_INDEXES_R2_SCHEMA_VERSION = 5
 _UI_QUERY_R3_SCHEMA_VERSION = 6
-_SCHEMA_VERSION = _UI_QUERY_R3_SCHEMA_VERSION
+_SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION = 7
+_SCHEMA_VERSION = _SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION
 _SCHEMA_MIGRATIONS = "record_store_schema_migrations"
 
 
@@ -1095,10 +1096,10 @@ def _ensure_account_helper_functions(cur) -> None:
                    AND NOT EXISTS (
                        SELECT 1 FROM jsonb_array_elements(snap->'account_promotions') e
                         WHERE jsonb_typeof(e) <> 'object'
-                           OR jsonb_typeof(e->'plan') <> 'string'
+                           OR jsonb_typeof(e->'plan') IS DISTINCT FROM 'string'
                            OR e->>'plan' NOT IN ('go', 'plus', 'team')
-                           OR jsonb_typeof(e->'kind') <> 'string'
-                           OR e->>'kind' <> 'none'
+                           OR jsonb_typeof(e->'kind') IS DISTINCT FROM 'string'
+                           OR e->>'kind' IS DISTINCT FROM 'none'
                            OR e->'eligible' IS DISTINCT FROM 'false'::jsonb
                            OR (e->'stale' IS NOT NULL AND e->'stale' NOT IN ('null'::jsonb, 'false'::jsonb))
                            OR (e->'expired' IS NOT NULL AND e->'expired' NOT IN ('null'::jsonb, 'false'::jsonb))
@@ -1152,10 +1153,10 @@ def _ensure_account_helper_functions(cur) -> None:
                      AND NOT EXISTS (
                          SELECT 1 FROM jsonb_array_elements(r->'result'->'account_promotions') e
                           WHERE jsonb_typeof(e) <> 'object'
-                             OR jsonb_typeof(e->'plan') <> 'string'
+                             OR jsonb_typeof(e->'plan') IS DISTINCT FROM 'string'
                              OR e->>'plan' NOT IN ('go', 'plus', 'team')
-                             OR jsonb_typeof(e->'kind') <> 'string'
-                             OR e->>'kind' <> 'none'
+                             OR jsonb_typeof(e->'kind') IS DISTINCT FROM 'string'
+                             OR e->>'kind' IS DISTINCT FROM 'none'
                              OR e->'eligible' IS DISTINCT FROM 'false'::jsonb
                              OR (e->'stale' IS NOT NULL AND e->'stale' NOT IN ('null'::jsonb, 'false'::jsonb))
                              OR (e->'expired' IS NOT NULL AND e->'expired' NOT IN ('null'::jsonb, 'false'::jsonb))
@@ -1374,6 +1375,19 @@ def _ensure_ui_query_r3(cur) -> None:
     cur.execute(f"ANALYZE {_qualified(JOBS)}")
 
 
+def _ensure_snapshot_presence_null_safety(cur) -> None:
+    """更新快照分类函数，只重算旧版误判为无优惠的生成列，保留业务字段。"""
+    _ensure_account_helper_functions(cur)
+    presence_fn = postgres_store.qualified("project_account_snapshot_presence")
+    # 只更新生成列，避免 UPDATE OF data 触发器改写兼容优惠字段。
+    cur.execute(
+        f"UPDATE {_qualified(ACCOUNTS)} SET account_snapshot_presence = DEFAULT "
+        "WHERE account_snapshot_presence = 'none' "
+        f"AND {presence_fn}(data->'plan_last_success_result_json') "
+        "IS DISTINCT FROM account_snapshot_presence"
+    )
+
+
 def ensure_record_schema(conn) -> None:
     """Prepare record tables in the caller's transaction; its commit owns the version."""
     postgres_store._guard_production_schema()
@@ -1414,10 +1428,13 @@ def ensure_record_schema(conn) -> None:
     if _UI_QUERY_R3_SCHEMA_VERSION not in applied and not base_applied_now:
         with conn.cursor() as cur:
             _ensure_ui_query_r3(cur)
+    if _SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION not in applied:
+        with conn.cursor() as cur:
+            _ensure_snapshot_presence_null_safety(cur)
 
     with conn.cursor() as cur:
         cur.execute(
-            f"INSERT INTO {table} (version) VALUES (%s), (%s), (%s), (%s), (%s), (%s) ON CONFLICT DO NOTHING",
+            f"INSERT INTO {table} (version) VALUES (%s), (%s), (%s), (%s), (%s), (%s), (%s) ON CONFLICT DO NOTHING",
             (
                 _BASE_SCHEMA_VERSION,
                 _EMAIL_INVENTORY_SCHEMA_VERSION,
@@ -1425,6 +1442,7 @@ def ensure_record_schema(conn) -> None:
                 _UI_QUERY_COLUMNS_SCHEMA_VERSION,
                 _UI_QUERY_INDEXES_R2_SCHEMA_VERSION,
                 _UI_QUERY_R3_SCHEMA_VERSION,
+                _SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION,
             ),
         )
 
