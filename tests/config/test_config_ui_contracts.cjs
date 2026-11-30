@@ -37,6 +37,66 @@ test('country_pickers_search_names_and_codes_and_keep_ordered_pending_selection'
   }
 });
 
+test('默认国家支持中英文与代码搜索，搜索不改值，单选仍通过原保存入口提交', async () => {
+  const key = 'PROXY_POOL_DEFAULT_COUNTRY';
+  const view = createConfigView([field(key, '代理与网络', {
+    label: '默认国家', value: 'US', country_codes: ['US', 'JP', 'IN', 'NA'],
+  })]);
+  const picker = view.mountField(key).get('details');
+  assert.match(picker.get('summary').text(), /美国 · US/);
+  picker.element.open = true;
+  await picker.trigger('toggle');
+  const search = picker.get('input[type=search]');
+  assert.equal(harness.document.activeElement, search.element);
+  for (const query of ['日本', 'japan', ' jp ']) {
+    await search.setValue(query);
+    assert.equal(choices(picker).length, 1);
+    assert.match(choices(picker)[0].text(), /日本 · JP/);
+    assert.equal(view.owner.readField(key), 'US');
+    assert.equal(view.owner.dirtyCount.value, 0);
+  }
+  await search.setValue('不存在的国家');
+  assert.equal(choices(picker).length, 0);
+  assert.match(picker.text(), /未找到匹配选项/);
+  await search.setValue('Namibia');
+  await choices(picker)[0].trigger('click');
+  assert.equal(view.owner.readField(key), 'NA');
+  assert.equal(picker.element.open, false);
+  assert.equal(harness.document.activeElement, picker.get('summary').element);
+  assert.match(picker.get('summary').text(), /纳米比亚 · NA/);
+  assert.equal(view.saves.length, 0);
+  await view.owner.saveAll();
+  assert.deepEqual(view.saves[0], {[key]: 'NA'});
+});
+
+test('默认国家支持键盘选择、取消和外部关闭，重新打开清空搜索', async () => {
+  const key = 'PROXY_POOL_DEFAULT_COUNTRY';
+  const view = createConfigView([field(key, '代理与网络', {
+    label: '默认国家', value: 'US', country_codes: ['US', 'JP', 'IN'],
+  })]);
+  const picker = view.mountField(key).get('details');
+  const search = picker.get('input[type=search]');
+  const open = async () => {picker.element.open = true; await picker.trigger('toggle');};
+  await open();
+  await search.setValue('Japan');
+  await search.trigger('keydown', {key: 'ArrowDown'});
+  assert.equal(harness.document.activeElement, choices(picker)[0].element);
+  await choices(picker)[0].trigger('keydown', {key: 'Escape'});
+  assert.equal(picker.element.open, false);
+  assert.equal(view.owner.readField(key), 'US');
+  await open();
+  assert.equal(search.element.value, '');
+  await search.setValue('in');
+  await search.trigger('keydown', {key: 'Enter', isComposing: true});
+  assert.equal(view.owner.readField(key), 'US');
+  await search.trigger('keydown', {key: 'Enter'});
+  assert.equal(view.owner.readField(key), 'IN');
+  assert.equal(picker.element.open, false);
+  await open();
+  harness.document.body.dispatchEvent(new Event('pointerdown', {bubbles: true}));
+  assert.equal(picker.element.open, false);
+});
+
 test('empty_country_selection_explains_each_feature_and_overrides_saved_values', async () => {
   for (const [key, summary, help] of [
     ['PLAN_CHECK_COUNTRIES', '沿用账号注册国家', '按选择顺序查询；留空沿用账号注册国家，不影响注册查套餐。'],
@@ -95,7 +155,7 @@ test('config_enum_values_preserve_none_without_changing_text_placeholders', asyn
   await name.trigger('input');
   await name.trigger('change');
   assert.equal(view.owner.readField('REGISTER_NAME'), 'Alice Smith');
-  assert.equal(view.mountField('PROXY_POOL_DEFAULT_COUNTRY').get('select').element.value, 'NA');
+  assert.match(view.mountField('PROXY_POOL_DEFAULT_COUNTRY').get('summary').text(), /纳米比亚 · NA/);
 });
 
 test('region_select_preserves_empty_and_canonical_options', async () => {

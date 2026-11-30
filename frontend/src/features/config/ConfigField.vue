@@ -373,12 +373,16 @@ const quotaKeys = [
           />
         </div>
         <ConfigChoicePicker
-          v-else-if="isCountry || multi"
+          v-else-if="isCountry || multi || (singleCountry && field.key === 'PROXY_POOL_DEFAULT_COUNTRY')"
           :id="id"
           :data-key="field.key"
           :label="field.label"
-          :country="isCountry"
-          :values="list"
+          :country="isCountry || singleCountry"
+          :single="singleCountry"
+          :disabled="readonly"
+          :aria-invalid="!!error"
+          :aria-describedby="`${id}-help ${id}-error`"
+          :values="singleCountry ? [selectValue] : list"
           :options="options"
           :empty-label="
             field.key === 'PLAN_CHECK_COUNTRIES'
@@ -387,7 +391,7 @@ const quotaKeys = [
                 ? '未选择额外预热国家'
                 : '未选择'
           "
-          @change="setList"
+          @change="values => singleCountry ? set(values[0] ?? '') : setList(values)"
         />
         <select
           v-else-if="hasSelect"
