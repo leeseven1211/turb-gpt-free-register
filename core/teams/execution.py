@@ -438,8 +438,18 @@ def _error_info(exc, stage):
     else:
         code = str(getattr(exc, "code", "") or "team_execution_failed")
     message = label_for_code("code", code) or f"Team {stage} 阶段未完成（{type(exc).__name__}）"
-    return {"code": code, "message": message[:1000], "stage": stage,
+    info = {"code": code, "message": message[:1000], "stage": stage,
             "retryable": bool(getattr(exc, "retryable", True))}
+    if code in {"team_auth_network_failed", "team_remote_network_failed"}:
+        details = getattr(exc, "details", None)
+        if isinstance(details, dict):
+            diagnostics = {key: details[key] for key in (
+                "request_method", "request_path", "failure_kind", "exception_type",
+                "response_observed", "http_status", "curl_error_code",
+            ) if key in details}
+            if diagnostics:
+                info["request_diagnostics"] = diagnostics
+    return info
 
 
 def _failure(context, exc, stage, *, data=None, remote_started=False, joined=False):
@@ -449,8 +459,10 @@ def _failure(context, exc, stage, *, data=None, remote_started=False, joined=Fal
                   exception_type=type(exc).__name__)
     if joined:
         values["membership_state"] = "joined"
-    context.report(stage=stage, state="failed", message=info["message"],
-                   detail={"error_code": info["code"], "exception_type": type(exc).__name__})
+    detail = {"error_code": info["code"], "exception_type": type(exc).__name__}
+    if "request_diagnostics" in info:
+        detail["request_diagnostics"] = info["request_diagnostics"]
+    context.report(stage=stage, state="failed", message=info["message"], detail=detail)
     if remote_started:
         return gateway.OperationResult.request_unknown(info["message"], values)
     if joined:

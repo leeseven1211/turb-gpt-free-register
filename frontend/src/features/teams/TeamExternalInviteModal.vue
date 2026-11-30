@@ -74,7 +74,14 @@ async function submit() {
       team.id, { email: normalizedEmail }, requestController.signal,
     );
     if (!current()) return;
-    emit('notify', '外部邀请请求已受理，可在邀请列表查看发送进度');
+    const { occupied_count, effective_limit, additional_required } = receipt.capacity;
+    let notice = '外部邀请请求已受理，可在邀请列表查看发送进度';
+    if (occupied_count === null || effective_limit === null || additional_required === null) {
+      notice = '外部邀请请求已受理，等待同步核对工作区人数与可用名额';
+    } else if (additional_required > 0 && occupied_count + additional_required > effective_limit) {
+      notice = `外部邀请请求已受理，当前占用 ${occupied_count} 人，上限 ${effective_limit} 人，名额不足，等待可用名额`;
+    }
+    emit('notify', notice);
     emit('submitted', receipt, team.id);
     emit('close');
   } catch (error) {

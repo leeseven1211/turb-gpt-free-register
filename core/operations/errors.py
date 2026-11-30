@@ -3084,6 +3084,16 @@ def classify_task_error(
     cause = _stored_specific_error_cause(raw, task_type, summary_data, error_code=error_code) or _specific_error_cause(
         summary_data, task_type=task_type,
     )
+    if cause is None and str(task_type or "").startswith("team_"):
+        saved_error = summary_data.get("error_info")
+        for saved_code in (
+            summary_data.get("error_code"),
+            saved_error.get("code") if isinstance(saved_error, dict) else None,
+        ):
+            if isinstance(saved_code, str) and saved_code in _TEAM_CAUSE_DETAILS:
+                # 历史顶层字段可能已降为 external.network，原 Team 原因仍在结果摘要内。
+                cause = _specific_error_cause({**summary_data, "cause_code": saved_code}, task_type=task_type)
+                break
     if str(task_type or "").strip().lower() in {"registration", "registration_resume"}:
         from core.registration.route_recovery import result_route_failure
 
@@ -3201,10 +3211,14 @@ def classify_task_error(
                 cause = explicit_cause
         if cause["cause_code"] in _TEAM_CAUSE_DETAILS:
             raw_projection = _classify_raw_task_error(raw, stage=stage, task_type=task_type, error_code=error_code)
-            if raw_projection is not None and raw_projection["code"] in {
+            raw_override_codes = {
                 TaskErrorCode.INTERNAL_STORAGE.value, TaskErrorCode.EXTERNAL_NETWORK.value,
                 TaskErrorCode.EXTERNAL_NETWORK_MFA_TRANSPORT.value, TaskErrorCode.EXTERNAL_PROXY.value,
-            }:
+            }
+            if cause["cause_code"] in {"team_auth_network_failed", "team_remote_network_failed"}:
+                # “团队认证网络失败”自身会命中通用网络文案；保留已记录的请求范围。
+                raw_override_codes.discard(TaskErrorCode.EXTERNAL_NETWORK.value)
+            if raw_projection is not None and raw_projection["code"] in raw_override_codes:
                 cause = None
     if cause is not None and cause["cause_code"] in {
         "refresh_driver_exception", "protocol_v2_unknown_error", "protocol_v3_unknown_error",

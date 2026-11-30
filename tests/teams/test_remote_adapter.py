@@ -309,6 +309,21 @@ class TeamRemoteAdapterTests(unittest.TestCase):
         with self.assertRaises(OperationCancelled):
             a.discover(7)
 
+    def test_remote_network_failure_preserves_request_and_transport_type(self):
+        """远端读请求失败须保留可定位信息，不能只留下通用网络文案。"""
+        a = self.adapter(ConnectionResetError("私有Cookie和代理地址"))
+        with self.assertRaises(TeamRemoteError) as caught:
+            a.discover(7)
+        self.assertEqual("team_remote_network_failed", caught.exception.code)
+        self.assertEqual({
+            "request_method": "GET",
+            "request_path": "/backend-api/accounts/check/v4-2023-04-27",
+            "failure_kind": "transport_error",
+            "response_observed": False,
+            "exception_type": "ConnectionResetError",
+        }, caught.exception.details)
+        self.assertNotIn("私有", str(caught.exception.details))
+
     def test_remote_403_is_permissions_without_deactivation_inference(self):
         a = self.adapter(Response({}, 403))
         with self.assertRaises(TeamRemoteError) as caught:

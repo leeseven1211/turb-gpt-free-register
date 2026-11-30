@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode
 
-from core.teams.auth import TeamAuthenticator, TeamRemoteError
+from core.teams.auth import TeamAuthenticator, TeamRemoteError, request_failure_details
 from core.auth.state_machine import CancellationRequested
 from core.operations.runtime import OperationCancelled
 from core.operations.task_gateway import OperationLeaseLost
@@ -59,7 +59,10 @@ class TeamRemoteAdapter:
         except Exception as exception:
             from core.accounts.liveness.protocol.v2 import _reraise_control
             _reraise_control(exception)
-            raise TeamRemoteError("team_remote_network_failed", "Team 远端请求网络失败") from None
+            raise TeamRemoteError(
+                "team_remote_network_failed", "Team 远端请求网络失败",
+                details=request_failure_details(exception, method=method, path=path),
+            ) from None
         status = int(response.status_code)
         if not 200 <= status < 300:
             try:

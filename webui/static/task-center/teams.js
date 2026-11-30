@@ -3393,7 +3393,8 @@ var tr = {
 			try {
 				let n = await r.api.inviteExternal(e.id, { email: t }, i.signal);
 				if (!a()) return;
-				o("notify", "外部邀请请求已受理，可在邀请列表查看发送进度"), o("submitted", n, e.id), o("close");
+				let { occupied_count: s, effective_limit: c, additional_required: l } = n.capacity, u = "外部邀请请求已受理，可在邀请列表查看发送进度";
+				s === null || c === null || l === null ? u = "外部邀请请求已受理，等待同步核对工作区人数与可用名额" : l > 0 && s + l > c && (u = `外部邀请请求已受理，当前占用 ${s} 人，上限 ${c} 人，名额不足，等待可用名额`), o("notify", u), o("submitted", n, e.id), o("close");
 			} catch (e) {
 				if (!a()) return;
 				f.value = e instanceof Error ? e.message : "外部邀请请求提交失败，请重试", m.value = e instanceof N && e.field === "email";

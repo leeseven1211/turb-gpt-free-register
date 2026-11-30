@@ -69,6 +69,51 @@ describe('外部账号邀请弹窗', () => {
     expect(wrapper.emitted('notify')?.flat().join('')).not.toContain('邀请已发送');
   });
 
+  it.each([
+    {
+      name: '新增成员超出上限',
+      capacity: { occupied_count: 4, effective_limit: 4, additional_required: 1 },
+      notice: '外部邀请请求已受理，当前占用 4 人，上限 4 人，名额不足，等待可用名额',
+    },
+    {
+      name: '占用人数待同步',
+      capacity: { occupied_count: null, effective_limit: 4, additional_required: 1 },
+      notice: '外部邀请请求已受理，等待同步核对工作区人数与可用名额',
+    },
+    {
+      name: '新增占席需求待同步',
+      capacity: { occupied_count: 4, effective_limit: 4, additional_required: null },
+      notice: '外部邀请请求已受理，等待同步核对工作区人数与可用名额',
+    },
+    {
+      name: '人数上限待同步',
+      capacity: { occupied_count: 4, effective_limit: null, additional_required: 1 },
+      notice: '外部邀请请求已受理，等待同步核对工作区人数与可用名额',
+    },
+    {
+      name: '满员但无需新增占席',
+      capacity: { occupied_count: 4, effective_limit: 4, additional_required: 0 },
+      notice: '外部邀请请求已受理，可在邀请列表查看发送进度',
+    },
+    {
+      name: '新增后恰好达到上限',
+      capacity: { occupied_count: 3, effective_limit: 4, additional_required: 1 },
+      notice: '外部邀请请求已受理，可在邀请列表查看发送进度',
+    },
+  ])('$name - 说明受理后的容量状态并继续列表跟踪', async ({ capacity, notice }) => {
+    const response: JoinRequestDTO = {
+      ...receipt, capacity: { ...receipt.capacity, ...capacity },
+    };
+    const { wrapper } = openModal(vi.fn(async () => response));
+    await wrapper.find('input').setValue('friend@example.test');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.emitted('notify')).toEqual([[notice]]);
+    expect(wrapper.emitted('submitted')).toEqual([[response, team.id]]);
+    expect(wrapper.emitted('close')).toHaveLength(1);
+    expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeUndefined();
+  });
+
   it('发送中防止重复提交，字段错误显示在邮箱附近并可重试', async () => {
     const pending = deferred<JoinRequestDTO>();
     const invite = vi.fn<TeamsApi['inviteExternal']>(() => pending.promise);

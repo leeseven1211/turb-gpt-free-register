@@ -21,6 +21,16 @@ class TeamRemoteError(TeamError):
         self.http_status = http_status
 
 
+def request_failure_details(exception: Exception, *, method: str, path: str) -> dict:
+    """保留请求定位与传输分类，不保存异常正文、请求头或查询参数。"""
+    from core.network.at_transport_recovery import network_failure
+
+    diagnostics = network_failure(exception) or {
+        "failure_kind": "request_exception", "exception_type": type(exception).__name__,
+    }
+    return {"request_method": method.upper(), "request_path": path.split("?", 1)[0], **diagnostics}
+
+
 def _object(value: Any) -> dict:
     if isinstance(value, str):
         try:
@@ -192,7 +202,10 @@ class TeamAuthenticator:
         except Exception as exception:
             from core.accounts.liveness.protocol.v2 import _reraise_control
             _reraise_control(exception)
-            raise TeamRemoteError("team_auth_network_failed", "读取账号会话时网络失败") from None
+            raise TeamRemoteError(
+                "team_auth_network_failed", "读取账号会话时网络失败",
+                details=request_failure_details(exception, method="GET", path=path),
+            ) from None
         if result.status_code == 401:
             return None
         if not 200 <= result.status_code < 300:

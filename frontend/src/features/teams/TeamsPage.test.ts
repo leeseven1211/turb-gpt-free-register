@@ -161,7 +161,7 @@ describe('Team 页面真实 DTO 与导航接缝', () => {
       tab: 'teams', view: 'detail', team_id: teamAlpha.id, section: 'invitations',
     });
     expect(wrapper.findComponent(TeamInvitationsTab).props('joinRequestId')).toBe('9101');
-    expect(host.notify).toHaveBeenCalledWith('外部邀请请求已受理，可在邀请列表查看发送进度');
+    expect(host.notify).toHaveBeenCalledWith('外部邀请请求已受理，等待同步核对工作区人数与可用名额');
   });
 
   it('切换工作区时关闭外部邀请弹窗，旧提交回包不改变新工作区', async () => {

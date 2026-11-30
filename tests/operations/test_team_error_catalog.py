@@ -92,6 +92,23 @@ class TeamErrorCatalogTests(unittest.TestCase):
                 self.assertNotIn("status", info)
                 self.assertEqual(before, summary)
 
+    def test_team_network_message_keeps_structured_scope_instead_of_generic_network(self):
+        """真实中文错误文案不能覆盖已保存的认证或远端请求细因。"""
+        for code, message, display in (
+            ("team_auth_network_failed", "团队认证网络失败", "TEAM-AUTH-NETWORK"),
+            ("team_remote_network_failed", "团队请求网络失败", "TEAM-REMOTE-NETWORK"),
+        ):
+            with self.subTest(code=code):
+                info = classify_task_error(
+                    message, task_type="team_invite", stage="state_check",
+                    error_code="external.network",
+                    result_summary={"error_code": code, "error_info": {"code": code}},
+                    task_status="failed",
+                )
+                self.assertEqual(code, info["code"])
+                self.assertEqual(display, info["display_code"])
+                self.assertEqual("state_check", info["stage"])
+
     def test_team_summary_never_overrides_saved_authentication_or_storage_details(self):
         cases = (
             ("password_rejected", "member_auth", "password_rejected"),

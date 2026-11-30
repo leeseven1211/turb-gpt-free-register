@@ -335,6 +335,34 @@ class TeamAuthRecoveryTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "team_auth_context_invalid")
         self.assertNotIn("DSN", str(raised.exception))
 
+    def test_token_probe_failure_keeps_request_and_transport_diagnostics(self):
+        """认证包装不能丢掉实际失败请求及 curl 错误码。"""
+        from curl_cffi.requests.exceptions import Timeout
+        from core.teams.execution import _failure
+
+        self.account["access_token"] = token()
+        self.sessions = [HttpSession([Timeout("私有代理凭据和Cookie", code=28)])]
+        with self.assertRaises(TeamRemoteError) as raised:
+            with TeamAuthenticator().open(7, "team-a"):
+                self.fail("失败请求不能继续认证")
+        error = raised.exception
+        self.assertEqual("team_auth_network_failed", error.code)
+        expected = {
+            "request_method": "GET",
+            "request_path": "/backend-api/accounts/check/v4-2023-04-27",
+            "failure_kind": "transport_error",
+            "response_observed": False,
+            "exception_type": "Timeout",
+            "curl_error_code": 28,
+        }
+        self.assertEqual(expected, error.details)
+        context = SimpleNamespace(report=Mock())
+        result = _failure(context, error, "state_check")
+        self.assertEqual(expected, result.summary["error_info"]["request_diagnostics"])
+        self.assertEqual(expected, context.report.call_args.kwargs["detail"]["request_diagnostics"])
+        self.assertNotIn("私有", json.dumps(dict(result.summary), ensure_ascii=False))
+        self.authenticate.assert_not_called()
+
     def test_existing_login_kernel_completes_password_otp_and_totp_in_same_session(self):
         self.sessions = [HttpSession()]
         fresh = self.login_boundary()
