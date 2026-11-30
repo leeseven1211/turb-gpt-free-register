@@ -1,7 +1,5 @@
-"""邮箱删除只保护已确认的注册事实，领取和密码占位不是成功证据。"""
+"""退租判定保留注册与使用事实；本地删除另按现存账号归属保护。"""
 from __future__ import annotations
-
-import json
 
 from core.storage import postgres as pg, records as store
 
@@ -13,51 +11,22 @@ def _exists(cur, name):
 
 def registration_confirmed(address, *, conn, account_id=None):
     """判断注册完成事实；远端身份和邮箱使用报告不等于注册成功。"""
-    address = str(address or '').strip().lower()
+    from core.storage.email.ownership import (
+        normalize_address, fetch_accounts_for_addresses, account_registration_confirmed,
+    )
+    from core.storage.email.ownership_queries import listing_ctes
+
+    address = normalize_address(address)
     if not address:
         return False
+    # 缓存账号 ID 不能扩大地址归属；历史成功同样使用列表的精确地址规则。
+    accounts = fetch_accounts_for_addresses([address], conn=conn).get(address, [])
+    if any(account_registration_confirmed(account) for account in accounts):
+        return True
+    ctes = listing_ctes(conn)
     with conn.cursor() as cur:
-        cur.execute(f'''SELECT data,account_has_access_token FROM {pg.qualified(store.ACCOUNTS.name)}
-            WHERE lower(email)=%s OR id=%s
-            OR lower(split_part(COALESCE(data->>'original_email_line',''),'----',1))=%s''',
-            (address, account_id, address))
-        for row in cur.fetchall():
-            if row['account_has_access_token']:
-                return True
-            extra = row['data'].get('extra_json') or {}
-            if isinstance(extra, str):
-                try:
-                    extra = json.loads(extra)
-                except (TypeError, ValueError):
-                    extra = {}
-            if isinstance(extra, dict) and extra.get('imported_registered') is True:
-                return True
-            if (isinstance(extra, dict) and extra.get('registration_checkpoint') in {
-                    'registered', 'token_obtained', 'core_persisted', 'postprocessing', 'completed'}
-                    or row['data'].get('email_change_status') == 'success'):
-                return True
-        cur.execute(f'''SELECT 1 FROM {pg.qualified(store.EMAIL_SERVICE_SYNC.name)}
-            WHERE address_norm=%s AND kind='import' AND data->>'as_registered'='true'
-            AND state IN ('local_only','delivered') LIMIT 1''', (address,))
-        if cur.fetchone():
-            return True
-        if _exists(cur, 'registration_attempts'):
-            attempts = pg.qualified('registration_attempts')
-            identity = "(lower(email)=%s OR lower(email_snapshot)=%s)"
-            cur.execute(f'''SELECT 1 FROM {attempts} WHERE {identity} AND (
-                local_account_state IN ('token_obtained','persisted')
-                OR checkpoint IN ('token_obtained','core_persisted','postprocessing','completed','registered')) LIMIT 1''',
-                (address, address))
-            if cur.fetchone():
-                return True
-            if _exists(cur, 'registration_events'):
-                cur.execute(f'''SELECT 1 FROM {pg.qualified('registration_events')} e
-                    JOIN {attempts} a ON a.id=e.attempt_id
-                    WHERE (lower(a.email)=%s OR lower(a.email_snapshot)=%s)
-                    AND e.event_type='core_persisted' LIMIT 1''', (address, address))
-                if cur.fetchone():
-                    return True
-    return False
+        cur.execute(f"{ctes} SELECT 1 FROM address_history WHERE address=%s LIMIT 1", (address,))
+        return bool(cur.fetchone())
 
 
 def lease_return_block_reason(address, *, conn, pool=None, account_id=None, unused_inventory=False):
@@ -77,10 +46,12 @@ def lease_return_block_reason(address, *, conn, pool=None, account_id=None, unus
     if not unused_inventory or (pool or {}).get('used_at') or (pool or {}).get('registered_account_id'):
         return 'registration_result_unverified'
     with conn.cursor() as cur:
-        cur.execute(f'''SELECT 1 FROM {pg.qualified(store.ACCOUNTS.name)}
-            WHERE lower(email)=%s OR id=%s
-            OR lower(split_part(COALESCE(data->>'original_email_line',''),'----',1))=%s LIMIT 1''',
-            (address, account_id, address))
+        from core.storage.email.ownership import account_identity_sql
+        identity = account_identity_sql("a", "%s")
+        cur.execute(
+            f'''SELECT 1 FROM {pg.qualified(store.ACCOUNTS.name)} a
+                WHERE {identity} LIMIT 1''',
+            (address, address))
         if cur.fetchone():
             return 'registration_result_unverified'
         for table, field in ((store.LOCAL_EMAIL_CLAIMS, 'address_norm'),
@@ -98,7 +69,8 @@ def lease_return_block_reason(address, *, conn, pool=None, account_id=None, unus
             return 'registration_result_unverified'
         if _exists(cur, 'registration_attempts'):
             cur.execute(f'''SELECT 1 FROM {pg.qualified('registration_attempts')}
-                WHERE lower(email)=%s OR lower(email_snapshot)=%s LIMIT 1''', (address, address))
+                WHERE lower(email)=%s OR lower(email_snapshot)=%s LIMIT 1''',
+                (address, address))
             if cur.fetchone():
                 return 'registration_result_unverified'
         # 跨来源重复库存也可能保留旧领取记录，不替它释放共享的原租约。

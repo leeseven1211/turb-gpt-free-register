@@ -702,7 +702,7 @@ class AdminRepositoryTests(PostgresTestCase):
         self.assertNotIn("refresh_token", item)
         self.assertNotIn("account_copy_line", item)
 
-    def test_email_pool_bound_filter_requires_used_status(self):
+    def test_email_pool_bound_filter_follows_account_identity_in_any_pool_status(self):
         rs.insert_row(rs.OUTLOOK_POOL, {
             "email": "history-available@example.test",
             "status": "available",
@@ -723,7 +723,7 @@ class AdminRepositoryTests(PostgresTestCase):
         )
 
         self.assertEqual(
-            {"bound-filter@example.test"},
+            {"bound-filter@example.test", "history-available@example.test"},
             {row["email"] for row in result["items"]},
         )
 

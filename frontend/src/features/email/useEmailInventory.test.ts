@@ -87,6 +87,21 @@ describe('email read scope and frozen actions',()=>{
   const f=fixture();f.handlers.set('/api/outlook/delete',()=>({deleted:true,sync:{message:'本地已移除，保留原租约'}}));f.deps.onInventoryChanged=async()=>{throw new Error('display offline');};
   const owner=useEmailInventory(f.api,f.deps);cleanups.push(owner.dispose);await owner.rowAction({source:'email_butler',email:'retained@example.test'},'delete');expect(owner.state.receipt?.detail).toContain('保留原租约');expect(owner.state.receipt?.detail).toContain('显示刷新失败');
  });
+ it('waits for bulk-delete refresh before allowing a later receipt to settle',async()=>{
+  const f=fixture(),firstRefresh=deferred<void>();let refreshCalls=0;
+  f.deps.onInventoryChanged=vi.fn(()=>++refreshCalls===1?firstRefresh.promise:Promise.resolve());
+  f.handlers.set('/api/outlook/delete-bulk',()=>({deleted_count:1,deleted:[{source:'outlook',email:'bulk@example.test'}],skipped:[]}));
+  f.handlers.set('/api/outlook/delete',()=>({deleted:true,sync:{message:'单条本地已移除，保留原租约'}}));
+  const owner=useEmailInventory(f.api,f.deps);cleanups.push(owner.dispose);
+  owner.toggle({source:'outlook',email:'bulk@example.test'},true);
+  const bulk=owner.bulkDelete();await Promise.resolve();await Promise.resolve();
+  expect(owner.state.busy).toBe(true);
+  firstRefresh.resolve();await bulk;
+  const single=owner.rowAction({source:'outlook',email:'single@example.test'},'delete');
+  await Promise.resolve();await Promise.resolve();
+  await single;
+  expect(owner.state.receipt?.detail).toContain('单条本地已移除');
+ });
  it('preserves history rows on failure and rejects an older query after filters change',async()=>{
   const f=fixture(),old=deferred<{items:never[];total:number}>();let mode='good';f.handlers.set('/api/email-derivation/allocations',()=>{if(mode==='fail')throw new Error('history offline');if(mode==='pending')return old.promise;return{items:[{id:1,source:'outlook',email:'kept-history@example.test'}],total:101};});
   const owner=useEmailHistory(f.api,f.deps);cleanups.push(owner.dispose);owner.setActive(true);await owner.refresh();mode='fail';await owner.refresh();expect(owner.state.items[0]?.email).toBe('kept-history@example.test');expect(owner.state.error).toContain('history offline');

@@ -18,6 +18,84 @@ async function page(view='list',configure?:(context:ReturnType<typeof fixture>)=
  configure?.(f);const w=mount(EmailPageShell,{attachTo:document.body,props:{api:f.api,deps:f.deps,initialView:view as 'list',initialVisible:true}});wrappers.push(w);await flushPromises();return{w,...f};
 }
 describe('complete email page owner',()=>{
+ it('renders ownership states, old-address account context, usage filters, and delete refusal receipt',async()=>{
+  const {w,calls}=await page('list',f=>{
+   f.handlers.set('/api/outlook',()=>({
+    items:[
+     {id:9,source:'outlook',email:'bound@example.test',status:'used',usage_state:'bound',registered_account_id:12},
+     {id:10,source:'outlook',email:'replaced@example.test',status:'replaced',usage_state:'replaced',registered_account_id:42,usage_detail:'这是换绑前的旧地址'},
+     {id:11,source:'outlook',email:'deleted@example.test',status:'used',usage_state:'account_deleted',usage_detail:'历史账号已删除'},
+     {id:12,source:'outlook',email:'unbound@example.test',status:'used',usage_state:'registered_unbound',usage_detail:'历史注册无本地账号'},
+    ],
+    total:4,
+    facets:{source:[{value:'outlook',count:4}],status:[{value:'used',count:3},{value:'replaced',count:1}]},
+   }));
+   f.handlers.set('/api/outlook/delete',()=>({deleted:false,reason:'存在本地址账号，已跳过删除'}));
+  });
+  expect(w.text()).toContain('历史账号已删除');
+  expect(w.text()).toContain('历史注册无本地账号');
+  expect(w.text()).toContain('旧址关联');
+  expect(w.text()).toContain('账号 #42');
+  const usageDetails=w.find('[data-email-usage-detail="replaced"]');
+  expect(usageDetails.exists()).toBe(true);
+  await usageDetails.trigger('click');
+  expect(w.find('[data-email-usage-detail="replaced"] .list-result-details').text()).toContain('这是换绑前的旧地址');
+
+  await w.get('button[aria-label="筛选使用情况"]').trigger('click');
+  await flushPromises();
+  const body=new DOMWrapper(document.body);
+  for(const [value,label] of [
+   ['bound','已绑定账号'],
+   ['replaced','已换绑旧邮箱'],
+   ['used_unbound','已领取未确认'],
+   ['account_deleted','历史账号已删除'],
+   ['registered_unbound','历史注册无本地账号'],
+  ]) {
+   const option=body.find(`[data-filter-value="${value}"]`);
+   expect(option.exists()).toBe(true);
+   expect(option.text()).toContain(label);
+  }
+  await body.find('[data-filter-value="replaced"] input').setValue(true);
+  await flushPromises();
+  expect(w.get('.list-filter-summary').text()).toContain('使用情况：已换绑旧邮箱');
+  expect(calls.filter(call=>call.path.startsWith('/api/outlook?')).at(-1)?.path).toContain('usage=replaced');
+  await body.get('.list-filter-actions button').trigger('click');
+  await flushPromises();
+
+  await body.get('button[aria-label="关闭使用情况筛选"]').trigger('click');
+  await w.findAll('button.ui-link--danger').find(button=>button.element.closest('tr')?.textContent?.includes('bound@example.test'))!.trigger('click');
+  await flushPromises();
+  expect(w.find('section[aria-label="邮箱池"] .em-receipt').exists()).toBe(true);
+  expect(w.get('section[aria-label="邮箱池"] .em-receipt').text()).toContain('存在本地址账号，已跳过删除');
+ });
+ it('keeps batch delete success, retained lease, and skipped reason visible in the inventory receipt',async()=>{
+  const {w}=await page('list',f=>{
+   f.handlers.set('/api/outlook',()=>({
+    items:[
+     {source:'outlook',email:'keep@example.test',status:'used',usage_state:'bound',registered_account_id:1},
+     {source:'outlook',email:'skip@example.test',status:'used',usage_state:'registered_unbound'},
+    ],
+    total:2,
+   }));
+   f.handlers.set('/api/outlook/delete-bulk',()=>({ok:true,accepted:true,command_id:'101'}));
+   f.handlers.set('/api/bulk-mutations/101',()=>({
+    ok:true,command_id:'101',status:'partial_success',
+    items:[
+     {key:'outlook:keep@example.test',status:'updated',data:{sync:{lease_retained:true}}},
+     {key:'outlook:skip@example.test',status:'skipped',reason:'存在本地址账号，已跳过删除'},
+    ],
+   }));
+  });
+  await w.get('input[aria-label="选择邮箱 keep@example.test"]').setValue(true);
+  await w.get('input[aria-label="选择邮箱 skip@example.test"]').setValue(true);
+  await w.findAll('button').find(button=>button.text()==='删除选中')!.trigger('click');
+  await flushPromises();
+  const receipt=w.get('section[aria-label="邮箱池"] .em-receipt');
+  expect(receipt.text()).toContain('本地已移除 1 个');
+  expect(receipt.text()).toContain('保留原租约');
+  expect(receipt.text()).toContain('存在本地址账号，已跳过删除');
+  expect(receipt.find('details[open]').exists()).toBe(true);
+ });
  it('工具栏保留筛选标签和选中数，总数只显示在分页栏',async()=>{
   const {w,calls}=await page();
   const inventory=w.get('section[aria-label="邮箱池"]');

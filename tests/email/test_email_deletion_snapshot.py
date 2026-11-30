@@ -45,7 +45,15 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
                     self.assertEqual(snapshot.confirmed(row), confirmed)
                     self.assertEqual(snapshot.active(row), active)
                     self.assertEqual(snapshot.return_block_reason(row, unused_inventory=unused_inventory), reason)
-                    self.assertEqual(snapshot.confirmed(row), local_imports.pool_mutation_protected(row, conn=conn))
+                    self.assertEqual(
+                        bool(snapshot.protection_reason(row)),
+                        local_imports.pool_mutation_protected(row, conn=conn),
+                    )
+                    self.assertEqual(
+                        snapshot.confirmed(row),
+                        bool(row.get('access_token'))
+                        or deletion.registration_confirmed(row['email'], conn=conn),
+                    )
                     self.assertEqual(snapshot.active(row), deletion.registration_active(row['email'], conn=conn))
                     self.assertEqual(snapshot.return_block_reason(row, unused_inventory=unused_inventory),
                         deletion.lease_return_block_reason(row['email'], conn=conn, pool=row,
@@ -85,10 +93,17 @@ class EmailDeletionSnapshotTests(PostgresTestCase):
                 attempt_id = self.attempt(address, email='current@example.test', email_snapshot=address.upper())
                 with store.transaction() as conn, conn.cursor() as cur:
                     cur.execute(f"""INSERT INTO {pg.qualified('registration_events')}
-                        (event_uuid,attempt_id,checkpoint,event_type) VALUES (%s,%s,'failed','core_persisted')""",
-                        (uuid.uuid4().hex, attempt_id))
+                        (event_uuid,attempt_id,checkpoint,event_type,detail)
+                        VALUES (%s,%s,'failed','core_persisted',%s::jsonb)""",
+                        (uuid.uuid4().hex, attempt_id, json.dumps({'email': address})))
             rows.append(row)
-        self.assert_equivalent(rows, expected=[(True, False, 'registration_confirmed')] * len(rows))
+        expected = [
+            (False, False, 'registration_result_unverified')
+            if kind == 'linked_account' else
+            (True, False, 'registration_confirmed')
+            for kind in cases
+        ]
+        self.assert_equivalent(rows, expected=expected)
 
     def test_historical_usage_blocks_return_without_becoming_registration_success(self):
         rows = []

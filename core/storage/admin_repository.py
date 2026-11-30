@@ -1778,8 +1778,9 @@ def email_pool_existing_emails(source: str, emails: list[str] | set[str]) -> set
 
 
 def list_email_pool(request: PageRequest) -> dict:
+    from core.storage.email.ownership_queries import listing_ctes, normalized_sql, usage_state_sql
+
     pool = _pool_union()
-    accounts = _q(record_store.ACCOUNTS)
     filters = request.filters
     visible = "COALESCE(p.status,'')<>'tombstone' AND COALESCE(p.data->>'pool_deleted_at','')=''"
     where: list[str] = [visible]
@@ -1804,13 +1805,15 @@ def list_email_pool(request: PageRequest) -> dict:
     if used:
         where.append("LEFT(COALESCE(p.used_at, ''), 10) = %s")
         params.append(used[:10])
+    address_sql = normalized_sql("p.email")
+    usage_sql = usage_state_sql()
     usage = _text(filters.get("usage")).lower()
-    if usage == "bound":
-        where.append("a.id IS NOT NULL AND COALESCE(p.status, '') = 'used'")
-    elif usage == "used_unbound":
-        where.append("a.id IS NULL AND COALESCE(p.status, '') = 'used'")
-    clause = f" WHERE {' AND '.join(where)}" if where else ""
-    from_sql = f" FROM ({pool}) p LEFT JOIN {accounts} a ON LOWER(a.email) = LOWER(p.email)"
+    if usage in {"bound", "replaced", "account_deleted", "registered_unbound", "used_unbound"}:
+        where.append(f"({usage_sql}) = %s")
+        params.append(usage)
+    clause = f" WHERE {' AND '.join(where)}"
+    from_sql = (f" FROM ({pool}) p LEFT JOIN selected_accounts a ON a.address={address_sql} "
+                f"LEFT JOIN address_history h ON h.address={address_sql}")
     safe_pool_data = (
         "p.data - ARRAY['password','client_id','refresh_token','access_token','totp_secret','proxy_used',"
         "'code_url','copy_line','account_copy_line','original_line','api_key','api_base',"
@@ -1823,21 +1826,23 @@ def list_email_pool(request: PageRequest) -> dict:
         "'has_code_url', NULLIF(BTRIM(COALESCE(p.data->>'code_url', '')), '') IS NOT NULL)"
     )
     with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT COUNT(*) AS total, MAX(p.updated_at) AS latest{from_sql}{clause}", params)
+        ctes = listing_ctes(conn)
+        cur.execute(f"{ctes} SELECT COUNT(*) AS total, MAX(p.updated_at) AS latest{from_sql}{clause}", params)
         aggregate = cur.fetchone()
         cur.execute(
-            f"SELECT p.source, p.id, p.email, p.created_at, p.updated_at, p.status, p.used_at, "
-            f"p.registered_account_id, ({safe_pool_data}) AS data, "
-            f"a.id AS joined_account_id, COALESCE(a.account_status_text, 'active') AS joined_account_status{from_sql}{clause} "
+            f"{ctes} SELECT p.source, p.id, p.email, p.created_at, p.updated_at, p.status, p.used_at, "
+            f"a.id AS registered_account_id, ({safe_pool_data}) AS data, "
+            f"a.account_status AS joined_account_status, ({usage_sql}) AS computed_usage_state"
+            f"{from_sql}{clause} "
             "ORDER BY COALESCE(p.data->>'imported_at', p.created_at, p.used_at, '') DESC, p.id DESC LIMIT %s OFFSET %s",
             (*params, request.limit, request.offset),
         )
         raw_rows = cur.fetchall()
         cur.execute(
             f"""
-            SELECT 'source' AS facet, p.source AS value, COUNT(*) AS count {from_sql} WHERE {visible} GROUP BY p.source
+            SELECT 'source' AS facet, p.source AS value, COUNT(*) AS count FROM ({pool}) p WHERE {visible} GROUP BY p.source
             UNION ALL
-            SELECT 'status', LOWER(COALESCE(p.status, '')), COUNT(*) {from_sql} WHERE {visible} GROUP BY 2
+            SELECT 'status', LOWER(COALESCE(p.status, '')), COUNT(*) FROM ({pool}) p WHERE {visible} GROUP BY 2
             """
         )
         facets = _facet_dict(cur.fetchall())
@@ -1851,21 +1856,23 @@ def list_email_pool(request: PageRequest) -> dict:
     for raw in raw_rows:
         source = str(raw["source"])
         spec = _POOL_SPECS[source]
-        joined_id = raw.get("joined_account_id")
-        joined_status = str(raw.get("joined_account_status") or "").strip().lower()
         payload = dict(raw)
-        for key in ("source", "joined_account_id", "joined_account_status"):
-            payload.pop(key, None)
+        usage_state = payload.pop("computed_usage_state")
+        joined_status = payload.pop("joined_account_status")
+        payload.pop("source", None)
         item = record_store.merge_row(spec, payload)
         item["source"] = source
-        linked_id = item.get("registered_account_id") or joined_id
-        item["registered_account_id"] = linked_id
         item["linked_account_status"] = joined_status or None
-        status_value = str(item.get("status") or "available").strip().lower()
-        if status_value == "used":
-            item["usage_state"] = "bound" if linked_id else "used_unbound"
-        else:
-            item["usage_state"] = status_value
+        item["usage_state"] = usage_state
+        usage_details = {
+            "bound": "该完整地址当前关联本地账号",
+            "replaced": "该地址是现存账号的旧邮箱，账号当前使用其他地址",
+            "account_deleted": "该完整地址曾保存账号，对应账号已不在本地",
+            "registered_unbound": "该完整地址有注册历史，当前没有可关联的本地账号",
+            "used_unbound": "已领取或尝试使用，尚未确认该完整地址注册成功",
+        }
+        if usage_state in usage_details:
+            item["usage_detail"] = usage_details[usage_state]
         item["resource_meta"] = {
             "password": bool(item.get("has_password")),
             "client_id": bool(item.get("has_client_id")),

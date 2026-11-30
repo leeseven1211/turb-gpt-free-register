@@ -152,8 +152,19 @@ def delete_many(items, *, conn=None):
                 parent_ids[row['source']].add(row['parent_id'])
         snapshot = load_snapshot([row for parents in rows.values() for row in parents
                                   if row.get('status') != 'tombstone'], conn=current)
-        protected = {key for key, parents in rows.items()
-                     if any(snapshot.confirmed(row) for row in parents if row.get('status') != 'tombstone')}
+        protected = {
+            key for key, parents in rows.items()
+            if any(snapshot.protection_reason(row) for row in parents if row.get('status') != 'tombstone')
+        }
+        protection_reasons = {
+            key: next(
+                snapshot.protection_reason(row)
+                for row in parents
+                if row.get('status') != 'tombstone' and snapshot.protection_reason(row)
+            )
+            for key, parents in rows.items()
+            if key in protected
+        }
         returning = [(key.split(':', 1)[0], row) for key, parents in rows.items()
                      if key not in protected for row in parents
                      if row.get('status') != 'tombstone' and not row.get('pool_deleted_at')
@@ -167,7 +178,13 @@ def delete_many(items, *, conn=None):
                 results.append(_result(key, 'email_not_found', '邮箱不存在', source=source, email=email))
                 continue
             if key in protected:
-                results.append(_result(key, 'registration_confirmed', '邮箱已确认注册成功，不能删除', source=source, email=email))
+                reason_code = protection_reasons[key]
+                message = (
+                    '邮箱仍关联本地账号，不能删除'
+                    if reason_code == 'email_account_linked'
+                    else '邮箱已确认注册成功，不能删除'
+                )
+                results.append(_result(key, reason_code, message, source=source, email=email))
                 continue
             sync = None
             for row in parents:

@@ -327,15 +327,14 @@ def get_butler_email(email: str) -> dict | None:
 
 
 def pool_mutation_protected(row: dict | None, *, conn=None) -> bool:
-    """只有已确认注册成功的完整邮箱阻止删除。"""
+    """现存账号关联完整地址时阻止删除；历史成功本身不阻止本地清理。"""
     if row is None:
         return False
-    if str(row.get('access_token') or '').strip():
-        return True
-    from core.storage.email.deletion import registration_confirmed
+    from core.storage.email.ownership import pool_protection
 
     def check(current):
-        return registration_confirmed(row.get('email'), account_id=row.get('registered_account_id'), conn=current)
+        return pool_protection(row, conn=current)[0]
+
     if conn is not None:
         return check(conn)
     with record_store.transaction() as current:

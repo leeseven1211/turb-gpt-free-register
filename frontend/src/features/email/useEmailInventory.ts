@@ -19,7 +19,11 @@ export function useEmailInventory(api:EmailApi,deps:EmailMountDependencies){
  function updateFilters(patch:Partial<typeof state.filters>){const changed=Object.keys(patch).filter(key=>patch[key as keyof typeof patch]!==state.filters[key as keyof typeof state.filters]);if(!changed.length)return;Object.assign(state.filters,patch);state.page=1;if(changed.some(key=>key!=='q'))state.selected.clear();scope.schedule(changed.every(key=>key==='q')?250:0);}
  function toggle(row:EmailIdentity,checked:boolean){checked?state.selected.set(keyOf(row),identity(row)):state.selected.delete(keyOf(row));}
  function togglePage(checked:boolean){for(const row of state.items)toggle(row,checked);}
- async function sharedRefresh(){try{await deps.onInventoryChanged();}catch(cause){state.receipt=receipt(state.receipt?.label||'已接收',`${state.receipt?.detail||''}\n显示刷新失败：${message(cause)}`,'warning');}void scope.refresh();}
+ async function sharedRefresh(){
+  try{await deps.onInventoryChanged();}
+  catch(cause){state.receipt=receipt(state.receipt?.label||'已接收',`${state.receipt?.detail||''}\n显示刷新失败：${message(cause)}`,'warning');}
+  await scope.refresh();
+ }
  async function write(run:()=>Promise<void>){if(state.busy)return;state.busy=true;try{await run();}catch(cause){if(cause instanceof Error&&cause.name==='AbortError')return;if(cause instanceof BulkMutationPendingError){state.receipt=receipt('批量命令已受理',cause.message,'warning');deps.notify(cause.message);return;}state.receipt=receipt('操作失败',message(cause),'danger');deps.notify(`操作失败：${message(cause)}`);}finally{state.busy=false;}}
  const bulkOptions=()=>({onAccepted:(result:{command_id?:number|string})=>{state.receipt=receipt('批量命令已受理',`正在执行（命令 ${result.command_id}）`,'warning');}});
  function mutationDetail(result:MutationResult,kind:'delete'|'status'){
@@ -29,7 +33,7 @@ export function useEmailInventory(api:EmailApi,deps:EmailMountDependencies){
  }
  async function bulkDelete(){
   const items=Array.from(state.selected.values(),identity),source=state.filters.source;if(!items.length||state.busy)return;
-  await write(async()=>{if(!await deps.confirm(`确定从本地邮箱池移除选中的 ${items.length} 个邮箱吗？\n\n${deletionWarning}`))return;const result=await api.bulkDelete({items,source},bulkOptions());const requested=new Set(items.map(keyOf)),removed=new Set((Array.isArray(result.deleted)?result.deleted:[]).map(keyOf).filter(key=>requested.has(key)));for(const key of removed)state.selected.delete(key);if(removed.size){state.items=state.items.filter(row=>!removed.has(keyOf(row)));state.total=Math.max(0,state.total-removed.size);}state.receipt=receipt('删除结果',mutationDetail(result,'delete'),result.skipped?.length?'warning':'success');void sharedRefresh();});
+  await write(async()=>{if(!await deps.confirm(`确定从本地邮箱池移除选中的 ${items.length} 个邮箱吗？\n\n${deletionWarning}`))return;const result=await api.bulkDelete({items,source},bulkOptions());const requested=new Set(items.map(keyOf)),removed=new Set((Array.isArray(result.deleted)?result.deleted:[]).map(keyOf).filter(key=>requested.has(key)));for(const key of removed)state.selected.delete(key);if(removed.size){state.items=state.items.filter(row=>!removed.has(keyOf(row)));state.total=Math.max(0,state.total-removed.size);}state.receipt=receipt('删除结果',mutationDetail(result,'delete'),result.skipped?.length?'warning':'success');await sharedRefresh();});
  }
  async function bulkStatus(status:string){
   const items=Array.from(state.selected.values(),identity),source=state.filters.source;if(!items.length||state.busy)return;
@@ -40,7 +44,7 @@ export function useEmailInventory(api:EmailApi,deps:EmailMountDependencies){
   const item=identity(row);await write(async()=>{
    if(action==='delete'){
     if(!await deps.confirm(`确定从本地邮箱池移除 ${item.email}？\n\n${deletionWarning}`))return;
-    const result=await api.delete(item);if(result.deleted){state.selected.delete(keyOf(item));state.items=state.items.filter(row=>keyOf(row)!==keyOf(item));state.total=Math.max(0,state.total-1);state.receipt=receipt('本地已移除',result.sync?.message||'本地已移除，保留使用历史','success');void sharedRefresh();}
+    const result=await api.delete(item);if(result.deleted){state.selected.delete(keyOf(item));state.items=state.items.filter(row=>keyOf(row)!==keyOf(item));state.total=Math.max(0,state.total-1);state.receipt=receipt('本地已移除',result.sync?.message||'本地已移除，保留使用历史','success');await sharedRefresh();}
     else state.receipt=receipt('未移除',result.reason||'邮箱未移除','warning');
    }else{
     if(['replaced','pending_sync'].includes(row.status||''))return;

@@ -2605,7 +2605,7 @@ def delete_pool_emails(source: str, emails: list[str]) -> dict:
     if not normalized:
         return {"deleted": [], "skipped": []}
     from core.email.derivation import parent_has_allocations
-    from core.storage.email.local_imports import pool_mutation_protected
+    from core.storage.email.ownership import pool_protection
     from core.email.email_butler import service_facts
 
     deleted: list[str] = []
@@ -2628,14 +2628,15 @@ def delete_pool_emails(source: str, emails: list[str]) -> dict:
                 skipped.append({"email": email, "reason": "邮箱不存在", "reason_code": "email_not_found"})
                 continue
             email_changed = False
-            email_blocked = False
+            blocked_reason = ''
             for parent in parents:
                 record_store.advisory_xact_lock(conn, 'registered-account:' + str(parent['email']).lower())
                 if parent.get('status') == 'tombstone':
                     email_changed = True
                     continue
-                if pool_mutation_protected(parent, conn=conn):
-                    email_blocked = True
+                protected, reason_code, _account = pool_protection(parent, conn=conn)
+                if protected:
+                    blocked_reason = reason_code
                     continue
                 if parent_has_allocations(source, int(parent['id']), conn=conn):
                     policy = dict(parent.get('derivation_policy') or {})
@@ -2655,9 +2656,14 @@ def delete_pool_emails(source: str, emails: list[str]) -> dict:
             if email_changed:
                 deleted.append(email)
                 changed = True
-            elif email_blocked:
-                skipped.append({"email": email, "reason": "邮箱已确认注册成功，不能删除",
-                                "reason_code": "registration_confirmed"})
+            elif blocked_reason:
+                skipped.append({
+                    "email": email,
+                    "reason": "邮箱仍关联本地账号，不能删除"
+                    if blocked_reason == "email_account_linked"
+                    else "邮箱已确认注册成功，不能删除",
+                    "reason_code": blocked_reason,
+                })
             else:
                 skipped.append({"email": email, "reason": "邮箱不存在", "reason_code": "email_not_found"})
     kind = _POOL_EXPORT_KINDS.get(spec.name)

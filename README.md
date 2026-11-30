@@ -452,7 +452,7 @@ Email Butler 对接使用 `/v2` 租约 API：人工导入只查询当前可用�
 
 历史 `source=icloud_hide` 的母地址及子地址保持原完整地址、owner、acquisition 和固定 profile。访问时将已知旧入口规范到 v2，并在 `email_butler_lease_bindings` 保存原客户端下的租约映射；没有有效原租约时明确报错，不申请替代邮箱。新旧地址统一通过 `/leases/{id}/code` 取码，保留挑战时间与稳定 `code_id`，单次等待最多 20 秒，总等待预算保持原配置。多投递返回 `ambiguous`，不任取最新邮件。
 
-结果在本地事务内记录为 `local_only`，已使用记录不能被晚到失败覆盖；v2 没有原 `/identities/report` 或 `/service-facts/batch`，不伪造远端送达。邮箱池删除仅保护 Token、明确的已注册导入及账号成功落库等注册完成证据，单独的 `used`、历史使用报告 `ok` 或远端身份确认不作为注册完成证据。结果未确认的邮箱可从本地移除，但保留原租约和使用历史；自动退租仅开放删除前仍为 `available`、没有领取或注册等使用历史的邮箱，发送前再次复查。Butler 当前服务标签随租约结束，Turb 本地永久导入历史继续保留。完整规则见[邮箱资源工作流](docs/workflows/email-resources.md#本地删除与原租约退还)。
+结果在本地事务内记录为 `local_only`，已使用记录不能被晚到失败覆盖；v2 没有原 `/identities/report` 或 `/service-facts/batch`，不伪造远端送达。邮箱列表和本地删除按完整地址核对账号当前邮箱及原邮箱，母邮箱、子邮箱分别判断，同一任务链改用其他邮箱成功不算原地址有账号。使用情况区分当前绑定、换绑旧址、领取未确认及历史注册等状态；没有本地址现存账号时可以本地移除，保留注册历史、原租约和子邮箱所需收码资料，单条与批量操作均显示结果。自动退租仍只开放删除前为 `available`、没有领取或注册等使用历史的邮箱，发送前再次复查。Butler 当前服务标签随租约结束，Turb 本地永久导入历史继续保留。完整规则见[邮箱资源工作流](docs/workflows/email-resources.md#本地删除与原租约退还)。
 
 ```dotenv
 EMAIL_SOURCE=icloud_hide,email_butler,outlook,generic_api,cloudflare_domain

@@ -48,13 +48,14 @@ class EmailPoolDeletionTests(PostgresTestCase):
             'payload': {'status': result, 'message': '历史邮箱使用记录'},
         })
 
-    def persisted_event(self, attempt):
+    def persisted_event(self, attempt, email):
         with store.transaction() as conn, conn.cursor() as cur:
             cur.execute(f'''INSERT INTO {registration._table('registration_events')}
-                (event_uuid,attempt_id,checkpoint,event_type) VALUES(%s,%s,'core_persisted','core_persisted')''',
-                (uuid.uuid4().hex, attempt))
+                (event_uuid,attempt_id,checkpoint,event_type,detail)
+                VALUES(%s,%s,'core_persisted','core_persisted',%s::jsonb)''',
+                (uuid.uuid4().hex, attempt, json.dumps({'email': email})))
 
-    def test_claimed_password_placeholder_and_mailbox_refresh_token_do_not_protect(self):
+    def test_existing_candidate_account_keeps_local_inventory_protected(self):
         for status in ('used', 'failed', 'request_unknown', 'reserved', 'running'):
             with self.subTest(status=status):
                 address = status + '@example.test'
@@ -63,11 +64,11 @@ class EmailPoolDeletionTests(PostgresTestCase):
                     'refresh_token': 'outlook-mailbox-refresh-token', 'email_source': 'outlook'})
                 store.patch_row(store.EMAIL_BUTLER_POOL, row['id'], {'registered_account_id': account_id})
                 self.attempt(address)
-                self.assertTrue(local_imports.delete_butler_email(address))
-                self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, row['id'])['status'], 'tombstone')
+                self.assertFalse(local_imports.delete_butler_email(address))
+                self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, row['id'])['status'], status)
                 self.assertIsNotNone(store.get_row(store.ACCOUNTS, account_id))
 
-    def test_explicit_success_evidence_protects_even_if_current_status_failed(self):
+    def test_existing_success_protects_delete_and_historical_success_retains_lease(self):
         for evidence in ('token', 'imported', 'local_token', 'local_persisted', 'historical_event'):
             with self.subTest(evidence=evidence):
                 address = evidence + '@example.test'
@@ -82,9 +83,20 @@ class EmailPoolDeletionTests(PostgresTestCase):
                         'token_obtained' if evidence == 'local_token' else 'persisted'))
                 else:
                     attempt = self.attempt(address, checkpoint='failed')
-                    self.persisted_event(attempt)
-                self.assertFalse(local_imports.delete_butler_email(address))
-                self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, row['id'])['status'], 'failed')
+                    self.persisted_event(attempt, address)
+                if evidence in {'token', 'imported'}:
+                    self.assertFalse(local_imports.delete_butler_email(address))
+                    self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, row['id'])['status'], 'failed')
+                    continue
+                with patch('core.email.email_butler.client.return_account') as release:
+                    self.assertTrue(local_imports.delete_butler_email(address))
+                    self.assertFalse(sync.dispatch_once())
+                release.assert_not_called()
+                self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, row['id'])['status'], 'tombstone')
+                status = sync.sync_status('email_butler', address)
+                self.assertEqual((status['state'], status['error_code']),
+                    ('local_only', 'registration_confirmed'))
+                self.assertTrue(status['lease_retained'])
 
     def test_usage_or_remote_only_history_allows_local_delete_without_releasing_lease(self):
         for evidence in ('usage_delivered', 'usage_local_only', 'remote_confirmed', 'account_confirmed'):
@@ -121,6 +133,10 @@ class EmailPoolDeletionTests(PostgresTestCase):
                     store.patch_row(store.EMAIL_BUTLER_POOL, row['id'], {'registered_account_id': account_id})
                 elif evidence == 'failed_attempt':
                     self.attempt(address, checkpoint='failed', remote_account_state='not_started')
+                if evidence == 'candidate_account':
+                    self.assertFalse(local_imports.delete_butler_email(address))
+                    self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, row['id'])['status'], 'used')
+                    continue
                 with patch('core.email.email_butler.client.return_account') as release:
                     self.assertTrue(local_imports.delete_butler_email(address))
                     self.assertFalse(sync.dispatch_once())
@@ -176,6 +192,10 @@ class EmailPoolDeletionTests(PostgresTestCase):
                     store.insert_row(store.GENERIC_API_POOL, {
                         'email': address, 'status': 'available', 'used_at': None,
                     })
+                if evidence == 'candidate_account':
+                    self.assertFalse(local_imports.delete_butler_email(address))
+                    self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, row['id'])['status'], 'available')
+                    continue
                 with patch('core.email.email_butler.client.return_account') as release:
                     self.assertTrue(local_imports.delete_butler_email(address))
                     self.assertFalse(sync.dispatch_once())
@@ -186,15 +206,22 @@ class EmailPoolDeletionTests(PostgresTestCase):
                     ('local_only', 'registration_result_unverified'))
                 self.assertTrue(status['lease_retained'])
 
-    def test_deleted_account_still_protects_its_persisted_registration_history(self):
+    def test_deleted_account_allows_local_delete_while_retaining_its_lease(self):
         row = self.row()
         account_id = store.insert_row(store.ACCOUNTS, {'email': row['email'], 'access_token': 'fixture-at'})
         attempt = self.attempt(row['email'], checkpoint='failed')
-        self.persisted_event(attempt)
+        self.persisted_event(attempt, row['email'])
         self.assertTrue(db.delete_account(acc_id=account_id))
         self.assertIsNone(store.get_row(store.ACCOUNTS, account_id))
-        self.assertFalse(local_imports.delete_butler_email(row['email']))
-        self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, row['id'])['status'], 'used')
+        with patch('core.email.email_butler.client.return_account') as release:
+            self.assertTrue(local_imports.delete_butler_email(row['email']))
+            self.assertFalse(sync.dispatch_once())
+        release.assert_not_called()
+        self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, row['id'])['status'], 'tombstone')
+        status = sync.sync_status('email_butler', row['email'])
+        self.assertEqual((status['state'], status['error_code']),
+            ('local_only', 'registration_confirmed'))
+        self.assertTrue(status['lease_retained'])
 
     def test_other_source_direct_delete_cannot_bypass_confirmed_success(self):
         row_id = store.insert_row(store.GENERIC_API_POOL, {'email': 'success@example.test', 'status': 'failed'})
@@ -232,7 +259,7 @@ class EmailPoolDeletionTests(PostgresTestCase):
         original = self.row('original+one@icloud.test')
         sibling = self.row('original+two@icloud.test')
         store.insert_row(store.ACCOUNTS, {'email': 'new@example.test', 'access_token': '',
-            'original_email_line': original['email'] + '----fixture',
+            'original_email_line': original['email'] + '====fixture',
             'extra_json': json.dumps({'imported_registered': True})})
         self.assertFalse(local_imports.delete_butler_email(original['email']))
         self.assertTrue(local_imports.delete_butler_email(sibling['email']))
@@ -241,7 +268,7 @@ class EmailPoolDeletionTests(PostgresTestCase):
         for evidence in ('email_change_status', 'registration_checkpoint'):
             row = self.row(evidence + '@example.test')
             data = {'email': evidence + '-new@example.test', 'access_token': '',
-                'original_email_line': row['email'] + '----fixture'}
+                'original_email_line': row['email'] + '====fixture'}
             if evidence == 'email_change_status':
                 data['email_change_status'] = 'success'
             else:
@@ -360,9 +387,9 @@ class EmailPoolDeletionTests(PostgresTestCase):
                 self.assertTrue(status['lease_retained'])
                 self.assertEqual(store.get_row(store.EMAIL_BUTLER_POOL, row['id'])['status'], 'tombstone')
 
-    def test_sibling_usage_report_does_not_block_never_claimed_full_address(self):
-        used = self.row('same-parent+used@icloud.test')
-        untouched = self.row('same-parent+untouched@icloud.test', status='available', used_at=None)
+    def test_parent_and_derived_child_usage_are_independent(self):
+        used = self.row('parent@icloud.test')
+        untouched = self.row('parent+child@icloud.test', status='available', used_at=None)
         self.usage_report(used['email'])
         self.assertTrue(local_imports.delete_butler_email(used['email']))
         self.assertTrue(local_imports.delete_butler_email(untouched['email']))

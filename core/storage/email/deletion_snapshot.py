@@ -4,9 +4,9 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-import json
-
 from core.storage import postgres as pg, records as store
+from core.storage.email.ownership import account_registration_confirmed, normalize_address
+from core.storage.email.ownership_queries import listing_ctes
 
 
 def _address(row: Mapping) -> str:
@@ -19,6 +19,8 @@ class DeletionSnapshot:
 
     confirmed_addresses: set[str] = field(default_factory=set)
     confirmed_account_ids: set[int] = field(default_factory=set)
+    existing_confirmed_addresses: set[str] = field(default_factory=set)
+    candidate_addresses: set[str] = field(default_factory=set)
     account_addresses: set[str] = field(default_factory=set)
     account_ids: set[int] = field(default_factory=set)
     active_addresses: set[str] = field(default_factory=set)
@@ -26,15 +28,23 @@ class DeletionSnapshot:
     pools: dict[str, list[dict]] = field(default_factory=lambda: defaultdict(list))
 
     def confirmed(self, row: Mapping) -> bool:
-        # 本地删除沿用 pool_mutation_protected 的池内 Token 保护。
+        # 池内 token 是退租安全的成功证据，但不单独构成本地删除保护。
         if str(row.get('access_token') or '').strip():
             return True
         address = _address(row)
         if not address:
             return False
-        account_id = row.get('registered_account_id')
-        return (address in self.confirmed_addresses
-                or account_id is not None and int(account_id) in self.confirmed_account_ids)
+        return address in self.confirmed_addresses
+
+    def protection_reason(self, row: Mapping) -> str:
+        address = _address(row)
+        if address in self.candidate_addresses:
+            return (
+                'registration_confirmed'
+                if address in self.existing_confirmed_addresses
+                else 'email_account_linked'
+            )
+        return ''
 
     def active(self, row: Mapping) -> bool:
         return _address(row) in self.active_addresses
@@ -63,19 +73,9 @@ class DeletionSnapshot:
 
 
 def _account_confirmed(row: Mapping) -> bool:
-    if row['account_has_access_token']:
-        return True
-    data = row['data']
-    extra = data.get('extra_json') or {}
-    if isinstance(extra, str):
-        try:
-            extra = json.loads(extra)
-        except (TypeError, ValueError):
-            extra = {}
-    return (isinstance(extra, dict) and (extra.get('imported_registered') is True
-            or extra.get('registration_checkpoint') in {
-                'registered', 'token_obtained', 'core_persisted', 'postprocessing', 'completed'})
-            or data.get('email_change_status') == 'success')
+    return account_registration_confirmed({
+        **row['data'], 'account_has_access_token': row['account_has_access_token'],
+    })
 
 
 def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
@@ -84,27 +84,26 @@ def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
     if not targets:
         return snapshot
     addresses = sorted({_address(row) for row in targets})
-    account_ids = sorted({int(row['registered_account_id']) for row in targets
-                          if row.get('registered_account_id') is not None})
     with conn.cursor() as cur:
         cur.execute(f"""SELECT id,lower(email) AS address,
-            lower(split_part(COALESCE(data->>'original_email_line',''),'----',1)) AS original_address,
+            lower(btrim(split_part(split_part(COALESCE(data->>'original_email_line',''),'----',1),'====',1))) AS original_address,
             data,account_has_access_token
             FROM {pg.qualified(store.ACCOUNTS.name)}
-            WHERE lower(email)=ANY(%s) OR id=ANY(%s)
-               OR lower(split_part(COALESCE(data->>'original_email_line',''),'----',1))=ANY(%s)""",
-            (addresses, account_ids, addresses))
+            WHERE lower(btrim(coalesce(email,'')))=ANY(%s)
+               OR lower(btrim(split_part(split_part(coalesce(data->>'original_email_line',''),'----',1),'====',1)))=ANY(%s)""",
+            (addresses, addresses))
         for row in cur.fetchall():
-            identities = {row['address'], row['original_address']}
+            identities = {normalize_address(row['address']), normalize_address(row['original_address'])} - {''}
             snapshot.account_addresses.update(identities)
             snapshot.account_ids.add(int(row['id']))
+            snapshot.candidate_addresses.update(identities & set(addresses))
             if _account_confirmed(row):
                 snapshot.confirmed_addresses.update(identities)
+                snapshot.existing_confirmed_addresses.update(identities)
                 snapshot.confirmed_account_ids.add(int(row['id']))
-        cur.execute(f"""SELECT address_norm FROM {pg.qualified(store.EMAIL_SERVICE_SYNC.name)}
-            WHERE address_norm=ANY(%s) AND kind='import' AND data->>'as_registered'='true'
-              AND state IN ('local_only','delivered')""", (addresses,))
-        snapshot.confirmed_addresses.update(row['address_norm'] for row in cur.fetchall())
+        ctes = listing_ctes(conn)
+        cur.execute(f"{ctes} SELECT address FROM address_history WHERE address=ANY(%s)", (addresses,))
+        snapshot.confirmed_addresses.update(row['address'] for row in cur.fetchall())
 
         histories = (
             (store.LOCAL_EMAIL_CLAIMS, 'lower(address_norm)', 'FALSE', ()),
@@ -135,24 +134,19 @@ def load_snapshot(targets: Sequence[Mapping], *, conn) -> DeletionSnapshot:
             FROM unnest(%s::text[]) AS names(name)""", (list(optional.values()),))
         present = {row['name'] for row in cur.fetchall() if row['present']}
         if optional['registration_attempts'] in present:
-            events = (f"""EXISTS (SELECT 1 FROM {optional['registration_events']} e
-                WHERE e.attempt_id=a.id AND e.event_type='core_persisted')"""
-                if optional['registration_events'] in present else 'FALSE')
             active = (f"""EXISTS (SELECT 1 FROM {optional['registration_runs']} r
                 WHERE r.attempt_id=a.id AND r.status IN ('queued','running'))"""
                 if optional['registration_runs'] in present else 'FALSE')
-            cur.execute(f"""SELECT lower(a.email) AS address,lower(a.email_snapshot) AS snapshot_address,
-                (a.local_account_state IN ('token_obtained','persisted')
-                 OR a.checkpoint IN ('token_obtained','core_persisted','postprocessing','completed','registered')
-                 OR {events}) AS confirmed,{active} AS active
+            cur.execute(f"""SELECT lower(btrim(a.email)) AS address,
+                lower(btrim(a.email_snapshot)) AS snapshot_address,{active} AS active
                 FROM {optional['registration_attempts']} a
-                WHERE lower(a.email)=ANY(%s) OR lower(a.email_snapshot)=ANY(%s)""",
+                WHERE lower(btrim(a.email))=ANY(%s) OR lower(btrim(a.email_snapshot))=ANY(%s)""",
                 (addresses, addresses))
             for row in cur.fetchall():
-                identities = {row['address'], row['snapshot_address']}
+                address = normalize_address(row['address'])
+                snapshot_address = normalize_address(row['snapshot_address'])
+                identities = {address, snapshot_address} - {''}
                 snapshot.used_addresses.update(identities)
-                if row['confirmed']:
-                    snapshot.confirmed_addresses.update(identities)
                 if row['active']:
                     snapshot.active_addresses.update(identities)
 

@@ -12,7 +12,7 @@ export interface EmailHandle {
 }
 export interface EmailIdentity {source:string;email:string}
 export interface EmailRow extends EmailIdentity {
- id?:number|string;status?:string;usage_state?:string;registered_account_id?:number|string|null;
+ id?:number|string;status?:string;usage_state?:string;usage_detail?:string;registered_account_id?:number|string|null;
  resource_meta?:{password?:boolean;client_id?:boolean;refresh_token?:boolean;code_url?:boolean};
  remote_active?:boolean|null;remote_label?:string|null;last_activity_at?:string;used_at?:string;updated_at?:string;created_at?:string;synced_at?:string;
  service_sync_error?:string;note?:string;disabled_reason?:string;error_code?:string;reason_code?:string;disabled_reason_code?:string;

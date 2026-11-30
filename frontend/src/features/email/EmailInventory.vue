@@ -12,6 +12,7 @@ import TableState from '../../components/TableState.vue';
 import ListToolbar from '../../components/ListToolbar.vue';
 import {PopoverContent,PopoverPortal,PopoverRoot,PopoverTrigger} from 'reka-ui';
 import {credentials,keyOf,reasonSummary,sourceLabels,statusLabels,usageLabels} from './presentation';
+import EmailReceipt from './EmailReceipt.vue';
 import type {useEmailInventory} from './useEmailInventory';
 import type {EmailRow} from './contracts';
 const props=defineProps<{owner:ReturnType<typeof useEmailInventory>;active:boolean;butlerLabel:string}>();
@@ -30,10 +31,16 @@ watch(()=>state.items,()=>{
 },{flush:'post'});
 const widths=useColumnWidths({defaults:[40,228,112,104,120,160,140,164,228],storageKey:'gpt_console_table_widths_outlook',totalStorageKey:'gpt_console_table_total_outlook',min:28,max:20000});
 const checked=computed(()=>state.items.filter(row=>state.selected.has(keyOf(row))).length);
-const chips=computed(()=>Object.entries(state.filters).filter(([key,value])=>value&&(key!=='source'||value!=='all')).map(([key,value])=>({key,label:`${({q:'邮箱',source:'类型',status:'状态',used_date:'最近使用日期',usage:'使用情况'} as Record<string,string>)[key]}：${key==='source'?sourceLabels[value]||value:key==='status'?statusLabels[value]||value:key==='usage'?({bound:'已绑定',used_unbound:'未绑定'} as Record<string,string>)[value]||value:value}`,removeLabel:`移除${key}筛选`})));
+const chips=computed(()=>Object.entries(state.filters).filter(([key,value])=>value&&(key!=='source'||value!=='all')).map(([key,value])=>({key,label:`${({q:'邮箱',source:'类型',status:'状态',used_date:'最近使用日期',usage:'使用情况'} as Record<string,string>)[key]}：${key==='source'?sourceLabels[value]||value:key==='status'?statusLabels[value]||value:key==='usage'?usageLabels[value]||value:value}`,removeLabel:`移除${key}筛选`})));
 const sources=computed(()=>Object.entries(sourceLabels).filter(([key])=>key!=='all').map(([value,label])=>({value,label,count:state.facets.source?state.facets.source.find(row=>row.value===value)?.count??0:undefined})));
 const statuses=computed(()=>[...new Set([...Object.keys(statusLabels),...(state.facets.status||[]).map(row=>row.value),state.filters.status])].filter(Boolean).map(value=>({value,label:statusLabels[value]||value,count:state.facets.status?state.facets.status.find(row=>row.value===value)?.count??0:undefined})));
-const usageOptions=[{value:'bound',label:'已绑定'},{value:'used_unbound',label:'未绑定'}];
+const usageOptions=[
+ {value:'bound',label:usageLabels.bound},
+ {value:'replaced',label:usageLabels.replaced},
+ {value:'used_unbound',label:usageLabels.used_unbound},
+ {value:'account_deleted',label:usageLabels.account_deleted},
+ {value:'registered_unbound',label:usageLabels.registered_unbound},
+];
 const parent=(row:EmailRow)=>state.parents.find(item=>item.source===row.source&&String(item.parent_id)===String(row.id)&&Number(item.child_count)>0);
 const note=(row:EmailRow)=>row.service_sync_error||row.note||row.disabled_reason||'';
 type ValueTone='success'|'active'|'warning'|'danger'|'neutral';
@@ -41,6 +48,7 @@ const moreActions={available:'恢复可用',disabled:'停用',failed:'标失败'
 function statusTone(value?:string):ValueTone{return ({available:'success',used:'active',pending_sync:'warning',replaced:'warning',failed:'danger'} as Record<string,ValueTone>)[value||'']||'neutral';}
 function usageTone(value?:string):ValueTone{return ({available:'success',used_unbound:'active',bound:'active',pending_sync:'warning',replaced:'warning',failed:'danger'} as Record<string,ValueTone>)[value||'']||'neutral';}
 function credentialTone(row:EmailRow):ValueTone{const text=credentials(row).text;return text.includes('缺少')?'danger':text.includes('已配置')?'success':'neutral';}
+function usageAccount(row:EmailRow){return row.registered_account_id==null||!['bound','replaced'].includes(row.usage_state||'')?'':row.usage_state==='replaced'?`旧址关联 · 账号 #${row.registered_account_id}`:`账号 #${row.registered_account_id}`;}
 function sourceColor(source:string){return ({outlook:'#377dff',generic_api:'#7c5cf0',cloudflare_domain:'#e08a1e',icloud_hide:'#0e9aa7',email_butler:'#1f9d75'} as Record<string,string>)[source]||'#98a2b3';}
 function actionsFor(row:EmailRow){return Object.entries(moreActions).filter(([status])=>status!==row.status);}
 function runMore(row:EmailRow,status:string){openAction.value=null;props.owner.rowAction(row,status);}
@@ -63,6 +71,7 @@ function activityDetail(row:EmailRow){return`${row.used_at?'最近使用':row.la
     <button class="ui-button" :disabled="state.loading" @click="owner.refresh()">刷新</button>
    </template>
   </ListToolbar>
+  <EmailReceipt :receipt="state.receipt"/>
   <div v-if="state.error" class="ui-list-feedback is-error" role="alert">{{ state.error }} <button class="ui-link" @click="owner.refresh()">重试</button></div>
   <div v-if="state.summaryError" class="ui-list-feedback is-error" role="alert">{{ state.summaryError }} <button class="ui-link" @click="owner.refreshDerivationSummary()">重试</button></div>
   <div ref="tableViewport" class="ui-table-scroll em-table-wrap" role="region" tabindex="0" aria-label="邮箱列表，可滚动" @scroll="openAction=null"><table class="ui-table ui-table--sticky-end em-table" :style="{'--ui-table-width':`${widths.total.value}px`}">
@@ -79,7 +88,7 @@ function activityDetail(row:EmailRow){return`${row.used_at?'最近使用':row.la
     <td><button v-if="parent(row)" class="em-cell-button" :aria-label="`查看 ${row.email} 的历史子地址`" :title="[row.email,row.remote_label,`历史子地址 ${parent(row)?.child_count} 个`].filter(Boolean).join(' · ')" @click="emit('parent',row)"><ListCell :text="row.email" :secondary="`查看历史 · ${parent(row)?.child_count} 个`"/></button><ListCell v-else :text="row.email" :secondary="row.remote_label||undefined"/></td>
     <td><ListCell :text="sourceLabels[row.source]||row.source"><span class="em-source"><i :style="{background:sourceColor(row.source)}" aria-hidden="true"></i>{{ sourceLabels[row.source]||row.source }}</span></ListCell></td>
     <td><ListCell :text="statusLabels[row.status||'']||row.status||'状态记录缺失'"><span class="em-tone" :class="`is-${statusTone(row.status)}`"><i aria-hidden="true"></i>{{ statusLabels[row.status||'']||row.status||'状态记录缺失' }}</span></ListCell></td>
-    <td><ListCell :text="usageLabels[row.usage_state||row.status||'']||row.usage_state||row.status||'状态记录缺失'" :secondary="row.usage_state==='bound'&&row.registered_account_id?`账号 #${row.registered_account_id}`:undefined"><span class="em-tone" :class="`is-${usageTone(row.usage_state||row.status)}`"><i aria-hidden="true"></i>{{ usageLabels[row.usage_state||row.status||'']||row.usage_state||row.status||'状态记录缺失' }}</span></ListCell></td>
+    <td><ListResult v-if="row.usage_detail" :data-email-usage-detail="row.usage_state" :label="usageLabels[row.usage_state||row.status||'']||row.usage_state||row.status||'状态记录缺失'" :secondary="usageAccount(row)" :title="row.usage_detail" :tone="usageTone(row.usage_state||row.status)"><template #details>{{ row.usage_detail }}</template></ListResult><ListCell v-else :text="usageLabels[row.usage_state||row.status||'']||row.usage_state||row.status||'状态记录缺失'" :secondary="usageAccount(row)"><span class="em-tone" :class="`is-${usageTone(row.usage_state||row.status)}`"><i aria-hidden="true"></i>{{ usageLabels[row.usage_state||row.status||'']||row.usage_state||row.status||'状态记录缺失' }}</span></ListCell></td>
     <td><ListResult :label="credentials(row).text" :title="credentials(row).detail" :tone="credentialTone(row)"><template #details>{{ credentials(row).detail }}</template></ListResult></td>
     <td><ListResult v-bind="{label:dateTimeLines(activity(row)).text,secondary:dateTimeLines(activity(row)).secondary}" :title="activityDetail(row)"><template #details>{{ activityDetail(row) }}</template></ListResult></td>
     <td><ListResult v-if="note(row)" data-email-note :label="reasonSummary(row)" :title="note(row)" :tone="row.service_sync_error?'danger':'neutral'"><template #details>{{ note(row) }}</template></ListResult><ListCell v-else text="—"/></td>
