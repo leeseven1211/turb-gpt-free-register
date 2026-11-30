@@ -112,6 +112,107 @@ describe('阶段与依赖展示', () => {
     expect(wrapper.get('.tc-flow-relations').text()).toContain('短信验证');
     wrapper.unmount();
   });
+  it('team_join 父任务用子任务执行列表替换阶段卡片，并保留大整数引用', async () => {
+    const wrapper = mount(TaskProgress, { props: {
+      taskType: 'team_join', filter: null, active: true, context: '1:10',
+      progress: {
+        task_id: 1, run_id: 10, revision: '1', outcome: { status: 'running', child_tasks: [
+          { task_id: '9007199254740993', run_id: '9223372036854775807', task_type: 'team_invite', status: 'success', current_stage: 'invite', current_stage_label: '发送邀请', duration_ms: 1200 },
+          { task_id: '9007199254740995', run_id: '9223372036854775809', task_type: 'team_accept', status: 'failed', current_stage: 'persist', current_stage_label: '保存认证上下文', duration_ms: 2300, error_message: '成员认证失败' },
+        ] }, main_steps: Array.from({ length: 7 }, (_, index) => step({ id: `team-${index}` })),
+      },
+    } });
+    expect(wrapper.find('.tc-progress-track').exists()).toBe(false);
+    expect(wrapper.find('.tc-flow-relations').exists()).toBe(false);
+    const rows = wrapper.findAll('.tc-team-child-task');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.text()).toContain('发送邀请');
+    expect(rows[0]!.text()).toContain('9007199254740993');
+    expect(rows[0]!.text()).toContain('已完成');
+    expect(rows[0]!.text()).toContain('发送邀请');
+    expect(rows[0]!.text()).toContain('1.2 秒');
+    expect(rows[1]!.text()).toContain('成员认证、接受邀请与保存');
+    expect(rows[1]!.text()).toContain('失败');
+    expect(rows[1]!.text()).toContain('成员认证失败');
+    await rows[0]!.get('button').trigger('click');
+    expect(wrapper.emitted('child')).toEqual([['9007199254740993', '9223372036854775807']]);
+    wrapper.unmount();
+  });
+  it('team_join 等待态按父状态说明等待原因，不把不可用记录当作可跳转状态', async () => {
+    const wrapper = mount(TaskProgress, { props: {
+      taskType: 'team_join', filter: null, active: true, context: '1:10',
+      progress: {
+        task_id: 1, run_id: 10, revision: '1', outcome: { status: 'queued', child_tasks: [
+          { task_id: '9007199254740993', run_id: '9223372036854775807', task_type: 'team_invite', status: 'queued' },
+          { task_id: '9007199254740995', run_id: '9223372036854775809', task_type: 'team_accept', status: 'running', available: false },
+        ] }, main_steps: [step()],
+      },
+    } });
+    expect(wrapper.get('.tc-team-child-tasks__heading strong').text()).toBe('等待发送邀请');
+    expect(wrapper.get('.tc-team-child-tasks__heading small').text()).toContain('整体状态：排队中');
+    const unavailable = wrapper.findAll('.tc-team-child-task')[1]!;
+    expect(unavailable.get('.tc-team-child-task__status').text()).toBe('记录不可用');
+    expect(unavailable.text()).toContain('子任务记录不可用');
+    expect(unavailable.get('button').attributes('disabled')).toBeDefined();
+    await unavailable.get('button').trigger('click');
+    expect(wrapper.emitted('child')).toBeUndefined();
+    await wrapper.setProps({ progress: {
+      task_id: 1, run_id: 10, revision: '2', outcome: { status: 'running', child_tasks: [
+        { task_id: '9007199254740995', run_id: '9223372036855809', task_type: 'team_accept', status: 'queued' },
+      ] }, main_steps: [step()],
+    } });
+    expect(wrapper.get('.tc-team-child-tasks__heading strong').text()).toBe('等待成员核验');
+    wrapper.unmount();
+  });
+  it('team_join 没有子任务引用时只按父任务结果呈现，不编造子任务', () => {
+    const waiting = mount(TaskProgress, { props: {
+      taskType: 'team_join', filter: null, active: true, context: '1:10',
+      progress: { task_id: 1, run_id: 10, revision: '1', outcome: { status: 'running' }, main_steps: [step()] },
+    } });
+    expect(waiting.text()).toContain('等待子任务创建');
+    expect(waiting.findAll('.tc-team-child-task')).toHaveLength(0);
+    waiting.unmount();
+    const success = mount(TaskProgress, { props: {
+      taskType: 'team_join', filter: null, active: true, context: '1:10',
+      progress: { task_id: 1, run_id: 10, revision: '1', outcome: { status: 'success' }, main_steps: [step()] },
+    } });
+    expect(success.text()).toContain('本次无独立子任务');
+    expect(success.findAll('.tc-team-child-task')).toHaveLength(0);
+    success.unmount();
+  });
+  it('team_join 父任务终态优先于子任务状态，不以子任务运行或失败覆盖父结果', () => {
+    const wrapper = mount(TaskProgress, { props: {
+      taskType: 'team_join', filter: null, active: true, context: '1:10',
+      progress: {
+        task_id: 1, run_id: 10, revision: '1', outcome: { status: 'success', child_tasks: [
+          { task_id: '9007199254740993', run_id: '9223372036854775807', task_type: 'team_invite', status: 'failed', error_message: '邀请失败' },
+        ] }, main_steps: [step()],
+      },
+    } });
+    expect(wrapper.get('.tc-team-child-tasks__heading strong').text()).toBe('已完成');
+    expect(wrapper.get('.tc-team-child-task__status').text()).toBe('失败');
+    expect(wrapper.text()).toContain('邀请失败');
+    wrapper.unmount();
+  });
+  it('team_join 缺少任务编号时保留子任务占位并禁止仅凭运行编号跳转', async () => {
+    const wrapper = mount(TaskProgress, { props: {
+      taskType: 'team_join', filter: null, active: true, context: '1:10',
+      progress: {
+        task_id: 1, run_id: 10, revision: '1', outcome: { status: 'running', child_tasks: [
+          { task_id: null as unknown as string, run_id: '9223372036854775807', task_type: 'team_invite', status: 'running' },
+        ] }, main_steps: [step()],
+      },
+    } });
+    const row = wrapper.get('.tc-team-child-task');
+    expect(row.text()).toContain('发送邀请');
+    expect(row.text()).toContain('任务编号缺失');
+    expect(row.text()).toContain('运行 #9223372036854775807');
+    expect(row.get('.tc-team-child-task__status').text()).toBe('记录不可用');
+    expect(row.get('button').attributes('disabled')).toBeDefined();
+    await row.get('button').trigger('click');
+    expect(wrapper.emitted('child')).toBeUndefined();
+    wrapper.unmount();
+  });
   it('当前阶段刚完成时衔接提示下一阶段，并按来源区分右上角副标题', async () => {
     const wrapper = mount(TaskProgress, { props: {
       filter: null, active: true, context: '1:10',

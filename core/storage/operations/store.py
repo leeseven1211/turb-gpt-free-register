@@ -949,7 +949,7 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
     """Build progress from the complete selected Run, independent of event pages."""
     with _task_read_connection() as conn, conn.cursor() as cur:
         cur.execute(
-            f"SELECT id, task_type FROM {_common._table('operation_tasks')} WHERE id=%s",
+            f"SELECT id, task_type, team_id FROM {_common._table('operation_tasks')} WHERE id=%s",
             (int(task_id),),
         )
         task = cur.fetchone()
@@ -976,20 +976,33 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
         )
         events = [_common._normalize_compatibility_event(_common._read_event(dict(row))) for row in cur.fetchall()]
         events.sort(key=_common._event_time_sort_key)
-    run = _common._normalize_compatibility_run(_common._row(dict(run_row)) or {})
-    internal_status = run.get("status")
-    if public_status:
-        run["status"] = public_result_status(internal_status, run.get("result_summary"))
-    result = build_progress_snapshot(
-        int(task["id"]),
-        int(run["id"]),
-        str(task["task_type"] or ""),
-        run,
-        events,
-    )
-    if public_status and internal_status != run.get("status"):
-        result["outcome"]["internal_status"] = internal_status
-    return result
+        run = _common._normalize_compatibility_run(_common._row(dict(run_row)) or {})
+        internal_status = run.get("status")
+        if public_status:
+            run["status"] = public_result_status(internal_status, run.get("result_summary"))
+        result = build_progress_snapshot(
+            int(task["id"]),
+            int(run["id"]),
+            str(task["task_type"] or ""),
+            run,
+            events,
+        )
+        if public_status and internal_status != run.get("status"):
+            result["outcome"]["internal_status"] = internal_status
+        if str(task["task_type"] or "") == "team_join":
+            from core.storage.operations.team_progress import (
+                attach_child_tasks,
+                read_team_join_child_tasks,
+            )
+
+            child_tasks = read_team_join_child_tasks(
+                cur,
+                parent_task={**task, "team_id": task.get("team_id")},
+                parent_run=run,
+                public_status=public_status,
+            )
+            attach_child_tasks(result, child_tasks)
+        return result
 
 
 def _progress_cache_key(run: dict, last_event_id: int) -> tuple:

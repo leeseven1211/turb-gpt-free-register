@@ -480,11 +480,20 @@ export interface components {
             message?: string | null;
             label?: string | null;
             child_tasks?: ({
-                task_id: number | string;
+                /** @description 缺失的子任务引用保留为空，页面展示记录不可用，不能改指其他任务。 */
+                task_id: number | string | null;
                 run_id?: number | string | null;
                 task_type?: string | null;
                 status?: string | null;
                 error_message?: string | null;
+                /** @description 所选父 Run 关联的子 Run 是否仍可读取；不可用记录只展示引用，不跳转到其他 Run。 */
+                available?: boolean;
+                current_stage?: string | null;
+                current_stage_label?: string | null;
+                duration_ms?: number | null;
+                started_at?: string | null;
+                completed_at?: string | null;
+                error_info?: components["schemas"]["ErrorInfo"] | null;
             } & {
                 [key: string]: unknown;
             })[];
