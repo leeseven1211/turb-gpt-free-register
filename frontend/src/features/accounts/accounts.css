@@ -10,10 +10,7 @@
 .ac-toolbar{position:relative;z-index:3;display:flex;align-items:center;justify-content:flex-start;gap:8px 10px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--ui-color-border);background:var(--ui-color-surface,#fff);flex:0 0 auto}
 .ac-toolbar-main{display:flex;align-items:center;gap:8px;min-width:0;order:3;flex:1 0 100%}
 .ac-toolbar-utilities{display:contents}
-.ac-toolbar form.ac-search{order:-2;flex:0 1 280px;min-width:190px;max-width:320px}
-.ac-toolbar .ac-mobile-filters,.ac-toolbar [aria-label="筛选邮箱状态"]{order:-1}
-.ac-toolbar #btnResetAccountFiltersV2,.ac-toolbar #btnResetAccountsColumnsV2,.ac-toolbar #btnRefreshAccountsV2{order:1}
-.ac-toolbar #btnResetAccountFiltersV2{margin-inline-start:auto}
+.ac-toolbar-filters{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-inline-start:auto;max-width:100%}
 .ac-toolbar .accounts-command-deck{
   position:static;order:0;flex:0 1 auto;min-width:0;max-width:100%;
   border:0;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;
@@ -219,11 +216,10 @@
   .ac-toolbar{padding:8px}
   .ac-toolbar-main,.ac-toolbar-main:has(.list-filter-summary){flex-basis:100%}
   .ac-toolbar-utilities{display:flex;flex-wrap:wrap;align-items:center;gap:6px;order:-1;width:100%}
-  .ac-toolbar #btnResetAccountFiltersV2{margin-inline-start:0}
   .ac-toolbar #accountsMoreActionsV2 .toolbar-overflow-menu{
     inset-inline:8px;width:auto;
   }
-  .ac-mobile-filters{display:block}.ac-toolbar form.ac-search,.ac-search{flex:1 1 180px;min-width:180px;max-width:none}.ac-search input{width:100%;max-width:none}
+  .ac-mobile-filters{display:block}.ac-search{flex:1 1 180px;min-width:0;max-width:none}.ac-search input{min-width:0}
   .ac-table{display:block;width:100%!important}.ac-table colgroup,.ac-table thead{display:none}.ac-table tbody{display:block}
   .ac-table.accounts-table-v2 tbody tr{display:grid;grid-template-columns:32px minmax(0,1fr) 64px;grid-template-rows:auto;align-items:center;gap:0;height:auto;min-height:64px;margin:0;padding:0;border:0;border-bottom:1px solid var(--ui-color-border);border-radius:0;box-shadow:none}
   .ac-table.accounts-table-v2 tbody td{display:none;height:auto;min-width:0;width:auto;margin:0;border:0;position:static;inset:auto;order:initial;background:transparent}.ac-table.accounts-table-v2 tbody .col-check,.ac-table.accounts-table-v2 tbody .col-email,.ac-table.accounts-table-v2 tbody .col-actions{display:block;padding:8px 6px;grid-row:1}
