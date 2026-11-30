@@ -15,7 +15,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import pyotp
+import psycopg
 from flask import Response, jsonify, make_response, redirect, render_template, request, url_for
+from psycopg_pool import PoolTimeout
 
 from core.accounts.inspection import service as account_inspection_service
 from core.accounts import registration_retry as account_registration_retry
@@ -24,6 +26,8 @@ from core.storage import admin_repository
 from core.storage.accounts import bulk_mutations as account_bulk_mutations
 from core.storage.accounts import bulk_reads as account_bulk_reads
 from core.storage.accounts import device_snapshots
+from core.storage.accounts import manual_import
+from core.storage.runtime_config import RuntimeConfigStoreError
 from core.accounts import bulk_submission as account_bulk_submission
 from core.storage.task_query_context import task_query
 from core.codex import operation_service as codex_operation_service, retry_service as codex_retry_service, token_refresh_service as codex_token_refresh_service
@@ -245,12 +249,33 @@ def create_accounts_blueprint(context: WebUIContext):
         return str(getattr(sub2api_cfg, "SUB2API_API_URL", "") or "").strip()
     def _account_secret_value_for_api(acc_id: int, acc: dict, field: str) -> str:
         """读取账号敏感字段；完整 ChatGPT session 只在复制时按需读取。"""
+        if field == "manual_import_line":
+            materials = manual_import.read_import_materials(acc_id)
+            if not materials:
+                return ""
+            fields = [materials[key] for key in ("email", "password", "totp_secret")]
+            if materials.get("code_url"):
+                fields.append(materials["code_url"])
+            return "----".join(fields)
         if field == "chatgpt_session":
             session = db.get_account_chatgpt_session(acc_id)
             if session is None:
                 return ""
             return json.dumps(session, ensure_ascii=False, indent=2)
         return _account_secret_value(acc, field)
+
+    @bp.post("/api/accounts/import")
+    def api_accounts_import():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not isinstance(data.get("text"), str) or not data["text"].strip():
+            return jsonify(ok=False, error="请填写要导入的账号，每行一个。"), 400
+        try:
+            receipt = manual_import.import_accounts(data["text"])
+        except RuntimeConfigStoreError as exc:
+            return jsonify(ok=False, code=exc.code, error="无法加密导入资料，请检查运行配置密钥后重试。"), 503
+        except (psycopg.Error, PoolTimeout):
+            return jsonify(ok=False, code="account_import_database_error", error="数据库未能确认导入结果，可重新提交，已有账号会跳过。"), 503
+        return jsonify(ok=True, **receipt)
 
     @bp.get("/api/accounts")
     @task_query()
@@ -692,9 +717,18 @@ def create_accounts_blueprint(context: WebUIContext):
             return jsonify({"ok": False, "error": "账号不存在"}), 404
         try:
             value = _account_secret_value_for_api(acc_id, acc, field)
+        except RuntimeConfigStoreError as exc:
+            message = (
+                "导入资料无法解密，请检查运行配置密钥。"
+                if exc.code in {"decryption_failed", "encryption_key_missing", "encryption_key_invalid"}
+                else "保存的导入资料无法读取，请检查该账号的导入记录。"
+            )
+            return jsonify(ok=False, code=exc.code, error=message), 503
         except ValueError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
-        return jsonify({"ok": True, "id": acc_id, "field": field, "value": value})
+        response = jsonify({"ok": True, "id": acc_id, "field": field, "value": value})
+        response.cache_control.no_store = True
+        return response
 
     @bp.get("/api/accounts/<int:acc_id>/totp-code")
     def api_account_totp_code(acc_id: int):

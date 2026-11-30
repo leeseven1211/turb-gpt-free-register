@@ -1166,6 +1166,42 @@ class AccountTaskApiTests(PostgresTestCase):
         self.assertTrue(all(row["task_type"] == "token_refresh" and row["trigger"] == "token_refresh_manual"
                             and row["data"]["force_refresh"] for row in runs))
 
+    def test_token_refresh_bulk_http_exposes_manual_import_missing_at_without_task_or_500(self):
+        account_id, = self.seed(record_store.ACCOUNTS, [{
+            "email": "manual-import-http@example.test",
+            "access_token": "",
+            "email_source": "manual_import",
+        }])
+        client = create_app(auth_code="test-auth").test_client()
+        client.environ_base["HTTP_X_AUTH_CODE"] = "test-auth"
+        with (
+            patch("core.runtime.capabilities.require_feature", return_value=(True, "")),
+            patch.object(live_check_service, "deployment_unavailable", return_value=None),
+            patch.object(live_check_service, "_captured_proxy_source", return_value="pool"),
+            patch("core.operations.task_gateway.notify_dispatch") as notify,
+        ):
+            response = client.post(
+                "/api/accounts/refresh-token-bulk",
+                json={"account_ids": [account_id]},
+            )
+
+        self.assertEqual(202, response.status_code)
+        payload = response.get_json()
+        self.assertTrue(payload["ok"])
+        self.assertEqual(0, payload["started_count"])
+        self.assertEqual(1, payload["failed_count"])
+        self.assertEqual(0, payload["skipped_count"])
+        self.assertEqual("imported_account_missing_access_token", payload["failed"][0]["error_code"])
+        self.assertEqual("此账号尚无访问令牌（AT），当前无法在 Turb 刷新。", payload["failed"][0]["error"])
+        notify.assert_not_called()
+        with operation_common._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"SELECT COUNT(*) AS count FROM {operation_common._table('operation_tasks')} "
+                "WHERE account_id=%s",
+                (account_id,),
+            )
+            self.assertEqual(0, cur.fetchone()["count"])
+
     def test_bulk_account_preflight_preserves_results_and_uses_one_read(self):
         *active_ids, deactivated_id = self.seed(record_store.ACCOUNTS, [
             *[{"email": f"ready-{action}@example.test", "access_token": "synthetic-at"}

@@ -345,6 +345,17 @@ test('创建和更新时间各占一行，缺失更新不伪造，完整时间�
   assert.match(missing, /更新<\/span><time[^>]*>-<\/time>/);
 });
 
+test('手动导入列表时间使用导入时间语义', () => {
+  const html = render('_accountTimesCellV2', {
+    email_source: 'manual_import',
+    created_at: '2026-10-16T09:06:12',
+    updated_at: '2026-10-17T10:11:12',
+    manual_imported_at: '2026-10-18T11:12:13',
+  });
+  assert.match(html, /导入[\s\S]*10-18 11:12/);
+  assert.doesNotMatch(html, /创建<\/span>/);
+});
+
 
 test('任务列表结果不超过十个字符，完整诊断可展开读取并转义，相同失败只显示一次', async () => {
   const TaskTable=taskVue.load('src/features/tasks/TaskTable.vue').default;

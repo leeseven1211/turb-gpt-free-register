@@ -769,6 +769,41 @@ class ProxyRouteInvariantTests(unittest.TestCase):
         acquire_slot.assert_not_called()
         claim.assert_not_called()
 
+    def test_force_refresh_classifies_manual_import_without_existing_access_token(self):
+        from core.accounts.liveness import service as live_check_service
+
+        with (
+            patch.object(
+                live_check_service.db,
+                "get_account",
+                return_value={
+                    "id": 8,
+                    "email": "imported@example.com",
+                    "email_source": "manual_import",
+                    "access_token": "",
+                },
+            ),
+            patch.object(live_check_service.db, "account_is_deactivated", return_value=False),
+            patch.object(live_check_service, "deployment_unavailable", return_value=None),
+            patch.object(live_check_service._QUEUE_SLOTS, "acquire") as acquire_slot,
+            patch.object(live_check_service.db, "claim_account_live_check", return_value=True) as claim,
+            patch.object(live_check_service.account_task_store, "create_task", return_value=999),
+            patch.object(live_check_service._EXECUTOR, "submit"),
+        ):
+            result = live_check_service.enqueue_account_live_check(
+                account_id=8,
+                email="imported@example.com",
+                trigger="token_refresh_manual",
+                force_refresh=True,
+            )
+
+        self.assertFalse(result["accepted"])
+        self.assertEqual(result["error_code"], "imported_account_missing_access_token")
+        self.assertEqual(result["error"], "此账号尚无访问令牌（AT），当前无法在 Turb 刷新。")
+        self.assertNotIn("not_registered", result)
+        acquire_slot.assert_not_called()
+        claim.assert_not_called()
+
     def test_protocol_v2_password_rejection_never_enters_roxy_fallback(self):
         from core.accounts.liveness import service as live_check_service
 

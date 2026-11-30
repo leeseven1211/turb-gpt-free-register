@@ -93,7 +93,7 @@ defineExpose({resetColumns,closeMenu});
           <div class="acc-v2-sub account-cell-line account-cell-line--sub account-email-meta"><span v-if="!entry.row.team_memberships?.length" class="account-email-name">{{ entry.row.user_name||'-' }}</span><span v-html="presentation.emailInvalidBadge(entry.row)"></span><span v-if="entry.row.team_memberships?.length" class="acc-team-membership-badges"><span v-if="entry.row.team_memberships.length > 1" class="acc-team-pill acc-team-pill--conflict" title="该账号在本地同时关联了多个 Team 工作区">归属冲突</span><span v-for="m in entry.row.team_memberships" :key="String(m.team_id)" class="acc-team-pill" :title="teamMembershipTitle(m)">{{ teamMembershipText(m) }}</span></span></div>
           <div class="acc-mobile-meta">{{ entry.mobile }}</div>
         </td>
-        <td class="col-source"><ListCell :text="entry.row.email_source||'-'"/></td>
+        <td class="col-source"><ListCell :text="entry.row.email_source === 'manual_import' ? presentation.facetLabel('source', 'manual_import') : entry.row.email_source || '-'"/></td>
         <td class="col-registration-driver"><ListCell :text="presentation.registrationDriverLabel(entry.row.registration_driver)"/></td>
         <td v-for="column in accountColumns.filter(column=>column.cell)" :key="column.key" :class="column.className" :data-label="column.label"><div class="ac-legacy-cell" v-html="entry.cells[column.cell!]"></div></td>
         <td class="col-actions"><div class="account-cell-lines acc-v2-actions"><button type="button" class="acc-v2-detail" :disabled="stale" :data-account-detail-id="entry.id">详情</button>

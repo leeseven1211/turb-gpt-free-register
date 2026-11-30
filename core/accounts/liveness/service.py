@@ -83,6 +83,23 @@ def _snapshot_value(snapshot, key: str, default=None):
     return default
 
 
+def _missing_access_token_error(account: dict, *, submission_failed: bool = False) -> dict:
+    """构造缺少刷新 AT 时的本地分类回执，不触发注册或远程认证。"""
+    imported = str(account.get("email_source") or "").strip().lower() == "manual_import"
+    if imported:
+        reason = "此账号尚无访问令牌（AT），当前无法在 Turb 刷新。"
+        result = {"error_code": "imported_account_missing_access_token", "error": reason}
+    else:
+        result = {
+            "not_registered": True,
+            "error": "账号没有现有 access_token，拒绝刷新 AT；请先完成账号注册或执行注册续跑",
+        }
+    if submission_failed:
+        result.pop("not_registered", None)
+        result.update(reason=result["error"], submission_failed=True)
+    return result
+
+
 def _resolve_at_refresh_country(*, account_id: int, email: str, config_snapshot: dict | None) -> str:
     """独立 AT 操作在登录前固定本轮国家；旧快照缺字段时沿用注册国家。"""
     from config import account as account_config
@@ -2598,10 +2615,7 @@ def run_account_live_check_inline(
             "error": "账号已标记为封号，停止查活/刷新 AT",
         }
     if force_refresh and not allow_missing_token and not str(account.get("access_token") or "").strip():
-        return {
-            "accepted": False, "busy": False, "not_registered": True,
-            "error": "账号没有现有 access_token，拒绝刷新 AT；请先完成账号注册或执行注册续跑",
-        }
+        return {"accepted": False, "busy": False, **_missing_access_token_error(account)}
 
     if force_refresh and account.get("email_invalid") is True and effective_refresh_driver not in {"browser_roxy", "protocol_v3"}:
         effective_refresh_driver = "protocol_v2"
@@ -2731,10 +2745,7 @@ def enqueue_account_live_check(
                 "error": "该账号仍有注册任务正在执行，请等待结束后补全账号",
             }
     if force_refresh and not allow_missing_token and not str(account.get("access_token") or "").strip():
-        return {
-            "accepted": False, "busy": False, "not_registered": True,
-            "error": "账号没有现有 access_token，拒绝刷新 AT；请先完成账号注册或执行注册续跑",
-        }
+        return {"accepted": False, "busy": False, **_missing_access_token_error(account)}
 
     if force_refresh and account.get("email_invalid") is True and effective_refresh_driver not in {"browser_roxy", "protocol_v3"}:
         effective_refresh_driver = "protocol_v2"

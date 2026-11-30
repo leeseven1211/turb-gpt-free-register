@@ -1034,11 +1034,15 @@ function _tokenCellV2(r) {
 }
 function _passwordCellV2(r) {
   const remote = _accountPasswordAuthDisplay(r);
+  const manualImport = String(r.email_source || '').trim().toLowerCase() === 'manual_import';
   const local = r.has_account_password
-    ? `<button type="button" class="acc-v2-token-copy" data-account-copy-secret="account_password" data-account-id="${esc(r.id)}" title="本地已保存；点击复制账号密码。本地保存不代表远端已接受。">复制</button>`
+    ? `<button type="button" class="acc-v2-token-copy" data-account-copy-secret="account_password" data-account-id="${esc(r.id)}" title="${esc(manualImport ? '手动导入资料已保存；点击复制账号密码。本地材料不代表远端已验证。' : '本地已保存；点击复制账号密码。本地保存不代表远端已接受。')}">复制</button>`
+    : manualImport
+      ? '<span class="acc-v2-muted">已导入密码</span>'
     : '<span class="acc-v2-muted">本地未保存</span>';
   const title = `最近远端密码结果：${remote.label}；最近一次有记录的认证结果，不代表当前密码或登录态仍有效。`;
-  return `<div class="account-cell-lines"><div class="account-cell-line">${local}</div><div class="account-cell-line account-cell-line--sub"><span title="${esc(title)}">${esc(remote.cellLabel)}</span></div></div>`;
+  const localLabel = manualImport && r.has_account_password ? '已导入密码' : '';
+  return `<div class="account-cell-lines"><div class="account-cell-line">${local}</div>${localLabel ? `<div class="account-cell-line account-cell-line--sub">${localLabel}</div>` : ''}<div class="account-cell-line account-cell-line--sub"><span title="${esc(title)}">${esc(remote.cellLabel)}</span></div></div>`;
 }
 function _accountPasswordAuthDisplay(r) {
   const states = {
@@ -1053,12 +1057,15 @@ function _accountPasswordAuthDisplay(r) {
     ? states[status] : {label: '未验证', cellLabel: '未验证', tone: 'neutral'};
 }
 function _totpCellV2(r) {
+  const manualImport = String(r.email_source || '').trim().toLowerCase() === 'manual_import';
   const button = r.totp_enabled
     ? `<button type="button" data-account-totp-copy="${esc(r.id)}" title="获取并复制当前 6 位 TOTP 验证码">复制</button>`
+    : manualImport
+      ? '<span class="acc-v2-muted">已导入 2FA</span>'
     : `<button type="button" data-account-action="twofa" data-account-id="${esc(r.id)}"${accountIsDeactivated(r) ? ' disabled title="账号已停用，无法补充 2FA"' : ' title="为该账号补充 Authenticator 2FA"'}>补充</button>`;
   return `
     <div class="account-cell-lines status-action-cell" data-account-totp-cell="${esc(r.id)}">
-      <div class="account-cell-line">${button}</div>
+      <div class="account-cell-line">${button}</div>${manualImport && r.totp_enabled ? '<div class="account-cell-line account-cell-line--sub">已导入 2FA</div>' : ''}
     </div>
   `;
 }
@@ -1070,6 +1077,10 @@ function _accountTimesCellV2(r) {
     return match ? [match[1], match[2]].filter(Boolean).join(' ') : text;
   };
   const line = (label, value) => `<div class="account-cell-line"><span class="account-time-label">${label}</span><time datetime="${esc(value || '')}">${esc(shortTime(value))}</time></div>`;
+  if (String(r.email_source || '').trim().toLowerCase() === 'manual_import') {
+    const importedAt = r.manual_imported_at || r.created_at;
+    return `<div class="account-cell-lines account-times-cell" title="${esc(`导入 ${full(importedAt)}；更新 ${full(r.updated_at)}`)}">${line('导入', importedAt)}${line('更新', r.updated_at)}</div>`;
+  }
   return `<div class="account-cell-lines account-times-cell" title="${esc(`创建 ${full(r.created_at)}；更新 ${full(r.updated_at)}`)}">${line('创建', r.created_at)}${line('更新', r.updated_at)}</div>`;
 }
 function _deactivationMailCell(r) {
@@ -1279,6 +1290,7 @@ function _accountDetailMarkup(r) {
   const tokenTone = tokenDisplay.key === 'normal' ? 'success' : 'danger';
   const liveState = r.live_check_status === 'live' ? '上次查活通过' : (r.live_check_status === 'failed' ? `查活失败${liveHttpLabel}` : (r.live_check_status === 'running' ? '查活中' : '未查活'));
   const liveTone = r.live_check_status === 'live' ? 'success' : (r.live_check_status === 'failed' ? 'danger' : (r.live_check_status === 'running' ? 'warning' : 'neutral'));
+  const manualImport = String(r.email_source || '').trim().toLowerCase() === 'manual_import';
   const plan = (r.current_plan_type || r.plan_type || '未查询').toString();
   const promotionDisplay = _accountPromotionDisplay(r);
   const countryDisplays = _accountCountryPromotionDisplays(r);
@@ -1300,7 +1312,7 @@ function _accountDetailMarkup(r) {
       ${_accountDetailState('姓名', r.user_name || '未设置')}
       ${_accountDetailState('注册出口国家', r.registration_proxy_region || '未记录', r.registration_proxy_region ? 'info' : 'neutral')}
       ${_accountDetailState('注册代理', r.registration_proxy_provider || '未记录')}
-      ${_accountDetailState('注册时间', _fmtPlanTime(r.created_at) || '-')}
+      ${_accountDetailState(manualImport ? '导入时间' : '注册时间', _fmtPlanTime(manualImport ? (r.manual_imported_at || r.created_at) : r.created_at) || '-')}
     </div>
     ${note ? `<div class="account-detail-note"><span>备注</span><p>${esc(note)}</p></div>` : ''}
   </div>
@@ -1312,14 +1324,18 @@ function _accountDetailMarkup(r) {
       ${_accountDetailState('在线状态', liveState, liveTone, liveDetail)}
       ${accountIsDeactivated(r) ? _accountDetailState('账号状态', '已废号', 'danger', r.account_status_reason) : ''}
       ${_accountDetailState('邮箱状态', r.email_invalid === true ? '邮箱失效' : '未标记失效', r.email_invalid === true ? 'danger' : 'neutral', r.email_invalid === true ? [r.email_invalid_reason, r.email_invalid_at ? `标记于 ${_fmtPlanTime(r.email_invalid_at)}` : ''].filter(Boolean).join('；') : '未标记不代表已验证邮箱可用')}
-      ${_accountDetailState('账号密码（本地）', r.has_account_password ? '本地已保存' : '本地未保存', r.has_account_password ? 'info' : 'neutral')}
+      ${_accountDetailState('账号密码（本地）', manualImport ? '已导入密码' : (r.has_account_password ? '本地已保存' : '本地未保存'), manualImport || r.has_account_password ? 'info' : 'neutral')}
       ${_accountDetailState('最近远端密码结果', passwordAuth.label, passwordAuth.tone)}
-      ${_accountDetailState('Authenticator 2FA', r.totp_enabled ? '已启用' : '未启用', r.totp_enabled ? 'success' : 'neutral')}
+      ${_accountDetailState('Authenticator 2FA', manualImport ? '已导入 2FA' : (r.totp_enabled ? '已启用' : '未启用'), manualImport ? 'info' : (r.totp_enabled ? 'success' : 'neutral'))}
       ${_accountDetailState('封号邮件', risk, riskTone)}
       ${_accountDetailState('最近认证方式', _accountDetailAuthMethod(r.last_auth_method))}
       ${_accountDetailState('认证回退', authFallback, authFallbackTone)}
       ${_accountDetailState('归档状态', r.archived ? '已归档' : '活跃', r.archived ? 'neutral' : 'success')}
     </div>
+    ${manualImport ? `<div class="account-detail-note"><span>手动导入凭据</span>
+      <button type="button" class="account-detail-copy" data-account-id="${esc(r.id)}" onclick="copyOneAccountSecret(this.dataset.accountId, 'manual_import_line', this)">复制导入资料</button>
+      ${tokenDisplay.key === 'missing' ? '<p>此账号尚无访问令牌（AT），当前无法在 Turb 刷新。</p>' : ''}
+    </div>` : ''}
   </div>
   ${_accountTeamMembershipsMarkup(r)}
   ${_accountDetailFingerprintMarkup(r)}

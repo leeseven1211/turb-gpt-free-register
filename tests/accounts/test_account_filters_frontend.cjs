@@ -126,6 +126,15 @@ test('注册驱动选项与显示名一致，包含未记录，多选回显且�
   assert.equal(view.columnFilterValue(control), 'cloakbrowser,protocol_oss,unknown');
 });
 
+test('手动导入来源在筛选和显示标签中明确标为手动导入', () => {
+  const {view, controls} = harness();
+  const control = select();
+  controls.set('accountSourceFilterV2', control);
+  view.syncFacetSelect('accountSourceFilterV2', [{value: 'manual_import', count: 2}], {group: 'source'});
+  assert.deepEqual(control.options.map(option => option.textContent), ['全部', '手动导入 · 2']);
+  assert.equal(view.facetLabel('source', 'manual_import'), '手动导入');
+});
+
 test('切换注册驱动筛选后先显示加载行，同条件刷新保留当前行', async t => {
   const h=createReadFixture(t,{mounted:true,handlers:{list:async()=>list([row(1,{registration_driver:'protocol_oss_2'})])}});await h.ready;
   const pending=deferred();h.behavior.list=()=>pending.promise;h.owner.updateFilters({registration_driver:['unknown']});await h.settle();

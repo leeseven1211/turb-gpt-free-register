@@ -12,11 +12,16 @@ export type AccountStatusesResponse = components['schemas']['AccountStatusesResp
 export type AccountPlanDetails = components['schemas']['AccountPlanDetails'];
 export type AccountPlanDetailsResponse = components['schemas']['AccountPlanDetailsResponse'];
 export type AccountQueueSettings = components['schemas']['AccountQueueSettings'];
+export type AccountImportReceipt = components['schemas']['AccountImportReceipt'];
+export interface AccountImportApi {
+  importAccounts(text: string): Promise<AccountImportReceipt>;
+}
 export interface AccountsReadApi {
   list(query: AccountQuerySpec, page: number, size: number, signal?: AbortSignal,
     options?: {includeFacets?: boolean}): Promise<AccountsListResponse>;
   statuses(query: AccountQuerySpec, page: number, size: number, signal?: AbortSignal): Promise<AccountStatusesResponse>;
   planDetails(accountId: string, signal?: AbortSignal): Promise<AccountPlanDetailsResponse>;
+  importAccounts?: AccountImportApi['importAccounts'];
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -32,6 +37,17 @@ function pageEnvelope(value: unknown): value is Record<string, unknown> {
 }
 function malformed(): never {
   throw new ApiError('账号查询返回了无效的响应，请刷新后重试。', 200, 'account_response_invalid');
+}
+function importEnvelope(value: unknown): value is AccountImportReceipt {
+  return record(value) && value.ok === true
+    && integer(value.imported_count, 0) && integer(value.duplicate_count, 0)
+    && integer(value.invalid_count, 0) && Array.isArray(value.rows)
+    && value.rows.every(row => record(row) && integer(row.line, 1)
+      && (row.status === 'imported' || row.status === 'duplicate' || row.status === 'invalid')
+      && typeof row.reason === 'string');
+}
+function malformedImport(): never {
+  throw new ApiError('账号导入返回了无效的响应，请重试。', 200, 'account_import_response_invalid');
 }
 
 /** Validate the envelope only; never rewrite optional row projections or unknown enums. */
@@ -61,6 +77,15 @@ export function createAccountsApi(query: AccountQueryAdapter): AccountsReadApi {
         || !Object.hasOwn(payload.item, 'promotion_query_snapshot')
         || !Array.isArray(payload.item.plan_check_country_results)) malformed();
       return payload as AccountPlanDetailsResponse;
+    },
+    async importAccounts(text) {
+      const payload = await request<unknown>('/api/accounts/import', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({text}),
+      });
+      if (!importEnvelope(payload)) malformedImport();
+      return payload as AccountImportReceipt;
     },
   };
 }

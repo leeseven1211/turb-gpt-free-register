@@ -19,8 +19,9 @@ function view() {
     _fmtPlanTime: value => value || '', facetLabel: (_group, value) => value || '',
     _accountPromotionDisplay: () => ({items: []}), _accountCountryPromotionDisplays: () => [],
     _accountPromotionGroups: () => [], _accountDetailFingerprintMarkup: () => '',
+    _accountTeamMembershipsMarkup: () => '',
   });
-  for (const name of ['accountIsDeactivated', 'compactAccountStatus', 'accountCodexDisplay', '_passwordCellV2', '_accountPasswordAuthDisplay', '_accountDetailState', '_accountDetailAuthMethod', '_accountDetailMarkup']) {
+  for (const name of ['accountIsDeactivated', 'compactAccountStatus', 'accountCodexDisplay', '_passwordCellV2', '_accountPasswordAuthDisplay', '_totpCellV2', '_accountDetailState', '_accountDetailAuthMethod', '_accountDetailMarkup']) {
     vm.runInContext(functionSource(name), context);
   }
   return context;
@@ -67,4 +68,34 @@ test('密码列表保留按需复制，提示本地保存且显示最近远端�
   const missing = page._passwordCellV2({id: 11});
   assert.match(missing, /本地未保存/);
   assert.doesNotMatch(missing, /data-account-copy-secret/);
+});
+
+test('手动导入资料显示已导入但不冒领远端密码或2FA验证', () => {
+  const page = view();
+  const password = page._passwordCellV2({
+    id: 12, email_source: 'manual_import', manual_imported_at: '2026-11-30T01:02:03Z',
+    last_password_auth_status: undefined,
+  });
+  assert.match(password, /已导入密码/);
+  assert.doesNotMatch(password, /data-account-copy-secret="account_password"/);
+  assert.match(password, /未验证/);
+  assert.doesNotMatch(password, /登录验证通过|创建已接受/);
+  const totp = page._totpCellV2({id: 12, email_source: 'manual_import', manual_imported_at: '2026-11-30T01:02:03Z'});
+  assert.match(totp, /已导入 2FA/);
+  assert.doesNotMatch(totp, /data-account-totp-copy|data-account-action="twofa"/);
+  const detail = page._accountDetailMarkup({
+    id: 12, email_source: 'manual_import', manual_imported_at: '2026-11-30T01:02:03Z',
+    created_at: '2026-11-30T01:02:03Z',
+  });
+  assert.match(detail, /导入时间/);
+  assert.doesNotMatch(detail, /注册时间/);
+  assert.match(detail, /已导入密码/);
+  assert.match(detail, /已导入 2FA/);
+  assert.doesNotMatch(detail, /data-account-totp-copy/);
+  assert.doesNotMatch(detail, /<strong>已验证<\/strong>/);
+  assert.match(detail, /manual_import_line/);
+  assert.match(detail, /此账号尚无访问令牌（AT），当前无法在 Turb 刷新/);
+  for (const other of [{id: 13}, {id: 14, email_source: 'manual_import', has_access_token: true}]) {
+    assert.doesNotMatch(page._accountDetailMarkup(other), /当前无法在 Turb 刷新/);
+  }
 });

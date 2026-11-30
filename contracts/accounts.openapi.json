@@ -954,6 +954,74 @@
           }
         }
       }
+    },
+    "/api/accounts/import": {
+      "post": {
+        "operationId": "importAccounts",
+        "description": "逐行导入账号，返回导入、重复和格式错误的原始行号。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "每行一条，以 ---- 分隔邮箱、密码、2FA 密钥和可选的邮箱取码链接。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "逐行导入结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountImportReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "缺少导入文本",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "需要登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "导入资料暂时无法保存",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2332,6 +2400,15 @@
               "string",
               "null"
             ]
+          },
+          "manual_import_line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "导入时的原始行号"
+          },
+          "manual_imported_at": {
+            "type": "string",
+            "description": "本地导入时间"
           },
           "note": {
             "type": [
@@ -3814,6 +3891,62 @@
           }
         },
         "description": "按本地 Team 去重的已确认关系，归档独立，历史多 Team 关系保留。"
+      },
+      "AccountImportReceipt": {
+        "type": "object",
+        "required": [
+          "ok",
+          "imported_count",
+          "duplicate_count",
+          "invalid_count",
+          "rows"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "imported_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duplicate_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "invalid_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "line",
+                "status",
+                "reason"
+              ],
+              "properties": {
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "imported",
+                    "duplicate",
+                    "invalid"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

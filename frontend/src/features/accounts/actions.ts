@@ -49,6 +49,7 @@ const bulkCopies: Readonly<Record<string, BulkCopy>> = {
 };
 const secretLabels: Readonly<Record<string, string>> = {
   copy_line: '账号整行已复制', chatgpt_session: 'ChatGPT session 已复制', account_password: '账号密码已复制', totp_secret: 'TOTP 密钥已复制', access_token: 'Token 已复制',
+  manual_import_line: '手动导入资料已复制',
 };
 const downloadErrors: Readonly<Record<string, string>> = {
   downloadSelectedAccountTxt: '生成 TXT 失败: ', downloadSelectedAccountSessions: '下载 Session 失败: ', downloadSelectedCpa: '下载 CPA 失败: ',
