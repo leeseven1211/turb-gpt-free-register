@@ -11,6 +11,7 @@
 .ac-toolbar-main{display:flex;align-items:center;gap:8px;min-width:0;order:3;flex:1 0 100%}
 .ac-toolbar-utilities{display:contents}
 .ac-toolbar-filters{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-inline-start:auto;max-width:100%}
+.ac-toolbar-filters .tc-column-filter-trigger{flex:none;white-space:nowrap}
 .ac-toolbar .accounts-command-deck{
   position:static;order:0;flex:0 1 auto;min-width:0;max-width:100%;
   border:0;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;

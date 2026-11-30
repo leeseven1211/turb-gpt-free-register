@@ -9,7 +9,7 @@ from jinja2 import Environment, FileSystemLoader
 WEBUI = Path(__file__).resolve().parents[2] / 'webui'
 
 
-def _exercise_current_page(width, *, team_promotions=False, check_dialog=False):
+def _exercise_current_page(width, *, team_promotions=False, check_dialog=False, check_toolbar=False):
     playwright = pytest.importorskip('playwright.sync_api')
     template = Environment(loader=FileSystemLoader(WEBUI / 'templates')).get_template('index.html')
     html = template.render(url_for=lambda _, filename, **kwargs: f'/static/{filename}')
@@ -122,6 +122,22 @@ def _exercise_current_page(width, *, team_promotions=False, check_dialog=False):
             items = page.locator('#accounts-list-root tr[data-account-row]')
             playwright.expect(items).to_have_count(3)
             assert '/static/task-center/accounts.js' in assets
+            if check_toolbar:
+                button = page.get_by_role('button', name='筛选邮箱状态', exact=True)
+                label = button.locator('.tc-column-filter-label')
+                assert label.evaluate("""el => {
+                    const range = document.createRange();
+                    range.selectNodeContents(el);
+                    return range.getClientRects().length;
+                }""") == 1, '邮箱状态四个字应在同一行'
+                search_box = page.locator('#accountAdvancedSearchV2').bounding_box()
+                button_box = button.bounding_box()
+                assert search_box['x'] + search_box['width'] <= button_box['x']
+                assert search_box['y'] < button_box['y'] + button_box['height'] / 2 < search_box['y'] + search_box['height']
+                assert button_box['x'] + button_box['width'] <= width
+                button.click()
+                playwright.expect(page.get_by_role('dialog', name='筛选邮箱状态')).to_be_visible()
+                return
             if check_dialog:
                 _check_floating_detail(page, items, playwright.expect, width)
                 assert not unexpected, unexpected
@@ -268,6 +284,11 @@ def _check_floating_detail(page, items, expect, width):
 @pytest.mark.parametrize('width', [1440, 375])
 def test_floating_account_detail_and_email_copy(width):
     _exercise_current_page(width, check_dialog=True)
+
+
+@pytest.mark.parametrize('width', [1440, 1124, 375, 320])
+def test_email_status_button_label_stays_on_one_line(width):
+    _exercise_current_page(width, check_toolbar=True)
 
 
 @pytest.mark.parametrize('width', [1440, 375])
