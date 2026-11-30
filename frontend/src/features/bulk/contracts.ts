@@ -20,6 +20,10 @@ export interface BulkIntentClient {
   pending():readonly BulkIntentRecord[];
   recover<T=BulkRecord>(record:BulkIntentRecord):Promise<T>;
 }
+export function findPendingBulkIntent(client:BulkIntentClient,selected?:BulkIntentRecord) {
+  const records=client.pending();
+  return selected?records.find(item=>item.storageKey===selected.storageKey&&item.key===selected.key):records[0];
+}
 export interface BulkStorage {getItem(key:string):string|null;setItem(key:string,value:string):void;removeItem(key:string):void;key(index:number):string|null;readonly length:number}
 export interface BulkDraft extends BulkRecord {
   name:string;operation_key:string;query:AccountQuerySpec;source:BulkRecord|null;parameters:BulkRecord;max_concurrency:number;

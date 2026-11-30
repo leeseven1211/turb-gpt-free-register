@@ -88,6 +88,41 @@ it('global receipt recovery replays the saved request once then opens the accept
  expect(h.wrapper.vm.navigationState().batch_id).toBe('9007199254740995');
  expect(sessionStorage.getItem('turb_bulk_intent:create')).toBeNull();
 });
+it.each(['list','create'] as const)('%s 入口首条回执返回 503 后，可按名单找回同批次的另一条回执',async view=>{
+ const path='/batches/9007199254740993/rounds';
+ const receipts=['101','202'].map(target=>{
+  const key=`saved-retry-for-${target}`,storageKey=`turb_bulk_intent:retry:9007199254740993:${key}`;
+  const body={source:{view:'current'},selection:{kind:'targets',target_ids:['11','12','13',target]},retry_mode:'automatic'};
+  sessionStorage.setItem(storageKey,JSON.stringify({key,signature:JSON.stringify({path,body})}));
+  return{key,storageKey,body};
+ });
+ const h=fixture({view});await h.wrapper.vm.activate();await flushPromises();
+ const panel=h.wrapper.findAll('[data-bulk-recovery]').find(item=>item.isVisible())!;
+ h.request.mockRejectedValueOnce(Object.assign(new Error('回执服务暂时不可用'),{status:503}));
+ await panel.get('button').trigger('click');await flushPromises();
+ expect(h.wrapper.text()).toContain('回执服务暂时不可用');
+ const select=panel.get('select');
+ const options=select.findAll('option');
+ expect(options).toHaveLength(2);
+ expect(options[0].text()).toContain('#11');
+ expect(options[1].text()).toContain('重跑');
+ expect(options[1].text()).toContain('#9007199254740993');
+ await panel.get('summary').trigger('click');
+ expect(panel.get('details p').text()).toBe('#11、#12、#13、#101');
+ await select.setValue(options[1].element.value);
+ expect(panel.get('details p').text()).toBe('#11、#12、#13、#202');
+ await panel.get('button').trigger('click');await flushPromises();
+ const writes=h.request.mock.calls.filter(([,opts])=>opts?.method==='POST');
+ expect(writes.map(([url,opts])=>[url,(opts!.headers as Record<string,string>)['Idempotency-Key'],JSON.parse(String(opts!.body))]))
+  .toEqual(receipts.map(saved=>[path,saved.key,saved.body]));
+ expect(sessionStorage.getItem(receipts[0].storageKey)).not.toBeNull();
+ expect(sessionStorage.getItem(receipts[1].storageKey)).toBeNull();
+ expect(h.wrapper.vm.navigationState()).toMatchObject({view:'detail',batch_id:'9007199254740993'});
+ const remaining=h.wrapper.findAll('[data-bulk-recovery]').find(item=>item.isVisible())!;
+ expect(remaining.find('select').exists()).toBe(false);
+ expect(remaining.find('details').exists()).toBe(false);
+ expect(remaining.get('button').text()).toBe('找回原请求');
+});
 it('storage failure is visible without destroying a usable list',async()=>{
  const h=fixture();await h.wrapper.vm.activate();await flushPromises();
  h.deps.intents.pending=()=>{throw new Error('存储被禁用');};

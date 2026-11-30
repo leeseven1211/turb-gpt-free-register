@@ -204,25 +204,15 @@ class PageAssetVersionTests(unittest.TestCase):
         chunk.unlink()
         self.assertEqual(self.version(), version)
 
-    def test_proxy_and_bulk_styles_scripts_and_later_chunks_change_the_version(self):
-        other = self.static / "unlinked-page"
-        other.mkdir()
-        previous = self.version()
-        (other / "page.js").write_bytes(b"another page")
-        for page in ("proxy", "bulk"):
+    def test_retired_unlinked_page_bundles_do_not_change_the_version(self):
+        current = self.version()
+        for page in ("dashboard", "proxy", "extractStats", "emailHistory", "bulk"):
             bundle = self.static / page
             bundle.mkdir()
-            (bundle / f"{page}.js.map").write_bytes(b"source map")
-            self.assertEqual(self.version(), previous)
             for name in (f"{page}.js", f"{page}.css", "shared-hash.js"):
-                with self.subTest(page=page, name=name):
-                    asset = bundle / name
-                    asset.write_bytes(b"initial")
-                    initial = self.version()
-                    self.assertNotEqual(initial, previous)
-                    asset.write_bytes(b"changed")
-                    previous = self.version()
-                    self.assertNotEqual(previous, initial)
+                (bundle / name).write_bytes(b"unused")
+            with self.subTest(page=page):
+                self.assertEqual(self.version(), current)
 
     def test_linked_favicon_content_updates_page_version(self):
         icon = self.static / "favicon.svg"
@@ -238,10 +228,8 @@ class PageAssetVersionTests(unittest.TestCase):
     def test_statistics_template_and_bundle_invalidate_cached_page(self):
         partial = self.template.parent / "partials/extract_stats.html"
         partial.parent.mkdir()
-        bundle = self.static / "extractStats"
-        bundle.mkdir()
         previous = self.version()
-        for path in (partial, bundle / "extractStats.js", bundle / "extractStats.css"):
+        for path in (partial, self.bundle / "extract.js", self.css):
             path.write_text("updated", encoding="utf-8")
             current = self.version()
             self.assertNotEqual(current, previous)

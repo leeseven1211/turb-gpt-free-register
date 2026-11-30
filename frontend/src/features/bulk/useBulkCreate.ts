@@ -2,8 +2,8 @@ import {computed,onScopeDispose,ref} from 'vue';
 import {BulkApiError} from '../../api/bulk';
 import type {AccountQuerySpec} from '../accounts/queryAdapter';
 import {accountFilters,facetOptionGroups,filterChips,selectedValues,type AccountFacetOption,type AccountFilterField,type AccountFilterKey} from '../accounts/filterDefinitions';
-import type {BulkCatalog,BulkCreateDependencies,BulkDraft,BulkRecord} from './contracts';
-import {bulkId} from './contracts';
+import type {BulkCatalog,BulkCreateDependencies,BulkDraft,BulkIntentRecord,BulkRecord} from './contracts';
+import {bulkId,findPendingBulkIntent} from './contracts';
 
 interface Selection extends BulkRecord {id:string;state?:string;status?:string;target_count?:number;total_count?:number;selection_revision?:number;request_parameters?:BulkRecord;parameters?:BulkRecord;config_revision?:string;error_code?:string;error?:{message?:string};error_detail?:{message?:string}}
 interface FacetOption extends AccountFacetOption {}
@@ -30,7 +30,8 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
  const selectionState=computed(()=>selection.value?.state||selection.value?.status||'');
  const needsRefresh=computed(()=>selectionState.value==='preparing');
  const concurrencyMax=computed(()=>Number(catalog.value?.limits?.concurrency_max)||128);
- const pendingCount=computed(()=>{pendingRevision.value;try{return deps.intents.pending().length;}catch{return 1;}});
+ const pendingReceipts=computed(()=>{pendingRevision.value;try{return deps.intents.pending();}catch{return null;}});
+ const pendingCount=computed(()=>pendingReceipts.value?.length??1);
  const count=computed(()=>selectionState.value==='ready'?Number(selection.value?.target_count??selection.value?.total_count):draft.value.source?.kind==='ids'?(draft.value.source.ids as unknown[]).length:draft.value.source?null:matched.value);
  const scopeLabel=computed(()=>draft.value.source?.kind==='ids'?`已选 ${(draft.value.source.ids as unknown[]).length} 个账号`:draft.value.source?.kind==='batch_targets'?`批次 #${draft.value.source.batch_id} 的固定名单`:draft.value.query.filters.email?`邮箱含「${draft.value.query.filters.email}」`:'按当前筛选');
  const summary=computed(()=>creating.value?'正在固定账号范围…':selectionState.value==='ready'?'账号范围已固定':count.value===0?'没有匹配账号':'匹配账号数量');
@@ -169,10 +170,10 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
   const recovered={...defaultDraft(),operation_key:String(op.key||'plan_check'),query,source:source.kind==='query'?null:source};
   invalidate();restoreDraft(recovered,{...result,request_parameters:record(body.parameters),config_revision:body.expected_config_revision});
  }
- async function recover(){
+ async function recover(selected?:BulkIntentRecord){
   if(recovering.value||creating.value||disposed)return;recovering.value=true;clearError();const currentEpoch=epoch;
   try{
-   const saved=deps.intents.pending()[0];if(!saved)return;const result=await deps.intents.recover(saved);
+   const saved=findPendingBulkIntent(deps.intents,selected);if(!saved)return;const result=await deps.intents.recover(saved);
    if(disposed||currentEpoch!==epoch||!visible){deps.callbacks.notify(saved.path==='/batches'?`原批次 #${bulkId(result.id||result.batch_id)} 已创建`:'原请求回执已找回，当前草稿保留。');return;}
    if(saved.path==='/selections'){
     restoreSelectionRequest(saved.body,result);
@@ -182,6 +183,6 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
   }catch(failure){report(failure,'找回请求失败：');}finally{recovering.value=false;pendingRevision.value++;}
  }
  onScopeDispose(()=>{disposed=true;epoch++;clearTimeout(facetTimer);reads.forEach(controller=>controller.abort());reads.clear();pendingCreation=null;});
- return{draft,selection,catalog,facets,matched,loading,creating,recovering,error,errorField,existingBatchId,operations,operation,configRevision,selectionState,needsRefresh,concurrencyMax,pendingCount,count,scopeLabel,summary,hint,availabilityWarning,chips,accountFilters,filterOptionGroups,
+ return{draft,selection,catalog,facets,matched,loading,creating,recovering,error,errorField,existingBatchId,operations,operation,configRevision,selectionState,needsRefresh,concurrencyMax,pendingCount,pendingReceipts,count,scopeLabel,summary,hint,availabilityWarning,chips,accountFilters,filterOptionGroups,
   initialize,refresh,recover,restoreSelectionRequest,loadFacets,applySeed,setVisible,setDraftField,setOperation,setQueryField,clearFilter,clearFilters,filterOptions,createBatch,clearError};
 }

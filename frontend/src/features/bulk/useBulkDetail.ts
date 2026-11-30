@@ -128,7 +128,20 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
     try {const data=await deps.api.request<BulkRecord>(`${path()}?${params()}`,{signal:request.controller.signal});if(!valid('detail',request))return;
       error.value='';const previousRevision=detail.value?.summary_revision;detail.value=data;mergeRounds(data.rounds_head);if(data.selected_round)mergeRounds([data.selected_round]);
       if(!roundsStarted)roundsCursor.value=typeof data.rounds_next_cursor==='string'?data.rounds_next_cursor:null;
-      if(pendingRound.value){const pending=rounds.value.find(round=>round.id===pendingRound.value);if(pending && pending.state!=='preparing'){pendingRound.value=null;deps.callbacks.notify(pending.completion_reason==='cancelled_before_freeze'?'重跑准备已取消，当前结果归属不变。':'重跑名单已固定，可以切换查看新轮次。');}}
+      if(pendingRound.value){
+        const pending=rounds.value.find(round=>round.id===pendingRound.value);
+        if(pending && pending.state!=='preparing'){
+          pendingRound.value=null;
+          if(pending.state==='failed'){
+            const code=pending.preparation_error_code;
+            deps.callbacks.notify(`重跑名单准备失败${code?`（${code}）`:''}。`);
+          }else if(pending.completion_reason==='cancelled_before_freeze'){
+            deps.callbacks.notify('重跑准备已取消，当前结果归属不变。');
+          }else{
+            deps.callbacks.notify('重跑名单已固定，可以切换查看新轮次。');
+          }
+        }
+      }
       void refreshReport(force,!force&&!!report.value);
       if(force || !targets.value || previousRevision!==data.summary_revision)await loadTargets(!force);
     }catch(cause){if(valid('detail',request))error.value=message(cause);}finally{if(valid('detail',request))loading.value=false;}
@@ -165,9 +178,11 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
     finally{writing.value=false;}
   }
   async function confirm() {const intent=confirmation.value;if(intent)await execute(intent);}
-  async function retry(checked=false, choice='failed') {
-    if(!detail.value||writing.value||confirmation.value||!retryStates.includes(choice)&&choice!=='unsuccessful')return;
-    const ids=[...selected.value],amount=checked?ids.length:retryCount(choice);if(!amount)return;
+  async function retry(choice:string) {
+    if(!detail.value||writing.value||confirmation.value)return;
+    const checked=choice==='selected';
+    if(!checked&&choice!=='unsuccessful'&&!retryStates.includes(choice))return;
+    const ids=checked?[...selected.value]:[],amount=checked?ids.length:retryCount(choice);if(!amount)return;
     const batch=bulkId(navigation.value.batch_id),round=navigation.value.round_id?bulkId(navigation.value.round_id):null;
     const intent:BulkConfirmation={title:'确认重跑',description:`将在当前批次下新建一轮，重跑 ${amount} 个账号；不会覆盖历史轮次。`,label:`重跑 ${amount} 个`,count:amount,scopeLabel:round?'当前轮':'当前结果',path:`/batches/${batch}/rounds`,intentScope:`retry:${batch}`,navigationKey:navigationKey(),kind:'retry',body:{source:{view:round?'round':'current',round_id:round,observed_summary_revision:detail.value.summary_revision,observed_target_count:amount},selection:checked?{kind:'targets',target_ids:ids}:{kind:'result_filter',states:choice==='unsuccessful'?[...retryStates]:[choice]},retry_mode:'automatic'}};
     if(amount>=10||choice==='unsuccessful')confirmation.value=intent;else await execute(intent);
