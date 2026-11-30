@@ -1041,7 +1041,22 @@ async function copyText(text, showFeedback = true) {
   if (!text) return false;
   try {
     if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
-    else { const a=document.createElement('textarea'); a.value=text; a.style.position='fixed'; a.style.opacity='0'; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); }
+    else {
+      const previousFocus = document.activeElement;
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      const container = previousFocus?.closest('dialog[open], [role="dialog"]') || document.body;
+      container.appendChild(textarea);
+      try {
+        textarea.select();
+        if (!document.execCommand('copy')) throw new Error('复制失败');
+      } finally {
+        textarea.remove();
+        if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({preventScroll: true});
+      }
+    }
     if (showFeedback) showToast('已复制');
     return true;
   } catch(e) {

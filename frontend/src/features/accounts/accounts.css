@@ -175,8 +175,9 @@
 .ac-table.accounts-table-v2 .ac-legacy-cell button:disabled{opacity:.48;cursor:not-allowed}
 .ac-table.accounts-table-v2 .acc-v2-token-state{min-width:0;max-width:100%}
 .ac-table.accounts-table-v2 .acc-v2-sub{display:flex;margin-top:2px}
-.ac-table.accounts-table-v2 .acc-v2-email-link{display:flex;width:100%;padding:0}
-.ac-table.accounts-table-v2 .acc-v2-email{display:block;min-width:0;max-width:100%;text-overflow:ellipsis}
+.ac-table.accounts-table-v2 .account-email-line{display:flex;align-items:center;gap:4px;min-height:22px;min-width:0}
+.ac-table.accounts-table-v2 .acc-v2-email-link{display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;min-height:22px;width:auto;padding:0}
+.ac-table.accounts-table-v2 .acc-v2-email{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ac-table.accounts-table-v2 .ac-legacy-cell{max-height:46px;overflow:hidden}
 .ac-table.accounts-table-v2 .account-cell-lines.acc-v2-actions{flex-direction:row;align-items:center;justify-content:center;gap:4px;flex-wrap:nowrap;max-height:none;overflow:visible}
 .ac-table.accounts-table-v2 .acc-v2-actions>button{
