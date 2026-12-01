@@ -763,11 +763,11 @@ ACCOUNT_ACTION_PROXY_RETRY_DELAY=1
 
 Team 管理引用已有账号，通过 `/api/teams` 提供绑定探测、工作区配置、成员与邀请读取、候选解析、本地加入预检和持久批量受理。[HTTP 契约](docs/superpowers/specs/2026-11-27-team-management-api-contract.md)与 [OpenAPI](contracts/teams.openapi.json)约束独立开发的前端；本轮不包含 Team 页面实现。后台使用现有 Task/Run 网关，任务中心支持精确 `team_id` 筛选。
 
-「账号 → Plus 账号」汇总当前套餐为 Plus 的账号，包括以前手动归档的账号。账号从其他套餐变为 Plus 时会自动解除旧归档并移入 Plus 列表。后来查到其他套餐时，账号按当时的归档标记和 Team 归属重新显示。查询失败保留上次套餐，只有 Plus 优惠的免费账号仍按免费套餐归类。
+「归档账号」集中显示所有已归档账号，包括 Plus、Team 和已废账号。活跃、Plus、Team 列表只显示各自范围的未归档账号。单独归档或批量归档后，账号从原列表移入「归档账号」。解除归档后，账号按当前套餐和 Team 归属重新显示。具有 Plus 和 Team 两种身份的未归档账号可在两个列表中查看。
 
-账号首次确认加入 Team 时也会自动解除旧归档。「Plus 账号」和「Team 账号」都支持跨页勾选后，在「批量操作」中选择「归档选中」或「解除选中归档」。已经进入列表后再手动归档，重复查到 Plus 或确认同一成员关系会保留归档标记。具有两种身份的账号可在两个列表中查看。
+账号从其他套餐变为 Plus 或首次确认加入 Team 时会自动解除旧归档。手动归档后，重复查到 Plus 或确认同一成员关系会保留归档标记。套餐查询失败保留上次套餐，只有 Plus 优惠的免费账号仍按免费套餐归类。
 
-账号查询支持 `plus_scope=plus|non_plus|all` 和 `team_scope=team|non_team|all`，两者省略时均为 `all`。Plus 视图使用 `plus_scope=plus&archived=all`，活跃视图使用 `plus_scope=non_plus&team_scope=non_team&archived=0`，归档视图使用 `plus_scope=non_plus&archived=only`。Team 视图使用 `team_scope=team&archived=all`，展示所有已确认加入的成员。
+账号查询支持 `plus_scope=plus|non_plus|all` 和 `team_scope=team|non_team|all`，两者省略时均为 `all`。Plus 视图使用 `plus_scope=plus&archived=0`，Team 视图使用 `team_scope=team&archived=0`，活跃视图使用 `plus_scope=non_plus&team_scope=non_team&archived=0`，归档视图使用 `archived=only`。
 
 新增加入遵守单账号单本地 Team 占用。已购席位未知时必须配置含母号的 `planned_member_limit`；已购为零不回退。成员、邀请及本地预留去重后评估容量，名单不完整时等待同步，不将未知人数算作零。远端加入与本地保存分别记录，未知回执、停止或失败不会自动释放可能已产生效果的占位，同 Team 可继续或重跑。具体恢复、事实消退和加密会话边界见[存储架构](docs/architecture/storage-architecture.md#team-工作区与加入事实)。
 
@@ -1133,7 +1133,7 @@ WebUI 提交真实任务时先设为“数量 1、线程 1”。确认批次进�
 
 ### 一键巡检与已废账号清理
 
-账号页的「一键巡检」和「清理已废」都使用确认框显示的列表范围。Plus 页处理所有 Plus 账号，Team 页处理所有已确认加入的成员，两页均含已归档账号。活跃页处理未归档、非 Plus 且未加入 Team 的账号，归档页处理已归档的非 Plus 账号。勾选、搜索、当前页和其他列筛选不影响这两个操作。
+账号页的「一键巡检」和「清理已废」都使用确认框显示的列表范围。Plus 页处理未归档的 Plus 账号，Team 页处理已确认加入的未归档成员，活跃页处理未归档、非 Plus 且未加入 Team 的账号，归档页处理所有已归档账号。勾选、搜索、当前页和其他列筛选不影响这两个操作。
 
 「一键巡检」按该范围创建固定账号清单。每轮可设 1–16 并发，同时遵守 `GLOBAL_TASK_WORKERS` 与 `ACCOUNT_INSPECTION_WORKERS`；同一时间只运行一轮巡检。有效 AT 仅本地解析 JWT `exp`，不验证签名、不发网络请求；过期、缺失或格式异常才刷新 AT，先保存新 Token，再借用同一次登录会话查套餐。套餐失败单独计数，不覆盖已经成功保存的新 AT。
 

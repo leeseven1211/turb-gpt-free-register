@@ -17,9 +17,9 @@ window.AccountQuery = (() => {
     return [...new Set((Array.isArray(value) ? value : String(value || '').split(',')).map(String).filter(Boolean))].sort();
   }
   function viewScope(view) {
-    if (view === 'plus') return {archived: 'all', team_scope: 'all', plus_scope: 'plus'};
-    if (view === 'archived') return {archived: 'only', team_scope: 'all', plus_scope: 'non_plus'};
-    if (view === 'team') return {archived: 'all', team_scope: 'team', plus_scope: 'all'};
+    if (view === 'archived') return {archived: 'only', team_scope: 'all', plus_scope: 'all'};
+    if (view === 'plus') return {archived: '0', team_scope: 'all', plus_scope: 'plus'};
+    if (view === 'team') return {archived: '0', team_scope: 'team', plus_scope: 'all'};
     return {archived: '0', team_scope: 'non_team', plus_scope: 'non_plus'};
   }
   function normalize(raw = {}) {

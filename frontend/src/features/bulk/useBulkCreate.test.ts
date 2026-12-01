@@ -25,7 +25,7 @@ afterEach(()=>{scopes.splice(0).forEach(scope=>scope.stop());vi.useRealTimers();
 
 describe('批次创建 owner',()=>{
  it.each([
-  ['plus','仅 Plus 账号','Plus 账号（含已归档）'],
+  ['plus','仅 Plus 账号','未归档 Plus 账号'],
   ['active','不含 Plus 账号','未归档账号（不含 Plus）'],
  ] as const)('从 %s 列表建批次时，条件、执行摘要、预览与固定名单使用同一套餐范围',async(view,chipLabel,summaryLabel)=>{
   const h=setup();

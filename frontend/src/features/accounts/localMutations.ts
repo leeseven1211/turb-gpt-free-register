@@ -91,9 +91,7 @@ export function createLocalAccountMutations(deps:LocalAccountMutationDependencie
         prefix=`${bulk?'批量':''}${action}失败: `;
         let note='会从本地账号列表、注册成功邮箱和 token 文件中移除。';
         if(archive){
-          note=targetArchived?'归档后可按归档状态查看账号。':'此操作会解除账号的归档标记。';
-          if(context.querySnapshot.plus_scope==='plus')note='修改归档标记后，仍可在 Plus 账号列表查看。';
-          else if(context.querySnapshot.team_scope==='team')note='修改归档标记后，仍可在 Team 账号列表查看。';
+          note=targetArchived?'归档后可在「归档账号」查看。':'恢复后会按当前套餐和 Team 归属显示。';
         }
         if(!await deps.confirm(bulk?`确定${action}选中的 ${ids.length} 个账号吗？\n\n${note}`:`确定${action}账号 #${id}？\n\n${email}\n\n${note}`))return;
         restore=deps.beginBusy?.(descriptor,trigger,archive?`${action}中…`:undefined)||undefined;attempted=true;

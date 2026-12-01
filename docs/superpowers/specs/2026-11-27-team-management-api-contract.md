@@ -400,11 +400,12 @@ GET /api/operations?team_id=123&page=1&page_size=50&include_facets=0&include_bat
 
 | 菜单视图 | 明确查询 |
 | --- | --- |
-| 活跃账号 | `team_scope=non_team&archived=0` |
-| Team 账号 | `team_scope=team&archived=all`，默认包括归档账号 |
-| 归档账号 | `team_scope=all&archived=only` |
+| 活跃账号 | `team_scope=non_team&plus_scope=non_plus&archived=0` |
+| Plus 账号 | `plus_scope=plus&archived=0` |
+| Team 账号 | `team_scope=team&archived=0` |
+| 归档账号 | `archived=only` |
 
-team 只认至少一条当前已确认 joined 的母号/成员关系；non_team 为没有该关系，不因邀请排队、待接受或接受待核验提前迁移。Team 菜单按本地 account_id 去重，多工作区不重复计数；归档视图可与 Team 视图重叠。
+`team` 只认至少一条当前已确认 `joined` 的母号或成员关系。`non_team` 匹配没有该关系的账号，邀请排队、待接受或接受待核验时延续原归属。Team 菜单按本地 `account_id` 去重。已归档的 Team 成员在账号菜单中只出现在归档视图。
 
 账号读 DTO 仅增加窄字段 `team_memberships`，每项 `{team_id,workspace_id,name,display_name,role,membership_state,last_verified_at}`，不附带其他成员材料。最后一个 Team 明确离开后按原归档状态归类，单次同步失败不移除关系。既有账号响应包络与原字段保持兼容。
 

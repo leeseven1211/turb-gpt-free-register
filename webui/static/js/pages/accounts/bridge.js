@@ -177,9 +177,10 @@ window.AccountsPage = (() => {
       }
       const joined = Array.isArray(row.team_memberships) && row.team_memberships.some(item => item?.membership_state === 'joined');
       const plan = (String(row.current_plan_type || '').trim() || String(row.plan_type || '').trim()).toLowerCase();
-      if (plan.includes('plus') && !plan.includes('free')) targetView = 'plus';
+      if (row.archived === true) targetView = 'archived';
+      else if (plan.includes('plus') && !plan.includes('free')) targetView = 'plus';
       else if (joined) targetView = 'team';
-      else targetView = row.archived === true ? 'archived' : 'active';
+      else targetView = 'active';
       pendingTargetTeam = null;
       instance?.clearTeamCandidateMode?.();
       setModuleView('accounts', targetView, true, 'none');

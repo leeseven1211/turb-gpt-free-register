@@ -116,7 +116,7 @@ test('Team 跳转等待实际挂载和精确账号读取，目标不在当前页
   assert.equal(request.page, 1);
   assert.equal(request.query.q, 'ID:123');
   assert.equal(request.query.team_scope, 'team');
-  assert.equal(request.query.archived, 'all');
+  assert.equal(request.query.archived, '0');
   assert.equal(request.query.filters.id, '');
   assert.deepEqual(request.query.filters.source, []);
   assert.deepEqual(request.query.plan, []);
@@ -203,13 +203,14 @@ test('账号读取为空时显示明确原因；无效账号 ID 不触发导航'
   assert.equal(invalid.calls.toast.length, 4);
 });
 
-test('账号详情按当前套餐优先进入 Plus，其他账号按成员和归档状态定位', async () => {
+test('账号详情优先进入归档，未归档账号按套餐和成员关系定位', async () => {
   for (const [row, view, teamScope, archived, plusScope] of [
     [{id: '123', archived: false, team_memberships: []}, 'active', 'non_team', '0', 'non_plus'],
-    [{id: '123', archived: true, team_memberships: [], plan_type: 'plus', current_plan_type: 'free'}, 'archived', 'all', 'only', 'non_plus'],
-    [{id: '123', archived: true, team_memberships: [{membership_state: 'joined'}]}, 'team', 'team', 'all', 'all'],
-    [{id: '123', archived: true, current_plan_type: ' PLUS ', team_memberships: [{membership_state: 'joined'}]}, 'plus', 'all', 'all', 'plus'],
-    [{id: '123', archived: false, current_plan_type: ' ', plan_type: 'ChatGPT_PLUS'}, 'plus', 'all', 'all', 'plus'],
+    [{id: '123', archived: true, team_memberships: [], plan_type: 'plus', current_plan_type: 'free'}, 'archived', 'all', 'only', 'all'],
+    [{id: '123', archived: true, team_memberships: [{membership_state: 'joined'}]}, 'archived', 'all', 'only', 'all'],
+    [{id: '123', archived: true, current_plan_type: ' PLUS ', team_memberships: [{membership_state: 'joined'}]}, 'archived', 'all', 'only', 'all'],
+    [{id: '123', archived: false, team_memberships: [{membership_state: 'joined'}]}, 'team', 'team', '0', 'all'],
+    [{id: '123', archived: false, current_plan_type: ' ', plan_type: 'ChatGPT_PLUS'}, 'plus', 'all', '0', 'plus'],
     [{id: '123', current_plan_type: 'free_plus_trial', plus_trial_eligible: true}, 'active', 'non_team', '0', 'non_plus'],
   ]) {
     const h = setup({lookupRow: row});

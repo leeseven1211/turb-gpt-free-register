@@ -261,20 +261,22 @@ describe('Accounts owner 查询与列表竞态', () => {
     h.owner.setVisible(true); await settle();
     expect(h.listCalls.at(-1)!.params).toMatchObject({team_scope: 'non_team', archived: '0', plus_scope: 'non_plus', plan: 'free'});
     h.owner.setViewScope('plus'); await settle();
-    expect(h.listCalls.at(-1)!.params).toMatchObject({archived: 'all', plus_scope: 'plus', plan: ''});
+    expect(h.listCalls.at(-1)!.params).toMatchObject({archived: '0', plus_scope: 'plus', plan: ''});
     h.owner.updateQuery({q: '姓名:Li'});
     h.owner.resetFilters(); await settle();
-    expect(h.owner.getActionContext().querySnapshot).toMatchObject({archived: 'all', team_scope: 'all', plus_scope: 'plus', q: ''});
+    expect(h.owner.getActionContext().querySnapshot).toMatchObject({archived: '0', team_scope: 'all', plus_scope: 'plus', q: ''});
     h.handlers.statuses = async () => statusResult([statusRow(2)]);
     h.handlers.list = async () => listResult([row(2)]);
     await h.owner.pollStatuses();
-    expect(h.statusCalls.at(-1)!.params.plus_scope).toBe('plus');
+    expect(h.statusCalls.at(-1)!.params).toMatchObject({archived: '0', plus_scope: 'plus'});
     expect(h.owner.items.value.map(item => item.id)).toEqual([2]);
     h.owner.updateQuery({plan: ['plus']});
     h.owner.setViewScope('archived'); await settle();
-    expect(h.listCalls.at(-1)!.params).toMatchObject({archived: 'only', plus_scope: 'non_plus', plan: ''});
+    expect(h.listCalls.at(-1)!.params).toMatchObject({archived: 'only', plan: ''});
+    expect(h.listCalls.at(-1)!.params).not.toHaveProperty('plus_scope');
+    expect(h.listCalls.at(-1)!.params).not.toHaveProperty('team_scope');
     h.owner.setViewScope('team'); await settle();
-    expect(h.listCalls.at(-1)!.params).toMatchObject({archived: 'all', team_scope: 'team'});
+    expect(h.listCalls.at(-1)!.params).toMatchObject({archived: '0', team_scope: 'team'});
     expect(h.listCalls.at(-1)!.params).not.toHaveProperty('plus_scope');
   });
 

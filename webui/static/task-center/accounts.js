@@ -1,14 +1,14 @@
-import { $ as e, A as t, C as n, D as r, F as i, G as a, H as o, K as s, L as c, M as l, N as u, P as d, Q as f, R as p, S as m, X as h, Z as g, _, a as v, c as y, d as b, dt as x, et as S, f as C, ft as w, g as T, h as E, j as D, k as O, l as k, lt as A, m as j, n as M, nt as N, o as P, s as F, st as I, t as L, tt as R, v as z, x as B } from "./_plugin-vue_export-helper-CBsH_ZoE.js";
+import { $ as e, A as t, C as n, D as r, F as i, G as a, H as o, K as s, L as c, M as l, N as u, P as d, Q as f, R as p, S as m, X as h, Z as g, _, a as v, c as y, d as b, dt as x, et as S, f as C, ft as w, g as T, h as E, j as D, k as O, l as k, lt as A, m as j, n as M, nt as N, o as P, s as F, st as I, t as L, tt as R, v as z, x as B } from "./_plugin-vue_export-helper-BSZsFlS8.js";
 import { r as V } from "./teams-VDDS7DlO.js";
-import { a as H, i as U, n as W, o as G, r as K, s as q, t as J } from "./ListFilterSummary-DwGug9cc.js";
-import { t as ee } from "./ListPagination-CSFkV2Gz.js";
+import { a as H, i as U, n as W, o as G, r as K, s as q, t as J } from "./ListFilterSummary-DN3J0ibO.js";
+import { t as ee } from "./ListPagination-DkDYBtdx.js";
 import { a as Y, c as te, i as X, l as ne, n as re, o as ie, r as ae, s as oe, t as se } from "./queryAdapter-CmYvpGYq.js";
-import { n as ce, t as le } from "./ColumnResizer-XOclQup1.js";
-import { t as ue } from "./TableState-CxHYH8ID.js";
+import { n as ce, t as le } from "./ColumnResizer-SH_iGXBa.js";
+import { t as ue } from "./TableState-DIqc-308.js";
 import { t as de } from "./errorLabels-DD_9Zgl1.js";
 import { n as fe, r as Z, t as pe } from "./client-B5R_MNgP.js";
 import { a as me, n as he } from "./taskIds-BlchWwUp.js";
-import { t as ge } from "./useNativeDialog-BgHdu813.js";
+import { t as ge } from "./useNativeDialog-DWisXYg9.js";
 import { a as _e, i as ve, t as ye } from "./bulkMutations-3wwPI3-H.js";
 // src/features/accounts/accountToolbar.ts
 var be = Object.freeze([
@@ -4632,7 +4632,7 @@ function Sa(e) {
 				].includes(c), u = t ? c === "archiveSelectedAccounts" && v !== "only" : l === "1", d = n ? u ? "归档" : "恢复" : "删除";
 				_ = `${t ? "批量" : ""}${d}失败: `;
 				let f = "会从本地账号列表、注册成功邮箱和 token 文件中移除。";
-				if (n && (f = u ? "归档后可按归档状态查看账号。" : "此操作会解除账号的归档标记。", o.querySnapshot.plus_scope === "plus" ? f = "修改归档标记后，仍可在 Plus 账号列表查看。" : o.querySnapshot.team_scope === "team" && (f = "修改归档标记后，仍可在 Team 账号列表查看。")), !await e.confirm(t ? `确定${d}选中的 ${i.length} 个账号吗？\n\n${f}` : `确定${d}账号 #${y}？\n\n${x}\n\n${f}`)) return;
+				if (n && (f = u ? "归档后可在「归档账号」查看。" : "恢复后会按当前套餐和 Team 归属显示。"), !await e.confirm(t ? `确定${d}选中的 ${i.length} 个账号吗？\n\n${f}` : `确定${d}账号 #${y}？\n\n${x}\n\n${f}`)) return;
 				p = e.beginBusy?.(a, s, n ? `${d}中…` : void 0) || void 0, m = !0;
 				let b = await r(t ? `/api/accounts/${n ? "archive" : "delete"}-bulk` : `/api/accounts/${y}/${n ? "archive" : "delete"}`, t ? {
 					account_ids: i,

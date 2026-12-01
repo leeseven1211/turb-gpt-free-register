@@ -49,18 +49,18 @@ it('toolbar keeps in-flight downloads disabled across list refresh and applies c
   expect(document.querySelector('#btnArchiveSelectedAccountsV2')?.textContent).toBe('恢复选中');
   vm.setAccountView('plus');await flushPromises();
   expect(wrapper.get('#btnArchiveSelectedAccountsV2').text()).toBe('归档选中');
-  expect(wrapper.get('#btnRestoreSelectedAccountsV2').text()).toBe('解除选中归档');
+  expect(wrapper.find('#btnRestoreSelectedAccountsV2').exists()).toBe(false);
   vm.setAccountView('team');await flushPromises();
-  expect(wrapper.get('#btnArchiveSelectedAccountsV2').text()).toBe('归档选中');
-  const teamRestore=wrapper.get<HTMLButtonElement>('#btnRestoreSelectedAccountsV2');
-  expect(teamRestore.element.disabled).toBe(true);
+  const teamArchive=wrapper.get<HTMLButtonElement>('#btnArchiveSelectedAccountsV2');
+  expect(teamArchive.text()).toBe('归档选中');
+  expect(teamArchive.element.disabled).toBe(true);
   await wrapper.get<HTMLInputElement>('.account-row-check').setValue(true);
   vm.setPage(2);await flushPromises();
   await wrapper.get<HTMLInputElement>('.account-row-check').setValue(true);
-  await teamRestore.trigger('click');
-  expect(legacy).toHaveBeenCalledWith('restoreSelectedAccounts',expect.objectContaining({
-    accountIds:['1','2'],querySnapshot:expect.objectContaining({archived:'all',team_scope:'team'}),
-  }),teamRestore.element);
+  await teamArchive.trigger('click');
+  expect(legacy).toHaveBeenCalledWith('archiveSelectedAccounts',expect.objectContaining({
+    accountIds:['1','2'],querySnapshot:expect.objectContaining({archived:'0',team_scope:'team'}),
+  }),teamArchive.element);
   vm.setAccountView('active');await flushPromises();
   expect(wrapper.find('#btnRestoreSelectedAccountsV2').exists()).toBe(false);
 });

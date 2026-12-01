@@ -22,9 +22,9 @@ describe('账号巡检组件保留原请求和运行快照合同',()=>{
  });
  it.each([
   ['active', {archived:'0', plus_scope:'non_plus', team_scope:'non_team'}, '未归档账号（不含 Plus 和 Team 成员）'],
-  ['team', {archived:'all', team_scope:'team'}, 'Team 账号（含已归档）'],
-  ['plus', {archived:'all', plus_scope:'plus'}, 'Plus 账号（含已归档）'],
-  ['archived', {archived:'only', plus_scope:'non_plus'}, '已归档账号（不含 Plus）'],
+  ['team', {archived:'0', team_scope:'team'}, '未归档 Team 账号'],
+  ['plus', {archived:'0', plus_scope:'plus'}, '未归档 Plus 账号'],
+  ['archived', {archived:'only'}, '已归档账号'],
  ] as const)('从 %s 列表启动巡检时固定当前范围，历史使用提交时的范围',async(view,scope,label)=>{
   const request=vi.fn<AccountInspectionDependencies['request']>(async path=>path.includes('?page=')
     ?{items:[{id:12,...scope},{id:11,archived:'all'}],total:2}:{created:true});

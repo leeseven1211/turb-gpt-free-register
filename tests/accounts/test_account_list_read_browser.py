@@ -9,6 +9,14 @@ from jinja2 import Environment, FileSystemLoader
 WEBUI = Path(__file__).resolve().parents[2] / 'webui'
 
 
+def _open_account_row_menu(page, row):
+    more = row.get_by_role('button', name='更多账号操作')
+    # 先让浏览器滚动到操作列，再用键盘打开菜单。
+    more.focus()
+    page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    more.press('Enter')
+
+
 def _exercise_current_page(width, *, team_promotions=False, check_dialog=False, check_toolbar=False):
     playwright = pytest.importorskip('playwright.sync_api')
     template = Environment(loader=FileSystemLoader(WEBUI / 'templates')).get_template('index.html')
@@ -146,7 +154,8 @@ def _exercise_current_page(width, *, team_promotions=False, check_dialog=False, 
             batch_summary = page.locator('#accountsMoreActionsV2 summary')
             batch_menu = page.locator('#accountsMoreActionsV2 .toolbar-overflow-menu')
             batch_summary.click()
-            playwright.expect(batch_menu.locator('button')).to_have_count(34)
+            playwright.expect(batch_menu).to_be_visible()
+            playwright.expect(batch_menu.get_by_role('button', name='归档选中', exact=True)).to_be_visible()
             assert batch_menu.evaluate("""menu => {
                 const panel = menu.getBoundingClientRect();
                 const table = document.querySelector('.ac-table-scroll').getBoundingClientRect();
@@ -205,7 +214,7 @@ def _exercise_current_page(width, *, team_promotions=False, check_dialog=False, 
             assert drawer.locator('script,img').count() == 0
             drawer.get_by_role('button', name='关闭账号详情').click()
             playwright.expect(drawer).not_to_be_visible()
-            first.get_by_role('button', name='更多账号操作').click()
+            _open_account_row_menu(page, first)
             menu = page.locator('[data-account-menu="7"]')
             menu.get_by_role('button', name='复制账号密码', exact=True).click()
             page.wait_for_function("window.syntheticCopies.length === 1")
@@ -299,3 +308,130 @@ def test_current_page_shows_compact_status_and_complete_detail(width):
 @pytest.mark.parametrize('width', [1440, 375])
 def test_current_page_shows_team_promotion(width):
     _exercise_current_page(width, team_promotions=True)
+
+
+def test_archived_accounts_only_appear_in_archive_view():
+    playwright = pytest.importorskip('playwright.sync_api')
+    template = Environment(loader=FileSystemLoader(WEBUI / 'templates')).get_template('index.html')
+    html = template.render(url_for=lambda _, filename, **kwargs: f'/static/{filename}')
+    team = {'team_id': '42', 'workspace_id': 'synthetic', 'name': '合成工作区',
+            'display_name': None, 'role': 'member', 'membership_state': 'joined', 'last_verified_at': None}
+    rows = {
+        row['id']: {'email': f"account-{row['id']}@example.test", 'archived': False,
+                    'current_plan_type': 'free', 'team_memberships': [], **row}
+        for row in [
+            {'id': 7},
+            {'id': 8, 'current_plan_type': 'plus', 'account_status': 'deactivated', 'team_memberships': [team]},
+            {'id': 9, 'team_memberships': [team]},
+            {'id': 10, 'current_plan_type': 'plus', 'archived': True},
+            {'id': 11, 'team_memberships': [team], 'archived': True},
+            {'id': 12, 'archived': True},
+        ]
+    }
+    writes, unexpected = [], []
+
+    def respond(route):
+        request = route.request
+        target = urlsplit(request.url)
+        if target.hostname != 'accounts.test':
+            unexpected.append(target.hostname)
+            return route.abort()
+        if request.method == 'POST' and target.path == '/api/accounts/8/archive':
+            archived = request.post_data_json['archived']
+            writes.append(archived)
+            rows[8]['archived'] = archived
+            return route.fulfill(json={'ok': True, 'updated': True, 'id': 8, 'archived': archived})
+        if request.method != 'GET':
+            unexpected.append((request.method, target.path))
+            return route.abort()
+        if target.path == '/':
+            return route.fulfill(content_type='text/html', body=html)
+        if target.path.startswith('/static/'):
+            asset = (WEBUI / target.path.lstrip('/')).resolve()
+            if not asset.is_relative_to((WEBUI / 'static').resolve()) or not asset.is_file():
+                unexpected.append(('missing-static', target.path))
+                return route.abort()
+            return route.fulfill(path=asset)
+        if target.path in ('/api/accounts', '/api/accounts/plan-check-status'):
+            query = parse_qs(target.query)
+            archived = query.get('archived', ['0'])[0]
+            plus = query.get('plus_scope', ['all'])[0]
+            team_scope = query.get('team_scope', ['all'])[0]
+            result = [
+                row for row in reversed(rows.values())
+                if (archived == 'all' or row['archived'] == (archived == 'only'))
+                and (plus == 'all' or (row['current_plan_type'] == 'plus') == (plus == 'plus'))
+                and (team_scope == 'all' or bool(row['team_memberships']) == (team_scope == 'team'))
+            ]
+            page_size = int(query['page_size'][0])
+            payload = {'ok': True, 'items': result, 'total': len(result), 'page': 1,
+                       'page_size': page_size, 'offset': 0, 'limit': page_size, 'revision': 'synthetic-current'}
+            if target.path.endswith('/plan-check-status'):
+                payload.update(items=[dict(row, plan_details_revision='synthetic-details',
+                                           plan_summary={'promotions': None, 'countries': []}) for row in result],
+                               status_fields=[], queue={})
+            else:
+                payload.update(compact=True, facets={}, search_terms=[])
+            return route.fulfill(json=payload)
+        if target.path.startswith('/api/accounts'):
+            unexpected.append(('unhandled-accounts', target.path))
+            return route.abort()
+        return route.fulfill(json={'ok': True, 'features': {}, 'accounts': 0, 'email_sources': {}})
+
+    with playwright.sync_playwright() as runtime:
+        if not Path(runtime.chromium.executable_path).exists():
+            pytest.skip('本机未安装隔离 Chromium 测试运行时')
+        browser = runtime.chromium.launch()
+        try:
+            page = browser.new_page(viewport={'width': 1440, 'height': 840}, timezone_id='Asia/Shanghai')
+            page.set_default_timeout(5000)
+            errors, confirmations = [], []
+
+            def accept_confirmation(dialog):
+                confirmations.append(dialog.message)
+                dialog.accept()
+
+            page.on('pageerror', lambda error: errors.append(str(error)))
+            page.on('dialog', accept_confirmation)
+            page.route('**/*', respond)
+            page.goto('https://accounts.test/')
+            page.locator('button[data-tab="accounts"]').click()
+            nav = page.locator('[data-module-subnav="accounts"]')
+            emails = page.locator('#accounts-list-root tr[data-account-row] .acc-v2-email')
+            pagination = page.get_by_role('navigation', name='账号列表分页')
+
+            def expect_accounts(*ids):
+                playwright.expect(emails).to_have_text([rows[account_id]['email'] for account_id in ids])
+                playwright.expect(pagination).to_contain_text(f'共 {len(ids)} 条')
+
+            def set_archive_state(action):
+                row = page.locator('[data-account-row="8"]')
+                _open_account_row_menu(page, row)
+                page.locator('[data-account-menu="8"]').get_by_role('button', name=action, exact=True).click()
+
+            expect_accounts(7)
+            nav.get_by_role('button', name='Team 账号').click()
+            expect_accounts(9, 8)
+            nav.get_by_role('button', name='归档账号').click()
+            expect_accounts(12, 11, 10)
+            nav.get_by_role('button', name='Plus 账号').click()
+            expect_accounts(8)
+            set_archive_state('归档')
+            playwright.expect(page.get_by_text('暂无匹配账号', exact=True)).to_be_visible()
+            nav.get_by_role('button', name='Team 账号').click()
+            expect_accounts(9)
+            nav.get_by_role('button', name='归档账号').click()
+            expect_accounts(12, 11, 10, 8)
+            set_archive_state('恢复')
+            expect_accounts(12, 11, 10)
+            nav.get_by_role('button', name='Plus 账号').click()
+            expect_accounts(8)
+            nav.get_by_role('button', name='Team 账号').click()
+            expect_accounts(9, 8)
+            assert writes == [True, False]
+            assert '归档后可在「归档账号」查看' in confirmations[0]
+            assert '恢复后会按当前套餐和 Team 归属显示' in confirmations[1]
+            assert not unexpected, unexpected
+            assert not errors, errors
+        finally:
+            browser.close()
