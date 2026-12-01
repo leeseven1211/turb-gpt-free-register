@@ -21,6 +21,7 @@ from core.codex import token_refresh_service as codex_token_refresh_service
 from core.extract_link import service as extract_link_service
 from core.operations import task_gateway
 from core.operations import task_gateway as account_task_store
+from core.operations.control_policy import TERMINATION_UNAVAILABLE_MESSAGE, supports_task_center_termination
 from core.registration import service as registration_service
 
 # 保留迁移前的日志归属与入口可注入的 logger。
@@ -415,11 +416,11 @@ def _accept_bulk_operation_action(
             skipped.append({"task_id": task_id, "error": "只有排队中的任务可以取消"})
             continue
         if action == "terminate" and (
-            str(task.get("source_system") or "") != "native_operations"
+            not supports_task_center_termination(task)
             or task_status not in active_operation_statuses
             or task_status == "queued"
         ):
-            skipped.append({"task_id": task_id, "error": "只有原生执行中的任务可以终止"})
+            skipped.append({"task_id": task_id, "error": TERMINATION_UNAVAILABLE_MESSAGE})
             continue
         if task_id in managed_retries:
             payload, status = managed_retries[task_id]

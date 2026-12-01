@@ -38,11 +38,14 @@ class BulkTerminateCommandTests(PostgresTestCase):
     def service():
         return importlib.import_module("core.operations.bulk_terminate_command")
 
-    def target(self, *, remote_unknown=False, parent_task_id=None, task_type="fixture_terminate"):
+    def target(
+        self, *, remote_unknown=False, parent_task_id=None, task_type="fixture_terminate",
+        source_system="native_operations",
+    ):
         account_id = records.insert_row(records.ACCOUNTS, {"email": f"target-{uuid.uuid4().hex}@example.test"})
         task = runtime.create_runtime_task(
             task_type=task_type, account_id=account_id, email="fixture@example.test",
-            parent_task_id=parent_task_id,
+            parent_task_id=parent_task_id, source_system=source_system,
             data={"remote_intent": {"kind": "remote_write", "receipt_state": "started"}} if remote_unknown else {},
         )
         run = runtime.claim_run(task["run"]["id"], execution_id=f"target-{task['id']}", worker_pid=123)
@@ -95,6 +98,66 @@ class BulkTerminateCommandTests(PostgresTestCase):
             cur.execute(f"SELECT count(*) AS n FROM {common._table('account_operation_leases')} WHERE run_id=ANY(%s)",
                         ([first["run"]["id"], second["run"]["id"]],))
             self.assertEqual(0, cur.fetchone()["n"])
+
+    def test_worker_terminates_runtime_setup_tasks_without_expanding_to_registration_wrappers(self):
+        from core.accounts import operation_handlers
+
+        operation_handlers.register_actions()
+        supported = [
+            self.target(
+                task_type=task_type, source_system="webui_runtime",
+                remote_unknown=task_type == "password_change",
+            )
+            for task_type in (
+                "account_setup_retry", "password_setup", "password_change", "twofa_setup", "twofa_change",
+            )
+        ]
+        unsupported = [
+            self.target(task_type=task_type, source_system=source)
+            for task_type, source in (
+                ("registration_resume", "webui_runtime"),
+                ("account_completion", "webui_runtime"),
+                ("fixture_terminate", "webui_runtime"),
+                ("password_change", "account_action_tasks"),
+            )
+        ]
+        accepted = self.submit([task["id"] for task in supported + unsupported])
+        result = self.service().handle(self.claim(accepted))
+        self.assertEqual((5, 4), (result.summary["updated_count"], result.summary["skipped_count"]))
+        self.assertEqual(
+            ["stopped", "stopped", "attention_required", "stopped", "stopped"],
+            [runtime.get_run(task["run"]["id"])["status"] for task in supported],
+        )
+        self.assertEqual(["running"] * 4, [runtime.get_run(task["run"]["id"])["status"] for task in unsupported])
+        items = commands.get_command_result(int(accepted["command_id"]))["items"]
+        self.assertTrue(all(item["reason_code"] == "target_not_running" for item in items[5:]))
+        self.assertTrue(all("只有原生" not in item["reason"] for item in items[5:]))
+
+    def test_legacy_bulk_entry_terminates_runtime_setup_tasks_and_preserves_excluded_wrappers(self):
+        from core.accounts import operation_handlers
+
+        operation_handlers.register_actions()
+        supported = [
+            self.target(task_type=task_type, source_system="webui_runtime")
+            for task_type in (
+                "account_setup_retry", "password_setup", "password_change", "twofa_setup", "twofa_change",
+            )
+        ]
+        excluded = [
+            self.target(task_type=task_type, source_system="webui_runtime")
+            for task_type in ("registration_resume", "account_completion")
+        ]
+        queued = runtime.create_runtime_task(
+            task_type="password_change", account_id=None, email="", source_system="webui_runtime",
+        )
+        result = action_service.perform_bulk_action(
+            [task["id"] for task in supported + excluded] + [queued["id"]], "terminate",
+        )
+        self.assertEqual((5, 3), (result["accepted_count"], result["skipped_count"]))
+        self.assertEqual(["stopped"] * 5, [runtime.get_run(task["run"]["id"])["status"] for task in supported])
+        self.assertEqual(["running"] * 2, [runtime.get_run(task["run"]["id"])["status"] for task in excluded])
+        self.assertEqual("queued", runtime.get_run(queued["run"]["id"])["status"])
+        self.assertTrue(all("只有原生" not in item["error"] for item in result["skipped"]))
 
     def test_completed_action_before_receipt_crash_replays_original_run_without_new_finish(self):
         target = self.target()
@@ -277,6 +340,21 @@ class BulkTerminateCommandTests(PostgresTestCase):
         runtime.finish_run(target["run"]["id"], status="success")
         retry = runtime.retry_runtime_task(target["id"])
         runtime.claim_run(retry["id"], execution_id="later-target", worker_pid=999)
+        result = self.service().handle(self.claim(accepted))
+        self.assertEqual(1, result.summary["skipped_count"])
+        self.assertEqual("running", runtime.get_run(retry["id"])["status"])
+        item = commands.get_command_result(int(accepted["command_id"]))["items"][0]
+        self.assertEqual("target_run_changed", item["reason_code"])
+
+    def test_runtime_setup_later_retry_run_is_never_terminated_by_an_older_command(self):
+        from core.accounts import operation_handlers
+
+        operation_handlers.register_actions()
+        target = self.target(task_type="password_change", source_system="webui_runtime")
+        accepted = self.submit([target["id"]])
+        runtime.finish_run(target["run"]["id"], status="success")
+        retry = runtime.retry_runtime_task(target["id"])
+        runtime.claim_run(retry["id"], execution_id="later-runtime-setup", worker_pid=999)
         result = self.service().handle(self.claim(accepted))
         self.assertEqual(1, result.summary["skipped_count"])
         self.assertEqual("running", runtime.get_run(retry["id"])["status"])

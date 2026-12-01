@@ -19,6 +19,17 @@ describe('任务表格保留的交互', () => {
     expect(wrapper.emitted('action')?.[0]).toEqual([props.items[0], 'terminate']);
     expect(wrapper.findAll('button').some(button => button.text() === '删除')).toBe(false); wrapper.unmount();
   });
+  it.each([['queued', '取消'], ['running', '终止']])('修改密码任务在 %s 状态显示%s并提交原任务', async (status, text) => {
+    const item = {...props.items[0]!, task_type: 'password_change', source_system: 'webui_runtime', status};
+    const wrapper = mount(TaskTable, {props: {...props, items: [item]}});
+    try {
+      const button = wrapper.findAll('button').find(button => button.text() === text);
+      expect(button).toBeDefined();
+      await button!.trigger('click');
+      expect(wrapper.emitted('action')).toEqual([[item, 'terminate']]);
+      expect(wrapper.get('td[data-label="操作"]').text()).not.toContain('删除');
+    } finally { wrapper.unmount(); }
+  });
   it('恢复已保存列宽并支持键盘调整与恢复默认', async () => {
     localStorage.setItem('turb_task_center_columns', JSON.stringify([40, 100, 118, 198, 108, 112, 145, 88, 128, 168, 250, 145]));
     const wrapper = mount(TaskTable, {props});

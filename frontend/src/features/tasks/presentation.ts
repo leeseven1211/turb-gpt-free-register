@@ -120,11 +120,18 @@ export function canRetry(task: OperationTask): boolean {
     || ['status', 'requested_status'].some(key => summary[key] === 'deactivated');
   return !isActive(task) && !deactivated && !!task.next_actions?.length;
 }
+const runtimeAccountControlTypes = new Set([
+  'account_setup_retry', 'password_setup', 'password_change', 'twofa_setup', 'twofa_change',
+]);
+function supportsTaskControl(task: OperationTask): boolean {
+  return task.source_system === 'native_operations'
+    || task.source_system === 'webui_runtime' && runtimeAccountControlTypes.has(String(task.task_type));
+}
 export function canTerminate(task: OperationTask): boolean {
-  return task.source_system === 'native_operations' && isActive(task) && task.status !== 'queued';
+  return supportsTaskControl(task) && isActive(task) && task.status !== 'queued';
 }
 export function canStop(task: OperationTask): boolean {
-  return task.source_system === 'native_operations' && (task.status === 'queued' || canTerminate(task));
+  return supportsTaskControl(task) && isActive(task);
 }
 export function eligible(task: OperationTask, action: TaskAction): boolean {
   return action === 'retry' ? canRetry(task) : action === 'cancel' ? task.status === 'queued'

@@ -30,6 +30,26 @@ describe('任务公开表现和动作资格', () => {
     expect(eligible({...queued, status: 'running'}, 'delete')).toBe(false);
     expect(canStop({...queued, source_system: 'registration_jobs'})).toBe(false);
   });
+  it.each(['account_setup_retry', 'password_setup', 'password_change', 'twofa_setup', 'twofa_change'])(
+    '%s 的账号配置任务允许取消排队与终止运行', task_type => {
+      const queued = task({task_type, status: 'queued', source_system: 'webui_runtime'});
+      expect(canStop(queued)).toBe(true);
+      expect(eligible(queued, 'cancel')).toBe(true);
+      expect(eligible(queued, 'terminate')).toBe(false);
+      const running = {...queued, status: 'running'};
+      expect(canStop(running)).toBe(true);
+      expect(eligible(running, 'terminate')).toBe(true);
+      expect(canStop({...running, status: 'success'})).toBe(false);
+    });
+  it.each([
+    ['registration_jobs', 'registration'], ['webui_runtime', 'registration_resume'],
+    ['webui_runtime', 'account_completion'], ['webui_runtime', 'future_type'],
+    ['account_action_tasks', 'password_change'],
+  ])('%s/%s 保留现有单条停止边界', (source_system, task_type) => {
+    const running = task({task_type, status: 'running', source_system});
+    expect(canStop(running)).toBe(false);
+    expect(eligible(running, 'terminate')).toBe(false);
+  });
   it('提链成功后的支付失败不覆盖提链事实', () => {
     expect(resultText(task({task_type: 'extract_link', status: 'failed', error_message: '支付失败',
       result_summary: {extraction_status: 'success', payment_status: 'failed', link_type: 'plus'}})))

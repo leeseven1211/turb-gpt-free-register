@@ -7,6 +7,7 @@ import uuid
 from core.operations import bulk_mutation_worker as worker, task_gateway
 from core.operations.bulk_mutations import execute_chunked_bulk, normalize_bulk_targets
 from core.operations.contracts import BulkItemResult
+from core.operations.control_policy import TERMINATION_UNAVAILABLE_MESSAGE
 from core.storage.operations import bulk_mutations as commands, bulk_terminate as storage, common
 
 TASK_TYPE = "task_terminate_bulk"
@@ -102,7 +103,7 @@ def _terminate_codex(target, run, context, command_id):
 
 def _apply(target, context, command_id):
     if target["reason_code"]:
-        reason = "任务不存在" if target["reason_code"] == "task_not_found" else "只有原生执行中的任务可以终止"
+        reason = "任务不存在" if target["reason_code"] == "task_not_found" else TERMINATION_UNAVAILABLE_MESSAGE
         return _item(target, "skipped", target["reason_code"], reason)
     run = storage.read_target(target["task_id"], target["run_id"])
     if not run or run["last_run_id"] != target["run_id"]:

@@ -218,3 +218,25 @@ it('批量终止按实际回执只清除成功选择，查询未确认时通知�
   expect(wrapper.get('.tc-feedback').text()).toContain('列表刷新异常');
   expect(wrapper.get('.tc-feedback button').text()).toBe('重试');
 });
+
+it('批量终止包含运行中的修改密码任务，排除排队项和注册来源', async () => {
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const items = [
+    {id: 31, task_type: 'plan_check', status: 'running', source_system: 'native_operations'},
+    {id: 32, task_type: 'password_change', status: 'running', source_system: 'webui_runtime'},
+    {id: 33, task_type: 'password_change', status: 'queued', source_system: 'webui_runtime'},
+    {id: 34, task_type: 'registration_resume', status: 'running', source_system: 'webui_runtime'},
+  ];
+  vi.mocked(tasksApi.list).mockResolvedValue({ok: true, items, total: 4, page: 1, page_size: 20, revision: 'runtime-terminate'});
+  vi.mocked(tasksApi.bulk).mockResolvedValue({ok: true, accepted_count: 2,
+    accepted: [{task_id: 31, state: 'stopped'}, {task_id: 32, state: 'stopped'}]});
+  const wrapper = mount(TaskCenter, {global: {stubs: {TaskDetail: true}}}); wrappers.push(wrapper);
+  wrapper.vm.setVisible(true); await flushPromises();
+  await wrapper.get('input[aria-label="全选当前页任务"]').setValue(true);
+  const button = wrapper.findAll('.tc-bulk-actions button').find(button => button.text().startsWith('终止运行'))!;
+  expect(button.text()).toContain('（2）');
+  await button.trigger('click'); await flushPromises();
+  expect(tasksApi.bulk).toHaveBeenCalledWith('terminate', [31, 32], expect.objectContaining({onAccepted: expect.any(Function)}));
+  expect(wrapper.findAll<HTMLInputElement>('tbody input[type="checkbox"]').filter(input => input.element.checked)
+    .map(input => input.attributes('aria-label'))).toEqual(['选择任务 #33', '选择任务 #34']);
+});

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 
 from core.storage import records
+from core.operations.control_policy import supports_task_center_termination
 from core.storage.operations import bulk_facts, bulk_mutations as commands, common
 
 TABLE = "operation_bulk_terminate_targets"
@@ -47,7 +48,7 @@ def freeze(command_id, task_ids, *, conn):
                            if run["status"] in common._ACTIVE_RUN_STATUSES), None)
             state = str(task.get("status") or "")
             reason = "task_not_found" if not task else (
-                "target_not_running" if task.get("source_system") != "native_operations"
+                "target_not_running" if not supports_task_center_termination(task)
                 or state not in common._ACTIVE_RUN_STATUSES or state == "queued" or not active else None)
             rows.append({
                 "ordinal": ordinal, "task_id": task_id, "run_id": active["id"] if active else None,
