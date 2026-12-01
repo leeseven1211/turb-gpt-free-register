@@ -236,12 +236,14 @@ def validate_password_session(account: dict, email: str, auth: dict) -> dict:
     return {"access_token": token, "session": session}
 
 
-def _notify(stage: str, *, checkpoint=None, report=None, message: str = "") -> None:
+def _notify(
+    stage: str, *, checkpoint=None, report=None, message: str = "", state: str = "running",
+) -> None:
     if callable(checkpoint):
         checkpoint()
     if callable(report):
         try:
-            report(stage=stage, state="running", message=message or stage, detail=None)
+            report(stage=stage, state=state, message=message or stage, detail=None)
         except (CancellationRequested, OperationCancelled, OperationLeaseLost):
             raise
         except Exception:
@@ -296,7 +298,7 @@ def _verify_saved_credentials(
     checkpoint=None,
     report=None,
 ) -> dict | None:
-    _notify("credential_readback", checkpoint=checkpoint, report=report, message="读回账号凭据")
+    _notify("credential_readback", checkpoint=checkpoint, report=report, message="读回账号凭据", state="running")
     try:
         stored = db.get_account(int(account.get("id") or 0))
         saved_session = db.get_account_chatgpt_session(int(account.get("id") or 0))
@@ -317,9 +319,13 @@ def _verify_saved_credentials(
     except (CancellationRequested, OperationCancelled, OperationLeaseLost):
         raise
     except Exception as error:
-        return _failure(error, "credential_readback", "credential_readback_failed")
+        res = _failure(error, "credential_readback", "credential_readback_failed")
+        if not res.get("request_unknown"):
+            _notify("credential_readback", report=report, message=str(res.get("message") or "账号凭据读回核验失败"), state="failed")
+        return res
+    _notify("credential_readback", report=report, message="账号凭据读回一致", state="success")
 
-    _notify("private_session_readback", checkpoint=checkpoint, report=report, message="读回私有协议会话")
+    _notify("private_session_readback", checkpoint=checkpoint, report=report, message="读回私有协议会话", state="running")
     try:
         cached = protocol_sessions.load_session(int(account.get("id") or 0), email)
         if (not _private_session_matches(cached, account, session)
@@ -332,23 +338,33 @@ def _verify_saved_credentials(
     except (CancellationRequested, OperationCancelled, OperationLeaseLost):
         raise
     except Exception as error:
-        return _failure(error, "private_session_readback", "private_session_readback_failed")
+        res = _failure(error, "private_session_readback", "private_session_readback_failed")
+        if not res.get("request_unknown"):
+            _notify("private_session_readback", report=report, message=str(res.get("message") or "私有协议会话读回核验失败"), state="failed")
+        return res
+    _notify("private_session_readback", report=report, message="私有协议会话读回一致", state="success")
 
-    _notify("business_verification", checkpoint=checkpoint, report=report, message="核验新 AT 业务身份")
+    _notify("business_verification", checkpoint=checkpoint, report=report, message="核验新 AT 业务身份", state="running")
     try:
         business = check_account_plan(token, proxy=proxy, session=None)
     except (CancellationRequested, OperationCancelled, OperationLeaseLost):
         raise
     except Exception as error:
-        return _failure(error, "business_verification", "business_check_failed")
+        res = _failure(error, "business_verification", "business_check_failed")
+        if not res.get("request_unknown"):
+            _notify("business_verification", report=report, message=str(res.get("message") or "新 AT 业务身份核验失败"), state="failed")
+        return res
     if not isinstance(business, dict) or business.get("ok") is not True:
-        return _result(
+        res = _result(
             stage="business_verification",
             cause_code=_business_cause(business),
             retryable=_business_retryable(business),
             request_unknown=bool(isinstance(business, dict) and business.get("request_unknown")),
             error_category=_business_category(business),
         )
+        if not res.get("request_unknown"):
+            _notify("business_verification", report=report, message=str(res.get("message") or "新 AT 业务身份核验失败"), state="failed")
+        return res
     session_account = session.get("account") if isinstance(session.get("account"), dict) else {}
     try:
         claims = token_claims(token)
@@ -362,15 +378,20 @@ def _verify_saved_credentials(
     )
     observed_account = str(business.get("response_account_id") or "")
     if not expected_account or not observed_account or observed_account == "default":
-        return _result(
+        res = _result(
             stage="business_verification",
             cause_code="business_identity_missing",
         )
+        _notify("business_verification", report=report, message=str(res.get("message") or "新 AT 业务身份核验失败"), state="failed")
+        return res
     if expected_account and expected_account != observed_account:
-        return _result(
+        res = _result(
             stage="business_verification",
             cause_code="business_identity_mismatch",
         )
+        _notify("business_verification", report=report, message=str(res.get("message") or "新 AT 业务身份核验失败"), state="failed")
+        return res
+    _notify("business_verification", report=report, message="新 AT 业务身份核验通过", state="success")
     return None
 
 
@@ -399,23 +420,31 @@ def complete_password_reset(
             checkpoint=checkpoint,
             report=report,
         )
-    _notify("password_authentication", checkpoint=checkpoint, report=report, message="验证新密码认证会话")
+    _notify("password_authentication", checkpoint=checkpoint, report=report, message="验证新密码认证会话", state="running")
     try:
         verified = validate_password_session(account, email, auth)
     except ProtocolPasswordResetError as error:
-        return _failure(error, "password_authentication", "authentication_failed")
+        res = _failure(error, "password_authentication", "authentication_failed")
+        if not res.get("request_unknown"):
+            _notify("password_authentication", report=report, message=str(res.get("message") or "新密码认证会话校验失败"), state="failed")
+        return res
+    _notify("password_authentication", report=report, message="新密码认证会话校验通过", state="success")
 
     recovery_id = getattr(cp, "recovery_id", None)
     expected_version = getattr(cp, "version", None)
     pending = getattr(cp, "completion_pending", True)
     if getattr(cp, "state", "confirmed") != "confirmed":
-        return _result(stage="credential_writeback", cause_code="recovery_checkpoint_invalid")
+        res = _result(stage="credential_writeback", cause_code="recovery_checkpoint_invalid")
+        _notify("credential_writeback", report=report, message=str(res.get("message") or "改密检查点状态无效"), state="failed")
+        return res
     if pending and (recovery_id is None or expected_version is None):
-        return _result(stage="credential_writeback", cause_code="recovery_checkpoint_invalid")
+        res = _result(stage="credential_writeback", cause_code="recovery_checkpoint_invalid")
+        _notify("credential_writeback", report=report, message=str(res.get("message") or "改密检查点状态无效"), state="failed")
+        return res
     token, session = verified["access_token"], verified["session"]
 
     if pending:
-        _notify("credential_writeback", checkpoint=checkpoint, report=report, message="保存新会话凭据")
+        _notify("credential_writeback", checkpoint=checkpoint, report=report, message="保存新会话凭据", state="running")
         try:
             save_manual_password_change_session(
                 int(recovery_id),
@@ -426,7 +455,11 @@ def complete_password_reset(
                 auth_method=str(auth.get("auth_method") or ""),
             )
         except Exception as error:
-            return _failure(error, "credential_writeback", "credential_writeback_failed")
+            res = _failure(error, "credential_writeback", "credential_writeback_failed")
+            if not res.get("request_unknown"):
+                _notify("credential_writeback", report=report, message=str(res.get("message") or "新会话凭据保存失败"), state="failed")
+            return res
+        _notify("credential_writeback", report=report, message="新会话凭据已保存", state="success")
 
     failure = _verify_saved_credentials(
         account=account,
@@ -442,7 +475,7 @@ def complete_password_reset(
         return failure
 
     if pending:
-        _notify("credential_completion", checkpoint=checkpoint, report=report, message="完成改密收尾")
+        _notify("credential_completion", checkpoint=checkpoint, report=report, message="完成改密收尾", state="running")
         try:
             complete_manual_password_change(
                 int(recovery_id),
@@ -451,7 +484,11 @@ def complete_password_reset(
                 access_token=token,
             )
         except Exception as error:
-            return _failure(error, "credential_completion", "credential_completion_failed")
+            res = _failure(error, "credential_completion", "credential_completion_failed")
+            if not res.get("request_unknown"):
+                _notify("credential_completion", report=report, message=str(res.get("message") or "改密收尾保存失败"), state="failed")
+            return res
+        _notify("credential_completion", report=report, message="改密收尾已完成", state="success")
     return _success()
 
 
@@ -465,7 +502,7 @@ def verify_completed_password_reset(
     report=None,
 ) -> dict:
     """重跑已完成的改密检查点，只读核验已存凭据和业务身份。"""
-    _notify("password_authentication", checkpoint=checkpoint, report=report, message="验证已保存的认证会话")
+    _notify("password_authentication", checkpoint=checkpoint, report=report, message="验证已保存的认证会话", state="running")
     if auth is None:
         token = None
         session = None
@@ -474,12 +511,16 @@ def verify_completed_password_reset(
         try:
             verified = validate_password_session(account, email, auth)
         except ProtocolPasswordResetError as error:
-            return _completed_recheck(_failure(
+            res = _completed_recheck(_failure(
                 error, "password_authentication", "authentication_failed",
             ))
+            if not res.get("request_unknown"):
+                _notify("password_authentication", report=report, message=str(res.get("message") or "认证会话校验失败"), state="failed")
+            return res
         token = verified["access_token"]
         session = verified["session"]
         protocol_session = auth.get("_protocol_session")
+    _notify("password_authentication", report=report, message="认证会话校验通过", state="success")
     failure = _verify_saved_credentials(
         account=account,
         email=email,

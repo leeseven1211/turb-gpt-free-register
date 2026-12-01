@@ -13,16 +13,35 @@ from datetime import datetime
 from typing import Any, Iterable
 
 from core.operations.run_log import redact_text
-from core.operations.stages import REGISTRATION_AUTH_STAGES, STAGES, flow_for, is_task_lifecycle_stage, normalize_stage, normalize_step_state, resolve_step, stage_label, stage_presentation_for
+from core.operations.stages import (
+    PASSWORD_COMPLETION_STAGES,
+    PASSWORD_RESET_AUTH_STAGES,
+    PASSWORD_RESET_SUB_STAGES,
+    REGISTRATION_AUTH_STAGES,
+    STAGES,
+    flow_for,
+    is_task_lifecycle_stage,
+    normalize_stage,
+    normalize_step_state,
+    resolve_step,
+    stage_label,
+    stage_presentation_for,
+)
 
 
 _CHILD_LABELS = {
     "preflight": "刷新前预检", "network": "分配刷新网络",
     "nested_live_check": "内联查活收尾",
+    "device_replay": "设备证据重放", "refresh_at": "改密前刷新会话", "pre_login": "改密前登录准备",
     "login": "打开并提交登录邮箱", "login_password": "账号密码",
     "login_mfa": "登录 MFA", "email_otp": "验证邮箱验证码",
     "mfa_challenge": "验证 TOTP MFA", "session_token": "确认登录会话",
     "password_reset": "重置密码验证", "password_reset_otp": "验证重置验证码",
+    "send_otp": "发送重置验证码", "wait_otp": "等待重置验证码",
+    "validate_otp": "校验重置验证码", "reset": "提交新密码",
+    "password_authentication": "验证新密码会话", "credential_writeback": "保存新会话凭据",
+    "credential_readback": "读回账号凭据", "private_session_readback": "读回私有协议会话",
+    "business_verification": "核验新 AT 业务身份", "credential_completion": "完成改密收尾",
     "protocol_attempt": "协议尝试", "browser_fallback": "浏览器回退",
     "password_checkpoint": "保存密码检查点", "password_remote_confirm": "确认远端密码结果",
     "twofa_checkpoint": "保存 2FA 检查点", "twofa_remote_confirm": "确认 2FA 已启用",
@@ -165,7 +184,12 @@ def _child_id(raw_stage: str, detail: dict[str, Any]) -> str | None:
     explicit = str(detail.get("child_step_id") or detail.get("child_id") or "").strip()
     if explicit:
         return explicit
-    if raw_stage in {"login", "login_password", "login_mfa", "email_otp", "mfa_challenge", "password_reset", "password_reset_otp", "recent_login", "new_email_otp", "credential_confirm", "credential_persist", "account_setup"}:
+    if raw_stage in {
+        "login", "login_password", "login_mfa", "email_otp", "mfa_challenge",
+        "password_reset", "password_reset_otp", "recent_login", "new_email_otp",
+        "credential_confirm", "credential_persist", "account_setup",
+        *PASSWORD_RESET_AUTH_STAGES, *PASSWORD_RESET_SUB_STAGES, *PASSWORD_COMPLETION_STAGES,
+    }:
         return raw_stage
     if raw_stage == "token":
         return "session_token"
@@ -649,6 +673,7 @@ def _unrecovered_failures(attempts: list[dict[str, Any]]) -> list[dict[str, Any]
         confirming = {
             "set_twofa": {"twofa", "twofa_result", "set_twofa", "twofa_remote_confirm"},
             "set_password": {"set_password", "password_remote_confirm"},
+            "password_completion": {"password_completion", "credential_completion"},
         }.get(attempt.get("main_step_id"), {attempt.get("main_step_id")})
         later = [value for value in attempts if value.get("main_step_id") == attempt.get("main_step_id")
                  and value.get("sequence", 0) > attempt.get("sequence", 0)
@@ -2192,7 +2217,7 @@ def build_progress_snapshot(
             _state(item, "failed")
         elif item.get("children") and any(child.get("state") == "running" for child in item["children"]):
             last = next((value for value in reversed(current_attempts) if value.get("main_step_id") == item["id"]), {})
-            if not (item["id"] in {"set_twofa", "set_password"} and last.get("state") == "success"):
+            if not (item["id"] in {"set_twofa", "set_password", "password_completion"} and last.get("state") == "success"):
                 _state(item, "running")
         if item.get("state") == "success":
             for child in item.get("children", []):

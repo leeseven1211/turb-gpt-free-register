@@ -2063,3 +2063,86 @@ def test_extract_link_outer_preflight_wrapper_failure_and_summary_only_backgroun
     )
     assert _step(bulk_term, "bulk_terminate")["display_status"] == "partial_success"
     assert _step(bulk_term, "result")["display_status"] == "partial_success"
+
+
+def test_password_change_protocol_flow_maps_replay_refresh_and_completion_without_unknown_stages():
+    run = _run(
+        "running",
+        data={"steps": ["password"], "force_password_reset": True, "config_snapshot": {"password_driver": "protocol"}},
+    )
+    mid_events = [
+        _event(1, "network", "running", created_at="2026-12-01T00:00:00Z"),
+        _event(2, "network", "success", created_at="2026-12-01T00:00:01Z"),
+        _event(3, "device_replay", "skipped", message="注册设备证据不足，本次按普通改密执行", created_at="2026-12-01T00:00:02Z"),
+        _event(4, "refresh_at", "running", message="改密前建立完整登录上下文", created_at="2026-12-01T00:00:03Z"),
+        _event(5, "refresh_at", "success", message="改密前登录上下文已就绪", created_at="2026-12-01T00:00:10Z"),
+        _event(6, "password_reset", "running", created_at="2026-12-01T00:00:11Z"),
+        _event(7, "password_reset_otp", "running", created_at="2026-12-01T00:00:12Z"),
+        _event(8, "password_reset_otp", "success", created_at="2026-12-01T00:00:25Z"),
+        _event(9, "login_password", "running", detail={"checkpoint": "password_reset_submitted"}, created_at="2026-12-01T00:00:26Z"),
+        _event(10, "password_reset", "success", created_at="2026-12-01T00:00:30Z"),
+        _event(11, "login_password", "running", detail={"checkpoint": "password_change_verification"}, created_at="2026-12-01T00:00:31Z"),
+        _event(12, "login_password_result", "success", detail={"checkpoint": "password_change_confirmed"}, created_at="2026-12-01T00:00:40Z"),
+        _event(13, "password_authentication", "running", created_at="2026-12-01T00:00:41Z"),
+        _event(14, "password_authentication", "success", created_at="2026-12-01T00:00:41.200Z"),
+        _event(15, "credential_writeback", "running", created_at="2026-12-01T00:00:41.300Z"),
+        _event(16, "credential_writeback", "success", created_at="2026-12-01T00:00:41.500Z"),
+        _event(17, "credential_readback", "running", created_at="2026-12-01T00:00:41.600Z"),
+        _event(18, "credential_readback", "success", created_at="2026-12-01T00:00:41.800Z"),
+        _event(19, "private_session_readback", "running", created_at="2026-12-01T00:00:41.900Z"),
+        _event(20, "private_session_readback", "success", created_at="2026-12-01T00:00:42.000Z"),
+        _event(21, "business_verification", "running", created_at="2026-12-01T00:00:42.100Z"),
+    ]
+    mid = build_progress_snapshot(901, 902, "password_change", run, mid_events)
+    assert [item["id"] for item in mid["main_steps"]] == [
+        "network", "authenticate", "set_password", "password_completion", "result",
+    ]
+    assert not any(item["id"].startswith("unknown:") for item in mid["main_steps"])
+    assert _step(mid, "network")["state"] == "success"
+    assert _step(mid, "authenticate")["state"] == "success"
+    assert _step(mid, "set_password")["state"] == "success"
+    assert _step(mid, "password_completion")["state"] == "running"
+    assert mid["current"]["step_id"] == "password_completion"
+    assert mid["current"]["child_step_id"] == "business_verification"
+    assert mid["current"]["label"] == "核验新 AT 业务身份"
+
+    done_events = [
+        *mid_events,
+        _event(22, "business_verification", "success", created_at="2026-12-01T00:00:44.000Z"),
+        _event(23, "credential_completion", "running", created_at="2026-12-01T00:00:44.100Z"),
+        _event(24, "credential_completion", "success", created_at="2026-12-01T00:00:44.500Z"),
+    ]
+    done = build_progress_snapshot(901, 902, "password_change", {**run, "status": "success"}, done_events)
+    assert [item["display_status"] for item in done["main_steps"]] == [
+        "success", "success", "success", "success", "success",
+    ]
+    completion = _step(done, "password_completion")
+    assert all(child["state"] == "success" for child in completion["children"])
+    assert [child["id"] for child in completion["children"]] == [
+        "password_authentication", "credential_writeback", "credential_readback",
+        "private_session_readback", "business_verification", "credential_completion",
+    ]
+
+
+def test_password_change_historical_unclosed_events_avoid_unknown_cards():
+    historical = [
+        _event(1, "network", "success", created_at="2026-12-01T00:00:00Z"),
+        _event(2, "device_replay", "running", created_at="2026-12-01T00:00:01Z"),
+        _event(3, "refresh_at", "running", created_at="2026-12-01T00:00:02Z"),
+        _event(4, "login_password_result", "success", detail={"checkpoint": "password_change_confirmed"}, created_at="2026-12-01T00:01:40Z"),
+        _event(5, "password_authentication", "running", created_at="2026-12-01T00:01:41Z"),
+        _event(6, "credential_writeback", "running", created_at="2026-12-01T00:01:41.500Z"),
+        _event(7, "credential_readback", "running", created_at="2026-12-01T00:01:41.800Z"),
+        _event(8, "private_session_readback", "running", created_at="2026-12-01T00:01:42.000Z"),
+        _event(9, "business_verification", "running", created_at="2026-12-01T00:01:42.200Z"),
+    ]
+    snap = build_progress_snapshot(
+        903, 904, "password_change",
+        _run("running", data={"force_password_reset": True, "config_snapshot": {"password_driver": "protocol"}}),
+        historical,
+    )
+    assert [item["id"] for item in snap["main_steps"]] == [
+        "network", "authenticate", "set_password", "password_completion", "result",
+    ]
+    assert not any(item["id"].startswith("unknown:") for item in snap["main_steps"])
+    assert snap["current"]["label"] == "核验新 AT 业务身份"

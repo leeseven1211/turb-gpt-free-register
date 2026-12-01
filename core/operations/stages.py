@@ -16,6 +16,18 @@ REGISTRATION_AUTH_STAGES = (
     "page", "submit_email", "auth_redirect", "login", "credential_prepare", "password", "login_password", "email_otp",
 )
 
+# 改密流程的认证准备、重置子阶段与改密后凭据核验收尾阶段。
+PASSWORD_RESET_AUTH_STAGES = ("device_replay", "refresh_at", "pre_login")
+PASSWORD_RESET_SUB_STAGES = ("send_otp", "wait_otp", "validate_otp", "reset")
+PASSWORD_COMPLETION_STAGES = (
+    "password_authentication",
+    "credential_writeback",
+    "credential_readback",
+    "private_session_readback",
+    "business_verification",
+    "credential_completion",
+)
+
 
 STEP_STATES = frozenset({"pending", "running", "success", "skipped", "failed"})
 
@@ -116,6 +128,19 @@ STAGES: dict[str, dict[str, str]] = {
     "password_checkpoint": {"label": "保存密码检查点", "group": "security"},
     "password_reset": {"label": "重置账号密码", "group": "security"},
     "password_reset_otp": {"label": "验证密码重置邮件", "group": "identity"},
+    "refresh_at": {"label": "改密前刷新会话", "group": "identity"},
+    "pre_login": {"label": "改密前登录准备", "group": "identity"},
+    "send_otp": {"label": "发送重置验证码", "group": "identity"},
+    "wait_otp": {"label": "等待重置验证码", "group": "identity"},
+    "validate_otp": {"label": "校验重置验证码", "group": "identity"},
+    "reset": {"label": "提交新密码", "group": "security"},
+    "password_completion": {"label": "保存与核验凭据", "group": "security"},
+    "password_authentication": {"label": "验证新密码会话", "group": "security"},
+    "credential_writeback": {"label": "保存新会话凭据", "group": "security"},
+    "credential_readback": {"label": "读回账号凭据", "group": "security"},
+    "private_session_readback": {"label": "读回私有协议会话", "group": "security"},
+    "business_verification": {"label": "核验新 AT 业务身份", "group": "security"},
+    "credential_completion": {"label": "完成改密收尾", "group": "security"},
     "change_email": {"label": "换绑邮箱", "group": "identity"},
     "change_email_begin": {"label": "发起邮箱换绑", "group": "identity"},
     "change_email_verify": {"label": "确认新邮箱", "group": "identity"},
@@ -228,19 +253,35 @@ TASK_TEMPLATES: _FLOW = {
     ),
     "account_setup_retry": _flow(
         _s("network"), _s("plan_check", depends_on=("network",)), _s("browser", depends_on=("network",)),
-        _s("authenticate", "login", "email_otp", "mfa_challenge", depends_on=("network",)),
-        _s("set_password", "login_password", "password_reset", "password_reset_otp", "password_checkpoint", depends_on=("authenticate",)),
+        _s("authenticate", "login", "email_otp", "mfa_challenge", *PASSWORD_RESET_AUTH_STAGES, depends_on=("network",)),
+        _s(
+            "set_password",
+            "login_password", "password_reset", "password_reset_otp", "password_checkpoint",
+            *PASSWORD_RESET_SUB_STAGES, *PASSWORD_COMPLETION_STAGES,
+            depends_on=("authenticate",),
+        ),
         _s("set_twofa", "twofa", "twofa_result", depends_on=("authenticate",)),
     ),
     "password_setup": _flow(
         _s("network"), _s("browser", depends_on=("network",)),
-        _s("authenticate", "login", "email_otp", "mfa_challenge", depends_on=("network",)),
-        _s("set_password", "login_password", "password_reset", "password_reset_otp", "password_checkpoint", depends_on=("authenticate",)),
+        _s("authenticate", "login", "email_otp", "mfa_challenge", *PASSWORD_RESET_AUTH_STAGES, depends_on=("network",)),
+        _s(
+            "set_password",
+            "login_password", "password_reset", "password_reset_otp", "password_checkpoint",
+            *PASSWORD_RESET_SUB_STAGES, *PASSWORD_COMPLETION_STAGES,
+            depends_on=("authenticate",),
+        ),
     ),
     "password_change": _flow(
         _s("network"), _s("browser", depends_on=("network",)),
-        _s("authenticate", "login", "email_otp", "mfa_challenge", depends_on=("network",)),
-        _s("set_password", "login_password", "password_reset", "password_reset_otp", "password_checkpoint", depends_on=("authenticate",)),
+        _s("authenticate", "login", "email_otp", "mfa_challenge", *PASSWORD_RESET_AUTH_STAGES, depends_on=("network",)),
+        _s(
+            "set_password",
+            "login_password", "password_reset", "password_reset_otp", "password_checkpoint",
+            *PASSWORD_RESET_SUB_STAGES,
+            depends_on=("network",),
+        ),
+        _s("password_completion", *PASSWORD_COMPLETION_STAGES, depends_on=("set_password",)),
     ),
     "twofa_setup": _flow(_s("network"), _s("set_twofa", "twofa", "twofa_result", depends_on=("network",))),
     "twofa_change": _flow(
@@ -250,7 +291,8 @@ TASK_TEMPLATES: _FLOW = {
     ),
     "account_completion": _flow(
         _s("plan"), _s("refresh_dispatch", "refresh_token", "dispatch"), _s("account_setup_dispatch", "account_setup"), _s("network"), _s("plan_check"), _s("browser"),
-        _s("authenticate", "login", "login_password", "email_otp", "mfa_challenge"), _s("set_password", "password_reset", "password_checkpoint"),
+        _s("authenticate", "login", "login_password", "email_otp", "mfa_challenge", *PASSWORD_RESET_AUTH_STAGES),
+        _s("set_password", "password_reset", "password_checkpoint", *PASSWORD_RESET_SUB_STAGES, *PASSWORD_COMPLETION_STAGES),
         _s("set_twofa", "twofa", "twofa_result"), _s("codex_dispatch", "codex", "oauth", "dispatch"),
     ),
     # 依赖只说明明确失败后哪些本地步骤无法进入，不强制按模板顺序运行。
@@ -340,7 +382,7 @@ _PRESENTATION_CONDITIONS: dict[str, dict[str, tuple[str, str | None, tuple[str, 
         "plan_check": ("本次任务启用套餐查询", "plan_check_enabled", ()),
     } for task_type in ("registration", "registration_resume")
 }
-for _task_type in ("twofa_retry", "account_setup_retry", "password_setup", "password_change", "twofa_setup", "twofa_change", "account_completion"):
+for _task_type in ("twofa_retry", "account_setup_retry", "password_setup", "twofa_setup", "twofa_change", "account_completion"):
     _PRESENTATION_CONDITIONS[_task_type] = {
         "browser": ("所选驱动或回退流程需要浏览器时进入", None, ()),
         "authenticate": ("当前登录态需要认证时进入", None, ()),
@@ -348,6 +390,10 @@ for _task_type in ("twofa_retry", "account_setup_retry", "password_setup", "pass
         "set_twofa": ("计划要求配置或更改 2FA", None, ("twofa",)),
         "plan_check": ("计划要求查询套餐", None, ("plan_check",)),
     }
+_PRESENTATION_CONDITIONS["password_change"] = {
+    "browser": ("所选驱动或回退流程需要浏览器时进入", None, ()),
+    "authenticate": ("改密前刷新会话或需要登录认证时进入", None, ()),
+}
 _PRESENTATION_CONDITIONS.update({
     "codex_retry": {
         "browser": ("所选授权驱动需要浏览器时进入", None, ()),
@@ -428,12 +474,11 @@ def flow_for(task_type: Any, run: dict[str, Any] | None = None) -> list[dict[str
     password_driver = str(result_summary.get("password_driver") or config.get("password_driver") or "").lower()
     twofa_driver = str(result_summary.get("twofa_driver") or config.get("twofa_driver") or "").lower()
     if (
-        task_key in {"password_setup", "account_setup_retry", "account_completion"}
+        task_key in {"password_setup", "password_change", "account_setup_retry", "account_completion"}
         and password_driver == "protocol"
         and not result_summary.get("browser_opened")
-        and not data.get("force_password_reset")
         and not data.get("force_twofa_change")
-        and (task_key == "password_setup" or twofa_driver not in {"browser", "roxy", "roxybrowser", "browser_fallback"})
+        and (task_key in {"password_setup", "password_change"} or twofa_driver not in {"browser", "roxy", "roxybrowser", "browser_fallback"})
     ):
         flow = tuple(item for item in flow if item["id"] != "browser")
     if task_key == "codex_retry" and run is not None:
@@ -447,8 +492,10 @@ def flow_for(task_type: Any, run: dict[str, Any] | None = None) -> list[dict[str
     allowed = set()
     # planned_steps 使用 operation 层名称而非 UI ID；在此做兼容翻译，
     # 保证模板和投影共用一套定义，明确收窄的计划不会重新展示全部分支。
-    if task_key in {"password_setup", "password_change"}:
+    if task_key == "password_setup":
         allowed = {"network", "browser", "authenticate", "set_password"}
+    elif task_key == "password_change":
+        allowed = {"network", "browser", "authenticate", "set_password", "password_completion"}
     elif task_key in {"twofa_setup", "twofa_change", "twofa_retry", "account_setup_retry"}:
         allowed = {"network"}
         if "plan_check" in planned:
@@ -553,6 +600,14 @@ def resolve_step(task_type: Any, stage: Any, detail: dict[str, Any] | None = Non
                 return candidate
     if raw == "refresh_token" and "token" in known:
         return "token"
+    if raw in PASSWORD_COMPLETION_STAGES:
+        for candidate in ("password_completion", "set_password"):
+            if candidate in known:
+                return candidate
+    if raw in PASSWORD_RESET_AUTH_STAGES and "authenticate" in known:
+        return "authenticate"
+    if raw in PASSWORD_RESET_SUB_STAGES and "set_password" in known:
+        return "set_password"
     if raw in {"login", "login_password", "login_mfa", "email_otp", "mfa_challenge", "password_reset", "password_reset_otp", "token"}:
         for candidate in ("authenticate", "login_password", "set_password"):
             if candidate in known:

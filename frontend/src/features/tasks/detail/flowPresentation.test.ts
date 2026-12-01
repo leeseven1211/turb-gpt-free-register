@@ -284,6 +284,14 @@ describe('阶段与依赖展示', () => {
     expect(wrapper.get('.tc-progress-heading small').text()).toBe('按实际执行顺序与依赖排列');
     await wrapper.setProps({
       progress: {
+        task_id: 1, run_id: 10, revision: '1b', source: 'explicit', outcome: { status: 'running' },
+        current: { step_id: 'password_completion', child_step_id: 'business_verification', label: '核验新 AT 业务身份', child_label: '核验新 AT 业务身份', state: 'running' },
+        main_steps: [step({ id: 'password_completion', label: '保存与核验凭据', state: 'running' })],
+      },
+    });
+    expect(wrapper.get('.tc-progress-heading strong').text()).toBe('当前：保存与核验凭据 · 核验新 AT 业务身份');
+    await wrapper.setProps({
+      progress: {
         task_id: 1, run_id: 10, revision: '2', source: 'insufficient_evidence', outcome: { status: 'running' },
         current: { step_id: 'phone_check', label: '检查手机验证', state: 'skipped' },
         main_steps: [],

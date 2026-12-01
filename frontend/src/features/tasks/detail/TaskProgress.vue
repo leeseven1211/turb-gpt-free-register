@@ -41,6 +41,8 @@ const currentText = computed(() => {
   const current = props.progress?.current;
   if (!current) return '执行阶段';
   const currentRecord = current as Record<string, unknown>;
+  const parentStep = allSteps.value.find(step => stepId(step) === text(currentRecord.step_id));
+  const parentName = parentStep ? stepLabel(parentStep) : '';
   const currentName = text(currentRecord.label || currentRecord.step_id);
   const currentState = text(currentRecord.state).toLowerCase();
   if (currentState === 'success' || currentState === 'skipped') {
@@ -50,7 +52,11 @@ const currentText = computed(() => {
       : `当前：已完成${currentName} · 正在进入下一阶段`;
   }
   const childLabel = text(currentRecord.child_label);
-  return `当前：${currentName || '执行中'}${childLabel ? ` · ${childLabel}` : ''}`;
+  if (parentName && childLabel && parentName !== childLabel) {
+    return `当前：${parentName} · ${childLabel}`;
+  }
+  const suffix = childLabel && childLabel !== currentName ? ` · ${childLabel}` : '';
+  return `当前：${currentName || '执行中'}${suffix}`;
 });
 const sourceSubtitle = computed(() => {
   if (props.progress?.source === 'legacy_derived') return '历史记录还原';

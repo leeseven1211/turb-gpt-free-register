@@ -646,18 +646,25 @@ def _run_password_reset(
             replay_context.update(status="unavailable", reason=exc.code)
             if isinstance(exc.detail.get("source_metadata"), dict):
                 replay_context["source_metadata"] = exc.detail["source_metadata"]
+            unknown = getattr(recovered, "state", "") in {"started", "unknown"}
+            if not unknown:
+                note("device_replay", "缺少严格重放所需的注册设备证据", state="failed",
+                     replay_status="unavailable", cause_code=exc.code)
             return _error(
                 exc.code, "device", message="缺少严格重放所需的注册设备证据",
                 stage="device_replay", cause_code=exc.code, mutation_submitted=False,
-                request_unknown=getattr(recovered, "state", "") in {"started", "unknown"},
+                request_unknown=unknown,
                 password_confirmed=getattr(recovered, "state", "") == "confirmed",
                 detail=exc.detail,
             )
         replay_snapshot = replay_context.get("snapshot")
         replay_provenance = replay_context.get("recovery_provenance")
         if replay_context.get("reason"):
-            note("device_replay", "注册设备证据不足，本次按普通改密执行",
+            note("device_replay", "注册设备证据不足，本次按普通改密执行", state="skipped",
                  replay_status=replay_context["status"], cause_code=replay_context["reason"])
+        elif replay_snapshot:
+            note("device_replay", f"已绑定注册设备证据（{replay_context['driver']}）", state="success",
+                 replay_status=replay_context["status"], driver=replay_context["driver"])
         if recovered is not None and recovered.state in {"started", "unknown", "confirmed"}:
             verification = verify_candidate(recovered.password)
             if _password_verification_accepted(verification):
@@ -742,14 +749,17 @@ def _run_password_reset(
             return finish(verify)
 
         if not replay_snapshot and refresh_before_reset and (_session_stale(account) or not _has_login_cookies(cached)):
-            note("refresh_at", "改密前建立完整登录上下文，取得可重置的会话")
+            note("refresh_at", "改密前建立完整登录上下文，取得可重置的会话", state="running")
             refreshed_context = {}
             failure = _refresh_before_reset(
                 email, proxy=proxy, proxy_supplier=proxy_supplier, account=account,
                 refresh_driver=refresh_driver, authenticated_context=refreshed_context,
             )
             if failure is not None:
+                note("refresh_at", str(failure.get("message") or "改密前刷新会话失败"), state="failed",
+                     cause_code=failure.get("cause_code") or failure.get("error_code"))
                 return failure
+            note("refresh_at", "改密前登录上下文已就绪", state="success")
             account = db.get_account_by_email(email) or account
             cached = refreshed_context or protocol_sessions.load_session(account_id, email) or {}
             remembered = device_profiles.load_profile(account_id, email) or {}
@@ -862,6 +872,8 @@ def _run_password_reset(
         if not otp_code:
             if last_otp_error is not None:
                 raise last_otp_error
+            note("password_reset_otp", "等待本轮重置验证码超时", state="failed",
+                 cause_code="password_reset_otp_timeout")
             return _error("password_reset_otp_timeout", "email", stage="wait_otp",
                           message="等待本轮重置验证码超时", retryable=True)
 
@@ -887,6 +899,7 @@ def _run_password_reset(
                 "password_reset_page_unconfirmed", "验码后尚未确认进入新密码步骤",
                 stage="validate_otp", category="auth", cause_code="reset_page_missing", retryable=True,
             )
+        note("password_reset_otp", "重置验证码校验通过", state="success")
         note("password_reset", "验证码通过，准备提交新密码")
 
         try:
@@ -960,9 +973,12 @@ def _run_password_reset(
         confirmed = recovery.checkpoint is not None and recovery.checkpoint.state == "confirmed"
         if remote_dispatched and not confirmed:
             mark_unknown()
+        unknown = (exc.request_unknown or reset_response_accepted or pending_unknown()) and not confirmed
+        if not unknown and exc.stage:
+            note(exc.stage, str(exc), state="failed", cause_code=exc.cause_code or exc.code)
         return _error(
             exc.code, exc.category, message=str(exc), retryable=exc.retryable,
-            request_unknown=(exc.request_unknown or reset_response_accepted or pending_unknown()) and not confirmed, stage=exc.stage,
+            request_unknown=unknown, stage=exc.stage,
             cause_code=exc.cause_code, password_confirmed=confirmed, detail=exc.detail,
             mutation_submitted=dispatched_fact(),
             rejected=remote_dispatched and not reset_response_accepted and not exc.request_unknown and not confirmed,
@@ -970,10 +986,14 @@ def _run_password_reset(
     except recovery_store.PasswordRecoveryError as exc:
         persist_error_evidence(exc)
         confirmed = recovery.checkpoint is not None and recovery.checkpoint.state == "confirmed"
+        unknown = (remote_dispatched or pending_unknown()) and not confirmed
+        msg = f"改密检查点或收尾写回失败：{exc.code}"
+        if not unknown and active_stage:
+            note(active_stage, msg, state="failed", cause_code=exc.code)
         return _error(
             "password_reset_checkpoint_failed", "runtime",
-            message=f"改密检查点或收尾写回失败：{exc.code}", retryable=True,
-            request_unknown=(remote_dispatched or pending_unknown()) and not confirmed, stage=active_stage,
+            message=msg, retryable=True,
+            request_unknown=unknown, stage=active_stage,
             cause_code=exc.code, password_confirmed=confirmed,
             mutation_submitted=dispatched_fact(),
         )
@@ -988,12 +1008,16 @@ def _run_password_reset(
             except Exception:
                 logger.warning("[改密] 未知回执状态保存失败", exc_info=True)
         cause = str(getattr(exc, "code", "") or type(exc).__name__)
+        unknown = (remote_dispatched or pending_unknown()) and not confirmed
+        msg = f"{'密码已确认，收尾' if confirmed else '改密'}在 {active_stage} 阶段未完成：{cause}"
+        if not unknown and active_stage:
+            note(active_stage, msg, state="failed", cause_code=cause)
         return _error(
             "password_reset_completion_failed" if confirmed else "password_reset_stage_failed",
             str(getattr(exc, "category", "") or "runtime"),
-            message=f"{'密码已确认，收尾' if confirmed else '改密'}在 {active_stage} 阶段未完成：{cause}",
+            message=msg,
             retryable=cause != "auth_page_response_headers_invalid",
-            request_unknown=(remote_dispatched or pending_unknown()) and not confirmed,
+            request_unknown=unknown,
             password_confirmed=confirmed, stage=active_stage, cause_code=cause,
             mutation_submitted=dispatched_fact(),
         )

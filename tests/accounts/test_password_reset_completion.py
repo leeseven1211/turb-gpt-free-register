@@ -394,6 +394,80 @@ def test_completion_uses_response_account_id_instead_of_jwt_overwritten_account_
     complete_credentials.assert_called_once()
 
 
+def test_complete_password_reset_closes_every_reported_stage_on_success_and_failure():
+    auth = {"ok": True, "access_token": TOKEN, "session": SESSION}
+    stored_account = {**ACCOUNT, "access_token": TOKEN}
+    events: list[tuple[str, str]] = []
+
+    def record_report(*, stage, state, message="", detail=None):
+        events.append((stage, state))
+
+    with (
+        patch.object(reset_completion, "save_manual_password_change_session"),
+        patch.object(reset_completion, "complete_manual_password_change"),
+        patch.object(reset_completion.protocol_sessions, "load_session", return_value=_private_cache()),
+        patch.object(reset_completion.db, "get_account", return_value=stored_account),
+        patch.object(reset_completion.db, "get_account_chatgpt_session", return_value=SESSION),
+        patch.object(
+            reset_completion,
+            "check_account_plan",
+            return_value={"ok": True, "response_account_id": "acct-1"},
+        ),
+    ):
+        ok_res = reset_completion.complete_password_reset(
+            recovery=_checkpoint(),
+            owner=OWNER,
+            account=ACCOUNT,
+            email=EMAIL,
+            auth=auth,
+            report=record_report,
+        )
+
+    assert ok_res["ok"] is True
+    assert events == [
+        ("password_authentication", "running"),
+        ("password_authentication", "success"),
+        ("credential_writeback", "running"),
+        ("credential_writeback", "success"),
+        ("credential_readback", "running"),
+        ("credential_readback", "success"),
+        ("private_session_readback", "running"),
+        ("private_session_readback", "success"),
+        ("business_verification", "running"),
+        ("business_verification", "success"),
+        ("credential_completion", "running"),
+        ("credential_completion", "success"),
+    ]
+
+    fail_events: list[tuple[str, str]] = []
+    with (
+        patch.object(reset_completion, "save_manual_password_change_session"),
+        patch.object(reset_completion, "complete_manual_password_change"),
+        patch.object(reset_completion.protocol_sessions, "load_session", return_value=_private_cache()),
+        patch.object(reset_completion.db, "get_account", return_value=stored_account),
+        patch.object(reset_completion.db, "get_account_chatgpt_session", return_value=SESSION),
+        patch.object(
+            reset_completion,
+            "check_account_plan",
+            return_value={"ok": False, "error": "http_401"},
+        ),
+    ):
+        fail_res = reset_completion.complete_password_reset(
+            recovery=_checkpoint(),
+            owner=OWNER,
+            account=ACCOUNT,
+            email=EMAIL,
+            auth=auth,
+            report=lambda *, stage, state, message="", detail=None: fail_events.append((stage, state)),
+        )
+
+    assert fail_res["ok"] is False
+    assert fail_events[-2:] == [
+        ("business_verification", "running"),
+        ("business_verification", "failed"),
+    ]
+
+
 def test_parse_accounts_check_preserves_response_identity_when_claims_override_account_id():
     payload = {
         "accounts": {
