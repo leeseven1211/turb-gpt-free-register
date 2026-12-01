@@ -69,8 +69,8 @@ const submit = async () => {await page.get('form').trigger('submit'); await flus
     assert.match(markup, /已废跳过/); assert.doesNotMatch(markup, /<img|<script>/);
     assert.match(page.text(), /不限当前页，不受勾选、搜索或其他筛选条件影响/);
     assert.equal(element('accountInspectionHistory').getAttribute('aria-labelledby'), 'accountInspectionHistoryTitle');
-    const taskPresentation = fs.readFileSync('frontend/src/features/tasks/presentation.ts', 'utf8');
-    assert.match(taskPresentation, /account_inspection_batch: '巡检批次'/);
+    const {labels} = h.load('src/features/tasks/presentation.ts');
+    assert.equal(labels.task_type.account_inspection_batch, '巡检批次');
     // Keep unknown-provider/disabled capability coverage against the new real owner.
     const {createRequire} = require('node:module');
     const frontendRequire = createRequire(require('node:path').resolve('frontend/package.json'));

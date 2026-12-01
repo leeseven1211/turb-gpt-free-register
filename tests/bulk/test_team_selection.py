@@ -123,7 +123,7 @@ class TeamSelectionStorageTests(PostgresTestCase):
             read_team_selection(str(selected["id"]), 1, "7")
         self.assertEqual("selection_not_ready", error.exception.code)
 
-    def test_old_query_selection_replay_accepts_missing_default_team_scope(self):
+    def test_old_query_selection_replay_accepts_missing_default_account_scopes(self):
         payload = {"operation": {"key": "team_join", "version": 1}, "parameters": {"team_id": "7"},
                    "source": {"kind": "query", "query": {"archived": "all"}}}
         request_key = uuid.uuid4().hex
@@ -131,7 +131,7 @@ class TeamSelectionStorageTests(PostgresTestCase):
         with bulk_common.connect() as conn, conn.cursor() as cur:
             cur.execute(
                 f"""UPDATE {bulk_common.table('operation_selections')}
-                    SET query_spec=query_spec #- '{{source,query,team_scope}}'
+                    SET query_spec=query_spec #- '{{source,query,team_scope}}' #- '{{source,query,plus_scope}}'
                     WHERE id=%s""", (selected["id"],))
         replay = service.create_selection(payload, request_key)
         self.assertEqual(selected["id"], replay["id"])

@@ -21,6 +21,7 @@ from psycopg_pool import PoolTimeout
 
 from core.accounts.inspection import service as account_inspection_service
 from core.accounts import registration_retry as account_registration_retry
+from core.accounts.query import PLUS_SCOPES
 from core import account_task_store
 from core.storage import admin_repository
 from core.storage.accounts import bulk_mutations as account_bulk_mutations
@@ -188,7 +189,7 @@ def create_accounts_blueprint(context: WebUIContext):
             if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 120):
                 raise ValueError("idempotency_key 必须为 1–120 个字符")
             task = account_inspection_service.start_inspection(workers=data.get("workers"),
-                archived=data.get("archived", "0"), idempotency_key=key)
+                archived=data.get("archived", "0"), plus_scope=data.get("plus_scope", "all"), idempotency_key=key)
         except ValueError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
         return jsonify({"ok": True, "task": task, "created": task["created"]}), 202
@@ -219,7 +220,7 @@ def create_accounts_blueprint(context: WebUIContext):
         if not isinstance(data, dict) or "archived" not in data:
             return jsonify({"ok": False, "error": "必须明确指定归档范围"}), 400
         try:
-            count = account_inspections.delete_deactivated(data["archived"])
+            count = account_inspections.delete_deactivated(data["archived"], plus_scope=data.get("plus_scope", "all"))
         except (ValueError, TypeError) as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
         return jsonify({"ok": True, "deleted_count": count})
@@ -285,6 +286,9 @@ def create_accounts_blueprint(context: WebUIContext):
         team_scope = request.args.get("team_scope", "all")
         if team_scope not in {"all", "team", "non_team"}:
             return jsonify({"ok": False, "error": "Team 账号范围无效", "field": "team_scope"}), 422
+        plus_scope = request.args.get("plus_scope", "all")
+        if plus_scope not in PLUS_SCOPES:
+            return jsonify({"ok": False, "error": "Plus 账号范围无效", "field": "plus_scope"}), 422
         plan_filter = str(request.args.get("plan", default="") or "").lower()
         q = str(request.args.get("q", default="") or "").strip()
         search_terms = parse_account_search(q)
@@ -306,6 +310,7 @@ def create_accounts_blueprint(context: WebUIContext):
             admin_repository.PageRequest(page=page, page_size=page_size, filters=column_filters),
             archived=archived,
             team_scope=team_scope,
+            plus_scope=plus_scope,
             plan=plan_filter,
             q=q,
             date_from=date_from or "",
@@ -404,6 +409,9 @@ def create_accounts_blueprint(context: WebUIContext):
         team_scope = request.args.get("team_scope", "all")
         if team_scope not in {"all", "team", "non_team"}:
             return jsonify({"ok": False, "error": "Team 账号范围无效", "field": "team_scope"}), 422
+        plus_scope = request.args.get("plus_scope", "all")
+        if plus_scope not in PLUS_SCOPES:
+            return jsonify({"ok": False, "error": "Plus 账号范围无效", "field": "plus_scope"}), 422
         plan_filter = str(request.args.get("plan", default="") or "").lower()
         q = str(request.args.get("q", default="") or "").strip()
         column_filters = {
@@ -421,6 +429,7 @@ def create_accounts_blueprint(context: WebUIContext):
             compact=str(request.args.get("compact") or "").lower() in {"1", "true"},
             archived=archived,
             team_scope=team_scope,
+            plus_scope=plus_scope,
             plan=plan_filter,
             q=q,
             date_from=date_from,

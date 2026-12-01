@@ -203,11 +203,14 @@ test('账号读取为空时显示明确原因；无效账号 ID 不触发导航'
   assert.equal(invalid.calls.toast.length, 4);
 });
 
-test('管理母号按事实进入普通或归档账号页，已归档的 joined 成员仍进入 Team 页', async () => {
-  for (const [row, view, teamScope, archived] of [
-    [{id: '123', archived: false, team_memberships: []}, 'active', 'non_team', '0'],
-    [{id: '123', archived: true, team_memberships: []}, 'archived', 'all', 'only'],
-    [{id: '123', archived: true, team_memberships: [{membership_state: 'joined'}]}, 'team', 'team', 'all'],
+test('账号详情按当前套餐优先进入 Plus，其他账号按成员和归档状态定位', async () => {
+  for (const [row, view, teamScope, archived, plusScope] of [
+    [{id: '123', archived: false, team_memberships: []}, 'active', 'non_team', '0', 'non_plus'],
+    [{id: '123', archived: true, team_memberships: [], plan_type: 'plus', current_plan_type: 'free'}, 'archived', 'all', 'only', 'non_plus'],
+    [{id: '123', archived: true, team_memberships: [{membership_state: 'joined'}]}, 'team', 'team', 'all', 'all'],
+    [{id: '123', archived: true, current_plan_type: ' PLUS ', team_memberships: [{membership_state: 'joined'}]}, 'plus', 'all', 'all', 'plus'],
+    [{id: '123', archived: false, current_plan_type: ' ', plan_type: 'ChatGPT_PLUS'}, 'plus', 'all', 'all', 'plus'],
+    [{id: '123', current_plan_type: 'free_plus_trial', plus_trial_eligible: true}, 'active', 'non_team', '0', 'non_plus'],
   ]) {
     const h = setup({lookupRow: row});
     const pending = h.bridge.openDetailById('123');
@@ -215,6 +218,7 @@ test('管理母号按事实进入普通或归档账号页，已归档的 joined 
     assert.deepEqual(h.calls.navigation, [['accounts', view]]);
     assert.equal(h.calls.refreshes[0].query.team_scope, teamScope);
     assert.equal(h.calls.refreshes[0].query.archived, archived);
+    assert.equal(h.calls.refreshes[0].query.plus_scope, plusScope);
     h.calls.refreshes[0].finish(['123']);
     await pending;
     assert.deepEqual(h.calls.details, [['123', null]]);

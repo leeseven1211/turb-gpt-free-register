@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from core.storage import admin_repository as repo
 from core.storage import records as rs
+from core.storage.accounts.promotion_offers import offer_key
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 
@@ -137,7 +138,10 @@ class AccountMultiFilterTests(PostgresTestCase):
             "token": ("has", {"has": 1, "none": 1}),
             "password": ("has", {"has": 1, "none": 1}),
             "plan": ("free", {"free": 1, "unqueried": 1}),
-            "promotion": ("free_trial", {"free_trial": 1, "pending": 1}),
+            "promotion": ("free_trial", {
+                "free_trial": 1, "pending": 1,
+                offer_key("plus", "free_trial", None, None, None): 1,
+            }),
             "totp": ("enabled", {"enabled": 1, "disabled": 1}),
             "risk": ("detected", {"detected": 1, "pending": 1}),
             "codex": ("success", {"success": 1, "skipped": 1}),

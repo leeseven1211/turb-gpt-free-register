@@ -21,6 +21,7 @@ PROMOTION_OFFER_VALUES = tuple(
     f"{plan}_{discount}" for plan in ("plus", "go") for discount in ("100", "50", "other")
 ) + ("plus_50_1m", "plus_50_2m", "plus_50_3m", "team_eligible")
 PROMOTION_OFFER_KEY_RE = re.compile(r"^offer_v1_[0-9a-f]{32}$")
+PLUS_SCOPES = ("all", "plus", "non_plus")
 STATIC_VALUES = {
     "registration_driver": ["roxy", "roxy_oss", "protocol", "protocol_oss", "protocol_oss_2", "sentinel_rs", "cloakbrowser", "unknown"],
     "token": ["has", "none", "expired", "invalid_401", "invalid_403", "invalid_other"],
@@ -65,7 +66,7 @@ def normalize_query(raw: Mapping[str, Any] | None, *, strict: bool = True) -> di
         raw = {}
     if not isinstance(raw, Mapping):
         raise AccountQueryError("账号筛选必须是对象。")
-    known = {"schema_version", "entity", "archived", "team_scope", "date_from", "date_to", "q", "plan", "filters", "order", "limit"}
+    known = {"schema_version", "entity", "archived", "team_scope", "plus_scope", "date_from", "date_to", "q", "plan", "filters", "order", "limit"}
     if strict and set(raw) - known:
         raise AccountQueryError("存在不支持的查询字段。", sorted(set(raw) - known)[0])
     version = raw.get("schema_version", 1)
@@ -80,6 +81,9 @@ def normalize_query(raw: Mapping[str, Any] | None, *, strict: bool = True) -> di
     team_scope = raw.get("team_scope", "all")
     if not isinstance(team_scope, str) or team_scope not in {"all", "team", "non_team"}:
         raise AccountQueryError("Team 账号范围无效。", "team_scope")
+    plus_scope = raw.get("plus_scope", "all")
+    if plus_scope not in PLUS_SCOPES:
+        raise AccountQueryError("Plus 账号范围无效。", "plus_scope")
     dates = {}
     for field in ("date_from", "date_to"):
         value = raw.get(field) or ""
@@ -128,16 +132,16 @@ def normalize_query(raw: Mapping[str, Any] | None, *, strict: bool = True) -> di
     limit = raw.get("limit")
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100000):
         raise AccountQueryError("账号范围上限必须为 1 至 100,000 的整数。", "limit")
-    return {"schema_version": 1, "entity": "account", "archived": archived, "team_scope": team_scope, **dates,
+    return {"schema_version": 1, "entity": "account", "archived": archived, "team_scope": team_scope, "plus_scope": plus_scope, **dates,
             "q": q.strip(), "plan": _values(raw.get("plan")), "filters": clean,
             "order": order, "limit": limit}
 
 
-def from_legacy(*, archived="0", team_scope="all", plan="", q="", date_from="", date_to="", filters=None) -> dict:
+def from_legacy(*, archived="0", team_scope="all", plus_scope="all", plan="", q="", date_from="", date_to="", filters=None) -> dict:
     values = dict(filters or {})
     if not values.get("promotion") and values.get("trial"):
         values["promotion"] = values["trial"]
-    return normalize_query({"archived": archived, "team_scope": team_scope, "plan": plan, "q": q,
+    return normalize_query({"archived": archived, "team_scope": team_scope, "plus_scope": plus_scope, "plan": plan, "q": q,
                             "date_from": date_from, "date_to": date_to, "filters": values}, strict=False)
 
 
@@ -148,7 +152,7 @@ def compile_query(spec: Mapping[str, Any], *, strict: bool = True) -> tuple[str,
     filters = {key: ",".join(value) if isinstance(value, list) else value for key, value in spec["filters"].items()}
     where, params = _compile_account_predicates(spec["archived"], ",".join(spec["plan"]), spec["q"],
                                                 spec["date_from"], spec["date_to"], filters,
-                                                team_scope=spec["team_scope"])
+                                                team_scope=spec["team_scope"], plus_scope=spec["plus_scope"])
     return " AND ".join(where) or "TRUE", params
 
 
@@ -160,6 +164,7 @@ def query_hash(spec: Mapping[str, Any]) -> str:
 def query_schema() -> dict:
     return {"version": 1, "entity": "account", "order": [{"field": "id", "direction": "desc"}],
             "team_scope": {"type": "string", "enum": ["all", "team", "non_team"], "default": "all"},
+            "plus_scope": {"type": "string", "enum": list(PLUS_SCOPES), "default": "all"},
             "fields": [{"key": key, "label": FIELD_LABELS[key], "type": "text" if key in {"id", "email"} else "multi",
                         "values": STATIC_VALUES.get(key, []),
                         "enum_source": "facets" if key == "promotion"

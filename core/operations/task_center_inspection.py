@@ -23,13 +23,14 @@ def accept_retries(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
         try:
             data = task.get("data") or {}
             workers, archived = int(data.get("workers", 3)), data.get("archived", "0")
+            plus_scope = data.get("plus_scope", "all")
             if type(workers) is not int or not 1 <= workers <= 16:
                 raise ValueError("巡检并发必须为 1–16 的整数，实际并发同时受账号操作共享预算限制")
-            inspections.validate_scope(archived)
+            inspections.scope_predicate(archived, plus_scope)
         except Exception as exc:
             output[task_id] = ({"ok": False, "error": f"重试入口异常：{type(exc).__name__}: {exc}"}, 503)
             continue
-        selected.append({"task_id": task_id, "workers": workers, "archived": archived})
+        selected.append({"task_id": task_id, "workers": workers, "archived": archived, "plus_scope": plus_scope})
     if not selected:
         return output
     try:

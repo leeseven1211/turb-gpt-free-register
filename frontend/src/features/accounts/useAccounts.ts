@@ -2,7 +2,7 @@ import {computed, nextTick, onScopeDispose, readonly, ref, shallowRef} from 'vue
 import {ApiError, isAbort} from '../../api/client';
 import type {AccountFacets, AccountPlanDetails, AccountQueueSettings, AccountRow, AccountSearchTerm,
   AccountStatusRow, AccountsReadApi} from '../../api/accounts';
-import type {AccountQueryAdapter, AccountQuerySpec} from './queryAdapter';
+import type {AccountListView, AccountQueryAdapter, AccountQuerySpec} from './queryAdapter';
 
 export type AccountViewRow = Partial<Omit<AccountRow, keyof AccountStatusRow | keyof AccountPlanDetails>>
   & Partial<AccountStatusRow> & Partial<AccountPlanDetails>
@@ -268,13 +268,16 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
   function updateFilters(patch: Partial<AccountQuerySpec['filters']>, delay = 0) {
     updateQuery({filters: {...copy(query.value.filters), ...copy(patch)}}, delay);
   }
-  function setArchived(value: boolean) { updateQuery({archived: value ? 'only' : '0'}); }
-  function setViewScope(view: 'active' | 'team' | 'archived') {
-    if (view === 'team') updateQuery({team_scope: 'team', archived: 'all'});
-    else if (view === 'archived') updateQuery({team_scope: 'all', archived: 'only'});
-    else updateQuery({team_scope: 'non_team', archived: '0'});
+  function setArchived(value: boolean) { setViewScope(value ? 'archived' : 'active'); }
+  function setViewScope(view: AccountListView) {
+    const scope = adapter.viewScope(view);
+    const switchingPlus = (scope.plus_scope === 'plus') !== (query.value.plus_scope === 'plus');
+    updateQuery(switchingPlus ? {...scope, plan: []} : scope);
   }
-  function resetFilters() { commitQuery(adapter.normalize({archived: query.value.archived, team_scope: query.value.team_scope})); }
+  function resetFilters() {
+    const {archived, team_scope, plus_scope} = query.value;
+    commitQuery(adapter.normalize({archived, team_scope, plus_scope}));
+  }
   function setPage(value: number) {
     if (disposed || !Number.isFinite(value)) return;
     const next = Math.min(pages.value, Math.max(1, Math.floor(value)));

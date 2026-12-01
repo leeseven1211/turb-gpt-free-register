@@ -1,4 +1,5 @@
 import type {AccountActionContext} from './useAccounts';
+import {accountScopeLabel} from './queryAdapter';
 import {BulkMutationPendingError,projectBulkMutation,submitBulkMutation} from '../../api/bulkMutations';
 
 export interface LocalAccountMutationDependencies {
@@ -14,10 +15,9 @@ export interface LocalAccountMutationDependencies {
   canInvoke?(descriptor:string,trigger:HTMLElement|null):boolean;
   beginBusy?(descriptor:string,trigger:HTMLElement|null,label?:string):(()=>void)|void;
 }
-const scopeLabel=(scope:string)=>scope==='only'?'已归档账号':scope==='all'?'全部账号':'未归档账号';
 const errorMessage=(error:unknown)=>error&&typeof error==='object'&&'message' in error?String(error.message):'请求失败，请稍后重试。';
 function split(descriptor:string){const separator=descriptor.indexOf(':');return{name:separator<0?descriptor:descriptor.slice(0,separator),value:separator<0?undefined:descriptor.slice(separator+1)};}
-function supported(descriptor:string){const {name,value}=split(descriptor);if(['account-archive','account-email-invalid'].includes(name))return value==='0'||value==='1';if(name==='setAccountsEmailInvalid')return value===undefined||value==='0'||value==='1';return value===undefined&&['account-delete','account-restore','archiveSelectedAccounts','deleteSelectedAccounts','deleteDeactivatedAccounts'].includes(name);}
+function supported(descriptor:string){const {name,value}=split(descriptor);if(['account-archive','account-email-invalid'].includes(name))return value==='0'||value==='1';if(name==='setAccountsEmailInvalid')return value===undefined||value==='0'||value==='1';return value===undefined&&['account-delete','account-restore','archiveSelectedAccounts','restoreSelectedAccounts','deleteSelectedAccounts','deleteDeactivatedAccounts'].includes(name);}
 function object(value:unknown):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('服务端响应格式无效');const result=value as Record<string,unknown>;if(result.ok===false)throw new Error(typeof result.error==='string'?result.error:'请求失败');return result;}
 function integerCount(value:unknown):number{const count=Number(value);if(value==null||value===''||typeof value==='boolean'||!Number.isSafeInteger(count)||count<0)throw new Error('服务端响应格式无效');return count;}
 function idsFrom(context:AccountActionContext):(number|string)[]{if(!Array.isArray(context?.accountIds))throw new Error('账号动作上下文不可用，请刷新后重试');return [...new Set(context.accountIds.map(id=>{if(typeof id!=='string'||! /^[1-9]\d*$/.test(id))throw new Error('账号 ID 无效');return Number.isSafeInteger(Number(id))?Number(id):id;} ))];}
@@ -26,7 +26,10 @@ function acceptedIds(value:unknown,ids:readonly (number|string)[]):string[]{if(!
 /** Local mutation semantics, isolated from the list DOM and mutable legacy selection. */
 export function createLocalAccountMutations(deps:LocalAccountMutationDependencies){
   const pending=new Set<string>();
-  const keyFor=(descriptor:string,context:AccountActionContext)=>descriptor.startsWith('account-')?JSON.stringify([descriptor,...context.accountIds]):split(descriptor).name;
+  function keyFor(descriptor:string,context:AccountActionContext){
+    if(descriptor.startsWith('account-'))return JSON.stringify([descriptor,...context.accountIds]);
+    return descriptor==='restoreSelectedAccounts'?'archiveSelectedAccounts':split(descriptor).name;
+  }
   async function post(path:string,body:object,timeout=false){
     if(['/api/accounts/archive-bulk','/api/accounts/delete-bulk','/api/accounts/note-bulk','/api/accounts/email-invalid-bulk'].includes(path)){
       const result=await submitBulkMutation(deps.request,path,body,{onAccepted:receipt=>deps.notify(`批量命令已受理，正在执行（命令 ${receipt.command_id}）`)});
@@ -68,9 +71,10 @@ export function createLocalAccountMutations(deps:LocalAccountMutationDependencie
         accepted=true;if(Array.isArray(result.items)){const acknowledged=acceptedIds(result.updated,ids);if(acknowledged.length)deps.removeAcknowledgedSelection(acknowledged,context);}deps.notify(`${invalid?'已标记邮箱失效':'已清除本地邮箱失效标记'} ${updated} 个${skipped?`，跳过 ${skipped} 个（邮箱可能已变更）`:''}`);
       }else if(wholeScope){
         if(!['0','only','all'].includes(archived))throw new Error('归档范围无效');
-        if(!await deps.confirm(`确定删除「${scopeLabel(archived)}」范围内全部已废账号？\n\n不限当前页，不受勾选、搜索或其他筛选影响。仅删除本地账号记录，保留邮箱池和巡检历史。此操作不可撤销。`))return;
+        const plusScope=context.querySnapshot.plus_scope ?? 'all';
+        if(!await deps.confirm(`确定删除「${accountScopeLabel(archived,plusScope)}」范围内全部已废账号？\n\n不限当前页，不受勾选、搜索或其他筛选影响。仅删除本地账号记录，保留邮箱池和巡检历史。此操作不可撤销。`))return;
         restore=deps.beginBusy?.(descriptor,trigger)||undefined;attempted=true;refreshSummary=true;
-        const result=await post('/api/accounts/delete-deactivated',{archived},true),count=integerCount(result.deleted_count);
+        const result=await post('/api/accounts/delete-deactivated',{archived,...(plusScope==='all'?{}:{plus_scope:plusScope})},true),count=integerCount(result.deleted_count);
         accepted=true;deps.clearSelection(context);deps.notify(`已删除 ${count} 个已废账号`);
       }else if(name==='account-restore'){
         if(!['account_status','codex_status','codex_credential_state'].some(field=>String(row?.[field as keyof typeof row]||'').toLowerCase()==='deactivated')){deps.notify('当前账号没有本地停用标记，无需恢复');return;}
@@ -79,9 +83,16 @@ export function createLocalAccountMutations(deps:LocalAccountMutationDependencie
         const result=await post(`/api/accounts/${id}/restore`,{reason:'已收到 OpenAI 恢复访问通知'});if(String(result.id)!==String(id))throw new Error('服务端未确认账号恢复结果');
         accepted=true;refreshSummary=true;deps.notify(typeof result.message==='string'&&result.message?result.message:'已解除本地停用标记，请刷新 AT 重新验证');
       }else{
-        const archive=name==='account-archive'||name==='archiveSelectedAccounts',bulk=!name.startsWith('account-'),targetArchived=bulk?archived!=='only':value==='1',action=archive?(targetArchived?'归档':'恢复'):'删除';
+        const bulk=!name.startsWith('account-');
+        const archive=['account-archive','archiveSelectedAccounts','restoreSelectedAccounts'].includes(name);
+        const targetArchived=bulk?name==='archiveSelectedAccounts'&&archived!=='only':value==='1';
+        const action=archive?(targetArchived?'归档':'恢复'):'删除';
         prefix=`${bulk?'批量':''}${action}失败: `;
-        const note=archive?(targetArchived?(bulk?'归档后默认账号列表不会查询/显示这些账号，可勾选“查看归档”单独查看。':'归档后默认账号列表不会查询/显示它，可勾选“查看归档”单独查看。'):(bulk?'恢复后这些账号会回到默认账号列表。':'恢复后会回到默认账号列表。')):'会从本地账号列表、注册成功邮箱和 token 文件中移除。';
+        let note='会从本地账号列表、注册成功邮箱和 token 文件中移除。';
+        if(archive){
+          note=targetArchived?'归档后可按归档状态查看账号。':'此操作会解除账号的归档标记。';
+          if(context.querySnapshot.plus_scope==='plus')note='修改归档标记后，仍可在 Plus 账号列表查看。';
+        }
         if(!await deps.confirm(bulk?`确定${action}选中的 ${ids.length} 个账号吗？\n\n${note}`:`确定${action}账号 #${id}？\n\n${email}\n\n${note}`))return;
         restore=deps.beginBusy?.(descriptor,trigger,archive?`${action}中…`:undefined)||undefined;attempted=true;
         const result=await post(bulk?`/api/accounts/${archive?'archive':'delete'}-bulk`:`/api/accounts/${id}/${archive?'archive':'delete'}`,bulk?{account_ids:ids,...(archive?{archived:targetArchived}:{})}:archive?{archived:targetArchived}:{});

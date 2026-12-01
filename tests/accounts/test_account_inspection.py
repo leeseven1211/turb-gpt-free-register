@@ -153,6 +153,24 @@ class AccountInspectionTests(PostgresTestCase):
         details=store.failures(parent)
         self.assertEqual("deactivated_skipped",details["items"][0]["status"])
 
+    def test_plus_scope_applies_to_inspection_retry_and_deletion(self):
+        active_plus = self.account(1, current_plan_type="plus", account_status="deactivated")
+        archived_plus = self.account(2, plan_type="chatgpt_plus", archived=True, account_status="deactivated")
+        active_free = self.account(3, current_plan_type="free", account_status="deactivated")
+        archived_free = self.account(4, archived=True, account_status="deactivated")
+        parent = self.start(archived="all", plus_scope="plus")
+        summary = self.summary()
+        self.assertEqual((2, "plus"), (summary["deactivated_skipped_count"], summary["plus_scope"]))
+        retry = service._retry_parent(operation.get_task(parent, include_events=False))
+        self.assertTrue(retry["created"])
+        self.assertEqual((2, "plus"), (self.summary()["total_count"], self.summary()["plus_scope"]))
+        self.assertEqual(1, store.delete_deactivated("only", plus_scope="non_plus"))
+        self.assertIsNone(record_store.get_row(record_store.ACCOUNTS, archived_free))
+        self.assertEqual(2, store.delete_deactivated("all", plus_scope="plus"))
+        for deleted in (active_plus, archived_plus):
+            self.assertIsNone(record_store.get_row(record_store.ACCOUNTS, deleted))
+        self.assertIsNotNone(record_store.get_row(record_store.ACCOUNTS, active_free))
+
     def test_second_start_reuses_active_task(self):
         self.account()
         parent=self.start()
@@ -464,4 +482,13 @@ class AccountInspectionTests(PostgresTestCase):
         self.assertEqual(202,result.status_code)
         self.assertTrue(result.get_json()["created"])
         self.assertEqual(1,client.get("/api/accounts/inspections",headers=headers).get_json()["total"])
+        for path in ("/api/accounts/inspections", "/api/accounts/delete-deactivated"):
+            with patch("webui.routes.accounts._feature_unavailable", return_value=None):
+                response = client.post(path, headers=headers, json={"archived": "all", "plus_scope": "unknown"})
+            self.assertEqual(400, response.status_code)
+        plus = self.account(2, current_plan_type="plus", archived=True, account_status="deactivated")
+        response = client.post("/api/accounts/delete-deactivated", headers=headers,
+                               json={"archived": "all", "plus_scope": "plus"})
+        self.assertEqual(1, response.get_json()["deleted_count"])
+        self.assertIsNone(record_store.get_row(record_store.ACCOUNTS, plus))
         self.assertEqual(1,client.post("/api/accounts/delete-deactivated",headers=headers,json={"archived":"0"}).get_json()["deleted_count"])

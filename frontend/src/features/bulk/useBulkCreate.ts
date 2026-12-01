@@ -1,6 +1,6 @@
 import {computed,onScopeDispose,ref} from 'vue';
 import {BulkApiError} from '../../api/bulk';
-import type {AccountQuerySpec} from '../accounts/queryAdapter';
+import {accountScopeLabel,type AccountQuerySpec} from '../accounts/queryAdapter';
 import {accountFilters,facetOptionGroups,filterChips,selectedValues,type AccountFacetOption,type AccountFilterField,type AccountFilterKey} from '../accounts/filterDefinitions';
 import type {BulkCatalog,BulkCreateDependencies,BulkDraft,BulkIntentRecord,BulkRecord} from './contracts';
 import {bulkId,findPendingBulkIntent} from './contracts';
@@ -33,7 +33,15 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
  const pendingReceipts=computed(()=>{pendingRevision.value;try{return deps.intents.pending();}catch{return null;}});
  const pendingCount=computed(()=>pendingReceipts.value?.length??1);
  const count=computed(()=>selectionState.value==='ready'?Number(selection.value?.target_count??selection.value?.total_count):draft.value.source?.kind==='ids'?(draft.value.source.ids as unknown[]).length:draft.value.source?null:matched.value);
- const scopeLabel=computed(()=>draft.value.source?.kind==='ids'?`已选 ${(draft.value.source.ids as unknown[]).length} 个账号`:draft.value.source?.kind==='batch_targets'?`批次 #${draft.value.source.batch_id} 的固定名单`:draft.value.query.filters.email?`邮箱含「${draft.value.query.filters.email}」`:'按当前筛选');
+ const scopeLabel=computed(()=>{
+  const {source,query}=draft.value;
+  if(source?.kind==='ids')return `已选 ${(source.ids as unknown[]).length} 个账号`;
+  if(source?.kind==='batch_targets')return `批次 #${source.batch_id} 的固定名单`;
+  const labels=[];
+  if(query.plus_scope!=='all')labels.push(accountScopeLabel(query.archived,query.plus_scope));
+  if(query.filters.email)labels.push(`邮箱含「${query.filters.email}」`);
+  return labels.join('，')||'按当前筛选';
+ });
  const summary=computed(()=>creating.value?'正在固定账号范围…':selectionState.value==='ready'?'账号范围已固定':count.value===0?'没有匹配账号':'匹配账号数量');
  const hint=computed(()=>creating.value?'正在准备本批次，请稍候':selectionState.value==='ready'?'将使用这份固定名单创建批次':count.value===0?'请调整账号筛选条件':draft.value.source?.kind==='batch_targets'?'创建时沿用原批次固定名单':draft.value.source?.kind==='ids'?'将使用已选账号创建批次':matched.value==null?'正在统计，创建时会核对最终数量':`当前条件匹配 ${matched.value} 个账号，将全部执行`);
  const availabilityWarning=computed(()=>operation.value?.availability?.available===false?`当前设置不可用：${operation.value.availability.reason||record(operation.value.availability).reason_code||'请检查配置'}。请到配置页调整。`:'');
@@ -88,7 +96,11 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
  function setQueryField(field:AccountFilterField|'q'|'archived',value:string|readonly string[]){
   const query=clone(draft.value.query);if(['q','archived','date_from','date_to','plan'].includes(field))Object.assign(query,{[field]:value});else Object.assign(query.filters,{[field]:value});updateQuery(query);
  }
- function clearFilter(field:string){if(field==='date'){updateQuery({...draft.value.query,date_from:'',date_to:''});return;}setQueryField(field as AccountFilterField,field==='archived'?'0':['q','email','id'].includes(field)?'':[]);}
+ function clearFilter(field:string){
+  if(field==='plus_scope'){updateQuery({...draft.value.query,plus_scope:'all'});return;}
+  if(field==='date'){updateQuery({...draft.value.query,date_from:'',date_to:''});return;}
+  setQueryField(field as AccountFilterField,field==='archived'?'0':['q','email','id'].includes(field)?'':[]);
+ }
  function clearFilters(){if(creating.value)return;draft.value.source=null;draft.value.query=deps.adapter.normalize();matched.value=null;invalidate();clearError();saveDraft();scheduleFacets();}
  function facetLabel(group:string,value:string){return deps.callbacks.facetLabel?.(group,value)||value;}
  function filterOptionGroups(key:AccountFilterKey) {
@@ -111,7 +123,14 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
  function filterOptions(key:AccountFilterKey):FacetOption[]{
   return filterOptionGroups(key).flatMap(group=>group.options);
  }
- const chips=computed(()=>[...filterChips(draft.value.query,facetLabel,facets.value),...(draft.value.query.q?[{key:'q',label:`搜索：${draft.value.query.q}`,removeLabel:'清除高级搜索',title:draft.value.query.q}]:[]),...(draft.value.query.archived!=='0'?[{key:'archived',label:draft.value.query.archived==='only'?'仅归档账号':'含归档账号',removeLabel:'清除归档筛选',title:''}]:[])]);
+ const chips=computed(()=>{
+  const query=draft.value.query;
+  const result:{key:string;label:string;removeLabel:string;title:string}[]=filterChips(query,facetLabel,facets.value);
+  if(query.q)result.push({key:'q',label:`搜索：${query.q}`,removeLabel:'清除高级搜索',title:query.q});
+  if(query.archived!=='0')result.push({key:'archived',label:query.archived==='only'?'仅归档账号':'含归档账号',removeLabel:'清除归档筛选',title:''});
+  if(query.plus_scope!=='all')result.push({key:'plus_scope',label:query.plus_scope==='plus'?'仅 Plus 账号':'不含 Plus 账号',removeLabel:'清除 Plus 账号范围',title:''});
+  return result;
+ });
  function parameters():BulkRecord{const schema=operation.value?.parameter_schema;return schema?.timezone_offset_min||record(schema?.properties).timezone_offset_min?{timezone_offset_min:new Date().getTimezoneOffset()}:{};}
  async function pollSelection(){
   if(!selection.value||!visible||disposed)return;const id=bulkId(selection.value.id),currentEpoch=epoch;

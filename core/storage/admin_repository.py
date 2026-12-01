@@ -340,6 +340,11 @@ def _offer_filter_values(filters: dict[str, str]) -> list[str]:
     return _promotion_offer_values(filters)
 
 
+def _plus_plan_predicate(expression: str) -> str:
+    """Plus 视图与套餐筛选均兼容历史 Plus 标记，排除 free 变体。"""
+    return f"(strpos(({expression}), 'plus') > 0 AND strpos(({expression}), 'free') = 0)"
+
+
 def _account_facet_predicates(
     plan: str, filters: dict[str, str], expressions: dict[str, str], *,
     account_ref: str = "a.id",
@@ -353,9 +358,7 @@ def _account_facet_predicates(
         predicate = f"({expression}) = ANY(%s)"
         params: list[Any] = [plans]
         if "plus" in plans:
-            # 保留旧版 Plus 入口对 Plus 套餐变体的匹配。
-            predicate = f"({predicate} OR (({expression}) LIKE %s AND ({expression}) NOT LIKE %s))"
-            params.extend(("%plus%", "%free%"))
+            predicate = f"({predicate} OR {_plus_plan_predicate(expression)})"
         predicates.append(("plan", predicate, params))
     for key, expression in expressions.items():
         if key in {"plan", "promotion"}:
@@ -680,6 +683,7 @@ def _compile_account_predicates(
     filters: dict[str, str],
     *,
     team_scope: str = "all",
+    plus_scope: str = "all",
 ) -> tuple[list[str], list[Any]]:
     where: list[str] = []
     params: list[Any] = []
@@ -688,6 +692,9 @@ def _compile_account_predicates(
         where.append("a.archived IS TRUE")
     elif archived not in {"all", "include"}:
         where.append("a.archived IS FALSE")
+    if plus_scope != "all":
+        plus = _plus_plan_predicate(_ACCOUNT_PLAN_VALUE)
+        where.append(plus if plus_scope == "plus" else f"NOT {plus}")
     if team_scope != "all":
         with postgres_store.connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT to_regclass(%s)", (postgres_store.qualified("team_members"),))
@@ -773,10 +780,10 @@ def _compile_account_predicates(
     return where, params
 
 
-def _account_where(archived, plan, q, date_from, date_to, filters, *, team_scope="all"):
+def _account_where(archived, plan, q, date_from, date_to, filters, *, team_scope="all", plus_scope="all"):
     """旧 URL 参数与批量选择统一到同一个查询契约。"""
     from core.accounts.query import compile_query, from_legacy
-    spec = from_legacy(archived=archived, team_scope=team_scope, plan=plan, q=q, date_from=date_from,
+    spec = from_legacy(archived=archived, team_scope=team_scope, plus_scope=plus_scope, plan=plan, q=q, date_from=date_from,
                        date_to=date_to, filters=filters)
     sql, params = compile_query(spec, strict=False)
     return [sql], params
@@ -821,7 +828,7 @@ def account_query_facets(spec: dict) -> dict:
     filters = {key: ",".join(value) if isinstance(value, list) else value for key, value in normalized["filters"].items()}
     where, params = _compile_account_predicates(normalized["archived"], "", normalized["q"],
         normalized["date_from"], normalized["date_to"], {key: filters.get(key, "") for key in ("id", "email")},
-        team_scope=normalized["team_scope"])
+        team_scope=normalized["team_scope"], plus_scope=normalized["plus_scope"])
     use_driver_cte = not (normalized["q"] or filters.get("id") or filters.get("email"))
     expressions = _account_facet_expressions(
         fallback_driver_sql="__lad.driver" if use_driver_cte else None,
@@ -969,11 +976,12 @@ def _list_account_facet_query(
     date_from: str, date_to: str, clause: str, params: list[Any],
     page_projection: str = "",
     team_scope: str = "all",
+    plus_scope: str = "all",
 ) -> tuple[str, list[Any], bool]:
     base_where, facet_params = _account_where(
         archived, "", q, date_from, date_to,
         {key: request.filters.get(key, "") for key in ("id", "email")},
-        team_scope=team_scope,
+        team_scope=team_scope, plus_scope=plus_scope,
     )
     base_clause = f" WHERE {' AND '.join(base_where)}" if base_where else ""
     # 搜索结果与分面基集相同时，共用已物化的匹配账号，避免再次运行搜索谓词。
@@ -1097,6 +1105,7 @@ def list_accounts(
     *,
     archived: str = "0",
     team_scope: str = "all",
+    plus_scope: str = "all",
     plan: str = "",
     q: str = "",
     date_from: str = "",
@@ -1107,7 +1116,7 @@ def list_accounts(
 
     accounts = _q(record_store.ACCOUNTS)
     where, params = _account_where(archived, plan, q, date_from, date_to, request.filters,
-                                 team_scope=team_scope)
+                                 team_scope=team_scope, plus_scope=plus_scope)
     clause = f" WHERE {' AND '.join(where)}" if where else ""
     # chatgpt_session 是恢复用的敏感完整响应，不进入管理列表查询。
     promoted = [
@@ -1128,7 +1137,7 @@ def list_accounts(
         facet_sql, facet_params, share_search_scope = _list_account_facet_query(
             accounts, request, archived=archived, plan=plan, q=q, date_from=date_from,
             date_to=date_to, clause=clause, params=params, page_projection=page_projection,
-            team_scope=team_scope,
+            team_scope=team_scope, plus_scope=plus_scope,
         )
     else:
         share_search_scope = False
@@ -1177,6 +1186,7 @@ def list_account_statuses(
     compact: bool = False,
     archived: str = "0",
     team_scope: str = "all",
+    plus_scope: str = "all",
     plan: str = "",
     q: str = "",
     date_from: str = "",
@@ -1191,7 +1201,7 @@ def list_account_statuses(
         date_from,
         date_to,
         request.filters,
-        team_scope=team_scope,
+        team_scope=team_scope, plus_scope=plus_scope,
     )
     clause = f" WHERE {' AND '.join(where)}" if where else ""
     fields = (

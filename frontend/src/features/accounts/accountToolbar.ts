@@ -1,6 +1,6 @@
 import type {AccountActionContext} from './useAccounts';
 
-export interface AccountToolbarState {selectedCount:number;archived:boolean;pending?:Readonly<Record<string,boolean>>;labels?:Readonly<Record<string,string>>}
+export interface AccountToolbarState {selectedCount:number;archived:boolean;plus?:boolean;pending?:Readonly<Record<string,boolean>>;labels?:Readonly<Record<string,string>>}
 export interface AccountToolbarCapability {enabled:boolean;reason?:string}
 export type AccountToolbarCapabilities=Readonly<Record<string,AccountToolbarCapability|undefined>>;
 export interface AccountToolbarButton {id:string;label:string;section:string;action:string;className:string;title:string;selection:boolean;feature?:string}
@@ -36,11 +36,11 @@ export const ACCOUNT_TOOLBAR_BUTTONS:readonly Readonly<AccountToolbarButton>[]=O
 
   Object.freeze({id:'btnCopySelectedTokensV2',label:'复制AT',section:'账号',action:'copySelectedAccountTokens',className:'jobs-tb-btn',title:'复制选中账号的 AT，每个账号一行',selection:true}),
   Object.freeze({id:'btnCopySelectedLinesV2',label:'复制整行',section:'账号',action:'copySelectedAccountLines',className:'jobs-tb-btn',title:'复制选中账号的账号、密码和 2FA，每个账号一行',selection:true}),
-  Object.freeze({id:'btnArchiveSelectedAccountsV2',label:'归档选中',section:'账号',action:'archiveSelectedAccounts',className:'jobs-tb-btn',title:'归档选中的账号，默认账号列表将不再查询或显示这些账号',selection:true}),
+  Object.freeze({id:'btnArchiveSelectedAccountsV2',label:'归档选中',section:'账号',action:'archiveSelectedAccounts',className:'jobs-tb-btn',title:'给选中的账号加上归档标记',selection:true}),
   Object.freeze({id:'btnDeleteSelectedAccountsV2',label:'删除选中',section:'账号',action:'deleteSelectedAccounts',className:'jobs-tb-btn jobs-tb-btn--danger',title:'删除选中的本地账号和 Token 记录',selection:true}),
   Object.freeze({id:'btnDownloadSelectedTxtV2',label:'下载TXT',section:'账号',action:'downloadSelectedAccountTxt',className:'jobs-tb-btn',title:'把选中账号的完整整行保存为 TXT 文件，每个账号一行',selection:true}),
   Object.freeze({id:'btnCopySelectedEmailsV2',label:'复制邮箱',section:'账号',action:'copySelectedAccountEmails',className:'jobs-tb-btn',title:'复制选中账号的邮箱，每个账号一行',selection:true}),
-  Object.freeze({id:'btnDeleteDeactivatedAccounts',label:'清理已废',section:'账号',action:'deleteDeactivatedAccounts',className:'jobs-tb-btn jobs-tb-btn--danger',title:'清理当前归档范围内的已废账号，不受勾选、搜索或分页限制',selection:false}),
+  Object.freeze({id:'btnDeleteDeactivatedAccounts',label:'清理已废',section:'账号',action:'deleteDeactivatedAccounts',className:'jobs-tb-btn jobs-tb-btn--danger',title:'清理确认范围内的全部已废账号，不受勾选、搜索或分页限制',selection:false}),
   Object.freeze({id:'btnCopySelectedPasswordsV2',label:'复制密码',section:'账号',action:'copySelectedAccountPasswords',className:'jobs-tb-btn',title:'复制选中账号中本地已保存的账号密码，格式为 邮箱----密码',selection:true}),
   Object.freeze({id:'btnCopySelectedTotpsV2',label:'复制密钥',section:'账号',action:'copySelectedAccountTotpSecrets',className:'jobs-tb-btn',title:'复制选中账号的 2FA 密钥（Authenticator 密钥），不是 6 位验证码，每个账号一行',selection:true}),
   Object.freeze({id:'btnCopySelectedExtractLinksV2',label:'复制提链',section:'账号',action:'copySelectedAccountExtractLinks',className:'jobs-tb-btn',title:'复制选中账号已成功生成的提炼地址，每个地址一行',selection:true}),
@@ -49,3 +49,14 @@ export const ACCOUNT_TOOLBAR_BUTTONS:readonly Readonly<AccountToolbarButton>[]=O
   Object.freeze({id:'btnClearSelectedEmailInvalidV2',label:'解除失效',section:'账号',action:'setAccountsEmailInvalid:0',className:'jobs-tb-btn',title:'仅清除选中账号的本地邮箱失效标记，邮箱可用性仍需确认',selection:true}),
   Object.freeze({id:'btnAddSelectedAccountsToSales',label:'加入贩卖区',section:'账号',action:'addSelectedAccountsToSales',className:'jobs-tb-btn',title:'把选中的账号加入贩卖区待售列表，不改变账号当前归档状态',selection:true}),
 ]);
+
+const restoreSelected: AccountToolbarButton = {
+  id:'btnRestoreSelectedAccountsV2',label:'解除选中归档',section:'账号',action:'restoreSelectedAccounts',
+  className:'jobs-tb-btn',title:'解除选中账号的归档标记',selection:true,
+};
+const plusButtons=ACCOUNT_TOOLBAR_BUTTONS.flatMap(button=>
+  button.action==='archiveSelectedAccounts'?[button,restoreSelected]:[button]);
+
+export function accountToolbarButtons(plus=false){
+  return plus?plusButtons:ACCOUNT_TOOLBAR_BUTTONS;
+}

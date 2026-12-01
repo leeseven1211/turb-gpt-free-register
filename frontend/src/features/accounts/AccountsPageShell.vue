@@ -2,10 +2,10 @@
 import {computed,onBeforeUnmount,ref,shallowRef} from 'vue';
 import type {AccountsReadApi} from '../../api/accounts';
 import type {AccountDetailReadApi} from '../../api/accountDetail';
-import type {AccountQueryAdapter} from './queryAdapter';
+import type {AccountListView,AccountQueryAdapter} from './queryAdapter';
 import type {AccountPresentation,AccountsCallbacks,AccountsLegacyState} from './presentation';
 import AccountsToolbar from './AccountsToolbar.vue';
-import {ACCOUNT_TOOLBAR_BUTTONS,type AccountToolbarCapabilities} from './accountToolbar';
+import {accountToolbarButtons,type AccountToolbarCapabilities} from './accountToolbar';
 import type {AccountViewRow} from './useAccounts';
 import type {AccountActionContext} from './useAccounts';
 import type {AccountActionDispatcher} from './actions';
@@ -116,9 +116,10 @@ function openTeamJoin(context:AccountActionContext){
 const toolbarState=computed(()=>{
   void pendingVersion.value;
   const context=list.value?.getActionContext();
-  const pending=context?Object.fromEntries(ACCOUNT_TOOLBAR_BUTTONS.map(button=>[button.action,props.actions.isPending(button.action,context)])):{};
+  const plus=context?.querySnapshot.plus_scope==='plus';
+  const pending=context?Object.fromEntries(accountToolbarButtons(plus).map(button=>[button.action,props.actions.isPending(button.action,context)])):{};
   pending.reimportSelectedC2a=c2a.value?.isSubmitting===true;
-  return{selectedCount:toolbarSnapshot.value?.selectedIds.length||0,archived:toolbarSnapshot.value?.archived==='only',pending,labels:busyLabels.value};
+  return{selectedCount:toolbarSnapshot.value?.selectedIds.length||0,archived:toolbarSnapshot.value?.archived==='only',plus,pending,labels:busyLabels.value};
 });
 async function invoke(action:string,context:AccountActionContext,trigger:HTMLElement|null=null){
   const promise=props.actions.isSupported(action)?props.actions.invoke(action,context,trigger):props.callbacks.invoke(action,context,trigger);
@@ -135,7 +136,7 @@ const detailCallbacks={notify:(message:string)=>props.callbacks.notify?.(message
 onBeforeUnmount(()=>{accountsVisible=false;invalidateTeamSelection();manualImport.dispose();props.actions.dispose();});
 defineExpose({
   setVisible:(value:boolean)=>{accountsVisible=value;if(!value)invalidateTeamSelection();manualImport.setActive(value);props.actions.setVisible(value);owner().setVisible(value);},setArchived:(value:boolean)=>owner().setArchived(value),
-  setAccountView:(view:'active'|'team'|'archived')=>owner().setViewScope(view),
+  setAccountView:(view:AccountListView)=>owner().setViewScope(view),
   enterTeamCandidateMode:(team:{team_id:string;effective_name:string})=>{invalidateTeamSelection();targetTeam.value={team_id:String(team.team_id),effective_name:String(team.effective_name||'')};},
   clearTeamCandidateMode,
   openTeamJoin,

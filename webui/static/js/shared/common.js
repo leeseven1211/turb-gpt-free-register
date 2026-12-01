@@ -1633,7 +1633,7 @@ function activateTab(tab, persist=true, historyMode=persist ? 'push' : 'none') {
   if (tab === 'tasks' && accountTab) accountTab.dataset.moduleView = 'tasks';
   if (tab === 'accounts' && accountTab?.dataset.moduleView === 'tasks') {
     const savedAccountsView = localStorage.getItem('gpt_console_module_view_accounts');
-    accountTab.dataset.moduleView = ['active', 'team', 'archived', 'sales'].includes(savedAccountsView)
+    accountTab.dataset.moduleView = Object.hasOwn(MODULE_VIEW_META.accounts, savedAccountsView)
       ? savedAccountsView : SHOW_ARCHIVED_ACCOUNTS ? 'archived' : 'active';
   }
   const contentTab = tab === 'tasks' ? 'accounts' : tab;
@@ -1704,6 +1704,7 @@ const MODULE_VIEW_META = {
   },
   accounts: {
     active: '查询、筛选和批量维护活跃账号',
+    plus: '查看当前套餐为 Plus 的账号，包含已归档账号',
     team: '集中查看已归属本地 Team 工作区的账号与角色',
     archived: '集中查看和恢复已归档账号',
     sales: '管理待售账号、店铺库存与销售记录',

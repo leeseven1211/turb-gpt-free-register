@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,ref,watch} from 'vue';
 import type {AccountsReadApi} from '../../api/accounts';
-import type {AccountQueryAdapter} from './queryAdapter';
+import type {AccountListView,AccountQueryAdapter} from './queryAdapter';
 import ListFilterSummary from '../../components/ListFilterSummary.vue';
 import ListPagination from '../../components/ListPagination.vue';
 import AccountFilters from './AccountFilters.vue';
@@ -55,7 +55,7 @@ function detail(id:string,trigger:HTMLElement|null){
 }
 function setVisible(value:boolean){if(!value){openFilter.value=null;props.callbacks.closeConsumers?.(false);}list.setVisible(value);}
 function setArchived(value:boolean){openFilter.value=null;list.setArchived(value);}
-function setViewScope(view:'active'|'team'|'archived'){openFilter.value=null;list.setViewScope(view);}
+function setViewScope(view:AccountListView){openFilter.value=null;list.setViewScope(view);}
 function clearSearch(){list.clearSearch();search.value?.focus();}
 function resetColumns(){table.value?.resetColumns();}
 async function refreshForImport():Promise<boolean>{await list.refresh();return !error.value;}

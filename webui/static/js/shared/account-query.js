@@ -16,6 +16,12 @@ window.AccountQuery = (() => {
   function values(value) {
     return [...new Set((Array.isArray(value) ? value : String(value || '').split(',')).map(String).filter(Boolean))].sort();
   }
+  function viewScope(view) {
+    if (view === 'plus') return {archived: 'all', team_scope: 'all', plus_scope: 'plus'};
+    if (view === 'archived') return {archived: 'only', team_scope: 'all', plus_scope: 'non_plus'};
+    if (view === 'team') return {archived: 'all', team_scope: 'team', plus_scope: 'all'};
+    return {archived: '0', team_scope: 'non_team', plus_scope: 'non_plus'};
+  }
   function normalize(raw = {}) {
     const filters = {};
     for (const field of fields) {
@@ -25,7 +31,7 @@ window.AccountQuery = (() => {
     filters.email = String(raw.filters?.email ?? raw.email ?? '').trim();
     const teamScope = String(raw.team_scope || '').trim() || 'all';
     return {schema_version: 1, entity: 'account', archived: String(raw.archived || '0'),
-      team_scope: teamScope,
+      team_scope: teamScope, plus_scope: String(raw.plus_scope || '').trim() || 'all',
       q: String(raw.q || '').trim(),
       date_from: String(raw.date_from || ''), date_to: String(raw.date_to || ''),
       plan: values(raw.plan), filters, order: [{field: 'id', direction: 'desc'}],
@@ -40,11 +46,12 @@ window.AccountQuery = (() => {
     Object.entries(paging).forEach(([key, value]) => params.set(key, String(value)));
     for (const key of ['archived', 'q', 'date_from', 'date_to']) params.set(key, query[key]);
     if (query.team_scope && query.team_scope !== 'all') params.set('team_scope', query.team_scope);
+    if (query.plus_scope !== 'all') params.set('plus_scope', query.plus_scope);
     params.set('email', query.filters.email);
     params.set('plan', query.plan.join(','));
     fields.forEach(({key}) => params.set(key, Array.isArray(query.filters[key]) ? query.filters[key].join(',') : query.filters[key]));
     return params;
   }
   function fromAccountList() { return fromLegacy(accountListQueryParams()); }
-  return {fields, values, normalize, fromLegacy, toLegacy, fromAccountList};
+  return {fields, values, viewScope, normalize, fromLegacy, toLegacy, fromAccountList};
 })();

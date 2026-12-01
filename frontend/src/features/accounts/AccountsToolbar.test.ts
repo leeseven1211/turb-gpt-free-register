@@ -77,12 +77,25 @@ it('selection、pending、能力和归档恢复状态保持',async()=>{
   for(const id of ['btnBulkFromAccountFilters','btnBulkFromSelectedAccounts','btnAccountInspection','btnAccountInspectionHistory','btnDeleteDeactivatedAccounts'])expect(button(id).disabled).toBe(false);
   await wrapper!.setProps({state:{selectedCount:2,archived:true,pending:{downloadSelectedAccountSessions:true}},capabilities:{live_check:{enabled:false,reason:'无驱动'}}});
   expect(button('btnArchiveSelectedAccountsV2').textContent).toBe('恢复选中');
-  expect(button('btnArchiveSelectedAccountsV2').title).toBe('把选中的归档账号恢复到默认账号列表');
+  expect(button('btnArchiveSelectedAccountsV2').title).toBe('解除选中账号的归档标记');
   expect(button('btnDownloadSelectedSessionsV2').disabled).toBe(true);
   expect(button('btnCheckSelectedLiveV2').getAttribute('aria-disabled')).toBe('true');
   expect(button('btnCheckSelectedLiveV2').title).toBe('不可用：无驱动');
   button('btnCheckSelectedLiveV2').click();button('btnDownloadSelectedSessionsV2').click();
   expect(f.invoke).not.toHaveBeenCalled();
+});
+
+it('Plus 的批量归档与解除归档使用独立按钮，传递点击时选中的账号',async()=>{
+  const f=fixture();
+  expect(button('btnRestoreSelectedAccountsV2')).toBeNull();
+  await wrapper!.setProps({state:{selectedCount:2,archived:false,plus:true}});
+  const restore=button('btnRestoreSelectedAccountsV2');
+  expect(restore.textContent).toBe('解除选中归档');
+  expect(button('btnArchiveSelectedAccountsV2').textContent).toBe('归档选中');
+  restore.click();await f.flush();
+  expect(f.invoke).toHaveBeenCalledWith('restoreSelectedAccounts',f.context,restore);
+  await wrapper!.setProps({state:{selectedCount:0,archived:false,plus:true}});
+  expect(restore.disabled).toBe(true);
 });
 
 it('传递捕获的上下文和触发器，并在 pending 期间拒绝重复点击',async()=>{

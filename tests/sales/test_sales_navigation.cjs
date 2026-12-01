@@ -49,11 +49,11 @@ test('从贩卖区进入归档账号恢复账号面板并通知销售页隐藏',
   assert.deepEqual(calls.filter(call => call[0] === 'archive'), [['archive', true]]);
   assert.deepEqual(calls.filter(call => call[0] === 'sales').at(-1), ['sales', false]);
 });
-test('活跃、Team 与归档视图分别同步账号范围，贩卖区保留原范围', () => {
+test('活跃、Plus、Team 与归档视图分别同步账号范围，贩卖区保留原范围', () => {
   const {context,node,calls} = fixture();
   context.AccountsPage.setAccountView = view => calls.push(['scope',view]);
-  for (const view of ['active','team','archived','sales']) context.setModuleView('accounts',view);
-  assert.deepEqual(calls.filter(call=>call[0]==='scope'),[['scope','active'],['scope','team'],['scope','archived']]);
+  for (const view of ['active','plus','team','archived','sales']) context.setModuleView('accounts',view);
+  assert.deepEqual(calls.filter(call=>call[0]==='scope'),[['scope','active'],['scope','plus'],['scope','team'],['scope','archived']]);
   assert.equal(context.SHOW_ARCHIVED_ACCOUNTS,true);
   assert.equal(node('salesPanel').classList.contains('hidden'),false);
   assert.equal(node('accountsPanelV2').classList.contains('hidden'),true);
@@ -65,6 +65,25 @@ function block(from,to) {
   assert.ok(start>=0&&end>start);
   return source.slice(start,end);
 }
+test('直接打开 Plus 页和恢复保存的账号子菜单都会使用 Plus 范围', () => {
+  const {context,node,calls,saved}=fixture();
+  context.AccountsPage.setAccountView=view=>calls.push(['scope',view]);
+  context.activateTab=()=>{};
+  vm.runInNewContext([
+    "const NAV_ALLOWED_TABS=['accounts','overview'];",
+    block('function navigationModuleForTab(','function historyNavigationState('),
+    block('function applyNavigationState(','function initializeNavigationHistory('),
+    block('function restoreModuleViewState()'),
+  ].join('\n'),context);
+  const nav=context.parseNavigationHash('#accounts/plus');
+  assert.equal(context.navigationHash(nav),'#accounts/plus');
+  context.applyNavigationState(nav);
+  assert.equal(saved.get('gpt_console_module_view_accounts'),'plus');
+  node('tab-accounts').dataset.moduleView='active';
+  context.restoreModuleViewState();
+  assert.equal(node('tab-accounts').dataset.moduleView,'plus');
+  assert.deepEqual(calls.filter(call=>call[0]==='scope'),[['scope','plus'],['scope','plus']]);
+});
 test('销售历史恢复不会将原 Team 账号范围重置为活跃范围', () => {
   const {context,node,calls}=fixture();
   context.AccountsPage.setAccountView=view=>calls.push(['scope',view]);

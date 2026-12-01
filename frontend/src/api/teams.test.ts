@@ -48,7 +48,7 @@ function headerKey(mock: ReturnType<typeof vi.fn>, index: number): string {
   return new Headers((mock.mock.calls[index]![1] as RequestInit).headers).get('Idempotency-Key') || '';
 }
 function makeAccountQuery(): AccountQuerySpec {
-  return { schema_version: 1, entity: 'account', archived: '0', q: 'team-candidate', team_scope: 'all', date_from: '', date_to: '', plan: ['free'],
+  return { schema_version: 1, entity: 'account', archived: '0', q: 'team-candidate', team_scope: 'all', plus_scope: 'all', date_from: '', date_to: '', plan: ['free'],
     filters: { id: '', email: '', source: [], registration_driver: [], token: ['1'], password: ['1'], promotion: [], totp: [],
       risk: [], codex: [], account_status: ['active'], email_status: ['unmarked'] }, order: [{ field: 'id', direction: 'desc' }], limit: 50 };
 }

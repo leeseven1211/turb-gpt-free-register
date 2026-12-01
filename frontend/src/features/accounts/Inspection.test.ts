@@ -20,6 +20,18 @@ describe('账号巡检组件保留原请求和运行快照合同',()=>{
   const {w,deps}=setup({operationWorkers:()=>20});w.vm.openStart(context('only'));await flushPromises();expect(w.get('#accountInspectionScope').text()).toBe('本次范围：已归档账号');expect(w.get<HTMLInputElement>('#accountInspectionWorkers').element.value).toBe('16');
   for(const workers of ['0','17','1.5']){await w.get('#accountInspectionWorkers').setValue(workers);await w.get('form').trigger('submit');}expect(deps.request).not.toHaveBeenCalled();
  });
+ it('从 Plus 列表启动时冻结套餐范围，历史沿用该轮范围',async()=>{
+  const request=vi.fn<AccountInspectionDependencies['request']>(async path=>path.includes('?page=')
+    ?{items:[{id:12,archived:'all',plus_scope:'plus'}],total:1}:{created:true});
+  const {w}=setup({request});
+  w.vm.openStart({...context('all'),querySnapshot:realAdapter().normalize({archived:'all',plus_scope:'plus'})});
+  await flushPromises();
+  expect(w.get('#accountInspectionScope').text()).toContain('Plus 账号（含已归档）');
+  await w.get('form').trigger('submit');await flushPromises();
+  expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toMatchObject({archived:'all',plus_scope:'plus'});
+  w.vm.openHistory();await flushPromises();
+  expect(w.get('#accountInspectionHistoryContent').text()).toContain('Plus 账号（含已归档）');
+ });
  it('超时及400/403/409保留幂等键，成功后才换键，接受后历史失败不重发POST',async()=>{
   let count=0;const request=vi.fn<AccountInspectionDependencies['request']>(async(path)=>{if(path.includes('?page='))throw new Error('history unavailable');if(++count<=4)throw new Error(['timeout','HTTP 400','HTTP 403','HTTP 409'][count-1]);return{created:count===5};});const {w,deps}=setup({request});
   w.vm.openStart(context('only'));await flushPromises();await w.get('#accountInspectionWorkers').setValue('2');

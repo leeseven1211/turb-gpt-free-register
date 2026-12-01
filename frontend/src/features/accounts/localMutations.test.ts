@@ -44,6 +44,27 @@ describe('local account mutations',()=>{
  it.each(['account_status','codex_status','codex_credential_state'])('restore checks %s and preserves the local-only restoration contract',async field=>{fetchMock.mockResolvedValue(json({ok:true,id:7,message:'已解除本地停用标记，请刷新 AT 重新验证；Codex 凭证需重新授权'}));const {actions,deps}=setup();await actions.invoke('account-restore',{...context(['7']),rowHints:[accountRow(7,{[field]:'DEACTIVATED'})]});expect(posted()).toEqual({reason:'已收到 OpenAI 恢复访问通知'});expect(deps.confirm).toHaveBeenCalledWith('确定恢复账号 #7？\n\n已确认 OpenAI 恢复访问权限后，解除本地停用标记；历史封禁记录保留，AT 和 Codex 凭证需要重新验证。');expect(deps.removeAcknowledgedSelection).not.toHaveBeenCalled();expect(deps.refreshSummary).toHaveBeenCalledTimes(1);});
  it('restore without deactivation never sends HTTP',async()=>{const {actions,deps}=setup();await actions.invoke('account-restore',context(['7']));expect(fetchMock).not.toHaveBeenCalled();expect(deps.confirm).not.toHaveBeenCalled();expect(deps.notify).toHaveBeenCalledWith('当前账号没有本地停用标记，无需恢复');});
  it('delete deactivated uses whole archived scope with empty selection and clears only after confirmed success',async()=>{fetchMock.mockResolvedValue(json({ok:true,deleted_count:0}));const {actions,deps}=setup();const input=context([],'all');await actions.invoke('deleteDeactivatedAccounts',input);expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/accounts/delete-deactivated');expect(posted()).toEqual({archived:'all'});expect(deps.confirm).toHaveBeenCalledWith('确定删除「全部账号」范围内全部已废账号？\n\n不限当前页，不受勾选、搜索或其他筛选影响。仅删除本地账号记录，保留邮箱池和巡检历史。此操作不可撤销。');expect(deps.clearSelection).toHaveBeenCalledWith(input);expect(deps.refresh).toHaveBeenCalledWith(input);expect(deps.refreshSummary).toHaveBeenCalledTimes(1);});
+ it('清理 Plus 只提交当前套餐范围，确认框标出跨归档',async()=>{
+   fetchMock.mockResolvedValue(json({ok:true,deleted_count:2}));
+   const {actions,deps}=setup();
+   const input={...context([],'all'),querySnapshot:realAdapter().normalize({archived:'all',plus_scope:'plus'})};
+   await actions.invoke('deleteDeactivatedAccounts',input);
+   expect(posted()).toEqual({archived:'all',plus_scope:'plus'});
+   expect(deps.confirm).toHaveBeenCalledWith(expect.stringContaining('Plus 账号（含已归档）'));
+ });
+ it.each([['archiveSelectedAccounts',true],['restoreSelectedAccounts',false]] as const)('Plus 混选使用 %s 指定归档方向并固定选中名单',async(action,archived)=>{
+   const confirmation=deferred<boolean>(),{actions,deps}=setup({confirm:()=>confirmation.promise});
+   fetchMock.mockResolvedValue(json({ok:true,updated:[{id:7},{id:11}],updated_count:2,skipped:[]}));
+   const input={...context(['7','11'],'all'),querySnapshot:realAdapter().normalize({archived:'all',plus_scope:'plus'}),
+     rowHints:[accountRow(7,{archived:true}),accountRow(11,{archived:false})]};
+   const result=actions.invoke(action,input);
+   expect(actions.isPending('archiveSelectedAccounts',input)).toBe(true);
+   expect(actions.isPending('restoreSelectedAccounts',input)).toBe(true);
+   confirmation.resolve(true);await result;
+   expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/accounts/archive-bulk');
+   expect(posted()).toEqual({account_ids:[7,11],archived});
+   expect(deps.removeAcknowledgedSelection).toHaveBeenCalledWith(['7','11'],input);
+ });
  it.each(['network','server','malformed'])('delete deactivated %s failure preserves selection but refreshes in finally',async kind=>{fetchMock.mockImplementation(()=>kind==='network'?Promise.reject(new Error('offline')):Promise.resolve(json(kind==='server'?{ok:false,error:'blocked'}:{ok:true},kind==='server'?409:200)));const {actions,deps}=setup();await actions.invoke('deleteDeactivatedAccounts',context());expect(deps.clearSelection).not.toHaveBeenCalled();expect(deps.refresh).toHaveBeenCalledTimes(1);expect(deps.refreshSummary).toHaveBeenCalledTimes(1);});
  it('confirmed mutation followed by refresh failure is not replayed or reported as mutation failure',async()=>{fetchMock.mockResolvedValue(json({ok:true,deleted:true}));const {actions,deps}=setup({refresh:async()=>{throw new Error('refresh offline');}});await actions.invoke('account-delete',context(['7']));expect(fetchMock).toHaveBeenCalledTimes(1);expect(deps.removeAcknowledgedSelection).toHaveBeenCalledTimes(1);expect(deps.notify).toHaveBeenCalledWith('账号已删除');expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining('页面刷新失败'));expect(deps.notify).not.toHaveBeenCalledWith(expect.stringMatching(/^删除失败/));});
 });

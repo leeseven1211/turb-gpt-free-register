@@ -13,7 +13,8 @@ window.AccountsPage = (() => {
     setupSelectedAccounts:'btnSetupSelectedAccountsV2',addPasswordSelectedAccounts:'btnAddPasswordSelectedAccountsV2',addTwofaSelectedAccounts:'btnAddTwofaSelectedAccountsV2',
     changePasswordSelectedAccounts:'btnChangePasswordSelectedAccountsV2',changeTwofaSelectedAccounts:'btnChangeTwofaSelectedAccountsV2',completeSelectedAccounts:'btnCompleteSelectedAccountsV2',
     retryAccountRegistration:'btnRetrySelectedRegistrationV2',uploadSelectedCodexSub2:'btnUploadSelectedCodexSub2V2',stopSelectedCodex:'btnStopSelectedCodexV2',retrySelectedCodex:'btnRetrySelectedCodexV2',
-    archiveSelectedAccounts:'btnArchiveSelectedAccountsV2',deleteSelectedAccounts:'btnDeleteSelectedAccountsV2',deleteDeactivatedAccounts:'btnDeleteDeactivatedAccounts',
+    archiveSelectedAccounts:'btnArchiveSelectedAccountsV2',restoreSelectedAccounts:'btnRestoreSelectedAccountsV2',
+    deleteSelectedAccounts:'btnDeleteSelectedAccountsV2',deleteDeactivatedAccounts:'btnDeleteDeactivatedAccounts',
     'setAccountsEmailInvalid:1':'btnMarkSelectedEmailInvalidV2','setAccountsEmailInvalid:0':'btnClearSelectedEmailInvalidV2'};
   const actionButton = (action, trigger) => trigger || (actionButtons[action] ? document.getElementById(actionButtons[action]) : null);
 
@@ -169,7 +170,10 @@ window.AccountsPage = (() => {
         return;
       }
       const joined = Array.isArray(row.team_memberships) && row.team_memberships.some(item => item?.membership_state === 'joined');
-      targetView = joined ? 'team' : row.archived === true ? 'archived' : 'active';
+      const plan = (String(row.current_plan_type || '').trim() || String(row.plan_type || '').trim()).toLowerCase();
+      if (plan.includes('plus') && !plan.includes('free')) targetView = 'plus';
+      else if (joined) targetView = 'team';
+      else targetView = row.archived === true ? 'archived' : 'active';
       pendingTargetTeam = null;
       instance?.clearTeamCandidateMode?.();
       setModuleView('accounts', targetView, true, 'none');
@@ -179,8 +183,7 @@ window.AccountsPage = (() => {
       const pageApi = await ensure();
       if (!detailNavigationCurrent(ticket, targetView)) return;
       const query = window.AccountQuery.normalize({
-        team_scope: targetView === 'team' ? 'team' : targetView === 'active' ? 'non_team' : 'all',
-        archived: targetView === 'team' ? 'all' : targetView === 'archived' ? 'only' : '0',
+        ...window.AccountQuery.viewScope(targetView),
         q: `ID:${id}`,
       });
       pageApi.updateQuery(query);
@@ -212,7 +215,8 @@ window.AccountsPage = (() => {
     setArchived(value) {
       const previousView = accountView;
       archived = Boolean(value);
-      accountView = archived ? 'archived' : (accountView === 'team' ? 'team' : 'active');
+      if (archived) accountView = 'archived';
+      else if (accountView === 'archived') accountView = 'active';
       if (accountView !== previousView) ++detailNavigationGeneration;
       if (instance) {
         if (typeof instance.setAccountView === 'function') instance.setAccountView(accountView);
@@ -221,7 +225,7 @@ window.AccountsPage = (() => {
     },
     setAccountView(view) {
       const previousView = accountView;
-      accountView = ['active', 'team', 'archived'].includes(view) ? view : 'active';
+      accountView = ['active', 'plus', 'team', 'archived'].includes(view) ? view : 'active';
       if (accountView !== previousView) ++detailNavigationGeneration;
       archived = accountView === 'archived';
       if (instance) {

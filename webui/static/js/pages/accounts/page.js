@@ -1164,7 +1164,7 @@ function _accountsV2MoreMenu(r) {
         _extractLinkAction(r),
         _codexAction(r),
         `<button type="button" data-account-email-invalid="${esc(r.id)}" data-invalid="${r.email_invalid === true ? '0' : '1'}" title="仅更新独立邮箱失效标记，不修改 OpenAI 账号状态">${r.email_invalid === true ? '解除邮箱失效' : '标记邮箱失效'}</button>`,
-        `<button type="button" data-account-archive="${esc(r.id)}" data-archived="${r.archived ? '0' : '1'}" title="${r.archived ? '恢复到默认账号列表' : '归档后默认账号列表不再显示'}">${r.archived ? '恢复' : '归档'}</button>`,
+        `<button type="button" data-account-archive="${esc(r.id)}" data-archived="${r.archived ? '0' : '1'}" title="${r.archived ? '解除账号的归档标记' : '给账号加上归档标记'}">${r.archived ? '恢复' : '归档'}</button>`,
       ],
     },
   ].map(group => ({

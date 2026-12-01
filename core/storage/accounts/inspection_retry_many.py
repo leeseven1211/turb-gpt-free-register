@@ -31,35 +31,36 @@ def create_retries_many(conn, specifications: list[dict], *, config_snapshot: di
         if active:
             return {spec["task_id"]: {"id": int(active["id"]), "task_id": int(active["id"]), "created": False}
                     for spec in specifications}, []
-        scopes = {spec["archived"] for spec in specifications}
-        conditions = []
-        if "all" in scopes or {"0", "only"} <= scopes:
-            conditions.append("TRUE")
-        else:
-            conditions.append("archived" if "only" in scopes else "NOT archived")
-        cur.execute(f"""SELECT id,email,archived,deactivated,live_check_status,
-                data->>'live_check_error' AS original_error
-            FROM {records._qualified(records.ACCOUNTS)}
-            WHERE {' OR '.join(conditions)} ORDER BY id FOR UPDATE""")
+        scopes = {(spec["archived"], spec["plus_scope"]) for spec in specifications}
+        scope_columns = {scope: f"scope_{index}" for index, scope in enumerate(sorted(scopes))}
+        columns, params = [], []
+        for scope, column in scope_columns.items():
+            predicate, values = inspections.scope_predicate(*scope)
+            columns.append(f"({predicate}) AS {column}")
+            params.extend(values)
+        cur.execute(f"""SELECT a.id,a.email,a.deactivated,a.live_check_status,
+                a.data->>'live_check_error' AS original_error, matched.*
+            FROM {records._qualified(records.ACCOUNTS)} a
+            CROSS JOIN LATERAL (SELECT {', '.join(columns)}) matched
+            WHERE {' OR '.join(scope_columns.values())} ORDER BY a.id FOR UPDATE OF a""", params)
         accounts = list(cur.fetchall())
         cur.execute(f"""SELECT DISTINCT account_id FROM {common._table('operation_runs')}
             WHERE account_id=ANY(%s) AND resource_family='openai_interactive' AND status=ANY(%s)""",
             ([int(row["id"]) for row in accounts], list(inspections.ACTIVE)))
         busy = {int(row["account_id"]) for row in cur.fetchall()}
-        by_scope = {"all": accounts, "0": [row for row in accounts if not row["archived"]],
-                    "only": [row for row in accounts if row["archived"]]}
+        by_scope = {scope: [row for row in accounts if row[column]] for scope, column in scope_columns.items()}
         parents, children, replies = [], [], {}
         live_parent = None
         for spec in specifications:
             if live_parent is not None:
                 replies[spec["task_id"]] = {"reference": live_parent, "created": False}
                 continue
-            population = by_scope[spec["archived"]]
+            population = by_scope[spec["archived"], spec["plus_scope"]]
             key, task_uuid, run_uuid = uuid.uuid4().hex, uuid.uuid4().hex, uuid.uuid4().hex
             parent = {"key": key, "task_uuid": task_uuid, "run_uuid": run_uuid,
                 "event_uuid": uuid.uuid4().hex, "cancellation_token": uuid.uuid4().hex,
                 "log_file": str(run_log.build_path(task_uuid=task_uuid, run_no=1, run_uuid=run_uuid)),
-                "data": {"archived": spec["archived"], "workers": spec["workers"],
+                "data": {"archived": spec["archived"], "plus_scope": spec["plus_scope"], "workers": spec["workers"],
                          "total_count": len(population), "submission_key": key},
                 "total": len(population), "active": 0, "failed": 0}
             for ordinal, account in enumerate(population, 1):

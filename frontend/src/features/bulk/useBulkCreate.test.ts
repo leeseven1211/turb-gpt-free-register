@@ -24,6 +24,27 @@ function setup(saved:Record<string,unknown>={}) {
 afterEach(()=>{scopes.splice(0).forEach(scope=>scope.stop());vi.useRealTimers();});
 
 describe('批次创建 owner',()=>{
+ it.each([
+  ['plus','仅 Plus 账号','Plus 账号（含已归档）'],
+  ['active','不含 Plus 账号','未归档账号（不含 Plus）'],
+ ] as const)('从 %s 列表建批次时，条件、执行摘要、预览与固定名单使用同一套餐范围',async(view,chipLabel,summaryLabel)=>{
+  const h=setup();
+  const scope=h.deps.adapter.viewScope(view);
+  const query=h.deps.adapter.normalize({...scope,filters:{email:'example.test'}});
+  h.owner.applySeed(h.draft({query}));
+  await h.owner.initialize();
+  expect(h.owner.chips.value.find(chip=>chip.key==='plus_scope')?.label).toBe(chipLabel);
+  expect(h.owner.scopeLabel.value).toContain(summaryLabel);
+  expect(h.owner.scopeLabel.value).toContain('邮箱含「example.test」');
+  const preview=h.calls.find(call=>call.path.startsWith('/query-facets'))!;
+  expect(JSON.parse(decodeURIComponent(preview.path.split('?query=')[1]!))).toMatchObject(scope);
+  await h.owner.createBatch(true);
+  expect(h.calls.find(call=>call.path==='/selections')?.body).toMatchObject({source:{kind:'query',query:scope}});
+  h.owner.clearFilter('plus_scope');
+  expect(h.owner.draft.value.query).toMatchObject({...scope,plus_scope:'all',filters:{email:'example.test'}});
+  expect(h.owner.chips.value.some(chip=>chip.key==='plus_scope')).toBe(false);
+  expect(h.owner.scopeLabel.value).toBe('邮箱含「example.test」');
+ });
  it('载入筛选统计后仍可选择指定套餐与优惠比例',async()=>{
   const h=setup();
   h.handlers.read=async path=>path==='/catalog'?catalog():{facets:{promotion:[
@@ -40,13 +61,14 @@ describe('批次创建 owner',()=>{
   expect(h.owner.chips.value.find(chip=>chip.key==='promotion')?.label).toContain('Plus 半价 1 个月');
   expect(h.owner.chips.value.find(chip=>chip.key==='promotion')?.label).not.toContain('offer_v1_');
  });
- it('catalog 静态优惠值不伪造数量，动态分面缺失时只保留真实计数或已选项',async()=>{
+ it('动态分面缺失时只显示固定的无优惠项和已选项，目录中的其他优惠不计入',async()=>{
   const h=setup();
   h.handlers.read=async path=>path==='/catalog'?{...catalog(),query_schema:{fields:[{key:'promotion',values:['plus_50','plus_50_1m']}]}}:{facets:{source:[{value:'cloudflare',count:30}]},matched:30};
   await h.owner.initialize();
-  expect(h.owner.filterOptions('promotion')).toEqual([]);
+  const noOffer=expect.objectContaining({value:'all_none',count:0,group:'status'});
+  expect(h.owner.filterOptions('promotion')).toEqual([noOffer]);
   h.owner.setQueryField('promotion',['plus_50']);
-  expect(h.owner.filterOptions('promotion')).toEqual([expect.objectContaining({value:'plus_50',count:0})]);
+  expect(h.owner.filterOptions('promotion')).toEqual([noOffer,expect.objectContaining({value:'plus_50',count:0})]);
  });
  it('动态优惠缺少 metadata 时批量摘要使用可读 fallback',async()=>{
   const h=setup();

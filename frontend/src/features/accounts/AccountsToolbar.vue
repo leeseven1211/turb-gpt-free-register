@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import {onBeforeUnmount,onMounted,ref,shallowRef} from 'vue';
+import {computed,onBeforeUnmount,onMounted,ref,shallowRef} from 'vue';
 import type {AccountActionContext} from './useAccounts';
-import {ACCOUNT_TOOLBAR_BUTTONS,ACCOUNT_TOOLBAR_SECTIONS,type AccountToolbarButton,type AccountToolbarCapabilities,type AccountToolbarInvoke,type AccountToolbarState} from './accountToolbar';
+import {ACCOUNT_TOOLBAR_BUTTONS,ACCOUNT_TOOLBAR_SECTIONS,accountToolbarButtons,type AccountToolbarButton,type AccountToolbarCapabilities,type AccountToolbarInvoke,type AccountToolbarState} from './accountToolbar';
 import {ACCOUNT_QUICK_ACTION_DEFAULTS} from './useAccountQuickActions';
 const props=defineProps<{
   state:AccountToolbarState;capabilities:AccountToolbarCapabilities;getContext:()=>AccountActionContext;
   invoke:AccountToolbarInvoke;notify?:(message:string)=>void;
 }>();
 const toolbar=ref<HTMLElement>(),more=ref<HTMLDetailsElement>(),summary=ref<HTMLElement>();
-const sections=ACCOUNT_TOOLBAR_SECTIONS.map(title=>({
+const sections=computed(()=>ACCOUNT_TOOLBAR_SECTIONS.map(title=>({
   title,
-  items:ACCOUNT_TOOLBAR_BUTTONS.filter(item=>item.section===title),
-}));
+  items:accountToolbarButtons(props.state.plus).filter(item=>item.section===title),
+})));
 const buttonsById=new Map(ACCOUNT_TOOLBAR_BUTTONS.map(item=>[item.id,item]));
 const pending=shallowRef<ReadonlySet<string>>(new Set());
 const quickItems=ACCOUNT_QUICK_ACTION_DEFAULTS.map(id=>buttonsById.get(id)!);
@@ -19,7 +19,7 @@ const gate=(item:AccountToolbarButton)=>item.feature?props.capabilities[item.fea
 const unavailable=(item:AccountToolbarButton)=>gate(item)?.enabled===false;
 const disabled=(item:AccountToolbarButton)=>(item.selection&&props.state.selectedCount===0)||pending.value.has(item.action)||!!props.state.pending?.[item.action];
 const label=(item:AccountToolbarButton)=>props.state.labels?.[item.action]||(item.id==='btnArchiveSelectedAccountsV2'&&props.state.archived?'恢复选中':item.label);
-const baseTitle=(item:AccountToolbarButton)=>item.id==='btnArchiveSelectedAccountsV2'&&props.state.archived?'把选中的归档账号恢复到默认账号列表':item.title;
+const baseTitle=(item:AccountToolbarButton)=>item.id==='btnArchiveSelectedAccountsV2'&&props.state.archived?'解除选中账号的归档标记':item.title;
 function buttonAttributes(item:AccountToolbarButton){
   const capability=gate(item);
   const unavailable=capability?.enabled===false;

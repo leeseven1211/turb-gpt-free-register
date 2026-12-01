@@ -16,7 +16,6 @@ export interface AccountInspectionDependencies {
 }
 export type InspectionDialog='start'|'history'|'failures';
 export type InspectionRow=Readonly<Record<string,unknown>>;
-export const inspectionScopeLabel=(scope:string)=>scope==='only'?'已归档账号':scope==='all'?'全部账号':'未归档账号';
 export const inspectionStatusLabel=(status:unknown)=>({running:'进行中',completed:'已完成',interrupted:'已中断'}[String(status)]||String(status??''));
 export const inspectionFailureLabel=(status:unknown)=>({deactivated_skipped:'已废跳过',rejected:'未能入队',failed:'查活失败',error:'执行异常',attention_required:'执行失败',interrupted:'执行中断'}[String(status)]||String(status??''));
 const message=(error:unknown)=>error&&typeof error==='object'&&'message' in error?String(error.message):String(error);
@@ -26,7 +25,7 @@ function snapshots(value:unknown):readonly InspectionRow[]{return Object.freeze(
 /** Owns only inspection UI requests; closing a view never cancels accepted remote work. */
 export function useAccountInspection(deps:AccountInspectionDependencies){
   const startOpen=ref(false),historyOpen=ref(false),failuresOpen=ref(false);
-  const archived=ref('0'),workers=ref<number|string>(3),starting=ref(false),startError=ref('');
+  const archived=ref('0'),plusScope=ref('all'),workers=ref<number|string>(3),starting=ref(false),startError=ref('');
   const historyPage=ref(1),failurePage=ref(1),failureId=ref<number|null>(null);
   const historyRows=shallowRef<readonly InspectionRow[]>([]),failureRows=shallowRef<readonly InspectionRow[]>([]);
   const historyTotal=ref(0),failureTotal=ref(0),historyReady=ref(false),failureReady=ref(false),failureError=ref('');
@@ -47,14 +46,29 @@ export function useAccountInspection(deps:AccountInspectionDependencies){
       try{void Promise.resolve(refresh()).catch(()=>{});}catch{/* Accepted inspection state is not a retryable start failure. */}
     }
   }
-  function openStart(context:AccountActionContext){if(disposed)return;archived.value=context.archived;workers.value=Math.min(16,deps.operationWorkers());startError.value='';startOpen.value=true;}
+  function openStart(context: AccountActionContext){
+    if(disposed)return;
+    const scope = context.querySnapshot.plus_scope ?? 'all';
+    if (archived.value !== context.archived || plusScope.value !== scope) requestKey = null;
+    archived.value = context.archived;
+    plusScope.value = scope;
+    workers.value = Math.min(16, deps.operationWorkers());
+    startError.value = '';
+    startOpen.value = true;
+  }
   async function submit(){
     const count=Number(workers.value);
     if(disposed||starting.value||!Number.isInteger(count)||count<1||count>16)return;
     starting.value=true;
     try{
       requestKey ||= deps.randomUUID();
-      const result=await request('/api/accounts/inspections',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({workers:count,archived:archived.value,idempotency_key:requestKey})});
+      const result=await request('/api/accounts/inspections',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          workers:count,archived:archived.value,idempotency_key:requestKey,
+          ...(plusScope.value==='all'?{}:{plus_scope:plusScope.value}),
+        }),
+      });
       requestKey=null;active.value=true;
       if(disposed)return;
       startOpen.value=false;
@@ -125,6 +139,6 @@ export function useAccountInspection(deps:AccountInspectionDependencies){
   watch([historyOpen,failuresOpen],syncTimer,{flush:'sync'});
   if(typeof document!=='undefined')document.addEventListener('visibilitychange',visibilityChanged);
   onScopeDispose(()=>{disposed=true;close();syncTimer();if(typeof document!=='undefined')document.removeEventListener('visibilitychange',visibilityChanged);});
-  return{startOpen,historyOpen,failuresOpen,archived,workers,starting,startError,historyPage,failurePage,failureId,historyRows,failureRows,historyTotal,failureTotal,historyReady,failureReady,failureError,historyLoading,failureLoading,historyLabel,failureLabel,
+  return{startOpen,historyOpen,failuresOpen,archived,plusScope,workers,starting,startError,historyPage,failurePage,failureId,historyRows,failureRows,historyTotal,failureTotal,historyReady,failureReady,failureError,historyLoading,failureLoading,historyLabel,failureLabel,
     openStart,submit,openHistory,openFailures,close,changeHistoryPage,changeFailuresPage,refreshHistory,refreshFailures,stop};
 }

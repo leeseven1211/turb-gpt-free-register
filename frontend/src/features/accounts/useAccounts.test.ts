@@ -254,6 +254,30 @@ describe('Accounts owner 查询与列表竞态', () => {
     expect(h.listCalls.at(-1)!.page).toBe(1);
   });
 
+  it('跨视图的套餐列条件不会遮住 Plus 账号，清筛和轮询均沿用该菜单范围', async () => {
+    const h = setup();
+    h.owner.setViewScope('active');
+    h.owner.updateQuery({plan: ['free']});
+    h.owner.setVisible(true); await settle();
+    expect(h.listCalls.at(-1)!.params).toMatchObject({team_scope: 'non_team', archived: '0', plus_scope: 'non_plus', plan: 'free'});
+    h.owner.setViewScope('plus'); await settle();
+    expect(h.listCalls.at(-1)!.params).toMatchObject({archived: 'all', plus_scope: 'plus', plan: ''});
+    h.owner.updateQuery({q: '姓名:Li'});
+    h.owner.resetFilters(); await settle();
+    expect(h.owner.getActionContext().querySnapshot).toMatchObject({archived: 'all', team_scope: 'all', plus_scope: 'plus', q: ''});
+    h.handlers.statuses = async () => statusResult([statusRow(2)]);
+    h.handlers.list = async () => listResult([row(2)]);
+    await h.owner.pollStatuses();
+    expect(h.statusCalls.at(-1)!.params.plus_scope).toBe('plus');
+    expect(h.owner.items.value.map(item => item.id)).toEqual([2]);
+    h.owner.updateQuery({plan: ['plus']});
+    h.owner.setViewScope('archived'); await settle();
+    expect(h.listCalls.at(-1)!.params).toMatchObject({archived: 'only', plus_scope: 'non_plus', plan: ''});
+    h.owner.setViewScope('team'); await settle();
+    expect(h.listCalls.at(-1)!.params).toMatchObject({archived: 'all', team_scope: 'team'});
+    expect(h.listCalls.at(-1)!.params).not.toHaveProperty('plus_scope');
+  });
+
   it('归档、清全部和零计数未知枚举保留准确查询范围', async () => {
     const h = setup(); h.handlers.list = async () => listResult([], {total: 0, facets: {source: [{value: 'known', count: 2}]}});
     h.owner.setArchived(true); h.owner.updateFilters({source: ['future_source']}); h.owner.setVisible(true); await settle();

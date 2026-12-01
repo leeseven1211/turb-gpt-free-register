@@ -80,6 +80,21 @@
             }
           },
           {
+            "name": "plus_scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "plus",
+                "non_plus"
+              ],
+              "default": "all",
+              "description": "按已记录的当前套餐区分 Plus 账号，兼容历史套餐标记。"
+            }
+          },
+          {
             "in": "query",
             "name": "q",
             "description": "高级搜索原文；语法错误使用顶层 code=account_search_invalid。",
@@ -335,6 +350,21 @@
               ],
               "default": "all",
               "description": "本地已确认 Team 成员关系范围；邀请或受理任务不提前计为成员。"
+            }
+          },
+          {
+            "name": "plus_scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "plus",
+                "non_plus"
+              ],
+              "default": "all",
+              "description": "按已记录的当前套餐区分 Plus 账号，兼容历史套餐标记。"
             }
           },
           {
@@ -1409,6 +1439,16 @@
             ],
             "default": "all",
             "description": "本地已确认 Team 成员关系范围；邀请或受理任务不提前计为成员。"
+          },
+          "plus_scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "plus",
+              "non_plus"
+            ],
+            "default": "all",
+            "description": "按已记录的当前套餐区分 Plus 账号，兼容历史套餐标记。"
           }
         },
         "additionalProperties": false,

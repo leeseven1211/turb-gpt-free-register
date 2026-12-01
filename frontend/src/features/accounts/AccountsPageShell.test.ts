@@ -47,6 +47,11 @@ it('toolbar keeps in-flight downloads disabled across list refresh and applies c
   vm.setArchived(true);await flushPromises();
   vm.setToolbarBusyLabel('archiveSelectedAccounts');await flushPromises();
   expect(document.querySelector('#btnArchiveSelectedAccountsV2')?.textContent).toBe('恢复选中');
+  vm.setAccountView('plus');await flushPromises();
+  expect(wrapper.get('#btnArchiveSelectedAccountsV2').text()).toBe('归档选中');
+  expect(wrapper.get('#btnRestoreSelectedAccountsV2').text()).toBe('解除选中归档');
+  vm.setAccountView('active');await flushPromises();
+  expect(wrapper.find('#btnRestoreSelectedAccountsV2').exists()).toBe(false);
 });
 afterEach(()=>{wrapper?.unmount();document.body.replaceChildren();vi.restoreAllMocks();vi.unstubAllGlobals();});
 it('list and legacy facade share one Vue drawer while page changes preserve its frozen identity',async()=>{

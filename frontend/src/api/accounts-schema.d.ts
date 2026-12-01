@@ -279,6 +279,12 @@ export interface components {
              * @enum {string}
              */
             team_scope: "all" | "team" | "non_team";
+            /**
+             * @description 按已记录的当前套餐区分 Plus 账号，兼容历史套餐标记。
+             * @default all
+             * @enum {string}
+             */
+            plus_scope: "all" | "plus" | "non_plus";
         };
         RegistrationRetry: {
             available: boolean | null;
@@ -847,6 +853,7 @@ export interface operations {
                 /** @description 既有查询参数。 */
                 archived?: string;
                 team_scope?: "all" | "team" | "non_team";
+                plus_scope?: "all" | "plus" | "non_plus";
                 /** @description 高级搜索原文；语法错误使用顶层 code=account_search_invalid。 */
                 q?: string;
                 /** @description 既有查询参数。 */
@@ -947,6 +954,7 @@ export interface operations {
                 /** @description 既有查询参数。 */
                 archived?: string;
                 team_scope?: "all" | "team" | "non_team";
+                plus_scope?: "all" | "plus" | "non_plus";
                 /** @description 高级搜索原文；语法错误使用顶层 code=account_search_invalid。 */
                 q?: string;
                 /** @description 既有查询参数。 */

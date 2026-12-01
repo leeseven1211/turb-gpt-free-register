@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import {nextTick,onBeforeUnmount,ref,watch} from 'vue';
 import type {AccountActionContext} from './useAccounts';
-import {inspectionFailureLabel,inspectionScopeLabel,inspectionStatusLabel,useAccountInspection,type AccountInspectionDependencies,type InspectionDialog,type InspectionRow} from './useAccountInspection';
+import {inspectionFailureLabel,inspectionStatusLabel,useAccountInspection,type AccountInspectionDependencies,type InspectionDialog,type InspectionRow} from './useAccountInspection';
+import {accountScopeLabel} from './queryAdapter';
 const props=defineProps<{deps:AccountInspectionDependencies}>();
 const view=useAccountInspection(props.deps);
-const {startOpen,historyOpen,failuresOpen,archived,workers,starting,startError,historyPage,failurePage,failureId,historyRows,failureRows,historyTotal,failureTotal,historyReady,failureReady,failureError,historyLabel,failureLabel}=view;
+const {startOpen,historyOpen,failuresOpen,archived,plusScope,workers,starting,startError,historyPage,failurePage,failureId,historyRows,failureRows,historyTotal,failureTotal,historyReady,failureReady,failureError,historyLabel,failureLabel}=view;
 const start=ref<HTMLDialogElement>(),history=ref<HTMLDialogElement>(),failures=ref<HTMLDialogElement>();
 const historyContent=ref<HTMLElement>(),failureContent=ref<HTMLElement>();
 const triggers=new Map<InspectionDialog,HTMLElement|null>();
@@ -42,8 +43,8 @@ defineExpose({openStart,openHistory,openFailures,close,refreshHistory:view.refre
   <dialog ref="start" class="proxy-traffic-detail-dialog ac-inspection" id="accountInspectionStart" aria-labelledby="accountInspectionStartTitle" :data-archived="archived" @close="closed('start')">
     <div class="modal-header"><h2 id="accountInspectionStartTitle">启动账号巡检</h2><button type="button" class="jobs-tb-btn" aria-label="关闭启动巡检" @click="close('start')">关闭</button></div>
     <form @submit.prevent="view.submit">
-      <p id="accountInspectionScope">本次范围：{{ inspectionScopeLabel(archived) }}</p>
-      <p>该归档范围内全部账号，不限当前页，不受勾选、搜索或其他筛选条件影响。</p>
+      <p id="accountInspectionScope">本次范围：{{ accountScopeLabel(archived,plusScope) }}</p>
+      <p>该范围内的全部账号，不限当前页，不受勾选、搜索或其他筛选条件影响。</p>
       <p>已废账号跳过；AT 本地有效则结束；失效时自动刷新，再复用登录会话查套餐。</p>
       <label for="accountInspectionWorkers">并发账号数</label>
       <input id="accountInspectionWorkers" v-model="workers" type="number" min="1" max="16" step="1" required>
@@ -59,7 +60,7 @@ defineExpose({openStart,openHistory,openFailures,close,refreshHistory:view.refre
       <div v-if="historyRows.length" data-inspection-scroll tabindex="0" role="region" aria-label="可左右滚动查看巡检记录"><table class="data-table"><thead><tr><th v-for="label in ['任务','范围','状态 / 时间','并发','进度','AT失效','查活 成功/失败','套餐 成功/失败','操作']" :key="label" scope="col">{{ label }}</th></tr></thead><tbody>
         <tr v-for="(row,index) in historyRows" :key="String(row.id??index)">
           <td><button type="button" class="jobs-tb-btn" :data-inspection-task="Number(row.id)" @click="task(row)">#{{ Number(row.id) }}</button></td>
-          <td>{{ inspectionScopeLabel(String(row.archived)) }}</td><td>{{ inspectionStatusLabel(row.status) }}<div class="sub-cell">{{ deps.formatDateTime(row.created_at) }}</div></td><td>{{ Number(row.workers) }}</td>
+          <td>{{ accountScopeLabel(String(row.archived), String(row.plus_scope || 'all')) }}</td><td>{{ inspectionStatusLabel(row.status) }}<div class="sub-cell">{{ deps.formatDateTime(row.created_at) }}</div></td><td>{{ Number(row.workers) }}</td>
           <td>{{ Number(row.checked_count)+Number(row.skipped_count) }} / {{ Number(row.total_count) }}<div class="sub-cell">跳过 {{ Number(row.skipped_count) }}（已废 {{ Number(row.deactivated_skipped_count) }}）</div></td><td>{{ Number(row.invalid_count) }}</td>
           <td>{{ Number(row.live_success_count) }} / {{ Number(row.live_failed_count) }}<div v-if="failureCount(row)"><button type="button" class="jobs-tb-btn" @click="openFailures(Number(row.id),$event.currentTarget as HTMLElement)">失败详情 {{ failureCount(row) }}</button></div></td>
           <td>{{ Number(row.plan_success_count) }} / {{ Number(row.plan_failed_count) }}</td><td><button v-if="row.status==='running'" type="button" class="jobs-tb-btn" @click="view.stop(Number(row.id))">停止</button></td>

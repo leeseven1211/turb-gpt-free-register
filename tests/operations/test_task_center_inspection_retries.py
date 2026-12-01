@@ -129,16 +129,35 @@ class TaskCenterInspectionRetryTests(PostgresTestCase):
         self.assertEqual([row["data"]["workers"] for row in parents], [2, 7])
         self.assertEqual([row["data"]["archived"] for row in parents], ["0", "only"])
 
+    def test_bulk_retry_preserves_plus_archive_and_legacy_scopes(self):
+        self.account(1, account_status="deactivated", current_plan_type="plus")
+        self.account(2, account_status="deactivated", archived=True, plan_type="ChatGPT_Plus")
+        self.account(3, account_status="deactivated", current_plan_type="free")
+        self.account(4, account_status="deactivated", archived=True, current_plan_type="free", plan_type="plus")
+        tasks = selected(3)
+        tasks[1]["data"].update(archived="all", plus_scope="plus")
+        tasks[2]["data"].update(archived="only", plus_scope="non_plus")
+        reply, queries = self.measured(tasks)
+        self.assertLessEqual(len(queries), 24)
+        for index, expected_scope, expected_ids in ((1, "plus", [1, 2]), (2, "non_plus", [4]), (3, "all", [1, 3])):
+            with self.subTest(index=index):
+                parent_id = reply[index][0]["task_id"]
+                parent = self.rows("operation_tasks", where="id=%s", params=(parent_id,))[0]
+                children = self.rows("operation_tasks", where="parent_task_id=%s", params=(parent_id,))
+                self.assertEqual([row["account_id"] for row in children], expected_ids)
+                self.assertEqual(parent["data"]["plus_scope"], expected_scope)
+
     def test_invalid_options_do_not_change_other_handler_or_active_tasks(self):
-        tasks = selected(5)
+        tasks = selected(6)
         tasks[1]["data"]["workers"] = "bad"
         tasks[2]["data"]["archived"] = "invalid"
         tasks[3]["status"] = "running"
         tasks[4]["target_status"] = "account_deactivated"
         tasks[5]["task_type"] = "fixture_custom"
+        tasks[6]["data"]["plus_scope"] = "invalid"
         reply = self.accept(tasks)
-        self.assertEqual(set(reply), {1, 2})
-        self.assertEqual([reply[index][1] for index in (1, 2)], [503, 503])
+        self.assertEqual(set(reply), {1, 2, 6})
+        self.assertTrue(all(status == 503 for _, status in reply.values()))
         self.assertEqual(len(self.rows("operation_tasks")), 0)
 
     def test_snapshot_failure_rolls_back_all_new_batches_tasks_runs_and_events(self):

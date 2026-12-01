@@ -18,7 +18,7 @@ describe('AccountQuery 唯一适配', () => {
   it('空查询与规范化对象完整保留既有v1结构，不引入第二套缺省值', () => {
     const {adapter} = setup();
     expect(plain(adapter.normalize())).toEqual({
-      schema_version: 1, entity: 'account', archived: '0', team_scope: 'all', q: '', date_from: '', date_to: '', plan: [],
+      schema_version: 1, entity: 'account', archived: '0', team_scope: 'all', plus_scope: 'all', q: '', date_from: '', date_to: '', plan: [],
       filters: {id: '', source: [], registration_driver: [], token: [], password: [], promotion: [],
         totp: [], risk: [], codex: [], account_status: [], email_status: [], email: ''},
       order: [{field: 'id', direction: 'desc'}], limit: null,
@@ -36,6 +36,17 @@ describe('AccountQuery 唯一适配', () => {
     }
     const defaultSerialized = adapter.toLegacy(adapter.normalize({team_scope: 'all'}));
     expect(defaultSerialized.has('team_scope')).toBe(false);
+  });
+
+  it('Plus 范围和套餐列可独立往返，兼容旧查询省略 Plus 范围', () => {
+    const {adapter} = setup();
+    for (const scope of ['plus', 'non_plus']) {
+      const parsed = adapter.fromLegacy(`plus_scope=${scope}&plan=free`);
+      expect(parsed.plus_scope).toBe(scope);
+      expect(adapter.toLegacy(parsed).get('plus_scope')).toBe(scope);
+      expect(adapter.toLegacy(parsed).get('plan')).toBe('free');
+    }
+    expect(adapter.toLegacy(adapter.fromLegacy('')).has('plus_scope')).toBe(false);
   });
 
   it('完整旧参数往返保留文本逗号、大ID、全部枚举和稳定顺序', () => {
