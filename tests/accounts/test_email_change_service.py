@@ -1650,7 +1650,7 @@ class EmailChangeProjectionTests(unittest.TestCase):
         from core.operations.stages import flow_for
 
         self.assertEqual(
-            ["email", "network", "login_password", "email_otp", "submit_email", "complete"],
+            ["email", "network", "submit_email", "login_password", "email_otp", "complete"],
             [item["key"] for item in flow_for("email_change")],
         )
         snapshot = build_progress_snapshot(

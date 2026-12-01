@@ -97,12 +97,28 @@ def _complete_recent_login_on_session(
 ) -> tuple[dict, str]:
     """Finish a fresh protocol login after the authorize navigation."""
     from core.accounts.credentials import get_account_login_credentials
-    from core.accounts.liveness.protocol.v2 import _complete_mfa, _extract_continue_url, _follow_and_fetch, _is_email_otp, _is_mfa, _password_verify
+    from core.accounts.liveness.protocol.v2 import (
+        _complete_mfa, _extract_continue_url, _follow_and_fetch, _is_email_otp,
+        _is_mfa, _open_offered_password_login, _password_verify,
+    )
 
+    password, totp_secret = get_account_login_credentials(str(email or "").strip())
     parsed = urlparse(str(final_url or ""))
+    if (
+        password
+        and (parsed.hostname or "").lower() == "auth.openai.com"
+        and parsed.path.rstrip("/").lower() == "/email-verification"
+    ):
+        # 换绑重认证复用密码入口，并保留完成登录的同一会话继续提交换绑。
+        final_url = _open_offered_password_login(
+            session,
+            str(final_url),
+            allow_standard_route=True,
+            require_standard_route=False,
+        )
+        parsed = urlparse(final_url)
     final_host = (parsed.hostname or "").lower()
     final_path = parsed.path.rstrip("/").lower() or "/"
-    password, totp_secret = get_account_login_credentials(str(email or "").strip())
 
     if final_host == "auth.openai.com" and final_path == "/email-verification":
         validate_result = _validate_with_retry(
