@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import ExitStack
 import threading
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from core.operations import reconciliation
 from core.runtime import assembly
@@ -23,13 +23,13 @@ def test_backfill_start_returns_before_work_and_stop_reports_a_live_thread():
         entered.set()
         try:
             release.wait(2)
-            return 0
+            return SimpleNamespace(scanned=0, changed=0, next_after_id=None, exhausted=True)
         finally:
             exited.set()
 
     with patch.object(reconciliation, "_PROXY_BACKFILL", lifecycle), patch.object(
         reconciliation, "execution_allowed", return_value=True,
-    ), patch.object(reconciliation, "run_deferred_account_proxy_backfill", side_effect=work):
+    ), patch.object(reconciliation.db, "backfill_account_registration_proxy_context_page", side_effect=work):
         try:
             assert reconciliation.start_periodic_account_proxy_backfill()
             assert entered.wait(1)
@@ -56,20 +56,23 @@ def test_backfill_waits_for_execution_admission_and_passes_stop_and_budget():
     def work(*_args, **kwargs):
         calls.append(kwargs)
         entered.set()
-        return 0
+        return SimpleNamespace(scanned=0, changed=0, next_after_id=None, exhausted=True)
 
     with ExitStack() as stack:
         stack.enter_context(patch.object(reconciliation, "_PROXY_BACKFILL", lifecycle))
         stack.enter_context(patch.object(reconciliation, "time", SimpleNamespace(monotonic=lambda: 100.0)))
         stack.enter_context(patch("core.runtime.process.get_runtime_context", return_value=context))
         stack.enter_context(patch("core.runtime.process.execution_admitted", side_effect=admitted))
-        stack.enter_context(patch.object(reconciliation, "run_deferred_account_proxy_backfill", side_effect=work))
+        stack.enter_context(patch.object(
+            reconciliation.db, "backfill_account_registration_proxy_context_page", side_effect=work,
+        ))
         try:
             assert reconciliation.start_periodic_account_proxy_backfill()
             assert checked.wait(1)
             assert not entered.is_set()
             context.admission.unblock("startup")
             assert entered.wait(1.5)
+            assert calls[0]["after_id"] is None
             assert calls[0]["limit"] == 100
             assert calls[0]["deadline"] == 105.0
             assert calls[0]["cancelled"]() is False
@@ -92,6 +95,31 @@ def test_backfill_wrapper_preserves_deadline_and_cancellation():
             limit=13, deadline=123.0, cancelled=cancellation,
         ) == 7
     assert observed == [{"limit": 13, "deadline": 123.0, "cancelled": cancellation}]
+
+
+def test_backfill_resumes_pages_and_restarts_only_after_the_end():
+    pages = [
+        SimpleNamespace(scanned=100, changed=0, next_after_id=100, exhausted=False),
+        TimeoutError(),
+        SimpleNamespace(scanned=0, changed=1, next_after_id=100, exhausted=False),
+        SimpleNamespace(scanned=30, changed=2, next_after_id=130, exhausted=False),
+        SimpleNamespace(scanned=20, changed=0, next_after_id=150, exhausted=True),
+        SimpleNamespace(scanned=100, changed=0, next_after_id=100, exhausted=False),
+    ]
+    ticker = Mock()
+    ticker.is_set.return_value = False
+    ticker.wait.side_effect = [False] * 5 + [True]
+    lifecycle = Mock(stop_event=ticker)
+    with patch.object(reconciliation, "_PROXY_BACKFILL", lifecycle), patch.object(
+        reconciliation, "execution_allowed", return_value=True,
+    ), patch.object(
+        reconciliation.db, "backfill_account_registration_proxy_context_page", side_effect=pages,
+    ) as backfill:
+        reconciliation._proxy_backfill_loop()
+
+    assert [call.kwargs["after_id"] for call in backfill.call_args_list] == [None, 100, 100, 100, 130, None]
+    assert [call.args[0] for call in ticker.wait.call_args_list] == [0.1, 30.0, 30.0, 0.1, 30.0, 0.1]
+    assert lifecycle.work_started.call_count == lifecycle.work_finished.call_count == len(pages)
 
 
 def test_managed_shutdown_joins_backfill_before_claimers_and_drain():

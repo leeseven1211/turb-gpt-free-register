@@ -25,6 +25,7 @@ _PROXY_BACKFILL_BATCH_SIZE = 100
 _PROXY_BACKFILL_BUDGET_SECONDS = 5.0
 _PROXY_BACKFILL_RETRY_SECONDS = 30.0
 _PROXY_BACKFILL_PAUSE_SECONDS = 0.1
+_PROXY_BACKFILL_PROGRESS_EVERY = 5000
 
 LEGACY_DURABLE_TASK_TYPES = frozenset({
     *RUNTIME_HANDLER_TYPES,
@@ -312,7 +313,7 @@ def run_deferred_account_proxy_backfill(
             kwargs["cancelled"] = cancelled
         changed = int(db.backfill_account_registration_proxy_context(**kwargs) or 0)
     except Exception:
-        active_logger.exception("历史账号注册代理来源/国家回填失败；下次启动将重试")
+        active_logger.exception("历史账号注册代理来源及国家回填失败")
         return 0
     if changed:
         active_logger.info("已为 %s 个历史账号补齐注册代理来源/国家", changed)
@@ -320,28 +321,47 @@ def run_deferred_account_proxy_backfill(
 
 
 def _proxy_backfill_loop() -> None:
-    """在独立维护线程中分批回填，不能占用 Worker 启动主线程。"""
+    """在独立维护线程中按账号 ID 推进，完成一轮后再从头扫描。"""
     ticker = _PROXY_BACKFILL.stop_event
+    after_id: int | None = None
+    scanned = changed = 0
     while not ticker.is_set():
         if not execution_allowed():
             if ticker.wait(1.0):
                 return
             continue
+        wait_for = _PROXY_BACKFILL_RETRY_SECONDS
         _PROXY_BACKFILL.work_started()
         try:
-            changed = run_deferred_account_proxy_backfill(
-                logger, limit=_PROXY_BACKFILL_BATCH_SIZE,
+            page = db.backfill_account_registration_proxy_context_page(
+                after_id=after_id, limit=_PROXY_BACKFILL_BATCH_SIZE,
                 deadline=time.monotonic() + _PROXY_BACKFILL_BUDGET_SECONDS,
                 cancelled=lambda: ticker.is_set() or not execution_allowed(),
             )
+        except Exception as exc:
+            logger.exception(
+                "历史账号代理回填分页失败（%s），%.0f 秒后从当前游标重试",
+                type(exc).__name__, wait_for,
+            )
+        else:
+            previous_scanned = scanned
+            scanned += page.scanned
+            changed += page.changed
+            if page.exhausted:
+                if scanned:
+                    logger.info("历史账号代理回填完成一轮，扫描 %s 个账号，更新 %s 次", scanned, changed)
+                after_id = None
+                scanned = changed = 0
+            elif page.scanned:
+                after_id = page.next_after_id
+                wait_for = _PROXY_BACKFILL_PAUSE_SECONDS
+                if (
+                    not previous_scanned
+                    or scanned // _PROXY_BACKFILL_PROGRESS_EVERY > previous_scanned // _PROXY_BACKFILL_PROGRESS_EVERY
+                ):
+                    logger.info("历史账号代理回填分页推进，本轮已扫描 %s 个账号，更新 %s 次", scanned, changed)
         finally:
             _PROXY_BACKFILL.work_finished()
-        # 存储查询使用内连接；不足一批表示当前没有更多可匹配的历史上下文。
-        wait_for = (
-            _PROXY_BACKFILL_PAUSE_SECONDS
-            if changed >= _PROXY_BACKFILL_BATCH_SIZE
-            else _PROXY_BACKFILL_RETRY_SECONDS
-        )
         if ticker.wait(wait_for):
             return
 

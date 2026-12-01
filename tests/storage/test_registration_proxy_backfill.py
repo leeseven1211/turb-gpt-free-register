@@ -194,6 +194,105 @@ class RegistrationProxyBackfillBatchTests(PostgresTestCase):
     def setUp(self):
         records.init()
 
+    def test_page_preserves_sql_eligibility_for_historical_proxy_context(self):
+        target = records.insert_row(records.ACCOUNTS, {
+            "email": "historical-whitespace@example.test",
+            "registration_proxy_provider": "existing",
+        })
+        records.insert_row(records.JOBS, {
+            "account_id": target, "proxy_provider": "historical", "proxy_region": "\tUS",
+        })
+
+        self.assertEqual(0, db_legacy.backfill_account_registration_proxy_context(limit=2))
+        page = db_legacy.backfill_account_registration_proxy_context_page(after_id=None, limit=2)
+        self.assertEqual((1, 0, target, True), (page.scanned, page.changed, page.next_after_id, page.exhausted))
+        self.assertIsNone(records.get_row(records.ACCOUNTS, target).get("registration_proxy_region"))
+
+    def test_page_advances_past_accounts_without_fillable_proxy_context(self):
+        with records.transaction() as conn:
+            records.insert_row(records.ACCOUNTS, {"id": -1, "email": "no-history@example.test"}, conn=conn)
+            complete = records.insert_row(records.ACCOUNTS, {
+                "id": 0,
+                "email": "complete@example.test",
+                "registration_proxy_provider": "existing",
+                "registration_proxy_region": "CA",
+            }, conn=conn)
+            target = records.insert_row(records.ACCOUNTS, {
+                "email": "target@example.test", "registration_proxy_provider": "manual",
+            }, conn=conn)
+            for job in (
+                {"account_id": complete, "proxy_provider": "historical", "proxy_region": "US"},
+                {"account_id": target, "proxy_region": "GB"},
+                {"email": " TARGET@example.test ", "proxy_provider": "newest", "proxy_region": " de "},
+            ):
+                records.insert_row(records.JOBS, job, conn=conn)
+
+        first = db_legacy.backfill_account_registration_proxy_context_page(after_id=None, limit=2)
+        self.assertEqual((2, 0, complete, False), (first.scanned, first.changed, first.next_after_id, first.exhausted))
+        self.assertIsNone(records.get_row(records.ACCOUNTS, target).get("registration_proxy_region"))
+        self.assertEqual("CA", records.get_row(records.ACCOUNTS, complete)["registration_proxy_region"])
+
+        second = db_legacy.backfill_account_registration_proxy_context_page(after_id=first.next_after_id, limit=2)
+        self.assertEqual((1, 1, target, True), (second.scanned, second.changed, second.next_after_id, second.exhausted))
+        account = records.get_row(records.ACCOUNTS, target)
+        self.assertEqual("DE", account["registration_proxy_region"])
+        self.assertEqual("manual", account["registration_proxy_provider"])
+
+    def test_page_resumes_an_account_interrupted_between_field_claims(self):
+        skipped = records.insert_row(records.ACCOUNTS, {"email": "no-history@example.test"})
+        target = records.insert_row(records.ACCOUNTS, {"email": "partial@example.test"})
+        records.insert_row(records.JOBS, {
+            "account_id": target, "proxy_provider": "historical", "proxy_region": "US",
+        })
+        cancelled = threading.Event()
+        claim_row = records.claim_row
+
+        def claim_then_cancel(*args, **kwargs):
+            claimed = claim_row(*args, **kwargs)
+            cancelled.set()
+            return claimed
+
+        with patch.object(records, "claim_row", side_effect=claim_then_cancel):
+            partial = db_legacy.backfill_account_registration_proxy_context_page(
+                after_id=0, limit=3, cancelled=cancelled.is_set,
+            )
+        self.assertEqual(
+            (1, 1, skipped, False), (partial.scanned, partial.changed, partial.next_after_id, partial.exhausted),
+        )
+        account = records.get_row(records.ACCOUNTS, target)
+        self.assertEqual("historical", account["registration_proxy_provider"])
+        self.assertIsNone(account.get("registration_proxy_region"))
+
+        resumed = db_legacy.backfill_account_registration_proxy_context_page(after_id=partial.next_after_id, limit=1)
+        self.assertEqual(
+            (1, 1, target, False), (resumed.scanned, resumed.changed, resumed.next_after_id, resumed.exhausted),
+        )
+        account = records.get_row(records.ACCOUNTS, target)
+        self.assertEqual("historical", account["registration_proxy_provider"])
+        self.assertEqual("US", account["registration_proxy_region"])
+
+        empty = db_legacy.backfill_account_registration_proxy_context_page(after_id=resumed.next_after_id, limit=1)
+        self.assertEqual((0, 0, target, True), (empty.scanned, empty.changed, empty.next_after_id, empty.exhausted))
+
+    def test_page_preserves_a_field_filled_after_reading_the_candidates(self):
+        target = records.insert_row(records.ACCOUNTS, {"email": "updated@example.test"})
+        records.insert_row(records.JOBS, {
+            "account_id": target, "proxy_provider": "historical", "proxy_region": "US",
+        })
+        claim_row = records.claim_row
+
+        def claim_after_manual_update(table, account_id, *, changes, **kwargs):
+            if "registration_proxy_provider" in changes:
+                records.patch_row(table, account_id, {"registration_proxy_provider": "manual"})
+            return claim_row(table, account_id, changes=changes, **kwargs)
+
+        with patch.object(records, "claim_row", side_effect=claim_after_manual_update):
+            page = db_legacy.backfill_account_registration_proxy_context_page(after_id=0, limit=2)
+        self.assertEqual((1, 1, target, True), (page.scanned, page.changed, page.next_after_id, page.exhausted))
+        account = records.get_row(records.ACCOUNTS, target)
+        self.assertEqual("manual", account["registration_proxy_provider"])
+        self.assertEqual("US", account["registration_proxy_region"])
+
     def test_account_and_normalized_email_matches_share_one_latest_job(self):
         with records.transaction() as conn:
             first = records.insert_row(records.ACCOUNTS, {
