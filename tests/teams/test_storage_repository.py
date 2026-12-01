@@ -72,6 +72,13 @@ class TeamRepositoryTests(PostgresTestCase):
         request = self.request(team, index)
         return self.store.accept_join_item(team["id"], request["id"], 0)
 
+    def sync_members(self, team, members, *, complete=False, at=None):
+        self.store.apply_sync_snapshot(
+            team["id"], workspace_id=team["workspace_id"], manager_account_id=team["manager_account_id"],
+            manager_revision=team["manager_revision"], members=members, members_complete=complete,
+            invitations_complete=False, observed_at=at,
+        )
+
     def test_external_invitation_normalizes_and_reuses_without_creating_managed_account(self):
         team = self.bind()
         self.joined_snapshot(team)
@@ -179,6 +186,163 @@ class TeamRepositoryTests(PostgresTestCase):
         with postgres.connect() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT count(*) FROM {postgres.qualified('team_auth_contexts')}")
             self.assertEqual(0, cur.fetchone()[0])
+
+    def test_managed_member_snapshot_confirms_membership_and_keeps_failed_join_receipt(self):
+        team = self.bind()
+        request = self.request(team)
+        target = self.store.accept_join_item(team["id"], request["id"], 0)
+        invitation_id = target["invitation_id"]
+        self.store.update_invitation(team["id"], invitation_id, changes={
+            "invitation_state": "pending", "remote_invitation_id": "sent-invite",
+            "execution_status": "failed", "reason_code": "team_accept_failed",
+            "error_message": "接受邀请失败", "active": False,
+        })
+        other = self.accept(team, index=3)
+        original = self.store.list_join_items(team["id"], request["id"])["items"][0]
+        self.assertEqual(("failed", "team_accept_failed"), (original["execution_status"], original["reason_code"]))
+        self.sync_members(team, [{"email": " PERSON-2@EXAMPLE.TEST "}])
+        saved = self.store.get_invitation(team["id"], invitation_id)
+        self.assertEqual("joined", saved["membership_state"])
+        self.assertFalse(saved["local_saved"])
+        self.assertEqual(("pending", "sent-invite", "failed", "team_accept_failed", "接受邀请失败"),
+                         tuple(saved[key] for key in ("invitation_state", "remote_invitation_id",
+                                                      "execution_status", "reason_code", "error_message")))
+        self.assertEqual(original, self.store.list_join_items(team["id"], request["id"])["items"][0])
+        unmatched = self.store.get_invitation(team["id"], other["invitation_id"])
+        self.assertEqual("unconfirmed", unmatched["membership_state"])
+
+    def test_managed_invitation_ignores_another_workspace_and_older_member_evidence(self):
+        team = self.bind()
+        other_team = self.bind(index=1, workspace="workspace-b")
+        invitation_id = self.accept(team)["invitation_id"]
+        verified_at = datetime.now(timezone.utc)
+        self.store.update_invitation(team["id"], invitation_id, changes={"last_verified_at": verified_at})
+        for workspace, observed_at in ((other_team, verified_at), (team, verified_at - timedelta(seconds=1))):
+            self.sync_members(workspace, [{"email": "person-2@example.test"}], at=observed_at)
+            saved = self.store.get_invitation(team["id"], invitation_id)
+            self.assertEqual("unconfirmed", saved["membership_state"])
+            self.assertEqual(verified_at, saved["last_verified_at"])
+
+    def test_managed_invitation_needs_current_unambiguous_member_identity(self):
+        team = self.bind()
+        ids = {index: self.accept(team, index)["invitation_id"] for index in (2, 3, 4)}
+        self.seed(records.ACCOUNTS, [{"email": "PERSON-4@example.test"}])
+        self.sync_members(team, [
+            {"account_id": self.accounts[2], "email": "person-3@example.test"},
+            {"account_id": self.accounts[3], "remote_user_id": "no-email"},
+            {"account_id": self.accounts[4], "email": "person-4@example.test"},
+        ])
+        for invitation_id in ids.values():
+            self.assertEqual("unconfirmed", self.store.get_invitation(team["id"], invitation_id)["membership_state"])
+
+    def test_managed_invitation_does_not_project_member_rejected_as_stale(self):
+        team = self.bind()
+        invitation_id = self.accept(team)["invitation_id"]
+        at = datetime.now(timezone.utc)
+        # 逐账号核验的时间可以晚于团队名单，历史邀请也可能尚未投影该成员事实。
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"""INSERT INTO {postgres.qualified('team_members')}
+                (team_id,identity_key,remote_user_id,account_id,email,membership_state,last_verified_at)
+                VALUES (%s,'remote:known','known',%s,'person-2@example.test','joined',%s)
+            """, (team["id"], self.accounts[2], at + timedelta(seconds=1)))
+        self.sync_members(team, [{"remote_user_id": "known", "email": "person-2@example.test"}], at=at)
+        self.assertEqual("unconfirmed", self.store.get_invitation(team["id"], invitation_id)["membership_state"])
+
+    def test_managed_invitation_leaves_after_two_complete_member_absences(self):
+        team = self.bind()
+        invitation_id = self.accept(team)["invitation_id"]
+        self.store.update_invitation(team["id"], invitation_id, changes={
+            "invitation_state": "pending", "remote_invitation_id": "original", "local_saved": True,
+        })
+        member = {"remote_user_id": "member-two", "email": "person-2@example.test"}
+        alternate = {"remote_user_id": "another-member-id", "email": "person-2@example.test"}
+        for members, complete, expected in (
+            ([member], False, "joined"), ([], False, "joined"), ([], True, "joined"),
+            ([member], False, "joined"), ([alternate], True, "joined"), ([alternate], True, "joined"),
+            ([], True, "joined"), ([], True, "left"),
+        ):
+            self.sync_members(team, members, complete=complete)
+            invitation = self.store.get_invitation(team["id"], invitation_id)
+            self.assertEqual(expected, invitation["membership_state"])
+            self.assertTrue(invitation["local_saved"])
+            self.assertEqual(("pending", "original"), (invitation["invitation_state"], invitation["remote_invitation_id"]))
+
+    def test_late_member_verify_cannot_undo_confirmed_departure_but_newer_verification_can_rejoin(self):
+        team = self.bind()
+        invitation_id = self.accept(team)["invitation_id"]
+        execution = self.store.start_invitation_execution(team["id"], invitation_id, task_id=10, run_id=11)
+        base = datetime.now(timezone.utc)
+
+        def receipt(key, kind, offset, facts):
+            return self.store.save_execution_receipt(
+                team["id"], invitation_id=invitation_id, request_key=key, kind=kind,
+                workspace_id=team["workspace_id"], manager_account_id=team["manager_account_id"],
+                manager_revision=team["manager_revision"], execution_fence=execution["execution_fence"],
+                facts={"observed_at": (base + timedelta(seconds=offset)).isoformat(), **facts},
+            )
+
+        def states():
+            invitation = self.store.get_invitation(team["id"], invitation_id)
+            members = self.store.list_members(team["id"], {"membership_state": None})["items"]
+            return (invitation["membership_state"], [member["membership_state"] for member in members])
+
+        member = {"remote_user_id": "member-two", "email": "person-2@example.test"}
+        self.sync_members(team, [member], at=base)
+        self.sync_members(team, [], complete=True, at=base + timedelta(seconds=2))
+        self.sync_members(team, [], complete=True, at=base + timedelta(seconds=3))
+        self.assertEqual(("left", ["left"]), states())
+
+        verified = {"remote_user_id": "member-two", "membership_state": "joined"}
+        old = receipt("after-departure-old", "member_verify", 1, {
+            **verified, "last_verified_at": (base + timedelta(seconds=4)).isoformat(),
+        })
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT facts FROM {postgres.qualified('team_execution_receipts')} WHERE id=%s", (old["id"],))
+            self.assertEqual("joined", cur.fetchone()[0]["membership_state"])
+        self.assertEqual(("left", ["left"]), states())
+
+        receipt("independent-invite", "invite", 2, {"invitation_state": "pending", "remote_invitation_id": "pending-2"})
+        invitation = self.store.get_invitation(team["id"], invitation_id)
+        self.assertEqual(("pending", "pending-2"), (invitation["invitation_state"], invitation["remote_invitation_id"]))
+        self.assertEqual(("left", ["left"]), states())
+
+        receipt("after-departure-new", "member_verify", 5, {
+            **verified, "last_verified_at": (base + timedelta(seconds=6)).isoformat(),
+        })
+        self.assertEqual(("joined", ["joined"]), states())
+
+    def test_late_member_verify_cannot_revive_departure_with_unconfirmed_invitation(self):
+        team = self.bind()
+        invitation_id = self.accept(team)["invitation_id"]
+        execution = self.store.start_invitation_execution(team["id"], invitation_id, task_id=10, run_id=11)
+        base = datetime.now(timezone.utc)
+        scope = {
+            "invitation_id": invitation_id, "workspace_id": team["workspace_id"],
+            "manager_account_id": team["manager_account_id"], "manager_revision": team["manager_revision"],
+            "execution_fence": execution["execution_fence"],
+        }
+        self.store.save_execution_receipt(team["id"], **scope, kind="invite", request_key="prior-invite", facts={
+            "observed_at": (base + timedelta(seconds=2)).isoformat(), "invitation_state": "pending",
+        })
+        self.sync_members(team, [{"remote_user_id": "member-two", "email": "person-2@example.test"}], at=base)
+        self.assertEqual("unconfirmed", self.store.get_invitation(team["id"], invitation_id)["membership_state"])
+        self.assertEqual("joined", self.store.list_members(team["id"])["items"][0]["membership_state"])
+
+        for offset in (3, 4):
+            self.sync_members(team, [], complete=True, at=base + timedelta(seconds=offset))
+        members = self.store.list_members(team["id"], {"membership_state": None})["items"]
+        self.assertEqual(["left"], [member["membership_state"] for member in members])
+        self.store.save_execution_receipt(
+            team["id"], **scope, kind="member_verify", request_key="older-verification", facts={
+                "membership_state": "joined", "remote_user_id": "member-two",
+                "observed_at": (base + timedelta(seconds=2.5)).isoformat(),
+                "last_verified_at": (base + timedelta(seconds=5)).isoformat(),
+            },
+        )
+        invitation = self.store.get_invitation(team["id"], invitation_id)
+        members = self.store.list_members(team["id"], {"membership_state": None})["items"]
+        self.assertEqual("unconfirmed", invitation["membership_state"])
+        self.assertEqual(["left"], [member["membership_state"] for member in members])
 
     def test_unlinked_remote_invitation_is_marked_invite_only(self):
         team = self.bind()
@@ -591,8 +755,10 @@ class TeamRepositoryTests(PostgresTestCase):
                 "remote_invitation_id": "old-invite", "email": "person-2@example.test", "invitation_state": "pending",
             }], members_complete=True, invitations_complete=True, observed_at=snapshot_at,
         )
+        self.sync_members(team, [], complete=True, at=snapshot_at + timedelta(milliseconds=500))
         invitation = self.store.get_invitation(team["id"], item["invitation_id"])
         self.assertEqual(invitation["invitation_state"], "accepted")
+        self.assertEqual(invitation["membership_state"], "joined")
         self.assertEqual(invitation["last_verified_at"], verified_at)
 
     def test_member_receipt_without_remote_user_id_reuses_existing_identity(self):

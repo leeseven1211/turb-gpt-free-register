@@ -578,13 +578,21 @@ def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_re
         ):
             return team
         sequence = int(snapshot_sequence) if snapshot_sequence is not None else team["snapshot_sequence"] + 1
-        seen_members, seen_invitations, confirmed_external_emails = [], [], []
+        seen_members, seen_invitations, confirmed_external_emails, confirmed_managed_members = [], [], [], []
+        departed_managed_members = []
         if members is not None:
             for item in members:
                 member = _apply_member(db, team_id, item, at=at, source_revision=sequence, task_id=task_id, run_id=run_id)
                 seen_members.append(member["id"])
                 if member["membership_state"] == "joined" and member["email"]:
                     confirmed_external_emails.append(member["email"].strip().casefold())
+                    if (member["account_id"] is not None and member["last_verified_at"] == at
+                            and member["source_revision"] == sequence
+                            and str(item.get("email") or "").strip().casefold()
+                            == member["email"].strip().casefold()
+                            and (item.get("account_id") is None
+                                 or item["account_id"] == member["account_id"])):
+                        confirmed_managed_members.append(member["id"])
         if invitations is not None:
             for item in invitations:
                 email = item.get("email_snapshot") or item.get("email")
@@ -629,7 +637,7 @@ def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_re
         # 首次完整缺项只增加证据；后续完整读取再次确认缺项，才消退当前关系。
         # 邀请缺项并不证明具体撤回原因，保留历史接受事实并将 pending 改为 unconfirmed。
         if members_complete and members is not None:
-            with db.cursor() as cur:
+            with db.cursor(row_factory=r.dict_row) as cur:
                 cur.execute(f"""
                     UPDATE {r.table('team_members')} SET
                       absent_complete_count=absent_complete_count+1,
@@ -637,7 +645,51 @@ def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_re
                         THEN 'left' ELSE membership_state END,updated_at=now()
                     WHERE team_id=%s AND NOT (id=ANY(%s::bigint[]))
                       AND (last_verified_at IS NULL OR last_verified_at<=%s)
+                    RETURNING id,membership_state,absent_complete_count
                 """, (int(team_id), seen_members, at))
+                departed_managed_members = [
+                    row["id"] for row in cur.fetchall()
+                    if row["membership_state"] == "left" and row["absent_complete_count"] >= 2
+                ]
+        if confirmed_managed_members or departed_managed_members:
+            # 仅投影本次同身份成员事实；邀请回执、认证保存和执行结果仍分别保留。
+            with db.cursor(row_factory=r.dict_row) as cur:
+                cur.execute(f"""
+                    UPDATE {r.table('team_invitations')} i SET membership_state=CASE
+                      WHEN m.membership_state='left' AND i.membership_state='unconfirmed'
+                        THEN i.membership_state ELSE m.membership_state END,updated_at=now()
+                    FROM {r.table('team_members')} m
+                    JOIN {r.table(r.records.ACCOUNTS.name)} a ON a.id=m.account_id
+                    WHERE i.team_id=%s AND NOT i.invite_only AND i.account_id=m.account_id
+                      AND m.team_id=i.team_id
+                      AND ((m.id=ANY(%s::bigint[]) AND m.membership_state='joined'
+                            AND m.last_verified_at=%s AND m.source_revision=%s)
+                        OR (m.id=ANY(%s::bigint[]) AND m.membership_state='left'
+                            AND m.absent_complete_count>=2
+                            AND NOT EXISTS (
+                              SELECT 1 FROM {r.table('team_members')} present
+                              WHERE present.team_id=i.team_id AND present.membership_state='joined'
+                                AND (present.account_id=i.account_id OR
+                                  lower(btrim(COALESCE(present.email,'')))=lower(btrim(COALESCE(i.email_snapshot,''))))
+                            )))
+                      AND NULLIF(lower(btrim(COALESCE(m.email,''))),'')
+                        =lower(btrim(COALESCE(i.email_snapshot,'')))
+                      AND lower(btrim(COALESCE(a.email,'')))=lower(btrim(COALESCE(m.email,'')))
+                      AND NOT EXISTS (
+                        SELECT 1 FROM {r.table(r.records.ACCOUNTS.name)} other
+                        WHERE other.id<>a.id
+                          AND lower(btrim(COALESCE(other.email,'')))=lower(btrim(COALESCE(m.email,'')))
+                      )
+                      AND (i.last_verified_at IS NULL OR i.last_verified_at<=%s)
+                      AND (i.membership_state<>m.membership_state OR m.membership_state='left')
+                    RETURNING m.id,m.membership_state
+                """, (int(team_id), confirmed_managed_members, at, sequence, departed_managed_members, at))
+                departed = [row["id"] for row in cur.fetchall() if row["membership_state"] == "left"]
+                if departed:
+                    # 缺项确认使用独立成员事实时间，迟到核验不能复活已确认离开的关系。
+                    cur.execute(f"UPDATE {r.table('team_members')} SET last_verified_at=%s "
+                                "WHERE team_id=%s AND id=ANY(%s::bigint[])",
+                                (at, int(team_id), departed))
         if invitations_complete and invitations is not None:
             with db.cursor() as cur:
                 cur.execute(f"""
@@ -786,13 +838,25 @@ def save_execution_receipt(team_id, *, request_key, workspace_id, manager_accoun
             and not newer_fact):
             changes = {key: facts[key] for key in ("remote_invitation_id", "invitation_state", "membership_state",
                                                    "local_saved", "last_verified_at") if key in facts}
+            if (changes.get("membership_state") == "joined" and not intent["invite_only"]
+                    and intent["account_id"] is not None and observed_at is not None):
+                departed = r._one(db, f"""
+                    SELECT 1 FROM {r.table('team_members')} m
+                    WHERE m.team_id=%s AND m.account_id=%s AND m.membership_state='left'
+                      AND m.absent_complete_count>=2 AND m.last_verified_at>%s
+                      AND lower(btrim(COALESCE(m.email,'')))=lower(btrim(COALESCE(%s,'')))
+                    LIMIT 1
+                """, (int(team_id), intent["account_id"], observed_at, intent["email_snapshot"]))
+                if departed:
+                    changes.pop("membership_state")
+                    changes.pop("last_verified_at", None)
             # 已确认加入不能被较弱的迟到结果降级。
             if intent["membership_state"] == "joined" and changes.get("membership_state") == "unconfirmed":
                 changes.pop("membership_state")
             if changes:
                 changes.setdefault("last_verified_at", observed_at or r._now())
                 update_invitation(team_id, intent["id"], changes=changes, execution_fence=execution_fence, conn=db)
-            if facts.get("membership_state") == "joined" and intent["account_id"] is not None:
+            if changes.get("membership_state") == "joined" and intent["account_id"] is not None:
                 _apply_member(db, team_id, {
                     "remote_user_id": facts.get("remote_user_id"), "email": intent["email_snapshot"],
                     "account_id": intent["account_id"], "membership_state": "joined",
