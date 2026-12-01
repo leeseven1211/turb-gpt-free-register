@@ -1190,6 +1190,34 @@ class DurableOperationGatewayPhase2Tests(PostgresTestCase):
         ))
         self.assertEqual("cancelling", operation.get_run(run_id)["status"])
 
+    def test_requeued_coordinator_yields_to_child_already_waiting_at_scan_limit(self):
+        def create(task_type):
+            return operation.create_runtime_task(task_type=task_type, account_id=None, email="")["run"]["id"]
+
+        coordinator = create("team_join")
+        child = create("team_accept")
+        operation.claim_run(coordinator, execution_id="first", worker_pid=91)
+        operation.requeue_claimed_run(coordinator, execution_id="first",
+                                      reason="executor_submit_failed", delay_seconds=0)
+
+        def first_ready():
+            return operation.list_dispatchable_runs(limit=1, task_types=("team_join", "team_accept"))[0]["id"]
+
+        self.assertEqual(child, first_ready())
+        operation.claim_run(child, execution_id="second", worker_pid=91)
+        self.assertEqual(coordinator, first_ready())
+
+    def test_ready_retry_precedes_fresh_arrival_of_same_type(self):
+        def create():
+            return operation.create_runtime_task(task_type="team_join", account_id=None, email="")["run"]["id"]
+
+        coordinator = create()
+        operation.claim_run(coordinator, execution_id="first", worker_pid=91)
+        operation.requeue_claimed_run(coordinator, execution_id="first", reason="waiting_child", delay_seconds=0)
+        create()
+        rows = operation.list_dispatchable_runs(limit=1, task_types=("team_join",))
+        self.assertEqual(coordinator, rows[0]["id"])
+
     def test_dispatch_candidates_include_both_lanes_beyond_scan_limit(self):
         for number in range(70):
             operation.create_runtime_task(task_type="extract_link", account_id=None, email=f"poll-{number}@example.test", data={

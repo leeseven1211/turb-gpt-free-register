@@ -1327,7 +1327,7 @@ def list_dispatchable_runs(
         LEFT JOIN {_common._table('operation_batches')} b ON b.id=r.batch_id
         WHERE {' AND '.join(clauses)}
     """
-    # 先覆盖类型、批次、平台和新任务/续查分组，再扩展每组候选。
+    # 同级候选按本次进入就绪队列的时间排序，刚退回的旧任务应让已等待的任务先走。
     with _common._connect() as conn, conn.cursor() as cur:
         cur.execute(
             f"""
@@ -1338,7 +1338,7 @@ def list_dispatchable_runs(
                     PARTITION BY task_type, COALESCE(batch_id,0),
                         CASE WHEN task_type='extract_link' THEN data->>'provider_id' ELSE '' END,
                         dispatch_lane
-                    ORDER BY next_attempt_at ASC NULLS FIRST, created_at, id
+                    ORDER BY COALESCE(next_attempt_at, created_at), created_at, id
                 ) AS dispatch_position
                 FROM candidates
             ), lane_ranked AS (
@@ -1364,7 +1364,7 @@ def list_dispatchable_runs(
             SELECT * FROM type_ranked
             ORDER BY type_position, dispatch_position,
                 ((dispatch_lane='continuation') = %s) DESC,
-                created_at, id
+                COALESCE(next_attempt_at, created_at), created_at, id
             LIMIT %s
             """,
             (*params, bool(prioritize_continuations), bool(prioritize_continuations), bool(prioritize_continuations), scan_limit),

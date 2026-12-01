@@ -2132,6 +2132,7 @@ def dispatch_registered_once(*, limit: int | None = None) -> int:
 
 def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int | None = None) -> int:
     from core.operations.executor import ScopedClaimWork
+    from core.runtime.execution_access import scoped_claim_allowed
 
     global _PREFER_EXTRACT_CONTINUATIONS
     # 每轮只读一次承载配置；最终许可和try_submit仍在实际提交时校验。
@@ -2186,6 +2187,9 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
             continue
         if submitted >= slots:
             continue
+        # 前一个回调或回滚可能刚关闭门禁，不能再用本轮开始时的状态领取。
+        if not scoped_claim_allowed():
+            break
         if not reserve_dispatch(int(run["id"])):
             continue
         try:
@@ -2211,7 +2215,13 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
         if future is None:
             release_dispatch(int(run["id"]))
             rollback_admission(execution)
-            break
+            if not scoped_claim_allowed():
+                break
+            # 短暂拒收后继续看后续候选；真正满载时仅跳过对应承载，保留其他执行器。
+            capacity_hints[id(selected_pool)] = min(
+                capacity_hints[id(selected_pool)], selected_pool.available_slots(),
+            )
+            continue
         submitted += 1
         capacity_hints[id(selected_pool)] -= 1
         data = run.get("data")
