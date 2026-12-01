@@ -64,22 +64,25 @@ async function run(name, metadata = []) {
           getSchema: async () => [field('EXTRACT_LINK_TYPE', '提链', {value: 'momo', options})],
         });
         await flush(); await view.search('EXTRACT_LINK_TYPE');
-        const select = view.control('EXTRACT_LINK_TYPE');
-        assert.equal(select.element.tagName, 'SELECT');
+        const picker = view.control('EXTRACT_LINK_TYPE');
+        assert.equal(picker.element.tagName, 'DETAILS');
         assert.deepEqual(view.requests.map(call => [call.url, call.options.method]),
           [['/api/extract-link/types', 'GET']]);
-        assert.deepEqual(select.findAll('option').map(option => [option.element.value, option.text()]),
-          [['pix', '远端 PIX'], ['momo', '远端 MoMo']]);
-        assert.equal(select.element.value, 'pix');
-        await select.setValue('momo');
+        assert.deepEqual(picker.findAll('[data-choice]').map(option => option.text().replace(/^[✓○]\s*/, '').trim()),
+          ['远端 PIX', '远端 MoMo']);
+        assert.equal(picker.get('summary').text(), '远端 PIX');
+        await picker.get('input[type=search]').setValue('momo');
+        assert.equal(picker.findAll('[data-choice]').length, 1);
+        await picker.get('[data-choice]').trigger('click');
         assert.equal(view.owner.readField('EXTRACT_LINK_TYPE'), 'momo');
         await view.save();
         assert.deepEqual(view.saves, [{EXTRACT_LINK_TYPE: 'momo'}]);
         view.owner.setField('EXTRACT_LINK_TYPE', 'historic_unknown');
         await view.actions.loadExtractTypes(); await flush();
         assert.equal(view.owner.readField('EXTRACT_LINK_TYPE'), 'historic_unknown');
-        assert.equal(select.element.value, 'historic_unknown');
-        assert.match(select.findAll('option')[0].text(), /当前配置/);
+        assert.match(picker.get('summary').text(), /当前配置/);
+        await picker.get('input[type=search]').setValue('');
+        assert.match(picker.findAll('[data-choice]')[0].text(), /当前配置/);
       },
 
       async primary_navigation() {

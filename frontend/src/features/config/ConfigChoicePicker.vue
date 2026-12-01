@@ -4,10 +4,22 @@ import type {ConfigOption} from './contracts';
 
 const props = withDefaults(
   defineProps<{
-    label: string; values: string[]; options: ConfigOption[];
-    country?: boolean; emptyLabel?: string; single?: boolean; disabled?: boolean;
+    label: string;
+    values: string[];
+    options: ConfigOption[];
+    country?: boolean;
+    emptyLabel?: string;
+    emptySearchText?: string;
+    emptyOptionsText?: string;
+    placeholder?: string;
+    single?: boolean;
+    disabled?: boolean;
   }>(),
-  {emptyLabel: '未选择'},
+  {
+    emptyLabel: '未选择',
+    emptySearchText: '未找到匹配选项',
+    emptyOptionsText: '暂无可选项',
+  },
 );
 const emit = defineEmits<{change: [values: string[]]}>();
 const query = ref('');
@@ -15,33 +27,62 @@ const root = ref<HTMLDetailsElement>();
 
 const all = computed<ConfigOption[]>(() => [
   ...props.values
-    .filter(value => !props.options.some(item => item.value === value))
+    .filter(value => value !== '' && !props.options.some(item => item.value === value))
     .map(value => ({value, label: `当前值（${value}）`})),
   ...props.options,
 ]);
 
 const searchable = computed(() => {
   let englishNames: Intl.DisplayNames | undefined;
-  if (props.single && props.country) {
+  if (props.country) {
     try {englishNames = new Intl.DisplayNames(['en'], {type: 'region'});} catch { /* 不支持时仍可搜索中文和代码。 */ }
   }
   return all.value.map(item => {
     let english = '';
-    try {english = englishNames?.of(item.value) || '';} catch { /* 历史未知值保留原标签。 */ }
-    return {item, text: `${item.value} ${item.label} ${english}`.toLowerCase()};
+    if (englishNames && /^[A-Za-z]{2}$/.test(item.value)) {
+      try {english = englishNames.of(item.value.toUpperCase()) || '';} catch { /* 历史未知值保留原标签。 */ }
+    }
+    const normalizedValue = item.value.replace(/::/g, ' ');
+    return {
+      item,
+      text: `${item.value} ${normalizedValue} ${item.label} ${english} ${item.reason || ''}`.toLowerCase(),
+    };
   });
 });
+
 const filtered = computed(() => {
   const search = query.value.trim().toLowerCase();
-  const exactCode = props.single && props.country && /^[a-z]{2}$/.test(search)
-    ? all.value.find(item => item.value.toLowerCase() === search)
-    : undefined;
-  if (exactCode) return [exactCode];
-  return searchable.value.filter(({text}) => text.includes(search)).map(({item}) => item);
+  if (!search) return all.value;
+  if (props.country && /^[a-z]{2}$/.test(search)) {
+    const exactCode = all.value.find(item => item.value.toLowerCase() === search);
+    if (exactCode) {
+      if (props.single) return [exactCode];
+      return [
+        exactCode,
+        ...searchable.value
+          .filter(({item, text}) => item.value !== exactCode.value && text.includes(search))
+          .map(({item}) => item),
+      ];
+    }
+  }
+  const tokens = search.split(/\s+/);
+  const matches = searchable.value
+    .filter(({text}) => tokens.every(token => text.includes(token)))
+    .map(({item}) => item);
+  const exactMatches = matches.filter(
+    item => item.value.toLowerCase() === search || item.label.toLowerCase() === search,
+  );
+  if (!exactMatches.length || exactMatches.length === matches.length) return matches;
+  const exactSet = new Set(exactMatches);
+  return [...exactMatches, ...matches.filter(item => !exactSet.has(item))];
 });
 
 const summary = computed(
   () => props.values.map(value => all.value.find(item => item.value === value)?.label || value).join('、') || props.emptyLabel,
+);
+
+const searchPlaceholder = computed(
+  () => props.placeholder || (props.country ? '搜索国家名称或代码' : '搜索并筛选'),
 );
 
 function toggle(value: string) {
@@ -61,7 +102,7 @@ function close(restoreFocus = false) {
 }
 
 async function opened() {
-  if (!props.single || !root.value?.open) return;
+  if (!root.value?.open) return;
   if (props.disabled) {close(); return;}
   query.value = '';
   await nextTick();
@@ -69,10 +110,9 @@ async function opened() {
 }
 
 function outside(event: Event) {
-  if (!root.value?.contains(event.target as Node)) close();
+  if (root.value?.open && !root.value.contains(event.target as Node)) close();
 }
 onMounted(() => {
-  if (!props.single) return;
   document.addEventListener('pointerdown', outside);
   document.addEventListener('focusin', outside);
 });
@@ -89,7 +129,7 @@ function keyboard(event: KeyboardEvent) {
     close(true);
     return;
   }
-  if (props.single && (event.target as HTMLElement).matches('input[type=search]')) {
+  if ((event.target as HTMLElement).matches('input[type=search]')) {
     if (event.key === 'Enter') {
       event.preventDefault();
       const first = filtered.value.find(item => !item.disabled);
@@ -117,7 +157,14 @@ function keyboard(event: KeyboardEvent) {
 </script>
 
 <template>
-  <details ref="root" class="config-vue-picker" :tabindex="single ? -1 : undefined" @keydown="keyboard" @toggle="opened">
+  <details
+    ref="root"
+    class="config-vue-picker"
+    :class="{'is-disabled': disabled}"
+    :tabindex="single ? -1 : undefined"
+    @keydown="keyboard"
+    @toggle="opened"
+  >
     <summary
       :aria-label="`${label}：${summary}`"
       :aria-disabled="disabled || undefined"
@@ -126,8 +173,18 @@ function keyboard(event: KeyboardEvent) {
       @click="disabled && $event.preventDefault()"
     >{{ summary }}</summary>
     <div class="config-vue-picker-menu">
-      <input v-model="query" type="search" :disabled="disabled" :aria-label="`搜索${label}`" :placeholder="single && country ? '搜索国家名称或代码' : '搜索并选择'" />
-      <div v-if="country && !single && values.length" class="config-vue-chips" aria-label="已选国家，可点击移除">
+      <input
+        v-model="query"
+        type="search"
+        :disabled="disabled"
+        :aria-label="`搜索${label}`"
+        :placeholder="searchPlaceholder"
+      />
+      <div
+        v-if="!single && values.length"
+        class="config-vue-chips"
+        :aria-label="country ? '已选国家，可点击移除' : `已选${label}，可点击移除`"
+      >
         <button
           v-for="value in values"
           :key="value"
@@ -151,10 +208,14 @@ function keyboard(event: KeyboardEvent) {
           @click="toggle(option.value)"
         >
           <span class="config-vue-choice-mark" aria-hidden="true">{{ values.includes(option.value) ? '✓' : '○' }}</span>
-          <span class="config-vue-choice-label">{{ option.label }}</span>
+          <span class="config-vue-choice-label">
+            {{ option.label }}{{ option.disabled && option.reason ? `（${option.reason}）` : '' }}
+          </span>
         </button>
       </div>
-      <p v-if="!filtered.length" class="hint config-vue-picker-empty" role="status">未找到匹配选项</p>
+      <p v-if="!filtered.length" class="hint config-vue-picker-empty" role="status">
+        {{ all.length ? emptySearchText : emptyOptionsText }}
+      </p>
     </div>
   </details>
 </template>

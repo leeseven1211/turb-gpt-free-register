@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed, onBeforeUnmount, watch} from 'vue';
-import type {ConfigDraftOwner} from './contracts';
+import type {ConfigDraftOwner, ConfigOption} from './contracts';
 import type {ConfigActions, PollingAction} from './configActions';
+import ConfigChoicePicker from './ConfigChoicePicker.vue';
 import {formatDateTime} from '../../shared/time';
 
 const props = withDefaults(
@@ -26,9 +27,21 @@ const workspaceSelection = computed(
   () => `${props.owner.readField('ROXY_WORKSPACE_ID') || ''}::${props.owner.readField('ROXY_PROJECT_ID') || ''}`,
 );
 
-function selectWorkspace(event: Event) {
+const roxyWorkspaceOptions = computed<ConfigOption[]>(() =>
+  props.actions.roxyWorkspaces.value.map(item => ({
+    value: `${item.id}::${item.projectId}`,
+    label: item.label,
+  })),
+);
+
+const roxyEmptyLabel = computed(
+  () => `当前团队：${props.owner.readField('ROXY_WORKSPACE_ID') || '未设置'}`,
+);
+
+function selectWorkspaceValues(values: string[]) {
+  const next = values[0] || '';
   const selected = props.actions.roxyWorkspaces.value.find(
-    item => `${item.id}::${item.projectId}` === (event.target as HTMLSelectElement).value,
+    item => `${item.id}::${item.projectId}` === next,
   );
   if (!selected) return;
   props.owner.setField('ROXY_WORKSPACE_ID', selected.id);
@@ -135,45 +148,41 @@ const waitReason = (value: unknown) => {
         <strong>团队 / 项目选择</strong>
         <p class="hint">获取已保存连接中的团队与项目，选择后单独保存。</p>
       </div>
-      <div class="config-tool-controls">
-        <label>
-          <span>团队 / 项目</span>
-          <select
-            aria-label="团队 / 项目"
-            :value="workspaceSelection"
+      <div class="config-tool-picker-group">
+        <span class="config-tool-field-label">团队 / 项目</span>
+        <div class="config-tool-controls config-tool-controls--roxy">
+          <ConfigChoicePicker
+            class="config-roxy-picker"
+            data-roxy-workspace-picker
+            label="团队 / 项目"
+            single
             :disabled="busy || !!unavailable"
-            @change="selectWorkspace"
+            :values="selectedWorkspace ? [workspaceSelection] : []"
+            :options="roxyWorkspaceOptions"
+            :empty-label="roxyEmptyLabel"
+            empty-options-text="请先点击「获取团队」加载列表"
+            placeholder="搜索团队、项目名称或 ID"
+            @change="selectWorkspaceValues"
+          />
+          <button
+            type="button"
+            class="btn"
+            data-config-action="load-roxy"
+            :disabled="busy || !!unavailable"
+            @click="actions.loadRoxyWorkspaces()"
           >
-            <option v-if="!selectedWorkspace" :value="workspaceSelection">
-              当前团队：{{ owner.readField('ROXY_WORKSPACE_ID') || '未设置' }}
-            </option>
-            <option
-              v-for="item in actions.roxyWorkspaces.value"
-              :key="`${item.id}::${item.projectId}`"
-              :value="`${item.id}::${item.projectId}`"
-            >
-              {{ item.label }}
-            </option>
-          </select>
-        </label>
-        <button
-          type="button"
-          class="btn"
-          data-config-action="load-roxy"
-          :disabled="busy || !!unavailable"
-          @click="actions.loadRoxyWorkspaces()"
-        >
-          {{ state.loading ? '正在获取…' : '获取团队' }}
-        </button>
-        <button
-          type="button"
-          class="btn primary"
-          data-config-action="save-roxy"
-          :disabled="busy || !selectedWorkspace || !!unavailable"
-          @click="saveWorkspace"
-        >
-          {{ state.posting ? '正在保存…' : '保存选择' }}
-        </button>
+            {{ state.loading ? '正在获取…' : '获取团队' }}
+          </button>
+          <button
+            type="button"
+            class="btn primary"
+            data-config-action="save-roxy"
+            :disabled="busy || !selectedWorkspace || !!unavailable"
+            @click="saveWorkspace"
+          >
+            {{ state.posting ? '正在保存…' : '保存选择' }}
+          </button>
+        </div>
       </div>
       <p v-if="unavailable" class="config-tool-notice" role="status">{{ unavailable }}</p>
     </template>
@@ -391,6 +400,32 @@ const waitReason = (value: unknown) => {
   flex-wrap: wrap;
 }
 
+.config-tool-picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.config-tool-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--config-muted, #596274);
+}
+
+.config-tool-controls--roxy {
+  align-items: flex-start;
+}
+
+.config-tool-controls--roxy > .config-roxy-picker {
+  flex: 1 1 240px;
+  min-width: 220px;
+}
+
+.config-tool-controls--roxy > button {
+  min-height: 36px;
+}
+
 .config-tool-controls label {
   display: flex;
   flex-direction: column;
@@ -410,7 +445,7 @@ const waitReason = (value: unknown) => {
   min-height: 36px;
 }
 
-.config-action-tools button {
+.config-action-tools .btn {
   align-self: flex-start;
   min-height: 34px;
 }
@@ -528,8 +563,10 @@ const waitReason = (value: unknown) => {
 }
 
 @media (max-width: 600px) {
-  .config-tool-controls > label {
+  .config-tool-controls > label,
+  .config-tool-controls--roxy > .config-roxy-picker {
     width: 100%;
+    min-width: 0;
   }
   .config-tool-controls select {
     width: 100%;

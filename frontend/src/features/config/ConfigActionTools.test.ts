@@ -19,12 +19,30 @@ function fixture() {
 }
 afterEach(() => {wrappers.splice(0).forEach(wrapper => wrapper.unmount()); actions.splice(0).forEach(item => item.dispose()); owners.splice(0).forEach(item => item.dispose()); vi.useRealTimers();});
 
-it('Roxy component keeps selection in the sole draft owner and saves only selected IDs', async () => {
-  const {owner, save} = fixture(); const action = createConfigActions(owner, {request: async () => ({items: [{id: '1', projectId: '2', label: '团队一'}]})}); actions.push(action);
+it('Roxy component supports searchable workspace selection in the sole draft owner and saves only selected IDs', async () => {
+  const {owner, save} = fixture();
+  const action = createConfigActions(owner, {
+    request: async () => ({
+      items: [
+        {id: '1', projectId: '2', label: '团队一 / 项目A'},
+        {id: '10', projectId: '20', label: '运营团队 / 项目B'},
+      ],
+    }),
+  });
+  actions.push(action);
   const wrapper = mount(ConfigActionTools, {props: {owner, actions: action, tool: 'roxy'}}); wrappers.push(wrapper);
   await wrapper.get('[data-config-action="load-roxy"]').trigger('click'); await flushPromises();
-  await wrapper.get('select').setValue('1::2');
-  expect(owner.readField('ROXY_WORKSPACE_ID')).toBe('1'); expect(save).not.toHaveBeenCalled();
+  const picker = wrapper.get('[data-roxy-workspace-picker]');
+  expect(picker.findAll('[data-choice]')).toHaveLength(2);
+  await picker.get('input[type="search"]').setValue('团队一');
+  expect(picker.findAll('[data-choice]')).toHaveLength(1);
+  await picker.get('[data-choice]').trigger('click');
+  expect(owner.readField('ROXY_WORKSPACE_ID')).toBe('1');
+  expect(owner.readField('ROXY_PROJECT_ID')).toBe('2');
+  expect(save).not.toHaveBeenCalled();
+  await picker.get('input[type="search"]').setValue('20');
+  expect(picker.findAll('[data-choice]')).toHaveLength(1);
+  expect(picker.get('[data-choice]').text()).toContain('运营团队 / 项目B');
   await wrapper.get('[data-config-action="save-roxy"]').trigger('click'); await flushPromises();
   expect(save).toHaveBeenCalledWith({ROXY_WORKSPACE_ID: '1', ROXY_PROJECT_ID: '2'});
 });

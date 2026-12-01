@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import {computed} from 'vue';
+import {computed, ref} from 'vue';
 import type {ConfigActions} from './configActions';
 
 const props = defineProps<{id: string; label: string; value: string; actions: ConfigActions}>();
 const emit = defineEmits<{change: [value: string]}>();
+const filterQuery = ref('');
 const selected = computed(() => [...new Set(props.value.split(/[,，\s]+/).filter(Boolean))]);
 const state = computed(() => props.actions.states.sub2apiGroups);
 const options = computed(() => [
@@ -12,6 +13,15 @@ const options = computed(() => [
     .filter(value => !props.actions.sub2apiGroups.value.some(item => item.value === value))
     .map(value => ({value, label: `已配置分组（ID ${value}）`})),
 ]);
+const filteredOptions = computed(() => {
+  const query = filterQuery.value.trim().toLowerCase();
+  if (!query) return options.value;
+  const tokens = query.split(/\s+/);
+  return options.value.filter(option => {
+    const haystack = `${option.value} ${option.label}`.toLowerCase();
+    return tokens.every(token => haystack.includes(token));
+  });
+});
 const status = computed(() =>
   selected.value.length
     ? `当前选择分组 ID：${selected.value.join('、')}。`
@@ -51,6 +61,20 @@ function toggle(id: string, checked: boolean) {
     <p :id="`${id}-groups-help`" class="config-setting-short-help-v2">
       使用已保存的 Sub2API 连接查询；可多选，不选时扫描全部分组，修改后点击保存生效。
     </p>
+    <div v-if="options.length" class="config-sub2api-search-row">
+      <input
+        v-model="filterQuery"
+        type="search"
+        data-sub2api-monitor-group-search
+        placeholder="搜索分组名称或 ID"
+        aria-label="搜索异常巡检分组"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <span v-if="filterQuery.trim()" class="config-sub2api-search-count">
+        匹配 {{ filteredOptions.length }} / {{ options.length }}
+      </span>
+    </div>
     <div
       class="config-multi-options-v2"
       data-sub2api-monitor-group-options
@@ -58,7 +82,7 @@ function toggle(id: string, checked: boolean) {
       aria-label="选择异常巡检分组"
     >
       <label
-        v-for="option in options"
+        v-for="option in filteredOptions"
         :key="option.value"
         class="config-multi-option-v2"
         :class="{'is-selected': selected.includes(option.value)}"
@@ -72,6 +96,14 @@ function toggle(id: string, checked: boolean) {
         <span>{{ option.label }}</span>
       </label>
     </div>
+    <p
+      v-if="options.length && !filteredOptions.length"
+      class="config-setting-short-help-v2 config-sub2api-empty"
+      data-sub2api-monitor-group-empty
+      role="status"
+    >
+      未找到匹配分组
+    </p>
     <p
       :id="`${id}-groups-status`"
       class="config-setting-short-help-v2 config-sub2api-status"

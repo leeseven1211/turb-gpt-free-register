@@ -126,3 +126,127 @@ it('preserves monitor group ID input, saved group query, multi selection and bla
  expect(wrapper.get('[data-sub2api-monitor-groups-status]').text()).toContain('当前选择全部分组');
  expect(wrapper.get('[data-sub2api-monitor-group-id="16"]').element).toHaveProperty('checked',false);
 });
+
+it('filters Sub2API monitor groups by name or ID while preserving selection', async () => {
+ const {owner, wrapper, request} = setup([field('SUB2API_MONITOR_GROUP_IDS', '定时任务', '16')]);
+ await flushPromises();
+ await search(wrapper, 'SUB2API_MONITOR_GROUP_IDS');
+ request.mockResolvedValueOnce({
+  ok: true,
+  groups: [{id: 16, name: 'Plus 节点'}, {id: 17, name: 'Free 池'}, {id: 28, name: 'Team 专用'}],
+ } as never);
+ await wrapper.get('[data-query-sub2api-groups]').trigger('click');
+ await flushPromises();
+ const filter = wrapper.get('[data-sub2api-monitor-group-search]');
+ await filter.setValue('Team');
+ expect(wrapper.findAll('[data-sub2api-monitor-group-id]')).toHaveLength(1);
+ expect(wrapper.find('[data-sub2api-monitor-group-id="28"]').exists()).toBe(true);
+ await wrapper.get('[data-sub2api-monitor-group-id="28"]').setValue(true);
+ expect(owner.readField('SUB2API_MONITOR_GROUP_IDS')).toBe('16,28');
+ await filter.setValue('17');
+ expect(wrapper.findAll('[data-sub2api-monitor-group-id]')).toHaveLength(1);
+ expect(wrapper.find('[data-sub2api-monitor-group-id="17"]').exists()).toBe(true);
+ await filter.setValue('不存在分组');
+ expect(wrapper.findAll('[data-sub2api-monitor-group-id]')).toHaveLength(0);
+ expect(wrapper.get('[data-sub2api-monitor-group-empty]').text()).toContain('未找到匹配分组');
+});
+
+it('upgrades country, dynamic, and 5+ option single-select fields to searchable pickers', async () => {
+ const {owner, wrapper} = setup([
+  field('REGISTRATION_COUNTRY', '注册主链路', 'US', {country_codes: ['US', 'JP', 'NA']}),
+  field('ACCOUNT_AT_REFRESH_COUNTRY', '刷新 AT', '', {country_codes: ['US', 'JP', 'NA']}),
+  field('SENTINEL_RS_LOG_LEVEL', '注册主链路', 'info', {
+   options: ['trace', 'debug', 'info', 'warn', 'error', 'off'].map(v => ({value: v, label: v})),
+  }),
+  field('BROWSER_LOCALE_PROFILE', '浏览器画像', 'jp', {
+   options: [
+    {value: 'jp', label: '日本'},
+    {value: 'cn', label: '中国'},
+    {value: 'us', label: '美国'},
+    {value: 'sg', label: '新加坡'},
+    {value: 'vn', label: '越南'},
+   ],
+  }),
+  field('EXTRACT_LINK_TYPE', '提链', 'pix', {
+   options: [{value: 'pix', label: 'PIX'}, {value: 'momo', label: 'MoMo'}],
+  }),
+ ]);
+ await flushPromises();
+
+ await search(wrapper, 'REGISTRATION_COUNTRY');
+ const regPicker = wrapper.get('[data-key="REGISTRATION_COUNTRY"]');
+ expect(regPicker.element.tagName).toBe('DETAILS');
+ await regPicker.get('input[type="search"]').setValue('japan');
+ expect(regPicker.findAll('[data-choice]')).toHaveLength(1);
+ await regPicker.get('[data-choice]').trigger('click');
+ expect(owner.readField('REGISTRATION_COUNTRY')).toBe('JP');
+
+ await search(wrapper, 'ACCOUNT_AT_REFRESH_COUNTRY');
+ const atPicker = wrapper.get('[data-key="ACCOUNT_AT_REFRESH_COUNTRY"]');
+ expect(atPicker.element.tagName).toBe('DETAILS');
+ expect(atPicker.get('summary').text()).toContain('跟随注册国家');
+ await atPicker.get('input[type="search"]').setValue('na');
+ expect(atPicker.findAll('[data-choice]')).toHaveLength(1);
+ await atPicker.get('[data-choice]').trigger('click');
+ expect(owner.readField('ACCOUNT_AT_REFRESH_COUNTRY')).toBe('NA');
+ await atPicker.get('input[type="search"]').setValue('跟随');
+ await atPicker.get('[data-choice]').trigger('click');
+ expect(owner.readField('ACCOUNT_AT_REFRESH_COUNTRY')).toBe('');
+
+ await search(wrapper, 'SENTINEL_RS_LOG_LEVEL');
+ const logPicker = wrapper.get('[data-key="SENTINEL_RS_LOG_LEVEL"]');
+ expect(logPicker.element.tagName).toBe('DETAILS');
+ await logPicker.get('input[type="search"]').setValue('warn');
+ expect(logPicker.findAll('[data-choice]')).toHaveLength(1);
+ await logPicker.get('[data-choice]').trigger('click');
+ expect(owner.readField('SENTINEL_RS_LOG_LEVEL')).toBe('warn');
+
+ await search(wrapper, 'BROWSER_LOCALE_PROFILE');
+ const localePicker = wrapper.get('[data-key="BROWSER_LOCALE_PROFILE"]');
+ expect(localePicker.element.tagName).toBe('DETAILS');
+ await localePicker.get('input[type="search"]').setValue('singapore');
+ expect(localePicker.findAll('[data-choice]')).toHaveLength(1);
+ await localePicker.get('[data-choice]').trigger('click');
+ expect(owner.readField('BROWSER_LOCALE_PROFILE')).toBe('sg');
+
+ await search(wrapper, 'EXTRACT_LINK_TYPE');
+ const extractPicker = wrapper.get('[data-key="EXTRACT_LINK_TYPE"]');
+ expect(extractPicker.element.tagName).toBe('DETAILS');
+ await extractPicker.get('input[type="search"]').setValue('plus');
+ expect(extractPicker.findAll('[data-choice]')).toHaveLength(1);
+});
+
+it('supports English search, exact 2-letter code pinning, and removable chips on multi-select pickers', async () => {
+ const {owner, wrapper} = setup([
+  field('PROXY_POOL_COUNTRIES', '代理与网络', ['US'], {
+   type: 'list_str_multiline',
+   country_codes: ['US', 'FI', 'ID', 'IN', 'JP'],
+  }),
+  field('ROXY_RANDOM_OS_CHOICES', '浏览器画像', 'Windows', {
+   options: [
+    {value: 'Windows', label: 'Windows'},
+    {value: 'macOS', label: 'macOS'},
+    {value: 'Linux', label: 'Linux'},
+   ],
+  }),
+ ]);
+ await flushPromises();
+
+ await search(wrapper, 'PROXY_POOL_COUNTRIES');
+ const countryPicker = wrapper.get('[data-key="PROXY_POOL_COUNTRIES"]');
+ await countryPicker.get('input[type="search"]').setValue('japan');
+ expect(countryPicker.findAll('[data-choice]')).toHaveLength(1);
+ await countryPicker.get('input[type="search"]').setValue('in');
+ expect(countryPicker.findAll('[data-choice]')[0]!.text()).toContain('IN');
+ await countryPicker.get('input[type="search"]').trigger('keydown', {key: 'Enter'});
+ expect(owner.readField('PROXY_POOL_COUNTRIES')).toEqual(['US', 'IN']);
+
+ await search(wrapper, 'ROXY_RANDOM_OS_CHOICES');
+ const osPicker = wrapper.get('[data-key="ROXY_RANDOM_OS_CHOICES"]');
+ expect(osPicker.find('[aria-label="移除 Windows"]').exists()).toBe(true);
+ await osPicker.get('input[type="search"]').setValue('linux');
+ await osPicker.get('input[type="search"]').trigger('keydown', {key: 'Enter'});
+ expect(owner.readField('ROXY_RANDOM_OS_CHOICES')).toBe('Windows,Linux');
+ await osPicker.get('[aria-label="移除 Windows"]').trigger('click');
+ expect(owner.readField('ROXY_RANDOM_OS_CHOICES')).toBe('Linux');
+});

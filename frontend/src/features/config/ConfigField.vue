@@ -127,6 +127,27 @@ const hasSelect = computed(
     (props.field.key === 'EXTRACT_LINK_TYPE' && options.value.length > 0),
 );
 
+const searchableSingleSelect = computed(
+  () =>
+    !multi.value &&
+    !isCountry.value &&
+    hasSelect.value &&
+    (singleCountry.value || props.field.key === 'EXTRACT_LINK_TYPE' || options.value.length >= 5),
+);
+
+const isCountryPicker = computed(
+  () =>
+    isCountry.value ||
+    singleCountry.value ||
+    ['PROXY_1024_REGION', 'BROWSER_LOCALE_PROFILE'].includes(props.field.key),
+);
+
+const pickerDisabled = computed(
+  () =>
+    readonly.value ||
+    (searchableSingleSelect.value && (options.value.length <= 1 || options.value.every(item => item.disabled))),
+);
+
 const composite = computed(() => {
   const saved = props.owner.readComposite(props.field.key);
   if (saved) return saved;
@@ -295,6 +316,7 @@ const quotaKeys = [
     <div class="config-vue-field-copy">
       <div class="config-vue-field-name">
         <label :for="id" :title="field.key">{{ field.label || field.key }}</label>
+        <code v-if="field.label && field.label !== field.key">{{ field.key }}</code>
         <span v-if="status" class="config-vue-field-status" :class="statusTone" role="status">{{ status }}</span>
       </div>
       <p
@@ -317,7 +339,6 @@ const quotaKeys = [
         </template>
         <template v-else>{{ compactHelp }}</template>
       </p>
-      <code v-if="field.label && field.label !== field.key">{{ field.key }}</code>
     </div>
 
     <div class="config-vue-field-control">
@@ -373,16 +394,16 @@ const quotaKeys = [
           />
         </div>
         <ConfigChoicePicker
-          v-else-if="isCountry || multi || (singleCountry && field.key === 'PROXY_POOL_DEFAULT_COUNTRY')"
+          v-else-if="isCountry || multi || searchableSingleSelect"
           :id="id"
           :data-key="field.key"
           :label="field.label"
-          :country="isCountry || singleCountry"
-          :single="singleCountry"
-          :disabled="readonly"
+          :country="isCountryPicker"
+          :single="searchableSingleSelect"
+          :disabled="pickerDisabled"
           :aria-invalid="!!error"
           :aria-describedby="`${id}-help ${id}-error`"
-          :values="singleCountry ? [selectValue] : list"
+          :values="searchableSingleSelect ? [selectValue] : list"
           :options="options"
           :empty-label="
             field.key === 'PLAN_CHECK_COUNTRIES'
@@ -391,7 +412,7 @@ const quotaKeys = [
                 ? '未选择额外预热国家'
                 : '未选择'
           "
-          @change="values => singleCountry ? set(values[0] ?? '') : setList(values)"
+          @change="values => (searchableSingleSelect ? set(values[0] ?? '') : setList(values))"
         />
         <select
           v-else-if="hasSelect"
