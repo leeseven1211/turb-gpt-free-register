@@ -161,7 +161,7 @@ it('批量删除只提交非活动选择，保留跳过原因并支持关闭，�
   await wrapper.findAll('.tc-bulk-actions button').find(button => button.text().startsWith('删除'))!.trigger('click'); await flushPromises();
   expect(tasksApi.bulk).toHaveBeenCalledWith('delete', [1]);
   expect(notify).toHaveBeenCalledWith('已删除 0 个，跳过 1 个');
-  expect(wrapper.get('.tc-feedback').text()).toContain('查看跳过原因（1）');
+  expect(wrapper.get('.tc-feedback summary').text()).toBe('查看跳过原因');
   expect(wrapper.get('.tc-feedback').text()).toContain('任务状态已变化');
   await wrapper.get('.tc-feedback-dismiss').trigger('click');
   expect(wrapper.find('.tc-feedback').exists()).toBe(false);

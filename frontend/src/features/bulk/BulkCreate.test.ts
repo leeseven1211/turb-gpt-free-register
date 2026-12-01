@@ -1,6 +1,7 @@
 import {flushPromises,mount} from '@vue/test-utils';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {realAdapter} from '../accounts/uiTestSupport';
+import {BulkApiError} from '../../api/bulk';
 import type {BulkApi,BulkCreateDependencies,BulkDraft,BulkRecord} from './contracts';
 import {createBulkIntent} from './useBulkIntent';
 import BulkCreate from './BulkCreate.vue';
@@ -50,5 +51,19 @@ describe('BulkCreate 实际表单',()=>{
  it('复用账号查询字段且中文标签不依赖旧DOM；清除条件保留筛选焦点',async()=>{const{w}=page();await flushPromises();expect(w.get('[data-filter-field="token"]').text()).toContain('account_token:has');await w.get('[data-query="email"]').setValue('saved@example.test');await w.get('[data-query="q"]').setValue('协议 jp');await w.get('[data-query="archived"]').setValue('only');expect(JSON.parse(sessionStorage.getItem('turb_bulk_draft_v1')!).query).toMatchObject({q:'协议 jp',archived:'only',filters:{email:'saved@example.test'}});expect(w.get('[data-query-chips]').text()).toContain('saved@example.test');await w.get('[data-clear-query="email"]').trigger('click');expect(w.get<HTMLInputElement>('[data-query="email"]').element.value).toBe('');await w.get('[data-bulk-action="clear-filters"]').trigger('click');expect(w.get<HTMLSelectElement>('[data-query="archived"]').element.value).toBe('0');});
  it('seed 固定名单隐藏查询编辑，返回条件后还原默认查询',async()=>{const{w}=page();await flushPromises();await w.setProps({seed:{name:'固定名单',operation_key:'plan_check',query:realAdapter().normalize({archived:'only'}),source:{kind:'ids',entity:'account',ids:['9007199254740993','5']},parameters:{},max_concurrency:3}});expect(w.text()).toContain('已选 2 个账号');expect(w.get('[data-bulk-filters]').isVisible()).toBe(false);await w.get('[data-bulk-action="use-query"]').trigger('click');expect(w.get('[data-bulk-filters]').isVisible()).toBe(true);expect(w.get<HTMLSelectElement>('[data-query="archived"]').element.value).toBe('0');});
  it('无效并发定位输入且范围请求为零',async()=>{const{w,calls}=page();await flushPromises();await w.get('input[name="max_concurrency"]').setValue('0');await w.get('[data-bulk-create-form]').trigger('submit');await flushPromises();expect(w.get('[data-bulk-action-error]').text()).toContain('整数');expect(w.get('input[name="max_concurrency"]').attributes('aria-invalid')).toBe('true');expect(document.activeElement).toBe(w.get('input[name="max_concurrency"]').element);expect(calls.some(call=>call.path==='/selections')).toBe(false);});
+ it('名单已使用时通知原因，保留原批次的查看入口',async()=>{
+  const {w,callbacks}=page();
+  await flushPromises();
+  vi.spyOn(w.props('deps').intents,'submit')
+   .mockResolvedValueOnce({id:'71',state:'ready',target_count:4,selection_revision:1})
+   .mockRejectedValueOnce(new BulkApiError('该名单已创建批次',409,'selection_consumed',{existing_batch_id:'81'}));
+  await w.get('[data-bulk-create-form]').trigger('submit');
+  await flushPromises();
+  expect(callbacks.notify).toHaveBeenCalledExactlyOnceWith('创建失败：该名单已创建批次（selection_consumed），批次 #81');
+  expect(w.find('[role="alert"]').exists()).toBe(false);
+  const link=w.findAll('button').find(button=>button.text()==='查看批次 #81')!;
+  await link.trigger('click');
+  expect(callbacks.navigate).toHaveBeenCalledExactlyOnceWith('detail',{batch_id:'81'});
+ });
  it('操作不可用提示可见；固定名单等候由外层控制，无轮询timer',async()=>{const{w}=page();await flushPromises();await w.get('input[value="token_refresh"]').setValue();expect(w.get('[data-bulk-operation-warning]').text()).toContain('未配置驱动');});
 });

@@ -1780,6 +1780,9 @@ table[data-resizable-table="codex"] {
 
 .toast-details {
   margin-top: 2px;
+  max-height: min(12rem, 35dvh);
+  overflow-y: auto;
+  white-space: pre-wrap;
   font-size: 12px;
   color: var(--ui-color-text-muted);
   line-height: 1.45;

@@ -156,7 +156,6 @@ export function useAccountEmailChange(deps: AccountEmailChangeDependencies, life
         body: JSON.stringify(session.mode === 'bulk' ? {account_ids: session.accountIds.map(Number), email_source: selectedSource} : {email_source: selectedSource}),
       }));
     } catch (cause) {
-      if (current(session)) error.value = `提交失败：${message(cause)}`;
       deps.notify('换绑邮箱失败: ' + message(cause));
       return;
     } finally {

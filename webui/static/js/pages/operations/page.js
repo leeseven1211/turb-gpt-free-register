@@ -3,6 +3,7 @@ window.TaskCenter = (() => {
   let instance = null;
   let loading = null;
   let visible = false;
+  let inlineLoadError = null;
   let opening = false;
   let detailGeneration = 0;
 
@@ -18,12 +19,14 @@ window.TaskCenter = (() => {
   }
 
   function report(error) {
+    if (visible && error === inlineLoadError) return;
     showToast(`任务中心加载失败：${error.message || error}`);
   }
 
   async function ensure() {
     if (instance) return instance;
     if (loading) return loading;
+    inlineLoadError = null;
     const root = document.getElementById('task-center-root');
     loading = (async () => {
       let style = document.getElementById('task-center-style');
@@ -43,6 +46,7 @@ window.TaskCenter = (() => {
       return instance;
     })().catch(error => {
       loading = null;
+      if (!root) throw error;
       root.replaceChildren();
       const message = document.createElement('p');
       message.setAttribute('role', 'alert');
@@ -52,6 +56,7 @@ window.TaskCenter = (() => {
       retry.textContent = '重新加载';
       retry.addEventListener('click', () => window.TaskCenter.setVisible(visible));
       root.append(message, retry);
+      inlineLoadError = error;
       throw error;
     });
     return loading;

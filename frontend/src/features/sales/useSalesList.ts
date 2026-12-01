@@ -32,15 +32,11 @@ export function useSalesList(api:SalesApi,notify:(message:string)=>void=()=>{},o
       const failed=new Set(result.items.filter(item=>item.status==='failed'||item.error_code).map(item=>item.id));
       selected.value=new Set(ids.filter(id=>failed.has(id)));
       onBatchResult(result.items);
-      presentBatch(result,notify);
+      if(result.failed_count)notify(`已完成 ${result.success_count} 项，失败 ${result.failed_count} 项`);
+      else notify(`已更新 ${result.success_count} 项`);
       await refresh();
     }
     catch(cause){notify(cause instanceof Error?cause.message:'批量修改状态失败，请稍后重试。');}
-  }
-  function presentBatch(result:{success_count:number;failed_count:number;items:{id:number;status:string;error_code?:string;message?:string}[]},report=notify){
-    const failed=result.items.filter(item=>item.status==='failed'||item.error_code).map(item=>`#${item.id} ${item.error_code||'failed'}${item.message?`：${item.message}`:''}`);
-    if(result.failed_count)report(`已完成 ${result.success_count} 项，失败 ${result.failed_count} 项${failed.length?`：${failed.join('；')}`:''}`);
-    else report(`已更新 ${result.success_count} 项`);
   }
   function setPage(value:number){const next=Math.min(pages.value,Math.max(1,value));if(next===page.value)return;page.value=next;void refresh();}
   function setSize(value:number){if(value===pageSize.value)return;pageSize.value=value;page.value=1;void refresh();}

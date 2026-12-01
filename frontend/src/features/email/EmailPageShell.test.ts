@@ -1,7 +1,7 @@
 import {DOMWrapper,flushPromises,mount} from '@vue/test-utils';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import EmailPageShell from './EmailPageShell.vue';
-import {fixture} from './testSupport';
+import {deferred,fixture} from './testSupport';
 const wrappers:ReturnType<typeof mount>[]=[];
 beforeEach(()=>{
  Object.defineProperty(document,'hidden',{configurable:true,value:false});localStorage.clear();
@@ -19,7 +19,7 @@ async function page(view='list',configure?:(context:ReturnType<typeof fixture>)=
 }
 describe('complete email page owner',()=>{
  it('renders ownership states, old-address account context, usage filters, and delete refusal receipt',async()=>{
-  const {w,calls}=await page('list',f=>{
+  const {w,calls,deps}=await page('list',f=>{
    f.handlers.set('/api/outlook',()=>({
     items:[
      {id:9,source:'outlook',email:'bound@example.test',status:'used',usage_state:'bound',registered_account_id:12},
@@ -65,11 +65,13 @@ describe('complete email page owner',()=>{
   await body.get('button[aria-label="关闭使用情况筛选"]').trigger('click');
   await w.findAll('button.ui-link--danger').find(button=>button.element.closest('tr')?.textContent?.includes('bound@example.test'))!.trigger('click');
   await flushPromises();
-  expect(w.find('section[aria-label="邮箱池"] .em-receipt').exists()).toBe(true);
-  expect(w.get('section[aria-label="邮箱池"] .em-receipt').text()).toContain('存在本地址账号，已跳过删除');
+  expect(deps.notify).toHaveBeenCalledTimes(1);
+  expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining('存在本地址账号，已跳过删除'),{tone:'warning'});
+  expect(w.get('section[aria-label="邮箱池"]').text()).not.toContain('存在本地址账号，已跳过删除');
  });
- it('keeps batch delete success, retained lease, and skipped reason visible in the inventory receipt',async()=>{
-  const {w}=await page('list',f=>{
+ it('批量删除时显示进行中的命令，结束后只在全局通知显示结果和逐项原因',async()=>{
+  const pending=deferred<unknown>();
+  const {w,deps}=await page('list',f=>{
    f.handlers.set('/api/outlook',()=>({
     items:[
      {source:'outlook',email:'keep@example.test',status:'used',usage_state:'bound',registered_account_id:1},
@@ -78,23 +80,28 @@ describe('complete email page owner',()=>{
     total:2,
    }));
    f.handlers.set('/api/outlook/delete-bulk',()=>({ok:true,accepted:true,command_id:'101'}));
-   f.handlers.set('/api/bulk-mutations/101',()=>({
-    ok:true,command_id:'101',status:'partial_success',
-    items:[
-     {key:'outlook:keep@example.test',status:'updated',data:{sync:{lease_retained:true}}},
-     {key:'outlook:skip@example.test',status:'skipped',reason:'存在本地址账号，已跳过删除'},
-    ],
-   }));
+   f.handlers.set('/api/bulk-mutations/101',()=>pending.promise);
   });
   await w.get('input[aria-label="选择邮箱 keep@example.test"]').setValue(true);
   await w.get('input[aria-label="选择邮箱 skip@example.test"]').setValue(true);
   await w.findAll('button').find(button=>button.text()==='删除选中')!.trigger('click');
   await flushPromises();
-  const receipt=w.get('section[aria-label="邮箱池"] .em-receipt');
-  expect(receipt.text()).toContain('本地已移除 1 个');
-  expect(receipt.text()).toContain('保留原租约');
-  expect(receipt.text()).toContain('存在本地址账号，已跳过删除');
-  expect(receipt.find('details[open]').exists()).toBe(true);
+  const inventory=w.get('section[aria-label="邮箱池"]');
+  expect(inventory.text()).toContain('命令 101');
+  expect(deps.notify).not.toHaveBeenCalled();
+  pending.resolve({
+    ok:true,command_id:'101',status:'partial_success',
+    items:[
+     {key:'outlook:keep@example.test',status:'updated',data:{sync:{lease_retained:true}}},
+     {key:'outlook:skip@example.test',status:'skipped',reason:'存在本地址账号，已跳过删除'},
+    ],
+  });
+  await flushPromises();
+  expect(deps.notify).toHaveBeenCalledTimes(1);
+  expect(deps.notify).toHaveBeenCalledWith('已删除 1 个，跳过 1 个',{
+   tone:'warning',details:'其中 1 个已保留原租约\nskip@example.test：存在本地址账号，已跳过删除',
+  });
+  expect(inventory.text()).not.toMatch(/命令 101|已保留原租约|存在本地址账号，已跳过删除/);
  });
  it('工具栏保留筛选标签和选中数，总数只显示在分页栏',async()=>{
   const {w,calls}=await page();
@@ -144,7 +151,10 @@ describe('complete email page owner',()=>{
   const {w,handlers,calls,deps}=await page();handlers.set('/api/outlook/import-preview',()=>({new:1,total_lines:1,valid:1}));handlers.set('/api/outlook/import',()=>({inserted:1,accepted_count:1,parsed:1}));
   await w.findAll('button').find(b=>b.text()==='导入邮箱')!.trigger('click');await flushPromises();
   await w.get('textarea[aria-label="邮箱资源"]').setValue('email----password----client----refresh');await w.get('button[data-local-submit]').trigger('click');await flushPromises();
-  expect((w.get('dialog[data-email-local-import]').element as HTMLDialogElement).open).toBe(true);expect(w.text()).toContain('已接收 1');expect(deps.onNavigate).not.toHaveBeenCalled();
+  expect((w.get('dialog[data-email-local-import]').element as HTMLDialogElement).open).toBe(true);
+  expect(deps.notify).toHaveBeenCalledTimes(1);
+  expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining('已接收 1'),expect.objectContaining({tone:'success'}));
+  expect(w.text()).not.toContain('已接收 1');expect(deps.onNavigate).not.toHaveBeenCalled();
   expect(calls.some(c=>c.path==='/api/email-butler/imports')).toBe(false);expect(calls.some(c=>c.path.startsWith('/api/email-service-sync'))).toBe(false);
  });
  it('keeps both Butler entries in sync, shows original filters and running recovery controls',async()=>{

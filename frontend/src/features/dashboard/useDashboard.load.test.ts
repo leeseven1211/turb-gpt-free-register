@@ -109,7 +109,7 @@ describe('useDashboard independent response timing',()=>{
   await flushPromises();
   expect(owner.error.value).toBe('总览读取超时');
   expect(owner.loading.value).toBe(false);
-  expect(notify).toHaveBeenCalledExactlyOnceWith('总览加载失败：总览读取超时');
+  expect(notify).not.toHaveBeenCalled();
   expect(owner.load()).toBe(pending);
   expect(owner.loading.value).toBe(false);
 
@@ -121,7 +121,7 @@ describe('useDashboard independent response timing',()=>{
   expect(owner.extract.value.today_extracted).toBe(7);
   expect(owner.updatedAt.value).toBeNull();
   expect(onReady).not.toHaveBeenCalled();
-  expect(notify).toHaveBeenCalledOnce();
+  expect(notify).not.toHaveBeenCalled();
  });
 
  it('keeps successful core data when auxiliaries fail without a failure notification',async()=>{

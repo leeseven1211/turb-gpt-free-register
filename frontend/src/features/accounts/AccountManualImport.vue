@@ -37,13 +37,8 @@ function dismiss(){if(!props.owner.state.busy)props.owner.close();}
           placeholder="邮箱----密码----2FA密钥----邮箱取码链接" autocomplete="off" spellcheck="false"
           @input="owner.update(($event.target as HTMLTextAreaElement).value)"/>
       </label>
-      <section v-if="owner.state.result" class="ac-import-dialog__result" aria-label="导入结果">
-        <div class="ac-import-dialog__summary">
-          <span><strong>{{ owner.state.result.imported_count }}</strong>新增</span>
-          <span><strong>{{ owner.state.result.duplicate_count }}</strong>跳过</span>
-          <span><strong>{{ owner.state.result.invalid_count }}</strong>无效</span>
-        </div>
-        <ul v-if="owner.state.result.rows.length" class="ac-import-dialog__rows">
+      <section v-if="owner.state.result?.rows.length" class="ac-import-dialog__result" aria-label="逐行导入结果">
+        <ul class="ac-import-dialog__rows">
           <li v-for="row in owner.state.result.rows" :key="`${row.line}-${row.status}`">
             <span :class="['ac-import-dialog__status',statusClass(row.status)]">{{ rowLabel(row) }}</span>
             <span>第 {{ row.line }} 行</span>

@@ -20,7 +20,10 @@ window.BulkTasks = (() => {
     document.querySelectorAll('[data-bulk-nav]').forEach(button => button.classList.toggle('is-active', button.dataset.bulkNav === navigation.view));
   }
   function isVisible() {return visible && !document.hidden && !document.getElementById('tab-bulk')?.classList.contains('hidden');}
-  function report(error) {showToast(`批量任务加载失败：${error.message || error}`);}
+  function report(error) {
+    if (isVisible() && fallback?.error === error) return;
+    showToast(`批量任务加载失败：${error.message || error}`);
+  }
   const operationNames = {plan_check:'查询套餐',token_refresh:'刷新 AT',password_setup:'补密码',twofa_setup:'补 2FA',codex_retry:'补 Codex',account_completion:'组合补全'};
   function node(tag, text, attrs = {}) {
     const element = document.createElement(tag);
@@ -197,7 +200,7 @@ window.BulkTasks = (() => {
     actions.append(fallbackButton('批次列表','list'),fallbackButton('刷新只读内容','refresh'),fallbackButton('重试加载','load'));
     root.append(node('h2','批量任务'),node('p',`页面组件加载失败，暂时展示只读内容：${error.message || error}`,{class:'bulk-notice'}),actions,status,content);
     root.setAttribute('data-bulk-fallback','');
-    const owner = {root,status,content,controller:null,click(event) {
+    const owner = {root,status,content,error,controller:null,click(event) {
       const button = event.target.closest?.('[data-bulk-fallback-action]');
       if (!button || !root.contains(button)) return;
       const action = button.dataset.bulkFallbackAction;

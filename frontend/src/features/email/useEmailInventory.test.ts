@@ -14,16 +14,16 @@ describe('email read scope and frozen actions',()=>{
   owner.toggle({source:'outlook',email:'a@test'},true);owner.toggle({source:'outlook',email:'b@test'},true);
   await owner.bulkStatus('disabled');
   expect([...owner.state.selected.values()]).toEqual([{source:'outlook',email:'b@test'}]);
-  expect(owner.state.receipt?.detail).toContain('protected');
-  expect(f.deps.notify).toHaveBeenLastCalledWith('已更新 1 个，跳过 1 个');
+  expect(f.deps.notify).toHaveBeenCalledTimes(1);
+  expect(f.deps.notify).toHaveBeenLastCalledWith('已更新 1 个，跳过 1 个',{tone:'warning',details:'b@test：protected'});
  });
  it('shows accepted status rather than mutation failure if result lookup is unavailable',async()=>{
   const f=fixture();f.handlers.set('/api/outlook/delete-bulk',()=>({ok:true,accepted:true,command_id:'95'}));
   f.handlers.set('/api/bulk-mutations/95',()=>{throw new Error('offline');});
   const owner=useEmailInventory(f.api,f.deps);cleanups.push(owner.dispose);owner.toggle({source:'outlook',email:'a@test'},true);
   await owner.bulkDelete();expect(owner.state.selected.size).toBe(1);
-  expect(owner.state.receipt?.tone).toBe('warning');expect(owner.state.receipt?.detail).toContain('95');
-  expect(f.deps.notify).not.toHaveBeenCalledWith(expect.stringContaining('操作失败'));
+  expect(f.deps.notify).toHaveBeenCalledTimes(1);
+  expect(f.deps.notify).toHaveBeenCalledWith(expect.stringMatching(/已受理.*命令 95.*任务中心/),{tone:'warning'});
  });
  it('ignores an older response immediately during debounce and aborts hidden reads',async()=>{
   vi.useFakeTimers();const f=fixture(),one=deferred<InventoryResponse>(),two=deferred<InventoryResponse>();let n=0;
@@ -44,12 +44,22 @@ describe('email read scope and frozen actions',()=>{
   const call=f.calls.find(c=>c.path==='/api/outlook/delete-bulk')!;
   expect(JSON.parse(String(call.options.body))).toEqual({items:[{source:'outlook',email:'first@example.test'},{source:'email_butler',email:'second@example.test'}],source:'all'});
   owner.setActive(false);write.resolve({deleted_count:1,deleted:[{source:'outlook',email:'first@example.test',sync:{lease_retained:true}}],skipped:[{source:'email_butler',email:'second@example.test',reason:'注册成功'}]});await action;
-  expect(owner.state.selected.size).toBe(2);expect(owner.state.receipt?.detail).toContain('注册成功');expect(owner.state.receipt?.detail).toContain('保留原租约');expect(f.deps.notify).toHaveBeenLastCalledWith('已删除 1 个，跳过 1 个');expect(f.deps.onNavigate).not.toHaveBeenCalled();
+  expect(owner.state.selected.size).toBe(2);
+  expect(f.deps.notify).toHaveBeenLastCalledWith('已删除 1 个，跳过 1 个',{tone:'warning',details:expect.stringMatching(/保留原租约\nsecond@example.test：注册成功/)});
+  expect(f.deps.onNavigate).not.toHaveBeenCalled();
  });
  it('freezes current page copying and never sends a secret read for selected other pages',async()=>{
   const f=fixture();f.handlers.set('/api/outlook/secret-bulk',()=>({values:[{value:'one-line'}]}));
   const owner=useEmailInventory(f.api,f.deps);cleanups.push(owner.dispose);owner.state.items=[{source:'outlook',email:'page@example.test'}];owner.toggle({source:'email_butler',email:'selected@example.test'},true);
   await owner.copyPage();expect(JSON.parse(String(f.calls[0]!.options.body)).items).toEqual([{source:'outlook',email:'page@example.test'}]);expect(f.deps.clipboard).toHaveBeenCalledWith('one-line');
+ });
+ it('部分复制时通知实际复制数和跳过原因',async()=>{
+  const f=fixture(),row={source:'outlook',email:'copy@example.test'},skipped={source:'outlook',email:'skip@example.test',reason:'缺少配置'};
+  f.handlers.set('/api/outlook/secret-bulk',()=>({values:[{value:'one-line'}],skipped:[skipped]}));
+  const owner=useEmailInventory(f.api,f.deps);cleanups.push(owner.dispose);owner.state.items=[row,skipped];
+  await owner.copyPage();
+  expect(f.deps.notify).toHaveBeenCalledTimes(1);
+  expect(f.deps.notify).toHaveBeenCalledWith('已复制 1 个邮箱素材，跳过 1 个',{tone:'warning',details:'skip@example.test：缺少配置'});
  });
  it('history is readonly and preserves selected full addresses across pages',async()=>{
   const f=fixture(),owner=useEmailHistory(f.api,f.deps);cleanups.push(owner.dispose);
@@ -67,8 +77,9 @@ describe('email read scope and frozen actions',()=>{
  it('never reports a successful copy when any clipboard operation rejects',async()=>{
   const f=fixture();f.deps.clipboard=async()=>{throw new Error('clipboard denied');};f.handlers.set('/api/outlook/secret',()=>({value:'secret'}));f.handlers.set('/api/outlook/secret-bulk',()=>({values:[{value:'secret'}]}));
   const owner=useEmailInventory(f.api,f.deps),history=useEmailHistory(f.api,f.deps);cleanups.push(owner.dispose,history.dispose);
-  const row={source:'outlook',email:'copy@example.test'};owner.state.items=[row];await owner.copyRow(row);expect(owner.state.receipt?.tone).toBe('danger');await owner.copyPage();expect(owner.state.receipt?.tone).toBe('danger');
-  history.state.items=[{...row,id:1}];await history.copy();expect(f.deps.notify).toHaveBeenLastCalledWith(expect.stringContaining('复制失败'));expect(f.deps.notify).not.toHaveBeenCalledWith('已复制');expect(f.deps.notify).not.toHaveBeenCalledWith('已复制当前页邮箱素材');
+  const row={source:'outlook',email:'copy@example.test'};owner.state.items=[row];await owner.copyRow(row);await owner.copyPage();
+  expect(vi.mocked(f.deps.notify).mock.calls).toEqual(Array(2).fill(['操作失败：clipboard denied',{tone:'error'}]));
+  history.state.items=[{...row,id:1}];await history.copy();expect(f.deps.notify).toHaveBeenLastCalledWith(expect.stringContaining('复制失败'));
  });
  it('preserves all history query fields, parent source and selected ownership snapshots',async()=>{
   const f=fixture(),owner=useEmailHistory(f.api,f.deps);cleanups.push(owner.dispose);
@@ -82,12 +93,16 @@ describe('email read scope and frozen actions',()=>{
  });
  it('does not dispatch canceled delete confirmations and preserves per-row backend reasons',async()=>{
   const f=fixture();f.deps.confirm=()=>false;const owner=useEmailInventory(f.api,f.deps);cleanups.push(owner.dispose);const row={source:'outlook',email:'protected@example.test'};owner.toggle(row,true);await owner.bulkDelete();await owner.rowAction(row,'delete');expect(f.calls).toHaveLength(0);
-  f.deps.confirm=()=>true;f.handlers.set('/api/outlook/delete',()=>({deleted:false,reason:'邮箱已确认注册成功，不能删除'}));await owner.rowAction(row,'delete');expect(owner.state.receipt?.detail).toContain('已确认注册成功');expect(f.deps.notify).toHaveBeenLastCalledWith(expect.stringContaining('已确认注册成功'));expect(owner.state.selected.size).toBe(1);
-  f.handlers.set('/api/outlook/delete',()=>({deleted:true,sync:{message:'本地已移除，活跃注册已延后退租'}}));await owner.rowAction(row,'delete');expect(owner.state.receipt?.detail).toContain('延后退租');expect(f.deps.notify).toHaveBeenLastCalledWith('本地已移除，活跃注册已延后退租');
+  f.deps.confirm=()=>true;f.handlers.set('/api/outlook/delete',()=>({deleted:false,reason:'邮箱已确认注册成功，不能删除'}));await owner.rowAction(row,'delete');expect(f.deps.notify).toHaveBeenLastCalledWith(expect.stringContaining('已确认注册成功'),{tone:'warning'});expect(owner.state.selected.size).toBe(1);
+  f.handlers.set('/api/outlook/delete',()=>({deleted:true,sync:{message:'本地已移除，活跃注册已延后退租'}}));await owner.rowAction(row,'delete');expect(f.deps.notify).toHaveBeenLastCalledWith('本地已移除，活跃注册已延后退租',{tone:'success'});
  });
  it('shows single-delete retained-lease receipts without replacing them with refresh errors',async()=>{
   const f=fixture();f.handlers.set('/api/outlook/delete',()=>({deleted:true,sync:{message:'本地已移除，保留原租约'}}));f.deps.onInventoryChanged=async()=>{throw new Error('display offline');};
-  const owner=useEmailInventory(f.api,f.deps);cleanups.push(owner.dispose);await owner.rowAction({source:'email_butler',email:'retained@example.test'},'delete');expect(owner.state.receipt?.detail).toContain('保留原租约');expect(owner.state.receipt?.detail).toContain('显示刷新失败');
+  const owner=useEmailInventory(f.api,f.deps);cleanups.push(owner.dispose);await owner.rowAction({source:'email_butler',email:'retained@example.test'},'delete');
+  expect(vi.mocked(f.deps.notify).mock.calls).toEqual([
+   ['本地已移除，保留原租约',{tone:'success'}],
+   ['显示刷新失败：display offline',{tone:'warning'}],
+  ]);
  });
  it('waits for bulk-delete refresh before allowing a later receipt to settle',async()=>{
   const f=fixture(),firstRefresh=deferred<void>();let refreshCalls=0;
@@ -102,7 +117,7 @@ describe('email read scope and frozen actions',()=>{
   const single=owner.rowAction({source:'outlook',email:'single@example.test'},'delete');
   await Promise.resolve();await Promise.resolve();
   await single;
-  expect(owner.state.receipt?.detail).toContain('单条本地已移除');
+  expect(f.deps.notify).toHaveBeenLastCalledWith(expect.stringContaining('单条本地已移除'),{tone:'success'});
  });
  it('preserves history rows on failure and rejects an older query after filters change',async()=>{
   const f=fixture(),old=deferred<{items:never[];total:number}>();let mode='good';f.handlers.set('/api/email-derivation/allocations',()=>{if(mode==='fail')throw new Error('history offline');if(mode==='pending')return old.promise;return{items:[{id:1,source:'outlook',email:'kept-history@example.test'}],total:101};});

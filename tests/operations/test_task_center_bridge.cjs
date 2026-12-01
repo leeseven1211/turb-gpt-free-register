@@ -103,10 +103,19 @@ test('模块加载失败留重试入口，下次调用可以重新加载', async
   const {bridge, calls, root} = setup(async () => { if (!attempt++) throw new Error('加载中断'); });
   await bridge.openDetail(17, 8);
   assert.equal(root.children[0].textContent, '任务中心加载失败：加载中断');
+  assert.deepEqual(calls.toast, ['任务中心加载失败：加载中断']);
   assert.equal(root.children[1].textContent, '重新加载');
   await bridge.openDetail(17, 8);
   assert.equal(calls.imports.length, 2);
   assert.deepEqual(calls.open, [{taskId: 17, runId: 8, stepId: null}]);
+});
+
+test('任务页可见时，模块加载失败只在重试按钮处显示', async () => {
+  const {bridge, calls, root} = setup(async () => { throw new Error('加载中断'); });
+  bridge.setVisible(true);
+  await settle();
+  assert.equal(root.children[0].textContent, '任务中心加载失败：加载中断');
+  assert.deepEqual(calls.toast, []);
 });
 
 // Bigint task and run ID compatibility.

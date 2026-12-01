@@ -44,7 +44,8 @@ test('dashboard facade uses the shared bridge, retries a failed lazy import and 
   await opening;
   assert.equal(children.length,2);
   assert.equal(children[1].textContent,'重新加载');
-  assert.equal(calls.filter(call=>call[0]==='toast').length,1);
+  assert.match(children[0].textContent,/chunk offline/);
+  assert.equal(calls.filter(call=>call[0]==='toast').length,0);
   context.loadResourceModule=async url=>{
     imports.push(url);
     return {mountDashboard(node,deps){

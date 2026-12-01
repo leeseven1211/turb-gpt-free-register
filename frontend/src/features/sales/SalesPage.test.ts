@@ -149,6 +149,7 @@ describe('SalesPage',()=>{
     await wrapper.get('[data-bulk-status="listed"]').trigger('click');
     await flushPromises();
     const banner=wrapper.get('[data-sales-batch-receipts]');
+    expect(notify.mock.calls).toEqual([['已完成 1 项，失败 1 项']]);
     expect(banner.text()).toContain('来源不可达');
     expect(banner.text()).not.toContain('#2 · listed');
     expect(wrapper.findAll('tbody input:checked')).toHaveLength(1);

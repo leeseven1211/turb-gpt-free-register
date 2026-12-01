@@ -16,11 +16,23 @@ test('并发字段正整数与可定位错误约束保持，内部策略版本�
   assert.match(control.attributes('aria-describedby'), /-help .*?-error/);
   assert.match(v.wrapper.text(), /复用父任务许可/); assert.match(v.wrapper.text(), /XXSYUN 未结束订单名额/);
 });
-test('状态轮询保持草稿输入DOM与焦点，并显示缩容占用分项', async () => {
-  const v = await view(); const input = v.control('GLOBAL_TASK_WORKERS'); await input.setValue('9'); input.element.focus(); const element = input.element;
-  await v.actions.refreshConcurrency(); await flush();
+test('状态轮询保持草稿输入与焦点，手动刷新在右上角显示缩容占用分项', async () => {
+  const notifications = [];
+  const v = await view({notify: (message, options) => notifications.push({message, options})});
+  const input = v.control('GLOBAL_TASK_WORKERS'); await input.setValue('9'); input.element.focus(); const element = input.element;
+  await v.actions.refreshConcurrency({silent: true}); await flush();
   assert.equal(v.owner.readField('GLOBAL_TASK_WORKERS'), '9'); assert.equal(v.control('GLOBAL_TASK_WORKERS').element, element); assert.equal(harness.document.activeElement, element);
-  assert.match(v.wrapper.text(), /10 \/ 4，等待现有任务结束/); assert.match(v.wrapper.text(), /预约 1 · 执行 7 · 清理 1 · 调试保留 1/);
+  assert.equal(notifications.length, 0);
+
+  const refresh = v.wrapper.findAll('button').find(button => button.text() === '刷新状态');
+  assert.ok(refresh);
+  await refresh.trigger('click'); await flush();
+  assert.equal(notifications.length, 1);
+  const [{message, options}] = notifications;
+  assert.equal(options.tone, 'info');
+  assert.match(message, /10 \/ 4，等待现有任务结束/);
+  assert.match(message, /预约 1 · 执行 7 · 清理 1 · 调试保留 1/);
+  assert.doesNotMatch(v.wrapper.text(), /10 \/ 4，等待现有任务结束/);
 });
 test('部署范围与观察时间沿用浏览器本地时区格式', async () => {
   const v = await view(); const formatted = new Intl.DateTimeFormat('zh-CN', {year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false}).format(new Date('2026-11-05T01:00:00Z'));

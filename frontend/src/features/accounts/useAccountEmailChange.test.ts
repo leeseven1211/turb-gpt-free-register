@@ -155,7 +155,9 @@ describe('换邮 opening 和提交 owner', () => {
     expect(request).toHaveBeenCalledTimes(2); expect(f.owner.submitting.value).toBe(true);
     response.reject(new Error('HTTP 409')); await submitting;
     expect(f.owner.isOpen.value).toBe(true); expect(f.owner.submitting.value).toBe(false);
-    expect(f.owner.error.value).toBe('提交失败：HTTP 409'); expect(f.deps.openTasks).not.toHaveBeenCalled();
+    expect(f.owner.error.value).toBe('');
+    expect(f.deps.notify).toHaveBeenCalledExactlyOnceWith('换绑邮箱失败: HTTP 409');
+    expect(f.deps.openTasks).not.toHaveBeenCalled();
   });
 
   it.each(['success', 'failure'] as const)('旧POST %s不能关闭改写新窗或改变新submit状态', async outcome => {

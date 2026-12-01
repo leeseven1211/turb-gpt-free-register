@@ -25,7 +25,7 @@ export function accountBulkUnqueuedReasons(value:Record<string,unknown>):string 
 }
 function entries(result:Record<string,unknown>):C2aReceiptEntry[]{return (['queued','skipped','failed'] as const).flatMap((field,index)=>(Array.isArray(result[field])?result[field] as unknown[]:[]).map(item=>({item:record(item),state:(['已入队','未入队','入队失败'] as const)[index]})));}
 export function useC2aReimport(deps:C2aReimportDependencies,lifecycle:{closed?(trigger:HTMLElement|null,returnValue:string):void}={}){
-  const isOpen=ref(false),submitting=ref(false),status=ref(''),accountIds=shallowRef<readonly number[]>([]),result=shallowRef<Readonly<Record<string,unknown>>|null>(null);
+  const isOpen=ref(false),submitting=ref(false),accountIds=shallowRef<readonly number[]>([]),result=shallowRef<Readonly<Record<string,unknown>>|null>(null);
   let context:AccountActionContext|null=null,trigger:HTMLElement|null=null,disposed=false;
   const receiptEntries=computed(()=>result.value?entries(result.value):[]),taskEntries=computed(()=>receiptEntries.value.filter(entry=>Number(entry.item.task_id)>0));
   const summary=computed(()=>{const value=result.value;if(!value)return'';const queued=Number(value.queued_count??(Array.isArray(value.queued)?value.queued.length:0)),skipped=Number(value.skipped_count??(Array.isArray(value.skipped)?value.skipped.length:0)),failed=Number(value.failed_count??(Array.isArray(value.failed)?value.failed.length:0));return`C2A 重新导入：已入队 ${queued} 个，未入队 ${skipped+failed} 个`;});
@@ -34,7 +34,7 @@ export function useC2aReimport(deps:C2aReimportDependencies,lifecycle:{closed?(t
     if(isOpen.value){deps.notify('C2A 同步确认窗口不可用，请刷新页面后重试');return false;}
     const ids=supplied.accountIds.map(id=>{if(!/^[1-9]\d*$/.test(id)||!Number.isSafeInteger(Number(id)))throw new Error('账号 ID 无效');return Number(id);});
     if(!ids.length){deps.notify('请先选择账号');return false;}
-    context=copy(supplied);accountIds.value=Object.freeze([...ids]);trigger=button;submitting.value=false;status.value='';isOpen.value=true;return true;
+    context=copy(supplied);accountIds.value=Object.freeze([...ids]);trigger=button;submitting.value=false;isOpen.value=true;return true;
   }
   function close(returnValue='cancel',force=false){
     if(!isOpen.value||(submitting.value&&!force))return false;
@@ -52,10 +52,16 @@ export function useC2aReimport(deps:C2aReimportDependencies,lifecycle:{closed?(t
   async function submit(){
     if(disposed||!isOpen.value||!context||!accountIds.value.length||submitting.value)return;
     const ids=[...accountIds.value],captured=context,button=trigger;
-    submitting.value=true;status.value='正在创建 C2A 同步任务…';
+    submitting.value=true;
     const restore=deps.beginBusy?.(button,'提交导入…');let response:Record<string,unknown>;
     try{response=record(await deps.request('/api/accounts/c2a/sync-bulk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account_ids:ids})}));}
-    catch(error){deps.notify('重新导入 C2A 失败: '+message(error));if(!disposed)status.value=`提交失败：${message(error)}。请检查后再次提交。`;submitting.value=false;restore?.();deps.selectionChanged?.(captured);return;}
+    catch(error){
+      deps.notify(`重新导入 C2A 失败：${message(error)}。请检查后再次提交。`);
+      submitting.value=false;
+      restore?.();
+      deps.selectionChanged?.(captured);
+      return;
+    }
     let shouldNavigate=false;
     try{
       const skipped=Number(response.skipped_count??(Array.isArray(response.skipped)?response.skipped.length:0))+Number(response.failed_count??(Array.isArray(response.failed)?response.failed.length:0));
@@ -76,5 +82,5 @@ export function useC2aReimport(deps:C2aReimportDependencies,lifecycle:{closed?(t
     );
   }
   onScopeDispose(()=>{disposed=true;close('cancel',true);});
-  return{isOpen,submitting,status,accountIds,result,receiptEntries,taskEntries,summary,open,close,submit,showResult,openTasks};
+  return{isOpen,submitting,accountIds,result,receiptEntries,taskEntries,summary,open,close,submit,showResult,openTasks};
 }

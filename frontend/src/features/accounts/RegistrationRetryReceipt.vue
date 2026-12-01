@@ -17,10 +17,6 @@ const started=computed(()=>Array.isArray(state.value?.result.started)?state.valu
 const reused=computed(()=>Array.isArray(state.value?.result.reused)?state.value.result.reused:[]);
 const skipped=computed(()=>Array.isArray(state.value?.result.skipped)?state.value.result.skipped:[]);
 const tasks=computed(()=>[...started.value,...reused.value]);
-const summary=computed(()=>{
-  const result=state.value?.result;
-  return `注册重跑：已创建 ${Number(result?.started_count??started.value.length)} 个，进行中 ${Number(result?.reused_count??reused.value.length)} 个，跳过 ${Number(result?.skipped_count??skipped.value.length)} 个`;
-});
 const taskId=(entry:RegistrationRetryEntry)=>entry.operation_task_id||entry.task_id;
 const runId=(entry:RegistrationRetryEntry)=>taskId(entry)?entry.operation_run_id||entry.run_id:undefined;
 const targetId=(entry:RegistrationRetryEntry)=>taskId(entry)||entry.job_id;
@@ -40,11 +36,10 @@ defineExpose({showResult,openTasks});
 
 <template>
   <Teleport to="#accountRegistrationReceiptHost">
-    <div id="accountRegistrationRetryResultV2" class="column-filter-summary account-search-summary" role="status" aria-live="polite" :hidden="!state">
-      <span class="column-filter-summary-label">{{ state?summary:'' }}</span>
+    <div id="accountRegistrationRetryResultV2" class="column-filter-summary account-search-summary" :hidden="!tasks.length && !skipped.length">
       <button v-if="tasks.length" type="button" class="jobs-tb-btn" data-registration-retry-tasks @click="openTasks()">打开任务中心</button>
       <details v-if="tasks.length||skipped.length" :key="revision">
-        <summary>查看{{ skipped.length?'任务及跳过原因':'任务' }}</summary>
+        <summary>查看注册重跑{{ skipped.length?'任务及跳过原因':'任务' }}</summary>
         <ul>
           <li v-for="(item,index) in tasks" :key="`task-${index}`">账号 #{{ item.account_id }} · {{ index<started.length?'已创建':'进行中' }} <button type="button" class="jobs-tb-btn" :data-registration-retry-result="index" :data-registration-retry-task-id="taskId(item)||undefined" :data-registration-retry-run-id="runId(item)||undefined" @click="openTasks([item])">查看任务{{ targetId(item)?` #${targetId(item)}`:'' }}</button></li>
           <li v-for="(item,index) in skipped" :key="`skipped-${index}`">账号 #{{ item.account_id }} · {{ item.reason||item.error||'当前不可重跑' }}</li>

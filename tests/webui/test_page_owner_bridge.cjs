@@ -155,7 +155,15 @@ test('lazy import failure has visible retry and clears rejected promise', async 
   h.pending.reject(new Error('chunk offline'));await activation;
   assert.equal(h.root.children[0].role,'alert');
   assert.equal(h.root.children[1].textContent,'重新加载');
-  assert.equal(h.notices.length,1);
+  assert.deepEqual(h.notices,[]);
+});
+test('跨菜单打开详情时仍报告在隐藏页内展示的加载错误', async () => {
+  const h = harness(), failure = new Error('详情模块加载中断');
+  const result = h.bridge.invoke('openDetail', ['9'], {hidden:true})
+    .catch(error => h.bridge.report(error, message => h.notices.push(message)));
+  h.pending.reject(failure);
+  await result;
+  assert.deepEqual(h.notices, [failure.message]);
 });
 test('business errors propagate and writes are not retried by the bridge', async () => {
   const h=harness(), activation=h.bridge.setVisible(true);h.resolve();await activation;

@@ -19,7 +19,7 @@ const owner=useC2aReimport({...props.deps,beginBusy:(trigger,label)=>{
   if(dialog.value?.open){++handledCloseEvents;dialog.value.close(returnValue);}
   if(returnValue!=='submitted')restoreTrigger(trigger,generation);
 }});
-const {isOpen,submitting,status,accountIds}=owner;
+const {isOpen,submitting,accountIds}=owner;
 function open(context:AccountActionContext,trigger:HTMLElement|null=null){
   if(!dialog.value||typeof dialog.value.showModal!=='function'){props.deps.notify('C2A 同步确认窗口不可用，请刷新页面后重试');return false;}
   if(!owner.open(context,trigger))return false;
@@ -60,7 +60,7 @@ defineExpose({open,close,submit:owner.submit,showResult:owner.showResult,openTas
           <h4 id="c2aReimportConfirmSideEffectTitle">C2A 端状态可能变化</h4>
           <p>当前 C2A 通用更新接口会按自身规则清除凭据错误。AT 更新确认后，异常账号可能恢复正常；最终以 C2A 状态和任务回执为准。</p>
         </section>
-        <p class="c2a-reimport-confirm-status" id="c2aReimportConfirmStatusV2" role="status" aria-live="polite" aria-atomic="true" :hidden="!status">{{ status }}</p>
+        <p class="c2a-reimport-confirm-status" id="c2aReimportConfirmStatusV2" role="status" aria-live="polite" aria-atomic="true" :hidden="!submitting">{{ submitting ? '正在创建 C2A 同步任务…' : '' }}</p>
       </div>
       <div class="c2a-reimport-confirm-foot">
         <button type="button" class="jobs-tb-btn" id="btnCancelC2aReimportV2" :disabled="submitting" @click="close()">取消</button>

@@ -2,6 +2,7 @@
 window.createPageBridge = function createPageBridge(options) {
   let instance = null, loading = null, visible = false, deliveredVisible = false;
   let view = options.initialView, deliveredView, epoch = 0, disposed = false;
+  let inlineLoadError = null;
   const root = () => document.getElementById(options.rootId);
   const active = () => !disposed && visible && !document.getElementById(options.tabId)?.classList.contains('hidden');
   function sync() {
@@ -14,12 +15,16 @@ window.createPageBridge = function createPageBridge(options) {
       deliveredVisible = next; instance.setVisible(next);
     }
   }
-  function report(error) {if (active()) options.notify?.(error?.message || String(error));}
+  function report(error, notify = active() ? options.notify : undefined) {
+    if (active() && error === inlineLoadError) return;
+    notify?.(error?.message || String(error));
+  }
   async function ensure() {
     if (instance) return instance;
     if (disposed) return null;
     if (!loading) {
       const node = root();
+      inlineLoadError = null;
       loading = (async () => {
         if (!node) throw new Error('找不到页面挂载位置');
         const styleId = options.styleId || `${options.rootId}-style`;
@@ -45,6 +50,7 @@ window.createPageBridge = function createPageBridge(options) {
           retry.type = 'button'; retry.textContent = '重新加载';
           retry.addEventListener('click', () => void setVisible(visible));
           node.append(message,retry);
+          inlineLoadError = error;
         }
         throw error;
       });
@@ -71,7 +77,7 @@ window.createPageBridge = function createPageBridge(options) {
   }
   function closeDialogs() {epoch++; instance?.closeDialogs?.(); instance?.closeDetail?.(); instance?.closeCustomizer?.();}
   return {
-    setVisible, read, invoke, closeDialogs,
+    setVisible, read, invoke, report, closeDialogs,
     load(recordView = null) {return read('load', recordView);},
     closeDetail(options = {restoreFocus:false}) {epoch++; instance?.closeDetail?.(options);},
     setView(value) {if (view !== value) epoch++; view = value; sync();},

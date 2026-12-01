@@ -171,7 +171,7 @@ test('批量结果保留所有跳过原因并转义内容，有原任务和新�
     {account_id: 9, reason: '<script>无来源</script>'}, {account_id: 10, reason: '已完成'},
   ]};
   wrapper.vm.showResult(result, null, () => {}); await vueHarness.nextTick();
-  assert.match(panel.textContent, /已创建 1 个.*进行中 1 个.*跳过 2 个/);
+  assert.doesNotMatch(panel.textContent, /已创建 \d+ 个/);
   const html = panel.innerHTML;
   assert.match(html, /data-registration-retry-result="0"/);
   assert.match(html, /data-registration-retry-result="1"/);

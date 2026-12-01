@@ -92,7 +92,8 @@ defineExpose({refresh:owner.refresh,recover:owner.recover,restoreSelectionReques
    <p class="bulk-side-hint" data-bulk-create-hint>{{ hint }}</p>
    <dl class="bulk-side-meta"><div><dt>操作</dt><dd data-bulk-side-operation>{{ operation?.label||draft.operation_key }}</dd></div><div><dt>范围</dt><dd data-bulk-side-scope>{{ scopeLabel }}</dd></div><div><dt>本批并发</dt><dd data-bulk-side-concurrency>{{ draft.max_concurrency }}</dd></div></dl>
    <p v-if="count!=null&&count>=200" class="bulk-side-warning" data-bulk-side-warning>本批将处理 {{ count }} 个账号。</p>
-   <p v-if="error" id="bulkCreateError" class="bulk-error" data-bulk-action-error role="alert">{{ error }}<button v-if="existingBatchId" type="button" class="bulk-link" @click="deps.callbacks.navigate('detail',{batch_id:existingBatchId})">查看批次 #{{ existingBatchId }}</button></p>
+   <p v-if="error" id="bulkCreateError" class="bulk-error" data-bulk-action-error role="alert">{{ error }}</p>
+   <button v-if="existingBatchId" type="button" class="bulk-link" @click="deps.callbacks.navigate('detail',{batch_id:existingBatchId})">查看批次 #{{ existingBatchId }}</button>
    <BulkReceiptRecovery :pending="pendingReceipts" :disabled="disabled" :recovering="recovering" @recover="owner.recover"/>
    <div class="bulk-side-actions"><button type="submit" class="jobs-tb-btn jobs-tb-btn--primary" data-bulk-submit :disabled="disabled||count===0||!operations.length">{{ creating?'正在创建批次…':'创建并执行' }}</button><button type="button" class="jobs-tb-btn" data-bulk-action="create-paused" :disabled="disabled||count===0||!operations.length" @click="owner.createBatch(true)">{{ creating?'正在创建批次…':'创建并暂停' }}</button></div>
    <p class="bulk-side-foot">提交时固定账号范围，暂停后可继续原批次</p>

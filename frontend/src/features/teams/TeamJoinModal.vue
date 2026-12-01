@@ -418,7 +418,7 @@ async function confirmJoin() {
     if (submittedEpoch !== dialogEpoch) return;
     receipt.value = res;
     stage.value = 'receipt';
-    emit('notify', '批量加入请求已持久受理，逐项结果见回执');
+    emit('notify', '批量加入请求已持久受理，逐项结果见回执。实际入组结果可在邀请列表或任务中心追踪。');
     await loadReceiptPage(1);
   } catch (err) {
     if (submittedEpoch !== dialogEpoch) return;
@@ -562,6 +562,12 @@ onBeforeUnmount(() => {
         </p>
         <h3 id="teamJoinDialogTitle" class="tm-dialog__title">
           {{ stage === 'receipt' ? '加入请求受理回执' : '加入 Team 预览与席位确认' }}
+          <template v-if="stage === 'receipt' && receipt">
+            <span class="tm-mono">#{{ receipt.id }}</span>
+            <span class="tm-badge" :class="`tm-badge--${teamExecutionTone(receipt.status)}`" role="status">
+              {{ receiptStatusLabel(receipt.status) }}
+            </span>
+          </template>
         </h3>
         <p class="tm-dialog__desc">
           <template v-if="selectedTeam">
@@ -785,15 +791,6 @@ onBeforeUnmount(() => {
 
     <!-- 阶段 B：加入请求回执视图 -->
     <div v-else-if="receipt" class="tm-dialog__body">
-      <div class="tm-banner tm-banner--info" role="status">
-        <div class="tm-banner__copy">
-          加入请求（<span class="tm-mono">#{{ receipt.id }}</span>）：请求已持久受理，逐项结果见下方。实际入组结果请在邀请列表或任务中心追踪。
-          <span class="tm-badge" :class="`tm-badge--${teamExecutionTone(receipt.status)}`">
-            {{ receiptStatusLabel(receipt.status) }}
-          </span>
-        </div>
-      </div>
-
       <div class="tm-preview-grid">
         <div class="tm-preview-stat">
           <span>待处理</span>

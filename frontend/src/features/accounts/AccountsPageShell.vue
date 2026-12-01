@@ -50,7 +50,7 @@ const manualImport=useAccountManualImport({
     if (!props.api.importAccounts) throw new Error('账号导入接口尚未就绪，请刷新页面后重试');
     return props.api.importAccounts(text);
   },
-},{refresh:()=>owner().refreshForImport(),notify:message=>props.callbacks.notify?.(message)});
+},{refresh:()=>owner().refreshForImport(),notify:(message,options)=>props.callbacks.notify?.(message,options)});
 let accountsVisible=false,teamSelectionVersion=0;
 let teamSelectionController:AbortController|undefined;
 function invalidateTeamSelection(){

@@ -93,6 +93,7 @@ test('加载失败显示可重试反馈，重试沿用最后归档范围', async
   const {bridge, calls, root} = setup(async () => { if (!attempt++) throw new Error('连接中断'); });
   await bridge.setVisible(true);
   assert.equal(root.children[0].textContent, '凭证列表加载失败：连接中断');
+  assert.deepEqual(calls.toast, []);
   assert.equal(root.children[1].textContent, '重新加载');
   bridge.setArchived(true);
   root.children[1].click(); await tick();

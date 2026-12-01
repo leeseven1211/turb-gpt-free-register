@@ -1,9 +1,10 @@
 import {reactive} from 'vue';
 import type {AccountImportApi,AccountImportReceipt} from '../../api/accounts';
+import type {NotifyFn} from '../../shared/toast';
 
 export interface AccountManualImportDependencies {
   refresh(): Promise<void|boolean>|void;
-  notify?(message: string): void;
+  notify?: NotifyFn;
 }
 
 export function useAccountManualImport(api: AccountImportApi,deps: AccountManualImportDependencies) {
@@ -45,15 +46,16 @@ export function useAccountManualImport(api: AccountImportApi,deps: AccountManual
       state.result=result;
       state.text='';
       const summary=`账号导入完成：新增 ${result.imported_count} 个，跳过 ${result.duplicate_count} 个，无效 ${result.invalid_count} 行`;
+      let refreshError='';
       try {
         const refreshed=await deps.refresh();
-        if (refreshed===false) throw new Error('账号列表刷新失败');
-        deps.notify?.(summary);
+        if (refreshed===false) refreshError='账号列表刷新失败';
       } catch (cause) {
         const detail=cause instanceof Error?cause.message:'未知原因';
-        state.error=`${summary}；账号列表刷新失败：${detail}`;
-        deps.notify?.(`${summary}；列表刷新失败`);
+        refreshError=`账号列表刷新失败：${detail}`;
       }
+      const hasWarnings=Boolean(refreshError)||result.duplicate_count>0||result.invalid_count>0;
+      deps.notify?.(refreshError?`${summary}；${refreshError}`:summary,{tone:hasWarnings?'warning':'success'});
     } catch (cause) {
       if (disposed) return;
       state.error=cause instanceof Error?cause.message:'账号导入失败，请稍后重试';

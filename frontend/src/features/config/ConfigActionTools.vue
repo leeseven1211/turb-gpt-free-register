@@ -296,6 +296,12 @@ const waitReason = (value: unknown) => {
       <p class="config-section-v2-subhelp">
         各类型上限是上限，不预留配额，合计可以超过全局。内部同步刷新 AT、查套餐与后处理归属巡检、提链或注册父任务，复用父任务许可；独立子任务按实际动作重新排队。
       </p>
+      <div v-if="preview.error" class="config-tool-notice config-action-error" role="alert">
+        <span>{{ preview.error }}</span>
+        <button type="button" class="btn" :disabled="preview.loading" @click="actions.loadConcurrencyPreview()">
+          重试迁移预览
+        </button>
+      </div>
       <div v-if="preview.snapshot?.migration_required || state.snapshot?.migration_required" class="config-migration-preview">
         <p>新策略需要完整保存。历史账号池上限：{{ display(preview.snapshot?.legacy_account_workers, '未记录') }}</p>
         <p v-for="(note, index) in Array.isArray(preview.snapshot?.notes) ? preview.snapshot.notes : []" :key="index">
@@ -304,15 +310,6 @@ const waitReason = (value: unknown) => {
         <div class="config-tool-controls">
           <button type="button" class="btn" :disabled="!preview.snapshot" @click="actions.applyConcurrencyPreview()">
             填入迁移建议
-          </button>
-          <button
-            v-if="preview.error"
-            type="button"
-            class="btn"
-            :disabled="preview.loading"
-            @click="actions.loadConcurrencyPreview()"
-          >
-            重试迁移预览
           </button>
         </div>
       </div>
@@ -350,17 +347,6 @@ const waitReason = (value: unknown) => {
           远端账号并发属性在服务集成中维护。
         </p>
       </details>
-      <div v-if="preview.error" class="config-tool-notice config-action-error" role="alert">
-        <span>{{ preview.error }}</span>
-        <button
-          type="button"
-          class="btn"
-          :disabled="preview.loading"
-          @click="actions.loadConcurrencyPreview()"
-        >
-          重试迁移预览
-        </button>
-      </div>
     </template>
   </div>
 </template>

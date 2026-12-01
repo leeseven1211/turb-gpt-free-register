@@ -2547,7 +2547,7 @@ var Li = {
 				type: "button",
 				class: "ui-link",
 				onClick: t[6] ||= (e) => j(m).refresh()
-			}, "重试")], 64)) : p("", !0), W.value.length ? (n(), N("div", Ji, [S("details", null, [S("summary", null, "查看跳过原因（" + b(W.value.length) + "）", 1), S("ul", null, [(n(!0), N(g, null, o(W.value, (e) => (n(), N("li", { key: e.id }, "#" + b(e.id) + "：" + b(e.message), 1))), 128))])]), S("button", {
+			}, "重试")], 64)) : p("", !0), W.value.length ? (n(), N("div", Ji, [S("details", null, [t[13] ||= S("summary", null, "查看跳过原因", -1), S("ul", null, [(n(!0), N(g, null, o(W.value, (e) => (n(), N("li", { key: e.id }, "#" + b(e.id) + "：" + b(e.message), 1))), 128))])]), S("button", {
 				type: "button",
 				class: "ui-link tc-feedback-dismiss",
 				"aria-label": "关闭跳过原因",

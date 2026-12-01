@@ -148,7 +148,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     timers.set(name, setTimeout(() => {timers.delete(name); void (name === 'sentinel' ? refreshSentinel({silent: true}) : refreshConcurrency({silent: true}));}, name === 'sentinel' ? 1500 : 3000));
   }
   interface RunOptions {
-    posting?: boolean; label?: string; silent?: boolean; error?: (error: unknown) => string;
+    posting?: boolean; label?: string; silent?: boolean; inlineError?: boolean; error?: (error: unknown) => string;
     apply: (response: Record<string, unknown>, receipt: ConfigActionReceipt | null) => ToastTone | void;
   }
   function run(name: ConfigActionName, path: string, options: RequestInit, behavior: RunOptions): Promise<void> {
@@ -178,14 +178,15 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
         states[name].receipt = receipt;
         const tone = behavior.apply(response, receipt);
         if (!behavior.silent && current()) {
-          if (states[name].error) emitToast(states[name].error, 'error');
-          else if (states[name].text) emitToast(states[name].text, tone || 'success');
+          if (states[name].error) {
+            if (!behavior.inlineError) emitToast(states[name].error, 'error');
+          } else if (states[name].text) emitToast(states[name].text, tone || 'success');
         }
       } catch (error) {
         if (!current()) return;
         states[name].error = behavior.error?.(error) || '请求未完成，请稍后重试。';
         states[name].text = states[name].error;
-        if (!behavior.silent) emitToast(states[name].error, 'error');
+        if (!behavior.silent && !behavior.inlineError) emitToast(states[name].error, 'error');
       } finally {
         if (tracksSubmission) submissions.delete(name);
         if (inflight.get(name)?.generation === generation) inflight.delete(name);
@@ -373,7 +374,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       : 'C2A 巡检暂时无法入队，请稍后重试。'});
   }
   function loadConcurrencyPreview(options: {silent?: boolean} = {}) {
-    return run('concurrencyPreview', '/api/config/concurrency-preview', {method: 'GET'}, {silent: Boolean(options.silent), apply: response => {
+    return run('concurrencyPreview', '/api/config/concurrency-preview', {method: 'GET'}, {silent: Boolean(options.silent), inlineError: true, apply: response => {
       states.concurrencyPreview.snapshot = response;
       if (!options.silent) states.concurrencyPreview.text = '迁移预览已刷新';
       return 'success';

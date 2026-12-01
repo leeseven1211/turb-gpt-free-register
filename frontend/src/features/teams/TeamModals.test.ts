@@ -238,7 +238,9 @@ describe('Team 模态框交互契约测试', () => {
     await wrapper.find('textarea').setValue('free-01@example.test\nghost@example.test');
     await wrapper.findAll('button').find(b => b.text().includes('解析并勾选'))!.trigger('click');
     await flushPromises();
-    expect(wrapper.text()).toContain('ghost@example.test');
+    expect(wrapper.emitted('notify')).toEqual([['已解析并勾选 1 个可选账号']]);
+    expect(wrapper.text()).not.toContain('自动勾选可选');
+    expect(wrapper.text()).toContain('未找到项：ghost@example.test');
     expect(wrapper.text()).toContain('已选 1 个候选账号');
     await wrapper.findAll('button').find(b => b.text().includes('下一步：本地预览与席位核对'))!.trigger('click');
     expect(wrapper.emitted('confirmCandidates')?.[0]).toEqual([{
@@ -576,7 +578,9 @@ describe('Team 模态框交互契约测试', () => {
       await flushPromises();
       await wrapper.findAll('button').find(b => b.text().includes('确认发起加入'))!.trigger('click');
       await flushPromises();
-      expect(wrapper.text()).toContain('请求已持久受理，逐项结果见下方');
+      expect(wrapper.emitted('notify')).toEqual([[expect.stringContaining('请求已持久受理')]]);
+      expect(wrapper.text()).not.toContain('请求已持久受理');
+      expect(wrapper.text()).toContain('#9501');
       expect(wrapper.text()).toContain(expectedStatus);
       const failedStat = wrapper.findAll('.tm-preview-stat').find(item => item.find('span').text() === '受理失败');
       expect(failedStat?.find('strong').text()).toBe('1');

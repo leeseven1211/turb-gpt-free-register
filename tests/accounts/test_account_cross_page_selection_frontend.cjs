@@ -169,7 +169,7 @@ test('CPA 下载和 Codex 重跑确认使用跨页总数，不以当前页状态
   assert.equal(view.calls.requests.length, 0);
 });
 
-test('重新导入 C2A：冻结跨页账号，只短暂提示数量和未入队原因且留在账号页', async t => {
+test('重新导入 C2A：冻结跨页账号，短暂提示未入队原因并打开任务列表', async t => {
   const queued = [{accepted: true, task_id: 71, run_id: 72, status: 'queued'}];
   const skipped = [{id: 8, email: 'first-8@example.test', error_code: 'c2a_manual_queue_busy', reason: '该账号已有 C2A 重新导入任务', task_id: 88, run_id: 89}];
   const failed = [{id: 9, email: 'second-9@example.test', error_code: 'c2a_account_deactivated', error: '关联账号已确认停用，未向 C2A 更新 AT'}];
@@ -191,7 +191,8 @@ test('重新导入 C2A：冻结跨页账号，只短暂提示数量和未入队�
   assert.deepEqual(JSON.parse(view.calls.requests[0].options.body), {account_ids: [7, 8, 9, 10]});
   assert.equal(view.calls.confirmations.length, 0);
   assert.deepEqual(view.calls.tabs, []);
-  assert.deepEqual(view.calls.taskCenters, []);
+  assert.deepEqual(view.calls.taskCenters, [{filters: {type: 'c2a_session_reimport', target: ''}}]);
+  assert.equal(view.calls.toasts.length, 1);
   assert.match(view.calls.toasts.join(''), /C2A 重新导入已入队 1 个.*未入队 2 个.*任务中心/);
   assert.match(view.calls.toasts.join(''), /该账号已有 C2A 重新导入任务/);
   assert.match(view.calls.toasts.join(''), /关联账号已确认停用/);
@@ -258,13 +259,15 @@ test('重新导入 C2A：更多菜单已关闭时回到可见摘要，工具栏�
 });
 
 
-test('上传 Sub2API：保留确认与跨页选择，入队后不显示回执或跳转', async () => {
+test('上传 Sub2API：保留确认与跨页选择，入队后仅弹出一条通知并打开任务列表', async () => {
   const view=await setup({request:async()=>({accepted:true,queued_count:2,skipped_count:1,failed_count:1,
     queued:[{accepted:true,task_id:71,run_id:72}],skipped:[{reason:'尚未完成 Codex OAuth'}],failed:[{error:'Codex 凭证不存在'}]})});
   await view.selectTwoPages();await view.click('btnUploadSelectedCodexSub2V2');
   assert.equal(view.calls.confirmations.length,1);assert.match(view.calls.confirmations[0],/4 个账号/);
   assert.deepEqual(JSON.parse(view.calls.requests[0].options.body).account_ids,[7,8,9,10]);
-  assert.deepEqual(view.calls.tabs,[]);assert.deepEqual(view.calls.taskCenters,[]);
+  assert.deepEqual(view.calls.tabs,[]);
+  assert.deepEqual(view.calls.taskCenters, [{filters: {type: 'sub2api_manual_upload', target: ''}}]);
+  assert.equal(view.calls.toasts.length, 1);
   assert.match(view.calls.toasts.join(''),/手动上传已入队 2 个.*未入队 2 个.*任务中心/);
   assert.match(view.calls.toasts.join(''),/尚未完成 Codex OAuth.*Codex 凭证不存在/);assert.doesNotMatch(view.calls.toasts.join(''),/任务回执|已上传/);
 });
@@ -286,7 +289,7 @@ test('C2A 与 Sub2API 提交请求失败时保留原因和可重试入口', asyn
     const ui=button==='btnReimportSelectedC2aV2'?c2aFixture(view,t):null;
     await view.selectTwoPages();await view.click(button);
     if(ui){await ui.flush();await ui.click('btnConfirmC2aReimportV2');assert.equal(ui.get('c2aReimportConfirmModal').open,true);
-      assert.match(ui.get('c2aReimportConfirmStatusV2').textContent,/模拟网络请求失败/);assert.equal(ui.get('btnConfirmC2aReimportV2').disabled,false);}
+      assert.equal(ui.get('c2aReimportConfirmStatusV2').hidden,true);assert.equal(ui.get('btnConfirmC2aReimportV2').disabled,false);}
     assert.match(view.calls.toasts.join(''),/失败.*模拟网络请求失败/);assert.equal(view.element(button).disabled,false);
     assert.deepEqual(view.calls.tabs,[]);assert.deepEqual(view.calls.taskCenters,[]);ui?.close();
   }

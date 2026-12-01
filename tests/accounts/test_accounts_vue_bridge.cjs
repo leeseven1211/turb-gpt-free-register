@@ -118,6 +118,7 @@ test('模块失败有明确重试，重试仍使用最后归档范围且不会�
   const h = setup(async () => { if (!attempts++) throw new Error('连接中断'); });
   await h.bridge.setVisible(true);
   assert.equal(h.bridge.isReady(), false); assert.match(h.root.children[0].textContent, /连接中断/);
+  assert.deepEqual(h.calls.toast, []);
   assert.equal(h.root.children[1].textContent, '重新加载');
   h.bridge.setArchived(true); h.root.children[1].click(); await tick();
   assert.equal(h.calls.imports.length, 2); assert.equal(h.calls.mounts, 1);

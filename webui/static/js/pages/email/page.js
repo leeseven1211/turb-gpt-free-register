@@ -1,6 +1,7 @@
 // Vue owns email data, selection, drafts and original import receipts; the shell owns navigation.
 window.EmailPage = (() => {
   let instance = null, loading = null, visible = false, deliveredVisible = false, view = 'overview', navigationEpoch = 0;
+  let inlineLoadError = null;
   const isVisible = () => visible && !document.getElementById('tab-outlook')?.classList.contains('hidden');
   function sync() {
     if (!instance) return;
@@ -8,7 +9,9 @@ window.EmailPage = (() => {
     const next = isVisible();
     if (next !== deliveredVisible) {deliveredVisible = next;instance.setVisible(next);}
   }
-  function report(error) {if (isVisible()) showToast(`邮箱资源加载失败：${error.message || error}`);}
+  function report(error) {
+    if (isVisible() && error !== inlineLoadError) showToast(`邮箱资源加载失败：${error.message || error}`);
+  }
   async function inventoryChanged() {
     for (const prefix of ['/api/email-sources','/api/capabilities','/api/summary','/api/dashboard','/api/outlook']) invalidateApiCache(prefix);
     const results = await Promise.allSettled([loadCapabilities(),loadRegistrationEmailSources(),loadSummary()]);
@@ -18,6 +21,7 @@ window.EmailPage = (() => {
   async function ensure() {
     if (instance) return instance;
     if (!loading) {
+      inlineLoadError = null;
       const root = document.getElementById('email-page-root');
       loading = (async () => {
         if (!root) throw new Error('找不到邮箱资源挂载位置');
@@ -34,6 +38,7 @@ window.EmailPage = (() => {
         if (root) {
           root.replaceChildren();const message = document.createElement('p');message.setAttribute('role','alert');message.textContent = `邮箱资源加载失败：${error.message || error}`;
           const retry = document.createElement('button');retry.type = 'button';retry.textContent = '重新加载';retry.addEventListener('click',() => void setVisible(visible));root.append(message,retry);
+          inlineLoadError = error;
         }
         throw error;
       });

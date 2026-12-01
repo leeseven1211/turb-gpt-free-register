@@ -115,7 +115,6 @@ export function useDashboard(api:DashboardApi,deps:DashboardDeps={}){
       }catch(e:any){
         if(isCurrent()&&!String(e?.name||'').includes('Abort')){
           error.value=e?.message||'总览加载失败';
-          deps.notify?.(`总览加载失败：${error.value}`);
         }
       }finally{
         if(current===epoch){corePending=false;loading.value=false;}

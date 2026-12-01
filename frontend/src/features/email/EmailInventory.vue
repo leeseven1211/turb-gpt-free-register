@@ -12,7 +12,6 @@ import TableState from '../../components/TableState.vue';
 import ListToolbar from '../../components/ListToolbar.vue';
 import {PopoverContent,PopoverPortal,PopoverRoot,PopoverTrigger} from 'reka-ui';
 import {credentials,keyOf,reasonSummary,sourceLabels,statusLabels,usageLabels} from './presentation';
-import EmailReceipt from './EmailReceipt.vue';
 import type {useEmailInventory} from './useEmailInventory';
 import type {EmailRow} from './contracts';
 const props=defineProps<{owner:ReturnType<typeof useEmailInventory>;active:boolean;butlerLabel:string}>();
@@ -60,6 +59,7 @@ function activityDetail(row:EmailRow){return`${row.used_at?'最近使用':row.la
  <section class="ui-list em-list em-inventory" aria-label="邮箱池" :aria-busy="state.loading">
   <ListToolbar class="em-toolbar" :filtered="chips.length>0">
    <span v-if="state.selected.size" class="ui-list-count">已选 {{ state.selected.size }} 个邮箱</span>
+   <span v-if="state.pendingCommandId" class="ui-list-count" role="status">正在执行批量命令（命令 {{ state.pendingCommandId }}）</span>
    <div v-if="state.selected.size" class="em-bulk-actions" role="group" aria-label="选中邮箱批量操作"><button class="ui-button" :disabled="state.busy" @click="owner.bulkStatus('available')">标记未使用</button><button class="ui-button" :disabled="state.busy" @click="owner.bulkStatus('disabled')">停用选中</button><button class="ui-button" :disabled="state.busy" @click="owner.bulkStatus('failed')">标失败</button><button class="ui-button ui-button--danger" :disabled="state.busy" @click="owner.bulkDelete()">删除选中</button></div>
    <ListFilterSummary :items="chips" @remove="removeFilter"/>
    <template #actions>
@@ -71,7 +71,6 @@ function activityDetail(row:EmailRow){return`${row.used_at?'最近使用':row.la
     <button class="ui-button" :disabled="state.loading" @click="owner.refresh()">刷新</button>
    </template>
   </ListToolbar>
-  <EmailReceipt :receipt="state.receipt"/>
   <div v-if="state.error" class="ui-list-feedback is-error" role="alert">{{ state.error }} <button class="ui-link" @click="owner.refresh()">重试</button></div>
   <div v-if="state.summaryError" class="ui-list-feedback is-error" role="alert">{{ state.summaryError }} <button class="ui-link" @click="owner.refreshDerivationSummary()">重试</button></div>
   <div ref="tableViewport" class="ui-table-scroll em-table-wrap" role="region" tabindex="0" aria-label="邮箱列表，可滚动" @scroll="openAction=null"><table class="ui-table ui-table--sticky-end em-table" :style="{'--ui-table-width':`${widths.total.value}px`}">

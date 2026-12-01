@@ -189,7 +189,7 @@ defineExpose({open, refresh, closeDetail, setVisible});
         </template>
         <div v-if="skipped.length" class="tc-skipped-feedback">
           <details>
-            <summary>查看跳过原因（{{ skipped.length }}）</summary>
+            <summary>查看跳过原因</summary>
             <ul><li v-for="item in skipped" :key="item.id">#{{ item.id }}：{{ item.message }}</li></ul>
           </details>
           <button type="button" class="ui-link tc-feedback-dismiss" aria-label="关闭跳过原因" @click="skipped = []">关闭</button>

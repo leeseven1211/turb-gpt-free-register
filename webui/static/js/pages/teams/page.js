@@ -4,6 +4,7 @@ window.TeamsPage = (() => {
   let instance = null;
   let loading = null;
   let visible = false;
+  let inlineLoadError = null;
   let generation = 0;
   let drainingJoin = null;
   let pendingJoin = null;
@@ -27,6 +28,7 @@ window.TeamsPage = (() => {
   }
 
   function report(error) {
+    if (isVisible() && error === inlineLoadError) return;
     showToast(`Team 管理加载失败：${error?.message || error}`);
   }
 
@@ -41,6 +43,7 @@ window.TeamsPage = (() => {
     retry.textContent = '重新加载';
     retry.addEventListener('click', () => void activate());
     root.append(message, retry);
+    inlineLoadError = error;
   }
 
   async function drainPendingJoin(api) {
@@ -67,6 +70,7 @@ window.TeamsPage = (() => {
       return instance;
     }
     if (!loading) {
+      inlineLoadError = null;
       const root = document.getElementById('teams-page-root');
       loading = (async () => {
         if (!root) throw new Error('找不到 Team 管理挂载位置');

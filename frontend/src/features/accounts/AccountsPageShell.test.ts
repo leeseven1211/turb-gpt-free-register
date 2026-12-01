@@ -54,6 +54,23 @@ it('toolbar keeps in-flight downloads disabled across list refresh and applies c
   expect(wrapper.find('#btnRestoreSelectedAccountsV2').exists()).toBe(false);
 });
 afterEach(()=>{wrapper?.unmount();document.body.replaceChildren();vi.restoreAllMocks();vi.unstubAllGlobals();});
+it('账号全部导入成功时向页面通知保留成功类型',async()=>{
+  const {api}=readApi(),notify=vi.fn();
+  api.importAccounts=vi.fn(async()=>({ok:true as const,imported_count:1,duplicate_count:0,invalid_count:0,rows:[]}));
+  vi.spyOn(window,'scrollTo').mockImplementation(()=>{});
+  wrapper=mount(AccountsPageShell,{attachTo:document.body,props:{adapter:realAdapter(),api,presentation,
+    callbacks:{invoke:vi.fn(),openDetail:vi.fn(),notify},detailApi:{roxyProfile:vi.fn()},
+    detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},syncModalScrollLock:vi.fn(),initialCapabilities:{},
+    c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),inspectionDependencies:inspectionDependencies(),
+    actions:{isSupported:()=>false,isPending:()=>false,invoke:vi.fn(),setVisible:vi.fn(),dispose:vi.fn()}}});
+  (wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>).setVisible(true);
+  await flushPromises();
+  await wrapper.get('#btnOpenAccountImport').trigger('click');
+  await wrapper.get('textarea[aria-label="账号内容"]').setValue('a@example.test----pw----key');
+  await wrapper.get('#btnSubmitAccountImport').trigger('click');
+  await flushPromises();
+  expect(notify).toHaveBeenCalledExactlyOnceWith('账号导入完成：新增 1 个，跳过 0 个，无效 0 行',{tone:'success'});
+});
 it('list and legacy facade share one Vue drawer while page changes preserve its frozen identity',async()=>{
   const {api}=readApi();
   const roxyProfile=vi.fn(async()=>({ok:true as const,profile_id:'p1',window_name:'窗口'}));

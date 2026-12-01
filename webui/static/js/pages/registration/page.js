@@ -21,7 +21,7 @@ window.RegistrationPage = (() => {
     },
     renderEmailSupply:value=>bridge.read('renderEmailSupply',value),
     applySummary:value=>bridge.read('applySummary',value),
-    openLog:(id,stepId)=>bridge.invoke('openLog',[id,stepId],{hidden:true}).catch(error=>showToast(error.message)),
+    openLog:(id,stepId)=>bridge.invoke('openLog',[id,stepId],{hidden:true}).catch(error=>bridge.report(error,showToast)),
     closeDetail:bridge.closeDialogs,
     create:payload=>bridge.invoke('create',[payload]),
     action:(path,payload)=>bridge.invoke('action',[path,payload]),

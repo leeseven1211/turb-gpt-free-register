@@ -55,18 +55,39 @@ it('quota component preserves zero balance, notifies via toast, and adds no inli
   expect(wrapper.find('[role="status"]').exists()).toBe(false);
   expect(notify).toHaveBeenCalledWith(expect.stringContaining('可用 0 积分'), {tone: 'success'});
 });
-it('concurrency tool retains preview error with retry button without transient action status bar', async () => {
+it('并发迁移预览失败时只在页内显示原因和重试，恢复时发送成功通知', async () => {
   const {owner} = fixture();
+  const notify = vi.fn();
+  let previewFails = true;
   const request = vi.fn(async (path: string) => {
-    if (path.includes('preview')) throw new Error('preview unavailable');
-    return {ok: true, global: {occupied: 1, limit: 4}, types: []};
+    if (path.includes('preview')) {
+      if (previewFails) throw new Error('预览不可用');
+      return {ok: true, migration_required: true, notes: ['检查各类型上限']};
+    }
+    return {ok: true, migration_required: true, global: {occupied: 1, limit: 4}, types: []};
   });
-  const action = createConfigActions(owner, {request}); actions.push(action);
+  const action = createConfigActions(owner, {request, notify}); actions.push(action);
   const wrapper = mount(ConfigActionTools, {props: {owner, actions: action, tool: 'concurrency', active: true}}); wrappers.push(wrapper);
   await flushPromises();
-  expect(wrapper.find('.config-action-status').exists()).toBe(false);
-  expect(wrapper.get('[role="alert"]').text()).toContain('迁移预览暂不可用');
-  expect(wrapper.get('[role="alert"] button').text()).toContain('重试迁移预览');
+  const retries = () => wrapper.findAll('button').filter(button => button.text() === '重试迁移预览');
+  const failure = '迁移预览暂不可用，请刷新重试。';
+  expect(notify).not.toHaveBeenCalled();
+  expect(wrapper.findAll('[role="alert"]')).toHaveLength(1);
+  expect(wrapper.get('[role="alert"]').text()).toContain(failure);
+  expect(retries()).toHaveLength(1);
+
+  await retries()[0]!.trigger('click'); await flushPromises();
+  expect(notify).not.toHaveBeenCalled();
+  expect(wrapper.findAll('[role="alert"]')).toHaveLength(1);
+  expect(wrapper.get('[role="alert"]').text()).toContain(failure);
+  expect(retries()).toHaveLength(1);
+
+  previewFails = false;
+  await retries()[0]!.trigger('click'); await flushPromises();
+  expect(notify).toHaveBeenCalledExactlyOnceWith('迁移预览已刷新', {tone: 'success'});
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  expect(retries()).toHaveLength(0);
+  expect(wrapper.text()).toContain('检查各类型上限');
 });
 it('Sentinel mount starts observation and deactivation stops subsequent polling', async () => {
   vi.useFakeTimers(); const {owner} = fixture(); const request = vi.fn(async () => ({ok: true, running: true})); const action = createConfigActions(owner, {request}); actions.push(action);

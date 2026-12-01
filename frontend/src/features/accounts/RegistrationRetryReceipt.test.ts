@@ -13,24 +13,24 @@ beforeEach(()=>{document.body.innerHTML='<div id="accountRegistrationReceiptHost
 afterEach(()=>{wrappers.splice(0).forEach(wrapper=>wrapper.unmount());document.body.replaceChildren();});
 
 describe('注册重跑回执',()=>{
-  it('初始隐藏，空回执仍显示原零计数摘要且无按钮或详情',async()=>{
+  it('空回执没有可查看的任务或跳过原因时不占据页面',async()=>{
     const {wrapper,body}=setup(),open=vi.fn();
     expect(body.get<HTMLElement>('#accountRegistrationRetryResultV2').element.hidden).toBe(true);
     wrapper.vm.showResult(receipt(),context(),open);await flushPromises();
     const panel=body.get<HTMLElement>('#accountRegistrationRetryResultV2');
-    expect(panel.element.hidden).toBe(false);expect(panel.classes()).toEqual(['column-filter-summary','account-search-summary']);
-    expect(panel.attributes()).toMatchObject({role:'status','aria-live':'polite'});
-    expect(panel.text()).toBe('注册重跑：已创建 0 个，进行中 0 个，跳过 0 个');
+    expect(panel.element.hidden).toBe(true);
+    expect(panel.text()).toBe('');
     expect(panel.find('button').exists()).toBe(false);expect(panel.find('details').exists()).toBe(false);expect(open).not.toHaveBeenCalled();
   });
 
-  it('原顺序显示started/reused/skipped并保留显式零计数，缺失计数用数组长度',async()=>{
+  it('回执按顺序显示已创建、进行中和跳过的明细，页内不重复通知的数量摘要',async()=>{
     const {wrapper,body}=setup();
     wrapper.vm.showResult({started:[{account_id:7,task_id:71}],started_count:0,reused:[{account_id:8,task_id:81}],skipped:[{account_id:9,reason:'正在执行'}]},context(),vi.fn());await flushPromises();
     const panel=body.get('#accountRegistrationRetryResultV2');
-    expect(panel.get('.column-filter-summary-label').text()).toBe('注册重跑：已创建 0 个，进行中 1 个，跳过 1 个');
+    expect(panel.text()).not.toMatch(/已创建 \d+ 个/);
+    expect(panel.isVisible()).toBe(true);
     expect(panel.findAll('li').map(row=>row.text())).toEqual(['账号 #7 · 已创建 查看任务 #71','账号 #8 · 进行中 查看任务 #81','账号 #9 · 正在执行']);
-    expect(panel.get('summary').text()).toBe('查看任务及跳过原因');expect(panel.get('details').attributes('open')).toBeUndefined();
+    expect(panel.get('summary').text()).toBe('查看注册重跑任务及跳过原因');expect(panel.get('details').attributes('open')).toBeUndefined();
   });
 
   it('逐项和集合按钮把原回执传 owner，优先显示统一任务和运行标识',async()=>{
@@ -44,7 +44,7 @@ describe('注册重跑回执',()=>{
     expect(buttons[2]!.text()).toBe('查看任务 #19');expect(buttons[2]!.attributes('data-registration-retry-task-id')).toBeUndefined();expect(buttons[2]!.attributes('data-registration-retry-run-id')).toBeUndefined();
     for(let index=0;index<buttons.length;index++){await buttons[index]!.trigger('click');expect(open).toHaveBeenLastCalledWith([[...started,...reused][index]]);}
     await body.get('[data-registration-retry-tasks]').trigger('click');expect(open).toHaveBeenLastCalledWith([...started,...reused]);
-    expect(body.get('summary').text()).toBe('查看任务');
+    expect(body.get('summary').text()).toBe('查看注册重跑任务');
   });
 
   it('统一任务和运行标识超过安全整数时仍完整显示和传递',async()=>{
@@ -82,7 +82,7 @@ describe('注册重跑回执',()=>{
   it('全跳过无任务按钮，不把跳过记录伪造为可跳转任务',async()=>{
     const {wrapper,body}=setup(),open=vi.fn();
     wrapper.vm.showResult(receipt({skipped:[{account_id:7,task_id:999,reason:'已经完成'}],skipped_count:1}),context(),open);await flushPromises();
-    expect(body.find('button').exists()).toBe(false);expect(body.get('summary').text()).toBe('查看任务及跳过原因');expect(open).not.toHaveBeenCalled();
+    expect(body.find('button').exists()).toBe(false);expect(body.get('summary').text()).toBe('查看注册重跑任务及跳过原因');expect(open).not.toHaveBeenCalled();
   });
 
   it('导航失败保留回执并反馈，卸载后不会继续触发导航',async()=>{

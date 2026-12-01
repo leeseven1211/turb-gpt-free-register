@@ -3,6 +3,7 @@ window.AccountsPage = (() => {
   let instance = null;
   let loading = null;
   let visible = false;
+  let inlineLoadError = null;
   let archived = false;
   let accountView = 'active';
   let pendingTargetTeam = null;
@@ -18,7 +19,10 @@ window.AccountsPage = (() => {
     'setAccountsEmailInvalid:1':'btnMarkSelectedEmailInvalidV2','setAccountsEmailInvalid:0':'btnClearSelectedEmailInvalidV2'};
   const actionButton = (action, trigger) => trigger || (actionButtons[action] ? document.getElementById(actionButtons[action]) : null);
 
-  const report = error => showToast(`账号列表加载失败：${error.message || error}`);
+  function report(error, title = '账号列表加载失败') {
+    if (visible && error === inlineLoadError) return;
+    showToast(`${title}：${error.message || error}`);
+  }
   function owner() {
     if (!instance) throw new Error('账号列表正在加载，请稍后重试');
     return instance;
@@ -26,6 +30,7 @@ window.AccountsPage = (() => {
   async function ensure() {
     if (instance) return instance;
     if (loading) return loading;
+    inlineLoadError = null;
     const root = document.getElementById('accounts-list-root');
     loading = (async () => {
       if (!root) throw new Error('找不到账号列表挂载位置');
@@ -139,6 +144,7 @@ window.AccountsPage = (() => {
         retry.className = 'jobs-tb-btn'; retry.textContent = '重新加载';
         retry.addEventListener('click', () => window.AccountsPage.setVisible(visible));
         root.append(message, retry);
+        inlineLoadError = error;
       }
       throw error;
     });
@@ -198,7 +204,7 @@ window.AccountsPage = (() => {
       }
       return pageApi.openDetail(id, trigger);
     } catch (error) {
-      if (ticket === detailNavigationGeneration && !document.hidden) showToast(`账号详情打开失败：${error.message || error}`);
+      if (ticket === detailNavigationGeneration && !document.hidden) report(error, '账号详情打开失败');
     }
   }
   document.addEventListener?.('visibilitychange', () => {

@@ -1,4 +1,4 @@
-import type {EmailIdentity,EmailRow,HistoryRow,Receipt} from './contracts';
+import type {EmailIdentity,EmailRow,HistoryRow} from './contracts';
 export const sourceLabels:Record<string,string>={all:'全部邮箱池',outlook:'Outlook',generic_api:'通用 API',cloudflare_domain:'域名邮箱',icloud_hide:'iCloud 隐藏邮箱',email_butler:'Butler 本地邮箱'};
 export const statusLabels:Record<string,string>={available:'可用',used:'已用',pending_sync:'导入处理中',tombstone:'本地已删除',replaced:'换绑后邮箱',failed:'失败',disabled:'已停用'};
 export const usageLabels:Record<string,string>={available:'待领取',pending_sync:'导入处理中',tombstone:'本地已删除',used_unbound:'已领取未确认',bound:'已绑定账号',replaced:'已换绑旧邮箱',account_deleted:'历史账号已删除',registered_unbound:'历史注册无本地账号',failed:'失败',disabled:'已停用'};
@@ -7,7 +7,6 @@ export const identity=(row:EmailIdentity):EmailIdentity=>({source:row.source,ema
 export const keyOf=(row:EmailIdentity)=>`${row.source}|${row.email}`;
 export const message=(cause:unknown)=>cause instanceof Error?cause.message:String(cause);
 export function short(value:string,limit=10){const chars=Array.from(value);return chars.length>limit?chars.slice(0,limit-1).join('')+'…':value;}
-export function receipt(label:string,detail:string,tone:Receipt['tone']='neutral'):Receipt{return{label:short(label),detail,tone};}
 export function credentials(row:EmailRow):{text:string;detail:string}{
  const meta=row.resource_meta||{};
  if(row.source==='outlook'){const fields=[['password','密码'],['client_id','Client ID'],['refresh_token','Refresh Token']] as const;return{text:`${fields.filter(([key])=>meta[key]).length}/3 已配置`,detail:fields.map(([key,label])=>`${label}：${meta[key]?'已配置':'缺少'}`).join('；')};}

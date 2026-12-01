@@ -148,7 +148,12 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
  async function creationFailure(failure:unknown,currentEpoch:number){
   if(aborted(failure)||disposed||currentEpoch!==epoch)return;pendingCreation=null;creating.value=false;
   const detail=failure as BulkApiError;
-  if(detail.code==='selection_consumed'&&detail.details?.existing_batch_id){existingBatchId.value=String(detail.details.existing_batch_id);errorField.value='';error.value=formatFailure(failure,'创建失败：');deps.callbacks.notify(`该范围已用于批次 #${existingBatchId.value}`);return;}
+  if(detail.code==='selection_consumed'&&detail.details?.existing_batch_id){
+   clearError();
+   existingBatchId.value=String(detail.details.existing_batch_id);
+   deps.callbacks.notify(`${formatFailure(failure,'创建失败：')}，批次 #${existingBatchId.value}`);
+   return;
+  }
   if(['config_revision_changed','selection_settings_mismatch'].includes(detail.code)){selection.value=null;saveSelection();error.value='';errorField.value='';try{await loadCatalog(true);}catch(reloadFailure){report(reloadFailure,'配置读取失败：');}if(!disposed&&currentEpoch===epoch)deps.callbacks.notify('配置已更新，请重新创建批次。');return;}
   if(detail.code==='selection_expired'){selection.value=null;saveSelection();}
   report(failure,'创建失败：');

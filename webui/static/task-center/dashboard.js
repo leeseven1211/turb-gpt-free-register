@@ -75,7 +75,7 @@ function O(e, t = {}) {
 				if (!l()) return;
 				r.value = n, b.value = !0, _.value = "", v.value = Date.now(), t.onReady?.();
 			} catch (e) {
-				l() && !String(e?.name || "").includes("Abort") && (_.value = e?.message || "总览加载失败", t.notify?.(`总览加载失败：${_.value}`));
+				l() && !String(e?.name || "").includes("Abort") && (_.value = e?.message || "总览加载失败");
 			} finally {
 				s === A && (O = !1, h.value = !1);
 			}

@@ -23,7 +23,7 @@ describe('账号手动导入状态',()=>{
     await owner.submit();
     expect(importAccounts).toHaveBeenCalledWith('new@example.test----secret----totp----https://mail.test/code\nold@example.test----pw----key');
     expect(refresh).toHaveBeenCalledOnce();
-    expect(notify).toHaveBeenCalledWith('账号导入完成：新增 1 个，跳过 1 个，无效 1 行');
+    expect(notify).toHaveBeenCalledExactlyOnceWith('账号导入完成：新增 1 个，跳过 1 个，无效 1 行',{tone:'warning'});
     expect(owner.state.text).toBe('');
     expect(owner.state.result?.rows).toEqual([
       {line:1,status:'imported',reason:''},
@@ -71,7 +71,8 @@ describe('账号手动导入状态',()=>{
       rows:{line:number;status:'imported'|'duplicate'|'invalid';reason:string}[];
     }>();
     const refresh=vi.fn(async()=>{throw new Error('列表读取失败');});
-    const owner=useAccountManualImport({importAccounts:vi.fn(()=>pending.promise)},{refresh,notify:vi.fn()});
+    const notify=vi.fn();
+    const owner=useAccountManualImport({importAccounts:vi.fn(()=>pending.promise)},{refresh,notify});
     owner.setActive(true);
     owner.open();
     owner.update('a@example.test----pw----key');
@@ -81,9 +82,8 @@ describe('账号手动导入状态',()=>{
     await submit;
     expect(owner.state.result?.imported_count).toBe(1);
     expect(owner.state.text).toBe('');
-    expect(owner.state.error).toContain('导入完成');
-    expect(owner.state.error).toContain('列表刷新失败');
-    expect(owner.state.error).not.toContain('账号导入失败');
+    expect(owner.state.error).toBe('');
+    expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/导入完成.*账号列表刷新失败：列表读取失败/),{tone:'warning'});
     owner.dispose();
   });
 
@@ -97,8 +97,8 @@ describe('账号手动导入状态',()=>{
     await owner.submit();
     expect(owner.state.result?.imported_count).toBe(1);
     expect(owner.state.text).toBe('');
-    expect(owner.state.error).toContain('账号列表刷新失败');
-    expect(notify).toHaveBeenCalledWith('账号导入完成：新增 1 个，跳过 0 个，无效 0 行；列表刷新失败');
+    expect(owner.state.error).toBe('');
+    expect(notify).toHaveBeenCalledExactlyOnceWith('账号导入完成：新增 1 个，跳过 0 个，无效 0 行；账号列表刷新失败',{tone:'warning'});
     owner.dispose();
   });
 });

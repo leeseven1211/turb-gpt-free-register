@@ -1,8 +1,10 @@
+import type {NotifyFn} from '../../shared/toast';
+
 export type EmailView='overview'|'list'|'derivations';
 export type LocalImportSource='outlook'|'generic_api'|'email_butler';
 export interface EmailMountDependencies {
  view?:EmailView;visible?:boolean;
- notify(message:string):void;confirm(message:string):boolean|Promise<boolean>;
+ notify:NotifyFn;confirm(message:string):boolean|Promise<boolean>;
  clipboard(text:string):Promise<void>;onNavigate(view:EmailView):void;onInventoryChanged():Promise<void>;
 }
 export interface EmailHandle {
@@ -24,7 +26,6 @@ export interface HistoryRow {id:number|string;source:string;email:string;parent_
 export interface HistoryQuery {page:number;size:number;source:string;parent_id:string;q:string;parent_q:string;state:string;related_q:string;created_from:string;created_to:string}
 export interface ParentHistory {source:string;parent_id:number|string;parent_email?:string;child_count?:number}
 export interface SourceCard {source:string;label?:string;kind?:string;enabled?:boolean|string;dependency?:boolean|string;history_available?:boolean|string;default_visible?:boolean|string;dependency_reason?:string;total?:number;available?:number;used?:number;failed?:number;disabled?:number}
-export interface Receipt {label:string;detail:string;tone:'neutral'|'success'|'warning'|'danger'}
 export interface LocalImportPayload {source:LocalImportSource;text:string;expires_at?:string}
 export interface LocalPreview {source?:string;total_lines?:number;valid?:number;invalid?:number;invalid_rows?:{line:number;reason:string}[];duplicate_in_input?:number;existing?:number;new?:number;extra_fields?:number}
 export interface LocalImportResult {inserted?:number;accepted_count?:number;pending_sync_count?:number;skipped?:number;parsed?:number;invalid?:number;invalid_rows?:{line:number;reason:string}[];extra_fields?:number}

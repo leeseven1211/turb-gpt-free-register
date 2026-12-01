@@ -1730,7 +1730,7 @@ function $t(e) {
 		if (Y(t) || b || n !== v) return;
 		E = null, l.value = !1;
 		let r = t;
-		if (r.code === "selection_consumed" && r.details?.existing_batch_id) m.value = String(r.details.existing_batch_id), f.value = "", d.value = q(t, "创建失败："), e.callbacks.notify(`该范围已用于批次 #${m.value}`);
+		if (r.code === "selection_consumed" && r.details?.existing_batch_id) K(), m.value = String(r.details.existing_batch_id), e.callbacks.notify(`${q(t, "创建失败：")}，批次 #${m.value}`);
 		else if (["config_revision_changed", "selection_settings_mismatch"].includes(r.code)) {
 			i.value = null, U(), d.value = "", f.value = "";
 			try {
@@ -2689,12 +2689,13 @@ var Dn = {
 				C("div", null, [n[42] ||= C("dt", null, "本批并发", -1), C("dd", Kr, x(F(u).max_concurrency), 1)])
 			]),
 			F(j) != null && F(j) >= 200 ? (i(), R("p", qr, "本批将处理 " + x(F(j)) + " 个账号。", 1)) : m("", !0),
-			F(v) ? (i(), R("p", Jr, [z(x(F(v)), 1), F(S) ? (i(), R("button", {
-				key: 0,
+			F(v) ? (i(), R("p", Jr, x(F(v)), 1)) : m("", !0),
+			F(S) ? (i(), R("button", {
+				key: 2,
 				type: "button",
 				class: "bulk-link",
 				onClick: n[15] ||= (t) => e.deps.callbacks.navigate("detail", { batch_id: F(S) })
-			}, "查看批次 #" + x(F(S)), 1)) : m("", !0)])) : m("", !0),
+			}, "查看批次 #" + x(F(S)), 1)) : m("", !0),
 			d(Nn, {
 				pending: F(A),
 				disabled: W.value,
@@ -2721,7 +2722,7 @@ var Dn = {
 			n[43] ||= C("p", { class: "bulk-side-foot" }, "提交时固定账号范围，暂停后可继续原批次", -1)
 		])])], 40, Fn));
 	}
-}), [["__scopeId", "data-v-1b943ce2"]]), $r = [
+}), [["__scopeId", "data-v-0233587d"]]), $r = [
 	"failed",
 	"partial_success",
 	"not_executed",
@@ -3903,7 +3904,7 @@ var ti = {
 						onClick: n[8] ||= (e) => ve("selected", e)
 					}, "重跑勾选" + x(F(j).size ? " (" + F(j).size + ")" : ""), 9, ro)
 				])]),
-				F(M) ? (i(), R("p", io, "重跑已受理，正在准备新轮次 #" + x(F(M)) + "。", 1)) : m("", !0),
+				F(M) ? (i(), R("p", io, "新轮次 #" + x(F(M)) + " 正在准备名单。", 1)) : m("", !0),
 				C("div", ao, [C("span", oo, "共 " + x(F($)(F(g)?.target_count)) + " 个账号 · 当前页 " + x(F(v)?.items.length || 0) + " 个", 1), d(te, {
 					items: fe.value,
 					onRemove: n[9] ||= (e) => F(f).setFilter("")
@@ -4055,7 +4056,7 @@ var ti = {
 			}, 8, ["open"])
 		], 8, Sa));
 	}
-}), [["__scopeId", "data-v-c4f76132"]]), go = [
+}), [["__scopeId", "data-v-a1c823bd"]]), go = [
 	"batch_id",
 	"round_id",
 	"result_state",

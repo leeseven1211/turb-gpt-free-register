@@ -96,6 +96,7 @@ for (const kind of ['email', 'proxy']) {
     h.reject(new Error('synthetic load failure')); await opening;
     assert.equal(h.root.children[0].getAttribute?.('role') || h.root.children[0].role, 'alert');
     assert.match(h.root.children[0].textContent, /synthetic load failure/);
+    assert.deepEqual(h.notices, []);
     assert.equal(h.root.children[1].textContent, '重新加载');
     let mounted = 0;
     h.context.loadResourceModule = async () => ({[kind === 'email' ? 'mountEmail' : 'mountProxyTraffic']:() => {mounted++; return h.api;}});
@@ -123,3 +124,31 @@ test('email: clipboard failure rejects so the owner cannot display a false succe
   h.context.copyText = async () => false;
   await assert.rejects(h.mounts[0].deps.clipboard('synthetic'), /复制失败/);
 });
+
+for (const [page, bridgeName, activate] of [
+  ['config', 'ConfigPage', 'load'],
+  ['teams', 'TeamsPage', 'activate'],
+  ['bulk', 'BulkTasks', 'activate'],
+]) {
+  test(`${page} 页面加载中断时保留错误和重试入口，仅在页内提示`, async t => {
+    const {JSDOM} = require('node:module').createRequire(path.join(rootDir, 'frontend/package.json'))('jsdom');
+    const dom = new JSDOM(`<section id="tab-${page}"><div id="${page}-page-root"></div></section>`, {pretendToBeVisual:true});
+    t.after(() => dom.window.close());
+    const notices = [], document = dom.window.document;
+    const context = {
+      document, AbortController, URLSearchParams, showToast:message => notices.push(message),
+      loadModule:async () => {throw new Error('模块加载中断');},
+      fetch:async () => ({ok:true, json:async () => ({items:[], total:0})}),
+    };
+    context.window = context;
+    const source = fs.readFileSync(path.join(rootDir, `webui/static/js/pages/${page}/page.js`), 'utf8');
+    vm.runInNewContext(source.replace('import(root.dataset.moduleUrl)', 'loadModule()'), context);
+    const bridge = context[bridgeName];
+    bridge.setVisible(true);
+    await bridge[activate]();
+    const root = document.getElementById(`${page}-page-root`);
+    assert.match(root.textContent, /模块加载中断/);
+    assert.ok(Array.from(root.querySelectorAll('button')).some(el => /重[新试]加载/.test(el.textContent)));
+    assert.deepEqual(notices, []);
+  });
+}

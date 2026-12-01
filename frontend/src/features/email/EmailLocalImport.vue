@@ -3,14 +3,13 @@ import {ref} from 'vue';
 import type {LocalImportSource} from './contracts';
 import {importFormats,type useLocalImport} from './useLocalImport';
 import {useNativeDialog} from './useNativeDialog';
-import EmailReceipt from './EmailReceipt.vue';
 const props=defineProps<{owner:ReturnType<typeof useLocalImport>;active:boolean}>(),state=props.owner.state;
 const dialog=ref<HTMLDialogElement>();useNativeDialog(dialog,()=>state.open,()=>props.active);
 </script>
 <template>
  <dialog ref="dialog" class="em-dialog" data-email-local-import aria-labelledby="emailLocalImportTitle" :aria-busy="state.busy||state.loading" @cancel.prevent="owner.close()" @click="($event.target===dialog)&&owner.close()">
   <div class="em-dialog-head"><div><h3 id="emailLocalImportTitle">导入邮箱资源</h3><p>手动补充本地库存；Outlook 和通用 API 保留原格式，Butler 类型每行粘贴一个完整 iCloud HME 地址。</p></div><button class="em-button" aria-label="关闭邮箱导入" @click="owner.close()">关闭</button></div>
-  <div class="em-dialog-body"><EmailReceipt :receipt="state.receipt"/><p v-if="state.error" class="em-error" role="alert">{{ state.error }}</p>
+  <div class="em-dialog-body"><p v-if="state.error" class="em-error" role="alert">{{ state.error }}</p>
    <label class="em-field">导入类型<select aria-label="导入类型" :value="state.source" :disabled="state.busy" @change="owner.update({source:($event.target as HTMLSelectElement).value as LocalImportSource})"><option v-for="(format,source) in importFormats" :key="source" :value="source">{{ format.label }}</option></select></label>
    <p class="em-help">注册任务只领取本地可用库存；Butler 导入会交接原地址，不自动生成邮箱。</p>
    <label class="em-field">邮箱资源<textarea aria-label="邮箱资源" :value="state.text" :placeholder="importFormats[state.source].placeholder" :disabled="state.busy" @input="owner.update({text:($event.target as HTMLTextAreaElement).value})"/></label><p class="em-help">{{ importFormats[state.source].hint }}</p>

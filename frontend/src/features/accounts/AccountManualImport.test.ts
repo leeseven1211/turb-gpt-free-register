@@ -37,6 +37,7 @@ describe('账号导入弹窗',()=>{
     await wrapper!.get('textarea').setValue('secret@example.test----password----totp');
     await wrapper!.get('#btnSubmitAccountImport').trigger('click');
     await flushPromises();
+    expect(wrapper!.text()).not.toContain('1新增');
     expect(wrapper!.text()).toContain('第 2 行');
     expect(wrapper!.text()).toContain('邮箱取码链接缺失');
     expect(wrapper!.text()).not.toContain('secret@example.test');

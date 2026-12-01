@@ -8,7 +8,7 @@ window.ExtractWorkbenchPage = (() => {
       accountSources:{...LIST_FACET_LABELS.source,manual:'手动配置邮箱'},
       onReady:()=>markViewReady('extract-workbench')}),
   });
-  const explicit = (method,...args) => bridge.invoke(method,args,{hidden:true}).catch(error=>showToast(error.message));
+  const explicit = (method,...args) => bridge.invoke(method,args,{hidden:true}).catch(error=>bridge.report(error,showToast));
   return {
     setVisible:bridge.setVisible, destroy:bridge.destroy, closeDialogs:bridge.closeDialogs,
     closeDrawer:bridge.closeDialogs, load:options=>bridge.read('load',options),

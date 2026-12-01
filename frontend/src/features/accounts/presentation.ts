@@ -1,5 +1,6 @@
 import type {DeepReadonly} from 'vue';
 import {shortErrorLabel} from '../../shared/errorLabels';
+import type {NotifyFn} from '../../shared/toast';
 import type {AccountActionContext,AccountViewRow,useAccounts} from './useAccounts';
 import type {AccountFacetLabel,AccountFilterKey} from './filterDefinitions';
 
@@ -138,5 +139,5 @@ export interface AccountsCallbacks {
   onStateChange?(state:AccountsLegacyState):void;
   afterRender?(root:HTMLElement):void;
   closeConsumers?(restoreFocus?:boolean):void;
-  notify?(message:string):void;
+  notify?:NotifyFn;
 }

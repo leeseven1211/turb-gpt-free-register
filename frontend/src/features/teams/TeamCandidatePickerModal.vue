@@ -53,7 +53,6 @@ const pasteText = ref('');
 const resolving = ref(false);
 const resolveError = ref('');
 const resolveSummary = ref<{
-  matchedSelectable: number;
   matchedIneligible: Array<{ email: string; account_id: string; reason: string }>;
   notFound: string[];
   ambiguous: Array<{ input: string; candidates: TeamCandidateDTO[] }>;
@@ -293,10 +292,14 @@ async function resolvePastedValues() {
         }
       }
     }
-    resolveSummary.value = { matchedSelectable, matchedIneligible, notFound, ambiguous };
+    resolveSummary.value = matchedIneligible.length || notFound.length || ambiguous.length
+      ? { matchedIneligible, notFound, ambiguous }
+      : null;
 
     if (matchedSelectable > 0) {
       emit('notify', `已解析并勾选 ${matchedSelectable} 个可选账号`);
+    } else if (!resolveSummary.value) {
+      emit('notify', '没有可勾选的账号');
     }
   } catch (err) {
     if (isAbortError(err) || controller.signal.aborted) return;
@@ -551,9 +554,6 @@ onBeforeUnmount(() => {
           style="display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--ui-color-border); font-size: 12px;"
         >
           <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-            <span>
-              自动勾选可选：<strong>{{ resolveSummary.matchedSelectable }}</strong> 个
-            </span>
             <span v-if="resolveSummary.matchedIneligible.length">
               不可选跳过：<strong>{{ resolveSummary.matchedIneligible.length }}</strong> 个
             </span>
