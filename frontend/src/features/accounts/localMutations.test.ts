@@ -44,20 +44,31 @@ describe('local account mutations',()=>{
  it.each(['account_status','codex_status','codex_credential_state'])('restore checks %s and preserves the local-only restoration contract',async field=>{fetchMock.mockResolvedValue(json({ok:true,id:7,message:'已解除本地停用标记，请刷新 AT 重新验证；Codex 凭证需重新授权'}));const {actions,deps}=setup();await actions.invoke('account-restore',{...context(['7']),rowHints:[accountRow(7,{[field]:'DEACTIVATED'})]});expect(posted()).toEqual({reason:'已收到 OpenAI 恢复访问通知'});expect(deps.confirm).toHaveBeenCalledWith('确定恢复账号 #7？\n\n已确认 OpenAI 恢复访问权限后，解除本地停用标记；历史封禁记录保留，AT 和 Codex 凭证需要重新验证。');expect(deps.removeAcknowledgedSelection).not.toHaveBeenCalled();expect(deps.refreshSummary).toHaveBeenCalledTimes(1);});
  it('restore without deactivation never sends HTTP',async()=>{const {actions,deps}=setup();await actions.invoke('account-restore',context(['7']));expect(fetchMock).not.toHaveBeenCalled();expect(deps.confirm).not.toHaveBeenCalled();expect(deps.notify).toHaveBeenCalledWith('当前账号没有本地停用标记，无需恢复');});
  it('delete deactivated uses whole archived scope with empty selection and clears only after confirmed success',async()=>{fetchMock.mockResolvedValue(json({ok:true,deleted_count:0}));const {actions,deps}=setup();const input=context([],'all');await actions.invoke('deleteDeactivatedAccounts',input);expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/accounts/delete-deactivated');expect(posted()).toEqual({archived:'all'});expect(deps.confirm).toHaveBeenCalledWith('确定删除「全部账号」范围内全部已废账号？\n\n不限当前页，不受勾选、搜索或其他筛选影响。仅删除本地账号记录，保留邮箱池和巡检历史。此操作不可撤销。');expect(deps.clearSelection).toHaveBeenCalledWith(input);expect(deps.refresh).toHaveBeenCalledWith(input);expect(deps.refreshSummary).toHaveBeenCalledTimes(1);});
- it('清理 Plus 只提交当前套餐范围，确认框标出跨归档',async()=>{
+ it.each([
+   ['active',{archived:'0',plus_scope:'non_plus',team_scope:'non_team'},'未归档账号（不含 Plus 和 Team 成员）'],
+   ['archived',{archived:'only',plus_scope:'non_plus'},'已归档账号（不含 Plus）'],
+   ['plus',{archived:'all',plus_scope:'plus'},'Plus 账号（含已归档）'],
+   ['team',{archived:'all',team_scope:'team'},'Team 账号（含已归档）'],
+ ] as const)('清理已废按 %s 页面范围提交，并在确认框中标出同一范围',async(view,body,label)=>{
    fetchMock.mockResolvedValue(json({ok:true,deleted_count:2}));
    const {actions,deps}=setup();
-   const input={...context([],'all'),querySnapshot:realAdapter().normalize({archived:'all',plus_scope:'plus'})};
+   const adapter=realAdapter(),querySnapshot=adapter.normalize(adapter.viewScope(view));
+   const input={...context([],querySnapshot.archived),querySnapshot};
    await actions.invoke('deleteDeactivatedAccounts',input);
-   expect(posted()).toEqual({archived:'all',plus_scope:'plus'});
-   expect(deps.confirm).toHaveBeenCalledWith(expect.stringContaining('Plus 账号（含已归档）'));
+   expect(posted()).toEqual(body);
+   expect(deps.confirm).toHaveBeenCalledWith(expect.stringContaining(`「${label}」`));
  });
- it.each([['archiveSelectedAccounts',true],['restoreSelectedAccounts',false]] as const)('Plus 混选使用 %s 指定归档方向并固定选中名单',async(action,archived)=>{
-   const confirmation=deferred<boolean>(),{actions,deps}=setup({confirm:()=>confirmation.promise});
+ it.each([
+   ['plus','archiveSelectedAccounts',true],['plus','restoreSelectedAccounts',false],
+   ['team','archiveSelectedAccounts',true],['team','restoreSelectedAccounts',false],
+ ] as const)('%s 列表混选使用 %s 指定归档方向并固定选中名单',async(view,action,archived)=>{
+   const confirmation=deferred<boolean>(),{actions,deps}=setup({confirm:vi.fn(()=>confirmation.promise)});
    fetchMock.mockResolvedValue(json({ok:true,updated:[{id:7},{id:11}],updated_count:2,skipped:[]}));
-   const input={...context(['7','11'],'all'),querySnapshot:realAdapter().normalize({archived:'all',plus_scope:'plus'}),
+   const adapter=realAdapter();
+   const input={...context(['7','11'],'all'),querySnapshot:adapter.normalize(adapter.viewScope(view)),
      rowHints:[accountRow(7,{archived:true}),accountRow(11,{archived:false})]};
    const result=actions.invoke(action,input);
+   expect(deps.confirm).toHaveBeenCalledWith(expect.stringContaining(`仍可在 ${view==='team'?'Team':'Plus'} 账号列表查看`));
    expect(actions.isPending('archiveSelectedAccounts',input)).toBe(true);
    expect(actions.isPending('restoreSelectedAccounts',input)).toBe(true);
    confirmation.resolve(true);await result;

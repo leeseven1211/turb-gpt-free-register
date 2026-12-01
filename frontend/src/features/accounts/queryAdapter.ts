@@ -19,12 +19,26 @@ export function createAccountQueryAdapter(legacy: AccountQueryAdapter): AccountQ
   };
 }
 
-export function accountScopeLabel(archived: string, plusScope: string = 'all'): string {
-  const archiveLabel = archived === 'only' ? '已归档账号' : archived === 'all' ? '全部账号' : '未归档账号';
-  if (plusScope === 'non_plus') return `${archiveLabel}（不含 Plus）`;
-  if (plusScope === 'plus') {
-    if (archived === 'all') return 'Plus 账号（含已归档）';
-    return `${archived === 'only' ? '已归档' : '未归档'} Plus 账号`;
-  }
-  return archiveLabel;
+export function accountScopePayload(archived: string, plusScope = 'all', teamScope = 'all') {
+  return {
+    archived,
+    ...(plusScope === 'all' ? {} : {plus_scope: plusScope}),
+    ...(teamScope === 'all' ? {} : {team_scope: teamScope}),
+  };
+}
+
+export function accountScopeLabel(archived: string, plusScope = 'all', teamScope = 'all'): string {
+  const groups = [];
+  if (teamScope === 'team') groups.push('Team');
+  if (plusScope === 'plus') groups.push('Plus');
+  const group = groups.length ? `${groups.join(' 成员中的 ')} 账号` : '账号';
+  const prefix = archived === 'all' ? (groups.length ? '' : '全部') : archived === 'only' ? '已归档' : '未归档';
+  const qualifiers = [];
+  if (archived === 'all' && groups.length) qualifiers.push('含已归档');
+  const excluded = [];
+  if (plusScope === 'non_plus') excluded.push('Plus');
+  if (teamScope === 'non_team') excluded.push('Team 成员');
+  if (excluded.length) qualifiers.push(`不含 ${excluded.join(' 和 ')}`);
+  const label = prefix && groups.length ? `${prefix} ${group}` : `${prefix}${group}`;
+  return qualifiers.length ? `${label}（${qualifiers.join('，')}）` : label;
 }

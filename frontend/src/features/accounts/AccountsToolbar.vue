@@ -10,7 +10,7 @@ const props=defineProps<{
 const toolbar=ref<HTMLElement>(),more=ref<HTMLDetailsElement>(),summary=ref<HTMLElement>();
 const sections=computed(()=>ACCOUNT_TOOLBAR_SECTIONS.map(title=>({
   title,
-  items:accountToolbarButtons(props.state.plus).filter(item=>item.section===title),
+  items:accountToolbarButtons(props.state.mixedArchive).filter(item=>item.section===title),
 })));
 const buttonsById=new Map(ACCOUNT_TOOLBAR_BUTTONS.map(item=>[item.id,item]));
 const pending=shallowRef<ReadonlySet<string>>(new Set());

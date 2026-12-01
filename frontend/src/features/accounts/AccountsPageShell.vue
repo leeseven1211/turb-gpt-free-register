@@ -116,10 +116,10 @@ function openTeamJoin(context:AccountActionContext){
 const toolbarState=computed(()=>{
   void pendingVersion.value;
   const context=list.value?.getActionContext();
-  const plus=context?.querySnapshot.plus_scope==='plus';
-  const pending=context?Object.fromEntries(accountToolbarButtons(plus).map(button=>[button.action,props.actions.isPending(button.action,context)])):{};
+  const mixedArchive=context?.archived==='all';
+  const pending=context?Object.fromEntries(accountToolbarButtons(mixedArchive).map(button=>[button.action,props.actions.isPending(button.action,context)])):{};
   pending.reimportSelectedC2a=c2a.value?.isSubmitting===true;
-  return{selectedCount:toolbarSnapshot.value?.selectedIds.length||0,archived:toolbarSnapshot.value?.archived==='only',plus,pending,labels:busyLabels.value};
+  return{selectedCount:toolbarSnapshot.value?.selectedIds.length||0,archived:toolbarSnapshot.value?.archived==='only',mixedArchive,pending,labels:busyLabels.value};
 });
 async function invoke(action:string,context:AccountActionContext,trigger:HTMLElement|null=null){
   const promise=props.actions.isSupported(action)?props.actions.invoke(action,context,trigger):props.callbacks.invoke(action,context,trigger);

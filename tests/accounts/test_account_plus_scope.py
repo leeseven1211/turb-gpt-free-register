@@ -52,7 +52,7 @@ class AccountPlusScopeTests(PostgresTestCase):
             with self.subTest(result=result):
                 self.assertTrue(db.update_account_plan_check(acc_id=account_id, result=result))
                 self.assertEqual(expected, admin.account_query_count(plus))
-        self.assertEqual(1, admin.account_query_count({"archived": "only", "plus_scope": "non_plus"}))
+        self.assertEqual(1, admin.account_query_count({"archived": "0", "plus_scope": "non_plus"}))
 
     def test_invalid_plus_scope_is_rejected_by_read_and_bulk_queries(self):
         client = create_app(auth_code="scope-test").test_client()

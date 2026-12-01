@@ -20,10 +20,10 @@ def validate_scope(archived):
     return archived
 
 
-def scope_predicate(archived, plus_scope="all"):
-    """巡检名单和清理操作与账号列表共用归档和套餐条件。"""
+def scope_predicate(archived, plus_scope="all", team_scope="all"):
+    """巡检名单和清理操作与账号列表共用归档、套餐和 Team 条件。"""
     validate_scope(archived)
-    return compile_query({"archived": archived, "plus_scope": plus_scope})
+    return compile_query({"archived": archived, "plus_scope": plus_scope, "team_scope": team_scope})
 
 
 def _task(cur, *, kind, batch_id, parent_id=None, account_id=None, email="", data=None, status="queued", resource_family=None):
@@ -129,9 +129,9 @@ def _create_children(cur, *, accounts, batch_id, parent_id, config_snapshot):
                 task_id=row["task_id"],run_id=row["run_id"],stage="queued",event_type="run.queued")
 
 
-def create_inspection(*, archived="0", plus_scope="all", workers=3, config_snapshot=None, idempotency_key=None):
+def create_inspection(*, archived="0", plus_scope="all", team_scope="all", workers=3, config_snapshot=None, idempotency_key=None):
     """创建快照与全部子任务必须同事务提交，dispatch 仅在提交后唤醒。"""
-    where, params = scope_predicate(archived, plus_scope)
+    where, params = scope_predicate(archived, plus_scope, team_scope)
     if type(workers) is not int or not 1 <= workers <= 16:
         raise ValueError("巡检并发必须为 1–16 的整数")
     operation.init()
@@ -152,7 +152,8 @@ def create_inspection(*, archived="0", plus_scope="all", workers=3, config_snaps
         cur.execute(f"SELECT id,email,deactivated,live_check_status,data->>'live_check_error' AS original_error FROM {records} a WHERE {where} ORDER BY id FOR UPDATE",params)
         accounts = list(cur.fetchall())
         key = uuid.uuid4().hex
-        data = {"archived":archived,"plus_scope":plus_scope,"workers":workers,"total_count":len(accounts),"submission_key":str(idempotency_key or key)}
+        data = {"archived": archived, "plus_scope": plus_scope, "team_scope": team_scope, "workers": workers,
+                "total_count": len(accounts), "submission_key": str(idempotency_key or key)}
         cur.execute(f"""INSERT INTO {operation._table('operation_batches')}
             (batch_uuid,source_system,source_id,batch_type,title,status,requested_count,created_by,data)
             VALUES (%s,'native_operations',%s,%s,'账号巡检','queued',%s,'inspection',%s::jsonb) RETURNING id""",
@@ -269,7 +270,8 @@ def _aggregate(cur, parent):
     data = parent.get("data") or {}
     return {"id": int(parent["id"]), "task_id": int(parent["id"]), "batch_id": parent["batch_id"],
         "status": "running" if active else "interrupted" if interrupted else "completed",
-        "archived": data.get("archived", "0"), "plus_scope": data.get("plus_scope", "all"), "workers": data.get("workers", 3),
+        "archived": data.get("archived", "0"), "plus_scope": data.get("plus_scope", "all"),
+        "team_scope": data.get("team_scope", "all"), "workers": data.get("workers", 3),
         "total_count": data.get("total_count", 0), "created_at": parent["created_at"].isoformat(),
         "finished_at": None if active or finished_at is None else finished_at.isoformat(),
         **{key: int(value) for key, value in aggregate.items()}}
@@ -338,9 +340,9 @@ def active_child_runs(inspection_id):
         return [(int(item["run_id"]),item["status"]) for item in cur.fetchall()]
 
 
-def delete_deactivated(archived, *, plus_scope="all"):
+def delete_deactivated(archived, *, plus_scope="all", team_scope="all"):
     """在账号行锁内按最新状态删除；不修改邮箱池与 operation 审计。"""
-    scope, params = scope_predicate(archived, plus_scope)
+    scope, params = scope_predicate(archived, plus_scope, team_scope)
     record_store.init()
     table=postgres_store.qualified(record_store.ACCOUNTS.name)
     where="(deactivated OR lower(trim(COALESCE(live_check_status,'')))='deactivated')"

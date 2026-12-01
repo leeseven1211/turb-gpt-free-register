@@ -505,6 +505,14 @@ def _member_key(item):
     raise ValueError("成员缺少可识别身份")
 
 
+def _clear_archive_on_first_membership(db, account_id):
+    # 账号行锁与手动归档串行；跨 Team 的已有成员关系也算已归类。
+    archived = r._one(db, f"SELECT id FROM {r.table(r.records.ACCOUNTS.name)} "
+                         "WHERE id=%s AND archived FOR NO KEY UPDATE", (account_id,))
+    if archived and not r.get_account_memberships([account_id], conn=db):
+        r.records.patch_row(r.records.ACCOUNTS, account_id, {"archived": False, "archived_at": None}, conn=db)
+
+
 def _apply_member(db, team_id, item, *, at, source_revision=0, task_id=None, run_id=None):
     identity = _member_key(item)
     account_id = item.get("account_id")
@@ -520,6 +528,9 @@ def _apply_member(db, team_id, item, *, at, source_revision=0, task_id=None, run
     if existing and existing["account_id"] is not None:
         account_id = existing["account_id"]
     state = item.get("membership_state", "joined")
+    already_linked = existing and existing["account_id"] is not None and existing["membership_state"] == "joined"
+    if state == "joined" and account_id is not None and not already_linked:
+        _clear_archive_on_first_membership(db, account_id)
     row = r._one(db, f"""
         INSERT INTO {r.table('team_members')}
           (team_id,identity_key,remote_user_id,email,account_id,role,membership_state,joined_at,

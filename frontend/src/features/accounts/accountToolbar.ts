@@ -1,6 +1,6 @@
 import type {AccountActionContext} from './useAccounts';
 
-export interface AccountToolbarState {selectedCount:number;archived:boolean;plus?:boolean;pending?:Readonly<Record<string,boolean>>;labels?:Readonly<Record<string,string>>}
+export interface AccountToolbarState {selectedCount:number;archived:boolean;mixedArchive?:boolean;pending?:Readonly<Record<string,boolean>>;labels?:Readonly<Record<string,string>>}
 export interface AccountToolbarCapability {enabled:boolean;reason?:string}
 export type AccountToolbarCapabilities=Readonly<Record<string,AccountToolbarCapability|undefined>>;
 export interface AccountToolbarButton {id:string;label:string;section:string;action:string;className:string;title:string;selection:boolean;feature?:string}
@@ -54,9 +54,9 @@ const restoreSelected: AccountToolbarButton = {
   id:'btnRestoreSelectedAccountsV2',label:'解除选中归档',section:'账号',action:'restoreSelectedAccounts',
   className:'jobs-tb-btn',title:'解除选中账号的归档标记',selection:true,
 };
-const plusButtons=ACCOUNT_TOOLBAR_BUTTONS.flatMap(button=>
+const mixedArchiveButtons=ACCOUNT_TOOLBAR_BUTTONS.flatMap(button=>
   button.action==='archiveSelectedAccounts'?[button,restoreSelected]:[button]);
 
-export function accountToolbarButtons(plus=false){
-  return plus?plusButtons:ACCOUNT_TOOLBAR_BUTTONS;
+export function accountToolbarButtons(mixedArchive=false){
+  return mixedArchive?mixedArchiveButtons:ACCOUNT_TOOLBAR_BUTTONS;
 }

@@ -240,7 +240,7 @@ test('换邮窗口保留打开时 email/source，翻页后提交和TaskCenter仍
   } finally {scope.stop(); vue.close();}
 });
 
-test('巡检归档范围开窗即冻结；未知回执重试复用相同 idempotency_key', async () => {
+test('兼容入口打开巡检后切换列表，重试沿用原列表范围和幂等键', async () => {
   const {createVueHarness} = require('../frontend_vue_loader.cjs'); const vue = createVueHarness();
   const {effectScope} = require('../../frontend/node_modules/vue'); const scope = effectScope();
   try {
@@ -252,10 +252,17 @@ test('巡检归档范围开窗即冻结；未知回执重试复用相同 idempot
     }));
     h.owner.openInspectionStart = context => owner.openStart(context);
     loadFunctions(h.context, inspection, ['openAccountInspectionStart']);
-    h.contextData.archived = 'only'; h.context.openAccountInspectionStart(h.contextData); h.contextData.archived = '0';
+    const query = h.contextData.querySnapshot;
+    h.contextData.archived = '0';
+    Object.assign(query, {archived: '0', team_scope: 'non_team', plus_scope: 'non_plus'});
+    h.context.openAccountInspectionStart(h.contextData);
+    h.contextData.archived = 'all';
+    Object.assign(query, {archived: 'all', team_scope: 'team', plus_scope: 'all'});
     owner.workers.value = 16; await owner.submit(); await owner.submit();
     assert.equal(h.calls.requests.length, 2);
-    for (const call of h.calls.requests) assert.deepEqual(JSON.parse(call.options.body), {workers: 16, archived: 'only', idempotency_key: 'same-intent-key'});
+    for (const call of h.calls.requests) assert.deepEqual(JSON.parse(call.options.body), {
+      workers: 16, archived: '0', team_scope: 'non_team', plus_scope: 'non_plus', idempotency_key: 'same-intent-key',
+    });
     owner.workers.value = 17; await owner.submit(); assert.equal(h.calls.requests.length, 2);
   } finally {scope.stop(); vue.close();}
 });

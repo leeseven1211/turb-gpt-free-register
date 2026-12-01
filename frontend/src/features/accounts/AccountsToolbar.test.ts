@@ -85,16 +85,16 @@ it('selection、pending、能力和归档恢复状态保持',async()=>{
   expect(f.invoke).not.toHaveBeenCalled();
 });
 
-it('Plus 的批量归档与解除归档使用独立按钮，传递点击时选中的账号',async()=>{
+it('含已归档和未归档账号的列表提供两个独立按钮，传递点击时选中的账号',async()=>{
   const f=fixture();
   expect(button('btnRestoreSelectedAccountsV2')).toBeNull();
-  await wrapper!.setProps({state:{selectedCount:2,archived:false,plus:true}});
+  await wrapper!.setProps({state:{selectedCount:2,archived:false,mixedArchive:true}});
   const restore=button('btnRestoreSelectedAccountsV2');
   expect(restore.textContent).toBe('解除选中归档');
   expect(button('btnArchiveSelectedAccountsV2').textContent).toBe('归档选中');
   restore.click();await f.flush();
   expect(f.invoke).toHaveBeenCalledWith('restoreSelectedAccounts',f.context,restore);
-  await wrapper!.setProps({state:{selectedCount:0,archived:false,plus:true}});
+  await wrapper!.setProps({state:{selectedCount:0,archived:false,mixedArchive:true}});
   expect(restore.disabled).toBe(true);
 });
 

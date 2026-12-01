@@ -189,7 +189,8 @@ def create_accounts_blueprint(context: WebUIContext):
             if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 120):
                 raise ValueError("idempotency_key 必须为 1–120 个字符")
             task = account_inspection_service.start_inspection(workers=data.get("workers"),
-                archived=data.get("archived", "0"), plus_scope=data.get("plus_scope", "all"), idempotency_key=key)
+                archived=data.get("archived", "0"), plus_scope=data.get("plus_scope", "all"),
+                team_scope=data.get("team_scope", "all"), idempotency_key=key)
         except ValueError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
         return jsonify({"ok": True, "task": task, "created": task["created"]}), 202
@@ -220,7 +221,8 @@ def create_accounts_blueprint(context: WebUIContext):
         if not isinstance(data, dict) or "archived" not in data:
             return jsonify({"ok": False, "error": "必须明确指定归档范围"}), 400
         try:
-            count = account_inspections.delete_deactivated(data["archived"], plus_scope=data.get("plus_scope", "all"))
+            count = account_inspections.delete_deactivated(data["archived"], plus_scope=data.get("plus_scope", "all"),
+                team_scope=data.get("team_scope", "all"))
         except (ValueError, TypeError) as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
         return jsonify({"ok": True, "deleted_count": count})

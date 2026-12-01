@@ -1,6 +1,7 @@
 import {computed,nextTick,onScopeDispose,ref,shallowRef,watch} from 'vue';
 import type {AccountActionContext} from './useAccounts';
 import type {AccountTaskOpen} from './taskNavigation';
+import {accountScopePayload} from './queryAdapter';
 
 export interface AccountInspectionDependencies {
   request(path:string,options?:RequestInit):Promise<unknown>;
@@ -25,7 +26,8 @@ function snapshots(value:unknown):readonly InspectionRow[]{return Object.freeze(
 /** Owns only inspection UI requests; closing a view never cancels accepted remote work. */
 export function useAccountInspection(deps:AccountInspectionDependencies){
   const startOpen=ref(false),historyOpen=ref(false),failuresOpen=ref(false);
-  const archived=ref('0'),plusScope=ref('all'),workers=ref<number|string>(3),starting=ref(false),startError=ref('');
+  const archived=ref('0'),plusScope=ref('all'),teamScope=ref('all');
+  const workers=ref<number|string>(3),starting=ref(false),startError=ref('');
   const historyPage=ref(1),failurePage=ref(1),failureId=ref<number|null>(null);
   const historyRows=shallowRef<readonly InspectionRow[]>([]),failureRows=shallowRef<readonly InspectionRow[]>([]);
   const historyTotal=ref(0),failureTotal=ref(0),historyReady=ref(false),failureReady=ref(false),failureError=ref('');
@@ -48,10 +50,11 @@ export function useAccountInspection(deps:AccountInspectionDependencies){
   }
   function openStart(context: AccountActionContext){
     if(disposed)return;
-    const scope = context.querySnapshot.plus_scope ?? 'all';
-    if (archived.value !== context.archived || plusScope.value !== scope) requestKey = null;
+    const {plus_scope = 'all', team_scope = 'all'} = context.querySnapshot;
+    if (archived.value !== context.archived || plusScope.value !== plus_scope || teamScope.value !== team_scope) requestKey = null;
     archived.value = context.archived;
-    plusScope.value = scope;
+    plusScope.value = plus_scope;
+    teamScope.value = team_scope;
     workers.value = Math.min(16, deps.operationWorkers());
     startError.value = '';
     startOpen.value = true;
@@ -65,8 +68,8 @@ export function useAccountInspection(deps:AccountInspectionDependencies){
       const result=await request('/api/accounts/inspections',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({
-          workers:count,archived:archived.value,idempotency_key:requestKey,
-          ...(plusScope.value==='all'?{}:{plus_scope:plusScope.value}),
+          workers:count,idempotency_key:requestKey,
+          ...accountScopePayload(archived.value,plusScope.value,teamScope.value),
         }),
       });
       requestKey=null;active.value=true;
@@ -139,6 +142,6 @@ export function useAccountInspection(deps:AccountInspectionDependencies){
   watch([historyOpen,failuresOpen],syncTimer,{flush:'sync'});
   if(typeof document!=='undefined')document.addEventListener('visibilitychange',visibilityChanged);
   onScopeDispose(()=>{disposed=true;close();syncTimer();if(typeof document!=='undefined')document.removeEventListener('visibilitychange',visibilityChanged);});
-  return{startOpen,historyOpen,failuresOpen,archived,plusScope,workers,starting,startError,historyPage,failurePage,failureId,historyRows,failureRows,historyTotal,failureTotal,historyReady,failureReady,failureError,historyLoading,failureLoading,historyLabel,failureLabel,
+  return{startOpen,historyOpen,failuresOpen,archived,plusScope,teamScope,workers,starting,startError,historyPage,failurePage,failureId,historyRows,failureRows,historyTotal,failureTotal,historyReady,failureReady,failureError,historyLoading,failureLoading,historyLabel,failureLabel,
     openStart,submit,openHistory,openFailures,close,changeHistoryPage,changeFailuresPage,refreshHistory,refreshFailures,stop};
 }

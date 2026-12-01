@@ -460,7 +460,7 @@ def _account_matches_plan_filter(row: dict, plan_filter: str | None = None) -> b
     f = str(plan_filter or "").strip().lower()
     if not f or f in {"all", "any"}:
         return True
-    plan = str(row.get("current_plan_type") or row.get("plan_type") or "").strip().lower()
+    plan = (str(row.get("current_plan_type") or "").strip() or str(row.get("plan_type") or "").strip()).lower()
     if f == "plus":
         # “free(可Plus试用)”/plus_trial_eligible 只是可试用，不算已开通 Plus。
         # 只有套餐字段本身是 Plus/ChatGPT Plus/plus_* 且不含 free 时才命中。
@@ -1306,11 +1306,14 @@ def mark_account_plan_check_skipped(acc_id: int) -> bool:
 
 def update_account_plan_check(acc_id: int | None = None, email: str | None = None, result: dict | None = None, *, conn=None) -> bool:
     """更新账号套餐、Go/Plus 优惠与额度查询结果。"""
+    if conn is None:
+        with record_store.transaction() as own:
+            return update_account_plan_check(acc_id=acc_id, email=email, result=result, conn=own)
     result = result or {}
     row = (
-        record_store.get_row(record_store.ACCOUNTS, int(acc_id), **({"conn": conn, "for_update": True} if conn is not None else {}))
+        record_store.get_row(record_store.ACCOUNTS, int(acc_id), conn=conn, for_update=True)
         if acc_id is not None
-        else record_store.get_row_by(record_store.ACCOUNTS, "email", email or "", lower=True, **({"conn": conn, "for_update": True} if conn is not None else {}))
+        else record_store.get_row_by(record_store.ACCOUNTS, "email", email or "", lower=True, conn=conn, for_update=True)
     )
     if row is None:
         return False
@@ -1342,6 +1345,9 @@ def update_account_plan_check(acc_id: int | None = None, email: str | None = Non
         if result.get("current_plan_type"):
             changes["current_plan_type"] = result.get("current_plan_type")
             changes["plan_type"] = result.get("current_plan_type")
+            if (row.get("archived") and _account_matches_plan_filter(changes, "plus")
+                    and not _account_matches_plan_filter(row, "plus")):
+                changes.update(archived=False, archived_at=None)
         for key in ("subscription_plan", "expires_at", "renews_at", "cancels_at",
                     "billing_period", "billing_currency"):
             if result.get(key) is not None:

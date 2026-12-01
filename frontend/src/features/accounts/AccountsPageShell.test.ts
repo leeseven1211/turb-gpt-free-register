@@ -50,6 +50,17 @@ it('toolbar keeps in-flight downloads disabled across list refresh and applies c
   vm.setAccountView('plus');await flushPromises();
   expect(wrapper.get('#btnArchiveSelectedAccountsV2').text()).toBe('归档选中');
   expect(wrapper.get('#btnRestoreSelectedAccountsV2').text()).toBe('解除选中归档');
+  vm.setAccountView('team');await flushPromises();
+  expect(wrapper.get('#btnArchiveSelectedAccountsV2').text()).toBe('归档选中');
+  const teamRestore=wrapper.get<HTMLButtonElement>('#btnRestoreSelectedAccountsV2');
+  expect(teamRestore.element.disabled).toBe(true);
+  await wrapper.get<HTMLInputElement>('.account-row-check').setValue(true);
+  vm.setPage(2);await flushPromises();
+  await wrapper.get<HTMLInputElement>('.account-row-check').setValue(true);
+  await teamRestore.trigger('click');
+  expect(legacy).toHaveBeenCalledWith('restoreSelectedAccounts',expect.objectContaining({
+    accountIds:['1','2'],querySnapshot:expect.objectContaining({archived:'all',team_scope:'team'}),
+  }),teamRestore.element);
   vm.setAccountView('active');await flushPromises();
   expect(wrapper.find('#btnRestoreSelectedAccountsV2').exists()).toBe(false);
 });

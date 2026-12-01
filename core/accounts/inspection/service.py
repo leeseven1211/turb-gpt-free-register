@@ -138,7 +138,7 @@ def _cancel_item(task):
 def _retry_parent(task):
     data=task.get("data") or {}
     return start_inspection(workers=int(data.get("workers",3)),archived=data.get("archived","0"),
-                            plus_scope=data.get("plus_scope", "all"))
+                            plus_scope=data.get("plus_scope", "all"), team_scope=data.get("team_scope", "all"))
 
 
 def _cancel_parent(task):
@@ -160,13 +160,13 @@ def register_operation_handlers():
     return True
 
 
-def start_inspection(*,workers=None,archived="0",plus_scope="all",idempotency_key=None):
+def start_inspection(*,workers=None,archived="0",plus_scope="all",team_scope="all",idempotency_key=None):
     workers=min(16, account_operation_executor.configured_workers()) if workers is None else workers
     if type(workers) is not int or not 1 <= workers <= 16:
         raise ValueError("巡检并发必须为 1–16 的整数，实际并发同时受账号操作共享预算限制")
     config=task_gateway.normalize_config_snapshot(get_config_snapshot(),allowlist=CONFIG_ALLOWLIST)
-    task_id,created=store.create_inspection(archived=archived, plus_scope=plus_scope, workers=workers,
-                                          config_snapshot=config, idempotency_key=idempotency_key)
+    task_id,created=store.create_inspection(archived=archived, plus_scope=plus_scope, team_scope=team_scope,
+                                          workers=workers, config_snapshot=config, idempotency_key=idempotency_key)
     if created:
         task_gateway.notify_dispatch()
     return {"id":task_id,"task_id":task_id,"created":created}

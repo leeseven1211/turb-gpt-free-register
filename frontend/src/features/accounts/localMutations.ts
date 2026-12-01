@@ -1,5 +1,5 @@
 import type {AccountActionContext} from './useAccounts';
-import {accountScopeLabel} from './queryAdapter';
+import {accountScopeLabel,accountScopePayload} from './queryAdapter';
 import {BulkMutationPendingError,projectBulkMutation,submitBulkMutation} from '../../api/bulkMutations';
 
 export interface LocalAccountMutationDependencies {
@@ -71,10 +71,11 @@ export function createLocalAccountMutations(deps:LocalAccountMutationDependencie
         accepted=true;if(Array.isArray(result.items)){const acknowledged=acceptedIds(result.updated,ids);if(acknowledged.length)deps.removeAcknowledgedSelection(acknowledged,context);}deps.notify(`${invalid?'已标记邮箱失效':'已清除本地邮箱失效标记'} ${updated} 个${skipped?`，跳过 ${skipped} 个（邮箱可能已变更）`:''}`);
       }else if(wholeScope){
         if(!['0','only','all'].includes(archived))throw new Error('归档范围无效');
-        const plusScope=context.querySnapshot.plus_scope ?? 'all';
-        if(!await deps.confirm(`确定删除「${accountScopeLabel(archived,plusScope)}」范围内全部已废账号？\n\n不限当前页，不受勾选、搜索或其他筛选影响。仅删除本地账号记录，保留邮箱池和巡检历史。此操作不可撤销。`))return;
+        const {plus_scope,team_scope}=context.querySnapshot;
+        const scope=accountScopePayload(archived,plus_scope,team_scope);
+        if(!await deps.confirm(`确定删除「${accountScopeLabel(archived,plus_scope,team_scope)}」范围内全部已废账号？\n\n不限当前页，不受勾选、搜索或其他筛选影响。仅删除本地账号记录，保留邮箱池和巡检历史。此操作不可撤销。`))return;
         restore=deps.beginBusy?.(descriptor,trigger)||undefined;attempted=true;refreshSummary=true;
-        const result=await post('/api/accounts/delete-deactivated',{archived,...(plusScope==='all'?{}:{plus_scope:plusScope})},true),count=integerCount(result.deleted_count);
+        const result=await post('/api/accounts/delete-deactivated',scope,true),count=integerCount(result.deleted_count);
         accepted=true;deps.clearSelection(context);deps.notify(`已删除 ${count} 个已废账号`);
       }else if(name==='account-restore'){
         if(!['account_status','codex_status','codex_credential_state'].some(field=>String(row?.[field as keyof typeof row]||'').toLowerCase()==='deactivated')){deps.notify('当前账号没有本地停用标记，无需恢复');return;}
@@ -92,6 +93,7 @@ export function createLocalAccountMutations(deps:LocalAccountMutationDependencie
         if(archive){
           note=targetArchived?'归档后可按归档状态查看账号。':'此操作会解除账号的归档标记。';
           if(context.querySnapshot.plus_scope==='plus')note='修改归档标记后，仍可在 Plus 账号列表查看。';
+          else if(context.querySnapshot.team_scope==='team')note='修改归档标记后，仍可在 Team 账号列表查看。';
         }
         if(!await deps.confirm(bulk?`确定${action}选中的 ${ids.length} 个账号吗？\n\n${note}`:`确定${action}账号 #${id}？\n\n${email}\n\n${note}`))return;
         restore=deps.beginBusy?.(descriptor,trigger,archive?`${action}中…`:undefined)||undefined;attempted=true;

@@ -20,17 +20,37 @@ describe('账号巡检组件保留原请求和运行快照合同',()=>{
   const {w,deps}=setup({operationWorkers:()=>20});w.vm.openStart(context('only'));await flushPromises();expect(w.get('#accountInspectionScope').text()).toBe('本次范围：已归档账号');expect(w.get<HTMLInputElement>('#accountInspectionWorkers').element.value).toBe('16');
   for(const workers of ['0','17','1.5']){await w.get('#accountInspectionWorkers').setValue(workers);await w.get('form').trigger('submit');}expect(deps.request).not.toHaveBeenCalled();
  });
- it('从 Plus 列表启动时冻结套餐范围，历史沿用该轮范围',async()=>{
+ it.each([
+  ['active', {archived:'0', plus_scope:'non_plus', team_scope:'non_team'}, '未归档账号（不含 Plus 和 Team 成员）'],
+  ['team', {archived:'all', team_scope:'team'}, 'Team 账号（含已归档）'],
+  ['plus', {archived:'all', plus_scope:'plus'}, 'Plus 账号（含已归档）'],
+  ['archived', {archived:'only', plus_scope:'non_plus'}, '已归档账号（不含 Plus）'],
+ ] as const)('从 %s 列表启动巡检时固定当前范围，历史使用提交时的范围',async(view,scope,label)=>{
   const request=vi.fn<AccountInspectionDependencies['request']>(async path=>path.includes('?page=')
-    ?{items:[{id:12,archived:'all',plus_scope:'plus'}],total:1}:{created:true});
+    ?{items:[{id:12,...scope},{id:11,archived:'all'}],total:2}:{created:true});
   const {w}=setup({request});
-  w.vm.openStart({...context('all'),querySnapshot:realAdapter().normalize({archived:'all',plus_scope:'plus'})});
+  const adapter=realAdapter();
+  const querySnapshot=adapter.normalize({...adapter.viewScope(view),q:'与巡检无关的搜索'});
+  w.vm.openStart({...context(querySnapshot.archived),querySnapshot});
   await flushPromises();
-  expect(w.get('#accountInspectionScope').text()).toContain('Plus 账号（含已归档）');
+  expect(w.get('#accountInspectionScope').text()).toBe(`本次范围：${label}`);
   await w.get('form').trigger('submit');await flushPromises();
-  expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toMatchObject({archived:'all',plus_scope:'plus'});
+  expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toEqual({workers:4,idempotency_key:'request-key',...scope});
   w.vm.openHistory();await flushPromises();
-  expect(w.get('#accountInspectionHistoryContent').text()).toContain('Plus 账号（含已归档）');
+  const [recent,legacy]=w.findAll('#accountInspectionHistoryContent tbody tr');
+  expect(recent!.findAll('td')[1]!.text()).toBe(label);
+  expect(legacy!.findAll('td')[1]!.text()).toBe('全部账号');
+ });
+ it('请求失败后改为 Team 范围，单独生成幂等键',async()=>{
+  const randomUUID=vi.fn().mockReturnValueOnce('first').mockReturnValueOnce('second');
+  const request=vi.fn<AccountInspectionDependencies['request']>().mockRejectedValueOnce(new Error('timeout')).mockResolvedValue({created:true});
+  const {w}=setup({randomUUID,request});
+  w.vm.openStart(context('all'));
+  await w.get('form').trigger('submit');await flushPromises();
+  w.vm.close('start');
+  w.vm.openStart({...context('all'),querySnapshot:realAdapter().normalize({archived:'all',team_scope:'team'})});
+  await w.get('form').trigger('submit');await flushPromises();
+  expect(request.mock.calls.map(call=>JSON.parse(String(call[1]?.body)).idempotency_key)).toEqual(['first','second']);
  });
  it('超时及400/403/409保留幂等键，成功后才换键，接受后历史失败不重发POST',async()=>{
   let count=0;const request=vi.fn<AccountInspectionDependencies['request']>(async(path)=>{if(path.includes('?page='))throw new Error('history unavailable');if(++count<=4)throw new Error(['timeout','HTTP 400','HTTP 403','HTTP 409'][count-1]);return{created:count===5};});const {w,deps}=setup({request});

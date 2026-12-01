@@ -211,6 +211,38 @@ class TeamRepositoryTests(PostgresTestCase):
         unmatched = self.store.get_invitation(team["id"], other["invitation_id"])
         self.assertEqual("unconfirmed", unmatched["membership_state"])
 
+    def test_only_transition_into_joined_membership_clears_account_archive(self):
+        from core.storage.accounts.bulk_mutations import archive_many
+
+        team = self.bind()
+        another_team = self.bind(index=1, workspace="workspace-b")
+        account_id = self.accounts[2]
+        member = {"email": " PERSON-2@example.test ", "remote_user_id": "member-two"}
+        archive_many([account_id])
+        self.sync_members(team, [{**member, "membership_state": "unconfirmed"}])
+        account = records.get_row(records.ACCOUNTS, account_id)
+        self.assertTrue(account["archived"])
+        self.assertIsNotNone(account["archived_at"])
+
+        self.sync_members(team, [member])
+        account = records.get_row(records.ACCOUNTS, account_id)
+        self.assertFalse(account["archived"])
+        self.assertIsNone(account["archived_at"])
+
+        archive_many([account_id])
+        archived_at = records.get_row(records.ACCOUNTS, account_id)["archived_at"]
+        self.sync_members(team, [member])
+        self.sync_members(another_team, [member])
+        account = records.get_row(records.ACCOUNTS, account_id)
+        self.assertTrue(account["archived"])
+        self.assertEqual(archived_at, account["archived_at"])
+
+        self.sync_members(team, [{**member, "membership_state": "left"}])
+        self.sync_members(another_team, [{**member, "membership_state": "left"}])
+        self.assertTrue(records.get_row(records.ACCOUNTS, account_id)["archived"])
+        self.sync_members(team, [member])
+        self.assertFalse(records.get_row(records.ACCOUNTS, account_id)["archived"])
+
     def test_managed_invitation_ignores_another_workspace_and_older_member_evidence(self):
         team = self.bind()
         other_team = self.bind(index=1, workspace="workspace-b")
@@ -577,9 +609,12 @@ class TeamRepositoryTests(PostgresTestCase):
         self.assertEqual(self.store.get_invitation(team["id"], item["invitation_id"])["invitation_state"], "revoked")
 
     def test_remote_member_receipt_keeps_joined_when_auth_context_save_fails(self):
+        from core.storage.accounts.bulk_mutations import archive_many
+
         team = self.bind()
         item = self.accept(team)
         execution = self.store.start_invitation_execution(team["id"], item["invitation_id"], task_id=10, run_id=11)
+        archive_many([self.accounts[2]])
         self.store.save_execution_receipt(
             team["id"], invitation_id=item["invitation_id"], request_key="joined-request",
             workspace_id=team["workspace_id"], manager_account_id=team["manager_account_id"],
@@ -594,6 +629,9 @@ class TeamRepositoryTests(PostgresTestCase):
         self.assertFalse(invitation["local_saved"])
         member = self.store.list_members(team["id"])["items"][0]
         self.assertEqual(member["execution_status"], "partial_success")
+        account = records.get_row(records.ACCOUNTS, self.accounts[2])
+        self.assertFalse(account["archived"])
+        self.assertIsNone(account["archived_at"])
 
     def test_join_item_tracks_exact_run_without_rewriting_old_request_on_retry(self):
         team = self.bind()

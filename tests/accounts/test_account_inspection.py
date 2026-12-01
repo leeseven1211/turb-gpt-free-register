@@ -171,6 +171,92 @@ class AccountInspectionTests(PostgresTestCase):
             self.assertIsNone(record_store.get_row(record_store.ACCOUNTS, deleted))
         self.assertIsNotNone(record_store.get_row(record_store.ACCOUNTS, active_free))
 
+    def team_scope_accounts(self, *, link_by_id=True):
+        from core.storage.teams import schema
+
+        free = self.account(1, current_plan_type="free", account_status="deactivated")
+        member = self.account(2, current_plan_type="free", account_status="deactivated")
+        archived_member = self.account(3, archived=True, account_status="deactivated")
+        plus = self.account(4, current_plan_type="plus", account_status="deactivated")
+        manager = self.account(5, archived=True)
+        schema.init()
+        with postgres_store.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"""INSERT INTO {postgres_store.qualified('team_workspaces')}
+                (workspace_id,name,manager_account_id) VALUES ('inspection-team','巡检测试',%s)
+                RETURNING id""", (manager,))
+            team = cur.fetchone()[0]
+            for email, account_id in (("inspection-2@example.test", member), ("inspection-3@example.test", archived_member)):
+                cur.execute(f"""INSERT INTO {postgres_store.qualified('team_members')}
+                    (team_id,identity_key,email,account_id,role,membership_state,last_verified_at)
+                    VALUES (%s,%s,%s,%s,'member','joined',now())""",
+                    (team, f"email:{email}", email, account_id if link_by_id else None))
+        return free, member, archived_member, plus
+
+    def test_free_team_and_legacy_inspections_keep_scope_on_single_and_bulk_retry(self):
+        from core.operations.task_center_inspection import accept_retries
+        from webui.app import create_app
+
+        free, member, archived_member, plus = self.team_scope_accounts()
+        cases = (
+            ({"archived": "0", "plus_scope": "non_plus", "team_scope": "non_team"}, {free}),
+            ({"archived": "all", "team_scope": "team"}, {member, archived_member}),
+            ({"archived": "0"}, {free, member, plus}),
+        )
+        client = create_app(auth_code="scope-test").test_client()
+        headers = {"X-Auth-Code": "scope-test"}
+        tasks, targets = {}, {}
+        for scope, expected in cases:
+            with self.subTest(scope=scope), patch("webui.routes.accounts._feature_unavailable", return_value=None):
+                response = client.post("/api/accounts/inspections", headers=headers, json=scope)
+                self.assertEqual(202, response.status_code)
+                parent = response.get_json()["task"]["id"]
+                details = store.failures(parent)
+                self.assertEqual(expected, {row["account_id"] for row in details["items"]})
+                self.assertEqual(scope.get("team_scope", "all"), details["task"]["team_scope"])
+                task = operation.get_task(parent, include_events=False)
+                if "team_scope" not in scope:
+                    # 老父任务的快照没有这两个字段。
+                    task["data"].pop("team_scope", None)
+                    task["data"].pop("plus_scope", None)
+                tasks[parent] = task
+                targets[parent] = expected
+                retry = service._retry_parent(task)
+                self.assertTrue(retry["created"])
+                details = store.failures(retry["task_id"])
+                self.assertEqual(expected, {row["account_id"] for row in details["items"]})
+                self.assertEqual(scope.get("team_scope", "all"), details["task"]["team_scope"])
+        replies = accept_retries(tasks)
+        self.assertEqual(set(targets), set(replies))
+        for parent, (reply, status) in replies.items():
+            with self.subTest(parent=parent):
+                self.assertEqual(202, status)
+                self.assertTrue(reply["created"])
+                details = store.failures(reply["task_id"])
+                self.assertEqual(targets[parent], {row["account_id"] for row in details["items"]})
+                self.assertEqual(tasks[parent]["data"].get("team_scope", "all"), details["task"]["team_scope"])
+
+    def test_free_and_team_cleanup_only_delete_deactivated_accounts_from_the_view(self):
+        from webui.app import create_app
+
+        # 仅由完整邮箱匹配的成员也属于 Team，清理时没有关联外键限制。
+        free, member, archived_member, plus = self.team_scope_accounts(link_by_id=False)
+        client = create_app(auth_code="scope-test").test_client()
+        headers = {"X-Auth-Code": "scope-test"}
+        for scope, removed, remaining in (
+            ({"archived": "0", "plus_scope": "non_plus", "team_scope": "non_team"}, [free],
+             [member, archived_member, plus]),
+            ({"archived": "all", "team_scope": "team"}, [member, archived_member], [plus]),
+            ({"archived": "0"}, [plus], []),
+        ):
+            with self.subTest(scope=scope):
+                response = client.post("/api/accounts/delete-deactivated", headers=headers, json=scope)
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(len(removed), response.get_json()["deleted_count"])
+                for account_id in removed:
+                    self.assertIsNone(record_store.get_row(record_store.ACCOUNTS, account_id))
+                for account_id in remaining:
+                    self.assertIsNotNone(record_store.get_row(record_store.ACCOUNTS, account_id))
+
     def test_second_start_reuses_active_task(self):
         self.account()
         parent=self.start()
@@ -483,9 +569,10 @@ class AccountInspectionTests(PostgresTestCase):
         self.assertTrue(result.get_json()["created"])
         self.assertEqual(1,client.get("/api/accounts/inspections",headers=headers).get_json()["total"])
         for path in ("/api/accounts/inspections", "/api/accounts/delete-deactivated"):
-            with patch("webui.routes.accounts._feature_unavailable", return_value=None):
-                response = client.post(path, headers=headers, json={"archived": "all", "plus_scope": "unknown"})
-            self.assertEqual(400, response.status_code)
+            for field in ("plus_scope", "team_scope"):
+                with self.subTest(path=path, field=field), patch("webui.routes.accounts._feature_unavailable", return_value=None):
+                    response = client.post(path, headers=headers, json={"archived": "all", field: "unknown"})
+                    self.assertEqual(400, response.status_code)
         plus = self.account(2, current_plan_type="plus", archived=True, account_status="deactivated")
         response = client.post("/api/accounts/delete-deactivated", headers=headers,
                                json={"archived": "all", "plus_scope": "plus"})

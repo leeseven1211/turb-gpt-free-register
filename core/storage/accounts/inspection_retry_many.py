@@ -31,8 +31,9 @@ def create_retries_many(conn, specifications: list[dict], *, config_snapshot: di
         if active:
             return {spec["task_id"]: {"id": int(active["id"]), "task_id": int(active["id"]), "created": False}
                     for spec in specifications}, []
-        scopes = {(spec["archived"], spec["plus_scope"]) for spec in specifications}
-        scope_columns = {scope: f"scope_{index}" for index, scope in enumerate(sorted(scopes))}
+        scopes = [(spec["archived"], spec.get("plus_scope", "all"), spec.get("team_scope", "all"))
+                  for spec in specifications]
+        scope_columns = {scope: f"scope_{index}" for index, scope in enumerate(sorted(set(scopes)))}
         columns, params = [], []
         for scope, column in scope_columns.items():
             predicate, values = inspections.scope_predicate(*scope)
@@ -51,16 +52,17 @@ def create_retries_many(conn, specifications: list[dict], *, config_snapshot: di
         by_scope = {scope: [row for row in accounts if row[column]] for scope, column in scope_columns.items()}
         parents, children, replies = [], [], {}
         live_parent = None
-        for spec in specifications:
+        for spec, scope in zip(specifications, scopes):
             if live_parent is not None:
                 replies[spec["task_id"]] = {"reference": live_parent, "created": False}
                 continue
-            population = by_scope[spec["archived"], spec["plus_scope"]]
+            population = by_scope[scope]
+            archived, plus_scope, team_scope = scope
             key, task_uuid, run_uuid = uuid.uuid4().hex, uuid.uuid4().hex, uuid.uuid4().hex
             parent = {"key": key, "task_uuid": task_uuid, "run_uuid": run_uuid,
                 "event_uuid": uuid.uuid4().hex, "cancellation_token": uuid.uuid4().hex,
                 "log_file": str(run_log.build_path(task_uuid=task_uuid, run_no=1, run_uuid=run_uuid)),
-                "data": {"archived": spec["archived"], "plus_scope": spec["plus_scope"], "workers": spec["workers"],
+                "data": {"archived": archived, "plus_scope": plus_scope, "team_scope": team_scope, "workers": spec["workers"],
                          "total_count": len(population), "submission_key": key},
                 "total": len(population), "active": 0, "failed": 0}
             for ordinal, account in enumerate(population, 1):
