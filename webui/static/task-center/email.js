@@ -1,24 +1,25 @@
 import { B as e, C as t, F as n, G as r, H as i, K as a, L as o, Q as s, S as c, X as l, _ as u, d, dt as f, et as p, ft as m, g as h, h as g, j as _, k as v, l as y, lt as b, m as x, n as S, s as C, st as w, v as T, x as E } from "./_plugin-vue_export-helper-BSZsFlS8.js";
 import { n as D, r as O, t as k } from "./client-B5R_MNgP.js";
 import { a as A, i as j, r as M, t as N } from "./bulkMutations-3wwPI3-H.js";
-import { a as ee, i as P, n as F, o as te, r as I, s as ne, t as L } from "./ListFilterSummary-DN3J0ibO.js";
-import { t as R } from "./ListResult-CDSUTaxx.js";
-import { t as z } from "./ListPagination-DkDYBtdx.js";
-import { n as re, t as B } from "./time-DOD6oyhP.js";
-import { n as V, t as H } from "./ColumnResizer-SH_iGXBa.js";
-import { t as ie } from "./TableState-DIqc-308.js";
-import { t as ae } from "./ListToolbar-DKzsGzeg.js";
-import { t as oe } from "./useNativeDialog-DWisXYg9.js";
-import { r as se } from "./taskIds-BlchWwUp.js";
+import { n as P, r as F, t as I } from "./ListFilterSummary-CVBQXPLg.js";
+import { t as L } from "./ListResult-CkJjKQHM.js";
+import { t as R } from "./ListPagination-DkDYBtdx.js";
+import { n as ee, t as z } from "./time-DOD6oyhP.js";
+import { n as te, t as B } from "./ColumnResizer-SH_iGXBa.js";
+import { t as V } from "./TableState-DIqc-308.js";
+import { t as ne } from "./ListToolbar-DKzsGzeg.js";
+import { i as re, n as ie, r as ae, t as oe } from "./PopoverTrigger-CYkW8izb.js";
+import { t as se } from "./useNativeDialog-DWisXYg9.js";
+import { r as ce } from "./taskIds-BlchWwUp.js";
 // src/features/email/presentation.ts
-var U = {
+var H = {
 	all: "全部邮箱池",
 	outlook: "Outlook",
 	generic_api: "通用 API",
 	cloudflare_domain: "域名邮箱",
 	icloud_hide: "iCloud 隐藏邮箱",
 	email_butler: "Butler 本地邮箱"
-}, W = {
+}, U = {
 	available: "可用",
 	used: "已用",
 	pending_sync: "导入处理中",
@@ -26,7 +27,7 @@ var U = {
 	replaced: "换绑后邮箱",
 	failed: "失败",
 	disabled: "已停用"
-}, G = {
+}, W = {
 	available: "待领取",
 	pending_sync: "导入处理中",
 	tombstone: "本地已删除",
@@ -37,22 +38,22 @@ var U = {
 	registered_unbound: "历史注册无本地账号",
 	failed: "失败",
 	disabled: "已停用"
-}, K = {
+}, G = {
 	available: "历史未领取",
 	disabled: "已停用",
 	reserved: "归属已保留",
 	used: "已绑定账号",
 	replaced: "换绑后地址",
 	retired: "历史停用"
-}, q = (e) => ({
+}, K = (e) => ({
 	source: e.source,
 	email: e.email
-}), J = (e) => `${e.source}|${e.email}`, Y = (e) => e instanceof Error ? e.message : String(e);
-function ce(e, t = 10) {
+}), q = (e) => `${e.source}|${e.email}`, J = (e) => e instanceof Error ? e.message : String(e);
+function le(e, t = 10) {
 	let n = Array.from(e);
 	return n.length > t ? n.slice(0, t - 1).join("") + "…" : e;
 }
-function X(e) {
+function Y(e) {
 	let t = e.resource_meta || {};
 	if (e.source === "outlook") {
 		let e = [
@@ -79,10 +80,10 @@ function X(e) {
 		detail: "由来源服务管理"
 	};
 }
-function le(e) {
+function ue(e) {
 	return [e.registered_account_id ? `账号 #${e.registered_account_id}` : "", e.root_task_id ? `任务 #${e.root_task_id}` : ""].filter(Boolean).join(" · ") || (["available", "disabled"].includes(e.state || "") ? "尚未领取" : "历史归属");
 }
-function ue(e) {
+function de(e) {
 	return {
 		service_fact_sync_pending: "导入处理中",
 		registration_confirmed: "注册成功保护",
@@ -98,7 +99,7 @@ function ue(e) {
 	}[e.error_code || e.reason_code || e.disabled_reason_code || ""] || (e.service_sync_error ? "处理异常" : e.note ? "备注记录" : e.disabled_reason ? "停用原因" : "—");
 }
 // src/features/email/readScope.ts
-function Z(e, t) {
+function X(e, t) {
 	let n = !1, r = !1, i = 0, a, o, s = () => n && !document.hidden && !r;
 	function c() {
 		i++, a?.abort(), a = void 0, clearTimeout(o), o = void 0, e.loading = !1;
@@ -112,7 +113,7 @@ function Z(e, t) {
 		try {
 			await t(r, o), o() && (e.error = "");
 		} catch (t) {
-			o() && !D(t) && (e.error = Y(t));
+			o() && !D(t) && (e.error = J(t));
 		} finally {
 			o() && (e.loading = !1, a = void 0);
 		}
@@ -138,7 +139,7 @@ function Z(e, t) {
 	};
 }
 // src/features/email/useEmailInventory.ts
-function de(e, t) {
+function fe(e, t) {
 	let n = s({
 		items: [],
 		parents: [],
@@ -159,7 +160,7 @@ function de(e, t) {
 		summaryError: "",
 		busy: !1,
 		pendingCommandId: ""
-	}), r, i = Z(n, async (t, r) => {
+	}), r, i = X(n, async (t, r) => {
 		for (let i = 0; i < 2; i++) {
 			let a = await e.inventory({
 				page: n.page,
@@ -180,7 +181,7 @@ function de(e, t) {
 			let i = await e.derivationSummary(t);
 			r() && (n.parents = i.parents || [], n.summaryError = "");
 		} catch (e) {
-			r() && !(e instanceof Error && e.name === "AbortError") && (n.summaryError = `子地址历史读取失败：${Y(e)}`);
+			r() && !(e instanceof Error && e.name === "AbortError") && (n.summaryError = `子地址历史读取失败：${J(e)}`);
 		}
 	});
 	function a(e) {
@@ -188,7 +189,7 @@ function de(e, t) {
 		t.length && (Object.assign(n.filters, e), n.page = 1, t.some((e) => e !== "q") && n.selected.clear(), i.schedule(t.every((e) => e === "q") ? 250 : 0));
 	}
 	function o(e, t) {
-		t ? n.selected.set(J(e), q(e)) : n.selected.delete(J(e));
+		t ? n.selected.set(q(e), K(e)) : n.selected.delete(q(e));
 	}
 	function c(e) {
 		for (let t of n.items) o(t, e);
@@ -197,7 +198,7 @@ function de(e, t) {
 		try {
 			await t.onInventoryChanged();
 		} catch (e) {
-			t.notify(`显示刷新失败：${Y(e)}`, { tone: "warning" });
+			t.notify(`显示刷新失败：${J(e)}`, { tone: "warning" });
 		}
 		await i.refresh();
 	}
@@ -208,7 +209,7 @@ function de(e, t) {
 				await e();
 			} catch (e) {
 				if (e instanceof Error && e.name === "AbortError") return;
-				e instanceof N ? t.notify(e.message, { tone: "warning" }) : t.notify(`操作失败：${Y(e)}`, { tone: "error" });
+				e instanceof N ? t.notify(e.message, { tone: "warning" }) : t.notify(`操作失败：${J(e)}`, { tone: "error" });
 			} finally {
 				n.busy = !1, n.pendingCommandId = "";
 			}
@@ -225,7 +226,7 @@ function de(e, t) {
 		});
 	}
 	async function p() {
-		let r = Array.from(n.selected.values(), q), i = n.filters.source;
+		let r = Array.from(n.selected.values(), K), i = n.filters.source;
 		r.length && !n.busy && await u(async () => {
 			if (!await t.confirm(`确定从本地邮箱池移除选中的 ${r.length} 个邮箱吗？\n\n仅本地移除，不抹历史；存在本地址账号或换绑账号时会跳过；已用、未知或有成功历史的地址保留租约；母子地址分别判断，保留必要收码资料。`)) return;
 			let a = await e.bulkDelete({
@@ -233,15 +234,15 @@ function de(e, t) {
 				source: i
 			}, d);
 			n.pendingCommandId = "";
-			let o = Array.isArray(a.deleted) ? a.deleted : [], s = new Set(r.map(J)), c = new Set(o.map(J).filter((e) => s.has(e)));
+			let o = Array.isArray(a.deleted) ? a.deleted : [], s = new Set(r.map(q)), c = new Set(o.map(q).filter((e) => s.has(e)));
 			for (let e of c) n.selected.delete(e);
-			c.size && (n.items = n.items.filter((e) => !c.has(J(e))), n.total = Math.max(0, n.total - c.size));
+			c.size && (n.items = n.items.filter((e) => !c.has(q(e))), n.total = Math.max(0, n.total - c.size));
 			let u = a.lease_retained_count ?? o.filter((e) => e.sync?.lease_retained).length;
 			f(`已删除 ${a.deleted_count ?? c.size} 个`, a.skipped, u), await l();
 		});
 	}
 	async function m(r) {
-		let i = Array.from(n.selected.values(), q), a = n.filters.source;
+		let i = Array.from(n.selected.values(), K), a = n.filters.source;
 		if (!i.length || n.busy) return;
 		let o = {
 			available: "未使用/可用",
@@ -258,17 +259,17 @@ function de(e, t) {
 			}, d);
 			n.pendingCommandId = "";
 			let c = Array.isArray(s.updated) ? s.updated : [];
-			for (let e of c) i.some((t) => J(t) === J(e)) && n.selected.delete(J(e));
+			for (let e of c) i.some((t) => q(t) === q(e)) && n.selected.delete(q(e));
 			f(`已更新 ${s.updated_count ?? c.length} 个`, s.skipped), await l();
 		});
 	}
 	async function h(r, i) {
-		let a = q(r);
+		let a = K(r);
 		await u(async () => {
 			if (i === "delete") {
 				if (!await t.confirm(`确定从本地邮箱池移除 ${a.email}？\n\n仅本地移除，不抹历史；存在本地址账号或换绑账号时会跳过；已用、未知或有成功历史的地址保留租约；母子地址分别判断，保留必要收码资料。`)) return;
 				let r = await e.delete(a);
-				r.deleted ? (n.selected.delete(J(a)), n.items = n.items.filter((e) => J(e) !== J(a)), n.total = Math.max(0, n.total - 1), t.notify(r.sync?.message || "本地已移除，保留使用历史", { tone: "success" }), await l()) : t.notify(r.reason ? `未能移除：${r.reason}` : "邮箱未能移除", { tone: "warning" });
+				r.deleted ? (n.selected.delete(q(a)), n.items = n.items.filter((e) => q(e) !== q(a)), n.total = Math.max(0, n.total - 1), t.notify(r.sync?.message || "本地已移除，保留使用历史", { tone: "success" }), await l()) : t.notify(r.reason ? `未能移除：${r.reason}` : "邮箱未能移除", { tone: "warning" });
 			} else {
 				if (["replaced", "pending_sync"].includes(r.status || "")) return;
 				let n = {
@@ -289,7 +290,7 @@ function de(e, t) {
 		});
 	}
 	async function g(n) {
-		let i = q(n);
+		let i = K(n);
 		await u(async () => {
 			r = new AbortController();
 			let n = r.signal, a = await e.secret(i, n);
@@ -300,7 +301,7 @@ function de(e, t) {
 		});
 	}
 	async function _() {
-		let i = n.items.map(q);
+		let i = n.items.map(K);
 		i.length && await u(async () => {
 			r = new AbortController();
 			let n = r.signal, a = await e.secrets(i, n);
@@ -348,7 +349,7 @@ function de(e, t) {
 	};
 }
 // src/features/email/useEmailHistory.ts
-var Q = () => ({
+var Z = () => ({
 	source: "all",
 	parent_id: "",
 	q: "",
@@ -358,18 +359,18 @@ var Q = () => ({
 	created_from: "",
 	created_to: ""
 });
-function fe(e, t) {
+function pe(e, t) {
 	let n = s({
 		items: [],
 		total: 0,
 		page: 1,
 		size: 50,
-		filters: Q(),
+		filters: Z(),
 		parentEmail: "",
 		selected: /* @__PURE__ */ new Map(),
 		loading: !1,
 		error: ""
-	}), r = Z(n, async (t, r) => {
+	}), r = X(n, async (t, r) => {
 		for (let i = 0; i < 2; i++) {
 			let a = await e.history({
 				page: n.page,
@@ -409,10 +410,10 @@ function fe(e, t) {
 			for (let t of n.items) a(t, e);
 		},
 		resetFilters() {
-			Object.assign(n.filters, Q()), n.parentEmail = "", n.selected.clear(), n.page = 1, r.schedule();
+			Object.assign(n.filters, Z()), n.parentEmail = "", n.selected.clear(), n.page = 1, r.schedule();
 		},
 		scopeParent(e) {
-			Object.assign(n.filters, Q(), {
+			Object.assign(n.filters, Z(), {
 				source: e.source,
 				parent_id: String(e.id)
 			}), n.parentEmail = e.email, n.selected.clear(), n.page = 1, r.schedule();
@@ -432,13 +433,13 @@ function fe(e, t) {
 			else try {
 				await t.clipboard(e.map((e) => e.email).filter(Boolean).join("\n")), t.notify(`已复制 ${e.length} 条历史子邮箱`);
 			} catch (e) {
-				t.notify(`复制失败：${Y(e)}`);
+				t.notify(`复制失败：${J(e)}`);
 			}
 		}
 	};
 }
 // src/features/email/useLocalImport.ts
-var pe = {
+var Q = {
 	outlook: {
 		label: "Outlook 邮箱池",
 		placeholder: "email----password----clientId----refreshToken",
@@ -489,7 +490,7 @@ function me(e, t) {
 			let i = await e.localPreview(t, o.signal);
 			return d !== a || !r || document.hidden || !n.open || s !== JSON.stringify(l()) ? null : (n.preview = i, c = s, i);
 		} catch (e) {
-			return d === a && !D(e) && (n.error = Y(e)), null;
+			return d === a && !D(e) && (n.error = J(e)), null;
 		} finally {
 			d === a && (n.loading = !1);
 		}
@@ -517,14 +518,14 @@ function me(e, t) {
 			} catch (e) {
 				t.notify("邮箱库存显示刷新失败", {
 					tone: "warning",
-					details: Y(e)
+					details: J(e)
 				});
 			}
 		} catch (e) {
 			let n = e instanceof k && e.status >= 400 && e.status < 500;
 			t.notify(n ? "导入被拒绝" : "导入结果未确认", {
 				tone: "error",
-				details: `${Y(e)}。${n ? "已保留原素材。" : "已保留原素材，请先核对库存。系统不会自动重复提交。"}`
+				details: `${J(e)}。${n ? "已保留原素材。" : "已保留原素材，请先核对库存。系统不会自动重复提交。"}`
 			});
 		} finally {
 			n.busy = !1;
@@ -536,7 +537,7 @@ function me(e, t) {
 		preview: f,
 		submit: p,
 		open(e = "outlook") {
-			n.open = !0, pe[e] && n.source !== e && d({ source: e });
+			n.open = !0, Q[e] && n.source !== e && d({ source: e });
 		},
 		close() {
 			n.open = !1, u();
@@ -737,19 +738,19 @@ function Ce(e, t, n) {
 		return `当前可用 ${Number(e.available || 0)} 个 · 本次可导入 ${Number(e.selected || 0)} 个。${t.length ? `${Number.isSafeInteger(e.resource_total) ? `当前查询范围 ${e.resource_total} 个` : "当前查询范围"}：${t.join(" · ")}。` : ""}Butler“未租用”不等于可用于 OpenAI。查询不占用库存；确认后由 Butler 分配地址，导入时再核对本地占用。`;
 	});
 	function N() {
-		clearTimeout(p), y() && r.batch && r.batch.status !== "cancelled" && (w.value || r.resumePending) && (p = setTimeout(() => void z(), 2e3));
+		clearTimeout(p), y() && r.batch && r.batch.status !== "cancelled" && (w.value || r.resumePending) && (p = setTimeout(() => void B(), 2e3));
 	}
-	function ee() {
+	function P() {
 		let e = Number(r.batch?.imported || 0);
 		!e || e === h || _ || w.value && h >= 0 && v() - g < 15e3 || (_ = Promise.resolve().then(() => t.onInventoryChanged()).then(() => {
 			h = e;
 		}, (e) => {
-			r.error = `邮箱已导入，但显示未完全刷新：${Y(e)}`;
+			r.error = `邮箱已导入，但显示未完全刷新：${J(e)}`;
 		}).finally(() => {
-			_ = null, g = v(), !w.value && Number(r.batch?.imported || 0) !== e && ee();
+			_ = null, g = v(), !w.value && Number(r.batch?.imported || 0) !== e && P();
 		}));
 	}
-	function P(e) {
+	function F(e) {
 		if (!e.batch?.batch_id) throw Error("服务端未返回导入批次");
 		if (r.batch && r.batch.batch_id !== e.batch.batch_id) throw Error("服务端返回了不同批次，保留原批次恢复原请求");
 		let t = r.batch?.status === "cancelled";
@@ -769,9 +770,9 @@ function Ce(e, t, n) {
 		} catch {
 			r.error = "原请求已保存，批次编号暂未写入浏览器；重开后将恢复原请求。";
 		}
-		ee();
+		P();
 	}
-	async function F() {
+	async function I() {
 		if (!y() || !r.open || r.request || r.busy) return;
 		let t = { ...r.filters };
 		if (S(), r.error = "", !he.some((e) => e.value === t.provider)) {
@@ -793,18 +794,18 @@ function Ce(e, t, n) {
 				filters: t
 			}, i.selected || (r.error = "当前没有可用于 OpenAI 的邮箱，请在 Butler 按目标服务核对来源状态、历史占用和冷却限制后刷新数量。");
 		} catch (e) {
-			n === o && !D(e) && (r.error = `查询可用数量失败：${Y(e)}`);
+			n === o && !D(e) && (r.error = `查询可用数量失败：${J(e)}`);
 		} finally {
 			n === o && (r.previewing = !1);
 		}
 	}
-	function te(e) {
-		r.request || (Object.assign(r.filters, e), S(), r.error = "", y() && r.open && (f = setTimeout(() => void F(), 400)));
+	function L(e) {
+		r.request || (Object.assign(r.filters, e), S(), r.error = "", y() && r.open && (f = setTimeout(() => void I(), 400)));
 	}
-	async function I() {
+	async function R() {
 		if (r.open = !0, r.storageError) return;
 		if (r.batch) {
-			await z();
+			await B();
 			return;
 		}
 		if (r.request) {
@@ -819,14 +820,14 @@ function Ce(e, t, n) {
 			if (t !== o || !y() || !r.open) return;
 			n.providers?.length && (r.providers = n.providers);
 		} catch (e) {
-			t === o && !D(e) && (r.error = `读取导入选项失败：${Y(e)}`);
+			t === o && !D(e) && (r.error = `读取导入选项失败：${J(e)}`);
 		}
-		t === o && await F();
+		t === o && await I();
 	}
-	function ne() {
+	function ee() {
 		r.open = !1, S();
 	}
-	async function L() {
+	async function z() {
 		if (r.busy || r.polling || !r.request || r.batch?.status === "cancelled" || r.batch && !r.batch.can_retry) return;
 		let t = {
 			request_id: r.request.request_id,
@@ -835,7 +836,7 @@ function Ce(e, t, n) {
 		r.busy = !0, r.error = "";
 		try {
 			let n = await (i ? e.retryBatch(i.batch_id, t) : e.createBatch(t));
-			i && (r.resumePending = Se(i)), P(n);
+			i && (r.resumePending = Se(i)), F(n);
 		} catch (e) {
 			if (!r.batch && e instanceof k && [
 				"import_preview_not_found",
@@ -843,16 +844,16 @@ function Ce(e, t, n) {
 				"import_preview_empty",
 				"import_snapshot_conflict"
 			].includes(e.code)) try {
-				n.storage.removeItem(ye), r.request = null, S(), r.error = `导入尚未开始：${Y(e)}。请重新预览。`;
+				n.storage.removeItem(ye), r.request = null, S(), r.error = `导入尚未开始：${J(e)}。请重新预览。`;
 			} catch {
 				r.error = "导入尚未开始，但原记录暂未清除；请恢复浏览器存储后重试原请求。";
 			}
-			else r.error = `导入请求失败：${Y(e)}。请${r.batch ? "继续原批次" : "重试原请求"}恢复，已保留原编号。`;
+			else r.error = `导入请求失败：${J(e)}。请${r.batch ? "继续原批次" : "重试原请求"}恢复，已保留原编号。`;
 		} finally {
 			r.busy = !1, N();
 		}
 	}
-	async function R() {
+	async function te() {
 		if (!(r.busy || r.request || !r.preview || r.preview.selected < 1)) {
 			if (JSON.stringify(r.filters) !== JSON.stringify(r.preview.filters)) S(), r.error = "筛选已变化，请刷新可用数量。";
 			else {
@@ -867,11 +868,11 @@ function Ce(e, t, n) {
 					r.request = null, r.error = "无法保存导入请求，请启用浏览器本地存储后重试。";
 					return;
 				}
-				await L();
+				await z();
 			}
 		}
 	}
-	async function z() {
+	async function B() {
 		if (m) return m;
 		if (!y() || !r.batch || r.busy) return;
 		clearTimeout(p);
@@ -881,30 +882,30 @@ function Ce(e, t, n) {
 			try {
 				let i = await e.batch(n, u.signal);
 				if (t !== c || !y() || r.batch?.batch_id !== n) return;
-				r.error = "", P(i);
+				r.error = "", F(i);
 			} catch (e) {
-				t === c && !D(e) && (r.error = `暂时无法读取原批次：${Y(e)}。请重开此窗口恢复查看。`);
+				t === c && !D(e) && (r.error = `暂时无法读取原批次：${J(e)}。请重开此窗口恢复查看。`);
 			} finally {
 				t === c && (r.polling = !1, m = null, N());
 			}
 		})();
 		m = i, await i;
 	}
-	async function re() {
+	async function V() {
 		if (r.busy || !O.value || !r.batch) return;
 		let t = r.batch.batch_id;
 		r.busy = !0, r.error = "";
 		try {
 			let n = await e.cancelBatch(t);
-			if (P(n), n.batch.status !== "cancelled" && !be(n.batch.status)) throw Error("服务端未返回终止回执");
+			if (F(n), n.batch.status !== "cancelled" && !be(n.batch.status)) throw Error("服务端未返回终止回执");
 			c++, u?.abort(), m = null, r.polling = !1;
 		} catch (e) {
-			r.error = `终止请求失败：${Y(e)}。已保留原批次，请重试终止或查看原批次状态。`;
+			r.error = `终止请求失败：${J(e)}。已保留原批次，请重试终止或查看原批次状态。`;
 		} finally {
 			r.busy = !1, N();
 		}
 	}
-	async function B() {
+	async function ne() {
 		if (!(!T.value || r.busy || r.polling)) {
 			try {
 				n.storage.removeItem(ye);
@@ -912,10 +913,10 @@ function Ce(e, t, n) {
 				r.error = "无法清除上次导入记录，请恢复浏览器存储后重试。";
 				return;
 			}
-			C(), r.request = null, r.batch = null, r.resumePending = null, r.error = "", h = -1, g = 0, await F();
+			C(), r.request = null, r.batch = null, r.resumePending = null, r.error = "", h = -1, g = 0, await I();
 		}
 	}
-	function V(e) {
+	function re(e) {
 		if (e.key === "turb.butler-import.v1" && e.newValue && r.batch) try {
 			let t = JSON.parse(e.newValue);
 			if (t.batch_id !== r.batch.batch_id || t.batch_status !== "cancelled") return;
@@ -927,7 +928,7 @@ function Ce(e, t, n) {
 			};
 		} catch {}
 	}
-	return window.addEventListener("storage", V), {
+	return window.addEventListener("storage", re), {
 		state: r,
 		isRunning: w,
 		canReset: T,
@@ -936,20 +937,20 @@ function Ce(e, t, n) {
 		batchTitle: A,
 		batchDetails: j,
 		availability: M,
-		open: I,
-		close: ne,
-		preview: F,
-		changeFilters: te,
-		apply: R,
-		retry: L,
-		poll: z,
-		cancel: re,
-		reset: B,
+		open: R,
+		close: ee,
+		preview: I,
+		changeFilters: L,
+		apply: te,
+		retry: z,
+		poll: B,
+		cancel: V,
+		reset: ne,
 		setActive(e) {
-			a || e === i || (i = e, e ? r.batch ? z() : r.open && !r.request && I() : C());
+			a || e === i || (i = e, e ? r.batch ? B() : r.open && !r.request && R() : C());
 		},
 		dispose() {
-			a = !0, C(), window.removeEventListener("storage", V);
+			a = !0, C(), window.removeEventListener("storage", re);
 		}
 	};
 }
@@ -978,7 +979,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 		"butlerImport"
 	],
 	setup(t, { emit: i }) {
-		let a = t, s = i, c = (e) => e === !0 || e === "true", l = (e) => e.kind === "local_pool" || (e.default_visible === void 0 ? c(e.enabled) || c(e.dependency) : c(e.default_visible)), f = x(() => a.sources.filter((e) => !l(e)).length), p = x(() => a.expanded ? a.sources : a.sources.filter(l)), _ = (e) => e.kind !== "on_demand" && !!U[e.source] && e.source !== "all";
+		let a = t, s = i, c = (e) => e === !0 || e === "true", l = (e) => e.kind === "local_pool" || (e.default_visible === void 0 ? c(e.enabled) || c(e.dependency) : c(e.default_visible)), f = x(() => a.sources.filter((e) => !l(e)).length), p = x(() => a.expanded ? a.sources : a.sources.filter(l)), _ = (e) => e.kind !== "on_demand" && !!H[e.source] && e.source !== "all";
 		function v(e) {
 			return e.kind === "local_pool" ? "本地库存" : c(e.enabled) ? "已启用" : c(e.dependency) ? "收码依赖" : c(e.history_available) || Number(e.total) > 0 ? "历史/已停用" : "未启用";
 		}
@@ -1009,7 +1010,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 				onClick: (e) => _(t) && s("source", t.source)
 			}, {
 				default: r(() => [
-					g("div", je, [g("strong", null, m(t.label || w(U)[t.source] || t.source), 1), g("span", null, m(v(t)), 1)]),
+					g("div", je, [g("strong", null, m(t.label || w(H)[t.source] || t.source), 1), g("span", null, m(v(t)), 1)]),
 					g("strong", Me, m(t.kind === "on_demand" ? "按需" : t.available ?? 0), 1),
 					g("p", null, m(t.kind === "on_demand" ? "运行时领取 / 创建" : `总数 ${t.total || 0} · 已用 ${t.used || 0} · 失败 ${t.failed || 0} · 停用 ${t.disabled || 0}`), 1),
 					t.dependency_reason ? (n(), T("small", Ne, m(t.dependency_reason), 1)) : u("", !0)
@@ -1081,7 +1082,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 		function b(e) {
 			v || s("change", e.target.value);
 		}
-		return (t, i) => (n(), h(I, {
+		return (t, i) => (n(), h(F, {
 			label: e.label,
 			active: f.value,
 			summary: [e.value, e.endValue].filter(Boolean).join(" 至 "),
@@ -1205,7 +1206,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 		}), i(() => l.items, () => {
 			C && _.value && (_.value.scrollTop = 0, C = !1);
 		}, { flush: "post" });
-		let D = V({
+		let D = te({
 			defaults: [
 				40,
 				228,
@@ -1221,7 +1222,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 			totalStorageKey: "gpt_console_table_total_outlook",
 			min: 28,
 			max: 2e4
-		}), O = x(() => l.items.filter((e) => l.selected.has(J(e))).length), k = x(() => Object.entries(l.filters).filter(([e, t]) => t && (e !== "source" || t !== "all")).map(([e, t]) => ({
+		}), O = x(() => l.items.filter((e) => l.selected.has(q(e))).length), k = x(() => Object.entries(l.filters).filter(([e, t]) => t && (e !== "source" || t !== "all")).map(([e, t]) => ({
 			key: e,
 			label: `${{
 				q: "邮箱",
@@ -1229,47 +1230,47 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 				status: "状态",
 				used_date: "最近使用日期",
 				usage: "使用情况"
-			}[e]}：${e === "source" ? U[t] || t : e === "status" ? W[t] || t : e === "usage" && G[t] || t}`,
+			}[e]}：${e === "source" ? H[t] || t : e === "status" ? U[t] || t : e === "usage" && W[t] || t}`,
 			removeLabel: `移除${e}筛选`
-		}))), A = x(() => Object.entries(U).filter(([e]) => e !== "all").map(([e, t]) => ({
+		}))), A = x(() => Object.entries(H).filter(([e]) => e !== "all").map(([e, t]) => ({
 			value: e,
 			label: t,
 			count: l.facets.source ? l.facets.source.find((t) => t.value === e)?.count ?? 0 : void 0
 		}))), j = x(() => [.../* @__PURE__ */ new Set([
-			...Object.keys(W),
+			...Object.keys(U),
 			...(l.facets.status || []).map((e) => e.value),
 			l.filters.status
 		])].filter(Boolean).map((e) => ({
 			value: e,
-			label: W[e] || e,
+			label: U[e] || e,
 			count: l.facets.status ? l.facets.status.find((t) => t.value === e)?.count ?? 0 : void 0
 		}))), M = [
 			{
 				value: "bound",
-				label: G.bound
+				label: W.bound
 			},
 			{
 				value: "replaced",
-				label: G.replaced
+				label: W.replaced
 			},
 			{
 				value: "used_unbound",
-				label: G.used_unbound
+				label: W.used_unbound
 			},
 			{
 				value: "account_deleted",
-				label: G.account_deleted
+				label: W.account_deleted
 			},
 			{
 				value: "registered_unbound",
-				label: G.registered_unbound
+				label: W.registered_unbound
 			}
-		], N = (e) => l.parents.find((t) => t.source === e.source && String(t.parent_id) === String(e.id) && Number(t.child_count) > 0), I = (e) => e.service_sync_error || e.note || e.disabled_reason || "", oe = {
+		], N = (e) => l.parents.find((t) => t.source === e.source && String(t.parent_id) === String(e.id) && Number(t.child_count) > 0), F = (e) => e.service_sync_error || e.note || e.disabled_reason || "", se = {
 			available: "恢复可用",
 			disabled: "停用",
 			failed: "标失败"
 		};
-		function se(e) {
+		function ce(e) {
 			return {
 				available: "success",
 				used: "active",
@@ -1278,7 +1279,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 				failed: "danger"
 			}[e || ""] || "neutral";
 		}
-		function K(e) {
+		function G(e) {
 			return {
 				available: "success",
 				used_unbound: "active",
@@ -1288,14 +1289,14 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 				failed: "danger"
 			}[e || ""] || "neutral";
 		}
-		function q(e) {
-			let t = X(e).text;
+		function K(e) {
+			let t = Y(e).text;
 			return t.includes("缺少") ? "danger" : t.includes("已配置") ? "success" : "neutral";
 		}
-		function Y(e) {
+		function J(e) {
 			return e.registered_account_id == null || !["bound", "replaced"].includes(e.usage_state || "") ? "" : e.usage_state === "replaced" ? `旧址关联 · 账号 #${e.registered_account_id}` : `账号 #${e.registered_account_id}`;
 		}
-		function ce(e) {
+		function le(e) {
 			return {
 				outlook: "#377dff",
 				generic_api: "#7c5cf0",
@@ -1304,27 +1305,27 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 				email_butler: "#1f9d75"
 			}[e] || "#98a2b3";
 		}
-		function le(e) {
-			return Object.entries(oe).filter(([t]) => t !== e.status);
+		function ue(e) {
+			return Object.entries(se).filter(([t]) => t !== e.status);
 		}
-		function Z(e, t) {
+		function X(e, t) {
 			S.value = null, a.owner.rowAction(e, t);
 		}
-		function de(e) {
+		function fe(e) {
 			a.owner.updateFilters({ [e]: e === "source" ? "all" : "" });
 		}
-		function Q(e) {
+		function Z(e) {
 			return e.last_activity_at || e.used_at || e.updated_at || e.created_at;
 		}
-		function fe(e) {
-			return `${e.used_at ? "最近使用" : e.last_activity_at ? "最近更新" : "导入时间"}：${re(Q(e))}${e.synced_at ? `\n同步：${re(e.synced_at)}` : ""}`;
+		function pe(e) {
+			return `${e.used_at ? "最近使用" : e.last_activity_at ? "最近更新" : "导入时间"}：${ee(Z(e))}${e.synced_at ? `\n同步：${ee(e.synced_at)}` : ""}`;
 		}
 		return (t, i) => (n(), T("section", {
 			class: "ui-list em-list em-inventory",
 			"aria-label": "邮箱池",
 			"aria-busy": w(l).loading
 		}, [
-			c(ae, {
+			c(ne, {
 				class: "em-toolbar",
 				filtered: k.value.length > 0
 			}, {
@@ -1383,9 +1384,9 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 							onClick: i[3] ||= (t) => e.owner.bulkDelete()
 						}, "删除选中", 8, rt)
 					])) : u("", !0),
-					c(L, {
+					c(I, {
 						items: k.value,
-						onRemove: de
+						onRemove: fe
 					}, null, 8, ["items"])
 				]),
 				_: 1
@@ -1422,7 +1423,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						indeterminate: O.value > 0 && O.value < w(l).items.length,
 						disabled: !w(l).items.length,
 						onChange: i[12] ||= (t) => e.owner.togglePage(t.target.checked)
-					}, null, 40, lt), c(H, {
+					}, null, 40, lt), c(B, {
 						label: "选择",
 						onStart: i[13] ||= (e) => w(D).resize(0, e),
 						onNudge: i[14] ||= (e) => w(D).resizeWithKeyboard(0, e)
@@ -1432,7 +1433,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						value: w(l).filters.q,
 						active: e.active,
 						onChange: i[15] ||= (t) => e.owner.updateFilters({ q: t })
-					}, null, 8, ["value", "active"]), c(H, {
+					}, null, 8, ["value", "active"]), c(B, {
 						label: "邮箱",
 						onStart: i[16] ||= (e) => w(D).resize(1, e),
 						onNudge: i[17] ||= (e) => w(D).resizeWithKeyboard(1, e)
@@ -1448,7 +1449,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						"value",
 						"options",
 						"active"
-					]), c(H, {
+					]), c(B, {
 						label: "类型",
 						onStart: i[19] ||= (e) => w(D).resize(2, e),
 						onNudge: i[20] ||= (e) => w(D).resizeWithKeyboard(2, e)
@@ -1463,7 +1464,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						"value",
 						"options",
 						"active"
-					]), c(H, {
+					]), c(B, {
 						label: "状态",
 						onStart: i[22] ||= (e) => w(D).resize(3, e),
 						onNudge: i[23] ||= (e) => w(D).resizeWithKeyboard(3, e)
@@ -1474,12 +1475,12 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						options: M,
 						active: e.active,
 						onChange: i[24] ||= (t) => e.owner.updateFilters({ usage: t })
-					}, null, 8, ["value", "active"]), c(H, {
+					}, null, 8, ["value", "active"]), c(B, {
 						label: "使用情况",
 						onStart: i[25] ||= (e) => w(D).resize(4, e),
 						onNudge: i[26] ||= (e) => w(D).resizeWithKeyboard(4, e)
 					})]),
-					g("th", null, [i[38] ||= E("凭证配置", -1), c(H, {
+					g("th", null, [i[38] ||= E("凭证配置", -1), c(B, {
 						label: "凭证配置",
 						onStart: i[27] ||= (e) => w(D).resize(5, e),
 						onNudge: i[28] ||= (e) => w(D).resizeWithKeyboard(5, e)
@@ -1490,30 +1491,30 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						value: w(l).filters.used_date,
 						active: e.active,
 						onChange: i[29] ||= (t) => e.owner.updateFilters({ used_date: t })
-					}, null, 8, ["value", "active"]), c(H, {
+					}, null, 8, ["value", "active"]), c(B, {
 						label: "最近活动",
 						onStart: i[30] ||= (e) => w(D).resize(6, e),
 						onNudge: i[31] ||= (e) => w(D).resizeWithKeyboard(6, e)
 					})]),
-					g("th", null, [i[39] ||= E("备注 / 原因", -1), c(H, {
+					g("th", null, [i[39] ||= E("备注 / 原因", -1), c(B, {
 						label: "备注 / 原因",
 						onStart: i[32] ||= (e) => w(D).resize(7, e),
 						onNudge: i[33] ||= (e) => w(D).resizeWithKeyboard(7, e)
 					})]),
-					g("th", null, [i[40] ||= E("操作", -1), c(H, {
+					g("th", null, [i[40] ||= E("操作", -1), c(B, {
 						label: "操作",
 						onStart: i[34] ||= (e) => w(D).resize(8, e),
 						onNudge: i[35] ||= (e) => w(D).resizeWithKeyboard(8, e)
 					})])
 				])]),
 				g("tbody", null, [(n(!0), T(d, null, o(w(l).items, (t) => (n(), T("tr", {
-					key: w(J)(t),
-					class: b({ "is-selected": w(l).selected.has(w(J)(t)) })
+					key: w(q)(t),
+					class: b({ "is-selected": w(l).selected.has(w(q)(t)) })
 				}, [
 					g("td", ut, [g("input", {
 						type: "checkbox",
 						"aria-label": `选择邮箱 ${t.email}`,
-						checked: w(l).selected.has(w(J)(t)),
+						checked: w(l).selected.has(w(q)(t)),
 						onChange: (n) => e.owner.toggle(t, n.target.checked)
 					}, null, 40, dt)]),
 					g("td", null, [N(t) ? (n(), T("button", {
@@ -1526,32 +1527,32 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 							`历史子地址 ${N(t)?.child_count} 个`
 						].filter(Boolean).join(" · "),
 						onClick: (e) => s("parent", t)
-					}, [c(F, {
+					}, [c(P, {
 						text: t.email,
 						secondary: `查看历史 · ${N(t)?.child_count} 个`
-					}, null, 8, ["text", "secondary"])], 8, ft)) : (n(), h(F, {
+					}, null, 8, ["text", "secondary"])], 8, ft)) : (n(), h(P, {
 						key: 1,
 						text: t.email,
 						secondary: t.remote_label || void 0
 					}, null, 8, ["text", "secondary"]))]),
-					g("td", null, [c(F, { text: w(U)[t.source] || t.source }, {
+					g("td", null, [c(P, { text: w(H)[t.source] || t.source }, {
 						default: r(() => [g("span", pt, [g("i", {
-							style: f({ background: ce(t.source) }),
+							style: f({ background: le(t.source) }),
 							"aria-hidden": "true"
-						}, null, 4), E(m(w(U)[t.source] || t.source), 1)])]),
+						}, null, 4), E(m(w(H)[t.source] || t.source), 1)])]),
 						_: 2
 					}, 1032, ["text"])]),
-					g("td", null, [c(F, { text: w(W)[t.status || ""] || t.status || "状态记录缺失" }, {
-						default: r(() => [g("span", { class: b(["em-tone", `is-${se(t.status)}`]) }, [i[41] ||= g("i", { "aria-hidden": "true" }, null, -1), E(m(w(W)[t.status || ""] || t.status || "状态记录缺失"), 1)], 2)]),
+					g("td", null, [c(P, { text: w(U)[t.status || ""] || t.status || "状态记录缺失" }, {
+						default: r(() => [g("span", { class: b(["em-tone", `is-${ce(t.status)}`]) }, [i[41] ||= g("i", { "aria-hidden": "true" }, null, -1), E(m(w(U)[t.status || ""] || t.status || "状态记录缺失"), 1)], 2)]),
 						_: 2
 					}, 1032, ["text"])]),
-					g("td", null, [t.usage_detail ? (n(), h(R, {
+					g("td", null, [t.usage_detail ? (n(), h(L, {
 						key: 0,
 						"data-email-usage-detail": t.usage_state,
-						label: w(G)[t.usage_state || t.status || ""] || t.usage_state || t.status || "状态记录缺失",
-						secondary: Y(t),
+						label: w(W)[t.usage_state || t.status || ""] || t.usage_state || t.status || "状态记录缺失",
+						secondary: J(t),
 						title: t.usage_detail,
-						tone: K(t.usage_state || t.status)
+						tone: G(t.usage_state || t.status)
 					}, {
 						details: r(() => [E(m(t.usage_detail), 1)]),
 						_: 2
@@ -1561,47 +1562,47 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						"secondary",
 						"title",
 						"tone"
-					])) : (n(), h(F, {
+					])) : (n(), h(P, {
 						key: 1,
-						text: w(G)[t.usage_state || t.status || ""] || t.usage_state || t.status || "状态记录缺失",
-						secondary: Y(t)
+						text: w(W)[t.usage_state || t.status || ""] || t.usage_state || t.status || "状态记录缺失",
+						secondary: J(t)
 					}, {
-						default: r(() => [g("span", { class: b(["em-tone", `is-${K(t.usage_state || t.status)}`]) }, [i[42] ||= g("i", { "aria-hidden": "true" }, null, -1), E(m(w(G)[t.usage_state || t.status || ""] || t.usage_state || t.status || "状态记录缺失"), 1)], 2)]),
+						default: r(() => [g("span", { class: b(["em-tone", `is-${G(t.usage_state || t.status)}`]) }, [i[42] ||= g("i", { "aria-hidden": "true" }, null, -1), E(m(w(W)[t.usage_state || t.status || ""] || t.usage_state || t.status || "状态记录缺失"), 1)], 2)]),
 						_: 2
 					}, 1032, ["text", "secondary"]))]),
-					g("td", null, [c(R, {
-						label: w(X)(t).text,
-						title: w(X)(t).detail,
-						tone: q(t)
+					g("td", null, [c(L, {
+						label: w(Y)(t).text,
+						title: w(Y)(t).detail,
+						tone: K(t)
 					}, {
-						details: r(() => [E(m(w(X)(t).detail), 1)]),
+						details: r(() => [E(m(w(Y)(t).detail), 1)]),
 						_: 2
 					}, 1032, [
 						"label",
 						"title",
 						"tone"
 					])]),
-					g("td", null, [c(R, v({ ref_for: !0 }, {
-						label: w(B)(Q(t)).text,
-						secondary: w(B)(Q(t)).secondary
-					}, { title: fe(t) }), {
-						details: r(() => [E(m(fe(t)), 1)]),
+					g("td", null, [c(L, v({ ref_for: !0 }, {
+						label: w(z)(Z(t)).text,
+						secondary: w(z)(Z(t)).secondary
+					}, { title: pe(t) }), {
+						details: r(() => [E(m(pe(t)), 1)]),
 						_: 2
 					}, 1040, ["title"])]),
-					g("td", null, [I(t) ? (n(), h(R, {
+					g("td", null, [F(t) ? (n(), h(L, {
 						key: 0,
 						"data-email-note": "",
-						label: w(ue)(t),
-						title: I(t),
+						label: w(de)(t),
+						title: F(t),
 						tone: t.service_sync_error ? "danger" : "neutral"
 					}, {
-						details: r(() => [E(m(I(t)), 1)]),
+						details: r(() => [E(m(F(t)), 1)]),
 						_: 2
 					}, 1032, [
 						"label",
 						"title",
 						"tone"
-					])) : (n(), h(F, {
+					])) : (n(), h(P, {
 						key: 1,
 						text: "—"
 					}))]),
@@ -1616,13 +1617,13 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 							disabled: w(l).busy,
 							onClick: (n) => e.owner.rowAction(t, "delete")
 						}, "删除", 8, gt),
-						["replaced", "pending_sync"].includes(t.status || "") ? u("", !0) : (n(), h(w(ne), {
+						["replaced", "pending_sync"].includes(t.status || "") ? u("", !0) : (n(), h(w(re), {
 							key: 0,
-							open: S.value === w(J)(t),
+							open: S.value === w(q)(t),
 							modal: !1,
-							"onUpdate:open": (e) => S.value = e ? w(J)(t) : null
+							"onUpdate:open": (e) => S.value = e ? w(q)(t) : null
 						}, {
-							default: r(() => [c(w(P), { "as-child": "" }, {
+							default: r(() => [c(w(oe), { "as-child": "" }, {
 								default: r(() => [g("button", {
 									type: "button",
 									class: "ui-link",
@@ -1630,8 +1631,8 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 									"aria-label": `更多邮箱操作 ${t.email}`
 								}, "更多", 8, _t)]),
 								_: 2
-							}, 1024), c(w(ee), null, {
-								default: r(() => [c(w(te), {
+							}, 1024), c(w(ie), null, {
+								default: r(() => [c(w(ae), {
 									class: "em-row-menu",
 									"aria-label": `${t.email} 的更多操作`,
 									side: "bottom",
@@ -1641,12 +1642,12 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 									"hide-when-detached": "",
 									onOpenAutoFocus: i[36] ||= y(() => {}, ["prevent"])
 								}, {
-									default: r(() => [(n(!0), T(d, null, o(le(t), ([e, r]) => (n(), T("button", {
+									default: r(() => [(n(!0), T(d, null, o(ue(t), ([e, r]) => (n(), T("button", {
 										key: e,
 										type: "button",
 										class: b({ "is-danger": e === "failed" }),
 										disabled: w(l).busy,
-										onClick: (n) => Z(t, e)
+										onClick: (n) => X(t, e)
 									}, m(r), 11, vt))), 128))]),
 									_: 2
 								}, 1032, ["aria-label"])]),
@@ -1655,7 +1656,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 							_: 2
 						}, 1032, ["open", "onUpdate:open"]))
 					])])
-				], 2))), 128)), w(l).items.length ? u("", !0) : (n(), h(ie, {
+				], 2))), 128)), w(l).items.length ? u("", !0) : (n(), h(V, {
 					key: 0,
 					colspan: 9,
 					loading: w(l).loading,
@@ -1666,7 +1667,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 					text: "调整筛选条件或导入新的邮箱资源。"
 				}, null, 8, ["loading", "error"]))])
 			], 4)], 544),
-			c(z, {
+			c(R, {
 				compact: "",
 				page: w(l).page,
 				size: w(l).size,
@@ -1715,7 +1716,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 		active: { type: Boolean }
 	},
 	setup(e) {
-		let t = e, i = t.owner.state, a = V({
+		let t = e, i = t.owner.state, a = te({
 			defaults: [
 				40,
 				248,
@@ -1736,7 +1737,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 		}, {
 			value: "outlook",
 			label: "Outlook"
-		}], p = Object.entries(K).map(([e, t]) => ({
+		}], p = Object.entries(G).map(([e, t]) => ({
 			value: e,
 			label: t
 		}));
@@ -1770,7 +1771,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 				related_q: "关联账号/任务",
 				created_from: "生成开始",
 				created_to: "生成结束"
-			}[e]}：${e === "source" ? U[t] || t : e === "state" ? K[t] || t : e === "parent_id" ? i.parentEmail || `#${t}` : t}`,
+			}[e]}：${e === "source" ? H[t] || t : e === "state" ? G[t] || t : e === "parent_id" ? i.parentEmail || `#${t}` : t}`,
 			removeLabel: `移除${e}筛选`
 		})));
 		function C(e) {
@@ -1782,7 +1783,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 			"aria-busy": w(i).loading
 		}, [
 			x[30] ||= g("p", { class: "ui-list-note" }, "子邮箱由你手动准备并导入本地库存；此处可查看、筛选和复制已有记录，Turb 不会自动生成。", -1),
-			c(ae, {
+			c(ne, {
 				"data-email-count-row": "",
 				filtered: S.value.length > 0
 			}, {
@@ -1802,7 +1803,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						onClick: x[2] ||= (...e) => w(a).resetColumns && w(a).resetColumns(...e)
 					}, "恢复列宽")
 				]),
-				default: r(() => [g("span", xt, [E(m(w(i).total) + " 条历史记录", 1), g("small", null, "当前页 " + m(w(i).items.length) + " 条" + m(w(i).selected.size ? ` · 已选 ${w(i).selected.size}` : ""), 1)]), c(L, {
+				default: r(() => [g("span", xt, [E(m(w(i).total) + " 条历史记录", 1), g("small", null, "当前页 " + m(w(i).items.length) + " 条" + m(w(i).selected.size ? ` · 已选 ${w(i).selected.size}` : ""), 1)]), c(I, {
 					items: S.value,
 					onRemove: C
 				}, null, 8, ["items"])]),
@@ -1828,7 +1829,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						indeterminate: s.value > 0 && s.value < w(i).items.length,
 						disabled: !w(i).items.length,
 						onChange: x[4] ||= (t) => e.owner.togglePage(t.target.checked)
-					}, null, 40, Et), c(H, {
+					}, null, 40, Et), c(B, {
 						label: "选择",
 						onStart: x[5] ||= (e) => w(a).resize(0, e),
 						onNudge: x[6] ||= (e) => w(a).resizeWithKeyboard(0, e)
@@ -1838,7 +1839,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						value: w(i).filters.q,
 						active: e.active,
 						onChange: x[7] ||= (t) => e.owner.updateFilters({ q: t })
-					}, null, 8, ["value", "active"]), c(H, {
+					}, null, 8, ["value", "active"]), c(B, {
 						label: "子邮箱",
 						onStart: x[8] ||= (e) => w(a).resize(1, e),
 						onNudge: x[9] ||= (e) => w(a).resizeWithKeyboard(1, e)
@@ -1848,7 +1849,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						value: w(i).filters.parent_q,
 						active: e.active,
 						onChange: x[10] ||= (t) => e.owner.updateFilters({ parent_q: t })
-					}, null, 8, ["value", "active"]), c(H, {
+					}, null, 8, ["value", "active"]), c(B, {
 						label: "母邮箱",
 						onStart: x[11] ||= (e) => w(a).resize(2, e),
 						onNudge: x[12] ||= (e) => w(a).resizeWithKeyboard(2, e)
@@ -1860,7 +1861,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						options: l,
 						active: e.active,
 						onChange: x[13] ||= (t) => e.owner.updateFilters({ source: t })
-					}, null, 8, ["value", "active"]), c(H, {
+					}, null, 8, ["value", "active"]), c(B, {
 						label: "来源",
 						onStart: x[14] ||= (e) => w(a).resize(3, e),
 						onNudge: x[15] ||= (e) => w(a).resizeWithKeyboard(3, e)
@@ -1875,7 +1876,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						"value",
 						"options",
 						"active"
-					]), c(H, {
+					]), c(B, {
 						label: "状态",
 						onStart: x[17] ||= (e) => w(a).resize(4, e),
 						onNudge: x[18] ||= (e) => w(a).resizeWithKeyboard(4, e)
@@ -1885,7 +1886,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						value: w(i).filters.related_q,
 						active: e.active,
 						onChange: x[19] ||= (t) => e.owner.updateFilters({ related_q: t })
-					}, null, 8, ["value", "active"]), c(H, {
+					}, null, 8, ["value", "active"]), c(B, {
 						label: "关联账号 / 任务",
 						onStart: x[20] ||= (e) => w(a).resize(5, e),
 						onNudge: x[21] ||= (e) => w(a).resizeWithKeyboard(5, e)
@@ -1902,12 +1903,12 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						"value",
 						"end-value",
 						"active"
-					]), c(H, {
+					]), c(B, {
 						label: "生成时间",
 						onStart: x[24] ||= (e) => w(a).resize(6, e),
 						onNudge: x[25] ||= (e) => w(a).resizeWithKeyboard(6, e)
 					})]),
-					g("th", null, [x[28] ||= E("操作", -1), c(H, {
+					g("th", null, [x[28] ||= E("操作", -1), c(B, {
 						label: "操作",
 						onStart: x[26] ||= (e) => w(a).resize(7, e),
 						onNudge: x[27] ||= (e) => w(a).resizeWithKeyboard(7, e)
@@ -1923,26 +1924,26 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						checked: w(i).selected.has(String(t.id)),
 						onChange: (n) => e.owner.toggle(t, n.target.checked)
 					}, null, 40, Ot)]),
-					g("td", null, [c(F, { text: t.email }, null, 8, ["text"])]),
-					g("td", null, [c(F, {
+					g("td", null, [c(P, { text: t.email }, null, 8, ["text"])]),
+					g("td", null, [c(P, {
 						text: t.parent_email || "—",
 						secondary: `母资源 #${t.parent_id || "—"}`
 					}, null, 8, ["text", "secondary"])]),
-					g("td", null, [c(F, { text: w(U)[t.source] || t.source }, {
+					g("td", null, [c(P, { text: w(H)[t.source] || t.source }, {
 						default: r(() => [g("span", kt, [g("i", {
 							style: f({ background: y(t.source) }),
 							"aria-hidden": "true"
-						}, null, 4), E(m(w(U)[t.source] || t.source), 1)])]),
+						}, null, 4), E(m(w(H)[t.source] || t.source), 1)])]),
 						_: 2
 					}, 1032, ["text"])]),
-					g("td", null, [c(F, { text: w(K)[t.state || ""] || t.state || "状态记录缺失" }, {
-						default: r(() => [g("span", { class: b(["em-tone", `is-${_(t.state)}`]) }, [x[29] ||= g("i", { "aria-hidden": "true" }, null, -1), E(m(w(K)[t.state || ""] || t.state || "状态记录缺失"), 1)], 2)]),
+					g("td", null, [c(P, { text: w(G)[t.state || ""] || t.state || "状态记录缺失" }, {
+						default: r(() => [g("span", { class: b(["em-tone", `is-${_(t.state)}`]) }, [x[29] ||= g("i", { "aria-hidden": "true" }, null, -1), E(m(w(G)[t.state || ""] || t.state || "状态记录缺失"), 1)], 2)]),
 						_: 2
 					}, 1032, ["text"])]),
-					g("td", null, [c(F, { text: w(le)(t) }, null, 8, ["text"])]),
-					g("td", null, [c(F, v({ ref_for: !0 }, w(B)(t.created_at)), null, 16)]),
-					g("td", null, [c(F, { text: "只读" })])
-				], 2))), 128)), w(i).items.length ? u("", !0) : (n(), h(ie, {
+					g("td", null, [c(P, { text: w(ue)(t) }, null, 8, ["text"])]),
+					g("td", null, [c(P, v({ ref_for: !0 }, w(z)(t.created_at)), null, 16)]),
+					g("td", null, [c(P, { text: "只读" })])
+				], 2))), 128)), w(i).items.length ? u("", !0) : (n(), h(V, {
 					key: 0,
 					colspan: 8,
 					loading: w(i).loading,
@@ -1953,7 +1954,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 					text: "请从 Email Butler 等来源手动准备邮箱，再导入本地库存。"
 				}, null, 8, ["loading", "error"]))])
 			], 4)]),
-			c(z, {
+			c(R, {
 				page: w(i).page,
 				size: w(i).size,
 				total: w(i).total,
@@ -1999,7 +2000,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 	},
 	setup(e) {
 		let t = e, r = t.owner.state, i = p();
-		return oe(i, () => r.open, () => t.active), (t, a) => (n(), T("dialog", {
+		return se(i, () => r.open, () => t.active), (t, a) => (n(), T("dialog", {
 			ref_key: "dialog",
 			ref: i,
 			class: "em-dialog",
@@ -2021,7 +2022,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 					value: w(r).source,
 					disabled: w(r).busy,
 					onChange: a[1] ||= (t) => e.owner.update({ source: t.target.value })
-				}, [(n(!0), T(d, null, o(w(pe), (e, t) => (n(), T("option", {
+				}, [(n(!0), T(d, null, o(w(Q), (e, t) => (n(), T("option", {
 					key: t,
 					value: t
 				}, m(e.label), 9, Lt))), 128))], 40, It)]),
@@ -2029,11 +2030,11 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 				g("label", Rt, [a[11] ||= E("邮箱资源", -1), g("textarea", {
 					"aria-label": "邮箱资源",
 					value: w(r).text,
-					placeholder: w(pe)[w(r).source].placeholder,
+					placeholder: w(Q)[w(r).source].placeholder,
 					disabled: w(r).busy,
 					onInput: a[2] ||= (t) => e.owner.update({ text: t.target.value })
 				}, null, 40, zt)]),
-				g("p", Bt, m(w(pe)[w(r).source].hint), 1),
+				g("p", Bt, m(w(Q)[w(r).source].hint), 1),
 				w(r).source === "generic_api" ? (n(), T("label", Vt, [
 					a[12] ||= E("批次有效期（可选）", -1),
 					g("input", {
@@ -2105,7 +2106,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 	},
 	setup(e) {
 		let t = e, i = t.owner.state, a = p();
-		oe(a, () => i.open, () => t.active);
+		se(a, () => i.open, () => t.active);
 		let s = x(() => Number(i.batch?.imported || 0) + Number(i.batch?.skipped || 0) + Number(i.batch?.failed || 0) + Number(i.batch?.unknown || 0)), l = x(() => t.active && !!i.request && !i.open && ![
 			"completed",
 			"succeeded",
@@ -2175,8 +2176,8 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 						], (e) => (n(), T("div", { key: String(e[0]) }, [g("strong", null, m(e[1] || 0), 1), g("span", null, m(e[0]), 1)]))), 128))]),
 						g("p", pn, "已处理 " + m(s.value) + " / " + m(w(i).batch.total || 0) + " 个，本次请求 " + m(w(i).batch.requested || 0) + " 个。", 1)
 					], 64)) : u("", !0),
-					c(R, {
-						label: w(ce)(e.owner.batchTitle.value),
+					c(L, {
+						label: w(le)(e.owner.batchTitle.value),
 						title: e.owner.batchDetails.value,
 						tone: w(i).batch?.status === "cancelled" ? "neutral" : w(i).batch?.failed ? "warning" : "active"
 					}, {
@@ -2240,10 +2241,10 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 			expanded: !1,
 			loading: !1,
 			error: ""
-		}), d = Z(u, async (e, t) => {
+		}), d = X(u, async (e, t) => {
 			let n = await r.api.overview(e);
 			t() && (u.sources = n.email?.supply?.sources || n.email?.sources || []);
-		}), f = de(r.api, r.deps), m = fe(r.api, r.deps), h = {
+		}), f = fe(r.api, r.deps), m = pe(r.api, r.deps), h = {
 			...r.deps,
 			async onInventoryChanged() {
 				f.refresh(), m.refresh(), d.refresh(), await r.deps.onInventoryChanged();
@@ -2352,7 +2353,7 @@ var we = ["aria-busy"], Te = { class: "em-heading" }, Ee = ["disabled"], De = {
 	}
 });
 // src/api/email.ts
-function En(e = (e, t) => O(e, t, e.startsWith("/api/bulk-mutations/") || e === "/api/outlook/status-bulk" || e === "/api/outlook/delete-bulk" ? M : se)) {
+function En(e = (e, t) => O(e, t, e.startsWith("/api/bulk-mutations/") || e === "/api/outlook/status-bulk" || e === "/api/outlook/delete-bulk" ? M : ce)) {
 	let t = (t, n) => e(t, { signal: n }), n = (t, n, r) => e(t, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },

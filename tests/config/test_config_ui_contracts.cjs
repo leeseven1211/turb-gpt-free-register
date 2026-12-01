@@ -3,11 +3,19 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {harness, field, createConfigView, cleanup, flush, navigation} = require('./vue_fixture.cjs');
+const {DOMWrapper} = require('node:module').createRequire(require.resolve('../../frontend/package.json'))('@vue/test-utils');
 const completeSchema = require('../../frontend/src/features/config/schemaNavigation.fixture.json');
 test.afterEach(cleanup);
 
+const page = new DOMWrapper(harness.document.body);
 const choices = wrapper => wrapper.findAll('[data-choice]');
 const namedChoice = (wrapper, text) => choices(wrapper).find(button => button.text().includes(text));
+async function openPicker(trigger) {
+  await trigger.trigger('click');
+  await flush();
+  assert.equal(trigger.attributes('aria-expanded'), 'true');
+  return page.get('.config-vue-picker-menu');
+}
 const country = (key, extra = {}) => field(key, '注册与账号', {
   label: '国家列表', type: 'list_str_multiline', value: ['SG', 'JP'],
   country_codes: ['US', 'JP', 'SG', 'DE'], ...extra,
@@ -17,23 +25,25 @@ test('country_pickers_search_names_and_codes_and_keep_ordered_pending_selection'
   for (const key of ['PROXY_POOL_COUNTRIES', 'PLAN_CHECK_COUNTRIES']) {
     const view = createConfigView([country(key)]);
     const wrapper = view.mountField(key);
-    const picker = wrapper.get('details');
-    assert.equal(picker.element.open, false);
-    assert.match(picker.get('summary').text(), /SG.*JP/);
-    await picker.get('input[type=search]').setValue('日本');
-    assert.equal(choices(picker).length, 1);
-    assert.match(choices(picker)[0].text(), /JP/);
-    await picker.get('input[type=search]').setValue(' de ');
-    assert.equal(choices(picker).length, 1);
-    await choices(picker)[0].trigger('click');
+    const trigger = wrapper.get(`[data-key="${key}"]`);
+    assert.equal(trigger.attributes('aria-expanded'), 'false');
+    assert.match(trigger.text(), /SG.*JP/);
+    const menu = await openPicker(trigger);
+    await menu.get('input[type=search]').setValue('日本');
+    assert.equal(choices(menu).length, 1);
+    assert.match(choices(menu)[0].text(), /JP/);
+    await menu.get('input[type=search]').setValue(' de ');
+    assert.equal(choices(menu).length, 1);
+    await choices(menu)[0].trigger('click');
     assert.deepEqual(view.owner.readField(key), ['SG', 'JP', 'DE']);
-    await picker.get('[aria-label="移除 SG"]').trigger('click');
+    await menu.get('[aria-label="移除 SG"]').trigger('click');
     assert.deepEqual(view.owner.readField(key), ['JP', 'DE']);
     assert.equal(wrapper.findAll(`[data-key="${key}"]`).length, 1);
     assert.equal(wrapper.find('textarea').exists(), false);
-    await picker.get('input[type=search]').setValue('不存在的国家');
-    assert.equal(choices(picker).length, 0);
-    assert.match(picker.text(), /未找到匹配选项/);
+    await menu.get('input[type=search]').setValue('不存在的国家');
+    assert.equal(choices(menu).length, 0);
+    assert.match(menu.text(), /未找到匹配选项/);
+    await trigger.trigger('click');
   }
 });
 
@@ -42,28 +52,28 @@ test('默认国家支持中英文与代码搜索，搜索不改值，单选仍�
   const view = createConfigView([field(key, '代理与网络', {
     label: '默认国家', value: 'US', country_codes: ['US', 'JP', 'IN', 'CN', 'FI', 'NA'],
   })]);
-  const picker = view.mountField(key).get('details');
-  assert.match(picker.get('summary').text(), /美国 · US/);
-  picker.element.open = true;
-  await picker.trigger('toggle');
-  const search = picker.get('input[type=search]');
+  const trigger = view.mountField(key).get(`[data-key="${key}"]`);
+  assert.match(trigger.text(), /美国 · US/);
+  const menu = await openPicker(trigger);
+  const search = menu.get('input[type=search]');
   assert.equal(harness.document.activeElement, search.element);
   for (const [query, expected] of [['日本', '日本 · JP'], ['japan', '日本 · JP'], [' jp ', '日本 · JP'], [' in ', '印度 · IN']]) {
     await search.setValue(query);
-    assert.equal(choices(picker).length, 1);
-    assert.ok(choices(picker)[0].text().includes(expected));
+    assert.equal(choices(menu).length, 1);
+    assert.ok(choices(menu)[0].text().includes(expected));
     assert.equal(view.owner.readField(key), 'US');
     assert.equal(view.owner.dirtyCount.value, 0);
   }
   await search.setValue('不存在的国家');
-  assert.equal(choices(picker).length, 0);
-  assert.match(picker.text(), /未找到匹配选项/);
+  assert.equal(choices(menu).length, 0);
+  assert.match(menu.text(), /未找到匹配选项/);
   await search.setValue('Namibia');
-  await choices(picker)[0].trigger('click');
+  await choices(menu)[0].trigger('click');
+  await flush();
   assert.equal(view.owner.readField(key), 'NA');
-  assert.equal(picker.element.open, false);
-  assert.equal(harness.document.activeElement, picker.get('summary').element);
-  assert.match(picker.get('summary').text(), /纳米比亚 · NA/);
+  assert.equal(trigger.attributes('aria-expanded'), 'false');
+  assert.equal(harness.document.activeElement, trigger.element);
+  assert.match(trigger.text(), /纳米比亚 · NA/);
   assert.equal(view.saves.length, 0);
   await view.owner.saveAll();
   assert.deepEqual(view.saves[0], {[key]: 'NA'});
@@ -74,27 +84,30 @@ test('默认国家支持键盘选择、取消和外部关闭，重新打开清�
   const view = createConfigView([field(key, '代理与网络', {
     label: '默认国家', value: 'US', country_codes: ['US', 'JP', 'IN'],
   })]);
-  const picker = view.mountField(key).get('details');
-  const search = picker.get('input[type=search]');
-  const open = async () => {picker.element.open = true; await picker.trigger('toggle');};
-  await open();
+  const trigger = view.mountField(key).get(`[data-key="${key}"]`);
+  const menu = await openPicker(trigger);
+  const search = menu.get('input[type=search]');
   await search.setValue('Japan');
   await search.trigger('keydown', {key: 'ArrowDown'});
-  assert.equal(harness.document.activeElement, choices(picker)[0].element);
-  await choices(picker)[0].trigger('keydown', {key: 'Escape'});
-  assert.equal(picker.element.open, false);
+  assert.equal(harness.document.activeElement, choices(menu)[0].element);
+  await choices(menu)[0].trigger('keydown', {key: 'Escape'});
+  assert.equal(trigger.attributes('aria-expanded'), 'false');
   assert.equal(view.owner.readField(key), 'US');
-  await open();
-  assert.equal(search.element.value, '');
-  await search.setValue('in');
-  await search.trigger('keydown', {key: 'Enter', isComposing: true});
+  const reopenedMenu = await openPicker(trigger);
+  const reopenedSearch = reopenedMenu.get('input[type=search]');
+  assert.equal(reopenedSearch.element.value, '');
+  await reopenedSearch.setValue('in');
+  await reopenedSearch.trigger('keydown', {key: 'Enter', isComposing: true});
   assert.equal(view.owner.readField(key), 'US');
-  await search.trigger('keydown', {key: 'Enter'});
+  await reopenedSearch.trigger('keydown', {key: 'Enter'});
   assert.equal(view.owner.readField(key), 'IN');
-  assert.equal(picker.element.open, false);
-  await open();
+  assert.equal(trigger.attributes('aria-expanded'), 'false');
+  await openPicker(trigger);
+  // Reka UI 在下一个计时器周期注册外部点击监听器。
+  await new Promise(resolve => setTimeout(resolve, 0));
   harness.document.body.dispatchEvent(new Event('pointerdown', {bubbles: true}));
-  assert.equal(picker.element.open, false);
+  await flush();
+  assert.equal(trigger.attributes('aria-expanded'), 'false');
 });
 
 test('默认国家保留历史未知值且不遮蔽名称搜索', async () => {
@@ -102,11 +115,12 @@ test('默认国家保留历史未知值且不遮蔽名称搜索', async () => {
   const view = createConfigView([field(key, '代理与网络', {
     label: '默认国家', value: 'Japan', country_codes: ['US', 'JP'],
   })]);
-  const picker = view.mountField(key).get('details');
-  assert.match(picker.get('summary').text(), /当前配置（Japan）/);
-  await picker.get('input[type=search]').setValue('japan');
-  assert.equal(choices(picker).length, 2);
-  await namedChoice(picker, '日本 · JP').trigger('click');
+  const trigger = view.mountField(key).get(`[data-key="${key}"]`);
+  assert.match(trigger.text(), /当前配置（Japan）/);
+  const menu = await openPicker(trigger);
+  await menu.get('input[type=search]').setValue('japan');
+  assert.equal(choices(menu).length, 2);
+  await namedChoice(menu, '日本 · JP').trigger('click');
   assert.equal(view.owner.readField(key), 'JP');
 });
 
@@ -117,13 +131,16 @@ test('empty_country_selection_explains_each_feature_and_overrides_saved_values',
   ]) {
     const view = createConfigView([country(key, {value: ['JP'], help})]);
     const wrapper = view.mountField(key);
-    await wrapper.get('[aria-label="移除 JP"]').trigger('click');
+    const trigger = wrapper.get(`[data-key="${key}"]`);
+    const menu = await openPicker(trigger);
+    await menu.get('[aria-label="移除 JP"]').trigger('click');
     assert.deepEqual(view.owner.readField(key), []);
-    assert.equal(wrapper.get('summary').text(), summary);
+    assert.equal(trigger.text(), summary);
     assert.match(wrapper.text(), new RegExp(help));
-    assert.equal(wrapper.find('[aria-pressed=true]').exists(), false);
+    assert.equal(menu.find('[aria-pressed=true]').exists(), false);
     await view.owner.saveAll();
     assert.deepEqual(view.saves[0], {[key]: []});
+    await trigger.trigger('click');
   }
 });
 
@@ -168,7 +185,7 @@ test('config_enum_values_preserve_none_without_changing_text_placeholders', asyn
   await name.trigger('input');
   await name.trigger('change');
   assert.equal(view.owner.readField('REGISTER_NAME'), 'Alice Smith');
-  assert.match(view.mountField('PROXY_POOL_DEFAULT_COUNTRY').get('summary').text(), /纳米比亚 · NA/);
+  assert.match(view.mountField('PROXY_POOL_DEFAULT_COUNTRY').get('[data-key="PROXY_POOL_DEFAULT_COUNTRY"]').text(), /纳米比亚 · NA/);
 });
 
 test('region_select_preserves_empty_and_canonical_options', async () => {
@@ -190,10 +207,11 @@ test('email_source_uses_an_ordered_multi_select', async () => {
   const view = createConfigView([field('EMAIL_SOURCE', '邮箱 / OTP', {value: 'email_butler,generic_api', csv_options: ['generic_api', 'email_butler'], options: [
     {value: 'generic_api', label: '通用 API'}, {value: 'email_butler', label: 'Email Butler'},
   ]})]);
-  const picker = view.wrapper.get('details');
-  assert.equal(picker.get('summary').text(), 'Email Butler、通用 API');
-  await namedChoice(picker, 'Email Butler').trigger('click');
-  await namedChoice(picker, 'Email Butler').trigger('click');
+  const trigger = view.control('EMAIL_SOURCE');
+  assert.equal(trigger.text(), 'Email Butler、通用 API');
+  const menu = await openPicker(trigger);
+  await namedChoice(menu, 'Email Butler').trigger('click');
+  await namedChoice(menu, 'Email Butler').trigger('click');
   assert.equal(view.owner.readField('EMAIL_SOURCE'), 'generic_api,email_butler');
   await view.owner.saveAll();
   assert.deepEqual(view.saves[0], {EMAIL_SOURCE: 'generic_api,email_butler'});

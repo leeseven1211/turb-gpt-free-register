@@ -1,6 +1,7 @@
 import { A as e, C as t, F as n, G as r, H as i, K as a, L as o, Q as s, S as c, V as l, Z as u, _ as d, c as f, d as p, dt as m, et as h, ft as g, g as _, h as v, j as y, k as b, l as x, lt as S, m as C, n as w, s as T, st as E, v as D, x as O } from "./_plugin-vue_export-helper-BSZsFlS8.js";
-import { a as k, i as A, n as j, o as M, r as N, s as P, t as F } from "./ListFilterSummary-DN3J0ibO.js";
-import { t as I } from "./ListPagination-DkDYBtdx.js";
+import { n as k, r as A, t as j } from "./ListFilterSummary-CVBQXPLg.js";
+import { t as M } from "./ListPagination-DkDYBtdx.js";
+import { i as N, n as P, r as F, t as I } from "./PopoverTrigger-CYkW8izb.js";
 import { n as L, t as R } from "./ColumnResizer-SH_iGXBa.js";
 import { t as z } from "./TableState-DIqc-308.js";
 import { t as B } from "./time-DOD6oyhP.js";
@@ -161,10 +162,10 @@ var re = { class: "cx-filter-fields" }, ie = {
 		function k() {
 			a("update:modelValue", ne(i.modelValue, _.value.key)), a("update:open", !1);
 		}
-		function A(e, t, n) {
+		function j(e, t, n) {
 			e.detail <= 0 || (T(t, n), a("update:open", !1));
 		}
-		return (t, i) => (n(), D("div", { class: S({ "cx-all-filters": !e.column }) }, [c(N, {
+		return (t, i) => (n(), D("div", { class: S({ "cx-all-filters": !e.column }) }, [c(A, {
 			label: e.column?.label || "凭证",
 			"trigger-label": e.column ? void 0 : "筛选",
 			active: y.value,
@@ -192,7 +193,7 @@ var re = { class: "cx-filter-fields" }, ie = {
 						value: "",
 						checked: !e.modelValue[_.value.fields[0]],
 						onChange: i[0] ||= (e) => T(_.value.fields[0], ""),
-						onClick: i[1] ||= (e) => A(e, _.value.fields[0], "")
+						onClick: i[1] ||= (e) => j(e, _.value.fields[0], "")
 					}, null, 40, de), i[6] ||= v("span", null, "全部", -1)]),
 					(n(!0), D(p, null, o(w.value, (t) => (n(), D("label", {
 						class: "list-filter-option",
@@ -204,7 +205,7 @@ var re = { class: "cx-filter-fields" }, ie = {
 							value: t.value,
 							checked: e.modelValue[_.value.fields[0]] === t.value,
 							onChange: (e) => T(_.value.fields[0], t.value),
-							onClick: (e) => A(e, _.value.fields[0], t.value)
+							onClick: (e) => j(e, _.value.fields[0], t.value)
 						}, null, 40, fe),
 						v("span", null, g(t.label), 1),
 						v("small", null, g(t.count), 1)
@@ -409,7 +410,7 @@ var ye = ["aria-busy"], be = {
 			totalStorageKey: "gpt_console_table_total_codex",
 			min: 28,
 			max: 2e3
-		}), T = C(() => s.items.length > 0 && s.items.every((e) => s.selected.has(e.filename))), N = C(() => !T.value && s.items.some((e) => s.selected.has(e.filename))), F = C(() => {
+		}), T = C(() => s.items.length > 0 && s.items.every((e) => s.selected.has(e.filename))), A = C(() => !T.value && s.items.some((e) => s.selected.has(e.filename))), j = C(() => {
 			let e = /* @__PURE__ */ new Map();
 			return s.items.map((t) => {
 				let n = JSON.stringify([t.filename, t.sub2api_account_id ?? null]), r = e.get(n) ?? 0;
@@ -420,17 +421,17 @@ var ye = ["aria-busy"], be = {
 					oauth: _e(t)
 				};
 			});
-		}), I = h(null);
+		}), M = h(null);
 		i(() => s.visible, (e) => {
-			e || (I.value = null);
+			e || (M.value = null);
 		}), i(() => s.items, () => {
-			I.value = null;
+			M.value = null;
 		});
 		function V(e, t) {
-			t ? I.value = e : I.value === e && (I.value = null);
+			t ? M.value = e : M.value === e && (M.value = null);
 		}
 		function H(e, t) {
-			s.busy || (I.value = null, l("action", e, t));
+			s.busy || (M.value = null, l("action", e, t));
 		}
 		function U(e) {
 			return e == null || e === "" ? "—" : String(e);
@@ -454,7 +455,7 @@ var ye = ["aria-busy"], be = {
 					type: "checkbox",
 					"aria-label": "全选当前页 Codex 凭证",
 					checked: T.value,
-					indeterminate: N.value,
+					indeterminate: A.value,
 					disabled: !e.items.length || e.busy,
 					onChange: i[0] ||= (e) => l("selectPage", e.target.checked)
 				}, null, 40, xe)]),
@@ -485,7 +486,7 @@ var ye = ["aria-busy"], be = {
 				])]))), 128)),
 				i[3] ||= v("th", { scope: "col" }, "操作", -1)
 			])]),
-			v("tbody", null, [(n(!0), D(p, null, o(F.value, ({ row: t, key: i, credential: a, oauth: o }) => (n(), D("tr", {
+			v("tbody", null, [(n(!0), D(p, null, o(j.value, ({ row: t, key: i, credential: a, oauth: o }) => (n(), D("tr", {
 				key: i,
 				class: S({ "is-selected": e.selected.has(t.filename) })
 			}, [
@@ -496,7 +497,7 @@ var ye = ["aria-busy"], be = {
 					disabled: e.busy,
 					onChange: (e) => l("select", t.filename, e.target.checked)
 				}, null, 40, Ce)]),
-				v("td", we, [c(j, {
+				v("td", we, [c(k, {
 					text: t.email || t.filename,
 					secondary: t.email ? t.filename : void 0,
 					title: `${t.email || ""} · 文件：${t.filename}${t.archived ? " · 已归档" : ""}`
@@ -516,14 +517,14 @@ var ye = ["aria-busy"], be = {
 					a.label,
 					o.label
 				].join(" · ")), 9, Te)]),
-				v("td", Ee, [c(j, { text: U(t.plan) }, {
+				v("td", Ee, [c(k, { text: U(t.plan) }, {
 					default: r(() => [t.plan ? (n(), D("span", {
 						key: 0,
 						class: S(["ui-badge cx-badge", `ui-badge--${E(ve)(t.plan)}`])
 					}, g(t.plan), 3)) : (n(), D(p, { key: 1 }, [O("—")], 64))]),
 					_: 2
 				}, 1032, ["text"])]),
-				v("td", De, [c(j, {
+				v("td", De, [c(k, {
 					text: a.label,
 					title: a.title,
 					tone: a.tone
@@ -535,7 +536,7 @@ var ye = ["aria-busy"], be = {
 					"title",
 					"tone"
 				])]),
-				v("td", Oe, [c(j, {
+				v("td", Oe, [c(k, {
 					text: o.label,
 					title: o.title,
 					tone: o.tone
@@ -547,25 +548,25 @@ var ye = ["aria-busy"], be = {
 					"title",
 					"tone"
 				])]),
-				v("td", ke, [c(j, {
+				v("td", ke, [c(k, {
 					text: U(t.account_id),
 					title: t.account_id ? String(t.account_id) : void 0
 				}, null, 8, ["text", "title"])]),
-				v("td", Ae, [c(j, { text: U(t.sub2api_account_id) }, null, 8, ["text"])]),
-				v("td", je, [c(j, b({ ref_for: !0 }, E(B)(t.mtime), { title: U(t.mtime) }), null, 16, ["title"])]),
-				v("td", Me, [c(j, b({ ref_for: !0 }, E(B)(t.expired), { title: U(t.expired) }), null, 16, ["title"])]),
+				v("td", Ae, [c(k, { text: U(t.sub2api_account_id) }, null, 8, ["text"])]),
+				v("td", je, [c(k, b({ ref_for: !0 }, E(B)(t.mtime), { title: U(t.mtime) }), null, 16, ["title"])]),
+				v("td", Me, [c(k, b({ ref_for: !0 }, E(B)(t.expired), { title: U(t.expired) }), null, 16, ["title"])]),
 				v("td", Ne, [v("div", Pe, [v("button", {
 					type: "button",
 					class: "ui-link cx-direct-download",
 					"data-codex-download": t.filename,
 					disabled: e.busy,
 					onClick: (e) => H("download", t)
-				}, "下载凭证", 8, Fe), c(E(P), {
-					open: e.visible && I.value === i,
+				}, "下载凭证", 8, Fe), c(E(N), {
+					open: e.visible && M.value === i,
 					modal: !1,
 					"onUpdate:open": (e) => V(i, e)
 				}, {
-					default: r(() => [c(E(A), { "as-child": "" }, {
+					default: r(() => [c(E(I), { "as-child": "" }, {
 						default: r(() => [v("button", {
 							type: "button",
 							class: "ui-link",
@@ -573,8 +574,8 @@ var ye = ["aria-busy"], be = {
 							disabled: e.busy
 						}, "更多", 8, Ie)]),
 						_: 2
-					}, 1024), c(E(k), null, {
-						default: r(() => [c(E(M), {
+					}, 1024), c(E(P), null, {
+						default: r(() => [c(E(F), {
 							class: "cx-row-menu",
 							"aria-label": `${t.email || t.filename} 的凭证详情与操作`,
 							side: "bottom",
@@ -1072,13 +1073,13 @@ var ot = {
 	__name: "CodexCredentials",
 	props: { callbacks: {} },
 	setup(e, { expose: t }) {
-		let r = e, i = at(), { items: s, facets: l, total: u, page: f, size: m, pages: _, archived: b, selected: x, loading: w, error: k, visible: A, filters: j } = i, M = it({
+		let r = e, i = at(), { items: s, facets: l, total: u, page: f, size: m, pages: _, archived: b, selected: x, loading: w, error: k, visible: A, filters: N } = i, P = it({
 			selected: x,
 			items: s,
 			archived: b,
 			refresh: i.refresh,
 			callbacks: r.callbacks
-		}), { busy: N, uploadProgress: P } = M, L = h(), R = h(null), z = h(!document.hidden), B = C(() => te(j, l.value)), V = [
+		}), { busy: F, uploadProgress: I } = P, L = h(), R = h(null), z = h(!document.hidden), B = C(() => te(N, l.value)), V = [
 			{
 				kind: "refreshToken",
 				id: "btnCodexRefreshTokenBulkV2",
@@ -1133,10 +1134,10 @@ var ot = {
 			await i.refresh();
 		}
 		function G(e, t) {
-			M.run(e, [t.filename], t);
+			P.run(e, [t.filename], t);
 		}
 		function K(e) {
-			i.updateFilters(ne(j, e));
+			i.updateFilters(ne(N, e));
 		}
 		let q = () => {
 			z.value = !document.hidden, document.hidden && (R.value = null);
@@ -1155,16 +1156,16 @@ var ot = {
 					type: "button",
 					class: S(["ui-button", { "ui-button--danger": e.danger }]),
 					title: e.title,
-					disabled: E(N),
-					onClick: (t) => E(M).run(e.kind)
+					disabled: E(F),
+					onClick: (t) => E(P).run(e.kind)
 				}, g(e.kind === "archiveBulk" && E(b) ? "恢复选中" : e.label), 11, mt)), 64))])) : d("", !0),
-				c(F, {
+				c(j, {
 					items: B.value,
 					onRemove: K
 				}, null, 8, ["items"])
 			]), v("div", ht, [
 				c(he, {
-					"model-value": E(j),
+					"model-value": E(N),
 					facets: E(l),
 					open: z.value && R.value === "all",
 					"onUpdate:modelValue": E(i).updateFilters,
@@ -1182,12 +1183,12 @@ var ot = {
 					class: "ui-link",
 					onClick: t[1] ||= (...e) => E(i).resetFilters && E(i).resetFilters(...e)
 				}, "清除筛选")) : d("", !0),
-				E(P) ? (n(), D("button", {
+				E(I) ? (n(), D("button", {
 					key: 1,
 					id: "btnCodexUploadProgressV2",
 					type: "button",
 					class: "ui-button",
-					onClick: t[2] ||= (...e) => E(M).showProgress && E(M).showProgress(...e)
+					onClick: t[2] ||= (...e) => E(P).showProgress && E(P).showProgress(...e)
 				}, "查看上传进度")) : d("", !0),
 				v("button", {
 					id: "btnResetCodexColumnsV2",
@@ -1214,11 +1215,11 @@ var ot = {
 				ref: L,
 				items: E(s),
 				selected: E(x),
-				filters: E(j),
+				filters: E(N),
 				facets: E(l),
 				loading: E(w),
 				error: E(k),
-				busy: E(N),
+				busy: E(F),
 				visible: E(A) && z.value,
 				"open-filter": R.value,
 				"onUpdate:openFilter": t[4] ||= (e) => R.value = e,
@@ -1241,7 +1242,7 @@ var ot = {
 				"onSelect",
 				"onSelectPage"
 			]),
-			c(I, {
+			c(M, {
 				page: E(f),
 				size: E(m),
 				pages: E(_),

@@ -21,6 +21,13 @@ async function run(name, metadata = []) {
   const closeFence = installNetworkFence();
   const fixture = require('./vue_fixture.cjs');
   const {harness, field, createConfigView, cleanup, flush, navigation} = fixture;
+  const {DOMWrapper} = require('node:module').createRequire(require.resolve('../../frontend/package.json'))('@vue/test-utils');
+  const page = new DOMWrapper(harness.document.body);
+  async function openPicker(trigger) {
+    await trigger.trigger('click');
+    await flush();
+    return page.get('.config-vue-picker-menu');
+  }
   const cleanups = [];
   try {
     const contracts = {
@@ -44,11 +51,11 @@ async function run(name, metadata = []) {
           if (schema.type === 'int') assert.equal(control.attributes('min'), String(schema.range.min));
           if (schema.editable === false) assert.equal(row.get('fieldset').element.disabled, true);
         }
-        const picker = view.mountField('EMAIL_SOURCE');
-        assert.ok(picker.find('details').exists(), 'source uses the real ordered picker');
-        assert.ok(!picker.findAll('[data-choice]').some(choice => /remail/i.test(choice.text())));
-        assert.ok(!picker.find('[aria-label="移除 remail"]').exists());
-        assert.doesNotMatch(picker.get('summary').text(), /remail/i);
+        const trigger = view.mountField('EMAIL_SOURCE').get('button[data-key="EMAIL_SOURCE"]');
+        const menu = await openPicker(trigger);
+        assert.ok(!menu.findAll('[data-choice]').some(choice => /remail/i.test(choice.text())));
+        assert.ok(!menu.find('[aria-label="移除 remail"]').exists());
+        assert.doesNotMatch(trigger.text(), /remail/i);
       },
 
       async extract_remote_types() {
@@ -64,25 +71,26 @@ async function run(name, metadata = []) {
           getSchema: async () => [field('EXTRACT_LINK_TYPE', '提链', {value: 'momo', options})],
         });
         await flush(); await view.search('EXTRACT_LINK_TYPE');
-        const picker = view.control('EXTRACT_LINK_TYPE');
-        assert.equal(picker.element.tagName, 'DETAILS');
+        const trigger = view.control('EXTRACT_LINK_TYPE');
+        assert.equal(trigger.element.tagName, 'BUTTON');
         assert.deepEqual(view.requests.map(call => [call.url, call.options.method]),
           [['/api/extract-link/types', 'GET']]);
-        assert.deepEqual(picker.findAll('[data-choice]').map(option => option.text().replace(/^[✓○]\s*/, '').trim()),
+        const menu = await openPicker(trigger);
+        assert.deepEqual(menu.findAll('[data-choice]').map(option => option.text().replace(/^[✓○]\s*/, '').trim()),
           ['远端 PIX', '远端 MoMo']);
-        assert.equal(picker.get('summary').text(), '远端 PIX');
-        await picker.get('input[type=search]').setValue('momo');
-        assert.equal(picker.findAll('[data-choice]').length, 1);
-        await picker.get('[data-choice]').trigger('click');
+        assert.equal(trigger.text(), '远端 PIX');
+        await menu.get('input[type=search]').setValue('momo');
+        assert.equal(menu.findAll('[data-choice]').length, 1);
+        await menu.get('[data-choice]').trigger('click');
         assert.equal(view.owner.readField('EXTRACT_LINK_TYPE'), 'momo');
         await view.save();
         assert.deepEqual(view.saves, [{EXTRACT_LINK_TYPE: 'momo'}]);
         view.owner.setField('EXTRACT_LINK_TYPE', 'historic_unknown');
         await view.actions.loadExtractTypes(); await flush();
         assert.equal(view.owner.readField('EXTRACT_LINK_TYPE'), 'historic_unknown');
-        assert.match(picker.get('summary').text(), /当前配置/);
-        await picker.get('input[type=search]').setValue('');
-        assert.match(picker.findAll('[data-choice]')[0].text(), /当前配置/);
+        assert.match(trigger.text(), /当前配置/);
+        const reopenedMenu = await openPicker(trigger);
+        assert.match(reopenedMenu.findAll('[data-choice]')[0].text(), /当前配置/);
       },
 
       async primary_navigation() {

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {harness, field, createConfigView, cleanup, flush, navigation} = require('./vue_fixture.cjs');
+const {DOMWrapper} = require('../../frontend/node_modules/@vue/test-utils');
 const {ConfigApiError} = harness.load('src/api/config.ts');
 const completeSchema = require('../../frontend/src/features/config/schemaNavigation.fixture.json');
 test.afterEach(cleanup);
@@ -15,6 +16,17 @@ const providerFields = () => [
 const activeMenu = view => view.wrapper.get('[data-config-nav][aria-current="page"]').attributes('data-config-nav');
 const activeDomain = view => view.wrapper.get('[data-config-section]').attributes('data-config-section');
 const activeSection = view => view.wrapper.get('[data-config-subsection][aria-pressed="true"]').attributes('data-config-subsection');
+const pickerMenu = () => new DOMWrapper(harness.document.body).find('.config-vue-picker-menu');
+
+async function openPicker(trigger) {
+  await trigger.trigger('click');
+  await flush();
+  assert.equal(trigger.attributes('aria-expanded'), 'true');
+  const menu = pickerMenu();
+  assert.ok(menu.exists());
+  assert.equal(menu.attributes('id'), trigger.attributes('aria-controls'));
+  return menu;
+}
 
 test('AT 失效自动刷新开关只在查询套餐中展示并可搜索定位', async () => {
  const view=createConfigView([field('PLAN_CHECK_AUTO_REFRESH_AT_ENABLED','代理与网络',{type:'bool',value:true,label:'AT 失效时自动刷新'}),field('ACCOUNT_AT_REFRESH_DRIVER','账号补全')]);
@@ -61,19 +73,85 @@ test('套餐参数进入注册与账号，代理池历史字段只读归入高�
  const view=createConfigView([field('PLAN_CHECK_TIMEOUT','代理与网络',{type:'float',value:30}),field('PROXY_1024_REGION','代理与网络'),field('ACCOUNT_PLAN_CHECK_PROXY_MODE','代理与网络')]);await view.search('PLAN_CHECK_TIMEOUT');assert.equal(activeDomain(view),'注册与账号');for(const key of ['PROXY_1024_REGION','ACCOUNT_PLAN_CHECK_PROXY_MODE']){await view.search(key);assert.equal(activeSection(view),'高级兼容');assert.equal(view.wrapper.find(`[data-key="${key}"]`).exists(),false);assert.match(view.wrapper.text(),/兼容保留/);}
 });
 test('统一多选保留顺序和未知值，可搜索并以键盘切换选项', async () => {
- const view=createConfigView([field('ROXY_RANDOM_OS_CHOICES','浏览器画像',{value:'Windows,custom',options:[{value:'Windows',label:'Windows'},{value:'macOS',label:'macOS'}]})]);const picker=view.wrapper.get('details');assert.match(picker.get('summary').text(),/Windows、当前值（custom）/);const options=picker.findAll('[data-choice]');options[0].element.focus();await options[0].trigger('keydown',{key:'End'});assert.equal(document.activeElement,options.at(-1).element);await picker.get('input[type=search]').setValue('mac');assert.equal(picker.findAll('[data-choice]').length,1);await picker.get('[data-choice]').trigger('click');assert.equal(view.owner.readField('ROXY_RANDOM_OS_CHOICES'),'Windows,custom,macOS');
+  const key = 'ROXY_RANDOM_OS_CHOICES';
+  const view = createConfigView([field(key, '浏览器画像', {
+    value: 'Windows,custom',
+    options: [{value: 'Windows', label: 'Windows'}, {value: 'macOS', label: 'macOS'}],
+  })]);
+  const trigger = view.control(key);
+  assert.match(trigger.text(), /Windows、当前值（custom）/);
+  const menu = await openPicker(trigger);
+  const options = menu.findAll('[data-choice]');
+  options[0].element.focus();
+  await options[0].trigger('keydown', {key: 'End'});
+  assert.equal(document.activeElement, options.at(-1).element);
+  await menu.get('input[type="search"]').setValue('mac');
+  assert.equal(menu.findAll('[data-choice]').length, 1);
+  await menu.get('[data-choice]').trigger('click');
+  assert.equal(view.owner.readField(key), 'Windows,custom,macOS');
+  assert.equal(trigger.attributes('aria-expanded'), 'true');
+  assert.equal(menu.get('[data-choice]').attributes('aria-pressed'), 'true');
 });
-test('CLI本地来源编辑器隐藏历史远端来源并保留本地顺序', () => {
- const view=createConfigView([field('EMAIL_SOURCE','邮箱 / OTP',{value:'remail,generic_api,outlook',options:[{value:'outlook',label:'Outlook'},{value:'generic_api',label:'通用 API'}]})]);const picker=view.wrapper.get('details');assert.doesNotMatch(picker.text(),/remail/);assert.equal(picker.get('summary').text(),'通用 API、Outlook');assert.equal(view.owner.dirtyCount.value,0);
+test('CLI本地来源编辑器隐藏历史远端来源并保留本地顺序', async () => {
+  const key = 'EMAIL_SOURCE';
+  const view = createConfigView([field(key, '邮箱 / OTP', {
+    value: 'remail,generic_api,outlook',
+    options: [{value: 'outlook', label: 'Outlook'}, {value: 'generic_api', label: '通用 API'}],
+  })]);
+  const trigger = view.control(key);
+  assert.equal(trigger.text(), '通用 API、Outlook');
+  const menu = await openPicker(trigger);
+  assert.doesNotMatch(menu.text(), /remail/i);
+  assert.equal(view.owner.dirtyCount.value, 0);
 });
 test('敏感字段默认留空保留已有值，显式清除分别提交字符串与数组', async () => {
  const view=createConfigView([field('API_KEY','通用配置',{secret:true,configured:true,value:'must-be-redacted'}),field('PROXY_POOL','代理与网络',{type:'list_str_multiline',secret:true,configured:true})]);await view.search('API_KEY');assert.equal(view.control('API_KEY').element.value,'');await view.control('API_KEY').setValue('');assert.equal(view.owner.isDirty('API_KEY'),false);await view.wrapper.get('[aria-label="明确清除API_KEY"]').trigger('click');await view.search('PROXY_POOL');await view.wrapper.get('[aria-label="明确清除PROXY_POOL"]').trigger('click');await view.save();assert.deepEqual(view.saves[0],{API_KEY:'',PROXY_POOL:[]});assert.doesNotMatch(JSON.stringify(localStorage),/must-be-redacted/);
 });
 test('AT刷新国家单选支持NA、保留后端名称与策略顺序，明确留空保存跟随国家', async () => {
- const view=createConfigView([field('ACCOUNT_AT_REFRESH_DRIVER','账号补全'),field('ACCOUNT_AT_REFRESH_COUNTRY','账号补全',{value:'JP',country_codes:['JP','NA','US'],country_names:{JP:'日本',NA:'纳米比亚',US:'美国'}}),field('OPENAI_PROTOCOL_VERSION','账号补全')]);await view.search('ACCOUNT_AT_REFRESH_COUNTRY');const picker=view.control('ACCOUNT_AT_REFRESH_COUNTRY');assert.equal(picker.element.tagName,'DETAILS');assert.match(picker.findAll('[data-choice]').map(item=>item.text()).join(' | '),/跟随注册国家.*日本 · JP.*纳米比亚 · NA/);await picker.get('input[type=search]').setValue('na');assert.equal(picker.findAll('[data-choice]').length,1);await picker.get('[data-choice]').trigger('click');assert.equal(view.owner.readField('ACCOUNT_AT_REFRESH_COUNTRY'),'NA');const html=view.wrapper.html();assert.ok(html.indexOf('data-key="ACCOUNT_AT_REFRESH_COUNTRY"')<html.indexOf('data-key="OPENAI_PROTOCOL_VERSION"'));await picker.get('input[type=search]').setValue('跟随');await picker.get('[data-choice]').trigger('click');await view.save();assert.deepEqual(view.saves[0],{ACCOUNT_AT_REFRESH_COUNTRY:''});
+  const key = 'ACCOUNT_AT_REFRESH_COUNTRY';
+  const view = createConfigView([
+    field('ACCOUNT_AT_REFRESH_DRIVER', '账号补全'),
+    field(key, '账号补全', {
+      value: 'JP', country_codes: ['JP', 'NA', 'US'],
+      country_names: {JP: '日本', NA: '纳米比亚', US: '美国'},
+    }),
+    field('OPENAI_PROTOCOL_VERSION', '账号补全'),
+  ]);
+  await view.search(key);
+  const trigger = view.control(key);
+  assert.equal(trigger.element.tagName, 'BUTTON');
+  const menu = await openPicker(trigger);
+  assert.match(menu.findAll('[data-choice]').map(item => item.text()).join(' | '), /跟随注册国家.*日本 · JP.*纳米比亚 · NA/);
+  await menu.get('input[type="search"]').setValue('na');
+  assert.equal(menu.findAll('[data-choice]').length, 1);
+  await menu.get('[data-choice]').trigger('click');
+  await flush();
+  assert.equal(view.owner.readField(key), 'NA');
+  assert.equal(trigger.attributes('aria-expanded'), 'false');
+  assert.equal(pickerMenu().exists(), false);
+  const html = view.wrapper.html();
+  assert.ok(html.indexOf('data-key="ACCOUNT_AT_REFRESH_COUNTRY"') < html.indexOf('data-key="OPENAI_PROTOCOL_VERSION"'));
+  const reopenedMenu = await openPicker(trigger);
+  const search = reopenedMenu.get('input[type="search"]');
+  assert.equal(search.element.value, '');
+  await search.setValue('跟随');
+  await reopenedMenu.get('[data-choice]').trigger('click');
+  await view.save();
+  assert.deepEqual(view.saves[0], {ACCOUNT_AT_REFRESH_COUNTRY: ''});
 });
 test('国家多选保持业务查询顺序与未知国家，零值不丢失', async () => {
- const view=createConfigView([field('PLAN_CHECK_COUNTRIES','注册与账号',{type:'list_str_multiline',value:['ZZ','JP'],country_codes:['JP','US']}),field('ZERO','注册与账号',{type:'int',value:0})]);const picker=view.wrapper.get('details');assert.match(picker.get('summary').text(),/当前值（ZZ）.*JP/);await picker.findAll('[data-choice]').at(-1).trigger('click');assert.deepEqual(view.owner.readField('PLAN_CHECK_COUNTRIES'),['ZZ','JP','US']);assert.equal(view.control('ZERO').element.value,'0');
+  const key = 'PLAN_CHECK_COUNTRIES';
+  const view = createConfigView([
+    field(key, '注册与账号', {type: 'list_str_multiline', value: ['ZZ', 'JP'], country_codes: ['JP', 'US']}),
+    field('ZERO', '注册与账号', {type: 'int', value: 0}),
+  ]);
+  const trigger = view.control(key);
+  assert.match(trigger.text(), /当前值（ZZ）.*JP/);
+  const menu = await openPicker(trigger);
+  await menu.findAll('[data-choice]').at(-1).trigger('click');
+  assert.deepEqual(view.owner.readField(key), ['ZZ', 'JP', 'US']);
+  assert.equal(trigger.attributes('aria-expanded'), 'true');
+  assert.equal(view.control('ZERO').element.value, '0');
 });
 test('任务用池说明分别显示查活和AT独立国家规则', async () => {
  const view=createConfigView([field('PROXY_POOL_SOURCE','代理与网络',{value:'manual'})]);await view.section('任务用池');assert.match(view.wrapper.text(),/查活/);assert.match(view.wrapper.text(),/优先使用独立的 AT 刷新国家；留空时跟随账号注册国家/);assert.doesNotMatch(view.wrapper.text(),/查活 \/ 刷新 AT/);

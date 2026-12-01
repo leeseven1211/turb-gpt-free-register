@@ -1,5 +1,5 @@
 import {afterEach,describe,it,expect,vi} from 'vitest';
-import {mount,flushPromises} from '@vue/test-utils';
+import {DOMWrapper,mount,flushPromises} from '@vue/test-utils';
 import {nextTick} from 'vue';
 import ConfigPage from './ConfigPage.vue';
 import ConfigField from './ConfigField.vue';
@@ -11,7 +11,34 @@ const disposers:(()=>void)[]=[];
 afterEach(()=>{disposers.splice(0).forEach(dispose=>dispose());localStorage.clear();});
 function setup(fields:Field[],notify=vi.fn()){const api:ConfigApi={getSchema:vi.fn(async()=>fields),save:vi.fn(async(updates)=>({ok:true,updated:Object.keys(updates),reloaded:true})),invalidate:vi.fn()};const owner=createConfigDraft({api,initialFields:fields,notify});const request=vi.fn(async()=>({items:[{type:'plus',label:'Plus'}]}));const actions=createConfigActions(owner,{request,notify});const wrapper=mount(ConfigPage,{props:{owner,actions,notify},attachTo:document.body});disposers.push(()=>{wrapper.unmount();actions.dispose();owner.dispose();});return {owner,api,actions,request,notify,wrapper};}
 async function search(wrapper:ReturnType<typeof mount>,value:string){await wrapper.get('#config-vue-search').setValue(value);await nextTick();}
+async function openPicker(trigger:Pick<DOMWrapper<Element>,'trigger'|'attributes'>) {
+ await trigger.trigger('click');
+ await flushPromises();
+ expect(trigger.attributes('aria-expanded')).toBe('true');
+ return new DOMWrapper(document.body).get('.config-vue-picker-menu');
+}
 describe('configuration renderer with one draft owner',()=>{
+ it('将国家选项渲染到表单行之外，并在选择后还原焦点', async () => {
+  const {owner,wrapper}=setup([
+   field('PROXY_POOL_DEFAULT_COUNTRY','代理与网络','JP',{country_codes:['JP','US','DE']}),
+  ]);
+  await search(wrapper,'PROXY_POOL_DEFAULT_COUNTRY');
+  const row=wrapper.get('[data-config-setting="PROXY_POOL_DEFAULT_COUNTRY"]');
+  const trigger=row.get('.config-vue-picker');
+  const menu=await openPicker(trigger);
+  expect(row.find('.config-vue-picker-menu').exists()).toBe(false);
+  expect(trigger.attributes('aria-controls')).toBe(menu.attributes('id'));
+  expect(menu.attributes('aria-labelledby')).toBe(trigger.attributes('id'));
+  const input=menu.get('input[type="search"]');
+  expect(document.activeElement).toBe(input.element);
+  await input.setValue('US');
+  await input.trigger('keydown',{key:'Enter'});
+  await vi.waitFor(() => {
+   expect(document.querySelector('.config-vue-picker-menu')).toBeNull();
+   expect(document.activeElement).toBe(trigger.element);
+  });
+  expect(owner.readField('PROXY_POOL_DEFAULT_COUNTRY')).toBe('US');
+ });
  it('keeps cross-menu drafts and submits one full save without menu HTTP',async()=>{const {owner,api,wrapper}=setup([field('REGISTER_NAME','注册主链路','old'),field('C2A_API_BASE','C2A','old')]);await flushPromises();await wrapper.get('[data-key="REGISTER_NAME"]').setValue('new');await wrapper.get('[data-config-nav="服务集成"]').trigger('click');await wrapper.get('[data-key="C2A_API_BASE"]').setValue('new-base');expect(owner.dirtyCount.value).toBe(2);expect(api.getSchema).toHaveBeenCalledTimes(0);await wrapper.get('.config-vue-savebar .primary').trigger('click');await flushPromises();expect(api.save).toHaveBeenCalledWith({REGISTER_NAME:'new',C2A_API_BASE:'new-base'});});
  it('searches exact fields into correct subsections, preserves one editor, and clears menu filtering',async()=>{const {wrapper}=setup([field('PLAN_CHECK_AUTO_REFRESH_AT_ENABLED','代理与网络',true,{type:'bool'}),field('ACCOUNT_AT_REFRESH_COUNTRY','注册与账号','',{country_codes:['JP','US','NA']}),field('CODEX_OAUTH_AUTO_UPLOAD_SUB2API','Codex',false,{type:'bool'}),field('C2A_API_KEY','C2A','',{secret:true})]);await flushPromises();await search(wrapper,'CODEX_OAUTH_AUTO_UPLOAD_SUB2API');expect(wrapper.get('[data-config-section]').attributes('data-config-section')).toBe('Sub2API');expect(wrapper.get('[data-config-subsection="自动同步"]').attributes('aria-pressed')).toBe('true');expect(wrapper.findAll('[data-key="CODEX_OAUTH_AUTO_UPLOAD_SUB2API"]')).toHaveLength(1);await search(wrapper,'ACCOUNT_AT_REFRESH_COUNTRY');expect(wrapper.get('[data-key="ACCOUNT_AT_REFRESH_COUNTRY"]').text()).toContain('跟随注册国家');await search(wrapper,'');expect(wrapper.findAll('[data-config-nav]')).toHaveLength(2);});
  it('keeps secret and composite raw drafts across navigation without browser persistence',async()=>{const {owner,wrapper}=setup([field('PROXY_POOL_WAIT_TIMEOUT','代理与网络',0,{type:'int'}),field('SMS_MAX_PRICE','接码平台',''),field('C2A_API_KEY','C2A','',{secret:true,configured:true})]);await flushPromises();await search(wrapper,'PROXY_POOL_WAIT_TIMEOUT');await wrapper.get('[data-key="PROXY_POOL_WAIT_TIMEOUT"]').setValue('timed');await wrapper.get('[aria-label="限时等待秒数"]').setValue('');expect(owner.readField('PROXY_POOL_WAIT_TIMEOUT')).toBeNull();await search(wrapper,'C2A_API_KEY');await wrapper.get('[data-key="C2A_API_KEY"]').setValue('private-draft');await search(wrapper,'SMS_MAX_PRICE');await wrapper.get('[data-key="SMS_MAX_PRICE"]').setValue('limited');await wrapper.get('[aria-label="短信价格上限"]').setValue('');await search(wrapper,'PROXY_POOL_WAIT_TIMEOUT');expect(wrapper.get('[aria-label="限时等待秒数"]').element).toHaveProperty('value','');expect(owner.readComposite('SMS_MAX_PRICE')?.mode).toBe('limited');expect(JSON.stringify(localStorage)).not.toContain('private-draft');await search(wrapper,'C2A_API_KEY');expect(wrapper.get('[data-key="C2A_API_KEY"]').element).toHaveProperty('value','private-draft');await wrapper.get('[aria-label="明确清除C2A_API_KEY"]').trigger('click');expect(owner.secretDraft('C2A_API_KEY').mode).toBe('clear');});
@@ -175,45 +202,43 @@ it('upgrades country, dynamic, and 5+ option single-select fields to searchable 
 
  await search(wrapper, 'REGISTRATION_COUNTRY');
  const regPicker = wrapper.get('[data-key="REGISTRATION_COUNTRY"]');
- expect(regPicker.element.tagName).toBe('DETAILS');
- await regPicker.get('input[type="search"]').setValue('japan');
- expect(regPicker.findAll('[data-choice]')).toHaveLength(1);
- await regPicker.get('[data-choice]').trigger('click');
+ const regMenu = await openPicker(regPicker);
+ await regMenu.get('input[type="search"]').setValue('japan');
+ expect(regMenu.findAll('[data-choice]')).toHaveLength(1);
+ await regMenu.get('[data-choice]').trigger('click');
  expect(owner.readField('REGISTRATION_COUNTRY')).toBe('JP');
 
  await search(wrapper, 'ACCOUNT_AT_REFRESH_COUNTRY');
  const atPicker = wrapper.get('[data-key="ACCOUNT_AT_REFRESH_COUNTRY"]');
- expect(atPicker.element.tagName).toBe('DETAILS');
- expect(atPicker.get('summary').text()).toContain('跟随注册国家');
- await atPicker.get('input[type="search"]').setValue('na');
- expect(atPicker.findAll('[data-choice]')).toHaveLength(1);
- await atPicker.get('[data-choice]').trigger('click');
+ expect(atPicker.text()).toContain('跟随注册国家');
+ const atMenu = await openPicker(atPicker);
+ await atMenu.get('input[type="search"]').setValue('na');
+ expect(atMenu.findAll('[data-choice]')).toHaveLength(1);
+ await atMenu.get('[data-choice]').trigger('click');
  expect(owner.readField('ACCOUNT_AT_REFRESH_COUNTRY')).toBe('NA');
- await atPicker.get('input[type="search"]').setValue('跟随');
- await atPicker.get('[data-choice]').trigger('click');
+ const reopenedAtMenu = await openPicker(atPicker);
+ await reopenedAtMenu.get('input[type="search"]').setValue('跟随');
+ await reopenedAtMenu.get('[data-choice]').trigger('click');
  expect(owner.readField('ACCOUNT_AT_REFRESH_COUNTRY')).toBe('');
 
  await search(wrapper, 'SENTINEL_RS_LOG_LEVEL');
- const logPicker = wrapper.get('[data-key="SENTINEL_RS_LOG_LEVEL"]');
- expect(logPicker.element.tagName).toBe('DETAILS');
- await logPicker.get('input[type="search"]').setValue('warn');
- expect(logPicker.findAll('[data-choice]')).toHaveLength(1);
- await logPicker.get('[data-choice]').trigger('click');
+ const logMenu = await openPicker(wrapper.get('[data-key="SENTINEL_RS_LOG_LEVEL"]'));
+ await logMenu.get('input[type="search"]').setValue('warn');
+ expect(logMenu.findAll('[data-choice]')).toHaveLength(1);
+ await logMenu.get('[data-choice]').trigger('click');
  expect(owner.readField('SENTINEL_RS_LOG_LEVEL')).toBe('warn');
 
  await search(wrapper, 'BROWSER_LOCALE_PROFILE');
- const localePicker = wrapper.get('[data-key="BROWSER_LOCALE_PROFILE"]');
- expect(localePicker.element.tagName).toBe('DETAILS');
- await localePicker.get('input[type="search"]').setValue('singapore');
- expect(localePicker.findAll('[data-choice]')).toHaveLength(1);
- await localePicker.get('[data-choice]').trigger('click');
+ const localeMenu = await openPicker(wrapper.get('[data-key="BROWSER_LOCALE_PROFILE"]'));
+ await localeMenu.get('input[type="search"]').setValue('singapore');
+ expect(localeMenu.findAll('[data-choice]')).toHaveLength(1);
+ await localeMenu.get('[data-choice]').trigger('click');
  expect(owner.readField('BROWSER_LOCALE_PROFILE')).toBe('sg');
 
  await search(wrapper, 'EXTRACT_LINK_TYPE');
- const extractPicker = wrapper.get('[data-key="EXTRACT_LINK_TYPE"]');
- expect(extractPicker.element.tagName).toBe('DETAILS');
- await extractPicker.get('input[type="search"]').setValue('plus');
- expect(extractPicker.findAll('[data-choice]')).toHaveLength(1);
+ const extractMenu = await openPicker(wrapper.get('[data-key="EXTRACT_LINK_TYPE"]'));
+ await extractMenu.get('input[type="search"]').setValue('plus');
+ expect(extractMenu.findAll('[data-choice]')).toHaveLength(1);
 });
 
 it('supports English search, exact 2-letter code pinning, and removable chips on multi-select pickers', async () => {
@@ -233,20 +258,21 @@ it('supports English search, exact 2-letter code pinning, and removable chips on
  await flushPromises();
 
  await search(wrapper, 'PROXY_POOL_COUNTRIES');
- const countryPicker = wrapper.get('[data-key="PROXY_POOL_COUNTRIES"]');
- await countryPicker.get('input[type="search"]').setValue('japan');
- expect(countryPicker.findAll('[data-choice]')).toHaveLength(1);
- await countryPicker.get('input[type="search"]').setValue('in');
- expect(countryPicker.findAll('[data-choice]')[0]!.text()).toContain('IN');
- await countryPicker.get('input[type="search"]').trigger('keydown', {key: 'Enter'});
+ const countryMenu = await openPicker(wrapper.get('[data-key="PROXY_POOL_COUNTRIES"]'));
+ await countryMenu.get('input[type="search"]').setValue('japan');
+ expect(countryMenu.findAll('[data-choice]')).toHaveLength(1);
+ await countryMenu.get('input[type="search"]').setValue('in');
+ expect(countryMenu.findAll('[data-choice]')[0]!.text()).toContain('IN');
+ await countryMenu.get('input[type="search"]').trigger('keydown', {key: 'Enter'});
  expect(owner.readField('PROXY_POOL_COUNTRIES')).toEqual(['US', 'IN']);
+ await countryMenu.get('input[type="search"]').trigger('keydown', {key: 'Escape'});
 
  await search(wrapper, 'ROXY_RANDOM_OS_CHOICES');
- const osPicker = wrapper.get('[data-key="ROXY_RANDOM_OS_CHOICES"]');
- expect(osPicker.find('[aria-label="移除 Windows"]').exists()).toBe(true);
- await osPicker.get('input[type="search"]').setValue('linux');
- await osPicker.get('input[type="search"]').trigger('keydown', {key: 'Enter'});
+ const osMenu = await openPicker(wrapper.get('[data-key="ROXY_RANDOM_OS_CHOICES"]'));
+ expect(osMenu.find('[aria-label="移除 Windows"]').exists()).toBe(true);
+ await osMenu.get('input[type="search"]').setValue('linux');
+ await osMenu.get('input[type="search"]').trigger('keydown', {key: 'Enter'});
  expect(owner.readField('ROXY_RANDOM_OS_CHOICES')).toBe('Windows,Linux');
- await osPicker.get('[aria-label="移除 Windows"]').trigger('click');
+ await osMenu.get('[aria-label="移除 Windows"]').trigger('click');
  expect(owner.readField('ROXY_RANDOM_OS_CHOICES')).toBe('Linux');
 });

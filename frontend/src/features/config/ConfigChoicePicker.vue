@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import {computed, nextTick, onBeforeUnmount, onMounted, ref} from 'vue';
+import {PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger} from 'reka-ui';
+import {computed, ref, watch} from 'vue';
 import type {ConfigOption} from './contracts';
+
+defineOptions({inheritAttrs: false});
 
 const props = withDefaults(
   defineProps<{
@@ -23,7 +26,10 @@ const props = withDefaults(
 );
 const emit = defineEmits<{change: [values: string[]]}>();
 const query = ref('');
-const root = ref<HTMLDetailsElement>();
+const open = ref(false);
+const searchInput = ref<HTMLInputElement>();
+const trigger = ref<HTMLButtonElement>();
+let leavingByTab = false;
 
 const all = computed<ConfigOption[]>(() => [
   ...props.values
@@ -89,60 +95,63 @@ function toggle(value: string) {
   if (props.disabled) return;
   if (props.single) {
     emit('change', [value]);
-    close(true);
+    open.value = false;
     return;
   }
   emit('change', props.values.includes(value) ? props.values.filter(item => item !== value) : [...props.values, value]);
 }
 
-function close(restoreFocus = false) {
-  if (!root.value) return;
-  root.value.open = false;
-  if (restoreFocus) root.value.querySelector('summary')?.focus();
+function setOpen(value: boolean) {
+  if (value) query.value = '';
+  open.value = value;
 }
 
-async function opened() {
-  if (!root.value?.open) return;
-  if (props.disabled) {close(); return;}
-  query.value = '';
-  await nextTick();
-  if (root.value?.open) root.value.querySelector<HTMLInputElement>('input[type=search]')?.focus();
+function focusSearch(event: Event) {
+  event.preventDefault();
+  searchInput.value?.focus({preventScroll: true});
 }
 
-function outside(event: Event) {
-  if (root.value?.open && !root.value.contains(event.target as Node)) close();
+function leaveOnTab(event: KeyboardEvent) {
+  if (event.key !== 'Tab' || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+  const menu = event.currentTarget as HTMLElement;
+  const controls = menu.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)');
+  const edge = event.shiftKey ? controls[0] : controls[controls.length - 1];
+  if (event.target !== edge || !trigger.value) return;
+
+  // 从触发器继续表单的原有 Tab 顺序，避免浮层在边缘将焦点绕回列表。
+  event.stopPropagation();
+  if (event.shiftKey) event.preventDefault();
+  leavingByTab = true;
+  trigger.value.focus({preventScroll: true});
+  open.value = false;
 }
-onMounted(() => {
-  document.addEventListener('pointerdown', outside);
-  document.addEventListener('focusin', outside);
-});
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', outside);
-  document.removeEventListener('focusin', outside);
+
+function onCloseAutoFocus(event: Event) {
+  if (leavingByTab) event.preventDefault();
+  leavingByTab = false;
+}
+
+watch(() => props.disabled, disabled => {
+  if (disabled) open.value = false;
 });
 
 function keyboard(event: KeyboardEvent) {
-  if (props.disabled) {event.preventDefault(); return;}
   if (event.isComposing) return;
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    close(true);
-    return;
-  }
-  if ((event.target as HTMLElement).matches('input[type=search]')) {
+  const menu = event.currentTarget as HTMLElement;
+  if (event.target === searchInput.value) {
     if (event.key === 'Enter') {
       event.preventDefault();
       const first = filtered.value.find(item => !item.disabled);
       if (first) toggle(first.value);
     } else if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
       event.preventDefault();
-      const buttons = root.value?.querySelectorAll<HTMLButtonElement>('[data-choice]:not(:disabled)');
-      buttons?.[event.key === 'ArrowDown' ? 0 : buttons.length - 1]?.focus();
+      const buttons = menu.querySelectorAll<HTMLButtonElement>('[data-choice]:not(:disabled)');
+      buttons[event.key === 'ArrowDown' ? 0 : buttons.length - 1]?.focus();
     }
     return;
   }
   if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-  const buttons = Array.from(root.value?.querySelectorAll<HTMLButtonElement>('[data-choice]:not(:disabled)') || []);
+  const buttons = Array.from(menu.querySelectorAll<HTMLButtonElement>('[data-choice]:not(:disabled)'));
   const index = buttons.indexOf(event.target as HTMLButtonElement);
   if (index < 0 || !buttons.length) return;
   event.preventDefault();
@@ -157,65 +166,82 @@ function keyboard(event: KeyboardEvent) {
 </script>
 
 <template>
-  <details
-    ref="root"
-    class="config-vue-picker"
-    :class="{'is-disabled': disabled}"
-    :tabindex="single ? -1 : undefined"
-    @keydown="keyboard"
-    @toggle="opened"
-  >
-    <summary
-      :aria-label="`${label}：${summary}`"
-      :aria-disabled="disabled || undefined"
-      :tabindex="disabled ? -1 : undefined"
-      :title="summary"
-      @click="disabled && $event.preventDefault()"
-    >{{ summary }}</summary>
-    <div class="config-vue-picker-menu">
-      <input
-        v-model="query"
-        type="search"
+  <PopoverRoot :open="open" @update:open="setOpen">
+    <PopoverTrigger as-child>
+      <button
+        ref="trigger"
+        v-bind="$attrs"
+        type="button"
+        class="config-vue-picker"
+        :aria-label="`${label}：${summary}`"
         :disabled="disabled"
-        :aria-label="`搜索${label}`"
-        :placeholder="searchPlaceholder"
-      />
-      <div
-        v-if="!single && values.length"
-        class="config-vue-chips"
-        :aria-label="country ? '已选国家，可点击移除' : `已选${label}，可点击移除`"
+        :title="summary"
+      >{{ summary }}</button>
+    </PopoverTrigger>
+    <PopoverPortal>
+      <PopoverContent
+        as-child
+        side="bottom"
+        align="start"
+        :side-offset="6"
+        :collision-padding="10"
+        hide-when-detached
+        @open-auto-focus="focusSearch"
+        @close-auto-focus="onCloseAutoFocus"
+        @escape-key-down="event => { if (event.isComposing) event.preventDefault(); }"
       >
-        <button
-          v-for="value in values"
-          :key="value"
-          type="button"
-          class="config-vue-chip"
-          :aria-label="`移除 ${value}`"
-          @click="toggle(value)"
+        <div
+          v-bind="typeof $attrs.id === 'string' ? {'aria-labelledby': $attrs.id} : {}"
+          class="config-vue-picker-menu"
+          @keydown.capture="leaveOnTab"
+          @keydown="keyboard"
         >
-          {{ all.find(item => item.value === value)?.label || value }} ×
-        </button>
-      </div>
-      <div class="config-vue-picker-options" :aria-label="label" role="group">
-        <button
-          v-for="option in filtered"
-          :key="option.value"
-          type="button"
-          data-choice
-          :disabled="option.disabled"
-          :aria-pressed="values.includes(option.value)"
-          :title="option.reason"
-          @click="toggle(option.value)"
-        >
-          <span class="config-vue-choice-mark" aria-hidden="true">{{ values.includes(option.value) ? '✓' : '○' }}</span>
-          <span class="config-vue-choice-label">
-            {{ option.label }}{{ option.disabled && option.reason ? `（${option.reason}）` : '' }}
-          </span>
-        </button>
-      </div>
-      <p v-if="!filtered.length" class="hint config-vue-picker-empty" role="status">
-        {{ all.length ? emptySearchText : emptyOptionsText }}
-      </p>
-    </div>
-  </details>
+          <input
+            ref="searchInput"
+            v-model="query"
+            type="search"
+            :disabled="disabled"
+            :aria-label="`搜索${label}`"
+            :placeholder="searchPlaceholder"
+          />
+          <div
+            v-if="!single && values.length"
+            class="config-vue-chips"
+            :aria-label="country ? '已选国家，可点击移除' : `已选${label}，可点击移除`"
+          >
+            <button
+              v-for="value in values"
+              :key="value"
+              type="button"
+              class="config-vue-chip"
+              :aria-label="`移除 ${value}`"
+              @click="toggle(value)"
+            >
+              {{ all.find(item => item.value === value)?.label || value }} ×
+            </button>
+          </div>
+          <div class="config-vue-picker-options" :aria-label="label" role="group">
+            <button
+              v-for="option in filtered"
+              :key="option.value"
+              type="button"
+              data-choice
+              :disabled="option.disabled"
+              :aria-pressed="values.includes(option.value)"
+              :title="option.reason"
+              @click="toggle(option.value)"
+            >
+              <span class="config-vue-choice-mark" aria-hidden="true">{{ values.includes(option.value) ? '✓' : '○' }}</span>
+              <span class="config-vue-choice-label">
+                {{ option.label }}{{ option.disabled && option.reason ? `（${option.reason}）` : '' }}
+              </span>
+            </button>
+          </div>
+          <p v-if="!filtered.length" class="hint config-vue-picker-empty" role="status">
+            {{ all.length ? emptySearchText : emptyOptionsText }}
+          </p>
+        </div>
+      </PopoverContent>
+    </PopoverPortal>
+  </PopoverRoot>
 </template>

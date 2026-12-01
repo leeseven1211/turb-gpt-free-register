@@ -1,6 +1,7 @@
 /* 配置中心工作区主样式：涵盖分栏导航、开关与参数分块、胶囊开关及底部悬浮保存栏。 */
 
-.config-vue-page {
+.config-vue-page,
+.config-vue-picker-menu {
   --config-brand: var(--ui-color-brand, #5b5ce2);
   --config-accent: var(--ui-color-brand-hover, #4f51be);
   --config-accent-soft: var(--ui-color-brand-soft, #eef0ff);
@@ -23,18 +24,18 @@
   font: 13px/1.55 var(--ui-font-sans, system-ui, -apple-system, sans-serif);
 }
 
-.config-vue-page *,
-.config-vue-page *::before,
-.config-vue-page *::after {
+:is(.config-vue-page, .config-vue-picker-menu) *,
+:is(.config-vue-page, .config-vue-picker-menu) *::before,
+:is(.config-vue-page, .config-vue-picker-menu) *::after {
   box-sizing: border-box;
 }
 
-.config-vue-page :is(button, input, select, textarea) {
+:is(.config-vue-page, .config-vue-picker-menu) :is(button, input, select, textarea) {
   font: inherit;
 }
 
 /* 基础按钮与表单控件 */
-.config-vue-page button {
+:is(.config-vue-page, .config-vue-picker-menu) button {
   min-height: 36px;
   border: 1px solid var(--config-control-border);
   border-radius: 8px;
@@ -46,18 +47,18 @@
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.config-vue-page button:hover:not(:disabled) {
+:is(.config-vue-page, .config-vue-picker-menu) button:hover:not(:disabled) {
   background: var(--config-accent-soft);
   border-color: rgba(91, 92, 226, 0.35);
   color: var(--config-accent);
 }
 
-.config-vue-page button:disabled {
+:is(.config-vue-page, .config-vue-picker-menu) button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
-.config-vue-page :is(input:not([type=checkbox]), select, textarea) {
+:is(.config-vue-page, .config-vue-picker-menu) :is(input:not([type=checkbox]), select, textarea) {
   min-width: 0;
   max-width: 100%;
   min-height: 36px;
@@ -69,22 +70,22 @@
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
-.config-vue-page :is(input:not([type=checkbox]), select, textarea):hover:not(:disabled) {
+:is(.config-vue-page, .config-vue-picker-menu) :is(input:not([type=checkbox]), select, textarea):hover:not(:disabled) {
   border-color: #bcc3d4;
 }
 
-.config-vue-page :is(input:not([type=checkbox]), select, textarea):focus {
+:is(.config-vue-page, .config-vue-picker-menu) :is(input:not([type=checkbox]), select, textarea):focus {
   outline: none;
   border-color: var(--config-brand);
   box-shadow: 0 0 0 3px rgba(91, 92, 226, 0.14);
 }
 
-.config-vue-page :is(button, input, select, textarea, summary):focus-visible {
+:is(.config-vue-page, .config-vue-picker-menu) :is(button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--config-brand);
   outline-offset: 2px;
 }
 
-.config-vue-page .hint {
+:is(.config-vue-page, .config-vue-picker-menu) .hint {
   color: var(--config-muted);
   font-size: 12px;
   line-height: 1.5;
@@ -847,52 +848,39 @@
   cursor: not-allowed;
 }
 
-/* 多选与国家选择器 */
-.config-vue-picker {
-  flex: 1;
-  position: relative;
-  min-width: 0;
-  border: 1px solid var(--config-control-border);
-  border-radius: 8px;
-  background: var(--config-surface);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.config-vue-picker:hover:not(.is-disabled) {
-  border-color: #bcc3d4;
-}
-
-.config-vue-picker.is-disabled {
-  background: var(--config-subtle);
-  opacity: 0.65;
-}
-
-.config-vue-picker.is-disabled summary {
-  cursor: not-allowed;
-}
-
-.config-vue-picker[open] {
-  border-color: var(--config-brand);
-  box-shadow: 0 0 0 3px rgba(91, 92, 226, 0.12);
-}
-
-.config-vue-picker summary {
+/* 可搜索选择器 */
+.config-vue-page .config-vue-picker {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 36px;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
   padding: 6px 10px;
-  cursor: pointer;
-  list-style: none;
+  font-weight: 400;
+  text-align: start;
   overflow-wrap: anywhere;
 }
 
-.config-vue-picker summary::-webkit-details-marker {
-  display: none;
+.config-vue-page .config-vue-picker:hover:not(:disabled) {
+  border-color: #bcc3d4;
+  background: var(--config-surface);
+  color: inherit;
 }
 
-.config-vue-picker summary::after {
+.config-vue-page .config-vue-picker:disabled {
+  background: var(--config-subtle);
+  opacity: 0.65;
+}
+
+.config-vue-page .config-vue-picker[data-state=open] {
+  border-color: var(--config-brand);
+  box-shadow: 0 0 0 3px rgba(91, 92, 226, 0.12);
+}
+
+.config-vue-picker::after {
   content: '';
   flex: none;
   width: 7px;
@@ -903,20 +891,31 @@
   transition: transform 0.15s ease;
 }
 
-.config-vue-picker[open] summary::after {
+.config-vue-picker[data-state=open]::after {
   transform: translateY(2px) rotate(225deg);
 }
 
 .config-vue-picker-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  z-index: 1200;
+  width: var(--reka-popover-trigger-width, 280px);
   min-width: 0;
+  max-width: var(--reka-popover-content-available-width, calc(100vw - 20px));
+  max-height: min(410px, var(--reka-popover-content-available-height, 80dvh));
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: 8px 10px 10px;
-  border-top: 1px solid var(--config-border);
+  border: 1px solid var(--config-control-border);
+  border-radius: 8px;
   background: var(--config-subtle);
-  border-bottom-left-radius: 8px;
-  border-bottom-right-radius: 8px;
+  box-shadow: 0 12px 32px rgb(17 19 33 / 12%), 0 2px 8px rgb(17 19 33 / 5%);
 }
 
 .config-vue-picker-menu > input {
+  flex: none;
   width: 100%;
   background: var(--config-surface);
 }
@@ -924,11 +923,13 @@
 .config-vue-chips {
   display: flex;
   flex-wrap: wrap;
+  flex: 0 0 auto;
   gap: 5px;
-  margin-top: 8px;
+  max-height: 86px;
+  overflow: auto;
 }
 
-.config-vue-page .config-vue-chip {
+.config-vue-picker-menu .config-vue-chip {
   min-height: 26px;
   padding: 2px 9px;
   border-radius: 999px;
@@ -939,21 +940,25 @@
   font-weight: 500;
 }
 
-.config-vue-page .config-vue-chip:hover:not(:disabled) {
+.config-vue-picker-menu .config-vue-chip:hover:not(:disabled) {
   background: var(--config-danger-soft);
   border-color: var(--config-danger-border);
   color: var(--config-danger);
 }
 
 .config-vue-picker-options {
+  flex: 0 0 auto;
   max-height: 230px;
   overflow: auto;
   display: grid;
   gap: 4px;
-  margin-top: 8px;
 }
 
-.config-vue-page .config-vue-picker-options button {
+.config-vue-picker-options:empty {
+  display: none;
+}
+
+.config-vue-picker-menu .config-vue-picker-options button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -965,12 +970,17 @@
   text-align: start;
 }
 
-.config-vue-page .config-vue-picker-options button:hover:not(:disabled) {
+.config-vue-picker-menu .config-vue-picker-options button:hover:not(:disabled) {
   background: var(--config-accent-soft);
   border-color: rgba(91, 92, 226, 0.25);
 }
 
-.config-vue-page .config-vue-picker-options [aria-pressed=true] {
+.config-vue-picker-menu .config-vue-picker-options button:focus-visible,
+.config-vue-picker-menu .config-vue-chip:focus-visible {
+  outline-offset: -2px;
+}
+
+.config-vue-picker-menu .config-vue-picker-options [aria-pressed=true] {
   background: var(--config-accent-soft);
   border-color: rgba(91, 92, 226, 0.35);
   color: var(--config-accent);
@@ -989,8 +999,8 @@
   overflow-wrap: anywhere;
 }
 
-.config-vue-picker-empty {
-  margin-top: 8px;
+.config-vue-picker-menu .config-vue-picker-empty {
+  margin: 0;
   padding-inline: 4px;
 }
 
@@ -1301,7 +1311,8 @@
 }
 
 @media (pointer: coarse) {
-  .config-vue-page :is(button, input:not([type=checkbox]), select, textarea, .config-vue-switch, .config-vue-picker summary) {
+  .config-vue-page :is(button, input:not([type=checkbox]), select, textarea, .config-vue-switch),
+  .config-vue-picker-menu :is(.config-vue-picker-options button, input[type=search]) {
     min-height: 44px;
   }
 
@@ -1309,15 +1320,16 @@
     min-height: 44px;
   }
 
-  .config-vue-page :is(input:not([type=checkbox]), select, textarea) {
+  .config-vue-page :is(input:not([type=checkbox]), select, textarea),
+  .config-vue-picker-menu input[type=search] {
     font-size: 16px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .config-vue-page *,
-  .config-vue-page *::before,
-  .config-vue-page *::after {
+  :is(.config-vue-page, .config-vue-picker-menu) *,
+  :is(.config-vue-page, .config-vue-picker-menu) *::before,
+  :is(.config-vue-page, .config-vue-picker-menu) *::after {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
