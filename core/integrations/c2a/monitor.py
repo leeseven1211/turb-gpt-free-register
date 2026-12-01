@@ -18,6 +18,7 @@ from core.bulk_operations import service as bulk_service
 from core.integrations.c2a import client, manual_sync, monitor_submission
 from core.operations import concurrency, task_gateway
 from core.runtime import scheduler_state
+from core.runtime.execution_access import execution_allowed
 from core.runtime.periodic import PeriodicThread
 from core.storage import c2a as store
 from core.storage.operations import bulk
@@ -203,18 +204,48 @@ def _reserve_refresh(backend: str, rows: list[dict]) -> None:
 
 
 def _submit_refresh(backend: str, rows: list[dict], summary: dict, now: float, checkpoint, scheduled: set[int]) -> None:
+    for replace_expired in (True, False):
+        if not _submit_refresh_selection(backend, rows, summary, now, checkpoint, scheduled, replace_expired):
+            return
+        # 名单到期不计入 AT 刷新失败。先保存新请求键，以便重启后找回同一批成员。
+        key = f"c2a-refresh:{uuid.uuid4().hex}"
+        for row in rows:
+            row.update(refresh_key=key, selection_id=None)
+        store.save_repairs(backend, rows)
+
+
+def _submit_refresh_selection(
+    backend: str, rows: list[dict], summary: dict, now: float, checkpoint, scheduled: set[int], replace_expired: bool,
+) -> bool:
+    """推进一个名单，返回是否需要原地重建过期名单。"""
     first = rows[0]
     key = first["refresh_key"]
     checkpoint()
+    scheduled.update(row["account_id"] for row in rows)
     try:
         if first.get("selection_id"):
             selection = bulk.get_selection(first["selection_id"], limit=1)
         else:
-            scheduled.update(row["account_id"] for row in rows)
             selection = bulk_service.create_selection(
                 {"operation": _REFRESH, "source": {"kind": "ids", "entity": "account",
                  "ids": sorted(row["account_id"] for row in rows)}}, f"{key}:selection",
             )
+        if selection["status"] == "preparing":
+            for row in rows:
+                row["selection_id"] = selection["id"]
+            if not execution_allowed():
+                store.save_repairs(backend, rows)
+                return False
+            checkpoint()
+            try:
+                selection = bulk_service.prepare_selection(selection)
+            except bulk.BulkError as exc:
+                if exc.code not in {"lease_lost", "selection_not_preparing"}:
+                    raise
+                # 通用名单 Worker 可能已接手，重读同一名单并沿用其准备结果。
+                selection = bulk.get_selection(selection["id"], limit=1)
+    except (task_gateway.OperationCancelled, task_gateway.OperationLeaseLost, *task_gateway.SETTLEMENT_CONTROL_ERRORS):
+        raise
     except Exception as exc:
         code = _code(getattr(exc, "code", None), "c2a_refresh_selection_failed")
         _note(summary, code, stage="refresh_selection", error=exc)
@@ -222,25 +253,27 @@ def _submit_refresh(backend: str, rows: list[dict], summary: dict, now: float, c
             for row in rows:
                 _cool(row, code, now)
             store.save_repairs(backend, rows)
-        return
+        return False
 
     state = selection.get("status")
     for row in rows:
         row["selection_id"] = selection["id"]
+    if state == "expired" and replace_expired:
+        return True
     if state in {"failed", "expired"}:
-        code = _code(selection.get("error_code"), "c2a_refresh_selection_failed")
+        code = ("selection_expired" if state == "expired"
+                else _code(selection.get("error_code"), "c2a_refresh_selection_failed"))
         for row in rows:
             _cool(row, code, now)
             _note(summary, code)
         store.save_repairs(backend, rows)
-        return
+        return False
 
     checkpoint()
     try:
         if state == "consumed" and selection.get("consumed_by_batch_id"):
             batch = bulk.get_batch(selection["consumed_by_batch_id"])
-        elif state == "ready":
-            scheduled.update(row["account_id"] for row in rows)
+        elif state == "ready" and execution_allowed():
             batch = bulk_service.create_batch({
                 "operation": _REFRESH,
                 "selection_id": selection["id"], "selection_revision": selection["selection_revision"],
@@ -249,8 +282,12 @@ def _submit_refresh(backend: str, rows: list[dict], summary: dict, now: float, c
             }, f"{key}:batch")
         else:
             store.save_repairs(backend, rows)
-            return
+            return False
+    except (task_gateway.OperationCancelled, task_gateway.OperationLeaseLost, *task_gateway.SETTLEMENT_CONTROL_ERRORS):
+        raise
     except Exception as exc:
+        if isinstance(exc, bulk.BulkError) and exc.code == "selection_expired" and replace_expired:
+            return True
         detail = getattr(exc, "detail", {}) or {}
         code = _code(detail.get("reason_code") or getattr(exc, "code", None), "c2a_refresh_batch_failed")
         _note(summary, code, stage="refresh_batch", error=exc)
@@ -258,12 +295,13 @@ def _submit_refresh(backend: str, rows: list[dict], summary: dict, now: float, c
             for row in rows:
                 _cool(row, code, now)
         store.save_repairs(backend, rows)
-        return
+        return False
     for row in rows:
         row.update(stage="refresh_wait", batch_id=batch["id"], round_id=batch["initial_round_id"])
     store.save_repairs(backend, rows)
     _batch_ref(summary, batch["id"], batch["initial_round_id"])
     summary["refresh_queued"] += len(rows)
+    return False
 
 
 def _batch_results(batch_id: int, account_ids: set[int], checkpoint) -> dict[int, dict]:
@@ -700,7 +738,7 @@ def _handle_scan(context):
         result = _scan(backend, force=bool(data.get("force")), continuation_only=bool(data.get("continuation_only")),
                        context=context)
         repair_started = "accounts" in result and result.get("error_code") not in {"c2a_scan_in_progress", "c2a_backend_changed"}
-    except (task_gateway.OperationCancelled, task_gateway.OperationLeaseLost):
+    except (task_gateway.OperationCancelled, task_gateway.OperationLeaseLost, *task_gateway.SETTLEMENT_CONTROL_ERRORS):
         raise
     except Exception as exc:
         code = _code(getattr(exc, "code", None), "c2a_scan_storage_unavailable")

@@ -78,16 +78,16 @@ class C2AMonitorTests(PostgresTestCase):
 
     def _start_refresh(self, rows):
         self.remote_list.return_value = rows
-        self._scan()
-        repairs = self.store.list_repairs(self.backend)
-        selection_ids = {row["selection_id"] for row in repairs}
-        self.assertEqual(len(selection_ids), 1)
-        selection_id = next(iter(selection_ids))
-        bulk.freeze_selection(selection_id)
-        self._scan()
-        batch_ids = {row["batch_id"] for row in self.store.list_repairs(self.backend)}
+        previous = {row["id"] for row in bulk.list_batches()["items"]}
+        result = self._scan()
+        batch_ids = {int(ref["batch_id"]) for ref in result["batch_refs"]} - previous
         self.assertEqual(len(batch_ids), 1)
-        return next(iter(batch_ids))
+        return batch_ids.pop()
+
+    def _leave_refresh_pending(self):
+        with patch.object(self.monitor, "execution_allowed", return_value=False):
+            self._scan()
+        return self.store.list_repairs(self.backend)[0]
 
     def _set_refresh_receipt(self, run_id, receipt_state):
         table = postgres.qualified("operation_runs")
@@ -138,6 +138,49 @@ class C2AMonitorTests(PostgresTestCase):
         with postgres.connect() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT count(*) FROM {selections}")
             return cur.fetchone()[0]
+
+    def test_hourly_scan_submits_refresh_in_the_same_run(self):
+        account_id = self._seed_account("hourly@example.test")
+        self.remote_list.return_value = [remote("original", "hourly@example.test")]
+
+        with patch.object(config, "C2A_MONITOR_INTERVAL_SECONDS", 3600):
+            result = self._scan()
+            self.assertEqual(result["refresh_queued"], 1)
+            batch_id = int(result["batch_refs"][0]["batch_id"])
+            self.assertEqual(bulk.list_targets(batch_id)["items"][0]["account_id"], account_id)
+            self.assertEqual(self._scan()["refresh_queued"], 0)
+
+        self.assertEqual(self._selection_count(), 1)
+
+    def _assert_scan_recovers_expired_refresh_selection(self, *, cleaned):
+        account_id = self._seed_account("expired-selection@example.test")
+        self.remote_list.return_value = [remote("original", "expired-selection@example.test")]
+        with patch.object(bulk, "freeze_selection", side_effect=task_gateway.OperationCancelled("合成取消")):
+            with self.assertRaises(task_gateway.OperationCancelled):
+                self._scan()
+        intent = self.store.list_repairs(self.backend)[0]
+        old_id = bulk.find_selection_request(f"{intent['refresh_key']}:selection")["id"]
+        bulk.freeze_selection(old_id)
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"UPDATE {postgres.qualified('operation_selections')} "
+                        "SET expires_at=now()-interval '1 second' WHERE id=%s", (old_id,))
+        if cleaned:
+            self.assertEqual(bulk.expire_selections(), 1)
+
+        result = self._scan()
+
+        self.assertEqual(result["refresh_queued"], 1)
+        row = self.store.list_repairs(self.backend)[0]
+        self.assertEqual(row["account_id"], account_id)
+        self.assertNotEqual(row["selection_id"], old_id)
+        self.assertEqual(row["refresh_failure_count"], 0)
+        self.assertEqual(self._selection_count(), 2)
+
+    def test_scan_recovers_an_expired_refresh_selection_in_place(self):
+        self._assert_scan_recovers_expired_refresh_selection(cleaned=True)
+
+    def test_scan_recovers_overdue_selection_before_expiry_cleanup(self):
+        self._assert_scan_recovers_expired_refresh_selection(cleaned=False)
 
     def test_batches_expired_accounts_and_syncs_confirmed_item_while_batch_active(self):
         from core.bulk_operations.adapters import submit_chunk
@@ -329,18 +372,16 @@ class C2AMonitorTests(PostgresTestCase):
         row = self.store.list_repairs(self.backend)[0]
 
         with patch.object(self.monitor.time, "time", return_value=row["next_attempt_at"] + 1):
-            self._scan()
-            pending = self.store.list_repairs(self.backend)[0]
-            self.assertTrue(bulk.fail_selection(pending["selection_id"], error_code="selection_failed"))
-            self._scan()
+            with patch.object(
+                self.monitor.bulk_service, "prepare_selection",
+                side_effect=bulk.BulkError("selection_failed", "合成名单准备错误"),
+            ):
+                self._scan()
         selection_failure = self.store.list_repairs(self.backend)[0]
         self.assertEqual(selection_failure["last_code"], "selection_failed")
         self.assertIsNone(selection_failure["batch_id"])
 
         with patch.object(self.monitor.time, "time", return_value=selection_failure["next_attempt_at"] + 1):
-            self._scan()
-            pending = self.store.list_repairs(self.backend)[0]
-            bulk.freeze_selection(pending["selection_id"])
             with patch.object(
                 self.monitor.bulk_service, "create_batch",
                 side_effect=bulk.BulkError("config_revision_changed", "合成批次受理错误"),
@@ -448,8 +489,7 @@ class C2AMonitorTests(PostgresTestCase):
     def test_pending_retry_uses_recent_local_at_without_submitting_another_batch(self):
         account_id = self._seed_account("newer@example.test")
         self.remote_list.return_value = [remote("existing", "newer@example.test")]
-        self._scan()
-        row = self.store.list_repairs(self.backend)[0]
+        row = self._leave_refresh_pending()
         row.update(stage="refresh_retry", next_attempt_at=self.now, last_code="c2a_refresh_token_unchanged")
         self.store.save_repairs(self.backend, [row])
         records.patch_row(records.ACCOUNTS, account_id, changes={
@@ -463,8 +503,7 @@ class C2AMonitorTests(PostgresTestCase):
     def test_missing_local_at_closes_pending_retry_when_no_other_account_is_due(self):
         account_id = self._seed_account("missing@example.test")
         self.remote_list.return_value = [remote("existing", "missing@example.test")]
-        self._scan()
-        row = self.store.list_repairs(self.backend)[0]
+        row = self._leave_refresh_pending()
         row.update(stage="refresh_retry", next_attempt_at=self.now, last_code="c2a_refresh_token_unchanged")
         self.store.save_repairs(self.backend, [row])
         records.patch_row(records.ACCOUNTS, account_id, changes={"access_token": ""})
@@ -489,8 +528,7 @@ class C2AMonitorTests(PostgresTestCase):
     def test_cycle_limit_is_shared_by_refresh_and_upload(self):
         previous = self._seed_account("previous@example.test")
         self.remote_list.return_value = [remote("previous", "previous@example.test")]
-        self._scan()
-        row = self.store.list_repairs(self.backend)[0]
+        row = self._leave_refresh_pending()
         row.update(stage="refresh_retry", next_attempt_at=self.now)
         self.store.save_repairs(self.backend, [row])
         self._seed_account("fresh@example.test", fresh=True)

@@ -161,6 +161,31 @@ def create_selection(payload: dict, request_key: str) -> dict:
     return result
 
 
+def prepare_selection(item: dict) -> dict:
+    """固定指定的批量名单并写入预检回执。"""
+    saved = item.get("query_spec") or {}
+    spec = saved.get("query", saved) if "source" in saved else saved
+    where, params = compile_query(spec) if spec else ("TRUE", [])
+    operation_key = item["action_key"]
+    if operation_key == "plan_check":
+        preflight_options = {"preflight_policy": "plan_check_db_v1"}
+    elif operation_key == "team_join":
+        from core.teams.selection import preflight_team_targets
+        preflight_options = {"preflight": preflight_team_targets, "preflight_identity_only": True}
+    else:
+        from core.bulk_operations import adapters
+        settings = item.get("config_snapshot") or {}
+
+        def preflight(targets, conn):
+            return adapters.preflight_many(targets, operation_key=operation_key, settings=settings, conn=conn)
+
+        preflight_options = {"preflight": preflight, "preflight_identity_only": True}
+    return _store().freeze_selection(
+        item["id"], where_sql=where, params=params,
+        owner_id=item.get("owner_id"), fence=item.get("fence"), **preflight_options,
+    )
+
+
 def create_batch(payload: dict, request_key: str) -> dict:
     key, _version = _operation(payload.get("operation"))
     if key == "team_join":
@@ -330,22 +355,7 @@ def _run_once(kind: str) -> int:
                             item["id"], item.get("fence"))
                 break
             try:
-                saved = item.get("query_spec") or {}
-                spec = saved.get("query", saved) if "source" in saved else saved
-                where, params = compile_query(spec) if spec else ("TRUE", [])
-                if item["action_key"] == "plan_check":
-                    preflight_options = {"preflight_policy": "plan_check_db_v1"}
-                elif item["action_key"] == "team_join":
-                    from core.teams.selection import preflight_team_targets
-                    preflight_options = {"preflight": preflight_team_targets, "preflight_identity_only": True}
-                else:
-                    from core.bulk_operations import adapters
-                    settings = item.get("config_snapshot") or {}
-                    def preflight(targets, conn):
-                        return adapters.preflight_many(targets, operation_key=item["action_key"], settings=settings, conn=conn)
-                    preflight_options = {"preflight": preflight, "preflight_identity_only": True}
-                store.freeze_selection(item["id"], where_sql=where, params=params,
-                                       owner_id=item.get("owner_id"), fence=item.get("fence"), **preflight_options)
+                prepare_selection(item)
             except AccountQueryError:
                 store.fail_selection(item["id"], error_code="query_invalid", owner_id=item.get("owner_id"), fence=item.get("fence"))
                 raise
