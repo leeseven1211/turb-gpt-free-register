@@ -1255,36 +1255,66 @@ def _cancel_grizzly_once(activation_id: str) -> tuple[str, str]:
             pass
 
 
+def _finish_grizzly_cancel_job(activation_id: str, outcome: str, raw: str) -> bool:
+    from core import operation_task_store
+    from core.runtime.execution_access import settlement_cleanup_allowed
+
+    if not settlement_cleanup_allowed():
+        return False
+    try:
+        confirmed = operation_task_store.confirm_grizzly_sms_cancellation(activation_id, outcome=outcome)
+        retry_reason = "" if confirmed else "短信资源仍由任务持有"
+    except Exception as exc:
+        retry_reason = type(exc).__name__
+    if not settlement_cleanup_allowed():
+        return False
+    if retry_reason:
+        with _CANCEL_QUEUE_LOCK:
+            items = _load_cancel_queue_locked()
+            job = next((item for item in items if str(item.get("activation_id")) == activation_id), None)
+            if job is not None:
+                count = int(job.get("confirmation_attempts") or 0) + 1
+                job["confirmation_attempts"] = count
+                delay = _cancel_backoff(_GRIZZLY_CANCEL_ERROR_BACKOFF, count)
+                job["next_attempt_at"] = time.time() + delay
+                _save_cancel_queue_locked(items)
+                logger.warning("[SMS] 取消回执暂未写入资源账本，%s 秒后重试：%s", delay, retry_reason)
+        return False
+    if not _remove_grizzly_cancel(activation_id):
+        return False
+    if outcome != "received":
+        _OPERATION_RESOURCE_IDS.pop(activation_id, None)
+    _ACQUIRED_AT.pop(activation_id, None)
+    _ACTIVATION_META.pop(activation_id, None)
+    if outcome == "cancelled":
+        logger.info("[SMS] 已取消 activation_id=%s response=%s", activation_id, raw)
+    elif outcome == "received":
+        logger.warning(
+            "[SMS] 待取消订单已收到短信，无法再退款，已停止无意义重试："
+            "activation_id=%s response=%s",
+            activation_id,
+            raw,
+        )
+    else:
+        logger.info("[SMS] 订单已自然终止，无需再取消：activation_id=%s response=%s", activation_id, raw)
+    return True
+
+
 def _update_cancel_job_after_attempt(activation_id: str, outcome: str, raw: str) -> bool:
-    """更新持久化任务；返回 True 表示订单已取消并从队列移除。"""
+    """持久化供应商回执，资源账本确认后再移出队列。"""
     now = time.time()
+    terminal = outcome in ("cancelled", "gone", "received")
     with _CANCEL_QUEUE_LOCK:
         items = _load_cancel_queue_locked()
         job = next((item for item in items if str(item.get("activation_id")) == activation_id), None)
         if job is None:
-            return outcome in ("cancelled", "gone", "received")
+            return terminal
         job["attempts"] = int(job.get("attempts") or 0) + 1
         job["last_attempt_at"] = now
         job["last_result"] = raw[:300]
-        if outcome in ("cancelled", "gone", "received"):
-            items.remove(job)
-            _save_cancel_queue_locked(items)
-            _ACQUIRED_AT.pop(activation_id, None)
-            _ACTIVATION_META.pop(activation_id, None)
-            if outcome == "cancelled":
-                logger.info("[SMS] 已取消 activation_id=%s response=%s", activation_id, raw)
-            elif outcome == "received":
-                logger.warning(
-                    "[SMS] 待取消订单已收到短信，无法再退款，已停止无意义重试："
-                    "activation_id=%s response=%s",
-                    activation_id,
-                    raw,
-                )
-            else:
-                logger.info("[SMS] 订单已自然终止，无需再取消：activation_id=%s response=%s", activation_id, raw)
-            return True
-
-        if outcome == "early":
+        if terminal:
+            job["confirmed_outcome"] = outcome
+        elif outcome == "early":
             count = int(job.get("early_denied_count") or 0) + 1
             job["early_denied_count"] = count
             retry_at = _retry_at_from_cancel_response(raw, now)
@@ -1300,22 +1330,26 @@ def _update_cancel_job_after_attempt(activation_id: str, outcome: str, raw: str)
             count = int(job.get("error_count") or 0) + 1
             job["error_count"] = count
             delay = _cancel_backoff(_GRIZZLY_CANCEL_ERROR_BACKOFF, count)
-            reason = "取消请求异常" if outcome == "error" else "取消响应未确认"
             job["next_attempt_at"] = now + delay
+            reason = "取消请求异常" if outcome == "error" else "取消响应未确认"
         _save_cancel_queue_locked(items)
-        logger.warning(
-            "[SMS] %s，已持久化并延后 %ss 再尝试：activation_id=%s response=%s",
-            reason, delay, activation_id, raw[:220],
-        )
-        return False
+
+    if terminal:
+        return _finish_grizzly_cancel_job(activation_id, outcome, raw)
+    logger.warning(
+        "[SMS] %s，已持久化并延后 %ss 再尝试：activation_id=%s response=%s",
+        reason, delay, activation_id, raw[:220],
+    )
+    return False
 
 
 def _cancel_worker_loop() -> None:
+    from core.runtime.execution_access import execution_owner_valid, settlement_cleanup_allowed
+
     global _CANCEL_EXITING
     try:
         while not _CANCEL_STOP.is_set():
-            from core.runtime.execution_access import execution_support_allowed
-            if not execution_support_allowed():
+            if not settlement_cleanup_allowed():
                 _CANCEL_STOP.wait(0.25)
                 continue
             try:
@@ -1332,11 +1366,16 @@ def _cancel_worker_loop() -> None:
                     _CANCEL_WAKE_EVENT.wait(timeout=min(wait, 60.0))
                     _CANCEL_WAKE_EVENT.clear()
                     continue
-                if _CANCEL_STOP.is_set() or not execution_support_allowed():
+                if _CANCEL_STOP.is_set() or not settlement_cleanup_allowed():
                     continue
                 activation_id = str(job.get("activation_id") or "")
+                if job.get("confirmed_outcome"):
+                    _finish_grizzly_cancel_job(activation_id, job["confirmed_outcome"], job["last_result"])
+                    continue
                 outcome, raw = _cancel_grizzly_once(activation_id)
-                _update_cancel_job_after_attempt(activation_id, outcome, raw)
+                # 已拿到远端回执时，即使暂停接收新任务，也由当前所有者保存证据。
+                if execution_owner_valid():
+                    _update_cancel_job_after_attempt(activation_id, outcome, raw)
             except Exception as exc:
                 logger.warning("[SMS] 取消队列处理暂不可用：%s", type(exc).__name__)
                 _CANCEL_STOP.wait(3.0)
@@ -1437,12 +1476,11 @@ def cancel(activation_id: str, http: CurlSession | None = None, background: bool
         _release_operation_resource(activation_id, "cancelled")
         return
 
+    _release_operation_resource(activation_id, "cancel_pending")
     if not background:
         _do_cancel_sync(activation_id)
-        _release_operation_resource(activation_id, "cancelled")
         return
     _enqueue_grizzly_cancel(activation_id)
-    _release_operation_resource(activation_id, "cancel_pending")
     logger.debug("[SMS] 取消任务已进入持久化队列：activation_id=%s", activation_id)
 
 

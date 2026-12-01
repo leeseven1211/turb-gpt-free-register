@@ -1442,6 +1442,74 @@ class OperationTaskStoreTests(PostgresTestCase):
             [event["event_type"] for event in detail["events"][-2:]],
         )
 
+    def test_grizzly_cancel_receipt_releases_only_exact_resource(self):
+        account_id = self._seed_runtime_account("grizzly-cancel@example.test")
+        task = operation_task_store.create_runtime_task(
+            task_type="codex_retry", account_id=account_id,
+            email="grizzly-cancel@example.test", trigger="test",
+        )
+        run_id = task["run"]["id"]
+        operation_task_store.register_resource(
+            run_id, resource_type="sms_activation", provider="other", external_id="other-only",
+        )
+        operation_task_store.register_resource(
+            run_id, resource_type="other", provider="grizzly", external_id="to-cancel",
+        )
+        resource = operation_task_store.register_resource(
+            run_id, resource_type="sms_activation", provider="grizzly", external_id="to-cancel",
+        )
+        operation_task_store.release_resource(resource["id"], state="cancel_pending")
+
+        self.assertTrue(operation_task_store.confirm_grizzly_sms_cancellation("other-only", outcome="gone"))
+        self.assertTrue(operation_task_store.confirm_grizzly_sms_cancellation("to-cancel", outcome="cancelled"))
+        self.assertTrue(operation_task_store.confirm_grizzly_sms_cancellation("to-cancel", outcome="gone"))
+        self.assertFalse(operation_task_store.release_resource(resource["id"], state="cancel_pending"))
+
+        rows = {item["id"]: item for item in operation_task_store.get_task(task["id"])["resources"]}
+        self.assertEqual(rows[resource["id"]]["state"], "released")
+        self.assertIsNotNone(rows[resource["id"]]["released_at"])
+        self.assertEqual(rows[resource["id"]]["detail"]["sms_cancellation_outcome"], "cancelled")
+        self.assertEqual(sorted(item["state"] for item in rows.values()), ["acquired", "acquired", "released"])
+
+    def test_grizzly_received_sms_protects_acquired_and_completed_resources(self):
+        account_id = self._seed_runtime_account("grizzly-received@example.test")
+        task = operation_task_store.create_runtime_task(
+            task_type="codex_retry", account_id=account_id,
+            email="grizzly-received@example.test", trigger="test",
+        )
+        run_id = task["run"]["id"]
+        acquired = operation_task_store.register_resource(
+            run_id, resource_type="sms_activation", provider="grizzly", external_id="in-use",
+        )
+        completed = operation_task_store.register_resource(
+            run_id, resource_type="sms_activation", provider="grizzly", external_id="finished",
+        )
+        operation_task_store.release_resource(completed["id"], state="completed")
+
+        self.assertFalse(operation_task_store.confirm_grizzly_sms_cancellation("in-use", outcome="received"))
+        self.assertTrue(operation_task_store.confirm_grizzly_sms_cancellation("finished", outcome="received"))
+        self.assertFalse(operation_task_store.release_resource(completed["id"], state="cancel_pending"))
+        operation_task_store.release_resource(acquired["id"], state="cancel_pending")
+        self.assertTrue(operation_task_store.confirm_grizzly_sms_cancellation("in-use", outcome="received"))
+
+        rows = {item["id"]: item for item in operation_task_store.get_task(task["id"])["resources"]}
+        self.assertEqual(rows[acquired["id"]]["detail"]["sms_cancellation_outcome"], "received")
+        self.assertEqual(rows[completed["id"]]["state"], "completed")
+
+    def test_grizzly_cancel_receipt_rejects_duplicate_resource_identity(self):
+        for index in range(2):
+            email = f"grizzly-conflict-{index}@example.test"
+            account_id = self._seed_runtime_account(email)
+            task = operation_task_store.create_runtime_task(
+                task_type="codex_retry", account_id=account_id, email=email, trigger="test",
+            )
+            operation_task_store.register_resource(
+                task["run"]["id"], resource_type="sms_activation", provider="grizzly", external_id="duplicate",
+            )
+
+        with self.assertRaisesRegex(RuntimeError, "接码资源身份重复"):
+            operation_task_store.confirm_grizzly_sms_cancellation("duplicate", outcome="cancelled")
+
     def test_terminate_queued_run_is_terminal_cancelled(self):
         account_id = self._seed_runtime_account("terminate-queued@example.com")
         task = operation_task_store.create_runtime_task(

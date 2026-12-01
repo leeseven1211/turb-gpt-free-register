@@ -42,4 +42,52 @@ class RuntimeReadinessTests(unittest.TestCase):
             context.admission.block('owner_lost')
             self.assertFalse(execution_access.execution_support_allowed())
 
+    def test_settlement_cleanup_can_drain_without_admitting_new_work(self):
+        for reasons in (('settlement',), ('settlement_scope',), ('draining',),
+                        ('settlement', 'settlement_scope', 'draining')):
+            with self.subTest(reasons=reasons):
+                context = RuntimeContext('worker')
+                context.admission.unblock('startup')
+                for reason in reasons:
+                    context.admission.block(reason)
+                with patch('core.runtime.process.get_runtime_context', return_value=context), \
+                        patch('core.runtime.process.execution_admitted', return_value=False), \
+                        patch('core.runtime.process.execution_owner_valid', return_value=True):
+                    self.assertTrue(execution_access.settlement_cleanup_allowed())
+                    self.assertFalse(execution_access.execution_allowed())
+                    self.assertFalse(context.admission.is_open())
+                    self.assertEqual(set(context.admission.reasons()), set(reasons))
+
+    def test_settlement_cleanup_stays_fenced_by_worker_role_and_ownership(self):
+        cases = (
+            ('worker', ('settlement', 'startup'), True),
+            ('worker', ('settlement', 'startup_failed'), True),
+            ('worker', ('settlement', 'owner_lost'), True),
+            ('worker', ('settlement', 'heartbeat'), True),
+            ('worker', ('settlement', 'settlement_registry_missing'), True),
+            ('worker', ('settlement',), False),
+            ('web', ('settlement',), True),
+        )
+        for role, reasons, owner_valid in cases:
+            with self.subTest(role=role, reasons=reasons, owner_valid=owner_valid):
+                context = RuntimeContext(role)
+                context.admission.unblock('startup')
+                for reason in reasons:
+                    context.admission.block(reason)
+                with patch('core.runtime.process.get_runtime_context', return_value=context), \
+                        patch('core.runtime.process.execution_admitted', return_value=False), \
+                        patch('core.runtime.process.execution_owner_valid', return_value=owner_valid):
+                    self.assertFalse(execution_access.settlement_cleanup_allowed())
+
+    def test_settlement_cleanup_preserves_normal_and_standalone_execution(self):
+        context = RuntimeContext('worker')
+        context.admission.unblock('startup')
+        with patch('core.runtime.process.get_runtime_context', return_value=context), \
+                patch('core.runtime.process.execution_admitted', return_value=True):
+            self.assertTrue(execution_access.settlement_cleanup_allowed())
+        with patch('core.runtime.process.get_runtime_context', return_value=None), \
+                patch('core.runtime.standalone.execution_allowed', side_effect=(True, False)):
+            self.assertTrue(execution_access.settlement_cleanup_allowed())
+            self.assertFalse(execution_access.settlement_cleanup_allowed())
+
 if __name__=='__main__':unittest.main()

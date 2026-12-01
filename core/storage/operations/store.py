@@ -1969,6 +1969,10 @@ def release_resource(resource_id: int, *, state: str = "released", detail: dict 
     return _runtime.release_resource(resource_id, state=state, detail=detail)
 
 
+def confirm_grizzly_sms_cancellation(activation_id: str, *, outcome: str) -> bool:
+    return _runtime.confirm_grizzly_sms_cancellation(activation_id, outcome=outcome)
+
+
 def _confirmed_extract_terminal_failure(cur, run: dict, result_summary: dict) -> bool:
     return _runtime._confirmed_extract_terminal_failure(cur, run, result_summary)
 

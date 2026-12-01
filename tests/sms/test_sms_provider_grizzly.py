@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from config import codex as codex_config
+from core import operation_task_store
+from core.runtime import execution_access
 from core.sms import provider as sms_provider
 
 
@@ -266,6 +269,7 @@ class GrizzlySmsProviderTests(unittest.TestCase):
             with (
                 patch.object(sms_provider, "_CANCEL_QUEUE_PATH", queue_path),
                 patch.object(sms_provider.time, "time", return_value=1460.0),
+                patch.object(operation_task_store, "confirm_grizzly_sms_cancellation", create=True),
             ):
                 done = sms_provider._update_cancel_job_after_attempt(
                     "12345", "cancelled", "ACCESS_CANCEL"
@@ -332,6 +336,7 @@ class GrizzlySmsProviderTests(unittest.TestCase):
             with (
                 patch.object(sms_provider, "_CANCEL_QUEUE_PATH", queue_path),
                 patch.object(sms_provider.time, "time", return_value=1400.0),
+                patch.object(operation_task_store, "confirm_grizzly_sms_cancellation", create=True),
             ):
                 sms_provider._enqueue_grizzly_cancel("12345")
                 done = sms_provider._update_cancel_job_after_attempt(
@@ -341,6 +346,72 @@ class GrizzlySmsProviderTests(unittest.TestCase):
             self.assertTrue(done)
             payload = json.loads(queue_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["items"], [])
+
+    def test_cancel_worker_retries_ledger_write_using_persisted_provider_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            queue_path = Path(directory) / "sms_cancel_queue.json"
+            with (
+                patch.object(sms_provider, "_CANCEL_QUEUE_PATH", queue_path),
+                patch.object(sms_provider, "_CANCEL_STOP", threading.Event()),
+                patch.object(sms_provider, "_CANCEL_EXITING", False),
+                patch.object(sms_provider, "start_cancel_worker"),
+                patch.object(sms_provider.time, "time", return_value=1400.0) as clock,
+                patch.object(execution_access, "settlement_cleanup_allowed", return_value=True, create=True),
+                patch.object(sms_provider, "_cancel_grizzly_once") as cancel_remote,
+                patch.object(
+                    operation_task_store, "confirm_grizzly_sms_cancellation",
+                    side_effect=(RuntimeError("存储暂不可用"), True), create=True,
+                ) as confirm,
+            ):
+                sms_provider._ACTIVATION_META["12345"] = {"acquired_at": 1000.0, "cancel_at": 1305.0}
+                sms_provider._enqueue_grizzly_cancel("12345")
+
+                self.assertFalse(sms_provider._update_cancel_job_after_attempt("12345", "cancelled", "STATUS_CANCEL"))
+
+                job = json.loads(queue_path.read_text(encoding="utf-8"))["items"][0]
+                self.assertEqual(job["confirmed_outcome"], "cancelled")
+                self.assertEqual(job["last_result"], "STATUS_CANCEL")
+                self.assertGreater(job["next_attempt_at"], clock.return_value)
+                clock.return_value = job["next_attempt_at"]
+                sms_provider._cancel_worker_loop()
+                self.assertEqual(json.loads(queue_path.read_text(encoding="utf-8"))["items"], [])
+                cancel_remote.assert_not_called()
+                self.assertEqual(confirm.call_count, 2)
+                confirm.assert_called_with("12345", outcome="cancelled")
+
+    def test_cancel_worker_keeps_provider_receipt_if_admission_closes_during_request(self):
+        from core.runtime.context import RuntimeContext
+
+        context = RuntimeContext("worker")
+        context.admission.unblock("startup")
+        stop = threading.Event()
+
+        def cancel_remote(_activation_id):
+            context.admission.block("heartbeat")
+            stop.set()
+            return "cancelled", "ACCESS_CANCEL"
+
+        with tempfile.TemporaryDirectory() as directory:
+            queue_path = Path(directory) / "sms_cancel_queue.json"
+            with (
+                patch.object(sms_provider, "_CANCEL_QUEUE_PATH", queue_path),
+                patch.object(sms_provider, "_CANCEL_STOP", stop),
+                patch.object(sms_provider, "_CANCEL_EXITING", False),
+                patch.object(sms_provider, "start_cancel_worker"),
+                patch.object(sms_provider.time, "time", return_value=1400.0),
+                patch.object(execution_access, "_context", return_value=context),
+                patch.object(execution_access, "execution_allowed", side_effect=context.admission.is_open),
+                patch.object(execution_access, "execution_owner_valid", return_value=True),
+                patch.object(sms_provider, "_cancel_grizzly_once", side_effect=cancel_remote),
+                patch.object(operation_task_store, "confirm_grizzly_sms_cancellation") as confirm,
+            ):
+                sms_provider._ACTIVATION_META["12345"] = {"acquired_at": 1000.0, "cancel_at": 1305.0}
+                sms_provider._enqueue_grizzly_cancel("12345")
+                sms_provider._cancel_worker_loop()
+                job = json.loads(queue_path.read_text(encoding="utf-8"))["items"][0]
+                self.assertEqual(job["confirmed_outcome"], "cancelled")
+                self.assertEqual(job["last_result"], "ACCESS_CANCEL")
+                confirm.assert_not_called()
 
     def test_uses_cancel_time_when_api_returns_one(self):
         meta = {"cancel_at_hint": 1700000300}
@@ -418,6 +489,7 @@ class GrizzlySmsProviderTests(unittest.TestCase):
             with (
                 patch.object(sms_provider, "_CANCEL_QUEUE_PATH", queue_path),
                 patch.object(sms_provider.time, "time", return_value=1305.0),
+                patch.object(operation_task_store, "confirm_grizzly_sms_cancellation", create=True),
             ):
                 sms_provider._enqueue_grizzly_cancel("12345")
                 done = sms_provider._update_cancel_job_after_attempt(

@@ -74,6 +74,22 @@ def execution_support_allowed() -> bool:
             and execution_owner_valid())
 
 
+def settlement_cleanup_allowed() -> bool:
+    """允许仍持有执行权的进程处理已有资源的结算队列。"""
+    context = _context()
+    if context is None:
+        return _standalone_allowed()
+    if not context.executes:
+        return False
+    if execution_allowed():
+        return True
+    cleanup_reasons = {"settlement", "settlement_scope", "draining"}
+    reasons = set(context.admission.reasons())
+    return (bool(reasons) and reasons <= cleanup_reasons
+            and execution_owner_valid()
+            and set(context.admission.reasons()) <= cleanup_reasons)
+
+
 def require_execution_component() -> None:
     if not component_start_allowed():
         raise RuntimeError('web_execution_forbidden')

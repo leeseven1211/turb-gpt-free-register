@@ -2567,8 +2567,52 @@ def release_resource(resource_id: int, *, state: str = "released", detail: dict 
             SET state=%s, released_at=now(),
                 detail=CASE WHEN %s::jsonb = '{{}}'::jsonb THEN detail ELSE detail || %s::jsonb END
             WHERE id=%s
+              AND (%s <> 'cancel_pending' OR state NOT IN ('released', 'completed'))
             """,
-            (str(state), _common._json(detail or {}), _common._json(detail or {}), int(resource_id)),
+            (str(state), _common._json(detail or {}), _common._json(detail or {}), int(resource_id), str(state)),
+        )
+        return cur.rowcount > 0
+
+
+def confirm_grizzly_sms_cancellation(activation_id: str, *, outcome: str) -> bool:
+    """按远端终态确认对应接码资源释放。仍在使用且已收码时返回 False。"""
+    activation_id = str(activation_id or "").strip()
+    if not activation_id or len(activation_id) > 300:
+        raise ValueError("接码订单标识无效")
+    if outcome not in {"cancelled", "gone", "received"}:
+        raise ValueError("接码订单缺少终态证据")
+    if _common.current_settlement_domain() is None:
+        _schema.init_operation_schema()
+    with _common._connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT id, state FROM {_common._table('operation_resources')}
+            WHERE resource_type='sms_activation' AND provider='grizzly' AND external_id=%s
+            ORDER BY id LIMIT 2 FOR UPDATE
+            """,
+            (activation_id,),
+        )
+        resources = cur.fetchall()
+        if not resources:
+            return True
+        if len(resources) != 1:
+            raise RuntimeError("接码资源身份重复")
+        resource = resources[0]
+        state = resource["state"]
+        if state in {"released", "completed"}:
+            return True
+        if state not in {"cancel_pending", "reconciliation_required", "cancelled"} and not (
+            state == "acquired" and outcome in {"cancelled", "gone"}
+        ):
+            return False
+
+        cur.execute(
+            f"""
+            UPDATE {_common._table('operation_resources')}
+            SET state='released', released_at=now(), detail=detail || %s::jsonb
+            WHERE id=%s
+            """,
+            (_common._json({"sms_cancellation_outcome": outcome}), resource["id"]),
         )
         return cur.rowcount > 0
 
