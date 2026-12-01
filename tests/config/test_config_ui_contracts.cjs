@@ -266,7 +266,9 @@ test('fields_show_compact_help_without_detail_disclosures', async () => {
     const row = view.wrapper.get(`[data-config-setting="${key}"]`);
     assert.equal(row.find('details').exists(), false);
     assert.equal(row.get('.hint').text(), `字段帮助 ${key}`);
-    assert.equal(row.get('code').text(), key);
+    const keyBadge = row.get('.config-vue-field-title > label + code');
+    assert.equal(keyBadge.text(), key);
+    assert.equal(keyBadge.attributes('title'), key);
     assert.match(row.get('[data-key]').attributes('aria-describedby'), new RegExp(`${key}-help`));
   }
   assert.doesNotMatch(view.wrapper.text(), /详细帮助/);

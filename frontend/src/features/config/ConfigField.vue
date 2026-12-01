@@ -315,8 +315,10 @@ const quotaKeys = [
   >
     <div class="config-vue-field-copy">
       <div class="config-vue-field-name">
-        <label :for="id" :title="field.key">{{ field.label || field.key }}</label>
-        <code v-if="field.label && field.label !== field.key">{{ field.key }}</code>
+        <span class="config-vue-field-title">
+          <label :for="id" :title="field.key">{{ field.label || field.key }}</label>
+          <code v-if="field.label && field.label !== field.key" :title="field.key">{{ field.key }}</code>
+        </span>
         <span v-if="status" class="config-vue-field-status" :class="statusTone" role="status">{{ status }}</span>
       </div>
       <p

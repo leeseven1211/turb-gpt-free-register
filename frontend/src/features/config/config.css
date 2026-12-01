@@ -616,14 +616,30 @@
   line-height: 1.4;
 }
 
+.config-vue-field-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.config-vue-field-title label {
+  flex: none;
+  max-width: 100%;
+}
+
 .config-vue-field-name code {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   padding: 1px 6px;
   border-radius: 5px;
   border: 1px solid var(--config-border);
   background: var(--config-subtle);
   font: 11px/1.45 var(--ui-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   color: var(--config-muted);
-  word-break: break-all;
 }
 
 .config-vue-field-status {
