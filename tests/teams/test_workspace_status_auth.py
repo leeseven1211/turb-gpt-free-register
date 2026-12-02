@@ -70,4 +70,3 @@ class TeamWorkspaceStatusAuthTests(unittest.TestCase):
             result = TeamRemoteAdapter(auth=auth).workspace_status(7, "team-a", reuse_only=True)
         self.assertEqual("deactivated", result["status"])
         self.assertEqual(1, browser.get.call_count)
-
