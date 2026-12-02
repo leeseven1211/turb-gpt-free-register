@@ -47,7 +47,7 @@ export function useRegistration(deps:RegistrationDeps){
   let facetsSignature='',facetsAt=0,metaAt=0,metadataDirty=true;
   let createFlight:Promise<Record<string,any>>|undefined;
   const actionFlights=new Map<string,Promise<Record<string,any>>>();
-  let actionHold=0;
+  let actionHold=0,actionRefreshPending=false;
   const detailActive=()=>!disposed&&docVisible.value&&state.detail.id!==null;
   const detailValid=(version:number,id:RegistrationId)=>detailActive()&&version===detailVersion&&String(state.detail.id)===String(id);
 
@@ -64,7 +64,7 @@ export function useRegistration(deps:RegistrationDeps){
     if(actionHold>0)return false;
     if(state.view==='tasks')return true;
     const batch=state.batch;
-    if(!batch||String(batch.batch_id)!==state.batchId||batch.projection_delayed)return true;
+    if(!batch||String(batch.batch_id)!==state.batchId||batch.projection_delayed||actionRefreshPending)return true;
     return activeStatuses.some(status=>Number(batch.status_counts?.[status]||0)>0)
       ||batch.items.some(job=>activeStatuses.includes(String(job.status||'')));
   }
@@ -132,7 +132,7 @@ export function useRegistration(deps:RegistrationDeps){
             }
             state.jobs=result.items||[];
           }
-          state.error='';
+          state.error='';actionRefreshPending=false;
           loadedScopeSignature=JSON.stringify({view:requestView,batchId:state.batchId,...state.query});
           return;
         }
@@ -209,7 +209,7 @@ export function useRegistration(deps:RegistrationDeps){
   }
   function selectAcceptedBatch(receipt:Record<string,any>){
     const id=batchString(receipt.jobs?.[0]?.batch_id||receipt.job?.batch_id||receipt.batch_id);
-    if(id){state.batchId=id;state.batch=null;}
+    if(id&&id!==state.batchId){state.batchId=id;state.batch=null;}
   }
   function action(path:string,payload:unknown={}):Promise<Record<string,any>>{
     const key=JSON.stringify([path,payload]);
@@ -218,7 +218,7 @@ export function useRegistration(deps:RegistrationDeps){
     actionHold+=1;invalidatePageReads();
     const promise=(async()=>{
       try{
-        const receipt=await api.action(path,payload);state.lastAction=receipt;selectAcceptedBatch(receipt);
+        const receipt=await api.action(path,payload);state.lastAction=receipt;selectAcceptedBatch(receipt);actionRefreshPending=true;
         mutationReceipt(receipt);
         if(/\/delete(?:-bulk)?$/.test(path)&&state.detail.id!==null){
           const deleted=Array.isArray(receipt.deleted)?receipt.deleted:receipt.deleted===true?[path.split('/').at(-2)]:[];
@@ -228,7 +228,7 @@ export function useRegistration(deps:RegistrationDeps){
         if(state.detail.id!==null)void refreshDetail();
         return receipt;
       }catch(error){notify(message(error));throw error;}
-      finally{actionFlights.delete(key);delete state.pendingActions[key];}
+      finally{actionHold-=1;actionFlights.delete(key);delete state.pendingActions[key];}
     })();
     actionFlights.set(key,promise);return promise;
   }

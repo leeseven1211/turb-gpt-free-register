@@ -122,6 +122,95 @@ describe('registration owner lifecycle',()=>{
       owner.setVisible(false);
     }finally{vi.unstubAllGlobals();}
   });
+  it.each([false,true])('操作失败=%s 时结束后恢复批次轮询',async(failed)=>{
+    vi.useFakeTimers();
+    try{
+      const api=apiFixture(),owner=makeOwner({api,visible:false});
+      const batch={batch_id:'active-batch',items:[{id:1,status:'running'}]};
+      vi.mocked(api.jobs).mockResolvedValue({progress_batch:batch});
+      owner.setVisible(true);
+      await vi.advanceTimersByTimeAsync(0);
+      let settle!:()=>void;
+      vi.mocked(api.action).mockImplementationOnce(()=>new Promise((resolve,reject)=>{
+        settle=()=>failed?reject(new Error('操作暂不可用')):resolve({ok:true,batch_id:'active-batch'});
+      }));
+      const operation=owner.action('/api/jobs/1/retry').catch(error=>error);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(api.jobs).toHaveBeenCalledTimes(1);
+      settle();await operation;
+      await vi.advanceTimersByTimeAsync(0);
+      const reads=vi.mocked(api.jobs).mock.calls.length;
+      vi.mocked(api.jobs).mockResolvedValue({progress_batch:{...batch,items:[{id:1,status:'success'}]}});
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(api.jobs).toHaveBeenCalledTimes(reads+1);
+      expect(owner.state.batch?.items[0]?.status).toBe('success');
+      owner.setVisible(false);
+    }finally{vi.useRealTimers();}
+  });
+  it('并发操作全部结束后才恢复自动轮询',async()=>{
+    vi.useFakeTimers();
+    try{
+      const api=apiFixture(),owner=makeOwner({api,visible:false,view:'tasks'});
+      owner.setVisible(true);
+      await vi.advanceTimersByTimeAsync(0);
+      let first!:()=>void,second!:()=>void;
+      vi.mocked(api.action)
+        .mockImplementationOnce(()=>new Promise(resolve=>{first=()=>resolve({ok:true});}))
+        .mockImplementationOnce(()=>new Promise(resolve=>{second=()=>resolve({ok:true});}));
+      const one=owner.action('/api/jobs/1/stop'),two=owner.action('/api/jobs/2/stop');
+      first();await one;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(api.jobs).toHaveBeenCalledTimes(2);
+      second();await two;
+      vi.mocked(api.jobs).mockResolvedValue({items:[{id:2,status:'stopped'}],total:1});
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(api.jobs).toHaveBeenCalledTimes(4);
+      expect(owner.state.jobs).toEqual([{id:2,status:'stopped'}]);
+      owner.setVisible(false);
+    }finally{vi.useRealTimers();}
+  });
+  it('全部失败批次重跑后的读取失败时保留原列表并继续自动恢复',async()=>{
+    vi.useFakeTimers();
+    try{
+      const api=apiFixture(),owner=makeOwner({api,visible:false});
+      const batch={batch_id:'failed-batch',items:[{id:1,status:'failed'}]};
+      vi.mocked(api.jobs).mockResolvedValue({progress_batch:batch});
+      owner.setVisible(true);
+      await vi.advanceTimersByTimeAsync(0);
+      vi.mocked(api.action).mockResolvedValueOnce({ok:true,job:{id:2,batch_id:'failed-batch'}});
+      vi.mocked(api.jobs).mockRejectedValueOnce(new Error('批次读取暂不可用'));
+      await owner.action('/api/jobs/1/retry');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(owner.state.batch?.items[0]?.id).toBe(1);
+      expect(owner.state.error).toBe('批次读取暂不可用');
+      vi.mocked(api.jobs).mockResolvedValueOnce({progress_batch:{...batch,items:[{id:2,status:'pending'}]}});
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(owner.state.batch?.items[0]).toEqual({id:2,status:'pending'});
+      expect(owner.state.error).toBe('');
+      vi.mocked(api.jobs).mockResolvedValueOnce({progress_batch:{...batch,items:[{id:2,status:'success'}]}});
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(owner.state.batch?.items[0]?.status).toBe('success');
+      expect(api.jobs).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(api.jobs).toHaveBeenCalledTimes(4);
+      owner.setVisible(false);
+    }finally{vi.useRealTimers();}
+  });
+  it('重跑回执指向新批次时仍清空旧批次并显示加载状态',async()=>{
+    const api=apiFixture(),owner=makeOwner({api,visible:true});
+    vi.mocked(api.jobs).mockResolvedValueOnce({progress_batch:{batch_id:'old-batch',items:[{id:1,status:'failed'}]}});
+    await owner.load();
+    let resolve!: (value:any)=>void;
+    vi.mocked(api.jobs).mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
+    vi.mocked(api.action).mockResolvedValueOnce({ok:true,job:{id:2,batch_id:'new-batch'}});
+    await owner.action('/api/jobs/1/retry');
+    expect(owner.state.batchId).toBe('new-batch');
+    expect(owner.state.batch).toBeNull();
+    expect(owner.state.loading).toBe(true);
+    resolve({progress_batch:{batch_id:'new-batch',items:[{id:2,status:'pending'}]}});
+    await Promise.resolve();await Promise.resolve();
+    expect(owner.state.batch?.items[0]?.id).toBe(2);
+  });
   it('批次重跑只提交失败与部分成功任务，取消项仍可单条重试',async()=>{
     const api=apiFixture(),confirm=vi.fn(async()=>true),owner=makeOwner({api,visible:true,confirm});
     owner.state.batchId='batch-retry';
