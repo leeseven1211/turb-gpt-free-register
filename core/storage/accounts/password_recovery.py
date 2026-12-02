@@ -986,6 +986,9 @@ def save_manual_password_change_session(
         }
         if auth_method:
             changes["last_auth_method"] = auth_method
+            # A successful reset/login verification clears the stale
+            # login-page error that originally required the reset.
+            changes.update(last_password_auth_status="verified", last_auth_error_code="")
         records.patch_row(records.ACCOUNTS, identity.account_id, changes, conn=cur.connection)
 
 
