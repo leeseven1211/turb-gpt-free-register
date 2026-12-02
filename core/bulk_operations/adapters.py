@@ -223,8 +223,8 @@ def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dic
                 data = _task_data(key, item, context)
                 source_task_id = target.get("source_task_id")
                 if key == "plan_check":
-                    from core.storage import db_legacy
-                    if not db_legacy._claim_account_stage(int(account["id"]), "plan_check", {
+                    from core.storage.accounts import stage_claims
+                    if not stage_claims.claim_account_stage(int(account["id"]), "plan_check", {
                         "plan_check_status": "queued", "plan_check_trigger": "manual_bulk",
                         "plan_check_queued_at": datetime.now(timezone.utc).isoformat(),
                         "plan_check_started_at": None, "plan_check_deadline_at": None,
@@ -232,9 +232,9 @@ def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dic
                     }, conn=conn):
                         raise _ItemWaiting("plan_check_busy")
                 elif key == "token_refresh":
-                    from core.storage import db_legacy
+                    from core.storage.accounts import stage_claims
                     queued_at = datetime.now(timezone.utc).isoformat()
-                    if not db_legacy._claim_account_stage(int(account["id"]), "live_check",
+                    if not stage_claims.claim_account_stage(int(account["id"]), "live_check",
                             _refresh_queue_changes(queued_at), require_alive=True, conn=conn):
                         raise _ItemWaiting("live_check_busy")
                     data["live_check_queued_at"] = queued_at
@@ -286,8 +286,8 @@ def _submit_fresh(conn, items: Sequence[Mapping], context: Mapping) -> dict[int,
     output = {}
     now = datetime.now(timezone.utc).isoformat()
     if key == "plan_check":
-        from core.storage import db_legacy
-        guard, guard_params = db_legacy._stage_claim_guard("plan_check")
+        from core.storage.accounts import stage_claims
+        guard, guard_params = stage_claims.stage_claim_guard("plan_check")
         claimed = records.patch_rows_where_returning(records.ACCOUNTS, changes={
             "plan_check_status": "queued", "plan_check_ok": False, "plan_check_trigger": "manual_bulk",
             "plan_check_queued_at": now, "plan_check_started_at": None, "plan_check_deadline_at": None,
@@ -301,8 +301,8 @@ def _submit_fresh(conn, items: Sequence[Mapping], context: Mapping) -> dict[int,
                     "blocker_run_id": None, "task_id": None, "run_id": None, "step_key": key, "relation": "owned_root", "generation": 1}
         eligible = [item for item in eligible if int(item["account"]["id"]) in allowed]
     elif key == "token_refresh":
-        from core.storage import db_legacy
-        guard, guard_params = db_legacy._stage_claim_guard("live_check", require_alive=True)
+        from core.storage.accounts import stage_claims
+        guard, guard_params = stage_claims.stage_claim_guard("live_check", require_alive=True)
         claimed = records.patch_rows_where_returning(records.ACCOUNTS, changes=_refresh_queue_changes(now),
             where=f"id=ANY(%s) AND ({guard})", params=([int(item["account"]["id"]) for item in eligible], *guard_params), conn=conn, id_only=True)
         allowed = {int(row["id"]) for row in claimed}

@@ -101,7 +101,7 @@ def create_specs_many(conn, specifications):
 
 def prepare_regular(conn, tasks, accounts, logger):
     """完成原 submit 资格检查；阶段被拒绝项不能预占资源族。"""
-    from core.storage import db_legacy
+    from core.storage.accounts import stage_claims
 
     output, specs, captures = {}, {}, {}
     if not tasks:
@@ -157,7 +157,7 @@ def prepare_regular(conn, tasks, accounts, logger):
             candidates = [spec["account_id"] for spec in specs.values() if _stage(spec) == stage]
             if not candidates:
                 continue
-            guard, params = db_legacy._stage_claim_guard(stage, require_alive=stage == "live_check")
+            guard, params = stage_claims.stage_claim_guard(stage, require_alive=stage == "live_check")
             cur.execute(f"SELECT id FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY(%s) AND ({guard})",
                 (candidates, *params))
             allowed = {row["id"] for row in cur.fetchall()}
@@ -170,7 +170,7 @@ def prepare_regular(conn, tasks, accounts, logger):
 
 def commit_regular(conn, selected, accounts):
     """仅为统一仲裁选中的赢家集合写入阶段和 Task/Run。"""
-    from core.storage import db_legacy
+    from core.storage.accounts import stage_claims
 
     output, eligible = {}, {}
     with conn.cursor() as cur:
@@ -180,8 +180,8 @@ def commit_regular(conn, selected, accounts):
                 continue
             allowed = {spec["account_id"] for spec in candidates.values()}
             if stage is not None:
-                guard, params = db_legacy._stage_claim_guard(stage, require_alive=stage == "live_check")
-                at, rows = db_legacy._now(), []
+                guard, params = stage_claims.stage_claim_guard(stage, require_alive=stage == "live_check")
+                at, rows = records._now(), []
                 for spec in candidates.values():
                     changes = {f"{stage}_trigger": spec["trigger"], f"{stage}_queued_at": at,
                         f"{stage}_started_at": None, f"{stage}_error": None}

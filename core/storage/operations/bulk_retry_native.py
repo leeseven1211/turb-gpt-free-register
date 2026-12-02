@@ -27,10 +27,10 @@ def _claim_stage(conn, specs: list[dict], *, operation_key: str, queued_at: str)
     ids = [spec["account_id"] for spec in specs]
     if operation_key not in {"plan_check", "token_refresh"}:
         return set(ids)
-    from core.storage import db_legacy
+    from core.storage.accounts import stage_claims
 
     prefix = "plan_check" if operation_key == "plan_check" else "live_check"
-    guard, params = db_legacy._stage_claim_guard(prefix, require_alive=prefix == "live_check")
+    guard, params = stage_claims.stage_claim_guard(prefix, require_alive=prefix == "live_check")
     changes = {f"{prefix}_status": "queued", f"{prefix}_ok": False,
         f"{prefix}_trigger": "manual_bulk", f"{prefix}_queued_at": queued_at,
         f"{prefix}_started_at": None, f"{prefix}_error": None,

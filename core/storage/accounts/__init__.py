@@ -1,13 +1,76 @@
-"""账号仓储公开入口。
-
-实现仍集中在兼容迁移模块中，入口函数通过懒解析保持热更新和旧测试 patch 兼容。
-后续按查询/命令继续下沉到本模块。
-"""
+"""账号仓储公开入口。"""
 from __future__ import annotations
 
-from typing import Any, Callable
+from core.storage.accounts.lifecycle import (  # noqa: F401
+    account_is_deactivated,
+    claim_account_email_change,
+    finish_account_email_change,
+    mark_account_deactivated,
+    mark_account_email_change_running,
+    mark_codex_account_deactivated,
+    restore_account_after_deactivation,
+    update_account_deactivation_mail,
+    update_account_liveness,
+)
+from core.storage.accounts.repository import (  # noqa: F401
+    RegistrationProxyBackfillPage,
+    account_line,
+    account_password,
+    archive_account,
+    archive_accounts,
+    backfill_account_registration_proxy_context,
+    backfill_account_registration_proxy_context_page,
+    clear_account_totp_pending,
+    count_accounts,
+    decorate_account,
+    delete_account,
+    delete_accounts,
+    get_account,
+    get_account_by_email,
+    get_account_chatgpt_session,
+    insert_account,
+    list_account_plan_check_statuses,
+    list_accounts,
+    list_accounts_page,
+    mark_account_totp_disabled_for_rotation,
+    set_accounts_email_invalid,
+    stage_account_totp_secret,
+    sync_account_token_metadata,
+    update_account_codex_operation_state,
+    update_account_codex_status,
+    update_account_email_verification_checkpoint,
+    update_account_login_password,
+    update_account_note,
+    update_account_password_capability,
+    update_account_plan_check,
+    update_account_registration_proxy,
+    update_account_roxy_profile,
+    update_account_roxy_profile_window_name,
+    update_account_session,
+    update_account_token_metadata,
+    update_account_totp_secret,
+    update_account_twofa_status,
+    update_accounts_note,
+)
+from core.storage.accounts.stage_claims import (  # noqa: F401
+    claim_account_extract,
+    claim_account_live_check,
+    claim_account_plan_check,
+    claim_account_stage,
+    mark_account_extract_running,
+    mark_account_live_check_running,
+    mark_account_plan_check_running,
+    mark_account_plan_check_skipped,
+    mark_account_stage_running,
+    mark_extract_link_type_failed,
+    recover_interrupted_extract_links,
+    recover_interrupted_live_checks,
+    recover_interrupted_plan_checks,
+    stage_claim_guard,
+    update_account_extract,
+)
 
-_NAMES = {
+__all__ = sorted({
     "insert_account", "get_account", "get_account_by_email", "get_account_chatgpt_session", "list_accounts", "list_accounts_page",
     "update_account_codex_status", "update_account_codex_operation_state", "update_account_login_password",
     "update_account_password_capability",
@@ -25,19 +88,4 @@ _NAMES = {
     "mark_account_plan_check_running", "recover_interrupted_plan_checks", "update_account_plan_check",
     "claim_account_extract", "mark_account_extract_running", "recover_interrupted_extract_links", "update_account_extract",
     "mark_extract_link_type_failed",
-}
-
-
-def _legacy(name: str) -> Callable[..., Any]:
-    from core.storage import db_legacy
-
-    return getattr(db_legacy, name)
-
-
-def __getattr__(name: str) -> Any:
-    if name not in _NAMES:
-        raise AttributeError(name)
-    return _legacy(name)
-
-
-__all__ = sorted(_NAMES)
+})

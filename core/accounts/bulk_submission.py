@@ -275,9 +275,9 @@ def submit_accounts(account_ids, *, operation, trigger="manual_bulk", parameters
                           "source_system": source_system, "source_id": sources[account_id], "trigger": trigger,
                           "resource_family": family, "data": data, "config_snapshot": raw_snapshot, "config_allowlist": allowlist})
         if operation in {"live", "token", "plan"} and specs:
-            from core.storage import db_legacy
+            from core.storage.accounts import stage_claims
             stage = "plan_check" if operation == "plan" else "live_check"
-            guard, guard_args = db_legacy._stage_claim_guard(stage, require_alive=stage == "live_check")
+            guard, guard_args = stage_claims.stage_claim_guard(stage, require_alive=stage == "live_check")
             at = datetime.now().isoformat(timespec="seconds")
             changes = {f"{stage}_status": "queued", f"{stage}_trigger": trigger, f"{stage}_queued_at": at,
                        f"{stage}_started_at": None, f"{stage}_error": None, "updated_at": at}

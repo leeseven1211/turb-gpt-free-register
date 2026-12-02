@@ -1,9 +1,13 @@
 """Codex 凭证和独立 callback 回执仓储公开入口。"""
 from __future__ import annotations
 
-from typing import Any, Callable
-
 from core.storage import records as record_store
+from core.storage.accounts import (  # noqa: F401
+    account_is_deactivated,
+    get_account_by_email,
+    mark_codex_account_deactivated,
+    update_account_codex_operation_state,
+)
 from core.storage.codex.repository import (  # noqa: F401
     archive_codex,
     codex_accounts_summary,
@@ -32,18 +36,6 @@ _CODEX_NAMES = {
     "mark_codex_oauth_refresh", "reset_codex_exported", "delete_codex_credential", "codex_accounts_summary",
     "validate_codex_filename", "codex_public_row",
 }
-
-
-def _legacy(name: str) -> Callable[..., Any]:
-    from core.storage import db_legacy
-
-    return getattr(db_legacy, name)
-
-
-def __getattr__(name: str) -> Any:
-    if name not in _NAMES:
-        raise AttributeError(name)
-    return _legacy(name)
 
 
 def get_codex_account(filename: str) -> dict | None:

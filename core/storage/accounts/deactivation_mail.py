@@ -28,7 +28,7 @@ def update_many(results, *, conn=None, accounts=None):
     if conn is None:
         with store.transaction() as own:
             return update_many(results, conn=own)
-    from core.storage.db_legacy import _deactivation_mail_precedes_restoration
+    from core.storage.accounts.lifecycle import deactivation_mail_precedes_restoration
     rows = accounts if accounts is not None else load_many(results, conn=conn)
     now = store._now()
     changes, dead_emails = {}, set()
@@ -46,7 +46,7 @@ def update_many(results, *, conn=None, accounts=None):
             patch['deactivation_mail_scan_started_at'] = now
         elif status == 'success':
             patch.update(deactivation_mail_checked_at=result.get('checked_at') or now, deactivation_mail_error=None)
-            if bool(result.get('detected')) and not _deactivation_mail_precedes_restoration(row, result):
+            if bool(result.get('detected')) and not deactivation_mail_precedes_restoration(row, result):
                 patch.update(deactivation_mail_detected=True,
                     deactivation_mail_received_at=result.get('received_at') or '',
                     deactivation_mail_subject=str(result.get('subject') or '')[:300],

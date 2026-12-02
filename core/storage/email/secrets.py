@@ -7,7 +7,8 @@ from core.storage.email.bulk_mutations import _TABLES
 
 
 def read_many(items, field='copy_line', *, default_source='outlook', conn=None):
-    from core.storage.db_legacy import _outlook_line, _generic_api_email_line, _account_line
+    from core.storage.accounts.repository import account_line as _account_line
+    from core.storage.db_legacy import _outlook_line, _generic_api_email_line
     targets, seen = [], set()
     for raw in items:
         item = raw if isinstance(raw, dict) else {'email': raw}

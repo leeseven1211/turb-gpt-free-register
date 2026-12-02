@@ -5,9 +5,18 @@ from __future__ import annotations
 import threading
 from datetime import datetime, timezone
 
-from core.storage import compat_export, records as record_store
+from core.storage import compat_export, postgres as postgres_store, records as record_store
 
 _LOCK = threading.RLock()
+_PLAN_CHECK_STALE_SECONDS = 120
+_PLAN_CHECK_QUEUE_STALE_SECONDS = 1800
+
+_POOL_SOURCE_SPECS = {
+    "outlook": record_store.OUTLOOK_POOL,
+    "generic_api": record_store.GENERIC_API_POOL,
+    "cloudflare_domain": record_store.DOMAIN_POOL,
+    "icloud_hide": record_store.ICLOUD_HIDE_POOL,
+}
 
 
 def _now() -> str:
@@ -38,3 +47,15 @@ def _patch_row_and_export(spec, row_id: int, changes: dict, kind: str, *, conn=N
 
 def _patch_account(acc_id: int, changes: dict, *, conn=None) -> bool:
     return _patch_row_and_export(record_store.ACCOUNTS, acc_id, changes, "accounts", conn=conn)
+
+
+def _locked_row_by_email(conn, spec, email: str) -> dict | None:
+    """在调用者事务中按不区分大小写的邮箱读取并锁定一行。"""
+    table = postgres_store.qualified(spec.name)
+    with conn.cursor() as cur:
+        cur.execute(
+            f'SELECT * FROM {table} WHERE lower("email") = lower(%s) '
+            "ORDER BY id LIMIT 1 FOR UPDATE",
+            (str(email or "").strip(),),
+        )
+        return record_store.merge_row(spec, cur.fetchone())

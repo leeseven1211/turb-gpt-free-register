@@ -12,7 +12,8 @@ from psycopg.pq import TransactionStatus
 from psycopg.errors import SerializationFailure
 
 from core.operations import run_log, task_gateway
-from core.storage import db_legacy, records, registration
+from core.storage import records, registration
+from core.storage.accounts import stage_claims
 from core.storage.operations import common, schema
 
 
@@ -186,7 +187,7 @@ def _read(cur, specs: list[RetryFollowup], *, locked_parent_contexts: dict[int, 
                 and (not parent.get("last_run_id") or parent["last_run_id"] in parent_runs))}
     parents = {source_id: contexts[parent["id"]] for source_id, parent in parents.items()}
     sources, attempts = _source_facts(cur, specs)
-    stage_guard, stage_params = db_legacy._stage_claim_guard("plan_check")
+    stage_guard, stage_params = stage_claims.stage_claim_guard("plan_check")
     account_ids = sorted({int(spec.account["id"]) for spec in specs})
     cur.execute(f"""WITH locked AS MATERIALIZED (
             SELECT *,({stage_guard}) AS plan_available FROM {records._qualified(records.ACCOUNTS)}
@@ -498,7 +499,7 @@ def _claim_plans(cur, rows: list[dict], output: dict) -> None:
     plans = [row for row in rows if row["action"] == "plan_check"]
     if not plans:
         return
-    guard, params = db_legacy._stage_claim_guard("plan_check")
+    guard, params = stage_claims.stage_claim_guard("plan_check")
     now = records._now()
     cur.execute(f"""UPDATE {records._qualified(records.ACCOUNTS)}
         SET plan_check_status='queued',updated_at=%s,

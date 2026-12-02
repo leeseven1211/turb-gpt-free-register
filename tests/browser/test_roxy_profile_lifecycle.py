@@ -525,9 +525,10 @@ class RoxyProfileLifecycleTests(unittest.TestCase):
 
     def test_account_profile_update_uses_existing_account_metadata_mutation(self):
         from core.storage import db_legacy
+        from core.storage.accounts import repository as accounts_repository
 
         mutate = Mock(return_value=True)
-        with patch.object(db_legacy, "_mutate_account_extra", mutate):
+        with patch.object(accounts_repository, "_mutate_account_extra", mutate):
             self.assertTrue(db_legacy.update_account_roxy_profile("user@example.com", "profile-2"))
 
         mutate.assert_called_once()
@@ -538,9 +539,10 @@ class RoxyProfileLifecycleTests(unittest.TestCase):
 
     def test_account_profile_window_name_update_preserves_existing_binding(self):
         from core.storage import db_legacy
+        from core.storage.accounts import repository as accounts_repository
 
         mutate = Mock(return_value=True)
-        with patch.object(db_legacy, "_mutate_account_extra", mutate):
+        with patch.object(accounts_repository, "_mutate_account_extra", mutate):
             self.assertTrue(
                 db_legacy.update_account_roxy_profile_window_name(
                     "user@example.com",
