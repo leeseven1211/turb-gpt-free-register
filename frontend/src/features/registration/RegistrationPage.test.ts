@@ -2,7 +2,7 @@ import {flushPromises,mount} from '@vue/test-utils';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import RegistrationPage from './RegistrationPage.vue';
 import RegistrationProgress from './RegistrationProgress.vue';
-import type {JobProgressResponse, RegistrationApi, RegistrationJob} from '../../api/registration';
+import type {JobProgressResponse, JobsResponse, RegistrationApi, RegistrationJob} from '../../api/registration';
 const wrappers:ReturnType<typeof mount>[]=[];
 function setup(initialJobs: {items?: RegistrationJob[]; total?: number} = {
  items:[{id:'9007199254740993',email:'long-address@example.test',email_source:'outlook',status:'failed',error_message:'raw diagnostic details that must remain available only in expansion'}],
@@ -96,6 +96,51 @@ describe('registration list standards',()=>{
   await wrapper.get('[data-batch-filter="queued"]').trigger('click');
   expect(wrapper.get('.registration-batch-card').text()).toContain('queued@example.test');
   expect(wrapper.find('.registration-progress').exists()).toBe(false);
+ });
+ it('同批次单条重跑等待刷新时保留失败筛选和现有卡片',async()=>{
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+  try{
+   const {wrapper,api}=setup();
+   const retried:RegistrationJob={id:8,root_job_id:8,batch_id:'retry-same-batch',email:'retry@example.test',status:'failed',retryable:true,retry_label:'继续注册'};
+   const unchanged:RegistrationJob={id:9,root_job_id:9,batch_id:'retry-same-batch',email:'unchanged@example.test',status:'failed',retryable:true};
+   launchBatch(api,'retry-same-batch',[retried,unchanged]);
+   (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+   await wrapper.get('[data-batch-filter="failed"]').trigger('click');
+   const meter=wrapper.get('.registration-batch-meter').element;
+   const filters=wrapper.get('.registration-batch-filters').element;
+   const [retriedCard,unchangedCard]=wrapper.findAll('.registration-batch-card').map(card=>card.element);
+   expect(wrapper.get('[data-batch-filter="failed"]').text()).toBe('失败 2');
+
+   let resolve!: (value:JobsResponse)=>void;
+   vi.mocked(api.jobs).mockImplementationOnce(()=>new Promise(done=>{resolve=done;}));
+   vi.mocked(api.action).mockResolvedValueOnce({ok:true,created:true,job:{id:10,root_job_id:8,batch_id:'retry-same-batch',status:'pending'}});
+   await wrapper.findAll('.registration-batch-card')[0]!.findAll('button').find(button=>button.text()==='继续注册')!.trigger('click');
+   await flushPromises();
+
+   expect(api.action).toHaveBeenCalledExactlyOnceWith('/api/jobs/8/retry',{debug_enabled:false});
+   expect(wrapper.find('.registration-batch-meter').exists()).toBe(true);
+   expect(wrapper.get('.registration-batch-meter').element).toBe(meter);
+   expect(wrapper.get('.registration-batch-filters').element).toBe(filters);
+   expect(wrapper.get('[data-batch-filter="failed"]').attributes('aria-pressed')).toBe('true');
+   expect(wrapper.get('[data-batch-filter="failed"]').text()).toBe('失败 2');
+   const pendingCards=wrapper.findAll('.registration-batch-card');
+   expect(pendingCards).toHaveLength(2);
+   expect(pendingCards[0]!.element).toBe(retriedCard);
+   expect(pendingCards[1]!.element).toBe(unchangedCard);
+   expect(wrapper.get('.registration-batch').text()).not.toContain('正在读取任务批次');
+
+   resolve({progress_batch:{batch_id:'retry-same-batch',total:2,items:[
+    {id:10,root_job_id:8,batch_id:'retry-same-batch',email:'retry@example.test',status:'pending'},
+    unchanged,
+   ]}});
+   await flushPromises();
+   expect(wrapper.get('[data-batch-filter="failed"]').attributes('aria-pressed')).toBe('true');
+   expect(wrapper.get('[data-batch-filter="failed"]').text()).toBe('失败 1');
+   expect(wrapper.get('[data-batch-filter="queued"]').text()).toBe('排队 1');
+   expect(wrapper.findAll('.registration-batch-card')).toHaveLength(1);
+   expect(wrapper.get('.registration-batch-card').element).toBe(unchangedCard);
+   expect(wrapper.get('.registration-batch-card').text()).toContain('unchanged@example.test');
+  }finally{confirm.mockRestore();}
  });
  it('以当前显示状态分组批次任务并隐藏成功任务的历史失败摘要',async()=>{
   const {wrapper,api}=setup();
