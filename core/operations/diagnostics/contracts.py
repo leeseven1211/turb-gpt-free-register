@@ -93,6 +93,7 @@ class Basis(TypedDict):
 
 class _EvidenceRefFields(TypedDict, total=False):
     event_id: PublicId
+    event_uuid: Identifier | None
     task_id: PublicId
     run_id: PublicId
     run_uuid: Identifier | None

@@ -67,8 +67,8 @@ def test_diagnostic_does_not_define_execution_policy():
 
 **接口：** `normalize_diagnostic(context, observation, evidence, legacy)` 均为仅关键字参数，返回设计中的 dict；`project_diagnostic` 产生 labels；`diagnostic_error_info` 只复制 legacy_policy 的恢复建议，不新计算策略。
 
-- [ ] 用合成数据复现成功网络事件误归因、MFA 跨类型阶段冲突、明确存储码被正文覆盖、空正文丢码、HTTP429短标签退化。
-- [ ] 固定代表性测试输入：
+- [x] 用合成数据复现成功网络事件误归因、MFA 跨类型阶段冲突、明确存储码被正文覆盖、空正文丢码、HTTP429短标签退化。
+- [x] 固定代表性测试输入：
 
 ```python
 def test_success_event_cannot_prove_failure():
@@ -85,9 +85,9 @@ def test_success_event_cannot_prove_failure():
     assert result['primary']['resolution'] == 'missing'
 ```
 
-- [ ] 实现“先关联再裁决”，旧 inferred 不覆盖直接证据；失败后恢复、跨 Run/request、两个冲突原因分别测试。输入 dict 不得被原地修改。
-- [ ] 测试同一结构化 internal.storage 加入 OpenAI 正文仍不变；MFA timeout 在不同类型下保留相同动作；目录生成的限流标签有明确映射。
-- [ ] 运行新增四个纯测试模块及现有 test_task_errors/test_task_error_labels；review 后形成独立提交。
+- [x] 实现“先关联再裁决”，旧 inferred 不覆盖直接证据；失败后恢复、跨 Run/request、两个冲突原因分别测试。输入 dict 不得被原地修改。
+- [x] 测试同一结构化 internal.storage 加入 OpenAI 正文仍不变；MFA timeout 在不同类型下保留相同动作；目录生成的限流标签有明确映射。
+- [x] 运行新增四个纯测试模块及现有 test_task_errors/test_task_error_labels；review 后形成独立提交。
 
 ## P03：为 Run 增加存储字段及终态写入
 

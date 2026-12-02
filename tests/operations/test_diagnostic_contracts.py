@@ -82,6 +82,11 @@ class DiagnosticContractTests(unittest.TestCase):
         self.assertEqual(copied["last_success"]["evidence_ref"]["event_id"], "31")
         self.assertEqual(copied["last_success"]["route_attempt_no"], 2)
 
+    def test_event_reference_preserves_real_uuid_without_a_numeric_id(self):
+        reference = {"kind": "event", "event_id": None, "event_uuid": "archived-event"}
+        copied = validate_observation({"last_success": {"evidence_ref": reference}})
+        self.assertEqual(copied["last_success"]["evidence_ref"], reference)
+
     def test_bigint_identity_uses_canonical_positive_decimal(self):
         maximum = 2**63 - 1
         self.assertEqual(validate_observation({"scope": {
