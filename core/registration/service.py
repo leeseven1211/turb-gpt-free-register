@@ -4591,26 +4591,14 @@ def retry_job(
         ))
         return None
 
-    reserved_account_action = False
-    if action == "twofa":
-        if not email or account_id is None:
-            return {"ok": False, "error": "已保存账号信息不完整，无法执行账号补跑", "status": 409}
-        if not codex_retry_service.reserve(email):
-            return {"ok": False, "error": "该账号正在执行 Codex/2FA 补跑，请稍候", "status": 409}
-        reserved_account_action = True
-
     try:
-        job_type = {
-            "codex": "codex_retry",
-            "twofa": "twofa_retry",
-            "registration_resume": "registration_resume",
-        }.get(action, "registration")
+        job_type = "registration_resume" if action == "registration_resume" else "registration"
         job, created = db.create_retry_job(
             int(job_id),
             job_type=job_type,
             email_source=retry_email_source,
-            email=(email or None) if action in {"codex", "twofa", "registration_resume", "registration"} else None,
-            account_id=account_id if action in {"codex", "twofa", "registration_resume"} else None,
+            email=(email or None) if action in {"registration_resume", "registration"} else None,
+            account_id=account_id if action == "registration_resume" else None,
             batch_id=batch_id,
             batch_index=batch_index,
             batch_size=batch_size,
@@ -4618,25 +4606,18 @@ def retry_job(
             data={"config_snapshot": retry_snapshot, "registration_dispatch_ready": False},
         )
     except LookupError as exc:
-        if reserved_account_action:
-            codex_retry_service.release(email)
         return {"ok": False, "error": str(exc), "status": 404}
     except ValueError as exc:
-        if reserved_account_action:
-            codex_retry_service.release(email)
         return {"ok": False, "error": str(exc), "status": 409}
 
     if not created:
-        if reserved_account_action:
-            codex_retry_service.release(email)
         return _reused_retry_result(
             job_id, action, job, debug_enabled=debug_enabled,
             retry_country=retry_country, registration_driver=registration_driver,
         )
 
-    account_task_id = None
     try:
-        if retry_debug_enabled and action in {"registration", "registration_resume", "twofa"}:
+        if retry_debug_enabled and action in {"registration", "registration_resume"}:
             from core.registration.debug import patch_job
             if not patch_job(
                 int(job["id"]),
@@ -4654,29 +4635,9 @@ def retry_job(
                 raise RuntimeError("重试任务调试设置未确认保存成功")
             job = debug_job
 
-        if action in {"codex", "twofa"}:
-            account_task_id = account_task_store.create_task(
-                task_type="codex_retry" if action == "codex" else "twofa_retry",
-                account_id=int(account_id),
-                email=email,
-                trigger="registration_job_retry",
-            )
-        if action == "codex":
-            db.update_account_codex_status(email, "retrying", None)
         configure_submission_workers(workers)
-        _enqueue_job(int(job["id"]), account_task_id=account_task_id)
+        _enqueue_job(int(job["id"]), account_task_id=None)
     except Exception as exc:
-        if reserved_account_action:
-            codex_retry_service.release(email)
-        if action == "codex":
-            db.update_account_codex_status(email, "failed", f"队列提交失败：{type(exc).__name__}: {exc}"[:500])
-        if account_task_id:
-            account_task_store.finish_task(
-                account_task_id,
-                status="failed",
-                message="账号补跑任务入队失败",
-                error=f"{type(exc).__name__}: {exc}",
-            )
         db.update_job(
             int(job["id"]),
             status="failed",
