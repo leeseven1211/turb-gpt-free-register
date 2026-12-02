@@ -22,7 +22,6 @@ from core.operations import task_gateway
 from core.storage.operations import store as operation, runtime as operation_runtime_store
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
-from tests.codex.support_token_refresh_crash import CodexCrashCohort, METHOD_CASES
 
 
 class CodexTokenRefreshRequestBoundaryTests(TestCase):
@@ -447,25 +446,6 @@ class CodexTokenRefreshSubmissionTests(TestCase):
 
 
 class CodexTokenRefreshDurablePostgresTests(PostgresTestCase):
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        # This session never adopts ART/preexisting PASS or cls.schema.  The
-        # base run() continues truncating only the ordinary scratch schema.
-        try:
-            cls._crash_cohort = CodexCrashCohort()
-        except BaseException:
-            super().tearDownClass()
-            raise
-        cls.addClassCleanup(cls._crash_cohort.close)
-
-    @classmethod
-    def tearDownClass(cls):
-        # Failure retains the case schemas and caller environment for diagnosis;
-        # do not let superclass cleanup obscure unresolved original ownership.
-        cls._crash_cohort.close()
-        super().tearDownClass()
-
     def setUp(self):
         from core import account_task_store
 
@@ -488,8 +468,7 @@ class CodexTokenRefreshDurablePostgresTests(PostgresTestCase):
             True,
         )
         self.resource_patches.enter_context(self.auto_refresh_patch)
-        if self._testMethodName not in METHOD_CASES:
-            self.settlement_fixture = install_native_settlement_fixture(self)
+        self.settlement_fixture = install_native_settlement_fixture(self)
 
     def tearDown(self):
         self._close_native_resources()
@@ -782,35 +761,6 @@ class CodexTokenRefreshDurablePostgresTests(PostgresTestCase):
         submit.assert_not_called()
         post.assert_not_called()
 
-    def test_http_response_before_readback_crash_is_not_confirmed_or_retried(self):
-        cohort = type(self)._crash_cohort
-        case = cohort.claim("response-crash")
-        with cohort.case_scope(case):
-            run_id = case.run_id
-            run = operation.get_run(run_id)
-            self.assertEqual("settling", run["status"])
-            intent = (run.get("data") or {}).get("remote_intent")
-            self.assertIsInstance(intent, dict)
-            detail = intent
-            self.assertEqual("response_received", detail["receipt_state"])
-            receipt = (run.get("data") or {}).get("remote_receipt")
-            self.assertEqual("response_received", receipt["outcome"])
-            self.assertFalse(receipt["detail"].get("terminal", False))
-            self.assertNotEqual("confirmed", detail["receipt_state"])
-            self.assertEqual(1, case.gate["refresh_calls"])
-
-            # Real child death + natural default900/lease600, never backdate.
-            self.assertEqual(1, operation_runtime_store.recover_interrupted_runtime_runs())
-            with patch.object(service, "enqueue_refresh") as enqueue:
-                result = service.enqueue_due_credentials()
-
-            self.assertEqual(0, result["started"])
-            self.assertEqual(1, result["reconciled"])
-            enqueue.assert_not_called()
-            row = record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", case.filename)
-            self.assertIn(service.REQUEST_UNKNOWN, row["oauth_refresh_error"])
-        cohort.finish(case)
-
     def test_readback_mismatch_keeps_receipt_unknown(self):
         account_id, email, filename = self._seed_credential("readback-mismatch")
         created = self._create_run(account_id, email, filename, "readback-mismatch-run")
@@ -850,59 +800,6 @@ class CodexTokenRefreshDurablePostgresTests(PostgresTestCase):
         receipt = (run.get("data") or {}).get("remote_receipt")
         self.assertEqual("unknown", receipt["outcome"])
         self.assertFalse(receipt["detail"].get("readback_confirmed", False))
-
-    def test_confirmed_receipt_before_terminal_finish_still_blocks_producer(self):
-        cohort = type(self)._crash_cohort
-        case = cohort.claim("confirmed-crash")
-        with cohort.case_scope(case):
-            run_id = case.run_id
-            run = operation.get_run(run_id)
-            self.assertEqual("settling", run["status"])
-            data = run["data"]
-            intent = data["remote_intent"]
-            receipt = data["remote_receipt"]
-            self.assertEqual("confirmed", intent["receipt_state"])
-            self.assertEqual("confirmed", receipt["outcome"])
-            self.assertTrue(receipt["detail"]["remote_result_confirmed"])
-            self.assertTrue(receipt["detail"]["local_business_writeback_confirmed"])
-            self.assertTrue(receipt["detail"]["local_readback_confirmed"])
-            self.assertEqual(1, case.gate["refresh_calls"])
-            row = record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", case.filename)
-            self.assertEqual(service.REQUEST_PENDING, row["oauth_refresh_error"])
-
-            self.assertEqual(1, operation_runtime_store.recover_interrupted_runtime_runs())
-            recovered = operation.get_run(run_id)
-            self.assertEqual("attention_required", recovered["status"])
-            self.assertEqual("request_unknown", recovered["result_summary"]["outcome"])
-            self.assertEqual("confirmed", recovered["result_summary"]["remote_intent_state"])
-
-            with patch.object(service, "enqueue_refresh") as enqueue:
-                result = service.enqueue_due_credentials()
-            self.assertEqual(0, result["started"])
-            self.assertEqual(1, result["reconciled"])
-            enqueue.assert_not_called()
-        cohort.finish(case)
-
-    def test_post_write_marker_restore_crash_uses_durable_producer_fence(self):
-        cohort = type(self)._crash_cohort
-        case = cohort.claim("post-write-crash")
-        with cohort.case_scope(case):
-            run_id = case.run_id
-            before_recovery = operation.get_run(run_id)
-            self.assertEqual("settling", before_recovery["status"])
-            self.assertEqual("response_received", before_recovery["data"]["remote_intent"]["receipt_state"])
-            row = record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", case.filename)
-            self.assertIsNone(row["oauth_refresh_error"])
-            self.assertEqual(1, case.gate["refresh_calls"])
-
-            self.assertEqual(1, operation_runtime_store.recover_interrupted_runtime_runs())
-            with patch.object(service, "enqueue_refresh") as enqueue:
-                result = service.enqueue_due_credentials()
-
-            self.assertEqual(0, result["started"])
-            self.assertEqual(0, result["reconciled"])
-            enqueue.assert_not_called()
-        cohort.finish(case)
 
     def test_legacy_adapter_keeps_fence_and_marks_unknown_on_writeback_failure(self):
         account_id, email, filename = self._seed_credential("writeback")

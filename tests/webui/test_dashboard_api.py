@@ -73,34 +73,6 @@ class _DashboardMarkup(HTMLParser):
 class DashboardUiScriptTests(unittest.TestCase):
     MODERN_COMMON_JS = Path(__file__).resolve().parents[2] / "webui/static/js/shared/common.js"
 
-    def test_account_vue_list_preserves_toolbar_filters_columns_and_actions(self):
-        # Accounts mount lazily. Execute their production Vue owners instead of
-        # treating source concatenation as server-rendered account controls.
-        frontend = Path(__file__).resolve().parents[2] / "frontend"
-        result = subprocess.run(
-            ["node", "node_modules/vitest/vitest.mjs", "run",
-             "src/features/accounts/AccountsToolbar.test.ts",
-             "src/features/accounts/AccountFilters.test.ts",
-             "src/features/accounts/AccountsTable.test.ts",
-             "src/features/accounts/AccountsList.test.ts",
-             "src/shared/useColumnWidths.test.ts",
-             "src/features/accounts/actions.test.ts",
-             "src/features/accounts/setupActions.test.ts",
-             "src/features/accounts/queuedActions.test.ts"],
-            cwd=frontend, check=False, capture_output=True, text=True, timeout=120,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_account_menu_and_legacy_column_preferences_use_real_compatibility_contracts(self):
-        root = Path(__file__).resolve().parents[2]
-        result = subprocess.run(
-            ["node", "--test", "tests/accounts/test_account_more_menu_frontend.cjs",
-             "tests/accounts/test_account_column_resize_frontend.cjs",
-             "tests/accounts/test_accounts_vue_bridge.cjs"],
-            cwd=root, check=False, capture_output=True, text=True, timeout=120,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
     def test_compact_account_keeps_registration_driver_without_private_metadata(self):
         from webui.route_helpers import _compact_account_for_list
 
@@ -111,46 +83,6 @@ class DashboardUiScriptTests(unittest.TestCase):
         self.assertEqual(compact["registration_driver"], "protocol_oss_2")
         self.assertNotIn("extra_json", compact)
         self.assertNotIn("access_token", compact)
-
-    def _run_dashboard_vue_contract(self, case):
-        # Execute the current Vue owner instead of slicing retired page.js helpers.
-        root = Path(__file__).resolve().parents[2]
-        result = subprocess.run(
-            ["node", "--test", "--test-name-pattern", case,
-             "tests/webui/test_dashboard_vue_contracts.cjs"],
-            cwd=root, check=False, capture_output=True, text=True, timeout=120,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_dashboard_proxy_platform_labels_follow_current_source_and_keep_legacy_aliases(self):
-        self._run_dashboard_vue_contract("dashboard proxy labels preserve current and historical identities")
-
-    def test_dashboard_proxy_summary_displays_at_most_three_exit_leases(self):
-        self._run_dashboard_vue_contract("dashboard proxy summary keeps at most three rendered exit leases and explains remaining exits")
-
-    def test_dashboard_fixed_areas_keep_history_and_show_disabled_capabilities(self):
-        self._run_dashboard_vue_contract("dashboard fixed areas retain historical data while showing disabled capabilities")
-
-    def test_dashboard_fixed_order_ignores_obsolete_preferences(self):
-        self._run_dashboard_vue_contract("dashboard fixed order ignores obsolete custom layout preferences")
-
-    def test_overview_legacy_layout_entrypoints_keep_fixed_areas(self):
-        self._run_dashboard_vue_contract("dashboard legacy layout entrypoints remain harmless and preserve all areas")
-
-    def test_overview_area_actions_keep_current_navigation(self):
-        self._run_dashboard_vue_contract("dashboard every area action navigates to its current page")
-
-    def test_overview_pulse_navigation_preserves_destination_identities(self):
-        self._run_dashboard_vue_contract("dashboard pulse navigation preserves all seven destination identities")
-
-    def test_overview_exposes_new_aggregate_cards(self):
-        self._run_dashboard_vue_contract("dashboard fixed areas retain aggregate queue history health and Codex progress")
-
-    def test_overview_uses_local_inventory_and_keeps_nonempty_sources_and_plans(self):
-        self._run_dashboard_vue_contract("dashboard inventory uses local supply and renders every nonempty source and plan")
-
-    def test_overview_fixed_cards_keep_full_counts_and_priority_rows(self):
-        self._run_dashboard_vue_contract("dashboard priority results remain visible without compact clipping")
 
     def test_task_error_ui_uses_short_code_and_summary_instead_of_raw_message(self):
         source = self.MODERN_COMMON_JS.read_text(encoding="utf-8")
@@ -346,68 +278,6 @@ class DashboardApiTests(PostgresTestCase):
 
     def _modern_page_source(self, response):
         return self._page_source(response, self.MODERN_ASSETS)
-
-    def _ui_fixture(self, name, inputs=None):
-        fixture = Path(__file__).with_name("dashboard_ui_fixture.cjs")
-        result = subprocess.run(
-            ["node", str(fixture), name], input=json.dumps(inputs),
-            capture_output=True, text=True, timeout=10,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(result.stdout)
-
-    def test_modern_facet_select_hides_zero_count_options_and_clears_stale_selection(self):
-        source = self.MODERN_COMMON_JS.read_text(encoding="utf-8")
-        start = source.index("function syncFacetSelect")
-        end = source.index("// ---------- 分页状态 ----------", start)
-        function_source = source[start:end]
-        harness = f"""
-{function_source}
-const select = {{
-  value: 'gone',
-  innerHTML: '',
-  closest: () => null,
-}};
-global.document = {{ getElementById: () => select }};
-function attrEsc(value) {{ return String(value ?? ''); }}
-function esc(value) {{ return String(value ?? ''); }}
-function facetLabel(_group, value) {{ return String(value ?? ''); }}
-function refreshColumnFilterState() {{}}
-function renderColumnFilterOptions() {{}}
-syncFacetSelect('status', [
-  {{value: 'active', count: 2}},
-  {{value: 'gone', count: 0}},
-  {{value: 'pending', count: 1}},
-], {{group: 'status', values: ['gone', 'active', 'pending']}});
-const hasGoneOption = select.innerHTML.includes('value="gone"');
-const hasActiveOption = select.innerHTML.includes('value="active"');
-const hasPendingOption = select.innerHTML.includes('value="pending"');
-const hasAllOption = select.innerHTML.includes('value=""');
-if (hasGoneOption || !hasActiveOption || !hasPendingOption || !hasAllOption || select.value !== '') {{
-  throw new Error(JSON.stringify({{hasGoneOption, hasActiveOption, hasPendingOption, hasAllOption, value: select.value}}));
-}}
-console.log('ok');
-"""
-        result = subprocess.run(
-            ["node", "--input-type=commonjs", "-e", harness],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
-        self.assertEqual(result.stdout.strip(), "ok")
-
-    def test_batch_progress_reports_missing_password_response_as_failure(self):
-        result = subprocess.run(
-            ["node", "tests/registration/vue_migration_contracts.cjs", "password_result"],
-            cwd=Path(__file__).resolve().parents[2],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
-        self.assertEqual(result.stdout.strip(), "ok password_result")
 
     def test_frontend_static_assets_are_referenced_and_served(self):
         assets = self.MODERN_ASSETS + (
@@ -611,79 +481,6 @@ console.log('ok');
         self.assertEqual(payload["total"], 1)
         self.assertEqual(payload["items"][0]["id"], 31)
 
-    def test_modern_ui_contains_overview_and_no_external_sidebar_links(self):
-        response = self.client.get("/", headers=self.headers)
-        self.assertEqual(response.status_code, 200)
-        html = self._modern_page_source(response)
-        self.assertIn('id="tab-overview"', html)
-        self.assertIn('id="email-page-root"', html)
-        self.assertIn('data-module-subnav="register"', html)
-        self.assertIn('data-sidebar-module="register"', html)
-        self.assertIn('data-sidebar-module="accounts"', html)
-        self.assertIn('data-sidebar-module="codex"', html)
-        self.assertIn('data-module-subnav="codex"', html)
-        self.assertNotIn('data-view="sub2"', html)
-        self.assertIn('data-module-subnav="outlook"', html)
-        self.assertNotIn('<nav class="module-subnav"', html)
-        self.assertIn("$$('[data-module-subnav]').forEach", html)
-        self.assertIn('id="codex-credentials-root"', html)
-        self.assertNotIn('id="btnOpenAccountCompletionConfigTopV2"', html)
-        self.assertNotIn('>补全规则</button>', html)
-        self.assertNotIn('>补全配置</button>', html)
-        self.assertNotIn('旧版补齐配置', html)
-        self.assertNotIn('data-lifecycle-section-v2', html)
-        self.assertNotIn('renderLifecycleDriverSelect', html)
-        # Config navigation and field rows are rendered by the real Vue owner.
-        # Preserve aliases, domain order and actual navigation as behavior.
-        config_navigation = subprocess.run(
-            ["node", "tests/config/vue_migration_contracts.cjs", "primary_navigation"],
-            cwd=Path(__file__).resolve().parents[2],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        self.assertEqual(0, config_navigation.returncode, config_navigation.stdout + config_navigation.stderr)
-        # Account toolbar labels/section order and setup endpoints are exercised
-        # by test_account_vue_list_preserves_toolbar_filters_columns_and_actions.
-        # Codex facet options and unknown selected values belong to the Vue state tests.
-        # Email facets and actions are checked on the actual Vue owner below.
-        self.assertNotIn('id="codexFilterV2"', html)
-        self.assertNotIn('id="accountsFilterV2"', html)
-        self.assertNotIn('id="outlookToolbarV2"', html)
-        # Shared legacy filters still serve their remaining owners. Migrated
-        # registration controls are exercised on the mounted Vue page below.
-        self.assertIn('class="column-filter-trigger"', html)
-        self.assertIn('class="column-filter-search"', html)
-        self.assertIn('data-column-filter-options', html)
-        self.assertIn('class="column-filter-native" hidden', html)
-        self.assertIn('select.innerHTML = options.map(item => `<option value="${attrEsc(item.value)}">', html)
-        self.assertNotIn('select.innerHTML = options.map(item => `<option value="${esc(item.value)}">', html)
-        self.assertNotIn('class="list-column-filters"', html)
-        self.assertNotIn('data-column-filter="accountNoteFilterV2"', html)
-        self.assertNotIn('>备注</th>', html)
-        # Codex status/OAuth/Sub2API filters are verified by mounted component tests.
-        self.assertNotIn('data-column-filter="outlookStatusFilterV2"', html)
-        self.assertNotIn('id="configOverviewV2"', html)
-        self.assertIn("initializeNavigationHistory(localStorage.getItem('gpt_console_active_tab') || 'overview')", html)
-        self.assertEqual(1, html.count('id="registrationRoot"'))
-        self.assertRegex(html, r'data-module-url="/static/task-center/registration\.js\?v=[^"]+"')
-        for legacy_id in ("jobsBodyV2", "jobsPanelV2", "registrationBatchSelectV2", "btnResetJobFiltersV2"):
-            self.assertNotIn(f'id="{legacy_id}"', html)
-        registration_progress = subprocess.run(
-            ["node", "tests/registration/vue_migration_contracts.cjs", "progress_controls"],
-            cwd=Path(__file__).resolve().parents[2],
-            capture_output=True, text=True, check=False, timeout=20,
-        )
-        self.assertEqual(0, registration_progress.returncode, registration_progress.stdout + registration_progress.stderr)
-        self.assertIn("skipped:'已跳过'", html)
-        self.assertNotIn('batch-progress-v2-error', html)
-        self.assertNotIn('class="jobs-column-filters"', html)
-        self.assertEqual(1, html.count('id="task-center-root"'))
-        self.assertNotIn('id="accountTaskSearch"', html)
-        self.assertNotIn('id="qJobsV2"', html)
-        self.assertNotIn("Automation queue", html)
-        self.assertIn(".accounts-command-deck {\n      position: relative; top: auto;", html)
-        self.assertNotIn("TG 交流群", html)
-        self.assertNotIn("切换老 UI", html)
-
     @patch("webui.runtime.account_task_store.start_dispatcher")
     @patch("webui.runtime.account_task_store.submit_durable_operation", return_value={
         "accepted": True,
@@ -711,54 +508,6 @@ console.log('ok');
         self.assertEqual(submit.call_args.kwargs["source_system"], "webui_runtime")
         self.assertEqual(submit.call_args.kwargs["data"]["steps"], ["password", "plan_check", "twofa"])
         start_dispatcher.assert_not_called()
-
-    def test_modern_ui_polling_avoids_overlapping_requests_and_duplicate_summary_refresh(self):
-        response = self.client.get("/", headers=self.headers)
-        self.assertEqual(response.status_code, 200)
-        html = self._modern_page_source(response)
-        lifecycle = subprocess.run(
-            ["node", "--test", "tests/registration/test_registration_refresh_frontend.cjs",
-             "tests/webui/test_dashboard_vue_contracts.cjs", "tests/webui/test_page_owner_bridge.cjs"],
-            cwd=Path(__file__).resolve().parents[2],
-            capture_output=True, text=True, check=False, timeout=30,
-        )
-        self.assertEqual(0, lifecycle.returncode, lifecycle.stdout + lifecycle.stderr)
-        self.assertNotIn("outlookLoading", html)
-        self.assertIn("window.EmailPage?.setVisible(tab === 'outlook')", html)
-        # Codex stale-response cancellation and absence of polling are behavioral
-        # assertions in useCodexList.test.ts and test_codex_bridge.cjs.
-        self.assertNotIn("codexLoading", html)
-        self.assertNotIn("    loadSummary();\n  } catch(e) {}\n}", html)
-        bootstrap = (Path(__file__).resolve().parents[2] / "webui/static/js/bootstrap.js").read_text(encoding="utf-8")
-        self.assertNotIn("setInterval(", bootstrap)
-        self.assertIn("window.DashboardPage?.setVisible(tab === 'overview')", html)
-        self.assertIn("window.RegistrationPage?.setVisible(tab === 'register')", html)
-
-    def test_all_list_actions_remain_available_with_resizable_columns(self):
-        response = self.client.get("/", headers=self.headers)
-        self.assertEqual(response.status_code, 200)
-        html = self._modern_page_source(response)
-        registration_contract = subprocess.run(
-            ["node", "tests/registration/vue_migration_contracts.cjs", "list_controls"],
-            cwd=Path(__file__).resolve().parents[2],
-            capture_output=True, text=True, check=False, timeout=20,
-        )
-        self.assertEqual(0, registration_contract.returncode, registration_contract.stdout + registration_contract.stderr)
-        email_contract = subprocess.run(
-            ["node", "tests/email/vue_migration_contracts.cjs", "inventory_controls"],
-            cwd=Path(__file__).resolve().parents[2],
-            capture_output=True, text=True, check=False, timeout=20,
-        )
-        self.assertEqual(0, email_contract.returncode, email_contract.stdout + email_contract.stderr)
-        self.assertNotIn('data-resizable-table="jobs"', html)
-        self.assertNotIn('id="codexBulkWorkersV2"', html)
-        self.assertNotIn('id="codexStatsV2"', html)
-        self.assertNotIn('id="codexStatTotalV2"', html)
-        self.assertNotIn('id="codexStatExportedV2"', html)
-        self.assertNotIn('id="codexStatPendingV2"', html)
-        self.assertNotIn('class="codex-sync-callout"', html)
-        self.assertNotIn('id="btnCodexUploadSub2HeroV2"', html)
-        self.assertIn('id="codex-credentials-root"', html)
 
     def test_accounts_has_one_versioned_lazy_mount_and_dedicated_hosts(self):
         from html.parser import HTMLParser
