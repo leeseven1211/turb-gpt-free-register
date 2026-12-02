@@ -227,6 +227,18 @@ describe('action boundary regressions', () => {
     const {actions} = setup(async () => ({ok: true, result: {remote_errors: 0, sync_queued: 0, reasons: {account_busy: 2, private_error_with_secret: 1}}}));
     await actions.checkSub2Api(); expect(actions.states.sub2api.text).toContain('账号忙碌 2'); expect(actions.states.sub2api.text).not.toContain('private_error');
   });
+  it('Sub2API 删除核验结果使用具体中文原因', async () => {
+    const {actions} = setup(async () => ({ok: true, result: {reasons: {
+      sub2api_remote_deleted: 1, remote_account_inventory_failed: 1,
+      local_association_state_unavailable: 1, local_association_update_failed: 1,
+    }}}));
+    await actions.checkSub2Api();
+    expect(actions.states.sub2api.text).toContain('远端已删除并解除关联 1');
+    expect(actions.states.sub2api.text).toContain('远端账号清单读取失败 1');
+    expect(actions.states.sub2api.text).toContain('本地关联读取失败 1');
+    expect(actions.states.sub2api.text).toContain('本地关联更新失败 1');
+    expect(actions.states.sub2api.text).not.toContain('其他原因');
+  });
   it('Sub2API check posts only an empty object even while its settings have unsaved changes', async () => {
     const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>(async () => ({ok: true, accepted: true, task_id: 1}));
     const {actions, dirty} = setup(request); dirty.SUB2API_API_KEY = 'private-draft'; dirty.SUB2API_API_BASE = 'new-base'; await actions.checkSub2Api();

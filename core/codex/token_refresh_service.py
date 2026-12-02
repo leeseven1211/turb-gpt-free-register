@@ -10,6 +10,7 @@ import threading
 import uuid
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Any
 
 import requests
@@ -1030,6 +1031,9 @@ def _perform_refresh(
     }
     if sync_result.get("status") == "failed":
         summary["sub2_sync_error"] = _safe_text(sync_result.get("error"))
+    if sync_result.get("reason_code"):
+        summary["sub2_sync_reason_code"] = sync_result["reason_code"]
+        summary["sub2_sync_message"] = sync_result["message"]
     if settlement_marker:
         summary["_settlement_marker"] = settlement_marker
     _report(
@@ -1077,30 +1081,40 @@ def _sync_sub2_if_needed(filename: str) -> dict[str, Any]:
     if int(row.get("sub2_uploaded_count") or 0) <= 0:
         return {"status": "not_previously_uploaded"}
 
-    from core.integrations.sub2api import client as sub2api_client, jobs
+    from core.integrations.sub2api import automatic_sync, client as sub2api_client, jobs
 
     text, _ = db.read_codex_credential(filename)
+    stage = "read_credential"
+    backend_identity = ""
     try:
         credential = json.loads(text)
         credential_id = jobs.sync_credential_id(filename, credential)
-        result = sub2api_client.upload_and_enable_configured_codex_oauth_credential(credential)
+        backend_identity = sub2api_client.configured_backend_identity()
+        upload_checkpoint = partial(automatic_sync.checkpoint, filename, credential_id, backend_identity)
+        upload_checkpoint()
+        stage = "upload"
+        result = sub2api_client.upload_and_enable_configured_codex_oauth_credential(
+            credential, checkpoint=upload_checkpoint, expected_backend=backend_identity,
+        )
+    except automatic_sync.AutomaticSyncRedirected as exc:
+        return exc.result()
     except Exception as exc:
         error = _safe_error(exc)
         db.mark_codex_sub2_sync_error(filename, error)
         summary = {
             "status": "failed", "error": error,
-            "stage": getattr(exc, "stage", "upload"),
+            "stage": getattr(exc, "stage", stage),
             "error_code": getattr(exc, "code", "sub2api_sync_execution_error"),
             "uploaded": bool(getattr(exc, "uploaded", False)),
             "sub2api_account_id": getattr(exc, "sub2api_account_id", None),
-            "backend_identity": getattr(exc, "backend_identity", ""),
+            "backend_identity": backend_identity or getattr(exc, "backend_identity", ""),
         }
-        try:
-            from core.integrations.sub2api import jobs
-            jobs.record_sync_failure(filename, summary)
-        except Exception:
-            logger.exception("Codex 刷新后的 sub2api 待补传状态保存失败")
-            summary["retry_error_code"] = "sub2api_retry_persist_failed"
+        if stage == "upload":
+            try:
+                jobs.record_sync_failure(filename, summary)
+            except Exception:
+                logger.exception("Codex 刷新后的 sub2api 待补传状态保存失败")
+                summary["retry_error_code"] = "sub2api_retry_persist_failed"
         return summary
     confirmed = jobs.record_sync_success(credential_id, credential, result)
     if not confirmed:

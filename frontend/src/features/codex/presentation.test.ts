@@ -61,6 +61,15 @@ describe('Codex 凭证事实展示', () => {
     expect(status.title).toContain('sub2 同步失败：同步待确认');
     expect(JSON.stringify(status)).not.toMatch(/must-not-leak|secret-content/);
   });
+  it('远端删除后展示解绑原因并保留本地有效凭证与历史上传', () => {
+    const value = row({oauth_status: 'valid', sub2_uploaded_count: 3,
+      sub2_sync_error: 'sub2api_remote_deleted: 远端账号已删除，已解除关联'});
+    const status = oauthStatus(value);
+    expect(status.label).toBe('有效');
+    expect(status.title).toContain('远端已删除，关联已解除');
+    expect(status.title).not.toMatch(/已纳入 sub2 自动同步|sub2 同步失败/);
+    expect(credentialStatus(value).label).toBe('已导出');
+  });
   it('缺失倒计时不伪装成零天有效，未知状态保持保守', () => {
     expect(oauthStatus(row({oauth_status: 'unknown', oauth_seconds_left: null})).title).not.toContain('剩余 0天');
     expect(oauthStatus(row({sub2api_http_status: 401})).label).not.toBe('账号停用');

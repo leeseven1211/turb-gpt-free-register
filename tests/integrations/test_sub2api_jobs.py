@@ -209,7 +209,7 @@ class Sub2ApiJobTests(PostgresTestCase):
         )
         self.assertEqual("idle", self.store.get_repair("backend-a", self.account_id)["stage"])
 
-    def test_missing_target_without_replacement_evidence_remains_retryable(self):
+    def test_confirmed_missing_target_without_replacement_disconnects(self):
         self.jobs.queue_sync(self.filename, remote_account_ids=[41])
         with patch.object(
             self.jobs.client, "update_and_enable_configured_account",
@@ -219,9 +219,108 @@ class Sub2ApiJobTests(PostgresTestCase):
             ),
         ), patch.object(self.jobs.client, "find_confirmed_replacement", return_value=None):
             result = self.execute(self.rows()[0]["run_id"])
+        self.assertTrue(result["ok"])
+        self.assertEqual("disconnected", self.rows()[0]["status"])
+        self.assertEqual("sub2api_remote_deleted", self.rows()[0]["error_code"])
+        self.assertEqual(0, self.jobs.enqueue_due()["queued"])
+
+    def test_missing_target_replacement_writeback_conflict_does_not_disconnect(self):
+        self.credential["account_id"] = "stable-provider-account"
+        codex.save_codex_credential_record(self.filename, self.credential)
+        self.jobs.queue_sync(self.filename, remote_account_ids=[41])
+        with patch.object(
+            self.jobs.client, "update_and_enable_configured_account",
+            side_effect=self.jobs.client.Sub2ApiSyncError(
+                "resolve_account", "sub2api_account_missing", "模拟旧目标不存在", sub2api_account_id=41,
+            ),
+        ), patch.object(
+            self.jobs.client, "find_confirmed_replacement",
+            return_value=self.jobs.client.ReplacementCandidate(42, credentials_confirmed=True),
+        ), patch.object(self.store, "confirm_sync", return_value=False):
+            result = self.execute(self.rows()[0]["run_id"])
         self.assertFalse(result["ok"])
         self.assertEqual("pending", self.rows()[0]["status"])
         self.assertEqual("sub2api_account_missing", self.rows()[0]["error_code"])
+
+    def test_task_center_retry_rebinds_original_job_to_new_execution(self):
+        self.jobs.queue_sync(self.filename, remote_account_ids=[41])
+        previous = self.rows()[0]
+        with patch.object(
+            self.jobs.client, "update_and_enable_configured_account",
+            side_effect=self.jobs.client.Sub2ApiSyncError("upload", "sub2api_timeout", "模拟超时"),
+        ):
+            self.execute(previous["run_id"])
+        task = operation.get_task(previous["task_id"])
+        retry = task_gateway.operation_action("sub2api_sync", "retry", source_system="native_operations")
+        receipt = retry(task)
+        self.assertTrue(receipt["accepted"])
+        current = self.rows()[0]
+        self.assertEqual("queued", current["status"])
+        self.assertNotEqual(previous["run_id"], current["run_id"])
+        self.assertEqual(receipt["run_id"], current["run_id"])
+        self.assertEqual(41, current["remote_account_id"])
+        with patch.object(
+            self.jobs.client, "update_and_enable_configured_account",
+            return_value={"uploaded": True, "enabled": True, "sub2api_account_id": 41},
+        ) as update:
+            self.assertTrue(self.execute(current["run_id"])["ok"])
+        update.assert_called_once()
+
+    def test_task_center_retry_uses_original_credential_after_filename_reuse(self):
+        self.jobs.queue_sync(self.filename, remote_account_ids=[41])
+        previous = self.rows()[0]
+        with patch.object(
+            self.jobs.client, "update_and_enable_configured_account",
+            side_effect=self.jobs.client.Sub2ApiSyncError("upload", "sub2api_timeout", "模拟超时"),
+        ):
+            self.execute(previous["run_id"])
+        renamed = "codex-renamed-sync@example.test-free.json"
+        records.patch_row(records.CODEX_CREDENTIALS, previous["credential_id"], {"filename": renamed})
+        other_id = records.insert_row(records.CODEX_CREDENTIALS, {
+            "filename": self.filename, "email": self.credential["email"],
+            "content": {**self.credential, "access_token": "unrelated-access"},
+        })
+        receipt = self.jobs._retry(operation.get_task(previous["task_id"]))
+        self.assertTrue(receipt["accepted"])
+        current = next(row for row in self.store.list_jobs() if row["id"] == previous["id"])
+        self.assertEqual(previous["credential_id"], current["credential_id"])
+        self.assertNotEqual(other_id, current["credential_id"])
+        self.assertEqual(renamed, current["filename"])
+        self.assertEqual(receipt["run_id"], current["run_id"])
+        self.assertEqual("queued", current["status"])
+
+    def test_task_center_retry_preserves_selected_generic_job_with_duplicate_target(self):
+        from core.storage import postgres
+
+        self.jobs.queue_sync(self.filename)
+        previous = self.rows()[0]
+        with patch.object(
+            self.jobs.client, "upload_and_enable_configured_codex_oauth_credential",
+            side_effect=self.jobs.client.Sub2ApiSyncError("upload", "sub2api_timeout", "模拟超时"),
+        ):
+            self.execute(previous["run_id"])
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"UPDATE {postgres.qualified('sub2api_sync_jobs')} SET remote_account_id=41 WHERE id=%s",
+                        (previous["id"],))
+        self.store.queue(
+            self.filename, backend="backend-a", generation=previous["generation"],
+            account_id=self.account_id, credential_id=previous["credential_id"], email=self.credential["email"],
+            remote_account_ids=[41], trigger="monitor",
+        )
+        # 直接建立同目标的 exact 历史行，覆盖旧泛上传与后来的定向上传同时存在的情况。
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"INSERT INTO {postgres.qualified('sub2api_sync_jobs')} "
+                        "(filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,status) "
+                        "VALUES (%s,'backend-a',41,41,%s,%s,%s,%s,'success') RETURNING id",
+                        (self.filename, self.account_id, previous["credential_id"], self.credential["email"],
+                         previous["generation"]))
+            exact_id = cur.fetchone()[0]
+        receipt = self.jobs._retry(operation.get_task(previous["task_id"]))
+        self.assertTrue(receipt["accepted"])
+        by_id = {row["id"]: row for row in self.rows()}
+        self.assertEqual(receipt["run_id"], by_id[previous["id"]]["run_id"])
+        self.assertNotEqual(previous["run_id"], by_id[previous["id"]]["run_id"])
+        self.assertEqual("success", by_id[exact_id]["status"])
 
     def test_redacted_replacement_upload_failure_retries_new_target_without_reviving_old_one(self):
         self.credential["account_id"] = "stable-provider-account"

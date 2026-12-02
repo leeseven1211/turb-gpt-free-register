@@ -5,6 +5,23 @@ from core.operations.errors import _SUB2API_ERROR_DETAILS, classify_task_error
 
 
 class Sub2ApiErrorClassificationTests(unittest.TestCase):
+    def test_confirmed_remote_deletion_has_specific_reason(self):
+        result = classify_task_error(
+            "远端账号已删除，已解除关联", task_type="sub2api_sync", task_status="failed",
+            result_summary={"error_code": "sub2api_remote_deleted", "stage": "remote_deleted"},
+        )
+        self.assertEqual("external.sub2api.contract", result["code"])
+        self.assertEqual("SUB2-CONTRACT-006", result["display_code"])
+        self.assertEqual("sub2api_remote_deleted", result["error_code"])
+
+    def test_association_inventory_read_failure_has_local_read_category(self):
+        result = classify_task_error(
+            "本地关联读取失败", task_type="sub2api_scan", task_status="failed",
+            result_summary={"error_code": "sub2api_association_read_failed", "stage": "read_associations"},
+        )
+        self.assertEqual("external.sub2api.local_execution", result["code"])
+        self.assertEqual("SUB2-LOCAL-006", result["display_code"])
+
     def test_confirmation_conflict_keeps_remote_success_and_local_writeback_category(self):
         result = classify_task_error(
             "本地凭据已变化", task_type="sub2api_sync", task_status="failed",

@@ -8,7 +8,7 @@ from cryptography.fernet import Fernet
 
 from core.integrations.sub2api import client, manual_upload
 from core.operations import concurrency, task_gateway
-from core.storage import codex, records, runtime_config
+from core.storage import codex, records, runtime_config, sub2api as sub2api_store
 from core.storage.operations import store as operation
 from core.storage.operations import legacy_task_store
 from tests.support_pg import PostgresTestCase
@@ -103,6 +103,60 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
         self.assertEqual(321, reference.get("sub2api_account_id"))
         self.assertEqual("fixture-backend", reference.get("sub2api_backend_identity"))
         self.assertEqual(1, reference["sub2_uploaded_count"])
+
+    def _disconnect_original_target(self):
+        reference = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        credential_id = reference["id"]
+        generation = sub2api_store.credential_generation(self.auth)
+        self.assertTrue(sub2api_store.confirm_sync(
+            credential_id=credential_id, backend="fixture-backend",
+            generation=generation, remote_account_id=320, count_upload=True,
+        ))
+        self.assertTrue(sub2api_store.disconnect_target(
+            credential_id, "fixture-backend", 320, generation=generation,
+        ))
+        return credential_id
+
+    def test_only_confirmed_remote_id_reestablishes_association(self):
+        credential_id = self._disconnect_original_target()
+        for remote_id, policy in (
+            (None, {"disconnected": True, "remote_account_ids": []}),
+            (321, {"disconnected": False, "remote_account_ids": [321]}),
+        ):
+            with self.subTest(remote_id=remote_id):
+                queued = manual_upload.queue_filename(self.filename)
+                with patch.object(client, "upload_configured_codex_oauth_credential", return_value={
+                    "ok": True, "sub2api_account_id": remote_id, "backend_identity": "fixture-backend",
+                }):
+                    self.assertTrue(self.execute(queued)["ok"])
+                self.assertEqual(policy, sub2api_store.association_policy(credential_id, "fixture-backend"))
+        self.assertEqual([(320, "disconnected", False), (321, "linked", False)], [
+            (item["remote_account_id"], item["status"], item["dispatch_requested"])
+            for item in sub2api_store.list_jobs(filename=self.filename)
+        ])
+        reference = records.get_row(records.CODEX_CREDENTIALS, credential_id)
+        self.assertEqual(2, reference["exported_count"])
+        self.assertEqual(3, reference["sub2_uploaded_count"])
+
+    def test_association_writeback_failure_rolls_back_upload_metadata(self):
+        credential_id = self._disconnect_original_target()
+        queued = manual_upload.queue_filename(self.filename)
+        with (
+            patch.object(sub2api_store, "restore_manual_association", return_value=False) as restore,
+            patch.object(client, "upload_configured_codex_oauth_credential", return_value={
+                "ok": True, "sub2api_account_id": 321, "backend_identity": "fixture-backend",
+            }),
+        ):
+            self.assertFalse(self.execute(queued)["ok"])
+        restore.assert_called_once()
+        reference = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        self.assertEqual(0, reference["exported_count"])
+        self.assertEqual(1, reference["sub2_uploaded_count"])
+        self.assertIsNone(reference.get("sub2api_account_id"))
+        self.assertTrue(sub2api_store.association_policy(credential_id, "fixture-backend")["disconnected"])
+        run = operation.get_run(queued["run_id"])
+        self.assertEqual("attention_required", run["status"])
+        self.assertEqual("sub2api_manual_local_writeback_failed", run["result_summary"]["error_code"])
 
     def test_timeout_remains_unknown_and_explicit_retry_is_not_blocked(self):
         result = manual_upload.queue_filename(self.filename)

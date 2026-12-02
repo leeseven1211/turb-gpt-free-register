@@ -83,15 +83,24 @@ def _response(items):
     first = active[0] if active else (items[0] if items else {})
     return {
         "accepted": True,
-        "pending": any(row["status"] not in ("success", "superseded") for row in items),
+        "pending": any(row["status"] not in ("success", "superseded", "disconnected") for row in items),
         "items": items,
         "run_id": first.get("run_id"),
         "task_id": first.get("task_id"),
     }
 
 
-def _queue(filename, *, remote_account_ids=None, trigger="manual", delay_seconds=0, backend=None, failure=None):
-    auth, name = _read(filename)
+def _queue(filename, *, remote_account_ids=None, trigger="manual", delay_seconds=0, backend=None, failure=None,
+           preferred_job_id=None):
+    if preferred_job_id is not None:
+        original = next((item for item in store.list_jobs() if item["id"] == preferred_job_id), None)
+        if original is None:
+            raise ValueError("原补传记录已不存在，无法确定重跑目标")
+        reference = _checked_reference(original)
+        auth, name = reference["content"], reference["filename"]
+    else:
+        auth, name = _read(filename)
+        reference = _credential_reference(name)
     email = str(auth.get("email") or "").strip()
     account = codex.get_account_by_email(email) if email else None
     backend = client.configured_backend_identity() if backend is None else backend
@@ -101,17 +110,19 @@ def _queue(filename, *, remote_account_ids=None, trigger="manual", delay_seconds
         name,
         backend=backend,
         generation=credential_generation(auth),
-        credential_id=int(_credential_reference(name)["id"]),
+        credential_id=int(reference["id"]),
         account_id=int(account["id"]) if account else None,
         email=email,
         remote_account_ids=_ids(remote_account_ids),
         trigger=str(trigger or "manual")[:80],
         delay_seconds=max(0, float(delay_seconds)),
         failure=failure,
+        **({"preferred_job_id": preferred_job_id} if preferred_job_id is not None else {}),
     )
 
 
-def queue_sync(filename: str, *, remote_account_ids=None, trigger="manual", delay_seconds=0, expected_backend=None):
+def queue_sync(filename: str, *, remote_account_ids=None, trigger="manual", delay_seconds=0, expected_backend=None,
+               preferred_job_id=None):
     """显式请求先持久化；父授权占租约时保留 pending，稍后再次扫描。"""
     items = _queue(
         filename,
@@ -119,6 +130,7 @@ def queue_sync(filename: str, *, remote_account_ids=None, trigger="manual", dela
         trigger=trigger,
         delay_seconds=delay_seconds,
         backend=expected_backend,
+        preferred_job_id=preferred_job_id,
     )
     enqueue_due()
     selected = {row["id"] for row in items}
@@ -206,7 +218,11 @@ def _reconcile_missing_target(context, row: dict, auth: dict) -> client.Replacem
     )
     if not saved:
         logger.info("Sub2API 替代目标身份已核验，本地代际、取消或并发状态尚不允许提交")
-    return replacement if saved else None
+        raise client.Sub2ApiSyncError(
+            "persist_metadata", "sub2api_local_confirmation_conflict",
+            "替代账号已找到，但本地对账尚未提交，保留原目标等待重试",
+        )
+    return replacement
 
 
 def _submit(row, conn):
@@ -235,10 +251,30 @@ def _submit(row, conn):
     )
 
 
+def _retry(task: dict) -> dict:
+    """显式重跑绑定原补传目标，避免新 Run 与旧账本引用脱节。"""
+    if task_gateway.operation_is_deactivated(task):
+        return {"accepted": False, "deactivated": True, "error": "账号已废号，不能重跑"}
+    if task.get("status") in store.ACTIVE:
+        return {"accepted": False, "busy": True, "error": "任务仍在执行"}
+    data = task.get("data") or {}
+    job_id = data.get("sync_job_id")
+    row = next((item for item in store.list_jobs() if item["id"] == job_id), None)
+    if row is None:
+        return {"accepted": False, "error": "原补传记录已不存在，无法确定重跑目标"}
+    remote_id = row.get("remote_account_id") or row.get("target_key")
+    return queue_sync(
+        row["filename"],
+        remote_account_ids=[int(remote_id)] if remote_id else None,
+        trigger="manual", expected_backend=row["backend"],
+        preferred_job_id=row["id"],
+    )
+
+
 def register_actions() -> None:
     task_gateway.register_operation_actions(
         TASK_TYPE,
-        retry_handler=task_gateway.default_operation_retry,
+        retry_handler=_retry,
         cancel_handler=task_gateway.default_operation_cancel,
         terminate_handler=task_gateway.default_operation_terminate,
     )
@@ -378,6 +414,20 @@ def _handle(context):
                                 else "旧 Sub2API 目标已替代，新目标同步状态由持久队列继续核对"
                             ),
                         )
+                    detached = store.disconnect_target(
+                        int(row["credential_id"]), row["backend"], int(row["remote_account_id"]),
+                        generation=generation, run_id=context.run_id, fence=context.execution_fence,
+                    )
+                    if detached:
+                        message = "远端账号已删除，已解除对应关联并结束自动补传"
+                        if callable(report):
+                            report(stage="sub2api_sync", state="success", message=message,
+                                   detail={"reason_code": "sub2api_remote_deleted"})
+                        return task_gateway.OperationResult.success(
+                            {"disconnected": True, "reason_code": "sub2api_remote_deleted",
+                             "previous_sub2api_account_id": row["remote_account_id"], "retry_pending": False},
+                            message=message,
+                        )
                 except OperationCancelled:
                     store.cancel(row["id"], generation=generation, run_id=context.run_id,
                                  execution_id=context.execution_id)
@@ -392,6 +442,8 @@ def _handle(context):
                     # 候选核验失败不改变原目标事实，保留本次 404 分类及原重试入口。
                     logger.info("Sub2API 旧目标替代核验未完成：阶段=%s 原因=%s",
                                 reconcile_error.stage, reconcile_error.code)
+                except Exception as reconcile_error:
+                    logger.warning("Sub2API 远端删除关联收口暂未完成：%s", type(reconcile_error).__name__)
             backend_changed = code == "sub2api_backend_changed"
             delay = min(300, 15 * 2 ** min(max(0, row["attempt_count"] - 1), 5))
             context.checkpoint()

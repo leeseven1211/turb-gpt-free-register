@@ -321,7 +321,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       if (receipt) {states.sub2api.text = `异常扫描已入队 · 任务 #${receipt.task_id}，最终结果在任务回执中更新。`; return 'success';}
       if (check) {
         const summary = record(response.result);
-        const labels: Record<string, string> = {account_busy: '账号忙碌', cooldown: '冷却中', account_archived: '账号已归档', account_deactivated: '账号已停用', automatic_login_material_missing: '自动登录资料不足', unrecognized_remote_error: '远端错误原因未识别', remote_transient_error: '远端网络或限流错误', needs_reconciliation: '上次请求结果待核实', repair_in_progress: '修复进行中'};
+        const labels: Record<string, string> = {account_busy: '账号忙碌', cooldown: '冷却中', account_archived: '账号已归档', account_deactivated: '账号已停用', automatic_login_material_missing: '自动登录资料不足', unrecognized_remote_error: '远端错误原因未识别', remote_transient_error: '远端网络或限流错误', needs_reconciliation: '上次请求结果待核实', repair_in_progress: '修复进行中', sub2api_remote_deleted: '远端已删除并解除关联', remote_account_inventory_failed: '远端账号清单读取失败', local_association_state_unavailable: '本地关联读取失败', local_association_update_failed: '本地关联更新失败'};
         const reasons = Object.entries(record(summary.reasons)).filter(([, value]) => count(value)).map(([code, value]) => `${labels[code] || '其他原因'} ${value}`).join('，');
         states.sub2api.text = `本轮检查 ${summary.remote_errors ?? 0} 条异常记录，已调度同步 ${summary.sync_queued ?? 0}、刷新 ${summary.refresh_queued ?? 0}、重授权 ${summary.reauth_queued ?? 0}。${reasons ? `处理说明：${reasons}。` : ''}`;
         return 'success';

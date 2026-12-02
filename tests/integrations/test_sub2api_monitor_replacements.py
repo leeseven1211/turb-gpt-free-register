@@ -85,6 +85,54 @@ class Sub2ApiMonitorReplacementTests(PostgresTestCase):
         self.assertNotIn("last_sync_generation", state)
         self.assertEqual(scan.sync, [])
 
+    def defer_pending_job(self, target):
+        with postgres.connect() as conn:
+            conn.execute(
+                f"UPDATE {sub2api._table()} SET error_code='sub2api_timeout',next_attempt_at=now()+interval '1 hour' "
+                "WHERE backend=%s AND remote_account_id=%s", (self.backend, target),
+            )
+
+    def test_collection_flush_queues_same_generation_linked_target_and_keeps_pending_backoff(self):
+        self.mapping_only_state(targets=(41, 50))
+        self.job(42, "linked")
+        self.job(50, "pending")
+        self.defer_pending_job(50)
+        scan = self.scan()
+        self.process(scan)
+        summary = {"reauth_queued": 0, "reasons": {}}
+        with patch.object(monitor_collections.task_gateway, "notify_dispatch"):
+            scan.flush(summary, include_retries=False, now=1000.0, cooldown=300.0)
+        after_flush = {row["remote_account_id"]: row for row in sub2api.list_jobs(backend=self.backend)}
+        self.assertIn(after_flush[42]["status"], {"pending", "queued"})
+        if after_flush[42]["status"] == "pending":
+            self.assertTrue(after_flush[42]["dispatch_requested"])
+        # 事务内写入的 next_attempt_at 可能晚于同一事务的 now()。
+        sub2api_monitor.enqueue_due_many(self.backend, include_retries=False)
+        rows = {row["remote_account_id"]: row for row in sub2api.list_jobs(backend=self.backend)}
+        self.assertEqual(rows[42]["status"], "queued")
+        self.assertEqual(operations.get_run(rows[42]["run_id"])["task_type"], "sub2api_sync")
+        self.assertEqual(rows[50]["status"], "pending")
+        self.assertEqual(rows[50]["error_code"], "sub2api_timeout")
+        self.assertFalse(rows[50]["dispatch_requested"])
+
+    def test_single_repair_queues_same_generation_linked_target_only(self):
+        state = sub2api.save_repair(
+            self.backend, self.account_id, stage="sync_wait", source_generation=self.generation,
+            remote_account_ids=[42, 50],
+        )
+        self.job(42, "linked")
+        self.job(50, "pending")
+        self.defer_pending_job(50)
+        summary = {"sync_queued": 0, "reasons": {}}
+        with patch.object(monitor.jobs, "enqueue_due"):
+            monitor._queue_sync(self.backend, self.account_id, state, self.filename, self.generation, summary)
+        rows = {row["remote_account_id"]: row for row in sub2api.list_jobs(backend=self.backend)}
+        self.assertEqual(rows[42]["status"], "pending")
+        self.assertTrue(rows[42]["dispatch_requested"])
+        self.assertEqual(rows[42]["generation"], self.generation)
+        self.assertEqual(rows[50]["error_code"], "sub2api_timeout")
+        self.assertFalse(rows[50]["dispatch_requested"])
+
     def test_new_credential_generation_queues_only_the_replacement_target(self):
         self.mapping_only_state()
         self.job(41, "superseded", generation="previous-generation")

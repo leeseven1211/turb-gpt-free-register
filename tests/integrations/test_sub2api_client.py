@@ -53,6 +53,21 @@ class Sub2ApiClientTests(unittest.TestCase):
         put.assert_not_called()
         post.assert_not_called()
 
+    def test_replacement_uses_existing_full_inventory_without_listing_again(self):
+        auth = {**self.auth, "account_id": "same-provider-account"}
+        replacement = {
+            **self.remote, "id": 42, "status": "active", "schedulable": True,
+            "credentials": {**auth, "chatgpt_account_id": "same-provider-account"},
+        }
+        inventory = {42: self.auth["email"], 53: "other@example.test"}
+        with patch.object(client.requests, "get", return_value=self.response(replacement)) as get:
+            candidate = client.find_confirmed_replacement(auth, 41, account_inventory=inventory)
+        self.assertEqual(client.ReplacementCandidate(42, credentials_confirmed=True), candidate)
+        self.assertEqual(
+            ["https://sub2.example/prefix/api/v1/admin/accounts/42"],
+            [call.args[0] for call in get.call_args_list],
+        )
+
     def test_redacted_account_detail_requires_followup_sync_instead_of_token_equality(self):
         auth = {**self.auth, "account_id": "same-provider-account"}
         replacement = {
@@ -354,13 +369,65 @@ class Sub2ApiClientTests(unittest.TestCase):
         put.assert_not_called()
 
     def test_missing_remote_account_keeps_classified_failure(self):
-        with patch.object(client.requests, "get", return_value=self.response({}, status=404)), patch.object(client.requests, "put") as put:
+        missing = Mock(status_code=404, json=Mock(return_value={"code": 404, "message": "account not found"}))
+        with patch.object(client.requests, "get", return_value=missing), patch.object(client.requests, "put") as put:
             with self.assertRaises(client.Sub2ApiSyncError) as raised:
                 client.update_and_enable_configured_account(self.auth, 41)
         self.assertEqual(raised.exception.code, "sub2api_account_missing")
         self.assertFalse(raised.exception.uploaded)
         self.assertEqual(raised.exception.backend_identity, client.configured_backend_identity())
         put.assert_not_called()
+
+    def test_target_lookup_does_not_classify_ordinary_404_as_account_missing(self):
+        for response in (
+            Mock(status_code=404, json=Mock(side_effect=ValueError)),
+            Mock(status_code=404, json=Mock(return_value={"code": 404, "message": "route not found"})),
+            Mock(status_code=404, json=Mock(return_value={"code": 404, "message": "wrapper: account not found"})),
+            Mock(status_code=404, json=Mock(return_value={"code": 403, "message": "account not found"})),
+        ):
+            with self.subTest(response=response), patch.object(client.requests, "get", return_value=response):
+                with self.assertRaises(client.Sub2ApiSyncError) as raised:
+                    client.update_and_enable_configured_account(self.auth, 41)
+                self.assertEqual("sub2api_http_error", raised.exception.code)
+
+    def test_error_list_404_does_not_establish_a_missing_account(self):
+        response = Mock(status_code=404, json=Mock(return_value={"code": 404, "message": "account not found"}))
+        with patch.object(client.requests, "get", return_value=response):
+            with self.assertRaises(client.Sub2ApiSyncError) as raised:
+                client.list_configured_error_accounts()
+        self.assertEqual("sub2api_http_error", raised.exception.code)
+
+    def test_presence_check_requires_account_detail_or_clear_missing_response(self):
+        missing = Mock(status_code=404, json=Mock(return_value={"code": 404, "message": "account not found"}))
+        coded_missing = Mock(status_code=404, json=Mock(return_value={"code": "ACCOUNT_NOT_FOUND"}))
+        route_404 = Mock(status_code=404, json=Mock(return_value={"code": 404, "message": "Not found"}))
+        with patch.object(client.requests, "get", side_effect=[self.response(self.remote), missing, coded_missing,
+                                                                route_404, self.response({"id": 42})]) as get:
+            backend = client.configured_backend_identity()
+            self.assertTrue(client.configured_account_exists(41, expected_backend=backend))
+            self.assertFalse(client.configured_account_exists(41, expected_backend=backend))
+            self.assertFalse(client.configured_account_exists(41, expected_backend=backend))
+            for expected_code in ("sub2api_http_error", "sub2api_response_invalid"):
+                with self.assertRaises(client.Sub2ApiSyncError) as raised:
+                    client.configured_account_exists(41, expected_backend=backend)
+                self.assertEqual(expected_code, raised.exception.code)
+            self.assertEqual(
+                {"https://sub2.example/prefix/api/v1/admin/accounts/41"},
+                {call.args[0] for call in get.call_args_list},
+            )
+
+    def test_account_ids_cover_all_openai_statuses_groups_and_pages(self):
+        healthy = {**self.remote, "id": "42", "status": "active", "group_ids": [99]}
+        other_platform = {**self.remote, "id": 43, "platform": "anthropic"}
+        with patch.object(client.requests, "get", side_effect=[
+            self.response({"items": [self.remote, other_platform], "pages": 2}),
+            self.response({"items": [self.remote, healthy], "pages": 2}),
+        ]) as get:
+            self.assertEqual({41, 42}, client.list_configured_account_ids())
+        self.assertEqual([
+            {"page": 1, "page_size": 100, "platform": "openai"},
+            {"page": 2, "page_size": 100, "platform": "openai"},
+        ], [call.kwargs["params"] for call in get.call_args_list])
 
     def test_cancellation_before_scheduling_preserves_uploaded_fact_and_backend(self):
         cancellation = RuntimeError("已取消")

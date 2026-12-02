@@ -32,6 +32,13 @@ def password(account):
     return value
 
 
+def sync_targets_to_queue(targets, items):
+    """已登记但未补传的目标需要入队，已有补传的目标沿用原状态。"""
+    existing = {row["remote_account_id"] for row in items}
+    linked = {row["remote_account_id"] for row in items if row["status"] == "linked"}
+    return [target for target in targets if target not in existing or target in linked]
+
+
 class Scan:
     def __init__(self, backend, accounts, facts):
         self.backend, self.accounts = backend, accounts
@@ -50,10 +57,13 @@ class Scan:
         if "remote_account_ids" in fields:
             fields["remote_account_ids"], _ = sub2api._repair_targets({
                 **fields, "superseded_targets": mapping,
+                "disconnected_targets": state.get("disconnected_targets"),
             })
         if mapping:
             fields["superseded_targets"] = mapping
         value = {**fields, "backend": self.backend, "account_id": account_id}
+        if "disconnected_targets" in state:
+            value["disconnected_targets"] = state["disconnected_targets"]
         self.states[account_id] = value
         self.changed[account_id] = value
         return value
@@ -155,16 +165,17 @@ class Scan:
         targets = list(state.get("remote_account_ids") or [])
         items = [row for row in self.jobs if row["filename"] == filename
                  and row["generation"] == generation and row["remote_account_id"] in targets]
-        if {row["remote_account_id"] for row in items} != set(targets):
+        queue_targets = sync_targets_to_queue(targets, items)
+        if queue_targets:
             credential = self.by_filename.get(filename)
             if not credential:
                 return {"accepted": False, "items": []}
             self.sync.append({"account_id": account_id, "email": self.accounts[account_id]["email"],
                               "filename": filename, "credential_id": credential["id"],
-                              "generation": generation, "remote_account_ids": targets})
-            old_by_target = {row["remote_account_id"]: row for row in items}
-            items = [old_by_target.get(target, {"remote_account_id": target, "status": "pending"})
-                     for target in targets]
+                              "generation": generation, "remote_account_ids": queue_targets})
+            by_target = {row["remote_account_id"]: row for row in items}
+            by_target.update({target: {"remote_account_id": target, "status": "pending"} for target in queue_targets})
+            items = [by_target[target] for target in targets]
         return {"accepted": True, "items": items}
 
     def start_reauth(self, account, state, generation):

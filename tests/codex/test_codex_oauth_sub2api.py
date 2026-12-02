@@ -10,7 +10,7 @@ from core import account_task_store
 from core.codex import oauth, operation_service as service
 from core.integrations.sub2api import client as sub2api_client
 from core.operations import run_log
-from core.storage import codex as codex_store, records
+from core.storage import codex as codex_store, records, sub2api as sub2api_store
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
@@ -27,6 +27,7 @@ class CodexOAuthSub2ApiTests(PostgresTestCase):
         stack.enter_context(patch.object(account_task_store, "_SCHEMA", self.schema))
         stack.enter_context(patch.object(account_task_store, "_READY_KEY", ""))
         stack.enter_context(patch.object(service, "_feature_ready", return_value=(True, "")))
+        stack.enter_context(patch.object(sub2api_client, "configured_backend_identity", return_value="backend-test"))
         account_task_store.init()
         # Each native test truncates the capability marker but retains readiness.
         operation.reset_ready()
@@ -92,6 +93,43 @@ class CodexOAuthSub2ApiTests(PostgresTestCase):
         self.assertEqual("pending", returned["sub2api_sync"]["status"])
         self.assertEqual("original-backend", queue.call_args.kwargs["expected_backend"])
         self.assertEqual([41, 42], queue.call_args.kwargs["remote_account_ids"])
+        upload.assert_not_called()
+
+    def test_monitor_oauth_queues_only_original_targets_that_are_still_associated(self):
+        targets = {"backend_identity": "original-backend", "remote_account_ids": [41, 42]}
+        with (
+            patch.object(sub2api_store, "association_policy", return_value={
+                "disconnected": True, "remote_account_ids": [42, 43],
+            }) as policy,
+            patch("core.integrations.sub2api.jobs.queue_sync", return_value={"accepted": True, "pending": True}) as queue,
+        ):
+            returned, run, row, upload = self._execute(targets=targets)
+        self.assertEqual("success", run["status"])
+        self.assertEqual("pending", returned["sub2api_sync"]["status"])
+        policy.assert_called_once_with(row["id"], "original-backend")
+        queue.assert_called_once_with(
+            self.filename, remote_account_ids=[42], trigger="sub2api_monitor", expected_backend="original-backend",
+        )
+        upload.assert_not_called()
+
+    def test_disconnected_backend_skips_oauth_auto_upload_without_failing_authorization(self):
+        with (
+            patch.object(sub2api_store, "association_policy", return_value={
+                "disconnected": True, "remote_account_ids": [],
+            }) as policy,
+            patch("core.integrations.sub2api.jobs.queue_sync") as queue,
+        ):
+            returned, run, row, upload = self._execute()
+        self.assertEqual("success", returned["status"])
+        self.assertEqual("success", run["status"])
+        sync = run["result_summary"]["sub2api_sync"]
+        self.assertEqual("skipped", sync["status"])
+        self.assertEqual("sub2api_remote_deleted", sync["reason_code"])
+        events = operation.list_task_events(run["task_id"])["items"]
+        self.assertIn("stage.skipped", [event["event_type"] for event in events if event["stage"] == "sub2api_sync"])
+        self.assertIsNone(row.get("sub2_sync_error"))
+        policy.assert_called_once_with(row["id"], "backend-test")
+        queue.assert_not_called()
         upload.assert_not_called()
 
     def test_monitor_cancel_after_oauth_skips_followup_sync(self):

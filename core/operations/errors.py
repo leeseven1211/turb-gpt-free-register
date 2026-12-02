@@ -2856,6 +2856,7 @@ _SUB2API_ERROR_DETAILS = {
     "sub2api_import_result_invalid": ("contract", "SUB2-CONTRACT-003", "Sub2API 导入回执无法唯一确认成功账号"),
     "sub2api_response_invalid": ("contract", "SUB2-CONTRACT-004", "Sub2API 响应格式无效"),
     "sub2api_pagination_limit": ("contract", "SUB2-CONTRACT-005", "Sub2API 分页读取达到保护上限"),
+    "sub2api_remote_deleted": ("contract", "SUB2-CONTRACT-006", "Sub2API 远端账号已删除，已解除关联"),
     "sub2api_sync_unconfirmed": ("confirmation", "SUB2-CONFIRM-001", "Sub2API 凭证更新或调度启用缺少有效回执"),
     "sub2api_account_deactivated": ("local_policy", "SUB2-POLICY-001", "关联账号已确认停用，手动上传未执行"),
     "sub2api_target_archived": ("local_policy", "SUB2-POLICY-002", "关联账号或凭证已归档"),
@@ -2867,6 +2868,7 @@ _SUB2API_ERROR_DETAILS = {
     "sub2api_client_error": ("local_execution", "SUB2-LOCAL-003", "Sub2API 客户端处理异常，尚无远端根因证据"),
     "sub2api_sync_execution_error": ("local_execution", "SUB2-LOCAL-004", "Sub2API 补传执行异常，具体阶段已保留"),
     "sub2api_local_confirmation_conflict": ("local_writeback", "SUB2-LOCAL-005", "远端同步已完成，本地凭据或任务状态已变化，回执尚未写回"),
+    "sub2api_association_read_failed": ("local_execution", "SUB2-LOCAL-006", "本地 Sub2API 关联状态读取失败"),
     "sub2api_sync_failed": ("confirmation", "SUB2-CONFIRM-002", "Sub2API 同步未完成，原失败阶段保留"),
 }
 

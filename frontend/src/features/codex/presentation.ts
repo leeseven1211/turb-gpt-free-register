@@ -26,6 +26,7 @@ export function credentialStatus(row: CodexRow): CodexStatus {
 
 export function oauthStatus(row: CodexRow): CodexStatus {
   const status = String(row.oauth_status || 'unknown');
+  const disconnected = String(row.sub2_sync_error || '').startsWith('sub2api_remote_deleted:');
   const httpStatus = Number(row.sub2api_http_status);
   const seconds = row.oauth_seconds_left == null ? NaN : Number(row.oauth_seconds_left);
   const remaining = Number.isFinite(seconds)
@@ -36,9 +37,10 @@ export function oauthStatus(row: CodexRow): CodexStatus {
     row.oauth_expires_at ? `过期：${row.oauth_expires_at}` : '',
     remaining,
     row.oauth_refreshable ? '存在 refresh_token，可尝试自动刷新' : '缺少 refresh_token',
-    Number(row.sub2_uploaded_count || 0) > 0 ? '已纳入 sub2 自动同步' : '未记录 sub2 自动同步',
+    disconnected ? '远端已删除，关联已解除；手动上传成功后可恢复同步'
+      : Number(row.sub2_uploaded_count || 0) > 0 ? '已纳入 sub2 自动同步' : '未记录 sub2 自动同步',
     row.oauth_refresh_error ? `最近刷新失败：${row.oauth_refresh_error}` : '',
-    row.sub2_sync_error ? `sub2 同步失败：${row.sub2_sync_error}` : '',
+    !disconnected && row.sub2_sync_error ? `sub2 同步失败：${row.sub2_sync_error}` : '',
   ].filter(Boolean).join('；');
   const result = (label: string, tone: CodexStatus['tone']): CodexStatus => ({label, title, tone});
   if (status === 'deactivated') return result('账号停用', 'danger');

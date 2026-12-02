@@ -12,11 +12,16 @@ from datetime import datetime, timezone
 from psycopg.errors import LockNotAvailable
 from psycopg.rows import dict_row
 
-from core.storage import postgres
+from core.storage import postgres, sub2api_associations as associations
 
 _READY = set()
 _INIT_LOCK = threading.Lock()
 ACTIVE = ("queued", "running", "waiting", "cancelling", "settling", "stopping")
+
+association_policy = associations.association_policy
+disconnect_target = associations.disconnect_target
+list_association_targets = associations.list_association_targets
+restore_manual_association = associations.restore_manual_association
 _REPAIR_FIELDS = frozenset(
     {
         "stage",
@@ -69,6 +74,7 @@ def init():
             cur.execute(f"""CREATE TABLE IF NOT EXISTS {postgres.qualified("sub2api_monitor_repairs")} (
                 backend TEXT NOT NULL, account_id BIGINT NOT NULL, data JSONB NOT NULL DEFAULT '{{}}',
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(backend,account_id))""")
+            associations.initialize(cur)
             _backfill_credential_account_ids(cur)
         _READY.add(key)
 
@@ -81,12 +87,13 @@ def _backfill_credential_account_ids(cur):
         return
     cur.execute(f"""
         WITH targets AS (
-            SELECT credential_id, MIN(remote_account_id) AS remote_id,
-                   MIN(backend) AS backend, MIN(LOWER(BTRIM(email))) AS email
-            FROM {_table()}
-            WHERE status <> 'superseded' AND remote_account_id > 0 AND credential_id IS NOT NULL
-            GROUP BY credential_id
-            HAVING COUNT(DISTINCT (backend, remote_account_id)) = 1
+            SELECT j.credential_id, MIN(j.remote_account_id) AS remote_id,
+                   MIN(j.backend) AS backend, MIN(LOWER(BTRIM(j.email))) AS email
+            FROM {_table()} j
+            WHERE j.status NOT IN ('superseded','disconnected') AND j.remote_account_id > 0
+              AND j.credential_id IS NOT NULL AND NOT {associations.deleted_job_sql("j")}
+            GROUP BY j.credential_id
+            HAVING COUNT(DISTINCT (j.backend, j.remote_account_id)) = 1
                AND COUNT(DISTINCT LOWER(BTRIM(email))) = 1
                AND BOOL_OR(status = 'success')
                AND BOOL_AND(COALESCE(error_code, '') <> 'sub2api_account_missing')
@@ -133,6 +140,10 @@ def list_jobs(*, filename=None, backend=None):
         return [_public(row) for row in cur.fetchall()]
 
 
+def _cancelled_replacement(row):
+    return row["status"] == "cancelled" and row["trigger"] == "replacement"
+
+
 def queue(
     filename,
     *,
@@ -145,6 +156,7 @@ def queue(
     trigger="manual",
     delay_seconds=0,
     failure=None,
+    preferred_job_id=None,
 ):
     """同后端逐目标幂等更新；新代际覆盖待同步状态，旧 Run 只保留在任务历史。"""
     init()
@@ -160,18 +172,34 @@ def queue(
             (filename, credential_id, backend),
         )
         existing = list(cur.fetchall())
-        targets = (
-            remote_ids
-            or [
-                row["remote_account_id"] or row["target_key"]
-                for row in existing
-                if row["status"] != "superseded"
-            ]
-            or [0]
-        )
+        deleted = associations.deleted_targets(cur, credential_id, backend)
+        cancelled = associations.cancelled_replacement_targets(cur, credential_id, backend) if trigger != "manual" else set()
+        targets = remote_ids or [
+            associations.job_target(row) or 0 for row in existing
+            if row["status"] not in {"superseded", "disconnected"}
+        ]
+        preferred = None
+        if preferred_job_id is not None:
+            preferred = next((row for row in existing if row["id"] == preferred_job_id), None)
+            if trigger != "manual" or not credential_id or not preferred or preferred["credential_id"] != credential_id:
+                raise ValueError("原补传记录与当前凭证或后端不匹配")
+            target = associations.job_target(preferred) or 0
+            if (remote_ids is None and target) or (remote_ids is not None and remote_ids != [target]):
+                raise ValueError("原补传记录与指定目标不匹配")
+            targets = [target]
+        if remote_ids is None and cancelled:
+            targets = associations._association_targets(cur, credential_id, backend, set(deleted) | cancelled)
+        if not targets and not (deleted or cancelled):
+            targets = [0]
         results = []
         for target in dict.fromkeys(targets):
-            row = next((r for r in existing if r["target_key"] == target or r["remote_account_id"] == target), None)
+            if (not target and (deleted or cancelled)) or (
+                target in deleted and not (trigger == "manual" and remote_ids)
+            ):
+                continue
+            row = preferred or next((r for r in existing if r["target_key"] == target), None)
+            if row is None:
+                row = next((r for r in existing if r["remote_account_id"] == target), None)
             if row is None:
                 cur.execute(
                     f"""INSERT INTO {_table()}
@@ -199,11 +227,16 @@ def queue(
                     )
                     row = cur.fetchone()
                 changed = row["generation"] != generation
-                if row["status"] == "superseded" and trigger != "manual":
+                if trigger != "manual" and (
+                    row["status"] == "superseded" or _cancelled_replacement(row)
+                ):
                     results.append(_public(row))
                     continue
-                # 成功和活跃 Run 在同一代际幂等；巡检反复查询不会重复上传。
-                if changed or (row["status"] not in (*ACTIVE, "success") and trigger == "manual"):
+                # 普通队列保持同代际幂等，显式重跑可更新原来成功的任务。
+                explicit_retry = preferred is not None and row["status"] not in ACTIVE
+                if changed or explicit_retry or row["status"] == "linked" or (
+                    row["status"] not in (*ACTIVE, "success") and trigger == "manual"
+                ):
                     cur.execute(
                         f"""UPDATE {_table()} SET generation=%s,account_id=%s,email=%s,
                         status='pending',stage='pending',error_code=NULL,error=NULL,trigger=%s,
@@ -272,7 +305,8 @@ def enqueue_due(backend, submit, *, include_retries=True):
             (list(ACTIVE), list(ACTIVE)),
         )
         cur.execute(
-            f"""SELECT * FROM {_table()} WHERE backend=%s AND status IN ('pending','blocked_backend')
+            f"""SELECT j.* FROM {_table()} j WHERE backend=%s AND status IN ('pending','blocked_backend')
+            AND (j.trigger='manual' OR NOT {associations.deleted_job_sql("j")})
             AND (dispatch_requested OR %s) AND next_attempt_at<=now()
             ORDER BY next_attempt_at,id FOR UPDATE SKIP LOCKED LIMIT 100""",
             (backend, bool(include_retries)),
@@ -351,8 +385,9 @@ def begin(job_id, *, generation, run_id):
     init()
     with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         cur.execute(
-            f"""UPDATE {_table()} SET status='running',stage='upload',attempt_count=attempt_count+1,
-            updated_at=now() WHERE id=%s AND generation=%s AND run_id=%s AND status=ANY(%s) RETURNING *""",
+            f"""UPDATE {_table()} j SET status='running',stage='upload',attempt_count=attempt_count+1,
+            updated_at=now() WHERE id=%s AND generation=%s AND run_id=%s AND status=ANY(%s)
+            AND (j.trigger='manual' OR NOT {associations.deleted_job_sql("j")}) RETURNING *""",
             (job_id, generation, run_id, list(ACTIVE)),
         )
         return _public(cur.fetchone())
@@ -377,7 +412,7 @@ def cancel(job_id, *, generation, run_id, execution_id):
             f"""UPDATE {_table()} j SET status='cancelled',stage='cancelled',
             dispatch_requested=FALSE,error_code='sub2api_sync_cancelled',error='用户已停止补传，可手动再次排队',updated_at=now()
             FROM {operation._table("operation_runs")} r WHERE j.id=%s AND j.generation=%s AND j.run_id=%s
-            AND r.id=j.run_id AND r.execution_id=%s AND j.status<>'superseded'""",
+            AND r.id=j.run_id AND r.execution_id=%s AND j.status NOT IN ('superseded','disconnected')""",
             (job_id, generation, run_id, execution_id),
         )
         return cur.rowcount == 1
@@ -409,7 +444,11 @@ def finish(
             (job_id, generation, run_id),
         )
         row = cur.fetchone()
-        if not row or row["status"] == "superseded":
+        if not row or row["status"] in {"superseded", "disconnected"}:
+            return False
+        deleted = associations.deleted_targets(cur, row["credential_id"], row["backend"])
+        if associations.job_is_deleted(row, deleted) or remote_account_id in deleted:
+            associations.mark_jobs_disconnected(cur, [job_id])
             return False
         if write_metadata is not None:
             write_metadata()
@@ -457,6 +496,7 @@ def _repair_targets(data: dict, incoming=None) -> tuple[list[int], dict[str, int
             target = mapping[str(target)]
         mapping[old] = target
     raw_targets = data.get("remote_account_ids") or []
+    deleted = set(data.get("disconnected_targets") or [])
     targets = []
     for value in raw_targets:
         try:
@@ -465,8 +505,10 @@ def _repair_targets(data: dict, incoming=None) -> tuple[list[int], dict[str, int
             continue
         if target <= 0:
             continue
+        if target in deleted:
+            continue
         target = mapping.get(str(target), target)
-        if target not in targets:
+        if target not in deleted and target not in targets:
             targets.append(target)
     return targets, mapping
 
@@ -480,7 +522,7 @@ def _confirm_success_job(cur, *, credential, account, backend, generation, remot
     )
     rows = list(cur.fetchall())
     if rows:
-        if any(row["status"] in {"cancelled", "superseded"} for row in rows):
+        if any(row["status"] in {"cancelled", "superseded", "disconnected"} for row in rows):
             return None, False
         counted = any(
             row["generation"] == generation and row["trigger"] == "confirmation_counted" for row in rows
@@ -534,7 +576,7 @@ def _prepare_unconfirmed_replacement_job(
         (int(credential["id"]), backend, remote_account_id, remote_account_id),
     )
     rows = list(cur.fetchall())
-    if any(row["status"] in {"cancelled", "superseded"} for row in rows):
+    if any(row["status"] in {"cancelled", "superseded", "disconnected"} for row in rows):
         return None
     current_rows = [row for row in rows if row["generation"] == generation]
     current = next((row for row in current_rows if row["status"] == "success"), None)
@@ -700,6 +742,10 @@ def _confirm_sync(
     )
     if not cur.fetchone()["pg_try_advisory_xact_lock"]:
         return False
+    if not associations.automatic_confirmation_allowed(
+        cur, credential_id, backend, remote_account_id, replacement=replaced_job_id is not None,
+    ):
+        return False
 
     old_job = repair = None
     repair_data = {}
@@ -712,8 +758,9 @@ def _confirm_sync(
         if (
             not old_job or old_job["credential_id"] != credential_id or old_job["backend"] != backend
             or old_job["generation"] != generation or old_job["run_id"] != replaced_run_id
-            or old_job["status"] in {"cancelled", "superseded"}
+            or old_job["status"] in {"cancelled", "superseded", "disconnected"}
             or old_job["remote_account_id"] in (None, remote_account_id)
+            or associations.job_is_deleted(old_job, associations.deleted_targets(cur, credential_id, backend))
         ):
             return False
         cur.execute(
@@ -771,7 +818,7 @@ def _confirm_sync(
         ):
             cur.execute(
                 f"""SELECT 1 FROM {_table()} WHERE credential_id=%s AND generation=%s
-                AND status NOT IN ('success','superseded') LIMIT 1""",
+                AND status NOT IN ('success','superseded','disconnected') LIMIT 1""",
                 (credential_id, generation),
             )
             if not cur.fetchone():
@@ -815,7 +862,7 @@ def _confirm_sync(
     ):
         cur.execute(
             f"""SELECT 1 FROM {_table()} WHERE credential_id=%s AND generation=%s
-            AND status NOT IN ('success','superseded') LIMIT 1""",
+            AND status NOT IN ('success','superseded','disconnected') LIMIT 1""",
             (credential_id, generation),
         )
         if not cur.fetchone():
@@ -878,7 +925,7 @@ def get_repair(backend_key, account_id):
 
 def list_repairs(backend_key, active_only=True):
     init()
-    where = " AND COALESCE(data->>'stage','idle') NOT IN ('idle','done')" if active_only else ""
+    where = " AND COALESCE(data->>'stage','idle') NOT IN ('idle','done','disconnected')" if active_only else ""
     with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         cur.execute(
             f"SELECT * FROM {postgres.qualified('sub2api_monitor_repairs')} WHERE backend=%s{where} ORDER BY account_id",

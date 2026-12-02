@@ -164,12 +164,19 @@ def queue_sync_many(conn, backend, intents):
                     "(credential_id=ANY(%s) OR filename=ANY(%s)) ORDER BY id FOR UPDATE",
                     (backend, list(by_credential), [item["filename"] for item in intents]))
         existing = list(cur.fetchall())
+        cur.execute(f"SELECT credential_id,remote_account_id FROM {sub2api.associations.table()} "
+                    "WHERE backend=%s AND credential_id=ANY(%s)", (backend, list(by_credential)))
+        deleted = defaultdict(set)
+        for row in cur.fetchall():
+            deleted[row["credential_id"]].add(row["remote_account_id"])
         patches, fresh = [], []
         now = datetime.now(timezone.utc)
         for item in intents:
             candidates = [row for row in existing if row["credential_id"] == item["credential_id"]
                           or row["filename"] == item["filename"]]
             for target in item["remote_account_ids"]:
+                if target in deleted[item["credential_id"]]:
+                    continue
                 prior = next((row for row in candidates if row["target_key"] == target
                               or row["remote_account_id"] == target), None)
                 if prior is None:
@@ -177,13 +184,15 @@ def queue_sync_many(conn, backend, intents):
                     continue
                 row = dict(prior)
                 row.update(filename=item["filename"], credential_id=item["credential_id"])
-                if row["status"] == "superseded":
+                if row["status"] in {"superseded", "disconnected"} or sub2api._cancelled_replacement(row):
                     patches.append(row)
                     continue
-                if row["generation"] != item["generation"]:
+                changed = row["generation"] != item["generation"]
+                if changed or row["status"] == "linked":
                     row.update(generation=item["generation"], account_id=item["account_id"], email=item["email"],
                                status="pending", stage="pending", error_code=None, error=None,
-                               trigger="sub2api_monitor", dispatch_requested=True, attempt_count=0,
+                               trigger="sub2api_monitor", dispatch_requested=True,
+                               attempt_count=0 if changed else row["attempt_count"],
                                task_id=None, run_id=None, next_attempt_at=now)
                 elif item["account_id"] and not row["account_id"]:
                     row.update(account_id=item["account_id"], email=item["email"], stage="pending",
@@ -254,6 +263,7 @@ def enqueue_due_many(backend, *, include_retries, conn=None, held_accounts=()):
                     (list(sub2api.ACTIVE), list((*sub2api.ACTIVE, "cancelled", "stopped", "terminated"))))
         cur.execute(f"SELECT j.* FROM {sub2api._table()} j "
                     "WHERE j.backend=%s AND j.status IN ('pending','blocked_backend') "
+                    f"AND (j.trigger='manual' OR NOT {sub2api.associations.deleted_job_sql('j')}) "
                     "AND (j.dispatch_requested OR %s) AND j.next_attempt_at<=now() "
                     f"AND NOT EXISTS (SELECT 1 FROM {common._table('operation_runs')} r "
                     "WHERE r.id=j.run_id AND r.status IN ('cancelled','stopped','terminated')) "

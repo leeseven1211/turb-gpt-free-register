@@ -7,7 +7,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -63,7 +63,8 @@ def _sync_http_failure(stage: str, status: int) -> Sub2ApiSyncError:
     return Sub2ApiSyncError(stage, "sub2api_http_error", f"Sub2API 管理接口返回 HTTP {status}")
 
 
-_IMPORT_PATH = "/api/v1/admin/accounts/import/codex-session"
+_ACCOUNTS_PATH = "/api/v1/admin/accounts"
+_IMPORT_PATH = f"{_ACCOUNTS_PATH}/import/codex-session"
 _OAUTH_FIELDS = (
     "access_token", "refresh_token", "id_token", "email", "chatgpt_account_id",
     "chatgpt_user_id", "user_id", "expires_at", "token_type", "scope",
@@ -230,13 +231,36 @@ def _checkpoint(checkpoint: Callable[[], None] | None, *, config: _ClientConfig,
         raise
 
 
+def _account_missing_response(response: requests.Response) -> bool:
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    if not isinstance(body, dict):
+        return False
+    code = body.get("code")
+    if code == "ACCOUNT_NOT_FOUND":
+        return True
+    if code in (None, 404, "404") and (
+        body.get("reason") == "ACCOUNT_NOT_FOUND" or body.get("error_code") == "ACCOUNT_NOT_FOUND"
+    ):
+        return True
+    return code in (404, "404") and str(body.get("message") or "").strip().casefold() == "account not found"
+
+
 def _request_json(config: _ClientConfig, method: str, path: str, *, stage: str, checkpoint: Callable[[], None] | None = None, account_id: int | None = None, uploaded: bool = False, **kwargs: Any) -> Any:
     _checkpoint(checkpoint, config=config, stage=stage, account_id=account_id, uploaded=uploaded)
+    account_lookup = (
+        method == "get" and stage == "resolve_account" and type(account_id) is int
+        and account_id > 0 and path == f"{_ACCOUNTS_PATH}/{account_id}"
+    )
+    if account_lookup:
+        kwargs["allow_redirects"] = False
     try:
         response = getattr(requests, method)(f"{config.base}{path}", headers=config.headers, timeout=config.timeout, **kwargs)
         status = int(response.status_code)
         if not 200 <= status < 300:
-            if status == 404 and stage == "resolve_account":
+            if status == 404 and account_lookup and _account_missing_response(response):
                 raise Sub2ApiSyncError(stage, "sub2api_account_missing", "Sub2API 目标账号已不存在")
             raise _sync_http_failure(stage, status)
         body = response.json()
@@ -274,7 +298,7 @@ def _list_accounts(config: _ClientConfig, *, status: str | None = None, email: s
             params["status"] = status
         if group_id is not None:
             params["group"] = group_id
-        data = _request_json(config, "get", "/api/v1/admin/accounts", stage="list_accounts", checkpoint=checkpoint, params=params)
+        data = _request_json(config, "get", _ACCOUNTS_PATH, stage="list_accounts", checkpoint=checkpoint, params=params)
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise Sub2ApiSyncError("list_accounts", "sub2api_response_invalid", "Sub2API 账号列表格式无效", backend_identity=config.backend_identity)
@@ -366,6 +390,40 @@ def list_configured_error_accounts(
     return result
 
 
+def list_configured_account_inventory(*, expected_backend: str | None = None) -> dict[int, str]:
+    """完整分页读取所有 OpenAI 账号，仅保留 ID 与替代核验所需的规范化邮箱。"""
+    config = _capture_config(expected_backend)
+    return {_positive_id(row["id"]): _remote_email(row) for row in _list_accounts(config)}
+
+
+def list_configured_account_ids(*, expected_backend: str | None = None) -> set[int]:
+    """返回当前后端所有 OpenAI 账号 ID。"""
+    return set(list_configured_account_inventory(expected_backend=expected_backend))
+
+
+def configured_account_exists(account_id: int, *, expected_backend: str | None = None) -> bool:
+    """定向读取指定账号；只有远端明确返回账号不存在时才返回 False。"""
+    config = _capture_config(expected_backend)
+    try:
+        account_id = _positive_id(account_id)
+    except ValueError:
+        raise Sub2ApiSyncError("resolve_account", "sub2api_account_id_invalid", "Sub2API 目标账号 ID 无效", backend_identity=config.backend_identity) from None
+    try:
+        remote = _request_json(
+            config, "get", f"{_ACCOUNTS_PATH}/{account_id}", stage="resolve_account", account_id=account_id,
+        )
+    except Sub2ApiSyncError as exc:
+        if exc.code == "sub2api_account_missing":
+            return False
+        raise
+    if not isinstance(remote, dict) or str(remote.get("id")) != str(account_id):
+        raise Sub2ApiSyncError(
+            "resolve_account", "sub2api_response_invalid", "Sub2API 账号详情格式无效",
+            sub2api_account_id=account_id, backend_identity=config.backend_identity,
+        )
+    return True
+
+
 def _validate_credential(auth_json: dict[str, Any], config: _ClientConfig) -> str:
     if not isinstance(auth_json, dict) or not any(str(auth_json.get(key) or "").strip() for key in ("refresh_token", "access_token")):
         raise Sub2ApiSyncError("upload", "sub2api_credential_invalid", "Codex OAuth 凭证缺少可上传的 Token", backend_identity=config.backend_identity)
@@ -429,7 +487,7 @@ def _update_account(config: _ClientConfig, auth_json: dict[str, Any], account_id
         account_id = _positive_id(account_id)
     except ValueError:
         raise Sub2ApiSyncError("resolve_account", "sub2api_account_id_invalid", "Sub2API 目标账号 ID 无效", backend_identity=config.backend_identity) from None
-    remote = _request_json(config, "get", f"/api/v1/admin/accounts/{account_id}", stage="resolve_account", checkpoint=checkpoint, account_id=account_id)
+    remote = _request_json(config, "get", f"{_ACCOUNTS_PATH}/{account_id}", stage="resolve_account", checkpoint=checkpoint, account_id=account_id)
     if not isinstance(remote, dict) or str(remote.get("id")) != str(account_id) or str(remote.get("platform") or "").lower() != "openai" or str(remote.get("type") or "").lower() != "oauth" or _remote_email(remote) != email or not isinstance(remote.get("credentials"), dict):
         raise Sub2ApiSyncError("resolve_account", "sub2api_account_identity_mismatch", "Sub2API 目标账号身份、平台或类型不匹配", sub2api_account_id=account_id, backend_identity=config.backend_identity)
     payload = _credentials_payload(auth_json, config, remote)
@@ -460,6 +518,7 @@ class ReplacementCandidate:
 def find_confirmed_replacement(
     auth_json: dict[str, Any], missing_account_id: int, *,
     checkpoint: Callable[[], None] | None = None, expected_backend: str | None = None,
+    account_inventory: Mapping[int, str] | None = None,
 ) -> ReplacementCandidate | None:
     """只读确认唯一健康的同身份目标；隐藏凭据时要求继续实际同步。"""
     config = _capture_config(expected_backend)
@@ -471,12 +530,16 @@ def find_confirmed_replacement(
         return None
     matches = []
     identity_candidates = 0
-    for candidate in _list_accounts(config, email=email, checkpoint=checkpoint):
-        remote_id = _positive_id(candidate["id"])
+    candidates = (
+        [remote_id for remote_id, address in account_inventory.items() if address == email]
+        if account_inventory is not None else
+        [_positive_id(row["id"]) for row in _list_accounts(config, email=email, checkpoint=checkpoint)]
+    )
+    for remote_id in candidates:
         if remote_id == missing_account_id:
             continue
         remote = _request_json(
-            config, "get", f"/api/v1/admin/accounts/{remote_id}",
+            config, "get", f"{_ACCOUNTS_PATH}/{remote_id}",
             stage="resolve_account", checkpoint=checkpoint, account_id=remote_id,
         )
         credentials = remote.get("credentials") if isinstance(remote, dict) else None

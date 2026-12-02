@@ -8,7 +8,7 @@ import logging
 import re
 import time
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from contextvars import ContextVar
 from typing import Any
 
@@ -20,11 +20,13 @@ from core.codex import operation_service, token_refresh_service
 from core.integrations.sub2api import client, jobs
 from core.runtime import scheduler_state
 from core.runtime.periodic import PeriodicThread
+from core.storage import records
 from core.storage import sub2api as repair_store
 from core.storage.operations import runtime as operation_runtime_store
 from core.operations import task_gateway
 from core.integrations.sub2api import monitor_collections
 from core.storage import sub2api_monitor as collection_store
+from core.storage.sub2api_passive import reconcile_inactive_target
 
 logger = logging.getLogger(__name__)
 _TASK = "sub2api_monitor"
@@ -150,6 +152,85 @@ def _reason(summary: dict, code: str) -> None:
     summary["reasons"][code] = summary["reasons"].get(code, 0) + 1
 
 
+def _reconcile_deleted_targets(backend: str, summary: dict) -> None:
+    """在修复准入前按原后端核验旧目标，列表缺席只触发一次定向查询。"""
+    try:
+        associations = repair_store.list_association_targets(backend)
+    except Exception:
+        _reason(summary, "local_association_state_unavailable")
+        summary.update(error_code="sub2api_association_read_failed", stage="read_associations")
+        return
+    if not associations:
+        return
+    try:
+        inventory = client.list_configured_account_inventory(expected_backend=backend)
+    except client.Sub2ApiSyncError as exc:
+        _reason(summary, "remote_account_inventory_failed")
+        _reason(summary, exc.code)
+        summary.update(error_code=exc.code, stage=exc.stage)
+        return
+
+    missing = defaultdict(set)
+    for association in associations:
+        remote_id = association["remote_account_id"]
+        if remote_id not in inventory:
+            missing[remote_id].add(association["credential_id"])
+    if not missing:
+        return
+
+    credential_ids = set().union(*missing.values())
+    try:
+        credentials = {
+            row["id"]: row["content"] for row in records.list_rows(
+                records.CODEX_CREDENTIALS, where="id=ANY(%s)", params=(sorted(credential_ids),),
+            ) if isinstance(row.get("content"), dict)
+        }
+    except Exception:
+        _reason(summary, "local_association_state_unavailable")
+        summary.update(error_code="sub2api_association_read_failed", stage="read_associations")
+        return
+    generations = {key: jobs.credential_generation(content) for key, content in credentials.items()}
+    by_email = defaultdict(dict)
+    for remote_id, email in inventory.items():
+        if email:
+            by_email[email][remote_id] = email
+    for remote_id, target_credentials in missing.items():
+        try:
+            if client.configured_account_exists(remote_id, expected_backend=backend):
+                continue
+        except client.Sub2ApiSyncError as exc:
+            _reason(summary, exc.code)
+            continue
+        for credential_id in sorted(target_credentials & credentials.keys()):
+            content = credentials[credential_id]
+            email = str(content.get("email") or "").strip().casefold()
+            candidates = by_email.get(email)
+            try:
+                replacement = (
+                    client.find_confirmed_replacement(
+                        content, remote_id, expected_backend=backend, account_inventory=candidates,
+                    ) if candidates else None
+                )
+            except client.Sub2ApiSyncError as exc:
+                _reason(summary, exc.code)
+                continue
+            try:
+                if replacement is not None:
+                    if reconcile_inactive_target(
+                        credential_id, backend, remote_id, replacement.account_id,
+                        generation=generations[credential_id],
+                        credentials_confirmed=replacement.credentials_confirmed,
+                    ):
+                        _reason(summary, "sub2api_target_replaced")
+                    continue
+                if repair_store.disconnect_target(
+                    credential_id, backend, remote_id, generation=generations[credential_id],
+                ):
+                    _reason(summary, "sub2api_remote_deleted")
+            except Exception:
+                _reason(summary, "local_association_update_failed")
+
+
 def _cool(backend: str, account_id: int, state: dict, code: str, *, stage="cooldown") -> dict:
     return _save(backend, account_id, state, stage=stage, last_code=code,
                  manual_requested=False, next_attempt_at=_now() + _cooldown())
@@ -168,12 +249,14 @@ def _queue_sync(backend: str, account_id: int, state: dict, filename: str, gener
     if scan is not None:
         result = scan.queue_sync(account_id, state, filename, generation)
         items = result.get("items") or []
-    elif {row.get("remote_account_id") for row in items} == set(targets):
-        # 已经排队的目标由补传生产者继续投递；查询状态不能重新启用失败重试。
-        result = {"accepted": True, "items": items}
     else:
-        result = jobs.queue_sync(filename, remote_account_ids=targets, trigger=_TASK, expected_backend=backend)
-        items = result.get("items") or []
+        # 已经排队的目标由补传生产者继续投递；查询状态不能重新启用失败重试。
+        queue_targets = monitor_collections.sync_targets_to_queue(targets, items)
+        result = {"accepted": True}
+        if queue_targets:
+            result = jobs.queue_sync(filename, remote_account_ids=queue_targets, trigger=_TASK, expected_backend=backend)
+            items = [row for row in items if row["remote_account_id"] not in queue_targets]
+            items.extend(result.get("items") or [])
     complete = bool(items) and all(str(item.get("status") or "").lower() in _SUCCESS for item in items)
     if complete:
         _save(backend, account_id, state, stage="idle", last_sync_generation=generation,
@@ -232,9 +315,11 @@ def _process(backend: str, account: dict, rows: list[dict], remote: list[dict], 
     scan = _SCAN.get()
     state = (scan.states.get(account_id) if scan is not None else repair_store.get_repair(backend, account_id)) or {}
     stage = str(state.get("stage") or "")
-    superseded = state.get("superseded_targets") or {}
+    excluded = set(state.get("superseded_targets") or {}) | {
+        str(target) for target in state.get("disconnected_targets") or []
+    }
     # 网络扫描早于账号锁；只读对账期间取得的旧快照不能重新触发授权。
-    remote = [row for row in remote if str(row.get("id")) not in superseded]
+    remote = [row for row in remote if str(row.get("id")) not in excluded]
     scoped_scan = bool(summary.get("group_ids"))
     if stage not in _CONTINUATION_STAGES and not remote:
         return
@@ -247,6 +332,7 @@ def _process(backend: str, account: dict, rows: list[dict], remote: list[dict], 
         # 同邮箱新增远端账号也需要同步；已成功的旧目标由补传队列幂等保留。
         changes["last_sync_generation"] = ""
     state = _save(backend, account_id, state, **changes)
+    targets = state.get("remote_account_ids") or []
     def skip(code):
         if stage in _CONTINUATION_STAGES and code in {
             "remote_account_id_missing", "account_deactivated", "codex_credential_archived", "local_credential_missing",
@@ -367,7 +453,10 @@ def _handle_scan(context):
         report(stage="sub2api_scan", state="running", message="正在扫描 Sub2API 异常账号与修复状态")
     result = _run_once(force=bool(data.get("force")), continuation_only=bool(data.get("continuation_only")))
     reasons = result.get("reasons") or {}
-    if any(reasons.get(code) for code in ("backend_not_configured", "local_state_unavailable", "remote_scan_failed")):
+    if any(reasons.get(code) for code in (
+        "backend_not_configured", "local_state_unavailable", "remote_scan_failed",
+        "local_association_state_unavailable", "remote_account_inventory_failed",
+    )):
         if callable(report):
             report(stage="sub2api_scan", state="failed", message="Sub2API 异常扫描未完成")
         return task_gateway.OperationResult.failed("Sub2API 异常扫描未完成", result)
@@ -391,7 +480,7 @@ def run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
 
 
 def _run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
-    """先补传，再归并远端异常并推进持久阶段；返回不含身份或凭据的计数。"""
+    """先核验旧关联和补传，再处理远端异常；返回不含身份或凭据的计数。"""
     enabled = _enabled()
     continuation_only = bool(continuation_only or (not enabled and not force))
     summary = {"enabled": enabled, "continuation_only": continuation_only, "group_ids": [], "remote_errors": 0, "accounts": 0, "processed": 0,
@@ -408,6 +497,8 @@ def _run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
             return summary
         collection_store.initialize()
         jobs.register_handler()
+        if not continuation_only:
+            _reconcile_deleted_targets(backend, summary)
         try:
             collection_store.enqueue_due_many(backend, include_retries=jobs._enabled())
             task_gateway.notify_dispatch()

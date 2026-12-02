@@ -4,10 +4,11 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from core.integrations.sub2api import client as sub2api_client
+from core.integrations.sub2api import automatic_sync, client as sub2api_client
 from core.integrations.sub2api.client import Sub2ApiSyncError
 from core.operations.runtime import OperationCancelled
 from core.operations.task_gateway import OperationLeaseLost
@@ -41,9 +42,16 @@ def sync_confirmed_credential(
         from core.integrations.sub2api import jobs
 
         credential_id = jobs.sync_credential_id(filename, credential)
+        backend_identity = sub2api_client.configured_backend_identity()
+        upload_checkpoint = partial(
+            automatic_sync.checkpoint, filename, credential_id, backend_identity, before_request=checkpoint,
+        )
+        upload_checkpoint()
         stage = "upload"
-        synced = sub2api_client.upload_and_enable_configured_codex_oauth_credential(credential, checkpoint=checkpoint)
-        backend_identity = synced.get("backend_identity") or ""
+        synced = sub2api_client.upload_and_enable_configured_codex_oauth_credential(
+            credential, checkpoint=upload_checkpoint, expected_backend=backend_identity,
+        )
+        backend_identity = synced.get("backend_identity") or backend_identity
         uploaded = bool(synced.get("uploaded"))
         enabled = bool(synced.get("enabled"))
         account_id = synced.get("sub2api_account_id")
@@ -65,6 +73,8 @@ def sync_confirmed_credential(
             "backend_identity": synced.get("backend_identity") or backend_identity,
             "local_confirmation": confirmed,
         }
+    except automatic_sync.AutomaticSyncRedirected as exc:
+        return exc.result()
     except (OperationCancelled, OperationLeaseLost) as exc:
         uploaded = bool(getattr(exc, "sub2api_uploaded", uploaded))
         account_id = getattr(exc, "sub2api_account_id", account_id)
@@ -82,7 +92,7 @@ def sync_confirmed_credential(
     except Sub2ApiSyncError as exc:
         uploaded = bool(exc.uploaded)
         account_id = exc.sub2api_account_id
-        backend_identity = getattr(exc, "backend_identity", "") or backend_identity
+        backend_identity = backend_identity or getattr(exc, "backend_identity", "")
         summary = {
             "status": "failed", "stage": exc.stage, "error_code": exc.code,
             "error": str(exc), "uploaded": uploaded, "enabled": enabled,

@@ -6,6 +6,7 @@ Web、注册恢复、批量操作和 CLI 都只创建 operation task/run；执�
 """
 from __future__ import annotations
 
+import json
 import logging
 import sys
 import threading
@@ -1367,20 +1368,21 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
                     logger.error("Codex OAuth 废号状态写回失败：account_id=%s run_id=%s", account_id, run_id)
             sub2api_targets = (current.get("data") or {}).get("sub2api_targets") or {}
             if final_status == "success" and sub2api_targets:
-                from core.integrations.sub2api import jobs as sub2api_jobs
+                from core.integrations.sub2api import automatic_sync, client as sub2api_client, jobs as sub2api_jobs
+                from core.storage import codex as codex_store
 
                 try:
                     token.checkpoint()
-                    queued_sync = sub2api_jobs.queue_sync(
-                        Path(str(result.get("file_path") or "")).name,
+                    filename = Path(str(result.get("file_path") or "")).name
+                    text, filename = codex_store.read_codex_credential(filename)
+                    credential_id = sub2api_jobs.sync_credential_id(filename, json.loads(text))
+                    backend = sub2api_targets.get("backend_identity") or sub2api_client.configured_backend_identity()
+                    synced = automatic_sync.queue_associated_targets(
+                        filename, credential_id, backend,
                         remote_account_ids=sub2api_targets.get("remote_account_ids") or [],
                         trigger="sub2api_monitor",
-                        expected_backend=sub2api_targets.get("backend_identity"),
                     )
-                    if not queued_sync.get("accepted"):
-                        raise RuntimeError("sub2api_sync_queue_rejected")
-                    synced = {"status": "pending", "pending": True, "queued": bool(queued_sync.get("run_id"))}
-                    message = "Codex 授权成功，原 sub2api 账号已进入凭据同步队列"
+                    message = f"Codex 授权成功，{synced['message']}"
                 except OperationCancelled:
                     synced = {"status": "cancelled", "error_code": "sub2api_sync_cancelled"}
                     message = "Codex 授权成功，已按取消请求停止后续 sub2api 同步"
@@ -1402,19 +1404,23 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
                     _assert_sync_lease()
                     token.checkpoint()
 
-                report(stage="sub2api_sync", message="开始上传 sub2api、重置错误并开启调度", state="running")
+                report(stage="sub2api_sync", message="开始检查 Sub2API 自动同步目标", state="running")
                 synced = sync_confirmed_credential(
                     result, email=email, checkpoint=_sync_checkpoint, assert_lease=_assert_sync_lease,
                 )
-                sync_ok = synced["status"] == "success"
-                sync_message = (
-                    "Codex 授权成功，已上传 sub2api 并启用调度" if sync_ok
-                    else f"Codex 授权成功；sub2api 自动同步未完成：{synced['error']}"
-                )
+                sync_status = synced["status"]
+                if sync_status == "success":
+                    sync_message = "Codex 授权成功，已上传 sub2api 并启用调度"
+                    sync_state = "success"
+                elif sync_status in {"skipped", "pending"}:
+                    sync_message = f"Codex 授权成功，{synced['message']}"
+                    sync_state = sync_status
+                else:
+                    sync_message = f"Codex 授权成功；sub2api 自动同步未完成：{synced['error']}"
+                    sync_state = "failed"
                 report(
                     stage="sub2api_sync", message=sync_message,
-                    state="success" if sync_ok else "failed",
-                    level="INFO" if sync_ok else "WARNING", detail=synced,
+                    state=sync_state, level="WARNING" if sync_state == "failed" else "INFO", detail=synced,
                 )
                 result.update({"sub2api_sync": synced, "message": sync_message})
                 run_summary.update({"sub2api_sync": synced, "message": sync_message})

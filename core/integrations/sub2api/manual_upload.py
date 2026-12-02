@@ -13,7 +13,7 @@ from core.codex import token_refresh_service
 from core.integrations.sub2api import client
 from core.operations import concurrency, task_gateway
 from core.operations.runtime import OperationCancelled
-from core.storage import records
+from core.storage import records, sub2api as sub2api_store
 from core.storage import codex as credential_store
 from core.storage.operations import store as operation
 from core.storage.sub2api import credential_generation
@@ -151,13 +151,21 @@ def _commit_upload(context, data: dict, result: dict) -> str:
                    "sub2_uploaded_count": int(reference.get("sub2_uploaded_count") or 0) + 1,
                    "exported_at": now, "sub2_uploaded_at": now, "sub2_sync_error": None, "updated_at": now}
         remote_id = result.get("sub2api_account_id")
-        if type(remote_id) is int and remote_id > 0:
+        has_remote_id = type(remote_id) is int and remote_id > 0
+        if has_remote_id:
             changes.update(sub2api_account_id=remote_id, sub2api_backend_identity=data["backend_identity"])
         if not records.patch_row(records.CODEX_CREDENTIALS, int(reference["id"]), changes, conn=conn):
             raise ManualUploadError("sub2api_manual_local_writeback_failed", "原凭证上传状态未写回", stage="local_writeback")
         confirmed = _bound_reference(data, expected_email=context.email, conn=conn)
         if any(confirmed.get(key) != value for key, value in changes.items()):
             raise ManualUploadError("sub2api_manual_local_writeback_failed", "原凭证上传状态读回未确认", stage="local_writeback")
+        if has_remote_id and not sub2api_store.restore_manual_association(
+            conn, credential_id=int(reference["id"]), backend=data["backend_identity"],
+            generation=data["credential_generation"], remote_account_id=remote_id,
+        ):
+            raise ManualUploadError(
+                "sub2api_manual_local_writeback_failed", "Sub2API 远端关联未登记", stage="local_writeback",
+            )
         return str(confirmed["filename"])
 
 
@@ -175,6 +183,7 @@ def _handle(context):
             auth, filename = reference["content"], str(reference["filename"])
             if client.configured_backend_identity() != data.get("backend_identity"):
                 raise ManualUploadError("sub2api_backend_changed", "Sub2API 后端已变化，原上传目标保留；请恢复原后端或重新提交", stage="configuration")
+            sub2api_store.init()
             context.report(stage="preflight", state="success", message="Sub2API 手动上传预检通过")
             stage = "upload"
             context.report(stage="sub2api_sync", state="running", message="开始手动上传 Codex OAuth 凭证", detail={"mode": "manual_upload"})
