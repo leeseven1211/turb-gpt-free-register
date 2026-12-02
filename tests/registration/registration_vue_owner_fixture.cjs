@@ -61,7 +61,7 @@ function ownerFixture(t, options = {}) {
   window.setTimeout = (callback, milliseconds) => { const id = ++handle; timeouts.set(id, {callback, milliseconds}); return id; };
   window.clearTimeout = id => timeouts.delete(id);
   const api = {
-    metadata: async () => ({sources: [], registration_drivers: []}),
+    metadata: async () => ({sources: [], registration_drivers: [], capabilities: {features: {register: {enabled: true}}}}),
     summary: async () => ({accounts: 2, email_supply: {total: 3, available: 0}}),
     jobs(params, signal) { const pending = deferred(); calls.push({params: {...params}, signal, ...pending}); return pending.promise; },
     create(payload) { const pending = deferred(); writes.push({kind: 'create', payload, ...pending}); return pending.promise; },
@@ -80,6 +80,9 @@ function ownerFixture(t, options = {}) {
     return () => h('div');
   }});
   app.mount(container);
+  if (!options.skipInitialMeta) {
+    owner.state.meta = {sources: [], registration_drivers: [], capabilities: {features: {register: {enabled: true}}}};
+  }
   t.after(() => {
     app.unmount();
     container.remove();

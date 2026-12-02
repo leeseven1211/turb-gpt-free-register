@@ -78,7 +78,11 @@ export interface paths {
         get: operations["getTeam"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 删除本地 Team 工作区绑定
+         * @description 删除本地工作区绑定及其成员、邀请、加入请求、会话和账号归属。保留账号、远端工作区及任务中心历史。存在未完成任务时返回 409 team_active_tasks。版本冲突返回 409 revision_conflict，details.revision 为当前版本。
+         */
+        delete: operations["deleteTeam"];
         options?: never;
         head?: never;
         /**
@@ -896,6 +900,10 @@ export interface components {
         } | {
             manager_account_id: components["schemas"]["LocalId"];
         });
+        TeamDeleteRequest: {
+            expected_revision: components["schemas"]["Revision"];
+            idempotency_key?: components["schemas"]["IdempotencyKey"];
+        };
         /** @description 按 team_id 去重；重复输入合法，保留 requested/unique/duplicate 统计。 */
         SyncBulkRequest: {
             team_ids: components["schemas"]["LocalId"][];
@@ -1158,7 +1166,7 @@ export interface components {
             maximum?: number;
         };
         /** @enum {string} */
-        HttpErrorCode: "invalid_json" | "authentication_required" | "access_denied" | "team_not_found" | "account_not_found" | "probe_not_found" | "invitation_not_found" | "join_request_not_found" | "selection_not_found" | "idempotency_conflict" | "revision_conflict" | "probe_not_ready" | "probe_expired" | "probe_revision_conflict" | "probe_identity_mismatch" | "manager_permission_unconfirmed" | "team_already_bound" | "already_in_another_team" | "selection_not_ready" | "selection_revision_mismatch" | "selection_operation_mismatch" | "selection_team_mismatch" | "selection_consumed" | "team_limit_required" | "selection_expired" | "parameter_invalid" | "field_not_supported" | "idempotency_key_required" | "idempotency_key_invalid" | "idempotency_key_mismatch" | "team_store_unavailable" | "account_managed";
+        HttpErrorCode: "invalid_json" | "authentication_required" | "access_denied" | "team_not_found" | "account_not_found" | "probe_not_found" | "invitation_not_found" | "join_request_not_found" | "selection_not_found" | "idempotency_conflict" | "revision_conflict" | "team_active_tasks" | "probe_not_ready" | "probe_expired" | "probe_revision_conflict" | "probe_identity_mismatch" | "manager_permission_unconfirmed" | "team_already_bound" | "already_in_another_team" | "selection_not_ready" | "selection_revision_mismatch" | "selection_operation_mismatch" | "selection_team_mismatch" | "selection_consumed" | "team_limit_required" | "selection_expired" | "parameter_invalid" | "field_not_supported" | "idempotency_key_required" | "idempotency_key_invalid" | "idempotency_key_mismatch" | "team_store_unavailable" | "account_managed";
         ApiError: {
             code: components["schemas"]["HttpErrorCode"];
             /** @description 公开中文原因。 */
@@ -1236,7 +1244,7 @@ export interface components {
         };
         Http409Error: {
             /** @enum {string} */
-            code: "idempotency_conflict" | "revision_conflict" | "probe_not_ready" | "probe_expired" | "probe_revision_conflict" | "probe_identity_mismatch" | "manager_permission_unconfirmed" | "team_already_bound" | "already_in_another_team" | "selection_not_ready" | "selection_revision_mismatch" | "selection_operation_mismatch" | "selection_team_mismatch" | "selection_consumed" | "team_limit_required" | "account_managed";
+            code: "idempotency_conflict" | "revision_conflict" | "team_active_tasks" | "probe_not_ready" | "probe_expired" | "probe_revision_conflict" | "probe_identity_mismatch" | "manager_permission_unconfirmed" | "team_already_bound" | "already_in_another_team" | "selection_not_ready" | "selection_revision_mismatch" | "selection_operation_mismatch" | "selection_team_mismatch" | "selection_consumed" | "team_limit_required" | "account_managed";
             /** @description 公开中文原因。 */
             message: string;
             field: string | null;
@@ -1336,6 +1344,18 @@ export interface components {
             /** @description 本次 HTTP 追踪编号，不是幂等键。 */
             request_id: string;
             data: components["schemas"]["TeamUpdated"];
+        };
+        TeamDeleted: {
+            team_id: components["schemas"]["LocalId"];
+            /** @constant */
+            deleted: true;
+        };
+        TeamDeletedResponse: {
+            /** @constant */
+            ok: true;
+            /** @description 本次 HTTP 追踪编号，不是幂等键。 */
+            request_id: string;
+            data: components["schemas"]["TeamDeleted"];
         };
         ActionReceiptResponse: {
             /** @constant */
@@ -1474,7 +1494,7 @@ export interface components {
                 "application/json": components["schemas"]["Http404Response"];
             };
         };
-        /** @description idempotency_conflict；revision_conflict；probe_not_ready；probe_expired；probe_revision_conflict；probe_identity_mismatch；manager_permission_unconfirmed；team_already_bound；already_in_another_team；selection_not_ready；selection_revision_mismatch；selection_operation_mismatch；selection_team_mismatch；selection_consumed；team_limit_required */
+        /** @description idempotency_conflict；revision_conflict；team_active_tasks；probe_not_ready；probe_expired；probe_revision_conflict；probe_identity_mismatch；manager_permission_unconfirmed；team_already_bound；already_in_another_team；selection_not_ready；selection_revision_mismatch；selection_operation_mismatch；selection_team_mismatch；selection_consumed；team_limit_required */
         Error409: {
             headers: {
                 [name: string]: unknown;
@@ -1690,6 +1710,44 @@ export interface operations {
             401: components["responses"]["Error401"];
             403: components["responses"]["Error403"];
             404: components["responses"]["Error404"];
+            422: components["responses"]["Error422"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    deleteTeam: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 写请求至少从此头或 JSON idempotency_key 提供一份；两处均提供时 trim 后必须完全相同，否则 422。request_id 不能代替本键。 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description 精确本地 ID，正整数十进制字符串。 */
+                team_id: components["parameters"]["team_id"];
+            };
+            cookie?: never;
+        };
+        /** @description 必须为 JSON 对象，只接受本文列出的字段。也可仅通过请求头提供幂等键。 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamDeletedResponse"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
             422: components["responses"]["Error422"];
             503: components["responses"]["Error503"];
         };

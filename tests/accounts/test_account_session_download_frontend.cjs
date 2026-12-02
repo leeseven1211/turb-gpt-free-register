@@ -73,7 +73,7 @@ test('跨页选择全部提交并通过服务端地址下载 ZIP，提示成功�
   assert.match(calls.toasts.join(''), /跳过\s*1/);
   assert.match(calls.toasts.join(''), /manifest\.json/);
   assert.equal(button.disabled, false);
-  assert.equal(button.textContent, '下载 Session');
+  assert.equal(button.textContent, '下载会话');
 });
 
 test('全部账号缺失、无效或读取失败时仍下载结果 ZIP，并说明后续处理', async () => {
@@ -99,7 +99,7 @@ test('全部账号缺失、无效或读取失败时仍下载结果 ZIP，并说�
   assert.match(message, /缺失.*无效.*刷新 AT/);
   assert.match(message, /读取失败.*重试/);
   assert.equal(button.disabled, false);
-  assert.equal(button.textContent, '下载 Session');
+  assert.equal(button.textContent, '下载会话');
 });
 
 test('无选择时保持禁用且直接调用也不会请求或下载', async () => {
@@ -131,7 +131,7 @@ test('打包中禁用并拒绝重复请求，选择变化不会提前恢复按�
   await pending;
   assert.deepEqual(JSON.parse(calls.requests[0].options.body).account_ids, [7, 8]);
   assert.equal(button.disabled, false);
-  assert.equal(button.textContent, '下载 Session');
+  assert.equal(button.textContent, '下载会话');
 });
 
 test('打包期间清空选择，完成后仍保持禁用', async () => {
@@ -145,7 +145,7 @@ test('打包期间清空选择，完成后仍保持禁用', async () => {
   finish({ok: true, prepared: true, download_url: '/api/downloads/ready', added_count: 2, skipped_count: 0, skipped: []});
   await pending;
   assert.equal(button.disabled, true);
-  assert.equal(button.textContent, '下载 Session');
+  assert.equal(button.textContent, '下载会话');
 });
 
 test('服务端报错时显示具体原因且恢复按钮，可再次下载', async () => {
@@ -155,7 +155,7 @@ test('服务端报错时显示具体原因且恢复按钮，可再次下载', as
   assert.equal(calls.downloads.length, 0);
   assert.match(calls.toasts.join(''), /下载 Session 失败.*打包服务暂时不可用.*重试/);
   assert.equal(button.disabled, false);
-  assert.equal(button.textContent, '下载 Session');
+  assert.equal(button.textContent, '下载会话');
   await click();
   assert.equal(calls.requests.length, 2);
 });

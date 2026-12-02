@@ -357,6 +357,55 @@ def patch_team(team_id, *, expected_revision, changes, probe_id=None, probe_revi
                     (*parameters, int(team_id)))
 
 
+def delete_team(team_id, *, expected_revision, conn=None):
+    """原子清理工作区与本地管理关联，保留账号、请求回执及原生操作历史。"""
+    from core.storage.operations import common as operation_common
+
+    team_id = int(team_id)
+    with _write_connection(conn) as db:
+        team = _require_team(db, team_id, lock=True)
+        if team["revision"] != int(expected_revision):
+            _error("revision_conflict", "Team 版本已变化，请刷新后再删除。", revision=team["revision"])
+
+        # 出站投递先领取租约后写原生任务。先锁出站行，再读执行状态，覆盖刚完成的投递。
+        outbox = table("team_outbox")
+        predicate = "(aggregate_type='team' AND aggregate_id=%s) OR payload->>'team_id'=%s"
+        outbox_args = (team_id, str(team_id))
+        deliveries = _all(db, f"""
+            SELECT status,payload->>'run_id' AS run_id FROM {outbox}
+            WHERE {predicate} ORDER BY id FOR UPDATE
+        """, outbox_args)
+        # 带原生 Run 的 pending 记录是幂等投递副本，是否活跃以原生 Run 为准。
+        active_outbox = any(row["status"] == "processing" or
+                            (row["status"] == "pending" and not row["run_id"]) for row in deliveries)
+        tasks = operation_common._table("operation_tasks")
+        runs = operation_common._table("operation_runs")
+        states = list(ACTIVE_STATUSES)
+        operations_exist = _one(db, "SELECT to_regclass(%s) IS NOT NULL AS present", (tasks,))["present"]
+        active_operation = operations_exist and _one(db, f"""
+            SELECT 1 FROM {tasks} t
+            WHERE t.team_id=%s AND (
+                t.status=ANY(%s) OR EXISTS (SELECT 1 FROM {runs} r WHERE r.task_id=t.id AND r.status=ANY(%s))
+            ) LIMIT 1
+        """, (team_id, states, states))
+        requests = table("team_join_requests")
+        active_join = _one(db, f"""
+            SELECT 1 FROM {requests} WHERE team_id=%s AND status IN ('preparing','queued','running','waiting')
+            LIMIT 1
+        """, (team_id,))
+        if active_outbox or active_operation or active_join:
+            _error("team_active_tasks", "工作区仍有未完成的 Team 任务，请在任务结束后再删除。")
+
+        with db.cursor() as cur:
+            cur.execute(f"DELETE FROM {outbox} WHERE {predicate}", outbox_args)
+            cur.execute(f"DELETE FROM {table('team_join_request_items')} "
+                        f"WHERE request_id IN (SELECT id FROM {requests} WHERE team_id=%s)", (team_id,))
+            for relation in ("team_execution_receipts", "team_account_ownership", "team_auth_contexts",
+                             "team_members", "team_invitations", "team_join_requests"):
+                cur.execute(f"DELETE FROM {table(relation)} WHERE team_id=%s", (team_id,))
+            cur.execute(f"DELETE FROM {table('team_workspaces')} WHERE id=%s", (team_id,))
+
+
 def update_team_runtime(team_id, *, changes, manager_revision=None, conn=None):
     allowed = {"last_sync_status", "permission_verified_at", "permissions", "role"}
     if set(changes) - allowed:

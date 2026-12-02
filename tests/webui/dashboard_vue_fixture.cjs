@@ -20,7 +20,7 @@ async function mountDashboard(data=dashboard(),capabilities={},preferences){
  await settle();return {wrapper,calls,navigations,configs,ready,toasts,api};
 }
 async function mountRegistration(value={accounts:24,email_supply:supply()}){
- prepare();const calls=[];const api={metadata:async()=>({sources:[],registration_drivers:[]}),summary:async()=>{calls.push('/api/summary');if(value instanceof Error)throw value;return value;},jobs:async()=>({items:[],total:0}),create:async()=>({}),action:async()=>({}),log:async()=>({}),debug:async()=>({}),diagnostics:async()=>({}),compare:async()=>({})};
+ prepare();const calls=[];const api={metadata:async()=>({sources:[],registration_drivers:[],capabilities:{features:{register:{enabled:true}}}}),summary:async()=>{calls.push('/api/summary');if(value instanceof Error)throw value;return value;},jobs:async()=>({items:[],total:0}),create:async()=>({}),action:async()=>({}),log:async()=>({}),debug:async()=>({}),diagnostics:async()=>({}),compare:async()=>({})};
  const wrapper=h.mount(Registration,{props:{deps:{api,visible:false}}});wrapper.vm.setVisible(true);await settle();return {wrapper,calls,api};
 }
 module.exports={h,model,settle,supply,dashboard,mountDashboard,mountRegistration};

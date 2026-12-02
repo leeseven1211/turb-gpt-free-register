@@ -338,8 +338,10 @@ def reconcile_execution_projections(*, recover=False) -> int:
             SELECT i.team_id,i.id,i.execution_status AS old_status,r.status,r.error_code,r.error_message
             FROM {postgres.qualified('team_invitations')} i
             JOIN {_operation_table('operation_runs')} r ON r.id=i.last_run_id
+            JOIN {postgres.qualified('team_workspaces')} w ON w.id=i.team_id
             WHERE i.execution_status IN ('none','queued','running','waiting','cancelling','settling','stopping')
               AND r.status NOT IN ('queued','running','waiting','cancelling','settling','stopping')
+            ORDER BY i.team_id,i.id FOR UPDATE OF w SKIP LOCKED
         """)
         for row in cur.fetchall():
             status = _public_execution_status(row["status"])
@@ -395,13 +397,19 @@ def reconcile_execution_projections(*, recover=False) -> int:
             projection._refresh_batches(cur, batch_ids)
         if recover:
             # generic recovery 已先把失去 worker 的 Run 终态化；新 Run 会重新核对远端。
+            # 已删除的 Team 不恢复。投影更新已持有子表写锁，有 Team 锁竞争时由下轮处理。
             cur.execute(f"""
                 SELECT t.id,t.task_type,t.team_id,t.data,r.id AS run_id,r.data AS run_data
                 FROM {_operation_table('operation_tasks')} t
                 JOIN {_operation_table('operation_runs')} r ON r.id=t.last_run_id
+                LEFT JOIN LATERAL (
+                    SELECT id FROM {postgres.qualified('team_workspaces')}
+                    WHERE id=t.team_id FOR UPDATE SKIP LOCKED
+                ) w ON TRUE
                 WHERE t.source_system=%s AND r.status='interrupted'
                   AND t.task_type IN ('team_probe','team_sync','team_reverify','team_join_request','team_join','team_member_roles','team_member_leave')
                   AND COALESCE(t.data->>'identity_child','false')<>'true'
+                  AND (t.team_id IS NULL OR w.id IS NOT NULL)
                 ORDER BY t.id
             """, (SOURCE_SYSTEM,))
             for task in cur.fetchall():
@@ -1291,8 +1299,9 @@ def retry_task(task, *, request_key=None):
     path = f"/api/operations/{task_id}/retry"
 
     def action(conn):
-        from core.storage import postgres
         from psycopg.rows import dict_row
+        if task_type != "team_probe":
+            service._team_or_error(task.get("team_id") or data["team_id"], conn=conn, for_update=True)
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(f"SELECT * FROM {_operation_table('operation_tasks')} WHERE id=%s FOR UPDATE", (task_id,))
             current = dict(cur.fetchone())

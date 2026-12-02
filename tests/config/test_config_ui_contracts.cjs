@@ -243,8 +243,10 @@ test('config_page_exposes_runtime_status_and_refreshes_after_save', async () => 
   assert.equal(reads, 1);
   assert.doesNotMatch(view.wrapper.text(), /配置值无效，未生效/);
   assert.equal(view.owner.readField('REGISTER_NAME', 'saved'), 'new');
-  assert.match(view.wrapper.get('.config-vue-savebar').text(), /数据库保存版本 9 · Worker 等待应用/);
-  assert.match(view.wrapper.get('.config-vue-savebar').text(), /需重启：BOOT/);
+  assert.equal(view.wrapper.find('.config-vue-savebar').exists(), false);
+  assert.equal(view.notifications.at(-1)?.tone, 'warning');
+  assert.match(view.notifications.at(-1)?.message || '', /数据库保存版本 9 · Worker 等待应用/);
+  assert.match(view.notifications.at(-1)?.message || '', /需重启：BOOT/);
 });
 
 test('extract_link_fields_cover_platforms_and_payment_without_menu_introduction', async () => {
@@ -313,7 +315,7 @@ test('unsaved_config_is_protected_and_reset_only_discards_pending_values', async
   assert.equal(unload(), false);
 });
 
-test('save_bar_is_hidden_until_changes_or_a_save_receipt_exist', async () => {
+test('save_bar_is_hidden_until_changes_exist_and_notifies_save_outcome', async () => {
   const view = createConfigView([field('REGISTER_NAME', '注册主链路', {value: 'saved'})]);
   const shown = () => view.wrapper.find('.config-vue-savebar').exists() && view.wrapper.get('.config-vue-savebar').isVisible();
   assert.equal(shown(), false);
@@ -324,8 +326,8 @@ test('save_bar_is_hidden_until_changes_or_a_save_receipt_exist', async () => {
   await view.control('REGISTER_NAME').setValue('saved-again');
   await view.save();
   assert.equal(view.owner.dirtyCount.value, 0);
-  assert.equal(shown(), true);
-  assert.match(view.wrapper.get('.config-vue-savebar').text(), /数据库保存成功.*Worker 应用状态待确认/);
+  assert.equal(shown(), false);
+  assert.match(view.notifications.at(-1)?.message || '', /数据库保存成功.*Worker 应用状态待确认/);
 });
 
 test('custom_panels_and_subtabs_share_the_field_content_rail', async () => {

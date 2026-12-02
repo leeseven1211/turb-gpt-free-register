@@ -23,6 +23,8 @@ import {
   type TeamCreateResponse,
   type TeamDecimalId,
   type TeamDetailResponse,
+  type TeamDeletePayload,
+  type TeamDeleteResponse,
   type TeamInvitationDTO,
   type TeamInvitationsListResponse,
   type TeamInvitationsQuery,
@@ -168,7 +170,7 @@ async function teamEnvelopeRequest<T>(path: string, options: RequestInit = {}): 
  */
 async function teamMutate<T>(
   intentScope: string,
-  method: 'POST' | 'PATCH',
+  method: 'POST' | 'PATCH' | 'DELETE',
   path: string,
   body?: object,
   signal?: AbortSignal,
@@ -284,6 +286,7 @@ export interface TeamsApi {
   getBindingProbe(probeId: TeamDecimalId, signal?: AbortSignal): Promise<BindingProbeDTO>;
   createTeam(payload: TeamCreatePayload, signal?: AbortSignal): Promise<TeamCreateResponse>;
   updateTeam(teamId: TeamDecimalId, payload: TeamPatchPayload, signal?: AbortSignal): Promise<TeamPatchResponse>;
+  deleteTeam(teamId: TeamDecimalId, payload: TeamDeletePayload, signal?: AbortSignal): Promise<TeamDeleteResponse>;
   syncTeam(teamId: TeamDecimalId, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
   syncTeamsBulk(teamIds: readonly TeamDecimalId[], signal?: AbortSignal): Promise<TeamSyncBulkResponse>;
   reverifyTeam(teamId: TeamDecimalId, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
@@ -360,6 +363,11 @@ export function createTeamsApi(): TeamsApi {
     updateTeam: (teamId, payload, signal) => {
       const id = teamDecimalId(teamId, 'Team ID');
       return teamMutate<TeamPatchResponse>(`patch:${id}:${payload.expected_revision}`, 'PATCH', `/api/teams/${id}`, payload, signal);
+    },
+
+    deleteTeam: (teamId, payload, signal) => {
+      const id = teamDecimalId(teamId, 'Team ID');
+      return teamMutate<TeamDeleteResponse>(`delete:${id}:${payload.expected_revision}`, 'DELETE', `/api/teams/${id}`, payload, signal);
     },
 
     syncTeam: (teamId, signal) => {

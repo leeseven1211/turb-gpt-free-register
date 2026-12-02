@@ -58,6 +58,7 @@ const sampleTeam: TeamDTO = {
 
 function createStubTeamsApi(overrides: Partial<TeamsApi> = {}): TeamsApi {
   const base: TeamsApi = {
+    deleteTeam: vi.fn<TeamsApi['deleteTeam']>(async teamId => ({team_id: teamId, deleted: true})),
     list: vi.fn<TeamsApi['list']>(async () => ({
       items: [sampleTeam], total: 1, page: 1, page_size: 20, revision: 'teams:1',
     })),

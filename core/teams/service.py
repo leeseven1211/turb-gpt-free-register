@@ -249,6 +249,13 @@ def update_team(team_id, payload, key):
     return _write(f"/api/teams/{team_id}", payload, key, 200, action)
 
 
+def delete_team(team_id, payload, key):
+    def action(conn):
+        _repo().delete_team(team_id, expected_revision=payload["expected_revision"], conn=conn)
+        return {"team_id": _id(team_id), "deleted": True}
+    return _write(f"DELETE /api/teams/{team_id}", payload, key, 200, action)
+
+
 def _sync(team_id, kind, conn):
     from core.teams.execution import enqueue_team_action
     _team_or_error(team_id, conn=conn, for_update=True)
@@ -280,7 +287,7 @@ def sync_bulk(payload, key):
         batch = enqueue_sync_batch(conn, unique)
         items = []
         for team_id in unique:
-            if _repo().get_team(team_id, conn=conn) is None:
+            if _repo().get_team(team_id, for_update=True, conn=conn) is None:
                 items.append({"team_id": team_id, "task_id": None, "run_id": None,
                               "acceptance_status": "skipped", "execution_status": "none",
                               "reason_code": "team_not_found"})

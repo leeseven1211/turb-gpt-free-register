@@ -33,7 +33,7 @@ function taskFixture(t,respond){
 
 test('统一任务轮询复用筛选统计，相同revision不重绘，换筛选立即刷新元数据', async t=>{
   const h=taskFixture(t,async(_query,_signal,count)=>taskResult(7,count===1?{facets:{status:[{value:'success',count:1}]}}:{}));
-  h.owner.setVisible(true);await h.settle();const items=h.owner.items.value,facets=h.owner.facets.value;h.owner.toggle(7,true);
+  h.owner.setFacetsVisible(true);h.owner.setVisible(true);await h.settle();const items=h.owner.items.value,facets=h.owner.facets.value;h.owner.toggle(7,true);
   await h.owner.refresh();assert.equal(h.calls.at(-1).query.include_facets,0);assert.equal(h.calls.at(-1).query.include_batches,0);
   assert.equal(h.owner.items.value,items);assert.equal(h.owner.facets.value,facets);assert.equal(h.owner.selected.value.has(7),true);
   h.owner.filters.status='failed';await h.settle();assert.equal(h.calls.at(-1).query.status,'failed');assert.equal(h.calls.at(-1).query.include_facets,1);

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui';
 import type { TeamsApi } from '../../api/teams';
 import ColumnResizer from '../../components/ColumnResizer.vue';
 import FilterPopover from '../../components/FilterPopover.vue';
@@ -33,6 +34,7 @@ import {
   type BadgeTone,
 } from './statusLabels';
 import { useTeamPolling } from './useTeamPolling';
+import TeamDeleteModal from './TeamDeleteModal.vue';
 
 const props = defineProps<{
   api: TeamsApi;
@@ -89,7 +91,10 @@ const total = ref(0);
 const facets = ref<TeamFacets>({});
 const selectedIds = ref<Set<TeamDecimalId>>(new Set());
 const syncingIds = ref<Set<TeamDecimalId>>(new Set());
+const openActionId = ref<TeamDecimalId | null>(null);
+const deleteTarget = ref<TeamDTO | null>(null);
 const listRootRef = ref<HTMLElement | null>(null);
+let deleteOpener: HTMLElement | null = null;
 
 const { widths, total: tableWidth, resize, resizeWithKeyboard } = useColumnWidths({
   defaults: [36, 194, 174, 72, 72, 62, 144, 152, 200],
@@ -205,37 +210,22 @@ function applySyncStatusFilter(value: string): void {
 }
 
 function handlePageChange(nextPage: number): void {
+  closeMenu();
   query.page = nextPage;
   void fetchList();
 }
 
 function handleSizeChange(nextSize: number): void {
+  closeMenu();
   query.page_size = nextSize;
   query.page = 1;
   void fetchList();
 }
 
-function closeInlineMenus(except?: Element | null): void {
-  const root = listRootRef.value;
-  if (!root) return;
-  root.querySelectorAll<HTMLDetailsElement>('details.tm-inline-menu[open]').forEach(el => {
-    if (!except || el !== except) {
-      el.open = false;
-    }
-  });
-}
-
-function handleMenuToggle(event: Event): void {
-  const details = event.currentTarget as HTMLDetailsElement | null;
-  if (details?.open) {
-    closeInlineMenus(details);
-  }
-}
-
-function handleDocumentClick(event: MouseEvent): void {
-  const target = event.target instanceof Element ? event.target : null;
-  const activeMenu = target?.closest('details.tm-inline-menu') ?? null;
-  closeInlineMenus(activeMenu);
+function closeMenu(): void { openActionId.value = null; }
+function handlePageScroll(event: Event): void {
+  if (event.target instanceof Element && event.target.closest('.tm-list-menu__panel')) return;
+  closeMenu();
 }
 
 async function fetchList(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<void> {
@@ -264,6 +254,7 @@ async function fetchList(options: { silent?: boolean; includeFacets?: 0 | 1 } = 
     if (seq !== requestSeq) return;
     items.value = res.items;
     total.value = res.total;
+    if (openActionId.value && !items.value.some(team => team.id === openActionId.value)) closeMenu();
     if (res.facets && Object.keys(res.facets).length > 0) {
       facets.value = res.facets;
     }
@@ -323,22 +314,50 @@ async function handleBulkSync(): Promise<void> {
   }
 }
 
-function handleOpenTasksFromMenu(event: MouseEvent, team: TeamDTO): void {
-  const details = (event.currentTarget as HTMLElement | null)?.closest('details');
-  if (details) details.open = false;
+function handleOpenTasksFromMenu(team: TeamDTO): void {
+  closeMenu();
   props.callbacks.openTasksForTeam(team.id, teamDisplayName(team));
 }
 
-function handleEditFromMenu(event: MouseEvent, team: TeamDTO): void {
-  const details = (event.currentTarget as HTMLElement | null)?.closest('details');
-  if (details) details.open = false;
+function handleEditFromMenu(team: TeamDTO): void {
+  closeMenu();
   emit('open-edit', team);
 }
 
-function handleChangeManagerFromMenu(event: MouseEvent, team: TeamDTO): void {
-  const details = (event.currentTarget as HTMLElement | null)?.closest('details');
-  if (details) details.open = false;
+function handleChangeManagerFromMenu(team: TeamDTO): void {
+  closeMenu();
   emit('open-change-manager', team);
+}
+
+function openDelete(team: TeamDTO): void {
+  deleteOpener = listRootRef.value?.querySelector<HTMLElement>(`[data-team-more="${team.id}"]`) ?? null;
+  closeMenu();
+  deleteTarget.value = { ...team };
+}
+
+function closeDelete(): void {
+  deleteTarget.value = null;
+  void nextTick(() => {
+    if (props.visible) {
+      const target = deleteOpener?.isConnected ? deleteOpener : listRootRef.value?.querySelector<HTMLElement>('.ui-table-scroll');
+      target?.focus();
+    }
+    deleteOpener = null;
+  });
+}
+
+async function handleDeleted(teamId: TeamDecimalId): Promise<void> {
+  const name = deleteTarget.value ? teamDisplayName(deleteTarget.value) : teamId;
+  selectedIds.value = new Set([...selectedIds.value].filter(id => id !== teamId));
+  items.value = items.value.filter(team => team.id !== teamId);
+  total.value = Math.max(0, total.value - 1);
+  props.callbacks.notify(`已删除工作区「${name}」的本地管理记录`);
+  await fetchList();
+  const lastPage = Math.max(1, Math.ceil(total.value / query.page_size));
+  if (query.page > lastPage) {
+    query.page = lastPage;
+    await fetchList();
+  }
 }
 
 useTeamPolling({
@@ -360,7 +379,8 @@ watch(searchDraft, value => {
 });
 
 onMounted(() => {
-  document.addEventListener('click', handleDocumentClick);
+  window.addEventListener('scroll', handlePageScroll, true);
+  window.addEventListener('resize', closeMenu);
   void fetchList();
 });
 
@@ -368,6 +388,8 @@ watch(() => props.visible, active => {
   if (active) {
     void fetchList();
   } else {
+    closeMenu();
+    deleteTarget.value = null;
     activeController?.abort();
     activeController = null;
     requestSeq += 1;
@@ -378,7 +400,8 @@ watch(() => props.visible, active => {
 onBeforeUnmount(() => {
   clearTimeout(searchTimer);
   activeController?.abort();
-  document.removeEventListener('click', handleDocumentClick);
+  window.removeEventListener('scroll', handlePageScroll, true);
+  window.removeEventListener('resize', closeMenu);
 });
 
 defineExpose({
@@ -455,7 +478,7 @@ defineExpose({
         </button>
       </div>
 
-      <div class="ui-table-wrap ui-table-scroll" tabindex="0" aria-label="Team 工作区表格，可横向滚动" :aria-busy="loading">
+      <div class="ui-table-wrap ui-table-scroll" tabindex="0" aria-label="Team 工作区表格，可横向滚动" :aria-busy="loading" @scroll="closeMenu">
         <table class="ui-table ui-table--sticky-end ui-table--cards" :style="{ '--ui-table-width': `${tableWidth}px` }">
           <caption class="ui-sr-only">已绑定的 ChatGPT Team 工作区列表</caption>
           <colgroup>
@@ -747,20 +770,23 @@ defineExpose({
                   >
                     {{ syncingIds.has(team.id) ? '同步中' : '同步' }}
                   </button>
-                  <details class="tm-inline-menu" @toggle="handleMenuToggle">
-                    <summary aria-label="更多操作">···</summary>
-                    <div class="tm-inline-menu__panel">
-                      <button type="button" @click="handleOpenTasksFromMenu($event, team)">
+                  <PopoverRoot :open="visible && openActionId === team.id" :modal="false" @update:open="openActionId = $event ? team.id : null">
+                    <PopoverTrigger as-child><button type="button" class="tm-inline-menu-trigger" :data-team-more="team.id" aria-label="更多操作">···</button></PopoverTrigger>
+                    <PopoverPortal>
+                    <PopoverContent class="tm-inline-menu__panel tm-list-menu__panel" :data-team-menu="team.id" side="bottom" align="end" :side-offset="5" :collision-padding="8" @close-auto-focus="event => { if (deleteTarget) event.preventDefault(); }">
+                      <button type="button" @click="handleOpenTasksFromMenu(team)">
                         查看相关任务
                       </button>
-                      <button type="button" @click="handleEditFromMenu($event, team)">
+                      <button type="button" @click="handleEditFromMenu(team)">
                         设置别名与上限
                       </button>
-                      <button type="button" @click="handleChangeManagerFromMenu($event, team)">
+                      <button type="button" @click="handleChangeManagerFromMenu(team)">
                         更换管理母号
                       </button>
-                    </div>
-                  </details>
+                      <button type="button" class="tm-menu-danger" @click="openDelete(team)">删除工作区</button>
+                    </PopoverContent>
+                    </PopoverPortal>
+                  </PopoverRoot>
                 </div>
               </td>
             </tr>
@@ -809,5 +835,7 @@ defineExpose({
         @update:size="handleSizeChange"
       />
     </section>
+    <TeamDeleteModal :api="api" :team="deleteTarget" :open="Boolean(deleteTarget)" :visible="visible"
+      @close="closeDelete" @deleted="void handleDeleted($event)" @conflict="void fetchList({ silent: true })" />
   </div>
 </template>

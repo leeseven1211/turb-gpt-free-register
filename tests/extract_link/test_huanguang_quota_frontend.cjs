@@ -14,21 +14,23 @@ function createView(request = async () => quota()) {
   return {...view, controls, state: kind => view.actions.states[names[kind]],
     query: kind => kind === 'xxsyun' ? view.actions.queryHuanguangXxsyun() : view.actions.queryHuanguangQuota(kind),
     button: kind => controls[kind].get(`[data-config-field-action="${keys[kind]}"]`),
-    status: kind => controls[kind].get('.config-field-actions [role="status"]'),
+    statusText: kind => view.actions.states[names[kind]].text,
+    lastToast: () => view.notifications.at(-1)?.message || '',
     edit: (kind, value) => view.owner.setField(keys[kind], value),
     clear: kind => view.owner.clearSecret(keys[kind]),
     requestsForQuota: () => view.requests.filter(call => !call.url.includes('/types')),
   };
 }
 
-test('两类 CDK 各自渲染可访问的查询按钮与结果区', async () => {
+test('两类 CDK 各自渲染可访问的查询按钮并通过全站弹窗汇报结果', async () => {
   const view = createView();
   for (const kind of ['extraction', 'payment']) {
     assert.equal(view.button(kind).attributes('type'), 'button');
     assert.equal(view.button(kind).attributes('aria-label'), `查询幻光${kind === 'extraction' ? '提链' : '支付扫码'} CDK 剩余次数`);
-    assert.equal(view.status(kind).attributes('aria-live'), 'polite');
+    assert.equal(view.controls[kind].find('.config-field-actions [role="status"]').exists(), false);
     await view.button(kind).trigger('click'); await flush();
-    assert.match(view.status(kind).text(), /剩余 3 次/);
+    assert.match(view.statusText(kind), /剩余 3 次/);
+    assert.match(view.lastToast(), /剩余 3 次/);
   }
 });
 
@@ -42,8 +44,8 @@ test('保存 CDK 后的新查询不会复用保存前尚未结束的 GET 响应'
   assert.equal(view.button('extraction').element.disabled, true);
   finishOld(quota(99)); await oldQuery; await newQuery; await flush();
   assert.equal(queries, 2);
-  assert.match(view.status('extraction').text(), /剩余 2 次/);
-  assert.doesNotMatch(view.status('extraction').text(), /99/);
+  assert.match(view.statusText('extraction'), /剩余 2 次/);
+  assert.doesNotMatch(view.statusText('extraction'), /99/);
   assert.equal(view.button('extraction').element.disabled, false);
   assert.deepEqual(view.saves, [{[keys.extraction]: 'changed-cdk-test'}]);
 });
@@ -56,7 +58,7 @@ test('CDK 查询只 GET 已保存的对应项目，保留零与未知次数且�
     {url: '/api/extract-link/huanguang/cdk-quota/payment', method: 'GET', body: undefined},
   ]);
   for (const kind of ['extraction', 'payment']) {
-    assert.match(view.status(kind).text(), /剩余 0 次.*占用 未知.*已启用/);
+    assert.match(view.statusText(kind), /剩余 0 次.*占用 未知.*已启用/);
     assert.equal(view.button(kind).element.disabled, false);
   }
   assert.equal(view.owner.dirtyCount.value, 0); assert.equal(view.saves.length, 0);
@@ -70,18 +72,18 @@ test('CDK 免计次、停用与未知状态分别呈现，不把未知次数变�
   ]) {
     const view = createView(() => ({ok: true, quota: scenario.quota}));
     await view.query('payment'); await flush();
-    assert.match(view.status('payment').text(), scenario.want);
-    assert.doesNotMatch(view.status('payment').text(), /剩余 0 次/);
+    assert.match(view.statusText('payment'), scenario.want);
+    assert.doesNotMatch(view.statusText('payment'), /剩余 0 次/);
   }
 });
 
 test('未保存的 CDK 与 API_BASE 阻止查询草稿，另一类 CDK 可独立查询', async () => {
   const view = createView(); view.edit('extraction', 'draft-cdk-test');
   await view.query('extraction'); await flush();
-  assert.match(view.status('extraction').text(), /先保存/); assert.equal(view.requestsForQuota().length, 0);
+  assert.match(view.statusText('extraction'), /先保存/); assert.equal(view.requestsForQuota().length, 0);
   await view.query('payment'); assert.equal(view.requestsForQuota().length, 1);
   view.edit('base', 'https://draft.example.test'); await view.query('payment'); await flush();
-  assert.match(view.status('payment').text(), /先保存/); assert.equal(view.requestsForQuota().length, 1);
+  assert.match(view.statusText('payment'), /先保存/); assert.equal(view.requestsForQuota().length, 1);
 });
 
 test('CDK 查询期间编辑或清除凭据会失效旧结果且恢复按钮', async () => {
@@ -95,7 +97,7 @@ test('CDK 查询期间编辑或清除凭据会失效旧结果且恢复按钮', a
     if (change === 'base') view.edit('base', 'https://next.example.test');
     await flush(); assert.equal(view.button('extraction').element.disabled, false); assert.equal(view.state('extraction').text, '');
     resolve(quota(99)); await request; await flush(); assert.equal(view.state('extraction').text, '');
-    await view.query('extraction'); await flush(); assert.match(view.status('extraction').text(), /先保存/);
+    await view.query('extraction'); await flush(); assert.match(view.statusText('extraction'), /先保存/);
   }
 });
 
@@ -103,7 +105,7 @@ test('清空草稿、撤销与保存也清除次数结果，保存中的旧 XXSY
   let resolve; const view = createView(url => url.endsWith('xxsyun-quota') ? new Promise(done => {resolve = done;}) : quota(8));
   await view.query('payment'); view.edit('payment', 'draft-test'); view.edit('payment', '');
   assert.equal(view.state('payment').text, '');
-  await view.query('payment'); await flush(); assert.match(view.status('payment').text(), /剩余 8 次/);
+  await view.query('payment'); await flush(); assert.match(view.statusText('payment'), /剩余 8 次/);
   view.edit('payment', 'next-test'); view.owner.reset(); assert.equal(view.state('payment').text, '');
   view.edit('xxsyun', 'draft-key-test'); const request = view.query('xxsyun'); await flush();
   assert.equal(view.button('xxsyun').element.disabled, true); await view.owner.saveAll();
@@ -115,7 +117,7 @@ test('API_BASE 编辑作废旧 XXSYUN 请求，保存后仍可查询 Key 草稿'
   let finishOld, count = 0; const view = createView(() => ++count === 1 ? new Promise(resolve => {finishOld = resolve;}) : {ok: true, remainingUses: 2, totalUses: null, reservedUses: 0});
   const oldQuery = view.query('xxsyun'); await flush(); assert.equal(view.button('xxsyun').element.disabled, true);
   view.edit('base', 'https://changed.example.test'); await flush(); assert.equal(view.button('xxsyun').element.disabled, false); assert.equal(view.state('xxsyun').text, '');
-  await view.query('xxsyun'); await flush(); assert.match(view.status('xxsyun').text(), /先保存.*服务地址/); assert.equal(count, 1);
+  await view.query('xxsyun'); await flush(); assert.match(view.statusText('xxsyun'), /先保存.*服务地址/); assert.equal(count, 1);
   finishOld({ok: true, remainingUses: 99, totalUses: 99, reservedUses: 0}); await oldQuery;
   assert.match(view.state('xxsyun').text, /先保存.*服务地址/);
   await view.owner.saveAll(); assert.equal(view.state('xxsyun').text, '');
@@ -123,7 +125,7 @@ test('API_BASE 编辑作废旧 XXSYUN 请求，保存后仍可查询 Key 草稿'
   assert.equal(count, 2); assert.equal(view.saves.length, 1);
   const call = view.requestsForQuota().at(-1); assert.equal(call.url, '/api/extract-link/huanguang/xxsyun-quota');
   assert.deepEqual(JSON.parse(call.options.body), {api_key: 'draft-key-test'});
-  assert.match(view.status('xxsyun').text(), /剩余 2 次/); assert.equal(view.button('xxsyun').element.disabled, false);
+  assert.match(view.statusText('xxsyun'), /剩余 2 次/); assert.equal(view.button('xxsyun').element.disabled, false);
 });
 
 test('单项查询加载与失败独立，按稳定错误码显示安全原因并能再次查询', async () => {
@@ -131,10 +133,10 @@ test('单项查询加载与失败独立，按稳定错误码显示安全原因�
   const extraction = view.query('extraction'), payment = view.query('payment'); await flush();
   assert.equal(view.button('extraction').element.disabled, true); assert.equal(view.button('payment').element.disabled, true);
   resolvers.extraction.fail(Object.assign(new Error('raw-private-response'), {code: 'network_error'})); await extraction; await flush();
-  assert.match(view.status('extraction').text(), /网络/); assert.doesNotMatch(view.status('extraction').text(), /raw-private/);
+  assert.match(view.statusText('extraction'), /网络/); assert.doesNotMatch(view.statusText('extraction'), /raw-private/);
   assert.equal(view.button('extraction').element.disabled, false); assert.equal(view.button('payment').element.disabled, true);
   resolvers.payment.done(quota(4)); await payment;
-  view.dependencies.request = () => quota(2); await view.query('extraction'); await flush(); assert.match(view.status('extraction').text(), /剩余 2 次/);
+  view.dependencies.request = () => quota(2); await view.query('extraction'); await flush(); assert.match(view.statusText('extraction'), /剩余 2 次/);
 });
 
 test('XXSYUN 与 CDK 均按错误码分类，拒绝显示任意异常原文', async () => {
@@ -149,8 +151,8 @@ test('XXSYUN 与 CDK 均按错误码分类，拒绝显示任意异常原文', as
     {kind: 'payment', code: 'unrecognized-private-code', want: /查询失败.*稍后重试/},
   ]) {
     const view = createView(() => {throw Object.assign(new Error('raw-private-key-and-response'), {code: scenario.code});});
-    await view.query(scenario.kind); await flush(); assert.match(view.status(scenario.kind).text(), scenario.want);
-    assert.doesNotMatch(view.status(scenario.kind).text(), /raw-private|unrecognized-private/); assert.equal(view.button(scenario.kind).element.disabled, false);
+    await view.query(scenario.kind); await flush(); assert.match(view.statusText(scenario.kind), scenario.want);
+    assert.doesNotMatch(view.statusText(scenario.kind), /raw-private|unrecognized-private/); assert.equal(view.button(scenario.kind).element.disabled, false);
   }
 });
 
@@ -161,7 +163,7 @@ test('CDK 非法数字和缺失结构归为响应异常，不伪造余额', asyn
     {required: true, remaining: null, reserved: '0', active: true},
     {required: true, remaining: 0, reserved: 0, active: 'true'}]) {
     const view = createView(() => ({ok: true, quota: data})); await view.query('extraction'); await flush();
-    assert.match(view.status('extraction').text(), /响应.*无效|响应.*异常/); assert.doesNotMatch(view.status('extraction').text(), /剩余 0 次/);
+    assert.match(view.statusText('extraction'), /响应.*无效|响应.*异常/); assert.doesNotMatch(view.statusText('extraction'), /剩余 0 次/);
     assert.equal(view.button('extraction').element.disabled, false);
   }
 });
