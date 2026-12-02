@@ -38,18 +38,18 @@ def state(cur) -> dict:
             column = present[name]
             if column["kind"] != expected or column["attnotnull"] != (name not in _NULLABLE[table]):
                 invalid.append(f"{table}.{name}")
-        cur.execute("""SELECT c.contype,c.confdeltype,c.confrelid::regclass::text AS target,
+        foreign = "run_id" if table == "operation_diagnostic_revisions" else "task_id"
+        target_relation = common._table("operation_runs" if foreign == "run_id" else "operation_tasks")
+        cur.execute("""SELECT c.contype,c.confdeltype,c.confrelid = to_regclass(%s) AS target_matches,
             ARRAY(SELECT a.attname::text FROM unnest(c.conkey) WITH ORDINALITY k(id,pos)
                 JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=k.id ORDER BY pos) AS fields
-            FROM pg_constraint c WHERE c.conrelid=to_regclass(%s)""", (relation,))
+            FROM pg_constraint c WHERE c.conrelid=to_regclass(%s)""", (target_relation, relation))
         constraints = cur.fetchall()
         uniques = {tuple(row["fields"]) for row in constraints if row["contype"] in ("p", "u")}
         for keys in _UNIQUE[table] - uniques:
             invalid.append(f"{table}.unique({','.join(keys)})")
-        foreign = "run_id" if table == "operation_diagnostic_revisions" else "task_id"
-        target = common._table("operation_runs" if foreign == "run_id" else "operation_tasks").replace('"', '')
         if not any(row["contype"] == "f" and row["fields"] == [foreign] and row["confdeltype"] == "n"
-                   and row["target"].replace('"', '') == target for row in constraints):
+                   and row["target_matches"] for row in constraints):
             invalid.append(f"{table}.{foreign}.set_null")
     return {"missing": missing, "invalid": invalid}
 

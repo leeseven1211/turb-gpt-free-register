@@ -252,3 +252,11 @@ class DiagnosticRevisionStoreTests(PostgresTestCase):
         finally:
             with common._connect() as conn, conn.cursor() as cur:
                 cur.execute(f"ALTER TABLE {common._table('diagnostic_hidden_accounts')} RENAME TO account_action_tasks")
+
+    def test_state_matches_foreign_targets_when_schema_is_on_search_path(self):
+        from psycopg import sql
+        from core.storage.operations import diagnostic_schema
+
+        with common._connect() as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("SET LOCAL search_path TO {}, public").format(sql.Identifier(self.schema)))
+            self.assertEqual(diagnostic_schema.state(cur), {"missing": [], "invalid": []})
