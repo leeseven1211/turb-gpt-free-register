@@ -2765,7 +2765,11 @@ function Vr(e, t = {}) {
 						unrecognized_remote_error: "远端错误原因未识别",
 						remote_transient_error: "远端网络或限流错误",
 						needs_reconciliation: "上次请求结果待核实",
-						repair_in_progress: "修复进行中"
+						repair_in_progress: "修复进行中",
+						sub2api_remote_deleted: "远端已删除并解除关联",
+						remote_account_inventory_failed: "远端账号清单读取失败",
+						local_association_state_unavailable: "本地关联读取失败",
+						local_association_update_failed: "本地关联更新失败"
 					}, i = Object.entries(X(e.reasons)).filter(([, e]) => $(e)).map(([e, t]) => `${n[e] || "其他原因"} ${t}`).join("，");
 					return r.sub2api.text = `本轮检查 ${e.remote_errors ?? 0} 条异常记录，已调度同步 ${e.sync_queued ?? 0}、刷新 ${e.refresh_queued ?? 0}、重授权 ${e.reauth_queued ?? 0}。${i ? `处理说明：${i}。` : ""}`, "success";
 				}

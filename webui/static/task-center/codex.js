@@ -268,20 +268,20 @@ function ge(e) {
 	};
 }
 function _e(e) {
-	let t = String(e.oauth_status || "unknown"), n = Number(e.sub2api_http_status), r = e.oauth_seconds_left == null ? NaN : Number(e.oauth_seconds_left), i = Number.isFinite(r) ? `${r < 0 ? "已过期" : "剩余"} ${Math.floor(Math.abs(r) / 86400)}天${Math.floor(Math.abs(r) % 86400 / 3600)}小时` : "", a = [
-		n ? `Sub2API HTTP ${n}` : "",
+	let t = String(e.oauth_status || "unknown"), n = String(e.sub2_sync_error || "").startsWith("sub2api_remote_deleted:"), r = Number(e.sub2api_http_status), i = e.oauth_seconds_left == null ? NaN : Number(e.oauth_seconds_left), a = Number.isFinite(i) ? `${i < 0 ? "已过期" : "剩余"} ${Math.floor(Math.abs(i) / 86400)}天${Math.floor(Math.abs(i) % 86400 / 3600)}小时` : "", o = [
+		r ? `Sub2API HTTP ${r}` : "",
 		e.oauth_expires_at ? `过期：${e.oauth_expires_at}` : "",
-		i,
+		a,
 		e.oauth_refreshable ? "存在 refresh_token，可尝试自动刷新" : "缺少 refresh_token",
-		Number(e.sub2_uploaded_count || 0) > 0 ? "已纳入 sub2 自动同步" : "未记录 sub2 自动同步",
+		n ? "远端已删除，关联已解除；手动上传成功后可恢复同步" : Number(e.sub2_uploaded_count || 0) > 0 ? "已纳入 sub2 自动同步" : "未记录 sub2 自动同步",
 		e.oauth_refresh_error ? `最近刷新失败：${e.oauth_refresh_error}` : "",
-		e.sub2_sync_error ? `sub2 同步失败：${e.sub2_sync_error}` : ""
-	].filter(Boolean).join("；"), o = (e, t) => ({
+		!n && e.sub2_sync_error ? `sub2 同步失败：${e.sub2_sync_error}` : ""
+	].filter(Boolean).join("；"), s = (e, t) => ({
 		label: e,
-		title: a,
+		title: o,
 		tone: t
 	});
-	return t === "deactivated" ? o("账号停用", "danger") : n === 401 ? o("401 失效", "danger") : e.oauth_reauth_required ? o("需重授权", "danger") : t === "valid" ? o("有效", "success") : t === "expiring" ? o("即将过期", "warning") : t === "expired" ? o(e.oauth_refreshable ? "已过期" : "已过期·需重授权", "danger") : t === "missing" ? o("缺少令牌", "danger") : o("未知", "neutral");
+	return t === "deactivated" ? s("账号停用", "danger") : r === 401 ? s("401 失效", "danger") : e.oauth_reauth_required ? s("需重授权", "danger") : t === "valid" ? s("有效", "success") : t === "expiring" ? s("即将过期", "warning") : t === "expired" ? s(e.oauth_refreshable ? "已过期" : "已过期·需重授权", "danger") : t === "missing" ? s("缺少令牌", "danger") : s("未知", "neutral");
 }
 function ve(e) {
 	let t = String(e || "").toLowerCase();
