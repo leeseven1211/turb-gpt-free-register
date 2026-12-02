@@ -8,7 +8,7 @@ _NAMES = {
     "cancel_pending_jobs", "update_job_progress", "begin_job_route_attempt", "record_job_otp_evidence", "finish_job_progress", "recover_interrupted_registration_jobs",
     "list_jobs", "get_job", "count_registration_jobs_by_batch_email", "claim_registration_batch_email",
     "get_successful_retry_for_job", "get_successful_retries_for_jobs",
-    "get_accounts_for_jobs", "delete_job", "delete_jobs", "migrate_legacy_files",
+    "get_accounts_for_jobs", "delete_job", "delete_jobs",
 }
 _REGISTRATION_NAMES = {
     "create_attempt", "ensure_attempt_for_job", "get_attempt", "get_attempt_by_job", "list_attempts",

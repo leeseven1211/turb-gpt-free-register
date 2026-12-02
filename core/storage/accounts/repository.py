@@ -163,7 +163,7 @@ def insert_account(
     # schema 的首个查询不会在 _locked_row_by_email 处撞到尚未创建的表。
     record_store.init()
     with record_store.transaction() as conn:
-        from core.storage import db_legacy
+        from core.storage.email.pool_repository import outlook_line
         from core.storage.email.validity import facts_for_address, lock_email_validity
 
         lock_email_validity(conn, shared=True)
@@ -228,7 +228,7 @@ def insert_account(
                 "password": outlook_row.get("password"),
                 "client_id": outlook_row.get("client_id"),
                 "refresh_token": outlook_row.get("refresh_token"),
-                "original_email_line": db_legacy._outlook_line(outlook_row),
+                "original_email_line": outlook_line(outlook_row),
             })
 
         if existing is None:

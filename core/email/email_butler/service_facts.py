@@ -129,7 +129,7 @@ def _publish_import_local(event, row, *, conn):
         changes['status'] = final_status
     store.patch_row(_tables()[event['source']], row['id'], changes, conn=conn)
     if event.get('as_registered'):
-        from core.storage.db_legacy import import_registered_email_accounts
+        from core.storage.email.pool_repository import import_registered_email_accounts
         imported, _ = import_registered_email_accounts(
             [{**row, 'expires_at': row.get('registered_expires_at')}], event['source'],
             _service_fact_confirmed=True, _conn=conn)
@@ -386,7 +386,7 @@ def _finish(event, *, delivered=False, blocked=False, local_only=False, error=No
                     'service_sync_state': 'delivered', 'service_sync_error': None,
                     'service_tags': permanent_tags(row.get('service_tags')), 'service_fact_permanent': True}, conn=conn)
                 if event.get('as_registered'):
-                    from core.storage.db_legacy import import_registered_email_accounts
+                    from core.storage.email.pool_repository import import_registered_email_accounts
                     imported, _ = import_registered_email_accounts(
                         [{**row, 'expires_at': row.get('registered_expires_at')}], event['source'],
                         _service_fact_confirmed=True, _conn=conn)

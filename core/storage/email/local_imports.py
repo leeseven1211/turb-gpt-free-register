@@ -248,7 +248,10 @@ def _registered_material(raw, source):
 def publish_registered_many(source, rows, *, conn):
     """已确认本地永久事实后集合创建兼容账号；保留原池失效证据。"""
     import json
-    from core.storage.db_legacy import _outlook_line, _generic_api_email_line
+    from core.storage.email.pool_repository import (
+        generic_api_email_line as _generic_api_email_line,
+        outlook_line as _outlook_line,
+    )
     from core.storage.email.collections import insert_many, patch_many
     from core.storage.email.validity import lock_email_validity
     from core.email.inventory import TABLES
