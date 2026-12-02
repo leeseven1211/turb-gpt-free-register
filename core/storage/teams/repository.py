@@ -356,12 +356,70 @@ def update_team_runtime(team_id, *, changes, manager_revision=None, conn=None):
             return team
         assignments, values = [], []
         for key, value in changes.items():
-            assignments.append(f"{key}=%s" + ("::jsonb" if key == "permissions" else ""))
+            assignments.append(f"{key}=permissions || %s::jsonb" if key == "permissions" else f"{key}=%s")
             values.append(_json(value) if key == "permissions" else value)
         if not assignments:
             return team
         return _one(db, f"UPDATE {table('team_workspaces')} SET {','.join(assignments)},updated_at=now() WHERE id=%s RETURNING *",
                     (*values, int(team_id)))
+
+
+def update_team_observation(team_id, *, availability=UNSET, last_sync_error=UNSET,
+                            latest_sync_task=UNSET, manager_revision=None, conn=None):
+    """合并同步核验证据，保留权限字段并拒绝旧管理身份的结果。"""
+    with _write_connection(conn) as db:
+        team = _require_team(db, team_id, lock=True)
+        if manager_revision is not None and team["manager_revision"] != int(manager_revision):
+            return team
+        permissions = dict(team["permissions"] or {})
+        if availability is not UNSET:
+            previous_at = (permissions.get("availability") or {}).get("checked_at")
+            observed_at = (availability or {}).get("checked_at")
+            if previous_at and observed_at:
+                old_time = datetime.fromisoformat(str(previous_at).replace("Z", "+00:00"))
+                new_time = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
+                if new_time < old_time:
+                    return team
+            permissions["availability"] = availability
+        if last_sync_error is not UNSET:
+            permissions["last_sync_error"] = last_sync_error
+        if latest_sync_task is not UNSET:
+            permissions["latest_sync_task"] = latest_sync_task
+        return update_team_runtime(
+            team_id, changes={"permissions": permissions},
+            manager_revision=manager_revision, conn=db,
+        )
+
+
+def apply_member_role_receipt(team_id, member_id, *, remote_user_id, role,
+                              manager_account_id, manager_revision, workspace_id,
+                              checked_at, task_id, run_id, conn=None):
+    """只更新已核验成员角色，保持完整同步快照与数量的原有含义。"""
+    if role not in {"owner", "admin", "member"}:
+        _error("parameter_invalid", "目标成员角色无效", status=422)
+    at = (datetime.fromisoformat(checked_at.replace("Z", "+00:00"))
+          if isinstance(checked_at, str) else checked_at)
+    if at is None or at.tzinfo is None:
+        raise ValueError("角色核验时间必须包含时区")
+    with _write_connection(conn) as db:
+        team = _require_team(db, team_id, lock=True)
+        member = get_member(team_id, member_id, conn=db, for_update=True)
+        if member is None:
+            _error("team_role_change_member_missing", "目标成员不存在", status=404)
+        if (team["manager_revision"] != int(manager_revision)
+                or team["manager_account_id"] != int(manager_account_id)):
+            return member
+        if workspace_id != team["workspace_id"]:
+            _error("team_workspace_mismatch", "角色回执工作区不符")
+        if member["remote_user_id"] != remote_user_id:
+            _error("team_role_change_target_changed", "远端成员身份发生变化")
+        if member["last_verified_at"] is not None and at < member["last_verified_at"]:
+            return member
+        return _one(db, f"""
+            UPDATE {table('team_members')} SET role=%s,last_verified_at=%s,
+                last_task_id=%s,last_run_id=%s,execution_status='success',updated_at=now()
+            WHERE team_id=%s AND id=%s RETURNING *
+        """, (role, at, task_id, run_id, int(team_id), int(member_id)))
 
 
 def put_auth_context(team_id, account_id, *, workspace_id, identity_ref, encrypted_context, verified_at=None, conn=None):
@@ -394,7 +452,7 @@ def find_auth_context(account_id, workspace_id, *, conn=None):
 
 # 读取实现与写入共享表结构，但不调用初始化，避免 GET 产生 DDL 或投影写入。
 from core.storage.teams.reads import (  # noqa: E402
-    get_team, list_teams, list_members, list_invitations, get_invitation,
+    get_team, list_teams, get_member, list_members, list_invitations, get_invitation,
     get_account_states, get_account_memberships,
 )
 from core.storage.teams.joins import (  # noqa: E402

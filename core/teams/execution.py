@@ -16,7 +16,7 @@ SOURCE_SYSTEM = "team_management"
 RESOURCE_FAMILY = "openai_interactive"
 TASK_TYPES = (
     "team_probe", "team_sync", "team_reverify", "team_join_request",
-    "team_join", "team_invite", "team_accept", "team_outbox_drain",
+    "team_join", "team_invite", "team_accept", "team_outbox_drain", "team_member_roles",
 )
 _OUTBOX_KINDS = (
     "team_probe", "team_sync", "team_reverify", "team_permission_verify",
@@ -82,7 +82,7 @@ def enqueue_operation(conn, kind: str, payload: Mapping) -> dict:
     team_id = int(data["team_id"]) if data.get("team_id") else None
     team = _team(team_id, conn=conn) if team_id else {}
     account_id = None
-    if name == "team_invite" or (name in {"team_probe", "team_sync", "team_reverify"}
+    if name == "team_invite" or (name in {"team_probe", "team_sync", "team_reverify", "team_member_roles"}
                                 and data.get("identity_child") is True):
         account_id = data.get("manager_account_id") or team.get("manager_account_id")
     elif name == "team_accept":
@@ -110,6 +110,8 @@ def enqueue_operation(conn, kind: str, payload: Mapping) -> dict:
         team_id=team_id, resource_family=RESOURCE_FAMILY, data=data, dispatch=False, conn=conn,
     )
     if not submitted.get("accepted"):
+        if submitted.get("deactivated"):
+            raise TeamError("account_deactivated", "管理账号已停用", retryable=True)
         if submitted.get("busy"):
             raise TeamError("team_account_busy", "账号暂忙，保留 Team 任务等待",
                             status=503, retryable=True)
@@ -392,20 +394,24 @@ def reconcile_execution_projections(*, recover=False) -> int:
         if recover:
             # generic recovery 已先把失去 worker 的 Run 终态化；新 Run 会重新核对远端。
             cur.execute(f"""
-                SELECT t.id,t.task_type,t.team_id,t.data,r.id AS run_id
+                SELECT t.id,t.task_type,t.team_id,t.data,r.id AS run_id,r.data AS run_data
                 FROM {_operation_table('operation_tasks')} t
                 JOIN {_operation_table('operation_runs')} r ON r.id=t.last_run_id
                 WHERE t.source_system=%s AND r.status='interrupted'
-                  AND t.task_type IN ('team_probe','team_sync','team_reverify','team_join_request','team_join')
+                  AND t.task_type IN ('team_probe','team_sync','team_reverify','team_join_request','team_join','team_member_roles')
                   AND COALESCE(t.data->>'identity_child','false')<>'true'
                 ORDER BY t.id
             """, (SOURCE_SYSTEM,))
             for task in cur.fetchall():
                 data = dict(task.get("data") or {})
+                recovery_data = {"identity_run_id": None, "identity_task_id": None, "intent_fence": None,
+                                 "invite_run_id": None, "accept_run_id": None}
+                if task["task_type"] == "team_member_roles":
+                    previous_data = dict(task.get("run_data") or {})
+                    recovery_data["role_round_run_id"] = previous_data.get("role_round_run_id") or task["run_id"]
                 run = _operations().retry_runtime_task(task["id"], trigger="startup_recovery",
                     expected_previous_run_id=task["run_id"],
-                    data={"identity_run_id": None, "identity_task_id": None, "intent_fence": None,
-                          "invite_run_id": None, "accept_run_id": None}, conn=conn)
+                    data=recovery_data, conn=conn)
                 if task["task_type"] == "team_join":
                     _store().update_invitation(task["team_id"], int(data["invitation_id"]), changes={
                         "last_task_id": task["id"], "last_run_id": run["id"], "execution_status": "queued", "active": True,
@@ -570,6 +576,35 @@ def _validate_gateway_fence(context, conn):
             _operations().fence_execution(cur, **context.execution_fence)
 
 
+def _save_sync_observation(context, team, *, status, snapshot=None, error=None, stage=None):
+    """同步结果与工作区可用性分别保存，成员核验不替代旧名单。"""
+    from core.teams.workspace_status import check_workspace_availability
+
+    store = _store()
+    availability = check_workspace_availability(
+        context, team, adapter=remote_adapter(), store=store,
+        snapshot=snapshot, error=error,
+    )
+    data = _data(context)
+    task = {
+        "task_id": str(data.get("coordinator_task_id") or context.task_id),
+        "run_id": str(data.get("coordinator_run_id") or context.run_id),
+        "status": status,
+    }
+    info = _error_info(error, stage) if error is not None else None
+    if info is not None:
+        info = {key: info[key] for key in ("code", "message", "stage", "retryable")}
+        if isinstance(error, TeamError):
+            info["message"] = error.message
+    context.checkpoint()
+    with store.transaction() as conn:
+        _validate_gateway_fence(context, conn)
+        return store.update_team_observation(
+            team["id"], availability=availability, last_sync_error=info,
+            latest_sync_task=task, manager_revision=team["manager_revision"], conn=conn,
+        )
+
+
 def _sync(context):
     if context.account_id is None:
         return _identity_coordinator(context)
@@ -591,6 +626,10 @@ def _sync(context):
                     or int(saved["manager_revision"]) != int(team["manager_revision"])):
                 return gateway.OperationResult.success({"manager_changed": True}, message="旧母号回执已保存，继续核验当前身份")
             complete = saved.get("members_complete") is True and saved.get("invitations_complete") is True
+            _save_sync_observation(
+                context, team, status="success" if complete else "partial_success",
+                snapshot=saved.get("_snapshot_result"),
+            )
             context.report(stage="persist", state="success", message="Team 成员、邀请及订阅证据已保存")
             return gateway.OperationResult("success" if complete else "partial_success",
                                            {"team_id": team["id"], "snapshot_complete": complete},
@@ -604,6 +643,7 @@ def _sync(context):
         except Exception as exc:
             _store().update_team_runtime(team["id"], changes={"last_sync_status": "failed"},
                                          manager_revision=team["manager_revision"])
+            _save_sync_observation(context, team, status="failed", error=exc, stage=stage)
             return _failure(context, exc, stage)
 
 
@@ -700,10 +740,17 @@ def _join_request(context):
 def _identity_coordinator(context):
     """HTTP 固定父任务先持久受理，母号暂忙时等空闲再建认证子任务。"""
     data = _data(context)
+    attempted_team = None
     try:
         context.checkpoint()
         child_run_id = data.get("identity_run_id")
         child = _operations().get_run(int(child_run_id)) if child_run_id else None
+        if child and child["status"] not in _ACTIVE and data.get("team_id"):
+            current = _team(data["team_id"])
+            child_data = child.get("data") or {}
+            if (int(child.get("account_id") or 0) != int(current["manager_account_id"])
+                    or int(child_data.get("manager_revision") or 0) != int(current["manager_revision"])):
+                child = None
         if child and _restart_recoverable(child):
             retried = _retry_child_after_interrupt(child)
             if retried is None:
@@ -721,6 +768,7 @@ def _identity_coordinator(context):
             }
             if data.get("team_id"):
                 current = _team(data["team_id"])
+                attempted_team = current
                 payload.update(manager_account_id=current["manager_account_id"],
                                manager_revision=current["manager_revision"])
                 payload["source_id"] += f":manager:{current['manager_revision']}"
@@ -738,6 +786,22 @@ def _identity_coordinator(context):
             return context.defer(delay_seconds=_WAIT_SECONDS, reason="waiting_child", stage="manager_verify")
         summary = child.get("result_summary") or {}
         status = str(child["status"])
+        if status == "deactivated" and context.task_type == "team_sync":
+            current = _team(data["team_id"])
+            child_data = child.get("data") or {}
+            if (int(child.get("account_id") or 0) != int(current["manager_account_id"])
+                    or int(child_data.get("manager_revision") or 0) != int(current["manager_revision"])):
+                return context.defer(
+                    delay_seconds=0, reason="waiting_child", stage="manager_verify",
+                    data={"identity_task_id": None, "identity_run_id": None},
+                )
+            error = TeamError("account_deactivated", "管理账号已停用", retryable=True)
+            _store().update_team_runtime(
+                current["id"], changes={"last_sync_status": "failed"},
+                manager_revision=current["manager_revision"],
+            )
+            _save_sync_observation(context, current, status="failed", error=error, stage="manager_verify")
+            return _failure(context, error, "manager_verify")
         if status == "attention_required":
             return gateway.OperationResult.request_unknown("Team 子任务回执尚待核验", summary)
         if status not in {"success", "partial_success", "failed", "cancelled", "interrupted", "deactivated"}:
@@ -750,6 +814,21 @@ def _identity_coordinator(context):
     except gateway.SETTLEMENT_CONTROL_ERRORS:
         raise
     except Exception as exc:
+        if context.task_type == "team_sync" and data.get("team_id"):
+            current = _team(data["team_id"])
+            if attempted_team is not None:
+                if (current["manager_account_id"] != attempted_team["manager_account_id"]
+                        or current["manager_revision"] != attempted_team["manager_revision"]):
+                    return context.defer(
+                        delay_seconds=0, reason="waiting_child", stage="manager_verify",
+                        data={"identity_task_id": None, "identity_run_id": None},
+                    )
+                current = attempted_team
+            _store().update_team_runtime(
+                current["id"], changes={"last_sync_status": "failed"},
+                manager_revision=current["manager_revision"],
+            )
+            _save_sync_observation(context, current, status="failed", error=exc, stage="manager_verify")
         return _failure(context, exc, "manager_verify")
 
 
@@ -1184,6 +1263,9 @@ def retry_task(task, *, request_key=None):
     if data.get("invitation_id"):
         return service.retry_task({**task, "data": data}, request_key)
     task_type = str(task.get("task_type") or "")
+    if task_type == "team_member_roles":
+        from core.teams.role_changes import retry_member_roles
+        return retry_member_roles({**task, "data": data}, request_key=request_key)
     if task_type not in {"team_probe", "team_sync", "team_reverify", "team_join_request"}:
         raise TeamError("parameter_invalid", "此 Team 任务不支持手动重跑", status=422)
     task_id = int(task["id"])
@@ -1289,10 +1371,12 @@ def terminate_task(task):
 
 def register_handlers():
     from core.operations.concurrency import register_admission_alias
+    from core.teams.role_changes import execute_member_roles
     handlers = {
         "team_probe": _probe, "team_sync": _sync, "team_reverify": _reverify,
         "team_join_request": _join_request, "team_join": _join,
         "team_invite": _invite, "team_accept": _accept, "team_outbox_drain": _drain,
+        "team_member_roles": execute_member_roles,
     }
     for name, handler in handlers.items():
         register_admission_alias(name, "account_setup_retry")

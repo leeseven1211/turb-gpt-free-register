@@ -14,7 +14,8 @@ const props = defineProps<{ progress: Progress | null; filter: string | null; ac
   taskType?: string | null;
   execution?: Pick<OperationRun, 'error_message' | 'error_info'> | null }>();
 const emit = defineEmits<{ filter: [value: string | null]; child: [taskId: TaskId, runId: TaskId | null] }>();
-const isTeamJoin = computed(() => props.taskType === 'team_join');
+const hasTeamChildList = computed(() => props.taskType === 'team_join'
+  || props.taskType === 'team_member_roles' && props.progress?.outcome?.is_coordinator === true);
 const allSteps = computed(() => props.progress?.main_steps || []);
 const steps = computed(() => phaseSteps(props.progress?.main_steps));
 const stepCols = computed(() => {
@@ -90,7 +91,7 @@ onBeforeUnmount(() => inspector.value?.close());
 
 <template>
   <section v-if="progress" class="tc-progress" aria-label="执行进度">
-    <TeamChildTasks v-if="isTeamJoin" :children="teamChildren" :parent-status="progress.outcome.status" @child="(taskId, runId) => emit('child', taskId, runId)" />
+    <TeamChildTasks v-if="hasTeamChildList" :children="teamChildren" :parent-status="progress.outcome.status" @child="(taskId, runId) => emit('child', taskId, runId)" />
     <template v-else>
       <div class="tc-progress-heading"><strong>{{ currentText }}</strong><small>{{ sourceSubtitle }}</small></div>
       <ul v-if="steps.length" class="tc-progress-track" :data-step-count="steps.length" :style="{ '--tc-step-cols': String(stepCols) }" aria-label="执行阶段，排列不代表固定顺序">
@@ -117,8 +118,8 @@ onBeforeUnmount(() => inspector.value?.close());
         </div>
       </details>
     </template>
-    <TaskFailure :failure="progress.failure" :execution="execution" :status="progress.outcome.status" :suppress-inferred-failure="isTeamJoin && hasAvailableTeamChild" />
-    <div v-if="!isTeamJoin && children.length" class="tc-child-tasks"><strong>独立子任务</strong><button v-for="child in children" :key="child.task_id" type="button" @click="emit('child', child.task_id, child.run_id)">{{ label('task_type', text(child.task_type)) }} #{{ child.task_id }} · {{ progressLabel(child.status) }}</button></div>
+    <TaskFailure :failure="progress.failure" :execution="execution" :status="progress.outcome.status" :suppress-inferred-failure="hasTeamChildList && hasAvailableTeamChild" />
+    <div v-if="!hasTeamChildList && children.length" class="tc-child-tasks"><strong>独立子任务</strong><button v-for="child in children" :key="child.task_id" type="button" @click="emit('child', child.task_id, child.run_id)">{{ label('task_type', text(child.task_type)) }} #{{ child.task_id }} · {{ progressLabel(child.status) }}</button></div>
     <dialog ref="inspector" class="tc-step-dialog" aria-labelledby="tc-step-title" @cancel.prevent="closeInspector" @close="inspectedId = null" @wheel.stop="scrollInspector" @click="event => { if (event.target === inspector) closeInspector(); }">
       <header><h3 id="tc-step-title">{{ inspected ? stepLabel(inspected) : '步骤详情' }}</h3><button type="button" autofocus @click="closeInspector">关闭</button></header>
       <div class="tc-step-dialog-body"><StepEvidence v-if="inspected" :step="inspected" :siblings="allSteps" /></div>

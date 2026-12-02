@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from core.teams.remote import TeamRemoteAdapter, TeamRemoteError
 from core.teams.auth import verify_identity
@@ -36,13 +37,20 @@ class HttpBoundary:
         self.requests.append(("POST", url, kwargs))
         return self.responses.pop(0)
 
+    def patch(self, url, **kwargs):
+        self.requests.append(("PATCH", url, kwargs))
+        response = self.responses.pop(0)
+        if isinstance(response, BaseException):
+            raise response
+        return response
+
 
 class AuthBoundary:
     def __init__(self, session, account_id=7, email="member@example.test", user_id="user-one"):
         self.session, self.account_id, self.email, self.user_id = session, account_id, email, user_id
 
     @contextmanager
-    def open(self, account_id, workspace_id=None):
+    def open(self, account_id, workspace_id=None, *, reuse_only=False):
         yield SimpleNamespace(account_id=account_id, email=self.email, user_id=self.user_id,
             access_token="private-test-token", session=self.session, workspace_id=workspace_id, session_info={"account": {"id": "personal"}},
             context=lambda wid: {"account_id": account_id, "workspace_id": wid,
@@ -58,6 +66,232 @@ def discovery():
             "entitlement": {"has_active_subscription": True}},
         "default": {"account": {"account_id": "personal", "structure": "personal"}},
     }}
+
+
+def member_page(*rows, complete=True):
+    result = {"items": list(rows), "offset": 0, "limit": 100}
+    if complete:
+        result["total"] = len(rows)
+    return result
+
+
+def owner_member():
+    return {"id": "user-one", "account_user_id": "user-one__team-a",
+            "email": "member@example.test", "role": "account-owner"}
+
+
+class TeamWorkspaceStatusTests(unittest.TestCase):
+    def adapter(self, *responses):
+        self.http = HttpBoundary(responses)
+        return TeamRemoteAdapter(auth=AuthBoundary(self.http))
+
+    def test_explicit_deactivation_wins_over_session_access(self):
+        payload = discovery()
+        payload["accounts"]["team-a"]["account"]["is_deactivated"] = True
+        result = self.adapter(Response(payload)).workspace_status(7, "team-a", reuse_only=True)
+        self.assertEqual("deactivated", result["status"])
+        self.assertEqual("team_workspace_deactivated", result["reason_code"])
+        self.assertEqual(7, result["checked_by_account_id"])
+        self.assertEqual(1, len(self.http.requests))
+
+    def test_active_accessible_workspace_is_available(self):
+        payload = discovery()
+        payload["accounts"]["team-a"]["account"]["is_deactivated"] = False
+        result = self.adapter(Response(payload)).workspace_status(7, "team-a")
+        self.assertEqual("available", result["status"])
+        self.assertIsNone(result["reason_code"])
+
+    def test_workspace_missing_from_one_member_is_unknown(self):
+        result = self.adapter(Response(discovery())).workspace_status(7, "other-team")
+        self.assertEqual("unknown", result["status"])
+        self.assertEqual("team_workspace_not_visible", result["reason_code"])
+
+    def test_workspace_without_access_has_no_global_deletion_inference(self):
+        payload = discovery()
+        payload["accounts"]["team-a"]["can_access_with_session"] = False
+        result = self.adapter(Response(payload)).workspace_status(7, "team-a")
+        self.assertEqual("unknown", result["status"])
+        self.assertEqual("team_workspace_access_unconfirmed", result["reason_code"])
+
+    def test_discovery_preserves_explicit_deactivation_evidence(self):
+        payload = discovery()
+        payload["accounts"]["team-a"]["account"]["is_deactivated"] = True
+        result = self.adapter(Response(payload), Response({}, 403)).discover(7)
+        self.assertIs(result["workspaces"][0]["is_deactivated"], True)
+
+    def test_snapshot_retains_explicit_deactivation_without_reading_forbidden_lists(self):
+        payload = discovery()
+        payload["accounts"]["team-a"]["account"]["is_deactivated"] = True
+        adapter = self.adapter(Response(payload), Response({}, 403))
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.snapshot(7, "team-a")
+        self.assertEqual("team_workspace_deactivated", caught.exception.code)
+        self.assertEqual("team-a", caught.exception.details["workspace_id"])
+        self.assertEqual(7, caught.exception.details["checked_by_account_id"])
+        self.assertEqual(1, len(self.http.requests))
+
+
+class TeamRoleRemoteTests(unittest.TestCase):
+    def adapter(self, *responses):
+        self.http = HttpBoundary(responses)
+        return TeamRemoteAdapter(auth=AuthBoundary(self.http))
+
+    def test_role_patch_uses_member_id_and_verifies_after_read_delay(self):
+        before = {"id": "user-two", "account_user_id": "user-two__team-a",
+                  "role": "standard-user"}
+        after = {**before, "role": "account-owner"}
+        adapter = self.adapter(
+            Response(discovery()), Response(member_page(owner_member(), before)),
+            Response({}), Response(member_page(owner_member(), before)),
+            Response(member_page(owner_member(), after)),
+        )
+        with patch("time.sleep"):
+            result = adapter.change_member_role(7, "team-a", "user-two", "owner")
+        self.assertTrue(result["verified"])
+        self.assertEqual("owner", result["role"])
+        writes = [row for row in self.http.requests if row[0] == "PATCH"]
+        self.assertEqual(1, len(writes))
+        self.assertTrue(writes[0][1].endswith("/accounts/team-a/users/user-two"))
+        self.assertEqual({"role": "account-owner"}, writes[0][2]["json"])
+        self.assertEqual("team-a", writes[0][2]["headers"]["chatgpt-account-id"])
+
+    def test_already_confirmed_target_role_resumes_without_patch(self):
+        target = {"id": "user-two", "role": "account-admin"}
+        adapter = self.adapter(Response(discovery()), Response(member_page(owner_member(), target)))
+        result = adapter.change_member_role(7, "team-a", "user-two", "admin")
+        self.assertTrue(result["verified"])
+        self.assertTrue(all(row[0] == "GET" for row in self.http.requests))
+
+    def test_admin_cannot_change_member_roles(self):
+        payload = discovery()
+        payload["accounts"]["team-a"]["account"]["account_user_role"] = "account-admin"
+        adapter = self.adapter(Response(payload))
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.change_member_role(7, "team-a", "user-two", "owner")
+        self.assertEqual("team_role_change_owner_required", caught.exception.code)
+        self.assertEqual(1, len(self.http.requests))
+
+    def test_incomplete_list_cannot_authorize_role_patch(self):
+        adapter = self.adapter(Response(discovery()), Response(member_page(owner_member(), complete=False)))
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.change_member_role(7, "team-a", "user-two", "owner")
+        self.assertEqual("team_role_change_members_incomplete", caught.exception.code)
+        self.assertTrue(all(row[0] == "GET" for row in self.http.requests))
+
+    def test_target_not_found_never_sends_patch(self):
+        adapter = self.adapter(Response(discovery()), Response(member_page(owner_member())))
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.change_member_role(7, "team-a", "user-two", "owner")
+        self.assertEqual("team_role_change_member_missing", caught.exception.code)
+        self.assertTrue(all(row[0] == "GET" for row in self.http.requests))
+
+    def test_manager_demotion_is_rejected_using_remote_identity(self):
+        second_owner = {"id": "user-two", "role": "account-owner"}
+        adapter = self.adapter(Response(discovery()), Response(member_page(owner_member(), second_owner)))
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.change_member_role(7, "team-a", "user-one", "member")
+        self.assertEqual("team_role_change_manager_demotion", caught.exception.code)
+
+    def test_only_owner_cannot_be_demoted(self):
+        target = {"id": "user-two", "role": "account-owner"}
+        manager_row = {**owner_member(), "role": "account-admin"}
+        adapter = self.adapter(Response(discovery()), Response(member_page(manager_row, target)))
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.change_member_role(7, "team-a", "user-two", "member")
+        self.assertEqual("team_role_change_last_owner", caught.exception.code)
+
+    def test_business_owner_creation_limit_has_specific_reason(self):
+        adapter = self.adapter(
+            Response(discovery()),
+            Response(member_page(owner_member(), {"id": "user-two", "role": "standard-user"})),
+            Response({"detail": "Workspace owners for Business plans can only be changed 30 days after creation."}, 400),
+        )
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.change_member_role(7, "team-a", "user-two", "owner")
+        self.assertEqual("team_role_change_too_early", caught.exception.code)
+        self.assertEqual(400, caught.exception.http_status)
+
+    def test_patch_transport_failure_is_unknown_and_retryable(self):
+        adapter = self.adapter(
+            Response(discovery()),
+            Response(member_page(owner_member(), {"id": "user-two", "role": "standard-user"})),
+            ConnectionResetError("测试传输失败"),
+        )
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.change_member_role(7, "team-a", "user-two", "owner")
+        self.assertEqual("team_role_change_unconfirmed", caught.exception.code)
+        self.assertTrue(caught.exception.retryable)
+        self.assertEqual("team_remote_network_failed", caught.exception.details["cause_code"])
+        self.assertEqual(1, sum(row[0] == "PATCH" for row in self.http.requests))
+
+    def test_patch_success_without_confirmed_read_never_claims_completion(self):
+        old_page = member_page(owner_member(), {"id": "user-two", "role": "standard-user"})
+        adapter = self.adapter(Response(discovery()), Response(old_page), Response({}),
+                               Response(old_page), Response(old_page), Response(old_page))
+        with patch("time.sleep"):
+            result = adapter.change_member_role(7, "team-a", "user-two", "owner")
+        self.assertFalse(result["verified"])
+        self.assertEqual(1, sum(row[0] == "PATCH" for row in self.http.requests))
+
+    def test_patch_uses_existing_browser_underlying_transport_when_wrapper_has_no_patch(self):
+        from core.auth.protocol.session import BrowserSession
+
+        target = {"id": "user-two", "role": "standard-user"}
+        adapter = self.adapter(
+            Response(discovery()), Response(member_page(owner_member(), target)),
+            Response({}), Response(member_page(owner_member(), {**target, "role": "account-admin"})),
+        )
+        underlying = self.http.patch
+        self.http.session = SimpleNamespace(patch=underlying)
+        self.http.patch = None
+        self.http._chatgpt_target_route = BrowserSession._chatgpt_target_route
+        self.http._attach_openai_target_headers_for_url = MethodType(
+            BrowserSession._attach_openai_target_headers_for_url, self.http,
+        )
+        result = adapter.change_member_role(7, "team-a", "user-two", "admin")
+        self.assertTrue(result["verified"])
+        sent = next(row for row in self.http.requests if row[0] == "PATCH")[2]
+        self.assertEqual({"role": "account-admin"}, sent["json"])
+        self.assertEqual("/backend-api/accounts/team-a/users/user-two",
+                         sent["headers"]["x-openai-target-path"])
+
+    def test_readback_transport_failure_keeps_sent_change_unconfirmed(self):
+        adapter = self.adapter(
+            Response(discovery()),
+            Response(member_page(owner_member(), {"id": "user-two", "role": "standard-user"})),
+            Response({}), ConnectionResetError("测试回读中断"),
+        )
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.change_member_role(7, "team-a", "user-two", "owner")
+        self.assertEqual("team_role_change_unconfirmed", caught.exception.code)
+        self.assertEqual("team_remote_network_failed", caught.exception.details["cause_code"])
+        self.assertEqual(1, sum(row[0] == "PATCH" for row in self.http.requests))
+
+    def test_role_rate_limit_does_not_use_invitation_reason(self):
+        adapter = self.adapter(
+            Response(discovery()),
+            Response(member_page(owner_member(), {"id": "user-two", "role": "standard-user"})),
+            Response({}, 429),
+        )
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.change_member_role(7, "team-a", "user-two", "owner")
+        self.assertEqual("team_role_change_rate_limited", caught.exception.code)
+
+    def test_other_workspace_deactivation_cannot_classify_target(self):
+        payload = discovery()
+        payload["accounts"]["team-b"] = {"account": {
+            "account_id": "team-b", "structure": "workspace", "is_deactivated": True,
+        }}
+        adapter = self.adapter(Response(payload))
+        result = adapter.workspace_status(7, "team-a")
+        self.assertEqual("available", result["status"])
+
+    def test_invalid_role_never_authenticates_or_writes(self):
+        adapter = self.adapter()
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.change_member_role(7, "team-a", "user-two", "root")
+        self.assertEqual("parameter_invalid", caught.exception.code)
+        self.assertEqual([], self.http.requests)
 
 
 class TeamRemoteAdapterTests(unittest.TestCase):

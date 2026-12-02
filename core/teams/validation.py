@@ -45,6 +45,7 @@ _PAYLOAD_FIELDS = {
     "join": {"account_ids", "expected_emails", "selection_id", "selection_revision"},
     "external_invitation": {"email"},
     "invitation": set(), "invitation_bulk": {"invitation_ids"},
+    "member_roles": {"member_ids", "role"},
 }
 _READ_POSTS = {"resolve", "preview"}
 
@@ -193,6 +194,7 @@ def validate_payload(kind, payload):
         "update": {"expected_revision"}, "sync_bulk": {"team_ids"}, "resolve": {"values"},
         "invitation_bulk": {"invitation_ids"},
         "external_invitation": {"email"},
+        "member_roles": {"member_ids", "role"},
     }.get(kind, set())
     for field in sorted(required):
         if field not in result:
@@ -219,9 +221,12 @@ def validate_payload(kind, payload):
         result["display_name"] = name.strip() or None
     if "planned_member_limit" in result and result["planned_member_limit"] is not None:
         _positive_integer(result["planned_member_limit"], "planned_member_limit")
-    for field, maximum in (("team_ids", 100), ("invitation_ids", 10_000), ("account_ids", 10_000)):
+    for field, maximum in (("team_ids", 100), ("invitation_ids", 10_000), ("account_ids", 10_000),
+                           ("member_ids", 500)):
         if field in result:
             result[field] = _array(result[field], field, maximum, ids=True)
+    if kind == "member_roles" and result["role"] not in ("owner", "admin", "member"):
+        _invalid("role", "目标角色只接受 owner、admin 或 member。")
     if kind == "resolve":
         result["values"] = [value.strip() for value in _array(result["values"], "values", 10_000)]
         for value in result["values"]:

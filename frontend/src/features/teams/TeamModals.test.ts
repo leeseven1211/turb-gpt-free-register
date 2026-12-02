@@ -98,6 +98,7 @@ function createStubTeamsApi(overrides: Partial<TeamsApi> = {}): TeamsApi {
     syncTeamsBulk: vi.fn<TeamsApi['syncTeamsBulk']>(),
     reverifyTeam: vi.fn<TeamsApi['reverifyTeam']>(),
     listMembers: vi.fn<TeamsApi['listMembers']>(),
+    changeMemberRoles: vi.fn<TeamsApi['changeMemberRoles']>(),
     listInvitations: vi.fn<TeamsApi['listInvitations']>(),
     getInvitation: vi.fn<TeamsApi['getInvitation']>(),
     listCandidates: vi.fn<TeamsApi['listCandidates']>(),

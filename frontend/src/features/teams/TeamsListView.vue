@@ -24,6 +24,10 @@ import {
   teamRoleTone,
   teamSyncLabel,
   teamSyncTone,
+  teamAvailabilityLabel,
+  teamAvailabilityTone,
+  teamAvailabilityReason,
+  teamSyncFailureReason,
   workspaceAvatarHue,
   workspaceInitials,
   type BadgeTone,
@@ -614,6 +618,27 @@ defineExpose({
                     <div class="tm-workspace-sub">
                       <span class="tm-mono" :title="team.workspace_id">{{ team.workspace_id }}</span>
                     </div>
+                    <div class="tm-workspace-sub">
+                      <span class="tm-badge" :class="badgeClass(teamAvailabilityTone(team.availability?.status))">
+                        {{ teamAvailabilityLabel(team.availability?.status) }}
+                      </span>
+                    </div>
+                    <div
+                      v-if="team.last_sync_status === 'failed' || teamAvailabilityReason(team)"
+                      class="tm-cell-sub tm-availability-reason"
+                      :class="{ 'is-danger': team.last_sync_status === 'failed' }"
+                    >
+                      {{ team.last_sync_status === 'failed' ? teamSyncFailureReason(team) : teamAvailabilityReason(team) }}
+                    </div>
+                    <button
+                      v-if="team.latest_sync_task?.task_id"
+                      type="button"
+                      class="tm-link-btn tm-tabular"
+                      :aria-label="`查看最近同步任务 #${team.latest_sync_task.task_id}`"
+                      @click="callbacks.openTask(team.latest_sync_task.task_id, team.latest_sync_task.run_id)"
+                    >
+                      同步任务 #{{ team.latest_sync_task.task_id }}
+                    </button>
                   </div>
                 </div>
               </td>
@@ -690,15 +715,8 @@ defineExpose({
                       {{ teamSyncLabel(team.last_sync_status) }}
                     </span>
                   </div>
-                  <div
-                    v-if="team.last_sync_status === 'failed'"
-                    class="tm-cell-sub is-danger"
-                    title="最近同步失败，可查看相关任务"
-                  >
-                    同步失败
-                  </div>
-                  <div v-else class="tm-cell-sub tm-tabular">
-                    {{ team.last_synced_at ? callbacks.formatDateTime(team.last_synced_at) : '待同步' }}
+                  <div class="tm-cell-sub tm-tabular">
+                    {{ team.last_synced_at ? callbacks.formatDateTime(team.last_synced_at) : '暂无成功快照' }}
                   </div>
                 </div>
               </td>

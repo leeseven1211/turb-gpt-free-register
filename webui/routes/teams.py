@@ -38,6 +38,9 @@ _TEAM = {
     **_fields("id workspace_id name display_name role purchased_seats planned_member_limit "
               "confirmed_member_count pending_invite_count processing_count last_synced_at last_sync_status revision"),
     "manager_account": _ACCOUNT,
+    "availability": _fields("status reason_code message checked_at checked_by_account_id"),
+    "last_sync_error": _fields("code message stage retryable"),
+    "latest_sync_task": _fields("task_id run_id status"),
 }
 _ACTION = _fields("accepted reused team_id task_id run_id status")
 _MEMBER = {
@@ -264,6 +267,12 @@ def create_teams_blueprint(_context):
     def list_members(team_id):
         return _page(service.list_members(team_id, _query("members")), _MEMBER,
                      facets=("membership_state", "role", "linked"))
+
+    @bp.post("/api/teams/<team_id>/members/roles")
+    @_endpoint
+    def change_member_roles(team_id):
+        payload, key = _payload("member_roles")
+        return _json(service.change_member_roles(team_id, payload, key), _ACTION, 202)
 
     @bp.get("/api/teams/<team_id>/invitations")
     @_endpoint

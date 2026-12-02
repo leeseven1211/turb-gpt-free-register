@@ -125,6 +125,7 @@ STAGES: dict[str, dict[str, str]] = {
     "account_setup": {"label": "执行账号配置", "group": "account"},
     "account_status": {"label": "确认账号状态", "group": "account"},
     "dispatch": {"label": "提交独立子任务", "group": "system"},
+    "role_change": {"label": "调整成员角色", "group": "team"},
     "password_checkpoint": {"label": "保存密码检查点", "group": "security"},
     "password_reset": {"label": "重置账号密码", "group": "security"},
     "password_reset_otp": {"label": "验证密码重置邮件", "group": "identity"},
@@ -335,6 +336,7 @@ TASK_TEMPLATES: _FLOW = {
     ),
     "team_invite": _flow(_s("manager_verify"), _s("state_check"), _s("invite"), _s("persist")),
     "team_accept": _flow(_s("member_auth"), _s("accept"), _s("member_verify"), _s("persist")),
+    "team_member_roles": _flow(_s("manager_verify"), _s("state_check"), _s("role_change"), _s("persist")),
     "team_outbox_drain": _flow(_s("dispatch")),
     "sentinel_maintenance_check": _flow(_s("preflight"), _s("sentinel_check", depends_on=("preflight",))),
     "sales_sync": _flow(

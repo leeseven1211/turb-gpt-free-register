@@ -89,13 +89,35 @@ def _target_email_ctes():
     """
 
 
-def _team_select():
+def _team_select(conn):
+    from core.storage.operations import common as operation_common
+
+    tasks = operation_common._table("operation_tasks")
+    runs = operation_common._table("operation_runs")
+    present = _rows(conn, "SELECT to_regclass(%s) IS NOT NULL "
+                    "AND to_regclass(%s) IS NOT NULL AS ready", (tasks, runs))[0]["ready"]
+    role_count = role_updated = ""
+    role_join = ""
+    if present:
+        role_count = "+COALESCE(rp.processing_count,0)"
+        role_updated = ",':',rp.processing_updated_at"
+        role_join = (
+            " LEFT JOIN LATERAL ("
+            "SELECT count(*)::integer AS processing_count,"
+            "max(COALESCE(r.heartbeat_at,r.created_at)) AS processing_updated_at "
+            f"FROM {tasks} t JOIN {runs} r ON r.id=t.last_run_id "
+            "WHERE t.team_id=w.id AND t.task_type='team_member_roles' "
+            "AND t.source_system='team_management' AND t.account_id IS NULL "
+            f"AND r.status IN ({_ACTIVE_SQL})"
+            ") rp ON TRUE"
+        )
     return (
         f"SELECT {_columns('w', _TEAM_COLUMNS)},"
         "a.email AS manager_email,a.archived AS manager_archived,"
-        "COALESCE(p.processing_count,0)::integer AS processing_count,"
+        f"(COALESCE(p.processing_count,0){role_count})::integer AS processing_count,"
         "md5(concat(w.id,':',w.updated_at,':',a.updated_at,':',"
-        "COALESCE(p.processing_count,0),':',p.processing_updated_at)) AS _read_revision_key "
+        f"COALESCE(p.processing_count,0){role_count},':',p.processing_updated_at"
+        f"{role_updated})) AS _read_revision_key "
         f"FROM {_table('team_workspaces')} w "
         f"LEFT JOIN {_table('registered_accounts')} a ON a.id=w.manager_account_id "
         "LEFT JOIN LATERAL ("
@@ -103,7 +125,7 @@ def _team_select():
         "max(i.updated_at) AS processing_updated_at "
         f"FROM {_table('team_invitations')} i "
         f"WHERE i.team_id=w.id AND i.active AND i.execution_status IN ({_ACTIVE_SQL})"
-        ") p ON TRUE"
+        ") p ON TRUE" + role_join
     )
 
 
@@ -184,7 +206,7 @@ def _page(conn, select, where, values, query, *, order, facets):
 def get_team(team_id, *, for_update=False, conn=None):
     with _connection(conn) as db:
         rows = _rows(
-            db, _team_select() + " WHERE w.id=%s" + (" FOR UPDATE OF w" if for_update else ""),
+            db, _team_select(db) + " WHERE w.id=%s" + (" FOR UPDATE OF w" if for_update else ""),
             (int(team_id),),
         )
         if not rows:
@@ -202,9 +224,24 @@ def list_teams(query=None, *, conn=None):
     )
     with _connection(conn) as db:
         return _page(
-            db, _team_select(), where, values, query, order="id DESC",
+            db, _team_select(db), where, values, query, order="id DESC",
             facets=("role", "last_sync_status"),
         )
+
+
+def get_member(team_id, member_id, *, conn=None, for_update=False):
+    """按 Team 与成员双重身份读取，写回调用可锁定原成员行。"""
+    statement = _account_select("team_members", "m", _MEMBER_COLUMNS)
+    statement += " WHERE m.team_id=%s AND m.id=%s"
+    if for_update:
+        statement += " FOR UPDATE OF m"
+    with _connection(conn) as db:
+        rows = _rows(db, statement, (int(team_id), int(member_id)))
+        if not rows:
+            return None
+        row = rows[0]
+        row.pop("_read_revision_key", None)
+        return row
 
 
 def list_members(team_id, query=None, *, conn=None):

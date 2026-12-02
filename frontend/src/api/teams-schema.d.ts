@@ -408,6 +408,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/teams/{team_id}/members/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 调整一个或多个成员角色
+         * @description 固定成员名单和管理账号版本，持久 Task/Run 后逐项修改并回读确认角色。部分失败继续处理其他成员，重跑先核验已有成果。
+         */
+        post: operations["changeTeamMemberRoles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -567,7 +587,7 @@ export interface components {
             enabled: boolean;
             reason_code: components["schemas"]["BusinessReasonCode"] | null;
         };
-        /** @description 固定窄 DTO。未知数量为 null；purchased_seats=0 是明确零席位；三种摘要数量不能相加当成占位。失败保留上次成功快照与时间。 */
+        /** @description 固定窄 DTO。未知数量为 null；purchased_seats=0 是明确零席位；三种摘要数量不能相加当成占位。失败保留上次成功快照与时间。 工作区可用性、最近同步错误与任务引用独立展示，旧快照保留核验时间。 */
         TeamDTO: {
             id: components["schemas"]["LocalId"];
             workspace_id: components["schemas"]["RemoteId"];
@@ -583,6 +603,9 @@ export interface components {
             last_synced_at: components["schemas"]["Timestamp"] | null;
             last_sync_status: components["schemas"]["LastSyncStatus"];
             revision: components["schemas"]["Revision"];
+            availability?: components["schemas"]["WorkspaceAvailability"] | null;
+            last_sync_error?: components["schemas"]["ErrorInfo"] | null;
+            latest_sync_task?: components["schemas"]["TaskRef"] | null;
         };
         /** @description 未匹配本地账号的远端成员仍返回，不自动创建账号；本地关联与远端身份分别保存。 */
         MemberDTO: {
@@ -1370,6 +1393,22 @@ export interface components {
              * @description 一位朋友的邮箱；去除首尾空白并转小写，仅发送普通成员邀请，不获取朋友登录材料。
              */
             email: string;
+            idempotency_key?: components["schemas"]["IdempotencyKey"];
+        };
+        /** @description 工作区远端可用性证据。停用以明确 is_deactivated 为准，认证或网络失败为待核验。 */
+        WorkspaceAvailability: {
+            /** @enum {string} */
+            status: "available" | "deactivated" | "unavailable" | "unknown";
+            reason_code: components["schemas"]["BusinessReasonCode"] | null;
+            message: string | null;
+            checked_at: components["schemas"]["Timestamp"] | null;
+            checked_by_account_id: components["schemas"]["LocalId"] | null;
+        };
+        /** @description 固定选择的成员记录与目标角色。允许包含未关联本地账号的远端成员，逐项执行并回查。 */
+        MemberRolesRequest: {
+            member_ids: components["schemas"]["LocalId"][];
+            /** @enum {string} */
+            role: "owner" | "admin" | "member";
             idempotency_key?: components["schemas"]["IdempotencyKey"];
         };
     };
@@ -2290,6 +2329,43 @@ export interface operations {
             404: components["responses"]["Error404"];
             409: components["responses"]["Error409"];
             410: components["responses"]["Error410"];
+            422: components["responses"]["Error422"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    changeTeamMemberRoles: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 写请求至少从此头或 JSON idempotency_key 提供一份；两处均提供时 trim 后必须完全相同，否则 422。request_id 不能代替本键。 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description 精确本地 ID，正整数十进制字符串。 */
+                team_id: components["parameters"]["team_id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberRolesRequest"];
+            };
+        };
+        responses: {
+            /** @description 已持久受理。 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionReceiptResponse"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
             422: components["responses"]["Error422"];
             503: components["responses"]["Error503"];
         };

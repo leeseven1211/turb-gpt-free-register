@@ -87,6 +87,25 @@ def _team(row):
         "confirmed_member_count", "pending_invite_count", "processing_count",
         "last_synced_at", "last_sync_status", "revision")}
     result.update(id=_id(row["id"]), manager_account=_account(row, "manager_account"))
+    permissions = row.get("permissions") or {}
+    availability = permissions.get("availability")
+    result["availability"] = None if not isinstance(availability, dict) else {
+        "status": availability.get("status", "unknown"),
+        "reason_code": availability.get("reason_code"),
+        "message": availability.get("message"),
+        "checked_at": availability.get("checked_at"),
+        "checked_by_account_id": _id(availability.get("checked_by_account_id")),
+    }
+    error = permissions.get("last_sync_error")
+    result["last_sync_error"] = None if not isinstance(error, dict) else {
+        "code": error.get("code"), "message": error.get("message"),
+        "stage": error.get("stage"), "retryable": bool(error.get("retryable")),
+    }
+    task = permissions.get("latest_sync_task")
+    result["latest_sync_task"] = None if not isinstance(task, dict) else {
+        "task_id": _id(task.get("task_id")), "run_id": _id(task.get("run_id")),
+        "status": task.get("status", "none"),
+    }
     if result["manager_account"] is None:
         result["manager_account"] = {
             "id": _id(row["manager_account_id"]), "email": row.get("manager_email"),
@@ -234,6 +253,13 @@ def _sync(team_id, kind, conn):
     from core.teams.execution import enqueue_team_action
     _team_or_error(team_id, conn=conn, for_update=True)
     refs = enqueue_team_action(conn, kind, int(team_id))
+    if kind == "team_sync":
+        _repo().update_team_observation(
+            team_id, latest_sync_task={
+                "task_id": _id(refs.get("task_id")), "run_id": _id(refs.get("run_id")),
+                "status": refs.get("status") or "queued",
+            }, conn=conn,
+        )
     return _action_receipt(team_id, refs, reused=bool(refs.get("reused")))
 
 
@@ -277,6 +303,20 @@ def list_members(team_id, query):
     with _read() as conn:
         _team_or_error(team_id, conn=conn)
         return _page(_repo().list_members(team_id, query, conn=conn), _member)
+
+
+def change_member_roles(team_id, payload, key):
+    """只持久受理固定成员名单，远端角色核验在后台任务执行。"""
+    from core.teams.role_changes import enqueue_member_roles
+    from core.teams.validation import validate_payload
+
+    payload = validate_payload("member_roles", payload)
+
+    def action(conn):
+        refs = enqueue_member_roles(conn, int(team_id), payload, key)
+        return _action_receipt(team_id, refs, reused=bool(refs.get("reused")))
+
+    return _write(f"/api/teams/{team_id}/members/roles", payload, key, 202, action)
 
 
 def list_invitations(team_id, query):

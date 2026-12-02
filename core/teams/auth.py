@@ -106,6 +106,7 @@ class TeamAuthentication:
     session: Any
     workspace_id: str | None
     session_info: dict
+    accounts_check: dict | None = None
 
     def context(self, workspace_id: str) -> dict:
         """仅交付给私有加密仓储，不能进入公开响应或日志。"""
@@ -130,7 +131,7 @@ class TeamAuthenticator:
         self._route_factory = route_factory
 
     @contextmanager
-    def open(self, account_id: int, workspace_id: str | None = None):
+    def open(self, account_id: int, workspace_id: str | None = None, *, reuse_only: bool = False):
         from core.auth.protocol.session import BrowserSession
         from core.proxy.account_routes import acquire_account_proxy
         from core.storage import accounts
@@ -166,6 +167,8 @@ class TeamAuthenticator:
                 session = BrowserSession(proxy=route.proxy_url, detect_exit_geo=False)
                 info = self._reuse(session, account, saved, context)
                 if info is None:
+                    if reuse_only:
+                        raise TeamRemoteError("team_auth_required", "没有可复用的现有会话，工作区状态尚未确认")
                     _close(session)
                     session = None
                     session, info = self._login(account, saved, route.proxy_url)
@@ -177,7 +180,7 @@ class TeamAuthenticator:
             # yield 的下游错误不进入恢复逻辑，防止已发送邀请后再次登录重放。
             yield TeamAuthentication(
                 int(account_id), email, str(info["user"]["id"]), str(info["accessToken"]),
-                session, workspace_id, info,
+                session, workspace_id, info, info.get("_team_accounts_check"),
             )
         finally:
             _close(session)
@@ -251,7 +254,7 @@ class TeamAuthenticator:
                 verify_identity(account, {**material, "accessToken": candidate,
                     "account": info["account"]})
                 info = {**material, **info}
-            return info
+            return {**info, "_team_accounts_check": data}
         for material in (target_saved, saved):
             cookie = str(material.get("sessionToken") or material.get("session_token") or "")
             if not cookie:

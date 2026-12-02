@@ -9,6 +9,7 @@ export type BadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'active';
 export const TEAM_REASON_LABELS: Readonly<Record<string, string>> = Object.freeze({
   probe_expired: '核验结果已过期', probe_not_found: '核验记录不存在',
   team_workspace_unavailable: '工作区暂不可用', team_workspace_mismatch: '工作区身份不符',
+  team_workspace_deactivated: '工作区已停用',
   manager_permission_unconfirmed: '管理权限待核验', team_permission_denied: '母号无管理权限',
   team_already_bound: '工作区已绑定', team_auth_required: '账号登录待完成',
   revision_conflict: '工作区状态已变', team_limit_required: '需先设本地上限',
@@ -50,6 +51,35 @@ export function teamRoleTone(role?: string | null): BadgeTone { return role === 
 export const TEAM_SYNC_LABELS: Readonly<Record<string, string>> = Object.freeze({ never: '未同步', queued: '排队同步', running: '同步中', success: '已同步', partial_success: '部分同步', failed: '同步失败', interrupted: '同步中断' });
 export function teamSyncLabel(status?: string | null): string { return TEAM_SYNC_LABELS[status || 'never'] || '待同步'; }
 export function teamSyncTone(status?: string | null): BadgeTone { return status === 'success' ? 'success' : status === 'queued' || status === 'running' ? 'active' : status === 'failed' ? 'danger' : status === 'partial_success' || status === 'interrupted' ? 'warning' : 'neutral'; }
+
+export function teamAvailabilityLabel(status?: string | null): string {
+  return ({
+    available: '工作区可用', deactivated: '工作区已停用',
+    unavailable: '工作区不可用', unknown: '可用性待核验',
+  } as Readonly<Record<string, string>>)[status || 'unknown'] || '可用性待核验';
+}
+
+export function teamAvailabilityTone(status?: string | null): BadgeTone {
+  if (status === 'available') return 'success';
+  if (status === 'deactivated') return 'danger';
+  return status === 'unavailable' ? 'warning' : 'neutral';
+}
+
+type TeamAvailabilityFacts = {
+  availability?: { reason_code?: string | null; message?: string | null } | null;
+  last_sync_error?: { code?: string; message?: string } | null;
+};
+
+export function teamAvailabilityReason(team: TeamAvailabilityFacts): string {
+  const availability = team.availability;
+  return availability?.message?.trim() || (availability?.reason_code ? teamReasonLabel(availability.reason_code) : '');
+}
+
+export function teamSyncFailureReason(team: TeamAvailabilityFacts): string {
+  const error = team.last_sync_error;
+  return error?.message?.trim() || (error?.code ? teamReasonLabel(error.code) : '') ||
+    teamAvailabilityReason(team) || '同步任务未返回失败原因，请查看最近同步任务';
+}
 
 export const TEAM_MEMBERSHIP_LABELS: Readonly<Record<string, string>> = Object.freeze({ joined: '已加入', left: '已退出', unconfirmed: '待确认' });
 export function teamMembershipLabel(state?: string | null): string { return TEAM_MEMBERSHIP_LABELS[state || 'unconfirmed'] || '待确认'; }

@@ -1805,6 +1805,81 @@
           "description": "必须为 JSON 对象，只接受本文列出的字段。也可仅通过请求头提供幂等键。"
         }
       }
+    },
+    "/api/teams/{team_id}/members/roles": {
+      "post": {
+        "operationId": "changeTeamMemberRoles",
+        "summary": "调整一个或多个成员角色",
+        "tags": [
+          "Team 管理"
+        ],
+        "responses": {
+          "202": {
+            "description": "已持久受理。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionReceiptResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "固定成员名单和管理账号版本，持久 Task/Run 后逐项修改并回读确认角色。部分失败继续处理其他成员，重跑先核验已有成果。",
+        "x-reject-unknown-query-parameters": true,
+        "x-idempotency": {
+          "required-one-of": [
+            "header:Idempotency-Key",
+            "body:idempotency_key"
+          ],
+          "normalization": "trim",
+          "equal-when-both-present": true,
+          "normalized-min-length": 16,
+          "normalized-max-length": 128,
+          "namespace": "teams",
+          "receipt-before-current-validation": true,
+          "description": "同键同路径同规范化请求复用原持久状态码与回执；同键变更路径、Team、操作、目标或执行选项返回 409 idempotency_conflict。先查原回执，再查名单到期、版本、当前权限。网络重发保留原键，新的人工作业使用新键；同目标未终态执行仍复用。"
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/team_id"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRolesRequest"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2556,6 +2631,36 @@
           },
           "revision": {
             "$ref": "#/components/schemas/Revision"
+          },
+          "availability": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceAvailability"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_sync_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latest_sync_task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2574,7 +2679,7 @@
           "last_sync_status",
           "revision"
         ],
-        "description": "固定窄 DTO。未知数量为 null；purchased_seats=0 是明确零席位；三种摘要数量不能相加当成占位。失败保留上次成功快照与时间。"
+        "description": "固定窄 DTO。未知数量为 null；purchased_seats=0 是明确零席位；三种摘要数量不能相加当成占位。失败保留上次成功快照与时间。 工作区可用性、最近同步错误与任务引用独立展示，旧快照保留核验时间。"
       },
       "MemberDTO": {
         "type": "object",
@@ -5945,6 +6050,95 @@
         "required": [
           "email"
         ]
+      },
+      "WorkspaceAvailability": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "deactivated",
+              "unavailable",
+              "unknown"
+            ]
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BusinessReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checked_by_account_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "reason_code",
+          "message",
+          "checked_at",
+          "checked_by_account_id"
+        ],
+        "description": "工作区远端可用性证据。停用以明确 is_deactivated 为准，认证或网络失败为待核验。"
+      },
+      "MemberRolesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "member_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/LocalId"
+            }
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "member"
+            ]
+          },
+          "idempotency_key": {
+            "$ref": "#/components/schemas/IdempotencyKey"
+          }
+        },
+        "required": [
+          "member_ids",
+          "role"
+        ],
+        "description": "固定选择的成员记录与目标角色。允许包含未关联本地账号的远端成员，逐项执行并回查。"
       }
     }
   }

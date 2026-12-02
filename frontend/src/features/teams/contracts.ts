@@ -17,6 +17,7 @@ export type TeamActionAvailability = Schemas['AllowedAction'];
 export type TeamManagerAccountSummary = Schemas['AccountRef'];
 export type TeamCapacitySummary = Schemas['Capacity'];
 export type TeamDTO = Schemas['TeamDTO'];
+export type TeamWorkspaceAvailability = Schemas['WorkspaceAvailability'];
 export type TeamListResponse = Schemas['TeamList'];
 export type TeamDetailResponse = Schemas['TeamDetail'];
 export type BindingProbeWorkspaceDTO = Schemas['ProbeWorkspace'];
@@ -32,6 +33,8 @@ export type TeamSyncBulkItem = Schemas['SyncBulkItem'];
 export type TeamSyncBulkResponse = Schemas['SyncBulkReceipt'];
 export type TeamMemberDTO = Schemas['MemberDTO'];
 export type TeamMembersListResponse = Schemas['MemberList'];
+export type TeamMemberRolesPayload = Schemas['MemberRolesRequest'];
+export type TeamMemberTargetRole = TeamMemberRolesPayload['role'];
 export type TeamInvitationDTO = Schemas['InvitationDTO'];
 export type TeamInvitationsListResponse = Schemas['InvitationList'];
 export type CandidateEligibilityState = Schemas['CandidateCategory'];
@@ -61,6 +64,11 @@ export type JoinRequestItemsQuery = NonNullable<operations['getTeamJoinRequest']
 /** 供通用筛选控件展示的视图类型，各接口的 facets 仍使用各自生成类型。 */
 export interface TeamFacetOption { value: string; label?: string; count: number }
 export type TeamFacets = Readonly<Record<string, readonly TeamFacetOption[] | undefined>>;
+
+/** 角色变更仅接受已核验加入且具有远端用户标识的成员。 */
+export function canChangeTeamMemberRole(member: Pick<TeamMemberDTO, 'membership_state' | 'remote_user_id'>): boolean {
+  return member.membership_state === 'joined' && Boolean(member.remote_user_id);
+}
 
 /** 普通账号接口的已确认成员关系摘要，不附加未确认邀请事实。 */
 export type AccountTeamMembershipBadge = Pick<TeamDTO, 'workspace_id' | 'name' | 'display_name' | 'role'> & {
@@ -130,6 +138,7 @@ const TEAM_ID_FIELDS = new Set([
   'already_bound_team_id',
   'account_id',
   'manager_account_id',
+  'checked_by_account_id',
   'probe_id',
   'invitation_id',
   'member_id',
@@ -148,6 +157,7 @@ const TEAM_ID_ARRAY_FIELDS = new Set([
   'team_ids',
   'account_ids',
   'invitation_ids',
+  'member_ids',
   'task_ids',
   'run_ids',
 ]);

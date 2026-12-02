@@ -761,7 +761,11 @@ ACCOUNT_ACTION_PROXY_RETRY_DELAY=1
 
 ### Team 管理后端
 
-Team 管理引用已有账号，通过 `/api/teams` 提供绑定探测、工作区配置、成员与邀请读取、候选解析、本地加入预检和持久批量受理。[HTTP 契约](docs/superpowers/specs/2026-11-27-team-management-api-contract.md)与 [OpenAPI](contracts/teams.openapi.json)约束独立开发的前端；本轮不包含 Team 页面实现。后台使用现有 Task/Run 网关，任务中心支持精确 `team_id` 筛选。
+Team 管理引用已有账号，通过 `/api/teams` 提供绑定探测、工作区配置、成员与邀请读取、候选解析、本地加入预检和持久批量受理。现代界面支持列表与工作区详情。[HTTP 契约](docs/superpowers/specs/2026-11-27-team-management-api-contract.md)与 [OpenAPI](contracts/teams.openapi.json)约束前端和接口。后台使用现有 Task/Run 网关，任务中心支持精确 `team_id` 筛选。
+
+成员页的「调整角色」支持所有者（Owner）、管理员和成员，也可勾选当前页成员批量提交。`POST /api/teams/{team_id}/members/roles` 接收固定 `member_ids`、目标 `role` 与统一幂等键，持久受理后逐项执行、回查角色并保存结果。未关联本地账号的远端成员也能调整。降低现任管理母号的角色前需先更换管理母号，工作区始终保留 Owner。个别成员失败继续处理后续成员，具体原因和逐项任务可在任务中心查看。重跑和重启恢复先回读远端成果。
+
+同步同时记录工作区可用状态、核验时间、具体错误与任务引用。管理母号不可用时，使用已关联成员的既有认证只读核验工作区。精确工作区的 `is_deactivated=true` 显示为「工作区已停用」，认证、网络或单个成员不可见显示为待核验。同步失败时，成员与邀请名单保留上次成功快照，页面标注其时间，后续同步取得新证据后更新状态。
 
 「归档账号」集中显示所有已归档账号，包括 Plus、Team 和已废账号。活跃、Plus、Team 列表只显示各自范围的未归档账号。单独归档或批量归档后，账号从原列表移入「归档账号」。解除归档后，账号按当前套餐和 Team 归属重新显示。具有 Plus 和 Team 两种身份的未归档账号可在两个列表中查看。
 
@@ -775,7 +779,7 @@ Team 管理引用已有账号，通过 `/api/teams` 提供绑定探测、工作�
 
 Team 详情的“邀请外部账号”可以填写未由本系统管理的朋友邮箱。`POST /api/teams/{team_id}/invitations/external` 接收单个 `email` 和统一幂等键，返回原有固定请求回执；HTTP 202 仅表示已排队。后台只由母号发送普通成员邀请，对方自行接受，不创建本地注册账号。邀请与成员列表将未关联账号显示为“外部账号／非本系统管理”。邀请确认后显示“等待对方接受”，后续同步确认同一工作区成员后才显示“已加入”。外部邀请计入席位；重跑和重启恢复保持仅邀请模式。已在本地管理的邮箱返回 `account_managed`，通过原“加入账号”入口操作。
 
-本轮验证范围、真实单账号验收及未达的预检性能目标见[后端验收记录](docs/superpowers/reviews/2026-11-27-team-backend-acceptance.md)。真实接受 POST 尚未验收，后端与页面均未在本轮部署。
+第一版后端的验证范围、真实单账号验收及当时未达的预检性能目标见[后端验收记录](docs/superpowers/reviews/2026-11-27-team-backend-acceptance.md)。该记录描述当时的验证和部署状态。
 
 ### 4. 配置 Codex OAuth
 

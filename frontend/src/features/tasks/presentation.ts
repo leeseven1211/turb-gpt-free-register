@@ -92,6 +92,7 @@ export const teamTaskTypeLabels: Record<string, string> = {
   team_probe: 'Team 工作区探测', team_reverify: 'Team 管理权限复核', team_sync: 'Team 同步',
   team_join_request: 'Team 加入请求', team_join: '加入 Team', team_invite: 'Team 发送邀请',
   team_accept: 'Team 接受邀请', team_outbox_drain: 'Team 待发任务派发',
+  team_member_roles: 'Team 成员角色调整',
 };
 
 export function label(group: string, value: unknown): string {

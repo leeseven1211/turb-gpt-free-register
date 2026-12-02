@@ -236,7 +236,7 @@ describe('Team 页面真实 DTO 与导航接缝', () => {
     }, 'push');
     expect(wrapper.text()).toContain('最近一次同步失败');
     expect(wrapper.text()).toContain(teamAlpha.last_synced_at);
-    expect(wrapper.findAll('section[aria-label="工作区成员列表"] thead th')).toHaveLength(7);
+    expect(wrapper.findAll('section[aria-label="工作区成员列表"] thead th')).toHaveLength(8);
 
     await wrapper.findAll('.tm-tab-btn').find(button => button.text().includes('邀请'))!.trigger('click');
     await flushPromises();

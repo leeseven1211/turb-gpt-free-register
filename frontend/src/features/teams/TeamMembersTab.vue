@@ -8,12 +8,16 @@ import ListPagination from '../../components/ListPagination.vue';
 import ListToolbar from '../../components/ListToolbar.vue';
 import TableState from '../../components/TableState.vue';
 import { useColumnWidths } from '../../shared/useColumnWidths';
+import TeamMemberRolesModal from './TeamMemberRolesModal.vue';
+import { canChangeTeamMemberRole } from './contracts';
 import type {
+  TeamDTO,
   TeamDecimalId,
   TeamFacets,
   TeamMemberDTO,
   TeamMembersQuery,
   TeamsHostCallbacks,
+  TeamSyncActionResponse,
 } from './contracts';
 import {
   teamMembershipLabel,
@@ -26,8 +30,12 @@ import {
 const props = defineProps<{
   api: TeamsApi;
   teamId: TeamDecimalId;
+  team?: TeamDTO | null;
   visible: boolean;
   callbacks: TeamsHostCallbacks;
+}>();
+const emit = defineEmits<{
+  'role-change-accepted': [receipt: TeamSyncActionResponse];
 }>();
 
 const ROLE_OPTIONS = [
@@ -72,11 +80,46 @@ const error = ref('');
 const items = ref<TeamMemberDTO[]>([]);
 const total = ref(0);
 const facets = ref<TeamFacets>({});
+const selectedIds = ref<Set<TeamDecimalId>>(new Set());
+const roleTargets = ref<TeamMemberDTO[]>([]);
+const roleModalOpen = ref(false);
+const selectedMembers = computed(() => items.value.filter(member => selectedIds.value.has(member.id)));
+const selectableMembers = computed(() => items.value.filter(canChangeTeamMemberRole));
+const pageSelected = computed(() => selectableMembers.value.length > 0 &&
+  selectableMembers.value.every(member => selectedIds.value.has(member.id)));
+const pageIndeterminate = computed(() => !pageSelected.value && selectedMembers.value.length > 0);
+
+function clearSelection(): void {
+  selectedIds.value = new Set();
+}
+
+function toggleSelectAllPage(checked: boolean): void {
+  selectedIds.value = new Set(checked ? selectableMembers.value.map(member => member.id) : []);
+}
+
+function toggleSelectRow(member: TeamMemberDTO, checked: boolean): void {
+  if (!canChangeTeamMemberRole(member)) return;
+  const next = new Set(selectedIds.value);
+  if (checked) next.add(member.id);
+  else next.delete(member.id);
+  selectedIds.value = next;
+}
+
+function openRoleModal(members: TeamMemberDTO[]): void {
+  roleTargets.value = members.filter(canChangeTeamMemberRole);
+  roleModalOpen.value = roleTargets.value.length > 0;
+}
+
+function handleRoleAccepted(receipt: TeamSyncActionResponse): void {
+  clearSelection();
+  props.callbacks.notify(`已受理 ${roleTargets.value.length} 名成员的角色调整，可在任务中心查看逐项结果`);
+  emit('role-change-accepted', receipt);
+}
 
 const { widths, total: tableWidth, resize, resizeWithKeyboard } = useColumnWidths({
-  defaults: [210, 140, 88, 96, 156, 126, 194],
-  storageKey: 'turb_team_members_column_widths_v2',
-  min: 80,
+  defaults: [36, 210, 140, 88, 96, 156, 126, 194],
+  storageKey: 'turb_team_members_column_widths_v3',
+  min: 36,
   max: 640,
 });
 
@@ -185,15 +228,16 @@ function handleSizeChange(nextSize: number): void {
   void fetchMembers();
 }
 
-async function fetchMembers(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<void> {
-  if (!props.visible) return;
-  if (!props.teamId) return;
+async function fetchMembers(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<boolean> {
+  if (!props.visible) return false;
+  if (!props.teamId) return false;
   activeController?.abort();
   const controller = new AbortController();
   activeController = controller;
   const seq = ++requestSeq;
 
   if (!options.silent) {
+    clearSelection();
     loading.value = true;
   }
   error.value = '';
@@ -210,18 +254,22 @@ async function fetchMembers(options: { silent?: boolean; includeFacets?: 0 | 1 }
 
   try {
     const res = await props.api.listMembers(props.teamId, requestQuery, controller.signal);
-    if (seq !== requestSeq) return;
+    if (seq !== requestSeq) return false;
     items.value = res.items;
+    selectedIds.value = new Set(res.items.filter(member => canChangeTeamMemberRole(member) &&
+      selectedIds.value.has(member.id)).map(member => member.id));
     total.value = res.total;
     if (res.facets && Object.keys(res.facets).length > 0) {
       facets.value = res.facets;
     }
+    return true;
   } catch (err) {
-    if (controller.signal.aborted || seq !== requestSeq) return;
+    if (controller.signal.aborted || seq !== requestSeq) return false;
     const message = err instanceof Error ? err.message : '加载工作区成员失败';
     if (!options.silent) {
       error.value = message;
     }
+    return false;
   } finally {
     if (activeController === controller) {
       activeController = null;
@@ -239,6 +287,8 @@ watch(searchDraft, value => {
   searchTimer = setTimeout(() => {
     query.q = trimmed;
     query.page = 1;
+    roleModalOpen.value = false;
+    clearSelection();
     void fetchMembers();
   }, 250);
 });
@@ -247,6 +297,9 @@ watch(
   () => props.teamId,
   () => {
     query.page = 1;
+    roleModalOpen.value = false;
+    roleTargets.value = [];
+    clearSelection();
     items.value = [];
     total.value = 0;
     facets.value = {};
@@ -263,6 +316,7 @@ watch(() => props.visible, active => {
     activeController = null;
     requestSeq += 1;
     loading.value = false;
+    roleModalOpen.value = false;
   }
 });
 
@@ -272,7 +326,7 @@ onBeforeUnmount(() => {
 });
 
 defineExpose({
-  refresh: () => fetchMembers(),
+  refresh: (options?: { silent?: boolean }) => fetchMembers(options),
 });
 </script>
 
@@ -309,6 +363,14 @@ defineExpose({
       <template #actions>
         <button
           type="button"
+          class="tm-btn"
+          :disabled="loading || !selectedMembers.length"
+          @click="openRoleModal(selectedMembers)"
+        >
+          批量调整角色
+        </button>
+        <button
+          type="button"
           class="tm-btn ui-refresh-button"
           :disabled="loading"
           @click="void fetchMembers()"
@@ -318,6 +380,11 @@ defineExpose({
       </template>
     </ListToolbar>
 
+    <div v-if="selectedMembers.length" class="ui-list-bulkbar">
+      <span class="ui-list-bulkbar__count">当前页已选 {{ selectedMembers.length }} 名成员，翻页或筛选后清空</span>
+      <button type="button" class="tm-btn tm-btn--ghost tm-btn--sm" @click="clearSelection">清空选择</button>
+    </div>
+
     <div class="ui-table-wrap ui-table-scroll" tabindex="0" aria-label="成员表格，可横向滚动" :aria-busy="loading">
       <table class="ui-table ui-table--sticky-end ui-table--cards" :style="{ '--ui-table-width': `${tableWidth}px` }">
         <caption class="ui-sr-only">工作区已同步成员列表</caption>
@@ -326,9 +393,19 @@ defineExpose({
         </colgroup>
         <thead>
           <tr>
+            <th scope="col" class="ui-col-check">
+              <input
+                type="checkbox"
+                aria-label="全选当前页可调整角色的成员"
+                :checked="pageSelected"
+                :indeterminate="pageIndeterminate"
+                :disabled="loading || !selectableMembers.length"
+                @change="toggleSelectAllPage(($event.target as HTMLInputElement).checked)"
+              />
+            </th>
             <th scope="col">
               成员
-              <ColumnResizer label="成员" @start="resize(0, $event)" @nudge="resizeWithKeyboard(0, $event)" />
+              <ColumnResizer label="成员" @start="resize(1, $event)" @nudge="resizeWithKeyboard(1, $event)" />
             </th>
             <th scope="col">
               <FilterPopover
@@ -357,7 +434,7 @@ defineExpose({
                   <button type="button" class="list-filter-primary" @click="openFilter = null">完成</button>
                 </div>
               </FilterPopover>
-              <ColumnResizer label="本地账号" @start="resize(1, $event)" @nudge="resizeWithKeyboard(1, $event)" />
+              <ColumnResizer label="本地账号" @start="resize(2, $event)" @nudge="resizeWithKeyboard(2, $event)" />
             </th>
             <th scope="col">
               <FilterPopover
@@ -390,7 +467,7 @@ defineExpose({
                   <button type="button" class="list-filter-primary" @click="openFilter = null">完成</button>
                 </div>
               </FilterPopover>
-              <ColumnResizer label="角色" @start="resize(2, $event)" @nudge="resizeWithKeyboard(2, $event)" />
+              <ColumnResizer label="角色" @start="resize(3, $event)" @nudge="resizeWithKeyboard(3, $event)" />
             </th>
             <th scope="col">
               <FilterPopover
@@ -419,15 +496,15 @@ defineExpose({
                   <button type="button" class="list-filter-primary" @click="openFilter = null">完成</button>
                 </div>
               </FilterPopover>
-              <ColumnResizer label="成员状态" @start="resize(3, $event)" @nudge="resizeWithKeyboard(3, $event)" />
+              <ColumnResizer label="成员状态" @start="resize(4, $event)" @nudge="resizeWithKeyboard(4, $event)" />
             </th>
             <th scope="col">
               加入时间
-              <ColumnResizer label="加入时间" @start="resize(4, $event)" @nudge="resizeWithKeyboard(4, $event)" />
+              <ColumnResizer label="加入时间" @start="resize(5, $event)" @nudge="resizeWithKeyboard(5, $event)" />
             </th>
             <th scope="col">
               最近任务
-              <ColumnResizer label="最近任务" @start="resize(5, $event)" @nudge="resizeWithKeyboard(5, $event)" />
+              <ColumnResizer label="最近任务" @start="resize(6, $event)" @nudge="resizeWithKeyboard(6, $event)" />
             </th>
             <th scope="col">操作</th>
           </tr>
@@ -435,6 +512,16 @@ defineExpose({
 
         <tbody>
           <tr v-for="member in items" :key="member.id">
+            <td class="ui-col-check">
+              <input
+                type="checkbox"
+                :aria-label="`选择成员 ${member.email || member.remote_user_id || member.id}`"
+                :checked="selectedIds.has(member.id)"
+                :disabled="loading || !canChangeTeamMemberRole(member)"
+                :title="canChangeTeamMemberRole(member) ? undefined : '仅已加入且具有远端用户标识的成员可调整角色'"
+                @change="toggleSelectRow(member, ($event.target as HTMLInputElement).checked)"
+              />
+            </td>
             <td data-label="成员">
               <div class="tm-cell-stack">
                 <div class="tm-cell-primary">
@@ -508,6 +595,15 @@ defineExpose({
             <td data-label="操作">
               <div class="tm-row-actions">
                 <button
+                  type="button"
+                  class="tm-btn tm-btn--sm"
+                  :disabled="loading || !canChangeTeamMemberRole(member)"
+                  :title="canChangeTeamMemberRole(member) ? '调整此成员的工作区角色' : '仅已加入且具有远端用户标识的成员可调整角色'"
+                  @click="openRoleModal([member])"
+                >
+                  调整角色
+                </button>
+                <button
                   v-if="member.account"
                   type="button"
                   class="tm-btn tm-btn--sm"
@@ -523,14 +619,13 @@ defineExpose({
                 >
                   查看任务
                 </button>
-                <span v-if="!member.account && !member.latest_task?.task_id" class="tm-cell-sub">—</span>
               </div>
             </td>
           </tr>
 
           <TableState
             v-if="!items.length"
-            :colspan="7"
+            :colspan="8"
             :loading="loading"
             :error="error"
             loading-title="正在加载工作区成员"
@@ -557,6 +652,16 @@ defineExpose({
       label="成员列表分页"
       @update:page="handlePageChange"
       @update:size="handleSizeChange"
+    />
+    <TeamMemberRolesModal
+      :api="api"
+      :team-id="teamId"
+      :manager-account-id="team?.manager_account.id"
+      :members="roleTargets"
+      :open="roleModalOpen"
+      :visible="visible"
+      @close="roleModalOpen = false"
+      @accepted="handleRoleAccepted"
     />
   </section>
 </template>

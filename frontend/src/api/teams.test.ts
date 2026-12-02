@@ -134,6 +134,20 @@ describe('真实 Team 窄 DTO 与精确 ID', () => {
     expect(headerKey(mock, 0)).toBe('external-invite-test-123456');
     expect((mock.mock.calls[0]![1] as RequestInit).signal).toBe(controller.signal);
   });
+  it('调整成员角色保留精确成员 ID、去重并在网络重试时复用幂等键', async () => {
+    const mock = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse(ACTION, 202));
+    vi.stubGlobal('fetch', mock);
+    const api = createTeamsApi();
+    const payload = { member_ids: [BIG_ID_B, BIG_ID_C, BIG_ID_B], role: 'owner' as const };
+    await expect(api.changeMemberRoles(BIG_ID_A, payload)).rejects.toThrow('Failed to fetch');
+    expect(await api.changeMemberRoles(BIG_ID_A, payload)).toEqual(ACTION);
+    expect(mock.mock.calls[1]![0]).toBe(`/api/teams/${BIG_ID_A}/members/roles`);
+    expect(JSON.parse((mock.mock.calls[1]![1] as RequestInit).body as string)).toEqual({
+      member_ids: [BIG_ID_B, BIG_ID_C], role: 'owner',
+    });
+    expect(headerKey(mock, 0)).toBe(headerKey(mock, 1));
+  });
 });
 
 describe('Team 错误与幂等', () => {

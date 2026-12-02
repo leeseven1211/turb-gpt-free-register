@@ -512,6 +512,11 @@
   color: var(--ui-color-danger, #b91c1c);
 }
 
+.tm-availability-reason {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .tm-row-actions {
   display: inline-flex;
   align-items: center;

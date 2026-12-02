@@ -280,7 +280,7 @@ class RuntimeCompositionTests(unittest.TestCase):
             "codex_token_refresh", "sentinel_maintenance_check", "sub2api_scan", "sub2api_manual_upload",
             "c2a_session_reimport", "c2a_scan",
             "team_probe", "team_sync", "team_reverify", "team_join_request",
-            "team_join", "team_invite", "team_accept", "team_outbox_drain",
+            "team_join", "team_invite", "team_accept", "team_outbox_drain", "team_member_roles",
             "sales_sync",
         )
         calls = []

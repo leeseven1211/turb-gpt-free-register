@@ -138,6 +138,67 @@ describe('阶段与依赖展示', () => {
     expect(wrapper.emitted('child')).toEqual([['9007199254740993', '9223372036854775807']]);
     wrapper.unmount();
   });
+  it('角色父任务逐成员展示结果、失败原因和准确子任务跳转', async () => {
+    const wrapper = mount(TaskProgress, { props: {
+      taskType: 'team_member_roles', filter: null, active: true, context: '1:10',
+      progress: {
+        task_id: 1, run_id: 10, revision: '1', outcome: { status: 'partial_success', is_coordinator: true, child_tasks: [
+          { task_id: '9007199254740993', run_id: '9223372036854775807', task_type: 'team_member_roles',
+            label: 'friend@example.test', member_id: '9007199254740999', status: 'success',
+            current_stage_label: '保存成员角色', available: true },
+          { task_id: '9007199254740995', run_id: '9223372036854775806', task_type: 'team_member_roles',
+            label: '成员 #9007199254740998', member_id: '9007199254740998', status: 'failed',
+            current_stage_label: '调整成员角色', error_info: { cause_code: 'team_role_change_too_early' },
+            error_message: 'Business 工作区创建满 30 天后才能调整 Owner', available: true },
+        ] }, main_steps: [step()],
+      },
+    } });
+    expect(wrapper.find('.tc-progress-track').exists()).toBe(false);
+    expect(wrapper.get('.tc-team-child-tasks__heading strong').text()).toBe('部分完成');
+    const rows = wrapper.findAll('.tc-team-child-task');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.get('.tc-team-child-task__main strong').text()).toBe('friend@example.test');
+    expect(rows[0]!.text()).toContain('已完成');
+    expect(rows[1]!.get('.tc-team-child-task__main strong').text()).toBe('成员 #9007199254740998');
+    expect(rows[1]!.text()).toContain('30 天');
+    expect(rows[0]!.get('button').attributes('aria-label')).toBe('查看friend@example.test详情');
+    await rows[1]!.get('button').trigger('click');
+    expect(wrapper.emitted('child')).toEqual([['9007199254740995', '9223372036854775806']]);
+    wrapper.unmount();
+  });
+  it('角色父任务保留超过 120 位成员的执行结果', async () => {
+    const children = Array.from({ length: 121 }, (_, index) => ({
+      task_id: String(1000 + index), run_id: String(2000 + index), task_type: 'team_member_roles',
+      label: `成员 #${index + 1}`, status: 'success', available: true,
+    }));
+    const wrapper = mount(TaskProgress, { props: {
+      taskType: 'team_member_roles', filter: null, active: true, context: '1:10',
+      progress: { task_id: 1, run_id: 10, revision: '1', outcome: { status: 'success', is_coordinator: true, child_tasks: children }, main_steps: [] },
+    } });
+    const rows = wrapper.findAll('.tc-team-child-task');
+    expect(rows).toHaveLength(121);
+    expect(rows[120]!.text()).toContain('成员 #121');
+    await rows[120]!.get('button').trigger('click');
+    expect(wrapper.emitted('child')).toEqual([[1120, 2120]]);
+    wrapper.unmount();
+  });
+  it('单成员角色执行保留实际阶段，角色父任务空列表展示等待创建', () => {
+    const child = mount(TaskProgress, { props: {
+      taskType: 'team_member_roles', filter: null, active: true, context: '2:20',
+      progress: { task_id: 2, run_id: 20, revision: '1', outcome: { status: 'running', is_coordinator: false, child_tasks: [] }, main_steps: [
+        step({ id: 'role_change', label: '调整成员角色', state: 'running' }),
+      ] },
+    } });
+    expect(child.get('.tc-progress-track').text()).toContain('调整成员角色');
+    expect(child.find('.tc-team-child-tasks').exists()).toBe(false);
+    child.unmount();
+    const parent = mount(TaskProgress, { props: {
+      taskType: 'team_member_roles', filter: null, active: true, context: '1:10',
+      progress: { task_id: 1, run_id: 10, revision: '1', outcome: { status: 'queued', is_coordinator: true, child_tasks: [] }, main_steps: [] },
+    } });
+    expect(parent.get('.tc-team-child-tasks').text()).toContain('等待子任务创建');
+    parent.unmount();
+  });
   it('team_join 等待态按父状态说明等待原因，不把不可用记录当作可跳转状态', async () => {
     const wrapper = mount(TaskProgress, { props: {
       taskType: 'team_join', filter: null, active: true, context: '1:10',

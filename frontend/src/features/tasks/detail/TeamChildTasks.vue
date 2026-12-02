@@ -26,6 +26,7 @@ const isParentTerminal = computed(() => ['success', 'partial_success', 'failed',
 const waitingLabel = computed(() => {
   const waitingChild = rows.value.find(child => ['waiting', 'queued', 'pending'].includes(text(child.status).toLowerCase()));
   const stage = text(waitingChild?.current_stage).toLowerCase();
+  if (waitingChild?.task_type === 'team_member_roles') return '等待成员角色调整';
   if (waitingChild?.task_type === 'team_invite' || stage === 'invite') return '等待发送邀请';
   if (waitingChild?.task_type === 'team_accept' || ['member_auth', 'accept', 'member_verify', 'persist'].includes(stage)) return '等待成员核验';
   return '等待子任务';
@@ -38,10 +39,12 @@ const parentStatusLabel = computed(() => {
 });
 const parentStatusText = computed(() => progressLabel(parentStatus.value));
 
-function childName(taskType: unknown): string {
-  return taskType === 'team_invite' ? '发送邀请'
-    : taskType === 'team_accept' ? '成员认证、接受邀请与保存'
-      : label('task_type', taskType);
+function childName(child: DisplayChildTask): string {
+  const memberLabel = text(child.label).trim();
+  if (memberLabel) return memberLabel;
+  return child.task_type === 'team_invite' ? '发送邀请'
+    : child.task_type === 'team_accept' ? '成员认证、接受邀请与保存'
+      : label('task_type', child.task_type);
 }
 function childStage(child: DisplayChildTask): string {
   const stage = text(child.current_stage_label).trim();
@@ -86,7 +89,7 @@ function showChild(child: DisplayChildTask) {
       <li v-for="(child, index) in rows" :key="`${String(child.task_type || 'child')}:${String(child.task_id ?? 'missing-task')}:${String(child.run_id ?? 'missing-run')}:${index}`"
         :class="['tc-team-child-task', `tc-team-child-task--${childAvailable(child) ? statusTone(child.status) : 'neutral'}`]">
         <div class="tc-team-child-task__main">
-          <strong>{{ childName(child.task_type) }}</strong>
+          <strong>{{ childName(child) }}</strong>
           <span class="tc-team-child-task__id">{{ child.task_id != null ? `任务 #${child.task_id}` : '任务编号缺失' }}<template v-if="child.run_id != null"> · 运行 #{{ child.run_id }}</template><template v-else> · 运行编号缺失</template></span>
         </div>
         <span :class="['tc-team-child-task__status', `tc-team-child-task__status--${childAvailable(child) ? statusTone(child.status) : 'neutral'}`]">{{ childStatusLabel(child) }}</span>
@@ -96,7 +99,7 @@ function showChild(child: DisplayChildTask) {
           <div v-if="childFailure(child)"><dt>失败原因</dt><dd>{{ childFailure(child) }}</dd></div>
         </dl>
         <button type="button" :disabled="!childAvailable(child)" :title="childAvailable(child) ? '查看详情' : '子任务记录不可用'"
-          :aria-label="childAvailable(child) ? `查看${childName(child.task_type)}详情` : '子任务记录不可用'"
+          :aria-label="childAvailable(child) ? `查看${childName(child)}详情` : '子任务记录不可用'"
           @click="showChild(child)">查看详情</button>
         <small v-if="!childAvailable(child)" class="tc-team-child-task__unavailable">子任务记录不可用</small>
       </li>

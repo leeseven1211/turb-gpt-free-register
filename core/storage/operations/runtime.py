@@ -415,7 +415,7 @@ def _reconcile_parent_task_cur(cur, parent_task_id: int, *, child_task_id: int |
     if (
         parent.get("source_system") == "team_management"
         and (
-            parent.get("task_type") in {"team_join", "team_join_request"}
+            parent.get("task_type") in {"team_join", "team_join_request", "team_member_roles"}
             or (
                 parent.get("task_type") in {"team_probe", "team_sync", "team_reverify"}
                 and not (_common._decode(parent.get("data")) or {}).get("identity_child")

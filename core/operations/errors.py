@@ -1280,6 +1280,11 @@ _TEAM_CAUSE_DETAILS: dict[str, tuple[str, str]] = {
     "selection_team_mismatch": ("TEAM-SELECTION-MISMATCH", "固定名单所属 Team 与本次目标 Team 不一致"),
     "no_eligible_targets": ("TEAM-NO-TARGETS", "当前固定名单中没有可处理的加入目标"),
     "team_workspace_unavailable": ("TEAM-WORKSPACE-UNAVAILABLE", "管理账号当前无法读取目标工作区，请核对远端证据"),
+    "team_workspace_deactivated": ("TEAM-WORKSPACE-DEACTIVATED", "远端已明确确认目标工作区停用，请查看对应工作区状态证据"),
+    "team_workspace_not_visible": ("TEAM-WORKSPACE-NOT-VISIBLE", "当前核验身份的工作区名单中未找到目标，请核对该身份的工作区可见性"),
+    "team_workspace_access_unconfirmed": ("TEAM-WORKSPACE-ACCESS-UNCONFIRMED", "已读取目标工作区，但尚未取得该身份可访问工作区的明确证据，请继续核验"),
+    "team_workspace_status_unknown": ("TEAM-WORKSPACE-STATUS-UNKNOWN", "尚未取得目标工作区的明确状态证据，可继续同步核验"),
+    "team_workspace_status_check_failed": ("TEAM-WORKSPACE-STATUS-CHECK-FAILED", "目标工作区状态核验发生执行异常，请读取原异常类型后重跑"),
     "team_permission_denied": ("TEAM-PERMISSION-DENIED", "远端已明确拒绝当前管理账号的工作区管理操作"),
     "team_invite_rate_limited": ("TEAM-INVITE-RATE", "远端邀请请求受到限流，请按实际回执延后或重跑"),
     "team_invite_rejected": ("TEAM-INVITE-REJECTED", "远端已明确拒绝本次邀请，请查看具体拒绝依据"),
@@ -1310,6 +1315,18 @@ _TEAM_CAUSE_DETAILS: dict[str, tuple[str, str]] = {
     "team_remote_response_invalid": ("TEAM-REMOTE-RESPONSE", "Team 远端响应结构无效，无法确认本次业务事实"),
     "team_invite_unsupported": ("TEAM-INVITE-UNSUPPORTED", "当前 Team 适配器尚不支持发送邀请，可在支持后重跑"),
     "team_accept_unsupported": ("TEAM-ACCEPT-UNSUPPORTED", "当前 Team 适配器尚不支持接受邀请，可在支持后重跑"),
+    "team_role_change_owner_required": ("TEAM-ROLE-OWNER-REQUIRED", "当前指定母号尚未确认具有 Owner 权限，请重新核验母号权限后重跑"),
+    "team_role_change_member_missing": ("TEAM-ROLE-MEMBER-MISSING", "远端完整成员名单中未找到固定目标，请同步成员名单后重跑"),
+    "team_role_change_members_incomplete": ("TEAM-ROLE-MEMBERS-INCOMPLETE", "远端成员名单尚未完整读取，无法确认目标身份及 Owner 数量，重跑时先回读完整名单"),
+    "team_role_change_too_early": ("TEAM-ROLE-TOO-EARLY", "远端角色调整受到 30 天限制，请按实际回执期限延后重跑"),
+    "team_role_change_rate_limited": ("TEAM-ROLE-RATE-LIMITED", "远端角色调整请求受到限流，请按实际回执延后重跑"),
+    "team_role_change_unconfirmed": ("TEAM-ROLE-UNCONFIRMED", "角色调整请求已返回，但目标角色尚未核验一致，重跑时先回读远端角色"),
+    "team_role_change_last_owner": ("TEAM-ROLE-LAST-OWNER", "目标是工作区最后一位 Owner，请先确认其他 Owner 后再调整角色"),
+    "team_role_change_manager_demotion": ("TEAM-ROLE-MANAGER-DEMOTION", "当前指定母号需要保留 Owner 权限，请先更换管理母号再调整此成员角色"),
+    "team_role_change_manager_changed": ("TEAM-ROLE-MANAGER-CHANGED", "固定任务的管理母号或配置版本已变化，请按当前母号重新发起角色调整"),
+    "team_role_change_target_changed": ("TEAM-ROLE-TARGET-CHANGED", "成员当前远端身份与固定目标不一致，请核验成员身份后重新发起"),
+    "team_role_change_member_ineligible": ("TEAM-ROLE-MEMBER-INELIGIBLE", "固定目标尚未确认加入或缺少远端成员身份，请同步核验后重跑"),
+    "team_role_change_receipt_missing": ("TEAM-ROLE-RECEIPT-MISSING", "角色调整未取得有效回执，重跑时先回读目标的远端角色"),
     "workspace_paid_seat_capacity_exhausted": ("TEAM-WORKSPACE-CAPACITY", "远端工作区已购席位不足，等待名额或同步后继续"),
     "workspace_join_request_pending": ("TEAM-JOIN-APPROVAL", "远端工作区加入申请仍在等待审批，请保留当前意图"),
     "workspace_invite_seat_type_mismatch": ("TEAM-INVITE-SEAT-TYPE", "远端邀请的席位类型与当前加入条件不符，请核对具体回执"),
@@ -1323,10 +1340,13 @@ _TEAM_NON_ERROR_REASONS = frozenset({
     "account_identity_changed", "no_eligible_targets", "waiting_account", "waiting_sync", "waiting_capacity",
     "team_account_busy", *_TEAM_REMOTE_WAIT_REASONS,
 })
-_TEAM_RECEIPT_MISSING_CAUSES = frozenset({"team_invite_receipt_missing", "team_accept_receipt_missing"})
+_TEAM_RECEIPT_MISSING_CAUSES = frozenset({
+    "team_invite_receipt_missing", "team_accept_receipt_missing",
+    "team_role_change_receipt_missing", "team_role_change_unconfirmed",
+})
 _TEAM_STAGES = frozenset({
     "manager_auth", "workspace_discovery", "permission_check", "manager_verify", "state_check",
-    "invite", "member_auth", "accept", "member_verify", "persist",
+    "invite", "member_auth", "accept", "member_verify", "role_change", "persist",
 })
 
 _DEVICE_REPLAY_CAUSE_DETAILS: dict[str, tuple[str, str]] = {
@@ -2550,7 +2570,7 @@ def _cause_error_projection(
             projection["next_action"] = "retry_with_reconcile"
         if cause["cause_code"] in {
             "team_store_unavailable", "team_outbox_store_failed", "selection_transaction_required",
-            "team_auth_context_invalid", "team_execution_failed",
+            "team_auth_context_invalid", "team_execution_failed", "team_workspace_status_check_failed",
         }:
             projection.update(source="internal", source_label="Team 本地执行")
         elif cause["cause_code"] in {"team_auth_network_failed", "team_remote_network_failed",

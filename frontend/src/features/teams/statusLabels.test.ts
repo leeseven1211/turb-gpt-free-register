@@ -8,9 +8,38 @@ import {
   formatInvitationResultSummary, formatNullableCount, formatSeatLimitDisplay,
   isTeamActivelyRunning, teamCapacityBasisLabel, teamDisplayName, teamEffectiveLimit,
   teamExecutionLabel, teamExecutionTone, teamMembershipLabel, teamMembershipTone,
+  teamAvailabilityLabel, teamAvailabilityTone, teamAvailabilityReason, teamSyncFailureReason,
   teamReasonLabel, teamRoleLabel, teamRoleTone, teamSyncLabel, teamSyncTone,
   workspaceAvatarHue, workspaceInitials,
 } from './statusLabels';
+
+describe('工作区可用性与同步原因', () => {
+  it('停用、不可用和待核验分别展示，旧数据保留待核验', () => {
+    expect(teamAvailabilityLabel('available')).toBe('工作区可用');
+    expect(teamAvailabilityLabel('deactivated')).toBe('工作区已停用');
+    expect(teamAvailabilityLabel('unavailable')).toBe('工作区不可用');
+    expect(teamAvailabilityLabel('unknown')).toBe('可用性待核验');
+    expect(teamAvailabilityLabel()).toBe('可用性待核验');
+    expect(teamAvailabilityTone('deactivated')).toBe('danger');
+    expect(teamAvailabilityTone('unknown')).toBe('neutral');
+  });
+
+  it('优先展示远端具体原因，同步错误保留自身原因', () => {
+    const facts = {
+      availability: {
+        status: 'deactivated' as const, reason_code: 'team_workspace_deactivated',
+        message: '远端已停用此工作区', checked_at: null, checked_by_account_id: null,
+      },
+      last_sync_error: {
+        code: 'network_timeout', message: '拉取成员名单时连接超时', stage: 'members', retryable: true,
+      },
+    };
+    expect(teamAvailabilityReason(facts)).toBe('远端已停用此工作区');
+    expect(teamSyncFailureReason(facts)).toBe('拉取成员名单时连接超时');
+    expect(teamAvailabilityReason({})).toBe('');
+    expect(teamSyncFailureReason({})).toContain('未返回失败原因');
+  });
+});
 
 function execution(values: Partial<TeamInvitationDTO['latest_execution']> = {}): TeamInvitationDTO['latest_execution'] {
   return {

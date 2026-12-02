@@ -989,18 +989,23 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
         )
         if public_status and internal_status != run.get("status"):
             result["outcome"]["internal_status"] = internal_status
-        if str(task["task_type"] or "") == "team_join":
+        if str(task["task_type"] or "") in {"team_join", "team_member_roles"}:
             from core.storage.operations.team_progress import (
                 attach_child_tasks,
                 read_team_join_child_tasks,
+                read_team_member_role_child_tasks,
             )
 
-            child_tasks = read_team_join_child_tasks(
+            read_children = (read_team_member_role_child_tasks if task["task_type"] == "team_member_roles"
+                             else read_team_join_child_tasks)
+            child_tasks = read_children(
                 cur,
                 parent_task={**task, "team_id": task.get("team_id")},
                 parent_run=run,
                 public_status=public_status,
             )
+            if task["task_type"] == "team_member_roles":
+                result["outcome"]["is_coordinator"] = (run.get("data") or {}).get("identity_child") is not True
             attach_child_tasks(result, child_tasks)
         return result
 
