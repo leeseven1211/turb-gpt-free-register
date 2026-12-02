@@ -12,11 +12,11 @@ from core.storage import records as record_store
 from core.operations import run_log as task_run_log
 from core.bulk_operations import execution as bulk_execution
 from core.operations.runtime import OperationAccountDeactivated
-from core.operations.progress import build_progress_snapshot
 from core.operations.stages import normalize_stage, normalize_step_state
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
 from core.storage.operations import projection as _projection
+from core.storage.operations.terminal_errors import legacy_terminal_error_fields, read_legacy_stage_context
 
 logger = logging.getLogger('core.storage.operation')
 
@@ -3017,30 +3017,11 @@ def finish_run(
             dependency_result.update({
                 "task_type": task_type, "task_id": int(found["task_id"]), "run_id": int(run_id),
             })
-            # 终态仍叫 complete；失败位置独立保存，不能被收口阶段覆盖。
-            cur.execute(
-                f"SELECT * FROM {_common._table('operation_events')} WHERE run_id=%s ORDER BY created_at, id",
-                (int(run_id),),
+            stage_context = read_legacy_stage_context(cur, found, dependency_result)
+            (category, code, error_message), failure_context = legacy_terminal_error_fields(
+                error, task_type, status_value, dependency_result, stage_context,
             )
-            failure_snapshot = build_progress_snapshot(
-                int(found["task_id"]), int(run_id), task_type,
-                {**(_common._row(found) or {}), "status": status_value, "error_message": error or "", "result_summary": dependency_result},
-                [_common._normalize_compatibility_event(_common._read_event(dict(row))) for row in cur.fetchall()],
-            )
-            failure = failure_snapshot.get("failure") or {}
-            failure_stage = failure.get("stage") or (
-                found.get("progress_stage") if status_value != "success" and error else None
-            )
-            failure_context = {
-                "failure_stage": failure_stage,
-                "failure_event_id": failure.get("event_id"),
-                "failure_evidence": failure.get("evidence"),
-            } if failure_stage and failure_stage not in {"complete", "queued"} else {}
             dependency_result.update(failure_context)
-            category, code, error_message = _common._error_fields(
-                error or "", stage=str(failure_stage or "complete"), task_type=task_type,
-                result_summary=dependency_result, task_status=status_value,
-            )
             if password_change_pending_closeout:
                 # P1 收尾失败已经有结构化具体原因；不要让通用阶段兜底码
                 # 覆盖 token_revoked 等可重跑原因。

@@ -163,9 +163,9 @@ assert old_failed_run['diagnostic']['primary']['reason_code'] not in current_fil
 
 **接口：** finish_run 的规范诊断仅从显式结果和经验证引用生成；旧控制兼容计算隔离，不再调用 build_progress_snapshot 来产生持久事实。
 
-- [ ] 在改动前保存合成业务对照样本，包含 request_unknown、密码页特殊父收口、注册固定错误文本及普通任务重跑。
-- [ ] 提取局部 legacy_terminal_error_fields(error, task_type, status, summary, stage_context)，保留有控制意义的旧输出并对样本做差分；不调用或复制整个步骤图。然后删除 terminal 对展示快照的依赖。派生旧码变化未证明无控制影响时不得切换对应样本路径；不以新 reason_code 或中文摘要回填旧控制字段。
-- [ ] 加入行为不变测试：
+- [x] 在改动前保存合成业务对照样本，包含 request_unknown、密码页特殊父收口、注册固定错误文本及普通任务重跑。
+- [x] 提取局部 legacy_terminal_error_fields(error, task_type, status, summary, stage_context)，保留有控制意义的旧输出并对样本做差分；不调用或复制整个步骤图。然后删除 terminal 对展示快照的依赖。派生旧码变化未证明无控制影响时不得切换对应样本路径；不以新 reason_code 或中文摘要回填旧控制字段。
+- [x] 加入行为不变测试：
 
 ```python
 assert with_diagnostic['next_actions'] == baseline['next_actions']
@@ -175,8 +175,8 @@ assert parent_state_with_diagnostic == parent_state_baseline
 assert business_calls_with_diagnostic == business_calls_baseline
 ```
 
-- [ ] 检查 storage runtime 不再导入 build_progress_snapshot；仅对新诊断，成功事件不能进入 failure 位置。旧错误原文/原因不能因重构被改写。
-- [ ] 对上述控制消费者运行聚焦测试；共同基础单独 review。P01–P06 均通过后才声称“第一批完成”。
+- [x] 检查 storage runtime 不再导入 build_progress_snapshot；仅对新诊断，成功事件不能进入 failure 位置。旧错误原文/原因不能因重构被改写。
+- [x] 对上述控制消费者运行聚焦测试；共同基础单独 review。P01–P06 均通过后才声称“第一批完成”。
 
 ## P07：2FA pending 及原生观察试点
 
