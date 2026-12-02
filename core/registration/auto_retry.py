@@ -102,7 +102,7 @@ def run_once(*, now: datetime | None = None) -> dict:
         return {"enabled": False, "started": 0, "stopped": 0}
     now = now or datetime.now(timezone.utc)
     from core.registration import service
-    from core.storage import db_legacy as db
+    from core.storage.registration import jobs_repository as db
 
     started = 0
     stopped = 0

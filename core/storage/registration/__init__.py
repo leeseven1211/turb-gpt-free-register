@@ -1311,7 +1311,7 @@ def close_stuck_running_jobs(*, stale_seconds: int = 900, limit: int = 50) -> in
     阈值远高于正常等码窗口（300s），避免误杀；只是最后的安全网。
     """
     init()
-    from core.storage import db_legacy
+    from core.storage.registration import jobs_repository
 
     with _connect() as conn, conn.cursor() as cur:
         cur.execute(
@@ -1336,12 +1336,12 @@ def close_stuck_running_jobs(*, stale_seconds: int = 900, limit: int = 50) -> in
             job_ids = [int(row["id"]) for row in rows]
     closed = 0
     for job_id in job_ids:
-        if db_legacy.transition_job_status(
+        if jobs_repository.transition_job_status(
             job_id, ("running",), "failed",
             error="worker_stuck: 执行超过 15 分钟无进展，已终止",
             completed_at=_now().isoformat(timespec="seconds"),
         ):
-            db_legacy.update_job(job_id, error="worker_stuck: 执行超过 15 分钟无进展，已终止")
+            jobs_repository.update_job(job_id, error="worker_stuck: 执行超过 15 分钟无进展，已终止")
             closed += 1
     return closed
 
@@ -1352,7 +1352,7 @@ def close_jobs_for_interrupted_runs(*, limit: int = 200) -> int:
     崩溃恢复只关闭 Run/Attempt；旧任务行若不一起收口，前端会永远显示“运行中”。
     """
     init()
-    from core.storage import db_legacy
+    from core.storage.registration import jobs_repository
 
     with _connect() as conn, conn.cursor() as cur:
         cur.execute(
@@ -1375,12 +1375,12 @@ def close_jobs_for_interrupted_runs(*, limit: int = 200) -> int:
             job_ids = [int(row["job_id"]) for row in rows]
     closed = 0
     for job_id in job_ids:
-        if db_legacy.transition_job_status(
+        if jobs_repository.transition_job_status(
             job_id, ("queued", "running"), "failed",
             error="worker_interrupted: 执行进程中断，未写入终态",
             completed_at=_now().isoformat(timespec="seconds"),
         ):
-            db_legacy.update_job(
+            jobs_repository.update_job(
                 job_id, error="worker_interrupted: 执行进程中断，未写入终态",
             )
             closed += 1
