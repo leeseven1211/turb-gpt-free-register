@@ -120,6 +120,7 @@ var _ = {
 		account_completion: "补全账号",
 		email_change: "换绑邮箱",
 		password_change: "修改密码",
+		password_reset_required: "重置密码（登录后）",
 		twofa_change: "修改 2FA",
 		codex_retry: "Codex 补跑",
 		codex_token_refresh: "Codex Token 刷新",
@@ -319,6 +320,7 @@ var ee = /* @__PURE__ */ new Set([
 	"account_setup_retry",
 	"password_setup",
 	"password_change",
+	"password_reset_required",
 	"twofa_setup",
 	"twofa_change"
 ]);
@@ -583,6 +585,7 @@ function re(e, t = !1) {
 		"account_setup_retry",
 		"password_setup",
 		"password_change",
+		"password_reset_required",
 		"twofa_setup",
 		"twofa_change",
 		"account_completion"
