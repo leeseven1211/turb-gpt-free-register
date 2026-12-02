@@ -258,12 +258,115 @@ class Sub2ApiClientTests(unittest.TestCase):
         outside = {**self.remote, "id": 42, "group_ids": [9]}
         active = {**self.remote, "id": 43, "status": "active"}
         second = {**self.remote, "id": 44, "group_ids": [], "account_groups": [{"group_id": 8}]}
-        with patch.object(client.requests, "get", side_effect=[self.response({"items": [self.remote, outside, active], "pages": 2}), self.response({"items": [second], "pages": 2})]) as get:
+        with patch.object(client.requests.Session, "get", side_effect=[self.response({"items": [self.remote, outside, active], "pages": 2}), self.response({"items": [second], "pages": 2})]) as get:
             accounts = client.list_configured_error_accounts(group_ids=[8])
         self.assertEqual([a["id"] for a in accounts], [41, 44])
         self.assertEqual([c.kwargs["params"]["page"] for c in get.call_args_list], [1, 2])
         self.assertEqual(get.call_args.kwargs["params"]["platform"], "openai")
         self.assertEqual(get.call_args.kwargs["params"]["status"], "error")
+
+    def test_error_scan_reuses_one_session_across_groups_and_pages_and_closes_it(self):
+        other = {**self.remote, "id": 42, "group_ids": [9]}
+        pages = {
+            (8, 1): {"items": [self.remote], "pages": 2},
+            (8, 2): {"items": [], "pages": 2},
+            (9, 1): {"items": [other], "pages": 1},
+        }
+        def read_page(*args, **kwargs):
+            params = kwargs["params"]
+            return self.response(pages[(params["group"], params["page"])])
+        session = Mock()
+        session.get.side_effect = read_page
+        with patch.object(client.requests, "get", side_effect=read_page) as standalone_get, patch.object(client.requests, "Session", return_value=session) as factory:
+            result = client.list_configured_error_accounts(group_ids=[8, 9])
+        self.assertEqual([41, 42], [row["id"] for row in result])
+        factory.assert_called_once_with()
+        self.assertEqual([(8, 1), (8, 2), (9, 1)], [
+            (call.kwargs["params"]["group"], call.kwargs["params"]["page"])
+            for call in session.get.call_args_list
+        ])
+        standalone_get.assert_not_called()
+        session.close.assert_called_once_with()
+
+    def test_error_scan_closes_session_after_invalid_list_response(self):
+        session = Mock()
+        session.get.return_value = self.response({"items": {}, "pages": 1})
+        with patch.object(client.requests, "get", return_value=session.get.return_value), patch.object(client.requests, "Session", return_value=session):
+            with self.assertRaises(client.Sub2ApiSyncError) as raised:
+                client.list_configured_error_accounts()
+        self.assertEqual("sub2api_response_invalid", raised.exception.code)
+        session.close.assert_called_once_with()
+
+    def test_readonly_get_retries_transient_network_and_gateway_failures_once(self):
+        failures = [client.requests.Timeout("private-timeout"), client.requests.ConnectionError("private-connection")]
+        failures.extend(self.response({}, status=status) for status in (502, 503, 504))
+        for failure in failures:
+            with self.subTest(failure=type(failure).__name__), patch.object(client.requests, "get", side_effect=[failure, self.response(self.remote)]) as get:
+                self.assertTrue(client.configured_account_exists(41))
+                self.assertEqual(2, get.call_count)
+                self.assertEqual(get.call_args_list[0], get.call_args_list[1])
+                if not isinstance(failure, Exception):
+                    failure.close.assert_called_once_with()
+
+    def test_readonly_get_stops_after_second_transient_failure_with_metadata(self):
+        failures = [
+            (client.requests.Timeout("private-timeout"), "sub2api_timeout"),
+            (client.requests.ConnectionError("private-connection"), "sub2api_connection_failed"),
+            (self.response({}, status=503), "sub2api_http_error"),
+        ]
+        for failure, code in failures:
+            with self.subTest(code=code), patch.object(client.requests, "get", side_effect=[failure, failure, self.response(self.remote)]) as get:
+                with self.assertRaises(client.Sub2ApiSyncError) as raised:
+                    client.configured_account_exists(41)
+                self.assertEqual(2, get.call_count)
+                self.assertEqual(code, raised.exception.code)
+                self.assertEqual("resolve_account", raised.exception.stage)
+                self.assertEqual(41, raised.exception.sub2api_account_id)
+                self.assertEqual(client.configured_backend_identity(), raised.exception.backend_identity)
+                self.assertFalse(raised.exception.uploaded)
+
+    def test_readonly_get_does_not_retry_auth_not_found_or_malformed_responses(self):
+        invalid_json = self.response({})
+        invalid_json.json.side_effect = ValueError("private-json")
+        failures = [
+            (self.response({}, status=401), "sub2api_auth_rejected"),
+            (self.response({}, status=403), "sub2api_auth_rejected"),
+            (self.response({}, status=404), "sub2api_http_error"),
+            (invalid_json, "sub2api_response_invalid"),
+            (self.response({"items": []}), "sub2api_response_invalid"),
+        ]
+        for response, code in failures:
+            with self.subTest(code=code), patch.object(client.requests, "get", return_value=response) as get:
+                with self.assertRaises(client.Sub2ApiSyncError) as raised:
+                    client.list_configured_groups()
+                self.assertEqual(1, get.call_count)
+                self.assertEqual(code, raised.exception.code)
+
+    def test_retry_rechecks_checkpoint_and_preserves_cancellation(self):
+        cancellation = RuntimeError("已取消")
+        checkpoint = Mock(side_effect=[None, cancellation])
+        with patch.object(client.requests, "get", side_effect=[requests_timeout(), self.response(self.remote)]) as get, patch.object(client.requests, "put") as put:
+            with self.assertRaises(RuntimeError) as raised:
+                client.update_and_enable_configured_account(self.auth, 41, checkpoint=checkpoint)
+        self.assertIs(cancellation, raised.exception)
+        self.assertEqual(1, get.call_count)
+        self.assertEqual("resolve_account", raised.exception.sub2api_stage)
+        self.assertEqual(41, raised.exception.sub2api_account_id)
+        self.assertEqual(client.configured_backend_identity(), raised.exception.backend_identity)
+        self.assertFalse(raised.exception.sub2api_uploaded)
+        put.assert_not_called()
+
+    def test_write_requests_never_retry_transient_failures(self):
+        for method in ("put", "post"):
+            for failure in (requests_timeout(), self.response({}, status=503)):
+                with self.subTest(method=method, failure=type(failure).__name__), patch.object(client.requests, "get", return_value=self.response(self.remote)), patch.object(client.requests, "put", return_value=self.response({})) as put, patch.object(client.requests, "post", return_value=self.response({})) as post:
+                    write = put if method == "put" else post
+                    write.side_effect = [failure, self.response({})]
+                    with self.assertRaises(client.Sub2ApiSyncError) as raised:
+                        client.update_and_enable_configured_account(self.auth, 41)
+                    self.assertEqual(1, write.call_count)
+                    self.assertEqual("upload" if method == "put" else "reset_error", raised.exception.stage)
+                    self.assertEqual(method == "post", raised.exception.uploaded)
 
     def test_monitor_group_configuration_is_independent_from_upload_groups(self):
         with patch.object(cfg, "SUB2API_UPLOAD_GROUP_IDS", "9"):
@@ -307,7 +410,7 @@ class Sub2ApiClientTests(unittest.TestCase):
         def response_for_group(*args, **kwargs):
             params = kwargs["params"]
             return self.response(pages.get((params.get("group"), params["page"]), {"items": [], "pages": 1}))
-        with patch.object(client.requests, "get", side_effect=response_for_group) as get:
+        with patch.object(client.requests.Session, "get", side_effect=response_for_group) as get:
             result = client.list_configured_error_accounts(group_ids=[8, 9])
         self.assertEqual([41, 42, 43], [row["id"] for row in result])
         self.assertEqual([(8, 1), (8, 2), (9, 1)],
@@ -316,12 +419,12 @@ class Sub2ApiClientTests(unittest.TestCase):
     def test_error_scan_checks_group_membership_when_backend_ignores_filter(self):
         nested = {**self.remote, "id": 42, "group_ids": [], "groups": [{"id": 8}]}
         outside = {**self.remote, "id": 43, "group_ids": [9]}
-        with patch.object(client.requests, "get", return_value=self.response({"items": [nested, outside], "pages": 1})):
+        with patch.object(client.requests.Session, "get", return_value=self.response({"items": [nested, outside], "pages": 1})):
             result = client.list_configured_error_accounts(group_ids=[8])
         self.assertEqual([42], [row["id"] for row in result])
 
     def test_empty_monitor_scope_reads_all_groups_without_group_parameter(self):
-        with patch.object(cfg, "SUB2API_UPLOAD_GROUP_IDS", "9"), patch.object(client.requests, "get", return_value=self.response({"items": [self.remote], "pages": 1})) as get:
+        with patch.object(cfg, "SUB2API_UPLOAD_GROUP_IDS", "9"), patch.object(client.requests.Session, "get", return_value=self.response({"items": [self.remote], "pages": 1})) as get:
             result = client.list_configured_error_accounts(group_ids=[])
         self.assertEqual([41], [row["id"] for row in result])
         self.assertNotIn("group", get.call_args.kwargs["params"])
@@ -392,7 +495,7 @@ class Sub2ApiClientTests(unittest.TestCase):
 
     def test_error_list_404_does_not_establish_a_missing_account(self):
         response = Mock(status_code=404, json=Mock(return_value={"code": 404, "message": "account not found"}))
-        with patch.object(client.requests, "get", return_value=response):
+        with patch.object(client.requests.Session, "get", return_value=response):
             with self.assertRaises(client.Sub2ApiSyncError) as raised:
                 client.list_configured_error_accounts()
         self.assertEqual("sub2api_http_error", raised.exception.code)
@@ -480,17 +583,24 @@ class Sub2ApiClientTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "sub2api_response_invalid")
         self.assertNotIn("opaque-secret-value", str(raised.exception))
 
-    def test_custom_remote_name_still_matches_credentials_email_without_name_search(self):
+    def test_custom_remote_name_still_updates_existing_credentials_email_without_import(self):
         remote = {**self.remote, "name": "自定义名称"}
+        partial = {**remote, "id": 42, "credentials": {"email": "prefix-user@example.test"}}
         def remote_list(url, **kwargs):
             if url.endswith("/41"):
                 return self.response(remote)
-            items = [] if kwargs.get("params", {}).get("search") else [remote]
-            return self.response({"items": items, "pages": 1})
-        with patch.object(client.requests, "get", side_effect=remote_list), patch.object(client.requests, "put", return_value=self.response({})) as put, patch.object(client.requests, "post") as post:
+            if kwargs["params"].get("search"):
+                return self.response({"items": [], "pages": 1})
+            items = [partial] if kwargs["params"]["page"] == 1 else [remote]
+            return self.response({"items": items, "pages": 2})
+        imported = self.response({"total": 1, "created": 1, "updated": 0, "failed": 0, "items": [{"index": 1, "action": "created", "account_id": 99}]})
+        with patch.object(client.requests, "get", side_effect=remote_list) as get, patch.object(client.requests, "put", return_value=self.response({})) as put, patch.object(client.requests, "post", return_value=imported) as post:
             result = client.upload_configured_codex_oauth_credential(self.auth)
         self.assertEqual(result["sub2api_account_id"], 41)
         self.assertEqual(put.call_count, 1)
+        self.assertEqual([None, None], [
+            call.kwargs["params"].get("search") for call in get.call_args_list if "params" in call.kwargs
+        ])
         post.assert_not_called()
 
     def test_export_failure_never_exposes_remote_body(self):

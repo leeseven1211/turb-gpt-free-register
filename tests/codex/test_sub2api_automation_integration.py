@@ -8,6 +8,62 @@ from core.storage import sub2api as sub2api_store
 
 
 class Sub2ApiAutomationIntegrationTests(unittest.TestCase):
+    def test_oauth_queues_existing_associations_without_email_import(self):
+        filename = "codex-sync.json"
+        with (
+            patch.object(sub2api_sync.codex_store, "read_codex_credential", return_value=(
+                '{"email":"sync@example.test","access_token":"synthetic-token"}', filename,
+            )),
+            patch.object(jobs, "sync_credential_id", return_value=12),
+            patch.object(client, "configured_backend_identity", return_value="backend-test"),
+            patch.object(sub2api_store, "association_policy", return_value={
+                "disconnected": False, "remote_account_ids": [41, 42],
+            }),
+            patch.object(client, "upload_and_enable_configured_codex_oauth_credential", return_value={
+                "uploaded": True, "enabled": True, "sub2api_account_id": 99, "backend_identity": "backend-test",
+            }) as upload,
+            patch.object(jobs, "record_sync_success", return_value=True),
+            patch.object(jobs, "queue_sync", return_value={"accepted": True, "pending": True, "run_id": 8}) as queue,
+        ):
+            result = sub2api_sync.sync_confirmed_credential(
+                {"file_path": filename}, email="sync@example.test", checkpoint=Mock(), assert_lease=Mock(),
+            )
+        self.assertEqual("pending", result["status"])
+        self.assertTrue(result["queued"])
+        upload.assert_not_called()
+        queue.assert_called_once_with(
+            filename, remote_account_ids=[41, 42], trigger="automatic", expected_backend="backend-test",
+        )
+
+    def test_refresh_queues_existing_associations_without_email_import(self):
+        filename = "codex-refresh.json"
+        with (
+            patch.object(token_refresh_service._cfg, "CODEX_TOKEN_AUTO_SYNC_SUB2API", True),
+            patch.object(token_refresh_service.db, "get_codex_account", return_value={
+                "filename": filename, "email": "refresh@example.test", "sub2_uploaded_count": 4,
+            }),
+            patch.object(token_refresh_service.db, "get_account_by_email", return_value={}),
+            patch.object(token_refresh_service.db, "read_codex_credential", return_value=(
+                '{"email":"refresh@example.test","access_token":"synthetic-token"}', filename,
+            )),
+            patch.object(jobs, "sync_credential_id", return_value=12),
+            patch.object(client, "configured_backend_identity", return_value="backend-test"),
+            patch.object(sub2api_store, "association_policy", return_value={
+                "disconnected": False, "remote_account_ids": [41, 42],
+            }),
+            patch.object(client, "upload_and_enable_configured_codex_oauth_credential", return_value={
+                "uploaded": True, "enabled": True, "sub2api_account_id": 99, "backend_identity": "backend-test",
+            }) as upload,
+            patch.object(jobs, "record_sync_success", return_value=True),
+            patch.object(jobs, "queue_sync", return_value={"accepted": True, "pending": True, "run_id": 8}) as queue,
+        ):
+            result = token_refresh_service._sync_sub2_if_needed(filename)
+        self.assertEqual("pending", result["status"])
+        upload.assert_not_called()
+        queue.assert_called_once_with(
+            filename, remote_account_ids=[41, 42], trigger="automatic", expected_backend="backend-test",
+        )
+
     def test_refresh_skips_unavailable_targets_and_only_queues_surviving_targets(self):
         filename = "codex-refresh.json"
         row = {"filename": filename, "email": "refresh@example.test", "sub2_uploaded_count": 4}

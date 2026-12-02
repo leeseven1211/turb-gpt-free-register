@@ -91,122 +91,74 @@ class Sub2ApiMonitorCollectionTests(PostgresTestCase):
             last_code="sub2api_sync_cancelled" if cancelled else "sync_complete",
         )
 
-    def test_confirmed_deleted_cancelled_target_survives_stale_error_snapshot_and_manual_scan(self):
+    def test_confirmed_deleted_target_survives_stale_error_snapshot_and_manual_scan(self):
         backend = "frozen-backend"
         self.seed_associated_target(0, 1)
-        self.seed_associated_target(1, 1)
-        self.remote = [{**self.remote[0]}, {**self.remote[1], "id": 1}]
-        credential_ids = [
-            records.get_row_by(records.CODEX_CREDENTIALS, "filename", filename)["id"]
-            for filename in self.names[:2]
-        ]
+        self.remote = self.remote[:1]
+        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.names[0])
+        self.assertTrue(sub2api.disconnect_target(
+            credential["id"], backend, 1,
+            generation=sub2api.credential_generation(credential["content"]),
+        ))
         with (
-            patch.object(self.monitor.client, "list_configured_account_inventory", return_value={}) as inventory,
-            patch.object(self.monitor.client, "configured_account_exists", return_value=False) as exists,
-            patch.object(records, "list_rows", wraps=records.list_rows) as read_credentials,
+            patch.object(self.monitor.client, "list_configured_account_inventory") as inventory,
+            patch.object(self.monitor.client, "configured_account_exists") as exists,
         ):
-            result = self.monitor._run_once()
-            inventory.assert_called_once_with(expected_backend=backend)
-            exists.assert_called_once_with(1, expected_backend=backend)
-            read_credentials.assert_called_once_with(
-                records.CODEX_CREDENTIALS, where="id=ANY(%s)", params=(credential_ids,),
-            )
-            self.assertEqual(result["reasons"].get("sub2api_remote_deleted"), 2, result)
-            self.assertEqual(self.monitor._run_once(force=True)["reauth_queued"], 0)
+            result = self.monitor._run_once(force=True)
+        inventory.assert_not_called()
+        exists.assert_not_called()
         self.assertEqual(result["reauth_queued"], 0)
         self.assertEqual(result["sync_queued"], 0)
-        self.assertEqual(
-            [(1, "disconnected", "sub2api_remote_deleted")] * 2,
-            [(row["remote_account_id"], row["status"], row["error_code"])
-             for row in sub2api.list_jobs(backend=backend)],
-        )
-        for account_id in self.ids[:2]:
-            repair = sub2api.get_repair(backend, account_id)
-            self.assertEqual(repair["remote_account_ids"], [])
-            self.assertEqual(repair["disconnected_targets"], [1])
-            self.assertEqual(repair["last_code"], "sub2api_remote_deleted")
-            self.assertFalse(repair.get("manual_requested"))
+        self.assertEqual(sub2api.list_jobs(backend=backend)[0]["status"], "disconnected")
+        self.assertEqual(sub2api.get_repair(backend, self.ids[0])["remote_account_ids"], [])
 
-    def test_presence_probe_failure_keeps_association_and_other_anomalies_continue(self):
+    def test_error_scan_does_not_read_inventory_or_probe_unrelated_associations(self):
         self.seed_associated_target(0, 99)
         self.remote = self.remote[1:2]
-        error = self.monitor.client.Sub2ApiSyncError("resolve_account", "sub2api_timeout", "查询超时")
         with (
-            patch.object(self.monitor.client, "list_configured_account_inventory", return_value={2: self.remote[0]["email"]}),
-            patch.object(self.monitor.client, "configured_account_exists", side_effect=error) as exists,
-        ):
-            result = self.monitor._run_once()
-        self.assertEqual(result["reauth_queued"], 1, result)
-        exists.assert_called_once_with(99, expected_backend="frozen-backend")
-        self.assertEqual(sub2api.get_repair("frozen-backend", self.ids[0])["remote_account_ids"], [99])
-        self.assertEqual(sub2api.list_jobs(backend="frozen-backend")[0]["status"], "cancelled")
-
-    def test_unavailable_inventory_never_probes_or_unlinks_old_target(self):
-        self.seed_associated_target(0, 99)
-        self.remote = self.remote[1:2]
-        error = self.monitor.client.Sub2ApiSyncError("list_accounts", "sub2api_http_error", "查询失败")
-        with (
-            patch.object(self.monitor.client, "list_configured_account_inventory", side_effect=error) as inventory,
-            patch.object(self.monitor.client, "configured_account_exists") as exists,
-        ):
-            result = self.monitor._handle_scan(Mock(run={"data": {}}))
-        inventory.assert_called_once_with(expected_backend="frozen-backend")
-        exists.assert_not_called()
-        self.assertEqual(result.status, "failed")
-        self.assertEqual(result.summary["reasons"]["remote_account_inventory_failed"], 1)
-        self.assertEqual(result.summary["reauth_queued"], 1)
-        self.assertEqual(sub2api.get_repair("frozen-backend", self.ids[0])["remote_account_ids"], [99])
-        self.assertEqual(sub2api.list_jobs(backend="frozen-backend")[0]["status"], "cancelled")
-
-    def test_unavailable_local_association_inventory_fails_scan_receipt_but_repairs_continue(self):
-        self.remote = self.remote[1:2]
-        with (
-            patch.object(sub2api, "list_association_targets", side_effect=RuntimeError("测试存储读取失败")),
+            patch.object(sub2api, "list_association_targets") as associations,
             patch.object(self.monitor.client, "list_configured_account_inventory") as inventory,
+            patch.object(self.monitor.client, "configured_account_exists") as exists,
+            patch.object(self.monitor.client, "list_configured_error_accounts", return_value=self.remote) as errors,
         ):
             result = self.monitor._handle_scan(Mock(run={"data": {}}))
+        associations.assert_not_called()
         inventory.assert_not_called()
-        self.assertEqual(result.status, "failed")
-        self.assertEqual(result.summary["error_code"], "sub2api_association_read_failed")
-        self.assertEqual(result.summary["stage"], "read_associations")
-        self.assertEqual(result.summary["reasons"]["local_association_state_unavailable"], 1)
-        self.assertEqual(result.summary["reauth_queued"], 1)
-
-    def test_target_outside_anomaly_scope_remains_associated_when_in_full_inventory(self):
-        self.seed_associated_target(0, 99)
-        self.remote = []
-        with (
-            patch.object(self.monitor.client, "list_configured_account_inventory", return_value={99: "monitor-bulk-0@example.test"}),
-            patch.object(self.monitor.client, "configured_account_exists") as exists,
-            patch.object(records, "list_rows", wraps=records.list_rows) as read_credentials,
-        ):
-            self.monitor._run_once()
         exists.assert_not_called()
-        read_credentials.assert_not_called()
+        errors.assert_called_once_with(group_ids=[3], expected_backend="frozen-backend")
+        self.assertEqual(result.status, "success", result.summary)
+        self.assertEqual(result.summary["reauth_queued"], 1)
         self.assertEqual(sub2api.get_repair("frozen-backend", self.ids[0])["remote_account_ids"], [99])
         self.assertEqual(sub2api.list_jobs(backend="frozen-backend")[0]["status"], "cancelled")
 
-    def test_confirmed_replacement_queues_only_the_new_target_when_credentials_are_redacted(self):
+    def test_empty_error_list_keeps_healthy_target_until_actual_sync(self):
         self.seed_associated_target(0, 99, cancelled=False)
         self.remote = []
-        inventory = {100: "monitor-bulk-0@example.test", 101: "unrelated@example.test"}
-        candidate = self.monitor.client.ReplacementCandidate(100, credentials_confirmed=False)
         with (
-            patch.object(self.monitor.client, "list_configured_account_inventory", return_value=inventory),
-            patch.object(self.monitor.client, "configured_account_exists", return_value=False),
-            patch.object(self.monitor.client, "find_confirmed_replacement", return_value=candidate) as find_replacement,
+            patch.object(self.monitor.client, "list_configured_account_inventory") as inventory,
+            patch.object(self.monitor.client, "configured_account_exists") as exists,
+            patch.object(self.monitor.client, "find_confirmed_replacement") as replacement,
         ):
             result = self.monitor._run_once()
-        self.assertEqual(find_replacement.call_args.args[1], 99)
-        self.assertEqual(find_replacement.call_args.kwargs["account_inventory"], {100: "monitor-bulk-0@example.test"})
+        inventory.assert_not_called()
+        exists.assert_not_called()
+        replacement.assert_not_called()
+        self.assertEqual(result["remote_errors"], 0)
         self.assertEqual(result["reauth_queued"], 0)
-        self.assertNotIn("sub2api_remote_deleted", result["reasons"])
-        repair = sub2api.get_repair("frozen-backend", self.ids[0])
-        self.assertEqual(repair["remote_account_ids"], [100])
-        self.assertEqual(repair["superseded_targets"], {"99": 100})
-        jobs = {row["remote_account_id"]: row for row in sub2api.list_jobs(backend="frozen-backend")}
-        self.assertEqual(jobs[99]["status"], "superseded")
-        self.assertIn(jobs[100]["status"], {"pending", "queued"})
+        self.assertEqual(result["sync_queued"], 0)
+        self.assertEqual(sub2api.get_repair("frozen-backend", self.ids[0])["remote_account_ids"], [99])
+        self.assertEqual(sub2api.list_jobs(backend="frozen-backend")[0]["status"], "success")
+
+    def test_error_list_failure_preserves_classified_cause_and_association(self):
+        self.seed_associated_target(0, 99)
+        error = self.monitor.client.Sub2ApiSyncError("list_accounts", "sub2api_connection_failed", "连接失败")
+        with patch.object(self.monitor.client, "list_configured_error_accounts", side_effect=error):
+            result = self.monitor._handle_scan(Mock(run={"data": {}}))
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.summary["error_code"], "sub2api_connection_failed")
+        self.assertEqual(result.summary["stage"], "list_accounts")
+        self.assertEqual(result.summary["reasons"]["remote_scan_failed"], 1)
+        self.assertEqual(sub2api.get_repair("frozen-backend", self.ids[0])["remote_account_ids"], [99])
 
     def test_scan_batches_local_reads_repairs_and_oauth_admission(self):
         with (

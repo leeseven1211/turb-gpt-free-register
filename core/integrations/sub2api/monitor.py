@@ -8,7 +8,7 @@ import logging
 import re
 import time
 import uuid
-from collections import Counter, defaultdict
+from collections import Counter
 from contextvars import ContextVar
 from typing import Any
 
@@ -20,13 +20,11 @@ from core.codex import operation_service, token_refresh_service
 from core.integrations.sub2api import client, jobs
 from core.runtime import scheduler_state
 from core.runtime.periodic import PeriodicThread
-from core.storage import records
 from core.storage import sub2api as repair_store
 from core.storage.operations import runtime as operation_runtime_store
 from core.operations import task_gateway
 from core.integrations.sub2api import monitor_collections
 from core.storage import sub2api_monitor as collection_store
-from core.storage.sub2api_passive import reconcile_inactive_target
 
 logger = logging.getLogger(__name__)
 _TASK = "sub2api_monitor"
@@ -150,85 +148,6 @@ def _save(backend: str, account_id: int, state: dict, **changes) -> dict:
 
 def _reason(summary: dict, code: str) -> None:
     summary["reasons"][code] = summary["reasons"].get(code, 0) + 1
-
-
-def _reconcile_deleted_targets(backend: str, summary: dict) -> None:
-    """在修复准入前按原后端核验旧目标，列表缺席只触发一次定向查询。"""
-    try:
-        associations = repair_store.list_association_targets(backend)
-    except Exception:
-        _reason(summary, "local_association_state_unavailable")
-        summary.update(error_code="sub2api_association_read_failed", stage="read_associations")
-        return
-    if not associations:
-        return
-    try:
-        inventory = client.list_configured_account_inventory(expected_backend=backend)
-    except client.Sub2ApiSyncError as exc:
-        _reason(summary, "remote_account_inventory_failed")
-        _reason(summary, exc.code)
-        summary.update(error_code=exc.code, stage=exc.stage)
-        return
-
-    missing = defaultdict(set)
-    for association in associations:
-        remote_id = association["remote_account_id"]
-        if remote_id not in inventory:
-            missing[remote_id].add(association["credential_id"])
-    if not missing:
-        return
-
-    credential_ids = set().union(*missing.values())
-    try:
-        credentials = {
-            row["id"]: row["content"] for row in records.list_rows(
-                records.CODEX_CREDENTIALS, where="id=ANY(%s)", params=(sorted(credential_ids),),
-            ) if isinstance(row.get("content"), dict)
-        }
-    except Exception:
-        _reason(summary, "local_association_state_unavailable")
-        summary.update(error_code="sub2api_association_read_failed", stage="read_associations")
-        return
-    generations = {key: jobs.credential_generation(content) for key, content in credentials.items()}
-    by_email = defaultdict(dict)
-    for remote_id, email in inventory.items():
-        if email:
-            by_email[email][remote_id] = email
-    for remote_id, target_credentials in missing.items():
-        try:
-            if client.configured_account_exists(remote_id, expected_backend=backend):
-                continue
-        except client.Sub2ApiSyncError as exc:
-            _reason(summary, exc.code)
-            continue
-        for credential_id in sorted(target_credentials & credentials.keys()):
-            content = credentials[credential_id]
-            email = str(content.get("email") or "").strip().casefold()
-            candidates = by_email.get(email)
-            try:
-                replacement = (
-                    client.find_confirmed_replacement(
-                        content, remote_id, expected_backend=backend, account_inventory=candidates,
-                    ) if candidates else None
-                )
-            except client.Sub2ApiSyncError as exc:
-                _reason(summary, exc.code)
-                continue
-            try:
-                if replacement is not None:
-                    if reconcile_inactive_target(
-                        credential_id, backend, remote_id, replacement.account_id,
-                        generation=generations[credential_id],
-                        credentials_confirmed=replacement.credentials_confirmed,
-                    ):
-                        _reason(summary, "sub2api_target_replaced")
-                    continue
-                if repair_store.disconnect_target(
-                    credential_id, backend, remote_id, generation=generations[credential_id],
-                ):
-                    _reason(summary, "sub2api_remote_deleted")
-            except Exception:
-                _reason(summary, "local_association_update_failed")
 
 
 def _cool(backend: str, account_id: int, state: dict, code: str, *, stage="cooldown") -> dict:
@@ -455,7 +374,6 @@ def _handle_scan(context):
     reasons = result.get("reasons") or {}
     if any(reasons.get(code) for code in (
         "backend_not_configured", "local_state_unavailable", "remote_scan_failed",
-        "local_association_state_unavailable", "remote_account_inventory_failed",
     )):
         if callable(report):
             report(stage="sub2api_scan", state="failed", message="Sub2API 异常扫描未完成")
@@ -480,7 +398,7 @@ def run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
 
 
 def _run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
-    """先核验旧关联和补传，再处理远端异常；返回不含身份或凭据的计数。"""
+    """只发现远端异常并推进已受理修复；目标存在性在定向同步时核验。"""
     enabled = _enabled()
     continuation_only = bool(continuation_only or (not enabled and not force))
     summary = {"enabled": enabled, "continuation_only": continuation_only, "group_ids": [], "remote_errors": 0, "accounts": 0, "processed": 0,
@@ -497,8 +415,6 @@ def _run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
             return summary
         collection_store.initialize()
         jobs.register_handler()
-        if not continuation_only:
-            _reconcile_deleted_targets(backend, summary)
         try:
             collection_store.enqueue_due_many(backend, include_retries=jobs._enabled())
             task_gateway.notify_dispatch()
@@ -516,6 +432,10 @@ def _run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
         try:
             remote = client.list_configured_error_accounts(
                 group_ids=summary["group_ids"], expected_backend=backend)
+        except client.Sub2ApiSyncError as exc:
+            _reason(summary, "remote_scan_failed")
+            _reason(summary, exc.code)
+            summary.update(error_code=exc.code, stage=exc.stage)
         except Exception:
             _reason(summary, "remote_scan_failed")
     summary["remote_errors"] = len(remote)
