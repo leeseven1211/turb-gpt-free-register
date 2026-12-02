@@ -109,3 +109,43 @@ class TeamRoleObservationStorageTests(PostgresTestCase):
         with postgres.connect() as conn:
             team = repository.get_team(self.team["id"], conn=conn)
         self.assertEqual(team["permissions"]["availability"]["status"], "available")
+
+    def test_unverifiable_sync_after_members_leave_keeps_last_confirmed_deactivation(self):
+        now = datetime.now(timezone.utc)
+        confirmed = {
+            "status": "deactivated", "reason_code": "team_workspace_deactivated",
+            "message": "工作区已停用", "checked_at": now.isoformat(),
+            "checked_by_account_id": str(self.accounts[1]),
+        }
+        repository.update_team_observation(self.team["id"], availability=confirmed, manager_revision=1)
+        error = {"code": "account_deactivated", "message": "管理账号已停用",
+                 "stage": "manager_verify", "retryable": False}
+        task = {"task_id": "201", "run_id": "202", "status": "failed"}
+        repository.update_team_observation(
+            self.team["id"], availability={
+                "status": "unknown", "checked_at": (now + timedelta(minutes=1)).isoformat(),
+                "reason_code": "team_auth_required",
+            }, last_sync_error=error, latest_sync_task=task, manager_revision=1,
+        )
+        saved = repository.get_team(self.team["id"])["permissions"]
+        self.assertEqual(saved["availability"], confirmed)
+        self.assertEqual(saved["last_sync_error"], error)
+        self.assertEqual(saved["latest_sync_task"], task)
+        repository.update_team_observation(
+            self.team["id"], availability={
+                "status": "unknown", "checked_at": (now + timedelta(seconds=30)).isoformat(),
+            }, last_sync_error={"code": "team_auth_required"},
+            latest_sync_task={"task_id": "101", "run_id": "102", "status": "failed"},
+            manager_revision=1,
+        )
+        saved = repository.get_team(self.team["id"])["permissions"]
+        self.assertEqual(saved["last_sync_error"], error)
+        self.assertEqual(saved["latest_sync_task"], task)
+        repository.update_team_observation(
+            self.team["id"], availability={
+                "status": "available", "checked_at": (now + timedelta(minutes=2)).isoformat(),
+            }, last_sync_error=None, manager_revision=1,
+        )
+        saved = repository.get_team(self.team["id"])["permissions"]
+        self.assertEqual(saved["availability"]["status"], "available")
+        self.assertIsNone(saved["last_sync_error"])

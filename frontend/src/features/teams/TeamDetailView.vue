@@ -252,6 +252,11 @@ function handleRoleChangeAccepted(receipt: TeamSyncActionResponse): void {
   void fetchDetail({ silent: true });
 }
 
+function handleMemberLeaveAccepted(receipt: TeamSyncActionResponse): void {
+  trackTask(receipt, '退出工作区');
+  void fetchDetail({ silent: true });
+}
+
 async function refreshTrackedTasks(): Promise<void> {
   const pending = trackedTasks.value.filter(task => !terminalTaskStatuses.has(task.status));
   if (!pending.length) return;
@@ -687,6 +692,7 @@ defineExpose({
       :visible="visible && section === 'members'"
       :callbacks="callbacks"
       @role-change-accepted="handleRoleChangeAccepted"
+      @member-leave-accepted="handleMemberLeaveAccepted"
     />
 
     <TeamInvitationsTab

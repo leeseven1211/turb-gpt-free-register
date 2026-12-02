@@ -415,7 +415,7 @@ def _reconcile_parent_task_cur(cur, parent_task_id: int, *, child_task_id: int |
     if (
         parent.get("source_system") == "team_management"
         and (
-            parent.get("task_type") in {"team_join", "team_join_request", "team_member_roles"}
+            parent.get("task_type") in {"team_join", "team_join_request", "team_member_roles", "team_member_leave"}
             or (
                 parent.get("task_type") in {"team_probe", "team_sync", "team_reverify"}
                 and not (_common._decode(parent.get("data")) or {}).get("identity_child")
@@ -2969,7 +2969,9 @@ def finish_run(
             confirmed_independent_partial = (
                 status_value == "partial_success" and receipt == "confirmed"
                 and (_confirmed_independent_payment_partial(cur, found, dependency_result)
-                     or _confirmed_account_setup_partial(cur, found, dependency_result))
+                     or _confirmed_account_setup_partial(cur, found, dependency_result)
+                     or (found.get("task_type") == "team_member_leave"
+                         and dependency_result.get("remote_left") is True))
             )
             confirmed_plan_refresh = (
                 status_value in {"failed", "partial_success", "cancelled", "stopped"}

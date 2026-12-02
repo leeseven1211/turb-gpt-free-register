@@ -274,6 +274,12 @@ def create_teams_blueprint(_context):
         payload, key = _payload("member_roles")
         return _json(service.change_member_roles(team_id, payload, key), _ACTION, 202)
 
+    @bp.post("/api/teams/<team_id>/members/leave")
+    @_endpoint
+    def leave_members(team_id):
+        payload, key = _payload("member_leave")
+        return _json(service.leave_members(team_id, payload, key), _ACTION, 202)
+
     @bp.get("/api/teams/<team_id>/invitations")
     @_endpoint
     def list_invitations(team_id):

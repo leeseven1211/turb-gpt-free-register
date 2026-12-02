@@ -40,17 +40,21 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-function mountDetail() {
+function mountDetail(options: { leaving?: boolean } = {}) {
   const detail = vi.fn<TeamsApi['detail']>(async () => ({
     team, permission_verified_at: null,
     actions: { sync: { enabled: true, reason_code: null }, reverify: { enabled: true, reason_code: null },
       join: { enabled: true, reason_code: null } },
   }));
   const listMembers = vi.fn<TeamsApi['listMembers']>(async () => ({
-    items: [{ ...member, role: completed ? 'admin' : 'member' }], total: 1, page: 1, page_size: 20, revision: 'members:1',
+    items: options.leaving && completed ? [] : [{
+      ...member, account: options.leaving ? { id: '1901', email: member.email, archived: false } : null,
+      role: completed ? 'admin' : 'member',
+    }], total: options.leaving && completed ? 0 : 1, page: 1, page_size: 20, revision: 'members:1',
   }));
   wrapper = mount(TeamDetailView, { attachTo: document.body, props: {
-    api: { detail, listMembers, changeMemberRoles: vi.fn(async () => receipt), syncTeam: vi.fn(async () => receipt) } as unknown as TeamsApi,
+    api: { detail, listMembers, changeMemberRoles: vi.fn(async () => receipt),
+      leaveMembers: vi.fn(async () => receipt), syncTeam: vi.fn(async () => receipt) } as unknown as TeamsApi,
     teamId: '7', section: 'members', visible: true, callbacks,
   } });
   return { detail, listMembers };
@@ -129,4 +133,30 @@ it('角色任务终态后的成员读取失败会继续刷新，恢复后显示�
   await vi.advanceTimersByTimeAsync(3000);
   await flushPromises();
   expect(wrapper.get('tbody tr td[data-label="角色"]').text()).toBe('管理员');
+});
+
+it('成员退出受理后跟踪精确任务，成员读取临时失败恢复后移出已加入名单', async () => {
+  const { detail, listMembers } = mountDetail({ leaving: true });
+  await flushPromises();
+  await wrapper.get('tbody tr').findAll('button').find(button => button.text() === '退出工作区')!.trigger('click');
+  await wrapper.get('#teamMemberLeaveForm').trigger('submit');
+  await flushPromises();
+  expect(wrapper.get('[aria-label="本页提交的工作区任务"]').text()).toContain('退出工作区');
+  const taskLink = wrapper.get('[aria-label="本页提交的工作区任务"] button');
+  await taskLink.trigger('click');
+  expect(callbacks.openTask).toHaveBeenCalledWith('4001', '5001');
+  completed = true;
+  listMembers.mockRejectedValueOnce(new Error('读取成员临时失败'));
+  await vi.advanceTimersByTimeAsync(3000);
+  await flushPromises();
+  expect(wrapper.find('td[data-label="成员"]').exists()).toBe(true);
+  await vi.advanceTimersByTimeAsync(3000);
+  await flushPromises();
+  expect(tasksApi.detail).toHaveBeenCalledWith('4001', expect.any(AbortSignal));
+  expect(detail.mock.calls.length).toBeGreaterThan(1);
+  expect(wrapper.find('td[data-label="成员"]').exists()).toBe(false);
+  expect(wrapper.get('[aria-label="本页提交的工作区任务"]').text()).toContain('已完成');
+  const count = vi.mocked(tasksApi.detail).mock.calls.length;
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(tasksApi.detail).toHaveBeenCalledTimes(count);
 });

@@ -46,6 +46,7 @@ _PAYLOAD_FIELDS = {
     "external_invitation": {"email"},
     "invitation": set(), "invitation_bulk": {"invitation_ids"},
     "member_roles": {"member_ids", "role"},
+    "member_leave": {"member_ids"},
 }
 _READ_POSTS = {"resolve", "preview"}
 
@@ -195,6 +196,7 @@ def validate_payload(kind, payload):
         "invitation_bulk": {"invitation_ids"},
         "external_invitation": {"email"},
         "member_roles": {"member_ids", "role"},
+        "member_leave": {"member_ids"},
     }.get(kind, set())
     for field in sorted(required):
         if field not in result:

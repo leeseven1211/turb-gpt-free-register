@@ -1880,6 +1880,81 @@
           }
         }
       }
+    },
+    "/api/teams/{team_id}/members/leave": {
+      "post": {
+        "operationId": "leaveTeamMembers",
+        "summary": "成员自行退出指定工作区",
+        "tags": [
+          "Team 管理"
+        ],
+        "responses": {
+          "202": {
+            "description": "已持久受理。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionReceiptResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "固定成员与本地账号身份，每位成员使用自己的认证材料退出指定工作区。持久 Task/Run 后逐项执行，部分失败继续，已确认退出回执可在重跑时补本地写回。当前管理母号需先更换，未关联本地账号的成员无法自行退出。",
+        "x-reject-unknown-query-parameters": true,
+        "x-idempotency": {
+          "required-one-of": [
+            "header:Idempotency-Key",
+            "body:idempotency_key"
+          ],
+          "normalization": "trim",
+          "equal-when-both-present": true,
+          "normalized-min-length": 16,
+          "normalized-max-length": 128,
+          "namespace": "teams",
+          "receipt-before-current-validation": true,
+          "description": "同键同路径同规范化请求复用原持久状态码与回执；同键变更路径、Team、操作、目标或执行选项返回 409 idempotency_conflict。先查原回执，再查名单到期、版本、当前权限。网络重发保留原键，新的人工作业使用新键；同目标未终态执行仍复用。"
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/team_id"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberLeaveRequest"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6139,6 +6214,27 @@
           "role"
         ],
         "description": "固定选择的成员记录与目标角色。允许包含未关联本地账号的远端成员，逐项执行并回查。"
+      },
+      "MemberLeaveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "member_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/LocalId"
+            }
+          },
+          "idempotency_key": {
+            "$ref": "#/components/schemas/IdempotencyKey"
+          }
+        },
+        "required": [
+          "member_ids"
+        ],
+        "description": "固定选择的已关联本地账号成员，每次最多 500 位，后台逐项自行退出。已退出成员可重跑核对本地归属释放。"
       }
     }
   }

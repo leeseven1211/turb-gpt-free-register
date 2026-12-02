@@ -148,6 +148,34 @@ describe('真实 Team 窄 DTO 与精确 ID', () => {
     });
     expect(headerKey(mock, 0)).toBe(headerKey(mock, 1));
   });
+  it('成员退出保留精确成员 ID、去重并在网络重试时复用幂等键', async () => {
+    const mock = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse(ACTION, 202));
+    vi.stubGlobal('fetch', mock);
+    const api = createTeamsApi();
+    const payload = { member_ids: [BIG_ID_B, BIG_ID_C, BIG_ID_B] };
+    await expect(api.leaveMembers(BIG_ID_A, payload)).rejects.toThrow('Failed to fetch');
+    expect(await api.leaveMembers(BIG_ID_A, payload)).toEqual(ACTION);
+    expect(mock.mock.calls[1]![0]).toBe(`/api/teams/${BIG_ID_A}/members/leave`);
+    expect(JSON.parse((mock.mock.calls[1]![1] as RequestInit).body as string)).toEqual({
+      member_ids: [BIG_ID_B, BIG_ID_C],
+    });
+    expect(headerKey(mock, 0).length).toBeGreaterThanOrEqual(16);
+    expect(headerKey(mock, 0)).toBe(headerKey(mock, 1));
+  });
+  it('成员退出显式幂等键与取消信号按契约发送', async () => {
+    const mock = vi.fn().mockResolvedValue(jsonResponse(ACTION, 202));
+    vi.stubGlobal('fetch', mock);
+    const controller = new AbortController();
+    await createTeamsApi().leaveMembers(BIG_ID_A, {
+      member_ids: [BIG_ID_C], idempotency_key: 'member-leave-test-123456',
+    }, controller.signal);
+    expect(headerKey(mock, 0)).toBe('member-leave-test-123456');
+    expect((mock.mock.calls[0]![1] as RequestInit).signal).toBe(controller.signal);
+    expect(JSON.parse((mock.mock.calls[0]![1] as RequestInit).body as string)).toEqual({
+      member_ids: [BIG_ID_C], idempotency_key: 'member-leave-test-123456',
+    });
+  });
 });
 
 describe('Team 错误与幂等', () => {

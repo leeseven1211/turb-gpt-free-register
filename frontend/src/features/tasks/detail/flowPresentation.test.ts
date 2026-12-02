@@ -199,6 +199,52 @@ describe('阶段与依赖展示', () => {
     expect(parent.get('.tc-team-child-tasks').text()).toContain('等待子任务创建');
     parent.unmount();
   });
+  it('退出父任务展示成员身份、退出阶段、失败原因与详情跳转', async () => {
+    const wrapper = mount(TaskProgress, { props: {
+      taskType: 'team_member_leave', filter: null, active: true, context: '1:10',
+      progress: {
+        task_id: 1, run_id: 10, revision: '1', outcome: { status: 'partial_success', is_coordinator: true, child_tasks: [
+          { task_id: '9007199254740993', run_id: '9223372036854775807', task_type: 'team_member_leave',
+            label: 'member@example.test', member_id: '9007199254740999', status: 'success',
+            current_stage: 'member_leave', available: true },
+          { task_id: '9007199254740995', run_id: '9223372036854775806', task_type: 'team_member_leave',
+            label: '成员 #9007199254740998', status: 'failed', current_stage: 'member_leave',
+            error_message: '成员退出请求未确认，可重跑继续核验', available: true },
+        ] }, main_steps: [step()],
+      },
+    } });
+    expect(wrapper.find('.tc-progress-track').exists()).toBe(false);
+    const rows = wrapper.findAll('.tc-team-child-task');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.get('.tc-team-child-task__main strong').text()).toBe('member@example.test');
+    expect(rows[0]!.text()).toContain('退出工作区');
+    expect(rows[1]!.text()).toContain('成员退出请求未确认');
+    await rows[0]!.get('button').trigger('click');
+    expect(wrapper.emitted('child')).toEqual([['9007199254740993', '9223372036854775807']]);
+    wrapper.unmount();
+  });
+  it('退出任务使用中文名称并提示等待退出，单成员执行保留阶段', () => {
+    const waiting = mount(TaskProgress, { props: {
+      taskType: 'team_member_leave', filter: null, active: true, context: '1:10',
+      progress: { task_id: 1, run_id: 10, revision: '1', outcome: {
+        status: 'queued', is_coordinator: true, child_tasks: [
+          { task_id: 2, run_id: 20, task_type: 'team_member_leave', status: 'queued', available: true },
+        ],
+      }, main_steps: [] },
+    } });
+    expect(waiting.get('.tc-team-child-tasks__heading strong').text()).toBe('等待成员退出');
+    expect(waiting.get('.tc-team-child-task__main strong').text()).toBe('Team 成员退出');
+    waiting.unmount();
+    const child = mount(TaskProgress, { props: {
+      taskType: 'team_member_leave', filter: null, active: true, context: '2:20',
+      progress: { task_id: 2, run_id: 20, revision: '1', outcome: {
+        status: 'running', is_coordinator: false, child_tasks: [],
+      }, main_steps: [step({ id: 'member_leave', label: '退出工作区', state: 'running' })] },
+    } });
+    expect(child.find('.tc-team-child-tasks').exists()).toBe(false);
+    expect(child.get('.tc-progress-track').text()).toContain('退出工作区');
+    child.unmount();
+  });
   it('team_join 等待态按父状态说明等待原因，不把不可用记录当作可跳转状态', async () => {
     const wrapper = mount(TaskProgress, { props: {
       taskType: 'team_join', filter: null, active: true, context: '1:10',

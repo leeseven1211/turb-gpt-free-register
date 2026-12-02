@@ -1,9 +1,9 @@
 import { A as e, C as t, F as n, G as r, H as i, K as a, L as o, M as s, Q as c, S as l, V as u, X as d, Z as f, _ as p, a as m, c as h, d as g, dt as _, et as v, f as y, ft as b, g as x, h as S, i as C, j as ee, k as w, l as T, lt as E, m as D, n as O, nt as k, o as A, s as te, st as j, t as M, v as N, x as P } from "./_plugin-vue_export-helper-CBsH_ZoE.js";
 import { n as F, t as ne } from "./tasks-DNVuPh6N.js";
 import { t as I } from "./bulkMutations-3wwPI3-H.js";
-import { A as L, C as R, D as re, E as z, F as B, I as ie, L as V, M as H, N as U, O as ae, P as W, S as oe, T as G, _ as K, a as se, b as q, c as ce, d as le, f as ue, g as de, h as fe, i as pe, j as me, k as J, l as Y, m as he, n as ge, o as _e, p as ve, r as ye, s as be, t as xe, u as Se, v as Ce, w as we, x as Te, y as Ee } from "./StepEvidence-5MCxUnKq.js";
+import { A as L, C as R, D as re, E as z, F as B, I as ie, L as V, M as H, N as U, O as ae, P as W, S as oe, T as G, _ as K, a as se, b as q, c as ce, d as le, f as ue, g as de, h as fe, i as pe, j as me, k as J, l as Y, m as he, n as ge, o as _e, p as ve, r as ye, s as be, t as xe, u as Se, v as Ce, w as we, x as Te, y as Ee } from "./StepEvidence--U-oNkdj.js";
 import { a as De, i as Oe, n as X } from "./taskIds-BlchWwUp.js";
-import { t as ke } from "./errorLabels-D-GIy0U3.js";
+import { t as ke } from "./errorLabels-Dg8tCJdV.js";
 import { n as Ae } from "./time-DOD6oyhP.js";
 import { n as je, r as Me, t as Ne } from "./ListFilterSummary-BLlZK2hr.js";
 import { n as Pe, t as Fe } from "./ColumnResizer-XOclQup1.js";
@@ -302,7 +302,7 @@ var We = {
 				"queued",
 				"pending"
 			].includes(R(e.status).toLowerCase())), t = R(e?.current_stage).toLowerCase();
-			return e?.task_type === "team_member_roles" ? "等待成员角色调整" : e?.task_type === "team_invite" || t === "invite" ? "等待发送邀请" : e?.task_type === "team_accept" || [
+			return e?.task_type === "team_member_roles" ? "等待成员角色调整" : e?.task_type === "team_member_leave" ? "等待成员退出" : e?.task_type === "team_invite" || t === "invite" ? "等待发送邀请" : e?.task_type === "team_accept" || [
 				"member_auth",
 				"accept",
 				"member_verify",
@@ -398,7 +398,7 @@ var We = {
 	},
 	emits: ["filter", "child"],
 	setup(t, { emit: r }) {
-		let a = t, s = r, c = D(() => a.taskType === "team_join" || a.taskType === "team_member_roles" && a.progress?.outcome?.is_coordinator === !0), u = D(() => a.progress?.main_steps || []), d = D(() => _e(a.progress?.main_steps)), f = D(() => {
+		let a = t, s = r, c = D(() => a.taskType === "team_join" || ["team_member_roles", "team_member_leave"].includes(a.taskType || "") && a.progress?.outcome?.is_coordinator === !0), u = D(() => a.progress?.main_steps || []), d = D(() => _e(a.progress?.main_steps)), f = D(() => {
 			let e = d.value.length;
 			return e <= 1 ? 1 : e === 2 ? 2 : e === 3 ? 3 : e === 4 ? 4 : e === 5 ? 5 : e === 6 ? 3 : e <= 8 ? 4 : 5;
 		}), m = v(null), h = D(() => u.value.find((e) => Ee(e) === m.value)), y = v(), C = null, w = D(() => K(a.progress?.outcome?.child_tasks).flatMap((e) => {

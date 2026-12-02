@@ -71,6 +71,7 @@ export const labels: Record<string, Record<string, string>> = {
     sub2api_scan:'扫描 Sub2API 异常账号', sub2api_repair:'调度 Sub2API 修复', sub2api_sync:'上传并启用 Sub2API',
     bulk_mutation:'执行批量变更', bulk_terminate:'执行批量终止', sentinel_check:'检查 Sentinel 资源',
     sales_sync:'同步店铺库存与订单', sales_listing:'核对与上架账号', sales_archive:'归档来源账号',
+    member_leave:'退出工作区',
     nested_live_check:'内联查活与刷新', remote_request:'远端请求', reconcile:'结果核验',
     device_replay:'设备证据重放', refresh_at:'改密前刷新会话', pre_login:'改密前登录准备',
     set_password:'设置账号密码', password_checkpoint:'保存密码检查点', password_reset:'重置账号密码', password_reset_otp:'验证密码重置邮件',
@@ -93,6 +94,7 @@ export const teamTaskTypeLabels: Record<string, string> = {
   team_join_request: 'Team 加入请求', team_join: '加入 Team', team_invite: 'Team 发送邀请',
   team_accept: 'Team 接受邀请', team_outbox_drain: 'Team 待发任务派发',
   team_member_roles: 'Team 成员角色调整',
+  team_member_leave: 'Team 成员退出',
 };
 
 export function label(group: string, value: unknown): string {

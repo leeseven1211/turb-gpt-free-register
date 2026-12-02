@@ -330,6 +330,17 @@ def patch_team(team_id, *, expected_revision, changes, probe_id=None, probe_revi
         values = {key: changes[key] for key in ("display_name", "planned_member_limit") if key in changes}
         manager = changes.get("manager_account_id")
         if manager is not None and int(manager) != team["manager_account_id"]:
+            from core.storage.operations import common as operation_common
+            tasks = operation_common._table("operation_tasks")
+            runs = operation_common._table("operation_runs")
+            present = _one(db, "SELECT to_regclass(%s) IS NOT NULL AND to_regclass(%s) IS NOT NULL AS ready",
+                           (tasks, runs))["ready"]
+            if present and _one(db, f"""
+                SELECT 1 FROM {tasks} t JOIN {runs} r ON r.id=t.last_run_id
+                WHERE t.team_id=%s AND t.account_id=%s AND t.task_type='team_member_leave'
+                  AND t.source_system='team_management' AND r.status=ANY(%s::text[]) LIMIT 1
+            """, (int(team_id), int(manager), list(ACTIVE_STATUSES))):
+                _error("team_member_leave_in_progress", "该账号正在退出工作区，完成后再选择管理母号")
             workspace, probe = _validate_probe(db, probe_id=probe_id, probe_revision=probe_revision,
                                                 manager_account_id=manager, workspace_id=team["workspace_id"])
             if not _claim_ownership(db, manager, team_id, kind="manager"):
@@ -373,13 +384,19 @@ def update_team_observation(team_id, *, availability=UNSET, last_sync_error=UNSE
             return team
         permissions = dict(team["permissions"] or {})
         if availability is not UNSET:
-            previous_at = (permissions.get("availability") or {}).get("checked_at")
+            previous = permissions.get("availability") or {}
+            previous_at = permissions.get("availability_observed_at") or previous.get("checked_at")
             observed_at = (availability or {}).get("checked_at")
             if previous_at and observed_at:
                 old_time = datetime.fromisoformat(str(previous_at).replace("Z", "+00:00"))
                 new_time = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
                 if new_time < old_time:
                     return team
+            if observed_at:
+                permissions["availability_observed_at"] = observed_at
+            # 成员已退出后可能无法再次取证，保留原停用证据及其真实核验时间。
+            if previous.get("status") == "deactivated" and (availability or {}).get("status") == "unknown":
+                availability = previous
             permissions["availability"] = availability
         if last_sync_error is not UNSET:
             permissions["last_sync_error"] = last_sync_error
@@ -453,12 +470,13 @@ def find_auth_context(account_id, workspace_id, *, conn=None):
 # 读取实现与写入共享表结构，但不调用初始化，避免 GET 产生 DDL 或投影写入。
 from core.storage.teams.reads import (  # noqa: E402
     get_team, list_teams, get_member, list_members, list_invitations, get_invitation,
-    get_account_states, get_account_memberships,
+    get_account_states, get_account_memberships, find_member_leave_receipt,
 )
 from core.storage.teams.joins import (  # noqa: E402
     prepare_external_invitation,
     create_join_request, create_retry_join_request, get_join_request, update_join_request, list_join_items, get_pending_join_items,
     accept_join_item, accept_join_window, mark_join_item, get_capacity, reserve_capacity,
     update_invitation, start_invitation_execution, apply_sync_snapshot, save_execution_receipt,
+    apply_member_leave_receipt,
     summarize_join_execution,
 )

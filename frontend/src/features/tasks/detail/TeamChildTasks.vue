@@ -27,6 +27,7 @@ const waitingLabel = computed(() => {
   const waitingChild = rows.value.find(child => ['waiting', 'queued', 'pending'].includes(text(child.status).toLowerCase()));
   const stage = text(waitingChild?.current_stage).toLowerCase();
   if (waitingChild?.task_type === 'team_member_roles') return '等待成员角色调整';
+  if (waitingChild?.task_type === 'team_member_leave') return '等待成员退出';
   if (waitingChild?.task_type === 'team_invite' || stage === 'invite') return '等待发送邀请';
   if (waitingChild?.task_type === 'team_accept' || ['member_auth', 'accept', 'member_verify', 'persist'].includes(stage)) return '等待成员核验';
   return '等待子任务';

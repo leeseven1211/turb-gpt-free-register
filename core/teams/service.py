@@ -319,6 +319,20 @@ def change_member_roles(team_id, payload, key):
     return _write(f"/api/teams/{team_id}/members/roles", payload, key, 202, action)
 
 
+def leave_members(team_id, payload, key):
+    """持久受理固定成员名单，由每位成员自己的账号执行退出。"""
+    from core.teams.member_leaves import enqueue_member_leaves
+    from core.teams.validation import validate_payload
+
+    payload = validate_payload("member_leave", payload)
+
+    def action(conn):
+        refs = enqueue_member_leaves(conn, int(team_id), payload, key)
+        return _action_receipt(team_id, refs, reused=bool(refs.get("reused")))
+
+    return _write(f"/api/teams/{team_id}/members/leave", payload, key, 202, action)
+
+
 def list_invitations(team_id, query):
     with _read() as conn:
         _team_or_error(team_id, conn=conn)

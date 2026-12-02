@@ -428,6 +428,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/teams/{team_id}/members/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 成员自行退出指定工作区
+         * @description 固定成员与本地账号身份，每位成员使用自己的认证材料退出指定工作区。持久 Task/Run 后逐项执行，部分失败继续，已确认退出回执可在重跑时补本地写回。当前管理母号需先更换，未关联本地账号的成员无法自行退出。
+         */
+        post: operations["leaveTeamMembers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1411,6 +1431,11 @@ export interface components {
             role: "owner" | "admin" | "member";
             idempotency_key?: components["schemas"]["IdempotencyKey"];
         };
+        /** @description 固定选择的已关联本地账号成员，每次最多 500 位，后台逐项自行退出。已退出成员可重跑核对本地归属释放。 */
+        MemberLeaveRequest: {
+            member_ids: components["schemas"]["LocalId"][];
+            idempotency_key?: components["schemas"]["IdempotencyKey"];
+        };
     };
     responses: {
         /** @description invalid_json */
@@ -2349,6 +2374,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MemberRolesRequest"];
+            };
+        };
+        responses: {
+            /** @description 已持久受理。 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionReceiptResponse"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    leaveTeamMembers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 写请求至少从此头或 JSON idempotency_key 提供一份；两处均提供时 trim 后必须完全相同，否则 422。request_id 不能代替本键。 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description 精确本地 ID，正整数十进制字符串。 */
+                team_id: components["parameters"]["team_id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberLeaveRequest"];
             };
         };
         responses: {

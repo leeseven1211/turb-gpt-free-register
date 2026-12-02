@@ -262,12 +262,14 @@ def read_team_member_role_child_tasks(
     parent_task: Mapping[str, Any],
     parent_run: Mapping[str, Any],
     public_status: bool = False,
+    task_type: str = "team_member_roles",
 ) -> list[dict[str, Any]]:
-    """角色父任务按固定执行轮次读取完整成员子任务，不经过摘要列表上限。"""
+    """成员操作父任务按固定执行轮次读取完整子任务，不经过摘要列表上限。"""
     data = _mapping(parent_run.get("data"))
     if data.get("identity_child") is True:
         return []
-    round_run_id = _positive_int(data.get("role_round_run_id")) or int(parent_run["id"])
+    round_key = "leave_round_run_id" if task_type == "team_member_leave" else "role_round_run_id"
+    round_run_id = _positive_int(data.get(round_key)) or int(parent_run["id"])
     cur.execute(
         f"""
         SELECT t.id AS child_task_id,t.task_type AS child_task_type,
@@ -278,24 +280,27 @@ def read_team_member_role_child_tasks(
             WHERE r.task_id=t.id ORDER BY r.run_no DESC,r.id DESC LIMIT 1
         ) rr ON TRUE
         WHERE t.parent_task_id=%s AND t.source_system='team_management'
-          AND t.task_type='team_member_roles' AND t.team_id=%s
+          AND t.task_type=%s AND t.team_id=%s
           AND t.data->>'coordinator_run_id'=%s
           AND COALESCE(t.data->>'deleted_by_user','false')<>'true'
         ORDER BY t.id
         """,
-        (int(parent_task["id"]), parent_task.get("team_id"), str(round_run_id)),
+        (int(parent_task["id"]), task_type, parent_task.get("team_id"), str(round_run_id)),
     )
     children = []
     for raw in cur.fetchall():
         value = dict(raw)
         task = {"id": value.pop("child_task_id"), "task_type": value.pop("child_task_type")}
         task_data = _mapping(_common._decode(value.pop("child_data")))
-        if any(str(task_data.get(key)) != str(data.get(key)) for key in (
-            "team_id", "workspace_id", "manager_account_id", "manager_revision", "role",
-        )):
+        binding_keys = (("team_id", "workspace_id") if task_type == "team_member_leave" else
+                        ("team_id", "workspace_id", "manager_account_id", "manager_revision", "role"))
+        if any(str(task_data.get(key)) != str(data.get(key)) for key in binding_keys):
             continue
         run = _common._normalize_compatibility_run(_common._row(value) or {})
         children.append((task, run, _mapping(task_data.get("member"))))
+    if task_type == "team_member_leave":
+        by_member = {str(member.get("member_id")): (task, run, member) for task, run, member in children}
+        children = list(by_member.values())
     run_ids = [int(run["id"]) for _, run, _ in children]
     events = {run_id: [] for run_id in run_ids}
     if run_ids:

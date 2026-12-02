@@ -15,7 +15,7 @@ const props = defineProps<{ progress: Progress | null; filter: string | null; ac
   execution?: Pick<OperationRun, 'error_message' | 'error_info'> | null }>();
 const emit = defineEmits<{ filter: [value: string | null]; child: [taskId: TaskId, runId: TaskId | null] }>();
 const hasTeamChildList = computed(() => props.taskType === 'team_join'
-  || props.taskType === 'team_member_roles' && props.progress?.outcome?.is_coordinator === true);
+  || ['team_member_roles', 'team_member_leave'].includes(props.taskType || '') && props.progress?.outcome?.is_coordinator === true);
 const allSteps = computed(() => props.progress?.main_steps || []);
 const steps = computed(() => phaseSteps(props.progress?.main_steps));
 const stepCols = computed(() => {

@@ -46,7 +46,7 @@ class TeamRemoteAdapter:
         self.max_pages = max_pages
 
     def _request(self, authentication, path, *, workspace_id=None, method="GET", body=None,
-                 allow_empty=False):
+                 allow_empty=False, allow_any_json=False):
         headers = authentication.session.get_chatgpt_headers(referer=_BASE + "/")
         headers["authorization"] = "Bearer " + authentication.access_token
         if workspace_id:
@@ -56,12 +56,12 @@ class TeamRemoteAdapter:
             if body is not None:
                 kwargs["json"] = body
             sender = getattr(authentication.session, method.lower(), None)
-            if sender is None and method == "PATCH":
-                # BrowserSession 的底层 curl 会话支持 PATCH；此边界只用于 Team 角色接口。
+            if sender is None and method in {"PATCH", "DELETE"}:
+                # 复用既有 curl 会话，Team 专用写接口不扩展注册会话调用契约。
                 attach_headers = getattr(authentication.session, "_attach_openai_target_headers_for_url", None)
                 if attach_headers is not None:
                     kwargs["headers"] = attach_headers(_BASE + path, headers)
-                sender = authentication.session.session.patch
+                sender = getattr(authentication.session.session, method.lower())
             response = sender(_BASE + path, **kwargs)
         except (CancellationRequested, OperationCancelled, OperationLeaseLost):
             raise
@@ -115,6 +115,8 @@ class TeamRemoteAdapter:
                 return {}
             raise TeamRemoteError("team_remote_response_invalid", "Team 远端响应不是 JSON") from None
         if not isinstance(result, dict):
+            if allow_any_json:
+                return {}
             raise TeamRemoteError("team_remote_response_invalid", "Team 远端响应不是对象")
         return result
 
@@ -368,6 +370,105 @@ class TeamRemoteAdapter:
                 if complete and target is not None and _role(target.get("role")) == role:
                     return {**result, "checked_at": checked_at}
             return {**result, "verified": False, "checked_at": _now()}
+
+    def leave_workspace(self, account_id, workspace_id, remote_user_id=None):
+        """按官方成员自退协议删除本人关系，目标路径与可用认证工作区分别绑定。"""
+        workspace_id = str(workspace_id or "").strip()
+        if not workspace_id:
+            raise TeamRemoteError("parameter_invalid", "退出目标工作区无效", retryable=False)
+        with self.auth.open(account_id, workspace_id) as authentication:
+            user_id = str(authentication.user_id or "")
+            if not user_id or remote_user_id is not None and str(remote_user_id) != user_id:
+                raise TeamRemoteError("account_identity_changed", "退出成员与当前认证用户身份不一致")
+            data = getattr(authentication, "accounts_check", None)
+            if data is None:
+                data = self._request(authentication, _CHECK)
+            workspaces = self._discover(authentication, workspace_id, data=data)
+            target = next((row for row in workspaces if row["workspace_id"] == workspace_id), None)
+            expected_member_id = user_id + "__" + workspace_id
+            if (target and target.get("remote_account_user_id")
+                    and target["remote_account_user_id"] != expected_member_id):
+                raise TeamRemoteError("account_identity_changed", "退出工作区关系属于其他用户身份")
+            if target and target["role"] == "owner" and target.get("is_deactivated") is True:
+                raise TeamRemoteError(
+                    "team_member_leave_deactivated_owner",
+                    "停用工作区的 Owner 需先重新激活并转移所有权，再自行退出",
+                )
+            active = {}
+            for key, entry in data["accounts"].items():
+                if not isinstance(entry, dict) or not isinstance(entry.get("account"), dict):
+                    continue
+                account = entry["account"]
+                identity = str(account.get("account_id") or (key if key != "default" else "") or "")
+                if (identity and account.get("is_deactivated") is not True
+                        and entry.get("can_access_with_session") is not False):
+                    active[identity] = account
+            current = str((getattr(authentication, "session_info", {}).get("account") or {}).get("id") or "")
+            actor_workspace_id = current if current in active else next(
+                (identity for identity, account in active.items() if account.get("structure") == "personal"),
+                next(iter(active), None),
+            )
+            if actor_workspace_id is None:
+                raise TeamRemoteError(
+                    "team_member_leave_active_workspace_required",
+                    "成员需有同账号下可访问的个人或其他工作区，才能自行退出目标工作区",
+                )
+            result = {
+                "workspace_id": workspace_id, "account_id": int(account_id), "remote_user_id": user_id,
+                "verified": True, "already_left": False, "checked_at": _now(),
+            }
+            role = target["role"] if target else "unknown"
+            if target is None:
+                # 单次工作区缺项不足以认定已退出，只有完整成员名单能提供明确缺席证据。
+                try:
+                    members, complete, _, checked_at = self._pages(authentication, workspace_id, "users")
+                except TeamRemoteError:
+                    members, complete = [], False
+                own = next((row for row in members if str(row.get("id") or "") == user_id
+                            or str(row.get("account_user_id") or "") == expected_member_id), None)
+                if complete and own is None:
+                    return {**result, "already_left": True, "checked_at": checked_at}
+                if own is not None:
+                    role = _role(own.get("role"))
+            if role == "owner":
+                owners = self._request(
+                    authentication,
+                    "/backend-api/accounts/" + quote(workspace_id, safe="") + "/users/owner_count",
+                    workspace_id=actor_workspace_id,
+                )
+                count = _integer(owners.get("owner_count"))
+                if count is None:
+                    raise TeamRemoteError("team_remote_response_invalid", "Owner 数量核验响应格式不符")
+                if count < 2:
+                    raise TeamRemoteError("team_member_leave_last_owner", "工作区至少需要保留一位 Owner")
+            path = ("/backend-api/accounts/" + quote(workspace_id, safe="") +
+                    "/users/" + quote(user_id, safe=""))
+            try:
+                # 官方停用工作区退出界面使用当前可用身份，目标停用工作区仅进入路径。
+                self._request(authentication, path, workspace_id=actor_workspace_id,
+                              method="DELETE", allow_empty=True, allow_any_json=True)
+            except TeamRemoteError as error:
+                details = {**error.details, "cause_code": error.code}
+                if (error.code in {"team_remote_network_failed", "team_remote_response_invalid"}
+                        or error.http_status is not None and error.http_status >= 500):
+                    raise TeamRemoteError(
+                        "team_member_leave_unconfirmed", "成员退出请求已发送，远端结果尚未确认，请重跑核验",
+                        http_status=error.http_status, details=details,
+                    ) from None
+                if error.http_status == 429:
+                    raise TeamRemoteError(
+                        "team_member_leave_rate_limited", "成员退出请求受到限流，请稍后重跑",
+                        http_status=error.http_status, details=details,
+                    ) from None
+                if error.http_status == 401:
+                    raise
+                raise TeamRemoteError(
+                    "team_member_leave_rejected",
+                    f"远端拒绝成员自行退出（HTTP {error.http_status}）",
+                    http_status=error.http_status, details=details,
+                ) from None
+            # 官方客户端以成功 DELETE 回执确认退出，后续名单刷新失败不撤销已确认事实。
+            return {**result, "checked_at": _now()}
 
     def invite(self, manager_account_id, workspace_id, email):
         """按官方客户端协议发普通成员邀请；先续接已有邀请，再核验远端回执。"""

@@ -9,7 +9,7 @@ import ListToolbar from '../../components/ListToolbar.vue';
 import TableState from '../../components/TableState.vue';
 import { useColumnWidths } from '../../shared/useColumnWidths';
 import TeamMemberRolesModal from './TeamMemberRolesModal.vue';
-import { canChangeTeamMemberRole } from './contracts';
+import { canChangeTeamMemberRole, teamMemberLeaveReason } from './contracts';
 import type {
   TeamDTO,
   TeamDecimalId,
@@ -36,6 +36,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   'role-change-accepted': [receipt: TeamSyncActionResponse];
+  'member-leave-accepted': [receipt: TeamSyncActionResponse];
 }>();
 
 const ROLE_OPTIONS = [
@@ -83,6 +84,7 @@ const facets = ref<TeamFacets>({});
 const selectedIds = ref<Set<TeamDecimalId>>(new Set());
 const roleTargets = ref<TeamMemberDTO[]>([]);
 const roleModalOpen = ref(false);
+const memberAction = ref<'roles' | 'leave'>('roles');
 const selectedMembers = computed(() => items.value.filter(member => selectedIds.value.has(member.id)));
 const selectableMembers = computed(() => items.value.filter(canChangeTeamMemberRole));
 const pageSelected = computed(() => selectableMembers.value.length > 0 &&
@@ -106,14 +108,26 @@ function toggleSelectRow(member: TeamMemberDTO, checked: boolean): void {
 }
 
 function openRoleModal(members: TeamMemberDTO[]): void {
+  memberAction.value = 'roles';
   roleTargets.value = members.filter(canChangeTeamMemberRole);
+  roleModalOpen.value = roleTargets.value.length > 0;
+}
+
+function openLeaveModal(members: TeamMemberDTO[]): void {
+  memberAction.value = 'leave';
+  roleTargets.value = [...members];
   roleModalOpen.value = roleTargets.value.length > 0;
 }
 
 function handleRoleAccepted(receipt: TeamSyncActionResponse): void {
   clearSelection();
-  props.callbacks.notify(`已受理 ${roleTargets.value.length} 名成员的角色调整，可在任务中心查看逐项结果`);
-  emit('role-change-accepted', receipt);
+  if (memberAction.value === 'leave') {
+    props.callbacks.notify(`已受理 ${roleTargets.value.length} 名成员的退出请求，可在任务中心查看逐项结果`);
+    emit('member-leave-accepted', receipt);
+  } else {
+    props.callbacks.notify(`已受理 ${roleTargets.value.length} 名成员的角色调整，可在任务中心查看逐项结果`);
+    emit('role-change-accepted', receipt);
+  }
 }
 
 const { widths, total: tableWidth, resize, resizeWithKeyboard } = useColumnWidths({
@@ -371,6 +385,14 @@ defineExpose({
         </button>
         <button
           type="button"
+          class="tm-btn tm-btn--danger"
+          :disabled="loading || !selectedMembers.length"
+          @click="openLeaveModal(selectedMembers)"
+        >
+          批量退出工作区
+        </button>
+        <button
+          type="button"
           class="tm-btn ui-refresh-button"
           :disabled="loading"
           @click="void fetchMembers()"
@@ -604,6 +626,15 @@ defineExpose({
                   调整角色
                 </button>
                 <button
+                  type="button"
+                  class="tm-btn tm-btn--sm tm-btn--danger"
+                  :disabled="loading || Boolean(teamMemberLeaveReason(member, team?.manager_account.id))"
+                  :title="teamMemberLeaveReason(member, team?.manager_account.id) || '使用此成员账号退出工作区'"
+                  @click="openLeaveModal([member])"
+                >
+                  退出工作区
+                </button>
+                <button
                   v-if="member.account"
                   type="button"
                   class="tm-btn tm-btn--sm"
@@ -619,6 +650,9 @@ defineExpose({
                 >
                   查看任务
                 </button>
+                <span v-if="teamMemberLeaveReason(member, team?.manager_account.id)" class="tm-cell-sub">
+                  {{ teamMemberLeaveReason(member, team?.manager_account.id) }}
+                </span>
               </div>
             </td>
           </tr>
@@ -660,6 +694,7 @@ defineExpose({
       :members="roleTargets"
       :open="roleModalOpen"
       :visible="visible"
+      :action="memberAction"
       @close="roleModalOpen = false"
       @accepted="handleRoleAccepted"
     />

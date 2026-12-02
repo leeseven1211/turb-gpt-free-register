@@ -30,6 +30,7 @@ import {
   type TeamListResponse,
   type TeamMembersListResponse,
   type TeamMembersQuery,
+  type TeamMemberLeavePayload,
   type TeamMemberRolesPayload,
   type TeamPatchPayload,
   type TeamPatchResponse,
@@ -288,6 +289,7 @@ export interface TeamsApi {
   reverifyTeam(teamId: TeamDecimalId, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
   listMembers(teamId: TeamDecimalId, query: TeamMembersQuery, signal?: AbortSignal): Promise<TeamMembersListResponse>;
   changeMemberRoles(teamId: TeamDecimalId, payload: TeamMemberRolesPayload, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
+  leaveMembers(teamId: TeamDecimalId, payload: TeamMemberLeavePayload, signal?: AbortSignal): Promise<TeamSyncActionResponse>;
   listInvitations(teamId: TeamDecimalId, query: TeamInvitationsQuery, signal?: AbortSignal): Promise<TeamInvitationsListResponse>;
   getInvitation(teamId: TeamDecimalId, invitationId: TeamDecimalId, signal?: AbortSignal): Promise<TeamInvitationDTO>;
   listCandidates(teamId: TeamDecimalId, query: TeamCandidatesQuery, signal?: AbortSignal): Promise<TeamCandidatesListResponse>;
@@ -387,6 +389,17 @@ export function createTeamsApi(): TeamsApi {
         `member_roles:${id}`,
         'POST',
         `/api/teams/${id}/members/roles`,
+        { ...payload, member_ids: [...new Set(payload.member_ids.map(memberId => teamDecimalId(memberId, '成员 ID')))] },
+        signal,
+      );
+    },
+
+    leaveMembers: (teamId, payload, signal) => {
+      const id = teamDecimalId(teamId, 'Team ID');
+      return teamMutate<TeamSyncActionResponse>(
+        `member_leave:${id}`,
+        'POST',
+        `/api/teams/${id}/members/leave`,
         { ...payload, member_ids: [...new Set(payload.member_ids.map(memberId => teamDecimalId(memberId, '成员 ID')))] },
         signal,
       );

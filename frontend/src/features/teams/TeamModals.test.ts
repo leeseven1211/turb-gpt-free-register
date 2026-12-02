@@ -99,6 +99,7 @@ function createStubTeamsApi(overrides: Partial<TeamsApi> = {}): TeamsApi {
     reverifyTeam: vi.fn<TeamsApi['reverifyTeam']>(),
     listMembers: vi.fn<TeamsApi['listMembers']>(),
     changeMemberRoles: vi.fn<TeamsApi['changeMemberRoles']>(),
+    leaveMembers: vi.fn<TeamsApi['leaveMembers']>(),
     listInvitations: vi.fn<TeamsApi['listInvitations']>(),
     getInvitation: vi.fn<TeamsApi['getInvitation']>(),
     listCandidates: vi.fn<TeamsApi['listCandidates']>(),

@@ -1327,6 +1327,24 @@ _TEAM_CAUSE_DETAILS: dict[str, tuple[str, str]] = {
     "team_role_change_target_changed": ("TEAM-ROLE-TARGET-CHANGED", "成员当前远端身份与固定目标不一致，请核验成员身份后重新发起"),
     "team_role_change_member_ineligible": ("TEAM-ROLE-MEMBER-INELIGIBLE", "固定目标尚未确认加入或缺少远端成员身份，请同步核验后重跑"),
     "team_role_change_receipt_missing": ("TEAM-ROLE-RECEIPT-MISSING", "角色调整未取得有效回执，重跑时先回读目标的远端角色"),
+    "team_member_leave_target_changed": ("TEAM-MEMBER-LEAVE-TARGET-CHANGED", "成员当前关联账号、远端身份或目标工作区与固定退出目标不符，请重新核验成员身份"),
+    "team_member_leave_manager": ("TEAM-MEMBER-LEAVE-MANAGER", "当前成员是指定管理母号，请先更换管理母号再退出工作区"),
+    "team_member_leave_invitation_active": ("TEAM-MEMBER-LEAVE-INVITATION-ACTIVE", "远端退出已核验，本地仍有未决邀请或活跃加入任务占用，请结束相关执行后重跑本地核验"),
+    "team_member_leave_manager_changed": ("TEAM-MEMBER-LEAVE-MANAGER-CHANGED", "退出执行期间的管理母号配置已变化，退出回执已保留，请按当前管理关系核验本地绑定"),
+    "team_member_leave_newer_evidence": ("TEAM-MEMBER-LEAVE-NEWER-EVIDENCE", "本地已有晚于本次退出核验的成员证据，请回读远端当前成员关系后重跑"),
+    "team_member_leave_member_missing": ("TEAM-MEMBER-LEAVE-MEMBER-MISSING", "本地成员记录已不存在，请同步核对固定退出目标"),
+    "team_member_leave_unlinked": ("TEAM-MEMBER-LEAVE-UNLINKED", "当前成员未关联本地账号，无法取得该成员自身的认证身份执行退出"),
+    "team_member_leave_ineligible": ("TEAM-MEMBER-LEAVE-INELIGIBLE", "当前成员状态或远端身份不满足退出条件，请同步核验后重跑"),
+    "team_member_leave_unconfirmed": ("TEAM-MEMBER-LEAVE-UNCONFIRMED", "成员退出请求的远端结果尚未确认，重跑时先回读目标工作区的成员关系"),
+    "team_member_leave_receipt_missing": ("TEAM-MEMBER-LEAVE-RECEIPT-MISSING", "成员退出未取得有效回执，重跑时先回读远端成员关系"),
+    "team_member_leave_last_owner": ("TEAM-MEMBER-LEAVE-LAST-OWNER", "当前成员是工作区最后一位 Owner，请先确认其他 Owner 后再退出"),
+    "team_member_leave_rate_limited": ("TEAM-MEMBER-LEAVE-RATE-LIMITED", "远端成员退出请求受到限流，请按实际回执延后重跑"),
+    "team_member_leave_rejected": ("TEAM-MEMBER-LEAVE-REJECTED", "远端已明确拒绝本次成员退出，请查看对应拒绝依据后重跑"),
+    "team_member_leave_actor_unavailable": ("TEAM-MEMBER-LEAVE-ACTOR-UNAVAILABLE", "执行退出的本地成员账号不存在或已停用，请恢复可用账号身份后重跑"),
+    "team_member_leave_in_progress": ("TEAM-MEMBER-LEAVE-IN-PROGRESS", "所选账号仍有成员退出任务执行中，请等待该任务结束后再设为管理母号"),
+    "team_member_leave_join_pending": ("TEAM-MEMBER-LEAVE-JOIN-PENDING", "退出已核验且本地实际归属已释放，原先待处理的加入请求仍可能继续加入，请查看对应加入请求"),
+    "team_member_leave_deactivated_owner": ("TEAM-MEMBER-LEAVE-DEACTIVATED-OWNER", "当前成员是已停用工作区的 Owner，请恢复该工作区后从设置中退出"),
+    "team_member_leave_active_workspace_required": ("TEAM-MEMBER-LEAVE-ACTIVE-WORKSPACE-REQUIRED", "缺少当前账号既有且可访问的工作区上下文，请恢复有效上下文后重跑退出"),
     "workspace_paid_seat_capacity_exhausted": ("TEAM-WORKSPACE-CAPACITY", "远端工作区已购席位不足，等待名额或同步后继续"),
     "workspace_join_request_pending": ("TEAM-JOIN-APPROVAL", "远端工作区加入申请仍在等待审批，请保留当前意图"),
     "workspace_invite_seat_type_mismatch": ("TEAM-INVITE-SEAT-TYPE", "远端邀请的席位类型与当前加入条件不符，请核对具体回执"),
@@ -1343,10 +1361,11 @@ _TEAM_NON_ERROR_REASONS = frozenset({
 _TEAM_RECEIPT_MISSING_CAUSES = frozenset({
     "team_invite_receipt_missing", "team_accept_receipt_missing",
     "team_role_change_receipt_missing", "team_role_change_unconfirmed",
+    "team_member_leave_receipt_missing", "team_member_leave_unconfirmed",
 })
 _TEAM_STAGES = frozenset({
     "manager_auth", "workspace_discovery", "permission_check", "manager_verify", "state_check",
-    "invite", "member_auth", "accept", "member_verify", "role_change", "persist",
+    "invite", "member_auth", "accept", "member_verify", "role_change", "member_leave", "persist",
 })
 
 _DEVICE_REPLAY_CAUSE_DETAILS: dict[str, tuple[str, str]] = {

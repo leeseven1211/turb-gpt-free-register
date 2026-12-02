@@ -16,7 +16,7 @@ SOURCE_SYSTEM = "team_management"
 RESOURCE_FAMILY = "openai_interactive"
 TASK_TYPES = (
     "team_probe", "team_sync", "team_reverify", "team_join_request",
-    "team_join", "team_invite", "team_accept", "team_outbox_drain", "team_member_roles",
+    "team_join", "team_invite", "team_accept", "team_outbox_drain", "team_member_roles", "team_member_leave",
 )
 _OUTBOX_KINDS = (
     "team_probe", "team_sync", "team_reverify", "team_permission_verify",
@@ -85,7 +85,9 @@ def enqueue_operation(conn, kind: str, payload: Mapping) -> dict:
     if name == "team_invite" or (name in {"team_probe", "team_sync", "team_reverify", "team_member_roles"}
                                 and data.get("identity_child") is True):
         account_id = data.get("manager_account_id") or team.get("manager_account_id")
-    elif name == "team_accept":
+    elif name == "team_accept" or (name == "team_member_leave"
+                                   and data.get("identity_child") is True
+                                   and not data.get("preflight_error") and not data.get("local_reconcile_only")):
         account_id = data.get("account_id")
     account_id = int(account_id) if account_id else None
     account = records.get_row(records.ACCOUNTS, account_id, conn=conn) if account_id else {}
@@ -398,7 +400,7 @@ def reconcile_execution_projections(*, recover=False) -> int:
                 FROM {_operation_table('operation_tasks')} t
                 JOIN {_operation_table('operation_runs')} r ON r.id=t.last_run_id
                 WHERE t.source_system=%s AND r.status='interrupted'
-                  AND t.task_type IN ('team_probe','team_sync','team_reverify','team_join_request','team_join','team_member_roles')
+                  AND t.task_type IN ('team_probe','team_sync','team_reverify','team_join_request','team_join','team_member_roles','team_member_leave')
                   AND COALESCE(t.data->>'identity_child','false')<>'true'
                 ORDER BY t.id
             """, (SOURCE_SYSTEM,))
@@ -406,9 +408,11 @@ def reconcile_execution_projections(*, recover=False) -> int:
                 data = dict(task.get("data") or {})
                 recovery_data = {"identity_run_id": None, "identity_task_id": None, "intent_fence": None,
                                  "invite_run_id": None, "accept_run_id": None}
-                if task["task_type"] == "team_member_roles":
+                if task["task_type"] in {"team_member_roles", "team_member_leave"}:
                     previous_data = dict(task.get("run_data") or {})
-                    recovery_data["role_round_run_id"] = previous_data.get("role_round_run_id") or task["run_id"]
+                    round_key = ("role_round_run_id" if task["task_type"] == "team_member_roles"
+                                 else "leave_round_run_id")
+                    recovery_data[round_key] = previous_data.get(round_key) or task["run_id"]
                 run = _operations().retry_runtime_task(task["id"], trigger="startup_recovery",
                     expected_previous_run_id=task["run_id"],
                     data=recovery_data, conn=conn)
@@ -1266,6 +1270,9 @@ def retry_task(task, *, request_key=None):
     if task_type == "team_member_roles":
         from core.teams.role_changes import retry_member_roles
         return retry_member_roles({**task, "data": data}, request_key=request_key)
+    if task_type == "team_member_leave":
+        from core.teams.member_leaves import retry_member_leaves
+        return retry_member_leaves({**task, "data": data}, request_key=request_key)
     if task_type not in {"team_probe", "team_sync", "team_reverify", "team_join_request"}:
         raise TeamError("parameter_invalid", "此 Team 任务不支持手动重跑", status=422)
     task_id = int(task["id"])
@@ -1372,11 +1379,13 @@ def terminate_task(task):
 def register_handlers():
     from core.operations.concurrency import register_admission_alias
     from core.teams.role_changes import execute_member_roles
+    from core.teams.member_leaves import execute_member_leaves
     handlers = {
         "team_probe": _probe, "team_sync": _sync, "team_reverify": _reverify,
         "team_join_request": _join_request, "team_join": _join,
         "team_invite": _invite, "team_accept": _accept, "team_outbox_drain": _drain,
         "team_member_roles": execute_member_roles,
+        "team_member_leave": execute_member_leaves,
     }
     for name, handler in handlers.items():
         register_admission_alias(name, "account_setup_retry")

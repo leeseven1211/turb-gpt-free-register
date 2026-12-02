@@ -69,6 +69,26 @@ def _ids(values):
     return list(dict.fromkeys(int(value) for value in values if 0 < int(value) < 2**63))
 
 
+def find_member_leave_receipt(team_id, member_id, *, account_id, remote_user_id, workspace_id, conn=None):
+    """恢复时读取精确成员身份的已确认远端退出回执，不依赖当前管理母号。"""
+    with _connection(conn) as db:
+        rows = _rows(db, f"""
+            SELECT * FROM {_table('team_execution_receipts')}
+            WHERE team_id=%s AND workspace_id=%s AND kind='member_leave'
+              AND facts->>'member_id'=%s AND facts->>'actor_account_id'=%s
+              AND facts->>'remote_user_id'=%s AND facts->'verified'='true'::jsonb
+            ORDER BY id DESC
+        """, (int(team_id), workspace_id, str(member_id), str(account_id), remote_user_id))
+        for row in rows:
+            try:
+                checked = datetime.fromisoformat(str(row["facts"].get("checked_at")).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if checked.tzinfo is not None:
+                return row
+        return None
+
+
 def _normalized_email(expression):
     """与账号现有表达式索引完全一致，避免每个目标扫描全账号表。"""
     return f"lower(btrim(COALESCE({expression},'')))"
@@ -106,7 +126,7 @@ def _team_select(conn):
             "SELECT count(*)::integer AS processing_count,"
             "max(COALESCE(r.heartbeat_at,r.created_at)) AS processing_updated_at "
             f"FROM {tasks} t JOIN {runs} r ON r.id=t.last_run_id "
-            "WHERE t.team_id=w.id AND t.task_type='team_member_roles' "
+            "WHERE t.team_id=w.id AND t.task_type IN ('team_member_roles','team_member_leave') "
             "AND t.source_system='team_management' AND t.account_id IS NULL "
             f"AND r.status IN ({_ACTIVE_SQL})"
             ") rp ON TRUE"

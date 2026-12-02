@@ -34,6 +34,7 @@ export type TeamSyncBulkResponse = Schemas['SyncBulkReceipt'];
 export type TeamMemberDTO = Schemas['MemberDTO'];
 export type TeamMembersListResponse = Schemas['MemberList'];
 export type TeamMemberRolesPayload = Schemas['MemberRolesRequest'];
+export type TeamMemberLeavePayload = Schemas['MemberLeaveRequest'];
 export type TeamMemberTargetRole = TeamMemberRolesPayload['role'];
 export type TeamInvitationDTO = Schemas['InvitationDTO'];
 export type TeamInvitationsListResponse = Schemas['InvitationList'];
@@ -68,6 +69,19 @@ export type TeamFacets = Readonly<Record<string, readonly TeamFacetOption[] | un
 /** 角色变更仅接受已核验加入且具有远端用户标识的成员。 */
 export function canChangeTeamMemberRole(member: Pick<TeamMemberDTO, 'membership_state' | 'remote_user_id'>): boolean {
   return member.membership_state === 'joined' && Boolean(member.remote_user_id);
+}
+
+/** 成员自退使用其本地账号登录，现任管理母号需先完成更换。 */
+export function teamMemberLeaveReason(
+  member: Pick<TeamMemberDTO, 'membership_state' | 'remote_user_id' | 'account'>,
+  managerAccountId?: TeamDecimalId,
+): string {
+  if (member.membership_state === 'left') return '成员已退出，可在任务中心查看结果或重试';
+  if (member.membership_state !== 'joined') return '成员关系待确认，请先同步核验';
+  if (!member.account) return '外部账号未关联本地账号，无法执行退出';
+  if (managerAccountId && member.account.id === managerAccountId) return '请先更换管理母号，再退出当前管理母号';
+  if (!member.remote_user_id) return '缺少远端用户标识，请先同步核验';
+  return '';
 }
 
 /** 普通账号接口的已确认成员关系摘要，不附加未确认邀请事实。 */
