@@ -22,7 +22,6 @@ from psycopg_pool import PoolTimeout
 from core.accounts.inspection import service as account_inspection_service
 from core.accounts import registration_retry as account_registration_retry
 from core.accounts.query import PLUS_SCOPES
-from core import account_task_store
 from core.storage import admin_repository
 from core.storage.accounts import bulk_mutations as account_bulk_mutations
 from core.storage.accounts import bulk_reads as account_bulk_reads

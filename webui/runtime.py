@@ -136,44 +136,6 @@ def _safe_operation_result(
 _NativeTaskLifecycle = operation_results.NativeTaskLifecycle
 
 
-def _run_codex_retry_worker(
-    email: str,
-    *,
-    batch_label: str | None = None,
-    clear_log: bool = True,
-    task_id: int | None = None,
-    task_trigger: str = "manual",
-) -> None:
-    """Execute one Codex retry; callers must reserve the account first."""
-    codex_retry_service.run_worker(
-        email,
-        batch_label=batch_label,
-        clear_log=clear_log,
-        task_id=task_id,
-        task_trigger=task_trigger,
-    )
-
-
-def _run_account_setup_worker(
-    email: str,
-    *,
-    task_id: int,
-    task_trigger: str,
-    steps: set[str] | tuple[str, ...] | list[str] | None = None,
-    force_password_reset: bool = False,
-    force_twofa_change: bool = False,
-) -> dict:
-    """Execute selected account configuration repair without starting Codex OAuth."""
-    return codex_retry_service.run_twofa_worker(
-        email,
-        task_id=task_id,
-        task_trigger=task_trigger,
-        steps=steps,
-        force_password_reset=force_password_reset,
-        force_twofa_change=force_twofa_change,
-    )
-
-
 def _run_account_completion_worker(
     email: str,
     *,
