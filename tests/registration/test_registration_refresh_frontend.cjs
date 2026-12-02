@@ -179,14 +179,14 @@ test('新建受理后越过旧挂起 GET 立即查询新批次；旧 GET 不得�
   await submit;
   assert.equal(h.calls.length, 2);
   assert.equal(h.calls[1].params.progress_batch_id, 'created');
-  assert.equal(h.owner.state.receipt.message.includes('2'), true);
+  assert.equal(h.notifications.at(-1), '已提交 2 个任务');
   h.calls[0].resolve(response('old', 'failed'));
   await flush();
   assert.equal(h.owner.state.loading, true);
   assert.notEqual(h.owner.state.batch?.batch_id, 'old');
   h.calls[1].reject(new Error('follow-up read failed'));
   await flush();
-  assert.equal(h.owner.state.receipt.tone, 'success');
+  assert.equal(h.notifications.at(-1), '已提交 2 个任务');
   assert.equal(h.owner.state.error, 'follow-up read failed');
   assert.equal(h.writes.length, 1);
 });
@@ -200,7 +200,8 @@ test('重复点击新建只发一次 POST，受理回执即使页面隐藏也保
   h.owner.setVisible(false);
   h.writes[0].resolve({submitted: 1, jobs: [{id: '9007199254740993', batch_id: 'accepted'}]});
   await Promise.all([one, two]);
-  assert.equal(h.owner.state.receipt.tone, 'success');
+  assert.equal(h.notifications.at(-1), '已提交 1 个任务');
+  assert.equal(h.owner.state.lastCreate.submitted, 1);
   assert.equal(h.calls.length, 1);
   h.owner.setVisible(true);
   assert.equal(h.writes.length, 1);
@@ -225,7 +226,7 @@ test('同批次重跑受理后显式 GET 作废旧失败 GET，保留调试 payl
   h.calls[2].resolve(response('same', 'running'));
   await flush();
   assert.equal(h.owner.state.batch.items[0].status, 'running');
-  assert.equal(h.owner.state.receipt.message, '已提交重跑');
+  assert.equal(h.notifications.at(-1), '已提交重跑');
 });
 
 test('摘要有所选批次但详情空缺时正常收口，不等待自己的在途请求', async t => {
@@ -360,12 +361,12 @@ test('相同在途任务动作只发一个POST，失败后可见恢复不会自�
   const b=assert.rejects(second,/transport response missing/);
   h.writes[0].reject(new Error('transport response missing'));
   await Promise.all([a,b]);
-  assert.equal(h.owner.state.receipt.tone,'danger');
+  assert.equal(h.notifications.at(-1),'transport response missing');
   h.owner.setVisible(true);
   h.calls[0].resolve(response('existing'));
   await flush();await h.tick();
   assert.equal(h.writes.length,1);
-  assert.equal(h.owner.state.receipt.tone,'danger');
+  assert.equal(h.notifications.length,1);
 });
 
 test('自动刷新共享同签名Promise与generation，显式刷新创建新代次',async t=>{

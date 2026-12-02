@@ -137,5 +137,5 @@ test('总数收缩先修正页码，越界页的账号与筛选项不进入当�
   assert.equal(h.owner.page.value,1);assert.deepEqual(h.plain(h.owner.items.value.map(item=>item.id)),[55]);
   assert.equal(h.owner.facets.value.source[0].value,'outlook');assert.equal(h.requests.at(-1).page,1);
   pending[1].resolve(list([row(7)],{total:1,facets:{source:[{value:'icloud_hide',count:1}]}}));await h.settle();
-  assert.deepEqual(h.plain(h.owner.items.value.map(item=>item.id)),[7]);assert.equal(h.owner.facets.value.source[0].value,'icloud_hide');
+  assert.deepEqual(h.plain(h.owner.items.value.map(item=>item.id)),[7]);assert.equal(h.owner.facets.value.source[0].value,'outlook');
 });

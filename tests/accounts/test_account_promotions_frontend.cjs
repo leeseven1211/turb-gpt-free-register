@@ -41,6 +41,7 @@ vm.runInContext([
   functionSource('_accountCountryDetailMarkup'),
   functionSource('_accountDetailAuthMethod'),
   functionSource('_accountPasswordAuthDisplay'),
+  functionSource('_accountTeamMembershipsMarkup'),
   functionSource('_accountDetailMarkup'),
 ].join('\n'), view);
 

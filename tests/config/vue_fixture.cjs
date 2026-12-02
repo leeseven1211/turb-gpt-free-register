@@ -9,7 +9,8 @@ const live = [];
 const field = (key, group = '通用配置', extra = {}) => ({key, group, label: key, type: 'str', value: '', ...extra});
 const flush = async () => {await new Promise(resolve => setImmediate(resolve)); await harness.nextTick();};
 function createConfigView(fields = [], dependencies = {}) {
-  const saves = [], requests = [];
+  const saves = [], requests = [], notifications = [];
+  const notify = dependencies.notify || ((message, options = {}) => notifications.push({message, ...options}));
   const api = {
     async getSchema() {return dependencies.getSchema ? dependencies.getSchema() : fields;},
     async save(updates) {
@@ -18,19 +19,20 @@ function createConfigView(fields = [], dependencies = {}) {
     },
     invalidate() {},
   };
-  const owner = createConfigDraft({api, initialFields: fields});
+  const owner = createConfigDraft({api, initialFields: fields, notify});
   const actions = createConfigActions(owner, {
     ...dependencies,
+    notify,
     request: async (url, options = {}) => {
       requests.push({url, options});
       if (dependencies.request) return dependencies.request(url, options);
       return url === '/api/extract-link/types' ? {items: [{type: 'plus', label: 'Plus'}]} : {ok: true};
     },
   });
-  const wrapper = harness.mount(Page, {props: {owner, actions}});
+  const wrapper = harness.mount(Page, {props: {owner, actions, notify}});
   live.push({owner, actions});
   return {
-    owner, actions, wrapper, saves, requests, dependencies,
+    owner, actions, wrapper, saves, requests, notifications, dependencies,
     async open(name) {wrapper.vm.open(name); await harness.nextTick();},
     async search(value) {await wrapper.get('#config-vue-search').setValue(value); await harness.nextTick();},
     async section(name) {await wrapper.get(`[data-config-subsection="${name}"]`).trigger('click');},

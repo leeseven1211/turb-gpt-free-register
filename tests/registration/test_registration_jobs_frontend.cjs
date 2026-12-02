@@ -11,7 +11,7 @@ test('注册请求不指定driver，保留后端driver/source/并发受理结果
   assert.equal(receipt.registration_driver,'protocol_oss_2');
   assert.equal(h.owner.state.lastCreate.registration_driver,'protocol_oss_2');
   assert.equal(h.owner.state.batchId,'batch-fixture');
-  assert.equal(h.owner.state.receipt.tone,'success');
+  assert.equal(h.notifications.at(-1),'已提交 50 个任务');
 });
 
 for(const workers of [30,50,100]){
@@ -35,14 +35,14 @@ test('无效并发/数量不发POST，也不把失败当成已受理',async t=>{
     await assert.rejects(h.owner.create({count,workers:3,email_source:'outlook',debug_enabled:false}),/正整数/);
   }
   assert.equal(h.writes.length,0);
-  assert.equal(h.owner.state.receipt,null);
+  assert.equal(h.notifications.length,0);
 });
 
-test('metadata合并来源capability并保留手动模式，隐藏时不读取metadata',async t=>{
+test('metadata保留来源状态与手动模式，隐藏时不读取metadata',async t=>{
   let reads=0;
-  const h=ownerFixture(t,{api:{metadata:async()=>{
+  const h=ownerFixture(t,{skipInitialMeta:true,api:{metadata:async()=>{
     reads++;
-    return {manual_mode:true,sources:[{value:'outlook',label:'Outlook',enabled:true}],registration_drivers:[{value:'roxy',label:'本地 Roxy'}],capabilities:{email_sources:{outlook:{enabled:false}}}};
+    return {manual_mode:true,sources:[{value:'outlook',label:'Outlook',enabled:false}],registration_drivers:[{value:'roxy',label:'本地 Roxy'}],capabilities:{features:{register:{enabled:true}}}};
   }}});
   await h.owner.ensureMeta();
   assert.equal(reads,0);
@@ -56,7 +56,7 @@ test('metadata合并来源capability并保留手动模式，隐藏时不读取me
 
 test('注册能力明确停用时，外部create也不提交并提供原因；刷新为可用后可再次发起',async t=>{
   let enabled=false;
-  const h=ownerFixture(t,{api:{metadata:async()=>({
+  const h=ownerFixture(t,{skipInitialMeta:true,api:{metadata:async()=>({
     sources:[{value:'outlook',enabled:true}],registration_drivers:[],
     capabilities:{features:{register:{enabled,reason:enabled?'':'synthetic browser unavailable'}}},
   })}});
@@ -66,7 +66,7 @@ test('注册能力明确停用时，外部create也不提交并提供原因；�
   blocked.catch(()=>{});
   assert.equal(h.writes.length,0,'disabled metadata must fence the external owner entry before POST');
   await assert.rejects(blocked,/synthetic browser unavailable/);
-  assert.equal(h.owner.state.receipt.tone,'warning');
+  assert.equal(h.notifications.at(-1),'synthetic browser unavailable');
   assert.equal(h.owner.state.creating,false);
   assert.equal(h.owner.registrationUnavailable.value,'synthetic browser unavailable');
   enabled=true;
@@ -76,5 +76,5 @@ test('注册能力明确停用时，外部create也不提交并提供原因；�
   assert.equal(h.writes.length,1);
   h.writes[0].resolve({submitted:1});
   await allowed;
-  assert.equal(h.owner.state.receipt.tone,'success');
+  assert.equal(h.notifications.at(-1),'已提交 1 个任务');
 });

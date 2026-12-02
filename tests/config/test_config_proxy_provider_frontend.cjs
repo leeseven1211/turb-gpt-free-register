@@ -38,7 +38,7 @@ test('测试使用当前供应商未保存参数，反馈加载成功且不隐�
   const call = view.requests.find(item => item.url === '/api/proxy-provider/test');
   assert.deepEqual(JSON.parse(call.options.body), {provider: '711proxy', api_url: 'https://example.test/api?key=unsaved', region: 'GB', protocol: 'socks5h', session_minutes: 45});
   resolve({ok: true, lease: {provider: '711proxy', region: 'GB', endpoint: 'proxy:80', exit_ip: '192.0.2.1'}}); await flush();
-  assert.equal(button.element.disabled, false); assert.match(view.wrapper.text(), /测试成功 · 711proxy/);
+  assert.equal(button.element.disabled, false); assert.match(view.actions.states.proxy.text, /测试成功 · 711proxy/); assert.match(view.notifications.at(-1)?.message || '', /测试成功 · 711proxy/);
   assert.equal(view.owner.readField('PROXY_1024_API_URL'), 'other-draft'); assert.equal(view.saves.length, 0);
 });
 test('测试沿用已保存密钥，失败不回显敏感异常且草稿保留', async () => {
@@ -47,6 +47,6 @@ test('测试沿用已保存密钥，失败不回显敏感异常且草稿保留',
   const button = view.wrapper.get('[data-config-action="test-proxy"]'); await button.trigger('click'); await flush();
   const payload = JSON.parse(view.requests.find(item => item.url === '/api/proxy-provider/test').options.body);
   assert.equal(payload.api_url, ''); assert.equal(payload.session_minutes, 60);
-  assert.match(view.wrapper.text(), /代理提取测试失败/); assert.doesNotMatch(view.wrapper.text(), /never-display/);
+  assert.match(view.actions.states.proxy.text, /代理提取测试失败/); assert.match(view.notifications.at(-1)?.message || '', /代理提取测试失败/); assert.doesNotMatch(view.actions.states.proxy.text, /never-display/); assert.doesNotMatch(view.wrapper.text(), /never-display/);
   assert.equal(button.element.disabled, false); assert.equal(view.owner.readField('PROXY_711_SESSION_MINUTES'), 60);
 });

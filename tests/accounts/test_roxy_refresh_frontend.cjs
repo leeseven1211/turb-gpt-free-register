@@ -55,17 +55,17 @@ test('刷新描述按驱动和布尔调试值生成，不固定承诺邮箱 OTP'
 });
 
 function operation({accepted = true, response, readConfig} = {}) {
-  const calls = {confirms: [], requests: [], tasks: [], legacyLogs: []};
+  const calls = {confirms: [], requests: [], tasks: [], taskLists: [], legacyLogs: []};
   const context = load(accounts, [
     'accountAtRefreshUiSettings', 'refreshSelectedToken',
   ], {
-    CONFIG: [], ACCOUNT_SELECTED: new Set(),
+    CONFIG: [], ACCOUNT_SELECTED: new Set(), ACCOUNTS: [{id: 7, email: 'fixture@example.test'}],
     getAccountOperationWorkers: () => 3,
     apiCached: readConfig || (async () => browserConfig),
     confirm: message => { calls.confirms.push(message); return accepted; },
     api: async (url, options) => {
       calls.requests.push({url, options});
-      return response || {started_count: 1, started: [{task_id: 7, run_id: 8, email: 'fixture@example.test'}]};
+      return response || {ok: true, started_count: 1, started: [{task_id: 7, run_id: 8, email: 'fixture@example.test'}]};
     },
     accountBulkQueueReasons: () => '', showToast() {},
     openAccountTaskLog: (...args) => calls.tasks.push(args),
@@ -73,17 +73,20 @@ function operation({accepted = true, response, readConfig} = {}) {
     loadAccounts: async () => {}, loadSummary() {}, updateAccountSelectionUi() {}, $: () => null,
   });
   installLegacyActionsFixture(context);
+  context.window.TaskCenter = {open: options => calls.taskLists.push(options)};
   return {context, calls};
 }
 
-test('确认使用已保存的 Roxy 配置并说明保留现场，打开本次任务日志', async () => {
+test('确认使用已保存的 Roxy 配置并说明保留现场，单账号入口打开本次任务日志', async () => {
   const {context, calls} = operation();
   const button = {disabled: false, textContent: '刷新AT'};
-  await context.refreshSelectedToken([7], button);
+  await context.window.AccountsPage.invokeAction('account-refresh-token', context.window.AccountsPage.getActionContext({ids: [7]}), button);
+  await new Promise(resolve => setImmediate(resolve));
   assert.match(calls.confirms[0], /Roxy 指纹浏览器.*重新登录/s);
   assert.match(calls.confirms[0], /全程抓包.*失败保留窗口/s);
   assert.deepEqual(JSON.parse(calls.requests[0].options.body), {account_ids: [7]});
   assert.deepEqual(calls.tasks, [[7, 8]]);
+  assert.deepEqual(calls.taskLists, []);
   assert.deepEqual(calls.legacyLogs, []);
   assert.equal(button.disabled, false);
   assert.equal(button.textContent, '刷新AT');
@@ -105,11 +108,13 @@ test('读取配置期间阻止重复提交，取消确认后恢复按钮且不�
   assert.equal(button.textContent, '刷新AT');
 });
 
-test('旧接口没有任务 ID 时继续打开本次账号日志', async () => {
-  const {context, calls} = operation({response: {started_count: 1, started: [{email: 'fixture@example.test'}]}});
-  await context.refreshSelectedToken([7], {disabled: false, textContent: '刷新AT'});
+test('旧接口没有任务 ID 时跳转到目标任务筛选且不打开旧日志弹窗', async () => {
+  const {context, calls} = operation({response: {ok: true, started_count: 1, started: [{email: 'fixture@example.test'}]}});
+  await context.window.AccountsPage.invokeAction('account-refresh-token', context.window.AccountsPage.getActionContext({ids: [7]}), {disabled: false, textContent: '刷新AT'});
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls.tasks, []);
-  assert.deepEqual(calls.legacyLogs, ['fixture@example.test']);
+  assert.deepEqual(calls.taskLists, [{filters: {type: 'token_refresh', target: 'fixture@example.test'}}]);
+  assert.deepEqual(calls.legacyLogs, []);
 });
 
 test('刷新 AT 驱动和调试字段只归属刷新 AT 策略，不重复进入账号补全', async () => {

@@ -67,7 +67,7 @@ test('查询失败保留已查询选项及分组草稿，恢复查询按钮',asy
   await ui.input().setValue('17,99');ui.behavior.request=async()=>{throw new Error('Sub2API 连接超时');};await ui.query();
   assert.equal(ui.input().element.value,'17,99');assert.equal(ui.owner.readField(key),'17,99');
   assert.match(ui.options().text(),/Plus（ID 17）/);assert.equal(ui.options().get('[data-sub2api-monitor-group-id="99"]').element.checked,true);
-  assert.match(ui.status().text(),/查询分组失败.*Sub2API 连接超时/);assert.equal(ui.button().element.disabled,false);
+  assert.match(ui.actions.states.sub2apiGroups.text,/查询分组失败.*Sub2API 连接超时/);assert.match(ui.notifications.at(-1)?.message||'',/查询分组失败.*Sub2API 连接超时/);assert.equal(ui.button().element.disabled,false);
 });
 
 test('中文逗号或空白分隔草稿可查询勾选并彻底取消指定分组',async()=>{
@@ -85,9 +85,12 @@ test('服务集成查看状态展示已保存巡检分组或全部范围',async(
   const ui=await createView('',async()=>({ok:true,monitor:{enabled:true,group_ids:[17,18]}}));
   await ui.search('SUB2API_API_BASE');await flush();
   const panel=ui.wrapper.get('[data-config-tool="sub2api"]');
+  assert.equal(panel.find('.config-action-status').exists(),false);
   await panel.findAll('button').find(button=>button.text()==='查看状态').trigger('click');await flush();
-  assert.match(panel.get('.config-action-status').text(),/巡检范围.*17.*18/);
+  assert.match(ui.actions.states.sub2api.text,/巡检范围.*17.*18/);
+  assert.match(ui.notifications.at(-1)?.message||'',/巡检范围.*17.*18/);
   ui.behavior.request=async()=>({ok:true,monitor:{enabled:true,group_ids:[]}});
   await panel.findAll('button').find(button=>button.text()==='查看状态').trigger('click');await flush();
-  assert.match(panel.get('.config-action-status').text(),/巡检范围.*全部分组/);
+  assert.match(ui.actions.states.sub2api.text,/巡检范围.*全部分组/);
+  assert.match(ui.notifications.at(-1)?.message||'',/巡检范围.*全部分组/);
 });

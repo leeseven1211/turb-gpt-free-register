@@ -86,7 +86,8 @@ test('回执只清已保存项，私密值不回显，刷新失败仍说明哪�
   assert.equal(view.owner.isDirty('API_KEY'), false);
   assert.equal(view.owner.readField('API_KEY'), '');
   assert.equal(JSON.stringify(view.owner.fields.value).includes('SYNTHETIC_PRIVATE_KEY'), false);
-  assert.match(view.wrapper.text(), /42/);
+  assert.equal(view.owner.receipt.value.persistedDbRevision, 42);
+  assert.match(view.notifications.at(-1)?.message || '', /数据库保存版本 42/);
 });
 
 test('保存前发出的读取晚返回时不会覆盖新配置或新草稿', async () => {

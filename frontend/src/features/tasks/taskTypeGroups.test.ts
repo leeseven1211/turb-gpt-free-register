@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {label, labels} from './presentation';
+import {label, labels, teamTaskTypeLabels} from './presentation';
 import {taskTypeGroups, taskTypeLabel} from './taskTypeGroups';
 
 describe('任务类型分类', () => {
@@ -10,7 +10,7 @@ describe('任务类型分类', () => {
     expect(types).toEqual(expect.arrayContaining(Object.keys(labels.task_type)));
     expect(groups.some(group => group.key === 'other')).toBe(false);
     const team = groups.find(group => group.key === 'team')!;
-    expect(team.options).toHaveLength(8);
+    expect(team.options).toHaveLength(Object.keys(teamTaskTypeLabels).length);
     for (const {value, label: title} of team.options) {
       expect(title).toMatch(/[\u4e00-\u9fff]/);
       expect(label('task_type', value)).toBe(title);
