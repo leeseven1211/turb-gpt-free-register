@@ -1,6 +1,6 @@
 # 统一任务诊断实施计划
 
-> 执行代理：实施时使用 superpowers:subagent-driven-development 或 superpowers:executing-plans，按独立任务完成实现、验证和 review。当前为待评审计划，所有复选框均未执行。
+> 执行代理：实施时使用 superpowers:subagent-driven-development 或 superpowers:executing-plans，按独立任务完成实现、验证和 review。用户已确认按计划全部实施；复选框随独立评审及验证结果更新。
 
 **目标：** 让 40 个任务类型的步骤、原因、执行事实、页面及筛选使用同一份规范诊断。
 
@@ -44,8 +44,8 @@ P14全范围上线须经过P15覆盖核验 → P16历史更正 → P17最终验�
 
 **接口：** 定义设计中的 TaskDiagnostic、Issue、Location、ActionFact、CauseRef；`get_reason(reason_code)` 返回 ReasonDefinition；`validate_observation(observation)` 只校验/复制受控结构，不接数据库。catalog 导出 DIAGNOSTIC_ADAPTERS（仅诊断适配登记表，不是执行器注册表），逐批登记类型与诊断适配函数。
 
-- [ ] 建立旧原因映射清单，区分明确细因、泛码、控制原因、诊断缺口；登记 twofa_prior_activation_unconfirmed。
-- [ ] 添加测试并确认在未实现模块时失败：
+- [x] 建立旧原因映射清单，区分明确细因、泛码、控制原因、诊断缺口；登记 twofa_prior_activation_unconfirmed。
+- [x] 添加测试并确认在未实现模块时失败：
 
 ```python
 def test_known_reason_has_stable_category_and_label():
@@ -57,9 +57,9 @@ def test_diagnostic_does_not_define_execution_policy():
     assert {'retryability', 'next_action', 'can_retry'}.isdisjoint(TaskDiagnostic.__annotations__)
 ```
 
-- [ ] 实现契约和唯一原因目录；前端短语从该目录生成，兼容别名不复制成第二份原因。
-- [ ] 运行 `.venv/bin/python -m unittest tests.operations.test_diagnostic_contracts tests.operations.test_diagnostic_catalog -v`；要求目录唯一、全部已接入原因有中文标签、未知码保留原码及诊断缺口。
-- [ ] review 范围与命名；提交单元建议：`feat: 定义统一任务诊断契约与原因目录`。
+- [x] 实现契约和唯一原因目录；前端短语从该目录生成，兼容别名不复制成第二份原因。
+- [x] 运行 `.venv/bin/python -m unittest tests.operations.test_diagnostic_contracts tests.operations.test_diagnostic_catalog -v`；要求目录唯一、全部已接入原因有中文标签、未知码保留原码及诊断缺口。
+- [x] review 范围与命名；提交单元建议：`feat: 定义统一任务诊断契约与原因目录`。
 
 ## P02：实现纯诊断规范化与旧数据适配
 
@@ -399,4 +399,4 @@ npm --prefix frontend run build
 
 ## 完成定义
 
-P01–P06 为第一批；P07–P13 为第二批；P14 为第三批；P15–P16 为第四批；P17 是跨批收口。任何实现任务不能替代设计中单列的行为方案。当前仅文档完成，所有实现和发布步骤尚未开始。
+P01–P06 为第一批；P07–P13 为第二批；P14 为第三批；P15–P16 为第四批；P17 是跨批收口。任何实现任务不能替代设计中单列的行为方案。当前正在分批实施；完成情况以各项复选框和最终验收记录为准。
