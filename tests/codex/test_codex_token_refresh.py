@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from core.storage import admin_repository
 from core.codex import token_refresh_service as service
 from core import db
+from core.storage.codex import repository as codex_repository
 from core.operations import task_gateway
 from core.storage.operations import store as operation_store
 from core.storage import records as record_store
@@ -23,7 +24,7 @@ class CodexOauthMetadataTests(unittest.TestCase):
             "sub2_uploaded_count": 1,
             "oauth_refresh_error": "invalid_grant",
         }
-        with patch.object(db, "_patch_codex", return_value=existing) as save:
+        with patch.object(codex_repository, "_patch_codex", return_value=existing) as save:
             db.reset_codex_exported("codex-a@example.com-free.json")
         self.assertEqual(
             save.call_args.args,

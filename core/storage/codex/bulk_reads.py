@@ -11,7 +11,7 @@ from core.storage import postgres, records
 
 def read_many(filenames: Iterable[object]) -> dict[str, object]:
     """对所有合法文件名执行一次集合读取，逐项验证留在原下载用例。"""
-    from core.storage.db_legacy import _validate_codex_filename
+    from core.storage.codex.repository import validate_codex_filename
 
     names = []
     seen = set()
@@ -19,7 +19,7 @@ def read_many(filenames: Iterable[object]) -> dict[str, object]:
         if not isinstance(value, str):
             continue
         try:
-            name = _validate_codex_filename(value)
+            name = validate_codex_filename(value)
         except ValueError:
             continue
         if name not in seen:
@@ -39,9 +39,9 @@ def read_many(filenames: Iterable[object]) -> dict[str, object]:
 
 def read_credential(snapshot: Mapping[str, object], filename: str) -> tuple[str, str]:
     """沿用单条读取的校验、缺失分类和下载 JSON 格式，只访问已读快照。"""
-    from core.storage.db_legacy import _validate_codex_filename
+    from core.storage.codex.repository import validate_codex_filename
 
-    name = _validate_codex_filename(filename)
+    name = validate_codex_filename(filename)
     content = snapshot.get(name)
     if not isinstance(content, dict):
         raise ValueError(f"凭证不存在: {name}")

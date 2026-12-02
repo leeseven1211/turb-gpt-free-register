@@ -7,8 +7,9 @@ import logging
 from core import db
 from core.codex import token_refresh_service as refresh
 from core.operations import task_gateway
-from core.storage import db_legacy, records
+from core.storage import records
 from core.storage.codex import bulk_submission as codex_storage
+from core.storage.codex.repository import codex_public_row, validate_codex_filename
 from core.storage.operations import schema
 from core.storage.operations.bulk_submission import create_specs
 
@@ -86,7 +87,7 @@ def resolve_account_ids(conn, tasks: dict[int, dict]) -> set[int]:
     for task in tasks.values():
         name = _filename(task)
         try:
-            db_legacy._validate_codex_filename(name)
+            validate_codex_filename(name)
         except ValueError:
             continue
         filenames.append(name)
@@ -95,7 +96,7 @@ def resolve_account_ids(conn, tasks: dict[int, dict]) -> set[int]:
     for offset in range(0, len(names), _CHUNK_SIZE):
         credentials = codex_storage.credentials(conn, filenames=names[offset:offset + _CHUNK_SIZE])
         emails = sorted({email for row in credentials
-                         if (email := str(db_legacy._codex_public_row(row).get("email") or "").strip().lower())})
+                         if (email := str(codex_public_row(row).get("email") or "").strip().lower())})
         resolved.update(int(row["id"]) for row in codex_storage.accounts(conn, emails=emails, for_update=False))
     return resolved
 
@@ -112,7 +113,7 @@ def _prepare_chunk(conn, tasks: dict[int, dict], accounts: dict[int, dict], snap
         else:
             name = _filename(task)
             try:
-                db_legacy._validate_codex_filename(name)
+                validate_codex_filename(name)
             except ValueError:
                 output[task_id] = _reply({"accepted": False, "error": "Codex 凭证不存在", "filename": name})
             else:
@@ -123,7 +124,7 @@ def _prepare_chunk(conn, tasks: dict[int, dict], accounts: dict[int, dict], snap
         conn, filenames=list(dict.fromkeys(valid.values())))}
     # 原入口按凭证邮箱定位本地账号；凭证的 provider account_id 不是本地账号 ID。
     credential_emails = sorted({email for row in credentials.values()
-        if (email := str(db_legacy._codex_public_row(row).get("email") or "").strip().lower())})
+        if (email := str(codex_public_row(row).get("email") or "").strip().lower())})
     selected = codex_storage.accounts(conn, emails=credential_emails, for_update=locked_account_ids is None)
     if locked_account_ids is not None:
         unlocked = {int(row["id"]) for row in selected} - locked_account_ids
@@ -146,7 +147,7 @@ def _prepare_chunk(conn, tasks: dict[int, dict], accounts: dict[int, dict], snap
         if row is None:
             output[task_id] = _reply({"accepted": False, "error": "Codex 凭证不存在", "filename": name})
             continue
-        public = db_legacy._codex_public_row(row)
+        public = codex_public_row(row)
         decorated = refresh.decorate_row(public)
         base = {"accepted": False, "filename": name}
         if str(decorated.get("oauth_account_status") or "").strip().lower() == "deactivated":

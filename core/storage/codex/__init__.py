@@ -4,14 +4,33 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from core.storage import records as record_store
+from core.storage.codex.repository import (  # noqa: F401
+    archive_codex,
+    codex_accounts_summary,
+    codex_public_row,
+    delete_codex_credential,
+    list_codex_accounts,
+    mark_codex_exported,
+    mark_codex_oauth_refresh,
+    mark_codex_sub2_sync_error,
+    mark_codex_sub2_uploaded,
+    read_codex_credential,
+    reset_codex_exported,
+    save_codex_credential_record,
+    validate_codex_filename,
+    write_codex_credential,
+)
 
 _NAMES = {
     "get_account_by_email",
+    "mark_codex_account_deactivated", "update_account_codex_operation_state",
+    "account_is_deactivated",
+}
+_CODEX_NAMES = {
     "save_codex_credential_record", "write_codex_credential", "list_codex_accounts", "archive_codex",
     "read_codex_credential", "mark_codex_exported", "mark_codex_sub2_uploaded", "mark_codex_sub2_sync_error",
     "mark_codex_oauth_refresh", "reset_codex_exported", "delete_codex_credential", "codex_accounts_summary",
-    "mark_codex_account_deactivated", "update_account_codex_operation_state",
-    "account_is_deactivated",
+    "validate_codex_filename", "codex_public_row",
 }
 
 
@@ -29,17 +48,17 @@ def __getattr__(name: str) -> Any:
 
 def get_codex_account(filename: str) -> dict | None:
     """按唯一文件名读取一份列表元数据，不扫描全部凭证。"""
-    name = _legacy("_validate_codex_filename")(filename)
+    name = validate_codex_filename(filename)
     row = record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", name)
-    return _legacy("_codex_public_row")(row) if row else None
+    return codex_public_row(row) if row else None
 
 
 def get_codex_accounts_by_filenames(filenames: list[str]) -> dict[str, dict]:
     """一次集合查询定位显式文件名，避免批量入口逐项全量列表。"""
-    names = list(dict.fromkeys(_legacy("_validate_codex_filename")(value) for value in filenames))
+    names = list(dict.fromkeys(validate_codex_filename(value) for value in filenames))
     if not names:
         return {}
-    return {row["filename"]: _legacy("_codex_public_row")(row)
+    return {row["filename"]: codex_public_row(row)
             for row in record_store.list_rows(record_store.CODEX_CREDENTIALS,
                 where="filename=ANY(%s)", params=(names,))}
 
@@ -52,7 +71,7 @@ def get_codex_account_by_email(email: str) -> dict | None:
     rows = record_store.list_rows(record_store.CODEX_CREDENTIALS,
         where="LOWER(BTRIM(email))=%s", params=(normalized,),
         order_by="COALESCE(mtime,updated_at) DESC,id DESC", limit=1)
-    return _legacy("_codex_public_row")(rows[0]) if rows else None
+    return codex_public_row(rows[0]) if rows else None
 
 
 def _callback_filename(filename: str) -> str:
@@ -89,5 +108,7 @@ def read_codex_callback_receipt(filename: str) -> dict | None:
     )
 
 
-__all__ = sorted(_NAMES | {"save_codex_callback_receipt", "read_codex_callback_receipt",
-                         "get_codex_account", "get_codex_accounts_by_filenames", "get_codex_account_by_email"})
+__all__ = sorted(_NAMES | _CODEX_NAMES | {
+    "save_codex_callback_receipt", "read_codex_callback_receipt",
+    "get_codex_account", "get_codex_accounts_by_filenames", "get_codex_account_by_email",
+})
