@@ -20,6 +20,7 @@ ACTION_TARGETS = (
     "core.integrations.c2a.monitor:register_actions",
     "core.maintenance.sentinel:register_actions",
     "core.sales.runtime:register_actions",
+    "core.teams.runtime:register_actions",
 )
 
 
