@@ -201,20 +201,44 @@ def _candidates(cutoff, limit, after):
     return available, empty_batches, len(busy) + len(proposed_batches) - len(empty_batches), cursor
 
 
+def _primary_event_versions(cur, task_ids):
+    """仅按已保存的四个主证据编号查询实表，同时核对事件的 Task 和 Run 归属。"""
+    cur.execute(f"""SELECT e.id, e.xmin::text AS version
+        FROM {table('operation_runs')} r
+        CROSS JOIN generate_series(0, 3) AS slot(i)
+        CROSS JOIN LATERAL (SELECT (r.diagnostic #> '{{basis,evidence_tokens}}')->>slot.i AS token) ref
+        JOIN {table('operation_events')} e ON e.run_id=r.id AND e.task_id=r.task_id AND e.id=CASE
+            WHEN ref.token ~ '^[1-9][0-9]{{0,18}}:[0-9a-f]{{32}}$'
+                AND pg_input_is_valid(split_part(ref.token, ':', 1), 'bigint')
+            THEN split_part(ref.token, ':', 1)::bigint END
+        WHERE r.task_id=ANY(%s) AND r.diagnostic IS NOT NULL""", (task_ids,))
+    return {row['id']: row['version'] for row in cur.fetchall()}
+
+
 def _event_piece(task_ids):
-    """Use the (task_id,id) index and stop after the first unselected event, even for a huge task."""
+    """普通事件按原行数和字节限制取页，主证据随最后一段的 Run 归档。"""
     versions = []
     size = 0
     with _database() as conn, conn.cursor() as cur:
+        primary = _primary_event_versions(cur, task_ids)
         for task_id in task_ids:
             cur.execute(f"""SELECT id, xmin::text AS version, octet_length(row_to_json(e)::text) AS size
-                FROM {table('operation_events')} e WHERE task_id=%s ORDER BY id LIMIT %s""",
-                        (task_id, _EVENT_ROWS + 1 - len(versions)))
+                FROM {table('operation_events')} e WHERE task_id=%s AND NOT (id=ANY(%s::bigint[]))
+                ORDER BY id LIMIT %s""", (task_id, list(primary), _EVENT_ROWS + 1 - len(versions)))
             for row in cur.fetchall():
                 if len(versions) == _EVENT_ROWS or (versions and size + row['size'] > _PAGE_BYTES):
                     return versions, True
                 versions.append((row['id'], row['version']))
                 size += row['size']
+        if primary and versions:
+            if len(primary) + len(versions) > _EVENT_ROWS:
+                return versions, True
+            cur.execute(f"SELECT sum(octet_length(row_to_json(e)::text)) AS size "
+                        f"FROM {table('operation_events')} e WHERE id=ANY(%s)", (list(primary),))
+            if size + (cur.fetchone()['size'] or 0) > _PAGE_BYTES:
+                return versions, True
+        # 只余主证据时即使超过普通页预算也要完成；Section.pages 依旧分多页读取正文。
+        versions.extend(primary.items())
     return versions, False
 
 
@@ -250,9 +274,14 @@ class Section:
     params: tuple
     keys: tuple = ('id',)
 
+    def version_sql(self):
+        if self.relation == 'operation_runs':
+            return "(r.xmin::text || ':' || r.diagnostic_revision::text)"
+        return 'r.xmin::text'
+
     def versions(self, cur, *, lock=False, limit=None):
         keys = ','.join(self.keys)
-        sql = f"SELECT {keys},r.xmin::text AS _version FROM {table(self.relation)} r WHERE {self.where} ORDER BY {keys}"
+        sql = f"SELECT {keys},{self.version_sql()} AS _version FROM {table(self.relation)} r WHERE {self.where} ORDER BY {keys}"
         params = self.params
         if limit is not None:
             sql += ' LIMIT %s'
@@ -275,7 +304,7 @@ class Section:
                 params = (*params, *end)
             with _database() as conn, conn.cursor() as cur:
                 cur.execute(f"""WITH page AS MATERIALIZED (
-                    SELECT r.*,r.xmin::text AS _version,octet_length(row_to_json(r)::text) AS _bytes
+                    SELECT r.*,{self.version_sql()} AS _version,octet_length(row_to_json(r)::text) AS _bytes
                     FROM {table(self.relation)} r WHERE {where} ORDER BY {keys} LIMIT %s
                 ), sized AS (SELECT page.*,sum(_bytes) OVER (ORDER BY {keys}) AS _total FROM page)
                 SELECT * FROM sized WHERE _total <= %s OR _total=_bytes ORDER BY {keys}""",
@@ -407,6 +436,9 @@ class Piece:
             self._check(cur, 'tasks')
             # The Task FK prevents later inserts. Do not acquire a newly discovered Run after its Task.
             self._check(cur, 'runs', lock=False)
+            if self.partial and not _primary_event_versions(cur, self.task_ids).keys().isdisjoint(self.event_ids):
+                # 选页到建立 Run 基线期间，普通事件也可能被更正为当前主证据。
+                raise SnapshotChanged
             self._lock_sources(cur)
             self._check(cur, 'events')
             if not self.partial:

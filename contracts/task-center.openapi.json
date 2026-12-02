@@ -1286,6 +1286,28 @@
               "null"
             ],
             "additionalProperties": true
+          },
+          "diagnostic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskDiagnostic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diagnostic_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "diagnostic_state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "legacy",
+              "stale"
+            ]
           }
         },
         "required": [
@@ -1806,6 +1828,28 @@
             "type": "string",
             "description": "仅 Team 任务返回；精确本地 Team ID 十进制字符串",
             "pattern": "^[1-9][0-9]*$"
+          },
+          "diagnostic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskDiagnostic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diagnostic_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "diagnostic_state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "legacy",
+              "stale"
+            ]
           }
         },
         "required": [
@@ -2129,6 +2173,12 @@
                 "type": "null"
               }
             ]
+          },
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [],
@@ -2309,6 +2359,28 @@
           },
           "structure": {
             "$ref": "#/components/schemas/ProgressStructure"
+          },
+          "diagnostic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskDiagnostic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diagnostic_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "diagnostic_state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "legacy",
+              "stale"
+            ]
           }
         },
         "required": [
@@ -2857,6 +2929,756 @@
         ],
         "additionalProperties": true,
         "description": "观察顺序不是严格执行顺序；未提供明确并行组时不得从排列或时间重叠推断并行。"
+      },
+      "DiagnosticScope": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "task_type",
+          "task_id",
+          "run_id",
+          "run_uuid",
+          "execution_id",
+          "attempt_id"
+        ],
+        "additionalProperties": false
+      },
+      "DiagnosticBasis": {
+        "type": "object",
+        "properties": {
+          "source_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terminal_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence_tokens": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "source_token",
+          "terminal_status",
+          "execution_id",
+          "completed_at",
+          "evidence_tokens"
+        ],
+        "additionalProperties": false
+      },
+      "DiagnosticEvidenceRef": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "event_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "event",
+              "run_result",
+              "request"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "DiagnosticLocation": {
+        "type": "object",
+        "properties": {
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "route_attempt_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticEvidenceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "step_id",
+          "stage",
+          "operation",
+          "request_id",
+          "route_attempt_no",
+          "evidence_ref"
+        ],
+        "additionalProperties": false
+      },
+      "DiagnosticEvidence": {
+        "type": "object",
+        "properties": {
+          "exception_type": {
+            "type": "string"
+          },
+          "http_status": {
+            "type": "integer"
+          },
+          "upstream_code": {
+            "type": "string"
+          },
+          "transport_kind": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticEvidenceRef"
+            }
+          }
+        },
+        "required": [
+          "source",
+          "refs"
+        ],
+        "additionalProperties": false
+      },
+      "DiagnosticIssue": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "error",
+              "blocked",
+              "control",
+              "diagnostic_gap"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "configuration",
+              "resource",
+              "transport",
+              "authentication",
+              "account_state",
+              "remote_service",
+              "workflow",
+              "local_runtime",
+              "diagnostics",
+              "control"
+            ]
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "identified",
+              "coarse",
+              "missing",
+              "conflict"
+            ]
+          },
+          "component": {
+            "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticLocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/DiagnosticEvidence"
+          }
+        },
+        "required": [
+          "kind",
+          "category",
+          "reason_code",
+          "resolution",
+          "component",
+          "location",
+          "evidence"
+        ],
+        "additionalProperties": false
+      },
+      "DiagnosticActionFact": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "submission": {
+            "type": "string",
+            "enum": [
+              "not_submitted",
+              "submitted",
+              "unobserved"
+            ]
+          },
+          "response": {
+            "type": "string",
+            "enum": [
+              "received",
+              "not_received",
+              "unobserved",
+              "not_applicable"
+            ]
+          },
+          "business_result": {
+            "type": "string",
+            "enum": [
+              "confirmed_success",
+              "confirmed_failure",
+              "unconfirmed",
+              "not_applicable"
+            ]
+          },
+          "local_result": {
+            "type": "string",
+            "enum": [
+              "saved",
+              "save_failed",
+              "not_attempted",
+              "unobserved",
+              "not_applicable"
+            ]
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticEvidenceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "operation",
+          "request_id",
+          "submission",
+          "response",
+          "business_result",
+          "local_result",
+          "evidence_ref"
+        ],
+        "additionalProperties": false
+      },
+      "DiagnosticCauseRef": {
+        "type": "object",
+        "properties": {
+          "relation": {
+            "type": "string",
+            "enum": [
+              "historical",
+              "child",
+              "recovered",
+              "cleanup"
+            ]
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_code": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "identified",
+              "coarse",
+              "missing",
+              "conflict"
+            ]
+          },
+          "evidence_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticEvidenceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "relation",
+          "task_id",
+          "run_id",
+          "execution_id",
+          "reason_code",
+          "resolution",
+          "evidence_ref"
+        ],
+        "additionalProperties": false
+      },
+      "DiagnosticAggregateCounts": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "succeeded": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "blocked": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "cancelled": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "integer"
+          },
+          "unconfirmed": {
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "DiagnosticReasonGroup": {
+        "type": "object",
+        "properties": {
+          "reason_code": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticEvidenceRef"
+            }
+          }
+        },
+        "required": [
+          "reason_code",
+          "count",
+          "samples"
+        ],
+        "additionalProperties": false
+      },
+      "DiagnosticAggregate": {
+        "type": "object",
+        "properties": {
+          "observed_outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/DiagnosticAggregateCounts"
+          },
+          "reason_groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticReasonGroup"
+            }
+          },
+          "detail_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticEvidenceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "observed_outcome",
+          "counts",
+          "reason_groups",
+          "detail_ref"
+        ],
+        "additionalProperties": false
+      },
+      "TaskDiagnostic": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "catalog_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "structured",
+              "legacy_adapter",
+              "correction"
+            ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/DiagnosticScope"
+          },
+          "basis": {
+            "$ref": "#/components/schemas/DiagnosticBasis"
+          },
+          "primary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticIssue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_success": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticLocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_observed_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticActionFact"
+            }
+          },
+          "related_causes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticCauseRef"
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiagnosticIssue"
+            }
+          },
+          "aggregate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticAggregate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "catalog_version",
+          "origin",
+          "scope",
+          "basis",
+          "primary",
+          "last_success",
+          "last_observed_stage",
+          "actions",
+          "related_causes",
+          "issues",
+          "aggregate"
+        ],
+        "additionalProperties": false
       }
     }
   }

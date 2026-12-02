@@ -5,6 +5,26 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 
+from core.operations.diagnostics import CATALOG_VERSION, diagnostic_error_info, project_diagnostic
+
+
+def diagnostic_failure(record: Mapping) -> dict | None:
+    """以读模型的有效性和规范主原因生成公开失败摘要。"""
+    if record.get('diagnostic_state') == 'stale':
+        return {'message': record['error_message'], 'reason_code': None, 'stage': None,
+                'step_id': None, 'event_id': None, 'error_info': None} if record.get('error_message') else None
+    diagnostic = record.get('diagnostic') or {}
+    issue = diagnostic.get('primary') or {}
+    if not issue:
+        return None
+    location = issue.get('location') or {}
+    ref = location.get('evidence_ref') or {}
+    labels = project_diagnostic(diagnostic, catalog_version=CATALOG_VERSION)
+    policy = record.get('error_info') or (record.get('result_summary') or {}).get('error_info') or {}
+    return {'reason_code': issue['reason_code'], 'step_id': location.get('step_id'), 'stage': location.get('stage'),
+            'label': labels['step_label'] or labels['stage_label'], 'event_id': ref.get('event_id'),
+            'message': labels['summary'], 'error_info': diagnostic_error_info(diagnostic, legacy_policy=policy)}
+
 
 UNCONFIRMED_RESULT_STATUSES = frozenset({
     "attention_required", "request_unknown", "manual_reconcile", "unknown",

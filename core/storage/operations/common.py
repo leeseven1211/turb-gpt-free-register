@@ -823,6 +823,9 @@ def _normalize_legacy_registration_progress_steps(value: Any) -> Any:
 
 def _apply_current_run_projection(task: dict, run: dict | None) -> dict:
     """把当前 attempt 的执行态覆盖到逻辑任务读模型上。"""
+    current = run or {}
+    task.update(diagnostic=current.get('diagnostic'), diagnostic_state=current.get('diagnostic_state', 'legacy'),
+                diagnostic_revision=current.get('diagnostic_revision') or 0)
     if not run:
         return task
     status = str(run.get("status") or task.get("status") or "queued").lower()

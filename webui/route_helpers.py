@@ -243,6 +243,15 @@ def _account_registration_password(row: dict) -> str:
 
 def _job_error_info(row: dict, *, public_status: bool = False) -> dict | None:
     """只用同一 Roxy 任务保存的明确诊断细化展示，不改写任务结果。"""
+    progress = row.get('progress') if isinstance(row.get('progress'), dict) else {}
+    state = progress.get('diagnostic_state', row.get('diagnostic_state'))
+    if state == 'stale':
+        return None
+    if state == 'ready':
+        from core.operations.presentation import diagnostic_failure
+
+        failure = diagnostic_failure(progress if progress.get('diagnostic_state') else row) or {}
+        return failure.get('error_info')
     message = row.get("error_message")
     kwargs = {
         "stage": str(row.get("progress_stage") or ""),
@@ -340,6 +349,9 @@ def _compact_job_for_list(row: dict, *, include_progress: bool = True, summarize
         "id": row.get("id"),
         "status": public_result_status(row.get("status"), row) if public_status else row.get("status"),
     }
+    source = row.get('progress') if isinstance(row.get('progress'), dict) and 'diagnostic_state' in row['progress'] else row
+    if 'diagnostic_state' in source:
+        out.update({key: source.get(key) for key in ('diagnostic_state','diagnostic_revision','diagnostic')})
     config_snapshot = row.get("config_snapshot")
     if not isinstance(config_snapshot, dict):
         row_data = row.get("data")
@@ -398,14 +410,15 @@ def _compact_job_for_list(row: dict, *, include_progress: bool = True, summarize
         out["legacy_retry_timing"] = True
         out.pop("error_message", None)
         out.pop("error_info", None)
-    # 旧来源尚未映射到 operation Run 时，也使用同一个证据投影器。
+    # 未加载完整快照时沿用已绑定的执行身份；尚无映射的旧 Job 沿用原编号。
     if include_progress and not out.get("progress"):
         from core.operations.progress import build_progress_snapshot
 
-        out["progress"] = build_progress_snapshot(
-            0, int(row.get("id") or 0), str(row.get("job_type") or "registration"),
-            {**row, "error_message": err}, [],
-        )
+        task_id, run_id = 0, int(row.get('id') or 0)
+        if row.get('operation_task_id') and row.get('operation_run_id'):
+            task_id, run_id = int(row['operation_task_id']), int(row['operation_run_id'])
+        out["progress"] = build_progress_snapshot(task_id, run_id, str(row.get("job_type") or "registration"),
+                                                  {**row, 'id': run_id, "error_message": err}, [])
     if summarize_routes and isinstance(out.get("progress"), dict):
         # 已有统一主步骤时不再重复发送旧步骤；旧来源的 fallback 仍保留原始证据。
         source_progress = row.get("progress")
@@ -513,6 +526,10 @@ def _latest_progress_batch(rows: list[dict], *, summarize_routes: bool = False, 
             compact["progress"] = registration_progress_summary(
                 str(current.get("job_type") or "registration"), compact["status"], current,
             )
+            if compact.get('diagnostic_state') in {'ready', 'stale'}:
+                from core.operations.presentation import diagnostic_failure
+
+                compact['progress']['failure'] = diagnostic_failure(current)
             for key in ("otp_evidence", "debug_capture_summary", "failure_diagnostics_summary"):
                 compact.pop(key, None)
         compact.update({

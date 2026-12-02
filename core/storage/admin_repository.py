@@ -1393,7 +1393,7 @@ def _progress_data_sql(has_operation_runs: bool) -> str:
     """返回批次进度行的窄 data 投影；映射到 Run 时保留 codex/twofa 事实。"""
     if not has_operation_runs:
         return f"(j.data - {_PROGRESS_BIG_DATA_KEYS})"
-    return f"""CASE WHEN EXISTS (
+    return f"""CASE WHEN j.status IN ('pending','running','stopping','cancelling','settling','waiting') AND EXISTS (
         SELECT 1 FROM {postgres_store.qualified('operation_runs')} run
          WHERE run.source_system = 'registration_jobs'
            AND run.source_id = j.id::text
@@ -1684,8 +1684,13 @@ def list_jobs(request: PageRequest, *, progress_batch_id: str = "", view: str = 
         int(aggregate["active"] or 0) if view == "batch"
         else sum(status_counts.get(key, 0) for key in ("pending", "running", "stopping"))
     )
-    if view == "table" or not progress_detail:
+    if view in {'table', 'batch'} or not progress_detail:
         binding_rows = page_rows if view == "table" else current_progress_rows
+        if view == 'batch' and progress_detail:
+            # 活动卡片会读取完整进度；其余可见的终态卡片只需当前诊断。
+            binding_rows = [row for row in binding_rows if row.get('status') not in {
+                'pending', 'running', 'stopping', 'cancelling', 'settling', 'waiting',
+            }]
         bindings = registration_log_bindings([row["id"] for row in binding_rows])
         for row in binding_rows:
             row.update(bindings.get(int(row["id"]), {}))
@@ -1737,28 +1742,43 @@ def registration_progress_history(job_id: int) -> tuple[dict | None, list[dict]]
 
 
 def registration_log_bindings(job_ids: list[int]) -> dict[int, dict]:
-    """只读分页任务的日志入口绑定；不初始化投影，也不读取事件或 Run 数据。"""
+    """批量返回日志入口和规范诊断；沿主键只核对已采用的主证据。"""
     from core import operation_task_store
+    from core.storage.operations.diagnostic_reads import apply_read_state, diagnostic_validity_sql, include_diagnostic_sources
+    from core.storage.operations.diagnostics import registration_run_source_sql
 
     ids = sorted({str(int(job_id)) for job_id in job_ids if int(job_id) > 0})
-    if not ids:
+    if not ids or not postgres_store.enabled():
         return {}
     runs = operation_task_store._table("operation_runs")
     tasks = operation_task_store._table("operation_tasks")
     try:
         with _connect() as conn, conn.cursor() as cur:
             cur.execute(
-                f"SELECT DISTINCT ON (r.source_id) r.source_id, r.task_id, r.id FROM {runs} r "
+                f"SELECT DISTINCT ON (r.source_id) r.source_id, r.task_id AS operation_task_id, r.id AS operation_run_id, "
+                f"r.diagnostic_revision, r.diagnostic IS NOT NULL AS has_diagnostic FROM {runs} r "
                 f"JOIN {tasks} t ON t.id = r.task_id "
                 "WHERE r.source_system = 'registration_jobs' AND r.source_id = ANY(%s) "
                 "AND COALESCE(t.data->>'deleted_by_user', 'false') <> 'true' "
                 "ORDER BY r.source_id, r.id DESC",
                 (ids,),
             )
-            return {
-                int(row["source_id"]): {"operation_task_id": int(row["task_id"]), "operation_run_id": int(row["id"])}
-                for row in cur.fetchall()
-            }
+            bindings = {}
+            diagnosed = []
+            for row in cur.fetchall():
+                if row.pop('has_diagnostic'):
+                    diagnosed.append(row['operation_run_id'])
+                row.update(diagnostic_state='legacy', diagnostic=None)
+                bindings[int(row.pop('source_id'))] = row
+            if diagnosed:
+                source_sql = registration_run_source_sql(cur)
+                cur.execute(include_diagnostic_sources(
+                    f"SELECT r.source_id, r.diagnostic, r.diagnostic_revision, "
+                    f"{diagnostic_validity_sql(run_alias='r')} AS diagnostic_check FROM {runs} r "
+                    "WHERE r.id=ANY(%s) AND r.source_system='registration_jobs'", source_sql), (diagnosed,))
+                for row in cur.fetchall():
+                    bindings[int(row.pop('source_id'))].update(apply_read_state(row))
+            return bindings
     except MISSING_SCHEMA_ERRORS:
         return {}
 

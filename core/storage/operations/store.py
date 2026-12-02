@@ -12,12 +12,15 @@ from core.storage.task_query_context import task_read_connection
 from core.operations import run_log as task_run_log
 from core.bulk_operations import execution as bulk_execution
 from core.operations import account_receipts
+from core.operations.diagnostics import CATALOG_VERSION
 from core.operations.progress import build_progress_snapshot
 from core.operations.presentation import (
     UNCONFIRMED_RESULT_STATUSES, public_result_status, public_result_status_sql,
 )
 from core.operations.stages import flow_for, stage_label
 from core.storage.operations import common as _common
+from core.storage.operations.diagnostic_reads import apply_read_state, diagnostic_validity_sql, include_diagnostic_sources
+from core.storage.operations.diagnostics import registration_run_source_sql
 from core.storage.operations.history import cleanup_terminal_history
 from core.storage.operations import schema as _schema
 from core.storage.operations import recovery as _recovery
@@ -85,6 +88,7 @@ def _operation_task_where(
     stage: str = "", created_from: str = "", created_to: str = "", result: str = "",
     exclude: str = "", run_count_expression: str | None = None, public_status: bool = False,
     requested_status_expression: str | None = None, only: frozenset[str] | None = None,
+    diagnostic_state: str = '', reason_code: str = '', reason_category: str = '', failure_step: str = '',
 ) -> tuple[list[str], list[Any]]:
     """Build the shared task-list predicate, optionally leaving one facet unfiltered."""
     where: list[str] = []
@@ -96,6 +100,9 @@ def _operation_task_where(
             params.extend(values)
 
     add("visibility", "t.task_deleted_by_user IS FALSE")
+    for name, value, expression in _diagnostic_dimensions(diagnostic_state, reason_code, reason_category, failure_step):
+        if value:
+            add(name, f'({expression})=%s', value)
     if task_type:
         selected_types = list(dict.fromkeys(part.strip() for part in str(task_type).split(",") if part.strip()))
         if selected_types:
@@ -189,11 +196,21 @@ def _operation_task_where(
     return where, params
 
 
+def _diagnostic_dimensions(state, code, category, step):
+    return (
+        ('diagnostic_state', state, "COALESCE(r.diagnostic_check->>'state','legacy')"),
+        ('reason_code', code, "r.diagnostic_check #>> '{primary,reason_code}'"),
+        ('reason_category', category, "r.diagnostic_check #>> '{primary,category}'"),
+        ('failure_step', step, "r.diagnostic_check #>> '{primary,location,step_id}'"),
+    )
+
+
 _TASK_LIST_RUN_FIELDS = (
     "id", "task_id", "run_no", "source_system", "source_id", "result_summary",
     "duration_ms", "error_category", "error_code", "effective_status",
     "effective_progress_stage", "effective_created_at", "effective_completed_at",
     "effective_created_at_sort", "effective_error_message", "effective_debug_pause",
+    "diagnostic", "diagnostic_revision", "diagnostic_check", "legacy_failure_fields",
 )
 
 
@@ -225,10 +242,17 @@ def _operation_task_run_columns_sql(
             f"IN ({_UNCONFIRMED_RESULT_STATUS_SQL}) "
             f"THEN rr.result_summary->>'requested_status' END AS requested_status"
         )
-    raw_fields = [
-        requested_status_sql if field == "requested_status" else f"rr.{field}"
-        for field in fields if not field.startswith("effective_")
-    ]
+    raw_fields = []
+    for field in fields:
+        if field.startswith('effective_'):
+            continue
+        if field == 'diagnostic_check':
+            raw_fields.append(f"{diagnostic_validity_sql(run_alias='rr')} AS diagnostic_check")
+        elif field == 'legacy_failure_fields':
+            raw_fields.append("jsonb_build_object('failure_stage',rr.data->'failure_stage',"
+                              "'failure_event_id',rr.data->'failure_event_id') AS legacy_failure_fields")
+        else:
+            raw_fields.append(requested_status_sql if field == 'requested_status' else f'rr.{field}')
     projected_fields = tuple(field for field in fields if field.startswith("effective_"))
     if projected_fields:
         raw_fields.append(_common._compatibility_run_projection_sql(
@@ -272,6 +296,12 @@ def _operation_task_current_run_relation_sql(
     legacy_only: bool = False, include_run_count: bool = False,
 ) -> str:
     """Run相关筛选保留有效活跃优先的集合投影。"""
+    if fields and 'diagnostic_check' in fields:
+        base_fields = tuple(dict.fromkeys((*[f for f in fields if f != 'diagnostic_check'], 'id')))
+        winners = _operation_task_current_run_relation_sql(fields=base_fields, running_candidates=running_candidates,
+                                                          legacy_only=legacy_only, include_run_count=include_run_count)
+        return (f"SELECT winner.*, {diagnostic_validity_sql(run_alias='selected_run')} AS diagnostic_check "
+                f"FROM ({winners}) winner JOIN {_common._table('operation_runs')} selected_run ON selected_run.id=winner.id")
     candidate_join = (
         "JOIN running_task_candidates running_runs ON running_runs.id=rr.task_id "
         if running_candidates else ""
@@ -434,13 +464,17 @@ def list_tasks(
     target: str = "", target_status: str = "", batch: str = "", run_count: str = "",
     stage: str = "", created_from: str = "", created_to: str = "", result: str = "",
     include_facets: bool = True, public_status: bool = False,
+    diagnostic_state: str = '', reason_code: str = '', reason_category: str = '', failure_step: str = '',
+    include_diagnostic_facets: bool = False,
 ) -> dict:
     page = max(1, int(page or 1))
     page_size = max(1, min(200, int(page_size or 50)))
+    diagnostic_filters = bool(diagnostic_state or reason_code or reason_category or failure_step)
+    check_diagnostics = diagnostic_filters or (include_facets and include_diagnostic_facets)
     running_candidates = (
         public_status
         and status == "running"
-        and not include_facets
+        and not include_facets and not check_diagnostics
         and batch_id is None
         and team_id is None
         and not any((
@@ -462,13 +496,14 @@ def list_tasks(
         run_count_expression=run_count_expression,
         public_status=public_status,
         requested_status_expression=requested_status_expression,
+        diagnostic_state=diagnostic_state, reason_code=reason_code, reason_category=reason_category, failure_step=failure_step,
     )
     where, params = _operation_task_where(**filters)
     clause = f" WHERE {' AND '.join(where)}" if where else ""
 
     def uses_current_run(*, exclude: str = "", facet_name: str = "") -> bool:
         return bool(
-            q
+            check_diagnostics or q
             or result
             or (status and exclude != "status")
             or (stage and exclude != "stage")
@@ -478,6 +513,8 @@ def list_tasks(
         )
 
     filter_run_fields = ("task_id", "effective_status", "effective_progress_stage")
+    if check_diagnostics:
+        filter_run_fields += ('diagnostic_check',)
     if q or result:
         filter_run_fields += ("result_summary", "effective_error_message")
     elif requested_status_expression:
@@ -491,6 +528,7 @@ def list_tasks(
                    r.effective_debug_pause AS __current_run_debug_pause,
                    r.error_category AS __current_run_error_category,
                    r.error_code AS __current_run_error_code,
+                   r.diagnostic, r.diagnostic_revision, r.diagnostic_check, r.legacy_failure_fields,
                    r.effective_error_message AS __current_run_error_message,
                    r.run_no AS last_run_no, r.duration_ms, r.result_summary,
                    r.source_system AS run_source_system, r.source_id AS run_source_id"""
@@ -518,6 +556,9 @@ def list_tasks(
         ),
     )
     facets: dict[str, list[dict[str, Any]]] = {}
+    if check_diagnostics:
+        facet_specs += tuple((name, expression, name) for name, _, expression in
+                             _diagnostic_dimensions(diagnostic_state, reason_code, reason_category, failure_step))
     facet_columns = []
     facet_values = []
     facet_counts = []
@@ -663,12 +704,13 @@ def list_tasks(
         )
         page_params = (*params, page_size, (page - 1) * page_size)
     with _task_read_connection() as conn, conn.cursor() as cur:
+        source_sql = registration_run_source_sql(cur)
         if public_status and _common._SETTLEMENT_CONNECTION.get() is None:
             # 公开列表的兼容 Run 投影和筛选统计会触发秒级 JIT 编译。
             # 只作用于本次独立读取事务，结算事务沿用调用方的设置。
             cur.execute("SET LOCAL jit = off")
         if unified_filtered_facets:
-            cur.execute(combined_sql, page_params)
+            cur.execute(include_diagnostic_sources(combined_sql, source_sql), page_params)
             total = 0
             raw_page_rows = []
             for row in cur.fetchall():
@@ -685,7 +727,7 @@ def list_tasks(
                     facets[name].append({"value": str(row["__value"] or ""), "count": int(row["__count"] or 0),
                                          **({"label": stage_label(row["__value"])} if name == "stage" else {})})
         elif combined_filtered_query:
-            cur.execute(combined_sql, page_params)
+            cur.execute(include_diagnostic_sources(combined_sql, source_sql), page_params)
             fetched_rows = cur.fetchall()
             total = int(fetched_rows[0]["__total_count"]) if fetched_rows else 0
             raw_page_rows = []
@@ -698,13 +740,12 @@ def list_tasks(
         else:
             cur.execute(f"{count_cte}SELECT COUNT(*) AS n {count_from_sql}{clause}", params)
             total = int(cur.fetchone()["n"])
-            cur.execute(
-                f"""
+            cur.execute(include_diagnostic_sources(f"""
                 {page_cte}
                 SELECT {page_select_columns}, NULL::bigint AS run_count
                 {page_from_sql}
                 ORDER BY selected.sort_at DESC,t.id DESC
-                """,
+                """, source_sql),
                 page_params,
             )
             raw_page_rows = [dict(raw_row) for raw_row in cur.fetchall()]
@@ -724,10 +765,14 @@ def list_tasks(
                 "error_code": item.pop("__current_run_error_code", None),
                 "error_message": item.pop("__current_run_error_message", None),
                 "result_summary": item.get("result_summary"),
+                "diagnostic": item.pop("diagnostic"),
+                "diagnostic_revision": item.pop("diagnostic_revision"),
+                "diagnostic_check": item.pop("diagnostic_check"),
+                "data": item.pop("legacy_failure_fields"),
             }
             if current_run["id"] is not None:
-                current_run = _common._normalize_compatibility_run(current_run)
-                _common._apply_current_run_projection(item, current_run)
+                current_run = apply_read_state(_common._normalize_compatibility_run(current_run))
+            _common._apply_current_run_projection(item, current_run if current_run['id'] else None)
             if public_status:
                 for key in ("status", "target_status"):
                     original = item.get(key)
@@ -843,13 +888,14 @@ def get_task(task_id: int, *, include_events: bool = True) -> dict | None:
         task = cur.fetchone()
         if not task or _common._task_is_user_deleted(dict(task)):
             return None
-        cur.execute(
-            f"SELECT rr.*, {_common._compatibility_run_projection_sql()} "
+        source_sql = registration_run_source_sql(cur)
+        cur.execute(include_diagnostic_sources(
+            f"SELECT rr.*, {diagnostic_validity_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
             f"FROM {_common._table('operation_runs')} rr {_common._compatibility_run_joins_sql()} "
-            f"WHERE rr.task_id=%s ORDER BY rr.run_no, rr.id",
+            f"WHERE rr.task_id=%s ORDER BY rr.run_no, rr.id", source_sql),
             (int(task_id),),
         )
-        runs = [_common._normalize_compatibility_run(_common._row(dict(row)) or {}) for row in cur.fetchall()]
+        runs = [apply_read_state(_common._normalize_compatibility_run(_common._row(dict(row)) or {})) for row in cur.fetchall()]
         events: list[dict] = []
         if include_events:
             cur.execute(
@@ -955,10 +1001,11 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
         task = cur.fetchone()
         if not task:
             raise LookupError("任务不存在")
-        cur.execute(
-            f"SELECT rr.*, {_common._compatibility_run_projection_sql()} "
+        source_sql = registration_run_source_sql(cur)
+        cur.execute(include_diagnostic_sources(
+            f"SELECT rr.*, {diagnostic_validity_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
             f"FROM {_common._table('operation_runs')} rr {_common._compatibility_run_joins_sql()} "
-            f"WHERE rr.id=%s AND rr.task_id=%s",
+            f"WHERE rr.id=%s AND rr.task_id=%s", source_sql),
             (int(run_id), int(task_id)),
         )
         run_row = cur.fetchone()
@@ -976,7 +1023,7 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
         )
         events = [_common._normalize_compatibility_event(_common._read_event(dict(row))) for row in cur.fetchall()]
         events.sort(key=_common._event_time_sort_key)
-        run = _common._normalize_compatibility_run(_common._row(dict(run_row)) or {})
+        run = apply_read_state(_common._normalize_compatibility_run(_common._row(dict(run_row)) or {}))
         internal_status = run.get("status")
         if public_status:
             run["status"] = public_result_status(internal_status, run.get("result_summary"))
@@ -1020,6 +1067,8 @@ def _progress_cache_key(run: dict, last_event_id: int) -> tuple:
         str(run.get("status") or ""),
         str(run.get("progress_stage") or ""),
         str(run.get("completed_at") or ""),
+        int(run.get('diagnostic_revision') or 0), run.get('diagnostic_state'),
+        run.get('_diagnostic_cache_basis'), CATALOG_VERSION,
     )
 
 
@@ -1040,15 +1089,17 @@ def get_registration_progress(job_ids: Iterable[int]) -> dict[int, dict]:
     if not ids:
         return {}
     with _task_read_connection() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT rr.*, t.task_type, {_common._compatibility_run_projection_sql()} "
+        source_sql = registration_run_source_sql(cur)
+        cur.execute(include_diagnostic_sources(
+            f"SELECT rr.*, t.task_type, {diagnostic_validity_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
             f"FROM {_common._table('operation_runs')} rr JOIN {_common._table('operation_tasks')} t ON t.id=rr.task_id "
             f"{_common._compatibility_run_joins_sql()} "
             "WHERE rr.source_system='registration_jobs' AND rr.source_id=ANY(%s) "
-            "AND COALESCE(t.data->>'deleted_by_user', 'false') <> 'true'",
+            "AND COALESCE(t.data->>'deleted_by_user', 'false') <> 'true'", source_sql),
             ([str(value) for value in ids],),
         )
-        runs = [_common._normalize_compatibility_run(_common._row(dict(row)) or {}) for row in cur.fetchall()]
+        runs = [apply_read_state(_common._normalize_compatibility_run(_common._row(dict(row)) or {}),
+                                 keep_cache_basis=True) for row in cur.fetchall()]
         if not runs:
             return {}
         run_ids = [int(run["id"]) for run in runs]
@@ -1604,8 +1655,15 @@ def sync_registration_job(job_id: int) -> None:
     return _projection.sync_registration_job(job_id)
 
 
-def sync_account_task(task_id: int) -> None:
-    return _projection.sync_account_task(task_id)
+def refresh_registration_diagnostic(job_id: int, *, diagnostic, expected_revision: int = 0,
+                                    expected_source_token: str | None = None, conn=None) -> dict:
+    return _projection.refresh_registration_diagnostic(job_id, diagnostic=diagnostic,
+                                                       expected_revision=expected_revision,
+                                                       expected_source_token=expected_source_token, conn=conn)
+
+
+def sync_account_task(task_id: int, *, diagnostic: Mapping | None = None) -> None:
+    return _projection.sync_account_task(task_id, diagnostic=diagnostic)
 
 
 def mark_registration_jobs_deleted(job_ids: Iterable[int]) -> None:

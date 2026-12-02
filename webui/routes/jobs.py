@@ -753,14 +753,14 @@ def create_jobs_blueprint(context: WebUIContext):
         job = db.get_job(job_id)
         if not job:
             return jsonify({"ok": False, "error": "任务不存在"}), 404
+        job = {**job, **admin_repository.registration_log_bindings([job_id]).get(job_id, {})}
         error_info = _job_error_info(job, public_status=True)
-        job = dict(job)
         job["status"] = public_result_status(job.get("status"), job)
         if job.get("display_status"):
             job["display_status"] = public_result_status(job["display_status"], job)
         if isinstance(job.get("progress"), dict):
             job["progress"] = public_progress_snapshot(job["progress"])
-        if error_info:
+        if error_info or job.get('diagnostic_state') in {'stale','ready'}:
             job["error_info"] = error_info
         return jsonify({
             "ok": True,

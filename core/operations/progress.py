@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any, Iterable
 
 from core.operations.run_log import redact_text
+from core.operations.presentation import diagnostic_failure
 from core.operations.runtime import DIAGNOSTIC_OBSERVATION_EVENT_TYPE
 from core.operations.stages import (
     PASSWORD_COMPLETION_STAGES,
@@ -2300,6 +2301,14 @@ def build_progress_snapshot(
             failure.update(step_id="refresh_token", label="刷新 AT",
                            stage=observed_stage or failure["error_info"].get("stage") or "refresh_token",
                            message=failure["error_info"]["summary"])
+    diagnostic_fields = {}
+    if _include_routes and 'diagnostic_state' in run_value:
+        diagnostic_state = run_value['diagnostic_state']
+        diagnostic_fields = {'diagnostic_state': diagnostic_state,
+                             'diagnostic_revision': run_value.get('diagnostic_revision', 0),
+                             'diagnostic': run_value.get('diagnostic') if diagnostic_state == 'ready' else None}
+        if diagnostic_state in {'ready', 'stale'}:
+            failure = diagnostic_failure(run_value)
     current = _current(ordered, current_activity, str(run_value.get("status") or ""))
     debug_pause = _project_debug_pause(ordered, run_value, current)
     _strip_private_keys(ordered)
@@ -2309,6 +2318,7 @@ def build_progress_snapshot(
         return {"main_steps": ordered, "failure": failure}
     payload = {"flow_version": 3 if route_numbers else 2, "selected_route_attempt_no": selected_route, "steps": ordered, "run": {"id": run_value.get("id"), "status": run_value.get("status"), "progress_stage": run_value.get("progress_stage"), "result_summary": run_value.get("result_summary") or {}}, "events": attempts, "failure": failure, "history_unknown": [{"event_id": _event_id(value), "reason": value.get("unknown_reason")} for value in unknown_events]}
     payload["debug_pause"] = debug_pause
+    payload.update(diagnostic_fields)
     payload["task_lifecycle"] = list(task_lifecycle.values())
     revision = hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
     result = {
@@ -2316,7 +2326,7 @@ def build_progress_snapshot(
         "revision": revision, "source": source, "main_steps": ordered,
         "current": current,
         "structure": structure,
-        "outcome": outcome, "failure": failure,
+        "outcome": outcome, "failure": failure, **diagnostic_fields,
         "task_lifecycle": list(task_lifecycle.values()),
         "selected_route_attempt_no": selected_route,
         "time_basis": {
@@ -2398,7 +2408,7 @@ def build_progress_snapshot(
                 "started_at": history.get("started_at") or next((value.get("started_at") for value in route_snapshot["main_steps"] if value.get("started_at")), None),
                 "completed_at": history.get("completed_at"),
                 "steps": route_snapshot["main_steps"],
-                "failure": route_snapshot.get("failure"),
+                "failure": failure if route_no == selected_route and diagnostic_fields.get('diagnostic_state') in {'ready','stale'} else route_snapshot.get("failure"),
             })
         result["routes"] = route_items
     return result

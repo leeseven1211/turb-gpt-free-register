@@ -17,6 +17,9 @@ from tests.support_pg import PostgresTestCase
 
 class TaskCenterRetentionStreamStoreTests(PostgresTestCase):
     def setUp(self):
+        import os
+        self.enterContext(patch.dict(os.environ, {'OPERATION_TASK_DB_SCHEMA': self.schema}))
+        self.assertEqual(self.schema, history.common._schema_name())
         schema_patch = patch.object(account_task_store, "_SCHEMA", self.schema)
         schema_patch.start()
         self.addCleanup(schema_patch.stop)
@@ -147,6 +150,96 @@ class TaskCenterRetentionStreamStoreTests(PostgresTestCase):
                     VALUES (%s, %s, %s, 'retention-test', %s, 'success') RETURNING id""",
                 (f"history-run-{number}", task_id, number, str(number)),
             ).fetchone()[0]
+
+    def _seed_diagnostic_history(self):
+        task_id = self._seed_task()
+        run_id = self._seed_run(task_id)
+        with postgres.connect() as conn:
+            conn.execute(f"UPDATE {postgres.qualified('operation_runs')} SET status='failed' WHERE id=%s", (run_id,))
+            conn.execute(f"UPDATE {postgres.qualified('operation_events')} SET run_id=%s, event_type='stage.failed' "
+                         "WHERE task_id=%s", (run_id, task_id))
+            rows = conn.execute(f"SELECT id FROM {postgres.qualified('operation_events')} WHERE run_id=%s ORDER BY id",
+                                (run_id,)).fetchall()
+        return task_id, run_id, [r[0] for r in rows]
+
+    def _record_primary_events(self, run_id, event_ids):
+        from core.storage.operations import common, diagnostics
+
+        with common._connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT * FROM {common._table('operation_runs')} WHERE id=%s FOR UPDATE", (run_id,))
+            run = cur.fetchone()
+            observation = {'primary': {'reason_code': 'internal.storage', 'evidence': {'source': 'structured',
+                           'refs': [{'kind': 'event', 'event_id': str(i)} for i in event_ids]}}}
+            diagnostic = diagnostics.prepare_diagnostic_cur(cur, run=run, observation=observation, legacy={})
+            self.assertEqual([str(i) for i in event_ids],
+                             [t.split(':')[0] for t in diagnostic['basis']['evidence_tokens']])
+            cur.execute(f"UPDATE {common._table('operation_runs')} SET diagnostic=%s::jsonb, "
+                        "diagnostic_revision=diagnostic_revision+1, diagnostic_updated_at=now() WHERE id=%s",
+                        (json.dumps(diagnostic), run_id))
+        return diagnostic
+
+    def test_primary_evidence_outlives_event_pages_and_final_piece_can_exceed_page_limit(self):
+        from core.storage.operations.diagnostics import diagnostic_event_token_sql
+
+        task_id, run_id, ids = self._seed_diagnostic_history()
+        diagnostic = self._record_primary_events(run_id, ids[:4])
+        snapshots = []
+        with patch.object(history, '_EVENT_ROWS', 1):
+            first = store.cleanup_terminal_history(retention_days=7, archive=snapshots.append)
+            self.assertEqual(0, first['deleted_tasks'])
+            self.assertEqual(ids[4:], [row['id'] for row in snapshots[0]['events']])
+            with postgres.connect() as conn:
+                rows = conn.execute(f"SELECT {diagnostic_event_token_sql(event_alias='e')} "
+                                    f"FROM {postgres.qualified('operation_events')} e "
+                                    "WHERE e.task_id=%s AND e.run_id=%s ORDER BY e.id", (task_id, run_id)).fetchall()
+            self.assertEqual(diagnostic['basis']['evidence_tokens'], [row[0] for row in rows])
+            from core.operations import query_service
+
+            detail = query_service.get_operation(task_id, include_events=False)
+            self.assertEqual('ready', detail['diagnostic_state'])
+            self.assertEqual(diagnostic, detail['diagnostic'])
+            final = store.cleanup_terminal_history(retention_days=7, archive=snapshots.append)
+        self.assertEqual(1, final['deleted_tasks'])
+        self.assertEqual(ids[:4], [row['id'] for row in snapshots[-1]['events']])
+        self.assertEqual(diagnostic, snapshots[-1]['runs'][0]['diagnostic'])
+        self.assertEqual(1, snapshots[-1]['runs'][0]['diagnostic_revision'])
+        self.assertEqual((0, 0), self._retained_rows())
+
+    def test_promoting_selected_event_before_run_snapshot_retries_partial_piece(self):
+        _, run_id, ids = self._seed_diagnostic_history()
+        self._record_primary_events(run_id, ids[-1:])
+        select_events = history._event_piece
+
+        def select_then_correct(task_ids):
+            versions, partial = select_events(task_ids)
+            self.assertTrue(partial)
+            self._record_primary_events(run_id, [versions[0][0]])
+            return versions, partial
+
+        with patch.object(history, '_EVENT_ROWS', 1), patch.object(history, '_event_piece', side_effect=select_then_correct):
+            result = store.cleanup_terminal_history(retention_days=7, archive=lambda _: None)
+        self.assertTrue(result.get('retry'))
+        self.assertEqual((1, 5), self._retained_rows())
+
+    def test_final_piece_retries_if_diagnostic_revision_changes_after_archive(self):
+        _, run_id, ids = self._seed_diagnostic_history()
+        self._record_primary_events(run_id, ids[:1])
+
+        def correct_after_archive(snapshot):
+            self.assertEqual(1, snapshot['runs'][0]['diagnostic_revision'])
+            self._record_primary_events(run_id, ids[-1:])
+
+        result = store.cleanup_terminal_history(retention_days=7, archive=correct_after_archive)
+        self.assertTrue(result.get('retry'))
+        self.assertEqual((1, 5), self._retained_rows())
+        with TemporaryDirectory() as directory, patch.object(retention, '_ARCHIVE_ROOT', Path(directory)):
+            final = retention._cleanup_batch(7, lambda: None)
+            self.assertEqual(1, final['deleted_tasks'])
+            with gzip.open(final['archive']['path'], 'rt') as handle:
+                snapshot = json.load(handle)
+        self.assertEqual(2, snapshot['runs'][0]['diagnostic_revision'])
+        self.assertEqual(ids, [event['id'] for event in snapshot['events']])
+        self.assertEqual((0, 0), self._retained_rows())
 
     def _seed_tasks(self, count):
         with postgres.connect() as conn:

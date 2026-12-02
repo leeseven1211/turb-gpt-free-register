@@ -8,6 +8,7 @@ from core.operations.diagnostics import (
     DiagnosticValidationError, normalize_diagnostic, serialize_observation, validate_observation,
 )
 from core.storage.operations import common
+from core.operations.errors import REGISTRATION_REQUEST_UNKNOWN_CAUSE_CODES
 
 
 _IDENTITY_FIELDS = ("task_id", "run_id", "run_uuid", "execution_id", "attempt_id",
@@ -70,7 +71,16 @@ def diagnostic_event_token_sql(*, event_alias: str) -> str:
     )
 
 
-def diagnostic_source_join_sql(*, run_alias: str, source_alias: str) -> str:
+def registration_run_source_sql(cur) -> str:
+    """在当前 schema 内解析可选旧表；无旧表的读写使用同列的空关系。"""
+    relation = common._table('registration_runs')
+    cur.execute('SELECT to_regclass(%s) AS relation', (relation,))
+    if cur.fetchone()['relation']:
+        return f'SELECT job_id,status,result_summary FROM {relation}'
+    return 'SELECT NULL::bigint AS job_id,NULL::text AS status,NULL::jsonb AS result_summary WHERE FALSE'
+
+
+def diagnostic_source_join_sql(*, run_alias: str, source_alias: str, registration_source: str | None = None) -> str:
     """投影当前兼容来源的窄字段，供更正和读模型共享。"""
     run = common._quote(run_alias)
     source = common._quote(source_alias)
@@ -79,12 +89,28 @@ def diagnostic_source_join_sql(*, run_alias: str, source_alias: str) -> str:
     )
     joins = common._compatibility_run_joins_sql(run_alias=run)
     overlay = common._registration_completion_overlay_sql(run, "registration_job")
+    source_summary = "registration_job.data->'result_summary'"
+    if registration_source is not None:
+        joins += (f" LEFT JOIN ({registration_source}) archived_run ON archived_run.job_id=registration_job.id "
+                  "AND registration_job.status IN ('failed','request_unknown') "
+                  "AND (archived_run.status='request_unknown' OR (archived_run.status='failed' "
+                  "AND archived_run.result_summary->>'outcome'='request_unknown'))")
+        codes = ','.join(repr(code) for code in sorted(REGISTRATION_REQUEST_UNKNOWN_CAUSE_CODES))
+        source_summary = f"""CASE WHEN archived_run.job_id IS NULL THEN {source_summary} ELSE
+            COALESCE({source_summary}, '{{}}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
+                'outcome','request_unknown', 'cause_code', CASE WHEN archived_run.result_summary->>'cause_code' IN ({codes})
+                    THEN archived_run.result_summary->>'cause_code' END,
+                'register_response_confirmed', CASE WHEN jsonb_typeof(archived_run.result_summary->'register_response_confirmed')='boolean'
+                    THEN archived_run.result_summary->'register_response_confirmed' END)) END"""
     return f"""LEFT JOIN LATERAL (
         SELECT {fields}, COALESCE(registration_job.id, account_task.id) AS source_row_id,
+               CASE WHEN registration_job.id IS NOT NULL THEN jsonb_build_array(
+                   registration_job.id, registration_job.job_uuid, registration_job.execution_id,
+                   registration_job.attempt_id)::text END AS registration_identity,
                COALESCE(registration_job.id, account_task.id) IS NULL OR {overlay} AS use_run_time,
                CASE WHEN account_task.id IS NOT NULL THEN account_task.result_summary
                     WHEN registration_job.id IS NOT NULL AND NOT {overlay}
-                    THEN registration_job.data->'result_summary' END AS source_summary
+                    THEN {source_summary} END AS source_summary
         FROM (SELECT 1) diagnostic_seed {joins}
     ) {source} ON TRUE"""
 
@@ -101,9 +127,9 @@ def diagnostic_basis_sql(*, run_alias: str, source_alias: str | None = None) -> 
         status = f"{source}.effective_status"
         completed = f"CASE WHEN {source}.use_run_time THEN {completed} ELSE {source}.effective_completed_at END"
         error = f"{source}.effective_error_message"
-        source_id = f"{source}.source_row_id::text"
+        source_id = f"COALESCE({source}.registration_identity, {source}.source_row_id::text)"
         summary = f"{source}.source_summary"
-        extra = f"CASE WHEN {summary} IS NOT NULL THEN {_input_projection_sql(summary, _SUMMARY_FIELDS, summary=True)} END"
+        extra = f"CASE WHEN {summary} IS NOT NULL THEN {_input_projection_sql(summary, (*_SUMMARY_FIELDS, 'register_response_confirmed'), summary=True)} END"
     run_summary = _input_projection_sql(f"{run}.result_summary", _SUMMARY_FIELDS, summary=True)
     old_failure = _scalar_fields_sql(f"{run}.data", ("failure_stage", "failure_event_id", "failure_evidence"))
     return (
@@ -239,7 +265,8 @@ def _bind_adopted_events(diagnostic, events):
 def prepare_diagnostic_cur(cur, *, run: Mapping, observation: Mapping | None, legacy: Mapping) -> dict:
     """使用调用方的事务和实际 Run，准备可原子写入的规范诊断。"""
     native = run["source_system"] not in {"registration_jobs", "account_action_tasks"}
-    join = "" if native else diagnostic_source_join_sql(run_alias="r", source_alias="s")
+    registration_source = registration_run_source_sql(cur) if run['source_system'] == 'registration_jobs' else None
+    join = "" if native else diagnostic_source_join_sql(run_alias="r", source_alias="s", registration_source=registration_source)
     basis = diagnostic_basis_sql(run_alias="r", source_alias=None if native else "s")
     source_summary = "r.result_summary" if native else "COALESCE(s.source_summary, r.result_summary)"
     source_error = "r.error_message" if native else "s.effective_error_message"

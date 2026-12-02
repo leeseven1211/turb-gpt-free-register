@@ -7,6 +7,7 @@ import json
 import os
 import threading
 import time
+from contextlib import nullcontext
 from datetime import timedelta
 from typing import Any, Iterable
 from core.storage import postgres as postgres_store, records as record_store
@@ -1691,6 +1692,43 @@ def _correct_registration_failure_projection(
     )
 
 
+def refresh_registration_diagnostic(job_id: int, *, diagnostic, expected_revision: int = 0,
+                                    expected_source_token: str | None = None, conn=None) -> dict:
+    """只为已存在的终态 Run 首写诊断；已存修订由带审计的维护入口处理。"""
+    from core.storage.operations.diagnostics import prepare_diagnostic_cur
+
+    with (_common._connect() if conn is None else nullcontext(conn)) as connection, connection.cursor() as cur:
+        cur.execute(f"SELECT id FROM {postgres_store.qualified(record_store.JOBS.name)} WHERE id=%s FOR SHARE",
+                    (int(job_id),))
+        if cur.fetchone() is None:
+            return {'updated': False, 'reason': 'source_missing'}
+        cur.execute(f"SELECT r.*, {_common._compatibility_run_projection_sql(run_alias='r', fields=('effective_status',))} "
+                    f"FROM {_common._table('operation_runs')} r {_common._compatibility_run_joins_sql(run_alias='r')} "
+                    "WHERE r.source_system='registration_jobs' AND r.source_id=%s FOR UPDATE OF r", (str(job_id),))
+        run = cur.fetchone()
+        if not run:
+            return {'updated': False, 'reason': 'run_missing'}
+        if run['diagnostic_revision'] != expected_revision or run['status'] != run['effective_status']:
+            return {'updated': False, 'reason': 'source_changed'}
+        if diagnostic is None or run['effective_status'] not in _common._TERMINAL_STATUSES:
+            return {'updated': False, 'reason': 'no_terminal_observation'}
+        if run['diagnostic_revision'] or run['diagnostic'] is not None:
+            return {'updated': False, 'reason': 'revision_exists', 'diagnostic_revision': run['diagnostic_revision']}
+        value = prepare_diagnostic_cur(cur, run=run, observation=diagnostic, legacy=run)
+        declared_scope = diagnostic.get('scope') if isinstance(diagnostic, dict) else None
+        if isinstance(declared_scope, dict) and any(str(v) != str(value['scope'].get(k))
+                for k, v in declared_scope.items() if v is not None):
+            return {'updated': False, 'reason': 'scope_changed'}
+        if expected_source_token is not None and expected_source_token != value['basis']['source_token']:
+            return {'updated': False, 'reason': 'source_changed'}
+        cur.execute(f"UPDATE {_common._table('operation_runs')} SET diagnostic=%s::jsonb, diagnostic_revision=1, "
+                    "diagnostic_updated_at=now() WHERE id=%s AND diagnostic IS NULL AND diagnostic_revision=0",
+                    (json.dumps(value, ensure_ascii=False, allow_nan=False), run['id']))
+        if cur.rowcount != 1:
+            return {'updated': False, 'reason': 'source_changed'}
+        return {'updated': True, 'diagnostic_revision': 1}
+
+
 def sync_registration_job(job_id: int) -> None:
     """同步一条注册执行。调用方可在每次旧表更新后调用，失败应显式暴露。"""
     _schema.init_operation_schema()
@@ -1743,7 +1781,7 @@ def sync_registration_job(job_id: int) -> None:
     _run_projection_write_with_retry(_write_once, operation_name=f"registration_job:{job_id}")
 
 
-def sync_account_task(task_id: int) -> None:
+def sync_account_task(task_id: int, *, diagnostic=None) -> None:
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
         cur.execute(f"SELECT * FROM {_common._table('account_action_tasks')} WHERE id=%s", (int(task_id),))
@@ -1782,6 +1820,16 @@ def sync_account_task(task_id: int) -> None:
         task_map = {int(task_id): operation_task_id}
         for event in cur.fetchall():
             _upsert_account_event(cur, dict(event), task_map)
+        if diagnostic is not None and _common._status(task['status']) in _common._TERMINAL_STATUSES:
+            from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
+
+            # 使用 UPSERT 已锁定的实际 Run；本事务投影的事件此时也能参与引用核验。
+            cur.execute(f"SELECT * FROM {_common._table('operation_runs')} WHERE task_id=%s "
+                        "AND source_system='account_action_tasks' AND source_id=%s",
+                        (operation_task_id, str(task_id)))
+            run = cur.fetchone()
+            if run and run['status'] in _common._TERMINAL_STATUSES:
+                write_terminal_diagnostic_cur(cur, run=run, observation=diagnostic, legacy=run)
         if task.get("batch_id") and batch_map.get(str(task["batch_id"])):
             _enqueue_batch_projection_cur(
                 cur,

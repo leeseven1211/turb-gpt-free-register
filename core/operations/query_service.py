@@ -13,7 +13,7 @@ from core import account_task_store, operation_task_store
 from core.codex import token_refresh_service as codex_token_refresh_service
 from core.operations.contracts import OperationQuery
 from core.operations.errors import classify_task_error
-from core.operations.presentation import public_progress_snapshot, public_result_status
+from core.operations.presentation import diagnostic_failure, public_progress_snapshot, public_result_status
 from core.registration import service as svc
 from core.storage.task_query_context import task_query
 
@@ -37,6 +37,13 @@ def _project_owned_record(result: dict, *, task_type: str = "") -> dict:
         if original is not None and projected != original:
             result[f"internal_{key}"] = original
             result[key] = projected
+    if result.get('diagnostic_state') in {'ready', 'stale'}:
+        if result['diagnostic_state'] == 'stale':
+            result['diagnostic'] = None
+        failure = diagnostic_failure(result) or {}
+        result.update(error_info=failure.get('error_info'), failure_stage=failure.get('stage'),
+                      failure_stage_label=failure.get('label'), failure_event_id=failure.get('event_id'))
+        return result
     if result.get("error_message") or result.get("status") in {"failed", "partial_success", "interrupted", "deactivated", "cancelled"}:
         info = classify_task_error(
             result.get("error_message") or result.get("error"),

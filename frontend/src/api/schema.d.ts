@@ -265,6 +265,10 @@ export interface components {
             debug_pause?: {
                 [key: string]: unknown;
             } | null;
+            diagnostic?: components["schemas"]["TaskDiagnostic"] | null;
+            diagnostic_revision?: number;
+            /** @enum {string} */
+            diagnostic_state?: "ready" | "legacy" | "stale";
         } & {
             [key: string]: unknown;
         };
@@ -384,6 +388,10 @@ export interface components {
             bulk_round_id?: string | null;
             /** @description 仅 Team 任务返回；精确本地 Team ID 十进制字符串 */
             team_id?: string;
+            diagnostic?: components["schemas"]["TaskDiagnostic"] | null;
+            diagnostic_revision?: number;
+            /** @enum {string} */
+            diagnostic_state?: "ready" | "legacy" | "stale";
         } & {
             [key: string]: unknown;
         };
@@ -471,6 +479,7 @@ export interface components {
             evidence?: string | {
                 [key: string]: unknown;
             } | null;
+            reason_code?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -519,6 +528,10 @@ export interface components {
                 [key: string]: unknown;
             }[];
             structure?: components["schemas"]["ProgressStructure"];
+            diagnostic?: components["schemas"]["TaskDiagnostic"] | null;
+            diagnostic_revision?: number;
+            /** @enum {string} */
+            diagnostic_state?: "ready" | "legacy" | "stale";
         } & {
             [key: string]: unknown;
         };
@@ -662,6 +675,125 @@ export interface components {
             note: string;
         } & {
             [key: string]: unknown;
+        };
+        DiagnosticScope: {
+            task_type: string;
+            task_id: string | null;
+            run_id: string | null;
+            run_uuid: string | null;
+            execution_id: string | null;
+            attempt_id: string | null;
+        };
+        DiagnosticBasis: {
+            source_token: string | null;
+            terminal_status: string | null;
+            execution_id: string | null;
+            completed_at: string | null;
+            evidence_tokens: string[];
+        };
+        DiagnosticEvidenceRef: {
+            event_id?: string | null;
+            event_uuid?: string | null;
+            task_id?: string | null;
+            run_id?: string | null;
+            run_uuid?: string | null;
+            execution_id?: string | null;
+            attempt_id?: string | null;
+            request_id?: string | null;
+            summary?: string;
+            /** @enum {string} */
+            kind: "event" | "run_result" | "request";
+        };
+        DiagnosticLocation: {
+            step_id: string | null;
+            stage: string | null;
+            operation: string | null;
+            request_id: string | null;
+            route_attempt_no: number | null;
+            evidence_ref: components["schemas"]["DiagnosticEvidenceRef"] | null;
+        };
+        DiagnosticEvidence: {
+            exception_type?: string;
+            http_status?: number;
+            upstream_code?: string;
+            transport_kind?: string;
+            country?: string;
+            source: string;
+            refs: components["schemas"]["DiagnosticEvidenceRef"][];
+        };
+        DiagnosticIssue: {
+            /** @enum {string} */
+            kind: "error" | "blocked" | "control" | "diagnostic_gap";
+            /** @enum {string} */
+            category: "configuration" | "resource" | "transport" | "authentication" | "account_state" | "remote_service" | "workflow" | "local_runtime" | "diagnostics" | "control";
+            reason_code: string;
+            /** @enum {string} */
+            resolution: "identified" | "coarse" | "missing" | "conflict";
+            component: string;
+            location: components["schemas"]["DiagnosticLocation"] | null;
+            evidence: components["schemas"]["DiagnosticEvidence"];
+        };
+        DiagnosticActionFact: {
+            operation: string;
+            request_id: string | null;
+            /** @enum {string} */
+            submission: "not_submitted" | "submitted" | "unobserved";
+            /** @enum {string} */
+            response: "received" | "not_received" | "unobserved" | "not_applicable";
+            /** @enum {string} */
+            business_result: "confirmed_success" | "confirmed_failure" | "unconfirmed" | "not_applicable";
+            /** @enum {string} */
+            local_result: "saved" | "save_failed" | "not_attempted" | "unobserved" | "not_applicable";
+            evidence_ref: components["schemas"]["DiagnosticEvidenceRef"] | null;
+        };
+        DiagnosticCauseRef: {
+            /** @enum {string} */
+            relation: "historical" | "child" | "recovered" | "cleanup";
+            task_id: string | null;
+            run_id: string | null;
+            execution_id: string | null;
+            reason_code: string;
+            /** @enum {string} */
+            resolution: "identified" | "coarse" | "missing" | "conflict";
+            evidence_ref: components["schemas"]["DiagnosticEvidenceRef"] | null;
+        };
+        DiagnosticAggregateCounts: {
+            total?: number;
+            succeeded?: number;
+            failed?: number;
+            blocked?: number;
+            skipped?: number;
+            cancelled?: number;
+            pending?: number;
+            unconfirmed?: number;
+        };
+        DiagnosticReasonGroup: {
+            reason_code: string;
+            count: number;
+            samples: components["schemas"]["DiagnosticEvidenceRef"][];
+        };
+        DiagnosticAggregate: {
+            observed_outcome: string | null;
+            counts: components["schemas"]["DiagnosticAggregateCounts"];
+            reason_groups: components["schemas"]["DiagnosticReasonGroup"][];
+            detail_ref: components["schemas"]["DiagnosticEvidenceRef"] | null;
+        };
+        TaskDiagnostic: {
+            /** @enum {integer} */
+            schema_version: 1;
+            /** @enum {integer} */
+            catalog_version: 1;
+            /** @enum {string} */
+            origin: "structured" | "legacy_adapter" | "correction";
+            scope: components["schemas"]["DiagnosticScope"];
+            basis: components["schemas"]["DiagnosticBasis"];
+            primary: components["schemas"]["DiagnosticIssue"] | null;
+            last_success: components["schemas"]["DiagnosticLocation"] | null;
+            last_observed_stage: string | null;
+            actions: components["schemas"]["DiagnosticActionFact"][];
+            related_causes: components["schemas"]["DiagnosticCauseRef"][];
+            issues: components["schemas"]["DiagnosticIssue"][];
+            aggregate: components["schemas"]["DiagnosticAggregate"] | null;
         };
     };
     responses: never;
