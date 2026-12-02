@@ -6,7 +6,7 @@ const categories = [
     'registration', 'registration_resume', 'account_completion', 'account_setup_retry',
   ]},
   {key: 'security', label: '账号安全', types: [
-    'password_setup', 'password_change', 'twofa_setup', 'twofa_change', 'twofa_retry', 'email_change',
+    'password_setup', 'password_change', 'password_reset_required', 'twofa_setup', 'twofa_change', 'twofa_retry', 'email_change',
   ]},
   {key: 'inspection', label: '账号巡检', types: [
     'live_check', 'token_refresh', 'deactivation_mail', 'account_inspection', 'account_inspection_batch', 'account_inspection_item',

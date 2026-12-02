@@ -105,9 +105,19 @@ def _session_info(session, access_token: str, email: str) -> dict:
     auth = claims.get("https://api.openai.com/auth")
     auth = auth if isinstance(auth, dict) else {}
     expires = claims.get("exp")
+    # ``sub`` is the identity-provider subject (for OpenAI accounts often
+    # ``auth0|...``), not the ChatGPT user id.  Refresh verifies the live
+    # session user id against this value, so prefer the ChatGPT claim when
+    # the session probe above could not provide it.
+    user_id = (
+        auth.get("user_id")
+        or auth.get("chatgpt_user_id")
+        or claims.get("sub")
+        or ""
+    )
     return {
         "accessToken": access_token,
-        "user": {"email": email, "id": str(claims.get("sub") or "")},
+        "user": {"email": email, "id": str(user_id)},
         "account": {"id": str(auth.get("chatgpt_account_id") or claims.get("chatgpt_account_id") or "")},
         "expires": (
             datetime.fromtimestamp(expires, tz=timezone.utc).isoformat()

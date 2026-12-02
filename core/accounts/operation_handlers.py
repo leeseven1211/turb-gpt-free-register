@@ -13,7 +13,7 @@ from core.accounts.operation_results import (
 from core.operations import action_service, task_gateway
 
 RUNTIME_HANDLER_TYPES = frozenset({
-    "account_setup_retry", "password_setup", "password_change",
+    "account_setup_retry", "password_setup", "password_change", "password_reset_required",
     "twofa_setup", "twofa_change", "account_completion", "registration_resume",
 })
 _RUNTIME_HANDLER_LOCK = threading.RLock()

@@ -229,7 +229,7 @@ def _fence(cur, owner: _Owner) -> tuple[dict, list[dict]]:
             isinstance(setup_steps, (list, tuple)) and "password" in setup_steps
         )
         if (int(run.get("account_id") or 0) != owner.account_id
-                or not (task_type in {"password_change", "password_setup"}
+                or not (task_type in {"password_change", "password_reset_required", "password_setup"}
                         or task_type == "account_setup_retry" and setup_has_password)):
             raise PasswordRecoveryError("manual_operation_mismatch")
     account = records.get_row(records.ACCOUNTS, owner.account_id, conn=cur.connection, for_update=True)
@@ -273,7 +273,7 @@ def _manual_password_change_task_id_for_run(cur, operation_run_id: int) -> int |
         (int(operation_run_id),),
     )
     row = cur.fetchone() or {}
-    return row.get("task_id") if row.get("task_type") == "password_change" else None
+    return row.get("task_id") if row.get("task_type") in {"password_change", "password_reset_required"} else None
 
 
 def _completion_task_ids(payload: dict) -> list[int]:
@@ -986,6 +986,9 @@ def save_manual_password_change_session(
         }
         if auth_method:
             changes["last_auth_method"] = auth_method
+            # A successful reset/login verification clears the stale
+            # login-page error that originally required the reset.
+            changes.update(last_password_auth_status="verified", last_auth_error_code="")
         records.patch_row(records.ACCOUNTS, identity.account_id, changes, conn=cur.connection)
 
 

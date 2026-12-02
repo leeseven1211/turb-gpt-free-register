@@ -2455,6 +2455,7 @@ _RECEIPT_TASK_LABELS = {
     "twofa_change": ("AUTH-MFA-CHANGE-RECEIPT", "2FA 修改"),
     "password_setup": ("AUTH-PWD-SETUP-RECEIPT", "密码设置"),
     "password_change": ("AUTH-PWD-CHANGE-RECEIPT", "密码修改"),
+    "password_reset_required": ("AUTH-PWD-RESET-RECEIPT", "登录后重置密码"),
     "account_completion": ("ACCT-COMPLETE-RECEIPT", "账号补全"),
     "account_setup_retry": ("ACCT-SETUP-RECEIPT", "账号配置补跑"),
     "email_change": ("OA-EMAIL-RECEIPT", "邮箱换绑"),

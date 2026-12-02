@@ -2805,7 +2805,7 @@ def _password_change_pending_closeout(run: dict, result_summary: dict) -> bool:
     password_change 的终态收口。其它账号配置、注册和远端写入仍必须遵守
     通用的未知回执保护。
     """
-    if str(run.get("task_type") or "") != "password_change":
+    if str(run.get("task_type") or "") not in {"password_change", "password_reset_required"}:
         return False
 
     def _pending(value: Any) -> bool:

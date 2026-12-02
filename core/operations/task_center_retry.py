@@ -204,7 +204,7 @@ def _prepare(task, kind, account, active, shared):
             from core.runtime.capabilities import account_setup_unavailable
             steps = set(data.get("steps") or {"password", "plan_check", "twofa"})
             force_twofa = bool(data.get("force_twofa_change"))
-            force_password = task.get("task_type") == "password_change" or bool(data.get("force_password_reset"))
+            force_password = task.get("task_type") in {"password_change", "password_reset_required"} or bool(data.get("force_password_reset"))
             scope = ("setup", key, tuple(sorted(steps)), force_twofa, force_password)
             if scope not in shared:
                 shared[scope] = account_setup_unavailable(steps, settings,

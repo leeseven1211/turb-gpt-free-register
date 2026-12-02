@@ -135,6 +135,16 @@ var be = Object.freeze([
 		feature: "password_setup"
 	}),
 	Object.freeze({
+		id: "btnResetPasswordSelectedAccountsV2",
+		label: "重置密码",
+		section: "处理",
+		action: "resetPasswordSelectedAccounts",
+		className: "jobs-tb-btn",
+		title: "登录后按 OpenAI 强制改密流程重置选中账号密码",
+		selection: !0,
+		feature: "password_setup"
+	}),
+	Object.freeze({
 		id: "btnChangeTwofaSelectedAccountsV2",
 		label: "改2FA",
 		section: "处理",
@@ -4206,6 +4216,10 @@ var Ki = {
 		label: "修改密码",
 		type: "password_change"
 	},
+	password_reset: {
+		label: "重置密码",
+		type: "password_reset_required"
+	},
 	twofa_change: {
 		label: "修改 2FA",
 		type: "twofa_change"
@@ -4218,6 +4232,7 @@ var Ki = {
 	addPasswordSelectedAccounts: "password",
 	addTwofaSelectedAccounts: "twofa",
 	changePasswordSelectedAccounts: "password_change",
+	resetPasswordSelectedAccounts: "password_reset",
 	changeTwofaSelectedAccounts: "twofa_change",
 	completeSelectedAccounts: "complete"
 }, Ji = /* @__PURE__ */ new Set([
@@ -4374,8 +4389,12 @@ function ma(e, t) {
 				h = void 0;
 				return;
 			}
-			if (n.add(h), fa(d) && (_ = y.accountIds, _.forEach((e) => r.add(e))), p && !pa(d) && ["password_change", "twofa_change"].includes(p) && b.length > 20) {
-				e.notify("修改密码或修改 2FA 单次最多操作 20 个账号");
+			if (n.add(h), fa(d) && (_ = y.accountIds, _.forEach((e) => r.add(e))), p && !pa(d) && [
+				"password_change",
+				"password_reset",
+				"twofa_change"
+			].includes(p) && b.length > 20) {
+				e.notify("修改密码、重置密码或修改 2FA 单次最多操作 20 个账号");
 				return;
 			}
 			let T;
