@@ -303,10 +303,14 @@ def _web_process_probe(source: Path, expected: str, pid: int) -> dict:
             marker_info = json.loads(web_marker.read_text(encoding="utf-8"))
         except (OSError, ValueError) as error:
             raise DeployError("Web 角色身份文件损坏") from error
+        role_value = marker_info.get("role") or marker_info.get("mode")
+        expected_instance = environment.get("TURB_INSTANCE_ID") or "default"
+        marker_instance = marker_info.get("instance_id")
         if (
             marker_info.get("pid") != pid
             or marker_info.get("release") != expected
-            or marker_info.get("mode") != "web"
+            or role_value != "web"
+            or (marker_instance is not None and marker_instance != expected_instance)
         ):
             raise DeployError("Web 角色身份与目标版本不一致")
     return {"pid": pid, "cwd": cwd, "process_start": process_start, "marker": marker_info}

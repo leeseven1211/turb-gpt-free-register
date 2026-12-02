@@ -358,3 +358,59 @@ def test_deploy_oracle_split_start_failure_recovers_in_safe_order(tmp_path, monk
         ("stop", "split"),
         ("start", "split", "restored-full"),
     ]
+
+
+def test_web_process_probe_accepts_role_field_in_web_marker(tmp_path, monkeypatch):
+    import json
+
+    runtime_dir = tmp_path / "runtime"
+    runtime_dir.mkdir()
+    marker_path = runtime_dir / "web.json"
+    proc_dir = tmp_path / "proc_202"
+    proc_dir.mkdir()
+    (proc_dir / "environ").write_bytes(
+        f"TURB_RUNTIME_MODE=web\0TURB_INSTANCE_ID=oracle\0TURB_RUNTIME_DIR={runtime_dir}\0".encode()
+    )
+    source = tmp_path / "source"
+    source.mkdir()
+    (proc_dir / "cwd").symlink_to(source)
+
+    real_path_cls = deploy_oracle.Path
+
+    def fake_path(value):
+        if str(value) == "/proc/202/environ":
+            return proc_dir / "environ"
+        if str(value) == "/proc/202/cwd":
+            return proc_dir / "cwd"
+        return real_path_cls(value)
+
+    monkeypatch.setattr(deploy_oracle, "Path", fake_path)
+    monkeypatch.setattr(deploy_oracle.os, "readlink", lambda _p: str(source))
+    monkeypatch.setattr(deploy_oracle, "_git", lambda _s, *args: "a" * 40)
+    monkeypatch.setattr(
+        deploy_oracle.subprocess,
+        "run",
+        lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 0, stdout="Wed Dec  2 04:59:31 2026\n", stderr=""),
+    )
+
+    marker_path.write_text(
+        json.dumps({"pid": 202, "role": "web", "release": "a" * 40, "instance_id": "oracle"}),
+        encoding="utf-8",
+    )
+    info = deploy_oracle._web_process_probe(source, "a" * 40, 202)
+    assert info["pid"] == 202
+    assert info["marker"]["role"] == "web"
+
+    marker_path.write_text(
+        json.dumps({"pid": 202, "role": "worker", "release": "a" * 40, "instance_id": "oracle"}),
+        encoding="utf-8",
+    )
+    with pytest.raises(deploy_oracle.DeployError):
+        deploy_oracle._web_process_probe(source, "a" * 40, 202)
+
+    marker_path.write_text(
+        json.dumps({"pid": 202, "role": "web", "release": "b" * 40, "instance_id": "oracle"}),
+        encoding="utf-8",
+    )
+    with pytest.raises(deploy_oracle.DeployError):
+        deploy_oracle._web_process_probe(source, "a" * 40, 202)
