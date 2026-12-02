@@ -14,14 +14,15 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Iterator
 
 from core.operations.runtime import CancellationToken, OperationAccountDeactivated, OperationCancelled, operation_context
 from core.operations import account_receipts
+from core.operations.diagnostics.contracts import serialize_observation
 from core.operations.settlement_contracts import (
     OperationSettlementPending, OperationSettlementConflict, OperationSettlementFenced,
-    seal_intent, same_intent, thaw as settlement_thaw,
+    _freeze as freeze_settlement_json, seal_intent, same_intent, thaw as settlement_thaw,
 )
 
 SETTLEMENT_CONTROL_ERRORS = (OperationSettlementPending, OperationSettlementConflict, OperationSettlementFenced)
@@ -182,18 +183,27 @@ class OperationResult:
     summary: Mapping[str, Any] = field(default_factory=dict)
     message: str = ""
     error: str | None = None
+    diagnostic: Mapping[str, Any] | None = field(default=None, kw_only=True, repr=False)
+    diagnostic_revision: int | None = field(default=None, init=False, kw_only=True, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.diagnostic is not None:
+            object.__setattr__(self, "diagnostic", freeze_settlement_json(serialize_observation(self.diagnostic)))
 
     @classmethod
-    def success(cls, summary: Mapping[str, Any] | None = None, *, message: str = "") -> "OperationResult":
-        return cls("success", dict(summary or {}), message)
+    def success(cls, summary: Mapping[str, Any] | None = None, *, message: str = "",
+                diagnostic: Mapping[str, Any] | None = None) -> "OperationResult":
+        return cls("success", dict(summary or {}), message, diagnostic=diagnostic)
 
     @classmethod
-    def failed(cls, message: str, summary: Mapping[str, Any] | None = None) -> "OperationResult":
-        return cls("failed", dict(summary or {}), message, message)
+    def failed(cls, message: str, summary: Mapping[str, Any] | None = None, *,
+               diagnostic: Mapping[str, Any] | None = None) -> "OperationResult":
+        return cls("failed", dict(summary or {}), message, message, diagnostic=diagnostic)
 
     @classmethod
-    def cancelled(cls, message: str = "任务已在安全检查点取消") -> "OperationResult":
-        return cls("cancelled", {"cancelled": True}, message, message)
+    def cancelled(cls, message: str = "任务已在安全检查点取消", *,
+                  diagnostic: Mapping[str, Any] | None = None) -> "OperationResult":
+        return cls("cancelled", {"cancelled": True}, message, message, diagnostic=diagnostic)
 
     @classmethod
     def request_unknown(
@@ -202,19 +212,37 @@ class OperationResult:
         summary: Mapping[str, Any] | None = None,
         *,
         error: str | None = None,
+        diagnostic: Mapping[str, Any] | None = None,
     ) -> "OperationResult":
         values = dict(summary or {})
         values.update({"outcome": "request_unknown", "reconcile_required": True})
-        return cls("request_unknown", values, message, error or message)
+        return cls("request_unknown", values, message, error or message, diagnostic=diagnostic)
+
+    @classmethod
+    def _from_receipt(
+        cls, status: str, summary: Mapping[str, Any], message: str, error: str | None, *, receipt: Mapping[str, Any],
+    ) -> "OperationResult":
+        result = (cls.request_unknown(message, summary, error=error) if summary.get("outcome") == "request_unknown"
+                  else cls(status, summary, message, error))
+        if receipt.get("diagnostic") is not None:
+            # 使用已校验的原回执快照，回执确认时不重新生成诊断。
+            object.__setattr__(result, "diagnostic", freeze_settlement_json(receipt["diagnostic"]))
+            object.__setattr__(result, "diagnostic_revision", receipt.get("diagnostic_revision"))
+        return result
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "status": self.status,
             "ok": self.status == "success",
             "message": self.message,
             "error": self.error,
             "result_summary": _thaw(dict(self.summary)),
         }
+        if self.diagnostic is not None:
+            result["diagnostic"] = settlement_thaw(self.diagnostic)
+        if self.diagnostic_revision is not None:
+            result["diagnostic_revision"] = self.diagnostic_revision
+        return result
 
 
 class OperationLeaseUnavailable(RuntimeError):
@@ -566,7 +594,7 @@ class OperationHandlerContext:
     def _submit_transition(self, *, kind: str, payload: Mapping[str, Any]) -> dict:
         with self._transition_lock:
             origin = self._origin()
-            candidate = seal_intent(kind=kind, origin=origin, payload=_thaw(payload),
+            candidate = seal_intent(kind=kind, origin=origin, payload=payload,
                 obligations=tuple(self._settlement_obligations.values()),
                 transition_id=self._settlement_intent.transition_id if self._settlement_intent else None)
             if self._settlement_intent is not None:
@@ -654,9 +682,10 @@ class OperationHandlerContext:
             if actual_status != "queued":
                 summary = actual.get("result_summary") if isinstance(actual.get("result_summary"), Mapping) else {}
                 message = str(actual.get("message") or actual.get("error_message") or "")
-                self._last_result = (OperationResult.request_unknown(message, summary)
-                    if summary.get("outcome") == "request_unknown" else OperationResult(
-                        actual_status, _thaw(summary), message, actual.get("error_message")))
+                error = None if summary.get("outcome") == "request_unknown" else actual.get("error_message")
+                self._last_result = OperationResult._from_receipt(
+                    actual_status, _thaw(summary), message, error, receipt=actual,
+                )
                 self._finished = True
                 return _operation_handler_result_payload(self, self._last_result)
             self._deferred_result = {"status": "deferred", "ok": False,
@@ -671,6 +700,16 @@ class OperationHandlerContext:
 
     def report(self, **event: Any) -> dict:
         return self.task_reporter.report(**event)
+
+    def record_observation(
+        self, *, stage: str, message: str, diagnostic: Mapping[str, Any] | None,
+    ) -> dict | None:
+        from core.storage.operations.observations import record_native_observation
+
+        with self.storage_scope():
+            return record_native_observation(
+                self.run_id, execution_id=self.execution_id, stage=stage, message=message, diagnostic=diagnostic,
+            )
 
     def checkpoint(self, message: str = "任务收到取消请求") -> None:
         self.raise_if_settlement_pending()
@@ -841,10 +880,11 @@ class OperationHandlerContext:
 
     def finish(self, result: OperationResult | Mapping[str, Any] | None = None, *,
                status: str | None = None, message: str = "",
-               result_summary: Mapping[str, Any] | None = None, error: str | None = None) -> dict:
+               result_summary: Mapping[str, Any] | None = None, error: str | None = None,
+               diagnostic: Mapping[str, Any] | None = None) -> dict:
         with self._transition_lock:
             normalized = _coerce_operation_result(result, status=status, message=message,
-                                                  result_summary=result_summary, error=error)
+                                                  result_summary=result_summary, error=error, diagnostic=diagnostic)
             db_status = "attention_required" if normalized.status == "request_unknown" else normalized.status
             summary = _thaw(normalized.summary)
             summary.setdefault("execution_id", self.execution_id)
@@ -853,20 +893,22 @@ class OperationHandlerContext:
             if normalized.status == "request_unknown":
                 summary.setdefault("outcome", "request_unknown")
                 summary.setdefault("reconcile_required", True)
-            receipt = self._submit_transition(kind="terminal", payload={
+            payload = {
                 "run_id": self.run_id, "status": db_status, "message": normalized.message,
                 "result_summary": summary, "error": normalized.error,
                 "execution_id": self.execution_id, "lease_token": origin.get("lease_token"),
-            })
+            }
+            if normalized.diagnostic is not None:
+                payload["diagnostic"] = settlement_thaw(normalized.diagnostic)
+            receipt = self._submit_transition(kind="terminal", payload=payload)
             row = receipt.get("actual_result") or receipt.get("result") or receipt
             actual_status = str(row.get("status") or db_status)
             actual_summary = _thaw(row.get("result_summary") if isinstance(row.get("result_summary"), Mapping) else summary)
             actual_message = str(row.get("message") or row.get("error_message") or normalized.message)
             actual_error = row.get("error_message", row.get("error", normalized.error))
-            if actual_summary.get("outcome") == "request_unknown":
-                self._last_result = OperationResult.request_unknown(actual_message, actual_summary, error=actual_error)
-            else:
-                self._last_result = OperationResult(actual_status, actual_summary, actual_message, actual_error)
+            self._last_result = OperationResult._from_receipt(
+                actual_status, actual_summary, actual_message, actual_error, receipt=row,
+            )
             self._finished = True
             return _thaw(row)
 
@@ -882,9 +924,10 @@ def _coerce_operation_result(
     message: str = "",
     result_summary: Mapping[str, Any] | None = None,
     error: str | None = None,
+    diagnostic: Mapping[str, Any] | None = None,
 ) -> OperationResult:
     if isinstance(result, OperationResult):
-        return result
+        return replace(result, diagnostic=diagnostic) if result.diagnostic is None and diagnostic is not None else result
     if isinstance(result, Mapping):
         result_status = str(result.get("status") or status or "").strip().lower()
         summary = result.get("result_summary")
@@ -893,21 +936,27 @@ def _coerce_operation_result(
         if not summary:
             summary = {
                 str(key): _thaw(value) for key, value in result.items()
-                if key not in {"status", "ok", "message", "error", "result_summary", "summary"}
+                if key not in {"status", "ok", "message", "error", "result_summary", "summary",
+                               "diagnostic", "diagnostic_revision"}
             }
         result_message = str(result.get("message") or message or "")
         result_error = str(result.get("error") or error) if (result.get("error") or error) else None
+        result_diagnostic = result.get("diagnostic", diagnostic)
         if result_status in {"unknown", "request_unknown"}:
             return OperationResult.request_unknown(
-                result_message or result_error or "当前步骤未保存完整回执", dict(summary), error=result_error,
+                result_message or result_error or "当前步骤未保存完整回执", dict(summary),
+                error=result_error, diagnostic=result_diagnostic,
             )
-        return OperationResult(result_status or "failed", dict(summary), result_message, result_error)
+        return OperationResult(result_status or "failed", dict(summary), result_message, result_error,
+                               diagnostic=result_diagnostic)
     result_status = str(status or "").strip().lower()
     if not result_status:
         raise ValueError("handler 必须返回 OperationResult 或显式 status")
     if result_status in {"unknown", "request_unknown"}:
-        return OperationResult.request_unknown(message or error or "当前步骤未保存完整回执", result_summary, error=error)
-    return OperationResult(result_status, dict(result_summary or {}), message, error)
+        return OperationResult.request_unknown(
+            message or error or "当前步骤未保存完整回执", result_summary, error=error, diagnostic=diagnostic,
+        )
+    return OperationResult(result_status, dict(result_summary or {}), message, error, diagnostic=diagnostic)
 
 
 def _legacy():
@@ -1466,7 +1515,9 @@ def _execute_operation_handler(task_type: str, run_id: int) -> dict[str, Any]:
                 if context.resource_family in {"openai_interactive", "registration_completion"} and context.email
                 else nullcontext(None)
             )
-            with _domain_scope(context._domain), operation_context(context.cancellation, reporter=context.report), auth_scope as auth_session:
+            with _domain_scope(context._domain), operation_context(
+                context.cancellation, reporter=context.report, observer=context.record_observation,
+            ), auth_scope as auth_session:
                 context.checkpoint()
                 returned = handler(context)
                 if auth_session is not None and not context.deferred:
@@ -1618,7 +1669,7 @@ def start_task(task_id: int | None, **kwargs: Any) -> None:
     return _legacy().start_task(task_id, **kwargs)
 
 
-def append_event(task_id: int | None, **kwargs: Any) -> None:
+def append_event(task_id: int | None, **kwargs: Any) -> dict[str, str] | None:
     return _legacy().append_event(task_id, **kwargs)
 
 

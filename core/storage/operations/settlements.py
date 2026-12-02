@@ -474,6 +474,8 @@ def submit_intent(intent, *, domain, deadline=None):
                               lease_token=None if origin.get('lease_requirement') == 'step_release_unconfirmed' else origin.get('lease_token'),
                               _settlement_conn=conn)
                 if intent.kind == 'terminal':
+                    if 'diagnostic' in payload:
+                        kwargs['diagnostic'] = payload['diagnostic']
                     result = runtime.finish_run(int(origin['run_id']),
                         status=payload['status'], message=payload.get('message', ''),
                         error=payload.get('error'), result_summary=payload.get('result_summary'),
@@ -489,7 +491,9 @@ def submit_intent(intent, *, domain, deadline=None):
                     WHERE run_id=%s AND lease_token=%s''', (int(origin['run_id']), token))
                 disposition = ('old_step_token_absent' if origin.get('lease_requirement') == 'step_release_unconfirmed'
                                else 'deleted_exact_token' if token else 'not_acquired')
-                actual = _common._scrub(result)
+                actual = _common._scrub({
+                    key: value for key, value in result.items() if key not in {'diagnostic', 'diagnostic_revision'}
+                })
                 actual.pop('log_file', None)
                 # Remove mutable private context and raw lease material before
                 # storing the minimal acknowledgement snapshot.
@@ -500,6 +504,10 @@ def submit_intent(intent, *, domain, deadline=None):
                            'parent_task_id', 'data', 'duration_ms'}
                 actual = {key: value for key, value in actual.items() if key in allowed}
                 actual.pop('data', None)
+                if result.get('diagnostic') is not None:
+                    # 终态存储已按诊断契约校验，历史回执保留原值和版本。
+                    actual['diagnostic'] = result['diagnostic']
+                    actual['diagnostic_revision'] = result['diagnostic_revision']
                 if intent.kind == 'defer':
                     actual['defer_subtype'] = str(payload.get('subtype') or 'defer')
                     actual['applied_data_patch'] = _common._scrub(dict(payload.get('data') or {}))

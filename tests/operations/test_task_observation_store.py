@@ -1,4 +1,5 @@
 """统一步骤、事件与日志的存储回归。"""
+import os
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
@@ -58,6 +59,76 @@ class TaskObservationStoreTests(PostgresTestCase):
         self.assertEqual("邮箱验证", projected_task["failure_stage_label"])
         listing = operation_task_store.list_tasks(task_id=str(task_id))
         self.assertTrue(all(item.get("label") for item in listing["facets"]["stage"]))
+
+    def test_account_setup_observation_only_appends_correlated_event_and_log(self):
+        from core.operations import runtime, task_gateway
+
+        task = operation_task_store.create_runtime_task(
+            task_type="account_setup", account_id=None, email="diagnostic@example.test", trigger="test",
+        )
+        task_id, run_id = task["id"], task["run"]["id"]
+        execution = "诊断观察测试"
+        claimed = operation_task_store.claim_run(run_id, execution_id=execution, worker_pid=os.getpid())
+        context = task_gateway.OperationHandlerContext(claimed, execution_id=execution)
+        context.report(stage="password", state="running", message="原阶段")
+        run_before = operation_task_store.get_run(run_id)
+        task_before = operation_task_store.get_task(task_id)
+        progress_before = operation_task_store.get_run_progress(task_id, run_id)
+        original_log_stage = task_run_log.current_context()
+        proof = {"actions": [{"operation": "mfa_activate", "submission": "not_submitted"}]}
+        with patch.object(context.cancellation, "checker") as cancellation_check, \
+             patch.object(context, "remote_request_started") as remote_request, \
+             patch.object(context, "finish") as finish, \
+             runtime.operation_context(context.cancellation, reporter=context.report, observer=context.record_observation):
+            checks_before = cancellation_check.call_count
+            inserted = runtime.record_account_setup_observation(
+                task_id=0, stage="twofa", message="检查已有激活状态", diagnostic=proof,
+            )
+            self.assertEqual(checks_before, cancellation_check.call_count)
+            remote_request.assert_not_called()
+            finish.assert_not_called()
+        run_after = operation_task_store.get_run(run_id)
+        task_after = operation_task_store.get_task(task_id)
+        self.assertEqual(run_before["heartbeat_at"], run_after["heartbeat_at"])
+        self.assertEqual(run_before["progress_stage"], run_after["progress_stage"])
+        self.assertEqual(task_before["updated_at"], task_after["updated_at"])
+        self.assertEqual(task_before["current_stage"], task_after["current_stage"])
+        self.assertEqual(original_log_stage, task_run_log.current_context())
+        self.assertEqual(progress_before, operation_task_store.get_run_progress(task_id, run_id))
+        observation_event = next(
+            row for row in operation_task_store.list_task_events(task_id, run_id=run_id)["items"]
+            if row["event_type"] == "diagnostic.observation"
+        )
+        self.assertEqual(inserted["id"], observation_event["id"])
+        self.assertEqual(proof, observation_event["detail"]["diagnostic"])
+        self.assertEqual(run_before["run_uuid"], observation_event["detail"]["run_uuid"])
+        self.assertEqual(execution, observation_event["detail"]["execution_id"])
+        log = next(
+            row for row in operation_task_store.read_task_run_log(task_id, run_id, cursor=0)["items"]
+            if row.get("event_uuid") == observation_event["event_uuid"]
+        )
+        self.assertEqual(observation_event["id"], log["event_id"])
+        self.assertEqual("diagnostic.observation", log["event_type"])
+        self.assertEqual("twofa", log["stage"])
+
+    def test_positive_legacy_id_links_observation_to_its_exact_projected_run(self):
+        from core.operations import runtime
+
+        legacy_id = legacy_task_store.create_task(
+            task_type="account_setup", account_id=4006, email="legacy-setup@example.test", trigger="test",
+        )
+        legacy_task_store.start_task(legacy_id, message="开始设置")
+        task = operation_task_store.find_task_by_source("account_action_tasks", str(legacy_id))
+        run = operation_task_store.get_run(task["last_run_id"])
+        before = legacy_task_store.get_task(legacy_id)
+        inserted = runtime.record_account_setup_observation(
+            task_id=legacy_id, stage="twofa", message="检查已有激活状态",
+            diagnostic={"last_observed_stage": "twofa"},
+        )
+        self.assertEqual(task["id"], inserted["task_id"])
+        self.assertEqual(run["id"], inserted["run_id"])
+        self.assertEqual(run["run_uuid"], inserted["detail"]["run_uuid"])
+        self.assertEqual(before, legacy_task_store.get_task(legacy_id))
 
     def test_terminal_registration_progress_snapshot_is_cached_between_polls(self):
         """注册页 5 秒轮询不能反复重放终态 Run 的全部事件。"""

@@ -31,6 +31,44 @@ def make_intent(kind='terminal', *, execution='exec-1', transition='transition-1
 class SettlementStoreOfflineTests(unittest.TestCase):
     domain = SettlementDomain('postgresql://unit.invalid/not-contacted', 'test_origin', 'test_origin', _UNIT_DOMAIN_ID)
 
+    def test_terminal_submission_passes_diagnostic_and_receipt_preserves_deep_reference(self):
+        from core.storage.operations import runtime
+
+        diagnostic = {"primary": {"kind": "error", "evidence": {"refs": [{
+            "kind": "event", "event_id": "12", "summary": "原证据摘要",
+        }]}}}
+        intent = make_intent(status="failed", diagnostic=diagnostic, result_summary={"cause_code": "legacy"})
+        actual = {
+            "id": 1, "task_id": 1, "status": "failed", "terminal_event_id": 9,
+            "terminal_event_uuid": "fixture", "result_summary": {"cause_code": "legacy"},
+            "diagnostic": diagnostic, "diagnostic_revision": 1,
+        }
+        conn = MagicMock()
+        cursor = conn.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = {
+            "id": 1, "domain_id": _UNIT_DOMAIN_ID, "run_id": 1, "run_uuid": "run-one",
+            "execution_id": "exec-1", "permit_id": "permit-exec-1",
+        }
+        connect = MagicMock()
+        connect.__enter__.return_value = conn
+        with patch.object(common, "_connect", return_value=connect), \
+             patch.object(settlements, "_read_cur", side_effect=[None, None, {"receipt_id": 1}]), \
+             patch.object(settlements, "_permit_fence", return_value={"metadata": {"settlement_ticket": {"owner": {}}}}), \
+             patch.object(settlements, "_lock_original_managed_target", return_value=None), \
+             patch.object(settlements, "_lock_origin"), \
+             patch.object(settlements, "_first_write_fence", return_value={"task_id": 1, "last_run_id": 1}), \
+             patch.object(settlements, "_verify_domain_cur"), \
+             patch.object(runtime, "finish_run", return_value=actual) as finish:
+            settlements.submit_intent(intent, domain=self.domain)
+        self.assertEqual(diagnostic, finish.call_args.kwargs.get("diagnostic"))
+        self.assertEqual({"cause_code": "legacy"}, finish.call_args.kwargs["result_summary"])
+        stored = next(call.args[1] for call in cursor.execute.call_args_list
+                      if "INSERT INTO" in call.args[0] and "operation_settlement_receipts" in call.args[0])
+        result = json.loads(stored[13])
+        self.assertEqual(diagnostic, result["diagnostic"])
+        self.assertEqual(1, result["diagnostic_revision"])
+        self.assertEqual({"cause_code": "legacy"}, result["result_summary"])
+
     def test_context_domain_is_local_and_restored_without_environment_mutation(self):
         from core.storage import postgres
         before = dict(os.environ)
@@ -295,6 +333,52 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
 
         def _intent(self, origin, *, kind='terminal', **payload):
             return seal_intent(kind=kind,origin=origin,payload=payload or {'status':'success'})
+
+        def test_diagnostic_correction_does_not_rewrite_original_receipt(self):
+            from core.operations import runtime as operation_runtime
+            from core.storage.operations.observations import record_native_observation
+
+            _, run, origin = self._claim()
+            with common.settlement_scope(self.domain):
+                event = record_native_observation(
+                    run["id"], execution_id=origin["execution_id"], stage="twofa", message="原证据",
+                    diagnostic={"last_observed_stage": "twofa"},
+                )
+            intent = self._intent(
+                origin, status="failed", error="原错误正文",
+                result_summary={"cause_code": "legacy_reason", "remote_receipt": "old_receipt"},
+                diagnostic={
+                    "actions": [{"operation": "mfa_activate", "submission": "not_submitted"}],
+                    "primary": {"kind": "error", "reason_code": "twofa_prior_activation_unconfirmed",
+                                "evidence": {"refs": [{"kind": "event", "event_id": str(event["id"])}]}},
+                },
+            )
+            first = settlements.submit_intent(intent, domain=self.domain)
+            original = first["actual_result"]
+            self.assertEqual(1, original["diagnostic_revision"])
+            self.assertEqual("legacy_reason", original["result_summary"]["cause_code"])
+            self.assertEqual("old_receipt", original["result_summary"]["remote_receipt"])
+            self.assertEqual("原错误正文", original["error_message"])
+            self.assertEqual("twofa_prior_activation_unconfirmed", original["diagnostic"]["primary"]["reason_code"])
+            self.assertEqual("not_submitted", original["diagnostic"]["actions"][0]["submission"])
+            self.assertEqual(str(event["id"]), original["diagnostic"]["primary"]["evidence"]["refs"][0]["event_id"])
+            self.assertEqual(operation_runtime.DIAGNOSTIC_OBSERVATION_EVENT_TYPE, event["event_type"])
+
+            # 在隔离 schema 中模拟后续诊断修订，保留同一业务终态。
+            revised = {**original["diagnostic"], "origin": "correction", "primary": None}
+            with common.settlement_scope(self.domain), common._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    f"UPDATE {common._table('operation_runs')} "
+                    "SET diagnostic=%s::jsonb, diagnostic_revision=2, diagnostic_updated_at=now() WHERE id=%s",
+                    (settlements._json(revised), int(run["id"])),
+                )
+            current = store.get_run(run["id"])
+            self.assertEqual(2, current["diagnostic_revision"])
+            self.assertEqual(revised, current["diagnostic"])
+            replay = settlements.submit_intent(intent, domain=self.domain)
+            self.assertEqual(first["receipt_id"], replay["receipt_id"])
+            self.assertEqual(original, replay["actual_result"])
+            self.assertEqual(2, store.get_run(run["id"])["diagnostic_revision"])
 
         def test_completed_grizzly_sms_cleanup_accepts_persisted_completion_without_repeating_provider(self):
             from core.operations import settlement

@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any, Iterable
 
 from core.operations.run_log import redact_text
+from core.operations.runtime import DIAGNOSTIC_OBSERVATION_EVENT_TYPE
 from core.operations.stages import (
     PASSWORD_COMPLETION_STAGES,
     PASSWORD_RESET_AUTH_STAGES,
@@ -2051,7 +2052,10 @@ def build_progress_snapshot(
     task_lifecycle: dict[str, dict[str, Any]] = {}
     explicit = False
     order = 0
-    source_events = [dict(value) for value in (events or []) if isinstance(value, dict)]
+    source_events = [
+        dict(value) for value in (events or [])
+        if isinstance(value, dict) and value.get("event_type") != DIAGNOSTIC_OBSERVATION_EVENT_TYPE
+    ]
     # 只有完全没有 Run 标识的旧单次任务可以继续兼容；一旦同一输入中
     # 出现明确 Run，未标识事件就无法安全归属，必须单独展示为历史未知。
     explicit_run_ids = {_event_run_id(value) for value in source_events if _event_run_id(value) is not None}

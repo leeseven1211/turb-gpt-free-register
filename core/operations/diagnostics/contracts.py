@@ -6,7 +6,7 @@ import json
 import re
 from collections.abc import Callable, Mapping
 from functools import lru_cache
-from types import UnionType
+from types import MappingProxyType, UnionType
 from typing import Annotated, Literal, TypedDict, Union, get_args, get_origin, get_type_hints, is_typeddict
 
 SCHEMA_VERSION = 1
@@ -221,27 +221,27 @@ def _read_fields(value: Mapping, fields: dict, path: str) -> dict:
     return items
 
 
-def _copy(value, expected, path: str, depth: int, reserve: Callable[[int], None]):
+def _copy(value, expected, path: str, depth: int, reserve: Callable[[int], None], sequence_types: tuple[type, ...]):
     if depth > MAX_DIAGNOSTIC_DEPTH:
         raise DiagnosticValidationError("诊断载荷超过最大嵌套层数")
 
     origin = get_origin(expected)
     if origin in (Union, UnionType):
-        return None if value is None else _copy(value, get_args(expected)[0], path, depth, reserve)
+        return None if value is None else _copy(value, get_args(expected)[0], path, depth, reserve, sequence_types)
     if origin is Annotated:
         base, constraint = get_args(expected)
         if callable(constraint):
             return constraint(value, path)
-        if type(value) is list and len(value) > constraint:
+        if type(value) in sequence_types and len(value) > constraint:
             raise DiagnosticValidationError(f"{path} 超过摘要条数上限")
-        return _copy(value, base, path, depth, reserve)
+        return _copy(value, base, path, depth, reserve, sequence_types)
     if origin is Literal:
         if any(type(value) is type(item) and value == item for item in get_args(expected)):
             return value
-    elif origin is list and type(value) is list:
+    elif origin is list and type(value) in sequence_types:
         item_type, = get_args(expected)
         reserve(2 + max(0, len(value) - 1))
-        return [_copy(item, item_type, f"{path}[]", depth + 1, reserve) for item in value]
+        return [_copy(item, item_type, f"{path}[]", depth + 1, reserve, sequence_types) for item in value]
     elif is_typeddict(expected) and isinstance(value, Mapping):
         fields = _shape(expected)
         items = _read_fields(value, fields, path)
@@ -250,7 +250,7 @@ def _copy(value, expected, path: str, depth: int, reserve: Callable[[int], None]
             raise DiagnosticValidationError(f"{path} 缺少必需字段 {discriminator}")
         reserve(2 + max(0, len(items) - 1) + sum(len(key) + 3 for key in items))
         return {
-            key: _copy(items[key], fields[key], f"{path}.{key}", depth + 1, reserve)
+            key: _copy(items[key], fields[key], f"{path}.{key}", depth + 1, reserve, sequence_types)
             for key in sorted(items)
         }
     elif expected is int and type(value) is int and 0 <= value <= 2**63 - 1:
@@ -276,7 +276,9 @@ def validate_observation(observation: Mapping | None) -> dict | None:
             raise DiagnosticValidationError(_SIZE_ERROR)
 
     # 复制时累计字节下限，转义和多字节字符由最终 JSON 编码精确计数。
-    copied = _copy(observation, TaskDiagnostic, "diagnostic", 1, reserve)
+    # 系统冻结的结果和意图使用 MappingProxyType 与 tuple 表示 JSON。
+    sequence_types = (list, tuple) if type(observation) is MappingProxyType else (list,)
+    copied = _copy(observation, TaskDiagnostic, "diagnostic", 1, reserve, sequence_types)
     try:
         wire = json.dumps(copied, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     except (ValueError, UnicodeError) as exc:

@@ -225,11 +225,15 @@ def test_native_participant_pending_retries_only_frozen_storage_and_final_token(
     store = LeaseStore()
     calls = []
     healthy = False
+    original_observation = {"actions":[{"operation":"mfa_activate","submission":"not_submitted"}]}
+    actual_diagnostic = {"primary":None,"schema_version":1}
+
     def submit(intent, **kwargs):
         calls.append((intent,kwargs["domain"]))
         if not healthy:
             raise OSError("synthetic unavailable")
-        return {"actual_result":{"status":"success","result_summary":{"stored":"actual"}},
+        return {"actual_result":{"status":"success","result_summary":{"stored":"actual"},
+                                 "diagnostic":actual_diagnostic,"diagnostic_revision":1},
                 "transition_id":intent.transition_id}
     with patch.object(gateway,"_current_settlement_execution",return_value=execution), \
          patch.object(gateway,"_operation",return_value=store), \
@@ -244,14 +248,16 @@ def test_native_participant_pending_retries_only_frozen_storage_and_final_token(
             pass
         original = {"steps":[{"done":True}]}
         with pytest.raises(gateway.OperationSettlementPending):
-            context.finish(gateway.OperationResult.success(original))
+            context.finish(gateway.OperationResult.success(original, diagnostic=original_observation))
         original["steps"][0]["done"] = False
+        original_observation["actions"][0]["submission"] = "submitted"
         assert not context.release_lease()
         assert not lease.released
         assert store.deletes == 0
         frozen = context._settlement_intent
         assert frozen.origin["lease_token"] == lease.token
         assert frozen.payload["result_summary"]["steps"][0]["done"] is True
+        assert frozen.payload["diagnostic"]["actions"][0]["submission"] == "not_submitted"
         settlement.callback_exited(execution)
         gateway._handoff_execution(execution)
         healthy = True
@@ -261,8 +267,11 @@ def test_native_participant_pending_retries_only_frozen_storage_and_final_token(
         assert store.deletes == 0
         assert all(item is frozen and domain is execution.settlement_domain for item,domain in calls)
         # Retry from context is a pure receipt read; actual row determines result.
-        context.finish(gateway.OperationResult.success({"steps":[{"done":True}]}))
+        context.finish(gateway.OperationResult.success({"steps":[{"done":True}]},
+                                                       diagnostic=gateway.settlement_thaw(frozen.payload["diagnostic"])))
         assert context.last_result.summary == {"stored":"actual"}
+        assert context.last_result.as_dict()["diagnostic"] == actual_diagnostic
+        assert context.last_result.as_dict()["diagnostic_revision"] == 1
 
 
 def test_started_callback_can_never_be_unstarted_rollback_even_after_exit(participant_registry):

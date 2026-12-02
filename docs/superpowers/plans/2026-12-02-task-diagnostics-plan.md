@@ -116,10 +116,10 @@ assert stored['result_summary']['cause_code'] == baseline['result_summary']['cau
 
 **接口：** OperationResult 新增末尾可选 diagnostic；构造器/finish 增仅关键字参数；terminal payload 独立携带诊断。`record_account_setup_observation` 只记录观察，不调用控制检查点。
 
-- [ ] 验证旧四位置参数、映射式返回、显式 context.finish 三类入口行为相同；序列化重放保留诊断及原业务回执。
-- [ ] 在 seal_intent 之前实现确定性、有限数值、深度 12、64 KiB 的专用 JSON 序列化；诊断不放进旧 summary 中供策略扫描。NaN、循环引用、非法类型降级成固定诊断缺口，业务字段不变；冻结后复用原 payload，不生成新时间/UUID。
-- [ ] 扩展 submit_intent→finish_run→actual_result 白名单→gateway._last_result 全链路，回执保存当次诊断快照和 revision，绕过通用深度 5 scrub 对该已校验对象的再次截断。测试终态→更正→原回执重放，仍返回原诊断及原业务快照。
-- [ ] 观察通道测试必须包含：
+- [x] 验证旧四位置参数、映射式返回、显式 context.finish 三类入口行为相同；序列化重放保留诊断及原业务回执。
+- [x] 在 seal_intent 之前实现确定性、有限数值、深度 12、64 KiB 的专用 JSON 序列化；诊断不放进旧 summary 中供策略扫描。NaN、循环引用、非法类型降级成固定诊断缺口，业务字段不变；冻结后复用原 payload，不生成新时间/UUID。
+- [x] 扩展 submit_intent→finish_run→actual_result 白名单→gateway._last_result 全链路，回执保存当次诊断快照和 revision，绕过通用深度 5 scrub 对该已校验对象的再次截断。测试终态→更正→原回执重放，仍返回原诊断及原业务快照。
+- [x] 观察通道测试必须包含：
 
 ```python
 checks_before = cancellation_check.call_count
@@ -133,7 +133,7 @@ assert task_after['updated_at'] == task_before['updated_at']
 assert log_stage_after == log_stage_before
 ```
 
-- [ ] 新 observation 走仅插入事件/日志的专门入口，不复用会更新心跳/当前阶段的普通 reporter；activity/current/failure 旧推断完全忽略此类事件。注入观察写失败，验证原结果、原异常类型与业务调用轨迹不变；原终态存储失败仍进入原结算恢复。运行直接相关 gateway/observation/settlement 测试并 review。
+- [x] 新 observation 走仅插入事件/日志的专门入口，不复用会更新心跳/当前阶段的普通 reporter；activity/current/failure 旧推断完全忽略此类事件。注入观察写失败，验证原结果、原异常类型与业务调用轨迹不变；原终态存储失败仍进入原结算恢复。运行直接相关 gateway/observation/settlement 测试并 review。
 
 ## P05：统一 Run 查询投影及缓存
 

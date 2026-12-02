@@ -81,6 +81,10 @@ def _digest(value: Any) -> str:
 
 
 def seal_intent(*, kind, origin, payload, obligations=(), transition_id=None):
+    if kind == "terminal" and isinstance(payload, Mapping) and "diagnostic" in payload:
+        from core.operations.diagnostics.contracts import serialize_observation
+
+        payload = {**payload, "diagnostic": serialize_observation(payload["diagnostic"])}
     return SettlementIntent(transition_id or str(uuid.uuid4()), kind, origin, payload, tuple(obligations), "")
 
 

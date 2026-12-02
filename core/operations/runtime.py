@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextvars
+import logging
 import queue
 import threading
 import time
@@ -12,6 +13,11 @@ from typing import Callable, Iterator
 from typing import Any
 
 from core.operations import run_log as task_run_log
+from core.operations.diagnostics.contracts import serialize_observation
+
+
+logger = logging.getLogger(__name__)
+DIAGNOSTIC_OBSERVATION_EVENT_TYPE = "diagnostic.observation"
 
 
 class OperationCancelled(RuntimeError):
@@ -64,6 +70,9 @@ _CURRENT_TOKEN: contextvars.ContextVar[CancellationToken | None] = contextvars.C
 _CURRENT_REPORTER: contextvars.ContextVar[Callable[..., object] | None] = contextvars.ContextVar(
     "operation_stage_reporter", default=None
 )
+_CURRENT_OBSERVER: contextvars.ContextVar[Callable[..., object] | None] = contextvars.ContextVar(
+    "operation_diagnostic_observer", default=None
+)
 
 
 @contextmanager
@@ -71,12 +80,15 @@ def operation_context(
     token: CancellationToken,
     *,
     reporter: Callable[..., object] | None = None,
+    observer: Callable[..., object] | None = None,
 ) -> Iterator[CancellationToken]:
     token_marker = _CURRENT_TOKEN.set(token)
     reporter_marker = _CURRENT_REPORTER.set(reporter)
+    observer_marker = _CURRENT_OBSERVER.set(observer)
     try:
         yield token
     finally:
+        _CURRENT_OBSERVER.reset(observer_marker)
         _CURRENT_REPORTER.reset(reporter_marker)
         _CURRENT_TOKEN.reset(token_marker)
 
@@ -167,4 +179,26 @@ def record_stage(
                 main_step_id=event.get("main_step_id"),
             )
         return event
+    return None
+
+
+def record_account_setup_observation(
+    *, task_id: int | None, stage: str, message: str, diagnostic: Any,
+) -> object | None:
+    """记录诊断证据，保持当前阶段、取消检查和业务调用轨迹。"""
+    try:
+        observation = serialize_observation(diagnostic)
+        if observation is None:
+            return None
+        if task_id:
+            from core.storage.operations.observations import record_legacy_observation
+
+            return record_legacy_observation(task_id, stage=stage, message=message, diagnostic=observation)
+        writer = _CURRENT_OBSERVER.get()
+        if writer is not None:
+            return writer(stage=stage, message=message, diagnostic=observation)
+        logger.warning("任务诊断观察缺少执行写入器 (task_diagnostic_observation_writer_missing)")
+    except Exception as exc:
+        # 保留缺陷类型，避免在诊断中重复记录可能含凭据的原始异常。
+        logger.warning("任务诊断观察写入失败 (task_diagnostic_observation_write_failed, %s)", type(exc).__name__)
     return None
