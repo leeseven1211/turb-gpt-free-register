@@ -674,6 +674,7 @@ CAUSE_CODE_LABELS.update({
     "team_store_unavailable": "团队存储不可用",
     "team_auth_network_failed": "团队认证网络失败",
     "team_auth_required": "需要团队认证",
+    "team_auth_token_revoked": "团队AT已撤销",
     "team_auth_response_invalid": "认证响应无效",
     "team_auth_context_invalid": "认证上下文无效",
     "team_remote_network_failed": "团队请求网络失败",
@@ -1569,6 +1570,7 @@ _TRANSPORT_LABELS = {
     'proxy': ('097', '代理隧道失败'), 'error': ('000', '网络请求失败'),
 }
 _REQUEST_LABELS = {
+    'team_auth': ('团队认证', 'NET-TEAM-AUTH', 'OA-TEAM-AUTH'),
     'network_preflight': ('预检', 'NET-PREFLIGHT', 'OA-PREFLIGHT'),
     'password_sentinel': ('密码预检', 'NET-SENTINEL', 'OA-SENTINEL'),
     'password_verify': ('密码', 'NET-PWD', 'OA-PWD'),

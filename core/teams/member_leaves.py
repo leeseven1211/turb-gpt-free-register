@@ -4,8 +4,9 @@ from __future__ import annotations
 from contextlib import nullcontext
 from datetime import datetime
 
+from core.auth.state_machine import CancellationRequested
 from core.operations import task_gateway as gateway
-from core.operations.runtime import OperationCancelled
+from core.operations.runtime import OperationAccountDeactivated, OperationCancelled
 from core.teams.errors import TeamError
 from core.teams.role_changes import _pages
 
@@ -224,18 +225,36 @@ def _execute_member(context, data):
                     current = _team(data, conn=conn, for_update=True)
                     _member(current, store.get_member(team["id"], int(fixed["member_id"]), conn=conn),
                             fixed=fixed, check_manager=True)
-                stage = "member_leave"
-                context.report(stage=stage, state="running", message="正在使用成员账号退出指定工作区")
-                context.remote_request_started("team_member_leave", request_id=request_id, detail={
-                    "team_id": team["id"], "workspace_id": data["workspace_id"],
-                    "actor_account_id": fixed["account_id"], "member_id": fixed["member_id"],
-                    "remote_user_id": fixed["remote_user_id"],
-                })
-                remote_started = True
+                stage = "member_auth"
+                context.report(stage=stage, state="running", message="正在恢复成员账号认证")
+
+                def on_authenticated():
+                    nonlocal stage
+                    stage = "state_check"
+                    context.report(stage=stage, state="running", message="正在核验成员身份与目标工作区")
+
+                def before_leave():
+                    nonlocal stage, remote_started
+                    context.checkpoint()
+                    stage = "member_leave"
+                    context.report(stage=stage, state="running", message="正在使用成员账号退出指定工作区")
+                    context.remote_request_started("team_member_leave", request_id=request_id, detail={
+                        "team_id": team["id"], "workspace_id": data["workspace_id"],
+                        "actor_account_id": fixed["account_id"], "member_id": fixed["member_id"],
+                        "remote_user_id": fixed["remote_user_id"],
+                    })
+                    remote_started = True
+
                 result = execution.remote_adapter().leave_workspace(
                     int(fixed["account_id"]), data["workspace_id"], fixed["remote_user_id"],
+                    on_authenticated=on_authenticated, before_leave=before_leave,
                 )
                 _validate_receipt(data, fixed, result)
+                if not remote_started:
+                    context.remote_request_started(
+                        "team_member_leave_reconcile", intent_kind="read", request_id=request_id,
+                        detail={"member_id": fixed["member_id"]},
+                    )
                 remote_confirmed = True
                 _save_receipt(context, data, fixed, result)
             else:
@@ -271,9 +290,14 @@ def _execute_member(context, data):
                 summary.update(error_code=reason, stage=stage)
             return gateway.OperationResult("success" if complete else "partial_success", summary, message,
                                            message if not complete else None)
-        except (OperationCancelled, gateway.OperationLeaseLost, *gateway.SETTLEMENT_CONTROL_ERRORS):
+        except (gateway.OperationLeaseLost, *gateway.SETTLEMENT_CONTROL_ERRORS):
             raise
         except Exception as exc:
+            if not remote_confirmed:
+                if isinstance(exc, CancellationRequested):
+                    raise OperationCancelled(str(exc)) from exc
+                if isinstance(exc, (OperationCancelled, OperationAccountDeactivated)):
+                    raise
             rejected = str(getattr(exc, "code", "")) in {
                 "team_member_leave_last_owner", "team_member_leave_rate_limited", "team_member_leave_rejected",
                 "team_member_leave_deactivated_owner", "team_member_leave_active_workspace_required",

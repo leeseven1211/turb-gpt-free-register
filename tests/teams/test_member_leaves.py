@@ -1,6 +1,7 @@
 """成员自行退出的账号身份、逐项执行和本地释放回归。"""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -8,7 +9,9 @@ from unittest.mock import patch
 from flask import Flask
 import pytest
 
+from core.auth.state_machine import CancellationRequested
 from core.operations import task_gateway
+from core.operations.runtime import OperationAccountDeactivated, OperationCancelled
 from core.storage import postgres, records
 from core.storage.operations import store as operations
 from core.teams import service
@@ -132,6 +135,51 @@ class TeamMemberLeaveTests(PostgresTestCase):
         )
         self.assertEqual("success", self.drive(retried, remote)["status"])
         self.assertEqual([self.accounts[1], self.accounts[2], self.accounts[1]], remote.calls)
+
+    def test_authentication_failure_has_no_leave_write_intent_or_unknown_result(self):
+        team, members = self.team_members()
+        submission = self.submit(team, [members["user-1"]])
+        remote = _LeaveRemote()
+        remote.auth_failed.add(self.accounts[1])
+        result = self.drive(submission, remote)
+        self.assertEqual("failed", result["status"], result)
+        child = self.child(int(submission["task_id"]), "team_member_leave")
+        run = operations.get_run(child["last_run_id"])
+        self.assertEqual("failed", run["status"], run)
+        self.assertEqual("member_auth", run["result_summary"]["stage"])
+        self.assertEqual("team_auth_network_failed", run["result_summary"]["error_code"])
+        self.assertNotIn("remote_intent", run["data"])
+        self.assertNotIn("remote_receipt", run["data"])
+        self.assertNotEqual("request_unknown", run["result_summary"].get("outcome"))
+        member = self.store.get_member(team["id"], members["user-1"]["id"])
+        self.assertEqual("joined", member["membership_state"])
+
+    def test_read_precheck_failure_has_no_leave_write_intent(self):
+        team, members = self.team_members()
+        submission = self.submit(team, [members["user-1"]])
+        remote = _LeaveRemote()
+        remote.state_check_failed.add(self.accounts[1])
+        self.assertEqual("failed", self.drive(submission, remote)["status"])
+        child = self.child(int(submission["task_id"]), "team_member_leave")
+        run = operations.get_run(child["last_run_id"])
+        self.assertEqual("failed", run["status"], run)
+        self.assertEqual("state_check", run["result_summary"]["stage"])
+        self.assertNotIn("remote_intent", run["data"])
+        self.assertNotEqual("request_unknown", run["result_summary"].get("outcome"))
+
+    def test_complete_remote_absence_records_read_intent_and_releases_local_binding(self):
+        team, members = self.team_members()
+        submission = self.submit(team, [members["user-1"]])
+        remote = _LeaveRemote()
+        remote.already_left.add(self.accounts[1])
+        self.assertEqual("success", self.drive(submission, remote)["status"])
+        child = self.child(int(submission["task_id"]), "team_member_leave")
+        run = operations.get_run(child["last_run_id"])
+        self.assertEqual("read", run["data"]["remote_intent"]["kind"])
+        self.assertEqual("team_member_leave_reconcile", run["data"]["remote_intent"]["action"])
+        self.assertEqual("confirmed", run["data"]["remote_receipt"]["receipt_state"])
+        member = self.store.get_member(team["id"], members["user-1"]["id"])
+        self.assertEqual("left", member["membership_state"])
 
     def test_confirmed_remote_receipt_repairs_local_writeback_without_second_remote_call(self):
         team, members = self.team_members()
@@ -266,17 +314,110 @@ class TeamMemberLeaveTests(PostgresTestCase):
         self.assertEqual(2, len(result["result_summary"]["item_pages"]["0"]))
         self.assertEqual([self.accounts[1], self.accounts[2]], remote.calls)
 
+    def before_leave_control_fixture(self, signal):
+        """保留真实 Team 前置读取，只替换账号执行上下文和远端发送边界。"""
+        team, members = self.team_members()
+        fixed = {"member_id": members["user-1"]["id"], "account_id": self.accounts[1],
+                 "remote_user_id": "user-1"}
+        data = {"team_id": team["id"], "workspace_id": team["workspace_id"],
+                "manager_account_id": team["manager_account_id"],
+                "manager_revision": team["manager_revision"], "member": fixed}
+        delete_calls, receipts, intent_attempts = [], [], []
+
+        def record_intent(action, **_kwargs):
+            intent_attempts.append(action)
+            raise signal
+
+        def leave_workspace(account_id, workspace_id, remote_user_id=None, *,
+                            on_authenticated=None, before_leave=None):
+            on_authenticated()
+            before_leave()
+            delete_calls.append((account_id, workspace_id, remote_user_id))
+            self.fail("控制信号后不应进入 DELETE 发送边界")
+
+        context = SimpleNamespace(
+            account_id=self.accounts[1], task_id=101, run_id=103,
+            lease=lambda **_kwargs: nullcontext(), checkpoint=lambda: None,
+            report=lambda **_kwargs: None, remote_request_started=record_intent,
+            remote_request_receipt=lambda **receipt: receipts.append(receipt),
+        )
+        return context, data, SimpleNamespace(leave_workspace=leave_workspace), delete_calls, receipts, intent_attempts
+
+    def test_before_leave_account_deactivation_propagates_without_delete_or_unknown_receipt(self):
+        from core.teams import member_leaves
+
+        signal = OperationAccountDeactivated("退出认证期间账号已由其他执行确认停用")
+        context, data, remote, delete_calls, receipts, intent_attempts = self.before_leave_control_fixture(signal)
+        with patch.object(self.execution, "remote_adapter", return_value=remote):
+            with self.assertRaises(OperationAccountDeactivated) as caught:
+                member_leaves._execute_member(context, data)
+        self.assertIs(signal, caught.exception)
+        self.assertEqual(["team_member_leave"], intent_attempts)
+        self.assertEqual([], delete_calls)
+        self.assertEqual([], receipts)
+
+    def test_before_leave_auth_cancellation_becomes_runtime_cancel_without_delete_or_unknown_receipt(self):
+        from core.teams import member_leaves
+
+        signal = CancellationRequested("认证安全检查点收到退出任务取消请求")
+        context, data, remote, delete_calls, receipts, intent_attempts = self.before_leave_control_fixture(signal)
+        with patch.object(self.execution, "remote_adapter", return_value=remote):
+            with self.assertRaises(OperationCancelled) as caught:
+                member_leaves._execute_member(context, data)
+        self.assertEqual(str(signal), str(caught.exception))
+        self.assertEqual(["team_member_leave"], intent_attempts)
+        self.assertEqual([], delete_calls)
+        self.assertEqual([], receipts)
+
+    def test_confirmed_leave_keeps_remote_fact_when_receipt_save_is_interrupted(self):
+        from core.teams import member_leaves
+
+        context, data, _, _, _, _ = self.before_leave_control_fixture(None)
+        context.remote_request_started = lambda *_args, **_kwargs: None
+        for signal in (
+            OperationAccountDeactivated("退出已确认后账号被停用"),
+            OperationCancelled("退出已确认后任务收到取消"),
+            CancellationRequested("退出已确认后认证收到取消"),
+        ):
+            with self.subTest(signal=type(signal).__name__):
+                remote = _LeaveRemote()
+                with patch.object(self.execution, "remote_adapter", return_value=remote), patch.object(
+                    member_leaves, "_save_receipt", side_effect=signal,
+                ):
+                    result = member_leaves._execute_member(context, data)
+                self.assertEqual("request_unknown", result.status)
+                self.assertTrue(result.summary["remote_left"])
+                self.assertFalse(result.summary["local_binding_released"])
+                self.assertEqual([self.accounts[1]], remote.calls)
+
 
 class _LeaveRemote:
     def __init__(self):
         self.calls = []
         self.unknown = set()
+        self.auth_failed = set()
+        self.state_check_failed = set()
+        self.already_left = set()
 
-    def leave_workspace(self, account_id, workspace_id, remote_user_id=None):
+    def leave_workspace(self, account_id, workspace_id, remote_user_id=None, *,
+                        on_authenticated=None, before_leave=None):
         from core.teams.remote import TeamRemoteError
 
         self.calls.append(account_id)
+        if account_id in self.auth_failed:
+            raise TeamRemoteError("team_auth_network_failed", "认证网络连接失败", details={
+                "request_method": "GET", "request_path": "/backend-api/accounts/check/v4-2023-04-27",
+                "failure_kind": "transport_error", "curl_error_code": 7,
+            })
+        if on_authenticated is not None:
+            on_authenticated()
+        if account_id in self.state_check_failed:
+            raise TeamRemoteError("team_remote_network_failed", "成员关系核验网络失败")
+        already_left = account_id in self.already_left
+        if not already_left and before_leave is not None:
+            before_leave()
         if account_id in self.unknown:
             raise TeamRemoteError("team_member_leave_unconfirmed", "退出结果尚未确认", retryable=True)
         return {"account_id": account_id, "workspace_id": workspace_id, "remote_user_id": remote_user_id,
-                "verified": True, "already_left": False, "checked_at": datetime.now(timezone.utc).isoformat()}
+                "verified": True, "already_left": already_left,
+                "checked_at": datetime.now(timezone.utc).isoformat()}

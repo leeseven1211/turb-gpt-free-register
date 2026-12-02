@@ -103,7 +103,7 @@ class TeamAuthRecoveryTests(unittest.TestCase):
         return session
 
     def login_boundary(self, info=None):
-        fresh = HttpSession()
+        fresh = HttpSession([response({"accounts": {}})])
         self.preflight.return_value = fresh, "https://auth.openai.com/log-in/password"
         self.authenticate.return_value = info or session_info(), ["password", "email_otp", "mfa"]
         return fresh
@@ -133,6 +133,190 @@ class TeamAuthRecoveryTests(unittest.TestCase):
             self.assertIs(authentication.session, fresh)
         self.assertTrue(any("accounts/check" in url for url, _ in stale.requests))
         self.assertEqual(self.authenticate.call_count, 1)
+
+    def test_cookie_returning_known_revoked_token_falls_back_to_existing_login(self):
+        revoked = token(workspace="old-personal")
+        self.account["access_token"] = revoked
+        self.saved.return_value = session_info(revoked, workspace="old-personal")
+        stale = HttpSession([
+            response({"error": {"code": "token_revoked"}}, 401),
+            response(session_info(revoked, workspace="old-personal")),
+        ])
+        self.sessions = [stale]
+        fresh = self.login_boundary()
+        with TeamAuthenticator().open(7, "team-a") as authentication:
+            self.assertIs(authentication.session, fresh)
+            self.assertNotEqual(revoked, authentication.access_token)
+            self.assertEqual({"accounts": {}}, authentication.accounts_check)
+        self.assertEqual(1, self.authenticate.call_count)
+        self.assertEqual(1, sum("accounts/check" in url for url, _ in stale.requests))
+        self.account_save.assert_not_called()
+        self.cache_save.assert_not_called()
+
+    def test_cookie_new_token_is_probed_before_reusing_authenticated_session(self):
+        revoked = token(workspace="old-personal")
+        renewed = token(workspace="personal")
+        self.account["access_token"] = revoked
+        self.saved.return_value = session_info(revoked, workspace="old-personal")
+        checked = {"accounts": {"personal": {"account": {"account_id": "personal"}}}}
+        browser = HttpSession([
+            response({"error": {"code": "token_revoked"}}, 401),
+            response(session_info(renewed)), response(checked),
+        ])
+        self.sessions = [browser]
+        with TeamAuthenticator().open(7, "team-a") as authentication:
+            self.assertEqual(renewed, authentication.access_token)
+            self.assertEqual(checked, authentication.accounts_check)
+        self.assertEqual(2, sum("accounts/check" in url for url, _ in browser.requests))
+        self.authenticate.assert_not_called()
+
+    def test_reuse_only_cookie_known_revoked_token_does_not_yield_or_login(self):
+        revoked = token()
+        self.account["access_token"] = revoked
+        self.saved.return_value = session_info(revoked)
+        self.sessions = [HttpSession([
+            response({"error": {"code": "token_revoked"}}, 401), response(session_info(revoked)),
+        ])]
+        with self.assertRaises(TeamRemoteError) as caught:
+            with TeamAuthenticator().open(7, "team-a", reuse_only=True):
+                self.fail("已撤销 AT 不能作为 Cookie 恢复成功")
+        self.assertEqual("team_auth_required", caught.exception.code)
+        self.assertEqual("token_revoked", caught.exception.details["cause_code"])
+        self.authenticate.assert_not_called()
+
+    def test_saved_session_token_remains_candidate_when_account_token_is_expired(self):
+        self.account["access_token"] = token(expired=True)
+        saved = session_info(token(workspace="saved-personal"), workspace="saved-personal")
+        self.saved.return_value = saved
+        self.sessions = [HttpSession([response({"accounts": {}})])]
+        with TeamAuthenticator().open(7, "team-a") as authentication:
+            self.assertEqual(saved["accessToken"], authentication.access_token)
+        self.authenticate.assert_not_called()
+
+    def test_existing_login_result_is_checked_and_revoked_token_is_not_yielded(self):
+        self.sessions = [HttpSession()]
+        fresh = self.login_boundary()
+        fresh.responses = [response({"error": {"code": "token_revoked"}}, 401)]
+        with self.assertRaises(TeamRemoteError) as caught:
+            with TeamAuthenticator().open(7, "team-a"):
+                self.fail("登录返回已撤销 AT 时不能继续业务请求")
+        self.assertEqual("team_auth_required", caught.exception.code)
+        self.assertEqual("token_revoked", caught.exception.details["cause_code"])
+        self.assertEqual(401, caught.exception.http_status)
+        self.assertEqual(1, self.authenticate.call_count)
+        self.assertEqual(1, len(fresh.requests))
+
+    def test_old_context_forbidden_does_not_block_new_account_token(self):
+        current = token(workspace="personal")
+        self.account["access_token"] = current
+        self.stack.enter_context(patch.object(TeamAuthenticator, "_load_context", return_value={
+            "access_token": token(workspace="old-team"),
+            "session": session_info(token(workspace="old-team"), workspace="old-team"),
+        }))
+        browser = HttpSession([response({}, 403), response({"accounts": {}})])
+        self.sessions = [browser]
+        with TeamAuthenticator().open(7, "team-a") as authentication:
+            self.assertEqual(current, authentication.access_token)
+        self.assertEqual(2, len(browser.requests))
+        self.authenticate.assert_not_called()
+
+    def test_old_context_read_timeout_does_not_block_new_account_token(self):
+        from curl_cffi.requests.exceptions import Timeout
+
+        current = token(workspace="personal")
+        self.account["access_token"] = current
+        self.stack.enter_context(patch.object(TeamAuthenticator, "_load_context", return_value={
+            "access_token": token(workspace="old-team"),
+        }))
+        browser = HttpSession([Timeout("测试读取超时", code=28), response({"accounts": {}})])
+        self.sessions = [browser]
+        with TeamAuthenticator().open(7, "team-a") as authentication:
+            self.assertEqual(current, authentication.access_token)
+        self.assertEqual(2, len(browser.requests))
+        self.authenticate.assert_not_called()
+
+    def test_forbidden_old_context_without_other_session_can_use_existing_login(self):
+        self.stack.enter_context(patch.object(TeamAuthenticator, "_load_context", return_value={
+            "access_token": token(workspace="old-team"),
+        }))
+        self.sessions = [HttpSession([response({}, 403)])]
+        fresh = self.login_boundary()
+        with TeamAuthenticator().open(7, "team-a") as authentication:
+            self.assertIs(fresh, authentication.session)
+        self.assertEqual(1, self.authenticate.call_count)
+
+    def test_explicit_account_deactivation_stops_all_auth_fallback(self):
+        self.account["access_token"] = token()
+        self.saved.return_value = session_info()
+        self.stack.enter_context(patch.object(TeamAuthenticator, "_load_context", return_value={
+            "access_token": token(workspace="old-team"),
+        }))
+        browser = HttpSession([response({
+            "code": "permission_denied", "error": {"code": "account_deactivated"},
+        }, 403)])
+        self.sessions = [browser]
+        with self.assertRaises(TeamRemoteError) as caught:
+            with TeamAuthenticator().open(7, "team-a"):
+                self.fail("明确停用不能被其他材料的成功覆盖")
+        self.assertEqual("account_deactivated", caught.exception.code)
+        self.assertFalse(caught.exception.retryable)
+        self.assertEqual(1, len(browser.requests))
+        self.authenticate.assert_not_called()
+
+    def test_readonly_connect_failure_rotates_once_before_login_or_yield(self):
+        from curl_cffi.requests.exceptions import ConnectionError
+
+        self.account["access_token"] = token()
+        failed = HttpSession([ConnectionError("测试代理无法连接", code=7)])
+        ready = HttpSession([response({"accounts": {}})])
+        self.sessions = [failed, ready]
+        replacement = SimpleNamespace(proxy_url="http://replacement.invalid", release=Mock())
+        acquire = self.stack.enter_context(patch(
+            "core.proxy.account_routes.acquire_account_proxy", side_effect=[self.route, replacement],
+        ))
+        with TeamAuthenticator().open(7, "team-a") as authentication:
+            self.assertIs(ready, authentication.session)
+        self.assertEqual(2, acquire.call_count)
+        self.assertEqual(1, acquire.call_args.kwargs["rotation_index"])
+        self.route.release.assert_called_once_with("team_auth_connect_failed", fault=True)
+        replacement.release.assert_called_once_with("completed")
+        failed.session.close.assert_called_once()
+        self.authenticate.assert_not_called()
+
+    def test_second_readonly_connect_failure_stays_classified_and_never_logs_in(self):
+        from curl_cffi.requests.exceptions import ConnectionError
+
+        self.account["access_token"] = token()
+        self.sessions = [HttpSession([ConnectionError("第一次失败", code=7)]),
+                         HttpSession([ConnectionError("第二次失败", code=7)])]
+        replacement = SimpleNamespace(proxy_url="http://replacement.invalid", release=Mock())
+        acquire = self.stack.enter_context(patch(
+            "core.proxy.account_routes.acquire_account_proxy", side_effect=[self.route, replacement],
+        ))
+        with self.assertRaises(TeamRemoteError) as caught:
+            with TeamAuthenticator().open(7, "team-a"):
+                self.fail("最多两条只读线路，不能无限登录恢复")
+        self.assertEqual("team_auth_network_failed", caught.exception.code)
+        self.assertEqual(7, caught.exception.details["curl_error_code"])
+        self.assertEqual(2, len(caught.exception.details["auth_attempts"]))
+        self.assertEqual(2, acquire.call_count)
+        self.route.release.assert_called_once_with("team_auth_connect_failed", fault=True)
+        replacement.release.assert_called_once_with("team_auth_connect_failed", fault=True)
+        self.authenticate.assert_not_called()
+
+    def test_login_submission_transport_failure_does_not_rotate_or_repeat_login(self):
+        from curl_cffi.requests.exceptions import ConnectionError
+
+        self.sessions = [HttpSession()]
+        self.login_boundary()
+        self.authenticate.side_effect = ConnectionError("测试认证提交连接失败", code=7)
+        with self.assertRaises(TeamRemoteError) as caught:
+            with TeamAuthenticator().open(7, "team-a"):
+                self.fail("认证提交失败不能在 Team 外层重放")
+        self.assertEqual("team_auth_network_failed", caught.exception.code)
+        self.assertEqual(7, caught.exception.details["curl_error_code"])
+        self.assertEqual(1, self.authenticate.call_count)
+        self.assertEqual(1, self.preflight.call_count)
 
     def test_valid_target_context_is_preferred_and_not_saved_to_personal_account(self):
         preferred = token(workspace="team-a")
@@ -206,14 +390,38 @@ class TeamAuthRecoveryTests(unittest.TestCase):
 
         self.sessions = [HttpSession()]
         self.login_boundary()
-        self.authenticate.side_effect = ProtocolV2AuthError(
-            "password_rejected", "测试密码 OTP=123456 Cookie=private")
+        failure = ProtocolV2AuthError("password_rejected", "测试密码 OTP=123456 Cookie=private")
+        failure.diagnostics = {
+            "operation": "password_verify", "http_status": 401,
+            "auth_error": {"code": "invalid_password", "type": "authentication_error",
+                           "message": "私有密码与OTP"},
+            "response_headers": {"server": "cloudflare", "content-type": "application/json",
+                                 "authorization": "私有Token", "set-cookie": "私有Cookie"},
+        }
+        self.authenticate.side_effect = failure
         with self.assertRaises(TeamRemoteError) as raised:
             with TeamAuthenticator().open(7):
                 pass
         self.assertEqual(raised.exception.code, "password_rejected")
         self.assertNotIn("123456", str(raised.exception))
         self.assertNotIn("private", str(raised.exception))
+        diagnostics = raised.exception.details["auth_diagnostics"]
+        self.assertEqual({"code": "invalid_password", "type": "authentication_error",
+                          "category": "credentials_rejected"}, diagnostics["auth_error"])
+        self.assertEqual({"server": "cloudflare", "content-type": "application/json"},
+                         diagnostics["response_headers"])
+
+    def test_credentials_read_failure_is_not_classified_as_network_preflight(self):
+        self.sessions = [HttpSession()]
+        self.credentials.side_effect = RuntimeError("私有凭据仓储DSN")
+        with self.assertRaises(TeamRemoteError) as caught:
+            with TeamAuthenticator().open(7, "team-a"):
+                self.fail("凭据仓储读取失败必须保留实际阶段")
+        self.assertEqual("team_auth_context_invalid", caught.exception.code)
+        self.assertEqual("credentials", caught.exception.details["auth_stage"])
+        self.assertNotIn("DSN", str(caught.exception))
+        self.preflight.assert_not_called()
+        self.authenticate.assert_not_called()
 
     def test_cancellation_is_not_reclassified_as_auth_failure(self):
         from core.operations.runtime import OperationCancelled
@@ -355,7 +563,9 @@ class TeamAuthRecoveryTests(unittest.TestCase):
             "exception_type": "Timeout",
             "curl_error_code": 28,
         }
-        self.assertEqual(expected, error.details)
+        self.assertEqual(expected, {key: error.details[key] for key in expected})
+        self.assertEqual("token_probe", error.details["auth_stage"])
+        self.assertEqual("account", error.details["auth_diagnostics"]["source"])
         context = SimpleNamespace(report=Mock())
         result = _failure(context, error, "state_check")
         self.assertEqual(expected, result.summary["error_info"]["request_diagnostics"])

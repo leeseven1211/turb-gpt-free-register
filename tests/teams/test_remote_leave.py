@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import unittest
 
 from core.operations.runtime import OperationCancelled
+from core.operations.task_gateway import OperationLeaseLost
 from core.teams.auth import TeamRemoteError
 from core.teams.remote import TeamRemoteAdapter
 
@@ -23,12 +24,14 @@ class Response:
 class Session:
     def __init__(self, responses):
         self.responses, self.requests = list(responses), []
+        self.events = []
         self.session = SimpleNamespace(delete=self.delete)
 
     def get_chatgpt_headers(self, **_kwargs):
         return {"accept": "application/json"}
 
     def send(self, method, url, **kwargs):
+        self.events.append(method)
         self.requests.append((method, url, kwargs))
         value = self.responses.pop(0)
         if isinstance(value, BaseException):
@@ -43,14 +46,17 @@ class Session:
 
 
 class Authentication:
-    def __init__(self, session, *, current_workspace="personal", accounts_check=None):
+    def __init__(self, session, *, current_workspace="personal", accounts_check=None, error=None):
         self.session = session
         self.current_workspace, self.accounts_check = current_workspace, accounts_check
         self.calls = []
+        self.error = error
 
     @contextmanager
     def open(self, account_id, workspace_id=None):
         self.calls.append((account_id, workspace_id))
+        if self.error is not None:
+            raise self.error
         yield SimpleNamespace(
             account_id=account_id, email="member@example.test", user_id="user-member",
             access_token="private-test-token", session=self.session,
@@ -84,11 +90,96 @@ def member_page(*members, complete=True):
 
 
 class TeamRemoteLeaveTests(unittest.TestCase):
-    def adapter(self, *responses, current_workspace="personal", accounts_check=None):
+    def adapter(self, *responses, current_workspace="personal", accounts_check=None,
+                authentication_error=None):
         self.http = Session(responses)
         self.auth = Authentication(self.http, current_workspace=current_workspace,
-                                   accounts_check=accounts_check)
+                                   accounts_check=accounts_check, error=authentication_error)
         return TeamRemoteAdapter(auth=self.auth)
+
+    def test_authentication_failure_never_calls_authentication_or_leave_callbacks(self):
+        error = TeamRemoteError("team_auth_required", "测试认证失败")
+        adapter = self.adapter(authentication_error=error)
+        with self.assertRaises(TeamRemoteError) as caught:
+            adapter.leave_workspace(
+                533, "team-a", "user-member",
+                on_authenticated=lambda: self.http.events.append("authenticated"),
+                before_leave=lambda: self.http.events.append("before_leave"),
+            )
+        self.assertIs(error, caught.exception)
+        self.assertEqual([], self.http.events)
+        self.assertEqual([], self.http.requests)
+
+    def test_preflight_failures_call_authentication_callback_once_without_leave_callback(self):
+        mismatched_membership = inventory()
+        mismatched_membership["accounts"]["team-a"]["account"]["account_user_id"] = "other-user__team-a"
+        cases = (
+            ([], "other-user", "account_identity_changed"),
+            ([Response(mismatched_membership)], "user-member", "account_identity_changed"),
+            ([Response(inventory(active=False))], "user-member", "team_member_leave_active_workspace_required"),
+            ([Response(inventory(role="account-owner"))], "user-member", "team_member_leave_deactivated_owner"),
+            ([Response(inventory(deactivated=False, role="account-owner")), Response({"owner_count": 1})],
+             "user-member", "team_member_leave_last_owner"),
+        )
+        for responses, user_id, code in cases:
+            with self.subTest(code=code, user_id=user_id):
+                adapter = self.adapter(*responses)
+                with self.assertRaises(TeamRemoteError) as caught:
+                    adapter.leave_workspace(
+                        533, "team-a", user_id,
+                        on_authenticated=lambda: self.http.events.append("authenticated"),
+                        before_leave=lambda: self.http.events.append("before_leave"),
+                    )
+                self.assertEqual(code, caught.exception.code)
+                self.assertEqual(1, self.http.events.count("authenticated"))
+                self.assertNotIn("before_leave", self.http.events)
+                self.assertNotIn("DELETE", self.http.events)
+
+    def test_leave_callback_runs_once_after_owner_checks_and_immediately_before_delete(self):
+        adapter = self.adapter(
+            Response(inventory(deactivated=False, role="account-owner")),
+            Response({"owner_count": 2}), Response(None, 204),
+        )
+        result = adapter.leave_workspace(
+            533, "team-a", "user-member",
+            on_authenticated=lambda: self.http.events.append("authenticated"),
+            before_leave=lambda: self.http.events.append("before_leave"),
+        )
+        self.assertTrue(result["verified"])
+        self.assertEqual(["authenticated", "GET", "GET", "before_leave", "DELETE"], self.http.events)
+        self.assertTrue(self.http.requests[1][1].endswith("/accounts/team-a/users/owner_count"))
+
+    def test_complete_already_left_branch_never_enters_leave_callback(self):
+        adapter = self.adapter(
+            Response(inventory(target=False)),
+            Response(member_page({"id": "another-user", "role": "account-owner"})),
+        )
+        result = adapter.leave_workspace(
+            533, "team-a", "user-member",
+            on_authenticated=lambda: self.http.events.append("authenticated"),
+            before_leave=lambda: self.http.events.append("before_leave"),
+        )
+        self.assertTrue(result["already_left"])
+        self.assertEqual(["authenticated", "GET", "GET"], self.http.events)
+
+    def test_control_signal_from_leave_callback_prevents_delete_and_keeps_original_signal(self):
+        for signal in (OperationCancelled("停止退出任务"), OperationLeaseLost("退出执行租约失效")):
+            with self.subTest(signal=type(signal).__name__):
+                adapter = self.adapter(Response(inventory()), Response(None, 204))
+
+                def before_leave():
+                    self.http.events.append("before_leave")
+                    raise signal
+
+                with self.assertRaises(type(signal)) as caught:
+                    adapter.leave_workspace(
+                        533, "team-a", "user-member",
+                        on_authenticated=lambda: self.http.events.append("authenticated"),
+                        before_leave=before_leave,
+                    )
+                self.assertIs(signal, caught.exception)
+                self.assertEqual(["authenticated", "GET", "before_leave"], self.http.events)
+                self.assertTrue(all(row[0] == "GET" for row in self.http.requests))
 
     def test_deactivated_member_uses_own_user_and_active_header_with_no_body(self):
         adapter = self.adapter(Response(inventory()), Response(None, 204))

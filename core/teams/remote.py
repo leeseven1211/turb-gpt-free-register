@@ -371,12 +371,15 @@ class TeamRemoteAdapter:
                     return {**result, "checked_at": checked_at}
             return {**result, "verified": False, "checked_at": _now()}
 
-    def leave_workspace(self, account_id, workspace_id, remote_user_id=None):
+    def leave_workspace(self, account_id, workspace_id, remote_user_id=None, *,
+                        on_authenticated=None, before_leave=None):
         """按官方成员自退协议删除本人关系，目标路径与可用认证工作区分别绑定。"""
         workspace_id = str(workspace_id or "").strip()
         if not workspace_id:
             raise TeamRemoteError("parameter_invalid", "退出目标工作区无效", retryable=False)
         with self.auth.open(account_id, workspace_id) as authentication:
+            if on_authenticated is not None:
+                on_authenticated()
             user_id = str(authentication.user_id or "")
             if not user_id or remote_user_id is not None and str(remote_user_id) != user_id:
                 raise TeamRemoteError("account_identity_changed", "退出成员与当前认证用户身份不一致")
@@ -443,6 +446,8 @@ class TeamRemoteAdapter:
                     raise TeamRemoteError("team_member_leave_last_owner", "工作区至少需要保留一位 Owner")
             path = ("/backend-api/accounts/" + quote(workspace_id, safe="") +
                     "/users/" + quote(user_id, safe=""))
+            if before_leave is not None:
+                before_leave()
             try:
                 # 官方停用工作区退出界面使用当前可用身份，目标停用工作区仅进入路径。
                 self._request(authentication, path, workspace_id=actor_workspace_id,

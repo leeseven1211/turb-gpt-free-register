@@ -11,6 +11,33 @@ from core.auth.state_machine import CancellationRequested
 from core.operations.runtime import OperationCancelled
 from core.operations.task_gateway import OperationLeaseLost
 
+_CHECK = "/backend-api/accounts/check/v4-2023-04-27"
+_ACCOUNT_UNUSABLE = {"account_deactivated", "account_deleted", "account_banned"}
+
+
+def _auth_details(attempts, final=None):
+    """只保留认证步骤、远端分类和传输定位，不携带认证材料。"""
+    if final is None:
+        final = next((row for row in reversed(attempts) if row.get("code") != "success"), {})
+    details = {key: final[key] for key in (
+        "request_method", "request_path", "failure_kind", "exception_type",
+        "response_observed", "http_status", "curl_error_code", "auth_stage", "remote_code",
+    ) if key in final}
+    if final:
+        details["cause_code"] = final.get("remote_code") or final.get("code")
+        details["auth_diagnostics"] = dict(final)
+    if attempts:
+        details["auth_attempts"] = [dict(row) for row in attempts]
+    return details
+
+
+def _route_connect_failure(error):
+    details = getattr(error, "details", {})
+    return (getattr(error, "code", None) == "team_auth_network_failed"
+            and details.get("curl_error_code") == 7 and details.get("response_observed") is False
+            and details.get("request_method") == "GET"
+            and details.get("request_path") in {_CHECK, "/api/auth/session"})
+
 
 class TeamRemoteError(TeamError):
     """远端阶段可分类、可重跑的失败，不携带认证材料。"""
@@ -73,13 +100,15 @@ def _close(session) -> None:
             pass
 
 
-def _raise_auth_error(exception: Exception, *, stage: str) -> None:
+def _raise_auth_error(exception: Exception, *, stage: str, attempts=None) -> None:
     from core.accounts.liveness.protocol.v2 import ProtocolV2AuthError, _reraise_control
     from core.auth.protocol.openai_auth import AccountUnusableError
     from core.operations.error_labels import label_for_code
 
     _reraise_control(exception)
     if isinstance(exception, TeamError):
+        if attempts:
+            exception.details["auth_attempts"] = [dict(row) for row in attempts]
         raise exception
     if isinstance(exception, AccountUnusableError):
         code = getattr(exception, "error_code", "")
@@ -89,12 +118,35 @@ def _raise_auth_error(exception: Exception, *, stage: str) -> None:
         code = exception.code
         message = label_for_code("cause_code", code) if isinstance(code, str) and code.isascii() else None
         if message:
-            raise TeamRemoteError(code, message, retryable=exception.retryable) from None
-    code, message = (
-        ("team_auth_network_failed", "账号登录预检失败") if stage == "preflight" else
-        ("team_auth_required", "账号登录尚未完成")
-    )
-    raise TeamRemoteError(code, message) from None
+            supplied = getattr(exception, "diagnostics", None)
+            supplied = supplied if isinstance(supplied, dict) else {}
+            diagnostic = {key: supplied[key] for key in (
+                "operation", "http_status", "response_observed", "curl_error_code",
+                "failure_kind", "exception_type", "remote_code",
+            ) if key in supplied}
+            from core.network.response_diagnostics import safe_auth_error, safe_response_headers
+            for key, normalize in (("auth_error", safe_auth_error), ("response_headers", safe_response_headers)):
+                value = normalize(supplied.get(key))
+                if value:
+                    diagnostic[key] = value
+            diagnostic.update(auth_stage=stage, source="login", code=code)
+            raise TeamRemoteError(code, message, retryable=exception.retryable,
+                                  http_status=diagnostic.get("http_status"),
+                                  details=_auth_details(attempts or [], diagnostic)) from None
+    from core.network.at_transport_recovery import network_failure
+    transport = network_failure(exception)
+    if transport:
+        diagnostic = {**transport, "auth_stage": stage, "source": "login",
+                      "code": "team_auth_network_failed"}
+        raise TeamRemoteError("team_auth_network_failed", "账号认证时网络失败",
+                              details=_auth_details(attempts or [], diagnostic)) from None
+    code, message = {
+        "credentials": ("team_auth_context_invalid", "账号登录凭据读取失败"),
+        "preflight": ("team_auth_network_failed", "账号登录预检失败"),
+    }.get(stage, ("team_auth_required", "账号登录尚未完成"))
+    diagnostic = {"auth_stage": stage, "source": "login", "code": code,
+                  "exception_type": type(exception).__name__}
+    raise TeamRemoteError(code, message, details=_auth_details(attempts or [], diagnostic)) from None
 
 
 @dataclass
@@ -160,23 +212,45 @@ class TeamAuthenticator:
             raise TeamRemoteError("team_auth_context_invalid", "账号认证材料读取失败") from None
         route = None
         session = None
+        attempts = []
         try:
             try:
                 route_factory = self._route_factory or acquire_account_proxy
-                route = route_factory(account_id=int(account_id), email=email, purpose="plan-check-team")
-                session = BrowserSession(proxy=route.proxy_url, detect_exit_geo=False)
-                info = self._reuse(session, account, saved, context)
+                for route_attempt in range(2):
+                    route = route_factory(account_id=int(account_id), email=email, purpose="plan-check-team",
+                                          rotation_index=route_attempt)
+                    session = BrowserSession(proxy=route.proxy_url, detect_exit_geo=False)
+                    try:
+                        info = self._reuse(session, account, saved, context, attempts=attempts)
+                    except TeamRemoteError as error:
+                        if not _route_connect_failure(error):
+                            raise
+                        _close(session)
+                        session = None
+                        try:
+                            route.release("team_auth_connect_failed", fault=True)
+                        except Exception:
+                            pass
+                        route = None
+                        if route_attempt == 0:
+                            continue
+                        raise
+                    break
                 if info is None:
                     if reuse_only:
-                        raise TeamRemoteError("team_auth_required", "没有可复用的现有会话，工作区状态尚未确认")
+                        details = _auth_details(attempts)
+                        raise TeamRemoteError(
+                            "team_auth_required", "没有可复用的现有会话，工作区状态尚未确认",
+                            http_status=details.get("http_status"), details=details,
+                        )
                     _close(session)
                     session = None
-                    session, info = self._login(account, saved, route.proxy_url)
+                    session, info = self._login(account, saved, route.proxy_url, attempts=attempts)
                 verify_identity(account, info)
             except (CancellationRequested, OperationCancelled, OperationLeaseLost):
                 raise
             except Exception as exception:
-                _raise_auth_error(exception, stage="authenticate")
+                _raise_auth_error(exception, stage="authenticate", attempts=attempts)
             # yield 的下游错误不进入恢复逻辑，防止已发送邀请后再次登录重放。
             yield TeamAuthentication(
                 int(account_id), email, str(info["user"]["id"]), str(info["accessToken"]),
@@ -191,7 +265,20 @@ class TeamAuthenticator:
                     pass
 
     @staticmethod
-    def _request(session, path, *, token=None):
+    def _request(session, path, *, token=None, attempts=None, source=None, auth_stage=None):
+        attempts = attempts if attempts is not None else []
+        event = {"request_method": "GET", "request_path": path.split("?", 1)[0],
+                 **({"source": source} if source else {}),
+                 **({"auth_stage": auth_stage} if auth_stage else {})}
+
+        def failure(code, message, *, http_status=None, retryable=True, **diagnostics):
+            final = {**event, **diagnostics, "code": code}
+            if http_status is not None:
+                final.update(http_status=http_status, response_observed=True)
+            attempts.append(final)
+            return TeamRemoteError(code, message, http_status=http_status, retryable=retryable,
+                                   details=_auth_details(attempts, final))
+
         headers = session.get_chatgpt_headers(referer="https://chatgpt.com/")
         if token:
             headers["authorization"] = "Bearer " + token
@@ -205,35 +292,84 @@ class TeamAuthenticator:
         except Exception as exception:
             from core.accounts.liveness.protocol.v2 import _reraise_control
             _reraise_control(exception)
-            raise TeamRemoteError(
-                "team_auth_network_failed", "读取账号会话时网络失败",
-                details=request_failure_details(exception, method="GET", path=path),
-            ) from None
-        if result.status_code == 401:
-            return None
-        if not 200 <= result.status_code < 300:
-            raise TeamRemoteError("team_auth_required", "账号会话暂无法核验",
-                                  http_status=result.status_code)
+            raise failure("team_auth_network_failed", "读取账号会话时网络失败",
+                          **request_failure_details(exception, method="GET", path=path)) from None
+        status = int(result.status_code)
+        if not 200 <= status < 300:
+            try:
+                rejected = result.json()
+            except Exception:
+                rejected = {}
+            rejected = rejected if isinstance(rejected, dict) else {}
+            codes = [rejected.get("code")]
+            codes.extend(value.get("code") for value in (rejected.get("error"), rejected.get("detail"))
+                         if isinstance(value, dict))
+            unusable = next((value for value in codes if isinstance(value, str) and value in _ACCOUNT_UNUSABLE), None)
+            remote_code = unusable or next((value for value in codes
+                                if isinstance(value, str) and len(value) <= 100
+                                and value.isascii() and value.replace("_", "").replace("-", "").isalnum()), None)
+            fields = {"remote_code": remote_code} if remote_code else {}
+            if remote_code in _ACCOUNT_UNUSABLE:
+                raise failure(remote_code, "账号已停用", http_status=status, retryable=False, **fields)
+            error = failure("team_auth_required", "账号会话暂无法核验",
+                            http_status=status, **fields)
+            if status == 401:
+                return None
+            raise error
         try:
             value = result.json()
         except Exception:
-            raise TeamRemoteError("team_auth_response_invalid", "账号会话响应无法解析") from None
+            raise failure("team_auth_response_invalid", "账号会话响应无法解析",
+                          http_status=status) from None
         if not isinstance(value, dict):
-            raise TeamRemoteError("team_auth_response_invalid", "账号会话响应格式不符")
+            raise failure("team_auth_response_invalid", "账号会话响应格式不符", http_status=status)
+        attempts.append({**event, "code": "success", "http_status": status, "response_observed": True})
         return value
 
-    def _reuse(self, session, account, saved, context):
+    def _reuse(self, session, account, saved, context, *, attempts=None):
         from core.accounts.plans.client import normalize_token, token_claims
         from core.accounts.liveness.protocol import v3
         from core.storage.accounts import protocol_sessions
 
+        attempts = attempts if attempts is not None else []
+        errors, checked_tokens = [], {}
+
+        def read(path, *, source, stage, token=None):
+            try:
+                return self._request(session, path, token=token, attempts=attempts,
+                                     source=source, auth_stage=stage)
+            except TeamRemoteError as error:
+                if error.code not in {"team_auth_required", "team_auth_network_failed", "team_auth_response_invalid"}:
+                    raise
+                if _route_connect_failure(error):
+                    raise
+                errors.append(error)
+                return None
+
+        def probe(candidate, *, source, stage):
+            if candidate in checked_tokens:
+                return checked_tokens[candidate]
+            data = read(_CHECK, token=candidate, source=source, stage=stage)
+            if data is not None and not isinstance(data.get("accounts"), dict):
+                final = {"source": source, "auth_stage": stage, "request_method": "GET",
+                         "request_path": _CHECK, "http_status": 200, "response_observed": True,
+                         "code": "team_auth_response_invalid"}
+                attempts.append(final)
+                errors.append(TeamRemoteError(
+                    "team_auth_response_invalid", "账号权限响应格式不符", details=_auth_details(attempts, final),
+                ))
+                data = None
+            checked_tokens[candidate] = data
+            return data
+
         target_saved = _object(context.get("session"))
         candidates = (
-            (context.get("access_token"), target_saved),
-            (account.get("access_token") or saved.get("accessToken"), saved),
+            (context.get("access_token"), target_saved, "workspace_context"),
+            (account.get("access_token"), saved, "account"),
+            (saved.get("accessToken"), saved, "account_session"),
         )
         seen = set()
-        for candidate, material in candidates:
+        for candidate, material, source in candidates:
             candidate = normalize_token(str(candidate or ""))
             if not candidate or candidate in seen:
                 continue
@@ -245,47 +381,59 @@ class TeamAuthenticator:
             info = {"user": {"id": claims["user_id"], "email": claims["email"]},
                     "account": {"id": claims.get("account_id")}, "accessToken": candidate}
             verify_identity(account, info)
-            data = self._request(session, "/backend-api/accounts/check/v4-2023-04-27", token=candidate)
+            data = probe(candidate, source=source, stage="token_probe")
             if data is None:
                 continue
-            if not isinstance(data.get("accounts"), dict):
-                raise TeamRemoteError("team_auth_response_invalid", "账号权限响应格式不符")
             if material:
                 verify_identity(account, {**material, "accessToken": candidate,
                     "account": info["account"]})
                 info = {**material, **info}
             return {**info, "_team_accounts_check": data}
-        for material in (target_saved, saved):
+        seen_cookies = set()
+        for material, source in ((target_saved, "workspace_context"), (saved, "account_session")):
             cookie = str(material.get("sessionToken") or material.get("session_token") or "")
-            if not cookie:
+            if not cookie or cookie in seen_cookies:
                 continue
+            seen_cookies.add(cookie)
             session.session.cookies.set("__Secure-next-auth.session-token", cookie,
                                         domain="chatgpt.com", path="/")
-            info = self._request(session, "/api/auth/session")
+            info = read("/api/auth/session", source=source, stage="cookie_session")
             if info and info.get("accessToken") and token_claims(info["accessToken"]).get("token_expired") is not True:
                 verify_identity(account, info)
-                return info
+                data = probe(normalize_token(info["accessToken"]), source=source, stage="cookie_token_probe")
+                if data is not None:
+                    return {**info, "_team_accounts_check": data}
         # 只读取既有协议 Cookie；失效时不删除或覆盖个人缓存。
         cache_loader = self._login_cache_loader or protocol_sessions.load_session
         cached = cache_loader(int(account["id"]), account["email"])
         if cached:
             v3._restore_cookies(session, cached)
-            info = self._request(session, "/api/auth/session")
+            info = read("/api/auth/session", source="protocol_session", stage="cookie_session")
             if info and info.get("accessToken") and token_claims(info["accessToken"]).get("token_expired") is not True:
                 verify_identity(account, info)
                 cached_user = str(cached.get("user_id") or "")
                 if cached_user and info["user"]["id"] != cached_user:
                     raise TeamRemoteError("account_identity_changed", "已有会话与认证用户不一致")
-                return info
+                data = probe(normalize_token(info["accessToken"]), source="protocol_session", stage="cookie_token_probe")
+                if data is not None:
+                    return {**info, "_team_accounts_check": data}
+        if errors:
+            error = next((row for row in reversed(errors) if row.code == "team_auth_network_failed"), None)
+            error = error or next((row for row in reversed(errors)
+                                   if row.code != "team_auth_required" or row.http_status != 403), None)
+            if error is not None:
+                error.details.update(_auth_details(attempts, error.details.get("auth_diagnostics")))
+                raise error
         return None
 
-    def _login(self, account, saved, proxy):
+    def _login(self, account, saved, proxy, *, attempts=None):
         from core.accounts.credentials import get_account_login_credentials
         from core.accounts.liveness.protocol import v3
         from core.auth.email_guard import email_auth_session
 
+        attempts = attempts if attempts is not None else []
         session = None
-        stage = "preflight"
+        stage = "credentials"
         try:
             with email_auth_session(account["email"]):
                 if self._account_loader is None:
@@ -300,6 +448,7 @@ class TeamAuthenticator:
                         or account.get("login_password") or account.get("registration_password") or ""
                     ).strip()
                     secret = str(account.get("totp_secret") or extra.get("totp_pending_secret") or "").strip()
+                stage = "preflight"
                 session, authorize = v3._network_preflight_with_retry(
                     account["email"], proxy, max_attempts=1,
                 )
@@ -317,13 +466,27 @@ class TeamAuthenticator:
                 if token_claims(info["accessToken"]).get("token_expired") is True:
                     raise TeamRemoteError("team_auth_required", "账号登录返回过期会话")
                 verify_identity(account, info)
-                return session, info
+                data = self._request(session, _CHECK, token=str(info["accessToken"]),
+                                     attempts=attempts, source="login", auth_stage="login_token_probe")
+                if data is None:
+                    details = _auth_details(attempts)
+                    raise TeamRemoteError("team_auth_required", "登录返回的 AT 尚未通过远端核验",
+                                          http_status=details.get("http_status"), details=details)
+                if not isinstance(data.get("accounts"), dict):
+                    diagnostic = {"source": "login", "auth_stage": "login_token_probe",
+                                  "request_method": "GET", "request_path": _CHECK,
+                                  "http_status": 200, "response_observed": True,
+                                  "code": "team_auth_response_invalid"}
+                    attempts.append(diagnostic)
+                    raise TeamRemoteError("team_auth_response_invalid", "登录后的账号权限响应格式不符",
+                                          http_status=200, details=_auth_details(attempts, diagnostic))
+                return session, {**info, "_team_accounts_check": data}
         except (CancellationRequested, OperationCancelled, OperationLeaseLost):
             _close(session)
             raise
         except Exception as exception:
             _close(session)
-            _raise_auth_error(exception, stage=stage)
+            _raise_auth_error(exception, stage=stage, attempts=attempts)
 
     @staticmethod
     def _load_context(account_id: int, workspace_id: str, email: str) -> dict:

@@ -1896,6 +1896,7 @@ def _at_callback_diagnostic_cause(
     label, network_prefix, http_prefix = {
         "oauth_callback": ("OAuth 回调", "NET-CALLBACK", "OA-CALLBACK"),
         "session_fetch": ("认证后的 Session 读取", "NET-SESSION-READ", "OA-SESSION"),
+        "team_auth": ("Team 认证会话核验", "NET-TEAM-AUTH", "OA-TEAM-AUTH"),
     }[operation]
     if operation == "oauth_callback" and (failure_kind == "rejected" or code == "oauth_callback_rejected"):
         display, message = _CAUSE_DETAILS["oauth_callback_rejected"]
@@ -2116,6 +2117,45 @@ def _auth_request_diagnostic_cause(diagnostics: dict[str, Any], *, code: str) ->
             "cause_code": f"{operation}_transport_error", "cause_display_code": f"{network_prefix}-000",
             "cause_summary": f"{label}网络请求失败",
         }
+    return None
+
+
+def _team_auth_diagnostic_cause(
+    summary: dict[str, Any], *, task_type: str, error_code: str,
+) -> dict[str, str] | None:
+    """只细化 Team 已记录的认证请求，其他任务沿用原分类。"""
+    if not str(task_type or "").startswith("team_"):
+        return None
+    saved_error = summary.get("error_info")
+    saved_error = saved_error if isinstance(saved_error, dict) else {}
+    code = str(summary.get("error_code") or saved_error.get("code") or error_code or "")
+    if code not in {"team_auth_network_failed", "team_auth_required", "team_auth_response_invalid"}:
+        return None
+    for source in (summary, saved_error):
+        for key in ("auth_diagnostics", "request_diagnostics"):
+            diagnostics = source.get(key)
+            if not isinstance(diagnostics, dict):
+                continue
+            path = diagnostics.get("request_path")
+            if path not in {"/backend-api/accounts/check/v4-2023-04-27", "/api/auth/session"}:
+                continue
+            method = diagnostics.get("request_method")
+            request = f"{method} {path}" if method in {"GET", "POST"} else path
+            auth_error = diagnostics.get("auth_error")
+            remote_code = diagnostics.get("remote_code") or (
+                auth_error.get("code") if isinstance(auth_error, dict) else None
+            )
+            if diagnostics.get("http_status") == 401 and remote_code == "token_revoked":
+                return {
+                    "cause_code": "team_auth_token_revoked", "cause_display_code": "TEAM-AUTH-TOKEN-REVOKED",
+                    "cause_summary": f"Team 认证 AT 已撤销（HTTP 401，{request}）",
+                }
+            cause = _at_callback_diagnostic_cause(
+                diagnostics, operation="team_auth",
+                failure_kind=str(diagnostics.get("failure_kind") or ""), code=code,
+            )
+            if cause is not None:
+                return {**cause, "cause_summary": f"{cause['cause_summary']}（{request}）"}
     return None
 
 
@@ -3123,6 +3163,7 @@ def classify_task_error(
     cause = _stored_specific_error_cause(raw, task_type, summary_data, error_code=error_code) or _specific_error_cause(
         summary_data, task_type=task_type,
     )
+    cause = _team_auth_diagnostic_cause(summary_data, task_type=task_type, error_code=error_code) or cause
     if cause is None and str(task_type or "").startswith("team_"):
         saved_error = summary_data.get("error_info")
         for saved_code in (
