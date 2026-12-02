@@ -292,6 +292,7 @@ def retry_member_roles(task, *, request_key):
 
     def action(conn):
         from psycopg.rows import dict_row
+        service._team_or_error(task.get("team_id") or task["data"]["team_id"], conn=conn, for_update=True)
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(f"SELECT * FROM {execution._operation_table('operation_tasks')} WHERE id=%s FOR UPDATE",
                         (task_id,))

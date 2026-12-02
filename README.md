@@ -764,6 +764,8 @@ ACCOUNT_ACTION_PROXY_RETRY_DELAY=1
 
 Team 管理引用已有账号，通过 `/api/teams` 提供绑定探测、工作区配置、成员与邀请读取、候选解析、本地加入预检和持久批量受理。现代界面支持列表与工作区详情。[HTTP 契约](docs/superpowers/specs/2026-11-27-team-management-api-contract.md)与 [OpenAPI](contracts/teams.openapi.json)约束前端和接口。后台使用现有 Task/Run 网关，任务中心支持精确 `team_id` 筛选。
 
+Team 管理列表可从操作菜单删除工作区。删除会清理本地绑定、成员、邀请、加入请求、会话和账号归属，并保留托管账号、远端工作区及任务中心历史。同一远端工作区可以重新绑定。`DELETE /api/teams/{team_id}` 接收当前 `expected_revision` 与统一幂等键。尚有未完成任务时返回 `team_active_tasks`，配置版本变化时返回 `revision_conflict`。
+
 成员页的「调整角色」支持所有者（Owner）、管理员和成员，也可勾选当前页成员批量提交。`POST /api/teams/{team_id}/members/roles` 接收固定 `member_ids`、目标 `role` 与统一幂等键，持久受理后逐项执行、回查角色并保存结果。未关联本地账号的远端成员也能调整。降低现任管理母号的角色前需先更换管理母号，工作区始终保留 Owner。个别成员失败继续处理后续成员，具体原因和逐项任务可在任务中心查看。重跑和重启恢复先回读远端成果。
 
 成员页的「退出工作区」与「批量退出工作区」使用各成员自己的账号认证，支持普通成员退出停用工作区。`POST /api/teams/{team_id}/members/leave` 接收固定 `member_ids` 与统一幂等键，逐项任务在任务中心显示结果并支持重跑。退出成功后，成员转为「已退出」，同时处理邀请占用和本地 Team 归属，释放后的账号可加入其他 Team。尚有进行中的邀请或较新加入事实时显示具体原因。现任管理母号需先更换管理账号，未关联本地账号的成员需使用自己的账号退出。上游对停用空间的 Owner 另有退出限制，任务会展示具体原因。确认弹窗会提示退出后失去工作区访问权限。

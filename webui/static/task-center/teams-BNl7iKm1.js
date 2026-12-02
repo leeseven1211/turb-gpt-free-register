@@ -251,6 +251,10 @@ function b() {
 			let r = a(e, "Team ID");
 			return g(`patch:${r}:${t.expected_revision}`, "PATCH", `/api/teams/${r}`, t, n);
 		},
+		deleteTeam: (e, t, n) => {
+			let r = a(e, "Team ID");
+			return g(`delete:${r}:${t.expected_revision}`, "DELETE", `/api/teams/${r}`, t, n);
+		},
 		syncTeam: (e, t) => {
 			let n = a(e, "Team ID");
 			return g(`sync:${n}`, "POST", `/api/teams/${n}/sync`, {}, t);

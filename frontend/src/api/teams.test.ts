@@ -55,6 +55,20 @@ function makeAccountQuery(): AccountQuerySpec {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); sessionStorage.clear(); });
 
 describe('真实 Team 窄 DTO 与精确 ID', () => {
+  it('删除本地工作区发送精确 ID 与版本，网络重发复用幂等键', async () => {
+    const deleted = {team_id: BIG_ID_A, deleted: true};
+    const mock = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse(deleted));
+    vi.stubGlobal('fetch', mock);
+    const api = createTeamsApi();
+    const payload = {expected_revision: 3};
+    await expect(api.deleteTeam(BIG_ID_A, payload)).rejects.toThrow();
+    expect(await api.deleteTeam(BIG_ID_A, payload)).toEqual(deleted);
+    expect(mock.mock.calls[0]![0]).toBe(`/api/teams/${BIG_ID_A}`);
+    expect((mock.mock.calls[0]![1] as RequestInit).method).toBe('DELETE');
+    expect(JSON.parse((mock.mock.calls[0]![1] as RequestInit).body as string)).toEqual(payload);
+    expect(headerKey(mock, 0)).toBe(headerKey(mock, 1));
+  });
   it('64 位 ID 保持字符串，版本和数量保持数字', () => {
     expect(parseTeamJson(`{"id":${BIG_ID_A},"manager_account":{"id":${BIG_ID_B}},"team_id":${BIG_ID_C},"existing_join_request_id":${BIG_ID_B},"account_ids":[${BIG_ID_A}],"revision":3,"selection_revision":2,"count":7}`))
       .toEqual({ id: BIG_ID_A, manager_account: { id: BIG_ID_B }, team_id: BIG_ID_C, existing_join_request_id: BIG_ID_B,

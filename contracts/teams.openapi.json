@@ -430,6 +430,80 @@
           },
           "description": "必须为 JSON 对象，只接受本文列出的字段。也可仅通过请求头提供幂等键。"
         }
+      },
+      "delete": {
+        "operationId": "deleteTeam",
+        "summary": "删除本地 Team 工作区绑定",
+        "tags": [
+          "Team 管理"
+        ],
+        "responses": {
+          "200": {
+            "description": "成功。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamDeletedResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "删除本地工作区绑定及其成员、邀请、加入请求、会话和账号归属。保留账号、远端工作区及任务中心历史。存在未完成任务时返回 409 team_active_tasks。版本冲突返回 409 revision_conflict，details.revision 为当前版本。",
+        "x-reject-unknown-query-parameters": true,
+        "x-idempotency": {
+          "required-one-of": [
+            "header:Idempotency-Key",
+            "body:idempotency_key"
+          ],
+          "normalization": "trim",
+          "equal-when-both-present": true,
+          "normalized-min-length": 16,
+          "normalized-max-length": 128,
+          "namespace": "teams",
+          "receipt-before-current-validation": true,
+          "description": "同键同 Team 同版本复用原删除回执，须先核对回执再检查 Team 是否存在。"
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/team_id"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamDeleteRequest"
+              }
+            }
+          },
+          "description": "必须为 JSON 对象，只接受本文列出的字段。也可仅通过请求头提供幂等键。"
+        }
       }
     },
     "/api/teams/{team_id}/sync": {
@@ -2047,7 +2121,7 @@
         }
       },
       "Error409": {
-        "description": "idempotency_conflict；revision_conflict；probe_not_ready；probe_expired；probe_revision_conflict；probe_identity_mismatch；manager_permission_unconfirmed；team_already_bound；already_in_another_team；selection_not_ready；selection_revision_mismatch；selection_operation_mismatch；selection_team_mismatch；selection_consumed；team_limit_required",
+        "description": "idempotency_conflict；revision_conflict；team_active_tasks；probe_not_ready；probe_expired；probe_revision_conflict；probe_identity_mismatch；manager_permission_unconfirmed；team_already_bound；already_in_another_team；selection_not_ready；selection_revision_mismatch；selection_operation_mismatch；selection_team_mismatch；selection_consumed；team_limit_required",
         "content": {
           "application/json": {
             "schema": {
@@ -4182,6 +4256,21 @@
           }
         ]
       },
+      "TeamDeleteRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "$ref": "#/components/schemas/Revision"
+          },
+          "idempotency_key": {
+            "$ref": "#/components/schemas/IdempotencyKey"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ]
+      },
       "SyncBulkRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -5144,6 +5233,7 @@
           "selection_not_found",
           "idempotency_conflict",
           "revision_conflict",
+          "team_active_tasks",
           "probe_not_ready",
           "probe_expired",
           "probe_revision_conflict",
@@ -5484,6 +5574,7 @@
             "enum": [
               "idempotency_conflict",
               "revision_conflict",
+              "team_active_tasks",
               "probe_not_ready",
               "probe_expired",
               "probe_revision_conflict",
@@ -5869,6 +5960,46 @@
           },
           "data": {
             "$ref": "#/components/schemas/TeamUpdated"
+          }
+        },
+        "required": [
+          "ok",
+          "request_id",
+          "data"
+        ]
+      },
+      "TeamDeleted": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "team_id": {
+            "$ref": "#/components/schemas/LocalId"
+          },
+          "deleted": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "team_id",
+          "deleted"
+        ]
+      },
+      "TeamDeletedResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "本次 HTTP 追踪编号，不是幂等键。"
+          },
+          "data": {
+            "$ref": "#/components/schemas/TeamDeleted"
           }
         },
         "required": [

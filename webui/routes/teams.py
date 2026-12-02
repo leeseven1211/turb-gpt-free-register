@@ -244,6 +244,12 @@ def create_teams_blueprint(_context):
         payload, key = _payload("update")
         return _json(service.update_team(team_id, payload, key), {"team": _TEAM})
 
+    @bp.delete("/api/teams/<team_id>")
+    @_endpoint
+    def delete_team(team_id):
+        payload, key = _payload("delete")
+        return _json(service.delete_team(team_id, payload, key), _fields("team_id deleted"))
+
     @bp.post("/api/teams/<team_id>/sync")
     @_endpoint
     def sync_team(team_id):

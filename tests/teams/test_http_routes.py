@@ -139,6 +139,23 @@ def test_team_route_factory_can_be_registered():
     assert app.test_client().get("/api/teams?other=1").status_code == 422
 
 
+def test_delete_team_route_uses_expected_revision_and_idempotency_key(http):
+    client, boundary = http
+    calls = []
+
+    def delete_team(team_id, payload, key):
+        calls.append((team_id, payload, key))
+        return {"team_id": team_id, "deleted": True}
+
+    boundary.delete_team = delete_team
+    path = f"/api/teams/{TEAM['id']}"
+    response = client.delete(path, json={"expected_revision": 1}, headers={**AUTH, "Idempotency-Key": KEY})
+    assert response.status_code == 200
+    assert response.get_json()["data"] == {"team_id": TEAM["id"], "deleted": True}
+    assert calls == [(TEAM["id"], {"expected_revision": 1}, KEY)]
+    _assert_response_contract(response, "delete", path)
+
+
 def test_application_factory_mounts_team_blueprint(monkeypatch):
     module = importlib.import_module("webui.app")
     monkeypatch.setattr(module, "register_commands", lambda: None)

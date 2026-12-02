@@ -352,6 +352,7 @@ def retry_member_leaves(task, *, request_key):
     task_id = int(task["id"])
 
     def action(conn):
+        service._team_or_error(task.get("team_id") or task["data"]["team_id"], conn=conn, for_update=True)
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(f"SELECT * FROM {execution._operation_table('operation_tasks')} WHERE id=%s FOR UPDATE",
                         (task_id,))

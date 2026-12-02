@@ -24,7 +24,7 @@ export const TEAM_REASON_LABELS: Readonly<Record<string, string>> = Object.freez
   waiting_capacity: '等待可用名额', waiting_remote: '等待远端回执',
   waiting_external_acceptance: '等待对方接受邀请', external_invite_only: '仅发送邀请，由对方接受',
   account_managed: '邮箱已关联本系统账号',
-  same_team_active: '本组已有活跃执行', no_eligible_targets: '没有可处理目标',
+  same_team_active: '本组已有活跃执行', team_active_tasks: '工作区仍有活跃任务，稍后删除', no_eligible_targets: '没有可处理目标',
   selection_expired: '固定名单已过期', selection_consumed: '固定名单已使用',
 });
 

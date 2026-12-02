@@ -530,7 +530,8 @@
   position: relative;
 }
 
-.tm-inline-menu > summary {
+.tm-inline-menu > summary,
+.tm-inline-menu-trigger {
   list-style: none;
   display: inline-flex;
   align-items: center;
@@ -550,7 +551,9 @@
 }
 
 .tm-inline-menu[open] > summary,
-.tm-inline-menu > summary:hover {
+.tm-inline-menu > summary:hover,
+.tm-inline-menu-trigger[data-state="open"],
+.tm-inline-menu-trigger:hover {
   border-color: var(--ui-color-brand);
   color: var(--ui-color-brand);
   background: var(--ui-color-brand-soft);
@@ -590,6 +593,26 @@
   background: var(--ui-color-surface-subtle);
   color: var(--ui-color-brand);
 }
+
+/* 列表菜单挂到 body，脱离固定操作列与滚动容器的层叠和裁剪范围。 */
+.tm-list-menu__panel {
+  position: static;
+  inset: auto;
+  z-index: 1200;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  max-height: var(--reka-popover-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font: 13px/1.5 var(--ui-font-sans);
+}
+
+.tm-list-menu__panel button { font: inherit; cursor: pointer; box-sizing: border-box; }
+.tm-list-menu__panel button:focus-visible,
+.tm-inline-menu-trigger:focus-visible { outline: 2px solid var(--ui-color-brand); outline-offset: 2px; }
+.tm-list-menu__panel .tm-menu-danger,
+.tm-list-menu__panel button.tm-menu-danger:hover:not(:disabled) { color: var(--ui-color-danger, #b91c1c); }
+.tm-list-menu__panel button.tm-menu-danger:hover:not(:disabled) { background: var(--ui-color-danger-soft, #fef2f2); }
 
 /* ---------- Team 详情页头部面板 ---------- */
 .tm-detail-nav {

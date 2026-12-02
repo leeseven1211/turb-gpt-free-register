@@ -39,6 +39,7 @@ _PAYLOAD_FIELDS = {
     "probe": {"manager_account_id", "target_workspace_id"},
     "create": {"manager_account_id", "workspace_id", "probe_id", "probe_revision", "display_name", "planned_member_limit"},
     "update": {"expected_revision", "display_name", "planned_member_limit", "manager_account_id", "probe_id", "probe_revision"},
+    "delete": {"expected_revision"},
     "sync": set(), "reverify": set(), "sync_bulk": {"team_ids"},
     "resolve": {"values"},
     "preview": {"account_ids", "expected_emails", "selection_id", "selection_revision"},
@@ -192,7 +193,8 @@ def validate_payload(kind, payload):
     required = {
         "probe": {"manager_account_id"},
         "create": {"manager_account_id", "workspace_id", "probe_id", "probe_revision"},
-        "update": {"expected_revision"}, "sync_bulk": {"team_ids"}, "resolve": {"values"},
+        "update": {"expected_revision"}, "delete": {"expected_revision"},
+        "sync_bulk": {"team_ids"}, "resolve": {"values"},
         "invitation_bulk": {"invitation_ids"},
         "external_invitation": {"email"},
         "member_roles": {"member_ids", "role"},
