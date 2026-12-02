@@ -3,11 +3,14 @@ import {computed,ref} from 'vue';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import StepRelations from '../tasks/detail/StepRelations.vue';
 import StepEvidence from '../tasks/detail/StepEvidence.vue';
+import DiagnosticPanel from '../tasks/detail/DiagnosticPanel.vue';
+import type {TaskId} from '../../api/tasks';
 import {phaseMarkers,phaseState,phaseSteps} from '../tasks/detail/flowPresentation';
 import {formatDateTime,formatDuration} from '../tasks/presentation';
 import {object,progressLabel,stepDuration,stepId,stepLabel,stepState,type Step} from '../tasks/detail/model';
 const props=defineProps<{job:any;active:boolean;inline?:boolean;focusFailure?:boolean}>();
-const emit=defineEmits<{log:[string]}>();
+const emit=defineEmits<{log:[string];child:[TaskId,TaskId|null]}>();
+const diagnosticRecord=computed(()=>props.job?.progress?.diagnostic_state?props.job.progress:props.job);
 const steps=computed<Step[]>(()=>{
  const snapshot=[props.job?.progress,props.job?.progress_snapshot,props.job?.progress_v2].find(value=>Array.isArray(value?.main_steps));
  const list=snapshot?.main_steps||Object.entries(props.job?.progress_steps||{}).map(([id,value]:any)=>({id,...value}));
@@ -63,6 +66,7 @@ function tooltip(step:Step){
 </script>
 <template>
  <div class="registration-progress">
+  <DiagnosticPanel v-if="['ready','stale'].includes(diagnosticRecord?.diagnostic_state)" :diagnostic="diagnosticRecord.diagnostic" :state="diagnosticRecord.diagnostic_state" :revision="diagnosticRecord.diagnostic_revision" :raw="job.error_message" @child="(taskId,runId)=>emit('child',taskId,runId)" />
   <div v-if="steps.length" class="registration-stage-heading">
     <h3 v-if="inline">执行阶段</h3>
     <p class="registration-step-note">按首次记录排列，不代表固定执行顺序</p>

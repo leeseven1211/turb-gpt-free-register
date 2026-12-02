@@ -13,6 +13,7 @@ from pathlib import Path
 
 from core.auth.protocol.sentinel_assets import AssetCheck, AssetError, SentinelAssetManager
 from core.operations import task_gateway
+from core.operations.diagnostics.adapters.registration import sentinel_maintenance_observation
 
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -101,7 +102,10 @@ def _handle_check(context):
     if _cache_key(service) != key:
         if callable(report):
             report(stage="preflight", state="failed", message="维护缓存配置已变化")
-        return task_gateway.OperationResult.failed("维护缓存配置已变化，请重新发起检查", {"error_code": "maintenance_cache_changed"})
+        return task_gateway.OperationResult.failed(
+            "维护缓存配置已变化，请重新发起检查", {"error_code": "maintenance_cache_changed"},
+            diagnostic=sentinel_maintenance_observation("maintenance_cache_changed", preflight=True),
+        )
     context.checkpoint()
     with service._mutex:
         lease = service._lease(create=True)
@@ -132,13 +136,20 @@ def _handle_check(context):
     # by the gateway after returning, so a status query here sees itself active.
     with service._mutex:
         summary = service._summary(running=False)
+    cache_save_failed = summary.get("error_code") == "cache_io_failed" and result.reason != "cache_io_failed"
     if result.status == "failed":
         if callable(report):
             report(stage="sentinel_check", state="failed", message="Sentinel 候选检查未完成")
-        return task_gateway.OperationResult.failed("Sentinel 候选检查未完成", summary)
+        return task_gateway.OperationResult.failed(
+            "Sentinel 候选检查未完成", summary,
+            diagnostic=sentinel_maintenance_observation(result.reason or "check_failed", cache_save_failed=cache_save_failed),
+        )
     if callable(report):
         report(stage="sentinel_check", state="success", message="Sentinel 候选检查完成")
-    return task_gateway.OperationResult.success(summary, message="Sentinel 候选检查完成")
+    return task_gateway.OperationResult.success(
+        summary, message="Sentinel 候选检查完成",
+        diagnostic=sentinel_maintenance_observation(None, cache_save_failed=cache_save_failed),
+    )
 
 
 def _safe_error(reason):

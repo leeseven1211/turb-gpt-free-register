@@ -38,6 +38,7 @@ from core.codex.workspace_policy import (
 )
 from core.sms import provider as sms_provider
 from core.operations.runtime import OperationCancelled, call_cancellable, check_cancelled, current_token, report_stage
+from core.operations.diagnostics.adapters import codex as diagnostics
 from curl_cffi import requests as curl_requests
 
 logger = logging.getLogger('core.codex_oauth')
@@ -268,7 +269,15 @@ def _cpa_request_json(method: str, path: str, body: dict | None = None, *, downl
                 ) if isinstance(payload, dict) else ""
                 if "timeout waiting for oauth callback" in f"{body} {resp.text or ''}".lower():
                     category = "oauth_callback_timeout"
-            raise RuntimeError(f"[Codex][CPA] 管理接口失败 status={resp.status_code} category={category}")
+            error = RuntimeError(f"[Codex][CPA] 管理接口失败 status={resp.status_code} category={category}")
+            if diagnostics.current_oauth.get() is not None:
+                error.diagnostic_http_status = resp.status_code
+                error.diagnostic_component = "cpa"
+                if method.upper() == "POST" and path == "/v0/management/oauth-callback":
+                    error.diagnostic_code = (
+                        "codex_callback_timeout" if category == "oauth_callback_timeout" else "codex_callback_http_error"
+                    )
+            raise error
         return payload if isinstance(payload, dict) else {}
     finally:
         try:
@@ -327,7 +336,19 @@ def _sub2_codex_request_json(method: str, path: str, body: dict | None = None) -
         except Exception:
             payload = {}
         if resp.status_code < 200 or resp.status_code >= 300:
-            raise RuntimeError(f"[Codex][sub2] 管理接口失败 status={resp.status_code} category=http_error")
+            error = RuntimeError(f"[Codex][sub2] 管理接口失败 status={resp.status_code} category=http_error")
+            if (observer := diagnostics.current_oauth.get()) is not None:
+                error.diagnostic_http_status = resp.status_code
+                error.diagnostic_component = "sub2api"
+                if observer.phase == "codex_callback":
+                    payload_error = payload.get("error") if isinstance(payload, dict) else None
+                    upstream = payload_error.get("code") if isinstance(payload_error, dict) else payload_error
+                    if upstream == "invalid_state" or (isinstance(payload, dict) and payload.get("code") == "invalid_state"):
+                        error.diagnostic_upstream_code = "invalid_state"
+                        error.diagnostic_code = "codex_callback_invalid_state"
+                    else:
+                        error.diagnostic_code = "codex_callback_http_error"
+            raise error
         return payload if isinstance(payload, dict) else {}
     finally:
         try:
@@ -381,6 +402,7 @@ def _summarize_sub2_response(payload: dict) -> str:
 
 def _submit_sub2_callback(callback_url: str, *, session_id: str = "", redirect_uri: str = "") -> dict:
     """提交 OAuth callback 给 sub2。"""
+    diagnostics.oauth_phase("codex_callback")
     from config import sub2api as _sub2_cfg
     path = str(getattr(_sub2_cfg, "SUB2_CODEX_CALLBACK_PATH", "/api/v1/admin/openai/create-from-oauth") or "/api/v1/admin/openai/create-from-oauth")
     mode = str(getattr(_sub2_cfg, "SUB2_CODEX_CALLBACK_PAYLOAD_MODE", "create_from_oauth") or "create_from_oauth").strip().lower()
@@ -688,6 +710,7 @@ def _submit_cpa_callback(callback_url: str) -> dict:
     “409 Timeout waiting for OAuth callback”，通常是管理端等待/入库的竞态；
     这里按同一个 callback URL 做多次重试，不重新生成授权地址。
     """
+    diagnostics.oauth_phase("codex_callback")
     body = {
         "provider": "codex",
         "redirect_url": str(callback_url or "").strip(),
@@ -1242,7 +1265,10 @@ def exchange_codex_token(session: BrowserSession, code: str, code_verifier: str)
     """用 authorization code 换 token。"""
     from core.kernels.protocol.local.codex_oauth import exchange_codex_token as execute
 
-    return execute(_protocol_execution_context(), session, code, code_verifier)
+    diagnostics.oauth_phase("codex_token_exchange")
+    result = execute(_protocol_execution_context(), session, code, code_verifier)
+    diagnostics.oauth_fact("codex_token_exchange")
+    return result
 
 
 # ============================================================
@@ -1314,7 +1340,9 @@ def save_codex_credential(
     fname = _credential_file_name(email, plan_type)
     path = out_dir / fname
     from core import db
+    diagnostics.oauth_phase("codex_credential_save")
     db.save_codex_credential_record(fname, storage)
+    diagnostics.oauth_fact("codex_credential_save")
     return path
 
 
@@ -1391,7 +1419,9 @@ def _save_cpa_local_record(
         "note": "授权地址由 CPA 生成；callback 已提交给 CPA。若 CPA 响应未包含 token，本记录仅为数据库回执。",
     }
     from core.storage import codex as codex_store
+    diagnostics.oauth_phase("codex_callback_receipt_save")
     codex_store.save_codex_callback_receipt(path.name, record, source="cpa")
+    diagnostics.oauth_fact("codex_callback_receipt_save")
     return path
 
 
@@ -1432,7 +1462,9 @@ def _save_sub2_local_record(
         "note": "授权地址由 sub2 生成；callback 已上传给 sub2。若 sub2 响应未包含 token，本记录仅为数据库回执。",
     }
     from core.storage import codex as codex_store
+    diagnostics.oauth_phase("codex_callback_receipt_save")
     codex_store.save_codex_callback_receipt(path.name, record, source="sub2")
+    diagnostics.oauth_fact("codex_callback_receipt_save")
     return path
 
 
@@ -1445,6 +1477,7 @@ def _remote_callback_result(
     管理端接受 callback 只说明交接完成；只有响应中带有完整 auth JSON 并已写入
     codex_credentials，才允许把本次执行标记为 success。
     """
+    diagnostics.oauth_fact("codex_callback")
     auth_json = _extract_cpa_auth_json(submit_payload)
     if source == "cpa":
         path = _save_cpa_local_record(
@@ -1629,6 +1662,7 @@ def run_codex_oauth(
         from core.email.provider import wait_for_otp as otp_provider
 
     session_type = CodexDiagnosticSession if diagnostic_after_mfa else CodexAuthPageSession
+    diagnostics.oauth_attempt()
     session = session_type(BrowserSession(proxy=proxy))
     callback_submitted = False
     try:
@@ -1914,6 +1948,7 @@ def run_codex_oauth(
                 **workspace_kwargs,
             )
         logger.warning(f"[Codex] 失败：{email}，{type(exc).__name__}: {str(exc)[:200]}")
+        diagnostics.oauth_failure(exc)
         logger.debug("[Codex] 失败详情:", exc_info=True)
         return {
             **_codex_result(

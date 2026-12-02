@@ -66,7 +66,7 @@ class CapturedRecordReadUnitTests(TestCase):
             parent_row(), {"id": 10, "status": "success", "data": {}}, {"last_run_id": 22},
             {"id": 33, "run_id": 34, "task_type": "password_setup", "status": "success",
              "completed_at": None, "error_message": None},
-            account_row(),
+            account_row(), {**parent_row(), "status": "success", "diagnostic_revision": 1},
         ]
         with common.settlement_scope(self.domain), patch.object(records, "_READY_KEY", "another-domain"), patch.object(
             records, "init", side_effect=AssertionError("captured read attempted record migration"),
@@ -122,6 +122,7 @@ class CapturedRecordReadUnitTests(TestCase):
             parent_row(), {"last_run_id": 22},
             {"id": 33, "run_id": 34, "task_type": "password_setup", "status": "success",
              "completed_at": None, "error_message": None},
+            {**parent_row(), "status": "success", "diagnostic_revision": 1},
         ]
         with patch.object(records, "get_row", side_effect=[
             {"id": 10, "status": "success"}, records.merge_row(records.ACCOUNTS, account_row()),

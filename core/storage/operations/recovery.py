@@ -175,9 +175,17 @@ def _recover_participating_one(row, *, domain, stale_seconds):
             cur.execute(f"""UPDATE {_common._table('operation_runs')}
                 SET status=%s,completed_at=now(),heartbeat_at=now(),progress_stage='complete',
                     error_message=%s,error_category=%s,error_code=%s,result_summary=%s::jsonb
-                WHERE id=%s AND run_uuid=%s AND execution_id=%s""",
+                WHERE id=%s AND run_uuid=%s AND execution_id=%s RETURNING *""",
                 (status, message, category, code, _common._json(summary), int(run["id"]),
                  str(ticket["run_uuid"]), str(ticket["execution_id"])))
+            from core.operations.diagnostics.adapters.control import control_observation
+            from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
+
+            recovered_run = cur.fetchone()
+            if recovered_run is not None:
+                write_terminal_diagnostic_cur(
+                    cur, run=dict(recovered_run), observation=control_observation(interrupted=True), legacy={},
+                )
             cur.execute(f"""UPDATE {_common._table('operation_tasks')}
                 SET status=%s,current_stage=%s,completed_at=now(),updated_at=now(),
                     error_message=%s,error_category=%s,error_code=%s,
@@ -815,6 +823,14 @@ def recover_interrupted_runtime_runs(*, stale_after_seconds: int = 15 * 60) -> i
                 )
                 if cur.rowcount:
                     current_task_ids.append(int(row["task_id"]))
+            from core.operations.diagnostics.adapters.control import control_observation
+            from core.storage.operations.diagnostic_bulk import write_terminal_run_diagnostics_cur
+
+            write_terminal_run_diagnostics_cur(
+                cur, observations={int(row["id"]): control_observation(interrupted=True) for row in recovered},
+                source_systems=tuple(sorted({str(row["source_system"]) for row in recovered})),
+                include_legacy=False,
+            )
             cur.execute(
                 f"""
                 UPDATE {_common._table('operation_resources')}

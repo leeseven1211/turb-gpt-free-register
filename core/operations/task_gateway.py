@@ -1638,7 +1638,7 @@ def _execute_operation_handler(task_type: str, run_id: int) -> dict[str, Any]:
             logger.exception("durable operation handler 执行失败：task_type=%s run_id=%s", task_type, run_id)
             if context.deferred:
                 return dict(context._deferred_result)
-            result = OperationResult.failed(f"{type(exc).__name__}: {exc}")
+            result = OperationResult.failed(f"{type(exc).__name__}: {exc}", diagnostic=vars(exc).get("operation_diagnostic"))
             if not context.finished:
                 context.finish(result)
             return _operation_handler_result_payload(context, result)

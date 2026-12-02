@@ -4,6 +4,7 @@ import {tasksApi, type OperationTask, type TaskAction, type TaskFilters, type Ta
 import {BulkMutationPendingError} from '../../api/bulkMutations';
 import TaskDetail from './detail/TaskDetail.vue';
 import TaskFiltersMenu from './TaskFilters.vue';
+import TaskColumnFilter from './TaskColumnFilter.vue';
 import {clearColumnFilter, filterColumns, filterSummary, isFilterActive, selectedTaskTypes} from './filterDefinitions';
 import TaskTable from './TaskTable.vue';
 import ListPagination from '../../components/ListPagination.vue';
@@ -17,7 +18,7 @@ import '../../styles/task-center.css';
 const props = defineProps<{notify?: NotifyFn}>();
 const emit = defineEmits<{batch: [string, string?]; changed: []}>();
 const list = useTaskList();
-const {filters, page, size, pages, total, items, facets, selected, loading, error, visible} = list;
+const {filters, page, size, pages, total, items, facets, diagnosticCoverage, selected, loading, error, visible} = list;
 const detail = ref<InstanceType<typeof TaskDetail> | null>(null);
 const table = ref<InstanceType<typeof TaskTable> | null>(null);
 const busy = ref(false);
@@ -182,6 +183,14 @@ defineExpose({open, refresh, closeDetail, setVisible});
           <button id="btnRefreshTasksV2" type="button" class="ui-button ui-refresh-button" :disabled="loading" @click="list.refresh()">{{ loading ? '刷新中…' : '刷新' }}</button>
         </template>
       </ListToolbar>
+      <div class="tc-diagnostic-filters" aria-label="原因筛选">
+        <TaskColumnFilter v-for="column in filterColumns.slice(10)" :key="column.key" :column="column" :model-value="filters" :facets="facets" :open="openFilter === column.key" @update:model-value="updateFilters" @update:open="openFilter = $event ? column.key : null"/>
+      </div>
+      <p v-if="diagnosticCoverage" class="tc-diagnostic-coverage" role="status">
+        当前普通筛选范围共 {{ diagnosticCoverage.total }} 项，诊断有效 {{ diagnosticCoverage.ready }} 项。
+        <template v-if="!diagnosticCoverage.complete">历史待规范化 {{ diagnosticCoverage.legacy }} 项、诊断已过期 {{ diagnosticCoverage.stale }} 项；具体原因筛选只查询有效诊断，未覆盖项仍可在默认列表或诊断状态中查看。</template>
+        <template v-else>规范诊断已覆盖当前范围。</template>
+      </p>
       <div v-if="(error && items.length) || skipped.length" class="ui-list-feedback tc-feedback" :class="{'is-error': error && items.length}" :role="error && items.length ? 'alert' : 'status'">
         <template v-if="error && items.length">
           <span>{{ error }}</span>
@@ -202,6 +211,8 @@ defineExpose({open, refresh, closeDetail, setVisible});
   <TaskDetail ref="detail" @refresh="changed"/>
 </template>
 <style>
+.tc-diagnostic-filters {display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 8px 14px; border-bottom: 1px solid var(--ui-color-border)}
+.tc-diagnostic-coverage {margin: 0; padding: 8px 14px; color: var(--ui-color-text-secondary); font-size: 12px; line-height: 1.6; border-bottom: 1px solid var(--ui-color-border)}
 .tc-workspace .ui-list-toolbar {
   min-height: 48px;
   padding: 8px 14px;

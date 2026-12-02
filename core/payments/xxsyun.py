@@ -66,12 +66,16 @@ def safe_message(value, *, secrets=()) -> str:
 
 class PaymentError(RuntimeError):
     """可直接展示的支付错误；不保留原始响应或异常。"""
-    def __init__(self, code: str, *, retryable=False, submission_unknown=False, retry_after_seconds=0, message=""):
+    def __init__(self, code: str, *, retryable=False, submission_unknown=False, retry_after_seconds=0, message="",
+                 http_status=None, response_observed=None, diagnostic_transport_kind=None):
         self.code = code if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", code) else "UPSTREAM_BUSINESS_ERROR"
         self.category = self.code if self.code in _MESSAGES else "UPSTREAM_BUSINESS_ERROR"
         self.retryable = bool(retryable)
         self.submission_unknown = bool(submission_unknown)
         self.retry_after_seconds = _seconds(retry_after_seconds)
+        self.http_status = http_status if type(http_status) is int and 100 <= http_status <= 599 else None
+        self.response_observed = response_observed
+        self.diagnostic_transport_kind = diagnostic_transport_kind
         self.summary = {"error_category": self.category}
         text = _MESSAGES.get(self.code, f"XXSYUN 业务拒绝（{self.code}）")
         super().__init__(f"{text}：{message}" if message else text)
@@ -185,14 +189,22 @@ class XXSYUNClient:
         if key is not None:
             headers["Idempotency-Key"] = key
         error_code = None
+        exception_status = None
         try:
             response = self.transport.request(method, path, json=deepcopy(body), headers=headers, timeout=self.timeout)
         except Exception as exc:
             reason = exc.reason if isinstance(exc, URLError) else exc
             error_code = "REQUEST_TIMEOUT" if isinstance(reason, TimeoutError) or "timeout" in type(reason).__name__.lower() else "TRANSPORT_ERROR"
+            exception_status = exc.code if isinstance(exc, HTTPError) else None
         if error_code:
-            raise PaymentError(error_code, retryable=True, submission_unknown=method == "POST")
-        status = getattr(response, "status_code", 200)
+            raise PaymentError(error_code, retryable=True, submission_unknown=method == "POST",
+                               http_status=exception_status, response_observed=exception_status is not None,
+                               diagnostic_transport_kind="timeout" if error_code == "REQUEST_TIMEOUT" else "error")
+        missing = object()
+        status = getattr(response, "status_code", missing)
+        observed_status = None if status is missing else status
+        if status is missing:
+            status = 200
         response_headers = getattr(response, "headers", {}) or {}
         retry_after = _seconds(response_headers.get("Retry-After", response_headers.get("retry-after")))
         if not retry_after and response_headers.get("Retry-After"):
@@ -207,6 +219,8 @@ class XXSYUNClient:
         secrets = tuple(row.get("at", "") for row in (body or {}).get("items", []) if isinstance(row, dict))
         if isinstance(data, dict) and isinstance(data.get("error"), dict):
             error = self._business_error(data["error"], retry_after=retry_after, secrets=secrets)
+            error.http_status = observed_status if type(observed_status) is int and 100 <= observed_status <= 599 else None
+            error.response_observed = True
             # 服务端异常可能发生在建单后，错误对象也不能证明付款请求未送达。
             if type(status) is int and status >= 500:
                 error.retryable = True
@@ -214,20 +228,24 @@ class XXSYUNClient:
             raise error
         if type(status) is not int or not 200 <= status < 300:
             code = "RATE_LIMITED" if status == 429 else "UNAUTHENTICATED" if status == 401 else "UPSTREAM_HTTP_ERROR"
-            raise PaymentError(code, retryable=code != "UNAUTHENTICATED", submission_unknown=method == "POST" and status not in (401, 403, 429), retry_after_seconds=retry_after)
+            raise PaymentError(code, retryable=code != "UNAUTHENTICATED", submission_unknown=method == "POST" and status not in (401, 403, 429), retry_after_seconds=retry_after,
+                               http_status=observed_status, response_observed=True)
         if not isinstance(data, dict) or data.get("ok") is not True:
-            raise PaymentError("INVALID_RESPONSE", retryable=True, submission_unknown=method == "POST")
+            raise PaymentError("INVALID_RESPONSE", retryable=True, submission_unknown=method == "POST",
+                               http_status=observed_status, response_observed=True)
         return data
 
     def _order(self, value, *, expected_id=None, secrets=()):
         if not isinstance(value, dict) or type(value.get("id")) not in (str, int) or not str(value["id"]).strip():
-            raise PaymentError("INCOMPLETE_RECEIPT", retryable=True, submission_unknown=expected_id is None)
+            raise PaymentError("INCOMPLETE_RECEIPT", retryable=True, submission_unknown=expected_id is None,
+                               response_observed=True)
         order_id = str(value["id"])
         if expected_id is not None and order_id != str(expected_id):
-            raise PaymentError("INCOMPLETE_RECEIPT", retryable=True)
+            raise PaymentError("INCOMPLETE_RECEIPT", retryable=True, response_observed=True)
         remote = value.get("status")
         if not isinstance(remote, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", remote):
-            raise PaymentError("INCOMPLETE_RECEIPT", retryable=True, submission_unknown=expected_id is None)
+            raise PaymentError("INCOMPLETE_RECEIPT", retryable=True, submission_unknown=expected_id is None,
+                               response_observed=True)
         normalized = remote.lower()
         state = "succeeded" if normalized == "completed" else "failed" if normalized in {"failed", "expired", "cancelled"} else "pending" if normalized in {"pending", "queued", "created", "processing", "assigned", "awaiting_worker", "claimed", "scanning", "verifying", "waiting", "in_progress"} else "unknown"
         code = value.get("failure_code")

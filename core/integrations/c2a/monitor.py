@@ -17,6 +17,7 @@ from core.accounts.plans.client import normalize_token, token_claims
 from core.bulk_operations import service as bulk_service
 from core.integrations.c2a import client, manual_sync, monitor_submission
 from core.operations import concurrency, task_gateway
+from core.operations.diagnostics.adapters import codex as diagnostics
 from core.runtime import scheduler_state
 from core.runtime.execution_access import execution_allowed
 from core.runtime.periodic import PeriodicThread
@@ -63,6 +64,8 @@ def _code(value, fallback: str) -> str:
 
 def _note(summary: dict, code: str, *, stage: str = "", error: Exception | None = None) -> None:
     summary["reasons"][code] += 1
+    if (observer := diagnostics.current_scan.get()) is not None and (stage or error):
+        observer.record(code, stage=stage, exception=error)
     if error:
         error_class = type(error).__name__
         detail = {"code": code, "stage": stage, "error_class": error_class}
@@ -341,11 +344,15 @@ def _after_refresh(
     if run_id:
         row["refresh_observed_run_id"] = run_id
     if state in _CANCELLED or run_id in cancelled:
+        if (observer := diagnostics.current_scan.get()) is not None:
+            observer.child("c2a_repair_cancelled", task_id=target.get("task_id"), run_id=run_id)
         row.update(stage="cancelled", last_code="c2a_repair_cancelled")
         _note(summary, "c2a_repair_cancelled")
         return
     if state != "success" or not target.get("run_id"):
         reason = _code(target.get("reason_code"), "c2a_refresh_result_missing")
+        if (observer := diagnostics.current_scan.get()) is not None:
+            observer.child(reason, task_id=target.get("task_id"), run_id=run_id)
         _refresh_failed(row, reason, now, count_failure=bool(run_id) and state != "not_executed")
         _note(summary, reason)
         return
@@ -445,14 +452,21 @@ def _settle_target(backend: str, row: dict, remote_id: str, target: dict, runs: 
                  "c2a_upload_request_unknown" if result.get("outcome") == "request_unknown" or state == "attention_required"
                  else "c2a_upload_result_missing")
     if state in _CANCELLED or run.get("cancel_requested_at") or result.get("requested_status") in _CANCELLED:
+        if (observer := diagnostics.current_scan.get()) is not None:
+            observer.child("c2a_repair_cancelled", task_id=target["task_id"], run_id=run_id,
+                           execution_id=run.get("execution_id"))
         target.update(state="cancelled", last_code="c2a_repair_cancelled")
         _note(summary, "c2a_repair_cancelled")
     elif state == "success" and result.get("ok") is True:
         target.update(state="done", last_code=None)
     elif code in _TERMINAL_TARGET_CODES:
+        if (observer := diagnostics.current_scan.get()) is not None:
+            observer.child(code, task_id=target["task_id"], run_id=run_id, execution_id=run.get("execution_id"))
         target.update(state="done", last_code=code)
         _note(summary, code)
     else:
+        if (observer := diagnostics.current_scan.get()) is not None:
+            observer.child(code, task_id=target["task_id"], run_id=run_id, execution_id=run.get("execution_id"))
         target.update(key=None, next_attempt_at=now + _cooldown(), last_code=code)
         if code in _LOCAL_AT_INVALID:
             _cool(row, code, now)
@@ -651,14 +665,19 @@ def _scan(backend: str, *, force: bool = False, continuation_only: bool = False,
         # 耗尽行只观察人工重跑或本地新 AT，不作为待办持续唤醒已关闭的巡检。
         active = [row for row in repairs.values() if row["stage"] in (*store.ACTIVE_STAGES, "refresh_exhausted")]
         by_email = {}
+        observer = diagnostics.current_scan.get()
         if not continuation_only:
             try:
                 remote = client.list_configured_accounts(expected_backend=backend, checkpoint=checkpoint)
                 by_email = _abnormal_accounts(remote, summary, time.time())
+                if observer is not None:
+                    observer.scan_response(confirmed=True)
             except (task_gateway.OperationCancelled, task_gateway.OperationLeaseLost):
                 raise
             except Exception as exc:
                 code = _code(getattr(exc, "code", None), "c2a_scan_response_invalid")
+                if observer is not None:
+                    observer.scan_response(confirmed=False, exception=exc)
                 _note(summary, code, stage="c2a_scan", error=exc)
                 summary.update(ok=False, error_code=code, stage="c2a_scan")
                 if code == "c2a_backend_changed":
@@ -679,6 +698,8 @@ def _scan(backend: str, *, force: bool = False, continuation_only: bool = False,
         by_id = {account["id"]: account for account in accounts}
         if context and callable(getattr(context, "report", None)):
             context.report(stage="c2a_repair", state="running", message="正在推进已受理修复并汇总新异常")
+        if observer is not None:
+            observer.in_repair = True
         now = time.time()
         limit = _limit()
         discovered = _discover(by_email, matched, repairs, summary, now, force=force)
@@ -723,25 +744,35 @@ def _handle_scan(context):
     report = getattr(context, "report", None)
     active_stage = "preflight"
     repair_started = False
+    observer = diagnostics.ScanObservation("c2a")
     try:
         if callable(report):
             report(stage="preflight", state="running", message="正在校验 C2A 巡检配置")
         if not backend or client.configured_backend_identity() != backend:
             if callable(report):
                 report(stage="preflight", state="failed", message="C2A 巡检目标已变化")
-            return task_gateway.OperationResult.failed("C2A 巡检目标已变化", {"error_code": "c2a_backend_changed"})
+            result = {"error_code": "c2a_backend_changed"}
+            return task_gateway.OperationResult.failed(
+                "C2A 巡检目标已变化", result,
+                diagnostic=observer.finish(result, failed=True, failure_code="c2a_backend_changed", stage=active_stage),
+            )
         if callable(report):
             report(stage="preflight", state="success", message="C2A 巡检配置预检通过")
         active_stage = "c2a_scan"
         if callable(report):
             report(stage="c2a_scan", state="running", message="正在读取 C2A 账号和巡检进度")
-        result = _scan(backend, force=bool(data.get("force")), continuation_only=bool(data.get("continuation_only")),
-                       context=context)
+        diagnostic_scope = diagnostics.current_scan.set(observer)
+        try:
+            result = _scan(backend, force=bool(data.get("force")), continuation_only=bool(data.get("continuation_only")),
+                           context=context)
+        finally:
+            diagnostics.current_scan.reset(diagnostic_scope)
         repair_started = "accounts" in result and result.get("error_code") not in {"c2a_scan_in_progress", "c2a_backend_changed"}
     except (task_gateway.OperationCancelled, task_gateway.OperationLeaseLost, *task_gateway.SETTLEMENT_CONTROL_ERRORS):
         raise
     except Exception as exc:
         code = _code(getattr(exc, "code", None), "c2a_scan_storage_unavailable")
+        observer.record(code, stage="c2a_repair" if observer.in_repair else active_stage, exception=exc)
         logger.warning("C2A 巡检无法继续：分类=%s 异常=%s", code, type(exc).__name__)
         if callable(report):
             report(stage=active_stage, state="failed", message="C2A 巡检执行异常")
@@ -755,10 +786,17 @@ def _handle_scan(context):
                 report(stage="c2a_repair", state="failed", message="C2A 修复调度未完成")
             elif not repair_started:
                 report(stage="c2a_scan", state="failed", message="C2A 异常巡检未完成")
-        return task_gateway.OperationResult.failed("C2A 异常巡检未完成，请查看分类和任务回执", result)
+        return task_gateway.OperationResult.failed(
+            "C2A 异常巡检未完成，请查看分类和任务回执", result,
+            diagnostic=observer.finish(result, failed=True, failure_code=result.get("error_code"),
+                                       stage=result.get("stage", active_stage)),
+        )
     if callable(report):
         report(stage="c2a_repair", state="success", message="C2A 修复调度与状态汇总已完成")
-    return task_gateway.OperationResult.success(result, message="C2A 异常巡检完成，修复结果在各任务回执更新")
+    return task_gateway.OperationResult.success(
+        result, message="C2A 异常巡检完成，修复结果在各任务回执更新",
+        diagnostic=observer.finish(result, stage="c2a_repair"),
+    )
 
 
 def run_once(*, force: bool = False, continuation_only: bool = False) -> dict:

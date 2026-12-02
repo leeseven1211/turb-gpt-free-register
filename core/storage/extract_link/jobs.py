@@ -767,6 +767,17 @@ def _reconcile_completed_payment(run_id: int, *, expected_job_id: str, deadline:
                     "step_state": "success", "payment_confirmation_source": "local_plan_check",
                     "payment_confirmed_plan_checked_at": checked_at,
                 })))
+        # 有旧 revision 时由当前业务来源变化标为 stale，原诊断及结算回执由审计路径维护。
+        if not run.get("diagnostic_revision") and run.get("diagnostic") is None:
+            from core.operations.diagnostics.adapters import commerce
+            from core.storage.operations.diagnostic_bulk import write_terminal_run_diagnostics_cur
+
+            observation = commerce.observation(stage="plus", actions=[
+                commerce.action("payment", business_result="confirmed_success", local_result="saved"),
+                commerce.action("payment_plus_verify", business_result="confirmed_success", local_result="saved"),
+            ])
+            write_terminal_run_diagnostics_cur(cur, observations={run_id: observation},
+                source_systems=("native_operations",), include_legacy=False)
         if task["batch_id"]:
             operation_store._refresh_batches(cur, [int(task["batch_id"])])
         return True

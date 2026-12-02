@@ -359,6 +359,15 @@ class BulkStorageTests(PostgresTestCase):
         bulk.settle_control(command["id"])
         bulk.project_pending()
         self.assertEqual(2, bulk.get_batch(batch["id"])["counts"]["cancelled"])
+        with common.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"""SELECT status,diagnostic_revision,diagnostic FROM {common.table('operation_runs')}
+                            WHERE batch_id=%s ORDER BY id""", (batch["id"],))
+            runs = list(cur.fetchall())
+        self.assertEqual(len(runs), 2)
+        for run in runs:
+            self.assertEqual((run["status"], run["diagnostic_revision"]), ("cancelled", 1))
+            self.assertEqual(run["diagnostic"]["primary"]["kind"], "control")
+            self.assertEqual(run["diagnostic"]["primary"]["reason_code"], "user.interrupted")
         import psycopg
 
         with self.assertRaises(psycopg.errors.ForeignKeyViolation):

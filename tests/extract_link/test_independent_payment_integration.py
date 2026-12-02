@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 import os
 from types import SimpleNamespace
+from unittest import TestCase
 from unittest.mock import Mock, patch
 import uuid
 
@@ -11,11 +12,26 @@ from cryptography.fernet import Fernet
 from core import account_task_store, db
 from core.extract_link import service, independent_payment as routing
 from core.extract_link.contracts import ProviderJob
+from core.operations import task_gateway
 from core.operations.task_gateway import OperationHandlerContext
 from core.storage import records
 from core.storage.extract_link import payments, jobs, batches
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
+from tests.support_settlement import install_native_settlement_fixture
+
+
+class IndependentPaymentFixtureTests(TestCase):
+    def test_each_schema_truncation_is_followed_by_operation_marker_initialization(self):
+        fixture = IndependentPaymentIntegrationTests("test_worker_keeps_saved_payment_when_plus_summary_write_fails")
+        calls = []
+        with (
+            patch.object(operation, "reset_ready", side_effect=lambda: calls.append("reset")),
+            patch.object(operation, "init", side_effect=lambda: calls.append("init")),
+        ):
+            fixture.setUp()
+            fixture.setUp()
+        self.assertEqual(["reset", "init", "reset", "init"], calls)
 
 
 class IndependentPaymentIntegrationTests(PostgresTestCase):
@@ -37,6 +53,8 @@ class IndependentPaymentIntegrationTests(PostgresTestCase):
         super().tearDownClass()
 
     def setUp(self):
+        # 父夹具逐例清空 schema，包括结算域标记。进程的就绪缓存需同步重置。
+        operation.reset_ready()
         operation.init()
 
     def account(self):
@@ -169,6 +187,92 @@ class IndependentPaymentIntegrationTests(PostgresTestCase):
             "payment_artifact": {"payment_url": "https://payments.stripe.com/upi/instructions/"+child}},
             {"material_job_id": child})
         return task
+
+    def test_terminal_payment_failure_persists_independent_provider_diagnostic(self):
+        task = self.ready_task(provider_id="lumen_flow")
+        run_id = task["run"]["id"]
+        client = Mock()
+        client.submit.return_value = {"order_id": "expired-order", "state": "failed", "remote_status": "expired",
+                                      "failure_code": "LINK_EXPIRED", "failure_message": "合成平台原单已过期", "summary": {}}
+        with self.patches(), patch.object(routing, "XXSYUNClient", return_value=client):
+            context = self.context(run_id)
+            service._handle_provider_operation(context)
+        client.submit.assert_called_once()
+        client.get_order.assert_not_called()
+        run = operation.get_run(run_id)
+        self.assertEqual("partial_success", run["status"])
+        self.assertEqual("LINK_EXPIRED", run["result_summary"]["failure_code"])
+        self.assertNotIn("diagnostic", run["result_summary"])
+        diagnostic = run["diagnostic"]
+        projected = operation.get_task(task["id"], include_events=False)
+        self.assertEqual("ready", projected["diagnostic_state"])
+        self.assertEqual(diagnostic, projected["runs"][0]["diagnostic"])
+        self.assertEqual("xxsyun_payment_link_expired", diagnostic["primary"]["reason_code"])
+        self.assertEqual("LINK_EXPIRED", diagnostic["primary"]["evidence"]["upstream_code"])
+        action = next(item for item in diagnostic["actions"] if item["operation"] == "independent_payment_submit")
+        self.assertEqual(("confirmed_failure", "saved"), (action["business_result"], action["local_result"]))
+
+    def test_worker_persists_remote_payment_confirmation_when_local_order_save_fails(self):
+        self._assert_worker_preserves_paid_fact(fail_first_write=True)
+
+    def test_worker_keeps_saved_payment_when_plus_summary_write_fails(self):
+        self._assert_worker_preserves_paid_fact(fail_first_write=False)
+
+    def _assert_worker_preserves_paid_fact(self, *, fail_first_write):
+        names = ("_OPERATION_HANDLERS", "_OPERATION_HANDLER_ALLOWLISTS", "_OPERATION_ACTIONS",
+                 "_OPERATION_ACTION_SOURCES", "_DISPATCH_HANDLERS", "_DISPATCH_CAPACITY_HANDLERS")
+        originals = {name: getattr(task_gateway, name) for name in names}
+        saved = {name: dict(value) for name, value in originals.items()}
+
+        def verify_registries_restored():
+            for name, original in originals.items():
+                self.assertIs(original, getattr(task_gateway, name))
+                self.assertEqual(saved[name], original)
+
+        self.addCleanup(verify_registries_restored)
+        fixture = install_native_settlement_fixture(self)
+        self.enterContext(patch.dict(task_gateway._OPERATION_HANDLERS, {"extract_link": service._handle_extract_operation}))
+        task = self.ready_task(provider_id="lumen_flow")
+        run_id = task["run"]["id"]
+        order = payments.reserve_payment_order(task_id=task["id"], run_id=run_id, account_id=task["account_id"],
+            extract_provider_id="lumen_flow", extract_job_id="parent-original", material_job_id="child-original",
+            payment_provider="xxsyun", material_fingerprint="a" * 64, api_base="https://xxsyun.example.test",
+            api_key="fixture-key", request_body={"items": []}, concurrency=1)
+        payments.update_payment_order(order["id"], run_id=run_id, submitted_at=datetime.now(timezone.utc),
+            remote_order_id="original-order", submission_state="submitted", payment_state="pending")
+        client = Mock()
+        client.get_order.return_value = {"order_id": "original-order", "state": "succeeded", "summary": {}}
+        original_update = routing._update
+
+        def update_order(context, current_order, **changes):
+            if fail_first_write or "payment_state" not in changes:
+                raise RuntimeError("合成支付订单写入失败")
+            return original_update(context, current_order, **changes)
+
+        with (
+            self.patches(),
+            patch.object(routing, "XXSYUNClient", return_value=client),
+            patch.object(routing, "_update", side_effect=update_order) as update,
+        ):
+            returned = task_gateway._execute_operation_handler("extract_link", run_id)
+            fixture.wait_for_run_released(run_id)
+        self.assertEqual("failed", returned["status"])
+        self.assertEqual("RuntimeError: 合成支付订单写入失败", returned["error"])
+        self.assertEqual(1 if fail_first_write else 2, update.call_count)
+        client.get_order.assert_called_once_with("original-order")
+        client.submit.assert_not_called()
+        self.assertEqual("pending" if fail_first_write else "succeeded", payments.get_task_payment_order(task["id"])["payment_state"])
+        run = operation.get_run(run_id)
+        self.assertEqual("failed", run["status"])
+        self.assertEqual("ready", operation.get_task(task["id"], include_events=False)["diagnostic_state"])
+        diagnostic = run["diagnostic"]
+        self.assertEqual("internal.storage", diagnostic["primary"]["reason_code"])
+        self.assertEqual("independent_payment_writeback", diagnostic["primary"]["location"]["operation"])
+        self.assertEqual("payment" if fail_first_write else "plus", diagnostic["primary"]["location"]["stage"])
+        action = next(item for item in diagnostic["actions"] if item["operation"] == "independent_payment_query")
+        self.assertEqual(("submitted", "received", "confirmed_success", "save_failed" if fail_first_write else "saved"), tuple(
+            action[axis] for axis in ("submission", "response", "business_result", "local_result")
+        ))
 
     def test_timeout_same_run_replays_exact_persisted_intent_without_overwriting_checkpoint(self):
         from core.payments import PaymentError

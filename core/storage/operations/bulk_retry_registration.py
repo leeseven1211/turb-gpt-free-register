@@ -5,8 +5,10 @@ import json
 import uuid
 
 from core.accounts.password_evidence import password_is_confirmed
+from core.operations.diagnostics.adapters.registration import completion_observation
 from core.storage import postgres, records
 from core.storage.operations import common
+from core.storage.operations.diagnostic_bulk import write_terminal_run_diagnostics_cur
 
 _CHUNK_SIZE = 500
 
@@ -85,11 +87,14 @@ def _result(parent: dict, child: dict, account: dict | None) -> dict:
                if status == "success" else [{"action": "retry", "label": "重试未完成步骤"}])
     event_uuid = uuid.uuid5(uuid.NAMESPACE_URL,
         f"registration-completion:{parent['id']}:{child['run_id']}:{status}").hex
+    original_child = child if (str(handoff.get("task_id")) == str(child["id"])
+                               and str(handoff.get("run_id")) == str(child["run_id"])) else None
     return {"run_id": int(parent["id"]), "task_id": int(parent["task_id"]),
         "status": status, "stage": "waiting" if waiting else "complete", "waiting": waiting,
         "child_completed_at": child["completed_at"].isoformat() if child.get("completed_at") else None,
         "error_category": category, "error_code": code, "error_message": safe_error,
         "summary": common._scrub(summary), "actions": actions,
+        "diagnostic": completion_observation(original_child, status=status, completed=complete),
         "emit_event": str(parent["status"]) != status or parent.get("error_message") != safe_error,
         "event_uuid": event_uuid, "message": message,
         "level": "INFO" if waiting or status == "success" else "WARNING",
@@ -170,7 +175,7 @@ def reconcile_registration_many(cur, *, child_task_ids=(), parent_run_ids=()) ->
             results.append(_result(parent, child, accounts.get(
                 int(parent.get("resolved_account_id") or parent.get("account_id") or 0))))
     for chunk in _chunks(results):
-        payload = json.dumps(chunk, ensure_ascii=False)
+        payload = json.dumps([{k: v for k, v in row.items() if k != "diagnostic"} for row in chunk], ensure_ascii=False)
         shape = """run_id BIGINT,task_id BIGINT,status TEXT,stage TEXT,waiting BOOLEAN,
             child_completed_at TIMESTAMPTZ,error_category TEXT,error_code TEXT,error_message TEXT,
             summary JSONB,actions JSONB,event_uuid TEXT,level TEXT,message TEXT,detail JSONB,emit_event BOOLEAN"""
@@ -179,7 +184,16 @@ def reconcile_registration_many(cur, *, child_task_ids=(), parent_run_ids=()) ->
                 completed_at=CASE WHEN s.waiting THEN NULL ELSE COALESCE(s.child_completed_at,now()) END,
                 error_category=s.error_category,error_code=s.error_code,error_message=s.error_message,
                 result_summary=s.summary
-            FROM jsonb_to_recordset(%s::jsonb) s({shape}) WHERE r.id=s.run_id""", (payload,))
+            FROM jsonb_to_recordset(%s::jsonb) s({shape}) WHERE r.id=s.run_id
+            RETURNING r.id,r.source_system,r.diagnostic_revision""", (payload,))
+        written = [row for row in cur.fetchall() if row["diagnostic_revision"] == 0]
+        available = {row["run_id"]: row["diagnostic"] for row in chunk if row["diagnostic"] is not None}
+        observations = {row["id"]: available[row["id"]] for row in written if row["id"] in available}
+        if observations:
+            write_terminal_run_diagnostics_cur(
+                cur, observations=observations, include_legacy=False,
+                source_systems=tuple(sorted({row["source_system"] for row in written if row["id"] in observations})),
+            )
         cur.execute(f"""UPDATE {common._table('operation_tasks')} t
             SET status=s.status,current_stage=s.stage,target_status='account_available',
                 completed_at=CASE WHEN s.waiting THEN NULL ELSE COALESCE(s.child_completed_at,now()) END,

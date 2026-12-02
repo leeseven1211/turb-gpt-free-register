@@ -2487,6 +2487,9 @@ def _run_worker_legacy(
     resolve_workspace: bool = False,
 ) -> dict:
     """执行一次 Codex 补跑，并把脱敏后的关键阶段写入统一任务实例。"""
+    from core.operations.diagnostics.adapters import codex as diagnostics
+
+    oauth_observer = diagnostics.OAuthObservation()
     fh: logging.Handler | None = None
     root_logger = logging.getLogger()
     result: dict = {"status": "failed", "ok": False, "message": "Codex 补跑未返回结果"}
@@ -2664,7 +2667,8 @@ def _run_worker_legacy(
         if needs_roxy_setup and oauth_driver in {"roxy", "roxybrowser", "fingerprint", "browser"}:
             from core.codex.roxy.oauth import run_roxy_codex_oauth
 
-            result = run_roxy_codex_oauth(
+            result = diagnostics.observe_oauth(
+                oauth_observer, run_roxy_codex_oauth,
                 email,
                 proxy=(account_route.proxy_url if account_route is not None else None),
                 force=True,
@@ -2678,7 +2682,8 @@ def _run_worker_legacy(
                 **({"workspace_target": workspace_target} if workspace_target is not None else {}),
             )
         else:
-            result = run_codex_oauth(
+            result = diagnostics.observe_oauth(
+                oauth_observer, run_codex_oauth,
                 email,
                 proxy=(account_route.proxy_url if account_route is not None else None),
                 force=True,
@@ -2749,6 +2754,7 @@ def _run_worker_legacy(
             db.update_account_codex_status(email, "stopped", result["message"])
             logger.warning("[Codex 补跑] %s 已停止", email)
             return result
+        oauth_observer.failure(exc)
         result = {"status": "failed", "ok": False, "message": f"{type(exc).__name__}: {exc}"}
         db.update_account_codex_status(email, "failed", result["message"])
         logger.exception("[Codex 补跑] %s 异常", email)
@@ -2807,6 +2813,8 @@ def _run_worker_legacy(
                     },
                     route=route,
                     validation_method=f"codex_oauth:{oauth_driver or 'unknown'}",
+                    diagnostic=oauth_observer.finish(result, status=task_status,
+                                                     control="cancelled" if task_status == "cancelled" else None),
                 )
             except Exception:
                 logger.exception("[Codex 补跑] 写入任务实例失败：task_id=%s email=%s", task_id or "-", email)

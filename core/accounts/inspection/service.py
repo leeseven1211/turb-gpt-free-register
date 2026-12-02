@@ -12,6 +12,7 @@ from core.storage import accounts
 from core.storage.accounts import inspections as store
 from core.storage.operations import bulk_facts
 from core.operations import task_gateway
+from core.operations.diagnostics.adapters import accounts_health
 from core.accounts.plans.client import normalize_token, decode_jwt_payload_unverified
 from core.operations.runtime import OperationCancelled
 
@@ -45,19 +46,24 @@ def _handle(context):
     summary={"checked":True,"invalid":True}
     with context.lease(resource_family=context.resource_family, scope_kind="final"):
         snapshot={"email":account["email"],"token":str(account.get("access_token") or "")}
+        plan_issues = []
+        token_saved = False
 
         def write_result(result):
+            nonlocal token_saved
             saved=store.save_liveness(context.account_id,result,fence=context.execution_fence,
                 expected_email=snapshot["email"],expected_token=snapshot["token"])
             if not saved:
                 raise task_gateway.OperationLeaseLost("新 AT 未确认持久化，停止后续套餐查询")
             if saved and result.get("ok") and result.get("access_token"):
                 snapshot["token"]=str(result["access_token"])
+                token_saved = True
             return saved
 
         def authenticated(result,session):
             context.checkpoint()
             write_result(result)
+            plan_exception = None
             try:
                 context.report(stage="plan_check",state="running",message="复用本次登录会话查询套餐")
                 plan=plan_check_service._query_account_plan(email=snapshot["email"],access_token=snapshot["token"],
@@ -69,18 +75,31 @@ def _handle(context):
             except (task_gateway.OperationSettlementPending, task_gateway.OperationSettlementConflict, task_gateway.OperationSettlementFenced):
                 raise
             except Exception as exc:
+                plan_exception = exc
                 plan={"ok":False,"error":task_run_log.redact_text(str(exc),500)}
+            if plan.get("ok") is not True:
+                plan_issues.append(accounts_health.plan_issue(plan, exception=plan_exception))
+            write_failure = None
             try:
                 if not store.save_plan(context.account_id,plan,fence=context.execution_fence,
                     expected_email=snapshot["email"],expected_token=snapshot["token"]):
+                    write_failure = accounts_health.issue(
+                        "plan_local_commit_failed", stage="plan_check", operation="plan_writeback", component="postgres",
+                    )
                     plan={"ok":False,"error":"账号套餐结果未能保存"}
             except (task_gateway.OperationLeaseLost,OperationCancelled):
                 raise
             except (task_gateway.OperationSettlementPending, task_gateway.OperationSettlementConflict, task_gateway.OperationSettlementFenced):
                 raise
             except Exception as exc:
-                # AT 已确认落库；套餐存储故障不能改写成认证失败。
+                # AT 已确认落库，套餐写回保留独立原因。
+                write_failure = accounts_health.issue(
+                    "plan_local_commit_failed", stage="plan_check", operation="plan_writeback",
+                    component="postgres", exception=exc,
+                )
                 plan={"ok":False,"error":"套餐结果保存失败："+task_run_log.redact_text(str(exc),500)}
+            if write_failure:
+                plan_issues.append(write_failure)
             result["plan_result"]={"ok":bool(plan.get("ok")),"error":task_run_log.redact_text(plan.get("error") or "",500)}
             return result
 
@@ -88,20 +107,35 @@ def _handle(context):
             trigger="inspection",force_refresh=True,operation_context=context,config_snapshot=context.config_snapshot,
             on_authenticated=authenticated,result_writer=write_result,allow_missing_token=True)
         result=queued.get("result") or {"ok":False,"status":"rejected","error":queued.get("error") or "查活未能入队"}
+        diagnostic = queued.get("diagnostic") or accounts_health.liveness_observation(
+            queued.get("result") or queued, status="success" if result.get("ok") else "failed",
+            refresh=True, diagnostics=live_check_service._safe_refresh_auth_diagnostics(result.get("auth_diagnostics")),
+            writeback_ok=token_saved,
+        )
         summary.update(live_ok=bool(result.get("ok")),inspection_outcome="refreshed" if result.get("ok") else result.get("status") or "failed")
         if result.get("ok"):
-            plan=result.get("plan_result") or {"ok":False,"error":"当前登录驱动未提供可复用的协议会话"}
+            plan = result.get("plan_result")
+            if not plan:
+                plan = {"ok":False,"error":"当前登录驱动未提供可复用的协议会话"}
+                plan_issues.append(accounts_health.issue(
+                    "inspection_no_reusable_session", stage="plan_check", operation="plan_check", component="openai",
+                ))
+            diagnostic = {**diagnostic, "issues": [*diagnostic.get("issues", []), *plan_issues]}
+            if token_saved:
+                diagnostic.setdefault("last_success", accounts_health.location("token", "token_refresh"))
+            if result.get("plan_result"):
+                diagnostic["last_observed_stage"] = "plan_check"
             summary["plan_ok"]=bool(plan.get("ok"))
             if not plan.get("ok"):
                 summary["plan_error"]=task_run_log.redact_text(plan.get("error") or "套餐查询失败",1000)
         else:
             summary["error"]=task_run_log.redact_text(result.get("error") or "查活失败",2000)
         if result.get("reconcile_required"):
-            return task_gateway.OperationResult.request_unknown(summary["error"],summary)
+            return task_gateway.OperationResult.request_unknown(summary["error"],summary,diagnostic=diagnostic)
         if result.get("cancelled"):
-            return task_gateway.OperationResult("cancelled",summary,"巡检已取消",summary.get("error"))
+            return task_gateway.OperationResult("cancelled",summary,"巡检已取消",summary.get("error"),diagnostic=diagnostic)
         return task_gateway.OperationResult("success" if result.get("ok") else "failed",summary,
-            "AT 刷新完成" if result.get("ok") else "AT 刷新失败",summary.get("error"))
+            "AT 刷新完成" if result.get("ok") else "AT 刷新失败",summary.get("error"),diagnostic=diagnostic)
 
 
 def cancel_inspection(inspection_id):

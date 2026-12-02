@@ -100,9 +100,15 @@ class RetryParentReconcileManyTests(PostgresTestCase):
                         ([parent["id"] for parent, _ in pairs],))
             self.assertEqual(list(cur.fetchall()), [
                 {"status": desired, "target_status": target} for _, desired, target in cases])
-            cur.execute(f"SELECT status FROM {store._table('operation_runs')} WHERE id=ANY(%s) ORDER BY id",
-                        ([parent["run"]["id"] for parent, _ in pairs],))
-            self.assertEqual([row["status"] for row in cur.fetchall()], [desired for _, desired, _ in cases])
+            cur.execute(f"""SELECT status,diagnostic_revision,diagnostic FROM {store._table('operation_runs')}
+                            WHERE id=ANY(%s) ORDER BY id""", ([parent["run"]["id"] for parent, _ in pairs],))
+            runs = list(cur.fetchall())
+            self.assertEqual([row["status"] for row in runs], [desired for _, desired, _ in cases])
+            self.assertEqual([row["diagnostic_revision"] for row in runs], [1, 1, 1, 1, 0])
+            failed = runs[3]["diagnostic"]
+            self.assertEqual(failed["aggregate"]["observed_outcome"], "all_failed")
+            self.assertEqual(failed["aggregate"]["counts"]["failed"], 1)
+            self.assertEqual(failed["related_causes"], [])
 
     def test_terminal_parent_run_is_not_rewritten_when_children_already_terminal(self):
         parent, _ = self.make_pair(child_status="success")

@@ -130,6 +130,9 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
         self.assertEqual([("JP", "old-at"), ("VN", "old-at"), ("VN", "new-at")], queries)
         self.assertEqual("success", run["status"])
         self.assertTrue(run["result_summary"]["auto_refresh_at"]["ok"])
+        self.assertIsNone(run["diagnostic"]["primary"])
+        self.assertIn(("recovered", "token_http_401"),
+                      [(cause["relation"], cause["reason_code"]) for cause in run["diagnostic"]["related_causes"]])
         self.assertEqual([context], self.refresh_contexts)
         self.assertEqual(1, auth.call_count)
         self.assertTrue(all(route.release.call_count == 1 for route in self.routes))
@@ -222,6 +225,9 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
         self.assertFalse(summary["ok"])
         self.assertEqual("email_otp_timeout", summary["error_code"])
         self.assertEqual("邮箱验证码等待超时", summary["error"])
+        self.assertEqual("at_refresh_failed", run["diagnostic"]["primary"]["reason_code"])
+        self.assertIn(("child", "email_otp_timeout"),
+                      [(cause["relation"], cause["reason_code"]) for cause in run["diagnostic"]["related_causes"]])
         self.assertIn("邮箱验证码等待超时", json.dumps(run["result_summary"], ensure_ascii=False))
 
     def test_single_country_releases_old_route_before_refresh_and_reacquires_afterward(self):

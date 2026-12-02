@@ -168,6 +168,10 @@ def test_unknown_profile_guard_has_its_own_cause_instead_of_the_old_transport_er
     assert result["registration_diagnostics"]["failure_kind"] == "unknown"
     assert "route_failure" not in result
     assert result["registration_recovery_audit"][-1]["route_failure"]["operation"] == "profile_submit"
+    from core.operations.diagnostics.adapters.registration import registration_observation
+
+    diagnostic = registration_observation(result, status="failed", driver="protocol_oss_2")
+    assert diagnostic["related_causes"][-1]["relation"] == "historical"
     assert sum(url == initial_url for _, url, _ in transport.requests) == 1
     assert len(saved) == 1
 

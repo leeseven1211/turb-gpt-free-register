@@ -24,6 +24,7 @@ from core.storage import records
 from core.storage import sub2api as repair_store
 from core.storage.operations import runtime as operation_runtime_store
 from core.operations import task_gateway
+from core.operations.diagnostics.adapters import codex as diagnostics
 from core.integrations.sub2api import monitor_collections
 from core.storage import sub2api_monitor as collection_store
 from core.storage.sub2api_passive import reconcile_inactive_target
@@ -33,6 +34,8 @@ _TASK = "sub2api_monitor"
 _SCHEDULER = PeriodicThread("sub2api-monitor")
 _ACTIVE = {"queued", "running", "cancelling", "settling", "waiting", "retrying", "stopping"}
 _SUCCESS = {"success", "succeeded", "completed"}
+_CHILD_FAILURE_STATUSES = {"failed", "attention_required", "request_unknown", "deactivated", "interrupted",
+                           "unsupported", "cancelled", "canceled", "stopped", "terminated"}
 _WAIT_STAGES = {"refresh_wait", "reauth_wait", "refresh_submitting", "reauth_submitting"}
 _CONTINUATION_STAGES = _WAIT_STAGES | {"sync_wait"}
 _SCAN = ContextVar("sub2api_monitor_scan", default=None)
@@ -148,8 +151,10 @@ def _save(backend: str, account_id: int, state: dict, **changes) -> dict:
     return repair_store.save_repair(backend, account_id, **fields)
 
 
-def _reason(summary: dict, code: str) -> None:
+def _reason(summary: dict, code: str, *, stage=None, exception=None) -> None:
     summary["reasons"][code] = summary["reasons"].get(code, 0) + 1
+    if (observer := diagnostics.current_scan.get()) is not None and (stage or exception):
+        observer.record(code, stage=stage, exception=exception)
 
 
 def _reconcile_deleted_targets(backend: str, summary: dict) -> None:
@@ -157,7 +162,7 @@ def _reconcile_deleted_targets(backend: str, summary: dict) -> None:
     try:
         associations = repair_store.list_association_targets(backend)
     except Exception:
-        _reason(summary, "local_association_state_unavailable")
+        _reason(summary, "local_association_state_unavailable", stage="read_associations")
         summary.update(error_code="sub2api_association_read_failed", stage="read_associations")
         return
     if not associations:
@@ -166,7 +171,7 @@ def _reconcile_deleted_targets(backend: str, summary: dict) -> None:
         inventory = client.list_configured_account_inventory(expected_backend=backend)
     except client.Sub2ApiSyncError as exc:
         _reason(summary, "remote_account_inventory_failed")
-        _reason(summary, exc.code)
+        _reason(summary, exc.code, stage=exc.stage, exception=exc)
         summary.update(error_code=exc.code, stage=exc.stage)
         return
 
@@ -186,7 +191,7 @@ def _reconcile_deleted_targets(backend: str, summary: dict) -> None:
             ) if isinstance(row.get("content"), dict)
         }
     except Exception:
-        _reason(summary, "local_association_state_unavailable")
+        _reason(summary, "local_association_state_unavailable", stage="read_associations")
         summary.update(error_code="sub2api_association_read_failed", stage="read_associations")
         return
     generations = {key: jobs.credential_generation(content) for key, content in credentials.items()}
@@ -269,7 +274,14 @@ def _queue_sync(backend: str, account_id: int, state: dict, filename: str, gener
     if result.get("accepted") and newly_queued:
         summary["sync_queued"] += 1
     elif not result.get("accepted"):
-        _reason(summary, "sync_queue_failed")
+        _reason(summary, "sync_queue_failed", stage="sync_submit")
+    if scan is not None and (observer := diagnostics.current_scan.get()) is not None:
+        for item in items:
+            run_id = item.get("run_id")
+            run = scan.runs.get(run_id) or {}
+            if run.get("status") in _CHILD_FAILURE_STATUSES and run.get("task_type") in {None, jobs.TASK_TYPE}:
+                observer.child_run(run, "repair_failed", task_id=item.get("task_id"),
+                                   run_id=run_id, account_id=account_id)
 
 
 def _start_reauth(backend: str, account: dict, state: dict, generation: str, summary: dict) -> None:
@@ -295,7 +307,7 @@ def _start_reauth(backend: str, account: dict, state: dict, generation: str, sum
         summary["reauth_queued"] += int(bool(result.get("accepted")))
     else:
         _cool(backend, account_id, state, "reauth_queue_failed")
-        _reason(summary, "reauth_queue_failed")
+        _reason(summary, "reauth_queue_failed", stage="reauth_submit")
 
 
 def _run_failure_code(run: dict, row: dict) -> str:
@@ -380,6 +392,8 @@ def _process(backend: str, account: dict, rows: list[dict], remote: list[dict], 
     else:
         stopped_code = ""
     if stopped_code:
+        if run and (observer := diagnostics.current_scan.get()) is not None:
+            observer.child_run(run, stopped_code, run_id=run_id, task_id=state.get("task_id"), account_id=account_id)
         # 用户停止请求优先于凭据代际变化及新一轮异常扫描。
         _save(backend, account_id, state, stage="waiting_manual", source_generation=generation,
               manual_requested=False, last_code=stopped_code)
@@ -405,6 +419,8 @@ def _process(backend: str, account: dict, rows: list[dict], remote: list[dict], 
             _queue_sync(backend, account_id, state, filename, generation, summary)
             return
         code = _run_failure_code(run, row)
+        if (observer := diagnostics.current_scan.get()) is not None:
+            observer.child_run(run, code, run_id=run_id, task_id=state.get("task_id"), account_id=account_id)
         if stage.startswith("refresh") and code == "reauth_required":
             _start_reauth(backend, account, state, generation, summary)
         else:
@@ -451,20 +467,32 @@ def _handle_scan(context):
     if callable(report):
         report(stage="preflight", state="success", message="Sub2API 巡检配置预检通过")
         report(stage="sub2api_scan", state="running", message="正在扫描 Sub2API 异常账号与修复状态")
-    result = _run_once(force=bool(data.get("force")), continuation_only=bool(data.get("continuation_only")))
+    observer = diagnostics.ScanObservation("sub2api")
+    diagnostic_scope = diagnostics.current_scan.set(observer)
+    try:
+        result = _run_once(force=bool(data.get("force")), continuation_only=bool(data.get("continuation_only")))
+    finally:
+        diagnostics.current_scan.reset(diagnostic_scope)
     reasons = result.get("reasons") or {}
-    if any(reasons.get(code) for code in (
+    failure = next((code for code in (
         "backend_not_configured", "local_state_unavailable", "remote_scan_failed",
         "local_association_state_unavailable", "remote_account_inventory_failed",
-    )):
+    ) if reasons.get(code)), None)
+    if failure:
         if callable(report):
             report(stage="sub2api_scan", state="failed", message="Sub2API 异常扫描未完成")
-        return task_gateway.OperationResult.failed("Sub2API 异常扫描未完成", result)
+        return task_gateway.OperationResult.failed(
+            "Sub2API 异常扫描未完成", result,
+            diagnostic=observer.finish(result, failed=True, failure_code=result.get("error_code") or failure,
+                                       stage=result.get("stage", "sub2api_scan")),
+        )
     message = "Sub2API 待续修复已推进" if result.get("continuation_only") else "Sub2API 异常扫描完成，修复任务分别入队"
     if callable(report):
         report(stage="sub2api_scan", state="success", message="Sub2API 异常账号扫描完成")
         report(stage="sub2api_repair", state="success", message=message)
-    return task_gateway.OperationResult.success(result, message=message)
+    return task_gateway.OperationResult.success(
+        result, message=message, diagnostic=observer.finish(result, stage="sub2api_repair"),
+    )
 
 
 def run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
@@ -487,8 +515,10 @@ def _run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
                "refresh_queued": 0, "reauth_queued": 0, "sync_queued": 0, "reasons": {}}
     try:
         summary["group_ids"] = client.configured_monitor_group_ids()
-    except client.Sub2ApiSyncError:
+    except client.Sub2ApiSyncError as exc:
         _reason(summary, "remote_scan_failed")
+        if (observer := diagnostics.current_scan.get()) is not None:
+            observer.alias_problem("remote_scan_failed", exc.code, stage=exc.stage, exception=exc)
         return summary
     try:
         backend = client.configured_backend_identity()
@@ -512,12 +542,19 @@ def _run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
         _reason(summary, "local_state_unavailable")
         return summary
     remote = []
+    observer = diagnostics.current_scan.get()
     if not continuation_only:
         try:
             remote = client.list_configured_error_accounts(
                 group_ids=summary["group_ids"], expected_backend=backend)
-        except Exception:
-            _reason(summary, "remote_scan_failed")
+            if observer is not None:
+                observer.scan_response(confirmed=True)
+        except Exception as exc:
+            _reason(summary, "remote_scan_failed", stage="sub2api_scan", exception=exc)
+            if observer is not None:
+                observer.scan_response(confirmed=False, exception=exc)
+                if isinstance(exc, client.Sub2ApiSyncError):
+                    observer.alias_problem("remote_scan_failed", exc.code, stage=exc.stage, exception=exc)
     summary["remote_errors"] = len(remote)
     by_account: dict[int, tuple[dict, list[dict]]] = {}
     try:

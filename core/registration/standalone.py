@@ -93,6 +93,7 @@ def _run_registration_with_facts(driver, kwargs: dict, *, entrypoint: str, drive
     status = "interrupted"
     result = None
     core_saved = False
+    restored = None
     try:
         registration.advance_checkpoint(
             int(attempt["id"]), "auth_started", run_id=int(run["id"]),
@@ -164,7 +165,8 @@ def _run_registration_with_facts(driver, kwargs: dict, *, entrypoint: str, drive
         from core.registration.admission import mark_execution_state
 
         mark_execution_state("cleaning")
-        driver_raised = sys.exc_info()[0] is not None
+        driver_error = sys.exc_info()[1]
+        driver_raised = driver_error is not None
         try:
             if status in {"interrupted", "stopped"}:
                 try:
@@ -202,9 +204,17 @@ def _run_registration_with_facts(driver, kwargs: dict, *, entrypoint: str, drive
                     audit = safe_registration_recovery_audit(result.get("registration_recovery_audit"))
                     if audit:
                         summary["registration_recovery_audit"] = audit
+                from core.registration.failure_diagnostics import collect_terminal_diagnostic, registration_observed_driver
+
+                observed_driver = registration_observed_driver(persisted_driver, (restored or {}).get("existing_password"))
+                observation, marker = collect_terminal_diagnostic(
+                    result, status=status, driver=observed_driver, error=driver_error,
+                )
+                if marker is not None:
+                    summary["registration_diagnostic_source"] = marker
                 registration.finish_run(
                     int(run["id"]), status=status, error_code="request_unknown" if status == "request_unknown" else None,
-                    result_summary=summary,
+                    result_summary=summary, standalone_diagnostic=observation,
                 )
             except Exception as exc:
                 if not driver_raised:

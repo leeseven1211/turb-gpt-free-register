@@ -22,7 +22,8 @@ _EVENT_ROWS = 1000
 _PAGE_BYTES = 4 * 1024 * 1024
 _READ_ROWS = 128
 _SECTIONS = ("tasks", "runs", "events", "resources", "leases", "batch_items", "batches",
-             "projection_queue", "dependencies", "extract_link_payment_orders")
+             "projection_queue", "dependencies", "extract_link_payment_orders",
+             "diagnostic_revisions", "diagnostic_manifests")
 
 
 class SnapshotChanged(Exception):
@@ -326,6 +327,8 @@ def _sections(task_ids, batch_ids, event_ids):
         'tasks': Section('operation_tasks', 'id=ANY(%s)', (task_ids,)),
         'runs': Section('operation_runs', 'task_id=ANY(%s)', (task_ids,)),
         'events': Section('operation_events', 'id=ANY(%s) AND task_id=ANY(%s)', (event_ids, task_ids)),
+        'diagnostic_revisions': Section('operation_diagnostic_revisions', related_run, (task_ids,)),
+        'diagnostic_manifests': Section('operation_diagnostic_manifests', 'task_id=ANY(%s)', (task_ids,)),
         'resources': Section('operation_resources', related_run, (task_ids,)),
         'leases': Section('account_operation_leases', related_run, (task_ids,), ('run_id','account_id','resource_family')),
         'batch_items': Section('operation_batch_items', 'task_id=ANY(%s)', (task_ids,)),
@@ -354,7 +357,7 @@ class Piece:
         self.raw_bytes = 0
         # Preserve the task and Run identity from BEFORE entering user/file code, even for an event-only file.
         with _database() as conn, conn.cursor() as cur:
-            for name in ('runs', 'tasks', 'batches'):
+            for name in ('runs', 'tasks', 'batches', 'diagnostic_revisions', 'diagnostic_manifests'):
                 self.expected[name] = self.sections[name].versions(cur)
             if not partial:
                 self.expected['provider_jobs'] = self.sections['provider_jobs'].versions(cur)
@@ -434,6 +437,9 @@ class Piece:
                     cur.execute(f'LOCK TABLE {common._permit_table()} IN SHARE MODE NOWAIT')
             self._check(cur, 'runs')
             self._check(cur, 'tasks')
+            # Run 锁排除追加修订；逐行版本集合同时核验数量、最大版本及前后快照。
+            self._check(cur, 'diagnostic_revisions')
+            self._check(cur, 'diagnostic_manifests')
             # The Task FK prevents later inserts. Do not acquire a newly discovered Run after its Task.
             self._check(cur, 'runs', lock=False)
             if self.partial and not _primary_event_versions(cur, self.task_ids).keys().isdisjoint(self.event_ids):
@@ -469,6 +475,11 @@ class Piece:
                             (self.task_ids, run_ids))
                 if cur.fetchone() is not None:
                     raise SnapshotChanged
+                for name in ('diagnostic_revisions', 'diagnostic_manifests'):
+                    ids = [key[0] for key in self.expected[name]]
+                    cur.execute(f"DELETE FROM {table(self.sections[name].relation)} WHERE id=ANY(%s)", (ids,))
+                    if cur.rowcount != len(ids):
+                        raise SnapshotChanged
                 dependency_ids = [key[0] for key in self.expected['dependencies']]
                 cur.execute(f"DELETE FROM {table('operation_task_dependencies')} WHERE id=ANY(%s) AND status='completed'", (dependency_ids,))
                 cur.execute(f"DELETE FROM {table('operation_tasks')} WHERE id=ANY(%s)", (self.task_ids,))

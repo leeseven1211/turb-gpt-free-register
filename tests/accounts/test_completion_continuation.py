@@ -128,6 +128,9 @@ class CompletionContinuationTests(unittest.TestCase):
             }),
         ):
             result = runtime._handle_native_account_completion(context)
+        diagnostic = result.as_dict().get("diagnostic") or {}
+        counts = (diagnostic.get("aggregate") or {}).get("counts") or {}
+        self.assertEqual((3, 1, 1, 1), tuple(counts.get(key) for key in ("total", "succeeded", "pending", "blocked")))
         self.assertEqual("partial_success", result.status)
         self.assertEqual(["password", "twofa"], result.summary["configured_steps"])
         self.assertEqual(["password", "twofa", "refresh_at"], result.summary["required_steps"])

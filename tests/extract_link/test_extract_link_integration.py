@@ -105,6 +105,7 @@ class ExtractLinkServiceTests(unittest.TestCase):
             email="masked@example.com",
             trigger="extract_preflight",
             force_refresh=False,
+            parent_step_id="access_token",
         )
 
     def test_extract_preflight_refreshes_only_after_expired_token(self):
@@ -561,7 +562,9 @@ class ExtractLinkServiceTests(unittest.TestCase):
             status="failed",
             message="提链平台或提取能力已关闭",
             error="提链功能未启用",
+            diagnostic=unittest.mock.ANY,
         )
+        self.assertEqual("extract_provider_disabled", context.finish.call_args.kwargs["diagnostic"]["primary"]["reason_code"])
         run_extract.assert_not_called()
 
     def test_failed_extract_task_retry_uses_recorded_type_for_fallback(self):

@@ -56,6 +56,7 @@ def handle_ready_completion_dependency(dependency: dict) -> None:
                     parent_source_system=parent_system,
                     parent_source_id=parent_id,
                     child_status=child_status or "unknown",
+                    dependency_id=dependency_id,
                     child_result=claimed.get("child_result") if isinstance(claimed.get("child_result"), dict) else {},
                     **({"expected_parent_run_id": expected_run} if expected_run is not None else {}),
                 )
@@ -141,8 +142,15 @@ def handle_ready_completion_dependency(dependency: dict) -> None:
                 detail=child_context,
                 state="failed",
             )
+            from core.storage.operations.completion_diagnostics import legacy_dependency_observation
+            from core.operations.diagnostics.adapters.aggregates import GAP, problem
+            try:
+                observation = legacy_dependency_observation(claimed)
+            except Exception as exc:
+                logger.warning("补全历史依赖诊断读取失败：异常类型=%s", type(exc).__name__)
+                observation = {"primary": problem(GAP, component="account")}
             account_task_store.finish_task(
-                parent_task_id,
+                parent_task_id, diagnostic=observation,
                 status="partial_success",
                 message=message,
                 error=f"child_status={child_status or 'unknown'}",

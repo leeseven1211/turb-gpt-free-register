@@ -186,6 +186,8 @@ def test_deploy_local_stops_and_starts_in_role_order_and_writes_sanitized_receip
         patch.object(deploy_local, "_run_command", side_effect=fake_command),
         patch.object(deploy_local, "_readiness", return_value=True),
         patch.object(deploy_local, "_idle_snapshot", return_value={"idle": True}),
+        patch.object(deploy_local, "_migrate_target", create=True,
+                     side_effect=lambda target, configs, timeout: calls.append(("migrate", str(target))) or {"v6": "verified"}),
         patch.object(deploy_local, "_current_identity", side_effect=fake_identity),
     ):
         result = deploy_local.deploy_local(
@@ -205,6 +207,7 @@ def test_deploy_local_stops_and_starts_in_role_order_and_writes_sanitized_receip
     assert [role for action, role in calls if action == "bootout"] == ["web", "worker"]
     assert [role for action, role in calls if action == "bootstrap"] == ["worker", "web"]
     receipt = Path(result["engine_receipt"])
+    assert calls.index(("bootout", "worker")) < calls.index(("migrate", str(release))) < calls.index(("bootstrap", "worker"))
     assert receipt.is_file()
     payload = receipt.read_text()
     assert "WEBUI_AUTH_CODE" not in payload
@@ -415,3 +418,48 @@ def test_rollback_wait_rejects_false_readiness_payload() -> None:
         patch.object(deploy_local, "_readiness", return_value={"ok": False}),
     ):
         assert task._wait_recovery_ready("web") is False
+
+
+def test_role_environment_resolves_bootstrap_interpolation_from_manager(tmp_path, monkeypatch):
+    bootstrap = tmp_path / "config.env"
+    bootstrap.write_text('DATABASE_URL=postgresql://${FIXTURE_DB_HOST}/test\n')
+    configs = {"web": {"WorkingDirectory": str(tmp_path), "ProgramArguments": ["/bin/python"],
+                       "EnvironmentVariables": {"TURB_BOOTSTRAP_ENV_FILE": str(bootstrap), "TURB_DB_SCHEMA": "test_web"}}}
+    def getenv(args, **kwargs):
+        values = {"FIXTURE_DB_HOST": "fixture.invalid", "TURB_DB_SCHEMA": "test_manager"}
+        return SimpleNamespace(returncode=0 if args[-1] in values else 1, stdout=values.get(args[-1], "") + "\n")
+    monkeypatch.setattr(deploy_local, "_run_command", getenv)
+    env = deploy_local._role_executions(configs)["web"][1]
+    assert env["FIXTURE_DB_HOST"] == "fixture.invalid" and env["TURB_DB_SCHEMA"] == "test_web"
+
+
+@pytest.mark.parametrize("worker_ok", [True, False])
+def test_migration_failure_waits_for_recovered_worker_before_web(tmp_path, monkeypatch, worker_ok):
+    cls = deploy_local._Deployment
+    for name in ("_load", "_backup_configs", "_wait_idle", "_verify_originals"):
+        monkeypatch.setattr(cls, name, lambda self: None)
+    configs = {role: {"ProgramArguments": ["/bin/python", role + ".py", "--port", "8888"]}
+               for role in deploy_local.ROLES}
+    def load(self):
+        self.configs = self.next = configs
+        self.original = {role: plistlib.dumps(config) for role, config in configs.items()}
+    monkeypatch.setattr(cls, "_load", load)
+    monkeypatch.setattr(cls, "_bootout", lambda self, role: self.touched.append(role))
+    monkeypatch.setattr(cls, "_check_logs", lambda self, role: None)
+    monkeypatch.setattr(deploy_local, "_listener_pids", lambda port: set())
+    monkeypatch.setattr(deploy_local, "_loaded_pid", lambda role: None)
+    monkeypatch.setattr(deploy_local, "_manager_path", lambda role: tmp_path / role)
+    monkeypatch.setattr(deploy_local, "_migrate_target",
+                        lambda *args: (_ for _ in ()).throw(deploy_local.DeployError("diagnostic_migration_v5_apply_failed")))
+    trace = []
+    def command(args, **kwargs):
+        trace.append(("bootstrap", Path(args[-1]).name))
+        return SimpleNamespace(returncode=0)
+    def ready(self, role):
+        trace.append(("ready", role))
+        return role != "worker" or worker_ok
+    monkeypatch.setattr(deploy_local, "_run_command", command)
+    monkeypatch.setattr(cls, "_wait_recovery_ready", ready)
+    with pytest.raises(deploy_local.DeployError, match="diagnostic_migration_v5_apply_failed"):
+        deploy_local.deploy_local(source=tmp_path, release=tmp_path, receipt_dir=tmp_path / "receipts")
+    assert trace == [("bootstrap", "worker"), ("ready", "worker")] + ([("bootstrap", "web"), ("ready", "web")] if worker_ok else [])

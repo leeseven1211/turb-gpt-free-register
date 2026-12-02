@@ -19,6 +19,7 @@ from core.storage import accounts as db
 from core.storage.operations import runtime as operation_task_store
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway
+from core.operations.diagnostics.adapters import codex as diagnostics
 from core.operations.proxy_resources import capture_proxy_pool_child
 from core.operations.runtime import CancellationToken, OperationCancelled, operation_context
 from core.operations.executor import configured_workers
@@ -975,6 +976,9 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
     preflight_open = True
     network_open = False
     browser_open = False
+    oauth_observer = diagnostics.OAuthObservation()
+    observed_writeback: bool | None = None
+    observed_readback: bool | None = None
     root_logger = logging.getLogger()
     file_handler: logging.Handler | None = None
 
@@ -1003,11 +1007,15 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
         message: str = "",
         error: str | None = None,
         summary: Mapping[str, Any] | None = None,
+        diagnostic_control: str | None = None,
     ) -> bool:
         values = dict(summary or {})
         values.setdefault("execution_id", execution_id)
         values.setdefault("lease_owner", execution_id)
-        settlement_context.finish(status=status, message=message, error=error, result_summary=values)
+        diagnostic = oauth_observer.finish(result, status=status, summary=values, writeback=observed_writeback,
+                                           readback=observed_readback, control=diagnostic_control)
+        settlement_context.finish(status=status, message=message, error=error, result_summary=values,
+                                  diagnostic=diagnostic)
         return True
 
     with _LOCAL_TOKENS_LOCK:
@@ -1043,12 +1051,16 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
             snapshot = dict(raw_data.get("config_snapshot") or {}) if isinstance(raw_data.get("config_snapshot"), dict) else _config_snapshot()
             unavailable = _deployment_unavailable(snapshot)
             if unavailable:
-                raise RuntimeError(f"{unavailable['error_code']}：{unavailable['error']}")
+                error = RuntimeError(f"{unavailable['error_code']}：{unavailable['error']}")
+                error.diagnostic_code = unavailable["error_code"]
+                raise error
             enabled, reason = _feature_ready(snapshot)
             if not enabled:
                 report(stage="preflight", message=f"配置预检失败：{reason}", state="failed", level="ERROR")
                 preflight_open = False
-                raise RuntimeError(f"配置预检失败：{reason}")
+                error = RuntimeError(f"配置预检失败：{reason}")
+                error.diagnostic_code = "codex_oauth_unavailable"
+                raise error
             if not isinstance(raw_data.get("config_snapshot"), dict):
                 # 存量任务没有冻结此开关，不能因升级后的全局设置新增远端写入。
                 snapshot["auto_upload_sub2api"] = False
@@ -1065,7 +1077,9 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
             driver = str(snapshot.get("oauth_driver") or "protocol")
             diagnostic_mode = snapshot.get("diagnostic_after_mfa") is True
             if diagnostic_mode and driver != "protocol":
-                raise RuntimeError("MFA 诊断仅支持 protocol 驱动")
+                error = RuntimeError("MFA 诊断仅支持 protocol 驱动")
+                error.diagnostic_code = "codex_oauth_diagnostic_driver_invalid"
+                raise error
             protocol_driver = driver in {"protocol", "protocol_v2", "protocol_current", "protocol_direct"}
             from core.proxy.account_routes import acquire_account_proxy
 
@@ -1157,7 +1171,8 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
                 )
 
             try:
-                result = run_codex_oauth(
+                result = diagnostics.observe_oauth(
+                    oauth_observer, run_codex_oauth,
                     email,
                     proxy=route.proxy_url if route is not None else None,
                     force=True,
@@ -1172,6 +1187,7 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
                 raise
             except Exception as exc:
                 failed_stage = task_run_log.current_context().get("stage") or "auth_url"
+                oauth_observer.failure(exc, stage="browser" if browser_open else None)
                 report(
                     stage=failed_stage, message="OAuth 驱动执行失败", state="failed", level="ERROR",
                     detail={"error": f"{type(exc).__name__}: {str(exc)[:180]}"},
@@ -1301,6 +1317,8 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
             # Persist the business outcome before publishing the child Run's
             # terminal/dependency-ready state. A continuation must not race
             # the account row and conclude from a stale credential state.
+            if final_status == "success":
+                oauth_observer.phase = "codex_account_writeback"
             account_writeback_confirmed = db.update_account_codex_operation_state(
                 email,
                 credential_state=credential_state,
@@ -1309,11 +1327,17 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
                 error=final_error,
                 active_run_id=0,
             )
+            if final_status == "success":
+                observed_writeback = bool(account_writeback_confirmed)
+                oauth_observer.phase = "codex_account_readback"
             account_after = db.get_account_by_email(email) or {}
             local_readback_confirmed = (
                 final_status == "success"
                 and str(account_after.get("codex_credential_state") or "").lower() == "valid"
             )
+            if final_status == "success":
+                observed_readback = local_readback_confirmed
+                oauth_observer.phase = None
             if final_status == "success" and not (
                 account_writeback_confirmed and local_readback_confirmed
             ):
@@ -1387,6 +1411,7 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
                     synced = {"status": "cancelled", "error_code": "sub2api_sync_cancelled"}
                     message = "Codex 授权成功，已按取消请求停止后续 sub2api 同步"
                 except Exception as exc:
+                    oauth_observer.sync_details["exception"] = exc
                     synced = {"status": "failed", "error_code": "sub2api_sync_enqueue_failed", "error": f"同步入队失败（{type(exc).__name__}）"}
                     message = "Codex 授权成功，sub2api 同步入队未完成，巡检将继续恢复"
                 result.update({"sub2api_sync": synced, "message": message})
@@ -1407,6 +1432,7 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
                 report(stage="sub2api_sync", message="开始检查 Sub2API 自动同步目标", state="running")
                 synced = sync_confirmed_credential(
                     result, email=email, checkpoint=_sync_checkpoint, assert_lease=_assert_sync_lease,
+                    diagnostic_details=oauth_observer.sync_details,
                 )
                 sync_status = synced["status"]
                 if sync_status == "success":
@@ -1449,6 +1475,7 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
         _finish_fenced(
             "cancelled", error=message,
             summary={"ok": False, "status": "cancelled", "message": message},
+            diagnostic_control="cancelled",
         )
         return {"status": "cancelled", "ok": False, "message": message, "run_id": run_id}
     except task_gateway.OperationLeaseLost as exc:
@@ -1471,6 +1498,7 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
                 "reconcile_required": True,
                 "lease_lost": True,
             },
+            diagnostic_control="codex_oauth_lease_lost",
         )
         return {
             "status": "attention_required",
@@ -1513,6 +1541,7 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
             "cancelled",
             error=message,
             summary={"ok": False, "status": "cancelled", "message": message},
+            diagnostic_control="cancelled",
         )
         return {"status": "cancelled", "ok": False, "message": message, "run_id": run_id}
     except Exception as exc:
@@ -1522,6 +1551,13 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
             report(stage="network", message="账号 OAuth 网络线路申请失败", state="failed", level="ERROR", detail={"error": f"{type(exc).__name__}: {str(exc)[:180]}"})
         if browser_open:
             report(stage="browser", message="OAuth 驱动执行失败", state="failed", level="ERROR", detail={"error": f"{type(exc).__name__}: {str(exc)[:180]}"})
+        if oauth_observer.problem is None:
+            failure_stage = "preflight" if preflight_open else "network" if network_open else None
+            if getattr(exc, "diagnostic_code", None) in {
+                "codex_oauth_unavailable", "codex_oauth_diagnostic_driver_invalid",
+            }:
+                failure_stage = "preflight"
+            oauth_observer.failure(exc, stage=failure_stage)
         message = f"{type(exc).__name__}: {exc}"
         logger.exception("Codex operation 执行失败：run=%s email=%s", run_id, email)
         final_status = "attention_required" if (

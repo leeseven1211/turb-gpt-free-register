@@ -125,7 +125,7 @@ class RegistrationBatchStopTests(PostgresTestCase):
         self.assertEqual(1, result["stopped"])
         with store._connect() as conn, conn.cursor() as cur:
             cur.execute(f"""SELECT task.next_actions,task.error_category,task.error_code,
-                run.error_category AS run_category,run.error_code AS run_code
+                run.error_category AS run_category,run.error_code AS run_code,run.diagnostic,run.diagnostic_revision
                 FROM {store._table('operation_tasks')} task
                 JOIN {store._table('operation_runs')} run ON task.last_run_id=run.id
                 WHERE run.source_system='registration_jobs' AND run.source_id=%s""", (str(job["id"]),))
@@ -134,6 +134,9 @@ class RegistrationBatchStopTests(PostgresTestCase):
                          row["next_actions"])
         self.assertEqual(("user", "user.interrupted", "user", "user.interrupted"),
                          (row["error_category"], row["error_code"], row["run_category"], row["run_code"]))
+        self.assertEqual(1, row["diagnostic_revision"])
+        self.assertEqual("user.interrupted", row["diagnostic"]["primary"]["reason_code"])
+        self.assertEqual("control", row["diagnostic"]["primary"]["category"])
 
     def test_orphan_stop_closes_registration_run_before_same_identity_bulk_retry(self):
         """准入后尚未激活 Worker 的任务停止后，原邮箱和 Attempt 必须仍能批量重跑。"""
@@ -375,6 +378,10 @@ class RegistrationBatchStopTests(PostgresTestCase):
             self.assertEqual("user.interrupted", task["error_code"])
             self.assertEqual(source["attempt_id"], task["attempt_id"])
             self.assertEqual([], registration.list_runs(source["attempt_id"]))
+            run = store.get_run(task["last_run_id"])
+            self.assertEqual(1, run["diagnostic_revision"])
+            self.assertEqual(str(run["id"]), run["diagnostic"]["scope"]["run_id"])
+            self.assertEqual("user.interrupted", run["diagnostic"]["primary"]["reason_code"])
             with store._connect() as conn, conn.cursor() as cur:
                 cur.execute(f"""SELECT message,detail FROM {store._table('operation_events')}
                     WHERE source_system='registration_progress' AND source_id=%s""", (f"{source_id}:stage:network",))

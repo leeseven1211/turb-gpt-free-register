@@ -1,9 +1,12 @@
 """Oracle 现有 combined 服务的受控代码切换引擎。"""
 from __future__ import annotations
 
+import glob
 import hashlib
 import json
 import os
+import re
+import runpy
 import socket
 import subprocess
 import sys
@@ -14,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+_PROC = Path("/proc")
 SERVICE_NAME = "turb-gpt-free-register.service"
 WEB_SERVICE_NAME = "turb-oracle-web.service"
 WORKER_SERVICE_NAME = "turb-oracle-worker.service"
@@ -112,47 +116,230 @@ def _port_is_open() -> bool:
         return connection.connect_ex(("127.0.0.1", SERVICE_PORT)) == 0
 
 
-def _active_counts(source: Path) -> dict[str, object]:
-    """读取当前部署 schema 的排空状态；查询保持只读和短超时。"""
-    from dotenv import dotenv_values
-    import psycopg
-    from psycopg import sql
-
-    values = dotenv_values(source / ".env")
-    database_url = values.get("DATABASE_URL")
-    if not database_url:
-        raise DeployOracleError("缺少数据库连接配置", "database_configuration_missing")
-    schema = values.get("TURB_DB_SCHEMA") or "public"
-    states = ("running", "waiting", "stopping", "cancelling", "settling")
-    result: dict[str, object] = {}
-    with psycopg.connect(
-        database_url,
-        connect_timeout=5,
-        options="-c default_transaction_read_only=on -c statement_timeout=15000",
-    ) as connection:
-        for table in ("registration_jobs", "registration_runs", "operation_tasks", "operation_runs"):
-            rows = connection.execute(
-                sql.SQL("SELECT status,count(*) FROM {} WHERE status=ANY(%s) GROUP BY status").format(
-                    sql.Identifier(schema, table)
-                ),
-                (list(states),),
-            ).fetchall()
-            result[table] = dict(rows)
-        for key, table, condition in (
-            ("permits", "operation_execution_permits", "released_at IS NULL"),
-            ("leases", "account_operation_leases", "expires_at>now()"),
-            ("resources", "operation_resources", "released_at IS NULL"),
+# 预合并时 checkout 可能还没有本版部署工具。子进程从现役版本加载存储护栏，
+# 用角色自己的解释器和环境连接；管道只返回域指纹或计数。
+_IDLE_PROBE = """
+import hashlib, json, os, sys
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd()))
+from config.env_loader import ensure_loaded
+from core.storage import postgres
+from core.storage.operations.permits import _settlement_domain
+from psycopg import sql
+ensure_loaded()
+domain = _settlement_domain()
+if not domain.database_url:
+    raise SystemExit(2)
+expected = sys.argv[1]
+with postgres.connect_dedicated(domain.database_url) as conn:
+    row = conn.execute("SELECT current_database(), inet_server_addr()::text, inet_server_port(), "
+                       "(SELECT oid FROM pg_database WHERE datname=current_database())").fetchone()
+    server = (row[1], row[2]) if row[1] else (conn.info.host, conn.info.port)
+    if not row[0] or not all(server):
+        raise SystemExit(2)
+    identity = hashlib.sha256(json.dumps([domain.domain_id, row[0], row[3], server]).encode()).hexdigest()
+    if not expected:
+        print(json.dumps(identity))
+        raise SystemExit(0)
+    if expected != identity:
+        raise SystemExit(3)
+    states = ["running", "waiting", "stopping", "cancelling", "settling"]
+    result = {}
+    conn.execute("BEGIN READ ONLY")
+    conn.execute("SET LOCAL statement_timeout='15s'")
+    if os.environ.get("_TURB_DEPLOY_WORKER_PID"):
+        recorded = conn.execute(sql.SQL("SELECT pid, process_start FROM {} WHERE instance_id=%s").format(
+            sql.Identifier(domain.permit_schema, "runtime_workers")), (os.getenv("TURB_INSTANCE_ID") or "default",)).fetchone()
+        if not recorded or (str(recorded[0]), recorded[1]) != (
+            os.environ["_TURB_DEPLOY_WORKER_PID"], os.environ["_TURB_DEPLOY_WORKER_START"]
         ):
-            result[key] = connection.execute(
-                sql.SQL("SELECT count(*) FROM {} WHERE " + condition).format(
-                    sql.Identifier(schema, table)
-                )
-            ).fetchone()[0]
+            raise SystemExit(4)
+    for table in ("registration_jobs", "registration_runs", "operation_tasks", "operation_runs"):
+        schema = domain.permit_schema if table.startswith("registration_") else domain.operation_schema
+        rows = conn.execute(sql.SQL("SELECT status,count(*) FROM {} WHERE status=ANY(%s) GROUP BY status")
+                            .format(sql.Identifier(schema, table)), (states,)).fetchall()
+        result[table] = dict(rows)
+    for key, schema, table, where in (
+        ("permits", domain.permit_schema, "operation_execution_permits", "released_at IS NULL"),
+        ("leases", domain.operation_schema, "account_operation_leases", "expires_at>now()"),
+        ("resources", domain.operation_schema, "operation_resources", "released_at IS NULL"),
+    ):
+        result[key] = conn.execute(sql.SQL("SELECT count(*) FROM {} WHERE " + where)
+                                   .format(sql.Identifier(schema, table))).fetchone()[0]
+    print(json.dumps(result))
+"""
+
+
+def _idle_probe(source, execution, expected=""):
+    interpreter, environment = execution
+    try:
+        completed = subprocess.run(
+            [str(interpreter), "-I", "-B", "-c", _IDLE_PROBE, expected],
+            cwd=source, env=environment, capture_output=True, timeout=45,
+        )
+        if completed.returncode == 4:
+            raise DeployError("现役 worker 与数据库登记实例不一致", "idle_worker_identity_mismatch")
+        if completed.returncode == 3:
+            raise DeployError("双角色排空数据库或 schema 不一致", "idle_role_domain_mismatch")
+        if completed.returncode:
+            raise ValueError
+        return json.loads(completed.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        raise DeployError("读取角色排空存储域失败", "idle_database_probe_failed") from None
+
+
+def _process_start_ns(process: Path) -> int:
+    # /proc/PID/stat 的 comm 可含空格和括号，第 22 个字段是自开机以来的启动 tick。
+    fields = (process / "stat").read_text().rsplit(")", 1)[1].split()
+    ticks = int(fields[19])
+    boot = next(int(line.split()[1]) for line in (_PROC / "stat").read_text().splitlines()
+                if line.startswith("btime "))
+    return boot * 10**9 + ticks * 10**9 // os.sysconf("SC_CLK_TCK")
+
+
+_DRAIN_STORAGE_KEYS = frozenset({
+    "DATABASE_URL", "TURB_DB_SCHEMA", "OPERATION_TASK_DB_SCHEMA",
+    "TURB_INSTANCE_ID", "TURB_ALLOW_PRODUCTION_DB",
+})
+
+
+def _connection_target_fixed(source: Path, interpreter: str, env: dict) -> bool:
+    """由现役 libpq parser 核对选库、端点和角色，不读取已变更文件。"""
+    program = """
+import json, os
+from psycopg.conninfo import conninfo_to_dict
+params = conninfo_to_dict(os.environ['DATABASE_URL'])
+keys = {'host':'PGHOST', 'hostaddr':'PGHOSTADDR', 'port':'PGPORT', 'dbname':'PGDATABASE', 'user':'PGUSER'}
+fixed = all(params.get(key) or variable in os.environ for key,variable in keys.items())
+# service 中的参数优先于 PG 默认值。只有目标全部显式写在 DSN，或 service
+# 本身及其文件选择也已固定，才能排除旧 bootstrap 偷带另一组连接目标。
+if not all(params.get(key) for key in keys):
+    service = params.get('service') or os.environ.get('PGSERVICE')
+    fixed = fixed and (bool(params.get('service')) or 'PGSERVICE' in os.environ)
+    if service:
+        fixed = fixed and all(key in os.environ for key in ('PGSERVICEFILE', 'PGSYSCONFDIR'))
+# 多端点的选择策略也影响实际接入的服务端，不能借用文件中的未知旧默认值。
+if any(',' in (params.get(key) or os.environ.get(variable,'')).strip() for key,variable in keys.items()):
+    fixed = fixed and all(params.get(key) or variable in os.environ for key,variable in (
+        ('target_session_attrs','PGTARGETSESSIONATTRS'), ('load_balance_hosts','PGLOADBALANCEHOSTS')))
+print(json.dumps(bool(fixed)))
+"""
+    result = subprocess.run([interpreter, "-I", "-B", "-c", program], cwd=source, env=env,
+                            capture_output=True, timeout=10, check=True)
+    return json.loads(result.stdout) is True
+
+
+def _freeze_drain_environment(source: Path, interpreter: str, env: dict, started: int) -> dict:
+    """只补齐能够确认的启动存储值，排空期间不再重读可变 bootstrap。"""
+    captured = dict(env)
+    disabled = str(env.get("PYTHON_DOTENV_DISABLED", "")).strip().lower() in {"1", "true", "yes", "on", "y"}
+    if not disabled:
+        bootstrap = Path(env.get("TURB_BOOTSTRAP_ENV_FILE") or source / ".env")
+        if not bootstrap.is_absolute():
+            raise ValueError
+        if bootstrap.exists():
+            before = bootstrap.stat()
+            if before.st_ctime_ns >= started:
+                if not _DRAIN_STORAGE_KEYS <= env.keys() or not _connection_target_fixed(source, interpreter, env):
+                    raise ValueError
+                captured["PYTHON_DOTENV_DISABLED"] = "1"
+                captured.pop("TURB_BOOTSTRAP_ENV_FILE", None)
+                return captured
+            # 复用现役 loader 的完整启动语义：运行配置激活后只加载 bootstrap
+            # 字段，文件中的 PG 默认值并未进入角色环境，不能替它补入。
+            program = (
+                "import json,os,sys; sys.path.insert(0,'.'); "
+                "from config.env_loader import ensure_loaded; ensure_loaded(); "
+                "keys=set(json.loads(sys.argv[1])); "
+                "print(json.dumps({k:v for k,v in os.environ.items() if k in keys or k.startswith('PG')}))"
+            )
+            result = subprocess.run(
+                [interpreter, "-I", "-B", "-c", program, json.dumps(sorted(_DRAIN_STORAGE_KEYS))],
+                cwd=source, env=env, capture_output=True, timeout=10, check=True,
+            )
+            values = json.loads(result.stdout)
+            if not isinstance(values, dict) or any(not isinstance(k, str) or not isinstance(v, str)
+                                                  for k, v in values.items()):
+                raise ValueError
+            after = bootstrap.stat()
+            if (before.st_dev, before.st_ino, before.st_size, before.st_ctime_ns) != (
+                after.st_dev, after.st_ino, after.st_size, after.st_ctime_ns
+            ):
+                raise ValueError
+            for key in list(captured):
+                if key in _DRAIN_STORAGE_KEYS or key.startswith("PG"):
+                    captured.pop(key)
+            captured.update(values)
+        elif env.get("TURB_BOOTSTRAP_ENV_FILE"):
+            raise ValueError
+    captured["PYTHON_DOTENV_DISABLED"] = "1"
+    # env_path() 在禁用 dotenv 前也校验外部路径；快照不再依赖其存续。
+    captured.pop("TURB_BOOTSTRAP_ENV_FILE", None)
+    return captured
+
+
+def _running_execution(source: Path, unit: str) -> tuple[str, dict]:
+    """排空绑定现役 MainPID 的启动环境，停机后继续使用同一快照。"""
+    try:
+        pid = int(_unit_properties(unit)["MainPID"])
+        if pid <= 0:
+            raise ValueError
+        process = _PROC / str(pid)
+        if (process / "cwd").resolve(strict=True) != source:
+            raise ValueError
+        interpreter = os.fsdecode((process / "cmdline").read_bytes().split(b"\0", 1)[0])
+        if not Path(interpreter).is_absolute():
+            raise ValueError
+        env = dict(os.fsdecode(value).split("=", 1)
+                   for value in (process / "environ").read_bytes().split(b"\0") if b"=" in value)
+        if not env.get("DATABASE_URL") or int(_unit_properties(unit)["MainPID"]) != pid:
+            raise ValueError
+        started = _process_start_ns(process)
+        if unit != WEB_SERVICE_NAME:
+            stamp = subprocess.run(["ps", "-p", str(pid), "-o", "lstart="], capture_output=True,
+                                   check=True, timeout=5, text=True).stdout.strip()
+            if not stamp:
+                raise ValueError
+            env["_TURB_DEPLOY_WORKER_PID"] = str(pid)
+            env["_TURB_DEPLOY_WORKER_START"] = stamp
+        env = _freeze_drain_environment(source, interpreter, env, started)
+        files = []
+        service_file = env.get("PGSERVICEFILE")
+        if service_file or env.get("PGSERVICE") or "service=" in env["DATABASE_URL"]:
+            files.append(Path(service_file or Path(env.get("HOME", "")) / ".pg_service.conf"))
+            files.append(Path(env.get("PGSYSCONFDIR") or "/etc/postgresql-common") / "pg_service.conf")
+        for path in files:
+            if path.exists() and path.stat().st_ctime_ns >= started:
+                raise ValueError
+        return interpreter, env
+    except (OSError, subprocess.SubprocessError, StopIteration, IndexError, ValueError, KeyError, TypeError):
+        raise DeployError("无法确认现役服务启动时的存储环境", "idle_running_environment_unverified") from None
+
+
+def _running_roles(source: Path, topology: str) -> dict:
+    if topology == "split":
+        return {role: _running_execution(source, unit) for role, unit in SPLIT_SERVICES.items()}
+    combined = _running_execution(source, SERVICE_NAME)
+    return {"web": combined, "worker": combined}
+
+
+def _active_counts(source: Path, roles=None) -> dict[str, object]:
+    """在真实服务存储域内核对任务、许可、租约与资源的活动计数。"""
+    roles = roles or _running_roles(source, _detect_topology())
+    expected = _idle_probe(source, roles["web"])
+    if not isinstance(expected, str) or not re.fullmatch("[0-9a-f]{64}", expected):
+        raise DeployError("服务存储域标记无效", "idle_domain_invalid")
+    result = _idle_probe(source, roles["worker"], expected)
+    if not isinstance(result, dict) or not {
+        "registration_jobs", "registration_runs", "operation_tasks", "operation_runs",
+        "permits", "leases", "resources",
+    } <= result.keys():
+        raise DeployError("活动任务与资源计数不完整", "idle_counts_invalid")
     return result
 
 
-def _require_idle(source: Path) -> dict[str, object]:
-    counts = _active_counts(source)
+def _require_idle(source: Path, roles=None) -> dict[str, object]:
+    counts = _active_counts(source, roles)
     states = ("running", "waiting", "stopping", "cancelling", "settling")
     active = any(
         isinstance(counts.get(table), dict)
@@ -165,11 +352,11 @@ def _require_idle(source: Path) -> dict[str, object]:
     return counts
 
 
-def _wait_for_idle(source: Path, timeout: float) -> dict[str, object]:
+def _wait_for_idle(source: Path, timeout: float, roles=None) -> dict[str, object]:
     deadline = time.monotonic() + timeout
     while True:
         try:
-            return _require_idle(source)
+            return _require_idle(source, roles)
         except DeployOracleError as error:
             if error.code != "active_work_present" or time.monotonic() >= deadline:
                 raise
@@ -408,6 +595,145 @@ def _start_and_verify(*, source: Path, expected: str, timeout: float, topology: 
     raise DeployError(f"新服务未就绪: pid={last_state.get('MainPID', '0')}")
 
 
+def _bus_call(path: str, interface: str, method: str, *arguments):
+    """以结构化属性读取已加载 unit 和 drop-in，原始输出只在内存内使用。"""
+    try:
+        result = subprocess.run(
+            ["busctl", "--system", "--json=short", "call", "org.freedesktop.systemd1",
+             path, interface, method, "s", *arguments],
+            capture_output=True, timeout=10, check=True,
+        )
+        return json.loads(result.stdout)["data"][0]
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError, TypeError):
+        raise DeployError("读取服务有效配置失败", "diagnostic_migration_unit_configuration_failed") from None
+
+
+def _properties(path, interface):
+    fields = _bus_call(path, "org.freedesktop.DBus.Properties", "GetAll", interface)
+    return {key: value["data"] for key, value in fields.items()}
+
+
+def _unit_properties(unit: str) -> dict:
+    manager = "/org/freedesktop/systemd1"
+    interface = "org.freedesktop.systemd1.Manager"
+    unit_path = _bus_call(manager, interface, "GetUnit", unit)
+    values = _properties(unit_path, "org.freedesktop.systemd1.Service")
+    # Manager.Environment 是发给所有 unit 的全局块，未必等于 PID 1 自身的环境。
+    values["ManagerEnvironment"] = _properties(manager, interface).get("Environment", [])
+    passed = set(values.get("PassEnvironment", []))
+    if passed:
+        try:
+            inherited = (os.fsdecode(entry) for entry in Path("/proc/1/environ").read_bytes().split(b"\0"))
+            values["PassedEnvironment"] = [entry for entry in inherited if entry.partition("=")[0] in passed]
+        except OSError:
+            raise DeployError("无法核对 unit 指定的 PassEnvironment", "diagnostic_migration_pass_environment_unavailable") from None
+    return values
+
+
+def _environment_file(path: Path) -> dict:
+    """按 EnvironmentFile 的引号和续行规则取值，保留字面量及赋值顺序。"""
+    text = path.read_text(encoding="utf-8")
+    assignment = re.compile(r"^[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*=", re.MULTILINE)
+    result = {}
+    pos = 0
+    while match := assignment.search(text, pos):
+        pos = match.end()
+        value = []
+        significant = 0
+        state = "initial"
+        while pos < len(text):
+            char = text[pos]
+            pos += 1
+            if state in {"initial", "bare"} and char == "\n":
+                break
+            if state == "initial":
+                if char in " \t\r":
+                    continue
+                if char in {"'", '"'}:
+                    state = char
+                    continue
+                state = "bare"
+            elif state in {"'", '"'} and char == state:
+                state = "initial"
+                continue
+            if char == "\\" and state != "'":
+                if pos >= len(text):
+                    break
+                char = text[pos]
+                pos += 1
+                if char == "\n":
+                    continue
+                if state == '"' and char not in '"`$\\':
+                    value.append("\\")
+            elif state == "bare" and char in " \t\r":
+                value.append(char)
+                continue
+            value.append(char)
+            significant = len(value)
+        result[match[1]] = "".join(value[:significant])
+    return result
+
+
+def _unit_execution(unit: str) -> tuple[str, dict]:
+    props = _unit_properties(unit)
+    try:
+        interpreter = props["ExecStart"][0][0]
+        if not Path(interpreter).is_absolute():
+            raise ValueError
+        env = dict(entry.split("=", 1) for entry in props.get("ManagerEnvironment", []))
+        if props.get("User"):
+            import pwd
+            user = props["User"]
+            account = pwd.getpwuid(int(user)) if user.isdecimal() else pwd.getpwnam(user)
+            env["USER"] = account.pw_name
+            if props.get("SetLoginEnvironment", True):
+                env.update(HOME=account.pw_dir, LOGNAME=account.pw_name, SHELL=account.pw_shell)
+        for key in ("PassedEnvironment", "Environment"):
+            env.update(entry.split("=", 1) for entry in props.get(key, []))
+        for filename, optional in props.get("EnvironmentFiles", []):
+            matches = sorted(glob.glob(filename)) if glob.has_magic(filename) else [filename]
+            if not matches and not optional:
+                raise FileNotFoundError
+            for filename in matches:
+                try:
+                    env.update(_environment_file(Path(filename)))
+                except (OSError, UnicodeError):
+                    if not optional:
+                        raise
+        for entry in props.get("UnsetEnvironment", []):
+            key, equal, value = entry.partition("=")
+            if not equal or env.get(key) == value:
+                env.pop(key, None)
+        return interpreter, env
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        raise DeployError("服务环境或解释器不可用", "diagnostic_migration_unit_configuration_invalid") from None
+
+
+def _role_executions(topology: str) -> dict:
+    if topology == "split":
+        return {role: _unit_execution(unit) for role, unit in SPLIT_SERVICES.items()}
+    combined = _unit_execution(SERVICE_NAME)
+    return {"web": combined, "worker": combined}
+
+
+def _migrate_target(source: Path, topology: str, timeout: float) -> dict:
+    # SSH 注入部署引擎早于目标 checkout。此处只在快进完成后按目标绝对路径载入。
+    helper = source / "tools" / "deploy_diagnostics.py"
+    if not helper.is_file():
+        if any((source / "tools/migrations").glob("migrate_operation_diagnostic*.py")):
+            raise DeployError("目标代码缺少诊断迁移入口", "diagnostic_migration_helper_missing")
+        return {}
+    roles = _role_executions(topology)
+    module = runpy.run_path(str(helper))
+    try:
+        return module["migrate_release"](source, roles, timeout=timeout)
+    except RuntimeError as exc:
+        code = str(exc)
+        if not re.fullmatch(r"diagnostic_migration_[a-z0-9_]+", code):
+            code = "diagnostic_migration_failed"
+        raise DeployError("目标诊断迁移未通过", code) from None
+
+
 def _file_hash(path: Path) -> str | None:
     if not path.is_file():
         return None
@@ -532,6 +858,7 @@ def deploy_oracle(
     service_may_be_stopped = False
     merged = False
     recovery_done = False
+    migrations_pending = False
     try:
         _write_receipt(receipt_dir, receipt)
         env_hash = _file_hash(source / ".env")
@@ -572,13 +899,16 @@ def deploy_oracle(
         _write_receipt(receipt_dir, receipt)
 
         if action == "restart":
+            running = _running_roles(source, active_topology)
+            _wait_for_idle(source, timeout, running)
+            if running != _running_roles(source, active_topology):
+                raise DeployError("排空期间现役角色发生变化", "idle_running_environment_changed")
             service_may_be_stopped = True
-            _wait_for_idle(source, timeout)
             if active_topology == "split":
                 _stop_and_verify(timeout=timeout, topology="split")
             else:
                 _stop_and_verify(timeout=timeout)
-            _require_idle(source)
+            _require_idle(source, running)
         if _git(source, "rev-parse", "HEAD") != old_commit or _git(
             source, "status", "--porcelain", "--untracked-files=all"
         ):
@@ -593,6 +923,11 @@ def deploy_oracle(
             if not receipt["http"]["ok"]:
                 raise DeployOracleError("不重启部署后的现有服务健康检查失败", "health_check")
         else:
+            migrations_pending = True
+            migrations = _migrate_target(source, active_topology, timeout)
+            migrations_pending = False
+            if migrations:
+                receipt["diagnostic_migrations"] = migrations
             if active_topology == "split":
                 started = _start_and_verify(source=source, expected=target, timeout=timeout, topology="split")
             else:
@@ -628,7 +963,8 @@ def deploy_oracle(
                 restored = _restore_old_tree(
                     source=source, old_commit=receipt["old_commit"], target=receipt["target_commit"]
                 )
-                if restored:
+                # checkout 已提前快进时，恢复同一目标不能作为迁移失败后的回退。
+                if restored and (not migrations_pending or restored != receipt["target_commit"]):
                     receipt["code_restored"] = True
                     receipt["restored_commit"] = restored
                     if active_topology == "split":
@@ -642,7 +978,7 @@ def deploy_oracle(
                 pass
         if action == "restart" and service_may_be_stopped:
             receipt["recovery_attempted"] = True
-            if not recovery_done:
+            if not recovery_done and (not migrations_pending or receipt.get("code_restored")):
                 try:
                     if active_topology == "split":
                         _start_and_verify(

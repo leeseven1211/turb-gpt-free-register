@@ -28,6 +28,15 @@ function progressResponse(id: number, label: string, operation_run_id?: string):
 beforeEach(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};vi.spyOn(window,'scrollTo').mockImplementation(()=>{});});
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());document.body.replaceChildren();});
 describe('registration list standards',()=>{
+ it('注册列表和批次对过期诊断使用统一提示',async()=>{
+  const job:RegistrationJob={id:7,status:'failed',diagnostic_state:'stale',diagnostic:null,error_message:'来源已经变化',error_info:{code:'internal.storage'}};
+  const {wrapper,api}=setup({items:[job],total:1});await flushPromises();
+  expect(wrapper.get('[data-registration-result] summary').text()).toContain('诊断已过期');
+  expect(wrapper.get('[data-registration-result] summary').text()).not.toContain('存储');
+  launchBatch(api,'diagnostic-batch',[job]);
+  (wrapper.vm as any).setView('launch');await (wrapper.vm as any).load();await flushPromises();
+  expect(wrapper.get('.registration-batch-result').text()).toContain('诊断已过期');
+ });
  it('filters from column headings and removes one count-row chip without clearing other filters',async()=>{
   const {wrapper,api}=setup();await flushPromises();
   await wrapper.get('thead button[aria-label="筛选邮箱"]').trigger('click');await flushPromises();

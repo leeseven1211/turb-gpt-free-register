@@ -104,6 +104,13 @@ class RegistrationReconcileManyTests(PostgresTestCase):
             self.assertEqual(rows[2]["error_message"], "postprocessing still pending")
             self.assertEqual(rows[0]["next_actions"], [])
             self.assertEqual(rows[1]["next_actions"][0]["action"], "retry")
+            cur.execute(f"""SELECT id,diagnostic,diagnostic_revision FROM {store._table('operation_runs')}
+                        WHERE id=ANY(%s) ORDER BY id""", ([pair["parent"]["run"]["id"] for pair in pairs],))
+            choices = cur.fetchall()
+            self.assertEqual([row["diagnostic_revision"] for row in choices], [1, 1, 1])
+            self.assertIsNone(choices[0]["diagnostic"]["primary"])
+            self.assertEqual("registration_completion_incomplete", choices[1]["diagnostic"]["primary"]["reason_code"])
+            self.assertEqual(str(choices[2]["id"]), choices[2]["diagnostic"]["scope"]["run_id"])
 
     def test_original_job_and_task_type_gates_do_not_reopen_ineligible_parents(self):
         pairs, _ = self.fixture(7, batch=False)

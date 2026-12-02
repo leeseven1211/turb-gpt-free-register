@@ -126,6 +126,11 @@ class ExtractLinkReportingTests(unittest.TestCase):
                 self.assertEqual(["running", "success"], self._states(scenario.events, "refresh_token"))
                 self.assertEqual("success", self._states(scenario.events, "preflight")[-1])
                 self.assertEqual(2, scenario.inline.call_count)
+                preflight = next(step for step in self._snapshot(scenario, result)["main_steps"]
+                                 if step["id"] == "preflight")
+                closure = next(event for event in scenario.events
+                               if event.get("stage") == "preflight" and event.get("state") == "success")
+                self.assertEqual(closure["created_at"], preflight["completed_at"])
 
     def test_disabled_preflight_skips_both_steps_and_uses_latest_database_token(self):
         for native in (True, False):
@@ -239,6 +244,9 @@ class ExtractLinkReportingTests(unittest.TestCase):
                         self.assertIn("refresh_token", [event["stage"] for event in cancelled])
                     self.assertEqual("cancelled", scenario.finish.call_args.kwargs["status"])
                     scenario.create.assert_not_called()
+                    preflight = next(step for step in self._snapshot(scenario, result)["main_steps"]
+                                     if step["id"] == "preflight")
+                    self.assertNotEqual("success", preflight["display_status"])
 
     def test_unknown_preflight_or_refresh_keeps_reconciliation_fence(self):
         for native in (True, False):
@@ -259,6 +267,9 @@ class ExtractLinkReportingTests(unittest.TestCase):
                         self.assertIn("refresh_token", [event["stage"] for event in unresolved])
                     self.assertEqual("request_unknown", scenario.finish.call_args.kwargs["status"])
                     scenario.create.assert_not_called()
+                    preflight = next(step for step in self._snapshot(scenario, result)["main_steps"]
+                                     if step["id"] == "preflight")
+                    self.assertNotEqual("success", preflight["display_status"])
 
     def test_failure_after_successful_preflight_does_not_close_it_again(self):
         for native in (True, False):
@@ -317,6 +328,24 @@ class ExtractLinkReportingTests(unittest.TestCase):
                 scenario.create.assert_not_called()
                 snapshot = self._snapshot(scenario, result)
                 self.assertEqual("extract_link", snapshot["failure"]["step_id"])
+
+
+    def test_legacy_sse_terminal_failure_exposes_structured_issue_without_changing_summary(self):
+        from core.operations.diagnostics import normalize_diagnostic
+
+        for native in (True, False):
+            with self.subTest(native=native), self._scenario(native=native, inline_results=[], preflight_enabled=False) as scenario:
+                scenario.stream.return_value = iter([("error", {"error": {"code": "token_invalid", "message": "合成令牌无效"}})])
+                result = self._run(scenario)
+                payload = scenario.finish.call_args.kwargs
+                diagnostic = normalize_diagnostic(context={"task_type": "extract_link", "run_id": 902, "status": payload["status"]},
+                                                  observation=payload.get("diagnostic"), evidence=[], legacy=payload)
+                self.assertEqual("failed", result["status"])
+                self.assertEqual("token_expired_or_rejected", diagnostic["primary"]["reason_code"])
+                self.assertEqual("token_invalid", diagnostic["primary"]["evidence"]["upstream_code"])
+                self.assertNotIn("diagnostic", payload["result_summary"])
+                scenario.create.assert_called_once()
+                scenario.stream.assert_called_once()
 
 
 if __name__ == "__main__":

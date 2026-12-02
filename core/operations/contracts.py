@@ -21,6 +21,11 @@ class OperationQuery:
     batch: str = ""
     run_count: str = ""
     stage: str = ""
+    failure_step: str = ""
+    reason_category: str = ""
+    reason_code: str = ""
+    diagnostic_state: str = ""
+    include_diagnostic_facets: bool = False
     created_from: str = ""
     created_to: str = ""
     result: str = ""

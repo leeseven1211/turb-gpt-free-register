@@ -244,6 +244,26 @@ class ManagedAdapterTests(BulkAdapterStoreTests):
         return bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=selection["id"], selection_revision=1,
             operation_key=key, parameters={}, config_revision="12", max_concurrency=64)
 
+    def test_projected_management_target_keeps_selected_run_canonical_diagnostic(self):
+        from core.operations.diagnostics.adapters.aggregates import problem
+        from core.storage.operations import bulk
+
+        batch = self.batch()
+        self.assertEqual(bulk.process_batch(batch["id"], adapters.submit_chunk)["submitted"], 1)
+        with store._connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT id,task_id FROM {store._table('operation_runs')}")
+            run = dict(cur.fetchone())
+        store.finish_run(run["id"], status="failed", diagnostic={
+            "primary": problem("network_dns_failed", component="openai")})
+        bulk.project_pending()
+        with store._connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT result FROM {store._table('operation_batch_target_rounds')} WHERE batch_id=%s",
+                        (batch["id"],))
+            target = cur.fetchone()["result"]
+        self.assertEqual("ready", target.get("diagnostic_state"))
+        self.assertEqual("network_dns_failed", target["diagnostic"]["primary"]["reason_code"])
+        self.assertEqual(str(run["id"]), target["diagnostic"]["scope"]["run_id"])
+
     def test_actual_process_claim_finish_and_retry_keeps_task_identity(self):
         from core.storage.operations import bulk
         batch = self.batch()

@@ -157,6 +157,11 @@ class Sub2ApiManualUploadTests(PostgresTestCase):
         run = operation.get_run(queued["run_id"])
         self.assertEqual("attention_required", run["status"])
         self.assertEqual("sub2api_manual_local_writeback_failed", run["result_summary"]["error_code"])
+        diagnostic = run["diagnostic"]
+        self.assertEqual("sub2api_manual_local_writeback_failed", diagnostic["primary"]["reason_code"])
+        actions = {item["operation"]: item for item in diagnostic["actions"]}
+        self.assertEqual("confirmed_success", actions["sub2api_manual_upload"]["business_result"])
+        self.assertEqual("save_failed", actions["sub2api_metadata_writeback"]["local_result"])
 
     def test_timeout_remains_unknown_and_explicit_retry_is_not_blocked(self):
         result = manual_upload.queue_filename(self.filename)

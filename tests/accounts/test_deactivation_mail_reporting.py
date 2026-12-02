@@ -96,7 +96,12 @@ class DeactivationMailReportingTests(unittest.TestCase):
                         scenario.execution.index(("preflight", "success")),
                         scenario.execution.index(("mailbox_call", None)),
                     )
-                    self.assertEqual("success", scenario.finish.call_args.kwargs["status"])
+                    finished = scenario.finish.call_args.kwargs
+                    self.assertEqual("success", finished["status"])
+                    self.assertFalse(finished["result_summary"]["detected"])
+                    self.assertIsNone(finished["diagnostic"].get("primary"))
+                    self.assertFalse(finished["diagnostic"].get("issues"))
+                    self.assertEqual("mailbox_scan", finished["diagnostic"]["last_success"]["stage"])
 
     def test_invalid_single_mailbox_only_fails_preflight(self):
         for native in (True, False):

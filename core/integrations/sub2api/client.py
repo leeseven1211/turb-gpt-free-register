@@ -256,6 +256,7 @@ def _request_json(config: _ClientConfig, method: str, path: str, *, stage: str, 
     )
     if account_lookup:
         kwargs["allow_redirects"] = False
+    status = None
     try:
         response = getattr(requests, method)(f"{config.base}{path}", headers=config.headers, timeout=config.timeout, **kwargs)
         status = int(response.status_code)
@@ -269,6 +270,9 @@ def _request_json(config: _ClientConfig, method: str, path: str, *, stage: str, 
         return body.get("data", body)
     except Exception as exc:
         error = exc if isinstance(exc, Sub2ApiSyncError) else _safe_sync_failure(stage, exc)
+        error.diagnostic_http_status = status
+        if error is not exc:
+            error.diagnostic_exception_type = type(exc).__name__
         error.uploaded = uploaded
         error.sub2api_account_id = account_id
         error.backend_identity = config.backend_identity
@@ -714,6 +718,7 @@ def upload_codex_oauth_credential(
         payload["credential_extras"] = {
             "model_mapping": {model: model for model in upload_options["model_whitelist"]},
         }
+    status = None
     try:
         resp = requests.post(url, headers=headers, json=payload, timeout=timeout)
         status = int(getattr(resp, "status_code", 0) or 0)
@@ -728,7 +733,11 @@ def upload_codex_oauth_credential(
         if int(data.get("failed") or 0):
             raise Sub2ApiSyncError("upload", "sub2api_upload_rejected", "Sub2API 未完成 Codex 凭证导入，请检查远端导入状态")
     except Exception as exc:
-        raise exc if isinstance(exc, Sub2ApiSyncError) else _safe_sync_failure("upload", exc) from None
+        error = exc if isinstance(exc, Sub2ApiSyncError) else _safe_sync_failure("upload", exc)
+        error.diagnostic_http_status = status
+        if error is not exc:
+            error.diagnostic_exception_type = type(exc).__name__
+        raise error from None
 
     return {
         "ok": True,

@@ -713,6 +713,7 @@ def _compatibility_source_bigint_sql(run_alias: str, source_system: str) -> str:
 def _compatibility_run_joins_sql(
     *, run_alias: str = "rr", completion_overlay_alias: str | None = None,
     use_source_bigint_col: bool = False,
+    registration_table: str | None = None, account_table: str | None = None,
 ) -> str:
     if use_source_bigint_col:
         registration_id_sql = f"CASE WHEN {run_alias}.source_system='registration_jobs' THEN {run_alias}.run_source_bigint END"
@@ -725,9 +726,9 @@ def _compatibility_run_joins_sql(
         if completion_overlay_alias else ""
     )
     return (
-        f"LEFT JOIN {postgres_store.qualified(record_store.JOBS.name)} registration_job "
+        f"LEFT JOIN {registration_table or postgres_store.qualified(record_store.JOBS.name)} registration_job "
         f"ON registration_job.id={registration_id_sql} "
-        f"LEFT JOIN {_table('account_action_tasks')} account_task "
+        f"LEFT JOIN {account_table or _table('account_action_tasks')} account_task "
         f"ON account_task.id={account_task_id_sql}{overlay_join}"
     )
 

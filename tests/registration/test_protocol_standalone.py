@@ -264,6 +264,7 @@ class ProtocolStandaloneTests(PostgresTestCase):
                 "registration_success": False,
                 "request_unknown": True,
                 "error_code": "request_unknown",
+                "cause_code": "otp_network_name_not_resolved",
                 "error": "Roxy 提交结果待核验",
             }
 
@@ -287,10 +288,41 @@ class ProtocolStandaloneTests(PostgresTestCase):
         self.assertEqual(len(runs), 1)
         self.assertEqual(runs[0]["status"], "request_unknown")
         self.assertEqual(runs[0]["error_code"], "request_unknown")
+        self.assertIsNone(runs[0]["job_id"])
+        diagnostic = runs[0]["data"]["standalone_diagnostic"]
+        self.assertEqual("otp_network_name_not_resolved", diagnostic["primary"]["reason_code"])
+        self.assertEqual(str(seen["attempt_id"]), diagnostic["scope"]["attempt_id"])
+        self.assertEqual(seen["execution_id"], diagnostic["scope"]["execution_id"])
+        self.assertIsNone(diagnostic["scope"]["run_id"])
+        self.assertEqual("roxy", runs[0]["result_summary"]["registration_diagnostic_source"]["driver"])
+        self.assertEqual("Roxy 提交结果待核验", result["error"])
         self.assertEqual(
             registration.get_attempt(attempt["id"])["remote_identity_state"],
             "request_unknown",
         )
+
+    def test_rust_cli_persists_named_source_without_operation_run(self):
+        from core.registration.standalone import run_registration_in_context
+
+        result = {"success": False, "cause_code": "sentinel_rs_email_source_unsupported",
+                  "error_code": "registration_failed", "error": "内核不支持合成邮箱来源"}
+        seen = []
+
+        def driver(**kwargs):
+            seen.append(service.registration_fact_context())
+            return result
+
+        selected = run_registration_in_context(
+            driver, {"email": self.email}, driver_name="sentinel_rs", entrypoint="rust_cli",
+        )
+        self.assertIs(result, selected)
+        self.assertEqual(1, len(seen))
+        facts = seen[0]
+        run = registration.get_run(facts["run_id"])
+        self.assertIsNone(run["job_id"])
+        self.assertEqual(run["result_summary"]["registration_diagnostic_source"]["driver"], "sentinel_rs")
+        self.assertEqual(run["data"]["standalone_diagnostic"]["primary"]["reason_code"],
+                         "sentinel_rs_email_source_unsupported")
 
     def test_roxy_preauth_retry_preserves_existing_resume_action(self):
         """proto2 的预认证重试分支不能改变 Roxy 的原判断。"""

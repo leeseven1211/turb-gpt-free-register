@@ -23,6 +23,7 @@ def sync_confirmed_credential(
     email: str,
     checkpoint: Callable[[], None],
     assert_lease: Callable[[], None],
+    diagnostic_details: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """只读取本次 OAuth 返回的真实凭证，单独保存同步阶段与错误原因。"""
     filename = Path(str(result.get("file_path") or "")).name
@@ -76,6 +77,8 @@ def sync_confirmed_credential(
     except automatic_sync.AutomaticSyncRedirected as exc:
         return exc.result()
     except (OperationCancelled, OperationLeaseLost) as exc:
+        if diagnostic_details is not None:
+            diagnostic_details["exception"] = exc
         uploaded = bool(getattr(exc, "sub2api_uploaded", uploaded))
         account_id = getattr(exc, "sub2api_account_id", account_id)
         lease_lost = isinstance(exc, OperationLeaseLost)
@@ -90,6 +93,8 @@ def sync_confirmed_credential(
         if lease_lost:
             return summary
     except Sub2ApiSyncError as exc:
+        if diagnostic_details is not None:
+            diagnostic_details["exception"] = exc
         uploaded = bool(exc.uploaded)
         account_id = exc.sub2api_account_id
         backend_identity = backend_identity or getattr(exc, "backend_identity", "")
@@ -99,6 +104,8 @@ def sync_confirmed_credential(
             "sub2api_account_id": account_id,
         }
     except Exception as exc:
+        if diagnostic_details is not None:
+            diagnostic_details["exception"] = exc
         code = {
             "read_credential": "sub2api_credential_read_failed",
             "persist_metadata": "sub2api_sync_metadata_write_failed",

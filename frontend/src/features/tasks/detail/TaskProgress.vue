@@ -118,7 +118,7 @@ onBeforeUnmount(() => inspector.value?.close());
         </div>
       </details>
     </template>
-    <TaskFailure :failure="progress.failure" :execution="execution" :status="progress.outcome.status" :suppress-inferred-failure="hasTeamChildList && hasAvailableTeamChild" />
+    <TaskFailure :failure="progress.failure" :execution="{...execution, diagnostic: progress.diagnostic, diagnostic_state: progress.diagnostic_state, diagnostic_revision: progress.diagnostic_revision}" :status="progress.outcome.status" :suppress-inferred-failure="hasTeamChildList && hasAvailableTeamChild" @child="(taskId, runId) => emit('child', taskId, runId)" />
     <div v-if="!hasTeamChildList && children.length" class="tc-child-tasks"><strong>独立子任务</strong><button v-for="child in children" :key="child.task_id" type="button" @click="emit('child', child.task_id, child.run_id)">{{ label('task_type', text(child.task_type)) }} #{{ child.task_id }} · {{ progressLabel(child.status) }}</button></div>
     <dialog ref="inspector" class="tc-step-dialog" aria-labelledby="tc-step-title" @cancel.prevent="closeInspector" @close="inspectedId = null" @wheel.stop="scrollInspector" @click="event => { if (event.target === inspector) closeInspector(); }">
       <header><h3 id="tc-step-title">{{ inspected ? stepLabel(inspected) : '步骤详情' }}</h3><button type="button" autofocus @click="closeInspector">关闭</button></header>

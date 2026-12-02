@@ -12,6 +12,7 @@ from pathlib import Path
 
 from config.operation_drivers import REFRESH_AT_INTERNAL_DRIVERS, REFRESH_AT_VERSION_ALIASES
 from config.schema import get_config_snapshot
+from core.operations.diagnostics.adapters import accounts_health
 from core.operations.runtime import OperationCancelled
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway as account_task_store
@@ -219,6 +220,7 @@ class _ReporterAdapter:
             message=message,
             error=kwargs.get("error"),
             result_summary=summary,
+            diagnostic=kwargs.get("diagnostic"),
         )
 
 
@@ -570,6 +572,10 @@ def _record_refresh_receipt(context, boundary: dict | None, outcome: str, detail
     )
     boundary["receipt_outcome"] = str(outcome)
     boundary["pending_confirmation"] = str(outcome) == "response_received"
+    boundary["diagnostic_receipt_detail"] = {
+        key: detail[key] for key in ("response_observed", "remote_result_confirmed", "local_business_writeback_confirmed")
+        if isinstance(detail, dict) and type(detail.get(key)) is bool
+    }
 
 
 def _confirm_refresh_receipt(
@@ -1042,6 +1048,7 @@ def _run_live_check(
     result_writer=None,
     completion_auth: bool = False,
     parent_step_id: str | None = None,
+    diagnostic_result: dict | None = None,
 ) -> dict:
     def save_result(account_id, result):
         return result_writer(result) if callable(result_writer) else db.update_account_liveness(account_id, result)
@@ -1076,6 +1083,20 @@ def _run_live_check(
         parent_step_id=parent_step_id,
     )
     refresh_boundary: dict | None = None
+    last_unsubmitted_boundary = None
+
+    def observe(value, status, *, stage=None, exception=None, writeback_ok=False, probe=None):
+        auth = value.get("auth_diagnostics")
+        observation = accounts_health.liveness_observation(
+            value, status=status, refresh=force_refresh, stage=stage, exception=exception,
+            diagnostics=_safe_refresh_auth_diagnostics(auth),
+            upstream_cause=auth.get("cause_code") if isinstance(auth, dict) else None,
+            boundary=refresh_boundary or last_unsubmitted_boundary, writeback_ok=writeback_ok, probe=probe,
+        )
+        if diagnostic_result is not None:
+            diagnostic_result.update(observation)
+        return observation
+
     preflight_open = True
     network_open = False
     network_started = False
@@ -1099,6 +1120,7 @@ def _run_live_check(
             reporter.finish(
                 status="cancelled",
                 message="账号已删除或查活状态已被重置",
+                diagnostic=observe({}, "cancelled", stage="preflight"),
             )
             return {"ok": False, "status": "failed", "error": "账号已删除或查活状态已被重置"}
         reporter.start(message="开始刷新账号 AT" if force_refresh else "开始验证账号 accessToken")
@@ -1321,7 +1343,7 @@ def _run_live_check(
 
         def invoke_refresh_once(call, *, driver_name: str):
             """在网络预检完成后建立远端请求边界，并执行一次刷新。"""
-            nonlocal refresh_boundary
+            nonlocal refresh_boundary, last_unsubmitted_boundary
             from core.network.at_transport_recovery import AtRecoveryTimeout, network_failure
 
             if operation_context is None:
@@ -1422,6 +1444,7 @@ def _run_live_check(
                     },
                 )
                 # 旧认证没有提交，浏览器兜底应建立自己的全新 intent。
+                last_unsubmitted_boundary = refresh_boundary
                 refresh_boundary = None
                 return remote_result
             if _refresh_result_is_unknown(remote_result) and not _refresh_result_before_remote_boundary(remote_result):
@@ -1607,6 +1630,7 @@ def _run_live_check(
                 )
                 route = {}
 
+        probe_diagnostic = None
         if saved_access_token and not force_refresh:
             probe_attempts = 4 if proxy is None else 1
             _append_log(email, "[查活] 优先验证现有 accessToken；有效则无需重复发送邮箱验证码")
@@ -1638,6 +1662,7 @@ def _run_live_check(
                 except (TypeError, ValueError):
                     last_probe_http_status = None
                 last_probe_error_category = probe.get("error_category")
+                probe_diagnostic = probe
                 if probe.get("ok"):
                     result = {
                         "ok": True,
@@ -1740,6 +1765,7 @@ def _run_live_check(
                 "error": "账号没有 accessToken，请点击“刷新AT”后再查活",
                 "validation_method": "access_token",
             }
+            probe_diagnostic = {"error": "access_token_missing"}
             reporter.stage("access_token", "failed", result["error"], level="ERROR", detail={"validation_method": "access_token"})
 
         if result is None:
@@ -2111,6 +2137,8 @@ def _run_live_check(
             },
             route={**route, **{key: result.get(key) for key in ("network_route", "proxy_provider", "proxy_region", "proxy_used")}},
             validation_method=result.get("validation_method"),
+            diagnostic=observe(result, final_status, stage="authenticate" if force_refresh else "access_token",
+                               writeback_ok=writeback_ok, probe=probe_diagnostic),
         )
         return result
     except account_task_store.OperationLeaseLost:
@@ -2168,6 +2196,8 @@ def _run_live_check(
                 "manual_reconcile": remote_unknown,
                 "next_action": result.get("next_action"),
             },
+            diagnostic=observe(result, "failed" if remote_unknown else "cancelled",
+                               stage="preflight" if preflight_open else "network" if network_open else None),
         )
         return result
     except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
@@ -2257,6 +2287,9 @@ def _run_live_check(
                 "manual_reconcile": unknown,
                 "next_action": result.get("next_action"),
             },
+            diagnostic=observe(result, "failed", exception=exc,
+                               stage="preflight" if preflight_open else "network" if network_open
+                               else "authenticate" if force_refresh else "access_token"),
         )
         return result
     finally:
@@ -2322,7 +2355,11 @@ def _cancel_unclaimed_native_run(run_id: int | None, reason: str) -> None:
 def _handle_live_operation(context):
     if context.account_id is None:
         _reporter(context.task_id, context).stage("preflight", "failed", "查活缺少账号", level="ERROR")
-        context.finish(status="failed", message="查活缺少账号", error="查活缺少账号")
+        context.finish(status="failed", message="查活缺少账号", error="查活缺少账号",
+                       diagnostic={"primary": accounts_health.issue(
+                           "maintenance_account_missing", stage="preflight",
+                           operation="live_check_preflight", component="account",
+                       )})
         return None
     data = context.run.get("data") if isinstance(context.run.get("data"), dict) else {}
     unavailable = deployment_unavailable(
@@ -2331,7 +2368,12 @@ def _handle_live_operation(context):
         config_snapshot=context.config_snapshot,
     )
     if unavailable:
-        return account_task_store.OperationResult.failed(unavailable["error"], unavailable)
+        return account_task_store.OperationResult.failed(
+            unavailable["error"], unavailable,
+            diagnostic=accounts_health.liveness_observation(
+                unavailable, status="failed", refresh=bool(data.get("force_refresh")), stage="preflight",
+            ),
+        )
     account = db.get_account(int(context.account_id))
     email = str((account or {}).get("email") or context.email or "").strip()
     # Email-change post-checks use a distinct durable resource family so the
@@ -2629,6 +2671,7 @@ def run_account_live_check_inline(
         return {"accepted": False, "busy": True, "error": "该账号正在查活"}
 
     task_type = "token_refresh" if force_refresh else "live_check"
+    diagnostic = {}
     task_id = int(operation_context.task_id) if native_inline else None
     try:
         if not native_inline:
@@ -2652,6 +2695,7 @@ def run_account_live_check_inline(
             finish_operation=not native_inline,
             config_snapshot=config_snapshot,
             parent_step_id=parent_step_id,
+            diagnostic_result=diagnostic,
             **({"on_authenticated": on_authenticated} if callable(on_authenticated) else {}),
             **({"result_writer": result_writer} if callable(result_writer) else {}),
         )
@@ -2673,9 +2717,12 @@ def run_account_live_check_inline(
             raise
         except Exception:
             logger.exception("[查活] 内联异常状态写回失败: account_id=%s", account_id)
+        diagnostic = accounts_health.liveness_observation(
+            result, status="failed", refresh=force_refresh, exception=exc,
+        )
         if not native_inline and task_id:
             account_task_store.finish_task(
-                task_id, status="failed", message="查活内联执行异常", error=result["error"],
+                task_id, status="failed", message="查活内联执行异常", error=result["error"], diagnostic=diagnostic,
             )
     finally:
         if not native_inline:
@@ -2687,6 +2734,7 @@ def run_account_live_check_inline(
         "task_id": task_id,
         "task_type": task_type,
         "result": result,
+        **({"diagnostic": diagnostic} if diagnostic else {}),
     }
 
 

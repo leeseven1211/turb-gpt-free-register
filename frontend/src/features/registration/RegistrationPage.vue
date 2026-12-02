@@ -9,6 +9,8 @@ import RegistrationFilters from './RegistrationFilters.vue';
 import RegistrationBatchPanel from './RegistrationBatchPanel.vue';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {shortErrorLabel} from '../../shared/errorLabels';
+import {diagnosticSummary} from '../tasks/diagnostic';
+import DiagnosticPanel from '../tasks/detail/DiagnosticPanel.vue';
 import {dateTimeLines, formatDateTime} from '../../shared/time';
 import ListFilterSummary from '../../components/ListFilterSummary.vue';
 import ListPagination from '../../components/ListPagination.vue';
@@ -34,7 +36,8 @@ const filterValues=computed(()=>({id:id.value,email:email.value,email_source:sou
 const filterLabels:Record<FilterKey,string>={id:'ID',email:'邮箱',email_source:'邮箱来源',status:'状态',proxy:'代理',error:'错误',date_from:'开始日期',date_to:'截止日期'};
 const filterChips=computed(()=>Object.entries(filterValues.value).filter(([,value])=>value).map(([key,value])=>({key,label:`${filterLabels[key as FilterKey]}：${key==='status'?statusLabel(value):key==='email_source'?sourceLabel(value):value}`,removeLabel:`清除${filterLabels[key as FilterKey]}筛选`})));
 function changeFilter(key:FilterKey,value:string){const fields={id,email,email_source:sourceFilter,status,proxy,error:errorFilter,date_from:dateFrom,date_to:dateTo};fields[key].value=value;openFilter.value=null;queryLoad();}
-const errorSummary=(job:any)=>job.error_info?shortErrorLabel(job.error_info):job.error_message?'执行异常':'—';
+const normalizedSummary=(job:any)=>diagnosticSummary({...job,task_type:job.job_type||'registration'});
+const errorSummary=(job:any)=>normalizedSummary(job)?.label||(job.error_info?shortErrorLabel(job.error_info):job.error_message?'执行异常':'—');
 const activeCount=computed(()=>state.statusCounts.active??['pending','running','stopping'].reduce((total,key)=>total+Number((Object.keys(state.statusCounts).length?state.statusCounts:state.batch?.status_counts||{})[key]||0),0));
 const manualMode=computed(()=>Boolean(state.meta?.manual_mode));
 const confirmingStart = ref(false);
@@ -148,7 +151,7 @@ onMounted(()=>{void owner.ensureMeta();});
         :active="owner.active.value" :loading="state.loading" :error="state.error" :actions="owner.batchActions.value"
         :mutating="Object.keys(state.pendingActions).length > 0" :status-label="statusLabel" :source-label="sourceLabel"
         :driver-label="driverLabel" :read-progress="owner.readBatchProgress" @select="chooseBatch" @refresh="owner.load()" @batch-action="action($event)"
-        @retry="action('retry',$event)" @log="owner.openLog"/>
+        @retry="action('retry',$event)" @log="owner.openLog" @child="(taskId,runId)=>deps.openTask?.(taskId,runId)"/>
     </section>
     <section v-show="tasks" class="ui-list registration-tasks">
       <div class="ui-list-toolbar registration-count-row" data-registration-count-row>
@@ -170,7 +173,7 @@ onMounted(()=>{void owner.ensureMeta();});
         <tr v-for="job in rows" :key="String(job.id)" :class="{'is-selected':selected.has(String(job.id))}"><td class="ui-col-check"><input type="checkbox" :aria-label="`选择任务 ${job.id}`" :checked="selected.has(String(job.id))" :disabled="['running','stopping'].includes(String(job.status))" @change="toggle(job.id,$event)"></td>
          <td><ListCell :text="`#${job.id}`" :secondary="job.parent_job_id?`↳ #${job.parent_job_id}`:undefined"/></td><td class="registration-col-email"><ListCell :text="String(job.email||'—')" :title="job.email?String(job.email):undefined"/></td><td><ListCell :text="sourceLabel(job.email_source)"/></td><td><ListCell :text="driverLabel(job.registration_driver)"/></td>
          <td><ListCell :text="displayProxy(job)" :secondary="String(job.proxy_status||'')"/></td><td><span class="ui-badge registration-status-badge" :class="`ui-badge--${statusTone(job)}`" :title="statusLabel(job.debug_state==='paused'?'debug_paused':job.display_status||job.status)">{{statusLabel(job.debug_state==='paused'?'debug_paused':job.display_status||job.status)}}</span></td><td><ListCell class="ui-time" :text="dateTimeLines(job.started_at).text" :secondary="dateTimeLines(job.started_at).secondary" :title="formatDateTime(job.started_at)"/></td><td><ListCell class="ui-time" :text="dateTimeLines(job.completed_at).text" :secondary="dateTimeLines(job.completed_at).secondary" :title="formatDateTime(job.completed_at)"/></td>
-         <td><ListResult v-if="job.error_message||job.error_info" data-registration-result :label="errorSummary(job)" :title="String(job.error_message||errorSummary(job))" tone="danger"><template #details><p>{{job.error_message||errorSummary(job)}}</p><p v-if="job.error_info">{{job.error_info}}</p></template></ListResult><ListCell v-else text="—"/></td>
+         <td><ListResult v-if="job.error_message||job.error_info||normalizedSummary(job)" data-registration-result :label="errorSummary(job)" :secondary="normalizedSummary(job)?.secondary" :title="String(job.error_message||errorSummary(job))" :tone="normalizedSummary(job)?.tone || 'danger'"><template #details><p>{{job.error_message||errorSummary(job)}}</p><p v-if="job.error_info && !normalizedSummary(job)">{{job.error_info}}</p></template></ListResult><ListCell v-else text="—"/></td>
          <td class="registration-row-actions"><div class="ui-row-actions registration-row-actions-inner"><button type="button" class="ui-link" @click="owner.openLog(job.id)">日志</button><template v-if="job.manual_otp_required&&job.status==='running'"><input v-model="otpValues[String(job.id)]" class="registration-otp-input" placeholder="邮箱验证码"><button type="button" class="ui-button registration-otp-btn" @click="submitOtp(job)">提交验证码</button></template><button v-if="['pending','running','stopping'].includes(String(job.status))" type="button" class="ui-link ui-link--danger" @click="action('stop',job)">停止</button><button v-if="job.retryable" type="button" class="ui-link" @click="action('retry',job)">重试</button><button type="button" class="ui-link ui-link--danger" :disabled="['running','stopping'].includes(String(job.status))" @click="action('delete',job)">删除</button></div></td>
         </tr></tbody></table></div>
       <ListPagination label="注册任务分页" :page="page" :size="size" :total="state.total" :busy="state.loading" @update:page="page=$event;owner.load(applyFilterParams())" @update:size="size=$event;page=1;owner.load(applyFilterParams())"/>
@@ -189,6 +192,7 @@ onMounted(()=>{void owner.ensureMeta();});
      <div class="registration-dialog-body">
        <p v-if="state.detail.loading" class="registration-dialog-status">加载中…</p>
        <p v-if="state.detail.error" class="registration-dialog-error" role="alert">{{state.detail.error}}</p>
+       <DiagnosticPanel v-if="['ready','stale'].includes(state.detail.job?.diagnostic_state)" :diagnostic="state.detail.job.diagnostic" :state="state.detail.job.diagnostic_state" :revision="state.detail.job.diagnostic_revision" :raw="state.detail.job.error_message" @child="(taskId,runId)=>deps.openTask?.(taskId,runId)" />
        <pre class="registration-dialog-log">{{state.detail.log||'（暂无日志）'}}</pre>
        <div v-if="state.detail.debug?.enabled" class="registration-dialog-section">
          <strong>网络调试</strong>

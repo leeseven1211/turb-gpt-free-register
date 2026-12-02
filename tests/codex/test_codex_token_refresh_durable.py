@@ -623,6 +623,14 @@ class CodexTokenRefreshDurablePostgresTests(PostgresTestCase):
         self.assertTrue(summary["credential_persisted"])
         self.assertTrue(summary["credential_rotated"], summary)
         self.assertTrue(summary["execution_id"])
+        run = operation.get_run(int(created["run"]["id"]))
+        self.assertNotIn("diagnostic", run["result_summary"])
+        self.assertIsNone(run["diagnostic"]["primary"])
+        actions = {item["operation"]: item for item in run["diagnostic"]["actions"]}
+        request_id = started.call_args.kwargs["request_id"]
+        self.assertEqual(request_id, actions["codex_token_refresh"]["request_id"])
+        self.assertEqual("confirmed_success", actions["codex_credential_save"]["business_result"])
+        self.assertEqual("confirmed_success", actions["codex_credential_readback"]["business_result"])
 
     def test_cancel_during_http_settles_rotated_credential_once(self):
         account_id, email, filename = self._seed_credential("cancel-during-http")
@@ -918,6 +926,7 @@ class CodexTokenRefreshDurablePostgresTests(PostgresTestCase):
         run = operation.get_run(int(created["run"]["id"]))
         self.assertEqual("attention_required", run["status"])
         self.assertTrue(run["result_summary"]["needs_reconciliation"])
+        self.assertEqual("codex_refresh_credential_write_failed", run["diagnostic"]["primary"]["reason_code"])
         row = record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", filename)
         self.assertIn(service.REQUEST_UNKNOWN, row["oauth_refresh_error"])
         self.assertFalse(service.enqueue_refresh(filename)["accepted"])

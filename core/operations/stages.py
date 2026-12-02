@@ -121,6 +121,8 @@ STAGES: dict[str, dict[str, str]] = {
     "extraction": {"label": "平台提链", "group": "account"},
     "remote_sync": {"label": "原单状态查询", "group": "account"},
     "payment": {"label": "支付处理", "group": "account"},
+    "plus": {"label": "核验 Plus 到账", "group": "account"},
+    "aftercare": {"label": "支付后账号查活", "group": "account"},
     "account_setup_dispatch": {"label": "提交账号配置任务", "group": "account"},
     "account_setup": {"label": "执行账号配置", "group": "account"},
     "account_status": {"label": "确认账号状态", "group": "account"},
@@ -358,6 +360,7 @@ TASK_TEMPLATES: _FLOW = {
         _s("preflight"), _s("access_token", depends_on=("preflight",)),
         _s("refresh_token", "refresh_token", "nested_live_check", depends_on=("preflight",)),
         _s("extract_link", "extract_link", "extraction", depends_on=("preflight",)),
+        _s("remote_sync"), _s("payment"), _s("plus"), _s("aftercare"),
     ),
     "email_change": _flow(
         _s("email"), _s("network", depends_on=("email",)),
@@ -409,6 +412,10 @@ _PRESENTATION_CONDITIONS.update({
     "extract_link": {
         "preflight": ("启用提炼前在线检查时进入", None, ()),
         "refresh_token": ("AT 失效且启用预检刷新时进入", None, ()),
+        "remote_sync": ("本次查询已知远端提链或支付订单时进入", None, ()),
+        "payment": ("本次模式包括支付时进入", None, ()),
+        "plus": ("本次核验套餐到账时进入", None, ()),
+        "aftercare": ("启用支付后查活时进入", None, ()),
     },
     "email_change": {"login_password": ("远端要求重新认证时进入", None, ())},
     "deactivation_mail": {"mailbox_scan": ("邮箱来源支持扫描且预检通过时进入", None, ())},
@@ -469,6 +476,18 @@ def flow_for(task_type: Any, run: dict[str, Any] | None = None) -> list[dict[str
     result_summary = summary_value if isinstance(summary_value, dict) else {}
     data_value = (run or {}).get("data")
     data = data_value if isinstance(data_value, dict) else {}
+    if task_key == "extract_link":
+        mode = result_summary.get("mode") or data.get("mode")
+        progress_value = (run or {}).get("progress_steps")
+        observed = set(progress_value) if isinstance(progress_value, dict) else set()
+        optional_available = {
+            "remote_sync": data.get("workbench_action") == "sync_status" or data.get("extract_poll_continuation") is True,
+            "payment": mode in {"manual_payment", "auto_payment"},
+            "plus": result_summary.get("plus_status") in {"pending", "confirmed", "not_confirmed", "failed"},
+            "aftercare": result_summary.get("aftercare_status") in {"pending", "succeeded", "token_invalid", "failed", "cancelled"},
+        }
+        flow = tuple(item for item in flow if item["id"] not in optional_available
+                     or optional_available[item["id"]] or item["id"] in observed)
     config_value = data.get("config_snapshot") or (run or {}).get("config_snapshot")
     config = config_value if isinstance(config_value, dict) else {}
     registration_driver = str(config.get("registration_driver") or "").lower()

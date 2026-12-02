@@ -277,6 +277,7 @@ def apply_task_dependency_result(
     child_status: str,
     child_result: dict | None = None,
     expected_parent_run_id: int | None = None,
+    dependency_id: int | None = None,
 ) -> dict | None:
     """Persist a dependency failure/unknown outcome on its parent task.
 
@@ -383,6 +384,10 @@ def apply_task_dependency_result(
                         int(parent_run["id"]),
                     ),
                 )
+                if dependency_id and parent.get("task_type") == "account_completion":
+                    from core.storage.operations.completion_diagnostics import write_dependency_diagnostic_cur
+
+                    write_dependency_diagnostic_cur(cur, dependency_id=dependency_id, parent=parent, parent_run=parent_run)
             event_uuid = uuid.uuid4().hex
             cur.execute(
                 f"""
@@ -600,13 +605,20 @@ def _reconcile_parent_task_cur(cur, parent_task_id: int, *, child_task_id: int |
                     duration_ms=CASE WHEN %s THEN GREATEST(0,
                         (EXTRACT(EPOCH FROM (now() - COALESCE(started_at, created_at))) * 1000)::BIGINT)
                         ELSE duration_ms END
-                WHERE id=%s
+                WHERE id=%s RETURNING *
                 """,
                 (
                     desired, current_stage, desired != "waiting", _common._json(summary),
                     desired != "waiting", parent_run_id,
                 ),
             )
+            updated_run = cur.fetchone()
+            if desired in _common._TERMINAL_STATUSES:
+                from core.operations.diagnostics.adapters.aggregates import parent_status_observation
+                from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
+
+                write_terminal_diagnostic_cur(cur, run=updated_run, observation=parent_status_observation(children),
+                                              legacy={}, include_legacy=False)
             if desired == "waiting":
                 # A coordinator must release any accidentally retained account
                 # lease before its child can acquire that account/family.
@@ -2445,6 +2457,12 @@ def request_run_cancel(
         if run.get("batch_id"):
             _projection._refresh_batches(cur, [int(run["batch_id"])])
         if target == "cancelled":
+            from core.operations.diagnostics.adapters.control import control_observation
+            from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
+
+            updated = write_terminal_diagnostic_cur(
+                cur, run=updated, observation=control_observation(), legacy={},
+            )
             bulk_execution.release_cancelled_refresh(conn, updated)
         return _common._row(updated) or {}
 
@@ -2457,6 +2475,8 @@ def terminate_run(run_id: int, *, reason: str = "用户手动终止任务") -> d
     与 worker 正常结束时保持同一套安全规则。
     """
     safe_reason = _common._text(reason, 500).strip() or "用户手动终止任务"
+    from core.operations.diagnostics.adapters.control import control_observation
+
     return finish_run(
         int(run_id),
         status="stopped",
@@ -2467,6 +2487,7 @@ def terminate_run(run_id: int, *, reason: str = "用户手动终止任务") -> d
             "cancel_reason": safe_reason,
         },
         force_terminate=True,
+        diagnostic=control_observation(),
     )
 
 

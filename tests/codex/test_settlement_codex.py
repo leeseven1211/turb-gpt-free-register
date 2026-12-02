@@ -136,6 +136,8 @@ class CodexSettlementTests(unittest.TestCase):
         self.resource_release = self.stack.enter_context(patch.object(oauth.operation_task_store, "release_resource", return_value=True))
         self.legacy_finish = self.stack.enter_context(patch.object(oauth.operation_task_store, "finish_run", return_value={"status": "success"}))
         self.account_writes = self.stack.enter_context(patch.object(oauth.db, "update_account_codex_operation_state", return_value=True))
+        self.stack.enter_context(patch.object(oauth.db, "get_account", return_value={"id": 4}))
+        self.stack.enter_context(patch("core.codex.workspace_target.resolve_workspace_target", return_value=None))
         self.stack.enter_context(patch.object(oauth.db, "get_account_by_email", return_value={"codex_credential_state": "valid"}))
         route = Mock(provider="synthetic", mode="direct", region="ZZ", proxy_url=None)
         route.public_dict.return_value = {}
@@ -146,6 +148,65 @@ class CodexSettlementTests(unittest.TestCase):
             "remote_response_received": True, "message": "synthetic confirmed",
         }))
         return execution, route
+
+    def test_oauth_upload_failure_does_not_reclassify_confirmed_authorization(self):
+        execution, _ = self.oauth_dependencies()
+        execution.claimed_run["data"]["config_snapshot"]["auto_upload_sub2api"] = True
+        sync_result = {"status": "failed", "error_code": "sub2api_operation_rejected",
+                       "error": "测试拒绝启用", "stage": "enable", "uploaded": True}
+        with (
+            patch("core.codex.sub2api_sync.sync_confirmed_credential", return_value=sync_result) as sync,
+            patch.object(oauth.task_gateway.OperationHandlerContext, "finish") as finish,
+        ):
+            result = oauth._execute_claimed_run(83, execution)
+        self.assertEqual("success", result["status"])
+        sync.assert_called_once()
+        terminal = finish.call_args.kwargs
+        self.assertEqual("success", terminal["status"])
+        self.assertNotIn("diagnostic", terminal["result_summary"])
+        diagnostic = terminal["diagnostic"]
+        self.assertIsNone(diagnostic["primary"])
+        self.assertEqual("sub2api_sync", diagnostic["issues"][0]["location"]["stage"])
+        actions = {item["operation"]: item for item in diagnostic["actions"]}
+        self.assertEqual("confirmed_success", actions["codex_credential_confirm"]["business_result"])
+        self.assertEqual("confirmed_success", actions["sub2api_upload"]["business_result"])
+
+    def test_oauth_keeps_driver_code_outside_legacy_summary_allowlist(self):
+        execution, _ = self.oauth_dependencies()
+        self.oauth_grant.return_value = {"status": "failed", "ok": False,
+                                         "error_code": "password_entry_navigation_failed"}
+        with patch.object(oauth.task_gateway.OperationHandlerContext, "finish") as finish:
+            result = oauth._execute_claimed_run(83, execution)
+        self.assertEqual("attention_required", result["status"])
+        terminal = finish.call_args.kwargs
+        self.assertNotIn("cause_code", terminal["result_summary"])
+        self.assertEqual("password_entry_navigation_failed", terminal["diagnostic"]["primary"]["reason_code"])
+
+    def test_oauth_retains_unknown_structured_code_independently_of_known_cause(self):
+        from core.operations.diagnostics import normalize_diagnostic
+
+        execution, _ = self.oauth_dependencies()
+        for known in (None, "password_entry_navigation_failed"):
+            with self.subTest(known=known):
+                self.oauth_grant.return_value = {"status": "failed", "ok": False,
+                                                 "cause_code": "vendor_new_failure", "error_code": known,
+                                                 "response_body": "synthetic-private-body"}
+                with patch.object(oauth.task_gateway.OperationHandlerContext, "finish") as finish:
+                    result = oauth._execute_claimed_run(83, execution)
+                self.assertEqual("attention_required", result["status"])
+                terminal = finish.call_args.kwargs
+                self.assertNotIn("cause_code", terminal["result_summary"])
+                normalized = normalize_diagnostic(
+                    context={"task_type": "codex_retry", "status": terminal["status"], "run_id": 83, "task_id": 82},
+                    observation=terminal["diagnostic"], evidence=(),
+                    legacy={"result_summary": terminal["result_summary"]},
+                )
+                self.assertNotIn("synthetic-private-body", str(normalized))
+                if known:
+                    self.assertEqual(known, normalized["primary"]["reason_code"])
+                problems = [normalized["primary"], *normalized["issues"]]
+                problem, = [item for item in problems if item["reason_code"] == "vendor_new_failure"]
+                self.assertEqual("missing", problem["resolution"])
 
     def test_old_oauth_finish_pending_never_rewrites_account_or_repeats_oauth(self):
         execution, _ = self.oauth_dependencies()

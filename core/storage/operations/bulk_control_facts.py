@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import uuid
 
+from core.operations.diagnostics.adapters.aggregates import problem
 from core.storage import records
-from core.storage.operations import common
+from core.storage.operations import common, diagnostic_bulk
 from core.storage.operations.bulk_common import ACTIVE_RUNS, OWNED, dumps, table
 
 
@@ -82,10 +83,16 @@ def cancel_owned_runs_many(conn, target_round_ids: list[int], *, reason: str) ->
                     jsonb_build_object('previous_status',previous_status,'status',status)
                 FROM changed
             )
-            SELECT id,account_id,status,started_at,data FROM changed""",
+            SELECT id,account_id,status,source_system,started_at,data FROM changed""",
             (dumps(selected), common._text(reason, 500), common._text(reason, 1400)),
         )
         changed = list(cur.fetchall())
+        cancelled = [run for run in changed if run["status"] == "cancelled"]
+        if cancelled:
+            observation = {"primary": problem("user.interrupted", component="operator")}
+            diagnostic_bulk.write_terminal_run_diagnostics_cur(
+                cur, observations={run["id"]: observation for run in cancelled},
+                source_systems=tuple({run["source_system"] for run in cancelled}), include_legacy=False)
         release = []
         for run in changed:
             data = run.get("data") or {}

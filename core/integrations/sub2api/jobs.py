@@ -7,6 +7,7 @@ import threading
 
 from core.integrations.sub2api import client
 from core.operations import task_gateway
+from core.operations.diagnostics.adapters import codex as diagnostics
 from core.operations.runtime import OperationCancelled
 from core.runtime import scheduler_state
 from core.runtime.periodic import PeriodicThread
@@ -306,7 +307,12 @@ def _handle(context):
             if callable(report):
                 report(stage="preflight", state="success", message="旧代际补传已由新凭证接续")
                 report(stage="sub2api_sync", state="skipped", message="旧代际补传无需执行")
-            return task_gateway.OperationResult.success({"superseded": True}, message="旧代际补传已由新凭证接续")
+            return task_gateway.OperationResult.success(
+                {"superseded": True}, message="旧代际补传已由新凭证接续",
+                diagnostic=diagnostics.sub2api_result({
+                    "status": "skipped", "reason_code": "sub2api_credential_generation_changed",
+                }, started=False),
+            )
         generation = row["generation"]
 
         def checkpoint():
@@ -334,6 +340,15 @@ def _handle(context):
                 raise _Superseded()
 
         sync_started = False
+        remote_result = None
+        writeback_started = False
+
+        def superseded():
+            return diagnostics.sub2api_result({
+                **(remote_result or {}), "status": "skipped",
+                "reason_code": "sub2api_credential_generation_changed",
+            }, started=False if not sync_started else None)
+
         try:
             checkpoint()
             auth = _checked_reference(row)["content"]
@@ -350,6 +365,7 @@ def _handle(context):
                 result = client.upload_and_enable_configured_codex_oauth_credential(
                     auth, checkpoint=checkpoint, expected_backend=row["backend"]
                 )
+            remote_result = result
             checkpoint()
             if not result.get("uploaded") or not result.get("enabled"):
                 raise client.Sub2ApiSyncError(
@@ -359,6 +375,7 @@ def _handle(context):
                     uploaded=bool(result.get("uploaded")),
                     sub2api_account_id=result.get("sub2api_account_id"),
                 )
+            writeback_started = True
             saved = store.finish(
                 row["id"],
                 generation=generation,
@@ -374,16 +391,22 @@ def _handle(context):
             )
             if callable(report):
                 report(stage="sub2api_sync", state="success", message="Sub2API 凭证同步与调度启用已确认")
+            diagnostic = diagnostics.sub2api_result({
+                **result, "status": "success", "local_confirmation": saved is True,
+                **({"stage": "persist_metadata", "error_code": "sub2api_local_confirmation_conflict"} if not saved else {}),
+            })
             return task_gateway.OperationResult.success(
                 {"synced": saved, "sub2api_account_id": result.get("sub2api_account_id")},
                 message="Sub2API 凭证同步与调度启用已确认",
+                diagnostic=diagnostic,
             )
         except _Superseded:
             if callable(report):
                 report(stage="sub2api_sync" if sync_started else "preflight", state="success", message="凭证代际已更新，等待新代际补传")
                 if not sync_started:
                     report(stage="sub2api_sync", state="skipped", message="等待新代际补传")
-            return task_gateway.OperationResult.success({"superseded": True}, message="凭证代际已更新，等待新代际补传")
+            return task_gateway.OperationResult.success({"superseded": True}, message="凭证代际已更新，等待新代际补传",
+                                                        diagnostic=superseded())
         except OperationCancelled:
             store.cancel(row["id"], generation=generation, run_id=context.run_id, execution_id=context.execution_id)
             raise
@@ -413,6 +436,10 @@ def _handle(context):
                                 if replacement.credentials_confirmed
                                 else "旧 Sub2API 目标已替代，新目标同步状态由持久队列继续核对"
                             ),
+                            diagnostic=diagnostics.sub2api_result({
+                                "status": "skipped", "stage": "resolve_account",
+                                "reason_code": "sub2api_target_replaced",
+                            }),
                         )
                     detached = store.disconnect_target(
                         int(row["credential_id"]), row["backend"], int(row["remote_account_id"]),
@@ -427,6 +454,10 @@ def _handle(context):
                             {"disconnected": True, "reason_code": "sub2api_remote_deleted",
                              "previous_sub2api_account_id": row["remote_account_id"], "retry_pending": False},
                             message=message,
+                            diagnostic=diagnostics.sub2api_result({
+                                "status": "skipped", "stage": "resolve_account",
+                                "reason_code": "sub2api_remote_deleted",
+                            }),
                         )
                 except OperationCancelled:
                     store.cancel(row["id"], generation=generation, run_id=context.run_id,
@@ -470,7 +501,8 @@ def _handle(context):
                 if callable(report):
                     report(stage="sub2api_sync" if sync_started else "preflight", state="success", message="旧补传失败已由新凭证代际接续")
                 return task_gateway.OperationResult.success(
-                    {"superseded": True}, message="旧补传失败已由新凭证代际接续"
+                    {"superseded": True}, message="旧补传失败已由新凭证代际接续",
+                    diagnostic=superseded(),
                 )
             saved = store.finish(
                 row["id"],
@@ -487,8 +519,16 @@ def _handle(context):
             )
             if callable(report):
                 report(stage="sub2api_sync" if sync_started else "preflight", state="failed", message=error, detail={"error_code": code})
+            diagnostic = diagnostics.sub2api_result({
+                "status": "failed",
+                "stage": "persist_metadata" if writeback_started else stage,
+                "error_code": "sub2api_sync_metadata_write_failed" if writeback_started else code,
+                "uploaded": bool((remote_result or {}).get("uploaded") or getattr(exc, "uploaded", False)),
+                "enabled": (remote_result or {}).get("enabled"),
+                **({"local_confirmation": False} if writeback_started else {}),
+            }, started=False if not sync_started else None, exception=exc)
             return task_gateway.OperationResult.failed(
-                error, {"retry_pending": saved, "stage": stage, "error_code": code}
+                error, {"retry_pending": saved, "stage": stage, "error_code": code}, diagnostic=diagnostic,
             )
 
 
@@ -503,7 +543,10 @@ def _blocked_result(context, row, exc):
         error=str(exc),
         fence=context.execution_fence,
     )
-    return task_gateway.OperationResult.failed(str(exc), {"blocked": True, "stage": exc.stage, "error_code": exc.code})
+    summary = {"blocked": True, "stage": exc.stage, "error_code": exc.code}
+    return task_gateway.OperationResult.failed(
+        str(exc), summary, diagnostic=diagnostics.sub2api_result({**summary, "status": "failed"}, exception=exc),
+    )
 
 
 def _enabled():

@@ -11,6 +11,7 @@ from core.accounts.operation_results import (
     native_task_data as _native_task_data,
 )
 from core.operations import action_service, task_gateway
+from core.operations.diagnostics.adapters.registration import resume_dispatch_observation
 
 RUNTIME_HANDLER_TYPES = frozenset({
     "account_setup_retry", "password_setup", "password_change",
@@ -26,7 +27,8 @@ def handle_native_registration_resume(context: task_gateway.OperationHandlerCont
     if not source_job_id:
         return _finish_native_context(
             context,
-            task_gateway.OperationResult.failed("缺少可继续的原注册任务"),
+            task_gateway.OperationResult.failed("缺少可继续的原注册任务",
+                                                diagnostic=resume_dispatch_observation(source_missing=True)),
         )
     context.report(
         stage="preflight", state="running",
@@ -43,6 +45,7 @@ def handle_native_registration_resume(context: task_gateway.OperationHandlerCont
             task_gateway.OperationResult.failed(
                 f"继续注册任务入队异常：{type(exc).__name__}",
                 {"source_job_id": source_job_id},
+                diagnostic=resume_dispatch_observation(exception=exc),
             ),
         )
     if not resumed.get("ok"):
@@ -51,6 +54,7 @@ def handle_native_registration_resume(context: task_gateway.OperationHandlerCont
             task_gateway.OperationResult.failed(
                 str(resumed.get("error") or "继续注册任务未能入队"),
                 {"source_job_id": source_job_id},
+                diagnostic=resume_dispatch_observation(resumed),
             ),
         )
     job = resumed.get("job") if isinstance(resumed.get("job"), Mapping) else {}
@@ -71,6 +75,7 @@ def handle_native_registration_resume(context: task_gateway.OperationHandlerCont
             f"已转交给真实注册续跑任务 #{job.get('id')}，"
             "请以该任务的最终状态为准"
         ),
+        diagnostic=resume_dispatch_observation(resumed),
     )
     return _finish_native_context(context, result)
 

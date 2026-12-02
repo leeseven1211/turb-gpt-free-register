@@ -188,6 +188,7 @@ def test_deploy_oracle_start_failure_attempts_service_recovery_without_revert(
             raise deploy_oracle.DeployError("启动失败")
         return ""
 
+    monkeypatch.setattr(deploy_oracle, "_running_roles", lambda *args: {"worker": (), "web": ()})
     monkeypatch.setattr(deploy_oracle, "_git", fake_git)
     monkeypatch.setattr(deploy_oracle, "_backup_receipt", lambda **kwargs: None)
     monkeypatch.setattr(deploy_oracle, "_systemctl", fake_systemctl)
@@ -196,7 +197,7 @@ def test_deploy_oracle_start_failure_attempts_service_recovery_without_revert(
         "_service_state",
         lambda: {"MainPID": "123", "Result": "success", "ExecMainStatus": "0"},
     )
-    monkeypatch.setattr(deploy_oracle, "_require_idle", lambda source: {})
+    monkeypatch.setattr(deploy_oracle, "_require_idle", lambda *args: {})
     monkeypatch.setattr(deploy_oracle, "_stop_and_verify", lambda **kwargs: None)
     monkeypatch.setattr(
         deploy_oracle,
@@ -249,6 +250,12 @@ def test_deploy_oracle_split_stops_web_then_worker_and_starts_worker_then_web(tm
             return "web.py\nworker.py\n"
         if args == ("merge", "--ff-only", "target-full"):
             merged = True
+            helper = source / "tools" / "deploy_diagnostics.py"
+            helper.parent.mkdir()
+            helper.write_text("def migrate_release(root, roles, *, timeout):\n"
+                              "    assert set(roles) == {'web', 'worker'}\n"
+                              "    (root / 'migrated').touch()\n"
+                              "    return {'v6': 'verified'}\n")
             return ""
         raise AssertionError(f"未覆盖的 Git 调用: {args}")
 
@@ -260,6 +267,7 @@ def test_deploy_oracle_split_stops_web_then_worker_and_starts_worker_then_web(tm
             running[args[1]] = False
             return ""
         if args[0] == "start":
+            assert (source / "migrated").exists(), "Oracle 启动前必须加载目标 checkout 的迁移门禁"
             running[args[1]] = True
             return ""
         if args[0] == "cat":
@@ -272,15 +280,17 @@ def test_deploy_oracle_split_stops_web_then_worker_and_starts_worker_then_web(tm
             return {"MainPID": pid, "Result": "success", "ExecMainStatus": "0"}
         return {"MainPID": "0", "Result": "success", "ExecMainStatus": "0"}
 
+    monkeypatch.setattr(deploy_oracle, "_running_roles", lambda *args: {"worker": (), "web": ()})
     monkeypatch.setattr(deploy_oracle, "_git", fake_git)
+    monkeypatch.setattr(deploy_oracle, "_unit_execution", lambda unit: ("/usr/bin/python3", {}), raising=False)
     monkeypatch.setattr(deploy_oracle, "_detect_topology", lambda: "split")
     monkeypatch.setattr(deploy_oracle, "_backup_receipt", lambda **kwargs: None)
     monkeypatch.setattr(deploy_oracle, "_systemctl", fake_systemctl)
     monkeypatch.setattr(deploy_oracle, "_service_state", fake_state)
     monkeypatch.setattr(deploy_oracle, "_pid_exists", lambda _pid: False)
     monkeypatch.setattr(deploy_oracle, "_port_is_open", lambda: False)
-    monkeypatch.setattr(deploy_oracle, "_wait_for_idle", lambda _s, _t: {})
-    monkeypatch.setattr(deploy_oracle, "_require_idle", lambda _s: {})
+    monkeypatch.setattr(deploy_oracle, "_wait_for_idle", lambda *args: {})
+    monkeypatch.setattr(deploy_oracle, "_require_idle", lambda *args: {})
     monkeypatch.setattr(deploy_oracle, "_service_health", lambda **_kw: {"healthz": 200, "readyz": 200, "login": 200})
     monkeypatch.setattr(deploy_oracle, "_runtime_probe", lambda _s, exp, pid: {"pid": pid, "release": exp, "runtime": {"ok": True}})
     monkeypatch.setattr(deploy_oracle, "_web_process_probe", lambda _s, exp, pid: {"pid": pid, "release": exp})
@@ -325,11 +335,12 @@ def test_deploy_oracle_split_start_failure_recovers_in_safe_order(tmp_path, monk
             return ""
         raise AssertionError(f"未覆盖的 Git 调用: {args}")
 
+    monkeypatch.setattr(deploy_oracle, "_running_roles", lambda *args: {"worker": (), "web": ()})
     monkeypatch.setattr(deploy_oracle, "_git", fake_git)
     monkeypatch.setattr(deploy_oracle, "_detect_topology", lambda: "split")
     monkeypatch.setattr(deploy_oracle, "_backup_receipt", lambda **kwargs: None)
-    monkeypatch.setattr(deploy_oracle, "_wait_for_idle", lambda _s, _t: {})
-    monkeypatch.setattr(deploy_oracle, "_require_idle", lambda _s: {})
+    monkeypatch.setattr(deploy_oracle, "_wait_for_idle", lambda *args: {})
+    monkeypatch.setattr(deploy_oracle, "_require_idle", lambda *args: {})
     monkeypatch.setattr(
         deploy_oracle,
         "_stop_and_verify",
@@ -414,3 +425,340 @@ def test_web_process_probe_accepts_role_field_in_web_marker(tmp_path, monkeypatc
     )
     with pytest.raises(deploy_oracle.DeployError):
         deploy_oracle._web_process_probe(source, "a" * 40, 202)
+
+
+def test_service_environment_matches_unit_overrides_and_environment_files(tmp_path, monkeypatch):
+    config = tmp_path / "env with spaces"
+    config.write_text("DATABASE_URL=postgresql://local/fixture\nA='literal ${OTHER}'\n"
+                      'SPACED= x "embedded"  value  \nESCAPED=one\\\ntwo\n'
+                      'TWO="quoted\nlines"\n')
+    props = {"Environment": ["OPERATION_TASK_DB_SCHEMA=test_role", "DATABASE_URL=old", "TO_REMOVE=1"],
+             "EnvironmentFiles": [[str(config), False], [str(tmp_path / "optional"), True]],
+             "ExecStart": [["/service/python", ["/service/python", "worker.py"]]],
+             "UnsetEnvironment": ["TO_REMOVE"]}
+    monkeypatch.setattr(deploy_oracle, "_unit_properties", lambda _unit: props, raising=False)
+    assert hasattr(deploy_oracle, "_unit_execution"), "缺少 systemd 服务配置解析"
+    interpreter, env = deploy_oracle._unit_execution("fixture.service")
+    assert interpreter == "/service/python"
+    assert env["DATABASE_URL"] == "postgresql://local/fixture"
+    assert env["OPERATION_TASK_DB_SCHEMA"] == "test_role"
+    assert env["A"] == "literal ${OTHER}" and env["ESCAPED"] == "onetwo"
+    assert env["SPACED"] == 'x "embedded"  value' and env["TWO"] == "quoted\nlines"
+    assert "TO_REMOVE" not in env
+
+
+def test_service_environment_files_keep_escaped_space_and_expand_ordered_patterns(tmp_path, monkeypatch):
+    (tmp_path / '10-env').write_text("DATABASE_URL=base\nLITERAL=unquoted\\ \n")
+    (tmp_path / '20-env').write_text('DATABASE_URL="quoted"/db\n')
+    props = {"EnvironmentFiles": [[str(tmp_path / "*-env"), False]], "ExecStart": [["/bin/python"]]}
+    monkeypatch.setattr(deploy_oracle, "_unit_properties", lambda unit: props)
+    _, values = deploy_oracle._unit_execution("worker.service")
+    assert values["DATABASE_URL"] == "quoted/db" and values["LITERAL"] == "unquoted "
+
+
+@pytest.mark.parametrize("previous,restored", [("old", None), ("target", "target")])
+def test_migration_failure_never_starts_unverified_tree_if_restore_fails(tmp_path, monkeypatch, previous, restored):
+    source = tmp_path
+    current = [previous]
+
+    def git(_source, *args):
+        if args == ("rev-parse", "HEAD"):
+            return current[0]
+        if args[:2] == ("rev-parse", "--verify"):
+            return "target"
+        if args[0] == "merge":
+            current[0] = "target"
+        return ""
+    starts = []
+    monkeypatch.setattr(deploy_oracle, "_running_roles", lambda *args: {"worker": (), "web": ()})
+    monkeypatch.setattr(deploy_oracle, "_git", git)
+    monkeypatch.setattr(deploy_oracle, "_backup_receipt", lambda **kwargs: None)
+    monkeypatch.setattr(deploy_oracle, "_wait_for_idle", lambda *args: {})
+    monkeypatch.setattr(deploy_oracle, "_require_idle", lambda *args: {})
+    monkeypatch.setattr(deploy_oracle, "_stop_and_verify", lambda **kwargs: {})
+    monkeypatch.setattr(deploy_oracle, "_migrate_target",
+                        lambda *args: (_ for _ in ()).throw(deploy_oracle.DeployError("迁移失败", "diagnostic_migration_v6_verify_failed")))
+    monkeypatch.setattr(deploy_oracle, "_restore_old_tree", lambda **kwargs: restored)
+    monkeypatch.setattr(deploy_oracle, "_start_and_verify", lambda **kwargs: starts.append(kwargs["expected"]))
+    with pytest.raises(deploy_oracle.DeployError, match="diagnostic_migration_v6_verify_failed"):
+        deploy_oracle.deploy_oracle(source=source, revision="target", receipt_dir=tmp_path / "receipt", topology="split")
+    assert starts == []
+
+
+def test_drain_domain_mismatch_leaves_running_services_alone(tmp_path, monkeypatch):
+    def git(source, *args):
+        if args == ("rev-parse", "HEAD"):
+            return "old"
+        if args[:2] == ("rev-parse", "--verify"):
+            return "target"
+        return ""
+    monkeypatch.setattr(deploy_oracle, "_running_roles", lambda *args: {"worker": (), "web": ()})
+    monkeypatch.setattr(deploy_oracle, "_git", git)
+    monkeypatch.setattr(deploy_oracle, "_backup_receipt", lambda **kwargs: None)
+    monkeypatch.setattr(deploy_oracle, "_wait_for_idle",
+                        lambda *args: (_ for _ in ()).throw(deploy_oracle.DeployError("域不一致", "idle_role_domain_mismatch")))
+    actions = []
+    monkeypatch.setattr(deploy_oracle, "_start_and_verify", lambda **kwargs: actions.append("启动"))
+    monkeypatch.setattr(deploy_oracle, "_stop_and_verify", lambda **kwargs: actions.append("停止"))
+    with pytest.raises(deploy_oracle.DeployError, match="idle_role_domain_mismatch"):
+        deploy_oracle.deploy_oracle(source=tmp_path, revision="target", receipt_dir=tmp_path / "receipt", topology="split")
+    assert actions == []
+
+
+def test_exported_manager_defaults_precede_unit_environment(tmp_path, monkeypatch):
+    props = {"ManagerEnvironment": ["FIRST=manager", "DATABASE_URL=from-manager"],
+             "Environment": ["FIRST=unit"], "ExecStart": [["/bin/python"]]}
+    monkeypatch.setattr(deploy_oracle, "_unit_properties", lambda unit: props)
+    _, env = deploy_oracle._unit_execution("worker.service")
+    assert env["FIRST"] == "unit" and env["DATABASE_URL"] == "from-manager"
+
+
+def test_existing_process_environment_controls_drain_after_unit_env_edit(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy_oracle.subprocess, "run",
+                        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, stdout="fixture start"))
+    envfile = tmp_path / "new.env"
+    envfile.write_text("DATABASE_URL=postgresql://new/private\n")
+    monkeypatch.setattr(deploy_oracle, "_detect_topology", lambda: "split")
+    for pid, role in ((741, "worker"), (742, "web")):
+        process = tmp_path / "proc" / str(pid)
+        process.mkdir(parents=True)
+        (process / "cwd").symlink_to(tmp_path)
+        (process / "cmdline").write_bytes(f"/service/python\0{role}.py\0".encode())
+        (process / "environ").write_bytes(b"DATABASE_URL=postgresql://old/private\0")
+    monkeypatch.setattr(deploy_oracle, "_PROC", tmp_path / "proc", raising=False)
+    monkeypatch.setattr(deploy_oracle, "_process_start_ns", lambda process: 123)
+    monkeypatch.setattr(deploy_oracle, "_unit_properties", lambda unit: {
+        "MainPID": 741 if unit == deploy_oracle.WORKER_SERVICE_NAME else 742,
+        "ExecStart": [["/service/python"]], "EnvironmentFiles": [[str(envfile), False]],
+    })
+    seen = []
+    def probe(source, execution, expected=""):
+        url = execution[1]["DATABASE_URL"]
+        seen.append(url)
+        if not expected:
+            return "a" * 64
+        active = {"running": 2} if "old" in url else {}
+        return dict(operation_tasks=active, operation_runs=active, registration_jobs={}, registration_runs={},
+                    permits=0, leases=0, resources=0)
+    monkeypatch.setattr(deploy_oracle, "_idle_probe", probe)
+    with pytest.raises(deploy_oracle.DeployError, match="active_work_present"):
+        deploy_oracle._require_idle(tmp_path)
+    assert seen == ["postgresql://old/private"] * 2
+
+
+def test_edited_bootstrap_newer_than_main_process_is_not_drain_evidence(tmp_path, monkeypatch):
+    monkeypatch.setattr(deploy_oracle.subprocess, "run",
+                        lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, stdout="fixture start"))
+    env = tmp_path / "bootstrap.env"
+    env.write_text("OPERATION_TASK_DB_SCHEMA=changed\n")
+    process = tmp_path / "proc" / "741"
+    process.mkdir(parents=True)
+    (process / "cwd").symlink_to(tmp_path)
+    (process / "cmdline").write_bytes(b"/service/python\0worker.py\0")
+    (process / "environ").write_bytes(b"DATABASE_URL=postgresql://original/db\0TURB_BOOTSTRAP_ENV_FILE=" + str(env).encode())
+    # 进程目录元数据可能晚于进程实际启动时间，不能替代内核记录的启动时刻。
+    monkeypatch.setattr(deploy_oracle, "_PROC", tmp_path / "proc")
+    monkeypatch.setattr(deploy_oracle, "_process_start_ns", lambda process: 1, raising=False)
+    monkeypatch.setattr(deploy_oracle, "_unit_properties", lambda unit: {"MainPID": 741})
+    with pytest.raises(deploy_oracle.DeployError, match="idle_running_environment_unverified"):
+        deploy_oracle._running_execution(tmp_path, "worker.service")
+
+
+@pytest.mark.parametrize("disabled", [False, True])
+def test_fixed_startup_storage_allows_bootstrap_edits_and_freezes_drain(tmp_path, monkeypatch, disabled):
+    import sys
+
+    real_run = subprocess.run
+
+    def run(command, **kwargs):
+        if command[0] == "ps":
+            return subprocess.CompletedProcess(command, 0, stdout="fixture start")
+        return real_run(command, **kwargs)
+
+    monkeypatch.setattr(deploy_oracle.subprocess, "run", run)
+    bootstrap = tmp_path / "bootstrap.env"
+    bootstrap.write_text("WEBUI_AUTH_CODE=changed\nOPERATION_TASK_DB_SCHEMA=next_start\n")
+    startup = {
+        "DATABASE_URL": "postgresql://fixture_user@original:5544/db?hostaddr=127.0.0.1",
+        "TURB_DB_SCHEMA": "old_main",
+        "OPERATION_TASK_DB_SCHEMA": "old_operations", "ACCOUNT_TASK_DB_SCHEMA": "old_accounts",
+        "TURB_INSTANCE_ID": "fixture", "TURB_ALLOW_PRODUCTION_DB": "0",
+        "TURB_BOOTSTRAP_ENV_FILE": str(bootstrap),
+    }
+    if disabled:
+        startup["PYTHON_DOTENV_DISABLED"] = "true"
+        # 禁用文件时，缺省 schema 本来就是启动事实，无需从文件补齐。
+        startup.pop("ACCOUNT_TASK_DB_SCHEMA")
+    process = tmp_path / "proc" / "741"
+    process.mkdir(parents=True)
+    (process / "cwd").symlink_to(tmp_path)
+    (process / "cmdline").write_bytes(f"{sys.executable}\0worker.py\0".encode())
+    (process / "environ").write_bytes(b"\0".join(f"{key}={value}".encode() for key, value in startup.items()))
+    monkeypatch.setattr(deploy_oracle, "_PROC", tmp_path / "proc")
+    monkeypatch.setattr(deploy_oracle, "_process_start_ns", lambda process: 1)
+    monkeypatch.setattr(deploy_oracle, "_unit_properties", lambda unit: {"MainPID": 741})
+
+    interpreter, captured = deploy_oracle._running_execution(tmp_path, "worker.service")
+
+    assert interpreter == sys.executable
+    assert captured["OPERATION_TASK_DB_SCHEMA"] == "old_operations"
+    assert captured["PYTHON_DOTENV_DISABLED"] == "1"
+    assert "TURB_BOOTSTRAP_ENV_FILE" not in captured
+    assert captured["_TURB_DEPLOY_WORKER_PID"] == "741"
+    assert captured["_TURB_DEPLOY_WORKER_START"] == "fixture start"
+
+
+@pytest.mark.parametrize("changed_during_capture", [False, True])
+def test_stable_bootstrap_is_captured_once_before_drain(tmp_path, monkeypatch, changed_during_capture):
+    import json
+    import sys
+
+    bootstrap, _ = _bootstrap_role_fixture(tmp_path)
+    bootstrap.write_text('TURB_DB_SCHEMA="old_main"\nOPERATION_TASK_DB_SCHEMA="${TURB_DB_SCHEMA}_ops"\n'
+                         'TURB_INSTANCE_ID=fixture\nTURB_ALLOW_PRODUCTION_DB=0\n')
+    process = tmp_path / "proc" / "741"
+    process.mkdir(parents=True)
+    (process / "cwd").symlink_to(tmp_path)
+    (process / "cmdline").write_bytes(f"{sys.executable}\0worker.py\0".encode())
+    (process / "environ").write_bytes(
+        f"DATABASE_URL=postgresql://original/db\0TURB_BOOTSTRAP_ENV_FILE={bootstrap}\0".encode())
+    monkeypatch.setattr(deploy_oracle, "_PROC", tmp_path / "proc")
+    monkeypatch.setattr(deploy_oracle, "_process_start_ns", lambda process: bootstrap.stat().st_ctime_ns + 1)
+    monkeypatch.setattr(deploy_oracle, "_unit_properties", lambda unit: {"MainPID": 741})
+    real_run = subprocess.run
+
+    def run(command, **kwargs):
+        if command[0] == "ps":
+            return subprocess.CompletedProcess(command, 0, stdout="fixture start")
+        result = real_run(command, **kwargs)
+        if changed_during_capture:
+            bootstrap.write_text("OPERATION_TASK_DB_SCHEMA=raced\n")
+        return result
+
+    monkeypatch.setattr(deploy_oracle.subprocess, "run", run)
+    if changed_during_capture:
+        with pytest.raises(deploy_oracle.DeployError, match="idle_running_environment_unverified"):
+            deploy_oracle._running_execution(tmp_path, "worker.service")
+        return
+    _, captured = deploy_oracle._running_execution(tmp_path, "worker.service")
+    bootstrap.write_text("TURB_DB_SCHEMA=new_main\nOPERATION_TASK_DB_SCHEMA=new_operations\n")
+
+    # 后续排空不会再依赖已经改变的文件；插值使用原角色环境与原 parser。
+    assert captured["TURB_DB_SCHEMA"] == "old_main"
+    assert captured["OPERATION_TASK_DB_SCHEMA"] == "old_main_ops"
+    assert captured["TURB_INSTANCE_ID"] == "fixture"
+    assert captured["TURB_ALLOW_PRODUCTION_DB"] == "0"
+    assert captured["PYTHON_DOTENV_DISABLED"] == "1"
+    assert "TURB_BOOTSTRAP_ENV_FILE" not in captured
+    # 真正执行现役 env_loader 的 ensure_loaded；禁止新子进程回读修改后的文件。
+    (tmp_path / ".env").write_text("OPERATION_TASK_DB_SCHEMA=wrong_default_file\n")
+    program = (
+        "import sys,json,os; sys.path.insert(0,'.'); "
+        "from config.env_loader import ensure_loaded; ensure_loaded(); "
+        "print(json.dumps([os.getenv('TURB_DB_SCHEMA'),os.getenv('OPERATION_TASK_DB_SCHEMA'),"
+        "os.getenv('TURB_ALLOW_PRODUCTION_DB')]))"
+    )
+    result = real_run([sys.executable, "-I", "-B", "-c", program], cwd=tmp_path,
+                      env=captured, capture_output=True, text=True, check=True, timeout=10)
+    assert json.loads(result.stdout) == ["old_main", "old_main_ops", "0"]
+
+
+def _bootstrap_role_fixture(tmp_path, runtime_values=None):
+    import shutil
+
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "__init__.py").touch()
+    source = Path(__file__).resolve().parents[2]
+    (config / "runtime.py").write_text((source / "config/runtime.py").read_text()
+                                      + f"\ndef load_values(**kwargs): return {runtime_values!r}\n")
+    shutil.copyfile(source / "config/env_loader.py", config / "env_loader.py")
+    bootstrap = tmp_path / "bootstrap.env"
+    bootstrap.write_text("PGHOST=old-database.example\nPGPORT=5544\n"
+                         "OPERATION_TASK_DB_SCHEMA=ignored_file_value\nTURB_ALLOW_PRODUCTION_DB=1\n")
+    env = {
+        "DATABASE_URL": "postgresql:///turb_fixture", "TURB_DB_SCHEMA": "test_permits",
+        "OPERATION_TASK_DB_SCHEMA": "test_operations", "TURB_INSTANCE_ID": "fixture",
+        "TURB_ALLOW_PRODUCTION_DB": "0", "TURB_BOOTSTRAP_ENV_FILE": str(bootstrap),
+    }
+    return bootstrap, env
+
+
+@pytest.mark.parametrize("runtime_values,expected_pg", [
+    (None, ("old-database.example", "5544")),
+    ({}, (None, None)),
+])
+def test_stable_bootstrap_drain_matches_role_loader_libpq_defaults(tmp_path, monkeypatch, runtime_values, expected_pg):
+    import json
+    import sys
+
+    bootstrap, env = _bootstrap_role_fixture(tmp_path, runtime_values)
+    program = (
+        "import sys,json,os; sys.path.insert(0,'.'); "
+        "from config.env_loader import ensure_loaded; ensure_loaded(); "
+        "print(json.dumps({k:os.getenv(k) for k in "
+        "['PGHOST','PGPORT','DATABASE_URL','TURB_DB_SCHEMA','OPERATION_TASK_DB_SCHEMA','TURB_ALLOW_PRODUCTION_DB']}))"
+    )
+
+    def observed(environment):
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", program], cwd=tmp_path,
+                                env=environment, capture_output=True, text=True, check=True, timeout=10)
+        return json.loads(result.stdout)
+
+    normal = observed(env)
+    assert (normal["PGHOST"], normal["PGPORT"]) == expected_pg
+    captured = deploy_oracle._freeze_drain_environment(tmp_path, sys.executable, env,
+                                                       bootstrap.stat().st_ctime_ns + 1)
+    bootstrap.write_text("PGHOST=changed-database.example\nPGPORT=9999\n")
+    assert observed(captured) == normal
+    assert normal["TURB_ALLOW_PRODUCTION_DB"] == "0"
+    assert normal["OPERATION_TASK_DB_SCHEMA"] == "test_operations"
+    from core.storage import postgres
+    with monkeypatch.context() as guarded:
+        for key, value in captured.items():
+            guarded.setenv(key, value)
+        assert postgres.schema_name() == "test_permits"
+        with pytest.raises(SystemExit, match="拒绝连接生产数据库"):
+            postgres._guard_production_database("postgresql://fixture/turb_console")
+
+
+@pytest.mark.parametrize("url,extra", [
+    ("postgresql:///turb_fixture", {}),
+    ("postgresql://fixture_user@original:5544/turb_fixture", {}),
+    ("postgresql:///turb_fixture", {"PGHOST": "original", "PGHOSTADDR": "127.0.0.1",
+        "PGPORT": "5544", "PGUSER": "fixture_user"}),
+    ("postgresql:///?service=fixture", {"PGHOST": "original", "PGHOSTADDR": "127.0.0.1",
+        "PGPORT": "5544", "PGUSER": "fixture_user", "PGDATABASE": "turb_fixture"}),
+    ("host=first,second hostaddr=127.0.0.1,127.0.0.2 port=5544 user=fixture dbname=turb_fixture", {}),
+])
+def test_changed_bootstrap_cannot_fill_unfixed_libpq_identity(tmp_path, url, extra):
+    import sys
+
+    _, env = _bootstrap_role_fixture(tmp_path)
+    env.update(DATABASE_URL=url, **extra)
+    with pytest.raises(ValueError):
+        deploy_oracle._freeze_drain_environment(tmp_path, sys.executable, env, 1)
+
+
+def test_changed_bootstrap_allows_fixed_libpq_environment_without_service_fallback(tmp_path):
+    import sys
+
+    _, env = _bootstrap_role_fixture(tmp_path)
+    env.update(PGHOST="original", PGHOSTADDR="127.0.0.1", PGPORT="5544",
+               PGUSER="fixture_user", PGSERVICE="")
+    captured = deploy_oracle._freeze_drain_environment(tmp_path, sys.executable, env, 1)
+    assert all(captured[key] == env[key] for key in ("PGHOST", "PGHOSTADDR", "PGPORT", "PGUSER", "PGSERVICE"))
+    assert captured["TURB_ALLOW_PRODUCTION_DB"] == "0"
+    assert captured["OPERATION_TASK_DB_SCHEMA"] == "test_operations"
+
+
+def test_changed_bootstrap_allows_fixed_service_file_selection(tmp_path):
+    import sys
+
+    _, env = _bootstrap_role_fixture(tmp_path)
+    env.update(DATABASE_URL="postgresql:///?service=fixture", PGDATABASE="turb_fixture", PGHOST="original",
+               PGHOSTADDR="127.0.0.1", PGPORT="5544", PGUSER="fixture_user",
+               PGSERVICEFILE=str(tmp_path / "original-service.conf"), PGSYSCONFDIR=str(tmp_path / "original-system"))
+    captured = deploy_oracle._freeze_drain_environment(tmp_path, sys.executable, env, 1)
+    assert captured["PGSERVICEFILE"] == env["PGSERVICEFILE"]
+    assert captured["PGSYSCONFDIR"] == env["PGSYSCONFDIR"]

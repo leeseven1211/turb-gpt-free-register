@@ -480,9 +480,18 @@ def _frozen_material(item):
 
 def _inventory_facts(adapter, product):
     jobs.checkpoint()
-    inventory = adapter.inventory(product["external_product_id"])
-    jobs.checkpoint()
-    return matching.ShopFacts(product, inventory, adapter.orders())
+    operation = "sales_inventory_readback"
+    try:
+        inventory = adapter.inventory(product["external_product_id"])
+        jobs.diagnostic_action(operation, submission="submitted", response="received", business_result="confirmed_success")
+        jobs.checkpoint()
+        operation = "sales_orders_query"
+        orders = adapter.orders()
+        jobs.diagnostic_action(operation, submission="submitted", response="received", business_result="confirmed_success")
+    except SalesError as error:
+        error.sales_readback_operation = operation
+        raise
+    return matching.ShopFacts(product, inventory, orders)
 
 
 def _confirm(item, shop, product, fact, *, archive, conn):
@@ -538,6 +547,7 @@ def _confirm_listing(items, shop, product, facts, results):
                 confirmed = _confirm(item, shop, product, fact, archive=True, conn=conn)
             results[item["id"]] = _result(item["id"], confirmed["status"])
         except SalesError as error:
+            jobs.diagnostic_issue(error, operation="sales_listing_save", stage="sales_listing")
             results[item["id"]] = _record_listing_error(item, shop, product, error)
     return missing
 
@@ -560,6 +570,7 @@ def execute_listing(shop_id, product_id, item_ids):
             results[item_id] = _result(item_id, error=SalesError("listing_intent_missing", "找不到原上架意图", 409))
         elif item["listing_binding"] != target:
             error = SalesError("listing_target_changed", "原上架商品或商户标识已变更", 409)
+            jobs.diagnostic_issue(error, operation="sales_preflight", stage="sales_listing")
             results[item_id] = _record_listing_error(item, shop, product, error)
         else:
             pending.append(item)
@@ -581,6 +592,7 @@ def _execute_pending(pending, shop, product, results):
     try:
         adapter, _ = _checked_adapter(shop)
     except SalesError as error:
+        jobs.diagnostic_issue(error, operation="sales_shop_verify", stage="sales_listing")
         _store_shop_error(shop, error)
         for item in pending:
             results[item["id"]] = _record_listing_error(item, shop, product, error)
@@ -588,13 +600,18 @@ def _execute_pending(pending, shop, product, results):
             raise
         return
     jobs.checkpoint()
+    operation = "sales_product_query"
     try:
         products = adapter.products()
         if not any(row["external_product_id"] == product["external_product_id"]
                    and row["goods_key"] == product["goods_key"] for row in products):
             raise SalesError("listing_target_changed", "店铺商品与冻结目标不一致", 409)
+        operation = "sales_inventory_readback"
         facts = _inventory_facts(adapter, product)
     except SalesError as error:
+        operation = getattr(error, "sales_readback_operation", operation)
+        jobs.diagnostic_action(operation, error=error)
+        jobs.diagnostic_issue(error, operation=operation, stage="sales_listing")
         for item in pending:
             results[item["id"]] = _record_listing_error(item, shop, product, error)
         return
@@ -616,6 +633,7 @@ def _import_missing(group, shop, product, adapter, results):
                 try:
                     lines.append(_frozen_material(current))
                 except SalesError as error:
+                    jobs.diagnostic_issue(error, operation="sales_preflight", stage="sales_listing")
                     results[item["id"]] = _result(item["id"], error=error)
                 else:
                     candidates.append(current)
@@ -631,14 +649,28 @@ def _import_missing(group, shop, product, adapter, results):
         adapter.import_inventory(product["external_product_id"], lines)
     except SalesError as error:
         write_error = error
+        jobs.diagnostic_action("sales_inventory_import", error=error)
+    else:
+        jobs.diagnostic_action("sales_inventory_import", submission="submitted", response="received")
     try:
         facts = _inventory_facts(adapter, product)
     except SalesError as error:
+        operation = getattr(error, "sales_readback_operation", "sales_inventory_readback")
+        jobs.diagnostic_action(operation, error=error)
+        jobs.diagnostic_issue(error, operation=operation, stage="sales_listing")
+        if write_error is not None:
+            jobs.diagnostic_issue(write_error, operation="sales_inventory_import", stage="sales_listing", relation="issue")
         for item in candidates:
             results[item["id"]] = _record_listing_error(item, shop, product, error)
         return
     missing = _confirm_listing(candidates, shop, product, facts, results)
+    jobs.diagnostic_action("sales_inventory_readback", submission="submitted", response="received",
+                           business_result="unconfirmed" if missing else "confirmed_success")
     error = write_error or SalesError("listing_inventory_unconfirmed", "店铺回读尚未确认此条库存，请重试", 409)
+    if missing:
+        jobs.diagnostic_issue(error, operation="sales_inventory_import" if write_error else "sales_inventory_readback", stage="sales_listing")
+    elif write_error is not None:
+        jobs.diagnostic_issue(write_error, operation="sales_inventory_import", stage="sales_listing", relation="recovered")
     for item in missing:
         results[item["id"]] = _record_listing_error(item, shop, product, error)
 
@@ -656,6 +688,7 @@ def _archive_item(item, current_owner):
             return None
         if not shop and item.get("archive_owner_id") != current_owner:
             return None
+    operation = "sales_source_read"
     try:
         source = _source(item["source_id"])
         found = next((row for row in source.accounts([item["account_id"]]) if row["id"] == item["account_id"]), None)
@@ -663,10 +696,13 @@ def _archive_item(item, current_owner):
             raise _missing_account()
         if not found["archived"]:
             jobs.checkpoint()
+            operation = "sales_source_archive"
             if source.archive(item["account_id"]) is not True:
                 raise SalesError("source_archive_unconfirmed", "来源账号归档状态尚未确认", 409)
     except SalesError as issue:
         error = issue
+        jobs.diagnostic_action(operation, error=error)
+        jobs.archive_diagnostic_issue(error, operation=operation)
         changes = {"error_code": error.code, "error_message": str(error)}
         event = "archive_retry_pending"
     else:
@@ -680,6 +716,8 @@ def _archive_item(item, current_owner):
         if current is None or (error and not current["archive_pending"]):
             return None
         store.patch_item(item_id, changes, event=event, conn=conn)
+    if error is None:
+        jobs.diagnostic_action("sales_source_archive", business_result="confirmed_success", local_result="saved")
     return _result(item_id, "archived" if error is None else "", error)
 
 
@@ -693,6 +731,7 @@ def process_archives(*, limit=100, item_ids=None):
         try:
             result = _archive_item(item, current_owner)
         except SalesError as error:
+            jobs.archive_diagnostic_issue(error, operation="sales_listing_save")
             result = _result(item["id"], error=error)
         if result is not None:
             results.append(result)

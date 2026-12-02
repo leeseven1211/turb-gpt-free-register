@@ -16,7 +16,11 @@ function s() {
 		created_from: "",
 		created_to: "",
 		result: "",
-		team_id: ""
+		team_id: "",
+		failure_step: "",
+		reason_category: "",
+		reason_code: "",
+		diagnostic_state: ""
 	};
 }
 function c(e) {
@@ -103,6 +107,38 @@ async function d(e, t = {}) {
 	};
 }
 var f = {
+	diagnosticItems: async (e, t = 0, r = 25, i) => {
+		if (e.kind === "bulk_items") {
+			let a = await o(`/api/bulk-mutations/${n(e.command_id)}?${c({
+				offset: t,
+				limit: r
+			})}`, { signal: i });
+			return {
+				items: a.items || [],
+				total: a.item_count || 0,
+				offset: t,
+				next_offset: a.next_offset ?? null
+			};
+		}
+		if (e.kind === "child_runs" && "team_id" in e) {
+			let a = await o(`/api/teams/${n(e.team_id)}/join-requests/${n(e.join_request_id)}?${c({
+				page: Math.floor(t / r) + 1,
+				page_size: r,
+				include_facets: 0
+			})}`, { signal: i });
+			return {
+				items: a.items || [],
+				total: a.total,
+				offset: t,
+				next_offset: t + r < a.total ? t + r : null
+			};
+		}
+		return o(`/api/operations/${n(e.task_id)}/runs/${n(e.run_id)}/diagnostic-items?${c({
+			kind: e.kind,
+			offset: t,
+			limit: r
+		})}`, { signal: i });
+	},
 	list: (e, t) => o(`/api/operations?${c(e)}`, { signal: t }),
 	detail: (e, t) => o(`/api/operations/${n(e)}?include_events=0`, { signal: t }),
 	progress: (e, t, r) => o(`/api/operations/${n(e)}/runs/${n(t)}/progress`, { signal: r }),

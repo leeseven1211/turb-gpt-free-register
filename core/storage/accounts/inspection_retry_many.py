@@ -162,6 +162,8 @@ def _write_parents(cur, parents: list[dict]) -> None:
 
 
 def _write_children(cur, children: list[dict]) -> None:
+    from core.storage.operations.diagnostic_bulk import write_terminal_run_diagnostics_cur
+
     for chunk in _chunks(children):
         payload = json.dumps(chunk, ensure_ascii=False)
         cur.execute(f"""INSERT INTO {common._table('operation_tasks')}
@@ -196,7 +198,13 @@ def _write_children(cur, children: list[dict]) -> None:
             SET completed_at=CASE WHEN s.status='queued' THEN NULL ELSE now() END,
                 result_summary=s.result_summary,error_message=s.error_message
             FROM jsonb_to_recordset(%s::jsonb) s(run_id BIGINT,status TEXT,result_summary JSONB,error_message TEXT)
-            WHERE r.id=s.run_id""", (payload,))
+            WHERE r.id=s.run_id RETURNING r.id,r.status,r.result_summary""", (payload,))
+        observations = {
+            run["id"]: inspections.snapshot_diagnostic(run["result_summary"])
+            for run in cur.fetchall() if run["status"] != "queued"
+        }
+        if observations:
+            write_terminal_run_diagnostics_cur(cur, observations=observations, source_systems=("native_operations",))
         cur.execute(f"""INSERT INTO {common._table('operation_batch_items')} (batch_id,task_id,run_id,ordinal)
             SELECT batch_id,task_id,run_id,ordinal FROM jsonb_to_recordset(%s::jsonb)
             s(batch_id BIGINT,task_id BIGINT,run_id BIGINT,ordinal INTEGER)""", (payload,))
@@ -208,6 +216,8 @@ def _write_children(cur, children: list[dict]) -> None:
 
 
 def _finish_parents(cur, parents: list[dict]) -> None:
+    from core.storage.operations.diagnostic_bulk import write_terminal_run_diagnostics_cur
+
     for chunk in _chunks(parents):
         for parent in chunk:
             parent["summary"] = {"child_count": parent["total"], "processed_count": parent["total"] - parent["active"],
@@ -230,7 +240,13 @@ def _finish_parents(cur, parents: list[dict]) -> None:
                 completed_at=CASE WHEN s.active>0 THEN NULL ELSE now() END,
                 result_summary=CASE WHEN s.total=0 THEN r.result_summary ELSE s.summary END
             FROM jsonb_to_recordset(%s::jsonb) s(run_id BIGINT,status TEXT,total INTEGER,active INTEGER,summary JSONB)
-            WHERE r.id=s.run_id""", (payload,))
+            WHERE r.id=s.run_id RETURNING r.id,r.task_id,r.status,s.total,s.active,s.summary""", (payload,))
+        observations = {
+            run["id"]: inspections.parent_diagnostic(run, total=run["total"], failed=run["summary"]["failed_count"])
+            for run in cur.fetchall() if not run["active"]
+        }
+        if observations:
+            write_terminal_run_diagnostics_cur(cur, observations=observations, source_systems=("native_operations",))
         terminal = [row for row in chunk if row["total"] and not row["active"]]
         if terminal:
             for row in terminal:

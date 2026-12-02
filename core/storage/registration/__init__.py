@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import hashlib
+import logging
 import math
 import uuid
 from contextlib import nullcontext
@@ -1064,6 +1065,7 @@ def finish_run(
     error_code: str | None = None,
     error_message: str | None = None,
     result_summary: dict | None = None,
+    standalone_diagnostic: dict | None = None,
 ) -> dict:
     value = str(status or "").strip().lower()
     if value not in RUN_STATUSES:
@@ -1075,18 +1077,35 @@ def finish_run(
         if run is None:
             raise LookupError(f"RegistrationRun 不存在: {run_id}")
         completed = _now() if value in TERMINAL_RUN_STATUSES else None
+        diagnostic_data = "{}"
+        if standalone_diagnostic is not None and run.get("job_id") is None and completed is not None:
+            from core.operations.diagnostics import normalize_diagnostic, validate_observation
+
+            try:
+                source = (result_summary or {}).get("registration_diagnostic_source") or {}
+                diagnostic = normalize_diagnostic(
+                    context={"task_type": run["action_type"], "attempt_id": run["attempt_id"],
+                             "execution_id": run.get("execution_id"), "status": value,
+                             "completed_at": completed, "source_token": source.get("digest")},
+                    observation=standalone_diagnostic, evidence=[], legacy={},
+                )
+                diagnostic_data = json.dumps(
+                    {"standalone_diagnostic": validate_observation(diagnostic)}, ensure_ascii=False, allow_nan=False,
+                )
+            except Exception as exc:
+                logging.getLogger(__name__).warning("独立注册终态诊断格式化失败：%s", type(exc).__name__)
         cur.execute(
             f"""
             UPDATE {_table('registration_runs')}
             SET status=%s, error_code=%s, error_message=%s, result_summary=%s::jsonb,
                 completed_at=%s, duration_ms=CASE WHEN started_at IS NULL OR %s IS NULL THEN duration_ms
                     ELSE GREATEST(0, EXTRACT(EPOCH FROM (%s-started_at))*1000)::BIGINT END,
-                heartbeat_at=%s
+                heartbeat_at=%s, data=data || %s::jsonb
             WHERE id=%s
             RETURNING *
             """,
             (value, error_code, str(error_message or "")[:2000] or None, _json(result_summary or {}),
-             completed, completed, completed, _now(), int(run_id)),
+             completed, completed, completed, _now(), diagnostic_data, int(run_id)),
         )
         updated = _row(cur.fetchone()) or {}
         if value in TERMINAL_RUN_STATUSES:

@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from config.countries import ISO_3166_ALPHA2
+from core.operations.run_log import redact_text
 
 
 _CAUSES = {
@@ -27,6 +28,8 @@ _CAUSES = {
     "network_connection_failed": "套餐查询网络连接失败",
     "plan_config_invalid": "套餐查询配置异常",
     "at_refresh_failed": "自动刷新 AT 失败，未发起本轮套餐请求",
+    "plan_http_error": "套餐接口请求失败",
+    "plan_http_server_error": "套餐接口服务异常",
     "detail_incomplete": "诊断记录不完整，缺少可确认的套餐失败原因",
 }
 
@@ -83,7 +86,7 @@ def classify_plan_failure(detail: dict[str, Any], *, country: str | None = None,
         code = "plan_config_invalid"
     else:
         code = "detail_incomplete"
-    summary = _CAUSES.get(code) or f"套餐接口返回 HTTP {status}"
+    summary = f"套餐接口返回 HTTP {status}" if code in {"plan_http_error", "plan_http_server_error"} else _CAUSES[code]
     result = {"code": code, "summary": summary, "http_status": status}
     country = str(country or detail.get("country") or "").upper().strip()
     if country in ISO_3166_ALPHA2:
@@ -101,18 +104,22 @@ def country_failures_from_summary(summary: dict[str, Any]) -> list[dict[str, Any
             if not isinstance(row, dict):
                 continue
             country = str(row.get("country") or "").upper().strip()
-            code = row.get("code")
+            code = row.get("code") or row.get("error_code")
             if country not in ISO_3166_ALPHA2:
                 continue
-            if code in _CAUSES:
-                item = {"country": country, "code": code, "summary": _CAUSES[code], "http_status": None}
-                status = row.get("http_status")
-                if type(status) is int and 100 <= status <= 599:
-                    item["http_status"] = status
-            else:
-                item = classify_plan_failure(row, country=country)
-            if row.get("event_id") is not None:
-                item["event_id"] = row["event_id"]
+            item = classify_plan_failure(row, country=country)
+            if isinstance(code, str) and code in _CAUSES:
+                item["code"] = code
+                if code in {"plan_http_error", "plan_http_server_error"} and item["http_status"] is not None:
+                    item["summary"] = f"套餐接口返回 HTTP {item['http_status']}"
+                else:
+                    item["summary"] = _CAUSES[code]
+            saved_summary = row.get("summary")
+            if isinstance(saved_summary, str) and saved_summary:
+                item["summary"] = redact_text(saved_summary, 500)
+            for key in ("event_id", "stage"):
+                if row.get(key) is not None:
+                    item[key] = row[key]
             result.append(item)
         return result
     latest = {}
@@ -129,22 +136,35 @@ def country_failures_from_summary(summary: dict[str, Any]) -> list[dict[str, Any
             if row.get("ok") is False or row.get("status") == "failed"]
 
 
+def country_plan_event(event: dict[str, Any]) -> tuple[str, bool] | None:
+    """只承认逐国正式回执与原查询分支的固定失败事件。"""
+    detail = event.get("detail")
+    if not isinstance(detail, dict):
+        return None
+    stage = str(detail.get("raw_stage") or event.get("stage") or "").removesuffix("_result")
+    country = str(detail.get("country") or "").upper().strip()
+    ok = detail.get("ok")
+    if stage != "plan_check" or country not in ISO_3166_ALPHA2 or type(ok) is not bool:
+        return None
+    event_type = event.get("event_type")
+    if event_type == "promotion.query.recorded":
+        return country, ok
+    if event_type == "note.warning" and not ok and event.get("message") == f"{country} 套餐查询失败，继续其他国家":
+        return country, False
+    return None
+
+
 def country_failures_from_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """调用方须先限制 Run；逐国仅采用最后一次正式回执，兼容旧 warning。"""
     latest: dict[str, dict] = {}
     fallback: dict[str, dict] = {}
     for event in events:
-        detail = event.get("detail") if isinstance(event.get("detail"), dict) else {}
-        stage = str(detail.get("raw_stage") or event.get("stage") or "").removesuffix("_result")
-        if stage != "plan_check":
+        evidence = country_plan_event(event)
+        if evidence is None:
             continue
-        country = str(detail.get("country") or "").upper().strip()
-        if country not in ISO_3166_ALPHA2 or type(detail.get("ok")) is not bool:
-            continue
-        if event.get("event_type") == "promotion.query.recorded":
-            latest[country] = event
-        elif event.get("event_type") == "note.warning" and detail.get("ok") is False:
-            fallback[country] = event
+        country, _ = evidence
+        destination = latest if event.get("event_type") == "promotion.query.recorded" else fallback
+        destination[country] = event
     for country, event in fallback.items():
         latest.setdefault(country, event)
     failures = []

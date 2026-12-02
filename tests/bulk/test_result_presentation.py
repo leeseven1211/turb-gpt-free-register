@@ -9,6 +9,24 @@ from tests.support_pg import PostgresTestCase
 
 
 class ResultPresentationTests(TestCase):
+    def test_plan_country_issue_keeps_code_summary_and_old_counts(self):
+        summary = {"ok": True, "plan_check_partial": True, "country_success_count": 1,
+                   "country_total_count": 2, "plan_check_countries": ["JP", "US"], "country_failures": [
+            {"country": "US", "code": "network_dns_failed", "summary": "套餐查询域名解析失败", "stage": "plan_check"},
+        ]}
+        projected = results.project_one({"run": {"status": "partial_success", "result_summary": summary}},
+                                        operation_key="plan_check")
+        self.assertEqual("partial_success", projected["state"])
+        self.assertEqual({"available": True, "mode": "automatic"}, projected["actions"]["retry"])
+        result = projected["result"]
+        self.assertEqual((1, 1), (result["country_success_count"], result["country_failed_count"]))
+        failure = result["country_failures"][0]
+        self.assertEqual("network_dns_failed", failure["error_code"])
+        self.assertEqual("套餐查询域名解析失败", failure["summary"])
+        issue = result["issues"][0]
+        self.assertEqual("network_dns_failed", issue["reason_code"])
+        self.assertEqual("US", issue["evidence"]["country"])
+
     def test_cancelled_plan_uses_same_stop_reason_for_historical_and_new_results(self):
         run = {"status": "cancelled", "cancel_reason": "批量任务请求停止",
                "error_code": "plan_check_failure_diagnostics_missing", "progress_stage": "plan_check"}

@@ -148,6 +148,19 @@ class TeamMemberLeaveTests(PostgresTestCase):
         self.assertEqual("failed", run["status"], run)
         self.assertEqual("member_auth", run["result_summary"]["stage"])
         self.assertEqual("team_auth_network_failed", run["result_summary"]["error_code"])
+        parent = operations.get_run(submission["run_id"])
+        causes = parent["diagnostic"]["related_causes"]
+        child_facts = [run["diagnostic"]["primary"], *run["diagnostic"]["issues"]]
+        self.assertCountEqual([cause["reason_code"] for cause in causes],
+                              {fact["reason_code"] for fact in child_facts})
+        for cause in causes:
+            self.assertEqual("child", cause["relation"])
+            self.assertEqual(str(child["id"]), cause["task_id"])
+            self.assertEqual(str(run["id"]), cause["run_id"])
+            self.assertEqual(run["diagnostic_revision"], cause["diagnostic_revision"])
+        self.assertEqual(run["diagnostic"]["primary"]["reason_code"],
+                         parent["diagnostic"]["aggregate"]["reason_groups"][0]["reason_code"])
+        self.assertEqual(1, parent["diagnostic"]["aggregate"]["reason_groups"][0]["count"])
         self.assertNotIn("remote_intent", run["data"])
         self.assertNotIn("remote_receipt", run["data"])
         self.assertNotEqual("request_unknown", run["result_summary"].get("outcome"))

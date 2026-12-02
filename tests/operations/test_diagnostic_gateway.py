@@ -1,6 +1,6 @@
 """验证诊断结算与观察不会改变旧业务契约。"""
 import json
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -46,6 +46,9 @@ class LocalFinishStore:
             **({"diagnostic": values["diagnostic"], "diagnostic_revision": 1}
                if "diagnostic" in values else {}),
         }
+
+    def is_run_cancel_requested(self, _run_id, _token):
+        return False
 
 
 def context():
@@ -179,6 +182,34 @@ def cyclic_observation():
     data = {}
     data["primary"] = data
     return data
+
+
+@pytest.mark.parametrize("payload, reason", [
+    (observation(), "twofa_prior_activation_unconfirmed"),
+    (cyclic_observation(), "task_failure_diagnostics_missing"),
+    ({"primary": {"evidence": {"http_status": object()}}}, "task_failure_diagnostics_missing"),
+])
+def test_native_exception_diagnostic_preserves_original_failure_and_validates_payload(payload, reason):
+    from core.operations import concurrency
+
+    store = LocalFinishStore()
+    execution = SimpleNamespace(execution_id="fixture-execution", claimed_run={"id": 7, "task_id": 8})
+
+    def handler(_context):
+        error = RuntimeError("原任务错误")
+        error.operation_diagnostic = payload
+        raise error
+
+    with patch.object(gateway, "_operation", return_value=store), \
+         patch.object(gateway, "_OPERATION_HANDLERS", {"synthetic": handler}), \
+         patch.object(concurrency, "current_execution", return_value=execution), \
+         patch.object(concurrency, "validate_execution", return_value=True), \
+         patch.object(concurrency, "set_execution_state", return_value=True):
+        result = gateway._execute_operation_handler("synthetic", 7)
+    assert len(store.calls) == 1
+    assert result["status"] == store.calls[0]["status"] == "failed"
+    assert result["error"] == store.calls[0]["error"] == "RuntimeError: 原任务错误"
+    assert store.calls[0]["diagnostic"]["primary"]["reason_code"] == reason
 
 
 @pytest.mark.parametrize("bad_diagnostic", [

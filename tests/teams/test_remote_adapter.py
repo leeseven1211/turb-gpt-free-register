@@ -299,6 +299,20 @@ class TeamRemoteAdapterTests(unittest.TestCase):
         self.http = HttpBoundary(responses)
         return TeamRemoteAdapter(auth=AuthBoundary(self.http))
 
+    def test_http_failure_keeps_request_boundary_for_read_and_write(self):
+        for method in ("GET", "POST", "PATCH", "DELETE"):
+            with self.subTest(method=method):
+                adapter = self.adapter(Response({}, 502))
+                if method == "DELETE":
+                    self.http.delete = self.http.patch
+                auth = SimpleNamespace(session=self.http, access_token="token")
+                with self.assertRaises(TeamRemoteError) as caught:
+                    adapter._request(auth, "/backend-api/accounts/team-a/users", method=method)
+                self.assertEqual(502, caught.exception.http_status)
+                self.assertEqual({"request_method": method, "request_path": "/backend-api/accounts/team-a/users",
+                                  "response_observed": True, "http_status": 502},
+                                 caught.exception.details)
+
     def test_discovery_deduplicates_default_and_does_not_promote_personal_owner(self):
         result = self.adapter(Response(discovery()), Response({}, 403)).discover(7)
         self.assertEqual(["team-a"], [w["workspace_id"] for w in result["workspaces"]])

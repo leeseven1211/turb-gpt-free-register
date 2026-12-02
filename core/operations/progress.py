@@ -1607,6 +1607,8 @@ def _normalize_inline_liveness_events(task_key: str, events: list[dict[str, Any]
         return normalized
 
     if task_key == "extract_link":
+        # 提链自身的预检事件表示外层阶段有独立收口，不能由内联查活开始推成成功。
+        owns_preflight = any(event.get("event_type") == "extract.preflight" for event in events)
         has_refresh = any(
             _raw_stage(event) == "refresh_token"
             or _event_detail(event).get("main_step_id") == "refresh_token"
@@ -1630,7 +1632,7 @@ def _normalize_inline_liveness_events(task_key: str, events: list[dict[str, Any]
 
         def close_outer_preflight(anchor: dict[str, Any]) -> None:
             nonlocal outer_preflight_closed
-            if not outer_preflight_open or outer_preflight_closed:
+            if owns_preflight or not outer_preflight_open or outer_preflight_closed:
                 return
             outer_preflight_closed = True
             ts = _event_time(anchor)
@@ -1688,7 +1690,7 @@ def _normalize_inline_liveness_events(task_key: str, events: list[dict[str, Any]
                         next_detail["child_step_id"] = "preflight"
                     normalized.append({**event, "detail": next_detail})
                     continue
-                if state == "failed" and inline_token_failed:
+                if state == "failed" and inline_token_failed and not owns_preflight:
                     close_outer_preflight(event)
                     target_main = "refresh_token" if (refresh_phase or has_refresh) else "access_token"
                     next_detail = dict(detail)

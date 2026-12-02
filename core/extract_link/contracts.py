@@ -17,6 +17,13 @@ from urllib.parse import urlsplit
 class ProviderError(RuntimeError):
     """安全的 Provider 错误，不包含远端响应正文或凭据。"""
 
+    def __init__(self, *args, diagnostic_code=None, exception_type=None, transport_kind=None, response_observed=None):
+        self.diagnostic_code = diagnostic_code
+        self.diagnostic_exception_type = exception_type
+        self.diagnostic_transport_kind = transport_kind
+        self.diagnostic_response_observed = response_observed
+        super().__init__(*args)
+
 
 class ProviderHTTPError(ProviderError):
     """只保留 HTTP 状态码，供原单续查区分失联和临时故障。"""
@@ -25,7 +32,7 @@ class ProviderHTTPError(ProviderError):
         if type(http_status) is not int or not 100 <= http_status <= 599:
             raise ValueError("HTTP 状态码无效")
         self.http_status = http_status
-        super().__init__(f"平台请求失败（HTTP {http_status}）")
+        super().__init__(f"平台请求失败（HTTP {http_status}）", response_observed=True)
 
 
 class ProviderUnsupported(ProviderError):
@@ -162,9 +169,9 @@ def response_dict(response: object) -> dict:
     try:
         data = response.json() if callable(getattr(response, "json", None)) else response
     except Exception:
-        raise ProviderError("Provider 返回格式无效") from None
+        raise ProviderError("Provider 返回格式无效", diagnostic_code="extract_provider_response_error", response_observed=True) from None
     if not isinstance(data, dict):
-        raise ProviderError("Provider 返回格式无效")
+        raise ProviderError("Provider 返回格式无效", diagnostic_code="extract_provider_response_error", response_observed=True)
     return data
 
 
@@ -185,29 +192,30 @@ def _safe_exception_type(error: Exception) -> str:
     return exception_type
 
 
-def _transport_error_message(error: Exception) -> str:
+def _transport_error(error: Exception) -> ProviderError:
     reason = error.reason if isinstance(error, URLError) and isinstance(error.reason, Exception) else error
     exception_type = _safe_exception_type(reason)
     curl_code = getattr(reason, "code", None) if type(reason).__module__.startswith("curl_cffi.") else None
     if isinstance(reason, ssl.SSLCertVerificationError) or curl_code in {51, 60}:
-        category = "TLS 证书校验失败"
+        category, code, kind = "TLS 证书校验失败", "extract_certificate_error", "tls"
     elif isinstance(reason, TimeoutError) or curl_code == 28:
-        category = "请求超时"
+        category, code, kind = "请求超时", "extract_request_timeout", "timeout"
     elif isinstance(reason, socket.gaierror) or curl_code == 6:
-        category = "域名解析失败"
+        category, code, kind = "域名解析失败", "extract_provider_dns_error", "dns"
     elif isinstance(reason, ssl.SSLError) or curl_code == 35:
-        category = "TLS 连接失败"
+        category, code, kind = "TLS 连接失败", "extract_tls_error", "tls"
     elif isinstance(reason, ConnectionError) or curl_code in {5, 7, 52, 55, 56}:
-        category = "连接失败"
+        category, code, kind = "连接失败", "extract_provider_connection_error", "connection"
     else:
-        category = "请求异常"
-    return f"Provider {category}（异常类型：{exception_type}）"
+        category, code, kind = "请求异常", "extract_provider_request_error", "error"
+    return ProviderError(f"Provider {category}（异常类型：{exception_type}）", diagnostic_code=code,
+                         exception_type=exception_type, transport_kind=kind, response_observed=False)
 
 
 def request(transport, method: str, path: str, *, body=None, headers=None, timeout=30):
     transport_failed = False
     transport_status = None
-    transport_error = "Provider 请求异常（异常类型：Exception）"
+    transport_error = None
     try:
         result = transport.request(method, path, json=body, headers=headers or {}, timeout=timeout)
     except ProviderError:
@@ -215,27 +223,29 @@ def request(transport, method: str, path: str, *, body=None, headers=None, timeo
     except HTTPError as exc:
         transport_failed = True
         transport_status = _http_status(exc.code)
-        transport_error = _transport_error_message(exc)
+        transport_error = _transport_error(exc)
     except Exception as exc:
         transport_failed = True
         transport_status = _http_status(getattr(getattr(exc, "response", None), "status_code", None))
-        transport_error = _transport_error_message(exc)
+        transport_error = _transport_error(exc)
     # 在异常处理块外抛出安全错误，避免保留可能带 URL 或响应正文的原异常链。
     if transport_failed:
         if transport_status is not None and not 200 <= transport_status < 300:
             raise ProviderHTTPError(transport_status)
-        raise ProviderError(transport_error)
+        raise transport_error
     try:
         status_code = getattr(result, "status_code", None)
         if status_code is not None:
             status = _http_status(status_code)
             if status is None:
-                raise ProviderError("Provider 响应状态码无效")
+                raise ProviderError("Provider 响应状态码无效", diagnostic_code="extract_provider_response_error", response_observed=True)
             if not 200 <= status < 300:
                 raise ProviderHTTPError(status)
         return response_dict(result)
     except ProviderError:
         raise
     except Exception as exc:
-        response_error = f"Provider 响应读取异常（异常类型：{_safe_exception_type(exc)}）"
-    raise ProviderError(response_error)
+        exception_type = _safe_exception_type(exc)
+        response_error = f"Provider 响应读取异常（异常类型：{exception_type}）"
+    raise ProviderError(response_error, diagnostic_code="extract_provider_response_error", exception_type=exception_type,
+                        response_observed=True)

@@ -105,6 +105,8 @@ def isolated_maintenance_database(monkeypatch, tmp_path, tmp_path_factory):
 
     records.reset_ready()
     records.init()
+    monkeypatch.setattr(account_task_store, "_SCHEMA", schema)
+    monkeypatch.setattr(account_task_store, "_READY_KEY", "")
     account_task_store.init()
     store.init()
     permits.ensure_tables()
@@ -299,8 +301,15 @@ def test_failed_refresh_keeps_candidate_and_persists_failure_across_service_rest
     maintenance.start_check()
     worker.finish()
     good = maintenance.status()["candidate"]
-    maintenance.start_check()
+    accepted = maintenance.start_check()
     worker.finish()
+    from core.storage.operations import store
+
+    task = store.get_task(accepted["task_id"], include_events=False)
+    assert task["diagnostic_state"] == "ready"
+    primary = task["diagnostic"]["primary"]
+    assert primary["reason_code"] == "fetch_or_cache_failed"
+    assert primary["location"]["step_id"] == "sentinel_check"
     restored = service(cache).status()
     assert restored["last_status"] == "failed"
     assert restored["last_checked_at"] == 1700000000.0

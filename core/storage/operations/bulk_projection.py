@@ -63,7 +63,8 @@ def project_pending(*, limit: int = 200) -> int:
 
 
 def project_batch(batch_id: int, *, limit: int = 200) -> int:
-    from core.bulk_operations.results import project_many
+    from core.bulk_operations.results import project_many, selected_run
+    from core.storage.operations.diagnostic_reads import apply_read_state, diagnostic_validity_sql, selected_diagnostic_source_cur
 
     bulk_schema.init()
     with connect() as conn, conn.cursor() as cur:
@@ -103,7 +104,7 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
         )
         targets = [dict(x) for x in cur.fetchall()]
         cur.execute(
-            f"""SELECT l.target_round_id,l.relation,l.execution_generation AS generation,r.id,r.task_id,r.status,
+            f"""SELECT l.target_round_id,l.relation,l.execution_generation AS generation,r.id,r.task_id,r.status,r.source_system,
           r.started_at,r.cancel_requested_at,r.cancel_reason,r.progress_stage,r.error_code,r.result_summary,
           jsonb_build_object('required_steps',r.data->'required_steps','configured_steps',r.data->'configured_steps',
             'remote_intent',r.data->'remote_intent','force_refresh',r.data->'force_refresh','blocked',r.data->'blocked') AS data
@@ -114,6 +115,16 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
         owned = defaultdict(list)
         for row in cur.fetchall():
             owned[row["target_round_id"]].append(dict(row))
+        winners = [selected_run(candidates) for candidates in owned.values()]
+        if winners:
+            sources = selected_diagnostic_source_cur(cur, run_alias="r", source_systems={row["source_system"] for row in winners})
+            cur.execute(
+                f"""SELECT r.id,r.diagnostic,r.diagnostic_revision,{diagnostic_validity_sql(run_alias="r", sources=sources)} AS diagnostic_check
+                    FROM {table("operation_runs")} r WHERE r.id=ANY(%s)""",
+                ([row["id"] for row in winners],))
+            diagnostics = {row["id"]: apply_read_state(dict(row)) for row in cur.fetchall()}
+            for winner in winners:
+                winner.update(diagnostics.get(winner["id"], {}))
         cur.execute(
             f"""SELECT DISTINCT l.target_round_id,d.id,d.status,d.dependency_type,d.child_status,d.child_result,
           d.payload->>'parent_run_id' AS parent_run_id

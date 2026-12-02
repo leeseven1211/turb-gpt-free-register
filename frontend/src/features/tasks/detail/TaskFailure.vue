@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { OperationRun } from '../../../api/tasks';
+import type { OperationRun, TaskId } from '../../../api/tasks';
+import DiagnosticPanel from './DiagnosticPanel.vue';
 import { errorText, label } from '../presentation';
 import { failureIsInferred, failureMessage, text, type Failure } from './model';
 
-const props = defineProps<{ failure?: Failure | null; execution?: Pick<OperationRun, 'error_message' | 'error_info'> | null; status?: string | null; suppressInferredFailure?: boolean }>();
+const props = defineProps<{ failure?: Failure | null; execution?: Pick<OperationRun, 'error_message' | 'error_info' | 'diagnostic' | 'diagnostic_state' | 'diagnostic_revision'> | null; status?: string | null; suppressInferredFailure?: boolean }>();
+const emit = defineEmits<{child: [TaskId, TaskId | null]}>();
 const inferredFailure = computed(() => props.failure && failureIsInferred(props.failure) ? props.failure : null);
 const effectiveFailure = computed(() => props.suppressInferredFailure && inferredFailure.value ? null : props.failure);
 const normalize = (value: unknown) => text(value).replace(/\s+/g, ' ').trim();
@@ -79,7 +81,8 @@ const evidence = computed(() => ({
 </script>
 
 <template>
-  <details v-if="effectiveFailure || hasExecutionError" class="tc-progress-failure tc-task-failure">
+  <DiagnosticPanel v-if="execution?.diagnostic_state === 'ready' || execution?.diagnostic_state === 'stale'" :diagnostic="execution.diagnostic" :state="execution.diagnostic_state" :revision="execution.diagnostic_revision" :raw="execution.error_message" @child="(taskId, runId) => emit('child', taskId, runId)" />
+  <details v-else-if="effectiveFailure || hasExecutionError" class="tc-progress-failure tc-task-failure">
     <summary>
       <strong v-if="effectiveFailure">{{ failureIsInferred(effectiveFailure) ? '历史失败位置' : '失败位置' }}：{{ failureLocation }}</strong>
       <strong v-else>执行失败</strong>

@@ -12,6 +12,8 @@
 
 ## 全局约束
 
+- 不为常规开发或验收专门构造 50 万级任务数据，不执行这类大规模造数基准，也不将其作为交付门槛。优先使用现有数据和与改动直接相关的回归测试；只有用户明确要求时才开展大规模造数或压测。
+
 - 不允许执行 rm -r 或 rm -rf；保留其他会话及用户修改。
 - 注册步骤、参数、顺序、页面操作、分支、超时、重试和状态流转受保护。
 - 旧 status、错误正文、cause_code、next_actions、远端回执、结算及重跑资格保持原义；诊断不生成新门禁。
@@ -141,12 +143,12 @@ assert log_stage_after == log_stage_before
 
 **接口：** API 增 diagnostic/revision/state；`_apply_current_run_projection` 仅从已有当前 Run 选择结果投影。progress.failure 和 error_info 使用同一 project_diagnostic。
 
-- [ ] 增列表 Run 的规范诊断列及必要旧字段路径，避免读取整份私有 data；不改“活动优先”的当前 Run 选择。
-- [ ] 为注册兼容来源增加窄诊断更新入口，普通 UPSERT 不覆盖有效规范诊断；不调用全量 sync_registration_job 做诊断重刷。
-- [ ] 在开启证据有效性校验前交付主证据保留及 Run 诊断归档：部分归档暂留每 Run 最多 4 条主证据至 Task 最后一段，最终段与 Run 一起核验、归档和删除；Run diagnostic_revision 参与删除前校验。测试中间清理不使诊断失效，最后一段仍能完成清理。
-- [ ] 实现同一 diagnostic_basis_sql/diagnostic_validity_sql，窄读取有效源字段和至多 4 个主证据；source_token 由数据库内置 md5(jsonb_build_array(...)::text) 计算，不在 Python 复刻。每类适配器登记采用的事件输入投影，token 包含已采用的正文、错误码、关联身份等全部输入；新增仅修改事件正文就变 stale 的用例。stale 不命中确定原因筛选，分页/计数/分面和 API 使用同一判定。
-- [ ] 统一列表/详情/progress 中的主原因、阶段和版本，缓存键增加 diagnostic_revision/source basis/catalog version。测试来源 overlay 在尚未重刷 operation Run 时变化也能识别失效。
-- [ ] 验证当前 Run 场景：
+- [x] 增列表 Run 的规范诊断列及必要旧字段路径，避免读取整份私有 data；不改“活动优先”的当前 Run 选择。
+- [x] 为注册兼容来源增加窄诊断更新入口，普通 UPSERT 不覆盖有效规范诊断；不调用全量 sync_registration_job 做诊断重刷。
+- [x] 在开启证据有效性校验前交付主证据保留及 Run 诊断归档：部分归档暂留每 Run 最多 4 条主证据至 Task 最后一段，最终段与 Run 一起核验、归档和删除；Run diagnostic_revision 参与删除前校验。测试中间清理不使诊断失效，最后一段仍能完成清理。
+- [x] 实现同一 diagnostic_basis_sql/diagnostic_validity_sql，窄读取有效源字段和至多 4 个主证据；source_token 由数据库内置 md5(jsonb_build_array(...)::text) 计算，不在 Python 复刻。每类适配器登记采用的事件输入投影，token 包含已采用的正文、错误码、关联身份等全部输入；新增仅修改事件正文就变 stale 的用例。stale 不命中确定原因筛选，分页/计数/分面和 API 使用同一判定。
+- [x] 统一列表/详情/progress 中的主原因、阶段和版本，缓存键增加 diagnostic_revision/source basis/catalog version。测试来源 overlay 在尚未重刷 operation Run 时变化也能识别失效。
+- [x] 验证当前 Run 场景：
 
 ```python
 assert listing['diagnostic'] == detail_current['diagnostic']
@@ -155,7 +157,7 @@ assert selected_active['id'] != old_failed_run['id']
 assert old_failed_run['diagnostic']['primary']['reason_code'] not in current_filter_hits
 ```
 
-- [ ] 运行新增 read-model、现有注册诊断/进度/API 测试；确认旧客户端字段仍可读，查询不写库，后端结构改动的前端类型同步生成并检查。
+- [x] 运行新增 read-model、现有注册诊断/进度/API 测试；确认旧客户端字段仍可读，查询不写库，后端结构改动的前端类型同步生成并检查。
 
 ## P06：切断展示反写与控制兼容收口
 
@@ -200,11 +202,11 @@ assert browser.call_count == 0
 
 **文件：** core/codex/retry_service.py；core/accounts/operation_results.py、completion_execution.py；core/accounts/password_setup/{service,reset}.py；core/accounts/email_change/service.py；必要的已有注册后处理 catch。
 
-- [ ] 保留协议异常已有 code/operation/HTTP/异常类型；浏览器包装附安全诊断属性，原异常类型、字符串和回退规则不变。
-- [ ] 协议失败后浏览器成功标记 related_causes.recovered；双失败保留两条原因，最终主原因绑定实际终止动作。
-- [ ] 所有 setup 步骤统一汇集 step_diagnostics；unknown 提前返回前透传诊断，不移动原提前返回。
-- [ ] 换绑 OTP/verify 拒绝/verify 超时/本地写回失败、改密已确认但收尾失败分别加入用例；同时断言旧请求与账号更新轨迹相同。
-- [ ] 验证 password 命名的步骤不会被旧 scrub 丢掉：
+- [x] 保留协议异常已有 code/operation/HTTP/异常类型；浏览器包装附安全诊断属性，原异常类型、字符串和回退规则不变。
+- [x] 协议失败后浏览器成功标记 related_causes.recovered；双失败保留两条原因，最终主原因绑定实际终止动作。
+- [x] 所有 setup 步骤统一汇集 step_diagnostics；unknown 提前返回前透传诊断，不移动原提前返回。
+- [x] 换绑 OTP/verify 拒绝/verify 超时/本地写回失败、改密已确认但收尾失败分别加入用例；同时断言旧请求与账号更新轨迹相同。
+- [x] 验证 password 命名的步骤不会被旧 scrub 丢掉：
 
 ```python
 assert readback['diagnostic']['issues'][0]['location']['step_id'] == 'set_password'
@@ -212,14 +214,14 @@ assert after_calls == before_calls
 assert after_result['status'] == before_result['status']
 ```
 
-- [ ] 运行 test_account_setup_step_results、test_email_change_reporting、test_password_reset_receipt、test_completion_execution_boundaries 和新契约测试；注册只检查外围适配，禁止新增 report_job_progress。
+- [x] 运行 test_account_setup_step_results、test_email_change_reporting、test_password_reset_receipt、test_completion_execution_boundaries 和新契约测试；注册只检查外围适配，禁止新增 report_job_progress。
 
 ## P09：2B 查活、套餐和巡检
 
 **文件：** core/accounts/liveness/service.py、plans/{errors,service,at_recovery}.py、inspection/service.py、deactivation/mail_scan.py；core/bulk_operations/results.py。
 
-- [ ] 先修逐国 code/error_code 无损映射，再接认证细因与内联消费者；登记单国、多国、自动刷新及后台入口。
-- [ ] 把原 country code/summary 映射为 issues 与证据，保持旧计数；加入测试：
+- [x] 先修逐国 code/error_code 无损映射，再接认证细因与内联消费者；登记单国、多国、自动刷新及后台入口。
+- [x] 把原 country code/summary 映射为 issues 与证据，保持旧计数；加入测试：
 
 ```python
 assert country_issue['reason_code'] == 'network_dns_failed'
@@ -228,16 +230,16 @@ assert bulk_country_issue['reason_code'] == country_issue['reason_code']
 assert inspection_result['status'] == baseline_inspection_status
 ```
 
-- [ ] 巡检 AT 成功而套餐失败保留原 success，issues 展示套餐原因；未发现停用邮件不当扫描失败。
-- [ ] 运行 tests/accounts/test_plan_failure_causes.py、tests/bulk/test_result_presentation.py、tests/operations/test_plan_failure_read_projection.py、tests/accounts/test_account_inspection.py、test_deactivation_mail_reporting.py；逐入口 review，不改恢复/重试条件。
+- [x] 巡检 AT 成功而套餐失败保留原 success，issues 展示套餐原因；未发现停用邮件不当扫描失败。
+- [x] 运行 tests/accounts/test_plan_failure_causes.py、tests/bulk/test_result_presentation.py、tests/operations/test_plan_failure_read_projection.py、tests/accounts/test_account_inspection.py、test_deactivation_mail_reporting.py；逐入口 review，不改恢复/重试条件。
 
 ## P10：2C Codex 与同步
 
 **文件：** core/codex/{operation_service,token_refresh_service,oauth,retry_service}.py、core/codex/roxy/oauth.py；core/integrations/{c2a,sub2api}/。
 
-- [ ] 先接已有结构化同步结果作为适配样板，再接 Token 刷新、OAuth、扫描修复关联。
-- [ ] 原 cause 白名单裁剪只从诊断侧修补，保留原结果控制字段；凭证保存/读回、远端上传分别进入 actions。
-- [ ] 覆盖 durable 与同步 refresh_credential、旧补跑、自动/手动上传、定时扫描/补传。关键断言：
+- [x] 先接已有结构化同步结果作为适配样板，再接 Token 刷新、OAuth、扫描修复关联。
+- [x] 原 cause 白名单裁剪只从诊断侧修补，保留原结果控制字段；凭证保存/读回、远端上传分别进入 actions。
+- [x] 覆盖 durable 与同步 refresh_credential、旧补跑、自动/手动上传、定时扫描/补传。关键断言：
 
 ```python
 assert credential_result['business_result'] == 'confirmed_success'
@@ -246,16 +248,16 @@ assert authorization_result['status'] == baseline_authorization_status
 assert scan_diagnostic['related_causes'][0]['run_id'] == repair_run_id
 ```
 
-- [ ] 运行 codex_operation_semantics、codex_token_refresh_durable、codex_oauth_sub2api、c2a_manual_sync、sub2api_manual_upload、sub2api_jobs 及两类 monitor 的相关测试；review 上传失败不改变授权成功判定。
+- [x] 运行 codex_operation_semantics、codex_token_refresh_durable、codex_oauth_sub2api、c2a_manual_sync、sub2api_manual_upload、sub2api_jobs 及两类 monitor 的相关测试；review 上传失败不改变授权成功判定。
 
 ## P11：2D 提链支付与销售
 
 **文件：** core/extract_link/{independent_payment,service,contracts}.py、core/payments/xxsyun.py、core/sales/{service,runtime,adapters,history}.py、core/operations/stages.py。
 
-- [ ] 首先将 provider 限定的 failure_code 映射到稳定原因；测试 MATERIAL_UNSUPPORTED、INVALID_AT、LINK_EXPIRED。
-- [ ] 按四平台、三模式、native/XXSYUN 补模板和既有边界观察，不新增支付或查询调用；校验直接终态与延期恢复。
-- [ ] 销售保留写失败和回读失败两个原因，只在明确 HTTP 来源时填 HTTP status；SalesError.status 不能一律当 HTTP。
-- [ ] 验证：
+- [x] 首先将 provider 限定的 failure_code 映射到稳定原因；测试 MATERIAL_UNSUPPORTED、INVALID_AT、LINK_EXPIRED。
+- [x] 按四平台、三模式、native/XXSYUN 补模板和既有边界观察，不新增支付或查询调用；校验直接终态与延期恢复。
+- [x] 销售保留写失败和回读失败两个原因，只在明确 HTTP 来源时填 HTTP status；SalesError.status 不能一律当 HTTP。
+- [x] 验证：
 
 ```python
 assert payment_diagnostic['primary']['resolution'] == 'identified'
@@ -265,16 +267,16 @@ assert len([sales_diagnostic['primary'], *sales_diagnostic['related_causes']]) =
 assert request_calls_after == request_calls_before
 ```
 
-- [ ] 运行 independent_payment_integration、extract_link_reporting、extract_link_provider_http_errors、extract_workbench_error_details、sales_service、sales_error_catalog 的相关用例；分支付和销售两个提交 review。
+- [x] 运行 independent_payment_integration、extract_link_reporting、extract_link_provider_http_errors、extract_workbench_error_details、sales_service、sales_error_catalog 的相关用例；分支付和销售两个提交 review。
 
 ## P12：2E 父子、Team 与批量
 
 **文件：** core/teams/execution.py 及叶子适配器；core/accounts/{completion_execution,completion_dependencies}.py；core/operations/{bulk_mutation_worker,bulk_terminate_command,contracts}.py；相关依赖投影。
 
-- [ ] 先叶子，再 Team 父任务，再补全续接，最后批量顶层摘要；同一父 Run 只接受实际关联的子 Run。
-- [ ] 保留子诊断完整引用和成功/失败/等待计数；未知原因不能压成父任务泛化失败。
-- [ ] 批量摘要按目录原因分组，保留明细入口和受控异常类型，不把全部 item 复制进 Run JSON。
-- [ ] 只改变诊断成果字段，不改原 partial_success 或依赖状态：
+- [x] 先叶子，再 Team 父任务，再补全续接，最后批量顶层摘要；同一父 Run 只接受实际关联的子 Run。
+- [x] 保留子诊断完整引用和成功/失败/等待计数；未知原因不能压成父任务泛化失败。
+- [x] 批量摘要按目录原因分组，保留明细入口和受控异常类型，不把全部 item 复制进 Run JSON。
+- [x] 只改变诊断成果字段，不改原 partial_success 或依赖状态：
 
 ```python
 assert diagnostic['aggregate']['observed_outcome'] == 'all_failed'
@@ -283,15 +285,15 @@ assert diagnostic['related_causes'][0]['run_id'] == actual_child_run_id
 assert summary['failed_count'] == sum(group['count'] for group in summary['reason_groups'])
 ```
 
-- [ ] 运行 teams execution_diagnostics/execution_stages、operations team_child_progress/bulk_mutation_worker/bulk_terminate_command、accounts completion_continuation；对重跑产生新子 Run 的场景单独验收。
+- [x] 运行 teams execution_diagnostics/execution_stages、operations team_child_progress/bulk_mutation_worker/bulk_terminate_command、accounts completion_continuation；对重跑产生新子 Run 的场景单独验收。
 
 ## P13：2F 注册外围与维护
 
 **文件：** core/registration/{service,standalone,failure_diagnostics}.py；既有 Roxy/proto2/Rust 结果适配；core/storage/operations/projection.py；core/maintenance/sentinel.py。
 
-- [ ] 同一纯适配函数接 worker/CLI/继续注册结果，保留 job/Run/Attempt 和驱动身份；不增加注册检查点调用。
-- [ ] 规范诊断写入 operation Run，普通同步不覆盖；明确的新来源用窄更新，不执行全量业务投影。
-- [ ] 用合成来源双次同步及新旧 Run 进行断言：
+- [x] 同一纯适配函数接 worker/CLI/继续注册结果，保留 job/Run/Attempt 和驱动身份；不增加注册检查点调用。
+- [x] 规范诊断写入 operation Run，普通同步不覆盖；明确的新来源用窄更新，不执行全量业务投影。
+- [x] 用合成来源双次同步及新旧 Run 进行断言：
 
 ```python
 assert diagnostic_after_second_sync == diagnostic_after_first_sync
@@ -301,16 +303,16 @@ assert registration_checkpoint_calls_after == registration_checkpoint_calls_befo
 assert retry_info_after == retry_info_before
 ```
 
-- [ ] 维护预检及资源检查分别映射；运行 registration_current_diagnostics、registration_projection_batching、registration_diagnostic_correction、protocol_standalone、registration_service_postprocess_contract、sentinel_maintenance 相关用例。任何行为变化先从本提交拆出。
+- [x] 维护预检及资源检查分别映射；运行 registration_current_diagnostics、registration_projection_batching、registration_diagnostic_correction、protocol_standalone、registration_service_postprocess_contract、sentinel_maintenance 相关用例。任何行为变化先从本提交拆出。
 
 ## P14：统一 API、页面、标签和筛选
 
 **文件：** core/operations/{contracts,query_service,presentation}.py；core/storage/operations/store.py；contracts/task-center.openapi.json；frontend/src/api/tasks.ts、features/tasks/、shared/errorLabels.ts、生成类型及标签。
 
-- [ ] 增 failure_step/reason_category/reason_code/diagnostic_state；旧 stage 参数不改义；计数、分页、分面共用当前 Run 关系。
-- [ ] 添加三个窄表达式索引并检验查询计划；使用代表性 50 万任务隔离数据比较无过滤、阶段/原因过滤、分面，不以逐行 Python 分类作为查询实现。
-- [ ] 页面同时展示具体原因与确认事实；详情统一引用；完成对应测试后才删前端纠偏。
-- [ ] 端到端断言：
+- [x] 增 failure_step/reason_category/reason_code/diagnostic_state；旧 stage 参数不改义；计数、分页、分面共用当前 Run 关系。
+- [x] 添加三个窄表达式索引并检验查询计划；使用直接相关的隔离回归验证无过滤、阶段/原因过滤、分面及当前 Run 选择，不以逐行 Python 分类作为查询实现。按用户最新要求，取消 50 万数据造数与基准测试，不作为验收门槛。
+- [x] 页面同时展示具体原因与确认事实；详情统一引用；完成对应测试后才删前端纠偏。
+- [x] 端到端断言：
 
 ```typescript
 expect(row.text()).toContain('历史激活未确认');
@@ -320,7 +322,7 @@ expect(filteredIds).toContain(targetId);
 expect(detailReason).toEqual(listReason);
 ```
 
-- [ ] 执行 `npm --prefix frontend run generate:api`、`npm --prefix frontend run generate:labels`、受影响 tasks/shared 测试及 `npm --prefix frontend run build`。
+- [x] 执行 `npm --prefix frontend run generate:api`、`npm --prefix frontend run generate:labels`、受影响 tasks/shared 测试及 `npm --prefix frontend run build`。
 - [ ] 在本地授权发布后真实浏览器验收截图等六类场景；未规范化旧记录有覆盖说明，不能静默遗漏。全范围原因筛选发布依赖 P15 覆盖核验。
 
 ## P15：历史只读清单与规范化物化
@@ -329,10 +331,10 @@ expect(detailReason).toEqual(listReason);
 
 **接口：** preview 只读输出 manifest；apply 通过现有 bulk_mutation 的 task_diagnostic_correct 分块命令提交；仓储 `apply_diagnostic_correction_cur` 只改诊断和审计。
 
-- [ ] 建立 revisions 审计表、change_key 幂等及 source_token/主证据 token CAS；目标 Run 终态和版本不匹配时跳过。
-- [ ] 首次写入修订前，将审计加入 history._sections/_SECTIONS、Piece.expected/_check/commit 和归档读取；修订最大版本/数量参加删除前 CAS。归档中发生更正必须让删除校验失败；部分段不删审计，最终段完整归档并可完成清理；旧版清理导致 FK SET NULL 时保留 UUID 及快照。测试 archived_payload 中的 diagnostic_revisions 与原修订完全一致。
-- [ ] 只读列出三类候选：可确定规范化/更正、只能撤销误归因、证据缺失。NULL 诊断可以物化为明确缺口，不假装找出根因。
-- [ ] 固定执行和恢复测试：
+- [x] 建立 revisions 审计表、change_key 幂等及 source_token/主证据 token CAS；目标 Run 终态和版本不匹配时跳过。
+- [x] 首次写入修订前，将审计加入 history._sections/_SECTIONS、Piece.expected/_check/commit 和归档读取；修订最大版本/数量参加删除前 CAS。归档中发生更正必须让删除校验失败；部分段不删审计，最终段完整归档并可完成清理；旧版清理导致 FK SET NULL 时保留 UUID 及快照。测试 archived_payload 中的 diagnostic_revisions 与原修订完全一致。
+- [x] 只读列出三类候选：可确定规范化/更正、只能撤销误归因、证据缺失。NULL 诊断可以物化为明确缺口，不假装找出根因。
+- [x] 固定执行和恢复测试：
 
 ```python
 assert apply_once['revision'] == apply_again['revision']
@@ -343,16 +345,16 @@ assert remote_calls == []
 ```
 
 - [ ] API 明确返回批次、覆盖率、跳过数和预览对照；两端分别生成清单，在授权后执行低风险规范化，完成 P14 筛选覆盖验收。
-- [ ] 注入分块中断并通过原命令恢复，确认不重复修订；不新增后台 worker，不从开发脚本放行生产数据库。
+- [x] 注入分块中断并通过原命令恢复，确认不重复修订；不新增后台 worker，不从开发脚本放行生产数据库。
 
 ## P16：有证据的历史更正与撤销
 
 **文件：** core/storage/operations/diagnostics.py；维护应用服务；tests/storage/test_diagnostic_revisions.py。
 
-- [ ] 实现截图类规则：严格核对旧激活未确认的具体事实与本次未提交；不能只见 network 就归为 2FA。
-- [ ] 对成功事件误归因且无其他证据的历史记录，仅把规范失败位置置空并记录原值，不改业务状态或事件。
-- [ ] 撤销新增一条审计修订，要求当前 revision 正好是目标修订之后的版本；后续已修改则跳过。
-- [ ] 核验：
+- [x] 实现截图类规则：严格核对旧激活未确认的具体事实与本次未提交；不能只见 network 就归为 2FA。
+- [x] 对成功事件误归因且无其他证据的历史记录，仅把规范失败位置置空并记录原值，不改业务状态或事件。
+- [x] 撤销新增一条审计修订，要求当前 revision 正好是目标修订之后的版本；后续已修改则跳过。
+- [x] 核验：
 
 ```python
 assert original_events_after == original_events_before
@@ -396,6 +398,12 @@ assert all(case.control_output == case.baseline_control_output for case in behav
 npm --prefix frontend run test -- src/features/tasks src/shared/errorLabels.test.ts
 npm --prefix frontend run build
 ```
+
+## 当前实施与验收状态（2026-12-03）
+
+P01–P13 的分域实现已完成独立评审及直接回归；P17 来源指纹和部署环境冻结修复也已通过复评。正在与当前主干整合，并补齐主干新增加的任务类型。P14 已完成本地构建、六例只读浏览器预览；P15–P16 的预览、物化、撤销与审计在隔离库验证，尚未操作真实历史记录。复选框中的部署、两端实际覆盖清单和历史写入保留未完成，不能把本地验收等同发布。
+
+50 万级基准已按用户要求取消，主干已删除的 900 秒 crash harness 不再恢复为本轮门槛；保留直接受影响的 durable/结算回归。
 
 ## 完成定义
 

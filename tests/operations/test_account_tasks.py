@@ -485,6 +485,11 @@ class CodexRetryTaskTests(unittest.TestCase):
         self.assertEqual(summary["workspace_target"], target)
         self.assertNotIn("callback_url", summary)
         self.assertNotIn("access_token", summary)
+        self.assertNotIn("diagnostic", summary)
+        diagnostic = finish.call_args.kwargs["diagnostic"]
+        self.assertEqual("codex_workspace_mismatch", diagnostic["primary"]["reason_code"])
+        self.assertEqual("workspace_select", diagnostic["primary"]["location"]["operation"])
+        self.assertNotIn("synthetic-private-token", str(diagnostic))
 
     def test_worker_records_sanitized_task_instance(self):
         with (

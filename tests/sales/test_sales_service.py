@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from unittest.mock import patch
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from cryptography.fernet import Fernet
@@ -476,6 +477,80 @@ class SalesServiceTests(PostgresTestCase):
         self.assertEqual("listed", job["result_summary"]["items"][0]["status"])
         self.assertEqual("source_timeout", job["result_summary"]["items"][0]["archive_error_code"])
         self.assertTrue(store.get_item(second)["archive_pending"])
+
+        run = operations.get_run(accepted["run_id"])
+        self.assertEqual("ready", operations.get_task(accepted["task_id"], include_events=False)["diagnostic_state"])
+        cause = run["diagnostic"]["primary"]
+        self.assertEqual("source_timeout", cause["reason_code"])
+        self.assertEqual("sales_archive", cause["location"]["stage"])
+        self.assertNotIn("http_status", cause["evidence"])
+
+    def test_worker_persists_listing_write_and_readback_causes_without_changing_result(self):
+        fixture = install_native_settlement_fixture(self)
+        self.addCleanup(fixture.close)
+        runtime.register_handler()
+        self.addCleanup(task_gateway.unregister_operation_handler, "sales_sync")
+        remote, = self._add("oracle", 17)
+        accepted = self._submit(remote)
+        trace = []
+
+        def write(_product, _lines):
+            trace.append("写入")
+            raise SalesError("shop_auth_invalid", "合成平台业务拒绝", 401)
+
+        def inventory(_product):
+            trace.append("回读")
+            if len(trace) == 1:
+                return []
+            raise SalesError("shop_http_error", "合成店铺回读失败", 502) from HTTPError(
+                "https://example.test/stock", 502, "synthetic", {}, None,
+            )
+
+        with patch.object(self.merchant, "import_inventory", side_effect=write), patch.object(self.merchant, "inventory", side_effect=inventory):
+            task_gateway._execute_operation_handler("sales_sync", accepted["run_id"])
+            fixture.wait_for_run_released(accepted["run_id"])
+
+        self.assertEqual(["回读", "写入", "回读"], trace)
+        self.assertEqual([], self.remote.archive_calls)
+        run = operations.get_run(accepted["run_id"])
+        self.assertEqual("failed", run["status"])
+        self.assertEqual("shop_http_error", run["result_summary"]["error_code"])
+        diagnostic = run["diagnostic"]
+        projected = operations.get_task(accepted["task_id"], include_events=False)
+        self.assertEqual("ready", projected["diagnostic_state"])
+        self.assertEqual(diagnostic, projected["runs"][0]["diagnostic"])
+        self.assertEqual("sales_inventory_readback", diagnostic["primary"]["location"]["operation"])
+        self.assertEqual(502, diagnostic["primary"]["evidence"]["http_status"])
+        issue, = diagnostic["issues"]
+        self.assertEqual("shop_auth_invalid", issue["reason_code"])
+        self.assertEqual("sales_inventory_import", issue["location"]["operation"])
+        self.assertNotIn("http_status", issue["evidence"])
+
+    def test_worker_keeps_failed_archive_as_cleanup_when_other_item_not_listed(self):
+        fixture = install_native_settlement_fixture(self)
+        self.addCleanup(fixture.close)
+        runtime.register_handler()
+        self.addCleanup(task_gateway.unregister_operation_handler, "sales_sync")
+        remote, = self._add("oracle", 17)
+        local, = self._add("local", 17)
+        self.remote.archive_failure = True
+        self.merchant.result_mode = "partial"
+        accepted = self._submit(remote, local)
+
+        task_gateway._execute_operation_handler("sales_sync", accepted["run_id"])
+        fixture.wait_for_run_released(accepted["run_id"])
+
+        run = operations.get_run(accepted["run_id"])
+        self.assertEqual("partial_success", run["status"])
+        self.assertEqual(1, run["result_summary"]["archive_failed_count"])
+        self.assertEqual(1, run["result_summary"]["failed_count"])
+        diagnostic = run["diagnostic"]
+        self.assertEqual("listing_inventory_unconfirmed", diagnostic["primary"]["reason_code"])
+        self.assertEqual([("cleanup", "source_timeout")], [
+            (cause["relation"], cause["reason_code"]) for cause in diagnostic["related_causes"]
+        ])
+        self.assertEqual([17], self.remote.archive_calls)
+        self.assertEqual([], self.local.archive_calls)
 
     def test_periodic_sync_skips_a_shop_that_changed_owner_after_scan(self):
         scanned = store.list_shops()

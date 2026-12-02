@@ -21,6 +21,7 @@ from core.email.provider import wait_for_otp
 from core.auth.humanize import delay as human_delay
 from core.sms import provider as sms_provider
 from core.operations.runtime import OperationCancelled, call_cancellable, cancellable_sleep, check_cancelled, current_token, report_stage
+from core.operations.diagnostics.adapters import codex as diagnostics
 from core.auth.protocol.openai_auth import AccountUnusableError, detect_account_unusable_response_body
 from core.browser.roxy.client import RoxyBrowserClient
 from core.auth.browser.auth_context import AuthExecutionContext, checkpoint as _auth_checkpoint, current_execution_context, execution_context
@@ -3088,6 +3089,7 @@ def _run_roxy_codex_oauth_once(
     if otp_provider is None:
         otp_provider = wait_for_otp
 
+    diagnostics.oauth_attempt()
     client = None if reuse_existing_profile else RoxyBrowserClient()
     if not reuse_existing_profile and not profile_id:
         from core.browser.roxy.profile_binding import account_profile_id_by_email
@@ -3301,6 +3303,7 @@ def _run_roxy_codex_oauth_once(
         return result
     except Exception as exc:
         logger.warning("[Codex][Browser] 授权失败：%s", type(exc).__name__)
+        diagnostics.oauth_failure(exc)
         code = getattr(exc, "code", "")
         known_failure_messages = {
             "password_entry_navigation_failed": "页面提供的密码入口未能进入有效密码表单",

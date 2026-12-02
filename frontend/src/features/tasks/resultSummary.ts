@@ -2,6 +2,7 @@ import type {OperationTask} from '../../api/tasks';
 import {taskWaitingLabel} from './statusDisplay';
 import {shortErrorLabel} from '../../shared/errorLabels';
 import {record} from './presentation';
+import {diagnosticSummary} from './diagnostic';
 
 export type ResultTone = 'success' | 'warning' | 'danger' | 'neutral' | 'active';
 export interface TaskResultSummary {label: string; secondary?: string; tone: ResultTone}
@@ -125,6 +126,8 @@ function planSummary(task: OperationTask, errorLabel: string): TaskResultSummary
  * 不使用字符串截断或自由文本猜测结果，不改变任务的执行/重跑判定。
  */
 export function taskResultSummary(task: OperationTask, errorLabel = '执行异常'): TaskResultSummary {
+  const diagnostic = diagnosticSummary(task);
+  if (diagnostic) return diagnostic;
   const r = record(task.result_summary), status = text(task.status), kind = task.task_type;
   // Reject an unregistered long label at the boundary rather than silently cutting its meaning.
   const error = errorLabel && [...errorLabel].length <= 10 ? errorLabel : '执行异常';

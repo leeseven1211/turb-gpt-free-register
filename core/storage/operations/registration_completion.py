@@ -8,6 +8,8 @@ from core.accounts.password_evidence import password_is_confirmed
 from core.operations import task_gateway
 from core.storage import records
 from core.storage import registration
+from core.operations.diagnostics.adapters import registration as registration_diagnostics
+from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
 
 _SETUP_CONFIG_KEYS = (
     "password_enabled", "password_reset_enabled", "password_driver", "password_proxy_mode",
@@ -311,9 +313,12 @@ def reconcile_parent_registration_job_for_child(
                    error_category=NULL, error_code=NULL, error_message=NULL,
                    completed_at=COALESCE(completed_at,%s,now()),
                    result_summary=result_summary || %s::jsonb
-             WHERE id=%s""",
+             WHERE id=%s RETURNING *""",
         (relation.get("child_completed_at"), store._json(evidence), int(parent["current_parent_run_id"])),
     )
+    run = cur.fetchone()
+    write_terminal_diagnostic_cur(cur, run=run, observation=registration_diagnostics.completion_observation(
+        None, status="success", completed=True), legacy={}, include_legacy=False)
     cur.execute(
         f"""UPDATE {store._table('operation_tasks')}
                SET status='success', target_status='account_available', current_stage='complete',
@@ -408,9 +413,17 @@ def reconcile(cur, parent_run_id: int, *, enqueue_projection: bool = True) -> di
                if status == "success" else [{"action": "retry", "label": "重试未完成步骤"}])
     cur.execute(f"""UPDATE {store._table('operation_runs')} SET status=%s,progress_stage=%s,
         completed_at=CASE WHEN %s THEN NULL ELSE COALESCE(%s,now()) END,
-        error_category=%s,error_code=%s,error_message=%s,result_summary=%s::jsonb WHERE id=%s""",
+        error_category=%s,error_code=%s,error_message=%s,result_summary=%s::jsonb WHERE id=%s RETURNING *""",
                 (status, stage, waiting, child.get("completed_at"), category, code, safe_error,
                  store._json(summary), int(parent_run_id)))
+    updated_run = cur.fetchone()
+    if not waiting:
+        # 原业务按逻辑子 Task 的当前 Run 收口；诊断只关联交接时保存的子代。
+        bound = (str(handoff.get("task_id")) == str(child["id"])
+                 and str(handoff.get("run_id")) == str(child["run_id"]))
+        observation = registration_diagnostics.completion_observation(
+            child if bound else None, status=status, completed=complete and bound)
+        write_terminal_diagnostic_cur(cur, run=updated_run, observation=observation, legacy={}, include_legacy=False)
     cur.execute(f"""UPDATE {store._table('operation_tasks')} SET status=%s,current_stage=%s,
         target_status='account_available',completed_at=CASE WHEN %s THEN NULL ELSE COALESCE(%s,now()) END,
         error_category=%s,error_code=%s,error_message=%s,next_actions=%s::jsonb,updated_at=now()

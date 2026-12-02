@@ -5,9 +5,11 @@ import hashlib
 import json
 from contextlib import contextmanager
 from contextvars import ContextVar
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from core.operations import task_gateway
+from core.operations.diagnostics.adapters import commerce
 from core.operations.runtime import OperationCancelled
 from core.storage import postgres, records
 from core.storage.operations import store as operations
@@ -19,6 +21,8 @@ SOURCE_SYSTEM = "native_operations"
 MAX_ITEMS = 5000
 CHUNK_SIZE = 100
 _EXECUTION = ContextVar("sales_execution", default=None)
+_DIAGNOSTIC = ContextVar("sales_diagnostic", default=None)
+_DIAGNOSTIC_LIMIT = 20
 
 
 def chunks(values):
@@ -155,12 +159,40 @@ def list_jobs(*, limit=20):
 
 
 @contextmanager
-def execution(context):
+def execution(context, *, diagnostic=None):
     token = _EXECUTION.set(context)
+    diagnostic_token = _DIAGNOSTIC.set(diagnostic)
     try:
         yield
     finally:
+        _DIAGNOSTIC.reset(diagnostic_token)
         _EXECUTION.reset(token)
+
+
+def diagnostic_issue(error, *, operation, stage, relation=None):
+    """在现有异常边界积累有界诊断，业务结果保持原结构。"""
+    notes = _DIAGNOSTIC.get()
+    if notes is None:
+        return
+    issue = commerce.sale_issue(error.code, stage=stage, operation=operation, error=error)
+    bucket = notes.setdefault(relation or "blocking", [])
+    if issue not in bucket and len(bucket) < _DIAGNOSTIC_LIMIT:
+        bucket.append(issue)
+
+
+def diagnostic_action(operation, *, error=None, **facts):
+    notes = _DIAGNOSTIC.get()
+    if notes is None:
+        return
+    if isinstance(getattr(error, "__cause__", None), HTTPError):
+        facts.update(submission="submitted", response="received")
+    notes.setdefault("actions", {})[operation] = commerce.action(operation, **facts)
+
+
+def archive_diagnostic_issue(error, *, operation):
+    context = _EXECUTION.get()
+    payload = (context.run.get("data") or {}) if context is not None else {}
+    diagnostic_issue(error, operation=operation, stage="sales_archive", relation="cleanup" if payload.get("action") == "list" else None)
 
 
 def checkpoint():

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 
@@ -17,9 +16,12 @@ from core.operations.error_labels import (
 
 from . import catalog_account_setup, catalog_accounts_health, catalog_codex, catalog_commerce
 from .contracts import CATALOG_VERSION, Category, Resolution
+from .adapters.registry import DIAGNOSTIC_ADAPTERS
 
+from . import catalog_registration, catalog_teams
 
-_DOMAIN_CATALOGS = (catalog_account_setup, catalog_accounts_health, catalog_codex, catalog_commerce)
+_DOMAIN_CATALOGS = (catalog_account_setup, catalog_accounts_health, catalog_codex, catalog_commerce,
+                    catalog_teams, catalog_registration)
 
 CATEGORY_LABELS = MappingProxyType({
     "configuration": "配置与依赖",
@@ -171,7 +173,6 @@ DIAGNOSTIC_COMPONENTS = frozenset({
     "browser", "roxy", "oauth", "codex", "c2a", "sub2api", "payment", "xxsyun", "sales", "scheduler",
     "registration", "account_setup", "account", "team", "operator", "unknown",
 }).union(component for domain in _DOMAIN_CATALOGS for component in domain.COMPONENTS)
-DIAGNOSTIC_ADAPTERS: dict[str, Callable[..., Mapping | None]] = {}
 
 
 def _build_catalog() -> tuple[dict[str, ReasonDefinition], dict[str, str], dict[tuple[str, str], str]]:
@@ -198,7 +199,7 @@ def _build_catalog() -> tuple[dict[str, ReasonDefinition], dict[str, str], dict[
         for code in codes.split():
             register(code, category, legacy_labels[code], specificity)
 
-    register("twofa_prior_activation_unconfirmed", "account_state", "旧激活状态待确认",
+    register("twofa_prior_activation_unconfirmed", "account_state", "历史激活未确认",
              summary="此前的双重验证激活状态仍未确认",
              operations=("twofa_candidate_check",))
     register("task_failure_diagnostics_missing", "diagnostics", "失败诊断缺失", "missing",

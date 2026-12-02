@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 
+from core.accounts.plans.errors import country_failures_from_summary
+from core.operations.diagnostics.adapters.accounts_health import country_issues
 from core.operations.presentation import public_result_status
 from core.operations.errors import classify_task_error
 
@@ -128,21 +130,31 @@ def _plan(summary: Mapping, state: str, baseline: Mapping) -> dict:
     if basis is not None and basis[0] == _countries(countries):
         old = basis[1]
         comparison = "unchanged" if old == kind else "new_offer" if old == "none" and kind not in {"none", "unknown"} else "offer_removed" if kind == "none" else "changed"
+    country_rows = country_failures_from_summary(dict(summary))
+    issues = country_issues(country_rows)
     return {"query_outcome": outcome, "countries_requested": countries,
             "country_success_count": succeeded if success else 0, "country_failed_count": max(0, total - succeeded) if success else total,
             "account_plan_type": summary.get("current_plan_type") if success else None,
             "plus_offer_kind": kind, "confirmed_no_offer": full and kind == "none", "comparison": comparison,
-            "country_failures": [{key: item.get(key) for key in ("country", "error_code", "http_status", "stage")}
-                                 for item in summary.get("country_failures") or [] if isinstance(item, Mapping)]}
+            "country_failures": [
+                {**{key: item.get(key) for key in ("country", "summary", "http_status", "stage")},
+                 "error_code": item["code"]}
+                for item in country_rows
+            ],
+            **({"issues": issues} if issues else {})}
+
+
+def selected_run(runs):
+    """沿用管理批次原有的根/续接优先级与执行代际排序。"""
+    roots = [value for value in runs if value.get("relation") in {None, "owned_root", "owned_continuation"}]
+    return max(roots or runs, key=lambda value: (int(value.get("generation") or 0),
+               int(value.get("id") or value.get("run_id") or 0)), default={})
 
 
 def project_one(evidence: Mapping, *, operation_key: str | None = None, schema_version: int = 1) -> dict:
     key = operation_key or str(evidence.get("operation_key") or evidence.get("action_key") or "")
     runs = [_mapping(value) for value in evidence.get("runs") or evidence.get("owned_runs") or []]
-    run = _mapping(evidence.get("run"))
-    if not run and runs:
-        root_runs = [value for value in runs if value.get("relation") in {None, "owned_root", "owned_continuation"}]
-        run = max(root_runs or runs, key=lambda value: (int(value.get("generation") or 0), int(value.get("id") or value.get("run_id") or 0)))
+    run = _mapping(evidence.get("run")) or selected_run(runs)
     if not run:
         run = {"status": evidence.get("state") or evidence.get("admission_state") or "pending_submit"}
     dependencies = [_mapping(value) for value in evidence.get("dependencies") or []]
@@ -258,7 +270,16 @@ def project_one(evidence: Mapping, *, operation_key: str | None = None, schema_v
             dimensions[f"step.{step}.confirmed"] = 1
         for step in result["pending_steps"]:
             dimensions[f"step.{step}.pending"] = 1
-    return {"target_round_id": evidence.get("target_round_id") or evidence.get("id"),
+    diagnostic = {}
+    read_state = run.get("diagnostic_state")
+    if read_state in {"ready", "legacy", "stale"}:
+        diagnostic["diagnostic_state"] = read_state
+        canonical = _mapping(run.get("diagnostic"))
+        scope = _mapping(canonical.get("scope"))
+        if (read_state == "ready" and str(scope.get("run_id")) == str(run.get("id"))
+                and str(scope.get("task_id")) == str(run.get("task_id"))):
+            diagnostic.update(diagnostic=canonical, diagnostic_revision=run.get("diagnostic_revision"))
+    return {**diagnostic, "target_round_id": evidence.get("target_round_id") or evidence.get("id"),
             "schema": f"{key}.v{schema_version}", "source_revision": evidence.get("source_revision", 0),
             "state": state, "source_status": public_result_status(run.get("status"), summary), "terminal": state in TERMINAL,
             "reason": reason, "result": result, "contribution": {"state": state, "dimensions": dimensions},

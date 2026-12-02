@@ -172,6 +172,15 @@ def get_run_progress(task_id: int, run_id: int) -> dict:
 
 
 @task_query()
+def list_diagnostic_items(task_id: int, run_id: int, *, kind: str, offset: int = 0, limit: int = 25) -> dict:
+    """固定历史 Run 的逐项结果只读取一页，不读取事件或其他 Run。"""
+    from core.operations.bulk_mutation_service import public_submission
+    from core.storage.operations.diagnostic_items import read_item_page
+
+    return public_submission(read_item_page(task_id, run_id, kind=kind, offset=offset, limit=limit))
+
+
+@task_query()
 def list_run_events(task_id: int, run_id: int, *, after_id: int | None = None, limit: int = 200) -> dict:
     """省略游标读取最近一页；传 0 从最早事件开始。"""
     return operation_task_store.list_task_events(task_id, run_id=run_id, after_id=after_id, limit=limit)

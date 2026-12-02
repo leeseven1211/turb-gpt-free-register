@@ -398,6 +398,15 @@ class C2AManualSyncTests(PostgresTestCase):
                 self.assertTrue(run["result_summary"]["remote_import_confirmed"])
                 self.assertEqual("c2a_update_access_token", run["data"]["remote_intent"]["action"])
                 self.assertEqual(f"c2a-update:{queued['run_id']}", run["data"]["remote_receipt"]["request_id"])
+                actions = {item["operation"]: item for item in run["diagnostic"]["actions"]}
+                self.assertEqual("confirmed_success", actions["c2a_create_account"]["business_result"])
+                self.assertEqual(f"c2a-create:{queued['run_id']}", actions["c2a_create_account"]["request_id"])
+                self.assertEqual(f"c2a-update:{queued['run_id']}", actions["c2a_update_access_token"]["request_id"])
+                expected = {
+                    None: "confirmed_success", "c2a_backend_changed": "not_applicable",
+                    "c2a_update_rejected": "confirmed_failure",
+                }
+                self.assertEqual(expected[failure_code], actions["c2a_update_access_token"]["business_result"])
                 events = operation.get_task(queued["task_id"])["events"]
                 self.assertTrue(any(
                     event["event_type"] == "remote.receipt_received"

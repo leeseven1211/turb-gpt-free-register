@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from core.operations import task_gateway as gateway
 from core.operations.runtime import OperationCancelled
+from core.teams import diagnostics
 from core.teams.errors import TeamError
 
 logger = logging.getLogger(__name__)
@@ -479,25 +480,26 @@ def _error_info(exc, stage):
     return info
 
 
-def _failure(context, exc, stage, *, data=None, remote_started=False, joined=False):
+def _failure(context, exc, stage, *, data=None, remote_started=False, joined=False, action_fact=None):
     info = _error_info(exc, stage)
     values = dict(data or {})
     values.update(error_code=info["code"], stage=stage, error_info=info,
                   exception_type=type(exc).__name__)
-    diagnostics = {key: info[key] for key in (
+    details = {key: info[key] for key in (
         "request_diagnostics", "cause_code", "auth_stage", "auth_diagnostics", "auth_attempts",
     ) if key in info}
-    values.update(diagnostics)
+    values.update(details)
     if joined:
         values["membership_state"] = "joined"
     detail = {"error_code": info["code"], "exception_type": type(exc).__name__}
-    detail.update(diagnostics)
+    detail.update(details)
     context.report(stage=stage, state="failed", message=info["message"], detail=detail)
+    observation = diagnostics.failure(info, stage, exception=exc, action=action_fact)
     if remote_started:
-        return gateway.OperationResult.request_unknown(info["message"], values)
+        return gateway.OperationResult.request_unknown(info["message"], values, diagnostic=observation)
     if joined:
-        return gateway.OperationResult("partial_success", values, info["message"], info["message"])
-    return gateway.OperationResult.failed(info["message"], values)
+        return gateway.OperationResult("partial_success", values, info["message"], info["message"], diagnostic=observation)
+    return gateway.OperationResult.failed(info["message"], values, diagnostic=observation)
 
 
 def _known_remote_rejection(exc):
@@ -507,6 +509,11 @@ def _known_remote_rejection(exc):
         "team_accept_unsupported", "team_invitation_expired", "team_invitation_revoked",
         "parameter_invalid", "missing_auth_materials",
     }
+
+
+def _success(summary, *, message, stage=None, action_fact=None):
+    return gateway.OperationResult.success(summary, message=message,
+                                          diagnostic=diagnostics.completed(stage, action_fact=action_fact))
 
 
 def _probe(context):
@@ -533,7 +540,7 @@ def _probe(context):
             store.update_probe(probe_id, status="success", stage="complete", workspaces=workspaces,
                                task_id=public_task_id, run_id=public_run_id)
             context.report(stage=stage, state="success", message="工作区与权限证据已保存")
-            return gateway.OperationResult.success({"probe_id": probe_id,
+            return _success({"probe_id": probe_id,
                                                      "workspace_count": len(workspaces)},
                                                     message="Team 绑定探测完成")
         except OperationCancelled:
@@ -640,7 +647,7 @@ def _sync(context):
             # 已发请求固定使用原管理身份；新任务从当前配置取得身份。
             if (context.account_id != int(team["manager_account_id"])
                     or int(data.get("manager_revision") or 0) != int(team["manager_revision"])):
-                return gateway.OperationResult.success({"manager_changed": True}, message="母号已更换，交给当前身份")
+                return _success({"manager_changed": True}, message="母号已更换，交给当前身份")
             _store().update_team_runtime(team["id"], changes={"last_sync_status": "running"},
                                          manager_revision=team["manager_revision"])
             context.report(stage=stage, state="running", message="正在核验管理母号与目标工作区")
@@ -648,7 +655,7 @@ def _sync(context):
             saved = _snapshot(context, team)
             if (int(saved["manager_account_id"]) != context.account_id
                     or int(saved["manager_revision"]) != int(team["manager_revision"])):
-                return gateway.OperationResult.success({"manager_changed": True}, message="旧母号回执已保存，继续核验当前身份")
+                return _success({"manager_changed": True}, message="旧母号回执已保存，继续核验当前身份")
             complete = saved.get("members_complete") is True and saved.get("invitations_complete") is True
             _save_sync_observation(
                 context, team, status="success" if complete else "partial_success",
@@ -657,7 +664,11 @@ def _sync(context):
             context.report(stage="persist", state="success", message="Team 成员、邀请及订阅证据已保存")
             return gateway.OperationResult("success" if complete else "partial_success",
                                            {"team_id": team["id"], "snapshot_complete": complete},
-                                           "Team 同步完成" if complete else "Team 部分证据已同步")
+                                           "Team 同步完成" if complete else "Team 部分证据已同步",
+                                           diagnostic=diagnostics.completed("persist") if complete else {
+                                               "issues": [diagnostics.problem("team_snapshot_incomplete",
+                                                                              component="team", stage="state_check")],
+                                               "last_observed_stage": "persist"})
         except OperationCancelled:
             _store().update_team_runtime(team["id"], changes={"last_sync_status": "interrupted"},
                                          manager_revision=team["manager_revision"])
@@ -680,7 +691,7 @@ def _reverify(context):
         try:
             if (context.account_id != int(team["manager_account_id"])
                     or int(data.get("manager_revision") or 0) != int(team["manager_revision"])):
-                return gateway.OperationResult.success({"manager_changed": True}, message="母号已更换，交给当前身份")
+                return _success({"manager_changed": True}, message="母号已更换，交给当前身份")
             context.report(stage="manager_verify", state="running", message="正在重新核验工作区管理权限")
             result = remote_adapter().discover(context.account_id, team["workspace_id"])
             workspace = next((row for row in result.get("workspaces", [])
@@ -707,13 +718,41 @@ def _reverify(context):
                 )
             if (int(saved["manager_account_id"]) != context.account_id
                     or int(saved["manager_revision"]) != int(team["manager_revision"])):
-                return gateway.OperationResult.success({"manager_changed": True}, message="旧母号权限回执已保存，继续当前身份")
+                return _success({"manager_changed": True}, message="旧母号权限回执已保存，继续当前身份")
             context.report(stage="persist", state="success", message="工作区管理权限证据已保存")
-            return gateway.OperationResult.success({"team_id": team["id"]}, message="Team 权限核验完成")
+            return _success({"team_id": team["id"]}, message="Team 权限核验完成")
         except (OperationCancelled, gateway.OperationLeaseLost, *gateway.SETTLEMENT_CONTROL_ERRORS):
             raise
         except Exception as exc:
             return _failure(context, exc, "manager_verify")
+
+
+def _join_result_items(context, team_id, request_id):
+    from core.storage.teams import repository
+
+    with repository.transaction() as conn:
+        rows = repository._all(conn, f"""
+            SELECT i.ordinal,i.acceptance_status,i.execution_status,i.reason_code,i.task_id,i.run_id,i.invitation_id
+            FROM {repository.table('team_join_request_items')} i
+            JOIN {repository.table('team_join_requests')} j ON j.id=i.request_id
+            WHERE j.team_id=%s AND j.id=%s AND j.task_id=%s AND j.run_id=%s ORDER BY i.ordinal
+            """, (team_id, request_id, context.task_id, context.run_id))
+    selected = diagnostics.selected_runs(row.get("run_id") for row in rows)
+    items = []
+    for row in rows:
+        accepted = row["acceptance_status"] in {"accepted", "reused"}
+        status = row["execution_status"] if accepted else row["acceptance_status"]
+        run = selected.get(row.get("run_id"))
+        if (accepted and run and run["task_id"] == row["task_id"] and run["team_id"] == team_id
+                and run["task_type"] == "team_join"
+                and str(run["data"].get("invitation_id")) == str(row["invitation_id"])
+                and (row["acceptance_status"] == "reused" or (
+                    run["parent_task_id"] == context.task_id
+                    and str(run["data"].get("parent_run_id")) == str(context.run_id)))):
+            items.append(diagnostics.item_for_child(run))
+        else:
+            items.append({"status": status, "reason_code": row.get("reason_code")})
+    return items
 
 
 def _join_request(context):
@@ -749,8 +788,16 @@ def _join_request(context):
         store.update_join_request(team_id, request_id, changes={
             "status": status, "waiting_reason_code": None,
         })
+        try:
+            items = _join_result_items(context, team_id, request_id)
+            detail = diagnostics.detail_reference("child_runs", context.task_id, context.run_id,
+                                                  team_id=team_id, join_request_id=request_id)
+            observation = diagnostics.aggregate_observation(items, detail_ref=detail, component="team")
+        except Exception as exc:
+            logger.warning("Team 加入请求明细诊断读取失败：异常类型=%s", type(exc).__name__)
+            observation = {"issues": [diagnostics.problem(diagnostics.GAP, component="diagnostics")]}
         return gateway.OperationResult(status, {"team_id": team_id, "join_request_id": request_id},
-                                       "Team 加入请求处理完成")
+                                       "Team 加入请求处理完成", diagnostic=observation)
     except OperationCancelled:
         store.update_join_request(team_id, request_id, changes={"status": "cancelled"})
         raise
@@ -825,14 +872,19 @@ def _identity_coordinator(context):
                 manager_revision=current["manager_revision"],
             )
             _save_sync_observation(context, current, status="failed", error=error, stage="manager_verify")
-            return _failure(context, error, "manager_verify")
+            outcome = _failure(context, error, "manager_verify")
+            observed = diagnostics.parent_child(context, child, "identity")
+            observed["primary"] = outcome.as_dict()["diagnostic"]["primary"]
+            return gateway.OperationResult(outcome.status, outcome.summary, outcome.message, outcome.error,
+                                           diagnostic=observed)
         if status == "attention_required":
-            return gateway.OperationResult.request_unknown("Team 子任务回执尚待核验", summary)
+            return gateway.OperationResult.request_unknown("Team 子任务回执尚待核验", summary,
+                                                         diagnostic=diagnostics.parent_child(context, child, "identity"))
         if status not in {"success", "partial_success", "failed", "cancelled", "interrupted", "deactivated"}:
             status = "failed"
         return gateway.OperationResult(status, summary,
                                        "Team 后台执行完成" if status == "success" else "Team 后台执行尚未完成",
-                                       child.get("error_message"))
+                                       child.get("error_message"), diagnostic=diagnostics.parent_child(context, child, "identity"))
     except OperationCancelled:
         raise
     except gateway.SETTLEMENT_CONTROL_ERRORS:
@@ -926,7 +978,8 @@ def _join(context):
                 values = {"team_id": team_id, "invitation_id": invitation_id,
                           "error_code": code, "stage": summary.get("stage") or phase,
                           "child_task_id": child["task_id"], "child_run_id": child["id"]}
-                return gateway.OperationResult.failed("Team 子任务未完成，可继续或重跑", values)
+                return gateway.OperationResult.failed("Team 子任务未完成，可继续或重跑", values,
+                                                      diagnostic=diagnostics.parent_child(context, child, phase))
         invitation = store.get_invitation(team_id, invitation_id)
         if invite_only:
             if not ((invitation["membership_state"] == "joined" and invitation["local_saved"])
@@ -942,7 +995,7 @@ def _join(context):
         if invite_only:
             message = ("外部成员加入事实已核验并保存" if invitation["membership_state"] == "joined"
                        else "外部邀请已保存，等待对方接受")
-        return gateway.OperationResult.success(
+        return _success(
             {"team_id": team_id, "invitation_id": invitation_id,
              "membership_state": invitation["membership_state"],
              "invitation_state": invitation["invitation_state"],
@@ -1058,13 +1111,14 @@ def _invite(context):
     stage = "manager_verify"
     remote_started = False
     remote_completed = False
+    accepted = False
     requested_at = None
     with context.lease(resource_family=RESOURCE_FAMILY, scope_kind="final"):
         try:
             team, invitation = _invitation_for_child(context)
             if (context.account_id != int(team["manager_account_id"])
                     or int(data["manager_revision"]) != int(team["manager_revision"])):
-                return gateway.OperationResult.success({"manager_changed": True},
+                return _success({"manager_changed": True},
                                                         message="母号已更换，后续动作交给当前母号")
             _validate_target(context, team, invitation)
             context.report(stage=stage, state="running", message="正在核验母号与目标工作区")
@@ -1077,9 +1131,9 @@ def _invite(context):
                 states = _store().get_account_states(team["id"], [invitation["account_id"]])
                 already_member = already_member or states[invitation["account_id"]].get("already_member")
             if already_member:
-                return gateway.OperationResult.success({"already_member": True}, message="成员已存在，继续核验保存")
+                return _success({"already_member": True}, message="成员已存在，继续核验保存")
             if invitation["invitation_state"] == "pending":
-                return gateway.OperationResult.success(
+                return _success(
                     {"invitation_exists": True},
                     message="有效邀请已存在，等待对方接受" if invitation.get("invite_only") else "有效邀请已存在，继续接受",
                 )
@@ -1090,7 +1144,7 @@ def _invite(context):
                 current = _store().get_team(team["id"], for_update=True, conn=conn)
                 if (int(current["manager_revision"]) != int(data["manager_revision"])
                         or int(current["manager_account_id"]) != context.account_id):
-                    return gateway.OperationResult.success({"manager_changed": True}, message="母号已更换，重新进入步骤")
+                    return _success({"manager_changed": True}, message="母号已更换，重新进入步骤")
                 reserved = _store().reserve_capacity(team["id"], invitation["id"], conn=conn)
             if not reserved["reserved"]:
                 reason = reserved["reason_code"]
@@ -1121,6 +1175,7 @@ def _invite(context):
                      "observed_at": requested_at}
             if remote_id:
                 facts["remote_invitation_id"] = str(remote_id)
+            accepted = True
             _receipt(context, team, invitation, "invite", facts)
             persisted_invitation = _store().get_invitation(team["id"], invitation["id"])
             if persisted_invitation["invitation_state"] not in {"pending", "accepted"}:
@@ -1131,8 +1186,10 @@ def _invite(context):
                                                    "local_business_writeback_confirmed": True,
                                                    "local_readback_confirmed": True})
             context.report(stage=stage, state="success", message="邀请事实已确认并保存")
-            return gateway.OperationResult.success({"team_id": team["id"], "invitation_id": invitation["id"]},
-                                                    message="Team 邀请已保存")
+            return _success({"team_id": team["id"], "invitation_id": invitation["id"]},
+                                                    message="Team 邀请已保存", stage=stage, action_fact=diagnostics.action(
+                        "team_invite", f"team-invite:{context.run_id}", submitted=True, response="received",
+                        business="confirmed_success", local="saved"))
         except (OperationCancelled, gateway.OperationLeaseLost, *gateway.SETTLEMENT_CONTROL_ERRORS):
             raise
         except Exception as exc:
@@ -1142,11 +1199,16 @@ def _invite(context):
                                                receipt_state="rejected" if rejected else "unknown",
                                                request_id=f"team-invite:{context.run_id}",
                                                detail={"error_code": getattr(exc, "code", "team_invite_receipt_missing")})
-            return _failure(context, exc, stage,
+            fact = diagnostics.failed_action("team_invite", f"team-invite:{context.run_id}", exc,
+                started=remote_started, returned=remote_completed, confirmed=accepted, rejected=rejected,
+                local="save_failed" if accepted else None)
+            return _failure(context, exc, stage, action_fact=fact,
                             remote_started=remote_started and not remote_completed and not rejected)
 
 
 def _accept(context):
+    accepted = False
+    accepted_saved = False
     from core.storage.runtime_config import encrypt_private_text
 
     data = _data(context)
@@ -1182,6 +1244,7 @@ def _accept(context):
                 returned_workspace = result.get("workspace_id")
                 if returned_workspace and str(returned_workspace) != str(team["workspace_id"]):
                     raise TeamError("team_workspace_mismatch", "接受回执工作区不符", retryable=True)
+                accepted = True
                 _receipt(context, team, invitation, "accept", {
                     "invitation_state": "accepted", "last_verified_at": datetime.now(timezone.utc).isoformat(),
                     "observed_at": requested_at,
@@ -1194,6 +1257,7 @@ def _accept(context):
                                                detail={"remote_result_confirmed": True,
                                                        "local_business_writeback_confirmed": True,
                                                        "local_readback_confirmed": True})
+                accepted_saved = True
                 stage = "member_verify"
                 context.checkpoint()
                 verification_started_at = datetime.now(timezone.utc).isoformat()
@@ -1240,9 +1304,12 @@ def _accept(context):
                 _store().update_invitation(team["id"], invitation["id"], execution_fence=int(data["intent_fence"]),
                                            changes={"local_saved": True, "stage": "persist"}, conn=conn)
             context.report(stage=stage, state="success", message="成员关系与工作区认证上下文已保存")
-            return gateway.OperationResult.success(
+            return _success(
                 {"team_id": team["id"], "invitation_id": invitation["id"], "membership_state": "joined",
-                 "local_saved": True}, message="Team 成员已核验并保存",
+                 "local_saved": True}, message="Team 成员已核验并保存", stage=stage,
+                action_fact=diagnostics.action("team_accept", f"team-accept:{context.run_id}", submitted=remote_started,
+                    response="received" if remote_started else None,
+                    business="confirmed_success" if remote_started else None, local="saved" if remote_started else "not_attempted"),
             )
         except (OperationCancelled, gateway.OperationLeaseLost, *gateway.SETTLEMENT_CONTROL_ERRORS):
             raise
@@ -1253,7 +1320,10 @@ def _accept(context):
                                                receipt_state="rejected" if rejected else "unknown",
                                                request_id=f"team-accept:{context.run_id}",
                                                detail={"error_code": getattr(exc, "code", "team_accept_receipt_missing")})
-            return _failure(context, exc, stage,
+            fact = diagnostics.failed_action("team_accept", f"team-accept:{context.run_id}", exc,
+                started=remote_started, returned=remote_completed, confirmed=accepted, rejected=rejected,
+                local="saved" if accepted_saved else "save_failed" if accepted else None)
+            return _failure(context, exc, stage, action_fact=fact,
                             remote_started=remote_started and not remote_completed and not rejected,
                             joined=joined)
 
@@ -1267,8 +1337,15 @@ def _verified_joined(verification, workspace_id):
 
 def _drain(context):
     context.checkpoint()
-    reconcile_execution_projections(recover=True)
-    process_pending_outbox()
+    try:
+        reconcile_execution_projections(recover=True)
+        process_pending_outbox()
+    except (OperationCancelled, gateway.OperationLeaseLost, gateway.OperationLeaseUnavailable,
+            *gateway.SETTLEMENT_CONTROL_ERRORS):
+        raise
+    except Exception as exc:
+        exc.operation_diagnostic = diagnostics.failure(_error_info(exc, "dispatch"), "dispatch", exception=exc)
+        raise
     return context.defer(delay_seconds=_WAIT_SECONDS, reason="waiting_remote", stage="dispatch")
 
 

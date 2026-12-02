@@ -74,6 +74,14 @@ def _cancel_chunk(rows):
                 WHERE run.id=ANY(%s) AND task.id=run.task_id AND task.last_run_id=run.id""",(updated_ids,))
             cur.execute(f"UPDATE {operation._table('account_operation_leases')} SET cancel_requested_at=now() WHERE run_id=ANY(%s)",(updated_ids,))
             _write_cancel_events(cur,cancelled)
+            from core.storage.operations.diagnostic_bulk import write_terminal_run_diagnostics_cur
+
+            observation = {"primary": {"reason_code": "user.interrupted", "component": "operator",
+                "evidence": {"source": "structured", "refs": [{"kind": "run_result"}]}}}
+            write_terminal_run_diagnostics_cur(
+                cur, observations={run_id: observation for run_id in updated_ids},
+                source_systems=("native_operations",), include_legacy=False,
+            )
             projection._refresh_batches(cur,sorted({int(row['batch_id']) for row in cancelled if row['batch_id']}))
         return cancelled
 

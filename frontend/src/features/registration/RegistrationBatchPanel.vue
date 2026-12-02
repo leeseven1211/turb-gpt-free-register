@@ -3,6 +3,8 @@ import {computed, onBeforeUnmount, ref, watch} from 'vue';
 import {isAbort} from '../../api/client';
 import type {JobProgressResponse, RegistrationBatch, RegistrationId, RegistrationJob} from '../../api/registration';
 import {shortErrorLabel} from '../../shared/errorLabels';
+import {diagnosticSummary} from '../tasks/diagnostic';
+import type {OperationTask} from '../../api/tasks';
 import {dateTimeLines} from '../../shared/time';
 import {formatDateTime, formatDuration} from '../tasks/presentation';
 import {object, records, text} from '../tasks/detail/model';
@@ -31,6 +33,7 @@ const emit = defineEmits<{
   batchAction: [BatchAction];
   retry: [RegistrationJob];
   log: [RegistrationId, string?];
+  child: [RegistrationId, RegistrationId | null];
 }>();
 
 const filters: {key: Filter; label: string}[] = [
@@ -113,6 +116,8 @@ function rowTime(value?: string | null) {
   return {label: time ? `${date.slice(5)} ${time}` : date, full: time ? `${date} ${time}` : date};
 }
 function rowResult(job: RegistrationJob, tone: Exclude<Filter, 'all'>) {
+  const normalized = diagnosticSummary({...job, task_type: 'registration'} as OperationTask);
+  if (normalized) return [normalized.label, normalized.secondary].filter(Boolean).join(' · ');
   if (tone === 'failed' || status(job) === 'partial_success') {
     const short = job.error_info ? shortErrorLabel(object(job.error_info)) : '';
     const stage = text(failure(job).label);
@@ -299,7 +304,7 @@ onBeforeUnmount(resetProgress);
             </p>
             <p v-else-if="!progressJob" class="registration-step-note" role="status">正在读取阶段详情…</p>
             <template v-if="progressJob">
-              <RegistrationProgress :job="progressJob" :active="active" inline :focus-failure="focusFailure" @log="emit('log',job.id,$event)"/>
+              <RegistrationProgress :job="progressJob" :active="active" inline :focus-failure="focusFailure" @log="emit('log',job.id,$event)" @child="(taskId,runId)=>emit('child',taskId,runId)"/>
               <details v-if="progressJob.error_message">
                 <summary>原始错误摘要</summary>
                 <pre class="registration-diagnostic-code">{{ formatDiagnostic(progressJob.error_message) }}</pre>

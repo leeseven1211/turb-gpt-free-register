@@ -149,7 +149,11 @@ class ActionFact(TypedDict):
     evidence_ref: EvidenceRef | None
 
 
-class CauseRef(TypedDict):
+class _CauseRevision(TypedDict, total=False):
+    diagnostic_revision: int
+
+
+class CauseRef(_CauseRevision):
     relation: CauseRelation
     task_id: PublicId
     run_id: PublicId
@@ -168,6 +172,7 @@ class AggregateCounts(TypedDict, total=False):
     cancelled: int
     pending: int
     unconfirmed: int
+    partial: int
 
 
 class ReasonGroup(TypedDict):
@@ -176,11 +181,28 @@ class ReasonGroup(TypedDict):
     samples: Annotated[list[EvidenceRef], 5]
 
 
-class Aggregate(TypedDict):
+class _DetailFields(TypedDict, total=False):
+    team_id: PublicId
+    join_request_id: PublicId
+    command_id: PublicId
+
+
+class DetailRef(_DetailFields):
+    kind: Literal["task_results", "bulk_items", "child_runs"]
+    task_id: PublicId
+    run_id: PublicId
+
+
+class _AggregateTruncation(TypedDict, total=False):
+    omitted_group_count: int
+    omitted_failed_count: int
+
+
+class Aggregate(_AggregateTruncation):
     observed_outcome: Identifier | None
     counts: AggregateCounts
     reason_groups: Annotated[list[ReasonGroup], 20]
-    detail_ref: EvidenceRef | None
+    detail_ref: DetailRef | None
 
 
 class TaskDiagnostic(TypedDict):
@@ -245,6 +267,17 @@ def _copy(value, expected, path: str, depth: int, reserve: Callable[[int], None]
     elif is_typeddict(expected) and isinstance(value, Mapping):
         fields = _shape(expected)
         items = _read_fields(value, fields, path)
+        if expected is DetailRef:
+            core = {"kind", "task_id", "run_id"}
+            allowed = {
+                "task_results": (core,),
+                "bulk_items": (core | {"command_id"},),
+                "child_runs": (core, core | {"team_id", "join_request_id"}),
+            }
+            kind = items.get("kind")
+            if (not isinstance(kind, str) or items.keys() not in allowed.get(kind, ())
+                    or any(_public_id(item, path) is None for key, item in items.items() if key != "kind")):
+                raise DiagnosticValidationError(f"{path} 缺少准确的明细身份或含不匹配字段")
         discriminator = _OBSERVATION_DISCRIMINATORS.get(expected)
         if discriminator is not None and discriminator not in items:
             raise DiagnosticValidationError(f"{path} 缺少必需字段 {discriminator}")

@@ -1,6 +1,8 @@
 """注册外围的安全失败事实；不参与请求、认证分支或重试决策。"""
 from __future__ import annotations
 
+import logging
+
 from core.network.response_diagnostics import auth_error_from_body
 from core.registration.route_recovery import registration_request_diagnostics, registration_request_operation
 
@@ -149,3 +151,27 @@ class RegistrationFailureDiagnostics:
             "failure_stage": self.stage, "last_confirmed_stage": self.last_confirmed_stage,
             "otp_received": self.otp_received, "profile_confirmed": self.profile_confirmed,
         }
+
+
+
+def registration_observed_driver(driver: str | None, existing_password: object) -> str | None:
+    """已带原密码时，Rust 注册入口沿现有契约转交 proto2。"""
+    if driver == "sentinel_rs" and isinstance(existing_password, str) and existing_password.strip():
+        return "protocol_oss_2"
+    return driver
+
+
+def collect_terminal_diagnostic(result, *, status, driver, route_attempt_no=None, error=None):
+    """诊断整理失败时继续使用原终态和已有证据。"""
+    try:
+        from core.operations.diagnostics.adapters.registration import (
+            registration_diagnostic_source, registration_observation,
+        )
+
+        observation = registration_observation(
+            result, status=status, driver=driver, route_attempt_no=route_attempt_no, error=error,
+        )
+        return observation, registration_diagnostic_source(observation, driver)
+    except Exception as exc:
+        logging.getLogger(__name__).warning("注册终态诊断整理失败：%s", type(exc).__name__)
+        return None, None

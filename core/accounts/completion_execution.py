@@ -16,6 +16,7 @@ from core.codex import retry_service as codex_retry_service
 from core.operations import task_gateway
 from core.operations import task_gateway as account_task_store
 from core.operations.diagnostics.adapters import account_setup as setup_diagnostics
+from core.operations.diagnostics.adapters.aggregates import completion_observation
 
 logger = logging.getLogger("webui.runtime")
 
@@ -99,6 +100,16 @@ def run_account_completion_worker(
     remote_write_started = False
     remote_receipt_state: str | None = None
     setup_observation: dict[str, Any] = {}
+
+    boundary_code = None
+    boundary_exception = None
+
+    def finish_completion(current_task_id, **values):
+        values["diagnostic"] = completion_observation(
+            result_summary, status=values["status"], setup=values.get("diagnostic") or setup_observation.get("diagnostic"),
+            cause=boundary_code, exception=boundary_exception,
+        )
+        return task_store.finish_task(current_task_id, **values)
 
     def child_config(step: str) -> dict:
         if context is None or not operation_results.native_task_data(context).get("bulk_target_round_id"):
@@ -227,7 +238,7 @@ def run_account_completion_worker(
             if "refresh_at" not in current_plan["missing_steps"]:
                 stale_message = "补全时刷新 AT 已关闭，旧补全计划已失效，请重新点击补全账号"
                 result_summary["stale_plan"] = True
-                task_store.finish_task(
+                finish_completion(
                     task_id,
                     status="cancelled",
                     message=stale_message,
@@ -264,6 +275,7 @@ def run_account_completion_worker(
             )
             remaining.discard("refresh_at")
             if not queued.get("accepted") and not queued.get("busy"):
+                boundary_code = queued.get("reason_code") or queued.get("error_code") or "completion_child_submission_rejected"
                 raise RuntimeError(queued.get("error") or "刷新 AT 入队失败")
             if remaining:
                 result_summary["deferred_steps"] = [step for step in planned_steps if step in remaining]
@@ -289,7 +301,7 @@ def run_account_completion_worker(
             save_handoff(child_source_system=str(queued.get("source_system") or "account_action_tasks"),
                          child_source_id=queued.get("task_id") or queued.get("source_id"), payload=dependency_payload)
             release_parent_reservation()
-            task_store.finish_task(
+            finish_completion(
                 task_id,
                 status="partial_success",
                 message="刷新 AT 已提交，成功后系统将自动继续补全步骤",
@@ -324,6 +336,7 @@ def run_account_completion_worker(
                     "message": queued_setup.get("error") or "账号配置已入队",
                 }
                 if not queued_setup.get("accepted") and not queued_setup.get("busy"):
+                    boundary_code = queued_setup.get("reason_code") or queued_setup.get("error_code") or "completion_child_submission_rejected"
                     raise RuntimeError(queued_setup.get("error") or "账号配置入队失败")
                 child_source_id = str(queued_setup.get("source_id") or "")
                 setup_child_matches = child_source_id == str(
@@ -367,7 +380,7 @@ def run_account_completion_worker(
                 save_handoff(child_source_system=str(queued_setup.get("source_system") or RUNTIME_SOURCE_SYSTEM),
                              child_source_id=queued_setup.get("task_id") or child_source_id, payload=dependency_payload)
                 release_parent_reservation()
-                task_store.finish_task(
+                finish_completion(
                     task_id,
                     status="partial_success",
                     message="账号配置已提交，成功后系统将自动继续补全步骤",
@@ -456,7 +469,7 @@ def run_account_completion_worker(
                         "remote_receipt_state": remote_receipt_state,
                         "local_readback_checks": receipt_detail.get("local_readback_checks") or {},
                     })
-                    task_store.finish_task(
+                    finish_completion(
                         task_id,
                         status="attention_required",
                         message="账号配置本地写回仍待确认，禁止自动重做",
@@ -484,7 +497,7 @@ def run_account_completion_worker(
             setup_status = str(setup_result.get("status") or "").lower()
             if setup_status == "deactivated":
                 refresh_completion_state()
-                task_store.finish_task(
+                finish_completion(
                     task_id,
                     status="deactivated",
                     message="账号已废号，已停止补全",
@@ -496,7 +509,7 @@ def run_account_completion_worker(
                 return
             if setup_status == "unsupported":
                 refresh_completion_state()
-                task_store.finish_task(
+                finish_completion(
                     task_id,
                     status="unsupported",
                     message="账号配置包含当前不支持的步骤",
@@ -563,6 +576,7 @@ def run_account_completion_worker(
                 state="success" if queued.get("accepted") or queued.get("busy") else "failed",
             )
             if not queued.get("accepted") and not queued.get("busy"):
+                boundary_code = queued.get("reason_code") or queued.get("error_code") or "completion_child_submission_rejected"
                 raise RuntimeError(queued.get("error") or "Codex OAuth 入队失败")
             remaining.discard("codex")
             result_summary["awaiting_steps"] = ["codex"]
@@ -586,7 +600,7 @@ def run_account_completion_worker(
         task_status = "partial_success" if (
             result_summary.get("pending_steps") or result_summary.get("blocked") or result_summary.get("awaiting_steps")
         ) else "success"
-        task_store.finish_task(
+        finish_completion(
             task_id,
             status=task_status,
             message=(
@@ -614,6 +628,7 @@ def run_account_completion_worker(
     except (task_gateway.OperationSettlementPending, task_gateway.OperationSettlementConflict, task_gateway.OperationSettlementFenced):
         raise
     except Exception as exc:
+        boundary_exception = exc
         result_summary["error"] = f"{type(exc).__name__}: {str(exc)[:220]}"
         refresh_completion_state()
         if (
@@ -625,7 +640,7 @@ def run_account_completion_worker(
                 "outcome": "request_unknown",
                 "reconcile_required": True,
             })
-            task_store.finish_task(
+            finish_completion(
                 task_id,
                 status="attention_required",
                 message="账号配置远端结果待核验，禁止自动重做",
@@ -636,7 +651,7 @@ def run_account_completion_worker(
             )
             logger.exception("账号补全远端写入结果待核验：email=%s", email)
             return context.last_result if context is not None else None
-        task_store.finish_task(
+        finish_completion(
             task_id,
             status="partial_success" if result_summary.get("completed_steps") else "failed",
             message="账号补全计划执行失败",
@@ -686,7 +701,10 @@ def handle_native_account_completion(context: task_gateway.OperationHandlerConte
         planned_steps = list(completion_plan(account, settings).get("missing_steps") or [])
     unavailable = operation_settings.completion_deployment_unavailable(set(planned_steps), settings)
     if unavailable:
-        return operation_results.finish_native_context(context, task_gateway.OperationResult.failed(unavailable["error"], unavailable))
+        return operation_results.finish_native_context(context, task_gateway.OperationResult.failed(
+            unavailable["error"], unavailable, diagnostic=completion_observation(
+                {"required_steps": planned_steps}, status="failed",
+                cause=unavailable.get("error_code") or "browser_unavailable_on_deployment")))
     initial_summary = continuation.get("result_summary")
     initial_summary = dict(initial_summary) if isinstance(initial_summary, Mapping) else {}
     for key in ("configured_steps", "required_steps", "blocked"):

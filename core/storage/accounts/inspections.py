@@ -112,6 +112,8 @@ def _create_children(cur, *, accounts, batch_id, parent_id, config_snapshot):
             FROM jsonb_to_recordset(%s::jsonb) AS input(event_uuid text,task_id bigint,run_id bigint)""",(payload,))
         terminal=[row for row in rows if row.get("status")]
         if terminal:
+            from core.storage.operations.diagnostic_bulk import write_terminal_run_diagnostics_cur
+
             cur.execute(f"""WITH input AS (
                 SELECT * FROM jsonb_to_recordset(%s::jsonb)
                 AS value(task_id bigint,run_id bigint,status text,result_summary jsonb,error_message text)
@@ -120,10 +122,15 @@ def _create_children(cur, *, accounts, batch_id, parent_id, config_snapshot):
                     resource_family='openai_interactive',completed_at=now(),
                     result_summary=input.result_summary,error_message=input.error_message
                 FROM input WHERE run.id=input.run_id
+                RETURNING run.id,run.result_summary
+            ), task_updates AS (
+                UPDATE {operation._table('operation_tasks')} task SET status=input.status,
+                    completed_at=now(),error_message=input.error_message
+                FROM input WHERE task.id=input.task_id
             )
-            UPDATE {operation._table('operation_tasks')} task SET status=input.status,
-                completed_at=now(),error_message=input.error_message
-            FROM input WHERE task.id=input.task_id""",(json.dumps(terminal,ensure_ascii=False),))
+            SELECT * FROM run_updates""",(json.dumps(terminal,ensure_ascii=False),))
+            observations = {run["id"]: snapshot_diagnostic(run["result_summary"]) for run in cur.fetchall()}
+            write_terminal_run_diagnostics_cur(cur, observations=observations, source_systems=("native_operations",))
         for row in rows:
             task_run_log.append(row["log_file"],level="INFO",message="任务已加入队列",
                 task_id=row["task_id"],run_id=row["run_id"],stage="queued",event_type="run.queued")
@@ -165,9 +172,41 @@ def create_inspection(*, archived="0", plus_scope="all", team_scope="all", worke
             operation._reconcile_parent_task_cur(cur,parent_id)
         else:
             cur.execute(f"UPDATE {operation._table('operation_tasks')} SET status='success',completed_at=now() WHERE id=%s",(parent_id,))
-            cur.execute(f"UPDATE {operation._table('operation_runs')} SET status='success',completed_at=now() WHERE id=%s",(parent_run,))
+            cur.execute(f"UPDATE {operation._table('operation_runs')} SET status='success',completed_at=now() WHERE id=%s RETURNING *",(parent_run,))
+            _write_parent_diagnostic(cur, cur.fetchone(), total=0, failed=0)
             operation._refresh_batches(cur,[batch_id])
         return parent_id, True
+
+
+def snapshot_diagnostic(summary):
+    from core.operations.diagnostics.adapters import accounts_health
+
+    outcome = (summary or {}).get("inspection_outcome")
+    if outcome not in {"rejected", "deactivated_skipped"}:
+        return None
+    blocked = outcome == "rejected"
+    problem = accounts_health.issue(
+        "account_busy" if blocked else "account.deactivated",
+        stage="preflight", operation="live_check_preflight", component="account", kind="blocked",
+    )
+    return {"primary": problem} if blocked else {"issues": [problem]}
+
+
+def parent_diagnostic(run, *, total, failed):
+    return {
+        "aggregate": {
+            "observed_outcome": "all_failed" if failed and failed == total else "mixed" if failed else "completed",
+            "counts": {"total": total, "succeeded": total - failed, "failed": failed},
+            "reason_groups": [],
+            "detail_ref": {"kind": "child_runs", "task_id": str(run["task_id"]), "run_id": str(run["id"])},
+        },
+    }
+
+
+def _write_parent_diagnostic(cur, run, *, total, failed):
+    from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
+
+    write_terminal_diagnostic_cur(cur, run=run, observation=parent_diagnostic(run, total=total, failed=failed), legacy=run)
 
 
 def reconcile_parent_cur(cur, parent, *, child_task_id=None):
@@ -200,7 +239,10 @@ def reconcile_parent_cur(cur, parent, *, child_task_id=None):
         (desired,"pending" if waiting else "completed",desired if waiting else "complete",operation._json(actions),run_id,waiting,parent_id))
     cur.execute(f"""UPDATE {operation._table('operation_runs')} SET status=%s,progress_stage=%s,heartbeat_at=now(),
         completed_at=CASE WHEN %s THEN NULL ELSE COALESCE(completed_at,now()) END,result_summary=%s::jsonb
-        WHERE id=%s""",(desired,desired if waiting else "complete",waiting,operation._json(summary),run_id))
+        WHERE id=%s RETURNING *""",(desired,desired if waiting else "complete",waiting,operation._json(summary),run_id))
+    current_run = cur.fetchone()
+    if current_run and not waiting and int(current_run.get("diagnostic_revision") or 0) == 0:
+        _write_parent_diagnostic(cur, current_run, total=summary["child_count"], failed=summary["failed_count"])
     if str(parent.get("status") or "") != desired:
         key = uuid.uuid4().hex
         cur.execute(f"""INSERT INTO {operation._table('operation_events')}

@@ -40,7 +40,7 @@ defineExpose({resetColumns});
       <thead><tr><th v-for="(name, index) in columns" :key="name" scope="col" :class="{'ui-col-check': index === 0}">
         <input v-if="index === 0" type="checkbox" aria-label="全选当前页任务" :checked="allChecked" :indeterminate="partial" :disabled="!items.length" @change="emit('selectPage', ($event.target as HTMLInputElement).checked)">
         <template v-else>
-          <TaskColumnFilter v-if="filterColumns[index - 1]" :column="filterColumns[index - 1]!" :model-value="filters" :facets="facets" :open="openFilter === filterColumns[index - 1]!.key" @update:model-value="emit('update:filters', $event)" @update:open="emit('update:openFilter', $event ? filterColumns[index - 1]!.key : null)"/>
+          <TaskColumnFilter v-if="index < columns.length - 1 && filterColumns[index - 1]" :column="filterColumns[index - 1]!" :model-value="filters" :facets="facets" :open="openFilter === filterColumns[index - 1]!.key" @update:model-value="emit('update:filters', $event)" @update:open="emit('update:openFilter', $event ? filterColumns[index - 1]!.key : null)"/>
           <template v-else>{{ name }}</template>
           <ColumnResizer v-if="index < columns.length - 1" :label="name" @start="resize(index, $event)" @nudge="resizeWithKeyboard(index, $event)"/>
         </template>

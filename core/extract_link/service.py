@@ -39,6 +39,8 @@ from core.extract_link.workbench_queries import (
 )
 from core.operations.runtime import OperationCancelled
 from core.operations import run_log as task_run_log
+from core.operations.diagnostics.adapters import commerce
+from core.operations.diagnostics.catalog import get_reason
 from core.operations.executor import configured_extract_workers
 from core.operations import task_gateway as account_task_store
 from core.operations.task_gateway import SETTLEMENT_CONTROL_ERRORS
@@ -164,6 +166,7 @@ class _ReporterAdapter:
             message=message,
             error=kwargs.get("error"),
             result_summary=summary,
+            **({"diagnostic": kwargs["diagnostic"]} if kwargs.get("diagnostic") is not None else {}),
         )
 
 
@@ -903,6 +906,8 @@ def _huanguang_create_quota(context, runtime, *, provider_id: str, mode: str, ac
                 _HUANGUANG_QUOTA_INFLIGHT[key] = _HUANGUANG_QUOTA_INFLIGHT.get(key, 0) + 1
                 _HUANGUANG_QUOTA_ADMITTED[key] = _HUANGUANG_QUOTA_ADMITTED.get(key, 0) + 1
     if stage:
+        commerce.record_observation(context, stage="preflight", message="已记录幻光额度等待事实",
+                                    diagnostic=_extract_preflight_diagnostic(provider_id, stage))
         context.defer(delay_seconds=60, reason=_HUANGUANG_QUOTA_STAGES[stage], stage=stage)
         yield False
         return
@@ -1176,6 +1181,14 @@ def _preflight_failure(result: dict, fallback: str) -> str:
     return fallback
 
 
+def _extract_token_error(message, code, *, result=None, step_id="access_token"):
+    error = RuntimeError(message)
+    error.diagnostic_code = code
+    error.diagnostic_step_id = step_id
+    error.diagnostic_issues = commerce.inline_issues(result, step_id=step_id)
+    return error
+
+
 def _is_request_unknown_error(exc: BaseException) -> bool:
     text = str(exc or "").strip().lower()
     return "request_unknown" in text or "manual_reconcile" in text or "结果待确认" in text
@@ -1233,7 +1246,7 @@ def _ensure_extract_token(
         account = db.get_account(account_id) or {}
         token = str(account.get("access_token") or "").strip()
         if not token:
-            raise RuntimeError("提炼前预检已关闭，但数据库没有 access_token，未调用提炼网站")
+            raise _extract_token_error("提炼前预检已关闭，但数据库没有 access_token，未调用提炼网站", "access_token_missing")
         return token
     if refresh_at_enabled is None:
         refresh_at_enabled = _bool_setting("EXTRACT_LINK_PREFLIGHT_REFRESH_AT_ENABLED", True)
@@ -1254,29 +1267,29 @@ def _ensure_extract_token(
         live_kwargs["config_snapshot"] = config_snapshot
     live = live_check_service.run_account_live_check_inline(**live_kwargs)
     if not live.get("accepted"):
-        raise RuntimeError(f"提炼前查活未执行：{live.get('error') or '任务未接受'}")
+        raise _extract_token_error(f"提炼前查活未执行：{live.get('error') or '任务未接受'}", "extract_preflight_failed", result=live)
     live_result = live.get("result") if isinstance(live.get("result"), dict) else {}
     if live_result.get("status") == "cancelled":
         raise OperationCancelled(live_result.get("error") or "提炼前查活已取消")
     if live_result.get("status") == "request_unknown" or live_result.get("manual_reconcile"):
-        raise RuntimeError(
-            f"request_unknown: 提炼前查活结果待确认：{_preflight_failure(live_result, '需人工对账')}"
+        raise _extract_token_error(
+            f"request_unknown: 提炼前查活结果待确认：{_preflight_failure(live_result, '需人工对账')}", "request_unknown", result=live,
         )
     if live_result.get("ok"):
         account = db.get_account(account_id) or {}
         token = str(account.get("access_token") or "").strip()
         if token:
             return token
-        raise RuntimeError("提炼前查活成功，但数据库没有写回 access_token")
+        raise _extract_token_error("提炼前查活成功，但数据库没有写回 access_token", "access_token_missing", result=live)
     if live_result.get("status") == "deactivated":
-        raise RuntimeError(_preflight_failure(live_result, "提炼前查活确认账号已停用"))
+        raise _extract_token_error(_preflight_failure(live_result, "提炼前查活确认账号已停用"), "account.deactivated", result=live)
     if not _token_is_invalid_for_extract(live_result):
-        raise RuntimeError(
+        raise _extract_token_error(
             f"提炼前查活失败，未判定为 Token 失效，已停止提炼："
-            f"{_preflight_failure(live_result, '未知查活错误')}"
+            f"{_preflight_failure(live_result, '未知查活错误')}", "extract_preflight_failed", result=live,
         )
     if not refresh_at_enabled:
-        raise RuntimeError("AT 已失效，预检刷新 AT 已关闭，未调用提炼网站")
+        raise _extract_token_error("AT 已失效，预检刷新 AT 已关闭，未调用提炼网站", "token_expired_or_rejected", result=live)
 
     if progress:
         progress("现有 AT 已失效，正在刷新 AT；刷新成功后继续提炼")
@@ -1295,23 +1308,26 @@ def _ensure_extract_token(
         refresh_kwargs["config_snapshot"] = config_snapshot
     refreshed = live_check_service.run_account_live_check_inline(**refresh_kwargs)
     if not refreshed.get("accepted"):
-        raise RuntimeError(f"AT 刷新未执行：{refreshed.get('error') or '任务未接受'}")
+        raise _extract_token_error(f"AT 刷新未执行：{refreshed.get('error') or '任务未接受'}", "at_refresh_failed",
+                                   result=refreshed, step_id="refresh_token")
     refresh_result = refreshed.get("result") if isinstance(refreshed.get("result"), dict) else {}
     if refresh_result.get("status") == "cancelled":
         raise OperationCancelled(refresh_result.get("error") or "提炼前 AT 刷新已取消")
     if refresh_result.get("status") == "request_unknown" or refresh_result.get("manual_reconcile"):
-        raise RuntimeError(
-            f"request_unknown: AT 刷新结果待确认：{_preflight_failure(refresh_result, '需人工对账')}"
+        raise _extract_token_error(
+            f"request_unknown: AT 刷新结果待确认：{_preflight_failure(refresh_result, '需人工对账')}", "request_unknown",
+            result=refreshed, step_id="refresh_token",
         )
     if not refresh_result.get("ok"):
-        raise RuntimeError(
+        raise _extract_token_error(
             f"AT 已失效，但刷新失败，未调用提炼网站："
-            f"{_preflight_failure(refresh_result, '未知刷新错误')}"
+            f"{_preflight_failure(refresh_result, '未知刷新错误')}", "at_refresh_failed", result=refreshed, step_id="refresh_token",
         )
     account = db.get_account(account_id) or {}
     token = str(account.get("access_token") or "").strip()
     if not token:
-        raise RuntimeError("AT 刷新成功，但数据库没有写回 access_token，未调用提炼网站")
+        raise _extract_token_error("AT 刷新成功，但数据库没有写回 access_token，未调用提炼网站", "access_token_missing",
+                                   result=refreshed, step_id="refresh_token")
     if on_refresh_success:
         on_refresh_success()
     if progress:
@@ -1347,11 +1363,15 @@ def _run_extract(
     preflight_open = False
     task_stage = "preflight"
     remote_boundary: dict | None = None
+    diagnostic_actions = {}
+    current_operation = "extract_link_preflight"
+    observed_remote_result = False
     try:
         _checkpoint(operation_context)
         if not db.mark_account_extract_running(account_id):
             message = "账号已删除或提链状态已被重置"
-            reporter.finish(status="cancelled", message=message, error=message)
+            reporter.finish(status="cancelled", message=message, error=message,
+                            diagnostic=_extract_preflight_diagnostic("legacy", "extract_account_missing"))
             return {"ok": False, "status": "cancelled", "error": message}
 
         reporter.start("开始执行提炼")
@@ -1434,6 +1454,7 @@ def _run_extract(
                 "receipt_outcome": "started",
                 "pending_confirmation": False,
             }
+        current_operation = "extract_job_create"
         try:
             create_kwargs = {}
             if config_snapshot is not None:
@@ -1491,6 +1512,9 @@ def _run_extract(
                 )
             raise
         job_id = str(job.get("job_id") or "")
+        request_id = (remote_boundary or {}).get("request_id")
+        diagnostic_actions["extract_job_create"] = commerce.action("extract_job_create", request_id=request_id,
+            submission="submitted", response="received", business_result="confirmed_success" if job_id else "unconfirmed")
         if not job_id:
             if remote_boundary:
                 _record_extract_receipt(
@@ -1521,6 +1545,7 @@ def _run_extract(
             "cdk_remaining": job.get("cdk_remaining"),
         }
         try:
+            current_operation = "extract_link_writeback"
             writeback_ok = bool(db.update_account_extract(account_id, running_payload))
         except Exception:
             if remote_boundary and remote_boundary.get("pending_confirmation"):
@@ -1576,8 +1601,13 @@ def _run_extract(
                         "reconcile_required": True,
                     },
                     validation_method="extract_job_create",
+                    diagnostic=commerce.observation(primary=commerce.issue("internal.storage", stage=task_stage,
+                        operation=current_operation, component="postgres", request_id=request_id),
+                        actions=[{**diagnostic_actions["extract_job_create"], "local_result": "save_failed"}]),
                 )
                 return unknown_result
+        if writeback_ok:
+            diagnostic_actions["extract_job_create"]["local_result"] = "saved"
         reporter.note(
             "远端提炼任务已创建",
             stage="extract_link",
@@ -1601,6 +1631,7 @@ def _run_extract(
                     900,
                 ),
             }
+        current_operation = "extract_link_query"
         for event, data in _iter_sse_events(job_id=job_id, cdk=cdk, **event_kwargs):
             _checkpoint(operation_context, "处理提链事件前检查取消状态")
             last_event = {"event": event, "data": data}
@@ -1617,6 +1648,10 @@ def _run_extract(
                     })
                     reporter.note(msg, stage="extract_link", event_type="extract.remote_log")
             elif event == "result":
+                observed_remote_result = True
+                current_operation = "extract_link_writeback"
+                diagnostic_actions["extract_link_query"] = commerce.action("extract_link_query", response="received",
+                                                                          business_result="confirmed_success")
                 result = (data or {}).get("result") if isinstance(data, dict) else None
                 if not isinstance(result, dict):
                     result = {}
@@ -1625,7 +1660,7 @@ def _run_extract(
                     # Keep the legacy synchronous API's mocked/test and
                     # projection behavior unchanged; only a durable native
                     # Run has the remote receipt/readback contract.
-                    db.update_account_extract(account_id, final)
+                    final_writeback_ok = db.update_account_extract(account_id, final)
                 else:
                     try:
                         final_writeback_ok = bool(db.update_account_extract(account_id, final))
@@ -1643,12 +1678,15 @@ def _run_extract(
                     ):
                         raise RuntimeError("提链结果本地写回/读回未完成，结果待确认")
                 summary = _extract_task_result_summary(result=result, link_type=link_type, job_id=job_id)
+                if final_writeback_ok is True:
+                    diagnostic_actions["extract_link_query"]["local_result"] = "saved"
                 reporter.stage("extract_link", "success", "提炼成功", detail=summary)
                 reporter.finish(
                     status="success",
                     message="提炼成功",
                     result_summary=summary,
                     validation_method="extract_link_sse",
+                    diagnostic=commerce.observation(actions=diagnostic_actions.values(), stage=task_stage),
                 )
                 logger.info("[提链] 成功: %s type=%s job=%s", email, link_type, job_id)
                 return final
@@ -1724,6 +1762,8 @@ def _run_extract(
                 "reconcile_required": unknown,
             },
             validation_method="extract_link_sse" if job_id else "extract_preflight",
+            diagnostic=commerce.observation(primary=commerce.issue("user.interrupted", stage=task_stage,
+                operation=current_operation, component="operator", exception=exc), actions=diagnostic_actions.values()),
         )
         return result
     except account_task_store.OperationLeaseLost:
@@ -1795,6 +1835,39 @@ def _run_extract(
         if isinstance(exc, ExtractCreateRejected):
             failure_summary["cause_code"] = "extract_create_rejected"
             failure_summary["http_status"] = exc.http_status
+        request_id = (remote_boundary or {}).get("request_id")
+        if isinstance(exc, (ExtractCreateRejected, ExtractCreateResponseUnknown)) or failure_summary.get("cause_code"):
+            code = failure_summary.get("cause_code")
+            problem = commerce.provider_issue("legacy", code, stage=task_stage, operation="extract_job_create",
+                exception=exc, request_id=request_id, http_status=getattr(exc, "http_status", None))
+            response = "received" if getattr(exc, "response_observed", False) else "not_received"
+            diagnostic_actions["extract_job_create"] = commerce.action("extract_job_create", request_id=request_id,
+                submission="submitted" if response == "received" else "unobserved", response=response,
+                business_result="confirmed_failure" if isinstance(exc, ExtractCreateRejected) else "unconfirmed")
+        elif explicit_remote_status and isinstance(last_event, dict):
+            from core.extract_link.legacy.client import _failure_summary
+
+            event_data = last_event.get("data")
+            state = {"summary": _failure_summary(event_data if isinstance(event_data, dict) else {"error": event_data},
+                                                 secrets=(cdk, extract_token))}
+            problem = _provider_state_problem("legacy", state, stage=task_stage, operation="extract_link_query")
+            diagnostic_actions["extract_link_query"] = commerce.action("extract_link_query", response="received",
+                                                                       business_result="confirmed_failure")
+        elif current_operation == "extract_link_writeback":
+            problem = commerce.issue("internal.storage", stage=task_stage, operation=current_operation,
+                                      component="postgres", exception=exc)
+            key = "extract_link_query" if observed_remote_result else "extract_job_create"
+            if key in diagnostic_actions:
+                diagnostic_actions[key]["local_result"] = "save_failed"
+        elif task_stage in {"preflight", "access_token", "refresh_token"}:
+            problem = commerce.issue(getattr(exc, "diagnostic_code", "extract_preflight_failed"), stage=task_stage,
+                                      operation="extract_link_preflight", component="openai", exception=exc)
+            diagnostic_actions["extract_job_create"] = commerce.action("extract_job_create", submission="not_submitted",
+                response="not_applicable", business_result="not_applicable", local_result="not_attempted")
+        else:
+            code = "extract_provider_response_missing" if job_id else "extract_create_response_unknown"
+            problem = commerce.provider_issue("legacy", code, stage=task_stage, operation=current_operation,
+                                              exception=exc, request_id=request_id)
         stage_message = (
             "远端提炼结果待确认" if unknown
             else "当前支付方式不支持" if final_status == "unsupported"
@@ -1842,6 +1915,8 @@ def _run_extract(
             error=safe_reason,
             result_summary=failure_summary,
             validation_method="extract_link_sse" if job_id else "extract_preflight",
+            diagnostic=commerce.observation(primary=problem, issues=getattr(exc, "diagnostic_issues", ()),
+                                            actions=diagnostic_actions.values(), stage=task_stage),
         )
         logger.exception("[提链] 失败: %s", email)
         return result
@@ -2468,7 +2543,7 @@ def _huanguang_reconcile_halt_reason(private) -> str:
 
 
 def _halt_huanguang_reconcile(context, state, private, *, job_id, mode, reason, leases, proxy_resource_ids,
-                              provider_id="huanguang"):
+                              provider_id="huanguang", notes=None, query_problem=None):
     """只停止本地查询，保留原单及材料，不推断远端失败或取消付款。"""
     message = _HUANGUANG_RECONCILE_MESSAGES[reason]
     private = dict(private or {})
@@ -2494,12 +2569,19 @@ def _halt_huanguang_reconcile(context, state, private, *, job_id, mode, reason, 
         "status": "success" if extracted else "request_unknown", "ok": extracted,
         "job_id": job_id or None, "message": message, "error": message,
     })
+    code = {
+        "remote_not_found": "extract_order_not_found", "query_failures": "extract_order_query_failures",
+        "timeout": "extract_order_polling_timeout", "no_progress": "extract_order_no_progress",
+    }[reason]
+    problem = commerce.provider_issue(provider_id, code, stage="remote_sync", operation="extract_link_query",
+        http_status=404 if reason == "remote_not_found" and metadata.get("last_http_status") == 404 else None)
     context.finish(status="request_unknown", message=message, error=message, result_summary={
         "provider_id": provider_id, "mode": mode, "extraction_status": state.get("extraction_state"),
         "payment_status": state.get("payment_state"), "plus_status": state.get("plus_status"),
         "remote_job_created": bool(job_id), "cause_code": "extract_reconcile_halted",
         "local_reconcile_halted": True, "local_reconcile_reason": reason,
-    })
+    }, diagnostic=_provider_operation_diagnostic(state, mode, primary=problem, notes=notes,
+        issues=[query_problem] if query_problem else []))
 
 
 def _defer_huanguang_job(context, runtime, state, *, reason="等待平台原单同步"):
@@ -3123,7 +3205,113 @@ def _restore_huanguang_proxy_references(private):
     return leases, resource_ids
 
 
-def _monitor_provider_job(context, provider, runtime, job, state, *, provider_id, mode, action):
+def _provider_state_problem(provider_id, state, *, stage, operation, request_id=None):
+    summary = state.get("summary") or {}
+    code = summary.get("failure_code")
+    upstream_code = code
+    source = "structured"
+    resolution = None
+    if provider_id == "legacy" and summary.get("failure_type"):
+        fallback = summary["failure_type"]
+        if not code or code == fallback or get_reason(code, provider=provider_id).specificity == "missing":
+            code, source, resolution = fallback, "legacy_adapter", "coarse"
+    if not code and provider_id == "huanguang" and summary.get("remote_chain_error"):
+        code = upstream_code = summary["remote_chain_error"]
+    if not code and stage == "payment":
+        fallback_status = summary.get("xxsyun_status")
+        if provider_id == "huanguang" and fallback_status in {"failed", "expired", "cancelled", "rejected"}:
+            return commerce.provider_issue("xxsyun", fallback_status, stage=stage, operation=operation,
+                                           upstream_code=fallback_status, request_id=request_id)
+        payment_status = summary.get("automatic_payment_status")
+        if payment_status and get_reason(payment_status, provider=provider_id).specificity != "missing":
+            code = upstream_code = payment_status
+        elif summary.get("automatic_payment_requires_reconcile") is True:
+            code = "payment_provider_response_missing"
+    if not code:
+        code = "extract_provider_failed"
+    return commerce.provider_issue(provider_id, code, stage=stage, operation=operation,
+                                   upstream_code=upstream_code, source=source,
+                                   resolution=resolution, request_id=request_id)
+
+
+def _provider_exception_problem(provider_id, exception, *, stage, operation, request_id=None, http_status=None):
+    from core.extract_link.contracts import ProviderHTTPError, ProviderUnsupported
+    from core.extract_link.legacy.client import LegacyQueryRejected
+
+    if isinstance(exception, (ProviderHTTPError, ExtractCreateRejected, ExtractCreateResponseUnknown)):
+        http_status = exception.http_status
+    upstream_code = None
+    if isinstance(exception, LegacyQueryRejected):
+        code = exception.code
+        upstream_code = exception.failure_code
+    elif isinstance(exception, ProviderUnsupported):
+        code = "workflow.unsupported"
+    elif http_status is not None:
+        code = "http_rate_limited" if http_status == 429 else "extract_provider_http_error"
+    elif getattr(exception, "diagnostic_code", None):
+        code = exception.diagnostic_code
+    elif isinstance(exception, TimeoutError):
+        code = "extract_request_timeout"
+    elif isinstance(exception, ConnectionError):
+        code = "extract_provider_connection_error"
+    else:
+        code = "extract_provider_request_error"
+    return commerce.provider_issue(provider_id, code, stage=stage, operation=operation,
+                                   exception=exception, upstream_code=upstream_code, http_status=http_status,
+                                   request_id=request_id)
+
+
+def _provider_request_fact(operation, exception, problem, *, request_id=None):
+    evidence = problem["evidence"]
+    response_observed = getattr(exception, "diagnostic_response_observed", None)
+    if evidence.get("http_status") is not None:
+        response_observed = True
+    response = {True: "received", False: "not_received"}.get(response_observed, "unobserved")
+    return commerce.action(operation, request_id=request_id,
+                           submission="submitted" if response_observed is True else "unobserved", response=response)
+
+
+def _provider_operation_diagnostic(state, mode, *, primary=None, notes=None, issues=(), related=()):
+    notes = notes or {}
+    facts = list(notes.get("actions", {}).values())
+    extraction = state.get("extraction_state")
+    if extraction in {"succeeded", "failed"}:
+        facts.append(commerce.action("extract_link", business_result=commerce.outcome(extraction)))
+    payment = state.get("payment_state")
+    if mode == "extract_only":
+        facts.append(commerce.action("payment", submission="not_submitted", response="not_applicable",
+                                     business_result="not_applicable", local_result="not_attempted"))
+    elif payment and payment != "not_started":
+        facts.append(commerce.action("payment", business_result=commerce.outcome(payment)))
+    plus = state.get("plus_status")
+    summary = state.get("summary") or {}
+    if plus == "not_applicable" and (summary.get("payment_check_status") in {"pending", "checking"}
+            or summary.get("plus_verification_status") in {"CHECKING", "NOT_CONFIRMED", "CHECK_FAILED"}):
+        plus = "pending"
+    if mode != "extract_only" and (payment == "succeeded" or plus in {"pending", "confirmed", "not_confirmed", "failed"}):
+        facts.append(commerce.action("payment_plus_verify", business_result=commerce.plus_outcome(plus)))
+    aftercare = state.get("aftercare_status")
+    if aftercare in {"succeeded", "skipped", "token_invalid", "failed", "cancelled"}:
+        result = {"succeeded": "confirmed_success", "skipped": "not_applicable", "token_invalid": "confirmed_failure"}.get(aftercare, "unconfirmed")
+        facts.append(commerce.action("payment_aftercare", business_result=result))
+    return commerce.observation(primary=primary, actions=facts, issues=issues,
+                                related=[*notes.get("recovered", []), *related],
+                                stage=primary["location"]["stage"] if primary else None)
+
+
+def _provider_observe_deferred(context, state, mode, notes, *, problem=None):
+    commerce.record_observation(context, stage="remote_sync", message="已记录提链原单续接事实",
+                                diagnostic=_provider_operation_diagnostic(state, mode, primary=problem, notes=notes))
+
+
+def _extract_preflight_diagnostic(provider_id, code, *, stage="preflight", error=None):
+    problem = commerce.provider_issue(provider_id, code, stage=stage, operation="extract_link_preflight", exception=error)
+    return commerce.observation(primary=problem, stage=stage, actions=[commerce.action(
+        "extract_link_create", submission="not_submitted", response="not_applicable", business_result="not_applicable",
+        local_result="not_attempted")])
+
+
+def _monitor_provider_job(context, provider, runtime, job, state, *, provider_id, mode, action, notes=None):
     """在有限预算内跟踪远端任务，并持久化可供排障的安全进度。"""
     from core.extract_link.contracts import ProviderJob
 
@@ -3217,11 +3405,13 @@ def _monitor_provider_job(context, provider, runtime, job, state, *, provider_id
                 last_report = request_started
             try:
                 phase = "query"
+                operation = "extract_link_query"
                 private_data = job.private_data
                 status_job = provider.get_status(job.job_id, private_data=_provider_resume_private(provider_id, private_data, state))
                 saved = ProviderJob(extraction_state=job.extraction_state, links=job.links, payment_links=job.payment_links,
                                     payment_artifact=job.payment_artifact, private_data=private_data)
                 if mode == "auto_payment" and callable(getattr(provider, "get_automatic_payment_status", None)):
+                    operation = "extract_payment_query"
                     payment_job = provider.get_automatic_payment_status(job.job_id)
                     status_job = _merge_provider_jobs(status_job, payment_job)
                 job = _merge_provider_jobs(saved, status_job)
@@ -3237,6 +3427,9 @@ def _monitor_provider_job(context, provider, runtime, job, state, *, provider_id
                             context.run_id, provider_id, query_count, request_seconds, state["extraction_state"], state["payment_state"])
                 phase = "save"
                 _update_provider_job(context, provider_id, job.job_id, state, job.private_data)
+                if notes is not None:
+                    _observe_provider_query(notes, provider_id, job, operation=operation)
+                    _remember_recovered_query(notes, notes.get("query_problems", {}).pop("extract_link_writeback", None))
                 logger.info("[提链] 平台状态已保存：run_id=%s query=%s 保存耗时=%.2f秒",
                             context.run_id, query_count, time.monotonic() - request_started - request_seconds)
                 report_snapshot(request_seconds=request_seconds)
@@ -3248,6 +3441,12 @@ def _monitor_provider_job(context, provider, runtime, job, state, *, provider_id
             except Exception as exc:
                 errors += 1
                 safe_error = task_run_log.redact_text(str(exc), 300) if phase == "query" else "平台状态保存暂时失败"
+                if notes is not None:
+                    if phase == "query":
+                        _observe_provider_query(notes, provider_id, job, operation=operation, exception=exc)
+                    else:
+                        notes.setdefault("query_problems", {})["extract_link_writeback"] = commerce.issue("internal.storage", stage="remote_sync",
+                            operation="extract_link_writeback", component="postgres", exception=exc)
                 next_wait = min(30, 10 * errors)
                 context.report(stage="extraction", level="warning",
                     message=f"第 {query_count} 次平台状态查询失败，保留上次有效结果，将在 {next_wait} 秒后重试：{safe_error}",
@@ -3267,7 +3466,34 @@ def _monitor_provider_job(context, provider, runtime, job, state, *, provider_id
             transport.deadline = None
 
 
-def _payment_aftercare(context, account_id: int, email: str, *, config_snapshot=None) -> tuple[str, str, bool]:
+def _remember_recovered_query(notes, problem):
+    if problem:
+        relation = commerce.related_cause(problem, "recovered")
+        if relation not in notes["recovered"] and len(notes["recovered"]) < 5:
+            notes["recovered"].append(relation)
+
+
+def _observe_provider_query(notes, provider_id, job, *, operation, exception=None):
+    from core.extract_link.contracts import ProviderJob
+
+    private = job.private_data if isinstance(job, ProviderJob) and isinstance(job.private_data, dict) else {}
+    problems = notes.setdefault("query_problems", {})
+    if exception is not None or private.get("latest_query_failed") is True:
+        problem = _provider_exception_problem(provider_id, exception, stage="remote_sync", operation=operation,
+            http_status=private.get("latest_query_http_status") if exception is None else None)
+        problems[operation] = problem
+        notes["actions"][operation] = _provider_request_fact(operation, exception, problem)
+        return
+    _remember_recovered_query(notes, problems.pop(operation, None))
+    notes["actions"][operation] = commerce.action(operation)
+
+
+def _last_query_problem(notes):
+    return next(reversed((notes.get("query_problems") or {}).values()), None)
+
+
+def _payment_aftercare(context, account_id: int, email: str, *, config_snapshot=None,
+                       diagnostic_issues=None, diagnostic_related=None) -> tuple[str, str, bool]:
     if not _bool_setting("EXTRACT_LINK_POST_PAYMENT_CHECK_ENABLED", False):
         return "skipped", "", False
     from core.accounts.liveness import service as live_check_service
@@ -3281,30 +3507,49 @@ def _payment_aftercare(context, account_id: int, email: str, *, config_snapshot=
         config_snapshot=config_snapshot,
         parent_step_id="access_token",
     )
-    result = checked.get("result") if isinstance(checked, dict) and isinstance(checked.get("result"), dict) else {}
-    if result.get("ok"):
+    initial_issues = commerce.inline_issues(checked, step_id="aftercare") if diagnostic_issues is not None else []
+    refresh_issues = []
+    token_recovered = False
+    try:
+        result = checked.get("result") if isinstance(checked, dict) and isinstance(checked.get("result"), dict) else {}
+        if result.get("ok"):
+            fresh = db.get_account(account_id) or {}
+            return "succeeded", str(fresh.get("access_token") or "").strip(), False
+        if result.get("status") == "cancelled":
+            return "cancelled", "", False
+        if not _token_is_invalid_for_extract(result):
+            return "failed", "", False
+        if not _bool_setting("EXTRACT_LINK_POST_PAYMENT_REFRESH_AT_ENABLED", False):
+            return "token_invalid", "", False
+        refreshed = live_check_service.run_account_live_check_inline(
+            account_id=int(account_id),
+            email=email,
+            trigger="extract_post_payment_refresh",
+            force_refresh=True,
+            operation_context=context,
+            config_snapshot=config_snapshot,
+            parent_step_id="refresh_token",
+        )
+        if diagnostic_issues is not None:
+            refresh_issues = commerce.inline_issues(refreshed, step_id="aftercare")
+        refresh_result = refreshed.get("result") if isinstance(refreshed, dict) and isinstance(refreshed.get("result"), dict) else {}
+        if not refresh_result.get("ok"):
+            return "failed", "", False
         fresh = db.get_account(account_id) or {}
-        return "succeeded", str(fresh.get("access_token") or "").strip(), False
-    if result.get("status") == "cancelled":
-        return "cancelled", "", False
-    if not _token_is_invalid_for_extract(result):
-        return "failed", "", False
-    if not _bool_setting("EXTRACT_LINK_POST_PAYMENT_REFRESH_AT_ENABLED", False):
-        return "token_invalid", "", False
-    refreshed = live_check_service.run_account_live_check_inline(
-        account_id=int(account_id),
-        email=email,
-        trigger="extract_post_payment_refresh",
-        force_refresh=True,
-        operation_context=context,
-        config_snapshot=config_snapshot,
-        parent_step_id="refresh_token",
-    )
-    refresh_result = refreshed.get("result") if isinstance(refreshed, dict) and isinstance(refreshed.get("result"), dict) else {}
-    if not refresh_result.get("ok"):
-        return "failed", "", False
-    fresh = db.get_account(account_id) or {}
-    return "succeeded", str(fresh.get("access_token") or "").strip(), False
+        token = str(fresh.get("access_token") or "").strip()
+        token_recovered = bool(token)
+        return "succeeded", token, False
+    finally:
+        if diagnostic_issues is not None:
+            for problem in initial_issues:
+                if token_recovered and diagnostic_related is not None and problem.get("reason_code") in {
+                    "access_token_expired", "access_token_missing", "token_expired_or_rejected",
+                    "token_http_401", "token_local_expired", "token_missing",
+                }:
+                    diagnostic_related.append(commerce.related_cause(problem, "recovered"))
+                else:
+                    diagnostic_issues.append(problem)
+            diagnostic_issues.extend(refresh_issues)
 
 
 def _provider_job_for_sync(run_id: int):
@@ -3449,22 +3694,26 @@ def _handle_provider_operation(context):
     provider_id = str(data.get("provider_id") or "legacy").strip().lower()
     mode = str(data.get("mode") or "extract_only").strip().lower()
     if provider_id == "anguang" and frozen_source(data) != "native":
-        context.finish(status="failed", message="暗光一条龙仅支持平台原生自动支付", error="暗光支付来源无效")
+        context.finish(status="failed", message="暗光一条龙仅支持平台原生自动支付", error="暗光支付来源无效",
+                       diagnostic=_extract_preflight_diagnostic(provider_id, "workflow.unsupported"))
         return None
     action = str(data.get("workbench_action") or "create").strip().lower()
     continuation = provider_id in {"huanguang", "legacy", "anguang"} and data.get("extract_poll_continuation") is True
     if continuation:
         action = "sync_status"
     if context.account_id is None:
-        context.finish(status="failed", message="提链缺少账号", error="提链缺少账号")
+        context.finish(status="failed", message="提链缺少账号", error="提链缺少账号",
+                       diagnostic=_extract_preflight_diagnostic(provider_id, "extract_account_missing"))
         return None
     account_id = int(context.account_id)
     account = db.get_account(account_id)
     if not account:
-        context.finish(status="cancelled", message="账号不存在，取消提链", error="账号不存在")
+        context.finish(status="cancelled", message="账号不存在，取消提链", error="账号不存在",
+                       diagnostic=_extract_preflight_diagnostic(provider_id, "extract_account_missing"))
         return None
     if db.account_is_deactivated(account):
-        context.finish(status="cancelled", message="账号已停用，取消提链", error="账号已停用")
+        context.finish(status="cancelled", message="账号已停用，取消提链", error="账号已停用",
+                       diagnostic=_extract_preflight_diagnostic(provider_id, "account.deactivated"))
         return None
     # 同一执行重入时，先恢复发送前落盘的意图，不能再走预检覆盖原材料。
     prior_run_id = int(data.get("provider_job_run_id") or (context.run_id if continuation or provider_id == "anguang" else 0))
@@ -3476,14 +3725,17 @@ def _handle_provider_operation(context):
         data.get("allow_no_promotion") is True
         and plus_promotion.is_extract_link_eligible(account, allow_no_promotion=True)
     )):
-        context.finish(status="failed", message="账号已不符合 Plus 优惠资格，未提交提链", error="账号不符合提链资格")
+        context.finish(status="failed", message="账号已不符合 Plus 优惠资格，未提交提链", error="账号不符合提链资格",
+                       diagnostic=_extract_preflight_diagnostic(provider_id, "extract_promotion_ineligible"))
         return None
     saved_legacy_query = provider_id in {"legacy", "anguang"} and action == "sync_status" and _provider_has_reference(prior_job)
     if provider_id not in _PROVIDER_SETTINGS or (not saved_legacy_query and not _provider_enabled(provider_id)):
-        context.finish(status="failed", message="平台或运行模式已在配置中关闭", error="平台或运行模式未启用")
+        context.finish(status="failed", message="平台或运行模式已在配置中关闭", error="平台或运行模式未启用",
+                       diagnostic=_extract_preflight_diagnostic(provider_id, "extract_provider_disabled"))
         return None
     if action == "create" and not _provider_mode_enabled(provider_id, mode):
-        context.finish(status="failed", message="平台或运行模式已在配置中关闭", error="平台或运行模式未启用")
+        context.finish(status="failed", message="平台或运行模式已在配置中关闭", error="平台或运行模式未启用",
+                       diagnostic=_extract_preflight_diagnostic(provider_id, "extract_provider_disabled"))
         return None
     runtime = _provider_configuration(provider_id, for_query=True) if saved_legacy_query else _provider_configuration(provider_id)
     link_type = _provider_link_type(provider_id, data.get("link_type"), runtime.default_type)
@@ -3528,6 +3780,25 @@ def _handle_provider_operation(context):
     status_message = "提链失败"
     safe_error = ""
     sync_query_succeeded = False
+    notes = {"actions": {}, "recovered": []}
+    issues = []
+    current_stage = "remote_sync" if action == "sync_status" else "preflight"
+    current_operation = "extract_link_query" if action == "sync_status" else "extract_link_preflight"
+    current_request_id = None
+
+    def save_before_submission(private_data):
+        nonlocal current_operation
+        previous_operation = current_operation
+        current_operation = "extract_link_writeback"
+        try:
+            _update_provider_job(context, provider_id, None, state, private_data)
+        except Exception:
+            notes["actions"]["extract_link_create"] = commerce.action(
+                "extract_link_create", request_id=current_request_id, submission="not_submitted",
+                response="not_applicable", business_result="not_applicable", local_result="save_failed",
+            )
+            raise
+        current_operation = previous_operation
 
     with context.lease(resource_family="openai_interactive", scope_kind="final"), _huanguang_create_quota(
         context, runtime, provider_id=provider_id, mode=mode, action=action,
@@ -3540,7 +3811,7 @@ def _handle_provider_operation(context):
                     and state.get("summary", {}).get("local_reconcile_halted") is True):
                 reason = state["summary"].get("local_reconcile_reason") or "timeout"
                 _halt_huanguang_reconcile(context, state, prior_private, job_id=job_id, mode=mode, reason=reason,
-                                         leases=leases, proxy_resource_ids=proxy_resource_ids)
+                                         leases=leases, proxy_resource_ids=proxy_resource_ids, notes=notes)
                 return None
             if action == "create":
                 if not db.mark_account_extract_running(account_id):
@@ -3549,7 +3820,7 @@ def _handle_provider_operation(context):
                 refresh_at_enabled = preflight_enabled and _bool_setting("EXTRACT_LINK_PREFLIGHT_REFRESH_AT_ENABLED", True)
                 state["preflight_status"] = "running" if preflight_enabled else "skipped"
                 state["message"] = "正在检查账号与 AT" if preflight_enabled else "提链前预检已关闭，直接使用数据库 AT"
-                _update_provider_job(context, provider_id, None, state, {})
+                save_before_submission({})
                 context.report(stage="preflight", state="running" if preflight_enabled else "skipped", message=state["message"],
                                detail={"provider_id": provider_id, "mode": mode, "request_timeout_seconds": runtime.timeout,
                                        "monitor_timeout_seconds": runtime.event_timeout, "poll_interval_seconds": runtime.poll_interval})
@@ -3568,7 +3839,7 @@ def _handle_provider_operation(context):
                 )
                 state["preflight_status"] = "passed" if preflight_enabled else "skipped"
                 state["message"] = "账号查活通过，已使用数据库最新 AT" if preflight_enabled else "预检已跳过，已读取数据库最新 AT"
-                _update_provider_job(context, provider_id, None, state, {})
+                save_before_submission({})
                 if preflight_enabled:
                     context.report(stage="preflight", state="success", message=state["message"])
                 else:
@@ -3579,13 +3850,13 @@ def _handle_provider_operation(context):
                     references = _huanguang_proxy_references(leases, proxy_resource_ids)
                     if references:
                         prior_private["huanguang_proxy_leases"] = references
-                        _update_provider_job(context, provider_id, None, state, prior_private)
+                        save_before_submission(prior_private)
                 def checkpoint_submission(private_data):
                     nonlocal prior_private
                     prior_private = {**prior_private, **private_data}
                     if provider_id in {"huanguang", "anguang"}:
                         state["summary"].update({"submission_receipt_pending": True, "remote_polling": True})
-                    _update_provider_job(context, provider_id, None, state, prior_private)
+                    save_before_submission(prior_private)
 
                 request_data = ExtractRequest(
                     account_id=account_id,
@@ -3607,6 +3878,7 @@ def _handle_provider_operation(context):
                         detail={"provider_id": provider_id, "mode": mode, "run_id": context.run_id},
                     )
                 remote_write_started = True
+                current_stage, current_operation, current_request_id = "extraction", "extract_link_create", request_id
                 job = provider.create_job(request_data)
                 if callable(quota_ready):
                     quota_ready()
@@ -3625,7 +3897,11 @@ def _handle_provider_operation(context):
                     )
                     job = replace(job, private_data=private)
                 if job_id:
+                    notes["actions"][current_operation] = commerce.action(current_operation, request_id=request_id,
+                        submission="submitted", response="received", business_result="confirmed_success")
+                    current_operation = "extract_link_writeback"
                     _update_provider_job(context, provider_id, job_id, state, job.private_data)
+                    notes["actions"]["extract_link_create"]["local_result"] = "saved"
                     if callable(getattr(context, "remote_request_receipt", None)):
                         context.remote_request_receipt(
                             outcome="confirmed",
@@ -3641,8 +3917,12 @@ def _handle_provider_operation(context):
                             },
                         )
                 else:
+                    current_operation = "extract_link_writeback"
                     _update_provider_job(context, provider_id, None, state, job.private_data)
                     if _provider_submission_rejected(state, provider_id=provider_id):
+                        current_operation = "extract_link_create"
+                        notes["actions"][current_operation] = commerce.action(current_operation, request_id=request_id,
+                            submission="submitted", response="received", business_result="confirmed_failure", local_result="saved")
                         if callable(getattr(context, "remote_request_receipt", None)):
                             context.remote_request_receipt(
                                 outcome="rejected",
@@ -3668,9 +3948,14 @@ def _handle_provider_operation(context):
                     if not (provider_id in {"huanguang", "anguang"} and state["summary"].get("submission_receipt_pending") is True):
                         terminal_status = "request_unknown"
                         status_message = "平台响应未能确认远端任务，保留结果并允许后续重跑"
+                        current_operation = "extract_link_create"
+                        notes["actions"][current_operation] = commerce.action(current_operation, request_id=request_id,
+                            submission="submitted", response="received", local_result="saved")
                         raise RuntimeError("request_unknown: 提链服务未返回可确认的任务 ID")
                 if mode == "auto_payment" and callable(getattr(provider, "get_automatic_payment_status", None)):
+                    current_stage, current_operation, current_request_id = "payment", "extract_payment_query", None
                     payment_job = provider.get_automatic_payment_status(job_id)
+                    _observe_provider_query(notes, provider_id, payment_job, operation=current_operation)
                     job = _merge_provider_jobs(job, payment_job)
                     state = _safe_provider_job_state(
                         job,
@@ -3678,14 +3963,18 @@ def _handle_provider_operation(context):
                         preflight_status=state["preflight_status"],
                         plus_status="not_applicable",
                     )
+                    current_operation = "extract_link_writeback"
                     _update_provider_job(context, provider_id, job_id, state, job.private_data)
             elif action == "sync_status":
                 if not _provider_has_reference(prior_job):
                     raise RuntimeError("没有可同步的远端任务")
                 # 首次恢复可能引用旧 Run；在任何网络读取前落盘当前 Run 的恢复引用。
+                current_operation = "extract_link_writeback"
                 _update_provider_job(context, provider_id, job_id or None, state, prior_private)
                 context.report(stage="extraction", message=f"正在读取已有远端任务状态，本次请求最多等待 {runtime.timeout} 秒")
+                current_operation = "extract_link_query" if job_id else "extract_link_create"
                 job = provider.get_status(job_id, private_data=_provider_resume_private(provider_id, prior_private, state))
+                _observe_provider_query(notes, provider_id, job, operation=current_operation)
                 context.checkpoint()
                 job_id = str(job.job_id or job_id or "").strip()
                 saved_state = prior_job.get("public_state") if isinstance(prior_job.get("public_state"), dict) else {}
@@ -3708,7 +3997,9 @@ def _handle_provider_operation(context):
                     and callable(getattr(provider, "sync_payment_state", None))
                     and _provider_payment_sync_due(job.private_data or prior_private)
                 ):
+                    current_operation = "extract_payment_query"
                     payment_job = provider.sync_payment_state(job_id)
+                    _observe_provider_query(notes, provider_id, payment_job, operation=current_operation)
                     job = _merge_provider_jobs(job, payment_job)
                     state = _safe_provider_job_state(
                         job,
@@ -3718,7 +4009,9 @@ def _handle_provider_operation(context):
                         aftercare_status=state["aftercare_status"],
                     )
                 elif mode == "auto_payment" and callable(getattr(provider, "get_automatic_payment_status", None)):
+                    current_operation = "extract_payment_query"
                     payment_job = provider.get_automatic_payment_status(job_id)
+                    _observe_provider_query(notes, provider_id, payment_job, operation=current_operation)
                     job = _merge_provider_jobs(job, payment_job)
                     state = _safe_provider_job_state(
                         job,
@@ -3728,6 +4021,7 @@ def _handle_provider_operation(context):
                         aftercare_status=state["aftercare_status"],
                     )
                 sync_query_succeeded = True
+                current_operation = "extract_link_writeback"
                 _update_provider_job(context, provider_id, job_id, state, job.private_data or prior_private)
                 intent = data.get("remote_intent")
                 if (provider_id in {"huanguang", "anguang"} and isinstance(intent, dict)
@@ -3748,12 +4042,14 @@ def _handle_provider_operation(context):
             else:
                 raise ValueError("提链操作类型无效")
 
+            current_stage, current_operation, current_request_id = "remote_sync", "extract_link_query", None
             job, state, safe_error = _monitor_provider_job(
                 context, provider, runtime, job, state,
-                provider_id=provider_id, mode=mode, action=action,
+                provider_id=provider_id, mode=mode, action=action, notes=notes,
             )
             if (provider_id == "anguang" and callable(getattr(context, "defer", None))
                     and _anguang_needs_continuation(state)):
+                _provider_observe_deferred(context, state, mode, notes, problem=_last_query_problem(notes))
                 _defer_anguang_job(context, runtime, state, {**prior_private, **job.private_data}, job_id=job_id)
                 return None
             if provider_id == "huanguang":
@@ -3767,7 +4063,8 @@ def _handle_provider_operation(context):
                     reason = _huanguang_reconcile_halt_reason(private)
                     if reason:
                         _halt_huanguang_reconcile(context, state, private, job_id=job_id, mode=mode, reason=reason,
-                                                 leases=leases, proxy_resource_ids=proxy_resource_ids)
+                                                 leases=leases, proxy_resource_ids=proxy_resource_ids, notes=notes,
+                                                 query_problem=_last_query_problem(notes))
                         return None
                 else:
                     # 手动核对已取得终态时清除本地收口标记，保留新的平台终态。
@@ -3781,6 +4078,7 @@ def _handle_provider_operation(context):
                     and _legacy_needs_continuation(state, mode=mode)):
                 private = _record_huanguang_reconcile(context, {**prior_private, **job.private_data}, state,
                                                      succeeded=not bool(safe_error))
+                _provider_observe_deferred(context, state, mode, notes, problem=_last_query_problem(notes))
                 _defer_legacy_job(context, runtime, state, private, job_id=job_id, error=safe_error)
                 return None
             if (
@@ -3798,6 +4096,7 @@ def _handle_provider_operation(context):
                 state["message"] = "等待平台原单同步"
                 _update_provider_job(context, provider_id, job_id or None, state, job.private_data or prior_private)
                 _release_huanguang_proxies(context, leases, proxy_resource_ids, terminal=False)
+                _provider_observe_deferred(context, state, mode, notes, problem=_last_query_problem(notes))
                 _defer_huanguang_job(context, runtime, state)
                 return None
             from core.extract_link.payment_confirmation import payment_scan_completed
@@ -3819,8 +4118,10 @@ def _handle_provider_operation(context):
                 )
                 aftercare = state.get("aftercare_status") or "not_started"
                 if not local_payment_confirmed and aftercare in {"not_started", "pending"}:
+                    current_stage, current_operation = "aftercare", "payment_aftercare"
                     aftercare_status, latest_token, _ = _payment_aftercare(
-                        context, account_id, email, config_snapshot=context.config_snapshot,
+                        context, account_id, email, config_snapshot=context.config_snapshot, diagnostic_issues=issues,
+                        diagnostic_related=notes["recovered"],
                     )
                     state["aftercare_status"] = aftercare_status
                     if aftercare_status == "succeeded":
@@ -3828,10 +4129,15 @@ def _handle_provider_operation(context):
                     elif aftercare_status == "skipped":
                         context.report(stage="aftercare", state="skipped", message="支付后查活按配置关闭")
                     elif aftercare_status == "token_invalid":
+                        issues.append(commerce.issue("token_expired_or_rejected", stage="aftercare",
+                                                     operation="payment_aftercare", component="openai"))
                         context.report(stage="aftercare", state="failed", message="支付后 AT 已失效，自动刷新按配置关闭")
                     else:
+                        issues.append(commerce.issue("extract_aftercare_failed", stage="aftercare",
+                                                     operation="payment_aftercare", component="openai"))
                         context.report(stage="aftercare", state="failed", message="支付后账号查活未完成")
                 if scan_awaiting_verification:
+                    current_stage, current_operation = "plus", "payment_plus_verify"
                     from core.accounts.plans import service as plan_check_service
                     state["plus_status"] = "pending"
                     state["summary"]["local_plan_check_pending"] = True
@@ -3847,12 +4153,15 @@ def _handle_provider_operation(context):
                     except (*SETTLEMENT_CONTROL_ERRORS, account_task_store.OperationLeaseLost, OperationCancelled):
                         raise
                     except Exception as exc:
+                        issues.append(commerce.issue("extract_plus_check_failed", stage="plus",
+                                                     operation="payment_plus_verify", component="openai", exception=exc))
                         logger.warning("[提链] 内联套餐核验未完成: run_id=%s error=%s", context.run_id,
                                        task_run_log.redact_text(str(exc), 300))
                         checked = {"accepted": False}
                     context.checkpoint()
                     state["summary"]["local_plan_check_pending"] = False
                     checked_result = checked.get("result") if isinstance(checked, dict) else None
+                    issues.extend(commerce.inline_issues(checked, step_id="plus"))
                     checked_result = checked_result if isinstance(checked_result, dict) else {}
                     if checked_result.get("status") == "cancelled" or checked_result.get("cancelled") is True:
                         raise OperationCancelled("独立套餐核验已取消")
@@ -3862,6 +4171,9 @@ def _handle_provider_operation(context):
                     )
                     if not local_payment_confirmed:
                         state["plus_status"] = "not_confirmed" if checked_result.get("ok") else "failed"
+                        if state["plus_status"] == "failed" and not any(issue["location"]["stage"] == "plus" for issue in issues):
+                            issues.append(commerce.issue("extract_plus_check_failed", stage="plus",
+                                                         operation="payment_plus_verify", component="openai"))
                 if local_payment_confirmed:
                     state["plus_status"] = "confirmed"
                 elif (not scan_awaiting_verification and state.get("plus_status") not in {"failed", "not_confirmed"}
@@ -3954,9 +4266,14 @@ def _handle_provider_operation(context):
                     if not queued.get("accepted"):
                         state["plus_status"] = "failed"
                         state["message"] = "扫码已完成，但 Plus 套餐核验未能排队"
+                        issues.append(commerce.issue("extract_plus_check_failed", stage="plus",
+                                                     operation="payment_plus_verify", component="openai"))
                 else:
                     state["plus_status"] = "failed"
                     state["message"] = "扫码已完成，但数据库没有可用 AT 供套餐核验"
+                    issues.append(commerce.issue("access_token_missing", stage="plus",
+                                                 operation="payment_plus_verify", component="openai"))
+            current_operation = "extract_link_writeback"
             saved_provider = _update_provider_job(
                 context, provider_id, job_id or None, state,
                 job.private_data if "job" in locals() else prior_private,
@@ -4011,11 +4328,23 @@ def _handle_provider_operation(context):
             if action == "create" or continuation:
                 db.update_account_extract(account_id, result)
             if callable(getattr(context, "finish", None)) and not getattr(context, "finished", False):
+                problem = _last_query_problem(notes)
+                if problem is None and extraction == "failed":
+                    problem = _provider_state_problem(provider_id, state, stage="extraction",
+                        operation="extract_link_query" if action == "sync_status" else "extract_link")
+                if problem is None and state["summary"].get("remote_chain_error"):
+                    problem = _provider_state_problem(provider_id, state, stage="remote_sync", operation="extract_link_query")
+                if problem is None and (payment == "failed" or (
+                    mode != "extract_only" and payment in {"pending", "unknown"}
+                    and state["summary"].get("automatic_payment_requires_reconcile") is True
+                )):
+                    problem = _provider_state_problem(provider_id, state, stage="payment", operation="extract_payment_query")
                 context.finish(
                     status=terminal_status,
                     message=status_message,
                     error=safe_error or (status_message if terminal_status in {"failed", "request_unknown"} else None),
                     result_summary=result_summary,
+                    diagnostic=_provider_operation_diagnostic(state, mode, primary=problem, notes=notes, issues=issues),
                 )
             return None
         except (*SETTLEMENT_CONTROL_ERRORS, account_task_store.OperationLeaseLost):
@@ -4040,7 +4369,10 @@ def _handle_provider_operation(context):
                     "message": "提链已取消", "error": safe_error,
                 })
             if not getattr(context, "finished", False):
-                context.finish(status="cancelled", message="提链已取消", error=safe_error)
+                problem = commerce.issue("user.interrupted", stage=current_stage, operation=current_operation,
+                                         component="operator", exception=exc, request_id=current_request_id)
+                context.finish(status="cancelled", message="提链已取消", error=safe_error,
+                    diagnostic=_provider_operation_diagnostic(state, mode, primary=problem, notes=notes, issues=issues))
             return None
         except Exception as exc:
             safe_error = task_run_log.redact_text(str(exc), 500)
@@ -4048,10 +4380,44 @@ def _handle_provider_operation(context):
 
             prior_public = (prior_job or {}).get("public_state") or {}
             prior_summary = prior_public.get("summary") or {}
+            issues.extend(getattr(exc, "diagnostic_issues", ()))
+            if current_operation == "extract_link_preflight":
+                current_stage = getattr(exc, "diagnostic_step_id", current_stage)
+            related = []
+            if action == "sync_status" and prior_run_id and (prior_public.get("extraction_state") == "failed"
+                                                            or prior_public.get("payment_state") == "failed"):
+                historical_stage = "extraction" if prior_public.get("extraction_state") == "failed" else "payment"
+                earlier = _provider_state_problem(provider_id, prior_public, stage=historical_stage,
+                    operation="extract_link_query" if historical_stage == "extraction" else "extract_payment_query")
+                related.append(commerce.related_cause(earlier, "historical", run_id=prior_run_id))
+            if _provider_submission_rejected(state, provider_id=provider_id) and action == "create":
+                problem = _provider_state_problem(provider_id, state, stage="extraction", operation="extract_link_create",
+                                                  request_id=current_request_id)
+            elif current_operation == "extract_link_writeback":
+                problem = commerce.issue("internal.storage", stage=current_stage, operation=current_operation,
+                                          component="postgres", exception=exc)
+                if current_request_id and "extract_link_create" in notes["actions"]:
+                    notes["actions"]["extract_link_create"]["local_result"] = "save_failed"
+            elif current_operation in {"payment_plus_verify", "payment_aftercare"}:
+                problem = commerce.issue("extract_plus_check_failed" if current_stage == "plus" else "extract_aftercare_failed",
+                    stage=current_stage, operation=current_operation, component="openai", exception=exc)
+            elif action == "sync_status" and not _provider_has_reference(prior_job):
+                problem = commerce.provider_issue(provider_id, "extract_order_reference_missing", stage="remote_sync",
+                                                  operation="extract_link_query", exception=exc)
+            elif current_operation == "extract_link_create" and terminal_status == "request_unknown" and not job_id:
+                problem = commerce.provider_issue(provider_id, "extract_create_missing_job_id", stage=current_stage,
+                                                  operation=current_operation, exception=exc, request_id=current_request_id)
+            else:
+                problem = _provider_exception_problem(provider_id, exc, stage=current_stage, operation=current_operation,
+                                                      request_id=current_request_id)
+                if current_operation in {"extract_link_create", "extract_link_query", "extract_payment_query"}:
+                    notes["actions"][current_operation] = _provider_request_fact(current_operation, exc, problem,
+                                                                               request_id=current_request_id)
             if (provider_id == "anguang" and callable(getattr(context, "defer", None))
                     and (job_id or prior_private.get("anguang_request_encrypted"))
                     and _anguang_needs_continuation(state)):
                 context.report(stage="remote_sync", level="warning", message="暗光原单查询暂时失败，保留原提交身份续查")
+                _provider_observe_deferred(context, state, mode, notes, problem=problem)
                 _defer_anguang_job(context, runtime, state, prior_private, job_id=job_id, reason="暗光原单状态待确认，稍后续查")
                 return None
             if (provider_id == "legacy" and action == "sync_status" and not sync_query_succeeded
@@ -4070,7 +4436,7 @@ def _handle_provider_operation(context):
                     "payment_confirmation_source": prior_summary["payment_confirmation_source"],
                     **{key: prior_summary[key] for key in ("platform_plus_checked_at", "payment_confirmed_plan_checked_at")
                        if prior_summary.get(key)},
-                })
+                }, diagnostic=_provider_operation_diagnostic(state, mode, notes=notes, issues=[*issues, problem], related=related))
                 return None
             if (provider_id == "legacy" and job_id and callable(getattr(context, "defer", None))
                     and (_legacy_needs_continuation(state, mode=mode)
@@ -4083,6 +4449,7 @@ def _handle_provider_operation(context):
                                                      http_status=getattr(exc, "http_status", None))
                 context.report(stage="remote_sync", level="warning",
                                message=f"原单查询暂时失败，保留上次结果并稍后续查：{safe_error}")
+                _provider_observe_deferred(context, state, mode, notes, problem=problem)
                 _defer_legacy_job(context, runtime, state, private, job_id=job_id, error=safe_error)
                 return None
             if (provider_id == "huanguang" and action == "sync_status"
@@ -4094,11 +4461,13 @@ def _handle_provider_operation(context):
                 reason = _huanguang_reconcile_halt_reason(prior_private)
                 if reason:
                     _halt_huanguang_reconcile(context, state, prior_private, job_id=job_id, mode=mode, reason=reason,
-                                             leases=leases, proxy_resource_ids=proxy_resource_ids)
+                                             leases=leases, proxy_resource_ids=proxy_resource_ids, notes=notes,
+                                             query_problem=problem)
                     return None
                 state["message"] = "原单查询暂时失败，等待重试"
                 _update_provider_job(context, provider_id, job_id or None, state, prior_private)
                 context.report(stage="extraction", level="warning", message=f"原单查询暂时失败，保留上次结果并稍后续查：{safe_error}")
+                _provider_observe_deferred(context, state, mode, notes, problem=problem)
                 _defer_huanguang_job(context, runtime, state, reason="原单查询暂时失败，等待重试")
                 return None
             remote_rejected = _provider_submission_rejected(state, provider_id=provider_id)
@@ -4158,6 +4527,7 @@ def _handle_provider_operation(context):
                         "remote_job_created": bool(job_id),
                         **({"cause_code": "extract_provider_failed", "remote_result_state": "rejected"} if remote_rejected else {}),
                     },
+                    diagnostic=_provider_operation_diagnostic(state, mode, primary=problem, notes=notes, issues=issues, related=related),
                 )
             return None
 
@@ -4195,14 +4565,17 @@ def _handle_extract_operation(context):
     if data.get("provider_id"):
         return _handle_provider_operation(context)
     if not _provider_mode_enabled("legacy", "extract_only"):
-        context.finish(status="failed", message="提链平台或提取能力已关闭", error="提链功能未启用")
+        context.finish(status="failed", message="提链平台或提取能力已关闭", error="提链功能未启用",
+                       diagnostic=_extract_preflight_diagnostic("legacy", "extract_provider_disabled"))
         return None
     if context.account_id is None:
-        context.finish(status="failed", message="提链缺少账号", error="提链缺少账号")
+        context.finish(status="failed", message="提链缺少账号", error="提链缺少账号",
+                       diagnostic=_extract_preflight_diagnostic("legacy", "extract_account_missing"))
         return None
     account = db.get_account(int(context.account_id))
     if not account:
-        context.finish(status="cancelled", message="账号不存在，取消提链", error="账号不存在")
+        context.finish(status="cancelled", message="账号不存在，取消提链", error="账号不存在",
+                       diagnostic=_extract_preflight_diagnostic("legacy", "extract_account_missing"))
         return None
     email = str(account.get("email") or context.email or "").strip()
     link_type = str(

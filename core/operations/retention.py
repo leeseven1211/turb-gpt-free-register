@@ -46,6 +46,23 @@ _scan = threading.local()
 
 def _archive_scrub(value: Any, depth: int = 0) -> Any:
     """Redact archive values without truncating candidate rows or collections."""
+    if isinstance(value, dict) and set(value) == {"version", "batch_key", "mode", "entries", "digest"}:
+        from core.operations.diagnostic_maintenance import validate_manifest
+        try:
+            # 只接受专用清单契约；完整前值、版本和指纹用于回读验证。
+            return validate_manifest(value)
+        except (ValueError, TypeError):
+            pass
+    if isinstance(value, dict) and set(value) == {
+        "schema_version", "catalog_version", "origin", "scope", "basis", "primary",
+        "last_success", "last_observed_stage", "actions", "related_causes", "issues", "aggregate",
+    }:
+        # 规范诊断已有独立白名单；指纹不是凭据，归档不能删掉 token 字段或改写证据。
+        from core.operations.diagnostics import DiagnosticValidationError, validate_observation
+        try:
+            return validate_observation(value)
+        except DiagnosticValidationError:
+            pass
     if depth > 20:
         return "[truncated]"
     if isinstance(value, dict):

@@ -12,6 +12,7 @@ from core import db
 from core.accounts.plans.client import normalize_token, token_claims
 from core.integrations.c2a import client
 from core.operations import concurrency, task_gateway
+from core.operations.diagnostics.adapters import codex as diagnostics
 from core.operations.runtime import OperationCancelled
 
 
@@ -290,7 +291,13 @@ def _confirm_target_state(
         "backend_identity": remote_account["backend_identity"],
         "resolve_attempts": resolve_attempts,
         **({} if token_matches else {"reason_code": "c2a_remote_at_newer"}),
-    }, message="C2A 原目标已保存相同的有效 AT" if token_matches else "C2A 原目标已保存更新的有效 AT")
+    }, message="C2A 原目标已保存相同的有效 AT" if token_matches else "C2A 原目标已保存更新的有效 AT",
+        diagnostic=diagnostics.observation(actions=[
+            diagnostics.action("c2a_resolve", submission="submitted", response="received",
+                               business="confirmed_success", local="not_applicable"),
+            diagnostics.action("c2a_update_access_token", submission="not_submitted", response="not_applicable",
+                               business="not_applicable", local="not_attempted"),
+        ], stage="c2a_resolve"))
 
 
 def _verify_safe_mutation_policy(context, backend: str) -> tuple[client.SafeMutationPolicy, int]:
@@ -372,6 +379,43 @@ def _handle(context):
     remote_completed = False
     remote_import_confirmed = False
     action = "update"
+    request_id = None
+
+    def observe(*, code=None, error_stage=None, exception=None):
+        operation = "c2a_create_account" if action == "create" else "c2a_update_access_token"
+        location = error_stage or stage
+        actions = []
+        if remote_import_confirmed and action == "update":
+            actions.append(diagnostics.action(
+                "c2a_create_account", request_id=f"c2a-create:{context.run_id}",
+                submission="submitted", response="received", business="confirmed_success",
+            ))
+        not_submitted = not remote_started or (not remote_completed and code in _NOT_SUBMITTED_CODES)
+        rejected = remote_started and not remote_completed and code in _REJECTED_REMOTE_CODES
+        actions.append(diagnostics.action(
+            operation, request_id=request_id,
+            submission="not_submitted" if not_submitted else "submitted",
+            response="not_applicable" if not_submitted else (
+                "received" if remote_completed or rejected or type(getattr(exception, "diagnostic_http_status", None)) is int
+                else "unobserved"
+            ),
+            business="not_applicable" if not_submitted else (
+                "confirmed_success" if remote_completed else "confirmed_failure" if rejected else "unconfirmed"
+            ),
+        ))
+        if remote_completed:
+            actions.append(diagnostics.local_action("c2a_receipt_writeback", code is None, request_id=request_id))
+        failed_operation = {
+            "preflight": None, "c2a_resolve": "c2a_resolve", "c2a_safety": "c2a_safety",
+            "local_writeback": "c2a_receipt_writeback",
+        }.get(location, operation)
+        if remote_completed and code:
+            failed_operation = "c2a_receipt_writeback"
+        problem = diagnostics.issue(
+            code, location, failed_operation, "c2a", request_id=request_id, exception=exception,
+        ) if code else None
+        return diagnostics.observation(primary=problem, actions=actions, stage=location)
+
     with context.lease(resource_family=RESOURCE_FAMILY, scope_kind="final"):
         try:
             context.checkpoint()
@@ -507,7 +551,7 @@ def _handle(context):
             }
             message = "C2A 账号已新建并导入本地 AT" if summary["created"] else "C2A AT 已从本地重新导入"
             context.report(stage="c2a_update", state="success", message=message)
-            return task_gateway.OperationResult.success(summary, message=message)
+            return task_gateway.OperationResult.success(summary, message=message, diagnostic=observe())
         except (OperationCancelled, task_gateway.OperationLeaseLost):
             raise
         except (C2AReimportError, client.C2AError) as exc:
@@ -531,16 +575,17 @@ def _handle(context):
                 "remote_update_started": remote_started,
                 "remote_update_confirmed": remote_completed,
             }
+            diagnostic = observe(code=code, error_stage=error_stage, exception=exc)
             if remote_started:
                 if not remote_completed and (code in _NOT_SUBMITTED_CODES or code in _REJECTED_REMOTE_CODES):
                     _record_known_non_write_receipt(context, code)
                     context.report(stage=reported_stage, state="failed", message=str(exc), detail={"error_code": code})
-                    return task_gateway.OperationResult.failed(str(exc), summary)
+                    return task_gateway.OperationResult.failed(str(exc), summary, diagnostic=diagnostic)
                 if not remote_completed:
                     _record_unknown_write_receipt(context, code)
-                return task_gateway.OperationResult.request_unknown(str(exc), summary)
+                return task_gateway.OperationResult.request_unknown(str(exc), summary, diagnostic=diagnostic)
             context.report(stage=reported_stage, state="failed", message=str(exc), detail={"error_code": code})
-            return task_gateway.OperationResult.failed(str(exc), summary)
+            return task_gateway.OperationResult.failed(str(exc), summary, diagnostic=diagnostic)
         except Exception as exc:
             code = "c2a_manual_execution_failed"
             message = f"C2A 重新导入在 {stage} 阶段发生 {type(exc).__name__}，请查看服务日志"
@@ -555,7 +600,8 @@ def _handle(context):
                 "remote_update_started": remote_started,
                 "remote_update_confirmed": remote_completed,
             }
+            diagnostic = observe(code=code, error_stage="local_writeback" if remote_completed else stage, exception=exc)
             if remote_started:
-                return task_gateway.OperationResult.request_unknown(message, summary)
+                return task_gateway.OperationResult.request_unknown(message, summary, diagnostic=diagnostic)
             context.report(stage=stage, state="failed", message=message, detail={"error_code": code})
-            return task_gateway.OperationResult.failed(message, summary)
+            return task_gateway.OperationResult.failed(message, summary, diagnostic=diagnostic)

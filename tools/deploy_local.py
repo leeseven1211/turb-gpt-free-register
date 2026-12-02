@@ -254,45 +254,56 @@ def _listener_pids(port: int) -> set[int]:
     return {int(item) for item in result.stdout.split() if item.isdigit()}
 
 
+def _launchd_environment(configs: dict) -> dict:
+    """读取 GUI manager 对数据库与 bootstrap 的覆盖，不继承部署 shell 的凭据。"""
+    import pwd
+
+    user = pwd.getpwuid(os.getuid())
+    environment = {"HOME": user.pw_dir, "USER": user.pw_name, "LOGNAME": user.pw_name}
+    keys = ("HOME", "USER", "LOGNAME", "PATH", "DATABASE_URL", "TURB_DB_SCHEMA",
+            "OPERATION_TASK_DB_SCHEMA", "TURB_BOOTSTRAP_ENV_FILE", "TURB_INSTANCE_ID",
+            "TURB_ALLOW_PRODUCTION_DB", "TURB_CONFIG_ENCRYPTION_KEY", "PYTHON_DOTENV_DISABLED",
+            "PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD", "PGPASSFILE",
+            "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS", "PGSSLMODE")
+    def read_key(key):
+        result = _run_command(["launchctl", "getenv", key], timeout=5)
+        if result.returncode not in (0, 1):
+            _fail("manager_environment_invalid")
+        if result.returncode == 0 and result.stdout:
+            environment[key] = result.stdout.removesuffix("\n")
+
+    for key in keys:
+        read_key(key)
+    referenced = set()
+    for config in configs.values():
+        path = (config["EnvironmentVariables"].get("TURB_BOOTSTRAP_ENV_FILE")
+                or environment.get("TURB_BOOTSTRAP_ENV_FILE") or Path(config["WorkingDirectory"]) / ".env")
+        if Path(path).is_file():
+            referenced.update(re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?=\}|:-)", Path(path).read_text()))
+    for key in sorted(referenced.difference(keys)):
+        read_key(key)
+    return environment
+
+
+def _role_executions(configs: dict) -> dict:
+    base = _launchd_environment(configs)
+    return {role: (config["ProgramArguments"][0], {**base, **config["EnvironmentVariables"]})
+            for role, config in configs.items()}
+
+
 def _idle_snapshot(configs: dict[str, dict[str, Any]], identities: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """在执行阶段读取当前配置指向的数据库，返回旧流程的排空证据。"""
+    """用现役角色环境读取既有排空计数，先核对两角色实际存储域。"""
+    from tools.deploy_diagnostics import MigrationError, local_idle_facts
+
     try:
-        from dotenv.main import DotEnv
-        import psycopg
-        from psycopg import sql
-        from psycopg.rows import dict_row
-    except ImportError as exc:
-        raise DeployLocalError("idle_probe_dependencies_missing") from exc
-    environment = dict(configs["web"]["EnvironmentVariables"])
-    bootstrap = Path(str(environment.get("TURB_BOOTSTRAP_ENV_FILE", "")))
-    if not bootstrap.is_file():
-        _fail("bootstrap_file_missing")
-    values = DotEnv(bootstrap, interpolate=True, override=False).dict()
-    db_env = {key: value for key, value in values.items() if value is not None}
-    db_env.update(environment)
-    database_url = db_env.get("DATABASE_URL")
-    if not database_url:
-        _fail("database_configuration_missing")
-    schema = db_env.get("TURB_DB_SCHEMA") or "public"
-    operation_schema = db_env.get("OPERATION_TASK_DB_SCHEMA") or schema
-    instance = environment.get("TURB_INSTANCE_ID")
-    with psycopg.connect(
-        database_url, row_factory=dict_row, autocommit=True,
-        connect_timeout=5, options="-c default_transaction_read_only=on -c statement_timeout=4000",
-    ) as conn:
-        worker = conn.execute(sql.SQL(
-            "SELECT pid,release,extract(epoch FROM clock_timestamp()-heartbeat_at) AS age,status "
-            "FROM {} WHERE instance_id=%s"
-        ).format(sql.Identifier(schema, "runtime_workers")), (instance,)).fetchone()
-        if worker is None:
-            _fail("worker_record_missing")
-        permits = conn.execute(sql.SQL(
-            "SELECT count(*) AS n FROM {} WHERE released_at IS NULL"
-        ).format(sql.Identifier(schema, "operation_execution_permits"))).fetchone()["n"]
-        leases = conn.execute(sql.SQL(
-            "SELECT count(*) AS n FROM {} WHERE expires_at>now()"
-        ).format(sql.Identifier(operation_schema, "account_operation_leases"))).fetchone()["n"]
-    counts = worker["status"].get("counts") if isinstance(worker.get("status"), dict) else {}
+        facts = local_idle_facts(Path(configs["worker"]["WorkingDirectory"]), _role_executions(configs))
+    except MigrationError as exc:
+        raise DeployLocalError(str(exc)) from None
+    worker = facts.get("worker")
+    if not worker:
+        _fail("worker_record_missing")
+    counts = facts.get("counts")
+    permits, leases = facts.get("permits"), facts.get("leases")
     if not isinstance(counts, dict) or not REQUIRED_COUNTS <= counts.keys():
         _fail("idle_counts_invalid")
     if any(type(value) is not int or value < 0 for value in counts.values()):
@@ -347,6 +358,21 @@ def _readiness(role: str, config: dict[str, Any], release: Path, sha: str) -> bo
     return {"ok": True, "paths": paths}
 
 
+def _migrate_target(release: Path, configs: dict, timeout: float) -> dict:
+    from tools.deploy_diagnostics import MigrationError, migrate_release
+
+    # 旧版发布包没有诊断迁移，新版缺少门禁属于不完整交付。
+    if not (release / "tools/deploy_diagnostics.py").is_file():
+        if any((release / "tools/migrations").glob("migrate_operation_diagnostic*.py")):
+            _fail("diagnostic_migration_helper_missing")
+        return {}
+    roles = _role_executions(configs)
+    try:
+        return migrate_release(release, roles, timeout=timeout)
+    except MigrationError as exc:
+        raise DeployLocalError(str(exc)) from None
+
+
 class _Deployment:
     def __init__(
         self,
@@ -365,6 +391,7 @@ class _Deployment:
         self.source = source.resolve()
         self.release = release.resolve()
         self.receipt_dir = receipt_dir
+        self.timeout = timeout
         self.deadline = time.monotonic() + timeout
         self.interpreter = interpreter
         self.allow_same_release = allow_same_release
@@ -568,19 +595,22 @@ class _Deployment:
                 except BaseException:
                     errors.append(f"{role}_plist")
         for role in ("worker", "web"):
-            if _loaded_pid(role) is not None:
-                continue
-            try:
-                result = _run_command(
-                    ["launchctl", "bootstrap", DOMAIN, str(_manager_path(role))], timeout=20,
-                )
-                if result.returncode:
+            if f"{role}_plist" in errors:
+                break
+            if _loaded_pid(role) is None:
+                try:
+                    result = _run_command(
+                        ["launchctl", "bootstrap", DOMAIN, str(_manager_path(role))], timeout=20,
+                    )
+                    if result.returncode:
+                        errors.append(f"{role}_bootstrap")
+                        break
+                except BaseException:
                     errors.append(f"{role}_bootstrap")
-            except BaseException:
-                errors.append(f"{role}_bootstrap")
-        for role in ("worker", "web"):
+                    break
             if not self._wait_recovery_ready(role):
                 errors.append(f"{role}_readiness")
+                break
         return {"ok": not errors, "errors": errors}
 
     def _verify_originals(self) -> None:
@@ -605,6 +635,9 @@ class _Deployment:
         self._verify_originals()
         if _listener_pids(_port(self.configs["web"])):
             _fail("port_not_closed")
+        migration_started = time.monotonic()
+        migrations = _migrate_target(self.release, self.next, self.timeout)
+        self.deadline += time.monotonic() - migration_started
         for role in ROLES:
             _atomic_write(_manager_path(role), plistlib.dumps(self.next[role], sort_keys=False))
         self._bootstrap("worker")
@@ -618,6 +651,7 @@ class _Deployment:
         receipt = self._write_receipt({
             "ok": True, "status": "deployed", "release": self.target,
             "previous_release": self.previous, "pids": pids, "http": http,
+            **({"diagnostic_migrations": migrations} if migrations else {}),
             **({"sentinel_binary": self.sentinel_identity} if self.sentinel_identity else {}),
         })
         return {

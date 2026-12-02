@@ -44,6 +44,10 @@ class HuanguangReconcileLimitsTests(TestCase):
             service._handle_provider_operation(case.context)
         case.context.defer.assert_not_called()
         self.assertEqual("request_unknown", case.context.finish.call_args.kwargs["status"])
+        diagnostic = case.context.finish.call_args.kwargs.get("diagnostic") or {}
+        self.assertEqual("extract_order_not_found", diagnostic.get("primary", {}).get("reason_code"))
+        self.assertEqual(404, diagnostic["primary"]["evidence"]["http_status"])
+        self.assertEqual("remote_sync", diagnostic["primary"]["location"]["stage"])
         saved = case.save_job.call_args.args[3]
         self.assertEqual("unknown", saved["extraction_state"])
         self.assertEqual("remote_not_found", saved["summary"]["local_reconcile_reason"])

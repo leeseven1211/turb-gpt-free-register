@@ -12,6 +12,7 @@ from core import db
 from core.codex import token_refresh_service
 from core.integrations.sub2api import client
 from core.operations import concurrency, task_gateway
+from core.operations.diagnostics.adapters import codex as diagnostics
 from core.operations.runtime import OperationCancelled
 from core.storage import records, sub2api as sub2api_store
 from core.storage import codex as credential_store
@@ -176,6 +177,25 @@ def _handle(context):
         stage = "read_credential"
         remote_started = False
         remote_completed = False
+        local_confirmation = None
+        receipt_operation = None
+        receipt_actions = []
+
+        def observe(summary, *, status, error=None):
+            values = {**summary, "status": status, "local_confirmation": local_confirmation}
+            actions, issues = diagnostics.sub2api_facts(
+                values, upload_operation=TASK_TYPE, started=remote_started, exception=error,
+            )
+            if local_confirmation is True:
+                actions.append(diagnostics.readback_action("sub2api_metadata_readback", True))
+            actions.extend(receipt_actions)
+            primary = issues.pop(0) if status == "failed" and issues else None
+            if receipt_operation is not None:
+                actions.append(diagnostics.local_action(receipt_operation, False))
+                primary = diagnostics.issue("sub2api_manual_receipt_writeback_failed", "sub2api_sync",
+                                            receipt_operation, "sub2api", exception=error)
+            return diagnostics.observation(primary=primary, issues=issues, actions=actions, stage="sub2api_sync")
+
         try:
             context.checkpoint()
             context.report(stage="preflight", state="running", message="正在校验本地 Codex 凭证与 Sub2API 配置")
@@ -193,41 +213,53 @@ def _handle(context):
                 auth, checkpoint=context.checkpoint, expected_backend=str(data.get("backend_identity") or ""),
             )
             remote_completed = True
+            receipt_operation = "sub2api_response_receipt"
             context.remote_request_receipt(outcome="received", receipt_state="local_commit_required",
                                            detail={"remote_result_confirmed": True})
+            receipt_actions.append(diagnostics.local_action(receipt_operation, True))
+            receipt_operation = None
             stage = "local_writeback"
             context.checkpoint()
+            local_confirmation = False
             filename = _commit_upload(context, data, result)
+            local_confirmation = True
+            receipt_operation = "sub2api_confirmation_receipt"
             context.remote_request_receipt(outcome="confirmed", receipt_state="confirmed", detail={
                 "remote_result_confirmed": True, "local_business_writeback_confirmed": True,
                 "local_readback_confirmed": True,
             })
+            receipt_actions.append(diagnostics.local_action(receipt_operation, True))
+            receipt_operation = None
             context.report(stage="sub2api_sync", state="success", message="手动上传 Sub2API 已完成")
             summary = {"ok": True, "uploaded": True, "filename": filename, "mode": "manual_upload",
                        "status_code": result.get("status_code"), "sub2api_account_id": result.get("sub2api_account_id")}
-            return task_gateway.OperationResult.success(summary, message="手动上传 Sub2API 已完成")
+            diagnostic = observe(summary, status="success")
+            return task_gateway.OperationResult.success(summary, message="手动上传 Sub2API 已完成",
+                                                        diagnostic=diagnostic)
         except (OperationCancelled, task_gateway.OperationLeaseLost):
             raise
         except (ManualUploadError, client.Sub2ApiSyncError) as exc:
             code = exc.code
             summary = {"ok": False, "mode": "manual_upload", "error_code": code, "stage": stage if remote_completed else exc.stage,
                        "uploaded": remote_completed or bool(getattr(exc, "uploaded", False))}
+            diagnostic = observe(summary, status="failed", error=exc)
             if remote_started:
                 if not remote_completed and code in {"sub2api_auth_rejected", "sub2api_upload_rejected"}:
                     context.remote_request_receipt(outcome="rejected", receipt_state="rejected", detail={"error_code": code})
                     context.report(stage="sub2api_sync", state="failed", message=str(exc), detail={"error_code": code})
                 else:
-                    return task_gateway.OperationResult.request_unknown(str(exc), summary)
+                    return task_gateway.OperationResult.request_unknown(str(exc), summary, diagnostic=diagnostic)
             else:
                 context.report(stage="sub2api_sync" if stage != "read_credential" else "preflight", state="failed", message=str(exc), detail={"error_code": code})
-            return task_gateway.OperationResult.failed(str(exc), summary)
+            return task_gateway.OperationResult.failed(str(exc), summary, diagnostic=diagnostic)
         except Exception as exc:
             code = "sub2api_manual_local_writeback_failed" if remote_completed else "sub2api_manual_execution_failed"
             message = f"手动上传在{stage}阶段发生 {type(exc).__name__}，请查看任务日志"
             logger.exception("手动上传异常：阶段=%s 分类=%s", stage, code)
             summary = {"ok": False, "mode": "manual_upload", "error_code": code, "stage": stage,
                        "uploaded": remote_completed}
+            diagnostic = observe(summary, status="failed", error=exc)
             if remote_started:
-                return task_gateway.OperationResult.request_unknown(message, summary)
+                return task_gateway.OperationResult.request_unknown(message, summary, diagnostic=diagnostic)
             context.report(stage="sub2api_sync" if stage != "read_credential" else "preflight", state="failed", message=message, detail={"error_code": code})
-            return task_gateway.OperationResult.failed(message, summary)
+            return task_gateway.OperationResult.failed(message, summary, diagnostic=diagnostic)

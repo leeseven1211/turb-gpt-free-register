@@ -20,6 +20,7 @@ from core.runtime import scheduler_state
 from core.runtime.periodic import PeriodicThread
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway
+from core.operations.diagnostics.adapters import codex as diagnostics
 from core.storage import codex as db
 from core.storage.operations import runtime as operation_runtime_store
 from core.operations.runtime import OperationCancelled
@@ -154,6 +155,17 @@ class TokenRefreshCancelledError(TokenRefreshError):
 
 RefreshRequestUnknown = TokenRefreshRequestUnknownError
 RefreshReauthRequired = TokenRefreshReauthRequiredError
+
+
+def _observed_refresh_error(error, code, *, operation=TASK_TYPE, cause=None, **facts):
+    error.diagnostic_facts = {"code": code, "operation": operation, **facts}
+    if cause is not None:
+        error.diagnostic_exception_type = type(cause).__name__
+        if isinstance(cause, requests.Timeout):
+            error.diagnostic_transport_kind = "timeout"
+        elif isinstance(cause, requests.ConnectionError):
+            error.diagnostic_transport_kind = "connection"
+    return error
 
 
 def _utc_now() -> datetime:
@@ -334,39 +346,51 @@ def _request_refresh(refresh_token: str, *, config_snapshot: dict[str, Any] | No
             timeout=timeout,
         )
     except requests.RequestException as exc:
-        raise TokenRefreshRequestUnknownError(
+        error = TokenRefreshRequestUnknownError(
             f"{REQUEST_UNKNOWN}: token endpoint {type(exc).__name__}",
             remote_response_received=False,
-        ) from exc
+        )
+        raise _observed_refresh_error(error, "codex_refresh_transport_error", cause=exc) from exc
 
     if response.status_code == 200:
         try:
             payload = response.json()
         except Exception as exc:
-            raise TokenRefreshRequestUnknownError(
+            error = TokenRefreshRequestUnknownError(
                 f"{REQUEST_UNKNOWN}: token endpoint returned invalid JSON",
                 remote_response_received=True,
+            )
+            raise _observed_refresh_error(
+                error, "codex_refresh_response_invalid", http_status=response.status_code, cause=exc,
             ) from exc
         if not isinstance(payload, dict) or not str(payload.get("access_token") or "").strip():
-            raise TokenRefreshRequestUnknownError(
+            error = TokenRefreshRequestUnknownError(
                 f"{REQUEST_UNKNOWN}: token endpoint response lacks access_token",
                 remote_response_received=True,
             )
+            raise _observed_refresh_error(error, "codex_refresh_response_invalid", http_status=response.status_code)
         return payload
 
     error = _refresh_error(response)
     if refresh_error_requires_reauth(error) or response.status_code in {400, 401}:
-        raise TokenRefreshReauthRequiredError(f"{REAUTH_REQUIRED}: {_safe_text(error)}")
+        rejected = TokenRefreshReauthRequiredError(f"{REAUTH_REQUIRED}: {_safe_text(error)}")
+        raise _observed_refresh_error(rejected, REAUTH_REQUIRED, http_status=response.status_code)
     # A 408/429/5xx response is not proof that the remote side did not rotate
     # the credential. It is terminal-for-now, not an auto-retry.
     if response.status_code in {408, 409, 425, 429} or response.status_code >= 500:
-        raise TokenRefreshRequestUnknownError(
+        unknown = TokenRefreshRequestUnknownError(
             f"{REQUEST_UNKNOWN}: token endpoint HTTP {response.status_code}",
             remote_response_received=True,
         )
-    raise TokenRefreshRejectedError(
+        observed_code = {
+            429: "codex_refresh_http_rate_limited", 409: "codex_refresh_http_conflict",
+        }.get(response.status_code, "codex_refresh_http_server_error" if response.status_code >= 500
+              else "codex_refresh_http_unconfirmed")
+        raise _observed_refresh_error(unknown, observed_code, http_status=response.status_code)
+    rejected = TokenRefreshRejectedError(
         f"refresh token rejected: HTTP {response.status_code}: {_safe_text(error)}",
     )
+    raise _observed_refresh_error(rejected, rejected.code, http_status=response.status_code)
 
 
 def _config_value(snapshot: Mapping[str, Any] | None, *keys: str, default: Any = None) -> Any:
@@ -378,17 +402,26 @@ def _config_value(snapshot: Mapping[str, Any] | None, *keys: str, default: Any =
 
 
 def _load_credential(filename: str) -> tuple[dict[str, Any], str, str]:
-    text, actual_filename = db.read_codex_credential(filename)
-    content = json.loads(text)
-    if not isinstance(content, dict):
-        raise RuntimeError("Codex 凭证不是 JSON 对象")
+    try:
+        text, actual_filename = db.read_codex_credential(filename)
+    except Exception as exc:
+        _observed_refresh_error(exc, "codex_refresh_credential_read_failed")
+        raise
+    try:
+        content = json.loads(text)
+        if not isinstance(content, dict):
+            raise RuntimeError("Codex 凭证不是 JSON 对象")
+    except Exception as exc:
+        _observed_refresh_error(exc, "codex_refresh_credential_invalid")
+        raise
     old_refresh_token = str(content.get("refresh_token") or "").strip()
     if not old_refresh_token:
-        raise TokenRefreshReauthRequiredError(
+        error = TokenRefreshReauthRequiredError(
             f"{REAUTH_REQUIRED}: 凭证缺少 refresh_token，只能重新执行 OAuth 授权",
             action_dispatched=False,
             remote_response_received=False,
         )
+        raise _observed_refresh_error(error, "codex_refresh_credential_missing")
     return content, actual_filename, old_refresh_token
 
 
@@ -616,10 +649,13 @@ def _persist_refreshed_credential(
     try:
         db.write_codex_credential(actual_filename, dict(updated))
     except Exception as exc:
-        raise TokenRefreshRequestUnknownError(
+        error = TokenRefreshRequestUnknownError(
             f"{REQUEST_UNKNOWN}: credential writeback failed: {_safe_error(exc)}",
             remote_response_received=remote_response_received,
             credential_persisted=False,
+        )
+        raise _observed_refresh_error(
+            error, "codex_refresh_credential_write_failed", operation="codex_credential_save", saved=False, cause=exc,
         ) from exc
     try:
         persisted_text, _ = db.read_codex_credential(actual_filename)
@@ -639,10 +675,14 @@ def _persist_refreshed_credential(
         # remote intent unresolved so restart recovery cannot send the old
         # refresh token a second time.
         _mark_unknown(actual_filename, f"credential readback failed: {_safe_error(exc)}")
-        raise TokenRefreshRequestUnknownError(
+        error = TokenRefreshRequestUnknownError(
             f"{REQUEST_UNKNOWN}: credential readback failed: {_safe_error(exc)}",
             remote_response_received=remote_response_received,
             credential_persisted=False,
+        )
+        raise _observed_refresh_error(
+            error, "codex_refresh_credential_readback_failed", operation="codex_credential_readback",
+            saved=True, readback=False, cause=exc,
         ) from exc
     if clear_refresh_marker:
         try:
@@ -652,10 +692,14 @@ def _persist_refreshed_credential(
             # from the scheduler so a metadata failure can never trigger another
             # refresh grant.
             _mark_unknown(actual_filename, f"refresh metadata writeback failed: {_safe_error(exc)}")
-            raise TokenRefreshRequestUnknownError(
+            error = TokenRefreshRequestUnknownError(
                 f"{REQUEST_UNKNOWN}: refresh metadata writeback failed: {_safe_error(exc)}",
                 remote_response_received=remote_response_received,
                 credential_persisted=True,
+            )
+            raise _observed_refresh_error(
+                error, "codex_refresh_marker_write_failed", operation="codex_refresh_marker",
+                saved=True, readback=True,
             ) from exc
     else:
         try:
@@ -667,10 +711,14 @@ def _persist_refreshed_credential(
             db.mark_codex_oauth_refresh(actual_filename, error=_PENDING_MARKER)
         except Exception as exc:
             _mark_unknown(actual_filename, f"refresh pending marker restore failed: {_safe_error(exc)}")
-            raise TokenRefreshRequestUnknownError(
+            error = TokenRefreshRequestUnknownError(
                 f"{REQUEST_UNKNOWN}: refresh pending marker restore failed: {_safe_error(exc)}",
                 remote_response_received=remote_response_received,
                 credential_persisted=True,
+            )
+            raise _observed_refresh_error(
+                error, "codex_refresh_marker_write_failed", operation="codex_refresh_marker",
+                saved=True, readback=True,
             ) from exc
 
 
@@ -692,6 +740,8 @@ def _perform_refresh(
     marker_run_id: int | None = None,
     marker_fence: Mapping[str, Any] | None = None,
     marker_domain: Any = None,
+    diagnostic_actions: list | None = None,
+    diagnostic_sync: list | None = None,
 ) -> dict[str, Any]:
     """Run the single refresh attempt shared by native and compatibility handlers."""
     cancel = is_cancel_requested or (lambda: False)
@@ -706,8 +756,11 @@ def _perform_refresh(
             try:
                 db.mark_codex_oauth_refresh(actual_filename, error=_PENDING_MARKER)
             except Exception as exc:
-                raise TokenRefreshError(
+                error = TokenRefreshError(
                     f"刷新请求意图写入失败: {_safe_error(exc)}",
+                )
+                raise _observed_refresh_error(
+                    error, "codex_refresh_marker_write_failed", operation="codex_refresh_marker",
                 ) from exc
     except (TokenRefreshCancelledError, OperationCancelled):
         _report(report, stage="preflight", level="WARNING", event_type="note.warning", message="Codex OAuth Token 在预检完成前取消", detail={"cancelled": True})
@@ -766,10 +819,13 @@ def _perform_refresh(
         try:
             on_remote_dispatch(remote_request_id)
         except Exception as exc:
-            raise TokenRefreshRequestUnknownError(
+            error = TokenRefreshRequestUnknownError(
                 f"{REQUEST_UNKNOWN}: remote intent writeback failed: {_safe_error(exc)}",
                 remote_response_received=False,
                 remote_request_id=remote_request_id,
+            )
+            raise _observed_refresh_error(
+                error, "codex_refresh_receipt_write_failed", operation="codex_refresh_receipt", submitted=False,
             ) from exc
     try:
         token_response = _request_refresh(
@@ -874,11 +930,11 @@ def _perform_refresh(
         # This boundary is deliberately catch-all: a custom transport may
         # throw a non-requests timeout after bytes were sent. It is unknown,
         # never an ordinary failed/retryable result.
-        unknown = TokenRefreshRequestUnknownError(
+        unknown = _observed_refresh_error(TokenRefreshRequestUnknownError(
             f"{REQUEST_UNKNOWN}: refresh transport {_safe_error(exc)}",
             remote_response_received=False,
             remote_request_id=remote_request_id,
-        )
+        ), "codex_refresh_transport_error")
         try:
             if on_remote_response is not None:
                 on_remote_response(
@@ -910,6 +966,11 @@ def _perform_refresh(
             ) from receipt_exc
         raise unknown from exc
 
+    if diagnostic_actions is not None:
+        diagnostic_actions.append(diagnostics.action(
+            TASK_TYPE, request_id=remote_request_id, submission="submitted", response="received",
+            business="confirmed_success",
+        ))
     # An HTTP response is only an observation. It does not prove that this
     # process persisted the replacement credential, so this callback must
     # never use the terminal ``confirmed`` outcome.
@@ -925,10 +986,13 @@ def _perform_refresh(
                 },
             )
         except Exception as response_exc:
-            raise TokenRefreshRequestUnknownError(
+            error = TokenRefreshRequestUnknownError(
                 f"{REQUEST_UNKNOWN}: remote response event writeback failed: {_safe_error(response_exc)}",
                 remote_response_received=True,
                 remote_request_id=remote_request_id,
+            )
+            raise _observed_refresh_error(
+                error, "codex_refresh_receipt_write_failed", operation="codex_refresh_receipt",
             ) from response_exc
     # The HTTP response may already contain a rotated refresh token. From
     # this boundary onward, cancellation is deliberately not a checkpoint:
@@ -970,6 +1034,11 @@ def _perform_refresh(
         _attach_remote_request_id(exc, remote_request_id)
         record_unknown_receipt()
         raise
+    if diagnostic_actions is not None:
+        diagnostic_actions.extend((
+            diagnostics.local_action("codex_credential_save", True, request_id=remote_request_id),
+            diagnostics.readback_action("codex_credential_readback", True, request_id=remote_request_id),
+        ))
 
     # ``confirmed`` is deliberately after write + readback. A process crash
     # between the HTTP response and this point leaves the durable intent in
@@ -988,19 +1057,26 @@ def _perform_refresh(
                 },
             )
         except Exception as exc:
-            raise TokenRefreshRequestUnknownError(
+            error = TokenRefreshRequestUnknownError(
                 f"{REQUEST_UNKNOWN}: confirmed receipt writeback failed: {_safe_error(exc)}",
                 remote_response_received=True,
                 credential_persisted=True,
                 remote_request_id=remote_request_id,
+            )
+            raise _observed_refresh_error(
+                error, "codex_refresh_receipt_write_failed", operation="codex_refresh_receipt",
             ) from exc
     metadata = oauth_metadata(updated)
+    sync_details = {}
     try:
         # 巡检固定原后端与目标 ID，由持久修复阶段接续，避免配置切换后泛导入到新后端。
-        sync_result = (_sync_sub2_if_needed(actual_filename) if sync_sub2api
+        sync_result = (_sync_sub2_if_needed(actual_filename, diagnostic_details=sync_details) if sync_sub2api
                        else {"status": "deferred_to_original_targets"})
     except Exception as exc:
+        sync_details["exception"] = exc
         sync_result = {"status": "failed", "error": _safe_error(exc)}
+    if diagnostic_sync is not None:
+        diagnostic_sync.append((sync_result, sync_details.get("exception")))
     settlement_marker = None
     if defer_refresh_marker_clear and marker_run_id is not None:
         from core.storage.operations.common import settlement_scope
@@ -1057,14 +1133,28 @@ def refresh_credential(
     config_snapshot: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """兼容同步调用；durable worker 使用带 fencing 的内部编排。"""
-    return _perform_refresh(
-        filename,
-        config_snapshot=config_snapshot,
-        persist_pending=False,
-    )
+    actions, sync = [], []
+    try:
+        summary = _perform_refresh(
+            filename, config_snapshot=config_snapshot, persist_pending=False,
+            diagnostic_actions=actions, diagnostic_sync=sync,
+        )
+    except Exception as exc:
+        diagnostic_summary = {
+            "error_code": getattr(exc, "code", "token_refresh_failed"),
+            "remote_request_id": getattr(exc, "remote_request_id", None),
+            "action_dispatched": getattr(exc, "action_dispatched", False),
+            "remote_response_received": getattr(exc, "remote_response_received", False),
+        }
+        exc.diagnostic = diagnostics.refresh_observation(diagnostic_summary, known_actions=actions, error=exc)
+        raise
+    return {**summary, "diagnostic": diagnostics.refresh_observation(
+        summary, known_actions=actions, sync=sync[0][0] if sync else None,
+        sync_error=sync[0][1] if sync else None,
+    )}
 
 
-def _sync_sub2_if_needed(filename: str) -> dict[str, Any]:
+def _sync_sub2_if_needed(filename: str, *, diagnostic_details: dict[str, Any] | None = None) -> dict[str, Any]:
     row = db.get_codex_account(filename) or {}
     if not bool(getattr(_cfg, "CODEX_TOKEN_AUTO_SYNC_SUB2API", True)):
         return {"status": "disabled"}
@@ -1099,6 +1189,8 @@ def _sync_sub2_if_needed(filename: str) -> dict[str, Any]:
     except automatic_sync.AutomaticSyncRedirected as exc:
         return exc.result()
     except Exception as exc:
+        if diagnostic_details is not None:
+            diagnostic_details["exception"] = exc
         error = _safe_error(exc)
         db.mark_codex_sub2_sync_error(filename, error)
         summary = {
@@ -1221,6 +1313,8 @@ def _execute_legacy_run(run_id: int) -> dict[str, Any]:
         result = dict(summary)
         result.setdefault("status", payload.get("status"))
         result.setdefault("run_id", payload.get("run_id", int(run_id)))
+        if "diagnostic" in payload:
+            result["diagnostic"] = payload["diagnostic"]
         return result
     return payload
 
@@ -1270,6 +1364,7 @@ def _b_operation_result(
     message: str,
     summary: Mapping[str, Any],
     error: str | None = None,
+    diagnostic: Mapping[str, Any] | None = None,
 ) -> Any:
     result_cls = getattr(task_gateway, "OperationResult", None)
     if result_cls is None:
@@ -1279,18 +1374,20 @@ def _b_operation_result(
             "message": _safe_text(message),
             "error": _safe_text(error) if error else None,
             "result_summary": dict(summary),
+            **({"diagnostic": diagnostic} if diagnostic is not None else {}),
         }
     if status == REQUEST_UNKNOWN:
-        return result_cls.request_unknown(_safe_text(message), dict(summary))
+        return result_cls.request_unknown(_safe_text(message), dict(summary), diagnostic=diagnostic)
     if status == "success":
-        return result_cls.success(dict(summary), message=_safe_text(message))
+        return result_cls.success(dict(summary), message=_safe_text(message), diagnostic=diagnostic)
     if status == "cancelled":
-        return result_cls.cancelled(_safe_text(message))
+        return result_cls.cancelled(_safe_text(message), diagnostic=diagnostic)
     return result_cls(
         status,
         dict(summary),
         _safe_text(message),
         _safe_text(error) if error else None,
+        diagnostic=diagnostic,
     )
 
 
@@ -1312,6 +1409,15 @@ def _handle_operation_context(context: Any) -> Any:
     run_id = int(getattr(context, "run_id", run.get("id") or 0) or 0)
     remote_dispatched = False
     remote_response_received = False
+    diagnostic_actions: list[dict] = []
+    diagnostic_sync: list[tuple[dict, Exception | None]] = []
+
+    def observe(summary, error=None):
+        sync, sync_error = diagnostic_sync[0] if diagnostic_sync else (None, None)
+        return diagnostics.refresh_observation(
+            summary, known_actions=diagnostic_actions,
+            sync=sync, sync_error=sync_error, error=error,
+        )
 
     def on_remote_dispatch(request_id: str) -> None:
         nonlocal remote_dispatched
@@ -1414,6 +1520,8 @@ def _handle_operation_context(context: Any) -> Any:
                     marker_run_id=run_id,
                     marker_fence={"execution_id": context.execution_id, "lease_token": lease.token},
                     marker_domain=getattr(context, "settlement_domain", None),
+                    diagnostic_actions=diagnostic_actions,
+                    diagnostic_sync=diagnostic_sync,
                 )
         _update_account_state(
             email,
@@ -1436,6 +1544,7 @@ def _handle_operation_context(context: Any) -> Any:
             "success",
             message="Codex OAuth Token 刷新成功",
             summary=result,
+            diagnostic=observe(result),
         )
         # Commit the gateway result first. If the process dies before this
         # metadata clear, the producer still sees request_pending and the
@@ -1458,6 +1567,7 @@ def _handle_operation_context(context: Any) -> Any:
             message="账号已确认停用，任务未继续执行",
             summary=summary,
             error=_safe_error(exc),
+            diagnostic=observe(summary, exc),
         )
     except OperationLeaseUnavailable:
         # B's dispatcher owns requeue/backoff for lease contention. Do not
@@ -1477,6 +1587,7 @@ def _handle_operation_context(context: Any) -> Any:
             message="Codex token refresh 已在远端请求前取消",
             summary=summary,
             error=_safe_error(exc),
+            diagnostic=observe(summary, exc),
         )
     except TokenRefreshRequestUnknownError as exc:
         remote_response_received = bool(getattr(exc, "remote_response_received", remote_response_received))
@@ -1501,6 +1612,7 @@ def _handle_operation_context(context: Any) -> Any:
             message="Codex refresh grant 结果待人工核验",
             summary=summary,
             error=_safe_error(exc),
+            diagnostic=observe(summary, exc),
         )
     except (TokenRefreshReauthRequiredError, TokenRefreshRejectedError, TokenRefreshError) as exc:
         action_dispatched = bool(getattr(exc, "action_dispatched", remote_dispatched))
@@ -1525,6 +1637,7 @@ def _handle_operation_context(context: Any) -> Any:
             message="Codex OAuth Token 刷新失败",
             summary=summary,
             error=_safe_error(exc),
+            diagnostic=observe(summary, exc),
         )
     except Exception as exc:
         if remote_dispatched:
@@ -1548,6 +1661,7 @@ def _handle_operation_context(context: Any) -> Any:
                 message="Codex refresh grant 结果待人工核验",
                 summary=summary,
                 error=_safe_error(exc),
+                diagnostic=observe(summary, exc),
             )
         summary = _failed_summary(
             filename,
@@ -1569,6 +1683,7 @@ def _handle_operation_context(context: Any) -> Any:
             message="Codex OAuth Token 刷新失败",
             summary=summary,
             error=_safe_error(exc),
+            diagnostic=observe(summary, exc),
         )
 
 

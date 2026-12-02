@@ -317,6 +317,16 @@ class AccountInspectionTests(PostgresTestCase):
         self.assertEqual(1,self.summary()["live_success_count"])
         self.assertEqual(1,self.summary()["plan_failed_count"])
         self.assertEqual([],store.failures(parent)["items"])
+        run = operation.get_run(store.child_runs(parent)[0][0])
+        self.assertEqual("success", run["status"])
+        self.assertIsNone(run["diagnostic"]["primary"])
+        issue = run["diagnostic"]["issues"][0]
+        self.assertEqual("plan_check", issue["location"]["operation"])
+        self.assertEqual("RuntimeError", issue["evidence"]["exception_type"])
+        self.assertEqual("token", run["diagnostic"]["last_success"]["stage"])
+        parent_run = operation.get_run(operation.get_task(parent)["last_run_id"])
+        self.assertEqual("success", parent_run["status"])
+        self.assertEqual({"total": 1, "succeeded": 1, "failed": 0}, parent_run["diagnostic"]["aggregate"]["counts"])
         saved=record_store.get_row(record_store.ACCOUNTS,account_id)
         self.assertEqual(fresh,saved["access_token"])
         self.assertEqual(fresh,saved["chatgpt_session"]["accessToken"])
@@ -477,6 +487,55 @@ class AccountInspectionTests(PostgresTestCase):
         self.assertEqual(account_id,retry["account_id"])
         self.assertEqual("success",task_gateway._execute_operation_handler(store.ITEM_TYPE,retry["id"])["status"])
         self.assertEqual("rejected",store.failures(parent)["items"][0]["status"])
+
+    def test_snapshot_direct_terminal_diagnostics_match_admission(self):
+        busy = self.account(1)
+        deactivated = self.account(2, account_status="deactivated")
+        available = self.account(3)
+        operation.create_runtime_task(task_type="live_check", account_id=busy, email="inspection-1@example.test")
+        parent = self.start()
+        rows = {run["account_id"]: run for run in (operation.get_run(run_id) for run_id, *_ in store.child_runs(parent))}
+        self.assertEqual("failed", rows[busy]["status"])
+        self.assertEqual("rejected", rows[busy]["result_summary"]["inspection_outcome"])
+        self.assertEqual("success", rows[deactivated]["status"])
+        self.assertEqual("deactivated_skipped", rows[deactivated]["result_summary"]["inspection_outcome"])
+        self.assertEqual("queued", rows[available]["status"])
+        self.assertEqual(0, rows[available]["diagnostic_revision"])
+        for account_id in (busy, deactivated):
+            snapshot = rows[account_id]
+            visible, = operation.get_task(snapshot["task_id"], include_events=False)["runs"]
+            self.assertEqual("ready", visible["diagnostic_state"])
+            self.assertEqual(1, snapshot["diagnostic_revision"])
+            diagnostic = visible["diagnostic"]
+            if account_id == busy:
+                problem = diagnostic["primary"]
+                self.assertEqual("account_busy", problem["reason_code"])
+                self.assertEqual("preflight", problem["location"]["stage"])
+            else:
+                self.assertIsNone(diagnostic["primary"])
+                self.assertEqual(["account.deactivated"], [issue["reason_code"] for issue in diagnostic["issues"]])
+
+    def test_snapshot_direct_batch_retry_persists_terminal_child_and_parent_diagnostics(self):
+        from core.storage.accounts import inspection_retry_many
+
+        busy = self.account(1)
+        deactivated = self.account(2, account_status="deactivated")
+        operation.create_runtime_task(task_type="live_check", account_id=busy, email="inspection-1@example.test")
+        old_parent = self.start()
+        with operation._connect() as conn:
+            replies, _ = inspection_retry_many.create_retries_many(
+                conn, [{"task_id": old_parent, "archived": "0", "workers": 3}], config_snapshot={},
+            )
+        self.assertTrue(replies[old_parent]["created"])
+        parent = replies[old_parent]["task_id"]
+        rows = {run["account_id"]: run for run in (operation.get_run(run_id) for run_id, *_ in store.child_runs(parent))}
+        self.assertEqual(("failed", "success"), (rows[busy]["status"], rows[deactivated]["status"]))
+        self.assertEqual("account_busy", rows[busy]["diagnostic"]["primary"]["reason_code"])
+        self.assertEqual("account.deactivated", rows[deactivated]["diagnostic"]["issues"][0]["reason_code"])
+        parent_run, = operation.get_task(parent, include_events=False)["runs"]
+        self.assertEqual("success", parent_run["status"])
+        self.assertEqual("ready", parent_run["diagnostic_state"])
+        self.assertEqual({"total": 2, "succeeded": 1, "failed": 1}, parent_run["diagnostic"]["aggregate"]["counts"])
 
     def test_parameters_are_bounded(self):
         for scope in (None,True,"bad"):

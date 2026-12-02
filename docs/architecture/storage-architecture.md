@@ -100,6 +100,40 @@ core/email/remail/order_coordinator.py  Remail 意图 CAS、原订单恢复和�
 
 手动终止后的许可清理可能晚于终态写入。若原 Worker 在交接完成前退出，启动和周期恢复会核对原执行票据、Run 身份及已有终态事件，补记独立回收证明，保留原 Task/Run 结果。只有确认原进程退出、原账号租约失效或已删除、物理资源已释放后，才释放执行许可和账号名额；尚未完成的资源清理继续保留许可并等待后续恢复。列表软删除只隐藏任务，不跳过这项恢复。
 
+### 统一任务诊断
+
+`operation_runs.diagnostic` 是一次执行诊断的唯一规范记录，附带 `diagnostic_revision` 和
+`diagnostic_updated_at`。Task 不复制该对象；列表按原活动 Run 优先、随后 `run_no/id` 的规则选取，
+历史详情按指定 Run 读取。诊断由受控观察、同一执行的证据和兼容旧字段经纯函数归一生成，
+与原终态在同一事务写入。缺省未提供观察的旧调用仍保留 NULL/0，不能伪装成已完成规范化。
+
+原因的类别、具体码与位置分开。位置包含步骤、阶段和实际动作；动作的提交、响应、业务结果、
+本地结果四轴互相独立。`primary` 只代表当前执行，其他问题放 `issues`，历史、子 Run、恢复和
+清理原因有各自关系。子因引用真实 Task/Run 及采用的诊断修订，不凭父 Task 的最新子执行补猜。
+原业务 `status`、`error_message`、`cause_code`、重跑和结算策略继续由既有执行服务拥有。
+
+来源指纹和主证据指纹均由共同 PostgreSQL 表达式产生，只覆盖登记的结构化诊断输入。
+身份、旧兼容来源或采用证据变化时，持久对象保留供审计，公开读模型返回 `stale` 并退出确定原因
+筛选；NULL 对象返回 `legacy`。`ready` 的列表、详情、分页前过滤、计数及分面使用同一有效性表达式。
+主原因最多引用四个实际事件，分段归档优先处理其它事件；最终段包含这些主证据及诊断审计。
+
+历史规范化和更正使用 `operation_diagnostic_revisions` 保存前后值、变化原因、规则、幂等键
+和来源条件。完整预览清单由专用 manifest 表持久化，通用批量命令只引用清单编号和 Run 编号，
+每块 100 个目标沿原事务执行。仓储同一事务比较 Run 身份、修订、来源及规则所需事件集合，
+任何冲突都跳过。撤销也生成新修订，并要求当前版本恰好对应待撤销记录。原业务状态、事件和
+冻结的结算回执不重写。清理前校验审计集合及 Run 版本，部分归档不删审计，最终归档核验通过后
+才清理；旧版本仅删除 Run 时，审计外键 `SET NULL` 保留原执行 UUID 和快照。
+
+既有库先显式执行 `tools/migrations/migrate_operation_diagnostics.py`（v5）和
+`tools/migrations/migrate_operation_diagnostic_revisions.py`（v6）；默认只读预览，
+`--apply` 应用、`--verify` 核验。三个窄表达式索引由
+`tools/migrations/migrate_operation_diagnostic_indexes.py` 独立以 `CONCURRENTLY` 创建，
+不从请求路径或 schema 初始化事务创建。正式发布工具在目标代码和服务环境下执行并核验这些步骤，
+开发与测试仍使用独立库/schema，不能借迁移绕过生产保护。
+
+详细字段与证据规则见[设计文档](../superpowers/specs/2026-12-02-task-diagnostics-design.md)，
+真实入口与测试证据见[覆盖矩阵](task-diagnostics-coverage.md)。
+
 ### 批量任务
 
 批量平台复用 `operation_batches/tasks/runs`，另用上面八张表记录名单、轮次、归属与投影。账号列表和新建批次使用同一 `AccountQuery` 谓词；名单在一个数据库快照内固定，后续账号变化不改变本批成员。创建批次不逐个创建 Run，后台按窗口集合提交，账号忙时保留等待与退避。

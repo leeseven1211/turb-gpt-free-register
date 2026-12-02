@@ -84,7 +84,9 @@ def request_stops(job_ids: list[int], *, active_job_ids: set[int], now_iso: str)
     if not job_ids:
         return {}
     from core.storage import registration
+    from core.operations.diagnostics.adapters.registration import registration_observation
     from core.storage.operations import common, permits, projection, schema
+    from core.storage.operations.diagnostic_bulk import write_terminal_run_diagnostics_cur
     from core.storage.registration.bulk_submission import _json
 
     records.init()
@@ -205,7 +207,14 @@ def request_stops(job_ids: list[int], *, active_job_ids: set[int], now_iso: str)
                         error_message=f.error_message,error_category=f.error_category,error_code=f.error_code
                     FROM {records._qualified(records.JOBS)} job,
                          jsonb_to_recordset(%s::jsonb) f(run_id bigint,error_message text,error_category text,error_code text)
-                    WHERE run.id=f.run_id AND run.source_id=job.id::text""", (now_iso, payload))
+                    WHERE run.id=f.run_id AND run.source_id=job.id::text
+                    RETURNING run.id,run.status,run.diagnostic_revision""", (now_iso, payload))
+                    stopped_observation = registration_observation(None, status="stopped")
+                    write_terminal_run_diagnostics_cur(
+                        cur, observations={row["id"]: stopped_observation for row in cur.fetchall()
+                                           if row["status"] == "stopped" and row["diagnostic_revision"] == 0},
+                        source_systems=("registration_jobs",), include_legacy=False,
+                    )
                     cur.execute(f"""UPDATE {common._table('operation_tasks')} task
                     SET status=run.status,completed_at=run.completed_at,error_message=f.error_message,
                         error_category=f.error_category,error_code=f.error_code,next_actions=f.next_actions,updated_at=now()

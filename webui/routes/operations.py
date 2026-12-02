@@ -76,6 +76,11 @@ def create_operations_blueprint(context: WebUIContext):
             batch=str(request.args.get("batch") or "").strip(),
             run_count=str(request.args.get("run_count") or "").strip(),
             stage=str(request.args.get("stage") or "").strip(),
+            failure_step=str(request.args.get("failure_step") or "").strip(),
+            reason_category=str(request.args.get("reason_category") or "").strip(),
+            reason_code=str(request.args.get("reason_code") or "").strip(),
+            diagnostic_state=str(request.args.get("diagnostic_state") or "").strip(),
+            include_diagnostic_facets=str(request.args.get("include_diagnostic_facets") or "0").lower() in {"1", "true", "yes"},
             created_from=str(request.args.get("created_from") or "").strip(),
             created_to=str(request.args.get("created_to") or "").strip(),
             result=str(request.args.get("result") or "").strip(),
@@ -103,6 +108,47 @@ def create_operations_blueprint(context: WebUIContext):
                     debug["screenshot_url"] = f"{base}/screenshot" if debug["screenshot_available"] else ""
                     run["debug_artifacts"] = debug
         return jsonify({"ok": True, "task": task})
+
+    def diagnostic_maintenance_response(method, *args, **kwargs):
+        try:
+            from core.operations.bulk_mutation_service import public_submission
+            return jsonify({'ok': True, **public_submission(method(*args, **kwargs))})
+        except ValueError as exc:
+            return jsonify({'ok': False, 'error': str(exc), 'error_code': 'diagnostic_request_invalid'}), 400
+        except LookupError as exc:
+            return jsonify({'ok': False, 'error': str(exc), 'error_code': 'diagnostic_manifest_not_found'}), 404
+
+    def diagnostic_payload():
+        payload = request.get_json(silent=True)
+        return payload if isinstance(payload, dict) else {}
+
+    @bp.post('/api/operations/diagnostics/preview')
+    def preview_diagnostics():
+        from core.operations import diagnostic_maintenance
+        payload = diagnostic_payload()
+        return diagnostic_maintenance_response(diagnostic_maintenance.preview_diagnostics,
+            payload.get('run_ids'), after_run_id=payload.get('after_run_id'), limit=payload.get('limit', 100),
+            batch_key=payload.get('batch_key'))
+
+    @bp.post('/api/operations/diagnostics/undo-preview')
+    def preview_diagnostic_undo():
+        from core.operations import diagnostic_maintenance
+        payload = diagnostic_payload()
+        return diagnostic_maintenance_response(diagnostic_maintenance.preview_undo,
+            payload.get('audit_ids'), batch_key=payload.get('batch_key'))
+
+    @bp.post('/api/operations/diagnostics/apply')
+    def apply_diagnostic_manifest():
+        from core.operations import diagnostic_maintenance
+        payload = diagnostic_payload()
+        return diagnostic_maintenance_response(diagnostic_maintenance.apply_manifest,
+            payload.get('manifest'), idempotency_key=request.headers.get('Idempotency-Key') or payload.get('idempotency_key'),
+            trigger='manual')
+
+    @bp.get('/api/operations/diagnostics/manifests/<int:manifest_id>')
+    def get_diagnostic_manifest(manifest_id):
+        from core.operations import diagnostic_maintenance
+        return diagnostic_maintenance_response(diagnostic_maintenance.manifest_status, str(manifest_id))
 
     @bp.get("/api/operations/<int:task_id>/runs/<int:run_id>/debug/<artifact>")
     def api_operation_debug_artifact(task_id: int, run_id: int, artifact: str):
@@ -142,6 +188,18 @@ def create_operations_blueprint(context: WebUIContext):
         except LookupError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 404
         return jsonify({"ok": True, "progress": progress})
+
+    @bp.get('/api/operations/<int:task_id>/runs/<int:run_id>/diagnostic-items')
+    def api_operation_diagnostic_items(task_id: int, run_id: int):
+        try:
+            result = query_service.list_diagnostic_items(task_id, run_id,
+                kind=str(request.args.get('kind') or ''),
+                offset=int(request.args.get('offset', '0')), limit=int(request.args.get('limit', '25')))
+        except ValueError as exc:
+            return jsonify({'ok': False, 'error': str(exc)}), 400
+        except LookupError as exc:
+            return jsonify({'ok': False, 'error': str(exc)}), 404
+        return jsonify({'ok': True, **result})
 
     @bp.get("/api/operations/<int:task_id>/runs/<int:run_id>/events")
     def api_operation_run_events(task_id: int, run_id: int):

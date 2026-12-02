@@ -86,11 +86,15 @@ class ExtractBulkCancelTests(PostgresTestCase):
         with operation._connect() as conn,conn.cursor() as cur:
             cur.execute(f"SELECT count(*) AS n FROM {operation._table('operation_events')} WHERE event_type='run.cancel_requested'")
             self.assertEqual(501,cur.fetchone()['n'])
-            cur.execute(f"SELECT id,status,cancel_requested_at FROM {operation._table('operation_runs')}")
+            cur.execute(f"SELECT id,status,cancel_requested_at,diagnostic_revision,diagnostic FROM {operation._table('operation_runs')}")
             runs={row['id']:row for row in cur.fetchall()}
         self.assertTrue(all(runs[run]['status']=='cancelled' and runs[run]['cancel_requested_at'] for run in selected.values()))
+        self.assertTrue(all(runs[run]['diagnostic_revision']==1
+            and runs[run]['diagnostic']['primary']['reason_code']=='user.interrupted'
+            and runs[run]['diagnostic']['primary']['kind']=='control' for run in selected.values()))
         self.assertEqual('running',runs[running_id]['status'])
         self.assertTrue(all(runs[run]['status']=='queued' for run in [*other_type.values(),*other_batch.values()]))
+        self.assertTrue(all(runs[run]['diagnostic_revision']==0 for run in [running_id,*other_type.values(),*other_batch.values()]))
         self.assertEqual(0,bulk.cancel_batch(batch)['cancelled'])
 
     def test_account_writeback_preserves_success_material_and_new_claim(self):

@@ -49,3 +49,11 @@ def test_legacy_history_only_uses_latest_country_result():
         {"country": "VN", "ok": False, "http_status": None},
     ]})
     assert [(row["country"], row["code"]) for row in failures] == [("VN", "detail_incomplete")]
+
+
+@pytest.mark.parametrize("key,code", [("code", "plan_http_server_error"), ("error_code", "network_dns_failed")])
+def test_country_rows_preserve_existing_code_and_summary(key, code):
+    rows = country_failures_from_summary({"country_failures": [
+        {"country": "US", key: code, "summary": "已保存的套餐原因"},
+    ]})
+    assert rows == [{"country": "US", "code": code, "summary": "已保存的套餐原因", "http_status": None}]

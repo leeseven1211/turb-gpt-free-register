@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from config.schema import get_config_snapshot
 from core.runtime import scheduler_state
 from core.runtime.periodic import PeriodicThread
+from core.operations.diagnostics.adapters import accounts_health
 from core.operations.runtime import OperationCancelled
 from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
@@ -135,6 +136,7 @@ class _ReporterAdapter:
             message=message,
             error=kwargs.get("error"),
             result_summary=summary,
+            diagnostic=kwargs.get("diagnostic"),
         )
 
 
@@ -175,6 +177,26 @@ def _parse_time(value: object) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+_SCAN_PROVIDER_REASONS = {
+    "signal_scan_unsupported": "mailbox_scan_unsupported",
+    "api_version_retired": "mailbox_scan_unsupported",
+    "signal_receipt_invalid": "mailbox_scan_response_invalid",
+    "signal_scan_failed": "mailbox_scan_failed",
+    "butler_transport_connection": "butler_transport_connection",
+    "butler_transport_timeout": "butler_transport_timeout",
+    "butler_transport_failed": "butler_transport_failed",
+    "butler_response_not_json": "butler_response_not_json",
+    "butler_response_invalid": "butler_response_invalid",
+    "invalid_api_key": "invalid_api_key",
+    "permission_denied": "permission_denied",
+    "rate_limited": "http_rate_limited",
+}
+
+
+def _provider_failure_code(code):
+    return _SCAN_PROVIDER_REASONS.get(code, "mailbox_scan_failed") if isinstance(code, str) else "mailbox_scan_failed"
+
+
 def _scan(
     account_id: int,
     trigger: str,
@@ -185,6 +207,7 @@ def _scan(
     reporter = _ReporterAdapter(task_id, operation_context)
     source = ""
     active_stage = "preflight"
+    failure_code = None
     lookback_days = _snapshot_lookback_days(config_snapshot)
     try:
         _checkpoint(operation_context)
@@ -195,6 +218,7 @@ def _scan(
             reporter.finish(
                 status="cancelled",
                 message="账号已删除，取消封号邮件扫描",
+                diagnostic=accounts_health.scan_observation(status="cancelled", stage=active_stage, source=source),
             )
             return
         source = str(account.get("email_source") or "").strip().lower()
@@ -210,11 +234,15 @@ def _scan(
                 status="unsupported",
                 message="该账号邮箱来源暂不支持封号邮件扫描",
                 result_summary={"email_source": source},
+                diagnostic=accounts_health.scan_observation(
+                    status="unsupported", stage=active_stage, source=source, code="mailbox_scan_unsupported",
+                ),
                 validation_method="mailbox_cache",
             )
             return
         email = str(account.get("email") or "").strip()
         if "@" not in email:
+            failure_code = "mailbox_scan_target_invalid"
             raise ValueError("封号邮件扫描缺少有效邮箱")
         db.update_account_deactivation_mail(account_id, {"status": "running", "trigger": trigger})
         _checkpoint(operation_context, "封号邮件扫描预检完成前检查取消状态")
@@ -235,19 +263,24 @@ def _scan(
             email = str(account.get("email") or "").strip().lower()
             result = scan_hme_deactivation_bulk([email], lookback_days=lookback_days).get(email)
             if not isinstance(result, dict):
+                failure_code = "mailbox_scan_response_missing"
                 raise ForwardIMAPError(f"批量封号邮件扫描未返回账号结果: {account_id}")
         else:
             result = scan_cloudflare_deactivation(account.get("email") or "", lookback_days=lookback_days)
         if not isinstance(result, dict):
+            failure_code = "mailbox_scan_response_invalid"
             raise ForwardIMAPError("邮件信号扫描未返回有效结果")
         if result.get("ok", True) is False:
+            failure_code = _provider_failure_code(result.get("error_code"))
             raise ForwardIMAPError(str(result.get("error") or result.get("error_code") or "邮件信号扫描未返回有效结果"))
         _checkpoint(operation_context, "邮箱扫描完成后确认取消状态")
+        failure_code = "mailbox_scan_local_commit_failed"
         db.update_account_deactivation_mail(account_id, {
             "status": "success",
             "trigger": trigger,
             **result,
         })
+        failure_code = None
         reporter.stage(
             "mailbox_scan", "success",
             "发现高置信度封号邮件" if result.get("detected") else "未发现封号邮件",
@@ -265,6 +298,7 @@ def _scan(
                 "confidence": result.get("confidence"),
                 "email_source": source,
             },
+            diagnostic=accounts_health.scan_observation(status="success", stage=active_stage, source=source),
             validation_method="mailbox_cache",
         )
     except account_task_store.OperationLeaseLost:
@@ -277,7 +311,8 @@ def _scan(
             "status": "cancelled", "trigger": trigger, "error": error,
         })
         reporter.note(error, stage=active_stage, level="WARNING", detail={"cancelled": True})
-        reporter.finish(status="cancelled", message="封号邮件扫描任务已取消", error=error)
+        reporter.finish(status="cancelled", message="封号邮件扫描任务已取消", error=error,
+                        diagnostic=accounts_health.scan_observation(status="cancelled", stage=active_stage, source=source))
     except (EmailButlerClientError, CFTempMailError, ForwardIMAPError) as exc:
         if _is_permanent_email_butler_scan_error(exc) or 'signal_scan_unsupported' in str(exc):
             error = str(exc)
@@ -300,6 +335,9 @@ def _scan(
                     "email_source": source,
                     "permanent": True,
                 },
+                diagnostic=accounts_health.scan_observation(
+                    status="unsupported", stage=active_stage, source=source, code="mailbox_scan_unsupported", exception=exc,
+                ),
                 validation_method="mailbox_cache",
             )
             return
@@ -312,6 +350,10 @@ def _scan(
             status="failed",
             message="封号邮件扫描失败",
             error=str(exc),
+            diagnostic=accounts_health.scan_observation(
+                status="failed", stage=active_stage, source=source,
+                code=failure_code or _provider_failure_code(getattr(exc, "error_code", None)), exception=exc,
+            ),
             validation_method="mailbox_cache",
         )
     except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
@@ -331,6 +373,10 @@ def _scan(
             status="failed",
             message="封号邮件扫描异常",
             error=f"{type(exc).__name__}: {exc}",
+            diagnostic=accounts_health.scan_observation(
+                status="failed", stage=active_stage, source=source,
+                code=failure_code or "task_failure_diagnostics_missing", exception=exc,
+            ),
             validation_method="mailbox_cache",
         )
 
@@ -466,6 +512,22 @@ def _scan_hme_group(
     entries = []
     active_stage = "preflight"
     processed: dict[int, str] = {}
+    encountered = {}
+    failure_code = None
+
+    def terminal_diagnostic(status, *, code=None, exception=None):
+        counts = {
+            "total": len(entries),
+            "succeeded": sum(value == "success" for value in processed.values()),
+            "failed": sum(value == "failed" for value in processed.values()),
+            "skipped": sum(value == "unsupported" for value in processed.values()),
+            "cancelled": sum(value == "cancelled" for value in processed.values()),
+            "pending": len(entries) - len(processed),
+        }
+        return accounts_health.scan_observation(
+            status=status, stage=active_stage, source="icloud_hide", code=code,
+            exception=exception, counts=counts, encountered=encountered,
+        )
 
     def report_accounts(results: dict[int, dict]) -> None:
         if not results:
@@ -546,6 +608,7 @@ def _scan_hme_group(
             context.finish(
                 status="failed", message=error, error=error,
                 result_summary={"account_count": 0, "scan_mode": _HME_SCAN_MODE},
+                diagnostic=terminal_diagnostic("failed", code="mailbox_scan_target_invalid"),
             )
             return
         for offset in range(0, len(entries), _HME_PAYLOAD_CHUNK_SIZE):
@@ -575,19 +638,23 @@ def _scan_hme_group(
             lookback_days=lookback_days,
         )
         if not isinstance(results, dict):
+            failure_code = "mailbox_scan_response_invalid"
             raise ForwardIMAPError("批量封号邮件扫描未返回结果映射")
         _checkpoint(context, "批量 HME 检索完成后确认取消状态")
 
         for offset in range(0, len(entries), _HME_PAYLOAD_CHUNK_SIZE):
             _checkpoint(context, "写回 HME 账号结果前检查取消状态")
             payloads = {}
+            reasons = {}
             for entry in entries[offset:offset + _HME_PAYLOAD_CHUNK_SIZE]:
                 account_id = int(entry["account_id"])
                 result = results.get(entry["email"])
                 if not isinstance(result, dict):
+                    reasons[account_id] = "mailbox_scan_response_missing"
                     payload = {"status": "failed", "error": f"批量封号邮件扫描未返回账号结果: {account_id}"}
                 elif result.get("ok", True) is False:
                     status = "unsupported" if result.get("error_code") == "signal_scan_unsupported" else "failed"
+                    reasons[account_id] = _provider_failure_code(result.get("error_code"))
                     payload = {**result, "status": status, "error": str(result.get("error") or "该别名扫描失败")[:500]}
                     if status == "unsupported":
                         payload["preserve_checked_at"] = True
@@ -602,11 +669,18 @@ def _scan_hme_group(
             except Exception as exc:
                 error = f"账号结果写回失败: {type(exc).__name__}: {str(exc)[:300]}"
                 payloads = {account_id: {"status": "failed", "trigger": trigger, "error": error} for account_id in payloads}
+                reasons = {account_id: "mailbox_scan_local_commit_failed" for account_id in payloads}
+                failure_code = "mailbox_scan_local_commit_failed"
                 committed = mail_store.update_many(payloads)
+                failure_code = None
             for account_id in committed:
                 processed[account_id] = payloads[account_id]["status"]
+                reason = reasons.get(account_id)
+                if reason:
+                    encountered[reason] = encountered.get(reason, 0) + 1
             report_accounts({account_id: payloads[account_id] for account_id in committed})
             if len(committed) != len(payloads):
+                failure_code = "mailbox_scan_local_commit_failed"
                 raise RuntimeError("部分 HME 账号不存在，未写入扫描结果")
 
         failed_count = sum(status == "failed" for status in processed.values())
@@ -625,12 +699,14 @@ def _scan_hme_group(
         if failed_count:
             error = f"{failed_count}/{len(entries)} 个 HME 别名扫描失败"
             context.report(stage="mailbox_scan", state="failed", message=error, level="ERROR", detail=summary)
-            context.finish(status="failed", message=error, error=error, result_summary=summary)
+            context.finish(status="failed", message=error, error=error, result_summary=summary,
+                           diagnostic=terminal_diagnostic("failed", code="mailbox_scan_partial_failure"))
         elif unsupported_count:
             context.report(stage="mailbox_scan", state="skipped",
                 message=f"{unsupported_count} 个账号的邮箱服务不支持封号邮件扫描", level="WARNING", detail=summary)
-            context.finish(status="unsupported" if unsupported_count == len(entries) else "partial_success",
-                message="部分或全部邮箱服务不支持封号邮件扫描", result_summary=summary)
+            status = "unsupported" if unsupported_count == len(entries) else "partial_success"
+            context.finish(status=status, message="部分或全部邮箱服务不支持封号邮件扫描", result_summary=summary,
+                           diagnostic=terminal_diagnostic(status, code="mailbox_scan_unsupported"))
         else:
             context.report(
                 stage="mailbox_scan", state="success", message=f"已完成 {len(entries)} 个 HME 别名扫描",
@@ -640,6 +716,7 @@ def _scan_hme_group(
                 status="success",
                 message=f"已完成 {len(entries)} 个 HME 别名扫描",
                 result_summary=summary,
+                diagnostic=terminal_diagnostic("success"),
             )
     except account_task_store.OperationLeaseLost:
         raise
@@ -651,6 +728,7 @@ def _scan_hme_group(
             status="cancelled",
             message="封号邮件扫描任务已取消",
             error=reason,
+            diagnostic=terminal_diagnostic("cancelled"),
             result_summary={
                 "account_count": len(entries),
                 "completed_count": len(processed) - cancelled_count,
@@ -673,6 +751,11 @@ def _scan_hme_group(
             status="failed",
             message="iCloud HME 批量扫描失败",
             error=error,
+            diagnostic=terminal_diagnostic(
+                "failed", code=failure_code or (_provider_failure_code(getattr(exc, "error_code", None))
+                                               if isinstance(exc, ForwardIMAPError) else "task_failure_diagnostics_missing"),
+                exception=exc,
+            ),
             result_summary={
                 "account_count": len(entries),
                 "completed_count": len(processed) - failed_count,
@@ -752,7 +835,10 @@ def _native_response(submitted: dict, *, account_id: int, email: str, trigger: s
 def _handle_deactivation_operation(context):
     if context.account_id is None:
         context.report(stage="preflight", state="failed", message="封号邮件扫描缺少账号", level="ERROR")
-        context.finish(status="failed", message="封号邮件扫描缺少账号", error="封号邮件扫描缺少账号")
+        context.finish(status="failed", message="封号邮件扫描缺少账号", error="封号邮件扫描缺少账号",
+                       diagnostic=accounts_health.scan_observation(
+                           status="failed", stage="preflight", source="", code="maintenance_account_missing",
+                       ))
         return None
     data = context.run.get("data")
     if not isinstance(data, dict):

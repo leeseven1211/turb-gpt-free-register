@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 from core import db
 from core.operations.runtime import OperationCancelled
 from core.operations import run_log
-from core.operations.task_gateway import OperationSettlementPending, SETTLEMENT_CONTROL_ERRORS
+from core.operations.diagnostics.adapters import commerce
+from core.operations.task_gateway import OperationLeaseLost, OperationSettlementPending, SETTLEMENT_CONTROL_ERRORS
 from core.payments import PaymentError, XXSYUNClient, select_payment_url
 from core.payments.runtime import configuration
 from core.storage.extract_link import jobs, payments
@@ -106,7 +107,9 @@ def _update(context, order, **changes):
                                          execution_fence=getattr(context, "execution_fence", None), **changes)
 
 
-def _defer(context, state, *, reason, delay=10, wait_material=False):
+def _defer(context, state, *, reason, delay=10, wait_material=False, diagnostic=None):
+    commerce.record_observation(context, stage="payment", message="已记录独立支付续接事实",
+                                diagnostic=diagnostic or _diagnostic(state))
     context.report(stage="payment", state="pending", message=reason)
     context.defer(delay_seconds=max(1, delay), reason=reason, data={
         "payment_source": "xxsyun", "mode": "auto_payment", "workbench_action": "sync_status",
@@ -131,8 +134,36 @@ def _confirm_order_receipt(context, order):
                     "local_business_writeback_confirmed": True, "local_readback_confirmed": True, "response_observed": True})
 
 
-def _finish(context, state, *, failed=False):
+def _diagnostic(state, *, problem=None, payment_action=None, plus_issues=()):
+    payment_state = state.get("payment_state")
+    plus_status = state.get("plus_status")
+    if payment_action is None and payment_state in {"pending", "unknown", "succeeded", "failed"}:
+        payment_action = commerce.action("independent_payment_order", business_result=commerce.outcome(payment_state),
+                                         local_result="saved" if (state.get("summary") or {}).get("payment_order_id") else "unobserved")
+    actions = [payment_action] if payment_action else []
+    if payment_state == "succeeded" and plus_status is not None:
+        actions.append(commerce.action("payment_plus_verify", business_result=commerce.plus_outcome(plus_status)))
+    return commerce.observation(primary=problem, issues=plus_issues, actions=actions,
+                               stage="plus" if payment_state == "succeeded" and plus_status != "not_applicable" else "payment")
+
+
+def _payment_problem(code, operation, *, error=None, request_id=None):
+    return commerce.provider_issue("xxsyun", code, stage="payment", operation=operation, exception=error,
+                                   upstream_code=code, http_status=getattr(error, "http_status", None), request_id=request_id)
+
+
+def _not_submitted_diagnostic(state, code, operation, *, error=None):
+    return _diagnostic(state, problem=_payment_problem(code, operation, error=error),
+                       payment_action=commerce.action("independent_payment_submit", submission="not_submitted",
+                                                      response="not_applicable", business_result="not_applicable",
+                                                      local_result="not_attempted"))
+
+
+def _finish(context, state, *, failed=False, diagnostic=None):
     summary = state.get("summary") or {}
+    if diagnostic is None:
+        code = summary.get("failure_code")
+        diagnostic = _diagnostic(state, problem=_payment_problem(code, "independent_payment_order") if failed and code else None)
     context.finish(status="partial_success" if failed else "success", message=state["message"],
                    error=state["message"] if failed else None, result_summary={
                        "provider_id": context.run["data"].get("provider_id"), "mode": "auto_payment",
@@ -141,50 +172,76 @@ def _finish(context, state, *, failed=False):
                        "payment_order_id": summary.get("payment_order_id"),
                        "failure_code": summary.get("failure_code"),
                        "payment_submitted_at": summary.get("payment_submitted_at"),
-                   })
+                   }, diagnostic=diagnostic)
 
 
-def _verify_plus(context, service, extraction, state, order, runtime):
+def _verify_plus(context, service, extraction, state, order, runtime, *, payment_action=None):
     summary = dict(order.get("summary") or {})
+    plus_issues = []
+
+    def writeback(write, *args, plus_status, **kwargs):
+        try:
+            return write(*args, **kwargs)
+        except (*SETTLEMENT_CONTROL_ERRORS, OperationCancelled, OperationLeaseLost, PermissionError):
+            raise
+        except Exception as exc:
+            known_payment = payment_action or commerce.action(
+                "independent_payment_order", business_result="confirmed_success", local_result="saved",
+            )
+            problem = commerce.issue("internal.storage", stage="plus", operation="independent_payment_writeback",
+                                      component="postgres", exception=exc)
+            diagnostic = _diagnostic({**state, "plus_status": plus_status}, problem=problem,
+                                     payment_action=known_payment, plus_issues=plus_issues)
+            diagnostic["actions"].append(commerce.action("independent_payment_writeback", response="not_applicable",
+                                                        business_result="not_applicable", local_result="save_failed"))
+            exc.operation_diagnostic = diagnostic
+            commerce.record_observation(context, stage="plus", message="付款已确认，套餐核验后继状态保存未完成",
+                                        diagnostic=diagnostic)
+            raise
+
     if not service._bool_setting("EXTRACT_LINK_POST_PAYMENT_PLAN_CHECK_ENABLED", False):
         summary["plus_verification_status"] = "not_applicable"
-        order = {**order, **_update(context, order, summary=summary)}
+        order = {**order, **writeback(_update, context, order, summary=summary, plus_status="not_applicable")}
         state.update(plus_status="not_applicable", message="独立支付已完成，套餐核验按配置关闭")
-        state = _save_state(context, service, extraction, state, order)
-        _finish(context, state)
+        state = writeback(_save_state, context, service, extraction, state, order, plus_status="not_applicable")
+        _finish(context, state, diagnostic=_diagnostic(state, payment_action=payment_action))
         return
     anchor = order.get("submitted_at")
     current = db.get_account(int(context.account_id)) or {}
     confirmed = jobs.independent_plus_is_confirmed(current, task_created_at=anchor)
     if not confirmed:
         state.update(plus_status="pending", message="独立支付已完成，正在核验 Plus 套餐")
-        _save_state(context, service, extraction, state, order)
+        writeback(_save_state, context, service, extraction, state, order, plus_status="pending")
         from core.accounts.plans import service as plan_service
         try:
-            plan_service.run_account_plan_check_inline(
+            checked = plan_service.run_account_plan_check_inline(
                 account_id=int(context.account_id), email=context.email,
                 access_token=str(current.get("access_token") or ""),
                 trigger="extract_post_payment", operation_context=context,
             )
+            plus_issues.extend(commerce.inline_issues(checked, step_id="plus"))
         except (*SETTLEMENT_CONTROL_ERRORS, OperationCancelled, service.account_task_store.OperationLeaseLost):
             raise
         except Exception as exc:
+            plus_issues.append(commerce.issue("extract_plus_check_failed", stage="plus", operation="payment_plus_verify",
+                                              component="openai", exception=exc))
             summary.update(plus_failure_code="PLAN_CHECK_ERROR", plus_failure_message=run_log.redact_text(str(exc), 300))
         context.checkpoint()
         current = db.get_account(int(context.account_id)) or {}
         confirmed = jobs.independent_plus_is_confirmed(current, task_created_at=anchor)
     summary["plus_verification_status"] = "confirmed" if confirmed else "pending"
-    order = _update(context, order, summary=summary)
+    order = writeback(_update, context, order, summary=summary, plus_status=summary["plus_verification_status"])
     if confirmed:
         state.update(plus_status="confirmed", message="独立支付完成，独立套餐查询已确认 Plus 到账")
         state.setdefault("summary", {}).update(payment_confirmation_source="local_plan_check",
             payment_confirmed_plan_checked_at=_timestamp(current.get("plan_checked_at") or current.get("plan_last_success_at")))
-        state = _save_state(context, service, extraction, state, order)
-        _finish(context, state)
+        state = writeback(_save_state, context, service, extraction, state, order, plus_status="confirmed")
+        _finish(context, state, diagnostic=_diagnostic(state, payment_action=payment_action, plus_issues=plus_issues))
     else:
         state.update(plus_status="pending", message="独立支付已完成，独立套餐查询尚未确认 Plus 到账")
-        state = _save_state(context, service, extraction, state, order)
-        _defer(context, state, reason=state["message"], delay=max(60, runtime.poll_interval))
+        state = writeback(_save_state, context, service, extraction, state, order, plus_status="pending")
+        _defer(context, state, reason=state["message"], delay=max(60, runtime.poll_interval),
+               diagnostic=_diagnostic(state, payment_action=payment_action, plus_issues=plus_issues))
 
 
 def handle(context, service):
@@ -216,10 +273,15 @@ def handle(context, service):
                     result_summary={
                         "cause_code": "step_resource_release_unconfirmed",
                         "outcome": "resource_cleanup_pending",
-                        "extraction_result": proxy.result or {},
+                        "extraction_result": {key: value for key, value in (proxy.result or {}).items() if key != "diagnostic"},
                         "payment_status": "not_started",
                         "automatic_business_retry": False,
                     },
+                    diagnostic=commerce.observation(primary=commerce.issue(
+                        "step_resource_release_unconfirmed", stage="aftercare", operation=None, component="proxy_pool"),
+                        actions=[commerce.action("independent_payment_submit", submission="not_submitted",
+                                                 response="not_applicable", business_result="not_applicable",
+                                                 local_result="not_attempted")], stage="aftercare"),
                 )
                 raise OperationSettlementPending("original extraction resource release awaits confirmation")
             if proxy.result is None:
@@ -244,12 +306,13 @@ def _execute_payment(context, service, order, new_attempt, extraction):
             state.setdefault("summary", {}).update(failure_code=exc.code, failure_message=str(exc))
             state.update(payment_state="not_started", plus_status="not_applicable", message="提链已取得材料，等待官方 UPI instructions HTTPS 链接")
             _save_state(context, service, extraction, state)
+            diagnostic = _not_submitted_diagnostic(state, exc.code, "payment_material_select", error=exc)
             if state.get("extraction_state") in {"pending", "queued", "running", "unknown"} or state["summary"].get("remote_polling") is True:
-                _defer(context, state, reason=state["message"], delay=10, wait_material=True)
+                _defer(context, state, reason=state["message"], delay=10, wait_material=True, diagnostic=diagnostic)
             else:
                 state["message"] = f"提链成功，{exc}；可重跑重新提链或同步原单"
                 _save_state(context, service, extraction, state)
-                _finish(context, state, failed=True)
+                _finish(context, state, failed=True, diagnostic=diagnostic)
             return
         runtime = configuration(service._runtime_setting)
         account = db.get_account(int(context.account_id)) or {}
@@ -258,7 +321,7 @@ def _execute_payment(context, service, order, new_attempt, extraction):
             state.update(payment_state="failed", message="账号 AT 不可用，未提交独立支付")
             state.setdefault("summary", {}).update(failure_code="INVALID_AT")
             _save_state(context, service, extraction, state)
-            _finish(context, state, failed=True)
+            _finish(context, state, failed=True, diagnostic=_not_submitted_diagnostic(state, "INVALID_AT", "payment_material_select"))
             return
         private = extraction.get("private_data") or {}
         try:
@@ -305,6 +368,9 @@ def _execute_payment(context, service, order, new_attempt, extraction):
         _defer(context, state, reason=state["message"], delay=(next_poll-datetime.now(timezone.utc)).total_seconds())
         return
     submitted_request = not bool(effective.get("remote_order_id"))
+    operation = "independent_payment_submit" if submitted_request else "independent_payment_query"
+    request_id = None
+    payment_action = None
     try:
         context.checkpoint()
         if effective.get("remote_order_id"):
@@ -326,6 +392,8 @@ def _execute_payment(context, service, order, new_attempt, extraction):
                    "next_poll_at": datetime.now(timezone.utc) + timedelta(seconds=runtime.poll_interval)}
         if not (order.get("summary") or {}).get("related_payment_order_id"):
             changes["remote_order_id"] = result.get("order_id") or order.get("remote_order_id")
+        payment_action = commerce.action(operation, request_id=request_id, submission="submitted", response="received",
+                                         business_result=commerce.outcome(result["state"]), local_result="save_failed")
         try:
             updated = _update(context, order, **changes)
         except payments.PaymentOrderIdentityConflict as exc:
@@ -341,6 +409,8 @@ def _execute_payment(context, service, order, new_attempt, extraction):
                 updated = _update(context, order, submission_state="rejected", payment_state="failed", summary=summary)
         order = {**order, **updated}
         summary = dict(order.get("summary") or {})
+        identity_conflict = summary.get("failure_code") == "LOCAL_PAYMENT_IDENTITY_CONFLICT"
+        payment_action["local_result"] = "save_failed" if identity_conflict else "saved"
         if result.get("order_id") and (submitted_request or _pending_payment_intent(context, order)):
             _confirm_order_receipt(context, order)
     except PaymentError as exc:
@@ -359,23 +429,42 @@ def _execute_payment(context, service, order, new_attempt, extraction):
         state["summary"].update(failure_code=exc.code, failure_message=summary["failure_message"])
         state.update(payment_state=order["payment_state"], message=f"独立支付 {exc.code}：{summary['failure_message']}")
         _save_state(context, service, extraction, state, order)
+        response = {True: "received", False: "not_received"}.get(exc.response_observed, "unobserved")
+        payment_action = commerce.action(operation, request_id=request_id,
+            submission="submitted" if exc.response_observed is True else "unobserved", response=response, local_result="saved")
+        diagnostic = _diagnostic(state, problem=_payment_problem(exc.code, operation, error=exc, request_id=request_id),
+                                 payment_action=payment_action)
         if awaiting:
-            _defer(context, state, reason=state["message"], delay=max(runtime.poll_interval, exc.retry_after_seconds))
+            _defer(context, state, reason=state["message"], delay=max(runtime.poll_interval, exc.retry_after_seconds), diagnostic=diagnostic)
         else:
-            _finish(context, state, failed=True)
+            _finish(context, state, failed=True, diagnostic=diagnostic)
         return
+    except (*SETTLEMENT_CONTROL_ERRORS, OperationCancelled, OperationLeaseLost, PermissionError):
+        raise
+    except Exception as exc:
+        if payment_action is not None:
+            problem = commerce.issue("internal.storage", stage="payment", operation="independent_payment_writeback",
+                                      component="postgres", exception=exc, request_id=request_id)
+            diagnostic = _diagnostic(state, problem=problem, payment_action=payment_action)
+            exc.operation_diagnostic = diagnostic
+            commerce.record_observation(context, stage="payment", message="独立支付已取得回执，本地保存未完成",
+                                        diagnostic=diagnostic)
+        raise
     state.update(payment_state=order["payment_state"])
     if order["payment_state"] == "succeeded":
-        _verify_plus(context, service, extraction, state, order, runtime)
+        _verify_plus(context, service, extraction, state, order, runtime, payment_action=payment_action)
     elif order["payment_state"] == "failed":
         state["summary"].update(failure_code=summary.get("failure_code"), failure_message=summary.get("failure_message"))
         state.update(message=summary.get("failure_message") or "独立支付订单明确失败，可重跑创建新尝试")
         _save_state(context, service, extraction, state, order)
-        _finish(context, state, failed=True)
+        problem = _payment_problem(summary.get("failure_code"), "independent_payment_writeback" if identity_conflict else operation,
+                                   request_id=request_id)
+        _finish(context, state, failed=True, diagnostic=_diagnostic(state, problem=problem, payment_action=payment_action))
     else:
         state.update(message="独立支付订单已保存，等待原单支付结果")
         _save_state(context, service, extraction, state, order)
-        _defer(context, state, reason=state["message"], delay=runtime.poll_interval)
+        _defer(context, state, reason=state["message"], delay=runtime.poll_interval,
+               diagnostic=_diagnostic(state, payment_action=payment_action))
 
 
 

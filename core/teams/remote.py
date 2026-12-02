@@ -73,6 +73,8 @@ class TeamRemoteAdapter:
                 details=request_failure_details(exception, method=method, path=path),
             ) from None
         status = int(response.status_code)
+        response_details = {"request_method": method.upper(), "request_path": path.split("?", 1)[0],
+                            "response_observed": True, "http_status": status}
         if not 200 <= status < 300:
             try:
                 rejected = response.json()
@@ -88,12 +90,12 @@ class TeamRemoteAdapter:
                            in message.lower() for message in messages):
                         raise TeamRemoteError(
                             "team_role_change_too_early", "Business 工作区创建满 30 天后才能调整 Owner",
-                            http_status=status,
+                            http_status=status, details=response_details,
                         )
                     if status == 429:
                         raise TeamRemoteError(
                             "team_role_change_rate_limited", "远端角色调整请求受到限流，请稍后重跑",
-                            http_status=status,
+                            http_status=status, details=response_details,
                         )
                 causes = [rejected.get("code")]
                 causes.extend(value.get("code") for value in (rejected.get("detail"), rejected.get("error"))
@@ -101,11 +103,13 @@ class TeamRemoteAdapter:
                 upstream_code = next((value for value in causes
                                       if isinstance(value, str) and value in _JOIN_ERRORS), None)
                 if upstream_code:
-                    raise TeamRemoteError(upstream_code, _JOIN_ERRORS[upstream_code], http_status=status)
+                    raise TeamRemoteError(upstream_code, _JOIN_ERRORS[upstream_code], http_status=status,
+                                          details=response_details)
             code = ("team_auth_required" if status == 401 else "team_permission_denied" if status == 403
                     else "team_invite_rate_limited" if status == 429 else
                     "team_workspace_unavailable" if status == 404 else "team_remote_http_failed")
-            raise TeamRemoteError(code, f"Team 远端请求返回 HTTP {status}", http_status=status)
+            raise TeamRemoteError(code, f"Team 远端请求返回 HTTP {status}", http_status=status,
+                                  details=response_details)
         if allow_empty and status == 204:
             return {}
         try:
@@ -113,11 +117,12 @@ class TeamRemoteAdapter:
         except Exception:
             if allow_empty and not str(getattr(response, "text", "") or "").strip():
                 return {}
-            raise TeamRemoteError("team_remote_response_invalid", "Team 远端响应不是 JSON") from None
+            raise TeamRemoteError("team_remote_response_invalid", "Team 远端响应不是 JSON",
+                                  details=response_details) from None
         if not isinstance(result, dict):
             if allow_any_json:
                 return {}
-            raise TeamRemoteError("team_remote_response_invalid", "Team 远端响应不是对象")
+            raise TeamRemoteError("team_remote_response_invalid", "Team 远端响应不是对象", details=response_details)
         return result
 
     def _discover(self, authentication, workspace_id=None, *, data=None):
@@ -363,7 +368,8 @@ class TeamRemoteAdapter:
                     raise TeamRemoteError(
                         "team_role_change_unconfirmed", "角色调整已发送，回读核验尚未完成，请重跑核对",
                         http_status=error.http_status,
-                        details={**error.details, "cause_code": error.code},
+                        details={**error.details, "cause_code": error.code,
+                                 "action_submitted": True, "action_response_observed": True},
                     ) from None
                 target = next((row for row in members
                                if str(row.get("id") or "") == remote_user_id), None)
@@ -509,17 +515,24 @@ class TeamRemoteAdapter:
                     reason = str(row.get("reason_code") or row.get("reason") or row.get("code") or "")
                     safe_reason = reason if reason.replace("_", "").replace("-", "").isalnum() else ""
                     raise TeamRemoteError("team_invite_rejected", "远端拒绝了目标邀请",
-                                          details={"remote_reason_code": safe_reason})
+                                          details={"remote_reason_code": safe_reason,
+                                                   "action_submitted": True, "action_response_observed": True})
             uncertain = []
             for key in ("retry_email_addresses", "uncertain_email_addresses", "unattempted_email_addresses"):
                 values = receipt.get(key)
                 if isinstance(values, list):
                     uncertain.extend(str(value).strip().lower() for value in values)
             if normalized in uncertain:
-                raise TeamRemoteError("team_invite_receipt_missing", "远端尚未确认目标邀请结果")
-            confirmed = find_invite()
+                raise TeamRemoteError("team_invite_receipt_missing", "远端尚未确认目标邀请结果",
+                                      details={"action_submitted": True, "action_response_observed": True})
+            try:
+                confirmed = find_invite()
+            except TeamRemoteError as error:
+                error.details.update(action_submitted=True, action_response_observed=True)
+                raise
             if confirmed is None:
-                raise TeamRemoteError("team_invite_receipt_missing", "邀请提交后尚未读取到目标邀请")
+                raise TeamRemoteError("team_invite_receipt_missing", "邀请提交后尚未读取到目标邀请",
+                                      details={"action_submitted": True, "action_response_observed": True})
             return {"workspace_id": workspace_id, "invitation": self._invitation(confirmed),
                     "reused": False, "checked_at": _now()}
 
@@ -540,9 +553,14 @@ class TeamRemoteAdapter:
             current_account = getattr(authentication, "session_info", {}).get("account") or {}
             current_workspace = current_account.get("id")
             self._request(authentication, path, workspace_id=current_workspace, method="POST", allow_empty=True)
-            verified = self._verification(authentication, workspace_id)
+            try:
+                verified = self._verification(authentication, workspace_id)
+            except TeamRemoteError as error:
+                error.details.update(action_submitted=True, action_response_observed=True)
+                raise
             if not verified["joined"]:
-                raise TeamRemoteError("team_member_unconfirmed", "接受邀请后成员关系尚未确认")
+                raise TeamRemoteError("team_member_unconfirmed", "接受邀请后成员关系尚未确认",
+                                      details={"action_submitted": True, "action_response_observed": True})
             return {**verified, "reused": False}
 
     def verify_member(self, account_id, workspace_id):

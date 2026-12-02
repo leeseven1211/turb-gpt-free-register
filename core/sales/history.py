@@ -25,6 +25,7 @@ def _read_sources(emails):
         try:
             client = service.account_source(source)
         except SalesError as error:
+            jobs.diagnostic_issue(error, operation="sales_history_read", stage="sales_sync", relation="issue")
             logger.warning("销售来源初始化失败，source_id=%s error_code=%s", source["id"], error.code)
             unavailable.update(emails)
             continue
@@ -33,6 +34,7 @@ def _read_sources(emails):
             try:
                 accounts = client.find_accounts(group)
             except SalesError as error:
+                jobs.diagnostic_issue(error, operation="sales_history_read", stage="sales_sync", relation="issue")
                 logger.warning("销售来源账号查询失败，source_id=%s error_code=%s", source["id"], error.code)
                 unavailable.update(group)
                 continue
@@ -114,6 +116,7 @@ def _confirm_history(shop, product, facts, by_fingerprint, by_inventory, candida
                 archive = bool(frozen_target) and item["sync_status"] in {"pending", "paused"}
                 confirmed = service._confirm(item, shop, product, fact, archive=archive, conn=conn)
         except SalesError as error:
+            jobs.diagnostic_issue(error, operation="sales_history_save", stage="sales_sync")
             results.append(service._result(item["id"] if item else None, error=error,
                                            product_id=product["id"], external_inventory_id=inventory_id))
         else:
@@ -168,13 +171,21 @@ def _reconcile(shop, products, observations, orders):
 
 def synchronize(shop_id):
     shop = service.require_shop(shop_id)
+    operation = "sales_shop_verify"
     try:
         adapter, info = service._checked_adapter(shop)
+        operation = "sales_product_query"
         products = adapter.products()
+        jobs.diagnostic_action(operation, submission="submitted", response="received", business_result="confirmed_success")
         jobs.checkpoint()
+        operation = "sales_orders_query"
         orders = adapter.orders()
+        jobs.diagnostic_action(operation, submission="submitted", response="received", business_result="confirmed_success")
+        operation = "sales_history_save"
         shop = service._refresh_products(shop, info, products)
     except SalesError as error:
+        jobs.diagnostic_action(operation, error=error)
+        jobs.diagnostic_issue(error, operation=operation, stage="sales_sync")
         service._store_shop_error(shop, error)
         raise
 
@@ -187,8 +198,12 @@ def synchronize(shop_id):
         try:
             inventory = adapter.inventory(product["external_product_id"])
         except SalesError as error:
+            jobs.diagnostic_action("sales_inventory_readback", error=error)
+            jobs.diagnostic_issue(error, operation="sales_inventory_readback", stage="sales_sync")
             errors.append(service._result(None, error=error, product_id=product["id"]))
         else:
+            jobs.diagnostic_action("sales_inventory_readback", submission="submitted", response="received",
+                                   business_result="confirmed_success")
             observations[product["id"]] = matching.ShopFacts(product, inventory, orders)
     results = errors + _reconcile(shop, products, observations, orders)
     with jobs.transaction() as conn:

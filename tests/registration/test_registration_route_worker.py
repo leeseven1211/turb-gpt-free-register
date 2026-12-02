@@ -3,7 +3,7 @@ from contextlib import ExitStack, nullcontext
 from dataclasses import asdict
 from unittest.mock import patch
 
-from core import db, operation_task_store
+from core import account_task_store, db, operation_task_store
 from core.network.protocol_traffic import current_correlation
 from core.registration import admission, service
 from core.registration.route_recovery import (
@@ -16,6 +16,9 @@ from tests.support_pg import PostgresTestCase
 
 class RegistrationRouteWorkerTests(PostgresTestCase):
     def setUp(self):
+        self.enterContext(patch.object(account_task_store, "_SCHEMA", self.schema))
+        self.enterContext(patch.object(account_task_store, "_READY_KEY", ""))
+        account_task_store.init()
         operation_task_store.reset_ready()
         operation_task_store.init()
         registration.reset_ready()
@@ -25,6 +28,20 @@ class RegistrationRouteWorkerTests(PostgresTestCase):
         email, password, attempt_id, _, job_id = resume_fixture.RegistrationProxyResumeTests.seed_resume(self)
         leases = [resume_fixture.RegistrationProxyResumeTests.lease(i) for i in (1, 2, 3)]
         observations = []
+        terminal_traces = []
+        finish_registration_run = service._finish_registration_run
+        refresh_diagnostic = operation_task_store.refresh_registration_diagnostic
+
+        def finish_run(*args, **kwargs):
+            before = checkpoint.call_count
+            finish_registration_run(*args, **kwargs)
+            terminal_traces.append((before, checkpoint.call_count))
+
+        def refresh_diagnostic_without_retry_change(*args, **kwargs):
+            before = service.get_retry_info(db.get_job(job_id))
+            saved = refresh_diagnostic(*args, **kwargs)
+            self.assertEqual(before, service.get_retry_info(db.get_job(job_id)))
+            return saved
         current_diagnostics = {
             "operation": "other", "failure_kind": "transport_error",
             "exception_type": "TimeoutError", "exception_chain": ["TimeoutError"],
@@ -82,7 +99,15 @@ class RegistrationRouteWorkerTests(PostgresTestCase):
             stack.enter_context(patch("core.registration.dispatcher.run_registration", side_effect=driver))
             stack.enter_context(patch("core.registration.debug.capture_current_failure"))
             stack.enter_context(patch("core.email.provider.retain_email"))
+            checkpoint = stack.enter_context(patch.object(registration, "advance_checkpoint", wraps=registration.advance_checkpoint))
+            progress = stack.enter_context(patch.object(service, "report_job_progress", wraps=service.report_job_progress))
+            stack.enter_context(patch.object(service, "_finish_registration_run", side_effect=finish_run))
+            stack.enter_context(patch.object(operation_task_store, "refresh_registration_diagnostic",
+                                             side_effect=refresh_diagnostic_without_retry_change))
             admission.run_job(job_id, lambda: service._run_one_job(job_id, "/tmp/offline-route-worker.log"))
+        progress.assert_not_called()
+        self.assertEqual(len(terminal_traces), 1)
+        self.assertEqual(*terminal_traces[0])
         self.assertEqual(len(observations), 2)
         self.assertEqual(observations[0][0]["run_id"], observations[1][0]["run_id"])
         self.assertEqual(observations[0][1]["route_attempt_no"], 1)
@@ -113,6 +138,11 @@ class RegistrationRouteWorkerTests(PostgresTestCase):
                 self.assertIs(summary.get("route_recovery_blocked"), True)
                 self.assertEqual(summary.get("registration_recovery_audit"), old_audit)
                 self.assertNotIn("outcome", summary)
+                projected = operation_task_store.get_registration_progress([job_id])[job_id]["progress"]
+                self.assertEqual(projected["diagnostic_state"], "ready")
+                current = projected["diagnostic"]["primary"]
+                self.assertEqual(current["reason_code"], "protocol_unmapped_request_transport_failed")
+                self.assertEqual(projected["diagnostic"]["related_causes"][0]["reason_code"], "protocol_auth_transport_failed")
 
     def test_protocol_callback_rotates_once_and_preserves_the_same_run(self):
         self.run_worker()

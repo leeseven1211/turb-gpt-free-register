@@ -4,8 +4,9 @@ from core.storage.accounts import bulk_mutations as accounts
 from core.storage.codex import bulk_mutations as codex
 from core.storage.email import bulk_mutations as email
 from core.extract_link import workbench_bulk as extract
+from core.operations import diagnostic_maintenance
 
-_DOMAINS = (accounts, codex, email, extract)
+_DOMAINS = (accounts, codex, email, extract, diagnostic_maintenance)
 
 
 def register_commands() -> None:

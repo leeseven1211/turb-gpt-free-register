@@ -680,19 +680,32 @@ def _confirmed_postprocess_email_unusable(result: dict | None) -> dict | None:
     return None
 
 
-def _finish_registration_run(status: str, *, error_message: str | None = None, result_summary: dict | None = None) -> None:
+def _finish_registration_run(
+    status: str, *, error_message: str | None = None, result_summary: dict | None = None,
+    diagnostic_result=None, diagnostic_driver: str | None = None,
+    diagnostic_error: Exception | None = None, route_attempt_no: int | None = None,
+) -> None:
     run_id = getattr(_THREAD_CTX, "run_id", None)
     if run_id is None:
         return
+    from core.registration.failure_diagnostics import collect_terminal_diagnostic
+
+    summary = result_summary or {}
+    observation, marker = collect_terminal_diagnostic(
+        diagnostic_result if diagnostic_result is not None else summary,
+        status=status, driver=diagnostic_driver, error=diagnostic_error, route_attempt_no=route_attempt_no,
+    )
+    if marker is not None:
+        summary = {**summary, "registration_diagnostic_source": marker}
     try:
         from core.storage import registration
 
-        registration.finish_run(
+        finished = registration.finish_run(
             int(run_id),
             status=str(status or "failed"),
             error_code="request_unknown" if status == "request_unknown" else None,
             error_message=error_message,
-            result_summary=result_summary or {},
+            result_summary=summary,
         )
     except Exception:
         logger.exception("[Job %s] 收口 RegistrationRun 失败: run_id=%s", getattr(_THREAD_CTX, "job_id", None), run_id)
@@ -707,6 +720,17 @@ def _finish_registration_run(status: str, *, error_message: str | None = None, r
             operation_task_store.sync_registration_job(int(job_id))
         except Exception:
             logger.exception("[Job %s] 同步 RegistrationRun 原因到任务中心失败", job_id)
+        if observation is not None and isinstance(finished, dict):
+            expected_source = {key: finished.get(key) for key in (
+                "id", "job_id", "attempt_id", "execution_id", "status", "result_summary",
+            )}
+            try:
+                operation_task_store.refresh_registration_diagnostic(
+                    int(job_id), diagnostic=observation,
+                    expected_registration_run={**expected_source, "source": marker},
+                )
+            except Exception as error:
+                logger.warning("[Job %s] 写入注册终态规范诊断失败：%s", job_id, type(error).__name__)
 
 
 def _mark_registration_result(result: dict | None) -> None:
@@ -2175,6 +2199,9 @@ def _run_one_job(job_id: int, log_file: str) -> None:
     cf_failed_exit_ips: set[str] = set()
     cf_previous_cause: dict | None = None
     unknown_facts: dict[str, object] = {}
+    diagnostic_result = None
+    diagnostic_error = None
+    call_options = None
     try:
         with _JobLogContext(log_file, task_id=job_id):
             from core.registration.dispatcher import run_registration
@@ -2698,6 +2725,7 @@ def _run_one_job(job_id: int, log_file: str) -> None:
                         state="success",
                         detail="换线重试继续使用已保存账号邮箱",
                     )
+            diagnostic_result = result
             if isinstance(result, dict):
                 from dataclasses import asdict
                 # 所有终态都保存当前诊断；是否未知仍由本次结果单独决定。
@@ -2889,6 +2917,7 @@ def _run_one_job(job_id: int, log_file: str) -> None:
                 else:
                     log_logger.error(f"[Job {job_id}] 失败: {err}")
     except RemailOrderUncertain as exc:
+        diagnostic_error = exc
         # 邮箱供应商可能已经扣款；即使尚未取得地址，也不能按普通失败重新下单。
         message = "Remail 邮箱订单结果待核验，请先核对原订单，禁止直接重试下单"
         safe_details = exc.safe_details()
@@ -2916,6 +2945,7 @@ def _run_one_job(job_id: int, log_file: str) -> None:
             completed_at=_now_iso(),
         )
     except Exception as exc:
+        diagnostic_error = exc
         err_text = f"{type(exc).__name__}: {exc}"
         try:
             from core.registration.debug import capture_current_failure
@@ -2965,6 +2995,11 @@ def _run_one_job(job_id: int, log_file: str) -> None:
             except Exception:
                 logger.exception("[Job %s] 兜底工作线程终态失败", job_id)
             final_job = db.get_job(job_id) or final_job
+        from core.registration.failure_diagnostics import registration_observed_driver
+
+        diagnostic_driver = registration_observed_driver(
+            (call_options or {}).get("registration_driver"), existing_password if call_options is not None else None,
+        )
         _finish_registration_run(
             final_status,
             error_message=str(final_job.get("error") or "")[:2000] or None,
@@ -2972,6 +3007,10 @@ def _run_one_job(job_id: int, log_file: str) -> None:
                 "job_id": job_id, "status": final_status,
                 **unknown_facts,
             },
+            diagnostic_result=diagnostic_result,
+            diagnostic_driver=diagnostic_driver,
+            diagnostic_error=diagnostic_error,
+            route_attempt_no=final_job.get("route_attempt_no"),
         )
         if proxy_lease is not None:
             try:

@@ -263,15 +263,17 @@ class CodexFailureDiagnosticsPersistenceTests(PostgresTestCase):
         )
         route = Mock(proxy_url=None, provider="test", mode="direct", region="")
         route.public_dict.return_value = {"network_route": "test-direct"}
+        run_id = int(task["run"]["id"])
         with (
             patch.object(codex_operation_service, "_feature_ready", return_value=(True, "")),
             patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
             patch.object(codex_oauth, "run_codex_oauth", return_value=result, side_effect=oauth_side_effect) as authorize,
         ):
-            returned = codex_operation_service._execute_run(int(task["run"]["id"]))
+            returned = codex_operation_service._execute_run(run_id)
+            self.settlement_fixture.wait_for_run_released(run_id)
         self.authorize_call = authorize.call_args
         detail = store.get_task(int(task["id"]))
-        run = store.get_run(int(task["run"]["id"]))
+        run = store.get_run(run_id)
         return returned, detail, run
 
     def test_same_team_other_member_callback_never_saves_or_uploads(self):
@@ -332,6 +334,9 @@ class CodexFailureDiagnosticsPersistenceTests(PostgresTestCase):
                     }, snapshot={"oauth_driver": "protocol", "diagnostic_after_mfa": True, "auto_upload_sub2api": True},
                         account_state={"codex_credential_state": "valid", "codex_status": "success"} if existing else {})
                 sync.assert_not_called()
+                self.assertIsNotNone(self.authorize_call, {
+                    key: returned.get(key) for key in ("status", "reason", "blocked_by")
+                })
                 self.assertTrue(self.authorize_call.kwargs["diagnostic_after_mfa"])
                 self.assertEqual("interrupted", returned["status"])
                 self.assertEqual("interrupted", run["status"])
@@ -351,8 +356,12 @@ class CodexFailureDiagnosticsPersistenceTests(PostgresTestCase):
                     codex_operation_service, "_feature_ready", return_value=(True, "")
                 ), patch.object(codex_operation_service, "_dispatch"):
                     ordinary = codex_operation_service.retry_task(detail["id"])
+                self.assertTrue(ordinary["accepted"])
                 next_run = codex_operation_service.operation_task_store.get_run(ordinary["run_id"])
+                self.assertEqual("queued", next_run["status"])
                 self.assertNotIn("diagnostic_after_mfa", next_run["data"]["config_snapshot"])
+                stopped = codex_operation_service.request_cancel(run_id=ordinary["run_id"], expected_status="queued")
+                self.assertEqual("cancelled", stopped["state"])
 
     def _execute_failed_consent(self, diagnostics, *, cause_code="codex_consent_unverifiable", error_category="auth"):
         return self._execute_oauth_result({
@@ -495,7 +504,6 @@ class CodexFailureDiagnosticsPersistenceTests(PostgresTestCase):
             error_code=row["error_code"], result_summary=row["result_summary"],
         ) for row in (detail, run)]
         progress = operation_read_store.get_run_progress(detail["id"], run["id"])
-        projections.append(progress["failure"]["error_info"])
         for projection in projections:
             self.assertEqual(code, projection["code"])
             self.assertEqual("OA-PHONE-SEND-409", projection["display_code"])
@@ -504,6 +512,14 @@ class CodexFailureDiagnosticsPersistenceTests(PostgresTestCase):
             self.assertIn("invalid_state", projection["cause_summary"])
             self.assertIn(diagnostics["server_message"], projection["cause_summary"])
             self.assertNotIn("reconcile_required", projection)
+        self.assertEqual("ready", progress["diagnostic_state"])
+        projection = progress["failure"]["error_info"]
+        self.assertEqual("codex_phone_session_conflict", projection["code"])
+        self.assertNotIn("retryability", projection)
+        primary = progress["diagnostic"]["primary"]
+        self.assertEqual("phone_send", primary["location"]["operation"])
+        self.assertEqual(409, primary["evidence"]["http_status"])
+        self.assertEqual("invalid_state", primary["evidence"]["upstream_code"])
         with (
             patch.object(codex_operation_service, "_config_snapshot", return_value={"oauth_driver": "protocol"}),
             patch.object(codex_operation_service, "_feature_ready", return_value=(True, "")),
@@ -592,6 +608,7 @@ class CodexFailureDiagnosticsPersistenceTests(PostgresTestCase):
         self.assertNotIn("cause_code", run["result_summary"])
         self.assertNotIn("error_category", run["result_summary"])
         self.assertNotIn("auth_diagnostics", run["result_summary"])
+        self.assertNotIn("synthetic-private-", json.dumps(run.get("diagnostic"), ensure_ascii=False))
 
 
 class CancellationTokenTests(unittest.TestCase):

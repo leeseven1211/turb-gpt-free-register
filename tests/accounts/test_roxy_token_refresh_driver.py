@@ -97,6 +97,7 @@ class RoxyRefreshDriverTests(unittest.TestCase):
                 patch.object(service, "_append_log"),
                 patch.object(service, "_checkpoint"),
                 patch.object(service, "token_claims", return_value={}),
+                patch.object(service, "_resolve_at_refresh_country", return_value=None),
                 patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
                 patch("core.accounts.operation_results.own_account_route",
                       side_effect=lambda _context, original_route, **_kwargs: original_route),
@@ -123,6 +124,14 @@ class RoxyRefreshDriverTests(unittest.TestCase):
         self.assertIn("unknown", outcomes)
         self.assertNotIn("not_submitted", outcomes)
         self.assertNotIn("rejected", outcomes)
+        diagnostic = reporter.finish.call_args.kwargs["diagnostic"]
+        self.assertEqual("roxy_login_page_timeout", diagnostic["primary"]["reason_code"])
+        self.assertEqual("unconfirmed", diagnostic["actions"][-1]["business_result"])
+        observed = next(call.kwargs["detail"]["response_observed"] for call in context.remote_request_receipt.call_args_list
+                        if call.kwargs["outcome"] == "unknown")
+        self.assertEqual("received" if observed else "not_received", diagnostic["actions"][-1]["response"])
+        self.assertEqual(context.remote_request_started.call_args.kwargs["request_id"],
+                         diagnostic["actions"][-1]["request_id"])
 
     def test_page_error_unknown_receipt_does_not_invent_http_response(self):
         for code, message in (

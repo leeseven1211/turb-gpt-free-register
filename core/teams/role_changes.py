@@ -112,7 +112,8 @@ def _coordinate_members(context, data):
     if child:
         ordinal += 1
     if ordinal == len(members):
-        return _aggregate_result(data, _result_items(context.task_id, round_run_id))
+        return _aggregate_result(data, _result_items(context.task_id, round_run_id),
+                                 task_id=context.task_id, round_id=round_run_id)
     fixed = members[ordinal]
     payload = {
         **{key: data[key] for key in (
@@ -160,7 +161,7 @@ def _result_items(task_id, round_run_id):
     } for row in rows]
 
 
-def _aggregate_result(data, items):
+def _aggregate_result(data, items, *, task_id=None, round_id=None):
     if len(items) != int(data["unique_count"]):
         raise TeamError("team_execution_lost", "角色调整子任务结果不完整，请重跑继续核验。", retryable=True)
     success = sum(item["status"] == "success" for item in items)
@@ -177,7 +178,9 @@ def _aggregate_result(data, items):
         summary["stage"] = "role_change"
     status = "success" if not failed else ("partial_success" if success else "failed")
     message = f"成员角色调整完成，成功 {success} 位，失败 {failed} 位"
-    return gateway.OperationResult(status, summary, message, message if failed else None)
+    observation = _execution().diagnostics.member_observation(task_id, round_id, items, kind="team_member_roles",
+                                                             data=data)
+    return gateway.OperationResult(status, summary, message, message if failed else None, diagnostic=observation)
 
 
 def _execute_member(context):
@@ -187,6 +190,7 @@ def _execute_member(context):
     stage = "manager_verify"
     remote_started = False
     remote_confirmed = False
+    remote_returned = False
     request_id = f"team-member-role:{context.run_id}"
     with context.lease(resource_family=execution.RESOURCE_FAMILY, scope_kind="final"):
         try:
@@ -209,6 +213,7 @@ def _execute_member(context):
             result = execution.remote_adapter().change_member_role(
                 context.account_id, data["workspace_id"], fixed["remote_user_id"], data["role"],
             )
+            remote_returned = True
             if (str(result.get("remote_user_id")) != str(fixed["remote_user_id"])
                     or result.get("role") != data["role"] or result.get("verified") is not True):
                 raise TeamError("team_role_change_unconfirmed", "远端成员角色尚未回读确认，可重跑继续核验。",
@@ -229,9 +234,11 @@ def _execute_member(context):
                                                    "local_business_writeback_confirmed": True,
                                                    "local_readback_confirmed": True})
             context.report(stage=stage, state="success", message="远端角色已确认并保存")
-            return gateway.OperationResult.success({
+            return execution._success({
                 "team_id": team["id"], "member_id": fixed["member_id"], "role": data["role"],
-            }, message="成员角色调整完成")
+            }, message="成员角色调整完成", stage=stage, action_fact=execution.diagnostics.action(
+                "team_member_role", request_id, submitted=True, response="received", business="confirmed_success",
+                local="saved"))
         except (OperationCancelled, gateway.OperationLeaseLost, *gateway.SETTLEMENT_CONTROL_ERRORS):
             raise
         except Exception as exc:
@@ -250,7 +257,10 @@ def _execute_member(context):
                     receipt_state="rejected" if rejected else "unknown", request_id=request_id,
                     detail={"error_code": code or "team_role_change_unconfirmed"},
                 )
-            return execution._failure(context, exc, stage, data={"member_id": fixed["member_id"]},
+            fact = execution.diagnostics.failed_action("team_member_role", request_id, exc,
+                started=remote_started, returned=remote_returned, confirmed=remote_confirmed, rejected=rejected,
+                local="save_failed" if stage == "persist" else None)
+            return execution._failure(context, exc, stage, data={"member_id": fixed["member_id"]}, action_fact=fact,
                                       remote_started=remote_started and not rejected)
 
 

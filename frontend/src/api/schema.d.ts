@@ -176,6 +176,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/operations/diagnostics/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 只读预览诊断规范化清单 */
+        post: operations["previewDiagnostics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/diagnostics/undo-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 只读预览诊断修订撤销清单 */
+        post: operations["previewDiagnosticUndo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/diagnostics/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 将诊断清单提交给现有批量命令 */
+        post: operations["applyDiagnosticManifest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/diagnostics/manifests/{manifest_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取诊断清单及原批量命令进度 */
+        get: operations["getDiagnosticManifest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/{task_id}/runs/{run_id}/diagnostic-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 分页读取固定历史 Run 的逐项结果
+         * @description 只读取指定 Task/Run 保存的逐项结果，每页最多100项；不加载进度事件、其他Run或子Task的新Run。公开ID为十进制字符串。
+         */
+        get: operations["listDiagnosticItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -423,6 +511,7 @@ export interface components {
                 [key: string]: components["schemas"]["FacetOption"][];
             };
             batches?: components["schemas"]["OperationBatch"][];
+            diagnostic_coverage?: components["schemas"]["DiagnosticCoverage"];
         } & {
             [key: string]: unknown;
         };
@@ -756,6 +845,7 @@ export interface components {
             /** @enum {string} */
             resolution: "identified" | "coarse" | "missing" | "conflict";
             evidence_ref: components["schemas"]["DiagnosticEvidenceRef"] | null;
+            diagnostic_revision?: number;
         };
         DiagnosticAggregateCounts: {
             total?: number;
@@ -766,6 +856,7 @@ export interface components {
             cancelled?: number;
             pending?: number;
             unconfirmed?: number;
+            partial?: number;
         };
         DiagnosticReasonGroup: {
             reason_code: string;
@@ -776,7 +867,9 @@ export interface components {
             observed_outcome: string | null;
             counts: components["schemas"]["DiagnosticAggregateCounts"];
             reason_groups: components["schemas"]["DiagnosticReasonGroup"][];
-            detail_ref: components["schemas"]["DiagnosticEvidenceRef"] | null;
+            detail_ref: components["schemas"]["DiagnosticDetailRef"] | components["schemas"]["DiagnosticEvidenceRef"] | null;
+            omitted_group_count?: number;
+            omitted_failed_count?: number;
         };
         TaskDiagnostic: {
             /** @enum {integer} */
@@ -794,6 +887,52 @@ export interface components {
             related_causes: components["schemas"]["DiagnosticCauseRef"][];
             issues: components["schemas"]["DiagnosticIssue"][];
             aggregate: components["schemas"]["DiagnosticAggregate"] | null;
+        };
+        DiagnosticDetailRef: {
+            /** @constant */
+            kind: "task_results";
+            task_id: string;
+            run_id: string;
+        } | {
+            /** @constant */
+            kind: "bulk_items";
+            task_id: string;
+            run_id: string;
+            command_id: string;
+        } | {
+            /** @constant */
+            kind: "child_runs";
+            task_id: string;
+            run_id: string;
+        } | {
+            /** @constant */
+            kind: "child_runs";
+            task_id: string;
+            run_id: string;
+            team_id: string;
+            join_request_id: string;
+        };
+        DiagnosticCoverage: {
+            total: number;
+            ready: number;
+            legacy: number;
+            stale: number;
+            complete: boolean;
+            /** @constant */
+            scope: "filters_without_diagnostic_dimensions";
+        };
+        /** @description 服务端只读预览清单；执行时逐项核对身份、来源、证据和修订，不能绕过 CAS。 */
+        DiagnosticManifest: {
+            [key: string]: unknown;
+        };
+        DiagnosticItemPage: {
+            ok?: boolean;
+            items: {
+                [key: string]: unknown;
+            }[];
+            total: number;
+            offset: number;
+            next_offset: number | null;
         };
     };
     responses: never;
@@ -845,6 +984,16 @@ export interface operations {
                 include_facets?: string;
                 /** @description 0/false/no 表示省略最近批次；轮询使用 0 */
                 include_batches?: string;
+                /** @description 规范诊断的失败步骤，与当前步骤 stage 独立 */
+                failure_step?: string;
+                /** @description 规范诊断的一级原因类别 */
+                reason_category?: string;
+                /** @description 当前 Run 有效诊断的主原因代码 */
+                reason_code?: string;
+                /** @description 诊断状态：ready、legacy、stale */
+                diagnostic_state?: string;
+                /** @description 同时返回规范原因分面和覆盖说明 */
+                include_diagnostic_facets?: boolean;
             };
             header?: never;
             path?: never;
@@ -1407,6 +1556,202 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiError"];
                 };
+            };
+        };
+    };
+    previewDiagnostics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    run_ids?: string[];
+                    after_run_id?: string;
+                    limit?: number;
+                    batch_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 只读预览诊断规范化清单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok?: boolean;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 清单或参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewDiagnosticUndo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    audit_ids?: string[];
+                    batch_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 只读预览诊断修订撤销清单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok?: boolean;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 清单或参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    applyDiagnosticManifest: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    manifest?: components["schemas"]["DiagnosticManifest"];
+                    idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 将诊断清单提交给现有批量命令 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok?: boolean;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 清单或参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getDiagnosticManifest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                manifest_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 清单进度 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok?: boolean;
+                        manifest_id?: string;
+                        batch_key?: string;
+                        target_count?: number;
+                        applied_count?: number;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 清单不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listDiagnosticItems: {
+        parameters: {
+            query: {
+                kind: "task_results" | "child_runs";
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 固定运行的一页明细 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticItemPage"];
+                };
+            };
+            /** @description 类型或分页参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Task/Run不存在或不匹配 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

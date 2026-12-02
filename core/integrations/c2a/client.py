@@ -277,6 +277,7 @@ def _request_json(
 ) -> dict[str, Any]:
     """执行一次 C2A 请求，绝不把远端正文拼入异常。"""
     _checkpoint(checkpoint)
+    status = None
     try:
         if method == "get":
             response = requests.get(
@@ -301,6 +302,7 @@ def _request_json(
             raise ValueError
         return body
     except C2AError as exc:
+        exc.diagnostic_http_status = status
         if exc.backend_identity is None:
             exc.backend_identity = config.backend_identity
         if exc.remote_account_id is None:
@@ -308,6 +310,8 @@ def _request_json(
         raise
     except Exception as exc:
         error = _safe_request_error(stage, exc, remote_account_id=remote_account_id)
+        error.diagnostic_http_status = status
+        error.diagnostic_exception_type = type(exc).__name__
         error.backend_identity = config.backend_identity
         raise error from None
 

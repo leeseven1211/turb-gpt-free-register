@@ -10,6 +10,8 @@ from psycopg.rows import dict_row
 
 from core.storage import postgres as pg, records, sub2api
 from core.storage.operations import bulk_submission, common, schema
+from core.storage.operations.diagnostic_reads import apply_read_state, diagnostic_validity_sql
+from core.storage.operations.diagnostics import diagnostic_basis_sql
 
 _INTERACTIVE_ACTIVE = ("queued", "running", "cancelling", "settling", "stopping")
 _CHUNK_SIZE = 500
@@ -60,9 +62,6 @@ def snapshot(backend, account_ids):
                     f"JOIN {pg.qualified(records.ACCOUNTS.name)} a ON lower(c.email)=lower(a.email) "
                     "WHERE a.id=ANY(%s) ORDER BY COALESCE(c.mtime,c.updated_at) DESC,c.id DESC", (ids,))
         credentials = [records.merge_row(records.CODEX_CREDENTIALS, row) for row in cur.fetchall()]
-        cur.execute(f"SELECT * FROM {common._table('operation_runs')} WHERE id=ANY(%s)",
-                    ([int(row.get("run_id") or 0) for row in states.values()],))
-        runs = {row["id"]: dict(row) for row in cur.fetchall()}
         cur.execute(f"SELECT * FROM {common._table('operation_runs')} "
                     "WHERE account_id=ANY(%s) AND resource_family='openai_interactive' AND status=ANY(%s) ORDER BY id DESC",
                     (ids, list(_INTERACTIVE_ACTIVE)))
@@ -72,6 +71,19 @@ def snapshot(backend, account_ids):
         cur.execute(f"SELECT * FROM {sub2api._table()} WHERE backend=%s AND account_id=ANY(%s) ORDER BY id",
                     (backend, ids))
         jobs = [sub2api._public(row) for row in cur.fetchall()]
+        # 补传 job 重新入队后可能暂留上一轮错误，关联原因取当前 Run 终态。
+        run_ids = {int(row["run_id"]) for row in (*states.values(), *jobs) if row.get("run_id")}
+        # 仅在同一 SQL 快照核验原生子 Run，旧来源保留兼容报码。
+        native_check = diagnostic_validity_sql(run_alias="r", sources=("", diagnostic_basis_sql(run_alias="r")))
+        cur.execute(
+            f"""SELECT r.*,t.task_type, CASE
+                    WHEN r.source_system NOT IN ('registration_jobs','account_action_tasks') THEN {native_check}
+                    ELSE jsonb_build_object('state','legacy') END AS diagnostic_check
+                FROM {common._table('operation_runs')} r
+                JOIN {common._table('operation_tasks')} t ON t.id=r.task_id WHERE r.id=ANY(%s)""",
+            (sorted(run_ids),),
+        )
+        runs = {row["id"]: apply_read_state(dict(row)) for row in cur.fetchall()}
     return {"states": states, "credentials": credentials, "runs": runs, "active": active, "jobs": jobs}
 
 

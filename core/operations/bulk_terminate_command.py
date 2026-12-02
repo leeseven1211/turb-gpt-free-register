@@ -7,6 +7,7 @@ import uuid
 from core.operations import bulk_mutation_worker as worker, task_gateway
 from core.operations.bulk_mutations import execute_chunked_bulk, normalize_bulk_targets
 from core.operations.contracts import BulkItemResult
+from core.operations.diagnostics.adapters.aggregates import command_observation
 from core.operations.control_policy import TERMINATION_UNAVAILABLE_MESSAGE
 from core.storage.operations import bulk_mutations as commands, bulk_terminate as storage, common
 
@@ -181,7 +182,8 @@ def _handle(context):
         except Exception as exc:
             if worker._retryable_storage_error(exc):
                 return context.defer(delay_seconds=1, reason="bulk_storage_retry", stage="bulk_terminate")
-            item = _item(target, "failed", "termination_failed", "终止执行失败，请检查原任务")
+            item = _item(target, "failed", "termination_failed", "终止执行失败，请检查原任务",
+                         exception_type=type(exc).__name__)
         _checkpoint(context, command_id)
         # 只有回执写入借用块事务；目标终止早已独立安全提交，恢复时核对原Run补回执。
         try:
@@ -207,4 +209,5 @@ def _handle(context):
         raise
     summary = {key: value for key, value in complete.items() if key not in {"items", "chunks"}}
     status = "partial_success" if result.failed_count and result.updated_count else "failed" if result.failed_count else "success"
-    return task_gateway.OperationResult(status, summary, "批量终止命令执行完成")
+    return task_gateway.OperationResult(status, summary, "批量终止命令执行完成", diagnostic=command_observation(
+        context, command_id, complete["items"], stage="bulk_terminate"))

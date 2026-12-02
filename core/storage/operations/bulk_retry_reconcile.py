@@ -6,7 +6,8 @@ import json
 import uuid
 
 from core.operations import run_log
-from core.storage.operations import common
+from core.operations.diagnostics.adapters.aggregates import parent_status_observation
+from core.storage.operations import common, diagnostic_bulk
 
 _CHUNK = 500
 
@@ -133,6 +134,8 @@ def _reconcile_chunk(cur, ids: list[int], retried_children: set[int]) -> dict:
     for row in cur.fetchall():
         grouped[int(row["parent_task_id"])].append(dict(row))
     changes, reopen = [], []
+    terminal_observations = {}
+    terminal_sources = set()
     batches = set()
     for task_id, parent in parents.items():
         children = grouped[task_id]
@@ -153,6 +156,9 @@ def _reconcile_chunk(cur, ids: list[int], retried_children: set[int]) -> dict:
             "inspection": inspection, "write_run": write_run,
             "emit": write_run and (state.get("emit", True)), "event_uuid": uuid.uuid4().hex}
         changes.append(change)
+        if write_run and not waiting:
+            terminal_observations[run["id"]] = parent_status_observation(children)
+            terminal_sources.add(run["source_system"])
         if parent.get("batch_id"):
             batches.add(int(parent["batch_id"]))
         if replacement:
@@ -169,6 +175,9 @@ def _reconcile_chunk(cur, ids: list[int], retried_children: set[int]) -> dict:
     if reopen:
         _append_waiting_runs(cur, reopen, changes)
     _write_changes(cur, changes)
+    if terminal_observations:
+        diagnostic_bulk.write_terminal_run_diagnostics_cur(
+            cur, observations=terminal_observations, source_systems=tuple(terminal_sources), include_legacy=False)
     return {"batch_ids": batches, "registration_run_ids": registration_runs}
 
 

@@ -1314,6 +1314,115 @@ class ExtractLinkTerminalFailureFlowTests(unittest.TestCase):
         scenario.provider.get_status.assert_not_called()
         scenario.provider.start_payment.assert_not_called()
 
+    def test_native_query_uses_provider_http_evidence_and_keeps_earlier_failure_separate(self):
+        from core.extract_link import service as extract_link_service
+        from core.extract_link.contracts import ProviderHTTPError
+        from core.operations.diagnostics import normalize_diagnostic
+
+        prior = {"run_id": 28, "job_id": "fixture-job", "private_data": {}, "public_state": {
+            "extraction_state": "failed", "payment_state": "not_started", "preflight_status": "passed",
+            "plus_status": "not_applicable", "summary": {"failure_code": "SETUP_INTENT_FAILED", "remote_terminal_failure": True},
+        }}
+        with self._scenario(poll_error=ProviderHTTPError(429)) as scenario, patch(
+            "core.storage.extract_link.jobs.get_provider_job_private", return_value=prior,
+        ):
+            scenario.context.run["data"].update({"workbench_action": "sync_status", "provider_job_run_id": 28})
+            extract_link_service._handle_provider_operation(scenario.context)
+        payload = scenario.context.finish.call_args.kwargs
+        diagnostic = normalize_diagnostic(context={"task_type": "extract_link", "run_id": 811, "status": payload["status"]},
+                                          observation=payload.get("diagnostic"), evidence=[], legacy=payload)
+        issue = diagnostic["primary"]
+        self.assertEqual("http_rate_limited", issue["reason_code"])
+        self.assertEqual("remote_sync", issue["location"]["stage"])
+        self.assertEqual(429, issue["evidence"]["http_status"])
+        self.assertEqual("lumen_flow_extract_setup_intent_failed", diagnostic["related_causes"][0]["reason_code"])
+        self.assertEqual("historical", diagnostic["related_causes"][0]["relation"])
+        scenario.provider.get_status.assert_called_once()
+        scenario.provider.create_job.assert_not_called()
+
+    def test_native_terminal_failure_keeps_structured_provider_code(self):
+        from core.extract_link import service as extract_link_service
+        from core.extract_link.contracts import ProviderJob
+        from core.operations.diagnostics import normalize_diagnostic
+
+        failed = ProviderJob(job_id="fixture-job", extraction_state="failed", summary={
+            "failure_code": "SETUP_INTENT_FAILED", "failure_message": "已有平台正文", "remote_terminal_failure": True,
+        })
+        with self._scenario(failed_job=failed) as scenario:
+            extract_link_service._handle_provider_operation(scenario.context)
+        payload = scenario.context.finish.call_args.kwargs
+        diagnostic = normalize_diagnostic(context={"task_type": "extract_link", "run_id": 811, "status": payload["status"]},
+                                          observation=payload.get("diagnostic"), evidence=[], legacy=payload)
+        issue = diagnostic["primary"]
+        self.assertEqual("lumen_flow_extract_setup_intent_failed", issue["reason_code"])
+        self.assertEqual("SETUP_INTENT_FAILED", issue["evidence"]["upstream_code"])
+        self.assertEqual("extract_provider_failed", payload["result_summary"]["cause_code"])
+        scenario.provider.create_job.assert_called_once()
+        scenario.provider.get_status.assert_called_once()
+
+    def test_create_preparation_storage_failure_is_local_before_provider_submission(self):
+        from core.extract_link import service as extract_link_service
+        from core.operations.diagnostics import normalize_diagnostic
+
+        for save_index in range(3):
+            with self.subTest(save_index=save_index), self._scenario() as scenario:
+                scenario.context.run["data"].update(provider_id="legacy", link_type="pix")
+                sent = []
+                scenario.save_job.side_effect = [None] * save_index + [RuntimeError("合成写入异常"), None]
+
+                def submit(request):
+                    request.submission_checkpoint({})
+                    sent.append(request)
+
+                scenario.provider.create_job.side_effect = submit
+                extract_link_service._handle_provider_operation(scenario.context)
+                payload = scenario.context.finish.call_args.kwargs
+                diagnostic = normalize_diagnostic(context={"task_type": "extract_link", "run_id": 811, "status": payload["status"]},
+                                                  observation=payload.get("diagnostic"), evidence=[], legacy=payload)
+                self.assertEqual("request_unknown" if save_index == 2 else "failed", payload["status"])
+                self.assertEqual([], sent)
+                self.assertEqual(int(save_index == 2), scenario.provider.create_job.call_count)
+                scenario.provider.get_status.assert_not_called()
+                cause = diagnostic["primary"]
+                self.assertEqual("internal.storage", cause["reason_code"])
+                self.assertEqual("extract_link_writeback", cause["location"]["operation"])
+                self.assertEqual("extraction" if save_index == 2 else "preflight", cause["location"]["stage"])
+                action = next(row for row in diagnostic["actions"] if row["operation"] == "extract_link_create")
+                self.assertEqual(("not_submitted", "not_applicable"), (action["submission"], action["response"]))
+
+    def test_aftercare_successful_refresh_moves_only_the_initial_token_failure_to_recovered(self):
+        from core.extract_link import service as extract_link_service
+        from core.extract_link.contracts import ProviderJob
+        from core.operations.diagnostics import normalize_diagnostic
+
+        paid = ProviderJob(job_id="fixture-job", extraction_state="succeeded", payment_state="succeeded")
+        initial = {"result": {"ok": False, "token_expired": True}, "diagnostic": {
+            "primary": {"reason_code": "token_expired_or_rejected"},
+            "issues": [{"reason_code": "network_connection_failed"}],
+        }}
+        refreshed = {"result": {"ok": True}}
+        with (
+            self._scenario() as scenario,
+            patch.object(extract_link_service, "_reconcile_huanguang_automatic_payment", return_value=False),
+            patch.object(extract_link_service, "_bool_setting", side_effect=lambda name, default=False: name in {
+                "EXTRACT_LINK_POST_PAYMENT_CHECK_ENABLED", "EXTRACT_LINK_POST_PAYMENT_REFRESH_AT_ENABLED",
+            }),
+            patch("core.accounts.liveness.service.run_account_live_check_inline", side_effect=[initial, refreshed]) as check,
+        ):
+            scenario.context.run["data"]["mode"] = "auto_payment"
+            scenario.provider.create_job.return_value = paid
+            extract_link_service._handle_provider_operation(scenario.context)
+        payload = scenario.context.finish.call_args.kwargs
+        diagnostic = normalize_diagnostic(context={"task_type": "extract_link", "run_id": 811, "status": payload["status"]},
+                                          observation=payload.get("diagnostic"), evidence=[], legacy=payload)
+        self.assertEqual("success", payload["status"])
+        self.assertEqual("succeeded", payload["result_summary"]["aftercare_status"])
+        self.assertEqual([False, True], [call.kwargs["force_refresh"] for call in check.call_args_list])
+        self.assertEqual(["network_connection_failed"], [issue["reason_code"] for issue in diagnostic["issues"]])
+        self.assertEqual([("recovered", "token_expired_or_rejected")], [
+            (cause["relation"], cause["reason_code"]) for cause in diagnostic["related_causes"]
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

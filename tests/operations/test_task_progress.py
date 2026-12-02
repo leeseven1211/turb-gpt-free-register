@@ -246,7 +246,7 @@ def test_plan_country_failure_distinguishes_local_expiry_and_missing_detail():
 
 def test_plan_country_warning_without_http_evidence_does_not_infer_local_expiry():
     events = [
-        {**_event(1, "plan_check", detail={"country": "JP", "ok": False,
+        {**_event(1, "plan_check", message="JP 套餐查询失败，继续其他国家", detail={"country": "JP", "ok": False,
                                             "error": "AT已过期/失效，请手动查活刷新"}),
          "event_type": "note.warning"},
         _event(2, "plan_check", "failed", message="全部国家查询失败"),

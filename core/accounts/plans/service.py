@@ -11,6 +11,7 @@ from datetime import datetime
 
 from config import proxy as proxy_cfg
 from config.schema import get_config_snapshot
+from core.operations.diagnostics.adapters import accounts_health
 from core.operations.runtime import OperationCancelled
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway as account_task_store
@@ -115,10 +116,12 @@ def _captured_proxy_source(purpose: str) -> str | None:
 class _ReporterAdapter:
     """Route the established reporter calls to a native operation context."""
 
-    def __init__(self, task_id: int | None, context=None, *, finish_operation: bool = True):
+    def __init__(self, task_id: int | None, context=None, *, finish_operation: bool = True,
+                 diagnostic_result: dict | None = None):
         self._legacy = TaskReporter(task_id) if context is None else None
         self._context = context
         self._finish_operation = finish_operation
+        self._diagnostic_result = diagnostic_result
 
     def start(self, message: str = "开始执行") -> None:
         if self._context is None:
@@ -162,6 +165,9 @@ class _ReporterAdapter:
             self._native_report(stage, message=message, event_type=event_type, **kwargs)
 
     def finish(self, *, status: str, message: str, **kwargs) -> None:
+        diagnostic = kwargs.get("diagnostic")
+        if self._diagnostic_result is not None and diagnostic:
+            self._diagnostic_result.update(diagnostic)
         if not self._finish_operation:
             self.stage(
                 "plan_check", "success" if status in {"success", "partial_success"} else "failed",
@@ -184,6 +190,7 @@ class _ReporterAdapter:
             message=message,
             error=kwargs.get("error"),
             result_summary=summary,
+            diagnostic=diagnostic,
         )
 
 
@@ -423,11 +430,23 @@ def _plan_result_summary(result: dict) -> dict:
     return summary
 
 
+def _observe_plan_writeback(save, *, result: dict, diagnostic: dict):
+    """记录已有写回的返回值或异常，沿用调用方的处理分支。"""
+    try:
+        saved = save()
+    except Exception as exc:
+        diagnostic.update(result=result, exception=exc)
+        raise
+    if saved is False:
+        diagnostic.update(result=result, exception=None)
+    return saved
+
+
 def _run_country_plan_checks(
     *, account_id: int, email: str, access_token: str, trigger: str, proxy: str | None,
     timezone_offset_min: str, countries: list[str], reporter, operation_context,
     config_snapshot: dict | None, proxy_source: str | None, fence: dict | None = None,
-    at_recovery=None,
+    at_recovery=None, writeback_diagnostic: dict | None = None,
 ) -> dict:
     """逐国查询并立即保存结果，单国缺货或请求失败不会跳过后续国家。"""
     from core.proxy.account_routes import acquire_account_proxy
@@ -618,7 +637,12 @@ def _run_country_plan_checks(
     result["promotion_query_history"] = history
     if at_recovery is not None and at_recovery.summary:
         result["auto_refresh_at"] = at_recovery.summary
-    if plan_countries.save_country_summary(account_id, result, fence=fence):
+    if writeback_diagnostic is None:
+        writeback_diagnostic = {}
+    if _observe_plan_writeback(
+        lambda: plan_countries.save_country_summary(account_id, result, fence=fence),
+        result=result, diagnostic=writeback_diagnostic,
+    ):
         _reconcile_extract_payment_after_plan(account_id, result, trigger=trigger)
     count = result["country_success_count"]
     message = f"国家查询完成：{count}/{len(countries)} 成功"
@@ -634,8 +658,14 @@ def _run_country_plan_checks(
             message,
             **({"detail": {"partial_success": True}} if task_status == "partial_success" else {}),
         )
+    summary = _plan_result_summary(result)
     reporter.finish(status=task_status, message=message,
-                    error=result.get("error"), result_summary=_plan_result_summary(result), validation_method="access_token")
+                    error=result.get("error"), result_summary=summary, validation_method="access_token",
+                    diagnostic=accounts_health.plan_observation(
+                        result, summary=summary, status=task_status,
+                        recovery=getattr(at_recovery, "diagnostic", None),
+                        run_id=getattr(operation_context, "run_id", None), writeback=writeback_diagnostic,
+                    ))
     return result
 
 
@@ -704,11 +734,25 @@ def _run_plan_check(
     proxy_source: str | None = None,
     countries: list[str] | None = None,
     finish_operation: bool = True,
+    diagnostic_result: dict | None = None,
     at_recovery=None,
 ) -> dict:
     account_route = None
     result = None
-    reporter = _ReporterAdapter(task_id, operation_context, finish_operation=finish_operation)
+    reporter = _ReporterAdapter(task_id, operation_context, finish_operation=finish_operation,
+                                diagnostic_result=diagnostic_result)
+
+    writeback_diagnostic = {}
+
+    def observe(value, summary, status, *, stage=None, exception=None):
+        if writeback_diagnostic:
+            value = writeback_diagnostic["result"]
+            summary = _plan_result_summary(value)
+        return accounts_health.plan_observation(
+            value, summary=summary, status=status, stage=stage, exception=exception,
+            recovery=getattr(at_recovery, "diagnostic", None), run_id=getattr(operation_context, "run_id", None),
+            writeback=writeback_diagnostic,
+        )
     preflight_open = True
     failure_stage = "preflight"
     multi_country = bool(countries) and not str(trigger).startswith("registration")
@@ -727,6 +771,7 @@ def _run_plan_check(
             reporter.finish(
                 status="cancelled",
                 message="账号已删除或套餐查询状态已被重置",
+                diagnostic=accounts_health.stopped("preflight", "plan_check"),
             )
             return {"ok": False, "error": "账号已删除或套餐查询状态已被重置"}
         reporter.start(message="开始查询账号套餐")
@@ -741,7 +786,7 @@ def _run_plan_check(
                 proxy=proxy, timezone_offset_min=timezone_offset_min, countries=countries,
                 reporter=reporter, operation_context=operation_context,
                 config_snapshot=config_snapshot, proxy_source=proxy_source, fence=fence,
-                at_recovery=at_recovery,
+                at_recovery=at_recovery, writeback_diagnostic=writeback_diagnostic,
             )
 
         if at_recovery is not None and at_recovery.needs_refresh(access_token):
@@ -751,8 +796,11 @@ def _run_plan_check(
             else:
                 result = {"ok": False, "error": "自动刷新 AT 失败：" + at_recovery.summary.get("error", "认证未完成"),
                           "auto_refresh_at": at_recovery.summary, "checked_at": datetime.now().isoformat(timespec="seconds")}
-                db.update_account_plan_check(acc_id=account_id, result=result)
-                reporter.finish(status="failed", message="套餐自动刷新 AT 失败", error=result["error"], result_summary=_plan_result_summary(result))
+                _observe_plan_writeback(lambda: db.update_account_plan_check(acc_id=account_id, result=result),
+                                        result=result, diagnostic=writeback_diagnostic)
+                summary = _plan_result_summary(result)
+                reporter.finish(status="failed", message="套餐自动刷新 AT 失败", error=result["error"], result_summary=summary,
+                                diagnostic=observe(result, summary, "failed", stage="refresh_token"))
                 return result
 
         from core.proxy.account_routes import acquire_account_proxy
@@ -851,7 +899,8 @@ def _run_plan_check(
             result["auto_refresh_at"] = at_recovery.summary
         if countries == [] and not str(trigger).startswith("registration"):
             result.update(plan_check_countries=[], plan_check_partial=False)
-        if db.update_account_plan_check(acc_id=account_id, result=result):
+        if _observe_plan_writeback(lambda: db.update_account_plan_check(acc_id=account_id, result=result),
+                                   result=result, diagnostic=writeback_diagnostic):
             _reconcile_extract_payment_after_plan(account_id, result, trigger=trigger)
         _log_plan_result(email, trigger, result)
         task_status = (
@@ -870,11 +919,13 @@ def _run_plan_check(
                 **({"partial_success": True} if task_status == "partial_success" else {}),
             },
         )
+        summary = _plan_result_summary(result)
         reporter.finish(
             status=task_status,
             message=("套餐查询成功" + _checkout_message(result)) if result.get("ok") else "套餐查询失败",
             error=result.get("error") if not result.get("ok") else None,
-            result_summary=_plan_result_summary(result),
+            result_summary=summary,
+            diagnostic=observe(result, summary, task_status),
             route=account_route.public_dict() if account_route is not None else None,
             validation_method="access_token",
         )
@@ -907,7 +958,9 @@ def _run_plan_check(
             logger.exception("[Plan] 取消状态写回失败: account_id=%s", account_id)
         if preflight_open:
             reporter.note("套餐查询在预检完成前取消", stage="preflight", level="WARNING", detail={"cancelled": True})
-        reporter.finish(status="cancelled", message="套餐查询任务已取消", error=result["error"], result_summary=_plan_result_summary(result))
+        summary = _plan_result_summary(result)
+        reporter.finish(status="cancelled", message="套餐查询任务已取消", error=result["error"], result_summary=summary,
+                        diagnostic=observe(result, summary, "cancelled", stage=failure_stage))
         return result
     except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
         raise
@@ -938,13 +991,15 @@ def _run_plan_check(
             "套餐查询预检失败" if preflight_open else "套餐查询线路申请失败" if failure_stage == "network" else "套餐查询后台执行异常",
             level="ERROR", detail={"error": result["error"]},
         )
+        summary = _plan_result_summary(result)
         reporter.finish(
             status="failed",
             message="套餐查询后台执行异常",
             error=result["error"],
             route=account_route.public_dict() if account_route is not None else None,
             validation_method="access_token",
-            result_summary=_plan_result_summary(result),
+            result_summary=summary,
+            diagnostic=observe(result, summary, "failed", stage=failure_stage, exception=exc),
         )
         return result
     finally:
@@ -990,16 +1045,18 @@ def run_account_plan_check_inline(
     proxy_source = _country_proxy_source(snapshot)
     if not db.claim_account_plan_check(acc_id=account_id, trigger=trigger):
         return {"accepted": False, "busy": True, "error": "该账号正在查询套餐"}
+    diagnostic = {}
     result = _run_plan_check(
         account_id=account_id, email=str(email or "").strip(), access_token=token,
         trigger=str(trigger or "manual"), proxy=None,
         timezone_offset_min=str(timezone_offset_min or "-"),
         task_id=int(operation_context.task_id), operation_context=operation_context,
-        finish_operation=False, config_snapshot=config_snapshot,
+        finish_operation=False, diagnostic_result=diagnostic, config_snapshot=config_snapshot,
         proxy_source=proxy_source, countries=countries,
     )
     return {"accepted": True, "busy": False, "account_id": account_id,
-            "task_id": int(operation_context.task_id), "result": result}
+            "task_id": int(operation_context.task_id), "result": result,
+            **({"diagnostic": diagnostic} if diagnostic else {})}
 
 
 def check_registration_account_plan(
@@ -1026,11 +1083,13 @@ def check_registration_account_plan(
     )
     reporter = TaskReporter(task_id)
     preflight_open = True
+    writeback_diagnostic = {}
     try:
         if not db.mark_account_plan_check_running(account_id):
             reporter.finish(
                 status="cancelled",
                 message="账号已删除或套餐查询状态已被重置",
+                diagnostic=accounts_health.stopped("preflight", "plan_check"),
             )
             return {"ok": False, "error": "账号已删除或套餐查询状态已被重置"}
         reporter.start(message="注册完成，开始自动查询套餐")
@@ -1053,7 +1112,8 @@ def check_registration_account_plan(
             **query_kwargs,
         )
         _record_promotion_queries(reporter, result)
-        db.update_account_plan_check(acc_id=account_id, result=result)
+        _observe_plan_writeback(lambda: db.update_account_plan_check(acc_id=account_id, result=result),
+                                result=result, diagnostic=writeback_diagnostic)
         _log_plan_result(str(email or "").strip(), trigger, result)
         reporter.stage(
             "plan_check", "success" if result.get("ok") else "failed",
@@ -1066,11 +1126,16 @@ def check_registration_account_plan(
                 "account_promotions": result.get("account_promotions"),
             },
         )
+        summary = _plan_result_summary(result)
+        status = "success" if result.get("ok") else "failed"
         reporter.finish(
-            status="success" if result.get("ok") else "failed",
+            status=status,
             message="注册后套餐查询成功" if result.get("ok") else "注册后套餐查询失败",
             error=result.get("error") if not result.get("ok") else None,
-            result_summary=_plan_result_summary(result),
+            result_summary=summary,
+            diagnostic=accounts_health.plan_observation(
+                result, summary=summary, status=status, writeback=writeback_diagnostic,
+            ),
             route={"network_route": "registration_proxy", "proxy_used": proxy},
             validation_method="access_token",
         )
@@ -1095,6 +1160,10 @@ def check_registration_account_plan(
             status="failed",
             message="注册后套餐查询异常",
             error=result["error"],
+            diagnostic=accounts_health.plan_observation(
+                writeback_diagnostic.get("result", result), summary={}, status="failed",
+                stage="preflight" if preflight_open else "plan_check", exception=exc, writeback=writeback_diagnostic,
+            ),
             route={"network_route": "registration_proxy", "proxy_used": proxy},
             validation_method="access_token",
         )
@@ -1140,12 +1209,16 @@ def _cancel_unclaimed_native_run(run_id: int | None) -> None:
 def _handle_plan_operation(context):
     if context.account_id is None:
         _ReporterAdapter(context.task_id, context).stage("preflight", "failed", "套餐查询缺少账号", level="ERROR")
-        context.finish(status="failed", message="套餐查询缺少账号", error="套餐查询缺少账号")
+        context.finish(status="failed", message="套餐查询缺少账号", error="套餐查询缺少账号",
+                       diagnostic={"primary": accounts_health.issue(
+                           "maintenance_account_missing", stage="preflight", operation="plan_check", component="account",
+                       )})
         return None
     data = context.run.get("data") if isinstance(context.run.get("data"), dict) else {}
     account = db.get_account(int(context.account_id))
     if not account:
-        context.finish(status="cancelled", message="账号不存在，取消套餐查询", error="账号不存在")
+        context.finish(status="cancelled", message="账号不存在，取消套餐查询", error="账号不存在",
+                       diagnostic=accounts_health.stopped("preflight", "plan_check"))
         return None
     access_token = str((account or {}).get("access_token") or "").strip()
     email = str((account or {}).get("email") or context.email or "").strip()
@@ -1158,7 +1231,10 @@ def _handle_plan_operation(context):
             acc_id=int(context.account_id),
             result={"ok": False, "status": "failed", "error": error},
         )
-        context.finish(status="failed", message=error, error=error)
+        context.finish(status="failed", message=error, error=error,
+                       diagnostic=accounts_health.plan_observation(
+                           {"error": error}, summary={}, status="failed", stage="preflight",
+                       ))
         return None
     with context.lease(resource_family="openai_interactive", scope_kind="final"):
         with operation_log_context(context, stage="preflight"):

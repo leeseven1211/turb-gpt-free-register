@@ -180,6 +180,14 @@ class CodexOAuthSub2ApiTests(PostgresTestCase):
         self.assertIn("sub2api", row["sub2_sync_error"])
         self.assertIn("sub2api", run["result_summary"]["message"])
         self.assertNotIn("synthetic-private-response", json.dumps(run["result_summary"]))
+        diagnostic = run["diagnostic"]
+        self.assertIsNone(diagnostic["primary"])
+        issue, = diagnostic["issues"]
+        self.assertEqual("sub2api_sync", issue["location"]["stage"])
+        self.assertEqual(sync["error_code"], issue["reason_code"])
+        credential = next(item for item in diagnostic["actions"] if item["operation"] == "codex_credential_confirm")
+        self.assertEqual("confirmed_success", credential["business_result"])
+        self.assertNotIn("synthetic-private-response", json.dumps(diagnostic))
 
     def test_mismatched_credential_email_is_classified_without_upload(self):
         _, run, row, upload = self._execute(credential={**self.credential, "email": "other@example.test"})

@@ -1,9 +1,12 @@
 import type {OperationTask, OperationRun, ErrorInfo, TaskAction} from '../../api/tasks';
 import {shortErrorLabel} from '../../shared/errorLabels';
 import {formatDateTime} from '../../shared/time';
+import {diagnosticCategoryLabels, diagnosticLocation, diagnosticStateLabels} from './diagnostic';
 export {formatDateTime} from '../../shared/time';
 
 export const labels: Record<string, Record<string, string>> = {
+  reason_category: diagnosticCategoryLabels,
+  diagnostic_state: diagnosticStateLabels,
   status: {
     queued:'排队中', pending:'排队中', running:'运行中', waiting:'等待中', stopping:'停止中', cancelling:'停止中', settling:'收尾中',
     failed:'失败', partial_success:'部分成功', password_confirmation_pending:'失败', success:'成功', stopped:'已停止', cancelled:'已取消', interrupted:'执行中断',
@@ -103,7 +106,7 @@ export function label(group: string, value: unknown): string {
     if (Object.hasOwn(teamTaskTypeLabels, key)) return teamTaskTypeLabels[key];
     return Object.hasOwn(labels.task_type, key) ? labels.task_type[key] : key || '—';
   }
-  return labels[group]?.[key] || key || '—';
+  return labels[group === 'failure_step' ? 'stage' : group]?.[key] || key || '—';
 }
 export function formatDuration(value: unknown): string {
   if (value == null || !Number.isFinite(Number(value))) return '—';
@@ -379,6 +382,12 @@ export function resultText(task: OperationTask, compact = false): string {
 /** 失败步骤优先使用诊断证据，保留历史 MFA 归因纠正。 */
 export function failureStageText(task: OperationTask): string {
   if (isActive(task)) return '';
+  if (task.diagnostic_state === 'stale') return '失败位置待重新核对';
+  if (task.diagnostic_state === 'ready') {
+    const location = diagnosticLocation(task.diagnostic?.primary?.location, value => label('stage', value));
+    if (location) return `停止于 ${location}`;
+    return task.status === 'success' ? '' : '失败位置未记录';
+  }
   const summary = record(task.result_summary), diagnostics = record(summary.auth_diagnostics);
   const reported = String(task.failure_stage || summary.failure_stage || '');
   const operation = diagnostics.operation === 'password_email_fallback' ? diagnostics.cause_operation : diagnostics.operation;

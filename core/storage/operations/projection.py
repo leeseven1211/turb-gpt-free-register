@@ -7,6 +7,7 @@ import json
 import os
 import threading
 import time
+from collections.abc import Mapping
 from contextlib import nullcontext
 from datetime import timedelta
 from typing import Any, Iterable
@@ -1395,7 +1396,7 @@ def _repair_terminal_task_projection(cur, batch_id: int) -> int:
                 SELECT
                        task.id AS task_id, run.id AS operation_run_id,
                        rr.status AS fact_status, rr.completed_at AS fact_completed_at,
-                       rr.error_message AS fact_error_message
+                       rr.error_message AS fact_error_message,rr.result_summary AS fact_summary
                 FROM {_common._table('operation_tasks')} task
                 JOIN {_common._table('operation_runs')} run ON run.task_id=task.id
                     AND run.source_system='registration_jobs'
@@ -1414,9 +1415,24 @@ def _repair_terminal_task_projection(cur, batch_id: int) -> int:
             FROM latest_fact
             WHERE run.id=latest_fact.operation_run_id
               AND run.status IN ('queued','running','cancelling','settling')
+            RETURNING run.id,run.status,run.diagnostic_revision,latest_fact.fact_summary
             """,
             (int(batch_id), *fact_statuses),
         )
+        from core.operations.diagnostics.adapters.registration import registration_observation
+        from core.storage.operations.diagnostic_bulk import write_terminal_run_diagnostics_cur
+
+        updates = {}
+        for row in cur.fetchall():
+            if row["diagnostic_revision"] != 0:
+                continue
+            facts = _common._decode(row["fact_summary"])
+            marker = facts.get("registration_diagnostic_source") if isinstance(facts, dict) else None
+            source = facts if isinstance(marker, dict) and marker.get("version") == 1 else None
+            updates[row["id"]] = registration_observation(
+                source, status=row["status"], driver=marker.get("driver") if source is not None else None,
+            )
+        write_terminal_run_diagnostics_cur(cur, observations=updates, source_systems=("registration_jobs",))
     cur.execute(
         f"""
         WITH latest AS (
@@ -1692,16 +1708,42 @@ def _correct_registration_failure_projection(
     )
 
 
-def refresh_registration_diagnostic(job_id: int, *, diagnostic, expected_revision: int = 0,
-                                    expected_source_token: str | None = None, conn=None) -> dict:
-    """只为已存在的终态 Run 首写诊断；已存修订由带审计的维护入口处理。"""
-    from core.storage.operations.diagnostics import prepare_diagnostic_cur
+def refresh_registration_diagnostic(
+    job_id: int, *, diagnostic, expected_revision: int = 0, expected_source_token: str | None = None,
+    expected_registration_run: Mapping | None = None, conn=None,
+) -> dict:
+    """只为已存在的终态 Run 首写诊断。"""
+    from core.storage.operations.diagnostics import prepare_diagnostic_cur, registration_run_source_sql
 
     with (_common._connect() if conn is None else nullcontext(conn)) as connection, connection.cursor() as cur:
-        cur.execute(f"SELECT id FROM {postgres_store.qualified(record_store.JOBS.name)} WHERE id=%s FOR SHARE",
-                    (int(job_id),))
-        if cur.fetchone() is None:
+        source_run = None
+        if expected_registration_run is not None:
+            from core.operations.diagnostics.adapters.registration import registration_diagnostic_source
+            from core.storage.registration import TERMINAL_RUN_STATUSES
+
+            # 与既有注册诊断更正保持同一加锁顺序，先 RegistrationRun 再 Job。
+            source_sql = registration_run_source_sql(cur)
+            cur.execute(f"""SELECT id,job_id,attempt_id,execution_id,status,result_summary,
+                                   result_summary->'registration_diagnostic_source' AS source
+                             FROM ({source_sql}) AS registered WHERE job_id=%s FOR SHARE""", (int(job_id),))
+            source_run = cur.fetchone()
+            marker = source_run.get("source") if source_run else None
+            if (not source_run or source_run["id"] is None or not source_run["execution_id"]
+                    or source_run["status"] not in TERMINAL_RUN_STATUSES
+                    or any(source_run[key] != expected_registration_run.get(key) for key in source_run)
+                    or not isinstance(marker, dict)
+                    or marker != registration_diagnostic_source(diagnostic, marker.get("driver"))):
+                return {'updated': False, 'reason': 'source_changed'}
+        cur.execute(
+            f"SELECT id,attempt_id,job_uuid,execution_id FROM {postgres_store.qualified(record_store.JOBS.name)} "
+            "WHERE id=%s FOR SHARE", (int(job_id),),
+        )
+        job = cur.fetchone()
+        if job is None:
             return {'updated': False, 'reason': 'source_missing'}
+        if source_run is not None and (job["attempt_id"] != source_run["attempt_id"]
+                or job["execution_id"] not in (None, source_run["execution_id"])):
+            return {'updated': False, 'reason': 'source_changed'}
         cur.execute(f"SELECT r.*, {_common._compatibility_run_projection_sql(run_alias='r', fields=('effective_status',))} "
                     f"FROM {_common._table('operation_runs')} r {_common._compatibility_run_joins_sql(run_alias='r')} "
                     "WHERE r.source_system='registration_jobs' AND r.source_id=%s FOR UPDATE OF r", (str(job_id),))
@@ -1710,7 +1752,10 @@ def refresh_registration_diagnostic(job_id: int, *, diagnostic, expected_revisio
             return {'updated': False, 'reason': 'run_missing'}
         if run['diagnostic_revision'] != expected_revision or run['status'] != run['effective_status']:
             return {'updated': False, 'reason': 'source_changed'}
-        if diagnostic is None or run['effective_status'] not in _common._TERMINAL_STATUSES:
+        if source_run is not None and (run["execution_id"] != job["job_uuid"] or run["status"] != source_run["status"]):
+            return {'updated': False, 'reason': 'source_changed'}
+        registration_terminal = _common._TERMINAL_STATUSES | {"request_unknown", "manual_reconcile"}
+        if diagnostic is None or run['effective_status'] not in registration_terminal:
             return {'updated': False, 'reason': 'no_terminal_observation'}
         if run['diagnostic_revision'] or run['diagnostic'] is not None:
             return {'updated': False, 'reason': 'revision_exists', 'diagnostic_revision': run['diagnostic_revision']}

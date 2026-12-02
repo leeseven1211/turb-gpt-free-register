@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 import hashlib
 import json
@@ -15,6 +16,7 @@ from . import task_gateway
 from .bulk_mutations import execute_chunked_bulk, normalize_bulk_targets
 from .contracts import BulkItemResult, BulkMutationResult
 from .runtime import OperationAccountDeactivated, OperationCancelled
+from .diagnostics.adapters.aggregates import command_observation, problem
 from .task_gateway import OperationResult
 from core.storage.operations import bulk_mutations as commands
 
@@ -138,7 +140,7 @@ def register_bulk_mutation_handler(operation: str, handler: Callable[..., Any], 
 
 
 def submit_bulk_mutation(operation: str, targets: Iterable[object], parameters: Mapping[str, Any] | None,
-        *, idempotency_key: str, trigger: str) -> dict[str, Any]:
+        *, idempotency_key: str, trigger: str, conn=None) -> dict[str, Any]:
     """完整命令与 durable task/run 在同一事务内创建；同键异内容显式冲突。"""
     name = _operation_name(operation)
     with _HANDLER_LOCK:
@@ -169,7 +171,8 @@ def submit_bulk_mutation(operation: str, targets: Iterable[object], parameters: 
         key=lambda value:json.dumps(value,sort_keys=True,ensure_ascii=False))
     payload_hash = _digest({'operation':name,'targets':canonical_targets,'parameters':safe_parameters})
     commands.init()
-    with task_gateway._operation()._connect() as conn:
+    supplied_connection = conn is not None
+    with nullcontext(conn) if supplied_connection else task_gateway._operation()._connect() as conn:
         command, reused = commands.create_command(operation=name, request_key_hash=request_hash,
             payload_hash=payload_hash,input_targets=raw,targets=list(normalized.targets),
             parameters=safe_parameters,chunk_size=definition.chunk_size,
@@ -183,7 +186,8 @@ def submit_bulk_mutation(operation: str, targets: Iterable[object], parameters: 
         if not submitted.get('accepted') or not submitted.get('task_id'):
             raise RuntimeError('bulk_durable_submission_failed')
         commands.attach_task(command_id, submitted['task_id'], conn=conn)
-    if not reused:
+    # 外层事务提交后由调用方通知，不能在清单尚未提交时提前唤醒 worker。
+    if not reused and not supplied_connection:
         task_gateway.notify_dispatch()
     return {**submitted,'command_id':command_id,'operation':name,'reused':reused,'busy':False}
 
@@ -297,7 +301,8 @@ def _handle_claimed_bulk_mutation(context) -> OperationResult:
         spec = _HANDLERS.get(name)
     if spec is None:
         return OperationResult.failed('批量操作 handler 未注册',
-            {'command_id':command_id,'operation':name,'reason_code':'bulk_handler_not_registered'})
+            {'command_id':command_id,'operation':name,'reason_code':'bulk_handler_not_registered'},
+            diagnostic={'primary': problem('bulk_handler_not_registered', component='runtime', stage='bulk_mutation')})
     control_errors = (OperationCancelled, OperationAccountDeactivated, task_gateway.OperationLeaseLost,
         task_gateway.OperationLeaseUnavailable,
         PermissionError, *task_gateway.SETTLEMENT_CONTROL_ERRORS)
@@ -321,8 +326,10 @@ def _handle_claimed_bulk_mutation(context) -> OperationResult:
             # 原异常事务已经回滚；确定性应用错误与明确领域拒绝保存稳定失败，
             # 文案不复制异常消息，避免把敏感参数带入持久诊断或日志。
             reason = 'bulk_chunk_failed' if isinstance(error,BulkChunkFailed) else 'bulk_handler_error'
+            error_type = type(error).__name__
             def failure(chunk, parameters, *, conn):
-                return [asdict(BulkItemResult(key,'failed',reason,'当前分块执行失败')) for key in chunk]
+                return [asdict(BulkItemResult(key, 'failed', reason, '当前分块执行失败',
+                                              {'exception_type': error_type})) for key in chunk]
             try:
                 items, reused, outcome = commands.execute_chunk(command_id,index,run_id=context.run_id,
                     execution_id=context.execution_id,apply_chunk=failure,parameters=command['parameters'],
@@ -368,7 +375,8 @@ def _handle_claimed_bulk_mutation(context) -> OperationResult:
     summary = {key:value for key,value in complete.items() if key not in {'items','chunks'}}
     summary['chunk_count'] = total_chunks
     status = ('partial_success' if result.updated_count else 'failed') if result.failed_count else 'success'
-    return OperationResult(status,summary,'批量命令执行完成')
+    return OperationResult(status,summary,'批量命令执行完成', diagnostic=command_observation(
+        context, command_id, complete['items'], stage='bulk_mutation'))
 
 
 __all__ = ['TASK_TYPE','register_runtime_handler','register_bulk_mutation_definition','register_bulk_mutation_handler',

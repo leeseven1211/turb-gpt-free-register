@@ -178,7 +178,9 @@ def _aggregate(task_id, round_id, data):
             "team_member_leave_unconfirmed",
         ))
     message = f"成员退出处理完成，成功 {success} 位，部分完成 {partial} 位，失败 {failed} 位"
-    return gateway.OperationResult(status, summary, message, message if status != "success" else None)
+    observation = execution.diagnostics.member_observation(task_id, round_id, items, kind="team_member_leave", data=data)
+    return gateway.OperationResult(status, summary, message, message if status != "success" else None,
+                                   diagnostic=observation)
 
 
 def _receipt_to_reuse(store, data, fixed, member):
@@ -205,6 +207,7 @@ def _execute_member(context, data):
     stage = "member_auth"
     remote_started = False
     remote_confirmed = False
+    remote_returned = False
     request_id = f"team-member-leave:{context.run_id}"
     local_only = data.get("local_reconcile_only") is True
     with (nullcontext() if local_only else context.lease(resource_family=execution.RESOURCE_FAMILY, scope_kind="final")):
@@ -249,6 +252,7 @@ def _execute_member(context, data):
                     int(fixed["account_id"]), data["workspace_id"], fixed["remote_user_id"],
                     on_authenticated=on_authenticated, before_leave=before_leave,
                 )
+                remote_returned = True
                 _validate_receipt(data, fixed, result)
                 if not remote_started:
                     context.remote_request_started(
@@ -288,8 +292,15 @@ def _execute_member(context, data):
                        "local_binding_released": released}
             if reason:
                 summary.update(error_code=reason, stage=stage)
+            fact = execution.diagnostics.action("team_member_leave" if remote_started else "team_member_leave_reconcile",
+                                                request_id, submitted=True, response="received",
+                                                business="confirmed_success", local="saved")
+            observation = execution.diagnostics.completed(stage, action_fact=fact)
+            if not complete:
+                observation["issues"] = [execution.diagnostics.problem(
+                    reason or "team_member_leave_unconfirmed", component="team", stage=stage)]
             return gateway.OperationResult("success" if complete else "partial_success", summary, message,
-                                           message if not complete else None)
+                                           message if not complete else None, diagnostic=observation)
         except (gateway.OperationLeaseLost, *gateway.SETTLEMENT_CONTROL_ERRORS):
             raise
         except Exception as exc:
@@ -310,7 +321,10 @@ def _execute_member(context, data):
                     receipt_state="rejected" if rejected else "unknown", request_id=request_id,
                     detail={"error_code": getattr(exc, "code", "team_member_leave_unconfirmed")},
                 )
-            return execution._failure(context, exc, stage, data={
+            fact = execution.diagnostics.failed_action("team_member_leave", request_id, exc,
+                started=remote_started, returned=remote_returned, confirmed=remote_confirmed, rejected=rejected,
+                local="save_failed" if stage == "persist" else None)
+            return execution._failure(context, exc, stage, action_fact=fact, data={
                 "member_id": fixed["member_id"], "remote_left": remote_confirmed, "local_binding_released": False,
             },
                                       remote_started=remote_confirmed or remote_started and not rejected)

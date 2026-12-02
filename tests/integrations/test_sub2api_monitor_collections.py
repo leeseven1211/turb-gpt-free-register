@@ -289,6 +289,51 @@ class Sub2ApiMonitorCollectionTests(PostgresTestCase):
         self.assertEqual(sub2api.list_jobs(backend="frozen-backend"), [])
         self.assertEqual(sub2api.get_repair("frozen-backend", account_id)["stage"], "waiting_manual")
 
+    def test_scan_child_diagnostic_validity_uses_current_summary_and_evidence(self):
+        account_id = self.ids[0]
+        backend = "frozen-backend"
+        address = self.remote[0]["email"]
+        for changed in ("summary", "evidence"):
+            with self.subTest(changed=changed):
+                task = operations.create_runtime_task(task_type="codex_retry", account_id=account_id,
+                    email=address, trigger="sub2api_monitor")
+                run_id = task["run"]["id"]
+                execution_id = f"scan-{changed}"
+                operations.claim_run(run_id, execution_id=execution_id, worker_pid=123)
+                event = operations.append_runtime_event(run_id, stage="storage", message="测试存储失败", state="failed")
+                operations.finish_run(
+                    run_id, status="failed", execution_id=execution_id, error="测试存储失败",
+                    result_summary={"cause_code": "sub2api_auth_rejected"},
+                    diagnostic={"primary": {"reason_code": "internal.storage", "evidence": {
+                        "source": "structured", "refs": [{"kind": "event", "event_id": str(event["id"])}],
+                    }}},
+                )
+                sub2api.save_repair(backend, account_id, stage="reauth_wait", source_generation="old-generation",
+                    remote_account_ids=[99], run_id=run_id, task_id=task["id"])
+                runs = self.monitor.collection_store.snapshot(backend, [account_id])["runs"]
+                self.assertEqual("ready", runs[run_id]["diagnostic_state"])
+                observer = self.monitor.diagnostics.ScanObservation("sub2api")
+                observer.child_run(runs[run_id], "repair_failed", run_id=run_id, task_id=task["id"], account_id=account_id)
+                child, = observer.finish({})["related_causes"]
+                self.assertEqual(("internal.storage", 1), (child["reason_code"], child["diagnostic_revision"]))
+
+                with operations._connect() as conn:
+                    if changed == "summary":
+                        conn.execute(f"UPDATE {operations._table('operation_runs')} SET "
+                                     "result_summary=jsonb_build_object('cause_code','sub2api_account_missing') "
+                                     "WHERE id=%s", (run_id,))
+                    else:
+                        conn.execute(f"UPDATE {operations._table('operation_events')} SET message='证据更新' WHERE id=%s",
+                                     (event["id"],))
+                runs = self.monitor.collection_store.snapshot(backend, [account_id])["runs"]
+                self.assertEqual("stale", runs[run_id]["diagnostic_state"])
+                self.assertIsNone(runs[run_id]["diagnostic"])
+                observer = self.monitor.diagnostics.ScanObservation("sub2api")
+                observer.child_run(runs[run_id], "repair_failed", run_id=run_id, task_id=task["id"], account_id=account_id)
+                child, = observer.finish({})["related_causes"]
+                expected = "sub2api_account_missing" if changed == "summary" else "sub2api_auth_rejected"
+                self.assertEqual((expected, None), (child["reason_code"], child.get("diagnostic_revision")))
+
     def test_other_resource_family_does_not_block_interactive_repair(self):
         operations.create_runtime_task(task_type="account_completion", account_id=self.ids[0],
             email=self.remote[0]["email"], resource_family="completion_coordinator")

@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from core.operations import task_gateway
+from core.operations.diagnostics.adapters import commerce
 from core.runtime.periodic import PeriodicThread, execution_allowed
 from core.storage import records
 from core.storage.operations import store as operations
@@ -125,7 +126,8 @@ def _execute(context):
     payload = context.run.get("data") or {}
     action = payload.get("action")
     selected = jobs.item_ids(payload)
-    with jobs.execution(context):
+    notes = {}
+    with jobs.execution(context, diagnostic=notes):
         try:
             _check_payload_owner(payload)
             if action == "list":
@@ -152,17 +154,42 @@ def _execute(context):
             else:
                 raise SalesError("sales_task_action_invalid", "销售任务操作类型无效")
         except SalesError as error:
+            if not notes.get("blocking"):
+                jobs.diagnostic_issue(error, operation="sales_preflight", stage=_stage(payload))
             return task_gateway.OperationResult.failed(str(error), {
                 "error_code": error.code, "cause_code": error.code, "error_message": str(error),
                 "failure_stage": _stage(payload),
-            })
+            }, diagnostic=_diagnostic(notes, failed=True))
     if result["failed_count"] or result.get("archive_failed_count"):
         result["failure_stage"] = "sales_archive" if not result["failed_count"] else _stage(payload)
         result["cause_code"] = result["error_code"]
         message = result["error_message"]
         status = "partial_success" if result["success_count"] else "failed"
-        return task_gateway.OperationResult(status, jobs.pack_result(result), message, message)
-    return task_gateway.OperationResult.success(jobs.pack_result(result), message="销售任务处理完成")
+        return task_gateway.OperationResult(status, jobs.pack_result(result), message, message,
+                                           diagnostic=_diagnostic(notes, failed=True, result=result))
+    return task_gateway.OperationResult.success(jobs.pack_result(result), message="销售任务处理完成",
+                                                diagnostic=_diagnostic(notes))
+
+
+def _diagnostic(notes, *, failed=False, result=None):
+    blocking = notes.get("blocking", [])
+    cleanup = notes.get("cleanup", [])
+    issues = list(notes.get("issue", []))
+    primary = None
+    if failed:
+        if blocking:
+            primary, *additional = blocking
+            issues.extend(additional)
+        elif cleanup and result and not result["failed_count"]:
+            primary, *cleanup = cleanup
+        elif result and result.get("error_code"):
+            stage = result["failure_stage"]
+            operation = {"sales_sync": "sales_history_save", "sales_archive": "sales_source_archive"}.get(stage, "sales_preflight")
+            primary = commerce.sale_issue(result["error_code"], stage=stage, operation=operation)
+    related = [commerce.related_cause(issue, "cleanup") for issue in cleanup]
+    related.extend(commerce.related_cause(issue, "recovered") for issue in notes.get("recovered", []))
+    actions = notes.get("actions", {})
+    return commerce.observation(primary=primary, issues=issues, related=related, actions=actions.values()) if primary or issues or related or actions else None
 
 
 def _stage(payload):

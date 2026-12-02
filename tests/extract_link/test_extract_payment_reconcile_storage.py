@@ -123,6 +123,12 @@ class ExtractPaymentReconcileStorageTests(PostgresTestCase):
         self.assertIn("确认 Plus 到账", job["public_state"]["summary"]["current_step"])
         self.assertEqual("success", run["status"])
         self.assertEqual("success", current["status"])
+        self.assertEqual("ready", current["diagnostic_state"])
+        self.assertEqual(1, run["diagnostic_revision"])
+        self.assertIsNone(run["diagnostic"]["primary"])
+        self.assertEqual({"payment": "confirmed_success", "payment_plus_verify": "confirmed_success"}, {
+            action["operation"]: action["business_result"] for action in run["diagnostic"]["actions"]
+        })
         self.assertEqual("completed", current["target_status"])
         self.assertEqual([], current["next_actions"])
         self.assertFalse(current["error_message"])
@@ -141,6 +147,25 @@ class ExtractPaymentReconcileStorageTests(PostgresTestCase):
             step = next(step for step in snapshot["main_steps"] if stage in step["raw_stages"])
             self.assertEqual("success", step["state"])
         self.assertEqual({"confirmed": 0, "skipped": 0, "failed": 0}, extract_link_jobs.reconcile_completed_payments())
+
+    def test_local_reconciliation_preserves_previous_diagnostic_revision_for_audit(self):
+        from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
+
+        task = self.task(self.account())
+        run_id = task["run"]["id"]
+        with operation._connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT * FROM {operation._table('operation_runs')} WHERE id=%s FOR UPDATE", (run_id,))
+            original = write_terminal_diagnostic_cur(cur, run=cur.fetchone(),
+                observation={"primary": {"reason_code": "extract_plus_unconfirmed"}}, legacy={})
+
+        self.assertEqual(1, extract_link_jobs.reconcile_completed_payments(account_id=task["account_id"])["confirmed"])
+        run = operation.get_run(run_id)
+        self.assertEqual("success", run["status"])
+        self.assertEqual(original["diagnostic_revision"], run["diagnostic_revision"])
+        self.assertEqual(original["diagnostic"], run["diagnostic"])
+        current = operation.get_task(task["id"], include_events=False)
+        self.assertEqual("stale", current["diagnostic_state"])
+        self.assertIsNone(current["diagnostic"])
 
     def test_missing_or_incomplete_remote_evidence_does_not_infer_payment_from_plus(self):
         cases = [

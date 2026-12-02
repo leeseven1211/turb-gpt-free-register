@@ -13,6 +13,7 @@ from core.operations import run_log as task_run_log
 from core.bulk_operations import execution as bulk_execution
 from core.operations import account_receipts
 from core.operations.diagnostics import CATALOG_VERSION
+from core.operations.diagnostics.catalog import CATEGORY_LABELS, REASONS, get_reason
 from core.operations.progress import build_progress_snapshot
 from core.operations.presentation import (
     UNCONFIRMED_RESULT_STATUSES, public_result_status, public_result_status_sql,
@@ -132,6 +133,7 @@ def _operation_task_where(
 
     if q:
         needle = f"%{str(q).strip()}%"
+        reason_codes = _diagnostic_label_codes(q)
         add(
             "q",
             "("
@@ -141,8 +143,10 @@ def _operation_task_where(
             "OR COALESCE(b.title, '') ILIKE %s OR COALESCE(t.trigger, '') ILIKE %s "
             "OR COALESCE(r.effective_error_message, '') ILIKE %s "
             "OR COALESCE(r.result_summary::text, '') ILIKE %s"
+            + (" OR r.diagnostic_check #>> '{primary,reason_code}' = ANY(%s)" if reason_codes else "") +
             ")",
             needle, needle, needle, needle, needle, needle, needle, needle, needle, needle,
+            *([reason_codes] if reason_codes else []),
         )
     if task_id:
         value = str(task_id).strip().lstrip("#")
@@ -187,13 +191,36 @@ def _operation_task_where(
         add("created_to", "t.created_at::date <= %s", str(created_to)[:10])
     if result:
         needle = f"%{str(result).strip()}%"
+        reason_codes = _diagnostic_label_codes(result)
         add(
             "result",
             "(COALESCE(t.error_message, '') ILIKE %s OR COALESCE(r.effective_error_message, '') ILIKE %s "
-            "OR COALESCE(r.result_summary::text, '') ILIKE %s)",
-            needle, needle, needle,
+            "OR COALESCE(r.result_summary::text, '') ILIKE %s"
+            + (" OR r.diagnostic_check #>> '{primary,reason_code}' = ANY(%s)" if reason_codes else "") + ")",
+            needle, needle, needle, *([reason_codes] if reason_codes else []),
         )
     return where, params
+
+
+def _diagnostic_label_codes(value: str) -> list[str]:
+    """可见标签解析为有界目录键；原文匹配与原因匹配在数据库中并列。"""
+    needle = str(value or '').strip().casefold()
+    if not needle:
+        return []
+    return sorted(code for code, reason in REASONS.items()
+                  if needle in reason.short_label.casefold() or needle == code.casefold())
+
+
+def _diagnostic_facet_label(name: str, value: str) -> dict:
+    if name in {'stage', 'failure_step'}:
+        return {'label': stage_label(value)}
+    if name == 'reason_code':
+        return {'label': get_reason(value).short_label}
+    if name == 'reason_category':
+        return {'label': CATEGORY_LABELS.get(value, value)}
+    if name == 'diagnostic_state':
+        return {'label': {'ready': '诊断有效', 'legacy': '历史记录待规范化', 'stale': '诊断已过期'}.get(value, value)}
+    return {}
 
 
 def _diagnostic_dimensions(state, code, category, step):
@@ -293,19 +320,22 @@ def _operation_task_running_candidates_cte_sql() -> str:
 
 def _operation_task_current_run_relation_sql(
     *, fields: tuple[str, ...] | None = None, running_candidates: bool = False,
-    legacy_only: bool = False, include_run_count: bool = False,
+    legacy_only: bool = False, include_run_count: bool = False, diagnostic_candidates: bool = False,
 ) -> str:
     """Run相关筛选保留有效活跃优先的集合投影。"""
     if fields and 'diagnostic_check' in fields:
         base_fields = tuple(dict.fromkeys((*[f for f in fields if f != 'diagnostic_check'], 'id')))
         winners = _operation_task_current_run_relation_sql(fields=base_fields, running_candidates=running_candidates,
-                                                          legacy_only=legacy_only, include_run_count=include_run_count)
+                                                          legacy_only=legacy_only, include_run_count=include_run_count,
+                                                          diagnostic_candidates=diagnostic_candidates)
         return (f"SELECT winner.*, {diagnostic_validity_sql(run_alias='selected_run')} AS diagnostic_check "
                 f"FROM ({winners}) winner JOIN {_common._table('operation_runs')} selected_run ON selected_run.id=winner.id")
     candidate_join = (
         "JOIN running_task_candidates running_runs ON running_runs.id=rr.task_id "
         if running_candidates else ""
     )
+    if diagnostic_candidates:
+        candidate_join += 'JOIN diagnostic_task_candidates diagnostic_runs ON diagnostic_runs.id=rr.task_id '
     legacy_join = (
         f"JOIN {_common._table('operation_tasks')} legacy_tasks ON legacy_tasks.id=rr.task_id "
         "AND legacy_tasks.source_system IN ('registration_jobs','registration_chains','account_action_tasks') "
@@ -371,11 +401,12 @@ def _operation_task_current_run_relation_sql(
 
 def _operation_task_current_run_join_sql(
     *, fields: tuple[str, ...] | None = None, running_candidates: bool = False,
-    legacy_only: bool = False, include_run_count: bool = False,
+    legacy_only: bool = False, include_run_count: bool = False, diagnostic_candidates: bool = False,
 ) -> str:
     relation = _operation_task_current_run_relation_sql(
         fields=fields, running_candidates=running_candidates,
         legacy_only=legacy_only, include_run_count=include_run_count,
+        diagnostic_candidates=diagnostic_candidates,
     )
     return f"LEFT JOIN ({relation}) r ON r.task_id=t.id"
 
@@ -383,13 +414,15 @@ def _operation_task_current_run_join_sql(
 def _operation_task_query_base(
     *, include_current_run: bool, include_run_count: bool, facet_cte: bool = False,
     current_run_fields: tuple[str, ...] | None = None, running_candidates: bool = False,
-    current_run_include_run_count: bool = False,
+    current_run_include_run_count: bool = False, diagnostic_candidates: bool = False,
 ) -> str:
     """Build the read-only task-list relation with only needed derived joins."""
     candidate_join = (
         "JOIN running_task_candidates running_tasks ON running_tasks.id=t.id "
         if running_candidates else ""
     )
+    if diagnostic_candidates:
+        candidate_join += 'JOIN diagnostic_task_candidates diagnostic_tasks ON diagnostic_tasks.id=t.id '
     query = (
         f"FROM {_common._table('operation_tasks')} t "
         f"{candidate_join}"
@@ -410,9 +443,52 @@ def _operation_task_query_base(
             if facet_cte else _operation_task_current_run_join_sql(
                 fields=current_run_fields, running_candidates=running_candidates,
                 include_run_count=current_run_include_run_count,
+                diagnostic_candidates=diagnostic_candidates,
             )
         )
     return query
+
+
+def _diagnostic_candidates_sql(reason_code: str, reason_category: str, failure_step: str) -> tuple[str, tuple]:
+    """表达式索引只缩小候选 Task；仍从这些 Task 的全部 Run 重新选择当前执行。"""
+    predicates, params = [], []
+    for value, path in ((reason_code, 'primary,reason_code'), (reason_category, 'primary,category'),
+                        (failure_step, 'primary,location,step_id')):
+        if value:
+            predicates.append(f"rr.diagnostic #>> '{{{path}}}' = %s")
+            params.append(value)
+    if not predicates:
+        return '', ()
+    return (f"diagnostic_task_candidates AS MATERIALIZED (SELECT DISTINCT rr.task_id AS id "
+            f"FROM {_common._table('operation_runs')} rr WHERE rr.diagnostic IS NOT NULL "
+            f"AND {' AND '.join(predicates)})", tuple(params))
+
+
+def _diagnostic_coverage_where(filters: dict):
+    coverage_filters = {**filters, 'diagnostic_state': '', 'reason_code': '', 'reason_category': '', 'failure_step': ''}
+    for keyword in ('q', 'result'):
+        if _diagnostic_label_codes(coverage_filters.get(keyword, '')):
+            coverage_filters[keyword] = ''
+    return _operation_task_where(**coverage_filters)
+
+
+def _diagnostic_coverage_result(rows) -> dict:
+    counts = {'ready': 0, 'legacy': 0, 'stale': 0}
+    counts.update({row['state']: int(row['n']) for row in rows})
+    return {**counts, 'total': sum(counts.values()), 'complete': counts['legacy'] == 0 and counts['stale'] == 0,
+            'scope': 'filters_without_diagnostic_dimensions'}
+
+
+def _diagnostic_coverage_cur(cur, *, filters: dict, source_sql: str, fields: tuple[str, ...]) -> dict:
+    """覆盖率保留普通筛选，排除四个规范维度，准确揭示原因筛选遗漏的历史范围。"""
+    where, params = _diagnostic_coverage_where(filters)
+    base = _operation_task_query_base(include_current_run=True, include_run_count=False,
+        current_run_fields=tuple(dict.fromkeys((*fields, 'diagnostic_check'))),
+        current_run_include_run_count=bool(filters['run_count']))
+    cur.execute(include_diagnostic_sources(
+        "SELECT COALESCE(r.diagnostic_check->>'state','legacy') AS state, COUNT(*) AS n "
+        f"{base} WHERE {' AND '.join(where)} GROUP BY 1", source_sql), params)
+    return _diagnostic_coverage_result(cur.fetchall())
 
 
 def _attach_plan_failure_summaries(items: list[dict], *, conn, run_rows: bool = False) -> None:
@@ -470,7 +546,10 @@ def list_tasks(
     page = max(1, int(page or 1))
     page_size = max(1, min(200, int(page_size or 50)))
     diagnostic_filters = bool(diagnostic_state or reason_code or reason_category or failure_step)
-    check_diagnostics = diagnostic_filters or (include_facets and include_diagnostic_facets)
+    check_diagnostics = diagnostic_filters or (include_facets and include_diagnostic_facets) or bool(
+        _diagnostic_label_codes(q) or _diagnostic_label_codes(result))
+    diagnostic_candidates_cte, diagnostic_candidate_params = (
+        _diagnostic_candidates_sql(reason_code, reason_category, failure_step) if not include_facets else ('', ()))
     running_candidates = (
         public_status
         and status == "running"
@@ -633,6 +712,10 @@ def list_tasks(
             include_current_run=True, include_run_count=False, facet_cte=True,
             running_candidates=running_candidates,
         )
+        coverage_where, coverage_params = _diagnostic_coverage_where(filters) if check_diagnostics else ([], [])
+        coverage_cte = (
+            ", coverage_groups AS (SELECT COALESCE(r.diagnostic_check->>'state','legacy') AS state, COUNT(*) AS n "
+            f"{shared_from} WHERE {' AND '.join(coverage_where)} GROUP BY 1)" if check_diagnostics else '')
         page_cte_prefix = f"{running_candidates_cte}, " if running_candidates else ""
         combined_sql = (
             f"WITH {page_cte_prefix}facet_current_runs AS MATERIALIZED ("
@@ -661,16 +744,17 @@ def list_tasks(
             f"FROM facet_groups candidate CROSS JOIN LATERAL "
             f"(VALUES {','.join(facet_rows)}) expanded(facet,value,count) "
             f"WHERE expanded.count > 0 AND NULLIF(expanded.value,'') IS NOT NULL "
-            f"GROUP BY 1,2) "
+            f"GROUP BY 1,2){coverage_cte} "
             f"SELECT 'total' AS __row_kind, NULL::timestamptz AS __ord_time, NULL::bigint AS __ord_id, "
             f"NULL::text AS __facet, NULL::text AS __value, n::bigint AS __count, NULL::jsonb AS __payload FROM totals "
             f"UNION ALL "
             f"SELECT 'page', __sort_at, id, NULL, NULL, NULL, to_jsonb(page_rows) FROM page_rows "
             f"UNION ALL "
             f"SELECT 'facet', NULL, NULL, facet, value, count, NULL FROM facet_expanded "
+            + ("UNION ALL SELECT 'coverage', NULL, NULL, NULL, state, n, NULL FROM coverage_groups " if check_diagnostics else '') +
             f"ORDER BY __row_kind, __ord_time DESC NULLS LAST, __ord_id DESC NULLS LAST, __facet, __value"
         )
-        page_params = (*params, page_size, (page - 1) * page_size, *facet_query_params, *shared_params)
+        page_params = (*params, page_size, (page - 1) * page_size, *facet_query_params, *shared_params, *coverage_params)
     else:
         # 单条查询一次完成当前胜出 Run 选择、条件过滤、总数统计与分页切片，
         # 避免对全量历史重复执行两次 DISTINCT ON (task_id) 归并；空页仍返回精确总数。
@@ -680,8 +764,10 @@ def list_tasks(
             current_run_fields=candidate_fields,
             running_candidates=running_candidates,
             current_run_include_run_count=bool(run_count),
+            diagnostic_candidates=bool(diagnostic_candidates_cte),
         )
-        page_cte_prefix = f"{running_candidates_cte}, " if running_candidates else ""
+        page_cte_prefix = ', '.join(filter(None, (running_candidates_cte, diagnostic_candidates_cte)))
+        page_cte_prefix += ', ' if page_cte_prefix else ''
         combined_sql = (
             f"WITH {page_cte_prefix}matched AS MATERIALIZED ("
             f"SELECT t.id,r.id AS current_run_id,"
@@ -702,7 +788,8 @@ def list_tasks(
             f"FROM totals LEFT JOIN page_rows ON TRUE "
             f"ORDER BY page_rows.__sort_at DESC, page_rows.id DESC"
         )
-        page_params = (*params, page_size, (page - 1) * page_size)
+        page_params = (*diagnostic_candidate_params, *params, page_size, (page - 1) * page_size)
+    coverage = None
     with _task_read_connection() as conn, conn.cursor() as cur:
         source_sql = registration_run_source_sql(cur)
         if public_status and _common._SETTLEMENT_CONNECTION.get() is None:
@@ -713,6 +800,7 @@ def list_tasks(
             cur.execute(include_diagnostic_sources(combined_sql, source_sql), page_params)
             total = 0
             raw_page_rows = []
+            coverage_rows = []
             for row in cur.fetchall():
                 kind = row["__row_kind"]
                 if kind == "total":
@@ -725,7 +813,11 @@ def list_tasks(
                 elif kind == "facet":
                     name = str(row["__facet"])
                     facets[name].append({"value": str(row["__value"] or ""), "count": int(row["__count"] or 0),
-                                         **({"label": stage_label(row["__value"])} if name == "stage" else {})})
+                                         **_diagnostic_facet_label(name, row['__value'])})
+                elif kind == 'coverage':
+                    coverage_rows.append({'state': row['__value'], 'n': row['__count']})
+            if check_diagnostics:
+                coverage = _diagnostic_coverage_result(coverage_rows)
         elif combined_filtered_query:
             cur.execute(include_diagnostic_sources(combined_sql, source_sql), page_params)
             fetched_rows = cur.fetchall()
@@ -809,11 +901,14 @@ def list_tasks(
             for row in cur.fetchall():
                 name = str(row["facet"])
                 facets[name].append({"value": str(row["value"] or ""), "count": int(row["count"] or 0),
-                                     **({"label": stage_label(row["value"])} if name == "stage" else {})})
+                                     **_diagnostic_facet_label(name, row['value'])})
         _attach_plan_failure_summaries(items, conn=conn)
         _common._attach_admission_wait(items, conn=conn)
         bulk_execution.attach_context(conn, items)
+        if check_diagnostics and not unified_filtered_facets:
+            coverage = _diagnostic_coverage_cur(cur, filters=filters, source_sql=source_sql, fields=filter_run_fields)
     return {"ok": True, "items": items, "total": total, "page": page, "page_size": page_size,
+            **({'diagnostic_coverage': coverage} if coverage is not None else {}),
             **({"facets": facets} if include_facets else {})}
 
 
@@ -1656,10 +1751,12 @@ def sync_registration_job(job_id: int) -> None:
 
 
 def refresh_registration_diagnostic(job_id: int, *, diagnostic, expected_revision: int = 0,
-                                    expected_source_token: str | None = None, conn=None) -> dict:
+                                    expected_source_token: str | None = None,
+                                    expected_registration_run: Mapping | None = None, conn=None) -> dict:
     return _projection.refresh_registration_diagnostic(job_id, diagnostic=diagnostic,
                                                        expected_revision=expected_revision,
-                                                       expected_source_token=expected_source_token, conn=conn)
+                                                       expected_source_token=expected_source_token,
+                                                       expected_registration_run=expected_registration_run, conn=conn)
 
 
 def sync_account_task(task_id: int, *, diagnostic: Mapping | None = None) -> None:
@@ -1721,8 +1818,13 @@ def apply_task_dependency_result(
     child_status: str,
     child_result: dict | None = None,
     expected_parent_run_id: int | None = None,
+    dependency_id: int | None = None,
 ) -> dict | None:
-    return _runtime.apply_task_dependency_result(parent_source_system=parent_source_system, parent_source_id=parent_source_id, child_status=child_status, child_result=child_result, expected_parent_run_id=expected_parent_run_id)
+    return _runtime.apply_task_dependency_result(
+        parent_source_system=parent_source_system, parent_source_id=parent_source_id,
+        child_status=child_status, child_result=child_result, expected_parent_run_id=expected_parent_run_id,
+        dependency_id=dependency_id,
+    )
 
 
 def _reconcile_parent_task_cur(cur, parent_task_id: int, *, child_task_id: int | None = None) -> dict | None:
