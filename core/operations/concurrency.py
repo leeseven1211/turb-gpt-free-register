@@ -50,6 +50,7 @@ _DEFINITIONS = (
     ("deactivation_mail", "查封号邮件", "ACCOUNT_DEACTIVATION_MAIL_WORKERS", 3),
     ("password_setup", "补密码", "ACCOUNT_PASSWORD_SETUP_WORKERS", 3),
     ("password_change", "改密码", "ACCOUNT_PASSWORD_CHANGE_WORKERS", 3),
+    ("password_reset_required", "登录重置密码", "ACCOUNT_PASSWORD_CHANGE_WORKERS", 3),
     ("twofa_setup", "补 2FA", "ACCOUNT_TWOFA_SETUP_WORKERS", 3),
     ("twofa_change", "改 2FA", "ACCOUNT_TWOFA_CHANGE_WORKERS", 3),
     ("account_setup_retry", "多步骤账号配置", "ACCOUNT_SETUP_WORKERS", 3),

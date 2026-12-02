@@ -21,6 +21,7 @@ export const ACCOUNT_TOOLBAR_BUTTONS:readonly Readonly<AccountToolbarButton>[]=O
   Object.freeze({id:'btnAddTwofaSelectedAccountsV2',label:'补2FA',section:'处理',action:'addTwofaSelectedAccounts',className:'jobs-tb-btn',title:'只给选中账号补充 Authenticator 2FA',selection:true}),
   Object.freeze({id:'btnEmailChangeSelectedV2',label:'换绑邮箱',section:'处理',action:'openBulkEmailChangeForSelectedAccounts',className:'jobs-tb-btn',title:'为选中账号批量领取新邮箱并执行协议换绑',selection:true}),
   Object.freeze({id:'btnChangePasswordSelectedAccountsV2',label:'修改密码',section:'处理',action:'changePasswordSelectedAccounts',className:'jobs-tb-btn',title:'强制通过忘记密码流程修改选中账号密码',selection:true,feature:'password_setup'}),
+  Object.freeze({id:'btnResetPasswordSelectedAccountsV2',label:'重置密码',section:'处理',action:'resetPasswordSelectedAccounts',className:'jobs-tb-btn',title:'登录后按 OpenAI 强制改密流程重置选中账号密码',selection:true,feature:'password_setup'}),
   Object.freeze({id:'btnChangeTwofaSelectedAccountsV2',label:'改2FA',section:'处理',action:'changeTwofaSelectedAccounts',className:'jobs-tb-btn',title:'先关闭选中账号旧 Authenticator，再启用并确认新的 2FA',selection:true,feature:'twofa_change'}),
   Object.freeze({id:'btnExtractSelectedLinksV2',label:'提链',section:'处理',action:'extractSelectedLinks',className:'jobs-tb-btn',title:'仅给已确认 Plus 免费试用资格的 free 账号批量提链，折扣优惠会跳过',selection:true,feature:'extract_link'}),
 

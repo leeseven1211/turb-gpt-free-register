@@ -82,7 +82,7 @@ COMPONENTS = (
 HANDLER_COMPONENTS = tuple(spec.name for spec in COMPONENTS if spec.kind == "handlers")
 
 REQUIRED_DISPATCH_TYPES = frozenset({
-    "account_setup_retry", "password_setup", "password_change", "twofa_setup", "twofa_change",
+    "account_setup_retry", "password_setup", "password_change", "password_reset_required", "twofa_setup", "twofa_change",
     "account_completion", "registration_resume", "account_inspection", "live_check", "token_refresh",
     "plan_check", "deactivation_mail", "extract_link", "email_change", "codex_retry",
     "codex_token_refresh", "sentinel_maintenance_check", "sub2api_scan", "sub2api_manual_upload",

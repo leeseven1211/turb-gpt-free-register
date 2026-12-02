@@ -108,7 +108,11 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
     if replay_mode != "auto":
         settings = {**settings, "replay_mode": replay_mode}
     # 持久化脱敏会移除含 password 的键；改密任务仍须保留其明确操作意图。
-    force_password_reset = context.task_type == "password_change" or bool(data.get("force_password_reset"))
+    force_password_reset = context.task_type in {"password_change", "password_reset_required"} or bool(data.get("force_password_reset"))
+    force_password_reset_login = (
+        context.task_type == "password_reset_required"
+        or bool(data.get("force_password_reset_login"))
+    )
     force_twofa_change = bool(data.get("force_twofa_change"))
     country = data.get("proxy_country_override")
     if country is not None:
@@ -163,6 +167,7 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
                 password_driver_override=str(settings.get("password_driver") or "roxy"),
                 plan_driver_override=str(settings.get("plan_check_driver") or "protocol"),
                 force_password_reset=force_password_reset,
+                force_password_reset_login=force_password_reset_login,
                 force_twofa_change=force_twofa_change,
                 execution_fence=context.execution_fence,
                 **({"execution_settings": dict(settings)}

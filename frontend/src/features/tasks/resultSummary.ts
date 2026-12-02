@@ -38,7 +38,7 @@ const waitingLabels: Record<string, string> = {
 /** 已登记任务的完成用语；它只描述操作完成，不推断远端状态。 */
 export const taskCompletionLabels: Record<string, string> = {
   registration: '注册完成', registration_resume: '续注册完成', twofa_retry: '验证配置完成',
-  account_setup_retry: '账号配置完成', password_setup: '密码已补齐', password_change: '密码已修改',
+  account_setup_retry: '账号配置完成', password_setup: '密码已补齐', password_change: '密码已修改', password_reset_required: '登录后密码已重置',
   twofa_setup: '双重验证已设', twofa_change: '双重验证已改', account_completion: '账号已补全',
   email_change: '换绑已完成', codex_retry: '授权已完成', codex_token_refresh: '令牌刷新完成',
   sub2api_sync: '凭证同步完成', sub2api_manual_upload: '凭证上传完成', sub2api_scan: '异常扫描完成',

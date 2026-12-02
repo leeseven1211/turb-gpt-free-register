@@ -36,7 +36,7 @@ export const labels: Record<string, Record<string, string>> = {
   task_type: {
     registration:'注册', registration_resume:'继续邮箱验证', twofa_retry:'2FA 配置补跑',
     account_setup_retry:'账号配置补跑', password_setup:'补密码', twofa_setup:'补 2FA', account_completion:'补全账号',
-    email_change:'换绑邮箱', password_change:'修改密码', twofa_change:'修改 2FA',
+    email_change:'换绑邮箱', password_change:'修改密码', password_reset_required:'重置密码（登录后）', twofa_change:'修改 2FA',
     codex_retry:'Codex 补跑', codex_token_refresh:'Codex Token 刷新', sub2api_sync:'sub2api 凭据同步',
     live_check:'查活', token_refresh:'AT 刷新', plan_check:'查套餐', deactivation_mail:'查封号邮件', extract_link:'提炼',
     bulk_mutation:'批量数据操作', task_terminate_bulk:'批量终止任务',
@@ -129,7 +129,7 @@ export function canRetry(task: OperationTask): boolean {
   return !isActive(task) && !deactivated && !!task.next_actions?.length;
 }
 const runtimeAccountControlTypes = new Set([
-  'account_setup_retry', 'password_setup', 'password_change', 'twofa_setup', 'twofa_change',
+  'account_setup_retry', 'password_setup', 'password_change', 'password_reset_required', 'twofa_setup', 'twofa_change',
 ]);
 function supportsTaskControl(task: OperationTask): boolean {
   return task.source_system === 'native_operations'
@@ -333,7 +333,7 @@ function resultValue(task: OperationTask, compact = false): unknown {
     }
     return result.message || result.status || '邮箱换绑未完成';
   }
-  if (['account_setup_retry','password_setup','password_change','twofa_setup','twofa_change','account_completion'].includes(task.task_type)) return result.ok ? (result.message || '账号配置操作已完成') : (result.message || '账号配置操作失败');
+  if (['account_setup_retry','password_setup','password_change','password_reset_required','twofa_setup','twofa_change','account_completion'].includes(task.task_type)) return result.ok ? (result.message || '账号配置操作已完成') : (result.message || '账号配置操作失败');
   if (task.task_type === 'codex_retry') {
     if (result.ok) {
       const syncStatus = record(result.sub2api_sync).status;

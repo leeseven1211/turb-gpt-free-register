@@ -1440,6 +1440,7 @@ def run_twofa_worker(
     password_driver_override: str | None = None,
     plan_driver_override: str | None = None,
     force_password_reset: bool = False,
+    force_password_reset_login: bool = False,
     force_twofa_change: bool = False,
     execution_fence: dict | None = None,
     proxy_country_override: str | None = None,
@@ -1807,10 +1808,11 @@ def run_twofa_worker(
                         checkpoint=check_password_reset,
                         report=lambda **event: _report_account_setup_event(task_id, **event),
                         proxy_supplier=acquire_password_route,
-                        refresh_before_reset=bool((execution_settings or {}).get(
+                        refresh_before_reset=(False if force_password_reset_login else bool((execution_settings or {}).get(
                             "password_change_refresh_before_reset",
                             getattr(account_cfg, "ACCOUNT_PASSWORD_CHANGE_REFRESH_BEFORE_RESET", True),
-                        )),
+                        ))),
+                        prime_login=force_password_reset_login,
                         **({"refresh_config_snapshot": {
                             "refresh_driver": execution_settings.get("at_refresh_driver"),
                             "refresh_protocol_version": execution_settings.get("protocol_version"),

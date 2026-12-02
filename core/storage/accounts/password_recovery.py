@@ -229,7 +229,7 @@ def _fence(cur, owner: _Owner) -> tuple[dict, list[dict]]:
             isinstance(setup_steps, (list, tuple)) and "password" in setup_steps
         )
         if (int(run.get("account_id") or 0) != owner.account_id
-                or not (task_type in {"password_change", "password_setup"}
+                or not (task_type in {"password_change", "password_reset_required", "password_setup"}
                         or task_type == "account_setup_retry" and setup_has_password)):
             raise PasswordRecoveryError("manual_operation_mismatch")
     account = records.get_row(records.ACCOUNTS, owner.account_id, conn=cur.connection, for_update=True)
@@ -273,7 +273,7 @@ def _manual_password_change_task_id_for_run(cur, operation_run_id: int) -> int |
         (int(operation_run_id),),
     )
     row = cur.fetchone() or {}
-    return row.get("task_id") if row.get("task_type") == "password_change" else None
+    return row.get("task_id") if row.get("task_type") in {"password_change", "password_reset_required"} else None
 
 
 def _completion_task_ids(payload: dict) -> list[int]:

@@ -427,7 +427,7 @@ def account_setup_receipt(
         password_result = _password_reset_outcome(result)
         if (
             password_result is not None
-            and task_type == "password_change"
+            and task_type in {"password_change", "password_reset_required"}
             and steps == {"password"}
             and password_result.get("completed_recheck") is True
             and password_result.get("completion_pending") is False

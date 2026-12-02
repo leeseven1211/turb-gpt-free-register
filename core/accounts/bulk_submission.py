@@ -18,6 +18,7 @@ _SETUP = {
     "password": ("password_setup", {"password"}),
     "twofa": ("twofa_setup", {"twofa"}),
     "password_change": ("password_change", {"password"}),
+    "password_reset": ("password_reset_required", {"password"}),
     "twofa_change": ("twofa_change", {"twofa"}),
 }
 _TASKS = {**{key: value[0] for key, value in _SETUP.items()},
@@ -121,12 +122,14 @@ def _prepare(account, *, operation, trigger, parameters, settings, raw_snapshot)
                 return None, {"reason": blocked[0].get("reason") or "账号密码补全当前不可用", "blocked": blocked, "plan": plan}
         unavailable = account_setup_unavailable(
             steps, settings, force_twofa_change=operation == "twofa_change",
-            force_password_reset=operation == "password_change",
+            force_password_reset=operation in {"password_change", "password_reset"},
         )
         if unavailable:
             return None, {"reason": unavailable.get("error") or "账号配置不可用", **unavailable}
         return {"steps": sorted(steps), "task_trigger": trigger,
-                "force_password_reset": operation == "password_change", "force_twofa_change": operation == "twofa_change"}, {}
+                "force_password_reset": operation in {"password_change", "password_reset"},
+                "force_password_reset_login": operation == "password_reset",
+                "force_twofa_change": operation == "twofa_change"}, {}
     if operation == "complete":
         from core.accounts.completion import completion_plan
         from core.accounts.operation_settings import completion_deployment_unavailable
@@ -175,7 +178,7 @@ def submit_accounts(account_ids, *, operation, trigger="manual_bulk", parameters
         raise ValueError("不支持的账号批量操作")
     if not isinstance(account_ids, (list, tuple)) or not account_ids:
         raise ValueError("account_ids 必须是非空数组")
-    if operation != "token" and len(account_ids) > (20 if operation in {"password_change", "twofa_change"} else 500):
+    if operation != "token" and len(account_ids) > (20 if operation in {"password_change", "password_reset", "twofa_change"} else 500):
         raise ValueError("账号批量操作超过上限")
     ids, skipped = _ids(account_ids, strict=operation == "c2a")
     parameters = dict(parameters or {})

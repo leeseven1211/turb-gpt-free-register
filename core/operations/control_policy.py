@@ -6,7 +6,7 @@ from typing import Any
 
 
 _RUNTIME_SETUP_TASK_TYPES = frozenset({
-    "account_setup_retry", "password_setup", "password_change", "twofa_setup", "twofa_change",
+    "account_setup_retry", "password_setup", "password_change", "password_reset_required", "twofa_setup", "twofa_change",
 })
 TERMINATION_UNAVAILABLE_MESSAGE = "该任务不支持终止或已不在执行中"
 

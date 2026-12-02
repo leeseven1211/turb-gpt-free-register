@@ -466,7 +466,7 @@ def _retry_evidence(attempts: list[dict[str, Any]]) -> dict[str, Any]:
 def _child_dispatch_step(task_type: str | None) -> str | None:
     if task_type in {"token_refresh", "refresh_token", "live_check"}:
         return "refresh_dispatch"
-    if task_type in {"account_setup", "account_setup_retry", "password_setup", "password_change", "twofa_setup", "twofa_change", "twofa_retry"}:
+    if task_type in {"account_setup", "account_setup_retry", "password_setup", "password_change", "password_reset_required", "twofa_setup", "twofa_change", "twofa_retry"}:
         return "account_setup_dispatch"
     if task_type == "codex_retry":
         return "codex_dispatch"
@@ -796,7 +796,7 @@ def _failure(task_type: str, run: dict[str, Any], attempts: list[dict[str, Any]]
                 if not isinstance(child, dict) or str(child.get("status") or child.get("state") or "").lower() not in {"failed", "error", "attention_required", "request_unknown"}:
                     continue
                 child_failure = {
-                    "main_step_id": child.get("step_id") or child.get("main_step_id") or ("account_setup_dispatch" if child.get("task_type") in {"account_setup", "account_setup_retry", "password_setup", "password_change", "twofa_setup", "twofa_change", "twofa_retry"} else "refresh_dispatch" if child.get("task_type") in {"token_refresh", "refresh_token"} else "codex_dispatch" if child.get("task_type") == "codex_retry" else "result"),
+                    "main_step_id": child.get("step_id") or child.get("main_step_id") or ("account_setup_dispatch" if child.get("task_type") in {"account_setup", "account_setup_retry", "password_setup", "password_change", "password_reset_required", "twofa_setup", "twofa_change", "twofa_retry"} else "refresh_dispatch" if child.get("task_type") in {"token_refresh", "refresh_token"} else "codex_dispatch" if child.get("task_type") == "codex_retry" else "result"),
                     "raw_stage": child.get("failure_stage") or child.get("stage") or child.get("raw_stage") or child.get("task_type") or "child_task",
                     "error_code": child.get("error_code"), "child_task_type": child.get("task_type"), "child_task_id": child.get("task_id"), "child_run_id": child.get("run_id"),
                     "event_id": child.get("event_id") or child.get("failure_event_id"),
