@@ -7,7 +7,7 @@ export default defineConfig({
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   build: {
     outDir: '../webui/static/task-center',
-    emptyOutDir: false,
+    emptyOutDir: true,
     lib: {
       entry: {
         'task-center': fileURLToPath(new URL('./src/main.ts', import.meta.url)),

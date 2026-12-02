@@ -56,6 +56,53 @@ jobs:
       - name: Validate task query contracts
         run: python tools/test_isolated.py --profile all -- tests/operations/test_task_center_queries.py tests/architecture/test_task_center_boundaries.py -q
 
+  postgres-extended:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: storage-operations
+            paths: "tests/storage tests/operations tests/runtime tests/webui"
+          - name: accounts-bulk
+            paths: "tests/accounts tests/bulk tests/config tests/sales"
+          - name: registration-codex
+            paths: "tests/registration tests/codex tests/auth tests/browser tests/network tests/rust"
+          - name: email-integrations
+            paths: "tests/email tests/extract_link tests/teams tests/integrations tests/proxy tests/tools"
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: turb_opt
+          POSTGRES_PASSWORD: turb_opt
+          POSTGRES_DB: turb_opt_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U turb_opt -d turb_opt_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://turb_opt:turb_opt@127.0.0.1:5432/turb_opt_ci
+      TURB_DB_SCHEMA: test_ci
+      TURB_ALLOW_PRODUCTION_DB: "0"
+      PYTHON_DOTENV_DISABLED: "1"
+      COMPAT_EXPORT_MODE: off
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install the reviewed locks
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run extended PostgreSQL tests (${{ matrix.name }})
+        run: python tools/test_isolated.py --profile extended -- ${{ matrix.paths }} -q
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 10

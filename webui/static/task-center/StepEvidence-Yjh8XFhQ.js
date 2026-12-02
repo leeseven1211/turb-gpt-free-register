@@ -1,9 +1,9 @@
-import { C as e, F as t, L as n, S as r, _ as i, d as a, ft as o, h as s, m as c, st as l, t as u, v as d, x as f, z as p } from "./_plugin-vue_export-helper-Btipf5Px.js";
-import { t as m } from "./errorLabels-Co3XCR-i.js";
+import { C as e, F as t, L as n, S as r, _ as i, d as a, ft as o, h as s, m as c, st as l, t as u, v as d, x as f, z as p } from "./_plugin-vue_export-helper-BSZsFlS8.js";
+import { t as m } from "./errorLabels-Dg8tCJdV.js";
 import { n as h } from "./time-DOD6oyhP.js";
-import { t as ee } from "./taskIds-BlchWwUp.js";
+import { t as g } from "./taskIds-BlchWwUp.js";
 // src/features/tasks/presentation.ts
-var g = {
+var _ = {
 	status: {
 		queued: "排队中",
 		pending: "排队中",
@@ -137,7 +137,8 @@ var g = {
 		sub2api_scan: "Sub2API 异常扫描",
 		c2a_session_reimport: "C2A 重新导入",
 		c2a_scan: "C2A 异常巡检",
-		sentinel_maintenance_check: "Sentinel 维护检查"
+		sentinel_maintenance_check: "Sentinel 维护检查",
+		sales_sync: "店铺销售联动"
 	},
 	trigger: {
 		manual: "手动",
@@ -214,9 +215,31 @@ var g = {
 		bulk_mutation: "执行批量变更",
 		bulk_terminate: "执行批量终止",
 		sentinel_check: "检查 Sentinel 资源",
+		sales_sync: "同步店铺库存与订单",
+		sales_listing: "核对与上架账号",
+		sales_archive: "归档来源账号",
+		member_leave: "退出工作区",
 		nested_live_check: "内联查活与刷新",
 		remote_request: "远端请求",
 		reconcile: "结果核验",
+		device_replay: "设备证据重放",
+		refresh_at: "改密前刷新会话",
+		pre_login: "改密前登录准备",
+		set_password: "设置账号密码",
+		password_checkpoint: "保存密码检查点",
+		password_reset: "重置账号密码",
+		password_reset_otp: "验证密码重置邮件",
+		send_otp: "发送重置验证码",
+		wait_otp: "等待重置验证码",
+		validate_otp: "校验重置验证码",
+		reset: "提交新密码",
+		password_completion: "保存与核验凭据",
+		password_authentication: "验证新密码会话",
+		credential_writeback: "保存新会话凭据",
+		credential_readback: "读回账号凭据",
+		private_session_readback: "读回私有协议会话",
+		business_verification: "核验新 AT 业务身份",
+		credential_completion: "完成改密收尾",
 		twofa: "设置 2FA",
 		plan: "套餐信息",
 		plan_check: "查询套餐",
@@ -240,7 +263,7 @@ var g = {
 		"4+": "4 次及以上"
 	}
 };
-Object.defineProperties(g.task_type, {
+Object.defineProperties(_.task_type, {
 	bulk_terminate: {
 		value: "批量任务终止",
 		configurable: !0
@@ -250,11 +273,23 @@ Object.defineProperties(g.task_type, {
 		configurable: !0
 	}
 });
-function _(e, t) {
+var v = {
+	team_probe: "Team 工作区探测",
+	team_reverify: "Team 管理权限复核",
+	team_sync: "Team 同步",
+	team_join_request: "Team 加入请求",
+	team_join: "加入 Team",
+	team_invite: "Team 发送邀请",
+	team_accept: "Team 接受邀请",
+	team_outbox_drain: "Team 待发任务派发",
+	team_member_roles: "Team 成员角色调整",
+	team_member_leave: "Team 成员退出"
+};
+function y(e, t) {
 	let n = String(t || "");
-	return g[e]?.[n] || n || "—";
+	return e === "task_type" ? Object.hasOwn(v, n) ? v[n] : Object.hasOwn(_.task_type, n) ? _.task_type[n] : n || "—" : _[e]?.[n] || n || "—";
 }
-function v(e) {
+function b(e) {
 	if (e == null || !Number.isFinite(Number(e))) return "—";
 	let t = Math.max(0, Number(e));
 	if (t < 1e3) return `${Math.round(t)} 毫秒`;
@@ -262,11 +297,11 @@ function v(e) {
 	let n = Math.floor(t / 1e3);
 	return n < 3600 ? `${Math.floor(n / 60)} 分 ${n % 60} 秒` : `${Math.floor(n / 3600)} 小时 ${Math.floor(n % 3600 / 60)} 分`;
 }
-function y(e, t = "") {
+function x(e, t = "") {
 	let n = String(e?.summary || t || "错误原因未记录"), r = String(e?.cause_summary || "").trim();
 	return r && !n.includes(r) ? `${n} · ${r}` : n;
 }
-function b(e) {
+function S(e) {
 	return [
 		"queued",
 		"running",
@@ -276,20 +311,30 @@ function b(e) {
 		"waiting"
 	].includes(String(e.status));
 }
-function x(e) {
-	let t = T(e.result_summary), n = e.status === "deactivated" || ["deactivated", "account_deactivated"].includes(String(e.target_status)) || ["status", "requested_status"].some((e) => t[e] === "deactivated");
-	return !b(e) && !n && !!e.next_actions?.length;
+function C(e) {
+	let t = k(e.result_summary), n = e.status === "deactivated" || ["deactivated", "account_deactivated"].includes(String(e.target_status)) || ["status", "requested_status"].some((e) => t[e] === "deactivated");
+	return !S(e) && !n && !!e.next_actions?.length;
 }
-function S(e) {
-	return e.source_system === "native_operations" && b(e) && e.status !== "queued";
-}
-function te(e) {
-	return e.source_system === "native_operations" && (e.status === "queued" || S(e));
-}
-function C(e, t) {
-	return t === "retry" ? x(e) : t === "cancel" ? e.status === "queued" : t === "delete" ? !b(e) : S(e);
-}
+var ee = /* @__PURE__ */ new Set([
+	"account_setup_retry",
+	"password_setup",
+	"password_change",
+	"twofa_setup",
+	"twofa_change"
+]);
 function w(e) {
+	return e.source_system === "native_operations" || e.source_system === "webui_runtime" && ee.has(String(e.task_type));
+}
+function T(e) {
+	return w(e) && S(e) && e.status !== "queued";
+}
+function E(e) {
+	return w(e) && S(e);
+}
+function D(e, t) {
+	return t === "retry" ? C(e) : t === "cancel" ? e.status === "queued" : t === "delete" ? !S(e) : T(e);
+}
+function O(e) {
 	let t = String(e);
 	return [
 		"success",
@@ -312,11 +357,11 @@ function w(e) {
 		"settling"
 	].includes(t) ? "warning" : "neutral";
 }
-function T(e) {
+function k(e) {
 	return e && typeof e == "object" && !Array.isArray(e) ? e : {};
 }
-var E = (e) => Array.isArray(e) ? e.map(T) : [];
-function D(e) {
+var A = (e) => Array.isArray(e) ? e.map(k) : [];
+function j(e) {
 	let t = e.admission_wait_reasons?.length ? e.admission_wait_reasons : e.admission_wait_reason ? [{ code: e.admission_wait_reason }] : [], n = {
 		executor_capacity: "等待执行承载空位",
 		resource_capacity: "等待业务资源空位",
@@ -335,11 +380,11 @@ function D(e) {
 		permit_owner_lost: "执行许可归属已变化"
 	};
 	return t.map((e) => {
-		let t = n[String(e.code)], r = T(e).occupied, i = T(e).limit;
+		let t = n[String(e.code)], r = k(e).occupied, i = k(e).limit;
 		return t ? t + (r != null && i != null ? `（${r}/${i}）` : "") : `调度等待原因未登记（${e.code || "缺少原因代码"}）`;
 	}).join("；");
 }
-function O(e) {
+function te(e) {
 	let t = String(e.plus_promo_kind || "").toLowerCase();
 	if ([
 		"free_trial",
@@ -356,20 +401,20 @@ function O(e) {
 	].join(" ").toLowerCase();
 	return n === 100 ? "free_trial" : n > 0 && n < 100 || /pct-off|discount|% off/.test(i) ? "discount" : i.includes("free trial") || r.includes("-free") || r.includes("trial") ? "free_trial" : i.trim() ? "other_promo" : e.plus_discount_eligible === !0 ? "discount" : e.plus_promo_eligible === !0 || e.plus_trial_eligible === !0 ? "unknown" : "none";
 }
-function k(e) {
+function M(e) {
 	return {
 		go: "Go",
 		plus: "Plus",
 		team: "Team（Business）"
 	}[String(e)] || "Plus";
 }
-function A(e) {
+function N(e) {
 	if (Array.isArray(e.account_promotions)) return [
 		"go",
 		"plus",
 		"team"
 	].flatMap((t) => {
-		let n = E(e.account_promotions).filter((e) => String(e.plan).toLowerCase() === t);
+		let n = A(e.account_promotions).filter((e) => String(e.plan).toLowerCase() === t);
 		return n.length ? n.map((e) => ({
 			...e,
 			plan: t
@@ -384,13 +429,13 @@ function A(e) {
 		kind: "pending"
 	}, {
 		plan: "plus",
-		kind: t && t !== "free" ? "not_applicable" : O(e),
+		kind: t && t !== "free" ? "not_applicable" : te(e),
 		discount_percentage: e.plus_promo_discount_percentage ?? e.plus_trial_discount_percentage,
 		duration_num_periods: e.plus_promo_duration_num_periods ?? e.plus_trial_duration_num_periods,
 		duration_period: e.plus_promo_duration_period || e.plus_trial_duration_period
 	}];
 }
-function j(e) {
+function P(e) {
 	let t = {
 		month: "个月",
 		year: "年",
@@ -431,17 +476,17 @@ function ne(e) {
 	}[String(e.duration_period)] || 0);
 	return [...e].sort((e, r) => (t[String(e.kind)] ?? 3) - (t[String(r.kind)] ?? 3) || (e.kind === "discount" ? Number(r.discount_percentage || 0) - Number(e.discount_percentage || 0) : 0) || (["free_trial", "discount"].includes(String(e.kind)) ? n(r) - n(e) : 0) || Number(r.plan === "plus") - Number(e.plan === "plus") || Number(!!e.stale) - Number(!!r.stale))[0] || { kind: "pending" };
 }
-function M(e, t) {
+function F(e, t) {
 	return t ? ((e) => `${[
 		"free_trial",
 		"discount",
 		"other_promo"
-	].includes(String(e.kind)) ? `${k(e.plan)} ` : ""}${j(e)}${e.stale ? " · 历史" : ""}`)(ne(e)) : e.map((e) => `${k(e.plan)}: ${j(e)}${e.stale ? "（历史）" : ""}`).join("；");
+	].includes(String(e.kind)) ? `${M(e.plan)} ` : ""}${P(e)}${e.stale ? " · 历史" : ""}`)(ne(e)) : e.map((e) => `${M(e.plan)}: ${P(e)}${e.stale ? "（历史）" : ""}`).join("；");
 }
-function N(e) {
+function I(e) {
 	if (Array.isArray(e.plan_check_countries) && !e.plan_check_countries.length) return [];
 	let t = /* @__PURE__ */ new Map();
-	for (let n of E(e.account_promotions)) {
+	for (let n of A(e.account_promotions)) {
 		let e = String(n.country || "").trim().toUpperCase();
 		e && (t.has(e) || t.set(e, []), t.get(e).push({
 			...n,
@@ -450,17 +495,17 @@ function N(e) {
 	}
 	return [...t].map(([e, t]) => ({
 		country: e,
-		items: A({ account_promotions: t })
+		items: N({ account_promotions: t })
 	}));
 }
-function P(e, t, n = !1) {
-	let r = e.current_plan_type ? `${n ? "" : "套餐 "}${e.current_plan_type} · ` : "", i = Array.isArray(e.plan_check_countries) && !e.plan_check_countries.length, a = i ? [] : E(e.plan_check_country_results).filter((e) => e.country);
+function L(e, t, n = !1) {
+	let r = e.current_plan_type ? `${n ? "" : "套餐 "}${e.current_plan_type} · ` : "", i = Array.isArray(e.plan_check_countries) && !e.plan_check_countries.length, a = i ? [] : A(e.plan_check_country_results).filter((e) => e.country);
 	if (a.length) {
 		let e = a.filter((e) => e.status === "success").length, i = a.filter((e) => ["failed", "cancelled"].includes(String(e.status))).length, o = a.some((e) => ["queued", "running"].includes(String(e.status))) || ["queued", "running"].includes(t), s = i === a.length ? "全部失败" : ["failed", "cancelled"].includes(t) && o ? t === "cancelled" ? "已取消" : "查询中断" : i && e ? "部分失败" : o ? "查询中" : "", c = a.map((e) => {
-			let n = T(e.result), r = !!Object.keys(n).length && !!e.last_success_at, i = ["queued", "running"].includes(String(e.status)), a = ["failed", "cancelled"].includes(t), o = e.status === "success" ? A(n).map((e) => ({
+			let n = k(e.result), r = !!Object.keys(n).length && !!e.last_success_at, i = ["queued", "running"].includes(String(e.status)), a = ["failed", "cancelled"].includes(t), o = e.status === "success" ? N(n).map((e) => ({
 				...e,
 				stale: ["queued", "running"].includes(t)
-			})) : i && !a ? [{ kind: "pending" }] : r ? A(n).map((e) => ({
+			})) : i && !a ? [{ kind: "pending" }] : r ? N(n).map((e) => ({
 				...e,
 				stale: !0
 			})) : [{ kind: e.status === "cancelled" || t === "cancelled" ? "cancelled" : "failed" }];
@@ -469,11 +514,11 @@ function P(e, t, n = !1) {
 				items: o
 			};
 		});
-		return r + [s, n ? M(c.flatMap((e) => e.items), !0) : c.map((e) => `${e.country} ${M(e.items, !0)}`).join(" · ")].filter(Boolean).join(" · ");
+		return r + [s, n ? F(c.flatMap((e) => e.items), !0) : c.map((e) => `${e.country} ${F(e.items, !0)}`).join(" · ")].filter(Boolean).join(" · ");
 	}
 	let o = Number(e.country_total_count || (Array.isArray(e.plan_check_countries) ? e.plan_check_countries.length : 0));
 	if (!i && o > 0) {
-		let i = Array.isArray(e.failed_countries) ? e.failed_countries.map((e) => String(typeof e == "object" ? T(e).country || "" : e || "").trim().toUpperCase()).filter(Boolean) : [], a = Number(e.country_success_count || 0), s = i.length >= o && !a ? "全部失败" : i.length && a ? "部分失败" : ["queued", "running"].includes(t) ? "查询中" : "", c = N(e), l = c.length ? n ? M(c.flatMap((e) => e.items), !0) : c.map((e) => `${e.country} ${M(e.items, !0)}`).join(" · ") : Array.isArray(e.account_promotions) ? M(A(e), n) : "", u = [
+		let i = Array.isArray(e.failed_countries) ? e.failed_countries.map((e) => String(typeof e == "object" ? k(e).country || "" : e || "").trim().toUpperCase()).filter(Boolean) : [], a = Number(e.country_success_count || 0), s = i.length >= o && !a ? "全部失败" : i.length && a ? "部分失败" : ["queued", "running"].includes(t) ? "查询中" : "", c = I(e), l = c.length ? n ? F(c.flatMap((e) => e.items), !0) : c.map((e) => `${e.country} ${F(e.items, !0)}`).join(" · ") : Array.isArray(e.account_promotions) ? F(N(e), n) : "", u = [
 			s,
 			!n && i.length ? `失败国家：${i.join("、")}` : "",
 			l
@@ -482,15 +527,15 @@ function P(e, t, n = !1) {
 	}
 	if (!Array.isArray(e.account_promotions)) {
 		let t = String(e.current_plan_type || "");
-		return t ? t.toLowerCase() === "free" ? `${r}Plus ${j(A(e)[1])}` : `${n ? "" : "套餐 "}${t}` : "查询完成";
+		return t ? t.toLowerCase() === "free" ? `${r}Plus ${P(N(e)[1])}` : `${n ? "" : "套餐 "}${t}` : "查询完成";
 	}
-	return r + M(A(e), n);
+	return r + F(N(e), n);
 }
-function F(e, t = !1) {
+function re(e, t = !1) {
 	let n = String(e.status || "");
-	if (n === "queued") return D(e) ? D(e) : "等待执行";
+	if (n === "queued") return j(e) ? j(e) : "等待执行";
 	if (n === "running") return "执行中";
-	let r = T(e.result_summary);
+	let r = k(e.result_summary);
 	if (e.task_type === "extract_link") {
 		let t = String(r.extraction_status || "").toLowerCase(), i = String(r.payment_status || "").toLowerCase();
 		if (["succeeded", "success"].includes(t) || !t && r.ok === !0 && r.has_link === !0) {
@@ -526,14 +571,14 @@ function F(e, t = !1) {
 			"attention_required",
 			"partial_success",
 			"unknown"
-		].includes(n) ? e.error_info?.summary || "提链失败 · 平台响应记录缺失" : e.error_message ? y(e.error_info, e.error_message) : Object.prototype.hasOwnProperty.call(r, "ok") ? r.message || r.status || (r.ok ? "提炼完成" : "提炼失败") : r.message || (n === "failed" ? "提链失败" : "提链结果未记录");
+		].includes(n) ? e.error_info?.summary || "提链失败 · 平台响应记录缺失" : e.error_message ? x(e.error_info, e.error_message) : Object.prototype.hasOwnProperty.call(r, "ok") ? r.message || r.status || (r.ok ? "提炼完成" : "提炼失败") : r.message || (n === "failed" ? "提链失败" : "提链结果未记录");
 	}
-	if (e.error_message) return y(e.error_info, e.error_message);
-	if (e.task_type === "registration" || e.task_type === "registration_resume") return _("target_status", e.target_status) || "注册执行已结束";
-	if (e.task_type === "plan_check") return P(r, n, t);
+	if (e.error_message) return x(e.error_info, e.error_message);
+	if (e.task_type === "registration" || e.task_type === "registration_resume") return y("target_status", e.target_status) || "注册执行已结束";
+	if (e.task_type === "plan_check") return L(r, n, t);
 	if (e.task_type === "deactivation_mail") return Object.prototype.hasOwnProperty.call(r, "detected") ? r.detected ? "发现封号邮件" : "未发现封号邮件" : "-";
 	if (e.task_type === "live_check" || e.task_type === "token_refresh") return r.ok ? "账号正常" : e.task_type === "token_refresh" ? "AT 刷新失败" : "查活失败";
-	if (e.task_type === "email_change") return r.email_change_confirmed ? T(r.post_change_live_check).accepted ? "邮箱已换绑 · AT 刷新已排队" : "邮箱已换绑 · AT 刷新待处理" : r.message || r.status || "邮箱换绑未完成";
+	if (e.task_type === "email_change") return r.email_change_confirmed ? k(r.post_change_live_check).accepted ? "邮箱已换绑 · AT 刷新已排队" : "邮箱已换绑 · AT 刷新待处理" : r.message || r.status || "邮箱换绑未完成";
 	if ([
 		"account_setup_retry",
 		"password_setup",
@@ -544,7 +589,7 @@ function F(e, t = !1) {
 	].includes(e.task_type)) return r.ok ? r.message || "账号配置操作已完成" : r.message || "账号配置操作失败";
 	if (e.task_type === "codex_retry") {
 		if (r.ok) {
-			let e = T(r.sub2api_sync).status;
+			let e = k(r.sub2api_sync).status;
 			return e === "success" ? "授权成功 · sub2api 已启用" : e === "failed" ? "授权成功 · sub2api 同步失败" : e === "cancelled" ? "授权成功 · sub2api 同步已停止" : r.credential_confirmed ? "授权成功 · 凭证已确认" : "授权成功";
 		}
 		return ["attention_required", "request_unknown"].includes(String(r.status)) ? "授权失败 · 未取得有效凭据" : r.message || r.status || "补跑失败";
@@ -553,10 +598,10 @@ function F(e, t = !1) {
 	if (e.task_type === "c2a_session_reimport") return r.ok ? r.message || "C2A AT 已从本地重新导入" : r.error_code || r.message || "C2A 重新导入失败，请查看任务日志";
 	if (e.task_type === "sub2api_manual_upload") return r.ok ? "手动上传 Sub2API 已完成" : r.error_code || r.message || "手动上传失败，请查看任务日志";
 	if (e.task_type === "c2a_scan") {
-		if (n !== "success") return y(e.error_info, r.error_code || r.message || "C2A 异常扫描未完成，请查看任务日志");
+		if (n !== "success") return x(e.error_info, r.error_code || r.message || "C2A 异常扫描未完成，请查看任务日志");
 		let t = r.continuation_only ? ["C2A 修复接续检查已完成"] : ["C2A 异常扫描已完成", `异常 ${r.remote_errors ?? 0} 条`];
 		t.push(`刷新入队 ${r.refresh_queued ?? 0}`, `同步入队 ${r.sync_queued ?? 0}`);
-		let i = (Array.isArray(r.reasons) ? E(r.reasons) : Object.entries(T(r.reasons)).map(([e, t]) => ({
+		let i = (Array.isArray(r.reasons) ? A(r.reasons) : Object.entries(k(r.reasons)).map(([e, t]) => ({
 			code: e,
 			count: t
 		}))).flatMap(({ code: e, count: t }) => {
@@ -568,22 +613,22 @@ function F(e, t = !1) {
 	}
 	return e.task_type === "sub2api_scan" ? n === "success" ? "Sub2API 异常扫描已完成" : r.error_code || r.message || "扫描未完成，请查看任务日志" : Object.keys(r).length ? JSON.stringify(r) : "-";
 }
-function I(e, t = !1) {
-	return String(F(e, t));
+function R(e, t = !1) {
+	return String(re(e, t));
 }
-function re(e) {
-	if (b(e)) return "";
-	let t = T(e.result_summary), n = T(t.auth_diagnostics), r = String(e.failure_stage || t.failure_stage || ""), i = n.operation === "password_email_fallback" ? n.cause_operation : n.operation, a = ["token_refresh", "live_check"].includes(e.task_type) && e.status !== "success" && ["login_password", "email_otp"].includes(r) && ["mfa_verify", "mfa_issue_challenge"].includes(String(i)), o = e.error_info?.stage, s = a ? "mfa_challenge" : o && ![
+function ie(e) {
+	if (S(e)) return "";
+	let t = k(e.result_summary), n = k(t.auth_diagnostics), r = String(e.failure_stage || t.failure_stage || ""), i = n.operation === "password_email_fallback" ? n.cause_operation : n.operation, a = ["token_refresh", "live_check"].includes(e.task_type) && e.status !== "success" && ["login_password", "email_otp"].includes(r) && ["mfa_verify", "mfa_issue_challenge"].includes(String(i)), o = e.error_info?.stage, s = a ? "mfa_challenge" : o && ![
 		"unknown",
 		"complete",
 		"result",
 		"event",
 		"queued"
 	].includes(o) ? o : r;
-	return s ? `失败于 ${s === r && e.failure_stage_label ? e.failure_stage_label : _("stage", s.replace(/_result$/, ""))}` : "";
+	return s ? `失败于 ${s === r && e.failure_stage_label ? e.failure_stage_label : y("stage", s.replace(/_result$/, ""))}` : "";
 }
-function L(e) {
-	let t = [`${k(e.plan)}: ${j(e)}`];
+function z(e) {
+	let t = [`${M(e.plan)}: ${P(e)}`];
 	if (![
 		"free_trial",
 		"discount",
@@ -606,27 +651,27 @@ function L(e) {
 	}
 	return n === "success" && ["cs_live", "oaics"].includes(String(e.session_type)) && t.push(`结账会话: ${e.session_type}`), t.push(`支付方式: ${s.join(" ") || (n === "success" ? "未返回" : "待查询")}`), t.join("；");
 }
-function ie(e) {
-	if (e.task_type !== "plan_check") return I(e);
-	let t = T(e.result_summary), n = [I(e), ...E(t.country_failures).map((e) => `${e.country}：${e.summary || "诊断记录不完整"}`)], r = Array.isArray(t.plan_check_countries) && !t.plan_check_countries.length ? [] : E(t.plan_check_country_results).filter((e) => e.country);
+function ae(e) {
+	if (e.task_type !== "plan_check") return R(e);
+	let t = k(e.result_summary), n = [R(e), ...A(t.country_failures).map((e) => `${e.country}：${e.summary || "诊断记录不完整"}`)], r = Array.isArray(t.plan_check_countries) && !t.plan_check_countries.length ? [] : A(t.plan_check_country_results).filter((e) => e.country);
 	if (!r.length) {
-		let e = N(t);
-		e.length ? n.push(...e.map((e) => [`${e.country}${e.items.some((e) => e.stale) ? "（历史）" : ""}`, ...e.items.map(L)].join("\n"))) : n.push(...A(t).map(L));
+		let e = I(t);
+		e.length ? n.push(...e.map((e) => [`${e.country}${e.items.some((e) => e.stale) ? "（历史）" : ""}`, ...e.items.map(z)].join("\n"))) : n.push(...N(t).map(z));
 	}
 	for (let t of r) {
-		let r = T(t.result), i = Object.keys(r).length > 0 && !!t.last_success_at, a = t.status !== "success" && i || ["queued", "running"].includes(String(e.status)), o = [`${String(t.country).toUpperCase()}${a ? "（历史）" : ""}`];
-		t.status === "success" || i ? o.push(...A(r).map((e) => L({
+		let r = k(t.result), i = Object.keys(r).length > 0 && !!t.last_success_at, a = t.status !== "success" && i || ["queued", "running"].includes(String(e.status)), o = [`${String(t.country).toUpperCase()}${a ? "（历史）" : ""}`];
+		t.status === "success" || i ? o.push(...N(r).map((e) => z({
 			...e,
 			country: t.country
-		}))) : o.push(_("status", t.status)), (t.error || t.http_status) && o.push(`本次查询${t.status === "cancelled" ? "取消" : "失败"}: ${t.error || `HTTP ${t.http_status}`}`), t.checked_at && o.push(`查询于 ${h(t.checked_at)}`), i && a && o.push(`显示上次成功快照；上次成功查询: ${h(t.last_success_at)}`), n.push(o.join("\n"));
+		}))) : o.push(y("status", t.status)), (t.error || t.http_status) && o.push(`本次查询${t.status === "cancelled" ? "取消" : "失败"}: ${t.error || `HTTP ${t.http_status}`}`), t.checked_at && o.push(`查询于 ${h(t.checked_at)}`), i && a && o.push(`显示上次成功快照；上次成功查询: ${h(t.last_success_at)}`), n.push(o.join("\n"));
 	}
 	return n.filter(Boolean).join("\n");
 }
 // src/features/tasks/detail/model.ts
-function R(e) {
+function B(e) {
 	return typeof e == "object" && e && !Array.isArray(e) ? e : {};
 }
-var z = (e) => e == null ? "" : String(e), ae = (e) => Array.isArray(e) ? e.map(R) : [], B = (e) => Array.isArray(e) ? e.map(z) : [], V = {
+var V = (e) => e == null ? "" : String(e), H = (e) => Array.isArray(e) ? e.map(B) : [], U = (e) => Array.isArray(e) ? e.map(V) : [], W = {
 	pending: "未开始",
 	queued: "排队中",
 	waiting: "等待中",
@@ -650,23 +695,23 @@ var z = (e) => e == null ? "" : String(e), ae = (e) => Array.isArray(e) ? e.map(
 	manual_reconcile: "失败",
 	unsupported: "不支持",
 	deactivated: "已停用"
-}, H = (e) => z(e.display_status || e.state || "pending").toLowerCase(), U = (e) => V[z(e)] || z(e) || "状态记录缺失", W = (e) => z(e.id || e.step_id), G = (e) => ({
+}, G = (e) => V(e.display_status || e.state || "pending").toLowerCase(), K = (e) => W[V(e)] || V(e) || "状态记录缺失", q = (e) => V(e.id || e.step_id), J = (e) => ({
 	authenticate: "登录验证",
 	set_twofa: "配置 2FA"
-})[W(e)] || e.label || e.name || W(e);
-function K(e, t, n, r = !1) {
+})[q(e)] || e.label || e.name || q(e);
+function oe(e, t, n, r = !1) {
 	if (!t) return !0;
-	let i = R(r ? e.fields : e.detail), a = n.find((e) => W(e) === t || e.raw_stages?.includes(t)), o = a?.raw_stages || [], s = z(e.main_step_id || i.main_step_id), c = z(e.stage || i.stage), l = r ? "" : z(e.stage_label || i.stage_label), u = z(e.event_id || (r ? i.event_id : e.id));
+	let i = B(r ? e.fields : e.detail), a = n.find((e) => q(e) === t || e.raw_stages?.includes(t)), o = a?.raw_stages || [], s = V(e.main_step_id || i.main_step_id), c = V(e.stage || i.stage), l = r ? "" : V(e.stage_label || i.stage_label), u = V(e.event_id || (r ? i.event_id : e.id));
 	if (s) return s === (a?.id || t) || u === t;
-	if (u === t || a && B(a.event_ids).includes(u)) return !0;
-	let d = [z(e.raw_stage || i.raw_stage), ...B(e.raw_stages || i.raw_stages)], f = [
+	if (u === t || a && U(a.event_ids).includes(u)) return !0;
+	let d = [V(e.raw_stage || i.raw_stage), ...U(e.raw_stages || i.raw_stages)], f = [
 		c,
 		l,
 		...d
 	].filter(Boolean);
 	if (f.includes("nested_live_check")) {
-		let e = n.find((e) => W(e) === "refresh_token") || n.find((e) => W(e) === "access_token");
-		if (e && (W(e) === t || a && W(e) === W(a))) return !0;
+		let e = n.find((e) => q(e) === "refresh_token") || n.find((e) => q(e) === "access_token");
+		if (e && (q(e) === t || a && q(e) === q(a))) return !0;
 	}
 	let p = n.filter((e) => f.some((t) => e.raw_stages?.includes(t)));
 	return a && p.length > 1 ? !1 : [
@@ -675,56 +720,56 @@ function K(e, t, n, r = !1) {
 		...d
 	].includes(t) || f.some((e) => o.includes(e));
 }
-function q(e, t) {
+function se(e, t) {
 	let n = new Set(e.map((e) => String(e.id)));
 	return [...e, ...t.filter((e) => !n.has(String(e.id)))];
 }
-function J(e) {
-	return [...e].sort((e, t) => (Date.parse(e.created_at || "") || 0) - (Date.parse(t.created_at || "") || 0) || ee(e.id, t.id));
+function ce(e) {
+	return [...e].sort((e, t) => (Date.parse(e.created_at || "") || 0) - (Date.parse(t.created_at || "") || 0) || g(e.id, t.id));
 }
-function oe(e) {
-	let t = Object.entries(R(e)).filter(([e, t]) => e !== "step_state" && t != null && t !== "" && (!Array.isArray(t) || t.length > 0) && (typeof t != "object" || Array.isArray(t) || Object.keys(R(t)).length > 0));
+function le(e) {
+	let t = Object.entries(B(e)).filter(([e, t]) => e !== "step_state" && t != null && t !== "" && (!Array.isArray(t) || t.length > 0) && (typeof t != "object" || Array.isArray(t) || Object.keys(B(t)).length > 0));
 	return t.length ? Object.fromEntries(t) : null;
 }
-function se(e) {
-	let t = z(R(e.detail).step_state || (e.event_type || "").replace(/^stage\./, "")).toLowerCase();
+function ue(e) {
+	let t = V(B(e.detail).step_state || (e.event_type || "").replace(/^stage\./, "")).toLowerCase();
 	return [
 		"pending",
 		"running",
 		"success",
 		"skipped",
 		"failed"
-	].includes(t) ? t : z(e.level).toUpperCase() === "ERROR" ? "failed" : "";
+	].includes(t) ? t : V(e.level).toUpperCase() === "ERROR" ? "failed" : "";
 }
-function ce(e) {
+function de(e) {
 	let t = e.error_info?.cause_summary || e.error_info?.summary || e.message || "";
 	return !t || /^(?:远端)?(?:结果)?(?:待确认|未确认|待核验|未知)$/.test(t) ? "失败诊断记录缺失" : t;
 }
-function le(e) {
-	let t = R(e.evidence);
+function fe(e) {
+	let t = B(e.evidence);
 	return e.inferred === !0 || t.inferred === !0 || [
 		"inferred",
 		"legacy",
 		"unobserved"
-	].includes(z(e.evidence)) || t.source === "inferred" || t.kind === "inferred";
+	].includes(V(e.evidence)) || t.source === "inferred" || t.kind === "inferred";
 }
 function Y(e, t = Date.now()) {
-	let n = Date.parse(e.started_at || ""), r = Date.parse(e.completed_at || ""), i = Date.parse(z(R(e.debug_pause).paused_at)), a = H(e), o = a === "debug_paused" ? i - n : a === "running" && Number.isFinite(n) ? t - n : e.duration_ms ?? r - n;
+	let n = Date.parse(e.started_at || ""), r = Date.parse(e.completed_at || ""), i = Date.parse(V(B(e.debug_pause).paused_at)), a = G(e), o = a === "debug_paused" ? i - n : a === "running" && Number.isFinite(n) ? t - n : e.duration_ms ?? r - n;
 	return Number.isFinite(o) && o >= 0 ? o : null;
 }
-function ue(e) {
-	let t = z(e);
+function pe(e) {
+	let t = V(e);
 	return /^\/api\/operations\/\d+\/runs\/\d+\/debug\/(har|page-state|screenshot)(?:\?.*)?$/.test(t) ? t : null;
 }
 // src/features/tasks/detail/flowPresentation.ts
-var X = (e) => (e || []).filter((e) => H(e) !== "skipped" || !!e.execution?.condition || e.execution?.kind === "conditional");
+var X = (e) => (e || []).filter((e) => G(e) !== "skipped" || !!e.execution?.condition || e.execution?.kind === "conditional");
 function Z(e) {
 	let t = e.execution;
 	if (t?.condition?.state === "not_met") return "条件未满足";
-	let n = H(e);
-	return n === "not_executed" ? t?.dependency_state === "waiting" && t.waits_for?.length ? "未执行 · 等待子任务" : "未执行" : t?.dependency_state === "blocked" ? t.waits_for?.length ? "子任务未完成" : "前置阶段失败" : t?.dependency_state === "waiting" ? t.waits_for?.length ? "等待子任务" : "等待前置阶段" : t?.retry?.state === "recovered" ? "重试已恢复" : U(n);
+	let n = G(e);
+	return n === "not_executed" ? t?.dependency_state === "waiting" && t.waits_for?.length ? "未执行 · 等待子任务" : "未执行" : t?.dependency_state === "blocked" ? t.waits_for?.length ? "子任务未完成" : "前置阶段失败" : t?.dependency_state === "waiting" ? t.waits_for?.length ? "等待子任务" : "等待前置阶段" : t?.retry?.state === "recovered" ? "重试已恢复" : K(n);
 }
-function de(e) {
+function me(e) {
 	let t = e.execution;
 	return t ? [
 		t.kind === "conditional" ? "条件阶段" : t.kind === "child_task" ? "子任务" : "",
@@ -732,13 +777,13 @@ function de(e) {
 		t.retry?.state === "observed" ? "有重试记录" : ""
 	].filter(Boolean) : [];
 }
-function fe(e, t = []) {
+function he(e, t = []) {
 	let n = e.execution, r = [], i = e.depends_on || [];
 	if (i.length && r.push({
 		label: "依赖阶段",
 		value: i.map((e) => {
 			let n = t.find((t) => t.id === e);
-			return n ? G(n) : e;
+			return n ? J(n) : e;
 		}).join("、")
 	}), n?.condition) {
 		let e = {
@@ -772,11 +817,11 @@ function fe(e, t = []) {
 		value: `第 ${e.observed_order} 个被记录的阶段`
 	}), r;
 }
-function pe(e, t = []) {
+function ge(e, t = []) {
 	let n = [];
 	e.depends_on?.length && n.push("前置：" + e.depends_on.map((e) => {
-		let n = t.find((t) => W(t) === e);
-		return n ? G(n) : e;
+		let n = t.find((t) => q(t) === e);
+		return n ? J(n) : e;
 	}).join("、"));
 	let r = e.execution?.waits_for;
 	if (r?.length) {
@@ -786,36 +831,36 @@ function pe(e, t = []) {
 	return e.execution?.condition?.label && n.push("条件：" + e.execution.condition.label), e.execution?.parallel_group && n.push("并行：" + e.execution.parallel_group), n;
 }
 // src/features/tasks/detail/StepRelations.vue?vue&type=script&setup=true&lang.ts
-var me = { class: "tc-step-relations" }, Q = /*#__PURE__*/ u(/* @__PURE__ */ e({
+var _e = { class: "tc-step-relations" }, Q = /*#__PURE__*/ u(/* @__PURE__ */ e({
 	__name: "StepRelations",
 	props: {
 		step: {},
 		siblings: {}
 	},
 	setup(e) {
-		let r = e, u = c(() => fe(r.step, r.siblings));
-		return (r, c) => (t(), d("dl", me, [(t(!0), d(a, null, n(u.value, (e) => (t(), d("div", { key: e.label }, [s("dt", null, o(e.label), 1), s("dd", null, o(e.value), 1)]))), 128)), (t(!0), d(a, null, n(e.step.execution?.waits_for || [], (e, n) => (t(), d("div", { key: `${e.task_id}:${e.run_id}:${n}` }, [c[1] ||= s("dt", null, "关联子任务", -1), s("dd", null, [e.task_id ? (t(), d(a, { key: 0 }, [
-			f(o(l(_)("task_type", e.task_type)) + " #" + o(e.task_id), 1),
+		let r = e, u = c(() => he(r.step, r.siblings));
+		return (r, c) => (t(), d("dl", _e, [(t(!0), d(a, null, n(u.value, (e) => (t(), d("div", { key: e.label }, [s("dt", null, o(e.label), 1), s("dd", null, o(e.value), 1)]))), 128)), (t(!0), d(a, null, n(e.step.execution?.waits_for || [], (e, n) => (t(), d("div", { key: `${e.task_id}:${e.run_id}:${n}` }, [c[1] ||= s("dt", null, "关联子任务", -1), s("dd", null, [e.task_id ? (t(), d(a, { key: 0 }, [
+			f(o(l(y)("task_type", e.task_type)) + " #" + o(e.task_id), 1),
 			e.run_id ? (t(), d(a, { key: 0 }, [f(" · 运行 #" + o(e.run_id), 1)], 64)) : i("", !0),
-			e.status ? (t(), d(a, { key: 1 }, [f(" · " + o(l(U)(e.status)), 1)], 64)) : i("", !0)
-		], 64)) : (t(), d(a, { key: 1 }, [c[0] ||= f("子任务关联标识未记录", -1), e.status ? (t(), d(a, { key: 0 }, [f(" · " + o(l(U)(e.status)), 1)], 64)) : i("", !0)], 64))])]))), 128))]));
+			e.status ? (t(), d(a, { key: 1 }, [f(" · " + o(l(K)(e.status)), 1)], 64)) : i("", !0)
+		], 64)) : (t(), d(a, { key: 1 }, [c[0] ||= f("子任务关联标识未记录", -1), e.status ? (t(), d(a, { key: 0 }, [f(" · " + o(l(K)(e.status)), 1)], 64)) : i("", !0)], 64))])]))), 128))]));
 	}
-}), [["__scopeId", "data-v-69d878fd"]]), he = { class: "tc-step-evidence" }, ge = {
+}), [["__scopeId", "data-v-69d878fd"]]), ve = { class: "tc-step-evidence" }, ye = {
 	key: 0,
 	class: "tc-step-evidence__summary"
-}, _e = { class: "tc-detail-facts" }, ve = { key: 0 }, ye = {
+}, $ = { class: "tc-detail-facts" }, be = { key: 0 }, xe = {
 	key: 1,
 	class: "tc-technical"
-}, be = { class: "tc-attempt-list" }, $ = { key: 0 }, xe = {
+}, Se = { class: "tc-attempt-list" }, Ce = { key: 0 }, we = {
 	key: 2,
 	class: "tc-technical"
-}, Se = { class: "tc-attempt-list" }, Ce = { class: "tc-event-meta" }, we = {
+}, Te = { class: "tc-attempt-list" }, Ee = { class: "tc-event-meta" }, De = {
 	key: 3,
 	class: "tc-technical"
-}, Te = {
+}, Oe = {
 	key: 4,
 	class: "tc-technical"
-}, Ee = /* @__PURE__ */ e({
+}, ke = /* @__PURE__ */ e({
 	__name: "StepEvidence",
 	props: {
 		step: {},
@@ -824,40 +869,40 @@ var me = { class: "tc-step-relations" }, Q = /*#__PURE__*/ u(/* @__PURE__ */ e({
 	setup(e) {
 		return (c, u) => {
 			let m = p("StepEvidence", !0);
-			return t(), d("section", he, [
-				e.step.reason || e.step.message ? (t(), d("p", ge, o(e.step.reason || e.step.message), 1)) : i("", !0),
-				s("dl", _e, [
+			return t(), d("section", ve, [
+				e.step.reason || e.step.message ? (t(), d("p", ye, o(e.step.reason || e.step.message), 1)) : i("", !0),
+				s("dl", $, [
 					s("div", null, [u[0] ||= s("dt", null, "状态", -1), s("dd", null, o(l(Z)(e.step)), 1)]),
 					s("div", null, [u[1] ||= s("dt", null, "开始", -1), s("dd", null, o(l(h)(e.step.started_at)), 1)]),
 					s("div", null, [u[2] ||= s("dt", null, "结束", -1), s("dd", null, o(l(h)(e.step.completed_at)), 1)]),
-					s("div", null, [u[3] ||= s("dt", null, "耗时", -1), s("dd", null, o(l(v)(l(Y)(e.step))), 1)]),
-					e.step.raw_stages?.length ? (t(), d("div", ve, [u[4] ||= s("dt", null, "原始阶段", -1), s("dd", null, o(e.step.raw_stages.join("、")), 1)])) : i("", !0)
+					s("div", null, [u[3] ||= s("dt", null, "耗时", -1), s("dd", null, o(l(b)(l(Y)(e.step))), 1)]),
+					e.step.raw_stages?.length ? (t(), d("div", be, [u[4] ||= s("dt", null, "原始阶段", -1), s("dd", null, o(e.step.raw_stages.join("、")), 1)])) : i("", !0)
 				]),
 				r(Q, {
 					step: e.step,
 					siblings: e.siblings
 				}, null, 8, ["step", "siblings"]),
-				e.step.step_instances?.length ? (t(), d("details", ye, [s("summary", null, "阶段实例（" + o(e.step.step_instances.length) + "）", 1), s("ol", be, [(t(!0), d(a, null, n(e.step.step_instances, (e, n) => (t(), d("li", { key: l(z)(e.step_instance_id) || n }, [
-					s("strong", null, "记录 " + o(n + 1) + " · " + o(l(U)(e.state)), 1),
+				e.step.step_instances?.length ? (t(), d("details", xe, [s("summary", null, "阶段实例（" + o(e.step.step_instances.length) + "）", 1), s("ol", Se, [(t(!0), d(a, null, n(e.step.step_instances, (e, n) => (t(), d("li", { key: l(V)(e.step_instance_id) || n }, [
+					s("strong", null, "记录 " + o(n + 1) + " · " + o(l(K)(e.state)), 1),
 					s("p", null, o(l(h)(e.started_at)) + " → " + o(l(h)(e.completed_at)), 1),
-					e.message ? (t(), d("p", $, o(e.message), 1)) : i("", !0)
+					e.message ? (t(), d("p", Ce, o(e.message), 1)) : i("", !0)
 				]))), 128))])])) : i("", !0),
-				e.step.attempts?.length ? (t(), d("details", xe, [s("summary", null, "阶段事件（" + o(e.step.attempts.length) + "）", 1), s("ol", Se, [(t(!0), d(a, null, n(e.step.attempts, (e, n) => (t(), d("li", { key: l(z)(e.event_id) || n }, [
-					s("div", Ce, [s("strong", null, "记录 " + o(n + 1) + " · " + o(l(U)(e.display_status || e.state)), 1), s("time", null, o(!e.created_at && e.event_time_known === !1 ? "发生时间未记录" : l(h)(l(z)(e.created_at))), 1)]),
+				e.step.attempts?.length ? (t(), d("details", we, [s("summary", null, "阶段事件（" + o(e.step.attempts.length) + "）", 1), s("ol", Te, [(t(!0), d(a, null, n(e.step.attempts, (e, n) => (t(), d("li", { key: l(V)(e.event_id) || n }, [
+					s("div", Ee, [s("strong", null, "记录 " + o(n + 1) + " · " + o(l(K)(e.display_status || e.state)), 1), s("time", null, o(!e.created_at && e.event_time_known === !1 ? "发生时间未记录" : l(h)(l(V)(e.created_at))), 1)]),
 					s("p", null, o(e.message || "无补充说明"), 1),
 					s("small", null, [f(o(e.raw_stage_label || e.raw_stage), 1), e.event_id ? (t(), d(a, { key: 0 }, [f(" · 事件 " + o(e.event_id), 1)], 64)) : i("", !0)]),
 					s("details", null, [u[5] ||= s("summary", null, "技术字段", -1), s("pre", null, o(JSON.stringify(e, null, 2)), 1)])
 				]))), 128))])])) : i("", !0),
-				l(X)(e.step.children).length ? (t(), d("details", we, [s("summary", null, "子步骤（" + o(l(X)(e.step.children).length) + "）", 1), (t(!0), d(a, null, n(l(X)(e.step.children), (n) => (t(), d("section", {
+				l(X)(e.step.children).length ? (t(), d("details", De, [s("summary", null, "子步骤（" + o(l(X)(e.step.children).length) + "）", 1), (t(!0), d(a, null, n(l(X)(e.step.children), (n) => (t(), d("section", {
 					key: n.id,
 					class: "tc-child-step"
-				}, [s("h4", null, [f(o(l(G)(n)) + " ", 1), s("span", null, o(l(U)(l(H)(n))), 1)]), r(m, {
+				}, [s("h4", null, [f(o(l(J)(n)) + " ", 1), s("span", null, o(l(K)(l(G)(n))), 1)]), r(m, {
 					step: n,
 					siblings: e.step.children
 				}, null, 8, ["step", "siblings"])]))), 128))])) : i("", !0),
-				e.step.evidence && Object.keys(l(R)(e.step.evidence)).length ? (t(), d("details", Te, [u[6] ||= s("summary", null, "步骤证据", -1), s("pre", null, o(JSON.stringify(e.step.evidence, null, 2)), 1)])) : i("", !0)
+				e.step.evidence && Object.keys(l(B)(e.step.evidence)).length ? (t(), d("details", Oe, [u[6] ||= s("summary", null, "步骤证据", -1), s("pre", null, o(JSON.stringify(e.step.evidence, null, 2)), 1)])) : i("", !0)
 			]);
 		};
 	}
 });
-export { v as A, z as C, C as D, te as E, ie as F, w as I, _ as M, g as N, y as O, T as P, B as S, x as T, ae as _, Z as a, G as b, se as c, K as d, oe as f, U as g, J as h, de as i, b as j, re as k, le as l, R as m, Q as n, X as o, q as p, pe as r, ue as s, Ee as t, ce as u, Y as v, D as w, H as x, W as y };
+export { b as A, V as C, D, E, ae as F, O as I, v as L, y as M, _ as N, x as O, k as P, U as S, C as T, H as _, Z as a, J as b, ue as c, oe as d, le as f, K as g, ce as h, me as i, S as j, ie as k, fe as l, B as m, Q as n, X as o, se as p, ge as r, pe as s, ke as t, de as u, Y as v, j as w, G as x, q as y };

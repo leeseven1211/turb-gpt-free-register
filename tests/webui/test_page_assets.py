@@ -53,6 +53,39 @@ class PageAssetTemplateTests(unittest.TestCase):
         self.assertRegex(version[0], r"^[0-9a-f]{20}$")
         self.assertEqual(version[0], page_asset_version(app))
 
+    def test_task_center_bundle_has_no_unreferenced_orphan_chunks(self):
+        import re
+
+        bundle_dir = Path(__file__).resolve().parents[2] / "webui" / "static" / "task-center"
+        entries = {
+            "accounts.js", "bulk.js", "codex.js", "config.js",
+            "dashboard.js", "email.js", "extract.js", "proxy.js",
+            "registration.js", "sales.js", "task-center.js", "teams.js",
+            "task-center.css",
+        }
+        all_assets = {
+            path.name
+            for path in bundle_dir.iterdir()
+            if path.is_file() and path.suffix in {".js", ".css"}
+        }
+        missing_entries = sorted(entries - all_assets)
+        self.assertEqual(missing_entries, [], f"缺少入口构建产物: {missing_entries}")
+
+        visited = set(entries)
+        queue = sorted(entries)
+        import_pattern = re.compile(r"""["']\./([^"']+\.(?:js|css))["']""")
+        while queue:
+            name = queue.pop()
+            text = (bundle_dir / name).read_text(encoding="utf-8", errors="ignore")
+            for match in import_pattern.finditer(text):
+                dependency = match.group(1)
+                if dependency in all_assets and dependency not in visited:
+                    visited.add(dependency)
+                    queue.append(dependency)
+
+        orphans = sorted(all_assets - visited)
+        self.assertEqual(orphans, [], f"webui/static/task-center 存在未引用孤儿产物: {orphans}")
+
 
 class ConfigPageAssetLinkTests(unittest.TestCase):
     def test_actual_config_mount_uses_the_index_content_version_for_both_assets(self):
