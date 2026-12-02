@@ -192,3 +192,85 @@ def test_previously_published_static_files_are_not_republished_as_new_changes(tm
     assert plan["action"] == "noop"
     assert plan["changed_paths"] == []
     assert plan["backend_commit"] == backend
+
+
+def test_oracle_split_identity_reports_web_and_worker_roles(monkeypatch):
+    from types import SimpleNamespace
+    from tools import deploy, deploy_oracle
+
+    monkeypatch.setattr(deploy_oracle, "_detect_topology", lambda: "split")
+    monkeypatch.setattr(
+        deploy,
+        "_systemd_main_pid",
+        lambda unit: 202 if unit == deploy_oracle.WEB_SERVICE_NAME else 101,
+    )
+    monkeypatch.setattr(
+        "core.runtime.role_launcher.inspect_process",
+        lambda pid: SimpleNamespace(process_start=f"start-{pid}"),
+    )
+
+    identity = deploy.oracle_identity()
+    assert identity == {
+        "topology": "split",
+        "pid": 202,
+        "process_start": "start-202",
+        "roles": {
+            "web": {"service": deploy_oracle.WEB_SERVICE_NAME, "pid": 202, "process_start": "start-202"},
+            "worker": {"service": deploy_oracle.WORKER_SERVICE_NAME, "pid": 101, "process_start": "start-101"},
+        },
+    }
+
+
+def test_oracle_split_plan_requires_both_web_and_worker_identities_to_match(tmp_path, monkeypatch):
+    from argparse import Namespace
+    from tools import deploy, deploy_oracle
+
+    def run_git(*arguments):
+        return subprocess.check_output(["git", "-C", str(tmp_path), *arguments], text=True).strip()
+
+    run_git("init", "-q")
+    run_git("config", "user.name", "部署测试")
+    run_git("config", "user.email", "deploy-test@example.invalid")
+    run_git("config", "commit.gpgsign", "false")
+    run_git("config", "core.hooksPath", "/dev/null")
+    (tmp_path / "README.md").write_text("初版")
+    run_git("add", ".")
+    run_git("commit", "-qm", "docs: 初版")
+    commit = run_git("rev-parse", "HEAD")
+
+    monkeypatch.setattr(
+        deploy,
+        "oracle_identity",
+        lambda: {
+            "topology": "split",
+            "pid": 202,
+            "process_start": "start-202",
+            "roles": {
+                "web": {"service": deploy_oracle.WEB_SERVICE_NAME, "pid": 202, "process_start": "start-202"},
+                "worker": {"service": deploy_oracle.WORKER_SERVICE_NAME, "pid": 999, "process_start": "start-999"},
+            },
+        },
+    )
+    monkeypatch.setattr(
+        deploy,
+        "read_state",
+        lambda *_args: {
+            "backend_commit": commit,
+            "source_commit": commit,
+            "roles": {
+                "web": {"pid": 202, "process_start": "start-202"},
+                "worker": {"pid": 101, "process_start": "start-101"},
+            },
+        },
+    )
+    monkeypatch.setattr(
+        deploy_oracle,
+        "_runtime_probe",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("probe unavailable")),
+    )
+
+    plan = deploy.build_plan(Namespace(
+        source=str(tmp_path), revision=None, target="oracle", restart=False,
+    ))
+    assert plan["backend_commit"] is None
+    assert plan["action"] == "restart"

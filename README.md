@@ -242,12 +242,13 @@ macOS 如果本机环境变量仍指向旧版 `openssl@1.1`，安装新版 `cryp
 
 项目根目录 `.env` 只保留数据库连接、WebUI 授权、稳定部署身份和配置加密主密钥。并发、超时、功能开关、服务地址、API Key、CDK 以及历史收码凭据统一保存在 PostgreSQL 的运行配置表中，由 WebUI「配置」管理。数据库启用后，修改旧 `.env` 中的运行参数不会覆盖数据库。
 
-当前源码保留 `python web.py` 的 combined 入口，并提供 `web.py --mode web` 与
-`worker.py` 用于隔离验证。独立模式要求显式绝对 `TURB_RUNTIME_DIR`，两进程共用
+当前源码保留 `python web.py` 的 combined 入口，并以 `web.py --mode web --server waitress` 与
+`worker.py` 作为两端统一生产形态。独立模式要求显式绝对 `TURB_RUNTIME_DIR`，两进程共用
 `TURB_INSTANCE_ID`、代码版本、数据库/schema、主密钥和稳定日志/缓存目录。Web 只受理、
 查询和控制；Worker 持有唯一执行 owner。配置保存回执分别显示数据库版本与 Worker
-应用状态，在途任务仍使用原冻结快照。WSGI、双服务模板与实际部署切换尚未实施，
-现有本机和 Oracle 服务不因源码变化自动切换。
+应用状态，在途任务仍使用原冻结快照。本机 launchd 已运行 `web (Waitress) + worker` 双进程；
+Oracle 现网双进程模板（`deploy/systemd/turb-oracle-web.service` / `turb-oracle-worker.service`）及
+`tools/deploy.py` 拓扑支持已合入仓库，按 [部署与运维](docs/deployment/operations.md) 在空闲窗口完成切换与验收。
 
 ### 全局与任务类型并发
 

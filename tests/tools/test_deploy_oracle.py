@@ -216,3 +216,145 @@ def test_deploy_oracle_start_failure_attempts_service_recovery_without_revert(
     assert ("merge", "--ff-only", "target-full") in git_calls
     assert all(call[:1] != ("revert",) for call in git_calls)
     assert systemd_calls == [("start", deploy_oracle.SERVICE_NAME)]
+
+
+def test_detect_topology_rejects_half_installed_split_services(monkeypatch):
+    def fake_run(cmd, **_kwargs):
+        unit = cmd[2]
+        value = "loaded\n" if unit == deploy_oracle.WEB_SERVICE_NAME else "not-found\n"
+        return subprocess.CompletedProcess(cmd, 0, stdout=value, stderr="")
+
+    monkeypatch.setattr(deploy_oracle.subprocess, "run", fake_run)
+    with pytest.raises(deploy_oracle.DeployOracleError, match="oracle_split_services_incomplete"):
+        deploy_oracle._detect_topology()
+
+
+def test_deploy_oracle_split_stops_web_then_worker_and_starts_worker_then_web(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.mkdir()
+    systemd_calls: list[tuple[str, ...]] = []
+    merged = False
+
+    def fake_git(_source: Path, *args: str) -> str:
+        nonlocal merged
+        if args == ("rev-parse", "--verify", "target^{commit}"):
+            return "target-full"
+        if args == ("rev-parse", "HEAD"):
+            return "target-full" if merged else "old-full"
+        if args == ("status", "--porcelain", "--untracked-files=all"):
+            return ""
+        if args == ("merge-base", "--is-ancestor", "HEAD", "target-full"):
+            return ""
+        if args == ("diff", "--name-only", "HEAD", "target-full"):
+            return "web.py\nworker.py\n"
+        if args == ("merge", "--ff-only", "target-full"):
+            merged = True
+            return ""
+        raise AssertionError(f"未覆盖的 Git 调用: {args}")
+
+    running = {deploy_oracle.WEB_SERVICE_NAME: True, deploy_oracle.WORKER_SERVICE_NAME: True}
+
+    def fake_systemctl(*args: str, **_kwargs) -> str:
+        systemd_calls.append(args)
+        if args[0] == "stop":
+            running[args[1]] = False
+            return ""
+        if args[0] == "start":
+            running[args[1]] = True
+            return ""
+        if args[0] == "cat":
+            return f"[Unit] {args[1]}"
+        raise AssertionError(f"未覆盖的 systemctl 调用: {args}")
+
+    def fake_state(unit: str = deploy_oracle.SERVICE_NAME) -> dict[str, str]:
+        if running.get(unit):
+            pid = "202" if unit == deploy_oracle.WEB_SERVICE_NAME else "101"
+            return {"MainPID": pid, "Result": "success", "ExecMainStatus": "0"}
+        return {"MainPID": "0", "Result": "success", "ExecMainStatus": "0"}
+
+    monkeypatch.setattr(deploy_oracle, "_git", fake_git)
+    monkeypatch.setattr(deploy_oracle, "_detect_topology", lambda: "split")
+    monkeypatch.setattr(deploy_oracle, "_backup_receipt", lambda **kwargs: None)
+    monkeypatch.setattr(deploy_oracle, "_systemctl", fake_systemctl)
+    monkeypatch.setattr(deploy_oracle, "_service_state", fake_state)
+    monkeypatch.setattr(deploy_oracle, "_pid_exists", lambda _pid: False)
+    monkeypatch.setattr(deploy_oracle, "_port_is_open", lambda: False)
+    monkeypatch.setattr(deploy_oracle, "_wait_for_idle", lambda _s, _t: {})
+    monkeypatch.setattr(deploy_oracle, "_require_idle", lambda _s: {})
+    monkeypatch.setattr(deploy_oracle, "_service_health", lambda **_kw: {"healthz": 200, "readyz": 200, "login": 200})
+    monkeypatch.setattr(deploy_oracle, "_runtime_probe", lambda _s, exp, pid: {"pid": pid, "release": exp, "runtime": {"ok": True}})
+    monkeypatch.setattr(deploy_oracle, "_web_process_probe", lambda _s, exp, pid: {"pid": pid, "release": exp})
+
+    receipt = deploy_oracle.deploy_oracle(
+        source=source,
+        revision="target",
+        receipt_dir=tmp_path / "receipt",
+    )
+
+    assert receipt["topology"] == "split"
+    assert receipt["service_pid"] == 202
+    assert receipt["worker_pid"] == 101
+    assert systemd_calls == [
+        ("stop", deploy_oracle.WEB_SERVICE_NAME),
+        ("stop", deploy_oracle.WORKER_SERVICE_NAME),
+        ("start", deploy_oracle.WORKER_SERVICE_NAME),
+        ("start", deploy_oracle.WEB_SERVICE_NAME),
+    ]
+
+
+def test_deploy_oracle_split_start_failure_recovers_in_safe_order(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.mkdir()
+    actions: list[tuple[str, ...]] = []
+    merged = False
+
+    def fake_git(_source: Path, *args: str) -> str:
+        nonlocal merged
+        if args == ("rev-parse", "--verify", "target^{commit}"):
+            return "target-full"
+        if args == ("rev-parse", "HEAD"):
+            return "target-full" if merged else "old-full"
+        if args == ("status", "--porcelain", "--untracked-files=all"):
+            return ""
+        if args == ("merge-base", "--is-ancestor", "HEAD", "target-full"):
+            return ""
+        if args == ("diff", "--name-only", "HEAD", "target-full"):
+            return "web.py\n"
+        if args == ("merge", "--ff-only", "target-full"):
+            merged = True
+            return ""
+        raise AssertionError(f"未覆盖的 Git 调用: {args}")
+
+    monkeypatch.setattr(deploy_oracle, "_git", fake_git)
+    monkeypatch.setattr(deploy_oracle, "_detect_topology", lambda: "split")
+    monkeypatch.setattr(deploy_oracle, "_backup_receipt", lambda **kwargs: None)
+    monkeypatch.setattr(deploy_oracle, "_wait_for_idle", lambda _s, _t: {})
+    monkeypatch.setattr(deploy_oracle, "_require_idle", lambda _s: {})
+    monkeypatch.setattr(
+        deploy_oracle,
+        "_stop_and_verify",
+        lambda *, timeout, topology="combined": actions.append(("stop", topology)) or {},
+    )
+
+    def fake_start(*, source: Path, expected: str, timeout: float, topology: str = "combined") -> dict:
+        actions.append(("start", topology, expected))
+        if expected == "target-full":
+            raise deploy_oracle.DeployError("Web 启动失败", "service_not_ready")
+        return {"pid": 302, "worker_pid": 301, "roles": {}, "http": {"ok": True}, "runtime": {"ok": True}}
+
+    monkeypatch.setattr(deploy_oracle, "_start_and_verify", fake_start)
+    monkeypatch.setattr(deploy_oracle, "_restore_old_tree", lambda **_kw: "restored-full")
+
+    with pytest.raises(deploy_oracle.DeployError, match="service_not_ready"):
+        deploy_oracle.deploy_oracle(
+            source=source,
+            revision="target",
+            receipt_dir=tmp_path / "receipt",
+        )
+
+    assert actions == [
+        ("stop", "split"),
+        ("start", "split", "target-full"),
+        ("stop", "split"),
+        ("start", "split", "restored-full"),
+    ]

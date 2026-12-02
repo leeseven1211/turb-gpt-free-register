@@ -15,6 +15,9 @@ from zoneinfo import ZoneInfo
 import requests
 
 SERVICE_NAME = "turb-gpt-free-register.service"
+WEB_SERVICE_NAME = "turb-oracle-web.service"
+WORKER_SERVICE_NAME = "turb-oracle-worker.service"
+SPLIT_SERVICES = {"web": WEB_SERVICE_NAME, "worker": WORKER_SERVICE_NAME}
 SERVICE_PORT = 8000
 _NON_RUNTIME_PREFIXES = ("docs/", "tests/", ".github/", ".codex/", "frontend/")
 _DEPLOY_TOOLS = {
@@ -67,10 +70,33 @@ def _systemctl(*args: str, timeout: float = 30) -> str:
     return result.stdout
 
 
-def _service_state() -> dict[str, str]:
+def _detect_topology() -> str:
+    """只读探测 Oracle 当前安装的 systemd 拓扑（split 或 combined）。"""
+    loaded: dict[str, bool] = {}
+    for role, unit in SPLIT_SERVICES.items():
+        try:
+            result = subprocess.run(
+                ["systemctl", "show", unit, "--property=LoadState", "--value"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return "combined"
+        if result.returncode:
+            return "combined"
+        loaded[role] = result.stdout.strip() == "loaded"
+    if all(loaded.values()):
+        return "split"
+    if any(loaded.values()):
+        raise DeployOracleError("Oracle 双进程服务安装不完整", "oracle_split_services_incomplete")
+    return "combined"
+
+
+def _service_state(service_name: str = SERVICE_NAME) -> dict[str, str]:
     output = _systemctl(
         "show",
-        SERVICE_NAME,
+        service_name,
         "--property=MainPID,Result,ExecMainCode,ExecMainStatus,ActiveState,SubState",
     )
     return dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
@@ -246,16 +272,56 @@ def _runtime_probe(source: Path, expected: str, pid: int) -> dict:
     return {"pid": pid, "cwd": cwd, "process_start": process_start, "runtime": details}
 
 
-def _stop_and_verify(*, timeout: float) -> dict[str, str]:
-    previous = _service_state()
+def _web_process_probe(source: Path, expected: str, pid: int) -> dict:
+    try:
+        environment = {
+            item.decode().split("=", 1)[0]: item.decode().split("=", 1)[1]
+            for item in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+            if b"=" in item
+        }
+        cwd = os.readlink(f"/proc/{pid}/cwd")
+    except (OSError, UnicodeDecodeError) as error:
+        raise DeployError(f"无法读取 Web 进程运行时信息: {type(error).__name__}") from error
+    if cwd != str(source):
+        raise DeployError("Web 进程工作目录与 Oracle 源码目录不一致")
+    if _git(source, "rev-parse", "HEAD") != expected:
+        raise DeployError("Web 进程验收时源码版本不一致")
+    if environment.get("TURB_RUNTIME_MODE") != "web":
+        raise DeployError("Web 进程未运行在 web 角色模式")
+    process_start = subprocess.run(
+        ["ps", "-p", str(pid), "-o", "lstart="],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    ).stdout.strip()
+    runtime_dir = Path(environment.get("TURB_RUNTIME_DIR") or str(source / "logs" / "run"))
+    web_marker = runtime_dir / "web.json"
+    marker_info = None
+    if web_marker.is_file():
+        try:
+            marker_info = json.loads(web_marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise DeployError("Web 角色身份文件损坏") from error
+        if (
+            marker_info.get("pid") != pid
+            or marker_info.get("release") != expected
+            or marker_info.get("mode") != "web"
+        ):
+            raise DeployError("Web 角色身份与目标版本不一致")
+    return {"pid": pid, "cwd": cwd, "process_start": process_start, "marker": marker_info}
+
+
+def _stop_unit(service_name: str, *, timeout: float, check_port: bool) -> dict[str, str]:
+    previous = _service_state(service_name)
     previous_pid = int(previous.get("MainPID", "0") or 0)
-    _systemctl("stop", SERVICE_NAME, timeout=timeout)
+    _systemctl("stop", service_name, timeout=timeout)
     deadline = time.monotonic() + timeout
-    state = _service_state()
+    state = _service_state(service_name)
     while state.get("MainPID", "0") != "0" and time.monotonic() < deadline:
         time.sleep(0.2)
-        state = _service_state()
-    if state.get("MainPID", "0") != "0" or _pid_exists(previous_pid) or _port_is_open():
+        state = _service_state(service_name)
+    if state.get("MainPID", "0") != "0" or _pid_exists(previous_pid) or (check_port and _port_is_open()):
         raise DeployError("旧服务未完全停止", "service_stop_incomplete")
     if previous_pid and (
         state.get("Result") != "success"
@@ -265,7 +331,60 @@ def _stop_and_verify(*, timeout: float) -> dict[str, str]:
     return {"previous_pid": str(previous_pid), **state}
 
 
-def _start_and_verify(*, source: Path, expected: str, timeout: float) -> dict:
+def _stop_and_verify(*, timeout: float, topology: str = "combined") -> dict:
+    if topology == "split":
+        web_state = _stop_unit(WEB_SERVICE_NAME, timeout=timeout, check_port=True)
+        worker_state = _stop_unit(WORKER_SERVICE_NAME, timeout=timeout, check_port=False)
+        return {"web": web_state, "worker": worker_state}
+    return _stop_unit(SERVICE_NAME, timeout=timeout, check_port=True)
+
+
+def _start_and_verify(*, source: Path, expected: str, timeout: float, topology: str = "combined") -> dict:
+    if topology == "split":
+        deadline = time.monotonic() + timeout
+        _systemctl("start", WORKER_SERVICE_NAME, timeout=min(timeout, 60))
+        worker_pid = 0
+        worker_probe = None
+        last_worker_state: dict[str, str] = {}
+        while time.monotonic() < deadline:
+            last_worker_state = _service_state(WORKER_SERVICE_NAME)
+            pid = int(last_worker_state.get("MainPID", "0") or 0)
+            if pid:
+                try:
+                    probe = _runtime_probe(source, expected, pid)
+                    if probe.get("runtime", {}).get("ok") is True:
+                        worker_pid = pid
+                        worker_probe = probe
+                        break
+                except (DeployError, OSError, ValueError):
+                    pass
+            time.sleep(0.5)
+        if not worker_pid or worker_probe is None:
+            raise DeployError(f"Worker 服务未就绪: pid={last_worker_state.get('MainPID', '0')}")
+
+        _systemctl("start", WEB_SERVICE_NAME, timeout=min(max(1.0, deadline - time.monotonic()), 60))
+        last_web_state: dict[str, str] = {}
+        while time.monotonic() < deadline:
+            last_web_state = _service_state(WEB_SERVICE_NAME)
+            web_pid = int(last_web_state.get("MainPID", "0") or 0)
+            if web_pid:
+                try:
+                    health = _service_health(timeout=min(10, max(1.0, deadline - time.monotonic())))
+                    http = _http_evidence(health)
+                    web_probe = _web_process_probe(source, expected, web_pid)
+                    if http["ok"]:
+                        return {
+                            "pid": web_pid,
+                            "worker_pid": worker_pid,
+                            "roles": {"web": web_probe, "worker": worker_probe},
+                            "http": http,
+                            "runtime": worker_probe,
+                        }
+                except (DeployError, OSError, requests.RequestException, ValueError):
+                    pass
+            time.sleep(0.5)
+        raise DeployError(f"Web 服务未就绪: pid={last_web_state.get('MainPID', '0')}")
+
     _systemctl("start", SERVICE_NAME, timeout=min(timeout, 60))
     deadline = time.monotonic() + timeout
     last_state: dict[str, str] = {}
@@ -291,7 +410,7 @@ def _file_hash(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _backup_receipt(*, source: Path, receipt_dir: Path, old_commit: str) -> None:
+def _backup_receipt(*, source: Path, receipt_dir: Path, old_commit: str, topology: str = "combined") -> None:
     receipt_dir.mkdir(parents=True, exist_ok=True)
     receipt_dir.chmod(0o700)
     archive = receipt_dir / "source-before.tar"
@@ -305,7 +424,13 @@ def _backup_receipt(*, source: Path, receipt_dir: Path, old_commit: str) -> None
         raise DeployError("无法保存部署前源码备份")
     archive.chmod(0o600)
     manager = receipt_dir / "manager-config.txt"
-    manager.write_text(_systemctl("cat", SERVICE_NAME), encoding="utf-8")
+    if topology == "split":
+        units_text = "\n\n".join(
+            _systemctl("cat", unit) for unit in (WEB_SERVICE_NAME, WORKER_SERVICE_NAME)
+        )
+    else:
+        units_text = _systemctl("cat", SERVICE_NAME)
+    manager.write_text(units_text, encoding="utf-8")
     manager.chmod(0o600)
 
 
@@ -382,15 +507,18 @@ def deploy_oracle(
     receipt_dir: Path,
     timeout: float = 180,
     action: str = "restart",
+    topology: str | None = None,
 ) -> dict:
     """在 Oracle 当前 checkout 上执行受控快进部署并返回脱敏回执。"""
     if action not in {"restart", "static", "noop"}:
         raise DeployOracleError("action 必须是 restart、static 或 noop", "invalid_action")
     source = Path(source).resolve()
     receipt_dir = Path(receipt_dir)
+    active_topology = "combined"
     receipt: dict = {
         "action": action,
         "source": str(source),
+        "topology": active_topology,
         "service": SERVICE_NAME,
         "revision": revision,
         "engine_receipt": str(receipt_dir / "deployment-receipt.json"),
@@ -425,16 +553,27 @@ def deploy_oracle(
             )
         if ".env" in changed:
             raise DeployOracleError("目标提交包含 .env 变更，拒绝部署", "env_change")
+        active_topology = topology or _detect_topology()
+        receipt["topology"] = active_topology
+        if active_topology == "split":
+            receipt["services"] = dict(SPLIT_SERVICES)
+            receipt.pop("service", None)
         receipt["target_commit"] = target
         receipt["changed_paths"] = changed
-        _backup_receipt(source=source, receipt_dir=receipt_dir, old_commit=old_commit)
-        _event(receipt, "部署前检查通过", old_commit=old_commit, target_commit=target)
+        if active_topology == "split":
+            _backup_receipt(source=source, receipt_dir=receipt_dir, old_commit=old_commit, topology="split")
+        else:
+            _backup_receipt(source=source, receipt_dir=receipt_dir, old_commit=old_commit)
+        _event(receipt, "部署前检查通过", old_commit=old_commit, target_commit=target, topology=active_topology)
         _write_receipt(receipt_dir, receipt)
 
         if action == "restart":
             service_may_be_stopped = True
             _wait_for_idle(source, timeout)
-            _stop_and_verify(timeout=timeout)
+            if active_topology == "split":
+                _stop_and_verify(timeout=timeout, topology="split")
+            else:
+                _stop_and_verify(timeout=timeout)
             _require_idle(source)
         if _git(source, "rev-parse", "HEAD") != old_commit or _git(
             source, "status", "--porcelain", "--untracked-files=all"
@@ -450,7 +589,10 @@ def deploy_oracle(
             if not receipt["http"]["ok"]:
                 raise DeployOracleError("不重启部署后的现有服务健康检查失败", "health_check")
         else:
-            started = _start_and_verify(source=source, expected=target, timeout=timeout)
+            if active_topology == "split":
+                started = _start_and_verify(source=source, expected=target, timeout=timeout, topology="split")
+            else:
+                started = _start_and_verify(source=source, expected=target, timeout=timeout)
             receipt.update(
                 restarted=True,
                 backend_commit=target,
@@ -458,6 +600,10 @@ def deploy_oracle(
                 service_pid=started["pid"],
                 runtime=started["runtime"],
             )
+            if "worker_pid" in started:
+                receipt["worker_pid"] = started["worker_pid"]
+            if "roles" in started:
+                receipt["roles"] = started["roles"]
         receipt["status"] = "succeeded"
         _event(receipt, "Oracle 部署完成", commit=target)
         _write_receipt(receipt_dir, receipt)
@@ -471,14 +617,20 @@ def deploy_oracle(
             receipt["manual_restore_required"] = True
             restored = None
             try:
-                _stop_and_verify(timeout=timeout)
+                if active_topology == "split":
+                    _stop_and_verify(timeout=timeout, topology="split")
+                else:
+                    _stop_and_verify(timeout=timeout)
                 restored = _restore_old_tree(
                     source=source, old_commit=receipt["old_commit"], target=receipt["target_commit"]
                 )
                 if restored:
                     receipt["code_restored"] = True
                     receipt["restored_commit"] = restored
-                    _start_and_verify(source=source, expected=restored, timeout=timeout)
+                    if active_topology == "split":
+                        _start_and_verify(source=source, expected=restored, timeout=timeout, topology="split")
+                    else:
+                        _start_and_verify(source=source, expected=restored, timeout=timeout)
                     receipt["manual_restore_required"] = False
                     receipt["recovery_start"] = "restored_and_started"
                     recovery_done = True
@@ -488,7 +640,15 @@ def deploy_oracle(
             receipt["recovery_attempted"] = True
             if not recovery_done:
                 try:
-                    _systemctl("start", SERVICE_NAME, timeout=min(timeout, 60))
+                    if active_topology == "split":
+                        _start_and_verify(
+                            source=source,
+                            expected=_git(source, "rev-parse", "HEAD"),
+                            timeout=timeout,
+                            topology="split",
+                        )
+                    else:
+                        _systemctl("start", SERVICE_NAME, timeout=min(timeout, 60))
                     receipt["recovery_start"] = "attempted"
                 except Exception:
                     receipt["recovery_start"] = "failed"

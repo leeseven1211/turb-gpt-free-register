@@ -45,9 +45,10 @@ Waitress 仍完整缓冲请求体，保留 1 GiB 上限；Web spool 位于 `<run
 
 独立 Worker 的执行归属探针间隔为 1 秒。距最近一次成功验证满 30 秒时暂停接单，满 60 秒仍未恢复则判定归属永久丢失。确认专用连接断开或执行锁丢失时仍立即判定丢失。心跳与配置新鲜度保留各自时限；combined 与 standalone 的归属验证默认时限仍为 5 秒。
 
-## 未安装的模板
+## 服务模板说明
 
-新增 `turb-web@.service` 和 `turb-worker@.service` 使用 `/srv/turb/<instance>/current`、`/etc/turb/<instance>/bootstrap.env`、独立角色与同一稳定运行目录。模板没有 BindsTo/PartOf/Requires，停止 Web 不传播到 Worker。`Type=exec` 只证明 exec 成功；`After=network-online.target` 不证明应用 readiness。manager 直接运行前台 Python，失败重启、90 秒硬停止、UMask0077；原 combined unit 未被覆盖。
+- **Oracle 现网 checkout 双进程模板**：[`deploy/systemd/turb-oracle-web.service`](../../deploy/systemd/turb-oracle-web.service) 与 [`deploy/systemd/turb-oracle-worker.service`](../../deploy/systemd/turb-oracle-worker.service) 适配 `/srv/apps/turb-gpt-free-register`、`User=ubuntu` 及原运行/日志目录；原 [`deploy/systemd/turb-gpt-free-register.service`](../../deploy/systemd/turb-gpt-free-register.service) 仅保留为旧单进程回退参考。
+- **通用多实例隔离模板**：`turb-web@.service` 和 `turb-worker@.service` 使用 `/srv/turb/<instance>/current`、`/etc/turb/<instance>/bootstrap.env`、独立角色与同一稳定运行目录。模板没有 BindsTo/PartOf/Requires，停止 Web 不传播到 Worker。`Type=exec` 只证明 exec 成功；`After=network-online.target` 不证明应用 readiness。manager 直接运行前台 Python，失败重启、90 秒硬停止、UMask0077；原 combined unit 未被覆盖。
 
 launchd 的 `local.turb.web.plist.example`、`local.turb.worker.plist.example` 必须替换所有 `/ABSOLUTE/...` 与 INSTANCE，占位值不能安装。两 label 独立，环境值全为字符串，分别 stdout/stderr，RunAtLoad 与失败重启。本机实测声明 ExitTimeOut90 时 launchd 实际显示 60；因此模板显式使用 ExitTimeOut60，并向两个角色传 `--shutdown-timeout 55`，为退出回执、解锁和解释器退出预留 5 秒。Web 若 HTTP 用满 20 秒，runtime 仅剩最多 35 秒；HTTP 提前完成则可使用更多剩余预算。此为本机验证后的设置，目标机器仍须核对实际加载值；不能把模板声明当生效证明，也不要设为 0 无限等待。systemd 模板继续采用 90 秒硬边界，须单独做实际管理器验收。manager 标记由进程写入身份记录。要停止自动重拉必须先 bootout/manager stop，不能只 kill 子进程。模板没有读取或修改任何真实 label。
 

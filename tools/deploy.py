@@ -88,18 +88,44 @@ def local_manager_hashes() -> dict[str, str]:
     return manager_hashes()
 
 
-def oracle_identity() -> dict:
-    from core.runtime.role_launcher import inspect_process
-
+def _systemd_main_pid(unit: str) -> int:
     result = subprocess.run(
-        ["systemctl", "show", "turb-gpt-free-register.service", "--property=MainPID", "--value"],
+        ["systemctl", "show", unit, "--property=MainPID", "--value"],
         capture_output=True, text=True, timeout=10,
     )
     if result.returncode or not result.stdout.strip().isdigit():
         raise DeployError("deployment_manager_unavailable")
-    pid = int(result.stdout.strip())
+    return int(result.stdout.strip())
+
+
+def oracle_identity() -> dict:
+    from core.runtime.role_launcher import inspect_process
+    from tools.deploy_oracle import SERVICE_NAME, SPLIT_SERVICES, _detect_topology
+
+    topology = _detect_topology()
+    if topology == "split":
+        roles: dict[str, dict] = {}
+        for role, unit in SPLIT_SERVICES.items():
+            pid = _systemd_main_pid(unit)
+            process = inspect_process(pid)
+            roles[role] = {
+                "service": unit,
+                "pid": pid,
+                "process_start": process.process_start if process else None,
+            }
+        return {
+            "topology": "split",
+            "pid": roles["web"]["pid"],
+            "process_start": roles["web"]["process_start"],
+            "roles": roles,
+        }
+    pid = _systemd_main_pid(SERVICE_NAME)
     process = inspect_process(pid)
-    return {"pid": pid, "process_start": process.process_start if process else None}
+    return {
+        "topology": "combined",
+        "pid": pid,
+        "process_start": process.process_start if process else None,
+    }
 
 
 def build_plan(args: argparse.Namespace) -> dict:
@@ -115,22 +141,48 @@ def build_plan(args: argparse.Namespace) -> dict:
         backend = layout["backend_commit"]
     else:
         identity = oracle_identity()
-        known = (
-            previous.get("pid") == identity["pid"]
-            and previous.get("process_start") == identity["process_start"]
-            and identity["process_start"] is not None
-        )
-        backend = previous.get("backend_commit") if known else None
-        if not known and identity["pid"]:
-            from tools.deploy_oracle import _runtime_probe
+        topology = identity.get("topology") or "combined"
+        if topology == "split":
+            current_roles = identity.get("roles") or {}
+            previous_roles = previous.get("roles") or {}
+            known = all(
+                previous_roles.get(role, {}).get("pid") == current_roles.get(role, {}).get("pid")
+                and previous_roles.get(role, {}).get("process_start") == current_roles.get(role, {}).get("process_start")
+                and current_roles.get(role, {}).get("process_start") is not None
+                and bool(current_roles.get(role, {}).get("pid"))
+                for role in ("web", "worker")
+            )
+            backend = previous.get("backend_commit") if known else None
+            web_pid = current_roles.get("web", {}).get("pid")
+            worker_pid = current_roles.get("worker", {}).get("pid")
+            if not known and web_pid and worker_pid:
+                from tools.deploy_oracle import _runtime_probe, _web_process_probe
 
-            try:
-                evidence = _runtime_probe(source, head, identity["pid"])
-                if evidence.get("runtime", {}).get("ok") is True:
-                    backend = head
-                    layout["version_evidence"] = "持久运行记录的提交、PID及进程启动身份均匹配"
-            except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
-                pass
+                try:
+                    worker_evidence = _runtime_probe(source, head, worker_pid)
+                    _web_process_probe(source, head, web_pid)
+                    if worker_evidence.get("runtime", {}).get("ok") is True:
+                        backend = head
+                        layout["version_evidence"] = "持久运行记录与 Web/Worker 双进程身份均匹配"
+                except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+                    pass
+        else:
+            known = (
+                previous.get("pid") == identity["pid"]
+                and previous.get("process_start") == identity["process_start"]
+                and identity["process_start"] is not None
+            )
+            backend = previous.get("backend_commit") if known else None
+            if not known and identity["pid"]:
+                from tools.deploy_oracle import _runtime_probe
+
+                try:
+                    evidence = _runtime_probe(source, head, identity["pid"])
+                    if evidence.get("runtime", {}).get("ok") is True:
+                        backend = head
+                        layout["version_evidence"] = "持久运行记录的提交、PID及进程启动身份均匹配"
+                except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+                    pass
         layout.update(identity)
         result = subprocess.run(
             ["git", "-C", str(source), "merge-base", "--is-ancestor", head, revision],
@@ -334,6 +386,8 @@ def execute(args: argparse.Namespace, plan: dict) -> dict:
             raise DeployError("deployment_source_changed_during_acceptance")
         identity = oracle_identity()
         if result.get("service_pid") and identity["pid"] != result["service_pid"]:
+            raise DeployError("deployment_process_changed_during_acceptance")
+        if result.get("worker_pid") and identity.get("roles", {}).get("worker", {}).get("pid") != result["worker_pid"]:
             raise DeployError("deployment_process_changed_during_acceptance")
         plan.update(identity)
     if not plan.get("http", {}).get("ok"):

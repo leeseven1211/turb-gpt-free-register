@@ -1,3 +1,4 @@
+# 历史单进程 combined 模板，仅作回退参考；Oracle 正式双进程服务见 turb-oracle-web.service 与 turb-oracle-worker.service。
 [Unit]
 Description=Turb 独立协议实例
 After=network-online.target docker.service

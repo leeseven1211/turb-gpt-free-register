@@ -13,7 +13,7 @@
 
 ### 统一部署入口
 
-[`tools/deploy.py`](../../tools/deploy.py) 复用本机 launchd 固定 release 和 Oracle systemd checkout 的现役布局，两端分别执行。默认只读预览；加 `--apply` 才执行计划中的切换或重启：
+[`tools/deploy.py`](../../tools/deploy.py) 复用本机 launchd 固定 release 和 Oracle systemd checkout 的现役布局，两端分别执行。两端标准生产架构均为 `web (Waitress) + worker` 双进程；Oracle 部署工具同时支持已切分的双进程（`turb-oracle-web.service` + `turb-oracle-worker.service`）及尚未切换的旧单进程 `combined`（`turb-gpt-free-register.service`）。默认只读预览；加 `--apply` 才执行计划中的切换或重启：
 
 ```bash
 python3 tools/deploy.py local
@@ -21,6 +21,24 @@ python3 tools/deploy.py oracle
 python3 tools/deploy.py local --apply
 python3 tools/deploy.py oracle --apply
 ```
+
+### Oracle 从 combined 切换为 Web + Worker 双进程
+
+Oracle 现网目录为 `/srv/apps/turb-gpt-free-register`，用户为 `ubuntu:ubuntu`，反向代理指向 `127.0.0.1:8000`。在空闲窗口按以下顺序切换（切勿在有活跃任务时强杀旧服务）：
+
+1. **备份数据库与启动配置**：确认 `turb-backup.service` 最近备份完整，或先手工备份 `.env` 与 PostgreSQL `turb_console`。
+2. **核对虚拟环境与 `waitress==3.0.2`**：确认 `/srv/apps/turb-gpt-free-register/.venv/bin/python` 与 `requirements.txt` 一致；若缺少 `waitress==3.0.2`，先保留原 `.venv` 备份或准备匹配环境并执行 `python -m pip check` 校验。
+3. **安装双进程服务单元与迁移 drop-in**：
+   - 将 [`deploy/systemd/turb-oracle-web.service`](../../deploy/systemd/turb-oracle-web.service) 与 [`deploy/systemd/turb-oracle-worker.service`](../../deploy/systemd/turb-oracle-worker.service) 复制到 `/etc/systemd/system/`。
+   - 将原 `/etc/systemd/system/turb-gpt-free-register.service.d/` 下的 `90-sentinel-artifact.conf` 与 `protocol.conf` 同步复制到 `/etc/systemd/system/turb-oracle-worker.service.d/`（若 Web 角色需要同样变量一并复制到 `turb-oracle-web.service.d/`）。
+   - 执行 `sudo systemctl daemon-reload`，保留 `turb-backup.service` / `turb-backup.timer` 与 Nginx 配置不动。
+4. **只读核对空闲**：通过 `tools/deploy_oracle.py` 的 `_active_counts` 确认 `registration_jobs`、`registration_runs`、`operation_tasks`、`operation_runs` 均无运行中记录且 `permits`、`leases`、`resources` 均归零。
+5. **停用旧单进程服务**：`sudo systemctl stop turb-gpt-free-register.service && sudo systemctl disable turb-gpt-free-register.service`，确认旧进程完全退出且 `127.0.0.1:8000` 端口已关闭。
+6. **先 Worker 后 Web 启动**：
+   - `sudo systemctl enable --now turb-oracle-worker.service`，等待 `tools/check_runtime.py --instance-id oracle --release <HEAD> --runtime-dir /srv/apps/turb-gpt-free-register/logs/run` 返回 `ok: true`。
+   - `sudo systemctl enable --now turb-oracle-web.service`。
+7. **核验**：核对双角色 PID、`cwd`、日志，以及 `python3 tools/deploy.py oracle --check`（校验 `/healthz`、`/readyz`、`/login`）。
+8. **回退方案**：若新服务未就绪，先 `sudo systemctl stop turb-oracle-web.service`，再排空停止 `turb-oracle-worker.service`，确认任务锁与 8000 端口释放后重新 `sudo systemctl enable --now turb-gpt-free-register.service`。
 
 本地只部署源码 `HEAD`。Oracle 默认使用远端 checkout 的 `HEAD`，`--revision` 可指定目标端已有提交且只允许快进；脚本不会自动拉取、推送或合并分叉，本地代码需先按既有发布流程提交、推送并核对远端版本。`--host` 可指定 Oracle SSH 别名，`--source` 指向对应目标端的源码目录。
 
