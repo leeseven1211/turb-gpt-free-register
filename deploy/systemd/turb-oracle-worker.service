@@ -14,8 +14,9 @@ Environment=TURB_RUNTIME_MODE=worker
 Environment=TURB_RUNTIME_MANAGER=systemd
 Environment=TURB_INSTANCE_ID=oracle
 Environment=TURB_BOOTSTRAP_ENV_FILE=/srv/apps/turb-gpt-free-register/.env
-Environment=TURB_RUNTIME_DIR=/srv/apps/turb-gpt-free-register/logs/run
-Environment=TASK_RUN_LOG_ROOT=/srv/apps/turb-gpt-free-register/logs/tasks
+Environment=TURB_RUNTIME_DIR=/var/lib/turb/oracle/runtime
+Environment=TASK_RUN_LOG_ROOT=/var/log/turb/oracle/tasks
+Environment='TURB_LEGACY_LOG_ROOTS=["/srv/apps/turb-gpt-free-register/logs/tasks"]'
 ExecStart=/srv/apps/turb-gpt-free-register/.venv/bin/python /srv/apps/turb-gpt-free-register/worker.py --shutdown-timeout 60
 Restart=on-failure
 RestartSec=5

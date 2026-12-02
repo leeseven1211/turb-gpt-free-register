@@ -28,14 +28,15 @@ Oracle 现网目录为 `/srv/apps/turb-gpt-free-register`，用户为 `ubuntu:ub
 
 1. **备份数据库与启动配置**：确认 `turb-backup.service` 最近备份完整，或先手工备份 `.env` 与 PostgreSQL `turb_console`。
 2. **核对虚拟环境与 `waitress==3.0.2`**：确认 `/srv/apps/turb-gpt-free-register/.venv/bin/python` 与 `requirements.txt` 一致；若缺少 `waitress==3.0.2`，先保留原 `.venv` 备份或准备匹配环境并执行 `python -m pip check` 校验。
-3. **安装双进程服务单元与迁移 drop-in**：
+3. **准备包外运行与日志目录，安装双进程服务单元与迁移 drop-in**：
+   - 执行 `sudo install -d -o ubuntu -g ubuntu -m 0700 /var/lib/turb/oracle/runtime` 与 `sudo install -d -o ubuntu -g ubuntu -m 0750 /var/log/turb/oracle/tasks`（分进程要求 `TURB_RUNTIME_DIR` 与 `TASK_RUN_LOG_ROOT` 必须位于代码目录外，历史任务日志通过 `TURB_LEGACY_LOG_ROOTS` 白名单继承只读读取）。
    - 将 [`deploy/systemd/turb-oracle-web.service`](../../deploy/systemd/turb-oracle-web.service) 与 [`deploy/systemd/turb-oracle-worker.service`](../../deploy/systemd/turb-oracle-worker.service) 复制到 `/etc/systemd/system/`。
    - 将原 `/etc/systemd/system/turb-gpt-free-register.service.d/` 下的 `90-sentinel-artifact.conf` 与 `protocol.conf` 同步复制到 `/etc/systemd/system/turb-oracle-worker.service.d/`（若 Web 角色需要同样变量一并复制到 `turb-oracle-web.service.d/`）。
    - 执行 `sudo systemctl daemon-reload`，保留 `turb-backup.service` / `turb-backup.timer` 与 Nginx 配置不动。
 4. **只读核对空闲**：通过 `tools/deploy_oracle.py` 的 `_active_counts` 确认 `registration_jobs`、`registration_runs`、`operation_tasks`、`operation_runs` 均无运行中记录且 `permits`、`leases`、`resources` 均归零。
 5. **停用旧单进程服务**：`sudo systemctl stop turb-gpt-free-register.service && sudo systemctl disable turb-gpt-free-register.service`，确认旧进程完全退出且 `127.0.0.1:8000` 端口已关闭。
 6. **先 Worker 后 Web 启动**：
-   - `sudo systemctl enable --now turb-oracle-worker.service`，等待 `tools/check_runtime.py --instance-id oracle --release <HEAD> --runtime-dir /srv/apps/turb-gpt-free-register/logs/run` 返回 `ok: true`。
+   - `sudo systemctl enable --now turb-oracle-worker.service`，等待 `tools/check_runtime.py --instance-id oracle --release <HEAD> --runtime-dir /var/lib/turb/oracle/runtime` 返回 `ok: true`。
    - `sudo systemctl enable --now turb-oracle-web.service`。
 7. **核验**：核对双角色 PID、`cwd`、日志，以及 `python3 tools/deploy.py oracle --check`（校验 `/healthz`、`/readyz`、`/login`）。
 8. **回退方案**：若新服务未就绪，先 `sudo systemctl stop turb-oracle-web.service`，再排空停止 `turb-oracle-worker.service`，确认任务锁与 8000 端口释放后重新 `sudo systemctl enable --now turb-gpt-free-register.service`。
