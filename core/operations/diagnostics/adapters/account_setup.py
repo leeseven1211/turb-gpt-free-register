@@ -31,8 +31,15 @@ _EMAIL_BEGIN = "change_email.begin"
 _EMAIL_VERIFY = "change_email.verify"
 _SETUP_RESULT_KEYS = {"password": "password_setup", "plan_check": "plan_check", "twofa": "twofa_setup"}
 _SINGLE_STEP_TASKS = {
-    "password_setup": "password", "password_change": "password",
+    "password_setup": "password", "password_change": "password", "password_reset_required": "password",
     "twofa_retry": "twofa", "twofa_setup": "twofa", "twofa_change": "twofa",
+}
+_LOGIN_RESET_BOUNDARIES = {
+    "password_reset_login_page_unconfirmed": "browser_navigation",
+    "password_reset_login_sentinel_failed": "password_sentinel",
+    "password_reset_login_request_unknown": "password_verify",
+    "password_reset_not_required": "password_verify",
+    "password_reset_login_rejected": "password_verify",
 }
 
 
@@ -160,7 +167,40 @@ def step_diagnostic(step, result, *, stage=None, operation=None, exc=None):
     return observation
 
 
+def _login_reset_diagnostic(result, *, submitted=None):
+    """固定前置边界区分旧密码验证和尚未执行的新密码重置。"""
+    code = next((value for key in ("error_code", "error", "cause_code")
+                 if (value := identifier(result.get(key))) in _LOGIN_RESET_BOUNDARIES), None)
+    if (code is None or result.get("ok") is True or result.get("status") == "not_executed"
+            or submitted is True or result.get("mutation_submitted", result.get("action_dispatched")) is True
+            or result.get("password_confirmed") is True or result.get("password_reset") == "confirmed"):
+        return None
+    operation = _LOGIN_RESET_BOUNDARIES[code]
+    detail = mapping(result.get("cause_diagnostics"))
+    request_id = identifier(detail.get("request_id"))
+    fields = {**detail, "upstream_code": identifier(result.get("cause_code")) or code}
+    if operation != "password_verify":
+        verify = _not_submitted("password_verify")
+    elif code == "password_reset_not_required":
+        # 原固定分支只在密码验证返回 2xx 时生成；不补猜未保存的具体状态码。
+        verify = action("password_verify", request_id=request_id, submission="submitted", response="received",
+                        business="confirmed_success", local="not_attempted")
+    else:
+        status = detail.get("http_status")
+        received = type(status) is int and 100 <= status <= 599
+        verify = action("password_verify", request_id=request_id,
+                        submission="submitted" if received else "unobserved",
+                        response="received" if received else "unobserved",
+                        business="confirmed_failure" if received and 400 <= status < 500 else "unconfirmed",
+                        local="not_attempted")
+    return {"primary": failure(code, step="authenticate", stage="login_password", operation=operation,
+                               component="openai_auth", fields=fields, request_id=request_id),
+            "actions": [_not_submitted("password_reset"), verify]}
+
+
 def reset_diagnostic(result, *, submitted=None, accepted=False):
+    if login := _login_reset_diagnostic(result, submitted=submitted):
+        return login
     stage = result.get("failure_stage") or result.get("stage")
     confirmed = result.get("password_confirmed") is True or result.get("password_reset") == "confirmed"
     if submitted is None:
@@ -311,7 +351,7 @@ def _historical_actions(step, task_type, saved, detail, operation, request_id):
     raw_submitted = saved.get("mutation_submitted", saved.get("action_dispatched"))
     mutation = operation if step == "twofa" and operation == "mfa_activate" else None
     if step == "password":
-        mutation = "password_reset" if task_type == "password_change" or saved.get("password_reset") == "confirmed" else "password_setup"
+        mutation = "password_reset" if task_type in {"password_change", "password_reset_required"} or saved.get("password_reset") == "confirmed" else "password_setup"
     actions = []
     if request := _mfa_request_action(operation, detail):
         request["request_id"] = request_id
@@ -364,16 +404,23 @@ def historical_observation(run, evidence):
         if not code and (legacy_error in REASONS or legacy_error in REASON_ALIASES):
             code = legacy_error
         detail = mapping(saved.get("route_failure") or saved.get("cause_diagnostics"))
-        identity = _historical_identity(owner, summary, envelope, saved, detail)
+        login = _login_reset_diagnostic(saved) if step == "password" and task_type == "password_reset_required" else None
+        # 登录前置诊断实际读取 cause_diagnostics；存在 route_failure 时也必须校验这份来源。
+        login_detail = mapping(saved.get("cause_diagnostics")) if login else {}
+        identity = _historical_identity(owner, summary, envelope, saved, detail, login_detail)
         if identity is None:
             continue
         request_id = identity.get("request_id")
         operation = _request_operation(detail.get("operation") or saved.get("operation"))
         stage = identifier(saved.get("failure_stage") or saved.get("stage"))
         ok = saved.get("ok") is True or status in {"success", "completed"}
-        observed = step_diagnostic(step, {
+        observed = login or step_diagnostic(step, {
             "status": status, "ok": ok, "error_code": code, "route_failure": {**detail, "operation": operation},
         })
+        if login:
+            code = login["primary"]["reason_code"]
+            operation = login["primary"]["location"]["operation"]
+            stage = login["primary"]["location"]["stage"]
         problem = observed.get("primary")
         if problem and code and code not in REASONS and code not in REASON_ALIASES and status != "not_executed":
             # 某些步骤适配会把旧未登记码概括成通报名，历史仍保留原码与缺口精度。
@@ -388,8 +435,10 @@ def historical_observation(run, evidence):
                 candidates.append((code, problem))
         else:
             problem = None
-        actions = _historical_actions(step, task_type, saved, detail, operation, request_id)
+        actions = login["actions"] if login else _historical_actions(step, task_type, saved, detail, operation, request_id)
         for fact in actions:
+            if login and fact["operation"] == "password_verify" and operation == "password_verify":
+                fact["request_id"] = request_id
             fact["evidence_ref"] = _historical_ref(identity, fact["request_id"])
         if problem or actions:
             steps.append({"step": step, "diagnostic": {"primary": problem, "actions": actions}})

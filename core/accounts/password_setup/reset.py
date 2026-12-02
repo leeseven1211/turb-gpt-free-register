@@ -431,6 +431,94 @@ def _candidate_explicitly_rejected(result: dict) -> bool:
     return remote_code in {"incorrect_password", "invalid_password", "wrong_password"}
 
 
+def _prime_login_required_reset(
+    session, *, email: str, password: str, landing: str,
+) -> None:
+    """Prime the login-required reset state on the same auth session.
+
+    OpenAI answers a saved-password login with HTTP 401
+    ``password_reset_required``.  The subsequent /reset-password
+    send-otp call is only accepted when it runs on that same session;
+    starting a fresh forgot-password session returns ``invalid_auth_step``.
+    """
+    if not str(password or "").strip():
+        raise ProtocolPasswordResetError(
+            "password_missing", "登录后重置密码需要已保存的账号密码",
+            stage="login_password", category="configuration",
+            cause_code="password_missing",
+        )
+    path = urlparse(str(landing or "")).path.rstrip("/")
+    if path != "/log-in/password":
+        response = session.get(
+            _AUTH + "/log-in/password",
+            headers=session.get_auth_navigate_headers(referer=str(landing or _AUTH + "/")),
+            allow_redirects=True,
+        )
+        status = int(getattr(response, "status_code", 0) or 0)
+        if status != 200 or urlparse(str(getattr(response, "url", "") or "")).path.rstrip("/") != "/log-in/password":
+            raise ProtocolPasswordResetError(
+                "password_reset_login_page_unconfirmed",
+                "未能进入登录密码页，登录后重置流程尚未开始",
+                stage="login_password", cause_code="login_page_unconfirmed",
+                detail={"http_status": status},
+            )
+    try:
+        sentinel = request_sentinel_token(session, "password_verify")
+        sentinel_header, so_header = build_sentinel_header(session, sentinel, "password_verify")
+    except Exception as exc:
+        raise ProtocolPasswordResetError(
+            "password_reset_login_sentinel_failed",
+            "登录后重置流程的 sentinel 获取失败，未提交密码",
+            stage="login_password", category="network",
+            cause_code="password_sentinel_failed", retryable=True,
+        ) from exc
+    headers = session.get_auth_headers(referer=_AUTH + "/log-in/password")
+    headers["openai-sentinel-token"] = sentinel_header
+    if so_header:
+        headers["openai-sentinel-so-token"] = so_header
+    try:
+        response = session.post(
+            _AUTH + "/api/accounts/password/verify",
+            headers=headers,
+            data=json.dumps({"password": password}, separators=(",", ":")),
+            allow_redirects=False,
+        )
+    except Exception as exc:
+        raise ProtocolPasswordResetError(
+            "password_reset_login_request_unknown",
+            "登录后重置流程的密码校验请求未完成，结果未知",
+            stage="login_password", category="network",
+            cause_code="password_verify_request_unknown", retryable=True,
+            request_unknown=True,
+        ) from exc
+    status = int(getattr(response, "status_code", 0) or 0)
+    try:
+        payload = response.json() if getattr(response, "text", "") else {}
+    except Exception:
+        payload = {}
+    error = payload.get("error") if isinstance(payload, dict) else None
+    code = (
+        str((error or {}).get("code") or "")
+        if isinstance(error, dict)
+        else str((payload or {}).get("code") or "")
+        if isinstance(payload, dict) else ""
+    )
+    if status == 401 and code in {"password_reset_required", "password_change_required"}:
+        return
+    if 200 <= status < 300:
+        raise ProtocolPasswordResetError(
+            "password_reset_not_required",
+            "登录密码已直接通过，当前账号不需要登录后重置密码",
+            stage="login_password", cause_code="password_reset_not_required",
+        )
+    raise ProtocolPasswordResetError(
+        "password_reset_login_rejected",
+        "登录后重置流程的前置密码校验被远端拒绝",
+        stage="login_password", cause_code=code or f"http_{status}",
+        detail={"http_status": status, **({"remote_error_code": code} if code else {})},
+    )
+
+
 def run_protocol_password_reset(
     email: str,
     *,
@@ -443,8 +531,14 @@ def run_protocol_password_reset(
     new_password: str | None = None,
     refresh_config_snapshot: dict | None = None,
     replay_mode: str = "auto",
+    prime_login: bool = False,
 ) -> dict:
-    """按可用注册快照选择来源内核，保留没有历史快照的普通改密能力。"""
+    """按可用注册快照选择来源内核，保留没有历史快照的普通改密能力。
+
+    ``prime_login`` 用于登录页直接要求改密（``password_reset_required``）
+    的账号：先在同一个认证会话里提交已保存密码，拿到 OpenAI 的
+    reset-required 状态，再继续 /reset-password 流程。
+    """
     from core.accounts.password_setup.replay import public_replay_result
 
     replay_context = {"mode": replay_mode, "status": "compatible", "driver": "",
@@ -453,7 +547,7 @@ def run_protocol_password_reset(
         email, proxy=proxy, proxy_supplier=proxy_supplier, execution_fence=execution_fence,
         checkpoint=checkpoint, report=report, refresh_before_reset=refresh_before_reset,
         new_password=new_password, refresh_config_snapshot=refresh_config_snapshot,
-        replay_context=replay_context,
+        replay_context=replay_context, prime_login=prime_login,
     )
     if (not result.get("ok") and replay_context.get("prior_request_unknown")
             and result.get("password_confirmed") is not True):
@@ -469,7 +563,7 @@ def run_protocol_password_reset(
 def _run_password_reset(
     email: str, *, proxy=None, proxy_supplier=None, execution_fence=None,
     checkpoint=None, report=None, refresh_before_reset=True, new_password=None,
-    refresh_config_snapshot=None, replay_context: dict,
+    refresh_config_snapshot=None, replay_context: dict, prime_login: bool = False,
 ) -> dict:
     """走忘记密码流程重置账号密码；返回与账号补全一致的结果字典。"""
     from core import db
@@ -691,7 +785,7 @@ def _run_password_reset(
                 )
 
         _check_reset_mailbox(email)
-        if replay_snapshot and replay_context["driver"] == "sentinel_rs":
+        if replay_snapshot and replay_context["driver"] == "sentinel_rs" and not prime_login:
             from core.kernels.rust.sentinel_rs import run_native_password_reset
             from core.accounts.password_setup.transport_diagnostics import (
                 native_password_reset_failure_diagnostics,
@@ -786,7 +880,10 @@ def _run_password_reset(
                 session, authorize = _network_preflight_with_retry(
                     email, proxy, proxy_supplier=proxy_supplier,
                 )
-        session = PasswordResetAuthPageSession(session)
+        if not prime_login:
+            # 登录后重置必须在同一个已登录/已确认 reset-required 的会话里继续；
+            # 额外注入登录页的 auth_page 会让远端判成 invalid_auth_step。
+            session = PasswordResetAuthPageSession(session)
         if not replay_snapshot and cached.get("cookies"):
             from core.accounts.liveness.protocol.v3 import _restore_cookies
 
@@ -806,6 +903,12 @@ def _run_password_reset(
 
             note("password_reset", "授权落在邮箱验证页，先进入已有密码登录入口")
             authorize_landing = _open_offered_password_login(session, authorize_landing)
+        if prime_login:
+            _prime_login_required_reset(
+                session, email=email, password=_saved_password(account),
+                landing=authorize_landing,
+            )
+            note("password_reset", "登录页已确认要求重置密码，继续重置流程")
         reset_response = session.get(
             _RESET_PAGE, headers=session.get_auth_navigate_headers(referer=_AUTH + "/log-in/password"),
             allow_redirects=True,
@@ -819,7 +922,7 @@ def _run_password_reset(
             reset_status=getattr(reset_response, "status_code", None),
             reset_path=urlparse(str(getattr(reset_response, "url", "") or "")).path,
             restored_login_cookies=_has_login_cookies(cached),
-            auth_page_present=bool(session._auth_page),
+            auth_page_present=bool(getattr(session, "_auth_page", False)),
         )
         # 本轮已选中的设备交给后续重新认证，旧认证 Cookie 不作为新会话保存。
         if getattr(session, "device_id", None) and isinstance(getattr(session, "browser_profile", None), dict):
@@ -887,7 +990,9 @@ def _run_password_reset(
         response = session.post(_OTP_VALIDATE, headers=headers,
                                 data=json.dumps({"code": otp_code}), allow_redirects=False)
         payload = check_reset_response(response, stage="validate_otp")
-        session.observe_payload(payload)
+        observe_payload = getattr(session, "observe_payload", None)
+        if callable(observe_payload):
+            observe_payload(payload)
         continue_url = password_protocol._continuation(payload)
         if continue_url:
             from core.accounts.credentials import get_account_totp_secret_candidate

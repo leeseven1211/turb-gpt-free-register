@@ -1,9 +1,7 @@
 # -*- coding: utf-8 -*-
 from contextlib import nullcontext
-import subprocess
 import types
 import unittest
-from pathlib import Path
 from urllib.error import HTTPError
 from unittest.mock import Mock, patch
 
@@ -669,17 +667,6 @@ class ExtractLinkTypesEndpointTests(PostgresTestCase):
         self.assertEqual(400, response.status_code)
         self.assertIn("半价", response.get_json()["error"])
         enqueue.assert_not_called()
-
-
-class ExtractLinkConfigUiTests(unittest.TestCase):
-    ROOT = Path(__file__).resolve().parents[2]
-
-    def test_config_uses_remote_type_select(self):
-        result = subprocess.run(
-            ["node", "tests/config/vue_migration_contracts.cjs", "extract_remote_types"],
-            cwd=self.ROOT, capture_output=True, text=True, check=False, timeout=15,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

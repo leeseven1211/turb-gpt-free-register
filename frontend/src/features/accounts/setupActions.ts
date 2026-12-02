@@ -25,14 +25,16 @@ export interface AccountSetupDependencies {
   showRegistrationResult(result: RegistrationRetryReceipt, context: AccountActionContext,
     open: (entries: readonly RegistrationRetryEntry[]) => Promise<void>): void;
 }
-type AccountAction = 'password' | 'twofa' | 'password_change' | 'twofa_change' | 'complete';
+type AccountAction = 'password' | 'twofa' | 'password_change' | 'password_reset' | 'twofa_change' | 'complete';
 const accountActions: Readonly<Record<AccountAction, {label: string; type: string}>> = {
   password: {label: '补密码', type: 'password_setup'}, twofa: {label: '补 2FA', type: 'twofa_setup'},
-  password_change: {label: '修改密码', type: 'password_change'}, twofa_change: {label: '修改 2FA', type: 'twofa_change'},
+  password_change: {label: '修改密码', type: 'password_change'},
+  password_reset: {label: '重置密码', type: 'password_reset_required'}, twofa_change: {label: '修改 2FA', type: 'twofa_change'},
   complete: {label: '补全账号', type: 'account_completion'},
 };
 const bulkActions: Readonly<Record<string, AccountAction>> = {
   addPasswordSelectedAccounts: 'password', addTwofaSelectedAccounts: 'twofa', changePasswordSelectedAccounts: 'password_change',
+  resetPasswordSelectedAccounts: 'password_reset',
   changeTwofaSelectedAccounts: 'twofa_change', completeSelectedAccounts: 'complete',
 };
 const supported = new Set(['account-setup', 'setupSelectedAccounts', 'codex-stop', 'codex-reset-retrying', 'codex-retry',
@@ -176,8 +178,8 @@ export function createAccountSetupActions(base: AccountActionDependencies, deps:
       pending.add(key);
       // Capture the account-level retry guard before an asynchronous confirmation opens a duplicate path.
       if (isRetry(name)) {retryIds = context.accountIds; retryIds.forEach(value => retryPending.add(value));}
-      if (action && !isSingle(name) && ['password_change', 'twofa_change'].includes(action) && ids.length > 20) {
-        base.notify('修改密码或修改 2FA 单次最多操作 20 个账号'); return;
+      if (action && !isSingle(name) && ['password_change', 'password_reset', 'twofa_change'].includes(action) && ids.length > 20) {
+        base.notify('修改密码、重置密码或修改 2FA 单次最多操作 20 个账号'); return;
       }
       let confirmation: string;
       if (name === 'account-setup') confirmation = `补齐账号配置？\n\n${labelEmail}\n\n只执行账号密码、套餐查询和 Authenticator 2FA，不执行 Codex 授权。`;

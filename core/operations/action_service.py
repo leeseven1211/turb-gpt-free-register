@@ -646,16 +646,18 @@ def retry_legacy_account_task(task_id: int, *, operation_logger: logging.Logger 
             email=str(account.get("email") or ""),
             trigger="manual_retry",
         )
-    elif task_type in {"account_setup_retry", "password_setup", "password_change", "twofa_setup", "twofa_change"}:
+    elif task_type in {"account_setup_retry", "password_setup", "password_change", "password_reset_required", "twofa_setup", "twofa_change"}:
         step_map = {
             "account_setup_retry": None,
             "password_setup": {"password"},
             "password_change": {"password"},
+            "password_reset_required": {"password"},
             "twofa_setup": {"twofa"},
             "twofa_change": {"twofa"},
         }
         operation_map = {
             "password_change": "password_change",
+            "password_reset_required": "password_reset_required",
             "twofa_change": "twofa_change",
         }
         from config.account import completion_settings
@@ -743,7 +745,7 @@ def retry_runtime_task(task: Mapping[str, Any]) -> dict[str, Any]:
         steps = set(data.get("steps") or {"password", "plan_check", "twofa"})
         unavailable = account_setup_unavailable(
             steps, settings, force_twofa_change=bool(data.get("force_twofa_change")),
-            force_password_reset=task.get("task_type") == "password_change" or bool(data.get("force_password_reset")),
+            force_password_reset=task.get("task_type") in {"password_change", "password_reset_required"} or bool(data.get("force_password_reset")),
         )
     else:
         from core.registration import service as registration_service

@@ -1,4 +1,4 @@
-"""自动同步按原后端检查断联状态，必要时改为指定目标补传。"""
+"""自动同步按原后端与既有关联排队，首次上传才允许按邮箱导入。"""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -57,6 +57,8 @@ def queue_associated_targets(
             remote_account_ids = [item for item in remote_account_ids if item in associated_ids]
         if not remote_account_ids:
             return _disconnected(policy)
+    elif remote_account_ids is None and policy["remote_account_ids"]:
+        remote_account_ids = policy["remote_account_ids"]
     if remote_account_ids is None:
         return None
     if not remote_account_ids:

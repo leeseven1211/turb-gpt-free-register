@@ -97,7 +97,6 @@ class AccountOperationDeactivationPolicyTests(unittest.TestCase):
             patch("webui.routes.accounts._feature_unavailable", return_value=None),
             patch("webui.routes.accounts.db.get_account", return_value=_DEACTIVATED_ACCOUNT),
             patch("webui.routes.accounts.record_store.list_rows", return_value=[_DEACTIVATED_ACCOUNT]),
-            patch("webui.routes.accounts.account_task_store.create_batch") as create_batch,
             patch("webui.routes.accounts.account_bulk_submission.submit_accounts",
                   return_value={"accepted": False, "skipped": [{"id": 7, "reason": "账号已废号"}],
                                 "skipped_count": 1}),
@@ -122,6 +121,5 @@ class AccountOperationDeactivationPolicyTests(unittest.TestCase):
         self.assertEqual(1, plan_response.get_json()["skipped_count"])
         self.assertEqual(202, extract_response.status_code)
         self.assertEqual(1, extract_response.get_json()["skipped_count"])
-        create_batch.assert_not_called()
         enqueue_plan.assert_not_called()
         enqueue_extract.assert_not_called()

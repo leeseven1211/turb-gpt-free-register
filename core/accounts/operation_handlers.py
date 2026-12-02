@@ -14,7 +14,7 @@ from core.operations import action_service, task_gateway
 from core.operations.diagnostics.adapters.registration import resume_dispatch_observation
 
 RUNTIME_HANDLER_TYPES = frozenset({
-    "account_setup_retry", "password_setup", "password_change",
+    "account_setup_retry", "password_setup", "password_change", "password_reset_required",
     "twofa_setup", "twofa_change", "account_completion", "registration_resume",
 })
 _RUNTIME_HANDLER_LOCK = threading.RLock()

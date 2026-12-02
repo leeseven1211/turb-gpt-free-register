@@ -91,7 +91,7 @@ def _domain_adapter(run: Mapping, evidence: Sequence[Mapping], *, domain: str):
 _DOMAINS = {
     "registration": ("registration", "registration_resume", "sentinel_maintenance_check"),
     "account_setup": (
-        "twofa_retry", "account_setup_retry", "password_setup", "password_change",
+        "twofa_retry", "account_setup_retry", "password_setup", "password_change", "password_reset_required",
         "twofa_setup", "twofa_change", "email_change",
     ),
     "accounts_health": (

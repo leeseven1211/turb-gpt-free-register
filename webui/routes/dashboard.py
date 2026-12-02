@@ -15,7 +15,6 @@ from urllib.parse import urlparse
 import pyotp
 from flask import Response, jsonify, redirect, render_template, request, url_for
 
-from core import account_task_store
 from core.storage import admin_repository
 from core.storage.registration import analytics as registration_analytics
 from core.storage.task_query_context import task_query

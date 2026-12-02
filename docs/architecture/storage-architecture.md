@@ -9,16 +9,16 @@ core/storage/postgres.py   连接、schema、app_collections（调度状态、�
                          迁移期旧数据）
 core/storage/records.py     全部正常业务行级表：可行级 UPDATE、可跨进程原子抢占、可跨表事务
 core/storage/compat_export.py    兼容文件的去抖导出器（后台，不在写入主路径上）
-core/storage/db_legacy.py  账号、注册任务和邮箱等业务存储实现，建在上面三者之上
+core/storage/db_legacy.py  薄兼容重导出门面、快照测试接缝及通用 API/域名邮箱兼容导出注册点
 core/db.py               指向 storage.db_legacy 的旧模块兼容别名
-core/storage/operations/legacy_task_store.py  历史账号操作任务的三张关系表
+core/storage/operations/legacy_task_store.py  历史账号操作任务的三张关系表（仅保留历史读取、旧单重试与只读迁移兼容）
 core/account_task_store.py  指向 storage.operations.legacy_task_store 的旧模块兼容别名
 core/storage/proxy/pool.py  代理库存与独占/共享子租约的 PostgreSQL 协调
 core/proxy/supply.py      代理供应商后台补货、出口检测和固定供给参数适配
 core/email/remail/order_coordinator.py  Remail 意图 CAS、原订单恢复和交付收口
 ```
 
-其余领域仓储按 `core/storage/{accounts,registration,email,codex,operations,extract_link,proxy}/` 归组；根部保留连接、记录、兼容导出和运行配置等跨业务基础设施。原 `core.storage.accounts`、`core.storage.registration`、`core.storage.codex` 全模块名以同名包保留，现有门面和委托行为没有随目录变化拆开。统一任务存储入口是 `core.storage.operations.store`，`core.operation_task_store` 是它的模块级兼容别名。运行配置仓库位于 `core/storage/runtime_config.py`，由 `config/runtime.py` 继续延迟调用。
+账号（`core/storage/accounts/`）、注册任务（`core/storage/registration/jobs_repository.py`）、邮箱池（`core/storage/email/pool_repository.py`）和 Codex 凭证（`core/storage/codex/repository.py`）实现已全部下沉到对应领域仓储；其余领域仓储按 `core/storage/{accounts,registration,email,codex,operations,extract_link,proxy}/` 归组；根部保留连接、记录、兼容导出和运行配置等跨业务基础设施。原 `core.storage.accounts`、`core.storage.registration`、`core.storage.codex`、`core.storage.email.pool` 全模块名以同名包或门面模块保留并直接从领域仓储导出，不再通过 `db_legacy` 代理。统一任务存储入口是 `core.storage.operations.store`，`core.operation_task_store` 是它的模块级兼容别名。运行配置仓库位于 `core/storage/runtime_config.py`，由 `config/runtime.py` 继续延迟调用。
 
 ### 表
 

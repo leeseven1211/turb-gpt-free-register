@@ -55,6 +55,21 @@ def test_unknown_type_keeps_raw_code_for_the_normalizer():
     assert diagnostic["primary"]["resolution"] == "missing"
 
 
+@pytest.mark.parametrize("submitted", [False, True])
+def test_login_required_reset_type_keeps_actual_reset_mutation_in_history(submitted):
+    from core.operations.diagnostics.adapters.registry import adapt_historical_diagnostic
+
+    run = {"id": 31, "run_id": 31, "task_id": 17, "task_type": "password_reset_required", "status": "failed",
+           "result_summary": {"stage": "password_reset", "error_code": "password_reset_request_unknown",
+                              "mutation_submitted": submitted, "remote_receipt_state": "unknown"}}
+    observation = adapt_historical_diagnostic(run)
+    for _ in range(2):
+        observation = normalize_diagnostic(context=run, observation=observation, evidence=[], legacy=run)
+        assert [item["operation"] for item in observation["actions"]] == ["password_reset"]
+        assert observation["actions"][0]["submission"] == ("submitted" if submitted else "not_submitted")
+        assert observation["primary"]["reason_code"] == "password_reset_request_unknown"
+
+
 @pytest.mark.parametrize("field,foreign", [
     ("task_id", 18), ("run_id", 32), ("attempt_id", 9),
     ("execution_id", "foreign"), ("run_uuid", "foreign-run"),

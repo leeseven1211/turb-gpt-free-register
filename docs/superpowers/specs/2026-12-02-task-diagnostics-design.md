@@ -1,10 +1,10 @@
 # 统一任务诊断实施设计
 
-日期：2026-12-02。状态：已确认，实施中。设计核对基线：`658e92c5`；实施基线：`e5a2b269`。已有并行会话改动作为基线保留。
+日期：2026-12-02。状态：代码实施与本地验收完成，发布及真实历史更正未执行。设计核对基线：`658e92c5`；实施基线：`e5a2b269`；最终整合主干：`7e5a6e65`。已有并行会话改动作为基线保留。
 
 ## 1. 目标与方案选择
 
-本方案统一“在哪个动作停止、为什么停止、远端结果是否确定、依据是什么”的表达，覆盖当前 40 个任务模板。保留现有 Task/Run/Event、执行器、资源租约及结算框架。采取“新增规范诊断，逐域接入，统一读取，分批规范化历史记录”的渐进路径。
+本方案统一“在哪个动作停止、为什么停止、远端结果是否确定、依据是什么”的表达，覆盖当前 41 个任务模板（原设计 40 个，主干新增登录后重置密码后补齐为 41 个）。保留现有 Task/Run/Event、执行器、资源租约及结算框架。采取“新增规范诊断，逐域接入，统一读取，分批规范化历史记录”的渐进路径。
 
 不选择继续堆叠文本关键词：无法修复生产端信息丢失及展示推断反写。也不选择重写全部状态机：现有证据只支持诊断链路重构，重写会扩大到注册、请求及恢复行为。
 
@@ -263,7 +263,7 @@ progress 构建步骤图保留现有过程事件，但 failure 摘要读取同�
 
 | 子批 | 类型（数量） | 实施映射与交付 |
 |---|---|---|
-| 2A | twofa_retry、account_setup_retry、password_setup、password_change、twofa_setup、twofa_change、email_change（7） | pending 2FA 增主原因及历史关联；保留本次未提交；修正 0 ID 观察丢失；完整透传协议/浏览器原因；所有 setup 步骤统一聚合；换绑和密码在原 catch/return 记录明确证据。 |
+| 2A | twofa_retry、account_setup_retry、password_setup、password_change、password_reset_required、twofa_setup、twofa_change、email_change（8） | pending 2FA 增主原因及历史关联；保留本次未提交；修正 0 ID 观察丢失；完整透传协议/浏览器原因；所有 setup 步骤统一聚合；换绑和密码在原 catch/return 记录明确证据；登录后重置分别记录前置密码验证与新密码提交。 |
 | 2B | live_check、token_refresh、plan_check、deactivation_mail、account_inspection、account_inspection_batch、account_inspection_item（7） | 认证 cause/diagnostics→primary/evidence；逐国 code/summary→issues；自动刷新→related_causes；巡检保留 AT 与套餐独立成果；修正批量 code/error_code 错配。 |
 | 2C | codex_retry、codex_token_refresh、c2a_scan、c2a_session_reimport、sub2api_scan、sub2api_sync、sub2api_manual_upload（7） | 授权动作、回调、凭证写回/读回分开；扫描、修复提交和修复结果分开；替换只保存少数原因的诊断白名单为目录控制；远端已有确认事实沿用。 |
 | 2D | extract_link、sales_sync（2） | failure_code 按 provider 映射；补 payment/plus/aftercare/remote_sync 模板和观察；支付与到账分开；销售首个写错误与后续回读错误同时保留。 |
@@ -274,7 +274,7 @@ progress 构建步骤图保留现有过程事件，但 failure 摘要读取同�
 
 2A 试点保留原 pending 返回及原 remote_request_started，不擅自清候选密钥或增加激活探测。2B 巡检当前 AT 成功而套餐失败仍 success，首轮保留，issues 展示套餐失败。2E Team 全失败但旧状态 partial_success 的问题，用 aggregate.observed_outcome=all_failed 如实补充，不在诊断提交中改持久状态。
 
-聚合摘要最多保留 20 个原因组、每组最多 5 个样本引用；完整逐项结果沿原明细分页获取。此限制只影响摘要，不丢失原始原因记录。所有 40 类型最终须有“生产端→存储→API→标签/筛选”往返测试。
+聚合摘要最多保留 20 个原因组、每组最多 5 个样本引用；完整逐项结果沿原明细分页获取。此限制只影响摘要，不丢失原始原因记录。41 类型的实际入口和公共“生产端→存储→API→标签/筛选”链路须有可追溯覆盖；两类旧模板仅保留历史消费入口。具体证据见[类型覆盖矩阵](../../architecture/task-diagnostics-coverage.md)，公共链路通过不等于每类均执行过真实业务或浏览器验收。
 
 ## 9. 历史规范化与更正
 

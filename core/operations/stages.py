@@ -287,6 +287,17 @@ TASK_TEMPLATES: _FLOW = {
         ),
         _s("password_completion", *PASSWORD_COMPLETION_STAGES, depends_on=("set_password",)),
     ),
+    "password_reset_required": _flow(
+        _s("network"),
+        _s("authenticate", "login_password", "email_otp", depends_on=("network",)),
+        _s(
+            "set_password",
+            "password_reset", "password_reset_otp", "password_checkpoint",
+            *PASSWORD_RESET_SUB_STAGES,
+            depends_on=("authenticate",),
+        ),
+        _s("password_completion", *PASSWORD_COMPLETION_STAGES, depends_on=("set_password",)),
+    ),
     "twofa_setup": _flow(_s("network"), _s("set_twofa", "twofa", "twofa_result", depends_on=("network",))),
     "twofa_change": _flow(
         _s("network"), _s("browser", depends_on=("network",)),
@@ -497,11 +508,11 @@ def flow_for(task_type: Any, run: dict[str, Any] | None = None) -> list[dict[str
     password_driver = str(result_summary.get("password_driver") or config.get("password_driver") or "").lower()
     twofa_driver = str(result_summary.get("twofa_driver") or config.get("twofa_driver") or "").lower()
     if (
-        task_key in {"password_setup", "password_change", "account_setup_retry", "account_completion"}
+        task_key in {"password_setup", "password_change", "password_reset_required", "account_setup_retry", "account_completion"}
         and password_driver == "protocol"
         and not result_summary.get("browser_opened")
         and not data.get("force_twofa_change")
-        and (task_key in {"password_setup", "password_change"} or twofa_driver not in {"browser", "roxy", "roxybrowser", "browser_fallback"})
+        and (task_key in {"password_setup", "password_change", "password_reset_required"} or twofa_driver not in {"browser", "roxy", "roxybrowser", "browser_fallback"})
     ):
         flow = tuple(item for item in flow if item["id"] != "browser")
     if task_key == "codex_retry" and run is not None:
@@ -510,14 +521,14 @@ def flow_for(task_type: Any, run: dict[str, Any] | None = None) -> list[dict[str
     planned_value = result_summary.get("planned_steps")
     planned_steps = planned_value if isinstance(planned_value, (list, tuple)) else []
     planned = {str(value).strip().lower() for value in planned_steps if str(value).strip()}
-    if not planned or task_key not in {"password_setup", "password_change", "twofa_setup", "twofa_change", "twofa_retry", "account_setup_retry", "account_completion"}:
+    if not planned or task_key not in {"password_setup", "password_change", "password_reset_required", "twofa_setup", "twofa_change", "twofa_retry", "account_setup_retry", "account_completion"}:
         return [dict(item, raw_stages=list(item["raw_stages"])) for item in flow]
     allowed = set()
     # planned_steps 使用 operation 层名称而非 UI ID；在此做兼容翻译，
     # 保证模板和投影共用一套定义，明确收窄的计划不会重新展示全部分支。
     if task_key == "password_setup":
         allowed = {"network", "browser", "authenticate", "set_password"}
-    elif task_key == "password_change":
+    elif task_key in {"password_change", "password_reset_required"}:
         allowed = {"network", "browser", "authenticate", "set_password", "password_completion"}
     elif task_key in {"twofa_setup", "twofa_change", "twofa_retry", "account_setup_retry"}:
         allowed = {"network"}
@@ -565,7 +576,7 @@ def business_step_id(task_type: Any, raw_stage: Any, run: dict[str, Any] | None 
 
 
 _ACCOUNT_SETUP_TASK_TYPES = {
-    "account_setup_retry", "password_setup", "password_change",
+    "account_setup_retry", "password_setup", "password_change", "password_reset_required",
     "twofa_setup", "twofa_change", "twofa_retry",
 }
 

@@ -39,6 +39,20 @@ describe('规范诊断统一呈现', () => {
     expect(wrapper.text()).not.toContain('失败位置：分配网络');
     wrapper.unmount();
   });
+  it('注册密码失败的规范认证步骤与进度使用相同中文名称', () => {
+    const registration = {...task, task_type: 'registration', diagnostic: {...diagnostic,
+      scope: {...diagnostic.scope, task_type: 'registration'}, primary: {...diagnostic.primary,
+        location: {...diagnostic.primary.location, step_id: 'authenticate', stage: 'password', operation: 'password_create'}},
+    }} as OperationTask;
+    const wrapper = mount(TaskFailure, {props: {execution: registration, status: 'failed'}});
+    const location = wrapper.findAll('p').find(element => element.text().startsWith('停止位置：'));
+    expect(location?.text()).toBe('停止位置：登录验证 · 创建密码');
+    wrapper.unmount();
+    const table = mount(TaskTable, {props: {items: [registration], selected: new Set<string>(), loading: false, busy: false, error: ''}});
+    expect(table.get('td[data-label="当前步骤"]').text()).toContain('登录验证 · 创建密码');
+    expect(table.get('td[data-label="当前步骤"]').text()).not.toContain('authenticate');
+    table.unmount();
+  });
   it('过期诊断不再显示过期位置或确定原因', () => {
     const wrapper = mount(TaskTable, {props: {items: [{...task, diagnostic_state: 'stale', diagnostic: null}], selected: new Set<string>(), loading: false, busy: false, error: ''}});
     expect(wrapper.text()).toContain('诊断已过期');

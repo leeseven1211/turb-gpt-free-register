@@ -22,7 +22,6 @@ from psycopg_pool import PoolTimeout
 from core.accounts.inspection import service as account_inspection_service
 from core.accounts import registration_retry as account_registration_retry
 from core.accounts.query import PLUS_SCOPES
-from core import account_task_store
 from core.storage import admin_repository
 from core.storage.accounts import bulk_mutations as account_bulk_mutations
 from core.storage.accounts import bulk_reads as account_bulk_reads
@@ -539,6 +538,14 @@ def create_accounts_blueprint(context: WebUIContext):
                 operation="password_change",
                 replay_mode=replay_mode,
             )
+        elif action == "password_reset":
+            queued = _enqueue_account_setup(
+                acc_id,
+                trigger=trigger,
+                steps={"password"},
+                task_type="password_reset_required",
+                operation="password_reset_required",
+            )
         elif action == "twofa_change":
             queued = _enqueue_account_setup(
                 acc_id,
@@ -550,7 +557,7 @@ def create_accounts_blueprint(context: WebUIContext):
         elif action == "complete":
             queued = _enqueue_account_completion(acc_id, trigger=trigger)
         else:
-            return {"accepted": False, "error": "action 只支持 password、twofa、password_change、twofa_change、complete"}, 400
+            return {"accepted": False, "error": "action 只支持 password、twofa、password_change、password_reset、twofa_change、complete"}, 400
         if queued.get("busy"):
             return {"accepted": False, **queued}, 409
         if queued.get("accepted"):
@@ -624,12 +631,12 @@ def create_accounts_blueprint(context: WebUIContext):
         data = request.get_json(silent=True) or {}
         action = str(data.get("action") or "").strip().lower()
         raw_ids = data.get("account_ids") or data.get("ids") or []
-        if action not in {"password", "twofa", "password_change", "twofa_change", "complete"}:
-            return jsonify({"ok": False, "error": "action 只支持 password、twofa、password_change、twofa_change、complete"}), 400
+        if action not in {"password", "twofa", "password_change", "password_reset", "twofa_change", "complete"}:
+            return jsonify({"ok": False, "error": "action 只支持 password、twofa、password_change、password_reset、twofa_change、complete"}), 400
         if not isinstance(raw_ids, list) or not raw_ids:
             return jsonify({"ok": False, "error": "account_ids 必须是非空数组"}), 400
-        if action in {"password_change", "twofa_change"} and len(raw_ids) > 20:
-            return jsonify({"ok": False, "error": "修改密码或修改 2FA 单次最多操作 20 个账号"}), 400
+        if action in {"password_change", "password_reset", "twofa_change"} and len(raw_ids) > 20:
+            return jsonify({"ok": False, "error": "修改密码、重置密码或修改 2FA 单次最多操作 20 个账号"}), 400
         if len(raw_ids) > 500:
             return jsonify({"ok": False, "error": "单次最多操作 500 个账号"}), 400
         result = account_bulk_submission.submit_accounts(

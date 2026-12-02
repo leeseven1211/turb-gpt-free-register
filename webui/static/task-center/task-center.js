@@ -1,9 +1,9 @@
 import { A as e, C as t, F as n, G as r, H as i, K as a, L as o, M as s, Q as c, S as l, V as u, X as d, Z as f, _ as p, a as m, c as h, d as g, dt as _, et as v, f as y, ft as b, g as x, h as S, i as C, j as ee, k as w, l as T, lt as E, m as D, n as O, nt as k, o as A, s as te, st as j, t as M, v as N, x as P } from "./_plugin-vue_export-helper-BSZsFlS8.js";
 import { n as F, t as I } from "./tasks-DASuZ-am.js";
 import { t as ne } from "./bulkMutations-3wwPI3-H.js";
-import { A as L, B as R, C as re, D as z, E as B, F as V, I as H, L as U, M as ie, N as W, O as ae, P as oe, R as se, S as ce, T as G, V as le, _ as K, a as q, b as J, c as Y, d as X, f as ue, g as de, h as fe, i as pe, j as me, k as he, l as ge, m as _e, n as ve, o as ye, p as be, r as xe, s as Se, t as Ce, u as we, v as Te, w as Z, x as Ee, y as De, z as Oe } from "./DiagnosticPanel-BPmLmAP-.js";
+import { A as L, B as R, C as re, D as z, E as B, F as V, I as H, L as U, M as ie, N as W, O as ae, P as oe, R as se, S as ce, T as G, V as le, _ as K, a as q, b as J, c as Y, d as X, f as ue, g as de, h as fe, i as pe, j as me, k as he, l as ge, m as _e, n as ve, o as ye, p as be, r as xe, s as Se, t as Ce, u as we, v as Te, w as Z, x as Ee, y as De, z as Oe } from "./DiagnosticPanel-BoLP4JM8.js";
 import { a as ke, i as Ae, n as je } from "./taskIds-BlchWwUp.js";
-import { t as Me } from "./errorLabels-BziNmvVq.js";
+import { t as Me } from "./errorLabels-BVDq84hb.js";
 import { n as Ne } from "./time-DOD6oyhP.js";
 import { n as Pe, r as Fe, t as Ie } from "./ListFilterSummary-CVBQXPLg.js";
 import { n as Le, t as Re } from "./ColumnResizer-SH_iGXBa.js";
@@ -1042,6 +1042,7 @@ var qe = {
 		types: [
 			"password_setup",
 			"password_change",
+			"password_reset_required",
 			"twofa_setup",
 			"twofa_change",
 			"twofa_retry",
@@ -1663,6 +1664,7 @@ var Jr = {
 	account_setup_retry: "账号配置完成",
 	password_setup: "密码已补齐",
 	password_change: "密码已修改",
+	password_reset_required: "登录后密码已重置",
 	twofa_setup: "双重验证已设",
 	twofa_change: "双重验证已改",
 	account_completion: "账号已补全",

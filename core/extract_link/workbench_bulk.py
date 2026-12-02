@@ -156,8 +156,9 @@ def sync_status_many(chunk, parameters, *, conn):
 
 
 def _after_sync(chunk, parameters, items):
-    from core import account_task_store
-    account_task_store.notify_dispatch()
+    from core.operations import task_gateway
+
+    task_gateway.notify_dispatch()
 
 
 def register_handlers(register=None):

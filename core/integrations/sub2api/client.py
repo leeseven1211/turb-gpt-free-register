@@ -248,35 +248,44 @@ def _account_missing_response(response: requests.Response) -> bool:
     return code in (404, "404") and str(body.get("message") or "").strip().casefold() == "account not found"
 
 
-def _request_json(config: _ClientConfig, method: str, path: str, *, stage: str, checkpoint: Callable[[], None] | None = None, account_id: int | None = None, uploaded: bool = False, **kwargs: Any) -> Any:
-    _checkpoint(checkpoint, config=config, stage=stage, account_id=account_id, uploaded=uploaded)
+def _request_json(config: _ClientConfig, method: str, path: str, *, stage: str, checkpoint: Callable[[], None] | None = None, account_id: int | None = None, uploaded: bool = False, session: requests.Session | None = None, **kwargs: Any) -> Any:
     account_lookup = (
         method == "get" and stage == "resolve_account" and type(account_id) is int
         and account_id > 0 and path == f"{_ACCOUNTS_PATH}/{account_id}"
     )
     if account_lookup:
         kwargs["allow_redirects"] = False
-    status = None
-    try:
-        response = getattr(requests, method)(f"{config.base}{path}", headers=config.headers, timeout=config.timeout, **kwargs)
-        status = int(response.status_code)
-        if not 200 <= status < 300:
-            if status == 404 and account_lookup and _account_missing_response(response):
-                raise Sub2ApiSyncError(stage, "sub2api_account_missing", "Sub2API 目标账号已不存在")
-            raise _sync_http_failure(stage, status)
-        body = response.json()
-        if not isinstance(body, dict) or body.get("code") not in (None, 0, 200):
-            raise Sub2ApiSyncError(stage, "sub2api_operation_rejected", "Sub2API 未确认本次操作成功")
-        return body.get("data", body)
-    except Exception as exc:
-        error = exc if isinstance(exc, Sub2ApiSyncError) else _safe_sync_failure(stage, exc)
-        error.diagnostic_http_status = status
-        if error is not exc:
-            error.diagnostic_exception_type = type(exc).__name__
-        error.uploaded = uploaded
-        error.sub2api_account_id = account_id
-        error.backend_identity = config.backend_identity
-        raise error from None
+    transport = session if session is not None else requests
+    for attempt in range(2 if method == "get" else 1):
+        _checkpoint(checkpoint, config=config, stage=stage, account_id=account_id, uploaded=uploaded)
+        can_retry = method == "get" and attempt == 0
+        status = None
+        try:
+            response = getattr(transport, method)(f"{config.base}{path}", headers=config.headers, timeout=config.timeout, **kwargs)
+            status = int(response.status_code)
+            if can_retry and status in (502, 503, 504):
+                response.close()
+                continue
+            if not 200 <= status < 300:
+                if status == 404 and account_lookup and _account_missing_response(response):
+                    raise Sub2ApiSyncError(stage, "sub2api_account_missing", "Sub2API 目标账号已不存在")
+                raise _sync_http_failure(stage, status)
+            body = response.json()
+            if not isinstance(body, dict) or body.get("code") not in (None, 0, 200):
+                raise Sub2ApiSyncError(stage, "sub2api_operation_rejected", "Sub2API 未确认本次操作成功")
+            return body.get("data", body)
+        except Exception as exc:
+            # 写入结果可能已生效；仅为只读请求重试暂时性网络故障。
+            if can_retry and isinstance(exc, (requests.Timeout, requests.ConnectionError)):
+                continue
+            error = exc if isinstance(exc, Sub2ApiSyncError) else _safe_sync_failure(stage, exc)
+            error.diagnostic_http_status = status
+            if error is not exc:
+                error.diagnostic_exception_type = type(exc).__name__
+            error.uploaded = uploaded
+            error.sub2api_account_id = account_id
+            error.backend_identity = config.backend_identity
+            raise error from None
 
 
 def _remote_email(account: dict[str, Any]) -> str:
@@ -292,7 +301,7 @@ def _remote_email(account: dict[str, Any]) -> str:
     return match.group(0).casefold() if match else ""
 
 
-def _list_accounts(config: _ClientConfig, *, status: str | None = None, email: str | None = None, group_id: int | None = None, checkpoint: Callable[[], None] | None = None) -> list[dict[str, Any]]:
+def _list_accounts(config: _ClientConfig, *, status: str | None = None, email: str | None = None, group_id: int | None = None, checkpoint: Callable[[], None] | None = None, session: requests.Session | None = None) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     seen: set[int] = set()
     page = 1
@@ -302,7 +311,7 @@ def _list_accounts(config: _ClientConfig, *, status: str | None = None, email: s
             params["status"] = status
         if group_id is not None:
             params["group"] = group_id
-        data = _request_json(config, "get", _ACCOUNTS_PATH, stage="list_accounts", checkpoint=checkpoint, params=params)
+        data = _request_json(config, "get", _ACCOUNTS_PATH, stage="list_accounts", checkpoint=checkpoint, session=session, params=params)
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise Sub2ApiSyncError("list_accounts", "sub2api_response_invalid", "Sub2API 账号列表格式无效", backend_identity=config.backend_identity)
@@ -380,18 +389,22 @@ def list_configured_error_accounts(
         wanted = list(dict.fromkeys(_positive_id(value) for value in (group_ids or [])))
     except ValueError:
         raise _config_invalid() from None
-    if not wanted:
-        return _list_accounts(config, status="error")
-    result = []
-    seen: set[int] = set()
-    selected = set(wanted)
-    for group_id in wanted:
-        for account in _list_accounts(config, status="error", group_id=group_id):
-            # 远端忽略查询参数时仍按实际归属限制范围。
-            if account["id"] not in seen and _account_group_ids(account) & selected:
-                result.append(account)
-                seen.add(account["id"])
-    return result
+    session = requests.Session()
+    try:
+        if not wanted:
+            return _list_accounts(config, status="error", session=session)
+        result = []
+        seen: set[int] = set()
+        selected = set(wanted)
+        for group_id in wanted:
+            for account in _list_accounts(config, status="error", group_id=group_id, session=session):
+                # 远端忽略查询参数时仍按实际归属限制范围。
+                if account["id"] not in seen and _account_group_ids(account) & selected:
+                    result.append(account)
+                    seen.add(account["id"])
+        return result
+    finally:
+        session.close()
 
 
 def list_configured_account_inventory(*, expected_backend: str | None = None) -> dict[int, str]:

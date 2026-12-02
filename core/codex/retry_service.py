@@ -420,7 +420,7 @@ def _run_protocol_direct_twofa(
         )
     existing_secret = str(account.get("totp_secret") or "").strip()
     if existing_secret and not _totp_setup_pending(account):
-        account_task_store.append_event(
+        _report_account_setup_event(
             task_id,
             stage="twofa",
             message="账号已有 Authenticator 2FA，跳过重复设置",
@@ -441,7 +441,7 @@ def _run_protocol_direct_twofa(
         }
 
     access_token = str(account.get("access_token") or "").strip()
-    account_task_store.append_event(
+    _report_account_setup_event(
         task_id,
         stage="twofa",
         message=(
@@ -492,7 +492,7 @@ def _run_protocol_direct_twofa(
     def _protocol_reauth() -> str:
         if not protocol_reauth_enabled:
             raise RuntimeError("协议 2FA 需要近期认证，但已关闭协议重认证")
-        account_task_store.append_event(
+        _report_account_setup_event(
             task_id,
             stage="twofa",
             message="协议 2FA 需要近期认证，转为协议邮箱重认证获取新 AT",
@@ -510,7 +510,7 @@ def _run_protocol_direct_twofa(
                 raise RuntimeError("协议重认证未返回新的 access_token")
             if not db.update_account_session(email, normalized):
                 raise RuntimeError("协议重认证取得新 AT，但写回账号失败")
-            account_task_store.append_event(
+            _report_account_setup_event(
                 task_id,
                 stage="token",
                 message="协议邮箱重认证取得的新 AT 已写回账号",
@@ -587,7 +587,7 @@ def _run_protocol_direct_twofa(
             error.setup_diagnostic = setup_diagnostics.twofa_writeback_failure(error, protocol=True)
             raise error
     check_stop_requested(email)
-    account_task_store.append_event(
+    _report_account_setup_event(
         task_id,
         stage="twofa_result",
         message="协议已启用 Authenticator 2FA，未打开浏览器",
@@ -620,7 +620,7 @@ def _run_retry_plan_check(
 ) -> dict | None:
     """补跑前同步补查套餐；失败只记事件，不阻断后续账号动作。"""
     if str(account.get("plan_check_status") or "").lower() == "success":
-        account_task_store.append_event(
+        _report_account_setup_event(
             task_id,
             stage="plan_check",
             message="账号已有成功套餐记录，跳过重复查询",
@@ -629,7 +629,7 @@ def _run_retry_plan_check(
         return {"status": "success", "ok": True, "message": "账号已有成功套餐记录"}
     token = str(account.get("access_token") or "").strip()
     if not token:
-        account_task_store.append_event(
+        _report_account_setup_event(
             task_id,
             stage="plan_check",
             message="账号缺少 access_token，暂时无法补查套餐",
@@ -637,7 +637,7 @@ def _run_retry_plan_check(
             state="skipped",
         )
         return None
-    account_task_store.append_event(
+    _report_account_setup_event(
         task_id,
         stage="plan_check",
         message="账号缺少成功套餐记录，开始补查套餐",
@@ -661,7 +661,7 @@ def _run_retry_plan_check(
                 source="plan_check",
             )
         if result.get("ok"):
-            account_task_store.append_event(
+            _report_account_setup_event(
                 task_id,
                 stage="plan_check_result",
                 message="套餐查询完成",
@@ -674,7 +674,7 @@ def _run_retry_plan_check(
                 state="success",
             )
         else:
-            account_task_store.append_event(
+            _report_account_setup_event(
                 task_id,
                 stage="plan_check_result",
                 message="套餐查询失败，继续执行其它补跑步骤",
@@ -697,7 +697,7 @@ def _run_retry_plan_check(
                 result,
                 source="plan_check",
             )
-            account_task_store.append_event(
+            _report_account_setup_event(
                 task_id,
                 stage="plan_check_result",
                 message="套餐查询确认账号已废号，已停止后续配置",
@@ -710,7 +710,7 @@ def _run_retry_plan_check(
                 state="failed",
             )
             return result
-        account_task_store.append_event(
+        _report_account_setup_event(
             task_id,
             stage="plan_check_result",
             message="套餐查询异常，继续执行其它补跑步骤",
@@ -827,7 +827,7 @@ def _build_roxy_twofa_setup(
         setup_pending = _totp_setup_pending(current)
         if active_secret and not setup_pending and not force_reconfigure:
             state["secret"] = existing_secret
-            account_task_store.append_event(
+            _report_account_setup_event(
                 task_id,
                 stage="twofa",
                 message="账号已有 Authenticator 2FA，跳过重复设置",
@@ -837,7 +837,7 @@ def _build_roxy_twofa_setup(
             return False
 
         check_stop_requested(email)
-        account_task_store.append_event(
+        _report_account_setup_event(
             task_id,
             stage="twofa",
             message="账号未设置 2FA，开始启用 Authenticator",
@@ -864,7 +864,7 @@ def _build_roxy_twofa_setup(
             with _ACCOUNT_SETUP_DB_LOCK:
                 if not db.mark_account_totp_disabled_for_rotation(email):
                     raise RuntimeError("旧 Authenticator 已关闭，但本地状态写回失败")
-            account_task_store.append_event(
+            _report_account_setup_event(
                 task_id,
                 stage="twofa",
                 message="已确认远端旧 Authenticator 关闭，等待新密钥启用",
@@ -973,7 +973,7 @@ def _build_roxy_twofa_setup(
                     )
                     raise error
             check_stop_requested(email)
-            account_task_store.append_event(
+            _report_account_setup_event(
                 task_id,
                 stage="twofa_result",
                 message="Authenticator 2FA 已启用",
@@ -995,7 +995,7 @@ def _build_roxy_twofa_setup(
                     "failed",
                     f"{type(exc).__name__}: {str(exc)[:220]}",
                 )
-            account_task_store.append_event(
+            _report_account_setup_event(
                 task_id,
                 stage="twofa_result",
                 message="Authenticator 2FA 设置失败，已停止后续账号流程",
@@ -1510,6 +1510,7 @@ def run_twofa_worker(
     password_driver_override: str | None = None,
     plan_driver_override: str | None = None,
     force_password_reset: bool = False,
+    force_password_reset_login: bool = False,
     force_twofa_change: bool = False,
     execution_fence: dict | None = None,
     proxy_country_override: str | None = None,
@@ -1559,7 +1560,7 @@ def run_twofa_worker(
     try:
         account = db.get_account_by_email(email) or {}
         diagnostic_boundary = ("account_setup_execution_failed", "runtime", None)
-        if task_id is None:
+        if task_id is None and manage_task:
             task_id = account_task_store.create_task(
                 task_type=("password_setup" if requested_steps == {"password"} else "twofa_retry"),
                 account_id=int(account.get("id") or 0) or None,
@@ -1573,7 +1574,7 @@ def run_twofa_worker(
         if manage_task:
             account_task_store.start_task(task_id, message=f"开始处理{ '、'.join(setup_labels) }")
 
-        task_row = account_task_store.get_task(task_id) or {}
+        task_row = (account_task_store.get_task(task_id) or {}) if task_id else {}
         raw_path = target_log_path or task_row.get("log_file") or log_path(email)
         try:
             path = task_run_log.resolve_path(raw_path, for_write=True)
@@ -1887,10 +1888,11 @@ def run_twofa_worker(
                         checkpoint=check_password_reset,
                         report=lambda **event: _report_account_setup_event(task_id, **event),
                         proxy_supplier=acquire_password_route,
-                        refresh_before_reset=bool((execution_settings or {}).get(
+                        refresh_before_reset=(False if force_password_reset_login else bool((execution_settings or {}).get(
                             "password_change_refresh_before_reset",
                             getattr(account_cfg, "ACCOUNT_PASSWORD_CHANGE_REFRESH_BEFORE_RESET", True),
-                        )),
+                        ))),
+                        prime_login=force_password_reset_login,
                         **({"refresh_config_snapshot": {
                             "refresh_driver": execution_settings.get("at_refresh_driver"),
                             "refresh_protocol_version": execution_settings.get("protocol_version"),
@@ -2072,7 +2074,7 @@ def run_twofa_worker(
         from core.codex.roxy.oauth import run_roxy_chatgpt_account_action
 
         def _report_browser_login_stage(**event) -> None:
-            account_task_store.append_event(
+            _report_account_setup_event(
                 task_id,
                 stage=str(event.get("stage") or "browser"),
                 message=str(event.get("message") or "浏览器登录处理中"),
@@ -2527,7 +2529,7 @@ def _run_worker_legacy(
 
         from core.codex.oauth import run_codex_oauth
 
-        task_row = account_task_store.get_task(task_id) or {}
+        task_row = (account_task_store.get_task(task_id) or {}) if task_id else {}
         raw_path = target_log_path or task_row.get("log_file") or log_path(email)
         try:
             path = task_run_log.resolve_path(raw_path, for_write=True)
@@ -2571,7 +2573,7 @@ def _run_worker_legacy(
         if oauth_driver == "same_as_registration":
             oauth_driver = str(getattr(roxy_cfg, "REGISTRATION_DRIVER", "protocol") or "protocol").strip().lower()
             oauth_driver = registration_codex_driver(oauth_driver)
-        account_task_store.append_event(
+        _report_account_setup_event(
             task_id,
             stage="driver",
             message=f"使用 {oauth_driver or 'protocol'} 驱动执行 Codex OAuth",
@@ -2611,7 +2613,7 @@ def _run_worker_legacy(
             account_route.public_dict().get("network_route"),
             account_route.public_dict().get("proxy_used") or "-",
         )
-        account_task_store.append_event(
+        _report_account_setup_event(
             task_id,
             stage="network",
             message="已分配账号补跑线路",
@@ -2646,7 +2648,7 @@ def _run_worker_legacy(
             with _ACCOUNT_SETUP_DB_LOCK:
                 if not db.update_account_login_password(email, value, source="password_reset"):
                     raise RuntimeError("密码重置提交后写入账号检查点失败")
-            account_task_store.append_event(
+            _report_account_setup_event(
                 task_id,
                 stage="login_password",
                 message="邮箱重置新密码提交后已写入本地检查点，等待页面确认",
@@ -2654,7 +2656,7 @@ def _run_worker_legacy(
                 state="running",
             )
 
-        account_task_store.append_event(
+        _report_account_setup_event(
             task_id,
             stage="oauth",
             message=(
@@ -2701,7 +2703,7 @@ def _run_worker_legacy(
             "[Codex 补跑] 结果：status=%s ok=%s credential_saved=%s callback_captured=%s",
             result.get("status"), result.get("ok"), bool(result.get("file_path")), bool(result.get("callback_url")),
         )
-        account_task_store.append_event(
+        _report_account_setup_event(
             task_id,
             stage="oauth_result",
             message="Codex OAuth 已返回成功结果" if result.get("ok") else "Codex OAuth 返回失败结果",

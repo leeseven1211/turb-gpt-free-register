@@ -1,7 +1,7 @@
 import { C as e, F as t, H as n, L as r, S as i, _ as a, d as o, et as s, ft as c, g as l, h as u, j as d, m as f, st as p, t as m, v as h, x as g, z as _ } from "./_plugin-vue_export-helper-BSZsFlS8.js";
 import { n as v, t as y } from "./taskIds-BlchWwUp.js";
 import { n as ee } from "./tasks-DASuZ-am.js";
-import { n as b, t as x } from "./errorLabels-BziNmvVq.js";
+import { n as b, t as x } from "./errorLabels-BVDq84hb.js";
 import { n as S } from "./time-DOD6oyhP.js";
 // src/features/tasks/diagnostic.ts
 var C = b.categoryLabels, w = b.reasonLabels, T = {
@@ -224,6 +224,7 @@ var k = {
 		account_completion: "补全账号",
 		email_change: "换绑邮箱",
 		password_change: "修改密码",
+		password_reset_required: "重置密码（登录后）",
 		twofa_change: "修改 2FA",
 		codex_retry: "Codex 补跑",
 		codex_token_refresh: "Codex Token 刷新",
@@ -286,6 +287,7 @@ var k = {
 		browser: "启动浏览器",
 		page: "打开页面",
 		submit_email: "提交邮箱",
+		authenticate: "登录验证",
 		auth_redirect: "进入认证",
 		email_otp: "邮箱验证",
 		profile: "账号资料",
@@ -423,6 +425,7 @@ var ae = /* @__PURE__ */ new Set([
 	"account_setup_retry",
 	"password_setup",
 	"password_change",
+	"password_reset_required",
 	"twofa_setup",
 	"twofa_change"
 ]);
@@ -687,6 +690,7 @@ function pe(e, t = !1) {
 		"account_setup_retry",
 		"password_setup",
 		"password_change",
+		"password_reset_required",
 		"twofa_setup",
 		"twofa_change",
 		"account_completion"

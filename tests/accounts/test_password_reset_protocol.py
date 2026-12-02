@@ -310,3 +310,64 @@ class PasswordRecoverySessionContractTests(PostgresTestCase):
         self.assertEqual(candidate, confirmed_password)
         self.assertEqual("confirmed", session.checkpoint.state)
         self.assertIsNone(recovery_store.resume_password_recovery(**self.owner))
+
+
+class LoginRequiredPasswordResetPrimeTests(unittest.TestCase):
+    class _Response:
+        def __init__(self, status, payload):
+            self.status_code = status
+            self._payload = payload
+            self.text = json.dumps(payload)
+
+        def json(self):
+            return self._payload
+
+    class _Session:
+        def __init__(self, response):
+            self.response = response
+            self.posted = None
+
+        def get_auth_navigate_headers(self, **_kwargs):
+            return {}
+
+        def get_auth_headers(self, **_kwargs):
+            return {}
+
+        def get(self, *_args, **_kwargs):
+            raise AssertionError("landing is already the password page")
+
+        def post(self, url, **kwargs):
+            self.posted = (url, kwargs)
+            return self.response
+
+    def test_accepts_password_reset_required_on_same_session(self):
+        session = self._Session(self._Response(401, {
+            "error": {"code": "password_reset_required"},
+        }))
+        with (
+            patch.object(reset, "request_sentinel_token", return_value={}),
+            patch.object(reset, "build_sentinel_header", return_value=("sentinel", "")),
+        ):
+            reset._prime_login_required_reset(
+                session,
+                email="account@example.test",
+                password="saved-password",
+                landing="https://auth.openai.com/log-in/password",
+            )
+        self.assertEqual(session.posted[0], "https://auth.openai.com/api/accounts/password/verify")
+        self.assertEqual(json.loads(session.posted[1]["data"]), {"password": "saved-password"})
+
+    def test_does_not_treat_direct_login_success_as_reset(self):
+        session = self._Session(self._Response(200, {"continue_url": "/"}))
+        with (
+            patch.object(reset, "request_sentinel_token", return_value={}),
+            patch.object(reset, "build_sentinel_header", return_value=("sentinel", "")),
+        ):
+            with self.assertRaises(reset.ProtocolPasswordResetError) as raised:
+                reset._prime_login_required_reset(
+                    session,
+                    email="account@example.test",
+                    password="saved-password",
+                    landing="https://auth.openai.com/log-in/password",
+                )
+        self.assertEqual(raised.exception.code, "password_reset_not_required")

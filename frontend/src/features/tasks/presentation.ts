@@ -39,7 +39,7 @@ export const labels: Record<string, Record<string, string>> = {
   task_type: {
     registration:'注册', registration_resume:'继续邮箱验证', twofa_retry:'2FA 配置补跑',
     account_setup_retry:'账号配置补跑', password_setup:'补密码', twofa_setup:'补 2FA', account_completion:'补全账号',
-    email_change:'换绑邮箱', password_change:'修改密码', twofa_change:'修改 2FA',
+    email_change:'换绑邮箱', password_change:'修改密码', password_reset_required:'重置密码（登录后）', twofa_change:'修改 2FA',
     codex_retry:'Codex 补跑', codex_token_refresh:'Codex Token 刷新', sub2api_sync:'sub2api 凭据同步',
     live_check:'查活', token_refresh:'AT 刷新', plan_check:'查套餐', deactivation_mail:'查封号邮件', extract_link:'提炼',
     bulk_mutation:'批量数据操作', task_terminate_bulk:'批量终止任务',
@@ -65,7 +65,7 @@ export const labels: Record<string, Record<string, string>> = {
   stage: {
     queued:'进入队列', running:'执行中', preflight:'配置预检', network:'分配网络', network_route:'分配网络',
     driver:'启动浏览器', email:'准备邮箱', browser:'启动浏览器', page:'打开页面', submit_email:'提交邮箱',
-    auth_redirect:'进入认证', email_otp:'邮箱验证', profile:'账号资料', token:'获取 Token', codex:'Codex 授权',
+    authenticate:'登录验证', auth_redirect:'进入认证', email_otp:'邮箱验证', profile:'账号资料', token:'获取 Token', codex:'Codex 授权',
     login_password:'账号密码', mfa_challenge:'TOTP 验证', account_setup:'账号配置', access_token:'校验 Token', reauth:'重新登录',
     roxy_fallback:'浏览器回退', oauth:'Codex 授权', auth_url:'获取授权地址', login:'登录 OpenAI',
     phone_check:'检查手机验证', phone_acquire:'申请接码号码', phone_otp:'短信验证', consent:'确认授权',
@@ -132,7 +132,7 @@ export function canRetry(task: OperationTask): boolean {
   return !isActive(task) && !deactivated && !!task.next_actions?.length;
 }
 const runtimeAccountControlTypes = new Set([
-  'account_setup_retry', 'password_setup', 'password_change', 'twofa_setup', 'twofa_change',
+  'account_setup_retry', 'password_setup', 'password_change', 'password_reset_required', 'twofa_setup', 'twofa_change',
 ]);
 function supportsTaskControl(task: OperationTask): boolean {
   return task.source_system === 'native_operations'
@@ -336,7 +336,7 @@ function resultValue(task: OperationTask, compact = false): unknown {
     }
     return result.message || result.status || '邮箱换绑未完成';
   }
-  if (['account_setup_retry','password_setup','password_change','twofa_setup','twofa_change','account_completion'].includes(task.task_type)) return result.ok ? (result.message || '账号配置操作已完成') : (result.message || '账号配置操作失败');
+  if (['account_setup_retry','password_setup','password_change','password_reset_required','twofa_setup','twofa_change','account_completion'].includes(task.task_type)) return result.ok ? (result.message || '账号配置操作已完成') : (result.message || '账号配置操作失败');
   if (task.task_type === 'codex_retry') {
     if (result.ok) {
       const syncStatus = record(result.sub2api_sync).status;

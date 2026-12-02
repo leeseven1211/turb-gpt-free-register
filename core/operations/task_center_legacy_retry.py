@@ -14,6 +14,7 @@ from core.storage.operations import bulk_submission, legacy_task_store, store
 _OPERATIONS = {
     "live_check": "live", "token_refresh": "token", "plan_check": "plan",
     "account_setup_retry": "setup", "password_setup": "password", "password_change": "password_change",
+    "password_reset_required": "password_reset",
     "twofa_setup": "twofa", "twofa_change": "twofa_change", "account_completion": "complete",
 }
 _CHUNK_SIZE = 500

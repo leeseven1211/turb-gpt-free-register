@@ -11,7 +11,7 @@
 | 注册 | 终态 Job 与 RegistrationRun 投影后，按 Run/Job/Attempt/执行身份与来源摘要调用 `refresh_registration_diagnostic`。独立 CLI 归属原 RegistrationRun。 | `tests/operations/test_registration_diagnostic_projection.py`、`tests/registration/test_protocol_standalone.py` |
 | 共享查询和 API | 当前活动 Run 优先，列表、详情、历史指定 Run、progress、筛选和分面按数据库计算的有效性展示。已保存但来源变化的记录显示 stale。 | `tests/operations/test_diagnostic_read_model.py`、`tests/operations/test_diagnostic_filter_store.py`、`tests/operations/test_diagnostic_api_filters.py` |
 | 共享页面 | 任务中心列表和详情消费后端主原因、证据缺口与次要原因。注册表格、日志及 batch slot 走按 Job 映射的实际 Run。 | `frontend/src/features/tasks/diagnostic.test.ts`、`frontend/src/features/tasks/diagnosticItems.test.ts`、`frontend/src/features/registration/RegistrationPage.test.ts`；注册 HTTP 在上述 read_model 用例 |
-| 历史 | 40 个注册项分发到各域历史适配器，与同 Run 的受控事实一并规范化。没有原始证据的历史记录可表达 missing。 | `tests/operations/test_diagnostic_type_coverage.py` 的逐类型无证据用例及跨执行范围测试 |
+| 历史 | 41 个注册项分发到各域历史适配器，与同 Run 的受控事实一并规范化。没有原始证据的历史记录可表达 missing。 | `tests/operations/test_diagnostic_type_coverage.py` 的逐类型无证据用例及跨执行范围测试 |
 
 ## 类型与实际入口
 
@@ -23,6 +23,7 @@
 | `account_setup_retry` | `accounts.setup_execution.handle_native_account_setup`、旧 `codex.retry_service.run_twofa_worker` | `accounts/test_account_setup_step_results.py`，多步骤各自结果 |
 | `password_setup` | 同一 `handle_native_account_setup`，密码单步；旧设置 worker | `accounts/test_account_setup_diagnostic_contract.py`、`accounts/test_password_reset_p1.py` |
 | `password_change` | `accounts.setup_execution.handle_native_account_setup` 的变更模式 | `accounts/test_account_setup_diagnostic_contract.py`、`accounts/test_account_setup_step_results.py` |
+| `password_reset_required` | 同一 `handle_native_account_setup`，调用 `run_protocol_password_reset(prime_login=True)` | `accounts/test_account_setup_diagnostic_contract.py` 的五个真实前置边界、两种有效重置要求及历史身份；`operations/test_diagnostic_type_coverage.py` 的实际重置动作；未单独执行真实账号或浏览器验收 |
 | `twofa_setup` | `accounts.setup_execution.handle_native_account_setup` 的设置单步 | `accounts/test_account_twofa_direct.py`、`accounts/test_twofa_diagnostic_contract.py` |
 | `twofa_change` | `accounts.setup_execution.handle_native_account_setup` 的变更单步 | `accounts/test_account_twofa_direct.py`、`accounts/test_account_setup_step_results.py` |
 | `email_change` | `accounts.email_change.service._handle_email_change` | `accounts/test_email_change_reporting.py`，原写回结果及次因 |

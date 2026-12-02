@@ -83,12 +83,17 @@ def enqueue_account_setup(
     if not requested_steps:
         return {"accepted": False, "error": "没有可执行的账号配置步骤"}
     operation_name = str(operation or "").strip().lower()
+    reset_required = operation_name in {"password_reset_required", "password_reset", "reset_password"}
     normalized_replay_mode = str(replay_mode or "auto").strip().lower()
     if normalized_replay_mode not in _REPLAY_MODES:
         return {"accepted": False, "error": "replay_mode 只支持 auto、strict、compatible"}
-    if replay_mode is not None and operation_name != "password_change":
-        return {"accepted": False, "error": "replay_mode 仅支持 password_change"}
-    if requested_steps == {"password"} and str(operation or "").strip().lower() != "password_change":
+    if replay_mode is not None and operation_name not in {"password_change", *({"password_reset_required"} if reset_required else set())}:
+        return {"accepted": False, "error": "replay_mode 仅支持 password_change、password_reset_required"}
+    if reset_required:
+        # 登录后重置必须先在同一个 auth session 里提交密码，不能套用
+        # 普通 forgot-password 的源内核重放路径。
+        normalized_replay_mode = "compatible"
+    if requested_steps == {"password"} and operation_name != "password_change" and not reset_required:
         from core.accounts.completion import completion_plan
 
         from config.account import completion_settings
@@ -108,8 +113,9 @@ def enqueue_account_setup(
                 "error": blocked[0].get("reason") or "账号密码补全当前不可用",
             }
     inferred_task_type = (
-        "password_change" if str(operation or "").strip().lower() == "password_change"
-        else "twofa_change" if str(operation or "").strip().lower() == "twofa_change"
+        "password_reset_required" if reset_required
+        else "password_change" if operation_name == "password_change"
+        else "twofa_change" if operation_name == "twofa_change"
         else "password_setup" if requested_steps == {"password"}
         else "twofa_setup" if requested_steps == {"twofa"}
         else "account_setup_retry"
@@ -123,8 +129,8 @@ def enqueue_account_setup(
     from core.runtime.capabilities import account_setup_unavailable
 
     unavailable = account_setup_unavailable(
-        requested_steps, settings, force_twofa_change=str(operation or "").strip().lower() == "twofa_change",
-        force_password_reset=str(operation or "").strip().lower() == "password_change",
+        requested_steps, settings, force_twofa_change=operation_name == "twofa_change",
+        force_password_reset=operation_name == "password_change" or reset_required,
     )
     if unavailable:
         return unavailable
@@ -142,9 +148,10 @@ def enqueue_account_setup(
             data={
                 "steps": sorted(requested_steps),
                 "task_trigger": task_trigger,
-                "force_password_reset": str(operation or "").strip().lower() == "password_change",
-                "force_twofa_change": str(operation or "").strip().lower() == "twofa_change",
-                **({"replay_mode": normalized_replay_mode} if operation_name == "password_change" else {}),
+                "force_password_reset": operation_name == "password_change" or reset_required,
+                "force_password_reset_login": reset_required,
+                "force_twofa_change": operation_name == "twofa_change",
+                **({"replay_mode": normalized_replay_mode} if operation_name == "password_change" or reset_required else {}),
             },
             config_snapshot=snapshot,
             config_allowlist=allowlist,
@@ -159,7 +166,7 @@ def enqueue_account_setup(
         "email": email,
         "trigger": task_trigger,
         "steps": sorted(requested_steps),
-        **({"replay_mode": normalized_replay_mode} if operation_name == "password_change" else {}),
+        **({"replay_mode": normalized_replay_mode} if operation_name == "password_change" or reset_required else {}),
     }
 
 def enqueue_account_completion(
