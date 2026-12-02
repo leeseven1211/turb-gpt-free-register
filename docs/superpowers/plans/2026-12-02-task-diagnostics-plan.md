@@ -95,10 +95,10 @@ def test_success_event_cannot_prove_failure():
 
 **接口：** `write_terminal_diagnostic_cur(cur, run, observation, legacy)` 在原事务中完成引用核验、规范化和版本写入；不打开第二个连接。SQL 关系表名始终经现有 _common schema helper 生成。
 
-- [ ] 新增 diagnostic、diagnostic_revision、diagnostic_updated_at；schema 版本使用当前下一版本，保留旧迁移记录。
-- [ ] 在继承 PostgresTestCase 的测试里通过现有工厂创建 Run；断言未接入为 NULL、终态首次为 revision=1、相同结算重放不递增、事务回滚不留半份诊断。
-- [ ] 将写入接到现有 terminal 事务和 execution fence；先原终态 UPDATE RETURNING，再用实际状态/完成时间填 basis，全部同事务；保存原因时不覆盖旧 control 字段。
-- [ ] 加入持久化往返关键断言：
+- [x] 新增 diagnostic、diagnostic_revision、diagnostic_updated_at；schema 版本使用当前下一版本，保留旧迁移记录。
+- [x] 在继承 PostgresTestCase 的测试里通过现有工厂创建 Run；断言未接入为 NULL、终态首次为 revision=1、相同结算重放不递增、事务回滚不留半份诊断。
+- [x] 将写入接到现有 terminal 事务和 execution fence；先原终态 UPDATE RETURNING，再用实际状态/完成时间填 basis，全部同事务；保存原因时不覆盖旧 control 字段。
+- [x] 加入持久化往返关键断言：
 
 ```python
 assert stored['diagnostic']['primary']['reason_code'] == 'twofa_prior_activation_unconfirmed'
@@ -108,7 +108,7 @@ for name in ('status', 'error_code', 'error_message'):
 assert stored['result_summary']['cause_code'] == baseline['result_summary']['cause_code']
 ```
 
-- [ ] 使用隔离测试入口运行新增存储测试和 tests/operations/test_operation_runtime_store.py；确认未 skip；review schema 升级/旧版本兼容。
+- [x] 使用隔离测试入口运行新增存储测试和 tests/operations/test_operation_runtime_store.py；确认未 skip；review schema 升级/旧版本兼容。
 
 ## P04：贯通 OperationResult、结算和观察通道
 

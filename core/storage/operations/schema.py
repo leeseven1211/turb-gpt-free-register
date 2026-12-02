@@ -13,7 +13,15 @@ _LOCK = threading.RLock()
 _READY_KEY = ""
 _FORCE_SCHEMA_CHECK = False
 # 修改统一任务表、索引或结算域结构时递增版本。
-_SCHEMA_VERSION = 4
+_DIAGNOSTIC_PREDECESSOR = 4
+_DIAGNOSTIC_VERSION = 5
+_SCHEMA_VERSION = _DIAGNOSTIC_VERSION
+# 列类型、可空性、默认值同时用于建表、窄迁移和核验。
+_DIAGNOSTIC_COLUMNS = {
+    "diagnostic": ("jsonb", True, None),
+    "diagnostic_revision": ("bigint", False, "0"),
+    "diagnostic_updated_at": ("timestamp with time zone", True, None),
+}
 _SCHEMA_MIGRATIONS = "operation_schema_migrations"
 
 
@@ -29,13 +37,51 @@ def reset_operation_ready() -> None:
         _FORCE_SCHEMA_CHECK = True
 
 
-def _migration_completed(cur, domain_id: str) -> bool:
+def _migration_completed(cur, domain_id: str, version: int = _SCHEMA_VERSION) -> bool:
     table = _common._table(_SCHEMA_MIGRATIONS)
     cur.execute("SELECT to_regclass(%s) AS migration_table", (table,))
     if cur.fetchone()["migration_table"] is None:
         return False
-    cur.execute(f"SELECT 1 FROM {table} WHERE domain_id = %s AND version = %s", (domain_id, _SCHEMA_VERSION))
+    cur.execute(f"SELECT 1 FROM {table} WHERE domain_id = %s AND version = %s", (domain_id, version))
     return cur.fetchone() is not None
+
+
+def _diagnostic_column_sql(name: str) -> str:
+    type_name, nullable, default = _DIAGNOSTIC_COLUMNS[name]
+    return " ".join(part for part in (
+        _common._quote(name), type_name, "" if nullable else "NOT NULL",
+        f"DEFAULT {default}" if default is not None else "",
+    ) if part)
+
+
+def _diagnostic_schema_state(cur) -> dict:
+    table = _common._table("operation_runs")
+    cur.execute("SELECT to_regclass(%s) IS NOT NULL AS present", (table,))
+    present = cur.fetchone()["present"]
+    cur.execute("""
+        SELECT att.attname, format_type(att.atttypid, att.atttypmod) AS type_name,
+               NOT att.attnotnull AS nullable, pg_get_expr(d.adbin, d.adrelid) AS default_expr,
+               att.attgenerated, att.attidentity
+        FROM pg_catalog.pg_attribute att
+        LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid=att.attrelid AND d.adnum=att.attnum
+        WHERE att.attrelid=to_regclass(%s) AND NOT att.attisdropped AND att.attname=ANY(%s)
+    """, (table, list(_DIAGNOSTIC_COLUMNS)))
+    missing = dict(_DIAGNOSTIC_COLUMNS)
+    invalid = []
+    for row in cur.fetchall():
+        name = row["attname"]
+        definition = (row["type_name"], row["nullable"], row["default_expr"])
+        if definition != missing.pop(name) or row["attgenerated"] or row["attidentity"]:
+            invalid.append(name)
+    return {"table_present": present, "missing": list(missing), "invalid": sorted(invalid)}
+
+
+def _require_diagnostic_columns(cur) -> None:
+    state = _diagnostic_schema_state(cur)
+    if state["table_present"] and (state["missing"] or state["invalid"]):
+        columns = ", ".join(state["missing"] + state["invalid"])
+        raise RuntimeError(f"任务诊断列需迁移或修复（{columns}），请核验并运行 "
+                           "tools/migrations/migrate_operation_diagnostics.py --apply")
 
 
 def _apply_operation_schema(cur) -> None:
@@ -185,6 +231,7 @@ def _apply_operation_schema(cur) -> None:
             error_code TEXT,
             error_message TEXT,
             result_summary JSONB,
+            {", ".join(_diagnostic_column_sql(name) for name in _DIAGNOSTIC_COLUMNS)},
             log_file TEXT,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             data JSONB NOT NULL DEFAULT '{{}}'::jsonb,
@@ -620,15 +667,21 @@ def _backfill_account_states(cur) -> None:
 
 def _ensure_operation_schema(domain_id: str) -> None:
     with _common._connect() as conn, conn.cursor() as cur:
+        _require_diagnostic_columns(cur)
         if not _FORCE_SCHEMA_CHECK and _migration_completed(cur, domain_id):
             return
         record_store.lock_task_schema(conn, _common._schema_name())
+        _require_diagnostic_columns(cur)
         if not _FORCE_SCHEMA_CHECK and _migration_completed(cur, domain_id):
             return
+        if (_migration_completed(cur, domain_id, _DIAGNOSTIC_PREDECESSOR)
+                and not _migration_completed(cur, domain_id, _DIAGNOSTIC_VERSION)):
+            raise RuntimeError("任务诊断 v5 未登记，请运行 tools/migrations/migrate_operation_diagnostics.py --apply")
         _apply_operation_schema(cur)
         table = _common._table(_SCHEMA_MIGRATIONS)
         cur.execute(f"CREATE TABLE IF NOT EXISTS {table} (domain_id TEXT, version INTEGER, PRIMARY KEY (domain_id, version))")
-        cur.execute(f"INSERT INTO {table} (domain_id, version) VALUES (%s, %s) ON CONFLICT DO NOTHING", (domain_id, _SCHEMA_VERSION))
+        cur.executemany(f"INSERT INTO {table} (domain_id, version) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                        [(domain_id, _DIAGNOSTIC_PREDECESSOR), (domain_id, _SCHEMA_VERSION)])
 
 
 def init_operation_schema() -> None:

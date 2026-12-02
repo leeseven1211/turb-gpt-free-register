@@ -2002,13 +2002,18 @@ def finish_run(
     status: str,
     message: str = "",
     result_summary: dict | None = None,
+    diagnostic: Mapping | None = None,
     error: str | None = None,
     execution_id: str | None = None,
     lease_token: str | None = None,
     force_terminate: bool = False,
     settlement_intent=None, settlement_domain=None, deadline=None,
 ) -> dict:
-    return _runtime.finish_run(run_id, status=status, message=message, result_summary=result_summary, error=error, execution_id=execution_id, lease_token=lease_token, force_terminate=force_terminate, settlement_intent=settlement_intent, settlement_domain=settlement_domain, deadline=deadline)
+    return _runtime.finish_run(
+        run_id, status=status, message=message, result_summary=result_summary, diagnostic=diagnostic,
+        error=error, execution_id=execution_id, lease_token=lease_token, force_terminate=force_terminate,
+        settlement_intent=settlement_intent, settlement_domain=settlement_domain, deadline=deadline,
+    )
 
 
 def submit_intent(intent, *, domain, deadline=None):

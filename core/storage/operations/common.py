@@ -329,7 +329,7 @@ def _row(row: dict | None) -> dict | None:
     result.pop("private_context", None)
     for key in _INTERNAL_GENERATED_COLUMNS:
         result.pop(key, None)
-    for key in ("next_actions", "progress_steps", "result_summary", "detail", "data"):
+    for key in ("next_actions", "progress_steps", "result_summary", "diagnostic", "detail", "data"):
         if key in result:
             result[key] = _decode(result[key])
     for key, value in list(result.items()):

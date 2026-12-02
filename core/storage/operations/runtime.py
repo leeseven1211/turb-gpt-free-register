@@ -2886,6 +2886,7 @@ def finish_run(
     status: str,
     message: str = "",
     result_summary: dict | None = None,
+    diagnostic: Mapping | None = None,
     error: str | None = None,
     execution_id: str | None = None,
     lease_token: str | None = None,
@@ -3071,6 +3072,11 @@ def finish_run(
                 ),
             )
             run = dict(cur.fetchone())
+            if diagnostic is not None:
+                from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
+
+                legacy = {key: run.get(key) for key in ("error_code", "error_message", "cancel_reason", "progress_stage")}
+                run = write_terminal_diagnostic_cur(cur, run=run, observation=diagnostic, legacy=legacy)
             target_status = {
                 "success": "credential_valid" if task_type == "codex_retry" else "completed",
                 "attention_required": "credential_pending_confirmation" if task_type == "codex_retry" else "attention_required",
