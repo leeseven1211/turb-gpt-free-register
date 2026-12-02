@@ -1,22 +1,15 @@
 # -*- coding: utf-8 -*-
 """
-业务数据持久化层。
+业务数据持久化兼容重导出门面。
 
-配置 DATABASE_URL 后，PostgreSQL 是业务数据的唯一事实来源。
-
-兼容导出仅保留仍有外部消费者的通用 API 邮箱和域名邮箱产物；
-账号、注册任务、Codex 凭证、Outlook 和 iCloud 邮箱池均只通过行级表读写。
+账号、注册任务、邮箱池与 Codex 凭证仓储实现已全部下沉至各自领域包；
+本模块仅保留兼容重导出、测试兼容快照接缝，以及两项仍有外部消费者的
+兼容导出（``generic_api_emails`` 与 ``domain_emails``）注册点。
 """
-import hashlib
 import json
 import logging
-import time
-import uuid
-from contextlib import nullcontext
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any
 
 from core.storage import compat_export, postgres as postgres_store, records as record_store
 from core.storage._common import (  # noqa: F401
@@ -31,14 +24,12 @@ from core.storage._common import (  # noqa: F401
     _patch_account,
     _patch_row_and_export,
 )
-from core.operations import run_log as task_run_log
 from core.runtime.paths import compatibility_data_root, task_log_root
 
 logger = logging.getLogger(__name__)
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _DATA_DIR = compatibility_data_root(_PROJECT_ROOT)
-_LEGACY_DATA_DIR = _PROJECT_ROOT / "data"
 _LOG_DIR = task_log_root(legacy_default=_PROJECT_ROOT / "logs")
 
 
@@ -178,12 +169,7 @@ def _sync_table(spec, rows: list[dict], *, conn=None) -> None:
         _apply(own)
 
 
-def _next_id(items: list[dict]) -> int:
-    ids = [int(item.get("id") or 0) for item in items]
-    return (max(ids) if ids else 0) + 1
-
-
-from core.storage.email.pool_repository import (  # noqa: F401
+from core.storage.email.pool_repository import (  # noqa: F401, E402
     _generic_api_email_line,
     _outlook_line,
 )
@@ -330,30 +316,10 @@ def _patch_job(job_id: int, changes: dict) -> bool:
     return changed
 
 
-def _save_together(*pairs) -> None:
-    """仅兼容显式快照调用；普通业务写入不再使用此 helper。"""
-    with record_store.transaction() as conn:
-        for spec, rows, _kind in pairs:
-            _sync_table(spec, rows, conn=conn)
-    for _spec, _rows, kind in pairs:
-        if kind and kind not in {"accounts", "jobs", "outlook", "icloud_hide_emails"}:
-            compat_export.schedule(kind)
-
-
-from core.storage.email.pool_repository import (  # noqa: F401
+from core.storage.email.pool_repository import (  # noqa: F401, E402
     _decorate_generic_api_email,
     _decorate_outlook,
 )
-
-
-def _get_conn() -> None:
-    """兼容旧入口：初始化文件存储目录。"""
-    _ensure_storage()
-    return None
-
-
-def _row_to_dict(row: dict | None) -> dict | None:
-    return dict(row) if row is not None else None
 
 
 # ============================================================
@@ -534,24 +500,6 @@ from core.storage.registration.jobs_repository import (  # noqa: F401, E402
     update_job,
     update_job_progress,
 )
-
-
-# ============================================================
-# 迁移与路径
-# ============================================================
-
-
-
-
-def db_path() -> Path:
-    """兼容旧名称，返回当前文件存储目录。"""
-    return _DATA_DIR
-
-
-def storage_paths() -> dict:
-    return {
-        "logs_dir": str(_LOG_DIR),
-    }
 
 
 # ============================================================

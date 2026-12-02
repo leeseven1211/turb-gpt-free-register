@@ -9,7 +9,8 @@ import hashlib
 import json
 from copy import deepcopy
 
-from core import account_task_store, operation_task_store
+from core import operation_task_store
+from core.storage.operations import legacy_task_store as account_task_store
 from core.codex import token_refresh_service as codex_token_refresh_service
 from core.operations.contracts import OperationQuery
 from core.operations.errors import classify_task_error

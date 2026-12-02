@@ -44,14 +44,12 @@ class StorageBoundaryTests(TestCase):
             self.assertEqual([], definitions, name)
 
     def test_application_services_use_task_gateway_boundary(self):
-        root = Path(__file__).resolve().parents[2] / "core"
-        service_names = (
-            "codex/retry_service.py", "codex/token_refresh_service.py", "accounts/deactivation/mail_scan.py",
-            "accounts/liveness/service.py", "accounts/plans/service.py", "registration/service.py",
-        )
-        for name in service_names:
-            source = (root / name).read_text(encoding="utf-8")
-            self.assertNotIn("from core import account_task_store", source, name)
+        root = Path(__file__).resolve().parents[2]
+        for folder in ("core", "webui"):
+            for path in sorted((root / folder).rglob("*.py")):
+                rel = path.relative_to(root).as_posix()
+                source = path.read_text(encoding="utf-8")
+                self.assertNotIn("from core import account_task_store", source, rel)
 
 
 if __name__ == "__main__":
