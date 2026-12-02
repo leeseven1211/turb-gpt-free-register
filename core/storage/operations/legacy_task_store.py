@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
@@ -64,7 +65,7 @@ def _connect():
     return postgres_store.connect(row_factory=dict_row)
 
 
-def _sync_operation_task(task_id: int | None) -> None:
+def _sync_operation_task(task_id: int | None, *, diagnostic: Mapping[str, Any] | None = None) -> None:
     """迁移期兼容桥：账号任务旧投影更新后刷新统一任务中心。"""
     if not task_id:
         return
@@ -75,7 +76,9 @@ def _sync_operation_task(task_id: int | None) -> None:
     try:
         from core.storage.operations import projection as operation_projection
 
-        operation_projection.sync_account_task(int(task_id))
+        operation_projection.sync_account_task(
+            int(task_id), **({"diagnostic": diagnostic} if diagnostic is not None else {}),
+        )
     except Exception:
         import logging
 
@@ -314,7 +317,8 @@ def append_event(
     state: str | None = None,
     event_type: str | None = None,
     visibility: str = "timeline",
-) -> None:
+    return_event_ref: bool = False,
+) -> dict[str, str] | None:
     """写入脱敏事件；流程节点必须用 ``state`` 明确表达五态。"""
     if not task_id:
         return
@@ -353,13 +357,15 @@ def append_event(
         )
         source_event_id = int(cur.fetchone()["id"])
         log_file = task.get("log_file")
+    event_uuid = uuid.uuid5(uuid.NAMESPACE_URL, f"turb-console:event:account_action_events:{source_event_id}").hex
     task_run_log.append(
         log_file, level=level_value, message=message, task_id=int(task_id),
         stage=str(stage or "event"), event_type=event_type_value, fields=clean_detail,
-        event_uuid=uuid.uuid5(uuid.NAMESPACE_URL, f"turb-console:event:account_action_events:{source_event_id}").hex,
+        event_uuid=event_uuid,
         source_event_id=source_event_id, source_system="account_action_events",
     )
     _sync_operation_task(int(task_id))
+    return {"event_uuid": event_uuid} if return_event_ref else None
 
 
 def start_task(task_id: int | None, *, message: str = "开始执行") -> None:
@@ -407,7 +413,7 @@ def _duration_ms(started_at: str | None, finished_at: str) -> int | None:
 
 def finish_task(task_id: int | None, *, status: str, message: str, error: str | None = None,
                 result_summary: dict | None = None, route: dict | None = None,
-                validation_method: str | None = None) -> None:
+                validation_method: str | None = None, diagnostic: Mapping[str, Any] | None = None) -> None:
     if not task_id:
         return
     init()
@@ -461,7 +467,7 @@ def finish_task(task_id: int | None, *, status: str, message: str, error: str | 
         source_event_id=source_event_id,
         source_system="account_action_events",
     )
-    _sync_operation_task(int(task_id))
+    _sync_operation_task(int(task_id), **({"diagnostic": diagnostic} if diagnostic is not None else {}))
 
 
 def _refresh_batch(cur, batch_id: str | None) -> None:

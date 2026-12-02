@@ -13,7 +13,7 @@ from core import db
 from core.codex.workspace_policy import CodexWorkspaceError
 from core.operations import run_log as task_run_log
 from core.accounts.credentials import get_account_totp_secret_candidate
-from core.operations.runtime import OperationCancelled, report_stage
+from core.operations.runtime import OperationCancelled, record_account_setup_observation, report_stage
 from core.operations import task_gateway as account_task_store
 from core.auth.challenge import PasswordSetupNotReadyError, PasswordSetupUnsupportedError, auth_result_for_operation
 from core.auth.protocol.openai_auth import AccountUnusableError
@@ -57,18 +57,63 @@ _BROWSER_SETUP_PAGE_STATE_MARKERS = (
 )
 
 
-def _report_account_setup_event(task_id: int | None, **event) -> None:
+def _report_account_setup_event(task_id: int | None, *, return_event_ref: bool = False, **event) -> object | None:
     """旧账号任务和原生 Run 共用阶段上报，零 ID 不再丢弃执行证据。"""
     if task_id:
-        account_task_store.append_event(task_id, **event)
-        return
-    report_stage(
+        return account_task_store.append_event(
+            task_id, **event, **({"return_event_ref": True} if return_event_ref else {}),
+        )
+    return report_stage(
         stage=event["stage"],
         message=event["message"],
         state=event.get("state"),
         level=event.get("level", "INFO"),
         detail=event.get("detail"),
     )
+
+
+def _account_setup_event_ref(event: object) -> dict | None:
+    if isinstance(event, dict):
+        if event.get("id") and event.get("run_id"):
+            return {"kind": "event", "event_id": str(event["id"]), "run_id": str(event["run_id"])}
+        if event.get("event_uuid"):
+            return {"kind": "event", "event_uuid": event["event_uuid"]}
+    return None
+
+
+def _pending_twofa_diagnostic(
+    task_id: int | None, *, network_event: object, run_id: int | None, twofa_only: bool,
+) -> dict:
+    reason = "twofa_prior_activation_unconfirmed"
+    result_ref = {"kind": "run_result", **({"run_id": str(run_id)} if run_id else {})}
+    location = {"step_id": "set_twofa", "stage": "twofa", "operation": "twofa_candidate_check"}
+    primary = {
+        "kind": "blocked", "category": "account_state", "component": "openai_auth",
+        "reason_code": reason, "resolution": "identified", "location": location,
+        "evidence": {"source": "structured", "refs": []},
+    }
+    action = {
+        "operation": "mfa_activate", "request_id": None, "submission": "not_submitted",
+        "response": "not_applicable", "business_result": "not_applicable", "local_result": "not_attempted",
+    }
+    historical = {
+        "relation": "historical", "task_id": None, "run_id": None, "execution_id": None,
+        "reason_code": reason, "resolution": "coarse",
+    }
+    diagnostic = {"primary": primary, "actions": [action], "related_causes": [historical]}
+    if twofa_only:
+        diagnostic["last_observed_stage"] = "network"
+        if network_ref := _account_setup_event_ref(network_event):
+            diagnostic["last_success"] = {"step_id": "network", "stage": "network", "evidence_ref": network_ref}
+    observed = record_account_setup_observation(
+        task_id=task_id, stage="twofa", message="已检查旧 Authenticator 候选，本次未提交激活", diagnostic=diagnostic,
+    )
+    evidence = _account_setup_event_ref(observed) or result_ref
+    location["evidence_ref"] = evidence
+    primary["evidence"]["refs"] = [evidence]
+    action["evidence_ref"] = evidence
+    historical["evidence_ref"] = evidence
+    return diagnostic
 
 
 def _is_retryable_account_setup_error(exc: BaseException) -> bool:
@@ -1677,8 +1722,9 @@ def run_twofa_worker(
             **route_country,
         )
         route_summary = account_route.public_dict()
-        _report_account_setup_event(
+        network_event = _report_account_setup_event(
             task_id,
+            return_event_ref=requested_steps == {"twofa"},
             stage="network",
             message="已分配账号配置线路",
             detail={
@@ -1859,6 +1905,10 @@ def run_twofa_worker(
             setup_step_results["twofa"] = dict(pending_twofa)
             result = {**pending_twofa,
                       "status": "partial_success" if password_result and password_result.get("ok") else "failed"}
+            result["diagnostic"] = _pending_twofa_diagnostic(
+                task_id, network_event=network_event, twofa_only=requested_steps == {"twofa"},
+                run_id=operation_context.get("run_id") if native_operation and not task_id else None,
+            )
             return result
 
         context_plan = plan_twofa_context(
@@ -2351,6 +2401,7 @@ def run_twofa_worker(
                         "proxy_used": route_summary.get("proxy_used"),
                     },
                     validation_method="chatgpt_account_setup",
+                    **({"diagnostic": result["diagnostic"]} if "diagnostic" in result else {}),
                 )
         except Exception:
             logger.exception("[账号配置重试] 写入任务实例失败：task_id=%s email=%s", task_id or "-", email)

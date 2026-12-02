@@ -182,8 +182,8 @@ assert business_calls_with_diagnostic == business_calls_baseline
 
 **文件：** core/codex/retry_service.py；core/accounts/{setup_execution,operation_results}.py；tests/accounts/test_account_twofa_direct.py、test_account_action_twofa_route.py、test_account_setup_step_results.py；新增 test_twofa_diagnostic_contract.py。
 
-- [ ] 原 pending 分支增加 twofa_prior_activation_unconfirmed 诊断，定位 set_twofa/twofa/twofa_candidate_check；原 return、旧码、remote_receipt_state 全部保留。
-- [ ] 用四种候选/正式密钥组合验证本次提交事实；核心断言：
+- [x] 原 pending 分支增加 twofa_prior_activation_unconfirmed 诊断，定位 set_twofa/twofa/twofa_candidate_check；原 return、旧码、remote_receipt_state 全部保留。
+- [x] 用四种候选/正式密钥组合验证本次提交事实；核心断言：
 
 ```python
 assert result['mutation_submitted'] is False
@@ -193,8 +193,8 @@ assert enroll.call_count == 0
 assert browser.call_count == 0
 ```
 
-- [ ] 将原生 0 ID 丢失的观察绑定当前 Run，正 ID 保持原路径；新增观察不能改变取消检查次数；CLI 无上下文不新建任务。
-- [ ] 加入生产→序列化→存储→API 往返，断言 network 仍成功且失败位置不引用该成功事件。运行上述相关测试并 review。
+- [x] 将原生 0 ID 丢失的观察绑定当前 Run，正 ID 保持原路径；新增观察不能改变取消检查次数；CLI 无上下文不新建任务。
+- [x] 加入生产→序列化→存储→API 往返，断言 network 仍成功且失败位置不引用该成功事件。运行上述相关测试并 review。
 
 ## P08：2A 异常和多步骤完整接入
 

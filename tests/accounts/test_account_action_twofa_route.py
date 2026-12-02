@@ -60,6 +60,8 @@ def test_pending_secret_with_disabled_browser_never_creates_protocol_or_roxy_ses
     )
     assert result["ok"] is False
     assert result["remote_receipt_state"] == "unknown"
+    assert result["mutation_submitted"] is False
+    assert result["diagnostic"]["actions"][0]["submission"] == "not_submitted"
     assert account["totp_secret"] == "JBSWY3DPEHPK3PXP"
     protocol.assert_not_called()
     session.assert_not_called()

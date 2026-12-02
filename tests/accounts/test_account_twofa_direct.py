@@ -93,7 +93,7 @@ class ProtocolDirectTwofaTests(unittest.TestCase):
             codex_retry_service.db, "update_account_session", db_mocks["update_account_session"]
         ), patch.object(codex_retry_service.account_task_store, "get_task", return_value={}), patch.object(
             codex_retry_service.account_task_store, "append_event"
-        ) as append_event, patch("config.reload_all"), patch(
+        ) as append_event, patch("core.storage.operations.observations.record_legacy_observation"), patch("config.reload_all"), patch(
             "config.codex.CODEX_OAUTH_DRIVER", oauth_driver
         ), patch("config.roxybrowser.REGISTRATION_DRIVER", "roxy"), patch(
             "config.account.ACCOUNT_2FA_DRIVER", "protocol_direct"
@@ -552,7 +552,31 @@ class ProtocolDirectTwofaTests(unittest.TestCase):
                 self.assertFalse(result["ok"])
                 self.assertEqual("account_action_request_unknown", result["error_code"])
                 self.assertEqual("unknown", result["remote_receipt_state"])
+                self.assertIs(result["mutation_submitted"], False)
                 self.assertFalse(result["browser_opened"])
+                diagnostic = result["diagnostic"]
+                primary = diagnostic["primary"]
+                self.assertEqual("twofa_prior_activation_unconfirmed", primary["reason_code"])
+                self.assertEqual("identified", primary["resolution"])
+                self.assertEqual("openai_auth", primary["component"])
+                self.assertEqual(
+                    ("set_twofa", "twofa", "twofa_candidate_check"),
+                    tuple(primary["location"][key] for key in ("step_id", "stage", "operation")),
+                )
+                action_fact = diagnostic["actions"][0]
+                self.assertEqual(
+                    ("mfa_activate", None, "not_submitted", "not_applicable", "not_applicable", "not_attempted"),
+                    tuple(action_fact[key] for key in (
+                        "operation", "request_id", "submission", "response", "business_result", "local_result",
+                    )),
+                )
+                historical = diagnostic["related_causes"][0]
+                self.assertEqual("historical", historical["relation"])
+                self.assertEqual("coarse", historical["resolution"])
+                self.assertIsNone(historical.get("task_id"))
+                self.assertIsNone(historical.get("run_id"))
+                self.assertNotIn("pending-secret", json.dumps(diagnostic))
+                self.assertNotIn("active-secret", json.dumps(diagnostic))
                 setup_protocol.assert_not_called()
                 reauth.assert_not_called()
                 protocol_session.assert_not_called()
@@ -772,6 +796,7 @@ class ProtocolDirectTwofaTests(unittest.TestCase):
         )
 
         self.assertTrue(result["ok"])
+        self.assertNotIn("diagnostic", result)
         self.assertEqual("protocol", result["twofa_driver"])
         self.assertEqual("existing_at", result["auth_source"])
         self.assertFalse(result["browser_opened"])

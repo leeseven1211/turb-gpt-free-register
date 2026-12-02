@@ -227,6 +227,7 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
                     pending_summary,
                     pending_message or "密码重置本地收尾未完成",
                     pending_error or cause,
+                    diagnostic=normalized.diagnostic,
                 )
                 return operation_results.finish_native_context(context, normalized)
             if receipt_state == "local_commit_required" and not pending_error:
@@ -242,6 +243,7 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
                     "local_readback_checks": receipt_detail.get("local_readback_checks") or {},
                 },
                 error=pending_error,
+                diagnostic=normalized.diagnostic,
             )
         elif receipt_state == "confirmed" and normalized.status == "success":
             context.report(

@@ -498,6 +498,7 @@ def safe_operation_result(
     status = str(result.get("status") or "").strip().lower()
     message = str(result.get("message") or default_message)
     error = str(result.get("error") or "") or None
+    diagnostic = result.get("diagnostic")
     summary = {
         key: result.get(key)
         for key in (
@@ -569,23 +570,24 @@ def safe_operation_result(
             summary,
             message,
             error or cause_code or message,
+            diagnostic=diagnostic,
         )
     if (
         status in {"unknown", "request_unknown", "pending_confirmation", "attention_required"}
         or summary.get("reconcile_required") is True or summary.get("manual_reconcile") is True
     ):
-        return task_gateway.OperationResult.request_unknown(message, summary, error=error)
+        return task_gateway.OperationResult.request_unknown(message, summary, error=error, diagnostic=diagnostic)
     if status in {"success", "completed"} or bool(result.get("ok")):
-        return task_gateway.OperationResult.success(summary, message=message)
+        return task_gateway.OperationResult.success(summary, message=message, diagnostic=diagnostic)
     if status in {"cancelled", "stopped"}:
-        return task_gateway.OperationResult.cancelled(message)
+        return task_gateway.OperationResult.cancelled(message, diagnostic=diagnostic)
     if status == "deactivated":
-        return task_gateway.OperationResult("deactivated", summary, message, message)
+        return task_gateway.OperationResult("deactivated", summary, message, message, diagnostic=diagnostic)
     if status == "unsupported":
-        return task_gateway.OperationResult("unsupported", summary, message, message)
+        return task_gateway.OperationResult("unsupported", summary, message, message, diagnostic=diagnostic)
     if status == "partial_success":
-        return task_gateway.OperationResult("partial_success", summary, message, error or message)
-    return task_gateway.OperationResult("failed", summary, message, error or message)
+        return task_gateway.OperationResult("partial_success", summary, message, error or message, diagnostic=diagnostic)
+    return task_gateway.OperationResult("failed", summary, message, error or message, diagnostic=diagnostic)
 
 
 class NativeTaskLifecycle:
