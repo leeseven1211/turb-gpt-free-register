@@ -15,7 +15,11 @@ from core.operations.error_labels import (
     _TRANSPORT_LABELS,
 )
 
+from . import catalog_account_setup, catalog_accounts_health, catalog_codex, catalog_commerce
 from .contracts import CATALOG_VERSION, Category, Resolution
+
+
+_DOMAIN_CATALOGS = (catalog_account_setup, catalog_accounts_health, catalog_codex, catalog_commerce)
 
 CATEGORY_LABELS = MappingProxyType({
     "configuration": "配置与依赖",
@@ -162,26 +166,18 @@ _LEGACY_HTTP_DISPLAY_PREFIXES = frozenset(
     | {"OA-REG", "OA-AUTH", "OA-EXTRACT", "LINK-HTTP"}
 )
 
-_PROVIDER_ALIASES = MappingProxyType({
-    ("xxsyun", "LINK_EXPIRED"): "xxsyun_payment_link_expired",
-    ("xxsyun", "LINK_INVALID"): "xxsyun_payment_link_invalid",
-    ("xxsyun", "RATE_LIMITED"): "xxsyun_payment_rate_limited",
-    ("xxsyun", "REQUEST_TIMEOUT"): "xxsyun_payment_request_timeout",
-    ("xxsyun", "TRANSPORT_ERROR"): "xxsyun_payment_transport_error",
-    ("xxsyun", "UNAUTHENTICATED"): "xxsyun_payment_unauthenticated",
-})
-
 DIAGNOSTIC_COMPONENTS = frozenset({
     "diagnostics", "openai_auth", "openai", "proxy_pool", "email_butler", "postgres", "runtime",
     "browser", "roxy", "oauth", "codex", "c2a", "sub2api", "payment", "xxsyun", "sales", "scheduler",
     "registration", "account_setup", "account", "team", "operator", "unknown",
-})
+}).union(component for domain in _DOMAIN_CATALOGS for component in domain.COMPONENTS)
 DIAGNOSTIC_ADAPTERS: dict[str, Callable[..., Mapping | None]] = {}
 
 
-def _build_catalog() -> tuple[dict[str, ReasonDefinition], dict[str, str]]:
+def _build_catalog() -> tuple[dict[str, ReasonDefinition], dict[str, str], dict[tuple[str, str], str]]:
     reasons: dict[str, ReasonDefinition] = {}
     aliases: dict[str, str] = {}
+    provider_aliases: dict[tuple[str, str], str] = {}
 
     def register(code: str, category: Category, label: str, specificity: Resolution = "identified", *,
                  summary: str | None = None, operations: tuple[str, ...] = ()) -> None:
@@ -197,7 +193,8 @@ def _build_catalog() -> tuple[dict[str, ReasonDefinition], dict[str, str]]:
         aliases[display] = code
 
     legacy_labels = {**CODE_LABELS, **CAUSE_CODE_LABELS}
-    for category, specificity, codes in _LEGACY_GROUPS:
+    legacy_groups = (*_LEGACY_GROUPS, *(group for domain in _DOMAIN_CATALOGS for group in domain.LEGACY_GROUPS))
+    for category, specificity, codes in legacy_groups:
         for code in codes.split():
             register(code, category, legacy_labels[code], specificity)
 
@@ -227,22 +224,27 @@ def _build_catalog() -> tuple[dict[str, ReasonDefinition], dict[str, str]]:
         register(code, "remote_service", label + "请求受限流", operations=(operation,))
         alias(f"{http_prefix}-429", code)
 
-    register("xxsyun_payment_link_expired", "account_state", "支付链接已过期", operations=("payment",))
-    register("xxsyun_payment_link_invalid", "account_state", "支付链接无效", operations=("payment",))
-    register("xxsyun_payment_rate_limited", "remote_service", "支付请求受限流", operations=("payment",))
-    register("xxsyun_payment_request_timeout", "transport", "支付请求超时", operations=("payment",))
-    register("xxsyun_payment_transport_error", "transport", "支付网络失败", "coarse", operations=("payment",))
-    register("xxsyun_payment_unauthenticated", "authentication", "支付服务未授权", operations=("payment",))
+    for domain in _DOMAIN_CATALOGS:
+        for code, category, label, specificity, summary, operations in domain.REASON_DEFINITIONS:
+            register(code, category, label, specificity, summary=summary, operations=operations)
 
     for display, code in DISPLAY_CODE_ALIASES.items():
         if code in reasons:
             alias(display, code)
-    return reasons, aliases
+    for domain in _DOMAIN_CATALOGS:
+        for display, code in domain.REASON_ALIASES.items():
+            alias(display, code)
+        for provider_key, code in domain.PROVIDER_ALIASES.items():
+            if provider_key in provider_aliases or code not in reasons:
+                raise ValueError(f"平台诊断原因别名登记无效：{provider_key}")
+            provider_aliases[provider_key] = code
+    return reasons, aliases, provider_aliases
 
 
-_reasons, _aliases = _build_catalog()
+_reasons, _aliases, _provider_aliases = _build_catalog()
 REASONS = MappingProxyType(_reasons)
 REASON_ALIASES = MappingProxyType(_aliases)
+_PROVIDER_ALIASES = MappingProxyType(_provider_aliases)
 UNMAPPED_LEGACY_REASON_CODES = frozenset((CODE_LABELS.keys() | CAUSE_CODE_LABELS.keys()) - REASONS.keys())
 # 旧动态展示覆盖 4xx 和 5xx。清单仅用于迁移盘点，不参与原因查找。
 UNMAPPED_LEGACY_HTTP_DISPLAY_CODES = frozenset(
@@ -252,7 +254,10 @@ DIAGNOSTIC_OPERATIONS = frozenset({
     "mfa_issue_challenge", "mfa_enroll", "mfa_activate", "register", "profile_submit", "workspace_select",
     "password_setup", "password_change", "password_reset", "email_change", "account_setup", "browser_navigation",
     "database_write", "extract_link", "plan_check", "local_commit", "local_writeback",
-}).union(operation for reason in REASONS.values() for operation in reason.allowed_operations)
+}).union(
+    (operation for reason in REASONS.values() for operation in reason.allowed_operations),
+    (operation for domain in _DOMAIN_CATALOGS for operation in domain.OPERATIONS),
+)
 
 
 def get_reason(reason_code: str, *, provider: str | None = None) -> ReasonDefinition:

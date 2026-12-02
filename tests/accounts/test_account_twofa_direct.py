@@ -46,13 +46,18 @@ class ProtocolDirectTwofaTests(unittest.TestCase):
         steps=None,
         twofa_driver_override=None,
         oauth_driver="roxy",
+        browser_error=None,
+        route_snapshot_failure=None,
+        account_read_failure=None,
+        password_driver_override=None,
     ):
         route = self._route()
+        route.public_dict.side_effect = route_snapshot_failure
         secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
         protocol_session = Mock()
         action = existing_action or Mock()
         db_mocks = {
-            "get_account_by_email": Mock(return_value=account),
+            "get_account_by_email": Mock(return_value=account, side_effect=account_read_failure),
             "update_account_totp_secret": Mock(return_value=True),
             "update_account_twofa_status": Mock(return_value=True),
             "update_account_session": Mock(return_value=True),
@@ -60,6 +65,8 @@ class ProtocolDirectTwofaTests(unittest.TestCase):
 
         def setup_protocol(_session, access_token, *, on_secret):
             self.assertEqual("saved-chatgpt-token", access_token)
+            if callable(protocol_side_effect):
+                return protocol_side_effect()
             if protocol_side_effect is not None:
                 raise protocol_side_effect
             on_secret(secret)
@@ -72,6 +79,8 @@ class ProtocolDirectTwofaTests(unittest.TestCase):
             return secret
 
         def complete_browser(_email, **kwargs):
+            if browser_error is not None:
+                raise browser_error
             builder = codex_retry_service._build_roxy_account_setup
             if isinstance(builder, Mock):
                 arguments = builder.call_args.kwargs
@@ -122,6 +131,7 @@ class ProtocolDirectTwofaTests(unittest.TestCase):
                 manage_task=False,
                 clear_log=False,
                 twofa_driver_override=twofa_driver_override,
+                password_driver_override=password_driver_override,
             )
 
         return (
@@ -516,6 +526,8 @@ class ProtocolDirectTwofaTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual("browser_fallback", result["twofa_driver"])
         self.assertTrue(result["browser_opened"])
+        self.assertIsNone(result["diagnostic"]["primary"])
+        self.assertEqual("recovered", result["diagnostic"]["related_causes"][0]["relation"])
         setup_protocol.assert_called_once()
         run_browser.assert_called_once()
         build_action.assert_called_once_with(
@@ -529,6 +541,147 @@ class ProtocolDirectTwofaTests(unittest.TestCase):
             step_results=ANY,
         )
         route.release.assert_called_once_with(reason="twofa-retry-a@example.com")
+
+    def test_protocol_and_browser_failures_preserve_both_actions(self):
+        from core.accounts.export import _enroll_totp
+
+        protocol_session = Mock()
+        protocol_session.get_chatgpt_headers.return_value = {}
+        protocol_session.post.return_value = _Response({"error": {"code": "fixture_conflict"}}, status_code=409)
+
+        result, route, db, _, setup, reauth, _, browser, _ = self._run_worker(
+            account={"id": 9, "access_token": "saved-chatgpt-token", "extra_json": "{}"},
+            fallback_enabled=True,
+            protocol_side_effect=lambda: _enroll_totp(protocol_session, "fixture-at"),
+            browser_error=ValueError("浏览器未取得会话"),
+        )
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("ValueError", result["fallback_failure"]["error_type"])
+        setup.assert_called_once()
+        protocol_session.post.assert_called_once()
+        reauth.assert_not_called()
+        browser.assert_called_once()
+        db["update_account_totp_secret"].assert_not_called()
+        route.release.assert_called_once()
+        diagnostic = result["diagnostic"]
+        self.assertEqual("browser_navigation", diagnostic["primary"]["location"]["operation"])
+        protocol = next(issue for issue in diagnostic["issues"] if issue["location"]["operation"] == "mfa_enroll")
+        self.assertEqual(409, protocol["evidence"]["http_status"])
+        self.assertEqual("fixture_conflict", protocol["evidence"]["upstream_code"])
+        self.assertEqual("TwofaProtocolHTTPError", protocol["evidence"]["exception_type"])
+        self.assertFalse(any(cause["relation"] == "recovered" for cause in diagnostic.get("related_causes", [])))
+
+    def test_kernel_activation_timeout_remains_specific_after_worker_and_normalization(self):
+        from core.kernels.protocol.local.twofa import _activate_totp
+        from core.operations.diagnostics import normalize_diagnostic
+
+        protocol_session = Mock()
+        protocol_session.get_chatgpt_headers.return_value = {}
+        protocol_session.post.side_effect = TimeoutError("模拟协议传输超时")
+        clock = Mock()
+        totp_factory = Mock(return_value=Mock(**{"now.return_value": "123456"}))
+
+        result, route, db, _, setup, reauth, _, browser, _ = self._run_worker(
+            account={"id": 9, "access_token": "saved-chatgpt-token", "extra_json": "{}"},
+            fallback_enabled=False,
+            protocol_side_effect=lambda: _activate_totp(
+                protocol_session, "fixture-at", "fixture-secret", "fixture-session", clock=clock, totp_factory=totp_factory,
+            ),
+        )
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("twofa_protocol_failed", result["error_code"])
+        setup.assert_called_once()
+        self.assertEqual(2, protocol_session.post.call_count)
+        clock.sleep.assert_called_once_with(1.5)
+        reauth.assert_not_called()
+        browser.assert_not_called()
+        route.release.assert_called_once()
+        db["update_account_totp_secret"].assert_not_called()
+        diagnostic = normalize_diagnostic(
+            context={"task_type": "twofa_retry", "terminal_status": "failed"},
+            observation=result["diagnostic"], evidence=[],
+            legacy={"result_summary": {"cause_code": result["error_code"]}},
+        )
+        self.assertEqual("mfa_activate_transport_timeout", diagnostic["primary"]["reason_code"])
+        self.assertEqual("mfa_activate", diagnostic["primary"]["location"]["operation"])
+        self.assertEqual("TwofaProtocolTransportError", diagnostic["primary"]["evidence"]["exception_type"])
+        self.assertEqual("not_received", diagnostic["actions"][0]["response"])
+
+    def test_failed_route_snapshot_is_primary_before_twofa_executes(self):
+        result, route, db, events, setup, reauth, _, browser, _ = self._run_worker(
+            account={"id": 9, "access_token": "saved-chatgpt-token", "extra_json": "{}"},
+            fallback_enabled=False,
+            route_snapshot_failure=RuntimeError("无法生成线路摘要"),
+        )
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("RuntimeError: 无法生成线路摘要", result["message"])
+        self.assertEqual(["network"], [call.kwargs["stage"] for call in events.call_args_list])
+        self.assertEqual("not_executed", result["step_results"]["twofa"]["status"])
+        route.release.assert_called_once()
+        setup.assert_not_called()
+        reauth.assert_not_called()
+        browser.assert_not_called()
+        db["update_account_twofa_status"].assert_not_called()
+        diagnostic = result["diagnostic"]
+        self.assertEqual("account_setup_network_prepare_failed", diagnostic["primary"]["reason_code"])
+        self.assertEqual("network", diagnostic["primary"]["location"]["step_id"])
+        self.assertEqual("RuntimeError", diagnostic["primary"]["evidence"]["exception_type"])
+        self.assertEqual("account_setup_step_not_executed", diagnostic["issues"][0]["reason_code"])
+
+    def test_account_read_failure_keeps_location_unobserved(self):
+        result, _, _, events, setup, _, _, browser, _ = self._run_worker(
+            account={}, fallback_enabled=False, account_read_failure=ValueError("账号读取失败"),
+        )
+        self.assertEqual("ValueError: 账号读取失败", result["message"])
+        events.assert_not_called()
+        setup.assert_not_called()
+        browser.assert_not_called()
+        primary = result["diagnostic"]["primary"]
+        self.assertEqual("internal.storage", primary["reason_code"])
+        self.assertIsNone(primary["location"]["step_id"])
+        self.assertIsNone(primary["location"]["stage"])
+
+    def test_invalid_driver_is_configuration_failure_before_route_allocation(self):
+        result, route, _, events, setup, _, _, browser, _ = self._run_worker(
+            account={"id": 9, "access_token": "saved-chatgpt-token", "extra_json": "{}"},
+            fallback_enabled=False,
+            steps={"password"},
+            password_driver_override="fixture-unsupported-driver",
+        )
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("not_executed", result["step_results"]["password"]["status"])
+        self.assertEqual("configuration.invalid", result["diagnostic"]["primary"]["reason_code"])
+        self.assertIsNone(result["diagnostic"]["primary"]["location"]["step_id"])
+        events.assert_not_called()
+        route.public_dict.assert_not_called()
+        route.release.assert_not_called()
+        setup.assert_not_called()
+        browser.assert_not_called()
+
+    def test_roxy_wrapping_preserves_original_exception_and_safe_fields(self):
+        from core.kernels.protocol.local.twofa import TwofaProtocolHTTPError
+
+        original = TwofaProtocolHTTPError("mfa_activate", 429, error_code="rate_limited")
+        with (
+            patch.object(codex_retry_service.db, "get_account_by_email", return_value={}),
+            patch.object(codex_retry_service.db, "update_account_twofa_status") as writeback,
+            patch.object(codex_retry_service.account_task_store, "append_event"),
+            patch.object(codex_retry_service, "check_stop_requested"),
+            patch("core.auth.browser.selenium_auth.setup_roxy_2fa", side_effect=original) as setup,
+        ):
+            action = codex_retry_service._build_roxy_twofa_setup("fixture@example.test", 4, twofa_driver="browser")
+            with self.assertRaises(RuntimeError) as thrown:
+                action(object())
+        wrapped = thrown.exception
+        self.assertIs(RuntimeError, type(wrapped))
+        self.assertIs(original, wrapped.__cause__)
+        self.assertEqual(f"2FA 设置失败，已停止进入 Codex OAuth：TwofaProtocolHTTPError: {original}", str(wrapped))
+        setup.assert_called_once()
+        writeback.assert_called_once()
+        evidence = wrapped.setup_diagnostic["primary"]["evidence"]
+        self.assertEqual("TwofaProtocolHTTPError", evidence["exception_type"])
+        self.assertEqual("rate_limited", evidence["upstream_code"])
+        self.assertEqual(429, evidence["http_status"])
 
     def test_pending_totp_with_fallback_preserves_candidate_without_reenrollment(self):
         for active_secret, extra, mode in (

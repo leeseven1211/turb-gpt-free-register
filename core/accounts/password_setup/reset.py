@@ -27,6 +27,7 @@ from core.auth.protocol.openai_auth import (
 from core.auth.protocol.session import BrowserSession
 from core.auth.state_machine import CancellationRequested
 from core.email.provider import wait_for_otp
+from core.operations.diagnostics.adapters.account_setup import reset_diagnostic
 from core.operations.runtime import OperationCancelled
 from core.operations.task_gateway import OperationLeaseLost
 from core.accounts.password_setup import protocol as password_protocol
@@ -460,6 +461,8 @@ def run_protocol_password_reset(
         result.update(request_unknown=True, outcome="request_unknown", remote_receipt_state="unknown")
         result.setdefault("mutation_submitted", False)
         result.setdefault("action_dispatched", False)
+    if "diagnostic" not in result:
+        result["diagnostic"] = reset_diagnostic(result)
     return {**result, **public_replay_result(replay_context)}
 
 
@@ -571,10 +574,13 @@ def _run_password_reset(
                 raise recovery_store.PasswordRecoveryError("confirmation_uncommitted")
             note("login_password_result", "新密码已重新登录验证并写入本地", state="success",
                  checkpoint="password_change_confirmed")
-        return _complete_reset(
+        completed = _complete_reset(
             recovery=recovery, owner=owner, account=account, email=email, auth=auth,
             proxy=getattr(session, "proxy", None) or proxy, checkpoint=checkpoint, report=report,
         )
+        return {**completed, "diagnostic": reset_diagnostic(
+            completed, submitted=remote_dispatched, accepted=reset_response_accepted,
+        )}
 
     def verify_candidate(password: str) -> dict:
         if replay_snapshot and replay_context["driver"] == "protocol_oss_2":

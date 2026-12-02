@@ -12,6 +12,7 @@ from core.accounts.operation_coordinator import RUNTIME_SOURCE_SYSTEM
 from core.codex import retry_service as codex_retry_service
 from core.operations import task_gateway
 from core.operations import task_gateway as account_task_store
+from core.operations.diagnostics.adapters import account_setup as setup_diagnostics
 
 logger = logging.getLogger("webui.runtime")
 
@@ -187,6 +188,9 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
                 task_gateway.OperationResult.request_unknown(
                     f"账号配置执行异常，远端结果待核验：{type(exc).__name__}",
                     {"error_type": type(exc).__name__},
+                    diagnostic=setup_diagnostics.step_diagnostic(
+                        "account_setup", {"error_code": "account_action_request_unknown"}, exc=exc,
+                    ),
                 ),
             )
         normalized = operation_results.safe_operation_result(result, default_message="账号配置未完成")

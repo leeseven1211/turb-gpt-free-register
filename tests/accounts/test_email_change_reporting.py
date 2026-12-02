@@ -103,6 +103,14 @@ class EmailChangeReportingTests(unittest.TestCase):
                 self.assertEqual("failed", result.status)
                 self.assertIn(("submit_email", "failed"), self.states(scenario))
                 self.assertNotIn(("submit_email", "success"), self.states(scenario))
+                if case == "verify":
+                    scenario.protocol.verify.assert_called_once()
+                    scenario.db.finish_account_email_change.assert_called_once_with(
+                        7, ok=False, new_email="new@example.test", source="outlook", error="fixture-rejection",
+                    )
+                    self.assertEqual("email_otp_rejected", result.summary["error_code"])
+                    self.assertEqual(400, result.diagnostic["primary"]["evidence"]["http_status"])
+                    self.assertEqual("confirmed_failure", result.diagnostic["actions"][-1]["business_result"])
 
     def test_otp_timeout_closes_only_actual_otp_failure_and_keeps_remote_fence(self):
         with self.scenario() as scenario:
@@ -112,6 +120,9 @@ class EmailChangeReportingTests(unittest.TestCase):
             self.assertIn(("email_otp", "failed"), self.states(scenario))
             self.assertNotIn(("submit_email", "failed"), self.states(scenario))
             scenario.release.assert_not_called()
+            scenario.protocol.verify.assert_not_called()
+            self.assertEqual("email_otp", result.diagnostic["primary"]["location"]["step_id"])
+            self.assertEqual("not_submitted", result.diagnostic["actions"][-1]["submission"])
 
     def test_otp_cancel_or_lease_loss_does_not_become_failure(self):
         for exception in (OperationCancelled("任务已取消"), OperationLeaseLost("租约丢失")):
@@ -128,11 +139,16 @@ class EmailChangeReportingTests(unittest.TestCase):
 
     def test_transport_unknown_does_not_close_submission_as_failed_or_success(self):
         with self.scenario() as scenario:
-            scenario.protocol.verify.side_effect = ConnectionError("fixture-disconnect")
-            self.assertEqual("request_unknown", service._handle_email_change(scenario.context).status)
+            scenario.protocol.verify.side_effect = TimeoutError("fixture-timeout")
+            result = service._handle_email_change(scenario.context)
+            self.assertEqual("request_unknown", result.status)
             self.assertNotIn(("submit_email", "failed"), self.states(scenario))
             self.assertNotIn(("submit_email", "success"), self.states(scenario))
             scenario.release.assert_not_called()
+            scenario.protocol.verify.assert_called_once()
+            self.assertEqual("request_unknown", scenario.db.finish_account_email_change.call_args.kwargs["outcome"])
+            self.assertEqual("email_change_verify_transport_timeout", result.diagnostic["primary"]["reason_code"])
+            self.assertEqual("unconfirmed", result.diagnostic["actions"][-1]["business_result"])
 
     def test_cancel_during_begin_retains_mailbox_after_remote_intent(self):
         for phase in ("initial", "reauth"):
@@ -151,14 +167,56 @@ class EmailChangeReportingTests(unittest.TestCase):
                 self.assertNotIn(("submit_email", "failed"), self.states(scenario))
                 self.assertEqual("unknown", scenario.context.remote_request_receipt.call_args.kwargs["outcome"])
 
+    def test_verify_intent_alone_does_not_prove_request_was_submitted(self):
+        with self.scenario() as scenario, patch(
+            "core.auth.email_guard.checkpoint", side_effect=[None, RuntimeError("本地认证资源不可用")],
+        ) as checkpoint:
+            result = service._handle_email_change(scenario.context)
+            self.assertEqual("request_unknown", result.status)
+            self.assertEqual(2, checkpoint.call_count)
+            scenario.protocol.prepare_verify.assert_called_once()
+            scenario.protocol.verify.assert_not_called()
+            self.assertEqual("unknown", scenario.context.remote_request_receipt.call_args.kwargs["outcome"])
+            self.assertEqual("not_submitted", result.diagnostic["actions"][-1]["submission"])
+
     def test_local_writeback_unknown_keeps_confirmed_submission_success(self):
         with self.scenario() as scenario:
             scenario.readback.return_value = False
-            self.assertEqual("request_unknown", service._handle_email_change(scenario.context).status)
+            result = service._handle_email_change(scenario.context)
+            self.assertEqual("request_unknown", result.status)
             self.assertIn(("submit_email", "success"), self.states(scenario))
             self.assertIn(("complete", "running"), self.states(scenario))
             self.assertNotIn(("complete", "success"), self.states(scenario))
             scenario.closeout.assert_not_called()
+            scenario.protocol.verify.assert_called_once()
+            self.assertTrue(scenario.db.finish_account_email_change.call_args.kwargs["ok"])
+            self.assertEqual("local_readback", result.diagnostic["primary"]["location"]["operation"])
+            self.assertEqual("confirmed_success", result.diagnostic["actions"][-1]["business_result"])
+            self.assertEqual("unobserved", result.diagnostic["actions"][-1]["local_result"])
+
+    def test_material_generation_failure_does_not_report_account_save_as_attempted(self):
+        with self.scenario() as scenario:
+            scenario.provider.email_material_line.side_effect = ValueError("无法生成邮箱材料")
+            result = service._handle_email_change(scenario.context)
+            self.assertEqual("request_unknown", result.status)
+            scenario.protocol.verify.assert_called_once()
+            scenario.readback.assert_not_called()
+            scenario.db.finish_account_email_change.assert_called_once()
+            self.assertFalse(scenario.db.finish_account_email_change.call_args.kwargs["ok"])
+            self.assertEqual("email_change_material_prepare_failed", result.diagnostic["primary"]["reason_code"])
+            self.assertEqual("not_attempted", result.diagnostic["actions"][-1]["local_result"])
+
+    def test_business_save_failure_stops_before_readback(self):
+        with self.scenario() as scenario:
+            scenario.db.finish_account_email_change.return_value = False
+            result = service._handle_email_change(scenario.context)
+            self.assertEqual("request_unknown", result.status)
+            scenario.protocol.verify.assert_called_once()
+            scenario.db.finish_account_email_change.assert_called_once()
+            scenario.readback.assert_not_called()
+            self.assertTrue(scenario.db.finish_account_email_change.call_args.kwargs["ok"])
+            self.assertEqual("local_writeback", result.diagnostic["primary"]["location"]["operation"])
+            self.assertEqual("save_failed", result.diagnostic["actions"][-1]["local_result"])
 
     def test_confirmed_change_closes_writeback_and_retains_provider_warning(self):
         for closeout in ("success", "failed"):

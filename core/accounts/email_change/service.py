@@ -16,6 +16,7 @@ from core.email import provider as email_provider
 from core.proxy.account_routes import acquire_account_proxy
 from core.operations.runtime import OperationCancelled
 from core.operations import task_gateway
+from core.operations.diagnostics.adapters.account_setup import email_change_diagnostic
 from core.email.remail.client import RemailOrderUncertain
 from core.storage import accounts as db
 from core.storage.operations import store as operation_store
@@ -1080,6 +1081,8 @@ def _handle_email_change(context):
     account_claimed = False
     remote_accepted = False
     writeback_confirmed = False
+    closeout_boundary = None
+    verify_request_id = None
     email_closeout: dict[str, str] | None = None
     target_auth_stack = ExitStack()
     target_auth = None
@@ -1191,7 +1194,10 @@ def _handle_email_change(context):
                     error=f"{type(exc).__name__}: {str(exc)[:300]}",
                     outcome="request_unknown",
                 )
-                return task_gateway.OperationResult.request_unknown("begin 已发送验证码，但新邮箱结果待核验")
+                return task_gateway.OperationResult.request_unknown(
+                    "begin 已发送验证码，但新邮箱结果待核验",
+                    diagnostic=email_change_diagnostic("otp", exc=exc),
+                )
             context.checkpoint()
             context.report(stage="email_otp", state="success", message="新邮箱验证码已获取")
             active_stage = "submit_email"
@@ -1203,8 +1209,10 @@ def _handle_email_change(context):
                 request_id=verify_request_id,
                 detail={"account_id": account_id},
             )
+            verify_entered = False
             try:
                 email_auth_checkpoint()
+                verify_entered = True
                 protocol.verify(session, token, new_email, otp, prepared=prepared_verify)
             except task_gateway.OperationLeaseLost:
                 raise
@@ -1229,7 +1237,10 @@ def _handle_email_change(context):
                 )
                 _release_unconsumed(new_email, account_id, str(exc))
                 context.report(stage="submit_email", state="failed", message="新邮箱验证码未通过", detail=_safe_remote_error_detail(exc))
-                return task_gateway.OperationResult.failed("新邮箱验证码未通过", {"error_code": "email_otp_rejected"})
+                return task_gateway.OperationResult.failed(
+                    "新邮箱验证码未通过", {"error_code": "email_otp_rejected"},
+                    diagnostic=email_change_diagnostic("verify_reject", request_id=verify_request_id, exc=exc),
+                )
             except (task_gateway.OperationSettlementPending, task_gateway.OperationSettlementConflict, task_gateway.OperationSettlementFenced):
                 raise
             except Exception as exc:
@@ -1251,7 +1262,13 @@ def _handle_email_change(context):
                     error=f"{type(exc).__name__}: {str(exc)[:300]}",
                     outcome="request_unknown",
                 )
-                return task_gateway.OperationResult.request_unknown("verify 请求结果待核验")
+                return task_gateway.OperationResult.request_unknown(
+                    "verify 请求结果待核验",
+                    diagnostic=email_change_diagnostic(
+                        "verify_unknown" if verify_entered else "verify_prepare",
+                        request_id=verify_request_id, exc=exc,
+                    ),
+                )
             context.remote_request_receipt(
                 outcome="response_received",
                 action="change_email.verify",
@@ -1260,17 +1277,24 @@ def _handle_email_change(context):
             )
             context.report(stage="submit_email", state="success", message="新邮箱验证码验证成功")
             active_stage = "complete"
+            closeout_boundary = "writeback_prepare"
             context.report(stage="complete", state="running", message="确认邮箱换绑本地写回与资源收口")
+            closeout_boundary = "material_prepare"
             material_line = email_provider.email_material_line(new_email, source)
+            closeout_boundary = "writeback_prepare"
             email_auth_checkpoint()
-            if not db.finish_account_email_change(
+            closeout_boundary = "writeback"
+            writeback_saved = db.finish_account_email_change(
                 account_id,
                 ok=True,
                 new_email=new_email,
                 source=source,
                 material_line=material_line,
                 access_token=token,
-            ) or not _safe_readback(account_id, new_email, source, token):
+            )
+            if writeback_saved:
+                closeout_boundary = "readback"
+            if not writeback_saved or not _safe_readback(account_id, new_email, source, token):
                 context.remote_request_receipt(
                     outcome="local_commit_required",
                     action="change_email.verify",
@@ -1282,7 +1306,10 @@ def _handle_email_change(context):
                         "local_readback_confirmed": False,
                     },
                 )
-                return task_gateway.OperationResult.request_unknown("远端换绑成功但本地写回未确认")
+                return task_gateway.OperationResult.request_unknown(
+                    "远端换绑成功但本地写回未确认",
+                    diagnostic=email_change_diagnostic(closeout_boundary, request_id=verify_request_id),
+                )
             writeback_confirmed = True
             email_closeout = _finalize_consumed_email(new_email, account_id, source)
             context.remote_request_receipt(
@@ -1400,7 +1427,9 @@ def _handle_email_change(context):
             error=str(exc),
             outcome="request_unknown",
         )
-        return task_gateway.OperationResult.request_unknown(str(exc))
+        return task_gateway.OperationResult.request_unknown(
+            str(exc), diagnostic=email_change_diagnostic("begin_unknown", exc=exc),
+        )
     except RemoteRequestRejected as exc:
         context.report(stage=active_stage, state="failed", message="邮箱换绑请求被明确拒绝", detail=_safe_remote_error_detail(exc))
         if new_email:
@@ -1412,7 +1441,9 @@ def _handle_email_change(context):
             source=source,
             error=str(exc),
         )
-        return task_gateway.OperationResult.failed(str(exc))
+        return task_gateway.OperationResult.failed(
+            str(exc), diagnostic=email_change_diagnostic("begin_reject", exc=exc),
+        )
     except (task_gateway.OperationSettlementPending, task_gateway.OperationSettlementConflict, task_gateway.OperationSettlementFenced):
         raise
     except Exception as exc:
@@ -1434,7 +1465,12 @@ def _handle_email_change(context):
                 if isinstance(exc, LocalRequestPrepareError) and exc.phase == "verify"
                 else None
             )
-            return task_gateway.OperationResult.request_unknown("邮箱换绑结果待核验", summary)
+            diagnostic = None
+            if summary is not None:
+                diagnostic = email_change_diagnostic("verify_prepare", exc=exc)
+            elif closeout_boundary and not writeback_confirmed:
+                diagnostic = email_change_diagnostic(closeout_boundary, request_id=verify_request_id, exc=exc)
+            return task_gateway.OperationResult.request_unknown("邮箱换绑结果待核验", summary, diagnostic=diagnostic)
         context.report(stage=active_stage, state="failed", message=local_error)
         if new_email:
             _release_unconsumed(new_email, account_id, local_error)
@@ -1494,6 +1530,10 @@ def _handle_email_change(context):
             "status": child.get("status"),
         },
     }
+    diagnostic = (
+        email_change_diagnostic("closeout", request_id=verify_request_id)
+        if (email_closeout or {}).get("status") != "success" else None
+    )
     if child.get("accepted"):
         message = "邮箱换绑成功，已排队协议查活刷新 AT"
         if (email_closeout or {}).get("status") != "success":
@@ -1501,6 +1541,7 @@ def _handle_email_change(context):
         return task_gateway.OperationResult.success(
             summary,
             message=message,
+            diagnostic=diagnostic,
         )
     summary["post_change_live_check"]["error"] = child.get("error") or "查活子任务未入队"
     message = "邮箱换绑成功，查活刷新 AT 待后续处理"
@@ -1509,6 +1550,7 @@ def _handle_email_change(context):
     return task_gateway.OperationResult.success(
         summary,
         message=message,
+        diagnostic=diagnostic,
     )
 
 

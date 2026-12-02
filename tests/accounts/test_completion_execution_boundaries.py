@@ -326,6 +326,37 @@ class SharedSetupEvidenceOrderTests(unittest.TestCase):
         receipt = context.remote_request_receipt.call_args.kwargs
         self.assertEqual("unknown", receipt["outcome"])
         self.assertFalse(receipt["detail"]["remote_response_received"])
+        self.assertEqual("RuntimeError", result.diagnostic["primary"]["evidence"]["exception_type"])
+        self.assertNotIn("diagnostic", result.summary)
+
+    def test_legacy_completion_passes_inline_setup_diagnostic_independently(self):
+        observation = {"primary": {
+            "kind": "blocked", "reason_code": "password_setup_unsupported", "category": "workflow",
+            "resolution": "identified", "component": "openai_auth",
+            "location": {"step_id": "set_password", "stage": "set_password", "operation": "password_setup"},
+            "evidence": {"source": "structured", "refs": []},
+        }}
+        with (
+            patch.object(completion_execution.account_task_store, "start_task"),
+            patch.object(completion_execution.account_task_store, "append_event"),
+            patch.object(completion_execution.account_task_store, "finish_task") as finish,
+            patch.object(retry_service, "run_twofa_worker", return_value={
+                "ok": False, "status": "failed", "message": "账号密码未完成",
+                "step_diagnostics": [{"step": "password", "diagnostic": observation}],
+            }) as worker,
+            patch.object(db, "get_account", return_value={"id": 41}),
+            patch("core.accounts.completion.completion_plan", return_value={"missing_steps": ["password"]}),
+        ):
+            completion_execution.run_account_completion_worker(
+                "boundary@example.test", account_id=41, task_id=42, task_trigger="manual_account_completion",
+                planned_steps=["password"], settings={"password_enabled": True}, reservation_held=False,
+            )
+        worker.assert_called_once()
+        finish.assert_called_once()
+        self.assertEqual("failed", finish.call_args.kwargs["status"])
+        self.assertEqual("RuntimeError: 账号密码未完成", finish.call_args.kwargs["error"])
+        self.assertNotIn("diagnostic", finish.call_args.kwargs["result_summary"]["account_setup"])
+        self.assertEqual("set_password", finish.call_args.kwargs["diagnostic"]["primary"]["location"]["step_id"])
 
 
 if __name__ == "__main__":

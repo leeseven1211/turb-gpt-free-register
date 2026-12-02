@@ -17,6 +17,7 @@ from core.auth.browser.auth_context import (
 )
 from core.auth.email_guard import serialize_email_auth
 from core.operations.runtime import OperationCancelled, check_cancelled
+from core.operations.diagnostics.adapters.account_setup import step_diagnostic
 from core.operations.task_gateway import OperationLeaseLost
 from core.storage.accounts import password_recovery as recovery
 
@@ -45,14 +46,18 @@ def run_protocol_password_setup(email: str, *, proxy: str | None, execution_fenc
     checkpoint_error = None
     active_stage = "login"
 
-    def result(ok: bool, message: str, *, status: str = "failed", error: str = "", receipt: str = "none"):
-        return {"ok": ok, "status": status, "message": message, "error": error, "error_code": error,
+    def result(ok: bool, message: str, *, status: str = "failed", error: str = "", receipt: str = "none",
+               exception=None, route_failure=None):
+        outcome = {"ok": ok, "status": status, "message": message, "error": error, "error_code": error,
                 "password_driver": "protocol", "browser_opened": False,
                 "mutation_submitted": dispatched, "action_dispatched": dispatched,
                 "remote_receipt_state": receipt, "password_added": confirmed and not existing_password_valid,
                 "password_verified": existing_password_valid,
                 "session_reused": session_reused,
+                **({"route_failure": route_failure} if route_failure is not None else {}),
                 **({"request_unknown": True, "outcome": "request_unknown"} if receipt == "unknown" else {})}
+        outcome["diagnostic"] = step_diagnostic("password", outcome, stage=active_stage, exc=exception)
+        return outcome
 
     def check():
         nonlocal checkpoint_error
@@ -268,16 +273,15 @@ def run_protocol_password_setup(email: str, *, proxy: str | None, execution_fenc
             mark_unknown()
         close_stage("failed", str(error))
         return {
-            **result(False, str(error), error=error.code,
-                     receipt="unknown" if error.request_unknown else "rejected"),
-            "route_failure": error.failure.public_dict(),
+            **result(False, str(error), error=error.code, exception=error,
+                     receipt="unknown" if error.request_unknown else "rejected", route_failure=error.failure.public_dict()),
             **({"proxy_transport_failed": True} if error.proxy_transport_failed else {}),
         }
     except ProtocolPasswordSetupError as exc:
         if exc.request_unknown:
             mark_unknown()
         close_stage("failed", str(exc))
-        return {**result(False, str(exc), error=exc.code,
+        return {**result(False, str(exc), error=exc.code, exception=exc,
                         receipt="unknown" if exc.request_unknown else "rejected"),
                 **({"proxy_transport_failed": True} if exc.proxy_transport_failed else {})}
     except recovery.PasswordRecoveryError as exc:
@@ -288,7 +292,7 @@ def run_protocol_password_setup(email: str, *, proxy: str | None, execution_fenc
         }.get(exc.code, "密码检查点或执行租约校验未通过，请重新运行账号任务")
         close_stage("failed", message)
         return result(False, message,
-                      error=f"password_recovery_{exc.code}",
+                      error=f"password_recovery_{exc.code}", exception=exc,
                       receipt="unknown" if dispatched or cp is not None and cp.state in {"started", "unknown"} else "none")
     except Exception as exc:
         mark_unknown()
@@ -297,5 +301,5 @@ def run_protocol_password_setup(email: str, *, proxy: str | None, execution_fenc
         if confirmed:
             return result(True, "原密码有效" if existing_password_valid else "账号密码已通过纯协议补全", status="success", receipt="confirmed")
         close_stage("failed", "纯协议补密码未完成")
-        return result(False, "纯协议补密码未完成，请稍后重试", error="password_setup_runtime_failed",
+        return result(False, "纯协议补密码未完成，请稍后重试", error="password_setup_runtime_failed", exception=exc,
                       receipt="unknown" if dispatched else "none")

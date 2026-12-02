@@ -14,6 +14,7 @@ from typing import Any
 from core import db, operation_task_store
 from core.accounts.liveness import service as live_check_service
 from core.operations import task_gateway
+from core.operations.diagnostics.adapters import account_setup as setup_diagnostics
 from core.operations.proxy_resources import capture_proxy_pool_child
 from core.accounts.password_setup.transport_diagnostics import (
     safe_password_reset_request_diagnostics,
@@ -40,6 +41,8 @@ def _safe_password_result_tree(value: Any) -> Any:
     if isinstance(value, Mapping):
         result = {}
         for key, item in value.items():
+            if key in {"diagnostic", "step_diagnostics"}:
+                continue
             if key == "cause_diagnostics":
                 diagnostics = _safe_password_reset_request_diagnostics(item)
                 if diagnostics is not None:
@@ -498,7 +501,7 @@ def safe_operation_result(
     status = str(result.get("status") or "").strip().lower()
     message = str(result.get("message") or default_message)
     error = str(result.get("error") or "") or None
-    diagnostic = result.get("diagnostic")
+    diagnostic = setup_diagnostics.merge_step_diagnostics(result)
     summary = {
         key: result.get(key)
         for key in (
@@ -618,20 +621,23 @@ class NativeTaskLifecycle:
         status = str(kwargs.get("status") or "failed").strip().lower()
         summary = kwargs.get("result_summary")
         summary = dict(summary) if isinstance(summary, Mapping) else {}
+        diagnostic = kwargs.get("diagnostic")
         if str(summary.get("outcome") or "").lower() == "request_unknown":
             result = task_gateway.OperationResult.request_unknown(
                 str(kwargs.get("message") or "当前步骤未保存完整回执"), summary,
                 error=str(kwargs.get("error") or "") or None,
+                diagnostic=diagnostic,
             )
         elif status == "cancelled":
             result = task_gateway.OperationResult.cancelled(
-                str(kwargs.get("message") or "任务已取消"),
+                str(kwargs.get("message") or "任务已取消"), diagnostic=diagnostic,
             )
         elif status == "attention_required":
             summary.update({"outcome": "request_unknown", "reconcile_required": True})
             result = task_gateway.OperationResult.request_unknown(
                 str(kwargs.get("message") or "当前步骤未保存完整回执"), summary,
                 error=str(kwargs.get("error") or "") or None,
+                diagnostic=diagnostic,
             )
         else:
             result = task_gateway.OperationResult(
@@ -639,6 +645,7 @@ class NativeTaskLifecycle:
                 summary,
                 str(kwargs.get("message") or ""),
                 str(kwargs.get("error") or "") or None,
+                diagnostic=diagnostic,
             )
         return self.context.finish(result)
 

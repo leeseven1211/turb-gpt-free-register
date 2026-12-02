@@ -171,7 +171,7 @@ class PasswordResetP1Tests(TestCase):
     def _run_reset(self, *, state="prepared", verification=None, clock=None, completion_pending=None,
                    validation_error=None, refresh_before_reset=False, authorize_landing=None,
                    preflight_session=None, send_error=None, reset_landing=None, send_payload=None,
-                   report=None, final_payload=None):
+                   report=None, final_payload=None, completion_result=None):
         recovery = Mock()
         recovery.checkpoint = SimpleNamespace(
             state=state, password="Candidate-password-42",
@@ -262,7 +262,7 @@ class PasswordResetP1Tests(TestCase):
                     return clock[0]
                 stack.enter_context(patch.object(reset.time, "time", side_effect=tick))
             # 只替代外部收尾边界；收尾模块另有真实 PostgreSQL 与 HTTP 契约测试。
-            complete = stack.enter_context(patch.object(reset, "_complete_reset", create=True, return_value={
+            complete = stack.enter_context(patch.object(reset, "_complete_reset", create=True, return_value=completion_result or {
                 "ok": True, "status": "success", "password_reset": "confirmed",
                 "password_confirmed": True, "credentials_saved": True, "business_verified": True,
             }))
@@ -411,6 +411,27 @@ class PasswordResetP1Tests(TestCase):
         recovery.confirm.assert_not_called()
         self.assertEqual("Candidate-password-42", verify.call_args.args[1])
         self.assertTrue(complete.called)
+
+    def test_confirmed_reset_exposes_credential_writeback_failure(self):
+        result, recovery, send, verify, complete, _, _ = self._run_reset(
+            completion_result={
+                "ok": False, "status": "failed", "error": "password_reset_completion_failed",
+                "cause_code": "credential_writeback_failed", "stage": "credential_writeback",
+                "password_reset": "confirmed", "password_confirmed": True, "completion_pending": True,
+            },
+        )
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("confirmed", result["password_reset"])
+        recovery.mark_started.assert_called_once()
+        recovery.confirm.assert_called_once_with("password_change_response", completion_pending=True)
+        send.assert_called_once()
+        verify.assert_called_once()
+        complete.assert_called_once()
+        diagnostic = result["diagnostic"]
+        self.assertEqual("credential_writeback_failed", diagnostic["primary"]["reason_code"])
+        self.assertEqual("local_writeback", diagnostic["primary"]["location"]["operation"])
+        self.assertEqual("confirmed_success", diagnostic["actions"][0]["business_result"])
+        self.assertEqual("save_failed", diagnostic["actions"][0]["local_result"])
 
     def test_same_task_already_completed_only_checks_saved_credentials(self):
         result, recovery, send, verify, complete, _, _ = self._run_reset(

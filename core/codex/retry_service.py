@@ -12,6 +12,7 @@ from config.operation_drivers import operation_driver_values, registration_codex
 from core import db
 from core.codex.workspace_policy import CodexWorkspaceError
 from core.operations import run_log as task_run_log
+from core.operations.diagnostics.adapters import account_setup as setup_diagnostics
 from core.accounts.credentials import get_account_totp_secret_candidate
 from core.operations.runtime import OperationCancelled, record_account_setup_observation, report_stage
 from core.operations import task_gateway as account_task_store
@@ -578,9 +579,13 @@ def _run_protocol_direct_twofa(
         _checkpoint(secret)
     with _ACCOUNT_SETUP_DB_LOCK:
         if not db.update_account_totp_secret(email, state["secret"], setup_pending=False):
-            raise RuntimeError("Authenticator 完成状态写入账号失败")
+            error = RuntimeError("Authenticator 完成状态写入账号失败")
+            error.setup_diagnostic = setup_diagnostics.twofa_writeback_failure(error, protocol=True)
+            raise error
         if not db.update_account_twofa_status(email, "success", "Authenticator 2FA 已启用"):
-            raise RuntimeError("Authenticator 结果状态写入账号失败")
+            error = RuntimeError("Authenticator 结果状态写入账号失败")
+            error.setup_diagnostic = setup_diagnostics.twofa_writeback_failure(error, protocol=True)
+            raise error
     check_stop_requested(email)
     account_task_store.append_event(
         task_id,
@@ -867,6 +872,7 @@ def _build_roxy_twofa_setup(
                 state="running",
             )
 
+        selected_twofa_driver = None
         try:
             from config import twofa as twofa_cfg
 
@@ -955,9 +961,17 @@ def _build_roxy_twofa_setup(
                 _checkpoint(secret)
             with _ACCOUNT_SETUP_DB_LOCK:
                 if not db.update_account_totp_secret(email, state["secret"], setup_pending=False):
-                    raise RuntimeError("Authenticator 完成状态写入账号失败")
+                    error = RuntimeError("Authenticator 完成状态写入账号失败")
+                    error.setup_diagnostic = setup_diagnostics.twofa_writeback_failure(
+                        error, protocol=selected_twofa_driver == "protocol",
+                    )
+                    raise error
                 if not db.update_account_twofa_status(email, "success", "Authenticator 2FA 已启用"):
-                    raise RuntimeError("Authenticator 结果状态写入账号失败")
+                    error = RuntimeError("Authenticator 结果状态写入账号失败")
+                    error.setup_diagnostic = setup_diagnostics.twofa_writeback_failure(
+                        error, protocol=selected_twofa_driver == "protocol",
+                    )
+                    raise error
             check_stop_requested(email)
             account_task_store.append_event(
                 task_id,
@@ -989,9 +1003,11 @@ def _build_roxy_twofa_setup(
                 detail={"enabled": False, "error": f"{type(exc).__name__}: {str(exc)[:220]}"},
                 state="failed",
             )
-            raise RuntimeError(
+            wrapped = RuntimeError(
                 f"2FA 设置失败，已停止进入 Codex OAuth：{type(exc).__name__}: {str(exc)[:180]}"
-            ) from exc
+            )
+            wrapped.setup_diagnostic = setup_diagnostics.twofa_exception(exc, protocol=selected_twofa_driver == "protocol")
+            raise wrapped from exc
 
     return _setup
 
@@ -1014,8 +1030,14 @@ def _build_roxy_account_setup(
 
     outcomes = step_results if step_results is not None else {}
 
-    def record(step: str, *, ok: bool, status: str, message: str, **detail) -> None:
-        outcomes[step] = {"ok": ok, "status": status, "message": message, **detail}
+    def record(step: str, *, ok: bool, status: str, message: str, exception=None, **detail) -> None:
+        outcome = {"ok": ok, "status": status, "message": message, **detail}
+        if exception is not None:
+            outcome["diagnostic"] = (
+                setup_diagnostics.twofa_exception(exception, protocol=False) if step == "twofa"
+                else setup_diagnostics.step_diagnostic(step, outcome, exc=exception)
+            )
+        outcomes[step] = outcome
 
     def _setup(driver, session_info: dict | None = None) -> bool:
         account = db.get_account_by_email(email) or {}
@@ -1209,12 +1231,12 @@ def _build_roxy_account_setup(
                 record("password", ok=False, status="failed", message=f"{type(exc).__name__}: {str(exc)[:180]}",
                        error_code=str(getattr(exc, "code", "") or "password_setup_page_not_ready"),
                        mutation_submitted=password_dispatched,
-                       remote_receipt_state="unknown" if password_dispatched else "not_submitted")
+                       remote_receipt_state="unknown" if password_dispatched else "not_submitted", exception=exc)
                 raise
             except PasswordSetupUnsupportedError as exc:
                 record("password", ok=False, status="unsupported", message=str(exc),
                        error_code="password_setup_unsupported", mutation_submitted=password_dispatched,
-                       remote_receipt_state="unknown" if password_dispatched else "rejected")
+                       remote_receipt_state="unknown" if password_dispatched else "rejected", exception=exc)
                 db.update_account_password_capability(
                     email,
                     eligible=False,
@@ -1246,7 +1268,7 @@ def _build_roxy_account_setup(
                 if password_entry_unavailable:
                     record("password", ok=False, status="unsupported", message="设置页没有添加账号密码入口",
                            error_code="password_settings_entry_unavailable", mutation_submitted=password_dispatched,
-                           remote_receipt_state="unknown" if password_dispatched else "rejected")
+                           remote_receipt_state="unknown" if password_dispatched else "rejected", exception=exc)
                     db.update_account_password_capability(
                         email,
                         eligible=False,
@@ -1279,7 +1301,7 @@ def _build_roxy_account_setup(
                     detail_error = f"{type(exc).__name__}: {str(exc)[:180]}"
                 record("password", ok=False, status="failed", message=detail_error,
                        error_code=reason or "password_setup_runtime_failed", mutation_submitted=password_dispatched,
-                       remote_receipt_state="unknown" if password_dispatched else "not_submitted")
+                       remote_receipt_state="unknown" if password_dispatched else "not_submitted", exception=exc)
                 _report_account_setup_event(
                     task_id,
                     stage="login_password_result",
@@ -1308,7 +1330,7 @@ def _build_roxy_account_setup(
             except Exception as exc:
                 record("twofa", ok=False, status="failed", message=f"{type(exc).__name__}: {str(exc)[:180]}",
                        error_code=str(getattr(exc, "code", "") or "twofa_setup_failed"),
-                       remote_receipt_state="unknown")
+                       remote_receipt_state="unknown", exception=exc)
                 raise
             record("twofa", ok=True, status="success", message="Authenticator 2FA 已完成或确认",
                    mutation_submitted=changed, remote_receipt_state="confirmed")
@@ -1440,6 +1462,7 @@ def _finalize_account_setup_results(result: dict, requested_steps: set[str], out
     """逐项收口请求步骤，单项成功不能掩盖其它必需步骤的失败。"""
     aliases = {"password": "password_setup", "twofa": "twofa_setup", "plan_check": "plan_check"}
     steps = {}
+    diagnostics = []
     for step in sorted(requested_steps):
         value = outcomes.get(step)
         if not isinstance(value, dict):
@@ -1448,10 +1471,12 @@ def _finalize_account_setup_results(result: dict, requested_steps: set[str], out
                 "error_code": result.get("error_code") or "account_setup_step_not_executed", "mutation_submitted": False,
                 "remote_receipt_state": "not_submitted",
             }
-        steps[step] = dict(value)
-        result[aliases[step]] = dict(value)
+        diagnostics.append({"step": step, "diagnostic": setup_diagnostics.step_diagnostic(step, value)})
+        steps[step] = {key: item for key, item in value.items() if key not in {"diagnostic", "step_diagnostics"}}
+        result[aliases[step]] = dict(steps[step])
     result["step_results"] = steps
     result["setup_step_results"] = [{"step": step, "result": dict(value)} for step, value in steps.items()]
+    result["step_diagnostics"] = diagnostics
     result["requested_steps"] = sorted(requested_steps)
     if result.get("status") not in {"success", "completed"} or result.get("ok") is not True:
         return
@@ -1512,6 +1537,9 @@ def run_twofa_worker(
     setup_step_results: dict = {}
     password_proxy_fault = False
     protocol_failure = None
+    protocol_diagnostic = None
+    diagnostic_boundary = ("internal.storage", "postgres", None)
+    browser_attempt_outcomes = {}
     action_route_context = ExitStack()
     action_route_no = 1
     failed_exit_ips = set()
@@ -1530,6 +1558,7 @@ def run_twofa_worker(
     setup_message = "、".join(setup_labels) + "已补齐或确认"
     try:
         account = db.get_account_by_email(email) or {}
+        diagnostic_boundary = ("account_setup_execution_failed", "runtime", None)
         if task_id is None:
             task_id = account_task_store.create_task(
                 task_type=("password_setup" if requested_steps == {"password"} else "twofa_retry"),
@@ -1573,6 +1602,7 @@ def run_twofa_worker(
             fh.addFilter(lambda record: record.threadName == thread_name)
             root_logger.addHandler(fh)
 
+        diagnostic_boundary = ("configuration.invalid", "runtime", None)
         import config as config_pkg
 
         config_pkg.reload_all()
@@ -1630,6 +1660,7 @@ def run_twofa_worker(
             "twofa" in requested_steps and selected_twofa_mode == "browser"
         )
 
+        diagnostic_boundary = ("account_setup_network_prepare_failed", "proxy_pool", "network")
         from core.proxy.account_routes import acquire_account_proxy
 
         plan_result = None
@@ -1660,6 +1691,7 @@ def run_twofa_worker(
                 state="success",
             )
             try:
+                diagnostic_boundary = ("account_setup_execution_failed", "openai", "plan_check")
                 plan_result = _run_retry_plan_check(
                     email,
                     account,
@@ -1710,6 +1742,7 @@ def run_twofa_worker(
             check_cancelled()
             check_stop_requested(email)
 
+        diagnostic_boundary = ("account_setup_network_prepare_failed", "proxy_pool", "network")
         _report_account_setup_event(
             task_id, stage="network", state="running",
             message="正在分配账号配置线路",
@@ -1822,6 +1855,7 @@ def run_twofa_worker(
             return rotate_account_route(failure=failure)
 
         bind_account_route()
+        diagnostic_boundary = ("account_setup_execution_failed", "runtime", None)
         remaining_setup_steps = requested_steps & {"password", "twofa"}
         if protocol_password:
             from core.accounts.password_setup.service import run_protocol_password_setup
@@ -1951,6 +1985,9 @@ def run_twofa_worker(
                         "http_status": getattr(exc, "status_code", None),
                     }),
                 }
+                protocol_diagnostic = setup_diagnostics.twofa_exception(
+                    exc, protocol=True, code=protocol_failure["cause_code"],
+                )
                 _report_account_setup_event(
                     task_id,
                     stage="twofa_result",
@@ -1991,6 +2028,7 @@ def run_twofa_worker(
                         "proxy_mode": getattr(account_route, "mode", None),
                         "error_code": protocol_failure["cause_code"],
                         "protocol_failure": protocol_failure,
+                        "diagnostic": protocol_diagnostic,
                         **({"mutation_submitted": True, "remote_receipt_state": "unknown"}
                            if getattr(exc, "request_unknown", False) else {}),
                     }
@@ -2023,6 +2061,7 @@ def run_twofa_worker(
                         source="account_setup",
                     )
                 return result
+        diagnostic_boundary = ("account_setup_browser_fallback_failed", "browser", "browser")
         _report_account_setup_event(
             task_id,
             stage="browser",
@@ -2087,6 +2126,8 @@ def run_twofa_worker(
             )
 
         for browser_attempt in range(1, _BROWSER_SETUP_RETRY_LIMIT + 1):
+            diagnostic_boundary = ("account_setup_browser_fallback_failed", "browser", "browser")
+            browser_attempt_outcomes = setup_step_results.copy()
             try:
                 action_kwargs = {
                     "proxy": account_route.proxy_url,
@@ -2183,6 +2224,7 @@ def run_twofa_worker(
                     account_route = None
                 check_stop_requested(email)
                 time.sleep(min(3.0, float(browser_attempt)))
+                diagnostic_boundary = ("account_setup_network_prepare_failed", "proxy_pool", "network")
                 account_route = acquire_account_proxy(
                     account_id=int(account.get("id") or 0) or None,
                     email=email,
@@ -2212,6 +2254,7 @@ def run_twofa_worker(
                 state="success",
             )
         browser_stage_finished = True
+        diagnostic_boundary = ("account_setup_execution_failed", "runtime", None)
         check_stop_requested(email)
         result = {
             "status": "success",
@@ -2245,7 +2288,12 @@ def run_twofa_worker(
                 level="ERROR",
                 state="failed",
             )
-        result = {"status": "stopped", "ok": False, "message": str(exc) or "用户手动停止账号配置重试"}
+        result = {
+            "status": "stopped", "ok": False, "message": str(exc) or "用户手动停止账号配置重试",
+            "diagnostic": setup_diagnostics.setup_exception(
+                exc, code="user.interrupted", component="operator", stage=diagnostic_boundary[2],
+            ),
+        }
         return result
     except OperationLeaseLost:
         raise
@@ -2292,6 +2340,17 @@ def run_twofa_worker(
             "account_status_persisted": deactivated_persisted if deactivated else None,
             "browser_retry_attempts": browser_retry_attempts,
         }
+        boundary_code, component, boundary_stage = diagnostic_boundary
+        if diagnostic := getattr(exc, "setup_diagnostic", None):
+            result["diagnostic"] = diagnostic
+        elif boundary_stage != "browser" or not any(
+            outcome is not browser_attempt_outcomes.get(step) and outcome.get("diagnostic")
+            for step, outcome in setup_step_results.items()
+        ):
+            result["diagnostic"] = setup_diagnostics.setup_exception(
+                exc, code=error_code or boundary_code, component=component, stage=boundary_stage,
+                operation="browser_navigation" if boundary_stage == "browser" else None,
+            )
         if protocol_failure is not None:
             from core.operations.errors import classify_task_error
 
@@ -2320,7 +2379,16 @@ def run_twofa_worker(
                         "ok", "status", "message", "error_code", "twofa_driver", "browser_opened",
                     ) if key in result
                 }
+        if result.get("diagnostic") and "twofa" in setup_step_results and not browser_stage_started:
+            setup_step_results["twofa"].setdefault("diagnostic", result["diagnostic"])
         _finalize_account_setup_results(result, requested_steps, setup_step_results)
+        diagnostic = setup_diagnostics.merge_step_diagnostics(result)
+        if protocol_diagnostic and browser_stage_started and result.get("status") != "stopped":
+            diagnostic = setup_diagnostics.with_protocol_failure(
+                diagnostic, protocol_diagnostic, recovered=bool(result.get("twofa_setup", {}).get("ok")),
+            )
+        if diagnostic:
+            result["diagnostic"] = diagnostic
         _attach_auth_projection(
             result,
             auth_method=str(

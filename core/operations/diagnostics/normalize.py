@@ -81,6 +81,27 @@ def _merge_identity(*records: Mapping) -> dict | None:
     return merged
 
 
+def _record_identity(*records: Mapping) -> dict | None:
+    """逐层合并记录本身和 scope；任何明确冲突都使整条事实无效。"""
+    if any(not isinstance(record, Mapping) for record in records):
+        return None
+    return _merge_identity(*(layer for record in records for layer in (record, mapping(record.get("scope")))))
+
+
+def _record_relation(*records: Mapping) -> str | None:
+    layers = [layer for record in records for layer in (record, mapping(record.get("scope")))]
+    if any(layer.get(key) is not None for layer in layers
+           for key in ("child_task_id", "child_run_id", "child_execution_id")):
+        return "child"
+    return next((relation for layer in layers
+                 if (relation := identifier(layer.get("relation"))) in _RELATED_EVENT_KINDS), None)
+
+
+def _current_record_identity(*records: Mapping) -> dict | None:
+    """历史、恢复、子任务和清理记录不能重新作为当前执行的主因。"""
+    return None if _record_relation(*records) else _record_identity(*records)
+
+
 def _event_id(value: object) -> str | None:
     try:
         return _public_id(value, "event_id")
@@ -137,6 +158,7 @@ class _Event:
     issue: dict | None
     relation: str | None
     child_scope: dict
+    plan_country: str | None = None
 
 
 def _event_state(event_type: str, detail: Mapping) -> str | None:
@@ -157,7 +179,7 @@ def _event_state(event_type: str, detail: Mapping) -> str | None:
 
 def _event_fact(event: Mapping, *, scope: Mapping, scope_ids: Mapping) -> _Event | None:
     detail = mapping(event.get("detail"))
-    identity = _merge_identity(event, detail)
+    identity = _record_identity(event, detail)
     if identity is None or not _compatible(identity, scope_ids):
         return None
     # 存储提供同 Run 的原始事件。无 Run 或只有 task_id 不能证明归属。
@@ -166,11 +188,21 @@ def _event_fact(event: Mapping, *, scope: Mapping, scope_ids: Mapping) -> _Event
     raw_type = identifier(event.get("event_type")) or ""
     state = _event_state(raw_type, detail)
     stage = identifier(detail.get("raw_stage") or event.get("raw_stage") or event.get("stage"))
+    plan_country = None
+    if scope["task_type"] == "plan_check" and raw_type in {"promotion.query.recorded", "note.warning"}:
+        from core.accounts.plans.errors import country_plan_event
+
+        country_fact = country_plan_event({**event, "detail": dict(detail)})
+        if country_fact:
+            country, succeeded = country_fact
+            expected_state = "success" if succeeded else "failed"
+            if state in (None, expected_state):
+                plan_country, state, stage = country, expected_state, "plan_check"
     if raw_type == "diagnostic.observation" or raw_type.startswith("run.") or stage in _NON_BUSINESS_STAGES:
         stage = None
     if is_task_lifecycle_stage(scope["task_type"], stage):
         stage = None
-    operation = operation_name(detail) or operation_name(event)
+    operation = "plan_check" if plan_country else operation_name(detail) or operation_name(event)
     code = identifier(detail.get("reason_code") or detail.get("cause_code") or detail.get("error_code")
                       or event.get("reason_code") or event.get("cause_code"))
     fields = detail
@@ -182,7 +214,10 @@ def _event_fact(event: Mapping, *, scope: Mapping, scope_ids: Mapping) -> _Event
             request_code, request_operation, request_fields = request_observation(record)
             if request_code is None:
                 continue
-            request_identity = _merge_identity(identity, record)
+            declared = _current_record_identity(record)
+            if declared is None:
+                continue
+            request_identity = _merge_identity(identity, declared)
             if request_identity is None or not _compatible(request_identity, scope_ids):
                 continue
             if operation and operation != request_operation:
@@ -215,19 +250,15 @@ def _event_fact(event: Mapping, *, scope: Mapping, scope_ids: Mapping) -> _Event
     if state == "failed" and code:
         issue = issue_from_code(code, source=source, location=location, refs=[ref] if ref else [], fields=fields,
                                 provider=identifier(detail.get("provider") or event.get("provider")))
-    child_scope = {
-        "task_id": _event_id(detail.get("child_task_id")),
-        "run_id": _event_id(detail.get("child_run_id")),
-        "execution_id": identifier(detail.get("child_execution_id")),
-    }
-    relation = identifier(detail.get("relation") or event.get("relation"))
-    if any(child_scope.values()):
-        relation = "child"
-    elif stage == "cleanup":
+    layers = (detail, mapping(detail.get("scope")), event, mapping(event.get("scope")))
+    child_scope = {}
+    for key in ("task_id", "run_id", "execution_id"):
+        value = next((layer[f"child_{key}"] for layer in layers if layer.get(f"child_{key}") is not None), None)
+        child_scope[key] = identifier(value) if key == "execution_id" else _event_id(value)
+    relation = _record_relation(detail, event)
+    if relation is None and stage == "cleanup":
         relation = "cleanup"
-    elif relation not in _RELATED_EVENT_KINDS:
-        relation = None
-    return _Event(identity, raw_type, state, stage, location, ref, issue, relation, child_scope)
+    return _Event(identity, raw_type, state, stage, location, ref, issue, relation, child_scope, plan_country)
 
 
 def _ref_index(rows: Sequence[Mapping], events: list[_Event]) -> dict:
@@ -249,6 +280,8 @@ def _ref_index(rows: Sequence[Mapping], events: list[_Event]) -> dict:
 
 def _same_action(left: _Event, right: _Event) -> bool:
     if not left.location or not right.location or left.stage != right.stage:
+        return False
+    if left.plan_country != right.plan_country:
         return False
     fields = ("execution_id", "attempt_id", "step_instance_id", *_ACTION_IDS)
     return (
@@ -314,7 +347,7 @@ def _verified_ref(
         return None
     if claimed_issue is not None and not _supports_claimed_location(event, claimed_issue):
         return None
-    if target == "success" and event.state != "success":
+    if target == "success" and (event.state != "success" or event.relation is not None):
         return None
     return {**event.ref, **({"summary": ref["summary"]} if ref.get("summary") else {})}
 
@@ -608,13 +641,13 @@ def normalize_diagnostic(
                 candidates.append(_Candidate(event.issue, event.identity))
 
     def legacy_identity(*records: Mapping) -> dict | None:
-        resolved = _merge_identity(*records)
+        resolved = _current_record_identity(*records)
         return resolved if resolved is not None and _current_request(resolved, current) else None
 
     summary = mapping(legacy.get("result_summary"))
-    if (legacy_ids := _merge_identity(legacy)) is None or not _compatible(legacy_ids, current):
+    if (legacy_ids := _current_record_identity(legacy)) is None or not _compatible(legacy_ids, current):
         legacy, summary = {}, {}
-    elif (summary_ids := _merge_identity(summary)) is None or not _compatible(summary_ids, current):
+    elif (summary_ids := _current_record_identity(legacy, summary)) is None or not _compatible(summary_ids, current):
         legacy, summary = {**legacy, "result_summary": {}}, {}
     old_event = _event_id(legacy.get("failure_event_id") or summary.get("failure_event_id"))
     referred = index.get(("event_id", old_event)) if old_event else None
@@ -666,10 +699,20 @@ def normalize_diagnostic(
         origin = "legacy_adapter" if primary["evidence"]["source"].startswith("legacy") else "structured"
     elif observation or last_success:
         origin = "structured"
+
+    def unique_records(records):
+        # 同一规范结果可再次穿过存储核验；只合并完全相同的事实，保留不同身份或证据。
+        result = []
+        for record in records:
+            if record not in result:
+                result.append(record)
+        return result
+
     return {
         "schema_version": SCHEMA_VERSION, "catalog_version": CATALOG_VERSION,
         "origin": origin, "scope": scope, "basis": basis,
         "primary": primary, "last_success": last_success,
         "last_observed_stage": progress or observation.get("last_observed_stage") or identifier(legacy.get("progress_stage")),
-        "actions": actions, "related_causes": related, "issues": issues, "aggregate": observation.get("aggregate"),
+        "actions": actions, "related_causes": unique_records(related), "issues": unique_records(issues),
+        "aggregate": observation.get("aggregate"),
     }

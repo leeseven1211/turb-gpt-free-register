@@ -15,6 +15,7 @@ from core.codex import operation_service as codex_operation_service
 from core.codex import retry_service as codex_retry_service
 from core.operations import task_gateway
 from core.operations import task_gateway as account_task_store
+from core.operations.diagnostics.adapters import account_setup as setup_diagnostics
 
 logger = logging.getLogger("webui.runtime")
 
@@ -97,6 +98,7 @@ def run_account_completion_worker(
     reservation_held = (context is None) if reservation_held is None else bool(reservation_held)
     remote_write_started = False
     remote_receipt_state: str | None = None
+    setup_observation: dict[str, Any] = {}
 
     def child_config(step: str) -> dict:
         if context is None or not operation_results.native_task_data(context).get("bulk_target_round_id"):
@@ -413,7 +415,10 @@ def run_account_completion_worker(
                 )
             except (task_gateway.OperationSettlementPending, task_gateway.OperationSettlementConflict, task_gateway.OperationSettlementFenced):
                 raise
-            except Exception:
+            except Exception as exc:
+                setup_observation["diagnostic"] = setup_diagnostics.step_diagnostic(
+                    "account_setup", {"error_code": "account_action_request_unknown"}, exc=exc,
+                )
                 if context is not None and remote_write_started and remote_receipt_state is None:
                     try:
                         context.remote_request_receipt(
@@ -431,6 +436,9 @@ def run_account_completion_worker(
                             context.run_id,
                         )
                 raise
+            diagnostic = setup_diagnostics.merge_step_diagnostics(setup_result)
+            if diagnostic is not None:
+                setup_observation["diagnostic"] = diagnostic
             if context is not None and remote_write_started:
                 remote_receipt_state, receipt_detail = operation_results.account_setup_receipt(
                     int(account_id), email, set(setup_steps), setup_result,
@@ -455,6 +463,7 @@ def run_account_completion_worker(
                         error="remote_write receipt 未达到 confirmed",
                         result_summary=result_summary,
                         validation_method="account_completion_plan",
+                        **setup_observation,
                     )
                     return context.last_result if context is not None else None
             result_summary["account_setup"] = {
@@ -482,6 +491,7 @@ def run_account_completion_worker(
                     error=str(setup_result.get("message") or "account_deactivated"),
                     result_summary=result_summary,
                     validation_method="account_completion_plan",
+                    **setup_observation,
                 )
                 return
             if setup_status == "unsupported":
@@ -493,6 +503,7 @@ def run_account_completion_worker(
                     error=str(setup_result.get("message") or "账号配置步骤当前不支持"),
                     result_summary=result_summary,
                     validation_method="account_completion_plan",
+                    **setup_observation,
                 )
                 return
             if not setup_result.get("ok"):
@@ -587,6 +598,7 @@ def run_account_completion_worker(
             ),
             result_summary=result_summary,
             validation_method="account_completion_plan",
+            **setup_observation,
         )
         if codex_dependency_payload is not None:
             # As with refresh_at, the parent partial result is durable before
@@ -620,6 +632,7 @@ def run_account_completion_worker(
                 error=result_summary["error"],
                 result_summary=result_summary,
                 validation_method="account_completion_plan",
+                **setup_observation,
             )
             logger.exception("账号补全远端写入结果待核验：email=%s", email)
             return context.last_result if context is not None else None
@@ -630,6 +643,7 @@ def run_account_completion_worker(
             error=result_summary["error"],
             result_summary=result_summary,
             validation_method="account_completion_plan",
+            **setup_observation,
         )
         logger.exception("账号补全失败：email=%s", email)
         return context.last_result if context is not None else None

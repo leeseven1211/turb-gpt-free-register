@@ -13,7 +13,7 @@ from webui import runtime
 
 
 class AccountSetupStepResultTests(unittest.TestCase):
-    def _browser_worker(self, password_error, *, finishes=None):
+    def _browser_worker(self, password_error, *, finishes=None, browser_tail_error=None):
         account = {"id": 7, "email": "fixture@example.test", "access_token": "fixture-at"}
         route = SimpleNamespace(
             proxy_url="http://fixture.invalid", provider="fixture", region="JP", mode="pool",
@@ -36,9 +36,15 @@ class AccountSetupStepResultTests(unittest.TestCase):
             stack.enter_context(patch("core.auth.browser.selenium_auth.registration_password", return_value="fixture-candidate"))
             password = stack.enter_context(patch("core.auth.browser.selenium_auth.set_login_password", side_effect=password_error))
             stack.enter_context(patch("core.proxy.account_routes.acquire_account_proxy", return_value=route))
+
+            def run_browser(_email, **kwargs):
+                result = kwargs["action"](object())
+                if browser_tail_error:
+                    raise browser_tail_error
+                return result
+
             browser = stack.enter_context(patch(
-                "core.codex.roxy.oauth.run_roxy_chatgpt_account_action",
-                side_effect=lambda email, **kwargs: kwargs["action"](object()),
+                "core.codex.roxy.oauth.run_roxy_chatgpt_account_action", side_effect=run_browser,
             ))
             result = service.run_twofa_worker(
                 account["email"], task_id=7, target_log_path=root / "run.jsonl",
@@ -57,6 +63,9 @@ class AccountSetupStepResultTests(unittest.TestCase):
         self.assertEqual({"password", "twofa"}, set(result["step_results"]))
         password.assert_called_once()
         browser.assert_called_once()
+        self.assertEqual(["password", "twofa"], [item["step"] for item in result["step_diagnostics"]])
+        self.assertEqual("set_password", result["diagnostic"]["primary"]["location"]["step_id"])
+        self.assertNotIn("diagnostic", result["password_setup"])
 
     def test_failed_password_does_not_erase_successful_twofa(self):
         result, password, browser = self._browser_worker(RuntimeError("本轮密码操作失败"))
@@ -76,6 +85,17 @@ class AccountSetupStepResultTests(unittest.TestCase):
         self.assertEqual("failed", result["status"])
         self.assertEqual("password_recovery_unconfirmed", result["error_code"])
         self.assertTrue(result["password_setup"]["ok"])
+
+    def test_browser_exit_failure_stays_primary_after_successful_steps(self):
+        result, password, browser = self._browser_worker(None, browser_tail_error=RuntimeError("浏览器收尾异常"))
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("RuntimeError: 浏览器收尾异常", result["message"])
+        self.assertTrue(result["password_setup"]["ok"])
+        self.assertTrue(result["twofa_setup"]["ok"])
+        self.assertEqual("browser", result["diagnostic"]["primary"]["location"]["step_id"])
+        self.assertEqual("RuntimeError", result["diagnostic"]["primary"]["evidence"]["exception_type"])
+        password.assert_called_once()
+        browser.assert_called_once()
 
     def test_force_reset_does_not_accept_confirmed_old_password(self):
         outcomes = {}
@@ -101,6 +121,9 @@ class AccountSetupStepResultTests(unittest.TestCase):
         self.assertTrue(summary["twofa_setup"]["ok"])
         password = next(item for item in summary["setup_step_results"] if item["step"] == "password")
         self.assertFalse(password["result"]["ok"])
+        self.assertNotIn("diagnostic", summary)
+        self.assertNotIn("step_diagnostics", summary)
+        self.assertEqual("set_password", finishes[-1]["diagnostic"]["primary"]["location"]["step_id"])
 
     def test_successful_browser_login_without_step_execution_is_not_setup_success(self):
         result = {"ok": True, "status": "success"}
