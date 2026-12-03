@@ -1,8 +1,15 @@
-"""Run 诊断的只读有效性检查，复用写入时的来源与主事件指纹。"""
+"""普通查询读取已保存的 Run 诊断；完整有效性检查仅供写入和显式维护。"""
 
 from core.operations.diagnostics import CATALOG_VERSION, SCHEMA_VERSION
 from core.storage.operations import common
 from core.storage.operations.diagnostics import diagnostic_basis_sql, diagnostic_event_token_sql, diagnostic_source_join_sql
+
+
+def stored_diagnostic_sql(*, run_alias: str) -> str:
+    """只投影已经落库的结果，不重新计算来源、身份或主事件指纹。"""
+    run = common._quote(run_alias)
+    return (f"jsonb_build_object('state', CASE WHEN {run}.diagnostic IS NULL THEN 'legacy' ELSE 'ready' END, "
+            f"'primary', {run}.diagnostic->'primary')")
 
 
 def include_diagnostic_sources(query: str, source_sql: str) -> str:

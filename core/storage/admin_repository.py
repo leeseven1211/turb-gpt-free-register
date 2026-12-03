@@ -1600,7 +1600,6 @@ def list_jobs(request: PageRequest, *, progress_batch_id: str = "", view: str = 
                     SELECT DISTINCT ON (effective_batch_id, slot_root_id) *
                       FROM mapped
                      ORDER BY effective_batch_id, slot_root_id,
-                              CASE WHEN status IN ('pending','running','stopping') THEN 0 ELSE 1 END,
                               retry_attempt DESC, id DESC
                 )
                 SELECT effective_batch_id AS batch_id,
@@ -1654,11 +1653,7 @@ def list_jobs(request: PageRequest, *, progress_batch_id: str = "", view: str = 
     current_progress_rows: list[dict] = []
     for attempts in slot_rows.values():
         attempts.sort(key=lambda row: (int(row.get("retry_attempt") or 0), int(row.get("id") or 0)))
-        active = [
-            row for row in attempts
-            if str(row.get("status") or "") in {"pending", "running", "stopping"}
-        ]
-        current_progress_rows.append(active[-1] if active else attempts[-1])
+        current_progress_rows.append(attempts[-1])
     retry_rows = {
         int(row.get("id") or 0): row
         for row in [*page_rows, *current_progress_rows]
@@ -1742,10 +1737,9 @@ def registration_progress_history(job_id: int) -> tuple[dict | None, list[dict]]
 
 
 def registration_log_bindings(job_ids: list[int]) -> dict[int, dict]:
-    """批量返回日志入口和规范诊断；沿主键只核对已采用的主证据。"""
+    """批量返回日志入口及已保存的规范诊断，不在页面读取时核验证据。"""
     from core import operation_task_store
-    from core.storage.operations.diagnostic_reads import apply_read_state, diagnostic_validity_sql, include_diagnostic_sources
-    from core.storage.operations.diagnostics import registration_run_source_sql
+    from core.storage.operations.diagnostic_reads import apply_read_state, stored_diagnostic_sql
 
     ids = sorted({str(int(job_id)) for job_id in job_ids if int(job_id) > 0})
     if not ids or not postgres_store.enabled():
@@ -1756,7 +1750,7 @@ def registration_log_bindings(job_ids: list[int]) -> dict[int, dict]:
         with _connect() as conn, conn.cursor() as cur:
             cur.execute(
                 f"SELECT DISTINCT ON (r.source_id) r.source_id, r.task_id AS operation_task_id, r.id AS operation_run_id, "
-                f"r.diagnostic_revision, r.diagnostic IS NOT NULL AS has_diagnostic FROM {runs} r "
+                f"r.diagnostic_revision, r.diagnostic, {stored_diagnostic_sql(run_alias='r')} AS diagnostic_check FROM {runs} r "
                 f"JOIN {tasks} t ON t.id = r.task_id "
                 "WHERE r.source_system = 'registration_jobs' AND r.source_id = ANY(%s) "
                 "AND COALESCE(t.data->>'deleted_by_user', 'false') <> 'true' "
@@ -1764,20 +1758,8 @@ def registration_log_bindings(job_ids: list[int]) -> dict[int, dict]:
                 (ids,),
             )
             bindings = {}
-            diagnosed = []
             for row in cur.fetchall():
-                if row.pop('has_diagnostic'):
-                    diagnosed.append(row['operation_run_id'])
-                row.update(diagnostic_state='legacy', diagnostic=None)
-                bindings[int(row.pop('source_id'))] = row
-            if diagnosed:
-                source_sql = registration_run_source_sql(cur)
-                cur.execute(include_diagnostic_sources(
-                    f"SELECT r.source_id, r.diagnostic, r.diagnostic_revision, "
-                    f"{diagnostic_validity_sql(run_alias='r')} AS diagnostic_check FROM {runs} r "
-                    "WHERE r.id=ANY(%s) AND r.source_system='registration_jobs'", source_sql), (diagnosed,))
-                for row in cur.fetchall():
-                    bindings[int(row.pop('source_id'))].update(apply_read_state(row))
+                bindings[int(row.pop('source_id'))] = apply_read_state(dict(row))
             return bindings
     except MISSING_SCHEMA_ERRORS:
         return {}

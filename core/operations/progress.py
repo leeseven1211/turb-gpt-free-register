@@ -2250,8 +2250,10 @@ def build_progress_snapshot(
             ):
                 partial_step["display_status"] = "partial_success"
     source = "explicit" if explicit else "legacy_derived" if activity or task_lifecycle else "insufficient_evidence"
-    failure = _failure(task_key, run_value, current_attempts, current_activity, source_events)
-    if task_key == "plan_check" and str(run_value.get("status") or "").lower() in {"failed", "partial_success"}:
+    has_saved_diagnostic = run_value.get('diagnostic_state') in {'ready', 'stale'}
+    failure = None if has_saved_diagnostic else _failure(
+        task_key, run_value, current_attempts, current_activity, source_events)
+    if not has_saved_diagnostic and task_key == "plan_check" and str(run_value.get("status") or "").lower() in {"failed", "partial_success"}:
         from core.accounts.plans.errors import country_failures_from_summary
         from core.operations.errors import classify_task_error
 

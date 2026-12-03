@@ -9,7 +9,7 @@
 | 原生 | handler 返回或 context 主动完成 → `runtime.finish_run` → 锁定本次 Run 后写诊断。等待/defer 沿用原结算语义。 | `tests/operations/test_diagnostic_gateway.py`、`tests/operations/test_diagnostic_behavior_compatibility.py` |
 | 旧账号任务 | `legacy_task_store.finish_task` → `projection.sync_account_task`，在同一 cursor 为已投影的对应 Run 首写。 | `tests/operations/test_diagnostic_read_model.py` 中 compatibility 两项 |
 | 注册 | 终态 Job 与 RegistrationRun 投影后，按 Run/Job/Attempt/执行身份与来源摘要调用 `refresh_registration_diagnostic`。独立 CLI 归属原 RegistrationRun。 | `tests/operations/test_registration_diagnostic_projection.py`、`tests/registration/test_protocol_standalone.py` |
-| 共享查询和 API | 当前活动 Run 优先，列表、详情、历史指定 Run、progress、筛选和分面按数据库计算的有效性展示。已保存但来源变化的记录显示 stale。 | `tests/operations/test_diagnostic_read_model.py`、`tests/operations/test_diagnostic_filter_store.py`、`tests/operations/test_diagnostic_api_filters.py` |
+| 共享查询和 API | 公开默认展示最新 Run，历史按指定 Run；列表、详情、progress、筛选和分面直接读取持久诊断。普通 GET 不核对来源或事件指纹，不自动补写。已有快照为 ready，无快照为 legacy。 | `tests/operations/test_diagnostic_read_model.py`、`tests/operations/test_diagnostic_filter_store.py`、`tests/operations/test_diagnostic_api_filters.py` |
 | 共享页面 | 任务中心列表和详情消费后端主原因、证据缺口与次要原因。注册表格、日志及 batch slot 走按 Job 映射的实际 Run。 | `frontend/src/features/tasks/diagnostic.test.ts`、`frontend/src/features/tasks/diagnosticItems.test.ts`、`frontend/src/features/registration/RegistrationPage.test.ts`；注册 HTTP 在上述 read_model 用例 |
 | 历史 | 41 个注册项分发到各域历史适配器，与同 Run 的受控事实一并规范化。没有原始证据的历史记录可表达 missing。 | `tests/operations/test_diagnostic_type_coverage.py` 的逐类型无证据用例及跨执行范围测试 |
 
@@ -65,4 +65,4 @@
 
 `runtime.request_run_cancel` 可直接使排队 Run 结束。进程恢复有 `recovery._recover_participating_one` 与 `recover_interrupted_runtime_runs` 两个写入口。批量入口另见 `bulk_control_facts.cancel_owned_runs_many`、`bulk_retry_reconcile._write_changes`、`bulk_retry_registration.reconcile_registration_many`、`registration.batch_stop.request_stops` 和对应批量投影。抽链的集合取消走 `extract_link.bulk_cancel._cancel_chunk`。旧事实投影还有 `projection._repair_terminal_task_projection`。这些都是独立的数据库写入口，应以其各自测试核对是否写入本次 Run 的诊断。
 
-父协调器结算曾经观察到的各子任务状态，可形成计数。只有子 Task 的当前指针、没有本轮接管的确切子 Run 时，不能据此把子原因当作父执行的主因。已存在诊断再次遇到业务状态变化时保留原修订，来源变更由统一读模型标为 stale；修订记录由受审计的更正入口写入。
+父协调器结算曾经观察到的各子任务状态，可形成计数。只有子 Task 的当前指针、没有本轮接管的确切子 Run 时，不能据此把子原因当作父执行的主因。补项收口或正式更正改变已终态结果时，在写入侧更新诊断并追加修订；相同结果的同步重放保留原修订。普通查询只展示已保存快照。

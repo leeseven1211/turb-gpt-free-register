@@ -118,9 +118,78 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
         detail = current()
         self.assertEqual("ready", detail["diagnostic_state"])
         historical = next(run for run in detail["runs"] if run["id"] == old["id"])
-        self.assertEqual("stale", historical["diagnostic_state"])
+        self.assertEqual("ready", historical["diagnostic_state"])
+        self.assertEqual(old["diagnostic"], historical["diagnostic"])
         self.assertEqual(1, store.get_run(old["id"])["diagnostic_revision"])
 
+
+
+    def test_ordinary_sync_refreshes_changed_result_and_replays_without_new_revision(self):
+        job, source, observation = self.make_terminal("changed-result")
+        self.assertTrue(store.refresh_registration_diagnostic(
+            job, diagnostic=observation, expected_registration_run=source,
+        )["updated"])
+        task_id = store.get_registration_progress([job])[job]["operation_task_id"]
+        run_id = store.get_task(task_id, include_events=False)["last_run_id"]
+        initial = store.get_run(run_id)
+        store.sync_registration_job(job)
+        self.assertEqual(initial["diagnostic"], store.get_run(run_id)["diagnostic"])
+        self.assertEqual(initial["diagnostic_updated_at"], store.get_run(run_id)["diagnostic_updated_at"])
+
+        records.patch_row(records.JOBS, job, {"status": "success", "error_message": ""})
+        actual_observation = {"issues": [{"reason_code": "internal.storage"}]}
+        actual_marker = registration_diagnostic_source(actual_observation, "protocol_oss_2")
+        registration.finish_run(source["id"], status="success", result_summary={
+            "success": True, "registration_diagnostic_source": actual_marker,
+        })
+        store.sync_registration_job(job)
+        updated = store.get_run(run_id)
+        self.assertEqual("success", updated["diagnostic"]["basis"]["terminal_status"])
+        self.assertIsNone(updated["diagnostic"]["primary"])
+        self.assertEqual(2, updated["diagnostic_revision"])
+        with common._connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT before_diagnostic,after_diagnostic FROM {common._table('operation_diagnostic_revisions')} "
+                        "WHERE run_id=%s", (run_id,))
+            audit, = cur.fetchall()
+        self.assertEqual(initial["diagnostic"], audit["before_diagnostic"])
+        self.assertEqual(updated["diagnostic"], audit["after_diagnostic"])
+        store.sync_registration_job(job)
+        replayed = store.get_run(run_id)
+        self.assertEqual(updated["diagnostic"], replayed["diagnostic"])
+        self.assertEqual(updated["diagnostic_revision"], replayed["diagnostic_revision"])
+        self.assertEqual(updated["diagnostic_updated_at"], replayed["diagnostic_updated_at"])
+
+        observed = {"issues": [{"reason_code": "internal.storage"}]}
+        marker = registration_diagnostic_source(observed, "protocol_oss_2")
+        finished = registration.finish_run(source["id"], status="success", result_summary={
+            "success": True, "registration_diagnostic_source": marker,
+        })
+        expected_source = {key: finished[key] for key in ("id", "job_id", "attempt_id", "execution_id", "status", "result_summary")}
+        expected_source["source"] = marker
+        store.sync_registration_job(job)
+        self.assertTrue(store.refresh_registration_diagnostic(
+            job, diagnostic=observed, expected_registration_run=expected_source,
+        )["updated"])
+        with_actual = store.get_run(run_id)
+        self.assertEqual(3, with_actual["diagnostic_revision"])
+        self.assertEqual("internal.storage", with_actual["diagnostic"]["issues"][0]["reason_code"])
+        self.assertFalse(store.refresh_registration_diagnostic(
+            job, diagnostic=observed, expected_registration_run=expected_source,
+        )["updated"])
+        from core.storage.operations.diagnostic_revisions import prepare_diagnostic_proposal_cur, apply_diagnostic_correction_cur
+        with common._connect() as conn, conn.cursor() as cur:
+            manual = prepare_diagnostic_proposal_cur(
+                cur, run_id=run_id, observation={"origin": "correction", "issues": [{"reason_code": "account.deactivated"}]},
+                rule_id="verified_manual", reason="已核验人工补充",
+            )
+            self.assertEqual("applied", apply_diagnostic_correction_cur(
+                cur, proposal=manual, change_key="registration-manual-proof",
+            )["status"])
+        saved_manual = store.get_run(run_id)
+        self.assertFalse(store.refresh_registration_diagnostic(
+            job, diagnostic=observed, expected_registration_run=expected_source,
+        )["updated"])
+        self.assertEqual(saved_manual["diagnostic"], store.get_run(run_id)["diagnostic"])
 
     def test_legacy_registration_terminal_statuses_can_record_diagnostics(self):
         for status in ("request_unknown", "manual_reconcile"):

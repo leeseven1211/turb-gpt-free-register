@@ -161,7 +161,7 @@ class RegistrationDiagnosticCorrectionTests(PostgresTestCase):
             cause_code="email_otp_no_mail", registration_diagnostics=self.diagnostics,
         )
         expected_run["progress_steps"]["email_otp"]["detail"] = after["run"]["error_message"]
-        for field in ("error_category", "error_code", "error_message"):
+        for field in ("error_category", "error_code", "error_message", "diagnostic", "diagnostic_revision", "diagnostic_updated_at"):
             expected_run[field] = after["operation_run"][field]
         self.assertEqual(expected_run, after["operation_run"])
         expected_task = deepcopy(before["operation_task"])
@@ -309,3 +309,27 @@ class RegistrationDiagnosticCorrectionTests(PostgresTestCase):
         self.assertEqual("email_otp_no_mail: 等待窗口内未收到验证码邮件", updated["error_message"])
         self.assertEqual("failed", updated["status"])
         self.assertNotIn("raw_response", updated["result_summary"]["registration_diagnostics"])
+
+    def test_formal_correction_refreshes_saved_snapshot_and_audits_in_same_transaction(self):
+        from core.storage.operations import common, store
+        from core.operations.diagnostics.adapters.registration import registration_observation
+
+        from core import account_task_store
+        self.enterContext(patch.object(account_task_store, "_SCHEMA", self.schema))
+        self.enterContext(patch.object(account_task_store, "_READY_KEY", ""))
+        account_task_store.init()
+        ids = self._fixture()
+        self.assertTrue(store.refresh_registration_diagnostic(
+            ids[0], diagnostic=registration_observation(None, status="failed"),
+        )["updated"])
+        before = self._snapshot(*ids)["operation_run"]
+        self._correct(ids[2])
+        after = self._snapshot(*ids)["operation_run"]
+        self.assertEqual("email_otp_no_mail", after["diagnostic"]["primary"]["reason_code"])
+        self.assertEqual(2, after["diagnostic_revision"])
+        with common._connect() as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT before_diagnostic,after_diagnostic FROM {common._table('operation_diagnostic_revisions')} "
+                        "WHERE run_id=%s", (after["id"],))
+            audit, = cur.fetchall()
+        self.assertEqual(before["diagnostic"], audit["before_diagnostic"])
+        self.assertEqual(after["diagnostic"], audit["after_diagnostic"])

@@ -109,7 +109,18 @@ class DomainSourceFreshnessTests(PostgresTestCase):
         self.assertEqual(result["status"], "applied")
         return proposal
 
-    def test_event_scope_and_nested_request_relations_survive_reads_and_invalidate_adopted_evidence(self):
+    def assert_saved_snapshot(self, run_id, snapshot):
+        from core.storage.operations import store
+
+        current = store.get_task(snapshot["task_id"])
+        self.assertEqual(current["diagnostic_state"], "ready")
+        for field in ("diagnostic", "diagnostic_revision"):
+            self.assertEqual(current[field], snapshot[field], field)
+        persisted = store.get_run(run_id)
+        for field in ("diagnostic", "diagnostic_revision", "diagnostic_updated_at"):
+            self.assertEqual(persisted[field], snapshot[field], field)
+
+    def test_event_scope_changes_keep_snapshot_and_invalidate_maintenance_evidence(self):
         from core.storage.operations import common, store
         from psycopg.types.json import Jsonb
         run_id = self.seed_run()
@@ -124,6 +135,7 @@ class DomainSourceFreshnessTests(PostgresTestCase):
             "source": "failure_event", "refs": [{"kind": "event", "event_id": str(event_id)}]}}})
         original = proposal["expected_evidence_tokens"]
         self.assertEqual(len(original), 1)
+        snapshot = store.get_run(run_id)
         self.assertEqual(store.get_task(task_id)["diagnostic_state"], "ready")
         for detail in ({"scope": {"child_run_id": 999}},
                        {"request_diagnostics": {"scope": {"relation": "historical", "run_id": 999}}}):
@@ -137,9 +149,9 @@ class DomainSourceFreshnessTests(PostgresTestCase):
                 for key, value in detail.items():
                     self.assertEqual(read["detail"][key], value)
                 self.assertNotIn(read["token"], original)
-                self.assertEqual(store.get_task(task_id)["diagnostic_state"], "stale")
+                self.assert_saved_snapshot(run_id, snapshot)
 
-    def test_adopted_summary_identity_and_completion_fields_change_database_token(self):
+    def test_adopted_summary_changes_token_without_changing_saved_snapshot(self):
         from core.storage.operations import common, store
         from psycopg.types.json import Jsonb
         run_id = self.seed_run()
@@ -148,6 +160,7 @@ class DomainSourceFreshnessTests(PostgresTestCase):
             cur.execute(f"UPDATE {common._table('operation_runs')} SET result_summary=%s WHERE id=%s", (Jsonb(baseline), run_id))
         original = self.token(run_id)
         self.materialize(run_id)
+        snapshot = store.get_run(run_id)
         task_id = store.get_run(run_id)["task_id"]
         self.assertEqual(store.get_task(task_id)["diagnostic_state"], "ready")
         values = [
@@ -167,14 +180,14 @@ class DomainSourceFreshnessTests(PostgresTestCase):
                 with common._connect() as conn, conn.cursor() as cur:
                     cur.execute(f"UPDATE {common._table('operation_runs')} SET result_summary=%s WHERE id=%s", (Jsonb({**baseline, **value}), run_id))
                 self.assertNotEqual(self.token(run_id), original)
-                self.assertEqual(store.get_task(task_id)["diagnostic_state"], "stale")
+                self.assert_saved_snapshot(run_id, snapshot)
         with common._connect() as conn, conn.cursor() as cur:
             cur.execute(f"UPDATE {common._table('operation_runs')} SET result_summary=%s WHERE id=%s",
                         (Jsonb({**baseline, "password": "private", "private_context": {"run_id": 999}}), run_id))
         self.assertEqual(self.token(run_id), original)
-        self.assertEqual(store.get_task(task_id)["diagnostic_state"], "ready")
+        self.assert_saved_snapshot(run_id, snapshot)
 
-    def test_job_identity_alone_invalidates_a_short_registration_summary(self):
+    def test_job_identity_changes_token_without_changing_saved_snapshot(self):
         from core.operations.diagnostics.adapters.registration import historical_observation
         from core.storage import records
         from core.storage.operations import common, store
@@ -196,15 +209,16 @@ class DomainSourceFreshnessTests(PostgresTestCase):
         self.assertEqual(observed["primary"]["reason_code"], "registration_checkpoint_failed")
         original = self.token(run_id)
         self.materialize(run_id, observed)
+        snapshot = store.get_run(run_id)
         self.assertEqual(store.get_task(run["task_id"])["diagnostic_state"], "ready")
         with common._connect() as conn, conn.cursor() as cur:
             cur.execute(f"UPDATE {common._table('operation_runs')} SET result_summary=%s WHERE id=%s",
                         (Jsonb({**summary, "job_id": job_id + 1}), run_id))
         self.assertIsNone(historical_observation(store.get_run(run_id)))
         self.assertNotEqual(self.token(run_id), original)
-        self.assertEqual(store.get_task(run["task_id"])["diagnostic_state"], "stale")
+        self.assert_saved_snapshot(run_id, snapshot)
 
-    def test_marked_and_unmarked_registration_archive_identity_changes_make_diagnostic_stale(self):
+    def test_registration_archive_changes_token_without_changing_saved_snapshot(self):
         from core.storage import records, registration
         from core.storage.operations import common, store
         from psycopg.types.json import Jsonb
@@ -232,6 +246,7 @@ class DomainSourceFreshnessTests(PostgresTestCase):
                     cur.execute(f"UPDATE {common._table('operation_runs')} SET diagnostic=NULL,diagnostic_revision=0 WHERE id=%s", (run_id,))
                 original = self.token(run_id)
                 self.materialize(run_id)
+                snapshot = store.get_run(run_id)
                 task_id = store.get_run(run_id)["task_id"]
                 self.assertEqual(store.get_task(task_id)["diagnostic_state"], "ready")
                 for extra in ({"scope": {"execution_id": "foreign"}},
@@ -245,4 +260,4 @@ class DomainSourceFreshnessTests(PostgresTestCase):
                             cur.execute(f"UPDATE {common._table('registration_runs')} SET result_summary=%s WHERE id=%s",
                                         (Jsonb({**summary, **extra}), archived["id"]))
                         self.assertNotEqual(self.token(run_id), original)
-                        self.assertEqual(store.get_task(task_id)["diagnostic_state"], "stale")
+                        self.assert_saved_snapshot(run_id, snapshot)

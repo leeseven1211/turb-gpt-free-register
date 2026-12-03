@@ -431,7 +431,7 @@ def _upsert_registration_job(cur, job: dict, accounts_by_id: dict[int, dict], ac
     run_uuid = _common._uuid("run", f"registration_jobs:{job_id}")
     progress_steps = job.get("progress_steps") if isinstance(job.get("progress_steps"), dict) else {}
     cur.execute(
-        f"SELECT id FROM {_common._table('operation_runs')} WHERE source_system='registration_jobs' AND source_id=%s",
+        f"SELECT * FROM {_common._table('operation_runs')} WHERE source_system='registration_jobs' AND source_id=%s",
         (str(job_id),),
     )
     existing_run = cur.fetchone()
@@ -459,7 +459,7 @@ def _upsert_registration_job(cur, job: dict, accounts_by_id: dict[int, dict], ac
             error_code=EXCLUDED.error_code, error_message=EXCLUDED.error_message,
             result_summary=EXCLUDED.result_summary, log_file=EXCLUDED.log_file,
             data={_common._table('operation_runs')}.data || EXCLUDED.data
-        RETURNING id
+        RETURNING *
         """,
         (
             run_uuid, task_id, run_no, str(job_id), status,
@@ -483,7 +483,8 @@ def _upsert_registration_job(cur, job: dict, accounts_by_id: dict[int, dict], ac
             }),
         ),
     )
-    run_id = int(cur.fetchone()["id"])
+    projected_run = dict(cur.fetchone())
+    run_id = int(projected_run["id"])
     for raw_stage, current_step in progress_steps.items():
         current_step = current_step if isinstance(current_step, dict) else {}
         transitions = [dict(item) for item in current_step.get("transitions") or [] if isinstance(item, dict)]
@@ -534,6 +535,18 @@ def _upsert_registration_job(cur, job: dict, accounts_by_id: dict[int, dict], ac
                     }),
                 ),
             )
+    if (existing_run and existing_run.get("diagnostic") is not None
+            and projected_run["status"] in _common._TERMINAL_STATUSES | {"request_unknown", "manual_reconcile"}
+            and any(existing_run.get(key) != projected_run.get(key) for key in (
+                "status", "completed_at", "error_category", "error_code", "error_message",
+                "result_summary", "progress_stage", "progress_steps", "data",
+            ))):
+        from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur
+
+        maintain_terminal_diagnostic_cur(
+            cur, run=projected_run, observation=None, legacy={}, only_if_source_changed=True,
+            rule_id="registration_result_sync", reason="注册正式结果同步后维护已保存诊断",
+        )
     # A retry shares the logical task with its parent.  An older sync callback
     # may arrive after the newer attempt has started, so selecting by run_no
     # alone can temporarily put the task back into a historical terminal state.
@@ -1700,6 +1713,14 @@ def _correct_registration_failure_projection(
         (category, code, message, json.dumps(patch, ensure_ascii=False),
          json.dumps(message, ensure_ascii=False), run["id"]),
     )
+    from core.operations.diagnostics.adapters.registration import registration_observation
+    from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur
+
+    cur.execute(f"SELECT * FROM {_common._table('operation_runs')} WHERE id=%s", (run["id"],))
+    maintain_terminal_diagnostic_cur(
+        cur, run=cur.fetchone(), observation=registration_observation(diagnostic_summary, status="failed"),
+        legacy={}, rule_id="registration_failure_corrected", reason="已核验注册原因更正后维护已保存诊断",
+    )
     # 历史 Run 的诊断不能覆盖新一轮执行的当前任务错误。
     cur.execute(
         f"UPDATE {_common._table('operation_tasks')} SET error_category=%s, error_code=%s, error_message=%s "
@@ -1712,7 +1733,11 @@ def refresh_registration_diagnostic(
     job_id: int, *, diagnostic, expected_revision: int = 0, expected_source_token: str | None = None,
     expected_registration_run: Mapping | None = None, conn=None,
 ) -> dict:
-    """只为已存在的终态 Run 首写诊断。"""
+    """首写终态诊断；完整注册来源已核验时也维护实际观察的后续变更。
+
+    默认版本 0 可在该来源锁内取得当前版本做修订 CAS；显式正版本仍须匹配。
+    没有完整注册来源时继续限定首写，不覆盖已有诊断。
+    """
     from core.storage.operations.diagnostics import prepare_diagnostic_cur, registration_run_source_sql
 
     with (_common._connect() if conn is None else nullcontext(conn)) as connection, connection.cursor() as cur:
@@ -1750,7 +1775,9 @@ def refresh_registration_diagnostic(
         run = cur.fetchone()
         if not run:
             return {'updated': False, 'reason': 'run_missing'}
-        if run['diagnostic_revision'] != expected_revision or run['status'] != run['effective_status']:
+        if ((run['diagnostic_revision'] != expected_revision
+                and not (expected_revision == 0 and source_run is not None))
+                or run['status'] != run['effective_status']):
             return {'updated': False, 'reason': 'source_changed'}
         if source_run is not None and (run["execution_id"] != job["job_uuid"] or run["status"] != source_run["status"]):
             return {'updated': False, 'reason': 'source_changed'}
@@ -1758,7 +1785,30 @@ def refresh_registration_diagnostic(
         if diagnostic is None or run['effective_status'] not in registration_terminal:
             return {'updated': False, 'reason': 'no_terminal_observation'}
         if run['diagnostic_revision'] or run['diagnostic'] is not None:
-            return {'updated': False, 'reason': 'revision_exists', 'diagnostic_revision': run['diagnostic_revision']}
+            if source_run is None:
+                return {'updated': False, 'reason': 'revision_exists', 'diagnostic_revision': run['diagnostic_revision']}
+            from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur
+
+            value = prepare_diagnostic_cur(cur, run=run, observation=diagnostic, legacy=run)
+            declared_scope = diagnostic.get('scope') if isinstance(diagnostic, dict) else None
+            if isinstance(declared_scope, dict) and any(str(v) != str(value['scope'].get(k))
+                    for k, v in declared_scope.items() if v is not None):
+                return {'updated': False, 'reason': 'scope_changed'}
+            if expected_source_token is not None and expected_source_token != value['basis']['source_token']:
+                return {'updated': False, 'reason': 'source_changed'}
+            # 同一轮 sync 可先按已存摘要维护结果，再由真实观察补齐摘要无法保留的细节。
+            # 仅替换该自动修订；已生效的人工更正仍由来源变化保护。
+            cur.execute(f"SELECT rule_id FROM {_common._table('operation_diagnostic_revisions')} "
+                        "WHERE run_id=%s AND to_revision=%s", (run['id'], run['diagnostic_revision']))
+            prior_revision = cur.fetchone()
+            automatic_projection = bool(prior_revision and prior_revision['rule_id'] == 'registration_result_sync')
+            refreshed = maintain_terminal_diagnostic_cur(
+                cur, run=run, observation=diagnostic, legacy=run, only_if_source_changed=not automatic_projection,
+                rule_id="registration_observation_changed", reason="已核验注册来源的实际观察发生变化",
+            )
+            updated = refreshed['diagnostic_revision'] != run['diagnostic_revision']
+            return {'updated': updated, 'reason': 'updated' if updated else 'revision_exists',
+                    'diagnostic_revision': refreshed['diagnostic_revision']}
         value = prepare_diagnostic_cur(cur, run=run, observation=diagnostic, legacy=run)
         declared_scope = diagnostic.get('scope') if isinstance(diagnostic, dict) else None
         if isinstance(declared_scope, dict) and any(str(v) != str(value['scope'].get(k))
@@ -1860,13 +1910,16 @@ def sync_account_task(task_id: int, *, diagnostic=None) -> None:
             if raw_account:
                 account = record_store.merge_row(record_store.ACCOUNTS, dict(raw_account)) or {}
                 accounts_by_id[int(account["id"])] = account
+        cur.execute(f"SELECT * FROM {_common._table('operation_runs')} "
+                    "WHERE source_system='account_action_tasks' AND source_id=%s", (str(task_id),))
+        previous_run = cur.fetchone()
         operation_task_id = _upsert_account_task(cur, dict(task), batch_map, accounts_by_id)
         cur.execute(f"SELECT * FROM {_common._table('account_action_events')} WHERE task_id=%s ORDER BY id", (int(task_id),))
         task_map = {int(task_id): operation_task_id}
         for event in cur.fetchall():
             _upsert_account_event(cur, dict(event), task_map)
-        if diagnostic is not None and _common._status(task['status']) in _common._TERMINAL_STATUSES:
-            from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
+        if _common._status(task['status']) in _common._TERMINAL_STATUSES:
+            from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur, write_terminal_diagnostic_cur
 
             # 使用 UPSERT 已锁定的实际 Run；本事务投影的事件此时也能参与引用核验。
             cur.execute(f"SELECT * FROM {_common._table('operation_runs')} WHERE task_id=%s "
@@ -1874,7 +1927,18 @@ def sync_account_task(task_id: int, *, diagnostic=None) -> None:
                         (operation_task_id, str(task_id)))
             run = cur.fetchone()
             if run and run['status'] in _common._TERMINAL_STATUSES:
-                write_terminal_diagnostic_cur(cur, run=run, observation=diagnostic, legacy=run)
+                if diagnostic is not None and not run['diagnostic_revision'] and run['diagnostic'] is None:
+                    write_terminal_diagnostic_cur(cur, run=run, observation=diagnostic, legacy=run)
+                elif previous_run and previous_run.get('diagnostic') is not None and any(
+                    previous_run.get(key) != run.get(key) for key in (
+                        "status", "completed_at", "error_category", "error_code", "error_message",
+                        "result_summary", "progress_stage", "progress_steps",
+                    )
+                ):
+                    maintain_terminal_diagnostic_cur(
+                        cur, run=run, observation=diagnostic, legacy=run, only_if_source_changed=True,
+                        rule_id="account_result_sync", reason="账号任务正式结果同步后维护已保存诊断",
+                    )
         if task.get("batch_id") and batch_map.get(str(task["batch_id"])):
             _enqueue_batch_projection_cur(
                 cur,

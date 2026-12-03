@@ -83,7 +83,7 @@ class TaskCenterOwnershipRegressionTests(unittest.TestCase):
         ):
             result = self.client.get("/api/operations/41?include_events=off").get_json()["task"]
         self.assertEqual(original, row)
-        read.assert_called_once_with(41, include_events=False)
+        read.assert_called_once_with(41, include_events=False, for_display=True)
         self.assertEqual("failed", result["parent"]["status"])
         run = result["runs"][0]
         self.assertEqual("failed", run["status"])
@@ -260,10 +260,10 @@ class TaskCenterQueryTests(unittest.TestCase):
         original = deepcopy(record)
         with patch.object(operation_task_store, "get_task", return_value=record) as get_task:
             response = client().get("/api/operations/41?include_events=0")
-            get_task.assert_called_once_with(41, include_events=False)
+            get_task.assert_called_once_with(41, include_events=False, for_display=True)
             get_task.reset_mock()
             client().get("/api/operations/41")
-            get_task.assert_called_once_with(41, include_events=True)
+            get_task.assert_called_once_with(41, include_events=True, for_display=True)
         result = response.get_json()["task"]
         self.assertEqual("failed", result["runs"][0]["status"])
         self.assertEqual("MAIL-RECEIPT", result["runs"][0]["error_info"]["display_code"])

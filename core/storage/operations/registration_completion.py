@@ -9,7 +9,7 @@ from core.operations import task_gateway
 from core.storage import records
 from core.storage import registration
 from core.operations.diagnostics.adapters import registration as registration_diagnostics
-from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
+from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur
 
 _SETUP_CONFIG_KEYS = (
     "password_enabled", "password_reset_enabled", "password_driver", "password_proxy_mode",
@@ -317,8 +317,9 @@ def reconcile_parent_registration_job_for_child(
         (relation.get("child_completed_at"), store._json(evidence), int(parent["current_parent_run_id"])),
     )
     run = cur.fetchone()
-    write_terminal_diagnostic_cur(cur, run=run, observation=registration_diagnostics.completion_observation(
-        None, status="success", completed=True), legacy={}, include_legacy=False)
+    maintain_terminal_diagnostic_cur(cur, run=run, observation=registration_diagnostics.completion_observation(
+        None, status="success", completed=True), legacy={}, include_legacy=False,
+        rule_id="registration_followup_completed", reason="注册补跑已完成，更新父执行诊断")
     cur.execute(
         f"""UPDATE {store._table('operation_tasks')}
                SET status='success', target_status='account_available', current_stage='complete',
@@ -417,13 +418,18 @@ def reconcile(cur, parent_run_id: int, *, enqueue_projection: bool = True) -> di
                 (status, stage, waiting, child.get("completed_at"), category, code, safe_error,
                  store._json(summary), int(parent_run_id)))
     updated_run = cur.fetchone()
-    if not waiting:
+    if not waiting and ((not updated_run.get("diagnostic") and not updated_run.get("diagnostic_revision")) or any(
+        parent.get(key) != updated_run.get(key) for key in (
+            "status", "completed_at", "error_category", "error_code", "error_message", "result_summary", "progress_stage",
+        )
+    )):
         # 原业务按逻辑子 Task 的当前 Run 收口；诊断只关联交接时保存的子代。
         bound = (str(handoff.get("task_id")) == str(child["id"])
                  and str(handoff.get("run_id")) == str(child["run_id"]))
         observation = registration_diagnostics.completion_observation(
             child if bound else None, status=status, completed=complete and bound)
-        write_terminal_diagnostic_cur(cur, run=updated_run, observation=observation, legacy={}, include_legacy=False)
+        maintain_terminal_diagnostic_cur(cur, run=updated_run, observation=observation, legacy={}, include_legacy=False,
+            rule_id="registration_completion_result", reason="注册补全结果已变化，更新父执行诊断")
     cur.execute(f"""UPDATE {store._table('operation_tasks')} SET status=%s,current_stage=%s,
         target_status='account_available',completed_at=CASE WHEN %s THEN NULL ELSE COALESCE(%s,now()) END,
         error_category=%s,error_code=%s,error_message=%s,next_actions=%s::jsonb,updated_at=now()

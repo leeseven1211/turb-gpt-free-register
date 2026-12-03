@@ -240,7 +240,7 @@ class DiagnosticManifestExecutionTests(PostgresTestCase):
         self.assertEqual(issue["evidence"]["country"], "US")
         self.assertFalse(any(item.get("reason_code") == "token_invalid_or_expired" for item in diagnostic["issues"]))
 
-    def test_legacy_registration_run_without_marker_keeps_real_source_and_invalidates_on_change(self):
+    def test_legacy_registration_source_change_keeps_snapshot_until_explicit_maintenance(self):
         from core.storage import records, registration
         from core.operations import diagnostic_maintenance as maintenance
         from core.storage.operations import diagnostic_revisions
@@ -271,10 +271,19 @@ class DiagnosticManifestExecutionTests(PostgresTestCase):
             applied = diagnostic_revisions.apply_diagnostic_correction_cur(cur, proposal=proposal, change_key="registration-old")
         self.assertEqual(applied["status"], "applied")
         task_id = store.get_run(run_id)["task_id"]
+        snapshot = store.get_run(run_id)
         self.assertEqual(store.get_task(task_id)["diagnostic_state"], "ready")
         with common._connect() as conn, conn.cursor() as cur:
             cur.execute(f"UPDATE {common._table('registration_runs')} SET result_summary=jsonb_set(result_summary,'{{registration_diagnostics,http_status}}','429') WHERE id=%s", (original["id"],))
-        self.assertEqual(store.get_task(task_id)["diagnostic_state"], "stale")
+        current = store.get_task(task_id)
+        self.assertEqual(current["diagnostic_state"], "ready")
+        for field in ("diagnostic", "diagnostic_revision"):
+            self.assertEqual(current[field], snapshot[field], field)
+        persisted = store.get_run(run_id)
+        for field in ("diagnostic", "diagnostic_revision", "diagnostic_updated_at"):
+            self.assertEqual(persisted[field], snapshot[field], field)
+        refreshed = maintenance.preview_diagnostics([str(run_id)], batch_key="registration-changed")
+        self.assertEqual(refreshed["coverage"]["stale"], 1)
 
     def test_preview_materializes_registration_request_unknown_and_manual_reconcile(self):
         from core.storage import records

@@ -1,4 +1,4 @@
-"""公开任务只展示当前版本的诊断，原始记录保留用于审计。"""
+"""公开任务直接读取已保存诊断，证据核验由写入和显式维护负责。"""
 
 from copy import deepcopy
 
@@ -62,6 +62,32 @@ def test_compatibility_sync_passes_optional_observation_to_owned_transaction(mon
     sync.assert_called_once_with(7, diagnostic=observation)
 
 
+def test_saved_progress_diagnostic_skips_legacy_failure_inference(monkeypatch):
+    from core.operations import progress
+    from core.operations.diagnostics import normalize_diagnostic
+
+    diagnostic = normalize_diagnostic(
+        context={'task_type': 'maintenance', 'task_id': 1, 'run_id': 3, 'status': 'failed'},
+        observation={'primary': {'reason_code': 'internal.storage'}}, evidence=[], legacy={},
+    )
+    def forbidden(*args, **kwargs):
+        raise AssertionError('已保存诊断不得重新推导失败原因')
+    monkeypatch.setattr(progress, '_failure', forbidden)
+    snapshot = build_progress_snapshot(1, 3, 'maintenance', {
+        'id': 3, 'status': 'failed', 'diagnostic_state': 'ready',
+        'diagnostic_revision': 1, 'diagnostic': diagnostic,
+    }, [])
+    assert snapshot['failure']['reason_code'] == 'internal.storage'
+
+
+def test_registration_slot_displays_latest_attempt_over_older_active():
+    from webui.route_helpers import _current_slot_attempt
+
+    attempts = [{'id': 1, 'retry_attempt': 0, 'status': 'running'},
+                {'id': 2, 'retry_attempt': 1, 'status': 'failed'}]
+    assert _current_slot_attempt(attempts)['id'] == 2
+
+
 from core.storage.operations import common, store
 from tests.support_pg import PostgresTestCase
 
@@ -101,30 +127,26 @@ class DiagnosticReadStoreTests(PostgresTestCase):
                              'source': 'structured', 'refs': [{'kind': 'event', 'event_id': str(event['id'])}]}}})
         query = OperationQuery(include_facets=False, include_batches=False)
         http = client()
-        for state in ('ready', 'stale'):
+        for changed in (False, True):
             item, = query_service.list_operations(query)['items']
             detail = query_service.get_operation(task_id)
             progress = query_service.get_run_progress(task_id, run_id)
-            self.assertEqual(state, item['diagnostic_state'])
+            self.assertEqual('ready', item['diagnostic_state'])
             filtered = store.list_tasks(reason_code='internal.storage', include_facets=True)
-            self.assertEqual([task_id] if state == 'ready' else [], [r['id'] for r in filtered['items']])
-            self.assertEqual(1 if state == 'ready' else 0, filtered['total'])
+            self.assertEqual([task_id], [r['id'] for r in filtered['items']])
+            self.assertEqual(1, filtered['total'])
             self.assertEqual(item['diagnostic'], detail['runs'][0]['diagnostic'])
             self.assertEqual(item['diagnostic'], detail['diagnostic'])
             self.assertEqual(item['diagnostic'], progress['diagnostic'])
             response = http.get(f'/api/operations/{task_id}/runs/{run_id}/progress')
             self.assertEqual(200, response.status_code)
-            self.assertEqual(state, response.get_json()['progress']['diagnostic_state'])
+            self.assertEqual('ready', response.get_json()['progress']['diagnostic_state'])
             self.assertEqual(1, item['diagnostic_revision'])
-            if state == 'ready':
-                self.assertEqual('internal.storage', progress['failure']['reason_code'])
+            self.assertEqual('internal.storage', progress['failure']['reason_code'])
+            if not changed:
                 with common._connect() as conn:
                     conn.execute(f"UPDATE {common._table('operation_events')} SET message='正文已更正' WHERE id=%s",
                                  (event['id'],))
-            else:
-                self.assertIsNone(item['diagnostic'])
-                self.assertIsNone(item['error_info'])
-                self.assertIsNone(progress['failure']['reason_code'])
         self.assertEqual('internal.storage', store.get_run(run_id)['diagnostic']['primary']['reason_code'])
 
     def test_compatibility_first_observation_and_unrefreshed_source(self):
@@ -141,9 +163,11 @@ class DiagnosticReadStoreTests(PostgresTestCase):
         self.assertEqual(1, item['diagnostic_revision'])
         with common._connect() as conn:
             conn.execute(f"UPDATE {common._table('account_action_tasks')} SET error='来源原文更正' WHERE id=%s", (source_id,))
-        stale, = store.list_tasks(diagnostic_state='stale')['items']
-        self.assertEqual('来源原文更正', stale['error_message'])
-        self.assertIsNone(stale['diagnostic'])
+        saved, = store.list_tasks(reason_code='internal.storage')['items']
+        self.assertEqual('来源原文更正', saved['error_message'])
+        self.assertEqual(('ready', 1), (saved['diagnostic_state'], saved['diagnostic_revision']))
+        self.assertEqual('internal.storage', saved['diagnostic']['primary']['reason_code'])
+        self.assertEqual(0, store.list_tasks(diagnostic_state='stale')['total'])
 
     def test_current_active_run_excludes_historical_reason_from_filters_and_facets(self):
         created = store.create_runtime_task(task_type='maintenance', account_id=None,
@@ -193,12 +217,12 @@ class DiagnosticReadStoreTests(PostgresTestCase):
         with common._connect() as conn:
             conn.execute(f"UPDATE {common._table('registration_jobs')} "
                          "SET data=jsonb_set(data,'{error_message}',to_jsonb(%s::text)) WHERE id=%s", ('新原文', job_id))
-        stale = cached()
-        self.assertEqual(('stale', None), (stale['diagnostic_state'], stale['diagnostic']))
-        self.assertEqual('新原文', stale['failure']['message'])
+        saved = cached()
+        self.assertEqual(('ready', 1), (saved['diagnostic_state'], saved['diagnostic_revision']))
+        self.assertEqual('internal.storage', saved['failure']['reason_code'])
         self.assertFalse(store.refresh_registration_diagnostic(job_id, diagnostic=observation, expected_revision=1)['updated'])
 
-    def test_optional_registration_run_cause_invalidates_without_operation_sync(self):
+    def test_optional_registration_run_cause_does_not_change_saved_snapshot_without_sync(self):
         from core.storage import records
 
         job_id = records.insert_row(records.JOBS, {
@@ -220,9 +244,9 @@ class DiagnosticReadStoreTests(PostgresTestCase):
         with common._connect() as conn:
             conn.execute(f"UPDATE {common._table('registration_runs')} SET "
                          "result_summary=jsonb_build_object('cause_code','email_resource_expired') WHERE job_id=%s", (job_id,))
-        self.assertEqual('stale', store.list_tasks(include_facets=False)['items'][0]['diagnostic_state'])
+        self.assertEqual('ready', store.list_tasks(include_facets=False)['items'][0]['diagnostic_state'])
 
-    def test_registration_identity_change_invalidates_table_log_batch_filter_and_cache(self):
+    def test_registration_identity_change_keeps_table_log_batch_filter_and_cache_snapshot(self):
         import logging
         from flask import Flask
         from core.storage import records
@@ -247,14 +271,113 @@ class DiagnosticReadStoreTests(PostgresTestCase):
             self.assertEqual('internal.storage', client.get(f'/api/jobs/{job_id}/log').get_json()['job']['error_info']['code'])
             with common._connect() as conn:
                 conn.execute(f"UPDATE {common._table('registration_jobs')} SET {field}=%s WHERE id=%s", (new_value,job_id))
-            self.assertEqual('stale', store.get_registration_progress([job_id])[job_id]['progress']['diagnostic_state'])
-            self.assertEqual(0, store.list_tasks(reason_code='internal.storage')['total'])
+            self.assertEqual('ready', store.get_registration_progress([job_id])[job_id]['progress']['diagnostic_state'])
+            self.assertIn(stored['operation_task_id'], [row['id'] for row in store.list_tasks(reason_code='internal.storage')['items']])
             run, = store.get_task(stored['operation_task_id'], include_events=False)['runs']
-            self.assertEqual('stale', run['diagnostic_state'])
+            self.assertEqual('ready', run['diagnostic_state'])
             for row in (client.get(f'/api/jobs?view=table&id={job_id}').get_json()['items'][0],
                         client.get(f'/api/jobs/{job_id}/log').get_json()['job'],
                         client.get(f'/api/jobs?view=batch&progress_batch_id=batch-{field}').get_json()['progress_batch']['items'][0],
                         client.get(f'/api/jobs?view=batch&progress_detail=0&progress_batch_id=batch-{field}').get_json()['progress_batch']['items'][0]):
-                self.assertEqual('stale', row['diagnostic_state'])
-                self.assertIsNone(row.get('error_info'))
-                self.assertIsNone((row.get('progress', {}).get('failure') or {}).get('stage'))
+                self.assertEqual('ready', row['diagnostic_state'])
+                self.assertEqual('internal.storage', row['diagnostic']['primary']['reason_code'])
+
+    def test_public_gets_read_saved_snapshot_without_source_or_evidence_queries(self):
+        from unittest.mock import patch
+        from psycopg import Cursor
+        from core.operations import query_service
+        from core.operations.contracts import OperationQuery
+        from core.storage import admin_repository, records
+
+        created = store.create_runtime_task(task_type='maintenance', account_id=None,
+            email='snapshot@example.test', trigger='test')
+        run_id, task_id = created['run']['id'], created['id']
+        store.claim_run(run_id, execution_id='snapshot', worker_pid=123)
+        store.finish_run(run_id, status='failed', execution_id='snapshot', error='保存失败',
+            diagnostic={'primary': {'reason_code': 'internal.storage'}})
+        job_id = records.insert_row(records.JOBS, {
+            'job_uuid': 'snapshot-registration', 'status': 'failed', 'job_type': 'registration',
+            'created_at': '2026-10-08T12:00:00Z', 'completed_at': '2026-10-08T12:02:00Z',
+            'error_message': '保存失败',
+        })
+        store.sync_registration_job(job_id)
+        store.refresh_registration_diagnostic(job_id, diagnostic={'primary': {'reason_code': 'internal.storage'}})
+        with common._connect() as conn:
+            before = conn.execute(f"SELECT id,diagnostic,diagnostic_revision,diagnostic_updated_at "
+                                  f"FROM {common._table('operation_runs')} ORDER BY id").fetchall()
+        execute = Cursor.execute
+        def saved_reads_only(cursor, query, *args, **kwargs):
+            text = str(query)
+            for forbidden in ('diagnostic_registration_source', 'evidence_tokens', 'AS source_token'):
+                if forbidden in text:
+                    raise AssertionError(f'普通读取不得核验诊断来源或证据: {forbidden}')
+            return execute(cursor, query, *args, **kwargs)
+        with patch.object(Cursor, 'execute', saved_reads_only):
+            for facets in (False, True):
+                result = query_service.list_operations(OperationQuery(include_facets=facets, include_batches=False,
+                    reason_code='internal.storage', include_diagnostic_facets=True))
+                self.assertEqual(2, result['total'])
+            self.assertEqual('ready', query_service.get_operation(task_id, include_events=False)['diagnostic_state'])
+            self.assertEqual('internal.storage', query_service.get_run_progress(task_id, run_id)['failure']['reason_code'])
+            for _ in range(2):
+                self.assertEqual('ready', store.get_registration_progress([job_id])[job_id]['progress']['diagnostic_state'])
+            self.assertEqual('ready', admin_repository.registration_log_bindings([job_id])[job_id]['diagnostic_state'])
+        with common._connect() as conn:
+            after = conn.execute(f"SELECT id,diagnostic,diagnostic_revision,diagnostic_updated_at "
+                                 f"FROM {common._table('operation_runs')} ORDER BY id").fetchall()
+        self.assertEqual(before, after)
+
+    def test_public_default_latest_run_keeps_action_active_selection_and_explicit_history(self):
+        from core.operations import query_service
+
+        created = store.create_runtime_task(task_type='maintenance', account_id=None,
+            email='latest@example.test', trigger='test')
+        old_id, task_id = created['run']['id'], created['id']
+        store.claim_run(old_id, execution_id='old', worker_pid=123)
+        store.finish_run(old_id, status='failed', execution_id='old', error='历史失败',
+            diagnostic={'primary': {'reason_code': 'internal.storage'}})
+        latest = store.retry_runtime_task(task_id)
+        store.claim_run(latest['id'], execution_id='latest', worker_pid=123)
+        store.finish_run(latest['id'], status='success', execution_id='latest', diagnostic={})
+        with common._connect() as conn:
+            conn.execute(f"UPDATE {common._table('operation_runs')} SET status='running' WHERE id=%s", (old_id,))
+        for facets in (False, True):
+            page = store.list_tasks(include_facets=facets, include_diagnostic_facets=True, public_status=True)
+            item, = page['items']
+            self.assertEqual((latest['id'], 'success'), (item['last_run_id'], item['status']))
+            self.assertEqual(0, store.list_tasks(reason_code='internal.storage', include_facets=facets, public_status=True)['total'])
+        detail = query_service.get_operation(task_id, include_events=False)
+        self.assertEqual(latest['id'], detail['last_run_id'])
+        self.assertIsNone(detail['diagnostic']['primary'])
+        self.assertEqual(old_id, store.get_task(task_id, include_events=False)['last_run_id'])
+        self.assertEqual(old_id, store.get_action_tasks_many([task_id])[task_id]['last_run_id'])
+        history = query_service.get_run_progress(task_id, old_id)
+        self.assertEqual('internal.storage', history['diagnostic']['primary']['reason_code'])
+
+    def test_registration_batch_binds_latest_attempt_over_older_active(self):
+        import logging
+        from flask import Flask
+        from core.storage import records, registration
+        from webui.routes.jobs import create_jobs_blueprint
+        from webui.runtime import WebUIContext
+
+        registration.init()
+        root = records.insert_row(records.JOBS, {'job_uuid': 'batch-old-active', 'status': 'running',
+            'job_type': 'registration', 'batch_id': 'latest-batch', 'batch_index': 1, 'batch_size': 1,
+            'created_at': '2026-10-08T12:00:00Z'})
+        job_id = records.insert_row(records.JOBS, {'job_uuid': 'batch-latest', 'status': 'failed',
+            'job_type': 'registration', 'batch_id': 'latest-batch', 'root_job_id': root, 'parent_job_id': root,
+            'retry_attempt': 1, 'created_at': '2026-10-08T12:01:00Z', 'error_message': '保存失败'})
+        store.sync_registration_job(root)
+        store.sync_registration_job(job_id)
+        store.refresh_registration_diagnostic(job_id, diagnostic={'primary': {'reason_code': 'internal.storage'}})
+        app = Flask(__name__)
+        app.register_blueprint(create_jobs_blueprint(WebUIContext(app, logging.getLogger(__name__))))
+        for detail in (0, 1):
+            response = app.test_client().get(f'/api/jobs?view=batch&progress_batch_id=latest-batch&progress_detail={detail}')
+            self.assertEqual(200, response.status_code)
+            card, = response.get_json()['progress_batch']['items']
+            self.assertEqual(str(job_id), str(card['id']))
+            self.assertEqual('internal.storage', card['diagnostic']['primary']['reason_code'])
+            directory, = response.get_json()['progress_batches']
+            self.assertEqual((0, 1), (directory['status_counts']['active'], directory['status_counts']['failed']))

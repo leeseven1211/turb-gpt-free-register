@@ -9,7 +9,7 @@ import re
 from core.operations.diagnostics import validate_observation
 from core.storage.operations import common
 from core.storage.operations.diagnostics import prepare_diagnostic_cur, diagnostic_event_token_sql
-from core.storage.operations.diagnostic_reads import selected_diagnostic_source_cur
+from core.storage.operations.diagnostic_reads import diagnostic_validity_sql, selected_diagnostic_source_cur
 
 _REVISION_TABLE = "operation_diagnostic_revisions"
 _PROPOSAL_FIELDS = {
@@ -70,7 +70,7 @@ def _run(cur, run_id, *, lock=False):
 
 def prepare_diagnostic_proposal_cur(cur, *, run_id: int, observation: Mapping | None,
         rule_id: str, reason: str, rule_version: int = 1, batch_key: str = "",
-        rule_context: Mapping | None = None) -> dict:
+        rule_context: Mapping | None = None, include_legacy: bool = True) -> dict:
     """只读生成前后值和数据库指纹，调用方决定何时应用；不持久化预览。"""
     metadata = _metadata(rule_id=rule_id, rule_version=rule_version, reason=reason,
                          batch_key=batch_key, rule_context=rule_context)
@@ -79,7 +79,8 @@ def prepare_diagnostic_proposal_cur(cur, *, run_id: int, observation: Mapping | 
         raise LookupError("诊断 Run 不存在")
     if not terminal_run(run):
         raise ValueError("仅终态 Run 可规范化诊断")
-    after = prepare_diagnostic_cur(cur, run=run, observation=observation, legacy=run)
+    after = prepare_diagnostic_cur(cur, run=run, observation=observation, legacy=run,
+        include_legacy=include_legacy)
     return {
         **metadata, "mode": "normalize", "run_id": str(run["id"]), "run_uuid": run["run_uuid"],
         "task_uuid": run["task_uuid"], "execution_id": run["execution_id"], "terminal_status": run["status"],
@@ -100,9 +101,24 @@ def _restore_target(cur, run, audit_id):
     return dict(target)
 
 
+def _restored_snapshot_check_sql(cur, run, *, run_alias):
+    sources = selected_diagnostic_source_cur(cur, run_alias="restored", source_systems=(run["source_system"],))
+    validity = diagnostic_validity_sql(run_alias="restored", sources=sources)
+    return f"""(SELECT {validity} FROM jsonb_populate_record({common._quote(run_alias)},
+        jsonb_build_object('diagnostic',%s::jsonb)) restored)"""
+
+
+def _restored_snapshot_basis_cur(cur, run, diagnostic):
+    check = _restored_snapshot_check_sql(cur, run, run_alias="r")
+    cur.execute(f"SELECT {check} AS diagnostic_check FROM {common._table('operation_runs')} r WHERE r.id=%s",
+        (json_value(diagnostic), run["id"]))
+    checked = cur.fetchone()["diagnostic_check"]
+    return checked if checked["state"] == "ready" else None
+
+
 def prepare_diagnostic_restore_cur(cur, *, run_id: int, target_audit_id: int,
         reason="撤销诊断更正", rule_version=1, batch_key="") -> dict:
-    """撤销恢复原快照，原 NULL 同样保留；当前来源变化仍由公共读取标记 stale。"""
+    """写端确认原快照仍适用后原样恢复；原 NULL 同样保留。"""
     run = _run(cur, run_id)
     target = _restore_target(cur, run, target_audit_id) if run else None
     if not target or not terminal_run(run):
@@ -110,6 +126,11 @@ def prepare_diagnostic_restore_cur(cur, *, run_id: int, target_audit_id: int,
     proposal = prepare_diagnostic_proposal_cur(cur, run_id=run_id, observation=None,
         rule_id="restore_original", reason=reason, rule_version=rule_version, batch_key=batch_key,
         rule_context={"target_audit_id": target_audit_id})
+    if target["before_diagnostic"] is not None:
+        basis = _restored_snapshot_basis_cur(cur, run, target["before_diagnostic"])
+        if basis is None:
+            return {"status": "skipped_conflict", "run_id": positive_id(run_id)}
+        proposal.update(expected_source_token=basis["source_token"], expected_evidence_tokens=basis["evidence_tokens"])
     proposal.update(mode="restore_original", after_diagnostic=target["before_diagnostic"])
     return proposal
 
@@ -119,7 +140,7 @@ def _receipt(row, status):
             "revision": row["to_revision"], "audit_id": str(row["id"]), "diagnostic": row["after_diagnostic"]}
 
 
-def apply_diagnostic_correction_cur(cur, *, proposal: Mapping, change_key: str) -> dict:
+def apply_diagnostic_correction_cur(cur, *, proposal: Mapping, change_key: str, include_legacy: bool = True) -> dict:
     """在原事务锁定目标 Run，重验来源及前值，并原子追加修订；不改 Task/回执。"""
     if not isinstance(proposal, Mapping) or set(proposal) != _PROPOSAL_FIELDS:
         raise ValueError("诊断修订清单字段无效")
@@ -152,16 +173,22 @@ def apply_diagnostic_correction_cur(cur, *, proposal: Mapping, change_key: str) 
         target = _restore_target(cur, run, metadata["rule_context"].get("target_audit_id"))
         if not target or after != target["before_diagnostic"]:
             return conflict
-        check = prepare_diagnostic_cur(cur, run=run, observation=None, legacy=run)
+        if after is None:
+            check_basis = prepare_diagnostic_cur(cur, run=run, observation=None, legacy=run)["basis"]
+        else:
+            check_basis = _restored_snapshot_basis_cur(cur, run, after)
+            if check_basis is None:
+                return conflict
     elif proposal["mode"] == "normalize":
         after = validate_observation(after)
-        check = prepare_diagnostic_cur(cur, run=run, observation=after, legacy=run)
+        check = prepare_diagnostic_cur(cur, run=run, observation=after, legacy=run, include_legacy=include_legacy)
         if check != after:
             return conflict
+        check_basis = check["basis"]
     else:
         raise ValueError("诊断修订模式无效")
-    if (check["basis"]["source_token"] != proposal["expected_source_token"]
-            or check["basis"]["evidence_tokens"] != proposal["expected_evidence_tokens"]):
+    if (check_basis["source_token"] != proposal["expected_source_token"]
+            or check_basis["evidence_tokens"] != proposal["expected_evidence_tokens"]):
         return conflict
     rule_fingerprint = proposal["rule_input_fingerprint"]
     if rule_fingerprint is not None:
@@ -179,8 +206,12 @@ def apply_diagnostic_correction_cur(cur, *, proposal: Mapping, change_key: str) 
     evidence_ids = [int(value.split(":", 1)[0]) for value in expected_tokens]
     from core.storage.operations.diagnostic_history_sources import history_input_fingerprint_sql
     rule_basis = history_input_fingerprint_sql(run_alias="r") if rule_fingerprint is not None else "NULL::text"
+    restore_valid, restore_args = "TRUE", ()
+    if proposal["mode"] == "restore_original" and after is not None:
+        restore_valid = f"({_restored_snapshot_check_sql(cur, run, run_alias='r')})->>'state'='ready'"
+        restore_args = (json_value(after),)
     cur.execute(f"""WITH current_basis AS (
-        SELECT r.id,{basis} AS source,{rule_basis} AS rule_input,
+        SELECT r.id,{basis} AS source,{rule_basis} AS rule_input,{restore_valid} AS restore_valid,
             (SELECT COALESCE(jsonb_agg({token} ORDER BY e.id),'[]'::jsonb)
              FROM {common._table('operation_events')} e WHERE e.id=ANY(%s::bigint[])
                  AND e.run_id=r.id AND e.task_id=r.task_id) AS evidence
@@ -188,8 +219,8 @@ def apply_diagnostic_correction_cur(cur, *, proposal: Mapping, change_key: str) 
         UPDATE {common._table('operation_runs')} target SET diagnostic=%s::jsonb,
             diagnostic_revision=%s,diagnostic_updated_at=now() FROM current_basis b
         WHERE target.id=b.id AND b.source=%s AND b.evidence=%s::jsonb
-            AND b.rule_input IS NOT DISTINCT FROM %s RETURNING target.id""",
-        (evidence_ids, run["id"], None if after is None else json_value(after), version,
+            AND b.rule_input IS NOT DISTINCT FROM %s AND b.restore_valid RETURNING target.id""",
+        (*restore_args, evidence_ids, run["id"], None if after is None else json_value(after), version,
          proposal["expected_source_token"], json_value(expected_tokens), rule_fingerprint))
     if cur.fetchone() is None:
         return conflict

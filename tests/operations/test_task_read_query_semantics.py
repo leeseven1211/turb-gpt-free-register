@@ -171,7 +171,7 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
         self._seed_task("facet-status", status="running", summary=summary)
         self._seed_task("facet-target", target_status="failed", summary=summary)
         self._seed_task("facet-stage", stage="other", summary=summary)
-        multi_id, multi_runs = self._seed_task("facet-count", runs=2, summary=summary)
+        self._seed_task("facet-count", runs=2, summary=summary)
         self._seed_task("facet-hidden", summary=summary, hidden=True)
         before = self._facts()
         kwargs = dict(
@@ -187,16 +187,11 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
             "status": [("running", 1), ("waiting", 1)],
             "target_status": [("failed", 1), ("success", 1)],
             "stage": [("other", 1), ("probe", 1)],
-            "run_count": [("1", 1), ("2", 1)],
+            "run_count": [("1", 1)],
         }, self._facets(response))
         multi = query_service.list_operations(OperationQuery(run_count="2", **kwargs))
-        self.assertEqual(1, multi["total"])
-        self.assertEqual([multi_id], [row["id"] for row in multi["items"]])
-        row = multi["items"][0]
-        self.assertEqual(multi_runs[0], row["last_run_id"])
-        self.assertEqual("waiting", row["status"])
-        self.assertEqual(summary, row["result_summary"])
-        self.assertEqual(2, row["run_count"])
+        self.assertEqual(0, multi["total"])
+        self.assertEqual([], multi["items"])
         self.assertEqual(before, self._facts())
 
     def test_long_type_selection_filters_rows_total_and_other_facets(self):
@@ -214,11 +209,11 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
         self.assertCountEqual([(selected[0], 1), (selected[-1], 1), ("read-outside", 1)], facets["task_type"])
         self.assertCountEqual([("success", 1), ("failed", 1)], facets["status"])
 
-    def test_public_running_fast_path_keeps_winner_and_no_run_fallback(self):
+    def test_public_running_fast_path_uses_latest_run_and_no_run_fallback(self):
         excluded_id, excluded_runs = self._seed_task(
             "running-newer-queued", status="running", runs=2, created_second=1,
         )
-        active_id, active_runs = self._seed_task(
+        active_id, _ = self._seed_task(
             "running-older-active", status="running", runs=2, created_second=2,
         )
         no_run_id, _ = self._seed_task(
@@ -231,33 +226,33 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
                 f"UPDATE {operation_task_store._table('operation_runs')} "
                 "SET status='queued' WHERE id=%s", (excluded_runs[1],),
             )
-            # Task status and last_run_id may point at a newer terminal Run;
-            # the older active Run remains the authoritative winning Run.
+            # 最新 Run 已终态，即使旧 Run 仍在运行也不进入公开运行列表。
             cur.execute(
                 f"UPDATE {operation_task_store._table('operation_tasks')} "
                 "SET status='failed' WHERE id=%s", (active_id,),
             )
         before = self._facts()
-        expected = [(no_run_id, None, 0), (active_id, active_runs[0], 2)]
+        expected = [(no_run_id, None, 0)]
         first = operation_task_store.list_tasks(
             status="running", public_status=True, include_facets=False,
             page=1, page_size=50,
         )
-        self.assertEqual(2, first["total"])
+        self.assertEqual(1, first["total"])
         self.assertNotIn(excluded_id, [item["id"] for item in first["items"]])
+        self.assertNotIn(active_id, [item["id"] for item in first["items"]])
         self.assertEqual(
             expected,
             [(item["id"], item["last_run_id"], item["run_count"])
              for item in first["items"]],
         )
-        self.assertEqual(["running", "running"], [item["status"] for item in first["items"]])
+        self.assertEqual(["running"], [item["status"] for item in first["items"]])
         for page, rows in ((1, expected[:1]), (2, expected[1:]), (3, [])):
             with self.subTest(page=page):
                 result = operation_task_store.list_tasks(
                     status="running", public_status=True, include_facets=False,
                     page=page, page_size=1,
                 )
-                self.assertEqual(2, result["total"])
+                self.assertEqual(1, result["total"])
                 self.assertEqual(
                     rows,
                     [(item["id"], item["last_run_id"], item["run_count"])

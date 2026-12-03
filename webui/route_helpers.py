@@ -476,8 +476,7 @@ def _progress_batch_slots(rows: list[dict]) -> tuple[str, dict[int, dict], dict[
 
 
 def _current_slot_attempt(attempts: list[dict]) -> dict:
-    active = [row for row in attempts if str(row.get("status") or "") in {"pending", "running", "stopping"}]
-    return active[-1] if active else attempts[-1]
+    return max(attempts, key=lambda row: (int(row.get('retry_attempt') or 0), int(row.get('id') or 0)))
 
 
 def _current_progress_jobs(rows: list[dict]) -> list[dict]:

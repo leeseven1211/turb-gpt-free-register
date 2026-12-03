@@ -130,6 +130,50 @@ class TaskObservationStoreTests(PostgresTestCase):
         self.assertEqual(run["run_uuid"], inserted["detail"]["run_uuid"])
         self.assertEqual(before, legacy_task_store.get_task(legacy_id))
 
+        legacy_task_store.finish_task(
+            legacy_id, status="failed", message="旧错误",
+            diagnostic={"primary": {"reason_code": "internal.storage"}},
+        )
+        terminal = operation_task_store.get_run(run["id"])
+        self.assertEqual(1, terminal["diagnostic_revision"])
+        from core.storage.operations.observations import record_legacy_observation
+        record_legacy_observation(
+            legacy_id, stage="twofa", message="正式更正证据",
+            diagnostic={"scope": {"run_id": str(run["id"])},
+                        "primary": {"reason_code": "account.deactivated"}},
+        )
+        corrected = operation_task_store.get_run(run["id"])
+        self.assertEqual(2, corrected["diagnostic_revision"])
+        self.assertEqual("account.deactivated", corrected["diagnostic"]["primary"]["reason_code"])
+        record_legacy_observation(
+            legacy_id, stage="twofa", message="不属于该执行的证据",
+            diagnostic={"scope": {"run_id": "999999999"},
+                        "primary": {"reason_code": "internal.storage"}},
+        )
+        self.assertEqual(corrected["diagnostic"], operation_task_store.get_run(run["id"])["diagnostic"])
+        from core.storage.operations.diagnostic_revisions import prepare_diagnostic_proposal_cur, apply_diagnostic_correction_cur
+        with operation_task_store._connect() as conn, conn.cursor() as cur:
+            manual = prepare_diagnostic_proposal_cur(
+                cur, run_id=run["id"], observation={"origin": "correction", "primary": {"reason_code": "internal.storage"}},
+                rule_id="verified_manual", reason="已核验人工诊断",
+            )
+            self.assertEqual("applied", apply_diagnostic_correction_cur(
+                cur, proposal=manual, change_key="legacy-observation-manual",
+            )["status"])
+        saved_manual = operation_task_store.get_run(run["id"])
+        record_legacy_observation(
+            legacy_id, stage="twofa", message="相同正式观察重放",
+            diagnostic={"scope": {"run_id": str(run["id"])}, "primary": {"reason_code": "account.deactivated"}},
+        )
+        self.assertEqual(saved_manual["diagnostic"], operation_task_store.get_run(run["id"])["diagnostic"])
+        self.assertEqual(saved_manual["diagnostic_revision"], operation_task_store.get_run(run["id"])["diagnostic_revision"])
+        legacy_task_store.finish_task(legacy_id, status="success", message="已确认成功", diagnostic={})
+        final = operation_task_store.get_run(run["id"])
+        self.assertEqual("success", final["diagnostic"]["basis"]["terminal_status"])
+        self.assertIsNone(final["diagnostic"]["primary"])
+        operation_task_store.sync_account_task(legacy_id)
+        self.assertEqual(final["diagnostic_revision"], operation_task_store.get_run(run["id"])["diagnostic_revision"])
+
     def test_terminal_registration_progress_snapshot_is_cached_between_polls(self):
         """注册页 5 秒轮询不能反复重放终态 Run 的全部事件。"""
         from unittest.mock import patch

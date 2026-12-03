@@ -585,7 +585,7 @@ class AdminRepositoryTests(PostgresTestCase):
         self.assertEqual(1, len(facet_queries))
         self.assertEqual(1, facet_queries[0].count('."registration_jobs" j'))
 
-    def test_job_batch_summary_uses_active_slot_and_keeps_latest_retry_metadata(self):
+    def test_job_batch_summary_uses_latest_retry_even_when_older_slot_is_active(self):
         root_id = rs.insert_row(rs.JOBS, {
             "job_uuid": "active-slot-root", "batch_id": "active-slot", "status": "running",
         })
@@ -597,8 +597,8 @@ class AdminRepositoryTests(PostgresTestCase):
         batch = next(batch for batch in result["progress_batches"] if batch["batch_id"] == "active-slot")
 
         self.assertEqual(1, batch["total"])
-        self.assertEqual(1, batch["status_counts"]["active"])
-        self.assertEqual(0, batch["status_counts"]["failed"])
+        self.assertEqual(0, batch["status_counts"]["active"])
+        self.assertEqual(1, batch["status_counts"]["failed"])
         self.assertEqual(retry_id, batch["latest_job_id"])
         self.assertTrue(batch["has_retries"])
 

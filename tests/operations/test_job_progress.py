@@ -1043,7 +1043,7 @@ class JobProgressTests(PostgresTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(list_jobs.call_args.kwargs["progress_batch_id"], "older-batch")
 
-    def test_jobs_batch_view_loads_only_current_active_slot_steps(self):
+    def test_jobs_batch_view_keeps_latest_terminal_slot_without_loading_hidden_steps(self):
         app = create_app(auth_code="test-auth")
         rows = [
             {"id": 11, "status": "failed", "batch_id": "chosen", "batch_index": 1},
@@ -1071,16 +1071,14 @@ class JobProgressTests(PostgresTestCase):
             response = app.test_client().get("/api/jobs?view=batch", headers={"X-Auth-Code": "test-auth"})
 
         self.assertEqual(200, response.status_code)
-        self.assertEqual([12, 14], loaded)
+        self.assertEqual([], loaded)
         result = response.get_json()
         self.assertEqual([], result["items"])
         slot = result["progress_batch"]["items"][0]
-        self.assertEqual(12, slot["id"])
+        self.assertEqual(13, slot["id"])
         self.assertEqual([11, 12, 13], [attempt["id"] for attempt in slot["attempts"]])
-        self.assertEqual(1700, slot["progress"]["main_steps"][0]["children"][0]["duration_ms"])
-        self.assertEqual("email_otp", slot["progress"]["failure"]["step_id"])
-        self.assertEqual("failed", slot["progress"]["routes"][0]["status"])
-        self.assertNotIn("steps", slot["progress"]["routes"][0])
+        self.assertEqual((13, 'insufficient_evidence'), (slot['progress']['run_id'], slot['progress']['source']))
+        self.assertEqual('registration_failure_diagnostics_missing', slot['progress']['failure']['error_info']['code'])
         self.assertNotIn("progress_steps", slot)
         self.assertEqual(7, result["status_counts"]["active"])
 
@@ -1329,6 +1327,8 @@ class JobProgressTests(PostgresTestCase):
         self.assertEqual(db.get_job(other["id"])["status"], "running")
 
     def test_batch_cancel_closes_only_cancelled_jobs_queued_runs(self):
+        # verify() 只读取已安装迁移的事实；新测试 schema 先登记迁移版本。
+        registration.backfill()
         first = db.create_job("icloud_hide", batch_id="cancel-a")
         second = db.create_job("icloud_hide", batch_id="cancel-a")
         other = db.create_job("icloud_hide", batch_id="cancel-b")

@@ -554,6 +554,12 @@ def _select_current_run(runs: Iterable[dict]) -> dict | None:
     )
 
 
+def _select_latest_run(runs: Iterable[dict]) -> dict | None:
+    """公开展示采用最新运行；执行和动作受理继续使用当前活动运行。"""
+    return max((dict(run) for run in runs if run),
+               key=lambda run: (int(run.get('run_no') or 0), int(run.get('id') or 0)), default=None)
+
+
 def _compatibility_run_status_sql(
     *, run_alias: str = "rr", registration_alias: str = "registration_job",
     account_alias: str = "account_task", completion_overlay_alias: str | None = None,

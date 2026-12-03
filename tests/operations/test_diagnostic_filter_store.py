@@ -40,24 +40,25 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
     def test_http_reason_filter_coverage_and_labels_match_current_detail(self):
         ready = self.create_failure()
         legacy = self.create_failure(diagnostic=False)
-        stale = self.create_failure()
+        source_changed = self.create_failure()
         with common._connect() as conn:
-            conn.execute(f"UPDATE {common._table('operation_runs')} SET error_message='源已更改' WHERE id=%s", (stale['run']['id'],))
+            conn.execute(f"UPDATE {common._table('operation_runs')} SET error_message='源已更改' WHERE id=%s", (source_changed['run']['id'],))
         http = client()
         result = http.get('/api/operations?reason_code=twofa_prior_activation_unconfirmed&include_diagnostic_facets=1&include_batches=0').get_json()
-        self.assertEqual([ready['id']], [row['id'] for row in result['items']])
-        self.assertEqual({'total': 3, 'ready': 1, 'legacy': 1, 'stale': 1, 'complete': False,
+        self.assertEqual({ready['id'], source_changed['id']}, {row['id'] for row in result['items']})
+        self.assertEqual({'total': 3, 'ready': 2, 'legacy': 1, 'stale': 0, 'complete': False,
                           'scope': 'filters_without_diagnostic_dimensions'}, result['diagnostic_coverage'])
         self.assertEqual('历史激活未确认', result['facets']['reason_code'][0]['label'])
         detail = http.get(f"/api/operations/{ready['id']}").get_json()['task']
-        self.assertEqual(detail['diagnostic'], result['items'][0]['diagnostic'])
+        self.assertEqual(detail['diagnostic'], next(row for row in result['items'] if row['id'] == ready['id'])['diagnostic'])
         for query in ('failure_step=twofa', 'reason_category=account_state', 'result=历史激活未确认'):
             selected = http.get('/api/operations?include_facets=0&include_batches=0&' + query).get_json()
-            self.assertEqual([ready['id']], [row['id'] for row in selected['items']])
+            self.assertEqual({ready['id'], source_changed['id']}, {row['id'] for row in selected['items']})
         store.retry_runtime_task(ready['id'])
-        self.assertEqual(0, store.list_tasks(reason_code='twofa_prior_activation_unconfirmed', include_facets=False)['total'])
+        self.assertEqual([source_changed['id']], [row['id'] for row in store.list_tasks(
+            reason_code='twofa_prior_activation_unconfirmed', include_facets=False)['items']])
         self.assertEqual(3, store.list_tasks(include_facets=False)['total'])
-        self.assertNotEqual(legacy['id'], stale['id'])
+        self.assertNotEqual(legacy['id'], source_changed['id'])
 
     def test_explicit_concurrent_migration_is_idempotent_and_indexable(self):
         self.assertFalse(migrate()['ready'])

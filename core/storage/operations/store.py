@@ -20,8 +20,7 @@ from core.operations.presentation import (
 )
 from core.operations.stages import flow_for, stage_label
 from core.storage.operations import common as _common
-from core.storage.operations.diagnostic_reads import apply_read_state, diagnostic_validity_sql, include_diagnostic_sources
-from core.storage.operations.diagnostics import registration_run_source_sql
+from core.storage.operations.diagnostic_reads import apply_read_state, stored_diagnostic_sql
 from core.storage.operations.history import cleanup_terminal_history
 from core.storage.operations import schema as _schema
 from core.storage.operations import recovery as _recovery
@@ -274,7 +273,7 @@ def _operation_task_run_columns_sql(
         if field.startswith('effective_'):
             continue
         if field == 'diagnostic_check':
-            raw_fields.append(f"{diagnostic_validity_sql(run_alias='rr')} AS diagnostic_check")
+            raw_fields.append(f"{stored_diagnostic_sql(run_alias='rr')} AS diagnostic_check")
         elif field == 'legacy_failure_fields':
             raw_fields.append("jsonb_build_object('failure_stage',rr.data->'failure_stage',"
                               "'failure_event_id',rr.data->'failure_event_id') AS legacy_failure_fields")
@@ -288,19 +287,20 @@ def _operation_task_run_columns_sql(
     return ", ".join(raw_fields)
 
 
-def _operation_task_indexed_run_join_sql(*, sort_only: bool = False) -> str:
+def _operation_task_indexed_run_join_sql(*, sort_only: bool = False, prefer_latest: bool = False) -> str:
     """仅在候选任务/当前页内按索引取Run，排序口径与历史查询相同。"""
-    status_sql = _common._compatibility_run_status_sql()
     # 原生任务的有效排序时间恒为task.created_at；兼容任务才读取来源时间。
     predicate = " AND t.source_system IN ('registration_jobs','registration_chains','account_action_tasks')" if sort_only else ""
     fields = ("effective_created_at_sort",) if sort_only else _TASK_LIST_RUN_FIELDS
+    active_order = ("" if prefer_latest else
+                    f"CASE WHEN ({_common._compatibility_run_status_sql()}) IN ({_common._ACTIVE_RUN_STATUS_SQL}) "
+                    "THEN 0 ELSE 1 END, ")
     return (
         f"LEFT JOIN LATERAL ("
         f"SELECT {_operation_task_run_columns_sql(fields)} "
         f"FROM {_common._table('operation_runs')} rr {_common._compatibility_run_joins_sql()} "
         f"WHERE rr.task_id=t.id{predicate} "
-        f"ORDER BY CASE WHEN ({status_sql}) IN ({_common._ACTIVE_RUN_STATUS_SQL}) THEN 0 ELSE 1 END, "
-        f"rr.run_no DESC, rr.id DESC LIMIT 1"
+        f"ORDER BY {active_order}rr.run_no DESC, rr.id DESC LIMIT 1"
         f") {'sort_run' if sort_only else 'r'} ON TRUE "
     )
 
@@ -321,14 +321,16 @@ def _operation_task_running_candidates_cte_sql() -> str:
 def _operation_task_current_run_relation_sql(
     *, fields: tuple[str, ...] | None = None, running_candidates: bool = False,
     legacy_only: bool = False, include_run_count: bool = False, diagnostic_candidates: bool = False,
+    prefer_latest: bool = False,
 ) -> str:
-    """Run相关筛选保留有效活跃优先的集合投影。"""
+    """Run 筛选和分面共享展示选择；内部查询仍保留活动运行优先。"""
     if fields and 'diagnostic_check' in fields:
         base_fields = tuple(dict.fromkeys((*[f for f in fields if f != 'diagnostic_check'], 'id')))
         winners = _operation_task_current_run_relation_sql(fields=base_fields, running_candidates=running_candidates,
                                                           legacy_only=legacy_only, include_run_count=include_run_count,
-                                                          diagnostic_candidates=diagnostic_candidates)
-        return (f"SELECT winner.*, {diagnostic_validity_sql(run_alias='selected_run')} AS diagnostic_check "
+                                                          diagnostic_candidates=diagnostic_candidates,
+                                                          prefer_latest=prefer_latest)
+        return (f"SELECT winner.*, {stored_diagnostic_sql(run_alias='selected_run')} AS diagnostic_check "
                 f"FROM ({winners}) winner JOIN {_common._table('operation_runs')} selected_run ON selected_run.id=winner.id")
     candidate_join = (
         "JOIN running_task_candidates running_runs ON running_runs.id=rr.task_id "
@@ -360,14 +362,15 @@ def _operation_task_current_run_relation_sql(
                 inner_fields.append(field)
         winner_fields = tuple(dict.fromkeys(inner_fields))
         projected = tuple(dict.fromkeys((*winner_fields, "run_no", "id")))
+        active_order = ("" if prefer_latest else
+                        f"CASE WHEN effective_status IN ({_common._ACTIVE_RUN_STATUS_SQL}) THEN 0 ELSE 1 END, ")
         # 先计算兼容状态和所需列。OFFSET 0 保留投影边界，避免将宽 JSON 送入排序；
         # 同一趟 task_id 排序内顺带用窗口函数统计 run_count，省去二次全表聚合。
         winner_query = (
             f"SELECT DISTINCT ON (task_id) {','.join(winner_fields)}{run_count_select} "
             f"FROM (SELECT {_operation_task_run_columns_sql(projected, completion_overlay_alias=overlay_alias, use_generated_cols=True)} "
             f"{run_source} OFFSET 0) projected_run "
-            f"ORDER BY task_id, CASE WHEN effective_status IN ({_common._ACTIVE_RUN_STATUS_SQL}) THEN 0 ELSE 1 END, "
-            "run_no DESC, id DESC"
+            f"ORDER BY task_id, {active_order}run_no DESC, id DESC"
         )
         if sort_by_legacy_time or derive_stage:
             # 兼容时间与有效阶段仅在当前胜出 Run 上计算，避免废弃历史执行重复求值。
@@ -388,25 +391,27 @@ def _operation_task_current_run_relation_sql(
             return f"SELECT {columns} FROM ({winner_query}) current_run"
         return winner_query
     raw_run_count_select = ", COUNT(*) OVER (PARTITION BY rr.task_id) AS run_count" if include_run_count else ""
+    active_order = ("" if prefer_latest else
+                    f"CASE WHEN ({_common._compatibility_run_status_sql(completion_overlay_alias=overlay_alias)}) "
+                    f"IN ({_common._ACTIVE_RUN_STATUS_SQL}) THEN 0 ELSE 1 END, ")
     return (
         f"SELECT DISTINCT ON (rr.task_id) "
         f"{_operation_task_run_columns_sql(fields, completion_overlay_alias=overlay_alias)}{raw_run_count_select} "
         f"{run_source} "
-        f"ORDER BY rr.task_id, "
-        f"CASE WHEN ({_common._compatibility_run_status_sql(completion_overlay_alias=overlay_alias)}) "
-        f"IN ({_common._ACTIVE_RUN_STATUS_SQL}) THEN 0 ELSE 1 END, "
-        f"rr.run_no DESC, rr.id DESC"
+        f"ORDER BY rr.task_id, {active_order}rr.run_no DESC, rr.id DESC"
     )
 
 
 def _operation_task_current_run_join_sql(
     *, fields: tuple[str, ...] | None = None, running_candidates: bool = False,
     legacy_only: bool = False, include_run_count: bool = False, diagnostic_candidates: bool = False,
+    prefer_latest: bool = False,
 ) -> str:
     relation = _operation_task_current_run_relation_sql(
         fields=fields, running_candidates=running_candidates,
         legacy_only=legacy_only, include_run_count=include_run_count,
         diagnostic_candidates=diagnostic_candidates,
+        prefer_latest=prefer_latest,
     )
     return f"LEFT JOIN ({relation}) r ON r.task_id=t.id"
 
@@ -415,6 +420,7 @@ def _operation_task_query_base(
     *, include_current_run: bool, include_run_count: bool, facet_cte: bool = False,
     current_run_fields: tuple[str, ...] | None = None, running_candidates: bool = False,
     current_run_include_run_count: bool = False, diagnostic_candidates: bool = False,
+    prefer_latest: bool = False,
 ) -> str:
     """Build the read-only task-list relation with only needed derived joins."""
     candidate_join = (
@@ -444,6 +450,7 @@ def _operation_task_query_base(
                 fields=current_run_fields, running_candidates=running_candidates,
                 include_run_count=current_run_include_run_count,
                 diagnostic_candidates=diagnostic_candidates,
+                prefer_latest=prefer_latest,
             )
         )
     return query
@@ -479,15 +486,15 @@ def _diagnostic_coverage_result(rows) -> dict:
             'scope': 'filters_without_diagnostic_dimensions'}
 
 
-def _diagnostic_coverage_cur(cur, *, filters: dict, source_sql: str, fields: tuple[str, ...]) -> dict:
+def _diagnostic_coverage_cur(cur, *, filters: dict, fields: tuple[str, ...]) -> dict:
     """覆盖率保留普通筛选，排除四个规范维度，准确揭示原因筛选遗漏的历史范围。"""
     where, params = _diagnostic_coverage_where(filters)
     base = _operation_task_query_base(include_current_run=True, include_run_count=False,
         current_run_fields=tuple(dict.fromkeys((*fields, 'diagnostic_check'))),
-        current_run_include_run_count=bool(filters['run_count']))
-    cur.execute(include_diagnostic_sources(
+        current_run_include_run_count=bool(filters['run_count']), prefer_latest=filters['public_status'])
+    cur.execute(
         "SELECT COALESCE(r.diagnostic_check->>'state','legacy') AS state, COUNT(*) AS n "
-        f"{base} WHERE {' AND '.join(where)} GROUP BY 1", source_sql), params)
+        f"{base} WHERE {' AND '.join(where)} GROUP BY 1", params)
     return _diagnostic_coverage_result(cur.fetchall())
 
 
@@ -498,6 +505,8 @@ def _attach_plan_failure_summaries(items: list[dict], *, conn, run_rows: bool = 
     by_run: dict[int, list[dict]] = {}
     for item in items:
         if item.get("task_type") != "plan_check" or item.get("status") not in {"failed", "partial_success"}:
+            continue
+        if item.get('diagnostic_state') in {'ready', 'stale'}:
             continue
         summary = item.get("result_summary") if isinstance(item.get("result_summary"), dict) else {}
         if isinstance(summary.get("country_failures"), list):
@@ -667,9 +676,10 @@ def list_tasks(
             include_run_count=False,
             current_run_fields=filter_run_fields,
             running_candidates=running_candidates,
+            prefer_latest=public_status,
         )
         # 先确定当前页任务ID，再加载这些任务的Run/次数/结果。原生任务按任务创建时间，
-        # 兼容任务仍按其有效Run来源时间排序，不以last_run_id替代活跃优先选择。
+        # 兼容任务仍按所选 Run 的来源时间排序，选择规则与筛选/分面共用。
         candidate_from = (
             f"FROM {_common._table('operation_tasks')} t "
             if len(where) == 1 else
@@ -683,10 +693,11 @@ def list_tasks(
             legacy_run_join = _operation_task_current_run_join_sql(
                 fields=("task_id", "effective_status", "effective_created_at_sort"),
                 legacy_only=True,
+                prefer_latest=public_status,
             )
             legacy_sort = "r.effective_created_at_sort"
         else:
-            legacy_run_join = _operation_task_indexed_run_join_sql(sort_only=True)
+            legacy_run_join = _operation_task_indexed_run_join_sql(sort_only=True, prefer_latest=public_status)
             legacy_sort = "sort_run.effective_created_at_sort"
         offset = (page - 1) * page_size
         branch_limit = page_size + offset
@@ -704,13 +715,14 @@ def list_tasks(
         page_params = (*params, branch_limit, *params, branch_limit, page_size, offset)
         page_from_sql = (f"FROM page_ids selected JOIN {_common._table('operation_tasks')} t ON t.id=selected.id "
                          f"LEFT JOIN {_common._table('operation_batches')} b ON b.id=t.batch_id "
-                         + _operation_task_indexed_run_join_sql())
+                         + _operation_task_indexed_run_join_sql(prefer_latest=public_status))
     elif unified_filtered_facets:
         # 筛选+分面共用同一份 facet_current_runs 物化投影，避免对 5 万+ Run 做两次全量 DISTINCT ON 归并。
         candidate_fields = tuple(dict.fromkeys((*filter_run_fields, "id", "effective_created_at_sort")))
         shared_from = _operation_task_query_base(
             include_current_run=True, include_run_count=False, facet_cte=True,
             running_candidates=running_candidates,
+            prefer_latest=public_status,
         )
         coverage_where, coverage_params = _diagnostic_coverage_where(filters) if check_diagnostics else ([], [])
         coverage_cte = (
@@ -719,7 +731,7 @@ def list_tasks(
         page_cte_prefix = f"{running_candidates_cte}, " if running_candidates else ""
         combined_sql = (
             f"WITH {page_cte_prefix}facet_current_runs AS MATERIALIZED ("
-            f"{_operation_task_current_run_relation_sql(fields=candidate_fields, running_candidates=running_candidates, include_run_count=True)}), "
+            f"{_operation_task_current_run_relation_sql(fields=candidate_fields, running_candidates=running_candidates, include_run_count=True, prefer_latest=public_status)}), "
             f"matched AS MATERIALIZED ("
             f"SELECT t.id,r.id AS current_run_id,"
             f"COALESCE(r.effective_created_at_sort,t.created_at) AS sort_at,"
@@ -765,6 +777,7 @@ def list_tasks(
             running_candidates=running_candidates,
             current_run_include_run_count=bool(run_count),
             diagnostic_candidates=bool(diagnostic_candidates_cte),
+            prefer_latest=public_status,
         )
         page_cte_prefix = ', '.join(filter(None, (running_candidates_cte, diagnostic_candidates_cte)))
         page_cte_prefix += ', ' if page_cte_prefix else ''
@@ -791,13 +804,12 @@ def list_tasks(
         page_params = (*diagnostic_candidate_params, *params, page_size, (page - 1) * page_size)
     coverage = None
     with _task_read_connection() as conn, conn.cursor() as cur:
-        source_sql = registration_run_source_sql(cur)
         if public_status and _common._SETTLEMENT_CONNECTION.get() is None:
             # 公开列表的兼容 Run 投影和筛选统计会触发秒级 JIT 编译。
             # 只作用于本次独立读取事务，结算事务沿用调用方的设置。
             cur.execute("SET LOCAL jit = off")
         if unified_filtered_facets:
-            cur.execute(include_diagnostic_sources(combined_sql, source_sql), page_params)
+            cur.execute(combined_sql, page_params)
             total = 0
             raw_page_rows = []
             coverage_rows = []
@@ -819,7 +831,7 @@ def list_tasks(
             if check_diagnostics:
                 coverage = _diagnostic_coverage_result(coverage_rows)
         elif combined_filtered_query:
-            cur.execute(include_diagnostic_sources(combined_sql, source_sql), page_params)
+            cur.execute(combined_sql, page_params)
             fetched_rows = cur.fetchall()
             total = int(fetched_rows[0]["__total_count"]) if fetched_rows else 0
             raw_page_rows = []
@@ -832,12 +844,12 @@ def list_tasks(
         else:
             cur.execute(f"{count_cte}SELECT COUNT(*) AS n {count_from_sql}{clause}", params)
             total = int(cur.fetchone()["n"])
-            cur.execute(include_diagnostic_sources(f"""
+            cur.execute(f"""
                 {page_cte}
                 SELECT {page_select_columns}, NULL::bigint AS run_count
                 {page_from_sql}
                 ORDER BY selected.sort_at DESC,t.id DESC
-                """, source_sql),
+                """,
                 page_params,
             )
             raw_page_rows = [dict(raw_row) for raw_row in cur.fetchall()]
@@ -883,12 +895,13 @@ def list_tasks(
         if facet_rows and not unified_filtered_facets:
             candidate_from = _operation_task_query_base(
                 include_current_run=True, include_run_count=False, facet_cte=True,
+                prefer_latest=public_status,
             )
             # 同时计算各分面的命中次数，聚合后展开，避免每个历史任务产生五行；
             # run_count 已在 facet_current_runs 同一趟排序中用窗口函数算出，不再二次扫描 Run 表。
             cur.execute(
                 f"WITH facet_current_runs AS MATERIALIZED ("
-                f"{_operation_task_current_run_relation_sql(fields=filter_run_fields, include_run_count=True)}), "
+                f"{_operation_task_current_run_relation_sql(fields=filter_run_fields, include_run_count=True, prefer_latest=public_status)}), "
                 f"facet_candidates AS MATERIALIZED (SELECT {','.join(facet_columns)} "
                 f"{candidate_from} WHERE {' AND '.join(shared_where)}), "
                 f"facet_groups AS (SELECT {','.join(facet_values)},{','.join(facet_counts)} "
@@ -906,7 +919,7 @@ def list_tasks(
         _common._attach_admission_wait(items, conn=conn)
         bulk_execution.attach_context(conn, items)
         if check_diagnostics and not unified_filtered_facets:
-            coverage = _diagnostic_coverage_cur(cur, filters=filters, source_sql=source_sql, fields=filter_run_fields)
+            coverage = _diagnostic_coverage_cur(cur, filters=filters, fields=filter_run_fields)
     return {"ok": True, "items": items, "total": total, "page": page, "page_size": page_size,
             **({'diagnostic_coverage': coverage} if coverage is not None else {}),
             **({"facets": facets} if include_facets else {})}
@@ -969,7 +982,8 @@ def get_run_task_links(run_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
         return {int(row["run_id"]): dict(row) for row in cur.fetchall()}
 
 
-def get_task(task_id: int, *, include_events: bool = True) -> dict | None:
+def get_task(task_id: int, *, include_events: bool = True, for_display: bool = False) -> dict | None:
+    """读取已保存结果；公开展示选最新 Run，内部动作仍选当前活动 Run。"""
     with _task_read_connection() as conn, conn.cursor() as cur:
         cur.execute(
             f"""
@@ -983,11 +997,10 @@ def get_task(task_id: int, *, include_events: bool = True) -> dict | None:
         task = cur.fetchone()
         if not task or _common._task_is_user_deleted(dict(task)):
             return None
-        source_sql = registration_run_source_sql(cur)
-        cur.execute(include_diagnostic_sources(
-            f"SELECT rr.*, {diagnostic_validity_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
+        cur.execute(
+            f"SELECT rr.*, {stored_diagnostic_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
             f"FROM {_common._table('operation_runs')} rr {_common._compatibility_run_joins_sql()} "
-            f"WHERE rr.task_id=%s ORDER BY rr.run_no, rr.id", source_sql),
+            f"WHERE rr.task_id=%s ORDER BY rr.run_no, rr.id",
             (int(task_id),),
         )
         runs = [apply_read_state(_common._normalize_compatibility_run(_common._row(dict(row)) or {})) for row in cur.fetchall()]
@@ -1032,14 +1045,15 @@ def get_task(task_id: int, *, include_events: bool = True) -> dict | None:
                 run["task_type"] = "plan_check"
             _attach_plan_failure_summaries(runs, conn=conn, run_rows=True)
     result = _common._row(dict(task)) or {}
-    _common._apply_current_run_projection(result, _common._select_current_run(runs))
+    selected_run = _common._select_latest_run(runs) if for_display else _common._select_current_run(runs)
+    _common._apply_current_run_projection(result, selected_run)
     result.update({
         "runs": runs,
         "events": events,
         "resources": resources,
         "attempt": attempt,
         "parent": parent,
-        "flow": flow_for(result.get("task_type"), _common._select_current_run(runs)),
+        "flow": flow_for(result.get("task_type"), selected_run),
     })
     with _common._connect() as conn:
         _common._attach_admission_wait(runs, conn=conn, run_rows=True)
@@ -1096,11 +1110,10 @@ def get_run_progress(task_id: int, run_id: int, *, public_status: bool = False) 
         task = cur.fetchone()
         if not task:
             raise LookupError("任务不存在")
-        source_sql = registration_run_source_sql(cur)
-        cur.execute(include_diagnostic_sources(
-            f"SELECT rr.*, {diagnostic_validity_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
+        cur.execute(
+            f"SELECT rr.*, {stored_diagnostic_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
             f"FROM {_common._table('operation_runs')} rr {_common._compatibility_run_joins_sql()} "
-            f"WHERE rr.id=%s AND rr.task_id=%s", source_sql),
+            f"WHERE rr.id=%s AND rr.task_id=%s",
             (int(run_id), int(task_id)),
         )
         run_row = cur.fetchone()
@@ -1163,7 +1176,7 @@ def _progress_cache_key(run: dict, last_event_id: int) -> tuple:
         str(run.get("progress_stage") or ""),
         str(run.get("completed_at") or ""),
         int(run.get('diagnostic_revision') or 0), run.get('diagnostic_state'),
-        run.get('_diagnostic_cache_basis'), CATALOG_VERSION,
+        CATALOG_VERSION,
     )
 
 
@@ -1177,24 +1190,23 @@ def get_registration_progress(job_ids: Iterable[int]) -> dict[int, dict]:
     """批量读取注册页所需的统一 Run 快照，避免每个卡片分别查询数据库。
 
     注册页每 5 秒轮询一次，而终态 Run 的事件不会继续增长。这里只缓存终态
-    Run：活跃 Run 仍每次重算，终态 Run 以 ``最后事件 id + 状态`` 为版本键。
+    Run：活跃 Run 仍每次重算，终态 Run 以事件版本、执行状态及已保存诊断版本为键。
     这样批次里几百个已完成任务不再被重复解析上万条事件。
     """
     ids = sorted({int(value) for value in job_ids if int(value) > 0})
     if not ids:
         return {}
     with _task_read_connection() as conn, conn.cursor() as cur:
-        source_sql = registration_run_source_sql(cur)
-        cur.execute(include_diagnostic_sources(
-            f"SELECT rr.*, t.task_type, {diagnostic_validity_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
+        cur.execute(
+            f"SELECT rr.*, t.task_type, {stored_diagnostic_sql(run_alias='rr')} AS diagnostic_check, {_common._compatibility_run_projection_sql()} "
             f"FROM {_common._table('operation_runs')} rr JOIN {_common._table('operation_tasks')} t ON t.id=rr.task_id "
             f"{_common._compatibility_run_joins_sql()} "
             "WHERE rr.source_system='registration_jobs' AND rr.source_id=ANY(%s) "
-            "AND COALESCE(t.data->>'deleted_by_user', 'false') <> 'true'", source_sql),
+            "AND COALESCE(t.data->>'deleted_by_user', 'false') <> 'true'",
             ([str(value) for value in ids],),
         )
-        runs = [apply_read_state(_common._normalize_compatibility_run(_common._row(dict(row)) or {}),
-                                 keep_cache_basis=True) for row in cur.fetchall()]
+        runs = [apply_read_state(_common._normalize_compatibility_run(_common._row(dict(row)) or {}))
+                for row in cur.fetchall()]
         if not runs:
             return {}
         run_ids = [int(run["id"]) for run in runs]

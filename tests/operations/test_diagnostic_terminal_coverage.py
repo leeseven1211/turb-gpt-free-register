@@ -81,7 +81,7 @@ class ParentTerminalDiagnosticTests(PostgresTestCase):
             registration_completion.reconcile(cur, parent["run"]["id"])
             self.assertEqual(diagnostic, self.row(cur, parent)["diagnostic"])
 
-    def test_bound_handoff_reason_and_later_source_change_preserve_first_revision(self):
+    def test_bound_handoff_refreshes_saved_reason_when_child_result_changes(self):
         from core.storage.operations.diagnostic_reads import diagnostic_validity_sql, selected_diagnostic_source_cur
 
         job_id = records.insert_row(records.JOBS, {"status": "partial_success"})
@@ -108,10 +108,28 @@ class ParentTerminalDiagnosticTests(PostgresTestCase):
                         (child["run"]["id"],))
             registration_completion.reconcile(cur, parent["run"]["id"])
             row = self.row(cur, parent)
-            self.assertEqual(1, row["diagnostic_revision"])
-            self.assertEqual(first, row["diagnostic"])
+            self.assertEqual(2, row["diagnostic_revision"])
+            cause, = row["diagnostic"]["related_causes"]
+            self.assertEqual("account.deactivated", cause["reason_code"])
             cur.execute(query, (parent["run"]["id"],))
-            self.assertEqual("stale", cur.fetchone()["check"]["state"])
+            self.assertEqual("ready", cur.fetchone()["check"]["state"])
+            cur.execute(f"SELECT before_diagnostic FROM {store._table('operation_diagnostic_revisions')} WHERE run_id=%s",
+                        (parent["run"]["id"],))
+            self.assertEqual(first, cur.fetchone()["before_diagnostic"])
+            registration_completion.reconcile(cur, parent["run"]["id"])
+            self.assertEqual(2, self.row(cur, parent)["diagnostic_revision"])
+            from core.storage.operations.diagnostic_revisions import prepare_diagnostic_proposal_cur, apply_diagnostic_correction_cur
+            proposal = prepare_diagnostic_proposal_cur(
+                cur, run_id=parent["run"]["id"], observation={"primary": {"reason_code": "internal.storage"}},
+                rule_id="verified_manual", reason="已核验人工更正",
+            )
+            self.assertEqual("applied", apply_diagnostic_correction_cur(
+                cur, proposal=proposal, change_key="manual-completion-proof",
+            )["status"])
+            corrected = self.row(cur, parent)
+            registration_completion.reconcile(cur, parent["run"]["id"])
+            self.assertEqual(corrected["diagnostic"], self.row(cur, parent)["diagnostic"])
+            self.assertEqual(corrected["diagnostic_revision"], self.row(cur, parent)["diagnostic_revision"])
 
     def test_confirmed_followup_first_write_keeps_original_job_and_bound_run(self):
         account = records.insert_row(records.ACCOUNTS, {"email": "fixture@example.test", "access_token": "fixture"})
@@ -124,12 +142,22 @@ class ParentTerminalDiagnosticTests(PostgresTestCase):
             cur.execute(f"UPDATE {store._table('operation_runs')} SET source_id=%s WHERE id=%s",
                         (str(job_id), parent["run"]["id"]))
             self.set_status(cur, parent, "partial_success")
+            from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
+            before = write_terminal_diagnostic_cur(
+                cur, run=self.row(cur, parent), observation={"primary": {"reason_code": "internal.storage"}},
+                legacy={}, include_legacy=False,
+            )
             self.set_status(cur, child, "success")
             self.assertTrue(registration_completion.reconcile_parent_registration_job_for_child(
                 cur, child["id"], child_run_id=child["run"]["id"]))
             row = self.row(cur, parent)
             self.assertEqual(child["run"]["id"], row["result_summary"]["registration_followup_completed"]["child_run_id"])
-            self.assertIsNone(self.assert_first_diagnostic(row, parent, "success")["primary"])
+            self.assertEqual("success", row["diagnostic"]["basis"]["terminal_status"])
+            self.assertIsNone(row["diagnostic"]["primary"])
+            self.assertEqual(2, row["diagnostic_revision"])
+            cur.execute(f"SELECT before_diagnostic FROM {store._table('operation_diagnostic_revisions')} WHERE run_id=%s",
+                        (parent["run"]["id"],))
+            self.assertEqual(before["diagnostic"], cur.fetchone()["before_diagnostic"])
             conn.rollback()
         self.assertEqual("partial_success", records.get_row(records.JOBS, job_id)["status"])
         self.assertEqual(0, store.get_run(parent["run"]["id"])["diagnostic_revision"])

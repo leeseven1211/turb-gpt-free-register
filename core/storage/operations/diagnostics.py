@@ -338,9 +338,9 @@ def prepare_diagnostic_cur(cur, *, run: Mapping, observation: Mapping | None, le
     """使用调用方的事务和实际 Run，准备可原子写入的规范诊断。"""
     if include_legacy:
         native = run["source_system"] not in {"registration_jobs", "account_action_tasks"}
-        registration_source = registration_run_source_sql(cur) if run["source_system"] == "registration_jobs" else None
-        join = "" if native else diagnostic_source_join_sql(run_alias="r", source_alias="s", registration_source=registration_source)
-        basis = diagnostic_basis_sql(run_alias="r", source_alias=None if native else "s")
+        from core.storage.operations.diagnostic_reads import selected_diagnostic_source_cur
+
+        join, basis = selected_diagnostic_source_cur(cur, run_alias="r", source_systems=(run["source_system"],))
         summary = "r.result_summary" if native else "COALESCE(s.source_summary, r.result_summary)"
         error = "r.error_message" if native else "s.effective_error_message"
         source_fields = f", {error} AS error_message, {_input_projection_sql(summary, _SUMMARY_FIELDS, summary=True)} AS summary"
@@ -395,3 +395,48 @@ def write_terminal_diagnostic_cur(cur, *, run: Mapping, observation: Mapping | N
     if saved is None:
         raise RuntimeError("已锁定的任务终态 Run 诊断版本与预期不符")
     return dict(saved)
+
+
+def maintain_terminal_diagnostic_cur(
+    cur, *, run: Mapping, observation: Mapping | None, legacy: Mapping,
+    rule_id: str, reason: str, include_legacy: bool = True,
+    only_if_source_changed: bool = False,
+) -> dict:
+    """正式结果写入时维护快照；有效投影重放保留原诊断和人工修订。"""
+    from core.storage.operations import diagnostic_revisions as revisions
+
+    if not revisions.terminal_run(run):
+        return dict(run)
+    if only_if_source_changed:
+        if run.get("diagnostic") is None:
+            return dict(run)
+        from core.storage.operations.diagnostic_reads import diagnostic_validity_sql, selected_diagnostic_source_cur
+
+        sources = selected_diagnostic_source_cur(cur, run_alias="r", source_systems=(run["source_system"],))
+        cur.execute(f"SELECT {diagnostic_validity_sql(run_alias='r', sources=sources)} AS checked "
+                    f"FROM {common._table('operation_runs')} r WHERE r.id=%s", (run["id"],))
+        if cur.fetchone()["checked"]["state"] == "ready":
+            return dict(run)
+    if observation is None and include_legacy:
+        from core.operations.diagnostics.adapters.registry import adapt_historical_diagnostic
+        from core.storage.operations.diagnostic_history_sources import attach_registration_source_cur
+
+        current = revisions._run(cur, run["id"])
+        observation = adapt_historical_diagnostic(attach_registration_source_cur(cur, current))
+    if not run.get("diagnostic_revision") and run.get("diagnostic") is None:
+        return write_terminal_diagnostic_cur(
+            cur, run=run, observation=observation or {}, legacy=legacy, include_legacy=include_legacy,
+        )
+    proposal = revisions.prepare_diagnostic_proposal_cur(
+        cur, run_id=run["id"], observation=observation or {"primary": None},
+        rule_id=rule_id, reason=reason, include_legacy=include_legacy,
+    )
+    if proposal["after_diagnostic"] == proposal["before_diagnostic"]:
+        return dict(run)
+    receipt = revisions.apply_diagnostic_correction_cur(
+        cur, proposal=proposal, include_legacy=include_legacy,
+        change_key=f"{rule_id}:{run['id']}:{proposal['expected_revision']}:{revisions.proposal_digest(proposal)}",
+    )
+    if receipt["status"] not in {"applied", "replayed"}:
+        raise RuntimeError("正式结果诊断维护发生来源冲突")
+    return revisions._run(cur, run["id"])

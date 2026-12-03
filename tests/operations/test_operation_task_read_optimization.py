@@ -122,13 +122,13 @@ class OperationTaskReadOptimizationTests(PostgresTestCase):
 
         # The full query also normalizes the filter. Compare every display field as well as
         # checking a hand-derived page order, including equal sort times and the empty page.
-        expected_pages = [[(2, 21), (7, 71)], [(3, None), (1, 11)], [(8, 81)], []]
+        expected_pages = [[(2, 21), (7, 71)], [(3, None), (8, 81)], [], []]
         for page, expected in enumerate(expected_pages, 1):
             with self.subTest(page=page):
                 options = dict(page=page, page_size=2, include_facets=False, public_status=True)
                 full = operation_task_store.list_tasks(status=" RUNNING ", **options)
                 actual = operation_task_store.list_tasks(status="running", **options)
-                self.assertEqual(5, actual["total"])
+                self.assertEqual(4, actual["total"])
                 self.assertEqual(expected, [(i["id"], i["last_run_id"]) for i in actual["items"]])
                 self.assertEqual(full, actual)
 
@@ -202,7 +202,7 @@ class OperationTaskReadOptimizationTests(PostgresTestCase):
                     set(listed["facets"]),
                 )
 
-    def test_current_page_still_prefers_older_active_run_over_newer_terminal(self):
+    def test_public_page_prefers_latest_run_while_internal_detail_keeps_active(self):
         task = operation_task_store.create_runtime_task(
             task_type="read-active-priority", account_id=None, email="active-priority@example.test")
         active_id = task["run"]["id"]
@@ -212,11 +212,14 @@ class OperationTaskReadOptimizationTests(PostgresTestCase):
                 VALUES ('read-newer-terminal',%s,2,'native_operations','read-newer-terminal','failed') RETURNING id""", (task["id"],))
             newer_id = cur.fetchone()["id"]
             cur.execute(f"UPDATE {operation_task_store._table('operation_tasks')} SET last_run_id=%s WHERE id=%s", (newer_id,task["id"]))
-        listed = operation_task_store.list_tasks(page_size=10, include_facets=False)
+        listed = operation_task_store.list_tasks(page_size=10, include_facets=False, public_status=True)
         item = next(value for value in listed["items"] if value["id"] == task["id"])
-        self.assertEqual(active_id, item["last_run_id"])
-        self.assertEqual("queued", item["status"])
+        self.assertEqual(newer_id, item["last_run_id"])
+        self.assertEqual("failed", item["status"])
         self.assertEqual(2, item["run_count"])
+        internal = operation_task_store.get_task(task["id"], include_events=False)
+        self.assertEqual(active_id, internal["last_run_id"])
+        self.assertEqual("queued", internal["status"])
 
     def test_source_identity_gate_preserves_collisions_missing_rows_and_nulls(self):
         # Both legacy sources may have the same numeric ID. A missing row in
@@ -383,7 +386,7 @@ class OperationTaskReadOptimizationTests(PostgresTestCase):
             expected_groups = (("task_type", ["type-a", "type-b"]), ("status", "failed"),
                                ("target_status", "ready"), ("run_count", 4), ("stage", "stage"))
             shared_params = [
-                "native_operations", 17, *["%search%"] * 10, "%23%", *["%target%"] * 4,
+                "native_operations", 17, 17, *["%search%"] * 10, "%23%", *["%target%"] * 4,
                 *["%batch%"] * 3, "2026-09-01", "2026-10-01", *["%result%"] * 3,
             ]
             expected_facet_params = [
@@ -396,7 +399,7 @@ class OperationTaskReadOptimizationTests(PostgresTestCase):
             operation_task_store.list_tasks(include_facets=False, **filters)
             self.assertEqual([], queries)
 
-    def test_public_facets_follow_the_winning_historical_run(self):
+    def test_public_facets_follow_latest_run_instead_of_older_active_source(self):
         table = operation_task_store._table
         with operation_task_store._connect() as conn, conn.cursor() as cur:
             # The two independent historical sources deliberately share ID 77.
@@ -422,17 +425,17 @@ class OperationTaskReadOptimizationTests(PostgresTestCase):
                  '{{"completion_handoff":true}}','{{"completion_handoff":true,"requested_status":"partial_success"}}')""")
             cur.execute(f"UPDATE {table('operation_tasks')} SET last_run_id=12 WHERE id=1")
 
-        response = operation_task_store.list_tasks(public_status=True, task_type="imported", status="queued")
+        response = operation_task_store.list_tasks(public_status=True, task_type="imported", status="failed")
         self.assertEqual(1, response["total"])
-        self.assertEqual([(1, 11)], [(row["id"], row["last_run_id"]) for row in response["items"]])
-        self.assertEqual([{"value": "partial_success", "count": 1}, {"value": "queued", "count": 1}],
+        self.assertEqual([(1, 12)], [(row["id"], row["last_run_id"]) for row in response["items"]])
+        self.assertEqual([{"value": "failed", "count": 1}, {"value": "partial_success", "count": 1}],
                          response["facets"]["status"])
         self.assertEqual([{"value": "2", "count": 1}], response["facets"]["run_count"])
         self.assertEqual([{"value": "ready", "count": 1}], response["facets"]["target_status"])
 
         all_rows = operation_task_store.list_tasks(public_status=True, page_size=1, page=2)
         self.assertEqual(3, all_rows["total"])
-        self.assertEqual([1], [row["id"] for row in all_rows["items"]])
+        self.assertEqual([2], [row["id"] for row in all_rows["items"]])
         self.assertEqual([{"value": value, "count": 1} for value in ("0", "1", "2")],
                          all_rows["facets"]["run_count"])
         self.assertEqual([{"value": "partial_success", "count": 1}, {"value": "ready", "count": 1}],

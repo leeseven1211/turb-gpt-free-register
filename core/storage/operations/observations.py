@@ -35,7 +35,7 @@ def _insert_observation(
             f"""
             WITH target AS (
                 SELECT r.id AS run_id, r.task_id, r.run_uuid, r.execution_id, r.source_system, r.log_file
-                FROM {common._table('operation_runs')} r WHERE {scope_sql}
+                FROM {common._table('operation_runs')} r WHERE {scope_sql} FOR UPDATE
             ), inserted AS (
                 INSERT INTO {common._table('operation_events')} (
                     event_uuid, task_id, run_id, source_system, source_id, level, stage, event_type, message, detail
@@ -53,6 +53,36 @@ def _insert_observation(
         if event is None:
             raise LookupError("没有对应的任务诊断观察执行记录")
         log_file = event.pop("log_file")
+        cur.execute(f"SELECT r.*,t.task_type,t.attempt_id FROM {common._table('operation_runs')} r "
+                    f"JOIN {common._table('operation_tasks')} t ON t.id=r.task_id WHERE r.id=%s", (event["run_id"],))
+        run = dict(cur.fetchone())
+        context = {**run, "run_id": run["id"]}
+        declared_scope = observation.get("scope") or {}
+        if (run["status"] in common._TERMINAL_STATUSES
+                and all(value is None or str(value) == str(context.get(key)) for key, value in declared_scope.items())):
+            from core.storage.operations.diagnostics import maintain_terminal_diagnostic_cur
+
+            # 相同正式观察重放只保留新事件，不撤销随后已核验的人工诊断。
+            identity = {key: None if context.get(key) is None else str(context[key]) for key in (
+                "task_type", "task_id", "run_id", "run_uuid", "execution_id", "attempt_id",
+            )}
+            cur.execute(f"""SELECT e.detail->'diagnostic' AS diagnostic
+                FROM {common._table('operation_events')} e
+                WHERE e.task_id=%s AND e.run_id=%s AND e.id<%s AND e.event_type='diagnostic.observation'
+                    AND NOT EXISTS (
+                        SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(e.detail->'diagnostic'->'scope')='object'
+                            THEN e.detail->'diagnostic'->'scope' ELSE '{{}}'::jsonb END) declared(key,value)
+                        WHERE declared.value<>'null'::jsonb
+                            AND declared.value #>> '{{}}' IS DISTINCT FROM (%s::jsonb)->>declared.key)
+                ORDER BY e.id DESC LIMIT 1""",
+                (event["task_id"], event["run_id"], event["id"], json.dumps(identity)))
+            previous = cur.fetchone()
+            if ((run.get("diagnostic") is None and not run.get("diagnostic_revision"))
+                    or previous is None or previous["diagnostic"] != observation):
+                maintain_terminal_diagnostic_cur(
+                    cur, run=run, observation=observation, legacy=run,
+                    rule_id="terminal_observation", reason="正式终态观察补证后维护已保存诊断",
+                )
     if log_file and not run_log.append(
         log_file, level="INFO", message=text,
         task_id=event["task_id"], run_id=event["run_id"], stage=stage,

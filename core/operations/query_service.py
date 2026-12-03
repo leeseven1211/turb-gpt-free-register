@@ -152,7 +152,7 @@ def find_account_request_receipts(request_key: str) -> list[dict[str, str]]:
 @task_query()
 def get_operation(task_id: int, *, include_events: bool = True) -> dict | None:
     """读取详情，公开每次运行的结果且保留完整历史和恢复能力。"""
-    source = operation_task_store.get_task(task_id, include_events=include_events)
+    source = operation_task_store.get_task(task_id, include_events=include_events, for_display=True)
     if not source:
         return None
     task = deepcopy(source)

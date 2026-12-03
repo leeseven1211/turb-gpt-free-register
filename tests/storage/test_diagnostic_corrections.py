@@ -62,7 +62,7 @@ class DiagnosticCorrectionStoreTests(PostgresTestCase):
         with common._connect() as conn, conn.cursor() as cur:
             return diagnostic_revisions.apply_diagnostic_correction_cur(cur, proposal=proposal, change_key=key)
 
-    def test_rule_input_change_conflicts_and_marks_applied_diagnostic_stale(self):
+    def test_rule_input_change_conflicts_without_changing_applied_snapshot_on_read(self):
         for field, value in (("mutation_submitted", True), ("message", "本次提交结果未确认"),
                              ("remote_receipt_state", "confirmed")):
             with self.subTest(field=field):
@@ -78,7 +78,13 @@ class DiagnosticCorrectionStoreTests(PostgresTestCase):
         self.assertEqual(store.get_task(run["task_id"])["diagnostic_state"], "ready")
         with common._connect() as conn, conn.cursor() as cur:
             cur.execute(f"UPDATE {common._table('operation_runs')} SET result_summary=jsonb_set(result_summary,'{{mutation_submitted}}','true') WHERE id=%s", (run_id,))
-        self.assertEqual(store.get_task(run["task_id"])["diagnostic_state"], "stale")
+        current = store.get_task(run["task_id"])
+        self.assertEqual(current["diagnostic_state"], "ready")
+        for field in ("diagnostic", "diagnostic_revision"):
+            self.assertEqual(current[field], run[field], field)
+        persisted = store.get_run(run_id)
+        for field in ("diagnostic", "diagnostic_revision", "diagnostic_updated_at"):
+            self.assertEqual(persisted[field], run[field], field)
 
     def test_undo_adds_revision_and_preserves_every_original_business_field(self):
         from core.storage.operations.diagnostic_undo import undo_diagnostic_correction_cur
@@ -119,6 +125,74 @@ class DiagnosticCorrectionStoreTests(PostgresTestCase):
             self.assertEqual(events, cur.fetchall())
         self.assertEqual(result["status"], "skipped_conflict")
         self.assertEqual(before, store.get_run(run_id))
+
+    def test_undo_skips_original_snapshot_after_source_or_scope_changes(self):
+        from core.storage.operations.diagnostic_undo import undo_diagnostic_correction_cur
+
+        for changed in ("source", "scope"):
+            with self.subTest(changed=changed):
+                run_id = self.seed(diagnostic={"primary": {"reason_code": "task_failure_diagnostics_missing"}})
+                applied = self.apply(self.proposal(run_id), f"correct-before-{changed}")
+                with common._connect() as conn, conn.cursor() as cur:
+                    if changed == "source":
+                        cur.execute(f"UPDATE {common._table('operation_runs')} SET error_message='结果已经更正' WHERE id=%s", (run_id,))
+                    else:
+                        cur.execute(f"UPDATE {common._table('operation_tasks')} SET task_type='password_setup' "
+                            f"WHERE id=(SELECT task_id FROM {common._table('operation_runs')} WHERE id=%s)", (run_id,))
+                    cur.execute(f"SELECT diagnostic,diagnostic_revision,diagnostic_updated_at "
+                        f"FROM {common._table('operation_runs')} WHERE id=%s", (run_id,))
+                    before = dict(cur.fetchone())
+                    undone = undo_diagnostic_correction_cur(cur, run_id=run_id,
+                        target_audit_id=applied["audit_id"], change_key=f"undo-after-{changed}")
+                    self.assertEqual(undone["status"], "skipped_conflict")
+                    cur.execute(f"SELECT diagnostic,diagnostic_revision,diagnostic_updated_at "
+                        f"FROM {common._table('operation_runs')} WHERE id=%s", (run_id,))
+                    self.assertEqual(dict(cur.fetchone()), before)
+                    cur.execute(f"SELECT count(*) AS n FROM {common._table('operation_diagnostic_revisions')} WHERE run_id=%s", (run_id,))
+                    self.assertEqual(cur.fetchone()["n"], 1)
+
+    def test_undo_skips_original_snapshot_when_its_evidence_changes(self):
+        from core.storage.operations import diagnostic_revisions as revisions
+        from core.storage.operations.diagnostic_undo import undo_diagnostic_correction_cur
+
+        for timing in ("before_preview", "after_preview"):
+            with self.subTest(timing=timing):
+                run_id = self.seed()
+                with common._connect() as conn, conn.cursor() as cur:
+                    cur.execute(f"""INSERT INTO {common._table('operation_events')}
+                        (event_uuid,task_id,run_id,source_system,source_id,event_type,stage,message,error_code)
+                        SELECT %s,task_id,id,'test',%s,'stage.failed','twofa','已采用的失败证据','internal.storage'
+                        FROM {common._table('operation_runs')} WHERE id=%s RETURNING id""",
+                        (f"original-evidence-{run_id}", f"original-evidence-{run_id}", run_id))
+                    event_id = str(cur.fetchone()["id"])
+                    original = revisions.prepare_diagnostic_proposal_cur(cur, run_id=run_id,
+                        observation={"primary": {"reason_code": "internal.storage", "evidence": {
+                            "source": "failure_event", "refs": [{"kind": "event", "event_id": event_id}]}}},
+                        rule_id="original_event", reason="保存带事件依据的原始诊断")
+                    self.assertEqual(len(original["after_diagnostic"]["basis"]["evidence_tokens"]), 1)
+                    revisions.apply_diagnostic_correction_cur(cur, proposal=original, change_key=f"original-{run_id}")
+                    replacement = revisions.prepare_diagnostic_proposal_cur(cur, run_id=run_id,
+                        observation={"primary": {"reason_code": "external.network"}},
+                        rule_id="replace_event", reason="显式更正诊断")
+                    applied = revisions.apply_diagnostic_correction_cur(cur, proposal=replacement,
+                        change_key=f"replacement-{run_id}")
+                    if timing == "after_preview":
+                        restore = revisions.prepare_diagnostic_restore_cur(cur, run_id=run_id,
+                            target_audit_id=applied["audit_id"])
+                    cur.execute(f"UPDATE {common._table('operation_events')} SET message='原证据已更正' WHERE id=%s", (int(event_id),))
+                    if timing == "before_preview":
+                        undone = undo_diagnostic_correction_cur(cur, run_id=run_id,
+                            target_audit_id=applied["audit_id"], change_key=f"undo-{run_id}")
+                    else:
+                        undone = revisions.apply_diagnostic_correction_cur(cur, proposal=restore,
+                            change_key=f"undo-{run_id}")
+                    self.assertEqual(undone["status"], "skipped_conflict")
+                    cur.execute(f"SELECT diagnostic,diagnostic_revision FROM {common._table('operation_runs')} WHERE id=%s", (run_id,))
+                    saved = cur.fetchone()
+                    self.assertEqual(saved["diagnostic"], replacement["after_diagnostic"])
+                    self.assertEqual(saved["diagnostic_revision"], 2)
+                    cur.execute(f"SELECT count(*) AS n FROM {common._table('operation_diagnostic_revisions')} WHERE run_id=%s", (run_id,))
+                    self.assertEqual(cur.fetchone()["n"], 2)
 
     def test_preview_preserves_ready_independent_reason_instead_of_pending_correction(self):
         from core.operations import diagnostic_maintenance as maintenance
