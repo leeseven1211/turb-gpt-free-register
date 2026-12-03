@@ -45,13 +45,15 @@
 .ac-toolbar .accounts-command-deck #accountsToolbarV2{
   display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-height:0;padding:0;border:0;background:transparent;
 }
-.ac-toolbar #accountsToolbarV2:not(.has-selection) .list-selection-hint,
-.ac-toolbar #accountsToolbarV2:not(.has-selection) .account-quick-actions{display:none}
 .ac-toolbar #accountsToolbarV2 .list-selection-hint{display:inline-flex;align-items:center;min-width:0;height:26px;padding:0 9px;border-radius:999px;background:var(--ui-color-brand-soft,#eef2ff);color:var(--ui-color-brand,#4f46e5);font-size:12px;font-weight:600;white-space:nowrap}
 .ac-toolbar #accountsToolbarV2 .ac-clear-selection{height:26px;min-height:26px;padding:0 6px;font-size:12px}
 .ac-toolbar .accounts-command-deck #accountsToolbarV2 .account-quick-actions{
   display:flex;flex:0 1 auto;flex-wrap:wrap;gap:6px;padding:0;border:0;background:transparent;
 }
+.ac-toolbar .accounts-command-deck #accountsToolbarV2:not(.has-selection) .list-selection-hint,
+.ac-toolbar .accounts-command-deck #accountsToolbarV2:not(.has-selection) .account-quick-actions,
+.ac-toolbar #accountsToolbarV2:not(.has-selection) .list-selection-hint,
+.ac-toolbar #accountsToolbarV2:not(.has-selection) .account-quick-actions{display:none}
 .ac-toolbar #accountsToolbarV2.has-selection .account-quick-actions{gap:6px}
 .ac-toolbar #accountsToolbarV2 :is(.account-quick-actions .jobs-tb-btn,.toolbar-overflow>summary){
   box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:32px;min-height:32px;padding:0 10px;
