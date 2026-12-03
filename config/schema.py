@@ -184,6 +184,7 @@ CONCURRENCY_WORKER_DEFAULTS = {
 _DEFAULTS: dict[str, Any] = {
     **CONCURRENCY_WORKER_DEFAULTS,
     "SALES_EXECUTOR_ID": "local",
+    "SALES_LIANDONG_TOKEN": "",
     "CONCURRENCY_POLICY_REVISION": 1,
     "ACCOUNT_BATCH_WORKERS": 3,
     "EMAIL_BUTLER_RISK_SCAN_ENABLED": True,
@@ -593,6 +594,9 @@ _FIELD_DEFINITIONS = [
     {"key": "SALES_EXECUTOR_ID", "file": "sales.py", "type": "str", "group": "通用配置",
      "label": "销售执行端名称", "help": "店铺绑定的执行端必须与此名称相同；本地默认 local，Oracle 可设 oracle。同一店铺只由一个销售中心执行。",
      "restart": True},
+    {"key": "SALES_LIANDONG_TOKEN", "file": "sales.py", "type": "str", "group": "链动小铺",
+     "label": "商户 Token", "help": "保存在当前部署 .env；保存后新销售操作立即读取，无须重启 worker。店铺的 Token 环境变量名须为 SALES_LIANDONG_TOKEN。",
+     "secret": True},
     # ---- 通用配置 ----
     {
         "key": "ACCOUNT_BATCH_WORKERS", "file": "codex.py", "type": "int", "group": "通用配置",

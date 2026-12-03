@@ -293,7 +293,8 @@ const structuredSummary = computed(() => {
 const showStructuredFull = computed(() => !!structuredHelp.value && fullHelp.value.length <= helpLimit.value);
 const compactHelp = computed(() => structuredHelp.value ? structuredSummary.value : shortHelp.value);
 
-const quotaKeys = [
+const fieldActionKeys = [
+  'SALES_LIANDONG_TOKEN',
   'EXTRACT_LINK_HUANGUANG_CDK',
   'EXTRACT_LINK_HUANGUANG_PAYMENT_CDK',
   'EXTRACT_LINK_HUANGUANG_XXSYUN_API_KEY',
@@ -493,7 +494,7 @@ const quotaKeys = [
       <p v-if="accountCodex" class="hint">注册和账号补全共用同一套 Codex OAuth 执行方式，请到注册主链路修改。</p>
       <p v-if="field.reason" class="hint" role="status">{{ field.reason }}</p>
       <p v-if="error" :id="`${id}-error`" class="config-vue-error" role="alert">{{ error }}</p>
-      <ConfigFieldActions v-if="actions && quotaKeys.includes(field.key)" :actions="actions" :field-key="field.key" />
+      <ConfigFieldActions v-if="actions && fieldActionKeys.includes(field.key)" :actions="actions" :field-key="field.key" />
       <button
         v-if="actions && field.group === '并发控制' && field.key !== 'GLOBAL_TASK_WORKERS'"
         type="button"

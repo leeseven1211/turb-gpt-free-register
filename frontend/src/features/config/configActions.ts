@@ -6,7 +6,7 @@ import type {ConfigDraftOwner, ConfigOption, ConfigSaveOutcome} from './contract
 
 export type ConfigActionName = 'extractTypes' | 'roxy' | 'proxy' | 'butler' | 'huanguangExtraction'
   | 'huanguangPayment' | 'huanguangXxsyun' | 'xxsyunBalance' | 'sentinel' | 'sub2api'
-  | 'c2a' | 'concurrency' | 'concurrencyPreview' | 'sub2apiGroups';
+  | 'c2a' | 'concurrency' | 'concurrencyPreview' | 'sub2apiGroups' | 'liandongBrowserToken';
 export type PollingAction = 'sentinel' | 'concurrency';
 export interface ConfigActionReceipt {accepted: true; task_id: TaskId; run_id?: TaskId | null}
 export interface ConfigActionState {
@@ -37,6 +37,7 @@ export interface ConfigActions {
   queryHuanguangQuota(kind: 'extraction' | 'payment'): Promise<void>;
   queryHuanguangXxsyun(): Promise<void>;
   queryXxsyunBalance(): Promise<void>;
+  getLiandongBrowserToken(): Promise<void>;
   refreshSentinel(options?: {silent?: boolean}): Promise<void>;
   checkSentinel(): Promise<void>;
   refreshSub2Api(): Promise<void>;
@@ -53,7 +54,7 @@ export interface ConfigActions {
   dispose(): void;
 }
 
-const NAMES: ConfigActionName[] = ['extractTypes', 'roxy', 'proxy', 'butler', 'huanguangExtraction', 'huanguangPayment', 'huanguangXxsyun', 'xxsyunBalance', 'sentinel', 'sub2api', 'c2a', 'concurrency', 'concurrencyPreview', 'sub2apiGroups'];
+const NAMES: ConfigActionName[] = ['extractTypes', 'roxy', 'proxy', 'butler', 'huanguangExtraction', 'huanguangPayment', 'huanguangXxsyun', 'xxsyunBalance', 'sentinel', 'sub2api', 'c2a', 'concurrency', 'concurrencyPreview', 'sub2apiGroups', 'liandongBrowserToken'];
 const TRACKED_SUBMISSIONS = new Set<ConfigActionName>(['sentinel', 'sub2api', 'c2a', 'proxy']);
 const CREDENTIAL_KEYS: Partial<Record<ConfigActionName, string[]>> = {
   roxy: ['ROXY_API_BASE', 'ROXY_API_TOKEN'],
@@ -89,6 +90,29 @@ function quotaError(error: unknown, points = false, label = 'CDK'): string {
   };
   return messages[code] || (points ? '查询积分失败，请检查 XXSYUN 配置或稍后重试' : '查询失败，请稍后重试');
 }
+function liandongBrowserError(error: unknown): string {
+  const code = text(record(error).code || record(error).error_code).toLowerCase();
+  const messages: Record<string, string> = {
+    sales_browser_unsupported: '当前部署无法读取本机 Chrome，请手动填写商户 Token。',
+    sales_browser_unavailable: '无法连接 Chrome，请先打开本机 Chrome 并登录链动小铺后重试。',
+    sales_browser_permission_denied: 'Chrome 自动化权限不足，请在 Chrome「开发者」菜单勾选「允许 Apple Events 中的 JavaScript」，并允许系统自动化访问后重试。',
+    sales_browser_timeout: '从 Chrome 获取超时，请检查链动小铺页面后重试。',
+    sales_browser_tab_missing: '未找到链动小铺页面，请在 Chrome 打开并登录后重试。',
+    sales_browser_token_missing: '未找到链动小铺登录凭证，请在 Chrome 重新登录链动小铺后重试。',
+    sales_browser_response_invalid: 'Chrome 返回的凭证或商户信息无效，请刷新链动小铺页面后重试。',
+    sales_browser_multiple_accounts: '关联了多个站点或商户，请检查店铺 Token 环境变量及 Chrome 中的登录页面。',
+    shop_auth_invalid: '链动小铺登录凭证无效或已过期，请在 Chrome 重新登录后重试。',
+    shop_identity_mismatch: '链动小铺商户身份不一致，请检查 Chrome 中登录的商户后重试。',
+    shop_network_error: '链动小铺商户身份校验遇到网络连接异常，请检查网络后重试。',
+    shop_timeout: '链动小铺商户身份校验超时，请稍后重试。',
+    shop_http_error: '链动小铺服务暂时无法完成商户身份校验，请稍后重试。',
+    shop_response_invalid: '链动小铺商户身份响应无效，请稍后重试。',
+    shop_url_invalid: '链动小铺店铺地址无效，请检查店铺地址后重试。',
+    shop_protocol_error: '链动小铺商户身份响应的业务码无法识别，请检查店铺接口后重试。',
+    invalid_response: 'Chrome 返回的凭证或商户信息无效，请刷新链动小铺页面后重试。',
+  };
+  return messages[code] || '从浏览器获取失败，请检查 Chrome 登录状态后重试。';
+}
 
 /** Owns only action results and I/O lifetimes. Editable values belong to ConfigDraftOwner. */
 export function createConfigActions(owner: ConfigDraftOwner, dependencies: ConfigActionDependencies = {}): ConfigActions {
@@ -99,7 +123,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
   const submissions = new Map<ConfigActionName, Promise<void>>();
   const visible = {sentinel: false, concurrency: false};
   const timers = new Map<PollingAction, ReturnType<typeof setTimeout>>();
-  let foreground = true, pageActive = true, disposed = false;
+  let foreground = true, pageActive = true, disposed = false, applyingLiandongToken = false;
   const stops: (() => void)[] = [];
   const value = (key: string, fallback: unknown = '') => owner.readField(key) ?? fallback;
   function secretValue(key: string): string {
@@ -123,6 +147,13 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
   for (const [name, keys] of Object.entries(CREDENTIAL_KEYS) as [ConfigActionName, string[]][]) {
     stops.push(watch(() => keys.map(key => [owner.readField(key), owner.isDirty(key), owner.secretDraft(key)]), () => invalidate(name), {deep: true, flush: 'sync'}));
   }
+  // 同步观察每次草稿变更，编辑后改回原值也不能接受旧请求；自身回填保留成功反馈。
+  stops.push(watch(() => [owner.readField('SALES_LIANDONG_TOKEN'), owner.secretDraft('SALES_LIANDONG_TOKEN')], () => {
+    if (!applyingLiandongToken) invalidate('liandongBrowserToken');
+  }, {deep: true, flush: 'sync'}));
+  stops.push(watch(() => owner.saving.value, saving => {
+    if (saving) invalidate('liandongBrowserToken');
+  }, {flush: 'sync'}));
   stops.push(owner.subscribeSaved(event => {
     for (const [name, keys] of Object.entries(CREDENTIAL_KEYS) as [ConfigActionName, string[]][]) {
       if (keys.some(key => event.keys.includes(key))) invalidate(name);
@@ -130,6 +161,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     if(event.keys.some(key=>['SUB2API_API_BASE','SUB2API_API_KEY','SUB2API_API_TIMEOUT'].includes(key)))invalidate('sub2apiGroups');
     if (event.keys.some(key => key.startsWith('C2A_API_') || key.startsWith('C2A_MONITOR_'))) invalidate('c2a');
     if (event.keys.some(key => owner.field(key)?.group === '并发控制')) invalidate('concurrencyPreview');
+    if (event.keys.includes('SALES_LIANDONG_TOKEN')) invalidate('liandongBrowserToken');
   }));
   function publishReceipt(raw: Record<string, unknown>): ConfigActionReceipt | null {
     if (raw.accepted !== true) return null;
@@ -300,6 +332,18 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       return 'success';
     }, error: error => quotaError(error, true)});
   }
+  function getLiandongBrowserToken() {
+    return run('liandongBrowserToken', '/api/sales/browser-token', post({}), {posting: true, inlineError: true, apply: response => {
+      const token = credential(response.token), merchantId = credential(response.merchant_id);
+      if (response.ok !== true || !token || !merchantId) invalid();
+      applyingLiandongToken = true;
+      try {owner.setSecret('SALES_LIANDONG_TOKEN', {mode: 'set', value: token});}
+      finally {applyingLiandongToken = false;}
+      states.liandongBrowserToken.snapshot = {merchant_id: merchantId, ...(response.shop_name ? {shop_name: text(response.shop_name)} : {})};
+      states.liandongBrowserToken.text = '已从 Chrome 获取并校验，请保存配置后检查连接。';
+      return 'success';
+    }, error: liandongBrowserError});
+  }
   function sentinel(check: boolean, silent = false) {
     if (check && states.sentinel.snapshot?.running) return Promise.resolve();
     return run('sentinel', check ? '/api/maintenance/sentinel/check' : '/api/maintenance/sentinel', check ? post({}) : {method: 'GET'}, {posting: check, label: check ? 'Sentinel 检查' : undefined, silent, apply: (response, receipt) => {
@@ -444,5 +488,5 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     for (const name of NAMES) invalidate(name, true);
   }
   return {states, sub2apiGroups:computed(()=>(states.sub2apiGroups.snapshot?.options||[]) as ConfigOption[]), querySub2ApiGroups, extractTypeOptions: computed(() => (states.extractTypes.snapshot?.options || []) as ConfigOption[]), roxyWorkspaces: computed(() => (states.roxy.snapshot?.items || []) as RoxyWorkspace[]),
-    loadExtractTypes, loadRoxyWorkspaces, saveRoxySelection, testProxy, testButler, queryHuanguangQuota, queryHuanguangXxsyun, queryXxsyunBalance, refreshSentinel, checkSentinel, refreshSub2Api, checkSub2Api, refreshC2a, checkC2a, refreshConcurrency, loadConcurrencyPreview, applyConcurrencyPreview, locateConcurrencyTasks, setVisible, setForeground, setPageActive, dispose};
+    loadExtractTypes, loadRoxyWorkspaces, saveRoxySelection, testProxy, testButler, queryHuanguangQuota, queryHuanguangXxsyun, queryXxsyunBalance, getLiandongBrowserToken, refreshSentinel, checkSentinel, refreshSub2Api, checkSub2Api, refreshC2a, checkC2a, refreshConcurrency, loadConcurrencyPreview, applyConcurrencyPreview, locateConcurrencyTasks, setVisible, setForeground, setPageActive, dispose};
 }

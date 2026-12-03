@@ -39,13 +39,24 @@ def _validate_base_url(value: str, code: str) -> str:
 def _env_value(name: str, code: str) -> str:
     key = str(name or "").strip()
     value = os.environ.get(key, "").strip() if key else ""
-    if not value and key and str(os.environ.get("PYTHON_DOTENV_DISABLED") or "").strip().lower() not in {
+    dotenv_disabled = str(os.environ.get("PYTHON_DOTENV_DISABLED") or "").strip().lower() in {
         "1", "true", "yes", "on", "y",
-    }:
+    }
+    if key and not dotenv_disabled and (key == "SALES_LIANDONG_TOKEN" or not value):
         try:
             from config.env_loader import read_env_file
 
-            value = str(read_env_file().get(key) or "").strip()
+            if key == "SALES_LIANDONG_TOKEN":
+                from config.env_loader import env_file_lock
+
+                # 等保存提交或回滚后再读取；明确清空不能回退到旧进程值。
+                with env_file_lock():
+                    values = read_env_file()
+                    value = str(values.get(key, os.environ.get(key, "")) or "").strip()
+            else:
+                values = read_env_file()
+                if key in values:
+                    value = str(values[key] or "").strip()
         except (ImportError, OSError, ValueError):
             value = ""
     if not value:
@@ -181,13 +192,20 @@ def _invoke_transport(transport: Transport, path: str, body: dict, **kwargs) -> 
 
 
 class LiandongAdapter:
-    def __init__(self, shop: dict, *, transport: Transport | None = None):
+    def __init__(
+        self, shop: dict, *, transport: Transport | None = None, token: str | None = None,
+    ):
         self.shop = dict(shop or {})
         self.base_url = _validate_base_url(
             self.shop.get("base_url") or "https://wzyp.cn",
             "shop_url_invalid",
         )
-        token = _env_value(self.shop.get("token_env"), "shop_auth_missing")
+        if token is None:
+            token = _env_value(self.shop.get("token_env"), "shop_auth_missing")
+        else:
+            token = str(token).strip()
+            if not token:
+                raise SalesError("shop_auth_missing", "鉴权环境变量未配置", 401)
         self.transport = transport or _LiandongTransport(self.base_url, token)
         self._transport_headers = {"Merchant-Token": token}
 

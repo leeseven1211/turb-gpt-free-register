@@ -18,6 +18,51 @@ async function openPicker(trigger:Pick<DOMWrapper<Element>,'trigger'|'attributes
  return new DOMWrapper(document.body).get('.config-vue-picker-menu');
 }
 describe('configuration renderer with one draft owner',()=>{
+ it('在服务集成展示链动 Token 获取按钮，获取期间禁用并将结果留在全表保存草稿', async () => {
+  const {owner, wrapper, request, api} = setup([
+   field('REGISTER_NAME', '注册主链路', '原名称'),
+   field('SALES_LIANDONG_TOKEN', '链动小铺', '', {secret: true, label: '链动小铺 Token'}),
+  ]);
+  await flushPromises();
+  await wrapper.get('[data-key="REGISTER_NAME"]').setValue('新名称');
+  await wrapper.get('[data-config-nav="服务集成"]').trigger('click');
+  await wrapper.get('[data-config-domain-v2="链动小铺"]').trigger('click');
+  const row = wrapper.get('[data-config-setting="SALES_LIANDONG_TOKEN"]');
+  const button = row.get('[data-config-field-action="SALES_LIANDONG_TOKEN"]');
+  expect(button.text()).toBe('从浏览器获取');
+  expect(button.attributes('aria-label')).toBe('从 Chrome 获取链动小铺 Token');
+  let resolve!: (value: unknown) => void;
+  request.mockImplementationOnce(() => new Promise(done => {resolve = done;}) as never);
+  await button.trigger('click');
+  await flushPromises();
+  expect(button.attributes()).toHaveProperty('disabled');
+  expect(button.text()).toBe('获取中…');
+  expect(row.get('.config-field-actions').attributes('aria-busy')).toBe('true');
+  resolve({ok: true, token: '浏览器凭证', merchant_id: '19'});
+  await flushPromises();
+  expect(button.attributes()).not.toHaveProperty('disabled');
+  expect(owner.secretDraft('SALES_LIANDONG_TOKEN')).toEqual({mode: 'set', value: '浏览器凭证'});
+  expect(row.get('[data-key="SALES_LIANDONG_TOKEN"]').element).toHaveProperty('value', '浏览器凭证');
+  expect(api.save).not.toHaveBeenCalled();
+  expect(row.get('[role="status"]').text()).toContain('待保存');
+  expect(wrapper.text()).toContain('已从 Chrome 获取并校验，请保存配置后检查连接。');
+  await wrapper.get('.config-vue-savebar .primary').trigger('click');
+  await flushPromises();
+  expect(api.save).toHaveBeenCalledWith({REGISTER_NAME: '新名称', SALES_LIANDONG_TOKEN: '浏览器凭证'});
+ });
+ it('链动浏览器获取失败时在字段旁展示恢复提示并保留输入', async () => {
+  const {owner, wrapper, request} = setup([field('SALES_LIANDONG_TOKEN', '链动小铺', '', {secret: true})]);
+  await flushPromises();
+  await wrapper.get('[data-key="SALES_LIANDONG_TOKEN"]').setValue('原有草稿');
+  request.mockResolvedValueOnce({ok: false, error_code: 'sales_browser_token_missing', error: '原始异常'} as never);
+  await wrapper.get('[data-config-field-action="SALES_LIANDONG_TOKEN"]').trigger('click');
+  await flushPromises();
+  const row = wrapper.get('[data-config-setting="SALES_LIANDONG_TOKEN"]');
+  expect(row.get('[role="alert"]').text()).toContain('未找到链动小铺登录凭证');
+  expect(row.get('[role="alert"]').text()).toContain('登录');
+  expect(owner.secretDraft('SALES_LIANDONG_TOKEN')).toEqual({mode: 'set', value: '原有草稿'});
+  expect(row.text()).not.toContain('原始异常');
+ });
  it('将国家选项渲染到表单行之外，并在选择后还原焦点', async () => {
   const {owner,wrapper}=setup([
    field('PROXY_POOL_DEFAULT_COUNTRY','代理与网络','JP',{country_codes:['JP','US','DE']}),

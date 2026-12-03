@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 from flask import Blueprint, jsonify, request
 
-from core.sales import jobs, service, store
+from core.sales import browser_auth, jobs, service, store
 from core.sales.adapters import _env_value
 from core.sales.errors import SalesError
 from webui.runtime import WebUIContext
@@ -109,6 +109,15 @@ def create_sales_blueprint(_context: WebUIContext):
     @bp.errorhandler(SalesError)
     def sales_error(error):
         return jsonify({"ok": False, "error_code": error.code, "error": str(error)}), error.status
+
+    @bp.post("/browser-token")
+    def sales_browser_token():
+        if request.args:
+            raise SalesError("sales_invalid_query", "浏览器获取不接受查询参数")
+        _body(set())
+        response = jsonify({"ok": True, **browser_auth.get_browser_token()})
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @bp.route("/sources", methods=["GET", "POST"])
     def sales_sources():

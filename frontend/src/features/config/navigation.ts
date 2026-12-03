@@ -28,7 +28,8 @@ export const menus: Record<string,string[]> = {
     "Codex 授权路由",
     "CPA",
     "Sub2API",
-    "C2A"
+    "C2A",
+    "链动小铺"
   ],
   "提链": [
     "提链"

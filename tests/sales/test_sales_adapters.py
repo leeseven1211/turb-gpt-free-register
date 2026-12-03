@@ -1,5 +1,8 @@
 import io
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import threading
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -106,6 +109,135 @@ class SalesAdaptersTest(unittest.TestCase):
                 LiandongAdapter(self.shop, transport=FixtureTransport([]))
         self.assertEqual("shop_auth_missing", raised.exception.code)
         read_env.assert_not_called()
+
+    def test_default_liandong_token_reads_latest_file_for_new_requests(self):
+        shop = {**self.shop, "token_env": "SALES_LIANDONG_TOKEN"}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / ".env"
+            with patch("config.env_loader._ENV_PATH", path), patch.dict(os.environ, {
+                "SALES_LIANDONG_TOKEN": "stale-process-token",
+                "TURB_BOOTSTRAP_ENV_FILE": "",
+                "PYTHON_DOTENV_DISABLED": "0",
+            }):
+                for token in ("first-file-token", "updated-file-token"):
+                    path.write_text(f"SALES_LIANDONG_TOKEN={token}\n", encoding="utf-8")
+                    transport = FixtureTransport([{"code": 1, "data": {"id": 8}}])
+                    LiandongAdapter(shop, transport=transport).check()
+                    self.assertEqual({"Merchant-Token": token}, transport.calls[0][2]["headers"])
+
+    def test_cleared_default_liandong_token_does_not_reuse_stale_process_value(self):
+        shop = {**self.shop, "token_env": "SALES_LIANDONG_TOKEN"}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / ".env"
+            path.write_text('SALES_LIANDONG_TOKEN=""\n', encoding="utf-8")
+            with patch("config.env_loader._ENV_PATH", path), patch.dict(os.environ, {
+                "SALES_LIANDONG_TOKEN": "stale-process-token",
+                "TURB_BOOTSTRAP_ENV_FILE": "",
+                "PYTHON_DOTENV_DISABLED": "0",
+            }), self.assertRaises(SalesError) as raised:
+                LiandongAdapter(shop, transport=FixtureTransport([]))
+        self.assertEqual("shop_auth_missing", raised.exception.code)
+
+    def test_default_liandong_token_waits_for_save_rollback_before_reading_file(self):
+        from config.env_loader import env_file_lock
+
+        shop = {**self.shop, "token_env": "SALES_LIANDONG_TOKEN"}
+        started = threading.Event()
+        finished = threading.Event()
+        observed = []
+        errors = []
+
+        def read_token():
+            started.set()
+            try:
+                adapter = LiandongAdapter(shop, transport=FixtureTransport([]))
+                observed.append(adapter._transport_headers["Merchant-Token"])
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                finished.set()
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / ".env"
+            saved = "SALES_LIANDONG_TOKEN=saved-file-token\n"
+            path.write_text(saved, encoding="utf-8")
+            with patch("config.env_loader._ENV_PATH", path), patch.dict(os.environ, {
+                "SALES_LIANDONG_TOKEN": "stale-process-token",
+                "TURB_BOOTSTRAP_ENV_FILE": "",
+                "PYTHON_DOTENV_DISABLED": "0",
+            }):
+                with env_file_lock():
+                    path.write_text("SALES_LIANDONG_TOKEN=uncommitted-candidate\n", encoding="utf-8")
+                    reader = threading.Thread(target=read_token, daemon=True)
+                    reader.start()
+                    reader_started = started.wait(2)
+                    read_before_rollback = finished.wait(0.2)
+                    path.write_text(saved, encoding="utf-8")
+                reader.join(2)
+        self.assertTrue(reader_started)
+        self.assertFalse(reader.is_alive())
+        self.assertFalse(read_before_rollback)
+        self.assertEqual([], errors)
+        self.assertEqual(["saved-file-token"], observed)
+
+    def test_default_liandong_token_missing_from_file_falls_back_to_process(self):
+        shop = {**self.shop, "token_env": "SALES_LIANDONG_TOKEN"}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / ".env"
+            path.write_text("OTHER_SETTING=fixture-only\n", encoding="utf-8")
+            with patch("config.env_loader._ENV_PATH", path), patch.dict(os.environ, {
+                "SALES_LIANDONG_TOKEN": "process-token",
+                "TURB_BOOTSTRAP_ENV_FILE": "",
+                "PYTHON_DOTENV_DISABLED": "0",
+            }):
+                adapter = LiandongAdapter(shop, transport=FixtureTransport([]))
+        self.assertEqual({"Merchant-Token": "process-token"}, adapter._transport_headers)
+
+    def test_default_liandong_token_respects_dotenv_disabled(self):
+        shop = {**self.shop, "token_env": "SALES_LIANDONG_TOKEN"}
+        with patch.dict(os.environ, {
+            "SALES_LIANDONG_TOKEN": "isolated-process-token",
+            "PYTHON_DOTENV_DISABLED": "1",
+        }), patch("config.env_loader.read_env_file", side_effect=AssertionError("隔离环境禁止读取 .env")):
+            adapter = LiandongAdapter(shop, transport=FixtureTransport([]))
+        self.assertEqual({"Merchant-Token": "isolated-process-token"}, adapter._transport_headers)
+
+    def test_custom_shop_and_source_keys_keep_process_environment_precedence(self):
+        with patch.dict(os.environ, {
+            "TEST_LIANDONG_TOKEN": "process-shop-token",
+            "TEST_SOURCE_AUTH": "process-source-auth",
+            "PYTHON_DOTENV_DISABLED": "0",
+        }), patch("config.env_loader.read_env_file", return_value={
+            "TEST_LIANDONG_TOKEN": "file-shop-token",
+            "TEST_SOURCE_AUTH": "file-source-auth",
+        }):
+            adapter = LiandongAdapter(self.shop, transport=FixtureTransport([]))
+            source = AccountSource({
+                "id": "oracle",
+                "kind": "remote",
+                "base_url": "https://oracle.example.test",
+                "auth_env": "TEST_SOURCE_AUTH",
+            }, transport=FixtureTransport([]))
+        self.assertEqual({"Merchant-Token": "process-shop-token"}, adapter._transport_headers)
+        self.assertEqual({"X-Auth-Code": "process-source-auth"}, source._transport_headers)
+
+    def test_explicit_candidate_token_is_used_without_changing_process_environment(self):
+        transport = FixtureTransport([{"code": 1, "data": {"id": 8}}])
+        with patch.dict(os.environ, {
+            "TEST_LIANDONG_TOKEN": "saved-process-token",
+            "PYTHON_DOTENV_DISABLED": "1",
+        }):
+            LiandongAdapter(self.shop, token=" candidate-token ", transport=transport).check()
+            self.assertEqual("saved-process-token", os.environ["TEST_LIANDONG_TOKEN"])
+        self.assertEqual({"Merchant-Token": "candidate-token"}, transport.calls[0][2]["headers"])
+
+    def test_explicit_empty_candidate_token_does_not_fall_back_to_saved_token(self):
+        with patch.dict(os.environ, {"TEST_LIANDONG_TOKEN": "saved-process-token"}):
+            for token in ("", "   "):
+                with self.subTest(token=token):
+                    with self.assertRaises(SalesError) as raised:
+                        LiandongAdapter(self.shop, token=token, transport=FixtureTransport([]))
+                    self.assertEqual("shop_auth_missing", raised.exception.code)
 
     def test_remote_default_transport_classifies_failures(self):
         source_config = {

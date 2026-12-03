@@ -1,7 +1,8 @@
 import {computed, reactive, ref} from 'vue';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createConfigActions, type ConfigActionDependencies, type ConfigActions} from './configActions';
-import type {ConfigDraftOwner, ConfigValue, SecretDraft} from './contracts';
+import {createConfigDraft} from './useConfigDraft';
+import type {ConfigApi, ConfigDraftOwner, ConfigField, ConfigSaveResponse, ConfigValue, SecretDraft} from './contracts';
 
 function ownerFixture() {
   const saved = reactive<Record<string, ConfigValue>>({PROXY_POOL_SOURCE: '1024proxy', PROXY_1024_PROTOCOL: 'http', PROXY_1024_SESSION_MINUTES: 30, PROXY_POOL_DEFAULT_COUNTRY: 'JP'});
@@ -10,26 +11,143 @@ function ownerFixture() {
   const listeners = new Set<(event: {keys: string[]}) => void>();
   const saveSubset = vi.fn(async () => ({status: 'saved'}));
   const owner = {
-    fields: ref([]), dirtyKeys: computed(() => Object.keys(dirty)),
+    fields: ref([]), dirtyKeys: computed(() => Object.keys(dirty)), saving: ref(false),
     field: (key: string) => ({key, value: saved[key], secret: key.endsWith('_KEY'), group: ['GLOBAL_TASK_WORKERS', 'ACCOUNT_PLAN_CHECK_WORKERS'].includes(key) ? '并发控制' : '', type: 'int'}),
     readField: (key: string, source = 'effective') => source === 'saved' ? saved[key] : Object.hasOwn(dirty, key) ? dirty[key] : saved[key],
     isDirty: (key: string) => Object.hasOwn(dirty, key) || (secrets[key]?.mode ?? 'retain') !== 'retain',
     secretDraft: (key: string) => secrets[key] || {mode: 'retain'},
-    setField: (key: string, value: ConfigValue) => {dirty[key] = value;}, saveSubset,
+    setField: (key: string, value: ConfigValue) => {dirty[key] = value;},
+    setSecret: (key: string, draft: SecretDraft) => {secrets[key] = draft;}, saveSubset,
     subscribeSaved: (callback: (event: {keys: string[]}) => void) => {listeners.add(callback); return () => listeners.delete(callback);},
   } as unknown as ConfigDraftOwner;
   return {owner, saved, dirty, secrets, saveSubset, savedEvent: (keys: string[]) => listeners.forEach(callback => callback({keys}))};
 }
 function deferred<T>() {let resolve!: (value: T) => void; const promise = new Promise<T>(done => {resolve = done;}); return {promise, resolve};}
 const controllers: ConfigActions[] = [];
+const draftOwners: ConfigDraftOwner[] = [];
 function setup(request: ConfigActionDependencies['request'] = vi.fn<NonNullable<ConfigActionDependencies['request']>>(async () => ({ok: true})), dependencies: ConfigActionDependencies = {}) {
   const fixture = ownerFixture(); const actions = createConfigActions(fixture.owner, {request, ...dependencies}); controllers.push(actions);
   return {...fixture, actions};
 }
 const flush = async () => {for (let i = 0; i < 8; i++) await Promise.resolve();};
-afterEach(() => {controllers.splice(0).forEach(controller => controller.dispose()); vi.useRealTimers();});
+afterEach(() => {controllers.splice(0).forEach(controller => controller.dispose()); draftOwners.splice(0).forEach(owner => owner.dispose()); vi.useRealTimers();});
+
+function liandongDraftFixture(request: NonNullable<ConfigActionDependencies['request']>) {
+  const fields: ConfigField[] = [{key: 'SALES_LIANDONG_TOKEN', group: '链动小铺', label: '商户 Token', type: 'str', value: '', secret: true, configured: true}];
+  const api: ConfigApi = {
+    getSchema: vi.fn(async () => fields),
+    save: vi.fn(async updates => ({ok: true, updated: Object.keys(updates)})),
+    invalidate: vi.fn(),
+  };
+  const owner = createConfigDraft({api, initialFields: fields, notify: vi.fn()});
+  const notify = vi.fn();
+  const actions = createConfigActions(owner, {request, notify});
+  draftOwners.push(owner); controllers.push(actions);
+  return {owner, actions, api, notify};
+}
 
 describe('config action credential and result contracts', () => {
+  it('从浏览器获取完整链动 Token 后只替换对应密钥草稿，并仅展示商户信息', async () => {
+    const token = 'liandong-' + 'x'.repeat(1500);
+    const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>(async () => ({ok: true, token, merchant_id: 'merchant-19', shop_name: '测试店铺'}));
+    const notify = vi.fn();
+    const {actions, owner, dirty, saveSubset} = setup(request, {notify});
+    dirty.OTHER = '保留其他草稿';
+
+    await actions.getLiandongBrowserToken();
+
+    expect(request).toHaveBeenCalledWith('/api/sales/browser-token', expect.objectContaining({method: 'POST', body: '{}'}));
+    expect(owner.secretDraft('SALES_LIANDONG_TOKEN')).toEqual({mode: 'set', value: token});
+    expect(owner.isDirty('SALES_LIANDONG_TOKEN')).toBe(true);
+    expect(saveSubset).not.toHaveBeenCalled();
+    expect(dirty.OTHER).toBe('保留其他草稿');
+    expect(actions.states.liandongBrowserToken.snapshot).toEqual({merchant_id: 'merchant-19', shop_name: '测试店铺'});
+    expect(notify).toHaveBeenLastCalledWith('已从 Chrome 获取并校验，请保存配置后检查连接。', {tone: 'success'});
+    expect(JSON.stringify(actions.states)).not.toContain(token);
+    expect(JSON.stringify(notify.mock.calls)).not.toContain(token);
+  });
+  it('链动浏览器获取进行中复用请求，页面退出后不再写入草稿', async () => {
+    const pending = deferred<unknown>();
+    const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>(() => pending.promise);
+    const {actions, owner} = setup(request);
+    const first = actions.getLiandongBrowserToken();
+    const second = actions.getLiandongBrowserToken();
+    await flush();
+    expect(actions.states.liandongBrowserToken.posting).toBe(true);
+    expect(request).toHaveBeenCalledTimes(1);
+    actions.setPageActive(false);
+    pending.resolve({ok: true, token: '后到凭证', merchant_id: '19'});
+    await Promise.all([first, second]);
+    expect(owner.secretDraft('SALES_LIANDONG_TOKEN')).toEqual({mode: 'retain'});
+  });
+  it.each(['编辑', '清除', '撤销', '改回原草稿', '保存'] as const)('链动请求迟到时不覆盖用户后续%s，且不再发布成功反馈', async change => {
+    const pending = deferred<unknown>();
+    const {owner, actions, notify} = liandongDraftFixture(() => pending.promise);
+    owner.setSecret('SALES_LIANDONG_TOKEN', {mode: 'set', value: '原草稿'});
+    const acquiring = actions.getLiandongBrowserToken();
+    await flush();
+    if (change === '编辑') owner.setSecret('SALES_LIANDONG_TOKEN', {mode: 'set', value: '用户新草稿'});
+    if (change === '清除') owner.clearSecret('SALES_LIANDONG_TOKEN');
+    if (change === '撤销') owner.reset();
+    if (change === '改回原草稿') {
+      owner.setSecret('SALES_LIANDONG_TOKEN', {mode: 'set', value: '中间草稿'});
+      owner.setSecret('SALES_LIANDONG_TOKEN', {mode: 'set', value: '原草稿'});
+    }
+    if (change === '保存') await owner.saveAll();
+    const expected = owner.secretDraft('SALES_LIANDONG_TOKEN');
+    pending.resolve({ok: true, token: '迟到凭证', merchant_id: '19'});
+    await acquiring;
+    expect(owner.secretDraft('SALES_LIANDONG_TOKEN')).toEqual(expected);
+    expect(actions.states.liandongBrowserToken).toMatchObject({posting: false, loading: false, text: '', error: '', snapshot: null});
+    expect(notify).not.toHaveBeenCalled();
+    expect(JSON.stringify(actions.states)).not.toContain('迟到凭证');
+  });
+  it('用户开始保存后立即废弃浏览器结果，即使保存尚未完成', async () => {
+    const pendingBrowser = deferred<unknown>(), pendingSave = deferred<ConfigSaveResponse>();
+    const {owner, actions, api, notify} = liandongDraftFixture(() => pendingBrowser.promise);
+    vi.mocked(api.save).mockReturnValueOnce(pendingSave.promise);
+    owner.setSecret('SALES_LIANDONG_TOKEN', {mode: 'set', value: '待保存凭证'});
+    const acquiring = actions.getLiandongBrowserToken();
+    await flush();
+    const saving = owner.saveAll();
+    pendingBrowser.resolve({ok: true, token: '迟到凭证', merchant_id: '19'});
+    await acquiring;
+    expect(owner.secretDraft('SALES_LIANDONG_TOKEN')).toEqual({mode: 'set', value: '待保存凭证'});
+    expect(notify).not.toHaveBeenCalled();
+    pendingSave.resolve({ok: true, updated: ['SALES_LIANDONG_TOKEN']});
+    await saving;
+    expect(owner.secretDraft('SALES_LIANDONG_TOKEN')).toEqual({mode: 'retain'});
+  });
+  it.each([
+    ['sales_browser_unsupported', '当前部署无法读取本机 Chrome，请手动填写商户 Token。'],
+    ['sales_browser_permission_denied', '允许 Apple Events 中的 JavaScript'],
+    ['sales_browser_multiple_accounts', '关联了多个站点或商户，请检查店铺 Token 环境变量及 Chrome 中的登录页面。'],
+    ['shop_network_error', '网络连接异常'],
+    ['shop_timeout', '商户身份校验超时'],
+    ['shop_http_error', '链动小铺服务暂时无法完成商户身份校验'],
+    ['shop_response_invalid', '链动小铺商户身份响应无效'],
+    ['shop_url_invalid', '链动小铺店铺地址无效'],
+    ['shop_protocol_error', '链动小铺商户身份响应的业务码无法识别'],
+  ])('链动错误 %s 显示对应恢复方式，不误归因于浏览器登录', async (code, message) => {
+    const {actions} = setup(async () => {throw {code, error: '原始异常 token=不展示'};});
+    await actions.getLiandongBrowserToken();
+    expect(actions.states.liandongBrowserToken.error).toContain(message);
+    expect(JSON.stringify(actions.states)).not.toContain('token=不展示');
+  });
+  it.each([
+    [{ok: false, error_code: 'sales_browser_unavailable', error: 'token=不展示'}, '无法连接 Chrome'],
+    [{ok: false, error_code: 'sales_browser_token_missing', error: 'token=不展示'}, '未找到链动小铺登录凭证'],
+    [{ok: true, token: '', merchant_id: '19'}, '返回的凭证或商户信息无效'],
+    [{ok: true, token: '不写入', merchant_id: ''}, '返回的凭证或商户信息无效'],
+  ])('链动获取失败或响应无效时保留密钥草稿并显示中文原因 %j', async (response, message) => {
+    const {actions, secrets} = setup(async () => response);
+    secrets.SALES_LIANDONG_TOKEN = {mode: 'set', value: '原有草稿'};
+    await actions.getLiandongBrowserToken();
+    expect(secrets.SALES_LIANDONG_TOKEN).toEqual({mode: 'set', value: '原有草稿'});
+    expect(actions.states.liandongBrowserToken.error).toContain(message);
+    expect(actions.states.liandongBrowserToken.posting).toBe(false);
+    expect(JSON.stringify(actions.states)).not.toContain('token=不展示');
+  });
   it('Roxy discovery uses saved service and selection saves only two explicit IDs', async () => {
     const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>(async () => ({ok: true, items: [{id: '19', projectId: '23', label: '团队'}]}));
     const {actions, dirty, saveSubset} = setup(request); dirty.OTHER = 'keep';

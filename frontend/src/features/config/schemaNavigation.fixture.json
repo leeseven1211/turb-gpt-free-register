@@ -1,5 +1,20 @@
 [
   {
+    "key": "SALES_LIANDONG_TOKEN",
+    "file": "sales.py",
+    "type": "str",
+    "group": "链动小铺",
+    "label": "商户 Token",
+    "help": "保存在当前部署 .env；保存后新销售操作立即读取，无须重启 worker。店铺的 Token 环境变量名须为 SALES_LIANDONG_TOKEN。",
+    "secret": true,
+    "value": "",
+    "legacyNavigation": {
+      "domain": "链动小铺",
+      "menu": "服务集成",
+      "section": ""
+    }
+  },
+  {
     "key": "GLOBAL_TASK_WORKERS",
     "file": "concurrency.py",
     "type": "int",

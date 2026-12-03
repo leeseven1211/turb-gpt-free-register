@@ -3,13 +3,14 @@
 # 按旧细因的实际含义登记，沿用旧短语和展示编号。
 LEGACY_GROUPS = (
     ("configuration", "identified", """
-        sales_executor_disabled sales_invalid_base_url sales_invalid_env_reference sales_invalid_sync_interval
+        sales_browser_unsupported sales_executor_disabled sales_invalid_base_url sales_invalid_env_reference sales_invalid_sync_interval
         sales_platform_unsupported shop_auth_missing shop_url_invalid source_auth_missing source_kind_invalid
         source_local_identity_invalid source_url_invalid
     """),
     ("authentication", "identified", """
         extract_checkout_token_revoked extract_token_revoked shop_auth_invalid source_auth_invalid
-        shop_executor_mismatch shop_identity_mismatch
+        shop_executor_mismatch shop_identity_mismatch sales_browser_permission_denied
+        sales_browser_token_missing sales_browser_multiple_accounts
     """),
     ("resource", "identified", """
         product_not_found sales_product_not_found sales_product_unavailable sales_shop_not_found
@@ -55,11 +56,12 @@ LEGACY_GROUPS = (
         sales_request_conflict sales_task_action_invalid shop_config_busy shop_configuration_changed
         shop_delete_busy source_archive_unconfirmed source_configuration_changed source_identity_immutable
         source_match_ambiguous source_match_not_found source_match_unavailable extract_order_no_progress
-        extract_order_polling_timeout extract_order_query_failures
+        extract_order_polling_timeout extract_order_query_failures sales_browser_tab_missing
     """),
     ("workflow", "coarse", "source_archive_failed sales_task_retry_failed"),
     ("local_runtime", "identified", """
         listing_decryption_failed listing_encryption_unavailable sales_scheduler_storage_failed sales_task_submission_failed
+        sales_browser_unavailable sales_browser_timeout sales_browser_response_invalid
     """),
 )
 
