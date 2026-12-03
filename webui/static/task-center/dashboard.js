@@ -774,7 +774,7 @@ var k = {
 			closeCustomizer: () => {},
 			resetLayout: () => {}
 		}), (e, n) => (t(), x("div", { class: h(["ov-page", { "is-mounted": P.value }]) }, [
-			p("div", Ee, [n[11] ||= p("div", { class: "ov-section-title" }, [p("h2", null, "服务脉搏"), p("p", null, "邮箱 · 账号 · Codex · 套餐 · 提炼 · 代理 · 任务")], -1), p("div", De, [p("span", Oe, [n[9] ||= p("i", { "aria-hidden": "true" }, null, -1), S(f(Te.value), 1)]), p("button", {
+			p("div", Ee, [p("div", De, [p("span", Oe, [n[9] ||= p("i", { "aria-hidden": "true" }, null, -1), S(f(Te.value), 1)]), p("button", {
 				type: "button",
 				class: "ov-refresh ui-refresh-button",
 				disabled: y(j),
@@ -783,7 +783,7 @@ var k = {
 				viewBox: "0 0 24 24",
 				"aria-hidden": "true"
 			}, [p("path", { d: "M20 11a8 8 0 1 0-2.3 6.7" }), p("path", { d: "M20 4v7h-7" })], -1), S(" " + f(y(j) ? "刷新中" : "刷新"), 1)], 8, ke)])]),
-			y(M) ? (t(), x("div", Ae, [p("div", null, [n[12] ||= p("strong", null, "总览加载失败", -1), p("span", null, f(y(M)), 1)]), p("button", {
+			y(M) ? (t(), x("div", Ae, [p("div", null, [n[11] ||= p("strong", null, "总览加载失败", -1), p("span", null, f(y(M)), 1)]), p("button", {
 				type: "button",
 				onClick: n[1] ||= (e) => y(m).load()
 			}, "重试")])) : s("", !0),
@@ -791,7 +791,7 @@ var k = {
 				key: e.text,
 				class: h(["ov-alert", `is-${e.tone}`])
 			}, [
-				n[13] ||= p("svg", {
+				n[12] ||= p("svg", {
 					viewBox: "0 0 24 24",
 					"aria-hidden": "true"
 				}, [
@@ -805,7 +805,7 @@ var k = {
 					onClick: (t) => Y(e.tab)
 				}, f(e.label), 9, je)
 			], 2))), 128))])) : s("", !0),
-			!y(_) && y(j) ? (t(), x("section", Me, [...n[14] ||= [p("div", { class: "ov-skeleton-pulse" }, null, -1), p("div", { class: "ov-skeleton-grid" }, [
+			!y(_) && y(j) ? (t(), x("section", Me, [...n[13] ||= [p("div", { class: "ov-skeleton-pulse" }, null, -1), p("div", { class: "ov-skeleton-grid" }, [
 				p("i"),
 				p("i"),
 				p("i"),
@@ -817,46 +817,46 @@ var k = {
 				class: h(["ov-pulse-item", [`is-${e.tone}`, { "is-zero": e.value === "0" }]]),
 				title: `${e.label} · ${e.hint}`,
 				onClick: (t) => Y(e.tab)
-			}, [p("span", Fe, [n[15] ||= p("i", { "aria-hidden": "true" }, null, -1), S(f(e.label), 1)]), p("span", Ie, [p("strong", null, f(e.badge), 1)])], 10, Pe))), 128))])) : s("", !0),
+			}, [p("span", Fe, [n[14] ||= p("i", { "aria-hidden": "true" }, null, -1), S(f(e.label), 1)]), p("span", Ie, [p("strong", null, f(e.badge), 1)])], 10, Pe))), 128))])) : s("", !0),
 			o(X, { state: Ut.value }, null, 8, ["state"]),
 			y(_) ? (t(), x("div", Le, [
 				p("article", Re, [
-					p("header", Q, [n[17] ||= c("<div class=\"ov-card-title\" data-v-0fbfb63f><span class=\"ov-icon\" data-v-0fbfb63f><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-0fbfb63f><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\" data-v-0fbfb63f></rect><path d=\"m3 7 9 6 9-6\" data-v-0fbfb63f></path></svg></span><div data-v-0fbfb63f><h3 data-v-0fbfb63f>邮箱池</h3><p data-v-0fbfb63f>本地库存与来源</p></div></div>", 1), p("button", {
+					p("header", Q, [n[16] ||= c("<div class=\"ov-card-title\" data-v-d6627a67><span class=\"ov-icon\" data-v-d6627a67><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-d6627a67><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\" data-v-d6627a67></rect><path d=\"m3 7 9 6 9-6\" data-v-d6627a67></path></svg></span><div data-v-d6627a67><h3 data-v-d6627a67>邮箱池</h3><p data-v-d6627a67>本地库存与来源</p></div></div>", 1), p("button", {
 						type: "button",
 						class: "ov-link",
 						"data-overview-action": "email",
 						onClick: n[2] ||= (e) => Y("outlook")
-					}, [...n[16] ||= [S("管理", -1), p("svg", {
+					}, [...n[15] ||= [S("管理", -1), p("svg", {
 						viewBox: "0 0 24 24",
 						"aria-hidden": "true"
 					}, [p("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
 					p("div", ze, [
 						p("strong", { class: h({ "is-danger": le.value === "warn" }) }, f(oe.value), 3),
-						n[18] ||= p("span", null, "可用", -1),
+						n[17] ||= p("span", null, "可用", -1),
 						le.value === "ok" ? s("", !0) : (t(), x("em", {
 							key: 0,
 							class: h(["ov-chip", `is-${le.value}`])
 						}, f(ue.value), 3))
 					]),
 					p("div", $, [
-						p("div", null, [n[19] ||= p("span", null, "邮箱总量", -1), p("strong", null, f(F(B.value)), 1)]),
-						p("div", null, [n[20] ||= p("span", null, "已使用", -1), p("strong", null, f(F(se.value)), 1)]),
-						p("div", null, [n[21] ||= p("span", null, "停用 / 失败", -1), p("strong", null, f(F(ce.value)), 1)])
+						p("div", null, [n[18] ||= p("span", null, "邮箱总量", -1), p("strong", null, f(F(B.value)), 1)]),
+						p("div", null, [n[19] ||= p("span", null, "已使用", -1), p("strong", null, f(F(se.value)), 1)]),
+						p("div", null, [n[20] ||= p("span", null, "停用 / 失败", -1), p("strong", null, f(F(ce.value)), 1)])
 					]),
 					re.value.length ? (t(), x("ul", Be, [(t(!0), x(l, null, i(re.value, (e) => (t(), x("li", { key: e.source }, [p("div", Ve, [p("span", null, f(e.label), 1), p("small", null, f(I(e.available) === 0 ? "已用尽" : `可用 ${F(e.available)}`) + " / " + f(F(e.total)), 1)]), p("div", { class: h(["ov-bar", { "is-spent": I(e.available) === 0 && I(e.total) > 0 }]) }, [p("i", { style: u({ width: L(e.available, e.total) + "%" }) }, null, 4)], 2)]))), 128))])) : (t(), x("p", He, "还没有可统计的邮箱库存。")),
 					ie.value ? (t(), x("p", Ue, "另有 " + f(ie.value) + " 个来源暂无库存 · 仅统计本地库存", 1)) : (t(), x("p", We, "仅统计本地库存，用完后需手动导入"))
 				]),
 				p("article", Ge, [
-					p("header", Ke, [n[23] ||= c("<div class=\"ov-card-title\" data-v-0fbfb63f><span class=\"ov-icon\" data-v-0fbfb63f><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-0fbfb63f><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\" data-v-0fbfb63f></path><circle cx=\"9\" cy=\"7\" r=\"4\" data-v-0fbfb63f></circle><path d=\"M22 21v-2a4 4 0 0 0-3-3.9\" data-v-0fbfb63f></path></svg></span><div data-v-0fbfb63f><h3 data-v-0fbfb63f>账号</h3><p data-v-0fbfb63f>账号资产</p></div></div>", 1), p("button", {
+					p("header", Ke, [n[22] ||= c("<div class=\"ov-card-title\" data-v-d6627a67><span class=\"ov-icon\" data-v-d6627a67><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-d6627a67><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\" data-v-d6627a67></path><circle cx=\"9\" cy=\"7\" r=\"4\" data-v-d6627a67></circle><path d=\"M22 21v-2a4 4 0 0 0-3-3.9\" data-v-d6627a67></path></svg></span><div data-v-d6627a67><h3 data-v-d6627a67>账号</h3><p data-v-d6627a67>账号资产</p></div></div>", 1), p("button", {
 						type: "button",
 						class: "ov-link",
 						"data-overview-action": "accounts",
 						onClick: n[3] ||= (e) => Y("accounts")
-					}, [...n[22] ||= [S("管理", -1), p("svg", {
+					}, [...n[21] ||= [S("管理", -1), p("svg", {
 						viewBox: "0 0 24 24",
 						"aria-hidden": "true"
 					}, [p("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
-					p("div", qe, [p("strong", null, f(F(R.value.active)), 1), n[24] ||= p("span", null, "活跃账号", -1)]),
+					p("div", qe, [p("strong", null, f(F(R.value.active)), 1), n[23] ||= p("span", null, "活跃账号", -1)]),
 					p("div", Je, [p("i", {
 						class: "is-active",
 						style: u({ width: L(R.value.active, R.value.total) + "%" })
@@ -864,115 +864,115 @@ var k = {
 						class: "is-idle",
 						style: u({ width: L(R.value.archived, R.value.total) + "%" })
 					}, null, 4)]),
-					p("div", Ye, [p("span", null, [n[25] ||= p("i", { style: { background: "#5b5ce2" } }, null, -1), S("活跃 " + f(F(R.value.active)), 1)]), p("span", null, [n[26] ||= p("i", { style: { background: "#d7dbe5" } }, null, -1), S("归档 " + f(F(R.value.archived)), 1)])]),
-					p("div", Xe, [p("div", null, [n[27] ||= p("span", null, "账号总数", -1), p("strong", null, f(F(R.value.total)), 1)]), p("div", null, [n[28] ||= p("span", null, "Codex 就绪", -1), p("strong", null, f(F(R.value.codex_ready)), 1)])]),
+					p("div", Ye, [p("span", null, [n[24] ||= p("i", { style: { background: "#5b5ce2" } }, null, -1), S("活跃 " + f(F(R.value.active)), 1)]), p("span", null, [n[25] ||= p("i", { style: { background: "#d7dbe5" } }, null, -1), S("归档 " + f(F(R.value.archived)), 1)])]),
+					p("div", Xe, [p("div", null, [n[26] ||= p("span", null, "账号总数", -1), p("strong", null, f(F(R.value.total)), 1)]), p("div", null, [n[27] ||= p("span", null, "Codex 就绪", -1), p("strong", null, f(F(R.value.codex_ready)), 1)])]),
 					p("div", Ze, [
-						n[29] ||= p("span", null, "Codex 就绪率", -1),
+						n[28] ||= p("span", null, "Codex 就绪率", -1),
 						p("div", Qe, [p("i", { style: u({ width: L(R.value.codex_ready, R.value.active) + "%" }) }, null, 4)]),
 						p("strong", null, f(L(R.value.codex_ready, R.value.active)) + "%", 1)
 					])
 				]),
 				p("article", $e, [
-					p("header", et, [n[31] ||= c("<div class=\"ov-card-title\" data-v-0fbfb63f><span class=\"ov-icon\" data-v-0fbfb63f><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-0fbfb63f><rect x=\"3\" y=\"11\" width=\"18\" height=\"10\" rx=\"2\" data-v-0fbfb63f></rect><path d=\"M7 11V7a5 5 0 0 1 10 0v4\" data-v-0fbfb63f></path></svg></span><div data-v-0fbfb63f><h3 data-v-0fbfb63f>Codex</h3><p data-v-0fbfb63f>授权凭证</p></div></div>", 1), p("button", {
+					p("header", et, [n[30] ||= c("<div class=\"ov-card-title\" data-v-d6627a67><span class=\"ov-icon\" data-v-d6627a67><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-d6627a67><rect x=\"3\" y=\"11\" width=\"18\" height=\"10\" rx=\"2\" data-v-d6627a67></rect><path d=\"M7 11V7a5 5 0 0 1 10 0v4\" data-v-d6627a67></path></svg></span><div data-v-d6627a67><h3 data-v-d6627a67>Codex</h3><p data-v-d6627a67>授权凭证</p></div></div>", 1), p("button", {
 						type: "button",
 						class: "ov-link",
 						"data-overview-action": "codex",
 						onClick: n[4] ||= (e) => Y("codex")
-					}, [...n[30] ||= [S("查看", -1), p("svg", {
+					}, [...n[29] ||= [S("查看", -1), p("svg", {
 						viewBox: "0 0 24 24",
 						"aria-hidden": "true"
 					}, [p("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
 					p("div", tt, [
 						p("strong", null, f(F(V.value.total)), 1),
-						n[32] ||= p("span", null, "已导出凭证", -1),
+						n[31] ||= p("span", null, "已导出凭证", -1),
 						de.value === "warn" ? (t(), x("em", nt, "待导出")) : s("", !0)
 					]),
-					p("div", rt, [n[33] ||= p("span", null, "导出进度", -1), p("small", null, f(F(V.value.exported)) + " / " + f(F(V.value.total)), 1)]),
+					p("div", rt, [n[32] ||= p("span", null, "导出进度", -1), p("small", null, f(F(V.value.exported)) + " / " + f(F(V.value.total)), 1)]),
 					p("div", it, [p("i", { style: u({ width: L(V.value.exported, V.value.total) + "%" }) }, null, 4)]),
 					p("div", at, [
-						p("div", null, [n[34] ||= p("span", null, "已导出", -1), p("strong", null, f(F(V.value.exported)), 1)]),
-						p("div", null, [n[35] ||= p("span", null, "待导出", -1), p("strong", null, f(F(V.value.pending)), 1)]),
-						p("div", null, [n[36] ||= p("span", null, "账号就绪", -1), p("strong", null, f(F(R.value.codex_ready)), 1)])
+						p("div", null, [n[33] ||= p("span", null, "已导出", -1), p("strong", null, f(F(V.value.exported)), 1)]),
+						p("div", null, [n[34] ||= p("span", null, "待导出", -1), p("strong", null, f(F(V.value.pending)), 1)]),
+						p("div", null, [n[35] ||= p("span", null, "账号就绪", -1), p("strong", null, f(F(R.value.codex_ready)), 1)])
 					]),
 					p("p", ot, "账号 Codex 就绪 " + f(F(R.value.codex_ready)) + " · 覆盖 " + f(L(R.value.codex_ready, R.value.active)) + "% 活跃账号", 1)
 				]),
 				p("article", st, [
-					p("header", ct, [n[38] ||= c("<div class=\"ov-card-title\" data-v-0fbfb63f><span class=\"ov-icon\" data-v-0fbfb63f><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-0fbfb63f><path d=\"m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z\" data-v-0fbfb63f></path><path d=\"M19 15.5 20 18l2.5 1-2.5 1L19 22l-1-2-2.5-1 2.5-1 1-2.5Z\" data-v-0fbfb63f></path></svg></span><div data-v-0fbfb63f><h3 data-v-0fbfb63f>提炼</h3><p data-v-0fbfb63f>提链工作台</p></div></div>", 1), p("button", {
+					p("header", ct, [n[37] ||= c("<div class=\"ov-card-title\" data-v-d6627a67><span class=\"ov-icon\" data-v-d6627a67><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-d6627a67><path d=\"m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z\" data-v-d6627a67></path><path d=\"M19 15.5 20 18l2.5 1-2.5 1L19 22l-1-2-2.5-1 2.5-1 1-2.5Z\" data-v-d6627a67></path></svg></span><div data-v-d6627a67><h3 data-v-d6627a67>提炼</h3><p data-v-d6627a67>提链工作台</p></div></div>", 1), p("button", {
 						type: "button",
 						class: "ov-link",
 						"data-overview-action": "extract",
 						onClick: n[5] ||= (e) => Y("extract-workbench")
-					}, [...n[37] ||= [S("工作台", -1), p("svg", {
+					}, [...n[36] ||= [S("工作台", -1), p("svg", {
 						viewBox: "0 0 24 24",
 						"aria-hidden": "true"
 					}, [p("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
 					p("div", lt, [
 						p("strong", null, f(F(J.value.today_extracted)), 1),
-						n[39] ||= p("span", null, "今日已提炼", -1),
+						n[38] ||= p("span", null, "今日已提炼", -1),
 						p("em", { class: h(["ov-chip", `is-${xe.value}`]) }, f(xe.value === "idle" ? "空闲" : "处理中"), 3)
 					]),
 					Se.value ? s("", !0) : (t(), x("div", ut, [
-						p("div", null, [n[40] ||= p("span", null, "Plus 已确认", -1), p("strong", null, f(F(J.value.today_plus_confirmed)), 1)]),
-						p("div", null, [n[41] ||= p("span", null, "处理中", -1), p("strong", null, f(F(J.value.processing)), 1)]),
-						p("div", null, [n[42] ||= p("span", null, "待支付", -1), p("strong", null, f(F(J.value.awaiting_payment)), 1)])
+						p("div", null, [n[39] ||= p("span", null, "Plus 已确认", -1), p("strong", null, f(F(J.value.today_plus_confirmed)), 1)]),
+						p("div", null, [n[40] ||= p("span", null, "处理中", -1), p("strong", null, f(F(J.value.processing)), 1)]),
+						p("div", null, [n[41] ||= p("span", null, "待支付", -1), p("strong", null, f(F(J.value.awaiting_payment)), 1)])
 					])),
 					Se.value ? (t(), x("p", dt, "今日还没有提炼任务，进入工作台即可发起。")) : s("", !0),
 					p("p", ft, f(Se.value ? "提链工作台空闲" : `累计 ${F(J.value.all)} 个提炼任务`), 1)
 				]),
-				p("article", pt, [p("header", mt, [n[44] ||= c("<div class=\"ov-card-title\" data-v-0fbfb63f><span class=\"ov-icon\" data-v-0fbfb63f><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-0fbfb63f><path d=\"M12 2 2 7l10 5 10-5-10-5Z\" data-v-0fbfb63f></path><path d=\"m2 12 10 5 10-5\" data-v-0fbfb63f></path><path d=\"m2 17 10 5 10-5\" data-v-0fbfb63f></path></svg></span><div data-v-0fbfb63f><h3 data-v-0fbfb63f>套餐</h3><p data-v-0fbfb63f>账号套餐分布</p></div></div>", 1), p("button", {
+				p("article", pt, [p("header", mt, [n[43] ||= c("<div class=\"ov-card-title\" data-v-d6627a67><span class=\"ov-icon\" data-v-d6627a67><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-d6627a67><path d=\"M12 2 2 7l10 5 10-5-10-5Z\" data-v-d6627a67></path><path d=\"m2 12 10 5 10-5\" data-v-d6627a67></path><path d=\"m2 17 10 5 10-5\" data-v-d6627a67></path></svg></span><div data-v-d6627a67><h3 data-v-d6627a67>套餐</h3><p data-v-d6627a67>账号套餐分布</p></div></div>", 1), p("button", {
 					type: "button",
 					class: "ov-link",
 					"data-overview-action": "plans",
 					onClick: n[6] ||= (e) => Y("accounts")
-				}, [...n[43] ||= [S("账号", -1), p("svg", {
+				}, [...n[42] ||= [S("账号", -1), p("svg", {
 					viewBox: "0 0 24 24",
 					"aria-hidden": "true"
 				}, [p("path", { d: "m9 6 6 6-6 6" })], -1)]])]), H.value.length ? (t(), x(l, { key: 0 }, [p("div", ht, [p("strong", null, f(F(H.value.length)), 1), p("span", null, "种套餐 · " + f(F(pe.value)) + " 个账号", 1)]), p("ul", gt, [(t(!0), x(l, null, i(H.value, (e) => (t(), x("li", { key: e.key }, [p("div", _t, [p("span", null, f(e.label), 1), p("small", null, f(F(e.count)) + " · " + f(L(e.count, pe.value)) + "%", 1)]), p("div", vt, [p("i", { style: u({ width: Math.max(4, Math.round(e.count / fe.value * 100)) + "%" }) }, null, 4)])]))), 128))])], 64)) : (t(), x("p", yt, "还没有可用的套餐数据。"))]),
 				p("article", bt, [
-					p("header", xt, [n[46] ||= c("<div class=\"ov-card-title\" data-v-0fbfb63f><span class=\"ov-icon\" data-v-0fbfb63f><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-0fbfb63f><circle cx=\"12\" cy=\"12\" r=\"9\" data-v-0fbfb63f></circle><path d=\"M3 12h18\" data-v-0fbfb63f></path><path d=\"M12 3c2.4 2.5 3.7 5.5 3.7 9s-1.3 6.5-3.7 9c-2.4-2.5-3.7-5.5-3.7-9S9.6 5.5 12 3Z\" data-v-0fbfb63f></path></svg></span><div data-v-0fbfb63f><h3 data-v-0fbfb63f>代理</h3><p data-v-0fbfb63f>网络出口</p></div></div>", 1), p("button", {
+					p("header", xt, [n[45] ||= c("<div class=\"ov-card-title\" data-v-d6627a67><span class=\"ov-icon\" data-v-d6627a67><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-d6627a67><circle cx=\"12\" cy=\"12\" r=\"9\" data-v-d6627a67></circle><path d=\"M3 12h18\" data-v-d6627a67></path><path d=\"M12 3c2.4 2.5 3.7 5.5 3.7 9s-1.3 6.5-3.7 9c-2.4-2.5-3.7-5.5-3.7-9S9.6 5.5 12 3Z\" data-v-d6627a67></path></svg></span><div data-v-d6627a67><h3 data-v-d6627a67>代理</h3><p data-v-d6627a67>网络出口</p></div></div>", 1), p("button", {
 						type: "button",
 						class: "ov-link",
 						"data-overview-action": "proxy",
 						onClick: n[7] ||= (e) => Y("proxy-traffic")
-					}, [...n[45] ||= [S("查看", -1), p("svg", {
+					}, [...n[44] ||= [S("查看", -1), p("svg", {
 						viewBox: "0 0 24 24",
 						"aria-hidden": "true"
 					}, [p("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
 					p("div", St, [
 						p("strong", null, f(F(K.value.active_leases)), 1),
-						n[47] ||= p("span", null, "活跃出口", -1),
+						n[46] ||= p("span", null, "活跃出口", -1),
 						p("em", Ct, f(y(D)(K.value.platform)), 1)
 					]),
 					q.value.length ? (t(), x("ul", wt, [(t(!0), x(l, null, i(q.value, (e, r) => (t(), x("li", { key: r }, [
-						n[48] ||= p("i", { "aria-hidden": "true" }, null, -1),
+						n[47] ||= p("i", { "aria-hidden": "true" }, null, -1),
 						p("span", null, f(e.endpoint || e.exit_ip || "活跃出口"), 1),
 						p("small", null, f(e.region || e.provider || ""), 1)
 					]))), 128))])) : (t(), x("p", Tt, f(ye.value ? "注册代理未启用，当前没有活跃租约。" : `当前没有活跃的代理租约，新任务会走 ${y(D)(K.value.platform)}。`), 1)),
 					q.value.length ? (t(), x("p", Et, [S(f(ye.value ? "注册代理未启用，已有租约仍保留" : `代理平台 ${y(D)(K.value.platform)}`), 1), ve.value ? (t(), x(l, { key: 0 }, [S(" · 另有 " + f(ve.value) + " 个活跃出口", 1)], 64)) : s("", !0)])) : s("", !0)
 				]),
 				p("article", Dt, [
-					p("header", Ot, [n[50] ||= c("<div class=\"ov-card-title\" data-v-0fbfb63f><span class=\"ov-icon\" data-v-0fbfb63f><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-0fbfb63f><path d=\"M9 5h11\" data-v-0fbfb63f></path><path d=\"M9 12h11\" data-v-0fbfb63f></path><path d=\"M9 19h11\" data-v-0fbfb63f></path><circle cx=\"4\" cy=\"5\" r=\"1\" data-v-0fbfb63f></circle><circle cx=\"4\" cy=\"12\" r=\"1\" data-v-0fbfb63f></circle><circle cx=\"4\" cy=\"19\" r=\"1\" data-v-0fbfb63f></circle></svg></span><div data-v-0fbfb63f><h3 data-v-0fbfb63f>任务</h3><p data-v-0fbfb63f>注册流水线与队列</p></div></div>", 1), p("button", {
+					p("header", Ot, [n[49] ||= c("<div class=\"ov-card-title\" data-v-d6627a67><span class=\"ov-icon\" data-v-d6627a67><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" data-v-d6627a67><path d=\"M9 5h11\" data-v-d6627a67></path><path d=\"M9 12h11\" data-v-d6627a67></path><path d=\"M9 19h11\" data-v-d6627a67></path><circle cx=\"4\" cy=\"5\" r=\"1\" data-v-d6627a67></circle><circle cx=\"4\" cy=\"12\" r=\"1\" data-v-d6627a67></circle><circle cx=\"4\" cy=\"19\" r=\"1\" data-v-d6627a67></circle></svg></span><div data-v-d6627a67><h3 data-v-d6627a67>任务</h3><p data-v-d6627a67>注册流水线与队列</p></div></div>", 1), p("button", {
 						type: "button",
 						class: "ov-link",
 						"data-overview-action": "jobs",
 						onClick: n[8] ||= (e) => Y("tasks")
-					}, [...n[49] ||= [S("任务中心", -1), p("svg", {
+					}, [...n[48] ||= [S("任务中心", -1), p("svg", {
 						viewBox: "0 0 24 24",
 						"aria-hidden": "true"
 					}, [p("path", { d: "m9 6 6 6-6 6" })], -1)]])]),
 					p("div", kt, [
-						p("section", At, [n[54] ||= p("h4", null, "当前队列", -1), p("div", jt, [
-							p("div", null, [n[51] ||= p("span", null, "运行中", -1), p("strong", null, f(F(W.value.running)), 1)]),
-							p("div", null, [n[52] ||= p("span", null, "待处理", -1), p("strong", null, f(F(W.value.pending)), 1)]),
-							p("div", null, [n[53] ||= p("span", null, "停止中", -1), p("strong", null, f(F(W.value.stopping)), 1)])
+						p("section", At, [n[53] ||= p("h4", null, "当前队列", -1), p("div", jt, [
+							p("div", null, [n[50] ||= p("span", null, "运行中", -1), p("strong", null, f(F(W.value.running)), 1)]),
+							p("div", null, [n[51] ||= p("span", null, "待处理", -1), p("strong", null, f(F(W.value.pending)), 1)]),
+							p("div", null, [n[52] ||= p("span", null, "停止中", -1), p("strong", null, f(F(W.value.stopping)), 1)])
 						])]),
-						p("section", Mt, [p("h4", null, [n[55] ||= S("今日结果 ", -1), p("small", null, f(U.value.today), 1)]), p("div", Nt, [
-							p("div", null, [n[56] ||= p("span", null, "成功", -1), p("strong", Pt, f(F(G.value.success)), 1)]),
-							p("div", null, [n[57] ||= p("span", null, "部分成功", -1), p("strong", Ft, f(F(G.value.partial_success)), 1)]),
-							p("div", null, [n[58] ||= p("span", null, "失败", -1), p("strong", It, f(F(G.value.failed)), 1)])
+						p("section", Mt, [p("h4", null, [n[54] ||= S("今日结果 ", -1), p("small", null, f(U.value.today), 1)]), p("div", Nt, [
+							p("div", null, [n[55] ||= p("span", null, "成功", -1), p("strong", Pt, f(F(G.value.success)), 1)]),
+							p("div", null, [n[56] ||= p("span", null, "部分成功", -1), p("strong", Ft, f(F(G.value.partial_success)), 1)]),
+							p("div", null, [n[57] ||= p("span", null, "失败", -1), p("strong", It, f(F(G.value.failed)), 1)])
 						])]),
 						p("section", Lt, [
-							p("h4", null, [n[59] ||= S("累计结果 ", -1), p("small", null, f(F(U.value.total)) + " 个任务", 1)]),
+							p("h4", null, [n[58] ||= S("累计结果 ", -1), p("small", null, f(F(U.value.total)) + " 个任务", 1)]),
 							ge.value.length ? (t(), x("div", Rt, [(t(!0), x(l, null, i(ge.value, (e) => (t(), x("i", {
 								key: e.key,
 								style: u({
@@ -988,7 +988,7 @@ var k = {
 			])) : s("", !0)
 		], 2));
 	}
-}), [["__scopeId", "data-v-0fbfb63f"]]);
+}), [["__scopeId", "data-v-d6627a67"]]);
 // src/api/dashboard.ts
 async function Wt(e, t) {
 	if (!t) return e;

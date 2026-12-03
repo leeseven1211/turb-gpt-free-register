@@ -79,7 +79,7 @@ describe('批次列表组件', () => {
     expect(stats.get('[data-bulk-stat="failed_targets"]').text()).toContain('12.5%');
     expect(stats.get('[data-bulk-stat="success_rate"]').text()).toContain('75.0');
     expect(stats.get('[role="img"]').attributes('aria-label')).toContain('成功 12，部分成功 2，失败 2');
-    expect(h.wrapper.find('.bl-toolbar').exists()).toBe(false);
+    expect(h.wrapper.find('.bl-toolbar .list-filter-summary').exists()).toBe(false);
     expect(h.wrapper.text()).toContain('#9007199254740993');
     expect(h.wrapper.get('.bl-name').text()).toBe('<script>批次</script>');
     expect(h.wrapper.find('script').exists()).toBe(false);
@@ -122,7 +122,7 @@ describe('批次列表组件', () => {
     data.items = [{ id: '25', name: '准备中', action_key: 'token_refresh', target_count: null }];
     const h = fixture(data);
     await flushPromises();
-    expect(h.wrapper.find('.bl-toolbar').exists()).toBe(false);
+    expect(h.wrapper.find('.bl-toolbar .list-filter-summary').exists()).toBe(false);
     expect(h.wrapper.get('[data-bulk-progress]').text()).toContain('名单准备中');
     expect(h.wrapper.find('progress').exists()).toBe(false);
     expect(h.wrapper.find('.bl-kpis').exists()).toBe(false);

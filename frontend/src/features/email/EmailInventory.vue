@@ -63,12 +63,12 @@ function activityDetail(row:EmailRow){return`${row.used_at?'最近使用':row.la
    <div v-if="state.selected.size" class="em-bulk-actions" role="group" aria-label="选中邮箱批量操作"><button class="ui-button" :disabled="state.busy" @click="owner.bulkStatus('available')">标记未使用</button><button class="ui-button" :disabled="state.busy" @click="owner.bulkStatus('disabled')">停用选中</button><button class="ui-button" :disabled="state.busy" @click="owner.bulkStatus('failed')">标失败</button><button class="ui-button ui-button--danger" :disabled="state.busy" @click="owner.bulkDelete()">删除选中</button></div>
    <ListFilterSummary :items="chips" @remove="removeFilter"/>
    <template #actions>
-    <button v-if="chips.length" class="ui-link" @click="owner.resetFilters()">清筛</button>
+    <button v-if="chips.length" class="ui-link" @click="owner.resetFilters()">清除筛选</button>
     <button class="ui-button" :disabled="state.busy||!state.items.length" @click="owner.copyPage()">复制当前页</button>
     <button class="ui-button" data-butler-opener @click="emit('butlerImport')">{{ butlerLabel }}</button>
     <button class="ui-button ui-button--primary" @click="emit('localImport')">导入邮箱</button>
     <button class="ui-link" @click="widths.resetColumns">恢复列宽</button>
-    <button class="ui-button" :disabled="state.loading" @click="owner.refresh()">刷新</button>
+    <button class="ui-button ui-refresh-button" :disabled="state.loading" @click="owner.refresh()">{{ state.loading?'刷新中…':'刷新' }}</button>
    </template>
   </ListToolbar>
   <div v-if="state.error" class="ui-list-feedback is-error" role="alert">{{ state.error }} <button class="ui-link" @click="owner.refresh()">重试</button></div>

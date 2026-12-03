@@ -42,7 +42,7 @@ describe('registration list standards',()=>{
   await wrapper.get('thead button[aria-label="筛选邮箱"]').trigger('click');await flushPromises();
   const email=document.querySelector<HTMLInputElement>('[aria-label="筛选邮箱值"]')!;expect(email).not.toBeNull();email.value='long-address';email.dispatchEvent(new Event('change',{bubbles:true}));await flushPromises();
   await wrapper.get('thead button[aria-label="筛选状态"]').trigger('click');await flushPromises();
-  const status=document.querySelector<HTMLSelectElement>('[aria-label="筛选状态值"]')!;status.value='failed';status.dispatchEvent(new Event('change',{bubbles:true}));await flushPromises();
+  const status=document.querySelector<HTMLInputElement>('[aria-label="筛选状态值"] input[value="failed"]')!;status.checked=true;status.dispatchEvent(new Event('change',{bubbles:true}));await flushPromises();
   const row=wrapper.get('[data-registration-count-row]');expect(row.text()).toContain('125');expect(row.get('.list-filter-summary').text()).toContain('long-address');
   await row.get('[aria-label="清除状态筛选"]').trigger('click');await flushPromises();
   expect(vi.mocked(api.jobs).mock.calls.at(-1)?.[0]).toMatchObject({email:'long-address',status:'',page:1});

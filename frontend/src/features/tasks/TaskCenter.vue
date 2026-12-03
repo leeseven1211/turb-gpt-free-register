@@ -4,13 +4,14 @@ import {tasksApi, type OperationTask, type TaskAction, type TaskFilters, type Ta
 import {BulkMutationPendingError} from '../../api/bulkMutations';
 import TaskDetail from './detail/TaskDetail.vue';
 import TaskFiltersMenu from './TaskFilters.vue';
-import TaskColumnFilter from './TaskColumnFilter.vue';
+import FilterPopover from '../../components/FilterPopover.vue';
 import {clearColumnFilter, filterColumns, filterSummary, isFilterActive, selectedTaskTypes} from './filterDefinitions';
 import TaskTable from './TaskTable.vue';
 import ListPagination from '../../components/ListPagination.vue';
 import ListFilterSummary from '../../components/ListFilterSummary.vue';
 import ListToolbar from '../../components/ListToolbar.vue';
-import {eligible, isActive, record} from './presentation';
+import {diagnosticReasonLabels} from './diagnostic';
+import {eligible, isActive, label, labels as taskLabels, record} from './presentation';
 import {notifyToast, type NotifyFn} from '../../shared/toast';
 import {useTaskList} from './useTaskList';
 import '../../styles/task-center.css';
@@ -32,8 +33,28 @@ watch(() => filters.target, value => {
 });
 onBeforeUnmount(() => clearTimeout(targetTimer));
 watch(openFilter, key => {
-  list.setFacetsVisible(key === 'mobile' || filterColumns.some(column => column.key === key && column.kind === 'select'));
+  list.setFacetsVisible(key === 'mobile' || key === 'diagnostics' || filterColumns.some(column => column.key === key && column.kind === 'select'));
 });
+const diagnosticKeys = ['failure_step', 'reason_category', 'reason_code', 'diagnostic_state'] as const;
+const diagnosticColumns = computed(() => filterColumns.filter(column => diagnosticKeys.includes(column.key as typeof diagnosticKeys[number])));
+const diagnosticCount = computed(() => diagnosticColumns.value.filter(column => isFilterActive(column, filters)).length);
+const diagnosticAllLabels: Record<string, string> = {failure_step: '全部失败步骤', reason_category: '全部原因类别', reason_code: '全部具体原因', diagnostic_state: '全部诊断状态'};
+function diagnosticOptions(group: string, field: keyof TaskFilters) {
+  const source = facets.value[group] || [];
+  const facetMap = new Map(source.map(item => [item.value, item]));
+  const known = group === 'reason_code' ? diagnosticReasonLabels : (taskLabels[group] || {});
+  const selectedValue = filters[field];
+  const values = new Set([...Object.keys(known), ...source.map(item => item.value), ...(selectedValue ? [selectedValue] : [])]);
+  return [...values].filter(Boolean).map(value => ({
+    value,
+    text: facetMap.get(value)?.label || (group === 'reason_code' ? (diagnosticReasonLabels[value] || value) : label(group, value)),
+    count: facetMap.get(value)?.count,
+  }));
+}
+function clearDiagnostics() {
+  updateFilters({...filters, failure_step: '', reason_category: '', reason_code: '', diagnostic_state: ''});
+  openFilter.value = null;
+}
 const activeFilters = computed(() => filterColumns.filter(column => isFilterActive(column, filters)));
 const hasTeamFilter = computed(() => Boolean(filters.team_id));
 const filterChips = computed(() => {
@@ -54,7 +75,6 @@ const selectedRows = computed(() => items.value.filter(task => selected.value.ha
 const counts = computed(() => Object.fromEntries((['retry', 'cancel', 'terminate', 'delete'] as TaskAction[])
   .map(action => [action, selectedRows.value.filter(task => eligible(task, action)).length])));
 const labels: Record<TaskAction, string> = {retry: '重跑', cancel: '取消排队', terminate: '终止运行', delete: '删除'};
-const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 function updateFilters(value: TaskFilters) { Object.assign(filters, value); }
 function commitTarget(rawValue: string) {
   clearTimeout(targetTimer);
@@ -176,21 +196,32 @@ defineExpose({open, refresh, closeDetail, setVisible});
         <ListFilterSummary :items="filterChips" @remove="removeFilter"/>
         <template #actions>
           <button v-if="filters.team_id" type="button" class="ui-button" @click="backToTeam">返回该 Team</button>
+          <div class="tc-diag-trigger">
+            <FilterPopover label="原因筛选" :trigger-label="diagnosticCount ? `原因筛选（${diagnosticCount}）` : '原因筛选'" :active="diagnosticCount > 0" :open="openFilter === 'diagnostics'" @update:open="openFilter = $event ? 'diagnostics' : null">
+              <div class="tc-diag-popover">
+                <label v-for="col in diagnosticColumns" :key="col.key" class="tc-diag-field">
+                  <span>{{ col.label }}</span>
+                  <select :aria-label="col.label" :value="filters[col.fields[0]!]" @change="updateFilters({...filters, [col.fields[0]!]: ($event.target as HTMLSelectElement).value})">
+                    <option value="">{{ diagnosticAllLabels[col.key] || '全部' }}</option>
+                    <option v-for="item in diagnosticOptions(col.group || '', col.fields[0]!)" :key="item.value" :value="item.value">{{ item.text }}{{ item.count != null ? ` (${item.count})` : '' }}</option>
+                  </select>
+                </label>
+                <p v-if="diagnosticCoverage && !diagnosticCoverage.complete" class="tc-diag-hint" role="status">
+                  已诊断 {{ diagnosticCoverage.ready.toLocaleString() }} / {{ diagnosticCoverage.total.toLocaleString() }} 项（其余历史未规范化）
+                </p>
+                <div class="list-filter-actions">
+                  <button type="button" :disabled="!diagnosticCount" @click="clearDiagnostics">清除此列</button>
+                  <button type="button" class="list-filter-primary" @click="openFilter = null">完成</button>
+                </div>
+              </div>
+            </FilterPopover>
+          </div>
           <TaskFiltersMenu :model-value="filters" :facets="facets" :open="openFilter === 'mobile'" @update:model-value="updateFilters" @update:open="openFilter = $event ? 'mobile' : null"/>
-          <button v-if="activeFilters.length || hasTeamFilter" type="button" class="ui-link" @click="list.applyFilters({})">清除全部筛选</button>
-          <span class="tc-timezone" :title="timezone">时间按 {{ timezone }} 显示</span>
+          <button v-if="activeFilters.length || hasTeamFilter" type="button" class="ui-link" @click="list.applyFilters({})">清除筛选</button>
           <button type="button" class="ui-link" @click="table?.resetColumns()">恢复列宽</button>
           <button id="btnRefreshTasksV2" type="button" class="ui-button ui-refresh-button" :disabled="loading" @click="list.refresh()">{{ loading ? '刷新中…' : '刷新' }}</button>
         </template>
       </ListToolbar>
-      <div class="tc-diagnostic-filters" aria-label="原因筛选">
-        <TaskColumnFilter v-for="column in filterColumns.slice(10)" :key="column.key" :column="column" :model-value="filters" :facets="facets" :open="openFilter === column.key" @update:model-value="updateFilters" @update:open="openFilter = $event ? column.key : null"/>
-      </div>
-      <p v-if="diagnosticCoverage" class="tc-diagnostic-coverage" role="status">
-        当前普通筛选范围共 {{ diagnosticCoverage.total }} 项，诊断有效 {{ diagnosticCoverage.ready }} 项。
-        <template v-if="!diagnosticCoverage.complete">历史待规范化 {{ diagnosticCoverage.legacy }} 项、诊断已过期 {{ diagnosticCoverage.stale }} 项；具体原因筛选只查询有效诊断，未覆盖项仍可在默认列表或诊断状态中查看。</template>
-        <template v-else>规范诊断已覆盖当前范围。</template>
-      </p>
       <div v-if="(error && items.length) || skipped.length" class="ui-list-feedback tc-feedback" :class="{'is-error': error && items.length}" :role="error && items.length ? 'alert' : 'status'">
         <template v-if="error && items.length">
           <span>{{ error }}</span>
@@ -211,8 +242,16 @@ defineExpose({open, refresh, closeDetail, setVisible});
   <TaskDetail ref="detail" @refresh="changed"/>
 </template>
 <style>
-.tc-diagnostic-filters {display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 8px 14px; border-bottom: 1px solid var(--ui-color-border)}
-.tc-diagnostic-coverage {margin: 0; padding: 8px 14px; color: var(--ui-color-text-secondary); font-size: 12px; line-height: 1.6; border-bottom: 1px solid var(--ui-color-border)}
+.tc-diag-trigger {display:inline-flex;align-items:center}
+.tc-diag-trigger .tc-column-filter-trigger {height:32px;min-height:32px;margin-left:0;padding:0 10px;border:1px solid var(--ui-color-border-strong,#cbd5e1);border-radius:6px;background:var(--ui-color-surface,#fff);color:var(--ui-color-text);font-size:12.5px;font-weight:500}
+.tc-diag-trigger .tc-column-filter-trigger:hover,.tc-diag-trigger .tc-column-filter-trigger[data-state=open],.tc-diag-trigger .tc-column-filter-trigger.is-active {border-color:var(--ui-color-brand);background:var(--ui-color-brand-soft);color:var(--ui-color-brand-hover)}
+.tc-diag-popover {display:grid;gap:10px}
+.tc-diag-field {display:grid;gap:4px;font-size:12px;color:var(--ui-color-text-secondary)}
+.tc-diag-hint {margin:0;color:var(--ui-color-text-muted);font-size:11.5px;line-height:1.45}
+.tc-row-actions {justify-content:center}
+@media (max-width: 860px) {
+  .tc-row-actions {justify-content:flex-start}
+}
 .tc-workspace .ui-list-toolbar {
   min-height: 48px;
   padding: 8px 14px;

@@ -18,7 +18,7 @@ function dismiss(){if(!props.owner.state.busy)props.owner.close();}
 </script>
 
 <template>
-  <button id="btnOpenAccountImport" type="button" class="ac-button ac-import-entry" @click="owner.open">批量导入账号</button>
+  <button id="btnOpenAccountImport" type="button" class="ac-button ac-button--primary ac-import-entry" @click="owner.open">批量导入账号</button>
   <dialog ref="dialog" class="ac-import-dialog" aria-labelledby="accountManualImportTitle" aria-describedby="accountManualImportDescription"
     :aria-busy="owner.state.busy" @cancel.prevent="dismiss" @click="($event.target===dialog)&&dismiss()">
     <div class="ac-import-dialog__head">

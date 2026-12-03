@@ -59,10 +59,17 @@ describe('complete email page owner',()=>{
   await flushPromises();
   expect(w.get('.list-filter-summary').text()).toContain('使用情况：已换绑旧邮箱');
   expect(calls.filter(call=>call.path.startsWith('/api/outlook?')).at(-1)?.path).toContain('usage=replaced');
+  expect(body.get('.list-filter-actions .list-filter-primary').text()).toBe('完成');
+  await body.get('.list-filter-actions .list-filter-primary').trigger('click');
+  await flushPromises();
+  expect(body.find('.list-filter-popover').exists()).toBe(false);
+
+  await w.get('button[aria-label="筛选使用情况"]').trigger('click');
+  await flushPromises();
   await body.get('.list-filter-actions button').trigger('click');
   await flushPromises();
-
-  await body.get('button[aria-label="关闭使用情况筛选"]').trigger('click');
+  expect(body.find('.list-filter-popover').exists()).toBe(false);
+  expect(w.find('.list-filter-summary').exists()).toBe(false);
   await w.findAll('button.ui-link--danger').find(button=>button.element.closest('tr')?.textContent?.includes('bound@example.test'))!.trigger('click');
   await flushPromises();
   expect(deps.notify).toHaveBeenCalledTimes(1);

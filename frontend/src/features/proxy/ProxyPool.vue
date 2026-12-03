@@ -8,6 +8,7 @@ import { formatDateTime } from '../../shared/time';
 import type { ProxyPoolSnapshot } from './contracts';
 import { display, errorPresentation, number, object, status } from './presentation';
 const props = defineProps<{ pool: ProxyPoolSnapshot | null; loading: boolean }>();
+const emit = defineEmits<{ refresh: [] }>();
 const counts = computed(() => props.pool?.counts ?? {}),
   countries = computed(() => props.pool?.country_pools ?? []);
 const inventory = computed(() => props.pool?.items ?? []);
@@ -60,13 +61,18 @@ const count = (value: unknown) => number(value) ?? '—';
     </div>
     <section class="ui-list pt-panel" aria-label="独立代理池库存">
       <header class="ui-list-toolbar pt-pool-header">
-        <h3>代理池库存</h3>
-        <span v-if="pool" role="status"
-          >快照包含最近 {{ inventory.length }} 条库存 · 最小可用 {{ pool.policy.min_ready || 0 }} ·
-          本进程等待 {{ pool.waiting_local || 0 }} / 维护线程 {{ pool.workers_local || 0
-          }}<template v-if="countries.length"> · 分国家 {{ countries.length }} 组</template
-          ><template v-if="pool.capacity_warning"> · {{ pool.capacity_warning }}</template></span
-        ><span v-else role="status">{{ loading ? '正在加载代理池库存' : '代理池快照暂不可用' }}</span>
+        <div class="ui-list-toolbar__main">
+          <h3>代理池库存</h3>
+          <span v-if="pool" role="status"
+            >快照包含最近 {{ inventory.length }} 条库存 · 最小可用 {{ pool.policy.min_ready || 0 }} ·
+            本进程等待 {{ pool.waiting_local || 0 }} / 维护线程 {{ pool.workers_local || 0
+            }}<template v-if="countries.length"> · 分国家 {{ countries.length }} 组</template
+            ><template v-if="pool.capacity_warning"> · {{ pool.capacity_warning }}</template></span
+          ><span v-else role="status">{{ loading ? '正在加载代理池库存' : '代理池快照暂不可用' }}</span>
+        </div>
+        <div class="ui-list-toolbar__actions">
+          <button type="button" class="ui-button ui-refresh-button" :disabled="loading" @click="emit('refresh')">{{ loading ? '刷新中…' : '刷新' }}</button>
+        </div>
       </header>
       <div v-if="countries.length" class="pt-country-summary" aria-label="分国家代理池统计">
         <strong>分国家库存</strong>
@@ -80,13 +86,16 @@ const count = (value: unknown) => number(value) ?? '—';
               :text="display(country.region || country.country, '未标注')"
               :secondary="display(country.provider, '未标注')"
             />
-            <p>
-              {{
-                countryCounts
-                  .map(([key, label]) => `${label} ${count(object(country.counts)[key!])}`)
-                  .join(' · ')
-              }}
-            </p>
+            <div class="pt-country-metrics">
+              <span
+                v-for="[key, label] in countryCounts"
+                :key="key"
+                class="pt-country-metric"
+                :class="{ 'is-nonzero': Number(object(country.counts)[key!]) > 0, 'is-warn': key === 'quarantine' && Number(object(country.counts)[key!]) > 0 }"
+              >
+                {{ label }} {{ count(object(country.counts)[key!]) }}
+              </span>
+            </div>
             <small>等待 {{ count(country.waiting_local) }} · 目标 {{ count(country.target_ready) }}</small
             ><ListResult
               v-if="country.last_supply_error"

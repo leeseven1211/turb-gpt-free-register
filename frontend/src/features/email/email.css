@@ -6,7 +6,8 @@
 .em-heading,.em-actions,.em-source-visibility,.em-source-title,.em-import-prompt,.em-dialog-head,.em-dialog-foot {display:flex;align-items:center;gap:8px 14px}
 .em-heading,.em-source-title,.em-import-prompt,.em-dialog-head {justify-content:space-between}
 .em-actions,.em-source-visibility,.em-dialog-foot {flex-wrap:wrap}
-.em-heading {margin-bottom:18px;align-items:flex-start}
+.em-heading {margin-bottom:14px;align-items:center}
+.em-heading-note {font-size:12.5px}
 .em-heading p,.em-help,.em-source-visibility,.em-source-card p,.em-source-card small,.em-import-prompt p,.em-dialog-head p {color:var(--ui-color-text-secondary)}
 .em-button {display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;height:32px;max-width:100%;padding:0 12px;border:1px solid var(--ui-color-border-strong);border-radius:var(--ui-radius-md,8px);background:var(--ui-color-surface);color:var(--ui-color-text);font:inherit;font-size:12.5px;font-weight:600;white-space:nowrap;cursor:pointer;transition:border-color .15s ease,background .15s ease,color .15s ease}
 .em-button:hover:not(:disabled) {border-color:var(--ui-color-brand);background:var(--ui-color-brand-soft);color:var(--ui-color-brand)}

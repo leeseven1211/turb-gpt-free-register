@@ -16,7 +16,8 @@ const allChecked = computed(() => props.items.length > 0 && props.items.every(it
 const partial = computed(() => !allChecked.value && props.items.some(item => props.selected.has(item.id)));
 const rows = computed(() => props.items.map(task => ({task, ...taskListStatus(task)})));
 const columns = ['选择', 'ID', '类型', '目标', '执行状态', '目标状态', '批次 / 触发', '运行次数', '当前步骤', '创建 / 完成', '结果 / 错误', '操作'];
-const defaults = [40, 72, 148, 198, 108, 112, 145, 88, 204, 176, 170, 145];
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const defaults = [40, 72, 148, 198, 108, 112, 145, 88, 160, 176, 230, 145];
 const {widths, resize, resizeWithKeyboard, resetColumns} = useColumnWidths({defaults,
   storageKey: 'turb_task_center_columns', min: 65, max: 800, savedMin: 40});
 
@@ -37,7 +38,7 @@ defineExpose({resetColumns});
     <table class="ui-table ui-table--sticky-end ui-table--cards tc-table" :style="{'--ui-table-width': `${widths.reduce((sum, n) => sum + n, 0)}px`}">
       <caption class="ui-sr-only">任务中心列表，选择任务可批量操作</caption>
       <colgroup><col v-for="(width, index) in widths" :key="index" :style="{width: `${width}px`}"></colgroup>
-      <thead><tr><th v-for="(name, index) in columns" :key="name" scope="col" :class="{'ui-col-check': index === 0}">
+      <thead><tr><th v-for="(name, index) in columns" :key="name" scope="col" :class="{'ui-col-check': index === 0}" :title="name === '创建 / 完成' ? `时间按 ${timezone} 显示` : undefined">
         <input v-if="index === 0" type="checkbox" aria-label="全选当前页任务" :checked="allChecked" :indeterminate="partial" :disabled="!items.length" @change="emit('selectPage', ($event.target as HTMLInputElement).checked)">
         <template v-else>
           <TaskColumnFilter v-if="index < columns.length - 1 && filterColumns[index - 1]" :column="filterColumns[index - 1]!" :model-value="filters" :facets="facets" :open="openFilter === filterColumns[index - 1]!.key" @update:model-value="emit('update:filters', $event)" @update:open="emit('update:openFilter', $event ? filterColumns[index - 1]!.key : null)"/>
@@ -59,7 +60,7 @@ defineExpose({resetColumns});
         <td data-label="结果 / 错误"><TaskResultCell :task="task"/></td>
         <td data-label="操作"><div class="ui-row-actions tc-row-actions"><button type="button" class="ui-link" @click="emit('detail', task.id)">详情</button><button v-if="canRetry(task)" type="button" class="ui-link" :disabled="busy" @click="emit('action', task, 'retry')">重跑</button><button v-if="canStop(task)" type="button" class="ui-link ui-link--danger" :disabled="busy" @click="emit('action', task, 'terminate')">{{ task.status === 'queued' ? '取消' : '终止' }}</button><button v-if="!isActive(task)" type="button" class="ui-link ui-link--danger" :disabled="busy" @click="emit('action', task, 'delete')">删除</button></div></td>
       </tr>
-      <TableState v-if="!items.length" :colspan="columns.length" :loading="loading" :error="error" loading-title="正在加载任务记录" loading-text="正在同步任务状态" error-title="任务列表加载失败" title="没有匹配的任务" text="可调整筛选条件，或清除全部筛选。" retry-label="重新加载" @retry="emit('retry')"/>
+      <TableState v-if="!items.length" :colspan="columns.length" :loading="loading" :error="error" loading-title="正在加载任务记录" loading-text="正在同步任务状态" error-title="任务列表加载失败" title="没有匹配的任务" text="可调整筛选条件，或清除筛选。" retry-label="重新加载" @retry="emit('retry')"/>
       </tbody>
     </table>
   </div>

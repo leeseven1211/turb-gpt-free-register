@@ -161,10 +161,10 @@ onMounted(()=>{void owner.ensureMeta();});
           <ListFilterSummary :items="filterChips" @remove="changeFilter($event as FilterKey,'')"/>
         </div>
         <div class="ui-list-toolbar__actions registration-count-actions">
-          <div class="registration-toolbar" role="group" aria-label="注册任务操作"><button type="button" class="ui-button registration-toolbar-bulk" :class="{'is-idle':!selected.size}" @click="action('retryBulk')" :disabled="!selected.size">重试</button><button type="button" class="ui-button ui-button--danger registration-toolbar-bulk" :class="{'is-idle':!selected.size}" @click="action('deleteBulk')" :disabled="!selected.size">删除</button><button type="button" class="ui-button" @click="action('cancelAll')">取消排队</button><button type="button" class="ui-button" @click="queryLoad">刷新</button></div>
+          <div class="registration-toolbar" role="group" aria-label="注册任务操作"><button type="button" class="ui-button registration-toolbar-bulk" :class="{'is-idle':!selected.size}" @click="action('retryBulk')" :disabled="!selected.size">重试</button><button type="button" class="ui-button ui-button--danger registration-toolbar-bulk" :class="{'is-idle':!selected.size}" @click="action('deleteBulk')" :disabled="!selected.size">删除</button><button type="button" class="ui-button" @click="action('cancelAll')">取消排队</button><button type="button" class="ui-button ui-refresh-button" :disabled="state.loading" @click="queryLoad">{{ state.loading ? '刷新中…' : '刷新' }}</button></div>
           <button type="button" class="ui-link" aria-label="恢复注册任务列宽" @click="resetColumns">恢复列宽</button>
           <span class="registration-mobile-filter"><RegistrationFilters :values="filterValues" :sources="filterSourceOptions" :open="openFilter==='all'" @update:open="openFilter=$event?'all':null" @change="changeFilter"/></span>
-          <button v-if="filterChips.length" type="button" class="ui-link" @click="resetFilters">清筛</button>
+          <button v-if="filterChips.length" type="button" class="ui-link" @click="resetFilters">清除筛选</button>
         </div>
       </div>
       <div v-if="state.error" class="ui-list-feedback is-error registration-list-error" role="alert">{{state.error}} <button type="button" class="ui-link" @click="queryLoad">重试</button></div>

@@ -313,22 +313,78 @@
 
 /* Buttons: colours come from the global control rules; this sets the shape. */
 .ui-button {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: var(--ui-radius-sm, 6px);
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
   font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, color .15s ease, box-shadow .15s ease;
 }
 
-.ui-button:disabled { cursor: default; }
+.ui-button:hover:not(:disabled) {
+  border-color: var(--ui-color-brand);
+  background: var(--ui-color-brand-soft);
+  color: var(--ui-color-brand-hover);
+}
+
+.ui-button--primary {
+  border-color: var(--ui-color-brand);
+  background: var(--ui-color-brand);
+  color: #fff;
+}
+
+.ui-button--primary:hover:not(:disabled) {
+  border-color: var(--ui-color-brand-hover);
+  background: var(--ui-color-brand-hover);
+  color: #fff;
+}
+
+.ui-button--danger {
+  border-color: var(--ui-color-danger-border);
+  background: var(--ui-color-danger-soft);
+  color: var(--ui-color-danger);
+}
+
+.ui-button--danger:hover:not(:disabled) {
+  border-color: var(--ui-color-danger);
+  background: var(--ui-color-danger-soft);
+  color: var(--ui-color-danger);
+}
+
+.ui-button:disabled { cursor: default; opacity: .52; }
+
+.ui-list-toolbar :is(.ui-button, .ui-link) {
+  height: 32px;
+  min-height: 32px;
+  border-radius: var(--ui-radius-sm, 6px);
+  font-size: 12.5px;
+}
+
+.ui-list-toolbar .ui-link {
+  padding: 0 8px;
+}
+
+.ui-list-toolbar .ui-link:hover:not(:disabled) {
+  background: var(--ui-color-surface-subtle);
+  text-decoration: none;
+}
 
 /* 刷新文案切换时预留相同宽度，避免工具栏在临界宽度下反复换行。 */
 button.ui-refresh-button {
   box-sizing: border-box;
-  min-width: 96px;
+  min-width: 72px;
   flex-shrink: 0;
 }
 

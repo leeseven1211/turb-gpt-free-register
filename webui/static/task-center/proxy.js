@@ -1,8 +1,8 @@
 import { A as e, C as t, F as n, G as r, H as i, K as a, L as o, Q as s, S as c, Z as l, _ as u, a as d, c as f, d as p, dt as m, et as h, ft as g, g as _, h as v, j as y, k as b, l as x, lt as S, m as C, n as w, nt as T, s as E, st as D, t as O, v as k, x as A, y as j } from "./_plugin-vue_export-helper-BSZsFlS8.js";
-import { n as M, r as N, t as P } from "./ListFilterSummary-CVBQXPLg.js";
+import { n as M, r as N, t as P } from "./ListFilterSummary-BHj5oP71.js";
 import { t as F } from "./ListPagination-DkDYBtdx.js";
 import { t as I } from "./TableState-DIqc-308.js";
-import { t as L } from "./ListResult-CkJjKQHM.js";
+import { t as L } from "./ListResult-DB6ymNQb.js";
 import { n as R, t as z } from "./time-DOD6oyhP.js";
 import { n as B, t as V } from "./ColumnResizer-SH_iGXBa.js";
 import { n as H, r as U } from "./client-B5R_MNgP.js";
@@ -236,40 +236,41 @@ var ce = {
 }, ue = { "data-proxy-summary": "poolCapacity" }, de = ["data-proxy-summary"], fe = {
 	class: "ui-list pt-panel",
 	"aria-label": "独立代理池库存"
-}, pe = { class: "ui-list-toolbar pt-pool-header" }, me = {
+}, pe = { class: "ui-list-toolbar pt-pool-header" }, me = { class: "ui-list-toolbar__main" }, he = {
 	key: 0,
 	role: "status"
-}, he = {
+}, ge = {
 	key: 1,
 	role: "status"
-}, ge = {
+}, _e = { class: "ui-list-toolbar__actions" }, ve = ["disabled"], ye = {
 	key: 0,
 	class: "pt-country-summary",
 	"aria-label": "分国家代理池统计"
-}, _e = { class: "pt-country-cards" }, ve = { key: 1 }, ye = {
+}, be = { class: "pt-country-cards" }, xe = { class: "pt-country-metrics" }, Se = { key: 1 }, Ce = {
 	class: "ui-table pt-table pt-pool-table",
 	"data-proxy-table": "pool"
-}, be = /*#__PURE__*/ O(/* @__PURE__ */ t({
+}, we = /*#__PURE__*/ O(/* @__PURE__ */ t({
 	__name: "ProxyPool",
 	props: {
 		pool: {},
 		loading: { type: Boolean }
 	},
-	setup(e) {
-		let t = e, a = C(() => t.pool?.counts ?? {}), s = C(() => t.pool?.country_pools ?? []), l = C(() => t.pool?.items ?? []), d = h(1), f = h(20), m = h(null), y = C(() => Math.max(1, Math.ceil(l.value.length / f.value))), b = C(() => (d.value - 1) * f.value), x = C(() => l.value.slice(b.value, b.value + f.value));
-		i(y, (e) => {
-			d.value > e && (d.value = e);
-		}), i([d, f], () => {
-			m.value && (m.value.scrollTop = 0);
+	emits: ["refresh"],
+	setup(e, { emit: t }) {
+		let a = e, s = t, l = C(() => a.pool?.counts ?? {}), d = C(() => a.pool?.country_pools ?? []), f = C(() => a.pool?.items ?? []), m = h(1), y = h(20), b = h(null), x = C(() => Math.max(1, Math.ceil(f.value.length / y.value))), w = C(() => (m.value - 1) * y.value), T = C(() => f.value.slice(w.value, w.value + y.value));
+		i(x, (e) => {
+			m.value > e && (m.value = e);
+		}), i([m, y], () => {
+			b.value && (b.value.scrollTop = 0);
 		});
-		let S = C(() => `${[
+		let E = C(() => `${[
 			"fetching",
 			"checking",
 			"ready",
 			"leased",
 			"shared",
 			"rotation_wait"
-		].reduce((e, t) => e + (q(a.value[t]) ?? 0), 0)} / ${t.pool?.policy.max_size || "—"}`), w = [
+		].reduce((e, t) => e + (q(l.value[t]) ?? 0), 0)} / ${a.pool?.policy.max_size || "—"}`), O = [
 			[
 				"poolReady",
 				"ready",
@@ -295,7 +296,7 @@ var ce = {
 				"shared",
 				"共享使用"
 			]
-		], T = [
+		], N = [
 			["ready", "可领取"],
 			["fetching", "补货中"],
 			["checking", "复检中"],
@@ -303,14 +304,19 @@ var ce = {
 			["shared", "共享使用"],
 			["rotation_wait", "等待轮换"],
 			["quarantine", "故障隔离"]
-		], E = (e) => q(e) ?? "—";
-		return (t, i) => (n(), k("div", ce, [v("div", le, [v("div", null, [i[2] ||= v("span", null, "代理池容量", -1), v("strong", ue, g(e.pool ? S.value : "—"), 1)]), (n(), k(p, null, o(w, ([t, n, r]) => v("div", { key: t }, [v("span", null, g(r), 1), v("strong", { "data-proxy-summary": t }, g(e.pool ? a.value[n] || 0 : "—"), 9, de)])), 64))]), v("section", fe, [
-			v("header", pe, [i[3] ||= v("h3", null, "代理池库存", -1), e.pool ? (n(), k("span", me, [
-				A("快照包含最近 " + g(l.value.length) + " 条库存 · 最小可用 " + g(e.pool.policy.min_ready || 0) + " · 本进程等待 " + g(e.pool.waiting_local || 0) + " / 维护线程 " + g(e.pool.workers_local || 0), 1),
-				s.value.length ? (n(), k(p, { key: 0 }, [A(" · 分国家 " + g(s.value.length) + " 组", 1)], 64)) : u("", !0),
+		], P = (e) => q(e) ?? "—";
+		return (t, i) => (n(), k("div", ce, [v("div", le, [v("div", null, [i[3] ||= v("span", null, "代理池容量", -1), v("strong", ue, g(e.pool ? E.value : "—"), 1)]), (n(), k(p, null, o(O, ([t, n, r]) => v("div", { key: t }, [v("span", null, g(r), 1), v("strong", { "data-proxy-summary": t }, g(e.pool ? l.value[n] || 0 : "—"), 9, de)])), 64))]), v("section", fe, [
+			v("header", pe, [v("div", me, [i[4] ||= v("h3", null, "代理池库存", -1), e.pool ? (n(), k("span", he, [
+				A("快照包含最近 " + g(f.value.length) + " 条库存 · 最小可用 " + g(e.pool.policy.min_ready || 0) + " · 本进程等待 " + g(e.pool.waiting_local || 0) + " / 维护线程 " + g(e.pool.workers_local || 0), 1),
+				d.value.length ? (n(), k(p, { key: 0 }, [A(" · 分国家 " + g(d.value.length) + " 组", 1)], 64)) : u("", !0),
 				e.pool.capacity_warning ? (n(), k(p, { key: 1 }, [A(" · " + g(e.pool.capacity_warning), 1)], 64)) : u("", !0)
-			])) : (n(), k("span", he, g(e.loading ? "正在加载代理池库存" : "代理池快照暂不可用"), 1))]),
-			s.value.length ? (n(), k("div", ge, [i[4] ||= v("strong", null, "分国家库存", -1), v("div", _e, [(n(!0), k(p, null, o(s.value, (e, t) => (n(), k("div", {
+			])) : (n(), k("span", ge, g(e.loading ? "正在加载代理池库存" : "代理池快照暂不可用"), 1))]), v("div", _e, [v("button", {
+				type: "button",
+				class: "ui-button ui-refresh-button",
+				disabled: e.loading,
+				onClick: i[0] ||= (e) => s("refresh")
+			}, g(e.loading ? "刷新中…" : "刷新"), 9, ve)])]),
+			d.value.length ? (n(), k("div", ye, [i[5] ||= v("strong", null, "分国家库存", -1), v("div", be, [(n(!0), k(p, null, o(d.value, (e, t) => (n(), k("div", {
 				key: String(e.provider) + ":" + String(e.region) + ":" + t,
 				class: "pt-country-card"
 			}, [
@@ -318,8 +324,14 @@ var ce = {
 					text: D(W)(e.region || e.country, "未标注"),
 					secondary: D(W)(e.provider, "未标注")
 				}, null, 8, ["text", "secondary"]),
-				v("p", null, g(T.map(([t, n]) => `${n} ${E(D(G)(e.counts)[t])}`).join(" · ")), 1),
-				v("small", null, "等待 " + g(E(e.waiting_local)) + " · 目标 " + g(E(e.target_ready)), 1),
+				v("div", xe, [(n(), k(p, null, o(N, ([t, n]) => v("span", {
+					key: t,
+					class: S(["pt-country-metric", {
+						"is-nonzero": Number(D(G)(e.counts)[t]) > 0,
+						"is-warn": t === "quarantine" && Number(D(G)(e.counts)[t]) > 0
+					}])
+				}, g(n) + " " + g(P(D(G)(e.counts)[t])), 3)), 64))]),
+				v("small", null, "等待 " + g(P(e.waiting_local)) + " · 目标 " + g(P(e.target_ready)), 1),
 				e.last_supply_error ? (n(), _(L, {
 					key: 0,
 					label: D(Z)(e.last_supply_error).label,
@@ -329,15 +341,15 @@ var ce = {
 					details: r(() => [A(g(D(Z)(e.last_supply_error).evidence), 1)]),
 					_: 2
 				}, 1032, ["label", "title"])) : u("", !0),
-				e.last_supply_error && Number(e.retry_after_seconds) ? (n(), k("small", ve, g(e.retry_after_seconds) + " 秒后补货", 1)) : u("", !0)
+				e.last_supply_error && Number(e.retry_after_seconds) ? (n(), k("small", Se, g(e.retry_after_seconds) + " 秒后补货", 1)) : u("", !0)
 			]))), 128))])])) : u("", !0),
 			v("div", {
 				ref_key: "tableScroll",
-				ref: m,
+				ref: b,
 				class: "ui-table-scroll pt-table-scroll",
 				tabindex: "0",
 				"aria-label": "代理池库存，可横向滚动"
-			}, [v("table", ye, [v("thead", null, [v("tr", null, [(n(), k(p, null, o([
+			}, [v("table", Ce, [v("thead", null, [v("tr", null, [(n(), k(p, null, o([
 				"资源",
 				"状态",
 				"来源 / 国家",
@@ -348,7 +360,7 @@ var ce = {
 			], (e) => v("th", {
 				key: e,
 				scope: "col"
-			}, g(e), 1)), 64))])]), v("tbody", null, [(n(!0), k(p, null, o(x.value, (e, t) => (n(), k("tr", { key: String(e.resource_id || b.value + t) }, [
+			}, g(e), 1)), 64))])]), v("tbody", null, [(n(!0), k(p, null, o(T.value, (e, t) => (n(), k("tr", { key: String(e.resource_id || w.value + t) }, [
 				v("td", null, [c(M, { text: D(W)(e.resource_id) }, null, 8, ["text"])]),
 				v("td", null, [c(L, {
 					label: D(X)(e.state).label,
@@ -382,7 +394,7 @@ var ce = {
 					"title",
 					"tone"
 				])])
-			]))), 128)), l.value.length ? u("", !0) : (n(), _(I, {
+			]))), 128)), f.value.length ? u("", !0) : (n(), _(I, {
 				key: 0,
 				colspan: 7,
 				loading: e.loading && !e.pool,
@@ -396,11 +408,11 @@ var ce = {
 			]))])])], 512),
 			e.pool ? (n(), _(F, {
 				key: 1,
-				page: d.value,
-				"onUpdate:page": i[0] ||= (e) => d.value = e,
-				size: f.value,
-				"onUpdate:size": i[1] ||= (e) => f.value = e,
-				total: l.value.length,
+				page: m.value,
+				"onUpdate:page": i[1] ||= (e) => m.value = e,
+				size: y.value,
+				"onUpdate:size": i[2] ||= (e) => y.value = e,
+				total: f.value.length,
 				class: "pt-pool-pagination",
 				label: "代理池库存分页"
 			}, null, 8, [
@@ -410,12 +422,12 @@ var ce = {
 			])) : u("", !0)
 		])]));
 	}
-}), [["__scopeId", "data-v-110a7eb5"]]), Q = {
+}), [["__scopeId", "data-v-0741bbd6"]]), Q = {
 	search: "搜索",
 	state: "状态",
 	purpose: "用途",
 	window: "时间"
-}, xe = [
+}, Te = [
 	{
 		value: "all",
 		label: "全部时间"
@@ -432,16 +444,16 @@ var ce = {
 		value: "7d",
 		label: "最近 7 天"
 	}
-], Se = [
+], Ee = [
 	"pending",
 	"leased",
 	"shared_pending",
 	"shared_leased",
 	"pool_leased"
 ];
-function Ce(e, t, n, r) {
-	if (e === "window") return xe;
-	let i = e === "purpose" ? n?.purposes ?? [] : t === "traffic" ? ["available"] : (n?.lease_states ?? []).filter((e) => t === "current" ? Se.includes(e) : !Se.includes(e)), a = [...new Set(i.filter((e) => typeof e == "string" && e !== "all"))];
+function De(e, t, n, r) {
+	if (e === "window") return Te;
+	let i = e === "purpose" ? n?.purposes ?? [] : t === "traffic" ? ["available"] : (n?.lease_states ?? []).filter((e) => t === "current" ? Ee.includes(e) : !Ee.includes(e)), a = [...new Set(i.filter((e) => typeof e == "string" && e !== "all"))];
 	return r && r !== "all" && !a.includes(r) && a.push(r), [{
 		value: "all",
 		label: e === "state" ? "全部状态" : "全部用途"
@@ -450,14 +462,14 @@ function Ce(e, t, n, r) {
 		label: e === "state" ? X(t).label : t
 	}))];
 }
-function we(e, t) {
+function Oe(e, t) {
 	let n = [], r = (e, t, r) => n.push({
 		key: e,
 		label: `${t}：${r}`,
 		title: `${t}：${r}`,
 		removeLabel: `清除${t}筛选`
 	});
-	e.search && r("search", "搜索", e.search), e.window !== "all" && r("window", "时间", xe.find((t) => t.value === e.window)?.label || e.window), e.purpose !== "all" && r("purpose", "用途", e.purpose);
+	e.search && r("search", "搜索", e.search), e.window !== "all" && r("window", "时间", Te.find((t) => t.value === e.window)?.label || e.window), e.purpose !== "all" && r("purpose", "用途", e.purpose);
 	for (let e of [
 		"current",
 		"history",
@@ -470,17 +482,17 @@ function we(e, t) {
 	return n;
 }
 // src/features/proxy/ProxyFilters.vue?vue&type=script&setup=true&lang.ts
-var Te = { class: "pt-filter-fields" }, Ee = {
+var ke = { class: "pt-filter-fields" }, Ae = {
 	key: 0,
 	class: "pt-filter-field"
-}, De = ["value"], Oe = {
+}, je = ["value"], Me = {
 	key: 1,
 	class: "pt-filter-field"
-}, ke = ["value", "placeholder"], Ae = ["aria-label"], je = [
+}, Ne = ["value", "placeholder"], Pe = ["aria-label"], Fe = [
 	"data-proxy-filter-option",
 	"aria-pressed",
 	"onClick"
-], Me = { class: "list-filter-actions" }, Ne = /* @__PURE__ */ t({
+], Ie = { class: "list-filter-actions" }, Le = ["disabled"], Re = /* @__PURE__ */ t({
 	__name: "ProxyFilters",
 	props: {
 		column: {},
@@ -502,23 +514,26 @@ var Te = { class: "pt-filter-fields" }, Ee = {
 		function S(e) {
 			s("change", m.value, e), m.value !== "search" && s("update:open", !1);
 		}
+		function w() {
+			s("change", m.value, m.value === "search" ? "" : "all"), s("update:open", !1);
+		}
 		return (t, i) => (n(), _(N, {
 			label: e.column ? D(Q)[e.column] : "代理记录",
 			"trigger-label": e.triggerLabel || (e.column ? D(Q)[e.column] : "筛选"),
 			active: b.value,
 			summary: y.value,
 			open: e.open,
-			"onUpdate:open": i[5] ||= (e) => s("update:open", e)
+			"onUpdate:open": i[4] ||= (e) => s("update:open", e)
 		}, {
-			default: r(() => [v("div", Te, [
-				e.column ? u("", !0) : (n(), k("label", Ee, [i[6] ||= A("筛选列", -1), a(v("select", {
+			default: r(() => [v("div", ke, [
+				e.column ? u("", !0) : (n(), k("label", Ae, [i[5] ||= A("筛选列", -1), a(v("select", {
 					"onUpdate:modelValue": i[0] ||= (e) => c.value = e,
 					"aria-label": "选择代理记录筛选列"
 				}, [(n(!0), k(p, null, o(l.value, (e) => (n(), k("option", {
 					key: e,
 					value: e
-				}, g(D(Q)[e]), 9, De))), 128))], 512), [[d, c.value]])])),
-				m.value === "search" ? (n(), k("label", Oe, [i[7] ||= A("搜索", -1), v("input", {
+				}, g(D(Q)[e]), 9, je))), 128))], 512), [[d, c.value]])])),
+				m.value === "search" ? (n(), k("label", Me, [i[6] ||= A("搜索", -1), v("input", {
 					value: y.value,
 					type: "search",
 					placeholder: e.view === "traffic" ? "来源、方法或关联 ID" : "账号、任务、租约或 IP",
@@ -526,25 +541,26 @@ var Te = { class: "pt-filter-fields" }, Ee = {
 					autocomplete: "off",
 					onInput: i[1] ||= (e) => S(e.target.value),
 					onKeydown: i[2] ||= f(x((e) => s("update:open", !1), ["prevent"]), ["enter"])
-				}, null, 40, ke)])) : (n(), k("div", {
+				}, null, 40, Ne)])) : (n(), k("div", {
 					key: 2,
 					class: "pt-filter-options",
 					role: "group",
 					"aria-label": D(Q)[m.value]
-				}, [(n(!0), k(p, null, o(D(Ce)(m.value, e.view, e.summary, y.value), (e) => (n(), k("button", {
+				}, [(n(!0), k(p, null, o(D(De)(m.value, e.view, e.summary, y.value), (e) => (n(), k("button", {
 					key: e.value,
 					type: "button",
 					"data-proxy-filter-option": e.value,
 					"aria-pressed": e.value === y.value,
 					onClick: (t) => S(e.value)
-				}, g(e.label), 9, je))), 128))], 8, Ae)),
-				v("div", Me, [v("button", {
+				}, g(e.label), 9, Fe))), 128))], 8, Pe)),
+				v("div", Ie, [v("button", {
 					type: "button",
-					onClick: i[3] ||= (e) => S(m.value === "search" ? "" : "all")
-				}, " 清除此列"), v("button", {
+					disabled: y.value === (m.value === "search" ? "" : "all"),
+					onClick: w
+				}, " 清除此列", 8, Le), v("button", {
 					type: "button",
 					class: "list-filter-primary",
-					onClick: i[4] ||= (e) => s("update:open", !1)
+					onClick: i[3] ||= (e) => s("update:open", !1)
 				}, "完成")])
 			])]),
 			_: 1
@@ -556,7 +572,7 @@ var Te = { class: "pt-filter-fields" }, Ee = {
 			"open"
 		]));
 	}
-}), Pe = ["aria-label", "aria-busy"], Fe = ["data-proxy-table"], Ie = { class: "ui-sr-only" }, Le = { key: 1 }, Re = ["onClick"], ze = { key: 1 }, Be = ["onClick"], Ve = { key: 1 }, He = /* @__PURE__ */ t({
+}), ze = ["aria-label", "aria-busy"], Be = ["data-proxy-table"], Ve = { class: "ui-sr-only" }, He = { key: 1 }, Ue = ["onClick"], We = { key: 1 }, Ge = ["onClick"], Ke = { key: 1 }, qe = /* @__PURE__ */ t({
 	__name: "ProxyRecordsTable",
 	props: {
 		view: {},
@@ -692,7 +708,7 @@ var Te = { class: "pt-filter-fields" }, Ee = {
 			"data-proxy-table": t.view,
 			style: m({ "--ui-table-width": `${D(y).total.value}px` })
 		}, [
-			v("caption", Ie, g(T.value), 1),
+			v("caption", Ve, g(T.value), 1),
 			v("colgroup", null, [(n(!0), k(p, null, o(D(y).widths.value, (e, t) => (n(), k("col", {
 				key: t,
 				style: m({ width: `${e}px` })
@@ -700,7 +716,7 @@ var Te = { class: "pt-filter-fields" }, Ee = {
 			v("thead", null, [v("tr", null, [(n(!0), k(p, null, o(w.value, (e, i) => (n(), k("th", {
 				key: e.label,
 				scope: "col"
-			}, [e.filter ? (n(), _(Ne, {
+			}, [e.filter ? (n(), _(Re, {
 				key: 0,
 				column: e.filter,
 				"trigger-label": e.label,
@@ -720,7 +736,7 @@ var Te = { class: "pt-filter-fields" }, Ee = {
 				"summary",
 				"open",
 				"onUpdate:open"
-			])) : (n(), k("span", Le, g(e.label), 1)), i < w.value.length - 1 ? (n(), _(V, {
+			])) : (n(), k("span", He, g(e.label), 1)), i < w.value.length - 1 ? (n(), _(V, {
 				key: 2,
 				label: e.label,
 				onStart: (e) => D(y).resize(i, e),
@@ -754,14 +770,14 @@ var Te = { class: "pt-filter-fields" }, Ee = {
 				}, null, 8, ["text"])]),
 				v("td", null, [c(M, b({ ref_for: !0 }, D(ie)(e, t.facetLabel)), null, 16)]),
 				v("td", null, [c(M, b({ ref_for: !0 }, D(z)(e.started_at), { title: D(R)(e.started_at) }), null, 16, ["title"])]),
-				v("td", null, [e.id == null ? (n(), k("span", ze, "—")) : (n(), k("button", {
+				v("td", null, [e.id == null ? (n(), k("span", We, "—")) : (n(), k("button", {
 					key: 0,
 					type: "button",
 					class: "ui-link",
 					"data-proxy-detail": "traffic",
 					"aria-label": "查看请求流量详情",
 					onClick: (t) => O(e, t)
-				}, " 详情", 8, Re))])
+				}, " 详情", 8, Ue))])
 			], 64)) : (n(), k(p, { key: 1 }, [
 				v("td", null, [c(M, {
 					text: D(W)(e.lease_id, "未提供租约 ID"),
@@ -780,14 +796,14 @@ var Te = { class: "pt-filter-fields" }, Ee = {
 				v("td", null, [c(M, { text: D(W)(e.account_id) }, null, 8, ["text"])]),
 				v("td", null, [c(M, { text: D(W)(e.purpose) }, null, 8, ["text"])]),
 				v("td", null, [c(M, { text: D(re)(e, t.view === "history") }, null, 8, ["text"])]),
-				t.view === "current" ? (n(), k(p, { key: 0 }, [v("td", null, [c(M, { text: D(W)(e.route_attempt_no) }, null, 8, ["text"])]), v("td", null, [c(M, b({ ref_for: !0 }, E(e)), null, 16)])], 64)) : (n(), k(p, { key: 1 }, [v("td", null, [c(M, b({ ref_for: !0 }, E(e)), null, 16)]), v("td", null, [e.id == null ? (n(), k("span", Ve, "—")) : (n(), k("button", {
+				t.view === "current" ? (n(), k(p, { key: 0 }, [v("td", null, [c(M, { text: D(W)(e.route_attempt_no) }, null, 8, ["text"])]), v("td", null, [c(M, b({ ref_for: !0 }, E(e)), null, 16)])], 64)) : (n(), k(p, { key: 1 }, [v("td", null, [c(M, b({ ref_for: !0 }, E(e)), null, 16)]), v("td", null, [e.id == null ? (n(), k("span", Ke, "—")) : (n(), k("button", {
 					key: 0,
 					type: "button",
 					class: "ui-link",
 					"data-proxy-detail": "history",
 					"aria-label": "查看线路历史详情",
 					onClick: (t) => O(e, t)
-				}, " 详情", 8, Be))])], 64))
+				}, " 详情", 8, Ge))])], 64))
 			], 64))]))), 128)), t.items.length ? u("", !0) : (n(), _(I, {
 				key: 0,
 				colspan: 8,
@@ -806,9 +822,9 @@ var Te = { class: "pt-filter-fields" }, Ee = {
 				"loading-title",
 				"title"
 			]))])
-		], 12, Fe)], 8, Pe));
+		], 12, Be)], 8, ze));
 	}
-}), Ue = { class: "pt-detail-head" }, We = { id: "proxyTrafficDetailTitle" }, Ge = { class: "pt-detail-fields" }, Ke = /* @__PURE__ */ t({
+}), Je = { class: "pt-detail-head" }, Ye = { id: "proxyTrafficDetailTitle" }, Xe = { class: "pt-detail-fields" }, Ze = /* @__PURE__ */ t({
 	__name: "ProxyDetail",
 	props: {
 		snapshot: {},
@@ -832,7 +848,7 @@ var Te = { class: "pt-filter-fields" }, Ee = {
 			onCancel: r[1] ||= x((e) => s("close"), ["prevent"]),
 			onClick: r[2] ||= x((e) => s("close"), ["self"]),
 			onClose: r[3] ||= (e) => t.snapshot && s("close")
-		}, [v("div", Ue, [v("h3", We, g(t.snapshot?.view === "history" ? "线路历史详情" : "请求流量详情"), 1), v("button", {
+		}, [v("div", Je, [v("h3", Ye, g(t.snapshot?.view === "history" ? "线路历史详情" : "请求流量详情"), 1), v("button", {
 			ref_key: "closeButton",
 			ref: l,
 			type: "button",
@@ -840,14 +856,14 @@ var Te = { class: "pt-filter-fields" }, Ee = {
 			"data-proxy-close-detail": "",
 			"aria-label": "关闭详情",
 			onClick: r[0] ||= (e) => s("close")
-		}, " 关闭 ", 512)]), v("dl", Ge, [(n(!0), k(p, null, o(u.value, (e, t) => (n(), k("div", { key: `${t}:${e.label}` }, [v("dt", null, g(e.label), 1), v("dd", null, g(e.value), 1)]))), 128))])], 544));
+		}, " 关闭 ", 512)]), v("dl", Xe, [(n(!0), k(p, null, o(u.value, (e, t) => (n(), k("div", { key: `${t}:${e.label}` }, [v("dt", null, g(e.label), 1), v("dd", null, g(e.value), 1)]))), 128))])], 544));
 	}
-}), qe = {
+}), Qe = {
 	current: "/api/proxy-traffic/current",
 	history: "/api/proxy-traffic/history",
 	traffic: "/api/proxy-traffic/traffic"
 };
-function Je(e, t) {
+function $e(e, t) {
 	let n = t;
 	if (!n || typeof n != "object" || n.ok !== !0) throw Error("代理列表接口响应无效");
 	if (n.view != null && n.view !== e) throw Error("代理列表接口视图不匹配");
@@ -864,7 +880,7 @@ function Je(e, t) {
 		aggregate: n.aggregate
 	};
 }
-function Ye() {
+function et() {
 	return {
 		async page(e, t, n) {
 			let r = new URLSearchParams({
@@ -875,7 +891,7 @@ function Ye() {
 				state: t.state,
 				search: t.search.trim()
 			});
-			return Je(e, await U(qe[e] + "?" + r, { signal: n }, ee));
+			return $e(e, await U(Qe[e] + "?" + r, { signal: n }, ee));
 		},
 		async summary(e) {
 			let t = await U("/api/proxy-traffic/summary", { signal: e });
@@ -902,7 +918,7 @@ var $ = [
 	"current",
 	"history",
 	"traffic"
-], Xe = () => ({
+], tt = () => ({
 	page: 1,
 	size: 20,
 	total: 0,
@@ -910,15 +926,15 @@ var $ = [
 	items: [],
 	aggregate: void 0
 });
-function Ze(t = {}) {
-	let n = t.api ?? Ye(), r = h(!1), i = h(t.view ?? "pool"), a = h("current"), o = s({
+function nt(t = {}) {
+	let n = t.api ?? et(), r = h(!1), i = h(t.view ?? "pool"), a = h("current"), o = s({
 		window: "all",
 		purpose: "all",
 		search: ""
 	}), c = s({
-		current: Xe(),
-		history: Xe(),
-		traffic: Xe()
+		current: tt(),
+		history: tt(),
+		traffic: tt()
 	}), u = T(null), d = T(null), f = T(null), p = h(!1), m = h(""), g = h(null), _ = s({
 		current: 0,
 		history: 0,
@@ -1106,34 +1122,34 @@ function Ze(t = {}) {
 	};
 }
 // src/features/proxy/ProxyTrafficPage.vue?vue&type=script&setup=true&lang.ts
-var Qe = {
+var rt = {
 	class: "pt-root",
 	"data-proxy-vue": ""
-}, $e = {
+}, it = {
 	class: "pt-workspace",
 	"data-proxy-module-panel": "records"
-}, et = {
+}, at = {
 	class: "pt-summary",
 	"aria-label": "租约与流量摘要"
-}, tt = { "data-proxy-summary": "totalBytes" }, nt = { "data-proxy-summary": "todayBytes" }, rt = { "data-proxy-summary": "todayRequestCount" }, it = { "data-proxy-summary": "todayRouteCount" }, at = { class: "ui-list pt-records-sheet" }, ot = { class: "ui-list-toolbar pt-toolbar" }, st = [
+}, ot = { "data-proxy-summary": "totalBytes" }, st = { "data-proxy-summary": "todayBytes" }, ct = { "data-proxy-summary": "todayRequestCount" }, lt = { "data-proxy-summary": "todayRouteCount" }, ut = { class: "ui-list pt-records-sheet" }, dt = { class: "ui-list-toolbar pt-toolbar" }, ft = [
 	"data-proxy-view",
 	"aria-selected",
 	"aria-controls",
 	"tabindex",
 	"onClick"
-], ct = { class: "ui-list-toolbar__main pt-toolbar-main" }, lt = {
+], pt = { class: "ui-list-toolbar__main pt-toolbar-main" }, mt = {
 	class: "ui-list-count pt-count",
 	role: "status"
-}, ut = { class: "ui-list-toolbar__actions pt-toolbar-actions" }, dt = { class: "pt-mobile-filter" }, ft = ["disabled"], pt = [
+}, ht = { class: "ui-list-toolbar__actions pt-toolbar-actions" }, gt = { class: "pt-mobile-filter" }, _t = ["disabled"], vt = [
 	"id",
 	"aria-label",
 	"aria-hidden",
 	"data-proxy-panel"
-], mt = /* @__PURE__ */ t({
+], yt = /* @__PURE__ */ t({
 	__name: "ProxyTrafficPage",
 	props: { deps: {} },
 	setup(e, { expose: t }) {
-		let r = e, i = Ze(r.deps), { view: s, recordView: l, filters: d, pages: f, summary: m, pool: _, detail: y, loading: b, error: x, active: w, openFilter: T } = i, O = h({}), j = [
+		let r = e, i = nt(r.deps), { view: s, recordView: l, filters: d, pages: f, summary: m, pool: _, detail: y, loading: b, error: x, active: w, openFilter: T } = i, O = h({}), j = [
 			"current",
 			"history",
 			"traffic"
@@ -1141,7 +1157,7 @@ var Qe = {
 			current: "当前租约",
 			history: "线路历史",
 			traffic: "请求流量"
-		}, N = C(() => we(d, {
+		}, N = C(() => Oe(d, {
 			current: f.current.state,
 			history: f.history.state,
 			traffic: f.traffic.state
@@ -1168,17 +1184,18 @@ var Qe = {
 			setVisible: i.setVisible,
 			setView: i.setView,
 			closeDetail: i.closeDetail
-		}), (t, r) => (n(), k("div", Qe, [
-			a(c(be, {
+		}), (t, r) => (n(), k("div", rt, [
+			a(c(we, {
 				pool: D(_),
-				loading: D(b)
+				loading: D(b),
+				onRefresh: r[0] ||= (e) => D(i).load()
 			}, null, 8, ["pool", "loading"]), [[E, D(s) === "pool"]]),
-			a(v("div", $e, [v("div", et, [
-				v("div", null, [r[7] ||= v("span", null, "累计可观测流量", -1), v("strong", tt, g(D(m) ? D(J)(D(m).total_bytes) : "—"), 1)]),
-				v("div", null, [r[8] ||= v("span", null, "今日可观测流量", -1), v("strong", nt, g(D(m) ? D(J)(D(m).today_bytes) : "—"), 1)]),
-				v("div", null, [r[9] ||= v("span", null, "今日请求记录", -1), v("strong", rt, g(D(m) ? D(m).today_request_count ?? D(m).today_browser_count ?? "—" : "—"), 1)]),
-				v("div", null, [r[10] ||= v("span", null, "今日新建线路", -1), v("strong", it, g(D(m)?.today_route_count ?? "—"), 1)])
-			]), v("div", at, [v("div", ot, [
+			a(v("div", it, [v("div", at, [
+				v("div", null, [r[8] ||= v("span", null, "累计可观测流量", -1), v("strong", ot, g(D(m) ? D(J)(D(m).total_bytes) : "—"), 1)]),
+				v("div", null, [r[9] ||= v("span", null, "今日可观测流量", -1), v("strong", st, g(D(m) ? D(J)(D(m).today_bytes) : "—"), 1)]),
+				v("div", null, [r[10] ||= v("span", null, "今日请求记录", -1), v("strong", ct, g(D(m) ? D(m).today_request_count ?? D(m).today_browser_count ?? "—" : "—"), 1)]),
+				v("div", null, [r[11] ||= v("span", null, "今日新建线路", -1), v("strong", lt, g(D(m)?.today_route_count ?? "—"), 1)])
+			]), v("div", ut, [v("div", dt, [
 				v("div", {
 					class: "pt-view-tabs",
 					role: "tablist",
@@ -1194,20 +1211,20 @@ var Qe = {
 					tabindex: D(l) === e ? 0 : -1,
 					class: S({ "is-active": D(l) === e }),
 					onClick: (t) => D(i).setRecordView(e)
-				}, [A(g(M[e]) + " ", 1), v("span", null, g(D(x) ? "—" : D(f)[e].total), 1)], 10, st)), 64))], 32),
-				v("div", ct, [v("span", lt, g(D(x) ? "数据暂不可用" : `${I.value.total.toLocaleString()} 条记录`), 1), c(P, {
+				}, [A(g(M[e]) + " ", 1), v("span", null, g(D(x) ? "—" : D(f)[e].total), 1)], 10, ft)), 64))], 32),
+				v("div", pt, [v("span", mt, g(D(x) ? "数据暂不可用" : `${I.value.total.toLocaleString()} 条记录`), 1), c(P, {
 					items: N.value,
 					onRemove: D(i).removeFilter
 				}, null, 8, ["items", "onRemove"])]),
-				v("div", ut, [
-					v("span", dt, [c(Ne, {
+				v("div", ht, [
+					v("span", gt, [c(Re, {
 						view: D(l),
 						filters: D(d),
 						state: I.value.state,
 						summary: D(m),
 						open: D(w) && D(T) === "all",
-						onChange: r[0] ||= (e, t) => L(D(l), e, t),
-						"onUpdate:open": r[1] ||= (e) => T.value = e ? "all" : null
+						onChange: r[1] ||= (e, t) => L(D(l), e, t),
+						"onUpdate:open": r[2] ||= (e) => T.value = e ? "all" : null
 					}, null, 8, [
 						"view",
 						"filters",
@@ -1219,8 +1236,8 @@ var Qe = {
 						key: 0,
 						type: "button",
 						class: "ui-link",
-						onClick: r[2] ||= (...e) => D(i).resetFilters && D(i).resetFilters(...e)
-					}, "清筛")) : u("", !0),
+						onClick: r[3] ||= (...e) => D(i).resetFilters && D(i).resetFilters(...e)
+					}, "清除筛选")) : u("", !0),
 					v("button", {
 						type: "button",
 						class: "ui-link",
@@ -1231,8 +1248,8 @@ var Qe = {
 						type: "button",
 						class: "ui-button pt-refresh-btn ui-refresh-button",
 						disabled: D(b),
-						onClick: r[3] ||= (e) => D(i).load()
-					}, g(D(b) ? "刷新中…" : "刷新"), 9, ft)
+						onClick: r[4] ||= (e) => D(i).load()
+					}, g(D(b) ? "刷新中…" : "刷新"), 9, _t)
 				])
 			]), (n(), k(p, null, o(j, (t) => a(v("section", {
 				id: `proxy-panel-${t}`,
@@ -1242,7 +1259,7 @@ var Qe = {
 				"aria-hidden": D(l) !== t,
 				"data-proxy-panel": t,
 				class: "pt-panel"
-			}, [c(He, {
+			}, [c(qe, {
 				ref_for: !0,
 				ref: (e) => {
 					e && (O.value[t] = e);
@@ -1259,9 +1276,9 @@ var Qe = {
 				"scroll-revision": D(i).scrollRevision[t],
 				"facet-label": e.deps.facetLabel,
 				onFilter: (e, n) => L(t, e, n),
-				"onUpdate:openFilter": r[4] ||= (e) => T.value = e,
+				"onUpdate:openFilter": r[5] ||= (e) => T.value = e,
 				onDetail: D(i).openDetail,
-				onRetry: r[5] ||= (e) => D(i).load()
+				onRetry: r[6] ||= (e) => D(i).load()
 			}, null, 8, [
 				"view",
 				"items",
@@ -1297,18 +1314,18 @@ var Qe = {
 				"label",
 				"onUpdate:page",
 				"onUpdate:size"
-			])], 8, pt), [[E, D(l) === t]])), 64))])], 512), [[E, D(s) === "records"]]),
-			c(Ke, {
+			])], 8, vt), [[E, D(l) === t]])), 64))])], 512), [[E, D(s) === "records"]]),
+			c(Ze, {
 				snapshot: D(y),
 				"facet-label": e.deps.facetLabel,
-				onClose: r[6] ||= (e) => D(i).closeDetail()
+				onClose: r[7] ||= (e) => D(i).closeDetail()
 			}, null, 8, ["snapshot", "facet-label"])
 		]));
 	}
 });
 // src/proxy.ts
-function ht(e, t = {}) {
-	let n = w(mt, { deps: t }), r = n.mount(e);
+function bt(e, t = {}) {
+	let n = w(yt, { deps: t }), r = n.mount(e);
 	return {
 		load: r.load,
 		setVisible: r.setVisible,
@@ -1317,4 +1334,4 @@ function ht(e, t = {}) {
 		destroy: () => n.unmount()
 	};
 }
-export { ht as mountProxyTraffic };
+export { bt as mountProxyTraffic };

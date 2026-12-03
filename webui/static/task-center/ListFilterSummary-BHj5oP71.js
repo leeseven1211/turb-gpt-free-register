@@ -120,7 +120,7 @@ var C = /* @__PURE__ */ e({
 			_: 3
 		}, 8, ["open"]));
 	}
-}), [["__scopeId", "data-v-0634183a"]]), O = ["title"], k = {
+}), [["__scopeId", "data-v-854ebabd"]]), O = ["title"], k = {
 	key: 0,
 	class: "list-cell-secondary"
 }, A = /*#__PURE__*/ p(/* @__PURE__ */ e({

@@ -113,10 +113,6 @@ defineExpose({
 <template>
  <div class="ov-page" :class="{'is-mounted':mounted}">
   <div class="ov-section-head">
-   <div class="ov-section-title">
-    <h2>服务脉搏</h2>
-    <p>邮箱 · 账号 · Codex · 套餐 · 提炼 · 代理 · 任务</p>
-   </div>
    <div class="ov-section-actions">
     <span class="ov-updated"><i aria-hidden="true"></i>{{updatedLabel}}</span>
     <button type="button" class="ov-refresh ui-refresh-button" :disabled="loading" @click="owner.load()">
@@ -336,7 +332,7 @@ defineExpose({
 .ov-page.is-mounted{opacity:1;transform:none}
 .ov-page *{box-sizing:border-box}
 .ov-section-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:none}
-.ov-section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;padding:2px 2px 0}
+.ov-section-head{display:flex;align-items:center;justify-content:flex-end;gap:10px 16px;flex-wrap:wrap;padding:0 2px}
 .ov-section-title{display:flex;align-items:baseline;gap:11px;flex-wrap:wrap;min-width:0}
 .ov-section-head h2{margin:0;font-size:18px;line-height:1.3;letter-spacing:-.015em;font-weight:700}
 .ov-section-head p{margin:0;color:#647086;font-size:12px;line-height:1.4}
@@ -430,7 +426,7 @@ defineExpose({
 .ov-mini-grid strong.is-warn{color:#b46a12}
 .ov-mini-grid strong.is-danger{color:#c0392b}
 
-.ov-bars{display:flex;flex-direction:column;gap:9px;margin:0;padding:0;list-style:none;min-width:0}
+.ov-bars{display:flex;flex-direction:column;gap:9px;margin:0;padding:0;list-style:none;min-width:0;max-height:220px;overflow:auto}
 .ov-bars li{display:flex;flex-direction:column;gap:5px;min-width:0}
 .ov-bar-label{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}
 .ov-bar-label span{min-width:0;color:#3d4659;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, useId} from 'vue';
+import {computed, ref, useId, watch} from 'vue';
 import type {Facets, TaskFilters} from '../../api/tasks';
 import {clearColumnFilter, filterSummary, isFilterActive, type FilterColumn} from './filterDefinitions';
 import {label, labels} from './presentation';
@@ -8,8 +8,10 @@ import TaskTypeFilter from './TaskTypeFilter.vue';
 const props = defineProps<{column: FilterColumn; modelValue: TaskFilters; facets: Facets}>();
 const emit = defineEmits<{'update:modelValue': [TaskFilters]; done: []}>();
 const fieldId = useId();
+const optionSearch = ref('');
 const field = computed(() => props.column.fields[0]!);
 const selected = computed(() => props.modelValue[field.value]);
+watch(() => props.column.key, () => { optionSearch.value = ''; });
 const allLabels: Record<string, string> = {task_type: '全部类型', status: '全部状态', target_status: '全部目标状态', run_count: '全部次数', stage: '全部步骤'};
 const statusOptionLabels: Record<string, string> = {stopping: '请求停止', cancelling: '请求取消'};
 const options = computed(() => {
@@ -21,6 +23,11 @@ const options = computed(() => {
   return [...values].filter(value => !!value && (group !== 'status' || visibleStatuses.includes(value) || value === selected.value))
     .map(value => ({value, text: (group === 'status' && statusOptionLabels[value]) || facets.get(value)?.label || (value.includes(',')
       ? filterSummary(props.column, {...props.modelValue, [field.value]: value}, props.facets) : label(group, value)), count: facets.get(value)?.count}));
+});
+const filteredOptions = computed(() => {
+  const q = optionSearch.value.trim().toLowerCase();
+  if (!q) return options.value;
+  return options.value.filter(item => `${item.text} ${item.value}`.toLowerCase().includes(q));
 });
 
 function update(key: keyof TaskFilters, value: string) {
@@ -46,17 +53,21 @@ function clear() {
       <input :id="`${fieldId}-search`" :value="selected" type="search" :inputmode="column.key === 'task_id' ? 'numeric' : undefined"
         :placeholder="column.placeholder" @input="update(field, ($event.target as HTMLInputElement).value)">
     </div>
-    <div v-else-if="column.kind === 'select'" class="tc-filter-options" role="radiogroup" :aria-label="column.label">
-      <label class="tc-filter-option" :class="{'is-selected': !selected}">
-        <input type="radio" :name="fieldId" value="" :checked="!selected" @change="update(field, '')" @click="choose('', $event)">
-        <span class="tc-filter-option-label">{{ allLabels[column.group || ''] || '全部' }}</span>
-      </label>
-      <label v-for="item in options" :key="item.value" class="tc-filter-option" :class="{'is-selected': selected === item.value}">
-        <input type="radio" :name="fieldId" :value="item.value" :checked="selected === item.value" @change="update(field, item.value)" @click="choose(item.value, $event)">
-        <span class="tc-filter-option-label">{{ item.text }}</span>
-        <span v-if="item.count != null" class="tc-filter-option-count">{{ item.count }}</span>
-      </label>
-    </div>
+    <template v-else-if="column.kind === 'select'">
+      <input v-if="options.length > 8" v-model="optionSearch" type="search" class="list-filter-search" :aria-label="`搜索${column.label}选项`" placeholder="筛选选项..." autocomplete="off">
+      <div class="tc-filter-options" role="radiogroup" :aria-label="column.label">
+        <label v-if="!optionSearch.trim()" class="tc-filter-option" :class="{'is-selected': !selected}">
+          <input type="radio" :name="fieldId" value="" :checked="!selected" @change="update(field, '')" @click="choose('', $event)">
+          <span class="tc-filter-option-label">{{ allLabels[column.group || ''] || '全部' }}</span>
+        </label>
+        <label v-for="item in filteredOptions" :key="item.value" class="tc-filter-option" :class="{'is-selected': selected === item.value}">
+          <input type="radio" :name="fieldId" :value="item.value" :checked="selected === item.value" @change="update(field, item.value)" @click="choose(item.value, $event)">
+          <span class="tc-filter-option-label">{{ item.text }}</span>
+          <span v-if="item.count != null" class="tc-filter-option-count">{{ item.count }}</span>
+        </label>
+        <p v-if="!filteredOptions.length" class="tc-filter-hint">没有匹配的选项</p>
+      </div>
+    </template>
     <div v-else class="tc-filter-date-range">
       <p class="tc-filter-hint">按创建日期筛选任务。</p>
       <div class="tc-filter-field">

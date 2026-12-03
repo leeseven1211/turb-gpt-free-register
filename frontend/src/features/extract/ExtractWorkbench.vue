@@ -45,23 +45,18 @@ function setVisible(v:boolean){visible.value=v;work.setVisible(v);if(!v){openFil
 </script>
 <template>
  <section class="extract-page" :aria-busy="work.state.loading">
-  <header class="extract-toolbar">
-   <div class="extract-title">
-    <h1 class="ui-sr-only">提链工作台</h1>
+  <h1 class="ui-sr-only">提链工作台</h1>
+  <div class="ui-list extract-list-panel">
+  <div class="ui-list-toolbar extract-count-row" data-extract-count-row>
+   <div class="ui-list-toolbar__main extract-count-main">
+    <span class="ui-list-count extract-count">共 {{number(work.state.total)}} 条任务</span>
     <div v-if="work.state.summary" class="extract-metrics" aria-label="提链概况">
      <span>今日出链 <strong>{{number(work.state.summary.today_extracted)}}</strong></span>
      <span>待支付 <strong>{{number(work.state.summary.awaiting_payment)}}</strong></span>
     </div>
+    <div v-if="selected.size" class="extract-bulk-actions" role="group" aria-label="选中提链任务批量操作"><strong class="ui-list-bulkbar__count">已选 {{selected.size}} 项</strong><button type="button" class="ui-button" :disabled="work.state.bulkBusy" @click="work.bulkAction('sync_status')">同步原单</button><button type="button" class="ui-button" @click="work.bulkAction('links')">复制支付链接</button><button type="button" class="ui-button" @click="work.exportRows(false)">导出选中</button><button type="button" class="ui-link" @click="work.bulkAction('clear')">清除选择</button></div>
+    <ListFilterSummary :items="filterChips" @remove="changeFilter($event as FilterKey,'')"/>
    </div>
-   <div class="extract-toolbar-actions">
-    <button type="button" class="ui-button ui-refresh-button" @click="refresh">刷新</button>
-    <button type="button" class="ui-button" @click="work.exportRows(true)">导出当前筛选</button>
-    <button type="button" class="ui-button ui-button--primary" @click="openCreate">新建批次</button>
-   </div>
-  </header>
-  <div class="ui-list extract-list-panel">
-  <div class="ui-list-toolbar extract-count-row" data-extract-count-row>
-   <div class="ui-list-toolbar__main extract-count-main"><span class="ui-list-count extract-count">共 {{number(work.state.total)}} 条任务</span><div v-if="selected.size" class="extract-bulk-actions" role="group" aria-label="选中提链任务批量操作"><strong class="ui-list-bulkbar__count">已选 {{selected.size}} 项</strong><button type="button" class="ui-button" :disabled="work.state.bulkBusy" @click="work.bulkAction('sync_status')">同步原单</button><button type="button" class="ui-button" @click="work.bulkAction('links')">复制支付链接</button><button type="button" class="ui-button" @click="work.exportRows(false)">导出选中</button><button type="button" class="ui-link" @click="work.bulkAction('clear')">清除选择</button></div><ListFilterSummary :items="filterChips" @remove="changeFilter($event as FilterKey,'')"/></div>
    <div class="ui-list-toolbar__actions extract-count-actions">
     <button v-if="filterChips.length" type="button" class="ui-link" @click="resetFilters">清除筛选</button>
     <ExtractFilters column="batch" :values="filterValues" :providers="filterProviders" :batches="work.state.batches" :batch-busy="work.state.batchLoading" :open="openFilter==='batch'" @update:open="openFilter=$event?'batch':null" @change="changeFilter">
@@ -73,6 +68,9 @@ function setVisible(v:boolean){visible.value=v;work.setVisible(v);if(!v){openFil
     </ExtractFilters>
     <span class="extract-mobile-filter"><ExtractFilters omit-batch :values="filterValues" :providers="filterProviders" :batches="work.state.batches" :counts="work.state.counts" :open="openFilter==='all'" @update:open="openFilter=$event?'all':null" @change="changeFilter"/></span>
     <button v-if="query.batch" type="button" class="ui-link ui-link--danger extract-cancel" :title="batchScope" :disabled="Boolean(work.state.cancellingBatch)" @click="work.cancelBatch()">取消当前批次</button>
+    <button type="button" class="ui-button" @click="work.exportRows(true)">导出当前筛选</button>
+    <button type="button" class="ui-button ui-refresh-button" :disabled="work.state.loading" @click="refresh">{{ work.state.loading ? '刷新中…' : '刷新' }}</button>
+    <button type="button" class="ui-button ui-button--primary" @click="openCreate">新建批次</button>
    </div>
   </div>
   <p v-if="work.state.error" class="ui-list-feedback is-error" role="alert">{{work.state.error}} <button type="button" class="ui-link" @click="refresh">重试</button></p>
@@ -118,11 +116,11 @@ function setVisible(v:boolean){visible.value=v;work.setVisible(v);if(!v){openFil
      <section v-if="detail.stages" aria-label="阶段证据"><h3>执行阶段</h3><div v-for="(stage,key) in detail.stages" :key="key" class="extract-stage"><strong>{{({prepare:'准备',run:'运行',verify:'核验'})[key]||key}}</strong> · {{label(stage?.state||stage?.status)}} <span>{{stage?.step}}</span></div></section>
      <dl v-if="detail.payment_order" class="extract-facts"><div><dt>支付订单</dt><dd>{{detail.payment_order.remote_order_id||'等待平台回执'}}</dd></div><div><dt>支付提交</dt><dd>{{detail.payment_order.submission_state||'响应缺失'}}</dd></div><div><dt>支付状态</dt><dd>{{label(detail.payment_order.payment_state,'支付响应缺失')}}</dd></div></dl>
      <p v-if="detail.reconcile_halt?.halted" class="notice">{{detail.reconcile_halt.label||'已停止自动续查'}} · {{detail.reconcile_halt.reason}}</p>
-     <section class="extract-node-a" data-extract-node-a><h3>节点 A · 出手的东西 <small style="font-weight:500;font-size:12px;color:var(--ui-color-text-secondary);margin-left:6px">支付入口与二维码凭据</small></h3><p v-if="artifacts.state.nodeA.loading" role="status">读取支付入口中…</p><div v-else-if="artifacts.state.nodeA.error" role="alert"><p>{{artifacts.state.nodeA.error}}</p><button type="button" class="ui-button" @click="artifacts.loadNodeA(detail.task_id)">重新读取节点 A</button></div><template v-else-if="artifacts.state.nodeA.entry"><p>金额 {{artifacts.state.nodeA.entry.amount??'平台未返回'}} {{artifacts.state.nodeA.entry.currency||''}} · 有效期 {{artifacts.state.nodeA.entry.expires_at?time(artifacts.state.nodeA.entry.expires_at):'平台未返回'}}</p><div class="extract-detail-actions"><template v-for="key in (['payment_page_url','payment_url'] as const)" :key="key"><template v-if="paymentUrl(artifacts.state.nodeA.entry[key])"><a :href="paymentUrl(artifacts.state.nodeA.entry[key])" target="_blank" rel="noopener noreferrer">打开{{key==='payment_page_url'?'支付页面':'支付入口'}}</a><button type="button" class="ui-button" @click="artifacts.copyNodeA(key)">复制{{key==='payment_page_url'?'支付页面':'支付入口'}}</button></template></template><button v-if="artifacts.state.nodeA.entry.qr_data" type="button" class="ui-button" @click="artifacts.copyNodeA('qr_data')">复制节点 A 二维码</button></div><img v-if="nodeQrImages.length&&!nodeQrFailed" :src="nodeQrImages[nodeQrIndex]" width="208" height="208" alt="节点 A 支付二维码" referrerpolicy="no-referrer" @error="nodeQrError"><p v-else-if="nodeQrFailed">二维码图片加载失败，可使用支付链接或二维码原文。</p><pre v-if="artifacts.state.nodeA.entry.qr_data">{{artifacts.state.nodeA.entry.qr_data}}</pre></template><p v-else>这一步还没有支付入口</p></section>
-     <details v-if="detail.remote_raw"><summary>平台原文</summary><pre>{{detail.remote_raw}}</pre></details>
+     <section class="extract-node-a" data-extract-node-a><h3>支付凭据与二维码 <small style="font-weight:500;font-size:12px;color:var(--ui-color-text-secondary);margin-left:6px">支付入口与二维码凭据</small></h3><p v-if="artifacts.state.nodeA.loading" role="status">读取支付入口中…</p><div v-else-if="artifacts.state.nodeA.error" role="alert"><p>{{artifacts.state.nodeA.error}}</p><button type="button" class="ui-button" @click="artifacts.loadNodeA(detail.task_id)">重新读取支付入口</button></div><template v-else-if="artifacts.state.nodeA.entry"><p>金额 {{artifacts.state.nodeA.entry.amount??'平台未返回'}} {{artifacts.state.nodeA.entry.currency||''}} · 有效期 {{artifacts.state.nodeA.entry.expires_at?time(artifacts.state.nodeA.entry.expires_at):'平台未返回'}}</p><div class="extract-detail-actions"><template v-for="key in (['payment_page_url','payment_url'] as const)" :key="key"><template v-if="paymentUrl(artifacts.state.nodeA.entry[key])"><a :href="paymentUrl(artifacts.state.nodeA.entry[key])" target="_blank" rel="noopener noreferrer">打开{{key==='payment_page_url'?'支付页面':'支付入口'}}</a><button type="button" class="ui-button" @click="artifacts.copyNodeA(key)">复制{{key==='payment_page_url'?'支付页面':'支付入口'}}</button></template></template><button v-if="artifacts.state.nodeA.entry.qr_data" type="button" class="ui-button" @click="artifacts.copyNodeA('qr_data')">复制二维码内容</button></div><img v-if="nodeQrImages.length&&!nodeQrFailed" :src="nodeQrImages[nodeQrIndex]" width="208" height="208" alt="支付二维码" referrerpolicy="no-referrer" @error="nodeQrError"><p v-else-if="nodeQrFailed">二维码图片加载失败，可使用支付链接或二维码原文。</p><pre v-if="artifacts.state.nodeA.entry.qr_data">{{artifacts.state.nodeA.entry.qr_data}}</pre></template><p v-else>这一步还没有支付入口</p></section>
+     <details v-if="detail.remote_raw"><summary>平台原文</summary><pre>{{typeof detail.remote_raw==='object'?JSON.stringify(detail.remote_raw,null,2):detail.remote_raw}}</pre></details>
      <section><h3>执行时间线</h3><ol class="extract-timeline"><li v-for="(event,index) in artifacts.state.detail?.events||[]" :key="index"><strong>{{event.label||event.stage||'事件'}}</strong> · {{label(event.status,'')}} · {{time(event.at||event.created_at||event.time)}}<p v-if="event.message">{{event.message}}</p></li></ol><p v-if="!artifacts.state.detail?.events?.length">暂无阶段事件</p></section>
-     <details v-if="artifacts.state.detail?.history?.length" data-extract-history><summary>历史运行 {{artifacts.state.detail.history.length}} 次</summary><article v-for="(run,index) in artifacts.state.detail.history" :key="String(run.run_id||index)"><h4>运行 #{{run.run_id||index+1}}</h4><p data-extract-run-outcome>{{historyOutcome(run)}}</p><pre>{{run}}</pre></article></details>
-     <details><summary>完整任务记录</summary><pre>{{detail}}</pre></details>
+     <details v-if="artifacts.state.detail?.history?.length" data-extract-history><summary>历史运行 {{artifacts.state.detail.history.length}} 次</summary><article v-for="(run,index) in artifacts.state.detail.history" :key="String(run.run_id||index)"><h4>运行 #{{run.run_id||index+1}}</h4><p data-extract-run-outcome>{{historyOutcome(run)}}</p><pre>{{JSON.stringify(run,null,2)}}</pre></article></details>
+     <details><summary>完整任务记录</summary><pre>{{JSON.stringify(detail,null,2)}}</pre></details>
     </template>
    </div>
    <footer><button type="button" class="ui-button" @click="artifacts.closeDetail">关闭</button></footer>
@@ -167,21 +165,21 @@ function setVisible(v:boolean){visible.value=v;work.setVisible(v);if(!v){openFil
 .extract-toolbar { justify-content:space-between; }
 .extract-toolbar-actions .ui-button { min-height:32px; height:32px; padding:0 12px; }
 .extract-title { gap:8px 18px; }
-.extract-metrics { color:var(--ui-color-text-secondary); font-size:12.5px; gap:8px 10px; font-variant-numeric:tabular-nums; }
+.extract-metrics { color:var(--ui-color-text-secondary); font-size:12px; gap:6px 8px; font-variant-numeric:tabular-nums; }
 .extract-metrics span {
-  display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 12px;
+  display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 10px;
   border:1px solid var(--ui-color-border); border-radius:var(--ui-radius-pill,999px);
-  background:var(--ui-color-surface); box-shadow:0 1px 2px rgba(16,24,40,.04);
+  background:var(--ui-color-surface-subtle);
   white-space:nowrap; font-weight:550;
 }
 .extract-metrics span::before {
-  content:''; width:7px; height:7px; border-radius:50%; flex:none;
-  background:var(--ui-color-success); box-shadow:0 0 0 3px rgba(31,157,117,.14);
+  content:''; width:6px; height:6px; border-radius:50%; flex:none;
+  background:var(--ui-color-success); box-shadow:0 0 0 2px rgba(31,157,117,.14);
 }
 .extract-metrics span:last-child::before {
-  background:var(--ui-color-warning); box-shadow:0 0 0 3px rgba(201,130,22,.16);
+  background:var(--ui-color-warning); box-shadow:0 0 0 2px rgba(201,130,22,.16);
 }
-.extract-metrics strong { margin-inline-start:2px; color:var(--ui-color-text); font-size:14.5px; font-weight:720; font-stretch:105%; }
+.extract-metrics strong { margin-inline-start:1px; color:var(--ui-color-text); font-size:13px; font-weight:700; }
 .extract-metrics span:last-child strong { color:var(--ui-color-warning); }
 .extract-list-panel { flex:1; min-height:0; box-shadow:var(--ui-shadow-sm); }
 .extract-count-main :deep(.list-filter-summary) { flex:1; }

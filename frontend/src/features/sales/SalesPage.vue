@@ -153,35 +153,34 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
 <template>
   <section v-show="visible" class="sales-page" aria-label="贩卖区">
     <div class="ui-list sales-workspace">
-      <header class="sales-head">
-        <div><h1>贩卖区</h1><p>管理账号销售条目、店铺商品和同步回执</p></div>
-        <div class="sales-head-actions"><button type="button" class="ui-button" data-open-add @click="addOpen=true;void focusDialog()">加入待售</button><button type="button" class="ui-button" data-open-management @click="managementOpen=true;managementTab='shops';void focusDialog()">店铺与来源</button><button type="button" class="ui-button" data-open-jobs @click="openJobs">任务回执</button></div>
-      </header>
-
-      <div class="sales-tabs" role="tablist" aria-label="销售状态">
-        <button v-for="[value,label,key] in statusTabs" :key="key" type="button" role="tab" :data-status="key" :aria-selected="list.status.value===value" :class="{'is-active':list.status.value===value}" @click="list.setStatus(value)">{{label}}<span>{{list.counts.value[key as keyof typeof list.counts.value]}}</span></button>
+      <div class="sales-tabs-bar">
+        <div class="sales-tabs" role="tablist" aria-label="销售状态">
+          <button v-for="[value,label,key] in statusTabs" :key="key" type="button" role="tab" :data-status="key" :aria-selected="list.status.value===value" :class="{'is-active':list.status.value===value}" @click="list.setStatus(value)">{{label}}<span>{{list.counts.value[key as keyof typeof list.counts.value]}}</span></button>
+        </div>
+        <div class="sales-head-actions"><button type="button" class="ui-button ui-button--primary" data-open-add @click="addOpen=true;void focusDialog()">加入待售</button><button type="button" class="ui-button" data-open-management @click="managementOpen=true;managementTab='shops';void focusDialog()">店铺与来源</button><button type="button" class="ui-button" data-open-jobs @click="openJobs">任务回执</button></div>
       </div>
       <div class="ui-list-toolbar sales-toolbar">
         <div class="ui-list-toolbar__main">
           <span class="ui-list-count">{{list.total.value.toLocaleString()}} 条</span>
-          <span v-if="selectedCount" class="sales-selection" role="status">已选 {{selectedCount}} 项</span>
           <input v-model="list.query.value" class="sales-search" type="search" placeholder="搜索邮箱、订单号或商品" aria-label="搜索销售条目" @keyup.enter="list.page.value=1;list.refresh()">
           <select v-model="list.sourceId.value" aria-label="账号来源" @change="list.page.value=1;list.clearSelection();list.refresh()"><option value="">全部来源</option><option v-for="source in sources" :key="source.id" :value="source.id">{{source.name}}</option></select>
           <select v-model="list.shopId.value" aria-label="店铺" @change="list.page.value=1;list.clearSelection();list.refresh()"><option :value="null">全部店铺</option><option v-for="shop in shops" :key="shop.id" :value="shop.id">{{shop.name}}</option></select>
+          <div v-if="selectedCount" class="sales-bulk-actions" role="group" aria-label="选中销售条目批量操作">
+            <span class="sales-selection" role="status">已选 {{selectedCount}} 项</span>
+            <button type="button" class="ui-button" data-open-listing @click="openListing">选择商品上架</button>
+            <button type="button" class="ui-button" data-bulk-status="listed" @click="list.changeStatus('listed')">标记已上架</button>
+            <button type="button" class="ui-button" data-bulk-status="sold" @click="list.changeStatus('sold')">标记已售出</button>
+            <button type="button" class="ui-button" data-bulk-status="for_sale" @click="list.changeStatus('for_sale')">撤销售出</button>
+          </div>
         </div>
         <div class="ui-list-toolbar__actions">
-          <button type="button" class="ui-button" :disabled="!selectedCount" data-open-listing @click="openListing">选择商品上架</button>
-          <button type="button" class="ui-button" :disabled="!selectedCount" data-bulk-status="listed" @click="list.changeStatus('listed')">标记已上架</button>
-          <button type="button" class="ui-button" :disabled="!selectedCount" data-bulk-status="sold" @click="list.changeStatus('sold')">标记已售出</button>
-          <button type="button" class="ui-button" :disabled="!selectedCount" data-bulk-status="for_sale" @click="list.changeStatus('for_sale')">撤销售出</button>
-          <button type="button" class="ui-button" :disabled="list.loading.value" @click="refreshAll">刷新</button>
+          <button type="button" class="ui-button ui-refresh-button" data-sales-refresh :disabled="list.loading.value" @click="refreshAll">{{list.loading.value?'刷新中…':'刷新'}}</button>
           <button type="button" class="ui-button" :disabled="list.shopId.value==null" @click="syncShop">立即同步</button>
         </div>
       </div>
       <div v-if="metaError" class="ui-list-feedback is-error sales-meta-error" data-sales-meta-error role="alert"><span>{{metaError}}</span><button type="button" class="ui-link" :disabled="metaLoading" @click="loadMeta">重试</button></div>
       <div v-if="batchReceipts.length" class="ui-list-feedback is-error sales-receipt-banner" data-sales-batch-receipts role="alert"><div class="sales-receipt-head"><span>部分条目状态更新失败（已保留勾选以便重试）：</span><button type="button" class="ui-link" data-dismiss-receipts @click="batchReceipts=[]">关闭</button></div><ul class="sales-receipt-list"><li v-for="receipt in batchReceipts" :key="receipt.id">#{{receipt.id}} · {{receipt.status}}<template v-if="receipt.error_code"> · {{receipt.error_code}}</template><template v-if="receipt.message">：{{receipt.message}}</template></li></ul></div>
       <div v-for="shop in syncErrors" :key="shop.id" class="sales-sync-error" :data-shop-sync-error="shop.id" role="alert"><strong>{{shop.name}}：{{syncError(shop)}}</strong><span>上次成功同步：{{syncTime(shop.last_synced_at)}}；列表保留上次确认的数据。</span></div>
-      <div v-if="list.loading.value" class="sales-loading" aria-live="polite">正在加载销售条目…</div>
       <div class="ui-table-scroll">
         <table class="ui-table ui-table--sticky-end sales-table">
           <thead><tr><th class="ui-col-check"><input type="checkbox" :checked="pageSelected" :indeterminate="selectedCount>0&&!pageSelected" aria-label="选择当前页" @change="toggleAll"></th><th>账号与来源</th><th>销售状态</th><th>店铺 / 商品</th><th>订单与金额</th><th>同步与归档</th><th>操作</th></tr></thead>
@@ -223,7 +222,7 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
 <div class="sales-dialog-body sales-jobs">
 <p v-if="jobsLoading" class="sales-empty">正在读取任务回执…</p><p v-else-if="jobsError" class="sales-notice sales-notice--warning" role="alert">{{jobsError}} <button type="button" class="ui-link" @click="openJobs">重试</button></p><p v-else-if="!jobs.length" class="sales-empty">暂无销售任务。</p><article v-for="job in jobs" :key="String(job.id)"><strong>{{jobActionLabel(job.action)}} · {{jobStatusLabel(job.status)}}</strong><span>任务 {{job.task_id||job.id}}<template v-if="job.error_code"> · {{job.error_code}}</template></span><small v-if="job.error_message">{{job.error_message}}</small><pre v-if="job.result_summary">{{jobSummary(job.result_summary)}}</pre><ul v-if="jobItems(job).length"><li v-for="(result,index) in jobItems(job)" :key="`${String(job.id)}-${index}`">#{{result.id??'—'}} · {{jobStatusLabel(String(result.status||''))}} · {{result.error_code||'完成'}}<template v-if="result.message">：{{result.message}}</template></li></ul><button v-if="job.task_id||job.run_id" type="button" class="ui-link" @click="openTask(job)">查看任务详情</button></article></div></section>
       <section v-else class="sales-dialog sales-dialog--wide" role="dialog" aria-modal="true" aria-labelledby="salesEventsTitle"><header><div><h2 id="salesEventsTitle">条目历史</h2><p>{{eventsItem?.email}} · 销售条目 #{{eventsItem?.id}}</p></div><button type="button" class="ui-button" @click="closeDialogs">关闭</button></header>
-<div class="sales-dialog-body sales-events"><p v-if="eventsLoading" class="sales-empty">正在读取条目历史…</p><p v-else-if="eventsError" class="sales-notice sales-notice--warning" role="alert">{{eventsError}} <button type="button" class="ui-link" @click="eventsItem&&openEvents(eventsItem)">重试</button></p><p v-else-if="!events.length" class="sales-empty">暂无变更记录。</p><article v-for="event in events" :key="event.id"><strong>{{event.event}}</strong><time>{{event.created_at}}</time><pre>{{JSON.stringify(event.changes,null,2)}}</pre></article></div></section>
+<div class="sales-dialog-body sales-events"><p v-if="eventsLoading" class="sales-empty">正在读取条目历史…</p><p v-else-if="eventsError" class="sales-notice sales-notice--warning" role="alert">{{eventsError}} <button type="button" class="ui-link" @click="eventsItem&&openEvents(eventsItem)">重试</button></p><p v-else-if="!events.length" class="sales-empty">暂无变更记录。</p><article v-for="event in events" :key="event.id"><div class="sales-event-head"><strong>{{event.event}}</strong><time>{{syncTime(event.created_at)}}</time></div><dl v-if="event.changes && Object.keys(event.changes).length" class="sales-event-changes"><div v-for="(val,key) in event.changes" :key="String(key)"><dt>{{key}}</dt><dd>{{typeof val==='object'&&val!==null?JSON.stringify(val):String(val??'—')}}</dd></div></dl><details v-if="event.changes && Object.keys(event.changes).length" class="sales-event-raw"><summary>原始变更数据</summary><pre>{{JSON.stringify(event.changes,null,2)}}</pre></details></article></div></section>
     </div>
   </section>
 </template>

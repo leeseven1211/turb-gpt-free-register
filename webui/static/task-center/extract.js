@@ -4,9 +4,9 @@ import { a as N, i as P, r as F } from "./taskIds-BlchWwUp.js";
 import { a as I, n as L, t as ee } from "./bulkMutations-3wwPI3-H.js";
 import { t as te } from "./useNativeDialog-DWisXYg9.js";
 import { t as ne } from "./ListPagination-DkDYBtdx.js";
-import { n as R, r as z, t as re } from "./ListFilterSummary-CVBQXPLg.js";
+import { n as R, r as z, t as re } from "./ListFilterSummary-BHj5oP71.js";
 import { t as ie } from "./TableState-DIqc-308.js";
-import { t as ae } from "./ListResult-CkJjKQHM.js";
+import { t as ae } from "./ListResult-DB6ymNQb.js";
 // src/api/extract.ts
 var B = "/api/extract-workbench";
 function V(e) {
@@ -1039,8 +1039,9 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 	"value",
 	"checked",
 	"disabled",
-	"onChange"
-], We = { key: 0 }, Ge = { class: "list-filter-actions" }, Ke = /*#__PURE__*/ O(/* @__PURE__ */ e({
+	"onChange",
+	"onClick"
+], We = { key: 0 }, Ge = { class: "list-filter-actions" }, Ke = ["disabled"], qe = /*#__PURE__*/ O(/* @__PURE__ */ e({
 	__name: "ExtractFilters",
 	props: {
 		column: {},
@@ -1064,10 +1065,16 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 		function b(e) {
 			l("change", f.value, e);
 		}
-		function x(e) {
+		function w(e, t) {
+			t.detail <= 0 || (b(e), l("update:open", !1));
+		}
+		function T() {
+			b(""), l("update:open", !1);
+		}
+		function D(e) {
 			d.value = e;
 		}
-		let w = C(() => f.value === "provider" ? [{
+		let O = C(() => f.value === "provider" ? [{
 			value: "",
 			label: "全部平台"
 		}, ...s.providers.map((e) => ({
@@ -1110,10 +1117,10 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 			active: e.column ? !!e.values[e.column] : Object.values(e.values).some(Boolean),
 			summary: h.value,
 			open: e.open,
-			"onUpdate:open": s[4] ||= (e) => l("update:open", e)
+			"onUpdate:open": s[3] ||= (e) => l("update:open", e)
 		}, {
 			default: n(() => [y("div", Ie, [
-				e.column ? u("", !0) : (t(), k("div", Le, [s[5] ||= A("筛选列", -1), y("div", Re, [(t(), k(m, null, a(o, (t, n) => i(y("label", {
+				e.column ? u("", !0) : (t(), k("div", Le, [s[4] ||= A("筛选列", -1), y("div", Re, [(t(), k(m, null, a(o, (t, n) => i(y("label", {
 					key: n,
 					class: "list-filter-option"
 				}, [y("input", {
@@ -1121,7 +1128,7 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 					name: `extract-column-${t}`,
 					value: n,
 					checked: d.value === n,
-					onChange: (e) => x(n)
+					onChange: (e) => D(n)
 				}, null, 40, ze), y("span", null, _(t), 1)], 512), [[E, n !== "batch" || !e.omitBatch]])), 64))])])),
 				y("div", Q, [A(_(o[f.value]) + " ", 1), f.value === "query" ? (t(), k("input", {
 					key: 0,
@@ -1130,13 +1137,15 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 					"aria-label": "筛选账号值",
 					placeholder: "邮箱或任务号",
 					onChange: s[0] ||= (e) => b(e.target.value),
-					onKeydown: s[1] ||= p((e) => l("update:open", !1), ["enter"])
+					onKeydown: s[1] ||= p(x((e) => {
+						b(e.target.value), l("update:open", !1);
+					}, ["prevent"]), ["enter"])
 				}, null, 40, Be)) : (t(), k("div", {
 					key: 1,
 					class: "list-filter-options",
 					role: "radiogroup",
 					"aria-label": `筛选${o[f.value]}值`
-				}, [(t(!0), k(m, null, a(w.value, (n) => (t(), k("label", {
+				}, [(t(!0), k(m, null, a(O.value, (n) => (t(), k("label", {
 					key: n.value,
 					class: S(["list-filter-option", { "is-disabled": e.batchBusy && f.value === "batch" }]),
 					"data-extract-option": n.value
@@ -1147,7 +1156,8 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						value: n.value,
 						checked: h.value === n.value,
 						disabled: e.batchBusy && f.value === "batch",
-						onChange: (e) => b(n.value)
+						onChange: (e) => b(n.value),
+						onClick: (e) => w(n.value, e)
 					}, null, 40, Ue),
 					y("span", null, _(n.label), 1),
 					n.count === void 0 ? u("", !0) : (t(), k("small", We, _(n.count), 1))
@@ -1155,11 +1165,12 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 				f.value === "batch" ? c(r.$slots, "default", {}, void 0, !0, 1) : u("", !0),
 				y("div", Ge, [y("button", {
 					type: "button",
-					onClick: s[2] ||= (e) => b("")
-				}, "清除此列"), y("button", {
+					disabled: !h.value,
+					onClick: T
+				}, "清除此列", 8, Ke), y("button", {
 					type: "button",
 					class: "list-filter-primary",
-					onClick: s[3] ||= (e) => l("update:open", !1)
+					onClick: s[2] ||= (e) => l("update:open", !1)
 				}, "完成")])
 			])]),
 			_: 3
@@ -1171,81 +1182,81 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 			"open"
 		]));
 	}
-}), [["__scopeId", "data-v-afa1ea5e"]]), qe = ["aria-busy"], Je = { class: "extract-toolbar" }, Ye = { class: "extract-title" }, Xe = {
+}), [["__scopeId", "data-v-9a34b2e7"]]), Je = ["aria-busy"], Ye = { class: "ui-list extract-list-panel" }, Xe = {
+	class: "ui-list-toolbar extract-count-row",
+	"data-extract-count-row": ""
+}, Ze = { class: "ui-list-toolbar__main extract-count-main" }, Qe = { class: "ui-list-count extract-count" }, $e = {
 	key: 0,
 	class: "extract-metrics",
 	"aria-label": "提链概况"
-}, Ze = { class: "extract-toolbar-actions" }, Qe = { class: "ui-list extract-list-panel" }, $e = {
-	class: "ui-list-toolbar extract-count-row",
-	"data-extract-count-row": ""
-}, et = { class: "ui-list-toolbar__main extract-count-main" }, tt = { class: "ui-list-count extract-count" }, nt = {
-	key: 0,
+}, et = {
+	key: 1,
 	class: "extract-bulk-actions",
 	role: "group",
 	"aria-label": "选中提链任务批量操作"
-}, rt = { class: "ui-list-bulkbar__count" }, it = ["disabled"], at = { class: "ui-list-toolbar__actions extract-count-actions" }, ot = {
+}, tt = { class: "ui-list-bulkbar__count" }, nt = ["disabled"], rt = { class: "ui-list-toolbar__actions extract-count-actions" }, it = {
 	key: 0,
 	class: "extract-batch-message",
 	role: "status"
-}, st = {
+}, at = {
 	key: 1,
 	class: "extract-batch-message",
 	role: "alert"
-}, ct = { class: "extract-mobile-filter" }, lt = ["title", "disabled"], ut = {
+}, ot = { class: "extract-mobile-filter" }, st = ["title", "disabled"], ct = ["disabled"], lt = {
 	key: 0,
 	class: "ui-list-feedback is-error",
 	role: "alert"
-}, dt = {
+}, ut = {
 	class: "ui-table ui-table--sticky-end extract-table",
 	"aria-label": "提链任务"
-}, ft = { class: "ui-col-check" }, pt = ["checked"], mt = { class: "ui-col-check" }, ht = [
+}, dt = { class: "ui-col-check" }, ft = ["checked"], pt = { class: "ui-col-check" }, mt = [
 	"aria-label",
 	"checked",
 	"onChange"
-], gt = { class: "extract-tone" }, _t = { class: "extract-tone-label" }, vt = { key: 0 }, yt = { key: 1 }, bt = { key: 2 }, xt = { class: "ui-row-actions extract-row-actions" }, St = ["onClick"], Ct = ["disabled", "onClick"], wt = { class: "extract-dialog-body" }, Tt = { class: "extract-form-grid" }, Et = ["value"], Dt = ["value"], Ot = ["value"], kt = ["value"], At = ["value"], jt = ["value"], Mt = ["max"], Nt = { class: "extract-hint" }, Pt = { role: "status" }, Ft = {
+], ht = { class: "extract-tone" }, gt = { class: "extract-tone-label" }, _t = { key: 0 }, vt = { key: 1 }, yt = { key: 2 }, bt = { class: "ui-row-actions extract-row-actions" }, xt = ["onClick"], St = ["disabled", "onClick"], Ct = { class: "extract-dialog-body" }, wt = { class: "extract-form-grid" }, Tt = ["value"], Et = ["value"], Dt = ["value"], Ot = ["value"], kt = ["value"], At = ["value"], jt = ["max"], Mt = { class: "extract-hint" }, Nt = { role: "status" }, Pt = {
 	key: 0,
 	class: "error",
 	role: "alert"
-}, It = ["disabled"], Lt = ["disabled"], Rt = { class: "extract-dialog-body" }, zt = {
+}, Ft = ["disabled"], It = ["disabled"], Lt = { class: "extract-dialog-body" }, Rt = {
 	key: 0,
 	role: "status"
-}, Bt = {
+}, zt = {
 	key: 1,
 	class: "error",
 	role: "alert"
-}, Vt = {
+}, Bt = {
 	class: "extract-detail-actions",
 	role: "group",
 	"aria-label": "任务操作"
-}, Ht = ["disabled"], Ut = ["disabled"], Wt = ["disabled"], Gt = { class: "extract-facts" }, Kt = {
+}, Vt = ["disabled"], Ht = ["disabled"], Ut = ["disabled"], Wt = { class: "extract-facts" }, Gt = {
 	key: 0,
 	"aria-label": "阶段证据"
-}, qt = {
+}, Kt = {
 	key: 1,
 	class: "extract-facts"
-}, Jt = {
+}, qt = {
 	key: 2,
 	class: "notice"
-}, Yt = {
+}, Jt = {
 	class: "extract-node-a",
 	"data-extract-node-a": ""
-}, Xt = {
+}, Yt = {
 	key: 0,
 	role: "status"
-}, Zt = {
+}, Xt = {
 	key: 1,
 	role: "alert"
-}, Qt = { class: "extract-detail-actions" }, $t = ["href"], en = ["onClick"], tn = ["src"], nn = { key: 1 }, rn = { key: 2 }, an = { key: 3 }, on = { key: 3 }, sn = { class: "extract-timeline" }, cn = { key: 0 }, ln = { key: 0 }, un = {
+}, Zt = { class: "extract-detail-actions" }, Qt = ["href"], $t = ["onClick"], en = ["src"], tn = { key: 1 }, nn = { key: 2 }, rn = { key: 3 }, an = { key: 3 }, on = { class: "extract-timeline" }, sn = { key: 0 }, cn = { key: 0 }, ln = {
 	key: 4,
 	"data-extract-history": ""
-}, dn = { "data-extract-run-outcome": "" }, fn = { class: "extract-dialog-body" }, pn = {
+}, un = { "data-extract-run-outcome": "" }, dn = { class: "extract-dialog-body" }, fn = {
 	key: 0,
 	role: "status"
-}, mn = {
+}, pn = {
 	key: 0,
 	class: "error",
 	role: "alert"
-}, hn = { class: "extract-facts" }, gn = { class: "extract-detail-actions" }, _n = ["href"], vn = ["onClick"], yn = { key: 1 }, bn = ["src"], xn = { key: 1 }, Sn = { key: 1 }, Cn = /*#__PURE__*/ O(/* @__PURE__ */ e({
+}, mn = { class: "extract-facts" }, hn = { class: "extract-detail-actions" }, gn = ["href"], _n = ["onClick"], vn = { key: 1 }, yn = ["src"], bn = { key: 1 }, xn = { key: 1 }, Sn = /*#__PURE__*/ O(/* @__PURE__ */ e({
 	__name: "ExtractWorkbench",
 	props: { deps: {} },
 	setup(e, { expose: s }) {
@@ -1271,7 +1282,7 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 			removeLabel: `清除${oe[e]}筛选`
 		})));
 		function U(e, t) {
-			V.value = null, e === "batch" ? An(t) : (F[e] = t, F.page = 1, kn());
+			V.value = null, e === "batch" ? On(t) : (F[e] = t, F.page = 1, Dn());
 		}
 		function K() {
 			Object.assign(F, {
@@ -1280,13 +1291,13 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 				mode: "",
 				status: "",
 				page: 1
-			}), An("");
+			}), On("");
 		}
 		function fe(e) {
-			F.page = e, kn();
+			F.page = e, Dn();
 		}
 		function pe(e) {
-			F.page = 1, F.size = e, kn();
+			F.page = 1, F.size = e, Dn();
 		}
 		let _e = C(() => p.state.batchDetail?.title || `批次 #${F.batch}`);
 		function be(e) {
@@ -1337,7 +1348,7 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 				waiting: "active"
 			}[e || ""] || "neutral";
 		}
-		function Cn(e) {
+		function Ke(e) {
 			return {
 				paid: "success",
 				succeeded: "success",
@@ -1354,7 +1365,7 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 				canceled: "danger"
 			}[e || ""] || "neutral";
 		}
-		function wn(e) {
+		function Sn(e) {
 			return {
 				confirmed: "success",
 				plus: "success",
@@ -1363,11 +1374,11 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 				unavailable: "warning"
 			}[e || ""] || "neutral";
 		}
-		function Tn(e) {
+		function Cn(e) {
 			let t = W(e.status || e.task_status, "状态未记录"), n = e.error_info?.summary || e.error_message || e.error || e.message || "";
 			return n ? `${t} · ${n}` : t;
 		}
-		function En(e) {
+		function wn(e) {
 			let t = me(e), n = /^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})$/.exec(t);
 			return n ? {
 				text: n[1],
@@ -1378,21 +1389,21 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 				full: t
 			};
 		}
-		function Dn() {
+		function Tn() {
 			w.setProvider(w.state.provider);
 		}
-		function On() {
+		function En() {
 			ee.value && (ee.value.scrollTop = 0, ee.value.scrollLeft = 0);
 		}
-		async function kn(e = {}) {
+		async function Dn(e = {}) {
 			let t = e.quiet ? z : ++z;
-			await p.load(e), !e.quiet && t === z && O.value && !p.state.error && On();
+			await p.load(e), !e.quiet && t === z && O.value && !p.state.error && En();
 		}
-		async function An(e) {
+		async function On(e) {
 			let t = ++z;
-			await p.switchBatch(e), t === z && O.value && !p.state.error && On();
+			await p.switchBatch(e), t === z && O.value && !p.state.error && En();
 		}
-		function jn(e, t, n) {
+		function kn(e, t, n) {
 			if (e.target !== t || !t) return;
 			let r = t.getBoundingClientRect();
 			(e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) && n();
@@ -1400,35 +1411,35 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 		function $() {
 			j.value = !1, w.close();
 		}
-		function Mn() {
+		function An() {
 			$(), E.closeDialogs();
 		}
-		function Nn(e) {
+		function jn(e) {
 			O.value = e, p.setVisible(e), e || (V.value = null, $(), E.closeDialogs());
 		}
-		function Pn(e) {
+		function Mn(e) {
 			I.value.has(e) ? I.value.delete(e) : I.value.add(e);
 		}
-		function Fn(e) {
+		function Nn(e) {
 			p.state.items.forEach((t) => e ? I.value.add(String(t.task_id)) : I.value.delete(String(t.task_id)));
 		}
-		async function In() {
+		async function Pn() {
 			j.value = !0, await w.open(p.state.config || void 0), await w.preview();
 		}
-		async function Ln() {
+		async function Fn() {
 			let e = await w.submit();
-			e?.batch_id && ($(), await An(e.batch_id));
+			e?.batch_id && ($(), await On(e.batch_id));
 		}
-		async function Rn() {
-			await kn({ force: !0 });
+		async function In() {
+			await Dn({ force: !0 });
 		}
 		return o(() => p.load()), b(() => {
 			p.destroy(), w.destroy(), E.destroy();
 		}), s({
-			load: kn,
-			setVisible: Nn,
-			openCreate: In,
-			switchBatch: An,
+			load: Dn,
+			setVisible: jn,
+			openCreate: Pn,
+			switchBatch: On,
 			openDetail: E.openDetail,
 			showPaymentEntry: He,
 			taskAction: E.taskAction,
@@ -1438,82 +1449,67 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 			bulkAction: p.bulkAction,
 			cancelBatch: p.cancelBatch,
 			exportRows: p.exportRows,
-			closeDialogs: Mn
+			closeDialogs: An
 		}), (e, r) => (t(), k("section", {
 			class: "extract-page",
 			"aria-busy": D(p).state.loading
 		}, [
-			y("header", Je, [y("div", Ye, [r[54] ||= y("h1", { class: "ui-sr-only" }, "提链工作台", -1), D(p).state.summary ? (t(), k("div", Xe, [y("span", null, [r[52] ||= A("今日出链 ", -1), y("strong", null, _(D(q)(D(p).state.summary.today_extracted)), 1)]), y("span", null, [r[53] ||= A("待支付 ", -1), y("strong", null, _(D(q)(D(p).state.summary.awaiting_payment)), 1)])])) : u("", !0)]), y("div", Ze, [
-				y("button", {
-					type: "button",
-					class: "ui-button ui-refresh-button",
-					onClick: Rn
-				}, "刷新"),
-				y("button", {
-					type: "button",
-					class: "ui-button",
-					onClick: r[0] ||= (e) => D(p).exportRows(!0)
-				}, "导出当前筛选"),
-				y("button", {
-					type: "button",
-					class: "ui-button ui-button--primary",
-					onClick: In
-				}, "新建批次")
-			])]),
-			y("div", Qe, [
-				y("div", $e, [y("div", et, [
-					y("span", tt, "共 " + _(D(q)(D(p).state.total)) + " 条任务", 1),
-					I.value.size ? (t(), k("div", nt, [
-						y("strong", rt, "已选 " + _(I.value.size) + " 项", 1),
+			r[97] ||= y("h1", { class: "ui-sr-only" }, "提链工作台", -1),
+			y("div", Ye, [
+				y("div", Xe, [y("div", Ze, [
+					y("span", Qe, "共 " + _(D(q)(D(p).state.total)) + " 条任务", 1),
+					D(p).state.summary ? (t(), k("div", $e, [y("span", null, [r[52] ||= A("今日出链 ", -1), y("strong", null, _(D(q)(D(p).state.summary.today_extracted)), 1)]), y("span", null, [r[53] ||= A("待支付 ", -1), y("strong", null, _(D(q)(D(p).state.summary.awaiting_payment)), 1)])])) : u("", !0),
+					I.value.size ? (t(), k("div", et, [
+						y("strong", tt, "已选 " + _(I.value.size) + " 项", 1),
 						y("button", {
 							type: "button",
 							class: "ui-button",
 							disabled: D(p).state.bulkBusy,
-							onClick: r[1] ||= (e) => D(p).bulkAction("sync_status")
-						}, "同步原单", 8, it),
+							onClick: r[0] ||= (e) => D(p).bulkAction("sync_status")
+						}, "同步原单", 8, nt),
 						y("button", {
 							type: "button",
 							class: "ui-button",
-							onClick: r[2] ||= (e) => D(p).bulkAction("links")
+							onClick: r[1] ||= (e) => D(p).bulkAction("links")
 						}, "复制支付链接"),
 						y("button", {
 							type: "button",
 							class: "ui-button",
-							onClick: r[3] ||= (e) => D(p).exportRows(!1)
+							onClick: r[2] ||= (e) => D(p).exportRows(!1)
 						}, "导出选中"),
 						y("button", {
 							type: "button",
 							class: "ui-link",
-							onClick: r[4] ||= (e) => D(p).bulkAction("clear")
+							onClick: r[3] ||= (e) => D(p).bulkAction("clear")
 						}, "清除选择")
 					])) : u("", !0),
 					l(re, {
 						items: se.value,
-						onRemove: r[5] ||= (e) => U(e, "")
+						onRemove: r[4] ||= (e) => U(e, "")
 					}, null, 8, ["items"])
-				]), y("div", at, [
+				]), y("div", rt, [
 					se.value.length ? (t(), k("button", {
 						key: 0,
 						type: "button",
 						class: "ui-link",
 						onClick: K
 					}, "清除筛选")) : u("", !0),
-					l(Ke, {
+					l(qe, {
 						column: "batch",
 						values: H.value,
 						providers: J.value,
 						batches: D(p).state.batches,
 						"batch-busy": D(p).state.batchLoading,
 						open: V.value === "batch",
-						"onUpdate:open": r[7] ||= (e) => V.value = e ? "batch" : null,
+						"onUpdate:open": r[6] ||= (e) => V.value = e ? "batch" : null,
 						onChange: U
 					}, {
 						default: n(() => [
-							D(p).state.batchLoading ? (t(), k("p", ot, "正在读取批次…")) : u("", !0),
-							D(p).state.auxErrors.batches ? (t(), k("div", st, [r[55] ||= A(" 批次读取失败 ", -1), y("button", {
+							D(p).state.batchLoading ? (t(), k("p", it, "正在读取批次…")) : u("", !0),
+							D(p).state.auxErrors.batches ? (t(), k("div", at, [r[54] ||= A(" 批次读取失败 ", -1), y("button", {
 								type: "button",
 								class: "ui-link",
-								onClick: r[6] ||= (e) => be(D(p).state.batchPage)
+								onClick: r[5] ||= (e) => be(D(p).state.batchPage)
 							}, "重试")])) : u("", !0),
 							D(p).state.batchTotal > 20 ? (t(), v(ne, {
 								key: 2,
@@ -1539,14 +1535,14 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						"batch-busy",
 						"open"
 					]),
-					y("span", ct, [l(Ke, {
+					y("span", ot, [l(qe, {
 						"omit-batch": "",
 						values: H.value,
 						providers: J.value,
 						batches: D(p).state.batches,
 						counts: D(p).state.counts,
 						open: V.value === "all",
-						"onUpdate:open": r[8] ||= (e) => V.value = e ? "all" : null,
+						"onUpdate:open": r[7] ||= (e) => V.value = e ? "all" : null,
 						onChange: U
 					}, null, 8, [
 						"values",
@@ -1561,13 +1557,29 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						class: "ui-link ui-link--danger extract-cancel",
 						title: _e.value,
 						disabled: !!D(p).state.cancellingBatch,
-						onClick: r[9] ||= (e) => D(p).cancelBatch()
-					}, "取消当前批次", 8, lt)) : u("", !0)
+						onClick: r[8] ||= (e) => D(p).cancelBatch()
+					}, "取消当前批次", 8, st)) : u("", !0),
+					y("button", {
+						type: "button",
+						class: "ui-button",
+						onClick: r[9] ||= (e) => D(p).exportRows(!0)
+					}, "导出当前筛选"),
+					y("button", {
+						type: "button",
+						class: "ui-button ui-refresh-button",
+						disabled: D(p).state.loading,
+						onClick: In
+					}, _(D(p).state.loading ? "刷新中…" : "刷新"), 9, ct),
+					y("button", {
+						type: "button",
+						class: "ui-button ui-button--primary",
+						onClick: Pn
+					}, "新建批次")
 				])]),
-				D(p).state.error ? (t(), k("p", ut, [A(_(D(p).state.error) + " ", 1), y("button", {
+				D(p).state.error ? (t(), k("p", lt, [A(_(D(p).state.error) + " ", 1), y("button", {
 					type: "button",
 					class: "ui-link",
-					onClick: Rn
+					onClick: In
 				}, "重试")])) : u("", !0),
 				y("div", {
 					ref_key: "tableScroll",
@@ -1576,8 +1588,8 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 					role: "region",
 					"aria-label": "提链任务表格",
 					tabindex: "0"
-				}, [y("table", dt, [
-					r[61] ||= y("colgroup", null, [
+				}, [y("table", ut, [
+					r[60] ||= y("colgroup", null, [
 						y("col", { class: "extract-col-check" }),
 						y("col", { class: "extract-col-email" }),
 						y("col", { class: "extract-col-provider" }),
@@ -1590,17 +1602,17 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						y("col", { class: "extract-col-actions" })
 					], -1),
 					y("thead", null, [y("tr", null, [
-						y("th", ft, [y("input", {
+						y("th", dt, [y("input", {
 							type: "checkbox",
 							"aria-label": "选择本页提链任务",
 							checked: B.value,
-							onChange: r[10] ||= (e) => Fn(e.target.checked)
-						}, null, 40, pt)]),
+							onChange: r[10] ||= (e) => Nn(e.target.checked)
+						}, null, 40, ft)]),
 						(t(), k(m, null, a([
 							"query",
 							"provider",
 							"mode"
-						], (e) => y("th", { key: e }, [l(Ke, {
+						], (e) => y("th", { key: e }, [l(qe, {
 							column: e,
 							values: H.value,
 							providers: J.value,
@@ -1618,8 +1630,8 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 							"open",
 							"onUpdate:open"
 						])])), 64)),
-						r[56] ||= y("th", null, "准备", -1),
-						y("th", null, [l(Ke, {
+						r[55] ||= y("th", null, "准备", -1),
+						y("th", null, [l(qe, {
 							column: "status",
 							values: H.value,
 							providers: J.value,
@@ -1635,21 +1647,21 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 							"counts",
 							"open"
 						])]),
-						r[57] ||= y("th", null, "支付", -1),
-						r[58] ||= y("th", null, "Plus", -1),
-						r[59] ||= y("th", null, "更新时间", -1),
-						r[60] ||= y("th", null, "操作", -1)
+						r[56] ||= y("th", null, "支付", -1),
+						r[57] ||= y("th", null, "Plus", -1),
+						r[58] ||= y("th", null, "更新时间", -1),
+						r[59] ||= y("th", null, "操作", -1)
 					])]),
 					y("tbody", null, [(t(!0), k(m, null, a(D(p).state.items, (e) => (t(), k("tr", {
 						key: String(e.task_id),
 						class: S({ "is-selected": I.value.has(String(e.task_id)) })
 					}, [
-						y("td", mt, [y("input", {
+						y("td", pt, [y("input", {
 							type: "checkbox",
 							"aria-label": `选择提链任务 ${e.task_id}`,
 							checked: I.value.has(String(e.task_id)),
-							onChange: (t) => Pn(String(e.task_id))
-						}, null, 40, ht)]),
+							onChange: (t) => Mn(String(e.task_id))
+						}, null, 40, mt)]),
 						y("td", null, [l(R, {
 							text: e.email || "账号未记录",
 							secondary: `#${e.task_id}`
@@ -1659,10 +1671,10 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 							secondary: e.link_type || void 0,
 							title: `${D(G)(e.provider_id)}${e.link_type ? " · " + e.link_type : ""}`
 						}, {
-							default: n(() => [y("span", gt, [y("i", {
+							default: n(() => [y("span", ht, [y("i", {
 								style: h({ background: We(e.provider_id) }),
 								"aria-hidden": "true"
-							}, null, 4), y("span", _t, _(D(G)(e.provider_id)), 1)])]),
+							}, null, 4), y("span", gt, _(D(G)(e.provider_id)), 1)])]),
 							_: 2
 						}, 1032, [
 							"text",
@@ -1686,9 +1698,9 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 							details: n(() => [
 								y("p", null, _(D(Se)(e).label), 1),
 								y("p", null, _(D(Se)(e).detail), 1),
-								e.message ? (t(), k("p", vt, _(e.message), 1)) : u("", !0),
-								e.error ? (t(), k("p", yt, _(e.error), 1)) : u("", !0),
-								e.progress?.label ? (t(), k("p", bt, _(e.progress.label), 1)) : u("", !0)
+								e.message ? (t(), k("p", _t, _(e.message), 1)) : u("", !0),
+								e.error ? (t(), k("p", vt, _(e.error), 1)) : u("", !0),
+								e.progress?.label ? (t(), k("p", yt, _(e.progress.label), 1)) : u("", !0)
 							]),
 							_: 2
 						}, 1032, [
@@ -1698,32 +1710,32 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						])]),
 						y("td", null, [l(R, {
 							text: D(W)(e.payment_phase || e.payment_status, "—"),
-							tone: Cn(e.payment_phase || e.payment_status)
+							tone: Ke(e.payment_phase || e.payment_status)
 						}, null, 8, ["text", "tone"])]),
 						y("td", null, [l(R, {
 							text: D(W)(e.plus_state || e.plus_status, "未核验"),
-							tone: wn(e.plus_state || e.plus_status)
+							tone: Sn(e.plus_state || e.plus_status)
 						}, null, 8, ["text", "tone"])]),
 						y("td", null, [l(R, {
 							class: "ui-time extract-time-cell",
-							text: En(e.updated_at || e.created_at).text,
-							secondary: En(e.updated_at || e.created_at).secondary,
-							title: En(e.updated_at || e.created_at).full
+							text: wn(e.updated_at || e.created_at).text,
+							secondary: wn(e.updated_at || e.created_at).secondary,
+							title: wn(e.updated_at || e.created_at).full
 						}, null, 8, [
 							"text",
 							"secondary",
 							"title"
 						])]),
-						y("td", null, [y("div", xt, [y("button", {
+						y("td", null, [y("div", bt, [y("button", {
 							type: "button",
 							class: "ui-link",
 							onClick: (t) => D(E).openDetail(e.task_id)
-						}, "详情", 8, St), y("button", {
+						}, "详情", 8, xt), y("button", {
 							type: "button",
 							class: "ui-link",
 							disabled: !(e.has_payment_entry || e.has_payment_link || e.has_qr),
 							onClick: (t) => He(e.task_id)
-						}, "支付入口", 8, Ct)])])
+						}, "支付入口", 8, St)])])
 					], 2))), 128)), D(p).state.items.length ? u("", !0) : (t(), v(ie, {
 						key: 0,
 						colspan: 10,
@@ -1761,49 +1773,49 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 				"aria-labelledby": "extract-create-title",
 				onCancel: x($, ["prevent"]),
 				onClose: $,
-				onClick: r[32] ||= (e) => jn(e, M.value, $)
+				onClick: r[32] ||= (e) => kn(e, M.value, $)
 			}, [
-				y("header", null, [r[62] ||= y("h2", { id: "extract-create-title" }, "新建提链批次", -1), y("button", {
+				y("header", null, [r[61] ||= y("h2", { id: "extract-create-title" }, "新建提链批次", -1), y("button", {
 					type: "button",
 					class: "ui-button",
 					onClick: $
 				}, "关闭")]),
-				y("div", wt, [
-					y("div", Tt, [
-						y("label", null, [r[63] ||= A("批次名称", -1), i(y("input", { "onUpdate:modelValue": r[12] ||= (e) => D(w).state.title = e }, null, 512), [[T, D(w).state.title]])]),
-						y("label", null, [r[64] ||= A("账号搜索", -1), i(y("input", {
+				y("div", Ct, [
+					y("div", wt, [
+						y("label", null, [r[62] ||= A("批次名称", -1), i(y("input", { "onUpdate:modelValue": r[12] ||= (e) => D(w).state.title = e }, null, 512), [[T, D(w).state.title]])]),
+						y("label", null, [r[63] ||= A("账号搜索", -1), i(y("input", {
 							"onUpdate:modelValue": r[13] ||= (e) => D(w).state.filters.query = e,
 							onInput: r[14] ||= (...e) => D(w).invalidate && D(w).invalidate(...e)
 						}, null, 544), [[T, D(w).state.filters.query]])]),
-						y("label", null, [r[66] ||= A("来源", -1), i(y("select", {
+						y("label", null, [r[65] ||= A("来源", -1), i(y("select", {
 							"onUpdate:modelValue": r[15] ||= (e) => D(w).state.filters.source = e,
 							onChange: r[16] ||= (...e) => D(w).invalidate && D(w).invalidate(...e)
-						}, [r[65] ||= y("option", { value: "" }, "全部来源", -1), (t(!0), k(m, null, a(D(c).accountSources || {}, (e, n) => (t(), k("option", {
+						}, [r[64] ||= y("option", { value: "" }, "全部来源", -1), (t(!0), k(m, null, a(D(c).accountSources || {}, (e, n) => (t(), k("option", {
 							key: n,
 							value: n
-						}, _(e), 9, Et))), 128))], 544), [[d, D(w).state.filters.source]])]),
-						y("label", null, [r[67] ||= A("注册日期从", -1), i(y("input", {
+						}, _(e), 9, Tt))), 128))], 544), [[d, D(w).state.filters.source]])]),
+						y("label", null, [r[66] ||= A("注册日期从", -1), i(y("input", {
 							"onUpdate:modelValue": r[17] ||= (e) => D(w).state.filters.date_from = e,
 							type: "date",
 							onChange: r[18] ||= (...e) => D(w).invalidate && D(w).invalidate(...e)
 						}, null, 544), [[T, D(w).state.filters.date_from]])]),
-						y("label", null, [r[68] ||= A("注册日期至", -1), i(y("input", {
+						y("label", null, [r[67] ||= A("注册日期至", -1), i(y("input", {
 							"onUpdate:modelValue": r[19] ||= (e) => D(w).state.filters.date_to = e,
 							type: "date",
 							onChange: r[20] ||= (...e) => D(w).invalidate && D(w).invalidate(...e)
 						}, null, 544), [[T, D(w).state.filters.date_to]])]),
-						y("label", null, [r[70] ||= A("提链状态", -1), i(y("select", {
+						y("label", null, [r[69] ||= A("提链状态", -1), i(y("select", {
 							"onUpdate:modelValue": r[21] ||= (e) => D(w).state.filters.extract_status = e,
 							onChange: r[22] ||= (...e) => D(w).invalidate && D(w).invalidate(...e)
-						}, [...r[69] ||= [f("<option value=\"not_succeeded\" data-v-00f8a984>未成功提链</option><option value=\"all\" data-v-00f8a984>全部可用账号</option><option value=\"failed\" data-v-00f8a984>失败</option><option value=\"never\" data-v-00f8a984>从未提链</option><option value=\"success\" data-v-00f8a984>已成功提链</option>", 5)]], 544), [[d, D(w).state.filters.extract_status]])]),
-						y("label", null, [r[71] ||= A("套餐优惠", -1), i(y("select", {
+						}, [...r[68] ||= [f("<option value=\"not_succeeded\" data-v-3bc12b5d>未成功提链</option><option value=\"all\" data-v-3bc12b5d>全部可用账号</option><option value=\"failed\" data-v-3bc12b5d>失败</option><option value=\"never\" data-v-3bc12b5d>从未提链</option><option value=\"success\" data-v-3bc12b5d>已成功提链</option>", 5)]], 544), [[d, D(w).state.filters.extract_status]])]),
+						y("label", null, [r[70] ||= A("套餐优惠", -1), i(y("select", {
 							"onUpdate:modelValue": r[23] ||= (e) => D(w).state.filters.promotion = e,
 							onChange: r[24] ||= (...e) => D(w).invalidate && D(w).invalidate(...e)
 						}, [(t(!0), k(m, null, a(D(le), (e, n) => (t(), k("option", {
 							key: n,
 							value: n
-						}, _(e), 9, Dt))), 128))], 544), [[d, D(w).state.filters.promotion]])]),
-						y("label", null, [r[72] ||= A("本批运行数量", -1), i(y("input", {
+						}, _(e), 9, Et))), 128))], 544), [[d, D(w).state.filters.promotion]])]),
+						y("label", null, [r[71] ||= A("本批运行数量", -1), i(y("input", {
 							"onUpdate:modelValue": r[25] ||= (e) => D(w).state.limit = e,
 							type: "number",
 							min: "1",
@@ -1816,41 +1828,41 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 							void 0,
 							{ number: !0 }
 						]])]),
-						y("label", null, [r[73] ||= A("平台", -1), i(y("select", {
+						y("label", null, [r[72] ||= A("平台", -1), i(y("select", {
 							"onUpdate:modelValue": r[27] ||= (e) => D(w).state.provider = e,
-							onChange: Dn
+							onChange: Tn
 						}, [(t(!0), k(m, null, a(L.value, (e) => (t(), k("option", {
 							key: e.id,
 							value: e.id
-						}, _(e.label || D(G)(e.id)), 9, Ot))), 128)), (t(!0), k(m, null, a(D(w).state.config?.unavailable_providers || [], (e) => (t(), k("option", {
+						}, _(e.label || D(G)(e.id)), 9, Dt))), 128)), (t(!0), k(m, null, a(D(w).state.config?.unavailable_providers || [], (e) => (t(), k("option", {
 							key: e.id,
 							value: e.id,
 							disabled: ""
-						}, _(e.label || D(G)(e.id)) + "（" + _(e.unavailable_reason || "已停用") + "）", 9, kt))), 128))], 544), [[d, D(w).state.provider]])]),
-						y("label", null, [r[74] ||= A("模式", -1), i(y("select", { "onUpdate:modelValue": r[28] ||= (e) => D(w).state.mode = e }, [(t(!0), k(m, null, a(D(he)(X.value), (e) => (t(), k("option", {
+						}, _(e.label || D(G)(e.id)) + "（" + _(e.unavailable_reason || "已停用") + "）", 9, Ot))), 128))], 544), [[d, D(w).state.provider]])]),
+						y("label", null, [r[73] ||= A("模式", -1), i(y("select", { "onUpdate:modelValue": r[28] ||= (e) => D(w).state.mode = e }, [(t(!0), k(m, null, a(D(he)(X.value), (e) => (t(), k("option", {
 							key: e,
 							value: e
-						}, _(D(de)(e)), 9, At))), 128))], 512), [[d, D(w).state.mode]])]),
-						y("label", null, [r[75] ||= A("链接类型", -1), i(y("select", { "onUpdate:modelValue": r[29] ||= (e) => D(w).state.type = e }, [(t(!0), k(m, null, a(D(ge)(X.value), (e) => (t(), k("option", {
+						}, _(D(de)(e)), 9, kt))), 128))], 512), [[d, D(w).state.mode]])]),
+						y("label", null, [r[74] ||= A("链接类型", -1), i(y("select", { "onUpdate:modelValue": r[29] ||= (e) => D(w).state.type = e }, [(t(!0), k(m, null, a(D(ge)(X.value), (e) => (t(), k("option", {
 							key: e,
 							value: e
-						}, _(D(ce)[e] || e), 9, jt))), 128))], 512), [[d, D(w).state.type]])]),
-						y("label", null, [r[76] ||= A("并发", -1), i(y("input", {
+						}, _(D(ce)[e] || e), 9, At))), 128))], 512), [[d, D(w).state.type]])]),
+						y("label", null, [r[75] ||= A("并发", -1), i(y("input", {
 							"onUpdate:modelValue": r[30] ||= (e) => D(w).state.workers = e,
 							type: "number",
 							min: "1",
 							max: D(w).workersMax(),
 							step: "1"
-						}, null, 8, Mt), [[
+						}, null, 8, jt), [[
 							T,
 							D(w).state.workers,
 							void 0,
 							{ number: !0 }
 						]])])
 					]),
-					y("p", Nt, _(D(Te)(D(w).state.filters.promotion)), 1),
-					y("p", Pt, _(D(w).state.feedback), 1),
-					D(w).state.error ? (t(), k("p", Ft, _(D(w).state.error), 1)) : u("", !0)
+					y("p", Mt, _(D(Te)(D(w).state.filters.promotion)), 1),
+					y("p", Nt, _(D(w).state.feedback), 1),
+					D(w).state.error ? (t(), k("p", Pt, _(D(w).state.error), 1)) : u("", !0)
 				]),
 				y("footer", null, [
 					y("button", {
@@ -1858,13 +1870,13 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						class: "ui-button",
 						disabled: D(w).state.loading || D(w).state.creating,
 						onClick: r[31] ||= (...e) => D(w).preview && D(w).preview(...e)
-					}, "刷新匹配数量", 8, It),
+					}, "刷新匹配数量", 8, Ft),
 					y("button", {
 						type: "button",
 						class: "ui-button ui-button--primary primary",
 						disabled: D(w).state.creating || !D(w).state.preview?.selected_count,
-						onClick: Ln
-					}, "创建并运行（" + _(D(w).state.preview?.selected_count || 0) + "）", 9, Lt),
+						onClick: Fn
+					}, "创建并运行（" + _(D(w).state.preview?.selected_count || 0) + "）", 9, It),
 					y("button", {
 						type: "button",
 						class: "ui-button",
@@ -1878,38 +1890,38 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 				class: "extract-dialog",
 				"aria-labelledby": "extract-detail-title",
 				onCancel: r[44] ||= x((...e) => D(E).closeDetail && D(E).closeDetail(...e), ["prevent"]),
-				onClick: r[45] ||= (e) => jn(e, N.value, D(E).closeDetail)
+				onClick: r[45] ||= (e) => kn(e, N.value, D(E).closeDetail)
 			}, [
-				y("header", null, [r[77] ||= y("h2", { id: "extract-detail-title" }, "任务详情", -1), y("button", {
+				y("header", null, [r[76] ||= y("h2", { id: "extract-detail-title" }, "任务详情", -1), y("button", {
 					type: "button",
 					class: "ui-button",
 					onClick: r[33] ||= (...e) => D(E).closeDetail && D(E).closeDetail(...e)
 				}, "关闭")]),
-				y("div", Rt, [
-					D(E).state.detailLoading ? (t(), k("p", zt, "正在读取任务详情…")) : u("", !0),
-					D(E).state.detailError ? (t(), k("p", Bt, _(D(E).state.detailError), 1)) : u("", !0),
+				y("div", Lt, [
+					D(E).state.detailLoading ? (t(), k("p", Rt, "正在读取任务详情…")) : u("", !0),
+					D(E).state.detailError ? (t(), k("p", zt, _(D(E).state.detailError), 1)) : u("", !0),
 					Z.value ? (t(), k(m, { key: 2 }, [
 						y("h3", null, _(Z.value.email || "账号未记录") + " · #" + _(Z.value.task_id), 1),
-						y("div", Vt, [
+						y("div", Bt, [
 							y("button", {
 								type: "button",
 								class: "ui-button",
 								disabled: D(ye)(Z.value),
 								onClick: r[34] ||= (e) => D(E).taskAction(Z.value.task_id, "sync_status")
-							}, "同步状态", 8, Ht),
+							}, "同步状态", 8, Vt),
 							y("button", {
 								type: "button",
 								class: "ui-button",
 								disabled: !D(xe)(Z.value),
 								onClick: r[35] ||= (e) => D(E).taskAction(Z.value.task_id, "retry")
-							}, "重跑", 8, Ut),
+							}, "重跑", 8, Ht),
 							Z.value.mode === "auto_payment" && Z.value.payment_status !== "paid" ? (t(), k("button", {
 								key: 0,
 								type: "button",
 								class: "ui-button",
 								disabled: D(ye)(Z.value),
 								onClick: r[36] ||= (e) => D(E).taskAction(Z.value.task_id, "auto_payment")
-							}, "查询自动支付", 8, Wt)) : u("", !0),
+							}, "查询自动支付", 8, Ut)) : u("", !0),
 							y("button", {
 								type: "button",
 								class: "ui-button",
@@ -1936,13 +1948,13 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						]),
 						y("p", null, _(D(G)(Z.value.provider_id)) + " · " + _(D(de)(Z.value.mode)) + _(D(ve)(Z.value)), 1),
 						y("p", null, _(D(Se)(Z.value).label) + " · " + _(D(Se)(Z.value).detail), 1),
-						y("dl", Gt, [
-							y("div", null, [r[78] ||= y("dt", null, "准备", -1), y("dd", null, _(D(W)(Z.value.preflight_status, "未开始")), 1)]),
-							y("div", null, [r[79] ||= y("dt", null, "提链", -1), y("dd", null, _(D(W)(Z.value.extraction_status)), 1)]),
-							y("div", null, [r[80] ||= y("dt", null, "支付", -1), y("dd", null, _(D(W)(Z.value.payment_status)), 1)]),
-							y("div", null, [r[81] ||= y("dt", null, "本地 Plus 到账核验", -1), y("dd", null, _(D(W)(Z.value.plus_status, "未核验")), 1)])
+						y("dl", Wt, [
+							y("div", null, [r[77] ||= y("dt", null, "准备", -1), y("dd", null, _(D(W)(Z.value.preflight_status, "未开始")), 1)]),
+							y("div", null, [r[78] ||= y("dt", null, "提链", -1), y("dd", null, _(D(W)(Z.value.extraction_status)), 1)]),
+							y("div", null, [r[79] ||= y("dt", null, "支付", -1), y("dd", null, _(D(W)(Z.value.payment_status)), 1)]),
+							y("div", null, [r[80] ||= y("dt", null, "本地 Plus 到账核验", -1), y("dd", null, _(D(W)(Z.value.plus_status, "未核验")), 1)])
 						]),
-						Z.value.stages ? (t(), k("section", Kt, [r[82] ||= y("h3", null, "执行阶段", -1), (t(!0), k(m, null, a(Z.value.stages, (e, n) => (t(), k("div", {
+						Z.value.stages ? (t(), k("section", Gt, [r[81] ||= y("h3", null, "执行阶段", -1), (t(!0), k(m, null, a(Z.value.stages, (e, n) => (t(), k("div", {
 							key: n,
 							class: "extract-stage"
 						}, [
@@ -1954,64 +1966,64 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 							A(" · " + _(D(W)(e?.state || e?.status)) + " ", 1),
 							y("span", null, _(e?.step), 1)
 						]))), 128))])) : u("", !0),
-						Z.value.payment_order ? (t(), k("dl", qt, [
-							y("div", null, [r[83] ||= y("dt", null, "支付订单", -1), y("dd", null, _(Z.value.payment_order.remote_order_id || "等待平台回执"), 1)]),
-							y("div", null, [r[84] ||= y("dt", null, "支付提交", -1), y("dd", null, _(Z.value.payment_order.submission_state || "响应缺失"), 1)]),
-							y("div", null, [r[85] ||= y("dt", null, "支付状态", -1), y("dd", null, _(D(W)(Z.value.payment_order.payment_state, "支付响应缺失")), 1)])
+						Z.value.payment_order ? (t(), k("dl", Kt, [
+							y("div", null, [r[82] ||= y("dt", null, "支付订单", -1), y("dd", null, _(Z.value.payment_order.remote_order_id || "等待平台回执"), 1)]),
+							y("div", null, [r[83] ||= y("dt", null, "支付提交", -1), y("dd", null, _(Z.value.payment_order.submission_state || "响应缺失"), 1)]),
+							y("div", null, [r[84] ||= y("dt", null, "支付状态", -1), y("dd", null, _(D(W)(Z.value.payment_order.payment_state, "支付响应缺失")), 1)])
 						])) : u("", !0),
-						Z.value.reconcile_halt?.halted ? (t(), k("p", Jt, _(Z.value.reconcile_halt.label || "已停止自动续查") + " · " + _(Z.value.reconcile_halt.reason), 1)) : u("", !0),
-						y("section", Yt, [r[86] ||= y("h3", null, [A("节点 A · 出手的东西 "), y("small", { style: {
+						Z.value.reconcile_halt?.halted ? (t(), k("p", qt, _(Z.value.reconcile_halt.label || "已停止自动续查") + " · " + _(Z.value.reconcile_halt.reason), 1)) : u("", !0),
+						y("section", Jt, [r[85] ||= y("h3", null, [A("支付凭据与二维码 "), y("small", { style: {
 							"font-weight": "500",
 							"font-size": "12px",
 							color: "var(--ui-color-text-secondary)",
 							"margin-left": "6px"
-						} }, "支付入口与二维码凭据")], -1), D(E).state.nodeA.loading ? (t(), k("p", Xt, "读取支付入口中…")) : D(E).state.nodeA.error ? (t(), k("div", Zt, [y("p", null, _(D(E).state.nodeA.error), 1), y("button", {
+						} }, "支付入口与二维码凭据")], -1), D(E).state.nodeA.loading ? (t(), k("p", Yt, "读取支付入口中…")) : D(E).state.nodeA.error ? (t(), k("div", Xt, [y("p", null, _(D(E).state.nodeA.error), 1), y("button", {
 							type: "button",
 							class: "ui-button",
 							onClick: r[41] ||= (e) => D(E).loadNodeA(Z.value.task_id)
-						}, "重新读取节点 A")])) : D(E).state.nodeA.entry ? (t(), k(m, { key: 2 }, [
+						}, "重新读取支付入口")])) : D(E).state.nodeA.entry ? (t(), k(m, { key: 2 }, [
 							y("p", null, "金额 " + _(D(E).state.nodeA.entry.amount ?? "平台未返回") + " " + _(D(E).state.nodeA.entry.currency || "") + " · 有效期 " + _(D(E).state.nodeA.entry.expires_at ? D(me)(D(E).state.nodeA.entry.expires_at) : "平台未返回"), 1),
-							y("div", Qt, [(t(), k(m, null, a(["payment_page_url", "payment_url"], (e) => (t(), k(m, { key: e }, [D(Y)(D(E).state.nodeA.entry[e]) ? (t(), k(m, { key: 0 }, [y("a", {
+							y("div", Zt, [(t(), k(m, null, a(["payment_page_url", "payment_url"], (e) => (t(), k(m, { key: e }, [D(Y)(D(E).state.nodeA.entry[e]) ? (t(), k(m, { key: 0 }, [y("a", {
 								href: D(Y)(D(E).state.nodeA.entry[e]),
 								target: "_blank",
 								rel: "noopener noreferrer"
-							}, "打开" + _(e === "payment_page_url" ? "支付页面" : "支付入口"), 9, $t), y("button", {
+							}, "打开" + _(e === "payment_page_url" ? "支付页面" : "支付入口"), 9, Qt), y("button", {
 								type: "button",
 								class: "ui-button",
 								onClick: (t) => D(E).copyNodeA(e)
-							}, "复制" + _(e === "payment_page_url" ? "支付页面" : "支付入口"), 9, en)], 64)) : u("", !0)], 64))), 64)), D(E).state.nodeA.entry.qr_data ? (t(), k("button", {
+							}, "复制" + _(e === "payment_page_url" ? "支付页面" : "支付入口"), 9, $t)], 64)) : u("", !0)], 64))), 64)), D(E).state.nodeA.entry.qr_data ? (t(), k("button", {
 								key: 0,
 								type: "button",
 								class: "ui-button",
 								onClick: r[42] ||= (e) => D(E).copyNodeA("qr_data")
-							}, "复制节点 A 二维码")) : u("", !0)]),
+							}, "复制二维码内容")) : u("", !0)]),
 							Me.value.length && !je.value ? (t(), k("img", {
 								key: 0,
 								src: Me.value[Ae.value],
 								width: "208",
 								height: "208",
-								alt: "节点 A 支付二维码",
+								alt: "支付二维码",
 								referrerpolicy: "no-referrer",
 								onError: Ie
-							}, null, 40, tn)) : je.value ? (t(), k("p", nn, "二维码图片加载失败，可使用支付链接或二维码原文。")) : u("", !0),
-							D(E).state.nodeA.entry.qr_data ? (t(), k("pre", rn, _(D(E).state.nodeA.entry.qr_data), 1)) : u("", !0)
-						], 64)) : (t(), k("p", an, "这一步还没有支付入口"))]),
-						Z.value.remote_raw ? (t(), k("details", on, [r[87] ||= y("summary", null, "平台原文", -1), y("pre", null, _(Z.value.remote_raw), 1)])) : u("", !0),
+							}, null, 40, en)) : je.value ? (t(), k("p", tn, "二维码图片加载失败，可使用支付链接或二维码原文。")) : u("", !0),
+							D(E).state.nodeA.entry.qr_data ? (t(), k("pre", nn, _(D(E).state.nodeA.entry.qr_data), 1)) : u("", !0)
+						], 64)) : (t(), k("p", rn, "这一步还没有支付入口"))]),
+						Z.value.remote_raw ? (t(), k("details", an, [r[86] ||= y("summary", null, "平台原文", -1), y("pre", null, _(typeof Z.value.remote_raw == "object" ? JSON.stringify(Z.value.remote_raw, null, 2) : Z.value.remote_raw), 1)])) : u("", !0),
 						y("section", null, [
-							r[88] ||= y("h3", null, "执行时间线", -1),
-							y("ol", sn, [(t(!0), k(m, null, a(D(E).state.detail?.events || [], (e, n) => (t(), k("li", { key: n }, [
+							r[87] ||= y("h3", null, "执行时间线", -1),
+							y("ol", on, [(t(!0), k(m, null, a(D(E).state.detail?.events || [], (e, n) => (t(), k("li", { key: n }, [
 								y("strong", null, _(e.label || e.stage || "事件"), 1),
 								A(" · " + _(D(W)(e.status, "")) + " · " + _(D(me)(e.at || e.created_at || e.time)), 1),
-								e.message ? (t(), k("p", cn, _(e.message), 1)) : u("", !0)
+								e.message ? (t(), k("p", sn, _(e.message), 1)) : u("", !0)
 							]))), 128))]),
-							D(E).state.detail?.events?.length ? u("", !0) : (t(), k("p", ln, "暂无阶段事件"))
+							D(E).state.detail?.events?.length ? u("", !0) : (t(), k("p", cn, "暂无阶段事件"))
 						]),
-						D(E).state.detail?.history?.length ? (t(), k("details", un, [y("summary", null, "历史运行 " + _(D(E).state.detail.history.length) + " 次", 1), (t(!0), k(m, null, a(D(E).state.detail.history, (e, n) => (t(), k("article", { key: String(e.run_id || n) }, [
+						D(E).state.detail?.history?.length ? (t(), k("details", ln, [y("summary", null, "历史运行 " + _(D(E).state.detail.history.length) + " 次", 1), (t(!0), k(m, null, a(D(E).state.detail.history, (e, n) => (t(), k("article", { key: String(e.run_id || n) }, [
 							y("h4", null, "运行 #" + _(e.run_id || n + 1), 1),
-							y("p", dn, _(Tn(e)), 1),
-							y("pre", null, _(e), 1)
+							y("p", un, _(Cn(e)), 1),
+							y("pre", null, _(JSON.stringify(e, null, 2)), 1)
 						]))), 128))])) : u("", !0),
-						y("details", null, [r[89] ||= y("summary", null, "完整任务记录", -1), y("pre", null, _(Z.value), 1)])
+						y("details", null, [r[88] ||= y("summary", null, "完整任务记录", -1), y("pre", null, _(JSON.stringify(Z.value, null, 2)), 1)])
 					], 64)) : u("", !0)
 				]),
 				y("footer", null, [y("button", {
@@ -2026,35 +2038,35 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 				class: "extract-dialog",
 				"aria-labelledby": "extract-payment-title",
 				onCancel: r[50] ||= x((...e) => D(E).closePayment && D(E).closePayment(...e), ["prevent"]),
-				onClick: r[51] ||= (e) => jn(e, P.value, D(E).closePayment)
+				onClick: r[51] ||= (e) => kn(e, P.value, D(E).closePayment)
 			}, [
-				y("header", null, [r[90] ||= y("h2", { id: "extract-payment-title" }, "支付入口", -1), y("button", {
+				y("header", null, [r[89] ||= y("h2", { id: "extract-payment-title" }, "支付入口", -1), y("button", {
 					type: "button",
 					class: "ui-button",
 					onClick: r[46] ||= (...e) => D(E).closePayment && D(E).closePayment(...e)
 				}, "关闭")]),
-				y("div", fn, [D(E).state.payment.loading ? (t(), k("p", pn, "读取中…")) : (t(), k(m, { key: 1 }, [D(E).state.payment.error ? (t(), k("div", mn, [y("p", null, _(D(E).state.payment.error), 1), y("button", {
+				y("div", dn, [D(E).state.payment.loading ? (t(), k("p", fn, "读取中…")) : (t(), k(m, { key: 1 }, [D(E).state.payment.error ? (t(), k("div", pn, [y("p", null, _(D(E).state.payment.error), 1), y("button", {
 					type: "button",
 					class: "ui-button",
 					onClick: r[47] ||= (e) => He(D(E).state.payment.taskId)
 				}, "重新读取")])) : u("", !0), D(E).state.payment.entry ? (t(), k(m, { key: 1 }, [
-					y("dl", hn, [
-						y("div", null, [r[91] ||= y("dt", null, "金额", -1), y("dd", null, _(D(E).state.payment.entry.amount ?? "平台未返回") + " " + _(D(E).state.payment.entry.currency || ""), 1)]),
-						y("div", null, [r[92] ||= y("dt", null, "平台支付状态", -1), y("dd", null, _(D(we)(D(E).state.payment.entry.payment_status)), 1)]),
-						y("div", null, [r[93] ||= y("dt", null, "平台 Plus 核验", -1), y("dd", null, _(D(we)(D(E).state.payment.entry.platform_plus_status, !0)), 1)]),
-						y("div", null, [r[94] ||= y("dt", null, "有效期至", -1), y("dd", null, _(D(E).state.payment.entry.expires_at ? `${D(me)(D(E).state.payment.entry.expires_at)} · ${D(ke)(D(E).state.payment.entry.expires_at, ze.value)}` : "平台未返回"), 1)])
+					y("dl", mn, [
+						y("div", null, [r[90] ||= y("dt", null, "金额", -1), y("dd", null, _(D(E).state.payment.entry.amount ?? "平台未返回") + " " + _(D(E).state.payment.entry.currency || ""), 1)]),
+						y("div", null, [r[91] ||= y("dt", null, "平台支付状态", -1), y("dd", null, _(D(we)(D(E).state.payment.entry.payment_status)), 1)]),
+						y("div", null, [r[92] ||= y("dt", null, "平台 Plus 核验", -1), y("dd", null, _(D(we)(D(E).state.payment.entry.platform_plus_status, !0)), 1)]),
+						y("div", null, [r[93] ||= y("dt", null, "有效期至", -1), y("dd", null, _(D(E).state.payment.entry.expires_at ? `${D(me)(D(E).state.payment.entry.expires_at)} · ${D(ke)(D(E).state.payment.entry.expires_at, ze.value)}` : "平台未返回"), 1)])
 					]),
-					r[97] ||= y("p", { class: "extract-hint" }, "平台 Plus 状态供参考，本地到账以任务中的“Plus 到账核验”为准。", -1),
-					(t(), k(m, null, a(["payment_page_url", "payment_url"], (e) => y("section", { key: e }, [y("h3", null, _(e === "payment_page_url" ? "支付页面" : "支付入口"), 1), (e === "payment_page_url" ? Ee.value : Oe.value) ? (t(), k(m, { key: 0 }, [y("div", gn, [y("a", {
+					r[96] ||= y("p", { class: "extract-hint" }, "平台 Plus 状态供参考，本地到账以任务中的“Plus 到账核验”为准。", -1),
+					(t(), k(m, null, a(["payment_page_url", "payment_url"], (e) => y("section", { key: e }, [y("h3", null, _(e === "payment_page_url" ? "支付页面" : "支付入口"), 1), (e === "payment_page_url" ? Ee.value : Oe.value) ? (t(), k(m, { key: 0 }, [y("div", hn, [y("a", {
 						href: e === "payment_page_url" ? Ee.value : Oe.value,
 						target: "_blank",
 						rel: "noopener noreferrer"
-					}, "打开", 8, _n), y("button", {
+					}, "打开", 8, gn), y("button", {
 						type: "button",
 						class: "ui-button",
 						onClick: (t) => D(E).copyPayment(e)
-					}, "复制", 8, vn)]), y("pre", null, _(e === "payment_page_url" ? Ee.value : Oe.value), 1)], 64)) : (t(), k("p", yn, "平台未返回"))])), 64)),
-					y("section", null, [r[95] ||= y("h3", null, "支付二维码", -1), Be.value.length && !Re.value ? (t(), k("img", {
+					}, "复制", 8, _n)]), y("pre", null, _(e === "payment_page_url" ? Ee.value : Oe.value), 1)], 64)) : (t(), k("p", vn, "平台未返回"))])), 64)),
+					y("section", null, [r[94] ||= y("h3", null, "支付二维码", -1), Be.value.length && !Re.value ? (t(), k("img", {
 						key: 0,
 						src: Be.value[Le.value],
 						width: "208",
@@ -2062,12 +2074,12 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						alt: "平台返回的支付二维码",
 						referrerpolicy: "no-referrer",
 						onError: Ve
-					}, null, 40, bn)) : (t(), k("p", xn, _(Re.value ? "二维码图片加载失败。" : "平台未返回二维码图片。") + "可使用支付链接或复制下方二维码原文。", 1))]),
-					y("section", null, [r[96] ||= y("h3", null, "二维码原文", -1), D(E).state.payment.entry.qr_data ? (t(), k(m, { key: 0 }, [y("button", {
+					}, null, 40, yn)) : (t(), k("p", bn, _(Re.value ? "二维码图片加载失败。" : "平台未返回二维码图片。") + "可使用支付链接或复制下方二维码原文。", 1))]),
+					y("section", null, [r[95] ||= y("h3", null, "二维码原文", -1), D(E).state.payment.entry.qr_data ? (t(), k(m, { key: 0 }, [y("button", {
 						type: "button",
 						class: "ui-button",
 						onClick: r[48] ||= (e) => D(E).copyPayment("qr_data")
-					}, "复制二维码内容"), y("pre", null, _(D(E).state.payment.entry.qr_data), 1)], 64)) : (t(), k("p", Sn, "平台未返回"))])
+					}, "复制二维码内容"), y("pre", null, _(D(E).state.payment.entry.qr_data), 1)], 64)) : (t(), k("p", xn, "平台未返回"))])
 				], 64)) : u("", !0)], 64))]),
 				y("footer", null, [y("button", {
 					type: "button",
@@ -2075,11 +2087,11 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 					onClick: r[49] ||= (...e) => D(E).closePayment && D(E).closePayment(...e)
 				}, "关闭")])
 			], 544)
-		], 8, qe));
+		], 8, Je));
 	}
-}), [["__scopeId", "data-v-00f8a984"]]);
+}), [["__scopeId", "data-v-3bc12b5d"]]);
 // src/features/extract/useExtractStats.ts
-function wn(e = {}) {
+function Cn(e = {}) {
 	let t = e.api || H(e), n = s({
 		days: 30,
 		provider: "",
@@ -2130,33 +2142,33 @@ function wn(e = {}) {
 	};
 }
 // src/features/extract/ExtractStats.vue?vue&type=script&setup=true&lang.ts
-var Tn = ["aria-busy"], En = { class: "es-controls" }, Dn = {
+var wn = ["aria-busy"], Tn = { class: "es-controls" }, En = {
 	class: "es-periods",
 	role: "group",
 	"aria-label": "统计时间范围"
-}, On = [
+}, Dn = [
 	"data-extract-stats-days",
 	"aria-pressed",
 	"onClick"
-], kn = ["value"], An = ["disabled"], jn = {
+], On = ["value"], kn = ["disabled"], $ = {
 	class: "es-updated",
 	role: "status"
-}, $ = {
+}, An = {
 	key: 0,
 	class: "es-notice",
 	role: "alert"
-}, Mn = {
+}, jn = {
 	key: 1,
 	class: "es-empty",
 	role: "status"
-}, Nn = {
+}, Mn = {
 	class: "es-today",
 	"aria-label": "今日与当前"
-}, Pn = { class: "es-scope" }, Fn = { class: "es-metrics" }, In = { class: "es-summary-grid" }, Ln = { class: "es-panel" }, Rn = { class: "es-conversion" }, zn = { class: "es-panel" }, Bn = { class: "es-state-grid" }, Vn = { class: "es-current" }, Hn = { class: "es-chart-grid" }, Un = { class: "es-panel es-trend" }, Wn = { class: "es-legend" }, Gn = {
+}, Nn = { class: "es-scope" }, Pn = { class: "es-metrics" }, Fn = { class: "es-summary-grid" }, In = { class: "es-panel" }, Ln = { class: "es-conversion" }, Rn = { class: "es-panel" }, zn = { class: "es-state-grid" }, Bn = { class: "es-current" }, Vn = { class: "es-chart-grid" }, Hn = { class: "es-panel es-trend" }, Un = { class: "es-legend" }, Wn = {
 	viewBox: "0 0 880 242",
 	role: "img",
 	"aria-label": "每日提链任务、出链和支付趋势"
-}, Kn = ["y1", "y2"], qn = ["y"], Jn = ["x"], Yn = ["d"], Xn = {
+}, Gn = ["y1", "y2"], Kn = ["y"], qn = ["x"], Jn = ["d"], Yn = ["cx", "cy"], Xn = {
 	key: 1,
 	class: "es-empty"
 }, Zn = {
@@ -2192,7 +2204,7 @@ var Tn = ["aria-busy"], En = { class: "es-controls" }, Dn = {
 	__name: "ExtractStats",
 	props: { deps: {} },
 	setup(e, { expose: n }) {
-		let r = wn(e.deps || {}), { state: s } = r, c = C(() => s.data), l = C(() => c.value?.totals || {}), f = C(() => c.value?.current || {}), p = C(() => c.value?.daily || []), g = C(() => p.value.at(-1) || {}), v = C(() => Object.entries(s.providers).filter(([e]) => e !== "lumen")), x = C(() => (c.value?.failures || []).filter((e) => K(e.count) > 0).sort((e, t) => K(t.count) - K(e.count)).slice(0, 5)), w = C(() => Math.max(1, ...x.value.map((e) => K(e.count)))), T = [
+		let r = Cn(e.deps || {}), { state: s } = r, c = C(() => s.data), l = C(() => c.value?.totals || {}), f = C(() => c.value?.current || {}), p = C(() => c.value?.daily || []), g = C(() => p.value.at(-1) || {}), v = C(() => Object.entries(s.providers).filter(([e]) => e !== "lumen")), x = C(() => (c.value?.failures || []).filter((e) => K(e.count) > 0).sort((e, t) => K(t.count) - K(e.count)).slice(0, 5)), w = C(() => Math.max(1, ...x.value.map((e) => K(e.count)))), T = [
 			{
 				key: "total",
 				label: "任务总数",
@@ -2226,8 +2238,8 @@ var Tn = ["aria-busy"], En = { class: "es-controls" }, Dn = {
 			class: "extract-stats-page",
 			"aria-busy": D(s).loading
 		}, [
-			y("div", En, [
-				y("div", Dn, [(t(), k(m, null, a([
+			y("div", Tn, [
+				y("div", En, [(t(), k(m, null, a([
 					7,
 					30,
 					90
@@ -2239,7 +2251,7 @@ var Tn = ["aria-busy"], En = { class: "es-controls" }, Dn = {
 					onClick: (t) => {
 						D(s).days = e, D(r).load();
 					}
-				}, "近 " + _(e) + " 天", 9, On)), 64))]),
+				}, "近 " + _(e) + " 天", 9, Dn)), 64))]),
 				y("label", null, [n[5] ||= A("平台", -1), i(y("select", {
 					"onUpdate:modelValue": n[0] ||= (e) => D(s).provider = e,
 					"data-extract-stats-provider": "",
@@ -2247,30 +2259,30 @@ var Tn = ["aria-busy"], En = { class: "es-controls" }, Dn = {
 				}, [n[4] ||= y("option", { value: "" }, "全部平台", -1), (t(!0), k(m, null, a(v.value, ([e, n]) => (t(), k("option", {
 					key: e,
 					value: e
-				}, _(n), 9, kn))), 128))], 544), [[d, D(s).provider]])]),
+				}, _(n), 9, On))), 128))], 544), [[d, D(s).provider]])]),
 				y("button", {
 					type: "button",
 					class: "ui-refresh-button",
 					"data-extract-stats-refresh": "",
 					disabled: D(s).loading,
 					onClick: n[2] ||= (...e) => D(r).load && D(r).load(...e)
-				}, "刷新", 8, An),
-				y("span", jn, _(D(s).loading ? "正在汇总提链任务…" : c.value?.generated_at ? `更新于 ${D(me)(c.value.generated_at)}` : ""), 1)
+				}, "刷新", 8, kn),
+				y("span", $, _(D(s).loading ? "正在汇总提链任务…" : c.value?.generated_at ? `更新于 ${D(me)(c.value.generated_at)}` : ""), 1)
 			]),
-			D(s).error ? (t(), k("div", $, [y("span", null, _(D(s).data ? "刷新失败，以下保留上次统计。" : "未取得所选范围的统计。") + _(D(s).error), 1), y("button", {
+			D(s).error ? (t(), k("div", An, [y("span", null, _(D(s).data ? "刷新失败，以下保留上次统计。" : "未取得所选范围的统计。") + _(D(s).error), 1), y("button", {
 				type: "button",
 				"data-extract-stats-retry": "",
 				onClick: n[3] ||= (...e) => D(r).load && D(r).load(...e)
 			}, "重试")])) : u("", !0),
-			!c.value && D(s).loading ? (t(), k("div", Mn, "正在汇总提链任务…")) : u("", !0),
+			!c.value && D(s).loading ? (t(), k("div", jn, "正在汇总提链任务…")) : u("", !0),
 			c.value ? (t(), k(m, { key: 2 }, [
-				y("section", Nn, [n[9] ||= y("div", { class: "es-panel-header" }, [y("h2", null, "今日与当前"), y("span", null, "今日任务按北京时间创建日归属")], -1), y("dl", null, [
+				y("section", Mn, [n[9] ||= y("div", { class: "es-panel-header" }, [y("h2", null, "今日与当前"), y("span", null, "今日任务按北京时间创建日归属")], -1), y("dl", null, [
 					y("div", null, [n[6] ||= y("dt", null, "今日任务出链", -1), y("dd", null, _(D(q)(g.value.extracted)), 1)]),
 					y("div", null, [n[7] ||= y("dt", null, "今日任务 Plus", -1), y("dd", null, _(D(q)(g.value.plus_confirmed)), 1)]),
 					y("div", null, [n[8] ||= y("dt", null, [A("当前待支付"), y("small", null, "全部日期")], -1), y("dd", null, _(D(q)(f.value.awaiting_payment)), 1)])
 				])]),
-				y("div", Pn, [y("span", null, _(c.value.date_from || "—") + " — " + _(c.value.date_to || "—"), 1), n[10] ||= y("span", null, "按北京时间任务创建日归属", -1)]),
-				y("div", Fn, [(t(), k(m, null, a([
+				y("div", Nn, [y("span", null, _(c.value.date_from || "—") + " — " + _(c.value.date_to || "—"), 1), n[10] ||= y("span", null, "按北京时间任务创建日归属", -1)]),
+				y("div", Pn, [(t(), k(m, null, a([
 					{
 						key: "total",
 						label: "任务总数",
@@ -2299,7 +2311,7 @@ var Tn = ["aria-busy"], En = { class: "es-controls" }, Dn = {
 					y("strong", null, _(D(q)(l.value[e.key])), 1),
 					y("small", null, _(e.hint), 1)
 				], 2)), 64))]),
-				y("div", In, [y("section", Ln, [n[17] ||= y("div", { class: "es-panel-header" }, [y("h2", null, "转化与耗时"), y("span", null, "未结束任务不进入成功率分母")], -1), y("dl", Rn, [
+				y("div", Fn, [y("section", In, [n[17] ||= y("div", { class: "es-panel-header" }, [y("h2", null, "转化与耗时"), y("span", null, "未结束任务不进入成功率分母")], -1), y("dl", Ln, [
 					y("div", null, [
 						n[11] ||= y("dt", null, "提链成功率", -1),
 						y("dd", null, _(D(fe)(l.value.extraction_rate)), 1),
@@ -2317,9 +2329,9 @@ var Tn = ["aria-busy"], En = { class: "es-controls" }, Dn = {
 						y("dd", null, _(D(pe)(l.value.avg_seconds)), 1),
 						n[16] ||= y("span", null, "最新成功运行的总耗时", -1)
 					])
-				])]), y("section", zn, [
+				])]), y("section", Rn, [
 					n[18] ||= y("div", { class: "es-panel-header" }, [y("h2", null, "区间任务状态"), y("span", null, "所选范围的最新结果")], -1),
-					y("dl", Bn, [(t(), k(m, null, a([
+					y("dl", zn, [(t(), k(m, null, a([
 						{
 							key: "failed",
 							label: "失败"
@@ -2333,14 +2345,14 @@ var Tn = ["aria-busy"], En = { class: "es-controls" }, Dn = {
 							label: "待支付"
 						}
 					], (e) => y("div", { key: e.key }, [y("dt", null, _(e.label), 1), y("dd", null, _(D(q)(l.value[e.key])), 1)])), 64))]),
-					y("p", Vn, _(D(s).provider ? "当前所选平台" : "当前全部平台") + "，全部日期：处理中 " + _(D(q)(f.value.processing)) + " · 待支付 " + _(D(q)(f.value.awaiting_payment)), 1)
+					y("p", Bn, _(D(s).provider ? "当前所选平台" : "当前全部平台") + "，全部日期：处理中 " + _(D(q)(f.value.processing)) + " · 待支付 " + _(D(q)(f.value.awaiting_payment)), 1)
 				])]),
-				y("div", Hn, [y("section", Un, [
+				y("div", Vn, [y("section", Hn, [
 					n[23] ||= y("div", { class: "es-panel-header" }, [y("h2", null, "每日趋势"), y("span", null, "按北京时间任务创建日归属")], -1),
-					E.value ? (t(), k(m, { key: 0 }, [y("div", Wn, [(t(), k(m, null, a(T, (e) => y("span", {
+					E.value ? (t(), k(m, { key: 0 }, [y("div", Un, [(t(), k(m, null, a(T, (e) => y("span", {
 						key: e.key,
 						class: S(`es-series--${e.tone}`)
-					}, _(e.label), 3)), 64))]), (t(), k("svg", Gn, [
+					}, _(e.label), 3)), 64))]), (t(), k("svg", Wn, [
 						n[19] ||= y("title", null, "每日提链趋势，完整数据见下方表格", -1),
 						(t(), k(m, null, a([
 							0,
@@ -2354,24 +2366,31 @@ var Tn = ["aria-busy"], En = { class: "es-controls" }, Dn = {
 							y1: M(O.value * e / 4),
 							y2: M(O.value * e / 4),
 							class: "es-chart-gridline"
-						}, null, 8, Kn), y("text", {
+						}, null, 8, Gn), y("text", {
 							x: "38",
 							y: M(O.value * e / 4) + 4,
 							"text-anchor": "end",
 							class: "es-chart-label"
-						}, _(D(q)(O.value * e / 4)), 9, qn)])), 64)),
+						}, _(D(q)(O.value * e / 4)), 9, Kn)])), 64)),
 						(t(!0), k(m, null, a(N.value, (e) => (t(), k("text", {
 							key: e,
 							x: j(e),
 							y: "232",
 							"text-anchor": "middle",
 							class: "es-chart-label"
-						}, _(String(p.value[e]?.date || "").slice(5)), 9, Jn))), 128)),
+						}, _(String(p.value[e]?.date || "").slice(5)), 9, qn))), 128)),
 						(t(), k(m, null, a(T, (e) => y("path", {
 							key: e.key,
 							d: P(e.key),
 							class: S(["es-chart-line", `es-series--${e.tone}`])
-						}, null, 10, Yn)), 64))
+						}, null, 10, Jn)), 64)),
+						(t(), k(m, null, a(T, (e) => y("g", { key: `${e.key}-pts` }, [(t(!0), k(m, null, a(p.value, (n, r) => (t(), k("circle", {
+							key: `${e.key}-${n.date}`,
+							cx: j(r),
+							cy: M(n[e.key]),
+							r: "3",
+							class: S(["es-chart-point", `es-series--${e.tone}`])
+						}, [y("title", null, _(n.date) + " · " + _(e.label) + "：" + _(D(q)(n[e.key])), 1)], 10, Yn))), 128))])), 64))
 					]))], 64)) : (t(), k("div", Xn, [...n[20] ||= [y("strong", null, "这个时间段还没有提链任务", -1), y("p", null, "选择其他时间范围，或在提链工作台新建批次。", -1)]])),
 					p.value.length ? (t(), k("details", Zn, [n[22] ||= y("summary", null, "查看每日明细数据", -1), y("div", Qn, [y("table", $n, [n[21] ||= y("thead", null, [y("tr", null, [
 						y("th", null, "日期（北京时间）"),
@@ -2441,12 +2460,12 @@ var Tn = ["aria-busy"], En = { class: "es-controls" }, Dn = {
 					], (t) => y("div", { key: t.key }, [y("dt", null, _(t.label), 1), y("dd", null, _(D(q)(e[t.key])), 1)])), 64))])
 				]))), 128))])) : (t(), k("div", mr, "暂无模式数据"))])
 			], 64)) : u("", !0)
-		], 8, Tn));
+		], 8, wn));
 	}
-}), [["__scopeId", "data-v-422b8355"]]);
+}), [["__scopeId", "data-v-9a415bbe"]]);
 // src/extract.ts
 function gr(e, t = {}) {
-	let n = w(Cn, { deps: t }), r = n.mount(e);
+	let n = w(Sn, { deps: t }), r = n.mount(e);
 	return {
 		load: r.load,
 		setVisible: r.setVisible,

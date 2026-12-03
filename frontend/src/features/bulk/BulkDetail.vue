@@ -89,8 +89,10 @@ defineExpose({batchName,error,refresh:state.refresh,showReport,setVisible,needsR
           </p>
           <p v-if="paused && !ended" class="bulk-view-note">未开始的账号等待继续，已开始的账号继续收尾。</p>
         </div>
-        <div class="bulk-actions" role="group" aria-label="运行控制">
-          <button v-for="[action,title,selector] in controlActions" :key="action" type="button" class="jobs-tb-btn" :class="{'jobs-tb-btn--danger':['cancel','stop'].includes(selector!)}" :data-bulk-action="selector" :disabled="state.controlDisabled(action!)" @click="control(action!,$event)">{{title}}</button>
+        <div v-if="!ended" class="bulk-actions" role="group" aria-label="运行控制">
+          <template v-for="[action,title,selector] in controlActions" :key="action">
+            <button v-if="!(action==='pause'&&paused) && !(action==='resume'&&!paused)" type="button" class="jobs-tb-btn" :class="{'jobs-tb-btn--danger':['cancel','stop'].includes(selector!)}" :data-bulk-action="selector" :disabled="state.controlDisabled(action!)" @click="control(action!,$event)">{{title}}</button>
+          </template>
         </div>
       </div>
       <div class="bulk-summary-grid"><div class="bulk-summary-item"><span>账号总数</span><strong>{{number(detail.target_count)}}</strong></div><div class="bulk-summary-item"><span>进行中</span><strong>{{activeCount}}</strong></div><div class="bulk-summary-item is-success"><span>成功</span><strong>{{counts.success||0}}</strong></div><div class="bulk-summary-item is-warning"><span>未成功</span><strong>{{state.retryCount('unsuccessful')}}</strong></div></div><BulkBusinessStats :metrics="detail.business_summary||detail.metrics"/>

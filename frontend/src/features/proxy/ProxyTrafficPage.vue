@@ -57,7 +57,7 @@ defineExpose({
 </script>
 <template>
   <div class="pt-root" data-proxy-vue>
-    <ProxyPool v-show="view === 'pool'" :pool="pool" :loading="loading" />
+    <ProxyPool v-show="view === 'pool'" :pool="pool" :loading="loading" @refresh="owner.load()" />
     <div v-show="view === 'records'" class="pt-workspace" data-proxy-module-panel="records">
       <div class="pt-summary" aria-label="租约与流量摘要">
         <div>
@@ -115,7 +115,7 @@ defineExpose({
               @update:open="openFilter = $event ? 'all' : null"
             />
           </span>
-          <button v-if="applied.length" type="button" class="ui-link" @click="owner.resetFilters">清筛</button>
+          <button v-if="applied.length" type="button" class="ui-link" @click="owner.resetFilters">清除筛选</button>
           <button type="button" class="ui-link" aria-label="恢复当前列表列宽" @click="resetColumns">恢复列宽</button>
           <button type="button" class="ui-button pt-refresh-btn ui-refresh-button" :disabled="loading" @click="owner.load()">{{ loading ? '刷新中…' : '刷新' }}</button>
         </div>

@@ -56,8 +56,8 @@
 .tc-filter-option-label {flex:1;min-width:0}.tc-filter-option-count {color:var(--ui-color-text-secondary);font-variant-numeric:tabular-nums}
 .tc-filter-date-range {min-height:0;overflow:auto;display:grid;gap:10px}
 .tc-filter-hint {margin:0 0 10px;font-size:12px;color:var(--ui-color-text-secondary)}
-.tc-filter-footer {flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid var(--ui-color-border)}
-.tc-filter-footer button {min-height:32px;padding:4px 12px;border:1px solid var(--ui-color-border-strong);border-radius:6px;background:var(--ui-color-surface);color:var(--ui-color-text);transition:border-color .15s ease,background .15s ease,color .15s ease}
+.tc-filter-footer {flex:0 0 auto;display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--ui-color-border)}
+.tc-filter-footer button {min-height:32px;padding:4px 12px;border:1px solid var(--ui-color-border-strong);border-radius:6px;background:var(--ui-color-surface);color:var(--ui-color-text);font-size:12.5px;font-weight:500;transition:border-color .15s ease,background .15s ease,color .15s ease}
 .tc-filter-footer button:hover:not(:disabled) {border-color:#b9bfce;background:var(--ui-color-surface-subtle)}
 .tc-filter-footer button:last-child {border-color:var(--ui-color-brand);background:var(--ui-color-brand);color:var(--ui-color-text-inverse,#fff)}
 .tc-filter-footer button:last-child:hover:not(:disabled) {border-color:var(--ui-color-brand-hover);background:var(--ui-color-brand-hover)}

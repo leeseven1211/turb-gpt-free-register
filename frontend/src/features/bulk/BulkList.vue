@@ -163,6 +163,11 @@ function removeFilter(key: string) {
 function filter(key: BulkListFilter, value: string) {
   void list.applyFilters({ [key]: value });
 }
+function chooseFilter(key: BulkListFilter, value: string, event: MouseEvent) {
+  if (event.detail <= 0) return;
+  filter(key, value);
+  openFilter.value = null;
+}
 function search() {
   void list.applyFilters({ q: draftSearch.value.trim() });
   openFilter.value = null;
@@ -220,9 +225,16 @@ defineExpose({ refresh, setVisible });
         ><i v-for="segment in resultSegments" :key="segment.key" :class="`is-${segment.key}`" :style="{ width: segment.width }" aria-hidden="true"></i></span>
       </div>
     </div>
-      <div v-if="chips.length" class="ui-list-toolbar bl-toolbar">
-        <div class="ui-list-toolbar__main bl-toolbar-main"><ListFilterSummary :items="chips" @remove="removeFilter" /></div>
-        <div class="ui-list-toolbar__actions"><button type="button" class="ui-link" @click="list.resetFilters">清除筛选</button></div>
+      <div class="ui-list-toolbar bl-toolbar">
+        <div class="ui-list-toolbar__main bl-toolbar-main">
+          <span v-if="summary.total_batches != null" class="ui-list-count">{{ Number(summary.total_batches).toLocaleString('zh-CN') }} 批</span>
+          <ListFilterSummary :items="chips" @remove="removeFilter" />
+        </div>
+        <div class="ui-list-toolbar__actions">
+          <button v-if="chips.length" type="button" class="ui-link" @click="list.resetFilters">清除筛选</button>
+          <button type="button" class="ui-button ui-refresh-button" :disabled="loading" @click="list.refresh()">{{ loading ? '刷新中…' : '刷新' }}</button>
+          <button type="button" class="ui-button ui-button--primary" @click="deps.callbacks.navigate('create')">新建批次</button>
+        </div>
       </div>
     <div v-if="error" class="ui-list-feedback is-error bl-error" role="alert">
       <span>{{ error }}</span
@@ -266,8 +278,8 @@ defineExpose({ refresh, setVisible });
                       autocomplete="off"
                   /></label>
                   <div class="list-filter-actions">
-                    <button type="button" @click="removeFilter('q')">清除此列</button
-                    ><button class="list-filter-primary" type="submit">查询</button>
+                    <button type="button" :disabled="!navigation.q && !draftSearch" @click="removeFilter('q'); openFilter = null">清除此列</button
+                    ><button class="list-filter-primary" type="submit">完成</button>
                   </div>
                 </form></FilterPopover
               >
@@ -288,6 +300,7 @@ defineExpose({ refresh, setVisible });
                       value=""
                       :checked="!navigation.operation"
                       @change="filter('operation', '')"
+                      @click="chooseFilter('operation', '', $event)"
                     />全部操作</label
                   ><label class="list-filter-option" v-for="(label, key) in operations" :key="key"
                     ><input
@@ -296,9 +309,14 @@ defineExpose({ refresh, setVisible });
                       :value="key"
                       :checked="navigation.operation === key"
                       @change="filter('operation', key)"
+                      @click="chooseFilter('operation', key, $event)"
                     />{{ label }}</label
                   >
-                </fieldset></FilterPopover
+                </fieldset>
+                <div class="list-filter-actions">
+                  <button type="button" :disabled="!navigation.operation" @click="removeFilter('operation'); openFilter = null">清除此列</button>
+                  <button type="button" class="list-filter-primary" @click="openFilter = null">完成</button>
+                </div></FilterPopover
               >
             </th>
             <th>
@@ -317,6 +335,7 @@ defineExpose({ refresh, setVisible });
                       value=""
                       :checked="!navigation.state"
                       @change="filter('state', '')"
+                      @click="chooseFilter('state', '', $event)"
                     />全部状态</label
                   ><label class="list-filter-option" v-for="(label, key) in states" :key="key"
                     ><input
@@ -325,9 +344,14 @@ defineExpose({ refresh, setVisible });
                       :value="key"
                       :checked="navigation.state === key"
                       @change="filter('state', key)"
+                      @click="chooseFilter('state', key, $event)"
                     />{{ label }}</label
                   >
-                </fieldset></FilterPopover
+                </fieldset>
+                <div class="list-filter-actions">
+                  <button type="button" :disabled="!navigation.state" @click="removeFilter('state'); openFilter = null">清除此列</button>
+                  <button type="button" class="list-filter-primary" @click="openFilter = null">完成</button>
+                </div></FilterPopover
               >
             </th>
             <th>完成进度</th>
@@ -344,13 +368,15 @@ defineExpose({ refresh, setVisible });
                     >开始日期<input
                       type="date"
                       :value="navigation.created_from"
-                      @change="filter('created_from', ($event.target as HTMLInputElement).value)" /></label
+                      @change="filter('created_from', ($event.target as HTMLInputElement).value)"
+                      @keydown.enter.prevent="openFilter = null" /></label
                   ><label
                     >截止日期<input
                       type="date"
                       :value="navigation.created_to"
-                      @change="filter('created_to', ($event.target as HTMLInputElement).value)" /></label
-                  ><div class="list-filter-actions"><button type="button" @click="removeFilter('date')">清除此列</button></div>
+                      @change="filter('created_to', ($event.target as HTMLInputElement).value)"
+                      @keydown.enter.prevent="openFilter = null" /></label
+                  ><div class="list-filter-actions"><button type="button" :disabled="!(navigation.created_from || navigation.created_to)" @click="removeFilter('date'); openFilter = null">清除此列</button><button type="button" class="list-filter-primary" @click="openFilter = null">完成</button></div>
                 </div></FilterPopover
               >
             </th>

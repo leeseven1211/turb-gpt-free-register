@@ -23,9 +23,14 @@
 }
 .registration-summary > div { min-width: 0; padding: 14px 16px; }
 .registration-summary > div + div { border-inline-start: 1px solid var(--ui-color-border); }
-.registration-summary > div:first-child { background: var(--registration-indigo); color: var(--ui-color-text-inverse, #fff); }
+.registration-summary > div:first-child {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ui-color-brand-soft) 65%, #fff), #fff);
+  color: var(--ui-color-text);
+  box-shadow: inset 3px 0 0 var(--ui-color-brand);
+}
 .registration-summary dt { font-size: 12px; color: var(--ui-color-text-secondary); }
-.registration-summary > div:first-child dt { color: inherit; }
+.registration-summary > div:first-child dt { color: var(--ui-color-brand-hover); font-weight: 600; }
+.registration-summary > div:first-child dd { color: var(--ui-color-brand); }
 .registration-summary dd { margin-top: 6px; font-size: 28px; font-weight: 720; font-stretch: 118%; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .registration-launch-panel, .registration-batch {
   min-width: 0;

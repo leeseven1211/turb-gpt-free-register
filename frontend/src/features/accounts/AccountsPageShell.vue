@@ -200,7 +200,7 @@ defineExpose({
     </template>
     <template #actions>
       <div class="ac-actions-row">
-        <AccountsToolbar ref="toolbar" :state="toolbarState" :capabilities="capabilities" :get-context="()=>owner().getActionContext()" :invoke="invoke" :notify="callbacks.notify"/>
+        <AccountsToolbar ref="toolbar" :state="toolbarState" :capabilities="capabilities" :get-context="()=>owner().getActionContext()" :invoke="invoke" :notify="callbacks.notify" :on-clear-selection="()=>owner().clearSelection()"/>
         <AccountManualImport :owner="manualImport" :active="accountsVisible"/>
       </div>
     </template>

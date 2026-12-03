@@ -32,6 +32,10 @@ function change(value: string) {
   emit('change', current.value, value);
   if (current.value !== 'search') emit('update:open', false);
 }
+function clear() {
+  emit('change', current.value, current.value === 'search' ? '' : 'all');
+  emit('update:open', false);
+}
 </script>
 <template>
   <FilterPopover
@@ -71,7 +75,7 @@ function change(value: string) {
         </button>
       </div>
       <div class="list-filter-actions">
-        <button type="button" @click="change(current === 'search' ? '' : 'all')">
+        <button type="button" :disabled="value === (current === 'search' ? '' : 'all')" @click="clear">
           清除此列</button
         ><button type="button" class="list-filter-primary" @click="emit('update:open', false)">完成</button>
       </div>
