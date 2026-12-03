@@ -39,7 +39,8 @@ _UI_QUERY_COLUMNS_SCHEMA_VERSION = 4
 _UI_QUERY_INDEXES_R2_SCHEMA_VERSION = 5
 _UI_QUERY_R3_SCHEMA_VERSION = 6
 _SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION = 7
-_SCHEMA_VERSION = _SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION
+_PERF_INDEXES_SCHEMA_VERSION = 8
+_SCHEMA_VERSION = _PERF_INDEXES_SCHEMA_VERSION
 _SCHEMA_MIGRATIONS = "record_store_schema_migrations"
 
 
@@ -1214,6 +1215,7 @@ def _apply_record_schema(cur) -> None:
                 f"ON {_qualified(ACCOUNTS)} (account_created_date, id) "
                 "INCLUDE (archived, current_plan_type, plan_type, account_promotion_value, account_snapshot_presence)"
             )
+            _ensure_account_original_email_index(cur)
         if spec is JOBS:
             cur.execute(
                 "CREATE INDEX IF NOT EXISTS idx_registration_jobs_normalized_email_id "
@@ -1375,6 +1377,22 @@ def _ensure_ui_query_r3(cur) -> None:
     cur.execute(f"ANALYZE {_qualified(JOBS)}")
 
 
+def _ensure_account_original_email_index(cur) -> None:
+    """为换绑前的原邮箱表达式补齐部分索引，避免全表扫描解压 TOAST data。"""
+    cur.execute(
+        f"CREATE INDEX IF NOT EXISTS "
+        f"{postgres_store.quote_identifier('idx_registered_accounts_original_email')} "
+        f"ON {_qualified(ACCOUNTS)} "
+        "(LOWER(BTRIM(SPLIT_PART(SPLIT_PART(COALESCE(data->>'original_email_line',''),'----',1),'====',1)))) "
+        "WHERE COALESCE(data->>'original_email_line', '') <> ''"
+    )
+
+
+def _ensure_perf_indexes(cur) -> None:
+    """补齐邮箱归属与列表查询的轻量部分索引。"""
+    _ensure_account_original_email_index(cur)
+
+
 def _ensure_snapshot_presence_null_safety(cur) -> None:
     """更新快照分类函数，只重算旧版误判为无优惠的生成列，保留业务字段。"""
     _ensure_account_helper_functions(cur)
@@ -1431,10 +1449,13 @@ def ensure_record_schema(conn) -> None:
     if _SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION not in applied:
         with conn.cursor() as cur:
             _ensure_snapshot_presence_null_safety(cur)
+    if _PERF_INDEXES_SCHEMA_VERSION not in applied and not base_applied_now:
+        with conn.cursor() as cur:
+            _ensure_perf_indexes(cur)
 
     with conn.cursor() as cur:
         cur.execute(
-            f"INSERT INTO {table} (version) VALUES (%s), (%s), (%s), (%s), (%s), (%s), (%s) ON CONFLICT DO NOTHING",
+            f"INSERT INTO {table} (version) VALUES (%s), (%s), (%s), (%s), (%s), (%s), (%s), (%s) ON CONFLICT DO NOTHING",
             (
                 _BASE_SCHEMA_VERSION,
                 _EMAIL_INVENTORY_SCHEMA_VERSION,
@@ -1443,6 +1464,7 @@ def ensure_record_schema(conn) -> None:
                 _UI_QUERY_INDEXES_R2_SCHEMA_VERSION,
                 _UI_QUERY_R3_SCHEMA_VERSION,
                 _SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION,
+                _PERF_INDEXES_SCHEMA_VERSION,
             ),
         )
 

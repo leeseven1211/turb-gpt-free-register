@@ -100,3 +100,54 @@ class AttemptLinkedRetryAccountTests(PostgresTestCase):
         root = db.get_job(root_id)
         self.assertIsNone(service._account_for_job(root))
         self.assertEqual({}, db.get_accounts_for_jobs([root]))
+
+    def test_retry_projection_matches_full_projection_across_account_states(self):
+        import json as _json
+
+        cases = [
+            ("full-ok@example.test", "success", {
+                "access_token": "tok-1", "totp_secret": "SECRET1", "codex_status": "success",
+                "plan_check_status": "success",
+                "extra_json": _json.dumps({
+                    "account_password": "pw", "account_password_state": "confirmed",
+                }),
+            }),
+            ("partial-2fa@example.test", "partial_success", {
+                "access_token": "tok-2", "codex_status": "success", "plan_check_status": "success",
+                "extra_json": _json.dumps({
+                    "account_password": "pw", "account_password_state": "confirmed",
+                    "twofa": {"status": "failed"},
+                }),
+            }),
+            ("pending-verify@example.test", "failed", {
+                "extra_json": {
+                    "registration_checkpoint": "email_verification_pending",
+                    "account_password": "pw",
+                },
+            }),
+            ("deactivated@example.test", "failed", {
+                "account_status": "deactivated", "codex_status": "deactivated",
+                "access_token": "tok-4",
+            }),
+            ("codex-missing@example.test", "partial_success", {
+                "access_token": "tok-5", "totp_secret": "SECRET5", "codex_status": "failed",
+                "plan_check_status": "success",
+                "extra_json": _json.dumps({
+                    "account_password": "pw", "account_password_state": "confirmed",
+                }),
+            }),
+        ]
+        jobs_list = []
+        for idx, (email, status, acc_fields) in enumerate(cases):
+            acc_id = records.insert_row(records.ACCOUNTS, {"email": email, **acc_fields})
+            jid = self.job(email=email, status=status, account_id=acc_id, batch=f"eq-{idx}")
+            jobs_list.append(db.get_job(jid))
+
+        full_accounts = db.get_accounts_for_jobs(jobs_list, projection="full")
+        retry_accounts = db.get_accounts_for_jobs(jobs_list, projection="retry")
+        self.assertEqual(set(full_accounts), set(retry_accounts))
+        for job in jobs_list:
+            jid = int(job["id"])
+            expected = service._build_retry_info(job, account=full_accounts[jid], successful_retry=None)
+            actual = service._build_retry_info(job, account=retry_accounts[jid], successful_retry=None)
+            self.assertEqual(expected, actual, f"mismatch for {job['email']}")

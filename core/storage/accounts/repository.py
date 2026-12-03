@@ -1155,37 +1155,49 @@ def _backfill_account_registration_proxy_context(
 
     accounts_table = postgres_store.qualified(record_store.ACCOUNTS.name)
     jobs_table = postgres_store.qualified(record_store.JOBS.name)
-    account_provider = "NULLIF(a.data->>'registration_proxy_provider', '')"
-    account_region = "NULLIF(a.data->>'registration_proxy_region', '')"
-    needs_proxy_context = f"({account_provider} IS NULL OR {account_region} IS NULL)"
-    can_fill = f"""(
-        ({account_provider} IS NULL AND latest.proxy_provider IS NOT NULL)
-        OR ({account_region} IS NULL AND LENGTH(latest.proxy_region) = 2)
-    )"""
+    raw_provider = "NULLIF(a.data->>'registration_proxy_provider', '')"
+    raw_region = "NULLIF(a.data->>'registration_proxy_region', '')"
     if paginated:
         # 先限制原始账号页，再检查字段与历史任务，避免稀疏的候选迫使查询遍历全表。
-        cursor_filter = "WHERE id > %s" if after_id is not None else ""
+        # CTE 仅投影需要的两个代理字段，避免把整段大 JSONB data 复制进物化缓冲区。
+        cursor_filter = "WHERE a.id > %s" if after_id is not None else ""
         account_page = f"""
             WITH account_page AS MATERIALIZED (
-                SELECT id, email, data
-                FROM {accounts_table}
+                SELECT a.id, a.email,
+                       {raw_provider} AS account_provider,
+                       {raw_region} AS account_region
+                FROM {accounts_table} AS a
                 {cursor_filter}
-                ORDER BY id
+                ORDER BY a.id
                 LIMIT %s
             )
         """
         accounts_source = "account_page"
+        account_provider = "a.account_provider"
+        account_region = "a.account_region"
         lateral_join = "LEFT JOIN"
+        needs_proxy_context = f"({account_provider} IS NULL OR {account_region} IS NULL)"
         candidate_guard = f"{needs_proxy_context} AND "
         result_filter = ""
+        can_fill = f"""(
+            ({account_provider} IS NULL AND latest.proxy_provider IS NOT NULL)
+            OR ({account_region} IS NULL AND LENGTH(latest.proxy_region) = 2)
+        )"""
         eligibility_projection = f", {can_fill} AS can_fill"
         result_limit = ""
         params = (after_id, limit) if after_id is not None else (limit,)
     else:
         account_page = ""
         accounts_source = accounts_table
+        account_provider = raw_provider
+        account_region = raw_region
         lateral_join = "JOIN"
+        needs_proxy_context = f"({account_provider} IS NULL OR {account_region} IS NULL)"
         candidate_guard = ""
+        can_fill = f"""(
+            ({account_provider} IS NULL AND latest.proxy_provider IS NOT NULL)
+            OR ({account_region} IS NULL AND LENGTH(latest.proxy_region) = 2)
+        )"""
         # 旧入口的批次只计入可补齐字段的候选。
         result_filter = f"WHERE {needs_proxy_context} AND {can_fill}"
         eligibility_projection = ""

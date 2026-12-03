@@ -169,3 +169,41 @@ class EmailOwnershipListingTests(PostgresTestCase):
             self.assertLessEqual(len(queries), 5)
             counts.append(len(queries))
         self.assertEqual(counts[0], counts[1])
+
+    def test_fast_path_matches_usage_filtered_slow_path_across_all_states(self):
+        self.facts()
+        self.pool("fast-bound@example.test", status="available", used_at=None)
+        bound_account = store.insert_row(store.ACCOUNTS, {"email": "fast-bound@example.test", "archived": True})
+        self.pool("fast-replaced@example.test")
+        replaced_account = store.insert_row(store.ACCOUNTS, {
+            "email": "fast-new@example.test",
+            "original_email_line": "fast-replaced@example.test====fixture",
+        })
+        self.pool("fast-deleted@example.test")
+        self.attempt("fast-deleted@example.test", "fast-deleted@example.test", 99999)
+        self.pool("fast-reg-unbound@example.test", access_token="tok")
+        self.pool("fast-used-unbound@example.test", status="used")
+
+        fast_rows = {
+            row["email"]: row
+            for row in self.listing(source="outlook")["items"]
+        }
+        expected_ids = {
+            "fast-bound@example.test": bound_account,
+            "fast-replaced@example.test": replaced_account,
+            "fast-deleted@example.test": None,
+            "fast-reg-unbound@example.test": None,
+            "fast-used-unbound@example.test": None,
+        }
+        for state, address in (
+            ("bound", "fast-bound@example.test"),
+            ("replaced", "fast-replaced@example.test"),
+            ("account_deleted", "fast-deleted@example.test"),
+            ("registered_unbound", "fast-reg-unbound@example.test"),
+            ("used_unbound", "fast-used-unbound@example.test"),
+        ):
+            slow_items = self.listing(source="outlook", usage=state)["items"]
+            self.assertEqual([address], [row["email"] for row in slow_items])
+            self.assertEqual(state, fast_rows[address]["usage_state"])
+            self.assertEqual(expected_ids[address], fast_rows[address]["registered_account_id"])
+            self.assertEqual(slow_items[0]["linked_account_status"], fast_rows[address]["linked_account_status"])

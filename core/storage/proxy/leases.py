@@ -2,7 +2,10 @@
 """PostgreSQL-backed cross-process coordination for 1024Proxy leases."""
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import datetime, timedelta
+import threading
+import time
 from typing import Any
 
 from psycopg.rows import dict_row
@@ -17,6 +20,30 @@ LEASE_WINDOWS = frozenset({"all", "1h", "24h", "7d"})
 REUSE_LIMIT_DEFAULT = 3
 REUSE_LIMIT_MIN = 1
 REUSE_LIMIT_MAX = 100
+
+_FILTER_VALUES_CACHE: dict[str, tuple[float, tuple[int, bool], dict[str, list[str]]]] = {}
+_FILTER_VALUES_CACHE_LOCK = threading.RLock()
+_FILTER_VALUES_CACHE_TTL = 30.0
+
+
+def clear_filter_values_cache(schema: str | None = None) -> None:
+    """清空代理租约筛选值缓存。"""
+    with _FILTER_VALUES_CACHE_LOCK:
+        if schema is None:
+            _FILTER_VALUES_CACHE.clear()
+        else:
+            _FILTER_VALUES_CACHE.pop(schema, None)
+
+
+def _invalidate_summary_caches() -> None:
+    schema = postgres_store.schema_name()
+    clear_filter_values_cache(schema=schema)
+    try:
+        from core.browser import traffic as browser_traffic
+
+        browser_traffic.clear_summary_metrics_cache(schema=schema)
+    except Exception:
+        pass
 
 
 class DuplicateProxyLeaseError(RuntimeError):
@@ -77,20 +104,22 @@ def _cleanup_expired() -> None:
     now = _now()
     record_store.init()
     with record_store.transaction() as conn:
-        record_store.patch_rows_where(
+        expired_active = record_store.patch_rows_where(
             PROXY_LEASES,
             changes={"state": "released", "released_at": now},
             where='"state" IN (\'pending\', \'leased\', \'shared_pending\', \'shared_leased\', \'pool_leased\') AND "expires_at" IS NOT NULL AND "expires_at" <= %s',
             params=(now,),
             conn=conn,
         )
-        record_store.patch_rows_where(
+        expired_recent = record_store.patch_rows_where(
             PROXY_LEASES,
             changes={"state": "released"},
             where='"state" = \'recent\' AND "recent_until" IS NOT NULL AND "recent_until" <= %s',
             params=(now,),
             conn=conn,
         )
+    if expired_active or expired_recent:
+        _invalidate_summary_caches()
 
 
 def reserve_pending(
@@ -160,6 +189,7 @@ def reserve_pending(
         if "duplicate key" in text or "unique constraint" in text or "unique index" in text:
             raise DuplicateProxyLeaseError(f"端点已被其他进程占用: {endpoint}") from exc
         raise
+    _invalidate_summary_caches()
 
 
 def correlate(
@@ -207,7 +237,10 @@ def correlate(
     )
     with postgres_store.connect() as conn, conn.cursor() as cur:
         cur.execute(sql, args)
-        return cur.rowcount > 0
+        updated = cur.rowcount > 0
+    if updated:
+        _invalidate_summary_caches()
+    return updated
 
 
 def bind_browser_relay(*, proxy_url: str, profile_id: str, listen_port: int,
@@ -339,6 +372,7 @@ def activate(
         if "duplicate key" in text or "unique constraint" in text or "unique index" in text:
             raise DuplicateProxyLeaseError(f"出口 IP 已被其他进程占用: {exit_ip or '-'}") from exc
         raise
+    _invalidate_summary_caches()
 
 
 def release(
@@ -365,6 +399,7 @@ def release(
             "release_reason": str(reason or "completed")[:120],
         }
         record_store.patch_row(PROXY_LEASES, int(row["id"]), changes, conn=conn)
+    _invalidate_summary_caches()
 
 
 def abort(lease_id: str) -> None:
@@ -372,6 +407,7 @@ def abort(lease_id: str) -> None:
     row_id = _find_lease_row_id(lease_id)
     if row_id is not None:
         record_store.delete_rows(PROXY_LEASES, [row_id])
+        _invalidate_summary_caches()
 
 
 def active_rows() -> list[dict]:
@@ -642,8 +678,20 @@ def distinct_filter_values() -> dict[str, list[str]]:
     """返回代理表筛选器使用的全库限长去重值。"""
     record_store.init()
     table = postgres_store.qualified(PROXY_LEASES.name)
-    result: dict[str, list[str]] = {}
+    schema = postgres_store.schema_name()
+    now_mono = time.monotonic()
     with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT COALESCE((SELECT MAX(id) FROM {table}), 0) AS max_id, "
+            f"EXISTS(SELECT 1 FROM {table}) AS has_rows"
+        )
+        wm_row = cur.fetchone() or {}
+        watermark = (int(wm_row.get("max_id") or 0), bool(wm_row.get("has_rows")))
+        with _FILTER_VALUES_CACHE_LOCK:
+            entry = _FILTER_VALUES_CACHE.get(schema)
+            if entry and entry[1] == watermark and (now_mono - entry[0]) < _FILTER_VALUES_CACHE_TTL:
+                return deepcopy(entry[2])
+        result: dict[str, list[str]] = {}
         for key in ("purpose", "state"):
             cur.execute(
                 f"SELECT DISTINCT {postgres_store.quote_identifier(key)} AS value "
@@ -653,6 +701,8 @@ def distinct_filter_values() -> dict[str, list[str]]:
                 (500,),
             )
             result[key] = [str(row["value"])[:80] for row in cur.fetchall()]
+    with _FILTER_VALUES_CACHE_LOCK:
+        _FILTER_VALUES_CACHE[schema] = (now_mono, watermark, deepcopy(result))
     return result
 
 

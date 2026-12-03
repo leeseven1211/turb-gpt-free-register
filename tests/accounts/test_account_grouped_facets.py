@@ -371,3 +371,34 @@ class AccountGroupedFacetPayloadTests(PostgresTestCase):
                 self.assertEqual(actual_json["facets"], actual["facets"])
                 self.assertTrue(actual_json["compact"])
                 self.assertEqual(actual_json["search_terms"], [])
+
+    def test_account_facet_cache_hits_and_invalidates_when_rows_change(self):
+        import psycopg
+        admin.clear_account_facet_cache()
+        facet_queries = 0
+        execute = psycopg.Cursor.execute
+
+        def trace(cursor, statement, params=None, **kwargs):
+            nonlocal facet_queries
+            if "GROUP BY GROUPING SETS" in str(statement):
+                facet_queries += 1
+            return execute(cursor, statement, params, **kwargs)
+
+        request = admin.PageRequest(page=1, page_size=50, filters={})
+        with patch.object(psycopg.Cursor, "execute", trace):
+            first = admin.list_accounts(request, include_facets=True)
+            second = admin.list_accounts(request, include_facets=True)
+            self.assertEqual(facet_queries, 1)
+            self.assertEqual(first["facets"], second["facets"])
+
+            rs.insert_row(rs.ACCOUNTS, {
+                "email": "facet-extra@example.test",
+                "created_at": "2026-11-18T08:00:00+00:00",
+                "updated_at": "2026-11-18T08:00:00+00:00",
+                "email_source": "outlook",
+                "registration_driver": "protocol",
+                "current_plan_type": "free",
+            })
+            third = admin.list_accounts(request, include_facets=True)
+            self.assertEqual(facet_queries, 2)
+            self.assertEqual(third["total"], first["total"] + 1)

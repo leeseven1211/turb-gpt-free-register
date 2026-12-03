@@ -531,6 +531,9 @@ def _latest_progress_batch(rows: list[dict], *, summarize_routes: bool = False, 
                 compact['progress']['failure'] = diagnostic_failure(current)
             for key in ("otp_evidence", "debug_capture_summary", "failure_diagnostics_summary"):
                 compact.pop(key, None)
+            if str(compact.get("status") or "").lower() == "success":
+                for key in ("diagnostic", "diagnostic_state", "diagnostic_revision"):
+                    compact.pop(key, None)
         compact.update({
             "root_job_id": root_id,
             "batch_id": batch_id,

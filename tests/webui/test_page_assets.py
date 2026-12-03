@@ -274,6 +274,23 @@ class PageAssetVersionTests(unittest.TestCase):
         empty = SimpleNamespace(root_path=str(self.root / "empty"), static_folder=str(self.root / "empty/static"), template_folder="templates")
         self.assertEqual(page_asset_version(empty), "development")
 
+    def test_versioned_and_hashed_static_assets_receive_immutable_cache_control(self):
+        from webui.app import create_app
+
+        app = create_app(auth_code="asset-cache-test")
+        client = app.test_client()
+        version = page_asset_version(app)
+
+        versioned = client.get(f"/static/task-center/accounts.js?v={version}")
+        self.assertEqual(versioned.status_code, 200)
+        self.assertEqual(versioned.headers.get("Cache-Control"), "public, max-age=604800, immutable")
+        versioned.close()
+
+        unversioned = client.get("/static/js/shared/common.js")
+        self.assertEqual(unversioned.status_code, 200)
+        self.assertEqual(unversioned.headers.get("Cache-Control"), "public, max-age=300")
+        unversioned.close()
+
 
 if __name__ == "__main__":
     unittest.main()

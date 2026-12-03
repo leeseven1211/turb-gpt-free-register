@@ -202,3 +202,61 @@ class RuntimeReconciliationTests(TestCase):
             self.assertEqual(0, task_gateway._recover_stale_runtime_runs_if_due(now=90.0))
             self.assertEqual(2, task_gateway._recover_stale_runtime_runs_if_due(now=121.0))
         self.assertEqual(2, recover.call_count)
+
+    def test_proxy_backfill_loop_enters_long_idle_after_zero_change_pass(self):
+        waits: list[float] = []
+
+        class FakeEvent:
+            def __init__(self):
+                self._stopped = False
+
+            def is_set(self) -> bool:
+                return self._stopped
+
+            def wait(self, timeout: float) -> bool:
+                waits.append(timeout)
+                self._stopped = True
+                return True
+
+        fake_thread = type("FakePeriodic", (), {
+            "stop_event": FakeEvent(),
+            "work_started": lambda self: None,
+            "work_finished": lambda self: None,
+        })()
+        page = type("Page", (), {"scanned": 50, "changed": 0, "next_after_id": 50, "exhausted": True})()
+        with patch.object(reconciliation, "_PROXY_BACKFILL", fake_thread), patch.object(
+            reconciliation, "execution_allowed", return_value=True,
+        ), patch.object(
+            reconciliation.db, "backfill_account_registration_proxy_context_page", return_value=page,
+        ):
+            reconciliation._proxy_backfill_loop()
+        self.assertEqual([reconciliation._PROXY_BACKFILL_IDLE_SECONDS], waits)
+
+    def test_proxy_backfill_loop_uses_short_cooldown_after_changes(self):
+        waits: list[float] = []
+
+        class FakeEvent:
+            def __init__(self):
+                self._stopped = False
+
+            def is_set(self) -> bool:
+                return self._stopped
+
+            def wait(self, timeout: float) -> bool:
+                waits.append(timeout)
+                self._stopped = True
+                return True
+
+        fake_thread = type("FakePeriodic", (), {
+            "stop_event": FakeEvent(),
+            "work_started": lambda self: None,
+            "work_finished": lambda self: None,
+        })()
+        page = type("Page", (), {"scanned": 50, "changed": 2, "next_after_id": 50, "exhausted": True})()
+        with patch.object(reconciliation, "_PROXY_BACKFILL", fake_thread), patch.object(
+            reconciliation, "execution_allowed", return_value=True,
+        ), patch.object(
+            reconciliation.db, "backfill_account_registration_proxy_context_page", return_value=page,
+        ):
+            reconciliation._proxy_backfill_loop()
+        self.assertEqual([reconciliation._PROXY_BACKFILL_CHANGED_COOLDOWN_SECONDS], waits)

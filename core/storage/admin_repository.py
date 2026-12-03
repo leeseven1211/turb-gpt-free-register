@@ -6,8 +6,11 @@
 """
 from __future__ import annotations
 
+from copy import deepcopy
 import hashlib
 import json
+import threading
+import time
 from datetime import datetime
 from dataclasses import dataclass, field
 from typing import Any
@@ -48,6 +51,18 @@ def _q(spec: record_store.TableSpec) -> str:
 
 def _text(value: Any) -> str:
     return str(value or "").strip()
+
+
+_ACCOUNT_FACET_CACHE: dict[tuple, tuple[float, tuple[int, str], dict]] = {}
+_ACCOUNT_FACET_CACHE_LOCK = threading.RLock()
+_ACCOUNT_FACET_CACHE_MAX = 128
+_ACCOUNT_FACET_CACHE_TTL = 15.0
+
+
+def clear_account_facet_cache() -> None:
+    """清空账号列表分面统计缓存。"""
+    with _ACCOUNT_FACET_CACHE_LOCK:
+        _ACCOUNT_FACET_CACHE.clear()
 
 
 _SUB2API_ID_SQL = """
@@ -1165,8 +1180,41 @@ def list_accounts(
         rows = [db.decorate_account(record_store.merge_row(record_store.ACCOUNTS, row)) for row in page_rows]
         _attach_account_memberships(rows, conn=conn)
         if include_facets and not share_search_scope:
-            cur.execute(facet_sql, facet_params)
-            facets = _facet_dict(cur.fetchall())
+            if total > 0:
+                facet_cache_key = (
+                    postgres_store.schema_name(),
+                    str(archived),
+                    str(team_scope),
+                    str(plus_scope),
+                    str(plan or ""),
+                    str(q or ""),
+                    str(date_from or ""),
+                    str(date_to or ""),
+                    tuple(sorted(
+                        (str(k), str(v))
+                        for k, v in (request.filters or {}).items()
+                        if str(v or "").strip()
+                    )),
+                )
+                watermark = (total, str(aggregate["latest"] or ""))
+                now_mono = time.monotonic()
+                cached_facets = None
+                with _ACCOUNT_FACET_CACHE_LOCK:
+                    entry = _ACCOUNT_FACET_CACHE.get(facet_cache_key)
+                    if entry and entry[1] == watermark and (now_mono - entry[0]) < _ACCOUNT_FACET_CACHE_TTL:
+                        cached_facets = deepcopy(entry[2])
+                if cached_facets is not None:
+                    facets = cached_facets
+                else:
+                    cur.execute(facet_sql, facet_params)
+                    facets = _facet_dict(cur.fetchall())
+                    with _ACCOUNT_FACET_CACHE_LOCK:
+                        if len(_ACCOUNT_FACET_CACHE) >= _ACCOUNT_FACET_CACHE_MAX:
+                            _ACCOUNT_FACET_CACHE.pop(next(iter(_ACCOUNT_FACET_CACHE)))
+                        _ACCOUNT_FACET_CACHE[facet_cache_key] = (now_mono, watermark, deepcopy(facets))
+            else:
+                cur.execute(facet_sql, facet_params)
+                facets = _facet_dict(cur.fetchall())
     return {
         "ok": True,
         "items": rows,
@@ -1413,8 +1461,17 @@ def _job_where(filters: dict[str, str], *, public_status: bool = False) -> tuple
     params: list[Any] = []
     value = _text(filters.get("q"))
     if value:
-        where.append("(CAST(j.id AS TEXT) ILIKE %s OR COALESCE(j.email, '') ILIKE %s OR j.data::text ILIKE %s)")
-        params.extend((f"%{value}%", f"%{value}%", f"%{value}%"))
+        needle = f"%{value}%"
+        where.append(
+            "(CAST(j.id AS TEXT) ILIKE %s OR COALESCE(j.email, '') ILIKE %s "
+            "OR COALESCE(j.batch_id, '') ILIKE %s OR COALESCE(j.job_email_source, '') ILIKE %s "
+            "OR COALESCE(j.status, '') ILIKE %s "
+            "OR COALESCE(j.data->>'error_message', '') ILIKE %s "
+            "OR COALESCE(j.data->>'proxy_provider', '') ILIKE %s "
+            "OR COALESCE(j.data->>'proxy_endpoint', '') ILIKE %s "
+            "OR COALESCE(j.data->>'proxy_exit_ip', '') ILIKE %s)"
+        )
+        params.extend((needle,) * 9)
     value = _text(filters.get("id")).lstrip("#")
     if value:
         where.append("CAST(j.id AS TEXT) ILIKE %s")
@@ -1686,7 +1743,13 @@ def list_jobs(request: PageRequest, *, progress_batch_id: str = "", view: str = 
             binding_rows = [row for row in binding_rows if row.get('status') not in {
                 'pending', 'running', 'stopping', 'cancelling', 'settling', 'waiting',
             }]
-        bindings = registration_log_bindings([row["id"] for row in binding_rows])
+        # 折叠批次轮询对已成功卡片只保留日志入口，跳过冗长诊断树，展开详情时再读完整诊断。
+        diag_ids = (
+            {int(row["id"]) for row in binding_rows if str(row.get("status") or "").lower() != "success"}
+            if view == "batch" and not progress_detail
+            else None
+        )
+        bindings = registration_log_bindings([row["id"] for row in binding_rows], diagnostic_ids=diag_ids)
         for row in binding_rows:
             row.update(bindings.get(int(row["id"]), {}))
     return {
@@ -1736,7 +1799,11 @@ def registration_progress_history(job_id: int) -> tuple[dict | None, list[dict]]
         return selected_job, attempts
 
 
-def registration_log_bindings(job_ids: list[int]) -> dict[int, dict]:
+def registration_log_bindings(
+    job_ids: list[int],
+    *,
+    diagnostic_ids: set[int] | None = None,
+) -> dict[int, dict]:
     """批量返回日志入口及已保存的规范诊断，不在页面读取时核验证据。"""
     from core import operation_task_store
     from core.storage.operations.diagnostic_reads import apply_read_state, stored_diagnostic_sql
@@ -1748,18 +1815,56 @@ def registration_log_bindings(job_ids: list[int]) -> dict[int, dict]:
     tasks = operation_task_store._table("operation_tasks")
     try:
         with _connect() as conn, conn.cursor() as cur:
+            if diagnostic_ids is None:
+                cur.execute(
+                    f"SELECT DISTINCT ON (r.source_id) r.source_id, r.task_id AS operation_task_id, r.id AS operation_run_id, "
+                    f"r.diagnostic_revision, r.diagnostic, {stored_diagnostic_sql(run_alias='r')} AS diagnostic_check FROM {runs} r "
+                    f"JOIN {tasks} t ON t.id = r.task_id "
+                    "WHERE r.source_system = 'registration_jobs' AND r.source_id = ANY(%s) "
+                    "AND COALESCE(t.data->>'deleted_by_user', 'false') <> 'true' "
+                    "ORDER BY r.source_id, r.id DESC",
+                    (ids,),
+                )
+                bindings = {}
+                for row in cur.fetchall():
+                    bindings[int(row.pop('source_id'))] = apply_read_state(dict(row))
+                return bindings
+            diag_str_ids = sorted({str(int(job_id)) for job_id in diagnostic_ids if int(job_id) > 0})
+            if not diag_str_ids:
+                cur.execute(
+                    f"SELECT DISTINCT ON (r.source_id) r.source_id, r.task_id AS operation_task_id, r.id AS operation_run_id "
+                    f"FROM {runs} r "
+                    f"JOIN {tasks} t ON t.id = r.task_id "
+                    "WHERE r.source_system = 'registration_jobs' AND r.source_id = ANY(%s) "
+                    "AND COALESCE(t.data->>'deleted_by_user', 'false') <> 'true' "
+                    "ORDER BY r.source_id, r.id DESC",
+                    (ids,),
+                )
+                return {int(row.pop('source_id')): dict(row) for row in cur.fetchall()}
             cur.execute(
                 f"SELECT DISTINCT ON (r.source_id) r.source_id, r.task_id AS operation_task_id, r.id AS operation_run_id, "
-                f"r.diagnostic_revision, r.diagnostic, {stored_diagnostic_sql(run_alias='r')} AS diagnostic_check FROM {runs} r "
+                f"CASE WHEN r.source_id = ANY(%s) THEN r.diagnostic_revision END AS diagnostic_revision, "
+                f"CASE WHEN r.source_id = ANY(%s) THEN r.diagnostic END AS diagnostic, "
+                f"CASE WHEN r.source_id = ANY(%s) THEN ({stored_diagnostic_sql(run_alias='r')}) END AS diagnostic_check "
+                f"FROM {runs} r "
                 f"JOIN {tasks} t ON t.id = r.task_id "
                 "WHERE r.source_system = 'registration_jobs' AND r.source_id = ANY(%s) "
                 "AND COALESCE(t.data->>'deleted_by_user', 'false') <> 'true' "
                 "ORDER BY r.source_id, r.id DESC",
-                (ids,),
+                (diag_str_ids, diag_str_ids, diag_str_ids, ids),
             )
+            diag_set = set(diag_str_ids)
             bindings = {}
             for row in cur.fetchall():
-                bindings[int(row.pop('source_id'))] = apply_read_state(dict(row))
+                sid = str(row.pop('source_id'))
+                payload = dict(row)
+                if sid in diag_set:
+                    bindings[int(sid)] = apply_read_state(payload)
+                else:
+                    bindings[int(sid)] = {
+                        "operation_task_id": payload.get("operation_task_id"),
+                        "operation_run_id": payload.get("operation_run_id"),
+                    }
             return bindings
     except MISSING_SCHEMA_ERRORS:
         return {}
@@ -1774,11 +1879,17 @@ _POOL_SPECS = {
 }
 
 
-def _pool_union() -> str:
-    parts = []
-    for source, spec in _POOL_SPECS.items():
-        parts.append(
+def _pool_union(source: str = "") -> str:
+    if source and source in _POOL_SPECS:
+        spec = _POOL_SPECS[source]
+        return (
             f"SELECT '{source}'::text AS source, id, email, created_at, updated_at, status, used_at, "
+            f"registered_account_id, data FROM {_q(spec)}"
+        )
+    parts = []
+    for source_name, spec in _POOL_SPECS.items():
+        parts.append(
+            f"SELECT '{source_name}'::text AS source, id, email, created_at, updated_at, status, used_at, "
             f"registered_account_id, data FROM {_q(spec)}"
         )
     return " UNION ALL ".join(parts)
@@ -1807,16 +1918,40 @@ def email_pool_existing_emails(source: str, emails: list[str] | set[str]) -> set
         return {str(row["email"]).lower() for row in cur.fetchall()}
 
 
-def list_email_pool(request: PageRequest) -> dict:
-    from core.storage.email.ownership_queries import listing_ctes, normalized_sql, usage_state_sql
+def _compute_email_usage_state(
+    status: Any,
+    has_pool_access_token: bool,
+    ownership: dict[str, Any] | None,
+) -> str:
+    """与 ownership_queries.usage_state_sql() 保持完全一致的使用状态推导。"""
+    if ownership and ownership.get("registered_account_id") is not None:
+        return "bound" if ownership.get("current_match") else "replaced"
+    if ownership and ownership.get("account_deleted"):
+        return "account_deleted"
+    if (ownership and ownership.get("has_success")) or has_pool_access_token:
+        return "registered_unbound"
+    pool_status = str(status or "")
+    if pool_status == "used":
+        return "used_unbound"
+    return pool_status or "available"
 
-    pool = _pool_union()
+
+def list_email_pool(request: PageRequest) -> dict:
+    from core.storage.email.ownership_queries import (
+        listing_ctes,
+        lookup_address_ownership,
+        normalized_sql,
+        usage_state_sql,
+    )
+
     filters = request.filters
+    source = _text(filters.get("source")).lower()
+    pool = _pool_union()
+    scoped_pool = _pool_union(source) if (source and source in _POOL_SPECS) else pool
     visible = "COALESCE(p.status,'')<>'tombstone' AND COALESCE(p.data->>'pool_deleted_at','')=''"
     where: list[str] = [visible]
     params: list[Any] = []
-    source = _text(filters.get("source")).lower()
-    if source and source != "all":
+    if source and source != "all" and source not in _POOL_SPECS:
         where.append("p.source = %s")
         params.append(source)
     status = _text(filters.get("status")).lower()
@@ -1825,8 +1960,14 @@ def list_email_pool(request: PageRequest) -> dict:
         params.append(status)
     q = _text(filters.get("q"))
     if q:
-        where.append("(p.email ILIKE %s OR p.data::text ILIKE %s)")
-        params.extend((f"%{q}%", f"%{q}%"))
+        needle = f"%{q}%"
+        where.append(
+            "(p.email ILIKE %s OR COALESCE(p.status,'') ILIKE %s "
+            "OR COALESCE(p.data->>'note','') ILIKE %s OR COALESCE(p.data->>'label','') ILIKE %s "
+            "OR COALESCE(p.data->>'provider','') ILIKE %s OR COALESCE(p.data->>'import_batch_id','') ILIKE %s "
+            "OR COALESCE(p.data->>'error','') ILIKE %s)"
+        )
+        params.extend((needle, needle, needle, needle, needle, needle, needle))
     imported = _text(filters.get("imported_date"))
     if imported:
         where.append("LEFT(COALESCE(p.data->>'imported_at', p.created_at), 10) = %s")
@@ -1838,12 +1979,11 @@ def list_email_pool(request: PageRequest) -> dict:
     address_sql = normalized_sql("p.email")
     usage_sql = usage_state_sql()
     usage = _text(filters.get("usage")).lower()
-    if usage in {"bound", "replaced", "account_deleted", "registered_unbound", "used_unbound"}:
+    has_usage_filter = usage in {"bound", "replaced", "account_deleted", "registered_unbound", "used_unbound"}
+    if has_usage_filter:
         where.append(f"({usage_sql}) = %s")
         params.append(usage)
     clause = f" WHERE {' AND '.join(where)}"
-    from_sql = (f" FROM ({pool}) p LEFT JOIN selected_accounts a ON a.address={address_sql} "
-                f"LEFT JOIN address_history h ON h.address={address_sql}")
     safe_pool_data = (
         "p.data - ARRAY['password','client_id','refresh_token','access_token','totp_secret','proxy_used',"
         "'code_url','copy_line','account_copy_line','original_line','api_key','api_base',"
@@ -1855,19 +1995,49 @@ def list_email_pool(request: PageRequest) -> dict:
         "'has_refresh_token', NULLIF(BTRIM(COALESCE(p.data->>'refresh_token', '')), '') IS NOT NULL, "
         "'has_code_url', NULLIF(BTRIM(COALESCE(p.data->>'code_url', '')), '') IS NOT NULL)"
     )
+    order_sql = "ORDER BY COALESCE(p.data->>'imported_at', p.created_at, p.used_at, '') DESC, p.id DESC LIMIT %s OFFSET %s"
     with _connect() as conn, conn.cursor() as cur:
-        ctes = listing_ctes(conn)
-        cur.execute(f"{ctes} SELECT COUNT(*) AS total, MAX(p.updated_at) AS latest{from_sql}{clause}", params)
-        aggregate = cur.fetchone()
-        cur.execute(
-            f"{ctes} SELECT p.source, p.id, p.email, p.created_at, p.updated_at, p.status, p.used_at, "
-            f"a.id AS registered_account_id, ({safe_pool_data}) AS data, "
-            f"a.account_status AS joined_account_status, ({usage_sql}) AS computed_usage_state"
-            f"{from_sql}{clause} "
-            "ORDER BY COALESCE(p.data->>'imported_at', p.created_at, p.used_at, '') DESC, p.id DESC LIMIT %s OFFSET %s",
-            (*params, request.limit, request.offset),
-        )
-        raw_rows = cur.fetchall()
+        if has_usage_filter:
+            from_sql = (
+                f" FROM ({scoped_pool}) p LEFT JOIN selected_accounts a ON a.address={address_sql} "
+                f"LEFT JOIN address_history h ON h.address={address_sql}"
+            )
+            ctes = listing_ctes(conn)
+            cur.execute(f"{ctes} SELECT COUNT(*) AS total, MAX(p.updated_at) AS latest{from_sql}{clause}", params)
+            aggregate = cur.fetchone()
+            cur.execute(
+                f"{ctes} SELECT p.source, p.id, p.email, p.created_at, p.updated_at, p.status, p.used_at, "
+                f"a.id AS registered_account_id, ({safe_pool_data}) AS data, "
+                f"a.account_status AS joined_account_status, ({usage_sql}) AS computed_usage_state"
+                f"{from_sql}{clause} {order_sql}",
+                (*params, request.limit, request.offset),
+            )
+            raw_rows = cur.fetchall()
+        else:
+            # 快路径：先对邮箱池分页，再仅按当页地址集合查账号与历史归属，避免全表扫描与 Nested Loop。
+            cur.execute(f"SELECT COUNT(*) AS total, MAX(p.updated_at) AS latest FROM ({scoped_pool}) p{clause}", params)
+            aggregate = cur.fetchone()
+            cur.execute(
+                f"SELECT p.source, p.id, p.email, p.created_at, p.updated_at, p.status, p.used_at, "
+                f"NULL::bigint AS registered_account_id, ({safe_pool_data}) AS data, "
+                f"(NULLIF(BTRIM(p.data->>'access_token'), '') IS NOT NULL) AS has_pool_access_token "
+                f"FROM ({scoped_pool}) p{clause} {order_sql}",
+                (*params, request.limit, request.offset),
+            )
+            raw_rows = [dict(row) for row in cur.fetchall()]
+            if raw_rows:
+                ownership = lookup_address_ownership(
+                    conn, [str(row.get("email") or "").strip().lower() for row in raw_rows],
+                )
+                for row in raw_rows:
+                    addr = str(row.get("email") or "").strip().lower()
+                    own = ownership.get(addr)
+                    has_pool_token = bool(row.pop("has_pool_access_token", False))
+                    row["registered_account_id"] = own["registered_account_id"] if own else None
+                    row["joined_account_status"] = own["joined_account_status"] if own else None
+                    row["computed_usage_state"] = _compute_email_usage_state(
+                        row.get("status"), has_pool_token, own,
+                    )
         cur.execute(
             f"""
             SELECT 'source' AS facet, p.source AS value, COUNT(*) AS count FROM ({pool}) p WHERE {visible} GROUP BY p.source

@@ -8,6 +8,7 @@ integrations.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 import uuid
@@ -15,7 +16,7 @@ from datetime import datetime
 from urllib.parse import urlparse
 
 import pyotp
-from flask import Flask
+from flask import Flask, request
 from flask.json.provider import DefaultJSONProvider
 
 from core.runtime.request_timing import current_request_timing
@@ -53,6 +54,7 @@ from webui.routes.teams import create_teams_blueprint
 from webui.routes.sales import create_sales_blueprint
 
 logger = logging.getLogger(__name__)
+_VERSIONED_HASH_ASSET_RE = re.compile(r"-[A-Za-z0-9_-]{8}\.(?:js|css)$")
 
 
 class TimedJSONProvider(DefaultJSONProvider):
@@ -74,6 +76,15 @@ def create_app(auth_code: str | None = None) -> Flask:
     # switching/reopening the console does not re-download several hundred KB
     # of CSS/JS on every visit.
     app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 300
+
+    @app.after_request
+    def _static_asset_cache_headers(response):
+        # 对带版本号查询参数（?v=）或 Vite 哈希命名的静态资源启用长期不可变缓存
+        if response.status_code == 200 and request.path.startswith("/static/"):
+            if request.args.get("v") or _VERSIONED_HASH_ASSET_RE.search(request.path):
+                response.headers["Cache-Control"] = "public, max-age=604800, immutable"
+        return response
+
     init_auth(app, auth_code=auth_code)
     register_auth_routes(app)
     register_commands()

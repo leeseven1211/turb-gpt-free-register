@@ -24,7 +24,9 @@ _PROXY_BACKFILL = PeriodicThread("registration-proxy-backfill")
 _PROXY_BACKFILL_BATCH_SIZE = 100
 _PROXY_BACKFILL_BUDGET_SECONDS = 5.0
 _PROXY_BACKFILL_RETRY_SECONDS = 30.0
-_PROXY_BACKFILL_PAUSE_SECONDS = 0.1
+_PROXY_BACKFILL_PAUSE_SECONDS = 0.5
+_PROXY_BACKFILL_CHANGED_COOLDOWN_SECONDS = 300.0
+_PROXY_BACKFILL_IDLE_SECONDS = 6 * 3600.0
 _PROXY_BACKFILL_PROGRESS_EVERY = 5000
 
 LEGACY_DURABLE_TASK_TYPES = frozenset({
@@ -350,6 +352,8 @@ def _proxy_backfill_loop() -> None:
             if page.exhausted:
                 if scanned:
                     logger.info("历史账号代理回填完成一轮，扫描 %s 个账号，更新 %s 次", scanned, changed)
+                # 无任何历史账号需要补齐时进入长休眠，避免每 30 秒空扫全表抢占 DB/CPU。
+                wait_for = _PROXY_BACKFILL_CHANGED_COOLDOWN_SECONDS if changed else _PROXY_BACKFILL_IDLE_SECONDS
                 after_id = None
                 scanned = changed = 0
             elif page.scanned:

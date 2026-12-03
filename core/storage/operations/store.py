@@ -2,6 +2,9 @@
 """统一任务查询与历史兼容出口。写入、恢复、统计投影分别由对应仓储模块拥有。"""
 from __future__ import annotations
 
+import contextvars
+from contextlib import contextmanager
+from copy import deepcopy
 import threading
 import time
 from collections.abc import Mapping
@@ -37,6 +40,55 @@ _PROGRESS_SNAPSHOT_CACHE_MAX = 2048
 
 
 _PROGRESS_SNAPSHOT_CACHE_TTL = 300.0
+
+_OPERATION_FACET_CACHE: dict[tuple, tuple[float, tuple, dict, dict | None]] = {}
+_OPERATION_FACET_CACHE_LOCK = threading.RLock()
+_OPERATION_FACET_CACHE_MAX = 64
+_OPERATION_FACET_CACHE_TTL = 10.0
+_USE_OPERATION_FACET_CACHE: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "_use_operation_facet_cache",
+    default=False,
+)
+
+
+@contextmanager
+def operation_facet_cache_scope(enabled: bool = True):
+    """在统一查询入口内启用带水位校验的分面缓存，隔离直接 SQL 计划检查。"""
+    token = _USE_OPERATION_FACET_CACHE.set(bool(enabled))
+    try:
+        yield
+    finally:
+        _USE_OPERATION_FACET_CACHE.reset(token)
+
+
+def clear_facet_cache() -> None:
+    """清空任务中心分面缓存。"""
+    with _OPERATION_FACET_CACHE_LOCK:
+        _OPERATION_FACET_CACHE.clear()
+
+
+def _operation_facets_watermark(cur) -> tuple:
+    """用仅走索引的轻量聚合生成分面缓存水位，避免对任务/运行表做顺序扫描。"""
+    tasks_tbl = _common._table("operation_tasks")
+    runs_tbl = _common._table("operation_runs")
+    cur.execute(
+        f"""
+        SELECT
+            COALESCE((SELECT MAX(id) FROM {tasks_tbl}), 0) AS max_task_id,
+            COALESCE((SELECT COUNT(*) FROM {tasks_tbl} WHERE task_deleted_by_user IS FALSE), 0) AS visible_tasks,
+            COALESCE((SELECT COUNT(*) FROM {tasks_tbl} WHERE status IN ('queued','running','waiting','stopping','cancelling','settling')), 0) AS active_tasks,
+            COALESCE((SELECT MAX(id) FROM {runs_tbl}), 0) AS max_run_id,
+            COALESCE((SELECT COUNT(*) FROM {runs_tbl} WHERE status IN ('queued','running','waiting','stopping','cancelling','settling')), 0) AS active_runs
+        """
+    )
+    row = cur.fetchone() or {}
+    return (
+        int(row.get("max_task_id") or 0),
+        int(row.get("visible_tasks") or 0),
+        int(row.get("active_tasks") or 0),
+        int(row.get("max_run_id") or 0),
+        int(row.get("active_runs") or 0),
+    )
 
 
 def _task_read_connection():
@@ -141,7 +193,10 @@ def _operation_task_where(
             "OR CAST(t.id AS TEXT) ILIKE %s OR COALESCE(t.error_message, '') ILIKE %s "
             "OR COALESCE(b.title, '') ILIKE %s OR COALESCE(t.trigger, '') ILIKE %s "
             "OR COALESCE(r.effective_error_message, '') ILIKE %s "
-            "OR COALESCE(r.result_summary::text, '') ILIKE %s"
+            "OR CONCAT_WS(' ', r.result_summary->>'error', r.result_summary->>'message', "
+            "r.result_summary->>'summary', r.result_summary->>'reason', "
+            "r.result_summary->>'email', r.result_summary->>'cause_code', "
+            "r.result_summary->>'marker') ILIKE %s"
             + (" OR r.diagnostic_check #>> '{primary,reason_code}' = ANY(%s)" if reason_codes else "") +
             ")",
             needle, needle, needle, needle, needle, needle, needle, needle, needle, needle,
@@ -194,7 +249,10 @@ def _operation_task_where(
         add(
             "result",
             "(COALESCE(t.error_message, '') ILIKE %s OR COALESCE(r.effective_error_message, '') ILIKE %s "
-            "OR COALESCE(r.result_summary::text, '') ILIKE %s"
+            "OR CONCAT_WS(' ', r.result_summary->>'error', r.result_summary->>'message', "
+            "r.result_summary->>'summary', r.result_summary->>'reason', "
+            "r.result_summary->>'email', r.result_summary->>'cause_code', "
+            "r.result_summary->>'marker') ILIKE %s"
             + (" OR r.diagnostic_check #>> '{primary,reason_code}' = ANY(%s)" if reason_codes else "") + ")",
             needle, needle, needle, *([reason_codes] if reason_codes else []),
         )
@@ -893,32 +951,66 @@ def list_tasks(
             for item in items:
                 item["run_count"] = page_run_counts.get(int(item["id"]), 0)
         if facet_rows and not unified_filtered_facets:
-            candidate_from = _operation_task_query_base(
-                include_current_run=True, include_run_count=False, facet_cte=True,
-                prefer_latest=public_status,
-            )
-            # 同时计算各分面的命中次数，聚合后展开，避免每个历史任务产生五行；
-            # run_count 已在 facet_current_runs 同一趟排序中用窗口函数算出，不再二次扫描 Run 表。
-            cur.execute(
-                f"WITH facet_current_runs AS MATERIALIZED ("
-                f"{_operation_task_current_run_relation_sql(fields=filter_run_fields, include_run_count=True, prefer_latest=public_status)}), "
-                f"facet_candidates AS MATERIALIZED (SELECT {','.join(facet_columns)} "
-                f"{candidate_from} WHERE {' AND '.join(shared_where)}), "
-                f"facet_groups AS (SELECT {','.join(facet_values)},{','.join(facet_counts)} "
-                f"FROM facet_candidates GROUP BY {','.join(facet_values)}) "
-                f"SELECT expanded.facet,expanded.value,SUM(expanded.count)::bigint AS count "
-                f"FROM facet_groups candidate CROSS JOIN LATERAL "
-                f"(VALUES {','.join(facet_rows)}) expanded(facet,value,count) "
-                f"WHERE expanded.count > 0 AND NULLIF(expanded.value,'') IS NOT NULL "
-                f"GROUP BY 1,2 ORDER BY 1,2", [*facet_query_params, *shared_params])
-            for row in cur.fetchall():
-                name = str(row["facet"])
-                facets[name].append({"value": str(row["value"] or ""), "count": int(row["count"] or 0),
-                                     **_diagnostic_facet_label(name, row['value'])})
+            use_facet_cache = _USE_OPERATION_FACET_CACHE.get()
+            cached_hit = None
+            facet_cache_key = None
+            watermark = None
+            now_mono = 0.0
+            if use_facet_cache:
+                facet_cache_key = (
+                    postgres_store.schema_name(),
+                    bool(public_status),
+                    bool(include_diagnostic_facets),
+                    tuple(sorted(
+                        (k, str(v))
+                        for k, v in filters.items()
+                        if k not in {"run_count_expression", "requested_status_expression", "public_status"} and v not in ("", None)
+                    )),
+                )
+                watermark = _operation_facets_watermark(cur)
+                now_mono = time.monotonic()
+                with _OPERATION_FACET_CACHE_LOCK:
+                    entry = _OPERATION_FACET_CACHE.get(facet_cache_key)
+                    if entry and entry[1] == watermark and (now_mono - entry[0]) < _OPERATION_FACET_CACHE_TTL:
+                        cached_hit = (deepcopy(entry[2]), deepcopy(entry[3]))
+            if cached_hit is not None:
+                facets, coverage = cached_hit
+            else:
+                candidate_from = _operation_task_query_base(
+                    include_current_run=True, include_run_count=False, facet_cte=True,
+                    prefer_latest=public_status,
+                )
+                # 同时计算各分面的命中次数，聚合后展开，避免每个历史任务产生五行；
+                # run_count 已在 facet_current_runs 同一趟排序中用窗口函数算出，不再二次扫描 Run 表。
+                cur.execute(
+                    f"WITH facet_current_runs AS MATERIALIZED ("
+                    f"{_operation_task_current_run_relation_sql(fields=filter_run_fields, include_run_count=True, prefer_latest=public_status)}), "
+                    f"facet_candidates AS MATERIALIZED (SELECT {','.join(facet_columns)} "
+                    f"{candidate_from} WHERE {' AND '.join(shared_where)}), "
+                    f"facet_groups AS (SELECT {','.join(facet_values)},{','.join(facet_counts)} "
+                    f"FROM facet_candidates GROUP BY {','.join(facet_values)}) "
+                    f"SELECT expanded.facet,expanded.value,SUM(expanded.count)::bigint AS count "
+                    f"FROM facet_groups candidate CROSS JOIN LATERAL "
+                    f"(VALUES {','.join(facet_rows)}) expanded(facet,value,count) "
+                    f"WHERE expanded.count > 0 AND NULLIF(expanded.value,'') IS NOT NULL "
+                    f"GROUP BY 1,2 ORDER BY 1,2", [*facet_query_params, *shared_params])
+                for row in cur.fetchall():
+                    name = str(row["facet"])
+                    facets[name].append({"value": str(row["value"] or ""), "count": int(row["count"] or 0),
+                                         **_diagnostic_facet_label(name, row['value'])})
+                if check_diagnostics:
+                    coverage = _diagnostic_coverage_cur(cur, filters=filters, fields=filter_run_fields)
+                if use_facet_cache and facet_cache_key is not None and watermark is not None:
+                    with _OPERATION_FACET_CACHE_LOCK:
+                        if len(_OPERATION_FACET_CACHE) >= _OPERATION_FACET_CACHE_MAX:
+                            _OPERATION_FACET_CACHE.pop(next(iter(_OPERATION_FACET_CACHE)))
+                        _OPERATION_FACET_CACHE[facet_cache_key] = (
+                            now_mono, watermark, deepcopy(facets), deepcopy(coverage),
+                        )
         _attach_plan_failure_summaries(items, conn=conn)
         _common._attach_admission_wait(items, conn=conn)
         bulk_execution.attach_context(conn, items)
-        if check_diagnostics and not unified_filtered_facets:
+        if check_diagnostics and not unified_filtered_facets and coverage is None:
             coverage = _diagnostic_coverage_cur(cur, filters=filters, fields=filter_run_fields)
     return {"ok": True, "items": items, "total": total, "page": page, "page_size": page_size,
             **({'diagnostic_coverage': coverage} if coverage is not None else {}),

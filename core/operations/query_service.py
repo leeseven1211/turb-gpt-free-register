@@ -119,7 +119,10 @@ def _attach_public_registration_actions(items: list[dict]) -> None:
 @task_query()
 def list_operations(query: OperationQuery) -> dict:
     """读取一页任务；元数据和列表修订保持现有接口语义。"""
-    result = dict(operation_task_store.list_tasks(**query.store_arguments(), public_status=True))
+    from core.storage.operations import store as _operation_store
+
+    with _operation_store.operation_facet_cache_scope():
+        result = dict(operation_task_store.list_tasks(**query.store_arguments(), public_status=True))
     if not query.include_batches:
         result.pop("batches", None)
     if not query.include_facets:

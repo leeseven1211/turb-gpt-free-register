@@ -4075,18 +4075,13 @@ def _build_retry_info(
     # 不能再让旧失败标记把当前任务显示成 partial_success。
     twofa_failed = str(twofa_step.get("state") or "") == "failed" and not current_twofa_ready
     if not twofa_failed and account:
-        try:
-            import json
-
-            extra = json.loads(str(account.get("extra_json") or "{}"))
-            twofa = extra.get("twofa") if isinstance(extra, dict) else None
-            twofa_failed = (
-                isinstance(twofa, dict)
-                and str(twofa.get("status") or "") == "failed"
-                and not current_twofa_ready
-            )
-        except Exception:
-            pass
+        extra = _account_extra(account)
+        twofa = extra.get("twofa") if isinstance(extra, dict) else None
+        twofa_failed = (
+            isinstance(twofa, dict)
+            and str(twofa.get("status") or "") == "failed"
+            and not current_twofa_ready
+        )
 
     registration_snapshot = job.get("config_snapshot") if isinstance(job.get("config_snapshot"), dict) else None
     password_required = bool(registration_snapshot.get("password_enabled", True)) if registration_snapshot else True
@@ -4288,7 +4283,10 @@ def get_retry_info_bulk(jobs: list[dict]) -> dict[int, dict]:
             if email:
                 lookup = dict(job, email=email, account_id=job.get("account_id") or attempt.get("account_id"))
         account_lookup_jobs.append(lookup)
-    accounts_by_job = db.get_accounts_for_jobs(account_lookup_jobs, attempts_by_root=attempts_by_root)
+    from core.storage.registration.jobs_repository import retry_account_projection
+
+    with retry_account_projection():
+        accounts_by_job = db.get_accounts_for_jobs(account_lookup_jobs, attempts_by_root=attempts_by_root)
     return {
         int(job.get("id") or 0): _build_retry_info(
             job,

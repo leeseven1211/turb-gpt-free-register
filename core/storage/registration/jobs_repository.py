@@ -2,6 +2,8 @@
 """注册任务（``registration_jobs``）领域仓储实现。"""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
 import uuid
 from datetime import datetime
@@ -13,6 +15,17 @@ from core.storage._common import _LOCK, _now, _now_utc
 from core.storage.accounts.repository import _decorate_account
 
 logger = logging.getLogger(__name__)
+_RETRY_ACCOUNT_PROJECTION: ContextVar[bool] = ContextVar("_RETRY_ACCOUNT_PROJECTION", default=False)
+
+
+@contextmanager
+def retry_account_projection():
+    """在列表重试投影期间启用极窄账号读取，保持 get_accounts_for_jobs 外部签名不变。"""
+    token = _RETRY_ACCOUNT_PROJECTION.set(True)
+    try:
+        yield
+    finally:
+        _RETRY_ACCOUNT_PROJECTION.reset(token)
 
 JOB_PROGRESS_STAGES = (
     ("network", "分配网络"),
@@ -1011,8 +1024,80 @@ def get_successful_retries_for_jobs(jobs: list[dict]) -> dict[int, dict]:
     return out
 
 
+def _fetch_retry_account_candidates(
+    account_ids: list[int],
+    emails: list[str],
+) -> list[dict]:
+    """按 ID 与邮箱窄投影读取重试判定所需字段，避免解压 extra_json 原文及重型装饰。"""
+    table = postgres_store.qualified(record_store.ACCOUNTS.name)
+    cols = """
+        id, email,
+        NULLIF(BTRIM(COALESCE(data->>'account_status', '')), '') AS account_status,
+        codex_status, codex_credential_state, plan_check_status, deactivated,
+        CASE WHEN account_has_access_token THEN 'present' ELSE '' END AS access_token,
+        CASE WHEN NULLIF(BTRIM(COALESCE(data->>'totp_secret', '')), '') IS NOT NULL
+             THEN 'present' ELSE '' END AS totp_secret,
+        NULLIF(BTRIM(COALESCE(data->>'registration_checkpoint', '')), '') AS registration_checkpoint,
+        NULLIF(BTRIM(COALESCE(data->>'registration_target_status', '')), '') AS registration_target_status,
+        NULLIF(BTRIM(COALESCE(data->>'target_status', '')), '') AS target_status,
+        CASE WHEN NULLIF(BTRIM(COALESCE(data->>'password', '')), '') IS NOT NULL
+             THEN 'present' ELSE '' END AS password,
+        CASE WHEN NULLIF(BTRIM(COALESCE(data->>'login_password', '')), '') IS NOT NULL
+             THEN 'present' ELSE '' END AS login_password,
+        CASE WHEN NULLIF(BTRIM(COALESCE(data->>'registration_password', '')), '') IS NOT NULL
+             THEN 'present' ELSE '' END AS registration_password,
+        CASE WHEN NULLIF(BTRIM(COALESCE(data->>'account_password', '')), '') IS NOT NULL
+             THEN 'present' ELSE '' END AS account_password,
+        (
+            WITH parsed AS (
+                SELECT CASE
+                    WHEN jsonb_typeof(data->'extra_json') = 'object' THEN data->'extra_json'
+                    WHEN jsonb_typeof(data->'extra_json') = 'string'
+                         AND (data->>'extra_json') IS JSON OBJECT
+                        THEN (data->>'extra_json')::jsonb
+                    ELSE '{}'::jsonb
+                END AS ej
+            )
+            SELECT jsonb_build_object(
+                'registration_checkpoint', ej->'registration_checkpoint',
+                'account_password_state', ej->'account_password_state',
+                'totp_setup_pending', ej->'totp_setup_pending',
+                'twofa', CASE WHEN jsonb_typeof(ej->'twofa') = 'object'
+                              THEN jsonb_build_object('status', ej->'twofa'->'status')
+                              ELSE NULL END,
+                'account_password', CASE WHEN NULLIF(BTRIM(COALESCE(ej->>'account_password', '')), '') IS NOT NULL
+                                         THEN 'present' ELSE '' END,
+                'registration_password', CASE WHEN NULLIF(BTRIM(COALESCE(ej->>'registration_password', '')), '') IS NOT NULL
+                                              THEN 'present' ELSE '' END,
+                'login_password', CASE WHEN NULLIF(BTRIM(COALESCE(ej->>'login_password', '')), '') IS NOT NULL
+                                       THEN 'present' ELSE '' END
+            ) FROM parsed
+        ) AS extra_json
+    """
+    from psycopg.rows import dict_row
+
+    rows: list[dict] = []
+    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        if account_ids:
+            cur.execute(
+                f"SELECT {cols} FROM {table} WHERE id = ANY(%s) ORDER BY id DESC",
+                (account_ids,),
+            )
+            rows.extend(dict(row) for row in cur.fetchall())
+        found_emails = {str(row.get("email") or "").strip().lower() for row in rows}
+        missing_emails = sorted(set(emails) - found_emails)
+        if missing_emails:
+            cur.execute(
+                f"SELECT {cols} FROM {table} WHERE lower(email) = ANY(%s) ORDER BY id DESC",
+                (missing_emails,),
+            )
+            rows.extend(dict(row) for row in cur.fetchall())
+    return rows
+
+
 def get_accounts_for_jobs(
     jobs: list[dict], *, attempts_by_root: Mapping[int, dict] | None = None,
+    projection: str | None = None,
 ) -> dict[int, dict]:
     """先核验显式注册归属，再批量关联账号；查询次数不随任务数增长。"""
     rows = [row for row in (jobs or []) if row.get("id") is not None]
@@ -1069,23 +1154,41 @@ def get_accounts_for_jobs(
         "promotion_query_snapshot",
         "quota_windows",
     )
+    effective_projection = projection or ("retry" if _RETRY_ACCOUNT_PROJECTION.get() else "full")
     if account_ids or emails:
-        # 同一集合查询读取显式ID和邮箱候选；内存仍先采用ID命中，保留旧归属优先级。
-        candidates = record_store.list_rows(
-            record_store.ACCOUNTS,
-            where="id = ANY(%s) OR lower(email) = ANY(%s)",
-            params=(account_ids, emails),
-            order_by="id DESC",
-            data_exclude=data_exclude,
-            exclude_columns=("chatgpt_session",),
-        )
-        explicit_ids = set(account_ids)
-        accounts = [account for account in candidates if int(account["id"]) in explicit_ids]
-        found_emails = {str(account.get("email") or "").strip().lower() for account in accounts}
-        missing_emails = set(emails) - found_emails
-        accounts.extend(account for account in candidates
-                        if str(account.get("email") or "").lower() in missing_emails)
-    decorated = [_decorate_account(account) for account in accounts]
+        if effective_projection == "retry":
+            decorated = _fetch_retry_account_candidates(account_ids, emails)
+        else:
+            candidates = []
+            if account_ids:
+                candidates.extend(record_store.list_rows(
+                    record_store.ACCOUNTS,
+                    where="id = ANY(%s)",
+                    params=(account_ids,),
+                    order_by="id DESC",
+                    data_exclude=data_exclude,
+                    exclude_columns=("chatgpt_session",),
+                ))
+            found_emails = {str(account.get("email") or "").strip().lower() for account in candidates}
+            missing_emails = sorted(set(emails) - found_emails)
+            if missing_emails:
+                candidates.extend(record_store.list_rows(
+                    record_store.ACCOUNTS,
+                    where="lower(email) = ANY(%s)",
+                    params=(missing_emails,),
+                    order_by="id DESC",
+                    data_exclude=data_exclude,
+                    exclude_columns=("chatgpt_session",),
+                ))
+            explicit_ids = set(account_ids)
+            accounts = [account for account in candidates if int(account["id"]) in explicit_ids]
+            found_explicit_emails = {str(account.get("email") or "").strip().lower() for account in accounts}
+            missing_explicit_emails = set(emails) - found_explicit_emails
+            accounts.extend(account for account in candidates
+                            if str(account.get("email") or "").lower() in missing_explicit_emails)
+            decorated = [_decorate_account(account) for account in accounts]
+    else:
+        decorated = []
     by_id = {int(account["id"]): account for account in decorated}
     by_email = {str(account.get("email") or "").strip().lower(): account for account in decorated}
     out: dict[int, dict] = {}

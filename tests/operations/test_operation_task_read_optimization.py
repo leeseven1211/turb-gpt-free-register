@@ -485,3 +485,30 @@ class OperationTaskReadOptimizationTests(PostgresTestCase):
                 facets[name] = [{"value": str(row["value"]), "count": int(row["count"]),
                                  **({"label": operation_task_store.stage_label(row["value"])} if name == "stage" else {})} for row in cur.fetchall()]
         return {"total": total, "items": items, "facets": facets}
+
+    def test_operation_facet_cache_scope_hits_and_invalidates_on_state_change(self):
+        import psycopg
+        from core.storage.operations import store as _operation_store
+
+        task = operation_task_store.create_runtime_task(
+            task_type="plan_check", account_id=None, email="facet-cache-1@example.test", trigger="cache-test",
+        )
+        facet_queries = 0
+        execute = psycopg.Cursor.execute
+
+        def trace(cursor, statement, params=None, **kwargs):
+            nonlocal facet_queries
+            if "WITH facet_current_runs AS MATERIALIZED" in str(statement):
+                facet_queries += 1
+            return execute(cursor, statement, params, **kwargs)
+
+        with patch.object(psycopg.Cursor, "execute", trace), _operation_store.operation_facet_cache_scope():
+            first = operation_task_store.list_tasks(public_status=True, page_size=20)
+            second = operation_task_store.list_tasks(public_status=True, page_size=20)
+            self.assertEqual(facet_queries, 1)
+            self.assertEqual(first["facets"], second["facets"])
+
+            operation_task_store.finish_run(task["run"]["id"], status="success")
+            third = operation_task_store.list_tasks(public_status=True, page_size=20)
+            self.assertEqual(facet_queries, 2)
+            self.assertEqual([{"value": "success", "count": 1}], third["facets"]["status"])

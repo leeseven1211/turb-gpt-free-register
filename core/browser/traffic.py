@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
+import time
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -23,6 +25,19 @@ from core.network.response_diagnostics import auth_submission_endpoint, safe_aut
 logger = logging.getLogger('core.browser_traffic')
 
 TRAFFIC_SUMMARIES = record_store.BROWSER_TRAFFIC
+_SUMMARY_METRICS_CACHE: dict[tuple[str, str], tuple[float, tuple[int, bool], dict[str, Any]]] = {}
+_SUMMARY_METRICS_CACHE_LOCK = threading.RLock()
+_SUMMARY_METRICS_CACHE_TTL = 10.0
+
+
+def clear_summary_metrics_cache(schema: str | None = None) -> None:
+    """清空浏览器流量与代理摘要缓存。"""
+    with _SUMMARY_METRICS_CACHE_LOCK:
+        if schema is None:
+            _SUMMARY_METRICS_CACHE.clear()
+        else:
+            for key in [k for k in _SUMMARY_METRICS_CACHE if k[0] == schema]:
+                _SUMMARY_METRICS_CACHE.pop(key, None)
 _HTTP_KINDS = {"http", "http_request", "network_request", "request"}
 _WEBSOCKET_KINDS = {"websocket_frame", "websocket_message"}
 _TRAFFIC_WINDOWS = frozenset({"all", "1h", "24h", "7d"})
@@ -249,7 +264,11 @@ def persist_summary(
         for field in ("registration_attempt_id", "registration_run_id"):
             identifier = summary.get(field)
             payload[field] = int(identifier) if identifier is not None else None
-    return record_store.upsert_row_by(TRAFFIC_SUMMARIES, "summary_key", payload)
+    row_id = record_store.upsert_row_by(TRAFFIC_SUMMARIES, "summary_key", payload)
+    from core.storage import postgres as postgres_store
+
+    clear_summary_metrics_cache(schema=postgres_store.schema_name())
+    return row_id
 
 
 def _safe_public_asset_cache(snapshot: Mapping[str, Any]) -> dict[str, Any]:
@@ -496,6 +515,7 @@ def count_summaries(
 def summary_metrics() -> dict[str, Any]:
     """从可观测记录返回累计指标和北京时间当天指标。"""
     from core.storage import postgres as postgres_store
+    from core.storage.proxy import leases as proxy_lease_store
     from psycopg.rows import dict_row
 
     beijing_now = datetime.now(timezone.utc).astimezone(_BEIJING)
@@ -504,8 +524,21 @@ def summary_metrics() -> dict[str, Any]:
     day_end_utc = day_start_utc + timedelta(days=1)
     record_store.init()
     table = postgres_store.qualified(TRAFFIC_SUMMARIES.name)
+    schema = postgres_store.schema_name()
+    cache_key = (schema, day_start.date().isoformat())
+    now_mono = time.monotonic()
     time_expr = 'NULLIF("started_at", \'\')::timestamptz'
     with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT COALESCE((SELECT MAX(id) FROM {table}), 0) AS max_id, "
+            f"EXISTS(SELECT 1 FROM {table}) AS has_rows"
+        )
+        wm_row = cur.fetchone() or {}
+        watermark = (int(wm_row.get("max_id") or 0), bool(wm_row.get("has_rows")))
+        with _SUMMARY_METRICS_CACHE_LOCK:
+            entry = _SUMMARY_METRICS_CACHE.get(cache_key)
+            if entry and entry[1] == watermark and (now_mono - entry[0]) < _SUMMARY_METRICS_CACHE_TTL:
+                return dict(entry[2])
         cur.execute(
             f"""
             SELECT
@@ -531,9 +564,8 @@ def summary_metrics() -> dict[str, Any]:
              day_start_utc, day_end_utc, day_start_utc, day_end_utc, "available"),
         )
         traffic = cur.fetchone()
-    from core.storage.proxy import leases as proxy_lease_store
 
-    return {
+    result = {
         "total_bytes": int(traffic["total_observed_bytes"] or 0),
         "today_bytes": int(traffic["today_observed_bytes"] or 0),
         "today_browser_count": int(traffic["today_observed_browser_records"] or 0),
@@ -545,6 +577,9 @@ def summary_metrics() -> dict[str, Any]:
             acquired_before=(day_start + timedelta(days=1)).replace(tzinfo=None),
         ),
     }
+    with _SUMMARY_METRICS_CACHE_LOCK:
+        _SUMMARY_METRICS_CACHE[cache_key] = (now_mono, watermark, dict(result))
+    return result
 
 
 def aggregate_summaries(rows: Iterable[Mapping[str, Any]] | None = None) -> dict[str, int]:

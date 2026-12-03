@@ -898,6 +898,42 @@ class ProxyTrafficBackendTests(PostgresTestCase):
         self.assertEqual(captured["registration_job_id"], 701)
         self.assertEqual(captured["route_attempt_no"], 2)
 
+    def test_summary_metrics_and_filter_values_cache_invalidate_on_writes(self):
+        import psycopg
+        today_start = self._beijing_today_start_utc()
+        self._seed_traffic(summary_key="cache-t-1", started_at=today_start + timedelta(hours=1), total=11)
+        self._seed_lease(lease_id="cache-l-1")
+
+        queries = 0
+        execute = psycopg.Cursor.execute
+
+        def trace(cursor, statement, params=None, **kwargs):
+            nonlocal queries
+            text = str(statement)
+            if 'SUM("total_bytes")' in text or "SELECT DISTINCT" in text:
+                queries += 1
+            return execute(cursor, statement, params, **kwargs)
+
+        with patch.object(psycopg.Cursor, "execute", trace):
+            m1 = browser_traffic.summary_metrics()
+            f1 = proxy_lease_store.distinct_filter_values()
+            self.assertEqual(queries, 3)
+
+            m2 = browser_traffic.summary_metrics()
+            f2 = proxy_lease_store.distinct_filter_values()
+            self.assertEqual(queries, 3)
+            self.assertEqual(m1, m2)
+            self.assertEqual(f1, f2)
+
+            self._seed_traffic(summary_key="cache-t-2", started_at=today_start + timedelta(hours=2), total=9)
+            self._seed_lease(lease_id="cache-l-2", endpoint="10.20.30.42:8080", exit_ip="203.0.113.42")
+            m3 = browser_traffic.summary_metrics()
+            f3 = proxy_lease_store.distinct_filter_values()
+            self.assertEqual(queries, 6)
+            self.assertEqual(m3["total_bytes"], 20)
+            self.assertEqual(m3["today_route_count"], 2)
+            self.assertIn("leased", f3["state"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1692,10 +1692,54 @@ function activateTab(tab, persist=true, historyMode=persist ? 'push' : 'none') {
   if (historyMode === 'push') recordNavigationHistory();
   else updateNavigationBackButton();
 }
-$$('.sidebar-nav button[data-tab]').forEach(b => b.addEventListener('click', (event) => {
-  if (event.detail > 0) b.blur();
-  activateTab(b.dataset.tab);
-}));
+const _PREFETCHED_ASSET_URLS = new Set();
+function _injectPreloadLink(url, rel, asType = '') {
+  if (!url || _PREFETCHED_ASSET_URLS.has(url) || !document.head) return;
+  _PREFETCHED_ASSET_URLS.add(url);
+  const link = document.createElement('link');
+  link.rel = rel;
+  if (asType) link.as = asType;
+  link.href = url;
+  document.head.appendChild(link);
+}
+function prefetchTabAssets(tabName) {
+  if (!tabName) return;
+  const contentTab = tabName === 'tasks' ? 'accounts' : tabName;
+  const panel = document.getElementById(`tab-${contentTab}`);
+  if (!panel) return;
+  const selector = tabName === 'tasks'
+    ? '[data-module-url*="task-center"], [data-style-url]'
+    : tabName === 'accounts'
+      ? '[data-module-url*="accounts"], [data-style-url]'
+      : '[data-module-url], [data-style-url]';
+  panel.querySelectorAll(selector).forEach((node) => {
+    const moduleUrl = node.dataset?.moduleUrl;
+    const styleUrl = node.dataset?.styleUrl;
+    if (moduleUrl) _injectPreloadLink(moduleUrl, 'modulepreload');
+    if (styleUrl) _injectPreloadLink(styleUrl, 'preload', 'style');
+  });
+}
+function _scheduleIdleModulePrefetch() {
+  const queue = ['register', 'accounts', 'tasks', 'outlook', 'codex'];
+  const run = () => queue.forEach((tab) => prefetchTabAssets(tab));
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(run, { timeout: 2500 });
+  } else {
+    window.setTimeout(run, 1500);
+  }
+}
+$$('.sidebar-nav button[data-tab]').forEach((b) => {
+  b.addEventListener('pointerenter', () => prefetchTabAssets(b.dataset.tab), { passive: true });
+  b.addEventListener('click', (event) => {
+    if (event.detail > 0) b.blur();
+    activateTab(b.dataset.tab);
+  });
+});
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', _scheduleIdleModulePrefetch, { once: true });
+} else {
+  _scheduleIdleModulePrefetch();
+}
 
 const MODULE_VIEW_META = {
   register: {
