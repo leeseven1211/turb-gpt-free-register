@@ -170,7 +170,7 @@ class SalesServiceTests(PostgresTestCase):
         self.assertFalse(store.get_item(remote, private=True)["fingerprint"])
         self.assertEqual([], store.list_listing_pending())
 
-    def test_lost_receipt_is_confirmed_by_readback_and_archives_its_source_only(self):
+    def test_lost_receipt_is_confirmed_by_readback_without_archiving_sources(self):
         local, = self._add("local", 17)
         remote, = self._add("oracle", 17)
         self._submit(remote)
@@ -179,9 +179,10 @@ class SalesServiceTests(PostgresTestCase):
         self.assertEqual(1, self._execute(remote)["listed_count"])
         self.assertEqual(1, self._execute(remote)["listed_count"])
         self.assertEqual(1, len(self.merchant.writes))
-        self.assertTrue(store.get_item(remote)["archived"])
+        self.assertFalse(store.get_item(remote)["archived"])
+        self.assertFalse(store.get_item(remote)["archive_pending"])
         self.assertFalse(store.get_item(local)["archived"])
-        self.assertEqual([17], self.remote.archive_calls)
+        self.assertEqual([], self.remote.archive_calls)
         self.assertEqual([], self.local.archive_calls)
 
     def test_duplicate_response_confirms_only_readback_and_resumes_missing_intent(self):
@@ -193,7 +194,7 @@ class SalesServiceTests(PostgresTestCase):
         result = self._execute(first, second)
         self.assertEqual(1, result["listed_count"])
         self.assertEqual("listing_inventory_unconfirmed", result["items"][1]["error_code"])
-        self.assertTrue(store.get_item(first)["archived"])
+        self.assertFalse(store.get_item(first)["archived"])
         self.assertFalse(store.get_item(second)["archived"])
 
         self.remote.rows[18]["delivery_line"] = make_account(18, "changed@example.test")["delivery_line"]
@@ -251,11 +252,11 @@ class SalesServiceTests(PostgresTestCase):
         self.assertEqual("sold", store.get_item(known["id"])["status"])
         self.assertEqual(1, store.list_items()["total"])
 
-    def test_history_attaches_manual_sale_without_changing_its_status_or_archive_obligation(self):
+    def test_history_attaches_manual_sale_without_creating_archive_obligation(self):
         remote, = self._add("oracle", 17)
         marked = service.change_status({"item_ids": [remote], "status": "sold"})
         self.assertEqual("sold", marked["items"][0]["status"])
-        self.assertTrue(store.get_item(remote)["archive_pending"])
+        self.assertFalse(store.get_item(remote)["archive_pending"])
         self.merchant.add_stock(self.remote.rows[17]["delivery_line"])
 
         result = service.execute_sync(self.shop["id"])
@@ -266,7 +267,7 @@ class SalesServiceTests(PostgresTestCase):
         self.assertEqual("sold", item["status"])
         self.assertEqual("201", item["external_inventory_id"])
         self.assertEqual(self.product["id"], item["product_id"])
-        self.assertTrue(item["archive_pending"])
+        self.assertFalse(item["archive_pending"])
         self.assertEqual([], self.merchant.writes)
 
     def test_order_requires_the_product_key_and_delivered_material_and_retains_sale_after_refund(self):
@@ -335,19 +336,39 @@ class SalesServiceTests(PostgresTestCase):
         self.assertEqual(2, result["sold_count"])
         self.assertEqual({"fixture-order"}, {row["order_ref"] for row in store.list_items()["items"]})
 
-    def test_archive_retry_short_circuits_when_source_already_archived(self):
+    def test_legacy_archive_pending_is_cancelled_without_reading_or_mutating_source(self):
         remote, = self._add("oracle", 17)
-        self._submit(remote)
-        self.remote.archive_failure = True
-        self._execute(remote)
-        self.assertEqual("listed", store.get_item(remote)["status"])
-        self.assertTrue(store.get_item(remote)["archive_pending"])
+        store.patch_item(remote, {"archived": True, "archive_pending": True,
+                                  "archive_owner_id": "local"}, event="legacy_pending")
+        with patch.object(service, "account_source", side_effect=AssertionError("取消旧待办不读取来源")):
+            result = service.process_archives(item_ids=[remote])
 
-        self.remote.rows[17]["archived"] = True
-        service.process_archives()
+        self.assertEqual(0, result["archived_count"])
+        self.assertEqual(1, result["cancelled_count"])
         self.assertFalse(store.get_item(remote)["archive_pending"])
         self.assertTrue(store.get_item(remote)["archived"])
-        self.assertEqual([17], self.remote.archive_calls)
+        self.assertEqual([], self.remote.archive_calls)
+        self.assertEqual("archive_cancelled", store.list_events(remote)[-1]["event"])
+
+    def test_legacy_pending_scan_cancels_archived_and_active_snapshots_without_changing_facts(self):
+        self.remote.rows[18] = make_account(18, "previously-archived@example.test", archived=True)
+        first, second = self._add("oracle", 17, 18)
+        for item_id, archived in ((first, False), (second, True)):
+            store.patch_item(item_id, {"archived": archived, "archive_pending": True,
+                                      "archive_owner_id": "local"}, event="legacy_pending")
+        with patch.object(service, "account_source", side_effect=AssertionError("取消旧待办不读取来源")):
+            result = service.process_archives()
+            repeated = service.process_archives()
+
+        self.assertEqual(2, result["cancelled_count"])
+        self.assertEqual(0, repeated["cancelled_count"])
+        self.assertFalse(store.get_item(first)["archived"])
+        self.assertTrue(store.get_item(second)["archived"])
+        for item_id in (first, second):
+            saved = store.get_item(item_id, private=True)
+            self.assertFalse(saved["archive_pending"])
+            self.assertEqual("", saved["archive_owner_id"])
+            self.assertEqual(1, sum(event["event"] == "archive_cancelled" for event in store.list_events(item_id)))
 
     def test_terminal_listing_with_pending_material_is_enqueued_again_only_once(self):
         remote, = self._add("oracle", 17)
@@ -415,12 +436,12 @@ class SalesServiceTests(PostgresTestCase):
         self.assertEqual(1, service.execute_sync(self.shop["id"])["listed_count"])
         item = store.get_item(remote)
         self.assertEqual("listed", item["status"])
-        self.assertTrue(item["archive_pending"])
+        self.assertFalse(item["archive_pending"])
         self.assertEqual([], self.merchant.writes)
         self.assertEqual([], self.remote.archive_calls)
-        self.assertEqual(1, runtime.enqueue_recoveries())
+        self.assertEqual(0, runtime.enqueue_recoveries())
 
-    def test_archived_shop_archive_recovery_is_queued_and_executed(self):
+    def test_archived_shop_legacy_archive_recovery_is_queued_and_cancelled(self):
         fixture = install_native_settlement_fixture(self)
         self.addCleanup(fixture.close)
         runtime.register_handler()
@@ -434,6 +455,7 @@ class SalesServiceTests(PostgresTestCase):
             remote, shop_id=self.shop["id"], product_id=self.product["id"],
             external_inventory_id="archived-recovery-inventory",
         )
+        store.patch_item(remote, {"archive_pending": True}, event="legacy_pending")
         self.assertTrue(store.get_item(remote)["archive_pending"])
 
         service.delete_shop(self.shop["id"])
@@ -443,9 +465,10 @@ class SalesServiceTests(PostgresTestCase):
         task_gateway._execute_operation_handler("sales_sync", job["run_id"])
         fixture.wait_for_run_released(job["run_id"])
 
-        self.assertEqual([17], self.remote.archive_calls)
-        self.assertTrue(store.get_item(remote)["archived"])
+        self.assertEqual([], self.remote.archive_calls)
+        self.assertFalse(store.get_item(remote)["archived"])
         self.assertFalse(store.get_item(remote)["archive_pending"])
+        self.assertEqual("archive_cancelled", store.list_events(remote)[-1]["event"])
         self.assertEqual("success", service.list_jobs()[0]["status"])
 
     def test_shared_worker_runs_listing_and_persists_public_result(self):
@@ -462,8 +485,9 @@ class SalesServiceTests(PostgresTestCase):
         job, = service.list_jobs()
         self.assertEqual("success", job["status"])
         self.assertEqual("listed", job["result_summary"]["items"][0]["status"])
-        self.assertEqual(1, job["result_summary"]["archived_count"])
-        self.assertTrue(store.get_item(remote)["archived"])
+        self.assertEqual(0, job["result_summary"]["archived_count"])
+        self.assertFalse(store.get_item(remote)["archived"])
+        self.assertEqual([], self.remote.archive_calls)
 
         self.remote.rows[18] = make_account(18, "second@example.test")
         second, = self._add("oracle", 18)
@@ -473,17 +497,11 @@ class SalesServiceTests(PostgresTestCase):
         fixture.wait_for_run_released(accepted["run_id"])
 
         job = next(row for row in service.list_jobs() if row["run_id"] == accepted["run_id"])
-        self.assertEqual("partial_success", job["status"])
+        self.assertEqual("success", job["status"])
         self.assertEqual("listed", job["result_summary"]["items"][0]["status"])
-        self.assertEqual("source_timeout", job["result_summary"]["items"][0]["archive_error_code"])
-        self.assertTrue(store.get_item(second)["archive_pending"])
-
-        run = operations.get_run(accepted["run_id"])
-        self.assertEqual("ready", operations.get_task(accepted["task_id"], include_events=False)["diagnostic_state"])
-        cause = run["diagnostic"]["primary"]
-        self.assertEqual("source_timeout", cause["reason_code"])
-        self.assertEqual("sales_archive", cause["location"]["stage"])
-        self.assertNotIn("http_status", cause["evidence"])
+        self.assertNotIn("archive_error_code", job["result_summary"]["items"][0])
+        self.assertFalse(store.get_item(second)["archive_pending"])
+        self.assertEqual([], self.remote.archive_calls)
 
     def test_worker_persists_listing_write_and_readback_causes_without_changing_result(self):
         fixture = install_native_settlement_fixture(self)
@@ -526,7 +544,7 @@ class SalesServiceTests(PostgresTestCase):
         self.assertEqual("sales_inventory_import", issue["location"]["operation"])
         self.assertNotIn("http_status", issue["evidence"])
 
-    def test_worker_keeps_failed_archive_as_cleanup_when_other_item_not_listed(self):
+    def test_worker_keeps_listing_failure_without_archive_cleanup(self):
         fixture = install_native_settlement_fixture(self)
         self.addCleanup(fixture.close)
         runtime.register_handler()
@@ -542,14 +560,12 @@ class SalesServiceTests(PostgresTestCase):
 
         run = operations.get_run(accepted["run_id"])
         self.assertEqual("partial_success", run["status"])
-        self.assertEqual(1, run["result_summary"]["archive_failed_count"])
+        self.assertEqual(0, run["result_summary"]["archive_failed_count"])
         self.assertEqual(1, run["result_summary"]["failed_count"])
         diagnostic = run["diagnostic"]
         self.assertEqual("listing_inventory_unconfirmed", diagnostic["primary"]["reason_code"])
-        self.assertEqual([("cleanup", "source_timeout")], [
-            (cause["relation"], cause["reason_code"]) for cause in diagnostic["related_causes"]
-        ])
-        self.assertEqual([17], self.remote.archive_calls)
+        self.assertEqual([], [cause for cause in diagnostic["related_causes"] if cause["relation"] == "cleanup"])
+        self.assertEqual([], self.remote.archive_calls)
         self.assertEqual([], self.local.archive_calls)
 
     def test_periodic_sync_skips_a_shop_that_changed_owner_after_scan(self):

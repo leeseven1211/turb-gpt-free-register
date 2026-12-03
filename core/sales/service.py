@@ -110,7 +110,7 @@ def save_source(data):
         ):
             raise SalesError("source_local_identity_invalid", "本地来源只能使用内置 local 标识和本机存储")
         if existing and any(saved[key] != existing[key] for key in ("kind", "base_url")):
-            if store.list_items(source_id=source_id, page_size=1)["total"]:
+            if store.has_source_items(source_id, conn=conn):
                 raise SalesError("source_identity_immutable", "此来源已有账号条目，不能改绑到另一部署", 409)
         return store.save_source(saved, conn=conn)
 
@@ -253,7 +253,7 @@ def change_status(data):
     requested = jobs.ids(data.get("item_ids"))
     changes = _status_changes(data)
     results = []
-    current_owner = require_executor()
+    require_executor()
     for item_id in requested:
         try:
             with jobs.transaction() as conn:
@@ -266,23 +266,83 @@ def change_status(data):
                 item = store.get_item(item_id, private=True, conn=conn, for_update=True)
                 if item is None:
                     raise SalesError("item_not_found", "销售条目不存在", 404)
+                store.require_unreleased(item)
                 if item["shop_id"] != snapshot["shop_id"]:
                     raise SalesError("listing_intent_changed", "条目上架目标已变化，请重新操作", 409)
                 if (changes["status"] == "for_sale" and item.get("listing_binding")
                         and item["sync_status"] in {"pending", "paused"}):
                     raise SalesError("listing_intent_active", "条目存在尚未确认的上架意图，请在任务中心处理", 409)
                 update = dict(changes)
-                if changes["status"] in {"listed", "sold"}:
-                    update["archive_pending"] = not item["archived"]
-                    if update["archive_pending"]:
-                        update["archive_owner_id"] = current_owner
-                elif item["archive_pending"] and not (item["external_inventory_id"] or item["order_ref"]):
-                    update.update(archive_pending=False, archive_owner_id="")
                 updated = store.patch_item(item_id, update, event="manual_status", conn=conn)
             results.append(_result(item_id, updated["status"]))
         except SalesError as error:
             results.append(_result(item_id, error=error))
     return _summary(results)
+
+
+def release_items(item_ids):
+    """只释放已从平台撤回且没有成交事实的条目，不改变来源账号。"""
+    requested = jobs.ids(item_ids)
+    require_executor()
+    operations.init()
+    results = []
+    with records.transaction() as conn:
+        snapshots = {item["id"]: item for item in store.get_items(requested, conn=conn)}
+        # 同店提交与周期同步也持此锁；整批回读期间不允许插入新的销售任务。
+        for shop_id in sorted({item["shop_id"] for item in snapshots.values() if item["shop_id"] is not None}):
+            jobs.lock(conn, f"shop:{shop_id}")
+        active = jobs.active_payloads(conn=conn)
+        facts_cache = {}
+        for item_id in requested:
+            try:
+                with conn.transaction():
+                    item = store.get_item(item_id, private=True, conn=conn, for_update=True)
+                    if item is None:
+                        raise SalesError("item_not_found", "销售条目不存在", 404)
+                    if item["sync_status"] == "released":
+                        results.append(_result(item_id, "released"))
+                        continue
+                    snapshot = snapshots[item_id]
+                    if item["shop_id"] != snapshot["shop_id"]:
+                        raise SalesError("listing_intent_changed", "条目上架目标已变化，请重新操作", 409)
+                    store.require_unsold(item)
+                    if any((item["shop_id"] is not None and payload.get("shop_id") == item["shop_id"])
+                           or item_id in jobs.item_ids(payload) for payload in active):
+                        raise SalesError("sales_release_busy", "店铺仍有活动销售任务，请在任务结束后释放", 409)
+                    if item["shop_id"] is not None:
+                        shop = require_shop(item["shop_id"], conn=conn, allow_archived=True)
+                        product = _product(shop["id"], item["product_id"], conn=conn)
+                        if item.get("listing_binding") and item["listing_binding"] != binding(shop, product):
+                            raise SalesError("listing_target_changed", "原上架商品或商户标识已变更", 409)
+                        key = (shop["id"], product["id"])
+                        if key not in facts_cache:
+                            adapter, _ = _checked_adapter(shop)
+                            inventory = adapter.inventory(product["external_product_id"])
+                            orders = adapter.orders()
+                            facts_cache[key] = (matching.ShopFacts(product, inventory, orders), {
+                                matching.fingerprint(line) for order in orders for line in order["cards"]
+                                if matching.delivery_email(line)
+                            })
+                        facts, order_materials = facts_cache[key]
+                        fact = facts.by_material.get(item["fingerprint"])
+                        if (item["fingerprint"] in order_materials
+                                or (fact is not None and fact.confirmable()[1])):
+                            raise SalesError("sales_release_sold", "平台已有成交或交付事实，不能释放", 409)
+                        if ((item["external_inventory_id"] and item["external_inventory_id"] in facts.by_inventory_id)
+                                or (fact is not None and fact.inventory_rows)):
+                            raise SalesError("sales_release_inventory_present", "平台库存仍存在，请先撤回并确认", 409)
+                    source = _source(item["source_id"])
+                    account = next((row for row in source.accounts([item["account_id"]])
+                                    if row["id"] == item["account_id"]), None)
+                    if account is None:
+                        raise _missing_account()
+                    if matching.email_key(account["email"]) != matching.email_key(item["email"]):
+                        raise SalesError("listing_material_email_mismatch", "来源账号邮箱与销售条目不一致", 409)
+                    store.release_item(item_id, archived=bool(account["archived"]), conn=conn)
+                    results.append(_result(item_id, "released"))
+            except SalesError as error:
+                results.append(_result(item_id, error=error))
+    return _summary(results, released_count=sum(row["status"] == "released" for row in results))
 
 
 def _checked_adapter(shop):
@@ -332,7 +392,9 @@ def _preflight(snapshot, shop_id, product_id):
     source_targets = defaultdict(list)
     for item in snapshot.values():
         item_id = item["id"]
-        if item["fingerprint"]:
+        if item["sync_status"] == "released":
+            errors[item_id] = SalesError("sales_item_released", "条目已释放，不再参与销售", 409)
+        elif item["fingerprint"]:
             if (item["shop_id"], item["product_id"]) != (shop_id, product_id):
                 errors[item_id] = SalesError("listing_target_immutable", "已有上架目标，不能改派商品", 409)
         elif item["status"] != "for_sale" or item["order_ref"] or item["external_inventory_id"]:
@@ -422,6 +484,7 @@ def _freeze_batch(requested, shop_id, product_id, target, materials, errors, *, 
                 item = store.get_item(item_id, private=True, conn=conn, for_update=True)
                 if item is None:
                     raise SalesError("item_not_found", "销售条目不存在", 404)
+                store.require_unreleased(item)
                 if item["fingerprint"]:
                     if (item["shop_id"], item["product_id"]) != (shop_id, product_id):
                         raise SalesError("listing_target_immutable", "已有上架目标，不能改派商品", 409)
@@ -544,7 +607,7 @@ def _confirm_listing(items, shop, product, facts, results):
             with jobs.transaction() as conn:
                 _same_shop(shop, conn=conn)
                 _same_product(shop, product, conn=conn)
-                confirmed = _confirm(item, shop, product, fact, archive=True, conn=conn)
+                confirmed = _confirm(item, shop, product, fact, archive=False, conn=conn)
             results[item["id"]] = _result(item["id"], confirmed["status"])
         except SalesError as error:
             jobs.diagnostic_issue(error, operation="sales_listing_save", stage="sales_listing")
@@ -562,7 +625,9 @@ def execute_listing(shop_id, product_id, item_ids):
     results = {}
     for item_id in requested:
         item = snapshot.get(item_id)
-        if item is None or (item["shop_id"], item["product_id"]) != (shop_id, product_id) or not item["fingerprint"]:
+        if item is not None and item["sync_status"] == "released":
+            results[item_id] = _result(item_id, error=SalesError("sales_item_released", "条目已释放，不再参与销售", 409))
+        elif item is None or (item["shop_id"], item["product_id"]) != (shop_id, product_id) or not item["fingerprint"]:
             results[item_id] = _result(item_id, error=SalesError("listing_intent_missing", "找不到原上架意图", 409))
         elif item.get("external_inventory_id") or item.get("order_ref"):
             results[item_id] = _result(item_id, item["status"])
@@ -688,37 +753,9 @@ def _archive_item(item, current_owner):
             return None
         if not shop and item.get("archive_owner_id") != current_owner:
             return None
-    operation = "sales_source_read"
-    try:
-        source = _source(item["source_id"])
-        found = next((row for row in source.accounts([item["account_id"]]) if row["id"] == item["account_id"]), None)
-        if found is None:
-            raise _missing_account()
-        if not found["archived"]:
-            jobs.checkpoint()
-            operation = "sales_source_archive"
-            if source.archive(item["account_id"]) is not True:
-                raise SalesError("source_archive_unconfirmed", "来源账号归档状态尚未确认", 409)
-    except SalesError as issue:
-        error = issue
-        jobs.diagnostic_action(operation, error=error)
-        jobs.archive_diagnostic_issue(error, operation=operation)
-        changes = {"error_code": error.code, "error_message": str(error)}
-        event = "archive_retry_pending"
-    else:
-        error = None
-        changes = {"archived": True, "archive_pending": False, "archive_owner_id": "", "error_code": "", "error_message": ""}
-        event = "archive_confirmed"
-    with jobs.transaction() as conn:
-        if shop:
-            _same_shop(shop, conn=conn, allow_archived=True)
-        current = store.get_item(item_id, private=True, conn=conn, for_update=True)
-        if current is None or (error and not current["archive_pending"]):
-            return None
-        store.patch_item(item_id, changes, event=event, conn=conn)
-    if error is None:
-        jobs.diagnostic_action("sales_source_archive", business_result="confirmed_success", local_result="saved")
-    return _result(item_id, "archived" if error is None else "", error)
+        store.patch_item(item_id, {"archive_pending": False, "archive_owner_id": ""},
+                         event="archive_cancelled", conn=conn)
+    return _result(item_id, "archive_cancelled")
 
 
 def process_archives(*, limit=100, item_ids=None):
@@ -735,7 +772,8 @@ def process_archives(*, limit=100, item_ids=None):
             result = _result(item["id"], error=error)
         if result is not None:
             results.append(result)
-    return _summary(results, archived_count=sum(row["status"] == "archived" for row in results))
+    return _summary(results, archived_count=0,
+                    cancelled_count=sum(row["status"] == "archive_cancelled" for row in results))
 
 
 def execute_sync(shop_id):

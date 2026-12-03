@@ -26,6 +26,7 @@ LEGACY_GROUPS = (
     ("account_state", "identified", """
         extract_country_mismatch extract_nonzero_amount extract_promotion_not_applied
         historical_listing_invalid_status sales_shop_archived sold_listing_immutable sold_status_immutable
+        sales_item_released sales_release_sold
     """),
     ("remote_service", "identified", """
         extract_cdk_invalid extract_checkout_risk_blocked extract_checkout_unusual_activity
@@ -54,6 +55,7 @@ LEGACY_GROUPS = (
         sales_invalid_body sales_invalid_field sales_invalid_ids sales_invalid_price sales_invalid_query
         sales_invalid_request_key sales_invalid_sold_at sales_invalid_source_id sales_invalid_status
         sales_request_conflict sales_task_action_invalid shop_config_busy shop_configuration_changed
+        sales_release_busy sales_release_inventory_present
         shop_delete_busy source_archive_unconfirmed source_configuration_changed source_identity_immutable
         source_match_ambiguous source_match_not_found source_match_unavailable extract_order_no_progress
         extract_order_polling_timeout extract_order_query_failures sales_browser_tab_missing

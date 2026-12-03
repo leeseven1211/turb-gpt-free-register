@@ -65,6 +65,7 @@ def _add_historical_item(key, email, candidates, unavailable, shop, product, lin
         source_id=source_id, account_id=account_id, email=account["email"], plan=account.get("plan", ""), conn=conn,
     )
     existing = store.get_item(item["id"], private=True, conn=conn, for_update=True)
+    store.require_unreleased(existing)
     if existing["fingerprint"]:
         if existing["fingerprint"] != key:
             raise SalesError("listing_material_changed", "历史库存材料与账号已有销售归属冲突", 409)
@@ -95,6 +96,11 @@ def _confirm_history(shop, product, facts, by_fingerprint, by_inventory, candida
         results.append(service._result(None, error=error, product_id=product["id"], external_inventory_id=inventory_id))
     for key, fact in facts.by_material.items():
         inventory_id = next(iter(fact.inventory_rows), "")
+        # 释放项保留指纹作为禁止自动接管的凭据，即使平台出现旧库存也不恢复销售。
+        if any(item and item["sync_status"] == "released" for item in (
+            by_fingerprint.get(key), by_inventory.get(inventory_id),
+        )):
+            continue
         item = None
         try:
             if key in repeated:
@@ -109,12 +115,10 @@ def _confirm_history(shop, product, facts, by_fingerprint, by_inventory, candida
                     item = _add_historical_item(
                         key, matching.delivery_email(line), candidates, unavailable, shop, product, line, conn=conn,
                     )
-                # 明确提交的新上架意图即使先由周期同步发现，也须保留归档义务。
                 frozen_target = item.get("listing_binding")
                 if frozen_target and frozen_target != service.binding(shop, product):
                     raise SalesError("listing_target_changed", "库存所属商品与原上架商品标识不一致", 409)
-                archive = bool(frozen_target) and item["sync_status"] in {"pending", "paused"}
-                confirmed = service._confirm(item, shop, product, fact, archive=archive, conn=conn)
+                confirmed = service._confirm(item, shop, product, fact, archive=False, conn=conn)
         except SalesError as error:
             jobs.diagnostic_issue(error, operation="sales_history_save", stage="sales_sync")
             results.append(service._result(item["id"] if item else None, error=error,

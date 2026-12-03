@@ -193,7 +193,7 @@ class SalesStoreTests(PostgresTestCase):
         self.assertEqual(39.5, saved_item["order_amount"])
         self.assertEqual("history-delete-order", saved_item["order_ref"])
 
-    def test_archive_recovery_still_archives_source_after_shop_archived(self):
+    def test_legacy_archive_recovery_is_cancelled_after_shop_archived(self):
         shop = store.save_shop({"name": "归档恢复店铺", "owner_id": "local"})
         product = store.replace_products(
             shop["id"], [{"external_product_id": "archive-recovery-goods", "name": "归档恢复商品"}],
@@ -208,6 +208,7 @@ class SalesStoreTests(PostgresTestCase):
             external_inventory_id="archive-recovery-inventory",
         )
 
+        store.patch_item(item["id"], {"archive_pending": True}, event="legacy_pending")
         source = FakeSource({
             "id": 502, "email": "archive-recovery@example.test", "archived": False,
             "delivery_line": "archive-recovery@example.test----password----2FA",
@@ -217,9 +218,12 @@ class SalesStoreTests(PostgresTestCase):
             service.delete_shop(shop["id"])
             result = service.process_archives()
 
-        self.assertEqual(1, result["archived_count"])
-        self.assertEqual([502], source.archive_calls)
-        self.assertTrue(store.get_item(item["id"])["archived"])
+        self.assertEqual(0, result["archived_count"])
+        self.assertEqual(1, result["cancelled_count"])
+        self.assertEqual([], source.archive_calls)
+        self.assertFalse(store.get_item(item["id"])["archived"])
+        self.assertFalse(store.get_item(item["id"])["archive_pending"])
+        self.assertEqual("archive_cancelled", store.list_events(item["id"])[-1]["event"])
 
     def test_delete_shop_rejects_active_task_under_shop_lock(self):
         shop = store.save_shop({"name": "任务中的店铺", "owner_id": "local"})
@@ -240,7 +244,7 @@ class SalesStoreTests(PostgresTestCase):
         self.assertEqual(409, raised.exception.status)
         self.assertIsNotNone(store.get_shop(shop["id"]))
 
-    def test_freeze_sets_pending_and_confirm_archive_intent_is_atomic(self):
+    def test_freeze_sets_pending_and_confirmation_does_not_create_archive_intent(self):
         shop = store.save_shop({"name": "小铺"})
         product = store.replace_products(
             shop["id"],
@@ -262,11 +266,8 @@ class SalesStoreTests(PostgresTestCase):
             product_id=product["id"],
             external_inventory_id="inventory-pending",
         )
-        self.assertTrue(listed["archive_pending"])
-        pending = store.list_archive_pending()
-        self.assertEqual([item["id"]], [row["id"] for row in pending])
-        self.assertEqual(shop["id"], pending[0]["shop_id"])
-        self.assertEqual("local", pending[0]["source_id"])
+        self.assertFalse(listed["archive_pending"])
+        self.assertEqual([], store.list_archive_pending())
 
     def test_confirm_sold_cannot_be_downgraded_by_old_snapshot(self):
         shop = store.save_shop({"name": "小铺"})
@@ -465,7 +466,7 @@ class SalesStoreTests(PostgresTestCase):
         item = store.add_item(source_id="local", account_id=107, email="manual-owner@example.test")
         store.patch_item(
             item["id"],
-            {"status": "listed", "archive_owner_id": "executor-a"},
+            {"status": "listed", "archive_pending": True, "archive_owner_id": "executor-a"},
             event="manual_status",
         )
         self.assertEqual([], store.list_archive_pending(owner_id="executor-b"))

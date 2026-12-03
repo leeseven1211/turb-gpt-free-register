@@ -621,14 +621,22 @@ def get_items(item_ids: list[int], *, private: bool = False, conn=None) -> list[
         return [_public_row(row, private=private) for row in cur.fetchall()]
 
 
+def has_source_items(source_id: str, *, conn=None) -> bool:
+    """来源身份约束包含释放项，避免把历史改绑到另一部署。"""
+    with _tx(conn) as tx, tx.cursor() as cur:
+        cur.execute(f"SELECT EXISTS(SELECT 1 FROM {_table('sales_items')} WHERE source_id=%s) AS found",
+                    (source_id,))
+        return bool(cur.fetchone()["found"])
+
+
 def list_items(*, page: int = 1, page_size: int = 20, status: str = "",
                shop_id: int | None = None, source_id: str = "", q: str = "") -> dict:
     init()
     page = max(1, int(page))
     page_size = min(200, max(1, int(page_size)))
-    clauses = ["TRUE"]
+    clauses = ["i.sync_status <> 'released'"]
     params: list[Any] = []
-    count_clauses = ["TRUE"]
+    count_clauses = ["i.sync_status <> 'released'"]
     count_params: list[Any] = []
     if status:
         if status not in {"for_sale", "listed", "sold"}:
@@ -680,6 +688,44 @@ def _insert_event(cur, item_id: int, event: str, changes: dict) -> None:
     )
 
 
+def require_unreleased(item: dict) -> None:
+    if item["sync_status"] == "released":
+        raise _error("sales_item_released", "条目已释放，不再参与销售", 409)
+
+
+def require_unsold(item: dict) -> None:
+    if item["status"] == "sold" or any(item.get(field) for field in (
+        "order_ref", "paid_at", "order_status", "sold_at",
+    )) or item.get("order_amount") is not None:
+        raise _error("sales_release_sold", "条目已有成交或订单事实，不能释放", 409)
+
+
+def release_item(item_id: int, *, archived: bool, conn=None) -> dict:
+    """在业务层确认远端库存已撤回后软释放，保留指纹与变更历史。"""
+    _validate_bool("archived", archived)
+    with _tx(conn) as tx, tx.cursor() as cur:
+        current = _get_item_with_cursor(cur, item_id, private=True, for_update=True)
+        if current is None:
+            raise _error("item_not_found", "销售条目不存在", 404)
+        if current["sync_status"] == "released":
+            return _public_row(current)
+        require_unsold(current)
+        cur.execute(
+            f"""UPDATE {_table('sales_items')}
+            SET status='for_sale', shop_id=NULL, product_id=NULL, external_inventory_id='',
+                listing_binding='{{}}'::jsonb, delivery_ciphertext=NULL, sync_status='released',
+                archived=%s, archive_pending=FALSE, archive_owner_id='',
+                error_code='', error_message='', updated_at=now()
+            WHERE id=%s""", (archived, item_id),
+        )
+        _insert_event(cur, item_id, "released", {
+            "shop_id": current["shop_id"], "product_id": current["product_id"],
+            "external_inventory_id": current["external_inventory_id"], "archived": archived,
+            "listing_binding": current["listing_binding"],
+        })
+        return _get_item_with_cursor(cur, item_id, private=False)
+
+
 def patch_item(item_id: int, changes: dict, *, event: str = "", conn=None) -> dict:
     if not isinstance(changes, dict):
         raise _error("invalid_field", "条目变更必须是对象")
@@ -690,6 +736,8 @@ def patch_item(item_id: int, changes: dict, *, event: str = "", conn=None) -> di
         current = _get_item_with_cursor(cur, item_id, private=True, for_update=True)
         if current is None:
             raise _error("item_not_found", f"条目不存在: {item_id}", 404)
+        if set(changes) - {"archive_pending", "archive_owner_id"}:
+            require_unreleased(current)
         if current["status"] == "sold" and changes.get("status") not in (None, "sold"):
             has_external_evidence = any(
                 current.get(field)
@@ -714,8 +762,6 @@ def patch_item(item_id: int, changes: dict, *, event: str = "", conn=None) -> di
             _validate_bool("archived", changes["archived"])
         if "archive_pending" in changes:
             _validate_bool("archive_pending", changes["archive_pending"])
-        if "status" in changes and changes["status"] in {"listed", "sold"} and "archive_pending" not in changes:
-            changes = {**changes, "archive_pending": True}
         if not changes:
             return _public_row(current)
         sets = [f"{key}=%s" for key in changes]
@@ -759,6 +805,7 @@ def freeze_listing(
         row = _get_item_with_cursor(cur, item_id, private=True, for_update=True)
         if row is None:
             raise _error("item_not_found", f"条目不存在: {item_id}", 404)
+        require_unreleased(row)
         cur.execute(
             f"SELECT id FROM {_table('sales_products')} WHERE id=%s AND shop_id=%s",
             (product_id, shop_id),
@@ -826,6 +873,7 @@ def confirm_inventory(item_id: int, *, shop_id: int, product_id: int,
         row = _get_item_with_cursor(cur, item_id, private=True, for_update=True)
         if row is None:
             raise _error("item_not_found", f"条目不存在: {item_id}", 404)
+        require_unreleased(row)
         if row["shop_id"] != shop_id or row["product_id"] != product_id:
             raise _error("listing_target_immutable", "确认目标与冻结目标不一致")
         if row["status"] == "sold" and not sold:
@@ -861,7 +909,7 @@ def confirm_inventory(item_id: int, *, shop_id: int, product_id: int,
         new_status = "sold" if sold else ("sold" if row["status"] == "sold" else "listed")
         sold_at = row["sold_at"] or (now if sold else None)
         listed_at = row["listed_at"] or now
-        archive_pending = True if archive else bool(row["archive_pending"])
+        archive_pending = bool(row["archive_pending"])
         cur.execute(
             f"""
             UPDATE {_table('sales_items')}
@@ -877,7 +925,7 @@ def confirm_inventory(item_id: int, *, shop_id: int, product_id: int,
             ),
         )
         _insert_event(cur, item_id, "confirm_inventory", {
-            "external_inventory_id": external_inventory_id, "sold": sold, "archive": archive,
+            "external_inventory_id": external_inventory_id, "sold": sold, "archive": False,
         })
         return _get_item_with_cursor(cur, item_id, private=False)
 
@@ -896,7 +944,7 @@ def list_archive_pending(*, limit: int = 100, owner_id: str | None = None) -> li
             params[0:0] = [owner_id, owner_id]
         cur.execute(
             _item_sql(private=False)
-            + f"WHERE i.archive_pending=TRUE AND i.archived=FALSE{owner_clause} "
+            + f"WHERE i.archive_pending=TRUE{owner_clause} "
               "ORDER BY i.updated_at, i.id LIMIT %s",
             params,
         )

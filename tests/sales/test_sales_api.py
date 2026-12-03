@@ -45,7 +45,7 @@ class SalesApiTests(PostgresTestCase):
         self.assertEqual(1, marked.json["success_count"])
         visible = self.client.get("/api/sales/items?status=listed", headers=self.headers)
         self.assertEqual("api@example.test", visible.json["items"][0]["email"])
-        self.assertTrue(visible.json["items"][0]["archive_pending"])
+        self.assertFalse(visible.json["items"][0]["archive_pending"])
         events = self.client.get(f"/api/sales/items/{item_id}/events", headers=self.headers)
         self.assertTrue(events.json["events"])
         for response in (added, marked, visible, events):

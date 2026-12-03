@@ -168,6 +168,11 @@ def create_sales_blueprint(_context: WebUIContext):
     def sales_items_status():
         return _response(service.change_status(_body(_STATUS_FIELDS)))
 
+    @bp.post("/items/release")
+    def sales_items_release():
+        data = _body({"item_ids"})
+        return _response(service.release_items(data.get("item_ids")))
+
     @bp.post("/list")
     def sales_list():
         data = _body({"shop_id", "product_id", "item_ids", "request_key"})
