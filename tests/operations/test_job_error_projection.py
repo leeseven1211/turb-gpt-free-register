@@ -360,3 +360,28 @@ def test_obsolete_or_unaccepted_resend_cannot_replace_job_failure(change):
     else:
         row["error_message"] = "otp_request_unconfirmed: 原验证码提交仍未确认"
     assert _compact_job_for_list(row, include_progress=False)["error_info"]["code"] != "email_otp_no_mail"
+
+
+def test_ready_generic_sentinel_diagnostic_is_display_refined_from_saved_error():
+    row = {
+        "id": 30919, "status": "failed", "job_type": "registration",
+        "config_snapshot": {"registration_driver": "sentinel_rs"},
+        "progress_stage": "authenticate",
+        "error_message": (
+            "registration_failed: warmup 失败：4 次都没拿到 chatgpt.com 的 oai-did cookie"
+            "（最后错误: HTTP 403: <html>）：Rust 内核注册进程失败：SentinelRsFailed"
+        ),
+        "error_code": "sentinel_rs_registration_failed",
+        "diagnostic_state": "ready",
+        "diagnostic": {
+            "primary": {"reason_code": "sentinel_rs_registration_failed",
+                        "category": "local_runtime", "resolution": "coarse"},
+            "issues": [], "actions": [],
+        },
+    }
+    compact = _compact_job_for_list(row, include_progress=False, public_status=True)
+    assert compact["error_info"]["code"] == "auth_cloudflare_challenge"
+    assert compact["diagnostic"]["primary"]["reason_code"] == "auth_cloudflare_challenge"
+    assert compact["diagnostic"]["primary"]["category"] == "authentication"
+    # 只改投影，不修改来源行
+    assert row["diagnostic"]["primary"]["reason_code"] == "sentinel_rs_registration_failed"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 
 from flask import jsonify, request
 
@@ -342,6 +343,63 @@ def _job_error_info(row: dict, *, public_status: bool = False) -> dict | None:
     return info
 
 
+def _refined_job_error_info(row: dict, *, public_status: bool = False) -> dict | None:
+    """历史 ready 诊断仍显示通用内核码时，用原始错误重算具体原因；不改库。"""
+    info = _job_error_info(row, public_status=public_status)
+    if not isinstance(info, dict) or info.get("code") not in {
+            "sentinel_rs_registration_failed", "sentinel_rs_result_invalid"}:
+        return info
+    message = row.get("error_message")
+    if not message:
+        return info
+    kwargs = {
+        "stage": str(row.get("progress_stage") or ""),
+        "task_type": str(row.get("job_type") or "registration"),
+    }
+    if public_status:
+        summary = row.get("result_summary")
+        kwargs.update({
+            # 通用内核码会压过原文细化；这里必须让内核原文决定具体原因。
+            "error_code": "",
+            "result_summary": summary if isinstance(summary, dict) else row,
+            "task_status": str(row.get("status") or ""),
+        })
+    refined = classify_task_error(message, **kwargs)
+    if not isinstance(refined, dict):
+        return info
+    if refined.get("code") in {
+            "", "unknown.unclassified", "registration_failure_diagnostics_missing",
+            "sentinel_rs_registration_failed", "sentinel_rs_result_invalid"}:
+        return info
+    return refined
+
+
+def _refine_stored_diagnostic(row: dict, diagnostic, *, public_status: bool = False):
+    """只修正显示层的通用内核主因；保存的诊断修订保持不变。"""
+    if not isinstance(diagnostic, dict):
+        return diagnostic
+    primary = diagnostic.get("primary")
+    if not isinstance(primary, dict):
+        return diagnostic
+    if primary.get("reason_code") != "sentinel_rs_registration_failed":
+        return diagnostic
+    info = _refined_job_error_info(row, public_status=public_status)
+    if not isinstance(info, dict):
+        return diagnostic
+    code = str(info.get("code") or "")
+    if not code or code == "sentinel_rs_registration_failed":
+        return diagnostic
+    try:
+        from core.operations.diagnostics.catalog import get_reason
+
+        category = get_reason(code).category
+    except Exception:
+        return diagnostic
+    refined = deepcopy(diagnostic)
+    refined["primary"] = {**primary, "reason_code": code, "category": category}
+    return refined
+
+
 def _compact_job_for_list(row: dict, *, include_progress: bool = True, summarize_routes: bool = False,
                           public_status: bool = False) -> dict:
     """注册任务列表轻量对象：只返回表格展示和按钮判断需要的字段。"""
@@ -392,9 +450,13 @@ def _compact_job_for_list(row: dict, *, include_progress: bool = True, summarize
     if err:
         # 列表只需要摘要；完整错误和堆栈看“任务日志”。
         out["error_message"] = err[:240] + ("…" if len(err) > 240 else "")
-        out["error_info"] = _job_error_info(row, public_status=public_status)
+        out["error_info"] = _refined_job_error_info(row, public_status=public_status)
     elif public_status and out["status"] == "failed":
-        out["error_info"] = _job_error_info(row, public_status=True)
+        out["error_info"] = _refined_job_error_info(row, public_status=True)
+    if out.get("diagnostic") is not None:
+        out["diagnostic"] = _refine_stored_diagnostic(
+            row, out["diagnostic"], public_status=public_status,
+        )
     if (
         str(row.get("status") or "") == "success"
         and "代理线路瞬时失败，准备换线重试" in err
