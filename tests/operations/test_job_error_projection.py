@@ -385,3 +385,20 @@ def test_ready_generic_sentinel_diagnostic_is_display_refined_from_saved_error()
     assert compact["diagnostic"]["primary"]["category"] == "authentication"
     # 只改投影，不修改来源行
     assert row["diagnostic"]["primary"]["reason_code"] == "sentinel_rs_registration_failed"
+
+
+def test_ready_otp_timeout_diagnostic_uses_catalog_category():
+    row = {
+        "id": 30809, "status": "failed", "job_type": "registration",
+        "config_snapshot": {"registration_driver": "protocol_oss_2"},
+        "error_message": "email_otp_no_mail: 等待窗口内未取得符合条件的验证码",
+        "error_code": "email_otp_no_mail", "diagnostic_state": "ready",
+        "diagnostic": {
+            "primary": {"reason_code": "email_otp_no_mail",
+                        "category": "workflow", "resolution": "identified"},
+            "issues": [], "actions": [],
+        },
+    }
+    compact = _compact_job_for_list(row, include_progress=False, public_status=True)
+    assert compact["diagnostic"]["primary"]["category"] == "resource"
+    assert row["diagnostic"]["primary"]["category"] == "workflow"

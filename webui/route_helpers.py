@@ -381,7 +381,20 @@ def _refine_stored_diagnostic(row: dict, diagnostic, *, public_status: bool = Fa
     primary = diagnostic.get("primary")
     if not isinstance(primary, dict):
         return diagnostic
-    if primary.get("reason_code") != "sentinel_rs_registration_failed":
+    reason_code = str(primary.get("reason_code") or "")
+    if reason_code in {"email_otp_no_mail", "protocol_session_incomplete"}:
+        try:
+            from core.operations.diagnostics.catalog import get_reason
+
+            category = get_reason(reason_code).category
+        except Exception:
+            return diagnostic
+        if category == primary.get("category"):
+            return diagnostic
+        refined = deepcopy(diagnostic)
+        refined["primary"] = {**primary, "category": category}
+        return refined
+    if reason_code != "sentinel_rs_registration_failed":
         return diagnostic
     info = _refined_job_error_info(row, public_status=public_status)
     if not isinstance(info, dict):
