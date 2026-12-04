@@ -226,8 +226,11 @@ def registration_observation(result, *, status, driver=None, route_attempt_no=No
 
         # 旧 Rust 结果仅在原错误中包含已脱敏内核尾部。它只细化原内核泛码。
         legacy = _sentinel_rs_error_cause(result.get("error")) if isinstance(result.get("error"), str) else None
-        if legacy and legacy["cause_code"] == "sentinel_rs_twofa_failed" and result.get("core_persisted") is True:
-            code, source = legacy["cause_code"], "legacy_adapter"
+        if legacy and legacy["cause_code"] != "sentinel_rs_registration_failed":
+            # 2FA 仍要求核心账号已保存；其余细化码只依赖内核原文证据。
+            if (legacy["cause_code"] != "sentinel_rs_twofa_failed"
+                    or result.get("core_persisted") is True):
+                code, source = legacy["cause_code"], "legacy_adapter"
 
     if code:
         stage, named_op, component = _REASON_LOCATIONS.get(code, (None, None, None))

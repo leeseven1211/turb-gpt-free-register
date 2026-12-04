@@ -2338,6 +2338,11 @@ def _sentinel_rs_error_cause(raw: str) -> dict[str, str] | None:
             "mfa/enroll", "mfa/user/activate_enrollment", "2fa.enroll", "2fa.activate",
             "2FA 失败", "2FA：enroll", "2FA：activate")):
         return _specific_error_cause({"cause_code": "sentinel_rs_twofa_failed"})
+    if ("registered_no_token" in text
+            or "账号缺少 Access Token" in text
+            or "缺少 Access Token" in text):
+        # 远端账号已经建立，但内核没有写回可核验的登录态。
+        return _specific_error_cause({"cause_code": "protocol_session_incomplete"})
     if "SentinelRsResultInvalid" in text:
         return _specific_error_cause({"cause_code": "sentinel_rs_result_invalid"})
     if ("user_already_exists" in text or "invalid_auth_step" in text
@@ -2348,6 +2353,16 @@ def _sentinel_rs_error_cause(raw: str) -> dict[str, str] | None:
     if "SentinelRsFailed" in text or "sentinel-rs 注册超时" in text:
         if any(marker in text for marker in _SENTINEL_RS_OTP_MARKERS):
             return _specific_error_cause({"cause_code": "sentinel_rs_otp_timeout"})
+        if "warmup" in text.lower():
+            # chatgpt.com 预热失败：403 是 CF 挑战，其余按传输失败处理。
+            if "403" in text:
+                return _specific_error_cause({"cause_code": "auth_cloudflare_challenge"})
+            return _specific_error_cause({"cause_code": "protocol_auth_transport_failed"})
+        if any(marker in text for marker in ("sentinel/req", "sentinel.req", "oauth/authorize")):
+            return _specific_error_cause({"cause_code": "protocol_auth_transport_failed"})
+        if "email-otp/validate" in text and (
+                "Wrong code" in text or "HTTP 401" in text or "验证码错误" in text):
+            return _specific_error_cause({"cause_code": "email_otp_code_rejected"})
         return _specific_error_cause({"cause_code": "sentinel_rs_registration_failed"})
     return None
 

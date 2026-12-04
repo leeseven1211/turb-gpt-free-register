@@ -2072,6 +2072,36 @@ class RegistrationBrowserFailureCauseTests(unittest.TestCase):
                 self.assertNotIn("diagnostics_missing", info["code"])
                 self.assertEqual("inspect_failure", info["next_action"])
 
+    def test_sentinel_rs_kernel_failure_subtypes_are_refined(self):
+        cases = (
+            ("registration_failed: warmup 失败：4 次都没拿到 chatgpt.com 的 oai-did cookie"
+             "（最后错误: HTTP 403: <html>）：Rust 内核注册进程失败：SentinelRsFailed",
+             "auth_cloudflare_challenge", "OA-AUTH-CF-CHALLENGE"),
+            ("registration_failed: warmup 失败：4 次都没拿到 chatgpt.com 的 oai-did cookie"
+             "（最后错误: 请求失败: GET https://chatgpt.com/api/auth/csrf）："
+             "Rust 内核注册进程失败：SentinelRsFailed",
+             "protocol_auth_transport_failed", "NET-REG-AUTH"),
+            ("registration_failed: 第 1 跳请求失败: https://auth.openai.com/oauth/authorize:"
+             " 请求失败：Rust 内核注册进程失败：SentinelRsFailed",
+             "protocol_auth_transport_failed", "NET-REG-AUTH"),
+            ("获取 sentinel challenge 失败（flow=email_otp）: sentinel/req 请求失败:"
+             " 请求失败：Rust 内核注册进程失败：SentinelRsFailed",
+             "protocol_auth_transport_failed", "NET-REG-AUTH"),
+            ("email-otp/validate 失败: HTTP 401 body={：Rust 内核注册进程失败：SentinelRsFailed"
+             " 内核诊断=... Wrong code. Please check it and try again.",
+             "email_otp_code_rejected", "OA-OTP-CODE-001"),
+            ("registration_failed: Rust 内核未写回可核验的账号结果：SentinelRsResultInvalid；"
+             "status=registered_no_token",
+             "protocol_session_incomplete", "FLOW-REG-SESSION"),
+        )
+        for raw, code, display in cases:
+            with self.subTest(code=code):
+                info = classify_task_error(raw, task_type="registration", task_status="failed")
+                self.assertEqual(code, info["code"])
+                self.assertEqual(code, info["cause_code"])
+                self.assertEqual(display, info["display_code"])
+                self.assertNotEqual("registration_failure_diagnostics_missing", info["code"])
+
     def test_sentinel_rs_otp_timeout_is_not_attributed_to_other_kernels(self):
         info = classify_task_error(
             '"code":"no_code" 第 98 次取码：还没有验证码', task_type="registration",

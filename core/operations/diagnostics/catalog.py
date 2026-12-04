@@ -89,7 +89,7 @@ _LEGACY_GROUPS: tuple[tuple[Category, Resolution, str], ...] = (
         external.c2a.auth external.c2a.credential external.c2a.identity
         external.sub2api.auth external.sub2api.credential external.sub2api.identity
         external.openai.auth_route_rejected auth_route_rejected password_setup_auth_failed
-        token_expired_or_rejected
+        protocol_session_incomplete token_expired_or_rejected
     """),
     ("account_state", "identified", """
         account.deactivated account.email_already_used account.email_matches_current
@@ -128,7 +128,7 @@ _LEGACY_GROUPS: tuple[tuple[Category, Resolution, str], ...] = (
         external.openai.email_change_incomplete account_setup_step_not_completed account_setup_step_not_executed
         at_refresh_failed auth_navigation_failed auth_operation_timeout browser_auth_navigation_failed browser_stage_timeout
         email_otp_failed mfa_issue_challenge_failed mfa_verify_failed password_setup_email_otp_failed
-        protocol_session_incomplete twofa_setup_failed
+        twofa_setup_failed
     """),
     ("local_runtime", "identified", """
         internal.storage internal.code internal.browser internal.request_prepare

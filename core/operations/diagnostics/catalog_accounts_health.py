@@ -31,7 +31,8 @@ LEGACY_GROUPS = (
     ("local_runtime", "coarse", "roxy_authenticated_callback_failed"),
     ("diagnostics", "coarse", "email_submit_unconfirmed remote_response_missing response_missing"),
     ("diagnostics", "missing", "detail_incomplete"),
-    ("workflow", "identified", "email_otp_no_mail email_otp_timeout signal_scan_unsupported"),
+    ("resource", "identified", "email_otp_no_mail email_otp_timeout"),
+    ("workflow", "identified", "signal_scan_unsupported"),
 )
 
 COMPONENTS = ("icloud_hide", "cloudflare")

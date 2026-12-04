@@ -52,6 +52,37 @@ def test_typed_driver_result_is_adapted_without_touching_old_result(driver, fact
     assert result == before
 
 
+@pytest.mark.parametrize(("raw", "reason", "category"), [
+    ("registration_failed: warmup 失败：4 次都没拿到 chatgpt.com 的 oai-did cookie"
+     "（最后错误: HTTP 403: <html>）：Rust 内核注册进程失败：SentinelRsFailed",
+     "auth_cloudflare_challenge", "authentication"),
+    ("registration_failed: warmup 失败：4 次都没拿到 chatgpt.com 的 oai-did cookie"
+     "（最后错误: 请求失败: GET https://chatgpt.com/api/auth/csrf）："
+     "Rust 内核注册进程失败：SentinelRsFailed",
+     "protocol_auth_transport_failed", "transport"),
+    ("registration_failed: 第 1 跳请求失败: https://auth.openai.com/oauth/authorize:"
+     " 请求失败：Rust 内核注册进程失败：SentinelRsFailed",
+     "protocol_auth_transport_failed", "transport"),
+    ("获取 sentinel challenge 失败（flow=email_otp）: sentinel/req 请求失败:"
+     " 请求失败：Rust 内核注册进程失败：SentinelRsFailed",
+     "protocol_auth_transport_failed", "transport"),
+    ("email-otp/validate 失败: HTTP 401 body={：Rust 内核注册进程失败：SentinelRsFailed"
+     " 内核诊断=... Wrong code. Please check it and try again.",
+     "email_otp_code_rejected", "authentication"),
+    ("registration_failed: Rust 内核未写回可核验的账号结果：SentinelRsResultInvalid；"
+     "status=registered_no_token",
+     "protocol_session_incomplete", "authentication"),
+])
+def test_sentinel_rs_generic_kernel_failure_is_refined_from_saved_error(raw, reason, category):
+    from core.operations.diagnostics.adapters.registration import registration_observation
+
+    result = {"cause_code": "sentinel_rs_registration_failed", "error": raw, "success": False}
+    diagnostic = registration_observation(result, status="failed", driver="sentinel_rs")
+    primary = diagnostic["primary"]
+    assert primary["reason_code"] == reason
+    assert primary["category"] == category
+
+
 def test_route_response_does_not_confirm_submission_or_business_outcome():
     from core.operations.diagnostics.adapters.registration import registration_observation
 

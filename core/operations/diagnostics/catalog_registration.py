@@ -13,7 +13,7 @@ LEGACY_GROUPS = (
     ("authentication", "identified", """
         account_create_invalid_state butler_lease_identity_mismatch lease_client_mismatch
         lease_identity_mismatch mailbox_mismatch protocol_auth_rejected_before_password recipient_mismatch
-        registration_identity_verification_required registration_password_create_rejected
+        email_otp_code_rejected registration_identity_verification_required registration_password_create_rejected
         sentinel_rs_twofa_failed service_not_allowed source_authentication_failed source_untrusted
     """),
     ("transport", "identified", """
