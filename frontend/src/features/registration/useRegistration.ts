@@ -1,7 +1,7 @@
 import {computed,getCurrentInstance,onBeforeUnmount,reactive,ref} from 'vue';
 import {isAbort} from '../../api/client';
 import {taskId} from '../../api/taskIds';
-import {notifyToast} from '../../shared/toast';
+import {notifyToast, type ToastOptions} from '../../shared/toast';
 import {createRegistrationApi,type RegistrationId,type RegistrationJob,type RegistrationSummary} from '../../api/registration';
 import type {RegistrationAction,RegistrationDeps,RegistrationLoadOptions,RegistrationQuery,RegistrationState} from './contracts';
 
@@ -35,7 +35,7 @@ export function useRegistration(deps:RegistrationDeps){
     if(!state.meta)return state.metaError||'注册资格未确认，请刷新后重试';
     return feature?.enabled===true?'':String(feature?.reason||'注册资格未确认，请刷新后重试');
   });
-  const notify=(text:string)=>notifyToast(text,undefined,deps.notify);
+  const notify=(text:string,options?:ToastOptions)=>notifyToast(text,options,deps.notify);
   let readVersion=0,refreshGeneration=0,summaryVersion=0,metaVersion=0,detailVersion=0;
   let loadedScopeSignature='';
   let jobsTimer:number|undefined,summaryTimer:number|undefined,detailTimer:number|undefined;
@@ -201,11 +201,13 @@ export function useRegistration(deps:RegistrationDeps){
   }
 
   function mutationReceipt(value:Record<string,any>,fallback='已受理'){
-    const detail=value.message||value.warning||(value.started_count!=null?`已提交 ${value.started_count} 个失败任务`
+    const detail=value.message||value.warning||(value.started_count!=null?`已提交 ${value.started_count} 个失败任务重跑`
       :value.deleted_count!=null?`已删除 ${value.deleted_count} 个任务`
       :value.cancelled!=null?`已取消 ${value.cancelled} 个排队任务`:fallback);
     const skipped=Array.isArray(value.skipped)?value.skipped.length:0;
-    notify(String(detail)+(skipped?`，跳过 ${skipped} 个`:''));
+    // 回执描述的是“提交/入队动作”，不是目标任务的历史失败状态。
+    const tone:ToastOptions['tone']=value.ok===false?'error':skipped?'warning':'success';
+    notify(String(detail)+(skipped?`，跳过 ${skipped} 个`:''),{tone});
   }
   function selectAcceptedBatch(receipt:Record<string,any>){
     const id=batchString(receipt.jobs?.[0]?.batch_id||receipt.job?.batch_id||receipt.batch_id);
@@ -227,7 +229,7 @@ export function useRegistration(deps:RegistrationDeps){
         void load();
         if(state.detail.id!==null)void refreshDetail();
         return receipt;
-      }catch(error){notify(message(error));throw error;}
+      }catch(error){notify(message(error),{tone:'error'});throw error;}
       finally{actionHold-=1;actionFlights.delete(key);delete state.pendingActions[key];}
     })();
     actionFlights.set(key,promise);return promise;
@@ -248,7 +250,7 @@ export function useRegistration(deps:RegistrationDeps){
         const receipt=await api.create({...payload});state.lastCreate=receipt;selectAcceptedBatch(receipt);
         mutationReceipt(receipt,`已提交 ${receipt.submitted||0} 个任务`);
         void load();return receipt;
-      }catch(error){notify(message(error));throw error;}
+      }catch(error){notify(message(error),{tone:'error'});throw error;}
       finally{state.creating=false;createFlight=undefined;}
     })();
     return createFlight;

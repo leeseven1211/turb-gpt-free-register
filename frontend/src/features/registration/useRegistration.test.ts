@@ -107,8 +107,15 @@ describe('registration owner lifecycle',()=>{
     const api=apiFixture(),notify=vi.fn(),owner=makeOwner({api,visible:true,notify});
     await owner.ensureMeta();
     await owner.create({count:1,workers:3,email_source:'outlook',debug_enabled:false});
-    expect(notify).toHaveBeenCalledWith('已提交 1 个任务');
+    expect(notify).toHaveBeenCalledWith('已提交 1 个任务',{tone:'success'});
     expect('receipt' in owner.state).toBe(false);
+    owner.setVisible(false);
+  });
+  it('批量重跑回执按提交动作显示成功色，不因目标任务是失败状态而变红',async()=>{
+    const api=apiFixture(),notify=vi.fn(),confirm=vi.fn(async()=>true),owner=makeOwner({api,visible:true,notify,confirm});
+    vi.mocked(api.action).mockResolvedValueOnce({ok:true,started_count:24,skipped:[]});
+    await owner.executeAction('retryBulk',undefined,[1,2]);
+    expect(notify).toHaveBeenCalledWith('已提交 24 个失败任务重跑',{tone:'success'});
     owner.setVisible(false);
   });
   it('notifies errors on failed action or create and falls back to globalThis.showToast',async()=>{
@@ -118,7 +125,7 @@ describe('registration owner lifecycle',()=>{
       const api=apiFixture(),owner=makeOwner({api,visible:true});
       vi.mocked(api.action).mockRejectedValueOnce(new Error('操作被拒绝'));
       await expect(owner.action('/api/jobs/1/stop',{})).rejects.toThrow('操作被拒绝');
-      expect(showToast).toHaveBeenCalledWith('操作被拒绝');
+      expect(showToast).toHaveBeenCalledWith('操作被拒绝',{tone:'error'});
       owner.setVisible(false);
     }finally{vi.unstubAllGlobals();}
   });

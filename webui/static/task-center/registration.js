@@ -1,14 +1,14 @@
-import { C as e, F as t, G as n, H as r, K as i, L as a, M as o, Q as s, S as c, V as l, _ as u, a as d, c as f, d as p, dt as m, et as h, ft as g, g as _, h as v, i as y, j as b, l as x, lt as S, m as C, n as w, o as T, s as E, st as D, t as O, v as k, w as A, x as j } from "./_plugin-vue_export-helper-BSZsFlS8.js";
-import { n as M, r as N, t as ee } from "./ListFilterSummary-BHj5oP71.js";
-import { n as te, t as ne } from "./ColumnResizer-SH_iGXBa.js";
-import { t as re } from "./TableState-DIqc-308.js";
-import { t as ie } from "./ListResult-DB6ymNQb.js";
+import { C as e, F as t, G as n, H as r, K as i, L as a, M as o, Q as s, S as c, V as l, _ as u, a as d, c as f, d as p, dt as m, et as h, ft as g, g as _, h as v, i as y, j as b, l as x, lt as S, m as C, n as w, o as T, s as E, st as D, t as O, v as k, w as A, x as j } from "./_plugin-vue_export-helper-CXUAgC44.js";
+import { n as M, r as N, t as ee } from "./ListFilterSummary-B426B2H-.js";
+import { n as te, t as ne } from "./ColumnResizer-BunlyHKJ.js";
+import { t as re } from "./TableState-BUxNA1sS.js";
+import { t as ie } from "./ListResult-CVo7dUoj.js";
 import { n as P, r as ae } from "./client-B5R_MNgP.js";
 import { t as oe } from "./errorLabels-BxyuvYOF.js";
-import { S as F, V as se, _ as I, a as L, b as R, h as z, j as B, n as V, o as H, r as U, s as W, t as ce, v as G, w as K, x as q, y as J } from "./DiagnosticPanel-Cv5xm98X.js";
+import { S as F, V as se, _ as I, a as L, b as R, h as z, j as B, n as V, o as H, r as U, s as W, t as ce, v as G, w as K, x as q, y as J } from "./DiagnosticPanel-DMrhFKAc.js";
 import { n as Y, t as le } from "./time-DOD6oyhP.js";
-import { t as ue } from "./useNativeDialog-DWisXYg9.js";
-import { t as de } from "./ListPagination-DkDYBtdx.js";
+import { t as ue } from "./useNativeDialog-CdQpH_-z.js";
+import { t as de } from "./ListPagination-B7lawqfH.js";
 import { a as fe, r as pe } from "./taskIds-BlchWwUp.js";
 import { t as me } from "./toast-T1KNFB7d.js";
 // src/features/registration/RegistrationFilters.vue?vue&type=script&setup=true&lang.ts
@@ -885,7 +885,7 @@ function yn(e) {
 	}), c = C(() => o.creating), l = C(() => {
 		let e = o.meta?.capabilities?.features?.register;
 		return o.metaError ? o.metaError : o.meta ? e?.enabled === !0 ? "" : String(e?.reason || "注册资格未确认，请刷新后重试") : o.metaError || "注册资格未确认，请刷新后重试";
-	}), u = (t) => me(t, void 0, e.notify), d = 0, f = 0, p = 0, m = 0, g = 0, _ = "", v, y, x, S = !1, w, T, E, D, O, k = "", j = 0, M = 0, N = !0, ee, te = /* @__PURE__ */ new Map(), ne = 0, re = !1, ie = () => !i && r.value && o.detail.id !== null, ae = (e, t) => ie() && e === g && String(o.detail.id) === String(t);
+	}), u = (t, n) => me(t, n, e.notify), d = 0, f = 0, p = 0, m = 0, g = 0, _ = "", v, y, x, S = !1, w, T, E, D, O, k = "", j = 0, M = 0, N = !0, ee, te = /* @__PURE__ */ new Map(), ne = 0, re = !1, ie = () => !i && r.value && o.detail.id !== null, ae = (e, t) => ie() && e === g && String(o.detail.id) === String(t);
 	function oe() {
 		d++, w?.controller.abort(), w = void 0, o.loading = !1;
 	}
@@ -1071,8 +1071,8 @@ function yn(e) {
 		["launch", "tasks"].includes(e) && o.view !== e && (o.view = e, oe(), R({ coalesce: !0 }));
 	}
 	function le(e, t = "已受理") {
-		let n = e.message || e.warning || (e.started_count == null ? e.deleted_count == null ? e.cancelled == null ? t : `已取消 ${e.cancelled} 个排队任务` : `已删除 ${e.deleted_count} 个任务` : `已提交 ${e.started_count} 个失败任务`), r = Array.isArray(e.skipped) ? e.skipped.length : 0;
-		u(String(n) + (r ? `，跳过 ${r} 个` : ""));
+		let n = e.message || e.warning || (e.started_count == null ? e.deleted_count == null ? e.cancelled == null ? t : `已取消 ${e.cancelled} 个排队任务` : `已删除 ${e.deleted_count} 个任务` : `已提交 ${e.started_count} 个失败任务重跑`), r = Array.isArray(e.skipped) ? e.skipped.length : 0, i = e.ok === !1 ? "error" : r ? "warning" : "success";
+		u(String(n) + (r ? `，跳过 ${r} 个` : ""), { tone: i });
 	}
 	function ue(e) {
 		let t = gn(e.jobs?.[0]?.batch_id || e.job?.batch_id || e.batch_id);
@@ -1087,7 +1087,7 @@ function yn(e) {
 				let r = await t.action(e, n);
 				return o.lastAction = r, ue(r), re = !0, le(r), /\/delete(?:-bulk)?$/.test(e) && o.detail.id !== null && (Array.isArray(r.deleted) ? r.deleted : r.deleted === !0 ? [e.split("/").at(-2)] : []).some((e) => String(e) === String(o.detail.id)) && ye(), R(), o.detail.id !== null && Z(), r;
 			} catch (e) {
-				throw u(hn(e)), e;
+				throw u(hn(e), { tone: "error" }), e;
 			} finally {
 				--ne, te.delete(r), delete o.pendingActions[r];
 			}
@@ -1105,7 +1105,7 @@ function yn(e) {
 				let n = await t.create({ ...e });
 				return o.lastCreate = n, ue(n), le(n, `已提交 ${n.submitted || 0} 个任务`), R(), n;
 			} catch (e) {
-				throw u(hn(e)), e;
+				throw u(hn(e), { tone: "error" }), e;
 			} finally {
 				o.creating = !1, ee = void 0;
 			}
