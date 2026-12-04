@@ -86,6 +86,11 @@ def _reraise_control(exception: BaseException) -> None:
 _PASSWORD_PATH = "https://auth.openai.com/log-in/password"
 _MFA_PATH = "https://auth.openai.com/mfa-challenge"
 _EMAIL_PATH = "https://auth.openai.com/email-verification"
+_PASSWORD_RESET_MARKERS = (
+    "password_reset_required",
+    "password_change_required",
+    "reset_required",
+)
 _AUTH_MARKERS = (
     "invalid password",
     "incorrect password",
@@ -236,6 +241,14 @@ def _request_error(exc: BaseException, *, operation: str) -> ProtocolV2AuthError
         )
 
     if operation == "password_verify" and status in {400, 401, 403, 422}:
+        if any(marker in body for marker in _PASSWORD_RESET_MARKERS):
+            # 服务端明确要求重置/修改密码，不应被当作提交结果未知。
+            return ProtocolV2AuthError(
+                "password_change_required",
+                category="auth",
+                roxy_fallback_allowed=False,
+                response_observed=True,
+            )
         if any(marker in body for marker in _AUTH_MARKERS):
             return ProtocolV2AuthError(
                 "password_rejected",

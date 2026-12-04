@@ -527,3 +527,16 @@ class ProtocolV3RefreshTests(unittest.TestCase):
         self.assertEqual("session_fetch_failed", result["error"])
         self.assertEqual("success", result["mfa_status"])
         self.assertEqual("skipped", result["password_auth_status"])
+
+
+class PasswordResetRequiredClassificationTests(unittest.TestCase):
+    def test_password_reset_required_is_a_known_auth_state_not_unknown_submission(self):
+        from core.accounts.liveness.protocol.v2 import _request_error
+
+        class E(Exception):
+            response = Response({"error": {"code": "password_reset_required"}}, status=401)
+
+        error = _request_error(E(), operation="password_verify")
+        self.assertEqual("password_change_required", error.code)
+        self.assertTrue(error.response_observed)
+        self.assertFalse(error.reconcile_required)
