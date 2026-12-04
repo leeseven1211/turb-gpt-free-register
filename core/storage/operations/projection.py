@@ -1390,10 +1390,9 @@ def _project_registration_fact_events(cur, batch_id: int) -> int:
     return projected
 
 
-def _repair_terminal_task_projection(cur, batch_id: int) -> int:
-    """收口已有终态 Run 对应的卡住任务，只修改统一投影表。"""
-    terminal_statuses = tuple(sorted(_common._TERMINAL_STATUSES))
-    placeholders = ", ".join("%s" for _ in terminal_statuses)
+def _repair_terminal_run_projection(cur, batch_id: int) -> int:
+    """在同一事务中修复 Run 终态与诊断，不锁定 Task 或批次行。"""
+    repaired = 0
     cur.execute("SELECT to_regclass(%s) AS name", (f"{_common._schema_name()}.registration_runs",))
     if cur.fetchone()["name"]:
         fact_statuses = (
@@ -1435,8 +1434,10 @@ def _repair_terminal_task_projection(cur, batch_id: int) -> int:
         from core.operations.diagnostics.adapters.registration import registration_observation
         from core.storage.operations.diagnostic_bulk import write_terminal_run_diagnostics_cur
 
+        rows = cur.fetchall()
+        repaired = len(rows)
         updates = {}
-        for row in cur.fetchall():
+        for row in rows:
             if row["diagnostic_revision"] != 0:
                 continue
             facts = _common._decode(row["fact_summary"])
@@ -1446,11 +1447,18 @@ def _repair_terminal_task_projection(cur, batch_id: int) -> int:
                 source, status=row["status"], driver=marker.get("driver") if source is not None else None,
             )
         write_terminal_run_diagnostics_cur(cur, observations=updates, source_systems=("registration_jobs",))
+    return repaired
+
+
+def _repair_terminal_task_projection(cur, batch_id: int) -> int:
+    """按当前最新 Run 收口任务，不持有 Run 或批次写锁。"""
+    terminal_statuses = tuple(sorted(_common._TERMINAL_STATUSES))
+    placeholders = ", ".join("%s" for _ in terminal_statuses)
     cur.execute(
         f"""
         WITH latest AS (
             SELECT DISTINCT ON (run.task_id)
-                   run.task_id, run.status, run.completed_at, run.error_message
+                   run.task_id, run.id AS run_id, run.status, run.completed_at, run.error_message
             FROM {_common._table('operation_runs')} run
             JOIN {_common._table('operation_tasks')} task ON task.id=run.task_id
             WHERE task.batch_id=%s
@@ -1462,6 +1470,7 @@ def _repair_terminal_task_projection(cur, batch_id: int) -> int:
             error_message=COALESCE(task.error_message, latest.error_message), updated_at=now()
         FROM latest
         WHERE task.id=latest.task_id
+          AND (task.last_run_id IS NULL OR task.last_run_id=latest.run_id)
           AND latest.status IN ({placeholders})
           AND task.status IN ('queued','running','stopping','cancelling','settling','waiting')
         RETURNING task.id
@@ -1482,9 +1491,17 @@ def _project_claimed_batch(claimed: dict) -> None:
             # A deployment may still be on the legacy schema; refresh counts
             # anyway and let the queue retry when the additive tables appear.
             logger.debug("注册事实表尚未就绪，跳过事实事件投影", exc_info=True)
+    # 每段释放自己的写锁后才进入下一段，避免与同步的 Batch→Task→Run
+    # 以及运行时的 Run→Task→Batch 锁顺序形成循环。各段均可幂等重放；
+    # 只有全部完成后才确认队列，失败及段间新事件仍由持久队列恢复。
+    for project in (
+        _repair_terminal_run_projection,
+        _repair_terminal_task_projection,
+        _project_registration_fact_events,
+    ):
+        with _common._connect() as conn, conn.cursor() as cur:
+            project(cur, batch_id)
     with _common._connect() as conn, conn.cursor() as cur:
-        _repair_terminal_task_projection(cur, batch_id)
-        _project_registration_fact_events(cur, batch_id)
         _refresh_batches(cur, [batch_id])
 
 

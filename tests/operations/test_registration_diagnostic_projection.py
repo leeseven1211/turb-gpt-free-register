@@ -214,7 +214,9 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
         with common._connect() as conn, conn.cursor() as cur:
             cur.execute(f"UPDATE {common._table('operation_runs')} SET status='running' WHERE id=%s", (run_id,))
             cur.execute(f"UPDATE {common._table('operation_tasks')} SET status='running' WHERE id=%s", (task["id"],))
-            projection._repair_terminal_task_projection(cur, task["batch_id"])
+        projection._project_claimed_batch({
+            "batch_id": task["batch_id"], "batch_source_system": "registration_batches",
+        })
 
         repaired = store.get_task(task["id"], include_events=False)
         self.assertEqual("failed", repaired["status"])
