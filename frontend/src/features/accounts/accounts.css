@@ -87,8 +87,8 @@
 .ac-toolbar #accountsGlobalToolsV2{position:static}
 .ac-toolbar #accountsMoreActionsV2 .toolbar-overflow-menu{
   position:absolute;inset:calc(100% + 4px) auto auto 14px;box-sizing:border-box;
-  width:min(580px,calc(100vw - 28px));max-height:min(68dvh,540px,var(--ac-batch-menu-height,540px));
-  display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:14px;
+  width:min(480px,calc(100vw - 28px));max-height:min(68dvh,540px,var(--ac-batch-menu-height,540px));
+  display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:12px;
   border-radius:10px;box-shadow:0 12px 32px rgb(15 23 42 / .14);
   overflow:auto;overscroll-behavior:contain;
 }
@@ -100,7 +100,7 @@
   overflow:auto;overscroll-behavior:contain;
 }
 .ac-toolbar #accountsMoreActionsV2 .toolbar-overflow-section{
-  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 8px;
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;
   min-width:0;padding:0;border:0;border-radius:0;background:transparent;
 }
 .ac-toolbar #accountsGlobalToolsV2 .toolbar-overflow-section{
@@ -118,7 +118,7 @@
   font-size:12px;font-weight:600;line-height:18px;letter-spacing:0;
 }
 .ac-toolbar :is(#accountsMoreActionsV2,#accountsGlobalToolsV2) .toolbar-overflow-menu .jobs-tb-btn{
-  box-sizing:border-box;width:100%;min-width:0;height:34px;min-height:34px;padding:0 8px;
+  box-sizing:border-box;width:100%;min-width:0;height:30px;min-height:30px;padding:0 6px;
   display:flex;align-items:center;justify-content:center;white-space:nowrap;
 }
 .ac-toolbar :is(#accountsMoreActionsV2,#accountsGlobalToolsV2) summary:focus-visible{outline:2px solid var(--ui-color-brand);outline-offset:2px}
