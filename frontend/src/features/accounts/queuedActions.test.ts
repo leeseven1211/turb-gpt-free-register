@@ -296,6 +296,12 @@ describe('token refresh', () => {
     fetchMock.mockResolvedValue(json(receipt(),202));const h=setup({fallbackConfig:()=>[{key:'ACCOUNT_AT_REFRESH_DRIVER',value:'browser_roxy'}]});await h.actions.invoke('refreshSelectedToken',context());
     expect(h.q.readConfig).not.toHaveBeenCalled();expect(h.deps.confirm.mock.calls[0]![0]).toContain('Roxy 指纹浏览器');expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it('does not show failure wording when failed_count is zero',async()=>{
+    fetchMock.mockResolvedValue(json(receipt({started_count:5,busy_count:0,failed_count:0}),202));
+    const h=setup(); await h.actions.invoke('refreshSelectedToken',context());
+    expect(messages(h)).toContain('刷新AT已入队 5 个，忙碌 0 个');
+    expect(messages(h)).not.toContain('失败');
+  });
   it('uses the saved-driver confirmation if config is unavailable',async()=>{
     fetchMock.mockResolvedValue(json(receipt(),202));const h=setup({readConfig:async()=>{throw new Error('config unavailable');}});await h.actions.invoke('refreshSelectedToken',context());
     expect(h.deps.confirm.mock.calls[0]![0]).toContain('已保存的刷新驱动');expect(fetchMock).toHaveBeenCalledTimes(1);

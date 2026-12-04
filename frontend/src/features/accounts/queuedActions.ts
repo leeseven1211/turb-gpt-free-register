@@ -227,8 +227,9 @@ export function createQueuedAccountActions(base: AccountActionDependencies, deps
           return;
         }
         if (!result) return;
+        const planFailed = count(result.failed_count);
         base.notify(action.single ? String(result.message || '套餐查询已加入后台队列')
-          : `已入队 ${count(result.started_count)} 个，查询中跳过 ${count(result.busy_count)} 个，入队失败 ${count(result.failed_count)} 个${rows(result.skipped).length ? `，跳过 ${rows(result.skipped).length} 个` : ''}${queueReasons(result)}`);
+          : `已入队 ${count(result.started_count)} 个，查询中跳过 ${count(result.busy_count)} 个${planFailed ? `，入队失败 ${planFailed} 个` : ''}${rows(result.skipped).length ? `，跳过 ${rows(result.skipped).length} 个` : ''}${queueReasons(result)}`);
         if (hasAcceptedTask(result, action.single)) {
           void updateAfterAccepted(() => openAccountOperationTasks(
             {openTasks: deps.openTasks, openTask: deps.openAccountTaskLog},
@@ -245,7 +246,8 @@ export function createQueuedAccountActions(base: AccountActionDependencies, deps
         const result = await submit('live', '/api/accounts/check-live-bulk', {account_ids: ids, driver: deps.configuredLiveCheckDriver()});
         if (!result) return;
         const skipped = rows(result.skipped).length;
-        base.notify(`查活已入队 ${count(result.started_count)} 个，忙碌 ${count(result.busy_count)} 个，失败 ${count(result.failed_count)}${skipped ? `，跳过 ${skipped}` : ''}（配置驱动：${deps.configuredLiveCheckDriver() || '默认'}，实际驱动：${result.live_check_driver || '未知'}）${queueReasons(result)}`);
+        const liveFailed = count(result.failed_count);
+        base.notify(`查活已入队 ${count(result.started_count)} 个，忙碌 ${count(result.busy_count)} 个${liveFailed ? `，失败 ${liveFailed}` : ''}${skipped ? `，跳过 ${skipped}` : ''}（配置驱动：${deps.configuredLiveCheckDriver() || '默认'}，实际驱动：${result.live_check_driver || '未知'}）${queueReasons(result)}`);
         if (hasAcceptedTask(result, action.single)) {
           void updateAfterAccepted(() => openAccountOperationTasks(
             {openTasks: deps.openTasks, openTask: deps.openAccountTaskLog},
@@ -269,7 +271,8 @@ export function createQueuedAccountActions(base: AccountActionDependencies, deps
         const result = await submit('token', '/api/accounts/refresh-token-bulk', {account_ids: ids});
         if (!result) return;
         const skipped = rows(result.skipped).length;
-        base.notify(`刷新AT已入队 ${count(result.started_count)} 个，忙碌 ${count(result.busy_count)} 个，失败 ${count(result.failed_count)}${skipped ? `，跳过 ${skipped}` : ''}${queueReasons(result)}`);
+        const tokenFailed = count(result.failed_count);
+        base.notify(`刷新AT已入队 ${count(result.started_count)} 个，忙碌 ${count(result.busy_count)} 个${tokenFailed ? `，失败 ${tokenFailed}` : ''}${skipped ? `，跳过 ${skipped}` : ''}${queueReasons(result)}`);
         if (hasAcceptedTask(result, action.single)) {
           void updateAfterAccepted(() => openAccountOperationTasks(
             {openTasks: deps.openTasks, openTask: deps.openAccountTaskLog},

@@ -4184,7 +4184,8 @@ function Qi(e, t) {
 					return;
 				}
 				if (!n) return;
-				e.notify(f.single ? String(n.message || "套餐查询已加入后台队列") : `已入队 ${$(n.started_count)} 个，查询中跳过 ${$(n.busy_count)} 个，入队失败 ${$(n.failed_count)} 个${Hi(n.skipped).length ? `，跳过 ${Hi(n.skipped).length} 个` : ""}${Ki(n)}`), Yi(n, f.single) && m(() => tr({
+				let r = $(n.failed_count);
+				e.notify(f.single ? String(n.message || "套餐查询已加入后台队列") : `已入队 ${$(n.started_count)} 个，查询中跳过 ${$(n.busy_count)} 个${r ? `，入队失败 ${r} 个` : ""}${Hi(n.skipped).length ? `，跳过 ${Hi(n.skipped).length} 个` : ""}${Ki(n)}`), Yi(n, f.single) && m(() => tr({
 					openTasks: t.openTasks,
 					openTask: t.openAccountTaskLog
 				}, {
@@ -4202,8 +4203,8 @@ function Qi(e, t) {
 					driver: t.configuredLiveCheckDriver()
 				});
 				if (!i) return;
-				let a = Hi(i.skipped).length;
-				e.notify(`查活已入队 ${$(i.started_count)} 个，忙碌 ${$(i.busy_count)} 个，失败 ${$(i.failed_count)}${a ? `，跳过 ${a}` : ""}（配置驱动：${t.configuredLiveCheckDriver() || "默认"}，实际驱动：${i.live_check_driver || "未知"}）${Ki(i)}`), Yi(i, f.single) && m(() => tr({
+				let a = Hi(i.skipped).length, l = $(i.failed_count);
+				e.notify(`查活已入队 ${$(i.started_count)} 个，忙碌 ${$(i.busy_count)} 个${l ? `，失败 ${l}` : ""}${a ? `，跳过 ${a}` : ""}（配置驱动：${t.configuredLiveCheckDriver() || "默认"}，实际驱动：${i.live_check_driver || "未知"}）${Ki(i)}`), Yi(i, f.single) && m(() => tr({
 					openTasks: t.openTasks,
 					openTask: t.openAccountTaskLog
 				}, {
@@ -4224,8 +4225,8 @@ function Qi(e, t) {
 				t.updateBusyLabel?.(r, d, "刷新中…");
 				let h = await b("token", "/api/accounts/refresh-token-bulk", { account_ids: o });
 				if (!h) return;
-				let g = Hi(h.skipped).length;
-				e.notify(`刷新AT已入队 ${$(h.started_count)} 个，忙碌 ${$(h.busy_count)} 个，失败 ${$(h.failed_count)}${g ? `，跳过 ${g}` : ""}${Ki(h)}`), Yi(h, f.single) && m(() => tr({
+				let g = Hi(h.skipped).length, _ = $(h.failed_count);
+				e.notify(`刷新AT已入队 ${$(h.started_count)} 个，忙碌 ${$(h.busy_count)} 个${_ ? `，失败 ${_}` : ""}${g ? `，跳过 ${g}` : ""}${Ki(h)}`), Yi(h, f.single) && m(() => tr({
 					openTasks: t.openTasks,
 					openTask: t.openAccountTaskLog
 				}, {
