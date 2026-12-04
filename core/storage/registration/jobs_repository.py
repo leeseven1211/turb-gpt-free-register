@@ -13,18 +13,22 @@ from core.operations import run_log as task_run_log
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage._common import _LOCK, _now, _now_utc
 from core.storage.accounts.repository import _decorate_account
+from core.storage.task_query_context import readonly_task_query
 
 logger = logging.getLogger(__name__)
 _RETRY_ACCOUNT_PROJECTION: ContextVar[bool] = ContextVar("_RETRY_ACCOUNT_PROJECTION", default=False)
+_RETRY_ROOT_JOBS: ContextVar[Mapping[int, dict] | None] = ContextVar("_RETRY_ROOT_JOBS", default=None)
 
 
 @contextmanager
-def retry_account_projection():
-    """在列表重试投影期间启用极窄账号读取，保持 get_accounts_for_jobs 外部签名不变。"""
+def retry_account_projection(*, roots_by_id: Mapping[int, dict] | None = None):
+    """在列表重试投影期间启用极窄账号读取并复用预取根任务，保持 get_accounts_for_jobs 外部签名不变。"""
     token = _RETRY_ACCOUNT_PROJECTION.set(True)
+    roots_token = _RETRY_ROOT_JOBS.set(roots_by_id)
     try:
         yield
     finally:
+        _RETRY_ROOT_JOBS.reset(roots_token)
         _RETRY_ACCOUNT_PROJECTION.reset(token)
 
 JOB_PROGRESS_STAGES = (
@@ -998,18 +1002,44 @@ def get_successful_retry_for_job(job_id: int) -> dict | None:
     return matches[0] if matches else None
 
 
+def list_retry_root_jobs(job_ids: list[int]) -> dict[int, dict]:
+    """按 ID 窄投影读取重试资格/归属身份核验所需字段，避免解压 registration_jobs.data。"""
+    ids = sorted({int(value) for value in (job_ids or []) if value is not None})
+    if not ids:
+        return {}
+    if not readonly_task_query():
+        record_store.init()
+    from psycopg.rows import dict_row
+
+    table = postgres_store.qualified(record_store.JOBS.name)
+    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT id, root_job_id, parent_job_id, attempt_id, account_id, email, "
+            f"batch_id, status, job_type, job_email_source AS email_source "
+            f"FROM {table} WHERE id = ANY(%s)",
+            (ids,),
+        )
+        return {int(row["id"]): dict(row) for row in cur.fetchall()}
+
+
 def get_successful_retries_for_jobs(jobs: list[dict]) -> dict[int, dict]:
     """一次查询返回每条任务同链上的成功重试，供管理列表批量投影。"""
     rows = [row for row in (jobs or []) if row.get("id") is not None]
     if not rows:
         return {}
+    if not readonly_task_query():
+        record_store.init()
+    from psycopg.rows import dict_row
+
     roots = sorted({int(row.get("root_job_id") or row.get("id") or 0) for row in rows})
-    successes = record_store.list_rows(
-        record_store.JOBS,
-        where='"root_job_id" = ANY(%s) AND "status" = %s',
-        params=(roots, "success"),
-        order_by="id DESC",
-    )
+    table = postgres_store.qualified(record_store.JOBS.name)
+    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        cur.execute(
+            f'SELECT id, root_job_id, status, account_id, email, batch_id '
+            f'FROM {table} WHERE "root_job_id" = ANY(%s) AND "status" = %s ORDER BY id DESC',
+            (roots, "success"),
+        )
+        successes = [dict(row) for row in cur.fetchall()]
     by_root: dict[int, list[dict]] = {}
     for success in successes:
         root_id = int(success.get("root_job_id") or success.get("id") or 0)
@@ -1028,51 +1058,72 @@ def _fetch_retry_account_candidates(
     account_ids: list[int],
     emails: list[str],
 ) -> list[dict]:
-    """按 ID 与邮箱窄投影读取重试判定所需字段，避免解压 extra_json 原文及重型装饰。"""
+    """按 ID 与邮箱窄投影读取重试判定所需字段，避免对 TOAST data 重复解压解析。"""
     table = postgres_store.qualified(record_store.ACCOUNTS.name)
     cols = """
-        id, email,
-        NULLIF(BTRIM(COALESCE(data->>'account_status', '')), '') AS account_status,
-        codex_status, codex_credential_state, plan_check_status, deactivated,
-        CASE WHEN account_has_access_token THEN 'present' ELSE '' END AS access_token,
-        CASE WHEN NULLIF(BTRIM(COALESCE(data->>'totp_secret', '')), '') IS NOT NULL
+        a.id, a.email,
+        NULLIF(BTRIM(COALESCE(d.account_status, '')), '') AS account_status,
+        a.codex_status, a.codex_credential_state, a.plan_check_status, a.deactivated,
+        CASE WHEN a.account_has_access_token THEN 'present' ELSE '' END AS access_token,
+        CASE WHEN NULLIF(BTRIM(COALESCE(d.totp_secret, '')), '') IS NOT NULL
              THEN 'present' ELSE '' END AS totp_secret,
-        NULLIF(BTRIM(COALESCE(data->>'registration_checkpoint', '')), '') AS registration_checkpoint,
-        NULLIF(BTRIM(COALESCE(data->>'registration_target_status', '')), '') AS registration_target_status,
-        NULLIF(BTRIM(COALESCE(data->>'target_status', '')), '') AS target_status,
-        CASE WHEN NULLIF(BTRIM(COALESCE(data->>'password', '')), '') IS NOT NULL
+        NULLIF(BTRIM(COALESCE(d.registration_checkpoint, '')), '') AS registration_checkpoint,
+        NULLIF(BTRIM(COALESCE(d.registration_target_status, '')), '') AS registration_target_status,
+        NULLIF(BTRIM(COALESCE(d.target_status, '')), '') AS target_status,
+        CASE WHEN NULLIF(BTRIM(COALESCE(d.password, '')), '') IS NOT NULL
              THEN 'present' ELSE '' END AS password,
-        CASE WHEN NULLIF(BTRIM(COALESCE(data->>'login_password', '')), '') IS NOT NULL
+        CASE WHEN NULLIF(BTRIM(COALESCE(d.login_password, '')), '') IS NOT NULL
              THEN 'present' ELSE '' END AS login_password,
-        CASE WHEN NULLIF(BTRIM(COALESCE(data->>'registration_password', '')), '') IS NOT NULL
+        CASE WHEN NULLIF(BTRIM(COALESCE(d.registration_password, '')), '') IS NOT NULL
              THEN 'present' ELSE '' END AS registration_password,
-        CASE WHEN NULLIF(BTRIM(COALESCE(data->>'account_password', '')), '') IS NOT NULL
+        CASE WHEN NULLIF(BTRIM(COALESCE(d.account_password, '')), '') IS NOT NULL
              THEN 'present' ELSE '' END AS account_password,
-        (
-            WITH parsed AS (
-                SELECT CASE
-                    WHEN jsonb_typeof(data->'extra_json') = 'object' THEN data->'extra_json'
-                    WHEN jsonb_typeof(data->'extra_json') = 'string'
-                         AND (data->>'extra_json') IS JSON OBJECT
-                        THEN (data->>'extra_json')::jsonb
-                    ELSE '{}'::jsonb
-                END AS ej
-            )
-            SELECT jsonb_build_object(
-                'registration_checkpoint', ej->'registration_checkpoint',
-                'account_password_state', ej->'account_password_state',
-                'totp_setup_pending', ej->'totp_setup_pending',
-                'twofa', CASE WHEN jsonb_typeof(ej->'twofa') = 'object'
-                              THEN jsonb_build_object('status', ej->'twofa'->'status')
-                              ELSE NULL END,
-                'account_password', CASE WHEN NULLIF(BTRIM(COALESCE(ej->>'account_password', '')), '') IS NOT NULL
-                                         THEN 'present' ELSE '' END,
-                'registration_password', CASE WHEN NULLIF(BTRIM(COALESCE(ej->>'registration_password', '')), '') IS NOT NULL
-                                              THEN 'present' ELSE '' END,
-                'login_password', CASE WHEN NULLIF(BTRIM(COALESCE(ej->>'login_password', '')), '') IS NOT NULL
-                                       THEN 'present' ELSE '' END
-            ) FROM parsed
+        jsonb_build_object(
+            'registration_checkpoint', ej.registration_checkpoint,
+            'account_password_state', ej.account_password_state,
+            'totp_setup_pending', ej.totp_setup_pending,
+            'twofa', CASE WHEN jsonb_typeof(ej.twofa) = 'object'
+                          THEN jsonb_build_object('status', ej.twofa->'status')
+                          ELSE NULL END,
+            'account_password', CASE WHEN NULLIF(BTRIM(COALESCE(ej.account_password, '')), '') IS NOT NULL
+                                     THEN 'present' ELSE '' END,
+            'registration_password', CASE WHEN NULLIF(BTRIM(COALESCE(ej.registration_password, '')), '') IS NOT NULL
+                                          THEN 'present' ELSE '' END,
+            'login_password', CASE WHEN NULLIF(BTRIM(COALESCE(ej.login_password, '')), '') IS NOT NULL
+                                   THEN 'present' ELSE '' END
         ) AS extra_json
+    """
+    lateral_from = f"""
+        FROM {table} a
+        CROSS JOIN LATERAL jsonb_to_record(COALESCE(a.data, '{{}}'::jsonb)) AS d(
+            account_status text,
+            totp_secret text,
+            registration_checkpoint text,
+            registration_target_status text,
+            target_status text,
+            password text,
+            login_password text,
+            registration_password text,
+            account_password text,
+            extra_json jsonb
+        )
+        CROSS JOIN LATERAL jsonb_to_record(
+            CASE
+                WHEN jsonb_typeof(d.extra_json) = 'object' THEN d.extra_json
+                WHEN jsonb_typeof(d.extra_json) = 'string'
+                     AND (d.extra_json #>> '{{}}') IS JSON OBJECT
+                    THEN (d.extra_json #>> '{{}}')::jsonb
+                ELSE '{{}}'::jsonb
+            END
+        ) AS ej(
+            registration_checkpoint jsonb,
+            account_password_state jsonb,
+            totp_setup_pending jsonb,
+            twofa jsonb,
+            account_password text,
+            registration_password text,
+            login_password text
+        )
     """
     from psycopg.rows import dict_row
 
@@ -1080,7 +1131,7 @@ def _fetch_retry_account_candidates(
     with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         if account_ids:
             cur.execute(
-                f"SELECT {cols} FROM {table} WHERE id = ANY(%s) ORDER BY id DESC",
+                f"SELECT {cols} {lateral_from} WHERE a.id = ANY(%s) ORDER BY a.id DESC",
                 (account_ids,),
             )
             rows.extend(dict(row) for row in cur.fetchall())
@@ -1088,7 +1139,7 @@ def _fetch_retry_account_candidates(
         missing_emails = sorted(set(emails) - found_emails)
         if missing_emails:
             cur.execute(
-                f"SELECT {cols} FROM {table} WHERE lower(email) = ANY(%s) ORDER BY id DESC",
+                f"SELECT {cols} {lateral_from} WHERE lower(a.email) = ANY(%s) ORDER BY a.id DESC",
                 (missing_emails,),
             )
             rows.extend(dict(row) for row in cur.fetchall())
@@ -1107,6 +1158,11 @@ def get_accounts_for_jobs(
 
     linked = [row for row in rows if row.get("attempt_id") is not None]
     roots = {int(row["id"]): row for row in rows}
+    preloaded_roots = _RETRY_ROOT_JOBS.get()
+    if preloaded_roots:
+        for root_id, root in preloaded_roots.items():
+            if root is not None:
+                roots.setdefault(int(root_id), root)
     if linked:
         from core.storage import registration
 
@@ -1115,9 +1171,7 @@ def get_accounts_for_jobs(
             attempts_by_root = registration.get_attempts_for_root_jobs(root_ids)
         missing_roots = [value for value in root_ids if value not in roots]
         if missing_roots:
-            roots.update({int(row["id"]): row for row in record_store.list_rows(
-                record_store.JOBS, where="id = ANY(%s)", params=(missing_roots,),
-            )})
+            roots.update(list_retry_root_jobs(missing_roots))
     identities = {}
     for row in rows:
         if row.get("attempt_id") is not None:

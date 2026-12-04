@@ -537,14 +537,28 @@ def _latest_progress_batch(rows: list[dict], *, summarize_routes: bool = False, 
         compact.update({
             "root_job_id": root_id,
             "batch_id": batch_id,
-            "batch_index": int(root.get("batch_index") or current.get("batch_index") or 1),
+            "batch_index": int(
+                (root.get("batch_index") if root is not current else None)
+                or current.get("slot_batch_index")
+                or root.get("batch_index")
+                or current.get("batch_index")
+                or 1
+            ),
             "batch_size": int(root.get("batch_size") or len(slot_rows)),
-            "retry_count": max(int(row.get("retry_attempt") or 0) for row in attempts),
+            "retry_count": max(
+                int(current.get("slot_retry_count") or 0),
+                max(int(row.get("retry_attempt") or 0) for row in attempts),
+            ),
         })
         items.append(compact)
 
     items.sort(key=lambda row: (int(row.get("batch_index") or 0), int(row.get("root_job_id") or 0)))
-    selected_rows.sort(key=lambda row: int((roots.get(int(row.get("root_job_id") or row.get("id") or 0)) or row).get("batch_index") or 0))
+    selected_rows.sort(key=lambda row: int(
+        (roots.get(int(row.get("root_job_id") or row.get("id") or 0)) or {}).get("batch_index")
+        or row.get("slot_batch_index")
+        or row.get("batch_index")
+        or 0
+    ))
     counts = _job_status_counts(selected_rows, public_status=public_status)
     stage_counts: dict[str, dict] = {}
     failure_counts: dict[str, dict] = {}
@@ -561,7 +575,11 @@ def _latest_progress_batch(rows: list[dict], *, summarize_routes: bool = False, 
         "batch_id": batch_id,
         "total": len(slot_rows),
         "workers": int(latest.get("batch_workers") or 1),
-        "created_at": min((str(row.get("created_at") or "") for row in batch_rows), default=""),
+        "created_at": min(
+            (str(row.get("slot_min_created_at") or row.get("created_at") or "")
+             for row in batch_rows if (row.get("slot_min_created_at") or row.get("created_at"))),
+            default="",
+        ),
         "started_at": min((str(row.get("started_at") or "") for row in batch_rows if row.get("started_at")), default=""),
         "completed_at": max((str(row.get("completed_at") or "") for row in selected_rows if row.get("completed_at")), default="") if all_terminal else "",
         "status_counts": counts,

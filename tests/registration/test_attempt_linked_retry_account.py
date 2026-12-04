@@ -125,6 +125,11 @@ class AttemptLinkedRetryAccountTests(PostgresTestCase):
                     "account_password": "pw",
                 },
             }),
+            ("invalid-extra@example.test", "failed", {
+                "registration_checkpoint": "email_verification_pending",
+                "registration_password": "pw2",
+                "extra_json": "{not-valid-json",
+            }),
             ("deactivated@example.test", "failed", {
                 "account_status": "deactivated", "codex_status": "deactivated",
                 "access_token": "tok-4",
@@ -151,3 +156,20 @@ class AttemptLinkedRetryAccountTests(PostgresTestCase):
             expected = service._build_retry_info(job, account=full_accounts[jid], successful_retry=None)
             actual = service._build_retry_info(job, account=retry_accounts[jid], successful_retry=None)
             self.assertEqual(expected, actual, f"mismatch for {job['email']}")
+
+    def test_get_retry_info_bulk_reuses_root_jobs_and_avoids_toast_reads(self):
+        from core.storage.registration import jobs_repository
+        from tests.storage.test_admin_repository import _QueryCounter
+
+        root_id, child_id, _attempt_id, _account_id = self.linked_placeholder()
+        child_row = db.get_job(child_id)
+        with _QueryCounter() as counter, patch.object(
+            jobs_repository, "list_retry_root_jobs", wraps=jobs_repository.list_retry_root_jobs,
+        ) as list_roots:
+            info = service.get_retry_info_bulk([child_row])[child_id]
+
+        self.assertTrue(info["retryable"], info)
+        self.assertEqual("registration_resume", info["retry_action"])
+        list_roots.assert_called_once_with([root_id])
+        job_queries = [q for q in counter.queries if "registration_jobs" in q]
+        self.assertFalse(any("SELECT *" in q for q in job_queries), job_queries)

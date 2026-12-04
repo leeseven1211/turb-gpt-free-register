@@ -65,6 +65,40 @@ def clear_account_facet_cache() -> None:
         _ACCOUNT_FACET_CACHE.clear()
 
 
+_PROGRESS_BATCHES_CACHE: dict[tuple, tuple[float, tuple[int, str, int], list[dict]]] = {}
+_PROGRESS_BATCHES_CACHE_LOCK = threading.RLock()
+_PROGRESS_BATCHES_CACHE_MAX = 16
+_PROGRESS_BATCHES_CACHE_TTL = 60.0
+
+
+def clear_progress_batches_cache() -> None:
+    """清空注册批次目录摘要缓存。"""
+    with _PROGRESS_BATCHES_CACHE_LOCK:
+        _PROGRESS_BATCHES_CACHE.clear()
+
+
+def _job_revision_fingerprint(rows: list[dict]) -> list[tuple]:
+    """提取任务列表/批次可见状态窄指纹，避免对整批大字典做 sort_keys 序列化。"""
+    return [
+        (
+            row.get("id"),
+            row.get("updated_at"),
+            row.get("status"),
+            row.get("display_status"),
+            row.get("retryable"),
+            row.get("retry_action"),
+            row.get("account_id"),
+            row.get("email"),
+            row.get("progress_stage"),
+            row.get("operation_run_id"),
+            row.get("diagnostic_revision"),
+            row.get("diagnostic_state"),
+            row.get("slot_retry_count"),
+        )
+        for row in rows
+    ]
+
+
 _SUB2API_ID_SQL = """
 COALESCE(NULLIF(BTRIM(CASE
     WHEN jsonb_typeof(a.data->'extra_json') = 'object'
@@ -1611,20 +1645,63 @@ def list_jobs(request: PageRequest, *, progress_batch_id: str = "", view: str = 
                       LEFT JOIN {jobs} root ON root.id = j.root_job_id
                      WHERE root.batch_id IS NULL
             """
-            cur.execute(
-                f"""
-                WITH selected_batch(batch_id) AS ({selected_batch_sql}),
-                candidates AS MATERIALIZED ({batch_candidates})
-                SELECT {_PROGRESS_JOB_COLUMNS},
-                       ({progress_data}) AS data,
-                       candidate.batch_id AS effective_batch_id
-                       {progress_stage_columns}
-                  FROM candidates candidate
-                  JOIN {jobs} j ON j.id = candidate.id
-                 ORDER BY COALESCE(j.job_batch_index, 0), j.id
-                """,
-                selected_batch_params,
-            )
+            if view == "batch" and not progress_detail:
+                cur.execute(
+                    f"""
+                    WITH selected_batch(batch_id) AS ({selected_batch_sql}),
+                    candidates AS MATERIALIZED ({batch_candidates}),
+                    slot_summary AS (
+                        SELECT COALESCE(j.root_job_id, j.id) AS slot_root_id,
+                               candidate.batch_id AS effective_batch_id,
+                               MIN(j.created_at) AS slot_min_created_at,
+                               MAX(COALESCE(j.job_retry_attempt, 0)) AS slot_max_retry_attempt,
+                               MIN(j.job_batch_index) FILTER (WHERE j.root_job_id IS NULL) AS root_batch_index
+                          FROM candidates candidate
+                          JOIN {jobs} j ON j.id = candidate.id
+                         GROUP BY 1, 2
+                    ),
+                    current_slot AS (
+                        SELECT DISTINCT ON (COALESCE(j.root_job_id, j.id))
+                               j.id,
+                               COALESCE(j.root_job_id, j.id) AS slot_root_id,
+                               candidate.batch_id AS effective_batch_id
+                          FROM candidates candidate
+                          JOIN {jobs} j ON j.id = candidate.id
+                         ORDER BY COALESCE(j.root_job_id, j.id),
+                                  COALESCE(j.job_retry_attempt, 0) DESC,
+                                  j.id DESC
+                    )
+                    SELECT {_PROGRESS_JOB_COLUMNS},
+                           ({progress_data}) AS data,
+                           cs.effective_batch_id,
+                           ss.slot_min_created_at,
+                           ss.slot_max_retry_attempt,
+                           ss.root_batch_index
+                           {progress_stage_columns}
+                      FROM current_slot cs
+                      JOIN slot_summary ss
+                        ON ss.slot_root_id = cs.slot_root_id
+                       AND ss.effective_batch_id = cs.effective_batch_id
+                      JOIN {jobs} j ON j.id = cs.id
+                     ORDER BY COALESCE(ss.root_batch_index, j.job_batch_index, 0), j.id
+                    """,
+                    selected_batch_params,
+                )
+            else:
+                cur.execute(
+                    f"""
+                    WITH selected_batch(batch_id) AS ({selected_batch_sql}),
+                    candidates AS MATERIALIZED ({batch_candidates})
+                    SELECT {_PROGRESS_JOB_COLUMNS},
+                           ({progress_data}) AS data,
+                           candidate.batch_id AS effective_batch_id
+                           {progress_stage_columns}
+                      FROM candidates candidate
+                      JOIN {jobs} j ON j.id = candidate.id
+                     ORDER BY COALESCE(j.job_batch_index, 0), j.id
+                    """,
+                    selected_batch_params,
+                )
             progress_rows = []
             for raw_progress in cur.fetchall():
                 merged_progress = record_store.merge_row(record_store.JOBS, raw_progress)
@@ -1632,10 +1709,15 @@ def list_jobs(request: PageRequest, *, progress_batch_id: str = "", view: str = 
                     merged_progress["effective_batch_id"] = str(raw_progress.get("effective_batch_id"))
                 if not progress_detail:
                     merged_progress["recorded_progress"] = raw_progress["recorded_progress"]
+                if "slot_min_created_at" in raw_progress and raw_progress.get("slot_min_created_at") is not None:
+                    merged_progress["slot_min_created_at"] = raw_progress["slot_min_created_at"]
+                if "slot_max_retry_attempt" in raw_progress and raw_progress.get("slot_max_retry_attempt") is not None:
+                    merged_progress["slot_retry_count"] = int(raw_progress["slot_max_retry_attempt"] or 0)
+                if "root_batch_index" in raw_progress and raw_progress.get("root_batch_index") is not None:
+                    merged_progress["slot_batch_index"] = int(raw_progress["root_batch_index"])
                 progress_rows.append(merged_progress)
             # 先用窄列取得最近批次，仅给进入目录的批次归并状态和重试。
-            cur.execute(
-                f"""
+            batches_sql = f"""
                 WITH selected_batch AS MATERIALIZED (
                     SELECT COALESCE(root.batch_id, j.batch_id) AS batch_id, MAX(j.id) AS latest_job_id
                       FROM {jobs} j
@@ -1679,26 +1761,52 @@ def list_jobs(request: PageRequest, *, progress_batch_id: str = "", view: str = 
                  GROUP BY effective_batch_id, selected.latest_job_id
                  ORDER BY selected.latest_job_id DESC
                 """
-            )
-            progress_batches = []
-            for batch in cur.fetchall():
-                counts = {
-                    key: int(batch.get(key) or 0)
-                    for key in ("success", "failed", "partial_success", "request_unknown", "manual_reconcile", "stopped", "cancelled", "running", "stopping", "pending")
-                }
-                if public_status:
-                    counts.pop("request_unknown", None)
-                    counts.pop("manual_reconcile", None)
-                counts["active"] = sum(counts[key] for key in ("running", "stopping", "pending"))
-                progress_batches.append({
-                    "batch_id": str(batch.get("batch_id") or ""),
-                    "latest_job_id": int(batch.get("latest_job_id") or 0),
-                    "created_at": str(batch.get("created_at") or ""),
-                    "total": int(batch.get("total") or 0),
-                    "kind": "registration",
-                    "has_retries": bool(batch.get("is_retry")),
-                    "status_counts": counts,
-                })
+            cached_batches = None
+            batches_cache_key = None
+            batches_watermark = None
+            if view == "batch":
+                batches_cache_key = (postgres_store.schema_name(), bool(public_status))
+                batches_watermark = (
+                    int(aggregate["total"] or 0),
+                    str(aggregate["latest"] or ""),
+                    int(aggregate.get("active") or 0),
+                )
+                now_mono = time.monotonic()
+                with _PROGRESS_BATCHES_CACHE_LOCK:
+                    entry = _PROGRESS_BATCHES_CACHE.get(batches_cache_key)
+                    if entry and entry[1] == batches_watermark and (now_mono - entry[0]) < _PROGRESS_BATCHES_CACHE_TTL:
+                        cached_batches = deepcopy(entry[2])
+            if cached_batches is not None:
+                progress_batches = cached_batches
+            else:
+                cur.execute(batches_sql)
+                progress_batches = []
+                for batch in cur.fetchall():
+                    counts = {
+                        key: int(batch.get(key) or 0)
+                        for key in ("success", "failed", "partial_success", "request_unknown", "manual_reconcile", "stopped", "cancelled", "running", "stopping", "pending")
+                    }
+                    if public_status:
+                        counts.pop("request_unknown", None)
+                        counts.pop("manual_reconcile", None)
+                    counts["active"] = sum(counts[key] for key in ("running", "stopping", "pending"))
+                    progress_batches.append({
+                        "batch_id": str(batch.get("batch_id") or ""),
+                        "latest_job_id": int(batch.get("latest_job_id") or 0),
+                        "created_at": str(batch.get("created_at") or ""),
+                        "total": int(batch.get("total") or 0),
+                        "kind": "registration",
+                        "has_retries": bool(batch.get("is_retry")),
+                        "status_counts": counts,
+                    })
+                if view == "batch" and batches_cache_key is not None and batches_watermark is not None:
+                    now_mono = time.monotonic()
+                    with _PROGRESS_BATCHES_CACHE_LOCK:
+                        if len(_PROGRESS_BATCHES_CACHE) >= _PROGRESS_BATCHES_CACHE_MAX:
+                            _PROGRESS_BATCHES_CACHE.pop(next(iter(_PROGRESS_BATCHES_CACHE)))
+                        _PROGRESS_BATCHES_CACHE[batches_cache_key] = (
+                            now_mono, batches_watermark, deepcopy(progress_batches),
+                        )
     page_rows = [record_store.merge_row(record_store.JOBS, row) for row in raw_page]
     projected = {int(raw["id"]): str(raw.get("projected_display_status") or "") for raw in raw_page}
     # 批次里同一个 root 可能有多次重试；重试按钮只属于当前 slot。历史
@@ -1760,7 +1868,11 @@ def list_jobs(request: PageRequest, *, progress_batch_id: str = "", view: str = 
         "page_size": request.limit,
         "offset": request.offset,
         "limit": request.limit,
-        "revision": _revision(total, aggregate["latest"], [*page_rows, *progress_rows]),
+        "revision": _revision(
+            total,
+            aggregate["latest"],
+            _job_revision_fingerprint([*page_rows, *progress_rows]),
+        ),
         **({"facets": facets, "status_counts": status_counts} if include_facets or view == "batch" else {}),
         "progress_rows": progress_rows,
         "progress_batches": progress_batches,

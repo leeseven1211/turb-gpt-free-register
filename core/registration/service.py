@@ -15,7 +15,8 @@ import os
 import threading
 import time
 import uuid
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -4217,10 +4218,27 @@ def get_retry_info(job: dict, *, account_override: dict | None = None) -> dict:
     )
 
 
+_RETRY_ROOT_PROJECTION: ContextVar[bool] = ContextVar("_RETRY_ROOT_PROJECTION", default=False)
+
+
+@contextmanager
+def _retry_root_projection():
+    """在只读列表重试投影期间对根任务启用窄列查询，不读取 data TOAST。"""
+    token = _RETRY_ROOT_PROJECTION.set(True)
+    try:
+        yield
+    finally:
+        _RETRY_ROOT_PROJECTION.reset(token)
+
+
 def _retry_jobs_by_ids(job_ids: list[int]) -> dict[int, dict]:
     """批量读取重试来源，避免任务中心每行单独查询。"""
     if not job_ids:
         return {}
+    if _RETRY_ROOT_PROJECTION.get():
+        from core.storage.registration import jobs_repository
+
+        return jobs_repository.list_retry_root_jobs(job_ids)
     from core.storage import records as record_store
 
     rows = record_store.list_rows(record_store.JOBS, where='id = ANY(%s)', params=(job_ids,))
@@ -4234,7 +4252,8 @@ def _retry_roots_for_jobs(jobs: list[dict]) -> dict[int, dict]:
         if _root_job_id_for_job(job) != int(job.get("id") or 0)
     })
     try:
-        return _retry_jobs_by_ids(ids)
+        with _retry_root_projection():
+            return _retry_jobs_by_ids(ids)
     except Exception:
         logger.exception("读取续跑根任务失败，保持身份校验拒绝")
         return {}
@@ -4285,7 +4304,7 @@ def get_retry_info_bulk(jobs: list[dict]) -> dict[int, dict]:
         account_lookup_jobs.append(lookup)
     from core.storage.registration.jobs_repository import retry_account_projection
 
-    with retry_account_projection():
+    with retry_account_projection(roots_by_id=roots):
         accounts_by_job = db.get_accounts_for_jobs(account_lookup_jobs, attempts_by_root=attempts_by_root)
     return {
         int(job.get("id") or 0): _build_retry_info(
