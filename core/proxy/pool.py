@@ -667,6 +667,7 @@ def _check(resource: dict, policy: dict) -> None:
     anchor = record_store.get_row_by(record_store.PROXY_LEASES, "lease_id", resource["anchor_lease_id"])
     good = False
     exit_ip = region = None
+    target_failure = None
     try:
         if anchor:
             timeout = (get_source(resource["provider"]).settings()["api_timeout"]
@@ -675,8 +676,22 @@ def _check(resource: dict, policy: dict) -> None:
             good = bool(exit_ip) and region == anchor.get("region")
     except Exception:
         good = False
-    accepted = store.finish_check(resource, success=good, exit_ip=exit_ip, region=region,
-                                  min_ttl=policy["min_ttl"], check_interval=policy["max_age"])
+    if good and anchor and bool(getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", False)):
+        from core.proxy.preflight import registration_target_preflight
+
+        result = registration_target_preflight(anchor["proxy_url"])
+        if not result.ok:
+            good = False
+            target_failure = result.code
+            logger.info(
+                "[代理池] 目标预检拒绝线路：endpoint=%s region=%s code=%s",
+                anchor.get("endpoint"), anchor.get("region"), result.code,
+            )
+    accepted = store.finish_check(
+        resource, success=good, exit_ip=exit_ip, region=region,
+        min_ttl=policy["min_ttl"], check_interval=policy["max_age"],
+        max_failures=1 if target_failure else 3, failure_code=target_failure,
+    )
     if not good or not accepted or (anchor and exit_ip != anchor.get("exit_ip")):
         _retire(resource)
 

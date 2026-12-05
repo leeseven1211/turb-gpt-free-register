@@ -655,7 +655,8 @@ def _defer_probe(conn, row: dict, *, code: str | None, check_interval: float,
 
 def finish_check(resource: dict, *, success: bool, exit_ip: str | None = None,
                  region: str | None = None, min_ttl: float = 0,
-                 check_interval: float = 60, max_failures: int = 3) -> bool:
+                 check_interval: float = 60, max_failures: int = 3,
+                 failure_code: str | None = None) -> bool:
     """接受带所有权的检测结果；出口变化时原子保留旧代并发布新代。"""
     proxy_lease_store._cleanup_expired()
     with record_store.transaction() as conn:
@@ -676,8 +677,9 @@ def finish_check(resource: dict, *, success: bool, exit_ip: str | None = None,
         expected_region = str(anchor.get("region") or row.get("region") or "").upper()
         observed_region = str(region if region is not None else expected_region).upper()
         if not success or (expected_region and observed_region != expected_region) or not observed_ip:
-            _close_anchor(conn, row, reason="health_check_failed")
-            code = "health_check_failed" if not success else "region_mismatch" if observed_ip else "exit_ip_missing"
+            code = (failure_code or "health_check_failed") if not success else (
+                "region_mismatch" if observed_ip else "exit_ip_missing")
+            _close_anchor(conn, row, reason=code)
             return _defer_probe(conn, row, code=code, check_interval=check_interval,
                                 max_failures=max_failures, failed=True)
         same_ip = observed_ip == str(anchor.get("exit_ip") or "")

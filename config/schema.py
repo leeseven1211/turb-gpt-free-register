@@ -418,6 +418,7 @@ _DEFAULTS: dict[str, Any] = {
     "PROXY_POOL_CHECK_INTERVAL": 60,
     "PROXY_POOL_MAX_IDLE": 300,
     "PROXY_POOL_WORKERS": 2,
+    "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED": False,
     "PLAN_CHECK_PROXY_MODE": "auto",
     "PLAN_CHECK_PROXY": "",
     "PLAN_CHECK_PROXY_ALLOW_REUSE": True,
@@ -1529,6 +1530,10 @@ _FIELD_DEFINITIONS = [
     {
         "key": "PROXY_POOL_COUNTRIES", "file": "proxy.py", "type": "list_str_multiline", "group": "代理与网络",
         "label": "代理池预热国家", "help": "已启用代理来源按此列表额外备货；支持换行、逗号或空格分隔 ISO 两位国家代码。留空不额外预热，不改变注册国家或独立查套餐国家；各国共享全池容量",
+    },
+    {
+        "key": "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", "file": "proxy.py", "type": "bool", "group": "代理与网络",
+        "label": "注册代理目标预检", "help": "默认关闭；开启后代理通过 ipinfo 检测还会用当前注册驱动访问 chatgpt.com 验证；sentinel_rs 走原生 preflight，失败线路直接退役，避免把被 Cloudflare 拦截的 IP 发放给注册任务",
     },
     {
         "key": "PROXY_POOL_MIN_READY", "file": "proxy.py", "type": "int", "group": "代理与网络",
