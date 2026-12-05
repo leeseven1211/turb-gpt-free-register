@@ -679,7 +679,7 @@ def _check(resource: dict, policy: dict) -> None:
     if good and anchor and bool(getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", False)):
         from core.proxy.preflight import registration_target_preflight
 
-        result = registration_target_preflight(anchor["proxy_url"])
+        result = registration_target_preflight(anchor["proxy_url"], exit_ip=anchor.get("exit_ip"))
         if not result.ok:
             good = False
             target_failure = result.code
@@ -803,7 +803,7 @@ def maintain_once(*, role: str = "all", _maintenance_interval: float = 0) -> boo
                 if bool(getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", False)):
                     from core.proxy.preflight import registration_target_preflight
 
-                    target = registration_target_preflight(lease.proxy_url)
+                    target = registration_target_preflight(lease.proxy_url, exit_ip=lease.exit_ip)
                     if not target.ok:
                         failure_code = target.code
                         provider.release_proxy(

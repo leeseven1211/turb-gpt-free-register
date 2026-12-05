@@ -122,14 +122,20 @@ def _http_preflight(proxy_url: str, timeout: float) -> TargetPreflightResult:
         return TargetPreflightResult(False, "chatgpt_preflight_failed", _safe_detail(str(exc), proxy_url))
 
 
-def registration_target_preflight(proxy_url: str, *, timeout: float = _DEFAULT_TIMEOUT) -> TargetPreflightResult:
-    """按当前注册驱动检查代理能否进入 ChatGPT 注册链路。"""
+def registration_target_preflight(proxy_url: str, *, exit_ip: str | None = None,
+                                    timeout: float = _DEFAULT_TIMEOUT) -> TargetPreflightResult:
+    """按当前注册驱动检查代理能否进入 ChatGPT 注册链路。
+
+    ``exit_ip`` 参与缓存键：711 同一网关 endpoint 可能轮换出口 IP，只按 URL
+    缓存会把旧 IP 的 403 错误套到新会话上。
+    """
     proxy_url = str(proxy_url or "").strip()
     if not proxy_url or not proxy_url.lower().startswith(("http://", "https://")):
         return TargetPreflightResult(True, "chatgpt_preflight_skipped", "non-http proxy")
+    cache_key = f"{proxy_url}|{str(exit_ip or '').strip()}"
     now = time.monotonic()
     with _CACHE_LOCK:
-        cached = _CACHE.get(proxy_url)
+        cached = _CACHE.get(cache_key)
         if cached is not None and now - cached[0] < _CACHE_TTL:
             return cached[1]
     result = (
@@ -140,5 +146,5 @@ def registration_target_preflight(proxy_url: str, *, timeout: float = _DEFAULT_T
     with _CACHE_LOCK:
         if len(_CACHE) >= _CACHE_LIMIT:
             _CACHE.clear()
-        _CACHE[proxy_url] = (time.monotonic(), result)
+        _CACHE[cache_key] = (time.monotonic(), result)
     return result

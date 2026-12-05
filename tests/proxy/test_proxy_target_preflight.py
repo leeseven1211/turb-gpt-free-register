@@ -57,7 +57,7 @@ def test_pool_check_retires_a_resource_rejected_by_target_preflight():
             patch("core.proxy.pool._retire") as retire:
         proxy_pool._check(resource, policy)
 
-    preflight.assert_called_once_with(anchor["proxy_url"])
+    preflight.assert_called_once_with(anchor["proxy_url"], exit_ip=anchor["exit_ip"])
     finish.assert_called_once()
     kwargs = finish.call_args.kwargs
     assert kwargs["success"] is False
