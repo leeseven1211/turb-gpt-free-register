@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 import os
 import subprocess
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +19,10 @@ logger = logging.getLogger("core.proxy_preflight")
 
 _DEFAULT_TIMEOUT = 30.0
 _MAX_DETAIL = 240
+_CACHE_TTL = 600.0
+_CACHE_LIMIT = 5000
+_CACHE_LOCK = threading.Lock()
+_CACHE: dict[str, tuple[float, "TargetPreflightResult"]] = {}
 
 
 @dataclass(frozen=True)
@@ -121,6 +127,18 @@ def registration_target_preflight(proxy_url: str, *, timeout: float = _DEFAULT_T
     proxy_url = str(proxy_url or "").strip()
     if not proxy_url or not proxy_url.lower().startswith(("http://", "https://")):
         return TargetPreflightResult(True, "chatgpt_preflight_skipped", "non-http proxy")
-    if _registration_driver() == "sentinel_rs":
-        return _sentinel_preflight(proxy_url, timeout)
-    return _http_preflight(proxy_url, timeout)
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        cached = _CACHE.get(proxy_url)
+        if cached is not None and now - cached[0] < _CACHE_TTL:
+            return cached[1]
+    result = (
+        _sentinel_preflight(proxy_url, timeout)
+        if _registration_driver() == "sentinel_rs"
+        else _http_preflight(proxy_url, timeout)
+    )
+    with _CACHE_LOCK:
+        if len(_CACHE) >= _CACHE_LIMIT:
+            _CACHE.clear()
+        _CACHE[proxy_url] = (time.monotonic(), result)
+    return result

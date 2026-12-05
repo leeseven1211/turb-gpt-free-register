@@ -800,6 +800,20 @@ def maintain_once(*, role: str = "all", _maintenance_interval: float = 0) -> boo
                 if not lease.expires_at or (lease.expires_at - datetime.now()).total_seconds() <= policy["min_ttl"]:
                     provider.release_proxy(lease, reason="pool_candidate_too_short")
                     continue
+                if bool(getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", False)):
+                    from core.proxy.preflight import registration_target_preflight
+
+                    target = registration_target_preflight(lease.proxy_url)
+                    if not target.ok:
+                        failure_code = target.code
+                        provider.release_proxy(
+                            lease, reason=target.code, fault=True,
+                        )
+                        logger.info(
+                            "[代理池] 新候选目标预检拒绝：endpoint=%s region=%s code=%s",
+                            provider.mask_endpoint(lease.endpoint), lease.region, target.code,
+                        )
+                        continue
                 if _stop.is_set() or not store.publish(slots[delivered], lease):
                     provider.release_proxy(lease, reason="pool_candidate_unused")
                     continue
