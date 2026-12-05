@@ -697,7 +697,7 @@ PROXY_POOL="socks5h://user:password@proxy.example.test:1080"
 
 代理池 worker 数量支持热加载；WebUI worker 统计仅代表当前进程，库存容量和租约由 PostgreSQL 在多个进程间统一协调。将来新增平台只需扩展池的供应商适配与配置，不需要在每种业务里再接一次。
 
-`PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED` 默认关闭；开启后每条注册候选在 `ipinfo` 出口检测通过后，还会使用当前注册驱动做 ChatGPT 目标预检：`sentinel_rs` 直接复用原生 `--preflight`（warmup → signin → authorize），协议驱动使用 `curl_cffi` 检查 CSRF 响应和 `oai-did`。预检失败的线路立即退役，并在库存中记录 `last_error_code`；预检本身不可用时保留原 `ipinfo` 结果，避免误停整个池。
+`PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED` 默认关闭；开启后每条注册候选在 `ipinfo` 出口检测通过后，还会使用当前注册驱动做 ChatGPT 目标预检：`sentinel_rs` 直接复用原生 `--preflight`（warmup → signin → authorize），协议驱动使用 `curl_cffi` 检查 CSRF 响应和 `oai-did`。预检失败的线路立即退役，并在库存中记录 `last_error_code`；预检本身不可用时保留原 `ipinfo` 结果，避免误停整个池。`PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES` 可把预检限定到 VN、IN 等风险国家，留空表示全部国家；JP 等稳定国家可跳过，避免每条线路多花数秒预检。
 
 代理池预热 profile 取池默认国家、`PROXY_POOL_COUNTRIES` 额外国家，以及 `PLAN_CHECK_COUNTRIES` 的并集；同一来源、配置和国家只建立一份 profile。`PROXY_POOL_COUNTRIES` 只增加预热库存，不替代注册国家，也不改变 `PLAN_CHECK_COUNTRIES` 的业务国家和顺序。国家代码支持换行、逗号或空格分隔，保存时自动大写、去重并校验 ISO 两位代码。WebUI 的“代理池预热国家”和“独立查套餐国家列表”统一使用单行多选入口，可按中文名称或代码搜索、选择和移除国家；国家目录只表示可填写的 ISO 国家和地区范围，不代表供应商在所有地区都有可用库存。静态池同一完整 URL 来源的普通与国家 profile 可领取同一份已检测库存，指定国家时仍校验实际出口；预热不会复制 endpoint 或放宽独占、冷却与 IP 次数限制。
 

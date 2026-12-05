@@ -64,3 +64,14 @@ def test_pool_check_retires_a_resource_rejected_by_target_preflight():
     assert kwargs["failure_code"] == "chatgpt_preflight_warmup_403"
     assert kwargs["max_failures"] == 3
     retire.assert_called_once_with(resource)
+
+
+def test_preflight_country_list_skips_stable_countries():
+    with patch("config.proxy.PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", True), \
+            patch("config.proxy.PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", ["VN", "IN"]):
+        assert proxy_pool._registration_preflight_required("VN") is True
+        assert proxy_pool._registration_preflight_required("IN") is True
+        assert proxy_pool._registration_preflight_required("JP") is False
+    with patch("config.proxy.PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", True), \
+            patch("config.proxy.PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", []):
+        assert proxy_pool._registration_preflight_required("JP") is True

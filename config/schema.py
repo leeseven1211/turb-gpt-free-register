@@ -127,7 +127,7 @@ class ConfigField:
         if self.csv_options:
             out["csv_options"] = [value for value in self.csv_options
                                   if self.key != "EMAIL_SOURCE" or value in _LOCAL_EMAIL_SOURCE_VALUES]
-        if self.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES", "PROXY_POOL_DEFAULT_COUNTRY", "REGISTRATION_COUNTRY", "ACCOUNT_AT_REFRESH_COUNTRY"}:
+        if self.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES", "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", "PROXY_POOL_DEFAULT_COUNTRY", "REGISTRATION_COUNTRY", "ACCOUNT_AT_REFRESH_COUNTRY"}:
             from config.countries import ISO_3166_ALPHA2
 
             out["country_codes"] = sorted(ISO_3166_ALPHA2)
@@ -419,6 +419,7 @@ _DEFAULTS: dict[str, Any] = {
     "PROXY_POOL_MAX_IDLE": 300,
     "PROXY_POOL_WORKERS": 2,
     "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED": False,
+    "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES": [],
     "PLAN_CHECK_PROXY_MODE": "auto",
     "PLAN_CHECK_PROXY": "",
     "PLAN_CHECK_PROXY_ALLOW_REUSE": True,
@@ -1536,6 +1537,10 @@ _FIELD_DEFINITIONS = [
         "label": "注册代理目标预检", "help": "默认关闭；开启后代理通过 ipinfo 检测还会用当前注册驱动访问 chatgpt.com 验证；sentinel_rs 走原生 preflight，失败线路直接退役，避免把被 Cloudflare 拦截的 IP 发放给注册任务",
     },
     {
+        "key": "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", "file": "proxy.py", "type": "list_str_multiline", "group": "代理与网络",
+        "label": "注册预检国家", "help": "仅在“注册代理目标预检”开启时生效；留空表示所有国家都预检，填写后只预检这些国家（如 VN,IN），JP 等稳定国家可跳过",
+    },
+    {
         "key": "PROXY_POOL_MIN_READY", "file": "proxy.py", "type": "int", "group": "代理与网络",
         "label": "代理池最小可用库存", "help": "每个活跃来源/地区预留的空闲线路底数；设为 5 时，后台补足等待任务所需线路后仍以 5 条可立即领取的线路为目标。占用、提取中和复检中不计入可用库存；受供应商可用性和全池容量限制",
     },
@@ -2488,7 +2493,7 @@ def _coerce(value: Any, field: ConfigField, *, strict: bool) -> Any:
             values = value
         else:
             raise ValueError("必须是字符串列表")
-        if field.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES"}:
+        if field.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES", "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES"}:
             # NA 是纳米比亚的合法代码，不能按通用空占位过滤。
             return [str(item).strip() for item in values if item is not None and str(item).strip()]
         return [item for item in (_normalize_string(item) for item in values) if item]
@@ -2574,7 +2579,7 @@ def _validate_value(field: ConfigField, value: Any, *, strict: bool) -> Any:
         from config.countries import normalize_plan_check_countries
 
         return normalize_plan_check_countries(result)
-    if field.key == "PROXY_POOL_COUNTRIES":
+    if field.key in {"PROXY_POOL_COUNTRIES", "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES"}:
         from config.countries import normalize_proxy_pool_countries
 
         return normalize_proxy_pool_countries(result)

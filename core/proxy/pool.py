@@ -661,6 +661,19 @@ def _fetch_static(profile: Profile, slot: dict, policy: dict):
     raise RuntimeError("静态代理池为空")
 
 
+def _registration_preflight_required(country: object) -> bool:
+    """注册目标预检开关与按国家白名单。留空国家列表表示全部国家。"""
+    from config import proxy as cfg
+
+    if not bool(getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", False)):
+        return False
+    configured = getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", []) or []
+    countries = {str(item).strip().upper() for item in configured if str(item).strip()}
+    if not countries:
+        return True
+    return str(country or "").strip().upper() in countries
+
+
 def _check(resource: dict, policy: dict) -> None:
     from core.proxy.provider import _validate_proxy_with_retries
     from config import proxy as cfg
@@ -676,7 +689,7 @@ def _check(resource: dict, policy: dict) -> None:
             good = bool(exit_ip) and region == anchor.get("region")
     except Exception:
         good = False
-    if good and anchor and bool(getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", False)):
+    if good and anchor and _registration_preflight_required(anchor.get("region")):
         from core.proxy.preflight import registration_target_preflight
 
         result = registration_target_preflight(anchor["proxy_url"], exit_ip=anchor.get("exit_ip"))
@@ -800,7 +813,7 @@ def maintain_once(*, role: str = "all", _maintenance_interval: float = 0) -> boo
                 if not lease.expires_at or (lease.expires_at - datetime.now()).total_seconds() <= policy["min_ttl"]:
                     provider.release_proxy(lease, reason="pool_candidate_too_short")
                     continue
-                if bool(getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", False)):
+                if _registration_preflight_required(lease.region):
                     from core.proxy.preflight import registration_target_preflight
 
                     target = registration_target_preflight(lease.proxy_url, exit_ip=lease.exit_ip)
