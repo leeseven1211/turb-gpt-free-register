@@ -62,5 +62,5 @@ def test_pool_check_retires_a_resource_rejected_by_target_preflight():
     kwargs = finish.call_args.kwargs
     assert kwargs["success"] is False
     assert kwargs["failure_code"] == "chatgpt_preflight_warmup_403"
-    assert kwargs["max_failures"] == 1
+    assert kwargs["max_failures"] == 3
     retire.assert_called_once_with(resource)

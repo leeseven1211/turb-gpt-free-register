@@ -690,7 +690,7 @@ def _check(resource: dict, policy: dict) -> None:
     accepted = store.finish_check(
         resource, success=good, exit_ip=exit_ip, region=region,
         min_ttl=policy["min_ttl"], check_interval=policy["max_age"],
-        max_failures=1 if target_failure else 3, failure_code=target_failure,
+        max_failures=3, failure_code=target_failure,
     )
     if not good or not accepted or (anchor and exit_ip != anchor.get("exit_ip")):
         _retire(resource)
