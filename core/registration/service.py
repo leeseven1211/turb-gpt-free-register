@@ -12,6 +12,7 @@
 import json
 import logging
 import os
+import re
 import threading
 import time
 import uuid
@@ -144,11 +145,13 @@ def registration_config_snapshot() -> dict[str, object]:
 
     auth_mode = "password"
     registration_driver = str(getattr(roxy_cfg, "REGISTRATION_DRIVER", "roxy") or "roxy").strip().lower()
+    registration_countries = _registration_countries_from_config()
     snapshot = {
         "registration_driver": registration_driver,
-        # 注册国家在入队时冻结；worker 只按业务国家向统一池领取，
-        # 不受代理池默认国家或排队期间配置修改的影响。
-        "proxy_country": _registration_proxy_country_for_job(None),
+        # 注册国家在入队时冻结；每个任务从候选中随机取一个国家，worker 只按
+        # 该国家向统一池领取，不受代理池默认国家或排队期间配置修改的影响。
+        "proxy_country": registration_countries[0],
+        "proxy_countries": registration_countries,
         "password_enabled": auth_mode == "password",
         "password_mode": auth_mode,
         "twofa_enabled": bool(getattr(twofa_cfg, "ENABLE_2FA", False)),
@@ -212,6 +215,29 @@ def _normalize_registration_country(value: object) -> str:
         return country if len(country) == 2 and country.isalpha() else ""
 
 
+def _registration_countries_from_config() -> list[str]:
+    """解析「注册国家」多选配置，保持顺序并去重。
+
+    配置保存为逗号分隔的 ISO 两位国家码；单个值仍兼容。无效项直接拒绝，
+    避免任务悄悄落到错误的出口国家。
+    """
+    from config import register as register_cfg
+
+    raw = str(getattr(register_cfg, "REGISTRATION_COUNTRY", "") or "")
+    countries: list[str] = []
+    for part in re.split(r"[,，\s]+", raw):
+        if not part.strip():
+            continue
+        country = _normalize_registration_country(part)
+        if not country:
+            raise ValueError("请在注册主链路选择有效的注册国家")
+        if country not in countries:
+            countries.append(country)
+    if not countries:
+        raise ValueError("请在注册主链路选择有效的注册国家")
+    return countries
+
+
 def _snapshot_registration_country(snapshot: object) -> str:
     if not isinstance(snapshot, dict):
         return ""
@@ -221,6 +247,14 @@ def _snapshot_registration_country(snapshot: object) -> str:
         country = _normalize_registration_country(snapshot.get(key))
         if country:
             return country
+    # 多选配置冻结的候选列表只作兜底；正常任务都会带上入队时随机选中的
+    # proxy_country。
+    countries = snapshot.get("proxy_countries")
+    if isinstance(countries, (list, tuple)):
+        for item in countries:
+            country = _normalize_registration_country(item)
+            if country:
+                return country
     return ""
 
 
@@ -273,12 +307,7 @@ def _registration_proxy_country_for_job(job: dict | None) -> str:
     country = _historical_registration_country(job)
     if country:
         return country
-    from config import register as register_cfg
-
-    country = _normalize_registration_country(register_cfg.REGISTRATION_COUNTRY)
-    if not country:
-        raise ValueError("请在注册主链路选择有效的注册国家")
-    return country
+    return _registration_countries_from_config()[0]
 
 
 def registration_options_for_job(job: dict | None) -> dict[str, object]:

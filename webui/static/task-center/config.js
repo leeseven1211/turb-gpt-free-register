@@ -1,5 +1,5 @@
-import { $ as e, A as t, C as n, E as r, F as i, G as a, H as o, J as s, K as c, L as l, M as u, Q as d, S as f, Z as p, _ as m, d as h, et as g, ft as _, g as v, h as y, j as b, k as x, lt as S, m as C, n as w, nt as T, o as E, s as D, st as O, t as k, v as A, x as j } from "./_plugin-vue_export-helper-CXUAgC44.js";
-import { i as ee, n as M, r as N, t as P } from "./PopoverTrigger-BlXmshuY.js";
+import { $ as e, A as t, C as n, E as r, F as i, G as a, H as o, J as s, K as c, L as l, M as u, Q as d, S as f, Z as p, _ as m, d as h, et as g, ft as _, g as v, h as y, j as b, k as x, lt as S, m as C, n as w, nt as T, o as E, s as D, st as O, t as k, v as A, x as j } from "./_plugin-vue_export-helper-BSZsFlS8.js";
+import { i as ee, n as M, r as N, t as P } from "./PopoverTrigger-CYkW8izb.js";
 import { n as F } from "./time-DOD6oyhP.js";
 import { t as I } from "./toast-T1KNFB7d.js";
 import { r as te } from "./client-B5R_MNgP.js";
@@ -1132,7 +1132,11 @@ var Qt = /* @__PURE__ */ n({
 		legacy: { type: Boolean }
 	},
 	setup(e) {
-		let t = e, n = C(() => t.owner.readField(t.field.key)), r = C(() => `config-field-${t.field.key}`), a = C(() => t.owner.fieldErrors[t.field.key] || ""), o = C(() => !!t.field.readonly || t.field.editable === !1 || !!t.field.disable_enable && !n.value), s = C(() => ["PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES"].includes(t.field.key)), c = C(() => s.value && !!t.field.country_codes?.length), u = C(() => [
+		let t = e, n = C(() => t.owner.readField(t.field.key)), r = C(() => `config-field-${t.field.key}`), a = C(() => t.owner.fieldErrors[t.field.key] || ""), o = C(() => !!t.field.readonly || t.field.editable === !1 || !!t.field.disable_enable && !n.value), s = C(() => [
+			"PROXY_POOL_COUNTRIES",
+			"PLAN_CHECK_COUNTRIES",
+			"REGISTRATION_COUNTRY"
+		].includes(t.field.key)), c = C(() => s.value && !!t.field.country_codes?.length), u = C(() => [
 			"PROXY_POOL_DEFAULT_COUNTRY",
 			"REGISTRATION_COUNTRY",
 			"ACCOUNT_AT_REFRESH_COUNTRY"
@@ -1204,7 +1208,11 @@ var Qt = /* @__PURE__ */ n({
 			].includes(n.toLowerCase()) ? "" : n);
 		}
 		function I(e) {
-			N(["EMAIL_SOURCE", "ROXY_RANDOM_OS_CHOICES"].includes(t.field.key) ? e.join(",") : e);
+			N([
+				"EMAIL_SOURCE",
+				"ROXY_RANDOM_OS_CHOICES",
+				"REGISTRATION_COUNTRY"
+			].includes(t.field.key) ? e.join(",") : e);
 		}
 		let te = C(() => t.owner.isDirty(t.field.key) ? t.field.secret && t.owner.secretDraft(t.field.key).mode === "clear" ? "待清除" : "待保存" : t.field.invalid_env ? "配置值无效，未生效" : t.field.secret ? t.field.configured ? "密钥已配置" : "未配置" : t.field.restart ? "已配置 · 需重启" : ""), L = C(() => t.owner.isDirty(t.field.key) ? t.field.secret && t.owner.secretDraft(t.field.key).mode === "clear" ? "is-clear" : "is-pending" : t.field.invalid_env ? "is-error" : t.field.secret ? t.field.configured ? "is-configured" : "is-unconfigured" : t.field.restart ? "is-restart" : ""), R = C(() => t.field.key === "ACCOUNT_CODEX_DRIVER"), z = C(() => t.field.type === "bool" && !t.legacy && !R.value), B = C(() => {
 			let e = t.field.help;

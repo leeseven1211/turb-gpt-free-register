@@ -714,7 +714,7 @@ _FIELD_DEFINITIONS = [
     },
     {
         "key": "REGISTRATION_COUNTRY", "file": "register.py", "type": "str", "group": "注册主链路",
-        "label": "注册国家", "help": "新注册按此国家向统一代理池申请线路，与代理池默认国家独立；任务入队后固定本次国家，缺少此配置时兼容迁移原有效默认国家",
+        "label": "注册国家", "help": "可多选；每个新任务从所选国家中随机取一个国家向统一代理池申请线路，与代理池默认国家独立。任务入队后固定本次国家，缺少此配置时兼容迁移原有效默认国家",
     },
     {
         "key": "REGISTRATION_AUTH_MODE", "file": "register.py", "type": "str", "group": "注册主链路",
@@ -2548,7 +2548,15 @@ def _validate_value(field: ConfigField, value: Any, *, strict: bool) -> Any:
         if field.key in _HUANGUANG_PROXY_LIST_KEYS and len(result) > 500:
             raise ValueError("去重后最多填写 500 条代理地址")
         return result
-    if field.key in {"PROXY_POOL_DEFAULT_COUNTRY", "REGISTRATION_COUNTRY", "ACCOUNT_AT_REFRESH_COUNTRY"}:
+    if field.key == "REGISTRATION_COUNTRY":
+        from config.countries import ISO_3166_ALPHA2
+
+        parts = [part.strip().upper() for part in re.split(r"[,，\s]+", result) if part.strip()]
+        countries = list(dict.fromkeys(parts))
+        if not countries or any(country not in ISO_3166_ALPHA2 for country in countries):
+            raise ValueError("请选择有效的 ISO 两位国家代码")
+        return ",".join(countries)
+    if field.key in {"PROXY_POOL_DEFAULT_COUNTRY", "ACCOUNT_AT_REFRESH_COUNTRY"}:
         from config.countries import ISO_3166_ALPHA2
 
         result = result.upper()

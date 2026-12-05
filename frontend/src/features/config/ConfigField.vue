@@ -57,7 +57,7 @@ const error = computed(() => props.owner.fieldErrors[props.field.key] || '');
 const readonly = computed(
   () => !!props.field.readonly || props.field.editable === false || (!!props.field.disable_enable && !value.value),
 );
-const countryList = computed(() => ['PROXY_POOL_COUNTRIES', 'PLAN_CHECK_COUNTRIES'].includes(props.field.key));
+const countryList = computed(() => ['PROXY_POOL_COUNTRIES', 'PLAN_CHECK_COUNTRIES', 'REGISTRATION_COUNTRY'].includes(props.field.key));
 const isCountry = computed(() => countryList.value && !!props.field.country_codes?.length);
 const singleCountry = computed(
   () =>
@@ -195,7 +195,9 @@ function normalizeText(event: Event) {
 }
 
 function setList(values: string[]) {
-  set(['EMAIL_SOURCE', 'ROXY_RANDOM_OS_CHOICES'].includes(props.field.key) ? values.join(',') : values);
+  set(['EMAIL_SOURCE', 'ROXY_RANDOM_OS_CHOICES', 'REGISTRATION_COUNTRY'].includes(props.field.key)
+    ? values.join(',')
+    : values);
 }
 
 const status = computed(() =>
