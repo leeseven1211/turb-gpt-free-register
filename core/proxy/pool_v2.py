@@ -116,10 +116,10 @@ def start(*, prewarm: bool = False) -> None:
         policy = _policy()
         for state in states:
             profile = pool_module._profile(state.provider, state.options)
-            # 与 v1 的 idle 语义一致：默认冷启动，等任务真正来领取时才变热；
-            # 只有显式 prewarm 才允许在启动时预取各国底数。
-            if not prewarm:
-                profile.touched = time.monotonic() - policy["max_idle"] - 1
+            # v2 一律冷启动：web 进程 historically 用 prewarm=True 预热点套餐
+            # 国家 profile，但那会让注册 buffer 在空闲时也常驻。这里统一等
+            # 第一个真实任务领取时再变热，保持“没人就 0”。
+            profile.touched = time.monotonic() - policy["max_idle"] - 1
         _PRODUCERS.clear()
         _WORKERS.clear()
         for state in states:
