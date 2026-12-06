@@ -418,6 +418,10 @@ _DEFAULTS: dict[str, Any] = {
     "PROXY_POOL_CHECK_INTERVAL": 60,
     "PROXY_POOL_MAX_IDLE": 300,
     "PROXY_POOL_WORKERS": 2,
+    "PROXY_POOL_ENGINE": "v1",
+    "PROXY_POOL_BATCH_SIZE": 100,
+    "PROXY_POOL_LOW_WATERMARK": 10,
+    "PROXY_POOL_PREFLIGHT_MODE": "light",
     "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED": False,
     "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES": [],
     "PLAN_CHECK_PROXY_MODE": "auto",
@@ -1533,6 +1537,23 @@ _FIELD_DEFINITIONS = [
         "label": "代理池预热国家", "help": "已启用代理来源按此列表额外备货；支持换行、逗号或空格分隔 ISO 两位国家代码。留空不额外预热，不改变注册国家或独立查套餐国家；各国共享全池容量",
     },
     {
+        "key": "PROXY_POOL_ENGINE", "file": "proxy.py", "type": "str", "group": "代理与网络",
+        "label": "代理池引擎", "help": "v1=旧维护线程；v2=每国 producer + 有界队列 + 共享检测 worker（试验，建议先灰度）",
+        "restart": True,
+    },
+    {
+        "key": "PROXY_POOL_BATCH_SIZE", "file": "proxy.py", "type": "int", "group": "代理与网络",
+        "label": "单次申请数量", "help": "producer 每次向供应商申请的候选数量；只入队当前缺口，多余丢弃",
+    },
+    {
+        "key": "PROXY_POOL_LOW_WATERMARK", "file": "proxy.py", "type": "int", "group": "代理与网络",
+        "label": "队列低水位", "help": "某国队列低于该数量且仍有缺口时，producer 才申请下一批",
+    },
+    {
+        "key": "PROXY_POOL_PREFLIGHT_MODE", "file": "proxy.py", "type": "str", "group": "代理与网络",
+        "label": "目标预检模式", "help": "light=curl_cffi 轻量预检（默认）；rust=sentinel 原生预检（CPU 重）；off=只做 ipinfo",
+    },
+    {
         "key": "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", "file": "proxy.py", "type": "bool", "group": "代理与网络",
         "label": "注册代理目标预检", "help": "默认关闭；开启后代理通过 ipinfo 检测还会用当前注册驱动访问 chatgpt.com 验证；sentinel_rs 走原生 preflight，失败线路直接退役，避免把被 Cloudflare 拦截的 IP 发放给注册任务",
     },
@@ -1960,6 +1981,8 @@ _OPTIONS: dict[str, tuple[ConfigOption, ...]] = {
     ),
     "PROXY_1024_PROTOCOL": _options("http", "https", "socks5", "socks5h"),
     "PROXY_711_PROTOCOL": _options("http", "socks5", "socks5h"),
+    "PROXY_POOL_ENGINE": _options(("v1", "v1 旧引擎"), ("v2", "v2 每国 producer")),
+    "PROXY_POOL_PREFLIGHT_MODE": _options(("light", "轻量预检"), ("rust", "Rust 原生预检"), ("off", "关闭目标预检")),
     "PLAN_CHECK_PROXY_MODE": _options("auto", "proxy", "direct"),
     "ACCOUNT_ACTION_PROXY_MODE": _options(
         ("registration", "跟随注册线路"),
@@ -2126,6 +2149,8 @@ _RANGES: dict[str, tuple[int | float | None, int | float | None]] = {
     "PROXY_711_ACQUIRE_INTERVAL": (0, 300.0),
     "PROXY_POOL_MIN_READY": (0, 1000),
     "PROXY_POOL_MAX_SIZE": (1, 1000),
+    "PROXY_POOL_BATCH_SIZE": (1, 900),
+    "PROXY_POOL_LOW_WATERMARK": (1, 900),
     "PROXY_POOL_WAIT_TIMEOUT": (0, 86400),
     "PROXY_POOL_MIN_TTL": (0, 604800),
     "PROXY_POOL_CHECK_INTERVAL": (1, 86400),

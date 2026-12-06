@@ -298,6 +298,12 @@ def create_jobs_blueprint(context: WebUIContext):
             workers = svc.validate_registration_workers(data.get("workers", 3))
         except ValueError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
+        try:
+            proxy_wait_timeout = int(data.get("proxy_wait_timeout", 600))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "error": "proxy_wait_timeout 必须是 0-86400 的整数秒"}), 400
+        if proxy_wait_timeout < 0 or proxy_wait_timeout > 86400:
+            return jsonify({"ok": False, "error": "proxy_wait_timeout 必须是 0-86400 的整数秒"}), 400
 
         if debug_enabled and not get_registration_driver(selected_driver).debug_supported:
             return jsonify({
@@ -322,6 +328,8 @@ def create_jobs_blueprint(context: WebUIContext):
                     "error": "手动模式建议每次只跑 1 个任务（同一 REGISTER_EMAIL）。请把数量设为 1。",
                 }), 400
             submit_kwargs = {"count": count, "workers": workers}
+            if "proxy_wait_timeout" in data:
+                submit_kwargs["proxy_wait_timeout"] = proxy_wait_timeout
             if driver_was_explicit:
                 submit_kwargs["registration_driver"] = selected_driver
             if debug_enabled:
@@ -333,6 +341,7 @@ def create_jobs_blueprint(context: WebUIContext):
                 "jobs": jobs,
                 "warning": f"手动 OTP 模式：将使用 {reg_email}；验证码请在任务页提交",
                 "workers": workers,
+                "proxy_wait_timeout": proxy_wait_timeout,
                 "registration_driver": selected_driver,
                 "debug_enabled": debug_enabled,
             })
@@ -349,6 +358,8 @@ def create_jobs_blueprint(context: WebUIContext):
         if available < count:
             warning = f'本地可用邮箱仅 {available} 个，少于任务数 {count}；库存不足的任务会失败，请先手动导入邮箱'
         submit_kwargs = {"count": count, "email_source": selected_source, "workers": workers}
+        if "proxy_wait_timeout" in data:
+            submit_kwargs["proxy_wait_timeout"] = proxy_wait_timeout
         if driver_was_explicit:
             submit_kwargs["registration_driver"] = selected_driver
         if debug_enabled:
@@ -360,6 +371,7 @@ def create_jobs_blueprint(context: WebUIContext):
             "jobs": jobs,
             "warning": warning,
             "workers": workers,
+            "proxy_wait_timeout": proxy_wait_timeout,
             "email_source": selected_source,
             "registration_driver": selected_driver,
             "debug_enabled": debug_enabled,

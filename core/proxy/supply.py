@@ -203,3 +203,83 @@ def fetch_candidates(
                 proxy_lease_store.abort(lease_id)
     if endpoints and delivered == 0 and duplicate_candidates == len(endpoints):
         raise ProxySupplyDuplicateCandidatesError()
+
+
+def request_candidate_endpoints(
+    options: dict,
+    *,
+    count: int,
+    candidate_count: int | None = None,
+    cancelled=lambda: False,
+    source: str = "1024proxy",
+) -> list[str]:
+    """Request raw supplier candidates without validating them.
+
+    The v2 pool producer only needs the endpoint list; validation and publishing
+    happen in the shared worker pool.  This deliberately keeps the 711 request
+    lock and rate limit identical to ``fetch_candidates``.
+    """
+    adapter = get_source(source)
+    settings = adapter.settings()
+    deadline = time.monotonic() + float(settings["acquire_timeout"])
+    try:
+        wanted = max(1, int(count))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("代理供应交付数量必须是正整数") from exc
+    try:
+        window = wanted if candidate_count is None else max(wanted, int(candidate_count))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("代理供应候选窗口必须是正整数") from exc
+    minutes = max(1, min(adapter.max_session_minutes, int(options["session_minutes"])))
+    protocol = adapter.normalize_protocol(options["protocol"])
+    region = provider._normalize_region(options["region"])
+    window = min(adapter.max_candidates, window)
+    effective_options = {**options, "session_minutes": minutes, "protocol": protocol, "region": region}
+    url = adapter.build_url(effective_options, window)
+    request_counts = [window]
+    if window > 64:
+        request_counts.append(64)
+    if window > 1:
+        request_counts.append(1)
+    with _request_lock(deadline):
+        delay = max(0, float(settings["acquire_interval"]) - (time.monotonic() - provider._LAST_ACQUIRE_AT))
+        if delay:
+            time.sleep(min(delay, _remaining(deadline, delay)))
+        if cancelled():
+            return []
+        try:
+            with provider._direct_session() as session:
+                for index, request_count in enumerate(request_counts):
+                    request_url = url if request_count == window else adapter.build_url(
+                        effective_options, request_count,
+                    )
+                    try:
+                        response = session.get(
+                            request_url, timeout=_remaining(deadline, float(settings["api_timeout"])),
+                            allow_redirects=False, headers={"Accept": "text/plain, application/json"},
+                        )
+                        provider._LAST_ACQUIRE_AT = time.monotonic()
+                        response.raise_for_status()
+                    except requests.HTTPError as exc:
+                        provider._LAST_ACQUIRE_AT = time.monotonic()
+                        status = getattr(getattr(exc, "response", None), "status_code", None)
+                        if status != 502 or index == len(request_counts) - 1:
+                            raise
+                        delay = max(
+                            0, float(settings["acquire_interval"])
+                            - (time.monotonic() - provider._LAST_ACQUIRE_AT),
+                        )
+                        if delay:
+                            time.sleep(min(delay, _remaining(deadline, delay)))
+                        if cancelled():
+                            return []
+                        continue
+                    break
+                return _parse_candidates(response.text, source=adapter.name, label=adapter.label)[:window]
+        except requests.RequestException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            logger.warning(
+                "代理池供应商提取失败：stage=supply_request class=%s status=%s",
+                type(exc).__name__, status if isinstance(status, int) else "-",
+            )
+            raise

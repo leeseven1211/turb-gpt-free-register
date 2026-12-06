@@ -131,7 +131,28 @@ def _apply_registration_driver_snapshot(snapshot: dict[str, object], driver: str
     return snapshot
 
 
-def registration_config_snapshot() -> dict[str, object]:
+def _normalize_proxy_wait_timeout(value: int | float | None) -> int:
+    """Batch-level proxy wait budget; 0 means wait indefinitely."""
+    if value is None:
+        return 600
+    try:
+        seconds = int(float(value))
+    except (TypeError, ValueError):
+        return 600
+    return max(0, min(86400, seconds))
+
+
+def _job_proxy_wait_timeout(job: dict | None) -> int:
+    snapshot = job.get("config_snapshot") if isinstance(job, dict) else None
+    if not isinstance(snapshot, dict):
+        data = job.get("data") if isinstance(job, dict) else None
+        snapshot = data.get("config_snapshot") if isinstance(data, dict) else None
+    if not isinstance(snapshot, dict):
+        return 600
+    return _normalize_proxy_wait_timeout(snapshot.get("proxy_wait_timeout"))
+
+
+def registration_config_snapshot(proxy_wait_timeout: int | float | None = None) -> dict[str, object]:
     """Return the non-sensitive registration choices captured per job.
 
     A registration task must keep the choices it was submitted with even if
@@ -162,6 +183,7 @@ def registration_config_snapshot() -> dict[str, object]:
         "codex_enabled": bool(getattr(codex_cfg, "ENABLE_CODEX_AUTO", False)),
         "codex_driver": str(getattr(codex_cfg, "CODEX_OAUTH_DRIVER", "same_as_registration") or "same_as_registration").strip().lower(),
         "plan_check_enabled": bool(getattr(register_cfg, "REGISTRATION_PLAN_CHECK_ENABLED", True)),
+        "proxy_wait_timeout": _normalize_proxy_wait_timeout(proxy_wait_timeout),
         "email_derivation": policy_snapshot(),
     }
     return _apply_registration_driver_snapshot(snapshot, registration_driver)
@@ -1733,6 +1755,7 @@ def _acquire_registration_proxy_with_retries(
     country: str | None = None,
     retry_kind: str = "proxy_acquisition",
     excluded_exit_ip: str | None = None,
+    timeout: float | None = None,
 ):
     """兼容调用入口；供应商重试由独立池维护，任务只等待一次领取。"""
     check_stop_requested()
@@ -1752,6 +1775,8 @@ def _acquire_registration_proxy_with_retries(
         acquire_kwargs["country"] = country
     if excluded_exit_ip:
         acquire_kwargs["excluded_exit_ip"] = excluded_exit_ip
+    if timeout is not None:
+        acquire_kwargs["timeout"] = float(timeout)
     return acquire_proxy(**acquire_kwargs)
 
 
@@ -2288,6 +2313,7 @@ def _run_one_job(job_id: int, log_file: str) -> None:
                 progress_callback=_proxy_progress,
                 log_logger=log_logger,
                 country=registration_country,
+                timeout=_job_proxy_wait_timeout(current),
                 **proxy_correlation,
             )
             _bind_proxy_lease(proxy_lease)
@@ -2476,6 +2502,7 @@ def _run_one_job(job_id: int, log_file: str) -> None:
                         route_attempt_no=route_attempt_no,
                     ),
                     log_logger=log_logger, excluded_exit_ip=excluded_exit_ip,
+                    timeout=_job_proxy_wait_timeout(current),
                     **proxy_correlation,
                 )
 
@@ -2718,6 +2745,7 @@ def _run_one_job(job_id: int, log_file: str) -> None:
                     retry_kind="proxy_rotation_acquisition",
                     country=registration_country,
                     excluded_exit_ip=previous_exit_ip,
+                    timeout=_job_proxy_wait_timeout(current),
                     **retry_proxy_correlation,
                 )
                 if cf_failed_exit_ips:
@@ -3396,6 +3424,7 @@ def submit_registration(
     *,
     debug_enabled: bool = False,
     registration_driver: str | None = None,
+    proxy_wait_timeout: int | float | None = None,
 ) -> list[dict]:
     """
     创建 N 个持久排队任务，执行器只在共享许可允许时启动。
@@ -3422,7 +3451,7 @@ def submit_registration(
     with _executor_lock:
         # 同一批任务共享入队瞬间的国家快照；即使配置在提交循环期间热加载，
         # 也不能让同一批排队任务分裂到不同的默认国家。
-        registration_snapshot = registration_config_snapshot()
+        registration_snapshot = registration_config_snapshot(proxy_wait_timeout=proxy_wait_timeout)
         if selected_driver is not None:
             _apply_registration_driver_snapshot(registration_snapshot, selected_driver)
         require_registration_deployment(registration_snapshot)

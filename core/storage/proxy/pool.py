@@ -57,9 +57,16 @@ def reserve_slot(profile_key: str, provider: str, *, max_size: int, timeout: flo
 
 
 def _reserve_slot(conn, profile_key: str, provider: str, *, max_size: int, timeout: float,
-                  reclaim_idle: bool, protected_scope: tuple[str, list] | None = None) -> dict | None:
+                  reclaim_idle: bool, protected_scope: tuple[str, list] | None = None,
+                  profile_scope: bool = False) -> dict | None:
     """调用者持有容量事务锁，预留一个补货槽位。"""
-    count = record_store.count_rows(RESOURCES, where='state = ANY(%s)', params=(list(LIVE),), conn=conn)
+    if profile_scope:
+        count = record_store.count_rows(
+            RESOURCES, where='state = ANY(%s) AND profile_key = %s',
+            params=(list(LIVE), profile_key), conn=conn,
+        )
+    else:
+        count = record_store.count_rows(RESOURCES, where='state = ANY(%s)', params=(list(LIVE),), conn=conn)
     if count >= max_size:
         # 有真实等待者时允许退役其他配置的空闲库存，避免旧地区占满全池。
         protected, protected_params = protected_scope or ("FALSE", [])
@@ -134,7 +141,8 @@ def availability(profile_key: str, *, min_ttl: float, max_age: float, conn=None,
 def reserve_refill_slots(profile_key: str, provider: str, *, target: int, max_size: int,
                          min_ttl: float, max_age: float, limit: int, timeout: float,
                          reclaim_idle: bool = False, profile_keys: list[str] | None = None,
-                         source_urls: list[str] | None = None, required_region: str | None = None) -> list[dict]:
+                         source_urls: list[str] | None = None, required_region: str | None = None,
+                         profile_scope: bool = False) -> list[dict]:
     """在同一容量事务内计算缺口并预留，多个 worker 不会重复补同一份库存。"""
     record_store.init()
     with record_store.transaction() as conn:
@@ -147,7 +155,8 @@ def reserve_refill_slots(profile_key: str, provider: str, *, target: int, max_si
         slots = []
         for _ in range(min(max(0, limit), deficit)):
             slot = _reserve_slot(conn, profile_key, provider, max_size=max_size, timeout=timeout,
-                                 reclaim_idle=reclaim_idle, protected_scope=protected_scope)
+                                 reclaim_idle=reclaim_idle, protected_scope=protected_scope,
+                                 profile_scope=profile_scope)
             if slot is None:
                 break
             slots.append(slot)
