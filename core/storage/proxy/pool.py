@@ -68,6 +68,9 @@ def _reserve_slot(conn, profile_key: str, provider: str, *, max_size: int, timeo
     else:
         count = record_store.count_rows(RESOURCES, where='state = ANY(%s)', params=(list(LIVE),), conn=conn)
     if count >= max_size:
+        # 每国独立 max 时不能为释放本国容量去退役别国库存，否则会互相饿死。
+        if profile_scope:
+            return None
         # 有真实等待者时允许退役其他配置的空闲库存，避免旧地区占满全池。
         protected, protected_params = protected_scope or ("FALSE", [])
         with conn.cursor() as cur:
