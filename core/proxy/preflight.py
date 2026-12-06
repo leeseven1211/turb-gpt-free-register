@@ -98,7 +98,13 @@ def _sentinel_preflight(proxy_url: str, timeout: float) -> TargetPreflightResult
 
 
 def _http_preflight(proxy_url: str, timeout: float) -> TargetPreflightResult:
-    """非 sentinel_rs 驱动的轻量目标检查；与协议会话一样使用 curl_cffi。"""
+    """轻量目标预检：先完整打开 ChatGPT 首页，再补一次 csrf 请求。
+
+    只打 ``/api/auth/csrf`` 时，Python 的 TLS/请求顺序与 sentinel-rs 原生
+    客户端差异较大，容易把“首页 warmup 已经 403”的线路误判为可用。这里
+    先按浏览器方式加载首页并跟随跳转，检查 ``oai-did``；首页没给 cookie
+    时再用 csrf 端点兜底。仍然比逐条启动 sentinel-rs 便宜得多。
+    """
     try:
         from curl_cffi import requests as curl_requests
         from config.browser import resolve_impersonate
@@ -107,17 +113,53 @@ def _http_preflight(proxy_url: str, timeout: float) -> TargetPreflightResult:
             impersonate = resolve_impersonate()
         except Exception:
             impersonate = "chrome146"
-        response = curl_requests.get(
-            "https://chatgpt.com/api/auth/csrf",
-            proxies={"http": proxy_url, "https": proxy_url},
-            impersonate=impersonate,
-            timeout=max(1.0, float(timeout)),
-            headers={"Accept": "*/*"},
-        )
-        if 200 <= response.status_code < 300 and response.cookies.get("oai-did"):
-            return TargetPreflightResult(True, "chatgpt_preflight_ok", "csrf ok")
-        code = "chatgpt_preflight_warmup_403" if response.status_code == 403 else "chatgpt_preflight_warmup_failed"
-        return TargetPreflightResult(False, code, f"HTTP {response.status_code}")
+        deadline = time.monotonic() + max(1.0, float(timeout))
+
+        def remaining() -> float:
+            return max(0.5, deadline - time.monotonic())
+
+        proxies = {"http": proxy_url, "https": proxy_url}
+        document_headers = {
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Upgrade-Insecure-Requests": "1",
+            "Sec-Fetch-Dest": "document",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Site": "none",
+            "Sec-Fetch-User": "?1",
+        }
+        session = curl_requests.Session(impersonate=impersonate, proxies=proxies)
+        try:
+            home = session.get(
+                "https://chatgpt.com/",
+                timeout=remaining(),
+                headers=document_headers,
+                allow_redirects=True,
+            )
+            if home.status_code == 403:
+                return TargetPreflightResult(False, "chatgpt_preflight_warmup_403", "home HTTP 403")
+            if not (200 <= home.status_code < 400):
+                return TargetPreflightResult(
+                    False, "chatgpt_preflight_warmup_failed", f"home HTTP {home.status_code}",
+                )
+            if session.cookies.get("oai-did"):
+                return TargetPreflightResult(True, "chatgpt_preflight_ok", "home oai-did")
+
+            csrf = session.get(
+                "https://chatgpt.com/api/auth/csrf",
+                timeout=remaining(),
+                headers={"Accept": "*/*"},
+                allow_redirects=True,
+            )
+            if csrf.status_code == 403:
+                return TargetPreflightResult(False, "chatgpt_preflight_warmup_403", "csrf HTTP 403")
+            if 200 <= csrf.status_code < 300 and session.cookies.get("oai-did"):
+                return TargetPreflightResult(True, "chatgpt_preflight_ok", "csrf oai-did")
+            return TargetPreflightResult(
+                False, "chatgpt_preflight_warmup_failed", f"home {home.status_code}, csrf {csrf.status_code}",
+            )
+        finally:
+            session.close()
     except Exception as exc:
         return TargetPreflightResult(False, "chatgpt_preflight_failed", _safe_detail(str(exc), proxy_url))
 
