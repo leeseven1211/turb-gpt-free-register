@@ -225,7 +225,7 @@ it('filters Sub2API monitor groups by name or ID while preserving selection', as
 
 it('upgrades country, dynamic, and 5+ option single-select fields to searchable pickers', async () => {
  const {owner, wrapper} = setup([
-  field('REGISTRATION_COUNTRY', '注册主链路', 'US', {country_codes: ['US', 'JP', 'NA']}),
+  field('REGISTRATION_COUNTRY', '注册主链路', '', {country_codes: ['US', 'JP', 'NA']}),
   field('ACCOUNT_AT_REFRESH_COUNTRY', '刷新 AT', '', {country_codes: ['US', 'JP', 'NA']}),
   field('SENTINEL_RS_LOG_LEVEL', '注册主链路', 'info', {
    options: ['trace', 'debug', 'info', 'warn', 'error', 'off'].map(v => ({value: v, label: v})),
@@ -284,6 +284,21 @@ it('upgrades country, dynamic, and 5+ option single-select fields to searchable 
  const extractMenu = await openPicker(wrapper.get('[data-key="EXTRACT_LINK_TYPE"]'));
  await extractMenu.get('input[type="search"]').setValue('plus');
  expect(extractMenu.findAll('[data-choice]')).toHaveLength(1);
+});
+
+it('allows selecting multiple registration countries as a comma-separated draft', async () => {
+ const {owner, wrapper} = setup([
+  field('REGISTRATION_COUNTRY', '注册主链路', 'JP', {country_codes: ['JP', 'US', 'NA']}),
+ ]);
+ await flushPromises();
+
+ await search(wrapper, 'REGISTRATION_COUNTRY');
+ const menu = await openPicker(wrapper.get('[data-key="REGISTRATION_COUNTRY"]'));
+ await menu.get('input[type="search"]').setValue('us');
+ await menu.get('input[type="search"]').trigger('keydown', {key: 'Enter'});
+ expect(owner.readField('REGISTRATION_COUNTRY')).toBe('JP,US');
+ await menu.get('[aria-label="移除 JP"]').trigger('click');
+ expect(owner.readField('REGISTRATION_COUNTRY')).toBe('US');
 });
 
 it('supports English search, exact 2-letter code pinning, and removable chips on multi-select pickers', async () => {

@@ -1132,7 +1132,11 @@ var Qt = /* @__PURE__ */ n({
 		legacy: { type: Boolean }
 	},
 	setup(e) {
-		let t = e, n = C(() => t.owner.readField(t.field.key)), r = C(() => `config-field-${t.field.key}`), a = C(() => t.owner.fieldErrors[t.field.key] || ""), o = C(() => !!t.field.readonly || t.field.editable === !1 || !!t.field.disable_enable && !n.value), s = C(() => ["PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES"].includes(t.field.key)), c = C(() => s.value && !!t.field.country_codes?.length), u = C(() => [
+		let t = e, n = C(() => t.owner.readField(t.field.key)), r = C(() => `config-field-${t.field.key}`), a = C(() => t.owner.fieldErrors[t.field.key] || ""), o = C(() => !!t.field.readonly || t.field.editable === !1 || !!t.field.disable_enable && !n.value), s = C(() => [
+			"PROXY_POOL_COUNTRIES",
+			"PLAN_CHECK_COUNTRIES",
+			"REGISTRATION_COUNTRY"
+		].includes(t.field.key)), c = C(() => s.value && !!t.field.country_codes?.length), u = C(() => [
 			"PROXY_POOL_DEFAULT_COUNTRY",
 			"REGISTRATION_COUNTRY",
 			"ACCOUNT_AT_REFRESH_COUNTRY"
@@ -1204,7 +1208,11 @@ var Qt = /* @__PURE__ */ n({
 			].includes(n.toLowerCase()) ? "" : n);
 		}
 		function I(e) {
-			N(["EMAIL_SOURCE", "ROXY_RANDOM_OS_CHOICES"].includes(t.field.key) ? e.join(",") : e);
+			N([
+				"EMAIL_SOURCE",
+				"ROXY_RANDOM_OS_CHOICES",
+				"REGISTRATION_COUNTRY"
+			].includes(t.field.key) ? e.join(",") : e);
 		}
 		let te = C(() => t.owner.isDirty(t.field.key) ? t.field.secret && t.owner.secretDraft(t.field.key).mode === "clear" ? "待清除" : "待保存" : t.field.invalid_env ? "配置值无效，未生效" : t.field.secret ? t.field.configured ? "密钥已配置" : "未配置" : t.field.restart ? "已配置 · 需重启" : ""), L = C(() => t.owner.isDirty(t.field.key) ? t.field.secret && t.owner.secretDraft(t.field.key).mode === "clear" ? "is-clear" : "is-pending" : t.field.invalid_env ? "is-error" : t.field.secret ? t.field.configured ? "is-configured" : "is-unconfigured" : t.field.restart ? "is-restart" : ""), R = C(() => t.field.key === "ACCOUNT_CODEX_DRIVER"), z = C(() => t.field.type === "bool" && !t.legacy && !R.value), B = C(() => {
 			let e = t.field.help;

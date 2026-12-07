@@ -30,15 +30,24 @@ class RegistrationCountryConfigTests(unittest.TestCase):
         self.assertNotIn("REGISTRATION_COUNTRY=", template)
         self.assertEqual("database", field.storage)
 
-    def test_registration_country_accepts_iso_codes_including_namibia(self):
-        for value, expected in (("jp", "JP"), (" US ", "US"), ("na", "NA")):
+    def test_registration_country_accepts_single_or_multiple_iso_codes(self):
+        cases = (
+            ("jp", "JP"), (" US ", "US"), ("na", "NA"),
+            ("jp,us", "JP,US"), ("JP, US，NA", "JP,US,NA"), ("jp,jp", "JP"),
+            (" JP , US ", "JP,US"),
+        )
+        for value, expected in cases:
             with self.subTest(value=value):
                 self.assertEqual(expected, schema.validate_value("REGISTRATION_COUNTRY", value))
-        for value in ("", "Rand", "XX", "Japan", ["JP"]):
+        for value in ("", "Rand", "XX", "Japan", "JP,XX", ["JP"], ["JP", "US"]):
             with self.subTest(value=value), self.assertRaises(schema.ConfigValidationError):
                 schema.validate_value("REGISTRATION_COUNTRY", value)
         with patch.dict(os.environ, {"PYTHON_DOTENV_DISABLED": "1"}, clear=True):
             self.assertEqual({"REGISTRATION_COUNTRY": "NA"}, schema.validate_config_updates({"REGISTRATION_COUNTRY": "na"}))
+            self.assertEqual(
+                {"REGISTRATION_COUNTRY": "JP,US"},
+                schema.validate_config_updates({"REGISTRATION_COUNTRY": "jp, us"}),
+            )
 
     def test_missing_registration_country_migrates_old_effective_country_consistently(self):
         cases = (

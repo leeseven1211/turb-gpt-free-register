@@ -465,8 +465,10 @@ def start_runtime(runtime_logger: logging.Logger | None = None) -> bool:
         try:
             from core.proxy import pool as proxy_pool
 
-            # 代理池独立维护库存；任务线程只负责有界领取租约。
-            proxy_pool.start(prewarm=True)
+            # v2 只由 worker 进程持有 supply engine，避免 web/worker 双份
+            # producer 同时向供应商提取；web 仍可在领取时惰性启动 v1。
+            if not proxy_pool._v2_enabled():
+                proxy_pool.start(prewarm=True)
         except Exception:
             active_logger.exception("独立代理池启动失败；代理任务将在领取时返回明确错误")
         _register_runtime_handlers()

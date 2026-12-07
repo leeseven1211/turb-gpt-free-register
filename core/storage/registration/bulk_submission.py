@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import random
 import uuid
 
 from core import db
@@ -29,6 +30,7 @@ def create_jobs(
     schema.init_operation_schema()
     result = []
     same_schema = postgres.schema_name() == common._schema_name()
+    countries = _snapshot_countries(config_snapshot)
     projection_config = _json(common._scrub(config_snapshot))
     run_config = _json(registration._json_value({
         "config_snapshot": config_snapshot, "registration_dispatch_ready": False,
@@ -47,7 +49,8 @@ def create_jobs(
                 cur, operation_batch=operation_batch, first_index=first_index,
                 last_index=min(count, first_index + _CHUNK_SIZE - 1), count=count,
                 email_source=email_source, batch_id=batch_id, workers=workers,
-                config_snapshot=config_snapshot, debug_enabled=debug_enabled,
+                config_snapshot=config_snapshot, countries=countries,
+                debug_enabled=debug_enabled,
                 projection_config=projection_config, run_config=run_config, same_schema=same_schema,
             ))
         projection._enqueue_batch_projection_cur(
@@ -57,10 +60,32 @@ def create_jobs(
     return result
 
 
+def _snapshot_countries(config_snapshot: dict) -> list[str]:
+    """读取批次快照中的多选国家，保持顺序并去重。"""
+    raw = config_snapshot.get("proxy_countries")
+    countries: list[str] = []
+    if isinstance(raw, (list, tuple)):
+        for item in raw:
+            country = str(item or "").strip().upper()
+            if len(country) == 2 and country.isalpha() and country not in countries:
+                countries.append(country)
+    if not countries:
+        country = str(config_snapshot.get("proxy_country") or "").strip().upper()
+        if len(country) == 2 and country.isalpha():
+            countries.append(country)
+    return countries
+
+
+def _job_country(countries: list[str]) -> str:
+    """每个注册任务从多选国家中随机取一个国家。"""
+    return random.choice(countries) if countries else ""
+
+
 def _create_chunk(
     cur, *, operation_batch: int, first_index: int, last_index: int, count: int,
     email_source: str, batch_id: str, workers: int, config_snapshot: dict,
-    debug_enabled: bool, projection_config: str, run_config: str, same_schema: bool,
+    countries: list[str], debug_enabled: bool, projection_config: str, run_config: str,
+    same_schema: bool,
 ) -> list[dict]:
     jobs = postgres.qualified(records.JOBS.name)
     attempts = postgres.qualified("registration_attempts")
@@ -69,10 +94,14 @@ def _create_chunk(
     rows = []
     columns = {}
     for index in range(first_index, last_index + 1):
+        job_snapshot = dict(config_snapshot)
+        country = _job_country(countries)
+        if country:
+            job_snapshot["proxy_country"] = country
         row = db._new_job_row(
             email_source=email_source, batch_id=batch_id, batch_index=index,
             batch_size=count, batch_workers=workers,
-            data={"config_snapshot": dict(config_snapshot), "registration_dispatch_ready": False},
+            data={"config_snapshot": job_snapshot, "registration_dispatch_ready": False},
         )
         row["updated_at"] = row["created_at"]
         if debug_enabled:

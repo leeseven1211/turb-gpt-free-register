@@ -283,10 +283,28 @@ def _validate_lifetime(provider: str, options: dict, policy: dict) -> None:
             raise ProxyPoolConfigurationError(f"{source.label} 会话时长必须大于代理池最短剩余寿命，并为出口检测预留时间")
 
 
+def _v2_enabled() -> bool:
+    """Whether the per-country producer engine should own supply."""
+    import os
+
+    from config import proxy as cfg
+
+    try:
+        value = str(getattr(cfg, "PROXY_POOL_ENGINE", "") or os.getenv("PROXY_POOL_ENGINE", "v1")).strip().lower()
+        return value == "v2" and is_supply_source(pool_source())
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
 def start(*, prewarm: bool = False) -> None:
     """显式启动或按首次申请启动；重启先收口失效库存，不复活任务租约。"""
     from core.runtime.execution_access import component_start_allowed
     if not component_start_allowed():
+        return
+    if _v2_enabled():
+        from core.proxy import pool_v2
+
+        pool_v2.start(prewarm=prewarm)
         return
     global _prewarm
     policy = settings()
@@ -312,6 +330,14 @@ def _ensure_workers(count: int) -> None:
 
 def stop(timeout: float = 3.0) -> bool:
     from core.runtime.periodic import StopBudget, join_stopped
+    v2_stopped = True
+    try:
+        from core.proxy import pool_v2
+
+        if pool_v2.running():
+            v2_stopped = pool_v2.stop(timeout=timeout)
+    except Exception:
+        logger.debug("代理池 v2 停止失败", exc_info=True)
     budget = StopBudget(timeout)
     _stop.set()
     _wake.set()
@@ -326,7 +352,7 @@ def stop(timeout: float = 3.0) -> bool:
         return False
     try:
         # Recheck the current collection as configuration/start may race stop.
-        return stopped and all(not thread.is_alive() for thread in _threads)
+        return v2_stopped and stopped and all(not thread.is_alive() for thread in _threads)
     finally:
         _lock.release()
 
@@ -661,12 +687,26 @@ def _fetch_static(profile: Profile, slot: dict, policy: dict):
     raise RuntimeError("静态代理池为空")
 
 
+def _registration_preflight_required(country: object) -> bool:
+    """注册目标预检开关与按国家白名单。留空国家列表表示全部国家。"""
+    from config import proxy as cfg
+
+    if not bool(getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", False)):
+        return False
+    configured = getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", []) or []
+    countries = {str(item).strip().upper() for item in configured if str(item).strip()}
+    if not countries:
+        return True
+    return str(country or "").strip().upper() in countries
+
+
 def _check(resource: dict, policy: dict) -> None:
     from core.proxy.provider import _validate_proxy_with_retries
     from config import proxy as cfg
     anchor = record_store.get_row_by(record_store.PROXY_LEASES, "lease_id", resource["anchor_lease_id"])
     good = False
     exit_ip = region = None
+    target_failure = None
     try:
         if anchor:
             timeout = (get_source(resource["provider"]).settings()["api_timeout"]
@@ -675,8 +715,22 @@ def _check(resource: dict, policy: dict) -> None:
             good = bool(exit_ip) and region == anchor.get("region")
     except Exception:
         good = False
-    accepted = store.finish_check(resource, success=good, exit_ip=exit_ip, region=region,
-                                  min_ttl=policy["min_ttl"], check_interval=policy["max_age"])
+    if good and anchor and _registration_preflight_required(anchor.get("region")):
+        from core.proxy.preflight import registration_target_preflight
+
+        result = registration_target_preflight(anchor["proxy_url"], exit_ip=anchor.get("exit_ip"))
+        if not result.ok:
+            good = False
+            target_failure = result.code
+            logger.info(
+                "[代理池] 目标预检拒绝线路：endpoint=%s region=%s code=%s",
+                anchor.get("endpoint"), anchor.get("region"), result.code,
+            )
+    accepted = store.finish_check(
+        resource, success=good, exit_ip=exit_ip, region=region,
+        min_ttl=policy["min_ttl"], check_interval=policy["max_age"],
+        max_failures=3, failure_code=target_failure,
+    )
     if not good or not accepted or (anchor and exit_ip != anchor.get("exit_ip")):
         _retire(resource)
 
@@ -785,6 +839,20 @@ def maintain_once(*, role: str = "all", _maintenance_interval: float = 0) -> boo
                 if not lease.expires_at or (lease.expires_at - datetime.now()).total_seconds() <= policy["min_ttl"]:
                     provider.release_proxy(lease, reason="pool_candidate_too_short")
                     continue
+                if _registration_preflight_required(lease.region):
+                    from core.proxy.preflight import registration_target_preflight
+
+                    target = registration_target_preflight(lease.proxy_url, exit_ip=lease.exit_ip)
+                    if not target.ok:
+                        failure_code = target.code
+                        provider.release_proxy(
+                            lease, reason=target.code, fault=True,
+                        )
+                        logger.info(
+                            "[代理池] 新候选目标预检拒绝：endpoint=%s region=%s code=%s",
+                            provider.mask_endpoint(lease.endpoint), lease.region, target.code,
+                        )
+                        continue
                 if _stop.is_set() or not store.publish(slots[delivered], lease):
                     provider.release_proxy(lease, reason="pool_candidate_unused")
                     continue
@@ -873,13 +941,24 @@ def snapshot() -> dict:
             "retry_after_seconds": max(0, int(profile.retry_after - time.monotonic() + 0.999)),
         })
     required = len(configured_keys) * policy["min_ready"]
-    warning = f"各国及来源空闲底数合计 {required}，超过全池容量 {policy['max_size']}" if required > policy["max_size"] else None
-    return {"policy": policy, "counts": store.counts(), "waiting_local": waiting,
-            "workers_local": workers, "items": store.public_items(), "country_pools": country_pools,
-            "min_ready_total": required, "capacity_warning": warning,
-            "worker_budget_local": {"supply": (policy["workers"] + 1) // 2,
-                                    "check": policy["workers"] // 2,
-                                    "alternating": policy["workers"] == 1}}
+    warning = (
+        f"每国最小可用库存 {policy['min_ready']} 超过每国最大容量 {policy['max_size']}"
+        if policy["min_ready"] > policy["max_size"] else None
+    )
+    result = {"policy": policy, "counts": store.counts(), "waiting_local": waiting,
+              "workers_local": workers, "items": store.public_items(), "country_pools": country_pools,
+              "min_ready_total": required, "capacity_warning": warning,
+              "worker_budget_local": {"supply": (policy["workers"] + 1) // 2,
+                                      "check": policy["workers"] // 2,
+                                      "alternating": policy["workers"] == 1}}
+    try:
+        from core.proxy import pool_v2
+
+        if pool_v2.running():
+            result["v2"] = pool_v2.snapshot()
+    except Exception:
+        logger.debug("读取代理池 v2 快照失败", exc_info=True)
+    return result
 
 
 def worker_status() -> dict:

@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import threading
+import weakref
 from datetime import datetime, timezone
 
 from core.storage import compat_export, postgres as postgres_store, records as record_store
 
 _LOCK = threading.RLock()
+# 注册任务进度是“读整行 JSONB → 改 → 写回”，同一个 job 的并发写必须串行。
+# 不同 job 之间不应互相排队，因此按 job_id 分段；弱引用让锁随任务对象回收，
+# 避免长进程累积几十万个锁。
+_JOB_LOCKS: "weakref.WeakValueDictionary[int, threading.RLock]" = weakref.WeakValueDictionary()
+_JOB_LOCKS_GUARD = threading.Lock()
 _PLAN_CHECK_STALE_SECONDS = 120
 _PLAN_CHECK_QUEUE_STALE_SECONDS = 1800
 
@@ -17,6 +23,21 @@ _POOL_SOURCE_SPECS = {
     "cloudflare_domain": record_store.DOMAIN_POOL,
     "icloud_hide": record_store.ICLOUD_HIDE_POOL,
 }
+
+
+def job_lock(job_id: int) -> threading.RLock:
+    """Return the per-job progress lock.
+
+    The lock is only held for the read-modify-write of one job row; unrelated
+    jobs can update progress concurrently instead of queueing on ``_LOCK``.
+    """
+    key = int(job_id)
+    with _JOB_LOCKS_GUARD:
+        lock = _JOB_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _JOB_LOCKS[key] = lock
+        return lock
 
 
 def _now() -> str:

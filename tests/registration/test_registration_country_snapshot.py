@@ -7,8 +7,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from core import db
 from core.registration import service as service
 from core.storage.registration import bulk_submission
+from tests.support_pg import PostgresTestCase
 
 
 def test_submit_registration_freezes_one_country_for_the_whole_queued_batch():
@@ -56,6 +58,18 @@ def test_submit_registration_freezes_the_selected_driver_for_the_whole_batch(dri
     assert snapshot["password_mode"] == password_mode
     assert snapshot["proxy_country"] == "JP"
     assert [item["id"] for item in queued] == [1, 2]
+
+
+def test_registration_snapshot_keeps_the_selected_country_list():
+    with (
+        patch("config.register.REGISTRATION_COUNTRY", "JP,US"),
+        patch("config.roxybrowser.REGISTRATION_DRIVER", "protocol_oss_2"),
+        patch("config.register.REGISTRATION_AUTH_MODE", "password"),
+    ):
+        snapshot = service.registration_config_snapshot()
+
+    assert snapshot["proxy_country"] == "JP"
+    assert snapshot["proxy_countries"] == ["JP", "US"]
 
 
 def test_submit_registration_rejects_unknown_driver_before_creating_jobs():
@@ -176,3 +190,23 @@ def test_registration_proxy_acquisition_passes_country_to_pool():
 
     assert result == "lease"
     assert acquire_proxy.call_args.kwargs["country"] == "JP"
+
+
+class RegistrationCountryBatchAssignmentTests(PostgresTestCase):
+    def test_each_job_freezes_a_random_country_from_the_batch_choices(self):
+        with patch.object(bulk_submission.random, "choice", side_effect=["US", "JP", "US"]):
+            jobs = bulk_submission.create_jobs(
+                count=3,
+                email_source="outlook",
+                batch_id="multi-country-assignment",
+                workers=2,
+                config_snapshot={
+                    "registration_driver": "protocol_oss_2",
+                    "proxy_country": "JP",
+                    "proxy_countries": ["JP", "US"],
+                },
+                debug_enabled=False,
+            )
+
+        countries = [db.get_job(job["id"])["config_snapshot"]["proxy_country"] for job in jobs]
+        self.assertEqual(["US", "JP", "US"], countries)

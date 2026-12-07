@@ -12,6 +12,7 @@
 import json
 import logging
 import os
+import re
 import threading
 import time
 import uuid
@@ -130,7 +131,28 @@ def _apply_registration_driver_snapshot(snapshot: dict[str, object], driver: str
     return snapshot
 
 
-def registration_config_snapshot() -> dict[str, object]:
+def _normalize_proxy_wait_timeout(value: int | float | None) -> int:
+    """Batch-level proxy wait budget; 0 means wait indefinitely."""
+    if value is None:
+        return 600
+    try:
+        seconds = int(float(value))
+    except (TypeError, ValueError):
+        return 600
+    return max(0, min(86400, seconds))
+
+
+def _job_proxy_wait_timeout(job: dict | None) -> int:
+    snapshot = job.get("config_snapshot") if isinstance(job, dict) else None
+    if not isinstance(snapshot, dict):
+        data = job.get("data") if isinstance(job, dict) else None
+        snapshot = data.get("config_snapshot") if isinstance(data, dict) else None
+    if not isinstance(snapshot, dict):
+        return 600
+    return _normalize_proxy_wait_timeout(snapshot.get("proxy_wait_timeout"))
+
+
+def registration_config_snapshot(proxy_wait_timeout: int | float | None = None) -> dict[str, object]:
     """Return the non-sensitive registration choices captured per job.
 
     A registration task must keep the choices it was submitted with even if
@@ -144,11 +166,13 @@ def registration_config_snapshot() -> dict[str, object]:
 
     auth_mode = "password"
     registration_driver = str(getattr(roxy_cfg, "REGISTRATION_DRIVER", "roxy") or "roxy").strip().lower()
+    registration_countries = _registration_countries_from_config()
     snapshot = {
         "registration_driver": registration_driver,
-        # 注册国家在入队时冻结；worker 只按业务国家向统一池领取，
-        # 不受代理池默认国家或排队期间配置修改的影响。
-        "proxy_country": _registration_proxy_country_for_job(None),
+        # 注册国家在入队时冻结；每个任务从候选中随机取一个国家，worker 只按
+        # 该国家向统一池领取，不受代理池默认国家或排队期间配置修改的影响。
+        "proxy_country": registration_countries[0],
+        "proxy_countries": registration_countries,
         "password_enabled": auth_mode == "password",
         "password_mode": auth_mode,
         "twofa_enabled": bool(getattr(twofa_cfg, "ENABLE_2FA", False)),
@@ -159,6 +183,7 @@ def registration_config_snapshot() -> dict[str, object]:
         "codex_enabled": bool(getattr(codex_cfg, "ENABLE_CODEX_AUTO", False)),
         "codex_driver": str(getattr(codex_cfg, "CODEX_OAUTH_DRIVER", "same_as_registration") or "same_as_registration").strip().lower(),
         "plan_check_enabled": bool(getattr(register_cfg, "REGISTRATION_PLAN_CHECK_ENABLED", True)),
+        "proxy_wait_timeout": _normalize_proxy_wait_timeout(proxy_wait_timeout),
         "email_derivation": policy_snapshot(),
     }
     return _apply_registration_driver_snapshot(snapshot, registration_driver)
@@ -212,6 +237,29 @@ def _normalize_registration_country(value: object) -> str:
         return country if len(country) == 2 and country.isalpha() else ""
 
 
+def _registration_countries_from_config() -> list[str]:
+    """解析「注册国家」多选配置，保持顺序并去重。
+
+    配置保存为逗号分隔的 ISO 两位国家码；单个值仍兼容。无效项直接拒绝，
+    避免任务悄悄落到错误的出口国家。
+    """
+    from config import register as register_cfg
+
+    raw = str(getattr(register_cfg, "REGISTRATION_COUNTRY", "") or "")
+    countries: list[str] = []
+    for part in re.split(r"[,，\s]+", raw):
+        if not part.strip():
+            continue
+        country = _normalize_registration_country(part)
+        if not country:
+            raise ValueError("请在注册主链路选择有效的注册国家")
+        if country not in countries:
+            countries.append(country)
+    if not countries:
+        raise ValueError("请在注册主链路选择有效的注册国家")
+    return countries
+
+
 def _snapshot_registration_country(snapshot: object) -> str:
     if not isinstance(snapshot, dict):
         return ""
@@ -221,6 +269,14 @@ def _snapshot_registration_country(snapshot: object) -> str:
         country = _normalize_registration_country(snapshot.get(key))
         if country:
             return country
+    # 多选配置冻结的候选列表只作兜底；正常任务都会带上入队时随机选中的
+    # proxy_country。
+    countries = snapshot.get("proxy_countries")
+    if isinstance(countries, (list, tuple)):
+        for item in countries:
+            country = _normalize_registration_country(item)
+            if country:
+                return country
     return ""
 
 
@@ -273,12 +329,7 @@ def _registration_proxy_country_for_job(job: dict | None) -> str:
     country = _historical_registration_country(job)
     if country:
         return country
-    from config import register as register_cfg
-
-    country = _normalize_registration_country(register_cfg.REGISTRATION_COUNTRY)
-    if not country:
-        raise ValueError("请在注册主链路选择有效的注册国家")
-    return country
+    return _registration_countries_from_config()[0]
 
 
 def registration_options_for_job(job: dict | None) -> dict[str, object]:
@@ -1704,6 +1755,7 @@ def _acquire_registration_proxy_with_retries(
     country: str | None = None,
     retry_kind: str = "proxy_acquisition",
     excluded_exit_ip: str | None = None,
+    timeout: float | None = None,
 ):
     """兼容调用入口；供应商重试由独立池维护，任务只等待一次领取。"""
     check_stop_requested()
@@ -1723,6 +1775,10 @@ def _acquire_registration_proxy_with_retries(
         acquire_kwargs["country"] = country
     if excluded_exit_ip:
         acquire_kwargs["excluded_exit_ip"] = excluded_exit_ip
+    if timeout is not None:
+        seconds = float(timeout)
+        # 批次的 0 表示无限等待，不能直接传成代理池的立即到期预算。
+        acquire_kwargs["timeout"] = float("inf") if seconds == 0 else seconds
     return acquire_proxy(**acquire_kwargs)
 
 
@@ -2259,6 +2315,7 @@ def _run_one_job(job_id: int, log_file: str) -> None:
                 progress_callback=_proxy_progress,
                 log_logger=log_logger,
                 country=registration_country,
+                timeout=_job_proxy_wait_timeout(current),
                 **proxy_correlation,
             )
             _bind_proxy_lease(proxy_lease)
@@ -2447,6 +2504,7 @@ def _run_one_job(job_id: int, log_file: str) -> None:
                         route_attempt_no=route_attempt_no,
                     ),
                     log_logger=log_logger, excluded_exit_ip=excluded_exit_ip,
+                    timeout=_job_proxy_wait_timeout(current),
                     **proxy_correlation,
                 )
 
@@ -2689,6 +2747,7 @@ def _run_one_job(job_id: int, log_file: str) -> None:
                     retry_kind="proxy_rotation_acquisition",
                     country=registration_country,
                     excluded_exit_ip=previous_exit_ip,
+                    timeout=_job_proxy_wait_timeout(current),
                     **retry_proxy_correlation,
                 )
                 if cf_failed_exit_ips:
@@ -3367,6 +3426,7 @@ def submit_registration(
     *,
     debug_enabled: bool = False,
     registration_driver: str | None = None,
+    proxy_wait_timeout: int | float | None = None,
 ) -> list[dict]:
     """
     创建 N 个持久排队任务，执行器只在共享许可允许时启动。
@@ -3393,7 +3453,7 @@ def submit_registration(
     with _executor_lock:
         # 同一批任务共享入队瞬间的国家快照；即使配置在提交循环期间热加载，
         # 也不能让同一批排队任务分裂到不同的默认国家。
-        registration_snapshot = registration_config_snapshot()
+        registration_snapshot = registration_config_snapshot(proxy_wait_timeout=proxy_wait_timeout)
         if selected_driver is not None:
             _apply_registration_driver_snapshot(registration_snapshot, selected_driver)
         require_registration_deployment(registration_snapshot)

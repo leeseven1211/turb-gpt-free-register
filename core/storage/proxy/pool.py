@@ -57,10 +57,20 @@ def reserve_slot(profile_key: str, provider: str, *, max_size: int, timeout: flo
 
 
 def _reserve_slot(conn, profile_key: str, provider: str, *, max_size: int, timeout: float,
-                  reclaim_idle: bool, protected_scope: tuple[str, list] | None = None) -> dict | None:
+                  reclaim_idle: bool, protected_scope: tuple[str, list] | None = None,
+                  profile_scope: bool = False) -> dict | None:
     """调用者持有容量事务锁，预留一个补货槽位。"""
-    count = record_store.count_rows(RESOURCES, where='state = ANY(%s)', params=(list(LIVE),), conn=conn)
+    if profile_scope:
+        count = record_store.count_rows(
+            RESOURCES, where='state = ANY(%s) AND profile_key = %s',
+            params=(list(LIVE), profile_key), conn=conn,
+        )
+    else:
+        count = record_store.count_rows(RESOURCES, where='state = ANY(%s)', params=(list(LIVE),), conn=conn)
     if count >= max_size:
+        # 每国独立 max 时不能为释放本国容量去退役别国库存，否则会互相饿死。
+        if profile_scope:
+            return None
         # 有真实等待者时允许退役其他配置的空闲库存，避免旧地区占满全池。
         protected, protected_params = protected_scope or ("FALSE", [])
         with conn.cursor() as cur:
@@ -134,7 +144,8 @@ def availability(profile_key: str, *, min_ttl: float, max_age: float, conn=None,
 def reserve_refill_slots(profile_key: str, provider: str, *, target: int, max_size: int,
                          min_ttl: float, max_age: float, limit: int, timeout: float,
                          reclaim_idle: bool = False, profile_keys: list[str] | None = None,
-                         source_urls: list[str] | None = None, required_region: str | None = None) -> list[dict]:
+                         source_urls: list[str] | None = None, required_region: str | None = None,
+                         profile_scope: bool = False) -> list[dict]:
     """在同一容量事务内计算缺口并预留，多个 worker 不会重复补同一份库存。"""
     record_store.init()
     with record_store.transaction() as conn:
@@ -147,7 +158,8 @@ def reserve_refill_slots(profile_key: str, provider: str, *, target: int, max_si
         slots = []
         for _ in range(min(max(0, limit), deficit)):
             slot = _reserve_slot(conn, profile_key, provider, max_size=max_size, timeout=timeout,
-                                 reclaim_idle=reclaim_idle, protected_scope=protected_scope)
+                                 reclaim_idle=reclaim_idle, protected_scope=protected_scope,
+                                 profile_scope=profile_scope)
             if slot is None:
                 break
             slots.append(slot)
@@ -655,7 +667,8 @@ def _defer_probe(conn, row: dict, *, code: str | None, check_interval: float,
 
 def finish_check(resource: dict, *, success: bool, exit_ip: str | None = None,
                  region: str | None = None, min_ttl: float = 0,
-                 check_interval: float = 60, max_failures: int = 3) -> bool:
+                 check_interval: float = 60, max_failures: int = 3,
+                 failure_code: str | None = None) -> bool:
     """接受带所有权的检测结果；出口变化时原子保留旧代并发布新代。"""
     proxy_lease_store._cleanup_expired()
     with record_store.transaction() as conn:
@@ -676,8 +689,9 @@ def finish_check(resource: dict, *, success: bool, exit_ip: str | None = None,
         expected_region = str(anchor.get("region") or row.get("region") or "").upper()
         observed_region = str(region if region is not None else expected_region).upper()
         if not success or (expected_region and observed_region != expected_region) or not observed_ip:
-            _close_anchor(conn, row, reason="health_check_failed")
-            code = "health_check_failed" if not success else "region_mismatch" if observed_ip else "exit_ip_missing"
+            code = (failure_code or "health_check_failed") if not success else (
+                "region_mismatch" if observed_ip else "exit_ip_missing")
+            _close_anchor(conn, row, reason=code)
             return _defer_probe(conn, row, code=code, check_interval=check_interval,
                                 max_failures=max_failures, failed=True)
         same_ip = observed_ip == str(anchor.get("exit_ip") or "")
