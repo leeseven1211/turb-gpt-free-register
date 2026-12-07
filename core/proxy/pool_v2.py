@@ -266,12 +266,14 @@ def _producer_loop(state: ProducerState) -> None:
             )
             prepared = sum(counts.values())
             target = policy["min_ready"] + int(profile.waiting)
-            need = target - prepared
+            # 申请前先看真实可建槽位：池子到 MAX_SIZE 后即使有任务等待，
+            # 也不能因为“缺口”字样去多申请一批线路。
+            capacity_need = min(target, policy["max_size"]) - prepared
             queue_size = state.queue.qsize()
-            if queue_size >= policy["low_watermark"] or need <= 0:
+            if queue_size >= policy["low_watermark"] or capacity_need <= 0:
                 _STOP.wait(0.3)
                 continue
-            limit = min(policy["batch_size"], need, policy["batch_size"] - queue_size)
+            limit = min(policy["batch_size"], capacity_need, policy["batch_size"] - queue_size)
             if limit <= 0:
                 _STOP.wait(0.2)
                 continue
