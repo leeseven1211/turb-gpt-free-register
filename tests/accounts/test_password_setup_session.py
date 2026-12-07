@@ -355,7 +355,7 @@ class PasswordSetupSessionTests(unittest.TestCase):
             reuse.cache_authenticated_session(self.client, INFO, 7, EMAIL)
         account_id, email, saved = self.save.call_args.args
         self.assertEqual((7, EMAIL), (account_id, email))
-        self.assertEqual(CACHE["cookies"], saved["cookies"])
+        self.assertEqual([{**CACHE["cookies"][0], "host_only": False}], saved["cookies"])
         self.assertEqual(PROFILE, saved["browser_profile"])
         self.save.side_effect = RuntimeError("private-storage-error")
         with self.assertLogs(reuse.logger, level="WARNING") as logs:

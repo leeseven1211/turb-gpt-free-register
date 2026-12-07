@@ -321,8 +321,13 @@ def _cookie_payload(session, info: dict, *, _deps: CookiePayloadDependencies) ->
             expiry = int(convert()) if callable(convert) else None
         if domain not in _COOKIE_HOSTS or (expiry is not None and expiry <= time.time()):
             continue
-        cookies.append({"name": str(item.name), "value": str(item.value), "domain": str(item.domain),
-                        "path": str(item.path or "/"), "secure": bool(item.secure), "expires": expiry})
+        snapshot = {"name": str(item.name), "value": str(item.value), "domain": str(item.domain),
+                    "path": str(item.path or "/"), "secure": bool(item.secure), "expires": expiry}
+        domain_specified = getattr(item, "domain_specified", None)
+        if type(domain_specified) is bool:
+            # 只有明确的原始作用域才能导出；旧容器不能按前导点猜测 host-only。
+            snapshot["host_only"] = not domain_specified
+        cookies.append(snapshot)
     # Store only device fields, never route credentials, navigation URLs or trace IDs.
     profile = {key: value for key, value in (getattr(session, "browser_profile", {}) or {}).items()
                if key in _STABLE_PROFILE_FIELDS and key not in {"script_src_samples", "window_feature_flags", "navigator_proto_samples", "document_key_samples", "window_key_samples"}}
@@ -352,18 +357,28 @@ def _restore_cookies(session, payload: dict, *, _deps: RestoreCookiesDependencie
         name, value = item.get("name"), item.get("value")
         if not isinstance(name, str) or not isinstance(value, str) or not name:
             raise ValueError("invalid_cached_cookie")
+        host_only = item.get("host_only", False)
+        if type(host_only) is not bool:
+            raise ValueError("invalid_cached_cookie")
         expiry = item.get("expires")
         if expiry is not None:
             expiry = int(expiry)
             if expiry <= time.time():
                 continue
         domain = item["domain"]
+        if host_only:
+            # 新快照显式区分 host-only；域仍受上方同一白名单约束。
+            domain = domain.lower().lstrip(".")
+        elif "host_only" in item:
+            # 新 Domain Cookie 使用独立容器键，避免覆盖同名同路径的 host-only。
+            domain = "." + domain.lower().lstrip(".")
         # curl_cffi Cookies.set lacks expires; the underlying standard CookieJar
         # retains it and works with both real curl and offline test containers.
         jar = session.session.cookies
         getattr(jar, "jar", jar).set_cookie(Cookie(
             version=0, name=name, value=value, port=None, port_specified=False,
-            domain=domain, domain_specified=True, domain_initial_dot=domain.startswith("."),
+            domain=domain, domain_specified=not host_only,
+            domain_initial_dot=not host_only and domain.startswith("."),
             path=str(item.get("path") or "/"), path_specified=True,
             secure=bool(item.get("secure", True)), expires=expiry, discard=expiry is None,
             comment=None, comment_url=None, rest={}, rfc2109=False,

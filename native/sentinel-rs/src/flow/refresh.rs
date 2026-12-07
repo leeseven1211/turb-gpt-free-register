@@ -46,6 +46,8 @@ pub struct CookieSeed {
     pub secure: bool,
     #[serde(default)]
     pub expires: Option<i64>,
+    #[serde(default)]
+    pub host_only: bool,
 }
 
 /// 一次刷新所需的全部事实；全部由 Python 交付，内核不自行取账号。
@@ -226,7 +228,7 @@ pub async fn refresh_once_prepared(
             }
         }
         client
-            .add_cookie(&item.name, &item.value, &item.domain, &item.path, item.secure)
+            .add_refresh_cookie(&item.name, &item.value, &item.domain, &item.path, item.secure, item.host_only, item.expires)
             .ok();
         injected += 1;
     }
@@ -343,7 +345,7 @@ fn build_outcome(
 fn filtered_cookies(client: &http::Client) -> Vec<CookieSnapshot> {
     let now = now_ts();
     client
-        .cookie_snapshot()
+        .cookie_snapshot(&COOKIE_HOSTS)
         .into_iter()
         .filter(|item| {
             let domain = item.domain.trim().trim_start_matches('.').to_ascii_lowercase();
@@ -1208,6 +1210,24 @@ mod tests {
         assert!(names.contains(&"keep".to_string()));
         assert!(names.contains(&"chat".to_string()));
         assert!(!names.contains(&"other".to_string()));
+    }
+
+    #[test]
+    fn cached_cookie_seed_keeps_explicit_host_only_scope() {
+        let seed: CookieSeed = serde_json::from_value(json!({
+            "name": "auth-session", "value": "fixture-auth", "domain": "auth.openai.com",
+            "path": "/", "secure": true, "host_only": true,
+        })).unwrap();
+        assert_eq!(serde_json::to_value(seed).unwrap()["host_only"], true);
+    }
+
+    #[test]
+    fn legacy_cached_cookie_seed_defaults_to_domain_scope() {
+        let seed: CookieSeed = serde_json::from_value(json!({
+            "name": "auth-session", "value": "fixture-auth", "domain": "auth.openai.com",
+            "path": "/", "secure": true,
+        })).unwrap();
+        assert_eq!(serde_json::to_value(seed).unwrap()["host_only"], false);
     }
 
     #[test]

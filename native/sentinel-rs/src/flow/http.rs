@@ -521,6 +521,130 @@ pub struct CookieSnapshot {
     pub secure: bool,
     #[serde(default)]
     pub expires: Option<i64>,
+    /// 为 true 时 domain 是有效来源主机，原始 Cookie 不含 Domain 属性。
+    #[serde(default)]
+    pub host_only: bool,
+}
+
+#[cfg(test)]
+mod refresh_cookie_snapshot_tests {
+    use super::*;
+
+    fn client() -> Client {
+        Client::build("fixture-UA", None, RetryPolicy::default()).unwrap()
+    }
+
+    fn snapshot(client: &Client) -> Vec<CookieSnapshot> {
+        client.cookie_snapshot(&["auth.openai.com", "chatgpt.com", "sentinel.openai.com"])
+    }
+
+    #[test]
+    fn snapshot_keeps_host_only_authentication_cookie_origin() {
+        let client = client();
+        client.jar.add(
+            "auth-session=fixture-auth; Secure; HttpOnly; Path=/",
+            "https://auth.openai.com/api/accounts/password/verify",
+        );
+        assert!(client.cookie_header_for("https://auth.openai.com/api/accounts/authorize").contains("auth-session=fixture-auth"));
+
+        let cookies = snapshot(&client);
+        let cookie = cookies.iter().find(|cookie| cookie.name == "auth-session").unwrap();
+        assert_eq!(cookie.domain, "auth.openai.com");
+        assert_eq!(cookie.path, "/");
+        assert!(cookie.secure);
+        assert_eq!(serde_json::to_value(cookie).unwrap()["host_only"], true);
+    }
+
+    #[test]
+    fn snapshot_isolates_same_name_values_and_effective_paths() {
+        let client = client();
+        for (raw, origin) in [
+            ("session=shared; Secure; Path=/", "https://auth.openai.com/login"),
+            ("session=shared; Secure; Path=/", "https://chatgpt.com/login"),
+            ("session=auth-api; Secure; Path=/api/accounts", "https://auth.openai.com/api/accounts/password/verify"),
+            ("default-path=fixture; Secure", "https://auth.openai.com/api/accounts/password/verify"),
+        ] {
+            client.jar.add(raw, origin);
+        }
+        let cookies = snapshot(&client);
+        let mut scopes = cookies.iter().map(|cookie| (
+            cookie.domain.as_str(), cookie.name.as_str(), cookie.path.as_str(), cookie.value.as_str(),
+        )).collect::<Vec<_>>();
+        scopes.sort_unstable();
+        assert_eq!(scopes, vec![
+            ("auth.openai.com", "default-path", "/api/accounts/password", "fixture"),
+            ("auth.openai.com", "session", "/", "shared"),
+            ("auth.openai.com", "session", "/api/accounts", "auth-api"),
+            ("chatgpt.com", "session", "/", "shared"),
+        ]);
+    }
+
+    #[test]
+    fn snapshot_keeps_domain_scope_distinct_and_omits_unknown_host_only_origins() {
+        let client = client();
+        client.jar.add("session=shared; Secure; Path=/", "https://auth.openai.com/login");
+        client.jar.add("session=shared; Domain=auth.openai.com; Secure; Path=/", "https://auth.openai.com/login");
+        client.jar.add("foreign=fixture; Secure; Path=/", "https://example.test/login");
+        client.jar.add("expired=fixture; Secure; Path=/; Max-Age=0", "https://auth.openai.com/login");
+
+        let cookies = snapshot(&client);
+        assert_eq!(cookies.iter().filter(|cookie| cookie.name == "session").count(), 2);
+        assert!(!cookies.iter().any(|cookie| matches!(cookie.name.as_str(), "foreign" | "expired")));
+        let mut flags = cookies.iter().map(|cookie| serde_json::to_value(cookie).unwrap()["host_only"].as_bool().unwrap()).collect::<Vec<_>>();
+        flags.sort_unstable();
+        assert_eq!(flags, vec![false, true]);
+    }
+
+    #[test]
+    fn refresh_import_preserves_host_scope_without_changing_legacy_domain_import() {
+        let client = client();
+        client.add_refresh_cookie("session", "auth-only", "auth.openai.com", "/api/accounts", true, true, None).unwrap();
+        client.add_refresh_cookie("session", "chat-only", "chatgpt.com", "/", true, true, None).unwrap();
+        client.add_refresh_cookie("legacy", "domain", "auth.openai.com", "/api/accounts", true, false, None).unwrap();
+
+        let auth = client.cookie_header_for("https://auth.openai.com/api/accounts/authorize");
+        assert!(auth.contains("session=auth-only"));
+        assert!(auth.contains("legacy=domain"));
+        assert!(!auth.contains("chat-only"));
+        let child = client.cookie_header_for("https://child.auth.openai.com/api/accounts/authorize");
+        assert!(!child.contains("session=auth-only"));
+        assert!(child.contains("legacy=domain"));
+        assert!(!client.cookie_header_for("https://auth.openai.com/other").contains("auth-only"));
+        assert!(!client.cookie_header_for("http://auth.openai.com/api/accounts/authorize").contains("auth-only"));
+        assert!(!client.cookie_header_for("https://chatgpt.com/").contains("auth-only"));
+
+        let cookies = snapshot(&client);
+        assert_eq!(cookies.iter().filter(|cookie| cookie.host_only).count(), 2);
+        assert_eq!(cookies.iter().filter(|cookie| !cookie.host_only).count(), 1);
+    }
+
+    #[test]
+    fn refresh_import_keeps_absolute_expiry_from_the_exported_cookie() {
+        for host_only in [false, true] {
+            let source = client();
+            let domain = if host_only { "" } else { "; Domain=auth.openai.com" };
+            source.jar.add(
+                format!("persistent=fixture; Path=/; Secure; Expires=Fri, 01 Jan 2100 00:00:00 GMT{domain}"),
+                "https://auth.openai.com/login",
+            );
+            let seed = snapshot(&source).pop().unwrap();
+            assert_eq!(seed.expires, Some(4_102_444_800));
+            let target = client();
+            target.add_refresh_cookie(&seed.name, &seed.value, &seed.domain, &seed.path, seed.secure, seed.host_only, seed.expires).unwrap();
+            let restored = snapshot(&target).pop().unwrap();
+            assert_eq!(restored.expires, seed.expires, "刷新不能把持久 Cookie 改成无限期会话 Cookie");
+        }
+    }
+
+    #[test]
+    fn refresh_import_does_not_revive_expired_cookies() {
+        for host_only in [false, true] {
+            let client = client();
+            client.add_refresh_cookie("expired", "fixture", "auth.openai.com", "/", true, host_only, Some(1)).unwrap();
+            assert!(!client.cookie_header_for("https://auth.openai.com/").contains("expired="));
+            assert!(snapshot(&client).is_empty());
+        }
+    }
 }
 
 /// 响应：与传输库解耦，方便上层/测试断言。
@@ -940,26 +1064,84 @@ impl Client {
         Ok(())
     }
 
-    /// jar 内全部 Cookie 的结构化快照（刷新成功后交回 Python 加密落库）。
+    /// 刷新缓存显式保存 host-only 作用域；旧缓存仍沿用原 Domain 导入行为。
+    pub fn add_refresh_cookie(
+        &self,
+        name: &str,
+        value: &str,
+        domain: &str,
+        path: &str,
+        secure: bool,
+        host_only: bool,
+        expires: Option<i64>,
+    ) -> Result<()> {
+        if !host_only && expires.is_none() {
+            return self.add_cookie(name, value, domain, path, secure);
+        }
+        let name = name.trim();
+        let host = domain.trim().trim_start_matches('.');
+        if name.is_empty() || host.is_empty() {
+            bail!("刷新 Cookie 缺少 name/domain");
+        }
+        let path = if path.trim().is_empty() { "/" } else { path.trim() };
+        let mut raw = cookie::Cookie::build((name, value)).path(path).secure(secure);
+        if !host_only {
+            raw = raw.domain(domain.trim());
+        }
+        if let Some(expires) = expires {
+            let when = cookie::time::OffsetDateTime::from_unix_timestamp(expires)
+                .context("刷新 Cookie 过期时间无效")?;
+            if when <= cookie::time::OffsetDateTime::now_utc() {
+                return Ok(());
+            }
+            raw = raw.expires(when);
+        }
+        self.jar.add(raw.build(), format!("https://{host}/"));
+        Ok(())
+    }
+
+    /// 刷新成功后交回 Python 加密落库的 Cookie 快照。
     ///
-    /// wreq 的 `Jar::get_all` 已按域/路径存储，这里只做字段投影，不做筛选；
-    /// 领域白名单由 `flow::refresh` 负责。
-    pub fn cookie_snapshot(&self) -> Vec<CookieSnapshot> {
-        self.jar
-            .get_all()
-            .map(|item| CookieSnapshot {
-                name: item.name().to_string(),
-                value: item.value().to_string(),
-                domain: item.domain().unwrap_or_default().to_string(),
-                path: item.path().unwrap_or("/").to_string(),
-                secure: item.secure(),
-                expires: item.expires().and_then(|when| {
-                    when.duration_since(std::time::UNIX_EPOCH)
-                        .ok()
-                        .map(|value| value.as_secs() as i64)
-                }),
-            })
-            .collect()
+    /// host-only Cookie 在 `get_all` 中没有 Domain，必须用真实 URL 匹配找回
+    /// 受信来源；不能把空域当成失效，也不能统一猜成认证域。
+    pub fn cookie_snapshot(&self, trusted_hosts: &[&str]) -> Vec<CookieSnapshot> {
+        let mut cookies = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for item in self.jar.get_all() {
+            let scopes = if let Some(domain) = item.domain() {
+                vec![(domain.to_string(), false)]
+            } else {
+                let raw = item.to_string();
+                trusted_hosts.iter().filter_map(|host| {
+                    let url = format!("https://{host}{}", item.path().unwrap_or("/"));
+                    let matched = self.jar.matches(url.as_str()).any(|candidate| {
+                        candidate.domain().is_none() && candidate.to_string() == raw
+                    });
+                    matched.then(|| ((*host).to_string(), true))
+                }).collect()
+            };
+            for (domain, host_only) in scopes {
+                // 两个来源可有完全相同的 Cookie；同一来源的 host-only 和 Domain
+                // 条目也可共存，因此来源域和 scope 都必须进入去重键。
+                if !seen.insert((domain.clone(), item.name().to_string(), item.path().unwrap_or("/").to_string(), host_only)) {
+                    continue;
+                }
+                cookies.push(CookieSnapshot {
+                    name: item.name().to_string(),
+                    value: item.value().to_string(),
+                    domain,
+                    path: item.path().unwrap_or("/").to_string(),
+                    secure: item.secure(),
+                    expires: item.expires().and_then(|when| {
+                        when.duration_since(std::time::UNIX_EPOCH)
+                            .ok()
+                            .map(|value| value.as_secs() as i64)
+                    }),
+                    host_only,
+                });
+            }
+        }
+        cookies
     }
 
     /// 当前 jar 里对 `url` 的 Cookie 头（落库/调试用）。

@@ -24,6 +24,8 @@ rand = "0.8"
 # 构建必须走仓库根的 build.ps1（BoringSSL 需要 MSVC + nasm + perl + libclang）。
 wreq = { version = "=0.16.1", features = ["cookies", "gzip", "brotli", "deflate", "socks"] }
 wreq-util = "=0.2.0"
+# 与 wreq 已锁定的 Cookie 类型一致，用于刷新缓存绝对过期时间的无损导入。
+cookie = { version = "=0.18.2", default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 uuid = { version = "1", features = ["v4"] }
 hmac = "0.12"
