@@ -18,6 +18,21 @@ async function openPicker(trigger:Pick<DOMWrapper<Element>,'trigger'|'attributes
  return new DOMWrapper(document.body).get('.config-vue-picker-menu');
 }
 describe('configuration renderer with one draft owner',()=>{
+ it('在刷新 AT 页保存刷新专用产物，不覆盖注册原产物', async () => {
+  const {owner, wrapper, api} = setup([
+   field('SENTINEL_RS_BIN', '注册主链路', '/fixture/original'),
+   field('ACCOUNT_AT_REFRESH_DRIVER', '账号补全', 'rust'),
+   field('SENTINEL_RS_REFRESH_BIN', '账号补全', '', {label: 'Rust 刷新专用二进制'}),
+  ]);
+  await flushPromises();
+  await wrapper.get('[data-config-domain-v2="刷新 AT"]').trigger('click');
+  const input = wrapper.get('[data-key="SENTINEL_RS_REFRESH_BIN"]');
+  await input.setValue('/fixture/refresh');
+  expect(owner.readField('SENTINEL_RS_BIN')).toBe('/fixture/original');
+  await wrapper.get('.config-vue-savebar .primary').trigger('click');
+  await flushPromises();
+  expect(api.save).toHaveBeenCalledWith({SENTINEL_RS_REFRESH_BIN: '/fixture/refresh'});
+ });
  it('在服务集成展示链动 Token 获取按钮，获取期间禁用并将结果留在全表保存草稿', async () => {
   const {owner, wrapper, request, api} = setup([
    field('REGISTER_NAME', '注册主链路', '原名称'),

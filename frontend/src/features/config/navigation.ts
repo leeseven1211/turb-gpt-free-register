@@ -89,6 +89,7 @@ export const actions: Record<string,[string,string[]][]> = {
       "刷新 AT 策略",
       [
         "ACCOUNT_AT_REFRESH_DRIVER",
+        "SENTINEL_RS_REFRESH_BIN",
         "ACCOUNT_AT_REFRESH_COUNTRY",
         "OPENAI_PROTOCOL_VERSION",
         "ACCOUNT_AT_REFRESH_NETWORK_RETRIES",
@@ -169,6 +170,10 @@ export const overrides: [string,string][] = [
   ],
   [
     "ACCOUNT_AT_REFRESH_DRIVER",
+    "刷新 AT"
+  ],
+  [
+    "SENTINEL_RS_REFRESH_BIN",
     "刷新 AT"
   ],
   [

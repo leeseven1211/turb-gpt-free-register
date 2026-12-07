@@ -391,7 +391,7 @@ def run_refresh_at(
 
     from core.accounts.credentials import get_account_login_credentials
     from core.kernels.rust.sentinel_rs.bridge import (
-        RefreshBridgeRequest, log_level, resolve_binary, run_refresh_protocol, timeout_seconds,
+        RefreshBridgeRequest, log_level, resolve_binary, resolve_refresh_binary, run_refresh_protocol, timeout_seconds,
     )
     from core.storage import accounts as db
     from core.storage.accounts import device_profiles, protocol_sessions
@@ -483,7 +483,8 @@ def run_refresh_at(
 
     request = RefreshBridgeRequest(
         email=email,
-        binary=resolve_binary(),
+        # 严格回放仍绑定原产物与构建证据，普通刷新才使用可选的新产物。
+        binary=resolve_binary() if replay else resolve_refresh_binary(),
         password=str(password or ""),
         totp_secret=str(secret or ""),
         device_id=device_id,

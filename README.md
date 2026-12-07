@@ -677,6 +677,8 @@ Rust 内核当前以一次子进程交付已分配邮箱和代理，只支持 `g
 原身份续跑、交互式 OTP 和预提交密码检查点；来源、进程边界与恢复限制见
 [Rust 内核接入契约](docs/architecture/rust-kernel-bridge.md)。
 
+普通 Rust 刷新 AT 可在「配置 → 注册与账号 → 刷新 AT」设置 `SENTINEL_RS_REFRESH_BIN`，使用独立的刷新产物；留空沿用 `SENTINEL_RS_BIN` 的原有查找规则。部署可通过启动变量 `TURB_SENTINEL_RS_REFRESH_BIN` 固定该路径，优先于运行配置。注册、原生改密命令及携带原设备证据的严格回放仍使用原产物，保留已有账号的构建绑定；普通刷新不因独立产物而追加 Platform 授权，Platform AT/RT 仍只在 C2A 上传任务中获取。
+
 ---
 
 ### 3. 配置代理

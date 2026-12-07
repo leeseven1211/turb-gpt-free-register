@@ -98,6 +98,19 @@ def configured_binary() -> str:
         return str(os.getenv("SENTINEL_RS_BIN") or "").strip()
 
 
+def configured_refresh_binary() -> str:
+    """普通刷新可使用独立产物；部署固定值不受运行配置覆盖。"""
+    deployed = str(os.getenv("TURB_SENTINEL_RS_REFRESH_BIN") or "").strip()
+    if deployed:
+        return deployed
+    try:
+        from config import sentinel_rs as cfg
+
+        return str(getattr(cfg, "SENTINEL_RS_REFRESH_BIN", "") or "").strip()
+    except Exception:
+        return str(os.getenv("SENTINEL_RS_REFRESH_BIN") or "").strip()
+
+
 def timeout_seconds() -> int:
     try:
         from config import sentinel_rs as cfg
@@ -135,6 +148,17 @@ def resolve_binary() -> Path:
     if found:
         return Path(found)
     raise SentinelRsUnavailable("未找到 sentinel-rs 二进制；请构建 native/sentinel-rs 或设置 SENTINEL_RS_BIN")
+
+
+def resolve_refresh_binary() -> Path:
+    """仅选择普通刷新的可选产物，留空时保持原二进制查找规则。"""
+    explicit = configured_refresh_binary()
+    if not explicit:
+        return resolve_binary()
+    path = Path(explicit).expanduser()
+    if path.is_file() and os.access(path, os.X_OK):
+        return path
+    raise SentinelRsUnavailable(f"SENTINEL_RS_REFRESH_BIN 指向的文件不可执行: {explicit}")
 
 
 def binary_status() -> tuple[bool, str]:

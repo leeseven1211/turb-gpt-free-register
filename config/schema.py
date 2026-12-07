@@ -205,6 +205,7 @@ _DEFAULTS: dict[str, Any] = {
     "OPENAI_CF_PREFLIGHT_ENABLED": False,
     "REGISTRATION_DRIVER": "roxy",
     "SENTINEL_RS_BIN": "",
+    "SENTINEL_RS_REFRESH_BIN": "",
     "SENTINEL_RS_TIMEOUT_SECONDS": 1200,
     "SENTINEL_RS_LOG_LEVEL": "info",
     "REGISTRATION_AUTH_MODE": "password",
@@ -668,6 +669,10 @@ _FIELD_DEFINITIONS = [
     {
         "key": "ACCOUNT_AT_REFRESH_DRIVER", "file": "account.py", "type": "str", "group": "账号补全",
         "label": "刷新 AT 驱动", "help": "protocol 使用所选协议版本刷新；browser_roxy 直接使用 Roxy 指纹浏览器重新登录；rust 使用 sentinel-rs 原生内核（先复用会话，再按挑战重登）。普通查活保持独立。",
+    },
+    {
+        "key": "SENTINEL_RS_REFRESH_BIN", "file": "sentinel_rs.py", "type": "str", "group": "账号补全",
+        "label": "Rust 刷新专用二进制", "help": "可选，仅供普通 Rust 刷新 AT 使用；留空沿用原产物。注册、原生改密命令和严格设备回放仍使用原产物，不改变已有快照的构建绑定。部署固定路径优先。",
     },
     {
         "key": "ACCOUNT_AT_REFRESH_COUNTRY", "file": "account.py", "type": "str", "group": "账号补全",
