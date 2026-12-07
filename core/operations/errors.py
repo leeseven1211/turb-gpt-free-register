@@ -1558,7 +1558,7 @@ _CAUSE_DETAILS: dict[str, tuple[str, str]] = {
     "password_reset_rejected": ("AUTH-PWD-RESET-005", "重置密码请求被拒绝"),
     "password_reset_rate_limited": ("AUTH-PWD-RESET-006", "重置密码请求被限流"),
     "password_reset_unconfirmed": ("AUTH-PWD-RESET-007", "新密码已提交但重新登录未确认"),
-    "password_reset_checkpoint_failed": ("AUTH-PWD-RESET-008", "新密码候选写入失败"),
+    "password_reset_checkpoint_failed": ("AUTH-PWD-RESET-008", "密码检查点恢复或写入失败"),
     "password_reset_request_unknown": ("AUTH-PWD-RESET-009", "重置密码结果未知"),
     "password_reset_execution_fence_missing": ("AUTH-PWD-RESET-010", "改密缺少当前执行租约"),
     "password_reset_failed": ("AUTH-PWD-RESET-011", "协议改密执行失败"),

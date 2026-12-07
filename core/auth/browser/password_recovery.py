@@ -20,7 +20,8 @@ class PasswordRecoverySession:
     def checkpoint(self) -> store.PrivateCheckpoint | None:
         return self._checkpoint
 
-    def resume(self, *, device_replay_provenance: dict | None = None) -> bool:
+    def resume(self, *, device_replay_provenance: dict | None = None,
+               allow_prepared_password_add: bool = False) -> bool:
         provenance = (
             device_replay_provenance
             if device_replay_provenance is not None
@@ -29,6 +30,7 @@ class PasswordRecoverySession:
         self._checkpoint = store.resume_password_recovery(
             **self._owner, intent="password_change",
             **({"device_replay_provenance": provenance} if provenance is not None else {}),
+            **({"allow_prepared_password_add": True} if allow_prepared_password_add else {}),
         )
         if self._checkpoint is not None and provenance is not None:
             self._device_replay_provenance = provenance

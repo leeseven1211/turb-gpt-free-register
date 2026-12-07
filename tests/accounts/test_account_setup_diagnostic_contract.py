@@ -22,6 +22,65 @@ from webui import runtime as web_runtime
 from webui.routes import operations
 
 
+def test_checkpoint_resume_cause_remains_classified_through_current_and_historical_diagnostics():
+    from core.operations.diagnostics import normalize_diagnostic
+    from core.operations.diagnostics.adapters.account_setup import reset_diagnostic
+    from core.operations.diagnostics.adapters.registry import adapt_historical_diagnostic
+
+    saved = {
+        "ok": False, "status": "failed", "error": "password_reset_checkpoint_failed",
+        "cause_code": "recovery_intent_conflict", "stage": "password_checkpoint",
+        "failure_stage": "password_checkpoint", "mutation_submitted": False,
+        "action_dispatched": False, "remote_receipt_state": "not_submitted",
+    }
+    run = {"id": 2, "run_id": 2, "task_id": 1, "task_type": "password_change", "status": "failed",
+           "result_summary": {"cause_code": "recovery_intent_conflict", "step_results": {"password": saved}}}
+    for observation in (reset_diagnostic(saved), adapt_historical_diagnostic(run)):
+        diagnostic = observation
+        for _ in range(2):
+            diagnostic = normalize_diagnostic(context=run, observation=diagnostic, evidence=[], legacy=run)
+            primary = diagnostic["primary"]
+            assert primary["reason_code"] == "password_reset_checkpoint_failed"
+            assert primary["category"] == "local_runtime"
+            assert primary["resolution"] == "identified"
+            assert primary["location"]["stage"] == "password_checkpoint"
+            assert primary["evidence"]["upstream_code"] == "recovery_intent_conflict"
+            password = next(item for item in diagnostic["actions"] if item["operation"] == "password_reset")
+            assert password["submission"] == "not_submitted"
+            assert password["response"] == "not_applicable"
+
+
+def test_checkpoint_history_validates_cause_identity_even_when_route_details_are_present():
+    from core.operations.diagnostics import normalize_diagnostic
+    from core.operations.diagnostics.adapters.registry import adapt_historical_diagnostic
+
+    saved = {
+        "ok": False, "status": "failed", "error": "password_reset_checkpoint_failed",
+        "cause_code": "recovery_intent_conflict", "stage": "password_checkpoint",
+        "mutation_submitted": False, "route_failure": {"operation": "password_reset"},
+        "cause_diagnostics": {"scope": {"run_id": 99}},
+    }
+    run = {"id": 2, "run_id": 2, "task_id": 1, "task_type": "password_change", "status": "failed",
+           "result_summary": {"step_results": {"password": saved}}}
+    observation = adapt_historical_diagnostic(run)
+    result = normalize_diagnostic(context=run, observation=observation, evidence=[], legacy=run)
+    assert result["primary"]["resolution"] == "missing"
+    assert not result["actions"]
+
+
+def test_checkpoint_failure_after_dispatch_keeps_submitted_password_reset_evidence():
+    from core.operations.diagnostics.adapters.account_setup import reset_diagnostic
+
+    result = reset_diagnostic({
+        "ok": False, "error": "password_reset_checkpoint_failed", "cause_code": "version_conflict",
+        "stage": "login_password", "mutation_submitted": True, "remote_receipt_state": "unknown",
+    })
+    password = next(item for item in result["actions"] if item["operation"] == "password_reset")
+    assert password["submission"] == "submitted"
+    assert password["response"] == "unobserved"
+    assert password["business_result"] == "unconfirmed"
+
+
 def test_historical_setup_uses_saved_steps_and_never_promotes_unexecuted():
     from core.operations.diagnostics import normalize_diagnostic
     from core.operations.diagnostics.adapters import account_setup

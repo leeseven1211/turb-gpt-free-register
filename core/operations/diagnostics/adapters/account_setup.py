@@ -198,6 +198,19 @@ def _login_reset_diagnostic(result, *, submitted=None):
             "actions": [_not_submitted("password_reset"), verify]}
 
 
+def _checkpoint_reset_diagnostic(result):
+    """检查点本地失败保留稳定分类，底层恢复原因作为独立证据。"""
+    if ("password_reset_checkpoint_failed" not in (result.get("error"), result.get("error_code"))
+            or result.get("ok") is True or result.get("status") == "not_executed"):
+        return None
+    return {"primary": failure(
+        "password_reset_checkpoint_failed", step="set_password",
+        stage=identifier(result.get("failure_stage") or result.get("stage")),
+        operation="password_reset", component="postgres",
+        fields={**mapping(result.get("cause_diagnostics")), "upstream_code": identifier(result.get("cause_code"))},
+    )}
+
+
 def reset_diagnostic(result, *, submitted=None, accepted=False):
     if login := _login_reset_diagnostic(result, submitted=submitted):
         return login
@@ -205,8 +218,11 @@ def reset_diagnostic(result, *, submitted=None, accepted=False):
     confirmed = result.get("password_confirmed") is True or result.get("password_reset") == "confirmed"
     if submitted is None:
         submitted = result.get("mutation_submitted")
+    checkpoint = _checkpoint_reset_diagnostic(result)
     observation = step_diagnostic("password", result, operation="password_reset")
-    if confirmed and not result.get("ok"):
+    if checkpoint:
+        observation["primary"] = checkpoint["primary"]
+    elif confirmed and not result.get("ok"):
         fields = mapping(result.get("cause_diagnostics"))
         code = result.get("cause_code") or result.get("error")
         operation = "local_writeback" if stage in _RESET_LOCAL_STAGES else "password_reset"
@@ -405,22 +421,23 @@ def historical_observation(run, evidence):
             code = legacy_error
         detail = mapping(saved.get("route_failure") or saved.get("cause_diagnostics"))
         login = _login_reset_diagnostic(saved) if step == "password" and task_type == "password_reset_required" else None
-        # 登录前置诊断实际读取 cause_diagnostics；存在 route_failure 时也必须校验这份来源。
-        login_detail = mapping(saved.get("cause_diagnostics")) if login else {}
-        identity = _historical_identity(owner, summary, envelope, saved, detail, login_detail)
+        checkpoint = _checkpoint_reset_diagnostic(saved) if step == "password" else None
+        # 固定边界诊断实际读取 cause_diagnostics；存在 route_failure 时也必须校验这份来源。
+        boundary_detail = mapping(saved.get("cause_diagnostics")) if login or checkpoint else {}
+        identity = _historical_identity(owner, summary, envelope, saved, detail, boundary_detail)
         if identity is None:
             continue
         request_id = identity.get("request_id")
         operation = _request_operation(detail.get("operation") or saved.get("operation"))
         stage = identifier(saved.get("failure_stage") or saved.get("stage"))
         ok = saved.get("ok") is True or status in {"success", "completed"}
-        observed = login or step_diagnostic(step, {
+        observed = login or checkpoint or step_diagnostic(step, {
             "status": status, "ok": ok, "error_code": code, "route_failure": {**detail, "operation": operation},
         })
-        if login:
-            code = login["primary"]["reason_code"]
-            operation = login["primary"]["location"]["operation"]
-            stage = login["primary"]["location"]["stage"]
+        if boundary := login or checkpoint:
+            code = boundary["primary"]["reason_code"]
+            operation = boundary["primary"]["location"]["operation"]
+            stage = boundary["primary"]["location"]["stage"]
         problem = observed.get("primary")
         if problem and code and code not in REASONS and code not in REASON_ALIASES and status != "not_executed":
             # 某些步骤适配会把旧未登记码概括成通报名，历史仍保留原码与缺口精度。

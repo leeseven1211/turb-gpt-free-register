@@ -461,7 +461,8 @@ def _takeover(cur, row: dict, owner: _Owner) -> dict:
 
 def _prepare_or_resume(owner_values: dict, candidate_factory: Callable[[], str] | None,
                        intent: str | None = None,
-                       device_replay_provenance: dict | None = None) -> PrivateCheckpoint | None:
+                       device_replay_provenance: dict | None = None,
+                       *, allow_prepared_password_add: bool = False) -> PrivateCheckpoint | None:
     owner = _owner(owner_values)
     expected_provenance = _normalize_device_replay_provenance(
         device_replay_provenance, required=device_replay_provenance is not None
@@ -479,8 +480,16 @@ def _prepare_or_resume(owner_values: dict, candidate_factory: Callable[[], str] 
         if pending:
             payload = _credentials(pending, cipher)
             pending, payload = _restore_recovery_intent(cur, pending, payload, cipher)
+            change_intent = False
             if intent is not None and payload.get("intent", "password_change") != intent:
-                raise PasswordRecoveryError("recovery_intent_conflict")
+                change_intent = (
+                    allow_prepared_password_add and candidate_factory is None
+                    and intent == "password_change" and payload.get("intent") == "password_add"
+                    and owner.purpose == pending["purpose"] == "manual" and pending["state"] == "prepared"
+                    and _manual_password_change_task_id(cur, owner) is not None
+                )
+                if not change_intent:
+                    raise PasswordRecoveryError("recovery_intent_conflict")
             stored_provenance = _normalize_device_replay_provenance(
                 payload.get("device_replay_provenance"), required=False
             )
@@ -492,28 +501,35 @@ def _prepare_or_resume(owner_values: dict, candidate_factory: Callable[[], str] 
             _validate_password(owner, account, attempts, payload, key,
                                allow_candidate=pending["state"] in {"started", "unknown"})
             taken = _takeover(cur, pending, owner)
+            changed = change_intent
+            if change_intent:
+                # 只有未派发补密码候选可以衔接独立改密，原候选和归属历史留在密文中。
+                payload["intent_history"] = [*payload.get("intent_history", []), {
+                    "intent": "password_add", "state": pending["state"],
+                    "operation_run_id": pending["operation_run_id"],
+                }]
+                payload["intent"] = "password_change"
             task_id = _manual_password_change_task_id(cur, owner)
             if task_id is not None:
                 task_ids = _completion_task_ids(payload)
                 origin_task_id = _manual_password_change_task_id_for_run(
                     cur, pending["operation_run_id"]
                 )
-                changed = False
                 if origin_task_id is not None and origin_task_id not in task_ids:
                     task_ids.append(origin_task_id)
                     changed = True
                 if task_id not in task_ids:
                     task_ids.append(task_id)
                     changed = True
-                if changed:
-                    payload["completion_task_ids"] = task_ids
-                    encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
-                    cur.execute(
-                        f"UPDATE {pg.qualified(_TABLE)} SET credential_ciphertext=%s,updated_at=now() "
-                        "WHERE id=%s RETURNING *",
-                        (encrypted, int(taken["id"])),
-                    )
-                    taken = cur.fetchone()
+                payload["completion_task_ids"] = task_ids
+            if changed:
+                encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
+                cur.execute(
+                    f"UPDATE {pg.qualified(_TABLE)} SET credential_ciphertext=%s,updated_at=now() "
+                    "WHERE id=%s RETURNING *",
+                    (encrypted, int(taken["id"])),
+                )
+                taken = cur.fetchone()
             return _checkpoint(taken, cipher)
         if candidate_factory is None:
             return None
@@ -554,9 +570,11 @@ def prepare_password_recovery(*, candidate_factory: Callable[[], str], intent: s
 
 def resume_password_recovery(*, intent: str | None = None,
                              device_replay_provenance: dict | None = None,
+                             allow_prepared_password_add: bool = False,
                              **owner) -> PrivateCheckpoint | None:
     """只恢复待完成候选，允许在原执行结束后交给合法的新执行。"""
-    return _prepare_or_resume(owner, None, intent, device_replay_provenance)
+    return _prepare_or_resume(owner, None, intent, device_replay_provenance,
+                              allow_prepared_password_add=allow_prepared_password_add)
 
 
 def resume_manual_password_change(*, device_replay_provenance: dict | None = None,

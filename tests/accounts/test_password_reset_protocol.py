@@ -19,6 +19,35 @@ from tests.support_pg import PostgresTestCase
 
 
 class ProtocolPasswordResetRefreshTests(unittest.TestCase):
+    def test_checkpoint_resume_failure_is_not_submitted_before_authentication(self):
+        account = {"id": 42, "email": "password-reset@example.test"}
+        for boundary in ("resume_manual_password_change", "resume_password_recovery"):
+            with (
+                self.subTest(boundary=boundary),
+                patch("core.db.get_account_by_email", return_value=account),
+                patch.object(recovery_store, "resume_manual_password_change", return_value=None) as manual_resume,
+                patch.object(recovery_store, "resume_password_recovery", return_value=None) as resume,
+                patch.object(reset, "_refresh_before_reset") as refresh,
+                patch.object(reset, "_network_preflight_with_retry") as preflight,
+            ):
+                failed_resume = manual_resume if boundary == "resume_manual_password_change" else resume
+                failed_resume.side_effect = recovery_store.PasswordRecoveryError("recovery_intent_conflict")
+                result = reset.run_protocol_password_reset(
+                    account["email"],
+                    execution_fence={"run_id": 7, "execution_id": "worker", "lease_token": "lease"},
+                )
+
+            self.assertIs(result.get("mutation_submitted"), False)
+            self.assertIs(result.get("action_dispatched"), False)
+            self.assertEqual("not_submitted", result.get("remote_receipt_state"))
+            self.assertEqual("password_checkpoint", result.get("stage"))
+            self.assertEqual("password_checkpoint", result.get("failure_stage"))
+            self.assertEqual("recovery_intent_conflict", result.get("cause_code"))
+            self.assertIn("另一种密码操作", result["message"])
+            self.assertFalse(result.get("request_unknown"))
+            refresh.assert_not_called()
+            preflight.assert_not_called()
+
     def test_candidate_credentials_are_context_local_and_restore_after_exception(self):
         account = {
             "email": "password-reset@example.test",

@@ -6,7 +6,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from core.accounts import operation_results, setup_execution
+from core.accounts.password_setup import reset
 from core.operations import task_gateway
+from core.storage.accounts import password_recovery as recovery_store
 
 
 EMAIL = "p1-receipt@example.test"
@@ -54,6 +56,31 @@ def _setup_result(password: dict) -> dict:
         "step_results": {"password": password},
         "password_setup": dict(password),
     }
+
+
+def test_checkpoint_failure_stays_failed_through_setup_receipt_and_normalization():
+    with (
+        patch.object(operation_results.db, "get_account_by_email", return_value=_account()),
+        patch.object(recovery_store, "resume_manual_password_change", side_effect=(
+            recovery_store.PasswordRecoveryError("recovery_intent_conflict")
+        )),
+    ):
+        password = reset.run_protocol_password_reset(
+            EMAIL, execution_fence={"run_id": 702, "execution_id": "worker", "lease_token": "lease"},
+        )
+    result = _setup_result(password)
+    state, detail = operation_results.account_setup_receipt(
+        7, EMAIL, {"password"}, result, task_type="password_change",
+    )
+
+    assert state == "not_submitted"
+    assert detail["mutation_submitted"] is False
+    assert detail["action_dispatched"] is False
+    normalized = operation_results.safe_operation_result(result)
+    assert normalized.status == "failed"
+    assert normalized.error == "recovery_intent_conflict"
+    assert normalized.summary["cause_code"] == "recovery_intent_conflict"
+    assert normalized.summary["stage"] == "password_checkpoint"
 
 
 def test_p1_success_requires_complete_credentials_and_business_evidence():

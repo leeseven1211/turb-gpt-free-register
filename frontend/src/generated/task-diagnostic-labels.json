@@ -164,7 +164,7 @@
     "internal.request_prepare": "请求准备失败",
     "account_setup_local_commit_failed": "账号配置写回未完成",
     "c2a_scan_storage_unavailable": "巡检存储不可用",
-    "password_reset_checkpoint_failed": "新密码未保存",
+    "password_reset_checkpoint_failed": "密码检查点失败",
     "password_recovery_database_error": "恢复检查点存储失败",
     "refresh_local_commit_failed": "凭据刷新写回未完成",
     "registration_checkpoint_failed": "注册检查点写入失败",

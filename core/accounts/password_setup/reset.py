@@ -588,14 +588,20 @@ def _run_password_reset(
         # 当前 durable Task 已确认的密码归属优先，不能被后来任务的候选接管。
         recovery.resume_manual_password_change()
         if recovery.checkpoint is None:
-            recovery.resume()
+            recovery.resume(allow_prepared_password_add=True)
     except (CancellationRequested, OperationCancelled, OperationLeaseLost):
         raise
     except recovery_store.PasswordRecoveryError as exc:
+        from core.operations.errors import classify_task_error
+
+        cause = classify_task_error("", error_code=f"password_recovery_{exc.code}") or {}
         return _error(
             "password_reset_checkpoint_failed",
             "runtime",
-            message=f"改密检查点不可用：{exc.code}",
+            message=f"改密检查点不可用：{cause.get('cause_summary') or exc.code}",
+            stage="password_checkpoint",
+            cause_code=exc.code,
+            mutation_submitted=False,
         )
     prior_request_unknown = getattr(recovery.checkpoint, "state", "") in {"started", "unknown"}
     replay_context["prior_request_unknown"] = prior_request_unknown
