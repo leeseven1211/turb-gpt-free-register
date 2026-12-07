@@ -163,9 +163,12 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
         self.assertEqual(20, fields["PROXY_POOL_MAX_SIZE"]["default"])
         self.assertEqual(0, fields["PROXY_POOL_WAIT_TIMEOUT"]["default"])
         self.assertEqual(300, fields["PROXY_POOL_MIN_TTL"]["default"])
-        self.assertEqual(60, fields["PROXY_POOL_CHECK_INTERVAL"]["default"])
+        self.assertNotIn("PROXY_POOL_CHECK_INTERVAL", fields)
+        self.assertEqual(600, fields["PROXY_POOL_PENDING_MIN_REMAINING"]["default"])
         self.assertEqual(300, fields["PROXY_POOL_MAX_IDLE"]["default"])
         self.assertEqual(2, fields["PROXY_POOL_WORKERS"]["default"])
+        values = config_schema.validate_config_updates({"PROXY_POOL_PENDING_MIN_REMAINING": 0})
+        self.assertEqual(0, values["PROXY_POOL_PENDING_MIN_REMAINING"])
         with self.assertRaises(config_schema.ConfigValidationError):
             config_schema.validate_config_updates({"PROXY_POOL_MIN_READY": 21, "PROXY_POOL_MAX_SIZE": 20})
         values = config_schema.validate_config_updates({"PROXY_POOL_MIN_READY": 3, "PROXY_POOL_MAX_SIZE": 5})
@@ -357,7 +360,7 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
             env_loader._LOADED = old_loaded
             importlib.reload(account_config)
 
-    def test_account_action_proxy_modes_are_editable_with_safe_defaults(self):
+    def test_account_action_proxy_modes_keep_fixed_defaults_without_webui_editing(self):
         fields = {item["key"]: item for item in config_editor.EDITABLE_FIELDS}
         expected = {
             "ACCOUNT_PASSWORD_PROXY_MODE": "registration",
@@ -367,8 +370,7 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
             "ACCOUNT_REFRESH_AT_PROXY_MODE": "registration",
             "ACCOUNT_CODEX_PROXY_MODE": "registration",
         }
-        self.assertTrue(set(expected).issubset(fields))
-        self.assertTrue(all(fields[key]["group"] == "代理与网络" for key in expected))
+        self.assertTrue(set(expected).isdisjoint(fields))
         for key, default in expected.items():
             self.assertEqual(default, getattr(account_config, key))
 
@@ -384,12 +386,12 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
                 "ACCOUNT_CODEX_PROXY_MODE": "pool",
             }, clear=False):
                 reloaded = importlib.reload(account_config)
-                self.assertEqual("provider:1024proxy", reloaded.ACCOUNT_PASSWORD_PROXY_MODE)
-                self.assertEqual("pool", reloaded.ACCOUNT_2FA_PROXY_MODE)
+                self.assertEqual("registration", reloaded.ACCOUNT_PASSWORD_PROXY_MODE)
+                self.assertEqual("registration", reloaded.ACCOUNT_2FA_PROXY_MODE)
                 self.assertEqual("direct", reloaded.ACCOUNT_PLAN_CHECK_PROXY_MODE)
-                self.assertEqual("registration", reloaded.ACCOUNT_LIVE_CHECK_PROXY_MODE)
-                self.assertEqual("provider:other", reloaded.ACCOUNT_REFRESH_AT_PROXY_MODE)
-                self.assertEqual("pool", reloaded.ACCOUNT_CODEX_PROXY_MODE)
+                self.assertEqual("direct", reloaded.ACCOUNT_LIVE_CHECK_PROXY_MODE)
+                self.assertEqual("registration", reloaded.ACCOUNT_REFRESH_AT_PROXY_MODE)
+                self.assertEqual("registration", reloaded.ACCOUNT_CODEX_PROXY_MODE)
         finally:
             env_loader._LOADED = old_loaded
             importlib.reload(account_config)
@@ -546,17 +548,22 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
             env_loader._LOADED = old_loaded
             importlib.reload(codex_config)
 
-    def test_account_batch_workers_are_managed_in_general_config(self):
+    def test_account_batch_workers_are_migrated_to_concurrency_config(self):
         fields = {item["key"]: item for item in config_editor.EDITABLE_FIELDS}
-        self.assertIn("ACCOUNT_BATCH_WORKERS", fields)
-        self.assertEqual(fields["ACCOUNT_BATCH_WORKERS"]["group"], "通用配置")
+        self.assertNotIn("ACCOUNT_BATCH_WORKERS", fields)
+        for key in ("GLOBAL_TASK_WORKERS", "ACCOUNT_LIVE_CHECK_WORKERS", "ACCOUNT_TOKEN_REFRESH_WORKERS", "ACCOUNT_PLAN_CHECK_WORKERS"):
+            self.assertEqual("并发控制", fields[key]["group"])
+        with self.assertRaises(config_schema.ConfigValidationError) as error:
+            config_schema.validate_config_updates({"ACCOUNT_BATCH_WORKERS": 7})
+        self.assertEqual("concurrency_config_migrated", error.exception.code)
+        self.assertEqual(3, codex_config.ACCOUNT_BATCH_WORKERS)
 
         old_loaded = env_loader._LOADED
         env_loader._LOADED = True
         try:
             with patch.dict(os.environ, {"ACCOUNT_BATCH_WORKERS": "7"}, clear=False):
                 reloaded = importlib.reload(codex_config)
-                self.assertEqual(reloaded.ACCOUNT_BATCH_WORKERS, 7)
+                self.assertEqual(3, reloaded.ACCOUNT_BATCH_WORKERS)
         finally:
             env_loader._LOADED = old_loaded
             importlib.reload(codex_config)
@@ -627,16 +634,17 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
     def test_1024proxy_fields_are_webui_editable(self):
         fields = {item["key"]: item for item in config_editor.EDITABLE_FIELDS}
         expected = {
-            "REGISTRATION_PROXY_MODE", "PROXY_1024_API_URL", "PROXY_1024_REGION", "PROXY_1024_PROTOCOL",
-            "PROXY_1024_SESSION_MINUTES", "PROXY_1024_ROTATE_SESSION_TIME", "PROXY_1024_API_TIMEOUT",
+            "REGISTRATION_PROXY_MODE", "PROXY_1024_API_URL", "PROXY_1024_PROTOCOL",
+            "PROXY_1024_SESSION_MINUTES", "PROXY_1024_API_TIMEOUT",
             "PROXY_1024_MAX_ATTEMPTS", "PROXY_1024_ACQUIRE_TIMEOUT", "PROXY_1024_VALIDATE",
             "PROXY_1024_VALIDATE_ATTEMPTS",
             "PROXY_1024_RECENT_TTL", "PROXY_1024_ACQUIRE_INTERVAL",
             "REGISTRATION_PROXY_RETRIES", "REGISTRATION_PROXY_RETRY_DELAY",
             "ACCOUNT_ACTION_PROXY_RETRIES", "ACCOUNT_ACTION_PROXY_RETRY_DELAY",
-            "ACCOUNT_ACTION_PROXY_MODE", "ACCOUNT_ACTION_PROXY",
         }
         self.assertTrue(expected.issubset(fields))
+        retired = {"PROXY_1024_REGION", "PROXY_1024_ROTATE_SESSION_TIME", "ACCOUNT_ACTION_PROXY_MODE", "ACCOUNT_ACTION_PROXY"}
+        self.assertTrue(retired.isdisjoint(fields))
         self.assertEqual(fields["PROXY_1024_API_URL"]["group"], "代理与网络")
         self.assertTrue(fields["PROXY_1024_API_URL"]["secret"])
 
