@@ -544,7 +544,7 @@ class AccountChangeActionTests(unittest.TestCase):
 
     def test_change_task_types_have_progress_templates(self):
         self.assertEqual(
-            ["network", "browser", "authenticate", "set_password", "result"],
+            ["network", "browser", "authenticate", "set_password", "password_completion", "result"],
             [step["id"] for step in task_progress._template("password_change")],
         )
         self.assertEqual(
