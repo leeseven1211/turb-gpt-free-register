@@ -635,9 +635,7 @@ def create_accounts_blueprint(context: WebUIContext):
             return jsonify({"ok": False, "error": "action 只支持 password、twofa、password_change、password_reset、twofa_change、complete"}), 400
         if not isinstance(raw_ids, list) or not raw_ids:
             return jsonify({"ok": False, "error": "account_ids 必须是非空数组"}), 400
-        if action in {"password_change", "password_reset", "twofa_change"} and len(raw_ids) > 20:
-            return jsonify({"ok": False, "error": "修改密码、重置密码或修改 2FA 单次最多操作 20 个账号"}), 400
-        if len(raw_ids) > 500:
+        if action not in {"password_change", "password_reset", "twofa_change"} and len(raw_ids) > 500:
             return jsonify({"ok": False, "error": "单次最多操作 500 个账号"}), 400
         result = account_bulk_submission.submit_accounts(
             raw_ids, operation=action, trigger=f"manual_account_{action}_bulk",

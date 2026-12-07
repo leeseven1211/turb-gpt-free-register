@@ -97,6 +97,31 @@ class AccountBulkSubmissionTests(PostgresTestCase):
         self.assertEqual(task["run_data"]["task_trigger"], "manual_account_setup_bulk")
         self.assertEqual(task["run_data"]["config_snapshot"]["password_driver"], "protocol")
 
+    def test_change_bulk_above_previous_limits_queues_all_existing_accounts(self):
+        settings = {"password_driver": "protocol", "twofa_driver": "protocol"}
+        for index, operation in enumerate(("password_change", "password_reset", "twofa_change")):
+            first_id = 1000 * index + 1
+            ids = list(range(first_id, first_id + 501))
+            self.seed(records.ACCOUNTS, [
+                {"id": account_id, "email": f"account-{account_id}@example.test", "access_token": "synthetic"}
+                for account_id in ids[:21]
+            ])
+            with patch.object(bulk_submission, "_capture", return_value=(settings, tuple(settings), settings)), \
+                    patch("core.runtime.capabilities.account_setup_unavailable", return_value=None), \
+                    patch("core.operations.task_gateway.notify_dispatch"):
+                result = bulk_submission.submit_accounts(ids, operation=operation)
+            self.assertEqual(21, result["started_count"])
+            self.assertEqual(ids[:21], [item["id"] for item in result["started"]])
+            self.assertEqual(480, result["skipped_count"])
+            self.assertTrue(all(item["reason"] == "账号不存在" for item in result["skipped"]))
+            tasks = [task for task in self.tasks() if task["account_id"] in ids[:21]]
+            self.assertEqual(21, len(tasks))
+            self.assertTrue(all(task["status"] == "queued" for task in tasks))
+            self.assertTrue(all(task["task_type"] == {
+                "password_change": "password_change", "password_reset": "password_reset_required",
+                "twofa_change": "twofa_change",
+            }[operation] for task in tasks))
+
     def test_token_freezes_driver_and_invalid_email_fallback_without_reading_single_accounts(self):
         self.account(7, email_invalid=True)
         snapshot = {"refresh_driver": "protocol", "refresh_protocol_version": "v1"}

@@ -34,7 +34,22 @@ describe('setup and change actions',()=>{
   it('bulk setup sends cross-page IDs and preserves skipped count/task type',async()=>{fetchMock.mockResolvedValue(json(receipt({skipped:[{id:11,reason:'busy'}]}),202));const h=setup();await h.actions.invoke('setupSelectedAccounts',context());expect(fetchMock.mock.calls[0]![0]).toBe('/api/accounts/setup-bulk');expect(body()).toEqual({account_ids:[7,11]});expect(messages(h)).toContain('已开始补齐 1 个，跳过 1 个');expect(h.deps.openTasks).toHaveBeenCalledWith({filters:{target:'',type:'account_setup_retry'}});});
   it.each([['password','password_setup'],['twofa','twofa_setup'],['password_change','password_change'],['password_reset','password_reset_required'],['twofa_change','twofa_change'],['complete','account_completion']])('single %s preserves body and opens the accepted task',async(action,type)=>{fetchMock.mockResolvedValue(json(receipt(),202));const h=setup();await h.actions.invoke(`account-action:${action}`,context(['7']));expect(fetchMock.mock.calls[0]![0]).toBe('/api/accounts/7/action');expect(body()).toEqual({action});expect(h.deps.openTask).toHaveBeenCalledWith(71,72);expect(h.deps.openTasks).not.toHaveBeenCalled();});
   it.each([['addPasswordSelectedAccounts','password','password_setup'],['addTwofaSelectedAccounts','twofa','twofa_setup'],['changePasswordSelectedAccounts','password_change','password_change'],['resetPasswordSelectedAccounts','password_reset','password_reset_required'],['changeTwofaSelectedAccounts','twofa_change','twofa_change'],['completeSelectedAccounts','complete','account_completion']])('%s 提交批量账号并按类型打开任务列表',async(descriptor,action,type)=>{fetchMock.mockResolvedValue(json(receipt(),202));const h=setup();await h.actions.invoke(descriptor,context());expect(fetchMock.mock.calls[0]![0]).toBe('/api/accounts/action-bulk');expect(body()).toEqual({account_ids:[7,11],action});expect(h.deps.openTasks).toHaveBeenCalledWith({filters:{type,target:''}});});
-  it.each(['changePasswordSelectedAccounts','resetPasswordSelectedAccounts','changeTwofaSelectedAccounts'])('%s rejects more than20 before confirm or HTTP',async descriptor=>{const h=setup();await h.actions.invoke(descriptor,context(Array.from({length:21},(_,i)=>String(i+1))));expect(fetchMock).not.toHaveBeenCalled();expect(h.callbacks.confirm).not.toHaveBeenCalled();expect(messages(h)).toContain('单次最多操作 20 个账号');});
+  it.each([
+    ['changePasswordSelectedAccounts','password_change','password_change'],
+    ['resetPasswordSelectedAccounts','password_reset','password_reset_required'],
+    ['changeTwofaSelectedAccounts','twofa_change','twofa_change'],
+  ])('%s 超过原数量上限时完整提交选中账号',async(descriptor,action,type)=>{
+    for(const count of [21,501]){
+      fetchMock.mockClear();fetchMock.mockResolvedValue(json(receipt({started_count:count}),202));
+      const ids=Array.from({length:count},(_,i)=>String(i+1)),h=setup();
+      await h.actions.invoke(descriptor!,context(ids));
+      expect(h.callbacks.confirm).toHaveBeenCalledWith(expect.stringContaining(`${count} 个账号`));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0]![0]).toBe('/api/accounts/action-bulk');
+      expect(body()).toEqual({account_ids:ids.map(Number),action});
+      expect(h.deps.openTasks).toHaveBeenCalledWith({filters:{type,target:''}});
+    }
+  });
   it('preserves bulk server validation and does not add automatic chunks or 20-limit to supplementation',async()=>{fetchMock.mockResolvedValue(json({ok:false,error:'单次最多 500 个账号'},400));const h=setup();await h.actions.invoke('addPasswordSelectedAccounts',context(Array.from({length:501},(_,i)=>String(i+1))));expect(fetchMock).toHaveBeenCalledTimes(1);expect(body().account_ids).toHaveLength(501);expect(messages(h)).toContain('单次最多 500');});
   it('单账号续跑打开任务详情，批量混合动作保留两类任务类型',async()=>{fetchMock.mockResolvedValueOnce(json(receipt({registration_resume:true}),202)).mockResolvedValueOnce(json(receipt({started:[{registration_resume:true},{registration_resume:false}]}),202));const h=setup();await h.actions.invoke('account-action:twofa',context(['7']));await h.actions.invoke('addTwofaSelectedAccounts',context());expect(h.deps.openTask).toHaveBeenCalledWith(71,72);expect(h.deps.openTasks).toHaveBeenCalledWith({filters:{type:'registration_resume,twofa_setup',target:''}});});
   it('受理后的补齐刷新失败仍打开任务详情且不重复提交',async()=>{fetchMock.mockResolvedValue(json(receipt(),202));const h=setup({refresh:async()=>{throw new Error('refresh offline');}});await h.actions.invoke('account-setup',context(['7']));expect(fetchMock).toHaveBeenCalledTimes(1);expect(h.deps.openTask).toHaveBeenCalledTimes(1);expect(messages(h)).toContain('请求已处理，但页面更新失败');});

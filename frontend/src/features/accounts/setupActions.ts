@@ -178,9 +178,6 @@ export function createAccountSetupActions(base: AccountActionDependencies, deps:
       pending.add(key);
       // Capture the account-level retry guard before an asynchronous confirmation opens a duplicate path.
       if (isRetry(name)) {retryIds = context.accountIds; retryIds.forEach(value => retryPending.add(value));}
-      if (action && !isSingle(name) && ['password_change', 'password_reset', 'twofa_change'].includes(action) && ids.length > 20) {
-        base.notify('修改密码、重置密码或修改 2FA 单次最多操作 20 个账号'); return;
-      }
       let confirmation: string;
       if (name === 'account-setup') confirmation = `补齐账号配置？\n\n${labelEmail}\n\n只执行账号密码、套餐查询和 Authenticator 2FA，不执行 Codex 授权。`;
       else if (name === 'setupSelectedAccounts') confirmation = `确定补齐选中的 ${ids.length} 个账号配置吗？\n\n只执行：账号密码、套餐查询、Authenticator 2FA。\n不会执行 Codex 授权。`;

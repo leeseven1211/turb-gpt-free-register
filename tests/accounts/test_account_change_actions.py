@@ -588,19 +588,30 @@ class AccountChangeActionTests(unittest.TestCase):
         self.assertTrue(submit.call_args.kwargs["data"]["force_twofa_change"])
         self.assertFalse(submit.call_args.kwargs["data"]["force_password_reset"])
 
-    def test_change_bulk_is_capped_at_twenty_accounts(self):
+    def test_change_bulk_submits_the_full_selection_without_a_count_limit(self):
+        from core.accounts import bulk_submission
         from webui.routes.accounts import create_accounts_blueprint
 
         app = Flask("test-account-change-route")
         context = runtime.WebUIContext(app, logging.getLogger("test-account-change-route"))
         app.register_blueprint(create_accounts_blueprint(context))
-        response = app.test_client().post(
-            "/api/accounts/action-bulk",
-            json={"action": "password_change", "account_ids": list(range(21))},
-        )
+        for action in ("password_change", "password_reset", "twofa_change"):
+            for count in (21, 501):
+                ids = list(range(1, count + 1))
+                with self.subTest(action=action, count=count), patch.object(
+                    bulk_submission, "submit_accounts", return_value={
+                        "accepted": True, "started_count": count, "skipped": [],
+                    },
+                ) as submit:
+                    response = app.test_client().post(
+                        "/api/accounts/action-bulk", json={"action": action, "account_ids": ids},
+                    )
 
-        self.assertEqual(400, response.status_code)
-        self.assertIn("20", response.get_json()["error"])
+                    self.assertEqual(202, response.status_code)
+                    self.assertEqual(count, response.get_json()["started_count"])
+                    submit.assert_called_once_with(
+                        ids, operation=action, trigger=f"manual_account_{action}_bulk",
+                    )
 
     def test_force_twofa_reconfigure_disables_existing_toggle_before_enrollment(self):
         driver = Mock()

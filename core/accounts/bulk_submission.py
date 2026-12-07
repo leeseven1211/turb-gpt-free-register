@@ -178,7 +178,7 @@ def submit_accounts(account_ids, *, operation, trigger="manual_bulk", parameters
         raise ValueError("不支持的账号批量操作")
     if not isinstance(account_ids, (list, tuple)) or not account_ids:
         raise ValueError("account_ids 必须是非空数组")
-    if operation != "token" and len(account_ids) > (20 if operation in {"password_change", "password_reset", "twofa_change"} else 500):
+    if operation not in {"token", "password_change", "password_reset", "twofa_change"} and len(account_ids) > 500:
         raise ValueError("账号批量操作超过上限")
     ids, skipped = _ids(account_ids, strict=operation == "c2a")
     parameters = dict(parameters or {})
