@@ -61,19 +61,6 @@ def test_validate_and_publish_failure_fails_slot():
     fail_slot.assert_called_once()
 
 
-def test_pool_dispatch_flag_requires_supply_source():
-    from core.proxy import pool
-
-    with patch("config.proxy.PROXY_POOL_ENGINE", "v2"), patch.object(
-        pool, "pool_source", return_value="711proxy"
-    ):
-        assert pool._v2_enabled() is True
-    with patch("config.proxy.PROXY_POOL_ENGINE", "v2"), patch.object(
-        pool, "pool_source", return_value="manual"
-    ):
-        assert pool._v2_enabled() is False
-
-
 def test_ensure_pending_keeps_whole_supplier_batch_without_refetch():
     state = _state("jp", country="JP")
     endpoints = [f"10.0.0.{i}:8000" for i in range(100)]

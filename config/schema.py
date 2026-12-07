@@ -127,7 +127,7 @@ class ConfigField:
         if self.csv_options:
             out["csv_options"] = [value for value in self.csv_options
                                   if self.key != "EMAIL_SOURCE" or value in _LOCAL_EMAIL_SOURCE_VALUES]
-        if self.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES", "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", "PROXY_POOL_DEFAULT_COUNTRY", "REGISTRATION_COUNTRY", "ACCOUNT_AT_REFRESH_COUNTRY"}:
+        if self.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES", "PROXY_POOL_DEFAULT_COUNTRY", "REGISTRATION_COUNTRY", "ACCOUNT_AT_REFRESH_COUNTRY"}:
             from config.countries import ISO_3166_ALPHA2
 
             out["country_codes"] = sorted(ISO_3166_ALPHA2)
@@ -416,16 +416,12 @@ _DEFAULTS: dict[str, Any] = {
     "PROXY_POOL_MAX_SIZE": 20,
     "PROXY_POOL_WAIT_TIMEOUT": 0,
     "PROXY_POOL_MIN_TTL": 300,
-    "PROXY_POOL_CHECK_INTERVAL": 60,
     "PROXY_POOL_MAX_IDLE": 300,
     "PROXY_POOL_WORKERS": 2,
-    "PROXY_POOL_ENGINE": "v1",
     "PROXY_POOL_BATCH_SIZE": 100,
     "PROXY_POOL_LOW_WATERMARK": 10,
     "PROXY_POOL_PENDING_MIN_REMAINING": 600,
     "PROXY_POOL_PREFLIGHT_MODE": "light",
-    "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED": False,
-    "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES": [],
     "PLAN_CHECK_PROXY_MODE": "auto",
     "PLAN_CHECK_PROXY": "",
     "PLAN_CHECK_PROXY_ALLOW_REUSE": True,
@@ -1543,13 +1539,8 @@ _FIELD_DEFINITIONS = [
         "label": "代理池预热国家", "help": "已启用代理来源按此列表额外备货；支持换行、逗号或空格分隔 ISO 两位国家代码。留空不额外预热，不改变注册国家或独立查套餐国家；各国共享全池容量",
     },
     {
-        "key": "PROXY_POOL_ENGINE", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "代理池引擎", "help": "v1=旧维护线程；v2=每国 producer + 有界队列 + 共享检测 worker（试验，建议先灰度）",
-        "restart": True,
-    },
-    {
         "key": "PROXY_POOL_BATCH_SIZE", "file": "proxy.py", "type": "int", "group": "代理与网络",
-        "label": "单次申请数量", "help": "producer 每次向供应商申请的候选数量；只入队当前缺口，多余丢弃",
+        "label": "单次申请数量", "help": "producer 每次向供应商申请的候选数量；一次申请全部进入 pending 队列，用完再申请下一批",
     },
     {
         "key": "PROXY_POOL_LOW_WATERMARK", "file": "proxy.py", "type": "int", "group": "代理与网络",
@@ -1560,16 +1551,8 @@ _FIELD_DEFINITIONS = [
         "label": "目标预检模式", "help": "light=curl_cffi 轻量预检（默认）；rust=sentinel 原生预检（CPU 重）；off=只做 ipinfo",
     },
     {
-        "key": "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", "file": "proxy.py", "type": "bool", "group": "代理与网络",
-        "label": "注册代理目标预检", "help": "默认关闭；开启后代理通过 ipinfo 检测还会用当前注册驱动访问 chatgpt.com 验证；sentinel_rs 走原生 preflight，失败线路直接退役，避免把被 Cloudflare 拦截的 IP 发放给注册任务",
-    },
-    {
-        "key": "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", "file": "proxy.py", "type": "list_str_multiline", "group": "代理与网络",
-        "label": "注册预检国家", "help": "仅在“注册代理目标预检”开启时生效；留空表示所有国家都预检，填写后只预检这些国家（如 VN,IN），JP 等稳定国家可跳过",
-    },
-    {
         "key": "PROXY_POOL_MIN_READY", "file": "proxy.py", "type": "int", "group": "代理与网络",
-        "label": "代理池最小可用库存", "help": "每个活跃来源/地区预留的空闲线路底数；设为 5 时，后台补足等待任务所需线路后仍以 5 条可立即领取的线路为目标。占用、提取中和复检中不计入可用库存；受供应商可用性和全池容量限制",
+        "label": "代理池最小可用库存", "help": "每个活跃来源/地区预留的空闲线路底数；设为 5 时，后台补足等待任务所需线路后仍以 5 条可立即领取的线路为目标。占用和提取中不计入可用库存；受供应商可用性和全池容量限制",
     },
     {
         "key": "PROXY_POOL_MAX_SIZE", "file": "proxy.py", "type": "int", "group": "代理与网络",
@@ -1582,10 +1565,6 @@ _FIELD_DEFINITIONS = [
     {
         "key": "PROXY_POOL_MIN_TTL", "file": "proxy.py", "type": "int", "group": "代理与网络",
         "label": "领取最低剩余寿命(秒)", "help": "只有剩余寿命达到该值的库存才允许分配给任务",
-    },
-    {
-        "key": "PROXY_POOL_CHECK_INTERVAL", "file": "proxy.py", "type": "int", "group": "代理与网络",
-        "label": "库存复检间隔(秒)", "help": "后台对空闲库存及等待轮换线路复检的间隔；新出口国家匹配后换代，连续失败三次或剩余寿命不足时退役",
     },
     {
         "key": "PROXY_POOL_MAX_IDLE", "file": "proxy.py", "type": "int", "group": "代理与网络",
@@ -1991,7 +1970,6 @@ _OPTIONS: dict[str, tuple[ConfigOption, ...]] = {
     ),
     "PROXY_1024_PROTOCOL": _options("http", "https", "socks5", "socks5h"),
     "PROXY_711_PROTOCOL": _options("http", "socks5", "socks5h"),
-    "PROXY_POOL_ENGINE": _options(("v1", "v1 旧引擎"), ("v2", "v2 每国 producer")),
     "PROXY_POOL_PREFLIGHT_MODE": _options(("light", "轻量预检"), ("rust", "Rust 原生预检"), ("off", "关闭目标预检")),
     "PLAN_CHECK_PROXY_MODE": _options("auto", "proxy", "direct"),
     "ACCOUNT_ACTION_PROXY_MODE": _options(
@@ -2164,7 +2142,6 @@ _RANGES: dict[str, tuple[int | float | None, int | float | None]] = {
     "PROXY_POOL_PENDING_MIN_REMAINING": (0, 604800),
     "PROXY_POOL_WAIT_TIMEOUT": (0, 86400),
     "PROXY_POOL_MIN_TTL": (0, 604800),
-    "PROXY_POOL_CHECK_INTERVAL": (1, 86400),
     "PROXY_POOL_MAX_IDLE": (0, 604800),
     "PROXY_POOL_WORKERS": (1, 32),
     "PLAN_CHECK_COUNTRY_WAIT_TIMEOUT": (5, 300),
@@ -2529,7 +2506,7 @@ def _coerce(value: Any, field: ConfigField, *, strict: bool) -> Any:
             values = value
         else:
             raise ValueError("必须是字符串列表")
-        if field.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES", "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES"}:
+        if field.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES"}:
             # NA 是纳米比亚的合法代码，不能按通用空占位过滤。
             return [str(item).strip() for item in values if item is not None and str(item).strip()]
         return [item for item in (_normalize_string(item) for item in values) if item]
@@ -2615,7 +2592,7 @@ def _validate_value(field: ConfigField, value: Any, *, strict: bool) -> Any:
         from config.countries import normalize_plan_check_countries
 
         return normalize_plan_check_countries(result)
-    if field.key in {"PROXY_POOL_COUNTRIES", "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES"}:
+    if field.key in {"PROXY_POOL_COUNTRIES"}:
         from config.countries import normalize_proxy_pool_countries
 
         return normalize_proxy_pool_countries(result)

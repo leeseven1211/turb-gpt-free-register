@@ -1,8 +1,7 @@
 """代理池 v2：每国一个 producer + 有界队列 + 共享检测 worker。
 
-该引擎只负责把候选代理变成 ``proxy_pool_resources.ready``；任务侧仍然通过
-``core.proxy.pool.acquire_proxy`` 从统一存储领取租约。默认不启用，只有
-``PROXY_POOL_ENGINE=v2`` 时才由 ``pool.start`` 切换。
+该引擎负责把候选代理变成 ``proxy_pool_resources.ready``；任务侧仍然通过
+``core.proxy.pool.acquire_proxy`` 从统一存储领取租约。v2 是唯一引擎。
 """
 from __future__ import annotations
 
@@ -27,7 +26,6 @@ _LOCK = threading.RLock()
 _STOP = threading.Event()
 _PRODUCERS: list[threading.Thread] = []
 _WORKERS: list[threading.Thread] = []
-_CHECKER: threading.Thread | None = None
 _MAINTENANCE: threading.Thread | None = None
 _STATES: dict[str, "ProducerState"] = {}
 _NEED_CACHE: dict[str, tuple[float, int]] = {}
@@ -69,7 +67,6 @@ def _policy() -> dict:
         "low_watermark": max(1, int(getattr(cfg, "PROXY_POOL_LOW_WATERMARK", 10) or 10)),
         "workers": max(1, int(getattr(cfg, "PROXY_POOL_WORKERS", 32) or 32)),
         "min_ttl": float(getattr(cfg, "PROXY_POOL_MIN_TTL", 300) or 300),
-        "max_age": float(getattr(cfg, "PROXY_POOL_CHECK_INTERVAL", 60) or 60),
         "max_idle": float(getattr(cfg, "PROXY_POOL_MAX_IDLE", 300) or 300),
         "preflight_mode": str(getattr(cfg, "PROXY_POOL_PREFLIGHT_MODE", "light") or "light").strip().lower(),
         "pending_min_remaining": max(0.0, float(getattr(cfg, "PROXY_POOL_PENDING_MIN_REMAINING", 600) or 600)),
@@ -155,7 +152,7 @@ def start(*, prewarm: bool = False) -> None:
 def stop(timeout: float = 3.0) -> bool:
     _STOP.set()
     deadline = time.monotonic() + max(0.0, float(timeout))
-    threads = tuple(_PRODUCERS + _WORKERS + ([_CHECKER] if _CHECKER else []) + ([_MAINTENANCE] if _MAINTENANCE else []))
+    threads = tuple(_PRODUCERS + _WORKERS + ([_MAINTENANCE] if _MAINTENANCE else []))
     for thread in threads:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -166,7 +163,6 @@ def stop(timeout: float = 3.0) -> bool:
         if not alive:
             _PRODUCERS.clear()
             _WORKERS.clear()
-            _CHECKER = None
             _MAINTENANCE = None
     return not alive
 
@@ -188,7 +184,7 @@ def _maintenance_loop() -> None:
                     if profile.waiting or time.monotonic() - profile.touched <= policy["max_idle"]
                 }
             store.maintenance(
-                max_age=policy["max_age"], max_idle=policy["max_idle"],
+                max_idle=policy["max_idle"],
                 min_ready=policy["min_ready"], min_ttl=policy["min_ttl"],
                 max_size=None, warm_profiles=warm,
             )
@@ -262,7 +258,7 @@ def _producer_loop(state: ProducerState) -> None:
                 _STOP.wait(0.5)
                 continue
             counts = store.availability(
-                state.key, min_ttl=policy["min_ttl"], max_age=policy["max_age"],
+                state.key, min_ttl=policy["min_ttl"],
             )
             prepared = sum(counts.values())
             target = policy["min_ready"] + int(profile.waiting)
@@ -290,7 +286,7 @@ def _producer_loop(state: ProducerState) -> None:
             acquire_timeout = get_source(state.provider).settings()["acquire_timeout"]
             slots = store.reserve_refill_slots(
                 state.key, state.provider, target=target, max_size=policy["max_size"],
-                min_ttl=policy["min_ttl"], max_age=policy["max_age"],
+                min_ttl=policy["min_ttl"],
                 limit=take, timeout=acquire_timeout + 60,
                 reclaim_idle=int(profile.waiting) > 0,
                 profile_scope=True,
@@ -342,7 +338,7 @@ def _need_for_state(state: ProducerState, policy: dict) -> int:
             need = 0
         else:
             counts = store.availability(
-                state.key, min_ttl=policy["min_ttl"], max_age=policy["max_age"],
+                state.key, min_ttl=policy["min_ttl"],
             )
             need = policy["min_ready"] + int(profile.waiting) - sum(counts.values())
     except Exception:
