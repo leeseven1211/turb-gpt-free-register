@@ -15,15 +15,17 @@ from core.integrations.c2a import client
 
 PRIVATE_KEY = "private-c2a-admin-key"
 PRIVATE_TOKEN = "private-local-access-token"
+PRIVATE_REFRESH_TOKEN = "private-local-refresh-token"
 
 
 class C2AClientTests(unittest.TestCase):
     def setUp(self):
+        config_package = types.ModuleType("config")
         self.config = types.ModuleType("config.c2a")
         self.config.C2A_API_BASE = "https://C2A.example.test:443/prefix/"
         self.config.C2A_API_KEY = PRIVATE_KEY
         self.config.C2A_API_TIMEOUT = 17
-        self.config_patch = patch.dict(sys.modules, {"config.c2a": self.config})
+        self.config_patch = patch.dict(sys.modules, {"config": config_package, "config.c2a": self.config})
         self.config_patch.start()
         self.addCleanup(self.config_patch.stop)
 
@@ -37,6 +39,7 @@ class C2AClientTests(unittest.TestCase):
         text = str(value)
         self.assertNotIn(PRIVATE_KEY, text)
         self.assertNotIn(PRIVATE_TOKEN, text)
+        self.assertNotIn(PRIVATE_REFRESH_TOKEN, text)
         self.assertNotIn("private-remote-response", text)
 
     def safe_mutation_policy(self):
@@ -397,6 +400,82 @@ class C2AClientTests(unittest.TestCase):
             "items": [{"id": "acct-new", "email": "user@example.test"}],
             **overrides,
         }
+
+    @patch("core.integrations.c2a.client.requests.post")
+    def test_update_sends_access_and_refresh_tokens_in_one_original_id_request(self, post):
+        post.return_value = self.response({
+            "updated": 1,
+            "updated_ids": ["acct-target"],
+            "removed_ids": [],
+            "errors": [],
+            "items": [{"id": "acct-target", "email": "user@example.test"}],
+        })
+        checkpoint = Mock()
+
+        result = client.update_account_access_token(
+            "acct-target", PRIVATE_TOKEN, refresh_token=PRIVATE_REFRESH_TOKEN,
+            checkpoint=checkpoint, safe_mutation_policy=self.safe_mutation_policy(),
+        )
+
+        self.assertEqual({
+            "id": "acct-target", "access_token": PRIVATE_TOKEN,
+            "refresh_token": PRIVATE_REFRESH_TOKEN,
+        }, post.call_args.kwargs["json"])
+        self.assertEqual("https://c2a.example.test/prefix/api/accounts/update", post.call_args.args[0])
+        self.assertIs(False, post.call_args.kwargs["allow_redirects"])
+        checkpoint.assert_called_once_with()
+        post.assert_called_once()
+        self.assertEqual({
+            "id": "acct-target", "updated": True,
+            "backend_identity": client.configured_backend_identity(),
+        }, result)
+        self.assert_safe(result)
+
+    @patch("core.integrations.c2a.client.requests.post")
+    def test_create_sends_access_and_refresh_tokens_in_the_same_import_item(self, post):
+        post.return_value = self.response(self.import_receipt())
+
+        result = client.create_account_access_token(
+            " User@Example.test ", PRIVATE_TOKEN, refresh_token=PRIVATE_REFRESH_TOKEN,
+            safe_mutation_policy=self.safe_mutation_policy(),
+        )
+
+        self.assertEqual({
+            "accounts": [{
+                "email": "user@example.test", "access_token": PRIVATE_TOKEN,
+                "refresh_token": PRIVATE_REFRESH_TOKEN,
+            }],
+            "sync_after_import": False,
+        }, post.call_args.kwargs["json"])
+        post.assert_called_once()
+        self.assertEqual({
+            "id": "acct-new", "created": True, "updated": False,
+            "backend_identity": client.configured_backend_identity(),
+        }, result)
+        self.assert_safe(result)
+
+    @patch("core.integrations.c2a.client.requests.post")
+    def test_paired_writes_classify_timeout_without_replaying_post_or_exposing_tokens(self, post):
+        for action in ("update", "create"):
+            with self.subTest(action=action):
+                post.reset_mock()
+                post.side_effect = requests.Timeout(PRIVATE_REFRESH_TOKEN)
+
+                with self.assertRaises(client.C2AError) as raised:
+                    if action == "update":
+                        client.update_account_access_token(
+                            "acct-target", PRIVATE_TOKEN, refresh_token=PRIVATE_REFRESH_TOKEN,
+                            safe_mutation_policy=self.safe_mutation_policy(),
+                        )
+                    else:
+                        client.create_account_access_token(
+                            "user@example.test", PRIVATE_TOKEN, refresh_token=PRIVATE_REFRESH_TOKEN,
+                            safe_mutation_policy=self.safe_mutation_policy(),
+                        )
+
+                self.assertEqual("c2a_timeout", raised.exception.code)
+                self.assert_safe(raised.exception)
+                post.assert_called_once()
 
     @patch("core.integrations.c2a.client.requests.post")
     def test_create_sends_email_and_current_at_without_remote_sync(self, post):

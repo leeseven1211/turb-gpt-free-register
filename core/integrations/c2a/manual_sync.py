@@ -1,4 +1,4 @@
-"""将本地有效 AT 同步到 C2A，支持手动导入和指定管理 ID 的修复。"""
+"""将配对的 Platform AT 与 RT 同步到 C2A，支持手动导入和原目标修复。"""
 from __future__ import annotations
 
 import hashlib
@@ -11,8 +11,11 @@ from typing import Any
 from core import db
 from core.accounts.plans.client import normalize_token, token_claims
 from core.integrations.c2a import client
+from core.integrations.c2a.platform_oauth import PlatformOAuthError
+from core.integrations.c2a.upload_credentials import prepare_upload_credentials
 from core.operations import concurrency, task_gateway
 from core.operations.diagnostics.adapters import codex as diagnostics
+from core.operations.diagnostics.catalog import get_reason
 from core.operations.runtime import OperationCancelled
 
 
@@ -322,6 +325,8 @@ def _update_access_token(
     access_token: str,
     backend: str,
     safe_mutation_policy: client.SafeMutationPolicy,
+    *,
+    refresh_token: str,
 ) -> tuple[dict[str, Any], int]:
     # C2A 3.2.9 的通用更新接口没有幂等键或可查询的写入回执。POST 一旦因
     # 网络异常而失去响应，无法证明远端是否已写入；因此绝不能自动重发同一个
@@ -332,6 +337,7 @@ def _update_access_token(
         expected_backend=backend,
         checkpoint=context.checkpoint,
         safe_mutation_policy=safe_mutation_policy,
+        refresh_token=refresh_token,
     )
     return result, 1
 
@@ -377,6 +383,9 @@ def _handle(context):
     stage = "preflight"
     remote_started = False
     remote_completed = False
+    remote_credentials_confirmed = False
+    credentials_readback_started = False
+    credentials_readback_observed = False
     remote_import_confirmed = False
     action = "update"
     request_id = None
@@ -400,19 +409,33 @@ def _handle(context):
                 else "unobserved"
             ),
             business="not_applicable" if not_submitted else (
-                "confirmed_success" if remote_completed else "confirmed_failure" if rejected else "unconfirmed"
+                "confirmed_success" if remote_credentials_confirmed else "confirmed_failure" if rejected else "unconfirmed"
             ),
         ))
-        if remote_completed:
+        if credentials_readback_started:
+            actions.append(diagnostics.action(
+                "c2a_credentials_readback", submission="submitted",
+                response="received" if credentials_readback_observed else "unobserved",
+                business="confirmed_success" if remote_credentials_confirmed else "unconfirmed",
+                local="not_applicable", request_id=request_id,
+            ))
+        if remote_credentials_confirmed:
             actions.append(diagnostics.local_action("c2a_receipt_writeback", code is None, request_id=request_id))
         failed_operation = {
             "preflight": None, "c2a_resolve": "c2a_resolve", "c2a_safety": "c2a_safety",
+            "c2a_authenticate": "c2a_authenticate", "c2a_platform_oauth": "c2a_platform_oauth",
             "local_writeback": "c2a_receipt_writeback",
         }.get(location, operation)
-        if remote_completed and code:
+        if remote_credentials_confirmed and code:
             failed_operation = "c2a_receipt_writeback"
+        if code == "c2a_credentials_unconfirmed":
+            failed_operation = "c2a_credentials_readback"
+        allowed_operations = get_reason(code).allowed_operations if code else ()
+        if allowed_operations and failed_operation not in allowed_operations:
+            failed_operation = None
         problem = diagnostics.issue(
             code, location, failed_operation, "c2a", request_id=request_id, exception=exception,
+            upstream_code=getattr(exception, "upstream_cause_code", None),
         ) if code else None
         return diagnostics.observation(primary=problem, actions=actions, stage=location)
 
@@ -445,6 +468,8 @@ def _handle(context):
                 confirmed = _confirm_target_state(context, remote_account, local_claims, resolve_attempts)
                 if confirmed is not None:
                     context.report(stage="c2a_resolve", state="success", message="C2A 原目标已保存有效 AT")
+                    context.report(stage="c2a_authenticate", state="skipped", message="远端无需覆盖写入，跳过账号认证")
+                    context.report(stage="c2a_platform_oauth", state="skipped", message="远端无需覆盖写入，跳过 Platform 凭据获取")
                     context.report(stage="c2a_safety", state="skipped", message="远端无需覆盖写入，跳过安全策略检查")
                     context.report(stage="c2a_update", state="skipped", message="远端无需覆盖写入，跳过 AT 更新")
                     return confirmed
@@ -454,6 +479,11 @@ def _handle(context):
                 # 重新读取当前 AT，避免查询期间身份变化或 AT 被替换。
                 access_token, _claims = _read_current_account(context)
             context.report(stage="c2a_resolve", state="success", message="C2A 目标账号定位完成")
+            stage = "c2a_authenticate"
+            credentials = prepare_upload_credentials(context)
+            # 认证可能刷新网页 AT；此处只复核账号身份，不用网页 AT 覆盖配对的 Platform AT。
+            _read_current_account(context)
+            access_token = credentials.access_token
             # 尽量把兼容模式的 C2A 策略读取贴近写入边界。旧版 C2A 没有把
             # settings revision 与更新请求绑定的接口，仍需由部署侧保持策略稳定。
             stage = "c2a_safety"
@@ -485,12 +515,14 @@ def _handle(context):
             if remote_account is not None:
                 update_result, update_attempts = _update_access_token(
                     context, remote_account["id"], access_token, backend, safe_mutation_policy,
+                    refresh_token=credentials.refresh_token,
                 )
                 create_attempts = 0
             else:
                 update_result = client.create_account_access_token(
                     context.email, access_token, expected_backend=backend,
                     checkpoint=context.checkpoint, safe_mutation_policy=safe_mutation_policy,
+                    refresh_token=credentials.refresh_token,
                 )
                 create_attempts = 1
                 update_attempts = 0
@@ -512,8 +544,31 @@ def _handle(context):
                     )
                     update_result, update_attempts = _update_access_token(
                         context, update_result["id"], access_token, backend, safe_mutation_policy,
+                        refresh_token=credentials.refresh_token,
                     )
             remote_completed = True
+            context.remote_request_receipt(
+                outcome="response_received", receipt_state="response_received", request_id=request_id,
+                detail={"remote_account_id": update_result["id"], "remote_result_confirmed": False},
+            )
+            credentials_readback_started = True
+            try:
+                verified = client.get_account_sync_state(
+                    update_result["id"], context.email, access_token,
+                    expected_backend=backend, checkpoint=context.checkpoint,
+                )
+            except client.C2AError:
+                raise C2AReimportError(
+                    "c2a_credentials_unconfirmed", "C2A 已接收上传请求，但未能读回确认配对凭据，请重跑核验",
+                    stage="c2a_update",
+                ) from None
+            credentials_readback_observed = True
+            if verified.get("token_matches") is not True or verified.get("can_refresh_access_token") is not True:
+                raise C2AReimportError(
+                    "c2a_credentials_unconfirmed", "C2A 已接收上传请求，但未确认保存可续期的配对凭据，请重跑核验",
+                    stage="c2a_update",
+                )
+            remote_credentials_confirmed = True
             receipt = context.remote_request_receipt(
                 outcome="confirmed",
                 receipt_state="confirmed",
@@ -521,7 +576,7 @@ def _handle(context):
                 detail={
                     "remote_account_id": update_result["id"],
                     "remote_result_confirmed": True,
-                    # 本任务不修改账号数据；持久化并读回本次确认回执就是本地业务写回。
+                    # 上传阶段不覆盖本地网页凭据；持久化并读回确认回执就是本地业务写回。
                     "local_business_writeback_confirmed": True,
                     "local_readback_confirmed": True,
                 },
@@ -549,12 +604,12 @@ def _handle(context):
                 "update_attempts": update_attempts,
                 "create_attempts": create_attempts,
             }
-            message = "C2A 账号已新建并导入本地 AT" if summary["created"] else "C2A AT 已从本地重新导入"
+            message = "C2A 账号已新建并导入可续期凭据" if summary["created"] else "C2A 可续期凭据已重新导入"
             context.report(stage="c2a_update", state="success", message=message)
             return task_gateway.OperationResult.success(summary, message=message, diagnostic=observe())
         except (OperationCancelled, task_gateway.OperationLeaseLost):
             raise
-        except (C2AReimportError, client.C2AError) as exc:
+        except (C2AReimportError, client.C2AError, PlatformOAuthError) as exc:
             code = str(exc.code)
             error_stage = str(getattr(exc, "stage", stage) or stage)
             if error_stage == "update_account":
@@ -564,7 +619,9 @@ def _handle(context):
                 "get_account_access_token": "c2a_resolve",
                 "update_account": "c2a_update", "create_account": "c2a_update",
             }.get(error_stage, error_stage)
-            reported_stage = error_stage if error_stage in {"preflight", "c2a_resolve", "c2a_safety", "c2a_update"} else stage
+            reported_stage = error_stage if error_stage in {
+                "preflight", "c2a_resolve", "c2a_authenticate", "c2a_platform_oauth", "c2a_safety", "c2a_update",
+            } else stage
             summary = {
                 "ok": False,
                 "mode": mode,
@@ -573,7 +630,8 @@ def _handle(context):
                 "error_code": code,
                 "stage": error_stage,
                 "remote_update_started": remote_started,
-                "remote_update_confirmed": remote_completed,
+                "remote_update_confirmed": remote_credentials_confirmed,
+                **({"upstream_cause_code": exc.upstream_cause_code} if getattr(exc, "upstream_cause_code", None) else {}),
             }
             diagnostic = observe(code=code, error_stage=error_stage, exception=exc)
             if remote_started:
@@ -581,7 +639,7 @@ def _handle(context):
                     _record_known_non_write_receipt(context, code)
                     context.report(stage=reported_stage, state="failed", message=str(exc), detail={"error_code": code})
                     return task_gateway.OperationResult.failed(str(exc), summary, diagnostic=diagnostic)
-                if not remote_completed:
+                if not remote_credentials_confirmed:
                     _record_unknown_write_receipt(context, code)
                 return task_gateway.OperationResult.request_unknown(str(exc), summary, diagnostic=diagnostic)
             context.report(stage=reported_stage, state="failed", message=str(exc), detail={"error_code": code})
@@ -598,7 +656,7 @@ def _handle(context):
                 "error_code": code,
                 "stage": stage,
                 "remote_update_started": remote_started,
-                "remote_update_confirmed": remote_completed,
+                "remote_update_confirmed": remote_credentials_confirmed,
             }
             diagnostic = observe(code=code, error_stage="local_writeback" if remote_completed else stage, exception=exc)
             if remote_started:

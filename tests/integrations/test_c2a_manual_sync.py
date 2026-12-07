@@ -2,10 +2,11 @@
 import base64
 import json
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from core import db
-from core.integrations.c2a import client, manual_sync
+from core.integrations.c2a import client, manual_sync, platform_oauth, upload_credentials
 from core.operations import concurrency, task_gateway
 from core.storage import records
 from core.storage.operations import legacy_task_store
@@ -35,6 +36,18 @@ class C2AManualSyncTests(PostgresTestCase):
             "exp": self.local_expires_at,
             "https://api.openai.com/profile": {"email": "manual-c2a@example.test"},
         })
+        self.credentials = SimpleNamespace(
+            access_token=self.local_token, refresh_token="fixture-platform-refresh-token",
+            id_token="", expires_at=self.local_expires_at,
+        )
+        self.prepare = self.enterContext(patch.object(
+            manual_sync, "prepare_upload_credentials", create=True, return_value=self.credentials,
+        ))
+        self.readback = self.enterContext(patch.object(
+            client, "get_account_sync_state", return_value={
+                "id": "c2a-account-17", "token_matches": True, "can_refresh_access_token": True,
+            },
+        ))
         self.account_id = records.insert_row(records.ACCOUNTS, {
             "email": "manual-c2a@example.test",
             "access_token": self.local_token,
@@ -93,8 +106,114 @@ class C2AManualSyncTests(PostgresTestCase):
             "access_token_issued_at": self.local_issued_at - seconds_older,
             "access_token_expires_at": self.local_expires_at - seconds_older,
             "backend_status": "正常", "status_category": "normal", "status_reason_code": "",
+            "can_refresh_access_token": True,
             **changes,
         }
+
+    def test_upload_uses_the_prepared_pair_instead_of_the_web_access_token(self):
+        pair_at = "fixture-platform-access-token"
+        self.prepare.return_value = SimpleNamespace(
+            access_token=pair_at, refresh_token="fixture-paired-rt", id_token="", expires_at=int(time.time()) + 3600,
+        )
+        queued = self.queue()
+        with patch.object(client, "find_unique_account", return_value=self.remote_account()), patch.object(
+            client, "update_account_access_token", return_value={"id": "c2a-account-17", "updated": True},
+        ) as update:
+            result = self.execute(queued)
+        self.assertTrue(result["ok"])
+        self.assertEqual(("c2a-account-17", pair_at), update.call_args.args)
+        self.assertEqual("fixture-paired-rt", update.call_args.kwargs.get("refresh_token"))
+        self.assertEqual(pair_at, self.readback.call_args.args[2])
+        run = operation.get_run(queued["run_id"])
+        self.assertNotIn(pair_at, repr(run))
+        self.assertNotIn("fixture-paired-rt", repr(run))
+
+    def test_upload_cannot_succeed_when_remote_credentials_are_not_refreshable(self):
+        self.readback.return_value = {"token_matches": True, "can_refresh_access_token": False}
+        queued = self.queue()
+        with patch.object(client, "find_unique_account", return_value=self.remote_account()), patch.object(
+            client, "update_account_access_token", return_value={"id": "c2a-account-17", "updated": True},
+        ):
+            result = self.execute(queued)
+        self.assertFalse(result["ok"])
+        run = operation.get_run(queued["run_id"])
+        self.assertEqual("attention_required", run["status"])
+        self.assertEqual("c2a_credentials_unconfirmed", run["result_summary"]["error_code"])
+        self.assertFalse(run["result_summary"]["remote_update_confirmed"])
+        self.assertEqual("unknown", run["data"]["remote_receipt"]["receipt_state"])
+        self.assertEqual("c2a_credentials_unconfirmed", run["diagnostic"]["primary"]["reason_code"])
+        self.assertEqual("c2a_credentials_readback", run["diagnostic"]["primary"]["location"]["operation"])
+        readback = next(item for item in run["diagnostic"]["actions"] if item["operation"] == "c2a_credentials_readback")
+        self.assertEqual("unconfirmed", readback["business_result"])
+        self.assertEqual("received", readback["response"])
+
+    def test_platform_failure_preserves_web_refresh_receipt_without_a_c2a_write(self):
+        web_token = fixture_token({
+            "iat": int(time.time()), "exp": int(time.time()) + 3600,
+            "https://api.openai.com/profile": {"email": "manual-c2a@example.test"},
+        })
+        def authenticate(**kwargs):
+            context = kwargs["operation_context"]
+            request_id = f"token-refresh:{context.run_id}:fixture"
+            context.remote_request_started("token_refresh", request_id=request_id)
+            result = {"ok": True, "status": "live", "access_token": web_token}
+            returned = kwargs["on_authenticated"](result, object())
+            self.assertIs(result, returned)
+            self.assertTrue(db.update_account_liveness(self.account_id, returned))
+            context.remote_request_receipt(
+                outcome="confirmed", request_id=request_id, action="token_refresh",
+                detail={"remote_result_confirmed": True, "local_business_writeback_confirmed": True, "local_readback_confirmed": True},
+            )
+            return {"accepted": True, "result": returned}
+
+        self.prepare.side_effect = upload_credentials.prepare_upload_credentials
+        queued = self.queue()
+        with patch.object(client, "find_unique_account", return_value=self.remote_account()), patch.object(
+            upload_credentials, "run_account_live_check_inline", side_effect=authenticate,
+        ), patch.object(platform_oauth, "obtain_platform_credentials", side_effect=platform_oauth.PlatformOAuthError(
+            "c2a_platform_login_required", "Platform 会话需要重新认证",
+        )), patch.object(client, "update_account_access_token") as update:
+            self.assertFalse(self.execute(queued)["ok"])
+        update.assert_not_called()
+        run = operation.get_run(queued["run_id"])
+        self.assertEqual("failed", run["status"])
+        self.assertEqual("c2a_platform_login_required", run["result_summary"]["error_code"])
+        self.assertFalse(run["result_summary"]["remote_update_started"])
+        self.assertNotIn("remote_intent", run["data"])
+        events = operation.get_task(queued["task_id"])["events"]
+        self.assertTrue(any(
+            event["event_type"] == "c2a.authentication.request_started"
+            and event["detail"].get("authentication_submission") is True
+            for event in events
+        ))
+        self.assertTrue(any(
+            event["event_type"] == "c2a.authentication.receipt_received"
+            and event["detail"].get("authentication_outcome") == "confirmed"
+            for event in events
+        ))
+        self.assertEqual(web_token, db.get_account(self.account_id)["access_token"])
+        self.assertTrue(db.get_account(self.account_id)["live_check_ok"])
+
+    def test_matching_target_does_not_authenticate_or_upload_again(self):
+        queued = self.queue_target()
+        self.readback.return_value = self.target_state(token_matches=True)
+        with patch.object(client, "update_account_access_token") as update:
+            self.assertTrue(self.execute(queued)["ok"])
+        self.prepare.assert_not_called()
+        update.assert_not_called()
+
+    def test_target_prepares_credentials_only_after_confirming_a_write_is_needed(self):
+        sequence = []
+        self.readback.side_effect = lambda *args, **kwargs: (
+            sequence.append("read") or self.target_state(token_matches=len(sequence) > 1)
+        )
+        self.prepare.side_effect = lambda context: sequence.append("authenticate") or self.credentials
+        queued = self.queue_target()
+        with patch.object(client, "update_account_access_token", side_effect=lambda *args, **kwargs: (
+            sequence.append("write") or {"id": "c2a-account-17", "updated": True}
+        )):
+            self.assertTrue(self.execute(queued)["ok"])
+        self.assertEqual(["read", "authenticate", "write", "read"], sequence)
 
     def test_target_task_pins_original_id_and_reuses_the_same_submission_key(self):
         queued = self.queue_target()
@@ -114,7 +233,9 @@ class C2AManualSyncTests(PostgresTestCase):
 
     def test_target_can_only_update_the_original_id(self):
         queued = self.queue_target()
-        with patch.object(client, "get_account_sync_state", create=True, return_value=self.target_state()) as state, \
+        with patch.object(client, "get_account_sync_state", create=True, side_effect=[
+            self.target_state(), self.target_state(token_matches=True),
+        ]) as state, \
                 patch.object(client, "find_unique_account") as find, \
                 patch.object(client, "create_account_access_token") as create, \
                 patch.object(client, "update_account_access_token", return_value={
@@ -212,7 +333,7 @@ class C2AManualSyncTests(PostgresTestCase):
             access_token_issued_at=self.local_issued_at + 30, access_token_expires_at=self.local_expires_at + 30,
             access_token_status="invalid", status_reason_code="auth_invalid",
         )
-        with patch.object(client, "get_account_sync_state", return_value=remote_state), \
+        with patch.object(client, "get_account_sync_state", side_effect=[remote_state, self.target_state(token_matches=True)]), \
                 patch.object(client, "update_account_access_token", return_value={
                     "id": "c2a-account-17", "updated": True, "backend_identity": "fixture-c2a-backend",
                 }) as update:
@@ -305,6 +426,7 @@ class C2AManualSyncTests(PostgresTestCase):
         self.assertEqual("success", result["status"])
         create.assert_called_once_with(
             "manual-c2a@example.test", self.local_token,
+            refresh_token="fixture-platform-refresh-token",
             expected_backend="fixture-c2a-backend",
             checkpoint=create.call_args.kwargs["checkpoint"],
             safe_mutation_policy=client.SafeMutationPolicy("fixture-c2a-backend"),

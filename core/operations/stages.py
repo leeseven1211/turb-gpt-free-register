@@ -110,7 +110,9 @@ STAGES: dict[str, dict[str, str]] = {
     "c2a_repair": {"label": "调度 C2A 修复", "group": "account"},
     "c2a_safety": {"label": "确认 C2A 安全策略", "group": "codex"},
     "c2a_resolve": {"label": "定位 C2A 账号", "group": "codex"},
-    "c2a_update": {"label": "更新 C2A AT", "group": "codex"},
+    "c2a_authenticate": {"label": "复用登录会话", "group": "identity"},
+    "c2a_platform_oauth": {"label": "获取 Platform 凭据", "group": "codex"},
+    "c2a_update": {"label": "更新 C2A 凭据", "group": "codex"},
     "cancelling": {"label": "正在停止", "group": "system"},
     "codex": {"label": "Codex 授权", "group": "codex"},
     "plan": {"label": "生成补全计划", "group": "account"},
@@ -323,7 +325,13 @@ TASK_TEMPLATES: _FLOW = {
     "c2a_scan": _flow(
         _s("preflight"), _s("c2a_scan", depends_on=("preflight",)), _s("c2a_repair", depends_on=("c2a_scan",)),
     ),
-    "c2a_session_reimport": _flow(_s("preflight"), _s("c2a_resolve", depends_on=("preflight",)), _s("c2a_safety", depends_on=("c2a_resolve",)), _s("c2a_update", depends_on=("c2a_safety",))),
+    "c2a_session_reimport": _flow(
+        _s("preflight"), _s("c2a_resolve", depends_on=("preflight",)),
+        _s("c2a_authenticate", depends_on=("c2a_resolve",)),
+        _s("c2a_platform_oauth", depends_on=("c2a_authenticate",)),
+        _s("c2a_safety", depends_on=("c2a_platform_oauth",)),
+        _s("c2a_update", depends_on=("c2a_safety",)),
+    ),
     "sub2api_scan": _flow(
         _s("preflight"), _s("sub2api_scan", depends_on=("preflight",)), _s("sub2api_repair", depends_on=("sub2api_scan",)),
     ),

@@ -6,7 +6,124 @@ import unittest
 from core.operations.errors import _C2A_ERROR_DETAILS, classify_task_error
 
 
+PLATFORM_CAUSES = (
+    ("identity_invalid", "identity", "authentication", "授权目标邮箱无效"),
+    ("session_invalid", "credential", "authentication", "授权会话设备缺失"),
+    ("timeout", "transport", "transport", "平台授权请求超时"),
+    ("connection_failed", "transport", "transport", "平台授权连接失败"),
+    ("request_failed", "transport", "transport", "平台授权请求失败"),
+    ("response_invalid", "contract", "remote_service", "平台授权响应无效"),
+    ("unauthorized", "auth", "authentication", "平台授权认证失效"),
+    ("cloudflare_challenge", "http", "remote_service", "平台授权遇到挑战"),
+    ("forbidden", "http", "remote_service", "平台授权请求被禁止"),
+    ("rate_limited", "http", "remote_service", "平台授权受限流"),
+    ("service_unavailable", "http", "remote_service", "平台授权服务不可用"),
+    ("http_rejected", "http", "remote_service", "平台授权请求被拒"),
+    ("redirect_rejected", "auth", "authentication", "平台授权跳转被拒"),
+    ("state_mismatch", "auth", "authentication", "平台授权状态不符"),
+    ("callback_invalid", "contract", "remote_service", "平台授权回调无效"),
+    ("login_required", "auth", "authentication", "平台授权需要登录"),
+    ("consent_required", "workflow", "workflow", "平台授权需要同意"),
+    ("account_selection_required", "workflow", "workflow", "平台授权需要选账号"),
+    ("interaction_required", "workflow", "workflow", "平台授权需要交互"),
+    ("authorization_rejected", "remote_rejected", "authentication", "平台授权被明确拒绝"),
+    ("credentials_invalid", "credential", "authentication", "平台授权凭据无效"),
+    ("credentials_expired", "credential", "authentication", "平台授权凭据已过期"),
+    ("access_token_missing", "credential", "authentication", "平台授权缺少AT"),
+    ("refresh_token_missing", "credential", "authentication", "平台授权缺少RT"),
+    ("client_mismatch", "identity", "authentication", "平台授权客户端不符"),
+    ("identity_mismatch", "identity", "authentication", "平台授权身份不符"),
+    ("nonce_mismatch", "identity", "authentication", "平台授权随机值不符"),
+    ("redirect_limit", "contract", "workflow", "平台授权跳转超限"),
+)
+
+
 class C2AErrorClassificationTests(unittest.TestCase):
+    def test_platform_failures_keep_specific_cause_label_and_allowed_operation(self):
+        from core.operations.diagnostics import get_reason
+        from core.operations.error_labels import short_error_label
+
+        for suffix, category, diagnostic_category, label in PLATFORM_CAUSES:
+            code = "c2a_platform_" + suffix
+            with self.subTest(code=code):
+                value = classify_task_error(
+                    "Platform 授权未完成", task_type="c2a_session_reimport",
+                    result_summary={"error_code": code, "stage": "c2a_platform_oauth"},
+                    task_status="failed",
+                )
+                self.assertEqual("external.c2a." + category, value["code"])
+                self.assertEqual(code, value["cause_code"])
+                self.assertEqual("c2a_platform_oauth", value["stage"])
+                self.assertEqual(label, short_error_label(value))
+                reason = get_reason(code)
+                self.assertEqual(diagnostic_category, reason.category)
+                self.assertNotIn(reason.specificity, {"missing", "conflict"})
+                self.assertEqual(("c2a_platform_oauth",), reason.allowed_operations)
+                self.assertIs(reason, get_reason(value["display_code"]))
+                self.assertNotIn("停用", value["summary"])
+
+    def test_platform_error_inventory_covers_every_helper_code(self):
+        from core.integrations.c2a.platform_oauth import ERROR_CODES
+
+        self.assertEqual({"c2a_platform_" + case[0] for case in PLATFORM_CAUSES}, set(ERROR_CODES))
+        self.assertLessEqual(set(ERROR_CODES), _C2A_ERROR_DETAILS.keys())
+
+    def test_coordination_failures_have_specific_reason_and_stage(self):
+        from core.operations.diagnostics import get_reason
+        from core.operations.error_labels import short_error_label
+
+        cases = (
+            ("c2a_authenticate_failed", "auth", "c2a_authenticate", "登录会话复用失败", "c2a_authenticate"),
+            ("c2a_platform_session_unavailable", "credential", "c2a_platform_oauth", "平台授权会话不可用", "c2a_platform_oauth"),
+            ("c2a_credentials_unconfirmed", "confirmation", "c2a_update", "凭据读回未确认", "c2a_credentials_readback"),
+        )
+        for code, category, stage, label, operation in cases:
+            with self.subTest(code=code):
+                value = classify_task_error(
+                    "C2A 导入未完成", task_type="c2a_session_reimport",
+                    result_summary={"error_code": code, "stage": stage}, task_status="failed",
+                )
+                self.assertEqual("external.c2a." + category, value["code"])
+                self.assertEqual(stage, value["stage"])
+                self.assertEqual(label, short_error_label(value))
+                self.assertNotEqual("missing", get_reason(code).specificity)
+                self.assertEqual((operation,), get_reason(code).allowed_operations)
+
+    def test_platform_stage_facts_project_before_remote_write(self):
+        from core.operations.progress import build_progress_snapshot
+
+        stages = ("preflight", "c2a_resolve", "c2a_authenticate", "c2a_platform_oauth", "c2a_safety", "c2a_update", "result")
+        snapshot = build_progress_snapshot(1, 2, "c2a_session_reimport", {
+            "id": 2, "status": "failed", "progress_stage": "c2a_platform_oauth",
+            "result_summary": {"stage": "c2a_platform_oauth", "error_code": "c2a_platform_consent_required"},
+        }, [
+            {"id": 1, "stage": "c2a_authenticate", "event_type": "stage.success", "detail": {"step_state": "success"}},
+            {"id": 2, "stage": "c2a_platform_oauth", "event_type": "stage.failed", "detail": {"step_state": "failed"}},
+        ])
+        self.assertEqual(list(stages), [step["id"] for step in snapshot["main_steps"]])
+        by_id = {step["id"]: step for step in snapshot["main_steps"]}
+        self.assertEqual("复用登录会话", by_id["c2a_authenticate"]["label"])
+        self.assertEqual("获取 Platform 凭据", by_id["c2a_platform_oauth"]["label"])
+        self.assertEqual("更新 C2A 凭据", by_id["c2a_update"]["label"])
+        self.assertEqual("success", by_id["c2a_authenticate"]["state"])
+        self.assertEqual("failed", by_id["c2a_platform_oauth"]["state"])
+        self.assertEqual("not_executed", by_id["c2a_update"]["display_status"])
+
+    def test_note_only_platform_failure_keeps_authentication_success(self):
+        from core.operations.progress import build_progress_snapshot
+
+        snapshot = build_progress_snapshot(1, 2, "c2a_session_reimport", {
+            "id": 2, "status": "failed", "started_at": "2026-12-07T01:00:00Z", "completed_at": "2026-12-07T01:00:03Z",
+            "result_summary": {"stage": "c2a_platform_oauth", "error_code": "c2a_platform_consent_required"},
+        }, [
+            {"id": 1, "stage": "c2a_authenticate", "event_type": "note.info", "created_at": "2026-12-07T01:00:01Z", "message": "复用登录会话"},
+            {"id": 2, "stage": "c2a_platform_oauth", "event_type": "note.info", "created_at": "2026-12-07T01:00:02Z", "message": "获取 Platform 凭据"},
+        ])
+        by_id = {step["id"]: step for step in snapshot["main_steps"]}
+        self.assertEqual("success", by_id["c2a_authenticate"]["state"])
+        self.assertEqual("failed", by_id["c2a_platform_oauth"]["state"])
+        self.assertEqual("not_executed", by_id["c2a_update"]["display_status"])
+
     def test_bulk_refresh_rejections_have_specific_short_labels(self):
         from core.operations.error_labels import short_error_label
 

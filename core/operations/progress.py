@@ -1743,7 +1743,9 @@ def _synthesize_c2a_note_events(task_key: str, run: dict[str, Any], events: list
         return events
     if any(_event_state(event) is not None for event in events):
         return events
-    template_stages = ("c2a_scan", "c2a_repair") if task_key == "c2a_scan" else ("c2a_resolve", "c2a_safety", "c2a_update")
+    template_stages = ("c2a_scan", "c2a_repair") if task_key == "c2a_scan" else (
+        "c2a_resolve", "c2a_authenticate", "c2a_platform_oauth", "c2a_safety", "c2a_update",
+    )
     valid_stages = {"preflight", *template_stages}
     note_events = [
         event for event in events

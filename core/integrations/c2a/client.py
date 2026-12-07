@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""C2A 3.2.9 管理接口的账号巡检与 AT 同步客户端。
+"""C2A 管理接口的账号巡检与凭据同步客户端。
 
 列表只返回巡检所需元数据，定向同步用原管理 ID 校验账号和 AT。
 C2A 通用更新接口会按自身规则处理凭据错误，因此远端异常状态可能随 AT 更新变化。
@@ -597,16 +597,18 @@ def update_account_access_token(
     remote_id: str,
     access_token: str,
     *,
+    refresh_token: str | None = None,
     expected_backend: str | None = None,
     checkpoint: Callable[[], None] | None = None,
     safe_mutation_policy: SafeMutationPolicy | None = None,
 ) -> dict[str, Any]:
-    """覆盖一个已确认 C2A 管理 ID 的 AT，并严格核验远端回执。
+    """覆盖一个已确认 C2A 管理 ID 的 AT，可同次写入 RT，并核验远端回执。
 
     调用方必须在创建远端写入意图前完成安全策略预检，并传入同一 C2A
     目标返回的 ``SafeMutationPolicy``。这里不隐式补做 GET，避免把只读
     安全检查误记成已经开始的远端写入。当前 C2A 通用更新接口会按远端规则
     处理凭据错误，调用方不得把本函数理解为“远端状态不会变化”。
+    RT 随 AT 同次提交；回执不单独证明 RT 可用，调用方须在写入后只读核验。
     """
     try:
         account_id = _account_id(remote_id)
@@ -627,6 +629,9 @@ def update_account_access_token(
             backend_identity=config.backend_identity,
             remote_account_id=account_id,
         )
+    account = {"id": account_id, "access_token": token}
+    if refresh_token is not None:
+        account["refresh_token"] = refresh_token
     body = _request_json(
         config,
         "post",
@@ -635,7 +640,7 @@ def update_account_access_token(
         checkpoint=checkpoint,
         remote_account_id=account_id,
         allow_redirects=False,
-        json={"id": account_id, "access_token": token},
+        json=account,
     )
     if not _confirmed_update(body, account_id):
         raise C2AError(
@@ -680,11 +685,15 @@ def create_account_access_token(
     email: str,
     access_token: str,
     *,
+    refresh_token: str | None = None,
     expected_backend: str | None = None,
     checkpoint: Callable[[], None] | None = None,
     safe_mutation_policy: SafeMutationPolicy | None = None,
 ) -> dict[str, Any]:
-    """新建缺失账号；去重跳过时返回管理 ID，由调用方另行覆盖 AT。"""
+    """新建缺失账号，可同次导入 RT；去重跳过时由调用方另行覆盖凭据。
+
+    导入回执不单独证明 RT 可用，调用方须在写入后只读核验。
+    """
     normalized_email = _normalized_email(email)
     token = str(access_token or "").strip()
     if not token:
@@ -699,10 +708,13 @@ def create_account_access_token(
             "尚未确认 C2A 自动清理策略，未新建远端账号",
             backend_identity=config.backend_identity,
         )
+    account = {"email": normalized_email, "access_token": token}
+    if refresh_token is not None:
+        account["refresh_token"] = refresh_token
     body = _request_json(
         config, "post", "/api/accounts", stage="create_account", checkpoint=checkpoint,
         json={
-            "accounts": [{"email": normalized_email, "access_token": token}],
+            "accounts": [account],
             "sync_after_import": False,
         },
     )

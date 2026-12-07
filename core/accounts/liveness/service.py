@@ -1049,6 +1049,7 @@ def _run_live_check(
     completion_auth: bool = False,
     parent_step_id: str | None = None,
     diagnostic_result: dict | None = None,
+    reuse_session: bool | None = None,
 ) -> dict:
     def save_result(account_id, result):
         return result_writer(result) if callable(result_writer) else db.update_account_liveness(account_id, result)
@@ -1820,6 +1821,8 @@ def _run_live_check(
                         on_remote_request_started=on_remote_request_started,
                         **({"account_id": account_id} if selected_refresh_driver in {"protocol_v3", "rust"} else {}),
                         **({"country": refresh_country} if selected_refresh_driver == "rust" else {}),
+                        **({"reuse_session": reuse_session}
+                           if reuse_session is not None and selected_refresh_driver in {"protocol_v3", "rust"} else {}),
                         **({"callback_recovery": True, "callback_checkpoint": lambda: _checkpoint(operation_context, "AT 回调恢复前检查任务状态")}
                            if selected_refresh_driver == "protocol_v2" and force_refresh and not completion_auth else {}),
                         **({"on_authenticated": refresh_authenticated_hook} if callable(refresh_authenticated_hook) else {}),
@@ -1860,6 +1863,8 @@ def _run_live_check(
                         on_remote_request_started=on_remote_request_started,
                         **({"account_id": account_id} if selected_refresh_driver in {"protocol_v3", "rust"} else {}),
                         **({"country": refresh_country} if selected_refresh_driver == "rust" else {}),
+                        **({"reuse_session": reuse_session}
+                           if reuse_session is not None and selected_refresh_driver in {"protocol_v3", "rust"} else {}),
                         **({"callback_recovery": True, "callback_checkpoint": lambda: _checkpoint(operation_context, "AT 回调恢复前检查任务状态")}
                            if selected_refresh_driver == "protocol_v2" and force_refresh and not completion_auth else {}),
                         **({"on_authenticated": refresh_authenticated_hook} if callable(refresh_authenticated_hook) else {}),
@@ -2618,6 +2623,7 @@ def run_account_live_check_inline(
     result_writer=None,
     allow_missing_token: bool = False,
     parent_step_id: str | None = None,
+    reuse_session: bool | None = None,
 ) -> dict:
     """Synchronously run the preflight inside its parent durable operation.
 
@@ -2698,6 +2704,8 @@ def run_account_live_check_inline(
             diagnostic_result=diagnostic,
             **({"on_authenticated": on_authenticated} if callable(on_authenticated) else {}),
             **({"result_writer": result_writer} if callable(result_writer) else {}),
+            **({"reuse_session": reuse_session}
+               if reuse_session is not None and effective_refresh_driver in {"protocol_v3", "rust"} else {}),
         )
     except account_task_store.OperationLeaseLost:
         # An extract parent must let the gateway fence the whole operation;
