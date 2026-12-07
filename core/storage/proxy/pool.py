@@ -12,7 +12,7 @@ from core.storage.proxy import leases as proxy_lease_store
 
 RESOURCES = record_store.PROXY_POOL_RESOURCES
 LEASES = record_store.PROXY_LEASES
-LIVE = ("fetching", "checking", "ready", "leased", "shared", "rotation_wait")
+LIVE = ("fetching", "ready", "leased", "shared")
 TERMINAL = ("failed", "retired", "expired")
 _HISTORY_RETENTION_SECONDS = 7 * 24 * 60 * 60
 _maintenance_lock = threading.Lock()
@@ -75,12 +75,12 @@ def _reserve_slot(conn, profile_key: str, provider: str, *, max_size: int, timeo
         protected, protected_params = protected_scope or ("FALSE", [])
         with conn.cursor() as cur:
             cur.execute(f"SELECT r.* FROM {postgres_store.qualified(RESOURCES.name)} r "
-                        "WHERE %s AND ((r.state = 'ready' AND r.profile_key <> %s) OR r.state = 'rotation_wait') "
-                        f"AND NOT (r.state = 'ready' AND ({protected})) "
+                        "WHERE %s AND r.state = 'ready' AND r.profile_key <> %s "
+                        f"AND NOT ({protected}) "
                         "AND NOT EXISTS (SELECT 1 FROM " + postgres_store.qualified(LEASES.name) + " child "
                         "WHERE child.data->>'pool_anchor_id' = r.anchor_lease_id "
                         "AND child.state IN ('shared_leased', 'pool_leased') AND child.expires_at > %s) "
-                        "ORDER BY CASE WHEN r.state = 'rotation_wait' THEN 0 ELSE 1 END, r.last_used_at "
+                        "ORDER BY r.last_used_at "
                         "FOR UPDATE OF r SKIP LOCKED LIMIT 1", (reclaim_idle, profile_key, *protected_params, _stamp()))
             raw = cur.fetchone()
         if not raw or count > max_size:
@@ -96,10 +96,10 @@ def _reserve_slot(conn, profile_key: str, provider: str, *, max_size: int, timeo
     return row
 
 
-def _available_rows(conn, profile_key: str, *, min_ttl: float, max_age: float,
-                    include_stale: bool = False, profile_keys: list[str] | None = None,
+def _available_rows(conn, profile_key: str, *, min_ttl: float,
+                    profile_keys: list[str] | None = None,
                     source_urls: list[str] | None = None, required_region: str | None = None) -> list[dict]:
-    """与独占领取相同的准入条件；进行中的供给不计入空闲库存。"""
+    """与独占领取相同的准入条件；入库检查一次后只按剩余寿命判断。"""
     from psycopg.rows import dict_row
 
     resources = postgres_store.qualified(RESOURCES.name)
@@ -112,37 +112,35 @@ def _available_rows(conn, profile_key: str, *, min_ttl: float, max_age: float,
             f"anchor.expires_at AS anchor_expires_at FROM {resources} r LEFT JOIN {leases} anchor "
             "ON anchor.lease_id = r.anchor_lease_id WHERE ("
             "(r.profile_key = %s AND r.state = 'fetching' AND r.expires_at > %s) OR "
-            f"(({scope}) AND r.state IN ('ready', 'checking') AND r.expires_at > %s "
+            f"(({scope}) AND r.state = 'ready' AND r.expires_at > %s "
             "AND anchor.state = 'leased' AND anchor.endpoint_owner = TRUE AND anchor.expires_at > %s "
             "AND COALESCE(r.data->>'reuse_exhausted', 'false') <> 'true' "
             "AND NOT EXISTS ("
             f"SELECT 1 FROM {leases} child WHERE child.data->>'pool_anchor_id' = r.anchor_lease_id "
-            "AND child.state IN ('pool_leased', 'shared_leased') AND child.expires_at > %s) "
-            "AND ((r.state = 'ready' AND (r.checked_at >= %s OR (%s AND r.checked_at IS NOT NULL))) OR "
-            "(r.state = 'checking' AND r.data->>'check_deadline' > %s))))",
-            (profile_key, _stamp(), *scope_params, _stamp(min_ttl), _stamp(min_ttl), _stamp(), _stamp(-max_age), include_stale, _stamp()),
+            "AND child.state IN ('pool_leased', 'shared_leased') AND child.expires_at > %s)))",
+            (profile_key, _stamp(), *scope_params, _stamp(min_ttl), _stamp(min_ttl), _stamp()),
         )
         return cur.fetchall()
 
 
-def availability(profile_key: str, *, min_ttl: float, max_age: float, conn=None,
+def availability(profile_key: str, *, min_ttl: float, conn=None,
                  profile_keys: list[str] | None = None, source_urls: list[str] | None = None,
                  required_region: str | None = None) -> dict[str, int]:
-    """ready 只表示能立即独占领取的线路；fetching/checking 仅抵扣重复补货。"""
+    """ready 只表示能立即独占领取的线路；fetching 仅抵扣重复补货。"""
     if conn is None:
         record_store.init()
         with postgres_store.connect() as connection:
-            return availability(profile_key, min_ttl=min_ttl, max_age=max_age, conn=connection,
+            return availability(profile_key, min_ttl=min_ttl, conn=connection,
                                 profile_keys=profile_keys, source_urls=source_urls, required_region=required_region)
-    result = {"ready": 0, "fetching": 0, "checking": 0}
-    for row in _available_rows(conn, profile_key, min_ttl=min_ttl, max_age=max_age,
+    result = {"ready": 0, "fetching": 0}
+    for row in _available_rows(conn, profile_key, min_ttl=min_ttl,
                                profile_keys=profile_keys, source_urls=source_urls, required_region=required_region):
         result[row["state"]] += 1
     return result
 
 
 def reserve_refill_slots(profile_key: str, provider: str, *, target: int, max_size: int,
-                         min_ttl: float, max_age: float, limit: int, timeout: float,
+                         min_ttl: float, limit: int, timeout: float,
                          reclaim_idle: bool = False, profile_keys: list[str] | None = None,
                          source_urls: list[str] | None = None, required_region: str | None = None,
                          profile_scope: bool = False) -> list[dict]:
@@ -150,7 +148,7 @@ def reserve_refill_slots(profile_key: str, provider: str, *, target: int, max_si
     record_store.init()
     with record_store.transaction() as conn:
         record_store.advisory_xact_lock(conn, "proxy-pool-capacity")
-        prepared = availability(profile_key, min_ttl=min_ttl, max_age=max_age, conn=conn,
+        prepared = availability(profile_key, min_ttl=min_ttl, conn=conn,
                                 profile_keys=profile_keys, source_urls=source_urls, required_region=required_region)
         protected_scope = _inventory_scope(profile_key, profile_keys=profile_keys,
                                             source_urls=source_urls, required_region=required_region) if profile_keys is not None else None
@@ -196,18 +194,20 @@ def _children(conn, anchor_id: str) -> list[dict]:
 
 
 def _mark_reuse_exhausted(conn, resource: dict, anchor: dict) -> list[dict]:
-    """保留次数耗尽标记，不提前收口其他任务的子租约。"""
+    """复用次数耗尽：有活跃子租约时等它们结束，否则立即退役。"""
     children = _children(conn, anchor["lease_id"])
+    state = "shared" if children else "retired"
     record_store.patch_row(RESOURCES, resource["id"], {
         "reuse_exhausted": True,
         "reuse_exhausted_at": _stamp(),
-        "state": "shared" if children else "rotation_wait",
-        "next_probe_at": _stamp(),
+        "state": state,
     }, conn=conn)
     resource["reuse_exhausted"] = True
-    resource["state"] = "shared" if children else "rotation_wait"
+    resource["state"] = state
     record_store.patch_row(LEASES, anchor["id"], {"reuse_exhausted": True,
                                                 "reuse_exhausted_at": _stamp()}, conn=conn)
+    if not children:
+        _close_anchor(conn, resource, reason="reuse_exhausted")
     return children
 
 
@@ -279,7 +279,7 @@ def _lease_object(row: dict, resource: dict, *, shared: bool):
     )
 
 
-def claim(profile_key: str, *, min_ttl: float, max_age: float, correlation: dict,
+def claim(profile_key: str, *, min_ttl: float, correlation: dict,
           allow_reuse: bool = False,
           reuse_limit: int = proxy_lease_store.REUSE_LIMIT_DEFAULT,
           profile_keys: list[str] | None = None, source_urls: list[str] | None = None,
@@ -298,7 +298,6 @@ def claim(profile_key: str, *, min_ttl: float, max_age: float, correlation: dict
     record_store.init()
     scope, scope_params = _inventory_scope(profile_key, profile_keys=profile_keys,
                                            source_urls=source_urls, required_region=required_region)
-    reuse_limit_error = None
     with record_store.transaction() as conn, conn.cursor() as cur:
         states = ["ready", "shared"] if allow_reuse else ["ready"]
         exhausted_exit_ip = None
@@ -306,9 +305,9 @@ def claim(profile_key: str, *, min_ttl: float, max_age: float, correlation: dict
         while True:
             # 每次只锁一个候选，其他并发领取仍可取得其余库存。
             cur.execute(f"SELECT r.* FROM {postgres_store.qualified(RESOURCES.name)} r "
-                        f"WHERE {scope} AND r.state = ANY(%s) AND r.expires_at > %s AND r.checked_at >= %s "
+                        f"WHERE {scope} AND r.state = ANY(%s) AND r.expires_at > %s "
                         "AND NOT (r.id = ANY(%s)) ORDER BY r.expires_at, r.id FOR UPDATE OF r SKIP LOCKED LIMIT 1",
-                        (*scope_params, states, _stamp(min_ttl), _stamp(-max_age), seen_ids))
+                        (*scope_params, states, _stamp(min_ttl), seen_ids))
             raw = cur.fetchone()
             if raw is None:
                 break
@@ -352,7 +351,7 @@ def claim(profile_key: str, *, min_ttl: float, max_age: float, correlation: dict
             row.update(allowed)
             row.update(lease_id=uuid.uuid4().hex, state="shared_leased" if allow_reuse else "pool_leased", acquired_at=_stamp(),
                        allow_reuse=allow_reuse, pool_resource_id=resource["resource_id"], pool_anchor_id=anchor["lease_id"],
-                       delivery_state="reserved", reuse_limit=reuse_limit, claim_max_age=max_age, claim_min_ttl=min_ttl)
+                       delivery_state="reserved", reuse_limit=reuse_limit, claim_min_ttl=min_ttl)
             record_store.insert_row(LEASES, row, conn=conn)
             record_store.patch_row(RESOURCES, resource["id"], {"state": "shared" if allow_reuse else "leased",
                                                             "last_used_at": _stamp(), "reuse_limit": reuse_limit}, conn=conn)
@@ -360,19 +359,9 @@ def claim(profile_key: str, *, min_ttl: float, max_age: float, correlation: dict
                 if proxy_lease_store.plan_check_exit_ip_count(conn, anchor["exit_ip"]) >= reuse_limit:
                     _mark_reuse_exhausted(conn, resource, anchor)
             return _lease_object(row, resource, shared=allow_reuse)
-        if correlation.get("purpose") == "plan-check" and not exhausted_exit_ip:
-            cur.execute(f"SELECT r.* FROM {postgres_store.qualified(RESOURCES.name)} r "
-                        f"WHERE {scope} AND r.state = 'rotation_wait' AND r.expires_at > %s "
-                        "AND r.data->>'reuse_exhausted' = 'true' LIMIT 1",
-                        (*scope_params, _stamp(min_ttl)))
-            waiting = cur.fetchone()
-            if waiting:
-                exhausted_exit_ip = record_store.merge_row(RESOURCES, waiting).get("exit_ip")
         if exhausted_exit_ip:
-            # 先提交耗尽标记，再向调用方报告等待其他线路。
-            reuse_limit_error = proxy_lease_store.ProxyReuseLimitError(exhausted_exit_ip, reuse_limit)
-    if reuse_limit_error:
-        raise reuse_limit_error
+            # 先提交耗尽的退役状态，再向调用方报告等待其他线路。
+            raise proxy_lease_store.ProxyReuseLimitError(exhausted_exit_ip, reuse_limit)
     return None
 
 
@@ -429,12 +418,13 @@ def release(lease, *, reason: str, fault: bool = False, cooldown: float = 0,
         if fault and not refund:
             record_store.patch_row(RESOURCES, resource["id"], {"state": "quarantine", "last_error_code": "transport_failure"}, conn=conn)
             _close_anchor(conn, resource, reason="pool_fault")
-        elif resource["state"] in {"leased", "shared", "rotation_wait"} and not _children(conn, resource["anchor_lease_id"]):
+        elif resource["state"] in {"leased", "shared"} and not _children(conn, resource["anchor_lease_id"]):
             if resource.get("reuse_exhausted"):
-                record_store.patch_row(RESOURCES, resource["id"], {"state": "rotation_wait", "next_probe_at": _stamp()}, conn=conn)
-            elif refund and (str(resource["expires_at"]) <= _stamp(float(row.get("claim_min_ttl") or 0))
-                             or str(resource.get("checked_at") or "") < _stamp(-float(row.get("claim_max_age") or 60))):
-                record_store.patch_row(RESOURCES, resource["id"], {"state": "rotation_wait", "next_probe_at": _stamp()}, conn=conn)
+                record_store.patch_row(RESOURCES, resource["id"], {"state": "retired"}, conn=conn)
+                _close_anchor(conn, resource, reason="reuse_exhausted")
+            elif refund and str(resource["expires_at"]) <= _stamp(float(row.get("claim_min_ttl") or 0)):
+                record_store.patch_row(RESOURCES, resource["id"], {"state": "retired"}, conn=conn)
+                _close_anchor(conn, resource, reason="pool_insufficient_ttl")
             else:
                 record_store.patch_row(RESOURCES, resource["id"], {
                     "state": "cooldown" if not shared and cooldown and not refund else "ready",
@@ -442,7 +432,7 @@ def release(lease, *, reason: str, fault: bool = False, cooldown: float = 0,
                 }, conn=conn)
 
 
-def maintenance(*, max_age: float, max_idle: float, min_ready: int, min_ttl: float = 0,
+def maintenance(*, max_idle: float, min_ready: int, min_ttl: float = 0,
                 max_size: int | None = None, warm_profiles: set[str] | None = None) -> list[dict]:
     """回收过期/空闲库存，并恢复中断的检查；绝不将失联任务租约再次分配。"""
     # 直接调用存储维护也先合并，避免同进程的重复调用先借连接再竞争锁。
@@ -451,7 +441,7 @@ def maintenance(*, max_age: float, max_idle: float, min_ready: int, min_ttl: flo
     try:
         record_store.init()
         retired = _maintain_active(
-            max_age=max_age, max_idle=max_idle, min_ready=min_ready, min_ttl=min_ttl,
+            max_idle=max_idle, min_ready=min_ready, min_ttl=min_ttl,
             max_size=max_size, warm_profiles=warm_profiles,
         )
         try:
@@ -464,7 +454,7 @@ def maintenance(*, max_age: float, max_idle: float, min_ready: int, min_ttl: flo
         _maintenance_lock.release()
 
 
-def _maintain_active(*, max_age: float, max_idle: float, min_ready: int, min_ttl: float,
+def _maintain_active(*, max_idle: float, min_ready: int, min_ttl: float,
                      max_size: int | None, warm_profiles: set[str] | None) -> list[dict]:
     """容量状态使用短事务；忙碌的重复维护不等待容量锁或业务资源行锁。"""
     retired = []
@@ -515,12 +505,12 @@ def _maintain_active(*, max_age: float, max_idle: float, min_ready: int, min_ttl
                     _close_anchor(conn, row, reason="pool_expired")
                     remove_closed(row)
                     retired.append(row)
-                elif (row["state"] == "quarantine" and row["expires_at"] > _stamp(min_ttl)
-                      and not _children(conn, row.get("anchor_lease_id", ""))):
-                    record_store.patch_row(RESOURCES, row["id"], {
-                        "state": "rotation_wait", "probe_return_state": "quarantine", "next_probe_at": _stamp(),
-                    }, conn=conn)
-                    live_count += 1
+                elif row["state"] == "quarantine" and not _children(conn, row.get("anchor_lease_id", "")):
+                    record_store.patch_row(RESOURCES, row["id"], {"state": "retired"}, conn=conn)
+                    _close_anchor(conn, row, reason="quarantine_retired")
+                    remove_closed(row)
+                    retired.append(row)
+                    live_count -= 1
                 elif row["state"] == "cooldown" and row.get("cooldown_until", "") <= _stamp():
                     state = "ready" if max_size is None or live_count < max_size else "retired"
                     record_store.patch_row(RESOURCES, row["id"], {"state": state}, conn=conn)
@@ -535,43 +525,43 @@ def _maintain_active(*, max_age: float, max_idle: float, min_ready: int, min_ttl
             if row["state"] == "shared" and not _children(conn, row["anchor_lease_id"]) and not expired:
                 # 子租约仅在显式释放后结束；进程失联仍保留至自然到期。
                 if row.get("reuse_exhausted"):
-                    record_store.patch_row(RESOURCES, row["id"], {"state": "rotation_wait", "next_probe_at": _stamp()}, conn=conn)
-                    row["state"] = "rotation_wait"
+                    record_store.patch_row(RESOURCES, row["id"], {"state": "retired"}, conn=conn)
+                    _close_anchor(conn, row, reason="reuse_exhausted")
+                    remove_closed(row)
+                    retired.append(row)
+                    row["state"] = "retired"
+                    live_count -= 1
+                    continue
                 else:
                     record_store.patch_row(RESOURCES, row["id"], {"state": "ready"}, conn=conn)
                     row["state"] = "ready"
                     ready_by_profile.pop(row["profile_key"], None)
-            if row["state"] == "checking" and str(row.get("check_deadline") or row["expires_at"]) <= _stamp():
-                record_store.patch_row(RESOURCES, row["id"], {
-                    "state": "rotation_wait", "owner_token": None, "check_deadline": None,
-                    "next_probe_at": _stamp(), "last_error_code": row.get("last_error_code") or "check_interrupted",
-                }, conn=conn)
-                row["state"] = "rotation_wait"
+            if row["state"] == "checking":
+                record_store.patch_row(RESOURCES, row["id"], {"state": "retired", "owner_token": None}, conn=conn)
+                _close_anchor(conn, row, reason="check_retired")
+                remove_closed(row)
+                retired.append(row)
+                row["state"] = "retired"
+                live_count -= 1
+                continue
             idle = row["state"] == "ready" and row["last_used_at"] < _stamp(-max_idle)
             if idle:
                 if row["profile_key"] not in ready_by_profile:
                     ready = [item for item in _available_rows(
-                        conn, row["profile_key"], min_ttl=min_ttl, max_age=max_age, include_stale=True,
+                        conn, row["profile_key"], min_ttl=min_ttl,
                     ) if item["state"] == "ready" and item["id"] in locked_resource_ids]
                     for item in ready:
                         anchor_resource_ids.setdefault(item["anchor_lease_id"], set()).add(item["id"])
                     ready_by_profile[row["profile_key"]] = ready
-                ttl_cutoff, health_cutoff = _stamp(min_ttl), _stamp(-max_age)
+                ttl_cutoff = _stamp(min_ttl)
                 ready = ready_by_profile[row["profile_key"]]
-                # 只复用已锁定的状态；绝对寿命和健康期限仍在每次使用时判定。
                 recoverable = {item["id"] for item in ready if item["id"] not in closed_ready_ids
                                and item["expires_at"] > ttl_cutoff and item["anchor_expires_at"] > ttl_cutoff}
-                available = {item["id"] for item in ready if item["id"] in recoverable
-                             and str(item.get("checked_at") or "") >= health_cutoff}
                 minimum = min_ready if warm_profiles is None or row["profile_key"] in warm_profiles else 0
-                if row["id"] in available:
-                    idle = len(available) > minimum
-                else:
-                    # 检测过期的底数库存先保留供复检，不让供给故障期间丢掉健康旧线路。
-                    idle = row["id"] not in recoverable or len(recoverable) > minimum
-            too_short = row["state"] in {"ready", "rotation_wait"} and row["expires_at"] <= _stamp(min_ttl)
+                idle = len(recoverable) > minimum
+            too_short = row["state"] == "ready" and row["expires_at"] <= _stamp(min_ttl)
             over_capacity = (max_size is not None and live_count > max_size
-                             and row["state"] in {"ready", "rotation_wait"}
+                             and row["state"] == "ready"
                              and not _children(conn, row.get("anchor_lease_id", "")))
             if expired or idle or too_short or over_capacity:
                 state = "expired" if expired else "retired"
@@ -617,126 +607,6 @@ def _maintain_terminal_history() -> None:
                 _purge_old_terminal(conn, row)
 
 
-def take_check(profile_key: str, *, max_age: float, timeout: float, min_ttl: float = 0) -> dict | None:
-    """取得健康复检或轮换探测所有权，网络请求由事务外的池执行。"""
-    record_store.init()
-    with record_store.transaction() as conn, conn.cursor() as cur:
-        seen = []
-        while True:
-            cur.execute(f"SELECT * FROM {postgres_store.qualified(RESOURCES.name)} r WHERE profile_key = %s "
-                        "AND ((state = 'ready' AND checked_at < %s) OR "
-                        "(state = 'rotation_wait' AND COALESCE(data->>'next_probe_at', '') <= %s)) "
-                        "AND NOT (id = ANY(%s)) AND NOT EXISTS (SELECT 1 FROM "
-                        f"{postgres_store.qualified(LEASES.name)} child WHERE child.data->>'pool_anchor_id' = r.anchor_lease_id "
-                        "AND child.state IN ('pool_leased', 'shared_leased') AND child.expires_at > %s) "
-                        "ORDER BY COALESCE(data->>'next_probe_at', checked_at), id "
-                        "FOR UPDATE SKIP LOCKED LIMIT 1", (profile_key, _stamp(-max_age), _stamp(), seen, _stamp()))
-            raw = cur.fetchone()
-            if not raw:
-                return None
-            row = record_store.merge_row(RESOURCES, raw)
-            seen.append(row["id"])
-            if row["expires_at"] <= _stamp(min_ttl):
-                record_store.patch_row(RESOURCES, row["id"], {"state": "expired" if row["expires_at"] <= _stamp() else "retired"}, conn=conn)
-                _close_anchor(conn, row, reason="pool_insufficient_ttl")
-                continue
-            token = uuid.uuid4().hex
-            return_state = row.get("probe_return_state") or row["state"]
-            record_store.patch_row(RESOURCES, row["id"], {
-                "state": "checking", "owner_token": token, "check_deadline": _stamp(timeout),
-                "probe_return_state": return_state,
-            }, conn=conn)
-            row["owner_token"] = token
-            row["probe_return_state"] = return_state
-            return row
-
-
-def _defer_probe(conn, row: dict, *, code: str | None, check_interval: float,
-                 max_failures: int, failed: bool) -> bool:
-    attempts = int(row.get("probe_attempts") or 0) + 1 if failed else 0
-    retired = failed and attempts >= max(1, max_failures)
-    updated = record_store.patch_row(RESOURCES, row["id"], {
-        "state": "retired" if retired else "rotation_wait", "owner_token": None,
-        "check_deadline": None, "next_probe_at": _stamp(max(0, check_interval)),
-        "probe_attempts": attempts, "last_error_code": code or row.get("last_error_code"),
-    }, conn=conn)
-    if retired:
-        _close_anchor(conn, row, reason=code or "rotation_failed")
-    return updated
-
-
-def finish_check(resource: dict, *, success: bool, exit_ip: str | None = None,
-                 region: str | None = None, min_ttl: float = 0,
-                 check_interval: float = 60, max_failures: int = 3,
-                 failure_code: str | None = None) -> bool:
-    """接受带所有权的检测结果；出口变化时原子保留旧代并发布新代。"""
-    proxy_lease_store._cleanup_expired()
-    with record_store.transaction() as conn:
-        row = record_store.get_row_by(RESOURCES, "resource_id", resource["resource_id"], conn=conn, for_update=True)
-        if (not row or row["state"] != "checking" or row["owner_token"] != resource["owner_token"]
-                or row.get("anchor_lease_id") != resource.get("anchor_lease_id")
-                or row["expires_at"] <= _stamp() or str(row.get("check_deadline") or "") <= _stamp()):
-            return False
-        anchor = record_store.get_row_by(LEASES, "lease_id", row["anchor_lease_id"], conn=conn, for_update=True)
-        if not anchor or _children(conn, row["anchor_lease_id"]):
-            return False
-        if row["expires_at"] <= _stamp(min_ttl):
-            updated = record_store.patch_row(RESOURCES, row["id"], {"state": "retired", "owner_token": None,
-                "last_error_code": "pool_insufficient_ttl"}, conn=conn)
-            _close_anchor(conn, row, reason="pool_insufficient_ttl")
-            return updated
-        observed_ip = str(exit_ip if exit_ip is not None else anchor.get("exit_ip") or "").strip()
-        expected_region = str(anchor.get("region") or row.get("region") or "").upper()
-        observed_region = str(region if region is not None else expected_region).upper()
-        if not success or (expected_region and observed_region != expected_region) or not observed_ip:
-            code = (failure_code or "health_check_failed") if not success else (
-                "region_mismatch" if observed_ip else "exit_ip_missing")
-            _close_anchor(conn, row, reason=code)
-            return _defer_probe(conn, row, code=code, check_interval=check_interval,
-                                max_failures=max_failures, failed=True)
-        same_ip = observed_ip == str(anchor.get("exit_ip") or "")
-        if same_ip:
-            isolated = row.get("probe_return_state") == "quarantine" or row.get("last_error_code") in {
-                "transport_failure", "health_check_failed", "region_mismatch", "exit_ip_conflict"}
-            if row.get("reuse_exhausted") or isolated:
-                return _defer_probe(conn, row, code=None, check_interval=check_interval,
-                                    max_failures=max_failures, failed=False)
-            return record_store.patch_row(RESOURCES, row["id"], {
-                "state": "ready", "owner_token": None, "checked_at": _stamp(), "last_error_code": None,
-            }, remove_data_keys=("next_probe_at", "probe_attempts", "probe_return_state", "check_deadline"), conn=conn)
-        # 锚点行先锁，随后 endpoint 与按字典序排列的 IP 锁；换代不会等待其他锚点行。
-        record_store.advisory_xact_lock(conn, f"proxy-endpoint:{anchor['endpoint']}")
-        for ip in sorted({str(anchor.get("exit_ip") or ""), observed_ip} - {""}):
-            record_store.advisory_xact_lock(conn, f"proxy-exit-ip:{ip}")
-        conflict = record_store.count_rows(LEASES,
-            where="exit_ip = %s AND id <> %s AND ((state = 'recent' AND recent_until > %s) OR "
-                  "(state IN ('leased', 'shared_leased', 'pool_leased') AND expires_at > %s))",
-            params=(observed_ip, anchor["id"], _stamp(), _stamp()), conn=conn)
-        exhausted = proxy_lease_store.plan_check_exit_ip_count(conn, observed_ip) >= int(
-            row.get("reuse_limit") or proxy_lease_store.REUSE_LIMIT_DEFAULT)
-        if conflict or exhausted:
-            return _defer_probe(conn, row, code="exit_ip_conflict" if conflict else "exit_ip_reuse_exhausted",
-                                check_interval=check_interval, max_failures=max_failures, failed=True)
-        if not anchor.get("endpoint_owner", True) or anchor["state"] not in {"leased", "recent"}:
-            return False
-        record_store.patch_row(LEASES, anchor["id"], {
-            "state": "recent", "endpoint_owner": False, "recent_until": row["expires_at"],
-            "released_at": anchor.get("released_at") or _stamp(), "release_reason": "pool_rotated",
-        }, conn=conn)
-        new_anchor_id = uuid.uuid4().hex
-        new_anchor = {key: anchor.get(key) for key in ("provider", "endpoint", "proxy_url")}
-        new_anchor.update(lease_id=new_anchor_id, state="leased", endpoint_owner=True, purpose="pool-reserve",
-                          acquired_at=_stamp(), expires_at=row["expires_at"], exit_ip=observed_ip,
-                          region=observed_region)
-        record_store.insert_row(LEASES, new_anchor, conn=conn)
-        return record_store.patch_row(RESOURCES, row["id"], {
-            "anchor_lease_id": new_anchor_id, "state": "ready", "owner_token": None,
-            "checked_at": _stamp(), "exit_ip": observed_ip, "region": observed_region,
-            "last_error_code": None,
-        }, remove_data_keys=("reuse_exhausted", "reuse_exhausted_at", "next_probe_at", "probe_attempts",
-                             "probe_return_state", "check_deadline"), conn=conn)
-
-
 def counts(profile_key: str | None = None) -> dict[str, int]:
     record_store.init()
     with postgres_store.connect() as conn, conn.cursor() as cur:
@@ -752,5 +622,4 @@ def public_items(limit: int = 200) -> list[dict]:
              "region": row.get("region"), "endpoint": mask_endpoint(row.get("endpoint")), "exit_ip": mask_ip(row.get("exit_ip")),
              "checked_at": row.get("checked_at"), "expires_at": row["expires_at"],
              "cooldown_until": row.get("cooldown_until"),
-             "next_probe_at": row.get("next_probe_at"), "probe_attempts": int(row.get("probe_attempts") or 0),
              "last_error_code": row.get("last_error_code")} for row in record_store.list_rows(RESOURCES, limit=min(500, max(1, limit)))]

@@ -127,7 +127,7 @@ class ConfigField:
         if self.csv_options:
             out["csv_options"] = [value for value in self.csv_options
                                   if self.key != "EMAIL_SOURCE" or value in _LOCAL_EMAIL_SOURCE_VALUES]
-        if self.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES", "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", "PROXY_POOL_DEFAULT_COUNTRY", "REGISTRATION_COUNTRY", "ACCOUNT_AT_REFRESH_COUNTRY"}:
+        if self.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES", "PROXY_POOL_DEFAULT_COUNTRY", "REGISTRATION_COUNTRY", "ACCOUNT_AT_REFRESH_COUNTRY"}:
             from config.countries import ISO_3166_ALPHA2
 
             out["country_codes"] = sorted(ISO_3166_ALPHA2)
@@ -186,7 +186,6 @@ _DEFAULTS: dict[str, Any] = {
     "SALES_EXECUTOR_ID": "local",
     "SALES_LIANDONG_TOKEN": "",
     "CONCURRENCY_POLICY_REVISION": 1,
-    "ACCOUNT_BATCH_WORKERS": 3,
     "EMAIL_BUTLER_RISK_SCAN_ENABLED": True,
     "EMAIL_BUTLER_RISK_SCAN_INTERVAL_SECONDS": 21600,
     "EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS": 90,
@@ -224,15 +223,8 @@ _DEFAULTS: dict[str, Any] = {
     "ACCOUNT_PASSWORD_DRIVER": "roxy",
     "ACCOUNT_PASSWORD_CHANGE_REFRESH_BEFORE_RESET": True,
     "ACCOUNT_PLAN_CHECK_DRIVER": "protocol",
-    "ACCOUNT_PASSWORD_PROXY_MODE": "registration",
-    "ACCOUNT_2FA_PROXY_MODE": "registration",
-    "ACCOUNT_PLAN_CHECK_PROXY_MODE": "direct",
-    "ACCOUNT_LIVE_CHECK_PROXY_MODE": "direct",
-    "ACCOUNT_REFRESH_AT_PROXY_MODE": "registration",
-    "ACCOUNT_CODEX_PROXY_MODE": "registration",
     "ACCOUNT_EMAIL_CHANGE_ENABLED": True,
     "ACCOUNT_EMAIL_CHANGE_MIN_ACCOUNT_AGE_HOURS": 24,
-    "ACCOUNT_EMAIL_CHANGE_PROXY_MODE": "registration",
     "ACCOUNT_LIVE_CHECK_DRIVER": "protocol_current",
     "ACCOUNT_LIVE_CHECK_BROWSER_ENABLED": False,
     "ACCOUNT_AT_REFRESH_DRIVER": "protocol",
@@ -307,10 +299,6 @@ _DEFAULTS: dict[str, Any] = {
     "OTP_RESEND_COUNT": 1,
     "OTP_POLL_INTERVAL": 3,
     "EMAIL_SOURCE": "outlook,generic_api,mailnest",
-    "EMAIL_DERIVATION_ENABLED": False,
-    "EMAIL_DERIVATION_SOURCES": "icloud_hide",
-    "EMAIL_DERIVATION_MAX_CHILDREN": 3,
-    "EMAIL_DERIVATION_TAG_LENGTH": 6,
     "EMAIL_BUTLER_API_BASE": "",
     "EMAIL_BUTLER_API_KEY": "",
     "EMAIL_BUTLER_REQUEST_TIMEOUT": 20,
@@ -385,10 +373,8 @@ _DEFAULTS: dict[str, Any] = {
     "BROWSER_JS_COVERAGE_MAX_ENTRIES": 1000,
     "REGISTRATION_PROXY_MODE": "pool",
     "PROXY_1024_API_URL": "",
-    "PROXY_1024_REGION": "",
     "PROXY_1024_PROTOCOL": "http",
     "PROXY_1024_SESSION_MINUTES": 30,
-    "PROXY_1024_ROTATE_SESSION_TIME": True,
     "PROXY_1024_API_TIMEOUT": 12.0,
     "PROXY_1024_MAX_ATTEMPTS": 5,
     "PROXY_1024_ACQUIRE_TIMEOUT": 60.0,
@@ -416,25 +402,18 @@ _DEFAULTS: dict[str, Any] = {
     "PROXY_POOL_MAX_SIZE": 20,
     "PROXY_POOL_WAIT_TIMEOUT": 0,
     "PROXY_POOL_MIN_TTL": 300,
-    "PROXY_POOL_CHECK_INTERVAL": 60,
     "PROXY_POOL_MAX_IDLE": 300,
     "PROXY_POOL_WORKERS": 2,
-    "PROXY_POOL_ENGINE": "v1",
     "PROXY_POOL_BATCH_SIZE": 100,
     "PROXY_POOL_LOW_WATERMARK": 10,
+    "PROXY_POOL_PENDING_MIN_REMAINING": 600,
     "PROXY_POOL_PREFLIGHT_MODE": "light",
-    "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED": False,
-    "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES": [],
-    "PLAN_CHECK_PROXY_MODE": "auto",
-    "PLAN_CHECK_PROXY": "",
     "PLAN_CHECK_PROXY_ALLOW_REUSE": True,
     "PLAN_CHECK_PROXY_REUSE_LIMIT": 3,
     "PLAN_CHECK_AUTO_REFRESH_AT_ENABLED": True,
     "PLAN_CHECK_PAYMENT_METHODS_ENABLED": False,
     "PLAN_CHECK_COUNTRIES": ["JP", "VN", "IN"],
     "PLAN_CHECK_COUNTRY_WAIT_TIMEOUT": 60,
-    "ACCOUNT_ACTION_PROXY_MODE": "registration",
-    "ACCOUNT_ACTION_PROXY": "",
     "PLAN_CHECK_TIMEOUT": 15.0,
     "PLAN_CHECK_MAX_ATTEMPTS": 2,
     "PLAN_CHECK_RETRY_DELAY": 1.5,
@@ -605,10 +584,6 @@ _FIELD_DEFINITIONS = [
      "label": "商户 Token", "help": "保存在当前部署 .env；保存后新销售操作立即读取，无须重启 worker。店铺的 Token 环境变量名须为 SALES_LIANDONG_TOKEN。",
      "secret": True},
     # ---- 通用配置 ----
-    {
-        "key": "ACCOUNT_BATCH_WORKERS", "file": "codex.py", "type": "int", "group": "通用配置",
-        "label": "旧账号操作并发数（迁移参考）", "help": "只读保留历史账号池上限，供迁移预览参考；新策略使用全局与独立任务类型上限，此值不再构成账号公共预算。",
-    },
     # ---- 定时任务 ----
     {
         "key": "EMAIL_BUTLER_RISK_SCAN_ENABLED", "file": "email.py", "type": "bool", "group": "定时任务",
@@ -786,18 +761,6 @@ _FIELD_DEFINITIONS = [
         "label": "套餐补全驱动", "help": "当前唯一实现为纯协议，暂不可切换",
     },
     {
-        "key": "ACCOUNT_PASSWORD_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "补密码代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_2FA_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "补 2FA 代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_PLAN_CHECK_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "查套餐代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
         "key": "PLAN_CHECK_PROXY_ALLOW_REUSE", "file": "proxy.py", "type": "bool", "group": "代理与网络",
         "label": "查询套餐允许复用 IP", "help": "仅影响使用代理池的查套餐；开启后允许复用已检测 IP，各供应商及手动地址仍验证出口国家和健康状态。关闭后查套餐恢复严格独占和冷却，注册及认证任务继续使用独占租约。",
     },
@@ -820,22 +783,6 @@ _FIELD_DEFINITIONS = [
     {
         "key": "PLAN_CHECK_COUNTRY_WAIT_TIMEOUT", "file": "proxy.py", "type": "int", "group": "代理与网络",
         "label": "查套餐单国线路等待（秒）", "help": "独立查套餐每个国家领取已验证线路的最长等待时间，范围 5-300 秒；某国缺货超时后继续后续国家。",
-    },
-    {
-        "key": "ACCOUNT_LIVE_CHECK_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "查活代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_REFRESH_AT_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "刷新 AT 代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_CODEX_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "Codex OAuth 代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_EMAIL_CHANGE_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "邮箱换绑代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
     },
     {
         "key": "ACCOUNT_LIVE_CHECK_DRIVER", "file": "account.py", "type": "str", "group": "账号补全",
@@ -1120,26 +1067,6 @@ _FIELD_DEFINITIONS = [
     {
         "key": "EMAIL_SOURCE", "file": "email.py", "type": "str", "group": "邮箱 / OTP",
         "label": "CLI 默认本地邮箱顺序", "help": "仅 CLI 未指定来源时按此顺序领取本地库存；WebUI 注册需明确选择本地池。历史收码连接独立保留，不受此列表控制",
-    },
-    {
-        "key": "EMAIL_DERIVATION_ENABLED", "file": "email.py", "type": "bool", "group": "邮箱 / OTP",
-        "label": "历史子地址领取开关", "help": "仅兼容历史环境和任务快照；子邮箱现由 Email Butler 管理",
-        "editable": False,
-    },
-    {
-        "key": "EMAIL_DERIVATION_SOURCES", "file": "email.py", "type": "str", "group": "邮箱 / OTP",
-        "label": "历史子地址来源", "help": "仅兼容历史环境和任务快照；子邮箱现由 Email Butler 管理",
-        "editable": False,
-    },
-    {
-        "key": "EMAIL_DERIVATION_MAX_CHILDREN", "file": "email.py", "type": "int", "group": "邮箱 / OTP",
-        "label": "历史子地址额度", "help": "仅兼容历史环境和任务快照；新生成额度在 Email Butler 管理",
-        "editable": False,
-    },
-    {
-        "key": "EMAIL_DERIVATION_TAG_LENGTH", "file": "email.py", "type": "int", "group": "邮箱 / OTP",
-        "label": "历史子地址后缀长度", "help": "仅兼容历史环境和任务快照；新子地址后缀在 Email Butler 管理",
-        "editable": False,
     },
     {
         "key": "EMAIL_BUTLER_API_BASE", "file": "email.py", "type": "str", "group": "邮箱 / OTP",
@@ -1440,20 +1367,12 @@ _FIELD_DEFINITIONS = [
         "storage": "env", "secret": True,
     },
     {
-        "key": "PROXY_1024_REGION", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "家宽国家 / 地区", "help": "仅在新国家字段缺席时迁移旧有效国家；新任务按各自业务国家向代理池申请，不再使用随机国家。",
-    },
-    {
         "key": "PROXY_1024_PROTOCOL", "file": "proxy.py", "type": "str", "group": "代理与网络",
         "label": "返回代理协议", "help": "通常填 http；也支持 https、socks5、socks5h，必须与 1024Proxy 生成接口时选择的协议一致",
     },
     {
         "key": "PROXY_1024_SESSION_MINUTES", "file": "proxy.py", "type": "int", "group": "代理与网络",
         "label": "粘性时长(分钟)", "help": "默认 30，允许 1~120；延长时间本身不增加按 GB 套餐流量，作为预估的粘性会话窗口，实际可用期仍由供应商决定",
-    },
-    {
-        "key": "PROXY_1024_ROTATE_SESSION_TIME", "file": "proxy.py", "type": "bool", "group": "代理与网络",
-        "label": "兼容旧会话参数", "help": "仅保留旧配置兼容性；独立代理池使用固定供给参数，不能据此保证新会话或新 IP，线路复用由租约生命周期和供应商行为决定",
     },
     {
         "key": "PROXY_1024_API_TIMEOUT", "file": "proxy.py", "type": "float", "group": "代理与网络",
@@ -1542,13 +1461,8 @@ _FIELD_DEFINITIONS = [
         "label": "代理池预热国家", "help": "已启用代理来源按此列表额外备货；支持换行、逗号或空格分隔 ISO 两位国家代码。留空不额外预热，不改变注册国家或独立查套餐国家；各国共享全池容量",
     },
     {
-        "key": "PROXY_POOL_ENGINE", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "代理池引擎", "help": "v1=旧维护线程；v2=每国 producer + 有界队列 + 共享检测 worker（试验，建议先灰度）",
-        "restart": True,
-    },
-    {
         "key": "PROXY_POOL_BATCH_SIZE", "file": "proxy.py", "type": "int", "group": "代理与网络",
-        "label": "单次申请数量", "help": "producer 每次向供应商申请的候选数量；只入队当前缺口，多余丢弃",
+        "label": "单次申请数量", "help": "producer 每次向供应商申请的候选数量；一次申请全部进入 pending 队列，用完再申请下一批",
     },
     {
         "key": "PROXY_POOL_LOW_WATERMARK", "file": "proxy.py", "type": "int", "group": "代理与网络",
@@ -1559,16 +1473,8 @@ _FIELD_DEFINITIONS = [
         "label": "目标预检模式", "help": "light=curl_cffi 轻量预检（默认）；rust=sentinel 原生预检（CPU 重）；off=只做 ipinfo",
     },
     {
-        "key": "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", "file": "proxy.py", "type": "bool", "group": "代理与网络",
-        "label": "注册代理目标预检", "help": "默认关闭；开启后代理通过 ipinfo 检测还会用当前注册驱动访问 chatgpt.com 验证；sentinel_rs 走原生 preflight，失败线路直接退役，避免把被 Cloudflare 拦截的 IP 发放给注册任务",
-    },
-    {
-        "key": "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", "file": "proxy.py", "type": "list_str_multiline", "group": "代理与网络",
-        "label": "注册预检国家", "help": "仅在“注册代理目标预检”开启时生效；留空表示所有国家都预检，填写后只预检这些国家（如 VN,IN），JP 等稳定国家可跳过",
-    },
-    {
         "key": "PROXY_POOL_MIN_READY", "file": "proxy.py", "type": "int", "group": "代理与网络",
-        "label": "代理池最小可用库存", "help": "每个活跃来源/地区预留的空闲线路底数；设为 5 时，后台补足等待任务所需线路后仍以 5 条可立即领取的线路为目标。占用、提取中和复检中不计入可用库存；受供应商可用性和全池容量限制",
+        "label": "代理池最小可用库存", "help": "每个活跃来源/地区预留的空闲线路底数；设为 5 时，后台补足等待任务所需线路后仍以 5 条可立即领取的线路为目标。占用和提取中不计入可用库存；受供应商可用性和全池容量限制",
     },
     {
         "key": "PROXY_POOL_MAX_SIZE", "file": "proxy.py", "type": "int", "group": "代理与网络",
@@ -1583,35 +1489,17 @@ _FIELD_DEFINITIONS = [
         "label": "领取最低剩余寿命(秒)", "help": "只有剩余寿命达到该值的库存才允许分配给任务",
     },
     {
-        "key": "PROXY_POOL_CHECK_INTERVAL", "file": "proxy.py", "type": "int", "group": "代理与网络",
-        "label": "库存复检间隔(秒)", "help": "后台对空闲库存及等待轮换线路复检的间隔；新出口国家匹配后换代，连续失败三次或剩余寿命不足时退役",
-    },
-    {
         "key": "PROXY_POOL_MAX_IDLE", "file": "proxy.py", "type": "int", "group": "代理与网络",
         "label": "空闲库存回收时间(秒)", "help": "没有等待任务时，来源/地区 profile 长时间未使用后停止继续补充库存",
+    },
+    {
+        "key": "PROXY_POOL_PENDING_MIN_REMAINING", "file": "proxy.py", "type": "int", "group": "代理与网络",
+        "label": "队列最低剩余寿命(秒)", "help": "一次申请的线路在队列里等待时，剩余寿命低于该值就丢弃；下一次有缺口/worker 取用时再申请新一批",
     },
     {
         "key": "PROXY_POOL_WORKERS", "file": "proxy.py", "type": "int", "group": "代理与网络",
         "label": "代理池后台 worker 数", "help": "单进程后台总预算；补货保留至少一半向上取整，复检最多一半向下取整。一个 worker 时交替处理；热加载后当前维护结束再调整",
         "restart": True,
-    },
-    {
-        "key": "PLAN_CHECK_PROXY_MODE", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "旧版套餐网络模式", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "PLAN_CHECK_PROXY", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "旧版套餐专用代理", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-        "storage": "env", "secret": True,
-    },
-    {
-        "key": "ACCOUNT_ACTION_PROXY_MODE", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "账号功能代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_ACTION_PROXY", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "账号功能固定代理", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-        "storage": "env", "secret": True,
     },
     {
         "key": "PLAN_CHECK_TIMEOUT", "file": "proxy.py", "type": "float", "group": "代理与网络",
@@ -1986,7 +1874,6 @@ _OPTIONS: dict[str, tuple[ConfigOption, ...]] = {
     ),
     "PROXY_1024_PROTOCOL": _options("http", "https", "socks5", "socks5h"),
     "PROXY_711_PROTOCOL": _options("http", "socks5", "socks5h"),
-    "PROXY_POOL_ENGINE": _options(("v1", "v1 旧引擎"), ("v2", "v2 每国 producer")),
     "PROXY_POOL_PREFLIGHT_MODE": _options(("light", "轻量预检"), ("rust", "Rust 原生预检"), ("off", "关闭目标预检")),
     "PLAN_CHECK_PROXY_MODE": _options("auto", "proxy", "direct"),
     "ACCOUNT_ACTION_PROXY_MODE": _options(
@@ -2156,9 +2043,9 @@ _RANGES: dict[str, tuple[int | float | None, int | float | None]] = {
     "PROXY_POOL_MAX_SIZE": (1, 1000),
     "PROXY_POOL_BATCH_SIZE": (1, 900),
     "PROXY_POOL_LOW_WATERMARK": (1, 900),
+    "PROXY_POOL_PENDING_MIN_REMAINING": (0, 604800),
     "PROXY_POOL_WAIT_TIMEOUT": (0, 86400),
     "PROXY_POOL_MIN_TTL": (0, 604800),
-    "PROXY_POOL_CHECK_INTERVAL": (1, 86400),
     "PROXY_POOL_MAX_IDLE": (0, 604800),
     "PROXY_POOL_WORKERS": (1, 32),
     "PLAN_CHECK_COUNTRY_WAIT_TIMEOUT": (5, 300),
@@ -2523,7 +2410,7 @@ def _coerce(value: Any, field: ConfigField, *, strict: bool) -> Any:
             values = value
         else:
             raise ValueError("必须是字符串列表")
-        if field.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES", "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES"}:
+        if field.key in {"PROXY_POOL_COUNTRIES", "PLAN_CHECK_COUNTRIES"}:
             # NA 是纳米比亚的合法代码，不能按通用空占位过滤。
             return [str(item).strip() for item in values if item is not None and str(item).strip()]
         return [item for item in (_normalize_string(item) for item in values) if item]
@@ -2609,7 +2496,7 @@ def _validate_value(field: ConfigField, value: Any, *, strict: bool) -> Any:
         from config.countries import normalize_plan_check_countries
 
         return normalize_plan_check_countries(result)
-    if field.key in {"PROXY_POOL_COUNTRIES", "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES"}:
+    if field.key in {"PROXY_POOL_COUNTRIES"}:
         from config.countries import normalize_proxy_pool_countries
 
         return normalize_proxy_pool_countries(result)

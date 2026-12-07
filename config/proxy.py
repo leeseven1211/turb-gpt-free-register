@@ -29,17 +29,13 @@ PROXY_POOL_MAX_SIZE = schema_default("PROXY_POOL_MAX_SIZE")
 # 0 表示代理不足时持续等待；正数限制领取总等待时间，后台补货预算独立。
 PROXY_POOL_WAIT_TIMEOUT = schema_default("PROXY_POOL_WAIT_TIMEOUT")
 PROXY_POOL_MIN_TTL = schema_default("PROXY_POOL_MIN_TTL")
-PROXY_POOL_CHECK_INTERVAL = schema_default("PROXY_POOL_CHECK_INTERVAL")
 PROXY_POOL_MAX_IDLE = schema_default("PROXY_POOL_MAX_IDLE")
 PROXY_POOL_WORKERS = schema_default("PROXY_POOL_WORKERS")
-PROXY_POOL_ENGINE = schema_default("PROXY_POOL_ENGINE")
 PROXY_POOL_BATCH_SIZE = schema_default("PROXY_POOL_BATCH_SIZE")
 PROXY_POOL_LOW_WATERMARK = schema_default("PROXY_POOL_LOW_WATERMARK")
+# 队列里尚未检查的线路剩余寿命低于该值时丢弃，下一次缺口再申请新批次。
+PROXY_POOL_PENDING_MIN_REMAINING = schema_default("PROXY_POOL_PENDING_MIN_REMAINING")
 PROXY_POOL_PREFLIGHT_MODE = schema_default("PROXY_POOL_PREFLIGHT_MODE")
-# 注册代理除 ipinfo 连通性/国家外，再用当前注册驱动做目标预检。
-PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED = schema_default("PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED")
-# 开启目标预检时只检查这些国家；留空表示全部国家。
-PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES = schema_default("PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES")
 
 # 旧字段只用于迁移；新业务统一使用 PROXY_POOL_SOURCE，不再允许直连。
 REGISTRATION_PROXY_MODE = schema_default("REGISTRATION_PROXY_MODE")
@@ -49,12 +45,12 @@ REGISTRATION_PROXY_MODE = schema_default("REGISTRATION_PROXY_MODE")
 # time 是供应商的粘性窗口参数，不承诺每次领取都是新会话或新 IP。
 PROXY_1024_API_URL = schema_default("PROXY_1024_API_URL")
 # 兼容旧默认国家；新业务由代理池的目标国家统一控制，禁止随机国家绕过检查。
-PROXY_1024_REGION = schema_default("PROXY_1024_REGION")
+PROXY_1024_REGION = ""
 PROXY_1024_PROTOCOL = schema_default("PROXY_1024_PROTOCOL")
 PROXY_1024_SESSION_MINUTES = schema_default("PROXY_1024_SESSION_MINUTES")
 # 兼容旧配置项；独立代理池使用固定供给参数，不能通过改变 time 推断新会话或新 IP。
 # 是否复用线路由代理池租约生命周期与供应商实际行为决定。
-PROXY_1024_ROTATE_SESSION_TIME = schema_default("PROXY_1024_ROTATE_SESSION_TIME")
+PROXY_1024_ROTATE_SESSION_TIME = True
 PROXY_1024_API_TIMEOUT = schema_default("PROXY_1024_API_TIMEOUT")
 PROXY_1024_MAX_ATTEMPTS = schema_default("PROXY_1024_MAX_ATTEMPTS")
 # 后台补货轮次预算；锁等待、节流、请求和出口检测共用。
@@ -87,11 +83,11 @@ ACCOUNT_ACTION_PROXY_RETRIES = schema_default("ACCOUNT_ACTION_PROXY_RETRIES")
 ACCOUNT_ACTION_PROXY_RETRY_DELAY = schema_default("ACCOUNT_ACTION_PROXY_RETRY_DELAY")
 
 # 旧版网络策略仅兼容读取；CLI 与 WebUI 的新领取都经过统一代理池。
-PLAN_CHECK_PROXY_MODE = schema_default("PLAN_CHECK_PROXY_MODE")
+PLAN_CHECK_PROXY_MODE = "auto"
 
 # 旧版套餐查询专用代理仅保留历史值；新手动地址统一写入 PROXY_POOL。
 # 代理可能包含账号密码，因此 WebUI 会把它加密保存到运行配置数据库。
-PLAN_CHECK_PROXY = schema_default("PLAN_CHECK_PROXY")
+PLAN_CHECK_PROXY = ""
 
 # 代理池来源的查套餐允许共享已检测库存；注册与认证任务保持独占租约。
 PLAN_CHECK_PROXY_ALLOW_REUSE = schema_default("PLAN_CHECK_PROXY_ALLOW_REUSE")
@@ -107,8 +103,8 @@ PLAN_CHECK_COUNTRY_WAIT_TIMEOUT = schema_default("PLAN_CHECK_COUNTRY_WAIT_TIMEOU
 
 # 账号动作旧来源和固定地址仅兼容读取，实际来源由 PROXY_POOL_SOURCE 决定。
 # 第三方邮箱、短信、CPA/Sub2、提链服务和本地控制接口不使用这里的代理，避免浪费流量。
-ACCOUNT_ACTION_PROXY_MODE = schema_default("ACCOUNT_ACTION_PROXY_MODE")
-ACCOUNT_ACTION_PROXY = schema_default("ACCOUNT_ACTION_PROXY")
+ACCOUNT_ACTION_PROXY_MODE = "registration"
+ACCOUNT_ACTION_PROXY = ""
 
 # 兼容旧版 token_refresh 的 Roxy 登录兜底开关。它不影响普通 live_check；
 # 普通查活是否允许使用 Roxy 由 config.account 的独立开关控制。

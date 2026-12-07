@@ -84,7 +84,7 @@ ENABLE_CODEX_AUTO: bool = schema_default("ENABLE_CODEX_AUTO")
 
 # 仅保留旧账号池上限供迁移预览和历史兼容读取；不再充当运行时公共预算。
 # 新策略在「配置 → 系统与维护 → 并发控制」维护全局及各类型上限。
-ACCOUNT_BATCH_WORKERS: int = schema_default("ACCOUNT_BATCH_WORKERS")
+ACCOUNT_BATCH_WORKERS: int = 3
 
 # Codex OAuth 授权驱动：
 #   "protocol" = 原有 curl_cffi 协议授权

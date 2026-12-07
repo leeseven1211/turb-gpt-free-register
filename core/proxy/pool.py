@@ -17,11 +17,8 @@ from core.proxy.sources import get_source, is_supply_source
 
 logger = logging.getLogger('core.proxy_pool')
 _lock = threading.RLock()
-_wake = threading.Event()
 _stop = threading.Event()
-_threads: list[threading.Thread] = []
 _profiles: dict[str, "Profile"] = {}
-_prewarm = False
 _maintenance_turn = 0
 _global_maintenance_lock = threading.Lock()
 _global_maintenance_due = 0.0
@@ -71,7 +68,7 @@ def settings() -> dict:
         raise ValueError("代理池最小可用数量不能超过最大容量")
     return {"min_ready": minimum, "max_size": maximum,
             "wait_timeout": float(cfg.PROXY_POOL_WAIT_TIMEOUT), "min_ttl": float(cfg.PROXY_POOL_MIN_TTL),
-            "max_age": float(cfg.PROXY_POOL_CHECK_INTERVAL), "max_idle": float(cfg.PROXY_POOL_MAX_IDLE),
+            "max_idle": float(cfg.PROXY_POOL_MAX_IDLE),
             "workers": int(cfg.PROXY_POOL_WORKERS)}
 
 
@@ -222,59 +219,6 @@ def _public_source_profile(country: str | None) -> tuple[str, dict, dict]:
     return "proxy_pool", options, _static_claim_scope(options)
 
 
-def _prewarm_plan_country_profiles(policy: dict) -> None:
-    """预热当前来源和国家；移除配置后由原有空闲策略回收。"""
-    if not _prewarm:
-        return
-    for provider, options in _configured_profile_options():
-        try:
-            _validate_lifetime(provider, options, policy)
-        except ProxyPoolConfigurationError:
-            continue
-        _profile(provider, options)
-
-
-def _current_profile_keys() -> set[str]:
-    """只返回当前配置来源的 profile，避免旧来源继续被预热或补货。"""
-    try:
-        return {_profile_key(provider, options) for provider, options in _configured_profile_options()}
-    except (ValueError, TypeError, KeyError):
-        # 配置尚未完整时不为历史 profile 补货；领取入口会返回明确配置错误。
-        return set()
-
-
-def _profile_is_current(profile: Profile, configured_keys: set[str] | None = None) -> bool:
-    """判断 profile 是否仍属于当前来源和连接配置，国家不参与白名单判断。"""
-    if configured_keys and profile.key in configured_keys:
-        return True
-    try:
-        from config import proxy as cfg
-
-        source = pool_source()
-        if is_supply_source(source):
-            if profile.provider != source:
-                return False
-            options = _provider_options(source, region=None)
-            if not str(options["api_url"] or "").strip():
-                return False
-            if any(profile.options.get(key) != options.get(key)
-                   for key in ("api_url", "protocol", "session_minutes")):
-                return False
-            region = profile.options.get("region")
-            _normalize_country(region)
-            return True
-        urls = [str(url).strip() for url in list(getattr(cfg, "PROXY_POOL", []) or []) if str(url).strip()]
-        if profile.provider != "proxy_pool" or not urls:
-            return False
-        profile_urls = [str(url).strip() for url in profile.options.get("urls", []) if str(url).strip()]
-        if profile_urls != urls:
-            return False
-        _normalize_country(profile.options.get("region"))
-        return True
-    except (ValueError, TypeError, KeyError):
-        return False
-
-
 def _validate_lifetime(provider: str, options: dict, policy: dict) -> None:
     if is_supply_source(provider):
         source = get_source(provider)
@@ -283,78 +227,26 @@ def _validate_lifetime(provider: str, options: dict, policy: dict) -> None:
             raise ProxyPoolConfigurationError(f"{source.label} 会话时长必须大于代理池最短剩余寿命，并为出口检测预留时间")
 
 
-def _v2_enabled() -> bool:
-    """Whether the per-country producer engine should own supply."""
-    import os
-
-    from config import proxy as cfg
-
-    try:
-        value = str(getattr(cfg, "PROXY_POOL_ENGINE", "") or os.getenv("PROXY_POOL_ENGINE", "v1")).strip().lower()
-        return value == "v2" and is_supply_source(pool_source())
-    except (ValueError, TypeError, KeyError):
-        return False
-
-
 def start(*, prewarm: bool = False) -> None:
     """显式启动或按首次申请启动；重启先收口失效库存，不复活任务租约。"""
     from core.runtime.execution_access import component_start_allowed
     if not component_start_allowed():
         return
-    if _v2_enabled():
-        from core.proxy import pool_v2
+    from core.proxy import pool_v2
 
-        pool_v2.start(prewarm=prewarm)
-        return
-    global _prewarm
-    policy = settings()
-    record_store.init()
-    with _lock:
-        _prewarm = _prewarm or prewarm
-        _stop.clear()
-        _ensure_workers(policy["workers"])
-    _wake.set()
-
-
-def _ensure_workers(count: int) -> None:
-    with _lock:
-        _threads[:] = [thread for thread in _threads if thread.is_alive()]
-        names = {thread.name for thread in _threads}
-        for index in range(count):
-            name = f"proxy-pool-{index}"
-            if name not in names:
-                thread = threading.Thread(target=_worker, args=(index,), name=name, daemon=True)
-                _threads.append(thread)
-                thread.start()
+    pool_v2.start(prewarm=prewarm)
 
 
 def stop(timeout: float = 3.0) -> bool:
-    from core.runtime.periodic import StopBudget, join_stopped
-    v2_stopped = True
+    _stop.set()
     try:
         from core.proxy import pool_v2
 
         if pool_v2.running():
-            v2_stopped = pool_v2.stop(timeout=timeout)
+            return pool_v2.stop(timeout=timeout)
     except Exception:
         logger.debug("代理池 v2 停止失败", exc_info=True)
-    budget = StopBudget(timeout)
-    _stop.set()
-    _wake.set()
-    if not _lock.acquire(timeout=budget.remaining()):
-        return False
-    try:
-        threads = tuple(_threads)
-    finally:
-        _lock.release()
-    stopped = all([join_stopped(thread, budget) for thread in threads])
-    if not _lock.acquire(timeout=budget.remaining()):
-        return False
-    try:
-        # Recheck the current collection as configuration/start may race stop.
-        return v2_stopped and stopped and all(not thread.is_alive() for thread in _threads)
-    finally:
-        _lock.release()
+    return True
 
 
 atexit.register(stop)
@@ -511,7 +403,7 @@ def acquire(*, provider: str = "1024proxy", progress_callback=None, cancel=None,
             if deadline is not None and time.monotonic() >= deadline:
                 raise ProxyPoolTimeout(exhausted_message or "代理池暂时没有符合要求的可用线路，领取等待超时")
             try:
-                lease = store.claim(profile.key, min_ttl=policy["min_ttl"], max_age=policy["max_age"],
+                lease = store.claim(profile.key, min_ttl=policy["min_ttl"],
                                     correlation=correlation, allow_reuse=allow_reuse,
                                     **({"excluded_exit_ip": excluded_exit_ip} if excluded_exit_ip else {}),
                                     **({"excluded_exit_ips": excluded_exit_ips} if excluded_exit_ips else {}),
@@ -556,7 +448,6 @@ def acquire(*, provider: str = "1024proxy", progress_callback=None, cancel=None,
                         store.release(lease, reason="allocation_cancelled", cooldown=0,
                                       **({"before_delivery": True} if confirming_delivery else {}))
                     raise
-                _wake.set()
                 return lease
             if _stop.is_set():
                 raise ProxyPoolTimeout("代理池已停止，未分配线路")
@@ -564,19 +455,11 @@ def acquire(*, provider: str = "1024proxy", progress_callback=None, cancel=None,
             if now >= next_notice:
                 report(f"代理池暂无符合要求的可用线路，等待后台补货或线路释放（已等待 {int(now - started)} 秒）")
                 next_notice = now + 30
-            _wake.set()
             _stop.wait(0.2 if deadline is None else min(0.2, max(0, deadline - time.monotonic())))
     finally:
         with _lock:
             profile.waiting -= 1
             profile.touched = time.monotonic()
-
-
-def _retire(resource: dict) -> None:
-    """清理退役锚点的内存索引；持久收口由库存事务原子完成。"""
-    if not resource.get("anchor_lease_id"):
-        return
-    _forget_anchor(resource["anchor_lease_id"])
 
 
 def _forget_anchor(lease_id: str) -> None:
@@ -593,318 +476,6 @@ def release(lease, *, reason: str, fault: bool = False) -> None:
     lease.state = "released"
     if not lease.metadata.get("allow_reuse") or fault:
         _forget_anchor(lease.metadata["pool_anchor_id"])
-    _wake.set()
-
-
-def _fetch_static(profile: Profile, slot: dict, policy: dict):
-    from core.proxy.provider import ProxyLease, _validate_proxy_with_retries
-    from core.storage.proxy import leases as proxy_lease_store
-    from config import proxy as cfg
-    urls = [str(url).strip() for url in profile.options["urls"] if str(url).strip()]
-    if not urls:
-        raise RuntimeError("静态代理池为空")
-    target_region = str(profile.options.get("region") or "").strip().upper()
-    # 槽位 ID 由数据库单调生成，跨轮补充不会重置候选序号。无目标地区时
-    # 保持旧行为，只验证一个候选，不引入新的总预算或停止检查。
-    start = (int(slot["id"]) - 1) % len(urls)
-    from urllib.parse import urlsplit
-
-    if not target_region:
-        url = urls[start]
-        lease_id = uuid.uuid4().hex
-        try:
-            parsed = urlsplit(url)
-            endpoint = f"{parsed.hostname}:{parsed.port}"
-            acquired = datetime.now()
-            expires = acquired + timedelta(seconds=max(policy["min_ttl"] * 2, policy["max_idle"] * 2, 600))
-            proxy_lease_store.reserve_pending(lease_id=lease_id, provider="proxy_pool", endpoint=endpoint, proxy_url=url,
-                                             acquired_at=acquired.isoformat(), expires_at=expires.isoformat(), purpose="pool-reserve")
-            exit_ip, region = _validate_proxy_with_retries(url, float(cfg.PROXY_1024_API_TIMEOUT), attempts=1)
-            proxy_lease_store.activate(lease_id=lease_id, exit_ip=exit_ip, region=region,
-                                       expires_at=expires.isoformat())
-            return ProxyLease(lease_id, "proxy_pool", url, endpoint, acquired, expires_at=expires, exit_ip=exit_ip,
-                              region=region, metadata={"persistent_lease": True})
-        except BaseException:
-            proxy_lease_store.abort(lease_id)
-            raise
-
-    # 多国家 profile 的候选检测共享一次有界提取预算，避免混合池在每个
-    # URL 上重复消耗完整等待时间。每次检测前都检查停止状态。
-    candidate_indexes = [(start + offset) % len(urls) for offset in range(len(urls))]
-    budget = max(0.0, float(cfg.PROXY_1024_ACQUIRE_TIMEOUT))
-    deadline = time.monotonic() + budget
-    last_error = None
-    for index in candidate_indexes:
-        url = urls[index]
-        if _stop.is_set():
-            raise ProxyPoolTimeout("代理池已停止，未检测后续静态候选")
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise ProxyPoolTimeout("静态代理池候选检测等待超时")
-        candidate_timeout = min(float(cfg.PROXY_1024_API_TIMEOUT), remaining)
-        lease_id = uuid.uuid4().hex
-        try:
-            parsed = urlsplit(url)
-            endpoint = f"{parsed.hostname}:{parsed.port}"
-            acquired = datetime.now()
-            expires = acquired + timedelta(seconds=max(policy["min_ttl"] * 2, policy["max_idle"] * 2, 600))
-            proxy_lease_store.reserve_pending(lease_id=lease_id, provider="proxy_pool", endpoint=endpoint, proxy_url=url,
-                                             acquired_at=acquired.isoformat(), expires_at=expires.isoformat(), purpose="pool-reserve")
-            exit_ip, region = _validate_proxy_with_retries(url, candidate_timeout, attempts=1)
-        except Exception as exc:
-            proxy_lease_store.abort(lease_id)
-            last_error = exc
-            continue
-        except BaseException:
-            proxy_lease_store.abort(lease_id)
-            raise
-        if _stop.is_set():
-            proxy_lease_store.abort(lease_id)
-            raise ProxyPoolTimeout("代理池已停止，未发布静态候选")
-        if time.monotonic() >= deadline:
-            proxy_lease_store.abort(lease_id)
-            raise ProxyPoolTimeout("静态代理池候选检测等待超时")
-        actual_region = str(region or "").strip().upper()
-        if actual_region != target_region:
-            proxy_lease_store.abort(lease_id)
-            continue
-        try:
-            proxy_lease_store.activate(lease_id=lease_id, exit_ip=exit_ip, region=actual_region,
-                                       expires_at=expires.isoformat())
-            return ProxyLease(lease_id, "proxy_pool", url, endpoint, acquired, expires_at=expires, exit_ip=exit_ip,
-                              region=actual_region, metadata={"persistent_lease": True})
-        except Exception as exc:
-            proxy_lease_store.abort(lease_id)
-            last_error = exc
-            continue
-        except BaseException:
-            proxy_lease_store.abort(lease_id)
-            raise
-    if target_region:
-        raise RuntimeError("静态代理池没有符合目标国家的可用线路") from last_error
-    if last_error is not None:
-        raise last_error
-    raise RuntimeError("静态代理池为空")
-
-
-def _registration_preflight_required(country: object) -> bool:
-    """注册目标预检开关与按国家白名单。留空国家列表表示全部国家。"""
-    from config import proxy as cfg
-
-    if not bool(getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", False)):
-        return False
-    configured = getattr(cfg, "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", []) or []
-    countries = {str(item).strip().upper() for item in configured if str(item).strip()}
-    if not countries:
-        return True
-    return str(country or "").strip().upper() in countries
-
-
-def _check(resource: dict, policy: dict) -> None:
-    from core.proxy.provider import _validate_proxy_with_retries
-    from config import proxy as cfg
-    anchor = record_store.get_row_by(record_store.PROXY_LEASES, "lease_id", resource["anchor_lease_id"])
-    good = False
-    exit_ip = region = None
-    target_failure = None
-    try:
-        if anchor:
-            timeout = (get_source(resource["provider"]).settings()["api_timeout"]
-                       if is_supply_source(resource["provider"]) else float(cfg.PROXY_1024_API_TIMEOUT))
-            exit_ip, region = _validate_proxy_with_retries(anchor["proxy_url"], timeout, attempts=1)
-            good = bool(exit_ip) and region == anchor.get("region")
-    except Exception:
-        good = False
-    if good and anchor and _registration_preflight_required(anchor.get("region")):
-        from core.proxy.preflight import registration_target_preflight
-
-        result = registration_target_preflight(anchor["proxy_url"], exit_ip=anchor.get("exit_ip"))
-        if not result.ok:
-            good = False
-            target_failure = result.code
-            logger.info(
-                "[代理池] 目标预检拒绝线路：endpoint=%s region=%s code=%s",
-                anchor.get("endpoint"), anchor.get("region"), result.code,
-            )
-    accepted = store.finish_check(
-        resource, success=good, exit_ip=exit_ip, region=region,
-        min_ttl=policy["min_ttl"], check_interval=policy["max_age"],
-        max_failures=3, failure_code=target_failure,
-    )
-    if not good or not accepted or (anchor and exit_ip != anchor.get("exit_ip")):
-        _retire(resource)
-
-
-def _maintain_global(policy: dict, warm: set[str], *, interval: float) -> None:
-    """借数据库连接前合并重复维护，供给和复检继续各自并发。"""
-    global _global_maintenance_due
-    if not _global_maintenance_lock.acquire(blocking=False):
-        return
-    try:
-        now = time.monotonic()
-        if interval and now < _global_maintenance_due:
-            return
-        if interval:
-            _global_maintenance_due = now + interval
-        for resource in store.maintenance(
-            max_age=policy["max_age"], max_idle=policy["max_idle"], min_ready=policy["min_ready"],
-            min_ttl=policy["min_ttl"], max_size=policy["max_size"], warm_profiles=warm,
-        ):
-            _retire(resource)
-    finally:
-        _global_maintenance_lock.release()
-
-
-def maintain_once(*, role: str = "all", _maintenance_interval: float = 0) -> bool:
-    """一轮检查一条或补充小窗口，逐条交付，不等待整批。"""
-    from config import proxy as cfg
-    from core.proxy import provider as provider
-    global _maintenance_turn
-    policy = settings()
-    _prewarm_plan_country_profiles(policy)
-    current_keys = _current_profile_keys()
-    with _lock:
-        warm = {item.key for item in _profiles.values()
-                if _profile_is_current(item, current_keys)
-                and (item.waiting or time.monotonic() - item.touched <= policy["max_idle"])}
-    _maintain_global(policy, warm, interval=_maintenance_interval)
-    with _lock:
-        profiles = sorted(_profiles.values(), key=lambda item: (
-            not bool(item.waiting), item.last_served, -item.waiting, item.touched,
-        ))
-        profiles = [item for item in profiles if _profile_is_current(item, current_keys)]
-        # 排序与首个维护机会的预留在同一锁内，两个 worker 不反复抢同一地区。
-        if profiles:
-            _maintenance_turn += 1
-            profiles[0].last_served = _maintenance_turn
-    for index, profile in enumerate(profiles):
-        if not profile.waiting and time.monotonic() - profile.touched > policy["max_idle"]:
-            continue
-        if index:
-            with _lock:
-                _maintenance_turn += 1
-                profile.last_served = _maintenance_turn
-        acquire_timeout = (get_source(profile.provider).settings()["acquire_timeout"]
-                           if is_supply_source(profile.provider) else float(cfg.PROXY_1024_ACQUIRE_TIMEOUT))
-        try:
-            _validate_lifetime(profile.provider, profile.options, policy)
-        except ProxyPoolConfigurationError as exc:
-            if profile.retry_after <= time.monotonic():
-                profile.retry_after = time.monotonic() + 60
-                logger.warning("代理池供给配置不兼容，暂停补货：%s", exc)
-            continue
-        # 先复检已有线路，避免新供应失败时健康旧库存一直无法恢复可领取状态。
-        if role != "supply":
-            check = store.take_check(profile.key, max_age=policy["max_age"],
-                                     timeout=acquire_timeout + 30,
-                                     min_ttl=policy["min_ttl"])
-            if check:
-                _check(check, policy)
-                return True
-        if role == "check":
-            continue
-        if profile.retry_after > time.monotonic():
-            continue
-        # 等待任务获得线路后，仍保留配置的空闲底数；占用线路不计入底数。
-        target = policy["min_ready"] + profile.waiting
-        if profile.provider == "proxy_pool":
-            target = min(target, len(profile.options["urls"]))
-        slots = store.reserve_refill_slots(
-            profile.key, profile.provider, target=target, max_size=policy["max_size"],
-            min_ttl=policy["min_ttl"], max_age=policy["max_age"],
-            limit=policy["workers"] if is_supply_source(profile.provider) else 1,
-            timeout=acquire_timeout + 60,
-            reclaim_idle=profile.waiting > 0,
-            **(_static_claim_scope(profile.options) if profile.provider == "proxy_pool" else {}),
-        )
-        if not slots:
-            continue
-        delivered = 0
-        failure_code = "supply_unavailable"
-        try:
-            if is_supply_source(profile.provider):
-                from core.proxy.supply import fetch_candidates
-                # 白名单粘性窗口可能重复返回相同前缀；请求一份有界候选列表，
-                # 适配器跳过已占用线路，只检测并交付预留槽位所需的数量。
-                source_options = {} if profile.provider == "1024proxy" else {"source": profile.provider}
-                candidates = fetch_candidates(profile.options, count=len(slots),
-                                              candidate_count=policy["max_size"], cancelled=_stop.is_set,
-                                              **source_options)
-            else:
-                candidates = iter([_fetch_static(profile, slots[0], policy)])
-            for lease in candidates:
-                if delivered >= len(slots):
-                    provider.release_proxy(lease, reason="pool_candidate_unused")
-                    continue
-                if not lease.expires_at or (lease.expires_at - datetime.now()).total_seconds() <= policy["min_ttl"]:
-                    provider.release_proxy(lease, reason="pool_candidate_too_short")
-                    continue
-                if _registration_preflight_required(lease.region):
-                    from core.proxy.preflight import registration_target_preflight
-
-                    target = registration_target_preflight(lease.proxy_url, exit_ip=lease.exit_ip)
-                    if not target.ok:
-                        failure_code = target.code
-                        provider.release_proxy(
-                            lease, reason=target.code, fault=True,
-                        )
-                        logger.info(
-                            "[代理池] 新候选目标预检拒绝：endpoint=%s region=%s code=%s",
-                            provider.mask_endpoint(lease.endpoint), lease.region, target.code,
-                        )
-                        continue
-                if _stop.is_set() or not store.publish(slots[delivered], lease):
-                    provider.release_proxy(lease, reason="pool_candidate_unused")
-                    continue
-                delivered += 1
-                _wake.set()
-            if not delivered:
-                raise RuntimeError("本轮没有可用候选")
-            profile.failures = 0
-            profile.retry_after = 0
-            profile.last_supply_error = None
-            profile.last_supply_error_class = None
-            return True
-        except Exception as exc:
-            if getattr(exc, "code", None) == "supply_candidates_duplicate":
-                failure_code = "supply_candidates_duplicate"
-            profile.failures += 1
-            profile.last_supply_error = failure_code
-            profile.last_supply_error_class = type(exc).__name__
-            profile.retry_after = time.monotonic() + min(60, 2 ** min(profile.failures, 6))
-            logger.warning("代理池补充失败，退避后重试：provider=%s error=%s", profile.provider, type(exc).__name__)
-            return bool(delivered)
-        finally:
-            for unused in slots[delivered:]:
-                store.fail_slot(unused, failure_code)
-    return False
-
-
-def _worker(index: int) -> None:
-    turn = 0
-    while not _stop.is_set():
-        try:
-            from core.runtime.execution_access import execution_support_allowed
-            if not execution_support_allowed():
-                _stop.wait(0.25)
-                continue
-            workers = settings()["workers"]
-            if index >= workers:
-                return
-            if index == 0:
-                _ensure_workers(workers)
-            role = "check" if (workers > 1 and index < workers // 2) else "supply"
-            if workers == 1:
-                role = "supply" if turn % 2 == 0 else "check"
-                turn += 1
-            # worker 的空闲节拍原为一秒；忙碌供给也只触发同一份全局维护。
-            worked = maintain_once(role=role, _maintenance_interval=1.0)
-        except Exception as exc:
-            logger.warning("代理池维护暂不可用：%s", type(exc).__name__)
-            worked = False
-        if not worked:
-            _wake.wait(1)
-            _wake.clear()
 
 
 def snapshot() -> dict:
@@ -912,7 +483,7 @@ def snapshot() -> dict:
     configured_keys = {_profile_key(provider, options) for provider, options in _configured_profile_options()}
     with _lock:
         waiting = sum(profile.waiting for profile in _profiles.values())
-        workers = sum(thread.is_alive() for thread in _threads)
+        workers = 0
         country_profiles = []
         for profile in _profiles.values():
             if profile.provider != "proxy_pool" and not is_supply_source(profile.provider):
@@ -921,7 +492,7 @@ def snapshot() -> dict:
             if not region:
                 continue
             counts = dict(store.counts(profile.key))
-            active = sum(counts.get(state, 0) for state in ("fetching", "checking", "ready", "leased", "shared", "rotation_wait"))
+            active = sum(counts.get(state, 0) for state in ("fetching", "ready", "leased", "shared"))
             configured = profile.key in configured_keys
             # 配置移除后保留仍有等待或活跃库存的历史 profile；仅有空闲索引的 profile 不再展示。
             if configured or profile.waiting > 0 or active > 0:
@@ -963,10 +534,12 @@ def snapshot() -> dict:
 
 def worker_status() -> dict:
     """Local pool lifecycle; does not read inventory or provider settings."""
-    with _lock:
-        workers = sum(bool(thread.is_alive()) for thread in _threads)
-        stopping = bool(workers and _stop.is_set())
-        return {"started": bool(_threads), "alive": bool(workers),
-                "workers_alive": workers, "running": bool(workers and not stopping),
-                "idle": False, "stopping": stopping,
-                "state": "stopping" if stopping else "running" if workers else "stopped"}
+    try:
+        from core.proxy import pool_v2
+
+        running = bool(pool_v2.running())
+    except Exception:
+        running = False
+    return {"started": running, "alive": running, "workers_alive": 100 if running else 0,
+            "running": running and not _stop.is_set(), "idle": False,
+            "stopping": _stop.is_set(), "state": "stopping" if _stop.is_set() else "running" if running else "stopped"}
