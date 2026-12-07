@@ -602,10 +602,6 @@ _FIELD_DEFINITIONS = [
      "label": "商户 Token", "help": "保存在当前部署 .env；保存后新销售操作立即读取，无须重启 worker。店铺的 Token 环境变量名须为 SALES_LIANDONG_TOKEN。",
      "secret": True},
     # ---- 通用配置 ----
-    {
-        "key": "ACCOUNT_BATCH_WORKERS", "file": "codex.py", "type": "int", "group": "通用配置",
-        "label": "旧账号操作并发数（迁移参考）", "help": "只读保留历史账号池上限，供迁移预览参考；新策略使用全局与独立任务类型上限，此值不再构成账号公共预算。",
-    },
     # ---- 定时任务 ----
     {
         "key": "EMAIL_BUTLER_RISK_SCAN_ENABLED", "file": "email.py", "type": "bool", "group": "定时任务",
@@ -783,18 +779,6 @@ _FIELD_DEFINITIONS = [
         "label": "套餐补全驱动", "help": "当前唯一实现为纯协议，暂不可切换",
     },
     {
-        "key": "ACCOUNT_PASSWORD_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "补密码代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_2FA_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "补 2FA 代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_PLAN_CHECK_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "查套餐代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
         "key": "PLAN_CHECK_PROXY_ALLOW_REUSE", "file": "proxy.py", "type": "bool", "group": "代理与网络",
         "label": "查询套餐允许复用 IP", "help": "仅影响使用代理池的查套餐；开启后允许复用已检测 IP，各供应商及手动地址仍验证出口国家和健康状态。关闭后查套餐恢复严格独占和冷却，注册及认证任务继续使用独占租约。",
     },
@@ -817,22 +801,6 @@ _FIELD_DEFINITIONS = [
     {
         "key": "PLAN_CHECK_COUNTRY_WAIT_TIMEOUT", "file": "proxy.py", "type": "int", "group": "代理与网络",
         "label": "查套餐单国线路等待（秒）", "help": "独立查套餐每个国家领取已验证线路的最长等待时间，范围 5-300 秒；某国缺货超时后继续后续国家。",
-    },
-    {
-        "key": "ACCOUNT_LIVE_CHECK_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "查活代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_REFRESH_AT_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "刷新 AT 代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_CODEX_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "Codex OAuth 代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_EMAIL_CHANGE_PROXY_MODE", "file": "account.py", "type": "str", "group": "代理与网络",
-        "label": "邮箱换绑代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
     },
     {
         "key": "ACCOUNT_LIVE_CHECK_DRIVER", "file": "account.py", "type": "str", "group": "账号补全",
@@ -1117,26 +1085,6 @@ _FIELD_DEFINITIONS = [
     {
         "key": "EMAIL_SOURCE", "file": "email.py", "type": "str", "group": "邮箱 / OTP",
         "label": "CLI 默认本地邮箱顺序", "help": "仅 CLI 未指定来源时按此顺序领取本地库存；WebUI 注册需明确选择本地池。历史收码连接独立保留，不受此列表控制",
-    },
-    {
-        "key": "EMAIL_DERIVATION_ENABLED", "file": "email.py", "type": "bool", "group": "邮箱 / OTP",
-        "label": "历史子地址领取开关", "help": "仅兼容历史环境和任务快照；子邮箱现由 Email Butler 管理",
-        "editable": False,
-    },
-    {
-        "key": "EMAIL_DERIVATION_SOURCES", "file": "email.py", "type": "str", "group": "邮箱 / OTP",
-        "label": "历史子地址来源", "help": "仅兼容历史环境和任务快照；子邮箱现由 Email Butler 管理",
-        "editable": False,
-    },
-    {
-        "key": "EMAIL_DERIVATION_MAX_CHILDREN", "file": "email.py", "type": "int", "group": "邮箱 / OTP",
-        "label": "历史子地址额度", "help": "仅兼容历史环境和任务快照；新生成额度在 Email Butler 管理",
-        "editable": False,
-    },
-    {
-        "key": "EMAIL_DERIVATION_TAG_LENGTH", "file": "email.py", "type": "int", "group": "邮箱 / OTP",
-        "label": "历史子地址后缀长度", "help": "仅兼容历史环境和任务快照；新子地址后缀在 Email Butler 管理",
-        "editable": False,
     },
     {
         "key": "EMAIL_BUTLER_API_BASE", "file": "email.py", "type": "str", "group": "邮箱 / OTP",
@@ -1437,20 +1385,12 @@ _FIELD_DEFINITIONS = [
         "storage": "env", "secret": True,
     },
     {
-        "key": "PROXY_1024_REGION", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "家宽国家 / 地区", "help": "仅在新国家字段缺席时迁移旧有效国家；新任务按各自业务国家向代理池申请，不再使用随机国家。",
-    },
-    {
         "key": "PROXY_1024_PROTOCOL", "file": "proxy.py", "type": "str", "group": "代理与网络",
         "label": "返回代理协议", "help": "通常填 http；也支持 https、socks5、socks5h，必须与 1024Proxy 生成接口时选择的协议一致",
     },
     {
         "key": "PROXY_1024_SESSION_MINUTES", "file": "proxy.py", "type": "int", "group": "代理与网络",
         "label": "粘性时长(分钟)", "help": "默认 30，允许 1~120；延长时间本身不增加按 GB 套餐流量，作为预估的粘性会话窗口，实际可用期仍由供应商决定",
-    },
-    {
-        "key": "PROXY_1024_ROTATE_SESSION_TIME", "file": "proxy.py", "type": "bool", "group": "代理与网络",
-        "label": "兼容旧会话参数", "help": "仅保留旧配置兼容性；独立代理池使用固定供给参数，不能据此保证新会话或新 IP，线路复用由租约生命周期和供应商行为决定",
     },
     {
         "key": "PROXY_1024_API_TIMEOUT", "file": "proxy.py", "type": "float", "group": "代理与网络",
@@ -1578,24 +1518,6 @@ _FIELD_DEFINITIONS = [
         "key": "PROXY_POOL_WORKERS", "file": "proxy.py", "type": "int", "group": "代理与网络",
         "label": "代理池后台 worker 数", "help": "单进程后台总预算；补货保留至少一半向上取整，复检最多一半向下取整。一个 worker 时交替处理；热加载后当前维护结束再调整",
         "restart": True,
-    },
-    {
-        "key": "PLAN_CHECK_PROXY_MODE", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "旧版套餐网络模式", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "PLAN_CHECK_PROXY", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "旧版套餐专用代理", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-        "storage": "env", "secret": True,
-    },
-    {
-        "key": "ACCOUNT_ACTION_PROXY_MODE", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "账号功能代理来源", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-    },
-    {
-        "key": "ACCOUNT_ACTION_PROXY", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "账号功能固定代理", "help": "仅保留旧配置兼容读取；新领取统一使用代理池当前来源，此值不再决定业务线路。",
-        "storage": "env", "secret": True,
     },
     {
         "key": "PLAN_CHECK_TIMEOUT", "file": "proxy.py", "type": "float", "group": "代理与网络",
