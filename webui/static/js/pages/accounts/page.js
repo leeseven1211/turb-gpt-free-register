@@ -1744,6 +1744,9 @@ function invokeAccountAction(action, suppliedContext, trigger = null) {
       body: JSON.stringify({source_id: 'local', account_ids: ids}),
     }).then(result => {
       if (result.ok !== true || !Array.isArray(result.items)) throw new Error(result.error || '加入贩卖区的回执无效');
+      accountActionRemoveAcknowledged(result.items
+        .filter(item => !item.error_code && ['for_sale', 'listed', 'sold'].includes(item.status))
+        .map(item => item.account_id), context);
       const added = Number(result.success_count || 0);
       const failed = Number(result.failed_count || 0);
       const detail = result.items.find(item => item.status === 'failed');

@@ -1,0 +1,105 @@
+"""贩卖区与活跃账号共用查询范围的隔离回归。"""
+from __future__ import annotations
+
+from core import db
+from core.accounts import query
+from core.sales import store as sales
+from core.storage import admin_repository as admin, postgres, records
+from core.storage.accounts import inspections
+from tests.support_pg import PostgresTestCase
+from webui.app import create_app
+
+
+ACTIVE_SCOPE = {"archived": "0", "plus_scope": "non_plus", "team_scope": "non_team"}
+
+
+class AccountSalesVisibilityTests(PostgresTestCase):
+    def setUp(self):
+        records.init()
+        sales.reset_ready()
+        sales.init()
+
+    def _assert_active_ids(self, expected):
+        request = admin.PageRequest(page_size=100)
+        listed = admin.list_accounts(request, **ACTIVE_SCOPE)
+        statuses = admin.list_account_statuses(request, compact=True, **ACTIVE_SCOPE)
+        for result in (listed, statuses):
+            self.assertEqual(expected, [row["id"] for row in result["items"]])
+            self.assertEqual(len(expected), result["total"])
+        self.assertEqual(len(expected), admin.account_query_count(ACTIVE_SCOPE))
+        for facets in (listed["facets"], admin.account_query_facets(ACTIVE_SCOPE)):
+            self.assertEqual(len(expected), sum(row["count"] for row in facets.get("source", [])))
+        for where, params in (query.compile_query(ACTIVE_SCOPE),
+                              inspections.scope_predicate("0", "non_plus", "non_team")):
+            with postgres.connect() as conn, conn.cursor() as cur:
+                cur.execute(f"SELECT a.id FROM {postgres.qualified('registered_accounts')} a "
+                            f"WHERE {where} ORDER BY a.id DESC", params)
+                self.assertEqual(expected, [row[0] for row in cur.fetchall()])
+        return listed
+
+    def test_all_unreleased_local_sales_states_leave_active_scope(self):
+        ids = self.seed(records.ACCOUNTS, [
+            {"email": f"sales-scope-{index}@example.test", "email_source": "outlook"}
+            for index in range(6)
+        ])
+        for account_id, status, sync_status in (
+            (ids[0], "for_sale", "idle"), (ids[1], "listed", "success"),
+            (ids[2], "sold", "idle"), (ids[3], "for_sale", "failed"),
+        ):
+            item = sales.add_item(source_id="local", account_id=account_id, email="sales@example.test")
+            sales.patch_item(item["id"], {"status": status, "sync_status": sync_status})
+        # 相同数字 ID 的远端账号属于另一个来源，不能隐藏本机账号。
+        sales.save_source({"id": "oracle", "name": "远端账号", "kind": "remote"})
+        sales.add_item(source_id="oracle", account_id=ids[4], email="remote@example.test")
+        self._assert_active_ids([ids[5], ids[4]])
+        self.assertEqual(5, sales.list_items()["total"])
+        for account_id in ids:
+            self.assertFalse(db.get_account(account_id)["archived"])
+
+    def test_releasing_sales_item_restores_active_visibility_without_archiving(self):
+        account_id, = self.seed(records.ACCOUNTS, [
+            {"email": "sales-release@example.test", "email_source": "outlook"},
+        ])
+        before = self._assert_active_ids([account_id])
+        item = sales.add_item(source_id="local", account_id=account_id, email="sales-release@example.test")
+        hidden = self._assert_active_ids([])
+        self.assertNotEqual(before["revision"], hidden["revision"])
+        sales.release_item(item["id"], archived=False)
+        self._assert_active_ids([account_id])
+        self.assertEqual(0, sales.list_items()["total"])
+        self.assertFalse(db.get_account(account_id)["archived"])
+
+    def test_http_active_scope_excludes_sales_but_other_scopes_keep_source_accounts(self):
+        active, plus, archived = self.seed(records.ACCOUNTS, [
+            {"email": "sales-active@example.test", "email_source": "outlook"},
+            {"email": "sales-plus@example.test", "email_source": "outlook", "current_plan_type": "plus"},
+            {"email": "sales-archived@example.test", "email_source": "outlook", "archived": True},
+        ])
+        for account_id in (active, plus, archived):
+            sales.add_item(source_id="local", account_id=account_id, email="source@example.test")
+        client = create_app(auth_code="sales-scope-test").test_client()
+        for scope, expected in (
+            (ACTIVE_SCOPE, []),
+            ({"archived": "0", "plus_scope": "plus"}, [plus]),
+            ({"archived": "only"}, [archived]),
+            ({"archived": "all"}, [archived, plus, active]),
+        ):
+            for endpoint in ("/api/accounts", "/api/accounts/plan-check-status"):
+                with self.subTest(scope=scope, endpoint=endpoint):
+                    response = client.get(endpoint, query_string={"page": 1, **scope},
+                                          headers={"X-Auth-Code": "sales-scope-test"})
+                    self.assertEqual(200, response.status_code)
+                    self.assertEqual(expected, [row["id"] for row in response.json["items"]])
+                    self.assertEqual(len(expected), response.json["total"])
+
+
+class AccountSalesUninitializedTests(PostgresTestCase):
+    def test_active_query_does_not_initialize_sales_tables(self):
+        account_id, = self.seed(records.ACCOUNTS, [
+            {"email": "without-sales@example.test", "email_source": "outlook"},
+        ])
+        listed = admin.list_accounts(admin.PageRequest(), **ACTIVE_SCOPE)
+        self.assertEqual([account_id], [row["id"] for row in listed["items"]])
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT to_regclass(%s)", (postgres.qualified("sales_items"),))
+            self.assertIsNone(cur.fetchone()[0])

@@ -741,6 +741,19 @@ def _compile_account_predicates(
         where.append("a.archived IS TRUE")
     elif archived not in {"all", "include"}:
         where.append("a.archived IS FALSE")
+        if plus_scope == "non_plus" and team_scope == "non_team":
+            # 活跃列表排除仍由贩卖区管理的本机账号，保留源账号及其归档状态。
+            # local 是内置本机来源；远端来源的相同账号 ID 不能影响本机范围。
+            sales_items = postgres_store.qualified("sales_items")
+            with postgres_store.connect() as conn, conn.cursor() as cur:
+                cur.execute("SELECT to_regclass(%s)", (sales_items,))
+                sales_available = cur.fetchone()[0] is not None
+            if sales_available:
+                where.append(
+                    f"NOT EXISTS (SELECT 1 FROM {sales_items} sale_item"
+                    " WHERE sale_item.source_id='local' AND sale_item.account_id=a.id"
+                    " AND sale_item.sync_status<>'released')"
+                )
     if plus_scope != "all":
         plus = _plus_plan_predicate(_ACCOUNT_PLAN_VALUE)
         where.append(plus if plus_scope == "plus" else f"NOT {plus}")
