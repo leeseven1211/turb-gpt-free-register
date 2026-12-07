@@ -422,6 +422,7 @@ _DEFAULTS: dict[str, Any] = {
     "PROXY_POOL_ENGINE": "v1",
     "PROXY_POOL_BATCH_SIZE": 100,
     "PROXY_POOL_LOW_WATERMARK": 10,
+    "PROXY_POOL_PENDING_MIN_REMAINING": 600,
     "PROXY_POOL_PREFLIGHT_MODE": "light",
     "PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED": False,
     "PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES": [],
@@ -1591,6 +1592,10 @@ _FIELD_DEFINITIONS = [
         "label": "空闲库存回收时间(秒)", "help": "没有等待任务时，来源/地区 profile 长时间未使用后停止继续补充库存",
     },
     {
+        "key": "PROXY_POOL_PENDING_MIN_REMAINING", "file": "proxy.py", "type": "int", "group": "代理与网络",
+        "label": "队列最低剩余寿命(秒)", "help": "一次申请的线路在队列里等待时，剩余寿命低于该值就丢弃；下一次有缺口/worker 取用时再申请新一批",
+    },
+    {
         "key": "PROXY_POOL_WORKERS", "file": "proxy.py", "type": "int", "group": "代理与网络",
         "label": "代理池后台 worker 数", "help": "单进程后台总预算；补货保留至少一半向上取整，复检最多一半向下取整。一个 worker 时交替处理；热加载后当前维护结束再调整",
         "restart": True,
@@ -2156,6 +2161,7 @@ _RANGES: dict[str, tuple[int | float | None, int | float | None]] = {
     "PROXY_POOL_MAX_SIZE": (1, 1000),
     "PROXY_POOL_BATCH_SIZE": (1, 900),
     "PROXY_POOL_LOW_WATERMARK": (1, 900),
+    "PROXY_POOL_PENDING_MIN_REMAINING": (0, 604800),
     "PROXY_POOL_WAIT_TIMEOUT": (0, 86400),
     "PROXY_POOL_MIN_TTL": (0, 604800),
     "PROXY_POOL_CHECK_INTERVAL": (1, 86400),

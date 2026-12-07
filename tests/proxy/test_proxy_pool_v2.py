@@ -1,4 +1,5 @@
 import queue
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from core.proxy import pool_v2
@@ -71,3 +72,53 @@ def test_pool_dispatch_flag_requires_supply_source():
         pool, "pool_source", return_value="manual"
     ):
         assert pool._v2_enabled() is False
+
+
+def test_ensure_pending_keeps_whole_supplier_batch_without_refetch():
+    state = _state("jp", country="JP")
+    endpoints = [f"10.0.0.{i}:8000" for i in range(100)]
+    policy = {"batch_size": 100, "pending_min_remaining": 600}
+    with patch(
+        "core.proxy.supply.request_candidate_endpoints", return_value=endpoints
+    ) as request:
+        assert pool_v2._ensure_pending(state, policy) is True
+        assert len(state.pending) == 100
+        assert pool_v2._ensure_pending(state, policy) is False
+    request.assert_called_once()
+
+
+def test_ensure_pending_discards_near_expiry_and_requests_new_batch():
+    state = _state("jp", country="JP")
+    state.pending.append(
+        pool_v2.PendingEndpoint(
+            "10.0.0.1:8000",
+            acquired_at=datetime.now() - timedelta(minutes=25),
+            expires_at=datetime.now() + timedelta(minutes=5),
+        )
+    )
+    policy = {"batch_size": 100, "pending_min_remaining": 600}
+    with patch(
+        "core.proxy.supply.request_candidate_endpoints", return_value=["10.0.0.2:8000"]
+    ) as request:
+        assert pool_v2._ensure_pending(state, policy) is True
+    request.assert_called_once()
+    assert [item.endpoint for item in state.pending] == ["10.0.0.2:8000"]
+
+
+def test_validate_and_publish_preserves_supplier_session_times():
+    state = _state("jp", country="JP")
+    slot = {"resource_id": "slot-time"}
+    acquired = datetime.now() - timedelta(minutes=12)
+    expires = acquired + timedelta(minutes=30)
+    with patch.object(pool_v2.lease_store, "reserve_pending") as reserve, patch.object(
+        pool_v2, "_preflight_ok", return_value=(True, "chatgpt_preflight_ok")
+    ), patch.object(pool_v2.lease_store, "activate"), patch.object(
+        pool_v2.store, "publish", return_value=True
+    ), patch(
+        "core.proxy.provider._validate_proxy_with_retries", return_value=("1.2.3.4", "JP")
+    ):
+        pool_v2._validate_and_publish(
+            state, slot, "1.2.3.4:8000", acquired_at=acquired, expires_at=expires,
+        )
+    assert reserve.call_args.kwargs["acquired_at"] == acquired.isoformat()
+    assert reserve.call_args.kwargs["expires_at"] == expires.isoformat()

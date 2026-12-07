@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
@@ -35,12 +36,22 @@ _NEED_CACHE_TTL = 0.2
 
 
 @dataclass
+class PendingEndpoint:
+    """供应商一次申请里尚未检查的线路；寿命从申请拿到时算起。"""
+
+    endpoint: str
+    acquired_at: datetime
+    expires_at: datetime
+
+
+@dataclass
 class ProducerState:
     key: str
     provider: str
     options: dict
     country: str
-    queue: "queue.Queue[tuple[dict, str]]" = field(default_factory=queue.Queue)
+    queue: "queue.Queue[tuple[dict, PendingEndpoint]]" = field(default_factory=queue.Queue)
+    pending: "deque[PendingEndpoint]" = field(default_factory=deque)
     last_fetch_at: float = 0.0
     failures: int = 0
     retry_after: float = 0.0
@@ -61,6 +72,7 @@ def _policy() -> dict:
         "max_age": float(getattr(cfg, "PROXY_POOL_CHECK_INTERVAL", 60) or 60),
         "max_idle": float(getattr(cfg, "PROXY_POOL_MAX_IDLE", 300) or 300),
         "preflight_mode": str(getattr(cfg, "PROXY_POOL_PREFLIGHT_MODE", "light") or "light").strip().lower(),
+        "pending_min_remaining": max(0.0, float(getattr(cfg, "PROXY_POOL_PENDING_MIN_REMAINING", 600) or 600)),
     }
 
 
@@ -185,9 +197,58 @@ def _maintenance_loop() -> None:
         _STOP.wait(1.0)
 
 
-def _producer_loop(state: ProducerState) -> None:
+def _ensure_pending(state: ProducerState, policy: dict) -> bool:
+    """确保队列里有一批未检查线路；只有没有可用剩余时才申请新的一百条。
+
+    返回是否真的向供应商发起了申请。一次申请拿到的线路全部入队，绝不再按
+    当前缺口截断；剩余寿命低于 ``pending_min_remaining`` 的条目直接丢弃。
+    """
     from core.proxy import supply
 
+    now = datetime.now()
+    cutoff = now + timedelta(seconds=policy["pending_min_remaining"])
+    if any(item.expires_at <= cutoff for item in state.pending):
+        before = len(state.pending)
+        state.pending = deque(item for item in state.pending if item.expires_at > cutoff)
+        dropped = before - len(state.pending)
+        if dropped:
+            logger.info(
+                "代理池丢弃队列剩余：country=%s dropped=%s remaining=%s",
+                state.country, dropped, len(state.pending),
+            )
+    if state.pending:
+        return False
+
+    endpoints = supply.request_candidate_endpoints(
+        state.options, count=policy["batch_size"],
+        candidate_count=policy["batch_size"],
+        cancelled=_STOP.is_set, source=state.provider,
+    )
+    if not endpoints:
+        if _STOP.is_set():
+            return False
+        raise RuntimeError("supply_empty")
+
+    source = get_source(state.provider)
+    minutes = max(1, min(source.max_session_minutes, int(state.options["session_minutes"])))
+    acquired_at = datetime.now()
+    expires_at = acquired_at + timedelta(minutes=minutes)
+    seen: set[str] = set()
+    for endpoint in endpoints:
+        text = str(endpoint or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        state.pending.append(PendingEndpoint(text, acquired_at, expires_at))
+    if state.pending:
+        logger.info(
+            "代理池申请队列：country=%s batch=%s expires_at=%s",
+            state.country, len(state.pending), expires_at.isoformat(timespec="seconds"),
+        )
+    return True
+
+
+def _producer_loop(state: ProducerState) -> None:
     pool_module = _pool_module()
     while not _STOP.is_set():
         try:
@@ -214,35 +275,40 @@ def _producer_loop(state: ProducerState) -> None:
             if limit <= 0:
                 _STOP.wait(0.2)
                 continue
+
+            if _ensure_pending(state, policy):
+                state.last_fetch_at = time.monotonic()
+            if not state.pending:
+                _STOP.wait(0.5)
+                continue
+            take = min(limit, len(state.pending))
+            if take <= 0:
+                _STOP.wait(0.2)
+                continue
             acquire_timeout = get_source(state.provider).settings()["acquire_timeout"]
             slots = store.reserve_refill_slots(
                 state.key, state.provider, target=target, max_size=policy["max_size"],
                 min_ttl=policy["min_ttl"], max_age=policy["max_age"],
-                limit=limit, timeout=acquire_timeout + 60,
+                limit=take, timeout=acquire_timeout + 60,
                 reclaim_idle=int(profile.waiting) > 0,
                 profile_scope=True,
             )
             if not slots:
                 _STOP.wait(0.3)
                 continue
-            try:
-                endpoints = supply.request_candidate_endpoints(
-                    state.options, count=len(slots),
-                    candidate_count=policy["batch_size"],
-                    cancelled=_STOP.is_set, source=state.provider,
-                )
-            except Exception as exc:
-                for slot in slots:
-                    store.fail_slot(slot, "supply_request_failed")
-                raise exc
-            for slot, endpoint in zip(slots, endpoints):
+            enqueued = 0
+            for slot in slots:
+                if not state.pending:
+                    break
+                pending = state.pending.popleft()
                 try:
-                    state.queue.put((slot, endpoint), timeout=1.0)
+                    state.queue.put((slot, pending), timeout=1.0)
+                    enqueued += 1
                 except queue.Full:
+                    state.pending.appendleft(pending)
                     store.fail_slot(slot, "supply_queue_full")
-            for slot in slots[len(endpoints):]:
+            for slot in slots[enqueued:]:
                 store.fail_slot(slot, "supply_empty")
-            state.last_fetch_at = time.monotonic()
             state.failures = 0
             state.retry_after = 0.0
             state.last_error = None
@@ -309,10 +375,13 @@ def _worker_loop(index: int) -> None:
                 _STOP.wait(0.2)
                 continue
             try:
-                slot, endpoint = state.queue.get(timeout=0.5)
+                slot, pending = state.queue.get(timeout=0.5)
             except queue.Empty:
                 continue
-            _validate_and_publish(state, slot, endpoint)
+            _validate_and_publish(
+                state, slot, pending.endpoint,
+                acquired_at=pending.acquired_at, expires_at=pending.expires_at,
+            )
         except Exception as exc:
             logger.warning("代理池 v2 worker=%s 异常：%s", index, type(exc).__name__)
             _STOP.wait(0.2)
@@ -332,7 +401,10 @@ def _preflight_ok(proxy_url: str, mode: str, timeout: float) -> tuple[bool, str]
     return result.ok, result.code
 
 
-def _validate_and_publish(state: ProducerState, slot: dict, endpoint: str) -> None:
+def _validate_and_publish(
+    state: ProducerState, slot: dict, endpoint: str,
+    *, acquired_at: datetime | None = None, expires_at: datetime | None = None,
+) -> None:
     from core.proxy import provider as proxy_provider
 
     policy = _policy()
@@ -340,8 +412,10 @@ def _validate_and_publish(state: ProducerState, slot: dict, endpoint: str) -> No
     source_settings = source.settings()
     minutes = max(1, min(source.max_session_minutes, int(state.options["session_minutes"])))
     protocol = source.normalize_protocol(state.options["protocol"])
-    acquired_at = datetime.now()
-    expires_at = acquired_at + timedelta(minutes=minutes)
+    # 供应商的粘性会话从申请拿到时开始计时；队列里等待的时间必须计入，
+    # 不能在校验开始时重新发一张 30 分钟的租约。
+    acquired_at = acquired_at or datetime.now()
+    expires_at = expires_at or (acquired_at + timedelta(minutes=minutes))
     proxy_url = f"{protocol}://{endpoint}"
     lease_id = uuid.uuid4().hex
     reserved = False
@@ -404,6 +478,7 @@ def snapshot() -> dict:
             "provider": state.provider,
             "country": state.country,
             "queue": state.queue.qsize(),
+            "pending": len(state.pending),
             "need": _need_for_state(state, policy),
             "last_fetch_at": state.last_fetch_at or None,
             "failures": state.failures,
