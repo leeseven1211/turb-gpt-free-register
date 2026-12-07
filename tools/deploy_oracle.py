@@ -281,7 +281,8 @@ def _freeze_drain_environment(source: Path, interpreter: str, env: dict, started
 def _running_execution(source: Path, unit: str) -> tuple[str, dict]:
     """排空绑定现役 MainPID 的启动环境，停机后继续使用同一快照。"""
     try:
-        pid = int(_unit_properties(unit)["MainPID"])
+        properties = _unit_properties(unit)
+        pid = int(properties["MainPID"])
         if pid <= 0:
             raise ValueError
         process = _PROC / str(pid)
@@ -292,9 +293,19 @@ def _running_execution(source: Path, unit: str) -> tuple[str, dict]:
             raise ValueError
         env = dict(os.fsdecode(value).split("=", 1)
                    for value in (process / "environ").read_bytes().split(b"\0") if b"=" in value)
-        if not env.get("DATABASE_URL") or int(_unit_properties(unit)["MainPID"]) != pid:
+        if not env.get("DATABASE_URL"):
             raise ValueError
-        started = _process_start_ns(process)
+        kernel_started = _process_start_ns(process)
+        identity_keys = ("ExecMainPID", "ExecMainStartTimestamp", "ExecMainStartTimestampMonotonic")
+        precise = (
+            all(type(properties.get(key)) is int for key in identity_keys)
+            and properties["ExecMainPID"] == pid
+            and 0 < properties["ExecMainStartTimestamp"] * 1000 <= time.time_ns()
+            and 0 < properties["ExecMainStartTimestampMonotonic"] * 1000 <= time.monotonic_ns()
+        )
+        # systemd 的双时钟属性是机器微秒值；/proc btime 只有整秒精度，
+        # 仍保留其启动身份核验与保守回退，不用时间容差放宽文件变更检查。
+        started = properties["ExecMainStartTimestamp"] * 1000 if precise else kernel_started
         if unit != WEB_SERVICE_NAME:
             stamp = subprocess.run(["ps", "-p", str(pid), "-o", "lstart="], capture_output=True,
                                    check=True, timeout=5, text=True).stdout.strip()
@@ -311,6 +322,12 @@ def _running_execution(source: Path, unit: str) -> tuple[str, dict]:
         for path in files:
             if path.exists() and path.stat().st_ctime_ns >= started:
                 raise ValueError
+        current = _unit_properties(unit)
+        if int(current["MainPID"]) != pid or _process_start_ns(process) != kernel_started:
+            raise ValueError
+        if precise and any(type(current.get(key)) is not int or current[key] != properties[key]
+                           for key in identity_keys):
+            raise ValueError
         return interpreter, env
     except (OSError, subprocess.SubprocessError, StopIteration, IndexError, ValueError, KeyError, TypeError):
         raise DeployError("无法确认现役服务启动时的存储环境", "idle_running_environment_unverified") from None

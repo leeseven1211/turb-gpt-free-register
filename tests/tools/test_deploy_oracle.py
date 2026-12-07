@@ -564,6 +564,85 @@ def test_edited_bootstrap_newer_than_main_process_is_not_drain_evidence(tmp_path
         deploy_oracle._running_execution(tmp_path, "worker.service")
 
 
+def _precise_systemd_role_fixture(tmp_path, monkeypatch):
+    import sys
+
+    bootstrap, env = _bootstrap_role_fixture(tmp_path)
+    bootstrap.write_text("TURB_DB_SCHEMA=old_main\nOPERATION_TASK_DB_SCHEMA=old_operations\n")
+    env.pop("TURB_DB_SCHEMA")
+    env.pop("OPERATION_TASK_DB_SCHEMA")
+    process = tmp_path / "proc" / "742"
+    process.mkdir(parents=True)
+    (process / "cwd").symlink_to(tmp_path)
+    (process / "cmdline").write_bytes(f"{sys.executable}\0web.py\0".encode())
+    (process / "environ").write_bytes(b"\0".join(f"{key}={value}".encode() for key, value in env.items()))
+    ctime = bootstrap.stat().st_ctime_ns
+    kernel_start = [ctime - 7_000_000]
+    props = {"MainPID": 742, "ExecMainPID": 742,
+             "ExecMainStartTimestamp": (ctime + 817_000_000) // 1000 + 1,
+             "ExecMainStartTimestampMonotonic": 1_000_000}
+    monkeypatch.setattr(deploy_oracle, "_PROC", tmp_path / "proc")
+    monkeypatch.setattr(deploy_oracle, "_process_start_ns", lambda process: kernel_start[0])
+    monkeypatch.setattr(deploy_oracle, "_unit_properties", lambda unit: dict(props))
+    monkeypatch.setattr(deploy_oracle.time, "time_ns", lambda: ctime + 2_000_000_000)
+    monkeypatch.setattr(deploy_oracle.time, "monotonic_ns", lambda: 2_000_000_000)
+    return bootstrap, kernel_start, props
+
+
+def test_exact_systemd_start_accepts_bootstrap_between_coarse_and_actual_start(tmp_path, monkeypatch):
+    bootstrap, kernel_start, props = _precise_systemd_role_fixture(tmp_path, monkeypatch)
+    assert kernel_start[0] < bootstrap.stat().st_ctime_ns < props["ExecMainStartTimestamp"] * 1000
+
+    _, captured = deploy_oracle._running_execution(tmp_path, deploy_oracle.WEB_SERVICE_NAME)
+
+    assert captured["TURB_DB_SCHEMA"] == "old_main"
+    assert captured["OPERATION_TASK_DB_SCHEMA"] == "old_operations"
+    assert captured["PYTHON_DOTENV_DISABLED"] == "1"
+    assert "TURB_BOOTSTRAP_ENV_FILE" not in captured
+
+
+def test_exact_systemd_start_rejects_bootstrap_changed_after_start(tmp_path, monkeypatch):
+    bootstrap, _, props = _precise_systemd_role_fixture(tmp_path, monkeypatch)
+    props["ExecMainStartTimestamp"] = bootstrap.stat().st_ctime_ns // 1000 - 1
+    with pytest.raises(deploy_oracle.DeployError, match="idle_running_environment_unverified"):
+        deploy_oracle._running_execution(tmp_path, deploy_oracle.WEB_SERVICE_NAME)
+
+
+@pytest.mark.parametrize("invalid", [
+    {"ExecMainStartTimestamp": None}, {"ExecMainStartTimestamp": "1796558089694181"},
+    {"ExecMainStartTimestamp": True}, {"ExecMainStartTimestamp": 0}, {"ExecMainStartTimestamp": -1},
+    {"ExecMainStartTimestamp": 10**30}, {"ExecMainStartTimestampMonotonic": None},
+    {"ExecMainStartTimestampMonotonic": "1000000"}, {"ExecMainStartTimestampMonotonic": True},
+    {"ExecMainStartTimestampMonotonic": 0}, {"ExecMainStartTimestampMonotonic": 3_000_000},
+    {"ExecMainPID": 741}, {"ExecMainPID": "742"},
+])
+def test_untrusted_systemd_start_keeps_conservative_bootstrap_rejection(tmp_path, monkeypatch, invalid):
+    _, _, props = _precise_systemd_role_fixture(tmp_path, monkeypatch)
+    props.update(invalid)
+    with pytest.raises(deploy_oracle.DeployError, match="idle_running_environment_unverified"):
+        deploy_oracle._running_execution(tmp_path, deploy_oracle.WEB_SERVICE_NAME)
+
+
+@pytest.mark.parametrize("changed", ["MainPID", "ExecMainPID", "ExecMainStartTimestamp", "ExecMainStartTimestampMonotonic", "kernel_start"])
+def test_drain_snapshot_rejects_process_identity_changes_during_capture(tmp_path, monkeypatch, changed):
+    _, kernel_start, props = _precise_systemd_role_fixture(tmp_path, monkeypatch)
+    # 旧时间路径同样可读取该文件，防止仅靠前置拒绝掩盖冻结后的身份竞态。
+    kernel_start[0] = props["ExecMainStartTimestamp"] * 1000
+    freeze = deploy_oracle._freeze_drain_environment
+
+    def capture(*args):
+        value = freeze(*args)
+        if changed == "kernel_start":
+            kernel_start[0] += 10_000_000
+        else:
+            props[changed] += 1
+        return value
+
+    monkeypatch.setattr(deploy_oracle, "_freeze_drain_environment", capture)
+    with pytest.raises(deploy_oracle.DeployError, match="idle_running_environment_unverified"):
+        deploy_oracle._running_execution(tmp_path, deploy_oracle.WEB_SERVICE_NAME)
+
+
 @pytest.mark.parametrize("disabled", [False, True])
 def test_fixed_startup_storage_allows_bootstrap_edits_and_freezes_drain(tmp_path, monkeypatch, disabled):
     import sys
