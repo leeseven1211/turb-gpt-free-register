@@ -444,15 +444,15 @@ def _observe_plan_writeback(save, *, result: dict, diagnostic: dict):
 
 
 def _plan_check_session(route, account_id: int, email: str):
-    """套餐请求复用账号注册设备；画像不可用时沿用默认查询画像。
+    """Reuse the account registration device for the plan request.
 
-    accounts/check 可能随请求设备返回不同优惠资料，因此优先复用已保存的
-    注册画像；当前 HTTP 客户端不支持其 TLS 档位时不创建复用会话。
+    OpenAI's accounts/check can return different promotion payloads depending on
+    the request device. Accounts registered by the Rust/Windows driver probe with
+    the same stored device profile; accounts without one keep the legacy path.
     """
     if os.getenv("TURB_PLAN_REUSE_REGISTRATION_PROFILE", "1") != "1":
         return None
     try:
-        from curl_cffi.requests import BrowserType
         from core.storage.accounts import device_profiles
         from core.auth.protocol.session import BrowserSession
 
@@ -461,13 +461,25 @@ def _plan_check_session(route, account_id: int, email: str):
         device_id = str(saved.get("device_id") or "").strip()
         if not device_id or not isinstance(browser_profile, dict) or not browser_profile:
             return None
-        impersonate = str(saved.get("impersonate") or browser_profile.get("impersonate") or "").strip()
-        # curl 构造器不会立即拒绝未知档位，必须在首条请求前判断能否复用。
-        if impersonate and impersonate not in {item.value for item in BrowserType}:
-            return None
-        identity = {"device_id": device_id, "browser_profile": dict(browser_profile)}
-        if impersonate:
-            identity["chrome_identity"] = {"impersonate": impersonate}
+        from config.browser import (
+            build_browser_environment, resolve_chrome_identity, resolve_impersonate,
+        )
+
+        saved_impersonate = str(saved.get("impersonate") or browser_profile.get("impersonate") or "").strip()
+        # The Rust pool can contain Chrome versions not shipped by the installed
+        # curl_cffi (for example chrome140/chrome149). Keep the Windows device
+        # facts but align the claimed UA/client hints/TLS with a supported build.
+        resolved_impersonate = resolve_impersonate(saved_impersonate or "chrome146")
+        chrome_identity = resolve_chrome_identity(resolved_impersonate)
+        built_profile = build_browser_environment(
+            {}, base_profile=dict(browser_profile), chrome_identity=chrome_identity,
+        )
+        built_profile["impersonate"] = resolved_impersonate
+        identity = {
+            "device_id": device_id,
+            "browser_profile": built_profile,
+            "chrome_identity": chrome_identity,
+        }
         return BrowserSession(
             proxy=route.proxy_url,
             detect_exit_geo=False,

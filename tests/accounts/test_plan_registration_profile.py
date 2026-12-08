@@ -1,11 +1,13 @@
-"""套餐查询只复用当前传输支持的注册画像，缺失时沿用默认画像。"""
+"""套餐查询保留注册设备，并将 TLS 档位解析为当前传输支持的版本。"""
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from curl_cffi import Curl
 from curl_cffi.requests import Session
 
+from config.browser import resolve_impersonate
 from core.accounts.plans import service
 from core.auth.protocol import session as protocol_session
 from core.storage.accounts import device_profiles
@@ -22,6 +24,7 @@ def saved_profile(impersonate="chrome146"):
         "impersonate": impersonate,
         "browser_profile": {
             "impersonate": impersonate,
+            "device_os": "Windows",
             "user_agent": "Fixture Registration Browser",
             "navigator_language": "en-US",
             "accept_language": "en-US,en;q=0.9",
@@ -31,17 +34,48 @@ def saved_profile(impersonate="chrome146"):
 
 
 @pytest.mark.parametrize("impersonate", ["chrome149", "chrome152"])
-def test_unsupported_profile_falls_back_before_lazy_transport_failure(impersonate):
-    # curl 构造器接受未知档位，不能靠构造异常触发默认画像回退。
+def test_unsupported_tls_resolves_supported_transport_and_preserves_device(impersonate):
+    # curl 构造器接受未知档位，必须在首条请求前解析成实际支持的版本。
     with Session(impersonate=impersonate) as transport:
         assert transport.impersonate == impersonate
-    with patch.object(device_profiles, "load_profile", return_value=saved_profile(impersonate)), \
-         patch.object(protocol_session, "BrowserSession") as create:
+    saved = saved_profile(impersonate)
+    saved["browser_profile"].update({
+        "screen_width": 1920, "screen_height": 1080,
+        "viewport_width": 1200, "viewport_height": 800,
+    })
+    original = deepcopy(saved)
+    expected_tls = resolve_impersonate(impersonate)
+    with patch.object(device_profiles, "load_profile", return_value=saved), \
+         patch.object(Session, "request", side_effect=AssertionError("测试禁止访问网络")):
         selected = service._plan_check_session(
             SimpleNamespace(proxy_url="http://route.invalid:8080"), 42, "fixture@example.test",
         )
-    assert selected is None
-    create.assert_not_called()
+        try:
+            assert selected is not None
+            assert selected.session.impersonate == expected_tls
+            assert selected.browser_profile["impersonate"] == expected_tls
+            assert selected.device_id == "fixture-registration-device"
+            assert selected.browser_profile["device_os"] == "Windows"
+            assert selected.browser_profile["browser_os"] == "Windows"
+            assert selected.browser_profile["screen_width"] == 1920
+            assert selected.browser_profile["screen_height"] == 1080
+            assert selected.browser_profile["viewport_width"] == 1200
+            assert selected.browser_profile["viewport_height"] == 800
+            assert selected.proxy == "http://route.invalid:8080"
+            assert selected.session.proxies == {
+                "http": "http://route.invalid:8080", "https": "http://route.invalid:8080",
+            }
+            assert selected.get_chatgpt_headers()["oai-device-id"] == "fixture-registration-device"
+            assert saved == original
+            # 只配置本地 curl，不发送请求；确认该档位不会延迟触发不支持错误。
+            curl = Curl()
+            try:
+                assert curl.impersonate(expected_tls) == 0
+            finally:
+                curl.close()
+        finally:
+            if selected is not None:
+                selected.close()
 
 
 def test_supported_profile_keeps_device_and_current_route_without_network():
