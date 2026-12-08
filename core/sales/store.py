@@ -860,6 +860,81 @@ def freeze_listing(
         return _get_item_with_cursor(cur, item_id, private=False)
 
 
+def reconcile_inventory_target(
+    item_id: int,
+    *,
+    expected_product_id: int,
+    expected_inventory_id: str,
+    expected_fingerprint: str,
+    product_id: int,
+    external_inventory_id: str,
+    binding: dict,
+    conn=None,
+) -> dict:
+    """校正同店铺库存归属；调用方须先核验远端撤回、目标材料及无订单事实。"""
+    for field, value in (
+        ("expected_inventory_id", expected_inventory_id),
+        ("expected_fingerprint", expected_fingerprint),
+        ("external_inventory_id", external_inventory_id),
+    ):
+        if not isinstance(value, str) or not value.strip():
+            raise _error("invalid_field", f"{field} 必须是非空字符串")
+    with _tx(conn) as tx, tx.cursor() as cur:
+        current = _get_item_with_cursor(cur, item_id, private=True, for_update=True)
+        if current is None:
+            raise _error("item_not_found", f"条目不存在: {item_id}", 404)
+        require_unreleased(current)
+        require_unsold(current)
+        if current["status"] != "listed" or current["sync_status"] != "idle":
+            raise _error("listing_intent_active", "仅能校正已上架且同步空闲的条目", 409)
+        if current["fingerprint"] != expected_fingerprint:
+            raise _error("listing_intent_changed", "交付材料指纹与维护快照不一致", 409)
+        cur.execute(
+            f"""SELECT s.external_shop_id, p.external_product_id, p.goods_key
+            FROM {_table('sales_products')} p
+            JOIN {_table('sales_shops')} s ON s.id=p.shop_id
+            WHERE p.id=%s AND p.shop_id=%s FOR SHARE OF s, p""",
+            (product_id, current["shop_id"]),
+        )
+        target = cur.fetchone()
+        if target is None:
+            raise _error("product_shop_mismatch", "目标商品不属于原店铺", 409)
+        target_binding = {field: str(target[field] or "") for field in (
+            "external_shop_id", "external_product_id", "goods_key",
+        )}
+        if not isinstance(binding, dict) or binding != target_binding or not all(target_binding.values()):
+            raise _error("listing_target_changed", "目标商品或商户标识与维护快照不一致", 409)
+        if (current["product_id"] == product_id
+                and current["external_inventory_id"] == external_inventory_id
+                and current["listing_binding"] == target_binding):
+            return _public_row(current)
+        if (current["product_id"] != expected_product_id
+                or current["external_inventory_id"] != expected_inventory_id):
+            raise _error("listing_intent_changed", "原商品或库存编号与维护快照不一致", 409)
+        records.advisory_xact_lock(tx, f"sales-inventory:{current['shop_id']}:{external_inventory_id}")
+        cur.execute(
+            f"""SELECT id FROM {_table('sales_items')}
+            WHERE shop_id=%s AND external_inventory_id=%s AND id<>%s FOR UPDATE""",
+            (current["shop_id"], external_inventory_id, item_id),
+        )
+        if cur.fetchone() is not None:
+            raise _error("external_inventory_conflict", "目标外部库存已映射到其他条目", 409)
+        cur.execute(
+            f"""UPDATE {_table('sales_items')}
+            SET product_id=%s, external_inventory_id=%s, listing_binding=%s::jsonb,
+                error_code='', error_message='', updated_at=now()
+            WHERE id=%s""",
+            (product_id, external_inventory_id, json.dumps(target_binding, ensure_ascii=False), item_id),
+        )
+        _insert_event(cur, item_id, "inventory_target_reconciled", {
+            "from_product_id": current["product_id"],
+            "from_external_inventory_id": current["external_inventory_id"],
+            "to_product_id": product_id,
+            "to_external_inventory_id": external_inventory_id,
+        })
+        return _get_item_with_cursor(cur, item_id, private=False)
+
+
 def confirm_inventory(item_id: int, *, shop_id: int, product_id: int,
                       external_inventory_id: str, sold: bool = False, order_ref: str = "",
                       order_amount: Any = None, currency: str = "CNY",

@@ -151,6 +151,8 @@ PostgreSQL 保留修复阶段、原目标、任务引用、AT 摘要和重试时
 
 需将条目移出贩卖区时，可调用 `POST /api/sales/items/release`，请求 `{item_ids:[...]}`。释放前须已在平台撤除对应库存，且同店没有活动销售任务；服务回读确认库存不存在、条目未售且没有成交或订单事实后，保留销售事件并软释放。释放项不计入销售列表，不会被周期历史同步重新接管；接口不自动恢复来源账号，只将读到的当前归档状态同步到销售档案。当前提供 API，页面没有释放按钮。
 
+同一资料误放入本店多个商品时，可用维护命令 `python tools/migrations/reconcile_sales_inventory.py --manifest <清单路径>` 预览，核对后加 `--apply` 执行。清单只含 `shop_id`、`retain_product_id`、`remove_product_id` 和 `moves`（每项为 `item_id`、`from_inventory_id`、`to_inventory_id`），库存编号使用字符串；命令按清单保留可售库存较少的商品，核验完整冻结资料与全店订单，逐条撤回指定重复库存并回读确认，再原子校正原销售映射、保留变更事件。已售或有订单事实时拒绝迁移；中途回执丢失时可用原清单重跑，按实际库存回读恢复。若期间发生真实成交则需按订单单独对账；来源账号和交付资料保持不变。
+
 设计与接口边界见[贩卖区设计](docs/superpowers/specs/2026-11-27-account-sales-design.md)和[协作契约](docs/superpowers/specs/2026-11-27-account-sales-contract.md)。
 
 ### WebUI
