@@ -1,13 +1,14 @@
 """验证不可能满足的池策略在访问供应商之前失败。"""
 from unittest.mock import patch
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import datetime, timedelta
 import threading
 from types import SimpleNamespace
 
 import pytest
 
 from config import proxy as cfg
-from core.proxy import pool as proxy_pool
+from core.proxy import pool as proxy_pool, pool_v2
 from core.operations.runtime import CancellationToken, OperationCancelled, operation_context
 from core.storage.proxy.leases import ProxyReuseLimitError
 
@@ -138,95 +139,119 @@ def test_reuse_limit_exhaustion_remains_visible_when_wait_budget_ends():
             )
 
 
-def test_equal_demand_profiles_both_receive_maintenance():
-    """某地区持续复检不能占满另一地区的全部维护机会。"""
-    first = proxy_pool.Profile("first", "1024proxy", {"session_minutes": 30}, waiting=1, touched=1)
-    second = proxy_pool.Profile("second", "1024proxy", {"session_minutes": 30}, waiting=1, touched=2)
+def _queued_state(key):
+    state = pool_v2.ProducerState(key, "1024proxy", {"session_minutes": 30}, "JP")
+    pending = pool_v2.PendingEndpoint(
+        "192.0.2.1:80", datetime.now(), datetime.now() + timedelta(minutes=30),
+    )
+    state.queue.put(({"resource_id": key}, pending))
+    return state
+
+
+def test_equal_demand_profiles_both_receive_worker_service():
+    """同需求国家的已预留候选都能被共享检测 worker 消化。"""
+    first, second = _queued_state("first"), _queued_state("second")
     seen = []
-    def take_check(key, **kwargs):
-        seen.append(key)
-        return {"id": len(seen)}
-    with patch.object(proxy_pool, "_profiles", {"first": first, "second": second}), \
-         patch.object(proxy_pool, "_prewarm", False), \
-         patch.object(proxy_pool, "_current_profile_keys", return_value={"first", "second"}), \
-         patch.object(proxy_pool.store, "maintenance", return_value=[]), \
-         patch.object(proxy_pool.store, "take_check", side_effect=take_check), \
-         patch.object(proxy_pool, "_check"):
-        for _ in range(4):
-            assert proxy_pool.maintain_once() is True
+    with patch.dict(pool_v2._STATES, {"first": first, "second": second}, clear=True), \
+         patch.object(pool_v2, "_need_for_state", return_value=1):
+        for _ in range(2):
+            state = pool_v2._pick_state()
+            seen.append(state.key)
+            state.queue.get_nowait()
     assert set(seen) == {"first", "second"}
-    assert abs(seen.count("first") - seen.count("second")) <= 1
 
 
-def test_two_workers_reserve_different_waiting_profiles_before_network_work():
-    first = proxy_pool.Profile("first", "1024proxy", {"session_minutes": 30}, waiting=1)
-    second = proxy_pool.Profile("second", "1024proxy", {"session_minutes": 30}, waiting=1)
-    seen = []
+def test_two_workers_validate_different_waiting_profiles_concurrently():
+    """一个国家的慢网络检测不能阻止另一国家并行检测。"""
+    first, second = _queued_state("first"), _queued_state("second")
+    stop = threading.Event()
     barrier = threading.Barrier(2)
-    def check(resource, policy):
+    seen = []
+
+    def validate(state, *_args, **_kwargs):
+        seen.append(state.key)
         barrier.wait(timeout=3)
-    def take_check(key, **kwargs):
-        seen.append(key)
-        return {"id": key}
-    with patch.object(proxy_pool, "_profiles", {"first": first, "second": second}), \
-         patch.object(proxy_pool, "_prewarm", False), \
-         patch.object(proxy_pool, "_current_profile_keys", return_value={"first", "second"}), \
-         patch.object(proxy_pool.store, "maintenance", return_value=[]), \
-         patch.object(proxy_pool.store, "take_check", side_effect=take_check), \
-         patch.object(proxy_pool, "_check", side_effect=check), \
+        stop.set()
+
+    with patch.dict(pool_v2._STATES, {"first": first, "second": second}, clear=True), \
+         patch.object(pool_v2, "_STOP", stop), \
+         patch.object(pool_v2, "_need_for_state", return_value=1), \
+         patch.object(pool_v2, "_validate_and_publish", side_effect=validate), \
          ThreadPoolExecutor(max_workers=2) as executor:
-        assert all(executor.map(lambda _: proxy_pool.maintain_once(), range(2)))
+        futures = [executor.submit(pool_v2._worker_loop, index) for index in range(2)]
+        try:
+            for future in futures:
+                future.result(timeout=5)
+        finally:
+            stop.set()
     assert set(seen) == {"first", "second"}
 
 
-def test_twenty_workers_merge_global_maintenance_before_database_work():
+def test_twenty_concurrent_maintenance_calls_merge_before_database_work():
+    """存储维护仍合并重复调用，不让重复调用占住数据库连接。"""
     started = threading.Barrier(20)
     entered = threading.Event()
     release = threading.Event()
-    calls = []
 
-    def maintain(**kwargs):
-        calls.append(threading.get_ident())
+    def maintain(**_kwargs):
         entered.set()
         assert release.wait(5)
         return []
 
     def run(_):
         started.wait(timeout=5)
-        return proxy_pool.maintain_once(role="check")
+        return proxy_pool.store.maintenance(max_idle=300, min_ready=0)
 
-    with patch.object(proxy_pool, "_profiles", {}), \
-         patch.object(proxy_pool, "_prewarm", False), \
-         patch.object(proxy_pool, "_current_profile_keys", return_value=set()), \
-         patch.object(proxy_pool.store, "maintenance", side_effect=maintain), \
+    with patch.object(proxy_pool.store.record_store, "init"), \
+         patch.object(proxy_pool.store, "_maintain_active", side_effect=maintain) as active, \
+         patch.object(proxy_pool.store, "_maintain_terminal_history"), \
          ThreadPoolExecutor(max_workers=20) as executor:
         futures = [executor.submit(run, index) for index in range(20)]
         try:
             assert entered.wait(3)
-            # 重复请求可继续执行各自的复检/供给，不等全局维护完成。
-            from concurrent.futures import wait
             finished, _ = wait(futures, timeout=0.5)
-            completed_while_maintenance_runs = len(finished)
+            assert len(finished) == 19
         finally:
             release.set()
-        assert all(future.result(timeout=5) is False for future in futures)
-    assert completed_while_maintenance_runs == 19
-    assert len(calls) == 1
+        assert all(future.result(timeout=5) == [] for future in futures)
+    active.assert_called_once()
 
 
-def test_busy_worker_merges_repeated_global_maintenance_within_one_tick():
-    policy = dict(proxy_pool.settings(), workers=20)
-    with patch.object(proxy_pool, "settings", return_value=policy), \
-         patch.object(proxy_pool, "_profiles", {}), \
-         patch.object(proxy_pool, "_global_maintenance_due", 0), \
-         patch.object(proxy_pool, "_prewarm", False), \
-         patch.object(proxy_pool, "_current_profile_keys", return_value=set()), \
-         patch.object(proxy_pool.time, "monotonic", return_value=1000), \
-         patch.object(proxy_pool._stop, "is_set", side_effect=[False, False, False, True]), \
-         patch.object(proxy_pool._wake, "wait"), \
-         patch.object(proxy_pool.store, "maintenance", return_value=[]) as maintain:
-        proxy_pool._worker(19)
-    assert maintain.call_count == 1
+def test_storage_maintenance_does_not_block_v2_worker_delivery():
+    """独立维护等待时，已预留候选仍能被 worker 检测并交付。"""
+    entered, release, delivered, stop = (threading.Event() for _ in range(4))
+    state = _queued_state("jp")
+
+    def maintain(**_kwargs):
+        entered.set()
+        assert release.wait(5)
+        return []
+
+    def validate(*_args, **_kwargs):
+        delivered.set()
+        stop.set()
+
+    with patch.dict(pool_v2._STATES, {state.key: state}, clear=True), \
+         patch.object(pool_v2, "_STOP", stop), \
+         patch.object(pool_v2, "_need_for_state", return_value=1), \
+         patch.object(pool_v2, "_validate_and_publish", side_effect=validate), \
+         patch.object(proxy_pool.store.record_store, "init"), \
+         patch.object(proxy_pool.store, "_maintain_active", side_effect=maintain), \
+         patch.object(proxy_pool.store, "_maintain_terminal_history"), \
+         ThreadPoolExecutor(max_workers=2) as executor:
+        maintenance = executor.submit(proxy_pool.store.maintenance, max_idle=300, min_ready=0)
+        worker = None
+        try:
+            assert entered.wait(3)
+            worker = executor.submit(pool_v2._worker_loop, 0)
+            assert delivered.wait(3)
+            assert not maintenance.done()
+        finally:
+            stop.set()
+            release.set()
+        maintenance.result(timeout=5)
+        if worker is not None:
+            worker.result(timeout=5)
 
 
 def test_impossible_lifetime_fails_before_start_or_supplier_request():
@@ -236,19 +261,21 @@ def test_impossible_lifetime_fails_before_start_or_supplier_request():
     start.assert_not_called()
 
 
-def test_incompatible_prewarm_profile_does_not_spend_supplier_requests():
-    with patch.object(proxy_pool, "_profiles", {}), patch.object(proxy_pool, "_prewarm", True), \
-         patch.object(cfg, "REGISTRATION_PROXY_MODE", "1024"), \
-         patch.object(cfg, "PROXY_1024_API_URL", "https://example.test/proxies"), \
-         patch.object(cfg, "PROXY_1024_SESSION_MINUTES", 5), patch.object(cfg, "PROXY_POOL_MIN_TTL", 300), \
-         patch.object(proxy_pool.store, "maintenance", return_value=[]), \
-         patch.object(proxy_pool.store, "reserve_slot") as reserve, \
-         patch.object(proxy_pool.store, "take_check") as check, \
-         patch("core.proxy.supply.fetch_candidates") as fetch:
-        assert proxy_pool.maintain_once() is False
-        assert proxy_pool.maintain_once() is False
+def test_incompatible_v2_profile_does_not_spend_supplier_requests():
+    """动态供给入口同样必须在访问供应商之前拒绝不可能的寿命。"""
+    options = proxy_pool._provider_options(region="JP", session_minutes=5)
+    options["api_url"] = "https://example.test/proxies"
+    key = proxy_pool._profile_key("1024proxy", options)
+    profile = proxy_pool.Profile(key, "1024proxy", options, waiting=1)
+    state = pool_v2.ProducerState(key, "1024proxy", options, "JP")
+    with patch.object(proxy_pool, "_profiles", {key: profile}), \
+         patch.object(proxy_pool, "_profile_is_current", return_value=True), \
+         patch.object(cfg, "PROXY_POOL_MIN_TTL", 300), \
+         patch.object(pool_v2.store, "reserve_refill_slots") as reserve, \
+         patch("core.proxy.supply.request_candidate_endpoints") as fetch:
+        with pytest.raises(proxy_pool.ProxyPoolConfigurationError):
+            pool_v2._produce_once(state, pool_v2._policy())
     reserve.assert_not_called()
-    check.assert_not_called()
     fetch.assert_not_called()
 
 

@@ -13,7 +13,7 @@ class ProxyMaintenanceTests(PostgresTestCase):
         record_store.init()
 
     def maintain(self):
-        return store.maintenance(max_age=60, max_idle=300, min_ready=0,
+        return store.maintenance(max_idle=300, min_ready=0,
                                  min_ttl=300, max_size=5)
 
     def seed_ready(self, name, *, profile="default", anchor=None):
@@ -90,7 +90,7 @@ class ProxyMaintenanceTests(PostgresTestCase):
         def refill(index):
             start.wait(timeout=5)
             return store.reserve_refill_slots(str(index), "1024proxy", target=5, max_size=5,
-                                             min_ttl=300, max_age=60, limit=5, timeout=60)
+                                             min_ttl=300, limit=5, timeout=60)
 
         def maintain():
             start.wait(timeout=5)
@@ -118,7 +118,7 @@ class ProxyMaintenanceTests(PostgresTestCase):
         with ThreadPoolExecutor(max_workers=1) as executor:
             with record_store.transaction() as conn:
                 record_store.get_row(store.RESOURCES, ready, conn=conn, for_update=True)
-                future = executor.submit(store.maintenance, max_age=60, max_idle=300, min_ready=1,
+                future = executor.submit(store.maintenance, max_idle=300, min_ready=1,
                                          min_ttl=300, max_size=1)
                 try:
                     future.result(timeout=0.5)
@@ -135,7 +135,7 @@ class ProxyMaintenanceTests(PostgresTestCase):
         with ThreadPoolExecutor(max_workers=1) as executor:
             with record_store.transaction() as conn:
                 record_store.get_row_by(store.LEASES, "lease_id", "busy", conn=conn, for_update=True)
-                future = executor.submit(store.maintenance, max_age=60, max_idle=300, min_ready=1,
+                future = executor.submit(store.maintenance, max_idle=300, min_ready=1,
                                          min_ttl=300, max_size=5)
                 try:
                     future.result(timeout=0.5)
@@ -144,17 +144,17 @@ class ProxyMaintenanceTests(PostgresTestCase):
                     completed_while_busy = False
             future.result(timeout=5)
         self.assertTrue(completed_while_busy, "维护不应等待业务锚点锁")
-        self.assertEqual(store.availability("default", min_ttl=300, max_age=60)["ready"], 2)
+        self.assertEqual(store.availability("default", min_ttl=300)["ready"], 2)
 
     def test_retiring_alias_invalidates_ready_in_other_profile(self):
         self.seed_ready("kept", profile="warm")
         self.seed_ready("other-profile-alias", profile="cold", anchor="alias")
         self.seed_ready("warm-alias", profile="warm", anchor="alias")
-        store.maintenance(max_age=60, max_idle=300, min_ready=1, min_ttl=300, max_size=5,
+        store.maintenance(max_idle=300, min_ready=1, min_ttl=300, max_size=5,
                           warm_profiles={"warm"})
         kept = record_store.get_row_by(store.RESOURCES, "resource_id", "kept")
         self.assertEqual(kept["state"], "ready")
-        self.assertEqual(store.availability("warm", min_ttl=300, max_age=60)["ready"], 1)
+        self.assertEqual(store.availability("warm", min_ttl=300)["ready"], 1)
 
     def test_terminal_history_with_live_child_is_repaired_but_preserved(self):
         old = store._stamp(-8 * 24 * 60 * 60)

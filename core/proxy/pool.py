@@ -219,6 +219,37 @@ def _public_source_profile(country: str | None) -> tuple[str, dict, dict]:
     return "proxy_pool", options, _static_claim_scope(options)
 
 
+def _profile_is_current(profile: Profile, configured_keys: set[str] | None = None) -> bool:
+    """核对当前来源与连接配置；真实等待国家无需出现在预热名单中。"""
+    if configured_keys and profile.key in configured_keys:
+        return True
+    try:
+        from config import proxy as cfg
+
+        source = pool_source()
+        if is_supply_source(source):
+            if profile.provider != source:
+                return False
+            options = _provider_options(source, region=None)
+            if not str(options["api_url"] or "").strip():
+                return False
+            if any(profile.options.get(key) != options.get(key)
+                   for key in ("api_url", "protocol", "session_minutes")):
+                return False
+            _normalize_country(profile.options.get("region"))
+            return True
+        urls = [str(url).strip() for url in list(getattr(cfg, "PROXY_POOL", []) or []) if str(url).strip()]
+        if profile.provider != "proxy_pool" or not urls:
+            return False
+        profile_urls = [str(url).strip() for url in profile.options.get("urls", []) if str(url).strip()]
+        if profile_urls != urls:
+            return False
+        _normalize_country(profile.options.get("region"))
+        return True
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
 def _validate_lifetime(provider: str, options: dict, policy: dict) -> None:
     if is_supply_source(provider):
         source = get_source(provider)
@@ -242,11 +273,10 @@ def stop(timeout: float = 3.0) -> bool:
     try:
         from core.proxy import pool_v2
 
-        if pool_v2.running():
-            return pool_v2.stop(timeout=timeout)
+        return pool_v2.stop(timeout=timeout)
     except Exception:
         logger.debug("代理池 v2 停止失败", exc_info=True)
-    return True
+        return False
 
 
 atexit.register(stop)

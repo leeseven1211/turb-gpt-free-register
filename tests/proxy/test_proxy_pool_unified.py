@@ -4,7 +4,7 @@ from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core.proxy import account_routes as account_proxy, pool as proxy_pool
+from core.proxy import account_routes as account_proxy, pool as proxy_pool, pool_v2
 from core.proxy.provider import ProxyLease, acquire_registration_proxy
 
 
@@ -165,48 +165,46 @@ def test_waiting_claim_reloads_pool_source_and_keeps_original_budget():
     assert all(profile.waiting == 0 for profile in proxy_pool._profiles.values())
 
 
-def test_old_source_profile_is_excluded_from_warm_and_refill_after_switch():
+def test_old_source_profile_is_excluded_from_v2_supply_after_switch():
+    """来源热切换后，历史等待记录不能重新驱动旧供应商配置。"""
     current_options = proxy_pool._provider_options(region="JP")
     current_options["api_url"] = "https://proxy.example.test/api"
     current = proxy_pool.Profile(
         proxy_pool._profile_key("1024proxy", current_options), "1024proxy", current_options, waiting=1,
     )
-    old = proxy_pool.Profile("old-source", "1024proxy", {**current_options, "api_url": "https://old.test/api"})
-    calls = []
-    policy = {"min_ready": 1, "max_size": 20, "wait_timeout": 0, "min_ttl": 300,
-              "max_age": 60, "max_idle": 300, "workers": 1}
+    old_options = {**current_options, "api_url": "https://old.test/api"}
+    old = proxy_pool.Profile(proxy_pool._profile_key("1024proxy", old_options), "1024proxy", old_options, waiting=1)
     with patch.object(proxy_pool, "_profiles", {current.key: current, old.key: old}), \
-         patch.object(proxy_pool, "_prewarm", False), \
-         patch.object(proxy_pool, "settings", return_value=policy), \
+         patch.dict(pool_v2._STATES, {}, clear=True), \
          patch.object(proxy_pool, "_configured_profile_options", return_value=[("1024proxy", current_options)]), \
-         patch.object(proxy_pool.store, "maintenance", return_value=[]), \
-         patch.object(proxy_pool.store, "take_check", return_value=None), \
-         patch.object(proxy_pool.store, "reserve_refill_slots", side_effect=lambda *args, **kwargs: calls.append(args) or []):
-        proxy_pool.maintain_once(role="supply")
-
-    assert calls and all(call[0] == current.key for call in calls)
+         patch.multiple("config.proxy", PROXY_POOL_SOURCE="1024proxy",
+                        PROXY_1024_API_URL="https://proxy.example.test/api", create=True), \
+         patch.object(pool_v2.store, "reserve_refill_slots", return_value=[]) as reserve:
+        states = pool_v2._configured_states()
+        assert {state.key for state in states} == {current.key}
+        assert pool_v2._produce_once(states[0], pool_v2._policy()) is False
+    assert reserve.call_count == 1
+    assert reserve.call_args.args[0] == current.key
 
 
 def test_current_source_replenishes_historical_country_outside_prewarm_list():
+    """未列入配置国家的真实等待者仍会获得当前来源的供给。"""
     options = proxy_pool._provider_options(region="US")
     options["api_url"] = "https://proxy.example.test/api"
     profile = proxy_pool.Profile(proxy_pool._profile_key("1024proxy", options), "1024proxy", options, waiting=1)
-    calls = []
-    policy = {"min_ready": 1, "max_size": 20, "wait_timeout": 0, "min_ttl": 300,
-              "max_age": 60, "max_idle": 300, "workers": 1}
     with patch.object(proxy_pool, "_profiles", {profile.key: profile}), \
-         patch.object(proxy_pool, "_prewarm", False), \
-         patch.object(proxy_pool, "settings", return_value=policy), \
+         patch.dict(pool_v2._STATES, {}, clear=True), \
          patch.multiple("config.proxy", PROXY_POOL_SOURCE="1024proxy",
                         PROXY_1024_API_URL="https://proxy.example.test/api",
                         PROXY_POOL_DEFAULT_COUNTRY="JP", PLAN_CHECK_COUNTRIES=["JP"],
                         PROXY_POOL_COUNTRIES=[], create=True), \
-         patch.object(proxy_pool.store, "maintenance", return_value=[]), \
-         patch.object(proxy_pool.store, "take_check", return_value=None), \
-         patch.object(proxy_pool.store, "reserve_refill_slots", side_effect=lambda *args, **kwargs: calls.append(args) or []):
-        proxy_pool.maintain_once(role="supply")
-
-    assert calls and calls[0][0] == profile.key
+         patch.object(pool_v2.store, "reserve_refill_slots", return_value=[]) as reserve:
+        states = pool_v2._configured_states()
+        state = next(state for state in states if state.key == profile.key)
+        assert state.country == "US"
+        assert pool_v2._produce_once(state, pool_v2._policy()) is False
+    assert reserve.call_count == 1
+    assert reserve.call_args.args[0] == profile.key
 
 
 def test_claim_source_recheck_failure_returns_uncommitted_lease():

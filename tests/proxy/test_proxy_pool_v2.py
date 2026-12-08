@@ -1,8 +1,17 @@
 import queue
+import threading
+
+import pytest
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from core.proxy import pool_v2
+
+
+@pytest.fixture(autouse=True)
+def isolated_engine(monkeypatch):
+    monkeypatch.setattr(pool_v2, "_STOP", threading.Event())
+    monkeypatch.setattr("core.proxy.pool._profile_is_current", lambda *_args, **_kwargs: True)
 
 
 def _state(key: str, country: str = "IN") -> pool_v2.ProducerState:

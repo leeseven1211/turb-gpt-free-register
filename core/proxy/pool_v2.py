@@ -14,9 +14,9 @@ import random
 import threading
 import time
 import uuid
+from urllib.parse import urlsplit
 
 from core.proxy.sources import get_source, is_supply_source
-from core.storage import records as record_store
 from core.storage.proxy import leases as lease_store
 from core.storage.proxy import pool as store
 
@@ -24,6 +24,7 @@ logger = logging.getLogger("core.proxy_pool_v2")
 
 _LOCK = threading.RLock()
 _STOP = threading.Event()
+_STOP_CALLS = 0
 _PRODUCERS: list[threading.Thread] = []
 _WORKERS: list[threading.Thread] = []
 _MAINTENANCE: threading.Thread | None = None
@@ -55,6 +56,9 @@ class ProducerState:
     retry_after: float = 0.0
     last_error: str | None = None
     last_error_class: str | None = None
+    cancelled: threading.Event = field(default_factory=threading.Event)
+    lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
+    thread: threading.Thread | None = field(default=None, repr=False)
 
 
 def _policy() -> dict:
@@ -69,7 +73,7 @@ def _policy() -> dict:
         "min_ttl": float(getattr(cfg, "PROXY_POOL_MIN_TTL", 300) or 300),
         "max_idle": float(getattr(cfg, "PROXY_POOL_MAX_IDLE", 300) or 300),
         "preflight_mode": str(getattr(cfg, "PROXY_POOL_PREFLIGHT_MODE", "light") or "light").strip().lower(),
-        "pending_min_remaining": max(0.0, float(getattr(cfg, "PROXY_POOL_PENDING_MIN_REMAINING", 600) or 600)),
+        "pending_min_remaining": max(0.0, float(getattr(cfg, "PROXY_POOL_PENDING_MIN_REMAINING", 600))),
     }
 
 
@@ -79,105 +83,176 @@ def _pool_module():
     return pool_module
 
 
+def _state_cancelled(state: ProducerState) -> bool:
+    return _STOP.is_set() or state.cancelled.is_set() or not _pool_module()._profile_is_current(state)
+
+
+def _fail_slots(slots: list[dict], code: str) -> None:
+    for slot in slots:
+        store.fail_slot(slot, code)
+
+
+def _discard_state(state: ProducerState) -> None:
+    """仅回收尚未交给检测线程的候选，不碰已发布或正在检测的租约。"""
+    with state.lock:
+        state.pending.clear()
+        slots = []
+        while True:
+            try:
+                slot, _pending = state.queue.get_nowait()
+            except queue.Empty:
+                break
+            slots.append(slot)
+            state.queue.task_done()
+    _fail_slots(slots, "supply_cancelled")
+
+
 def _configured_states() -> list[ProducerState]:
+    """动态合并配置与真实活跃国家，并撤销旧连接配置的未交付候选。"""
     pool_module = _pool_module()
     policy = _policy()
-    states: dict[str, ProducerState] = {}
-    for provider, options in pool_module._configured_profile_options():
-        if not is_supply_source(provider):
-            continue
-        country = str(options.get("region") or "").strip().upper()
-        if not country:
-            continue
-        key = pool_module._profile_key(provider, options)
-        state = _STATES.get(key)
-        if state is None:
-            state = ProducerState(
-                key=key,
-                provider=provider,
-                options=dict(options),
-                country=country,
-                queue=queue.Queue(maxsize=max(2, policy["batch_size"] * 2)),
-            )
-        states[key] = state
     with _LOCK:
+        candidates = {pool_module._profile_key(provider, options): (provider, options)
+                      for provider, options in pool_module._configured_profile_options()}
+        with pool_module._lock:
+            for profile in pool_module._profiles.values():
+                active = profile.waiting or time.monotonic() - profile.touched <= policy["max_idle"]
+                if active and pool_module._profile_is_current(profile):
+                    candidates[profile.key] = (profile.provider, dict(profile.options))
+            for key, (provider, options) in candidates.items():
+                if key not in pool_module._profiles:
+                    profile = pool_module._profile(provider, options)
+                    # 预热配置只声明可用国家，没有真实任务时不购买线路。
+                    profile.touched = time.monotonic() - policy["max_idle"] - 1
+        states = {}
+        for key, (provider, options) in candidates.items():
+            state = _STATES.get(key)
+            if state is None or state.cancelled.is_set():
+                state = ProducerState(
+                    key=key, provider=provider, options=dict(options),
+                    country=str(options.get("region") or "").strip().upper(),
+                    queue=queue.Queue(maxsize=max(2, policy["batch_size"] * 2)),
+                )
+            states[key] = state
+        retired = [state for key, state in _STATES.items() if key not in states]
+        for state in retired:
+            state.cancelled.set()
         _STATES.clear()
         _STATES.update(states)
+    for state in retired:
+        _discard_state(state)
     return list(states.values())
 
 
+def _threads() -> list[threading.Thread]:
+    return _PRODUCERS + _WORKERS + ([_MAINTENANCE] if _MAINTENANCE else [])
+
+
+def _start_producers(states: list[ProducerState]) -> None:
+    for state in states:
+        if state.thread is not None and state.thread.is_alive():
+            continue
+        if state.cancelled.is_set() or _STOP.is_set():
+            continue
+        thread = threading.Thread(
+            target=_producer_loop, args=(state,),
+            name=f"proxy-v2-producer-{state.country or 'manual'}", daemon=True,
+        )
+        state.thread = thread
+        _PRODUCERS.append(thread)
+        thread.start()
+
+
 def start(*, prewarm: bool = False) -> None:
-    """Start one producer per configured supply country and a shared worker pool."""
+    """启动统一供给并动态接纳真实等待国家；停止未结束时不创建新一代。"""
     from core.runtime.execution_access import component_start_allowed
 
     if not component_start_allowed():
         return
+    global _MAINTENANCE
     with _LOCK:
-        if _STOP.is_set():
-            _STOP.clear()
-        if any(thread.is_alive() for thread in _PRODUCERS + _WORKERS):
+        if _STOP_CALLS:
             return
-        states = _configured_states()
-        if not states:
-            logger.warning("代理池 v2 没有可用的供应国家 profile")
+        alive = any(thread.is_alive() for thread in _threads())
+        if _STOP.is_set() and alive:
             return
-        pool_module = _pool_module()
-        policy = _policy()
-        for state in states:
-            profile = pool_module._profile(state.provider, state.options)
-            # v2 一律冷启动：web 进程 historically 用 prewarm=True 预热点套餐
-            # 国家 profile，但那会让注册 buffer 在空闲时也常驻。这里统一等
-            # 第一个真实任务领取时再变热，保持“没人就 0”。
-            profile.touched = time.monotonic() - policy["max_idle"] - 1
-        _PRODUCERS.clear()
-        _WORKERS.clear()
-        for state in states:
-            thread = threading.Thread(
-                target=_producer_loop, args=(state,), name=f"proxy-v2-producer-{state.country}", daemon=True,
-            )
-            _PRODUCERS.append(thread)
-            thread.start()
-        for index in range(policy["workers"]):
-            thread = threading.Thread(
-                target=_worker_loop, args=(index,), name=f"proxy-v2-worker-{index}", daemon=True,
-            )
-            _WORKERS.append(thread)
-            thread.start()
-        global _MAINTENANCE
-        _MAINTENANCE = threading.Thread(target=_maintenance_loop, name="proxy-v2-maintenance", daemon=True)
-        _MAINTENANCE.start()
-    logger.info("代理池 v2 启动：国家=%s workers=%s", [s.country for s in states], policy["workers"])
-
-
-def stop(timeout: float = 3.0) -> bool:
-    _STOP.set()
-    deadline = time.monotonic() + max(0.0, float(timeout))
-    threads = tuple(_PRODUCERS + _WORKERS + ([_MAINTENANCE] if _MAINTENANCE else []))
-    for thread in threads:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            break
-        thread.join(timeout=remaining)
-    with _LOCK:
-        alive = any(thread.is_alive() for thread in threads)
         if not alive:
+            for state in _STATES.values():
+                state.cancelled.set()
+                _discard_state(state)
+            _STATES.clear()
             _PRODUCERS.clear()
             _WORKERS.clear()
             _MAINTENANCE = None
-    return not alive
+            _NEED_CACHE.clear()
+            _STOP.clear()
+        _pool_module()._stop.clear()
+        states = _configured_states()
+        _start_producers(states)
+        policy = _policy()
+        if not any(thread.is_alive() for thread in _WORKERS):
+            for index in range(policy["workers"]):
+                thread = threading.Thread(
+                    target=_worker_loop, args=(index,), name=f"proxy-v2-worker-{index}", daemon=True,
+                )
+                _WORKERS.append(thread)
+                thread.start()
+        if _MAINTENANCE is None or not _MAINTENANCE.is_alive():
+            _MAINTENANCE = threading.Thread(target=_maintenance_loop, name="proxy-v2-maintenance", daemon=True)
+            _MAINTENANCE.start()
+    if not alive:
+        logger.info("代理池 v2 启动：国家=%s workers=%s", [state.country for state in states], policy["workers"])
+
+
+def stop(timeout: float = 3.0) -> bool:
+    """等待生产、检测和维护线程实际退出，超时保留停止状态。"""
+    global _MAINTENANCE, _STOP_CALLS
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    with _LOCK:
+        # join 期间释放全局锁，但直到所有并发 stop 收尾前都禁止换代。
+        _STOP_CALLS += 1
+        _STOP.set()
+        _pool_module()._stop.set()
+        states = list(_STATES.values())
+        for state in states:
+            state.cancelled.set()
+        threads = tuple(_threads())
+    try:
+        for thread in threads:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if thread is not threading.current_thread():
+                thread.join(timeout=remaining)
+        with _LOCK:
+            alive = any(thread.is_alive() for thread in threads)
+            if not alive:
+                for state in states:
+                    _discard_state(state)
+                _PRODUCERS.clear()
+                _WORKERS.clear()
+                _MAINTENANCE = None
+                _STATES.clear()
+        return not alive
+    finally:
+        with _LOCK:
+            _STOP_CALLS -= 1
 
 
 def running() -> bool:
     with _LOCK:
-        return any(thread.is_alive() for thread in _PRODUCERS + _WORKERS)
+        return any(thread.is_alive() for thread in _threads())
 
 
 def _maintenance_loop() -> None:
-    """Retire expired/idle inventory without imposing a global capacity cap."""
+    """动态对齐供给状态并回收过期库存，保持每个 profile 的独立容量。"""
     while not _STOP.is_set():
         try:
             pool_module = _pool_module()
             policy = _policy()
+            with _LOCK:
+                if not _STOP.is_set():
+                    _start_producers(_configured_states())
             with pool_module._lock:
                 warm = {
                     profile.key for profile in pool_module._profiles.values()
@@ -194,132 +269,133 @@ def _maintenance_loop() -> None:
 
 
 def _ensure_pending(state: ProducerState, policy: dict) -> bool:
-    """确保队列里有一批未检查线路；只有没有可用剩余时才申请新的一百条。
-
-    返回是否真的向供应商发起了申请。一次申请拿到的线路全部入队，绝不再按
-    当前缺口截断；剩余寿命低于 ``pending_min_remaining`` 的条目直接丢弃。
-    """
+    """保留供应商整批候选及申请时寿命；没有可用剩余时才补下一批。"""
     from core.proxy import supply
 
-    now = datetime.now()
-    cutoff = now + timedelta(seconds=policy["pending_min_remaining"])
-    if any(item.expires_at <= cutoff for item in state.pending):
+    manual = state.provider == "proxy_pool"
+    cutoff = datetime.now() + timedelta(seconds=0 if manual else policy["pending_min_remaining"])
+    with state.lock:
         before = len(state.pending)
         state.pending = deque(item for item in state.pending if item.expires_at > cutoff)
         dropped = before - len(state.pending)
         if dropped:
-            logger.info(
-                "代理池丢弃队列剩余：country=%s dropped=%s remaining=%s",
-                state.country, dropped, len(state.pending),
-            )
-    if state.pending:
-        return False
-
-    endpoints = supply.request_candidate_endpoints(
-        state.options, count=policy["batch_size"],
-        candidate_count=policy["batch_size"],
-        cancelled=_STOP.is_set, source=state.provider,
-    )
-    if not endpoints:
-        if _STOP.is_set():
+            logger.info("代理池丢弃队列剩余：country=%s dropped=%s remaining=%s",
+                        state.country, dropped, len(state.pending))
+        if state.pending:
             return False
-        raise RuntimeError("supply_empty")
-
-    source = get_source(state.provider)
-    minutes = max(1, min(source.max_session_minutes, int(state.options["session_minutes"])))
-    acquired_at = datetime.now()
-    expires_at = acquired_at + timedelta(minutes=minutes)
-    seen: set[str] = set()
-    for endpoint in endpoints:
-        text = str(endpoint or "").strip()
-        if not text or text in seen:
-            continue
-        seen.add(text)
-        state.pending.append(PendingEndpoint(text, acquired_at, expires_at))
-    if state.pending:
-        logger.info(
-            "代理池申请队列：country=%s batch=%s expires_at=%s",
-            state.country, len(state.pending), expires_at.isoformat(timespec="seconds"),
+    if _STOP.is_set() or state.cancelled.is_set():
+        return False
+    if manual:
+        endpoints = list(state.options.get("urls", []))
+        lifetime = max(policy["min_ttl"] * 2, policy["max_idle"] * 2, 600)
+    else:
+        endpoints = supply.request_candidate_endpoints(
+            state.options, count=policy["batch_size"], candidate_count=policy["batch_size"],
+            cancelled=lambda: _state_cancelled(state), source=state.provider,
         )
+        source = get_source(state.provider)
+        lifetime = max(1, min(source.max_session_minutes, int(state.options["session_minutes"]))) * 60
+    if _STOP.is_set() or state.cancelled.is_set():
+        return False
+    if not endpoints:
+        raise _CandidateFailure("supply_empty")
+    acquired_at = datetime.now()
+    expires_at = acquired_at + timedelta(seconds=lifetime)
+    with state.lock:
+        if _STOP.is_set() or state.cancelled.is_set():
+            return False
+        seen: set[str] = set()
+        for endpoint in endpoints:
+            text = str(endpoint or "").strip()
+            if text and text not in seen:
+                seen.add(text)
+                state.pending.append(PendingEndpoint(text, acquired_at, expires_at))
+    if not state.pending:
+        raise _CandidateFailure("supply_empty")
+    logger.info("代理池申请队列：country=%s batch=%s expires_at=%s",
+                state.country, len(state.pending), expires_at.isoformat(timespec="seconds"))
     return True
 
 
-def _producer_loop(state: ProducerState) -> None:
+def _produce_once(state: ProducerState, policy: dict) -> bool:
+    """先在 PostgreSQL 确认容量，再申请并排入检测队列；返回是否成功入队。"""
     pool_module = _pool_module()
-    while not _STOP.is_set():
-        try:
-            policy = _policy()
-            with pool_module._lock:
-                profile = pool_module._profiles.get(state.key)
-            if profile is None:
-                _STOP.wait(0.5)
-                continue
-            if not profile.waiting and time.monotonic() - profile.touched > policy["max_idle"]:
-                _STOP.wait(0.5)
-                continue
-            counts = store.availability(
-                state.key, min_ttl=policy["min_ttl"],
-            )
-            prepared = sum(counts.values())
-            target = policy["min_ready"] + int(profile.waiting)
-            # 申请前先看真实可建槽位：池子到 MAX_SIZE 后即使有任务等待，
-            # 也不能因为“缺口”字样去多申请一批线路。
-            capacity_need = min(target, policy["max_size"]) - prepared
-            queue_size = state.queue.qsize()
-            if queue_size >= policy["low_watermark"] or capacity_need <= 0:
-                _STOP.wait(0.3)
-                continue
-            limit = min(policy["batch_size"], capacity_need, policy["batch_size"] - queue_size)
-            if limit <= 0:
-                _STOP.wait(0.2)
-                continue
-
-            if _ensure_pending(state, policy):
-                state.last_fetch_at = time.monotonic()
-            if not state.pending:
-                _STOP.wait(0.5)
-                continue
-            take = min(limit, len(state.pending))
-            if take <= 0:
-                _STOP.wait(0.2)
-                continue
-            acquire_timeout = get_source(state.provider).settings()["acquire_timeout"]
-            slots = store.reserve_refill_slots(
-                state.key, state.provider, target=target, max_size=policy["max_size"],
-                min_ttl=policy["min_ttl"],
-                limit=take, timeout=acquire_timeout + 60,
-                reclaim_idle=int(profile.waiting) > 0,
-                profile_scope=True,
-            )
-            if not slots:
-                _STOP.wait(0.3)
-                continue
-            enqueued = 0
+    if _state_cancelled(state):
+        return False
+    with pool_module._lock:
+        profile = pool_module._profiles.get(state.key)
+        if profile is None:
+            return False
+        waiting = int(profile.waiting)
+        if not waiting and time.monotonic() - profile.touched > policy["max_idle"]:
+            return False
+    pool_module._validate_lifetime(state.provider, state.options, policy)
+    queue_size = state.queue.qsize()
+    if queue_size >= policy["low_watermark"]:
+        return False
+    source = get_source(state.provider if is_supply_source(state.provider) else "1024proxy")
+    slots = store.reserve_refill_slots(
+        state.key, state.provider, target=policy["min_ready"] + waiting,
+        max_size=policy["max_size"], min_ttl=policy["min_ttl"],
+        limit=min(policy["batch_size"], max(0, policy["batch_size"] - queue_size)),
+        timeout=source.settings()["acquire_timeout"] + 60,
+        reclaim_idle=waiting > 0, profile_scope=True,
+        **(pool_module._static_claim_scope(state.options) if state.provider == "proxy_pool" else {}),
+    )
+    if not slots:
+        return False
+    remaining = list(slots)
+    enqueued = False
+    try:
+        if _state_cancelled(state):
+            return False
+        if _ensure_pending(state, policy):
+            state.last_fetch_at = time.monotonic()
+        if _state_cancelled(state):
+            with state.lock:
+                state.pending.clear()
+            return False
+        with state.lock:
             for slot in slots:
-                if not state.pending:
+                if _state_cancelled(state) or not state.pending:
                     break
                 pending = state.pending.popleft()
                 try:
-                    state.queue.put((slot, pending), timeout=1.0)
-                    enqueued += 1
+                    state.queue.put_nowait((slot, pending))
                 except queue.Full:
                     state.pending.appendleft(pending)
-                    store.fail_slot(slot, "supply_queue_full")
-            for slot in slots[enqueued:]:
-                store.fail_slot(slot, "supply_empty")
-            state.failures = 0
-            state.retry_after = 0.0
-            state.last_error = None
-            state.last_error_class = None
-        except Exception as exc:
-            state.failures += 1
-            state.last_error = type(exc).__name__
-            state.last_error_class = type(exc).__name__
-            state.retry_after = time.monotonic() + min(60.0, 2.0 ** min(state.failures, 6))
-            logger.warning(
-                "代理池 v2 producer 失败：country=%s error=%s", state.country, type(exc).__name__,
-            )
-            _STOP.wait(min(30.0, 2.0 ** min(state.failures, 5)))
+                    break
+                remaining.remove(slot)
+                enqueued = True
+        state.failures = 0
+        state.retry_after = 0.0
+        state.last_error = None
+        state.last_error_class = None
+        return enqueued
+    finally:
+        _fail_slots(remaining, "supply_cancelled" if _state_cancelled(state) else "supply_unqueued")
+
+
+def _producer_loop(state: ProducerState) -> None:
+    try:
+        while not _STOP.is_set() and not state.cancelled.is_set():
+            try:
+                if _state_cancelled(state):
+                    state.cancelled.set()
+                    break
+                produced = _produce_once(state, _policy())
+                state.cancelled.wait(0.05 if produced else 0.3)
+            except Exception as exc:
+                state.failures += 1
+                code = str(getattr(exc, "code", "") or type(exc).__name__)[:80]
+                state.last_error = code
+                state.last_error_class = code
+                delay = min(30.0, 2.0 ** min(state.failures, 5))
+                state.retry_after = time.monotonic() + delay
+                logger.warning("代理池 v2 producer 失败：country=%s error=%s", state.country, code)
+                state.cancelled.wait(delay)
+    finally:
+        _discard_state(state)
 
 
 def _need_for_state(state: ProducerState, policy: dict) -> int:
@@ -350,7 +426,8 @@ def _need_for_state(state: ProducerState, policy: dict) -> int:
 
 def _pick_state() -> ProducerState | None:
     policy = _policy()
-    states = list(_STATES.values())
+    with _LOCK:
+        states = list(_STATES.values())
     if not states:
         return None
     needs = [(state, _need_for_state(state, policy)) for state in states]
@@ -376,10 +453,13 @@ def _worker_loop(index: int) -> None:
                 slot, pending = state.queue.get(timeout=0.5)
             except queue.Empty:
                 continue
-            _validate_and_publish(
-                state, slot, pending.endpoint,
-                acquired_at=pending.acquired_at, expires_at=pending.expires_at,
-            )
+            try:
+                _validate_and_publish(
+                    state, slot, pending.endpoint,
+                    acquired_at=pending.acquired_at, expires_at=pending.expires_at,
+                )
+            finally:
+                state.queue.task_done()
         except Exception as exc:
             logger.warning("代理池 v2 worker=%s 异常：%s", index, type(exc).__name__)
             _STOP.wait(0.2)
@@ -399,78 +479,109 @@ def _preflight_ok(proxy_url: str, mode: str, timeout: float) -> tuple[bool, str]
     return result.ok, result.code
 
 
+class _CandidateFailure(RuntimeError):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
 def _validate_and_publish(
     state: ProducerState, slot: dict, endpoint: str,
     *, acquired_at: datetime | None = None, expires_at: datetime | None = None,
 ) -> None:
+    """供应商和手动 URL 共用持久租约准入，仅按实际出口国家发布。"""
     from core.proxy import provider as proxy_provider
 
-    policy = _policy()
-    source = get_source(state.provider)
-    source_settings = source.settings()
-    minutes = max(1, min(source.max_session_minutes, int(state.options["session_minutes"])))
-    protocol = source.normalize_protocol(state.options["protocol"])
-    # 供应商的粘性会话从申请拿到时开始计时；队列里等待的时间必须计入，
-    # 不能在校验开始时重新发一张 30 分钟的租约。
-    acquired_at = acquired_at or datetime.now()
-    expires_at = expires_at or (acquired_at + timedelta(minutes=minutes))
-    proxy_url = f"{protocol}://{endpoint}"
     lease_id = uuid.uuid4().hex
     reserved = False
-    activated = False
+    published = False
+
+    def checkpoint() -> None:
+        if _state_cancelled(state):
+            raise _CandidateFailure("supply_cancelled")
+
     try:
+        checkpoint()
+        policy = _policy()
+        manual = state.provider == "proxy_pool"
+        source = get_source(state.provider if not manual else "1024proxy")
+        source_settings = source.settings()
+        if manual:
+            proxy_url = endpoint
+            parsed = urlsplit(proxy_url)
+            if not parsed.hostname or not parsed.port or not parsed.scheme:
+                raise _CandidateFailure("proxy_url_invalid")
+            endpoint = f"{parsed.hostname}:{parsed.port}"
+            lifetime = max(policy["min_ttl"] * 2, policy["max_idle"] * 2, 600)
+        else:
+            minutes = max(1, min(source.max_session_minutes, int(state.options["session_minutes"])))
+            lifetime = minutes * 60
+            protocol = source.normalize_protocol(state.options["protocol"])
+            proxy_url = f"{protocol}://{endpoint}"
+        # 供应商寿命从申请时开始，排队和检测都不能重置原有会话时间。
+        acquired_at = acquired_at or datetime.now()
+        expires_at = expires_at or (acquired_at + timedelta(seconds=lifetime))
+        if expires_at <= datetime.now() + timedelta(seconds=policy["min_ttl"]):
+            raise _CandidateFailure("proxy_candidate_expired")
         lease_store.reserve_pending(
             lease_id=lease_id, provider=state.provider, endpoint=endpoint,
             proxy_url=proxy_url, acquired_at=acquired_at.isoformat(),
             expires_at=expires_at.isoformat(), purpose="pool-reserve",
         )
         reserved = True
+        checkpoint()
         validate_timeout = min(float(source_settings["api_timeout"]), 12.0)
         exit_ip, region = proxy_provider._validate_proxy_with_retries(
             proxy_url, validate_timeout,
-            attempts=int(source_settings["validate_attempts"]),
+            attempts=1 if manual else int(source_settings["validate_attempts"]),
             deadline=time.monotonic() + validate_timeout,
         )
+        checkpoint()
         if not exit_ip:
-            raise RuntimeError("代理检测未返回出口 IP")
-        if state.country and str(region or "").upper() != state.country:
-            raise RuntimeError("代理出口地区与目标国家不符")
+            raise _CandidateFailure("proxy_exit_ip_missing")
+        try:
+            actual_region = _pool_module()._normalize_country(region, allow_empty=False)
+        except ValueError:
+            raise _CandidateFailure("proxy_exit_region_invalid") from None
+        if state.country and actual_region != state.country:
+            raise _CandidateFailure("proxy_exit_region_mismatch")
         ok, code = _preflight_ok(proxy_url, policy["preflight_mode"], min(10.0, validate_timeout))
+        checkpoint()
         if not ok:
-            raise RuntimeError(code)
+            raise _CandidateFailure(code)
+        if expires_at <= datetime.now() + timedelta(seconds=policy["min_ttl"]):
+            raise _CandidateFailure("proxy_candidate_expired")
         lease_store.activate(
-            lease_id=lease_id, exit_ip=exit_ip, region=region or state.country,
+            lease_id=lease_id, exit_ip=exit_ip, region=actual_region,
             expires_at=expires_at.isoformat(),
         )
-        activated = True
+        checkpoint()
         lease = proxy_provider.ProxyLease(
             lease_id=lease_id, provider=state.provider, proxy_url=proxy_url,
             endpoint=endpoint, acquired_at=acquired_at, expires_at=expires_at,
-            exit_ip=exit_ip, region=region or state.country, state="leased",
+            exit_ip=exit_ip, region=actual_region, state="leased",
             metadata={"persistent_lease": True},
         )
         if not store.publish(slot, lease):
-            raise RuntimeError("代理槽位已失效")
-    except Exception as exc:
-        if activated:
+            raise _CandidateFailure("proxy_pool_slot_expired")
+        published = True
+    except BaseException as exc:
+        if reserved and not published:
             try:
                 lease_store.abort(lease_id)
             except Exception:
-                logger.debug("代理池 v2 清理已激活租约失败", exc_info=True)
-        elif reserved:
-            try:
-                lease_store.abort(lease_id)
-            except Exception:
-                logger.debug("代理池 v2 清理预留租约失败", exc_info=True)
+                logger.warning("代理池 v2 清理未发布租约失败：country=%s", state.country)
         store.fail_slot(slot, str(getattr(exc, "code", "") or type(exc).__name__)[:80])
-    finally:
-        pass
+        if not isinstance(exc, Exception):
+            raise
 
 
 def snapshot() -> dict:
     policy = _policy()
     states = []
-    for state in list(_STATES.values()):
+    with _LOCK:
+        current_states = list(_STATES.values())
+    for state in current_states:
         states.append({
             "key": state.key,
             "provider": state.provider,
