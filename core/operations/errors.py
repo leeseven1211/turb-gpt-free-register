@@ -2054,11 +2054,13 @@ def _email_otp_diagnostic_cause(diagnostics: dict[str, Any], *, code: str) -> di
             "Timeout": ("001", "超时"), "ReadTimeout": ("001", "超时"),
             "ConnectTimeout": ("001", "超时"), "TimeoutError": ("001", "超时"),
             "SSLCertVerificationError": ("004", " TLS 证书校验失败"),
-            "SSLError": ("002", " TLS 握手失败"), "ProxyError": ("097", "代理隧道连接失败"),
+            "SSLError": ("002", " TLS 握手失败"), "TlsError": ("002", " TLS 握手失败"),
+            "ProxyError": ("097", "代理隧道连接失败"),
             "ProxyConnectionError": ("097", "代理隧道连接失败"), "ConnectionRefusedError": ("007", "连接建立失败"),
             "ConnectionError": ("003", "连接中断"), "ConnectionResetError": ("003", "连接中断"),
             "ConnectionAbortedError": ("003", "连接中断"), "BrokenPipeError": ("055", "发送中断"),
             "IncompleteRead": ("018", "响应传输截断"), "ChunkedEncodingError": ("018", "响应传输截断"),
+            "BodyError": ("018", "响应传输截断"), "DecodingError": ("018", "响应解码失败"),
         }.get(exception_type) if isinstance(exception_type, str) else None
     suffix, message = transport or ("000", "失败")
     return cause(f"{request[1]}-{suffix}", request[0] + message)
@@ -2098,8 +2100,10 @@ def _auth_request_diagnostic_cause(diagnostics: dict[str, Any], *, code: str) ->
             transport_detail = ("timeout", "001", "请求超时")
         elif exception_type == "SSLCertVerificationError":
             transport_detail = ("certificate", "004", " TLS 证书校验失败")
-        elif exception_type == "SSLError":
+        elif exception_type in {"SSLError", "TlsError"}:
             transport_detail = ("tls", "002", " TLS 握手失败")
+        elif exception_type in {"BodyError", "DecodingError"}:
+            transport_detail = ("connection", "003", "连接中断")
         elif exception_type in {"ConnectionError", "ConnectionResetError", "ConnectionAbortedError"}:
             transport_detail = ("connection", "003", "连接中断")
     if transport_detail is not None:

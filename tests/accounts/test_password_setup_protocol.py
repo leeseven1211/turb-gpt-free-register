@@ -152,8 +152,7 @@ class PasswordSetupProtocolTests(unittest.TestCase):
         protocol.request_sentinel_token.assert_not_called()
 
     def test_initial_and_resend_transport_omit_content_type_and_keep_empty_body(self):
-        from curl_cffi import CurlOpt
-        from curl_cffi.requests import Session
+        from core.network.wreq_transport import Session
 
         observed = Queue()
         class Handler(BaseHTTPRequestHandler):
@@ -174,7 +173,7 @@ class PasswordSetupProtocolTests(unittest.TestCase):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with Session(impersonate="chrome", trust_env=False, curl_options={CurlOpt.PROXY: ""}) as transport:
+            with Session(impersonate="chrome", trust_env=False) as transport:
                 for initial in (True, False):
                     with self.subTest(initial=initial):
                         session = FakeSession([email_context(), email_context()] if initial else

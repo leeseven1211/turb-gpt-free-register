@@ -311,11 +311,14 @@ class ProtocolTrafficLocalHttpTests(unittest.TestCase):
             self.assertEqual(3, summary["request_count"])
             self.assertEqual(1, summary["redirect_count"])
             self.assertEqual(1, summary["failed_count"])
-            self.assertEqual(first.download_size + second.download_size + posted.download_size, summary["download_bytes"])
+            # wreq 自动解压 gzip 响应后会剥离压缩前 Content-Length（download_size is None）；
+            # 未压缩的 POST 响应仍精确上报 download_size 与 upload_size，拒绝以解压长度冒充线上传输量。
+            self.assertIsNone(first.download_size)
+            self.assertIsNone(second.download_size)
+            self.assertEqual(posted.download_size, summary["download_bytes"])
             self.assertEqual(posted.upload_size, summary["upload_bytes"])
             self.assertEqual(len(first.content) + len(second.content) + len(posted.content), summary["decoded_response_bytes"])
-            self.assertLess(summary["download_bytes"], summary["decoded_response_bytes"])
-            self.assertEqual(0, summary["byte_unknown_count"])
+            self.assertEqual(2, summary["byte_unknown_count"])
         finally:
             session.session.close()
             server.shutdown()

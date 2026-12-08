@@ -35,7 +35,7 @@ class DomainImportGuard(MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname.startswith((
             "config", "core.codex", "core.accounts", "core.registration",
-            "core.storage", "core.db", "selenium", "curl_cffi",
+            "core.storage", "core.db", "selenium", "curl_cffi", "wreq",
         )):
             raise AssertionError("kernel imported domain or optional dependency: " + fullname)
 

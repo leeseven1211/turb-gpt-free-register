@@ -384,7 +384,7 @@ class ProtocolV3RefreshTests(unittest.TestCase):
         self.assertFalse(any(url.endswith("/api/accounts/password/verify") for method, url, _ in session.calls if method == "POST"))
 
     def test_real_curl_cookie_container_can_restore_expiring_cache(self):
-        from curl_cffi.requests import Cookies
+        from core.network.wreq_transport import Cookies
         self.load.return_value = self.cache()
         self.load.return_value["cookies"][0]["expires"] = 4102444800
         cached = Session()

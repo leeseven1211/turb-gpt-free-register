@@ -32,7 +32,7 @@ TRANSPORT_EXCEPTION_TYPES = frozenset({
     "Timeout", "ReadTimeout", "ConnectTimeout", "TimeoutError", "SSLError",
     "SSLCertVerificationError", "ProxyError", "ConnectionError", "ConnectionResetError",
     "ConnectionAbortedError", "ConnectionRefusedError", "ProxyConnectionError", "BrokenPipeError", "CurlError",
-    "RequestException", "ChunkedEncodingError", "IncompleteRead",
+    "TlsError", "BodyError", "DecodingError", "RequestError", "RequestException", "ChunkedEncodingError", "IncompleteRead",
 })
 _EXCEPTION_TYPES = TRANSPORT_EXCEPTION_TYPES | {
     "Exception", "RuntimeError", "ValueError", "TypeError", "HTTPError",
@@ -78,11 +78,13 @@ def otp_failure_diagnostics(error: BaseException, *, operation: str = "email_otp
     while isinstance(cause, BaseException) and len(chain) < 8 and not any(cause is item for item in chain):
         chain.append(cause)
         cause = cause.__cause__ or (None if cause.__suppress_context__ else cause.__context__)
+    from core.network.wreq_transport import synthetic_curl_code
+
     for cause in chain:
         cause_name = type(cause).__name__
         if "transport_exception_type" not in result and cause_name in TRANSPORT_EXCEPTION_TYPES:
             result["transport_exception_type"] = cause_name
-        curl_code = getattr(cause, "code", None)
+        curl_code = synthetic_curl_code(cause)
         if "curl_error_code" not in result and type(curl_code) is int and curl_code in _CURL_CODES:
             result["curl_error_code"] = curl_code
 

@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urljoin
 
-from curl_cffi.requests import Session as CurlSession
+from core.network.wreq_transport import Session as HttpSession
 
 # 注意：用 `from config import codex` 而不是 `from config.codex import X`，
 # 这样 WebUI 调 config.reload_all() 后，本模块通过 codex.X 读到的是最新值。
@@ -131,8 +131,8 @@ def _release_operation_resource(activation_id: str, state: str) -> None:
         logger.debug("[SMS] 更新 operation 资源失败", exc_info=True)
 
 
-def _http() -> CurlSession:
-    s = CurlSession(impersonate=resolve_impersonate(IMPERSONATE))
+def _http() -> HttpSession:
+    s = HttpSession(impersonate=resolve_impersonate(IMPERSONATE))
     s.timeout = _cfg.SMS_REQUEST_TIMEOUT
     return s
 
@@ -172,7 +172,7 @@ def _sms_batch_id() -> str:
     return str(getattr(_SMS_BATCH_CONTEXT, "batch_id", "") or "").strip()
 
 
-def _request_grizzly(http: CurlSession, params: dict) -> str:
+def _request_grizzly(http: HttpSession, params: dict) -> str:
     """
     发一个 GrizzlySMS API 请求，返回去空白的响应文本。
     统一识别公共错误码并抛对应异常。
@@ -316,7 +316,7 @@ def _rank_grizzly_countries(
     return ranked
 
 
-def _fetch_grizzly_batch_country(http: CurlSession, *, service: str) -> dict:
+def _fetch_grizzly_batch_country(http: HttpSession, *, service: str) -> dict:
     """查询一次 Grizzly 正式报价与网页成功率统计，选择当前批次国家。"""
     prices_text = _request_grizzly(http, {
         "action": "getPricesV3",
@@ -374,7 +374,7 @@ def _fetch_grizzly_batch_country(http: CurlSession, *, service: str) -> dict:
     return selected
 
 
-def _grizzly_batch_country(http: CurlSession, *, service: str) -> str:
+def _grizzly_batch_country(http: HttpSession, *, service: str) -> str:
     if not bool(getattr(_cfg, "SMS_AUTO_SELECT_COUNTRY", False)):
         return ""
     batch_id = _sms_batch_id()
@@ -497,7 +497,7 @@ def _l_headers() -> dict:
     }
 
 
-def _post_l_json(http: CurlSession, path: str, payload: dict) -> dict:
+def _post_l_json(http: HttpSession, path: str, payload: dict) -> dict:
     resp = http.post(_l_url(path), headers=_l_headers(), data=json.dumps(payload))
     text = (resp.text or "").strip()
     try:
@@ -539,7 +539,7 @@ def _h_headers() -> dict:
     }
 
 
-def _post_h_json(http: CurlSession, path: str, payload: dict) -> dict:
+def _post_h_json(http: HttpSession, path: str, payload: dict) -> dict:
     resp = http.post(_h_url(path), headers=_h_headers(), data=json.dumps(payload))
     text = (resp.text or "").strip()
     try:
@@ -564,7 +564,7 @@ def _post_h_json(http: CurlSession, path: str, payload: dict) -> dict:
     return data
 
 
-def _release_h_number(activation_id: str, http: CurlSession | None = None) -> dict:
+def _release_h_number(activation_id: str, http: HttpSession | None = None) -> dict:
     """调用 H_API /api/admin/h/release 释放单个号码。"""
     activation_id = str(activation_id or "").strip()
     if not activation_id:
@@ -586,7 +586,7 @@ def _release_h_number(activation_id: str, http: CurlSession | None = None) -> di
             http.close()
 
 
-def release_h_numbers(ids: list[str], http: CurlSession | None = None) -> dict:
+def release_h_numbers(ids: list[str], http: HttpSession | None = None) -> dict:
     """批量释放 H 号码。"""
     ids = [str(x or "").strip() for x in (ids or []) if str(x or "").strip()]
     if not ids:
@@ -606,7 +606,7 @@ def release_h_numbers(ids: list[str], http: CurlSession | None = None) -> dict:
             http.close()
 
 
-def _release_l_number(activation_id: str, http: CurlSession | None = None) -> dict:
+def _release_l_number(activation_id: str, http: HttpSession | None = None) -> dict:
     """调用 L_API /api/admin/l/release 释放单个号码。"""
     activation_id = str(activation_id or "").strip()
     if not activation_id:
@@ -629,7 +629,7 @@ def _release_l_number(activation_id: str, http: CurlSession | None = None) -> di
             http.close()
 
 
-def release_l_numbers(ids: list[str], http: CurlSession | None = None) -> dict:
+def release_l_numbers(ids: list[str], http: HttpSession | None = None) -> dict:
     """批量释放 L 号码，供工具/后续批处理复用。"""
     ids = [str(x or "").strip() for x in (ids or []) if str(x or "").strip()]
     if not ids:
@@ -775,7 +775,7 @@ def _retry_at_from_cancel_response(raw: str, now: float) -> float | None:
     return None
 
 def acquire_number(
-    http: CurlSession | None = None,
+    http: HttpSession | None = None,
     service: str | None = None,
     country: str | None = None,
 ) -> tuple[str, str]:
@@ -943,7 +943,7 @@ def _sms_code_wait_window(activation_id: str, max_wait: int | None = None) -> tu
 
 def wait_for_sms_code(
     activation_id: str,
-    http: CurlSession | None = None,
+    http: HttpSession | None = None,
     max_wait: int | None = None,
     poll_interval: int | None = None,
     progress_callback=None,
@@ -1056,7 +1056,7 @@ def wait_for_sms_code(
 # 改状态
 # ============================================================
 
-def set_status(activation_id: str, status: int, http: CurlSession | None = None) -> str:
+def set_status(activation_id: str, status: int, http: HttpSession | None = None) -> str:
     """
     设置激活状态（setStatus）。
         1 = 号码已就绪（短信已发出）
@@ -1076,7 +1076,7 @@ def set_status(activation_id: str, status: int, http: CurlSession | None = None)
             http.close()
 
 
-def complete(activation_id: str, http: CurlSession | None = None) -> None:
+def complete(activation_id: str, http: HttpSession | None = None) -> None:
     """标记激活完成（status=6）。失败只告警不抛，避免影响主流程。"""
     if _provider() == "l":
         logger.info(f"[SMS:L] 已完成 id={activation_id}")
@@ -1445,7 +1445,7 @@ def _do_cancel_sync(activation_id: str) -> None:
         time.sleep(max(0.25, min(wait if wait > 0 else 0.5, 5.0)))
 
 
-def cancel(activation_id: str, http: CurlSession | None = None, background: bool = True) -> None:
+def cancel(activation_id: str, http: HttpSession | None = None, background: bool = True) -> None:
     """
     取消激活（status=8），释放号码避免白扣费。
 

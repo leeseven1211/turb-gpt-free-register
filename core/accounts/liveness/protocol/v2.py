@@ -201,9 +201,11 @@ def _request_diagnostics(exc: BaseException, *, operation: str, response_observe
             result["auth_error"] = auth_error
         if headers:
             result["response_headers"] = headers
-    # 只读取 curl 稳定数值，不透传含 Token、代理或 URL 的异常原文。
-    curl_code = getattr(exc, "code", None)
-    if not isinstance(curl_code, int) or isinstance(curl_code, bool):
+    # 提取数值型传输诊断码（兼容 wreq synthetic_curl_code），不透传含 Token/代理/URL 的原文。
+    from core.network.wreq_transport import synthetic_curl_code
+
+    curl_code = synthetic_curl_code(exc)
+    if curl_code is None:
         match = re.search(r"curl:\s*\((28|35|56|60)\)", str(exc))
         curl_code = int(match.group(1)) if match else None
     if curl_code in {28, 35, 56, 60}:
@@ -601,7 +603,7 @@ def _success(
             profile_version=getattr(session, "protocol_profile_version", None),
             profile_ref=getattr(session, "protocol_profile_ref", None),
             route={"proxy_mode": "proxy" if getattr(session, "proxy", None) else "direct"},
-            transport_profile=f"curl_cffi:{resolve_impersonate(IMPERSONATE)}",
+            transport_profile=f"wreq:{resolve_impersonate(IMPERSONATE)}",
         ),
     }
 

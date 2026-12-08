@@ -221,14 +221,14 @@ class TeamAuthRecoveryTests(unittest.TestCase):
         self.authenticate.assert_not_called()
 
     def test_old_context_read_timeout_does_not_block_new_account_token(self):
-        from curl_cffi.requests.exceptions import Timeout
+        import wreq
 
         current = token(workspace="personal")
         self.account["access_token"] = current
         self.stack.enter_context(patch.object(TeamAuthenticator, "_load_context", return_value={
             "access_token": token(workspace="old-team"),
         }))
-        browser = HttpSession([Timeout("测试读取超时", code=28), response({"accounts": {}})])
+        browser = HttpSession([wreq.exceptions.TimeoutError("测试读取超时"), response({"accounts": {}})])
         self.sessions = [browser]
         with TeamAuthenticator().open(7, "team-a") as authentication:
             self.assertEqual(current, authentication.access_token)
@@ -264,10 +264,10 @@ class TeamAuthRecoveryTests(unittest.TestCase):
         self.authenticate.assert_not_called()
 
     def test_readonly_connect_failure_rotates_once_before_login_or_yield(self):
-        from curl_cffi.requests.exceptions import ConnectionError
+        import wreq
 
         self.account["access_token"] = token()
-        failed = HttpSession([ConnectionError("测试代理无法连接", code=7)])
+        failed = HttpSession([wreq.exceptions.ConnectionError("测试代理无法连接")])
         ready = HttpSession([response({"accounts": {}})])
         self.sessions = [failed, ready]
         replacement = SimpleNamespace(proxy_url="http://replacement.invalid", release=Mock())
@@ -284,11 +284,11 @@ class TeamAuthRecoveryTests(unittest.TestCase):
         self.authenticate.assert_not_called()
 
     def test_second_readonly_connect_failure_stays_classified_and_never_logs_in(self):
-        from curl_cffi.requests.exceptions import ConnectionError
+        import wreq
 
         self.account["access_token"] = token()
-        self.sessions = [HttpSession([ConnectionError("第一次失败", code=7)]),
-                         HttpSession([ConnectionError("第二次失败", code=7)])]
+        self.sessions = [HttpSession([wreq.exceptions.ConnectionError("第一次失败")]),
+                         HttpSession([wreq.exceptions.ConnectionError("第二次失败")])]
         replacement = SimpleNamespace(proxy_url="http://replacement.invalid", release=Mock())
         acquire = self.stack.enter_context(patch(
             "core.proxy.account_routes.acquire_account_proxy", side_effect=[self.route, replacement],
@@ -305,11 +305,11 @@ class TeamAuthRecoveryTests(unittest.TestCase):
         self.authenticate.assert_not_called()
 
     def test_login_submission_transport_failure_does_not_rotate_or_repeat_login(self):
-        from curl_cffi.requests.exceptions import ConnectionError
+        import wreq
 
         self.sessions = [HttpSession()]
         self.login_boundary()
-        self.authenticate.side_effect = ConnectionError("测试认证提交连接失败", code=7)
+        self.authenticate.side_effect = wreq.exceptions.ConnectionError("测试认证提交连接失败")
         with self.assertRaises(TeamRemoteError) as caught:
             with TeamAuthenticator().open(7, "team-a"):
                 self.fail("认证提交失败不能在 Team 外层重放")
@@ -544,12 +544,12 @@ class TeamAuthRecoveryTests(unittest.TestCase):
         self.assertNotIn("DSN", str(raised.exception))
 
     def test_token_probe_failure_keeps_request_and_transport_diagnostics(self):
-        """认证包装不能丢掉实际失败请求及 curl 错误码。"""
-        from curl_cffi.requests.exceptions import Timeout
+        """认证包装不能丢掉实际失败请求及诊断错误码。"""
+        import wreq
         from core.teams.execution import _failure
 
         self.account["access_token"] = token()
-        self.sessions = [HttpSession([Timeout("私有代理凭据和Cookie", code=28)])]
+        self.sessions = [HttpSession([wreq.exceptions.TimeoutError("私有代理凭据和Cookie")])]
         with self.assertRaises(TeamRemoteError) as raised:
             with TeamAuthenticator().open(7, "team-a"):
                 self.fail("失败请求不能继续认证")
@@ -560,7 +560,7 @@ class TeamAuthRecoveryTests(unittest.TestCase):
             "request_path": "/backend-api/accounts/check/v4-2023-04-27",
             "failure_kind": "transport_error",
             "response_observed": False,
-            "exception_type": "Timeout",
+            "exception_type": "TimeoutError",
             "curl_error_code": 28,
         }
         self.assertEqual(expected, {key: error.details[key] for key in expected})

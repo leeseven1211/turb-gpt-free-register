@@ -2,7 +2,7 @@
 
 ``ipinfo.io`` 只能证明出口存在且国家匹配，不能证明 ``chatgpt.com`` /
 Cloudflare 会放行。注册代理在入池前还要过目标级预检；sentinel_rs 的
-Cloudflare 判定依赖原生 HTTP 客户端，Python requests/curl_cffi 可能返回
+Cloudflare 判定依赖原生 HTTP 客户端，Python wreq 轻量预检可能返回
 200 而原生端仍然 403，因此 sentinel_rs 驱动直接复用原生 ``--preflight``。
 """
 from __future__ import annotations
@@ -106,13 +106,13 @@ def _http_preflight(proxy_url: str, timeout: float) -> TargetPreflightResult:
     时再用 csrf 端点兜底。仍然比逐条启动 sentinel-rs 便宜得多。
     """
     try:
-        from curl_cffi import requests as curl_requests
+        from core.network.wreq_transport import Session
         from config.browser import resolve_impersonate
 
         try:
             impersonate = resolve_impersonate()
         except Exception:
-            impersonate = "chrome146"
+            impersonate = "chrome152"
         deadline = time.monotonic() + max(1.0, float(timeout))
 
         def remaining() -> float:
@@ -128,7 +128,7 @@ def _http_preflight(proxy_url: str, timeout: float) -> TargetPreflightResult:
             "Sec-Fetch-Site": "none",
             "Sec-Fetch-User": "?1",
         }
-        session = curl_requests.Session(impersonate=impersonate, proxies=proxies)
+        session = Session(impersonate=impersonate, proxies=proxies)
         try:
             home = session.get(
                 "https://chatgpt.com/",

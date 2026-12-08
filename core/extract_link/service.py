@@ -19,9 +19,9 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 try:
-    from curl_cffi import requests as curl_requests
-except Exception:  # WebUI 环境未装 curl_cffi 时使用标准库兜底
-    curl_requests = None
+    from core.network import wreq_transport as http_requests
+except Exception:  # 运行环境未装 wreq 时使用标准库兜底
+    http_requests = None
 
 from config import extract_link as cfg
 from config.schema import get_config_snapshot, validate_value
@@ -432,8 +432,8 @@ class _ProviderHTTPTransport:
             timeout = min(float(timeout), remaining)
         url = f"{self.runtime_config.api_base}/{str(path or '').lstrip('/')}"
         safe_headers = {"Accept": "application/json", **dict(headers or {})}
-        if curl_requests is not None:
-            return curl_requests.request(
+        if http_requests is not None:
+            return http_requests.request(
                 str(method).upper(), url, json=json, headers=safe_headers,
                 timeout=timeout, allow_redirects=self.allow_redirects,
             )
@@ -718,9 +718,9 @@ def queue_settings() -> dict:
 
 
 def _session():
-    if curl_requests is None:
+    if http_requests is None:
         return None
-    return curl_requests.Session()
+    return http_requests.Session()
 
 
 def query_cdk(*, cdk: str | None = None) -> dict:

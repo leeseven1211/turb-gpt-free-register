@@ -1470,7 +1470,7 @@ _FIELD_DEFINITIONS = [
     },
     {
         "key": "PROXY_POOL_PREFLIGHT_MODE", "file": "proxy.py", "type": "str", "group": "代理与网络",
-        "label": "目标预检模式", "help": "light=curl_cffi 轻量预检（默认）；rust=sentinel 原生预检（CPU 重）；off=只做 ipinfo",
+        "label": "目标预检模式", "help": "light=wreq 轻量预检（默认）；rust=sentinel 原生预检（CPU 重）；off=只做 ipinfo",
     },
     {
         "key": "PROXY_POOL_MIN_READY", "file": "proxy.py", "type": "int", "group": "代理与网络",

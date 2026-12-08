@@ -18,6 +18,7 @@ _TRANSPORT_TYPES = frozenset({
     "Timeout", "ReadTimeout", "ConnectTimeout", "TimeoutError", "SSLError", "SSLCertVerificationError",
     "ProxyError", "ConnectionError", "ConnectionResetError", "ConnectionAbortedError", "ConnectionRefusedError",
     "ProxyConnectionError", "BrokenPipeError", "CurlError", "RequestsError", "RequestException",
+    "TlsError", "BodyError", "DecodingError", "RequestError",
     "ChunkedEncodingError", "IncompleteRead", "gaierror",
 })
 _BUSINESS_CODES = frozenset({
@@ -88,7 +89,7 @@ def _status(value):
 
 
 def _curl_code(value):
-    # curl_cffi 使用 IntEnum；只接受整数及其枚举子类，不接受 bool 或数字字符串。
+    # 传输诊断码（含 curl 与 wreq 映射值）只接受非布尔整数，不接受数字字符串。
     return int(value) if isinstance(value, int) and not isinstance(value, bool) and int(value) in _CURL else None
 
 
@@ -104,7 +105,11 @@ def _business_response(response) -> bool:
 
 
 def _transport_error(error) -> bool:
+    from core.network.wreq_transport import is_wreq_transport_error, synthetic_curl_code
+
     if isinstance(error, (ConnectionError, TimeoutError, socket.gaierror, ssl.SSLError)):
+        return True
+    if is_wreq_transport_error(error):
         return True
     try:
         from requests import exceptions as requests_errors
@@ -113,13 +118,7 @@ def _transport_error(error) -> bool:
             return True
     except ImportError:
         pass
-    try:
-        from curl_cffi.curl import CurlError
-        if isinstance(error, CurlError):
-            return _curl_code(getattr(error, "code", None)) is not None
-    except ImportError:
-        pass
-    return False
+    return _curl_code(synthetic_curl_code(error)) is not None
 
 
 def _control_failure(error) -> bool:
@@ -155,14 +154,16 @@ def network_failure(error=None, response=None) -> dict | None:
         if isinstance(item, AtRecoveryTimeout):
             return None
         if isinstance(item, BaseException) and _transport_error(item):
+            from core.network.wreq_transport import synthetic_curl_code
+
             name = type(item).__name__
-            # curl_cffi 在已收到响应头、正文传输超时后仍会附带部分 Response。
+            # 部分传输实现在已收到响应头、正文传输超时后仍会附带部分 Response。
             # 200/302 只能证明收到响应头，不能抹掉当前真实传输异常。
             result = {"failure_kind": "transport_error", "response_observed": status is not None,
                       "exception_type": name if name in _TRANSPORT_TYPES else "RequestException"}
             if status is not None:
                 result["http_status"] = status
-            code = _curl_code(getattr(item, "code", None))
+            code = _curl_code(synthetic_curl_code(item))
             if code is not None:
                 result["curl_error_code"] = code
             return result

@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from curl_cffi import requests as curl_requests
+import wreq
 
 from core.accounts.plans import client as chatgpt_plan
 from core.registration import plan_capture as registration_plan_capture
@@ -394,10 +394,10 @@ class ChatGPTPlanTests(unittest.TestCase):
 
     def test_plan_check_marks_final_proxy_transport_failure(self):
         for exception_type in (
-            curl_requests.exceptions.ProxyError,
-            curl_requests.exceptions.ConnectionError,
-            curl_requests.exceptions.SSLError,
-            curl_requests.exceptions.Timeout,
+            wreq.exceptions.ProxyConnectionError,
+            wreq.exceptions.ConnectionError,
+            wreq.exceptions.TlsError,
+            wreq.exceptions.TimeoutError,
         ):
             with self.subTest(exception=exception_type.__name__):
                 session = self._plan_check_session()
@@ -417,7 +417,7 @@ class ChatGPTPlanTests(unittest.TestCase):
     def test_plan_check_does_not_mark_local_or_direct_transport_errors(self):
         for proxy, exception in (
             ("http://proxy.example.test:8080", RuntimeError("local setup failed")),
-            ("", curl_requests.exceptions.ProxyError("direct request failed")),
+            ("", wreq.exceptions.ProxyConnectionError("direct request failed")),
         ):
             with self.subTest(proxy=proxy, exception=type(exception).__name__):
                 session = self._plan_check_session()
@@ -463,7 +463,7 @@ class ChatGPTPlanTests(unittest.TestCase):
         quota_response.json.return_value = {"rate_limit": {"allowed": True}}
         session = self._plan_check_session()
         session.get.side_effect = [
-            curl_requests.exceptions.ProxyError("temporary proxy failure"),
+            wreq.exceptions.ProxyConnectionError("temporary proxy failure"),
             response,
             quota_response,
         ]

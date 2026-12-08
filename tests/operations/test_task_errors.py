@@ -460,10 +460,10 @@ class TaskErrorClassificationTests(unittest.TestCase):
     def test_provider_tls_transport_error_flows_into_extract_task_classification(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
-        from curl_cffi.requests.exceptions import SSLError
+        import wreq
         from core.extract_link.contracts import ProviderError, request
 
-        transport = SimpleNamespace(request=Mock(side_effect=SSLError("private-error", code=35)))
+        transport = SimpleNamespace(request=Mock(side_effect=wreq.exceptions.TlsError("private-error")))
         with self.assertRaises(ProviderError) as caught:
             request(transport, "GET", "/status")
         info = classify_task_error(str(caught.exception), task_type="extract_link", stage="remote_sync")

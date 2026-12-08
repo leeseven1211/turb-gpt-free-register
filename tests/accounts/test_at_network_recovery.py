@@ -175,21 +175,24 @@ class AtNetworkRecoveryTests(unittest.TestCase):
         self.assertTrue(any(call.kwargs.get("detail", {}).get("same_route_retry") for call in reporter.note.call_args_list))
 
     def partial_response_preflight_failure(self, *, cause_wrapper=False):
-        from curl_cffi.requests.exceptions import Timeout
+        import wreq
         from core.auth.protocol.session import BrowserSession
 
         partial = SimpleNamespace(status_code=200, headers={}, text="")
-        session = SimpleNamespace(blocked_until=0, reset_transport=Mock(), _get_once=Mock(side_effect=[
-            Timeout("fixture-partial-body-timeout", code=28, response=partial),
-            Timeout("fixture-partial-body-timeout", code=28, response=partial),
-        ]))
+        err1 = wreq.exceptions.TimeoutError("fixture-partial-body-timeout")
+        err1.code = 28
+        err1.response = partial
+        err2 = wreq.exceptions.TimeoutError("fixture-partial-body-timeout")
+        err2.code = 28
+        err2.response = partial
+        session = SimpleNamespace(blocked_until=0, reset_transport=Mock(), _get_once=Mock(side_effect=[err1, err2]))
 
         def preflight(_kwargs):
             try:
                 BrowserSession.get(session, "https://auth.openai.com/authorize?fixture-private-query=secret")
-            except Timeout:
+            except wreq.exceptions.TimeoutError:
                 diagnostics = {"operation": "network_preflight", "failure_kind": "runtime_exception",
-                               "exception_type": "Timeout", "http_status": 200, "source": "fixture-driver"}
+                               "exception_type": "TimeoutError", "http_status": 200, "source": "fixture-driver"}
                 if cause_wrapper:
                     diagnostics.update(operation="protocol_v2_auth", cause_operation="network_preflight",
                                        cause_failure_kind="runtime_exception")
@@ -214,7 +217,7 @@ class AtNetworkRecoveryTests(unittest.TestCase):
         self.assertEqual(1, recovery["route_retries"])
         self.assertFalse(recovery["exhausted"])
         failure = next(item for item in recovery["history"] if item["event"] == "route_failure")
-        self.assertEqual("Timeout", failure["exception_type"])
+        self.assertEqual("TimeoutError", failure["exception_type"])
         self.assertEqual(28, failure["curl_error_code"])
         self.assertEqual(200, failure["http_status"])
         self.assertTrue(failure["response_observed"])
@@ -239,7 +242,7 @@ class AtNetworkRecoveryTests(unittest.TestCase):
                     self.assertEqual("network_preflight", diagnostic["cause_operation"])
                     self.assertEqual("transport_error", diagnostic["cause_failure_kind"])
                 self.assertEqual("transport_error", diagnostic["failure_kind"])
-                self.assertEqual("Timeout", diagnostic["exception_type"])
+                self.assertEqual("TimeoutError", diagnostic["exception_type"])
                 self.assertEqual(28, diagnostic["curl_error_code"])
                 self.assertEqual(200, diagnostic["http_status"])
                 self.assertTrue(diagnostic["response_observed"])

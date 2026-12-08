@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import requests
-from curl_cffi.requests import exceptions as curl_errors
+import wreq
 
 from core.network.at_transport_recovery import (
     AtRecoveryScope, AtRecoveryTimeout, current_scope, exhausted, network_failure,
@@ -183,15 +183,24 @@ class AtTransportScopeTests(unittest.TestCase):
         self.assertGreater(bounded[0], bounded[1])
 
 
+def _wreq_exc(cls, message: str, *, code: int | None = None, response=None):
+    exc = cls(message)
+    if code is not None:
+        exc.code = code
+    if response is not None:
+        exc.response = response
+    return exc
+
+
 class AtTransportClassificationTests(unittest.TestCase):
     def test_curl_transport_failure_after_partial_success_headers_recovers_once(self):
         for status in (200, 302, 503):
             with self.subTest(status=status):
                 partial = response(status)
-                error = curl_errors.Timeout("离线复现：已收到响应头但正文尚未完成", code=28, response=partial)
+                error = _wreq_exc(wreq.exceptions.TimeoutError, "离线复现：已收到响应头但正文尚未完成", code=28, response=partial)
                 invoke = Mock(side_effect=error)
                 scope = AtRecoveryScope()
-                with scope.activate(), self.assertRaises(curl_errors.Timeout):
+                with scope.activate(), self.assertRaises(wreq.exceptions.TimeoutError):
                     recover_request(SimpleNamespace(), "GET", "https://chatgpt.com/auth/login", invoke)
                 self.assertEqual(2, invoke.call_count)
                 self.assertEqual(1, scope.same_route_retries)
@@ -207,11 +216,11 @@ class AtTransportClassificationTests(unittest.TestCase):
             (503, '{"error":{"code":"invalid_password","type":"server_error"}}'),
         ):
             with self.subTest(status=status, body=body):
-                error = curl_errors.Timeout("离线业务边界", code=28, response=response(status, body))
+                error = _wreq_exc(wreq.exceptions.TimeoutError, "离线业务边界", code=28, response=response(status, body))
                 self.assertIsNone(network_failure(error=error))
                 invoke = Mock(side_effect=error)
                 scope = AtRecoveryScope()
-                with scope.activate(), self.assertRaises(curl_errors.Timeout):
+                with scope.activate(), self.assertRaises(wreq.exceptions.TimeoutError):
                     recover_request(SimpleNamespace(), "GET", URL, invoke)
                 invoke.assert_called_once()
                 self.assertEqual(0, scope.same_route_retries)
@@ -219,14 +228,14 @@ class AtTransportClassificationTests(unittest.TestCase):
 
     def test_v2_runtime_wrapper_keeps_partial_200_timeout_available_for_route_recovery(self):
         partial = response(200)
-        error = curl_errors.Timeout("离线复现真实预检包装", code=28, response=partial)
+        error = _wreq_exc(wreq.exceptions.TimeoutError, "离线复现真实预检包装", code=28, response=partial)
         scope = AtRecoveryScope()
         with scope.activate():
-            with self.assertRaises(curl_errors.Timeout):
+            with self.assertRaises(wreq.exceptions.TimeoutError):
                 recover_request(SimpleNamespace(), "GET", "https://chatgpt.com/auth/login", Mock(side_effect=error))
             wrapped = {"ok": False, "error": "network_preflight_failed", "auth_diagnostics": {
                 "operation": "network_preflight", "failure_kind": "runtime_exception",
-                "exception_type": "Timeout", "http_status": 200, "response_observed": True,
+                "exception_type": "TimeoutError", "http_status": 200, "response_observed": True,
             }}
             failure = result_network_failure(wrapped)
             self.assertEqual("transport_error", failure["failure_kind"])
@@ -240,7 +249,7 @@ class AtTransportClassificationTests(unittest.TestCase):
         for status in (200, 302, 503):
             with self.subTest(status=status):
                 failure = result_network_failure({"ok": False, "error": "session_fetch_failed", "auth_diagnostics": {
-                    "operation": "session_fetch", "failure_kind": "transport_error", "exception_type": "Timeout",
+                    "operation": "session_fetch", "failure_kind": "transport_error", "exception_type": "TimeoutError",
                     "curl_error_code": 28, "http_status": status, "response_observed": True,
                 }})
                 self.assertEqual("transport_error", failure["failure_kind"])
@@ -249,7 +258,7 @@ class AtTransportClassificationTests(unittest.TestCase):
 
     def test_network_classification_uses_real_error_types_and_numeric_curl_codes(self):
         for error in (requests.ConnectionError(PRIVATE), requests.ReadTimeout(PRIVATE),
-                      ConnectionRefusedError(PRIVATE), curl_errors.ConnectionError(PRIVATE, code=56)):
+                      ConnectionRefusedError(PRIVATE), _wreq_exc(wreq.exceptions.ConnectionError, PRIVATE, code=56)):
             with self.subTest(error=type(error).__name__):
                 diagnostic = network_failure(error=error)
                 self.assertEqual("transport_error", diagnostic["failure_kind"])

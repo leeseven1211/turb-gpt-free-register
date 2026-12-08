@@ -34,7 +34,8 @@ def _auth_details(attempts, final=None):
 def _route_connect_failure(error):
     details = getattr(error, "details", {})
     return (getattr(error, "code", None) == "team_auth_network_failed"
-            and details.get("curl_error_code") == 7 and details.get("response_observed") is False
+            and details.get("curl_error_code") in {5, 7, 97}
+            and details.get("response_observed") is False
             and details.get("request_method") == "GET"
             and details.get("request_path") in {_CHECK, "/api/auth/session"})
 

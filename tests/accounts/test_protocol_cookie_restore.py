@@ -33,19 +33,26 @@ class ProtocolCookieRestoreTests(unittest.TestCase):
         return v3._cookie_payload(self.session, {"user": {}, "account": {}})
 
     def native_records(self, container):
-        from curl_cffi import Curl, CurlInfo, CurlOpt
+        from core.network.wreq_transport import WreqHttpSession
 
-        exported = container.get_cookies_for_curl(Request("https://auth.openai.com/"))
-        native = Curl()
+        session = WreqHttpSession()
         try:
-            native.setopt(CurlOpt.COOKIEFILE, "")
-            for cookie in exported:
-                native.setopt(CurlOpt.COOKIELIST, cookie.to_curl_format())
-            saved = native.getinfo(CurlInfo.COOKIELIST)
+            session.cookies = container
+            saved = session._native_jar().get_all()
+            return [
+                [
+                    "." + cookie.domain.lstrip(".") if cookie.domain else "auth.openai.com",
+                    "TRUE" if cookie.domain else "FALSE",
+                    str(cookie.path or "/"),
+                    "TRUE" if cookie.secure else "FALSE",
+                    "0",
+                    cookie.name,
+                    cookie.value,
+                ]
+                for cookie in saved
+            ]
         finally:
-            native.close()
-        # 只检查 libcurl 内存 Cookie 存储，从未调用 perform 发出网络请求。
-        return [(line.decode() if isinstance(line, bytes) else line).split("\t") for line in saved]
+            session.close()
 
     def native_scope(self, container):
         records = self.native_records(container)
@@ -68,8 +75,8 @@ class ProtocolCookieRestoreTests(unittest.TestCase):
         self.assertFalse(cookie.domain_specified)
         self.assertFalse(cookie.domain_initial_dot)
 
-    def test_restored_host_only_cookie_reaches_native_curl_without_subdomain_scope(self):
-        from curl_cffi.requests.cookies import Cookies
+    def test_restored_host_only_cookie_reaches_native_wreq_without_subdomain_scope(self):
+        from core.network.wreq_transport import Cookies
 
         container = Cookies()
         self.jar = container.jar
@@ -77,8 +84,8 @@ class ProtocolCookieRestoreTests(unittest.TestCase):
         self.restore(host_only=True, domain=".auth.openai.com")
         self.assertEqual(["auth.openai.com", "FALSE"], self.native_scope(container))
 
-    def test_host_only_scope_survives_restore_snapshot_restore_and_native_curl_export(self):
-        from curl_cffi.requests.cookies import Cookies
+    def test_host_only_scope_survives_restore_snapshot_restore_and_native_wreq_export(self):
+        from core.network.wreq_transport import Cookies
 
         self.restore(host_only=True)
         payload = self.snapshot()
@@ -100,7 +107,7 @@ class ProtocolCookieRestoreTests(unittest.TestCase):
         self.assertEqual("fixture-auth=fixture-value", self.cookie_header("child.auth.openai.com"))
 
     def test_same_name_path_host_and_domain_cookies_keep_both_scopes_after_snapshot_roundtrip(self):
-        from curl_cffi.requests.cookies import Cookies
+        from core.network.wreq_transport import Cookies
 
         cookies = [
             {"name": "fixture-auth", "value": "domain-value", "domain": "auth.openai.com",

@@ -62,7 +62,7 @@ class AuthFingerprintSummaryTests(unittest.TestCase):
             profile_version=1,
             profile_ref="abc123",
             route={"proxy_mode": "proxy", "proxy_url": session.proxy},
-            transport_profile="curl_cffi:chrome146",
+            transport_profile="wreq:chrome152",
         )
 
         self.assertEqual("protocol", summary["source"])

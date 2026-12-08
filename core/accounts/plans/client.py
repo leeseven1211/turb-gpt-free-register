@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from urllib.parse import quote, urlparse
 
-from curl_cffi import requests as curl_requests
+import ssl
+from core.network.wreq_transport import is_wreq_transport_error
 
 from core.accounts.plans.promotion import DISCOUNT, FREE_TRIAL, parse_account_promotions, primary_plan_promotion
 from core.auth.protocol.session import BrowserSession
@@ -267,15 +268,20 @@ def _retryable_plan_error(http_status: int | None) -> bool:
 
 
 def _is_proxy_transport_failure(exc: BaseException, *, selected_proxy: str, resp: Any) -> bool:
-    """仅识别已选代理上的实际 curl_cffi 传输失败。"""
+    """仅识别已选代理上的实际传输失败（兼容 wreq / requests / 标准库异常）。"""
     if not str(selected_proxy or "").strip() or resp is not None:
         return False
-    return isinstance(exc, (
-        curl_requests.exceptions.ProxyError,
-        curl_requests.exceptions.ConnectionError,
-        curl_requests.exceptions.SSLError,
-        curl_requests.exceptions.Timeout,
-    ))
+    if is_wreq_transport_error(exc):
+        return True
+    if isinstance(exc, (ConnectionError, TimeoutError, ssl.SSLError)):
+        return True
+    try:
+        from requests import exceptions as requests_errors
+        if isinstance(exc, requests_errors.RequestException):
+            return True
+    except ImportError:
+        pass
+    return False
 
 
 def _retry_wait_seconds(resp: Any, base_delay: float, attempt: int) -> float:

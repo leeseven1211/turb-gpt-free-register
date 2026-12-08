@@ -193,18 +193,20 @@ def _safe_exception_type(error: Exception) -> str:
 
 
 def _transport_error(error: Exception) -> ProviderError:
+    from core.network.wreq_transport import synthetic_curl_code
+
     reason = error.reason if isinstance(error, URLError) and isinstance(error.reason, Exception) else error
     exception_type = _safe_exception_type(reason)
-    curl_code = getattr(reason, "code", None) if type(reason).__module__.startswith("curl_cffi.") else None
+    curl_code = synthetic_curl_code(reason)
     if isinstance(reason, ssl.SSLCertVerificationError) or curl_code in {51, 60}:
         category, code, kind = "TLS 证书校验失败", "extract_certificate_error", "tls"
     elif isinstance(reason, TimeoutError) or curl_code == 28:
         category, code, kind = "请求超时", "extract_request_timeout", "timeout"
-    elif isinstance(reason, socket.gaierror) or curl_code == 6:
+    elif isinstance(reason, socket.gaierror) or curl_code in {5, 6}:
         category, code, kind = "域名解析失败", "extract_provider_dns_error", "dns"
     elif isinstance(reason, ssl.SSLError) or curl_code == 35:
         category, code, kind = "TLS 连接失败", "extract_tls_error", "tls"
-    elif isinstance(reason, ConnectionError) or curl_code in {5, 7, 52, 55, 56}:
+    elif isinstance(reason, ConnectionError) or curl_code in {7, 52, 55, 56, 97}:
         category, code, kind = "连接失败", "extract_provider_connection_error", "connection"
     else:
         category, code, kind = "请求异常", "extract_provider_request_error", "error"

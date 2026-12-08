@@ -6,7 +6,7 @@ import unittest
 from contextlib import ExitStack
 from unittest.mock import Mock, patch
 
-from curl_cffi.requests import exceptions as curl_exceptions
+import wreq
 
 from core.accounts.plans import checkout_probe as probe
 from core.auth.protocol import sentinel_runner
@@ -348,10 +348,12 @@ class CheckoutProbeTests(unittest.TestCase):
 
     def test_real_curl_transport_failures_mark_proxy_in_each_http_stage_without_replay(self):
         for stage in ("pricing", "sentinel_request", "create", "oaics_state", "stripe_init"):
-            for exception in (curl_exceptions.ProxyError, curl_exceptions.ConnectionError,
-                              curl_exceptions.SSLError, curl_exceptions.Timeout):
+            for exception in (wreq.exceptions.ProxyConnectionError, wreq.exceptions.ConnectionError,
+                              wreq.exceptions.TlsError, wreq.exceptions.TimeoutError):
                 with self.subTest(stage=stage, exception=exception.__name__):
-                    result = self._transport_failure_query(stage, exception("private proxy failure", code=56))
+                    err = exception("private proxy failure")
+                    err.code = 56
+                    result = self._transport_failure_query(stage, err)
                     self.assertEqual("failed", result["checkout_status"])
                     self.assertIs(result.get("proxy_transport_failure"), True)
                     self.assertNotIn("proxy_transport_failure", probe.public_checkout_details(result))
@@ -360,17 +362,20 @@ class CheckoutProbeTests(unittest.TestCase):
 
     def test_http_responses_direct_connections_and_non_http_stages_do_not_fault_proxy(self):
         for stage in ("pricing", "sentinel_request", "create", "oaics_state", "stripe_init"):
-            for exception in (curl_exceptions.ConnectionError, curl_exceptions.SSLError,
-                              curl_exceptions.Timeout, curl_exceptions.HTTPError):
+            for exception in (wreq.exceptions.ConnectionError, wreq.exceptions.TlsError,
+                              wreq.exceptions.TimeoutError, wreq.exceptions.StatusError):
                 for status in (200, 403, 429, 502):
                     with self.subTest(stage=stage, exception=exception.__name__, http_status=status):
-                        error = exception("private upstream response", code=56,
-                                          response=self.response({}, status=status))
+                        error = exception("private upstream response")
+                        error.code = 56
+                        error.response = self.response({}, status=status)
                         result = self._transport_failure_query(stage, error)
                         self.assertNotIn("proxy_transport_failure", result)
             with self.subTest(stage=stage, direct=True):
                 self.env.proxy = None
-                result = self._transport_failure_query(stage, curl_exceptions.Timeout("private timeout", code=28))
+                timeout_err = wreq.exceptions.TimeoutError("private timeout")
+                timeout_err.code = 28
+                result = self._transport_failure_query(stage, timeout_err)
                 self.assertNotIn("proxy_transport_failure", result)
                 self.env.proxy = "http://proxy.invalid:8080"
             with self.subTest(stage=stage, unrelated_exception=True):
@@ -378,17 +383,18 @@ class CheckoutProbeTests(unittest.TestCase):
                 self.assertNotIn("proxy_transport_failure", result)
         for stage in ("sentinel_token", "parse"):
             with self.subTest(stage=stage):
-                result = self._transport_failure_query(stage, curl_exceptions.Timeout("private timeout", code=28))
+                timeout_err = wreq.exceptions.TimeoutError("private timeout")
+                timeout_err.code = 28
+                result = self._transport_failure_query(stage, timeout_err)
                 self.assertNotIn("proxy_transport_failure", result)
 
     def test_proxy_tunnel_error_with_partial_http_status_still_faults_proxy(self):
         for stage in ("pricing", "sentinel_request", "create", "oaics_state", "stripe_init"):
             for status in (200, 403, 429, 502):
                 with self.subTest(stage=stage, http_status=status):
-                    exception = curl_exceptions.code2error(56, "CONNECT private proxy failure")
-                    self.assertIs(exception, curl_exceptions.ProxyError)
-                    error = exception("CONNECT private proxy failure", code=56,
-                                      response=self.response({}, status=status))
+                    error = wreq.exceptions.ProxyConnectionError("CONNECT private proxy failure")
+                    error.code = 56
+                    error.response = self.response({}, status=status)
                     result = self._transport_failure_query(stage, error)
                     self.assertIs(result.get("proxy_transport_failure"), True)
                     self.assertNotIn("proxy_transport_failure", probe.public_checkout_details(result))

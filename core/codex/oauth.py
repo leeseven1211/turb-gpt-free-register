@@ -39,7 +39,7 @@ from core.codex.workspace_policy import (
 from core.sms import provider as sms_provider
 from core.operations.runtime import OperationCancelled, call_cancellable, check_cancelled, current_token, report_stage
 from core.operations.diagnostics.adapters import codex as diagnostics
-from curl_cffi import requests as curl_requests
+from core.network import wreq_transport as http_requests
 
 logger = logging.getLogger('core.codex_oauth')
 
@@ -246,7 +246,7 @@ def _cpa_request_json(method: str, path: str, body: dict | None = None, *, downl
         "X-Management-Key": key,
     }
     url = f"{origin}{path}"
-    session = curl_requests.Session(curl_infos=cpa_download.CURL_INFOS) if download_phase else curl_requests.Session()
+    session = http_requests.Session()
     try:
         resp = cpa_download.send(
             session,
@@ -322,7 +322,7 @@ def _sub2_codex_request_json(method: str, path: str, body: dict | None = None) -
     timeout = int(getattr(_sub2_cfg, "SUB2API_API_TIMEOUT", 20) or 20)
     normalized_path = "/" + str(path or "").lstrip("/")
     url = f"{base}{normalized_path}"
-    session = curl_requests.Session()
+    session = http_requests.Session()
     try:
         resp = session.request(
             method.upper(),
@@ -463,7 +463,7 @@ def _cpa_request_raw(method: str, path: str, body: dict | None = None, *, respon
         "X-Management-Key": key,
     }
     url = f"{origin}{path}"
-    session = curl_requests.Session(curl_infos=cpa_download.CURL_INFOS) if download_phase else curl_requests.Session()
+    session = http_requests.Session()
     try:
         resp = cpa_download.send(
             session,

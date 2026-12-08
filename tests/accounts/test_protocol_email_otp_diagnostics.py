@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import ANY, MagicMock, call, patch
 
 import requests
-from curl_cffi.requests import exceptions as curl_exceptions
+import wreq
 
 from core.email.email_butler.client import EmailButlerClientError
 
@@ -102,7 +102,7 @@ class OtpFailureDiagnosticsTests(unittest.TestCase):
         self.assert_private_values_absent(diagnostics)
 
     def test_known_curl_transport_retains_numeric_code_and_action(self):
-        error = curl_exceptions.ConnectionError(PRIVATE_DETAIL, code=56)
+        error = wreq.exceptions.ConnectionResetError(PRIVATE_DETAIL)
         diagnostics = self.diagnostics(error, operation="email_otp_send")
         self.assertEqual("email_otp_send", diagnostics["operation"])
         self.assertEqual("transport_error", diagnostics["failure_kind"])

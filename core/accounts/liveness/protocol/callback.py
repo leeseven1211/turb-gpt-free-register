@@ -91,13 +91,9 @@ def _diagnostics(operation: str, url: str, *, kind: str, hop: int, attempt: int,
         result["http_status"] = status
     if exc is not None:
         result["exception_type"] = type(exc).__name__[:80]
-        curl_code = getattr(exc, "code", None)
-        if isinstance(curl_code, bool):
-            curl_code = None
-        try:
-            curl_code = int(curl_code) if curl_code is not None else None
-        except (TypeError, ValueError, OverflowError):
-            curl_code = None
+        from core.network.wreq_transport import synthetic_curl_code
+
+        curl_code = synthetic_curl_code(exc)
         if curl_code is None:
             match = re.search(r"\bcurl\s*:\s*\((\d{1,3})\)", str(exc), re.IGNORECASE)
             curl_code = int(match.group(1)) if match else None
@@ -112,7 +108,7 @@ def _failure(code: str, operation: str, url: str, *, kind: str, hop: int, attemp
     exception_type = str(diagnostics.get("exception_type") or "").lower()
     temporary_transport = kind == "transport_error" and (
         curl_code in _TEMPORARY_CURL
-        or (curl_code is None and any(part in exception_type for part in ("timeout", "connection", "ssl", "proxy")))
+        or (curl_code is None and any(part in exception_type for part in ("timeout", "connection", "ssl", "tls", "proxy")))
     )
     failure = CallbackRecoveryError(
         code, category="network" if kind in {"transport_error", "http_error"} else "response",

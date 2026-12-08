@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from http.cookiejar import CookieJar
 from urllib.parse import parse_qs, urlsplit
 
-from curl_cffi.requests import Cookies, Session
+from core.network.wreq_transport import Cookies, Session, synthetic_curl_code
 
 from core.accounts.password_setup.proxy import is_proxy_transport_failure
 from core.auth.state_machine import CancellationRequested
@@ -133,6 +133,8 @@ def _transport(error):
 
 def _not_sent(error):
     """仅连接建立失败能证明 POST 尚未到达；普通读超时不能作此推断。"""
+    if synthetic_curl_code(error) in {5, 6, 7, 97}:
+        return True
     message = str(error).lower()
     return any(marker in message for marker in (
         "proxy connect aborted", "connect tunnel failed", "could not resolve proxy",

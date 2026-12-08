@@ -20,7 +20,7 @@ class _OwnershipObserved(BaseException):
 @pytest.fixture(autouse=True)
 def offline_only(monkeypatch):
     from core.storage import postgres
-    from curl_cffi import requests as curl_requests
+    from core.network.wreq_transport import WreqHttpSession
     import requests
 
     def forbidden(*args, **kwargs):
@@ -29,7 +29,7 @@ def offline_only(monkeypatch):
     monkeypatch.setattr(postgres, "connect", forbidden)
     monkeypatch.setattr(postgres, "connect_dedicated", forbidden)
     monkeypatch.setattr(requests.sessions.Session, "request", forbidden)
-    monkeypatch.setattr(curl_requests.Session, "request", forbidden)
+    monkeypatch.setattr(WreqHttpSession, "request", forbidden)
     monkeypatch.setattr(subprocess, "run", forbidden)
     monkeypatch.setattr(subprocess, "Popen", forbidden)
 

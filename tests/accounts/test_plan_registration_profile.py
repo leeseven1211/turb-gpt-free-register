@@ -4,12 +4,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from curl_cffi import Curl
-from curl_cffi.requests import Session
 
 from config.browser import resolve_impersonate
 from core.accounts.plans import service
 from core.auth.protocol import session as protocol_session
+from core.network.wreq_transport import Session, is_impersonate_supported, resolve_wreq_emulation
 from core.storage.accounts import device_profiles
 
 
@@ -33,9 +32,8 @@ def saved_profile(impersonate="chrome146"):
     }
 
 
-@pytest.mark.parametrize("impersonate", ["chrome149", "chrome152"])
+@pytest.mark.parametrize("impersonate", ["chrome149", "chrome152", "chrome999"])
 def test_unsupported_tls_resolves_supported_transport_and_preserves_device(impersonate):
-    # curl 构造器接受未知档位，必须在首条请求前解析成实际支持的版本。
     with Session(impersonate=impersonate) as transport:
         assert transport.impersonate == impersonate
     saved = saved_profile(impersonate)
@@ -67,12 +65,10 @@ def test_unsupported_tls_resolves_supported_transport_and_preserves_device(imper
             }
             assert selected.get_chatgpt_headers()["oai-device-id"] == "fixture-registration-device"
             assert saved == original
-            # 只配置本地 curl，不发送请求；确认该档位不会延迟触发不支持错误。
-            curl = Curl()
-            try:
-                assert curl.impersonate(expected_tls) == 0
-            finally:
-                curl.close()
+            assert is_impersonate_supported(expected_tls)
+            emulation, resolved_name = resolve_wreq_emulation(expected_tls)
+            assert emulation is not None
+            assert resolved_name == expected_tls
         finally:
             if selected is not None:
                 selected.close()

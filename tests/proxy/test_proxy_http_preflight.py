@@ -35,8 +35,8 @@ class _Session:
 
 
 def _run(monkeypatch):
-    with patch("curl_cffi.requests.Session", _Session), patch(
-        "config.browser.resolve_impersonate", return_value="chrome146"
+    with patch("core.network.wreq_transport.Session", _Session), patch(
+        "config.browser.resolve_impersonate", return_value="chrome152"
     ):
         return preflight._http_preflight("http://127.0.0.1:8000", 5.0)
 

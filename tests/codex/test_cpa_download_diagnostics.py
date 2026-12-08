@@ -7,11 +7,10 @@ import zipfile
 from unittest.mock import Mock
 
 import pytest
-from curl_cffi import CurlECode, CurlInfo
-from curl_cffi.requests.exceptions import CertificateVerifyError, SSLError, Timeout
+import wreq
 from flask import Flask
 
-from core.codex import oauth
+from core.codex import cpa_download, oauth
 from webui.routes import accounts, codex
 from webui.runtime import WebUIContext
 
@@ -42,15 +41,15 @@ def cpa_routes(monkeypatch):
     ("GET", "/api/codex/download-from-cpa/local.json", None),
     ("POST", "/api/codex/download-bulk-from-cpa", {"filenames": ["codex-local.json"]}),
 ])
-@pytest.mark.parametrize("exc_class,curl_code,error_code,message", [
-    (SSLError, CurlECode.SSL_CONNECT_ERROR, "cpa_tls_error", "CPA TLS 连接失败"),
-    (CertificateVerifyError, CurlECode.PEER_FAILED_VERIFICATION, "cpa_tls_certificate_error", "CPA TLS 证书校验失败"),
+@pytest.mark.parametrize("exc_message,curl_code,error_code,message", [
+    ("TLS handshake unexpected eof", 35, "cpa_tls_error", "CPA TLS 连接失败"),
+    ("certificate verify failed: self signed", 60, "cpa_tls_certificate_error", "CPA TLS 证书校验失败"),
 ])
 def test_cpa_download_tls_is_classified_on_web_routes(
-    cpa_routes, monkeypatch, caplog, method, path, body, exc_class, curl_code, error_code, message,
+    cpa_routes, monkeypatch, caplog, method, path, body, exc_message, curl_code, error_code, message,
 ):
-    transport = Mock(side_effect=exc_class("私有代理地址或诊断内容", code=curl_code))
-    monkeypatch.setattr(oauth.curl_requests, "Session", Mock(return_value=Mock(request=transport)))
+    transport = Mock(side_effect=wreq.exceptions.TlsError(f"{exc_message} 私有代理地址或诊断内容"))
+    monkeypatch.setattr(oauth.http_requests, "Session", Mock(return_value=Mock(request=transport)))
 
     with caplog.at_level(logging.INFO):
         response = cpa_routes.open(path, method=method, json=body)
@@ -64,22 +63,25 @@ def test_cpa_download_tls_is_classified_on_web_routes(
     assert "私有代理地址或诊断内容" not in response.get_data(as_text=True)
     assert "私有代理地址或诊断内容" not in caplog.text
     assert "phase=auth_files" in caplog.text
-    assert f"curl_code={curl_code.value}" in caplog.text
+    assert f"curl_code={curl_code}" in caplog.text
     assert transport.call_count == 1
 
 
 def test_account_cpa_download_times_transport_match_and_zip(cpa_routes, monkeypatch, caplog):
     name = "codex-example@example.test-free.json"
     infos = {
-        CurlInfo.NAMELOOKUP_TIME: 0.010, CurlInfo.CONNECT_TIME: 0.040,
-        CurlInfo.APPCONNECT_TIME: 0.070, CurlInfo.PRETRANSFER_TIME: 0.080,
-        CurlInfo.STARTTRANSFER_TIME: 0.200, CurlInfo.TOTAL_TIME: 0.250,
+        cpa_download.CpaTimingField.NAMELOOKUP_TIME: 0.010,
+        cpa_download.CpaTimingField.CONNECT_TIME: 0.040,
+        cpa_download.CpaTimingField.APPCONNECT_TIME: 0.070,
+        cpa_download.CpaTimingField.PRETRANSFER_TIME: 0.080,
+        cpa_download.CpaTimingField.STARTTRANSFER_TIME: 0.200,
+        cpa_download.CpaTimingField.TOTAL_TIME: 0.250,
     }
     listed = Mock(status_code=200, infos=infos)
     listed.json.return_value = {"files": [{"name": name, "email": "example@example.test", "type": "codex"}]}
     downloaded = Mock(status_code=200, infos=infos, text='{"access_token":"私有测试凭证"}')
     transport = Mock(side_effect=[listed, downloaded])
-    monkeypatch.setattr(oauth.curl_requests, "Session", Mock(return_value=Mock(request=transport)))
+    monkeypatch.setattr(oauth.http_requests, "Session", Mock(return_value=Mock(request=transport)))
 
     with caplog.at_level(logging.DEBUG):
         response = cpa_routes.post("/api/accounts/download-cpa-bulk", json={"account_ids": [1]})
@@ -106,11 +108,11 @@ def test_account_cpa_download_preserves_partial_zip_and_tls_diagnosis(cpa_routes
         for acc_id, name in enumerate(names, start=1)
     ]}
     valid = Mock(status_code=200, infos={}, text='{"type":"codex"}')
-    tls_failure = SSLError("私有代理诊断", code=CurlECode.SSL_CONNECT_ERROR)
+    tls_failure = wreq.exceptions.TlsError("私有代理诊断")
     transport = Mock(side_effect=[listed, valid, tls_failure])
     monkeypatch.setattr(accounts.account_bulk_reads, "read_accounts",
                         lambda ids, **kwargs: {int(acc_id): {"email": f"{acc_id}@example.test"} for acc_id in ids})
-    monkeypatch.setattr(oauth.curl_requests, "Session", Mock(return_value=Mock(request=transport)))
+    monkeypatch.setattr(oauth.http_requests, "Session", Mock(return_value=Mock(request=transport)))
 
     response = cpa_routes.post("/api/accounts/download-cpa-bulk", json={"account_ids": [1, 2]})
 
@@ -135,7 +137,7 @@ def test_codex_bulk_reuses_one_remote_list_and_keeps_first_matching_file(cpa_rou
     ]}
     valid = Mock(status_code=200, infos={}, text='{"type":"codex"}')
     transport = Mock(side_effect=[listed, valid, valid])
-    monkeypatch.setattr(oauth.curl_requests, "Session", Mock(return_value=Mock(request=transport)))
+    monkeypatch.setattr(oauth.http_requests, "Session", Mock(return_value=Mock(request=transport)))
     monkeypatch.setattr(codex.codex_bulk_reads, "read_many",
                         lambda names: {name: {"email": f"{index}@example.test"}
                                        for index, name in enumerate(names, start=1)})
@@ -152,8 +154,8 @@ def test_codex_bulk_reuses_one_remote_list_and_keeps_first_matching_file(cpa_rou
 
 
 def test_codex_bulk_reuses_one_remote_list_failure_for_all_files(cpa_routes, monkeypatch):
-    transport = Mock(side_effect=Timeout("读取 CPA 超时", code=CurlECode.OPERATION_TIMEDOUT))
-    monkeypatch.setattr(oauth.curl_requests, "Session", Mock(return_value=Mock(request=transport)))
+    transport = Mock(side_effect=wreq.exceptions.TimeoutError("读取 CPA 超时"))
+    monkeypatch.setattr(oauth.http_requests, "Session", Mock(return_value=Mock(request=transport)))
 
     response = cpa_routes.post("/api/codex/download-bulk-from-cpa",
                                json={"filenames": ["codex-local-1.json", "codex-local-2.json"]})

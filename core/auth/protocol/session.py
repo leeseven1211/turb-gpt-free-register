@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-curl_cffi Session 封装
+wreq Session 封装
 统一管理 Cookie、请求头和 TLS 指纹
 """
 import logging
@@ -12,7 +12,7 @@ import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 from urllib.parse import urlparse
-from curl_cffi.requests import Session
+from core.network.wreq_transport import Session
 
 from config import (
     USER_AGENT, SEC_CH_UA, SEC_CH_UA_PLATFORM, SEC_CH_UA_MOBILE,
@@ -65,7 +65,7 @@ def seed_exit_geo(proxy_url: str | None, data: dict | None) -> None:
 class BrowserSession:
     """
     模拟 Chrome 浏览器的 HTTP 会话管理器。
-    使用 curl_cffi 的 impersonate 功能绕过 Cloudflare TLS 指纹检测。
+    使用 wreq 的浏览器 TLS / HTTP2 指纹模拟替代旧实现。
     """
 
     def __init__(self, proxy: str = None, *, detect_exit_geo: bool = True, identity=None,
@@ -660,7 +660,7 @@ class BrowserSession:
         return resp
 
     def reset_transport(self) -> None:
-        """Replace the curl transport after a bounded transient TLS failure.
+        """Replace the HTTP transport after a bounded transient TLS failure.
 
         Keep the BrowserSession identity, proxy, cookies and device headers,
         but discard a possibly poisoned connection pool.  This is deliberately

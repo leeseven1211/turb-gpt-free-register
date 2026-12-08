@@ -8,7 +8,7 @@ def is_proxy_transport_failure(error: BaseException) -> bool:
     current = error
     while isinstance(current, BaseException) and id(current) not in seen:
         seen.add(id(current))
-        if type(current).__name__ == "ProxyError":
+        if type(current).__name__ in {"ProxyError", "ProxyConnectionError"}:
             return True
         message = str(current).lower()
         if any(marker in message for marker in (

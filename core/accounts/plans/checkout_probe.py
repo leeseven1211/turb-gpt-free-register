@@ -12,7 +12,12 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
-from curl_cffi.requests import Session, exceptions as curl_exceptions
+from core.network.wreq_transport import (
+    Session,
+    is_wreq_proxy_error,
+    is_wreq_transport_error,
+    synthetic_curl_code,
+)
 
 from core.operations.runtime import OperationAccountDeactivated, OperationCancelled, check_cancelled
 from core.operations.task_gateway import OperationLeaseLost
@@ -166,7 +171,7 @@ def _log_failure(country: str, stage: str, exc: Exception) -> None:
     safe_stage = stage if stage in _STAGES else "parse"
     name = type(exc).__name__
     safe_name = name if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", name) else "Exception"
-    code = getattr(exc, "code", None)
+    code = synthetic_curl_code(exc)
     safe_code = int(code) if isinstance(code, int) and not isinstance(code, bool) and 0 <= code <= 999 else None
     logger.warning("[结账预检] 失败 country=%s stage=%s exception=%s curl_code=%s",
                    safe_country, safe_stage, safe_name, safe_code)
@@ -456,11 +461,19 @@ def query_checkout_details(token: str, *, session, country: str, campaign_id: st
         response_status = getattr(getattr(exc, "response", None), "status_code", None)
         has_http_response = (isinstance(response_status, int) and not isinstance(response_status, bool)
                              and 100 <= response_status <= 599)
-        # ProxyError 已确认代理隧道失败；附带的连接阶段响应不代表目标请求已完成。
-        transport_failure = isinstance(exc, curl_exceptions.ProxyError) or (
-            not has_http_response and isinstance(exc, (
-                curl_exceptions.ConnectionError, curl_exceptions.SSLError, curl_exceptions.Timeout,
-            )))
+        # ProxyConnectionError 已确认代理隧道失败；附带的连接阶段响应不代表目标请求已完成。
+        transport_failure = (
+            is_wreq_proxy_error(exc)
+            or type(exc).__name__ == "ProxyError"
+            or (
+                not has_http_response
+                and (
+                    is_wreq_transport_error(exc)
+                    or isinstance(exc, (ConnectionError, TimeoutError))
+                    or type(exc).__name__ in {"SSLError", "Timeout"}
+                )
+            )
+        )
         if (stage in _HTTP_STAGES and str(getattr(session, "proxy", None) or "").strip()
                 and transport_failure):
             result["proxy_transport_failure"] = True

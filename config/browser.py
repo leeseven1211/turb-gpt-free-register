@@ -3,7 +3,7 @@
 浏览器指纹与 HTTP 客户端配置。
 
 这里集中维护同一个“浏览器环境画像”，供三层同时使用：
-1. curl_cffi TLS / HTTP 头；
+1. wreq TLS / HTTP2 指纹与 HTTP 头；
 2. Python 端生成 Sentinel 初始 p；
 3. Node VM 端运行 sdk.js。
 
@@ -21,54 +21,54 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 
-def _latest_chrome_major(default: str = "149") -> str:
-    """兼容旧模块导入；默认按 2026-07-19 抓包里的 Chrome 149 画像。"""
+def _latest_chrome_major(default: str = "152") -> str:
+    """兼容旧模块导入；默认对齐当前 wreq 支持的主流 Chrome 152 画像。"""
     return default
 
 
-CHROME_MAJOR = "149"
-CHROME_FULL_VERSION = "149.0.0.0"
+CHROME_MAJOR = "152"
+CHROME_FULL_VERSION = "152.0.0.0"
 
 SAFARI_VERSION = ""
 SAFARI_WEBKIT_VERSION = "537.36"
 MAC_OS_UA_VERSION = "10_15_7"
 
-# ---------- curl_cffi 模拟浏览器 ----------
-# HTTP/JS 画像按抓包补齐到 Chrome/149；curl_cffi 的可用版本可能只内置较旧
-# 的 TLS 指纹，因此实际创建会话时通过 resolve_impersonate() 做运行时解析。
-IMPERSONATE = "chrome146"
+# ---------- wreq 模拟浏览器 ----------
+# 统一基于 wreq.Emulation 提供 Chrome 152 TLS / HTTP2 与头信息一致的协议画像。
+IMPERSONATE = "chrome152"
+
+
+def format_chromium_sec_ch_ua(major: str) -> str:
+    """生成与真实 Chrome（Chromium -> Not?A_Brand -> Google Chrome）一致的低熵头。"""
+    return (
+        f'"Chromium";v="{major}", "Not?A_Brand";v="24", '
+        f'"Google Chrome";v="{major}"'
+    )
+
+
+def format_chromium_sec_ch_ua_full_version_list(full_version: str) -> str:
+    """生成与真实 Chrome 一致的高熵完整版本头。"""
+    return (
+        f'"Chromium";v="{full_version}", "Not?A_Brand";v="24.0.0.0", '
+        f'"Google Chrome";v="{full_version}"'
+    )
 
 
 def resolve_impersonate(value: str | None = None) -> str:
-    """把配置中的 TLS 画像解析为当前 curl_cffi 真正支持的值。
+    """把配置中的 TLS 画像解析为当前 wreq 运行时真正支持的值。
 
-    不同机器上的 curl_cffi 版本内置的指纹集合不同。旧版本可能接受未知
-    字符串直到第一条请求才报错，所以这里在发请求前将 Chrome 画像回退到
-    当前版本提供的 ``chrome`` 别名；其他合法值保持原样，便于显式使用
-    Safari/Edge 画像。
+    设备画像或环境变量可能指定较新或历史 Chrome 版本号；在发请求前
+    通过 wreq_transport 解析为当前 wreq 内置且自洽的 Emulation 档位。
     """
     configured = str(value or IMPERSONATE).strip()
     try:
-        from curl_cffi.requests import BrowserType
+        from core.network.wreq_transport import resolve_impersonate_name
 
-        supported = {item.value for item in BrowserType}
-        if configured in supported:
-            return configured
-        if configured.startswith("chrome"):
-            chrome_values = [
-                item for item in supported
-                if re.fullmatch(r"chrome\d+[a-z]?", item)
-            ]
-            if chrome_values:
-                return max(
-                    chrome_values,
-                    key=lambda item: int(re.search(r"\d+", item).group()),
-                )
+        return resolve_impersonate_name(configured)
     except Exception:
         # 配置模块不能因可选 HTTP 客户端探测失败而阻塞整个应用启动；
         # 真实请求仍会保留原配置并由上层记录明确错误。
-        pass
-    return configured
+        return configured
 
 
 def resolve_chrome_identity(value: str | None = None) -> dict[str, str]:
@@ -86,14 +86,8 @@ def resolve_chrome_identity(value: str | None = None) -> dict[str, str]:
             f"AppleWebKit/{SAFARI_WEBKIT_VERSION} (KHTML, like Gecko) "
             f"Chrome/{full_version} Safari/{SAFARI_WEBKIT_VERSION}"
         ),
-        "sec_ch_ua": (
-            f'"Google Chrome";v="{major}", "Chromium";v="{major}", '
-            '"Not)A;Brand";v="24"'
-        ),
-        "sec_ch_ua_full_version_list": (
-            f'"Google Chrome";v="{full_version}", "Chromium";v="{full_version}", '
-            '"Not)A;Brand";v="24.0.0.0"'
-        ),
+        "sec_ch_ua": format_chromium_sec_ch_ua(major),
+        "sec_ch_ua_full_version_list": format_chromium_sec_ch_ua_full_version_list(full_version),
     }
 
 # ---------- 桌面 Chrome 画像 ----------
@@ -109,8 +103,8 @@ USER_AGENT = (
     f"Chrome/{CHROME_FULL_VERSION} Safari/{SAFARI_WEBKIT_VERSION}"
 )
 
-SEC_CH_UA = '"Google Chrome";v="149", "Chromium";v="149", "Not)A;Brand";v="24"'
-SEC_CH_UA_FULL_VERSION_LIST = '"Google Chrome";v="149.0.0.0", "Chromium";v="149.0.0.0", "Not)A;Brand";v="24.0.0.0"'
+SEC_CH_UA = format_chromium_sec_ch_ua(CHROME_MAJOR)
+SEC_CH_UA_FULL_VERSION_LIST = format_chromium_sec_ch_ua_full_version_list(CHROME_FULL_VERSION)
 SEC_CH_UA_PLATFORM = '"macOS"'
 SEC_CH_UA_PLATFORM_VERSION = '"15.7.0"'
 SEC_CH_UA_MOBILE = "?0"
@@ -173,32 +167,74 @@ BROWSER_LOCALE_PROFILES = {
     "nl": {"navigator_language": "nl-NL", "navigator_languages": ["nl-NL"], "accept_language": "nl-NL,nl;q=0.9,en-US;q=0.8,en;q=0.7", "timezone_iana": "Europe/Amsterdam", "timezone_offset_minutes": 2 * 60, "timezone_name": "Central European Summer Time"},
 }
 
-TIMEZONE_NAME_BY_IANA = {
-    "Asia/Tokyo": "Japan Standard Time",
-    "Asia/Shanghai": "China Standard Time",
-    "Asia/Singapore": "Singapore Standard Time",
-    "Asia/Ho_Chi_Minh": "Indochina Time",
-    "Asia/Hong_Kong": "Hong Kong Standard Time",
-    "Asia/Taipei": "Taipei Standard Time",
-    "America/Los_Angeles": "Pacific Daylight Time",
-    "America/New_York": "Eastern Daylight Time",
-    "America/Chicago": "Central Daylight Time",
-    "America/Denver": "Mountain Daylight Time",
-    "Europe/London": "British Summer Time",
-    "Europe/Berlin": "Central European Summer Time",
-    "Europe/Paris": "Central European Summer Time",
-    "Europe/Amsterdam": "Central European Summer Time",
+_TIMEZONE_NAMES_BY_IANA = {
+    "Asia/Tokyo": ("Japan Standard Time", "Japan Standard Time"),
+    "Asia/Shanghai": ("China Standard Time", "China Standard Time"),
+    "Asia/Singapore": ("Singapore Standard Time", "Singapore Standard Time"),
+    "Asia/Ho_Chi_Minh": ("Indochina Time", "Indochina Time"),
+    "Asia/Hong_Kong": ("Hong Kong Standard Time", "Hong Kong Standard Time"),
+    "Asia/Taipei": ("Taipei Standard Time", "Taipei Standard Time"),
+    "America/Los_Angeles": ("Pacific Standard Time", "Pacific Daylight Time"),
+    "America/New_York": ("Eastern Standard Time", "Eastern Daylight Time"),
+    "America/Chicago": ("Central Standard Time", "Central Daylight Time"),
+    "America/Denver": ("Mountain Standard Time", "Mountain Daylight Time"),
+    "America/Toronto": ("Eastern Standard Time", "Eastern Daylight Time"),
+    "America/Vancouver": ("Pacific Standard Time", "Pacific Daylight Time"),
+    "Europe/London": ("Greenwich Mean Time", "British Summer Time"),
+    "Europe/Berlin": ("Central European Standard Time", "Central European Summer Time"),
+    "Europe/Paris": ("Central European Standard Time", "Central European Summer Time"),
+    "Europe/Amsterdam": ("Central European Standard Time", "Central European Summer Time"),
+    "Australia/Sydney": ("Australian Eastern Standard Time", "Australian Eastern Daylight Time"),
+    "UTC": ("Coordinated Universal Time", "Coordinated Universal Time"),
 }
 
 
-def _offset_minutes_for_timezone(tz_name: str, default: int) -> int:
+def _resolve_timezone_facts(
+    tz_name: str,
+    default_offset: int,
+    default_name: str = "",
+    *,
+    now: datetime | None = None,
+) -> tuple[int, str]:
+    """按 IANA 时区与当前季节解析真实 UTC 偏移与标准时/夏令时英文全称。"""
+    resolved_offset = int(default_offset)
+    resolved_name = str(default_name or "")
+    is_dst = False
     try:
-        offset = datetime.now(ZoneInfo(tz_name)).utcoffset()
+        zone = ZoneInfo(tz_name)
+        current = now.astimezone(zone) if now is not None else datetime.now(zone)
+        offset = current.utcoffset()
         if offset is not None:
-            return int(offset.total_seconds() // 60)
+            resolved_offset = int(offset.total_seconds() // 60)
+        dst = current.dst()
+        is_dst = bool(dst and dst.total_seconds() != 0)
     except Exception:
-        pass
-    return int(default)
+        # 时区库缺失或非法 IANA 名称时退回配置默认值。
+        pair = _TIMEZONE_NAMES_BY_IANA.get(tz_name)
+        return resolved_offset, (pair[0] if pair else resolved_name)
+
+    pair = _TIMEZONE_NAMES_BY_IANA.get(tz_name)
+    if pair is not None:
+        return resolved_offset, pair[1] if is_dst else pair[0]
+    if not is_dst and resolved_name:
+        if "Daylight Time" in resolved_name:
+            resolved_name = resolved_name.replace("Daylight Time", "Standard Time")
+        elif resolved_name == "British Summer Time":
+            resolved_name = "Greenwich Mean Time"
+        elif "Summer Time" in resolved_name:
+            resolved_name = resolved_name.replace("Summer Time", "Standard Time")
+    return resolved_offset, resolved_name
+
+
+TIMEZONE_NAME_BY_IANA = {
+    tz: _resolve_timezone_facts(tz, 0, names[0])[1]
+    for tz, names in _TIMEZONE_NAMES_BY_IANA.items()
+}
+
+
+def _offset_minutes_for_timezone(tz_name: str, default: int, *, now: datetime | None = None) -> int:
+    offset, _ = _resolve_timezone_facts(tz_name, default, now=now)
+    return offset
 
 
 def _locale_profile_key_from_geo(geo: dict | None) -> str:
@@ -208,20 +244,26 @@ def _locale_profile_key_from_geo(geo: dict | None) -> str:
     return COUNTRY_LOCALE_PROFILE_MAP.get(country, BROWSER_LOCALE_PROFILE)
 
 
-def _build_locale_from_geo(geo: dict | None) -> dict:
+def _build_locale_from_geo(geo: dict | None, *, now: datetime | None = None) -> dict:
     key = _locale_profile_key_from_geo(geo)
     locale = dict(BROWSER_LOCALE_PROFILES.get(key, BROWSER_LOCALE_PROFILES[BROWSER_LOCALE_PROFILE]))
     if geo and AUTO_BROWSER_LOCALE_FROM_IP:
         tz = str(geo.get("timezone") or "").strip()
         if tz:
             locale["timezone_iana"] = tz
-            locale["timezone_offset_minutes"] = _offset_minutes_for_timezone(tz, int(locale["timezone_offset_minutes"]))
-            locale["timezone_name"] = TIMEZONE_NAME_BY_IANA.get(tz, locale.get("timezone_name", ""))
+    offset, tz_display_name = _resolve_timezone_facts(
+        str(locale.get("timezone_iana") or ""),
+        int(locale.get("timezone_offset_minutes", 0)),
+        str(locale.get("timezone_name") or ""),
+        now=now,
+    )
+    locale["timezone_offset_minutes"] = offset
+    locale["timezone_name"] = tz_display_name
     locale["locale_profile"] = key
     return locale
 
 
-_LOCALE = BROWSER_LOCALE_PROFILES.get(BROWSER_LOCALE_PROFILE, BROWSER_LOCALE_PROFILES["jp"])
+_LOCALE = _build_locale_from_geo(None)
 NAVIGATOR_LANGUAGE = _LOCALE["navigator_language"]
 NAVIGATOR_LANGUAGES = list(_LOCALE["navigator_languages"])
 ACCEPT_LANGUAGE = _LOCALE["accept_language"]
@@ -329,12 +371,11 @@ def build_browser_environment(
         )
         sec_ch_ua = str(
             profile.get("sec_ch_ua") or chrome.get("sec_ch_ua")
-            or f'"Google Chrome";v="{chrome_major}", "Chromium";v="{chrome_major}", "Not)A;Brand";v="24"'
+            or format_chromium_sec_ch_ua(chrome_major)
         )
         sec_ch_ua_full_version_list = str(
             profile.get("sec_ch_ua_full_version_list") or chrome.get("sec_ch_ua_full_version_list")
-            or f'"Google Chrome";v="{chrome_full_version}", "Chromium";v="{chrome_full_version}", '
-               '"Not)A;Brand";v="24.0.0.0"'
+            or format_chromium_sec_ch_ua_full_version_list(chrome_full_version)
         )
     else:
         chrome_major = str(chrome.get("major") or CHROME_MAJOR)
@@ -344,14 +385,25 @@ def build_browser_environment(
         sec_ch_ua_full_version_list = str(
             chrome.get("sec_ch_ua_full_version_list") or SEC_CH_UA_FULL_VERSION_LIST
         )
+    profile_tz = str(profile.get("timezone_iana") or "").strip()
+    if profile_tz and (
+        "timezone_offset_minutes" not in profile or "timezone_name" not in profile
+    ):
+        tz_offset, tz_name = _resolve_timezone_facts(
+            profile_tz,
+            int(locale["timezone_offset_minutes"]),
+            str(locale["timezone_name"]),
+        )
+    else:
+        tz_offset = int(profile.get("timezone_offset_minutes", locale["timezone_offset_minutes"]))
+        tz_name = str(profile.get("timezone_name") or locale["timezone_name"])
+
     profile.update({
         "locale_profile": locale.get("locale_profile", BROWSER_LOCALE_PROFILE),
         "geo": dict(geo or {}),
-        "timezone_iana": profile.get("timezone_iana") or locale["timezone_iana"],
-        "timezone_offset_minutes": int(
-            profile.get("timezone_offset_minutes", locale["timezone_offset_minutes"])
-        ),
-        "timezone_name": profile.get("timezone_name") or locale["timezone_name"],
+        "timezone_iana": profile_tz or locale["timezone_iana"],
+        "timezone_offset_minutes": tz_offset,
+        "timezone_name": tz_name,
         "navigator_language": profile.get("navigator_language") or locale["navigator_language"],
         "navigator_languages": list(
             profile.get("navigator_languages") or locale["navigator_languages"]

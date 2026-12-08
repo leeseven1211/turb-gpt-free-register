@@ -7,7 +7,7 @@ from unittest import TestCase
 from unittest.mock import Mock
 from urllib.error import HTTPError, URLError
 
-from curl_cffi.requests.exceptions import ConnectionError as CurlConnectionError, Timeout as CurlTimeout
+import wreq
 
 from core.extract_link import contracts
 
@@ -71,8 +71,8 @@ class ExtractLinkProviderHttpErrorTests(TestCase):
             (URLError(TimeoutError("private-error synthetic-secret")), "请求超时", "TimeoutError"),
             (ConnectionRefusedError("private-error synthetic-secret"), "连接失败", "ConnectionRefusedError"),
             (ssl.SSLCertVerificationError("private-error synthetic-secret"), "证书校验失败", "SSLCertVerificationError"),
-            (CurlTimeout("private-error synthetic-secret", code=28), "请求超时", "Timeout"),
-            (CurlConnectionError("private-error synthetic-secret", code=7), "连接失败", "ConnectionError"),
+            (wreq.exceptions.TimeoutError("private-error synthetic-secret"), "请求超时", "TimeoutError"),
+            (wreq.exceptions.ConnectionError("private-error synthetic-secret"), "连接失败", "ConnectionError"),
             (ValueError("private-error synthetic-secret"), "请求异常", "ValueError"),
         )
         for failure, category, exception_type in cases:
