@@ -461,10 +461,25 @@ def _plan_check_session(route, account_id: int, email: str):
         device_id = str(saved.get("device_id") or "").strip()
         if not device_id or not isinstance(browser_profile, dict) or not browser_profile:
             return None
-        impersonate = str(saved.get("impersonate") or browser_profile.get("impersonate") or "").strip()
-        identity = {"device_id": device_id, "browser_profile": dict(browser_profile)}
-        if impersonate:
-            identity["chrome_identity"] = {"impersonate": impersonate}
+        from config.browser import (
+            build_browser_environment, resolve_chrome_identity, resolve_impersonate,
+        )
+
+        saved_impersonate = str(saved.get("impersonate") or browser_profile.get("impersonate") or "").strip()
+        # The Rust pool can contain Chrome versions not shipped by the installed
+        # curl_cffi (for example chrome140/chrome149). Keep the Windows device
+        # facts but align the claimed UA/client hints/TLS with a supported build.
+        resolved_impersonate = resolve_impersonate(saved_impersonate or "chrome146")
+        chrome_identity = resolve_chrome_identity(resolved_impersonate)
+        built_profile = build_browser_environment(
+            {}, base_profile=dict(browser_profile), chrome_identity=chrome_identity,
+        )
+        built_profile["impersonate"] = resolved_impersonate
+        identity = {
+            "device_id": device_id,
+            "browser_profile": built_profile,
+            "chrome_identity": chrome_identity,
+        }
         return BrowserSession(
             proxy=route.proxy_url,
             detect_exit_geo=False,
