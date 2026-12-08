@@ -2,6 +2,7 @@
 """统一 wreq 传输层契约测试（全部在本地回环 HTTP 服务与内存中验证）。"""
 from __future__ import annotations
 
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from queue import Queue
@@ -155,3 +156,94 @@ class WreqHttpSessionLocalContractTests(unittest.TestCase):
         jar_map = {c.name: c for c in copied.jar}
         self.assertEqual(4102444800, jar_map["session_tok"].expires)
         self.assertTrue(jar_map["session_tok"].domain_initial_dot)
+
+
+class WreqCookieDeletionLocalContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                cookies = SimpleCookie(self.headers.get("Cookie", ""))
+                payload = json.dumps({key: item.value for key, item in cookies.items()}).encode("utf-8")
+                self.send_response(302 if self.path == "/redirect-delete" else 200)
+                if self.path == "/seed":
+                    for name, value in (
+                        ("state", "test-state"),
+                        ("pkce", "test-pkce"),
+                        ("auth-session-minimized", "test-auth"),
+                        ("auth-session-minimized-checksum", "test-checksum"),
+                    ):
+                        self.send_header("Set-Cookie", f"{name}={value}; Path=/")
+                elif self.path in ("/max-age-delete", "/expires-delete", "/redirect-delete"):
+                    expiry = (
+                        "Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+                        if self.path == "/expires-delete" else "Max-Age=0"
+                    )
+                    for name in ("auth-session-minimized", "auth-session-minimized-checksum"):
+                        self.send_header("Set-Cookie", f"{name}=; Path=/; {expiry}")
+                    if self.path == "/redirect-delete":
+                        self.send_header("Location", "/final")
+                        self.send_header("Set-Cookie", "hop_cookie=test-hop; Path=/")
+                elif self.path == "/final":
+                    self.send_header("Set-Cookie", "final_cookie=test-final; Path=/")
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *_args):
+                pass
+
+        cls.server = HTTPServer(("127.0.0.1", 0), Handler)
+        cls.thread = Thread(target=cls.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        cls.thread.start()
+        cls.base = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=3)
+
+    def test_response_deletion_preserves_oauth_cookies_on_next_request(self):
+        expected = {"state": "test-state", "pkce": "test-pkce"}
+        for path in ("/max-age-delete", "/expires-delete"):
+            with self.subTest(path=path), WreqHttpSession() as session:
+                session.get(f"{self.base}/seed")
+                response = session.get(f"{self.base}{path}")
+                self.assertEqual("test-state", response.json()["state"])
+                self.assertEqual(expected, session.cookies.get_dict())
+                self.assertEqual(expected, session.get(f"{self.base}/echo").json())
+
+    def test_redirect_deletion_preserves_existing_and_new_cookies_on_next_request(self):
+        with WreqHttpSession() as session:
+            session.get(f"{self.base}/seed")
+            response = session.get(f"{self.base}/redirect-delete")
+            self.assertEqual(1, response.redirect_count)
+            self.assertEqual(
+                {"state": "test-state", "pkce": "test-pkce", "hop_cookie": "test-hop"},
+                response.json(),
+            )
+            expected = {
+                "state": "test-state", "pkce": "test-pkce",
+                "hop_cookie": "test-hop", "final_cookie": "test-final",
+            }
+            self.assertEqual(expected, session.cookies.get_dict())
+            self.assertEqual(expected, session.get(f"{self.base}/echo").json())
+
+    def test_explicit_cookie_deletion_updates_next_request(self):
+        for action in ("clear_named", "set_none", "clear_all"):
+            with self.subTest(action=action), WreqHttpSession() as session:
+                session.get(f"{self.base}/seed")
+                if action == "clear_all":
+                    session.cookies.clear()
+                    expected = {}
+                else:
+                    for name in ("auth-session-minimized", "auth-session-minimized-checksum"):
+                        if action == "clear_named":
+                            session.cookies.clear(domain="127.0.0.1", path="/", name=name)
+                        else:
+                            session.cookies.set(name, None)
+                    expected = {"state": "test-state", "pkce": "test-pkce"}
+                self.assertEqual(expected, session.cookies.get_dict())
+                self.assertEqual(expected, session.get(f"{self.base}/echo").json())

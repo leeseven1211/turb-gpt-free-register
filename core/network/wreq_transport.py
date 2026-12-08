@@ -375,6 +375,9 @@ class _SyncedCookieJar(CookieJar):
 
     def clear(self, domain: str | None = None, path: str | None = None, name: str | None = None) -> None:
         super().clear(domain=domain, path=path, name=name)
+        # 响应删除已由原生客户端处理，镜像期间不能清空其他域的登录 Cookie。
+        if self._suppress_native_sync:
+            return
         native_jar = self._native_jar()
         if native_jar is None:
             return
