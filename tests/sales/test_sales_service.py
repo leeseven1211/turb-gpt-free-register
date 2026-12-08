@@ -232,6 +232,82 @@ class SalesServiceTests(PostgresTestCase):
         self.assertFalse(matched["archive_pending"])
         self.assertEqual([], self.remote.archive_calls)
 
+    def test_sync_ignores_unmanaged_redemption_product_and_syncs_account_order(self):
+        line = self.remote.rows[17]["delivery_line"]
+        self.merchant.add_stock(line)
+        self.merchant.sales[:] = [order(line)]
+        code_product = dict(PRODUCT, external_product_id="102", goods_key="code-goods", name="兑换码")
+        codes = [{"external_inventory_id": f"code-{number}", "content": f"FIXTURE-CODE-{number}",
+                  "status": "available"} for number in range(9)]
+        account_inventory = self.merchant.inventory
+        with (
+            patch.object(self.merchant, "products", return_value=[PRODUCT, code_product]),
+            patch.object(self.merchant, "inventory", side_effect=lambda product_id:
+                         codes if product_id == "102" else account_inventory(product_id)),
+        ):
+            result = service.execute_sync(self.shop["id"])
+            repeated = service.execute_sync(self.shop["id"])
+
+        for summary in (result, repeated):
+            self.assertEqual(0, summary["failed_count"])
+            self.assertEqual(1, summary["sold_count"])
+            self.assertEqual(1, summary["total"])
+        item, = store.list_items()["items"]
+        self.assertEqual("fixture-order", item["order_ref"])
+        self.assertEqual("201", item["external_inventory_id"])
+        self.assertEqual([], self.merchant.writes)
+        self.assertEqual([], self.remote.archive_calls)
+
+    def test_sync_with_only_unmanaged_codes_does_not_query_sources(self):
+        self.merchant.add_stock("FIXTURE-REDEMPTION-CODE")
+        with patch.object(service, "account_source", side_effect=AssertionError("兑换码不查询账号来源")):
+            summary = service.execute_sync(self.shop["id"])
+
+        self.assertEqual(0, summary["failed_count"])
+        self.assertEqual(0, summary["total"])
+        self.assertEqual(0, store.list_items()["total"])
+        self.assertEqual([], self.merchant.writes)
+
+    def test_sync_keeps_invalid_material_errors_for_new_account_product(self):
+        self.merchant.add_stock(self.remote.rows[17]["delivery_line"])
+        self.merchant.add_stock("missing@example.test----fixture-password")
+
+        summary = service.execute_sync(self.shop["id"])
+
+        self.assertEqual(1, summary["listed_count"])
+        self.assertEqual(1, summary["failed_count"])
+        self.assertEqual("listing_material_incomplete", summary["error_code"])
+        self.assertEqual("202", summary["items"][0]["external_inventory_id"])
+
+    def test_sync_keeps_invalid_material_errors_for_bound_product_with_new_inventory_id(self):
+        remote, = self._add("oracle", 17)
+        self._submit(remote)
+        self.merchant.add_stock("FIXTURE-INCOMPLETE")
+
+        summary = service.execute_sync(self.shop["id"])
+
+        self.assertEqual(1, summary["failed_count"])
+        self.assertEqual("listing_material_incomplete", summary["error_code"])
+        self.assertEqual("201", summary["items"][0]["external_inventory_id"])
+        self.assertEqual("pending", store.get_item(remote)["sync_status"])
+
+    def test_sync_keeps_invalid_material_error_for_reused_bound_inventory_id(self):
+        self.merchant.add_stock(self.remote.rows[17]["delivery_line"])
+        service.execute_sync(self.shop["id"])
+        code_product = dict(PRODUCT, external_product_id="102", goods_key="code-goods", name="兑换码")
+        with (
+            patch.object(self.merchant, "products", return_value=[PRODUCT, code_product]),
+            patch.object(self.merchant, "inventory", side_effect=lambda product_id:
+                         [{"external_inventory_id": "201", "content": "FIXTURE-CODE", "status": "available"}]
+                         if product_id == "102" else []),
+        ):
+            summary = service.execute_sync(self.shop["id"])
+
+        self.assertEqual(1, summary["failed_count"])
+        self.assertEqual("listing_material_incomplete", summary["error_code"])
+        self.assertEqual("201", summary["items"][0]["external_inventory_id"])
+        self.assertEqual(1, store.list_items()["total"])
+
     def test_failed_source_constructor_leaves_unmatched_row_and_keeps_existing_mapping(self):
         self.merchant.add_stock(self.remote.rows[17]["delivery_line"])
         service.execute_sync(self.shop["id"])
