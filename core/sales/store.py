@@ -993,6 +993,17 @@ def list_events(item_id: int) -> list[dict]:
         ]
 
 
+def bound_product_ids(shop_id: int, *, conn=None) -> set[int]:
+    """读取本店已有销售条目关联的商品，不依赖当前回读的库存编号。"""
+    with _tx(conn) as tx, tx.cursor() as cur:
+        cur.execute(
+            f"SELECT DISTINCT product_id FROM {_table('sales_items')} "
+            "WHERE shop_id=%s AND product_id IS NOT NULL",
+            (shop_id,),
+        )
+        return {row["product_id"] for row in cur.fetchall()}
+
+
 def find_inventory_items(
     shop_id: int,
     *,

@@ -139,6 +139,49 @@ class SalesStoreTests(PostgresTestCase):
         self.assertEqual("inventory-1", confirmed["external_inventory_id"])
         self.assertEqual(20.0, store.get_item(item["id"])["product_price"])
 
+    def test_bound_product_ids_uses_only_current_shop_item_bindings(self):
+        shop = store.save_shop({"name": "受管商品店铺"})
+        first, archived, unbound = store.replace_products(
+            shop["id"],
+            [
+                {"external_product_id": "bound-goods", "name": "已绑定商品"},
+                {"external_product_id": "archived-goods", "name": "来源已归档商品"},
+                {"external_product_id": "unbound-goods", "name": "仅缓存目录商品"},
+            ],
+        )
+        other_shop = store.save_shop({"name": "另一受管店铺"})
+        other_product = store.replace_products(
+            other_shop["id"],
+            [{"external_product_id": "bound-goods", "name": "另一店铺商品"}],
+        )[0]
+        self.assertEqual(set(), store.bound_product_ids(shop["id"]))
+
+        for account_id, source_id, target_shop, product in (
+            (21, "local", shop, first),
+            (22, "local", shop, first),
+            (23, "oracle", shop, archived),
+            (24, "local", other_shop, other_product),
+        ):
+            item = store.add_item(
+                source_id=source_id, account_id=account_id,
+                email=f"bound-{account_id}@example.test",
+            )
+            store.freeze_listing(
+                item["id"], shop_id=target_shop["id"], product_id=product["id"],
+                fingerprint=f"bound-material-{account_id}", delivery_ciphertext="ciphertext",
+            )
+            if product["id"] == archived["id"]:
+                store.patch_item(item["id"], {"archived": True})
+
+        item = store.add_item(source_id="local", account_id=25, email="unbound@example.test")
+        store.patch_item(item["id"], {"shop_id": shop["id"]})
+        with records.transaction() as conn:
+            self.assertEqual(
+                {first["id"], archived["id"]}, store.bound_product_ids(shop["id"], conn=conn),
+            )
+        self.assertEqual({other_product["id"]}, store.bound_product_ids(other_shop["id"]))
+        self.assertNotIn(unbound["id"], store.bound_product_ids(shop["id"]))
+
     def test_delete_empty_shop_hard_deletes_products(self):
         shop = store.save_shop({"name": "空店铺"})
         product = store.replace_products(

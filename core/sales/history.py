@@ -89,9 +89,13 @@ def _existing_mapping(shop, product, key, inventory_id, known_by_fingerprint, kn
     return by_inventory or by_material
 
 
-def _confirm_history(shop, product, facts, by_fingerprint, by_inventory, candidates, unavailable, repeated):
+def _confirm_history(shop, product, facts, by_fingerprint, by_inventory, candidates, unavailable, repeated,
+                     *, bound_product=False):
     results = []
     for inventory_id in facts.invalid_inventory_ids:
+        # 未关联且没有账号材料的商品可存放兑换码等其他卡密，不纳入账号资料校验。
+        if not bound_product and not facts.by_material and inventory_id not in by_inventory:
+            continue
         error = SalesError("listing_material_incomplete", "库存没有完整单行交付资料", 409)
         results.append(service._result(None, error=error, product_id=product["id"], external_inventory_id=inventory_id))
     for key, fact in facts.by_material.items():
@@ -155,6 +159,7 @@ def _reconcile(shop, products, observations, orders):
     by_inventory = {row["external_inventory_id"]: row for row in known
                     if row["shop_id"] == shop["id"] and row.get("external_inventory_id")}
     by_fingerprint = {row["fingerprint"]: row for row in known if row.get("fingerprint")}
+    bound_products = store.bound_product_ids(shop["id"])
     emails = {
         matching.delivery_email(line) for facts in observations.values() for key, line in facts.lines.items()
         if key not in by_fingerprint and len(by_product[key]) == 1
@@ -168,6 +173,7 @@ def _reconcile(shop, products, observations, orders):
             continue
         results.extend(_confirm_history(
             shop, product, observations[product_id], by_fingerprint, by_inventory, candidates, unavailable, repeated,
+            bound_product=product_id in bound_products,
         ))
     _order_changes(shop, orders, products, known)
     return results
