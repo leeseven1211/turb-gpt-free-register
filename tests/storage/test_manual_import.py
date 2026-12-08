@@ -47,8 +47,11 @@ class ManualImportStorageTests(PostgresTestCase):
         assert account["manual_import_line"] == 1
         assert account["manual_imported_at"]
         assert account["email_invalid"] is False
-        assert "pass-one" not in json.dumps(account, ensure_ascii=False)
-        assert "totp-one" not in json.dumps(account, ensure_ascii=False)
+        assert json.loads(account["extra_json"])["account_password"] == "pass-one"
+        assert json.loads(account["extra_json"])["account_password_state"] == "candidate"
+        assert account["totp_secret"] == "totp-one"
+        from core.accounts.credentials import get_account_login_credentials
+        assert get_account_login_credentials("one@example.test") == ("pass-one", "totp-one")
         assert manual_import.read_import_materials(account["id"]) == {
             "email": "One@Example.Test",
             "password": "pass-one",
@@ -65,6 +68,106 @@ class ManualImportStorageTests(PostgresTestCase):
         assert len(rows) == 2
         assert rows[0]["normalized_email"] in {"one@example.test", "two@example.test"}
         assert all(secret not in rows[0]["encrypted_payload"] for secret in ("pass-one", "totp-one"))
+
+    def _legacy_account(self, **changes):
+        manual_import.import_accounts("legacy@example.test----import-pass----import-totp")
+        account = records.get_row_by(records.ACCOUNTS, "email", "legacy@example.test")
+        records.patch_row(records.ACCOUNTS, account["id"], {
+            "extra_json": None, "totp_secret": None, **changes,
+        })
+        return account["id"]
+
+    def test_restores_legacy_credentials_and_normal_account_projection(self):
+        account_id = self._legacy_account()
+        result = manual_import.restore_account_credentials(account_id)
+        assert result == {
+            "id": account_id, "updated": True,
+            "restored_fields": ["password", "totp_secret"],
+            "has_account_password": True, "totp_enabled": True,
+        }
+        from core import db
+        from core.accounts.credentials import get_account_login_credentials
+        from webui.route_helpers import _compact_account_for_list
+        assert get_account_login_credentials("legacy@example.test") == ("import-pass", "import-totp")
+        view = _compact_account_for_list(db.get_account(account_id))
+        assert view["has_account_password"] is True
+        assert view["totp_enabled"] is True
+        assert manual_import.restore_account_credentials(account_id)["updated"] is False
+
+    def test_restore_preserves_new_credentials_and_unrelated_metadata(self):
+        extra = {"login_password": "new-pass", "account_password_state": "confirmed", "unrelated": {"keep": True}}
+        account_id = self._legacy_account(extra_json=json.dumps(extra), totp_secret="new-totp")
+        before = records.get_row(records.ACCOUNTS, account_id)
+        assert manual_import.restore_account_credentials(account_id)["updated"] is False
+        after = records.get_row(records.ACCOUNTS, account_id)
+        assert after == before
+
+    def test_restore_preserves_top_level_password_when_extra_alias_is_blank(self):
+        account_id = self._legacy_account(
+            extra_json=json.dumps({"account_password": "  "}),
+            login_password="later-pass", totp_secret="later-totp",
+        )
+        before = records.get_row(records.ACCOUNTS, account_id)
+        result = manual_import.restore_account_credentials(account_id)
+        assert result["updated"] is False
+        assert result["has_account_password"] is True
+        assert records.get_row(records.ACCOUNTS, account_id) == before
+
+    def test_restore_fills_only_missing_password_or_totp(self):
+        account_id = self._legacy_account(extra_json=json.dumps({"account_password": "new-pass", "keep": True}))
+        result = manual_import.restore_account_credentials(account_id)
+        assert result["restored_fields"] == ["totp_secret"]
+        current = records.get_row(records.ACCOUNTS, account_id)
+        assert json.loads(current["extra_json"]) == {"account_password": "new-pass", "keep": True}
+        records.patch_row(records.ACCOUNTS, account_id, {"extra_json": None, "totp_secret": "new-totp"})
+        assert manual_import.restore_account_credentials(account_id)["restored_fields"] == ["password"]
+        assert records.get_row(records.ACCOUNTS, account_id)["totp_secret"] == "new-totp"
+
+    def test_restore_preserves_totp_rotation_and_setup_checkpoints(self):
+        account_id = self._legacy_account()
+        for checkpoint in (
+            {"totp_rotation_disabled": True, "totp_previous_secret": "old"},
+            {"totp_pending_secret": "pending"},
+            {"totp_setup_pending": True},
+        ):
+            records.patch_row(records.ACCOUNTS, account_id, {"extra_json": json.dumps(checkpoint), "totp_secret": None})
+            result = manual_import.restore_account_credentials(account_id)
+            assert result["restored_fields"] == ["password"]
+            current = records.get_row(records.ACCOUNTS, account_id)
+            assert not current.get("totp_secret")
+            assert all(json.loads(current["extra_json"])[key] == value for key, value in checkpoint.items())
+
+    def test_restore_rejects_changed_identity_and_invalid_metadata(self):
+        account_id = self._legacy_account()
+        for changes, code in (
+            ({"email": "changed@example.test"}, "manual_import_identity_mismatch"),
+            ({"email": "legacy@example.test", "email_source": "other"}, "manual_import_identity_mismatch"),
+            ({"email_source": "manual_import", "extra_json": "broken"}, "manual_import_account_metadata_invalid"),
+            ({"extra_json": []}, "manual_import_account_metadata_invalid"),
+            ({"extra_json": False}, "manual_import_account_metadata_invalid"),
+        ):
+            records.patch_row(records.ACCOUNTS, account_id, changes)
+            before = records.get_row(records.ACCOUNTS, account_id)
+            with self.assertRaises(manual_import.ImportCredentialsError) as caught:
+                manual_import.restore_account_credentials(account_id)
+            assert caught.exception.code == code
+            assert records.get_row(records.ACCOUNTS, account_id) == before
+
+    def test_restore_missing_material_and_bad_ciphertext_do_not_change_account(self):
+        account_id = self._legacy_account()
+        before = records.get_row(records.ACCOUNTS, account_id)
+        with patch.object(manual_import, "decrypt_private_text", side_effect=RuntimeConfigStoreError("decryption_failed")):
+            with self.assertRaises(RuntimeConfigStoreError):
+                manual_import.restore_account_credentials(account_id)
+        assert records.get_row(records.ACCOUNTS, account_id) == before
+        plain_id = records.insert_row(records.ACCOUNTS, {"email": "plain@example.test"})
+        with self.assertRaises(manual_import.ImportCredentialsError) as caught:
+            manual_import.restore_account_credentials(plain_id)
+        assert caught.exception.code == "manual_import_materials_missing"
+        with self.assertRaises(manual_import.ImportCredentialsError) as caught:
+            manual_import.restore_account_credentials(987654)
+        assert caught.exception.code == "account_missing"
+        assert caught.exception.status == 404
 
     def test_imported_account_without_token_supports_note_archive_and_restore(self):
         email = "local-management@example.test"

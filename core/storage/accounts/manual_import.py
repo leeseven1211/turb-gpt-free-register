@@ -26,6 +26,15 @@ _SOURCE = "manual_import"
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+class ImportCredentialsError(ValueError):
+    """历史导入凭据补齐失败，错误信息不包含认证材料。"""
+
+    def __init__(self, code: str, message: str, status: int = 409):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -158,7 +167,7 @@ def _save_private_material(
 
 
 def import_accounts(text: str) -> dict:
-    """导入账号列表，认证材料只写入账号专属加密私有表。"""
+    """导入正常账号凭据，并在同一事务中保留加密原始资料。"""
     init()
     parsed_lines = []
     addresses = set()
@@ -246,6 +255,11 @@ def import_accounts(text: str) -> dict:
                 ),
                 "manual_import_line": line_number,
                 "manual_imported_at": at,
+                "extra_json": json.dumps({
+                    "account_password": material["password"].strip(),
+                    "account_password_state": "candidate",
+                }, ensure_ascii=False),
+                "totp_secret": material["totp_secret"].strip(),
             }
             if email_invalid:
                 account_payload["email_invalid_email"] = email
@@ -276,16 +290,10 @@ def import_accounts(text: str) -> dict:
     }
 
 
-def read_import_materials(account_id: int) -> dict | None:
-    """仅供单条本地人工查看，按导入时邮箱绑定读取四项材料。
-
-    返回键固定为 ``email``、``password``、``totp_secret``、``code_url``。
-    解密或私有载荷结构损坏时抛出稳定的 RuntimeConfigStoreError；材料不会
-    带入通用接口或账号操作回执。
-    """
-    init()
+def _read_import_materials(conn, account_id: int) -> dict | None:
+    """在调用方连接内读取并校验原始资料，供复制和历史补齐共用。"""
     table = postgres_store.qualified(TABLE_NAME)
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+    with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
             SELECT account_id, normalized_email, encrypted_payload
@@ -332,3 +340,66 @@ def read_import_materials(account_id: int) -> dict | None:
         "totp_secret": payload["totp_secret"],
         "code_url": payload["code_url"],
     }
+
+
+def read_import_materials(account_id: int) -> dict | None:
+    """按需读取加密原始导入资料，不反映后续改密或密钥轮换。"""
+    init()
+    with postgres_store.connect() as conn:
+        return _read_import_materials(conn, account_id)
+
+
+def restore_account_credentials(account_id: int) -> dict:
+    """将历史导入资料补入同一账号的缺失凭据，保留后续修改和认证检查点。"""
+    init()
+    with record_store.transaction() as conn:
+        account = record_store.get_row(record_store.ACCOUNTS, account_id, conn=conn, for_update=True)
+        if account is None:
+            raise ImportCredentialsError("account_missing", "账号不存在", 404)
+        material = _read_import_materials(conn, account_id)
+        if material is None:
+            raise ImportCredentialsError("manual_import_materials_missing", "账号没有可补齐的原始导入资料")
+        email = account.get("email")
+        if account.get("email_source") != _SOURCE or not isinstance(email, str) or not email.strip():
+            raise ImportCredentialsError("manual_import_identity_mismatch", "账号当前身份与原始导入资料不一致")
+        addresses = _normalized_emails(conn, {email, material["email"]})
+        if addresses[email] != addresses[material["email"]]:
+            raise ImportCredentialsError("manual_import_identity_mismatch", "账号当前身份与原始导入资料不一致")
+        extra = account.get("extra_json")
+        if extra is None or extra == "":
+            extra = {}
+        try:
+            if isinstance(extra, str):
+                extra = json.loads(extra)
+            if not isinstance(extra, dict):
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ImportCredentialsError("manual_import_account_metadata_invalid", "账号认证资料格式异常，无法补齐") from None
+        changes, restored = {}, []
+        has_password = any(
+            str(values.get(key) or "").strip()
+            for values in (extra, account)
+            for key in ("account_password", "login_password", "registration_password")
+        )
+        if not has_password:
+            if not material["password"].strip():
+                raise RuntimeConfigStoreError("invalid_private_payload")
+            extra.update(account_password=material["password"].strip(), account_password_state="candidate")
+            changes["extra_json"] = json.dumps(extra, ensure_ascii=False)
+            restored.append("password")
+            has_password = True
+        if (not str(account.get("totp_secret") or "").strip()
+                and not any(extra.get(key) for key in (
+                    "totp_rotation_disabled", "totp_previous_secret", "totp_pending_secret", "totp_setup_pending",
+                ))):
+            if not material["totp_secret"].strip():
+                raise RuntimeConfigStoreError("invalid_private_payload")
+            changes["totp_secret"] = material["totp_secret"].strip()
+            restored.append("totp_secret")
+        if changes:
+            record_store.patch_row(record_store.ACCOUNTS, account_id, {**changes, "updated_at": _now()}, conn=conn)
+        return {
+            "id": account_id, "updated": bool(changes), "restored_fields": restored,
+            "has_account_password": has_password,
+            "totp_enabled": bool(str(changes.get("totp_secret", account.get("totp_secret")) or "").strip()),
+        }

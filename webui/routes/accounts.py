@@ -279,6 +279,22 @@ def create_accounts_blueprint(context: WebUIContext):
             return jsonify(ok=False, code="account_import_database_error", error="数据库未能确认导入结果，可重新提交，已有账号会跳过。"), 503
         return jsonify(ok=True, **receipt)
 
+    @bp.post("/api/accounts/<int:acc_id>/import-credentials/restore")
+    def api_account_restore_import_credentials(acc_id: int):
+        if request.get_data(cache=True):
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict) or data:
+                return jsonify(ok=False, error="补齐导入凭据不接受额外参数。"), 400
+        try:
+            receipt = manual_import.restore_account_credentials(acc_id)
+        except manual_import.ImportCredentialsError as exc:
+            return jsonify(ok=False, code=exc.code, error=str(exc)), exc.status
+        except RuntimeConfigStoreError as exc:
+            return jsonify(ok=False, code=exc.code, error="无法解密导入资料，请检查运行配置密钥后重试。"), 503
+        except (psycopg.Error, PoolTimeout):
+            return jsonify(ok=False, code="account_import_database_error", error="数据库未能确认凭据补齐结果，可重新提交。"), 503
+        return jsonify(ok=True, **receipt)
+
     @bp.get("/api/accounts")
     @task_query()
     def api_accounts():
