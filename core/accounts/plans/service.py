@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import random
 import threading
 import time
@@ -442,6 +443,39 @@ def _observe_plan_writeback(save, *, result: dict, diagnostic: dict):
     return saved
 
 
+def _plan_check_session(route, account_id: int, email: str):
+    """Reuse the account registration device for the plan request.
+
+    OpenAI's accounts/check can return different promotion payloads depending on
+    the request device. Accounts registered by the Rust/Windows driver probe with
+    the same stored device profile; accounts without one keep the legacy path.
+    """
+    if os.getenv("TURB_PLAN_REUSE_REGISTRATION_PROFILE", "1") != "1":
+        return None
+    try:
+        from core.storage.accounts import device_profiles
+        from core.auth.protocol.session import BrowserSession
+
+        saved = device_profiles.load_profile(int(account_id), str(email or "")) or {}
+        browser_profile = saved.get("browser_profile") or {}
+        device_id = str(saved.get("device_id") or "").strip()
+        if not device_id or not isinstance(browser_profile, dict) or not browser_profile:
+            return None
+        impersonate = str(saved.get("impersonate") or browser_profile.get("impersonate") or "").strip()
+        identity = {"device_id": device_id, "browser_profile": dict(browser_profile)}
+        if impersonate:
+            identity["chrome_identity"] = {"impersonate": impersonate}
+        return BrowserSession(
+            proxy=route.proxy_url,
+            detect_exit_geo=False,
+            identity=identity,
+            preserve_identity=True,
+        )
+    except Exception:
+        logger.warning("[Plan] 读取账号注册画像失败，回退到默认查询画像", exc_info=True)
+        return None
+
+
 def _run_country_plan_checks(
     *, account_id: int, email: str, access_token: str, trigger: str, proxy: str | None,
     timezone_offset_min: str, countries: list[str], reporter, operation_context,
@@ -505,6 +539,7 @@ def _run_country_plan_checks(
             made_progress = True
             route = None
             answer = None
+            plan_session = None
             rows, progress = plan_countries.update_country_progress(
                 account_id, country, progress, action="wait_start", fence=fence, slice_seconds=5,
             )
@@ -564,8 +599,11 @@ def _run_country_plan_checks(
                     raise TimeoutError("国家查询总期限已到")
                 # 一轮套餐请求仍可能附带一次额度请求，两次共用剩余期限。
                 # 换线也共用 Run 中已冻结的套餐请求总次数。
+                plan_session = _plan_check_session(route, account_id, email)
+                plan_kwargs = ({"session": plan_session} if plan_session is not None
+                               else {"proxy": route.proxy_url})
                 answer = check_account_plan(
-                    access_token, proxy=route.proxy_url, timezone_offset_min=timezone_offset_min,
+                    access_token, **plan_kwargs, timezone_offset_min=timezone_offset_min,
                     timeout=min(timeout, remaining / 2), max_attempts=1, retry_delay=0,
                     deadline_at=progress["deadline_at"],
                     include_checkout=include_checkout, checkout_country=country,
@@ -579,6 +617,11 @@ def _run_country_plan_checks(
             except Exception as exc:
                 answer = {"ok": False, "checked_at": now_iso(), "error": sanitize_promotion_text(f"{type(exc).__name__}: {exc}")}
             finally:
+                if plan_session is not None:
+                    try:
+                        plan_session.close()
+                    except Exception:
+                        pass
                 if route is not None:
                     from core.accounts.operation_results import AccountRouteCleanup
                     if isinstance(route, AccountRouteCleanup):
