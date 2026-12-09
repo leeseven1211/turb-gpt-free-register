@@ -66,6 +66,10 @@ const LIST_FACET_LABELS = {
     invalid_other:'失效 · 其他', none:'无 Token',
   },
   password: {has:'本地已保存', none:'本地未保存'},
+  quota: {
+    five_hour:'5H', daily:'DAY', weekly:'WEEKLY', monthly:'MONTH', custom:'CUSTOM', other:'其他额度窗口',
+    pending:'查询中', failed:'查询失败', empty:'未返回窗口', unqueried:'未查询',
+  },
   totp: {enabled:'已启用', disabled:'未启用'},
   risk: {detected:'已收到', clear:'未发现', pending:'待处理'},
   promotion: {
@@ -197,6 +201,7 @@ function taskProgressStepMatches(step, filter) {
 function facetLabel(group, value) {
   const key = String(value || '').toLowerCase();
   if (group === 'plan') return key === 'unqueried' ? '未查询' : key ? key.charAt(0).toUpperCase() + key.slice(1) : '-';
+  if (group === 'quota' && key.includes('+')) return key.split('+').map(kind => LIST_FACET_LABELS.quota[kind] || kind).join(' + ');
   return LIST_FACET_LABELS[group]?.[key] || key || '-';
 }
 function syncFacetSelect(id, items, {group='', allValue='', allLabel='全部', values=[], preserveSelected=false} = {}) {

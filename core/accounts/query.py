@@ -9,13 +9,14 @@ from typing import Any, Mapping
 
 FILTER_FIELDS = (
     "id", "email", "source", "registration_driver", "token", "password",
-    "promotion", "totp", "risk", "codex", "account_status", "email_status",
+    "promotion", "totp", "risk", "codex", "account_status", "email_status", "quota",
 )
 FIELD_LABELS = {
     "id": "账号 ID", "email": "邮箱 / 姓名", "source": "来源",
     "registration_driver": "注册驱动", "token": "Token", "password": "密码",
     "promotion": "套餐优惠", "totp": "2FA", "risk": "封号邮件",
     "codex": "Codex", "account_status": "账号状态", "email_status": "邮箱状态",
+    "quota": "额度",
 }
 PROMOTION_OFFER_VALUES = tuple(
     f"{plan}_{discount}" for plan in ("plus", "go") for discount in ("100", "50", "other")

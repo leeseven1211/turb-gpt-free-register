@@ -47,13 +47,13 @@ describe('账号列表 HTTP 读契约', () => {
       archived: 'only', q: 'note:"a/b & c" driver:protocol', date_from: '2026-11-01', date_to: '2026-11-15',
       plan: ['plus', 'free'], limit: 300000,
       filters: {id: '9007199254740993', email: 'some+name@example.test', source: ['outlook', 'icloud_hide'],
-        registration_driver: ['future_driver', 'protocol_oss_2'], token: ['none', 'has'], password: ['has'],
+        registration_driver: ['future_driver', 'protocol_oss_2'], token: ['none', 'has'], password: ['has'], quota: ['daily'],
         promotion: ['free_trial', 'none'], totp: ['disabled'], risk: ['pending'], codex: ['future_state'],
         account_status: ['active'], email_status: ['unmarked']},
     });
     expect(await api.list(spec, 2, 10, controller.signal)).toEqual(payload);
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      '/api/accounts?paged=1&page=2&page_size=10&archived=only&q=note%3A%22a%2Fb+%26+c%22+driver%3Aprotocol&date_from=2026-11-01&date_to=2026-11-15&email=some%2Bname%40example.test&plan=free%2Cplus&id=9007199254740993&source=icloud_hide%2Coutlook&registration_driver=future_driver%2Cprotocol_oss_2&token=has%2Cnone&password=has&promotion=free_trial%2Cnone&totp=disabled&risk=pending&codex=future_state&account_status=active&email_status=unmarked',
+      '/api/accounts?paged=1&page=2&page_size=10&archived=only&q=note%3A%22a%2Fb+%26+c%22+driver%3Aprotocol&date_from=2026-11-01&date_to=2026-11-15&email=some%2Bname%40example.test&plan=free%2Cplus&id=9007199254740993&source=icloud_hide%2Coutlook&registration_driver=future_driver%2Cprotocol_oss_2&token=has%2Cnone&password=has&quota=daily&promotion=free_trial%2Cnone&totp=disabled&risk=pending&codex=future_state&account_status=active&email_status=unmarked',
       {credentials: 'same-origin', signal: controller.signal},
     );
     // query.limit belongs to a fixed batch population; it must not override this page.
@@ -66,7 +66,7 @@ describe('账号列表 HTTP 读契约', () => {
     const controller = new AbortController();
     expect(await api.list(query.normalize(), 1, 10, controller.signal)).toEqual(emptyPage());
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      '/api/accounts?paged=1&page=1&page_size=10&archived=0&q=&date_from=&date_to=&email=&plan=&id=&source=&registration_driver=&token=&password=&promotion=&totp=&risk=&codex=&account_status=&email_status=',
+      '/api/accounts?paged=1&page=1&page_size=10&archived=0&q=&date_from=&date_to=&email=&plan=&id=&source=&registration_driver=&token=&password=&quota=&promotion=&totp=&risk=&codex=&account_status=&email_status=',
       {credentials: 'same-origin', signal: controller.signal},
     );
   });
@@ -88,7 +88,7 @@ describe('账号列表 HTTP 读契约', () => {
     const spec = query.normalize({archived: 'all', q: 'ID:17', filters: {email: 'fixture@example.test', promotion: ['none']}});
     expect(await api.statuses(spec, 3, 20, controller.signal)).toEqual(payload);
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      '/api/accounts/plan-check-status?paged=1&page=3&page_size=20&archived=all&q=ID%3A17&date_from=&date_to=&email=fixture%40example.test&plan=&id=&source=&registration_driver=&token=&password=&promotion=none&totp=&risk=&codex=&account_status=&email_status=&compact=1',
+      '/api/accounts/plan-check-status?paged=1&page=3&page_size=20&archived=all&q=ID%3A17&date_from=&date_to=&email=fixture%40example.test&plan=&id=&source=&registration_driver=&token=&password=&quota=&promotion=none&totp=&risk=&codex=&account_status=&email_status=&compact=1',
       {credentials: 'same-origin', signal: controller.signal},
     );
   });

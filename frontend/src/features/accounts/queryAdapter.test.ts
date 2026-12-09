@@ -19,7 +19,7 @@ describe('AccountQuery 唯一适配', () => {
     const {adapter} = setup();
     expect(plain(adapter.normalize())).toEqual({
       schema_version: 1, entity: 'account', archived: '0', team_scope: 'all', plus_scope: 'all', q: '', date_from: '', date_to: '', plan: [],
-      filters: {id: '', source: [], registration_driver: [], token: [], password: [], promotion: [],
+      filters: {id: '', source: [], registration_driver: [], token: [], password: [], quota: [], promotion: [],
         totp: [], risk: [], codex: [], account_status: [], email_status: [], email: ''},
       order: [{field: 'id', direction: 'desc'}], limit: null,
     });
@@ -55,7 +55,7 @@ describe('AccountQuery 唯一适配', () => {
       archived: 'all', q: '协议/jp 备注:"a/b 待整理"', date_from: '2026-11-01', date_to: '2026-11-15',
       email: '姓名,别名+mail@example.test', plan: 'unqueried,free,free', id: '9007199254740993',
       source: 'outlook,icloud_hide', registration_driver: 'protocol_oss_2,future_driver',
-      token: 'none,expired', password: 'none', promotion: 'discount,none', totp: 'disabled',
+      token: 'none,expired', password: 'none', quota: 'daily,five_hour+daily', promotion: 'discount,none', totp: 'disabled',
       risk: 'pending', codex: 'future_state', account_status: 'deactivated', email_status: 'invalid', limit: '500',
     });
     const input = params.toString();
@@ -72,7 +72,7 @@ describe('AccountQuery 唯一适配', () => {
       paged: '1', page: '3', page_size: '20', archived: 'all', q: '协议/jp 备注:"a/b 待整理"',
       date_from: '2026-11-01', date_to: '2026-11-15', email: '姓名,别名+mail@example.test', plan: 'free,unqueried',
       id: '9007199254740993', source: 'icloud_hide,outlook', registration_driver: 'future_driver,protocol_oss_2',
-      token: 'expired,none', password: 'none', promotion: 'discount,none', totp: 'disabled',
+      token: 'expired,none', password: 'none', quota: 'daily,five_hour+daily', promotion: 'discount,none', totp: 'disabled',
       risk: 'pending', codex: 'future_state', account_status: 'deactivated', email_status: 'invalid',
     });
     expect(serialized.toString()).toBe(legacy.toLegacy(result, {paged: '1', page: 3, page_size: 20}).toString());

@@ -283,6 +283,7 @@ class AccountGroupedFacetPayloadTests(PostgresTestCase):
             "codex": {"success": 1, "failed": 1, "skipped": 1},
             "account_status": {"active": 3, "deactivated": 1},
             "email_status": {"unmarked": 3, "invalid": 1},
+            "quota": {"unqueried": 4},
         }
         all_counts = {
             "source": {"outlook": 2, "icloud_hide": 1, "fixture_new_provider": 1},
@@ -302,6 +303,7 @@ class AccountGroupedFacetPayloadTests(PostgresTestCase):
             "codex": {"success": 2, "failed": 1, "skipped": 1},
             "account_status": {"active": 4, "deactivated": 1},
             "email_status": {"unmarked": 4, "invalid": 1},
+            "quota": {"unqueried": 5},
         }
         scopes = (
             ({}, {}, [self.ids[name] for name in ("dynamic", "blank", "historical", "live")],

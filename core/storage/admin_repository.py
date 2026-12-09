@@ -366,6 +366,30 @@ def _account_registration_driver_filter_sql(*, fallback_driver_sql: str | None =
     END"""
 
 
+# 额度类型取自界面正在展示的窗口；查询失败时仍使用保留的成功快照。
+# 仅在没有窗口时按单元格的优先级区分查询状态，不依赖可能残留的 quota_type。
+_ACCOUNT_QUOTA_VALUE = """COALESCE((
+    SELECT string_agg(q.kind, '+' ORDER BY CASE q.kind
+        WHEN 'five_hour' THEN 0 WHEN 'daily' THEN 1 WHEN 'weekly' THEN 2
+        WHEN 'monthly' THEN 3 WHEN 'custom' THEN 4 ELSE 5 END)
+    FROM (
+        SELECT DISTINCT CASE LOWER(w.value->>'kind')
+            WHEN 'five_hour' THEN 'five_hour' WHEN 'daily' THEN 'daily'
+            WHEN 'weekly' THEN 'weekly' WHEN 'monthly' THEN 'monthly'
+            WHEN 'custom' THEN 'custom' ELSE 'other' END AS kind
+        FROM jsonb_array_elements(CASE
+            WHEN jsonb_typeof(a.data->'quota_windows') = 'array'
+                THEN a.data->'quota_windows' ELSE '[]'::jsonb END) AS w(value)
+        WHERE w.value NOT IN ('null'::jsonb, 'false'::jsonb, '0'::jsonb, '\"\"'::jsonb)
+    ) q
+), CASE
+    WHEN LOWER(COALESCE(a.data->>'quota_status', '')) IN ('queued', 'running')
+        OR LOWER(COALESCE(a.plan_check_status, '')) IN ('queued', 'running') THEN 'pending'
+    WHEN LOWER(COALESCE(a.data->>'quota_status', '')) = 'failed' THEN 'failed'
+    WHEN LOWER(COALESCE(a.data->>'quota_status', '')) = 'success' THEN 'empty'
+    ELSE 'unqueried' END)"""
+
+
 def _account_facet_expressions(*, fallback_driver_sql: str | None = None) -> dict[str, str]:
     """列表筛选和选项统计共用同一组账号状态投影。"""
     return {
@@ -376,6 +400,7 @@ def _account_facet_expressions(*, fallback_driver_sql: str | None = None) -> dic
         "token": _ACCOUNT_TOKEN_STATE,
         "password": f"CASE WHEN {_ACCOUNT_PASSWORD_PRESENT} THEN 'has' ELSE 'none' END",
         "plan": _ACCOUNT_PLAN_VALUE,
+        "quota": _ACCOUNT_QUOTA_VALUE,
         "promotion": _ACCOUNT_PROMOTION_FACET_VALUE,
         "totp": f"CASE WHEN {_ACCOUNT_TOTP_PRESENT} THEN 'enabled' ELSE 'disabled' END",
         "risk": _ACCOUNT_RISK_VALUE,

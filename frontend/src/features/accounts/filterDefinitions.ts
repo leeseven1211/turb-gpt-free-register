@@ -2,7 +2,7 @@ import type {DeepReadonly} from 'vue';
 import type {AccountFacets} from '../../api/accounts';
 import type {AccountQuerySpec} from './queryAdapter';
 
-export type AccountFilterKey = 'id'|'email'|'source'|'registration_driver'|'token'|'account_status'|'password'|'plan'|'promotion'|'totp'|'risk'|'codex'|'date'|'email_status';
+export type AccountFilterKey = 'id'|'email'|'source'|'registration_driver'|'token'|'account_status'|'password'|'plan'|'quota'|'promotion'|'totp'|'risk'|'codex'|'date'|'email_status';
 export type AccountFilterField = Exclude<AccountFilterKey,'date'>|'date_from'|'date_to';
 export interface AccountColumn {key:AccountFilterKey;label:string;kind:'text'|'enum'|'date-range';group?:string;placeholder?:string;order?:readonly string[]}
 export type AccountFacetLabel = (group:string,value:string)=>string;
@@ -17,6 +17,7 @@ export const accountFilters:readonly AccountColumn[] = [
   {key:'account_status',label:'账号状态',kind:'enum',group:'account_status',order:['active','deactivated']},
   {key:'password',label:'账号密码',kind:'enum',group:'password'},
   {key:'plan',label:'套餐',kind:'enum',group:'plan'},
+  {key:'quota',label:'额度',kind:'enum',group:'quota'},
   {key:'promotion',label:'套餐优惠',kind:'enum',group:'promotion'},
   {key:'totp',label:'2FA',kind:'enum',group:'totp'},
   {key:'risk',label:'封号邮件',kind:'enum',group:'risk'},
@@ -27,7 +28,7 @@ export const accountFilters:readonly AccountColumn[] = [
 export function selectedValues(query:DeepReadonly<AccountQuerySpec>,key:AccountFilterKey):readonly string[] {
   if(key==='plan')return query.plan;
   if(key==='id'||key==='email'||key==='date')return [];
-  return query.filters[key];
+  return query.filters[key]||[];
 }
 export function textValue(query:DeepReadonly<AccountQuerySpec>,key:AccountFilterField):string {
   if(key==='date_from'||key==='date_to')return query[key];

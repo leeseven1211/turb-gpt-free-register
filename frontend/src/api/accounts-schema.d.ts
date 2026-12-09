@@ -253,6 +253,7 @@ export interface components {
             codex: string[];
             account_status: string[];
             email_status: string[];
+            quota?: string[];
         };
         /** @description 由既有 window.AccountQuery 规范化。ID/email 保持文本，枚举只按现 JS 去重排序；limit 属于批次名单，不自动进入列表 URL。 */
         AccountQuerySpec: {
@@ -588,6 +589,7 @@ export interface components {
             codex?: components["schemas"]["AccountFacet"][];
             account_status?: components["schemas"]["AccountFacet"][];
             email_status?: components["schemas"]["AccountFacet"][];
+            quota?: components["schemas"]["AccountFacet"][];
         };
         AccountSearchTerm: {
             field: string;
@@ -874,6 +876,8 @@ export interface operations {
                 token?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
                 password?: string;
+                /** @description 额度窗口完整组合，多选使用逗号分隔；例如 daily 或 five_hour+daily。无窗口时为 pending、failed、empty、unqueried。 */
+                quota?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
                 promotion?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
@@ -975,6 +979,8 @@ export interface operations {
                 token?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
                 password?: string;
+                /** @description 额度窗口完整组合，多选使用逗号分隔；例如 daily 或 five_hour+daily。无窗口时为 pending、failed、empty、unqueried。 */
+                quota?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */
                 promotion?: string;
                 /** @description 逗号多值，保留未知值，由服务端规范化。 */

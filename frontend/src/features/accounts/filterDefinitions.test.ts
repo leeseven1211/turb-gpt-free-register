@@ -145,7 +145,7 @@ describe('旧版账号分面标签',()=>{
  it('将 team_eligible 显示为 Team 优惠',()=>{
   const source=readFileSync(resolve(process.cwd(),'../webui/static/js/shared/common.js'),'utf8');
   const sandbox={document:{querySelector:()=>null,querySelectorAll:()=>[],getElementById:()=>null,addEventListener:()=>{},body:{}},
-   window:{addEventListener:()=>{}},MutationObserver:class{observe(){}},setInterval:()=>0,clearInterval:()=>{},console};
+   window:{addEventListener:()=>{},setTimeout:()=>0},MutationObserver:class{observe(){}},setInterval:()=>0,clearInterval:()=>{},console};
   runInNewContext(source,sandbox,{filename:'common.js'});
   expect((sandbox as unknown as {facetLabel:(group:string,value:string)=>string}).facetLabel('promotion','team_eligible')).toBe('Team 优惠');
   expect((sandbox as unknown as {facetLabel:(group:string,value:string)=>string}).facetLabel('promotion','pending')).toBe('待查询 / 查询中');

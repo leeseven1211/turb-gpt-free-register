@@ -37,7 +37,7 @@ interface DetailEntry {
 }
 const FACET_TTL_MS = 30_000;
 const detailKeys = ['account_promotions', 'promotion_query_snapshot', 'plan_check_country_results'] as const;
-const facetKeys = ['source', 'registration_driver', 'token', 'password', 'plan', 'promotion', 'totp',
+const facetKeys = ['source', 'registration_driver', 'token', 'password', 'plan', 'quota', 'promotion', 'totp',
   'risk', 'codex', 'account_status', 'email_status'] as const;
 
 function copy<T>(value: T): T {
@@ -118,7 +118,7 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
   function keepSelectedFacets(incoming: AccountFacets): AccountFacets {
     const result = copy(incoming);
     for (const key of facetKeys) {
-      const chosen = key === 'plan' ? query.value.plan : query.value.filters[key];
+      const chosen = key === 'plan' ? query.value.plan : query.value.filters[key]||[];
       if (!chosen.length) continue;
       const entries = result[key] ?? [];
       result[key] = [...entries, ...chosen.filter(value => !entries.some(item => item.value === value))

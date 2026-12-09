@@ -176,6 +176,14 @@
           },
           {
             "in": "query",
+            "name": "quota",
+            "description": "额度窗口完整组合，多选使用逗号分隔；例如 daily 或 five_hour+daily。无窗口时为 pending、failed、empty、unqueried。",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "promotion",
             "description": "逗号多值，保留未知值，由服务端规范化。",
             "schema": {
@@ -443,6 +451,14 @@
             "in": "query",
             "name": "password",
             "description": "逗号多值，保留未知值，由服务端规范化。",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quota",
+            "description": "额度窗口完整组合，多选使用逗号分隔；例如 daily 或 five_hour+daily。无窗口时为 pending、failed、empty、unqueried。",
             "schema": {
               "type": "string"
             }
@@ -1347,6 +1363,12 @@
             }
           },
           "email_status": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "quota": {
             "type": "array",
             "items": {
               "type": "string"
@@ -2847,6 +2869,12 @@
             }
           },
           "email_status": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountFacet"
+            }
+          },
+          "quota": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AccountFacet"

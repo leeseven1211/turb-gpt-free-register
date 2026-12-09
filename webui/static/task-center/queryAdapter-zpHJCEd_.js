@@ -68,6 +68,12 @@ var e = [
 		group: "plan"
 	},
 	{
+		key: "quota",
+		label: "额度",
+		kind: "enum",
+		group: "quota"
+	},
+	{
 		key: "promotion",
 		label: "套餐优惠",
 		kind: "enum",
@@ -105,7 +111,7 @@ var e = [
 	}
 ];
 function t(e, t) {
-	return t === "plan" ? e.plan : t === "id" || t === "email" || t === "date" ? [] : e.filters[t];
+	return t === "plan" ? e.plan : t === "id" || t === "email" || t === "date" ? [] : e.filters[t] || [];
 }
 function n(e, t) {
 	return t === "date_from" || t === "date_to" ? e[t] : t === "id" || t === "email" ? e.filters[t] : "";

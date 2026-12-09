@@ -2,7 +2,7 @@ import { $ as e, A as t, C as n, D as r, F as i, G as a, H as o, K as s, L as c,
 import { r as V } from "./teams-BNl7iKm1.js";
 import { n as H, r as U, t as W } from "./ListFilterSummary-zBu2IL_F.js";
 import { t as G } from "./ListPagination-ByHm9pcR.js";
-import { a as K, c as q, i as J, l as Y, n as ee, o as te, r as X, s as ne, t as re } from "./queryAdapter-CmYvpGYq.js";
+import { a as K, c as q, i as J, l as Y, n as ee, o as te, r as X, s as ne, t as re } from "./queryAdapter-zpHJCEd_.js";
 import { i as ie, n as ae, r as oe, t as se } from "./PopoverTrigger-BeUXgIS1.js";
 import { n as ce, t as le } from "./ColumnResizer-C1HqevWn.js";
 import { t as ue } from "./TableState-s-z3Xbs6.js";
@@ -791,6 +791,7 @@ var Ee = Object.freeze([
 		key: "quota",
 		label: "额度",
 		className: "col-quota",
+		filter: "quota",
 		cell: "quota"
 	},
 	{
@@ -1302,6 +1303,7 @@ var lt = ["aria-busy"], ut = ["data-stale"], dt = [
 	"token",
 	"password",
 	"plan",
+	"quota",
 	"promotion",
 	"totp",
 	"risk",
@@ -1360,7 +1362,7 @@ function Kt(e, n) {
 	function re(e) {
 		let t = Q(e);
 		for (let e of Bt) {
-			let n = e === "plan" ? r.value.plan : r.value.filters[e];
+			let n = e === "plan" ? r.value.plan : r.value.filters[e] || [];
 			if (!n.length) continue;
 			let i = t[e] ?? [];
 			t[e] = [...i, ...n.filter((e) => !i.some((t) => t.value === e)).map((e) => ({

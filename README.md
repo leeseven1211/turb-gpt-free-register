@@ -794,6 +794,8 @@ Team 管理列表可从操作菜单删除工作区。删除会清理本地绑定
 
 账号查询支持 `plus_scope=plus|non_plus|all` 和 `team_scope=team|non_team|all`，两者省略时均为 `all`。Plus 视图使用 `plus_scope=plus&archived=0`，Team 视图使用 `team_scope=team&archived=0`，活跃视图使用 `plus_scope=non_plus&team_scope=non_team&archived=0`，归档视图使用 `archived=only`。活跃视图的列表、轮询、计数、分面及批量名单统一排除内置 `local` 来源中尚未释放的销售条目；`archived=all` 仍能读取源账号。
 
+「额度」列支持按已保存的完整窗口组合多选筛选，例如 `DAY` 与 `5H + DAY`；同列多选取并集，并与其他列条件联动。无窗口时可按未查询、查询中、查询失败、未返回窗口筛选；本次查询失败但保留历史窗口的账号仍按显示的窗口组合匹配。筛选同时用于分页、轮询、计数、跨页选择及批量账号范围。
+
 新增加入遵守单账号单本地 Team 占用。已购席位未知时必须配置含母号的 `planned_member_limit`；已购为零不回退。成员、邀请及本地预留去重后评估容量，名单不完整时等待同步，不将未知人数算作零。远端加入与本地保存分别记录，未知回执、停止或失败不会自动释放可能已产生效果的占位，同 Team 可继续或重跑。具体恢复、事实消退和加密会话边界见[存储架构](docs/architecture/storage-architecture.md#team-工作区与加入事实)。
 
 批量名单通过既有 selection API 的 `team_join/v1` 和 `parameters.team_id` 固定；通用批量创建目录继续只列原六类操作，Team 专用元数据位于 `selection_operations`，执行提交走 `/api/teams/{team_id}/join`。所有新 Team 写入使用统一幂等键命名空间，读接口与 `join-preview` 不登录、不请求远端、不写入占位。

@@ -17,7 +17,7 @@ export const accountColumns:readonly AccountTableColumn[]=[
   {key:'account_status',label:'账号状态',className:'col-account-status',filter:'account_status',cell:'account_status'},
   {key:'password',label:'账号密码',className:'col-small col-password',filter:'password',cell:'password'},
   {key:'plan',label:'套餐',className:'col-plan',filter:'plan',cell:'plan'},
-  {key:'quota',label:'额度',className:'col-quota',cell:'quota'},
+  {key:'quota',label:'额度',className:'col-quota',filter:'quota',cell:'quota'},
   {key:'promotion',label:'套餐优惠',className:'col-trial',filter:'promotion',cell:'promotion'},
   {key:'totp',label:'2FA',className:'col-small col-2fa',filter:'totp',cell:'totp'},
   {key:'risk',label:'封号邮件',className:'col-risk-mail',filter:'risk',cell:'risk'},

@@ -6,6 +6,7 @@ window.AccountQuery = (() => {
     ['registration_driver', '注册驱动', 'accountRegistrationDriverFilterV2', 'select'],
     ['token', 'Token 状态', 'accountTokenFilterV2', 'select'],
     ['password', '账号密码', 'accountPasswordFilterV2', 'select'],
+    ['quota', '额度', 'accountQuotaFilterV2', 'select'],
     ['promotion', '套餐优惠', 'accountTrialFilterV2', 'select'],
     ['totp', '2FA', 'accountTotpFilterV2', 'select'],
     ['risk', '封号邮件', 'accountRiskFilterV2', 'select'],
