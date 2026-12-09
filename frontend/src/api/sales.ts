@@ -17,6 +17,7 @@ export interface SalesProduct {id:number;shop_id:number;external_product_id:stri
 export interface SalesEvent {id:number;item_id:number;event:string;changes:Record<string,unknown>;created_at:string}
 export interface SalesReceipt {id:number;status:string;error_code?:string;message?:string}
 export interface SalesBatchResponse {ok:true;items:SalesReceipt[];total:number;success_count:number;failed_count:number}
+export interface SalesReleaseResponse extends SalesBatchResponse {released_count:number}
 export interface SalesAcceptedResponse {ok:true;accepted:true;task_id:string;run_id:string;status:string}
 export interface SalesApi {
   list(params:SalesListParams):Promise<SalesListResponse>;
@@ -25,6 +26,7 @@ export interface SalesApi {
   products(shopId:number):Promise<{ok:true;products:SalesProduct[]}>;
   addItems(body:{source_id:string;account_ids:number[]}):Promise<SalesBatchResponse>;
   changeStatus(body:{item_ids:number[];status:SalesStatus;channel?:string;price?:number|null;currency?:string;sold_at?:string;note?:string}):Promise<SalesBatchResponse>;
+  releaseItems(body:{item_ids:number[]}):Promise<SalesReleaseResponse>;
   listItems(body:{shop_id:number;product_id:number;item_ids:number[];request_key:string}):Promise<SalesAcceptedResponse>;
   checkShop(shopId:number):Promise<{ok:true;shop:SalesShop;capabilities:Record<string,unknown>;product_count:number;external_shop_id:string}>;
   syncShop(shopId:number,requestKey?:string):Promise<SalesAcceptedResponse>;
@@ -51,6 +53,9 @@ export function createSalesApi(request:Requester=defaultRequest):SalesApi {
     async products(shopId){return ok(await request(`/api/sales/shops/${encodeURIComponent(shopId)}/products`),'products') as {ok:true;products:SalesProduct[]};},
     async addItems(body){return ok(await request('/api/sales/items/add',json(body)),'items') as SalesBatchResponse;},
     async changeStatus(body){return ok(await request('/api/sales/items/status',json(body)),'items') as SalesBatchResponse;},
+    async releaseItems(body) {
+      return ok<SalesReleaseResponse>(await request('/api/sales/items/release',json(body)),'items');
+    },
     async listItems(body){return ok(await request('/api/sales/list',json(body)) as unknown) as SalesAcceptedResponse;},
     async checkShop(shopId){return ok(await request(`/api/sales/shops/${encodeURIComponent(shopId)}/check`,json({}))) as {ok:true;shop:SalesShop;capabilities:Record<string,unknown>;product_count:number;external_shop_id:string};},
     async syncShop(shopId,requestKey){return ok(await request(`/api/sales/shops/${encodeURIComponent(shopId)}/sync`,json(requestKey?{request_key:requestKey}:{}))) as SalesAcceptedResponse;},
