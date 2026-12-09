@@ -402,13 +402,16 @@ def _account_password_change_required_sql() -> str:
     """与密码结果展示使用相同历史兼容规则，避免筛选和单元格不一致。"""
     codes = ", ".join(f"'{code}'" for code in PASSWORD_CHANGE_CODES)
     def required(field: str) -> str:
-        value = f"COALESCE(a.data->>'{field}', '')"
+        value = f"COALESCE(password_meta.{field}, '')"
         return f"(LOWER(BTRIM({value})) IN ({codes}) OR strpos({value}, '{PASSWORD_CHANGE_MESSAGE}') > 0)"
-    return f"""(COALESCE(a.data->>'last_password_auth_status', '') = 'change_required'
-        OR (NOT (COALESCE(a.data->>'last_password_auth_status', '') IN ('verified', 'accepted')
-                     AND a.data->>'last_auth_error_code' IS NOT NULL
-                     AND a.data->>'last_auth_error_code' = '')
-            AND ({required('last_auth_error_code')} OR {required('live_check_error')})))"""
+    # data 可含较大的会话与历史记录；一次解包三个字段，避免每次 ->> 都重复解压 TOAST。
+    return f"""(SELECT COALESCE(password_meta.last_password_auth_status, '') = 'change_required'
+        OR (NOT (COALESCE(password_meta.last_password_auth_status, '') IN ('verified', 'accepted')
+                     AND password_meta.last_auth_error_code IS NOT NULL
+                     AND password_meta.last_auth_error_code = '')
+            AND ({required('last_auth_error_code')} OR {required('live_check_error')}))
+        FROM jsonb_to_record(a.data) AS password_meta(
+            last_password_auth_status text, last_auth_error_code text, live_check_error text))"""
 
 
 def _account_facet_expressions(*, fallback_driver_sql: str | None = None) -> dict[str, str]:
