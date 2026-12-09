@@ -26,7 +26,7 @@ LEGACY_GROUPS = (
     ("account_state", "identified", """
         extract_country_mismatch extract_nonzero_amount extract_promotion_not_applied
         historical_listing_invalid_status sales_shop_archived sold_listing_immutable sold_status_immutable
-        sales_item_released sales_release_sold
+        sales_item_released sales_release_sold sales_readd_requires_reconciliation
     """),
     ("remote_service", "identified", """
         extract_cdk_invalid extract_checkout_risk_blocked extract_checkout_unusual_activity

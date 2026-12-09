@@ -543,7 +543,7 @@ def get_product(product_id: int, *, conn=None) -> dict | None:
 
 
 def add_item(*, source_id: str, account_id: int, email: str, plan: str = "",
-             note: str = "", conn=None) -> dict:
+             note: str = "", restore_released: bool = False, conn=None) -> dict:
     with _tx(conn) as tx, tx.cursor() as cur:
         cur.execute(f"SELECT 1 FROM {_table('sales_sources')} WHERE id=%s", (source_id,))
         if cur.fetchone() is None:
@@ -565,7 +565,9 @@ def add_item(*, source_id: str, account_id: int, email: str, plan: str = "",
         else:
             cur.execute(
                 f"""
-                SELECT id, status, shop_id, product_id, fingerprint, delivery_ciphertext
+                SELECT id, status, sync_status, shop_id, product_id, fingerprint,
+                    delivery_ciphertext, external_inventory_id, listing_binding,
+                    order_ref, order_amount, paid_at, order_status, sold_at, listed_at
                 FROM {_table('sales_items')}
                 WHERE source_id=%s AND account_id=%s
                 FOR UPDATE
@@ -574,6 +576,40 @@ def add_item(*, source_id: str, account_id: int, email: str, plan: str = "",
             )
             existing = cur.fetchone()
             item_id = existing["id"]
+            if restore_released and existing["sync_status"] == "released":
+                # 只有显式加入才能恢复纯待售条目，历史同步继续保留释放保护。
+                cur.execute(
+                    f"SELECT EXISTS(SELECT 1 FROM {_table('sales_item_events')} WHERE item_id=%s AND ("
+                    "event IN ('freeze_listing', 'confirm_inventory', 'inventory_target_reconciled', 'order_status') "
+                    "OR changes->>'status' IN ('listed', 'sold') "
+                    "OR NULLIF(changes->>'shop_id', '') IS NOT NULL "
+                    "OR NULLIF(changes->>'product_id', '') IS NOT NULL "
+                    "OR NULLIF(changes->>'external_inventory_id', '') IS NOT NULL "
+                    "OR NULLIF(changes->>'order_ref', '') IS NOT NULL "
+                    "OR changes->>'order_amount' IS NOT NULL)) AS has_history",
+                    (item_id,),
+                )
+                has_history = cur.fetchone()["has_history"]
+                if has_history or existing["status"] != "for_sale" or existing["order_amount"] is not None or any(
+                    existing[field] for field in (
+                        "shop_id", "product_id", "fingerprint", "delivery_ciphertext",
+                        "external_inventory_id", "listing_binding", "order_ref",
+                        "paid_at", "order_status", "sold_at", "listed_at",
+                    )
+                ):
+                    raise _error(
+                        "sales_readd_requires_reconciliation",
+                        "该条目保留历史上架、库存或订单记录，需先核对销售历史后再加入贩卖区",
+                        409,
+                    )
+                cur.execute(
+                    f"UPDATE {_table('sales_items')} SET sync_status='idle', "
+                    "error_code='', error_message='', updated_at=now() WHERE id=%s",
+                    (item_id,),
+                )
+                _insert_event(cur, item_id, "readded", {
+                    "sync_status": "idle", "reason": "主动重新加入贩卖区",
+                })
             if (
                 existing["status"] == "for_sale"
                 and not existing["shop_id"]

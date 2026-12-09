@@ -113,6 +113,7 @@ SALES_ERROR_DETAILS: dict[str, tuple[str, str]] = {
     "sales_browser_multiple_accounts": ("SALES-BROWSER-ACCOUNTS", "多个商户登录态需选择"),
     "sales_executor_disabled": ("SALES-EXECUTOR-403", "销售执行端未配置"),
     "sales_item_released": ("SALES-RELEASED", "销售条目已释放"),
+    "sales_readd_requires_reconciliation": ("SALES-READD-RECONCILE", "重新加入前需核对历史"),
     "sales_release_busy": ("SALES-RELEASE-BUSY", "销售释放等待任务结束"),
     "sales_release_sold": ("SALES-RELEASE-SOLD", "销售条目已有订单事实"),
     "sales_release_inventory_present": ("SALES-RELEASE-INVENTORY", "平台库存尚未撤回"),

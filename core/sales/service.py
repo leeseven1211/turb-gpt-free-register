@@ -207,10 +207,14 @@ def add_accounts(source_id, account_ids):
             if account is None:
                 results[account_id] = _result(account_id, error=_missing_account(), account_id=account_id)
                 continue
-            item = store.add_item(
-                source_id=source_id, account_id=account_id, email=account["email"],
-                plan=account.get("plan", ""), conn=conn,
-            )
+            try:
+                item = store.add_item(
+                    source_id=source_id, account_id=account_id, email=account["email"],
+                    plan=account.get("plan", ""), restore_released=True, conn=conn,
+                )
+            except SalesError as error:
+                results[account_id] = _result(account_id, error=error, account_id=account_id)
+                continue
             results[account_id] = _result(item["id"], item["status"], account_id=account_id)
     return _summary([results[account_id] for account_id in requested])
 

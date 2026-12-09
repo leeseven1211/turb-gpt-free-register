@@ -818,6 +818,7 @@ CAUSE_CODE_LABELS.update({
     'shop_delete_busy': '店铺删除繁忙',
     'sales_shop_archived': '店铺已归档',
     'sales_item_released': '销售条目已释放',
+    'sales_readd_requires_reconciliation': '重新加入前需核对历史',
     'sales_release_busy': '销售释放等待任务结束',
     'sales_release_sold': '销售条目已有订单事实',
     'sales_release_inventory_present': '平台库存尚未撤回',

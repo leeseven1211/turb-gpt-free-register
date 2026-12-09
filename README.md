@@ -151,6 +151,8 @@ PostgreSQL 保留修复阶段、原目标、任务引用、AT 摘要和重试时
 
 在贩卖区可从条目行内点击「移出贩卖区」，也可跨页勾选后批量移出。请先撤回平台对应库存并等待同店活动销售任务结束。确认移出后，页面调用 `POST /api/sales/items/release`，请求 `{item_ids:[...]}`。服务回读平台库存和订单，只释放库存已撤回、未售且无成交或订单事实的条目。释放后保留源账号、原归档状态和销售历史，条目退出销售列表与周期历史同步。页面保留失败项的勾选并显示逐项原因。
 
+没有上架、库存或订单事实的移出条目，可从账号列表重新加入，原条目恢复待售并保留移出及重新加入历史；重复加入不会重复记录恢复事件。保留历史上架、库存指纹或订单事实的条目返回 `sales_readd_requires_reconciliation`，需先核对历史，不再提示加入成功；同批其他账号继续处理。后台历史同步不会自动恢复已移出条目。
+
 同一资料误放入本店多个商品时，可用维护命令 `python tools/migrations/reconcile_sales_inventory.py --manifest <清单路径>` 预览，核对后加 `--apply` 执行。清单只含 `shop_id`、`retain_product_id`、`remove_product_id` 和 `moves`（每项为 `item_id`、`from_inventory_id`、`to_inventory_id`），库存编号使用字符串；命令按清单保留可售库存较少的商品，核验完整冻结资料与全店订单，逐条撤回指定重复库存并回读确认，再原子校正原销售映射、保留变更事件。已售或有订单事实时拒绝迁移；中途回执丢失时可用原清单重跑，按实际库存回读恢复。若期间发生真实成交则需按订单单独对账；来源账号和交付资料保持不变。
 
 设计与接口边界见[贩卖区设计](docs/superpowers/specs/2026-11-27-account-sales-design.md)和[协作契约](docs/superpowers/specs/2026-11-27-account-sales-contract.md)。
