@@ -83,6 +83,7 @@ const LIST_FACET_LABELS = {
   },
   codex: {success:'已通过', retrying:'进行中', failed:'失败', stopped:'已停止', deactivated:'已停用', skipped:'已跳过', missing:'缺失'},
   account_status: {active:'未废号', deactivated:'已废号', unknown:'未查活'},
+  email_status: {invalid:'邮箱失效', unmarked:'未标记失效'},
   task_type: {
     registration:'注册', registration_resume:'继续邮箱验证', twofa_retry:'2FA 配置补跑',
     account_setup_retry:'账号配置补跑', password_setup:'补密码', twofa_setup:'补 2FA', account_completion:'补全账号',
