@@ -83,7 +83,7 @@ class Session:
         if isinstance(self.authorize_response, Exception):
             raise self.authorize_response
         if self.authorize_response is not None:
-            return self.authorize_response
+            return self.authorize_response(self) if callable(self.authorize_response) else self.authorize_response
         location = self.redirect(self) if self.redirect else CALLBACK + "?" + urlencode({
             "code": PRIVATE_CODE, "state": self.params["state"],
         })
@@ -94,6 +94,26 @@ class Session:
         if isinstance(self.token_response, Exception):
             raise self.token_response
         return self.token_response(self) if callable(self.token_response) else self.token_response
+
+
+class WreqResponseSession(Session):
+    """仅替代远端 I/O，保留真实 wreq 响应与响应头适配。"""
+
+    @staticmethod
+    def _adapt(response, url):
+        import wreq
+        from core.network.wreq_transport import WreqHttpResponse
+
+        body = json.dumps(response.payload) if response.payload is not None else response.text
+        return WreqHttpResponse(SimpleNamespace(
+            status=response.status_code, url=url, headers=wreq.HeaderMap(response.headers), text=lambda: body,
+        ))
+
+    def get(self, url, **kwargs):
+        return self._adapt(super().get(url, **kwargs), url)
+
+    def post(self, url, **kwargs):
+        return self._adapt(super().post(url, **kwargs), url)
 
 
 class PlatformOAuthTests(unittest.TestCase):
@@ -151,6 +171,40 @@ class PlatformOAuthTests(unittest.TestCase):
             "eyJuYW1lIjoiYXV0aDAtc3BhLWpzIiwidmVyc2lvbiI6IjEuMjEuMCJ9",
             session.calls[1][2]["headers"]["auth0-client"],
         )
+
+    def test_wreq_redirect_headers_allow_authorization_and_token_exchange(self):
+        for status, header in ((302, "Location"), (307, "location"), (302, "lOcAtIoN")):
+            with self.subTest(status=status, header=header):
+                session = WreqResponseSession(authorize_response=lambda s: Response(status, headers={
+                    header: CALLBACK + "?" + urlencode({"code": PRIVATE_CODE, "state": s.params["state"]}),
+                }))
+
+                result = platform_oauth.obtain_platform_credentials(session, EMAIL)
+
+                self.assertEqual(PRIVATE_RT, result.refresh_token)
+                self.assertEqual(["GET", "POST"], [call[0] for call in session.calls])
+                self.assertEqual("https://auth.openai.com/api/accounts/oauth/token", session.calls[1][1])
+                self.assertEqual(PRIVATE_CODE, session.calls[1][2]["json"]["code"])
+                self.assertTrue(all(call[2]["allow_redirects"] is False for call in session.calls))
+
+    def test_wreq_redirect_headers_still_reject_untrusted_targets_before_token_exchange(self):
+        for target in ("https://evil.test/", "https://platform.openai.com.evil.test/auth/callback"):
+            with self.subTest(target=target):
+                session = WreqResponseSession(authorize_response=Response(302, location=target))
+                self.assert_error(session, "c2a_platform_redirect_rejected")
+                self.assertEqual(["GET"], [call[0] for call in session.calls])
+
+    def test_wreq_cf_mitigated_header_classifies_challenge_without_body_markers(self):
+        for phase in ("authorize_response", "token_response"):
+            with self.subTest(phase=phase):
+                session = WreqResponseSession(**{
+                    phase: Response(403, headers={"Cf-Mitigated": "challenge"}, text="private-body"),
+                })
+                self.assert_error(session, "c2a_platform_cloudflare_challenge")
+                self.assertEqual(
+                    ["GET"] if phase == "authorize_response" else ["GET", "POST"],
+                    [call[0] for call in session.calls],
+                )
 
     def test_each_attempt_has_new_authorization_state_nonce_and_verifier(self):
         first, second = Session(), Session()

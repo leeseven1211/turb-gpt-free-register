@@ -80,8 +80,10 @@ def _email(value: Any) -> str:
 
 def _header(response: Any, key: str) -> str:
     headers = getattr(response, "headers", {})
-    if isinstance(headers, Mapping):
-        for name, value in headers.items():
+    # wreq 的响应头视图提供 items()，但没有继承 Mapping。
+    items = getattr(headers, "items", None)
+    if callable(items):
+        for name, value in items():
             if isinstance(name, str) and name.casefold() == key.casefold() and isinstance(value, str):
                 return value
     return ""
