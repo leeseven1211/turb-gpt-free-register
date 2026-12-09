@@ -1125,6 +1125,13 @@ def _list_account_facet_query(
         team_scope=team_scope, plus_scope=plus_scope,
     )
     base_clause = f" WHERE {' AND '.join(base_where)}" if base_where else ""
+    if page_projection and _account_password_combined_facets_eligible(
+        request, plan=plan, q=q, date_from=date_from, date_to=date_to,
+    ):
+        sql, values = _account_password_combined_facets_sql(
+            accounts, request, base_clause, facet_params, page_projection,
+        )
+        return sql, values, True
     # 搜索结果与分面基集相同时，共用已物化的匹配账号，避免再次运行搜索谓词。
     share_search_scope = bool(q) and clause == base_clause and params == facet_params
     if _account_list_grouped_facets_eligible(
@@ -1252,6 +1259,61 @@ def _account_password_shared_page_eligible(request: PageRequest, *, plan: str, q
         and all(key == "password" or not _text(value)
                 for key, value in request.filters.items())
     )
+
+
+def _account_password_combined_facets_eligible(request: PageRequest, **scope) -> bool:
+    """仅需改密单列复用全范围密码事实，避免扩大高命中率筛选的投影。"""
+    return (_filter_values(request.filters.get("password")) == ["change_required"]
+            and _account_password_shared_page_eligible(request, **scope))
+
+
+def _account_password_combined_facets_sql(
+    accounts: str, request: PageRequest, base_clause: str, base_params: list[Any],
+    page_projection: str,
+) -> tuple[str, list[Any]]:
+    """密码自排除统计读取全范围，其余分面只投影已匹配账号。"""
+    password = _account_facet_expressions(metadata_ref="password_meta")["password"]
+    expressions = {
+        key: value for key, value in _account_facet_expressions(metadata_ref="quota_meta").items()
+        if key != "password"
+    }
+    columns = ", ".join(f"{value} AS {key}" for key, value in expressions.items())
+    columns += ", a.id AS __account_id, a.account_snapshot_presence AS __snapshot_presence"
+    values = ", ".join(f"('{key}', b.{key})" for key in expressions)
+    static = ("NULL::text AS latest, NULL::text AS offer_plan, NULL::text AS offer_kind, "
+              "NULL::numeric AS offer_percentage, NULL::numeric AS offer_periods, NULL::text AS offer_period")
+    dynamic, dynamic_params = _promotion_dynamic_facet_sql(
+        selected_values=[], selected_legacy_values=[], other_predicates=[],
+        other_params=[], include_latest=True,
+    )
+    sql = f"""WITH password_seed AS MATERIALIZED (
+        SELECT a.id, a.updated_at, {password} AS password FROM {accounts} a
+        CROSS JOIN LATERAL jsonb_to_record(a.data) AS password_meta(
+            last_password_auth_status text, last_auth_error_code text, live_check_error text)
+        {base_clause}
+    ), matched AS MATERIALIZED (
+        SELECT id, updated_at FROM password_seed
+         WHERE string_to_array(password, ',') && %s::text[]
+    ), base AS MATERIALIZED (
+        SELECT {columns} FROM matched m JOIN {accounts} a ON a.id=m.id
+        CROSS JOIN LATERAL jsonb_to_record(a.data) AS quota_meta(quota_windows jsonb, quota_status text)
+    ), summary AS (
+        SELECT 'password'::text AS facet, password AS value, COUNT(*) AS count, {static}
+          FROM password_seed GROUP BY password
+        UNION ALL
+        SELECT f.facet, f.value, COUNT(*) AS count, {static} FROM base b
+        CROSS JOIN LATERAL (VALUES {values}) AS f(facet,value)
+         WHERE NULLIF(f.value, '') IS NOT NULL GROUP BY f.facet, f.value
+        {dynamic}
+        UNION ALL SELECT NULL, NULL, COUNT(*), MAX(updated_at),
+                         NULL, NULL, NULL::numeric, NULL::numeric, NULL FROM matched
+    ), page_ids AS MATERIALIZED (
+        SELECT id FROM matched ORDER BY id DESC LIMIT %s OFFSET %s
+    )
+    SELECT page.*, summary.* FROM (
+        SELECT {page_projection} FROM page_ids JOIN {accounts} a ON a.id=page_ids.id
+    ) page FULL JOIN summary ON FALSE ORDER BY page.id DESC NULLS LAST"""
+    return sql, [*base_params, ["change_required"], *dynamic_params, request.limit, request.offset]
 
 
 def _account_password_page_sql(accounts: str, selected: str, clause: str) -> str:

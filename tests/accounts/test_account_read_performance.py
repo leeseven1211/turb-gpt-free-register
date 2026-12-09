@@ -126,7 +126,8 @@ class AccountReadPerformanceTests(PostgresTestCase):
                 yield Connection(connection)
 
         request = repo.PageRequest(page=2, page_size=2, filters={"password": "change_required"})
-        for reader, options in ((repo.list_accounts, {"include_facets": False}),
+        for reader, options in ((repo.list_accounts, {"include_facets": True}),
+                                (repo.list_accounts, {"include_facets": False}),
                                 (repo.list_account_statuses, {"compact": True})):
             statements.clear()
             with patch.object(repo, "_connect", side_effect=capture):
@@ -148,6 +149,40 @@ class AccountReadPerformanceTests(PostgresTestCase):
                                 (repo.list_account_statuses, {"compact": True})):
             result = reader(request, **options)
             self.assertEqual((result["total"], result["items"]), (0, []))
+
+    def test_password_combined_facets_preserve_the_general_query_payload(self):
+        records.patch_row(records.ACCOUNTS, self.ids[0], {
+            "access_token": "fixture-token", "token_expires_at": "2000-01-01T00:00:00+00:00",
+            "registration_driver": "protocol_oss_2", "email_invalid": True,
+            "plus_promo_kind": "free_trial", "plus_trial_eligible": True,
+            "account_promotions": [{"plan": "plus", "kind": "free_trial", "eligible": True,
+                                    "discount_percentage": 100, "duration_num_periods": 1,
+                                    "duration_period": "month"}],
+        })
+        records.patch_row(records.ACCOUNTS, self.ids[1], {
+            "quota_windows": [{"kind": "five_hour"}, {"kind": "daily"}],
+            "plan_type": "plus", "archived": True,
+        })
+        records.insert_row(records.JOBS, {
+            "job_uuid": "read-performance-driver-fallback", "account_id": self.ids[2],
+            "job_type": "registration_resume", "data": {"config_snapshot": {"registration_driver": "roxy_oss"}},
+        })
+        for archived in ("0", "all"):
+            for page in (1, 2, 99):
+                with self.subTest(archived=archived, page=page):
+                    request = repo.PageRequest(page=page, page_size=1, filters={"password": "change_required"})
+                    repo.clear_account_facet_cache()
+                    with patch.object(repo, "_account_password_combined_facets_eligible", return_value=False):
+                        expected = repo.list_accounts(request, archived=archived)
+                    actual = repo.list_accounts(request, archived=archived)
+                    self.assertEqual(actual, expected)
+        for account_id in self.ids:
+            records.patch_row(records.ACCOUNTS, account_id, {"last_password_auth_status": "verified"})
+        repo.clear_account_facet_cache()
+        request = repo.PageRequest(filters={"password": "change_required"})
+        with patch.object(repo, "_account_password_combined_facets_eligible", return_value=False):
+            expected = repo.list_accounts(request)
+        self.assertEqual(repo.list_accounts(request), expected)
 
     def test_jit_setting_is_restored_after_the_read_transaction(self):
         connect = repo._connect
