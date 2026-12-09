@@ -59,7 +59,12 @@ var e = [
 		key: "password",
 		label: "账号密码",
 		kind: "enum",
-		group: "password"
+		group: "password",
+		order: [
+			"change_required",
+			"has",
+			"none"
+		]
 	},
 	{
 		key: "plan",

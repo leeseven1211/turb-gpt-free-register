@@ -2432,6 +2432,7 @@
           "last_password_auth_status": {
             "type": "string",
             "enum": [
+              "change_required",
               "verified",
               "accepted",
               "rejected",
@@ -3391,6 +3392,7 @@
               {
                 "type": "string",
                 "enum": [
+                  "change_required",
                   "verified",
                   "accepted",
                   "rejected",

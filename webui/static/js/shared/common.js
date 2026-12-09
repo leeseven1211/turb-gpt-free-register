@@ -65,7 +65,7 @@ const LIST_FACET_LABELS = {
     has:'正常', expired:'过期', invalid_401:'失效 · 401', invalid_403:'失效 · 403',
     invalid_other:'失效 · 其他', none:'无 Token',
   },
-  password: {has:'本地已保存', none:'本地未保存'},
+  password: {change_required:'需要修改密码', has:'本地已保存', none:'本地未保存'},
   quota: {
     five_hour:'5H', daily:'DAY', weekly:'WEEKLY', monthly:'MONTH', custom:'CUSTOM', other:'其他额度窗口',
     pending:'查询中', failed:'查询失败', empty:'未返回窗口', unqueried:'未查询',

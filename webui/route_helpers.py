@@ -10,6 +10,7 @@ from flask import jsonify, request
 from core import db
 from core.auth.fingerprint import clean_safe_fingerprint_summary
 from core.accounts.plans.promotion import promotion_kind_from_record
+from core.accounts.password_status import password_auth_status
 from core.operations.errors import classify_task_error
 from core.operations.presentation import public_progress_snapshot, public_result_status
 from core.operations.progress import registration_progress_summary
@@ -105,11 +106,9 @@ def _compact_account_for_list(row: dict) -> dict:
     for key in ("email_invalid_reason", "email_invalid_at", "email_invalid_source"):
         out[key] = row.get(key) if out["email_invalid"] else None
     # 仅展示已记录的远端密码结果，不从本地密码、Token 或认证方式反推。
-    password_auth_status = row.get("last_password_auth_status")
-    if isinstance(password_auth_status, str) and password_auth_status in {
-        "verified", "accepted", "rejected", "unknown", "skipped",
-    }:
-        out["last_password_auth_status"] = password_auth_status
+    password_status = password_auth_status(row)
+    if password_status:
+        out["last_password_auth_status"] = password_status
 
     # 这些是列表固定列直接展示字段。
     for key in (

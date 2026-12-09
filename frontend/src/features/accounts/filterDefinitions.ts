@@ -15,7 +15,7 @@ export const accountFilters:readonly AccountColumn[] = [
   {key:'registration_driver',label:'注册驱动',kind:'enum',group:'registration_driver',order:['roxy','roxy_oss','protocol','protocol_oss','protocol_oss_2','sentinel_rs','cloakbrowser','unknown']},
   {key:'token',label:'Token',kind:'enum',group:'account_token',order:['has','expired','invalid_401','invalid_403','invalid_other','none']},
   {key:'account_status',label:'账号状态',kind:'enum',group:'account_status',order:['active','deactivated']},
-  {key:'password',label:'账号密码',kind:'enum',group:'password'},
+  {key:'password',label:'账号密码',kind:'enum',group:'password',order:['change_required','has','none']},
   {key:'plan',label:'套餐',kind:'enum',group:'plan'},
   {key:'quota',label:'额度',kind:'enum',group:'quota'},
   {key:'promotion',label:'套餐优惠',kind:'enum',group:'promotion'},

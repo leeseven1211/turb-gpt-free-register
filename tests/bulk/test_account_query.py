@@ -44,6 +44,14 @@ class AccountQueryTests(PostgresTestCase):
         b = {"filters": {"promotion": ["free_trial", "none"]}}
         self.assertEqual(query.query_hash(a), query.query_hash(b))
 
+    def test_password_change_requirement_shares_list_and_bulk_scope_without_changing_saved_filter(self):
+        records.patch_row(records.ACCOUNTS, 1, {"last_password_auth_status": "change_required"})
+        records.patch_row(records.ACCOUNTS, 2, {"last_auth_error_code": "password_change_required", "password": "fixture-password"})
+        self.assertEqual([2, 1], self._compare(filters={"password": "change_required"}))
+        self.assertEqual([2], self._compare(filters={"password": "has"}))
+        self.assertEqual([6, 4, 3, 1], self._compare(filters={"password": "none"}))
+        self.assertEqual([6, 4, 3, 2, 1], self._compare(filters={"password": "none,change_required"}))
+
     def test_team_filter_shares_list_count_and_facets_without_numeric_discount(self):
         fixtures = [
             ("trial", "outlook", {"plan": "team", "kind": "free_trial", "eligible": True}),

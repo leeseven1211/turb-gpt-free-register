@@ -3,7 +3,7 @@ window.AccountFilters = (() => {
   const fallback = {
     source: [], registration_driver: ['roxy','roxy_oss','protocol','protocol_oss','protocol_oss_2','cloakbrowser','unknown'],
     token: ['has','expired','invalid_401','invalid_403','invalid_other','none'],
-    password: ['has','none'], promotion: ['free_trial','half_price','other_discount','other_promo','none','unknown','pending','failed','not_applicable'],
+    password: ['change_required','has','none'], promotion: ['free_trial','half_price','other_discount','other_promo','none','unknown','pending','failed','not_applicable'],
     totp: ['enabled','disabled'], risk: ['detected','clear','pending'], codex: ['success','retrying','failed','stopped','deactivated','skipped','missing'],
     account_status: ['active','deactivated','unknown'], email_status: ['invalid','unmarked'], plan: ['free','plus','unqueried'],
   };

@@ -21,6 +21,7 @@ from core.storage import postgres as postgres_store, records as record_store
 from core.storage.account_dates import account_created_date_sql
 from core.storage.task_query_context import MISSING_SCHEMA_ERRORS, readonly_task_query
 from core.accounts.search import REGISTRATION_DRIVERS, parse_account_search, parse_registration_date_range
+from core.accounts.password_status import PASSWORD_CHANGE_CODES, PASSWORD_CHANGE_MESSAGE, password_auth_status
 from core.operations.presentation import UNCONFIRMED_RESULT_STATUSES, public_result_status, public_result_status_sql
 
 
@@ -121,8 +122,15 @@ _CODEX_EXPORTED_SQL = f"""
 
 
 def _facet_dict(rows: list[dict]) -> dict[str, list[dict]]:
-    grouped: dict[str, dict[str, dict]] = {}
+    # 需改密是附加事实，本地已保存/未保存的原筛选与计数继续保留。
+    expanded = []
     for row in rows:
+        if row.get("facet") == "password":
+            expanded.extend({**row, "value": value} for value in str(row.get("value") or "").split(","))
+        else:
+            expanded.append(row)
+    grouped: dict[str, dict[str, dict]] = {}
+    for row in expanded:
         facet = str(row.get("facet") or "")
         value = str(row.get("value") or "").strip().lower()
         if not facet or not value:
@@ -390,6 +398,19 @@ _ACCOUNT_QUOTA_VALUE = """COALESCE((
     ELSE 'unqueried' END)"""
 
 
+def _account_password_change_required_sql() -> str:
+    """与密码结果展示使用相同历史兼容规则，避免筛选和单元格不一致。"""
+    codes = ", ".join(f"'{code}'" for code in PASSWORD_CHANGE_CODES)
+    def required(field: str) -> str:
+        value = f"COALESCE(a.data->>'{field}', '')"
+        return f"(LOWER(BTRIM({value})) IN ({codes}) OR strpos({value}, '{PASSWORD_CHANGE_MESSAGE}') > 0)"
+    return f"""(COALESCE(a.data->>'last_password_auth_status', '') = 'change_required'
+        OR (NOT (COALESCE(a.data->>'last_password_auth_status', '') IN ('verified', 'accepted')
+                     AND a.data->>'last_auth_error_code' IS NOT NULL
+                     AND a.data->>'last_auth_error_code' = '')
+            AND ({required('last_auth_error_code')} OR {required('live_check_error')})))"""
+
+
 def _account_facet_expressions(*, fallback_driver_sql: str | None = None) -> dict[str, str]:
     """列表筛选和选项统计共用同一组账号状态投影。"""
     return {
@@ -398,7 +419,8 @@ def _account_facet_expressions(*, fallback_driver_sql: str | None = None) -> dic
             fallback_driver_sql=fallback_driver_sql,
         ),
         "token": _ACCOUNT_TOKEN_STATE,
-        "password": f"CASE WHEN {_ACCOUNT_PASSWORD_PRESENT} THEN 'has' ELSE 'none' END",
+        "password": (f"(CASE WHEN {_ACCOUNT_PASSWORD_PRESENT} THEN 'has' ELSE 'none' END"
+                     f" || CASE WHEN {_account_password_change_required_sql()} THEN ',change_required' ELSE '' END)"),
         "plan": _ACCOUNT_PLAN_VALUE,
         "quota": _ACCOUNT_QUOTA_VALUE,
         "promotion": _ACCOUNT_PROMOTION_FACET_VALUE,
@@ -439,7 +461,8 @@ def _account_facet_predicates(
             continue
         values = _filter_values(filters.get(key))
         if values:
-            predicates.append((key, f"({expression}) = ANY(%s)", [values]))
+            predicate = f"string_to_array(({expression}), ',') && %s::text[]" if key == "password" else f"({expression}) = ANY(%s)"
+            predicates.append((key, predicate, [values]))
     promotions = _filter_values(filters.get("promotion") or filters.get("trial"))
     if promotions:
         values = _promotion_filter_values(filters)
@@ -1390,9 +1413,7 @@ def list_account_statuses(
         item["team_memberships"] = memberships.get(int(row["id"]), [])
         item["has_access_token"] = bool(_text(row.get("has_access_token")))
         item["has_account_password"] = row.get("has_account_password") is True
-        item["last_password_auth_status"] = row.get("last_password_auth_status") if row.get(
-            "last_password_auth_status"
-        ) in {"verified", "accepted", "rejected", "unknown", "skipped"} else None
+        item["last_password_auth_status"] = password_auth_status(row)
         item["email_invalid"] = row.get("email_invalid") is True
         # 显式清除值，确保轮询合并不会残留旧邮箱失效原因和时间。
         for key in ("email_invalid_reason", "email_invalid_at", "email_invalid_source"):

@@ -457,6 +457,7 @@
     "sold_status_immutable": "已售状态不可改",
     "sales_item_released": "销售条目已释放",
     "sales_release_sold": "销售条目已有订单事实",
+    "sales_readd_requires_reconciliation": "重新加入前需核对历史",
     "extract_cdk_invalid": "提链兑换码无效",
     "extract_checkout_risk_blocked": "结账被风控拦截",
     "extract_checkout_unusual_activity": "结账异常活动",

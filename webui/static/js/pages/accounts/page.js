@@ -1046,8 +1046,9 @@ function _passwordCellV2(r) {
 }
 function _accountPasswordAuthDisplay(r) {
   const states = {
+    change_required: {label: '需要修改密码', cellLabel: '需改密', tone: 'warning'},
     verified: {label: '登录验证通过', cellLabel: '已验证', tone: 'success'},
-    accepted: {label: '创建密码被接受', cellLabel: '创建已接受', tone: 'success'},
+    accepted: {label: '密码设置被接受', cellLabel: '设置已接受', tone: 'success'},
     rejected: {label: '密码被拒绝', cellLabel: '被拒绝', tone: 'danger'},
     unknown: {label: '密码验证记录不完整', cellLabel: '记录不完整', tone: 'warning'},
     skipped: {label: '未提交', cellLabel: '未提交', tone: 'neutral'},

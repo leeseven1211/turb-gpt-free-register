@@ -508,7 +508,7 @@ export interface components {
             last_auth_fallback_used?: boolean | null;
             last_auth_method?: string | null;
             /** @enum {string} */
-            last_password_auth_status?: "verified" | "accepted" | "rejected" | "unknown" | "skipped";
+            last_password_auth_status?: "change_required" | "verified" | "accepted" | "rejected" | "unknown" | "skipped";
             live_check_error?: string | null;
             live_check_http_status?: number | null;
             live_check_status?: string | null;
@@ -702,7 +702,7 @@ export interface components {
             has_account_password: boolean;
             id: number;
             last_auth_method?: string | null;
-            last_password_auth_status: ("verified" | "accepted" | "rejected" | "unknown" | "skipped") | null;
+            last_password_auth_status: ("change_required" | "verified" | "accepted" | "rejected" | "unknown" | "skipped") | null;
             live_checked_at?: string | null;
             plan_check_completed_at?: string | null;
             plan_check_countries?: string[];

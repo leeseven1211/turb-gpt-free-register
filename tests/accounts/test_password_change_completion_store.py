@@ -152,8 +152,15 @@ class PasswordChangeCompletionStoreTests(PostgresTestCase):
         )
 
     def test_confirmed_pending_can_be_taken_over_but_pending_resume_stays_pending_only(self):
+        records.patch_row(records.ACCOUNTS, self.account_id, {
+            "last_password_auth_status": "change_required", "last_auth_error_code": "password_change_required",
+            "live_check_error": "password_change_required",
+        })
         checkpoint = self.prepare_confirmed_pending()
         self.assertTrue(checkpoint.completion_pending)
+        account = records.get_row(records.ACCOUNTS, self.account_id)
+        self.assertEqual("accepted", account["last_password_auth_status"])
+        self.assertEqual("", account["last_auth_error_code"])
         self.assertIsNone(store.resume_password_recovery(**self.owner))
 
         self.end_owner()

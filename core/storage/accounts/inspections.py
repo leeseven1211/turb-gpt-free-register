@@ -419,9 +419,11 @@ def save_liveness(account_id, result, *, fence, expected_email, expected_token):
         if status == "deactivated":
             changes.update(account_status="deactivated",account_status_reason=changes["live_check_error"],account_status_at=now,
                            codex_status="deactivated",codex_error=changes["live_check_error"])
-        for source,target in (("auth_method","last_auth_method"),("password_auth_status","last_password_auth_status"),("fallback_used","last_auth_fallback_used")):
+        for source,target in (("auth_method","last_auth_method"),("fallback_used","last_auth_fallback_used")):
             if source in result:
                 changes[target]=result[source]
+        from core.accounts.password_status import password_auth_changes
+        changes.update(password_auth_changes(account, result))
         record_store.patch_row(record_store.ACCOUNTS,account_id,changes,conn=conn)
     return True
 

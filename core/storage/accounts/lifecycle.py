@@ -10,6 +10,7 @@ from typing import Any
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage._common import _POOL_SOURCE_SPECS, _locked_row_by_email, _now, _now_utc, _patch_account
 from core.storage.accounts.stage_claims import _claim_account_stage, _mark_account_stage_running
+from core.accounts.password_status import password_auth_changes
 
 logger = logging.getLogger(__name__)
 
@@ -172,14 +173,13 @@ def update_account_liveness(acc_id: int, result: dict | None = None, *, conn=Non
     # probe 没有 auth_method，不覆盖这组“最近认证”字段。
     if result.get("auth_method"):
         changes["last_auth_method"] = str(result.get("auth_method"))[:80]
-    if result.get("password_auth_status"):
-        changes["last_password_auth_status"] = str(result.get("password_auth_status"))[:40]
     if "fallback_used" in result:
         changes["last_auth_fallback_used"] = bool(result.get("fallback_used"))
     if result.get("error") and result.get("auth_method"):
         changes["last_auth_error_code"] = str(result.get("error"))[:100]
     elif result.get("ok") and result.get("auth_method"):
         changes["last_auth_error_code"] = None
+    changes.update(password_auth_changes(account, result))
     if result.get("fingerprint"):
         from core.auth.fingerprint import clean_safe_fingerprint_summary, safe_fingerprint_summary_text
 

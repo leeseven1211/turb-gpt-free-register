@@ -475,6 +475,18 @@ class AccountInspectionTests(PostgresTestCase):
                 store.save_liveness(account_id,{"ok":True,"access_token":"stale"},fence=context.execution_fence,
                     expected_email="inspection-1@example.test",expected_token=token(1))
 
+    def test_inspection_refresh_persists_password_change_requirement(self):
+        account_id=self.account(access_token=token(1))
+        parent=self.start()
+        run_id=store.child_runs(parent)[0][0]
+        claimed=operation.claim_run(run_id,execution_id="current",worker_pid=1)
+        context=task_gateway.OperationHandlerContext(claimed,execution_id="current")
+        with context.lease():
+            store.save_liveness(account_id,{"ok":False,"error":"password_change_required","password_auth_status":"skipped"},
+                fence=context.execution_fence,expected_email="inspection-1@example.test",expected_token=token(1))
+        account=record_store.get_row(record_store.ACCOUNTS,account_id)
+        self.assertEqual("change_required",account["last_password_auth_status"])
+
     def test_busy_account_has_rejection_snapshot_without_new_account_lease(self):
         account_id=self.account()
         active=operation.create_runtime_task(task_type="live_check",account_id=account_id,email="inspection-1@example.test")

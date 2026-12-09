@@ -1095,8 +1095,8 @@ def _confirm(cur, row: dict, owner: _Owner, account: dict, attempts: list[dict],
     for alias in ("login_password", "login_password_source", "registration_password"):
         extra.pop(alias, None)
     changes = {"extra_json": json.dumps(extra, ensure_ascii=False), "updated_at": datetime.now(timezone.utc).isoformat()}
-    if owner.purpose == "manual" and payload.get("intent") == "password_add":
-        changes["last_password_auth_status"] = "accepted"
+    if owner.purpose == "manual":
+        changes.update(last_password_auth_status="accepted", last_auth_error_code="")
     for alias in ("account_password", "login_password", "registration_password"):
         if alias in account:
             changes[alias] = candidate
