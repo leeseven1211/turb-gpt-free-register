@@ -1,11 +1,19 @@
 """原生批量重试必须集合追加 Run，保留逻辑任务和历史执行证据。"""
 from contextlib import ExitStack
+from unittest import TestCase
 from unittest.mock import patch
 
 from core.bulk_operations import adapters
 from core.storage import records
-from core.storage.operations import store
+from core.storage.operations import bulk_retry_native, store
 from tests.support_pg import PostgresTestCase
+
+
+class NativeRetryCompatibilityTests(TestCase):
+    def test_compatibility_empty_collection_without_claim_callback(self):
+        for operation_key in ("plan_check", "token_refresh", "codex_retry"):
+            with self.subTest(operation=operation_key):
+                self.assertEqual({}, bulk_retry_native.retry_native_many(None, [], operation_key=operation_key))
 
 
 class NativeRetryCollectionTests(PostgresTestCase):
@@ -63,6 +71,55 @@ class NativeRetryCollectionTests(PostgresTestCase):
                     "source_task_id": original["task_id"], "source_run_id_snapshot": original["run_id"]}
                    for target, original in zip(targets, originals, strict=True)]
         return originals, retries
+
+    def test_compatibility_default_claim_guards_and_rolls_back_plan_and_refresh(self):
+        for key, stage, busy_reason in (
+            ("plan_check", "plan_check", "plan_check_busy"),
+            ("token_refresh", "live_check", "live_check_busy"),
+        ):
+            originals, targets = self.ready_retries(key, count=2)
+            with store._connect() as conn, conn.cursor() as cur:
+                busy_at = "2099-01-01T00:00:00"
+                records.patch_row(records.ACCOUNTS, 2, {
+                    f"{stage}_status": "queued", f"{stage}_queued_at": busy_at,
+                }, conn=conn)
+                specs = [{
+                    "target_round_id": target["target_round_id"],
+                    "task_id": target["source_task_id"],
+                    "account_id": target["account_id"],
+                    "account": records.get_row(records.ACCOUNTS, target["account_id"], conn=conn),
+                    "data": {"bulk_target_round_id": target["target_round_id"]},
+                } for target in targets]
+                for kwargs in ({}, {"claim_stage": None}):
+                    with self.subTest(operation=key, claim_callback=kwargs):
+                        with self.assertRaisesRegex(RuntimeError, "模拟重跑事务失败"), conn.transaction():
+                            receipts = bulk_retry_native.retry_native_many(conn, specs, operation_key=key, **kwargs)
+                            created, waiting = (receipts[target["target_round_id"]] for target in targets)
+                            self.assertEqual("created", created["disposition"])
+                            self.assertEqual("waiting_account", waiting["disposition"])
+                            self.assertEqual(busy_reason, waiting["reason_code"])
+                            self.assertIsNone(waiting["run_id"])
+                            account = records.get_row(records.ACCOUNTS, 1, conn=conn)
+                            self.assertEqual("queued", account[f"{stage}_status"])
+                            self.assertEqual("manual_bulk", account[f"{stage}_trigger"])
+                            self.assertIsNone(account[f"{stage}_http_status"])
+                            cur.execute(f"SELECT data FROM {store._table('operation_runs')} WHERE id=%s",
+                                        (created["run_id"],))
+                            run_data = cur.fetchone()["data"]
+                            if key == "token_refresh":
+                                self.assertEqual(account["live_check_queued_at"], run_data["live_check_queued_at"])
+                            raise RuntimeError("模拟重跑事务失败")
+                        account = records.get_row(records.ACCOUNTS, 1, conn=conn)
+                        self.assertEqual("failed", account[f"{stage}_status"])
+                        self.assertEqual(503, account[f"{stage}_http_status"])
+                        blocked = records.get_row(records.ACCOUNTS, 2, conn=conn)
+                        self.assertEqual(busy_at, blocked[f"{stage}_queued_at"])
+                        cur.execute(f"SELECT count(*) AS n FROM {store._table('operation_runs')} WHERE run_no>1")
+                        self.assertEqual(0, cur.fetchone()["n"])
+                        cur.execute(f"SELECT last_run_id FROM {store._table('operation_tasks')} WHERE id=ANY(%s) ORDER BY id",
+                                    ([item["task_id"] for item in originals],))
+                        self.assertEqual([item["run_id"] for item in originals],
+                                         [row["last_run_id"] for row in cur.fetchall()])
 
     def test_hundred_retry_targets_keep_task_identity_with_bounded_sql(self):
         from psycopg import Cursor

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from functools import partial
 import json
 import uuid
 
@@ -22,49 +23,43 @@ def _receipt(spec: dict, *, disposition: str, reason_code: str | None = None) ->
             "reason_code": reason_code, "task_id": None, "run_id": None}
 
 
-def _claim_stage(conn, specs: list[dict], *, operation_key: str, queued_at: str) -> set[int]:
-    """同一条件 UPDATE 完成占用检查和本轮队列投影，不领取已被拒绝的 Task。"""
-    ids = [spec["account_id"] for spec in specs]
-    if operation_key not in {"plan_check", "token_refresh"}:
-        return set(ids)
-    from core.storage.accounts import stage_claims
-
-    prefix = "plan_check" if operation_key == "plan_check" else "live_check"
-    guard, params = stage_claims.stage_claim_guard(prefix, require_alive=prefix == "live_check")
-    changes = {f"{prefix}_status": "queued", f"{prefix}_ok": False,
-        f"{prefix}_trigger": "manual_bulk", f"{prefix}_queued_at": queued_at,
-        f"{prefix}_started_at": None, f"{prefix}_error": None,
-        f"{prefix}_http_status": None, "updated_at": queued_at}
-    if prefix == "plan_check":
-        changes.update(plan_check_deadline_at=None, plan_check_completed_at=None)
-    else:
-        changes["live_checked_at"] = None
-    claimed = records.patch_rows_where_returning(records.ACCOUNTS, changes=changes,
-        where=f"id=ANY(%s) AND ({guard})", params=(ids, *params), conn=conn, id_only=True)
-    return {int(row["id"]) for row in claimed}
-
-
 def _refresh_previous_batches(cur, batch_ids: set[int]) -> None:
     refresh_batches_many(cur, batch_ids)
 
 
-def retry_native_many(conn, specifications: list[dict], *, operation_key: str) -> dict[int, dict]:
+def _default_stage_claim(operation_key: str):
+    """兼容旧调用，按任务类型委托领域的集合领取规则。"""
+    if operation_key == "plan_check":
+        from core.accounts.plans.submission import claim_many
+    elif operation_key == "token_refresh":
+        from core.accounts.liveness.submission import claim_many
+    else:
+        return None
+    return partial(claim_many, retry=True)
+
+
+def retry_native_many(conn, specifications: list[dict], *, operation_key: str, claim_stage=None) -> dict[int, dict]:
     """集合追加新执行并收口父任务，返回每个已识别原生目标的回执。
 
     调用方已持新轮 control/target/account 锁。这里不锁或继承旧轮 target，
-    不提交事务、不触发外部执行；新 Run 的归属与 outbox 仍由提交方保存回执。
+    新 Run 的归属与 outbox 由提交方保存回执。claim_stage 使用同一个 conn，
+    返回领取账号、忙碌原因和 Run 补充字段。省略回调或传入 None 时使用领域默认规则。
     """
     if not specifications:
         return {}
+    if claim_stage is None:
+        claim_stage = _default_stage_claim(operation_key)
     task_counts = Counter(int(spec["task_id"]) for spec in specifications)
     output = {}
     for offset in range(0, len(specifications), _CHUNK_SIZE):
         specs = specifications[offset:offset + _CHUNK_SIZE]
-        output.update(_retry_chunk(conn, specs, operation_key=operation_key, task_counts=task_counts))
+        output.update(_retry_chunk(
+            conn, specs, operation_key=operation_key, task_counts=task_counts, claim_stage=claim_stage,
+        ))
     return output
 
 
-def _retry_chunk(conn, specs: list[dict], *, operation_key: str, task_counts: Counter) -> dict[int, dict]:
+def _retry_chunk(conn, specs: list[dict], *, operation_key: str, task_counts: Counter, claim_stage) -> dict[int, dict]:
     output = {}
     task_ids = sorted({int(spec["task_id"]) for spec in specs})
     with conn.cursor() as cur:
@@ -109,20 +104,23 @@ def _retry_chunk(conn, specs: list[dict], *, operation_key: str, task_counts: Co
         if not eligible:
             return output
         queued_at = common._now().isoformat()
-        allowed = _claim_stage(conn, eligible, operation_key=operation_key, queued_at=queued_at)
+        account_ids = [spec["account_id"] for spec in eligible]
+        allowed, busy_reason, queued_data = (
+            claim_stage(conn, account_ids, queued_at=queued_at)
+            if claim_stage is not None else (set(account_ids), None, {})
+        )
         rows, batch_ids = [], set()
         for spec in eligible:
             if spec["account_id"] not in allowed:
                 output[spec["target_round_id"]] = _receipt(spec, disposition="waiting_account",
-                    reason_code="plan_check_busy" if operation_key == "plan_check" else "live_check_busy")
+                    reason_code=busy_reason)
                 continue
             task, prior = tasks[spec["task_id"]], previous.get(spec["task_id"]) or {}
             data = dict(common._decode(prior.get("data")) or {})
             data.update(common._decode(task.get("data")) or {})
             data.update(spec["data"])
             data["retry_trigger"] = "manual_bulk_retry"
-            if operation_key == "token_refresh":
-                data["live_check_queued_at"] = queued_at
+            data.update(queued_data)
             data.pop("remote_intent", None)
             data.pop("remote_receipt", None)
             run_no = int(prior.get("run_no") or 0) + 1

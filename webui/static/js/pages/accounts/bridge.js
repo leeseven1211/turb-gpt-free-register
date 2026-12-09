@@ -104,6 +104,8 @@ window.AccountsPage = (() => {
           },
           beginBusy: (action, trigger, label) => {
             const button = actionButton(action, trigger);
+            // Vue 密码列根据行操作和页面状态设置按钮禁用属性。
+            if (action === 'account-copy-secret:account_password' && button?.closest('.ac-password-cell')) return;
             const old = button?.textContent;
             const managed = Boolean(button?.closest?.('#accountsToolbarV2'));
             if (managed) instance?.setToolbarBusyLabel(action,label);
@@ -266,7 +268,7 @@ window.AccountsPage = (() => {
         else if (visible) await ensure();
       } catch (error) { report(error); }
     },
-    async pollStatuses() { if (instance) await instance.pollStatuses(); },
+    async pollStatuses() { return instance ? instance.pollStatuses() : false; },
     getAccountSelectionSnapshot: options => owner().getAccountSelectionSnapshot(options),
     getActionContext: options => owner().getActionContext(options),
     getRowSnapshot: id => owner().getRowSnapshot(String(id)),

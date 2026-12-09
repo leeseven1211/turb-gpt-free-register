@@ -242,6 +242,19 @@ CREATE TABLE registered_accounts (
 
 加一个稀疏字段不需要改表，直接写进 `data` 即可。需要按它筛选时才提升为列。
 
+账号筛选的纯字段、允许值及中文标签定义在 `contracts/account_filters.py`，
+`core/accounts/query.py` 负责版本化请求规范化，`core/storage/accounts/query.py`
+负责列表、分面和批量固定名单共用的 SQL。后台聚合仓储消费这些查询，不再作为领域
+查询契约的反向依赖。新增固定枚举时同步生成浏览器元数据，前端构建会检查漂移。
+
+密码的本地存在性与远端要求改密分别由 `account_has_password` 和
+`account_password_change_required` 存储生成列表示；前者的 `has/none` 筛选直接使用
+布尔列，不为本地状态计算历史错误。额度组合使用 `account_quota_value`，在账号写入时
+规范化窗口及查询状态。版本 9 迁移为旧表补齐两列和索引，保留业务 JSON 与时间戳。
+迁移增加存储生成列会重写旧表，应纳入正常发布的停机与排空安排。标准托管进程在
+HTTP 监听前准备存储，账号列表 GET 受只读查询上下文保护；独立冷启动调用的 compact
+状态读取仍可进入存储初始化入口，不能将其用作在线迁移触发方式。
+
 Plus 优惠属于高频筛选字段，因此 `plus_promo_kind`、折扣比例、活动标识和展示元数据会
 提升为 `registered_accounts` 真列；`account_promotion_value` 是 PostgreSQL 自动维护的
 存储生成列，将折扣进一步区分为 `half_price` 与 `other_discount`。账号列表使用

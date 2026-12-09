@@ -4,44 +4,21 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from collections.abc import Mapping
 
+from core.accounts.plans.submission import PLAN_CHECK_RULES as RULES
+from core.accounts.plans.submission import bulk_eligibility as plan_check_result
+
 
 PLAN_CHECK_POLICY = "plan_check_db_v1"
 REGISTRATION_TYPES = ("registration", "registration_resume")
 REGISTRATION_STATUSES = ("pending", "queued", "running", "stopping", "cancelling", "settling", "waiting", "debug_paused")
 # Python str.strip 的完整空白集；SQL不能用默认BTRIM替代它。
 PYTHON_WHITESPACE = "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
-RULES = (
-    ("missing", "not_executable", "account_missing"),
-    ("deactivated", "not_executable", "account_deactivated"),
-    ("email_missing", "not_executable", "account_email_missing"),
-    ("run_busy", "waiting_account", "account_busy"),
-    ("registration_busy", "waiting_account", "registration_in_progress"),
-    ("token_missing", "not_executable", "access_token_missing"),
-)
 
 
 def effective_settings(settings):
     """保留旧preflight_many一层config_snapshot包装约定。"""
     value = settings.get("config_snapshot", settings) or {}
     return dict(value) if isinstance(value, Mapping) else {}
-
-
-def plan_check_result(account, *, blocker_run_id, registration_busy, settings):
-    value = account or {}
-    facts = {
-        "missing": not account,
-        "deactivated": any(str(value.get(key) or "").strip().lower() == "deactivated"
-                           for key in ("account_status", "codex_status", "codex_credential_state")),
-        "email_missing": not str(value.get("email") or "").strip(),
-        "run_busy": blocker_run_id is not None,
-        "registration_busy": registration_busy,
-        "token_missing": not value.get("access_token") and not settings.get("auto_refresh_at_enabled", True),
-    }
-    for predicate, status, reason in RULES:
-        if facts[predicate]:
-            return {"disposition": status, "reason_code": reason,
-                    "blocker_run_id": blocker_run_id if predicate == "run_busy" else None}
-    return {"disposition": "ready", "reason_code": None, "blocker_run_id": None}
 
 
 def sql_result_cases(facts):

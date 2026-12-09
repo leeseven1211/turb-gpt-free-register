@@ -1,14 +1,11 @@
-import {readFileSync} from 'node:fs';
-import {resolve} from 'node:path';
-import {runInNewContext} from 'node:vm';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createAccountsApi} from './accounts';
 import {createAccountQueryAdapter, type AccountQueryAdapter} from '../features/accounts/queryAdapter';
+import {runAccountScript} from '../shared/legacyAccountScriptsTestSupport';
 
-const legacySource = readFileSync(resolve(process.cwd(), '../webui/static/js/shared/account-query.js'), 'utf8');
 function setup() {
   const sandbox = {window: {} as {AccountQuery: AccountQueryAdapter}, URLSearchParams};
-  runInNewContext(legacySource, sandbox, {filename: 'account-query.js'});
+  runAccountScript('account-query.js',sandbox);
   const query = createAccountQueryAdapter(sandbox.window.AccountQuery);
   return {query, api: createAccountsApi(query)};
 }

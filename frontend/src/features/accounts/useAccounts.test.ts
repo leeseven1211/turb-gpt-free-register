@@ -10,11 +10,13 @@ import {ApiError} from '../../api/client';
 import {createAccountQueryAdapter, type AccountQueryAdapter, type AccountQuerySpec} from './queryAdapter';
 import {useAccounts} from './useAccounts';
 
+const metadataSource = readFileSync(resolve(process.cwd(), '../webui/static/js/shared/account-filter-metadata.js'), 'utf8');
 const querySource = readFileSync(resolve(process.cwd(), '../webui/static/js/shared/account-query.js'), 'utf8');
 const scopes: ReturnType<typeof effectScope>[] = [];
 function realQueryAdapter() {
   const sandbox = {window: {} as {AccountQuery: AccountQueryAdapter}, URLSearchParams,
     accountListQueryParams() { throw new Error('controller 不得从旧 DOM 重读查询'); }};
+  runInNewContext(metadataSource, sandbox, {filename: 'account-filter-metadata.js'});
   runInNewContext(querySource, sandbox, {filename: 'account-query.js'});
   return createAccountQueryAdapter(sandbox.window.AccountQuery);
 }
@@ -456,13 +458,17 @@ describe('Accounts owner status 唯一轮询与生命周期', () => {
     const h = setup(); const pendingList = deferred<AccountsListResponse>(); const pendingStatus = deferred<AccountStatusesResponse>();
     h.handlers.list = () => pendingList.promise; h.handlers.statuses = () => pendingStatus.promise;
     h.owner.setVisible(true); await settle(); await vi.advanceTimersByTimeAsync(10000);
+    await expect(h.owner.pollStatuses()).resolves.toBe(false);
     expect(h.statusCalls).toHaveLength(0);
-    pendingList.resolve(listResult()); await settle(); await vi.advanceTimersByTimeAsync(5000);
+    pendingList.resolve(listResult()); await settle();
+    const firstPoll = h.owner.pollStatuses();
     expect(h.statusCalls).toHaveLength(1); expect(h.owner.polling.value).toBe(true);
+    await expect(h.owner.pollStatuses()).resolves.toBe(false);
     await vi.advanceTimersByTimeAsync(15000); expect(h.statusCalls).toHaveLength(1);
     h.handlers.list = async () => listResult([row(1, {email: 'new@example.test'}), row(2)]);
     await h.owner.refresh(); expect(h.statusCalls[0]!.signal?.aborted).toBe(true);
-    pendingStatus.resolve(statusResult([statusRow(1, {email: 'stale@example.test'}), statusRow(2)])); await settle();
+    pendingStatus.resolve(statusResult([statusRow(1, {email: 'stale@example.test'}), statusRow(2)]));
+    await expect(firstPoll).resolves.toBe(false);
     expect(h.owner.items.value[0]?.email).toBe('new@example.test');
     expect(h.listCalls).toHaveLength(2);
   });
@@ -528,9 +534,132 @@ describe('Accounts owner status 唯一轮询与生命周期', () => {
     const acceptedRows = h.owner.items.value;
     h.handlers.statuses = async () => statusResult([statusRow(1, {extract_link_error: 'should not repaint'})],
       {fields: ['extract_link_error'], revision: 'same'});
-    await h.owner.pollStatuses();
+    await expect(h.owner.pollStatuses()).resolves.toBe(true);
     expect(h.owner.items.value).toBe(acceptedRows); expect(h.owner.items.value[0]!.extract_link_error).toBeNull();
     expect(h.listCalls).toHaveLength(1); expect(h.detailsCalls).toHaveLength(0);
+  });
+
+  it('风险分类不变时合并封号扫描结果，清除旧错误并复用分面', async () => {
+    const h = setup();
+    const facets = {risk: [{value: 'detected', count: 1}]};
+    h.handlers.list = async () => listResult([row(1, {
+      deactivation_mail_detected: true, deactivation_mail_scan_status: 'running',
+      deactivation_mail_error: '旧错误', note: '原备注',
+    })], {facets});
+    const mailFields = {
+      deactivation_mail_scan_status: 'success',
+      deactivation_mail_detected: true,
+      deactivation_mail_checked_at: '2026-12-10T01:05:00Z',
+      deactivation_mail_received_at: '2026-12-10T01:02:00Z',
+      deactivation_mail_subject: '账号状态通知',
+      deactivation_mail_sender: 'sender@example.test',
+    };
+    h.handlers.statuses = async () => statusResult([{...statusRow(1), ...mailFields}], {
+      fields: [...Object.keys(mailFields), 'deactivation_mail_error'],
+    });
+    h.owner.setVisible(true);
+    await settle();
+    await expect(h.owner.pollStatuses()).resolves.toBe(true);
+    expect(h.owner.getRowSnapshot('1')).toMatchObject({...mailFields, note: '原备注'});
+    expect(h.owner.getRowSnapshot('1')).not.toHaveProperty('deactivation_mail_error');
+    expect(h.listCalls).toHaveLength(1);
+    expect(h.statusCalls).toHaveLength(1);
+    expect(h.owner.facets.value).toEqual(facets);
+  });
+
+  it('原风险为未发现的复查结束仍为未发现，不重复请求分面', async () => {
+    const h = setup();
+    const facets = {risk: [{value: 'clear', count: 1}]};
+    h.handlers.list = async () => listResult([row(1, {deactivation_mail_scan_status: 'success'})], {facets});
+    h.handlers.statuses = async () => statusResult([statusRow(1, {
+      deactivation_mail_scan_status: 'running', deactivation_mail_detected: false,
+    })], {revision: 'running', fields: ['deactivation_mail_scan_status', 'deactivation_mail_detected']});
+    h.owner.setVisible(true);
+    await settle();
+    await h.owner.pollStatuses();
+    expect(h.owner.getRowSnapshot('1')?.deactivation_mail_scan_status).toBe('running');
+    h.handlers.statuses = async () => statusResult([statusRow(1, {
+      deactivation_mail_scan_status: 'success', deactivation_mail_detected: false,
+    })], {revision: 'finished', fields: ['deactivation_mail_scan_status', 'deactivation_mail_detected']});
+    await expect(h.owner.pollStatuses()).resolves.toBe(true);
+    expect(h.owner.getRowSnapshot('1')?.deactivation_mail_scan_status).toBe('success');
+    expect(h.listCalls).toHaveLength(1);
+    expect(h.owner.facets.value).toEqual(facets);
+  });
+
+  it('分面补读未返回时先显示复查终态，相同 revision 仍重试超时的分面', async () => {
+    const h = setup();
+    const facets = {risk: [{value: 'clear', count: 1}]};
+    h.handlers.list = async () => listResult([row(1, {deactivation_mail_scan_status: 'success'})], {facets});
+    h.handlers.statuses = async () => statusResult([statusRow(1, {
+      deactivation_mail_scan_status: 'running', deactivation_mail_detected: false,
+    })], {revision: 'running', fields: ['deactivation_mail_scan_status', 'deactivation_mail_detected']});
+    h.owner.setVisible(true);
+    await settle();
+    await h.owner.pollStatuses();
+    expect(h.listCalls).toHaveLength(1);
+
+    const resumedFacets = {risk: [{value: 'pending', count: 1}]};
+    h.handlers.statuses = async () => statusResult([statusRow(1, {
+      deactivation_mail_scan_status: 'failed', deactivation_mail_detected: false,
+    })], {revision: 'failed', fields: ['deactivation_mail_scan_status', 'deactivation_mail_detected']});
+    const facetRead = deferred<AccountsListResponse>();
+    h.handlers.list = () => facetRead.promise;
+    const compact = h.owner.pollStatuses();
+    await settle();
+    expect(h.owner.getRowSnapshot('1')?.deactivation_mail_scan_status).toBe('failed');
+    await expect(compact).resolves.toBe(true);
+    expect(h.owner.facets.value).toEqual(facets);
+    facetRead.reject(new Error('分面读取超时'));
+    await settle();
+    expect(h.owner.getRowSnapshot('1')?.deactivation_mail_scan_status).toBe('failed');
+    expect(h.owner.facets.value).toEqual(facets);
+    h.handlers.list = async () => listResult([row(1, {deactivation_mail_scan_status: 'failed'})], {facets: resumedFacets});
+    await expect(h.owner.pollStatuses()).resolves.toBe(true);
+    await settle();
+    expect(h.owner.facets.value).toEqual(resumedFacets);
+    expect(h.listCalls.map(call => call.includeFacets)).toEqual([true, true, true]);
+    await h.owner.pollStatuses();
+    expect(h.listCalls).toHaveLength(3);
+  });
+
+  it('扫描在翻页期间完成，返回后复用的旧分面会重新计算', async () => {
+    const h = setup();
+    let scanStatus = 'running';
+    const pending = {risk: [{value: 'pending', count: 40}]};
+    const finished = {risk: [{value: 'pending', count: 39}, {value: 'clear', count: 1}]};
+    h.handlers.list = async call => listResult([
+      call.page === 1 ? row(1, {deactivation_mail_scan_status: scanStatus}) : row(21),
+    ], {
+      page: call.page, size: call.size, total: 40,
+      facets: call.includeFacets ? (scanStatus === 'success' ? finished : pending) : {},
+    });
+    h.handlers.statuses = async call => statusResult([
+      statusRow(1, {deactivation_mail_scan_status: scanStatus, deactivation_mail_detected: false}),
+    ], {
+      page: call.page, size: call.size, total: 40,
+      revision: scanStatus, fields: ['deactivation_mail_scan_status', 'deactivation_mail_detected'],
+    });
+    h.owner.setVisible(true);
+    await settle();
+    h.owner.toggle('1', true);
+    h.owner.setPage(2);
+    await settle();
+    scanStatus = 'success';
+    h.owner.setPage(1);
+    await settle();
+    expect(h.owner.getRowSnapshot('1')?.deactivation_mail_scan_status).toBe('success');
+    expect(h.owner.facets.value).toEqual(pending);
+    expect(h.listCalls.map(({page, includeFacets}) => [page, includeFacets])).toEqual([
+      [1, true], [2, false], [1, false],
+    ]);
+    await expect(h.owner.pollStatuses()).resolves.toBe(true);
+    await settle();
+    expect(h.owner.facets.value).toEqual(finished);
+    expect(h.listCalls.map(({page, includeFacets}) => [page, includeFacets])).toEqual([
+      [1, true], [2, false], [1, false], [1, true],
+    ]);
+    expect([...h.owner.selected.value]).toEqual(['1']);
   });
 
   it.each([

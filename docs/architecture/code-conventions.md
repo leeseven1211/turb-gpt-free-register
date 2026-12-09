@@ -49,7 +49,6 @@ CLI / Web routes
 | `runtime.py` | 线程、取消、心跳、恢复和生命周期 |
 | `compat.py` | 有明确删除条件的兼容入口 |
 | `core/auth/browser/selenium_auth.py` | Selenium 登录挑战、OTP、资料和 ChatGPT session 公共能力 |
-| `core/auth/browser/legacy/browser_use.py` | 已停用的 Browser Use/Skyvern 历史兼容模块，不得作为新流程依赖 |
 | `core/storage/` | PostgreSQL 领域仓储、统一 operation schema/projection/runtime 入口 |
 | `core/operations/task_gateway.py` | 账号任务兼容写入、事件和终态收口；统一投影由存储层负责 |
 
@@ -58,6 +57,7 @@ CLI / Web routes
 现行注册驱动位于 `registration/roxy/` 和 `registration/protocol_oss_2/`。Roxy 主要实现仍在 `__init__.py`，protocol-2 已按入口、`lifecycle.py` 和 `runtime.py` 分工；不能在目录整理时顺带改变全局绑定或注册行为。接码及代理混合模块也暂时保持整块实现，后续抽取需独立验证。`tools/` 按 `diagnostics/`、`benchmarks/`、`maintenance/`、`migrations/` 归类，旧工具脚本只保留原命令兼容入口；测试按被保护业务归组，共用隔离与读取帮助文件留在 `tests/` 根部。
 
 浏览器能力模块是注册、Codex 和查活之间的调用边界；新增调用方不得直接导入驱动私有函数。
+Browser Use、Skyvern 和 CloakBrowser 已退役。历史配置可通过相应的 `config/` 模块读取，历史驱动值由驱动目录和账号筛选契约解释。
 存储和任务服务只依赖领域入口，旧 façade 仅用于兼容期。
 
 ## 4. 配置规范

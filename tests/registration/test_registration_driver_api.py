@@ -19,7 +19,9 @@ def test_driver_choices_and_old_default_are_normalized(client):
     assert response.status_code == 200
     payload = response.get_json()
     assert payload["default_registration_driver"] == "protocol_oss_2"
-    assert [item["value"] for item in payload["registration_drivers"]] == ["protocol_oss_2", "roxy"]
+    assert [item["value"] for item in payload["registration_drivers"]] == [
+        "protocol_oss_2", "roxy", "sentinel_rs",
+    ]
 
 
 @pytest.mark.parametrize("driver", ["protocol_oss_2", "roxy"])
@@ -33,7 +35,9 @@ def test_current_driver_reaches_service(client, driver):
     submit.assert_called_once_with(count=1, workers=1, registration_driver=driver, debug_enabled=True)
 
 
-@pytest.mark.parametrize("driver", ["protocol", "protocol_oss", "roxy_oss", "browser_use", "unknown"])
+@pytest.mark.parametrize("driver", [
+    "protocol", "protocol_oss", "roxy_oss", "browser_use", "skyvern", "cloak", "cloakbrowser", "unknown",
+])
 def test_explicit_retired_or_unknown_driver_is_rejected(client, driver):
     with patch("webui.routes.jobs.svc.submit_registration") as submit:
         response = client.post("/api/jobs", json={"registration_driver": driver})

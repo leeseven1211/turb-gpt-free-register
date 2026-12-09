@@ -17,6 +17,7 @@ from core.operations.runtime import OperationCancelled
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
+from core.accounts.liveness import submission
 from core.accounts.liveness.protocol.legacy import check_account_liveness, log_path
 from core.operations.reporter import TaskReporter
 from core.accounts.plans.client import check_account_plan, token_claims
@@ -849,6 +850,12 @@ def deployment_unavailable(
         browser_fallback_enabled=force_refresh and _roxy_fallback_enabled(config_snapshot),
         fallback_setting="LIVE_CHECK_ROXY_FALLBACK_ENABLED",
     )
+
+
+def configured_refresh_unavailable(config_snapshot: dict) -> dict | None:
+    """检查批次配置默认的刷新驱动，账号例外在逐目标准备时处理。"""
+    selected = _resolve_refresh_driver(config_snapshot=config_snapshot)
+    return deployment_unavailable(force_refresh=True, driver=selected, config_snapshot=config_snapshot)
 
 
 def _resolve_protocol_identity(
@@ -2607,18 +2614,11 @@ def _submit_native_live(
         } if account_request_key else {}),
         batch_id=_numeric_batch_id(batch_id),
         resource_family=str(resource_family or "openai_interactive"),
-        data={
-            "force_refresh": bool(force_refresh),
-            # 标记补全认证范围，避免带 token 字样的字段被统一脱敏规则丢弃。
-            **({"completion_auth": True} if force_refresh and allow_missing_token else {}),
-            "driver": driver,
-            "refresh_driver": refresh_driver,
-            "proxy_source": _captured_proxy_source(
-                "token-refresh" if force_refresh else "live-check"
-            ),
-            # Explicit proxy credentials must not be persisted in operation data.
-            "explicit_proxy_requested": bool(explicit_proxy_requested),
-        },
+        data=submission.operation_data(
+            force_refresh=force_refresh, driver=driver, refresh_driver=refresh_driver,
+            proxy_source=_captured_proxy_source("token-refresh" if force_refresh else "live-check"),
+            explicit_proxy_requested=explicit_proxy_requested, allow_missing_token=allow_missing_token,
+        ),
         **({"config_snapshot": config_snapshot, "config_allowlist": (*LIVE_CONFIG_ALLOWLIST, "config_snapshot_revision")}
            if config_snapshot is not None else {
                "config_snapshot_provider": get_config_snapshot, "config_allowlist": LIVE_CONFIG_ALLOWLIST,
@@ -2818,11 +2818,11 @@ def enqueue_account_live_check(
                 "accepted": False, "busy": True, "error_code": "registration_in_progress",
                 "error": "该账号仍有注册任务正在执行，请等待结束后补全账号",
             }
-    if force_refresh and not allow_missing_token and not str(account.get("access_token") or "").strip():
+    if force_refresh and not allow_missing_token and not submission.has_access_token(account):
         return {"accepted": False, "busy": False, **_missing_access_token_error(account)}
 
-    if force_refresh and account.get("email_invalid") is True and effective_refresh_driver not in {"browser_roxy", "protocol_v3"}:
-        effective_refresh_driver = "protocol_v2"
+    if force_refresh:
+        effective_refresh_driver = submission.driver_for_account(account, effective_refresh_driver)
 
     task_type = "token_refresh" if force_refresh else "live_check"
     claimed = False

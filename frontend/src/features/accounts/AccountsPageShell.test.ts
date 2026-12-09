@@ -1,7 +1,7 @@
 import {flushPromises,mount} from '@vue/test-utils';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import AccountsPageShell from './AccountsPageShell.vue';
-import {deferred,presentation,readApi,realAdapter} from './uiTestSupport';
+import {accountRow,deferred,listResponse,presentation,readApi,realAdapter} from './uiTestSupport';
 import {createAccountActions} from './actions';
 import {teamsApi} from '../../api/teams';
 import type {AccountQueuedDependencies} from './queuedActions';
@@ -65,6 +65,160 @@ it('toolbar keeps in-flight downloads disabled across list refresh and applies c
   expect(wrapper.find('#btnRestoreSelectedAccountsV2').exists()).toBe(false);
 });
 afterEach(()=>{wrapper?.unmount();document.body.replaceChildren();vi.restoreAllMocks();vi.unstubAllGlobals();});
+it.each([
+  ['浏览器隐藏',false],['账号页面隐藏',false],['列表失效',false],
+  ['浏览器隐藏',true],['账号页面隐藏',true],['列表失效',true],
+] as const)(
+  '密码列走单账号复制动作，%s后提前恢复可见=%s 时保留在途和禁用状态',async(mode,restoreWhilePending)=>{
+  const {api}=readApi();
+  api.list=vi.fn(async(_query,page,size)=>{
+    if(page===2)throw new Error('第二页加载失败');
+    return listResponse([accountRow(7,{has_account_password:true}),accountRow(8,{has_account_password:true})],page,size);
+  });
+  const response=deferred<unknown>(),request=vi.fn(()=>response.promise);
+  const clipboard=vi.fn(async()=>true),notify=vi.fn(),legacy=vi.fn();
+  const actions=createAccountActions({
+    request,clipboard,notify,confirm:()=>true,downloadBlob:vi.fn(),downloadUrl:vi.fn(),
+    now:()=>new Date(),schedule:()=>1,reloadCodex:vi.fn(),
+  });
+  wrapper=mount(AccountsPageShell,{attachTo:document.body,props:{
+    adapter:realAdapter(),api,presentation,callbacks:{invoke:legacy,openDetail:vi.fn()},
+    detailApi:{roxyProfile:vi.fn()},detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},
+    syncModalScrollLock:vi.fn(),initialCapabilities:{},c2aDependencies:c2aDependencies(),
+    emailChangeDependencies:emailChangeDependencies(),inspectionDependencies:inspectionDependencies(),actions,
+  }});
+  const vm=wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
+  vm.setVisible(true);
+  await flushPromises();
+  await wrapper.get<HTMLInputElement>('input.account-row-check[data-account-id="8"]').setValue(true);
+  const copy=(id=7)=>wrapper.find<HTMLButtonElement>(`.col-password button[data-account-copy-secret="account_password"][data-account-id="${id}"]`);
+  const propagated=vi.fn();
+  wrapper.element.addEventListener('click',propagated);
+  expect(copy().exists()).toBe(true);
+  const trigger=copy().element;
+  trigger.focus();
+  expect(document.activeElement).toBe(trigger);
+  trigger.click();
+  await flushPromises();
+  expect(request).toHaveBeenCalledExactlyOnceWith('/api/accounts/7/secret?field=account_password');
+  expect(copy().element.disabled).toBe(true);
+  expect(copy(8).element.disabled).toBe(false);
+  expect(propagated).not.toHaveBeenCalled();
+  expect(legacy).not.toHaveBeenCalled();
+  expect(vm.getActionContext().accountIds).toEqual(['8']);
+
+  const setDocumentHidden=(hidden:boolean)=>{
+    Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const restore=()=>{
+    if(mode==='浏览器隐藏')setDocumentHidden(false);
+    else if(mode==='账号页面隐藏')vm.setVisible(true);
+    else vm.setPage(1);
+  };
+  if(mode==='浏览器隐藏')setDocumentHidden(true);
+  else if(mode==='账号页面隐藏')vm.setVisible(false);
+  else vm.setPage(2);
+  await flushPromises();
+  if(mode==='列表失效')expect(wrapper.text()).toContain('第二页加载失败');
+  expect(copy().element.disabled).toBe(true);
+  if(restoreWhilePending){
+    restore();
+    await flushPromises();
+    expect(copy().element.disabled).toBe(true);
+    copy().element.click();
+    await flushPromises();
+    expect(request).toHaveBeenCalledTimes(1);
+  }
+  response.resolve({ok:true,id:7,field:'account_password',value:'synthetic-password'});
+  await flushPromises();
+  expect(clipboard).toHaveBeenCalledExactlyOnceWith('synthetic-password',false);
+  expect(notify).toHaveBeenCalledExactlyOnceWith('账号密码已复制');
+  if(!restoreWhilePending){
+    expect(copy().element.disabled).toBe(true);
+    copy().element.click();
+    await flushPromises();
+    expect(request).toHaveBeenCalledTimes(1);
+    restore();
+    await flushPromises();
+  }
+  expect(copy().element.disabled).toBe(false);
+  expect(clipboard).toHaveBeenCalledTimes(1);
+});
+
+it('浏览器标签往返后空闲密码复制按钮保留键盘焦点',async()=>{
+  const {api}=readApi();
+  api.list=async(_query,page,size)=>listResponse([accountRow(7,{has_account_password:true})],page,size);
+  wrapper=mount(AccountsPageShell,{attachTo:document.body,props:{
+    adapter:realAdapter(),api,presentation,callbacks:{invoke:vi.fn(),openDetail:vi.fn()},
+    detailApi:{roxyProfile:vi.fn()},detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},
+    syncModalScrollLock:vi.fn(),initialCapabilities:{},c2aDependencies:c2aDependencies(),
+    emailChangeDependencies:emailChangeDependencies(),inspectionDependencies:inspectionDependencies(),
+    actions:{isSupported:()=>false,isPending:()=>false,invoke:vi.fn(),setVisible:vi.fn(),dispose:vi.fn()},
+  }});
+  (wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>).setVisible(true);
+  await flushPromises();
+  const copy=()=>wrapper.get<HTMLButtonElement>('.col-password button[data-account-copy-secret="account_password"]').element;
+  const trigger=copy();
+  trigger.focus();
+  expect(document.activeElement).toBe(trigger);
+  Object.defineProperty(document,'hidden',{configurable:true,value:true});
+  document.dispatchEvent(new Event('visibilitychange'));
+  await flushPromises();
+  expect(copy().disabled).toBe(true);
+  Object.defineProperty(document,'hidden',{configurable:true,value:false});
+  document.dispatchEvent(new Event('visibilitychange'));
+  await flushPromises();
+  expect(copy().disabled).toBe(false);
+  expect(document.activeElement===copy()).toBe(true);
+});
+
+it('封号扫描产生首个未发现结果时，风险筛选立即提供该选项', async () => {
+  const {api} = readApi();
+  let scanStatus = 'running';
+  const account = () => accountRow(1, {deactivation_mail_scan_status: scanStatus, deactivation_mail_detected: false});
+  api.list = vi.fn(async (_query, page, size) => ({
+    ...listResponse([account()], page, size, 1),
+    facets: {risk: [{value: scanStatus === 'success' ? 'clear' : 'pending', count: 1}]},
+  }));
+  api.statuses = async (_query, page, size) => ({
+    ok: true, items: [{...account(), last_password_auth_status: null, plan_promotion_country: null,
+      plan_details_revision: 'v1', plan_summary: {promotions: null, countries: []}}],
+    total: 1, page, page_size: size, offset: 0, limit: size, revision: scanStatus,
+    status_fields: ['deactivation_mail_scan_status', 'deactivation_mail_detected'],
+    queue: {workers: 1, registration_workers: 1, queue_limit: 100, min_interval: 0, jitter: 0},
+  });
+  wrapper = mount(AccountsPageShell, {attachTo: document.body, props: {
+    adapter: realAdapter(), api,
+    presentation: {...presentation, facetLabel: (group, value) => group === 'risk' ? '' : presentation.facetLabel(group, value)},
+    callbacks: {invoke: vi.fn(), openDetail: vi.fn()},
+    detailApi: {roxyProfile: vi.fn()}, detailPresentation: {renderBody: () => '', sourceLabel: () => ''},
+    syncModalScrollLock: vi.fn(), initialCapabilities: {}, c2aDependencies: c2aDependencies(),
+    emailChangeDependencies: emailChangeDependencies(), inspectionDependencies: inspectionDependencies(),
+    actions: {isSupported: () => false, isPending: () => false, invoke: vi.fn(), setVisible: vi.fn(), dispose: vi.fn()},
+  }});
+  const vm = wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
+  vm.setVisible(true);
+  await flushPromises();
+  await wrapper.get('button[aria-label="筛选封号邮件"]').trigger('click');
+  await flushPromises();
+  const option = (value: string) => document.querySelector<HTMLInputElement>(
+    `[aria-label="筛选封号邮件"] input[value="${value}"]`,
+  );
+  expect(option('pending')).not.toBeNull();
+  expect(option('clear')).toBeNull();
+  scanStatus = 'success';
+  await vm.pollStatuses();
+  await flushPromises();
+  expect(api.list).toHaveBeenCalledTimes(2);
+  expect(option('pending')).toBeNull();
+  const clear = option('clear');
+  expect(clear?.closest('label')?.textContent).toContain('未发现');
+  clear?.click();
+  await flushPromises();
+  expect(vm.getActionContext().querySnapshot.filters.risk).toEqual(['clear']);
+});
+
 it('账号全部导入成功时向页面通知保留成功类型',async()=>{
   const {api}=readApi(),notify=vi.fn();
   api.importAccounts=vi.fn(async()=>({ok:true as const,imported_count:1,duplicate_count:0,invalid_count:0,rows:[]}));

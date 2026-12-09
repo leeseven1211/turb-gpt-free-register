@@ -675,6 +675,13 @@ export interface components {
             codex_last_run_status?: string | null;
             codex_status?: string | null;
             current_plan_type?: string | null;
+            deactivation_mail_checked_at?: string | null;
+            deactivation_mail_detected?: boolean | null;
+            deactivation_mail_error?: string | null;
+            deactivation_mail_received_at?: string | null;
+            deactivation_mail_scan_status?: string | null;
+            deactivation_mail_sender?: string | null;
+            deactivation_mail_subject?: string | null;
             discount_amount?: number | null;
             discount_expires_at?: string | null;
             discount_promo_campaign_id?: string | null;
@@ -717,10 +724,12 @@ export interface components {
             plan_check_status?: string | null;
             plan_check_trigger?: string | null;
             plan_checked_at?: string | null;
+            plan_details_revision: string;
             plan_expires_at?: string | null;
             plan_last_success_at?: string | null;
             plan_promotion_country: string | null;
             plan_renews_at?: string | null;
+            plan_summary: components["schemas"]["PlanSummary"];
             plan_type?: string | null;
             plus_discount_eligible?: boolean;
             plus_promo_campaign_id?: string | null;
@@ -748,10 +757,8 @@ export interface components {
             quota_type?: string | null;
             quota_windows?: components["schemas"]["QuotaWindow"][];
             renews_at?: string | null;
-            updated_at?: string | null;
-            plan_details_revision: string;
-            plan_summary: components["schemas"]["PlanSummary"];
             team_memberships?: components["schemas"]["AccountTeamMembership"][];
+            updated_at?: string | null;
         };
         AccountQueueSettings: {
             workers: number;

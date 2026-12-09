@@ -1,9 +1,11 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {effectScope, nextTick} from 'vue';
+import {createAccountsApi} from '../../api/accounts';
 import {request} from '../../api/client';
 import {createAccountActions, type AccountActionDependencies} from './actions';
 import type {AccountQueuedDependencies} from './queuedActions';
-import type {AccountActionContext, AccountViewRow} from './useAccounts';
-import {accountRow, deferred, realAdapter} from './uiTestSupport';
+import {useAccounts, type AccountActionContext, type AccountViewRow} from './useAccounts';
+import {accountRow, deferred, listResponse, realAdapter} from './uiTestSupport';
 
 const fetchMock = vi.fn<typeof fetch>();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
@@ -14,7 +16,7 @@ function context(ids = ['7', '11'], rows: AccountViewRow[] = []): AccountActionC
 }
 function setup(overrides: Partial<AccountQueuedDependencies> = {}, baseOverrides: Partial<AccountActionDependencies> = {}) {
   const queued: AccountQueuedDependencies = {
-    refresh: async () => {}, pollStatuses: async () => {}, refreshSummary: () => {}, reloadTasks: () => {},
+    refresh: async () => {}, pollStatuses: async () => true, refreshSummary: () => {}, reloadTasks: () => {},
     operationWorkers: () => 50, configuredLiveCheckDriver: () => 'protocol', readConfig: async () => [], fallbackConfig: () => [],
     openLiveLog: () => {}, openAccountTaskLog: () => {}, openTasks: () => {}, getRowSnapshot: () => undefined, isOwnerActive: () => true,
     clearScheduled: handle => clearTimeout(handle as ReturnType<typeof setTimeout>), ...overrides,
@@ -65,7 +67,7 @@ describe('任务中心导航契约', () => {
     ['extractSelectedLinks', 'extract_link'],
   ] as const;
   it.each(bulkCases)('批量 %s 即使只选一个账号也按类型打开任务列表', async (name, type) => {
-    const h = setup(name === 'checkSelectedDeactivationMail' ? {getRowSnapshot: () => ({deactivation_mail_scan_status: 'done'})} : {});
+    const h = setup(name === 'checkSelectedDeactivationMail' ? {getRowSnapshot: () => ({deactivation_mail_scan_status: 'success'})} : {});
     fetchMock.mockResolvedValue(json(receipt({started_count: 1, started: [{task_id: 101, run_id: 102, email: 'seven@test'}]}), 202));
     await h.actions.invoke(name, context(['7']));
     if (name === 'checkSelectedDeactivationMail') await vi.advanceTimersByTimeAsync(1500);
@@ -94,7 +96,7 @@ describe('任务中心导航契约', () => {
     ['extract-link', 'extract_link', {ok: true, started: true, accepted: true}],
   ] as const;
   it.each(singleCases)('单账号 %s 无任务号时按目标和类型打开任务列表', async (name, type, response) => {
-    const h = setup(name === 'deactivation-mail-check' ? {getRowSnapshot: () => ({deactivation_mail_scan_status: 'done'})} : {});
+    const h = setup(name === 'deactivation-mail-check' ? {getRowSnapshot: () => ({deactivation_mail_scan_status: 'success'})} : {});
     fetchMock.mockResolvedValue(json(response, 202));
     const input = name === 'extract-link'
       ? context(['7'], [accountRow(7, {email: 'seven@test', current_plan_type: 'free', plus_promo_kind: 'free_trial'})])
@@ -125,7 +127,7 @@ describe('账号操作回执', () => {
     ['deactivation-mail-check', ['7']], ['checkSelectedDeactivationMail', ['7', '11']],
   ])('%s 每次提交都发送新的回执查询键', async (name, ids) => {
     fetchMock.mockImplementation(async () => json(receipt({started_count: 0}), 202));
-    const h = setup({getRowSnapshot: () => ({deactivation_mail_scan_status: 'done'})});
+    const h = setup({getRowSnapshot: () => ({deactivation_mail_scan_status: 'success'})});
     const first = h.actions.invoke(name, context(ids));
     await vi.advanceTimersByTimeAsync(1500);
     await first;
@@ -314,64 +316,315 @@ describe('token refresh', () => {
   });
 });
 
-describe('deactivation mail polling', () => {
-  it('single POST has no body/confirmation/AT refresh and polls after 1500ms until visible targets terminate',async()=>{
-    fetchMock.mockResolvedValue(json({ok:true,accepted:true},202));const h=setup({getRowSnapshot:()=>({deactivation_mail_scan_status:'done'})});const pending=h.actions.invoke('deactivation-mail-check',context(['7']));await vi.advanceTimersByTimeAsync(0);
-    expect(fetchMock.mock.calls[0]).toEqual(['/api/accounts/7/check-deactivation-mail',{credentials:'same-origin',method:'POST',headers:{'X-Account-Request-Key':expect.any(String)}}]);expect(h.q.refresh).toHaveBeenCalledTimes(1);expect(h.deps.confirm).not.toHaveBeenCalled();expect(messages(h)).toContain('不会刷新 AT');await vi.advanceTimersByTimeAsync(1499);expect(h.q.refresh).toHaveBeenCalledTimes(1);await vi.advanceTimersByTimeAsync(1);await pending;expect(h.q.refresh).toHaveBeenCalledTimes(2);expect(h.q.getRowSnapshot).toHaveBeenCalledWith('7');expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-  it('bulk sends all IDs, refreshes once and skips polling when started_count is zero',async()=>{
-    fetchMock.mockResolvedValue(json(receipt({started_count:0,started:[],skipped_count:2}),202));const h=setup();await h.actions.invoke('checkSelectedDeactivationMail',context());await vi.advanceTimersByTimeAsync(0);expect(body()).toEqual({account_ids:[7,11]});expect(fetchMock.mock.calls[0]![0]).toBe('/api/accounts/check-deactivation-mail-bulk');expect(h.q.refresh).toHaveBeenCalledTimes(1);expect(h.q.getRowSnapshot).not.toHaveBeenCalled();expect(h.q.openTasks).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);expect(messages(h)).toContain('已入队 0 个，跳过 2 个；不会刷新 AT');
-  });
-  it('an empty visible subset cannot end polling early; it stops after exactly 30 delayed reads',async()=>{
-    fetchMock.mockResolvedValue(json(receipt(),202));const h=setup();const pending=h.actions.invoke('checkSelectedDeactivationMail',context());await vi.advanceTimersByTimeAsync(0);await vi.advanceTimersByTimeAsync(45000);await pending;
-    expect(h.q.refresh).toHaveBeenCalledTimes(31);expect(h.q.getRowSnapshot).toHaveBeenCalledTimes(60);expect(vi.getTimerCount()).toBe(0);expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-  it('a visible running target keeps polling until the next visible terminal subset',async()=>{
-    fetchMock.mockResolvedValue(json(receipt(),202));let reads=0;const h=setup({getRowSnapshot:id=>id==='7'?{deactivation_mail_scan_status:++reads===1?'running':'done'}:undefined});const pending=h.actions.invoke('checkSelectedDeactivationMail',context());await vi.advanceTimersByTimeAsync(3000);await pending;expect(h.q.refresh).toHaveBeenCalledTimes(3);expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-  it('连续获受理的不同账号共用一次列表读取，首次读取看到的终态不提前结束新账号轮询', async () => {
-    const firstRefresh = deferred<void>();
-    fetchMock.mockImplementation(async () => json({ok:true,accepted:true},202));
-    let refreshing = true;
-    const h = setup({
-      refresh: () => {
-        if (!refreshing) return Promise.resolve();
-        refreshing = false;
-        return firstRefresh.promise;
-      },
-      getRowSnapshot: () => ({deactivation_mail_scan_status:'done'}),
-    });
+describe('封号邮件状态轮询', () => {
+  it('单号确认受理后只轻读状态，1.5 秒后检查终态', async () => {
+    fetchMock.mockResolvedValue(json({ok: true, accepted: true}, 202));
+    const h = setup({getRowSnapshot: () => ({deactivation_mail_scan_status: 'success'})});
     await h.actions.invoke('deactivation-mail-check', context(['7']));
+    expect(fetchMock.mock.calls[0]).toEqual(['/api/accounts/7/check-deactivation-mail', {
+      credentials: 'same-origin', method: 'POST', headers: {'X-Account-Request-Key': expect.any(String)},
+    }]);
+    expect(h.deps.confirm).not.toHaveBeenCalled();
+    expect(messages(h)).toContain('不会刷新 AT');
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(2);
+    expect(h.q.getRowSnapshot).toHaveBeenCalledExactlyOnceWith('7');
+    expect(h.q.refresh).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('批量提交保留全部选中 ID，零受理只轻读一次状态', async () => {
+    fetchMock.mockResolvedValue(json(receipt({started_count: 0, started: [], skipped_count: 2}), 202));
+    const h = setup();
+    await h.actions.invoke('checkSelectedDeactivationMail', context());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(body()).toEqual({account_ids: [7, 11]});
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/accounts/check-deactivation-mail-bulk');
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(1);
+    expect(h.q.refresh).not.toHaveBeenCalled();
+    expect(h.q.getRowSnapshot).not.toHaveBeenCalled();
+    expect(h.q.openTasks).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(messages(h)).toContain('已入队 0 个，跳过 2 个；不会刷新 AT');
+  });
+
+  it('可见的跳过行不能结束页外受理账号的等待，最多执行 30 次延迟检查', async () => {
+    fetchMock.mockResolvedValue(json(receipt({skipped_count: 1, skipped: [{id: 11, reason: '邮箱不可用'}]}), 202));
+    const h = setup({getRowSnapshot: id => id === '11' ? {deactivation_mail_scan_status: 'unsupported'} : undefined});
+    let reads = 0;
+    h.q.pollStatuses.mockImplementation(async () => ++reads !== 11);
+    await h.actions.invoke('checkSelectedDeactivationMail', context());
+    await vi.advanceTimersByTimeAsync(45000);
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(31);
+    expect(h.q.getRowSnapshot.mock.calls).toEqual(Array.from({length: 29}, () => ['7']));
+    expect(h.q.refresh).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('继续等待可见受理账号从运行转为终态，页外受理账号由任务中心跟踪', async () => {
+    fetchMock.mockResolvedValue(json(receipt({started_count: 2, started: [{id: 7}, {id: 11}]}), 202));
+    let reads = 0;
+    const h = setup({getRowSnapshot: id => id === '7'
+      ? {deactivation_mail_scan_status: ++reads === 1 ? 'running' : 'cancelled'} : undefined});
+    await h.actions.invoke('checkSelectedDeactivationMail', context());
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(3);
+    expect(h.q.refresh).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('忙碌回合不检查旧行状态，缺少扫描状态时继续等待', async () => {
+    fetchMock.mockResolvedValue(json({ok: true, accepted: true}, 202));
+    let reads = 0;
+    const h = setup({getRowSnapshot: () => ++reads === 1 ? {} : {deactivation_mail_scan_status: 'success'}});
+    h.q.pollStatuses.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await h.actions.invoke('deactivation-mail-check', context(['7']));
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.q.getRowSnapshot).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(4);
+    expect(h.q.getRowSnapshot).toHaveBeenCalledTimes(2);
+    expect(h.q.refresh).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('封号扫描运行时只读取 compact，风险改变后的终态刷新一次分面且不重提', async () => {
+    const adapter = realAdapter();
+    const scope = effectScope();
+    const owner = scope.run(() => useAccounts(adapter, createAccountsApi(adapter)))!;
+    const beforeAcceptance = deferred<Response>();
+    const item = accountRow(7, {deactivation_mail_scan_status: 'success'});
+    const list = {...listResponse([item], 1, 20, 1), facets: {risk: [{value: 'clear', count: 1}]}};
+    const finished = {...list, items: [{...item, deactivation_mail_detected: true}],
+      facets: {risk: [{value: 'detected', count: 1}]}};
+    const compactResponse = (revision: string, scanStatus: string, detected = false) => json({
+      ...list, revision, status_fields: ['deactivation_mail_scan_status', 'deactivation_mail_detected'],
+      items: [{...item, deactivation_mail_scan_status: scanStatus, deactivation_mail_detected: detected, plan_details_revision: 'v1',
+        plan_summary: {promotions: null, countries: []}}],
+      queue: {workers: 1, registration_workers: 1, queue_limit: 100, min_interval: 0, jitter: 0},
+    });
+    const statusGet = vi.fn()
+      .mockReturnValueOnce(beforeAcceptance.promise)
+      .mockResolvedValueOnce(compactResponse('running', 'running'))
+      .mockResolvedValueOnce(compactResponse('finished', 'success', true));
+    const listGet = vi.fn<(_includeFacets: string | null) => Promise<Response>>()
+      .mockResolvedValueOnce(json(list))
+      .mockResolvedValueOnce(json(finished));
+    fetchMock.mockImplementation(async (input, options) => {
+      const url = new URL(String(input), 'https://fixture.test');
+      if (url.pathname === '/api/accounts') return listGet(url.searchParams.get('include_facets'));
+      if (url.pathname === '/api/accounts/plan-check-status' && url.searchParams.get('compact') === '1') return statusGet();
+      if (url.pathname === '/api/accounts/7/check-deactivation-mail' && options?.method === 'POST') {
+        return json({ok: true, accepted: true, account_id: 7}, 202);
+      }
+      throw new Error(`出现计划外请求：${url.pathname}`);
+    });
+    const h = setup({refresh: owner.refresh, pollStatuses: owner.pollStatuses, getRowSnapshot: owner.getRowSnapshot});
+
+    try {
+      owner.setVisible(true);
+      await nextTick();
+      await vi.advanceTimersByTimeAsync(0);
+      const preexisting = owner.pollStatuses();
+      await h.actions.invoke('deactivation-mail-check', owner.getActionContext({ids: ['7']}));
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(statusGet).toHaveBeenCalledTimes(1);
+      expect(h.q.getRowSnapshot).not.toHaveBeenCalled();
+      beforeAcceptance.resolve(compactResponse('historical', 'success'));
+      await preexisting;
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(owner.getRowSnapshot('7')?.deactivation_mail_scan_status).toBe('running');
+      expect(listGet).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(owner.getRowSnapshot('7')).toMatchObject({deactivation_mail_scan_status: 'success', deactivation_mail_detected: true});
+      expect(owner.facets.value).toEqual(finished.facets);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(statusGet).toHaveBeenCalledTimes(3);
+      expect(listGet.mock.calls).toEqual([[null], [null]]);
+      expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+    } finally {
+      h.actions.dispose();
+      scope.stop();
+    }
+  });
+
+  it('读取期间获受理的账号留到下一次状态读取', async () => {
+    const firstDelayedRead = deferred<boolean>();
+    fetchMock.mockImplementation(async () => json({ok: true, accepted: true}, 202));
+    const h = setup({getRowSnapshot: () => ({deactivation_mail_scan_status: 'success'})});
+    h.q.pollStatuses.mockResolvedValueOnce(true).mockReturnValueOnce(firstDelayedRead.promise);
+    await h.actions.invoke('deactivation-mail-check', context(['7']));
+    await vi.advanceTimersByTimeAsync(1500);
     await h.actions.invoke('deactivation-mail-check', context(['11']));
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(h.q.refresh).toHaveBeenCalledOnce();
-    firstRefresh.resolve();
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(2);
+    firstDelayedRead.resolve(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.q.getRowSnapshot).toHaveBeenCalledExactlyOnceWith('7');
     await vi.advanceTimersByTimeAsync(1500);
-    expect(h.q.refresh).toHaveBeenCalledTimes(2);
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(3);
     expect(h.q.getRowSnapshot.mock.calls.map(([id]) => id)).toEqual(['7', '11']);
-    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.q.refresh).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('扫描在第一页临近等待结束时完成，停留第二页仍获得新分面且只提交一次', async () => {
+    const adapter = realAdapter();
+    const scope = effectScope();
+    const owner = scope.run(() => useAccounts(adapter, createAccountsApi(adapter)))!;
+    const facetPages: number[] = [];
+    let scanStatus = '';
+    const pendingRisk = [{value: 'pending', count: 21}];
+    const finishedRisk = [{value: 'pending', count: 20}, {value: 'clear', count: 1}];
+    fetchMock.mockImplementation(async (input, options) => {
+      const url = new URL(String(input), 'https://fixture.test');
+      if (url.pathname === '/api/accounts/1/check-deactivation-mail' && options?.method === 'POST') {
+        scanStatus = 'queued';
+        return json({ok: true, accepted: true, account_id: 1}, 202);
+      }
+      const page = Number(url.searchParams.get('page'));
+      const rows = page === 1 ? Array.from({length: 20}, (_, index) =>
+        accountRow(index + 1, {deactivation_mail_scan_status: index === 0 ? scanStatus : ''})) : [accountRow(21)];
+      const envelope = listResponse(rows, page, 20, 21);
+      if (url.pathname === '/api/accounts') {
+        if (url.searchParams.get('include_facets') === '0') return json(envelope);
+        facetPages.push(page);
+        return json({...envelope, facets: {risk: scanStatus === 'success' ? finishedRisk : pendingRisk}});
+      }
+      if (url.pathname === '/api/accounts/plan-check-status' && url.searchParams.get('compact') === '1') {
+        return json({...envelope, revision: page === 1 ? scanStatus : 'page-2',
+          items: rows.map(row => ({...row, deactivation_mail_detected: false, plan_details_revision: 'v1',
+            plan_summary: {promotions: null, countries: []}})),
+          status_fields: ['deactivation_mail_scan_status', 'deactivation_mail_detected'],
+          queue: {workers: 1, registration_workers: 1, queue_limit: 100, min_interval: 0, jitter: 0},
+        });
+      }
+      throw new Error(`出现计划外请求：${url.pathname}`);
+    });
+    const h = setup({refresh: owner.refresh, pollStatuses: owner.pollStatuses, getRowSnapshot: owner.getRowSnapshot});
+    try {
+      owner.setVisible(true);
+      await nextTick();
+      await vi.advanceTimersByTimeAsync(0);
+      await h.actions.invoke('deactivation-mail-check', owner.getActionContext({ids: ['1']}));
+      owner.setPage(2);
+      await nextTick();
+      await vi.advanceTimersByTimeAsync(44999);
+      expect(owner.facets.value.risk).toEqual(pendingRisk);
+      scanStatus = 'success';
+      await vi.advanceTimersByTimeAsync(1);
+      expect(owner.facets.value.risk).toEqual(finishedRisk);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(owner.page.value).toBe(2);
+      expect(facetPages).toEqual([1, 2, 2, 2]);
+      expect(h.q.refresh).toHaveBeenCalledTimes(3);
+      expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
+    } finally {
+      h.actions.dispose();
+      scope.stop();
+    }
+  });
+
+  it('同一轮页外批次合并补读，失败后按间隔重试且隐藏后停止', async () => {
+    fetchMock.mockImplementation(async () => json({ok: true, accepted: true}, 202));
+    const h = setup();
+    h.q.refresh.mockRejectedValueOnce(new Error('分面连接断开'));
+    await h.actions.invoke('deactivation-mail-check', context(['7']));
+    await h.actions.invoke('deactivation-mail-check', context(['11']));
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(h.q.refresh).toHaveBeenCalledTimes(1);
+    expect(messages(h)).toContain('分面连接断开');
+    await vi.advanceTimersByTimeAsync(14999);
+    expect(h.q.refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(h.q.refresh).toHaveBeenCalledTimes(2);
+    h.actions.setVisible(false);
+    await vi.advanceTimersByTimeAsync(45000);
+    expect(h.q.refresh).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
   });
-  it.each(['hide','dispose','owner removed'])('%s stops waits and future reads without cancelling an accepted POST',async mode=>{
-    fetchMock.mockResolvedValue(json(receipt(),202));let active=true;const h=setup({isOwnerActive:()=>active});const pending=h.actions.invoke('checkSelectedDeactivationMail',context());await vi.advanceTimersByTimeAsync(0);
-    if(mode==='hide')h.actions.setVisible(false);else if(mode==='dispose')h.actions.dispose();else active=false;
-    await vi.advanceTimersByTimeAsync(1500);await pending;expect(h.q.refresh).toHaveBeenCalledTimes(1);expect(fetchMock).toHaveBeenCalledTimes(1);expect(vi.getTimerCount()).toBe(0);expect(h.restore).toHaveBeenCalledTimes(1);
-    h.actions.setVisible(true);await vi.advanceTimersByTimeAsync(45000);expect(h.q.refresh).toHaveBeenCalledTimes(1);expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  it.each(['隐藏', '卸载', '列表不可见'])('%s 后停止等待，已受理的提交仍有效', async mode => {
+    fetchMock.mockResolvedValue(json(receipt(), 202));
+    let active = true;
+    const h = setup({isOwnerActive: () => active});
+    await h.actions.invoke('checkSelectedDeactivationMail', context());
+    if (mode === '隐藏') h.actions.setVisible(false);
+    else if (mode === '卸载') h.actions.dispose();
+    else active = false;
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(1);
+    expect(h.restore).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    h.actions.setVisible(true);
+    await vi.advanceTimersByTimeAsync(45000);
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-  it('hiding during POST does not abort it or start UI reads after its acceptance',async()=>{
-    const response=deferred<Response>();fetchMock.mockReturnValue(response.promise);const h=setup();const pending=h.actions.invoke('checkSelectedDeactivationMail',context());h.actions.setVisible(false);response.resolve(json(receipt(),202));await pending;await vi.advanceTimersByTimeAsync(0);expect(h.q.refresh).not.toHaveBeenCalled();expect(fetchMock.mock.calls[0]![1]!.signal).toBeUndefined();expect(messages(h)).toContain('已入队 1 个');expect(vi.getTimerCount()).toBe(0);
+
+  it('受理前重复点击只提交一次，隐藏后保留回执并跳过状态读取', async () => {
+    const response = deferred<Response>();
+    fetchMock.mockReturnValue(response.promise);
+    const h = setup();
+    const pending = h.actions.invoke('checkSelectedDeactivationMail', context());
+    await h.actions.invoke('checkSelectedDeactivationMail', context());
+    h.actions.setVisible(false);
+    response.resolve(json(receipt(), 202));
+    await pending;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![1]!.signal).toBeUndefined();
+    expect(h.q.pollStatuses).not.toHaveBeenCalled();
+    expect(h.q.refresh).not.toHaveBeenCalled();
+    expect(messages(h)).toContain('已入队 1 个');
+    expect(vi.getTimerCount()).toBe(0);
   });
-  it('hiding during a refresh prevents stale completion from restarting polling or reading rows',async()=>{
-    fetchMock.mockResolvedValue(json(receipt(),202));const refresh=deferred<void>();const h=setup({refresh:()=>refresh.promise});const pending=h.actions.invoke('checkSelectedDeactivationMail',context());await vi.advanceTimersByTimeAsync(0);h.actions.setVisible(false);h.actions.setVisible(true);refresh.resolve();await pending;expect(h.q.refresh).toHaveBeenCalledTimes(1);expect(h.q.getRowSnapshot).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);
+
+  it('隐藏再显示期间的迟到状态不能读行或重启等待', async () => {
+    fetchMock.mockResolvedValue(json(receipt(), 202));
+    const delayedRead = deferred<boolean>();
+    const h = setup();
+    h.q.pollStatuses.mockResolvedValueOnce(true).mockReturnValueOnce(delayedRead.promise);
+    await h.actions.invoke('checkSelectedDeactivationMail', context());
+    await vi.advanceTimersByTimeAsync(1500);
+    h.actions.setVisible(false);
+    h.actions.setVisible(true);
+    delayedRead.resolve(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(2);
+    expect(h.q.getRowSnapshot).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
-  it('ignores a late read error after hiding without losing the accepted mail receipt',async()=>{
-    fetchMock.mockResolvedValue(json(receipt(),202));const refresh=deferred<void>();const h=setup({refresh:()=>refresh.promise});
-    const pending=h.actions.invoke('checkSelectedDeactivationMail',context());await vi.advanceTimersByTimeAsync(0);
-    h.actions.setVisible(false);refresh.reject(new Error('late read error'));await pending;
-    expect(messages(h)).toContain('已入队 1 个');expect(messages(h)).not.toContain('late read error');expect(fetchMock).toHaveBeenCalledTimes(1);expect(vi.getTimerCount()).toBe(0);
+
+  it('隐藏后忽略迟到读取错误并保留受理回执', async () => {
+    fetchMock.mockResolvedValue(json(receipt(), 202));
+    const read = deferred<boolean>();
+    const h = setup({pollStatuses: () => read.promise});
+    await h.actions.invoke('checkSelectedDeactivationMail', context());
+    expect(h.q.pollStatuses).toHaveBeenCalledTimes(1);
+    h.actions.setVisible(false);
+    read.reject(new Error('迟到的读取错误'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(messages(h)).toContain('已入队 1 个');
+    expect(messages(h)).not.toContain('迟到的读取错误');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
-  it('accepted mail request with refresh failure reports page update separately and never resubmits',async()=>{
-    fetchMock.mockResolvedValue(json(receipt(),202));const h=setup({refresh:async()=>{throw new Error('list offline');}});await h.actions.invoke('checkSelectedDeactivationMail',context());await vi.advanceTimersByTimeAsync(0);expect(messages(h)).toContain('请求已处理，但页面更新失败: list offline');expect(messages(h)).not.toContain('批量扫描失败');expect(fetchMock).toHaveBeenCalledTimes(1);expect(vi.getTimerCount()).toBe(0);
+
+  it('受理后的状态读取异常独立提示且不重新提交', async () => {
+    fetchMock.mockResolvedValue(json(receipt(), 202));
+    const h = setup({pollStatuses: async () => { throw new Error('状态连接断开'); }});
+    await h.actions.invoke('checkSelectedDeactivationMail', context());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(messages(h)).toContain('请求已处理，但页面更新失败: 状态连接断开');
+    expect(messages(h)).not.toContain('批量扫描失败');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

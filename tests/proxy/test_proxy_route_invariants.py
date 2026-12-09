@@ -1,7 +1,6 @@
 import unittest
 import ast
 import inspect
-import sys
 import textwrap
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -9,36 +8,6 @@ from urllib.parse import parse_qs, urlparse
 
 
 class ProxyRouteInvariantTests(unittest.TestCase):
-    def test_cloak_registration_requires_pool_proxy_when_default_proxy_disabled(self):
-        from core.browser.legacy.cloakbrowser import driver as cloakbrowser_driver
-
-        with patch.object(cloakbrowser_driver._cfg, "CLOAK_USE_PROXY", False):
-            with self.assertRaisesRegex(RuntimeError, "必须使用统一代理池"):
-                cloakbrowser_driver.build_cloak_driver()
-
-    def test_cloak_registration_keeps_explicit_lease_when_default_proxy_disabled(self):
-        from core.browser.legacy.cloakbrowser import driver as cloakbrowser_driver
-
-        browser = MagicMock()
-        context = MagicMock()
-        browser.new_context.return_value = context
-        context.new_page.return_value = MagicMock()
-        cloak_module = SimpleNamespace(
-            launch=MagicMock(return_value=browser),
-            launch_persistent_context=MagicMock(),
-        )
-        with (
-            patch.dict(sys.modules, {"cloakbrowser": cloak_module}),
-            patch.object(cloakbrowser_driver._cfg, "CLOAK_USE_PROXY", False),
-            patch.object(cloakbrowser_driver, "_build_cloak_locale_options", return_value={}),
-        ):
-            cloakbrowser_driver.build_cloak_driver(proxy="http://proxy.example:8080")
-
-        self.assertEqual(
-            "http://proxy.example:8080",
-            cloak_module.launch.call_args.kwargs["proxy"],
-        )
-
     def test_roxy_registration_rejects_proxyless_business_entry(self):
         from core.registration.roxy import run_roxy_registration
 

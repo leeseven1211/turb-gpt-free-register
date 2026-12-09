@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from types import MappingProxyType
 from typing import Any
 
+from contracts.operation_definitions import OPERATION_TYPES
 from core.storage.operations import permits
 from core.storage import postgres
 
@@ -67,10 +68,14 @@ _DEFINITIONS = (
     ("sales_sync", "店铺销售联动", "SALES_SYNC_WORKERS", 1),
 )
 POLICIES = {row[0]: AdmissionClass(*row) for row in _DEFINITIONS}
-# 旧补全 handler 仍包含真实业务，必须按多步骤账号配置计数。
-_ALIASES = {"twofa_retry": "account_setup_retry", "account_completion": "account_setup_retry",
-            "sub2api_manual_upload": "sub2api_sync", "sentinel_maintenance_check": "maintenance_check",
-            "c2a_scan": "maintenance_check"}
+# twofa_retry 由既有注册后处理保有额度归属，其他初始别名取自操作声明。
+_ALIASES = {
+    "twofa_retry": "account_setup_retry",
+    **{
+        name: operation.admission_class for name, operation in OPERATION_TYPES.items()
+        if operation.admission_class not in {None, name} and not operation.deferred_admission_alias
+    },
+}
 _PROVIDER_KEYS = {"legacy": "EXTRACT_LINK_LEGACY_CONCURRENCY", "lumen_flow": "EXTRACT_LINK_LUMEN_FLOW_CONCURRENCY",
                   "huanguang": "EXTRACT_LINK_HUANGUANG_CONCURRENCY", "anguang": "EXTRACT_LINK_ANGUANG_CONCURRENCY"}
 
@@ -98,7 +103,9 @@ def register_admission_alias(task_type: str, canonical_type: str) -> None:
     spec = resolve_admission_class(str(canonical_type))
     if not name or name in POLICIES:
         raise ConcurrencyPolicyError("concurrency_policy_invalid", "规范类型不能被别名覆盖")
-    if name in _ALIASES and _ALIASES[name] != spec.key:
+    operation = OPERATION_TYPES.get(name)
+    declared_class = operation.admission_class if operation else None
+    if _ALIASES.get(name, spec.key) != spec.key or declared_class not in (None, spec.key):
         raise ConcurrencyPolicyError("concurrency_policy_invalid", "同一任务类型不能改变并发归属")
     _ALIASES[name] = spec.key
 

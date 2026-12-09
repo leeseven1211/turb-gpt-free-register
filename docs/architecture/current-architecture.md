@@ -6,8 +6,8 @@
 ## 1. 运行形态与入口
 
 项目以 PostgreSQL 为运行时事实来源，业务模块共享同一核心层。当前源码提供
-`combined`、`web`、`worker` 三种显式模式；部署可使用 combined 或分离的 Web/Worker，
-实际模式以现役进程管理器为准：
+`combined`、`web`、`worker` 三种显式模式；本地与 Oracle 托管部署统一使用
+`web (Waitress) + worker` 双进程，combined 仅保留开发与兼容入口：
 
 ```text
 CLI main.py
@@ -111,7 +111,14 @@ WebUI 只维护现代界面：主模板为 `webui/templates/index.html`。总览
 `auth/`、`browser/`、`network/`、`operations/`、`runtime/`，仓储集中于 `storage/<业务>/`。
 `integrations/` 放外部流程及 sub2api 客户端。
 
-注册领域只保留 `roxy` 与 `protocol_oss_2` 两种入口。Roxy 的提交观察、OTP 页面、
+任务装配和类型归属由 `contracts/operation_definitions.py` 的纯声明描述；Web 动作、
+Worker handler、静态并发别名和历史诊断领域从声明派生。运行时仍在原阶段登记动态
+并发别名，并校验其类别；步骤内容留在 `core/operations/stages.py`，声明引用对应模板键。
+读取目录不启动执行，不创建线程，也不初始化数据库。批量层负责名单、轮次和回执，
+套餐与查活领域的 `submission.py` 负责载荷及带调用方连接的阶段领取，账号标记与
+Task/Run 继续同事务写入；注册触发的套餐跟进保持原独立载荷和快照回调。
+
+注册领域提供 `roxy`、`protocol_oss_2` 与 `sentinel_rs` 三种入口。Roxy 的提交观察、OTP 页面、
 Session 身份与资料页面执行归浏览器内核；生命周期、检查点、保留浏览器和保存留在注册领域。
 protocol-2 的独立上游源码和纯执行 runner 归协议内核，领域 `lifecycle.py` 与
 `runtime.py` 继续管理原任务上下文、邮箱、检查点与后处理。旧上游导入路径保留同对象兼容，
@@ -124,14 +131,15 @@ protocol-2 的独立上游源码和纯执行 runner 归协议内核，领域 `li
 注册并发类别和注册到 Codex 的纯映射也从目录取得，目录只依赖标准库，不初始化配置或执行服务。
 
 [`contracts/kernel_catalog.py`](../../contracts/kernel_catalog.py) 区分操作、内核、实现与操作内变体；
-浏览器、协议和 Rust 是并列内核，Rust 尚无实现或可执行绑定。`auto`、
+浏览器、协议和 Rust 是并列内核，Rust 通过 sentinel-rs 子进程桥接提供相应绑定。`auto`、
 `same_as_registration` 属于策略，不能作为执行器加载。`protocol_oss_2` 不等于 AT `v2`。
 [`core/kernels/registry.py`](../../core/kernels/registry.py) 仅对已解析绑定懒加载入口；
 注册 registry、AT 和 Codex 的选择入口继续保留各自业务解析时机。
 各入口的历史兼容范围不强制合并，
 新 API 的严格校验与历史任务的别名恢复分别处理。任务快照、资源租约、进度、凭据保存与终态
-仍由原服务持有。纯执行模块通过明确的操作上下文回调接受原 helper、取消、OTP 与检查点能力，
-不反向导入领域服务；旧公开函数保留委托和调用时替换点。原自动兜底、重跑、强制动作和
+仍由原服务持有。浏览器与协议纯执行模块通过明确的操作上下文回调接受原 helper、取消、OTP 与检查点能力，
+不反向导入领域服务；Rust 桥接当前仍含领域适配，其注册生命周期拆分需独立设计与确认。
+旧公开函数保留委托和调用时替换点。原自动兜底、重跑、强制动作和
 会话缓存规则不随目录迁移改变。同一 Run 恢复、注册重跑、AT/Codex 新 Run 重跑和批量冻结
 分别沿用各自原规则。Rust 后续接入契约见 [专门说明](rust-kernel-bridge.md)。
 

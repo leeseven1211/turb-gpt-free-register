@@ -3,22 +3,22 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
+from functools import partial
 
 from core.accounts.completion import completion_plan
+from core.accounts.liveness import submission as live_submission
+from core.accounts.plans import submission as plan_submission
 from core.bulk_operations.catalog import normalize_parameters
 from core.bulk_operations import preflight_policy
-from core.operations import task_gateway
 from core.storage import records
 from core.storage.operations import store
 
 
+_STAGE_SUBMISSIONS = {"plan_check": plan_submission, "token_refresh": live_submission}
+
+
 class _ItemWaiting(Exception):
     pass
-
-
-class _ItemRejected(Exception):
-    def __init__(self, result):
-        self.result = result
 
 
 def _identity(target: Mapping) -> int:
@@ -39,21 +39,6 @@ def _key(context: Mapping) -> str:
     return str(context.get("operation_key") or context.get("action_key") or operation.get("key") or "")
 
 
-def _refresh_driver(account: Mapping, snapshot: Mapping) -> str:
-    from core.accounts.liveness import service as live_service
-    selected = live_service._resolve_refresh_driver(config_snapshot=dict(snapshot))
-    # 与账号页的显式刷新保持一致：已标记收件失效时不走旧邮箱OTP驱动。
-    if account.get("email_invalid") is True and selected not in {"browser_roxy", "protocol_v3", "rust"}:
-        selected = "protocol_v2"
-    return selected
-
-
-def _refresh_queue_changes(now: str) -> dict:
-    return {"live_check_status": "queued", "live_check_ok": False, "live_check_trigger": "manual_bulk",
-            "live_check_queued_at": now, "live_check_started_at": None, "live_checked_at": None,
-            "live_check_error": None, "live_check_http_status": None, "updated_at": now}
-
-
 def prepare_many(targets: Sequence[Mapping], *, context: Mapping, conn, preflight_only: bool = False) -> list[dict]:
     """三次集合查询读取账号、活跃 Run 和注册占用；返回材料仅在调用栈使用。"""
     account_ids = sorted({_identity(target) for target in targets if _identity(target) > 0})
@@ -65,7 +50,7 @@ def prepare_many(targets: Sequence[Mapping], *, context: Mapping, conn, prefligh
             targets, settings=snapshot, conn=conn, account_table=records._qualified(records.ACCOUNTS),
             run_table=store._table('operation_runs'), job_table=records._qualified(records.JOBS),
             active_statuses=store._ACTIVE_RUN_STATUSES)
-    if preflight_only and key in {"plan_check", "token_refresh", "codex_retry"}:
+    if preflight_only and key in {"token_refresh", "codex_retry"}:
         # 只读资格不需要解压账号会话、历史结果或凭据；与执行时重检分开。
         with conn.cursor() as cur:
             cur.execute(f"""SELECT id,email,email_invalid,codex_status,codex_credential_state,
@@ -101,6 +86,10 @@ def prepare_many(targets: Sequence[Mapping], *, context: Mapping, conn, prefligh
                 account, blocker_run_id=(active.get(_identity(target)) or {}).get("id"),
                 registration_busy=(_identity(target) in busy_accounts or str((account or {}).get("email") or "").strip().lower() in busy_emails),
                 settings=snapshot))
+            if item["disposition"] == "ready":
+                item["operation_data"] = plan_submission.bulk_operation_data(
+                    parameters=context.get("parameters") or {}, snapshot=snapshot,
+                )
             prepared.append(item)
             continue
         if not account:
@@ -114,17 +103,11 @@ def prepare_many(targets: Sequence[Mapping], *, context: Mapping, conn, prefligh
         elif _identity(target) in busy_accounts or str(account.get("email") or "").strip().lower() in busy_emails:
             item.update(disposition="waiting_account", reason_code="registration_in_progress")
         elif key == "token_refresh":
-            from core.accounts.liveness import service as live_service
-            if not str(account.get("access_token") or "").strip():
-                item.update(disposition="not_executable", reason_code="access_token_missing")
+            reason, data = live_submission.prepare_bulk_refresh(account, snapshot=snapshot, availability=availability)
+            if reason:
+                item.update(disposition="not_executable", reason_code=reason)
             else:
-                driver = _refresh_driver(account, snapshot)
-                if driver not in availability:
-                    availability[driver] = live_service.deployment_unavailable(
-                        force_refresh=True, driver=driver, config_snapshot=snapshot)
-                unavailable = availability[driver]
-                if unavailable:
-                    item.update(disposition="not_executable", reason_code=unavailable.get("error_code") or "operation_unavailable")
+                item["operation_data"] = data
         elif key in {"password_setup", "twofa_setup", "account_completion"}:
             from core.accounts import operation_settings
             from core.runtime.capabilities import account_setup_unavailable
@@ -165,19 +148,9 @@ def preflight_many(targets: Sequence[Mapping], *, operation_key: str, settings: 
             for item in prepare_many(targets, context=context, conn=conn, preflight_only=True)]
 
 
-def _task_data(key: str, item: Mapping, context: Mapping) -> dict:
-    parameters = normalize_parameters(key, context.get("parameters"))
-    snapshot = _settings(context)
-    data = {"bulk_target_round_id": _target_round_id(item["target"])}
-    if key == "plan_check":
-        data.update(timezone_offset_min=str(parameters.get("timezone_offset_min", "-")), countries=list(snapshot.get("countries") or []), proxy_source="pool")
-    elif key == "token_refresh":
-        from core.accounts.liveness import service as live_service
-        data.update(force_refresh=True, refresh_driver=live_service._refresh_driver_request(_refresh_driver(item["account"], snapshot)),
-                    driver=None, proxy_source=snapshot.get("refresh_at_proxy_mode") or "", explicit_proxy_requested=False)
-        if context.get("_stage_queued_at"):
-            data["live_check_queued_at"] = context["_stage_queued_at"]
-    elif key in {"password_setup", "twofa_setup"}:
+def _task_data(key: str, item: Mapping) -> dict:
+    data = {"bulk_target_round_id": _target_round_id(item["target"]), **(item.get("operation_data") or {})}
+    if key in {"password_setup", "twofa_setup"}:
         data.update(steps=["password" if key == "password_setup" else "twofa"], task_trigger="manual_bulk", force_password_reset=False, force_twofa_change=False)
     elif key == "account_completion":
         plan = item["plan"]
@@ -188,7 +161,8 @@ def _task_data(key: str, item: Mapping, context: Mapping) -> dict:
 def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dict]:
     """调用者持 control/target/account 锁；本函数不提交事务、不唤醒或执行远端。"""
     key, snapshot = _key(context), _settings(context)
-    normalize_parameters(key, context.get("parameters"))
+    context = {**context, "parameters": normalize_parameters(key, context.get("parameters"))}
+    stage = _STAGE_SUBMISSIONS.get(key)
     prepared = prepare_many(targets, context=context, conn=conn)
     receipts = []
     fresh = [item for item in prepared if item["disposition"] == "ready" and not item["target"].get("source_task_id")]
@@ -197,11 +171,15 @@ def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dic
     retry_receipts = {}
     if retries:
         from core.storage.operations.bulk_retry_native import retry_native_many
-        retry_receipts = retry_native_many(conn, [{
+        retry_specs = [{
             "target_round_id": _target_round_id(item["target"]), "task_id": int(item["target"]["source_task_id"]),
             "account_id": int(item["account"]["id"]), "account": item["account"],
-            "data": {**_task_data(key, item, context), "config_snapshot": snapshot},
-        } for item in retries], operation_key=key)
+            "data": {**_task_data(key, item), "config_snapshot": snapshot},
+        } for item in retries]
+        retry_receipts = retry_native_many(
+            conn, retry_specs, operation_key=key,
+            claim_stage=partial(stage.claim_many, retry=True) if stage else None,
+        )
     for item in prepared:
         target = item["target"]
         receipt = {"target_round_id": _target_round_id(target), "disposition": item["disposition"], "reason_code": item["reason_code"],
@@ -220,58 +198,31 @@ def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dic
         try:
             with conn.transaction():
                 account = item["account"]
-                data = _task_data(key, item, context)
-                source_task_id = target.get("source_task_id")
-                if key == "plan_check":
-                    from core.storage.accounts import stage_claims
-                    if not stage_claims.claim_account_stage(int(account["id"]), "plan_check", {
-                        "plan_check_status": "queued", "plan_check_trigger": "manual_bulk",
-                        "plan_check_queued_at": datetime.now(timezone.utc).isoformat(),
-                        "plan_check_started_at": None, "plan_check_deadline_at": None,
-                        "plan_check_completed_at": None, "plan_check_error": None,
-                    }, conn=conn):
-                        raise _ItemWaiting("plan_check_busy")
-                elif key == "token_refresh":
-                    from core.storage.accounts import stage_claims
-                    queued_at = datetime.now(timezone.utc).isoformat()
-                    if not stage_claims.claim_account_stage(int(account["id"]), "live_check",
-                            _refresh_queue_changes(queued_at), require_alive=True, conn=conn):
-                        raise _ItemWaiting("live_check_busy")
-                    data["live_check_queued_at"] = queued_at
-                if source_task_id:
-                    run = store.retry_runtime_task(int(source_task_id), trigger="manual_bulk_retry", data={**data, "config_snapshot": snapshot}, conn=conn)
-                    submitted = {"accepted": True, "task_id": int(source_task_id), "run_id": int(run["id"])}
-                else:
-                    submitted = task_gateway.submit_durable_operation(
-                        task_type=key, account_id=int(account["id"]), email=str(account["email"]), trigger="manual_bulk",
-                        source_system="webui_runtime" if key in {"password_setup", "twofa_setup", "account_completion"} else "native_operations",
-                        source_id=f"bulk:{context['batch_id']}:{target.get('canonical_target_id') or target.get('member_target_id') or _target_round_id(target)}:{key}", resource_family="completion_coordinator" if key == "account_completion" else "openai_interactive",
-                        data=data, config_snapshot=snapshot, config_allowlist=tuple(snapshot), dispatch=False, conn=conn,
-                    )
-                if not submitted.get("accepted"):
-                    raise _ItemRejected(submitted)
+                data = _task_data(key, item)
+                source_task_id = int(target["source_task_id"])
+                account_id = int(account["id"])
+                queued_at = datetime.now(timezone.utc).isoformat()
+                if stage:
+                    claimed, queued_data = stage.claim_retry_fallback(conn, account_id, queued_at=queued_at)
+                    if not claimed:
+                        raise _ItemWaiting(stage.STAGE_BUSY_REASON)
+                    data.update(queued_data)
+                run = store.retry_runtime_task(
+                    source_task_id, trigger="manual_bulk_retry",
+                    data={**data, "config_snapshot": snapshot}, conn=conn,
+                )
+                run_id = int(run["id"])
                 now = datetime.now(timezone.utc).isoformat()
-                if key == "plan_check":
-                    records.patch_row(records.ACCOUNTS, int(account["id"]), changes={"plan_check_status": "queued", "plan_check_ok": False,
-                        "plan_check_trigger": "manual_bulk", "plan_check_queued_at": now, "plan_check_started_at": None,
-                        "plan_check_deadline_at": None, "plan_check_completed_at": None, "plan_check_error": None, "updated_at": now}, conn=conn)
-                elif key == "token_refresh":
-                    # retry_runtime_task也会重置账号投影；在同事务内恢复本Run的精确排队标识。
-                    records.patch_row(records.ACCOUNTS, int(account["id"]),
-                        changes=_refresh_queue_changes(data["live_check_queued_at"]), conn=conn)
+                if stage:
+                    stage.restore_retry_marker(conn, account_id, queued_at=queued_at, submitted_at=now)
                 elif key == "codex_retry":
-                    changes = {"codex_execution_status": "queued", "codex_active_run_id": submitted["run_id"], "updated_at": now}
+                    changes = {"codex_execution_status": "queued", "codex_active_run_id": run_id, "updated_at": now}
                     if account.get("codex_status") != "success" and account.get("codex_credential_state") not in {"valid", "pending_confirmation"}:
                         changes["codex_status"] = "retrying"
                     records.patch_row(records.ACCOUNTS, int(account["id"]), changes=changes, conn=conn)
-                receipt.update(disposition="idempotent_owned" if submitted.get("reused") else "created", task_id=submitted["task_id"], run_id=submitted["run_id"], reason_code=None)
+                receipt.update(disposition="created", task_id=source_task_id, run_id=run_id, reason_code=None)
         except _ItemWaiting as exc:
             receipt.update(disposition="waiting_account", reason_code=str(exc))
-        except _ItemRejected as exc:
-            submitted = exc.result
-            receipt.update(disposition="waiting_account" if submitted.get("busy") else "not_executed",
-                           reason_code="account_busy" if submitted.get("busy") else submitted.get("error_code") or "operation_rejected",
-                           blocker_run_id=submitted.get("run_id"))
         except (LookupError, ValueError):
             receipt.update(disposition="not_executed", reason_code="operation_precondition_changed")
         receipts.append(receipt)
@@ -285,32 +236,19 @@ def _submit_fresh(conn, items: Sequence[Mapping], context: Mapping) -> dict[int,
     eligible = list(items)
     output = {}
     now = datetime.now(timezone.utc).isoformat()
-    if key == "plan_check":
-        from core.storage.accounts import stage_claims
-        guard, guard_params = stage_claims.stage_claim_guard("plan_check")
-        claimed = records.patch_rows_where_returning(records.ACCOUNTS, changes={
-            "plan_check_status": "queued", "plan_check_ok": False, "plan_check_trigger": "manual_bulk",
-            "plan_check_queued_at": now, "plan_check_started_at": None, "plan_check_deadline_at": None,
-            "plan_check_completed_at": None, "plan_check_error": None, "updated_at": now,
-        }, where=f"id=ANY(%s) AND ({guard})", params=([int(item["account"]["id"]) for item in eligible], *guard_params), conn=conn, id_only=True)
-        allowed = {int(row["id"]) for row in claimed}
+    stage = _STAGE_SUBMISSIONS.get(key)
+    queued_data = {}
+    if stage:
+        allowed, busy_reason, queued_data = stage.claim_many(
+            conn, [int(item["account"]["id"]) for item in eligible], queued_at=now,
+        )
         for item in eligible:
             if int(item["account"]["id"]) not in allowed:
-                output[_target_round_id(item["target"])] = {
-                    "target_round_id": _target_round_id(item["target"]), "disposition": "waiting_account", "reason_code": "plan_check_busy",
-                    "blocker_run_id": None, "task_id": None, "run_id": None, "step_key": key, "relation": "owned_root", "generation": 1}
-        eligible = [item for item in eligible if int(item["account"]["id"]) in allowed]
-    elif key == "token_refresh":
-        from core.storage.accounts import stage_claims
-        guard, guard_params = stage_claims.stage_claim_guard("live_check", require_alive=True)
-        claimed = records.patch_rows_where_returning(records.ACCOUNTS, changes=_refresh_queue_changes(now),
-            where=f"id=ANY(%s) AND ({guard})", params=([int(item["account"]["id"]) for item in eligible], *guard_params), conn=conn, id_only=True)
-        allowed = {int(row["id"]) for row in claimed}
-        for item in eligible:
-            if int(item["account"]["id"]) not in allowed:
-                output[_target_round_id(item["target"])] = {
-                    "target_round_id": _target_round_id(item["target"]), "disposition": "waiting_account", "reason_code": "live_check_busy",
-                    "blocker_run_id": None, "task_id": None, "run_id": None, "step_key": key, "relation": "owned_root", "generation": 1}
+                target_id = _target_round_id(item["target"])
+                output[target_id] = {
+                    "target_round_id": target_id, "disposition": "waiting_account", "reason_code": busy_reason,
+                    "blocker_run_id": None, "task_id": None, "run_id": None, "step_key": key, "relation": "owned_root", "generation": 1,
+                }
         eligible = [item for item in eligible if int(item["account"]["id"]) in allowed]
     specs = []
     for item in eligible:
@@ -319,7 +257,7 @@ def _submit_fresh(conn, items: Sequence[Mapping], context: Mapping) -> dict[int,
             "source_system": "webui_runtime" if key in {"password_setup", "twofa_setup", "account_completion"} else "native_operations",
             "source_id": f"bulk:{context['batch_id']}:{target.get('canonical_target_id') or target.get('member_target_id') or _target_round_id(target)}:{key}",
             "resource_family": "completion_coordinator" if key == "account_completion" else "openai_interactive",
-            "data": {**_task_data(key, item, {**context, "_stage_queued_at": now}), "config_snapshot": snapshot}})
+            "data": {**_task_data(key, item), **queued_data, "config_snapshot": snapshot}})
     submitted = store.create_runtime_tasks_many(specs, conn=conn)
     for item, receipt in zip(eligible, submitted, strict=True):
         target_id = _target_round_id(item["target"])

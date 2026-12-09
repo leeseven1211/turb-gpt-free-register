@@ -134,7 +134,10 @@ class AccountReadPerformanceTests(PostgresTestCase):
                 result = reader(request, **options)
             self.assertEqual(result["total"], 3)
             self.assertEqual([row["id"] for row in result["items"]], [self.ids[0]])
-            self.assertEqual(sum("jsonb_to_record" in query for query in statements), 1)
+            # 密码事实已在写入时投影；分页和统计共享基集，读取时不再解包账号 JSON。
+            self.assertEqual(sum("jsonb_to_record" in query for query in statements), 0)
+            self.assertEqual(sum("WITH password_seed AS MATERIALIZED" in query
+                                 or "WITH matched AS MATERIALIZED" in query for query in statements), 1)
             self.assertIn("SET LOCAL jit = off", statements)
 
     def test_password_out_of_range_preserves_summary_and_no_match_stays_empty(self):

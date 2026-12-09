@@ -150,8 +150,7 @@ def capture_settings(operation_key: str, parameters: Mapping | None = None) -> d
         from core.proxy.account_routes import proxy_configuration_status
         captured = _with_parameters(schema.non_sensitive_snapshot(), operation_key, parameters)
         snapshot = normalize_config_snapshot(captured, allowlist=live_service.LIVE_CONFIG_ALLOWLIST)
-        driver = live_service._resolve_refresh_driver(config_snapshot=snapshot)
-        unavailable = live_service.deployment_unavailable(force_refresh=True, driver=driver, config_snapshot=snapshot)
+        unavailable = live_service.configured_refresh_unavailable(snapshot)
         proxy = proxy_configuration_status("token-refresh")
         if unavailable is None and not proxy.get("ok"):
             unavailable = {"error_code": "proxy_configuration_unavailable", "error": proxy.get("reason") or "刷新 AT 代理尚未配置"}

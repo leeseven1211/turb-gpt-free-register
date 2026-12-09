@@ -1,12 +1,12 @@
-import { $ as e, C as t, F as n, G as r, H as i, K as a, L as o, M as s, R as c, S as l, _ as u, a as d, b as f, c as p, ct as m, d as h, ft as g, g as _, h as v, j as y, l as b, m as x, n as S, o as C, pt as w, s as T, t as E, tt as D, ut as O, v as k, x as A } from "./_plugin-vue_export-helper-Di6Ipbtt.js";
+import { $ as e, C as t, F as n, G as r, H as i, K as a, L as o, M as s, R as c, S as l, _ as u, a as d, b as f, c as p, d as m, dt as h, g, h as _, j as v, l as y, lt as b, m as x, mt as S, n as C, o as w, pt as T, s as E, t as D, tt as O, v as k, x as A } from "./_plugin-vue_export-helper-DEroNXrJ.js";
 import { r as j, t as M } from "./client-B5R_MNgP.js";
 import { a as N, i as P, r as F } from "./taskIds-BlchWwUp.js";
 import { a as I, n as L, t as ee } from "./bulkMutations-3wwPI3-H.js";
-import { t as te } from "./useNativeDialog-3ggJgljj.js";
-import { t as ne } from "./ListPagination-CsTmungi.js";
-import { n as R, r as z, t as re } from "./ListFilterSummary-DZ46yAOW.js";
-import { t as ie } from "./TableState-Cu7jYcl_.js";
-import { t as ae } from "./ListResult-DlNYDfF1.js";
+import { t as te } from "./useNativeDialog-DfoB6vAx.js";
+import { t as ne } from "./ListPagination-JnIXFJcm.js";
+import { n as R, r as z, t as re } from "./ListFilterSummary-DYPOWdLS.js";
+import { t as ie } from "./TableState-0Tih13KL.js";
+import { t as ae } from "./ListResult-V97G8jWC.js";
 // src/api/extract.ts
 var B = "/api/extract-workbench";
 function V(e) {
@@ -1041,7 +1041,7 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 	"disabled",
 	"onChange",
 	"onClick"
-], We = { key: 0 }, Ge = { class: "list-filter-actions" }, Ke = ["disabled"], qe = /*#__PURE__*/ E(/* @__PURE__ */ t({
+], We = { key: 0 }, Ge = { class: "list-filter-actions" }, Ke = ["disabled"], qe = /*#__PURE__*/ D(/* @__PURE__ */ t({
 	__name: "ExtractFilters",
 	props: {
 		column: {},
@@ -1061,20 +1061,20 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 			mode: "模式",
 			status: "提链状态",
 			batch: "批次"
-		}, s = e, l = t, d = D("query"), f = x(() => s.column || d.value), m = x(() => s.values[f.value]);
-		function g(e) {
+		}, s = e, l = t, d = O("query"), f = x(() => s.column || d.value), v = x(() => s.values[f.value]);
+		function b(e) {
 			l("change", f.value, e);
 		}
-		function y(e, t) {
-			t.detail <= 0 || (g(e), l("update:open", !1));
+		function C(e, t) {
+			t.detail <= 0 || (b(e), l("update:open", !1));
 		}
-		function S() {
-			g(""), l("update:open", !1);
+		function w() {
+			b(""), l("update:open", !1);
 		}
-		function C(e) {
+		function T(e) {
 			d.value = e;
 		}
-		let E = x(() => f.value === "provider" ? [{
+		let D = x(() => f.value === "provider" ? [{
 			value: "",
 			label: "全部平台"
 		}, ...s.providers.map((e) => ({
@@ -1092,7 +1092,7 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 			label: de(e)
 		}))] : f.value === "status" ? ue.filter(([e]) => {
 			let t = s.counts?.[e || "all"];
-			return t === void 0 || t > 0 || e === m.value;
+			return t === void 0 || t > 0 || e === v.value;
 		}).map(([e, t]) => ({
 			value: e,
 			label: t,
@@ -1102,72 +1102,72 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 				value: "",
 				label: "全部任务"
 			},
-			...m.value && !s.batches.some((e) => String(e.batch_id) === m.value) ? [{
-				value: m.value,
-				label: `批次 #${m.value}`
+			...v.value && !s.batches.some((e) => String(e.batch_id) === v.value) ? [{
+				value: v.value,
+				label: `批次 #${v.value}`
 			}] : [],
 			...s.batches.map((e) => ({
 				value: String(e.batch_id),
 				label: e.title || `批次 #${e.batch_id}`
 			}))
 		] : []);
-		return (t, s) => (n(), _(z, {
+		return (t, s) => (n(), g(z, {
 			label: e.column ? i[e.column] : "提链任务",
 			"trigger-label": e.column ? i[e.column] : "筛选",
 			active: e.column ? !!e.values[e.column] : Object.values(e.values).some(Boolean),
-			summary: m.value,
+			summary: v.value,
 			open: e.open,
 			"onUpdate:open": s[3] ||= (e) => l("update:open", e)
 		}, {
-			default: r(() => [v("div", Ie, [
-				e.column ? u("", !0) : (n(), k("div", Le, [s[4] ||= A("筛选列", -1), v("div", Re, [(n(), k(h, null, o(i, (t, n) => a(v("label", {
+			default: r(() => [_("div", Ie, [
+				e.column ? u("", !0) : (n(), k("div", Le, [s[4] ||= A("筛选列", -1), _("div", Re, [(n(), k(m, null, o(i, (t, n) => a(_("label", {
 					key: n,
 					class: "list-filter-option"
-				}, [v("input", {
+				}, [_("input", {
 					type: "radio",
 					name: `extract-column-${t}`,
 					value: n,
 					checked: d.value === n,
-					onChange: (e) => C(n)
-				}, null, 40, ze), v("span", null, w(t), 1)], 512), [[T, n !== "batch" || !e.omitBatch]])), 64))])])),
-				v("div", Q, [A(w(i[f.value]) + " ", 1), f.value === "query" ? (n(), k("input", {
+					onChange: (e) => T(n)
+				}, null, 40, ze), _("span", null, S(t), 1)], 512), [[E, n !== "batch" || !e.omitBatch]])), 64))])])),
+				_("div", Q, [A(S(i[f.value]) + " ", 1), f.value === "query" ? (n(), k("input", {
 					key: 0,
 					type: "search",
-					value: m.value,
+					value: v.value,
 					"aria-label": "筛选账号值",
 					placeholder: "邮箱或任务号",
-					onChange: s[0] ||= (e) => g(e.target.value),
-					onKeydown: s[1] ||= p(b((e) => {
-						g(e.target.value), l("update:open", !1);
+					onChange: s[0] ||= (e) => b(e.target.value),
+					onKeydown: s[1] ||= p(y((e) => {
+						b(e.target.value), l("update:open", !1);
 					}, ["prevent"]), ["enter"])
 				}, null, 40, Be)) : (n(), k("div", {
 					key: 1,
 					class: "list-filter-options",
 					role: "radiogroup",
 					"aria-label": `筛选${i[f.value]}值`
-				}, [(n(!0), k(h, null, o(E.value, (t) => (n(), k("label", {
+				}, [(n(!0), k(m, null, o(D.value, (t) => (n(), k("label", {
 					key: t.value,
-					class: O(["list-filter-option", { "is-disabled": e.batchBusy && f.value === "batch" }]),
+					class: h(["list-filter-option", { "is-disabled": e.batchBusy && f.value === "batch" }]),
 					"data-extract-option": t.value
 				}, [
-					v("input", {
+					_("input", {
 						type: "radio",
 						name: `extract-${f.value}`,
 						value: t.value,
-						checked: m.value === t.value,
+						checked: v.value === t.value,
 						disabled: e.batchBusy && f.value === "batch",
-						onChange: (e) => g(t.value),
-						onClick: (e) => y(t.value, e)
+						onChange: (e) => b(t.value),
+						onClick: (e) => C(t.value, e)
 					}, null, 40, Ue),
-					v("span", null, w(t.label), 1),
-					t.count === void 0 ? u("", !0) : (n(), k("small", We, w(t.count), 1))
+					_("span", null, S(t.label), 1),
+					t.count === void 0 ? u("", !0) : (n(), k("small", We, S(t.count), 1))
 				], 10, He))), 128))], 8, Ve))]),
 				f.value === "batch" ? c(t.$slots, "default", {}, void 0, !0, 1) : u("", !0),
-				v("div", Ge, [v("button", {
+				_("div", Ge, [_("button", {
 					type: "button",
-					disabled: !m.value,
-					onClick: S
-				}, "清除此列", 8, Ke), v("button", {
+					disabled: !v.value,
+					onClick: w
+				}, "清除此列", 8, Ke), _("button", {
 					type: "button",
 					class: "list-filter-primary",
 					onClick: s[2] ||= (e) => l("update:open", !1)
@@ -1256,15 +1256,15 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 	key: 0,
 	class: "error",
 	role: "alert"
-}, mn = { class: "extract-facts" }, hn = { class: "extract-detail-actions" }, gn = ["href"], _n = ["onClick"], vn = { key: 1 }, yn = ["src"], bn = { key: 1 }, xn = { key: 1 }, Sn = /*#__PURE__*/ E(/* @__PURE__ */ t({
+}, mn = { class: "extract-facts" }, hn = { class: "extract-detail-actions" }, gn = ["href"], _n = ["onClick"], vn = { key: 1 }, yn = ["src"], bn = { key: 1 }, xn = { key: 1 }, Sn = /*#__PURE__*/ D(/* @__PURE__ */ t({
 	__name: "ExtractWorkbench",
 	props: { deps: {} },
 	setup(e, { expose: t }) {
-		let c = e.deps || {}, p = Ne(c), S = Pe(c, () => p.load({ force: !0 })), T = Fe(c, () => p.load({ force: !0 })), E = D(c.visible !== !1), j = D(!1), M = D(), N = D(), P = D(), F = p.state.query, I = x(() => p.state.selected);
+		let c = e.deps || {}, p = Ne(c), C = Pe(c, () => p.load({ force: !0 })), E = Fe(c, () => p.load({ force: !0 })), D = O(c.visible !== !1), j = O(!1), M = O(), N = O(), P = O(), F = p.state.query, I = x(() => p.state.selected);
 		x(() => Math.max(1, Math.ceil(p.state.total / F.size)));
-		let L = x(() => p.state.config?.providers || S.state.config?.providers || []), ee = D(), z = 0, B = x(() => p.state.items.length > 0 && p.state.items.every((e) => I.value.has(String(e.task_id))));
-		te(M, () => j.value, () => E.value), te(N, () => !!T.state.drawer, () => E.value), te(P, () => !!T.state.payment.open, () => E.value);
-		let V = D(null), H = x(() => ({
+		let L = x(() => p.state.config?.providers || C.state.config?.providers || []), ee = O(), z = 0, B = x(() => p.state.items.length > 0 && p.state.items.every((e) => I.value.has(String(e.task_id))));
+		te(M, () => j.value, () => D.value), te(N, () => !!E.state.drawer, () => D.value), te(P, () => !!E.state.payment.open, () => D.value);
+		let V = O(null), H = x(() => ({
 			query: F.query,
 			provider: F.provider,
 			mode: F.mode,
@@ -1306,27 +1306,27 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 		let J = x(() => [...L.value, ...(p.state.config?.unavailable_providers || []).filter((e) => !L.value.some((t) => t.id === e.id)).map((e) => ({
 			...e,
 			label: `${e.label || G(e.id)}（已停用）`
-		}))]), X = x(() => L.value.find((e) => e.id === S.state.provider)), Z = x(() => T.state.detail?.item), Ee = x(() => Y(T.state.payment.entry?.payment_page_url)), Oe = x(() => Y(T.state.payment.entry?.payment_url)), Ae = D(0), je = D(!1), Me = x(() => Ce(T.state.nodeA.entry || {}));
-		i(() => T.state.nodeA.entry, () => {
+		}))]), X = x(() => L.value.find((e) => e.id === C.state.provider)), Z = x(() => E.state.detail?.item), Ee = x(() => Y(E.state.payment.entry?.payment_page_url)), Oe = x(() => Y(E.state.payment.entry?.payment_url)), Ae = O(0), je = O(!1), Me = x(() => Ce(E.state.nodeA.entry || {}));
+		i(() => E.state.nodeA.entry, () => {
 			Ae.value = 0, je.value = !1;
 		});
 		function Ie() {
 			Ae.value + 1 < Me.value.length ? Ae.value++ : je.value = !0;
 		}
-		let Le = D(0), Re = D(!1), ze = D(Date.now()), Q;
-		i(() => T.state.payment.open, (e) => {
+		let Le = O(0), Re = O(!1), ze = O(Date.now()), Q;
+		i(() => E.state.payment.open, (e) => {
 			Q && clearInterval(Q), Q = void 0, e && (ze.value = Date.now(), Q = setInterval(() => {
 				ze.value = Date.now();
 			}, 1e3));
-		}), y(() => {
+		}), v(() => {
 			Q && clearInterval(Q);
 		});
-		let Be = x(() => Ce(T.state.payment.entry || {}));
+		let Be = x(() => Ce(E.state.payment.entry || {}));
 		function Ve() {
 			Le.value + 1 < Be.value.length ? Le.value++ : Re.value = !0;
 		}
 		async function He(e) {
-			Le.value = 0, Re.value = !1, await T.showPaymentEntry(e);
+			Le.value = 0, Re.value = !1, await E.showPaymentEntry(e);
 		}
 		let Ue = De;
 		function We(e) {
@@ -1390,18 +1390,18 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 			};
 		}
 		function Tn() {
-			S.setProvider(S.state.provider);
+			C.setProvider(C.state.provider);
 		}
 		function En() {
 			ee.value && (ee.value.scrollTop = 0, ee.value.scrollLeft = 0);
 		}
 		async function Dn(e = {}) {
 			let t = e.quiet ? z : ++z;
-			await p.load(e), !e.quiet && t === z && E.value && !p.state.error && En();
+			await p.load(e), !e.quiet && t === z && D.value && !p.state.error && En();
 		}
 		async function On(e) {
 			let t = ++z;
-			await p.switchBatch(e), t === z && E.value && !p.state.error && En();
+			await p.switchBatch(e), t === z && D.value && !p.state.error && En();
 		}
 		function kn(e, t, n) {
 			if (e.target !== t || !t) return;
@@ -1409,13 +1409,13 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 			(e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) && n();
 		}
 		function $() {
-			j.value = !1, S.close();
+			j.value = !1, C.close();
 		}
 		function An() {
-			$(), T.closeDialogs();
+			$(), E.closeDialogs();
 		}
 		function jn(e) {
-			E.value = e, p.setVisible(e), e || (V.value = null, $(), T.closeDialogs());
+			D.value = e, p.setVisible(e), e || (V.value = null, $(), E.closeDialogs());
 		}
 		function Mn(e) {
 			I.value.has(e) ? I.value.delete(e) : I.value.add(e);
@@ -1424,70 +1424,70 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 			p.state.items.forEach((t) => e ? I.value.add(String(t.task_id)) : I.value.delete(String(t.task_id)));
 		}
 		async function Pn() {
-			j.value = !0, await S.open(p.state.config || void 0), await S.preview();
+			j.value = !0, await C.open(p.state.config || void 0), await C.preview();
 		}
 		async function Fn() {
-			let e = await S.submit();
+			let e = await C.submit();
 			e?.batch_id && ($(), await On(e.batch_id));
 		}
 		async function In() {
 			await Dn({ force: !0 });
 		}
-		return s(() => p.load()), y(() => {
-			p.destroy(), S.destroy(), T.destroy();
+		return s(() => p.load()), v(() => {
+			p.destroy(), C.destroy(), E.destroy();
 		}), t({
 			load: Dn,
 			setVisible: jn,
 			openCreate: Pn,
 			switchBatch: On,
-			openDetail: T.openDetail,
+			openDetail: E.openDetail,
 			showPaymentEntry: He,
-			taskAction: T.taskAction,
-			showLink: T.showLink,
-			copy: T.copy,
-			copyPayment: T.copyPayment,
+			taskAction: E.taskAction,
+			showLink: E.showLink,
+			copy: E.copy,
+			copyPayment: E.copyPayment,
 			bulkAction: p.bulkAction,
 			cancelBatch: p.cancelBatch,
 			exportRows: p.exportRows,
 			closeDialogs: An
 		}), (e, t) => (n(), k("section", {
 			class: "extract-page",
-			"aria-busy": m(p).state.loading
+			"aria-busy": b(p).state.loading
 		}, [
-			t[97] ||= v("h1", { class: "ui-sr-only" }, "提链工作台", -1),
-			v("div", Ye, [
-				v("div", Xe, [v("div", Ze, [
-					v("span", Qe, "共 " + w(m(q)(m(p).state.total)) + " 条任务", 1),
-					m(p).state.summary ? (n(), k("div", $e, [v("span", null, [t[52] ||= A("今日出链 ", -1), v("strong", null, w(m(q)(m(p).state.summary.today_extracted)), 1)]), v("span", null, [t[53] ||= A("待支付 ", -1), v("strong", null, w(m(q)(m(p).state.summary.awaiting_payment)), 1)])])) : u("", !0),
+			t[97] ||= _("h1", { class: "ui-sr-only" }, "提链工作台", -1),
+			_("div", Ye, [
+				_("div", Xe, [_("div", Ze, [
+					_("span", Qe, "共 " + S(b(q)(b(p).state.total)) + " 条任务", 1),
+					b(p).state.summary ? (n(), k("div", $e, [_("span", null, [t[52] ||= A("今日出链 ", -1), _("strong", null, S(b(q)(b(p).state.summary.today_extracted)), 1)]), _("span", null, [t[53] ||= A("待支付 ", -1), _("strong", null, S(b(q)(b(p).state.summary.awaiting_payment)), 1)])])) : u("", !0),
 					I.value.size ? (n(), k("div", et, [
-						v("strong", tt, "已选 " + w(I.value.size) + " 项", 1),
-						v("button", {
+						_("strong", tt, "已选 " + S(I.value.size) + " 项", 1),
+						_("button", {
 							type: "button",
 							class: "ui-button",
-							disabled: m(p).state.bulkBusy,
-							onClick: t[0] ||= (e) => m(p).bulkAction("sync_status")
+							disabled: b(p).state.bulkBusy,
+							onClick: t[0] ||= (e) => b(p).bulkAction("sync_status")
 						}, "同步原单", 8, nt),
-						v("button", {
+						_("button", {
 							type: "button",
 							class: "ui-button",
-							onClick: t[1] ||= (e) => m(p).bulkAction("links")
+							onClick: t[1] ||= (e) => b(p).bulkAction("links")
 						}, "复制支付链接"),
-						v("button", {
+						_("button", {
 							type: "button",
 							class: "ui-button",
-							onClick: t[2] ||= (e) => m(p).exportRows(!1)
+							onClick: t[2] ||= (e) => b(p).exportRows(!1)
 						}, "导出选中"),
-						v("button", {
+						_("button", {
 							type: "button",
 							class: "ui-link",
-							onClick: t[3] ||= (e) => m(p).bulkAction("clear")
+							onClick: t[3] ||= (e) => b(p).bulkAction("clear")
 						}, "清除选择")
 					])) : u("", !0),
 					l(re, {
 						items: se.value,
 						onRemove: t[4] ||= (e) => U(e, "")
 					}, null, 8, ["items"])
-				]), v("div", rt, [
+				]), _("div", rt, [
 					se.value.length ? (n(), k("button", {
 						key: 0,
 						type: "button",
@@ -1498,28 +1498,28 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						column: "batch",
 						values: H.value,
 						providers: J.value,
-						batches: m(p).state.batches,
-						"batch-busy": m(p).state.batchLoading,
+						batches: b(p).state.batches,
+						"batch-busy": b(p).state.batchLoading,
 						open: V.value === "batch",
 						"onUpdate:open": t[6] ||= (e) => V.value = e ? "batch" : null,
 						onChange: U
 					}, {
 						default: r(() => [
-							m(p).state.batchLoading ? (n(), k("p", it, "正在读取批次…")) : u("", !0),
-							m(p).state.auxErrors.batches ? (n(), k("div", at, [t[54] ||= A(" 批次读取失败 ", -1), v("button", {
+							b(p).state.batchLoading ? (n(), k("p", it, "正在读取批次…")) : u("", !0),
+							b(p).state.auxErrors.batches ? (n(), k("div", at, [t[54] ||= A(" 批次读取失败 ", -1), _("button", {
 								type: "button",
 								class: "ui-link",
-								onClick: t[5] ||= (e) => be(m(p).state.batchPage)
+								onClick: t[5] ||= (e) => be(b(p).state.batchPage)
 							}, "重试")])) : u("", !0),
-							m(p).state.batchTotal > 20 ? (n(), _(ne, {
+							b(p).state.batchTotal > 20 ? (n(), g(ne, {
 								key: 2,
 								class: "extract-batch-pager",
 								label: "提链批次分页",
-								page: m(p).state.batchPage,
+								page: b(p).state.batchPage,
 								size: 20,
 								"page-sizes": [20],
-								total: m(p).state.batchTotal,
-								busy: m(p).state.batchLoading,
+								total: b(p).state.batchTotal,
+								busy: b(p).state.batchLoading,
 								"onUpdate:page": be
 							}, null, 8, [
 								"page",
@@ -1535,12 +1535,12 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						"batch-busy",
 						"open"
 					]),
-					v("span", ot, [l(qe, {
+					_("span", ot, [l(qe, {
 						"omit-batch": "",
 						values: H.value,
 						providers: J.value,
-						batches: m(p).state.batches,
-						counts: m(p).state.counts,
+						batches: b(p).state.batches,
+						counts: b(p).state.counts,
 						open: V.value === "all",
 						"onUpdate:open": t[7] ||= (e) => V.value = e ? "all" : null,
 						onChange: U
@@ -1551,73 +1551,73 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						"counts",
 						"open"
 					])]),
-					m(F).batch ? (n(), k("button", {
+					b(F).batch ? (n(), k("button", {
 						key: 1,
 						type: "button",
 						class: "ui-link ui-link--danger extract-cancel",
 						title: _e.value,
-						disabled: !!m(p).state.cancellingBatch,
-						onClick: t[8] ||= (e) => m(p).cancelBatch()
+						disabled: !!b(p).state.cancellingBatch,
+						onClick: t[8] ||= (e) => b(p).cancelBatch()
 					}, "取消当前批次", 8, st)) : u("", !0),
-					v("button", {
+					_("button", {
 						type: "button",
 						class: "ui-button",
-						onClick: t[9] ||= (e) => m(p).exportRows(!0)
+						onClick: t[9] ||= (e) => b(p).exportRows(!0)
 					}, "导出当前筛选"),
-					v("button", {
+					_("button", {
 						type: "button",
 						class: "ui-button ui-refresh-button",
-						disabled: m(p).state.loading,
+						disabled: b(p).state.loading,
 						onClick: In
-					}, w(m(p).state.loading ? "刷新中…" : "刷新"), 9, ct),
-					v("button", {
+					}, S(b(p).state.loading ? "刷新中…" : "刷新"), 9, ct),
+					_("button", {
 						type: "button",
 						class: "ui-button ui-button--primary",
 						onClick: Pn
 					}, "新建批次")
 				])]),
-				m(p).state.error ? (n(), k("p", lt, [A(w(m(p).state.error) + " ", 1), v("button", {
+				b(p).state.error ? (n(), k("p", lt, [A(S(b(p).state.error) + " ", 1), _("button", {
 					type: "button",
 					class: "ui-link",
 					onClick: In
 				}, "重试")])) : u("", !0),
-				v("div", {
+				_("div", {
 					ref_key: "tableScroll",
 					ref: ee,
 					class: "ui-table-scroll extract-table-wrap",
 					role: "region",
 					"aria-label": "提链任务表格",
 					tabindex: "0"
-				}, [v("table", ut, [
-					t[60] ||= v("colgroup", null, [
-						v("col", { class: "extract-col-check" }),
-						v("col", { class: "extract-col-email" }),
-						v("col", { class: "extract-col-provider" }),
-						v("col", { class: "extract-col-mode" }),
-						v("col", { class: "extract-col-preflight" }),
-						v("col", { class: "extract-col-status" }),
-						v("col", { class: "extract-col-payment" }),
-						v("col", { class: "extract-col-plus" }),
-						v("col", { class: "extract-col-time" }),
-						v("col", { class: "extract-col-actions" })
+				}, [_("table", ut, [
+					t[60] ||= _("colgroup", null, [
+						_("col", { class: "extract-col-check" }),
+						_("col", { class: "extract-col-email" }),
+						_("col", { class: "extract-col-provider" }),
+						_("col", { class: "extract-col-mode" }),
+						_("col", { class: "extract-col-preflight" }),
+						_("col", { class: "extract-col-status" }),
+						_("col", { class: "extract-col-payment" }),
+						_("col", { class: "extract-col-plus" }),
+						_("col", { class: "extract-col-time" }),
+						_("col", { class: "extract-col-actions" })
 					], -1),
-					v("thead", null, [v("tr", null, [
-						v("th", dt, [v("input", {
+					_("thead", null, [_("tr", null, [
+						_("th", dt, [_("input", {
 							type: "checkbox",
 							"aria-label": "选择本页提链任务",
 							checked: B.value,
 							onChange: t[10] ||= (e) => Nn(e.target.checked)
 						}, null, 40, ft)]),
-						(n(), k(h, null, o([
+						(n(), k(m, null, o([
 							"query",
 							"provider",
 							"mode"
-						], (e) => v("th", { key: e }, [l(qe, {
+						], (e) => _("th", { key: e }, [l(qe, {
 							column: e,
 							values: H.value,
 							providers: J.value,
-							batches: m(p).state.batches,
-							counts: m(p).state.counts,
+							batches: b(p).state.batches,
+							counts: b(p).state.counts,
 							open: V.value === e,
 							"onUpdate:open": (t) => V.value = t ? e : null,
 							onChange: U
@@ -1630,13 +1630,13 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 							"open",
 							"onUpdate:open"
 						])])), 64)),
-						t[55] ||= v("th", null, "准备", -1),
-						v("th", null, [l(qe, {
+						t[55] ||= _("th", null, "准备", -1),
+						_("th", null, [l(qe, {
 							column: "status",
 							values: H.value,
 							providers: J.value,
-							batches: m(p).state.batches,
-							counts: m(p).state.counts,
+							batches: b(p).state.batches,
+							counts: b(p).state.counts,
 							open: V.value === "status",
 							"onUpdate:open": t[11] ||= (e) => V.value = e ? "status" : null,
 							onChange: U
@@ -1647,60 +1647,60 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 							"counts",
 							"open"
 						])]),
-						t[56] ||= v("th", null, "支付", -1),
-						t[57] ||= v("th", null, "Plus", -1),
-						t[58] ||= v("th", null, "更新时间", -1),
-						t[59] ||= v("th", null, "操作", -1)
+						t[56] ||= _("th", null, "支付", -1),
+						t[57] ||= _("th", null, "Plus", -1),
+						t[58] ||= _("th", null, "更新时间", -1),
+						t[59] ||= _("th", null, "操作", -1)
 					])]),
-					v("tbody", null, [(n(!0), k(h, null, o(m(p).state.items, (e) => (n(), k("tr", {
+					_("tbody", null, [(n(!0), k(m, null, o(b(p).state.items, (e) => (n(), k("tr", {
 						key: String(e.task_id),
-						class: O({ "is-selected": I.value.has(String(e.task_id)) })
+						class: h({ "is-selected": I.value.has(String(e.task_id)) })
 					}, [
-						v("td", pt, [v("input", {
+						_("td", pt, [_("input", {
 							type: "checkbox",
 							"aria-label": `选择提链任务 ${e.task_id}`,
 							checked: I.value.has(String(e.task_id)),
 							onChange: (t) => Mn(String(e.task_id))
 						}, null, 40, mt)]),
-						v("td", null, [l(R, {
+						_("td", null, [l(R, {
 							text: e.email || "账号未记录",
 							secondary: `#${e.task_id}`
 						}, null, 8, ["text", "secondary"])]),
-						v("td", null, [l(R, {
-							text: m(G)(e.provider_id),
+						_("td", null, [l(R, {
+							text: b(G)(e.provider_id),
 							secondary: e.link_type || void 0,
-							title: `${m(G)(e.provider_id)}${e.link_type ? " · " + e.link_type : ""}`
+							title: `${b(G)(e.provider_id)}${e.link_type ? " · " + e.link_type : ""}`
 						}, {
-							default: r(() => [v("span", ht, [v("i", {
-								style: g({ background: We(e.provider_id) }),
+							default: r(() => [_("span", ht, [_("i", {
+								style: T({ background: We(e.provider_id) }),
 								"aria-hidden": "true"
-							}, null, 4), v("span", gt, w(m(G)(e.provider_id)), 1)])]),
+							}, null, 4), _("span", gt, S(b(G)(e.provider_id)), 1)])]),
 							_: 2
 						}, 1032, [
 							"text",
 							"secondary",
 							"title"
 						])]),
-						v("td", null, [l(R, {
-							text: m(de)(e.mode),
-							secondary: m(ve)(e) || void 0
+						_("td", null, [l(R, {
+							text: b(de)(e.mode),
+							secondary: b(ve)(e) || void 0
 						}, null, 8, ["text", "secondary"])]),
-						v("td", null, [l(R, {
-							text: m(W)(e.preflight_status, "未开始"),
+						_("td", null, [l(R, {
+							text: b(W)(e.preflight_status, "未开始"),
 							tone: Ge(e.preflight_status)
 						}, null, 8, ["text", "tone"])]),
-						v("td", null, [l(ae, {
+						_("td", null, [l(ae, {
 							"data-extract-result": "",
-							label: m(Ue)(e).label,
-							tone: m(Ue)(e).tone,
-							title: m(Se)(e).detail
+							label: b(Ue)(e).label,
+							tone: b(Ue)(e).tone,
+							title: b(Se)(e).detail
 						}, {
 							details: r(() => [
-								v("p", null, w(m(Se)(e).label), 1),
-								v("p", null, w(m(Se)(e).detail), 1),
-								e.message ? (n(), k("p", _t, w(e.message), 1)) : u("", !0),
-								e.error ? (n(), k("p", vt, w(e.error), 1)) : u("", !0),
-								e.progress?.label ? (n(), k("p", yt, w(e.progress.label), 1)) : u("", !0)
+								_("p", null, S(b(Se)(e).label), 1),
+								_("p", null, S(b(Se)(e).detail), 1),
+								e.message ? (n(), k("p", _t, S(e.message), 1)) : u("", !0),
+								e.error ? (n(), k("p", vt, S(e.error), 1)) : u("", !0),
+								e.progress?.label ? (n(), k("p", yt, S(e.progress.label), 1)) : u("", !0)
 							]),
 							_: 2
 						}, 1032, [
@@ -1708,15 +1708,15 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 							"tone",
 							"title"
 						])]),
-						v("td", null, [l(R, {
-							text: m(W)(e.payment_phase || e.payment_status, "—"),
+						_("td", null, [l(R, {
+							text: b(W)(e.payment_phase || e.payment_status, "—"),
 							tone: Ke(e.payment_phase || e.payment_status)
 						}, null, 8, ["text", "tone"])]),
-						v("td", null, [l(R, {
-							text: m(W)(e.plus_state || e.plus_status, "未核验"),
+						_("td", null, [l(R, {
+							text: b(W)(e.plus_state || e.plus_status, "未核验"),
 							tone: Sn(e.plus_state || e.plus_status)
 						}, null, 8, ["text", "tone"])]),
-						v("td", null, [l(R, {
+						_("td", null, [l(R, {
 							class: "ui-time extract-time-cell",
 							text: wn(e.updated_at || e.created_at).text,
 							secondary: wn(e.updated_at || e.created_at).secondary,
@@ -1726,21 +1726,21 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 							"secondary",
 							"title"
 						])]),
-						v("td", null, [v("div", bt, [v("button", {
+						_("td", null, [_("div", bt, [_("button", {
 							type: "button",
 							class: "ui-link",
-							onClick: (t) => m(T).openDetail(e.task_id)
-						}, "详情", 8, xt), v("button", {
+							onClick: (t) => b(E).openDetail(e.task_id)
+						}, "详情", 8, xt), _("button", {
 							type: "button",
 							class: "ui-link",
 							disabled: !(e.has_payment_entry || e.has_payment_link || e.has_qr),
 							onClick: (t) => He(e.task_id)
 						}, "支付入口", 8, St)])])
-					], 2))), 128)), m(p).state.items.length ? u("", !0) : (n(), _(ie, {
+					], 2))), 128)), b(p).state.items.length ? u("", !0) : (n(), g(ie, {
 						key: 0,
 						colspan: 10,
-						loading: m(p).state.loading,
-						error: m(p).state.error ? " " : "",
+						loading: b(p).state.loading,
+						error: b(p).state.error ? " " : "",
 						"loading-title": "正在读取任务…",
 						"error-title": "任务读取失败",
 						title: se.value.length ? "没有符合筛选条件的任务" : "暂无提链任务"
@@ -1753,10 +1753,10 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 				l(ne, {
 					class: "extract-task-pager",
 					label: "提链任务分页",
-					page: m(F).page,
-					size: m(F).size,
-					total: m(p).state.total,
-					busy: m(p).state.loading,
+					page: b(F).page,
+					size: b(F).size,
+					total: b(p).state.total,
+					busy: b(p).state.loading,
 					"onUpdate:page": fe,
 					"onUpdate:size": pe
 				}, null, 8, [
@@ -1766,178 +1766,178 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 					"busy"
 				])
 			]),
-			v("dialog", {
+			_("dialog", {
 				ref_key: "createDialog",
 				ref: M,
 				class: "extract-dialog",
 				"aria-labelledby": "extract-create-title",
-				onCancel: b($, ["prevent"]),
+				onCancel: y($, ["prevent"]),
 				onClose: $,
 				onClick: t[32] ||= (e) => kn(e, M.value, $)
 			}, [
-				v("header", null, [t[61] ||= v("h2", { id: "extract-create-title" }, "新建提链批次", -1), v("button", {
+				_("header", null, [t[61] ||= _("h2", { id: "extract-create-title" }, "新建提链批次", -1), _("button", {
 					type: "button",
 					class: "ui-button",
 					onClick: $
 				}, "关闭")]),
-				v("div", Ct, [
-					v("div", wt, [
-						v("label", null, [t[62] ||= A("批次名称", -1), a(v("input", { "onUpdate:modelValue": t[12] ||= (e) => m(S).state.title = e }, null, 512), [[C, m(S).state.title]])]),
-						v("label", null, [t[63] ||= A("账号搜索", -1), a(v("input", {
-							"onUpdate:modelValue": t[13] ||= (e) => m(S).state.filters.query = e,
-							onInput: t[14] ||= (...e) => m(S).invalidate && m(S).invalidate(...e)
-						}, null, 544), [[C, m(S).state.filters.query]])]),
-						v("label", null, [t[65] ||= A("来源", -1), a(v("select", {
-							"onUpdate:modelValue": t[15] ||= (e) => m(S).state.filters.source = e,
-							onChange: t[16] ||= (...e) => m(S).invalidate && m(S).invalidate(...e)
-						}, [t[64] ||= v("option", { value: "" }, "全部来源", -1), (n(!0), k(h, null, o(m(c).accountSources || {}, (e, t) => (n(), k("option", {
+				_("div", Ct, [
+					_("div", wt, [
+						_("label", null, [t[62] ||= A("批次名称", -1), a(_("input", { "onUpdate:modelValue": t[12] ||= (e) => b(C).state.title = e }, null, 512), [[w, b(C).state.title]])]),
+						_("label", null, [t[63] ||= A("账号搜索", -1), a(_("input", {
+							"onUpdate:modelValue": t[13] ||= (e) => b(C).state.filters.query = e,
+							onInput: t[14] ||= (...e) => b(C).invalidate && b(C).invalidate(...e)
+						}, null, 544), [[w, b(C).state.filters.query]])]),
+						_("label", null, [t[65] ||= A("来源", -1), a(_("select", {
+							"onUpdate:modelValue": t[15] ||= (e) => b(C).state.filters.source = e,
+							onChange: t[16] ||= (...e) => b(C).invalidate && b(C).invalidate(...e)
+						}, [t[64] ||= _("option", { value: "" }, "全部来源", -1), (n(!0), k(m, null, o(b(c).accountSources || {}, (e, t) => (n(), k("option", {
 							key: t,
 							value: t
-						}, w(e), 9, Tt))), 128))], 544), [[d, m(S).state.filters.source]])]),
-						v("label", null, [t[66] ||= A("注册日期从", -1), a(v("input", {
-							"onUpdate:modelValue": t[17] ||= (e) => m(S).state.filters.date_from = e,
+						}, S(e), 9, Tt))), 128))], 544), [[d, b(C).state.filters.source]])]),
+						_("label", null, [t[66] ||= A("注册日期从", -1), a(_("input", {
+							"onUpdate:modelValue": t[17] ||= (e) => b(C).state.filters.date_from = e,
 							type: "date",
-							onChange: t[18] ||= (...e) => m(S).invalidate && m(S).invalidate(...e)
-						}, null, 544), [[C, m(S).state.filters.date_from]])]),
-						v("label", null, [t[67] ||= A("注册日期至", -1), a(v("input", {
-							"onUpdate:modelValue": t[19] ||= (e) => m(S).state.filters.date_to = e,
+							onChange: t[18] ||= (...e) => b(C).invalidate && b(C).invalidate(...e)
+						}, null, 544), [[w, b(C).state.filters.date_from]])]),
+						_("label", null, [t[67] ||= A("注册日期至", -1), a(_("input", {
+							"onUpdate:modelValue": t[19] ||= (e) => b(C).state.filters.date_to = e,
 							type: "date",
-							onChange: t[20] ||= (...e) => m(S).invalidate && m(S).invalidate(...e)
-						}, null, 544), [[C, m(S).state.filters.date_to]])]),
-						v("label", null, [t[69] ||= A("提链状态", -1), a(v("select", {
-							"onUpdate:modelValue": t[21] ||= (e) => m(S).state.filters.extract_status = e,
-							onChange: t[22] ||= (...e) => m(S).invalidate && m(S).invalidate(...e)
-						}, [...t[68] ||= [f("<option value=\"not_succeeded\" data-v-3bc12b5d>未成功提链</option><option value=\"all\" data-v-3bc12b5d>全部可用账号</option><option value=\"failed\" data-v-3bc12b5d>失败</option><option value=\"never\" data-v-3bc12b5d>从未提链</option><option value=\"success\" data-v-3bc12b5d>已成功提链</option>", 5)]], 544), [[d, m(S).state.filters.extract_status]])]),
-						v("label", null, [t[70] ||= A("套餐优惠", -1), a(v("select", {
-							"onUpdate:modelValue": t[23] ||= (e) => m(S).state.filters.promotion = e,
-							onChange: t[24] ||= (...e) => m(S).invalidate && m(S).invalidate(...e)
-						}, [(n(!0), k(h, null, o(m(le), (e, t) => (n(), k("option", {
+							onChange: t[20] ||= (...e) => b(C).invalidate && b(C).invalidate(...e)
+						}, null, 544), [[w, b(C).state.filters.date_to]])]),
+						_("label", null, [t[69] ||= A("提链状态", -1), a(_("select", {
+							"onUpdate:modelValue": t[21] ||= (e) => b(C).state.filters.extract_status = e,
+							onChange: t[22] ||= (...e) => b(C).invalidate && b(C).invalidate(...e)
+						}, [...t[68] ||= [f("<option value=\"not_succeeded\" data-v-3bc12b5d>未成功提链</option><option value=\"all\" data-v-3bc12b5d>全部可用账号</option><option value=\"failed\" data-v-3bc12b5d>失败</option><option value=\"never\" data-v-3bc12b5d>从未提链</option><option value=\"success\" data-v-3bc12b5d>已成功提链</option>", 5)]], 544), [[d, b(C).state.filters.extract_status]])]),
+						_("label", null, [t[70] ||= A("套餐优惠", -1), a(_("select", {
+							"onUpdate:modelValue": t[23] ||= (e) => b(C).state.filters.promotion = e,
+							onChange: t[24] ||= (...e) => b(C).invalidate && b(C).invalidate(...e)
+						}, [(n(!0), k(m, null, o(b(le), (e, t) => (n(), k("option", {
 							key: t,
 							value: t
-						}, w(e), 9, Et))), 128))], 544), [[d, m(S).state.filters.promotion]])]),
-						v("label", null, [t[71] ||= A("本批运行数量", -1), a(v("input", {
-							"onUpdate:modelValue": t[25] ||= (e) => m(S).state.limit = e,
+						}, S(e), 9, Et))), 128))], 544), [[d, b(C).state.filters.promotion]])]),
+						_("label", null, [t[71] ||= A("本批运行数量", -1), a(_("input", {
+							"onUpdate:modelValue": t[25] ||= (e) => b(C).state.limit = e,
 							type: "number",
 							min: "1",
 							max: "5000",
 							step: "1",
-							onInput: t[26] ||= (...e) => m(S).invalidate && m(S).invalidate(...e)
+							onInput: t[26] ||= (...e) => b(C).invalidate && b(C).invalidate(...e)
 						}, null, 544), [[
-							C,
-							m(S).state.limit,
+							w,
+							b(C).state.limit,
 							void 0,
 							{ number: !0 }
 						]])]),
-						v("label", null, [t[72] ||= A("平台", -1), a(v("select", {
-							"onUpdate:modelValue": t[27] ||= (e) => m(S).state.provider = e,
+						_("label", null, [t[72] ||= A("平台", -1), a(_("select", {
+							"onUpdate:modelValue": t[27] ||= (e) => b(C).state.provider = e,
 							onChange: Tn
-						}, [(n(!0), k(h, null, o(L.value, (e) => (n(), k("option", {
+						}, [(n(!0), k(m, null, o(L.value, (e) => (n(), k("option", {
 							key: e.id,
 							value: e.id
-						}, w(e.label || m(G)(e.id)), 9, Dt))), 128)), (n(!0), k(h, null, o(m(S).state.config?.unavailable_providers || [], (e) => (n(), k("option", {
+						}, S(e.label || b(G)(e.id)), 9, Dt))), 128)), (n(!0), k(m, null, o(b(C).state.config?.unavailable_providers || [], (e) => (n(), k("option", {
 							key: e.id,
 							value: e.id,
 							disabled: ""
-						}, w(e.label || m(G)(e.id)) + "（" + w(e.unavailable_reason || "已停用") + "）", 9, Ot))), 128))], 544), [[d, m(S).state.provider]])]),
-						v("label", null, [t[73] ||= A("模式", -1), a(v("select", { "onUpdate:modelValue": t[28] ||= (e) => m(S).state.mode = e }, [(n(!0), k(h, null, o(m(he)(X.value), (e) => (n(), k("option", {
+						}, S(e.label || b(G)(e.id)) + "（" + S(e.unavailable_reason || "已停用") + "）", 9, Ot))), 128))], 544), [[d, b(C).state.provider]])]),
+						_("label", null, [t[73] ||= A("模式", -1), a(_("select", { "onUpdate:modelValue": t[28] ||= (e) => b(C).state.mode = e }, [(n(!0), k(m, null, o(b(he)(X.value), (e) => (n(), k("option", {
 							key: e,
 							value: e
-						}, w(m(de)(e)), 9, kt))), 128))], 512), [[d, m(S).state.mode]])]),
-						v("label", null, [t[74] ||= A("链接类型", -1), a(v("select", { "onUpdate:modelValue": t[29] ||= (e) => m(S).state.type = e }, [(n(!0), k(h, null, o(m(ge)(X.value), (e) => (n(), k("option", {
+						}, S(b(de)(e)), 9, kt))), 128))], 512), [[d, b(C).state.mode]])]),
+						_("label", null, [t[74] ||= A("链接类型", -1), a(_("select", { "onUpdate:modelValue": t[29] ||= (e) => b(C).state.type = e }, [(n(!0), k(m, null, o(b(ge)(X.value), (e) => (n(), k("option", {
 							key: e,
 							value: e
-						}, w(m(ce)[e] || e), 9, At))), 128))], 512), [[d, m(S).state.type]])]),
-						v("label", null, [t[75] ||= A("并发", -1), a(v("input", {
-							"onUpdate:modelValue": t[30] ||= (e) => m(S).state.workers = e,
+						}, S(b(ce)[e] || e), 9, At))), 128))], 512), [[d, b(C).state.type]])]),
+						_("label", null, [t[75] ||= A("并发", -1), a(_("input", {
+							"onUpdate:modelValue": t[30] ||= (e) => b(C).state.workers = e,
 							type: "number",
 							min: "1",
-							max: m(S).workersMax(),
+							max: b(C).workersMax(),
 							step: "1"
 						}, null, 8, jt), [[
-							C,
-							m(S).state.workers,
+							w,
+							b(C).state.workers,
 							void 0,
 							{ number: !0 }
 						]])])
 					]),
-					v("p", Mt, w(m(Te)(m(S).state.filters.promotion)), 1),
-					v("p", Nt, w(m(S).state.feedback), 1),
-					m(S).state.error ? (n(), k("p", Pt, w(m(S).state.error), 1)) : u("", !0)
+					_("p", Mt, S(b(Te)(b(C).state.filters.promotion)), 1),
+					_("p", Nt, S(b(C).state.feedback), 1),
+					b(C).state.error ? (n(), k("p", Pt, S(b(C).state.error), 1)) : u("", !0)
 				]),
-				v("footer", null, [
-					v("button", {
+				_("footer", null, [
+					_("button", {
 						type: "button",
 						class: "ui-button",
-						disabled: m(S).state.loading || m(S).state.creating,
-						onClick: t[31] ||= (...e) => m(S).preview && m(S).preview(...e)
+						disabled: b(C).state.loading || b(C).state.creating,
+						onClick: t[31] ||= (...e) => b(C).preview && b(C).preview(...e)
 					}, "刷新匹配数量", 8, Ft),
-					v("button", {
+					_("button", {
 						type: "button",
 						class: "ui-button ui-button--primary primary",
-						disabled: m(S).state.creating || !m(S).state.preview?.selected_count,
+						disabled: b(C).state.creating || !b(C).state.preview?.selected_count,
 						onClick: Fn
-					}, "创建并运行（" + w(m(S).state.preview?.selected_count || 0) + "）", 9, It),
-					v("button", {
+					}, "创建并运行（" + S(b(C).state.preview?.selected_count || 0) + "）", 9, It),
+					_("button", {
 						type: "button",
 						class: "ui-button",
 						onClick: $
 					}, "取消")
 				])
 			], 544),
-			v("dialog", {
+			_("dialog", {
 				ref_key: "detailDialog",
 				ref: N,
 				class: "extract-dialog",
 				"aria-labelledby": "extract-detail-title",
-				onCancel: t[44] ||= b((...e) => m(T).closeDetail && m(T).closeDetail(...e), ["prevent"]),
-				onClick: t[45] ||= (e) => kn(e, N.value, m(T).closeDetail)
+				onCancel: t[44] ||= y((...e) => b(E).closeDetail && b(E).closeDetail(...e), ["prevent"]),
+				onClick: t[45] ||= (e) => kn(e, N.value, b(E).closeDetail)
 			}, [
-				v("header", null, [t[76] ||= v("h2", { id: "extract-detail-title" }, "任务详情", -1), v("button", {
+				_("header", null, [t[76] ||= _("h2", { id: "extract-detail-title" }, "任务详情", -1), _("button", {
 					type: "button",
 					class: "ui-button",
-					onClick: t[33] ||= (...e) => m(T).closeDetail && m(T).closeDetail(...e)
+					onClick: t[33] ||= (...e) => b(E).closeDetail && b(E).closeDetail(...e)
 				}, "关闭")]),
-				v("div", Lt, [
-					m(T).state.detailLoading ? (n(), k("p", Rt, "正在读取任务详情…")) : u("", !0),
-					m(T).state.detailError ? (n(), k("p", zt, w(m(T).state.detailError), 1)) : u("", !0),
-					Z.value ? (n(), k(h, { key: 2 }, [
-						v("h3", null, w(Z.value.email || "账号未记录") + " · #" + w(Z.value.task_id), 1),
-						v("div", Bt, [
-							v("button", {
+				_("div", Lt, [
+					b(E).state.detailLoading ? (n(), k("p", Rt, "正在读取任务详情…")) : u("", !0),
+					b(E).state.detailError ? (n(), k("p", zt, S(b(E).state.detailError), 1)) : u("", !0),
+					Z.value ? (n(), k(m, { key: 2 }, [
+						_("h3", null, S(Z.value.email || "账号未记录") + " · #" + S(Z.value.task_id), 1),
+						_("div", Bt, [
+							_("button", {
 								type: "button",
 								class: "ui-button",
-								disabled: m(ye)(Z.value),
-								onClick: t[34] ||= (e) => m(T).taskAction(Z.value.task_id, "sync_status")
+								disabled: b(ye)(Z.value),
+								onClick: t[34] ||= (e) => b(E).taskAction(Z.value.task_id, "sync_status")
 							}, "同步状态", 8, Vt),
-							v("button", {
+							_("button", {
 								type: "button",
 								class: "ui-button",
-								disabled: !m(xe)(Z.value),
-								onClick: t[35] ||= (e) => m(T).taskAction(Z.value.task_id, "retry")
+								disabled: !b(xe)(Z.value),
+								onClick: t[35] ||= (e) => b(E).taskAction(Z.value.task_id, "retry")
 							}, "重跑", 8, Ht),
 							Z.value.mode === "auto_payment" && Z.value.payment_status !== "paid" ? (n(), k("button", {
 								key: 0,
 								type: "button",
 								class: "ui-button",
-								disabled: m(ye)(Z.value),
-								onClick: t[36] ||= (e) => m(T).taskAction(Z.value.task_id, "auto_payment")
+								disabled: b(ye)(Z.value),
+								onClick: t[36] ||= (e) => b(E).taskAction(Z.value.task_id, "auto_payment")
 							}, "查询自动支付", 8, Ut)) : u("", !0),
-							v("button", {
+							_("button", {
 								type: "button",
 								class: "ui-button",
-								onClick: t[37] ||= (e) => m(T).copy(Z.value.task_id, "email")
+								onClick: t[37] ||= (e) => b(E).copy(Z.value.task_id, "email")
 							}, "复制邮箱"),
 							Z.value.account_id ? (n(), k("button", {
 								key: 1,
 								type: "button",
 								class: "ui-button",
-								onClick: t[38] ||= (e) => m(T).copy(Z.value.task_id, "at")
+								onClick: t[38] ||= (e) => b(E).copy(Z.value.task_id, "at")
 							}, "复制 AT")) : u("", !0),
 							Z.value.has_extract_link ? (n(), k("button", {
 								key: 2,
 								type: "button",
 								class: "ui-button",
-								onClick: t[39] ||= (e) => m(T).showLink(Z.value.task_id, "extract")
+								onClick: t[39] ||= (e) => b(E).showLink(Z.value.task_id, "extract")
 							}, "复制提链链接")) : u("", !0),
 							Z.value.has_payment_entry || Z.value.has_payment_link || Z.value.has_qr ? (n(), k("button", {
 								key: 3,
@@ -1946,56 +1946,56 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 								onClick: t[40] ||= (e) => He(Z.value.task_id)
 							}, "读取支付入口")) : u("", !0)
 						]),
-						v("p", null, w(m(G)(Z.value.provider_id)) + " · " + w(m(de)(Z.value.mode)) + w(m(ve)(Z.value)), 1),
-						v("p", null, w(m(Se)(Z.value).label) + " · " + w(m(Se)(Z.value).detail), 1),
-						v("dl", Wt, [
-							v("div", null, [t[77] ||= v("dt", null, "准备", -1), v("dd", null, w(m(W)(Z.value.preflight_status, "未开始")), 1)]),
-							v("div", null, [t[78] ||= v("dt", null, "提链", -1), v("dd", null, w(m(W)(Z.value.extraction_status)), 1)]),
-							v("div", null, [t[79] ||= v("dt", null, "支付", -1), v("dd", null, w(m(W)(Z.value.payment_status)), 1)]),
-							v("div", null, [t[80] ||= v("dt", null, "本地 Plus 到账核验", -1), v("dd", null, w(m(W)(Z.value.plus_status, "未核验")), 1)])
+						_("p", null, S(b(G)(Z.value.provider_id)) + " · " + S(b(de)(Z.value.mode)) + S(b(ve)(Z.value)), 1),
+						_("p", null, S(b(Se)(Z.value).label) + " · " + S(b(Se)(Z.value).detail), 1),
+						_("dl", Wt, [
+							_("div", null, [t[77] ||= _("dt", null, "准备", -1), _("dd", null, S(b(W)(Z.value.preflight_status, "未开始")), 1)]),
+							_("div", null, [t[78] ||= _("dt", null, "提链", -1), _("dd", null, S(b(W)(Z.value.extraction_status)), 1)]),
+							_("div", null, [t[79] ||= _("dt", null, "支付", -1), _("dd", null, S(b(W)(Z.value.payment_status)), 1)]),
+							_("div", null, [t[80] ||= _("dt", null, "本地 Plus 到账核验", -1), _("dd", null, S(b(W)(Z.value.plus_status, "未核验")), 1)])
 						]),
-						Z.value.stages ? (n(), k("section", Gt, [t[81] ||= v("h3", null, "执行阶段", -1), (n(!0), k(h, null, o(Z.value.stages, (e, t) => (n(), k("div", {
+						Z.value.stages ? (n(), k("section", Gt, [t[81] ||= _("h3", null, "执行阶段", -1), (n(!0), k(m, null, o(Z.value.stages, (e, t) => (n(), k("div", {
 							key: t,
 							class: "extract-stage"
 						}, [
-							v("strong", null, w({
+							_("strong", null, S({
 								prepare: "准备",
 								run: "运行",
 								verify: "核验"
 							}[t] || t), 1),
-							A(" · " + w(m(W)(e?.state || e?.status)) + " ", 1),
-							v("span", null, w(e?.step), 1)
+							A(" · " + S(b(W)(e?.state || e?.status)) + " ", 1),
+							_("span", null, S(e?.step), 1)
 						]))), 128))])) : u("", !0),
 						Z.value.payment_order ? (n(), k("dl", Kt, [
-							v("div", null, [t[82] ||= v("dt", null, "支付订单", -1), v("dd", null, w(Z.value.payment_order.remote_order_id || "等待平台回执"), 1)]),
-							v("div", null, [t[83] ||= v("dt", null, "支付提交", -1), v("dd", null, w(Z.value.payment_order.submission_state || "响应缺失"), 1)]),
-							v("div", null, [t[84] ||= v("dt", null, "支付状态", -1), v("dd", null, w(m(W)(Z.value.payment_order.payment_state, "支付响应缺失")), 1)])
+							_("div", null, [t[82] ||= _("dt", null, "支付订单", -1), _("dd", null, S(Z.value.payment_order.remote_order_id || "等待平台回执"), 1)]),
+							_("div", null, [t[83] ||= _("dt", null, "支付提交", -1), _("dd", null, S(Z.value.payment_order.submission_state || "响应缺失"), 1)]),
+							_("div", null, [t[84] ||= _("dt", null, "支付状态", -1), _("dd", null, S(b(W)(Z.value.payment_order.payment_state, "支付响应缺失")), 1)])
 						])) : u("", !0),
-						Z.value.reconcile_halt?.halted ? (n(), k("p", qt, w(Z.value.reconcile_halt.label || "已停止自动续查") + " · " + w(Z.value.reconcile_halt.reason), 1)) : u("", !0),
-						v("section", Jt, [t[85] ||= v("h3", null, [A("支付凭据与二维码 "), v("small", { style: {
+						Z.value.reconcile_halt?.halted ? (n(), k("p", qt, S(Z.value.reconcile_halt.label || "已停止自动续查") + " · " + S(Z.value.reconcile_halt.reason), 1)) : u("", !0),
+						_("section", Jt, [t[85] ||= _("h3", null, [A("支付凭据与二维码 "), _("small", { style: {
 							"font-weight": "500",
 							"font-size": "12px",
 							color: "var(--ui-color-text-secondary)",
 							"margin-left": "6px"
-						} }, "支付入口与二维码凭据")], -1), m(T).state.nodeA.loading ? (n(), k("p", Yt, "读取支付入口中…")) : m(T).state.nodeA.error ? (n(), k("div", Xt, [v("p", null, w(m(T).state.nodeA.error), 1), v("button", {
+						} }, "支付入口与二维码凭据")], -1), b(E).state.nodeA.loading ? (n(), k("p", Yt, "读取支付入口中…")) : b(E).state.nodeA.error ? (n(), k("div", Xt, [_("p", null, S(b(E).state.nodeA.error), 1), _("button", {
 							type: "button",
 							class: "ui-button",
-							onClick: t[41] ||= (e) => m(T).loadNodeA(Z.value.task_id)
-						}, "重新读取支付入口")])) : m(T).state.nodeA.entry ? (n(), k(h, { key: 2 }, [
-							v("p", null, "金额 " + w(m(T).state.nodeA.entry.amount ?? "平台未返回") + " " + w(m(T).state.nodeA.entry.currency || "") + " · 有效期 " + w(m(T).state.nodeA.entry.expires_at ? m(me)(m(T).state.nodeA.entry.expires_at) : "平台未返回"), 1),
-							v("div", Zt, [(n(), k(h, null, o(["payment_page_url", "payment_url"], (e) => (n(), k(h, { key: e }, [m(Y)(m(T).state.nodeA.entry[e]) ? (n(), k(h, { key: 0 }, [v("a", {
-								href: m(Y)(m(T).state.nodeA.entry[e]),
+							onClick: t[41] ||= (e) => b(E).loadNodeA(Z.value.task_id)
+						}, "重新读取支付入口")])) : b(E).state.nodeA.entry ? (n(), k(m, { key: 2 }, [
+							_("p", null, "金额 " + S(b(E).state.nodeA.entry.amount ?? "平台未返回") + " " + S(b(E).state.nodeA.entry.currency || "") + " · 有效期 " + S(b(E).state.nodeA.entry.expires_at ? b(me)(b(E).state.nodeA.entry.expires_at) : "平台未返回"), 1),
+							_("div", Zt, [(n(), k(m, null, o(["payment_page_url", "payment_url"], (e) => (n(), k(m, { key: e }, [b(Y)(b(E).state.nodeA.entry[e]) ? (n(), k(m, { key: 0 }, [_("a", {
+								href: b(Y)(b(E).state.nodeA.entry[e]),
 								target: "_blank",
 								rel: "noopener noreferrer"
-							}, "打开" + w(e === "payment_page_url" ? "支付页面" : "支付入口"), 9, Qt), v("button", {
+							}, "打开" + S(e === "payment_page_url" ? "支付页面" : "支付入口"), 9, Qt), _("button", {
 								type: "button",
 								class: "ui-button",
-								onClick: (t) => m(T).copyNodeA(e)
-							}, "复制" + w(e === "payment_page_url" ? "支付页面" : "支付入口"), 9, $t)], 64)) : u("", !0)], 64))), 64)), m(T).state.nodeA.entry.qr_data ? (n(), k("button", {
+								onClick: (t) => b(E).copyNodeA(e)
+							}, "复制" + S(e === "payment_page_url" ? "支付页面" : "支付入口"), 9, $t)], 64)) : u("", !0)], 64))), 64)), b(E).state.nodeA.entry.qr_data ? (n(), k("button", {
 								key: 0,
 								type: "button",
 								class: "ui-button",
-								onClick: t[42] ||= (e) => m(T).copyNodeA("qr_data")
+								onClick: t[42] ||= (e) => b(E).copyNodeA("qr_data")
 							}, "复制二维码内容")) : u("", !0)]),
 							Me.value.length && !je.value ? (n(), k("img", {
 								key: 0,
@@ -2006,67 +2006,67 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 								referrerpolicy: "no-referrer",
 								onError: Ie
 							}, null, 40, en)) : je.value ? (n(), k("p", tn, "二维码图片加载失败，可使用支付链接或二维码原文。")) : u("", !0),
-							m(T).state.nodeA.entry.qr_data ? (n(), k("pre", nn, w(m(T).state.nodeA.entry.qr_data), 1)) : u("", !0)
+							b(E).state.nodeA.entry.qr_data ? (n(), k("pre", nn, S(b(E).state.nodeA.entry.qr_data), 1)) : u("", !0)
 						], 64)) : (n(), k("p", rn, "这一步还没有支付入口"))]),
-						Z.value.remote_raw ? (n(), k("details", an, [t[86] ||= v("summary", null, "平台原文", -1), v("pre", null, w(typeof Z.value.remote_raw == "object" ? JSON.stringify(Z.value.remote_raw, null, 2) : Z.value.remote_raw), 1)])) : u("", !0),
-						v("section", null, [
-							t[87] ||= v("h3", null, "执行时间线", -1),
-							v("ol", on, [(n(!0), k(h, null, o(m(T).state.detail?.events || [], (e, t) => (n(), k("li", { key: t }, [
-								v("strong", null, w(e.label || e.stage || "事件"), 1),
-								A(" · " + w(m(W)(e.status, "")) + " · " + w(m(me)(e.at || e.created_at || e.time)), 1),
-								e.message ? (n(), k("p", sn, w(e.message), 1)) : u("", !0)
+						Z.value.remote_raw ? (n(), k("details", an, [t[86] ||= _("summary", null, "平台原文", -1), _("pre", null, S(typeof Z.value.remote_raw == "object" ? JSON.stringify(Z.value.remote_raw, null, 2) : Z.value.remote_raw), 1)])) : u("", !0),
+						_("section", null, [
+							t[87] ||= _("h3", null, "执行时间线", -1),
+							_("ol", on, [(n(!0), k(m, null, o(b(E).state.detail?.events || [], (e, t) => (n(), k("li", { key: t }, [
+								_("strong", null, S(e.label || e.stage || "事件"), 1),
+								A(" · " + S(b(W)(e.status, "")) + " · " + S(b(me)(e.at || e.created_at || e.time)), 1),
+								e.message ? (n(), k("p", sn, S(e.message), 1)) : u("", !0)
 							]))), 128))]),
-							m(T).state.detail?.events?.length ? u("", !0) : (n(), k("p", cn, "暂无阶段事件"))
+							b(E).state.detail?.events?.length ? u("", !0) : (n(), k("p", cn, "暂无阶段事件"))
 						]),
-						m(T).state.detail?.history?.length ? (n(), k("details", ln, [v("summary", null, "历史运行 " + w(m(T).state.detail.history.length) + " 次", 1), (n(!0), k(h, null, o(m(T).state.detail.history, (e, t) => (n(), k("article", { key: String(e.run_id || t) }, [
-							v("h4", null, "运行 #" + w(e.run_id || t + 1), 1),
-							v("p", un, w(Cn(e)), 1),
-							v("pre", null, w(JSON.stringify(e, null, 2)), 1)
+						b(E).state.detail?.history?.length ? (n(), k("details", ln, [_("summary", null, "历史运行 " + S(b(E).state.detail.history.length) + " 次", 1), (n(!0), k(m, null, o(b(E).state.detail.history, (e, t) => (n(), k("article", { key: String(e.run_id || t) }, [
+							_("h4", null, "运行 #" + S(e.run_id || t + 1), 1),
+							_("p", un, S(Cn(e)), 1),
+							_("pre", null, S(JSON.stringify(e, null, 2)), 1)
 						]))), 128))])) : u("", !0),
-						v("details", null, [t[88] ||= v("summary", null, "完整任务记录", -1), v("pre", null, w(JSON.stringify(Z.value, null, 2)), 1)])
+						_("details", null, [t[88] ||= _("summary", null, "完整任务记录", -1), _("pre", null, S(JSON.stringify(Z.value, null, 2)), 1)])
 					], 64)) : u("", !0)
 				]),
-				v("footer", null, [v("button", {
+				_("footer", null, [_("button", {
 					type: "button",
 					class: "ui-button",
-					onClick: t[43] ||= (...e) => m(T).closeDetail && m(T).closeDetail(...e)
+					onClick: t[43] ||= (...e) => b(E).closeDetail && b(E).closeDetail(...e)
 				}, "关闭")])
 			], 544),
-			v("dialog", {
+			_("dialog", {
 				ref_key: "paymentDialog",
 				ref: P,
 				class: "extract-dialog",
 				"aria-labelledby": "extract-payment-title",
-				onCancel: t[50] ||= b((...e) => m(T).closePayment && m(T).closePayment(...e), ["prevent"]),
-				onClick: t[51] ||= (e) => kn(e, P.value, m(T).closePayment)
+				onCancel: t[50] ||= y((...e) => b(E).closePayment && b(E).closePayment(...e), ["prevent"]),
+				onClick: t[51] ||= (e) => kn(e, P.value, b(E).closePayment)
 			}, [
-				v("header", null, [t[89] ||= v("h2", { id: "extract-payment-title" }, "支付入口", -1), v("button", {
+				_("header", null, [t[89] ||= _("h2", { id: "extract-payment-title" }, "支付入口", -1), _("button", {
 					type: "button",
 					class: "ui-button",
-					onClick: t[46] ||= (...e) => m(T).closePayment && m(T).closePayment(...e)
+					onClick: t[46] ||= (...e) => b(E).closePayment && b(E).closePayment(...e)
 				}, "关闭")]),
-				v("div", dn, [m(T).state.payment.loading ? (n(), k("p", fn, "读取中…")) : (n(), k(h, { key: 1 }, [m(T).state.payment.error ? (n(), k("div", pn, [v("p", null, w(m(T).state.payment.error), 1), v("button", {
+				_("div", dn, [b(E).state.payment.loading ? (n(), k("p", fn, "读取中…")) : (n(), k(m, { key: 1 }, [b(E).state.payment.error ? (n(), k("div", pn, [_("p", null, S(b(E).state.payment.error), 1), _("button", {
 					type: "button",
 					class: "ui-button",
-					onClick: t[47] ||= (e) => He(m(T).state.payment.taskId)
-				}, "重新读取")])) : u("", !0), m(T).state.payment.entry ? (n(), k(h, { key: 1 }, [
-					v("dl", mn, [
-						v("div", null, [t[90] ||= v("dt", null, "金额", -1), v("dd", null, w(m(T).state.payment.entry.amount ?? "平台未返回") + " " + w(m(T).state.payment.entry.currency || ""), 1)]),
-						v("div", null, [t[91] ||= v("dt", null, "平台支付状态", -1), v("dd", null, w(m(we)(m(T).state.payment.entry.payment_status)), 1)]),
-						v("div", null, [t[92] ||= v("dt", null, "平台 Plus 核验", -1), v("dd", null, w(m(we)(m(T).state.payment.entry.platform_plus_status, !0)), 1)]),
-						v("div", null, [t[93] ||= v("dt", null, "有效期至", -1), v("dd", null, w(m(T).state.payment.entry.expires_at ? `${m(me)(m(T).state.payment.entry.expires_at)} · ${m(ke)(m(T).state.payment.entry.expires_at, ze.value)}` : "平台未返回"), 1)])
+					onClick: t[47] ||= (e) => He(b(E).state.payment.taskId)
+				}, "重新读取")])) : u("", !0), b(E).state.payment.entry ? (n(), k(m, { key: 1 }, [
+					_("dl", mn, [
+						_("div", null, [t[90] ||= _("dt", null, "金额", -1), _("dd", null, S(b(E).state.payment.entry.amount ?? "平台未返回") + " " + S(b(E).state.payment.entry.currency || ""), 1)]),
+						_("div", null, [t[91] ||= _("dt", null, "平台支付状态", -1), _("dd", null, S(b(we)(b(E).state.payment.entry.payment_status)), 1)]),
+						_("div", null, [t[92] ||= _("dt", null, "平台 Plus 核验", -1), _("dd", null, S(b(we)(b(E).state.payment.entry.platform_plus_status, !0)), 1)]),
+						_("div", null, [t[93] ||= _("dt", null, "有效期至", -1), _("dd", null, S(b(E).state.payment.entry.expires_at ? `${b(me)(b(E).state.payment.entry.expires_at)} · ${b(ke)(b(E).state.payment.entry.expires_at, ze.value)}` : "平台未返回"), 1)])
 					]),
-					t[96] ||= v("p", { class: "extract-hint" }, "平台 Plus 状态供参考，本地到账以任务中的“Plus 到账核验”为准。", -1),
-					(n(), k(h, null, o(["payment_page_url", "payment_url"], (e) => v("section", { key: e }, [v("h3", null, w(e === "payment_page_url" ? "支付页面" : "支付入口"), 1), (e === "payment_page_url" ? Ee.value : Oe.value) ? (n(), k(h, { key: 0 }, [v("div", hn, [v("a", {
+					t[96] ||= _("p", { class: "extract-hint" }, "平台 Plus 状态供参考，本地到账以任务中的“Plus 到账核验”为准。", -1),
+					(n(), k(m, null, o(["payment_page_url", "payment_url"], (e) => _("section", { key: e }, [_("h3", null, S(e === "payment_page_url" ? "支付页面" : "支付入口"), 1), (e === "payment_page_url" ? Ee.value : Oe.value) ? (n(), k(m, { key: 0 }, [_("div", hn, [_("a", {
 						href: e === "payment_page_url" ? Ee.value : Oe.value,
 						target: "_blank",
 						rel: "noopener noreferrer"
-					}, "打开", 8, gn), v("button", {
+					}, "打开", 8, gn), _("button", {
 						type: "button",
 						class: "ui-button",
-						onClick: (t) => m(T).copyPayment(e)
-					}, "复制", 8, _n)]), v("pre", null, w(e === "payment_page_url" ? Ee.value : Oe.value), 1)], 64)) : (n(), k("p", vn, "平台未返回"))])), 64)),
-					v("section", null, [t[94] ||= v("h3", null, "支付二维码", -1), Be.value.length && !Re.value ? (n(), k("img", {
+						onClick: (t) => b(E).copyPayment(e)
+					}, "复制", 8, _n)]), _("pre", null, S(e === "payment_page_url" ? Ee.value : Oe.value), 1)], 64)) : (n(), k("p", vn, "平台未返回"))])), 64)),
+					_("section", null, [t[94] ||= _("h3", null, "支付二维码", -1), Be.value.length && !Re.value ? (n(), k("img", {
 						key: 0,
 						src: Be.value[Le.value],
 						width: "208",
@@ -2074,17 +2074,17 @@ var Ie = { class: "extract-filter-fields" }, Le = {
 						alt: "平台返回的支付二维码",
 						referrerpolicy: "no-referrer",
 						onError: Ve
-					}, null, 40, yn)) : (n(), k("p", bn, w(Re.value ? "二维码图片加载失败。" : "平台未返回二维码图片。") + "可使用支付链接或复制下方二维码原文。", 1))]),
-					v("section", null, [t[95] ||= v("h3", null, "二维码原文", -1), m(T).state.payment.entry.qr_data ? (n(), k(h, { key: 0 }, [v("button", {
+					}, null, 40, yn)) : (n(), k("p", bn, S(Re.value ? "二维码图片加载失败。" : "平台未返回二维码图片。") + "可使用支付链接或复制下方二维码原文。", 1))]),
+					_("section", null, [t[95] ||= _("h3", null, "二维码原文", -1), b(E).state.payment.entry.qr_data ? (n(), k(m, { key: 0 }, [_("button", {
 						type: "button",
 						class: "ui-button",
-						onClick: t[48] ||= (e) => m(T).copyPayment("qr_data")
-					}, "复制二维码内容"), v("pre", null, w(m(T).state.payment.entry.qr_data), 1)], 64)) : (n(), k("p", xn, "平台未返回"))])
+						onClick: t[48] ||= (e) => b(E).copyPayment("qr_data")
+					}, "复制二维码内容"), _("pre", null, S(b(E).state.payment.entry.qr_data), 1)], 64)) : (n(), k("p", xn, "平台未返回"))])
 				], 64)) : u("", !0)], 64))]),
-				v("footer", null, [v("button", {
+				_("footer", null, [_("button", {
 					type: "button",
 					class: "ui-button",
-					onClick: t[49] ||= (...e) => m(T).closePayment && m(T).closePayment(...e)
+					onClick: t[49] ||= (...e) => b(E).closePayment && b(E).closePayment(...e)
 				}, "关闭")])
 			], 544)
 		], 8, Je));
@@ -2200,11 +2200,11 @@ var wn = ["aria-busy"], Tn = { class: "es-controls" }, En = {
 }, mr = {
 	key: 1,
 	class: "es-empty"
-}, hr = /*#__PURE__*/ E(/* @__PURE__ */ t({
+}, hr = /*#__PURE__*/ D(/* @__PURE__ */ t({
 	__name: "ExtractStats",
 	props: { deps: {} },
 	setup(e, { expose: t }) {
-		let r = Cn(e.deps || {}), { state: i } = r, c = x(() => i.data), l = x(() => c.value?.totals || {}), f = x(() => c.value?.current || {}), p = x(() => c.value?.daily || []), _ = x(() => p.value.at(-1) || {}), b = x(() => Object.entries(i.providers).filter(([e]) => e !== "lumen")), S = x(() => (c.value?.failures || []).filter((e) => K(e.count) > 0).sort((e, t) => K(t.count) - K(e.count)).slice(0, 5)), C = x(() => Math.max(1, ...S.value.map((e) => K(e.count)))), T = [
+		let r = Cn(e.deps || {}), { state: i } = r, c = x(() => i.data), l = x(() => c.value?.totals || {}), f = x(() => c.value?.current || {}), p = x(() => c.value?.daily || []), g = x(() => p.value.at(-1) || {}), y = x(() => Object.entries(i.providers).filter(([e]) => e !== "lumen")), C = x(() => (c.value?.failures || []).filter((e) => K(e.count) > 0).sort((e, t) => K(t.count) - K(e.count)).slice(0, 5)), w = x(() => Math.max(1, ...C.value.map((e) => K(e.count)))), E = [
 			{
 				key: "total",
 				label: "任务总数",
@@ -2220,10 +2220,10 @@ var wn = ["aria-busy"], Tn = { class: "es-controls" }, En = {
 				label: "已支付",
 				tone: "paid"
 			}
-		], E = x(() => p.value.some((e) => K(e.total) > 0)), D = x(() => {
-			let e = Math.max(1, ...p.value.flatMap((e) => T.map((t) => K(e[t.key]))));
+		], D = x(() => p.value.some((e) => K(e.total) > 0)), O = x(() => {
+			let e = Math.max(1, ...p.value.flatMap((e) => E.map((t) => K(e[t.key]))));
 			return e <= 4 ? 4 : Math.ceil(e / 4) * 4;
-		}), j = (e) => 48 + (p.value.length === 1 ? 406 : e * 812 / Math.max(1, p.value.length - 1)), M = (e) => 22 + 184 * (1 - K(e) / D.value), N = x(() => [.../* @__PURE__ */ new Set([
+		}), j = (e) => 48 + (p.value.length === 1 ? 406 : e * 812 / Math.max(1, p.value.length - 1)), M = (e) => 22 + 184 * (1 - K(e) / O.value), N = x(() => [.../* @__PURE__ */ new Set([
 			0,
 			...p.value.map((e, t) => t).filter((e) => e % Math.max(1, Math.ceil(p.value.length / 7)) === 0),
 			p.value.length - 1
@@ -2231,58 +2231,58 @@ var wn = ["aria-busy"], Tn = { class: "es-controls" }, En = {
 		function I(e) {
 			r.setVisible(e);
 		}
-		return s(() => void r.load()), y(r.destroy), t({
+		return s(() => void r.load()), v(r.destroy), t({
 			load: r.load,
 			setVisible: I
 		}), (e, t) => (n(), k("section", {
 			class: "extract-stats-page",
-			"aria-busy": m(i).loading
+			"aria-busy": b(i).loading
 		}, [
-			v("div", Tn, [
-				v("div", En, [(n(), k(h, null, o([
+			_("div", Tn, [
+				_("div", En, [(n(), k(m, null, o([
 					7,
 					30,
 					90
-				], (e) => v("button", {
+				], (e) => _("button", {
 					key: e,
 					type: "button",
 					"data-extract-stats-days": e,
-					"aria-pressed": m(i).days === e,
+					"aria-pressed": b(i).days === e,
 					onClick: (t) => {
-						m(i).days = e, m(r).load();
+						b(i).days = e, b(r).load();
 					}
-				}, "近 " + w(e) + " 天", 9, Dn)), 64))]),
-				v("label", null, [t[5] ||= A("平台", -1), a(v("select", {
-					"onUpdate:modelValue": t[0] ||= (e) => m(i).provider = e,
+				}, "近 " + S(e) + " 天", 9, Dn)), 64))]),
+				_("label", null, [t[5] ||= A("平台", -1), a(_("select", {
+					"onUpdate:modelValue": t[0] ||= (e) => b(i).provider = e,
 					"data-extract-stats-provider": "",
-					onChange: t[1] ||= (...e) => m(r).load && m(r).load(...e)
-				}, [t[4] ||= v("option", { value: "" }, "全部平台", -1), (n(!0), k(h, null, o(b.value, ([e, t]) => (n(), k("option", {
+					onChange: t[1] ||= (...e) => b(r).load && b(r).load(...e)
+				}, [t[4] ||= _("option", { value: "" }, "全部平台", -1), (n(!0), k(m, null, o(y.value, ([e, t]) => (n(), k("option", {
 					key: e,
 					value: e
-				}, w(t), 9, On))), 128))], 544), [[d, m(i).provider]])]),
-				v("button", {
+				}, S(t), 9, On))), 128))], 544), [[d, b(i).provider]])]),
+				_("button", {
 					type: "button",
 					class: "ui-refresh-button",
 					"data-extract-stats-refresh": "",
-					disabled: m(i).loading,
-					onClick: t[2] ||= (...e) => m(r).load && m(r).load(...e)
+					disabled: b(i).loading,
+					onClick: t[2] ||= (...e) => b(r).load && b(r).load(...e)
 				}, "刷新", 8, kn),
-				v("span", $, w(m(i).loading ? "正在汇总提链任务…" : c.value?.generated_at ? `更新于 ${m(me)(c.value.generated_at)}` : ""), 1)
+				_("span", $, S(b(i).loading ? "正在汇总提链任务…" : c.value?.generated_at ? `更新于 ${b(me)(c.value.generated_at)}` : ""), 1)
 			]),
-			m(i).error ? (n(), k("div", An, [v("span", null, w(m(i).data ? "刷新失败，以下保留上次统计。" : "未取得所选范围的统计。") + w(m(i).error), 1), v("button", {
+			b(i).error ? (n(), k("div", An, [_("span", null, S(b(i).data ? "刷新失败，以下保留上次统计。" : "未取得所选范围的统计。") + S(b(i).error), 1), _("button", {
 				type: "button",
 				"data-extract-stats-retry": "",
-				onClick: t[3] ||= (...e) => m(r).load && m(r).load(...e)
+				onClick: t[3] ||= (...e) => b(r).load && b(r).load(...e)
 			}, "重试")])) : u("", !0),
-			!c.value && m(i).loading ? (n(), k("div", jn, "正在汇总提链任务…")) : u("", !0),
-			c.value ? (n(), k(h, { key: 2 }, [
-				v("section", Mn, [t[9] ||= v("div", { class: "es-panel-header" }, [v("h2", null, "今日与当前"), v("span", null, "今日任务按北京时间创建日归属")], -1), v("dl", null, [
-					v("div", null, [t[6] ||= v("dt", null, "今日任务出链", -1), v("dd", null, w(m(q)(_.value.extracted)), 1)]),
-					v("div", null, [t[7] ||= v("dt", null, "今日任务 Plus", -1), v("dd", null, w(m(q)(_.value.plus_confirmed)), 1)]),
-					v("div", null, [t[8] ||= v("dt", null, [A("当前待支付"), v("small", null, "全部日期")], -1), v("dd", null, w(m(q)(f.value.awaiting_payment)), 1)])
+			!c.value && b(i).loading ? (n(), k("div", jn, "正在汇总提链任务…")) : u("", !0),
+			c.value ? (n(), k(m, { key: 2 }, [
+				_("section", Mn, [t[9] ||= _("div", { class: "es-panel-header" }, [_("h2", null, "今日与当前"), _("span", null, "今日任务按北京时间创建日归属")], -1), _("dl", null, [
+					_("div", null, [t[6] ||= _("dt", null, "今日任务出链", -1), _("dd", null, S(b(q)(g.value.extracted)), 1)]),
+					_("div", null, [t[7] ||= _("dt", null, "今日任务 Plus", -1), _("dd", null, S(b(q)(g.value.plus_confirmed)), 1)]),
+					_("div", null, [t[8] ||= _("dt", null, [A("当前待支付"), _("small", null, "全部日期")], -1), _("dd", null, S(b(q)(f.value.awaiting_payment)), 1)])
 				])]),
-				v("div", Nn, [v("span", null, w(c.value.date_from || "—") + " — " + w(c.value.date_to || "—"), 1), t[10] ||= v("span", null, "按北京时间任务创建日归属", -1)]),
-				v("div", Pn, [(n(), k(h, null, o([
+				_("div", Nn, [_("span", null, S(c.value.date_from || "—") + " — " + S(c.value.date_to || "—"), 1), t[10] ||= _("span", null, "按北京时间任务创建日归属", -1)]),
+				_("div", Pn, [(n(), k(m, null, o([
 					{
 						key: "total",
 						label: "任务总数",
@@ -2303,35 +2303,35 @@ var wn = ["aria-busy"], Tn = { class: "es-controls" }, En = {
 						label: "Plus 已确认",
 						hint: "套餐到账已核验"
 					}
-				], (e) => v("article", {
+				], (e) => _("article", {
 					key: e.key,
-					class: O(["es-metric", `es-metric--${e.key}`])
+					class: h(["es-metric", `es-metric--${e.key}`])
 				}, [
-					v("span", null, w(e.label), 1),
-					v("strong", null, w(m(q)(l.value[e.key])), 1),
-					v("small", null, w(e.hint), 1)
+					_("span", null, S(e.label), 1),
+					_("strong", null, S(b(q)(l.value[e.key])), 1),
+					_("small", null, S(e.hint), 1)
 				], 2)), 64))]),
-				v("div", Fn, [v("section", In, [t[17] ||= v("div", { class: "es-panel-header" }, [v("h2", null, "转化与耗时"), v("span", null, "未结束任务不进入成功率分母")], -1), v("dl", Ln, [
-					v("div", null, [
-						t[11] ||= v("dt", null, "提链成功率", -1),
-						v("dd", null, w(m(fe)(l.value.extraction_rate)), 1),
-						t[12] ||= v("span", null, "已出链 /（已出链 + 提链失败）", -1),
-						v("small", null, "出链 " + w(m(q)(l.value.extracted)) + " · 失败 " + w(m(q)(l.value.extraction_failed)), 1)
+				_("div", Fn, [_("section", In, [t[17] ||= _("div", { class: "es-panel-header" }, [_("h2", null, "转化与耗时"), _("span", null, "未结束任务不进入成功率分母")], -1), _("dl", Ln, [
+					_("div", null, [
+						t[11] ||= _("dt", null, "提链成功率", -1),
+						_("dd", null, S(b(fe)(l.value.extraction_rate)), 1),
+						t[12] ||= _("span", null, "已出链 /（已出链 + 提链失败）", -1),
+						_("small", null, "出链 " + S(b(q)(l.value.extracted)) + " · 失败 " + S(b(q)(l.value.extraction_failed)), 1)
 					]),
-					v("div", null, [
-						t[13] ||= v("dt", null, "支付成功率", -1),
-						v("dd", null, w(m(fe)(l.value.payment_rate)), 1),
-						t[14] ||= v("span", null, "已支付 /（已支付 + 支付失败）", -1),
-						v("small", null, "支付 " + w(m(q)(l.value.paid)) + " · 失败 " + w(m(q)(l.value.payment_failed)), 1)
+					_("div", null, [
+						t[13] ||= _("dt", null, "支付成功率", -1),
+						_("dd", null, S(b(fe)(l.value.payment_rate)), 1),
+						t[14] ||= _("span", null, "已支付 /（已支付 + 支付失败）", -1),
+						_("small", null, "支付 " + S(b(q)(l.value.paid)) + " · 失败 " + S(b(q)(l.value.payment_failed)), 1)
 					]),
-					v("div", null, [
-						t[15] ||= v("dt", null, "平均耗时", -1),
-						v("dd", null, w(m(pe)(l.value.avg_seconds)), 1),
-						t[16] ||= v("span", null, "最新成功运行的总耗时", -1)
+					_("div", null, [
+						t[15] ||= _("dt", null, "平均耗时", -1),
+						_("dd", null, S(b(pe)(l.value.avg_seconds)), 1),
+						t[16] ||= _("span", null, "最新成功运行的总耗时", -1)
 					])
-				])]), v("section", Rn, [
-					t[18] ||= v("div", { class: "es-panel-header" }, [v("h2", null, "区间任务状态"), v("span", null, "所选范围的最新结果")], -1),
-					v("dl", zn, [(n(), k(h, null, o([
+				])]), _("section", Rn, [
+					t[18] ||= _("div", { class: "es-panel-header" }, [_("h2", null, "区间任务状态"), _("span", null, "所选范围的最新结果")], -1),
+					_("dl", zn, [(n(), k(m, null, o([
 						{
 							key: "failed",
 							label: "失败"
@@ -2344,103 +2344,103 @@ var wn = ["aria-busy"], Tn = { class: "es-controls" }, En = {
 							key: "awaiting_payment",
 							label: "待支付"
 						}
-					], (e) => v("div", { key: e.key }, [v("dt", null, w(e.label), 1), v("dd", null, w(m(q)(l.value[e.key])), 1)])), 64))]),
-					v("p", Bn, w(m(i).provider ? "当前所选平台" : "当前全部平台") + "，全部日期：处理中 " + w(m(q)(f.value.processing)) + " · 待支付 " + w(m(q)(f.value.awaiting_payment)), 1)
+					], (e) => _("div", { key: e.key }, [_("dt", null, S(e.label), 1), _("dd", null, S(b(q)(l.value[e.key])), 1)])), 64))]),
+					_("p", Bn, S(b(i).provider ? "当前所选平台" : "当前全部平台") + "，全部日期：处理中 " + S(b(q)(f.value.processing)) + " · 待支付 " + S(b(q)(f.value.awaiting_payment)), 1)
 				])]),
-				v("div", Vn, [v("section", Hn, [
-					t[23] ||= v("div", { class: "es-panel-header" }, [v("h2", null, "每日趋势"), v("span", null, "按北京时间任务创建日归属")], -1),
-					E.value ? (n(), k(h, { key: 0 }, [v("div", Un, [(n(), k(h, null, o(T, (e) => v("span", {
+				_("div", Vn, [_("section", Hn, [
+					t[23] ||= _("div", { class: "es-panel-header" }, [_("h2", null, "每日趋势"), _("span", null, "按北京时间任务创建日归属")], -1),
+					D.value ? (n(), k(m, { key: 0 }, [_("div", Un, [(n(), k(m, null, o(E, (e) => _("span", {
 						key: e.key,
-						class: O(`es-series--${e.tone}`)
-					}, w(e.label), 3)), 64))]), (n(), k("svg", Wn, [
-						t[19] ||= v("title", null, "每日提链趋势，完整数据见下方表格", -1),
-						(n(), k(h, null, o([
+						class: h(`es-series--${e.tone}`)
+					}, S(e.label), 3)), 64))]), (n(), k("svg", Wn, [
+						t[19] ||= _("title", null, "每日提链趋势，完整数据见下方表格", -1),
+						(n(), k(m, null, o([
 							0,
 							1,
 							2,
 							3,
 							4
-						], (e) => v("g", { key: e }, [v("line", {
+						], (e) => _("g", { key: e }, [_("line", {
 							x1: "48",
 							x2: "860",
-							y1: M(D.value * e / 4),
-							y2: M(D.value * e / 4),
+							y1: M(O.value * e / 4),
+							y2: M(O.value * e / 4),
 							class: "es-chart-gridline"
-						}, null, 8, Gn), v("text", {
+						}, null, 8, Gn), _("text", {
 							x: "38",
-							y: M(D.value * e / 4) + 4,
+							y: M(O.value * e / 4) + 4,
 							"text-anchor": "end",
 							class: "es-chart-label"
-						}, w(m(q)(D.value * e / 4)), 9, Kn)])), 64)),
-						(n(!0), k(h, null, o(N.value, (e) => (n(), k("text", {
+						}, S(b(q)(O.value * e / 4)), 9, Kn)])), 64)),
+						(n(!0), k(m, null, o(N.value, (e) => (n(), k("text", {
 							key: e,
 							x: j(e),
 							y: "232",
 							"text-anchor": "middle",
 							class: "es-chart-label"
-						}, w(String(p.value[e]?.date || "").slice(5)), 9, qn))), 128)),
-						(n(), k(h, null, o(T, (e) => v("path", {
+						}, S(String(p.value[e]?.date || "").slice(5)), 9, qn))), 128)),
+						(n(), k(m, null, o(E, (e) => _("path", {
 							key: e.key,
 							d: P(e.key),
-							class: O(["es-chart-line", `es-series--${e.tone}`])
+							class: h(["es-chart-line", `es-series--${e.tone}`])
 						}, null, 10, Jn)), 64)),
-						(n(), k(h, null, o(T, (e) => v("g", { key: `${e.key}-pts` }, [(n(!0), k(h, null, o(p.value, (t, r) => (n(), k("circle", {
+						(n(), k(m, null, o(E, (e) => _("g", { key: `${e.key}-pts` }, [(n(!0), k(m, null, o(p.value, (t, r) => (n(), k("circle", {
 							key: `${e.key}-${t.date}`,
 							cx: j(r),
 							cy: M(t[e.key]),
 							r: "3",
-							class: O(["es-chart-point", `es-series--${e.tone}`])
-						}, [v("title", null, w(t.date) + " · " + w(e.label) + "：" + w(m(q)(t[e.key])), 1)], 10, Yn))), 128))])), 64))
-					]))], 64)) : (n(), k("div", Xn, [...t[20] ||= [v("strong", null, "这个时间段还没有提链任务", -1), v("p", null, "选择其他时间范围，或在提链工作台新建批次。", -1)]])),
-					p.value.length ? (n(), k("details", Zn, [t[22] ||= v("summary", null, "查看每日明细数据", -1), v("div", Qn, [v("table", $n, [t[21] ||= v("thead", null, [v("tr", null, [
-						v("th", null, "日期（北京时间）"),
-						v("th", null, "任务总数"),
-						v("th", null, "已出链"),
-						v("th", null, "已支付"),
-						v("th", null, "Plus 已确认")
-					])], -1), v("tbody", null, [(n(!0), k(h, null, o(p.value, (e) => (n(), k("tr", { key: e.date }, [
-						v("th", null, w(e.date), 1),
-						v("td", null, w(m(q)(e.total)), 1),
-						v("td", null, w(m(q)(e.extracted)), 1),
-						v("td", null, w(m(q)(e.paid)), 1),
-						v("td", null, w(m(q)(e.plus_confirmed)), 1)
+							class: h(["es-chart-point", `es-series--${e.tone}`])
+						}, [_("title", null, S(t.date) + " · " + S(e.label) + "：" + S(b(q)(t[e.key])), 1)], 10, Yn))), 128))])), 64))
+					]))], 64)) : (n(), k("div", Xn, [...t[20] ||= [_("strong", null, "这个时间段还没有提链任务", -1), _("p", null, "选择其他时间范围，或在提链工作台新建批次。", -1)]])),
+					p.value.length ? (n(), k("details", Zn, [t[22] ||= _("summary", null, "查看每日明细数据", -1), _("div", Qn, [_("table", $n, [t[21] ||= _("thead", null, [_("tr", null, [
+						_("th", null, "日期（北京时间）"),
+						_("th", null, "任务总数"),
+						_("th", null, "已出链"),
+						_("th", null, "已支付"),
+						_("th", null, "Plus 已确认")
+					])], -1), _("tbody", null, [(n(!0), k(m, null, o(p.value, (e) => (n(), k("tr", { key: e.date }, [
+						_("th", null, S(e.date), 1),
+						_("td", null, S(b(q)(e.total)), 1),
+						_("td", null, S(b(q)(e.extracted)), 1),
+						_("td", null, S(b(q)(e.paid)), 1),
+						_("td", null, S(b(q)(e.plus_confirmed)), 1)
 					]))), 128))])])])])) : u("", !0)
-				]), v("section", er, [v("div", tr, [t[24] ||= v("h2", null, "失败分类", -1), v("span", null, w(m(q)(l.value.failed)) + " 个失败任务", 1)]), S.value.length ? (n(), k("ol", nr, [(n(!0), k(h, null, o(S.value, (e) => (n(), k("li", { key: e.code || e.label }, [
-					v("div", null, [v("span", null, w(e.label || e.code || "原因未记录"), 1), v("strong", null, w(m(q)(e.count)), 1)]),
-					v("div", rr, [v("span", { style: g({ width: `${m(K)(e.count) / C.value * 100}%` }) }, null, 4)]),
-					v("code", null, w(e.code || "未记录错误码"), 1)
-				]))), 128))])) : (n(), k("div", ir, [...t[25] ||= [v("strong", null, "暂无失败记录", -1), v("p", null, "所选范围没有失败任务。", -1)]]))])]),
-				v("section", ar, [t[28] ||= v("div", { class: "es-panel-header" }, [v("h2", null, "平台对比"), v("span", null, "支付成功与 Plus 到账分别统计")], -1), c.value.providers?.length ? (n(), k("div", or, [v("table", sr, [t[26] ||= v("thead", null, [v("tr", null, [
-					v("th", null, "平台"),
-					v("th", null, "任务数"),
-					v("th", null, "已出链"),
-					v("th", { title: "已出链 /（已出链 + 提链失败）" }, "提链成功率"),
-					v("th", null, "已支付"),
-					v("th", { title: "已支付 /（已支付 + 支付失败）" }, "支付成功率"),
-					v("th", null, "Plus 已确认"),
-					v("th", null, "失败"),
-					v("th", null, "处理中"),
-					v("th", { title: "最新成功运行的平均总耗时" }, "平均耗时")
-				])], -1), v("tbody", null, [(n(!0), k(h, null, o(c.value.providers, (e) => (n(), k("tr", { key: e.provider_id }, [
-					v("th", null, w(m(G)(e.provider_id)), 1),
-					v("td", null, w(m(q)(e.total)), 1),
-					v("td", null, w(m(q)(e.extracted)), 1),
-					v("td", { title: `已出链 ${m(q)(e.extracted)}，提链失败 ${m(q)(e.extraction_failed)}` }, w(m(fe)(e.extraction_rate)), 9, cr),
-					v("td", null, w(m(q)(e.paid)), 1),
-					v("td", { title: `已支付 ${m(q)(e.paid)}，支付失败 ${m(q)(e.payment_failed)}` }, w(m(fe)(e.payment_rate)), 9, lr),
-					v("td", null, w(m(q)(e.plus_confirmed)), 1),
-					v("td", null, w(m(q)(e.failed)), 1),
-					v("td", null, w(m(q)(e.processing)), 1),
-					v("td", null, w(m(pe)(e.avg_seconds)), 1)
-				]))), 128))])])])) : (n(), k("div", ur, [...t[27] ||= [v("strong", null, "暂无平台数据", -1), v("p", null, "所选范围没有提链任务。", -1)]]))]),
-				v("section", dr, [t[30] ||= v("div", { class: "es-panel-header" }, [v("h2", null, "模式分布"), v("span", null, "所选范围内的任务组成")], -1), c.value.modes?.length ? (n(), k("div", fr, [(n(!0), k(h, null, o(c.value.modes, (e) => (n(), k("article", {
+				]), _("section", er, [_("div", tr, [t[24] ||= _("h2", null, "失败分类", -1), _("span", null, S(b(q)(l.value.failed)) + " 个失败任务", 1)]), C.value.length ? (n(), k("ol", nr, [(n(!0), k(m, null, o(C.value, (e) => (n(), k("li", { key: e.code || e.label }, [
+					_("div", null, [_("span", null, S(e.label || e.code || "原因未记录"), 1), _("strong", null, S(b(q)(e.count)), 1)]),
+					_("div", rr, [_("span", { style: T({ width: `${b(K)(e.count) / w.value * 100}%` }) }, null, 4)]),
+					_("code", null, S(e.code || "未记录错误码"), 1)
+				]))), 128))])) : (n(), k("div", ir, [...t[25] ||= [_("strong", null, "暂无失败记录", -1), _("p", null, "所选范围没有失败任务。", -1)]]))])]),
+				_("section", ar, [t[28] ||= _("div", { class: "es-panel-header" }, [_("h2", null, "平台对比"), _("span", null, "支付成功与 Plus 到账分别统计")], -1), c.value.providers?.length ? (n(), k("div", or, [_("table", sr, [t[26] ||= _("thead", null, [_("tr", null, [
+					_("th", null, "平台"),
+					_("th", null, "任务数"),
+					_("th", null, "已出链"),
+					_("th", { title: "已出链 /（已出链 + 提链失败）" }, "提链成功率"),
+					_("th", null, "已支付"),
+					_("th", { title: "已支付 /（已支付 + 支付失败）" }, "支付成功率"),
+					_("th", null, "Plus 已确认"),
+					_("th", null, "失败"),
+					_("th", null, "处理中"),
+					_("th", { title: "最新成功运行的平均总耗时" }, "平均耗时")
+				])], -1), _("tbody", null, [(n(!0), k(m, null, o(c.value.providers, (e) => (n(), k("tr", { key: e.provider_id }, [
+					_("th", null, S(b(G)(e.provider_id)), 1),
+					_("td", null, S(b(q)(e.total)), 1),
+					_("td", null, S(b(q)(e.extracted)), 1),
+					_("td", { title: `已出链 ${b(q)(e.extracted)}，提链失败 ${b(q)(e.extraction_failed)}` }, S(b(fe)(e.extraction_rate)), 9, cr),
+					_("td", null, S(b(q)(e.paid)), 1),
+					_("td", { title: `已支付 ${b(q)(e.paid)}，支付失败 ${b(q)(e.payment_failed)}` }, S(b(fe)(e.payment_rate)), 9, lr),
+					_("td", null, S(b(q)(e.plus_confirmed)), 1),
+					_("td", null, S(b(q)(e.failed)), 1),
+					_("td", null, S(b(q)(e.processing)), 1),
+					_("td", null, S(b(pe)(e.avg_seconds)), 1)
+				]))), 128))])])])) : (n(), k("div", ur, [...t[27] ||= [_("strong", null, "暂无平台数据", -1), _("p", null, "所选范围没有提链任务。", -1)]]))]),
+				_("section", dr, [t[30] ||= _("div", { class: "es-panel-header" }, [_("h2", null, "模式分布"), _("span", null, "所选范围内的任务组成")], -1), c.value.modes?.length ? (n(), k("div", fr, [(n(!0), k(m, null, o(c.value.modes, (e) => (n(), k("article", {
 					key: e.mode,
 					class: "es-mode"
 				}, [
-					v("div", null, [v("h3", null, w(m(de)(e.mode)), 1), v("span", null, w(m(K)(l.value.total) ? m(fe)(F(e) / 100) : "—"), 1)]),
-					v("strong", null, [A(w(m(q)(e.total)), 1), t[29] ||= v("small", null, " 个任务", -1)]),
-					v("div", pr, [v("span", { style: g({ width: `${F(e)}%` }) }, null, 4)]),
-					v("dl", null, [(n(), k(h, null, o([
+					_("div", null, [_("h3", null, S(b(de)(e.mode)), 1), _("span", null, S(b(K)(l.value.total) ? b(fe)(F(e) / 100) : "—"), 1)]),
+					_("strong", null, [A(S(b(q)(e.total)), 1), t[29] ||= _("small", null, " 个任务", -1)]),
+					_("div", pr, [_("span", { style: T({ width: `${F(e)}%` }) }, null, 4)]),
+					_("dl", null, [(n(), k(m, null, o([
 						{
 							key: "extracted",
 							label: "出链"
@@ -2457,7 +2457,7 @@ var wn = ["aria-busy"], Tn = { class: "es-controls" }, En = {
 							key: "failed",
 							label: "失败"
 						}
-					], (t) => v("div", { key: t.key }, [v("dt", null, w(t.label), 1), v("dd", null, w(m(q)(e[t.key])), 1)])), 64))])
+					], (t) => _("div", { key: t.key }, [_("dt", null, S(t.label), 1), _("dd", null, S(b(q)(e[t.key])), 1)])), 64))])
 				]))), 128))])) : (n(), k("div", mr, "暂无模式数据"))])
 			], 64)) : u("", !0)
 		], 8, wn));
@@ -2465,7 +2465,7 @@ var wn = ["aria-busy"], Tn = { class: "es-controls" }, En = {
 }), [["__scopeId", "data-v-9a415bbe"]]);
 // src/extract.ts
 function gr(e, t = {}) {
-	let n = S(Sn, { deps: t }), r = n.mount(e);
+	let n = C(Sn, { deps: t }), r = n.mount(e);
 	return {
 		load: r.load,
 		setVisible: r.setVisible,
@@ -2485,7 +2485,7 @@ function gr(e, t = {}) {
 	};
 }
 function _r(e, t = {}) {
-	let n = S(hr, { deps: t }), r = n.mount(e);
+	let n = C(hr, { deps: t }), r = n.mount(e);
 	return {
 		load: r.load,
 		setVisible: r.setVisible,

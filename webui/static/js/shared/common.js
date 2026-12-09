@@ -46,44 +46,14 @@ const VIEW_READY = new Map();
 const VIEW_REFRESH_MAX_AGE_MS = 15000;
 
 const LIST_FACET_LABELS = {
+  ...Object.fromEntries(Object.values(window.AccountFilterMetadata.fields).map(field => [field.group, field.labels])),
   status: {
     queued:'排队中', pending:'排队中', running:'运行中', waiting:'等待中', stopping:'停止中', cancelling:'停止中', settling:'收尾中',
     failed:'失败', partial_success:'部分成功', password_confirmation_pending:'失败', success:'成功', stopped:'已停止', cancelled:'已取消', interrupted:'执行中断',
     deactivated:'已停用', unsupported:'不支持', attention_required:'失败', request_unknown:'失败', manual_reconcile:'失败',
     available:'可用', used:'已使用', pending_sync:'导入处理中', tombstone:'本地已删除', replaced:'换绑后邮箱', disabled:'停用', exported:'已导出', unexported:'未导出', archived:'已归档',
   },
-  source: {
-    outlook:'Outlook', generic_api:'通用 API', cloudflare_domain:'域名邮箱', cloudflare_temp:'Cloudflare 临时邮箱',
-    icloud_hide:'iCloud 隐藏邮箱', email_butler:'Email Butler', manual_import:'手动导入', gptmail:'GPTMail', mailnest:'MailNest', remail:'Remail', cloudmail:'CloudMail', mailcode:'域名邮箱 MailCode', xigua:'西瓜邮箱',
-  },
-  registration_driver: {
-    roxy:'roxy', roxy_oss:'roxy-public', protocol:'proto-local',
-    protocol_oss:'proto-public', protocol_oss_2:'proto-sso', sentinel_rs:'Rust sentinel-rs', cloakbrowser:'CloakBrowser（历史）', unknown:'未记录',
-  },
   token: {has:'有 Token', none:'无 Token'},
-  account_token: {
-    has:'正常', expired:'过期', invalid_401:'失效 · 401', invalid_403:'失效 · 403',
-    invalid_other:'失效 · 其他', none:'无 Token',
-  },
-  password: {change_required:'需要修改密码', has:'本地已保存', none:'本地未保存'},
-  quota: {
-    five_hour:'5H', daily:'DAY', weekly:'WEEKLY', monthly:'MONTH', custom:'CUSTOM', other:'其他额度窗口',
-    pending:'查询中', failed:'查询失败', empty:'未返回窗口', unqueried:'未查询',
-  },
-  totp: {enabled:'已启用', disabled:'未启用'},
-  risk: {detected:'已收到', clear:'未发现', pending:'待处理'},
-  promotion: {
-    plus_100:'Plus 免费试用', plus_50:'Plus 半价优惠', plus_other:'Plus 其他折扣',
-    go_100:'Go 免费试用', go_50:'Go 半价优惠', go_other:'Go 其他折扣',
-    plus_50_1m:'Plus 一个月半价', plus_50_2m:'Plus 二个月半价', plus_50_3m:'Plus 三个月半价',
-    team_eligible:'Team 优惠',
-    free_trial:'免费试用', half_price:'半价优惠', other_discount:'其他折扣', discount:'折扣优惠',
-    other_promo:'其他优惠', all_none:'无优惠', none:'Plus 无优惠', unknown:'历史 Plus 待复查',
-    pending:'待查询 / 查询中', failed:'查询失败', not_applicable:'不适用',
-  },
-  codex: {success:'已通过', retrying:'进行中', failed:'失败', stopped:'已停止', deactivated:'已停用', skipped:'已跳过', missing:'缺失'},
-  account_status: {active:'未废号', deactivated:'已废号', unknown:'未查活'},
-  email_status: {invalid:'邮箱失效', unmarked:'未标记失效'},
   task_type: {
     registration:'注册', registration_resume:'继续邮箱验证', twofa_retry:'2FA 配置补跑',
     account_setup_retry:'账号配置补跑', password_setup:'补密码', twofa_setup:'补 2FA', account_completion:'补全账号',

@@ -1032,18 +1032,6 @@ function _tokenCellV2(r) {
   const status = state.key === 'invalid' ? _liveCheckHttpStatus(r) : null;
   return `<div class="account-cell-lines"><div class="account-cell-line">${button}</div>${status ? `<div class="account-cell-line account-cell-line--sub">HTTP ${status}</div>` : ''}</div>`;
 }
-function _passwordCellV2(r) {
-  const remote = _accountPasswordAuthDisplay(r);
-  const manualImport = String(r.email_source || '').trim().toLowerCase() === 'manual_import';
-  const local = r.has_account_password
-    ? `<button type="button" class="acc-v2-token-copy" data-account-copy-secret="account_password" data-account-id="${esc(r.id)}" title="${esc(manualImport ? '手动导入资料已保存；点击复制账号密码。本地材料不代表远端已验证。' : '本地已保存；点击复制账号密码。本地保存不代表远端已接受。')}">复制</button>`
-    : manualImport
-      ? '<span class="acc-v2-muted">已导入密码</span>'
-    : '<span class="acc-v2-muted">本地未保存</span>';
-  const title = `最近远端密码结果：${remote.label}；最近一次有记录的认证结果，不代表当前密码或登录态仍有效。`;
-  const localLabel = manualImport && r.has_account_password ? '已导入密码' : '';
-  return `<div class="account-cell-lines"><div class="account-cell-line">${local}</div>${localLabel ? `<div class="account-cell-line account-cell-line--sub">${localLabel}</div>` : ''}<div class="account-cell-line account-cell-line--sub"><span title="${esc(title)}">${esc(remote.cellLabel)}</span></div></div>`;
-}
 function _accountPasswordAuthDisplay(r) {
   const states = {
     change_required: {label: '需要修改密码', cellLabel: '需改密', tone: 'warning'},
@@ -1381,15 +1369,9 @@ function closeAccountsV2MoreMenus() {
   return window.AccountsPage?.closeMoreMenus?.();
 }
 function accountRegistrationDriverLabel(value) {
-  return ({
-    roxy: 'roxy',
-    roxy_oss: 'roxy-public',
-    protocol: 'proto-local',
-    protocol_oss: 'proto-public',
-    protocol_oss_2: 'proto-sso',
-    sentinel_rs: 'Rust sentinel-rs',
-    cloakbrowser: 'CloakBrowser（历史）',
-  })[String(value || '').trim().toLowerCase()] || '未记录';
+  const key = String(value || '').trim().toLowerCase();
+  const labels = window.AccountFilterMetadata.fields.registration_driver.labels;
+  return Object.hasOwn(labels, key) ? labels[key] : labels.unknown;
 }
 function _accountEmailInvalidBadge(r) {
   if (r.email_invalid !== true) return '';
@@ -1405,9 +1387,10 @@ function _htmlText(html) {
 
 function createAccountVuePresentation() {
   return {
-    cells: {token: _tokenCellV2, account_status: _accountStatusCellV2, password: _passwordCellV2,
+    cells: {token: _tokenCellV2, account_status: _accountStatusCellV2,
       quota: _quotaCell, promotion: _promotionCell, totp: _totpCellV2, risk: _deactivationMailCell,
       time: _accountTimesCellV2},
+    passwordAuthDisplay: _accountPasswordAuthDisplay,
     plan: _planCell, extractLink: _extractLinkCell, codex: _codexCellV2, menu: _accountsV2MoreMenu,
     compactStatus: compactAccountStatus, codexDisplay: accountCodexDisplay,
     healthDisplay: accountHealthDisplay, statusLines: accountStatusLines, detailMarkup: _accountDetailMarkup,

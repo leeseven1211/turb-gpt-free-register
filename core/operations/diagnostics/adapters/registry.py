@@ -6,6 +6,8 @@ from functools import partial
 from importlib import import_module
 from types import MappingProxyType
 
+from contracts.operation_definitions import OPERATION_TYPES
+
 
 def _identity(value):
     if type(value) is int and value > 0:
@@ -88,30 +90,16 @@ def _domain_adapter(run: Mapping, evidence: Sequence[Mapping], *, domain: str):
     return serialize_observation({**observation, "origin": "legacy_adapter"})
 
 
-_DOMAINS = {
-    "registration": ("registration", "registration_resume", "sentinel_maintenance_check"),
-    "account_setup": (
-        "twofa_retry", "account_setup_retry", "password_setup", "password_change", "password_reset_required",
-        "twofa_setup", "twofa_change", "email_change",
-    ),
-    "accounts_health": (
-        "live_check", "token_refresh", "plan_check", "account_inspection", "account_inspection_item",
-        "account_inspection_batch", "deactivation_mail",
-    ),
-    "codex": (
-        "codex_retry", "codex_token_refresh", "c2a_scan", "c2a_session_reimport",
-        "sub2api_scan", "sub2api_sync", "sub2api_manual_upload",
-    ),
-    "commerce": ("extract_link", "sales_sync"),
-    "aggregates": (
-        "account_completion", "bulk_mutation", "bulk_terminate", "task_terminate_bulk",
-        "team_probe", "team_sync", "team_reverify", "team_join_request", "team_join", "team_invite",
-        "team_accept", "team_member_roles", "team_member_leave", "team_outbox_drain",
-    ),
-}
 DIAGNOSTIC_ADAPTERS = MappingProxyType({
-    task_type: partial(_domain_adapter, domain=domain)
-    for domain, task_types in _DOMAINS.items() for task_type in task_types
+    **{name: partial(_domain_adapter, domain=operation.diagnostic_domain)
+       for name, operation in OPERATION_TYPES.items()},
+    # 注册、批量命令及历史展示仍有各自的类型入口。
+    "registration": partial(_domain_adapter, domain="registration"),
+    "twofa_retry": partial(_domain_adapter, domain="account_setup"),
+    "account_inspection_item": partial(_domain_adapter, domain="accounts_health"),
+    "bulk_mutation": partial(_domain_adapter, domain="aggregates"),
+    "bulk_terminate": partial(_domain_adapter, domain="aggregates"),
+    "task_terminate_bulk": partial(_domain_adapter, domain="aggregates"),
 })
 
 

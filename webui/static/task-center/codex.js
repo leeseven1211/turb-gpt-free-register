@@ -1,9 +1,9 @@
-import { $ as e, A as t, C as n, F as r, G as i, H as a, K as o, L as s, Q as c, S as l, V as u, _ as d, c as f, ct as p, d as m, ft as h, g, h as _, j as v, k as y, l as b, m as x, n as S, pt as C, s as w, tt as T, ut as E, v as D, x as O } from "./_plugin-vue_export-helper-Di6Ipbtt.js";
-import { n as k, r as A, t as j } from "./ListFilterSummary-DZ46yAOW.js";
-import { t as M } from "./ListPagination-CsTmungi.js";
-import { i as N, n as P, r as F, t as I } from "./PopoverTrigger-1TvoLytg.js";
-import { n as L, t as R } from "./ColumnResizer-DyQYHpdY.js";
-import { t as z } from "./TableState-Cu7jYcl_.js";
+import { $ as e, A as t, C as n, F as r, G as i, H as a, K as o, L as s, Q as c, S as l, V as u, _ as d, c as f, d as p, dt as m, g as h, h as g, j as _, k as v, l as y, lt as b, m as x, mt as S, n as C, pt as w, s as T, tt as E, v as D, x as O } from "./_plugin-vue_export-helper-DEroNXrJ.js";
+import { n as k, r as A, t as j } from "./ListFilterSummary-DYPOWdLS.js";
+import { t as M } from "./ListPagination-JnIXFJcm.js";
+import { i as N, n as P, r as F, t as I } from "./PopoverTrigger-CyZVnFyy.js";
+import { n as L, t as R } from "./ColumnResizer-a0P1Gypo.js";
+import { t as z } from "./TableState-0Tih13KL.js";
 import { t as B } from "./time-DOD6oyhP.js";
 import { n as V, r as H, t as U } from "./client-B5R_MNgP.js";
 import { a as W, i as G, n as K, t as q } from "./bulkMutations-3wwPI3-H.js";
@@ -138,94 +138,94 @@ var re = { class: "cx-filter-fields" }, ie = {
 	},
 	emits: ["update:modelValue", "update:open"],
 	setup(e, { emit: t }) {
-		let n = e, a = t, o = T("q"), c = u();
+		let n = e, a = t, o = E("q"), c = u();
 		function h(e) {
 			o.value = e;
 		}
-		let g = x(() => n.column || J.find((e) => e.key === o.value) || J[0]), v = x(() => n.column ? n.column.fields.some((e) => !!n.modelValue[e]) : Object.values(n.modelValue).some(Boolean)), y = x(() => te(n.modelValue, n.facets).find((e) => e.key === g.value.key)?.label || ""), S = x(() => {
-			let e = g.value.fields[0], t = (n.facets[g.value.key] || []).filter((e) => g.value.key !== "status" || e.value !== "archived"), r = n.modelValue[e], i = t.filter((e) => Number(e.count) > 0 || e.value === r).map((e) => ({
+		let _ = x(() => n.column || J.find((e) => e.key === o.value) || J[0]), v = x(() => n.column ? n.column.fields.some((e) => !!n.modelValue[e]) : Object.values(n.modelValue).some(Boolean)), C = x(() => te(n.modelValue, n.facets).find((e) => e.key === _.value.key)?.label || ""), w = x(() => {
+			let e = _.value.fields[0], t = (n.facets[_.value.key] || []).filter((e) => _.value.key !== "status" || e.value !== "archived"), r = n.modelValue[e], i = t.filter((e) => Number(e.count) > 0 || e.value === r).map((e) => ({
 				...e,
-				label: e.label || Y(g.value.key, e.value)
+				label: e.label || Y(_.value.key, e.value)
 			}));
 			return r && !i.some((e) => e.value === r) && i.unshift({
 				value: r,
-				label: Y(g.value.key, r),
+				label: Y(_.value.key, r),
 				count: 0
 			}), i;
 		});
-		function w(e, t) {
+		function T(e, t) {
 			a("update:modelValue", {
 				...n.modelValue,
 				[e]: t
 			});
 		}
 		function k() {
-			a("update:modelValue", ne(n.modelValue, g.value.key)), a("update:open", !1);
+			a("update:modelValue", ne(n.modelValue, _.value.key)), a("update:open", !1);
 		}
 		function j(e, t, n) {
-			e.detail <= 0 || (w(t, n), a("update:open", !1));
+			e.detail <= 0 || (T(t, n), a("update:open", !1));
 		}
-		return (t, n) => (r(), D("div", { class: E({ "cx-all-filters": !e.column }) }, [l(A, {
+		return (t, n) => (r(), D("div", { class: m({ "cx-all-filters": !e.column }) }, [l(A, {
 			label: e.column?.label || "凭证",
 			"trigger-label": e.column ? void 0 : "筛选",
 			active: v.value,
-			summary: y.value,
+			summary: C.value,
 			open: e.open,
 			"onUpdate:open": n[4] ||= (e) => a("update:open", e)
 		}, {
-			default: i(() => [_("div", re, [
-				e.column ? d("", !0) : (r(), D("div", ie, [n[5] ||= O("筛选列", -1), _("div", ae, [(r(!0), D(m, null, s(p(J), (e) => (r(), D("label", {
+			default: i(() => [g("div", re, [
+				e.column ? d("", !0) : (r(), D("div", ie, [n[5] ||= O("筛选列", -1), g("div", ae, [(r(!0), D(p, null, s(b(J), (e) => (r(), D("label", {
 					key: e.key,
 					class: "list-filter-option",
 					"data-filter-value": e.key
-				}, [_("input", {
+				}, [g("input", {
 					type: "radio",
-					name: `${p(c)}-column`,
+					name: `${b(c)}-column`,
 					value: e.key,
 					checked: o.value === e.key,
 					onChange: (t) => h(e.key)
-				}, null, 40, se), _("span", null, C(e.label), 1)], 8, oe))), 128))])])),
-				g.value.kind === "enum" ? (r(), D("fieldset", ce, [
-					_("legend", le, C(g.value.label), 1),
-					_("label", ue, [_("input", {
+				}, null, 40, se), g("span", null, S(e.label), 1)], 8, oe))), 128))])])),
+				_.value.kind === "enum" ? (r(), D("fieldset", ce, [
+					g("legend", le, S(_.value.label), 1),
+					g("label", ue, [g("input", {
 						type: "radio",
-						name: p(c),
+						name: b(c),
 						value: "",
-						checked: !e.modelValue[g.value.fields[0]],
-						onChange: n[0] ||= (e) => w(g.value.fields[0], ""),
-						onClick: n[1] ||= (e) => j(e, g.value.fields[0], "")
-					}, null, 40, de), n[6] ||= _("span", null, "全部", -1)]),
-					(r(!0), D(m, null, s(S.value, (t) => (r(), D("label", {
+						checked: !e.modelValue[_.value.fields[0]],
+						onChange: n[0] ||= (e) => T(_.value.fields[0], ""),
+						onClick: n[1] ||= (e) => j(e, _.value.fields[0], "")
+					}, null, 40, de), n[6] ||= g("span", null, "全部", -1)]),
+					(r(!0), D(p, null, s(w.value, (t) => (r(), D("label", {
 						class: "list-filter-option",
 						key: t.value
 					}, [
-						_("input", {
+						g("input", {
 							type: "radio",
-							name: p(c),
+							name: b(c),
 							value: t.value,
-							checked: e.modelValue[g.value.fields[0]] === t.value,
-							onChange: (e) => w(g.value.fields[0], t.value),
-							onClick: (e) => j(e, g.value.fields[0], t.value)
+							checked: e.modelValue[_.value.fields[0]] === t.value,
+							onChange: (e) => T(_.value.fields[0], t.value),
+							onClick: (e) => j(e, _.value.fields[0], t.value)
 						}, null, 40, fe),
-						_("span", null, C(t.label), 1),
-						_("small", null, C(t.count), 1)
+						g("span", null, S(t.label), 1),
+						g("small", null, S(t.count), 1)
 					]))), 128))
-				])) : (r(!0), D(m, { key: 2 }, s(g.value.fields, (t, i) => (r(), D("label", {
+				])) : (r(!0), D(p, { key: 2 }, s(_.value.fields, (t, i) => (r(), D("label", {
 					key: t,
 					class: "cx-filter-field"
-				}, [O(C(g.value.kind === "date-range" ? i ? "截止日期" : "开始日期" : g.value.label) + " ", 1), _("input", {
-					type: g.value.kind === "text" ? "text" : "date",
-					"aria-label": g.value.kind === "date-range" ? i ? "截止日期" : "开始日期" : g.value.label,
+				}, [O(S(_.value.kind === "date-range" ? i ? "截止日期" : "开始日期" : _.value.label) + " ", 1), g("input", {
+					type: _.value.kind === "text" ? "text" : "date",
+					"aria-label": _.value.kind === "date-range" ? i ? "截止日期" : "开始日期" : _.value.label,
 					value: e.modelValue[t],
-					placeholder: g.value.placeholder,
+					placeholder: _.value.placeholder,
 					autocomplete: "off",
-					onInput: (e) => w(t, e.target.value),
-					onKeydown: n[2] ||= f(b((e) => a("update:open", !1), ["prevent"]), ["enter"])
+					onInput: (e) => T(t, e.target.value),
+					onKeydown: n[2] ||= f(y((e) => a("update:open", !1), ["prevent"]), ["enter"])
 				}, null, 40, pe)]))), 128)),
-				_("div", me, [_("button", {
+				g("div", me, [g("button", {
 					type: "button",
 					onClick: k
-				}, "清除此列"), _("button", {
+				}, "清除此列"), g("button", {
 					type: "button",
 					class: "list-filter-primary",
 					onClick: n[3] ||= (e) => a("update:open", !1)
@@ -393,7 +393,7 @@ var ye = ["aria-busy"], be = {
 		"update:openFilter"
 	],
 	setup(e, { expose: t, emit: n }) {
-		let o = e, c = n, { widths: u, total: f, resize: v, resizeWithKeyboard: b, resetColumns: S } = L({
+		let o = e, c = n, { widths: u, total: f, resize: _, resizeWithKeyboard: y, resetColumns: C } = L({
 			defaults: [
 				42,
 				228,
@@ -410,7 +410,7 @@ var ye = ["aria-busy"], be = {
 			totalStorageKey: "gpt_console_table_total_codex",
 			min: 28,
 			max: 2e3
-		}), w = x(() => o.items.length > 0 && o.items.every((e) => o.selected.has(e.filename))), A = x(() => !w.value && o.items.some((e) => o.selected.has(e.filename))), j = x(() => {
+		}), T = x(() => o.items.length > 0 && o.items.every((e) => o.selected.has(e.filename))), A = x(() => !T.value && o.items.some((e) => o.selected.has(e.filename))), j = x(() => {
 			let e = /* @__PURE__ */ new Map();
 			return o.items.map((t) => {
 				let n = JSON.stringify([t.filename, t.sub2api_account_id ?? null]), r = e.get(n) ?? 0;
@@ -421,7 +421,7 @@ var ye = ["aria-busy"], be = {
 					oauth: _e(t)
 				};
 			});
-		}), M = T(null);
+		}), M = E(null);
 		a(() => o.visible, (e) => {
 			e || (M.value = null);
 		}), a(() => o.items, () => {
@@ -436,30 +436,30 @@ var ye = ["aria-busy"], be = {
 		function U(e) {
 			return e == null || e === "" ? "—" : String(e);
 		}
-		return t({ resetColumns: S }), (t, n) => (r(), D("div", {
+		return t({ resetColumns: C }), (t, n) => (r(), D("div", {
 			class: "ui-table-scroll cx-table-scroll",
 			tabindex: "0",
 			"aria-label": "Codex 凭证列表，可横向滚动",
 			"aria-busy": e.loading
-		}, [_("table", {
+		}, [g("table", {
 			class: "ui-table ui-table--sticky-end cx-table",
-			style: h({ "--ui-table-width": `${p(f)}px` })
+			style: w({ "--ui-table-width": `${b(f)}px` })
 		}, [
-			n[4] ||= _("caption", { class: "ui-sr-only" }, "Codex 凭证，支持跨页选择", -1),
-			_("colgroup", null, [(r(!0), D(m, null, s(p(u), (e, t) => (r(), D("col", {
+			n[4] ||= g("caption", { class: "ui-sr-only" }, "Codex 凭证，支持跨页选择", -1),
+			g("colgroup", null, [(r(!0), D(p, null, s(b(u), (e, t) => (r(), D("col", {
 				key: t,
-				style: h({ width: `${e}px` })
+				style: w({ width: `${e}px` })
 			}, null, 4))), 128))]),
-			_("thead", null, [_("tr", null, [
-				_("th", be, [_("input", {
+			g("thead", null, [g("tr", null, [
+				g("th", be, [g("input", {
 					type: "checkbox",
 					"aria-label": "全选当前页 Codex 凭证",
-					checked: w.value,
+					checked: T.value,
 					indeterminate: A.value,
 					disabled: !e.items.length || e.busy,
 					onChange: n[0] ||= (e) => c("selectPage", e.target.checked)
 				}, null, 40, xe)]),
-				(r(!0), D(m, null, s(p(J), (t, i) => (r(), D("th", {
+				(r(!0), D(p, null, s(b(J), (t, i) => (r(), D("th", {
 					key: t.key,
 					scope: "col"
 				}, [l(he, {
@@ -477,27 +477,27 @@ var ye = ["aria-busy"], be = {
 					"onUpdate:open"
 				]), l(R, {
 					label: t.label,
-					onStart: (e) => p(v)(i + 1, e),
-					onNudge: (e) => p(b)(i + 1, e)
+					onStart: (e) => b(_)(i + 1, e),
+					onNudge: (e) => b(y)(i + 1, e)
 				}, null, 8, [
 					"label",
 					"onStart",
 					"onNudge"
 				])]))), 128)),
-				n[3] ||= _("th", { scope: "col" }, "操作", -1)
+				n[3] ||= g("th", { scope: "col" }, "操作", -1)
 			])]),
-			_("tbody", null, [(r(!0), D(m, null, s(j.value, ({ row: t, key: n, credential: a, oauth: o }) => (r(), D("tr", {
+			g("tbody", null, [(r(!0), D(p, null, s(j.value, ({ row: t, key: n, credential: a, oauth: o }) => (r(), D("tr", {
 				key: n,
-				class: E({ "is-selected": e.selected.has(t.filename) })
+				class: m({ "is-selected": e.selected.has(t.filename) })
 			}, [
-				_("td", Se, [_("input", {
+				g("td", Se, [g("input", {
 					type: "checkbox",
 					"aria-label": `选择凭证 ${t.filename}`,
 					checked: e.selected.has(t.filename),
 					disabled: e.busy,
 					onChange: (e) => c("select", t.filename, e.target.checked)
 				}, null, 40, Ce)]),
-				_("td", we, [l(k, {
+				g("td", we, [l(k, {
 					text: t.email || t.filename,
 					secondary: t.email ? t.filename : void 0,
 					title: `${t.email || ""} · 文件：${t.filename}${t.archived ? " · 已归档" : ""}`
@@ -505,77 +505,77 @@ var ye = ["aria-busy"], be = {
 					"text",
 					"secondary",
 					"title"
-				]), _("div", {
+				]), g("div", {
 					class: "cx-mobile-summary",
 					title: [
 						U(t.plan),
 						a.title,
 						o.title
 					].join("；")
-				}, C([
+				}, S([
 					U(t.plan),
 					a.label,
 					o.label
 				].join(" · ")), 9, Te)]),
-				_("td", Ee, [l(k, { text: U(t.plan) }, {
+				g("td", Ee, [l(k, { text: U(t.plan) }, {
 					default: i(() => [t.plan ? (r(), D("span", {
 						key: 0,
-						class: E(["ui-badge cx-badge", `ui-badge--${p(ve)(t.plan)}`])
-					}, C(t.plan), 3)) : (r(), D(m, { key: 1 }, [O("—")], 64))]),
+						class: m(["ui-badge cx-badge", `ui-badge--${b(ve)(t.plan)}`])
+					}, S(t.plan), 3)) : (r(), D(p, { key: 1 }, [O("—")], 64))]),
 					_: 2
 				}, 1032, ["text"])]),
-				_("td", De, [l(k, {
+				g("td", De, [l(k, {
 					text: a.label,
 					title: a.title,
 					tone: a.tone
 				}, {
-					default: i(() => [_("span", { class: E(["ui-badge cx-badge", `ui-badge--${a.tone}`]) }, C(a.label), 3)]),
+					default: i(() => [g("span", { class: m(["ui-badge cx-badge", `ui-badge--${a.tone}`]) }, S(a.label), 3)]),
 					_: 2
 				}, 1032, [
 					"text",
 					"title",
 					"tone"
 				])]),
-				_("td", Oe, [l(k, {
+				g("td", Oe, [l(k, {
 					text: o.label,
 					title: o.title,
 					tone: o.tone
 				}, {
-					default: i(() => [_("span", { class: E(["ui-badge cx-badge", `ui-badge--${o.tone}`]) }, C(o.label), 3)]),
+					default: i(() => [g("span", { class: m(["ui-badge cx-badge", `ui-badge--${o.tone}`]) }, S(o.label), 3)]),
 					_: 2
 				}, 1032, [
 					"text",
 					"title",
 					"tone"
 				])]),
-				_("td", ke, [l(k, {
+				g("td", ke, [l(k, {
 					text: U(t.account_id),
 					title: t.account_id ? String(t.account_id) : void 0
 				}, null, 8, ["text", "title"])]),
-				_("td", Ae, [l(k, { text: U(t.sub2api_account_id) }, null, 8, ["text"])]),
-				_("td", je, [l(k, y({ ref_for: !0 }, p(B)(t.mtime), { title: U(t.mtime) }), null, 16, ["title"])]),
-				_("td", Me, [l(k, y({ ref_for: !0 }, p(B)(t.expired), { title: U(t.expired) }), null, 16, ["title"])]),
-				_("td", Ne, [_("div", Pe, [_("button", {
+				g("td", Ae, [l(k, { text: U(t.sub2api_account_id) }, null, 8, ["text"])]),
+				g("td", je, [l(k, v({ ref_for: !0 }, b(B)(t.mtime), { title: U(t.mtime) }), null, 16, ["title"])]),
+				g("td", Me, [l(k, v({ ref_for: !0 }, b(B)(t.expired), { title: U(t.expired) }), null, 16, ["title"])]),
+				g("td", Ne, [g("div", Pe, [g("button", {
 					type: "button",
 					class: "ui-link cx-direct-download",
 					"data-codex-download": t.filename,
 					disabled: e.busy,
 					onClick: (e) => H("download", t)
-				}, "下载凭证", 8, Fe), l(p(N), {
+				}, "下载凭证", 8, Fe), l(b(N), {
 					open: e.visible && M.value === n,
 					modal: !1,
 					"onUpdate:open": (e) => V(n, e)
 				}, {
-					default: i(() => [l(p(I), { "as-child": "" }, {
-						default: i(() => [_("button", {
+					default: i(() => [l(b(I), { "as-child": "" }, {
+						default: i(() => [g("button", {
 							type: "button",
 							class: "ui-link",
 							"aria-label": `更多操作 ${t.filename}`,
 							disabled: e.busy
 						}, "更多", 8, Ie)]),
 						_: 2
-					}, 1024), l(p(P), null, {
-						default: i(() => [l(p(F), {
+					}, 1024), l(b(P), null, {
+						default: i(() => [l(b(F), {
 							class: "cx-row-menu",
 							"aria-label": `${t.email || t.filename} 的凭证详情与操作`,
 							side: "bottom",
@@ -584,32 +584,32 @@ var ye = ["aria-busy"], be = {
 							"collision-padding": 10,
 							"hide-when-detached": ""
 						}, {
-							default: i(() => [_("div", Le, [
-								_("button", {
+							default: i(() => [g("div", Le, [
+								g("button", {
 									type: "button",
 									"data-codex-download": t.filename,
 									disabled: e.busy,
 									onClick: (e) => H("download", t)
 								}, "下载凭证", 8, Re),
-								_("button", {
+								g("button", {
 									type: "button",
 									"data-codex-reauthorize": t.filename,
 									disabled: e.busy,
 									onClick: (e) => H("reauthorize", t)
 								}, "重跑授权", 8, ze),
-								_("button", {
+								g("button", {
 									type: "button",
 									"data-codex-download-cpa": t.filename,
 									disabled: e.busy,
 									onClick: (e) => H("downloadCpa", t)
 								}, "从 CPA 下载", 8, Be),
-								_("button", {
+								g("button", {
 									type: "button",
 									"data-codex-refresh-token": t.filename,
 									disabled: e.busy,
 									onClick: (e) => H("refreshToken", t)
 								}, "刷新 OAuth Token", 8, Ve),
-								_("button", {
+								g("button", {
 									type: "button",
 									"data-codex-upload-sub2": t.filename,
 									disabled: e.busy,
@@ -622,14 +622,14 @@ var ye = ["aria-busy"], be = {
 									disabled: e.busy,
 									onClick: (e) => H("reset", t)
 								}, "重置标记", 8, Ue)) : d("", !0),
-								_("button", {
+								g("button", {
 									type: "button",
 									"data-codex-archive": t.filename,
 									"data-archived": t.archived ? "0" : "1",
 									disabled: e.busy,
 									onClick: (e) => H("archive", t)
-								}, C(t.archived ? "恢复" : "归档"), 9, We),
-								_("button", {
+								}, S(t.archived ? "恢复" : "归档"), 9, We),
+								g("button", {
 									type: "button",
 									class: "cx-danger",
 									"data-codex-delete": t.filename,
@@ -643,7 +643,7 @@ var ye = ["aria-busy"], be = {
 					}, 1024)]),
 					_: 2
 				}, 1032, ["open", "onUpdate:open"])])])
-			], 2))), 128)), e.items.length ? d("", !0) : (r(), g(z, {
+			], 2))), 128)), e.items.length ? d("", !0) : (r(), h(z, {
 				key: 0,
 				colspan: 10,
 				loading: e.loading,
@@ -827,7 +827,7 @@ function rt(e, t, n, r, i) {
 	}
 }
 function it(e) {
-	let t = T(!1), n = T(""), r = T(!1), { callbacks: i } = e;
+	let t = E(!1), n = E(""), r = E(!1), { callbacks: i } = e;
 	function a(t, n) {
 		let r = new Set(e.selected.value), i = new Set(n);
 		for (let e of t) i.has(e) && r.delete(e);
@@ -911,7 +911,7 @@ function it(e) {
 }
 // src/features/codex/useCodexList.ts
 function at() {
-	let n = e(qe()), r = T([]), i = T({}), a = T(0), o = T(1), s = T(20), l = T(!1), u = T(/* @__PURE__ */ new Set()), d = T(!1), f = T(""), p = T(!1), m = x(() => Math.max(1, Math.ceil(a.value / s.value))), h = /* @__PURE__ */ new Set([
+	let n = e(qe()), r = E([]), i = E({}), a = E(0), o = E(1), s = E(20), l = E(!1), u = E(/* @__PURE__ */ new Set()), d = E(!1), f = E(""), p = E(!1), m = x(() => Math.max(1, Math.ceil(a.value / s.value))), h = /* @__PURE__ */ new Set([
 		"q",
 		"account_id",
 		"sub2api_id"
@@ -931,7 +931,7 @@ function at() {
 		};
 		e ? b = setTimeout(r, e) : t(r);
 	}
-	function E(e) {
+	function T(e) {
 		let t = { ...e };
 		for (let r of [
 			"plan",
@@ -965,7 +965,7 @@ function at() {
 					r.value = [], f.value = "列表范围已变化，请刷新后重试";
 					return;
 				}
-				r.value = d.accounts || [], i.value = E(d.facets || {}), f.value = "";
+				r.value = d.accounts || [], i.value = T(d.facets || {}), f.value = "";
 				return;
 			}
 		} catch (t) {
@@ -1073,13 +1073,13 @@ var ot = {
 	__name: "CodexCredentials",
 	props: { callbacks: {} },
 	setup(e, { expose: t }) {
-		let n = e, i = at(), { items: a, facets: c, total: u, page: f, size: h, pages: g, archived: y, selected: b, loading: S, error: k, visible: A, filters: N } = i, P = it({
-			selected: b,
+		let n = e, i = at(), { items: a, facets: c, total: u, page: f, size: h, pages: v, archived: y, selected: C, loading: w, error: k, visible: A, filters: N } = i, P = it({
+			selected: C,
 			items: a,
 			archived: y,
 			refresh: i.refresh,
 			callbacks: n.callbacks
-		}), { busy: F, uploadProgress: I } = P, L = T(), R = T(null), z = T(!document.hidden), B = x(() => te(N, c.value)), V = [
+		}), { busy: F, uploadProgress: I } = P, L = E(), R = E(null), z = E(!document.hidden), B = x(() => te(N, c.value)), V = [
 			{
 				kind: "refreshToken",
 				id: "btnCodexRefreshTokenBulkV2",
@@ -1142,33 +1142,33 @@ var ot = {
 		let q = () => {
 			z.value = !document.hidden, document.hidden && (R.value = null);
 		};
-		return document.addEventListener("visibilitychange", q), v(() => document.removeEventListener("visibilitychange", q)), t({
+		return document.addEventListener("visibilitychange", q), _(() => document.removeEventListener("visibilitychange", q)), t({
 			refresh: W,
 			setVisible: H,
 			setArchived: U
-		}), (e, t) => o((r(), D("section", ot, [_("div", st, [
-			_("div", ct, [_("div", lt, [
-				_("span", ut, [O(C(p(u).toLocaleString()) + " 个凭证", 1), p(y) ? (r(), D("span", dt, " · 已归档")) : d("", !0)]),
-				p(b).size ? (r(), D("span", ft, "已选 " + C(p(b).size) + " 项", 1)) : d("", !0),
-				p(b).size ? (r(), D("div", pt, [(r(), D(m, null, s(V, (e) => _("button", {
+		}), (e, t) => o((r(), D("section", ot, [g("div", st, [
+			g("div", ct, [g("div", lt, [
+				g("span", ut, [O(S(b(u).toLocaleString()) + " 个凭证", 1), b(y) ? (r(), D("span", dt, " · 已归档")) : d("", !0)]),
+				b(C).size ? (r(), D("span", ft, "已选 " + S(b(C).size) + " 项", 1)) : d("", !0),
+				b(C).size ? (r(), D("div", pt, [(r(), D(p, null, s(V, (e) => g("button", {
 					id: e.id,
 					key: e.kind,
 					type: "button",
-					class: E(["ui-button", { "ui-button--danger": e.danger }]),
+					class: m(["ui-button", { "ui-button--danger": e.danger }]),
 					title: e.title,
-					disabled: p(F),
-					onClick: (t) => p(P).run(e.kind)
-				}, C(e.kind === "archiveBulk" && p(y) ? "恢复选中" : e.label), 11, mt)), 64))])) : d("", !0),
+					disabled: b(F),
+					onClick: (t) => b(P).run(e.kind)
+				}, S(e.kind === "archiveBulk" && b(y) ? "恢复选中" : e.label), 11, mt)), 64))])) : d("", !0),
 				l(j, {
 					items: B.value,
 					onRemove: K
 				}, null, 8, ["items"])
-			]), _("div", ht, [
+			]), g("div", ht, [
 				l(he, {
-					"model-value": p(N),
-					facets: p(c),
+					"model-value": b(N),
+					facets: b(c),
 					open: z.value && R.value === "all",
-					"onUpdate:modelValue": p(i).updateFilters,
+					"onUpdate:modelValue": b(i).updateFilters,
 					"onUpdate:open": t[0] ||= (e) => R.value = e ? "all" : null
 				}, null, 8, [
 					"model-value",
@@ -1181,31 +1181,31 @@ var ot = {
 					id: "btnResetCodexFiltersV2",
 					type: "button",
 					class: "ui-link",
-					onClick: t[1] ||= (...e) => p(i).resetFilters && p(i).resetFilters(...e)
+					onClick: t[1] ||= (...e) => b(i).resetFilters && b(i).resetFilters(...e)
 				}, "清除筛选")) : d("", !0),
-				p(I) ? (r(), D("button", {
+				b(I) ? (r(), D("button", {
 					key: 1,
 					id: "btnCodexUploadProgressV2",
 					type: "button",
 					class: "ui-button",
-					onClick: t[2] ||= (...e) => p(P).showProgress && p(P).showProgress(...e)
+					onClick: t[2] ||= (...e) => b(P).showProgress && b(P).showProgress(...e)
 				}, "查看上传进度")) : d("", !0),
-				_("button", {
+				g("button", {
 					id: "btnResetCodexColumnsV2",
 					type: "button",
 					class: "ui-link cx-reset-columns",
 					title: "恢复 Codex 列表默认列宽",
 					onClick: t[3] ||= (e) => L.value?.resetColumns()
 				}, "恢复列宽"),
-				_("button", {
+				g("button", {
 					id: "btnRefreshCodexV2",
 					type: "button",
 					class: "ui-button ui-refresh-button",
-					disabled: p(S),
+					disabled: b(w),
 					onClick: W
-				}, C(p(S) ? "刷新中…" : "刷新"), 9, gt)
+				}, S(b(w) ? "刷新中…" : "刷新"), 9, gt)
 			])]),
-			p(k) && p(a).length ? (r(), D("div", _t, [_("span", null, C(p(k)), 1), _("button", {
+			b(k) && b(a).length ? (r(), D("div", _t, [g("span", null, S(b(k)), 1), g("button", {
 				type: "button",
 				class: "ui-link",
 				onClick: W
@@ -1213,19 +1213,19 @@ var ot = {
 			l(Ke, {
 				ref_key: "table",
 				ref: L,
-				items: p(a),
-				selected: p(b),
-				filters: p(N),
-				facets: p(c),
-				loading: p(S),
-				error: p(k),
-				busy: p(F),
-				visible: p(A) && z.value,
+				items: b(a),
+				selected: b(C),
+				filters: b(N),
+				facets: b(c),
+				loading: b(w),
+				error: b(k),
+				busy: b(F),
+				visible: b(A) && z.value,
 				"open-filter": R.value,
 				"onUpdate:openFilter": t[4] ||= (e) => R.value = e,
-				"onUpdate:filters": p(i).updateFilters,
-				onSelect: p(i).toggle,
-				onSelectPage: p(i).togglePage,
+				"onUpdate:filters": b(i).updateFilters,
+				onSelect: b(i).toggle,
+				onSelectPage: b(i).togglePage,
 				onAction: G,
 				onRetry: W
 			}, null, 8, [
@@ -1243,11 +1243,11 @@ var ot = {
 				"onSelectPage"
 			]),
 			l(M, {
-				page: p(f),
-				size: p(h),
-				pages: p(g),
-				total: p(u),
-				busy: p(S),
+				page: b(f),
+				size: b(h),
+				pages: b(v),
+				total: b(u),
+				busy: b(w),
 				"page-sizes": [
 					10,
 					20,
@@ -1256,8 +1256,8 @@ var ot = {
 					100
 				],
 				label: "Codex 凭证分页",
-				"onUpdate:page": p(i).setPage,
-				"onUpdate:size": p(i).setSize
+				"onUpdate:page": b(i).setPage,
+				"onUpdate:size": b(i).setSize
 			}, null, 8, [
 				"page",
 				"size",
@@ -1267,11 +1267,11 @@ var ot = {
 				"onUpdate:page",
 				"onUpdate:size"
 			])
-		])], 512)), [[w, p(A)]]);
+		])], 512)), [[T, b(A)]]);
 	}
 });
 // src/codex.ts
 function yt(e, t) {
-	return S(vt, { callbacks: t }).mount(e);
+	return C(vt, { callbacks: t }).mount(e);
 }
 export { yt as mountCodexCredentials };

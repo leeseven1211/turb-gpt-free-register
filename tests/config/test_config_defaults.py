@@ -653,8 +653,23 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
 
     def test_retired_browser_driver_fields_are_not_webui_editable(self):
         fields = {item["key"]: item for item in config_editor.EDITABLE_FIELDS}
-        for key in ("CLOAK_HUMAN_PRESET", "BROWSER_USE_API_KEY", "SKYVERN_API_KEY"):
+        for key in ("CLOAK_HUMAN_PRESET", "BROWSER_USE_API_KEY", "SKYVERN_API_KEY",
+                    "SKYVERN_BROWSER_SESSION_TIMEOUT"):
             self.assertNotIn(key, fields)
+
+    def test_retired_browser_configuration_still_reads_legacy_environment(self):
+        for module_name, key, value, expected in (
+            ("config.browser_use", "BROWSER_USE_PROXY_COUNTRY_CODE", "gb", "gb"),
+            ("config.cloakbrowser", "CLOAK_USE_PROXY", "false", False),
+            ("config.skyvern", "SKYVERN_BROWSER_SESSION_TIMEOUT", "42", 42),
+        ):
+            module = importlib.import_module(module_name)
+            with self.subTest(key=key):
+                try:
+                    with patch.dict(os.environ, {key: value}):
+                        self.assertEqual(expected, getattr(importlib.reload(module), key))
+                finally:
+                    importlib.reload(module)
 
     def test_roxy_capacity_wait_fields_are_webui_editable(self):
         fields = {item["key"]: item for item in config_editor.EDITABLE_FIELDS}

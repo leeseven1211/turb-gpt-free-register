@@ -814,24 +814,6 @@ def _hme_anchor(entries: list[dict]) -> tuple[int, str]:
     return anchor_id, anchor_email or fallback[1]
 
 
-def _native_response(submitted: dict, *, account_id: int, email: str, trigger: str) -> dict:
-    accepted = bool(submitted.get("accepted"))
-    response = {
-        "accepted": accepted,
-        "busy": bool(submitted.get("busy")) and not accepted,
-        "account_id": account_id,
-        "email": email,
-        "status": submitted.get("status") or ("queued" if accepted else "failed"),
-        "trigger": trigger,
-        "task_id": submitted.get("task_id"),
-        "run_id": submitted.get("run_id"),
-        "reused": bool(submitted.get("reused")),
-    }
-    if submitted.get("error"):
-        response["error"] = submitted["error"]
-    return response
-
-
 def _handle_deactivation_operation(context):
     if context.account_id is None:
         context.report(stage="preflight", state="failed", message="封号邮件扫描缺少账号", level="ERROR")

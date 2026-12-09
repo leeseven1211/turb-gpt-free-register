@@ -64,6 +64,11 @@ function fullDetails(row: AccountViewRow): AccountPlanDetails {
     promotion_query_snapshot: row.promotion_query_snapshot ?? null,
     plan_check_country_results: row.plan_check_country_results ?? []});
 }
+function mailRisk(row: Pick<AccountViewRow, 'deactivation_mail_detected' | 'deactivation_mail_scan_status'>) {
+  // 与服务端风险分面的历史布尔值和分类顺序一致。
+  if (['true', '1', 'yes'].includes(String(row.deactivation_mail_detected).toLowerCase())) return 'detected';
+  return row.deactivation_mail_scan_status === 'success' ? 'clear' : 'pending';
+}
 
 /** One owner for the committed query, current page, cross-page selection and detail reads. */
 export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) {
@@ -84,7 +89,12 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
   let listController: AbortController | undefined, statusController: AbortController | undefined;
   let pollTimer: ReturnType<typeof setTimeout> | undefined, searchTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined, statusRevision = '', invalidQuery: string | undefined;
-  let facetSnapshot: {filter: string; readAt: number} | undefined;
+  let facetSnapshot: {
+    filter: string;
+    readAt: number;
+    mailRiskById: Map<string, ReturnType<typeof mailRisk>>;
+    mailRiskDirty: boolean;
+  } | undefined;
   const details = new Map<string, DetailEntry>();
   const consumers = new Map<number, string>();
   const documentVisible = () => typeof document === 'undefined' || !document.hidden;
@@ -130,6 +140,8 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
     items.value = copy(rows);
     for (const row of items.value) {
       const id = String(row.id), old = details.get(id);
+      // 复用分面的分页读取只记录新见到的账号，保留本轮分面已有的分类基线。
+      if (facetSnapshot && !facetSnapshot.mailRiskById.has(id)) facetSnapshot.mailRiskById.set(id, mailRisk(row));
       // Full list has complete public details but no detail revision. Do not invent one.
       old?.request?.controller.abort();
       details.set(id, {revision: '', version: (old?.version ?? 0) + 1, details: fullDetails(row)});
@@ -141,25 +153,27 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
     if (!canRead()) return;
     const generation = epoch, controller = new AbortController();
     const filter = adapter.toLegacy(query.value).toString();
-    const includeFacets = !reuseFacets || facetSnapshot?.filter !== filter || Date.now() - facetSnapshot.readAt >= FACET_TTL_MS;
-    if (includeFacets) facetSnapshot = undefined;
+    const includeFacets = !reuseFacets || facetSnapshot?.filter !== filter
+      || facetSnapshot.mailRiskDirty || Date.now() - facetSnapshot.readAt >= FACET_TTL_MS;
+    let freshFacets: {values: AccountFacets; readAt: number} | undefined;
     listController = controller; loading.value = true;
     try {
       for (let correction = 0; correction < 2; correction++) {
         const key = signature.value, spec = copy(query.value), requestedPage = page.value, requestedSize = size.value;
-        const needsFacets = includeFacets && !facetSnapshot;
+        const needsFacets = includeFacets && !freshFacets;
         const result = await api.list(spec, requestedPage, requestedSize, controller.signal, {includeFacets: needsFacets});
         if (!current(generation, key)) return;
-        if (needsFacets) {
-          facets.value = keepSelectedFacets(result.facets);
-          facetSnapshot = {filter, readAt: Date.now()};
-        }
+        if (needsFacets) freshFacets = {values: result.facets, readAt: Date.now()};
         const lastPage = Math.max(1, Math.ceil(result.total / requestedSize));
         if (requestedPage > lastPage) {
           page.value = lastPage;
           if (!correction) continue;
           error.value = '列表范围已变化，请刷新后重试';
           return;
+        }
+        if (freshFacets) {
+          facets.value = keepSelectedFacets(freshFacets.values);
+          facetSnapshot = {filter, readAt: freshFacets.readAt, mailRiskById: new Map(), mailRiskDirty: false};
         }
         acceptFullRows(result.items);
         total.value = result.total; searchTerms.value = copy(result.search_terms);
@@ -202,39 +216,51 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
     }
     return merged as unknown as AccountViewRow;
   }
-  async function pollStatuses(): Promise<void> {
+  // 仅当本轮已确认当前页状态时返回 true，供动作在读取后判断扫描结果。
+  async function pollStatuses(): Promise<boolean> {
     clearTimeout(pollTimer); pollTimer = undefined;
-    if (!canRead() || loading.value || polling.value || stale.value || invalidQuery === query.value.q) { schedulePoll(); return; }
+    if (!canRead() || loading.value || polling.value || stale.value || invalidQuery === query.value.q) { schedulePoll(); return false; }
     const generation = epoch, key = signature.value, controller = new AbortController();
     statusController = controller; polling.value = true;
     try {
       const result = await api.statuses(copy(query.value), page.value, size.value, controller.signal);
-      if (!current(generation, key)) return;
+      if (!current(generation, key)) return false;
       const byId = new Map(items.value.map(row => [String(row.id), row]));
       if (result.total !== total.value || result.items.length !== items.value.length
         || result.items.some((row,index) => String(row.id) !== String(items.value[index]?.id))
         || new Set(result.items.map(row => row.id)).size !== result.items.length) {
-        await refresh(); return;
+        await refresh(); return false;
       }
       queue.value = copy(result.queue);
-      if (statusRevision === result.revision) return;
       const active = (value: unknown) => value === 'queued' || value === 'running';
       let needsReload = false;
-      items.value = result.items.map(incoming => {
-        const row = byId.get(String(incoming.id))!;
-        if ((active(row.plan_check_status) && !active(incoming.plan_check_status))
-          || (active(row.extract_link_status) && !active(incoming.extract_link_status))) needsReload = true;
-        return applyStatus(row, incoming, result.status_fields);
-      });
-      statusRevision = result.revision;
-      if (needsReload) await refresh();
+      if (statusRevision !== result.revision) {
+        items.value = result.items.map(incoming => {
+          const row = byId.get(String(incoming.id))!;
+          if ((active(row.plan_check_status) && !active(incoming.plan_check_status))
+            || (active(row.extract_link_status) && !active(incoming.extract_link_status))) needsReload = true;
+          return applyStatus(row, incoming, result.status_fields);
+        });
+        statusRevision = result.revision;
+      }
+      if (!current(generation, key)) return false;
+      const cachedFacets = facetSnapshot;
+      // 终态分类变化后，行先显示已确认的状态，分面单独补读并允许相同 revision 重试。
+      if (cachedFacets && result.status_fields.includes('deactivation_mail_scan_status')
+        && result.status_fields.includes('deactivation_mail_detected')
+        && result.items.some(row => !active(row.deactivation_mail_scan_status)
+          && cachedFacets.mailRiskById.get(String(row.id)) !== mailRisk(row))) cachedFacets.mailRiskDirty = true;
+      if (needsReload) { await refresh(); return false; }
+      if (cachedFacets?.mailRiskDirty) void refresh();
+      return true;
     } catch (cause) {
       if (current(generation, key) && cause instanceof ApiError && cause.code === 'account_search_invalid') {
         invalidQuery = query.value.q; invalidSearch.value = true; error.value = cause instanceof Error ? cause.message : '筛选语法无效';
         facetSnapshot = undefined;
         items.value = []; total.value = 0; facets.value = {}; searchTerms.value = []; pruneDetails();
       }
-      // Keep the existing list on ordinary polling failures, matching the legacy page.
+      // 普通轮询失败时保留现有列表。
+      return false;
     } finally {
       if (generation === epoch) { polling.value = false; statusController = undefined; schedulePoll(); }
     }

@@ -2,11 +2,25 @@ import {describe,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {runInNewContext} from 'node:vm';
+import {runAccountScript} from '../../shared/legacyAccountScriptsTestSupport';
 import {actionFromTarget,createAccountPresentation,type LegacyAccountPresenters} from './presentation';
 import {accountRow} from './uiTestSupport';
-function legacy():LegacyAccountPresenters{return{cells:{token:()=>'',account_status:()=>'<div class="account-cell-lines"><div class="account-cell-line"><span class="is-fail">Token 异常 · HTTP 403</span></div><div class="account-cell-line--sub">详细错误</div></div>',password:()=>'',quota:()=>'',promotion:()=>'<span data-accounts-tooltip="完整优惠">优惠原语义</span>',totp:()=>'',risk:()=>'',time:()=>''},plan:()=>'<span>free</span>',extractLink:()=>'<span class="pill">这是执行提链过程中很长的内部进度说明</span>',codex:()=>'<span>失败</span>',menu:row=>`<button onclick="checkSelectedLive([Number('${row.id}')], this); return false;">查活</button><button onclick="refreshSelectedToken([Number('${row.id}')], this); return false;">刷新AT</button>`,emailInvalidBadge:()=>'',registrationDriverLabel:String,facetLabel:(_g,v)=>v,escape:value=>String(value).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;'),short:(value,length)=>value.slice(0,length),htmlText:html=>{const el=document.createElement('div');el.innerHTML=html;return el.textContent||'';}};}
+function legacy():LegacyAccountPresenters{return{cells:{token:()=>'',account_status:()=>'<div class="account-cell-lines"><div class="account-cell-line"><span class="is-fail">Token 异常 · HTTP 403</span></div><div class="account-cell-line--sub">详细错误</div></div>',quota:()=>'',promotion:()=>'<span data-accounts-tooltip="完整优惠">优惠原语义</span>',totp:()=>'',risk:()=>'',time:()=>''},passwordAuthDisplay:()=>({label:'未验证',cellLabel:'未验证',tone:'neutral'}),plan:()=>'<span>free</span>',extractLink:()=>'<span class="pill">这是执行提链过程中很长的内部进度说明</span>',codex:()=>'<span>失败</span>',menu:row=>`<button onclick="checkSelectedLive([Number('${row.id}')], this); return false;">查活</button><button onclick="refreshSelectedToken([Number('${row.id}')], this); return false;">刷新AT</button>`,emailInvalidBadge:()=>'',registrationDriverLabel:String,facetLabel:(_g,v)=>v,escape:value=>String(value).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;'),short:(value,length)=>value.slice(0,length),htmlText:html=>{const el=document.createElement('div');el.innerHTML=html;return el.textContent||'';}};}
 function html(value:string){const el=document.createElement('div');el.innerHTML=value;return el;}
 describe('账号旧presenter边界',()=>{
+ it('注册驱动名称跟随生成的筛选标签，兼容历史大小写和未知值',()=>{
+  const source=readFileSync(resolve(process.cwd(),'../webui/static/js/pages/accounts/page.js'),'utf8');
+  const body=source.slice(source.indexOf('function accountRegistrationDriverLabel('),source.indexOf('function _accountEmailInvalidBadge('));
+  const sandbox={window:{} as {AccountFilterMetadata:{fields:{registration_driver:{labels:Record<string,string>}}}},URLSearchParams};
+  runAccountScript('account-query.js',sandbox);
+  sandbox.window.AccountFilterMetadata.fields.registration_driver.labels.future_driver='新增历史驱动';
+  const label=runInNewContext(`${body}\naccountRegistrationDriverLabel`,sandbox) as (value:unknown)=>string;
+  expect(label(' FUTURE_DRIVER ')).toBe('新增历史驱动');
+  expect(label(' ClOaKbRoWsEr ')).toBe('CloakBrowser（历史）');
+  expect(label(' unrecognized_driver ')).toBe('未记录');
+  expect(label('constructor')).toBe('未记录');
+  expect(label(null)).toBe('未记录');
+ });
  it('转换两种旧inline动作且保留绑定ID，未知inline拒绝执行',()=>{const old=legacy(),p=createAccountPresentation(old),menu=html(p.menu(accountRow(7)));expect(menu.querySelector('[onclick]')).toBeNull();expect(menu.querySelector('[data-account-live-check]')?.getAttribute('data-account-live-check')).toBe('7');expect(actionFromTarget(menu.querySelector('[data-account-refresh-token]'))?.action).toBe('account-refresh-token');old.menu=()=>'<button onclick="unexpected()">危险</button>';expect(()=>createAccountPresentation(old).menu(accountRow())).toThrow();});
  it('长错误和执行结果均≤10字，全文留在title且优惠展示不改写',()=>{const old=legacy(),p=createAccountPresentation(old),error='这是一个包含完整原始诊断细节的长错误消息';const row=accountRow(1,{codex_error:error,live_check_status:'failed',live_check_error:error,extract_link_status:'running'});const codex=html(p.cell('codex',row)),status=html(p.cell('account_status',row)),plan=html(p.cell('plan',row));expect(Array.from(codex.querySelector('.account-cell-line--sub')?.textContent||'').length).toBeLessThanOrEqual(10);expect(codex.querySelector('[title]')?.getAttribute('title')).toBe(error);expect(Array.from(status.querySelector('.account-cell-line--sub')?.textContent||'').length).toBeLessThanOrEqual(10);expect(Array.from(status.querySelector('.is-fail')?.textContent||'').length).toBeLessThanOrEqual(10);expect(plan.textContent).toContain('提链中');expect(plan.querySelector('[title]')?.getAttribute('title')).toContain('很长的内部进度说明');expect(p.cell('promotion',row)).toBe('<span data-accounts-tooltip="完整优惠">优惠原语义</span>');});
  it('真实旧账号状态已恢复查活时历史停用原因不覆盖成功时间',()=>{

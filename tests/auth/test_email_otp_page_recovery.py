@@ -12,7 +12,6 @@ from core.registration import roxy
 from core.auth.browser import session_auth, submission_recovery
 from core.auth.browser.browser_submission import BrowserSubmissionReceipt
 from core.auth.state_machine import StageBudget
-from core.browser.legacy.cloakbrowser.driver import CloakSeleniumDriver
 
 
 _OTP_URL = "https://auth.openai.com/email-verification"
@@ -79,20 +78,6 @@ class _FakeDriver:
 
 
 class EmailOtpPageRecoveryTests(unittest.TestCase):
-    def test_cloak_driver_refresh_is_bounded_and_restores_its_navigation_timeout(self):
-        page = Mock()
-        page.url = _OTP_URL
-        driver = CloakSeleniumDriver(Mock(), None, page)
-        driver.set_page_load_timeout(30)
-        with patch.object(email_otp, "_email_otp_page_state", return_value=_route_error_state()):
-            self.assertTrue(self._recover(driver, state=_route_error_state(), budget=self._budget(7.5)))
-        page.goto.assert_called_once()
-        self.assertEqual(page.goto.call_args.args[0], _OTP_URL)
-        self.assertGreater(page.goto.call_args.kwargs["timeout"], 0)
-        self.assertLessEqual(page.goto.call_args.kwargs["timeout"], 7500)
-        page.reload.assert_not_called()
-        self.assertEqual(driver._page_load_timeout_ms, 30000)
-
     def setUp(self):
         self.clock = _FakeClock()
         self.time_patch = patch.object(email_otp, "time", self.clock)

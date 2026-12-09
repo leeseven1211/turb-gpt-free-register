@@ -123,12 +123,19 @@ class RuntimeCompositionTests(unittest.TestCase):
         self.assertLess(order.index("registration_storage"), order.index("recover_before_handlers"))
         self.assertLess(order.index("operation_storage"), order.index("recover_before_handlers"))
         self.assertLess(order.index("recover_before_handlers"), order.index("proxy_pool"))
-        self.assertLess(order.index("maintenance_handlers"), order.index("recover_before_dispatchers"))
+        installation = order[order.index("proxy_pool"):order.index("bulk_workers") + 1]
+        self.assertEqual([
+            "proxy_pool", "maintenance_handlers", "account_handlers", "codex_retry_handler",
+            "codex_refresh_handler", "sentinel_handler", "sub2api_monitor_handler",
+            "sub2api_upload_handler", "c2a_sync_handler", "c2a_monitor_handler",
+            "team_handlers", "sales_handler", "verify_handlers", "recover_before_dispatchers",
+            "recover_team_operations", "projection_worker", "registration_dispatcher",
+            "operation_dispatcher", "dependency_handler", "dependency_dispatcher", "bulk_workers",
+        ], installation)
+        specs = {spec.name: spec for spec in self.manifest.COMPONENTS}
+        self.assertTrue(all(specs[name].required for name in installation[1:]))
+        self.assertFalse(specs["proxy_pool"].required)
         self.assertLess(order.index("c2a_monitor_storage"), order.index("c2a_monitor_handler"))
-        self.assertLess(order.index("c2a_monitor_handler"), order.index("operation_dispatcher"))
-        self.assertLess(order.index("codex_retry_handler"), order.index("operation_dispatcher"))
-        self.assertLess(order.index("codex_refresh_handler"), order.index("operation_dispatcher"))
-        self.assertLess(order.index("recover_before_dispatchers"), order.index("projection_worker"))
         self.assertLess(order.index("bulk_workers"), order.index("recover_ready_dependencies"))
         self.assertLess(order.index("sms_cancel_worker"), order.index("recover_account_background_state"))
         self.assertLess(order.index("recover_account_background_state"), order.index("at_refresher"))
@@ -274,7 +281,8 @@ class RuntimeCompositionTests(unittest.TestCase):
 
     def test_canonical_handler_set_is_verified_without_dispatching_a_run(self):
         names = (
-            "account_setup_retry", "password_setup", "password_change", "twofa_setup", "twofa_change",
+            "account_setup_retry", "password_setup", "password_change", "password_reset_required",
+            "twofa_setup", "twofa_change",
             "account_completion", "registration_resume", "account_inspection", "live_check", "token_refresh",
             "plan_check", "deactivation_mail", "extract_link", "email_change", "codex_retry",
             "codex_token_refresh", "sentinel_maintenance_check", "sub2api_scan", "sub2api_manual_upload",

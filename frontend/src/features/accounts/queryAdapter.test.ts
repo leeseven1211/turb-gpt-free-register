@@ -1,14 +1,11 @@
-import {readFileSync} from 'node:fs';
-import {resolve} from 'node:path';
-import {runInNewContext} from 'node:vm';
 import {describe, expect, it, vi} from 'vitest';
 import {createAccountQueryAdapter, type AccountQueryAdapter} from './queryAdapter';
+import {runAccountScript} from '../../shared/legacyAccountScriptsTestSupport';
 
-const source = readFileSync(resolve(process.cwd(), '../webui/static/js/shared/account-query.js'), 'utf8');
 function setup() {
   const sandbox = {window: {} as {AccountQuery: AccountQueryAdapter}, URLSearchParams,
     accountListQueryParams() { throw new Error('新适配器不得从旧DOM重读查询'); }};
-  runInNewContext(source, sandbox, {filename: 'account-query.js'});
+  runAccountScript('account-query.js',sandbox);
   const legacy = sandbox.window.AccountQuery;
   return {legacy, adapter: createAccountQueryAdapter(legacy)};
 }
@@ -23,6 +20,17 @@ describe('AccountQuery 唯一适配', () => {
         totp: [], risk: [], codex: [], account_status: [], email_status: [], email: ''},
       order: [{field: 'id', direction: 'desc'}], limit: null,
     });
+  });
+
+  it('保留旧版过滤字段与 URL 参数顺序，以及文本字段各自的空值兼容', () => {
+    const {adapter}=setup();
+    const query=adapter.normalize({filters:{id:0,email:false}});
+    expect(query.filters.id).toBe('');
+    expect(query.filters.email).toBe('false');
+    expect(Object.keys(query.filters)).toEqual(['id','source','registration_driver','token','password','quota','promotion',
+      'totp','risk','codex','account_status','email_status','email']);
+    expect([...adapter.toLegacy(query).keys()]).toEqual(['archived','q','date_from','date_to','email','plan',
+      'id','source','registration_driver','token','password','quota','promotion','totp','risk','codex','account_status','email_status']);
   });
 
   it('team_scope 在 non_team / team 下精确往返，默认 all 时不污染旧列表参数', () => {

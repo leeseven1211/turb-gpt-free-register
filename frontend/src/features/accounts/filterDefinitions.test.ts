@@ -1,10 +1,18 @@
-import {readFileSync} from 'node:fs';
-import {resolve} from 'node:path';
-import {runInNewContext} from 'node:vm';
 import {describe,expect,it} from 'vitest';
+import {legacyFacetLabel} from '../../shared/legacyAccountScriptsTestSupport';
 import {accountFilters,facetOptionGroups,facetOptions,filterChips} from './filterDefinitions';
 
 describe('账号筛选定义',()=>{
+ it.each([()=>'',(_group:string,value:string)=>value])('外部标签回退时使用同源密码标签，动态分面的标签仍优先',label=>{
+  const column=accountFilters.find(entry=>entry.key==='password')!;
+  const query={plan:[],filters:{password:['change_required','none']}} as never;
+  const facets={password:[{value:'has',count:4},{value:'change_required',count:2,label:'远端要求修改密码'}]};
+  expect(facetOptions(query,facets,column,label).map(item=>[item.value,item.label,item.count])).toEqual([
+   ['change_required','远端要求修改密码',2],['has','本地已保存',4],['none','本地未保存',0],
+  ]);
+  expect(filterChips(query,label,facets)[0]?.label).toBe('账号密码：远端要求修改密码、本地未保存');
+ });
+
  it('在现有套餐优惠筛选中提供 Team 优惠选项',()=>{
   const column=accountFilters.find(entry=>entry.key==='promotion')!;
   const query={plan:[],filters:{promotion:[]}} as never;
@@ -136,19 +144,16 @@ describe('账号筛选定义',()=>{
   const column=accountFilters.find(entry=>entry.key==='promotion')!;
   const query={plan:[],filters:{promotion:['none','plus_50'],source:[],registration_driver:[],token:[],account_status:[],password:[],totp:[],risk:[],codex:[],email_status:[]}} as never;
   const label=(_group:string,value:string)=>({none:'Plus 无优惠',plus_50:'Plus 半价优惠'}[value]||value);
-  expect(facetOptions(query,{},column,label).map(option=>option.label)).toEqual(['all_none','Plus 无优惠','Plus 半价优惠']);
+  expect(facetOptions(query,{},column,label).map(option=>option.label)).toEqual(['无优惠','Plus 无优惠','Plus 半价优惠']);
   expect(filterChips(query,label,{})[0]?.label).toBe('套餐优惠：Plus 无优惠、Plus 半价优惠');
  });
 });
 
 describe('旧版账号分面标签',()=>{
  it('将 team_eligible 显示为 Team 优惠',()=>{
-  const source=readFileSync(resolve(process.cwd(),'../webui/static/js/shared/common.js'),'utf8');
-  const sandbox={document:{querySelector:()=>null,querySelectorAll:()=>[],getElementById:()=>null,addEventListener:()=>{},body:{}},
-   window:{addEventListener:()=>{},setTimeout:()=>0},MutationObserver:class{observe(){}},setInterval:()=>0,clearInterval:()=>{},console};
-  runInNewContext(source,sandbox,{filename:'common.js'});
-  expect((sandbox as unknown as {facetLabel:(group:string,value:string)=>string}).facetLabel('promotion','team_eligible')).toBe('Team 优惠');
-  expect((sandbox as unknown as {facetLabel:(group:string,value:string)=>string}).facetLabel('promotion','pending')).toBe('待查询 / 查询中');
-  expect((sandbox as unknown as {facetLabel:(group:string,value:string)=>string}).facetLabel('promotion','all_none')).toBe('无优惠');
+  const label=legacyFacetLabel();
+  expect(label('promotion','team_eligible')).toBe('Team 优惠');
+  expect(label('promotion','pending')).toBe('待查询 / 查询中');
+  expect(label('promotion','all_none')).toBe('无优惠');
  });
 });

@@ -22,6 +22,7 @@ from psycopg_pool import PoolTimeout
 from core.accounts.inspection import service as account_inspection_service
 from core.accounts import registration_retry as account_registration_retry
 from core.accounts.query import PLUS_SCOPES
+from contracts.account_filters import ACCOUNT_FILTER_FIELDS
 from core.storage import admin_repository
 from core.storage.accounts import bulk_mutations as account_bulk_mutations
 from core.storage.accounts import bulk_reads as account_bulk_reads
@@ -311,7 +312,7 @@ def create_accounts_blueprint(context: WebUIContext):
         search_terms = parse_account_search(q)
         column_filters = {
             key: str(request.args.get(key, default="") or "").strip().lower()
-            for key in ("id", "email", "source", "registration_driver", "token", "password", "quota", "promotion", "trial", "totp", "risk", "codex", "account_status", "email_status")
+            for key in (*ACCOUNT_FILTER_FIELDS, "trial")
         }
         date_from = str(request.args.get("date_from", default="") or "").strip() or None
         date_to = str(request.args.get("date_to", default="") or "").strip() or None
@@ -433,7 +434,7 @@ def create_accounts_blueprint(context: WebUIContext):
         q = str(request.args.get("q", default="") or "").strip()
         column_filters = {
             key: str(request.args.get(key, default="") or "").strip().lower()
-            for key in ("id", "email", "source", "registration_driver", "token", "password", "quota", "promotion", "trial", "totp", "risk", "codex", "account_status", "email_status")
+            for key in (*ACCOUNT_FILTER_FIELDS, "trial")
         }
         date_from = str(request.args.get("date_from", default="") or "").strip()
         date_to = str(request.args.get("date_to", default="") or "").strip()

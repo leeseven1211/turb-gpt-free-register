@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,ref,watch} from 'vue';
+import {computed,onBeforeUnmount,ref,shallowReactive,watch} from 'vue';
 import type {AccountsReadApi} from '../../api/accounts';
 import type {AccountListView,AccountQueryAdapter} from './queryAdapter';
 import ListFilterSummary from '../../components/ListFilterSummary.vue';
@@ -15,8 +15,10 @@ const list=useAccounts(props.adapter,props.api);
 const {query,items,facets,searchTerms,total,page,size,pages,selected,loading,error,visible,invalidSearch,draftSearch,stale,pageSelected,pageIndeterminate}=list;
 const table=ref<InstanceType<typeof AccountsTable>>(),search=ref<HTMLInputElement>();
 const openFilter=ref<string|null>(null),documentVisible=ref(typeof document==='undefined'||!document.hidden);
-// Portal menus recreate their buttons; keep pending actions with the list owner.
-const pendingActions=new Set<string>();
+// 列表统一管理行操作的在途状态，行按钮和菜单重建后仍读取同一份状态。
+const pendingActions=shallowReactive(new Set<string>());
+const rowActionKey=(action:string,id:string)=>JSON.stringify([id,action]);
+const isRowActionPending=(action:string,id:string)=>pendingActions.has(rowActionKey(action,id));
 const emailStatus=accountFilters.find(column=>column.key==='email_status')!;
 const chips=computed(()=>[
   ...filterChips(query.value,props.presentation.facetLabel,facets.value),
@@ -37,7 +39,7 @@ function clearFilter(key:string){
 function report(cause:unknown){props.callbacks.notify?.(cause instanceof Error?cause.message:'账号操作暂不可用');}
 async function invoke(action:string,id:string,trigger:HTMLElement|null){
   if(stale.value||!visible.value||!documentVisible.value)return;
-  const pendingKey=JSON.stringify([id,action]);
+  const pendingKey=rowActionKey(action,id);
   if(pendingActions.has(pendingKey))return;
   pendingActions.add(pendingKey);
   try{
@@ -91,7 +93,7 @@ defineExpose({refresh:list.refresh,refreshForImport,pollStatuses:list.pollStatus
     <slot name="feedback"/>
     <p v-if="invalidSearch" id="accountAdvancedSearchErrorV2" class="ac-feedback" role="alert">{{ error }}</p>
     <div v-else-if="error&&items.length" class="ac-feedback" role="alert"><span>{{ error }}</span><button type="button" class="ac-link" @click="list.refresh">重试</button></div>
-    <AccountsTable ref="table" :items="items" :selected="selected" :query="query" :facets="facets" :presentation="presentation" :loading="loading" :error="error" :invalid-search="invalidSearch" :stale="stale" :visible="visible&&documentVisible" :page-selected="pageSelected" :page-indeterminate="pageIndeterminate" :open-filter="openFilter" @update:open-filter="openFilter=$event" @filter="changeFilter" @clear-filter="clearFilter" @select="list.toggle" @select-page="list.togglePage" @action="invoke" @detail="detail" @retry="list.refresh" @rendered="callbacks.afterRender?.($event)"/>
+    <AccountsTable ref="table" :items="items" :selected="selected" :query="query" :facets="facets" :presentation="presentation" :is-row-action-pending="isRowActionPending" :loading="loading" :error="error" :invalid-search="invalidSearch" :stale="stale" :visible="visible&&documentVisible" :page-selected="pageSelected" :page-indeterminate="pageIndeterminate" :open-filter="openFilter" @update:open-filter="openFilter=$event" @filter="changeFilter" @clear-filter="clearFilter" @select="list.toggle" @select-page="list.togglePage" @action="invoke" @detail="detail" @retry="list.refresh" @rendered="callbacks.afterRender?.($event)"/>
     <ListPagination compact :page="page" :size="size" :pages="pages" :total="total" :busy="loading" :page-sizes="[10,20,30,50,100]" label="账号列表分页" @update:page="list.setPage" @update:size="list.setSize"/>
   </section>
 </template>

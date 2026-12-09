@@ -4,7 +4,26 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 from core.email.outlook import client as outlook_client
+
+
+class OutlookSecurityTests(unittest.TestCase):
+    def test_aes_gcm_returns_ciphertext_followed_by_the_authentication_tag(self):
+        # NIST GCM 测试向量，空 AAD 和 96 位全零 IV。
+        for key, plaintext, expected in (
+            (bytes(16), b"", "58e2fccefa7e3061367f1d57a4e7455a"),
+            (bytes(16), bytes(16), "0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf"),
+            (bytes(32), bytes(16), "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919"),
+        ):
+            with self.subTest(key_bits=len(key) * 8, plaintext_bytes=len(plaintext)):
+                self.assertEqual(outlook_client._aes_gcm_encrypt(key, bytes(12), plaintext), bytes.fromhex(expected))
+
+    def test_aes_gcm_preserves_the_primary_backend_import_error(self):
+        with patch.object(AESGCM, "encrypt", side_effect=ImportError("AES-GCM 后端加载失败")):
+            with self.assertRaisesRegex(ImportError, "AES-GCM 后端加载失败"):
+                outlook_client._aes_gcm_encrypt(bytes(16), bytes(12), bytes(16))
 
 
 class OutlookClientContextTests(unittest.TestCase):

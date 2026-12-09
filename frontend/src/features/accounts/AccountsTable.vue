@@ -9,10 +9,11 @@ import ColumnResizer from '../../components/ColumnResizer.vue';
 import TableState from '../../components/TableState.vue';
 import {useColumnWidths} from '../../shared/useColumnWidths';
 import AccountEmailCopyButton from './AccountEmailCopyButton.vue';
+import AccountPasswordCell from './AccountPasswordCell.vue';
 import AccountFilters from './AccountFilters.vue';
 import {accountFilters,type AccountFilterField} from './filterDefinitions';
 import {accountColumns,accountColumnWidths,actionFromTarget,type AccountPresentation,type AccountRenderRow} from './presentation';
-const props=defineProps<{items:readonly DeepReadonly<AccountViewRow>[];selected:ReadonlySet<string>;query:DeepReadonly<AccountQuerySpec>;facets:DeepReadonly<AccountFacets>;presentation:AccountPresentation;loading:boolean;error:string;invalidSearch:boolean;stale:boolean;visible:boolean;pageSelected:boolean;pageIndeterminate:boolean;openFilter:string|null}>();
+const props=defineProps<{items:readonly DeepReadonly<AccountViewRow>[];selected:ReadonlySet<string>;query:DeepReadonly<AccountQuerySpec>;facets:DeepReadonly<AccountFacets>;presentation:AccountPresentation;isRowActionPending?:(action:string,id:string)=>boolean;loading:boolean;error:string;invalidSearch:boolean;stale:boolean;visible:boolean;pageSelected:boolean;pageIndeterminate:boolean;openFilter:string|null}>();
 const emit=defineEmits<{select:[string,boolean];selectPage:[boolean];action:[string,string,HTMLElement];detail:[string,HTMLElement|null];retry:[];filter:[AccountFilterField,string|readonly string[]];clearFilter:[string];'update:openFilter':[string|null];rendered:[HTMLElement]}>();
 // The bridge runs the original 15 -> 16 / layout-v2 migration before mounting.
 const {widths,total,resize,resizeWithKeyboard,resetColumns}=useColumnWidths({defaults:accountColumnWidths,storageKey:'gpt_console_table_widths_accounts',totalStorageKey:'gpt_console_table_total_accounts',min:28,max:20000,ratioPrecision:8,totalPrecision:4,
@@ -20,6 +21,8 @@ const {widths,total,resize,resizeWithKeyboard,resetColumns}=useColumnWidths({def
   onReset(){try{localStorage.removeItem('gpt_console_accounts_columns_v2');}catch{}},
 });
 const root=ref<HTMLElement>(),openAction=ref<string|null>(null);
+const bodyColumns=accountColumns.filter(column=>column.cell);
+const htmlCellKeys=bodyColumns.flatMap(({cell})=>cell&&cell!=='password'?[cell]:[]);
 function displayHtml(value:string):string {
   if(!props.stale)return value;
   const holder=document.createElement('template');holder.innerHTML=value;
@@ -27,7 +30,7 @@ function displayHtml(value:string):string {
   holder.content.querySelectorAll('a,[role="button"],[data-copy-id]').forEach(node=>{node.setAttribute('aria-disabled','true');node.setAttribute('tabindex','-1');});
   return holder.innerHTML;
 }
-const rows=computed(()=>(props.stale&&props.loading?[]:props.items).map(row=>({row,id:String(row.id),cells:Object.fromEntries(accountColumns.filter(column=>column.cell).map(column=>[column.cell!,displayHtml(props.presentation.cell(column.cell!,row))])),menu:props.presentation.menu(row),mobile:props.presentation.mobileSummary(row),tone:props.presentation.rowTone(row)})));
+const rows=computed(()=>(props.stale&&props.loading?[]:props.items).map(row=>({row,id:String(row.id),cells:Object.fromEntries(htmlCellKeys.map(key=>[key,displayHtml(props.presentation.cell(key,row))])),menu:props.presentation.menu(row),mobile:props.presentation.mobileSummary(row),tone:props.presentation.rowTone(row)})));
 type TeamMembershipItem=NonNullable<AccountViewRow['team_memberships']>[number];
 const teamRoleLabels:Record<string,string>={owner:'所有者',admin:'管理员',member:'成员'};
 const teamStateLabels:Record<string,string>={unconfirmed:'待确认',left:'已退出'};
@@ -95,7 +98,11 @@ defineExpose({resetColumns,closeMenu});
         </td>
         <td class="col-source"><ListCell :text="entry.row.email_source === 'manual_import' ? presentation.facetLabel('source', 'manual_import') : entry.row.email_source || '-'"/></td>
         <td class="col-registration-driver"><ListCell :text="presentation.registrationDriverLabel(entry.row.registration_driver)"/></td>
-        <td v-for="column in accountColumns.filter(column=>column.cell)" :key="column.key" :class="column.className" :data-label="column.label"><div class="ac-legacy-cell" v-html="entry.cells[column.cell!]"></div></td>
+        <td v-for="column in bodyColumns" :key="column.key" :class="column.className" :data-label="column.label">
+          <AccountPasswordCell v-if="column.cell==='password'" :row="entry.row" :remote="presentation.passwordAuthDisplay(entry.row)"
+            :disabled="stale||!visible||isRowActionPending?.('account-copy-secret:account_password',entry.id)===true"/>
+          <div v-else-if="column.cell" class="ac-legacy-cell" v-html="entry.cells[column.cell]"></div>
+        </td>
         <td class="col-actions"><div class="account-cell-lines acc-v2-actions"><button type="button" class="acc-v2-detail" :disabled="stale" :data-account-detail-id="entry.id">详情</button>
           <PopoverRoot :open="visible&&!stale&&openAction===entry.id" :modal="false" @update:open="openAction=$event?entry.id:null"><PopoverTrigger as-child><button type="button" class="acc-v2-more-btn" :disabled="stale" aria-label="更多账号操作">更多</button></PopoverTrigger><PopoverPortal><PopoverContent class="ac-row-menu accounts-table-v2" :data-account-menu="entry.id" side="bottom" align="end" :side-offset="4" :collision-padding="8" @open-auto-focus.prevent><div class="acc-v2-more-menu ac-menu-content" @click="handleRowClick($event,entry.row)" v-html="entry.menu"></div></PopoverContent></PopoverPortal></PopoverRoot>
         </div></td>

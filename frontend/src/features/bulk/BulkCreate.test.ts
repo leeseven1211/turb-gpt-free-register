@@ -6,32 +6,43 @@ import type {BulkApi,BulkCreateDependencies,BulkDraft,BulkRecord} from './contra
 import {createBulkIntent} from './useBulkIntent';
 import BulkCreate from './BulkCreate.vue';
 const wrappers:ReturnType<typeof mount>[]=[];
-function page(facets:Record<string,unknown[]>={source:[{value:'cloudflare',count:4}]},seed?:BulkDraft){
+function page(facets:Record<string,unknown[]>={source:[{value:'cloudflare',count:4}]},seed?:BulkDraft,withFacetLabel=true){
  const calls:{path:string;body?:BulkRecord}[]=[];let preparing=true;
  const api:BulkApi={async request<T>(path:string,options?:RequestInit){const body=options?.body?JSON.parse(String(options.body)):undefined;calls.push({path,body});return(path==='/catalog'?{operations:[{key:'plan_check',version:1,label:'查询套餐',parameter_schema:{timezone_offset_min:{}}},{key:'token_refresh',version:1,label:'刷新 AT',availability:{available:false,reason:'未配置驱动'}}],limits:{concurrency_max:128},query_schema:{fields:[{key:'token',values:['has','none']}]},config_revision:'r1'}:path.startsWith('/query-facets')?{facets,matched:4}:path==='/selections'?{id:'71',state:'preparing'}:path.startsWith('/selections/')?{id:'71',state:preparing?'preparing':'ready',target_count:4,selection_revision:1}:{id:'81'}) as T;}};
- const callbacks={navigate:vi.fn(),updateNavigation:vi.fn(),notify:vi.fn(),formatDateTime:String,openTask:vi.fn(),facetLabel:(group:string,value:string)=>`${group}:${value}`};
+ const callbacks={navigate:vi.fn(),updateNavigation:vi.fn(),notify:vi.fn(),formatDateTime:String,openTask:vi.fn(),facetLabel:withFacetLabel?(group:string,value:string)=>`${group}:${value}`:undefined};
  const deps:BulkCreateDependencies={api,adapter:realAdapter(),storage:sessionStorage,callbacks,intents:createBulkIntent(api,sessionStorage,()=> 'request-key'),now:Date.now};
  const w=mount(BulkCreate,{attachTo:document.body,props:{navigation:{tab:'bulk',view:'create'},deps,seed}});wrappers.push(w);return{w,calls,callbacks,ready(){preparing=false;}};
 }
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());sessionStorage.clear();vi.useRealTimers();});
 describe('BulkCreate 实际表单',()=>{
+ it('没有密码字段 schema 时仍使用现代筛选选择需改密并保存查询',async()=>{
+  const{w}=page({password:[{value:'has',count:3},{value:'change_required',count:1}]},undefined,false);
+  await flushPromises();
+  await w.get('[data-filter-field="password"] summary').trigger('click');
+  const choice=w.get<HTMLInputElement>('[data-filter-field="password"] input[value="change_required"]');
+  expect(choice.element.closest('label')?.textContent).toContain('需要修改密码');
+  await choice.setValue(true);
+  expect(w.get('[data-query-chips]').text()).toContain('需要修改密码');
+  expect(JSON.parse(sessionStorage.getItem('turb_bulk_draft_v1')!).query.filters.password).toEqual(['change_required']);
+ });
  it('优惠选项显示可读标签、去重数量并保留已选零命中',async()=>{
   const offer='offer_v1_0000000000000000000000000000000a';
   const seed:BulkDraft={name:'',operation_key:'plan_check',query:realAdapter().normalize({filters:{promotion:[offer]}}),source:null,parameters:{},max_concurrency:3};
   const{w}=page({promotion:[
    {value:offer,group:'plus',label:'Plus 其他折扣 12 个月',count:0},
    {value:'offer_v1_0000000000000000000000000000000b',group:'team',label:'Team 免费 1 个月',count:7},
-  ]},seed);
+  ]},seed,false);
   await flushPromises();
   await w.get('[data-filter-field="promotion"] summary').trigger('click');
   const options=w.findAll('[data-filter-field="promotion"] .bulk-filter-options label');
   expect(options.map(option=>option.text())).toEqual([
    'Team 免费 1 个月7',
    'Plus 其他折扣 12 个月0',
-   'promotion:all_none0',
+   '无优惠0',
   ]);
   expect(w.get<HTMLInputElement>(`[data-filter-field="promotion"] input[value="${offer}"]`).element.checked).toBe(true);
   await w.get('[data-filter-field="promotion"] input[value="all_none"]').setValue(true);
+  expect(w.get('[data-query-chips]').text()).toContain('无优惠');
   expect(JSON.parse(sessionStorage.getItem('turb_bulk_draft_v1')!).query.filters.promotion).toEqual(['all_none',offer]);
  });
  it('非优惠 catalog 选项不显示伪造数量',async()=>{

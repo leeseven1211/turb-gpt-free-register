@@ -6,6 +6,7 @@ import type {AccountFacetLabel,AccountFilterKey} from './filterDefinitions';
 
 export type AccountRenderRow=DeepReadonly<AccountViewRow>;
 export type AccountCellKey='token'|'account_status'|'password'|'plan'|'quota'|'promotion'|'totp'|'risk'|'codex'|'time';
+type AccountHtmlCellKey=Exclude<AccountCellKey,'password'>;
 export interface AccountTableColumn {key:string;label:string;className:string;filter?:AccountFilterKey;cell?:AccountCellKey}
 export const accountColumns:readonly AccountTableColumn[]=[
   {key:'selection',label:'选择',className:'col-check'},
@@ -29,12 +30,18 @@ const accountColumnWeights=[36,72,160,80,104,84,88,72,88,88,192,72,88,72,96,108]
 export const accountColumnWidths=accountColumnWeights.map(width=>width/accountColumnWeights.reduce((sum,value)=>sum+value,0)*1500);
 export type AccountActionDescriptor = string;
 export interface AccountCompactDisplay {label:string;style:string;title?:string;secondary?:string;secondaryTitle?:string}
+export interface AccountPasswordAuthDisplay {
+  label:string;
+  cellLabel:string;
+  tone:'warning'|'success'|'danger'|'neutral';
+}
 export interface LegacyAccountPresenters {
   compactStatus?(text:string,fallback:string):string;
   codexDisplay?(row:AccountRenderRow):AccountCompactDisplay;
   healthDisplay?(row:AccountRenderRow):AccountCompactDisplay;
   statusLines?(display:AccountCompactDisplay,className:string):string;
-  cells:Record<Exclude<AccountCellKey,'plan'|'codex'>,(row:AccountRenderRow)=>string>;
+  cells:Record<Exclude<AccountHtmlCellKey,'plan'|'codex'>,(row:AccountRenderRow)=>string>;
+  passwordAuthDisplay(row:AccountRenderRow):AccountPasswordAuthDisplay;
   plan(row:AccountRenderRow):string;
   extractLink(row:AccountRenderRow):string;
   codex(row:AccountRenderRow):string;
@@ -47,7 +54,8 @@ export interface LegacyAccountPresenters {
   htmlText(value:string):string;
 }
 export interface AccountPresentation {
-  cell(key:AccountCellKey,row:AccountRenderRow):string;
+  cell(key:AccountHtmlCellKey,row:AccountRenderRow):string;
+  passwordAuthDisplay(row:AccountRenderRow):AccountPasswordAuthDisplay;
   menu(row:AccountRenderRow):string;
   emailInvalidBadge(row:AccountRenderRow):string;
   registrationDriverLabel(value:unknown):string;
@@ -105,7 +113,7 @@ export function createAccountPresentation(legacy:LegacyAccountPresenters):Accoun
         return holder.innerHTML;
       }
       return legacy.cells[key](row);
-    },menu,emailInvalidBadge:legacy.emailInvalidBadge,registrationDriverLabel:legacy.registrationDriverLabel,facetLabel:legacy.facetLabel,
+    },passwordAuthDisplay:legacy.passwordAuthDisplay,menu,emailInvalidBadge:legacy.emailInvalidBadge,registrationDriverLabel:legacy.registrationDriverLabel,facetLabel:legacy.facetLabel,
     mobileSummary(row){return [row.email_source,legacy.htmlText(legacy.plan(row)),row.totp_enabled?'2FA 已验证':'2FA 未验证',(()=>{const value=legacy.htmlText(legacy.codex(row));return value&&value!=='-'?`Codex ${value}`:'';})()].filter(value=>value&&value!=='-').join(' · ');},
     rowTone(row){if(legacy.healthDisplay){const style=legacy.healthDisplay(row).style;return style==='fail'?'bad':['mute','run'].includes(style)?'warn':'ok';}const html=legacy.cells.account_status(row);return /status-(failed|error|invalid|rejected)/.test(html)?'bad':/status-(warning|pending|unknown|used)/.test(html)?'warn':'ok';},
   };

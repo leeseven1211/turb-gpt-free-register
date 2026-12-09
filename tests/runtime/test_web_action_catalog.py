@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNTIME_TYPES = {
-    "account_setup_retry", "password_setup", "password_change", "twofa_setup",
+    "account_setup_retry", "password_setup", "password_change", "password_reset_required", "twofa_setup",
     "twofa_change", "account_completion", "registration_resume",
 }
 NATIVE_TYPES = {
@@ -44,6 +44,12 @@ def probe():
         stack.enter_context(patch.object(postgres, "connect", forbidden))
         stack.enter_context(patch.object(postgres, "connect_dedicated", forbidden))
         from core.operations import task_gateway
+        from contracts.operation_definitions import OPERATION_DEFINITIONS, OPERATION_TYPES, READ_COMPATIBILITY_OPERATION_TYPES
+
+        action_types = [task_type for definition in OPERATION_DEFINITIONS
+                        for task_type in (*definition.dispatch_types, *definition.action_only_types)]
+        assert len(action_types) == len(set(action_types)), "操作类型有重复声明"
+        assert READ_COMPATIBILITY_OPERATION_TYPES == {"account_inspection_item", "bulk_terminate"}
         # A Web import must not incidentally install any execution handler.
         with patch.object(task_gateway, "register_operation_handler", forbidden), \
                 patch.object(task_gateway, "register_dispatch_handler", forbidden):
@@ -53,11 +59,14 @@ def probe():
             from webui.app import create_app
             runtime = install(RuntimeBootstrap("web", "action-fixture", Path(directory), "a" * 40))
             runtime.controller.start()
+            assert set(task_gateway._OPERATION_ACTIONS) == set(action_types)
             assert callable(task_gateway.operation_action(
                 "sub2api_scan", "cancel", source_system="native_operations",
             )), "fresh Web cannot cancel an existing Sub2API scan"
             app = create_app(auth_code="test-web-actions")
 
+        from core.teams.execution import TASK_TYPES as TEAM_TYPES
+        assert set(action_types) == RUNTIME_TYPES | NATIVE_TYPES | set(TEAM_TYPES)
         assert not runtime.controller.context.executes
         assert runtime.owner is None
         assert not task_gateway.registered_dispatch_types()
@@ -70,11 +79,14 @@ def probe():
                 assert callable(task_gateway.operation_action(task_type, action, source_system=source)), \
                     f"missing Web action: {task_type}/{action}"
                 assert task_gateway.operation_action(task_type, action, source_system="legacy_fixture") is None
+        for task_type in READ_COMPATIBILITY_OPERATION_TYPES:
+            assert task_gateway.operation_action(task_type, "retry") is None
 
         from core.accounts import operation_handlers
         from core.accounts.liveness import service as live
         from core.accounts.plans import service as plans
         from core.accounts.inspection import service as inspection
+        from core.integrations.sub2api import jobs
         from core.operations import action_service
         from core.maintenance import sentinel
         expected = {
@@ -87,6 +99,7 @@ def probe():
             ("account_inspection_batch", "retry"): inspection._retry_parent,
             ("sentinel_maintenance_check", "retry"): sentinel._retry_check,
             ("sentinel_maintenance_check", "cancel"): sentinel._cancel_check,
+            ("sub2api_sync", "retry"): jobs._retry,
         }
         for (kind, action), handler in expected.items():
             assert task_gateway.operation_action(kind, action) is handler, (kind, action)
@@ -106,18 +119,25 @@ def probe():
         stack.enter_context(patch.object(task_gateway, "operation_is_deactivated", return_value=False))
         stack.enter_context(patch.object(bulk_service, "retry_managed_task", return_value=None))
         stack.enter_context(patch.object(bulk_execution, "retry_managed", return_value=None))
+        sync_job = {"id": 17, "filename": "sync-fixture.json", "remote_account_id": 41, "backend": "test"}
+        stack.enter_context(patch.object(jobs.store, "list_jobs", return_value=[sync_job]))
+        queue_sync = stack.enter_context(patch.object(jobs, "queue_sync", return_value={"accepted": True}))
         client = app.test_client()
         for kind in ("sub2api_scan", "sub2api_sync", "sub2api_manual_upload",
                      "c2a_session_reimport", "c2a_scan", "codex_token_refresh"):
             for action, status in (("retry", "failed"), ("cancel", "queued"), ("terminate", "running")):
                 task = {"id": 101, "task_type": kind, "source_system": "native_operations",
                         "status": status, "runs": [{"id": 101, "status": status}]}
+                if kind == "sub2api_sync":
+                    task["data"] = {"sync_job_id": 17}
                 with patch.object(operation_task_store, "get_task", return_value=task):
                     response = client.post(f"/api/operations/101/{action}", headers={"X-Auth-Code": "test-web-actions"})
                 assert response.status_code == (202 if action == "retry" else 200), \
                     (kind, action, response.status_code, response.get_json())
                 assert response.get_json()["ok"] is True
-        assert len(writes) == 18, writes
+        assert len(writes) == 17, writes
+        queue_sync.assert_called_once_with("sync-fixture.json", remote_account_ids=[41], trigger="manual",
+                                           expected_backend="test", preferred_job_id=17)
         assert not task_gateway.registered_dispatch_types()
         assert not task_gateway.registered_operation_types()
 
@@ -139,15 +159,53 @@ def probe():
         from core.runtime.manifest import COMPONENTS, REQUIRED_DISPATCH_TYPES
         before = {key: task_gateway.operation_action(*key) for key in expected}
         hooks = build_components()
+        worker_context = RuntimeContext("worker")
+        dispatch_types_by_component = {
+            definition.worker_handler.name: set(definition.dispatch_types)
+            for definition in OPERATION_DEFINITIONS if definition.worker_handler is not None
+        }
         for spec in COMPONENTS:
             if spec.kind == "handlers":
-                hooks[spec.name].start(RuntimeContext("worker"))
-        assert REQUIRED_DISPATCH_TYPES <= set(task_gateway.registered_dispatch_types())
+                previous = set(task_gateway.registered_dispatch_types())
+                hooks[spec.name].start(worker_context)
+                new_types = set(task_gateway.registered_dispatch_types()) - previous
+                assert new_types == dispatch_types_by_component[spec.name], (spec.name, new_types)
+            if spec.name == "verify_handlers":
+                hooks[spec.name].start(worker_context)
+                break
+        assert REQUIRED_DISPATCH_TYPES == set(task_gateway.registered_dispatch_types())
+        assert REQUIRED_DISPATCH_TYPES == set(action_types) - {"account_inspection_batch", "sub2api_sync"}
         for key, handler in before.items():
             assert task_gateway.operation_action(*key) is handler, key
         assert operation_handlers.RUNTIME_HANDLER_TYPES <= set(task_gateway.registered_operation_types())
+        from core.accounts.email_change import service as email_change
+        assert task_gateway._OPERATION_HANDLERS["email_change"] is email_change._handle_email_change
+        assert task_gateway._DISPATCH_HANDLERS["email_change"][1] == ("native_operations",)
+
+        # 在真实的运行时回调中执行周期任务的登记前置步骤，省略线程创建。
+        with patch.object(jobs._SCHEDULER, "start", side_effect=lambda loop, *, before_start: before_start()):
+            hooks["sub2api_sync"].start(worker_context)
+        registered_types = set(task_gateway.registered_dispatch_types())
+        assert registered_types == REQUIRED_DISPATCH_TYPES | {"sub2api_sync"}
+
+        from config.concurrency import WORKER_KEYS
+        from core.operations import concurrency
+        from core.operations.diagnostics.catalog import DIAGNOSTIC_ADAPTERS
+        from core.operations.stages import TASK_TEMPLATES
+        independent_types = {"registration", "twofa_retry", "bulk_mutation", "task_terminate_bulk"}
+        assert set(TASK_TEMPLATES) == set(DIAGNOSTIC_ADAPTERS) == (
+            set(action_types) | READ_COMPATIBILITY_OPERATION_TYPES | independent_types
+        )
+        for task_type, operation in OPERATION_TYPES.items():
+            assert operation.step_template == task_type and TASK_TEMPLATES[operation.step_template]
+            assert DIAGNOSTIC_ADAPTERS[task_type].keywords["domain"] == operation.diagnostic_domain
+        for task_type in registered_types:
+            policy = concurrency.resolve_admission_class(task_type)
+            expected_class = "registration_roxy" if task_type == "registration_resume" else OPERATION_TYPES[task_type].admission_class
+            assert policy.key == expected_class, (task_type, policy)
+            assert policy.config_key in WORKER_KEYS, (task_type, policy)
         print(json.dumps({"ok": True, "task_types": len(RUNTIME_TYPES | NATIVE_TYPES),
-                          "route_actions": len(writes), "worker_catalog": True}))
+                          "route_actions": len(writes) + queue_sync.call_count, "worker_catalog": True}))
 
 
 def probe_team():
@@ -234,6 +292,17 @@ def probe_team():
 
 
 class WebActionCatalogTests(unittest.TestCase):
+    def test_declaration_import_uses_only_the_standard_library(self):
+        script = """\
+import sys
+from contracts.operation_definitions import OPERATION_DEFINITIONS
+assert OPERATION_DEFINITIONS
+assert not [name for name in sys.modules if name.split('.')[0] in {'config', 'core', 'flask', 'webui'}]
+"""
+        completed = subprocess.run([sys.executable, "-S", "-c", script], cwd=ROOT,
+                                   capture_output=True, text=True, timeout=15)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
     def test_fresh_web_controls_existing_tasks_without_execution_registration(self):
         env = {key: value for key, value in os.environ.items()
                if key in {"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SYSTEMROOT"}}
@@ -243,7 +312,7 @@ class WebActionCatalogTests(unittest.TestCase):
                                    cwd=ROOT, env=env, capture_output=True, text=True, timeout=45)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         result = json.loads(completed.stdout.strip().splitlines()[-1])
-        self.assertEqual(result, {"ok": True, "task_types": 24, "route_actions": 18, "worker_catalog": True})
+        self.assertEqual(result, {"ok": True, "task_types": 25, "route_actions": 18, "worker_catalog": True})
 
     def test_fresh_web_retries_team_parent_without_execution_registration(self):
         env = {key: value for key, value in os.environ.items()

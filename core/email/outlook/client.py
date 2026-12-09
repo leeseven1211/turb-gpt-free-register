@@ -115,16 +115,9 @@ def _b64url_dec(s: str) -> bytes:
 
 def _aes_gcm_encrypt(key: bytes, iv: bytes, plaintext: bytes) -> bytes:
     """AES-GCM 加密，返回 ciphertext || auth_tag（与 WebCrypto 行为一致）。"""
-    try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        return AESGCM(key).encrypt(iv, plaintext, None)
-    except ImportError:
-        pass
-    # fallback: pycryptodome
-    from Crypto.Cipher import AES  # type: ignore
-    cipher = AES.new(key, AES.MODE_GCM, nonce=iv)
-    ct, tag = cipher.encrypt_and_digest(plaintext)
-    return ct + tag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    return AESGCM(key).encrypt(iv, plaintext, None)
 
 
 # 模块级安全 session 缓存（线程安全）

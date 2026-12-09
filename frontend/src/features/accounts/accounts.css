@@ -191,7 +191,7 @@
 .ac-table.accounts-table-v2 .account-cell-line:only-child{min-height:26px;max-height:26px}
 .ac-table.accounts-table-v2 .pill,.ac-table.accounts-table-v2 .account-cell-line button,.ac-table.accounts-table-v2 .acc-v2-actions>button{box-sizing:border-box;flex:none;min-height:22px;height:22px;padding:0 6px;font-size:12px;line-height:20px;vertical-align:middle}
 .ac-table.accounts-table-v2 .account-cell-line:only-child :is(button,.pill){min-height:26px;height:26px;line-height:24px}
-.ac-table.accounts-table-v2 .ac-legacy-cell button:not(.acc-v2-token-state),
+.ac-table.accounts-table-v2 :is(.ac-legacy-cell,.ac-password-cell) button:not(.acc-v2-token-state),
 .ac-table.accounts-table-v2 .acc-v2-token-copy,
 .ac-table.accounts-table-v2 .acc-v2-inline-btn{
   display:inline-flex;align-items:center;justify-content:center;
@@ -201,23 +201,23 @@
   font-size:11px;font-weight:500;line-height:1;cursor:pointer;
   transition:border-color .15s ease,background-color .15s ease,color .15s ease;
 }
-.ac-table.accounts-table-v2 tbody tr:hover .ac-legacy-cell button:not(.acc-v2-token-state):not(:disabled),
+.ac-table.accounts-table-v2 tbody tr:hover :is(.ac-legacy-cell,.ac-password-cell) button:not(.acc-v2-token-state):not(:disabled),
 .ac-table.accounts-table-v2 tbody tr:hover .acc-v2-token-copy:not(:disabled),
 .ac-table.accounts-table-v2 tbody tr:hover .acc-v2-inline-btn:not(:disabled){
   border-color:rgba(79,70,229,.35);background:#fff;color:var(--ui-color-brand,#4f46e5);
 }
-.ac-table.accounts-table-v2 .ac-legacy-cell button:not(.acc-v2-token-state):hover:not(:disabled),
+.ac-table.accounts-table-v2 :is(.ac-legacy-cell,.ac-password-cell) button:not(.acc-v2-token-state):hover:not(:disabled),
 .ac-table.accounts-table-v2 .acc-v2-token-copy:hover:not(:disabled),
 .ac-table.accounts-table-v2 .acc-v2-inline-btn:hover:not(:disabled){
   border-color:var(--ui-color-brand,#4f46e5);background:var(--ui-color-brand-soft,#eef2ff);color:var(--ui-color-brand,#4f46e5);
 }
-.ac-table.accounts-table-v2 .ac-legacy-cell button:disabled{opacity:.48;cursor:not-allowed}
+.ac-table.accounts-table-v2 :is(.ac-legacy-cell,.ac-password-cell) button:disabled{opacity:.48;cursor:not-allowed}
 .ac-table.accounts-table-v2 .acc-v2-token-state{min-width:0;max-width:100%}
 .ac-table.accounts-table-v2 .acc-v2-sub{display:flex;margin-top:2px}
 .ac-table.accounts-table-v2 .account-email-line{display:flex;align-items:center;gap:4px;min-height:22px;min-width:0}
 .ac-table.accounts-table-v2 .acc-v2-email-link{display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;min-height:22px;width:auto;padding:0}
 .ac-table.accounts-table-v2 .acc-v2-email{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ac-table.accounts-table-v2 .ac-legacy-cell{max-height:46px;overflow:hidden}
+.ac-table.accounts-table-v2 :is(.ac-legacy-cell,.ac-password-cell){max-height:46px;overflow:hidden}
 .ac-table.accounts-table-v2 .account-cell-lines.acc-v2-actions{flex-direction:row;align-items:center;justify-content:center;gap:6px;flex-wrap:nowrap;max-height:none;overflow:visible}
 .ac-table.accounts-table-v2 .acc-v2-actions>button{
   display:inline-flex;align-items:center;justify-content:center;gap:3px;flex:0 0 auto;

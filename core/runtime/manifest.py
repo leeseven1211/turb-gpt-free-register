@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from contracts.operation_definitions import OPERATION_DEFINITIONS, WORKER_OPERATION_DEFINITIONS
+
 
 @dataclass(frozen=True)
 class ComponentSpec:
@@ -12,6 +14,11 @@ class ComponentSpec:
     required: bool = True
     with_logger: bool = False
     stop_target: str | None = None
+
+
+_WORKER_HANDLERS = tuple(
+    definition.worker_handler for definition in WORKER_OPERATION_DEFINITIONS if definition.worker_handler is not None
+)
 
 
 # Owner acquisition is performed by the controller before this sequence.
@@ -29,17 +36,7 @@ COMPONENTS = (
     ComponentSpec("config_observer", "service", "core.runtime.config_observer:create_config_observer"),
     ComponentSpec("recover_before_handlers", "recovery", "core.operations.reconciliation:recover_before_handlers", with_logger=True),
     ComponentSpec("proxy_pool", "service", "core.proxy.pool:start", required=False),
-    ComponentSpec("maintenance_handlers", "handlers", "core.accounts.liveness.service:register_maintenance_operation_handlers"),
-    ComponentSpec("account_handlers", "handlers", "core.accounts.operation_handlers:register_runtime_handlers"),
-    ComponentSpec("codex_retry_handler", "handlers", "core.codex.operation_service:register_handler"),
-    ComponentSpec("codex_refresh_handler", "handlers", "core.codex.token_refresh_service:_register_worker"),
-    ComponentSpec("sentinel_handler", "handlers", "core.maintenance.sentinel:register_handler"),
-    ComponentSpec("sub2api_monitor_handler", "handlers", "core.integrations.sub2api.monitor:register_handler"),
-    ComponentSpec("sub2api_upload_handler", "handlers", "core.integrations.sub2api.manual_upload:register_handler"),
-    ComponentSpec("c2a_sync_handler", "handlers", "core.integrations.c2a.manual_sync:register_handler"),
-    ComponentSpec("c2a_monitor_handler", "handlers", "core.integrations.c2a.monitor:register_handler"),
-    ComponentSpec("team_handlers", "handlers", "core.teams.runtime:register_handlers"),
-    ComponentSpec("sales_handler", "handlers", "core.sales.runtime:register_handler"),
+    *(ComponentSpec(handler.name, "handlers", handler.target) for handler in _WORKER_HANDLERS),
     ComponentSpec("verify_handlers", "check", "core.operations.task_gateway:registered_dispatch_types"),
     ComponentSpec("recover_before_dispatchers", "recovery", "core.operations.reconciliation:recover_before_dispatchers", with_logger=True),
     ComponentSpec("recover_team_operations", "recovery", "core.teams.runtime:recover_pending", with_logger=True),
@@ -81,13 +78,7 @@ COMPONENTS = (
 # callbacks. Both execution modes use exactly this one registration catalog.
 HANDLER_COMPONENTS = tuple(spec.name for spec in COMPONENTS if spec.kind == "handlers")
 
-REQUIRED_DISPATCH_TYPES = frozenset({
-    "account_setup_retry", "password_setup", "password_change", "password_reset_required", "twofa_setup", "twofa_change",
-    "account_completion", "registration_resume", "account_inspection", "live_check", "token_refresh",
-    "plan_check", "deactivation_mail", "extract_link", "email_change", "codex_retry",
-    "codex_token_refresh", "sentinel_maintenance_check", "sub2api_scan", "sub2api_manual_upload",
-    "c2a_session_reimport", "c2a_scan",
-    "team_probe", "team_sync", "team_reverify", "team_join_request", "team_join",
-    "team_invite", "team_accept", "team_outbox_drain", "team_member_roles", "team_member_leave",
-    "sales_sync",
-})
+REQUIRED_DISPATCH_TYPES = frozenset(
+    task_type for definition in OPERATION_DEFINITIONS if definition.worker_handler is not None
+    for task_type in definition.dispatch_types
+)

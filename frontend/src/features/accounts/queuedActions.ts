@@ -7,7 +7,7 @@ import type {TaskId} from '../../api/taskIds';
 
 export interface AccountQueuedDependencies {
   refresh(context: AccountActionContext): Promise<unknown>;
-  pollStatuses(context: AccountActionContext): Promise<unknown>;
+  pollStatuses(context: AccountActionContext): Promise<boolean>;
   refreshSummary(): void | Promise<unknown>;
   reloadTasks(): void | Promise<unknown>;
   operationWorkers(): number;
@@ -42,6 +42,8 @@ const operationTypes: Readonly<Record<Kind, string>> = {
   plan: 'plan_check', live: 'live_check', token: 'token_refresh', mail: 'deactivation_mail', extract: 'extract_link',
 };
 const receiptLabels = {plan: '查套餐', live: '查活', token: '刷新 AT', mail: '封号邮件扫描'};
+const mailReadLimit = 30;
+const offscreenFacetReadInterval = 10;
 const isSupported = (name: string) => Object.prototype.hasOwnProperty.call(actions, name);
 const message = (cause: unknown) => cause instanceof Error ? cause.message : '请求失败，请稍后重试。';
 function object(value: unknown): Record<string, unknown> {
@@ -163,17 +165,29 @@ export function createQueuedAccountActions(base: AccountActionDependencies, deps
     }
     const pendingReads = {generation, targets: new Set(ids.length ? [target] : [])};
     mailReads = pendingReads;
+    let round = 0, lastFacetReadRound = 0;
     try {
-      await deps.refresh(context);
+      await deps.pollStatuses(context);
       while (pendingReads.targets.size && await wait(generation)) {
         // 只处理本次读取开始前已获受理的账号，避免把新增账号的旧状态当成扫描结果。
         const targets = [...pendingReads.targets];
-        await deps.refresh(context);
+        const read = await deps.pollStatuses(context);
         if (!active(generation)) return;
+        ++round;
+        let hasOffscreenTargets = false;
         for (const target of targets) {
-          const visibleRows = target.ids.map(id => deps.getRowSnapshot(String(id))).filter(row => row != null);
-          const finished = visibleRows.length > 0 && visibleRows.every(row => !['queued', 'running'].includes(String(row.deactivation_mail_scan_status || '')));
-          if (++target.attempts >= 30 || finished) pendingReads.targets.delete(target);
+          const visibleRows = read ? target.ids.map(id => deps.getRowSnapshot(String(id))).filter(row => row != null) : [];
+          if (read && !visibleRows.length) hasOffscreenTargets = true;
+          const finished = visibleRows.length > 0 && visibleRows.every(row => {
+            const status = row.deactivation_mail_scan_status;
+            return typeof status === 'string' && status !== '' && status !== 'queued' && status !== 'running';
+          });
+          if (++target.attempts >= mailReadLimit || finished) pendingReads.targets.delete(target);
+        }
+        // 当前页确认看不到整组目标时，所有批次共用一次低频的权威分面补读。
+        if (hasOffscreenTargets && (round - lastFacetReadRound >= offscreenFacetReadInterval || !pendingReads.targets.size)) {
+          lastFacetReadRound = round;
+          await updateAfterAccepted(() => deps.refresh(context), () => active(generation));
         }
       }
     } finally { if (mailReads === pendingReads) mailReads = undefined; }
@@ -285,15 +299,17 @@ export function createQueuedAccountActions(base: AccountActionDependencies, deps
         busy('扫描中…');
         const result = await submit('mail', action.single ? `/api/accounts/${ids[0]}/check-deactivation-mail` : '/api/accounts/check-deactivation-mail-bulk', action.single ? undefined : {account_ids: ids});
         if (!result) return;
-        base.notify(action.single ? '封号邮件扫描已入队；不会刷新 AT' : `已入队 ${count(result.started_count)} 个，跳过 ${count(result.skipped_count)} 个；不会刷新 AT${queueReasons(result)}`);
+        const startedCount = count(result.started_count);
+        base.notify(action.single ? '封号邮件扫描已入队；不会刷新 AT' : `已入队 ${startedCount} 个，跳过 ${count(result.skipped_count)} 个；不会刷新 AT${queueReasons(result)}`);
         if (hasAcceptedTask(result, action.single)) {
           void updateAfterAccepted(() => openAccountOperationTasks(
             {openTasks: deps.openTasks, openTask: deps.openAccountTaskLog},
             {single: action.single, type: operationTypes[action.kind], target: singleTarget || undefined, result},
           ), current);
         }
-        void updateAfterAccepted(() =>
-          mailResults(action.single || count(result.started_count) > 0 ? ids : [], context, generation), current);
+        const startedIds = new Set(startedCount ? rows(result.started).map(item => String(item.id ?? item.account_id)) : []);
+        const acceptedIds = action.single ? ids : ids.filter(id => startedIds.has(String(id)));
+        void updateAfterAccepted(() => mailResults(acceptedIds, context, generation), current);
       } else if (action.kind === 'extract') {
         if (action.single) {
           const row = supplied.rowHints.find(item => String(item.id) === String(ids[0]));

@@ -14,6 +14,7 @@ from core.registration import dispatcher
     ("protocol_oss_2", "protocol_oss_2"), ("protocol", "protocol_oss_2"),
     ("protocol_oss", "protocol_oss_2"), ("api", "protocol_oss_2"),
     ("roxy", "roxy"), ("roxy_oss", "roxy"), ("browser_use", "roxy"),
+    ("skyvern", "roxy"), ("cloak", "roxy"), ("cloakbrowser", "roxy"),
 ])
 def test_history_routes_to_current_driver_without_mutating_source(historical, current):
     snapshot = {"registration_driver": historical, "proxy_country": "JP"}

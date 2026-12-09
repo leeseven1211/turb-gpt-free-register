@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 from core.codex import oauth as codex_oauth
 from core.auth.protocol.openai_auth import AccountUnusableError, detect_account_unusable_response_body
-from core.codex.legacy.browser_use.oauth import _wait_after_email_submit
 
 
 class CodexDeadAccountDetectionTests(unittest.TestCase):
@@ -18,20 +17,6 @@ class CodexDeadAccountDetectionTests(unittest.TestCase):
             "account_deleted",
         )
         self.assertEqual(detect_account_unusable_response_body('Your account has been deactivated.'), "")
-
-    def test_browser_use_email_submit_returns_deactivated_from_response_tracker(self):
-        class Body:
-            def inner_text(self, timeout=1000):
-                return "Your account has been deactivated."
-
-        class Page:
-            url = "https://auth.openai.com/email-verification"
-            def locator(self, selector):
-                return Body()
-
-        tracker = {"code": "account_deactivated"}
-        self.assertEqual(_wait_after_email_submit(Page(), timeout=1, dead_tracker=tracker), "deactivated:account_deactivated")
-        self.assertNotEqual(_wait_after_email_submit(Page(), timeout=1, dead_tracker={}), "deactivated:account_deactivated")
 
     def test_structured_unusable_exception_marks_oauth_result_explicitly(self):
         with patch.object(codex_oauth, "BrowserSession"), patch.object(

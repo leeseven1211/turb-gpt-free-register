@@ -3236,6 +3236,48 @@
               "null"
             ]
           },
+          "deactivation_mail_checked_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deactivation_mail_detected": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "deactivation_mail_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deactivation_mail_received_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deactivation_mail_scan_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deactivation_mail_sender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deactivation_mail_subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "discount_amount": {
             "type": [
               "number",
@@ -3489,6 +3531,9 @@
               "null"
             ]
           },
+          "plan_details_revision": {
+            "type": "string"
+          },
           "plan_expires_at": {
             "type": [
               "string",
@@ -3512,6 +3557,9 @@
               "string",
               "null"
             ]
+          },
+          "plan_summary": {
+            "$ref": "#/components/schemas/PlanSummary"
           },
           "plan_type": {
             "type": [
@@ -3663,23 +3711,17 @@
               "null"
             ]
           },
-          "updated_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "plan_details_revision": {
-            "type": "string"
-          },
-          "plan_summary": {
-            "$ref": "#/components/schemas/PlanSummary"
-          },
           "team_memberships": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AccountTeamMembership"
             }
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "additionalProperties": false,

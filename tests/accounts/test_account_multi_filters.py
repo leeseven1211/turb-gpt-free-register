@@ -3,9 +3,13 @@
 import json
 from unittest.mock import patch
 
+from contracts.account_filters import ACCOUNT_FILTER_FIELDS, PROMOTION_ALIASES
+from core.accounts import query as account_query
+from core.bulk_operations import service as bulk_service
 from core.storage import admin_repository as repo
 from core.storage import records as rs
 from core.storage.accounts.promotion_offers import offer_key
+from core.storage.operations import bulk
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 
@@ -98,6 +102,12 @@ class AccountMultiFilterTests(PostgresTestCase):
                 self.assertIn(self.ids["free"], {row["id"] for row in result["items"]})
         result = repo.list_accounts(repo.PageRequest())
         self.assertNotIn("free_trial", {item["value"] for item in result["facets"]["promotion"]})
+
+    def test_legacy_facets_use_promotion_alias_from_query_contract(self):
+        with patch.dict(PROMOTION_ALIASES, {"fixture_trial": ("free_trial",)}):
+            listed = repo.list_accounts(repo.PageRequest(filters={"trial": "fixture_trial"}))
+        self.assertEqual([row["id"] for row in listed["items"]], [self.ids["free"]])
+        self.assertEqual(listed["facets"].get("source", []), [{"value": "outlook", "count": 1}])
 
     def test_facets_follow_other_columns_but_exclude_their_own_multiselection(self):
         for page in (1, 2):
@@ -283,6 +293,29 @@ class AccountRegistrationDriverFilterTests(PostgresTestCase):
                     result = query(repo.PageRequest(page_size=50, filters={"registration_driver": driver}))
                     self.assertEqual(result["total"], len(expected))
                     self.assertEqual({row["id"] for row in result["items"]}, expected)
+
+    def test_driver_added_to_contract_is_selectable_in_list_facets_and_frozen_batch(self):
+        driver = "future_driver"
+        driver_filter = ACCOUNT_FILTER_FIELDS["registration_driver"]
+        expected = self.ids["unsupported"]
+        # 模拟更新契约后重启服务时派生的严格校验集合。
+        with (patch.dict(driver_filter.labels, {driver: "新增历史驱动"}),
+              patch.dict(account_query.STATIC_VALUES, {"registration_driver": frozenset(driver_filter.values)})):
+            spec = account_query.normalize_query({"filters": {"registration_driver": [driver]}})
+            result = self._get("/api/accounts", registration_driver=driver)
+            with self.subTest(entry="账号列表"):
+                self.assertEqual([row["id"] for row in result["items"]], [expected])
+            with self.subTest(entry="自排除分面"):
+                counts = {row["value"]: row["count"] for row in result["facets"]["registration_driver"]}
+                self.assertEqual((counts.get(driver), counts.get("unknown")), (1, 2))
+            with self.subTest(entry="批量固定名单"):
+                selected = bulk.create_selection(
+                    request_key="test-new-driver-selection", source={"kind": "query", "query": spec},
+                    operation_key="plan_check", config_revision="test", query_spec=spec,
+                )
+                bulk_service.prepare_selection(selected)
+                frozen = bulk.get_selection(selected["id"])
+                self.assertEqual([row["target_id"] for row in frozen["targets"]], [expected])
 
     def test_driver_multiselect_intersects_other_columns_and_preserves_both_api_pages(self):
         expected = {self.ids["roxy"], self.ids["invalid_json"]}

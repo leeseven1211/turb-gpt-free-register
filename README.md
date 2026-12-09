@@ -245,6 +245,8 @@ wheel 锁。使用其他 Python 版本或操作系统时，请在独立 resolver
 .venv/bin/python -m pip check
 ```
 
+Playwright 属于开发依赖，运行相关 DOM 回归时安装 `requirements-dev.txt` 及其 Chromium 浏览器。
+
 macOS 如果本机环境变量仍指向旧版 `openssl@1.1`，安装新版 `cryptography` 可能触发编译失败。可先安装带 wheel 的兼容版本再继续：
 
 ```bash
@@ -646,9 +648,9 @@ REGISTRATION_DRIVER=protocol_oss_2
 
 #### 历史注册方式与恢复
 
-现行注册仅保留 `protocol_oss_2` 和 `roxy`。旧 `protocol`、`protocol_oss`、`roxy_oss` 及历史浏览器注册实现已删除，原始实现与许可证可通过 Git 基线 `a4f20f3` 查看，例如 `git show a4f20f3:core/registration/protocol/__init__.py`。
+现行注册提供 `protocol_oss_2`、`roxy` 和 `sentinel_rs`。旧 `protocol`、`protocol_oss`、`roxy_oss` 及历史浏览器注册实现已退役，原始实现与许可证可通过 Git 历史查看，例如 `git show a4f20f3:core/registration/protocol/__init__.py`。
 
-旧任务与账号的来源标签保留原值供查询；执行和重跑时自动将 `protocol` / `protocol_oss` 映射到 `protocol_oss_2`，将 `roxy_oss` 及旧浏览器标识映射到本地 `roxy`。旧已保存默认配置也按此规则读取，不批量修改历史数据库。新建任务的 API 显式驱动只接受两个现行值。账号查活、刷新 AT、补密码、2FA 和 Codex 的 `protocol` 驱动属于独立账号认证能力，继续使用。
+旧任务与账号的来源标签保留原值供查询；执行和重跑时自动将 `protocol` / `protocol_oss` 映射到 `protocol_oss_2`，将 `roxy_oss` 及旧浏览器标识映射到本地 `roxy`。旧已保存默认配置也按此规则读取，不批量修改历史数据库。新建任务的 API 显式驱动只接受三个现行值。账号查活、刷新 AT、补密码、2FA 和 Codex 的 `protocol` 驱动属于独立账号认证能力，继续使用。
 
 ### 驱动扩展与操作隔离
 

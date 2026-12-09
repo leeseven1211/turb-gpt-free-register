@@ -1,21 +1,21 @@
-import { A as e, C as t, F as n, H as r, K as i, L as a, M as o, S as s, _ as c, a as l, c as ee, ct as u, d, g as f, h as p, i as m, j as h, l as g, m as _, n as te, o as v, pt as y, rt as b, s as ne, tt as x, ut as S, v as C, x as w } from "./_plugin-vue_export-helper-Di6Ipbtt.js";
-import { t as re } from "./ListPagination-CsTmungi.js";
-import { t as ie } from "./TableState-Cu7jYcl_.js";
-import { r as ae } from "./client-B5R_MNgP.js";
+import { A as e, C as t, F as n, H as r, K as i, L as a, M as o, S as s, _ as c, a as l, c as ee, d as u, dt as d, g as f, h as p, i as m, it as te, j as ne, l as h, lt as g, m as _, mt as v, n as y, o as b, s as re, tt as x, v as S, x as C } from "./_plugin-vue_export-helper-DEroNXrJ.js";
+import { t as ie } from "./ListPagination-JnIXFJcm.js";
+import { t as ae } from "./TableState-0Tih13KL.js";
+import { r as oe } from "./client-B5R_MNgP.js";
 // src/features/sales/useSalesList.ts
-function oe(e, t = () => {}, n = () => {}) {
-	let r = b([]), i = x(0), a = x(1), o = x(20), s = x(""), c = x(null), l = x(""), ee = x(""), u = x({
+function se(e, t = () => {}, n = () => {}) {
+	let r = te([]), i = x(0), a = x(1), o = x(20), s = x(""), c = x(null), l = x(""), ee = x(""), u = x({
 		all: 0,
 		for_sale: 0,
 		listed: 0,
 		sold: 0
-	}), d = x(/* @__PURE__ */ new Set()), f = x(!1), p = x(""), m = x(!1), h = _(() => Math.max(1, Math.ceil(i.value / o.value))), g = 0;
-	function te() {
+	}), d = x(/* @__PURE__ */ new Set()), f = x(!1), p = x(""), m = x(!1), ne = _(() => Math.max(1, Math.ceil(i.value / o.value))), h = 0;
+	function g() {
 		d.value = /* @__PURE__ */ new Set();
 	}
 	async function v() {
 		if (!m.value) return;
-		let t = ++g;
+		let t = ++h;
 		f.value = !0, p.value = "";
 		try {
 			let n = {
@@ -26,31 +26,31 @@ function oe(e, t = () => {}, n = () => {}) {
 				source_id: l.value,
 				q: ee.value
 			}, d = await e.list(n);
-			if (t !== g) return;
-			if (i.value = d.total, u.value = d.counts, a.value > h.value) {
-				a.value = h.value, await v();
+			if (t !== h) return;
+			if (i.value = d.total, u.value = d.counts, a.value > ne.value) {
+				a.value = ne.value, await v();
 				return;
 			}
 			r.value = d.items;
 		} catch (e) {
-			if (t !== g) return;
+			if (t !== h) return;
 			p.value = e instanceof Error ? e.message : "销售列表加载失败，请稍后重试。";
 		} finally {
-			t === g && (f.value = !1);
+			t === h && (f.value = !1);
 		}
 	}
 	function y(e) {
-		s.value !== e && (s.value = e, a.value = 1, te(), v());
+		s.value !== e && (s.value = e, a.value = 1, g(), v());
 	}
-	function ne(e, t) {
+	function b(e, t) {
 		let n = new Set(d.value);
 		(t === void 0 ? n.has(e) : !t) ? n.delete(e) : n.add(e), d.value = n;
 	}
-	function S(e) {
+	function re(e) {
 		let t = new Set(d.value);
 		r.value.forEach((n) => e ? t.add(n.id) : t.delete(n.id)), d.value = t;
 	}
-	async function C(r) {
+	async function S(r) {
 		let i = [...d.value];
 		if (!i.length) t("请先选择销售条目");
 		else try {
@@ -63,22 +63,22 @@ function oe(e, t = () => {}, n = () => {}) {
 			t(e instanceof Error ? e.message : "批量修改状态失败，请稍后重试。");
 		}
 	}
-	async function w(r) {
+	async function C(r) {
 		let i = await e.releaseItems({ item_ids: r }), a = new Set(d.value);
 		for (let e of i.items) e.status === "released" && !e.error_code ? a.delete(e.id) : a.add(e.id);
 		d.value = a, n(i.items);
 		let o = `已移出贩卖区 ${i.released_count} 项`;
 		t(i.failed_count ? `${o}，失败 ${i.failed_count} 项` : o), await v();
 	}
-	function re(e) {
-		let t = Math.min(h.value, Math.max(1, e));
+	function ie(e) {
+		let t = Math.min(ne.value, Math.max(1, e));
 		t !== a.value && (a.value = t, v());
 	}
-	function ie(e) {
+	function ae(e) {
 		e !== o.value && (o.value = e, a.value = 1, v());
 	}
-	function ae(e) {
-		m.value = e, e ? v() : (g++, f.value = !1);
+	function oe(e) {
+		m.value = e, e ? v() : (h++, f.value = !1);
 	}
 	return {
 		items: r,
@@ -90,145 +90,145 @@ function oe(e, t = () => {}, n = () => {}) {
 		sourceId: l,
 		query: ee,
 		counts: u,
-		pages: h,
+		pages: ne,
 		selected: d,
 		loading: f,
 		error: p,
 		visible: m,
 		refresh: v,
-		setVisible: ae,
+		setVisible: oe,
 		setStatus: y,
-		toggle: ne,
-		togglePage: S,
-		clearSelection: te,
-		changeStatus: C,
-		releaseItems: w,
-		setPage: re,
-		setSize: ie
+		toggle: b,
+		togglePage: re,
+		clearSelection: g,
+		changeStatus: S,
+		releaseItems: C,
+		setPage: ie,
+		setSize: ae
 	};
 }
 // src/features/sales/SalesPage.vue?vue&type=script&setup=true&lang.ts
-var se = {
+var ce = {
 	class: "sales-page",
 	"aria-label": "贩卖区"
-}, ce = ["inert"], le = { class: "sales-tabs-bar" }, ue = {
+}, le = ["inert"], ue = { class: "sales-tabs-bar" }, de = {
 	class: "sales-tabs",
 	role: "tablist",
 	"aria-label": "销售状态"
-}, de = [
+}, fe = [
 	"data-status",
 	"aria-selected",
 	"onClick"
-], fe = { class: "sales-head-actions" }, pe = { class: "ui-list-toolbar sales-toolbar" }, me = { class: "ui-list-toolbar__main" }, he = { class: "ui-list-count" }, ge = ["value"], _e = ["value"], ve = {
+], pe = { class: "sales-head-actions" }, me = { class: "ui-list-toolbar sales-toolbar" }, he = { class: "ui-list-toolbar__main" }, ge = { class: "ui-list-count" }, _e = ["value"], ve = ["value"], ye = {
 	key: 0,
 	class: "sales-bulk-actions",
 	role: "group",
 	"aria-label": "选中销售条目批量操作"
-}, ye = {
+}, be = {
 	class: "sales-selection",
 	role: "status"
-}, be = { class: "ui-list-toolbar__actions" }, xe = ["disabled"], Se = ["disabled"], Ce = {
+}, xe = { class: "ui-list-toolbar__actions" }, Se = ["disabled"], Ce = ["disabled"], we = {
 	key: 0,
 	class: "ui-list-feedback is-error sales-meta-error",
 	"data-sales-meta-error": "",
 	role: "alert"
-}, we = ["disabled"], Te = {
+}, Te = ["disabled"], Ee = {
 	key: 1,
 	class: "ui-list-feedback is-error sales-receipt-banner",
 	"data-sales-batch-receipts": "",
 	role: "alert"
-}, Ee = { class: "sales-receipt-head" }, De = { class: "sales-receipt-list" }, Oe = ["data-shop-sync-error"], ke = { class: "ui-table-scroll" }, Ae = { class: "ui-table ui-table--sticky-end sales-table" }, je = { class: "ui-col-check" }, Me = ["checked", "indeterminate"], Ne = { class: "ui-col-check" }, Pe = [
+}, De = { class: "sales-receipt-head" }, Oe = { class: "sales-receipt-list" }, ke = ["data-shop-sync-error"], Ae = { class: "ui-table-scroll" }, je = { class: "ui-table ui-table--sticky-end sales-table" }, Me = { class: "ui-col-check" }, Ne = ["checked", "indeterminate"], Pe = { class: "ui-col-check" }, Fe = [
 	"data-item-check",
 	"checked",
 	"aria-label",
 	"onChange"
-], Fe = {
+], Ie = {
 	key: 0,
 	class: "sales-error"
-}, Ie = { key: 0 }, Le = {
+}, Le = { key: 0 }, Re = {
 	key: 0,
 	class: "sales-warning"
-}, Re = {
+}, ze = {
 	key: 1,
 	class: "sales-muted"
-}, ze = { class: "sales-row-actions" }, Be = ["onClick"], Ve = ["data-release-item", "onClick"], He = ["aria-busy"], Ue = { class: "sales-dialog-body" }, We = {
+}, Be = { class: "sales-row-actions" }, Ve = ["onClick"], He = ["data-release-item", "onClick"], Ue = ["aria-busy"], We = { class: "sales-dialog-body" }, Ge = {
 	key: 0,
 	class: "sales-notice sales-notice--warning",
 	role: "alert"
-}, Ge = ["disabled"], Ke = ["disabled"], qe = {
+}, Ke = ["disabled"], qe = ["disabled"], Je = {
 	key: 1,
 	class: "sales-dialog",
 	role: "dialog",
 	"aria-modal": "true",
 	"aria-labelledby": "salesListingTitle"
-}, Je = { class: "sales-dialog-body" }, Ye = ["value"], Xe = {
+}, Ye = { class: "sales-dialog-body" }, Xe = ["value"], Ze = {
 	key: 0,
 	class: "sales-notice sales-notice--warning"
-}, Ze = ["value", "disabled"], Qe = ["disabled"], $e = {
+}, Qe = ["value", "disabled"], $e = ["disabled"], et = {
 	key: 2,
 	class: "sales-dialog",
 	role: "dialog",
 	"aria-modal": "true",
 	"aria-labelledby": "salesAddTitle"
-}, et = { class: "sales-dialog-body" }, tt = ["value"], nt = ["disabled"], rt = {
+}, tt = { class: "sales-dialog-body" }, nt = ["value"], rt = ["disabled"], it = {
 	key: 3,
 	class: "sales-dialog sales-dialog--wide",
 	role: "dialog",
 	"aria-modal": "true",
 	"aria-labelledby": "salesManagementTitle"
-}, it = { class: "sales-management-tabs" }, at = { class: "sales-dialog-body sales-management" }, ot = { class: "sales-config-list" }, st = {
+}, at = { class: "sales-management-tabs" }, ot = { class: "sales-dialog-body sales-management" }, st = { class: "sales-config-list" }, ct = {
 	key: 0,
 	class: "sales-error"
-}, ct = { class: "sales-config-actions" }, lt = ["disabled", "onClick"], ut = ["disabled", "onClick"], dt = [
+}, lt = { class: "sales-config-actions" }, ut = ["disabled", "onClick"], dt = ["disabled", "onClick"], ft = [
 	"data-delete-shop",
 	"disabled",
 	"onClick"
-], ft = ["aria-labelledby"], pt = ["id"], mt = {
+], pt = ["aria-labelledby"], mt = ["id"], ht = {
 	key: 0,
 	class: "sales-error",
 	role: "alert"
-}, ht = { class: "sales-config-actions" }, gt = ["disabled"], _t = ["disabled"], vt = {
+}, gt = { class: "sales-config-actions" }, _t = ["disabled"], vt = ["disabled"], yt = {
 	key: 0,
 	class: "sales-empty"
-}, yt = { class: "sales-form-grid" }, bt = { class: "sales-check" }, xt = ["disabled"], St = { class: "sales-config-list" }, Ct = ["onClick"], wt = { class: "sales-form-grid" }, Tt = ["disabled"], Et = { class: "sales-check" }, Dt = {
+}, bt = { class: "sales-form-grid" }, xt = { class: "sales-check" }, St = ["disabled"], Ct = { class: "sales-config-list" }, wt = ["onClick"], Tt = { class: "sales-form-grid" }, Et = ["disabled"], Dt = { class: "sales-check" }, Ot = {
 	key: 4,
 	class: "sales-dialog sales-dialog--wide",
 	role: "dialog",
 	"aria-modal": "true",
 	"aria-labelledby": "salesJobsTitle"
-}, Ot = ["disabled"], kt = { class: "sales-dialog-body sales-jobs" }, At = {
+}, kt = ["disabled"], At = { class: "sales-dialog-body sales-jobs" }, jt = {
 	key: 0,
 	class: "sales-empty"
-}, jt = {
+}, Mt = {
 	key: 1,
 	class: "sales-notice sales-notice--warning",
 	role: "alert"
-}, Mt = {
+}, Nt = {
 	key: 2,
 	class: "sales-empty"
-}, Nt = { key: 0 }, Pt = { key: 1 }, Ft = { key: 2 }, It = ["onClick"], Lt = {
+}, Pt = { key: 0 }, Ft = { key: 1 }, It = { key: 2 }, Lt = ["onClick"], Rt = {
 	key: 5,
 	class: "sales-dialog sales-dialog--wide",
 	role: "dialog",
 	"aria-modal": "true",
 	"aria-labelledby": "salesEventsTitle"
-}, Rt = { class: "sales-dialog-body sales-events" }, zt = {
+}, zt = { class: "sales-dialog-body sales-events" }, Bt = {
 	key: 0,
 	class: "sales-empty"
-}, Bt = {
+}, Vt = {
 	key: 1,
 	class: "sales-notice sales-notice--warning",
 	role: "alert"
-}, Vt = {
+}, Ht = {
 	key: 2,
 	class: "sales-empty"
-}, Ht = { class: "sales-event-head" }, Ut = {
+}, Ut = { class: "sales-event-head" }, Wt = {
 	key: 0,
 	class: "sales-event-changes"
-}, Wt = {
+}, Gt = {
 	key: 1,
 	class: "sales-event-raw"
-}, T = /* @__PURE__ */ t({
+}, w = /* @__PURE__ */ t({
 	__name: "SalesPage",
 	props: {
 		api: {},
@@ -241,7 +241,7 @@ var se = {
 		openTask: {}
 	},
 	setup(t, { expose: te }) {
-		let b = t, ae = b.notify || ((e) => {}), T = x([]), E = x([]), D = x([]), O = x(!1), Gt = x(""), Kt = x(!1), k = x(b.initialVisible), qt = x(!1), Jt = x(!1), A = x("shops"), Yt = x(!1), Xt = x([]), Zt = x(!1), Qt = x(""), $t = x(!1), en = x([]), tn = x(null), nn = x(!1), rn = x(""), an = x([]), j = x(null), M = x(null), on = x(!1), N = x(null), P = x(!1), F = x(""), I = x(!1), L = x("local"), R = x(""), sn = x(!1), z = x({
+		let y = t, oe = y.notify || ((e) => {}), w = x([]), T = x([]), E = x([]), D = x(!1), O = x(""), Kt = x(!1), k = x(y.initialVisible), qt = x(!1), Jt = x(!1), A = x("shops"), Yt = x(!1), Xt = x([]), Zt = x(!1), Qt = x(""), $t = x(!1), en = x([]), tn = x(null), nn = x(!1), rn = x(""), an = x([]), j = x(null), M = x(null), on = x(!1), N = x(null), P = x(!1), F = x(""), I = x(!1), L = x("local"), R = x(""), sn = x(!1), z = x({
 			id: "",
 			name: "",
 			kind: "remote",
@@ -254,7 +254,7 @@ var se = {
 			base_url: "https://wzyp.cn",
 			token_env: "",
 			enabled: !1,
-			owner_id: b.executorId,
+			owner_id: y.executorId,
 			sync_interval: 60
 		}), V = x(null), H = x(null), U = x(null), W = x(!1), G = x(""), cn = x(null), K = x(null), ln = x(null), un = [
 			[
@@ -288,34 +288,34 @@ var se = {
 			failed: "同步失败",
 			paused: "已暂停",
 			unknown: "待确认"
-		}[e.sync_status] || "待确认", pn = (e, t) => e == null ? "—" : `${e.toFixed(2)} ${t}`, mn = (e) => pn(e.order_amount ?? (e.order_ref ? null : e.price ?? (e.status === "sold" ? null : e.product_price)), e.currency), hn = (e) => e.order_amount == null ? e.order_ref ? "订单金额待补全" : e.price == null ? e.status === "sold" ? "售出金额未记录" : e.product_price == null ? "尚未产生订单" : "商品价 · 尚未售出" : "标记价格" : "订单实付", gn = _(() => E.value.filter((e) => e.error_code && (J.shopId.value == null || J.shopId.value === e.id))), _n = (e) => e.error_code === "shop_auth_invalid" ? "商户授权已失效，请更新 Token 后检查连接，再重新同步。" : e.error_message || `同步失败（${e.error_code}）`, vn = (e) => e ? new Date(e).toLocaleString("zh-CN", { hour12: !1 }) : "尚未成功同步", yn = (e) => e === "sold" ? "success" : e === "listed" ? "active" : "neutral";
+		}[e.sync_status] || "待确认", pn = (e, t) => e == null ? "—" : `${e.toFixed(2)} ${t}`, mn = (e) => pn(e.order_amount ?? (e.order_ref ? null : e.price ?? (e.status === "sold" ? null : e.product_price)), e.currency), hn = (e) => e.order_amount == null ? e.order_ref ? "订单金额待补全" : e.price == null ? e.status === "sold" ? "售出金额未记录" : e.product_price == null ? "尚未产生订单" : "商品价 · 尚未售出" : "标记价格" : "订单实付", gn = _(() => T.value.filter((e) => e.error_code && (J.shopId.value == null || J.shopId.value === e.id))), _n = (e) => e.error_code === "shop_auth_invalid" ? "商户授权已失效，请更新 Token 后检查连接，再重新同步。" : e.error_message || `同步失败（${e.error_code}）`, vn = (e) => e ? new Date(e).toLocaleString("zh-CN", { hour12: !1 }) : "尚未成功同步", yn = (e) => e === "sold" ? "success" : e === "listed" ? "active" : "neutral";
 		_(() => J.items.value.filter((e) => J.selected.value.has(e.id)));
 		let bn = _(() => {
-			let e = E.value.find((e) => e.id === j.value);
-			return e && e.owner_id !== b.executorId ? `当前执行端为 ${b.executorId}，店铺绑定 ${e.owner_id}；提交后由后端校验执行端权限。` : "";
+			let e = T.value.find((e) => e.id === j.value);
+			return e && e.owner_id !== y.executorId ? `当前执行端为 ${y.executorId}，店铺绑定 ${e.owner_id}；提交后由后端校验执行端权限。` : "";
 		});
 		function q(e) {
-			ae(e);
+			oe(e);
 		}
-		let J = oe(b.api, (e) => q(e), (e) => {
+		let J = se(y.api, (e) => q(e), (e) => {
 			an.value = e.filter((e) => e.status === "failed" || !!e.error_code);
 		}), xn = _(() => J.selected.value.size), Sn = _(() => J.items.value.length > 0 && J.items.value.every((e) => J.selected.value.has(e.id))), Cn = _(() => !!N.value || qt.value || Jt.value || Yt.value || $t.value || I.value), wn = 0, Y = 0, X = 0;
 		async function Z() {
 			let e = ++wn;
-			O.value = !0, Gt.value = "";
+			D.value = !0, O.value = "";
 			try {
-				let [t, n] = await Promise.all([b.api.sources(), b.api.shops()]);
+				let [t, n] = await Promise.all([y.api.sources(), y.api.shops()]);
 				if (e !== wn || !k.value) return;
-				T.value = t.sources, E.value = n.shops, !L.value && T.value[0] && (L.value = T.value[0].id), Kt.value = !0;
+				w.value = t.sources, T.value = n.shops, !L.value && w.value[0] && (L.value = w.value[0].id), Kt.value = !0;
 			} catch (t) {
-				e === wn && k.value && (Gt.value = t instanceof Error ? t.message : "销售配置加载失败，请重试。");
+				e === wn && k.value && (O.value = t instanceof Error ? t.message : "销售配置加载失败，请重试。");
 			} finally {
-				e === wn && (O.value = !1);
+				e === wn && (D.value = !1);
 			}
 		}
 		async function Tn(e) {
-			if (D.value = [], M.value = null, e != null) try {
-				D.value = (await b.api.products(e)).products;
+			if (E.value = [], M.value = null, e != null) try {
+				E.value = (await y.api.products(e)).products;
 			} catch (e) {
 				q(e instanceof Error ? e.message : "商品加载失败，请重试。");
 			}
@@ -333,14 +333,14 @@ var se = {
 			J.toggle(e, t.target.checked);
 		}
 		function An() {
-			xn.value ? (K.value = document.activeElement, qt.value = !0, j.value = E.value.find((e) => e.enabled)?.id || E.value[0]?.id || null, j.value != null && Tn(j.value), Q()) : q("请先选择待售条目。");
+			xn.value ? (K.value = document.activeElement, qt.value = !0, j.value = T.value.find((e) => e.enabled)?.id || T.value[0]?.id || null, j.value != null && Tn(j.value), Q()) : q("请先选择待售条目。");
 		}
 		async function jn() {
 			if (j.value == null || M.value == null) q("请选择店铺和商品。");
 			else {
 				on.value = !0;
 				try {
-					let e = await b.api.listItems({
+					let e = await y.api.listItems({
 						shop_id: j.value,
 						product_id: M.value,
 						item_ids: [...J.selected.value],
@@ -377,7 +377,7 @@ var se = {
 			else {
 				sn.value = !0;
 				try {
-					let t = await b.api.addItems({
+					let t = await y.api.addItems({
 						source_id: L.value,
 						account_ids: [...new Set(e)]
 					});
@@ -392,14 +392,14 @@ var se = {
 		async function Fn() {
 			if (J.shopId.value == null) q("请先选择店铺。");
 			else try {
-				q(`同步任务已受理：${(await b.api.syncShop(J.shopId.value, globalThis.crypto?.randomUUID?.() || `sync-${Date.now()}`)).task_id}`), await Z(), await J.refresh();
+				q(`同步任务已受理：${(await y.api.syncShop(J.shopId.value, globalThis.crypto?.randomUUID?.() || `sync-${Date.now()}`)).task_id}`), await Z(), await J.refresh();
 			} catch (e) {
 				q(e instanceof Error ? e.message : "同步任务提交失败，请重试。");
 			}
 		}
 		async function In(e) {
 			try {
-				q(`连接成功，已读取 ${(await b.api.checkShop(e)).product_count} 个商品。`), await Z();
+				q(`连接成功，已读取 ${(await y.api.checkShop(e)).product_count} 个商品。`), await Z();
 			} catch (e) {
 				q(e instanceof Error ? e.message : "店铺连接检查失败，请重试。");
 			}
@@ -408,7 +408,7 @@ var se = {
 			K.value = document.activeElement, Yt.value = !0, Xt.value = [], Qt.value = "", Zt.value = !0;
 			let e = ++Y;
 			try {
-				let t = await b.api.jobs();
+				let t = await y.api.jobs();
 				e === Y && (Xt.value = t.jobs);
 			} catch (t) {
 				e === Y && (Qt.value = t instanceof Error ? t.message : "任务回执加载失败，请重试。");
@@ -421,7 +421,7 @@ var se = {
 			K.value = document.activeElement, tn.value = e, $t.value = !0, en.value = [], rn.value = "", nn.value = !0;
 			let t = ++X;
 			try {
-				let n = await b.api.events(e.id);
+				let n = await y.api.events(e.id);
 				t === X && (en.value = n.events);
 			} catch (e) {
 				t === X && (rn.value = e instanceof Error ? e.message : "历史记录加载失败，请重试。");
@@ -440,7 +440,7 @@ var se = {
 				base_url: "https://wzyp.cn",
 				token_env: "",
 				enabled: !1,
-				owner_id: b.executorId,
+				owner_id: y.executorId,
 				sync_interval: 60
 			};
 		}
@@ -452,8 +452,8 @@ var se = {
 			if (e && !W.value) {
 				W.value = !0, G.value = "";
 				try {
-					let t = await b.api.deleteShop(e.id);
-					V.value === e.id && Bn(), j.value === e.id && (j.value = null, D.value = [], M.value = null), J.shopId.value === e.id && (J.shopId.value = null, J.page.value = 1, J.clearSelection()), U.value = null, q(t.archived ? "店铺已移除，销售历史已保留。" : "店铺已删除。"), await Promise.all([Z(), J.refresh()]);
+					let t = await y.api.deleteShop(e.id);
+					V.value === e.id && Bn(), j.value === e.id && (j.value = null, E.value = [], M.value = null), J.shopId.value === e.id && (J.shopId.value = null, J.page.value = 1, J.clearSelection()), U.value = null, q(t.archived ? "店铺已移除，销售历史已保留。" : "店铺已删除。"), await Promise.all([Z(), J.refresh()]);
 				} catch (e) {
 					G.value = e instanceof Error ? e.message : "店铺删除失败，请重试。";
 				} finally {
@@ -478,7 +478,7 @@ var se = {
 				enabled: e.enabled !== !1
 			};
 			try {
-				await b.api.saveSource(t), q("来源已保存。"), await Z(), H.value = null, z.value = {
+				await y.api.saveSource(t), q("来源已保存。"), await Z(), H.value = null, z.value = {
 					id: "",
 					name: "",
 					kind: "remote",
@@ -502,17 +502,17 @@ var se = {
 				base_url: e.base_url || "https://wzyp.cn",
 				token_env: e.token_env || "",
 				enabled: e.enabled === !0,
-				owner_id: e.owner_id || b.executorId,
+				owner_id: e.owner_id || y.executorId,
 				sync_interval: Number(e.sync_interval ?? 60)
 			};
 			try {
-				await b.api.saveShop(t), q("店铺已保存。"), await Z(), V.value = null, B.value = {
+				await y.api.saveShop(t), q("店铺已保存。"), await Z(), V.value = null, B.value = {
 					name: "",
 					platform: "liandong",
 					base_url: "https://wzyp.cn",
 					token_env: "",
 					enabled: !1,
-					owner_id: b.executorId,
+					owner_id: y.executorId,
 					sync_interval: 60
 				};
 			} catch (e) {
@@ -574,7 +574,7 @@ var se = {
 		}
 		function Zn(e) {
 			let t = e && typeof e == "object" ? e : {}, n = String(t.task_id || ""), r = t.run_id == null ? void 0 : String(t.run_id);
-			(n || r) && b.openTask?.(n, r);
+			(n || r) && y.openTask?.(n, r);
 		}
 		return r(() => J.shopId.value, (e) => {
 			e != null && Tn(e);
@@ -584,28 +584,28 @@ var se = {
 			document.addEventListener("keydown", Kn), k.value && (J.setVisible(!0), Z());
 		}), r(k, (e) => {
 			e && !Kt.value && Z(), e || (wn++, Y++, X++);
-		}), h(() => document.removeEventListener("keydown", Kn)), te({
+		}), ne(() => document.removeEventListener("keydown", Kn)), te({
 			setVisible: Dn,
 			refresh: () => Promise.all([J.refresh(), Z()]),
 			addAccounts: (e, t) => {
 				L.value = e, R.value = t.join(","), I.value = !0, Q();
 			},
 			closeDialogs: $
-		}), (e, t) => i((n(), C("section", se, [p("div", {
+		}), (e, t) => i((n(), S("section", ce, [p("div", {
 			ref_key: "workspace",
 			ref: ln,
 			class: "ui-list sales-workspace",
 			inert: !!N.value
 		}, [
-			p("div", le, [p("div", ue, [(n(), C(d, null, a(un, ([e, t, n]) => p("button", {
+			p("div", ue, [p("div", de, [(n(), S(u, null, a(un, ([e, t, n]) => p("button", {
 				key: n,
 				type: "button",
 				role: "tab",
 				"data-status": n,
-				"aria-selected": u(J).status.value === e,
-				class: S({ "is-active": u(J).status.value === e }),
-				onClick: (t) => u(J).setStatus(e)
-			}, [w(y(t), 1), p("span", null, y(u(J).counts.value[n]), 1)], 10, de)), 64))]), p("div", fe, [
+				"aria-selected": g(J).status.value === e,
+				class: d({ "is-active": g(J).status.value === e }),
+				onClick: (t) => g(J).setStatus(e)
+			}, [C(v(t), 1), p("span", null, v(g(J).counts.value[n]), 1)], 10, fe)), 64))]), p("div", pe, [
 				p("button", {
 					type: "button",
 					class: "ui-button ui-button--primary",
@@ -629,40 +629,40 @@ var se = {
 					onClick: Ln
 				}, "任务回执")
 			])]),
-			p("div", pe, [p("div", me, [
-				p("span", he, y(u(J).total.value.toLocaleString()) + " 条", 1),
+			p("div", me, [p("div", he, [
+				p("span", ge, v(g(J).total.value.toLocaleString()) + " 条", 1),
 				i(p("input", {
-					"onUpdate:modelValue": t[2] ||= (e) => u(J).query.value = e,
+					"onUpdate:modelValue": t[2] ||= (e) => g(J).query.value = e,
 					class: "sales-search",
 					type: "search",
 					placeholder: "搜索邮箱、订单号或商品",
 					"aria-label": "搜索销售条目",
 					onKeyup: t[3] ||= ee((e) => {
-						u(J).page.value = 1, u(J).refresh();
+						g(J).page.value = 1, g(J).refresh();
 					}, ["enter"])
-				}, null, 544), [[v, u(J).query.value]]),
+				}, null, 544), [[b, g(J).query.value]]),
 				i(p("select", {
-					"onUpdate:modelValue": t[4] ||= (e) => u(J).sourceId.value = e,
+					"onUpdate:modelValue": t[4] ||= (e) => g(J).sourceId.value = e,
 					"aria-label": "账号来源",
 					onChange: t[5] ||= (e) => {
-						u(J).page.value = 1, u(J).clearSelection(), u(J).refresh();
+						g(J).page.value = 1, g(J).clearSelection(), g(J).refresh();
 					}
-				}, [t[35] ||= p("option", { value: "" }, "全部来源", -1), (n(!0), C(d, null, a(T.value, (e) => (n(), C("option", {
+				}, [t[35] ||= p("option", { value: "" }, "全部来源", -1), (n(!0), S(u, null, a(w.value, (e) => (n(), S("option", {
 					key: e.id,
 					value: e.id
-				}, y(e.name), 9, ge))), 128))], 544), [[l, u(J).sourceId.value]]),
+				}, v(e.name), 9, _e))), 128))], 544), [[l, g(J).sourceId.value]]),
 				i(p("select", {
-					"onUpdate:modelValue": t[6] ||= (e) => u(J).shopId.value = e,
+					"onUpdate:modelValue": t[6] ||= (e) => g(J).shopId.value = e,
 					"aria-label": "店铺",
 					onChange: t[7] ||= (e) => {
-						u(J).page.value = 1, u(J).clearSelection(), u(J).refresh();
+						g(J).page.value = 1, g(J).clearSelection(), g(J).refresh();
 					}
-				}, [t[36] ||= p("option", { value: null }, "全部店铺", -1), (n(!0), C(d, null, a(E.value, (e) => (n(), C("option", {
+				}, [t[36] ||= p("option", { value: null }, "全部店铺", -1), (n(!0), S(u, null, a(T.value, (e) => (n(), S("option", {
 					key: e.id,
 					value: e.id
-				}, y(e.name), 9, _e))), 128))], 544), [[l, u(J).shopId.value]]),
-				xn.value ? (n(), C("div", ve, [
-					p("span", ye, "已选 " + y(xn.value) + " 项", 1),
+				}, v(e.name), 9, ve))), 128))], 544), [[l, g(J).shopId.value]]),
+				xn.value ? (n(), S("div", ye, [
+					p("span", be, "已选 " + v(xn.value) + " 项", 1),
 					p("button", {
 						type: "button",
 						class: "ui-button",
@@ -673,137 +673,137 @@ var se = {
 						type: "button",
 						class: "ui-button",
 						"data-bulk-status": "listed",
-						onClick: t[8] ||= (e) => u(J).changeStatus("listed")
+						onClick: t[8] ||= (e) => g(J).changeStatus("listed")
 					}, "标记已上架"),
 					p("button", {
 						type: "button",
 						class: "ui-button",
 						"data-bulk-status": "sold",
-						onClick: t[9] ||= (e) => u(J).changeStatus("sold")
+						onClick: t[9] ||= (e) => g(J).changeStatus("sold")
 					}, "标记已售出"),
 					p("button", {
 						type: "button",
 						class: "ui-button",
 						"data-bulk-status": "for_sale",
-						onClick: t[10] ||= (e) => u(J).changeStatus("for_sale")
+						onClick: t[10] ||= (e) => g(J).changeStatus("for_sale")
 					}, "撤销售出"),
 					p("button", {
 						type: "button",
 						class: "ui-button",
 						"data-bulk-release": "",
-						onClick: t[11] ||= (e) => Mn([...u(J).selected.value], e)
+						onClick: t[11] ||= (e) => Mn([...g(J).selected.value], e)
 					}, "移出贩卖区")
 				])) : c("", !0)
-			]), p("div", be, [p("button", {
+			]), p("div", xe, [p("button", {
 				type: "button",
 				class: "ui-button ui-refresh-button",
 				"data-sales-refresh": "",
-				disabled: u(J).loading.value,
+				disabled: g(J).loading.value,
 				onClick: En
-			}, y(u(J).loading.value ? "刷新中…" : "刷新"), 9, xe), p("button", {
+			}, v(g(J).loading.value ? "刷新中…" : "刷新"), 9, Se), p("button", {
 				type: "button",
 				class: "ui-button",
-				disabled: u(J).shopId.value == null,
+				disabled: g(J).shopId.value == null,
 				onClick: Fn
-			}, "立即同步", 8, Se)])]),
-			Gt.value ? (n(), C("div", Ce, [p("span", null, y(Gt.value), 1), p("button", {
+			}, "立即同步", 8, Ce)])]),
+			O.value ? (n(), S("div", we, [p("span", null, v(O.value), 1), p("button", {
 				type: "button",
 				class: "ui-link",
-				disabled: O.value,
+				disabled: D.value,
 				onClick: Z
-			}, "重试", 8, we)])) : c("", !0),
-			an.value.length ? (n(), C("div", Te, [p("div", Ee, [t[37] ||= p("span", null, "以下条目处理失败，已保留勾选以便重试。", -1), p("button", {
+			}, "重试", 8, Te)])) : c("", !0),
+			an.value.length ? (n(), S("div", Ee, [p("div", De, [t[37] ||= p("span", null, "以下条目处理失败，已保留勾选以便重试。", -1), p("button", {
 				type: "button",
 				class: "ui-link",
 				"data-dismiss-receipts": "",
 				onClick: t[12] ||= (e) => an.value = []
-			}, "关闭")]), p("ul", De, [(n(!0), C(d, null, a(an.value, (e) => (n(), C("li", { key: e.id }, [
-				w("#" + y(e.id) + " · " + y(e.status), 1),
-				e.error_code ? (n(), C(d, { key: 0 }, [w(" · " + y(e.error_code), 1)], 64)) : c("", !0),
-				e.message ? (n(), C(d, { key: 1 }, [w("：" + y(e.message), 1)], 64)) : c("", !0)
+			}, "关闭")]), p("ul", Oe, [(n(!0), S(u, null, a(an.value, (e) => (n(), S("li", { key: e.id }, [
+				C("#" + v(e.id) + " · " + v(e.status), 1),
+				e.error_code ? (n(), S(u, { key: 0 }, [C(" · " + v(e.error_code), 1)], 64)) : c("", !0),
+				e.message ? (n(), S(u, { key: 1 }, [C("：" + v(e.message), 1)], 64)) : c("", !0)
 			]))), 128))])])) : c("", !0),
-			(n(!0), C(d, null, a(gn.value, (e) => (n(), C("div", {
+			(n(!0), S(u, null, a(gn.value, (e) => (n(), S("div", {
 				key: e.id,
 				class: "sales-sync-error",
 				"data-shop-sync-error": e.id,
 				role: "alert"
-			}, [p("strong", null, y(e.name) + "：" + y(_n(e)), 1), p("span", null, "上次成功同步：" + y(vn(e.last_synced_at)) + "；列表保留上次确认的数据。", 1)], 8, Oe))), 128)),
-			p("div", ke, [p("table", Ae, [p("thead", null, [p("tr", null, [
-				p("th", je, [p("input", {
+			}, [p("strong", null, v(e.name) + "：" + v(_n(e)), 1), p("span", null, "上次成功同步：" + v(vn(e.last_synced_at)) + "；列表保留上次确认的数据。", 1)], 8, ke))), 128)),
+			p("div", Ae, [p("table", je, [p("thead", null, [p("tr", null, [
+				p("th", Me, [p("input", {
 					type: "checkbox",
 					checked: Sn.value,
 					indeterminate: xn.value > 0 && !Sn.value,
 					"aria-label": "选择当前页",
 					onChange: On
-				}, null, 40, Me)]),
+				}, null, 40, Ne)]),
 				t[38] ||= p("th", null, "账号与来源", -1),
 				t[39] ||= p("th", null, "销售状态", -1),
 				t[40] ||= p("th", null, "店铺 / 商品", -1),
 				t[41] ||= p("th", null, "订单与金额", -1),
 				t[42] ||= p("th", null, "同步与归档", -1),
 				t[43] ||= p("th", null, "操作", -1)
-			])]), p("tbody", null, [u(J).loading.value || u(J).error.value || !u(J).items.value.length ? (n(), f(ie, {
+			])]), p("tbody", null, [g(J).loading.value || g(J).error.value || !g(J).items.value.length ? (n(), f(ae, {
 				key: 0,
 				colspan: 7,
-				loading: u(J).loading.value,
-				error: u(J).error.value,
+				loading: g(J).loading.value,
+				error: g(J).error.value,
 				title: "暂无销售条目",
 				text: "可从账号列表批量加入待售，或调整筛选条件。",
 				"retry-label": "重试",
-				onRetry: u(J).refresh
+				onRetry: g(J).refresh
 			}, null, 8, [
 				"loading",
 				"error",
 				"onRetry"
-			])) : (n(!0), C(d, { key: 1 }, a(u(J).items.value, (e) => (n(), C("tr", {
+			])) : (n(!0), S(u, { key: 1 }, a(g(J).items.value, (e) => (n(), S("tr", {
 				key: e.id,
-				class: S({ "is-selected": u(J).selected.value.has(e.id) })
+				class: d({ "is-selected": g(J).selected.value.has(e.id) })
 			}, [
-				p("td", Ne, [p("input", {
+				p("td", Pe, [p("input", {
 					"data-item-check": e.id,
 					type: "checkbox",
-					checked: u(J).selected.value.has(e.id),
+					checked: g(J).selected.value.has(e.id),
 					"aria-label": `选择销售条目 ${e.id}`,
 					onChange: (t) => kn(e.id, t)
-				}, null, 40, Pe)]),
-				p("td", null, [p("strong", null, y(e.email), 1), p("small", null, y(e.source_id) + " · 账号 #" + y(e.account_id) + " · " + y(e.plan || "套餐未记录"), 1)]),
-				p("td", null, [p("span", { class: S(["ui-badge", `ui-badge--${yn(e.status)}`]) }, y(dn(e.status)), 3), e.error_message ? (n(), C("small", Fe, y(e.error_message), 1)) : c("", !0)]),
-				p("td", null, [p("strong", null, y(e.shop_name || "未上架"), 1), p("small", null, y(e.product_name || "尚未选择商品"), 1)]),
+				}, null, 40, Fe)]),
+				p("td", null, [p("strong", null, v(e.email), 1), p("small", null, v(e.source_id) + " · 账号 #" + v(e.account_id) + " · " + v(e.plan || "套餐未记录"), 1)]),
+				p("td", null, [p("span", { class: d(["ui-badge", `ui-badge--${yn(e.status)}`]) }, v(dn(e.status)), 3), e.error_message ? (n(), S("small", Ie, v(e.error_message), 1)) : c("", !0)]),
+				p("td", null, [p("strong", null, v(e.shop_name || "未上架"), 1), p("small", null, v(e.product_name || "尚未选择商品"), 1)]),
 				p("td", null, [
-					p("strong", null, y(mn(e)), 1),
-					p("small", null, y(hn(e)), 1),
-					e.order_ref ? (n(), C("small", Ie, y(e.order_ref), 1)) : c("", !0)
+					p("strong", null, v(mn(e)), 1),
+					p("small", null, v(hn(e)), 1),
+					e.order_ref ? (n(), S("small", Le, v(e.order_ref), 1)) : c("", !0)
 				]),
 				p("td", null, [
-					p("span", { class: S(["ui-badge", e.sync_status === "failed" ? "ui-badge--danger" : e.sync_status === "running" ? "ui-badge--active" : ""]) }, y(fn(e)), 3),
-					e.archive_pending ? (n(), C("small", Le, "归档待办")) : c("", !0),
-					e.archived ? (n(), C("small", Re, "来源已归档")) : c("", !0)
+					p("span", { class: d(["ui-badge", e.sync_status === "failed" ? "ui-badge--danger" : e.sync_status === "running" ? "ui-badge--active" : ""]) }, v(fn(e)), 3),
+					e.archive_pending ? (n(), S("small", Re, "归档待办")) : c("", !0),
+					e.archived ? (n(), S("small", ze, "来源已归档")) : c("", !0)
 				]),
-				p("td", null, [p("div", ze, [p("button", {
+				p("td", null, [p("div", Be, [p("button", {
 					type: "button",
 					class: "ui-link",
 					onClick: (t) => Rn(e)
-				}, "历史", 8, Be), p("button", {
+				}, "历史", 8, Ve), p("button", {
 					type: "button",
 					class: "ui-link",
 					"data-release-item": e.id,
 					onClick: (t) => Mn([e.id], t)
-				}, "移出贩卖区", 8, Ve)])])
+				}, "移出贩卖区", 8, He)])])
 			], 2))), 128))])])]),
-			s(re, {
-				page: u(J).page.value,
-				size: u(J).pageSize.value,
-				pages: u(J).pages.value,
-				total: u(J).total.value,
-				busy: u(J).loading.value,
+			s(ie, {
+				page: g(J).page.value,
+				size: g(J).pageSize.value,
+				pages: g(J).pages.value,
+				total: g(J).total.value,
+				busy: g(J).loading.value,
 				"page-sizes": [
 					20,
 					50,
 					100
 				],
 				label: "销售条目分页",
-				"onUpdate:page": u(J).setPage,
-				"onUpdate:size": u(J).setSize
+				"onUpdate:page": g(J).setPage,
+				"onUpdate:size": g(J).setSize
 			}, null, 8, [
 				"page",
 				"size",
@@ -813,13 +813,13 @@ var se = {
 				"onUpdate:page",
 				"onUpdate:size"
 			])
-		], 8, ce), Cn.value ? (n(), C("div", {
+		], 8, le), Cn.value ? (n(), S("div", {
 			key: 0,
 			ref_key: "dialog",
 			ref: cn,
 			class: "sales-modal-backdrop",
-			onClick: g($, ["self"])
-		}, [N.value ? (n(), C("section", {
+			onClick: h($, ["self"])
+		}, [N.value ? (n(), S("section", {
 			key: 0,
 			class: "sales-dialog",
 			role: "alertdialog",
@@ -828,41 +828,41 @@ var se = {
 			"aria-describedby": "salesReleaseImpact",
 			"aria-busy": P.value
 		}, [
-			p("header", null, [p("div", null, [t[44] ||= p("h2", { id: "salesReleaseTitle" }, "移出贩卖区", -1), p("p", null, "将 " + y(N.value.length) + " 个销售条目移出贩卖区。", 1)])]),
-			p("div", Ue, [t[45] ||= p("div", { id: "salesReleaseImpact" }, "源账号、销售历史和原归档状态会保留。有关联库存的条目请先撤回平台库存。同店有活动销售任务时，请等任务结束再操作。已有成交或订单的条目无法移出。", -1), F.value ? (n(), C("div", We, y(F.value), 1)) : c("", !0)]),
+			p("header", null, [p("div", null, [t[44] ||= p("h2", { id: "salesReleaseTitle" }, "移出贩卖区", -1), p("p", null, "将 " + v(N.value.length) + " 个销售条目移出贩卖区。", 1)])]),
+			p("div", We, [t[45] ||= p("div", { id: "salesReleaseImpact" }, "源账号、销售历史和原归档状态会保留。有关联库存的条目请先撤回平台库存。同店有活动销售任务时，请等任务结束再操作。已有成交或订单的条目无法移出。", -1), F.value ? (n(), S("div", Ge, v(F.value), 1)) : c("", !0)]),
 			p("footer", null, [p("button", {
 				type: "button",
 				class: "ui-button",
 				"data-cancel-release": "",
 				disabled: P.value,
 				onClick: $
-			}, "取消", 8, Ge), p("button", {
+			}, "取消", 8, Ke), p("button", {
 				type: "button",
 				class: "ui-button ui-button--primary",
 				"data-confirm-release": "",
 				disabled: P.value,
 				onClick: Nn
-			}, y(P.value ? "移出中…" : "确认移出"), 9, Ke)])
-		], 8, He)) : qt.value ? (n(), C("section", qe, [
-			p("header", null, [p("div", null, [t[46] ||= p("h2", { id: "salesListingTitle" }, "选择店铺商品", -1), p("p", null, "将 " + y(xn.value) + " 个销售条目提交为持久上架任务。", 1)]), p("button", {
+			}, v(P.value ? "移出中…" : "确认移出"), 9, qe)])
+		], 8, Ue)) : qt.value ? (n(), S("section", Je, [
+			p("header", null, [p("div", null, [t[46] ||= p("h2", { id: "salesListingTitle" }, "选择店铺商品", -1), p("p", null, "将 " + v(xn.value) + " 个销售条目提交为持久上架任务。", 1)]), p("button", {
 				type: "button",
 				class: "ui-button",
 				onClick: $
 			}, "关闭")]),
-			p("div", Je, [
-				p("label", null, [t[48] ||= w("店铺", -1), i(p("select", {
+			p("div", Ye, [
+				p("label", null, [t[48] ||= C("店铺", -1), i(p("select", {
 					"onUpdate:modelValue": t[13] ||= (e) => j.value = e,
 					onChange: t[14] ||= (e) => Tn(j.value)
-				}, [t[47] ||= p("option", { value: null }, "请选择", -1), (n(!0), C(d, null, a(E.value, (e) => (n(), C("option", {
+				}, [t[47] ||= p("option", { value: null }, "请选择", -1), (n(!0), S(u, null, a(T.value, (e) => (n(), S("option", {
 					key: e.id,
 					value: e.id
-				}, y(e.name), 9, Ye))), 128))], 544), [[l, j.value]])]),
-				bn.value ? (n(), C("p", Xe, y(bn.value), 1)) : c("", !0),
-				p("label", null, [t[50] ||= w("商品", -1), i(p("select", { "onUpdate:modelValue": t[15] ||= (e) => M.value = e }, [t[49] ||= p("option", { value: null }, "请选择", -1), (n(!0), C(d, null, a(D.value, (e) => (n(), C("option", {
+				}, v(e.name), 9, Xe))), 128))], 544), [[l, j.value]])]),
+				bn.value ? (n(), S("p", Ze, v(bn.value), 1)) : c("", !0),
+				p("label", null, [t[50] ||= C("商品", -1), i(p("select", { "onUpdate:modelValue": t[15] ||= (e) => M.value = e }, [t[49] ||= p("option", { value: null }, "请选择", -1), (n(!0), S(u, null, a(E.value, (e) => (n(), S("option", {
 					key: e.id,
 					value: e.id,
 					disabled: e.status === "unavailable"
-				}, y(e.name) + " · " + y(e.goods_key), 9, Ze))), 128))], 512), [[l, M.value]])])
+				}, v(e.name) + " · " + v(e.goods_key), 9, Qe))), 128))], 512), [[l, M.value]])])
 			]),
 			p("footer", null, [p("button", {
 				type: "button",
@@ -874,21 +874,21 @@ var se = {
 				"data-listing-submit": "",
 				disabled: on.value,
 				onClick: jn
-			}, y(on.value ? "提交中…" : "提交上架"), 9, Qe)])
-		])) : I.value ? (n(), C("section", $e, [
+			}, v(on.value ? "提交中…" : "提交上架"), 9, $e)])
+		])) : I.value ? (n(), S("section", et, [
 			p("header", null, [t[51] ||= p("div", null, [p("h2", { id: "salesAddTitle" }, "加入待售"), p("p", null, "只读取所选来源的账号摘要，不显示密码、Token 或完整交付材料。")], -1), p("button", {
 				type: "button",
 				class: "ui-button",
 				onClick: $
 			}, "关闭")]),
-			p("div", et, [p("label", null, [t[52] ||= w("账号来源", -1), i(p("select", { "onUpdate:modelValue": t[16] ||= (e) => L.value = e }, [(n(!0), C(d, null, a(T.value, (e) => (n(), C("option", {
+			p("div", tt, [p("label", null, [t[52] ||= C("账号来源", -1), i(p("select", { "onUpdate:modelValue": t[16] ||= (e) => L.value = e }, [(n(!0), S(u, null, a(w.value, (e) => (n(), S("option", {
 				key: e.id,
 				value: e.id
-			}, y(e.name), 9, tt))), 128))], 512), [[l, L.value]])]), p("label", null, [t[53] ||= w("账号 ID", -1), i(p("input", {
+			}, v(e.name), 9, nt))), 128))], 512), [[l, L.value]])]), p("label", null, [t[53] ||= C("账号 ID", -1), i(p("input", {
 				"onUpdate:modelValue": t[17] ||= (e) => R.value = e,
 				inputmode: "numeric",
 				placeholder: "例如 1024,1025"
-			}, null, 512), [[v, R.value]])])]),
+			}, null, 512), [[b, R.value]])])]),
 			p("footer", null, [p("button", {
 				type: "button",
 				class: "ui-button",
@@ -898,58 +898,58 @@ var se = {
 				class: "ui-button ui-button--primary",
 				disabled: sn.value,
 				onClick: Pn
-			}, y(sn.value ? "加入中…" : "加入待售"), 9, nt)])
-		])) : Jt.value ? (n(), C("section", rt, [
+			}, v(sn.value ? "加入中…" : "加入待售"), 9, rt)])
+		])) : Jt.value ? (n(), S("section", it, [
 			p("header", null, [t[54] ||= p("div", null, [p("h2", { id: "salesManagementTitle" }, "店铺与来源"), p("p", null, "这里只保存环境变量名称，不保存或展示真实 Token、授权码和交付资料。")], -1), p("button", {
 				type: "button",
 				class: "ui-button",
 				onClick: $
 			}, "关闭")]),
-			p("div", it, [p("button", {
+			p("div", at, [p("button", {
 				type: "button",
-				class: S({ "is-active": A.value === "shops" }),
+				class: d({ "is-active": A.value === "shops" }),
 				onClick: t[18] ||= (e) => A.value = "shops"
 			}, "店铺", 2), p("button", {
 				type: "button",
-				class: S({ "is-active": A.value === "sources" }),
+				class: d({ "is-active": A.value === "sources" }),
 				onClick: t[19] ||= (e) => A.value = "sources"
 			}, "账号来源", 2)]),
-			p("div", at, [A.value === "shops" ? (n(), C(d, { key: 0 }, [p("div", ot, [(n(!0), C(d, null, a(E.value, (e) => (n(), C("article", { key: e.id }, [
-				p("strong", null, y(e.name), 1),
-				p("span", null, y(e.platform) + " · " + y(e.enabled ? "已启用" : "未启用") + " · " + y(e.token_env || "未配置环境变量") + " · Token " + y(e.token_configured ? "已配置" : "缺失"), 1),
-				e.error_code ? (n(), C("span", st, y(_n(e)), 1)) : c("", !0),
-				p("span", null, "上次成功同步：" + y(vn(e.last_synced_at)), 1),
-				p("div", ct, [
+			p("div", ot, [A.value === "shops" ? (n(), S(u, { key: 0 }, [p("div", st, [(n(!0), S(u, null, a(T.value, (e) => (n(), S("article", { key: e.id }, [
+				p("strong", null, v(e.name), 1),
+				p("span", null, v(e.platform) + " · " + v(e.enabled ? "已启用" : "未启用") + " · " + v(e.token_env || "未配置环境变量") + " · Token " + v(e.token_configured ? "已配置" : "缺失"), 1),
+				e.error_code ? (n(), S("span", ct, v(_n(e)), 1)) : c("", !0),
+				p("span", null, "上次成功同步：" + v(vn(e.last_synced_at)), 1),
+				p("div", lt, [
 					p("button", {
 						type: "button",
 						class: "ui-link",
 						disabled: W.value,
 						onClick: (t) => zn(e)
-					}, "编辑", 8, lt),
+					}, "编辑", 8, ut),
 					p("button", {
 						type: "button",
 						class: "ui-link",
 						disabled: W.value,
 						onClick: (t) => In(e.id)
-					}, "检查连接", 8, ut),
+					}, "检查连接", 8, dt),
 					p("button", {
 						type: "button",
 						class: "ui-link sales-delete-action",
 						"data-delete-shop": e.id,
 						disabled: W.value,
 						onClick: (t) => Vn(e)
-					}, "删除", 8, dt)
+					}, "删除", 8, ft)
 				]),
-				U.value?.id === e.id ? (n(), C("div", {
+				U.value?.id === e.id ? (n(), S("div", {
 					key: 1,
 					class: "sales-delete-confirm",
 					role: "alertdialog",
 					"aria-labelledby": `deleteShopTitle-${e.id}`
 				}, [
-					p("strong", { id: `deleteShopTitle-${e.id}` }, "删除店铺“" + y(e.name) + "”？", 9, pt),
+					p("strong", { id: `deleteShopTitle-${e.id}` }, "删除店铺“" + v(e.name) + "”？", 9, mt),
 					t[55] ||= p("p", null, "空店铺将直接删除；已有销售记录的店铺会移出列表并停止同步，历史记录继续保留。店铺平台上的商品和库存不会被删除。", -1),
-					G.value ? (n(), C("p", mt, y(G.value), 1)) : c("", !0),
-					p("div", ht, [p("button", {
+					G.value ? (n(), S("p", ht, v(G.value), 1)) : c("", !0),
+					p("div", gt, [p("button", {
 						type: "button",
 						class: "ui-button",
 						"data-cancel-delete-shop": "",
@@ -957,80 +957,80 @@ var se = {
 						onClick: t[20] ||= (e) => {
 							U.value = null, G.value = "";
 						}
-					}, "取消", 8, gt), p("button", {
+					}, "取消", 8, _t), p("button", {
 						type: "button",
 						class: "ui-button sales-delete-action",
 						"data-confirm-delete-shop": "",
 						disabled: W.value,
 						onClick: Hn
-					}, y(W.value ? "删除中…" : "确认删除"), 9, _t)])
-				], 8, ft)) : c("", !0)
-			]))), 128)), E.value.length ? c("", !0) : (n(), C("p", vt, "还没有店铺配置。"))]), p("div", yt, [
-				p("label", null, [t[56] ||= w("店铺名称", -1), i(p("input", { "onUpdate:modelValue": t[21] ||= (e) => B.value.name = e }, null, 512), [[v, B.value.name]])]),
-				p("label", null, [t[57] ||= w("Token 环境变量", -1), i(p("input", {
+					}, v(W.value ? "删除中…" : "确认删除"), 9, vt)])
+				], 8, pt)) : c("", !0)
+			]))), 128)), T.value.length ? c("", !0) : (n(), S("p", yt, "还没有店铺配置。"))]), p("div", bt, [
+				p("label", null, [t[56] ||= C("店铺名称", -1), i(p("input", { "onUpdate:modelValue": t[21] ||= (e) => B.value.name = e }, null, 512), [[b, B.value.name]])]),
+				p("label", null, [t[57] ||= C("Token 环境变量", -1), i(p("input", {
 					"onUpdate:modelValue": t[22] ||= (e) => B.value.token_env = e,
 					placeholder: "LIANDONG_TOKEN"
-				}, null, 512), [[v, B.value.token_env]])]),
-				p("label", null, [t[58] ||= w("基础地址", -1), i(p("input", { "onUpdate:modelValue": t[23] ||= (e) => B.value.base_url = e }, null, 512), [[v, B.value.base_url]])]),
-				p("label", null, [t[59] ||= w("执行端", -1), i(p("input", { "onUpdate:modelValue": t[24] ||= (e) => B.value.owner_id = e }, null, 512), [[v, B.value.owner_id]])]),
-				p("label", null, [t[60] ||= w("同步周期（秒）", -1), i(p("input", {
+				}, null, 512), [[b, B.value.token_env]])]),
+				p("label", null, [t[58] ||= C("基础地址", -1), i(p("input", { "onUpdate:modelValue": t[23] ||= (e) => B.value.base_url = e }, null, 512), [[b, B.value.base_url]])]),
+				p("label", null, [t[59] ||= C("执行端", -1), i(p("input", { "onUpdate:modelValue": t[24] ||= (e) => B.value.owner_id = e }, null, 512), [[b, B.value.owner_id]])]),
+				p("label", null, [t[60] ||= C("同步周期（秒）", -1), i(p("input", {
 					"onUpdate:modelValue": t[25] ||= (e) => B.value.sync_interval = e,
 					type: "number",
 					min: "1",
 					step: "1"
 				}, null, 512), [[
-					v,
+					b,
 					B.value.sync_interval,
 					void 0,
 					{ number: !0 }
 				]])]),
-				p("label", bt, [i(p("input", {
+				p("label", xt, [i(p("input", {
 					"onUpdate:modelValue": t[26] ||= (e) => B.value.enabled = e,
 					type: "checkbox"
-				}, null, 512), [[m, B.value.enabled]]), t[61] ||= w("启用店铺", -1)]),
+				}, null, 512), [[m, B.value.enabled]]), t[61] ||= C("启用店铺", -1)]),
 				p("button", {
 					type: "button",
 					class: "ui-button ui-button--primary",
 					disabled: W.value,
 					onClick: Gn
-				}, y(V.value ? "保存修改" : "保存店铺"), 9, xt),
-				V.value ? (n(), C("button", {
+				}, v(V.value ? "保存修改" : "保存店铺"), 9, St),
+				V.value ? (n(), S("button", {
 					key: 0,
 					type: "button",
 					class: "ui-link",
 					onClick: Bn
 				}, "新建店铺")) : c("", !0)
-			])], 64)) : (n(), C(d, { key: 1 }, [p("div", St, [(n(!0), C(d, null, a(T.value, (e) => (n(), C("article", { key: e.id }, [
-				p("strong", null, y(e.name), 1),
-				p("span", null, y(e.id) + " · " + y(e.kind === "remote" ? "远端" : "本地") + " · " + y(e.enabled ? "已启用" : "未启用") + " · Auth " + y(e.auth_configured ? "已配置" : "缺失"), 1),
+			])], 64)) : (n(), S(u, { key: 1 }, [p("div", Ct, [(n(!0), S(u, null, a(w.value, (e) => (n(), S("article", { key: e.id }, [
+				p("strong", null, v(e.name), 1),
+				p("span", null, v(e.id) + " · " + v(e.kind === "remote" ? "远端" : "本地") + " · " + v(e.enabled ? "已启用" : "未启用") + " · Auth " + v(e.auth_configured ? "已配置" : "缺失"), 1),
 				p("button", {
 					type: "button",
 					class: "ui-link",
 					onClick: (t) => Un(e)
-				}, "编辑", 8, Ct)
-			]))), 128))]), p("div", wt, [
-				p("label", null, [t[62] ||= w("来源 ID", -1), i(p("input", {
+				}, "编辑", 8, wt)
+			]))), 128))]), p("div", Tt, [
+				p("label", null, [t[62] ||= C("来源 ID", -1), i(p("input", {
 					"onUpdate:modelValue": t[27] ||= (e) => z.value.id = e,
 					placeholder: "oracle",
 					disabled: !!H.value
-				}, null, 8, Tt), [[v, z.value.id]])]),
-				p("label", null, [t[63] ||= w("来源名称", -1), i(p("input", { "onUpdate:modelValue": t[28] ||= (e) => z.value.name = e }, null, 512), [[v, z.value.name]])]),
-				p("label", null, [t[64] ||= w("基础地址", -1), i(p("input", { "onUpdate:modelValue": t[29] ||= (e) => z.value.base_url = e }, null, 512), [[v, z.value.base_url]])]),
-				p("label", null, [t[65] ||= w("Auth 环境变量", -1), i(p("input", {
+				}, null, 8, Et), [[b, z.value.id]])]),
+				p("label", null, [t[63] ||= C("来源名称", -1), i(p("input", { "onUpdate:modelValue": t[28] ||= (e) => z.value.name = e }, null, 512), [[b, z.value.name]])]),
+				p("label", null, [t[64] ||= C("基础地址", -1), i(p("input", { "onUpdate:modelValue": t[29] ||= (e) => z.value.base_url = e }, null, 512), [[b, z.value.base_url]])]),
+				p("label", null, [t[65] ||= C("Auth 环境变量", -1), i(p("input", {
 					"onUpdate:modelValue": t[30] ||= (e) => z.value.auth_env = e,
 					placeholder: "ORACLE_SALES_AUTH"
-				}, null, 512), [[v, z.value.auth_env]])]),
-				p("label", null, [t[67] ||= w("来源类型", -1), i(p("select", { "onUpdate:modelValue": t[31] ||= (e) => z.value.kind = e }, [...t[66] ||= [p("option", { value: "local" }, "本地", -1), p("option", { value: "remote" }, "远端", -1)]], 512), [[l, z.value.kind]])]),
-				p("label", Et, [i(p("input", {
+				}, null, 512), [[b, z.value.auth_env]])]),
+				p("label", null, [t[67] ||= C("来源类型", -1), i(p("select", { "onUpdate:modelValue": t[31] ||= (e) => z.value.kind = e }, [...t[66] ||= [p("option", { value: "local" }, "本地", -1), p("option", { value: "remote" }, "远端", -1)]], 512), [[l, z.value.kind]])]),
+				p("label", Dt, [i(p("input", {
 					"onUpdate:modelValue": t[32] ||= (e) => z.value.enabled = e,
 					type: "checkbox"
-				}, null, 512), [[m, z.value.enabled]]), t[68] ||= w("启用来源", -1)]),
+				}, null, 512), [[m, z.value.enabled]]), t[68] ||= C("启用来源", -1)]),
 				p("button", {
 					type: "button",
 					class: "ui-button ui-button--primary",
 					onClick: Wn
-				}, y(H.value ? "保存修改" : "保存来源"), 1),
-				H.value ? (n(), C("button", {
+				}, v(H.value ? "保存修改" : "保存来源"), 1),
+				H.value ? (n(), S("button", {
 					key: 0,
 					type: "button",
 					class: "ui-link",
@@ -1046,121 +1046,121 @@ var se = {
 					}
 				}, "新建来源")) : c("", !0)
 			])], 64))])
-		])) : Yt.value ? (n(), C("section", Dt, [p("header", null, [
+		])) : Yt.value ? (n(), S("section", Ot, [p("header", null, [
 			t[69] ||= p("div", null, [p("h2", { id: "salesJobsTitle" }, "任务回执"), p("p", null, "销售同步与上架任务按逐项结果展示，未知结果仍可重试。")], -1),
 			p("button", {
 				type: "button",
 				class: "ui-button",
 				disabled: Zt.value,
 				onClick: Ln
-			}, "刷新回执", 8, Ot),
+			}, "刷新回执", 8, kt),
 			p("button", {
 				type: "button",
 				class: "ui-button",
 				onClick: $
 			}, "关闭")
-		]), p("div", kt, [Zt.value ? (n(), C("p", At, "正在读取任务回执…")) : Qt.value ? (n(), C("p", jt, [w(y(Qt.value) + " ", 1), p("button", {
+		]), p("div", At, [Zt.value ? (n(), S("p", jt, "正在读取任务回执…")) : Qt.value ? (n(), S("p", Mt, [C(v(Qt.value) + " ", 1), p("button", {
 			type: "button",
 			class: "ui-link",
 			onClick: Ln
-		}, "重试")])) : Xt.value.length ? c("", !0) : (n(), C("p", Mt, "暂无销售任务。")), (n(!0), C(d, null, a(Xt.value, (e) => (n(), C("article", { key: String(e.id) }, [
-			p("strong", null, y(qn(e.action)) + " · " + y(Jn(e.status)), 1),
-			p("span", null, [w("任务 " + y(e.task_id || e.id), 1), e.error_code ? (n(), C(d, { key: 0 }, [w(" · " + y(e.error_code), 1)], 64)) : c("", !0)]),
-			e.error_message ? (n(), C("small", Nt, y(e.error_message), 1)) : c("", !0),
-			e.result_summary ? (n(), C("pre", Pt, y(Yn(e.result_summary)), 1)) : c("", !0),
-			Xn(e).length ? (n(), C("ul", Ft, [(n(!0), C(d, null, a(Xn(e), (t, r) => (n(), C("li", { key: `${String(e.id)}-${r}` }, [w("#" + y(t.id ?? "—") + " · " + y(Jn(String(t.status || ""))) + " · " + y(t.error_code || "完成"), 1), t.message ? (n(), C(d, { key: 0 }, [w("：" + y(t.message), 1)], 64)) : c("", !0)]))), 128))])) : c("", !0),
-			e.task_id || e.run_id ? (n(), C("button", {
+		}, "重试")])) : Xt.value.length ? c("", !0) : (n(), S("p", Nt, "暂无销售任务。")), (n(!0), S(u, null, a(Xt.value, (e) => (n(), S("article", { key: String(e.id) }, [
+			p("strong", null, v(qn(e.action)) + " · " + v(Jn(e.status)), 1),
+			p("span", null, [C("任务 " + v(e.task_id || e.id), 1), e.error_code ? (n(), S(u, { key: 0 }, [C(" · " + v(e.error_code), 1)], 64)) : c("", !0)]),
+			e.error_message ? (n(), S("small", Pt, v(e.error_message), 1)) : c("", !0),
+			e.result_summary ? (n(), S("pre", Ft, v(Yn(e.result_summary)), 1)) : c("", !0),
+			Xn(e).length ? (n(), S("ul", It, [(n(!0), S(u, null, a(Xn(e), (t, r) => (n(), S("li", { key: `${String(e.id)}-${r}` }, [C("#" + v(t.id ?? "—") + " · " + v(Jn(String(t.status || ""))) + " · " + v(t.error_code || "完成"), 1), t.message ? (n(), S(u, { key: 0 }, [C("：" + v(t.message), 1)], 64)) : c("", !0)]))), 128))])) : c("", !0),
+			e.task_id || e.run_id ? (n(), S("button", {
 				key: 3,
 				type: "button",
 				class: "ui-link",
 				onClick: (t) => Zn(e)
-			}, "查看任务详情", 8, It)) : c("", !0)
-		]))), 128))])])) : (n(), C("section", Lt, [p("header", null, [p("div", null, [t[70] ||= p("h2", { id: "salesEventsTitle" }, "条目历史", -1), p("p", null, y(tn.value?.email) + " · 销售条目 #" + y(tn.value?.id), 1)]), p("button", {
+			}, "查看任务详情", 8, Lt)) : c("", !0)
+		]))), 128))])])) : (n(), S("section", Rt, [p("header", null, [p("div", null, [t[70] ||= p("h2", { id: "salesEventsTitle" }, "条目历史", -1), p("p", null, v(tn.value?.email) + " · 销售条目 #" + v(tn.value?.id), 1)]), p("button", {
 			type: "button",
 			class: "ui-button",
 			onClick: $
-		}, "关闭")]), p("div", Rt, [nn.value ? (n(), C("p", zt, "正在读取条目历史…")) : rn.value ? (n(), C("p", Bt, [w(y(rn.value) + " ", 1), p("button", {
+		}, "关闭")]), p("div", zt, [nn.value ? (n(), S("p", Bt, "正在读取条目历史…")) : rn.value ? (n(), S("p", Vt, [C(v(rn.value) + " ", 1), p("button", {
 			type: "button",
 			class: "ui-link",
 			onClick: t[34] ||= (e) => tn.value && Rn(tn.value)
-		}, "重试")])) : en.value.length ? c("", !0) : (n(), C("p", Vt, "暂无变更记录。")), (n(!0), C(d, null, a(en.value, (e) => (n(), C("article", { key: e.id }, [
-			p("div", Ht, [p("strong", null, y(e.event), 1), p("time", null, y(vn(e.created_at)), 1)]),
-			e.changes && Object.keys(e.changes).length ? (n(), C("dl", Ut, [(n(!0), C(d, null, a(e.changes, (e, t) => (n(), C("div", { key: String(t) }, [p("dt", null, y(t), 1), p("dd", null, y(typeof e == "object" && e ? JSON.stringify(e) : String(e ?? "—")), 1)]))), 128))])) : c("", !0),
-			e.changes && Object.keys(e.changes).length ? (n(), C("details", Wt, [t[71] ||= p("summary", null, "原始变更数据", -1), p("pre", null, y(JSON.stringify(e.changes, null, 2)), 1)])) : c("", !0)
-		]))), 128))])]))], 512)) : c("", !0)], 512)), [[ne, k.value]]);
+		}, "重试")])) : en.value.length ? c("", !0) : (n(), S("p", Ht, "暂无变更记录。")), (n(!0), S(u, null, a(en.value, (e) => (n(), S("article", { key: e.id }, [
+			p("div", Ut, [p("strong", null, v(e.event), 1), p("time", null, v(vn(e.created_at)), 1)]),
+			e.changes && Object.keys(e.changes).length ? (n(), S("dl", Wt, [(n(!0), S(u, null, a(e.changes, (e, t) => (n(), S("div", { key: String(t) }, [p("dt", null, v(t), 1), p("dd", null, v(typeof e == "object" && e ? JSON.stringify(e) : String(e ?? "—")), 1)]))), 128))])) : c("", !0),
+			e.changes && Object.keys(e.changes).length ? (n(), S("details", Gt, [t[71] ||= p("summary", null, "原始变更数据", -1), p("pre", null, v(JSON.stringify(e.changes, null, 2)), 1)])) : c("", !0)
+		]))), 128))])]))], 512)) : c("", !0)], 512)), [[re, k.value]]);
 	}
 });
 // src/api/sales.ts
-function E(e) {
+function T(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) throw Error("销售接口返回格式无效");
 	return e;
 }
-function D(e, t) {
-	let n = E(e);
+function E(e, t) {
+	let n = T(e);
 	if (n.ok !== !0) throw Error(typeof n.error == "string" ? n.error : "销售接口返回失败");
 	if (t && !Array.isArray(n[t])) throw Error("销售接口返回格式无效");
 	return n;
 }
-function O(e) {
+function D(e) {
 	return {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(e)
 	};
 }
-function Gt(e = ae) {
+function O(e = oe) {
 	return {
 		async list(t) {
-			return D(await e(`/api/sales/items?${new URLSearchParams(Object.entries(t).filter(([, e]) => e != null && e !== "").map(([e, t]) => [e, String(t)]))}`));
+			return E(await e(`/api/sales/items?${new URLSearchParams(Object.entries(t).filter(([, e]) => e != null && e !== "").map(([e, t]) => [e, String(t)]))}`));
 		},
 		async sources() {
-			return D(await e("/api/sales/sources"), "sources");
+			return E(await e("/api/sales/sources"), "sources");
 		},
 		async shops() {
-			return D(await e("/api/sales/shops"), "shops");
+			return E(await e("/api/sales/shops"), "shops");
 		},
 		async products(t) {
-			return D(await e(`/api/sales/shops/${encodeURIComponent(t)}/products`), "products");
+			return E(await e(`/api/sales/shops/${encodeURIComponent(t)}/products`), "products");
 		},
 		async addItems(t) {
-			return D(await e("/api/sales/items/add", O(t)), "items");
+			return E(await e("/api/sales/items/add", D(t)), "items");
 		},
 		async changeStatus(t) {
-			return D(await e("/api/sales/items/status", O(t)), "items");
+			return E(await e("/api/sales/items/status", D(t)), "items");
 		},
 		async releaseItems(t) {
-			return D(await e("/api/sales/items/release", O(t)), "items");
+			return E(await e("/api/sales/items/release", D(t)), "items");
 		},
 		async listItems(t) {
-			return D(await e("/api/sales/list", O(t)));
+			return E(await e("/api/sales/list", D(t)));
 		},
 		async checkShop(t) {
-			return D(await e(`/api/sales/shops/${encodeURIComponent(t)}/check`, O({})));
+			return E(await e(`/api/sales/shops/${encodeURIComponent(t)}/check`, D({})));
 		},
 		async syncShop(t, n) {
-			return D(await e(`/api/sales/shops/${encodeURIComponent(t)}/sync`, O(n ? { request_key: n } : {})));
+			return E(await e(`/api/sales/shops/${encodeURIComponent(t)}/sync`, D(n ? { request_key: n } : {})));
 		},
 		async jobs() {
-			return D(await e("/api/sales/jobs"), "jobs");
+			return E(await e("/api/sales/jobs"), "jobs");
 		},
 		async events(t) {
-			return D(await e(`/api/sales/items/${encodeURIComponent(t)}/events`), "events");
+			return E(await e(`/api/sales/items/${encodeURIComponent(t)}/events`), "events");
 		},
 		async saveSource(t) {
-			return D(await e("/api/sales/sources", O(t)));
+			return E(await e("/api/sales/sources", D(t)));
 		},
 		async saveShop(t) {
-			return D(await e("/api/sales/shops", O(t)));
+			return E(await e("/api/sales/shops", D(t)));
 		},
 		async deleteShop(t) {
-			return D(await e(`/api/sales/shops/${encodeURIComponent(t)}`, { method: "DELETE" }));
+			return E(await e(`/api/sales/shops/${encodeURIComponent(t)}`, { method: "DELETE" }));
 		}
 	};
 }
 // src/sales.ts
 function Kt(e, t = {}) {
-	let n = te(T, {
-		api: t.api || Gt(),
+	let n = y(w, {
+		api: t.api || O(),
 		notify: t.notify,
 		executorId: t.executorId,
 		openTask: t.openTask,

@@ -45,6 +45,10 @@ class PageAssetTemplateTests(unittest.TestCase):
         self.assertIn("/static/task-center/task-center.css", paths)
         self.assertIn("/static/js/pages/proxy/traffic.js", paths)
         self.assertIn("/static/js/shared/common.js", paths)
+        metadata_path = "/static/js/shared/account-filter-metadata.js"
+        ordered_paths = [urlsplit(url).path for url in parser.urls]
+        self.assertLess(ordered_paths.index(metadata_path), ordered_paths.index("/static/js/shared/common.js"))
+        self.assertTrue((Path(app.static_folder) / metadata_path.removeprefix("/static/")).is_file())
         self.assertIn("/static/js/pages/config/page.js", paths)
         versions = {tuple(parse_qs(urlsplit(url).query).get("v", [])) for url in parser.urls}
         self.assertEqual(len(versions), 1)

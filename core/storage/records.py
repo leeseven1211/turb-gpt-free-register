@@ -27,6 +27,7 @@ from typing import Any, Iterable
 
 from core.storage import postgres as postgres_store
 from core.storage.task_query_context import readonly_task_query
+from core.storage.account_filter_projections import password_change_expression
 
 _LOCK = threading.RLock()
 _READY_KEY = ""
@@ -40,7 +41,8 @@ _UI_QUERY_INDEXES_R2_SCHEMA_VERSION = 5
 _UI_QUERY_R3_SCHEMA_VERSION = 6
 _SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION = 7
 _PERF_INDEXES_SCHEMA_VERSION = 8
-_SCHEMA_VERSION = _PERF_INDEXES_SCHEMA_VERSION
+_ACCOUNT_FILTER_PROJECTIONS_SCHEMA_VERSION = 9
+_SCHEMA_VERSION = _ACCOUNT_FILTER_PROJECTIONS_SCHEMA_VERSION
 _SCHEMA_MIGRATIONS = "record_store_schema_migrations"
 
 
@@ -165,6 +167,12 @@ ACCOUNTS = TableSpec(
         "deactivated": "BOOLEAN NOT NULL DEFAULT FALSE",
     },
     generated={
+        "account_password_change_required": f"""BOOLEAN GENERATED ALWAYS AS (
+            {password_change_expression()}
+        ) STORED""",
+        "account_quota_value": """TEXT GENERATED ALWAYS AS (
+            {schema}.project_account_quota_value(data->'quota_windows', data->>'quota_status', plan_check_status)
+        ) STORED""",
         # 列表筛选/聚合不能每次解压并扫描账号的大 JSONB。由 PostgreSQL 随 data
         # 自动维护这些只读投影，业务写入仍只需要更新原字段。
         "account_has_access_token": """BOOLEAN GENERATED ALWAYS AS (
@@ -260,6 +268,8 @@ ACCOUNTS = TableSpec(
         ("token_expires_at",),
         ("account_has_access_token",),
         ("account_has_password",),
+        ("archived", "account_password_change_required", "id"),
+        ("archived", "account_quota_value", "id"),
         ("account_totp_enabled",),
         ("account_deactivation_detected",),
         ("archived", "plus_promo_kind"),
@@ -951,6 +961,8 @@ def _render_generated_sql(column_sql: str) -> str:
 
 def _ensure_account_helper_functions(cur) -> None:
     """在当前 schema 创建只读生成列依赖的 IMMUTABLE 纯函数。"""
+    from core.storage.account_filter_projections import ensure_functions
+    ensure_functions(cur)
     parse_date_fn = postgres_store.qualified("parse_account_created_date")
     presence_fn = postgres_store.qualified("project_account_snapshot_presence")
     cur.execute(
@@ -1452,10 +1464,14 @@ def ensure_record_schema(conn) -> None:
     if _PERF_INDEXES_SCHEMA_VERSION not in applied and not base_applied_now:
         with conn.cursor() as cur:
             _ensure_perf_indexes(cur)
+    if _ACCOUNT_FILTER_PROJECTIONS_SCHEMA_VERSION not in applied and not base_applied_now:
+        from core.storage.account_filter_projections import ensure_columns
+        with conn.cursor() as cur:
+            ensure_columns(cur, ACCOUNTS)
 
     with conn.cursor() as cur:
         cur.execute(
-            f"INSERT INTO {table} (version) VALUES (%s), (%s), (%s), (%s), (%s), (%s), (%s), (%s) ON CONFLICT DO NOTHING",
+            f"INSERT INTO {table} (version) VALUES (%s), (%s), (%s), (%s), (%s), (%s), (%s), (%s), (%s) ON CONFLICT DO NOTHING",
             (
                 _BASE_SCHEMA_VERSION,
                 _EMAIL_INVENTORY_SCHEMA_VERSION,
@@ -1465,6 +1481,7 @@ def ensure_record_schema(conn) -> None:
                 _UI_QUERY_R3_SCHEMA_VERSION,
                 _SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION,
                 _PERF_INDEXES_SCHEMA_VERSION,
+                _ACCOUNT_FILTER_PROJECTIONS_SCHEMA_VERSION,
             ),
         )
 

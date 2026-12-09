@@ -17,6 +17,7 @@ from core.operations.runtime import OperationCancelled
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
+from core.accounts.plans import submission
 from core.accounts.plans.client import check_account_plan
 from core.accounts.plans.promotion import (
     normalize_duration_num_periods, normalize_duration_period, primary_plan_promotion,
@@ -1462,13 +1463,13 @@ def _submit_native_plan(
         f"maintenance:plan_check:{account_id}:{key}"
         if key else f"maintenance:plan_check:{account_id}:{uuid.uuid4().hex}"
     )
-    country_data = {}
     snapshot_kwargs = {"config_snapshot_provider": get_config_snapshot}
-    if not str(trigger).startswith("registration"):
+    registration_trigger = str(trigger).startswith("registration")
+    if not registration_trigger:
         from config.countries import normalize_plan_check_countries
         snapshot = get_config_snapshot()
         values = snapshot.as_dict() if callable(getattr(snapshot, "as_dict", None)) else snapshot
-        country_data["countries"] = normalize_plan_check_countries(values.get("PLAN_CHECK_COUNTRIES", []))
+        countries = normalize_plan_check_countries(values.get("PLAN_CHECK_COUNTRIES", []))
         source = _country_proxy_source(snapshot)
         snapshot_kwargs = {"config_snapshot": snapshot}
     else:
@@ -1489,16 +1490,14 @@ def _submit_native_plan(
         } if account_request_key else {}),
         batch_id=_numeric_batch_id(batch_id),
         resource_family="openai_interactive",
-        data={
-            **country_data,
+        data=({
             "timezone_offset_min": str(timezone_offset_min or "-"),
-            # This is a route mode, never a proxy URL.  Capturing the
-            # effective source also preserves the legacy registration-mode
-            # fallback while preventing a queued Run from changing route
-            # halfway through execution.
             "proxy_source": source,
             **({"source_job_id": int(source_job_id)} if source_job_id is not None else {}),
-        },
+        } if registration_trigger else submission.operation_data(
+            countries=countries, timezone_offset_min=timezone_offset_min,
+            proxy_source=source, source_job_id=source_job_id,
+        )),
         **snapshot_kwargs,
         config_allowlist=PLAN_CONFIG_ALLOWLIST,
         dispatch=True,

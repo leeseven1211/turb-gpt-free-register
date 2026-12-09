@@ -1,30 +1,49 @@
 import type {DeepReadonly} from 'vue';
 import type {AccountFacets} from '../../api/accounts';
+import metadata from '../../generated/account-filter-metadata.json';
 import type {AccountQuerySpec} from './queryAdapter';
 
-export type AccountFilterKey = 'id'|'email'|'source'|'registration_driver'|'token'|'account_status'|'password'|'plan'|'quota'|'promotion'|'totp'|'risk'|'codex'|'date'|'email_status';
+type QueryFilterKey = keyof typeof metadata.fields;
+export type AccountFilterKey = QueryFilterKey|'plan'|'date';
 export type AccountFilterField = Exclude<AccountFilterKey,'date'>|'date_from'|'date_to';
 export interface AccountColumn {key:AccountFilterKey;label:string;kind:'text'|'enum'|'date-range';group?:string;placeholder?:string;order?:readonly string[]}
 export type AccountFacetLabel = (group:string,value:string)=>string;
 export interface AccountFacetOption {value:string;count?:number|null;label?:string;group?:string}
 export interface AccountFacetOptionGroup {key:string;label:string;options:AccountFacetOption[]}
+
+function filterColumn(key:QueryFilterKey, presentation?:Partial<Pick<AccountColumn,'label'|'placeholder'>>):AccountColumn {
+  const field=metadata.fields[key];
+  const definition=field.type==='text'?{kind:'text' as const}:{kind:'enum' as const,group:field.group,order:field.order};
+  return {key,label:field.label,...definition,...presentation};
+}
+
+// 列顺序、输入提示和页面专用标题由现代界面维护。
 export const accountFilters:readonly AccountColumn[] = [
-  {key:'id',label:'ID',kind:'text',placeholder:'#'},
-  {key:'email',label:'邮箱 / 姓名',kind:'text',placeholder:'邮箱或姓名'},
-  {key:'source',label:'来源',kind:'enum',group:'source'},
-  {key:'registration_driver',label:'注册驱动',kind:'enum',group:'registration_driver',order:['roxy','roxy_oss','protocol','protocol_oss','protocol_oss_2','sentinel_rs','cloakbrowser','unknown']},
-  {key:'token',label:'Token',kind:'enum',group:'account_token',order:['has','expired','invalid_401','invalid_403','invalid_other','none']},
-  {key:'account_status',label:'账号状态',kind:'enum',group:'account_status',order:['active','deactivated']},
-  {key:'password',label:'账号密码',kind:'enum',group:'password',order:['change_required','has','none']},
+  filterColumn('id',{label:'ID',placeholder:'#'}),
+  filterColumn('email',{placeholder:'邮箱或姓名'}),
+  filterColumn('source'),
+  filterColumn('registration_driver'),
+  filterColumn('token'),
+  filterColumn('account_status'),
+  filterColumn('password',{label:'账号密码'}),
   {key:'plan',label:'套餐',kind:'enum',group:'plan'},
-  {key:'quota',label:'额度',kind:'enum',group:'quota'},
-  {key:'promotion',label:'套餐优惠',kind:'enum',group:'promotion'},
-  {key:'totp',label:'2FA',kind:'enum',group:'totp'},
-  {key:'risk',label:'封号邮件',kind:'enum',group:'risk'},
-  {key:'codex',label:'Codex',kind:'enum',group:'codex'},
+  filterColumn('quota'),
+  filterColumn('promotion'),
+  filterColumn('totp'),
+  filterColumn('risk'),
+  filterColumn('codex'),
   {key:'date',label:'创建 / 更新',kind:'date-range'},
-  {key:'email_status',label:'邮箱状态',kind:'enum',group:'email_status',order:['invalid','unmarked']},
+  filterColumn('email_status'),
 ];
+const facetLabels:Readonly<Record<string,Readonly<Record<string,string>>>>=Object.fromEntries(
+  Object.values(metadata.fields).map(field=>[field.group,field.labels]),
+);
+function optionLabel(label:AccountFacetLabel,group:string,value:string):string {
+  const custom=label(group,value);
+  if(custom&&custom!==value)return custom;
+  const labels=facetLabels[group];
+  return labels&&Object.hasOwn(labels,value)?labels[value]!:value;
+}
 export function selectedValues(query:DeepReadonly<AccountQuerySpec>,key:AccountFilterKey):readonly string[] {
   if(key==='plan')return query.plan;
   if(key==='id'||key==='email'||key==='date')return [];
@@ -42,11 +61,10 @@ export function columnActive(query:DeepReadonly<AccountQuerySpec>,column:Account
 }
 const promotionGroups:Readonly<Record<string,string>>={team:'Team',plus:'Plus',go:'Go',status:'状态',legacy:'兼容条件'};
 const promotionGroupOrder=['team','plus','go','status','legacy'] as const;
-const promotionStatusOrder=['all_none','none','unknown','pending','failed','not_applicable'];
-const legacyPromotionValues=new Set(['free_trial','half_price','other_discount','discount','other_promo','team_eligible',
-  'plus_100','plus_50','plus_other','go_100','go_50','go_other','plus_50_1m','plus_50_2m','plus_50_3m']);
+const promotionStatusOrder=metadata.promotion.status_order;
+const legacyPromotionValues=new Set(metadata.promotion.legacy_values);
 const promotionStatusValues=new Set(promotionStatusOrder);
-const dynamicPromotionPattern=/^offer_v1_[0-9a-f]{32}$/i;
+const dynamicPromotionPattern=new RegExp(metadata.promotion.pattern,'i');
 type FacetCollection=DeepReadonly<AccountFacets>|Readonly<Record<string,readonly AccountFacetOption[]|undefined>>;
 
 function facetRows(facets:FacetCollection,key:string):readonly AccountFacetOption[] {
@@ -71,7 +89,7 @@ function promotionText(value:AccountFacetOption,label:AccountFacetLabel,selected
   const raw=String(value.value);
   if(value.label)return String(value.label);
   if(dynamicPromotionPattern.test(raw))return promotionFallbackLabel(raw,selected);
-  return String(label('promotion',raw)||raw);
+  return optionLabel(label,'promotion',raw);
 }
 function promotionSortKey(option:AccountFacetOption,index:number):[number,number,number,string,number] {
   const text=String(option.label||'').toLowerCase();
@@ -149,7 +167,8 @@ export function facetOptionGroups(query:DeepReadonly<AccountQuerySpec>,facets:Fa
     const left=order.indexOf(a.value),right=order.indexOf(b.value);
     return (left<0?order.length:left)-(right<0?order.length:right);
   });
-  return values.length?[{key:column.group||column.key,label:'',options:values.map(item=>({...item,label:item.label||label(column.group||column.key,item.value)}))}]:[];
+  const group=column.group||column.key;
+  return values.length?[{key:group,label:'',options:values.map(item=>({...item,label:item.label||optionLabel(label,group,item.value)}))}]:[];
 }
 export function facetOptions(query:DeepReadonly<AccountQuerySpec>,facets:FacetCollection,column:AccountColumn,label:AccountFacetLabel):AccountFacetOption[] {
   return facetOptionGroups(query,facets,column,label).flatMap(group=>group.options);
@@ -163,7 +182,7 @@ export function filterChips(query:DeepReadonly<AccountQuerySpec>,label:AccountFa
       const metadata=facets&&facetRows(facets,column.key).find(item=>item.value===value);
       if(metadata?.label)return metadata.label;
       if(column.key==='promotion'&&dynamicPromotionPattern.test(value))return promotionFallbackLabel(value,true);
-      return String(label(column.group||column.key,value)||value);
+      return optionLabel(label,column.group||column.key,value);
     }).join('、');
     const text=`${column.label}：${value}`;
     return value?[{key:column.key,label:text,title:text,removeLabel:`清除${column.label}筛选`}]:[];

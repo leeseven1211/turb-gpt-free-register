@@ -12,10 +12,12 @@
     "check:api": "node scripts/generate-api.mjs --check",
     "generate:labels": "python3 ../tools/maintenance/generate_task_error_labels.py",
     "check:labels": "python3 ../tools/maintenance/generate_task_error_labels.py --check",
+    "generate:account-filters": "python3 ../tools/maintenance/generate_account_filter_metadata.py",
+    "check:account-filters": "python3 ../tools/maintenance/generate_account_filter_metadata.py --check",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
-    "build": "npm run check:api && npm run check:labels && npm run typecheck && vite build",
-    "check": "npm run check:api && npm run check:labels && npm run typecheck && npm test"
+    "build": "npm run check:api && npm run check:labels && npm run check:account-filters && npm run typecheck && vite build",
+    "check": "npm run check:api && npm run check:labels && npm run check:account-filters && npm run typecheck && npm test"
   },
   "dependencies": {
     "reka-ui": "2.11.0",
