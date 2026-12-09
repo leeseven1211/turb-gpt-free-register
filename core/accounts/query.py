@@ -145,14 +145,15 @@ def from_legacy(*, archived="0", team_scope="all", plus_scope="all", plan="", q=
                             "date_from": date_from, "date_to": date_to, "filters": values}, strict=False)
 
 
-def compile_query(spec: Mapping[str, Any], *, strict: bool = True) -> tuple[str, list]:
+def compile_query(spec: Mapping[str, Any], *, strict: bool = True, exclude_sales: bool = False) -> tuple[str, list]:
     """只使用现有列表谓词，SQL 中的账号别名固定为 a。"""
     spec = normalize_query(spec, strict=strict)
     from core.storage.admin_repository import _compile_account_predicates
     filters = {key: ",".join(value) if isinstance(value, list) else value for key, value in spec["filters"].items()}
     where, params = _compile_account_predicates(spec["archived"], ",".join(spec["plan"]), spec["q"],
                                                 spec["date_from"], spec["date_to"], filters,
-                                                team_scope=spec["team_scope"], plus_scope=spec["plus_scope"])
+                                                team_scope=spec["team_scope"], plus_scope=spec["plus_scope"],
+                                                exclude_sales=exclude_sales)
     return " AND ".join(where) or "TRUE", params
 
 

@@ -165,7 +165,8 @@ def prepare_selection(item: dict) -> dict:
     """固定指定的批量名单并写入预检回执。"""
     saved = item.get("query_spec") or {}
     spec = saved.get("query", saved) if "source" in saved else saved
-    where, params = compile_query(spec) if spec else ("TRUE", [])
+    source_kind = saved.get("source", {}).get("kind", item.get("selection_kind"))
+    where, params = compile_query(spec, exclude_sales=source_kind in {"query", "account_query"}) if spec else ("TRUE", [])
     operation_key = item["action_key"]
     if operation_key == "plan_check":
         preflight_options = {"preflight_policy": "plan_check_db_v1"}

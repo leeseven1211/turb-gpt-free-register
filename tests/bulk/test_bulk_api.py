@@ -1,6 +1,7 @@
 """通过真实Flask和隔离PostgreSQL验证批次受理与固定范围。"""
 from __future__ import annotations
 
+import json
 import uuid
 from unittest.mock import patch
 
@@ -13,6 +14,8 @@ from webui.app import create_app
 
 class BulkApiTests(PostgresTestCase):
     def setUp(self):
+        # 数据库逐例清空时，分面缓存也必须逐例隔离。
+        self.enterContext(patch("webui.routes.bulk._FACET_CACHE", {}))
         from core.storage.operations import legacy_task_store
         self.legacy_schema = patch.object(legacy_task_store, "_SCHEMA", self.schema)
         self.legacy_ready = patch.object(legacy_task_store, "_READY_KEY", "")
@@ -122,6 +125,97 @@ class BulkApiTests(PostgresTestCase):
         self.assertEqual(batch["target_count"], 2)
         batch2 = self.create({"kind": "ids", "ids": [str(self.ids[0]), "999999"]})
         self.assertEqual(batch2["target_count"], 2)
+
+    def query_facets(self, query):
+        response = self.client.get("/api/bulk/query-facets", query_string={"query": json.dumps(query)},
+                                   headers=self.headers)
+        self.assertEqual(200, response.status_code, response.json)
+        return response.json["data"]
+
+    def test_query_preview_and_fixed_targets_exclude_every_local_sales_state(self):
+        from core.sales import store as sales
+        sales.reset_ready()
+        sales.init()
+        for account_id, status, sync_status in (
+            (self.ids[1], "for_sale", "idle"), (self.ids[2], "listed", "success"),
+            (self.ids[3], "sold", "idle"), (self.ids[4], "for_sale", "failed"),
+        ):
+            item = sales.add_item(source_id="local", account_id=account_id, email="sale@example.test")
+            sales.patch_item(item["id"], {"status": status, "sync_status": sync_status})
+        sales.save_source({"id": "oracle", "name": "远端来源", "kind": "remote"})
+        sales.add_item(source_id="oracle", account_id=self.ids[0], email="remote@example.test")
+
+        preview = self.query_facets({})
+        self.assertEqual(1, preview["matched"])
+        self.assertEqual(1, sum(item["count"] for item in preview["facets"]["password"]))
+        # 先排除贩卖区再取数量上限，不能让销售账号占掉名额。
+        batch = self.create({"kind": "query", "query": {"limit": 1}})
+        targets = self.get(f'/batches/{batch["id"]}/targets')["items"]
+        self.assertEqual([str(self.ids[0])], [item["account_id"] for item in targets])
+
+    def test_query_sales_exclusion_preserves_plus_team_and_archive_scopes(self):
+        from core.sales import store as sales
+        from core.storage import postgres
+        from core.storage.teams import schema
+        sales.reset_ready()
+        sales.init()
+        schema.reset_ready()
+        schema.init()
+        plus_sale, plus_free, archived_sale, archived_free, team_sale, team_free = self.seed(records.ACCOUNTS, [
+            {"email": "plus-sale@example.test", "current_plan_type": "plus", "email_source": "outlook"},
+            {"email": "plus-free@example.test", "current_plan_type": "plus", "email_source": "outlook"},
+            {"email": "archived-sale@example.test", "archived": True, "email_source": "outlook"},
+            {"email": "archived-free@example.test", "archived": True, "email_source": "outlook"},
+            {"email": "team-sale@example.test", "email_source": "outlook"},
+            {"email": "team-free@example.test", "email_source": "outlook"},
+        ])
+        with postgres.connect() as conn, conn.cursor() as cur:
+            cur.execute(f"INSERT INTO {postgres.qualified('team_workspaces')} (workspace_id,name,manager_account_id) "
+                        "VALUES ('bulk-sales-team','批量范围测试',%s) RETURNING id", (self.ids[0],))
+            team_id = cur.fetchone()[0]
+            for account_id in (team_sale, team_free):
+                cur.execute(f"INSERT INTO {postgres.qualified('team_members')} "
+                            "(team_id,account_id,identity_key,role,membership_state) "
+                            "VALUES (%s,%s,%s,'member','joined')", (team_id, account_id, str(account_id)))
+        for account_id in (plus_sale, archived_sale, team_sale):
+            sales.add_item(source_id="local", account_id=account_id, email="sale@example.test")
+
+        for query, expected in (
+            ({"plus_scope": "plus"}, [plus_free]),
+            ({"team_scope": "team"}, [team_free]),
+            ({"archived": "only"}, [archived_free]),
+            ({"archived": "all"}, [*self.ids, plus_free, archived_free, team_free]),
+        ):
+            with self.subTest(query=query):
+                preview = self.query_facets(query)
+                self.assertEqual(len(expected), preview["matched"])
+                self.assertEqual(len(expected), sum(item["count"] for item in preview["facets"]["password"]))
+                batch = self.create({"kind": "query", "query": query})
+                targets = self.get(f'/batches/{batch["id"]}/targets')["items"]
+                self.assertEqual([str(account_id) for account_id in expected[::-1]],
+                                 [item["account_id"] for item in targets])
+
+    def test_query_can_select_released_sales_accounts(self):
+        from core.sales import store as sales
+        sales.reset_ready()
+        sales.init()
+        item = sales.add_item(source_id="local", account_id=self.ids[0], email="released@example.test")
+        sales.release_item(item["id"], archived=False)
+        preview = self.query_facets({})
+        self.assertEqual(5, preview["matched"])
+        batch = self.create({"kind": "query", "query": {}})
+        self.assertEqual(5, batch["target_count"])
+
+    def test_explicit_and_previous_batch_targets_keep_fixed_sales_accounts(self):
+        from core.sales import store as sales
+        sales.reset_ready()
+        sales.init()
+        sales.add_item(source_id="local", account_id=self.ids[0], email="explicit@example.test")
+        batch = self.create({"kind": "ids", "ids": [str(self.ids[0])]})
+        self.assertEqual(1, batch["target_count"])
+        copied = self.create({"kind": "batch_targets", "batch_id": batch["id"]})
+        targets = self.get(f'/batches/{copied["id"]}/targets')["items"]
+        self.assertEqual([str(self.ids[0])], [item["account_id"] for item in targets])
 
     def test_cursor_is_bound_to_resource_and_filters(self):
         batch = self.create()

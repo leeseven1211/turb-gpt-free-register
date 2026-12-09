@@ -203,9 +203,10 @@ def create_bulk_blueprint(_context):
         if cached and time.monotonic() - cached[0] < 30:
             data = cached[1]
         else:
-            data = {"facets": admin_repository.account_query_facets(spec), "as_of": datetime.now().astimezone().isoformat()}
+            data = {"facets": admin_repository.account_query_facets(spec, exclude_sales=True),
+                    "as_of": datetime.now().astimezone().isoformat()}
             try:
-                data["matched"] = admin_repository.account_query_count(spec)
+                data["matched"] = admin_repository.account_query_count(spec, exclude_sales=True)
             except Exception:
                 data["matched"] = None
             with _FACET_LOCK:

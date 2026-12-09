@@ -733,6 +733,7 @@ def _compile_account_predicates(
     *,
     team_scope: str = "all",
     plus_scope: str = "all",
+    exclude_sales: bool = False,
 ) -> tuple[list[str], list[Any]]:
     where: list[str] = []
     params: list[Any] = []
@@ -741,19 +742,21 @@ def _compile_account_predicates(
         where.append("a.archived IS TRUE")
     elif archived not in {"all", "include"}:
         where.append("a.archived IS FALSE")
-        if plus_scope == "non_plus" and team_scope == "non_team":
-            # 活跃列表排除仍由贩卖区管理的本机账号，保留源账号及其归档状态。
-            # local 是内置本机来源；远端来源的相同账号 ID 不能影响本机范围。
-            sales_items = postgres_store.qualified("sales_items")
-            with postgres_store.connect() as conn, conn.cursor() as cur:
-                cur.execute("SELECT to_regclass(%s)", (sales_items,))
-                sales_available = cur.fetchone()[0] is not None
-            if sales_available:
-                where.append(
-                    f"NOT EXISTS (SELECT 1 FROM {sales_items} sale_item"
-                    " WHERE sale_item.source_id='local' AND sale_item.account_id=a.id"
-                    " AND sale_item.sync_status<>'released')"
-                )
+    active_scope = (archived not in {"1", "true", "yes", "only", "all", "include"}
+                    and plus_scope == "non_plus" and team_scope == "non_team")
+    if exclude_sales or active_scope:
+        # 活跃列表与批量查询共用销售排除；批量范围不受 Plus、Team 或归档限制。
+        # local 是内置本机来源；远端来源的相同账号 ID 不能影响本机范围。
+        sales_items = postgres_store.qualified("sales_items")
+        with postgres_store.connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT to_regclass(%s)", (sales_items,))
+            sales_available = cur.fetchone()[0] is not None
+        if sales_available:
+            where.append(
+                f"NOT EXISTS (SELECT 1 FROM {sales_items} sale_item"
+                " WHERE sale_item.source_id='local' AND sale_item.account_id=a.id"
+                " AND sale_item.sync_status<>'released')"
+            )
     if plus_scope != "all":
         plus = _plus_plan_predicate(_ACCOUNT_PLAN_VALUE)
         where.append(plus if plus_scope == "plus" else f"NOT {plus}")
@@ -883,14 +886,14 @@ def _account_page_sql(
     return f"SELECT {selected} FROM {accounts} a{clause} ORDER BY a.id DESC LIMIT %s OFFSET %s"
 
 
-def account_query_facets(spec: dict) -> dict:
+def account_query_facets(spec: dict, *, exclude_sales: bool = False) -> dict:
     """批量创建页按需读取窄列选项，共用列表的自排除列语义。"""
     from core.accounts.query import normalize_query
     normalized = normalize_query(spec)
     filters = {key: ",".join(value) if isinstance(value, list) else value for key, value in normalized["filters"].items()}
     where, params = _compile_account_predicates(normalized["archived"], "", normalized["q"],
         normalized["date_from"], normalized["date_to"], {key: filters.get(key, "") for key in ("id", "email")},
-        team_scope=normalized["team_scope"], plus_scope=normalized["plus_scope"])
+        team_scope=normalized["team_scope"], plus_scope=normalized["plus_scope"], exclude_sales=exclude_sales)
     use_driver_cte = not (normalized["q"] or filters.get("id") or filters.get("email"))
     expressions = _account_facet_expressions(
         fallback_driver_sql="__lad.driver" if use_driver_cte else None,
@@ -948,11 +951,11 @@ def account_query_facets(spec: dict) -> dict:
         return _facet_dict(cur.fetchall())
 
 
-def account_query_count(spec: dict) -> int:
+def account_query_count(spec: dict, *, exclude_sales: bool = False) -> int:
     """与列表同一套谓词，只返回命中总数，供批量创建页显示实时范围。"""
     from core.accounts.query import compile_query
     try:
-        sql, params = compile_query(spec, strict=False)
+        sql, params = compile_query(spec, strict=False, exclude_sales=exclude_sales)
     except Exception:
         return 0
     with _connect() as conn, conn.cursor() as cur:
