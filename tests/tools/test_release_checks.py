@@ -229,6 +229,58 @@ def _git_source(root: Path) -> Path:
     return source
 
 
+@pytest.mark.parametrize("python_requires", [">=3.10", ">=3.11"])
+def test_release_records_project_python_requirement(tmp_path, python_requires):
+    """项目提高 Python 下界后仍可发布，且 manifest 记录真实要求。"""
+    source = _git_source(tmp_path)
+    (source / "pyproject.toml").write_text(
+        f'[project]\nname = "release-fixture"\nrequires-python = "{python_requires}"\n',
+        encoding="utf-8",
+    )
+    _commit_fixture_paths(source, ["pyproject.toml"])
+
+    release = prepare_release(source, tmp_path / "releases", "python-version")
+    manifest = json.loads((release / MANIFEST_NAME).read_text(encoding="utf-8"))
+    assert manifest["python_requires"] == python_requires
+    assert check_release(release)["ok"] is True
+
+
+@pytest.mark.parametrize("validate_project", [True, False])
+@pytest.mark.parametrize("manifest_requires", [">=3.10", ">=3.9", None])
+def test_release_rejects_manifest_python_requirement_mismatch(
+    tmp_path, manifest_requires, validate_project,
+):
+    """禁用依赖锁校验也不能允许 manifest 低报项目的 Python 下界。"""
+    source = _git_source(tmp_path)
+    (source / "pyproject.toml").write_text(
+        '[project]\nname = "release-fixture"\nrequires-python = ">=3.11"\n',
+        encoding="utf-8",
+    )
+    _commit_fixture_paths(source, ["pyproject.toml"])
+    release = prepare_release(source, tmp_path / "releases", "python-version")
+    marker = release / MANIFEST_NAME
+    manifest = json.loads(marker.read_text(encoding="utf-8"))
+    manifest["python_requires"] = manifest_requires
+    marker.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ReleaseError, match="python_requires"):
+        check_release(release, validate_project=validate_project)
+
+
+@pytest.mark.parametrize("project_text", [
+    '[project]\nrequires-python = ">=3.9"\n',
+    '[project]\nname = "release-fixture"\n[tool.fixture]\nrequires-python = ">=3.10"\n',
+])
+def test_release_requires_supported_python_from_project_table(tmp_path, project_text):
+    """低于受支持下界或仅在其他表声明要求的项目必须拒绝发布。"""
+    source = _git_source(tmp_path)
+    (source / "pyproject.toml").write_text(project_text, encoding="utf-8")
+    _commit_fixture_paths(source, ["pyproject.toml"])
+
+    with pytest.raises(ReleaseError, match="Python"):
+        prepare_release(source, tmp_path / "releases", "unsupported-python")
+
+
 def test_prepare_manifest_and_atomic_switch_are_recoverable(tmp_path):
     source = _git_source(tmp_path)
     releases = tmp_path / "releases"
@@ -716,6 +768,7 @@ def _manifest_only_release_fixture(root: Path, *, nested_manifest=False) -> Path
     root.mkdir()
     contents = {
         "app.py": "VALUE = 1\n",
+        "pyproject.toml": '[project]\nrequires-python = ">=3.10"\n',
         "requirements.txt": "example-runtime==1.0\n",
         "requirements-dev.txt": "example-development==1.0\n",
     }
@@ -802,7 +855,7 @@ def test_release_checker_rejects_unrecorded_nested_manifest_name(tmp_path):
 
 def test_release_checker_hashes_recorded_nested_manifest_name(tmp_path):
     release = _manifest_only_release_fixture(tmp_path / "nested-recorded", nested_manifest=True)
-    assert check_release(release, validate_project=False)["files"] == 4
+    assert check_release(release, validate_project=False)["files"] == 5
     (release / "docs" / "release-manifest.json").write_text("tampered\n", encoding="utf-8")
     with pytest.raises(ReleaseError, match="文件校验失败"):
         check_release(release, validate_project=False)

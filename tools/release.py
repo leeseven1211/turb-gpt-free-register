@@ -199,13 +199,30 @@ def _lock_checker():
     return validate_locks
 
 
-def _validate_project_files(root: Path, *, pre_dashboard_release: bool = False) -> dict[str, int]:
+def _project_python_requires(root: Path) -> str:
+    """读取项目的 Python 下界，历史发布包仍允许声明 >=3.10。"""
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        # Python 3.10 复用 pip 的 TOML 解析器，保持历史发布工具可执行。
+        from pip._vendor import tomli as tomllib
+
     pyproject = root / "pyproject.toml"
     if not pyproject.is_file():
         raise ReleaseError("缺少 pyproject.toml")
-    text = pyproject.read_text(encoding="utf-8")
-    if not re.search(r"(?m)^\s*requires-python\s*=\s*[\"']>=3\.10[\"']\s*$", text):
-        raise ReleaseError("pyproject.toml 必须声明 Python >=3.10")
+    try:
+        project = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {})
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise ReleaseError("无法读取 pyproject.toml 的 Python 要求") from exc
+    requirement = project.get("requires-python") if isinstance(project, dict) else None
+    match = re.fullmatch(r">=3\.(\d+)", requirement) if isinstance(requirement, str) else None
+    if match is None or int(match.group(1)) < 10:
+        raise ReleaseError("pyproject.toml 的 [project].requires-python 必须声明 Python >=3.10 或更高的 3.x 下界")
+    return requirement
+
+
+def _validate_project_files(root: Path, *, pre_dashboard_release: bool = False) -> dict[str, int]:
+    _project_python_requires(root)
     if not pre_dashboard_release and (root / FRONTEND_PACKAGE).is_file():
         if not (root / FRONTEND_LOCK).is_file():
             raise ReleaseError(f"总览前端发布文件缺失: {FRONTEND_LOCK}")
@@ -256,12 +273,15 @@ def _verified_pre_dashboard_release(manifest: dict[str, Any]) -> bool:
     return True
 
 
-def _manifest_for(release_id: str, source_commit: str, files: list[dict[str, Any]], locks: dict[str, str]) -> dict[str, Any]:
+def _manifest_for(
+    release_id: str, source_commit: str, files: list[dict[str, Any]],
+    locks: dict[str, str], python_requires: str = ">=3.10",
+) -> dict[str, Any]:
     return {
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "release_id": release_id,
         "source_commit": source_commit,
-        "python_requires": ">=3.10",
+        "python_requires": python_requires,
         "generated_at": _utc_now(),
         "files": files,
         "locks": locks,
@@ -315,7 +335,7 @@ def prepare_release(source: Path | str, releases_dir: Path | str, release_id: st
             for name in _project_lock_names(staging)
             if (staging / name).is_file()
         }
-        manifest = _manifest_for(safe_id, source_commit, files, locks)
+        manifest = _manifest_for(safe_id, source_commit, files, locks, _project_python_requires(staging))
         _write_json_atomic(staging / MANIFEST_NAME, manifest)
         check_release(staging, expected_release_id=safe_id, validate_project=True)
         os.replace(staging, final_dir)
@@ -352,8 +372,6 @@ def check_release(
         r"[0-9a-fA-F]{7,64}", str(manifest["source_commit"])
     ):
         raise ReleaseError("manifest source_commit 无效")
-    if manifest.get("python_requires") != ">=3.10":
-        raise ReleaseError("manifest python_requires 必须为 >=3.10")
     entries = manifest.get("files")
     if not isinstance(entries, list) or not entries:
         raise ReleaseError("manifest files 不能为空")
@@ -386,6 +404,8 @@ def check_release(
         extras = sorted(actual - recorded)
         missing = sorted(recorded - actual)
         raise ReleaseError(f"release 文件清单不一致: extras={extras[:5]} missing={missing[:5]}")
+    if manifest.get("python_requires") != _project_python_requires(root):
+        raise ReleaseError("manifest python_requires 与 pyproject.toml 的 Python 要求不一致")
 
     pre_dashboard = allow_archived_layout and _verified_pre_dashboard_release(manifest)
     locks = manifest.get("locks")
