@@ -16,7 +16,13 @@ export function useSalesList(api:SalesApi,notify:(message:string)=>void=()=>{},o
       const params:SalesListParams={page:page.value,page_size:pageSize.value,status:status.value,shop_id:shopId.value,source_id:sourceId.value,q:query.value};
       const result=await api.list(params);
       if(current!==generation)return;
-      items.value=result.items;total.value=result.total;counts.value=result.counts;
+      total.value=result.total;counts.value=result.counts;
+      if(page.value>pages.value){
+        page.value=pages.value;
+        await refresh();
+        return;
+      }
+      items.value=result.items;
     } catch(cause) {
       if(current!==generation)return;
       error.value=cause instanceof Error?cause.message:'销售列表加载失败，请稍后重试。';
@@ -38,6 +44,19 @@ export function useSalesList(api:SalesApi,notify:(message:string)=>void=()=>{},o
     }
     catch(cause){notify(cause instanceof Error?cause.message:'批量修改状态失败，请稍后重试。');}
   }
+  async function releaseItems(ids:number[]) {
+    const result=await api.releaseItems({item_ids:ids});
+    const next=new Set(selected.value);
+    for(const item of result.items){
+      if(item.status==='released'&&!item.error_code)next.delete(item.id);
+      else next.add(item.id);
+    }
+    selected.value=next;
+    onBatchResult(result.items);
+    const summary=`已移出贩卖区 ${result.released_count} 项`;
+    notify(result.failed_count?`${summary}，失败 ${result.failed_count} 项`:summary);
+    await refresh();
+  }
   function setPage(value:number){const next=Math.min(pages.value,Math.max(1,value));if(next===page.value)return;page.value=next;void refresh();}
   function setSize(value:number){if(value===pageSize.value)return;pageSize.value=value;page.value=1;void refresh();}
   function setVisible(value:boolean){
@@ -46,5 +65,5 @@ export function useSalesList(api:SalesApi,notify:(message:string)=>void=()=>{},o
     void refresh();
   }
   return {items,total,page,pageSize,status,shopId,sourceId,query,counts,pages,selected,loading,error,visible,
-    refresh,setVisible,setStatus,toggle,togglePage,clearSelection,changeStatus,setPage,setSize};
+    refresh,setVisible,setStatus,toggle,togglePage,clearSelection,changeStatus,releaseItems,setPage,setSize};
 }

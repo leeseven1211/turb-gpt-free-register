@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue';
+import {computed,nextTick,onBeforeUnmount,onMounted,ref,watch} from 'vue';
 import ListPagination from '../../components/ListPagination.vue';
 import TableState from '../../components/TableState.vue';
 import type {SalesApi,SalesEvent,SalesItem,SalesProduct,SalesShop,SalesSource,SalesReceipt} from '../../api/sales';
@@ -15,12 +15,14 @@ const jobsOpen=ref(false),jobs=ref<Awaited<ReturnType<SalesApi['jobs']>>['jobs']
 const eventsOpen=ref(false),events=ref<SalesEvent[]>([]),eventsItem=ref<SalesItem|null>(null),eventsLoading=ref(false),eventsError=ref('');
 const batchReceipts=ref<SalesReceipt[]>([]);
 const listingShopId=ref<number|null>(null),listingProductId=ref<number|null>(null),listingBusy=ref(false);
+const releaseIds=ref<number[]|null>(null),releaseBusy=ref(false),releaseError=ref('');
 const addOpen=ref(false),addSourceId=ref('local'),addAccountIds=ref(''),addBusy=ref(false);
 const sourceDraft=ref<Partial<SalesSource>>({id:'',name:'',kind:'remote',base_url:'',auth_env:'',enabled:true});
 const shopDraft=ref<Partial<SalesShop>>({name:'',platform:'liandong',base_url:'https://wzyp.cn',token_env:'',enabled:false,owner_id:props.executorId,sync_interval:60});
 const editingShopId=ref<number|null>(null),editingSourceId=ref<string|null>(null);
 const deletingShop=ref<SalesShop|null>(null),deleteBusy=ref(false),deleteError=ref('');
 const dialog=ref<HTMLElement|null>(null),restoreFocus=ref<HTMLElement|null>(null);
+const workspace=ref<HTMLElement|null>(null);
 const statusTabs=[['','全部','all'],['for_sale','待售','for_sale'],['listed','已上架','listed'],['sold','已售出','sold']] as const;
 const statusLabel=(value:string)=>({for_sale:'待售',listed:'已上架',sold:'已售出'} as Record<string,string>)[value]||value||'全部';
 const syncLabel=(item:SalesItem)=>item.sync_status==='idle'?(item.listed_at?'已同步':item.status==='for_sale'?'未上架':'手工标记'):({pending:'等待上架',running:'同步中',success:'已同步',failed:'同步失败',paused:'已暂停',unknown:'待确认'} as Record<string,string>)[item.sync_status]||'待确认';
@@ -38,6 +40,7 @@ const ownerWarning=computed(()=>{const shop=shops.value.find(item=>item.id===lis
 function report(message:string){notify(message);}
 const list=useSalesList(props.api,(message)=>report(message),items=>{batchReceipts.value=items.filter(item=>item.status==='failed'||Boolean(item.error_code));});
 const selectedCount=computed(()=>list.selected.value.size),pageSelected=computed(()=>list.items.value.length>0&&list.items.value.every(item=>list.selected.value.has(item.id)));
+const dialogOpen=computed(()=>Boolean(releaseIds.value)||listingOpen.value||managementOpen.value||jobsOpen.value||eventsOpen.value||addOpen.value);
 let metaGeneration=0,jobsGeneration=0,eventsGeneration=0;
 async function loadMeta(){
   const current=++metaGeneration;metaLoading.value=true;metaError.value='';
@@ -60,6 +63,24 @@ async function submitListing(){
   try{const result=await props.api.listItems({shop_id:listingShopId.value,product_id:listingProductId.value,item_ids:[...list.selected.value],request_key:globalThis.crypto?.randomUUID?.()||`sales-${Date.now()}`});list.clearSelection();listingOpen.value=false;report(`上架任务已受理：${result.task_id}`);await list.refresh();}
   catch(cause){report(cause instanceof Error?cause.message:'上架任务提交失败，请重试。');}
   finally{listingBusy.value=false;}
+}
+function openRelease(ids:number[],event:MouseEvent){
+  if(!ids.length||dialogOpen.value)return;
+  restoreFocus.value=event.currentTarget as HTMLElement;
+  releaseIds.value=[...ids];releaseError.value='';
+  void focusDialog();
+}
+async function submitRelease(){
+  if(!releaseIds.value||releaseBusy.value)return;
+  releaseBusy.value=true;releaseError.value='';
+  try{await list.releaseItems(releaseIds.value);}
+  catch(cause){
+    releaseError.value=cause instanceof TypeError?'网络请求失败，请重试。'
+      :cause instanceof Error?cause.message:'移出请求失败，请重试。';
+    return;
+  }
+  finally{releaseBusy.value=false;}
+  closeDialogs();
 }
 async function submitAdd(){
   const ids=addAccountIds.value.split(/[,\s，]+/).map(value=>Number(value)).filter(value=>Number.isSafeInteger(value)&&value>0);
@@ -124,8 +145,22 @@ async function saveShop(){
   try{await props.api.saveShop(payload);report('店铺已保存。');await loadMeta();editingShopId.value=null;shopDraft.value={name:'',platform:'liandong',base_url:'https://wzyp.cn',token_env:'',enabled:false,owner_id:props.executorId,sync_interval:60};}catch(cause){report(cause instanceof Error?cause.message:'店铺保存失败，请重试。');}
 }
 async function focusDialog(){await new Promise(resolve=>requestAnimationFrame(resolve));dialog.value?.querySelector<HTMLElement>('button,input,select')?.focus();}
-function closeDialogs(){if(deleteBusy.value)return;listingOpen.value=false;managementOpen.value=false;jobsOpen.value=false;eventsOpen.value=false;addOpen.value=false;deletingShop.value=null;deleteError.value='';jobsGeneration++;eventsGeneration++;restoreFocus.value?.focus?.({preventScroll:true});restoreFocus.value=null;}
-function onKeydown(event:KeyboardEvent){if(event.key==='Escape'&&(listingOpen.value||managementOpen.value||jobsOpen.value||eventsOpen.value||addOpen.value)){event.preventDefault();closeDialogs();}}
+function closeDialogs(){
+  if(deleteBusy.value||releaseBusy.value)return;
+  const trigger=restoreFocus.value;
+  if(releaseIds.value){
+    releaseIds.value=null;releaseError.value='';
+    void nextTick(()=>{
+      const target=trigger?.isConnected?trigger:workspace.value?.querySelector<HTMLElement>('[data-sales-refresh]');
+      target?.focus({preventScroll:true});
+    });
+  }else{
+    trigger?.focus({preventScroll:true});
+  }
+  listingOpen.value=false;managementOpen.value=false;jobsOpen.value=false;eventsOpen.value=false;addOpen.value=false;
+  deletingShop.value=null;deleteError.value='';jobsGeneration++;eventsGeneration++;restoreFocus.value=null;
+}
+function onKeydown(event:KeyboardEvent){if(event.key==='Escape'&&dialogOpen.value){event.preventDefault();closeDialogs();}}
 const jobActionLabel=(value:string)=>({sync:'同步店铺',list:'上架商品',sales_sync:'销售同步'} as Record<string,string>)[value]||value||'销售任务';
 const jobStatusLabel=(value:string)=>({queued:'排队中',waiting:'等待中',running:'执行中',settling:'收口中',success:'已完成',completed:'已完成',failed:'失败',partial_success:'部分成功',interrupted:'已中断',cancelling:'停止中',cancelled:'已取消',stopped:'已停止',for_sale:'待售',listed:'已上架',sold:'已售出',archived:'已归档'} as Record<string,string>)[value]||value||'待确认';
 function jobSummary(value:unknown){
@@ -152,7 +187,7 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
 </script>
 <template>
   <section v-show="visible" class="sales-page" aria-label="贩卖区">
-    <div class="ui-list sales-workspace">
+    <div ref="workspace" class="ui-list sales-workspace" :inert="Boolean(releaseIds)">
       <div class="sales-tabs-bar">
         <div class="sales-tabs" role="tablist" aria-label="销售状态">
           <button v-for="[value,label,key] in statusTabs" :key="key" type="button" role="tab" :data-status="key" :aria-selected="list.status.value===value" :class="{'is-active':list.status.value===value}" @click="list.setStatus(value)">{{label}}<span>{{list.counts.value[key as keyof typeof list.counts.value]}}</span></button>
@@ -171,6 +206,7 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
             <button type="button" class="ui-button" data-bulk-status="listed" @click="list.changeStatus('listed')">标记已上架</button>
             <button type="button" class="ui-button" data-bulk-status="sold" @click="list.changeStatus('sold')">标记已售出</button>
             <button type="button" class="ui-button" data-bulk-status="for_sale" @click="list.changeStatus('for_sale')">撤销售出</button>
+            <button type="button" class="ui-button" data-bulk-release @click="openRelease([...list.selected.value],$event)">移出贩卖区</button>
           </div>
         </div>
         <div class="ui-list-toolbar__actions">
@@ -179,7 +215,7 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
         </div>
       </div>
       <div v-if="metaError" class="ui-list-feedback is-error sales-meta-error" data-sales-meta-error role="alert"><span>{{metaError}}</span><button type="button" class="ui-link" :disabled="metaLoading" @click="loadMeta">重试</button></div>
-      <div v-if="batchReceipts.length" class="ui-list-feedback is-error sales-receipt-banner" data-sales-batch-receipts role="alert"><div class="sales-receipt-head"><span>部分条目状态更新失败（已保留勾选以便重试）：</span><button type="button" class="ui-link" data-dismiss-receipts @click="batchReceipts=[]">关闭</button></div><ul class="sales-receipt-list"><li v-for="receipt in batchReceipts" :key="receipt.id">#{{receipt.id}} · {{receipt.status}}<template v-if="receipt.error_code"> · {{receipt.error_code}}</template><template v-if="receipt.message">：{{receipt.message}}</template></li></ul></div>
+      <div v-if="batchReceipts.length" class="ui-list-feedback is-error sales-receipt-banner" data-sales-batch-receipts role="alert"><div class="sales-receipt-head"><span>以下条目处理失败，已保留勾选以便重试。</span><button type="button" class="ui-link" data-dismiss-receipts @click="batchReceipts=[]">关闭</button></div><ul class="sales-receipt-list"><li v-for="receipt in batchReceipts" :key="receipt.id">#{{receipt.id}} · {{receipt.status}}<template v-if="receipt.error_code"> · {{receipt.error_code}}</template><template v-if="receipt.message">：{{receipt.message}}</template></li></ul></div>
       <div v-for="shop in syncErrors" :key="shop.id" class="sales-sync-error" :data-shop-sync-error="shop.id" role="alert"><strong>{{shop.name}}：{{syncError(shop)}}</strong><span>上次成功同步：{{syncTime(shop.last_synced_at)}}；列表保留上次确认的数据。</span></div>
       <div class="ui-table-scroll">
         <table class="ui-table ui-table--sticky-end sales-table">
@@ -193,15 +229,29 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
               <td><strong>{{item.shop_name||'未上架'}}</strong><small>{{item.product_name||'尚未选择商品'}}</small></td>
               <td><strong>{{displayAmount(item)}}</strong><small>{{amountLabel(item)}}</small><small v-if="item.order_ref">{{item.order_ref}}</small></td>
               <td><span class="ui-badge" :class="item.sync_status==='failed'?'ui-badge--danger':item.sync_status==='running'?'ui-badge--active':''">{{syncLabel(item)}}</span><small v-if="item.archive_pending" class="sales-warning">归档待办</small><small v-if="item.archived" class="sales-muted">来源已归档</small></td>
-              <td><button type="button" class="ui-link" @click="openEvents(item)">历史</button></td>
+              <td><div class="sales-row-actions">
+                <button type="button" class="ui-link" @click="openEvents(item)">历史</button>
+                <button type="button" class="ui-link" :data-release-item="item.id" @click="openRelease([item.id],$event)">移出贩卖区</button>
+              </div></td>
             </tr>
           </tbody>
         </table>
       </div>
       <ListPagination :page="list.page.value" :size="list.pageSize.value" :pages="list.pages.value" :total="list.total.value" :busy="list.loading.value" :page-sizes="[20,50,100]" label="销售条目分页" @update:page="list.setPage" @update:size="list.setSize"/>
     </div>
-    <div v-if="listingOpen||addOpen||managementOpen||jobsOpen||eventsOpen" ref="dialog" class="sales-modal-backdrop" @click.self="closeDialogs">
-      <section v-if="listingOpen" class="sales-dialog" role="dialog" aria-modal="true" aria-labelledby="salesListingTitle"><header><div><h2 id="salesListingTitle">选择店铺商品</h2><p>将 {{selectedCount}} 个销售条目提交为持久上架任务。</p></div><button type="button" class="ui-button" @click="closeDialogs">关闭</button></header>
+    <div v-if="dialogOpen" ref="dialog" class="sales-modal-backdrop" @click.self="closeDialogs">
+      <section v-if="releaseIds" class="sales-dialog" role="alertdialog" aria-modal="true" aria-labelledby="salesReleaseTitle" aria-describedby="salesReleaseImpact" :aria-busy="releaseBusy">
+        <header><div><h2 id="salesReleaseTitle">移出贩卖区</h2><p>将 {{releaseIds.length}} 个销售条目移出贩卖区。</p></div></header>
+        <div class="sales-dialog-body">
+          <div id="salesReleaseImpact">源账号、销售历史和原归档状态会保留。有关联库存的条目请先撤回平台库存。同店有活动销售任务时，请等任务结束再操作。已有成交或订单的条目无法移出。</div>
+          <div v-if="releaseError" class="sales-notice sales-notice--warning" role="alert">{{releaseError}}</div>
+        </div>
+        <footer>
+          <button type="button" class="ui-button" data-cancel-release :disabled="releaseBusy" @click="closeDialogs">取消</button>
+          <button type="button" class="ui-button ui-button--primary" data-confirm-release :disabled="releaseBusy" @click="submitRelease">{{releaseBusy?'移出中…':'确认移出'}}</button>
+        </footer>
+      </section>
+      <section v-else-if="listingOpen" class="sales-dialog" role="dialog" aria-modal="true" aria-labelledby="salesListingTitle"><header><div><h2 id="salesListingTitle">选择店铺商品</h2><p>将 {{selectedCount}} 个销售条目提交为持久上架任务。</p></div><button type="button" class="ui-button" @click="closeDialogs">关闭</button></header>
 <div class="sales-dialog-body"><label>店铺<select v-model="listingShopId" @change="loadProducts(listingShopId)"><option :value="null">请选择</option><option v-for="shop in shops" :key="shop.id" :value="shop.id">{{shop.name}}</option></select></label><p v-if="ownerWarning" class="sales-notice sales-notice--warning">{{ownerWarning}}</p><label>商品<select v-model="listingProductId"><option :value="null">请选择</option><option v-for="product in products" :key="product.id" :value="product.id" :disabled="product.status==='unavailable'">{{product.name}} · {{product.goods_key}}</option></select></label></div><footer><button type="button" class="ui-button" @click="closeDialogs">取消</button><button type="button" class="ui-button ui-button--primary" data-listing-submit :disabled="listingBusy" @click="submitListing">{{listingBusy?'提交中…':'提交上架'}}</button></footer></section>
 
       <section v-else-if="addOpen" class="sales-dialog" role="dialog" aria-modal="true" aria-labelledby="salesAddTitle"><header><div><h2 id="salesAddTitle">加入待售</h2><p>只读取所选来源的账号摘要，不显示密码、Token 或完整交付材料。</p></div><button type="button" class="ui-button" @click="closeDialogs">关闭</button></header>
