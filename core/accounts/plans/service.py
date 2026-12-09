@@ -18,7 +18,10 @@ from core.operations import run_log as task_run_log
 from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
 from core.accounts.plans.client import check_account_plan
-from core.accounts.plans.promotion import sanitize_promotion_text
+from core.accounts.plans.promotion import (
+    normalize_duration_num_periods, normalize_duration_period, primary_plan_promotion,
+    promotion_label, sanitize_promotion_text,
+)
 from core.operations.reporter import TaskReporter
 from core.operations.executor import configured_workers, operation_log_context
 from core.operations.executor import executor as _ACCOUNT_EXECUTOR
@@ -378,6 +381,35 @@ def _record_promotion_queries(reporter, result: dict) -> None:
         )
 
 
+def _plan_promotion_log_summary(result: dict) -> str:
+    """只概述本次响应，缺少套餐记录时不能推断为无优惠。"""
+    raw = result.get("account_promotions")
+    promotions = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    summaries = []
+    for plan, label in (("team", "Team"), ("plus", "Plus"), ("go", "Go")):
+        items = [item for item in promotions if item.get("plan") == plan]
+        if not items:
+            description = "未记录"
+        else:
+            selected = primary_plan_promotion(items, plan)
+            if selected.get("kind") not in {"free_trial", "discount", "other_promo", "none"}:
+                description = "活动未识别"
+            else:
+                description = promotion_label({f"plus_promo_{key}": selected.get(key) for key in (
+                    "kind", "discount_percentage", "duration_num_periods", "duration_period",
+                )})
+                if selected.get("kind") == "other_promo":
+                    periods = normalize_duration_num_periods(selected.get("duration_num_periods"))
+                    period = normalize_duration_period(selected.get("duration_period"))
+                    unit = {"day": "天", "week": "周", "month": "个月", "year": "年"}.get(
+                        (period or "").lower(), period,
+                    )
+                    if periods is not None and unit:
+                        description += f" {periods} {unit}"
+        summaries.append(f"{label}：{description}")
+    return "；".join(summaries)
+
+
 def _checkout_summary(result: dict) -> dict:
     """套餐成功与支付预检成功分别统计，半价不按零金额判断成功。"""
     items = [item for item in (result.get("account_promotions") or []) if isinstance(item, dict)
@@ -678,10 +710,15 @@ def _run_country_plan_checks(
                     rows, progress = plan_countries.update_country_progress(
                         account_id, country, progress, action="auth_retry", fence=fence,
                     )
+            query_detail = dict(records[0])
+            snapshot = query_detail.pop("promotion_query_snapshot", None)
+            if isinstance(snapshot, dict):
+                query_detail.update(snapshot)
             reporter.note(
-                f"{country} 套餐查询{'成功' if answer.get('ok') else '失败，继续其他国家'}",
+                (f"{country} 套餐查询成功：{_plan_promotion_log_summary(answer)}"
+                 if answer.get("ok") else f"{country} 套餐查询失败，继续其他国家"),
                 stage="plan_check", level="INFO" if answer.get("ok") else "WARNING",
-                detail={"country": country, "ok": bool(answer.get("ok")), "error": sanitize_promotion_text(answer.get("error"))},
+                detail={**query_detail, "error": sanitize_promotion_text(answer.get("error"))},
             )
         if not made_progress:
             pending = [state for state in progress["countries"].values() if state["pending"]]
@@ -707,6 +744,11 @@ def _run_country_plan_checks(
     if result["failed_countries"]:
         message += "；失败国家：" + "、".join(result["failed_countries"])
     message += _checkout_message(result)
+    message += "\n" + "\n".join(
+        f"{row['country']}：{_plan_promotion_log_summary(row.get('result') or {})}"
+        if row.get("status") == "success" else f"{row['country']}：本次查询失败"
+        for row in rows
+    )
     task_status = ("partial_success" if result["ok"] and (result["plan_check_partial"] or _checkout_summary(result)["checkout_failed_count"])
                    else "success" if result["ok"] else "failed")
     if any_plan_queried:
@@ -714,7 +756,16 @@ def _run_country_plan_checks(
             "plan_check",
             "success" if result["ok"] else "failed",
             message,
-            **({"detail": {"partial_success": True}} if task_status == "partial_success" else {}),
+            detail={
+                **{key: result.get(key) for key in (
+                    "current_plan_type", "checked_at", "plan_check_countries", "country_success_count",
+                    "country_total_count", "failed_countries", "account_promotions",
+                )},
+                "country_results": [{key: row.get(key) for key in (
+                    "country", "status", "checked_at", "http_status", "error",
+                )} for row in rows],
+                **({"partial_success": True} if task_status == "partial_success" else {}),
+            },
         )
     summary = _plan_result_summary(result)
     reporter.finish(status=task_status, message=message,
@@ -744,10 +795,10 @@ def _interrupted_country_result(account_id: int, error_result: dict, *, fence: d
 def _log_plan_result(email: str, trigger: str, result: dict) -> None:
     if result.get("ok"):
         logger.info(
-            "[Plan] 后台查询成功: %s, plan=%s, plus_promo=%s, trigger=%s",
+            "[Plan] 后台查询成功: %s, plan=%s, %s, trigger=%s",
             email,
             result.get("current_plan_type") or "unknown",
-            result.get("plus_promo_kind") or "none",
+            _plan_promotion_log_summary(result),
             trigger,
         )
     else:
@@ -967,7 +1018,7 @@ def _run_plan_check(
         )
         reporter.stage(
             "plan_check", "success" if result.get("ok") else "failed",
-            "套餐查询成功" if result.get("ok") else "套餐查询失败",
+            f"套餐查询成功：{_plan_promotion_log_summary(result)}" if result.get("ok") else "套餐查询失败",
             level="INFO" if result.get("ok") else "ERROR",
             detail={
                 "http_status": result.get("http_status"),
@@ -980,7 +1031,8 @@ def _run_plan_check(
         summary = _plan_result_summary(result)
         reporter.finish(
             status=task_status,
-            message=("套餐查询成功" + _checkout_message(result)) if result.get("ok") else "套餐查询失败",
+            message=(f"套餐查询成功：{_plan_promotion_log_summary(result)}" + _checkout_message(result))
+            if result.get("ok") else "套餐查询失败",
             error=result.get("error") if not result.get("ok") else None,
             result_summary=summary,
             diagnostic=observe(result, summary, task_status),
