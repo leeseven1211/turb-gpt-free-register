@@ -1,12 +1,10 @@
 import type {OperationTask, OperationRun, ErrorInfo, TaskAction} from '../../api/tasks';
 import {shortErrorLabel} from '../../shared/errorLabels';
 import {formatDateTime} from '../../shared/time';
-import {diagnosticCategoryLabels, diagnosticLocation, diagnosticStateLabels} from './diagnostic';
+import {diagnosticLocation} from './diagnostic';
 export {formatDateTime} from '../../shared/time';
 
 export const labels: Record<string, Record<string, string>> = {
-  reason_category: diagnosticCategoryLabels,
-  diagnostic_state: diagnosticStateLabels,
   status: {
     queued:'排队中', pending:'排队中', running:'运行中', waiting:'等待中', stopping:'停止中', cancelling:'停止中', settling:'收尾中',
     failed:'失败', partial_success:'部分成功', password_confirmation_pending:'失败', success:'成功', stopped:'已停止', cancelled:'已取消', interrupted:'执行中断',
@@ -106,7 +104,7 @@ export function label(group: string, value: unknown): string {
     if (Object.hasOwn(teamTaskTypeLabels, key)) return teamTaskTypeLabels[key];
     return Object.hasOwn(labels.task_type, key) ? labels.task_type[key] : key || '—';
   }
-  return labels[group === 'failure_step' ? 'stage' : group]?.[key] || key || '—';
+  return labels[group]?.[key] || key || '—';
 }
 export function formatDuration(value: unknown): string {
   if (value == null || !Number.isFinite(Number(value))) return '—';

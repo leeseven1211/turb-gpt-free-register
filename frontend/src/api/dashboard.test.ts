@@ -17,10 +17,13 @@ describe('dashboard API',()=>{
   const send=vi.fn(async(path:string,options?:RequestInit)=>({path,signal:options?.signal}));
   const api=createDashboardApi(send);
   const controller=new AbortController();
-  await expect(api.registrationDaily?.('2026-11-20','2026-11-26',controller.signal)).resolves.toEqual({
+  await expect(api.registrationDaily?.({from:'2026-11-20',to:'2026-11-26'},controller.signal)).resolves.toEqual({
    path:'/api/dashboard/registration-daily?date_from=2026-11-20&date_to=2026-11-26',signal:controller.signal,
   });
-  await expect(api.registrationDaily?.(undefined,undefined,controller.signal)).resolves.toEqual({
+  await expect(api.registrationDaily?.({recentDataDays:7},controller.signal)).resolves.toEqual({
+   path:'/api/dashboard/registration-daily?recent_data_days=7',signal:controller.signal,
+  });
+  await expect(api.registrationDaily?.(undefined,controller.signal)).resolves.toEqual({
    path:'/api/dashboard/registration-daily',signal:controller.signal,
   });
  });

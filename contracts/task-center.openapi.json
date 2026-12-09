@@ -189,51 +189,6 @@
               "type": "string",
               "default": "1"
             }
-          },
-          {
-            "name": "failure_step",
-            "in": "query",
-            "required": false,
-            "description": "规范诊断的失败步骤，与当前步骤 stage 独立",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "reason_category",
-            "in": "query",
-            "required": false,
-            "description": "规范诊断的一级原因类别",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "reason_code",
-            "in": "query",
-            "required": false,
-            "description": "当前 Run 有效诊断的主原因代码",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "diagnostic_state",
-            "in": "query",
-            "required": false,
-            "description": "诊断状态：ready、legacy、stale",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "include_diagnostic_facets",
-            "in": "query",
-            "required": false,
-            "description": "同时返回规范原因分面和覆盖说明",
-            "schema": {
-              "type": "boolean"
-            }
           }
         ],
         "responses": {
@@ -439,7 +394,7 @@
     "/api/operations/{task_id}/runs/{run_id}/logs": {
       "get": {
         "operationId": "getOperationLogs",
-        "summary": "增量读取运行日志",
+        "summary": "分页读取本次运行日志，支持全文和阶段搜索",
         "parameters": [
           {
             "name": "task_id",
@@ -477,6 +432,34 @@
               "type": "integer",
               "default": 500,
               "maximum": 2000
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "向前读取此字节之前的完整记录，与 cursor 互斥",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "required": false,
+            "description": "业务步骤 ID 或原始阶段",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "对本 Run 已保存全文进行普通文本搜索",
+            "schema": {
+              "type": "string",
+              "maxLength": 1000
             }
           }
         ],
@@ -1281,6 +1264,94 @@
           }
         }
       }
+    },
+    "/api/operations/{task_id}/runs/{run_id}/logs/download": {
+      "get": {
+        "operationId": "downloadOperationLogs",
+        "summary": "流式下载本次运行已保存的完整日志",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "description": "任务 ID",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "description": "执行实例 ID",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "required": false,
+            "description": "业务步骤 ID 或原始阶段",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "对本 Run 已保存全文进行普通文本搜索",
+            "schema": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "text",
+                "jsonl"
+              ],
+              "default": "text"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "脱敏日志文件",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "任务或执行实例不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "参数无效"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1814,6 +1885,26 @@
           "fields": {
             "type": "object",
             "additionalProperties": true
+          },
+          "capture_id": {
+            "type": "string"
+          },
+          "part": {
+            "type": "integer"
+          },
+          "parts": {
+            "type": "integer"
+          },
+          "truncations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "capture_previous_tail": {
+            "type": "string",
+            "description": "长日志前段的脱敏尾部，用于跨段关键词检索"
           }
         },
         "required": [],
@@ -2291,9 +2382,6 @@
             "items": {
               "$ref": "#/components/schemas/OperationBatch"
             }
-          },
-          "diagnostic_coverage": {
-            "$ref": "#/components/schemas/DiagnosticCoverage"
           }
         },
         "required": [
@@ -2433,6 +2521,34 @@
             "items": {
               "type": "object",
               "additionalProperties": true
+            }
+          },
+          "record_status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "gaps",
+              "unknown"
+            ],
+            "description": "过程记录完整性，独立于业务完成状态"
+          },
+          "record_gaps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step_id": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "step_id",
+                "reason"
+              ],
+              "additionalProperties": false
             }
           }
         },
@@ -2801,6 +2917,31 @@
           },
           "run_terminal": {
             "type": "boolean"
+          },
+          "start_cursor": {
+            "type": "integer"
+          },
+          "end_cursor": {
+            "type": "integer"
+          },
+          "has_before": {
+            "type": "boolean"
+          },
+          "has_after": {
+            "type": "boolean"
+          },
+          "unavailable_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "search_scope": {
+            "type": "string",
+            "enum": [
+              "full_run",
+              "byte_window"
+            ]
           }
         },
         "required": [
@@ -4152,43 +4293,6 @@
             "additionalProperties": false
           }
         ]
-      },
-      "DiagnosticCoverage": {
-        "type": "object",
-        "properties": {
-          "total": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "ready": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "legacy": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "stale": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "complete": {
-            "type": "boolean"
-          },
-          "scope": {
-            "type": "string",
-            "const": "filters_without_diagnostic_dimensions"
-          }
-        },
-        "required": [
-          "total",
-          "ready",
-          "legacy",
-          "stale",
-          "complete",
-          "scope"
-        ],
-        "additionalProperties": false
       },
       "DiagnosticManifest": {
         "type": "object",

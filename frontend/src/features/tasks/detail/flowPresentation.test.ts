@@ -16,6 +16,23 @@ const execution = (extra: Partial<NonNullable<Step['execution']>> = {}): NonNull
 const step = (extra: Partial<Step> = {}): Step => ({ id: 'auth', label: '登录验证', state: 'success', ...extra });
 
 describe('阶段与依赖展示', () => {
+  it('业务完成有记录缺口时卡片保留完成结果并逐项说明缺口', () => {
+    const data = step({ id: 'authenticate', label: '登录与身份验证', record_status: 'gaps',
+      record_gaps: [{ step_id: 'password', reason: '子阶段已开始，但缺少结束事件' }] });
+    expect(phaseState(data)).toBe('已完成 · 过程记录有缺口');
+    expect(phaseRelations(data)).toContainEqual({ label: '过程记录', value: 'password：子阶段已开始，但缺少结束事件' });
+    const wrapper = mount(TaskProgress, { props: { progress: { task_id: 1, run_id: 2, revision: 'gap',
+      main_steps: [data], outcome: { status: 'success' } }, filter: null, active: false, context: '1:2' } });
+    expect(wrapper.get('.tc-step-meta').text()).toContain('已完成 · 过程记录有缺口');
+    expect(wrapper.get('.tc-step-select').attributes('title')).toContain('password：子阶段已开始，但缺少结束事件');
+    wrapper.unmount();
+  });
+  it('重试恢复仍显示记录缺口，未知记录不声称完整或未触发', () => {
+    const recovered = step({ record_status: 'gaps', execution: execution({ retry: { state: 'recovered', attempt_count: 2, event_ids: [] } }) });
+    expect(phaseState(recovered)).toBe('重试已恢复 · 过程记录有缺口');
+    expect(phaseState(step({ state: 'pending', record_status: 'unknown' }))).toBe('未开始');
+  });
+
   it('有首次记录仍不能推断依赖或并行，不重排阶段', () => {
     const steps = [step({ id: 'query', observed_order: 2, execution: execution() }), step({ observed_order: 1 })];
     expect(phaseSteps(steps)).toEqual(steps);

@@ -76,6 +76,9 @@ class ResumeSetupCompatibilityTests(unittest.TestCase):
         self.context.lease.assert_called_once_with(resource_family="openai_interactive", scope_kind="final")
         self.context.remote_request_started.assert_not_called()
         self.remote.assert_not_called()
+        states = [(call.kwargs.get("stage"), call.kwargs.get("state")) for call in self.context.report.call_args_list]
+        self.assertIn(("password_checkpoint", "skipped"), states)
+        self.assertEqual(["running", "skipped"], [state for stage, state in states if stage == "account_setup"])
 
     def test_registration_completion_executes_frozen_settings_and_country(self):
         self.context.run["data"]["proxy_country_override"] = "JP"

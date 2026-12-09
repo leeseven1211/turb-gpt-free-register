@@ -119,7 +119,7 @@ class DashboardAggregationReadTests(PostgresTestCase):
             )
 
         self.assertEqual(result["summary"]["accounts_total"], 2)
-        self.assertEqual([row["accounts_total"] for row in result["rows"]], [2, 0])
+        self.assertEqual([row["accounts_total"] for row in result["rows"]], [2])
         self.assertEqual(result["summary"]["promotion_presence"], {"eligible": 0, "none": 0, "unknown": 2})
         # account_snapshot_presence 已提升为窄生成列，无有效优惠的历史快照无需回表解压 a.data。
         self.assertEqual(counts["reads"], 0)

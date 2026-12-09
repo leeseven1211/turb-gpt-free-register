@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tasksApi } from '../../../api/tasks';
 import TaskDetail from './TaskDetail.vue';
@@ -248,6 +248,55 @@ describe('任务详情组件交互', () => {
     expect(panel.textContent).not.toContain('step_state');
     expect(document.querySelector('.tc-detail-footer')?.textContent).toContain(Intl.DateTimeFormat().resolvedOptions().timeZone);
     wrapper.unmount();
+  });
+  it('日志默认文本阅读，原始记录包含外层关联并提供全文下载和前页入口', async () => {
+    vi.mocked(tasksApi.logs).mockResolvedValue({ok: true, items: [{message: '堆栈第一行\n堆栈第二行', task_id: '1', run_id: '10', event_type: 'log.record', fields: {logger: '测试模块'}}],
+      next_cursor: 500, start_cursor: 250, end_cursor: 500, has_before: true, has_after: false, size: 1000, available: true, has_more: false, run_terminal: true});
+    const wrapper = mount(TaskDetail, {attachTo: document.body});
+    await wrapper.vm.open(1); await flushPromises();
+    document.querySelector<HTMLButtonElement>('[data-detail-tab=logs]')!.click(); await flushPromises();
+    const panel = new DOMWrapper(document.querySelector('#tc-detail-panel-logs')!);
+    expect(panel.get('.tc-log-message').text()).toContain('堆栈第二行');
+    expect(panel.text()).toContain('加载更早日志');
+    expect(panel.get('a[download]').attributes('href')).toContain('/logs/download?format=text');
+    await panel.get('button[aria-label="查看原始日志记录"]').trigger('click');
+    expect(panel.get('.tc-log-raw').text()).toContain('"event_type": "log.record"');
+    expect(panel.get('.tc-log-raw').text()).toContain('"run_id": "10"');
+    wrapper.unmount();
+  });
+  it('向前加载保留已展开原记录，旧窗口读取不重写新页签滚动', async () => {
+    const current = {message:'尾页',fields:{logger:'模拟模块'}};
+    vi.mocked(tasksApi.logs).mockResolvedValueOnce({ok:true,items:[current],start_cursor:100,end_cursor:200,next_cursor:200,
+      has_before:true,has_after:false,has_more:false,available:true,run_terminal:true});
+    const wrapper=mount(TaskDetail,{attachTo:document.body});
+    await wrapper.vm.open(1);await flushPromises();
+    document.querySelector<HTMLButtonElement>('[data-detail-tab=logs]')!.click();await flushPromises();
+    const panel=document.querySelector('#tc-detail-panel-logs')!;
+    const expanded=panel.querySelector<HTMLDetailsElement>('.tc-technical')!;expanded.open=true;
+    vi.mocked(tasksApi.logs).mockResolvedValueOnce({ok:true,items:[{message:'前页'}],start_cursor:0,end_cursor:100,next_cursor:100,
+      has_before:false,has_after:true,has_more:true,available:true,run_terminal:true});
+    (panel.querySelector('.tc-load-more') as HTMLButtonElement).click();await flushPromises();
+    expect(panel.querySelector('.tc-technical')).toBe(expanded);expect(expanded.open).toBe(true);
+    vi.mocked(tasksApi.logs).mockResolvedValueOnce({ok:true,items:[current],start_cursor:100,end_cursor:200,next_cursor:200,
+      has_before:true,has_after:false,has_more:false,available:true,run_terminal:true});
+    const page=new DOMWrapper(document.body);
+    await page.findAll('button').find(button=>button.text()==='最近记录')!.trigger('click');await flushPromises();
+    let resolve!: (value:any)=>void;
+    vi.mocked(tasksApi.logs).mockReturnValueOnce(new Promise(done=>{resolve=done;}));
+    (panel.querySelector('.tc-load-more') as HTMLButtonElement).click();await flushPromises();
+    document.querySelector<HTMLButtonElement>('[data-detail-tab=events]')!.click();await flushPromises();
+    const scroller=document.querySelector<HTMLElement>('.tc-detail-content')!;scroller.scrollTop=77;
+    resolve({ok:true,items:[{message:'迟到前页'}],start_cursor:0,end_cursor:100,next_cursor:100,has_before:false,has_after:true,has_more:true,available:true,run_terminal:true});await flushPromises();
+    expect(scroller.scrollTop).toBe(77);wrapper.unmount();
+  });
+  it('日志尾行未完整保存时显示原因，文件缺失给出明确说明', async () => {
+    vi.mocked(tasksApi.logs).mockResolvedValueOnce({ok:true,items:[{message:'完整行'}],next_cursor:20,has_more:false,available:true,unavailable_reason:'incomplete_last_line',run_terminal:false});
+    const wrapper=mount(TaskDetail,{attachTo:document.body});await wrapper.vm.open(1);await flushPromises();
+    document.querySelector<HTMLButtonElement>('[data-detail-tab=logs]')!.click();await flushPromises();
+    expect(document.querySelector('#tc-detail-panel-logs')!.textContent).toContain('末尾');
+    vi.mocked(tasksApi.logs).mockResolvedValueOnce({ok:true,items:[],next_cursor:0,has_more:false,available:false,unavailable_reason:'file_missing',run_terminal:true});
+    await new DOMWrapper(document.body).findAll('button').find(button=>button.text()==='最近记录')!.trigger('click');await flushPromises();
+    expect(document.querySelector('#tc-detail-panel-logs')!.textContent).toContain('日志文件已不存在');wrapper.unmount();
   });
   it('整页500事件保留技术证据和展开状态，切换页签不裁剪记录', async () => {
     const items = Array.from({ length: 500 }, (_, index) => ({ id: index + 1, stage: 'email_otp',

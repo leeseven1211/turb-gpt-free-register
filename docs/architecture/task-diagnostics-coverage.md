@@ -9,7 +9,7 @@
 | 原生 | handler 返回或 context 主动完成 → `runtime.finish_run` → 锁定本次 Run 后写诊断。等待/defer 沿用原结算语义。 | `tests/operations/test_diagnostic_gateway.py`、`tests/operations/test_diagnostic_behavior_compatibility.py` |
 | 旧账号任务 | `legacy_task_store.finish_task` → `projection.sync_account_task`，在同一 cursor 为已投影的对应 Run 首写。 | `tests/operations/test_diagnostic_read_model.py` 中 compatibility 两项 |
 | 注册 | 终态 Job 与 RegistrationRun 投影后，按 Run/Job/Attempt/执行身份与来源摘要调用 `refresh_registration_diagnostic`。独立 CLI 归属原 RegistrationRun。 | `tests/operations/test_registration_diagnostic_projection.py`、`tests/registration/test_protocol_standalone.py` |
-| 共享查询和 API | 公开默认展示最新 Run，历史按指定 Run；列表、详情、progress、筛选和分面直接读取持久诊断。普通 GET 不核对来源或事件指纹，不自动补写。已有快照为 ready，无快照为 legacy。 | `tests/operations/test_diagnostic_read_model.py`、`tests/operations/test_diagnostic_filter_store.py`、`tests/operations/test_diagnostic_api_filters.py` |
+| 共享查询和 API | 公开默认展示最新 Run，历史按指定 Run；列表、详情、progress 和结果关键词搜索直接读取持久诊断。普通 GET 不核对来源或事件指纹，不自动补写。已有快照为 ready，无快照为 legacy。 | `tests/operations/test_diagnostic_read_model.py`、`tests/operations/test_diagnostic_filter_store.py`、`tests/operations/test_diagnostic_api_filters.py` |
 | 共享页面 | 任务中心列表和详情消费后端主原因、证据缺口与次要原因。注册表格、日志及 batch slot 走按 Job 映射的实际 Run。 | `frontend/src/features/tasks/diagnostic.test.ts`、`frontend/src/features/tasks/diagnosticItems.test.ts`、`frontend/src/features/registration/RegistrationPage.test.ts`；注册 HTTP 在上述 read_model 用例 |
 | 历史 | 41 个注册项分发到各域历史适配器，与同 Run 的受控事实一并规范化。没有原始证据的历史记录可表达 missing。 | `tests/operations/test_diagnostic_type_coverage.py` 的逐类型无证据用例及跨执行范围测试 |
 

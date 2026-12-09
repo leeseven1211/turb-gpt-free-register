@@ -26,6 +26,7 @@ from core.runtime import scheduler_state
 from core.runtime.periodic import PeriodicThread
 from core.runtime.paths import task_log_root
 from core.operations import run_log as task_run_log
+from core.operations import log_archive
 
 
 _ARCHIVE_ROOT = task_log_root() / "task-center-archives"
@@ -146,37 +147,12 @@ def _publish_archive(tmp: Path, path: Path, hold: Callable[[Path, int], None] | 
 
 
 def archive_snapshot(snapshot: dict[str, Any], *, archive_root: Path | None = None) -> dict[str, Any]:
-    """Write, reread, and verify one redacted gzip archive atomically."""
-    root = Path(archive_root or _ARCHIVE_ROOT)
-    final_path = _new_archive_path(root)
-    safe_payload = _archive_scrub(snapshot)
-    tmp_handle = tempfile.NamedTemporaryFile(
-        prefix=".task-center-", suffix=".json.gz.tmp", dir=root, delete=False,
-    )
-    tmp_path = Path(tmp_handle.name)
-    tmp_handle.close()
-    try:
-        with gzip.open(tmp_path, "wt", encoding="utf-8") as handle:
-            json.dump(safe_payload, handle, ensure_ascii=False, separators=(",", ":"))
-        with gzip.open(tmp_path, "rt", encoding="utf-8") as handle:
-            verified = json.load(handle)
-        if verified != safe_payload:
-            raise RuntimeError("任务中心清理归档回读校验不一致")
-        raw = tmp_path.read_bytes()
-        _publish_archive(tmp_path, final_path)
-    finally:
-        tmp_path.unlink(missing_ok=True)
-    counts = {
-        str(key): len(value)
-        for key, value in safe_payload.items()
-        if isinstance(value, list)
-    }
-    return {
-        "path": str(final_path),
-        "size": len(raw),
-        "sha256": hashlib.sha256(raw).hexdigest(),
-        "counts": counts,
-    }
+    """保留旧快照入口，正文与回读校验仍走有界流式归档。"""
+    fields = {str(key)[:200]: value for key, value in snapshot.items()
+              if next(iter(_archive_scrub({str(key)[:200]: None})), None) == str(key)[:200]}
+    metadata = {key: value for key, value in fields.items() if not isinstance(value, (list, tuple))}
+    sections = {key: value for key, value in fields.items() if isinstance(value, (list, tuple))}
+    return _write_archive(metadata, sections, archive_root=archive_root)
 
 
 def _read_archive_digest(handle, check_cancel: Callable[[], None]) -> tuple[int, str]:
@@ -200,10 +176,6 @@ def archive_snapshot_stream(
     _hold: Callable[[Path, int], None] | None = None,
 ) -> dict[str, Any]:
     """Write, reread, and verify the version-1 archive without collecting its rows."""
-    def checkpoint() -> None:
-        if check_cancel is not None:
-            check_cancel()
-
     if set(metadata) != set(_ARCHIVE_METADATA_KEYS) or type(metadata["version"]) is not int or metadata["version"] != 1:
         raise ValueError("invalid version-1 archive metadata")
     for name in sections:
@@ -212,9 +184,24 @@ def archive_snapshot_stream(
                 or next(iter(_archive_scrub({name: None})), None) != name):
             raise ValueError("invalid archive section name")
 
+    return _write_archive({key: metadata[key] for key in _ARCHIVE_METADATA_KEYS}, sections,
+                          archive_root=archive_root, check_cancel=check_cancel, _hold=_hold)
+
+
+def _write_archive(metadata, sections, *, archive_root=None, check_cancel=None, _hold=None):
+    def checkpoint():
+        if check_cancel is not None:
+            check_cancel()
+
     checkpoint()
     root = Path(archive_root or _ARCHIVE_ROOT)
     final_path = _new_archive_path(root)
+    logs = log_archive.RunLogArchive(checkpoint)
+    sections = dict(sections)
+    if 'runs' in sections:
+        sections['runs'] = logs.runs(sections['runs'])
+    if 'run_logs' in sections:
+        raise ValueError('运行日志归档分段由归档器生成')
     encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
     counts: dict[str, int] = {}
     content_digest = hashlib.sha256()
@@ -247,16 +234,26 @@ def archive_snapshot_stream(
                     raise RuntimeError("任务中心清理归档回读校验不一致")
                 return text
 
-            emit(encode_value(_archive_scrub({key: metadata[key] for key in _ARCHIVE_METADATA_KEYS}))[:-1])
-            for name, rows in sections.items():
+            safe_metadata = _archive_scrub(dict(metadata))
+            emit(encode_value(safe_metadata)[:-1])
+            has_field = bool(safe_metadata)
+
+            def streams():
+                yield from sections.items()
+                if logs.sources:
+                    yield 'run_logs', logs.records()
+
+            for name, rows in streams():
                 checkpoint()
-                emit("," + encoder.encode(name) + ":[")
+                emit(("," if has_field else "") + encoder.encode(name) + ":[")
+                has_field = True
                 count = 0
                 for row in rows:
                     checkpoint()
                     if count:
                         emit(",")
-                    emit(encode_value(_archive_scrub(row, depth=2)))
+                    # 正文在写入运行日志时已脱敏；base64 必须逐字节保留，不能再次裁剪。
+                    emit(encode_value(row if name == 'run_logs' else _archive_scrub(row, depth=2)))
                     count += 1
                 counts[name] = count
                 emit("]")
@@ -273,10 +270,17 @@ def archive_snapshot_stream(
         with tmp_path.open("rb") as handle:
             size, sha256 = _read_archive_digest(handle, checkpoint)
         checkpoint()
+        # 回读本身也可能耗时；发布前再次复核源日志未追加、重写、替换或由缺失变为存在。
+        for entry in logs.entries:
+            checkpoint()
+            log_archive.validate_entry(entry, checkpoint, content=False)
         _publish_archive(tmp_path, final_path, _hold)
     finally:
         tmp_path.unlink(missing_ok=True)
-    return {"path": str(final_path), "size": size, "sha256": sha256, "counts": counts}
+    receipt = {"path": str(final_path), "size": size, "sha256": sha256, "counts": counts}
+    if logs.sources:
+        receipt['log_archive'] = {'version': 1, 'verified': True, 'entries': logs.entries}
+    return receipt
 
 
 def _cleanup_batch(days: int, check_cancel: Callable[[], None], after=None) -> dict[str, Any]:
@@ -363,7 +367,7 @@ def cleanup_once(*, stop: threading.Event | None = None) -> dict[str, Any]:
         totals["inconsistent_candidates"] += int(result.get("inconsistent_tasks") or 0)
         native_log_files = list(result.get("native_log_files") or [])
         if native_log_files:
-            totals["removed_log_files"] += remove_native_task_logs(native_log_files)
+            totals["removed_log_files"] += remove_native_task_logs(native_log_files, archive=result.get("archive"))
         if result.get("archive"):
             totals["last_archive"] = result["archive"]
         busy = bool(result.get("locked") or result.get("retry") or result.get("busy_tasks"))
@@ -435,11 +439,16 @@ def remove_expired_archives(
     return removed
 
 
-def remove_native_task_logs(log_files) -> int:
-    """Delete only managed native ``run.jsonl`` files, one file at a time."""
+def remove_native_task_logs(log_files, *, archive=None) -> int:
+    """仅凭已回读归档的清单删除版本未变化的原生日志；旧回执保留文件。"""
     root = task_run_log._TASK_LOG_ROOT.resolve()
+    entries = {str(entry.get('log_file')): entry for entry in log_archive.receipt_entries(archive)
+               if isinstance(entry, dict) and entry.get('available') is True}
     removed = 0
     for raw_path in log_files or ():
+        entry = entries.get(str(raw_path))
+        if entry is None:
+            continue
         try:
             path = task_run_log.resolve_path(raw_path).resolve()
         except (OSError, ValueError):
@@ -447,10 +456,14 @@ def remove_native_task_logs(log_files) -> int:
         if path.name != "run.jsonl" or root not in path.parents:
             continue
         try:
+            log_archive.validate_entry(entry)
             if path.is_file():
+                # 摘要核验后在实际 unlink 前再核对一次版本，拒绝中途追加或替换。
+                if log_archive.file_version(path.stat()) != entry.get('source_version'):
+                    continue
                 path.unlink()
                 removed += 1
-        except OSError:
+        except (OSError, log_archive.LogSnapshotChanged):
             logger.warning("[TaskCenterRetention] native log removal failed: %s", path, exc_info=True)
             continue
         for directory in (path.parent, path.parent.parent, path.parent.parent.parent):

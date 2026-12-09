@@ -8,7 +8,6 @@ from zoneinfo import ZoneInfo
 
 from core.accounts.query import normalize_query
 from core.storage import admin_repository, records as record_store
-from core.storage.account_dates import account_created_date_sql
 from core.storage.accounts import promotion_offers
 from core.storage.registration.promotion_presence import (
     fresh_promotion_offers_from_snapshot,
@@ -93,15 +92,15 @@ def _empty_stats() -> dict:
     }
 
 
-def _rows_by_date(start: date, end: date) -> list[dict]:
-    result = []
-    for index in range((end - start).days + 1):
-        day = (start + timedelta(days=index)).isoformat()
-        result.append({"date": day, **_empty_stats(), "query": _query_for_range(day, day)})
-    return result
+def _recent_data_days(value: str | int | None) -> int | None:
+    if value is None:
+        return None
+    if type(value) not in (str, int) or str(value) not in {"3", "7", "30"}:
+        raise RegistrationDailyAnalyticsError("recent_data_days_invalid", "有数据日数量只能为 3、7 或 30。")
+    return int(value)
 
 
-def _account_promotions_sql() -> str:
+def _account_promotions_sql(*, recent_data_days: bool = False) -> str:
     """按账号入库日覆盖索引过滤，常规账号不再回表解压 plan_last_success_result_json。"""
     accounts = admin_repository._q(record_store.ACCOUNTS)
     offers = admin_repository._promotion_table()
@@ -121,15 +120,27 @@ def _account_promotions_sql() -> str:
             END
         ELSE snapshot_row.snap
     END"""
+    # 先在同一语句快照中取日期集合，再读取这些日期的账号；稀疏数据不受自然日跨度限制。
+    selected_dates = f"""selected_dates AS MATERIALIZED (
+            SELECT DISTINCT a.account_created_date
+              FROM {accounts} a
+             WHERE a.account_created_date <= %s::date
+             ORDER BY a.account_created_date DESC
+             LIMIT %s
+        ),""" if recent_data_days else ""
+    cohort_filter = (
+        "a.account_created_date IN (SELECT account_created_date FROM selected_dates)"
+        if recent_data_days else "a.account_created_date >= %s::date AND a.account_created_date <= %s::date"
+    )
     return f"""
-        WITH account_cohort AS MATERIALIZED (
+        WITH {selected_dates} account_cohort AS MATERIALIZED (
             SELECT a.id, a.account_created_date AS account_date,
                    COALESCE(NULLIF(LOWER(BTRIM(a.current_plan_type)), ''),
                             NULLIF(LOWER(BTRIM(a.plan_type)), ''), 'unknown') AS plan,
                    (a.archived IS FALSE AND ({promotion}) = 'none') AS unpromoted,
                    COALESCE(a.account_snapshot_presence, 'unknown') AS snapshot_presence
               FROM {accounts} a
-             WHERE a.account_created_date >= %s::date AND a.account_created_date <= %s::date
+             WHERE {cohort_filter}
         ), cohort_offers AS MATERIALIZED (
             SELECT grouped.account_id,
                    jsonb_agg(jsonb_build_object(
@@ -211,12 +222,24 @@ def registration_daily_analytics(
     *,
     date_from: str | None = None,
     date_to: str | None = None,
+    recent_data_days: str | int | None = None,
     now: datetime | None = None,
 ) -> dict:
-    start_text, end_text = normalize_registration_date_range(date_from, date_to, now=now)
-    rows = _rows_by_date(date.fromisoformat(start_text), date.fromisoformat(end_text))
-    by_date = {row["date"]: row for row in rows}
-    day_offers = {row["date"]: {} for row in rows}
+    recent = _recent_data_days(recent_data_days)
+    instant = now or datetime.now(TIMEZONE)
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=TIMEZONE)
+    instant = instant.astimezone(TIMEZONE)
+    if recent is not None:
+        if date_from is not None or date_to is not None:
+            raise RegistrationDailyAnalyticsError("date_mode_conflict", "有数据日模式不能同时指定开始或结束日期。")
+        start_text = end_text = None
+        query_params = (instant.date().isoformat(), recent)
+    else:
+        start_text, end_text = normalize_registration_date_range(date_from, date_to, now=instant)
+        query_params = (start_text, end_text)
+    by_date = {}
+    day_offers = {}
     summary = _empty_stats()
     summary_offers = {}
     # 命名游标只保留一批账号；关闭本事务 JIT 并按全量结果规划游标，
@@ -226,10 +249,13 @@ def registration_daily_analytics(
             setup_cur.execute("SET LOCAL jit = off")
             setup_cur.execute("SET LOCAL cursor_tuple_fraction = 1.0")
         with conn.cursor(name="daily_account_promotions") as cur:
-            cur.execute(_account_promotions_sql(), (start_text, end_text))
+            cur.execute(_account_promotions_sql(recent_data_days=recent is not None), query_params)
             while batch := cur.fetchmany(256):
                 for item in batch:
                     day = item["day"]
+                    if day not in by_date:
+                        by_date[day] = {"date": day, **_empty_stats(), "query": _query_for_range(day, day)}
+                        day_offers[day] = {}
                     offers = item.get("offers") or []
                     snapshot = item.get("promotion_snapshot")
                     if not offers and snapshot is not None:
@@ -248,13 +274,13 @@ def registration_daily_analytics(
                         presence = raw_presence if raw_presence in {"eligible", "none", "unknown"} else "unknown"
                     _add_account(by_date[day], item, presence, offers, day_offers[day])
                     _add_account(summary, item, presence, offers, summary_offers)
+    rows = [by_date[day] for day in sorted(by_date)]
     for row in rows:
         row["offers"] = sorted(day_offers[row["date"]].values(), key=lambda offer: (offer["plan"], offer["key"]))
+    if recent is not None and rows:
+        start_text, end_text = rows[0]["date"], rows[-1]["date"]
     summary["offers"] = sorted(summary_offers.values(), key=lambda offer: (offer["plan"], offer["key"]))
-    summary["query"] = _query_for_range(start_text, end_text)
-    instant = now or datetime.now(TIMEZONE)
-    if instant.tzinfo is None:
-        instant = instant.replace(tzinfo=TIMEZONE)
+    summary["query"] = _query_for_range(start_text, end_text) if start_text and end_text else None
     return {
         "ok": True,
         "timezone": "Asia/Shanghai",
@@ -262,6 +288,8 @@ def registration_daily_analytics(
         "cohort_basis_label": "按账号首次入库日期统计",
         "date_from": start_text,
         "date_to": end_text,
+        "recent_data_days": recent,
+        "data_day_count": len(rows),
         "updated_at": instant.astimezone(TIMEZONE).isoformat(),
         "rows": rows,
         "summary": summary,

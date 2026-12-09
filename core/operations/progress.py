@@ -21,6 +21,7 @@ from core.operations.stages import (
     PASSWORD_RESET_SUB_STAGES,
     REGISTRATION_AUTH_STAGES,
     STAGES,
+    TASK_TEMPLATES,
     flow_for,
     is_task_lifecycle_stage,
     normalize_stage,
@@ -307,8 +308,10 @@ def _record(item: dict[str, Any], event: dict[str, Any], state: str, *, raw: str
     if observed:
         target["observed_order"] = order if target.get("observed_order") is None else target["observed_order"]
     if timestamp:
-        target["started_at"] = target.get("started_at") or timestamp
-        if state in {"success", "failed", "skipped"}:
+        # 完成回执只提供结束时刻；没有开始事件或明确 started_at 时保持未知。
+        if state not in {"success", "failed", "skipped", "stopped"}:
+            target["started_at"] = target.get("started_at") or timestamp
+        if state in {"success", "failed", "skipped", "stopped"}:
             target["completed_at"] = _event_completed_time(event) or timestamp
     if observed and detail.get("started_at"):
         candidate_start = str(detail["started_at"])
@@ -319,7 +322,9 @@ def _record(item: dict[str, Any], event: dict[str, Any], state: str, *, raw: str
         _update_first_started(target, target.get("started_at"))
     if observed and detail.get("completed_at"):
         target["completed_at"] = str(detail["completed_at"])
-    if observed and detail.get("duration_ms") is not None:
+    if state in {"success", "failed", "skipped", "stopped"} and not target.get("started_at"):
+        target["duration_ms"] = None
+    elif observed and detail.get("duration_ms") is not None:
         target["duration_ms"] = detail.get("duration_ms")
     elif target.get("started_at") and target.get("completed_at"):
         start, end = _time_value(target["started_at"]), _time_value(target["completed_at"])
@@ -350,7 +355,9 @@ def _record(item: dict[str, Any], event: dict[str, Any], state: str, *, raw: str
             item_end = _time_value(item.get("completed_at"))
             if not item.get("completed_at") or (target_end is not None and item_end is not None and target_end > item_end):
                 item["completed_at"] = target["completed_at"]
-        if observed and detail.get("duration_ms") is not None:
+        if state in {"success", "failed", "skipped", "stopped"} and not item.get("started_at"):
+            item["duration_ms"] = None
+        elif observed and detail.get("duration_ms") is not None:
             item["duration_ms"] = detail.get("duration_ms")
         elif item.get("started_at") and item.get("completed_at"):
             start, end = _time_value(item["started_at"]), _time_value(item["completed_at"])
@@ -533,6 +540,17 @@ def _project_execution(steps: list[dict[str, Any]], task_type: str, run: dict[st
                             and value.get("evidence") not in {"unobserved", "not_executed", "inferred"}), None)
             if entered:
                 state, evidence = "met", str(entered.get("evidence") or "explicit")
+            elif state == "unknown" and observed and observed[-1].get("state") == "skipped" and observed[-1].get("evidence") not in {"unobserved", "inferred", "unconfirmed"}:
+                state, evidence = "not_met", str(observed[-1].get("evidence") or "explicit")
+            if task_type == "account_inspection" and item["id"] in {"network", "authenticate", "token", "plan_check"} and not observed:
+                outcome = summary.get("inspection_outcome")
+                if outcome in {"valid", "deleted_skipped", "deactivated_skipped"}:
+                    state, evidence = "not_met", "result_summary"
+                elif summary.get("invalid") is True and item["id"] in {"network", "authenticate", "token"}:
+                    state, evidence = "met", "result_summary"
+            if task_type == "sales_sync" and not entered and data.get("action") in {"list", "sync"}:
+                selected = "sales_listing" if data["action"] == "list" else "sales_archive" if data.get("archive_only") else "sales_sync"
+                state, evidence = ("met" if item["id"] == selected else "not_met"), "run_data"
             condition = {"label": metadata["condition_label"], "state": state, "evidence": evidence}
         targets = list(child_targets.get(item["id"], []))
         if item["id"] == "result":
@@ -766,7 +784,8 @@ def _roxy_login_failure_error(run: dict[str, Any], chosen: dict[str, Any], event
 def _failure(task_type: str, run: dict[str, Any], attempts: list[dict[str, Any]], activity: list[dict[str, Any]], events: Iterable[dict[str, Any]] = ()) -> dict[str, Any] | None:
     candidates = _unrecovered_failures(attempts)
     explicit_failure = bool(candidates)
-    chosen = candidates[-1] if candidates else None
+    chosen = candidates[-1] if candidates else next((value for value in reversed(attempts)
+        if value.get("evidence") == "summary_receipt" and value.get("state") == "failed"), None)
     if (
         chosen is not None
         and (
@@ -826,6 +845,8 @@ def _failure(task_type: str, run: dict[str, Any], attempts: list[dict[str, Any]]
         evidence = "explicit" if chosen else "inferred"
     if chosen is None:
         saved_stage = run.get("failure_stage") or data.get("failure_stage") or (summary.get("failure_stage") if isinstance(summary, dict) else None)
+        if not saved_stage and task_type in {"c2a_scan", "c2a_session_reimport"}:
+            saved_stage = summary.get("stage")
         saved_event_id = run.get("failure_event_id") or data.get("failure_event_id") or (summary.get("failure_event_id") if isinstance(summary, dict) else None)
         saved_message = run.get("message") or data.get("failure_message") or run.get("error_message")
         if (
@@ -900,9 +921,15 @@ def _ordered_steps(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     body = [value for value in steps if value["id"] != "result"]
     observed = [value for value in body if value.get("observed_order") is not None]
     planned = [value for value in body if value.get("observed_order") is None]
+    def first_observed_time(value: dict[str, Any]) -> float | None:
+        # 首次完成事件可参与观察顺序，但不能成为 started_at 的替代值。
+        candidates = [value.get("_first_started_at"), value.get("started_at"),
+                      *(attempt.get("created_at") for attempt in value.get("attempts", []))]
+        return min((parsed for candidate in candidates if (parsed := _time_value(candidate)) is not None), default=None)
+
     observed.sort(key=lambda value: (
-        _time_value(value.get("_first_started_at") or value.get("started_at")) is None,
-        _time_value(value.get("_first_started_at") or value.get("started_at")) or 0,
+        first_observed_time(value) is None,
+        first_observed_time(value) or 0,
         value["observed_order"],
     ))
     for index, value in enumerate(observed, 1):
@@ -1244,7 +1271,7 @@ def _project_step_instances(steps: list[dict[str, Any]], attempts: list[dict[str
                 instance_id = str(attempt["step_instance_id"])
                 found = next((value for value in instances if value["step_instance_id"] == instance_id), None)
                 if found is None:
-                    found = {"step_instance_id": instance_id, "state": attempt.get("state"), "started_at": attempt.get("started_at") or attempt.get("created_at"), "completed_at": None, "event_ids": []}
+                    found = {"step_instance_id": instance_id, "state": attempt.get("state"), "started_at": attempt.get("started_at") or (attempt.get("created_at") if attempt.get("state") not in {"success", "failed", "skipped", "stopped"} else None), "completed_at": None, "event_ids": []}
                     instances.append(found)
                 terminal_states = {"success", "failed", "skipped", "stopped"}
                 attempt_state = attempt.get("state") or found.get("state")
@@ -1255,8 +1282,9 @@ def _project_step_instances(steps: list[dict[str, Any]], attempts: list[dict[str
                     attempt["late_terminal_running"] = True
                 if not late_terminal_running:
                     found["state"] = attempt_state
-                if (attempt.get("started_at") or attempt.get("created_at")) and not found.get("started_at"):
-                    found["started_at"] = attempt.get("started_at") or attempt["created_at"]
+                observed_start = attempt.get("started_at") or (attempt.get("created_at") if attempt_state not in terminal_states else None)
+                if observed_start and not found.get("started_at"):
+                    found["started_at"] = observed_start
                 if attempt_state == "running" and not late_terminal_running:
                     found["completed_at"] = None
                 elif attempt_state in terminal_states:
@@ -1269,7 +1297,9 @@ def _project_step_instances(steps: list[dict[str, Any]], attempts: list[dict[str
                 _append_unique(found["event_ids"], attempt.get("event_id"))
                 if not late_terminal_running:
                     for key_name in ("duration_ms", "error_code", "message"):
-                        if attempt.get(key_name) is not None:
+                        if key_name == "duration_ms" and attempt_state in terminal_states and not found.get("started_at"):
+                            found["duration_ms"] = None
+                        elif attempt.get(key_name) is not None:
                             found[key_name] = attempt[key_name]
             target["step_instances"] = instances
 
@@ -1370,6 +1400,27 @@ def _attempts_for_current_instances(
     return result
 
 
+def _authentication_confirmations(attempts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """只接受当前认证边界之后的实际完成回执，迟到事件按真实时钟比较。"""
+    actual = [value for value in attempts if value.get("evidence") in {"explicit", "legacy"}]
+    entered = [value for value in actual if value.get("main_step_id") == "authenticate"
+               and value.get("state") in {"running", "success", "failed"}]
+
+    def not_before(value: dict[str, Any], boundary: dict[str, Any]) -> bool:
+        value_time = _time_value(value.get("created_at") or value.get("completed_at") or value.get("started_at"))
+        boundary_time = _time_value(boundary.get("created_at") or boundary.get("completed_at") or boundary.get("started_at"))
+        if value_time is not None and boundary_time is not None:
+            return value_time >= boundary_time
+        return value.get("sequence", -1) >= boundary.get("sequence", -1)
+
+    return [value for value in actual if (
+        value.get("main_step_id") == "authenticate" and (
+            value.get("raw_stage") == "email_otp" and value.get("state") in {"success", "skipped"}
+            or value.get("raw_stage") == "authenticate" and value.get("state") == "success"
+        ) or value.get("main_step_id") == "token" and value.get("state") == "success"
+    ) and all(not_before(value, boundary) for boundary in entered)]
+
+
 def _project_registration_authentication(
     steps: list[dict[str, Any]], task_type: str, attempts: list[dict[str, Any]],
 ) -> None:
@@ -1381,6 +1432,11 @@ def _project_registration_authentication(
         return
     children = item.get("children") or []
     if not children:
+        confirmation = next((value for value in _authentication_confirmations(attempts)
+                             if value.get("main_step_id") == "token"), None)
+        if confirmation and item.get("state") != "failed" and item.get("evidence") != "unobserved":
+            _state(item, "success")
+            item["reason"] = "已取得登录会话，身份验证已确认"
         return
     children.sort(key=lambda child: (
         _time_value(child.get("started_at")) is None,
@@ -1395,26 +1451,22 @@ def _project_registration_authentication(
         key=lambda value: _time_value(value) if _time_value(value) is not None else float("inf"),
         default=None,
     )
-    latest = next((value for value in reversed(attempts) if value.get("main_step_id") == "authenticate"), None)
+    latest = next((value for value in reversed(attempts) if value.get("main_step_id") == "authenticate"
+                   and value.get("state") != "pending" and value.get("evidence") != "unconfirmed"), None)
     if latest:
         item["message"] = latest.get("message")
         item["last_event_id"] = latest.get("event_id")
-    # OTP 明确通过/无需验证，或拿到登录会话，才是认证完成证据。
-    # 只有各个已开始的子阶段都收口，主步骤才可完成；后续阶段开始不能补写缺失结果。
-    confirmations = [value for value in attempts if (
-        value.get("main_step_id") == "authenticate"
-        and (value.get("raw_stage") == "email_otp" and value.get("state") in {"success", "skipped"}
-             or value.get("raw_stage") == "authenticate" and value.get("state") == "success")
-        or value.get("main_step_id") == "token" and value.get("state") == "success"
-    )]
-    # 当前认证阶段第一次取得确认就已闭合；后续 Token 落点不能延长已完成的 OTP 时间。
-    # 若认证步骤重新进入，则只接受本次最新认证事件之后的确认。
-    confirmation = next((value for value in confirmations if (
-        not latest or value.get("sequence", -1) >= latest.get("sequence", -1)
-    )), None)
+    # 完整子阶段优先保留最早认证收口；内部记录缺失时只有明确会话回执确认业务完成。
+    eligible = _authentication_confirmations(attempts)
+    confirmation = (next((value for value in eligible if value.get("main_step_id") == "token"), None)
+                    if any(child.get("state") not in {"success", "skipped"} for child in observed) else None)
+    confirmation = confirmation or next(iter(eligible), None)
     confirmation_is_current = confirmation is not None
     if any(child.get("state") == "failed" for child in observed):
         state = "failed"
+    elif confirmation_is_current and confirmation.get("main_step_id") == "token":
+        # 同 Run、同线路、当前实例的明确会话回执确认业务完成；子阶段原记录仍保留缺口。
+        state = "success"
     elif any(child.get("state") == "running" for child in observed):
         state = "running"
     elif all(child.get("state") in {"success", "skipped"} for child in observed):
@@ -1439,6 +1491,75 @@ def _project_registration_authentication(
     ) if state in {"success", "failed"} and all(ends) else None
     start, end = _time_value(item.get("started_at")), _time_value(item.get("completed_at"))
     item["duration_ms"] = max(0, int((end - start) * 1000)) if start is not None and end is not None else None
+
+
+def _project_record_integrity(steps: list[dict[str, Any]], run: dict[str, Any]) -> None:
+    """业务完成与诊断记录完整性分别投影，绝不补写子阶段状态和时钟。"""
+    closed = str(run.get("status") or "").lower() not in _ACTIVE_PROGRESS_STATUSES | {"", "queued", "pending"}
+
+    def project(node: dict[str, Any], *, business_closed: bool = False, child: bool = False) -> list[dict[str, str]]:
+        gaps: list[dict[str, str]] = []
+        node_closed = closed or business_closed or node.get("state") in {"success", "failed", "skipped"}
+        for nested in node.get("children", []):
+            gaps.extend(project(nested, business_closed=node_closed, child=True))
+        observed = [value for value in node.get("attempts", [])
+                    if value.get("evidence") not in {"not_executed", "unobserved"} and not value.get("late_terminal_running")]
+        latest_records: dict[tuple[str, str], dict[str, Any]] = {}
+        for value in observed:
+            if node.get("children") and value.get("step_id"):
+                continue
+            latest_records[(str(value.get("raw_stage") or ""), str(value.get("step_instance_id") or ""))] = value
+        open_record = any(value.get("state") == "running" or value.get("evidence") == "unconfirmed"
+                          for value in latest_records.values())
+        unfinished = (node.get("state") in {"running", "pending"} and bool(observed)) or open_record
+        unconfirmed = node.get("evidence") == "unconfirmed" or node.get("display_status") == "record_incomplete" and bool(observed)
+        receipt_only = bool(observed) and all(value.get("evidence") == "summary_receipt" for value in observed)
+        if not gaps and ((node_closed and unfinished) or unconfirmed or receipt_only):
+            reason = "业务回执已保存，但缺少实际阶段起止记录" if receipt_only else (
+                "子阶段已开始，但缺少结束事件" if child else "阶段已开始，但没有记录结束结果"
+            )
+            gaps.append({"step_id": node["id"], "reason": reason})
+        if node.get("state") in {"success", "failed", "stopped"} and not node.get("started_at") and not receipt_only and not gaps:
+            outcome = "完成" if node["state"] == "success" else "结束"
+            gaps.append({"step_id": node["id"], "reason": f"已记录{outcome}结果，但缺少阶段开始记录或开始时间"})
+        # 已完成的主步骤不能把内部未结束阶段展示为仍在执行，也不据此写入完成时刻。
+        if child and business_closed and node.get("state") == "running":
+            _state(node, "pending", display="record_incomplete", reason="子阶段已开始，但缺少结束事件")
+            node["evidence"] = "unconfirmed"
+        # 旧实例未收口仍属于记录缺口；新的成功实例不会覆盖它的原始状态。
+        child_instances = {value.get("step_instance_id") for nested in node.get("children", []) for value in nested.get("step_instances", [])}
+        for instance in node.get("step_instances", []):
+            if instance.get("step_instance_id") in child_instances:
+                continue
+            if node_closed and instance.get("state") == "running" and not any(value["step_id"] == node["id"] for value in gaps):
+                gaps.append({"step_id": node["id"], "reason": "历史阶段实例已开始，但缺少结束事件"})
+        node["record_gaps"] = list({(value["step_id"], value["reason"]): value for value in gaps}.values())
+        node["record_status"] = "gaps" if gaps else "complete" if (
+            (observed and node.get("state") in {"success", "failed", "skipped"})
+            or node.get("evidence") in {"config_snapshot", "result_summary_not_entered"}
+        ) else "unknown"
+        return node["record_gaps"]
+
+    for item in steps:
+        project(item)
+
+
+def _skip_local_inspection_branches(steps: list[dict[str, Any]], task_type: str, run: dict[str, Any]) -> None:
+    """本地巡检回执明确未进入网络时，保留具体跳过原因和未知时钟。"""
+    if task_type != "account_inspection":
+        return
+    summary = run.get("result_summary") if isinstance(run.get("result_summary"), dict) else {}
+    reason = {
+        "valid": "AT 本地有效，无需网络请求",
+        "deleted_skipped": "账号已删除，本次未进入网络巡检",
+        "deactivated_skipped": "账号已标记为已废，本次未进入网络巡检",
+    }.get(summary.get("inspection_outcome"))
+    if not reason:
+        return
+    for item in steps:
+        if item["id"] in {"network", "authenticate", "token", "plan_check"} and not item.get("attempts"):
+            _state(item, "skipped", reason=reason)
+            item["evidence"] = "result_summary_not_entered"
 
 
 def _project_debug_pause(steps: list[dict[str, Any]], run: dict[str, Any], current: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -1738,224 +1859,72 @@ def _normalize_inline_liveness_events(task_key: str, events: list[dict[str, Any]
 
 
 def _synthesize_c2a_note_events(task_key: str, run: dict[str, Any], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """为仅记录 note 事件的历史 C2A 任务推导阶段起止事实。"""
-    if task_key not in {"c2a_scan", "c2a_session_reimport"}:
+    """旧 C2A 说明事件只证明进入该阶段，后续说明与 Run 终态不能补造结束。"""
+    if task_key not in {"c2a_scan", "c2a_session_reimport"} or any(_event_state(event) is not None for event in events):
         return events
-    if any(_event_state(event) is not None for event in events):
-        return events
-    template_stages = ("c2a_scan", "c2a_repair") if task_key == "c2a_scan" else (
-        "c2a_resolve", "c2a_authenticate", "c2a_platform_oauth", "c2a_safety", "c2a_update",
-    )
-    valid_stages = {"preflight", *template_stages}
-    note_events = [
-        event for event in events
-        if str(event.get("event_type") or "").startswith("note.") and _raw_stage(event) in valid_stages
+    known = {item["id"] for item in flow_for(task_key)} - {"result"}
+    return [
+        {**event, "detail": {**_event_detail(event), "step_state": "running", "evidence": "legacy"}}
+        if str(event.get("event_type") or "").startswith("note.") and _raw_stage(event) in known else event
+        for event in events
     ]
-    if not note_events:
-        return events
-    status = str(run.get("status") or "").strip().lower()
-    summary = run.get("result_summary") if isinstance(run.get("result_summary"), dict) else {}
-    fail_stage = normalize_stage(summary.get("stage") or summary.get("failure_stage") or run.get("failure_stage") or "") if status == "failed" else ""
-    noted_order: list[str] = []
-    by_stage: dict[str, list[dict[str, Any]]] = {}
-    for event in note_events:
-        raw = _raw_stage(event)
-        if raw not in by_stage:
-            noted_order.append(raw)
-        by_stage.setdefault(raw, []).append(event)
-    business_stages = [stage for stage in noted_order if stage != "preflight"]
-    first_time = _event_time(note_events[0])
-    run_start = str(run["started_at"]) if run.get("started_at") else first_time
-    run_end = str(run["completed_at"]) if run.get("completed_at") else _event_time(note_events[-1])
-    synthesized: list[dict[str, Any]] = []
-    if business_stages or "preflight" in by_stage:
-        preflight_notes = by_stage.get("preflight") or []
-        preflight_failed = not business_stages and status == "failed"
-        preflight_end = _event_time(by_stage[business_stages[0]][0]) if business_stages else (run_end or first_time)
-        preflight_detail: dict[str, Any] = {"step_state": "failed" if preflight_failed else "success", "evidence": "legacy"}
-        if run_start:
-            preflight_detail["started_at"] = run_start
-        if preflight_end:
-            preflight_detail["completed_at"] = preflight_end
-        synthesized.append({
-            "id": _event_id(preflight_notes[0]) if preflight_notes else None,
-            "run_id": _event_run_id(note_events[0]),
-            "stage": "preflight",
-            "event_type": "legacy.progress",
-            "created_at": preflight_end or run_start,
-            "message": (preflight_notes[-1].get("message") if preflight_notes else "预检通过"),
-            "detail": preflight_detail,
-        })
-    trailing_fail = status == "failed" and fail_stage in template_stages and fail_stage not in business_stages
-    repair_reason_failed = any(
-        isinstance(reason, dict) and ("refresh" in str(reason.get("code") or "") or "repair" in str(reason.get("code") or ""))
-        for reason in (summary.get("reasons") or [])
-    )
-    for idx, stage_name in enumerate(business_stages):
-        stage_notes = by_stage[stage_name]
-        first_note, last_note = stage_notes[0], stage_notes[-1]
-        start_time = _event_time(first_note)
-        start_detail: dict[str, Any] = {"step_state": "running", "evidence": "legacy"}
-        if start_time:
-            start_detail["started_at"] = start_time
-        synthesized.append({
-            **first_note,
-            "stage": stage_name,
-            "event_type": "legacy.progress",
-            "created_at": start_time,
-            "detail": {**_event_detail(first_note), **start_detail},
-        })
-        has_next = idx < len(business_stages) - 1
-        next_start = _event_time(by_stage[business_stages[idx + 1]][0]) if has_next else (run_end if trailing_fail else None)
-        is_failed_stage = status == "failed" and (
-            fail_stage == stage_name
-            or (stage_name == "c2a_repair" and repair_reason_failed)
-            or (not has_next and fail_stage not in valid_stages)
-        )
-        if is_failed_stage or has_next or trailing_fail or status in {"success", "partial_success", "failed"}:
-            end_state = "failed" if is_failed_stage else "success"
-            end_time = next_start if (has_next or trailing_fail) else (run_end or _event_time(last_note))
-            end_detail: dict[str, Any] = {"step_state": end_state, "evidence": "legacy"}
-            if start_time:
-                end_detail["started_at"] = start_time
-            if end_time:
-                end_detail["completed_at"] = end_time
-            if is_failed_stage and summary.get("error_code"):
-                end_detail["error_code"] = summary["error_code"]
-            synthesized.append({
-                **last_note,
-                "stage": stage_name,
-                "event_type": "legacy.progress",
-                "created_at": end_time,
-                "message": (run.get("error_message") or run.get("message") or last_note.get("message")) if is_failed_stage else last_note.get("message"),
-                "detail": {**_event_detail(last_note), **end_detail},
-            })
-    if trailing_fail:
-        synthesized.append({
-            "id": None,
-            "run_id": _event_run_id(note_events[-1]),
-            "stage": fail_stage,
-            "event_type": "legacy.progress",
-            "created_at": run_end,
-            "message": run.get("error_message") or run.get("message") or "阶段执行失败",
-            "detail": {
-                "step_state": "failed",
-                "evidence": "legacy",
-                **({"started_at": run_end, "completed_at": run_end} if run_end else {}),
-                **({"error_code": summary["error_code"]} if summary.get("error_code") else {}),
-            },
-        })
-    return synthesized
 
 
 _SUMMARY_FALLBACK_TASKS = frozenset({
     "sub2api_scan", "sub2api_sync", "sub2api_manual_upload",
     "bulk_terminate", "task_terminate_bulk", "bulk_mutation",
-    "sentinel_maintenance_check", "account_inspection", "account_inspection_batch",
+    "sentinel_maintenance_check", "account_inspection_batch",
 })
 
 
 def _synthesize_summary_only_events(task_key: str, run: dict[str, Any], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """为未写 stage 事件的后台/历史控制任务从执行回执只读推导阶段状态。"""
-    if task_key not in _SUMMARY_FALLBACK_TASKS:
+    """明确业务摘要可确认对应结果，不能凭 Run 终态制造阶段或起止时钟。"""
+    if task_key not in _SUMMARY_FALLBACK_TASKS or any(_event_state(event) is not None for event in events):
         return events
-    if any(_event_state(event) is not None for event in events):
-        return events
-    status = str(run.get("status") or "").strip().lower()
+    status = str(run.get("status") or "").lower()
     summary = run.get("result_summary") if isinstance(run.get("result_summary"), dict) else {}
-    run_running_event = next((event for event in events if str(event.get("event_type") or "") == "run.running"), None)
-    started = (
-        bool(run.get("started_at"))
-        or run_running_event is not None
-        or bool(summary)
-        or status in {"running", "stopping", "cancelling", "settling", "success", "partial_success"}
-    )
-    if not started or status in {"", "queued"}:
+    if not summary or status not in {"success", "partial_success", "failed"}:
         return events
-    if status in {"cancelled", "canceled"} and not run.get("started_at") and run_running_event is None:
-        return events
-    run_ref = next((_event_run_id(event) for event in events if _event_run_id(event) is not None), None)
-    start_ts = str(run["started_at"]) if run.get("started_at") else (_event_time(run_running_event) if run_running_event else None)
-    terminal_event = next((event for event in reversed(events) if str(event.get("event_type") or "").startswith("run.") and str(event.get("event_type") or "") not in {"run.queued", "run.running"}), None)
-    end_ts = str(run["completed_at"]) if run.get("completed_at") else (_event_time(terminal_event) if terminal_event else start_ts)
-    active = status in _ACTIVE_PROGRESS_STATUSES
-    err_msg = _safe_message(run.get("error_message") or run.get("message")) or "阶段执行失败"
-    ok_msg = _safe_message(run.get("message")) or "阶段执行完成"
     synthesized: list[dict[str, Any]] = []
 
-    def emit(stage_name: str, state_name: str, msg: str, *, started_at: str | None = start_ts, completed_at: str | None = None, extra: dict[str, Any] | None = None) -> None:
-        detail: dict[str, Any] = {"step_state": state_name, "evidence": "legacy"}
-        if started_at:
-            detail["started_at"] = started_at
-        if completed_at:
-            detail["completed_at"] = completed_at
-        if state_name == "failed" and summary.get("error_code"):
+    def emit(stage_name: str, state_name: str) -> None:
+        detail: dict[str, Any] = {"step_state": state_name, "evidence": "summary_receipt", "event_time_known": False}
+        if summary.get("error_code"):
             detail["error_code"] = summary["error_code"]
-        if extra:
-            detail.update(extra)
-        synthesized.append({
-            "id": None,
-            "run_id": run_ref,
-            "stage": stage_name,
-            "event_type": "legacy.progress",
-            "created_at": completed_at or started_at,
-            "message": msg,
-            "detail": detail,
-        })
+        if status == "partial_success":
+            detail["partial_success"] = True
+        synthesized.append({"stage": stage_name, "event_type": "summary.receipt", "detail": detail,
+                            "message": _safe_message(run.get("error_message") if state_name == "failed" else run.get("message"))})
 
+    terminal = "failed" if status == "failed" else "success"
     if task_key in {"bulk_terminate", "task_terminate_bulk", "bulk_mutation"}:
-        stage_name = "bulk_mutation" if task_key == "bulk_mutation" else "bulk_terminate"
-        if active:
-            emit(stage_name, "running", "正在执行批量命令")
-        elif status in {"cancelled", "canceled", "stopped", "interrupted"}:
-            emit(stage_name, "running", "批量命令执行中断")
+        if any(key in summary for key in ("updated_count", "failed_count", "changed_count", "counts", "chunk_count")):
+            emit("bulk_mutation" if task_key == "bulk_mutation" else "bulk_terminate", terminal)
+    elif task_key == "sub2api_scan":
+        if status == "failed" and summary.get("enabled") is False:
+            emit("preflight", "failed")
         else:
-            emit(stage_name, "failed" if status == "failed" else "success", err_msg if status == "failed" else ok_msg,
-                 completed_at=end_ts, extra={"partial_success": True} if status == "partial_success" else None)
-        return [*events, *synthesized]
-
-    if task_key == "sub2api_scan":
-        preflight_failed = status == "failed" and summary.get("enabled") is False
-        emit("preflight", "failed" if preflight_failed else "success", err_msg if preflight_failed else "Sub2API 巡检配置预检通过",
-             completed_at=end_ts if preflight_failed else start_ts)
-        if not preflight_failed:
-            if active:
-                emit("sub2api_scan", "running", "正在扫描 Sub2API 异常账号")
-            elif status in {"cancelled", "canceled", "stopped", "interrupted"}:
-                emit("sub2api_scan", "running", "Sub2API 巡检已停止")
-            else:
-                scan_failed = status == "failed" and "processed" not in summary
-                emit("sub2api_scan", "failed" if scan_failed else "success",
-                     err_msg if scan_failed else "已完成 Sub2API 异常账号扫描", completed_at=end_ts if scan_failed else start_ts)
-                if not scan_failed:
-                    emit("sub2api_repair", "failed" if status == "failed" else "success",
-                         err_msg if status == "failed" else ok_msg, completed_at=end_ts,
-                         extra={"partial_success": True} if status == "partial_success" else None)
-        return [*events, *synthesized]
-
-    if task_key in {"sub2api_sync", "sub2api_manual_upload"}:
-        error_code = str(summary.get("error_code") or "")
-        preflight_failed = status == "failed" and error_code in {"sub2api_disabled", "sub2api_not_configured"}
-        emit("preflight", "failed" if preflight_failed else "success",
-             err_msg if preflight_failed else "Sub2API 同步预检通过",
-             completed_at=end_ts if preflight_failed else start_ts)
-        if not preflight_failed:
-            if active or status in {"cancelled", "canceled", "stopped", "interrupted"}:
-                emit("sub2api_sync", "running", "正在同步 Sub2API 凭证")
-            else:
-                emit("sub2api_sync", "failed" if status == "failed" else "success",
-                     err_msg if status == "failed" else ok_msg, completed_at=end_ts,
-                     extra={"partial_success": True} if status == "partial_success" else None)
-        return [*events, *synthesized]
-
-    work_stage = "sentinel_check" if task_key == "sentinel_maintenance_check" else "dispatch"
-    emit("preflight", "success", "配置预检通过", completed_at=start_ts)
-    if active or status in {"cancelled", "canceled", "stopped", "interrupted"}:
-        emit(work_stage, "running", "正在执行阶段任务")
-    else:
-        emit(work_stage, "failed" if status == "failed" else "success",
-             err_msg if status == "failed" else ok_msg, completed_at=end_ts,
-             extra={"partial_success": True} if status == "partial_success" else None)
+            reasons = summary.get("reasons") or {}
+            reason_codes = set(reasons) if isinstance(reasons, dict) else {
+                str(value.get("code") or "") for value in reasons if isinstance(value, dict)
+            } if isinstance(reasons, list) else set()
+            scan_failed = bool(reason_codes.intersection({"backend_not_configured", "local_state_unavailable", "remote_scan_failed"}))
+            scan_failed = scan_failed or summary.get("failure_stage") == "sub2api_scan" or summary.get("stage") == "sub2api_scan"
+            if status == "failed" and scan_failed:
+                emit("sub2api_scan", "failed")
+            elif "processed" in summary and status in {"success", "partial_success"}:
+                emit("sub2api_scan", "success")
+                emit("sub2api_repair", "success")
+    elif task_key in {"sub2api_sync", "sub2api_manual_upload"}:
+        if status == "failed" and summary.get("error_code") in {"sub2api_disabled", "sub2api_not_configured"}:
+            emit("preflight", "failed")
+        elif summary.get("superseded") is True:
+            emit("sub2api_sync", "skipped")
+        elif any(key in summary for key in ("sub2api_account_id", "remote_account_id", "uploaded", "upload_confirmed", "local_confirmation")):
+            emit("sub2api_sync", terminal)
+    elif task_key == "sentinel_maintenance_check" and summary.get("last_status") in {"refreshed", "cached", "failed", "stale", "missing", "corrupt"}:
+        emit("sentinel_check", terminal)
+    # 批量巡检父任务的聚合计数只描述子任务；不冒充分派步骤执行记录。
     return [*events, *synthesized]
 
 
@@ -2126,16 +2095,18 @@ def build_progress_snapshot(
                 explicit = explicit or bool(_event_id(event))
             continue
         recorded_id = _raw_to_main(task_key, raw, detail, steps, step_resolutions)
-        if recorded_id is None and state is not None and (
-            task_key == "account_completion" or (task_key == "codex_retry" and raw == "sub2api_sync")
-        ):
-            # 实际分派和同步事件可以补回本次模板中未列出的可选步骤。
+        if recorded_id is None and state is not None:
+            # 本次配置/计划未列出的可选分支若已有真实事件，仍按稳定业务 ID 保留。
             stable_id = resolve_step(task_key, raw, detail)
-            definition = next((value for value in flow_for(task_key) if value["id"] == stable_id
-                               and stable_id in {"refresh_dispatch", "account_setup_dispatch", "codex_dispatch", "sub2api_sync"}), None)
-            if definition and not _find_step(steps, stable_id):
-                steps.insert(max(0, len(steps) - 1), _step(definition))
-                recorded_id = stable_id
+            explicit_id = str(detail.get("main_step_id") or detail.get("step_id") or "")
+            definitions = TASK_TEMPLATES.get(task_key, ())
+            definition = next((value for value in definitions if value["id"] == (stable_id or explicit_id)), None)
+            if definition is None:
+                definition = next((value for value in definitions if raw in {normalize_stage(stage) for stage in value["raw_stages"]}), None)
+            if definition:
+                recorded_id = definition["id"]
+                if not _find_step(steps, recorded_id):
+                    steps.insert(max(0, len(steps) - 1), _step(definition))
         boundary_id = _remote_boundary_step(task_key, event, steps, attempts) if recorded_id is None else None
         if boundary_id:
             recorded_id = boundary_id
@@ -2226,7 +2197,8 @@ def build_progress_snapshot(
             _state(item, "failed")
         elif item.get("children") and any(child.get("state") == "running" for child in item["children"]):
             last = next((value for value in reversed(current_attempts) if value.get("main_step_id") == item["id"]), {})
-            if not (item["id"] in {"set_twofa", "set_password", "password_completion"} and last.get("state") == "success"):
+            confirmed_auth = task_key in {"registration", "registration_resume"} and item["id"] == "authenticate" and item.get("state") == "success"
+            if not confirmed_auth and not (item["id"] in {"set_twofa", "set_password", "password_completion"} and last.get("state") == "success"):
                 _state(item, "running")
         if item.get("state") == "success":
             for child in item.get("children", []):
@@ -2242,6 +2214,8 @@ def build_progress_snapshot(
         task_lifecycle_observed=any(item.get("observed_order") is not None for item in task_lifecycle.values()),
     )
     _skip_disabled_registration_steps(ordered, task_key, run_value, recorded_steps)
+    _skip_local_inspection_branches(ordered, task_key, run_value)
+    _project_record_integrity(ordered, run_value)
     if task_key in {"plan_check", "sub2api_scan", "sub2api_sync", "sub2api_manual_upload", "bulk_mutation", "bulk_terminate", "task_terminate_bulk"}:
         for partial_step in ordered:
             if partial_step["id"] in {"result", "preflight", "network"} or partial_step.get("state") != "success":

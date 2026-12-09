@@ -154,6 +154,7 @@ def create_dashboard_blueprint(context: WebUIContext):
                 result = registration_analytics.registration_daily_analytics(
                     date_from=request.args.get("date_from"),
                     date_to=request.args.get("date_to"),
+                    recent_data_days=request.args.get("recent_data_days"),
                 )
             except registration_analytics.RegistrationDailyAnalyticsError as exc:
                 return jsonify({

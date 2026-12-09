@@ -31,6 +31,15 @@ beforeEach(()=>{vi.useFakeTimers();});
 afterEach(()=>{wrappers.splice(0).forEach(wrapper=>wrapper.unmount());vi.useRealTimers();});
 
 describe('DailyRegistrationStats',()=>{
+ it('显示预设实际数据日数量，空库不会伪造日期范围',()=>{
+  const wrapper=render({...state,data:{...state.data!,recent_data_days:7,data_day_count:2}});
+  expect(wrapper.get('[data-daily-range]').text()).toContain('实际 2 个有数据日');
+  expect(wrapper.get('[data-daily-range-7]').classes()).toContain('active');
+  const empty=render({...state,data:{ok:true,recent_data_days:3,data_day_count:0,date_from:null,date_to:null,rows:[]}});
+  expect(empty.get('[data-daily-range]').text()).toBe('暂无有账号数据的日期');
+  expect(empty.text()).toContain('暂无账号统计');
+ });
+
  it('renders one combined chart for daily accounts and eligible share',()=>{
   const wrapper=render();
   expect(wrapper.text()).toContain('每日账号数与优惠占比');
@@ -188,11 +197,12 @@ describe('DailyRegistrationStats',()=>{
   expect(wrapper.find('[data-daily-stale]').exists()).toBe(false);
  });
 
- it('supports three, seven, thirty and custom day ranges anchored to the current Beijing date',async()=>{
+ it('requests recent data days and preserves custom date filters',async()=>{
   vi.setSystemTime(new Date('2026-12-14T20:00:00Z'));const load=vi.fn();const wrapper=render({...state,load});
-  await wrapper.get('[data-daily-range-3]').trigger('click');expect(load).toHaveBeenLastCalledWith('2026-12-13','2026-12-15');
-  await wrapper.get('[data-daily-range-7]').trigger('click');expect(load).toHaveBeenLastCalledWith('2026-12-09','2026-12-15');
-  await wrapper.get('[data-daily-range-30]').trigger('click');expect(load).toHaveBeenLastCalledWith('2026-11-16','2026-12-15');
+  await wrapper.get('[data-daily-range-3]').trigger('click');expect(load).toHaveBeenLastCalledWith({recentDataDays:3});
+  await wrapper.get('[data-daily-range-7]').trigger('click');expect(load).toHaveBeenLastCalledWith({recentDataDays:7});
+  await wrapper.get('[data-daily-range-30]').trigger('click');expect(load).toHaveBeenLastCalledWith({recentDataDays:30});
+  expect(wrapper.get('[data-daily-range-30]').text()).toBe('最近 30 个有数据日');
   const requestedBeforeCustom=load.mock.calls.length;
   await wrapper.get('[data-daily-range-custom]').trigger('click');
   expect(load).toHaveBeenCalledTimes(requestedBeforeCustom);
@@ -202,6 +212,6 @@ describe('DailyRegistrationStats',()=>{
   await wrapper.get('input[aria-label="开始日期"]').setValue('');
   expect(load).toHaveBeenCalledTimes(requestedBeforeCustom);
   await wrapper.get('input[aria-label="开始日期"]').setValue('2026-11-01');await wrapper.get('input[aria-label="结束日期"]').setValue('2026-11-03');
-  await flushPromises();expect(load).toHaveBeenLastCalledWith('2026-11-01','2026-11-03');
+  await flushPromises();expect(load).toHaveBeenLastCalledWith({from:'2026-11-01',to:'2026-11-03'});
  });
 });

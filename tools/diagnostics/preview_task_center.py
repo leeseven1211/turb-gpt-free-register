@@ -6,8 +6,9 @@ import argparse
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import json
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -186,6 +187,8 @@ def create_preview(*, task_count: int = 125, now: datetime | None = None, event_
                 "attempts": [{"attempt": 1, "state": state, "display_status": state, "created_at": task["created_at"], "message": "合成步骤证据"}], "children": []}
                 for name, title, state in (("preflight", "配置预检", "success"), ("network", "分配网络", "success"),
                     ("email_otp", "邮箱验证", "failed" if run["status"] == "failed" else "success"), ("complete", "结果收口", "pending" if run["status"] == "failed" else "success"))]
+            if task_id == 120:
+                steps[2].update(label="登录验证",record_status="gaps",record_gaps=[{"step_id":"login_password","reason":"子步骤缺少结束记录，登录会话已明确确认"}])
             return jsonify(ok=True, progress={"task_id": task_id, "run_id": run_id, "source": "runtime", "revision": f"preview-{run_id}", "main_steps": steps,
                 "current": None, "outcome": {"status": run["status"], "child_tasks": []},
                 "failure": {"stage": "email_otp", "label": "邮箱验证", "message": run["error_message"], "error_info": run["error_info"]} if run["status"] == "failed" else None})
@@ -201,12 +204,65 @@ def create_preview(*, task_count: int = 125, now: datetime | None = None, event_
             selected = selected[:limit]
             return jsonify(ok=True, items=selected, next_after_id=selected[-1]["id"] if selected else int(after or 0), has_more=more if after is not None else len(rows) > 30)
         if kind == "logs":
+            rows = preview_logs(task, run)
             limit = min(event_page_size, max(1, int(request.args.get("limit", event_page_size))))
-            cursor = int(request.args.get("cursor", 520 - limit))
-            rows = [{"ts": task["created_at"], "level": "INFO", "stage": "email_otp", "message": f"合成运行日志 {number}", "fields": {"preview": True}}
-                for number in range(cursor + 1, min(cursor + limit + 1, 521))]
-            return jsonify(ok=True, items=rows, next_cursor=cursor+len(rows), has_more=cursor+len(rows)<520, available=True, run_terminal=run["status"] not in {"queued", "running", "waiting"})
+            matched = [row for row in rows if log_matches(row)]
+            before = request.args.get("before")
+            cursor = request.args.get("cursor")
+            if before is not None:
+                selected = [row for row in matched if row["_offset"] < int(before)][-limit:]
+            elif cursor is not None:
+                selected = [row for row in matched if row["_offset"] >= int(cursor)][:limit]
+            else:
+                selected = matched[-limit:]
+            start = selected[0]["_offset"] if selected else int(cursor or 0)
+            end = selected[-1]["_offset"] + 1 if selected else start
+            earlier = any(row["_offset"] < start for row in matched)
+            after = any(row["_offset"] >= end for row in matched)
+            return jsonify(ok=True, items=[{k:v for k,v in row.items() if k != "_offset"} for row in selected], next_cursor=end,
+                start_cursor=start,end_cursor=end,has_before=earlier,has_after=after,has_more=after,
+                size=len(rows),available=True,unavailable_reason=None,run_terminal=run["status"] not in {"queued", "running", "waiting"})
         return jsonify(ok=False, error="预览接口不存在"), 404
+
+    def preview_logs(task, run):
+        return [{"_offset": number - 1, "ts": task["created_at"], "task_id": task["id"], "run_id": run["id"],
+            "level": "WARNING" if number == 33 else "INFO", "stage": "network" if number % 2 == 0 else "email_otp",
+            "event_type":"log.record", "message": f"合成运行日志 {number}" + ("：早期超时线索\n模拟异常堆栈第二行" if number == 33 else ""),
+            "fields": {"preview": True, "logger":"合成预览"}} for number in range(1,521)]
+
+    def log_matches(row):
+        stage=request.args.get("stage", "")
+        raw={"authenticate":"email_otp"}.get(stage,stage)
+        return (not stage or row["stage"]==raw) and request.args.get("q", "").casefold() in json.dumps(row,ensure_ascii=False).casefold()
+
+    @app.get("/api/operations/<int:task_id>/runs/<int:run_id>/logs/download")
+    def download_logs(task_id,run_id):
+        task=find(task_id)
+        run=next((row for row in (task or {}).get("runs",[]) if row["id"]==run_id),None)
+        if not run:return jsonify(ok=False,error="运行不存在"),404
+        rows=[{k:v for k,v in row.items() if k != "_offset"} for row in preview_logs(task,run) if log_matches(row)]
+        raw=request.args.get("format")=="jsonl"
+        return Response("\n".join(json.dumps(row,ensure_ascii=False) if raw else row["message"] for row in rows),mimetype="text/plain",
+                        headers={"Content-Disposition":"attachment; filename=preview-run.log"})
+
+    @app.get("/api/dashboard")
+    def dashboard_preview():
+        return jsonify(ok=True,accounts={"total":125,"active":125,"plans":{"free":120,"plus":5}},email={"supply":{"sources":[]}},
+                       codex={},proxy={},jobs={},registration={})
+
+    @app.get("/api/dashboard/registration-daily")
+    def daily_preview():
+        today=datetime.now(timezone(timedelta(hours=8))).date()
+        requested=request.args.get("recent_data_days")
+        days=int(requested or 3)
+        rows=[]
+        for index in reversed(range(min(days,7))):
+            day=(today-timedelta(days=index*3)).isoformat()
+            total=10+index
+            rows.append({"date":day,"accounts_total":total,"promotion_presence":{"eligible":index,"none":5,"unknown":total-index-5}})
+        summary={"accounts_total":sum(row["accounts_total"] for row in rows),"promotion_presence":{key:sum(row["promotion_presence"][key] for row in rows) for key in ("eligible","none","unknown")}}
+        return jsonify(ok=True,timezone="Asia/Shanghai",recent_data_days=int(requested) if requested else None,data_day_count=len(rows),
+                       date_from=rows[0]["date"],date_to=rows[-1]["date"],cohort_basis_label="账号首次入库日",rows=rows,summary=summary)
 
     def apply_action(task_id, action):
         task = find(task_id)

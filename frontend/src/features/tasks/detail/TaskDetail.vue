@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { admissionText, formatDateTime, formatDuration, label, statusTone } from '../presentation';
 import { artifactUrl, eventState, matchesStep, meaningfulDetail, object, orderedEvents, progressLabel, stepId, stepLabel, strings, text, type DetailTab, type TaskEvent } from './model';
+import {tasksApi} from '../../../api/tasks';
 import {sameTaskId,type TaskId} from '../../../api/taskIds';
 import { useTaskDetail } from './useTaskDetail';
 import TaskProgress from './TaskProgress.vue';
@@ -12,16 +13,22 @@ const emit = defineEmits<{ close: []; refresh: [] }>();
 const detail = useTaskDetail(undefined, () => emit('refresh'));
 const { opened, taskId, runId, task, runs, selectedRun, progress, events, logs, tab, stepFilter, error,
   progressError, eventsError, logsError, loading, eventsLoading, logsLoading, eventsMode, logsMode,
-  eventsEarlier, eventsMore, logsEarlier, logsMore, logsAvailable } = detail;
+  eventsEarlier, eventsMore, logsEarlier, logsMore, logsAvailable, logStartCursor, logSize, logUnavailableReason, logSearch } = detail;
 const dialog = ref<HTMLDialogElement>();
 const scroller = ref<HTMLElement>();
 const newItems = ref(0);
+const logView = ref<'text' | 'raw'>('text');
+const logSearchDraft = ref('');
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const tabs: { id: DetailTab; label: string }[] = [{ id: 'events', label: '事件时间线' }, { id: 'logs', label: '运行日志' }, { id: 'artifacts', label: '诊断资源' }];
 const steps = computed(() => progress.value?.main_steps || []);
 const selectedStep = computed(() => steps.value.find(step => stepId(step) === stepFilter.value || !!(stepFilter.value && step.raw_stages?.includes(stepFilter.value))));
 const filteredEvents = computed(() => orderedEvents(events.value.filter(event => matchesStep(event, stepFilter.value, steps.value))));
-const filteredLogs = computed(() => logs.value.filter(item => matchesStep(item, stepFilter.value, steps.value, true)));
+// 日志筛选由服务端覆盖本 Run 全文，不能再次只按当前窗口过滤。
+const filteredLogs = computed(() => logs.value);
+const logDownload = (format: 'text' | 'jsonl') => taskId.value && runId.value
+  ? tasksApi.logDownloadUrl(taskId.value, runId.value, format, {stage: stepFilter.value || undefined, q: logSearch.value || undefined}) : '';
+const logMissingText = computed(() => ({not_configured: '此运行没有保存日志文件', file_missing: '日志文件已不存在，历史内容可能未采集或已被清理', path_rejected: '日志文件路径不可用', read_failed: '日志文件暂时无法读取', incomplete_last_line: '日志文件末尾有尚未完整保存的记录；其余完整内容可正常阅读'})[logUnavailableReason.value || ''] || '当前 Run 没有可用运行日志，可查看事件时间线');
 // 模板更新（读取状态、页签、滚动提示）不重复格式化整页事件和技术证据。
 const eventRows = computed(() => filteredEvents.value.map(event => {
   const state = eventState(event);
@@ -30,10 +37,13 @@ const eventRows = computed(() => filteredEvents.value.map(event => {
     stageLabel: event.stage_label || label('stage', event.stage), association: eventAssociation(event),
     stateLabel: state ? progressLabel(state) : '记录', detailJson: fields ? JSON.stringify(fields, null, 2) : null };
 }));
+const logKeys = new WeakMap<object, number>();
+let logSequence = 0;
 const logRows = computed(() => filteredLogs.value.map(item => {
+  if (!logKeys.has(item)) logKeys.set(item, ++logSequence);
   const fields = meaningfulDetail(item.fields);
-  return { item, timestamp: item.ts ? formatDateTime(item.ts) : '时间缺失',
-    detailJson: fields ? JSON.stringify(fields, null, 2) : null };
+  return { item, key: logKeys.get(item), timestamp: item.ts ? formatDateTime(item.ts) : '时间缺失',
+    detailJson: fields ? JSON.stringify(fields, null, 2) : null, rawJson: JSON.stringify(item, null, 2) };
 }));
 const runSummary = computed(() => runId.value ? selectedRun.value : task.value);
 const target = computed(() => task.value?.email_snapshot || task.value?.email || (task.value?.account_id ? `账号 #${task.value.account_id}` : task.value?.target_id || '执行记录与诊断'));
@@ -42,6 +52,8 @@ const debug = computed(() => selectedRun.value?.debug_artifacts);
 const pause = computed(() => object(selectedRun.value?.debug_pause || progress.value?.debug_pause));
 let returnFocus: HTMLElement | null = null;
 let changingWindow = false;
+let windowRequest = 0;
+const windowContext = () => JSON.stringify([taskId.value, runId.value, tab.value, stepFilter.value, logSearch.value]);
 
 function eventAssociation(event: TaskEvent): string {
   const detailFields = object(event.detail);
@@ -69,6 +81,8 @@ function eventAssociation(event: TaskEvent): string {
 }
 function finishClose() {
   if (!opened.value) return;
+  windowRequest += 1;
+  changingWindow = false;
   detail.close();
   if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   returnFocus = null;
@@ -84,7 +98,10 @@ async function open(id: TaskId, desiredRun?: TaskId | null, filter?: string | nu
   if (!dialog.value?.open && opened.value) dialog.value?.showModal();
   return pending;
 }
-function setVisible(value: boolean) { detail.setVisible(value); }
+function setVisible(value: boolean) {
+  if (!value) { windowRequest += 1; changingWindow = false; }
+  detail.setVisible(value);
+}
 function visibilityChanged() { setVisible(!document.hidden); }
 function selectRun(event: Event) {
   newItems.value = 0;
@@ -105,12 +122,18 @@ function tabKeys(event: KeyboardEvent) {
   void selectTab(tabs[next]!.id);
   (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(`[data-detail-tab="${tabs[next]!.id}"]`)?.focus();
 }
-async function loadWindow(mode: 'tail' | 'start' | 'next') {
+async function loadWindow(mode: 'tail' | 'start' | 'next' | 'previous') {
+  const request = ++windowRequest;
+  const context = windowContext();
   changingWindow = true;
-  if (tab.value === 'events') await detail.loadEvents(mode);
+  const height = scroller.value?.scrollHeight || 0;
+  const top = scroller.value?.scrollTop || 0;
+  if (tab.value === 'events' && mode !== 'previous') await detail.loadEvents(mode);
   else await detail.loadLogs(mode);
   await nextTick();
-  if (scroller.value && mode !== 'next') scroller.value.scrollTop = mode === 'tail' ? scroller.value.scrollHeight : 0;
+  if (request !== windowRequest || context !== windowContext()) return;
+  if (scroller.value && mode === 'previous') scroller.value.scrollTop = top + scroller.value.scrollHeight - height;
+  else if (scroller.value && mode !== 'next') scroller.value.scrollTop = mode === 'tail' ? scroller.value.scrollHeight : 0;
   newItems.value = 0;
   changingWindow = false;
 }
@@ -135,9 +158,11 @@ watch([events, logs], async ([nextEvents, nextLogs], [oldEvents, oldLogs]) => {
   if (atEnd) scrollLatest();
   else newItems.value += added;
 });
+watch([taskId, runId, tab, stepFilter, logSearch], () => { windowRequest += 1; changingWindow = false; });
+watch(logSearch, value => { logSearchDraft.value = value; });
 watch(stepFilter, () => { newItems.value = 0; if (scroller.value) scroller.value.scrollTop = 0; });
 onMounted(() => { visibilityChanged(); document.addEventListener('visibilitychange', visibilityChanged); });
-onBeforeUnmount(() => { document.removeEventListener('visibilitychange', visibilityChanged); dialog.value?.close(); });
+onBeforeUnmount(() => { windowRequest += 1; document.removeEventListener('visibilitychange', visibilityChanged); dialog.value?.close(); });
 defineExpose({ open, close, setVisible });
 </script>
 
@@ -177,10 +202,27 @@ defineExpose({ open, close, setVisible });
           </section>
           <section v-show="tab === 'logs'" id="tc-detail-panel-logs" role="tabpanel" aria-labelledby="tc-detail-tab-logs" tabindex="0">
             <p v-if="logsError" class="tc-detail-error" role="alert">日志读取失败：{{ logsError }}<button type="button" :disabled="logsLoading" @click="detail.loadLogs()">重试</button></p>
-            <p v-if="logsEarlier" class="tc-detail-notice">正在查看文件尾部；“从头加载”将按顺序分页读取。</p>
-            <div v-if="!filteredLogs.length" class="tc-detail-empty" role="status">{{ logsLoading ? '正在读取运行日志…' : !logsAvailable ? '当前 Run 暂无技术日志，历史任务可能只有事件时间线' : stepFilter ? '当前步骤暂无关联运行日志' : '此运行暂无日志' }}</div>
-            <article v-for="(row, index) in logRows" :key="`${row.item.event_uuid || row.item.event_id || ''}:${row.item.ts}:${index}`" class="tc-log-line" :data-level="(row.item.level || 'INFO').toUpperCase()">
-              <div class="tc-event-meta"><time>{{ row.timestamp }}</time><strong class="tc-log-level" :data-level="(row.item.level || 'INFO').toUpperCase()">{{ row.item.level || 'INFO' }}</strong><span class="tc-log-stage">{{ row.item.stage_label || row.item.stage || '未关联步骤' }}</span></div><p>{{ row.item.message }}</p><details v-if="row.detailJson" class="tc-technical"><summary>技术详情</summary><pre>{{ row.detailJson }}</pre></details>
+            <div class="tc-log-toolbar">
+              <form class="tc-log-search" role="search" @submit.prevent="detail.searchLogs(logSearchDraft)">
+                <input v-model="logSearchDraft" type="search" aria-label="搜索本次运行完整日志" maxlength="1000" placeholder="搜索本次运行全部已保存日志" :disabled="!logsAvailable">
+                <button type="submit" :disabled="logsLoading || !logsAvailable">搜索全文</button>
+                <button v-if="logSearch" type="button" :disabled="logsLoading" @click="detail.searchLogs('')">清除搜索</button>
+              </form>
+              <div class="tc-log-view" role="group" aria-label="日志显示方式">
+                <button type="button" :aria-pressed="logView === 'text'" @click="logView = 'text'">文本</button>
+                <button type="button" aria-label="查看原始日志记录" :aria-pressed="logView === 'raw'" @click="logView = 'raw'">原始记录</button>
+                <a v-if="logsAvailable && runId && !logUnavailableReason" :href="logDownload('text')" download>下载文本</a>
+                <a v-if="logsAvailable && runId && !logUnavailableReason" :href="logDownload('jsonl')" download>下载 JSONL</a>
+                <small v-if="logsAvailable && logUnavailableReason">末条记录保存完整后可下载</small>
+              </div>
+            </div>
+            <p v-if="logsAvailable" class="tc-detail-notice">已加载 {{ logs.length }} 条<template v-if="logSize != null"> · 文件 {{ (logSize / 1024).toFixed(1) }} KB</template><template v-if="logStartCursor != null"> · 起始字节 {{ logStartCursor }}</template>。<template v-if="logSearch || stepFilter">当前条件覆盖本次运行全部已保存日志。</template><template v-else>下载可获取本次运行全部已保存内容。</template></p>
+            <p v-if="logsAvailable && logUnavailableReason" class="tc-detail-notice" role="status">{{ logMissingText }}</p>
+            <button v-if="logsEarlier && logStartCursor != null" class="tc-load-more" type="button" :disabled="logsLoading" @click="loadWindow('previous')">加载更早日志</button>
+            <p v-else-if="logsEarlier" class="tc-detail-notice">当前为最近记录；更早内容可从头加载。</p>
+            <div v-if="!filteredLogs.length" class="tc-detail-empty" role="status">{{ logsLoading ? '正在读取运行日志…' : !logsAvailable ? logMissingText : logSearch || stepFilter ? '本次运行全部已保存日志中没有匹配记录' : '此运行暂无日志' }}</div>
+            <article v-for="row in logRows" :key="row.key" class="tc-log-line" :data-level="(row.item.level || 'INFO').toUpperCase()">
+              <div class="tc-event-meta"><time>{{ row.timestamp }}</time><strong class="tc-log-level" :data-level="(row.item.level || 'INFO').toUpperCase()">{{ row.item.level || 'INFO' }}</strong><span class="tc-log-stage">{{ row.item.stage_label || row.item.stage || '未关联步骤' }}</span><small v-if="row.item.parts && row.item.parts > 1">长内容 {{ row.item.part }}/{{ row.item.parts }}</small></div><pre v-if="logView === 'raw'" class="tc-log-raw">{{ row.rawJson }}</pre><pre v-else class="tc-log-message">{{ row.item.message }}</pre><p v-if="row.item.truncations?.length" class="tc-log-truncation">部分技术字段保存时受到大小限制，请查看原始记录中的截断说明。</p><details v-if="logView === 'text' && row.detailJson" class="tc-technical"><summary>技术详情</summary><pre>{{ row.detailJson }}</pre></details>
             </article>
             <button v-if="logsMore" class="tc-load-more" type="button" :disabled="logsLoading" @click="loadWindow('next')">{{ logsLoading ? '正在读取…' : '继续加载后续日志' }}</button>
           </section>

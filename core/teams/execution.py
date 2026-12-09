@@ -5,10 +5,12 @@ import json
 import logging
 import uuid
 from collections.abc import Mapping
+from contextvars import ContextVar
 from datetime import datetime, timezone
 
 from core.operations import task_gateway as gateway
 from core.operations.runtime import OperationCancelled
+from core.operations.phase_reporting import report_phase
 from core.teams import diagnostics
 from core.teams.errors import TeamError
 
@@ -25,6 +27,7 @@ _OUTBOX_KINDS = (
 )
 _ACTIVE = frozenset({"queued", "running", "waiting", "cancelling", "settling", "stopping"})
 _WAIT_SECONDS = 2
+_OUTBOX_ROUND = ContextVar("team_outbox_round_diagnostic", default=None)
 
 
 def _store():
@@ -271,7 +274,12 @@ def process_pending_outbox(*, limit: int = 100) -> int:
     """按准确租约消费，重复投递只复用原 Task/Run，不另建调度线程。"""
     store = _store()
     processed = 0
+    observation = _OUTBOX_ROUND.get()
+    if observation is not None:
+        observation["observed"] = True
     for event in store.claim_outbox(limit=limit, kinds=list(_OUTBOX_KINDS)):
+        if observation is not None:
+            observation["claimed_count"] += 1
         try:
             payload = dict(event.get("payload") or {})
             payload.setdefault("dedupe_key", event["dedupe_key"])
@@ -286,13 +294,19 @@ def process_pending_outbox(*, limit: int = 100) -> int:
         except OperationCancelled:
             if store.complete_outbox(event["id"], event["lease_token"], result={"cancelled": True}):
                 processed += 1
+            elif observation is not None:
+                observation["failed_count"] += 1
         except Exception as exc:
+            if observation is not None:
+                observation["failed_count"] += 1
             code = str(getattr(exc, "code", "team_outbox_store_failed"))
             store.release_outbox(event["id"], event["lease_token"],
                                  error={"code": code, "type": type(exc).__name__}, delay_seconds=5)
             logger.warning("Team 出站任务稍后重试：outbox_id=%s code=%s", event["id"], code)
     if processed:
         gateway.notify_dispatch()
+    if observation is not None:
+        observation["processed_count"] = processed
     return processed
 
 
@@ -533,13 +547,24 @@ def _probe(context):
             context.report(stage=stage, state="running", message="正在核验管理账号认证材料")
             stage = "workspace_discovery"
             context.report(stage=stage, state="running", message="正在读取账号可访问的工作区")
+            report_phase(context.report, stage="permission_check", state="running", message="随工作区发现收集管理权限证据")
             result = remote_adapter().discover(context.account_id, data.get("target_workspace_id"))
             workspaces = list(result.get("workspaces") or [])
             context.checkpoint()
+            report_phase(context.report, stage="manager_auth", state="success", message="管理账号认证已返回工作区查询结果")
+            report_phase(context.report, stage="workspace_discovery", state="success", message="账号可访问工作区已读取")
             stage = "permission_check"
             store.update_probe(probe_id, status="success", stage="complete", workspaces=workspaces,
                                task_id=public_task_id, run_id=public_run_id)
-            context.report(stage=stage, state="success", message="工作区与权限证据已保存")
+            candidates = [row for row in workspaces if row.get("role") in {"owner", "admin"}]
+            if not candidates:
+                report_phase(context.report, stage=stage, state="skipped", message="未发现需探测管理权限的工作区")
+            elif any((row.get("permission_evidence") or {}).get("reason_code") for row in candidates):
+                report_phase(context.report, stage=stage, state="failed", message="部分工作区管理权限探测未完成，已保存实际证据")
+            elif all(row.get("can_manage") is True for row in candidates):
+                report_phase(context.report, stage=stage, state="success", message="工作区管理权限已确认并保存")
+            else:
+                report_phase(context.report, stage=stage, message="工作区证据已保存，管理权限结果尚未明确")
             return _success({"probe_id": probe_id,
                                                      "workspace_count": len(workspaces)},
                                                     message="Team 绑定探测完成")
@@ -652,11 +677,16 @@ def _sync(context):
                                          manager_revision=team["manager_revision"])
             context.report(stage=stage, state="running", message="正在核验管理母号与目标工作区")
             stage = "state_check"
+            report_phase(context.report, stage=stage, state="running", message="正在读取目标工作区成员与邀请")
             saved = _snapshot(context, team)
+            report_phase(context.report, stage="manager_verify", state="success", message="原管理身份已返回目标工作区快照")
             if (int(saved["manager_account_id"]) != context.account_id
                     or int(saved["manager_revision"]) != int(team["manager_revision"])):
                 return _success({"manager_changed": True}, message="旧母号回执已保存，继续核验当前身份")
             complete = saved.get("members_complete") is True and saved.get("invitations_complete") is True
+            report_phase(context.report, stage="state_check", state="success" if complete else "failed",
+                         message="成员和邀请证据完整" if complete else "成员或邀请证据不完整，保留已返回事实")
+            report_phase(context.report, stage="persist", state="running", message="正在保存 Team 同步与可用性观察")
             _save_sync_observation(
                 context, team, status="success" if complete else "partial_success",
                 snapshot=saved.get("_snapshot_result"),
@@ -699,6 +729,8 @@ def _reverify(context):
             if not workspace:
                 raise TeamError("team_workspace_unavailable", "目标工作区暂不可见", retryable=True)
             context.checkpoint()
+            report_phase(context.report, stage="manager_verify", state="success", message="当前管理身份已返回目标工作区权限证据")
+            report_phase(context.report, stage="persist", state="running", message="正在保存工作区管理权限证据")
             with _store().transaction() as conn:
                 _validate_gateway_fence(context, conn)
                 _store().save_execution_receipt(
@@ -762,10 +794,13 @@ def _join_request(context):
     store = _store()
     try:
         context.checkpoint()
+        report_phase(context.report, stage="state_check", state="running", message="正在核对固定的加入请求目标")
         store.update_join_request(team_id, request_id, changes={
             "status": "running", "task_id": context.task_id, "run_id": context.run_id,
         })
         pending = store.get_pending_join_items(request_id, limit=100)
+        if pending:
+            report_phase(context.report, stage="dispatch", state="running", message="正在持久受理本轮加入目标及子任务")
         for item in pending:
             context.checkpoint()
             with store.transaction() as conn:
@@ -776,6 +811,14 @@ def _join_request(context):
         counts = request.get("counts") or {}
         if int(counts.get("pending_count") or 0):
             return context.defer(delay_seconds=0, reason="waiting_child", stage="state_check")
+        report_phase(context.report, stage="state_check", state="success", message="固定加入请求目标均已完成本地受理核对")
+        dispatch_counts = {key: int(counts.get(key) or 0) for key in ("accepted_count", "reused_count", "skipped_count", "failed_count")}
+        if dispatch_counts["failed_count"]:
+            report_phase(context.report, stage="dispatch", state="failed", message="部分加入目标未能完成本地受理，具体原因见固定名单", detail=dispatch_counts)
+        elif dispatch_counts["accepted_count"] or dispatch_counts["reused_count"]:
+            report_phase(context.report, stage="dispatch", state="success", message="加入目标已受理或复用，具体业务结果由各子任务确认", detail=dispatch_counts)
+        else:
+            report_phase(context.report, stage="dispatch", state="skipped", message="本轮没有可执行加入目标，未创建或复用加入子任务", detail=dispatch_counts)
         # 逐账号执行由各自父任务协调，集合父任务只汇总当前固定回执。
         summary = store.summarize_join_execution(team_id, request_id)
         if summary["active_count"]:
@@ -1123,7 +1166,9 @@ def _invite(context):
             _validate_target(context, team, invitation)
             context.report(stage=stage, state="running", message="正在核验母号与目标工作区")
             stage = "state_check"
+            report_phase(context.report, stage=stage, state="running", message="正在回读成员和邀请事实")
             snapshot = _snapshot(context, team)
+            report_phase(context.report, stage="manager_verify", state="success", message="管理身份已返回目标工作区快照")
             remote = snapshot["_snapshot_result"]
             invitation = _store().get_invitation(team["id"], invitation["id"])
             already_member = invitation["membership_state"] == "joined"
@@ -1131,14 +1176,21 @@ def _invite(context):
                 states = _store().get_account_states(team["id"], [invitation["account_id"]])
                 already_member = already_member or states[invitation["account_id"]].get("already_member")
             if already_member:
+                report_phase(context.report, stage="state_check", state="success", message="已确认目标成员存在")
+                report_phase(context.report, stage="invite", state="skipped", message="目标成员已存在，未发送邀请")
+                report_phase(context.report, stage="persist", state="skipped", message="本次复用已保存成员事实，无新增邀请回执")
                 return _success({"already_member": True}, message="成员已存在，继续核验保存")
             if invitation["invitation_state"] == "pending":
+                report_phase(context.report, stage="state_check", state="success", message="已确认有效邀请存在")
+                report_phase(context.report, stage="invite", state="skipped", message="有效邀请已存在，未重复发送")
+                report_phase(context.report, stage="persist", state="skipped", message="本次复用已保存邀请事实，无新增邀请回执")
                 return _success(
                     {"invitation_exists": True},
                     message="有效邀请已存在，等待对方接受" if invitation.get("invite_only") else "有效邀请已存在，继续接受",
                 )
             if not (remote.get("members_complete") is True and remote.get("invitations_complete") is True):
                 return _wait_intent(context, invitation, int(data["intent_fence"]), "waiting_sync", stage)
+            report_phase(context.report, stage="state_check", state="success", message="成员和邀请完整快照已确认")
             stage = "invite"
             with _store().transaction() as conn:
                 current = _store().get_team(team["id"], for_update=True, conn=conn)
@@ -1176,6 +1228,7 @@ def _invite(context):
             if remote_id:
                 facts["remote_invitation_id"] = str(remote_id)
             accepted = True
+            report_phase(context.report, non_interrupting=True, stage="persist", state="running", message="正在保存并读回邀请回执")
             _receipt(context, team, invitation, "invite", facts)
             persisted_invitation = _store().get_invitation(team["id"], invitation["id"])
             if persisted_invitation["invitation_state"] not in {"pending", "accepted"}:
@@ -1186,6 +1239,7 @@ def _invite(context):
                                                    "local_business_writeback_confirmed": True,
                                                    "local_readback_confirmed": True})
             context.report(stage=stage, state="success", message="邀请事实已确认并保存")
+            report_phase(context.report, non_interrupting=True, stage="persist", state="success", message="邀请回执已保存并读回确认")
             return _success({"team_id": team["id"], "invitation_id": invitation["id"]},
                                                     message="Team 邀请已保存", stage=stage, action_fact=diagnostics.action(
                         "team_invite", f"team-invite:{context.run_id}", submitted=True, response="received",
@@ -1228,11 +1282,14 @@ def _accept(context):
             verification_started_at = datetime.now(timezone.utc).isoformat()
             verification = adapter.verify_member(context.account_id, team["workspace_id"])
             joined = _verified_joined(verification, team["workspace_id"])
+            report_phase(context.report, stage="member_auth", state="success", message="成员账号认证已返回工作区核验结果")
+            report_phase(context.report, stage="member_verify", state="running", message="正在核验指定工作区成员关系")
             if not joined:
                 stage = "accept"
                 if invitation["invitation_state"] != "pending":
                     raise TeamError("team_member_unconfirmed", "未发现可接受的目标工作区邀请", retryable=True)
                 context.checkpoint()
+                report_phase(context.report, stage=stage, state="running", message="正在接受已确认的工作区邀请")
                 context.remote_request_started(
                     "team_accept", request_id=f"team-accept:{context.run_id}",
                     detail={"team_id": team["id"], "workspace_id": team["workspace_id"]},
@@ -1258,11 +1315,14 @@ def _accept(context):
                                                        "local_business_writeback_confirmed": True,
                                                        "local_readback_confirmed": True})
                 accepted_saved = True
+                report_phase(context.report, non_interrupting=True, stage="accept", state="success", message="接受邀请回执已保存并读回确认")
                 stage = "member_verify"
                 context.checkpoint()
                 verification_started_at = datetime.now(timezone.utc).isoformat()
                 verification = adapter.verify_member(context.account_id, team["workspace_id"])
                 joined = _verified_joined(verification, team["workspace_id"])
+            else:
+                report_phase(context.report, stage="accept", state="skipped", message="已确认成员关系，无需接受邀请")
             if not joined:
                 raise TeamError("team_member_unconfirmed", "指定工作区成员关系尚未确认", retryable=True)
             stage = "member_verify"
@@ -1274,7 +1334,9 @@ def _accept(context):
                      "role": member.get("role") or "member"}
             # 远端加入事实先独立持久；随后加密或上下文保存失败仍保留 joined。
             _receipt(context, team, invitation, "member_verify", facts)
+            report_phase(context.report, non_interrupting=True, stage="member_verify", state="success", message="目标工作区成员关系已确认并保存")
             stage = "persist"
+            report_phase(context.report, non_interrupting=True, stage=stage, state="running", message="正在保存工作区认证上下文")
             auth_context = verification.get("auth_context")
             if not isinstance(auth_context, Mapping) or not auth_context:
                 raise TeamError("team_save_failed", "工作区认证上下文尚未取得", retryable=True)
@@ -1337,6 +1399,9 @@ def _verified_joined(verification, workspace_id):
 
 def _drain(context):
     context.checkpoint()
+    report_phase(context.report, stage="dispatch", state="running", message="正在恢复任务投影并投递待处理 Team 事件")
+    observation = {"observed": False, "claimed_count": 0, "failed_count": 0, "processed_count": 0}
+    observation_scope = _OUTBOX_ROUND.set(observation)
     try:
         reconcile_execution_projections(recover=True)
         process_pending_outbox()
@@ -1344,8 +1409,18 @@ def _drain(context):
             *gateway.SETTLEMENT_CONTROL_ERRORS):
         raise
     except Exception as exc:
+        report_phase(context.report, stage="dispatch", state="failed", message="本轮 Team 事件投递未完成")
         exc.operation_diagnostic = diagnostics.failure(_error_info(exc, "dispatch"), "dispatch", exception=exc)
         raise
+    finally:
+        _OUTBOX_ROUND.reset(observation_scope)
+    if observation["failed_count"]:
+        report_phase(context.report, stage="dispatch", state="failed", message="本轮部分 Team 出站事件尚未投递，已保留原重试", detail=observation)
+    elif observation["observed"]:
+        report_phase(context.report, stage="dispatch", state="success" if observation["claimed_count"] else "skipped",
+                     message="本轮 Team 出站事件已处理完成" if observation["claimed_count"] else "本轮没有待投递 Team 事件，任务投影恢复已完成", detail=observation)
+    else:
+        report_phase(context.report, stage="dispatch", message="本轮投递未提供可确认的过程观察")
     return context.defer(delay_seconds=_WAIT_SECONDS, reason="waiting_remote", stage="dispatch")
 
 

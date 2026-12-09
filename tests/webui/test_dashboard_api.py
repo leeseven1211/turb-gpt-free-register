@@ -241,7 +241,28 @@ class DashboardApiTests(PostgresTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["timezone"], "Asia/Shanghai")
-        aggregate.assert_called_once_with(date_from="2026-11-20", date_to="2026-11-26")
+        aggregate.assert_called_once_with(date_from="2026-11-20", date_to="2026-11-26", recent_data_days=None)
+
+    def test_registration_daily_route_accepts_recent_data_days_and_rejects_mixed_modes(self):
+        record_store.init()
+        response = self.client.get(
+            "/api/dashboard/registration-daily", query_string={"recent_data_days": "3"}, headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["recent_data_days"], 3)
+        response = self.client.get(
+            "/api/dashboard/registration-daily",
+            query_string={"recent_data_days": "3", "date_from": "2026-11-26"}, headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["error_code"], "date_mode_conflict")
+
+    def test_registration_daily_route_rejects_unsupported_recent_data_days(self):
+        response = self.client.get(
+            "/api/dashboard/registration-daily", query_string={"recent_data_days": "4"}, headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["error_code"], "recent_data_days_invalid")
 
     def test_registration_daily_route_returns_stable_chinese_error(self):
         response = self.client.get(

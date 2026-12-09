@@ -1,5 +1,5 @@
 import {computed, nextTick, onScopeDispose, reactive, ref, watch} from 'vue';
-import {emptyFilters, tasksApi, type Facets, type OperationList, type OperationTask, type TaskFilters, type TaskId} from '../../api/tasks';
+import {emptyFilters, tasksApi, type Facets, type OperationTask, type TaskFilters, type TaskId} from '../../api/tasks';
 import {isAbort} from '../../api/client';
 
 /** 列表拥有自己的请求、筛选、选择和轮询；页面外部只能通过显式方法访问。 */
@@ -7,7 +7,6 @@ export function useTaskList() {
   const filters = reactive<TaskFilters>(emptyFilters());
   const page = ref(1), size = ref(20), total = ref(0);
   const items = ref<OperationTask[]>([]), facets = ref<Facets>({});
-  const diagnosticCoverage = ref<OperationList['diagnostic_coverage']>();
   const selected = ref(new Set<TaskId>()), loading = ref(false), error = ref('');
   const visible = ref(false);
   const pages = computed(() => Math.max(1, Math.ceil(total.value / size.value)));
@@ -49,7 +48,7 @@ export function useTaskList() {
     // 后台同步沿用当前范围的内容和空状态，主动读取仍保留加载反馈。
     loading.value = !options.background || renderedSignature !== signature;
     try {
-      const result = await tasksApi.list({...query, include_facets: metadata ? 1 : 0, include_diagnostic_facets: metadata ? 1 : 0, include_batches: 0}, controller.signal);
+      const result = await tasksApi.list({...query, include_facets: metadata ? 1 : 0, include_batches: 0}, controller.signal);
       if (id !== requestId) return;
       total.value = Number(result.total || 0);
       if (page.value > pages.value) { page.value = pages.value; return; }
@@ -61,7 +60,6 @@ export function useTaskList() {
         selected.value = new Set([...selected.value].filter(value => ids.has(value)));
       }
       if (result.facets) facets.value = result.facets;
-      if (result.diagnostic_coverage) diagnosticCoverage.value = result.diagnostic_coverage;
       if (metadata) { metadataAt = Date.now(); metadataFilters = activeFilters; }
       renderedSignature = signature;
       error.value = '';
@@ -106,7 +104,6 @@ export function useTaskList() {
     const changed = (Object.keys(filters) as (keyof TaskFilters)[]).filter(key => query[key] !== previous[key]);
     if (changed.length) {
       facets.value = {};
-      diagnosticCoverage.value = undefined;
       metadataFilters = '';
       normalizedDelay = changed.every(key => textFilters.has(key)) && query.page_size === previous.page_size ? 260 : 0;
       // 页码归一后由同一观察入口发起请求，保留文本防抖，避免第二个 page watcher 重复读取。
@@ -128,6 +125,6 @@ export function useTaskList() {
     ++requestId; ++queuedRefresh; controller?.abort(); clearTimeout(timer); clearTimeout(debounce);
     document.removeEventListener('visibilitychange', visibilityChanged);
   });
-  return {filters, page, size, pages, total, items, facets, diagnosticCoverage, selected, loading, error, visible,
+  return {filters, page, size, pages, total, items, facets, selected, loading, error, visible,
     refresh, setVisible, setFacetsVisible, applyFilters, toggle, togglePage};
 }

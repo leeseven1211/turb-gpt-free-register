@@ -15,8 +15,9 @@ export function phaseState(step: Step): string {
   }
   if (execution?.dependency_state === 'blocked') return execution.waits_for?.length ? '子任务未完成' : '前置阶段失败';
   if (execution?.dependency_state === 'waiting') return execution.waits_for?.length ? '等待子任务' : '等待前置阶段';
-  if (execution?.retry?.state === 'recovered') return '重试已恢复';
-  return progressLabel(state);
+  const status = execution?.retry?.state === 'recovered' ? '重试已恢复' : progressLabel(state);
+  return step.record_status === 'gaps' && ['success', 'partial_success', 'recovered'].includes(state)
+    ? `${status} · 过程记录有缺口` : status;
 }
 
 export function phaseMarkers(step: Step): string[] {
@@ -32,6 +33,10 @@ export function phaseMarkers(step: Step): string[] {
 export function phaseRelations(step: Step, siblings: Step[] = []): {label: string; value: string}[] {
   const execution = step.execution;
   const entries: {label: string; value: string}[] = [];
+  for (const gap of step.record_gaps || []) {
+    const related = step.children?.find(item => stepId(item) === gap.step_id);
+    entries.push({label: '过程记录', value: `${related ? stepLabel(related) : gap.step_id}：${gap.reason}`});
+  }
   const dependencies = step.depends_on || [];
   if (dependencies.length) entries.push({label: '依赖阶段', value: dependencies.map(id => {
     const related = siblings.find(item => item.id === id);

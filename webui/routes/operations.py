@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from flask import jsonify, request, send_file
+from flask import Response, jsonify, request, send_file
 
 from core import operation_task_store
 from core.storage.task_query_context import TaskSchemaUnavailable
@@ -76,11 +76,6 @@ def create_operations_blueprint(context: WebUIContext):
             batch=str(request.args.get("batch") or "").strip(),
             run_count=str(request.args.get("run_count") or "").strip(),
             stage=str(request.args.get("stage") or "").strip(),
-            failure_step=str(request.args.get("failure_step") or "").strip(),
-            reason_category=str(request.args.get("reason_category") or "").strip(),
-            reason_code=str(request.args.get("reason_code") or "").strip(),
-            diagnostic_state=str(request.args.get("diagnostic_state") or "").strip(),
-            include_diagnostic_facets=str(request.args.get("include_diagnostic_facets") or "0").lower() in {"1", "true", "yes"},
             created_from=str(request.args.get("created_from") or "").strip(),
             created_to=str(request.args.get("created_to") or "").strip(),
             result=str(request.args.get("result") or "").strip(),
@@ -214,18 +209,61 @@ def create_operations_blueprint(context: WebUIContext):
             return jsonify({"ok": False, "error": str(exc)}), 404
         return jsonify({"ok": True, **result})
 
+    def _log_options(*, download: bool = False):
+        options = {}
+        for name in ("stage", "q"):
+            if name in request.args:
+                values = request.args.getlist(name)
+                if len(values) != 1 or len(values[0]) > (100 if name == "stage" else 1000):
+                    raise ValueError(f"{name} 必须是单个有效文本，长度不超过 {100 if name == 'stage' else 1000}")
+                options[name] = values[0].strip() if name == "stage" else values[0]
+        if download:
+            formats = request.args.getlist("format")
+            if len(formats) > 1 or (formats and formats[0] not in {"text", "jsonl"}):
+                raise ValueError("format 只能是 text 或 jsonl")
+            options["format"] = formats[0] if formats else "text"
+            return options
+        if "cursor" in request.args and "before" in request.args:
+            raise ValueError("cursor 与 before 不能同时使用")
+        options.update(cursor=None, limit=500)
+        for name in ("cursor", "before", "limit"):
+            if name not in request.args:
+                continue
+            values = request.args.getlist(name)
+            raw = values[0] if len(values) == 1 else ""
+            if not raw or not raw.isascii() or not raw.isdecimal() or len(raw) > 19:
+                raise ValueError(f"{name} 必须是单个非负整数")
+            value = int(raw)
+            if value > 2**63 - 1 or (name == "limit" and not 1 <= value <= 2000):
+                raise ValueError(f"{name} 超出允许范围")
+            options[name] = value
+        return options
+
     @bp.get("/api/operations/<int:task_id>/runs/<int:run_id>/logs")
     def api_operation_run_logs(task_id: int, run_id: int):
         try:
-            result = query_service.read_run_logs(
-                task_id,
-                run_id,
-                cursor=request.args.get("cursor", default=None, type=int),
-                limit=request.args.get("limit", default=500, type=int),
-            )
+            result = query_service.read_run_logs(task_id, run_id, **_log_options())
+        except ValueError as exc:
+            return jsonify({"ok": False, "error_code": "parameter_invalid", "error": str(exc)}), 422
         except LookupError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 404
         return jsonify({"ok": True, **result})
+
+    @bp.get("/api/operations/<int:task_id>/runs/<int:run_id>/logs/download")
+    def api_operation_run_log_download(task_id: int, run_id: int):
+        try:
+            options = _log_options(download=True)
+            content = query_service.export_run_logs(task_id, run_id, **options)
+        except (LookupError, FileNotFoundError) as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 404
+        except ValueError as exc:
+            return jsonify({"ok": False, "error_code": "parameter_invalid", "error": str(exc)}), 422
+        except OSError:
+            return jsonify({"ok": False, "error": "日志文件暂时无法读取"}), 503
+        extension = "jsonl" if options["format"] == "jsonl" else "txt"
+        return Response(content, mimetype="application/x-ndjson" if extension == "jsonl" else "text/plain",
+            headers={"Content-Disposition": f'attachment; filename="task-{task_id}-run-{run_id}.{extension}"',
+                     "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @bp.post("/api/operations/<int:task_id>/retry")
     def api_operation_retry(task_id: int):

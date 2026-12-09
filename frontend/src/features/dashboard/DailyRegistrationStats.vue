@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue';
 import type {DailyRegistrationRow,DailyRegistrationStatsState} from './contracts';
+import type {DailyRegistrationQuery,RecentDataDays} from '../../api/dashboard';
 
 const props=defineProps<{
  state:DailyRegistrationStatsState;
 }>();
 type RangeMode='3'|'7'|'30'|'custom';
-const mode=ref<RangeMode>('3');
+const mode=ref<RangeMode>(props.state.requestedRange
+ ? props.state.requestedRange.recentDataDays!==undefined?String(props.state.requestedRange.recentDataDays) as RangeMode:'custom'
+ : props.state.data?.recent_data_days?String(props.state.data.recent_data_days) as RangeMode:'3');
 const customFrom=ref('');
 const customTo=ref('');
 const selectedDate=ref('');
@@ -15,7 +18,13 @@ const dataRange=computed(()=>({
  from:props.state.data?.date_from||rows.value[0]?.date||'',
  to:props.state.data?.date_to||rows.value[rows.value.length-1]?.date||'',
 }));
-const rangeLabel=computed(()=>dataRange.value.from&&dataRange.value.to?`${dataRange.value.from} 至 ${dataRange.value.to}`:'日期范围待返回');
+const rangeLabel=computed(()=>{
+ if(!dataRange.value.from||!dataRange.value.to)return props.state.data?'暂无有账号数据的日期':'日期范围待返回';
+ const range=`${dataRange.value.from} 至 ${dataRange.value.to}`;
+ if(!props.state.data?.recent_data_days)return range;
+ const count=props.state.data.data_day_count??chartRows.value.length;
+ return `${range} · 实际 ${count} 个有数据日`;
+});
 const cohortLabel=computed(()=>props.state.data?.cohort_basis_label||'按账号首次入库日期统计');
 const updatedLabel=computed(()=>props.state.updatedAt
  ? `更新于 ${new Date(props.state.updatedAt).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'})}`
@@ -136,16 +145,12 @@ function moveDate(event:KeyboardEvent,index:number){
  const buttons=(event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLButtonElement>('[data-daily-bar]');
  buttons?.[next]?.focus({preventScroll:true});buttons?.[next]?.scrollIntoView?.({block:'nearest',inline:'nearest'});
 }
-function dayFrom(value:string,offset:number):string{
- const date=new Date(`${value}T00:00:00Z`);date.setUTCDate(date.getUTCDate()+offset);return date.toISOString().slice(0,10);
-}
-function beijingToday():string{
- const parts=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
- const values=Object.fromEntries(parts.filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));return `${values.year}-${values.month}-${values.day}`;
-}
-function choosePreset(value:Exclude<RangeMode,'custom'>){mode.value=value;const end=beijingToday();void props.state.load(dayFrom(end,-(Number(value)-1)),end);}
+function choosePreset(value:Exclude<RangeMode,'custom'>){mode.value=value;void props.state.load({recentDataDays:Number(value) as RecentDataDays});}
 function chooseCustom(){mode.value='custom';customFrom.value=props.state.displayedRange?.from||dataRange.value.from;customTo.value=props.state.displayedRange?.to||dataRange.value.to;}
-function applyCustom(){if(mode.value==='custom'&&customFrom.value&&customTo.value&&customFrom.value<=customTo.value)void props.state.load(customFrom.value,customTo.value);}
+function applyCustom(){if(mode.value==='custom'&&customFrom.value&&customTo.value&&customFrom.value<=customTo.value)void props.state.load({from:customFrom.value,to:customTo.value});}
+watch(()=>props.state.requestedRange,(query:DailyRegistrationQuery|null)=>{
+ if(query)mode.value=query.recentDataDays!==undefined?String(query.recentDataDays) as RangeMode:'custom';
+});
 watch(chartRows,value=>{if(!value.some(item=>item.row.date===selectedDate.value))selectedDate.value=value[0]?.row.date||'';},{immediate:true});
 </script>
 
@@ -156,7 +161,7 @@ watch(chartRows,value=>{if(!value.some(item=>item.row.date===selectedDate.value)
    <div class="daily-stats-meta"><span data-daily-range>{{rangeLabel}}</span><span>{{updatedLabel}}</span></div>
   </header>
   <div class="daily-stats-controls" role="group" aria-label="统计日期范围">
-   <button v-for="days in ['3','7','30'] as const" :key="days" type="button" :data-daily-range-3="days==='3'?'':undefined" :data-daily-range-7="days==='7'?'':undefined" :data-daily-range-30="days==='30'?'':undefined" :class="{active:mode===days}" :aria-pressed="mode===days" @click="choosePreset(days)">近 {{days}} 天</button>
+   <button v-for="days in ['3','7','30'] as const" :key="days" type="button" :data-daily-range-3="days==='3'?'':undefined" :data-daily-range-7="days==='7'?'':undefined" :data-daily-range-30="days==='30'?'':undefined" :class="{active:mode===days}" :aria-pressed="mode===days" @click="choosePreset(days)">最近 {{days}} 个有数据日</button>
    <button type="button" data-daily-range-custom :class="{active:mode==='custom'}" :aria-pressed="mode==='custom'" @click="chooseCustom">自定义</button>
    <template v-if="mode==='custom'"><label>开始日期<input v-model="customFrom" aria-label="开始日期" type="date" @change="applyCustom"></label><label>结束日期<input v-model="customTo" aria-label="结束日期" type="date" @change="applyCustom"></label></template>
   </div>

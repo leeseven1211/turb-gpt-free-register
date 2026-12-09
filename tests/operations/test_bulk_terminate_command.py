@@ -299,7 +299,8 @@ class BulkTerminateCommandTests(PostgresTestCase):
         with patch.object(Cursor, "execute", capture):
             result = self.service().handle(context)
         self.assertEqual(1, result.summary["updated_count"])
-        self.assertEqual(1, len(inserts), "巡检子Run应集合取消并一次写事件")
+        cancellation_inserts = [query for query in inserts if "'run.cancel_requested'" in query]
+        self.assertEqual(1, len(cancellation_inserts), "巡检子Run应集合取消并一次写事件")
         self.assertEqual("queued", runtime.get_run(later["run"]["id"])["status"])
         with common._connect() as conn, conn.cursor() as cur:
             cur.execute(f"SELECT count(*) AS n FROM {common._table('operation_runs')} WHERE id=ANY(%s) AND status='cancelled'",

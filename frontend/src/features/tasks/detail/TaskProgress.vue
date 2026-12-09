@@ -4,7 +4,7 @@ import { formatDateTime, formatDuration, label } from '../presentation';
 import {taskId,optionalTaskId,type TaskId} from '../../../api/taskIds';
 import type { OperationRun } from '../../../api/tasks';
 import { object, progressLabel, records, stepDuration, stepId, stepLabel, stepState, text, type Progress, type Step } from './model';
-import { phaseDependencyTags, phaseMarkers, phaseState, phaseSteps } from './flowPresentation';
+import { phaseDependencyTags, phaseMarkers, phaseRelations, phaseState, phaseSteps } from './flowPresentation';
 import StepEvidence from './StepEvidence.vue';
 import StepRelations from './StepRelations.vue';
 import TaskFailure from './TaskFailure.vue';
@@ -64,7 +64,7 @@ const sourceSubtitle = computed(() => {
   if (props.progress?.source === 'insufficient_evidence') return '无细分阶段记录';
   return '按实际执行顺序与依赖排列';
 });
-function phaseTitle(step: Step) { return [stepLabel(step), phaseState(step), ...phaseMarkers(step), step.reason || step.message, '点击筛选事件和日志'].filter(Boolean).join(' · '); }
+function phaseTitle(step: Step) { return [stepLabel(step), phaseState(step), ...phaseMarkers(step), ...phaseRelations(step).filter(item => item.label === '过程记录').map(item => item.value), step.reason || step.message, '点击筛选事件和日志'].filter(Boolean).join(' · '); }
 function selected(step: Step) { return stepId(step) === props.filter || !!(props.filter && step.raw_stages?.includes(props.filter)); }
 async function inspect(step: Step) {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;

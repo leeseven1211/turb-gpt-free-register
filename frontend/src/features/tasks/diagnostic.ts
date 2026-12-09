@@ -2,8 +2,7 @@ import type {DiagnosticActionFact, DiagnosticLocation, OperationTask, TaskDiagno
 import catalog from '../../generated/task-diagnostic-labels.json';
 
 export const diagnosticCategoryLabels: Record<string, string> = catalog.categoryLabels;
-export const diagnosticReasonLabels: Record<string, string> = catalog.reasonLabels;
-export const diagnosticStateLabels: Record<string, string> = {ready: '诊断有效', legacy: '历史记录待规范化', stale: '诊断已过期'};
+const diagnosticReasonLabels: Record<string, string> = catalog.reasonLabels;
 const operationLabels: Record<string, string> = catalog.operationLabels;
 export function reasonLabel(code: string): string { return diagnosticReasonLabels[code] || catalog.fallback; }
 export function operationLabel(operation: string): string { return operationLabels[operation] || ''; }

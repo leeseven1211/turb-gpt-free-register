@@ -1,4 +1,4 @@
-import type {DashboardApi,PendingCapabilities} from '../../api/dashboard';
+import type {DailyRegistrationQuery,DashboardApi,PendingCapabilities,RecentDataDays} from '../../api/dashboard';
 import type {AccountQuerySpec} from '../accounts/queryAdapter';
 export interface DashboardDeps {
  visible?:boolean;
@@ -58,8 +58,10 @@ export type DailyRegistrationSummary=Omit<DailyRegistrationRow,'date'>;
 export interface DailyRegistrationData {
  ok?:boolean;
  timezone?:string;
- date_from?:string;
- date_to?:string;
+ date_from?:string|null;
+ date_to?:string|null;
+ recent_data_days?:RecentDataDays|null;
+ data_day_count?:number;
  cohort_basis_label?:string;
  updated_at?:string|null;
  rows?:DailyRegistrationRow[];
@@ -72,8 +74,8 @@ export interface DailyRegistrationStatsState {
  loading:boolean;
  error:string;
  updatedAt:string|null;
- requestedRange:{from?:string;to?:string}|null;
- displayedRange:{from?:string;to?:string}|null;
+ requestedRange:DailyRegistrationQuery|null;
+ displayedRange:{from?:string;to?:string;recentDataDays?:RecentDataDays}|null;
  scopeCurrent:boolean;
- load(dateFrom?:string,dateTo?:string):Promise<void>;
+ load(query?:DailyRegistrationQuery):Promise<void>;
 }

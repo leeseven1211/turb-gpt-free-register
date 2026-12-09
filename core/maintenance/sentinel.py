@@ -14,6 +14,7 @@ from pathlib import Path
 from core.auth.protocol.sentinel_assets import AssetCheck, AssetError, SentinelAssetManager
 from core.operations import task_gateway
 from core.operations.diagnostics.adapters.registration import sentinel_maintenance_observation
+from core.operations.phase_reporting import report_phase
 
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -99,6 +100,7 @@ def _handle_check(context):
     service = (get_service() if process.get_runtime_context() is not None
                else _SERVICE_INSTANCES.get(key) or get_service())
     report = getattr(context, "report", None)
+    report_phase(report, stage="preflight", state="running", message="正在核对 Sentinel 缓存与维护任务配置")
     if _cache_key(service) != key:
         if callable(report):
             report(stage="preflight", state="failed", message="维护缓存配置已变化")

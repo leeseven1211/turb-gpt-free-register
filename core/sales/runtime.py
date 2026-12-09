@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from core.operations import task_gateway
 from core.operations.diagnostics.adapters import commerce
+from core.operations.phase_reporting import report_phase
 from core.runtime.periodic import PeriodicThread, execution_allowed
 from core.storage import records
 from core.storage.operations import store as operations
@@ -131,7 +132,7 @@ def _execute(context):
         try:
             _check_payload_owner(payload)
             if action == "list":
-                context.report(stage="sales_listing", message="回读店铺库存并核对原上架意图")
+                context.report(stage="sales_listing", state="running", message="回读店铺库存并核对原上架意图")
                 if selected:
                     result = service.execute_listing(payload["shop_id"], payload["product_id"], selected)
                 else:
@@ -146,27 +147,32 @@ def _execute(context):
                     if not result.get("error_code") and archive_error[0]:
                         result.update(error_code=archive_error[0], error_message=archive_error[1])
             elif action == "sync" and payload.get("archive_only"):
-                context.report(stage="sales_archive", message="确认来源账号归档状态")
+                context.report(stage="sales_archive", state="running", message="确认来源账号归档状态")
                 result = service.process_archives(item_ids=selected)
             elif action == "sync":
-                context.report(stage="sales_sync", message="读取店铺商品、库存和订单")
+                context.report(stage="sales_sync", state="running", message="读取店铺商品、库存和订单")
                 result = service.execute_sync(payload["shop_id"])
             else:
                 raise SalesError("sales_task_action_invalid", "销售任务操作类型无效")
         except SalesError as error:
             if not notes.get("blocking"):
                 jobs.diagnostic_issue(error, operation="sales_preflight", stage=_stage(payload))
+            report_phase(context.report, stage=_stage(payload), state="failed", message="销售操作前置检查或执行被拒绝",
+                         detail={"error_code": error.code})
             return task_gateway.OperationResult.failed(str(error), {
                 "error_code": error.code, "cause_code": error.code, "error_message": str(error),
                 "failure_stage": _stage(payload),
             }, diagnostic=_diagnostic(notes, failed=True))
     if result["failed_count"] or result.get("archive_failed_count"):
+        report_phase(context.report, stage=_stage(payload), state="failed", message="销售操作存在未完成项目",
+                     detail={"failed_count": result["failed_count"], "archive_failed_count": result.get("archive_failed_count", 0)})
         result["failure_stage"] = "sales_archive" if not result["failed_count"] else _stage(payload)
         result["cause_code"] = result["error_code"]
         message = result["error_message"]
         status = "partial_success" if result["success_count"] else "failed"
         return task_gateway.OperationResult(status, jobs.pack_result(result), message, message,
                                            diagnostic=_diagnostic(notes, failed=True, result=result))
+    report_phase(context.report, stage=_stage(payload), state="success", message="本次销售操作的处理回执已确认")
     return task_gateway.OperationResult.success(jobs.pack_result(result), message="销售任务处理完成",
                                                 diagnostic=_diagnostic(notes))
 

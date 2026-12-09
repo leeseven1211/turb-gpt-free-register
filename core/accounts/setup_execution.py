@@ -13,6 +13,7 @@ from core.codex import retry_service as codex_retry_service
 from core.operations import task_gateway
 from core.operations import task_gateway as account_task_store
 from core.operations.diagnostics.adapters import account_setup as setup_diagnostics
+from core.operations.phase_reporting import report_phase
 
 logger = logging.getLogger("webui.runtime")
 
@@ -140,6 +141,8 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
             from core.accounts.password_evidence import password_is_confirmed
 
             if password_is_confirmed(db.get_account(int(context.account_id or 0))):
+                report_phase(context.report, stage="password_checkpoint", state="skipped", message="账号密码已确认，本次未重新设置密码")
+                report_phase(context.report, stage="account_setup", state="skipped", message="已满足原自动补密码要求，未执行账号配置动作")
                 return operation_results.finish_native_context(context, task_gateway.OperationResult.success(
                     {"already_confirmed": True}, message="账号密码已确认，自动补密码任务完成",
                 ))

@@ -28,13 +28,12 @@ export type TaskAction = 'retry' | 'cancel' | 'terminate' | 'delete';
 export interface TaskFilters {
   task_id: string; type: string; target: string; status: string; target_status: string;
   batch: string; run_count: string; stage: string; created_from: string; created_to: string; result: string; team_id: string;
-  failure_step: string; reason_category: string; reason_code: string; diagnostic_state: string;
 }
-export type TaskQuery = TaskFilters & {page: number; page_size: number; include_facets?: number; include_batches?: number; include_diagnostic_facets?: number};
+export type TaskQuery = TaskFilters & {page: number; page_size: number; include_facets?: number; include_batches?: number};
 export type Facets = NonNullable<OperationList['facets']>;
 export function emptyFilters(): TaskFilters {
   return {task_id: '', type: '', target: '', status: '', target_status: '', batch: '', run_count: '',
-    stage: '', created_from: '', created_to: '', result: '', team_id: '', failure_step: '', reason_category: '', reason_code: '', diagnostic_state: ''};
+    stage: '', created_from: '', created_to: '', result: '', team_id: ''};
 }
 function queryString(query: object): string {
   return new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined && value !== '')
@@ -111,8 +110,10 @@ export const tasksApi = {
   progress: (id: TaskId, runId: TaskId, signal?: AbortSignal) => request<ProgressResponse>(`/api/operations/${taskId(id)}/runs/${taskId(runId)}/progress`, {signal}),
   events: (id: TaskId, runId: TaskId, query: {after_id?: TaskId; limit?: number} = {}, signal?: AbortSignal) =>
     request<EventsResponse>(`/api/operations/${taskId(id)}/runs/${taskId(runId)}/events?${queryString({limit: 500, ...query})}`, {signal}),
-  logs: (id: TaskId, runId: TaskId, query: {cursor?: number; limit?: number} = {}, signal?: AbortSignal) =>
+  logs: (id: TaskId, runId: TaskId, query: {cursor?: number; before?: number; limit?: number; stage?: string; q?: string} = {}, signal?: AbortSignal) =>
     request<LogsResponse>(`/api/operations/${taskId(id)}/runs/${taskId(runId)}/logs?${queryString({limit: 500, ...query})}`, {signal}),
+  logDownloadUrl: (id: TaskId, runId: TaskId, format: 'text' | 'jsonl' = 'text', filters: {stage?: string; q?: string} = {}) =>
+    `/api/operations/${taskId(id)}/runs/${taskId(runId)}/logs/download?${queryString({format, ...filters})}`,
   action: (id: TaskId, action: TaskAction) => action === 'retry'
     ? operationIntent(`retry:${taskId(id)}`, `/api/operations/${taskId(id)}/retry`)
     : request<ActionResponse>(`/api/operations/${taskId(id)}/${action}`, {method: 'POST'}),

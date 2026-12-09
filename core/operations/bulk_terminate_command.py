@@ -7,6 +7,7 @@ import uuid
 from core.operations import bulk_mutation_worker as worker, task_gateway
 from core.operations.bulk_mutations import execute_chunked_bulk, normalize_bulk_targets
 from core.operations.contracts import BulkItemResult
+from core.operations.phase_reporting import report_phase
 from core.operations.diagnostics.adapters.aggregates import command_observation
 from core.operations.control_policy import TERMINATION_UNAVAILABLE_MESSAGE
 from core.storage.operations import bulk_mutations as commands, bulk_terminate as storage, common
@@ -164,6 +165,8 @@ def _handle(context):
     command = commands.get_command(command_id)
     if command["operation"] != OPERATION:
         raise PermissionError("bulk_terminate_identity_mismatch")
+    report_phase(context.report, stage="bulk_terminate", state="running", message="开始执行批量终止命令",
+                 detail={"command_id": command_id, "target_count": len(command["targets"])})
     stored = storage.receipt_items(command_id)
     control_errors = (
         task_gateway.OperationCancelled, task_gateway.OperationLeaseLost, task_gateway.OperationLeaseUnavailable,
@@ -209,5 +212,8 @@ def _handle(context):
         raise
     summary = {key: value for key, value in complete.items() if key not in {"items", "chunks"}}
     status = "partial_success" if result.failed_count and result.updated_count else "failed" if result.failed_count else "success"
+    report_phase(context.report, stage="bulk_terminate", state="failed" if result.failed_count else "success",
+                 message="批量终止命令执行完成，存在失败目标" if result.failed_count else "批量终止命令执行完成",
+                 detail={**summary, "result_status": status})
     return task_gateway.OperationResult(status, summary, "批量终止命令执行完成", diagnostic=command_observation(
         context, command_id, complete["items"], stage="bulk_terminate"))

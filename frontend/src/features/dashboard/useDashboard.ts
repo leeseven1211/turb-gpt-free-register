@@ -1,5 +1,5 @@
 import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue';
-import type {DashboardApi} from '../../api/dashboard';
+import type {DailyRegistrationQuery,DashboardApi,RecentDataDays} from '../../api/dashboard';
 import type {DashboardDeps} from './contracts';
 
 export const DASHBOARD_POLL_MS = 20000;
@@ -31,25 +31,27 @@ export function useDashboard(api:DashboardApi,deps:DashboardDeps={}){
   const dailyLoading=ref(false);
   const dailyError=ref('');
   const dailyUpdatedAt=ref<string|null>(null);
-  const dailyRequestedRange=ref<{from?:string;to?:string}|null>(null);
-  const dailyDisplayedRange=ref<{from?:string;to?:string}|null>(null);
+  const dailyRequestedRange=ref<DailyRegistrationQuery>({recentDataDays:3});
+  const dailyDisplayedRange=ref<{from?:string;to?:string;recentDataDays?:RecentDataDays}|null>(null);
+  const dailyDisplayedQueryKey=ref('');
   const loading=ref(false);
   const error=ref('');
   const updatedAt=ref<number|null>(null);
   const visible=ref(Boolean(deps.visible));
   const loaded=ref(false);
   let timer:number|undefined,controller:AbortController|undefined,dailyController:AbortController|undefined,inflight:Promise<void>|undefined,dailyInflight:Promise<void>|undefined,dailyInflightKey='',corePending=false,disposed=false,epoch=0,dailyEpoch=0;
-  let dailyQuery:{from?:string;to?:string}={};
+  let dailyQuery:DailyRegistrationQuery={recentDataDays:3};
+  const dailyQueryKey=(query:DailyRegistrationQuery)=>query.recentDataDays!==undefined
+    ? JSON.stringify(['recent',query.recentDataDays])
+    : JSON.stringify(['custom',query.from||'',query.to||'']);
 
-  function loadDaily(dateFrom?:string,dateTo?:string):Promise<void>{
+  function loadDaily(query?:DailyRegistrationQuery):Promise<void>{
     if(disposed||!visible.value||document.hidden||!api.registrationDaily)return Promise.resolve();
-    const hasExplicitRange=dateFrom!==undefined||dateTo!==undefined;
-    const from=hasExplicitRange?(dateFrom||undefined):dailyQuery.from;
-    const to=hasExplicitRange?(dateTo||undefined):dailyQuery.to;
-    const key=JSON.stringify([from||'',to||'']);
+    const selected:DailyRegistrationQuery=query===undefined?dailyQuery:{...query};
+    const key=dailyQueryKey(selected);
     if(dailyInflight&&dailyInflightKey===key)return dailyInflight;
-    dailyQuery={from,to};
-    if(hasExplicitRange)dailyRequestedRange.value={from,to};
+    dailyQuery=selected;
+    dailyRequestedRange.value=selected;
     const current=++dailyEpoch;
     dailyController?.abort();
     dailyController=new AbortController();
@@ -58,14 +60,16 @@ export function useDashboard(api:DashboardApi,deps:DashboardDeps={}){
     const signal=dailyController.signal;
     const pending=(async()=>{
       try{
-        const result=await api.registrationDaily?.(from,to,signal);
+        const result=await api.registrationDaily?.(selected,signal);
         if(current!==dailyEpoch||!visible.value||document.hidden)return;
         if(!result||result.ok===false)throw new Error(result?.message||'每日注册统计读取失败');
         daily.value=result;
         dailyDisplayedRange.value={
-          from:typeof result.date_from==='string'?result.date_from:from,
-          to:typeof result.date_to==='string'?result.date_to:to,
+          from:typeof result.date_from==='string'?result.date_from:undefined,
+          to:typeof result.date_to==='string'?result.date_to:undefined,
+          ...(selected.recentDataDays!==undefined?{recentDataDays:selected.recentDataDays}:{}),
         };
+        dailyDisplayedQueryKey.value=key;
         dailyUpdatedAt.value=typeof result.updated_at==='string'?result.updated_at:new Date().toISOString();
       }catch(cause:any){
         if(current===dailyEpoch&&!String(cause?.name||'').includes('Abort')){
@@ -99,7 +103,7 @@ export function useDashboard(api:DashboardApi,deps:DashboardDeps={}){
       if(!quiet&&corePending)loading.value=true;
       return inflight;
     }
-    void loadDaily(dailyQuery.from,dailyQuery.to);
+    void loadDaily();
     const current=++epoch;controller?.abort();controller=new AbortController();corePending=true;if(!quiet)loading.value=true;if(!silent)error.value='';
     const signal=controller.signal;
     const isCurrent=()=>current===epoch&&visible.value&&!document.hidden;
@@ -165,8 +169,7 @@ export function useDashboard(api:DashboardApi,deps:DashboardDeps={}){
   const hasData=computed(()=>Boolean(data.value));
   const dailyScopeCurrent=computed(()=>{
     if(!daily.value||!dailyRequestedRange.value)return true;
-    return dailyRequestedRange.value.from===dailyDisplayedRange.value?.from
-      &&dailyRequestedRange.value.to===dailyDisplayedRange.value?.to;
+    return dailyQueryKey(dailyRequestedRange.value)===dailyDisplayedQueryKey.value;
   });
   return {data,extract,caps,daily,dailyLoading,dailyError,dailyUpdatedAt,dailyRequestedRange,dailyDisplayedRange,dailyScopeCurrent,loading,error,updatedAt,visible,hasData,load,loadDaily,setVisible};
 }

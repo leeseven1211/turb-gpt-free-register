@@ -1,4 +1,4 @@
-"""公开原因筛选、覆盖和独立索引迁移的真实 PostgreSQL 验证。"""
+"""任务列表结果搜索、详情诊断和既有索引迁移的 PostgreSQL 验证。"""
 from core.storage.operations import common, store
 from tests.operations.test_task_center_queries import client
 from tests.support_pg import PostgresTestCase
@@ -37,7 +37,7 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
                 'location': {'step_id': 'twofa', 'stage': 'set_twofa', 'operation': 'twofa_candidate_check'}}} if diagnostic else None)
         return task
 
-    def test_http_reason_filter_coverage_and_labels_match_current_detail(self):
+    def test_list_ignores_retired_reason_filters_and_keeps_diagnostics_and_keyword_search(self):
         ready = self.create_failure()
         legacy = self.create_failure(diagnostic=False)
         source_changed = self.create_failure()
@@ -45,18 +45,24 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
             conn.execute(f"UPDATE {common._table('operation_runs')} SET error_message='源已更改' WHERE id=%s", (source_changed['run']['id'],))
         http = client()
         result = http.get('/api/operations?reason_code=twofa_prior_activation_unconfirmed&include_diagnostic_facets=1&include_batches=0').get_json()
-        self.assertEqual({ready['id'], source_changed['id']}, {row['id'] for row in result['items']})
-        self.assertEqual({'total': 3, 'ready': 2, 'legacy': 1, 'stale': 0, 'complete': False,
-                          'scope': 'filters_without_diagnostic_dimensions'}, result['diagnostic_coverage'])
-        self.assertEqual('历史激活未确认', result['facets']['reason_code'][0]['label'])
+        self.assertEqual({ready['id'], legacy['id'], source_changed['id']}, {row['id'] for row in result['items']})
+        self.assertNotIn('diagnostic_coverage', result)
+        self.assertEqual({'task_type', 'status', 'target_status', 'stage', 'run_count'}, set(result['facets']))
         detail = http.get(f"/api/operations/{ready['id']}").get_json()['task']
         self.assertEqual(detail['diagnostic'], next(row for row in result['items'] if row['id'] == ready['id'])['diagnostic'])
-        for query in ('failure_step=twofa', 'reason_category=account_state', 'result=历史激活未确认'):
+        for query in ('failure_step=twofa', 'reason_category=account_state', 'diagnostic_state=stale'):
             selected = http.get('/api/operations?include_facets=0&include_batches=0&' + query).get_json()
-            self.assertEqual({ready['id'], source_changed['id']}, {row['id'] for row in selected['items']})
+            self.assertEqual(3, selected['total'])
+        for query in ('result=历史激活未确认', 'q=历史激活未确认'):
+            for facets in (0, 1):
+                selected = http.get(f'/api/operations?include_facets={facets}&include_batches=0&' + query).get_json()
+                self.assertEqual({ready['id'], source_changed['id']}, {row['id'] for row in selected['items']})
+                self.assertNotIn('diagnostic_coverage', selected)
+                if facets:
+                    self.assertEqual({'task_type', 'status', 'target_status', 'stage', 'run_count'}, set(selected['facets']))
         store.retry_runtime_task(ready['id'])
         self.assertEqual([source_changed['id']], [row['id'] for row in store.list_tasks(
-            reason_code='twofa_prior_activation_unconfirmed', include_facets=False)['items']])
+            result='历史激活未确认', include_facets=False)['items']])
         self.assertEqual(3, store.list_tasks(include_facets=False)['total'])
         self.assertNotEqual(legacy['id'], source_changed['id'])
 

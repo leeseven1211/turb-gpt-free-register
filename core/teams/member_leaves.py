@@ -6,6 +6,7 @@ from datetime import datetime
 
 from core.auth.state_machine import CancellationRequested
 from core.operations import task_gateway as gateway
+from core.operations.phase_reporting import report_phase
 from core.operations.runtime import OperationAccountDeactivated, OperationCancelled
 from core.teams.errors import TeamError
 from core.teams.role_changes import _pages
@@ -233,12 +234,15 @@ def _execute_member(context, data):
 
                 def on_authenticated():
                     nonlocal stage
+                    report_phase(context.report, stage="member_auth", state="success", message="成员账号认证已恢复")
                     stage = "state_check"
                     context.report(stage=stage, state="running", message="正在核验成员身份与目标工作区")
 
                 def before_leave():
                     nonlocal stage, remote_started
                     context.checkpoint()
+                    report_phase(context.report, stage="state_check", state="success",
+                                 message="成员身份与退出前工作区条件已核验")
                     stage = "member_leave"
                     context.report(stage=stage, state="running", message="正在使用成员账号退出指定工作区")
                     context.remote_request_started("team_member_leave", request_id=request_id, detail={
@@ -261,13 +265,27 @@ def _execute_member(context, data):
                     )
                 remote_confirmed = True
                 _save_receipt(context, data, fixed, result)
+                # 远端事实已确认，新增诊断不得中断后续本地写回。
+                if remote_started:
+                    report_phase(context.report, non_interrupting=True, stage="member_leave", state="success",
+                                 message="远端成员退出已回读确认")
+                else:
+                    report_phase(context.report, non_interrupting=True, stage="state_check", state="success",
+                                 message="完整远端名单已确认成员不在目标工作区")
+                    report_phase(context.report, non_interrupting=True, stage="member_leave", state="skipped",
+                                 message="成员已退出，无需发送退出请求")
             else:
                 context.remote_request_started("team_member_leave_reconcile", intent_kind="read",
                                                request_id=request_id, detail={"member_id": fixed["member_id"]})
                 remote_confirmed = True
+                for phase in ("member_auth", "state_check", "member_leave"):
+                    report_phase(context.report, non_interrupting=True, stage=phase, state="skipped",
+                                 message="复用已确认的退出回执，本次仅修复本地归属，无需重新认证或执行远端退出")
             context.remote_request_receipt(outcome="local_commit_required", receipt_state="local_commit_required",
                                            request_id=request_id, detail={"remote_result_confirmed": True})
             stage = "persist"
+            report_phase(context.report, non_interrupting=True, stage=stage, state="running",
+                         message="正在保存退出结果并核对本地归属释放")
             with store.transaction() as conn:
                 execution._validate_gateway_fence(context, conn)
                 saved = store.apply_member_leave_receipt(

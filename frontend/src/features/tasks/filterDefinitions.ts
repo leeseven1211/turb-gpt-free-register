@@ -2,7 +2,7 @@ import type {Facets, TaskFilters} from '../../api/tasks';
 import {label} from './presentation';
 import {taskTypeLabel} from './taskTypeGroups';
 
-export type FilterColumnKey = 'task_id' | 'type' | 'target' | 'status' | 'target_status' | 'batch' | 'run_count' | 'stage' | 'created' | 'result' | 'failure_step' | 'reason_category' | 'reason_code' | 'diagnostic_state';
+export type FilterColumnKey = 'task_id' | 'type' | 'target' | 'status' | 'target_status' | 'batch' | 'run_count' | 'stage' | 'created' | 'result';
 export interface FilterColumn {
   key: FilterColumnKey;
   label: string;
@@ -23,10 +23,6 @@ export const filterColumns: readonly FilterColumn[] = [
   {key: 'stage', label: '当前步骤', fields: ['stage'], kind: 'select', group: 'stage'},
   {key: 'created', label: '创建 / 完成', fields: ['created_from', 'created_to'], kind: 'date-range'},
   {key: 'result', label: '结果 / 错误', fields: ['result'], kind: 'search', placeholder: '结果或错误关键词'},
-  {key: 'failure_step', label: '失败步骤', fields: ['failure_step'], kind: 'select', group: 'failure_step'},
-  {key: 'reason_category', label: '原因类别', fields: ['reason_category'], kind: 'select', group: 'reason_category'},
-  {key: 'reason_code', label: '具体原因', fields: ['reason_code'], kind: 'select', group: 'reason_code'},
-  {key: 'diagnostic_state', label: '诊断状态', fields: ['diagnostic_state'], kind: 'select', group: 'diagnostic_state'},
 ];
 
 export function isFilterActive(column: FilterColumn, filters: TaskFilters): boolean {

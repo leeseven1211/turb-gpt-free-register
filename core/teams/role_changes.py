@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from core.operations import task_gateway as gateway
+from core.operations.phase_reporting import report_phase
 from core.operations.runtime import OperationCancelled
 from core.teams.errors import TeamError
 
@@ -200,6 +201,7 @@ def _execute_member(context):
                 raise TeamError("team_role_change_manager_changed", "角色调整的管理母号身份不符。", retryable=True)
             context.report(stage=stage, state="running", message="正在核验原管理母号与目标工作区")
             stage = "state_check"
+            report_phase(context.report, stage=stage, state="running", message="正在核验固定成员身份与角色调整条件")
             _eligible_member(team, execution._store().get_member(team["id"], int(fixed["member_id"])),
                              role=data["role"], fixed_remote_id=fixed["remote_user_id"])
             stage = "role_change"
@@ -227,7 +229,16 @@ def _execute_member(context):
                 outcome="local_commit_required", receipt_state="local_commit_required", request_id=request_id,
                 detail={"remote_result_confirmed": True},
             )
+            # 远端角色已确认，新增诊断不得中断后续本地写回。
+            report_phase(context.report, non_interrupting=True, stage="manager_verify", state="success",
+                         message="原管理母号与目标工作区已核验")
+            report_phase(context.report, non_interrupting=True, stage="state_check", state="success",
+                         message="固定成员身份与角色调整条件已核验")
+            report_phase(context.report, non_interrupting=True, stage="role_change", state="success",
+                         message="指定成员的远端角色已回读确认")
             stage = "persist"
+            report_phase(context.report, non_interrupting=True, stage=stage, state="running",
+                         message="正在保存成员角色回执并核对本地写回")
             _persist_member_receipt(context, data, fixed, result)
             context.remote_request_receipt(outcome="confirmed", receipt_state="confirmed", request_id=request_id,
                                            detail={"remote_result_confirmed": True,

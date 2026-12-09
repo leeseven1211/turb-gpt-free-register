@@ -340,7 +340,13 @@ TASK_TEMPLATES: _FLOW = {
     "bulk_mutation": _flow(_s("bulk_mutation")),
     "bulk_terminate": _flow(_s("bulk_terminate")),
     "task_terminate_bulk": _flow(_s("bulk_terminate")),
-    "account_inspection": _flow(_s("preflight"), _s("dispatch", depends_on=("preflight",))),
+    "account_inspection": _flow(
+        _s("preflight"), _s("network", depends_on=("preflight",)),
+        _s("authenticate", "browser", "page", "login", "login_password", "login_mfa", "email_otp",
+           "mfa_challenge", depends_on=("network",)),
+        _step("token", "检查与保存 AT", "account", "token", "refresh_token", depends_on=("authenticate",)),
+        _s("plan_check", depends_on=("token",)),
+    ),
     "account_inspection_batch": _flow(_s("preflight"), _s("dispatch", depends_on=("preflight",))),
     "account_inspection_item": _flow(
         _s("preflight"), _s("network", depends_on=("preflight",)),
@@ -436,6 +442,17 @@ _PRESENTATION_CONDITIONS.update({
         "plus": ("本次核验套餐到账时进入", None, ()),
         "aftercare": ("启用支付后查活时进入", None, ()),
     },
+    "sales_sync": {
+        "sales_sync": ("本次操作为同步库存与订单", None, ()),
+        "sales_listing": ("本次操作为上架账号", None, ()),
+        "sales_archive": ("本次操作为处理来源账号归档", None, ()),
+    },
+    "account_inspection": {
+        "network": ("本地 AT 失效且账号仍可巡检时进入", None, ()),
+        "authenticate": ("本地 AT 失效且账号需要刷新会话时进入", None, ()),
+        "token": ("本次巡检需要检查或获取 AT", None, ()),
+        "plan_check": ("当前登录会话支持复用查询套餐时进入", None, ()),
+    },
     "email_change": {"login_password": ("远端要求重新认证时进入", None, ())},
     "deactivation_mail": {"mailbox_scan": ("邮箱来源支持扫描且预检通过时进入", None, ())},
 })
@@ -495,6 +512,14 @@ def flow_for(task_type: Any, run: dict[str, Any] | None = None) -> list[dict[str
     result_summary = summary_value if isinstance(summary_value, dict) else {}
     data_value = (run or {}).get("data")
     data = data_value if isinstance(data_value, dict) else {}
+    if task_key == "sales_sync":
+        # 只使用本 Run 冻结的操作；未知操作保留条件未知，实际事件由投影补回。
+        action = data.get("action")
+        selected = "sales_listing" if action == "list" else (
+            "sales_archive" if data.get("archive_only") else "sales_sync"
+        ) if action == "sync" else None
+        if selected:
+            flow = tuple(item for item in flow if item["id"] in {"preflight", selected, "result"})
     if task_key == "extract_link":
         mode = result_summary.get("mode") or data.get("mode")
         progress_value = (run or {}).get("progress_steps")

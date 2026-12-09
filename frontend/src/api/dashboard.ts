@@ -2,11 +2,15 @@ import {ApiError,request} from './client';
 
 export type DashboardRequest=(path:string,options?:RequestInit)=>Promise<unknown>;
 export type PendingCapabilities=()=>Promise<unknown>|undefined;
+export type RecentDataDays=3|7|30;
+export type DailyRegistrationQuery=
+ | {recentDataDays:RecentDataDays;from?:never;to?:never}
+ | {from?:string;to?:string;recentDataDays?:never};
 export interface DashboardApi {
  dashboard(signal?:AbortSignal):Promise<any>;
  capabilities(signal?:AbortSignal):Promise<any>;
  extractSummary?(signal?:AbortSignal):Promise<any>;
- registrationDaily?(dateFrom?:string,dateTo?:string,signal?:AbortSignal):Promise<any>;
+ registrationDaily?(query?:DailyRegistrationQuery,signal?:AbortSignal):Promise<any>;
 }
 
 async function waitForSharedCapabilities(pending:Promise<unknown>, signal?:AbortSignal):Promise<unknown> {
@@ -32,10 +36,13 @@ export function createDashboardApi(
  return {
   dashboard:(signal)=>get('/api/dashboard',signal),
   extractSummary:(signal)=>get('/api/extract-workbench/summary',signal),
-  registrationDaily:(dateFrom,dateTo,signal)=>{
+  registrationDaily:(query,signal)=>{
    const params=new URLSearchParams();
-   if(dateFrom)params.set('date_from',dateFrom);
-   if(dateTo)params.set('date_to',dateTo);
+   if(query?.recentDataDays!==undefined)params.set('recent_data_days',String(query.recentDataDays));
+   else{
+    if(query?.from)params.set('date_from',query.from);
+    if(query?.to)params.set('date_to',query.to);
+   }
    const suffix=params.toString()?`?${params.toString()}`:'';
    return get(`/api/dashboard/registration-daily${suffix}`,signal);
   },

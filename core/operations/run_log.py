@@ -13,7 +13,9 @@ import contextvars
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+from collections import deque
+import uuid
 from core.runtime.paths import legacy_log_roots, task_log_root
 
 
@@ -156,7 +158,7 @@ def build_path(*, task_uuid: str, run_no: int, run_uuid: str) -> str:
     return str(path)
 
 
-def redact_text(value: Any, limit: int = 4000) -> str:
+def redact_text(value: Any, limit: int | None = 4000) -> str:
     text = str(value or "")
     text = _JWT_RE.sub("[REDACTED_TOKEN]", text)
     text = _BEARER_RE.sub("Bearer [REDACTED]", text)
@@ -165,7 +167,7 @@ def redact_text(value: Any, limit: int = 4000) -> str:
     text = _TEXT_SECRET_RE.sub(lambda match: f"{match.group(1)}=[REDACTED]", text)
     text = _CHINESE_OTP_RE.sub("验证码=[REDACTED]", text)
     text = _CLIENT_AUTH_SESSION_RE.sub("oai-client-auth-session=[REDACTED]", text)
-    return text[: max(0, int(limit))]
+    return text if limit is None else text[: max(0, int(limit))]
 
 
 def scrub(value: Any, depth: int = 0) -> Any:
@@ -191,6 +193,46 @@ def scrub(value: Any, depth: int = 0) -> Any:
         return value
     return redact_text(value, 1000)
 
+
+
+def _scrub_complete(value: Any, *, truncations: list | None = None, path: str = "fields", depth: int = 0) -> Any:
+    """日志专用完整脱敏；旧 scrub 的默认裁剪契约保持不变。
+
+    新写字段受深度、条目数与文本大小限制，明确记录裁剪位置；读历史正文
+    不重复应用写入限制，避免把已经保存的异常堆栈无声裁掉。
+    """
+    writing = truncations is not None
+    def mark(reason):
+        if writing:
+            truncations.append({"path": path, "reason": reason})
+    if writing and depth > 5:
+        mark("field_depth_limit")
+        return "[truncated]"
+    if isinstance(value, dict):
+        result = {}
+        for index, (raw_key, raw_value) in enumerate(value.items()):
+            if writing and index >= 100:
+                mark("field_items_limit")
+                break
+            key = str(raw_key)
+            lowered = key.lower()
+            if lowered in _PRIVATE_IDENTIFIER_KEYS or any(part in lowered for part in _SECRET_PARTS):
+                continue
+            result[key] = _scrub_complete(raw_value, truncations=truncations, path=f"{path}.{key}", depth=depth + 1)
+        return result
+    if isinstance(value, (list, tuple)):
+        if writing and len(value) > 100:
+            mark("field_items_limit")
+        values = value[:100] if writing else value
+        return [_scrub_complete(item, truncations=truncations, path=f"{path}[{index}]", depth=depth + 1)
+                for index, item in enumerate(values)]
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    text = redact_text(value, None)
+    if writing and len(text) > 16000:
+        mark("field_text_limit")
+        return text[:16000]
+    return text
 
 def resolve_path(log_file: str | Path, *, for_write: bool = False) -> Path:
     """Resolve a task log inside the shared log directory.
@@ -269,9 +311,10 @@ def append(
             "run_id": int(effective_run_id) if effective_run_id is not None else None,
             "stage": str(effective_stage or "event")[:80],
             "event_type": str(event_type or "note.info")[:120],
-            "message": redact_text(message, 4000),
-            "fields": scrub(fields or {}),
+            "message": redact_text(message, None),
+            "fields": {},
         }
+        truncations: list[dict] = []
         for key, value in (
             ("event_id", event_id if event_id is not None else event_context.get("event_id")),
             ("event_uuid", event_uuid if event_uuid is not None else event_context.get("event_uuid")),
@@ -280,12 +323,44 @@ def append(
             ("main_step_id", main_step_id if main_step_id is not None else event_context.get("main_step_id")),
         ):
             if value is not None:
-                record[key] = scrub(value)
-        line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+                record[key] = _scrub_complete(value, truncations=truncations, path=key)
+        for key, original, cap in (("level", str(level or "INFO"), 16),
+                                   ("stage", str(effective_stage or "event"), 80),
+                                   ("event_type", str(event_type or "note.info"), 120)):
+            if len(original) > cap:
+                truncations.append({"path": key, "reason": "metadata_text_limit"})
+        record["fields"] = _scrub_complete(fields or {}, truncations=truncations)
+        if truncations:
+            record["truncations"] = truncations
+        # 先完整脱敏再分段，跨边界凭据不会落盘；同一捕获在锁内连续写入。
+        message_text = record["message"]
+        spans = []
+        start = 0
+        while start < len(message_text):
+            end = min(len(message_text), start + 8000)
+            # 读历史数据仍会脱敏，不能把 [REDACTED] 切成半个标记后再次匹配。
+            marker = message_text.rfind("[", max(start, end - 32), end)
+            if marker >= 0 and message_text.startswith("[REDACTED", marker):
+                close = message_text.find("]", marker)
+                if close >= end:
+                    end = close + 1
+            spans.append((start, end))
+            start = end
+        if not spans:
+            spans.append((0, 0))
+        parts = len(spans)
+        capture_id = uuid.uuid4().hex if parts > 1 else None
         with _LOCK:
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as handle:
-                handle.write(line)
+                for index, (start, end) in enumerate(spans):
+                    part = dict(record)
+                    part["message"] = message_text[start:end]
+                    if capture_id:
+                        part.update(capture_id=capture_id, part=index + 1, parts=parts)
+                        if index:
+                            part["capture_previous_tail"] = message_text[max(0, start - 1000):start]
+                    handle.write(json.dumps(part, ensure_ascii=False, separators=(",", ":")) + "\n")
         return True
     except Exception:
         return False
@@ -333,59 +408,218 @@ class TaskRunLogHandler(logging.Handler):
             self.handleError(record)
 
 
+
+def _unavailable(reason: str) -> dict[str, Any]:
+    return {"items": [], "next_cursor": 0, "start_cursor": 0, "end_cursor": 0,
+            "has_more": False, "has_before": False, "has_after": False,
+            "available": False, "size": 0, "unavailable_reason": reason}
+
+
+def _complete_end(handle, size: int) -> int:
+    """找到最后完整行末尾；只以固定字节块回扫，不解码 UTF-8 片段。"""
+    position = size
+    while position:
+        start = max(0, position - 65536)
+        handle.seek(start)
+        block = handle.read(position - start)
+        found = block.rfind(b"\n")
+        if found >= 0:
+            return start + found + 1
+        position = start
+    return 0
+
+
+def _previous_start(handle, end: int) -> int:
+    position = max(0, end - 1)
+    while position:
+        start = max(0, position - 65536)
+        handle.seek(start)
+        block = handle.read(position - start)
+        found = block.rfind(b"\n")
+        if found >= 0:
+            return start + found + 1
+        position = start
+    return 0
+
+
+def _record(raw: bytes) -> dict:
+    text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+    try:
+        value = json.loads(text)
+    except (TypeError, ValueError):
+        value = None
+    if not isinstance(value, dict):
+        value = {"level": "INFO", "message": text, "event_type": "log.text"}
+    return _scrub_complete(value)
+
+
+def _matches(item: dict, stage: str, q: str, annotate: Callable | None) -> bool:
+    if annotate:
+        annotate(item)
+    if stage and stage not in {str(item.get("stage") or ""), str(item.get("raw_stage") or ""),
+                               str(item.get("main_step_id") or "")}:
+        return False
+    # 普通文本包含匹配，不把用户输入当正则。搜索已经脱敏后的完整记录。
+    if not q:
+        return True
+    previous = str(item.get("capture_previous_tail") or "").casefold()
+    message = str(item.get("message") or "").casefold()
+    # 查询最长 1000 字，保留前段末尾即可定位跨段关键词，不加载整个捕获。
+    if (previous + message).find(q, max(0, len(previous) - len(q) + 1)) >= 0:
+        return True
+    def contains(value):
+        if isinstance(value, dict):
+            return any(q in str(key).casefold() or contains(child)
+                       for key, child in value.items())
+        if isinstance(value, (list, tuple)):
+            return any(contains(child) for child in value)
+        return q in str(value).casefold()
+    return contains({key: value for key, value in item.items() if key not in {"message", "capture_previous_tail"}})
+
+
+def _line_rows(handle, start: int, end: int):
+    handle.seek(start)
+    while handle.tell() < end:
+        offset = handle.tell()
+        raw = handle.readline()
+        stop = handle.tell()
+        if not raw.endswith(b"\n") or stop > end:
+            break
+        yield offset, stop, _record(raw)
+
+
+def _validate_boundary(handle, value: int, end: int) -> int:
+    position = max(0, min(end, int(value)))
+    if position:
+        handle.seek(position - 1)
+        if handle.read(1) != b"\n":
+            raise ValueError("日志游标必须位于完整行边界")
+    return position
+
+
 def read_incremental(
     log_file: str | Path | None,
     *,
     cursor: int | None = None,
+    before: int | None = None,
+    stage: str = "",
+    q: str = "",
     limit: int = 500,
     max_bytes: int = 256_000,
+    annotate: Callable | None = None,
 ) -> dict[str, Any]:
-    """Read a bounded JSONL page. Without a cursor, return the latest lines."""
+    """完整行双向分页。筛选扫描全 Run；内存为一页加单条历史记录。
+
+    无筛选从尾部回扫或从 cursor 向后，单条大于字节窗时仍完整返回，
+    不按 64KB 切断 JSON 或 UTF-8；新捕获已分段，历史超长行只保留一条。
+    """
+    if len(str(q or "")) > 1000:
+        raise ValueError("q 长度不能超过 1000 字")
+    if cursor is not None and before is not None:
+        raise ValueError("cursor 与 before 不能同时使用")
     if not log_file:
-        return {"items": [], "next_cursor": 0, "has_more": False, "available": False}
+        return _unavailable("not_configured")
     try:
         path = _validated_path(log_file)
     except ValueError:
-        return {"items": [], "next_cursor": 0, "has_more": False, "available": False}
-    if not path.exists() or not path.is_file():
-        return {"items": [], "next_cursor": 0, "has_more": False, "available": False}
-    size = path.stat().st_size
+        return _unavailable("path_rejected")
+    try:
+        handle = path.open("rb")
+    except (FileNotFoundError, IsADirectoryError):
+        return _unavailable("file_missing")
+    except OSError:
+        return _unavailable("read_failed")
     line_limit = max(1, min(2000, int(limit or 500)))
     byte_limit = max(4096, min(2_000_000, int(max_bytes or 256_000)))
-    requested = None if cursor is None else max(0, min(size, int(cursor)))
-    start = max(0, size - byte_limit) if requested is None else requested
-    with path.open("rb") as handle:
-        handle.seek(start)
-        if start > 0 and requested is None:
-            handle.readline()
-        if requested is None:
-            raw = handle.read(byte_limit)
-            lines = raw.decode("utf-8", errors="replace").splitlines()
-            if len(lines) > line_limit:
-                lines = lines[-line_limit:]
-        else:
-            chunks: list[bytes] = []
-            consumed = 0
-            while len(chunks) < line_limit and consumed < byte_limit:
-                line = handle.readline(min(64_000, byte_limit - consumed))
-                if not line:
-                    break
-                chunks.append(line)
-                consumed += len(line)
-            lines = b"".join(chunks).decode("utf-8", errors="replace").splitlines()
-        next_cursor = handle.tell()
-    items: list[dict[str, Any]] = []
-    for line in lines:
-        try:
-            value = json.loads(line)
-        except (TypeError, ValueError, json.JSONDecodeError):
-            value = {"level": "INFO", "message": redact_text(line), "event_type": "log.text"}
-        if isinstance(value, dict):
-            items.append(scrub(value))
-    return {
-        "items": items,
-        "next_cursor": next_cursor,
-        "has_more": next_cursor < size,
-        "available": True,
-        "size": size,
-    }
+    stage, q = str(stage or "").strip(), str(q or "").casefold()
+    filtered = bool(stage or q)
+    try:
+        with handle:
+            size = os.fstat(handle.fileno()).st_size
+            complete_end = _complete_end(handle, size)
+            requested = _validate_boundary(handle, cursor, complete_end) if cursor is not None else None
+            upper = _validate_boundary(handle, before, complete_end) if before is not None else complete_end
+            selected = deque()
+            selected_bytes = 0
+            if requested is not None:
+                for start, stop, item in _line_rows(handle, requested, complete_end):
+                    if not _matches(item, stage, q, annotate):
+                        continue
+                    if selected and (len(selected) >= line_limit or selected_bytes + stop - start > byte_limit):
+                        break
+                    selected.append((start, stop, item))
+                    selected_bytes += stop - start
+                    if len(selected) >= line_limit:
+                        break
+            elif filtered:
+                for start, stop, item in _line_rows(handle, 0, upper):
+                    if not _matches(item, stage, q, annotate):
+                        continue
+                    selected.append((start, stop, item))
+                    selected_bytes += stop - start
+                    while len(selected) > 1 and (len(selected) > line_limit or selected_bytes > byte_limit):
+                        dropped = selected.popleft()
+                        selected_bytes -= dropped[1] - dropped[0]
+            else:
+                position = upper
+                while position > 0 and len(selected) < line_limit:
+                    start = _previous_start(handle, position)
+                    if selected and selected_bytes + position - start > byte_limit:
+                        break
+                    handle.seek(start)
+                    item = _record(handle.read(position - start))
+                    _matches(item, "", "", annotate)
+                    selected.appendleft((start, position, item))
+                    selected_bytes += position - start
+                    position = start
+            # 空筛选页推进到搜索边界，避免调用方以相同游标无限请求。
+            empty_boundary = complete_end if requested is not None else 0
+            start_cursor = selected[0][0] if selected else empty_boundary
+            end_cursor = selected[-1][1] if selected else empty_boundary
+            if filtered:
+                has_before = any(_matches(item, stage, q, annotate)
+                                 for _, _, item in _line_rows(handle, 0, start_cursor))
+                has_after = any(_matches(item, stage, q, annotate)
+                                for _, _, item in _line_rows(handle, end_cursor, complete_end))
+            else:
+                has_before, has_after = start_cursor > 0, end_cursor < complete_end
+            return {"items": [row[2] for row in selected], "next_cursor": end_cursor,
+                    "start_cursor": start_cursor, "end_cursor": end_cursor,
+                    "has_before": has_before, "has_after": has_after, "has_more": has_after,
+                    "available": True, "size": size,
+                    "unavailable_reason": "incomplete_last_line" if complete_end < size else None,
+                    "search_scope": "full_run" if filtered else "byte_window"}
+    except OSError:
+        return _unavailable("read_failed")
+
+
+def iter_export(log_file: str | Path | None, *, format: str = "text", stage: str = "", q: str = "",
+                annotate: Callable | None = None):
+    """在返回流前检查可读性；正文逐行生成，不把整个 Run 装入内存。"""
+    if len(str(q or "")) > 1000:
+        raise ValueError("q 长度不能超过 1000 字")
+    if format not in {"text", "jsonl"}:
+        raise ValueError("format 只能是 text 或 jsonl")
+    if not log_file:
+        raise FileNotFoundError("执行实例未配置日志文件")
+    path = _validated_path(log_file)
+    handle = path.open("rb")
+    size = os.fstat(handle.fileno()).st_size
+    end = _complete_end(handle, size)
+    if end < size:
+        handle.close()
+        raise ValueError("日志末行尚未写完，请稍后重试下载")
+    needle = str(q or "").casefold()
+    selected_stage = str(stage or "").strip()
+    def generate():
+        with handle:
+            for _, _, item in _line_rows(handle, 0, end):
+                if not _matches(item, selected_stage, needle, annotate):
+                    continue
+                if format == "jsonl":
+                    yield json.dumps(item, ensure_ascii=False, separators=(",", ":")) + "\n"
+                else:
+                    context = " ".join(str(item.get(key) or "") for key in ("ts", "level", "stage")).strip()
+                    message = str(item.get('message') or '')
+                    yield (f"{context} " if context else "") + message + "\n"
+    return generate()

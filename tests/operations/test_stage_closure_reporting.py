@@ -5,8 +5,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from core.accounts import operation_results, operation_settings
+from core.accounts import completion_execution, operation_results, operation_settings
 from core.codex import oauth as codex_oauth, operation_service as codex_operation_service, retry_service as codex_retry_service
+from core.codex import workspace_target as codex_workspace_target
 from core.registration import service as registration_service
 from core.operations.runtime import OperationCancelled
 
@@ -171,6 +172,9 @@ class CodexCancellationStageTests(unittest.TestCase):
                         "result_summary": dict(values.get("result_summary") or {}),
                         "message": values.get("message", ""), "error_message": values.get("error")}
             finish = stack.enter_context(patch.object(service.operation_task_store, "finish_run", side_effect=committed_finish))
+            stack.enter_context(patch.object(service.db, "get_account", return_value={"id": 98, "email": run["email_snapshot"]}))
+            stack.enter_context(patch.object(codex_workspace_target, "get_account_memberships", return_value={98: []}))
+            stack.enter_context(patch.object(codex_workspace_target.accounts, "get_account_chatgpt_session", return_value={}))
             stack.enter_context(patch.object(service.db, "update_account_codex_operation_state"))
             # Keep the real lease/context state machine; this offline fixture
             # only suppresses the synthetic lease's renewal thread.
@@ -263,6 +267,10 @@ class CompatibilityCompletionClosureTests(unittest.TestCase):
                 events = stack.enter_context(patch.object(runtime.account_task_store, "append_event"))
                 stack.enter_context(patch.object(runtime.account_task_store, "finish_task"))
                 stack.enter_context(patch.object(runtime.codex_retry_service, "release"))
+                stack.enter_context(patch.object(completion_execution.db, "get_account", return_value={
+                    "id": 101, "email": "fixture@example.test", "access_token": "fixture-access",
+                    "extra_json": {"account_password": "fixture-password", "account_password_state": "confirmed"},
+                }))
                 worker = stack.enter_context(patch.object(runtime.codex_retry_service, "run_twofa_worker", return_value=result))
                 stack.enter_context(patch.object(runtime.logger, "exception"))
                 runtime._run_account_completion_worker(

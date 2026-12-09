@@ -15,6 +15,7 @@ from typing import Any
 from . import task_gateway
 from .bulk_mutations import execute_chunked_bulk, normalize_bulk_targets
 from .contracts import BulkItemResult, BulkMutationResult
+from .phase_reporting import report_phase
 from .runtime import OperationAccountDeactivated, OperationCancelled
 from .diagnostics.adapters.aggregates import command_observation, problem
 from .task_gateway import OperationResult
@@ -300,6 +301,9 @@ def _handle_claimed_bulk_mutation(context) -> OperationResult:
     with _HANDLER_LOCK:
         spec = _HANDLERS.get(name)
     if spec is None:
+        report_phase(context.report, stage='bulk_mutation', state='failed',
+            message='批量操作 handler 未注册', detail={'command_id':command_id,
+                'operation':name,'reason_code':'bulk_handler_not_registered'})
         return OperationResult.failed('批量操作 handler 未注册',
             {'command_id':command_id,'operation':name,'reason_code':'bulk_handler_not_registered'},
             diagnostic={'primary': problem('bulk_handler_not_registered', component='runtime', stage='bulk_mutation')})
@@ -309,6 +313,9 @@ def _handle_claimed_bulk_mutation(context) -> OperationResult:
     receipts = {}
     outcomes = []
     total_chunks = (len(command['targets']) + command['chunk_size'] - 1) // command['chunk_size']
+    report_phase(context.report, stage='bulk_mutation', state='running',
+        message='开始执行批量命令', detail={'command_id':command_id,'operation':name,
+            'target_count':len(command['targets']),'chunk_count':total_chunks})
     for index in range(total_chunks):
         _checkpoint(context)
         def apply(chunk, parameters, *, conn):
@@ -353,10 +360,13 @@ def _handle_claimed_bulk_mutation(context) -> OperationResult:
                 logger.warning('批量命令提交后通知暂未完成：command_id=%s chunk_index=%s',command_id,index)
         receipts.update({item['key']:item for item in items})
         if not reused:
+            # 分块提交不代表整个批次完成；最终状态只由完整回执确认。
             try:
-                context.report(stage='bulk_mutation', state='success', event_type='bulk.chunk.completed',
+                context.report(stage='bulk_mutation', state='running', event_type='bulk.chunk.completed',
                     message=f'批量分块 {index + 1} 已提交', detail={'command_id':command_id,'chunk_index':index,
-                        'requested_count':len(items),'failed_count':sum(item['status']=='failed' for item in items)})
+                        'requested_count':len(items),'updated_count':sum(item['status']=='updated' for item in items),
+                        'skipped_count':sum(item['status']=='skipped' for item in items),
+                        'failed_count':sum(item['status']=='failed' for item in items)})
             except control_errors:
                 raise
             except Exception:
@@ -375,6 +385,9 @@ def _handle_claimed_bulk_mutation(context) -> OperationResult:
     summary = {key:value for key,value in complete.items() if key not in {'items','chunks'}}
     summary['chunk_count'] = total_chunks
     status = ('partial_success' if result.updated_count else 'failed') if result.failed_count else 'success'
+    report_phase(context.report, stage='bulk_mutation', state='failed' if result.failed_count else 'success',
+        message='批量命令执行完成，存在失败目标' if result.failed_count else '批量命令执行完成',
+        detail={**summary,'result_status':status})
     return OperationResult(status,summary,'批量命令执行完成', diagnostic=command_observation(
         context, command_id, complete['items'], stage='bulk_mutation'))
 

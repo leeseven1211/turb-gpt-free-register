@@ -1,4 +1,4 @@
-"""规范原因查询在 HTTP 与仓储之间保留独立语义。"""
+"""任务列表移除原因筛选，仍保留结果关键词和详情诊断接口。"""
 import logging
 import unittest
 from unittest.mock import patch
@@ -32,7 +32,7 @@ class DiagnosticFilterApiTests(unittest.TestCase):
                           side_effect=ValueError('分页参数无效')):
             self.assertEqual(400, http.get(path + '?kind=task_results&limit=101').status_code)
 
-    def test_http_forwards_diagnostic_dimensions_without_replacing_stage(self):
+    def test_retired_reason_parameters_do_not_enter_the_list_query_contract(self):
         app = Flask(__name__)
         app.register_blueprint(create_operations_blueprint(WebUIContext(app, logging.getLogger(__name__))))
         with patch.object(query_service, "list_operations", return_value={"ok": True, "items": []}) as listing:
@@ -42,11 +42,22 @@ class DiagnosticFilterApiTests(unittest.TestCase):
         self.assertEqual(200, response.status_code)
         args = listing.call_args.args[0].store_arguments()
         self.assertEqual("network", args["stage"])
-        self.assertEqual("twofa", args["failure_step"])
-        self.assertEqual("workflow", args["reason_category"])
-        self.assertEqual("twofa_prior_activation_unconfirmed", args["reason_code"])
-        self.assertEqual("ready", args["diagnostic_state"])
-        self.assertTrue(args["include_diagnostic_facets"])
+        retired = {"failure_step", "reason_category", "reason_code", "diagnostic_state", "include_diagnostic_facets"}
+        self.assertTrue(retired.isdisjoint(args))
+
+    def test_openapi_list_exposes_ordinary_filters_without_reason_coverage(self):
+        import json
+        from pathlib import Path
+
+        contract = json.loads((Path(__file__).resolve().parents[2] / "contracts/task-center.openapi.json").read_text())
+        parameters = {item["name"] for item in contract["paths"]["/api/operations"]["get"]["parameters"]}
+        self.assertTrue({"stage", "result", "team_id", "include_facets"} <= parameters)
+        self.assertTrue({"failure_step", "reason_category", "reason_code", "diagnostic_state",
+                         "include_diagnostic_facets"}.isdisjoint(parameters))
+        schemas = contract["components"]["schemas"]
+        self.assertNotIn("diagnostic_coverage", schemas["OperationList"]["properties"])
+        self.assertIn("diagnostic_state", schemas["OperationTask"]["properties"])
+        self.assertIn("diagnostic_state", schemas["OperationRun"]["properties"])
 
     def test_visible_reason_label_is_a_sql_search_alternative(self):
         where, params = _operation_task_where(result="历史激活未确认")

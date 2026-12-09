@@ -132,7 +132,7 @@ class DiagnosticReadStoreTests(PostgresTestCase):
             detail = query_service.get_operation(task_id)
             progress = query_service.get_run_progress(task_id, run_id)
             self.assertEqual('ready', item['diagnostic_state'])
-            filtered = store.list_tasks(reason_code='internal.storage', include_facets=True)
+            filtered = store.list_tasks(result='internal.storage', include_facets=True)
             self.assertEqual([task_id], [r['id'] for r in filtered['items']])
             self.assertEqual(1, filtered['total'])
             self.assertEqual(item['diagnostic'], detail['runs'][0]['diagnostic'])
@@ -158,18 +158,18 @@ class DiagnosticReadStoreTests(PostgresTestCase):
         observation = {'primary': {'reason_code': 'internal.storage', 'evidence': {'source': 'structured', 'refs': []}}}
         store.sync_account_task(source_id, diagnostic=observation)
         store.sync_account_task(source_id)
-        item, = store.list_tasks(reason_code='internal.storage')['items']
+        item, = store.list_tasks(result='internal.storage')['items']
         self.assertEqual('ready', item['diagnostic_state'])
         self.assertEqual(1, item['diagnostic_revision'])
         with common._connect() as conn:
             conn.execute(f"UPDATE {common._table('account_action_tasks')} SET error='来源原文更正' WHERE id=%s", (source_id,))
-        saved, = store.list_tasks(reason_code='internal.storage')['items']
+        saved, = store.list_tasks(result='internal.storage')['items']
         self.assertEqual('来源原文更正', saved['error_message'])
         self.assertEqual(('ready', 1), (saved['diagnostic_state'], saved['diagnostic_revision']))
         self.assertEqual('internal.storage', saved['diagnostic']['primary']['reason_code'])
-        self.assertEqual(0, store.list_tasks(diagnostic_state='stale')['total'])
+        self.assertEqual(['ready'], [row['diagnostic_state'] for row in store.list_tasks()['items']])
 
-    def test_current_active_run_excludes_historical_reason_from_filters_and_facets(self):
+    def test_current_active_run_excludes_historical_reason_from_keyword_search(self):
         created = store.create_runtime_task(task_type='maintenance', account_id=None,
                                             email='archive@example.test', trigger='test')
         run_id = created['run']['id']
@@ -178,12 +178,12 @@ class DiagnosticReadStoreTests(PostgresTestCase):
                          diagnostic={'primary': {'reason_code': 'internal.storage',
                                                  'evidence': {'source': 'structured', 'refs': []}}})
         active = store.retry_runtime_task(created['id'])
-        all_tasks = store.list_tasks(include_diagnostic_facets=True)
+        all_tasks = store.list_tasks()
         current, = all_tasks['items']
         self.assertEqual(active['id'], current['last_run_id'])
         self.assertEqual('legacy', current['diagnostic_state'])
-        self.assertEqual([], all_tasks['facets']['reason_code'])
-        self.assertEqual(0, store.list_tasks(reason_code='internal.storage')['total'])
+        self.assertNotIn('reason_code', all_tasks['facets'])
+        self.assertEqual(0, store.list_tasks(result='internal.storage')['total'])
         archived, selected = store.get_task(created['id'])['runs']
         self.assertEqual('internal.storage', archived['diagnostic']['primary']['reason_code'])
         self.assertIsNone(selected['diagnostic'])
@@ -234,6 +234,14 @@ class DiagnosticReadStoreTests(PostgresTestCase):
         with common._connect() as conn:
             # 旧库可没有独立来源表。本测试仅创建本 schema 中被查询的三个字段。
             conn.execute(f"ALTER TABLE IF EXISTS {common._table('registration_runs')} RENAME TO saved_registration_runs")
+
+        def restore_registration_runs():
+            # 类级 schema 只在用例间清空数据，临时兼容表必须恢复原结构。
+            with common._connect() as conn:
+                conn.execute(f"DROP TABLE IF EXISTS {common._table('registration_runs')}")
+                conn.execute(f"ALTER TABLE IF EXISTS {common._table('saved_registration_runs')} RENAME TO registration_runs")
+
+        self.addCleanup(restore_registration_runs)
         with common._connect() as conn:
             conn.execute(f"CREATE TABLE {common._table('registration_runs')} (job_id bigint PRIMARY KEY, status text, result_summary jsonb)")
             conn.execute(f"INSERT INTO {common._table('registration_runs')} VALUES (%s,'request_unknown',"
@@ -272,7 +280,7 @@ class DiagnosticReadStoreTests(PostgresTestCase):
             with common._connect() as conn:
                 conn.execute(f"UPDATE {common._table('registration_jobs')} SET {field}=%s WHERE id=%s", (new_value,job_id))
             self.assertEqual('ready', store.get_registration_progress([job_id])[job_id]['progress']['diagnostic_state'])
-            self.assertIn(stored['operation_task_id'], [row['id'] for row in store.list_tasks(reason_code='internal.storage')['items']])
+            self.assertIn(stored['operation_task_id'], [row['id'] for row in store.list_tasks(result='internal.storage')['items']])
             run, = store.get_task(stored['operation_task_id'], include_events=False)['runs']
             self.assertEqual('ready', run['diagnostic_state'])
             for row in (client.get(f'/api/jobs?view=table&id={job_id}').get_json()['items'][0],
@@ -315,7 +323,7 @@ class DiagnosticReadStoreTests(PostgresTestCase):
         with patch.object(Cursor, 'execute', saved_reads_only):
             for facets in (False, True):
                 result = query_service.list_operations(OperationQuery(include_facets=facets, include_batches=False,
-                    reason_code='internal.storage', include_diagnostic_facets=True))
+                    result='internal.storage'))
                 self.assertEqual(2, result['total'])
             self.assertEqual('ready', query_service.get_operation(task_id, include_events=False)['diagnostic_state'])
             self.assertEqual('internal.storage', query_service.get_run_progress(task_id, run_id)['failure']['reason_code'])
@@ -342,10 +350,10 @@ class DiagnosticReadStoreTests(PostgresTestCase):
         with common._connect() as conn:
             conn.execute(f"UPDATE {common._table('operation_runs')} SET status='running' WHERE id=%s", (old_id,))
         for facets in (False, True):
-            page = store.list_tasks(include_facets=facets, include_diagnostic_facets=True, public_status=True)
+            page = store.list_tasks(include_facets=facets, public_status=True)
             item, = page['items']
             self.assertEqual((latest['id'], 'success'), (item['last_run_id'], item['status']))
-            self.assertEqual(0, store.list_tasks(reason_code='internal.storage', include_facets=facets, public_status=True)['total'])
+            self.assertEqual(0, store.list_tasks(result='internal.storage', include_facets=facets, public_status=True)['total'])
         detail = query_service.get_operation(task_id, include_events=False)
         self.assertEqual(latest['id'], detail['last_run_id'])
         self.assertIsNone(detail['diagnostic']['primary'])

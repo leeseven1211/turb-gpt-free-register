@@ -802,7 +802,7 @@ def test_plan_subset_and_actual_order_do_not_add_unplanned_steps():
     snapshot = build_progress_snapshot(5, 6, "account_setup_retry", run, [_event("1", "plan_check", "running"), _event("2", "browser", "running")])
     # browser is an explicit late stage and therefore survives the narrow plan
     assert [item["id"] for item in snapshot["main_steps"]][-1] == "result"
-    assert snapshot["current"]["step_id"] == "unknown:browser"
+    assert snapshot["current"]["step_id"] == "browser"
     assert "plan_check" in [item["id"] for item in snapshot["main_steps"]]
 
 
@@ -1216,8 +1216,9 @@ def test_historical_registration_password_running_is_not_fabricated_as_success()
                 assert password["duration_ms"] is None
                 assert len(password["attempts"]) == 1
                 assert password["attempts"][0]["state"] == "running"
-                assert authenticate["state"] == "pending"
-                assert authenticate["display_status"] == expected_display
+                assert authenticate["state"] == ("success" if later_stage == "token" else "pending")
+                assert authenticate["display_status"] == ("success" if later_stage == "token" else expected_display)
+                assert authenticate["record_status"] == "gaps"
                 assert not any(step["id"] == "unknown:password" for step in snapshot["main_steps"])
                 assert snapshot["outcome"]["status"] == "success"
 
@@ -1268,9 +1269,9 @@ def test_registration_unconfirmed_password_survives_legacy_authentication_child(
             password = next(child for child in authenticate["children"] if child["id"] == "password")
             submit_email = next(child for child in authenticate["children"] if child["id"] == "submit_email")
 
-            assert authenticate["state"] == "pending"
-            assert authenticate["display_status"] == expected_display
-            assert authenticate["evidence"] == "unconfirmed"
+            assert authenticate["state"] == ("success" if later_token else "pending")
+            assert authenticate["display_status"] == ("success" if later_token else expected_display)
+            assert authenticate["record_status"] == "gaps"
             assert authenticate["completed_at"] is None
             assert authenticate["duration_ms"] is None
             assert password["state"] == "pending"
@@ -1405,7 +1406,7 @@ def test_extract_payment_condition_keeps_chinese_label_without_planning_payment(
         _event("payment-skip", "payment", "skipped", message="仅提链模式未触发任何支付接口"),
         _event("unrecognized", "unrecognized_condition", "skipped"),
     ])
-    payment = _step(snapshot, "unknown:payment")
+    payment = _step(snapshot, "payment")
     assert payment["label"] == "支付处理"
     assert payment["state"] == "skipped"
     assert payment["evidence"] == "explicit"
@@ -1860,7 +1861,7 @@ def test_plan_check_partial_success_sets_step_display_status_and_keeps_first_net
     assert all(not any(key.startswith("_") for key in step) for step in snapshot["main_steps"])
 
 
-def test_historical_c2a_note_only_runs_derive_clean_stage_states():
+def test_historical_c2a_note_only_runs_keep_stage_record_gaps_without_fabricating_success():
     scan_ok = build_progress_snapshot(
         479604, 9003, "c2a_scan",
         _run("success", started_at="2026-11-20T11:00:00Z", completed_at="2026-11-20T11:00:15Z"),
@@ -1871,7 +1872,10 @@ def test_historical_c2a_note_only_runs_derive_clean_stage_states():
     )
     assert scan_ok["source"] == "legacy_derived"
     for step_id in ("preflight", "c2a_scan", "c2a_repair"):
-        assert _step(scan_ok, step_id)["display_status"] == "success"
+        assert _step(scan_ok, step_id)["state"] == "pending"
+        assert _step(scan_ok, step_id)["completed_at"] is None
+        assert _step(scan_ok, step_id)["duration_ms"] is None
+    assert _step(scan_ok, "c2a_scan")["record_status"] == "gaps"
 
     scan_fail = build_progress_snapshot(
         480181, 9004, "c2a_scan",
@@ -1879,9 +1883,10 @@ def test_historical_c2a_note_only_runs_derive_clean_stage_states():
              error_message="C2A 异常巡检未完成", result_summary={"ok": False, "stage": "c2a_scan", "error_code": "c2a_scan_in_progress"}),
         [_event(1, "c2a_scan", message="正在读取 C2A 账号和巡检进度", created_at="2026-11-20T11:05:01Z")],
     )
-    assert _step(scan_fail, "preflight")["display_status"] == "success"
-    assert _step(scan_fail, "c2a_scan")["display_status"] == "failed"
-    assert _step(scan_fail, "c2a_repair")["display_status"] == "not_executed"
+    assert _step(scan_fail, "preflight")["state"] == "pending"
+    assert _step(scan_fail, "c2a_scan")["record_status"] == "gaps"
+    assert scan_fail["failure"]["stage"] == "c2a_scan"
+    assert _step(scan_fail, "c2a_repair")["state"] == "pending"
 
     reimport_fail = build_progress_snapshot(
         473242, 9005, "c2a_session_reimport",
@@ -1892,10 +1897,11 @@ def test_historical_c2a_note_only_runs_derive_clean_stage_states():
             _event(2, "c2a_safety", message="正在确认安全策略", created_at="2026-11-20T11:10:06Z"),
         ],
     )
-    assert _step(reimport_fail, "preflight")["display_status"] == "success"
-    assert _step(reimport_fail, "c2a_resolve")["display_status"] == "success"
-    assert _step(reimport_fail, "c2a_safety")["display_status"] == "success"
-    assert _step(reimport_fail, "c2a_update")["display_status"] == "failed"
+    assert _step(reimport_fail, "preflight")["state"] == "pending"
+    assert _step(reimport_fail, "c2a_resolve")["record_status"] == "gaps"
+    assert _step(reimport_fail, "c2a_safety")["record_status"] == "gaps"
+    assert _step(reimport_fail, "c2a_update")["state"] == "pending"
+    assert reimport_fail["failure"]["stage"] == "c2a_update"
 
 
 def test_cancelled_before_business_stage_and_stopped_mid_authentication_mark_unexecuted():
@@ -2053,7 +2059,9 @@ def test_extract_link_outer_preflight_wrapper_failure_and_summary_only_backgroun
              result_summary={"enabled": True, "processed": 7}),
         [],
     )
-    assert [s["display_status"] for s in sub2_scan["main_steps"]] == ["success", "success", "success", "success"]
+    assert [s["display_status"] for s in sub2_scan["main_steps"]] == ["record_incomplete", "success", "success", "success"]
+    assert _step(sub2_scan, "sub2api_scan")["record_status"] == "gaps"
+    assert _step(sub2_scan, "sub2api_scan")["duration_ms"] is None
 
     bulk_term = build_progress_snapshot(
         480999, 483000, "task_terminate_bulk",

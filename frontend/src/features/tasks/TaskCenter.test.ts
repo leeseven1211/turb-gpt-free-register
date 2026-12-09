@@ -40,6 +40,7 @@ describe('任务中心组件', () => {
     await flushPromises(); await vi.advanceTimersByTimeAsync(300);
     expect(tasksApi.list).toHaveBeenCalledTimes(1);
     expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({type: 'token_refresh', target: 'demo@example.test'}), expect.any(AbortSignal));
+    expect(wrapper.findAll('button').some(button => button.text().includes('原因筛选'))).toBe(false);
   });
   it('单条重跑直接调用原接口，选择后只允许符合资格的批量操作', async () => {
     const confirm = vi.spyOn(window, 'confirm');

@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, ref, shallowRef } from 'vue';
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { tasksApi, type OperationTask, type TaskId } from '../../../api/tasks';
 import {taskId as normalizeTaskId,optionalTaskId,sameTaskId} from '../../../api/taskIds';
 import { isActive } from '../presentation';
@@ -6,6 +6,7 @@ import { mergeEvents, type DetailTab, type Progress, type TaskEvent, type TaskLo
 
 type DetailApi = Pick<typeof tasksApi, 'detail' | 'progress' | 'events' | 'logs'>;
 type ReadMode = 'tail' | 'start' | 'next' | 'incremental';
+type LogReadMode = ReadMode | 'previous';
 const message = (error: unknown): string => error instanceof Error ? error.message : '读取失败，请重试';
 
 /** 每个详情实例拥有自己的请求代次、游标和轮询，不读取旧页面全局状态。 */
@@ -36,6 +37,10 @@ export function useTaskDetail(api: DetailApi = tasksApi, onTerminal: () => void 
   const logsEarlier = ref(false);
   const logsMore = ref(false);
   const logsAvailable = ref(true);
+  const logStartCursor = ref<number | null>(null);
+  const logSize = ref<number | null>(null);
+  const logUnavailableReason = ref<string | null>(null);
+  const logSearch = ref('');
   const runs = computed(() => task.value?.runs || []);
   const selectedRun = computed(() => runs.value.find(run => sameTaskId(run.id,runId.value)));
   let generation = 0;
@@ -89,6 +94,8 @@ export function useTaskDetail(api: DetailApi = tasksApi, onTerminal: () => void 
     eventsEarlier.value = eventsMore.value = logsEarlier.value = logsMore.value = false;
     eventsMode.value = logsMode.value = 'tail';
     logsAvailable.value = true;
+    logStartCursor.value = logSize.value = null;
+    logUnavailableReason.value = null;
   }
 
   function loadEvents(mode: ReadMode = 'incremental', silent = false): Promise<void> | undefined {
@@ -138,19 +145,21 @@ export function useTaskDetail(api: DetailApi = tasksApi, onTerminal: () => void 
     return pendingEvents;
   }
 
-  function loadLogs(mode: ReadMode = 'incremental', silent = false): Promise<void> | undefined {
+  function loadLogs(mode: LogReadMode = 'incremental', silent = false): Promise<void> | undefined {
     if (!canRead() || !runId.value || !taskId.value) return;
     if (mode === 'incremental' && logReadPending) {
       if (!logReadSilent) return;
       if (!silent) logsLoading.value = true;
       return pendingLogs || Promise.resolve();
     }
-    if (mode === 'incremental' && logsMode.value === 'start' && logsMore.value) return;
+    if (mode === 'incremental' && logsMore.value) return;
+    if (mode === 'previous' && (!logsEarlier.value || logStartCursor.value === null)) return;
     if (mode === 'next' && !logsMore.value) return;
     const version = generation;
     const request = ++logRequest;
     const first = mode === 'tail' || mode === 'start' || logCursor.value === null;
-    const query = { limit: 500, ...(mode === 'start' ? { cursor: 0 }
+    const query = { limit: 500, ...(stepFilter.value ? {stage: stepFilter.value} : {}),
+      ...(logSearch.value ? {q: logSearch.value} : {}), ...(mode === 'previous' ? {before: logStartCursor.value!} : mode === 'start' ? { cursor: 0 }
       : mode !== 'tail' && logCursor.value !== null ? { cursor: logCursor.value } : {}) };
     logReadPending = true;
     logReadSilent = silent;
@@ -159,13 +168,15 @@ export function useTaskDetail(api: DetailApi = tasksApi, onTerminal: () => void 
       try {
         const result = await api.logs(taskId.value!, runId.value!, query, controller.signal);
         if (!current(version) || request !== logRequest) return;
-        logs.value = first ? result.items : [...logs.value, ...result.items];
-        logCursor.value = result.next_cursor;
+        logs.value = first ? result.items : mode === 'previous' ? [...result.items, ...logs.value] : [...logs.value, ...result.items];
+        if (mode !== 'previous') logCursor.value = result.end_cursor ?? result.next_cursor;
+        if (first || mode === 'previous') logStartCursor.value = result.start_cursor ?? (mode === 'start' ? 0 : null);
+        logSize.value = result.size ?? null;
+        logUnavailableReason.value = result.unavailable_reason ?? null;
         logsLoadedRun = runId.value;
         if (mode === 'tail' || mode === 'start') logsMode.value = mode;
-        logsMore.value = result.has_more;
-        // 文件尾读不返回起始字节，提供明确的从头入口而不猜是否还有早期行。
-        logsEarlier.value = logsMode.value === 'tail' && result.available;
+        if (mode !== 'previous') logsMore.value = result.has_after ?? result.has_more;
+        if (first || mode === 'previous') logsEarlier.value = result.has_before ?? (logsMode.value === 'tail' && result.available);
         logsAvailable.value = result.available;
         logsError.value = '';
       } catch (cause) { if (current(version) && request === logRequest) logsError.value = message(cause); }
@@ -180,6 +191,26 @@ export function useTaskDetail(api: DetailApi = tasksApi, onTerminal: () => void 
     })();
     return pendingLogs;
   }
+
+  function resetLogWindow() {
+    logRequest += 1;
+    logReadPending = logReadSilent = false;
+    pendingLogs = null;
+    logsLoading.value = false;
+    logs.value = [];
+    logCursor.value = logStartCursor.value = null;
+    logsEarlier.value = logsMore.value = false;
+    logsLoadedRun = null;
+  }
+  function searchLogs(value: string) {
+    logSearch.value = value.trim();
+    resetLogWindow();
+    return loadLogs('tail');
+  }
+  watch(stepFilter, () => {
+    resetLogWindow();
+    if (tab.value === 'logs' && canRead()) void loadLogs('tail');
+  });
 
   async function refreshProgress(version: number) {
     if (!taskId.value || !runId.value) return;
@@ -242,6 +273,7 @@ export function useTaskDetail(api: DetailApi = tasksApi, onTerminal: () => void 
     task.value = null;
     error.value = '';
     tab.value = 'events';
+    logSearch.value = '';
     stepFilter.value = filter || null;
     terminalNotified = false;
     clearRun();
@@ -270,6 +302,6 @@ export function useTaskDetail(api: DetailApi = tasksApi, onTerminal: () => void 
   onScopeDispose(close);
   return { opened, taskId, runId, task, runs, selectedRun, progress, events, logs, tab, stepFilter,
     error, progressError, eventsError, logsError, loading, eventsLoading, logsLoading,
-    eventsMode, logsMode, eventsEarlier, eventsMore, logsEarlier, logsMore, logsAvailable,
+    eventsMode, logsMode, eventsEarlier, eventsMore, logsEarlier, logsMore, logsAvailable, logStartCursor, logSize, logUnavailableReason, logSearch, searchLogs,
     open, close, selectRun, selectTab, setVisible, refresh, loadEvents, loadLogs };
 }

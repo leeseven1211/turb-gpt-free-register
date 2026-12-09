@@ -11,6 +11,7 @@ from psycopg.errors import DeadlockDetected, LockNotAvailable, QueryCanceled, Se
 from psycopg.rows import dict_row
 from psycopg_pool import PoolTimeout
 
+from core.operations import log_archive
 from core.storage import postgres
 from core.storage.operations import common, schema
 from core.storage.operations.common import _table as table
@@ -424,7 +425,7 @@ class Piece:
             if len(cur.fetchall()) != len(wanted):
                 cur.execute(f"LOCK TABLE {table(source)} IN SHARE MODE NOWAIT")
 
-    def commit(self, checkpoint):
+    def commit(self, checkpoint, receipt=None):
         with _database() as conn, conn.cursor() as cur:
             # Keep simultaneous maintenance and non-FK writers out only for the short delete transaction.
             if self.task_ids:
@@ -462,6 +463,7 @@ class Piece:
             if _crossed_task_ids(cur, self.task_ids, self.event_ids, self.partial):
                 raise SnapshotChanged
             checkpoint()
+            log_archive.validate_receipt(receipt, checkpoint, content=False)
             if self.event_ids:
                 cur.execute(f"DELETE FROM {table('operation_events')} WHERE id=ANY(%s)", (self.event_ids,))
                 if cur.rowcount != len(self.event_ids):
@@ -492,6 +494,7 @@ class Piece:
                     raise SnapshotChanged
                 deleted_batches = len(removed)
             checkpoint()
+            log_archive.validate_receipt(receipt, checkpoint, content=False)
         return deleted_tasks, deleted_batches
 
 
@@ -531,8 +534,9 @@ def cleanup_terminal_history(*, retention_days: int, limit: int = 500, archive=N
         checkpoint()
         receipt = piece.archive(days, archive, archive_stream, checkpoint, check_cancel)
         checkpoint()
-        deleted_tasks, deleted_batches = piece.commit(checkpoint)
-    except SnapshotChanged:
+        log_archive.validate_receipt(receipt, checkpoint)
+        deleted_tasks, deleted_batches = piece.commit(checkpoint, receipt)
+    except (SnapshotChanged, log_archive.LogSnapshotChanged):
         result['retry'] = True
         return result
     return dict(result, deleted_tasks=deleted_tasks, deleted_batches=deleted_batches, deleted_events=len(piece.event_ids),

@@ -15,6 +15,7 @@ from core.operations import task_gateway
 from core.operations.diagnostics.adapters import accounts_health
 from core.accounts.plans.client import normalize_token, decode_jwt_payload_unverified
 from core.operations.runtime import OperationCancelled
+from core.operations.phase_reporting import report_phase
 
 CONFIG_ALLOWLIST={**live_check_service.LIVE_CONFIG_ALLOWLIST,**plan_check_service.PLAN_CONFIG_ALLOWLIST}
 
@@ -35,13 +36,27 @@ def _handle(context):
     if not store.reserve_pipeline(context):
         raise task_gateway.OperationLeaseUnavailable("本轮巡检并发已满，稍后继续")
     context.checkpoint()
+    report_phase(context.report, stage="preflight", state="running", message="正在读取账号并检查本地 AT 有效期")
     account=accounts.get_account(context.account_id)
     if account is None:
+        report_phase(context.report, stage="preflight", state="skipped", message="账号已删除，本次巡检未执行")
+        for stage in ("network", "authenticate", "token"):
+            report_phase(context.report, stage=stage, state="skipped", message="账号已删除，无需网络认证或 AT 刷新")
+        report_phase(context.report, stage="plan_check", state="skipped", message="账号已删除，未执行套餐查询")
         return task_gateway.OperationResult.success({"inspection_outcome":"deleted_skipped","checked":False},message="账号已删除，本次跳过")
     if accounts.account_is_deactivated(account) or str(account.get("live_check_status") or "").strip().lower() == "deactivated":
+        report_phase(context.report, stage="preflight", state="skipped", message="账号已标记为已废，本次巡检未执行")
+        for stage in ("network", "authenticate", "token"):
+            report_phase(context.report, stage=stage, state="skipped", message="账号已废，未申请网络、登录或刷新 AT")
+        report_phase(context.report, stage="plan_check", state="skipped", message="账号已标记为已废，未执行套餐查询")
         return task_gateway.OperationResult.success({"inspection_outcome":"deactivated_skipped","checked":False,"error":"账号已标记为已废，本次跳过"},message="已废账号跳过")
     invalid=token_needs_refresh(account.get("access_token"))
+    report_phase(context.report, stage="preflight", state="success", message="本地 AT 已检查，需刷新" if invalid else "本地 AT 有效期检查通过")
     if not invalid:
+        report_phase(context.report, stage="network", state="skipped", message="本地 AT 未过期，本次无需网络请求")
+        report_phase(context.report, stage="authenticate", state="skipped", message="本地 AT 未过期，本次无需重新认证")
+        report_phase(context.report, stage="token", state="success", message="本地 JWT 有效期检查通过，未核验远端状态")
+        report_phase(context.report, stage="plan_check", state="skipped", message="AT 本地有效，本次巡检无需刷新或查询套餐")
         return task_gateway.OperationResult.success({"inspection_outcome":"valid","checked":True,"invalid":False},message="AT 本地有效，无需网络请求")
     summary={"checked":True,"invalid":True}
     with context.lease(resource_family=context.resource_family, scope_kind="final"):
@@ -100,6 +115,8 @@ def _handle(context):
                 plan={"ok":False,"error":"套餐结果保存失败："+task_run_log.redact_text(str(exc),500)}
             if write_failure:
                 plan_issues.append(write_failure)
+            report_phase(context.report, stage="plan_check", state="success" if plan.get("ok") is True else "failed",
+                         message="套餐结果已查询并保存" if plan.get("ok") is True else "套餐查询或结果保存未完成")
             result["plan_result"]={"ok":bool(plan.get("ok")),"error":task_run_log.redact_text(plan.get("error") or "",500)}
             return result
 
@@ -116,6 +133,7 @@ def _handle(context):
         if result.get("ok"):
             plan = result.get("plan_result")
             if not plan:
+                report_phase(context.report, stage="plan_check", state="skipped", message="当前登录驱动未提供可复用会话，未执行套餐查询")
                 plan = {"ok":False,"error":"当前登录驱动未提供可复用的协议会话"}
                 plan_issues.append(accounts_health.issue(
                     "inspection_no_reusable_session", stage="plan_check", operation="plan_check", component="openai",

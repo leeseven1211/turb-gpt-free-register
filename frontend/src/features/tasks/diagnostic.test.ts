@@ -3,8 +3,7 @@ import {DOMWrapper, flushPromises, mount} from '@vue/test-utils';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import TaskTable from './TaskTable.vue';
 import TaskFailure from './detail/TaskFailure.vue';
-import {emptyFilters, type OperationTask} from '../../api/tasks';
-import {filterColumns} from './filterDefinitions';
+import type {OperationTask} from '../../api/tasks';
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 });
@@ -74,13 +73,7 @@ describe('规范诊断统一呈现', () => {
     expect(wrapper.text()).not.toContain('失败于 分配网络');
     wrapper.unmount();
   });
-  it('失败步骤与当前步骤、原因类别和原因码各自有筛选', () => {
-    const filters = emptyFilters();
-    for (const field of ['failure_step', 'reason_category', 'reason_code', 'diagnostic_state']) {
-      expect(filters).toHaveProperty(field, '');
-      expect(filterColumns.some(column => column.fields.includes(field as never))).toBe(true);
-    }
-  });
+
 });
 
 describe('按实际结果显示浮窗', () => {

@@ -24,6 +24,7 @@ from core.storage import sub2api as repair_store
 from core.storage.operations import runtime as operation_runtime_store
 from core.operations import task_gateway
 from core.operations.diagnostics.adapters import codex as diagnostics
+from core.operations.phase_reporting import report_phase
 from core.integrations.sub2api import monitor_collections
 from core.storage import sub2api_monitor as collection_store
 
@@ -37,6 +38,7 @@ _CHILD_FAILURE_STATUSES = {"failed", "attention_required", "request_unknown", "d
 _WAIT_STAGES = {"refresh_wait", "reauth_wait", "refresh_submitting", "reauth_submitting"}
 _CONTINUATION_STAGES = _WAIT_STAGES | {"sync_wait"}
 _SCAN = ContextVar("sub2api_monitor_scan", default=None)
+_PHASE_REPORT = ContextVar("sub2api_monitor_phase_report", default=None)
 
 
 def _now() -> float:
@@ -383,14 +385,17 @@ def _handle_scan(context):
     context.checkpoint()
     report = getattr(context, "report", None)
     data = context.run.get("data") or {}
+    report_phase(report, stage="preflight", state="running", message="正在核验 Sub2API 巡检配置")
     if callable(report):
         report(stage="preflight", state="success", message="Sub2API 巡检配置预检通过")
         report(stage="sub2api_scan", state="running", message="正在扫描 Sub2API 异常账号与修复状态")
     observer = diagnostics.ScanObservation("sub2api")
     diagnostic_scope = diagnostics.current_scan.set(observer)
+    phase_scope = _PHASE_REPORT.set(report)
     try:
         result = _run_once(force=bool(data.get("force")), continuation_only=bool(data.get("continuation_only")))
     finally:
+        _PHASE_REPORT.reset(phase_scope)
         diagnostics.current_scan.reset(diagnostic_scope)
     reasons = result.get("reasons") or {}
     failure = next((code for code in (
@@ -407,7 +412,6 @@ def _handle_scan(context):
     message = "Sub2API 待续修复已推进" if result.get("continuation_only") else "Sub2API 异常扫描完成，修复任务分别入队"
     if callable(report):
         report(stage="sub2api_scan", state="success", message="Sub2API 异常账号扫描完成")
-        report(stage="sub2api_repair", state="success", message=message)
     return task_gateway.OperationResult.success(
         result, message=message, diagnostic=observer.finish(result, stage="sub2api_repair"),
     )
@@ -451,11 +455,11 @@ def _run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
         except Exception:
             _reason(summary, "sync_retry_scan_failed")
         repairs = _continuation_repairs(backend) if continuation_only else repair_store.list_repairs(backend, active_only=True)
-        if continuation_only:
-            if not repairs:
-                return summary
     except Exception:
         _reason(summary, "local_state_unavailable")
+        return summary
+    if continuation_only and not repairs:
+        report_phase(_PHASE_REPORT.get(), stage="sub2api_repair", state="skipped", message="本轮没有需要接续的修复任务")
         return summary
     remote = []
     observer = diagnostics.current_scan.get()
@@ -511,6 +515,7 @@ def _run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
     limit = max(1, int(getattr(_cfg, "SUB2API_MONITOR_MAX_PER_CYCLE", 20) or 20))
     # 待续阶段优先，不让长异常列表挤占已完成授权后的补传。
     pending_ids = {int(item.get("account_id") or 0) for item in repairs}
+    report_phase(_PHASE_REPORT.get(), stage="sub2api_repair", state="running", message="正在处理修复集合并持久提交子任务")
     try:
         candidate_ids = set(by_account) | pending_ids
         with collection_store.repair_locks(backend, candidate_ids) as acquired:
@@ -558,6 +563,9 @@ def _run_once(*, force: bool = False, continuation_only: bool = False) -> dict:
         # 集合事实和子任务共享事务，存储故障不能返回已受理数量。
         summary.update(reauth_queued=0, sync_queued=0)
         _reason(summary, "repair_processing_failed")
+    repair_failed = bool(summary["reasons"].get("repair_processing_failed") or summary["reasons"].get("sync_retry_scan_failed"))
+    report_phase(_PHASE_REPORT.get(), stage="sub2api_repair", state="failed" if repair_failed else "success",
+                 message="本轮修复调度或集合提交未完成" if repair_failed else "本轮修复决策与子任务提交已完成")
     return summary
 
 

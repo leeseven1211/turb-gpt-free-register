@@ -10,19 +10,21 @@ function response(id: number): OperationList { return {ok: true, items: [{id, ta
 beforeEach(() => { vi.useFakeTimers(); vi.mocked(tasksApi.list).mockReset(); Object.defineProperty(document, 'hidden', {configurable: true, value: false}); });
 afterEach(() => { scopes.forEach(scope => scope.stop()); scopes.length = 0; vi.useRealTimers(); });
 describe('任务列表请求生命周期', () => {
-  it('原因筛选转发独立参数并保存覆盖说明，条件变化清除旧范围', async () => {
-    const coverage = {total: 3, ready: 1, legacy: 1, stale: 1, complete: false, scope: 'filters_without_diagnostic_dimensions' as const};
-    vi.mocked(tasksApi.list).mockResolvedValue({...response(1), diagnostic_coverage: coverage});
+  it('普通筛选及统计刷新只请求现有筛选，保留任务诊断结果', async () => {
+    const item = {...response(1).items[0]!, diagnostic_state: 'ready' as const};
+    vi.mocked(tasksApi.list).mockResolvedValue({...response(1), items: [item]});
     const list = setup();
-    list.applyFilters({reason_code: 'twofa_prior_activation_unconfirmed', failure_step: 'twofa', diagnostic_state: 'ready'});
+    list.applyFilters({result: '超时', stage: 'network'});
     list.setVisible(true);
     await vi.advanceTimersByTimeAsync(0);
-    expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({reason_code: 'twofa_prior_activation_unconfirmed', failure_step: 'twofa', diagnostic_state: 'ready', stage: ''}), expect.any(AbortSignal));
-    expect(list.diagnosticCoverage.value).toEqual(coverage);
-    list.setVisible(false);
-    list.filters.type = 'token_refresh';
-    await nextTick();
-    expect(list.diagnosticCoverage.value).toBeUndefined();
+    list.setFacetsVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const query = vi.mocked(tasksApi.list).mock.calls.at(-1)![0];
+    expect(query).toMatchObject({result: '超时', stage: 'network', include_facets: 1});
+    for (const key of ['reason_code', 'reason_category', 'failure_step', 'diagnostic_state', 'include_diagnostic_facets']) {
+      expect(query).not.toHaveProperty(key);
+    }
+    expect(list.items.value[0]?.diagnostic_state).toBe('ready');
   });
   it('枚举与日期立即读取，同一轮多个条件及页码归一只发一次请求', async () => {
     vi.mocked(tasksApi.list).mockImplementation(async query => ({...response(1), total: 100, page: query.page}));

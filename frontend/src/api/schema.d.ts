@@ -78,7 +78,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 增量读取运行日志 */
+        /** 分页读取本次运行日志，支持全文和阶段搜索 */
         get: operations["getOperationLogs"];
         put?: never;
         post?: never;
@@ -264,6 +264,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/operations/{task_id}/runs/{run_id}/logs/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 流式下载本次运行已保存的完整日志 */
+        get: operations["downloadOperationLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -399,6 +416,14 @@ export interface components {
             fields?: {
                 [key: string]: unknown;
             };
+            capture_id?: string;
+            part?: number;
+            parts?: number;
+            truncations?: {
+                [key: string]: unknown;
+            }[];
+            /** @description 长日志前段的脱敏尾部，用于跨段关键词检索 */
+            capture_previous_tail?: string;
         } & {
             [key: string]: unknown;
         };
@@ -511,7 +536,6 @@ export interface components {
                 [key: string]: components["schemas"]["FacetOption"][];
             };
             batches?: components["schemas"]["OperationBatch"][];
-            diagnostic_coverage?: components["schemas"]["DiagnosticCoverage"];
         } & {
             [key: string]: unknown;
         };
@@ -549,6 +573,15 @@ export interface components {
             execution?: components["schemas"]["ProgressExecution"];
             step_instances?: {
                 [key: string]: unknown;
+            }[];
+            /**
+             * @description 过程记录完整性，独立于业务完成状态
+             * @enum {string}
+             */
+            record_status?: "complete" | "gaps" | "unknown";
+            record_gaps?: {
+                step_id: string;
+                reason: string;
             }[];
         } & {
             [key: string]: unknown;
@@ -646,6 +679,13 @@ export interface components {
             available: boolean;
             size?: number;
             run_terminal: boolean;
+            start_cursor?: number;
+            end_cursor?: number;
+            has_before?: boolean;
+            has_after?: boolean;
+            unavailable_reason?: string | null;
+            /** @enum {string} */
+            search_scope?: "full_run" | "byte_window";
         } & {
             [key: string]: unknown;
         };
@@ -912,15 +952,6 @@ export interface components {
             team_id: string;
             join_request_id: string;
         };
-        DiagnosticCoverage: {
-            total: number;
-            ready: number;
-            legacy: number;
-            stale: number;
-            complete: boolean;
-            /** @constant */
-            scope: "filters_without_diagnostic_dimensions";
-        };
         /** @description 服务端只读预览清单；执行时逐项核对身份、来源、证据和修订，不能绕过 CAS。 */
         DiagnosticManifest: {
             [key: string]: unknown;
@@ -984,16 +1015,6 @@ export interface operations {
                 include_facets?: string;
                 /** @description 0/false/no 表示省略最近批次；轮询使用 0 */
                 include_batches?: string;
-                /** @description 规范诊断的失败步骤，与当前步骤 stage 独立 */
-                failure_step?: string;
-                /** @description 规范诊断的一级原因类别 */
-                reason_category?: string;
-                /** @description 当前 Run 有效诊断的主原因代码 */
-                reason_code?: string;
-                /** @description 诊断状态：ready、legacy、stale */
-                diagnostic_state?: string;
-                /** @description 同时返回规范原因分面和覆盖说明 */
-                include_diagnostic_facets?: boolean;
             };
             header?: never;
             path?: never;
@@ -1145,6 +1166,12 @@ export interface operations {
                 cursor?: number;
                 /** @description 单页行数上限 */
                 limit?: number;
+                /** @description 向前读取此字节之前的完整记录，与 cursor 互斥 */
+                before?: number;
+                /** @description 业务步骤 ID 或原始阶段 */
+                stage?: string;
+                /** @description 对本 Run 已保存全文进行普通文本搜索 */
+                q?: string;
             };
             header?: never;
             path: {
@@ -1748,6 +1775,54 @@ export interface operations {
             };
             /** @description Task/Run不存在或不匹配 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    downloadOperationLogs: {
+        parameters: {
+            query?: {
+                /** @description 业务步骤 ID 或原始阶段 */
+                stage?: string;
+                /** @description 对本 Run 已保存全文进行普通文本搜索 */
+                q?: string;
+                format?: "text" | "jsonl";
+            };
+            header?: never;
+            path: {
+                /** @description 任务 ID */
+                task_id: number;
+                /** @description 执行实例 ID */
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 脱敏日志文件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                    "application/x-ndjson": string;
+                };
+            };
+            /** @description 任务或执行实例不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 参数无效 */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

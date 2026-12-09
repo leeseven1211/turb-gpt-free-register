@@ -553,7 +553,7 @@ with patch("time.time", return_value=float(sys.argv[2])):
             log.write_text("{}\n")
 
             def partial_commit(**kwargs):
-                receipt = kwargs["archive_stream"](metadata, {"tasks": [{"id": 1}]})
+                receipt = kwargs["archive_stream"](metadata, {"tasks": [{"id": 1}], "runs": [{"id": 1, "task_id": 1, "log_file": str(log)}]})
                 return {"deleted_tasks": 1, "busy_tasks": 1, "archive": receipt, "native_log_files": [str(log)]}
 
             with patch.object(retention, "_ARCHIVE_ROOT", archive_root), patch.object(
@@ -687,7 +687,11 @@ with patch("time.time", return_value=float(sys.argv[2])):
             with patch.object(retention.task_run_log, "_LOG_ROOT", root), patch.object(
                 retention.task_run_log, "_TASK_LOG_ROOT", task_root,
             ):
-                removed = retention.remove_native_task_logs([run_log, unrelated])
+                receipt = retention.archive_snapshot(
+                    {"version": 1, "runs": [{"id": 1, "task_id": 1, "log_file": str(run_log)}]},
+                    archive_root=root / "archives",
+                )
+                removed = retention.remove_native_task_logs([run_log, unrelated], archive=receipt)
 
             self.assertEqual(1, removed)
             self.assertFalse(run_log.exists())
@@ -704,8 +708,13 @@ with patch("time.time", return_value=float(sys.argv[2])):
             run_log.write_text("{}\n", encoding="utf-8")
             with patch.object(retention.task_run_log, "_LOG_ROOT", root), patch.object(
                 retention.task_run_log, "_TASK_LOG_ROOT", task_root,
-            ), patch.object(Path, "unlink", side_effect=PermissionError("read only")):
-                removed = retention.remove_native_task_logs([run_log])
+            ):
+                receipt = retention.archive_snapshot(
+                    {"version": 1, "runs": [{"id": 1, "task_id": 1, "log_file": str(run_log)}]},
+                    archive_root=root / "archives",
+                )
+                with patch.object(Path, "unlink", side_effect=PermissionError("read only")):
+                    removed = retention.remove_native_task_logs([run_log], archive=receipt)
 
             self.assertEqual(0, removed)
             self.assertTrue(run_log.exists())
@@ -731,7 +740,7 @@ with patch("time.time", return_value=float(sys.argv[2])):
             result = retention.cleanup_once()
 
         self.assertEqual(1, result["removed_log_files"])
-        remove_logs.assert_called_once_with(["/managed/tasks/a/runs/1/run.jsonl"])
+        remove_logs.assert_called_once_with(["/managed/tasks/a/runs/1/run.jsonl"], archive=None)
 
 
 if __name__ == "__main__":

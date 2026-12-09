@@ -191,6 +191,20 @@ def list_run_events(task_id: int, run_id: int, *, after_id: int | None = None, l
 
 
 @task_query()
-def read_run_logs(task_id: int, run_id: int, *, cursor: int | None = None, limit: int = 500) -> dict:
-    """沿用日志字节游标与既有任务/实例归属核验。"""
-    return operation_task_store.read_task_run_log(task_id, run_id, cursor=cursor, limit=limit)
+def read_run_logs(task_id: int, run_id: int, *, cursor: int | None = None, before: int | None = None,
+                  stage: str = "", q: str = "", limit: int = 500) -> dict:
+    """完整行字节游标与任务/实例归属核验；筛选在仓储全 Run 执行。"""
+    options = {"cursor": cursor, "limit": limit}
+    if before is not None:
+        options["before"] = before
+    if stage:
+        options["stage"] = stage
+    if q:
+        options["q"] = q
+    return operation_task_store.read_task_run_log(task_id, run_id, **options)
+
+
+@task_query()
+def export_run_logs(task_id: int, run_id: int, *, format: str = "text", stage: str = "", q: str = ""):
+    """下载校验在请求上下文内完成，迭代只读取已选 Run 的文件。"""
+    return operation_task_store.export_task_run_log(task_id, run_id, format=format, stage=stage, q=q)

@@ -16,11 +16,7 @@ function s() {
 		created_from: "",
 		created_to: "",
 		result: "",
-		team_id: "",
-		failure_step: "",
-		reason_category: "",
-		reason_code: "",
-		diagnostic_state: ""
+		team_id: ""
 	};
 }
 function c(e) {
@@ -150,6 +146,10 @@ var f = {
 		limit: 500,
 		...r
 	})}`, { signal: i }),
+	logDownloadUrl: (e, t, r = "text", i = {}) => `/api/operations/${n(e)}/runs/${n(t)}/logs/download?${c({
+		format: r,
+		...i
+	})}`,
 	action: (e, t) => t === "retry" ? l(`retry:${n(e)}`, `/api/operations/${n(e)}/retry`) : o(`/api/operations/${n(e)}/${t}`, { method: "POST" }),
 	bulk: (e, t, n) => e === "terminate" ? d(t, n) : e === "retry" ? l("bulk:retry", "/api/operations/bulk", {
 		action: e,
