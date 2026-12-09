@@ -102,7 +102,8 @@ def facts_for_address(address: str, *, source: str = "", conn) -> dict:
 
 def set_accounts_email_invalid(account_ids=None, *, invalid: bool, reason: str = "",
                                expected_emails: Mapping[int, str] | None = None,
-                               icloud_account_id: str | None = None, source: str = "manual") -> dict:
+                               icloud_account_id: str | None = None, source: str = "manual",
+                               execution_fence: Mapping | None = None) -> dict:
     """按显式账号或真实 HME 副号关联范围更新邮箱事实，不改变使用或认证状态。"""
     if type(invalid) is not bool:
         raise ValueError("invalid 必须是布尔值")
@@ -125,11 +126,25 @@ def set_accounts_email_invalid(account_ids=None, *, invalid: bool, reason: str =
                 raise ValueError("账号 ID 必须是正整数")
             ids.append(int(value))
         ids = sorted(set(ids))
+    if execution_fence is not None and (group or len(ids) != 1):
+        raise ValueError("执行围栏仅支持单个账号的原邮箱标记")
     reason, source = reason.strip(), str(source or "manual").strip()[:80] or "manual"
     at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     record_store.init()
     with record_store.transaction() as conn:
         lock_email_validity(conn)
+        if execution_fence is not None:
+            # 围栏会锁账号，必须晚于邮箱协调锁，保持手动打标与自动打标锁序一致。
+            from core.operations.task_gateway import OperationLeaseLost
+            from core.storage.operations import store as operation
+
+            try:
+                with conn.cursor() as cur:
+                    run = operation.fence_execution(cur, **execution_fence)
+                if int(run.get("account_id") or 0) != ids[0]:
+                    raise PermissionError("执行实例与邮箱标记账号不匹配")
+            except (PermissionError, LookupError) as exc:
+                raise OperationLeaseLost("当前执行或账号租约已失效，邮箱标记未写入") from exc
         pools: dict[tuple[str, int], tuple[object, dict]] = {}
         bindings = []
         if group:

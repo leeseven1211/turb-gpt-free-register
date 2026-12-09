@@ -9,6 +9,7 @@ from typing import Any
 
 from core import db, operation_task_store
 from core.accounts import operation_results, operation_settings, setup_execution
+from core.accounts.email_invalid import mark_invalid_email_result, marking_diagnostic
 from core.accounts.liveness import service as live_check_service
 from core.accounts.operation_coordinator import RUNTIME_SOURCE_SYSTEM
 from core.codex import operation_service as codex_operation_service
@@ -109,6 +110,7 @@ def run_account_completion_worker(
             result_summary, status=values["status"], setup=values.get("diagnostic") or setup_observation.get("diagnostic"),
             cause=boundary_code, exception=boundary_exception,
         )
+        values["diagnostic"] = marking_diagnostic(values["diagnostic"], result_summary)
         return task_store.finish_task(current_task_id, **values)
 
     def child_config(step: str) -> dict:
@@ -449,6 +451,22 @@ def run_account_completion_worker(
                             context.run_id,
                         )
                 raise
+            if context is None:
+                def legacy_marking_checkpoint():
+                    from core.operations.runtime import OperationCancelled, check_cancelled
+
+                    check_cancelled()
+                    try:
+                        codex_retry_service.check_stop_requested(email)
+                    except codex_retry_service.CodexRetryStopped as exc:
+                        # 旧停止信号继续走补全原收口，不能被标记 helper 归为存储故障。
+                        raise OperationCancelled(str(exc)) from exc
+
+                mark_invalid_email_result(
+                    int(account_id), email, setup_result, checkpoint=legacy_marking_checkpoint,
+                )
+                if "email_invalid_marking" in setup_result:
+                    result_summary["email_invalid_marking"] = setup_result["email_invalid_marking"]
             diagnostic = setup_diagnostics.merge_step_diagnostics(setup_result)
             if diagnostic is not None:
                 setup_observation["diagnostic"] = diagnostic

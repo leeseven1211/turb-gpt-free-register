@@ -471,6 +471,15 @@ def classify_reset_mailbox_error(
                 request_unknown=request_unknown,
             )
 
+    if original_code == "email_resource_invalid":
+        return _error(
+            original_code,
+            "邮箱失效：邮箱不存在或已撤销",
+            stage=stage,
+            category="email",
+            cause_code=original_code,
+        )
+
     if original_code in {"email_resource_expired", "email_resource_expiry_invalid"}:
         return _error(
             original_code,

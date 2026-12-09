@@ -517,6 +517,7 @@ def safe_operation_result(
             "replay_mode", "replay_status", "replay_driver", "replay_snapshot_id",
             "replay_evidence",
             "retryable",
+            "email_invalid_marking",
         )
         if key in result and result.get(key) is not None
     }

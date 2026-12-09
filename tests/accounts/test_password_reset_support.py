@@ -294,6 +294,19 @@ class PasswordResetResponseTests(unittest.TestCase):
 
 
 class PasswordResetMailboxTests(unittest.TestCase):
+    def test_invalid_mailbox_keeps_explicit_classification_without_retry(self):
+        from core.email.generic_api.client import GenericApiMailError
+
+        raised = classify_reset_mailbox_error(
+            GenericApiMailError("邮箱不存在或已撤销", error_code="email_resource_invalid"),
+        )
+
+        self.assertEqual("email_resource_invalid", raised.code)
+        self.assertEqual("email_resource_invalid", raised.cause_code)
+        self.assertEqual("wait_otp", raised.stage)
+        self.assertFalse(raised.retryable)
+        self.assertFalse(raised.request_unknown)
+
     def test_classifies_no_mail_as_retryable_otp_timeout(self):
         from core.email.generic_api.client import GenericApiMailError
 

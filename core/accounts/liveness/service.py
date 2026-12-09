@@ -1052,7 +1052,20 @@ def _run_live_check(
     reuse_session: bool | None = None,
 ) -> dict:
     def save_result(account_id, result):
-        return result_writer(result) if callable(result_writer) else db.update_account_liveness(account_id, result)
+        from core.accounts.email_invalid import mark_invalid_email_result
+        from core.auth.browser.auth_context import CancellationRequested
+
+        saved = result_writer(result) if callable(result_writer) else db.update_account_liveness(account_id, result)
+        if saved:
+            try:
+                mark_invalid_email_result(
+                    account_id, email, result, operation_context=operation_context,
+                    checkpoint=lambda: _checkpoint(operation_context, "邮箱失效事实写入前检查任务状态"),
+                )
+            except CancellationRequested as exc:
+                # 认证层取消统一交回既有维护任务取消收口，不能降为存储或驱动故障。
+                raise OperationCancelled(str(exc) or "用户手动停止维护任务") from exc
+        return saved
 
     refresh_authenticated_hook = on_authenticated
     if force_refresh and callable(on_authenticated):
@@ -1087,6 +1100,8 @@ def _run_live_check(
     last_unsubmitted_boundary = None
 
     def observe(value, status, *, stage=None, exception=None, writeback_ok=False, probe=None):
+        from core.accounts.email_invalid import marking_diagnostic
+
         auth = value.get("auth_diagnostics")
         observation = accounts_health.liveness_observation(
             value, status=status, refresh=force_refresh, stage=stage, exception=exception,
@@ -1094,6 +1109,7 @@ def _run_live_check(
             upstream_cause=auth.get("cause_code") if isinstance(auth, dict) else None,
             boundary=refresh_boundary or last_unsubmitted_boundary, writeback_ok=writeback_ok, probe=probe,
         )
+        observation = marking_diagnostic(observation, value)
         if diagnostic_result is not None:
             diagnostic_result.update(observation)
         return observation
@@ -2016,7 +2032,8 @@ def _run_live_check(
         })
         try:
             writeback_ok = bool(save_result(account_id, result))
-        except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
+        except (OperationCancelled, account_task_store.OperationLeaseLost, account_task_store.OperationAccountDeactivated,
+                *account_task_store.SETTLEMENT_CONTROL_ERRORS):
             raise
         except Exception:
             if refresh_boundary and refresh_boundary.get("pending_confirmation"):
@@ -2131,6 +2148,7 @@ def _run_live_check(
                 "fallback_used": result.get("fallback_used"),
                 "debug_browser_kept": bool(result.get("debug_browser_kept")),
                 "auth_diagnostics": _safe_refresh_auth_diagnostics(result.get("auth_diagnostics")),
+                **({"email_invalid_marking": result["email_invalid_marking"]} if "email_invalid_marking" in result else {}),
                 "auth_facts": result.get("auth_facts"),
                 "challenge_chain": result.get("challenge_chain"),
                 "email_otp_status": result.get("email_otp_status"),
@@ -2146,7 +2164,7 @@ def _run_live_check(
                                writeback_ok=writeback_ok, probe=probe_diagnostic),
         )
         return result
-    except account_task_store.OperationLeaseLost:
+    except (account_task_store.OperationLeaseLost, account_task_store.OperationAccountDeactivated):
         # The gateway owns lease-loss fencing and request-unknown conversion.
         # Do not turn a lost native fence into an ordinary service failure.
         debug_cancelled = True

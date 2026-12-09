@@ -112,6 +112,61 @@ class CompletionDependencyBoundaryTests(unittest.TestCase):
         complete.assert_called_once_with(51, success=True)
         notify.assert_not_called()
 
+    def test_legacy_dependency_marks_invalid_mailbox_in_original_completion_result(self):
+        email = "boundary@example.test"
+        for mark_failed in (False, True):
+            with self.subTest(mark_failed=mark_failed):
+                dependency = self.dependency(source="account_action_tasks")
+                dependency["payload"]["result_summary"].update(
+                    outcome="request_unknown", remote_receipt_state="unknown",
+                )
+                marked = []
+                outcome = {
+                    "ok": False, "status": "failed", "error_code": "email_resource_invalid",
+                    "message": "邮箱失效：邮箱不存在或已撤销",
+                    "diagnostic": {"primary": {
+                        "kind": "error", "category": "resource", "reason_code": "email_resource_invalid",
+                        "resolution": "identified", "component": "generic_api",
+                        "location": {"step_id": "set_password", "stage": "wait_otp", "operation": "password_setup"},
+                        "evidence": {"source": "structured", "refs": []},
+                    }},
+                }
+
+                def mark(ids, **kwargs):
+                    self.assertTrue(retry_service.is_retrying(email))
+                    self.assertEqual([41], ids)
+                    self.assertEqual({41: email}, kwargs["expected_emails"])
+                    self.assertNotIn("execution_fence", kwargs)
+                    if mark_failed:
+                        raise RuntimeError("测试存储失败")
+                    marked.extend(ids)
+                    return {"updated_count": 1}
+
+                with (
+                    patch.object(completion_execution.account_task_store, "start_task"),
+                    patch.object(completion_execution.account_task_store, "append_event"),
+                    patch.object(completion_execution.account_task_store, "finish_task") as finish,
+                    patch.object(operation_task_store, "complete_task_dependency") as complete,
+                    patch.object(db, "get_account", return_value={"id": 41, "email": email}),
+                    patch.object(db, "set_accounts_email_invalid", side_effect=mark),
+                    patch.object(retry_service, "run_twofa_worker", return_value=outcome),
+                    patch("core.accounts.completion.completion_plan", return_value={"missing_steps": ["password"]}),
+                ):
+                    completion_dependencies.handle_ready_completion_dependency(dependency)
+                self.assertFalse(retry_service.is_retrying(email))
+                terminal = finish.call_args.kwargs
+                self.assertEqual("failed", terminal["status"])
+                self.assertEqual("email_resource_invalid", terminal["diagnostic"]["primary"]["reason_code"])
+                self.assertEqual("request_unknown", terminal["result_summary"]["outcome"])
+                self.assertEqual("unknown", terminal["result_summary"]["remote_receipt_state"])
+                self.assertEqual("failed" if mark_failed else "marked",
+                                 terminal["result_summary"]["email_invalid_marking"]["status"])
+                if mark_failed:
+                    self.assertTrue(any(issue["reason_code"] == "internal.storage" for issue in terminal["diagnostic"]["issues"]))
+                else:
+                    self.assertEqual([41], marked)
+                complete.assert_called_once_with(51, success=True)
+
     def test_legacy_busy_reservation_returns_dependency_to_durable_queue(self):
         dependency = self.dependency(source="account_action_tasks")
         events = []

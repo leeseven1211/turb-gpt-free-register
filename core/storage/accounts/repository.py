@@ -123,6 +123,7 @@ def set_accounts_email_invalid(
     account_ids=None, *, invalid: bool, reason: str = "",
     expected_emails: Mapping[int, str] | None = None,
     icloud_account_id: str | None = None, source: str = "manual",
+    execution_fence: Mapping | None = None,
 ) -> dict:
     """统一邮箱失效命令，不改变 OpenAI、Codex 或 Token 状态。"""
     from core.storage.email.validity import set_accounts_email_invalid as update
@@ -134,6 +135,7 @@ def set_accounts_email_invalid(
         expected_emails=expected_emails,
         icloud_account_id=icloud_account_id,
         source=source,
+        execution_fence=execution_fence,
     )
 
 

@@ -102,6 +102,22 @@ class AtNetworkRecoveryStorageTests(PostgresTestCase):
         self.assertTrue(any(call.kwargs.get("fault") is True for call in routes[0].release.call_args_list))
         self.assertEqual(1, run["result_summary"]["network_recovery"]["route_retries"])
 
+    def test_invalid_mailbox_marks_account_without_erasing_unknown_refresh_receipt(self):
+        account_id, run, _, _, calls = self.scenario({
+            "ok": False, "status": "failed", "error": "email_otp_failed", "error_category": "email",
+            "live_check_driver": "protocol_v2", "roxy_fallback_allowed": False,
+            "auth_diagnostics": {"operation": "email_otp", "failure_kind": "mailbox_error",
+                                 "mailbox_error_code": "email_resource_invalid"},
+        })
+        self.assertEqual(2, len(calls))
+        self.assertEqual("attention_required", run["status"])
+        self.assertEqual("unknown", run["data"]["remote_intent"]["receipt_state"])
+        self.assertEqual("marked", run["result_summary"]["email_invalid_marking"]["status"])
+        account = db.get_account(account_id)
+        self.assertIs(account["email_invalid"], True)
+        self.assertEqual("邮箱不存在或已撤销", account["email_invalid_reason"])
+        self.assertEqual("fixture-old-at", account["access_token"])
+
     def test_no_mail_then_roxy_success_confirms_same_intent_after_token_writeback(self):
         session = {"accessToken": "fixture-roxy-at", "user": {"email": "network-recovery@example.test"}}
         account_id, run, events, routes, calls = self.scenario({

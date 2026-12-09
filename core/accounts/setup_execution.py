@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from core import db, operation_task_store
 from core.accounts import operation_results, operation_settings
+from core.accounts.email_invalid import mark_invalid_email_result, marking_diagnostic
 from core.accounts.operation_coordinator import RUNTIME_SOURCE_SYSTEM
 from core.codex import retry_service as codex_retry_service
 from core.operations import task_gateway
@@ -202,7 +204,6 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
                     ),
                 ),
             )
-        normalized = operation_results.safe_operation_result(result, default_message="账号配置未完成")
         receipt_state, receipt_detail = operation_results.account_setup_receipt(
             int(context.account_id or 0), context.email, steps, result,
             task_type=context.task_type,
@@ -213,6 +214,9 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
             request_id=request_id,
             detail=receipt_detail,
         )
+        mark_invalid_email_result(int(context.account_id or 0), context.email, result, operation_context=context)
+        normalized = operation_results.safe_operation_result(result, default_message="账号配置未完成")
+        normalized = replace(normalized, diagnostic=marking_diagnostic(normalized.diagnostic, result))
         if receipt_detail.get("setup_step_receipts"):
             normalized.summary["setup_step_receipts"] = receipt_detail["setup_step_receipts"]
         if receipt_state not in {"confirmed", "rejected", "not_submitted"}:
