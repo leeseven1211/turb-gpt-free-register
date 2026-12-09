@@ -46,7 +46,7 @@ class _SqlCaptureCursor:
 
     def execute(self, sql, params=()):
         text = str(sql)
-        if not text.lstrip().upper().startswith(("SELECT", "WITH")):
+        if not text.lstrip().upper().startswith(("SELECT", "WITH", "SET LOCAL JIT = OFF")):
             raise AssertionError("account list capture emitted a non-SELECT")
         self.statements.append((text, deepcopy(list(params))))
 
@@ -56,6 +56,8 @@ class _SqlCaptureCursor:
     def fetchall(self):
         if "FULL JOIN summary ON FALSE" in self.statements[-1][0]:
             return [{"id": None, "facet": None, "value": None, "count": 0, "latest": None}]
+        if "__matched_total" in self.statements[-1][0]:
+            return [{"id": None, "__matched_total": 0, "__matched_latest": None}]
         return []
 
 
@@ -77,6 +79,7 @@ class AccountGroupedFacetRoutingTests(unittest.TestCase):
     """Exercise real repository SQL construction without opening a database."""
 
     def _capture(self, *, filters=None, **kwargs):
+        admin.clear_account_facet_cache()
         statements = []
         connection = _SqlCaptureConnection(statements)
         with (
@@ -99,6 +102,8 @@ class AccountGroupedFacetRoutingTests(unittest.TestCase):
                 **kwargs,
             )
         self.assertEqual(result["total"], 0)
+        self.assertEqual(sum(sql == "SET LOCAL jit = off" for sql, _ in statements), 1)
+        statements = [(sql, values) for sql, values in statements if sql != "SET LOCAL jit = off"]
         facet_queries = [sql for sql, _ in statements if "GROUP BY GROUPING SETS" in sql or
                          "CROSS JOIN LATERAL (VALUES" in sql]
         self.assertEqual(len(facet_queries), 0 if kwargs.get("include_facets") is False else 1)
@@ -109,7 +114,7 @@ class AccountGroupedFacetRoutingTests(unittest.TestCase):
             for filters in ({}, _EMPTY_ROUTE_FILTERS):
                 with self.subTest(kwargs=kwargs, filters=filters):
                     statements, sql, helper_calls = self._capture(filters=filters, **kwargs)
-                    self.assertEqual(len(statements), 3)
+                    self.assertEqual(len(statements), 2)
                     self.assertEqual(helper_calls, 1)
                     self.assertIn("GROUP BY GROUPING SETS", sql)
                     self.assertNotIn("CROSS JOIN LATERAL (VALUES", sql)
@@ -121,7 +126,7 @@ class AccountGroupedFacetRoutingTests(unittest.TestCase):
         ):
             with self.subTest(archived=archived):
                 statements, sql, helper_calls = self._capture(archived=archived)
-                self.assertEqual(len(statements), 3)
+                self.assertEqual(len(statements), 2)
                 self.assertEqual(helper_calls, 0)
                 self.assertIn("CROSS JOIN LATERAL (VALUES", sql)
                 self.assertNotIn("GROUP BY GROUPING SETS", sql)
@@ -159,7 +164,9 @@ class AccountGroupedFacetRoutingTests(unittest.TestCase):
                     statements, sql, helper_calls = self._capture(
                         archived=archived, filters=filters, **kwargs,
                     )
-                    self.assertEqual(len(statements), 1 if name in {"search", "search_space"} else 3)
+                    expected_queries = (1 if name in {"search", "search_space"} else
+                                        2 if name in {"id", "email", "date_from", "date_to", "unknown_filter_space"} else 3)
+                    self.assertEqual(len(statements), expected_queries)
                     self.assertEqual(helper_calls, 0)
                     self.assertIn("CROSS JOIN LATERAL (VALUES", sql)
                     self.assertNotIn("GROUP BY GROUPING SETS", sql)
@@ -173,9 +180,9 @@ class AccountGroupedFacetRoutingTests(unittest.TestCase):
         self.assertEqual(sql.count("EXISTS (SELECT 1 FROM"), 1)
         self.assertIn("OR b.__promotion_matches", sql)
 
-    def test_search_without_facets_uses_separate_count_and_page(self):
+    def test_search_without_facets_skips_page_when_count_is_empty(self):
         statements, _, helper_calls = self._capture(q="备注:fixture", include_facets=False)
-        self.assertEqual(len(statements), 2)
+        self.assertEqual(len(statements), 1)
         self.assertEqual(helper_calls, 0)
         self.assertIn("COUNT(*) AS total", statements[0][0])
 

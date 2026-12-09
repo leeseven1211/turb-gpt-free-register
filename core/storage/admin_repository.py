@@ -54,7 +54,7 @@ def _text(value: Any) -> str:
     return str(value or "").strip()
 
 
-_ACCOUNT_FACET_CACHE: dict[tuple, tuple[float, tuple[int, str], dict]] = {}
+_ACCOUNT_FACET_CACHE: dict[tuple, tuple[float, tuple[int, str, int, str, str], dict]] = {}
 _ACCOUNT_FACET_CACHE_LOCK = threading.RLock()
 _ACCOUNT_FACET_CACHE_MAX = 128
 _ACCOUNT_FACET_CACHE_TTL = 15.0
@@ -376,7 +376,10 @@ def _account_registration_driver_filter_sql(*, fallback_driver_sql: str | None =
 
 # 额度类型取自界面正在展示的窗口；查询失败时仍使用保留的成功快照。
 # 仅在没有窗口时按单元格的优先级区分查询状态，不依赖可能残留的 quota_type。
-_ACCOUNT_QUOTA_VALUE = """COALESCE((
+def _account_quota_value_sql(metadata_ref: str | None = None) -> str:
+    """额度元数据一次解包，分面基集可复用同一次密码元数据读取。"""
+    ref = metadata_ref or "quota_meta"
+    expression = f"""COALESCE((
     SELECT string_agg(q.kind, '+' ORDER BY CASE q.kind
         WHEN 'five_hour' THEN 0 WHEN 'daily' THEN 1 WHEN 'weekly' THEN 2
         WHEN 'monthly' THEN 3 WHEN 'custom' THEN 4 ELSE 5 END)
@@ -386,35 +389,52 @@ _ACCOUNT_QUOTA_VALUE = """COALESCE((
             WHEN 'weekly' THEN 'weekly' WHEN 'monthly' THEN 'monthly'
             WHEN 'custom' THEN 'custom' ELSE 'other' END AS kind
         FROM jsonb_array_elements(CASE
-            WHEN jsonb_typeof(a.data->'quota_windows') = 'array'
-                THEN a.data->'quota_windows' ELSE '[]'::jsonb END) AS w(value)
+            WHEN jsonb_typeof({ref}.quota_windows) = 'array'
+                THEN {ref}.quota_windows ELSE '[]'::jsonb END) AS w(value)
         WHERE w.value NOT IN ('null'::jsonb, 'false'::jsonb, '0'::jsonb, '\"\"'::jsonb)
     ) q
 ), CASE
-    WHEN LOWER(COALESCE(a.data->>'quota_status', '')) IN ('queued', 'running')
+    WHEN LOWER(COALESCE({ref}.quota_status, '')) IN ('queued', 'running')
         OR LOWER(COALESCE(a.plan_check_status, '')) IN ('queued', 'running') THEN 'pending'
-    WHEN LOWER(COALESCE(a.data->>'quota_status', '')) = 'failed' THEN 'failed'
-    WHEN LOWER(COALESCE(a.data->>'quota_status', '')) = 'success' THEN 'empty'
+    WHEN LOWER(COALESCE({ref}.quota_status, '')) = 'failed' THEN 'failed'
+    WHEN LOWER(COALESCE({ref}.quota_status, '')) = 'success' THEN 'empty'
     ELSE 'unqueried' END)"""
+    if metadata_ref:
+        return expression
+    return (f"(SELECT {expression} FROM jsonb_to_record(a.data) AS {ref}("
+            "quota_windows jsonb, quota_status text))")
 
 
-def _account_password_change_required_sql() -> str:
+_ACCOUNT_QUOTA_VALUE = _account_quota_value_sql()
+
+
+def _account_password_change_required_sql(metadata_ref: str | None = None) -> str:
     """与密码结果展示使用相同历史兼容规则，避免筛选和单元格不一致。"""
     codes = ", ".join(f"'{code}'" for code in PASSWORD_CHANGE_CODES)
+    ref = metadata_ref or "password_meta"
     def required(field: str) -> str:
-        value = f"COALESCE(password_meta.{field}, '')"
+        value = f"COALESCE({ref}.{field}, '')"
         return f"(LOWER(BTRIM({value})) IN ({codes}) OR strpos({value}, '{PASSWORD_CHANGE_MESSAGE}') > 0)"
     # data 可含较大的会话与历史记录；一次解包三个字段，避免每次 ->> 都重复解压 TOAST。
-    return f"""(SELECT COALESCE(password_meta.last_password_auth_status, '') = 'change_required'
-        OR (NOT (COALESCE(password_meta.last_password_auth_status, '') IN ('verified', 'accepted')
-                     AND password_meta.last_auth_error_code IS NOT NULL
-                     AND password_meta.last_auth_error_code = '')
-            AND ({required('last_auth_error_code')} OR {required('live_check_error')}))
-        FROM jsonb_to_record(a.data) AS password_meta(
-            last_password_auth_status text, last_auth_error_code text, live_check_error text))"""
+    expression = f"""(COALESCE({ref}.last_password_auth_status, '') = 'change_required'
+        OR (NOT (COALESCE({ref}.last_password_auth_status, '') IN ('verified', 'accepted')
+                     AND {ref}.last_auth_error_code IS NOT NULL
+                     AND {ref}.last_auth_error_code = '')
+            AND ({required('last_auth_error_code')} OR {required('live_check_error')})))"""
+    if metadata_ref:
+        return expression
+    return f"""(SELECT {expression} FROM jsonb_to_record(a.data) AS {ref}(
+        last_password_auth_status text, last_auth_error_code text, live_check_error text))"""
 
 
-def _account_facet_expressions(*, fallback_driver_sql: str | None = None) -> dict[str, str]:
+def _account_facet_metadata_join_sql() -> str:
+    return """ CROSS JOIN LATERAL jsonb_to_record(a.data) AS __account_meta(
+        last_password_auth_status text, last_auth_error_code text, live_check_error text,
+        quota_windows jsonb, quota_status text)"""
+
+
+def _account_facet_expressions(*, fallback_driver_sql: str | None = None,
+                               metadata_ref: str | None = None) -> dict[str, str]:
     """列表筛选和选项统计共用同一组账号状态投影。"""
     return {
         "source": "LOWER(COALESCE(a.email_source, ''))",
@@ -423,9 +443,9 @@ def _account_facet_expressions(*, fallback_driver_sql: str | None = None) -> dic
         ),
         "token": _ACCOUNT_TOKEN_STATE,
         "password": (f"(CASE WHEN {_ACCOUNT_PASSWORD_PRESENT} THEN 'has' ELSE 'none' END"
-                     f" || CASE WHEN {_account_password_change_required_sql()} THEN ',change_required' ELSE '' END)"),
+                     f" || CASE WHEN {_account_password_change_required_sql(metadata_ref)} THEN ',change_required' ELSE '' END)"),
         "plan": _ACCOUNT_PLAN_VALUE,
-        "quota": _ACCOUNT_QUOTA_VALUE,
+        "quota": _account_quota_value_sql(metadata_ref) if metadata_ref else _ACCOUNT_QUOTA_VALUE,
         "promotion": _ACCOUNT_PROMOTION_FACET_VALUE,
         "totp": f"CASE WHEN {_ACCOUNT_TOTP_PRESENT} THEN 'enabled' ELSE 'disabled' END",
         "risk": _ACCOUNT_RISK_VALUE,
@@ -948,6 +968,7 @@ def account_query_facets(spec: dict, *, exclude_sales: bool = False) -> dict:
     use_driver_cte = not (normalized["q"] or filters.get("id") or filters.get("email"))
     expressions = _account_facet_expressions(
         fallback_driver_sql="__lad.driver" if use_driver_cte else None,
+        metadata_ref="__account_meta",
     )
     predicates = ["NULLIF(f.value, '') IS NOT NULL"]
     predicate_specs = _account_facet_predicates(
@@ -992,8 +1013,9 @@ def account_query_facets(spec: dict, *, exclude_sales: bool = False) -> dict:
     driver_cte_prefix = f"{_latest_account_drivers_cte_sql()}, " if use_driver_cte else ""
     driver_join = " LEFT JOIN __latest_account_drivers __lad ON __lad.account_id = a.id" if use_driver_cte else ""
     with _connect() as conn, conn.cursor() as cur:
+        cur.execute("SET LOCAL jit = off")
         cur.execute(f"""WITH {driver_cte_prefix}base AS MATERIALIZED (SELECT {columns}
-            FROM {_q(record_store.ACCOUNTS)} a{driver_join}
+            FROM {_q(record_store.ACCOUNTS)} a{driver_join}{_account_facet_metadata_join_sql()}
             WHERE {' AND '.join(where) or 'TRUE'})
             SELECT f.facet,f.value,COUNT(*) AS count,{static_columns} FROM base b
             CROSS JOIN LATERAL (VALUES {facet_values}) AS f(facet,value)
@@ -1034,7 +1056,9 @@ def _account_list_grouped_facets_sql(
     accounts: str, base_clause: str, base_params: list[Any],
 ) -> tuple[str, list[Any]]:
     """Aggregate unchanged unfiltered facet projections without VALUES fanout."""
-    expressions = _account_facet_expressions(fallback_driver_sql="__lad.driver")
+    expressions = _account_facet_expressions(
+        fallback_driver_sql="__lad.driver", metadata_ref="__account_meta",
+    )
     dimensions = tuple(expressions)
     columns = ", ".join(
         f"{expression} AS {key}" for key, expression in expressions.items()
@@ -1057,7 +1081,8 @@ def _account_list_grouped_facets_sql(
     )
     sql = f"""WITH {_latest_account_drivers_cte_sql()}, base AS MATERIALIZED (
         SELECT {columns} FROM {accounts} a
-          LEFT JOIN __latest_account_drivers __lad ON __lad.account_id = a.id{base_clause}
+          LEFT JOIN __latest_account_drivers __lad ON __lad.account_id = a.id
+          {_account_facet_metadata_join_sql()}{base_clause}
     ), __a2_matches AS NOT MATERIALIZED (
         SELECT b.* FROM base b
     ), __a2_gated AS NOT MATERIALIZED (
@@ -1113,6 +1138,7 @@ def _list_account_facet_query(
         use_driver_cte = not (q or request.filters.get("id") or request.filters.get("email"))
         expressions = _account_facet_expressions(
             fallback_driver_sql="__lad.driver" if use_driver_cte else None,
+            metadata_ref="__account_meta",
         )
         facet_columns = ", ".join(f"{expression} AS {key}" for key, expression in expressions.items())
         promotion_match, promotion_params = _selected_promotion_match(
@@ -1166,7 +1192,8 @@ def _list_account_facet_query(
         driver_cte_prefix = f"{_latest_account_drivers_cte_sql()}, " if use_driver_cte else ""
         driver_join = " LEFT JOIN __latest_account_drivers __lad ON __lad.account_id = a.id" if use_driver_cte else ""
         facet_base = f"""WITH {driver_cte_prefix}base AS MATERIALIZED (
-            SELECT {facet_columns} FROM {accounts} a{driver_join}{base_clause}
+            SELECT {facet_columns} FROM {accounts} a{driver_join}
+            {_account_facet_metadata_join_sql()}{base_clause}
         )"""
         facet_summary = f"""
             SELECT f.facet, f.value, COUNT(*) AS count{latest_column},
@@ -1216,6 +1243,40 @@ def _attach_account_memberships(rows, *, conn):
         row["team_memberships"] = memberships.get(int(row["id"]), [])
 
 
+def _account_password_shared_page_eligible(request: PageRequest, *, plan: str, q: str,
+                                  date_from: str, date_to: str) -> bool:
+    """仅密码列筛选复用匹配基集，不改变其他筛选的分页计划。"""
+    return (
+        not any((plan, q, date_from, date_to))
+        and bool(_text(request.filters.get("password")))
+        and all(key == "password" or not _text(value)
+                for key, value in request.filters.items())
+    )
+
+
+def _account_password_page_sql(accounts: str, selected: str, clause: str) -> str:
+    return f"""WITH matched AS MATERIALIZED (
+        SELECT a.id, a.updated_at FROM {accounts} a{clause}
+    ), summary AS (
+        SELECT COUNT(*) AS __matched_total, MAX(updated_at) AS __matched_latest FROM matched
+    ), page_ids AS MATERIALIZED (
+        SELECT id FROM matched ORDER BY id DESC LIMIT %s OFFSET %s
+    )
+    SELECT page.*, summary.__matched_total, summary.__matched_latest
+      FROM summary LEFT JOIN (
+        SELECT {selected} FROM page_ids JOIN {accounts} a ON a.id=page_ids.id
+      ) page ON TRUE ORDER BY page.id DESC NULLS LAST"""
+
+
+def _account_password_page_result(result_rows: list[dict]) -> tuple[dict, list[dict]]:
+    summary = result_rows[0]
+    aggregate = {"total": summary["__matched_total"], "latest": summary["__matched_latest"]}
+    rows = [{key: value for key, value in row.items()
+             if key not in {"__matched_total", "__matched_latest"}}
+            for row in result_rows if row["id"] is not None]
+    return aggregate, rows
+
+
 def list_accounts(
     request: PageRequest,
     *,
@@ -1258,6 +1319,8 @@ def list_accounts(
     else:
         share_search_scope = False
     with _connect() as conn, conn.cursor() as cur:
+        # 复杂投影的 JIT 编译成本较高，仅关闭当前账号读取事务的 JIT。
+        cur.execute("SET LOCAL jit = off")
         if share_search_scope:
             cur.execute(facet_sql, facet_params)
             result_rows = cur.fetchall()
@@ -1266,56 +1329,80 @@ def list_accounts(
             aggregate = next(row for row in summary_rows if row["facet"] is None)
             total = int(aggregate["count"])
             facets = _facet_dict(summary_rows)
+        elif _account_password_shared_page_eligible(
+            request, plan=plan, q=q, date_from=date_from, date_to=date_to,
+        ):
+            cur.execute(_account_password_page_sql(accounts, page_projection, clause),
+                        (*params, request.limit, request.offset))
+            aggregate, page_rows = _account_password_page_result(cur.fetchall())
+            total = int(aggregate["total"] or 0)
         else:
-            cur.execute(f"SELECT COUNT(*) AS total, MAX(a.updated_at) AS latest FROM {accounts} a{clause}", params)
+            cur.execute(f"SELECT COUNT(*) AS total, MAX(a.updated_at) AS latest, "
+                        f"SUM(a.xmin::text::bigint) AS version FROM {accounts} a{clause}", params)
             aggregate = cur.fetchone()
             total = int(aggregate["total"] or 0)
-            cur.execute(
-                _account_page_sql(
-                    accounts, page_projection, clause, request,
-                    total=total, plan=plan, q=q, date_from=date_from, date_to=date_to,
-                ),
-                (*params, request.limit, request.offset),
-            )
-            page_rows = cur.fetchall()
+            page_rows = []
+            if total:
+                cur.execute(
+                    _account_page_sql(
+                        accounts, page_projection, clause, request,
+                        total=total, plan=plan, q=q, date_from=date_from, date_to=date_to,
+                    ),
+                    (*params, request.limit, request.offset),
+                )
+                page_rows = cur.fetchall()
         rows = [db.decorate_account(record_store.merge_row(record_store.ACCOUNTS, row)) for row in page_rows]
         _attach_account_memberships(rows, conn=conn)
         if include_facets and not share_search_scope:
-            if total > 0:
-                facet_cache_key = (
-                    postgres_store.schema_name(),
-                    str(archived),
-                    str(team_scope),
-                    str(plus_scope),
-                    str(plan or ""),
-                    str(q or ""),
-                    str(date_from or ""),
-                    str(date_to or ""),
-                    tuple(sorted(
-                        (str(k), str(v))
-                        for k, v in (request.filters or {}).items()
-                        if str(v or "").strip()
-                    )),
+            facet_cache_key = (
+                postgres_store.schema_name(),
+                str(archived),
+                str(team_scope),
+                str(plus_scope),
+                str(plan or ""),
+                str(q or ""),
+                str(date_from or ""),
+                str(date_to or ""),
+                tuple(sorted(
+                    (str(k), str(v))
+                    for k, v in (request.filters or {}).items()
+                    if str(v or "").strip()
+                )),
+            )
+            # 自排除统计包括未命中当前列的账号；基础范围变化也必须失效。
+            # xmin 版本合计覆盖同秒写入以及显式保留 updated_at 的修改。
+            scope = aggregate
+            if plan or any(_text(value) for key, value in request.filters.items()
+                           if key not in {"id", "email"}):
+                base_where, base_params = _account_where(
+                    archived, "", q, date_from, date_to,
+                    {key: request.filters.get(key, "") for key in ("id", "email")},
+                    team_scope=team_scope, plus_scope=plus_scope,
                 )
-                watermark = (total, str(aggregate["latest"] or ""))
-                now_mono = time.monotonic()
-                cached_facets = None
-                with _ACCOUNT_FACET_CACHE_LOCK:
-                    entry = _ACCOUNT_FACET_CACHE.get(facet_cache_key)
-                    if entry and entry[1] == watermark and (now_mono - entry[0]) < _ACCOUNT_FACET_CACHE_TTL:
-                        cached_facets = deepcopy(entry[2])
-                if cached_facets is not None:
-                    facets = cached_facets
-                else:
-                    cur.execute(facet_sql, facet_params)
-                    facets = _facet_dict(cur.fetchall())
-                    with _ACCOUNT_FACET_CACHE_LOCK:
-                        if len(_ACCOUNT_FACET_CACHE) >= _ACCOUNT_FACET_CACHE_MAX:
-                            _ACCOUNT_FACET_CACHE.pop(next(iter(_ACCOUNT_FACET_CACHE)))
-                        _ACCOUNT_FACET_CACHE[facet_cache_key] = (now_mono, watermark, deepcopy(facets))
+                base_clause = f" WHERE {' AND '.join(base_where)}" if base_where else ""
+                cur.execute(f"SELECT COUNT(*) AS total, MAX(a.updated_at) AS latest, "
+                            f"SUM(a.xmin::text::bigint) AS version FROM {accounts} a{base_clause}", base_params)
+                scope = cur.fetchone()
+            # 自然过期不写账号，仍需用当前匹配总数和时间戳识别筛选结果变化。
+            watermark = (
+                total, str(aggregate["latest"] or ""),
+                int(scope["total"] or 0), str(scope["latest"] or ""), str(scope.get("version") or ""),
+            )
+            now_mono = time.monotonic()
+            cached_facets = None
+            with _ACCOUNT_FACET_CACHE_LOCK:
+                entry = _ACCOUNT_FACET_CACHE.get(facet_cache_key)
+                if entry and entry[1] == watermark and (now_mono - entry[0]) < _ACCOUNT_FACET_CACHE_TTL:
+                    cached_facets = deepcopy(entry[2])
+            if cached_facets is not None:
+                facets = cached_facets
             else:
                 cur.execute(facet_sql, facet_params)
                 facets = _facet_dict(cur.fetchall())
+                with _ACCOUNT_FACET_CACHE_LOCK:
+                    if len(_ACCOUNT_FACET_CACHE) >= _ACCOUNT_FACET_CACHE_MAX:
+                        _ACCOUNT_FACET_CACHE.pop(next(iter(_ACCOUNT_FACET_CACHE)))
+                    _ACCOUNT_FACET_CACHE[facet_cache_key] = (now_mono, watermark, deepcopy(facets))
     return {
         "ok": True,
         "items": rows,
@@ -1372,17 +1459,28 @@ def list_account_statuses(
         f"{_ACCOUNT_ACCESS_TOKEN_PRESENT}, 'has_account_password', {_ACCOUNT_PASSWORD_PRESENT})) AS data"
     )
     with _connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT COUNT(*) AS total, MAX(a.updated_at) AS latest FROM {accounts} a{clause}", params)
-        aggregate = cur.fetchone()
-        total = int(aggregate["total"] or 0)
-        cur.execute(
-            _account_page_sql(
-                accounts, selected, clause, request,
-                total=total, plan=plan, q=q, date_from=date_from, date_to=date_to,
-            ),
-            (*params, request.limit, request.offset),
-        )
-        raw_rows = cur.fetchall()
+        cur.execute("SET LOCAL jit = off")
+        if _account_password_shared_page_eligible(
+            request, plan=plan, q=q, date_from=date_from, date_to=date_to,
+        ):
+            cur.execute(_account_password_page_sql(accounts, selected, clause),
+                        (*params, request.limit, request.offset))
+            aggregate, raw_rows = _account_password_page_result(cur.fetchall())
+            total = int(aggregate["total"] or 0)
+        else:
+            cur.execute(f"SELECT COUNT(*) AS total, MAX(a.updated_at) AS latest FROM {accounts} a{clause}", params)
+            aggregate = cur.fetchone()
+            total = int(aggregate["total"] or 0)
+            raw_rows = []
+            if total:
+                cur.execute(
+                    _account_page_sql(
+                        accounts, selected, clause, request,
+                        total=total, plan=plan, q=q, date_from=date_from, date_to=date_to,
+                    ),
+                    (*params, request.limit, request.offset),
+                )
+                raw_rows = cur.fetchall()
         memberships = _read_account_memberships([row["id"] for row in raw_rows], conn=conn)
     wanted = {
         "plan_check_status", "plan_check_ok", "plan_check_error", "plan_check_trigger",
