@@ -308,6 +308,31 @@ class PasswordSetupAuthTests(unittest.TestCase):
         error.__cause__ = cause
         self.assertEqual("password_setup_otp_rejected", auth._auth_error(error).code)
 
+    def test_invalid_mailbox_keeps_specific_task_error_in_passwordless_login(self):
+        from core.email.generic_api.client import GenericApiMailError
+        from core.operations.errors import classify_task_error
+
+        session = Session()
+        self.wait.side_effect = GenericApiMailError("邮箱不存在或已撤销", error_code="email_resource_invalid")
+        with self.assertRaises(auth.ProtocolPasswordSetupError) as caught:
+            self.run_flow(session)
+        projected = classify_task_error(
+            str(caught.exception), task_type="password_setup", error_code=caught.exception.code,
+        )
+        self.assertEqual("email_resource_invalid", projected["code"])
+        self.assertEqual("MAIL-RESOURCE-004", projected["display_code"])
+        self.assertEqual("邮箱失效：邮箱不存在或已撤销", projected["summary"])
+        self.assertFalse(caught.exception.request_unknown)
+        self.assertFalse(caught.exception.proxy_transport_failed)
+        self.assertFalse(any(method == "POST" for method, _, _ in session.calls))
+
+    def test_other_mailbox_diagnostics_keep_existing_password_setup_mapping(self):
+        for code in ("inbound_code_timeout", "source_authentication_failed", "unknown"):
+            with self.subTest(code=code):
+                error = auth.v2.ProtocolV2AuthError("email_otp_failed")
+                error.diagnostics = {"mailbox_error_code": code}
+                self.assertEqual("password_setup_email_otp_failed", auth._auth_error(error).code)
+
     def test_transport_close_does_not_swallow_cancellation(self):
         signal = CancellationRequested("fixture-stop")
         session = Session()

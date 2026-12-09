@@ -512,6 +512,31 @@ class RoxyRefreshHookTests(unittest.TestCase):
                 self.assertEqual(display, info["display_code"])
                 self.assertEqual(message, info["summary"])
 
+    def test_invalid_generic_mailbox_keeps_specific_cause_in_roxy_projection(self):
+        from core.email.generic_api.client import GenericApiMailError
+        from core.operations.diagnostics.adapters.accounts_health import liveness_observation
+        from core.operations.errors import classify_task_error
+
+        self._context()
+        error = GenericApiMailError("邮箱失效：邮箱不存在或已撤销", error_code="email_resource_invalid")
+        with (
+            patch.object(roxy_liveness, "_enter_existing_account_otp", return_value="otp"),
+            patch.object(roxy_liveness, "_complete_otp", side_effect=error) as waiter,
+        ):
+            result = roxy_liveness.refresh_access_token(EMAIL)
+        waiter.assert_called_once()
+        self.assertFalse(result["ok"])
+        self.assertEqual("email_otp_failed", result["error_code"])
+        diagnostics = service._safe_refresh_auth_diagnostics(result["auth_diagnostics"])
+        self.assertEqual("email_resource_invalid", diagnostics["mailbox_error_code"])
+        self.assertEqual("mailbox_error", diagnostics["failure_kind"])
+        info = classify_task_error(result["error"], task_type="token_refresh", error_code=result["error_code"],
+                                   result_summary={**result, "auth_diagnostics": diagnostics})
+        self.assertEqual("MAIL-RESOURCE-004", info["display_code"])
+        self.assertEqual("邮箱失效：邮箱不存在或已撤销", info["summary"])
+        observation = liveness_observation(result, status="failed", refresh=True, diagnostics=diagnostics)
+        self.assertEqual("email_resource_invalid", observation["primary"]["reason_code"])
+
     def test_resend_http_failure_keeps_the_send_operation_in_the_final_result(self):
         from core.auth.protocol.openai_auth import EmailOtpSendError
         from core.operations.errors import classify_task_error

@@ -1433,6 +1433,7 @@ _CAUSE_DETAILS: dict[str, tuple[str, str]] = {
     "email_resource_expired": ("MAIL-RESOURCE-001", "原邮箱已超过有效期，请保留原身份并检查邮箱资源"),
     "email_resource_expiry_invalid": ("MAIL-RESOURCE-002", "邮箱有效期格式无效，需要明确带时区的绝对时间"),
     "email_resource_read_failed": ("MAIL-RESOURCE-003", "原邮箱取码接口不可用，请检查其状态及有效期"),
+    "email_resource_invalid": ("MAIL-RESOURCE-004", "邮箱失效：邮箱不存在或已撤销"),
     "email_cutover_target_invalid": ("MAIL-ROUTE-001", "Butler 迁移目标配置或回执无效"),
     "email_cutover_route_changed": ("MAIL-ROUTE-002", "收件路由已变化，请重新预览后重跑"),
     "icloud_result_conflict": ("MAIL-REPORT-001", "相同操作的 HME 上报结果发生冲突"),
@@ -1750,6 +1751,7 @@ REGISTRATION_REQUEST_UNKNOWN_CAUSE_CODES = frozenset({
     "email_resource_expired",
     "email_resource_expiry_invalid",
     "email_resource_read_failed",
+    "email_resource_invalid",
     "password_entry_navigation_failed",
     "password_entry_navigation_timeout",
     "password_entry_not_offered",
@@ -1835,7 +1837,7 @@ def safe_registration_diagnostics(value: object) -> dict[str, Any]:
     mailbox_code = value.get("mailbox_error_code")
     if isinstance(mailbox_code, str) and mailbox_code in (_BUTLER_RECIPIENT_CAUSES.keys() | {
         "inbound_request_failed", "invalid_key", "email_otp_no_mail", "email_resource_read_failed",
-        "email_resource_expired", "email_resource_expiry_invalid",
+        "email_resource_expired", "email_resource_expiry_invalid", "email_resource_invalid",
     }):
         result["mailbox_error_code"] = mailbox_code
     exception_type = value.get("exception_type")
@@ -1865,7 +1867,8 @@ def registration_diagnostic_cause_code(value: object) -> str:
             mailbox_code = diagnostics.get("mailbox_error_code")
             if mailbox_code in _BUTLER_RECIPIENT_CAUSES and mailbox_code != "inbound_code_timeout":
                 return mailbox_code
-            if mailbox_code in {"email_resource_read_failed", "email_resource_expired", "email_resource_expiry_invalid"}:
+            if mailbox_code in {"email_resource_read_failed", "email_resource_expired", "email_resource_expiry_invalid",
+                                "email_resource_invalid"}:
                 return mailbox_code
             return "email_otp_mailbox_failed"
     if kind == "http_error" and operation == "profile_submit":
@@ -2001,6 +2004,8 @@ def _email_otp_diagnostic_cause(diagnostics: dict[str, Any], *, code: str) -> di
     if operation == "email_otp":
         mailbox_code = diagnostics.get("mailbox_error_code")
         if isinstance(mailbox_code, str):
+            if mailbox_code == "email_resource_invalid":
+                return cause(*_CAUSE_DETAILS[mailbox_code])
             if mailbox_code in _BUTLER_RECIPIENT_CAUSES and mailbox_code != "inbound_code_timeout":
                 return cause(*_BUTLER_RECIPIENT_CAUSES[mailbox_code])
             if re.fullmatch(r"butler_http_[45][0-9]{2}", mailbox_code):

@@ -671,6 +671,16 @@ class RoxyEmailRecoveryTests(unittest.TestCase):
         self.assertEqual(delivery[0], "otp_delivery_missing")
         self.assertEqual(mailbox[0], "otp_mailbox_unavailable")
 
+    def test_invalid_mailbox_failure_is_independent_of_send_confirmation(self):
+        from core.email.generic_api.client import GenericApiMailError
+
+        for ui_ack in ("confirmed", "unconfirmed"):
+            with self.subTest(ui_ack=ui_ack):
+                failure = roxy_registration._classify_otp_wait_failure(
+                    GenericApiMailError("邮箱失效", error_code="email_resource_invalid"), last_ui_ack=ui_ack,
+                )
+                self.assertEqual(("email_resource_invalid", "邮箱失效：邮箱不存在或已撤销"), failure)
+
     def test_email_transition_gets_fresh_budget_after_slow_submit_dispatch(self):
         driver = _FakeDriver()
 

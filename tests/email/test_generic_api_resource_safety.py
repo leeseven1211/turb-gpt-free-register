@@ -149,6 +149,57 @@ def test_http_410_invalidates_a_previously_locked_candidate(inbox):
     assert len(session.calls) == 2
 
 
+@pytest.mark.parametrize("status", [200, 401, 403, 404])
+@pytest.mark.parametrize("endpoint", ["direct", "list", "detail", "inline"])
+def test_invalid_access_stops_receiving_immediately(inbox, status, endpoint):
+    """失效回执必须立即失败，不能等成无邮件或从错误正文取码。"""
+    account, clock, poll = inbox
+    responses = []
+    if endpoint != "direct":
+        account.code_url = 'https://inbox.example.test/messages/fixture-token/' + ADDRESS
+    if endpoint == "detail":
+        responses.append(response(payload={"items": [{"id": "fixture-message"}], "has_more": False}))
+    elif endpoint == "inline":
+        responses.append(response(404, "Not Found"))
+    responses.append(response(status, payload={
+        "code": "invalid_access", "message": "邮箱不存在或已撤销 " + OTP + " " + CODE_URL,
+        "retryable": False, "success": False,
+    }))
+    session = FakeSession(*responses)
+    with pytest.raises(client.GenericApiMailError) as exc:
+        poll(session)
+    assert_safe_error(exc, error_code="email_resource_invalid")
+    assert "邮箱失效" in str(exc.value)
+    assert len(session.calls) == len(responses)
+    assert clock.now == START
+
+
+def test_invalid_access_discards_a_previously_locked_candidate(inbox):
+    _, clock, poll = inbox
+    session = FakeSession(response(body="Your verification code is " + OTP), response(payload={
+        "code": "invalid_access", "message": "邮箱不存在或已撤销", "retryable": False, "success": False,
+    }))
+    with pytest.raises(client.GenericApiMailError) as exc:
+        poll(session, settle_seconds=10)
+    assert_safe_error(exc, error_code="email_resource_invalid")
+    assert len(session.calls) == 2
+    assert clock.now == START + 1
+
+
+@pytest.mark.parametrize("payload", [
+    {"code": "no_mail", "message": "暂无邮件", "retryable": True, "success": False},
+    {"code": "invalid_access", "message": "普通邮件内容", "success": True},
+    {"code": "invalid_access", "message": "普通邮件内容"},
+    {"items": [{"code": "invalid_access", "success": False}]},
+])
+def test_other_responses_keep_waiting_for_fresh_mail(inbox, payload):
+    _, clock, poll = inbox
+    session = FakeSession(response(payload=payload), response(payload={"code": OTP, "timestamp": START}))
+    assert poll(session) == OTP
+    assert len(session.calls) == 2
+    assert clock.now == START + 1
+
+
 @pytest.mark.parametrize("status", [401, 403, 404, 503])
 def test_failed_reads_never_expose_response_body_or_private_url(inbox, status):
     _, _, poll = inbox

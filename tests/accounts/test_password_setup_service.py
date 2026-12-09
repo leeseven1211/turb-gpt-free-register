@@ -774,6 +774,30 @@ class PasswordSetupServiceTests(PasswordSetupFixture, PostgresTestCase):
         self.assertIn("远端要求重置密码", result["message"])
         self.assertNotIn("PRIVATE", json.dumps(result))
 
+    def test_invalid_mailbox_in_password_login_keeps_specific_task_error(self):
+        from core.operations.errors import classify_task_error
+
+        records.patch_row(records.ACCOUNTS, self.account_id, {
+            "extra_json": json.dumps({"account_password": "Existing-pass-42", "preserved": 42}),
+        })
+        result = self.run_service(lambda *a, **k: self.fail("邮箱失效不可提交密码"), login=lambda *a, **k: {
+            "ok": False, "error": "email_otp_failed", "auth_diagnostics": {
+                "operation": "email_otp", "failure_kind": "mailbox_error",
+                "mailbox_error_code": "email_resource_invalid", "otp_received": False,
+            },
+        })
+        projected = classify_task_error(
+            result["message"], task_type="password_setup", error_code=result["error_code"], result_summary=result,
+        )
+        self.assertEqual("email_resource_invalid", projected["code"])
+        self.assertEqual("MAIL-RESOURCE-004", projected["display_code"])
+        self.assertEqual("邮箱失效：邮箱不存在或已撤销", projected["summary"])
+        self.assertEqual("email_resource_invalid", result["diagnostic"]["primary"]["reason_code"])
+        self.assertFalse(result["mutation_submitted"])
+        self.assertFalse(result["action_dispatched"])
+        self.assertEqual("Existing-pass-42", self.extra()["account_password"])
+        self.assertEqual("active", records.get_row(records.ACCOUNTS, self.account_id)["account_status"])
+
     def test_existing_totp_secret_is_passed_to_password_reauthentication(self):
         records.patch_row(records.ACCOUNTS, self.account_id, {"totp_secret": "fixture-totp-secret"})
         def add(_session, _email, _password, **kwargs):

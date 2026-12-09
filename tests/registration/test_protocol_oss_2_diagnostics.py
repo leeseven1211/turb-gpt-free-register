@@ -59,6 +59,7 @@ def test_mailbox_failure_keeps_specific_cause_and_registration_behavior(upstream
     ("email_resource_read_failed", "原邮箱取码接口不可用"),
     ("email_resource_expired", "原邮箱已超过有效期"),
     ("email_resource_expiry_invalid", "邮箱有效期格式无效"),
+    ("email_resource_invalid", "邮箱失效：邮箱不存在或已撤销"),
 ])
 def test_generic_api_terminal_error_keeps_specific_mailbox_fact(upstream, provider_code, description):
     session, transport, wait = upstream

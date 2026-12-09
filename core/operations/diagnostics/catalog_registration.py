@@ -7,7 +7,7 @@ LEGACY_GROUPS = (
         recipient_contract_unsupported sentinel_rs_email_source_unsupported service_not_found
     """),
     ("resource", "identified", """
-        email_resource_expired inbound_code_timeout lease_expired lease_not_found lease_released
+        email_resource_expired email_resource_invalid inbound_code_timeout lease_expired lease_not_found lease_released
         lease_restore_required lease_revoked sentinel_rs_otp_timeout
     """),
     ("authentication", "identified", """

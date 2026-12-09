@@ -41,6 +41,30 @@ class OtpFailureDiagnosticsTests(unittest.TestCase):
                 self.assertEqual(status, diagnostics.get("http_status"))
                 self.assert_private_values_absent(diagnostics)
 
+    def test_invalid_generic_mailbox_survives_task_diagnostics(self):
+        """协议收码的失效原因应保留到任务展示，不落成普通 OTP 失败。"""
+        from core.accounts.liveness.service import _safe_refresh_auth_diagnostics
+        from core.email.generic_api.client import GenericApiMailError
+        from core.operations.diagnostics.adapters.accounts_health import liveness_observation
+        from core.operations.errors import classify_task_error
+
+        error = GenericApiMailError(PRIVATE_DETAIL, error_code="email_resource_invalid")
+        diagnostics = self.diagnostics(error)
+        self.assertEqual("mailbox_error", diagnostics["failure_kind"])
+        self.assertEqual("GenericApiMailError", diagnostics["exception_type"])
+        self.assertEqual("email_resource_invalid", diagnostics["mailbox_error_code"])
+        safe = _safe_refresh_auth_diagnostics(diagnostics)
+        self.assertEqual(diagnostics, safe)
+        self.assert_private_values_absent(safe)
+        result = {"cause_code": "email_otp_failed", "auth_diagnostics": safe}
+        info = classify_task_error("email_otp_failed", task_type="token_refresh", result_summary=result)
+        self.assertEqual("MAIL-RESOURCE-004", info["display_code"])
+        self.assertEqual("邮箱失效：邮箱不存在或已撤销", info["summary"])
+        observation = liveness_observation(result, status="failed", refresh=True, diagnostics=safe)
+        self.assertEqual("email_resource_invalid", observation["primary"]["reason_code"])
+        self.assertEqual("generic_api", observation["primary"]["component"])
+        self.assertEqual("email_otp_failed", result["cause_code"])
+
     def test_butler_source_and_recipient_rejections_keep_the_specific_cause(self):
         for code in ("source_authentication_failed", "recipient_mismatch", "mailbox_mismatch"):
             with self.subTest(code=code):
@@ -657,12 +681,15 @@ class ProtocolOtpDiagnosticIntegrationTests(unittest.TestCase):
 
     def test_v3_wait_failure_keeps_mailbox_diagnostics_without_new_auth_requests(self):
         from core.accounts.liveness.protocol import v3
+        from core.email.generic_api.client import GenericApiMailError
 
-        for code, kind in (("inbound_code_timeout", "no_mail"), ("source_authentication_failed", "mailbox_error")):
+        for code, kind in (("inbound_code_timeout", "no_mail"), ("source_authentication_failed", "mailbox_error"),
+                           ("email_resource_invalid", "mailbox_error")):
             with self.subTest(code=code):
                 session = MagicMock()
                 target = {"id": 7, "email": EMAIL}
-                error = EmailButlerClientError(PRIVATE_DETAIL, error_code=code)
+                error_type = GenericApiMailError if code == "email_resource_invalid" else EmailButlerClientError
+                error = error_type(PRIVATE_DETAIL, error_code=code)
                 with (
                     patch.object(v3.db, "get_account", return_value=target),
                     patch.object(v3.protocol_sessions, "load_session", return_value=None),

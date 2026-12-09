@@ -256,8 +256,12 @@ def run_protocol_password_setup(email: str, *, proxy: str | None, execution_fenc
         code = code if isinstance(code, str) and code in errors else auth_result.get("error")
         code = code if isinstance(code, str) else ""
         message = errors.get(code, "纯协议登录未完成，请检查邮箱验证码、2FA 和网络")
+        error_code = f"password_setup_{code}" if code in errors else "password_setup_auth_failed"
+        if (code == "email_otp_failed" and isinstance(diagnostic, dict)
+                and diagnostic.get("mailbox_error_code") == "email_resource_invalid"):
+            error_code, message = "email_resource_invalid", "邮箱失效：邮箱不存在或已撤销"
         close_stage("failed", message)
-        return result(False, message, error=f"password_setup_{code}" if code in errors else "password_setup_auth_failed")
+        return result(False, message, error=error_code)
     except (OperationCancelled, OperationLeaseLost, CancellationRequested):
         if confirmed:
             return {**result(True, "原密码有效" if existing_password_valid else "账号密码已通过纯协议补全；后续步骤已停止", status="success", receipt="confirmed"),

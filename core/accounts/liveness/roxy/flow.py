@@ -18,6 +18,7 @@ from config import roxybrowser as cfg
 from core.auth.email_guard import serialize_email_auth
 from core.email.provider import wait_for_otp
 from core.email.email_butler.client import EmailButlerClientError
+from core.email.generic_api.client import GenericApiMailError
 from core.email.forward_imap import ForwardIMAPError, ForwardIMAPNoMailTimeout
 from core.accounts.credentials import account_email_is_invalid
 from core.auth.protocol.openai_auth import AccountUnusableError, EmailOtpSendError, detect_account_unusable_text
@@ -818,7 +819,10 @@ def refresh_access_token(
                         else "runtime_exception")
         auth_diagnostics = {"operation": f"roxy_{failure_stage}", "failure_kind": failure_kind,
                             "exception_type": type(exc).__name__}
-        if failure_stage == "email_otp" and isinstance(exc, (EmailButlerClientError, EmailOtpSendError)):
+        if failure_stage == "email_otp" and (
+            isinstance(exc, (EmailButlerClientError, EmailOtpSendError))
+            or isinstance(exc, GenericApiMailError) and exc.error_code == "email_resource_invalid"
+        ):
             from core.accounts.liveness.protocol.otp_diagnostics import otp_failure_diagnostics
 
             # 沿用同次取码异常的真实原因，保留浏览器阶段与收件动作的对应关系。

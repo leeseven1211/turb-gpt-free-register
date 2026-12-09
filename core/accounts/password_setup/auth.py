@@ -75,7 +75,10 @@ def _auth_error(error: Exception) -> ProtocolPasswordSetupError:
             "mfa_rejected": "补密码登录 2FA 验证未通过",
         }[code]
     elif code == "email_otp_failed":
-        mapped, message = "password_setup_email_otp_failed", "补密码登录未取得有效的本轮邮箱验证码"
+        if isinstance(diagnostics, dict) and diagnostics.get("mailbox_error_code") == "email_resource_invalid":
+            mapped, message = "email_resource_invalid", "邮箱失效：邮箱不存在或已撤销"
+        else:
+            mapped, message = "password_setup_email_otp_failed", "补密码登录未取得有效的本轮邮箱验证码"
     elif code == "email_otp_rejected" or (code == "email_otp_validate_failed" and remote_code in _OTP_REJECTION_CODES):
         mapped, message = "password_setup_otp_rejected", "补密码登录邮箱验证码被远端拒绝"
     elif code == "email_otp_validate_failed" and remote_code == "identity_provider_mismatch":

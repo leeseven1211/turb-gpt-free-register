@@ -42,6 +42,7 @@ _REASON_LOCATIONS = {
     "sentinel_rs_twofa_failed": ("twofa", None, "sentinel_rs"),
     "sentinel_rs_otp_timeout": ("email_otp", "mailbox_wait", "sentinel_rs"),
     "email_butler_claim_unconfirmed": ("email", "registration_email_acquire", "email_butler"),
+    "email_resource_invalid": ("email_otp", "mailbox_wait", "generic_api"),
 }
 _SENTINEL_DOWNLOAD = frozenset({
     "download_timeout", "unexpected_transport_redirect", "too_many_redirects", "invalid_redirect",

@@ -80,6 +80,16 @@ def _raise_read_status(status: int) -> None:
     raise GenericApiMailError(f'取码服务读取失败（HTTP {status}）')
 
 
+def _raise_invalid_mailbox_response(response) -> None:
+    """只识别接口顶层失效回执，避免把邮件正文当作邮箱状态。"""
+    try:
+        data = response.json()
+    except (ValueError, TypeError):
+        return
+    if isinstance(data, dict) and data.get('success') is False and data.get('code') == 'invalid_access':
+        raise GenericApiMailError('邮箱失效：邮箱不存在或已撤销', error_code='email_resource_invalid')
+
+
 def _flatten_json(obj) -> str:
     parts: list[str] = []
     def walk(x):
@@ -356,6 +366,7 @@ def _fetch_yangyang_otp(
         resp = session.get(url, headers={**headers, "Accept": "application/json"}, timeout=bounded_timeout(20), verify=True)
         if check_usable:
             check_usable()
+        _raise_invalid_mailbox_response(resp)
         if resp.status_code != 200:
             if resp.status_code == 404:
                 # 兼容 mail.ai1998.xyz 这类同样是 /messages/{token}/{email}，
@@ -394,6 +405,7 @@ def _fetch_yangyang_otp(
             detail_resp = session.get(detail_url, headers={**headers, "Accept": "application/json"}, timeout=bounded_timeout(20), verify=True)
             if check_usable:
                 check_usable()
+            _raise_invalid_mailbox_response(detail_resp)
             if detail_resp.status_code != 200:
                 _raise_read_status(detail_resp.status_code)
             detail = detail_resp.json()
@@ -460,6 +472,7 @@ def _fetch_inline_messages_page_otp(
         )
         if check_usable:
             check_usable()
+        _raise_invalid_mailbox_response(resp)
         if resp.status_code != 200:
             _raise_read_status(resp.status_code)
         html = resp.text or ""
@@ -613,6 +626,7 @@ def fetch_latest_otp(
                 else:
                     response = session.get(account.code_url, headers=headers,
                                            timeout=bounded_timeout(20), verify=True)
+                    _raise_invalid_mailbox_response(response)
                     if response.status_code != 200:
                         _raise_read_status(response.status_code)
                     body = response.text or ''
@@ -638,7 +652,7 @@ def fetch_latest_otp(
                 raise
             except GenericApiMailError as exc:
                 best_otp = settle_until = None
-                if exc.error_code in {'email_resource_expired', 'email_resource_expiry_invalid'}:
+                if exc.error_code in {'email_resource_expired', 'email_resource_expiry_invalid', 'email_resource_invalid'}:
                     raise
                 last_read_failed = True
                 logger.debug('[GenericAPI] 取码服务读取失败')

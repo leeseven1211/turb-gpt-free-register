@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core.email.email_butler.client import EmailButlerClientError
+from core.email.generic_api.client import GenericApiMailError
 
 
 OTP_OPERATIONS = frozenset({"email_otp", "email_otp_send", "email_otp_validate"})
@@ -9,6 +10,7 @@ BUTLER_TRANSPORT_ERROR_CODES = frozenset({
     "butler_transport_timeout", "butler_transport_connection", "butler_transport_failed",
 })
 MAILBOX_ERROR_CODES = frozenset({
+    "email_resource_invalid",
     "source_untrusted", "source_authentication_failed", "recipient_contract_unsupported",
     "recipient_evidence_missing", "recipient_ambiguous", "recipient_mismatch", "mailbox_mismatch",
     "inbound_code_timeout", "inbound_code_ambiguous", "inbound_request_failed", "inbound_storage_error",
@@ -37,6 +39,7 @@ TRANSPORT_EXCEPTION_TYPES = frozenset({
 _EXCEPTION_TYPES = TRANSPORT_EXCEPTION_TYPES | {
     "Exception", "RuntimeError", "ValueError", "TypeError", "HTTPError",
     "EmailButlerClientError", "ForwardIMAPNoMailTimeout", "ForwardIMAPError",
+    "GenericApiMailError",
     "EmailOtpInvalidError", "EmailOtpSendError",
 }
 _CURL_CODES = frozenset({5, 6, 7, 18, 28, 35, 52, 55, 56, 60, 97})
@@ -100,6 +103,9 @@ def otp_failure_diagnostics(error: BaseException, *, operation: str = "email_otp
             result["failure_kind"] = "transport_error"
         else:
             result["failure_kind"] = "mailbox_error"
+    elif isinstance(error, GenericApiMailError) and error.error_code == "email_resource_invalid":
+        result["mailbox_error_code"] = "email_resource_invalid"
+        result["failure_kind"] = "mailbox_error"
     elif isinstance(error, EmailOtpSendError):
         if error.reason in {"http_error", "rejected", "unconfirmed"}:
             result["failure_kind"] = error.reason

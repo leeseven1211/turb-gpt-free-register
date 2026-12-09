@@ -35,7 +35,7 @@ LEGACY_GROUPS = (
     ("workflow", "identified", "signal_scan_unsupported"),
 )
 
-COMPONENTS = ("icloud_hide", "cloudflare")
+COMPONENTS = ("icloud_hide", "cloudflare", "generic_api")
 OPERATIONS = (
     "live_check", "token_refresh", "live_check_preflight", "plan_writeback", "mailbox_scan",
     "password_email_fallback", "password_login", "protocol_v2_auth", "protocol_v3_auth",

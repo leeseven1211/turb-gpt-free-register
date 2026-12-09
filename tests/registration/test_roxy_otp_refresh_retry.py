@@ -35,6 +35,34 @@ class RoxyOtpRefreshRetryTests(unittest.TestCase):
 
         self.wait.side_effect = wait
 
+    def test_only_explicit_invalid_mailbox_stops_before_resend(self):
+        """失效首次结束；普通读取失败和未到信仍保留原重发。"""
+        from core.email.generic_api.client import GenericApiMailError
+        from core.operations.errors import classify_task_error
+        from tests.registration.test_registration_resume_session import RetainedWindowFlowTests
+
+        flow = RetainedWindowFlowTests()
+        for code in ("email_resource_invalid", "email_resource_read_failed", "email_otp_no_mail"):
+            with self.subTest(code=code), flow.retained_context() as (_, mocks):
+                mocks["_wait_email_otp_page_ready"].return_value = "ready"
+                mocks["wait_for_otp"].side_effect = [GenericApiMailError("测试收件失败", error_code=code), "123456"]
+                mocks["_resend_email_otp_after_failure"].return_value = {
+                    "ui_ack": "confirmed", "requested_after_ts": 1235.0,
+                }
+                result = flow.run_registration(email_source="generic_api")
+                if code == "email_resource_invalid":
+                    self.assertFalse(result["success"])
+                    mocks["wait_for_otp"].assert_called_once()
+                    mocks["_resend_email_otp_after_failure"].assert_not_called()
+                    mocks["_type_otp"].assert_not_called()
+                    info = classify_task_error(result["error"], task_type="registration", result_summary=result)
+                    self.assertEqual("email_resource_invalid", info["code"])
+                    self.assertEqual("MAIL-RESOURCE-004", info["display_code"])
+                else:
+                    self.assertTrue(result["success"], result.get("error"))
+                    self.assertEqual(2, mocks["wait_for_otp"].call_count)
+                    mocks["_resend_email_otp_after_failure"].assert_called_once()
+
     def test_refresh_reuses_original_code_once_with_independent_receipt(self):
         self.outcomes("retry_previous_otp", "accepted")
         progress = Mock()

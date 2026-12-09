@@ -2458,6 +2458,8 @@ def _resend_email_otp_after_failure(driver, *, reason: str, budget: StageBudget 
 
 def _classify_otp_wait_failure(exc: Exception, *, last_ui_ack: str) -> tuple[str, str]:
     """Classify a no-code result without claiming that a DOM click sent mail."""
+    if getattr(exc, "error_code", None) == "email_resource_invalid":
+        return "email_resource_invalid", "邮箱失效：邮箱不存在或已撤销"
     text = str(exc or "")
     mailbox_markers = ("登录失败", "连接失败", "建连失败", "读取失败", "IMAP 兜底不可用")
     if any(marker in text for marker in mailbox_markers):

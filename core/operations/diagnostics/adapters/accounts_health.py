@@ -226,6 +226,8 @@ def liveness_observation(result, *, status, refresh, diagnostics=None, boundary=
     if diagnostics.get("mailbox_error_code") == "inbound_code_timeout" and code in {"email_otp_failed", _GAP}:
         code = "email_otp_no_mail"
     mailbox_code = diagnostics.get("mailbox_error_code")
+    if mailbox_code == "email_resource_invalid" and (code == _GAP or code in _COARSE_AUTH_CODES):
+        code = mailbox_code
     if mailbox_code in {"butler_transport_connection", "butler_transport_timeout", "butler_transport_failed"}:
         code = mailbox_code
     failure_stage = _AUTH_STAGES.get(operation) or stage
@@ -235,6 +237,8 @@ def liveness_observation(result, *, status, refresh, diagnostics=None, boundary=
     component = "email_butler" if mailbox_code else "roxy" if operation in {
         "roxy_callback", "roxy_driver", "roxy_email_otp", "roxy_login", "roxy_navigation", "roxy_open", "roxy_session",
     } else "openai_auth" if refresh else "openai"
+    if mailbox_code == "email_resource_invalid":
+        component = "generic_api"
     if get_reason(code).specificity == "missing" and unknown_codes:
         if code not in {_GAP, unknown_codes[0]}:
             unknown_codes.append(code)

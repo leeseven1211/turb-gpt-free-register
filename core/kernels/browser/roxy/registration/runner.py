@@ -661,7 +661,7 @@ def execute_registration_auth(
                     otp_kwargs["email_source"] = selected_email_source
                 current_otp = wait_for_otp(email, budget=otp_budget, **otp_kwargs)
             except Exception as exc:
-                if otp_attempt >= max_otp_attempts:
+                if getattr(exc, "error_code", None) == "email_resource_invalid" or otp_attempt >= max_otp_attempts:
                     failure_code, failure_detail = _classify_otp_wait_failure(exc, last_ui_ack=last_otp_ui_ack)
                     report_job_otp_evidence(detail=failure_detail, failure_code=failure_code)
                     report_job_progress("email_otp", "failed", f"{failure_code}: {failure_detail}")

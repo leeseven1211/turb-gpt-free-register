@@ -550,6 +550,30 @@ class TaskErrorClassificationTests(unittest.TestCase):
                 self.assertTrue(info['display_code'].startswith('MAIL-RESOURCE-'))
                 self.assertNotEqual(info['next_action'], 'resume_email_verification')
 
+    def test_invalid_mailbox_keeps_specific_cause_in_registration_and_account_tasks(self):
+        from core.operations.diagnostics import get_reason
+        from core.registration.service import _registration_request_unknown_facts
+
+        diagnostics = {"operation": "mailbox_wait", "failure_kind": "mailbox_error",
+                       "mailbox_error_code": "email_resource_invalid", "otp_received": False,
+                       "exception_type": "GenericApiMailError"}
+        facts = _registration_request_unknown_facts({
+            "cause_code": "email_resource_invalid", "outcome": "request_unknown",
+            "registration_diagnostics": diagnostics,
+        })
+        self.assertEqual("email_resource_invalid", facts.get("cause_code"))
+        self.assertEqual(diagnostics, facts.get("registration_diagnostics"))
+        for task_type in ("registration", "registration_resume", "token_refresh", "password_setup"):
+            with self.subTest(task_type=task_type):
+                info = classify_task_error("邮箱读取失败", stage="email_verification", task_type=task_type,
+                                           error_code="email_resource_invalid")
+                self.assertEqual("email_resource_invalid", info["code"])
+                self.assertEqual("MAIL-RESOURCE-004", info["display_code"])
+                self.assertEqual("邮箱失效：邮箱不存在或已撤销", info["summary"])
+                self.assertEqual("inspect_email_resource", info["next_action"])
+                self.assertEqual("conditional", info["retryability"])
+        self.assertEqual("resource", get_reason("email_resource_invalid").category)
+
     def test_existing_account_without_session_keeps_specific_cause_and_unknown_outcome(self):
         info = classify_task_error(
             "request_unknown: 既存账号完整登录态尚未确认",
