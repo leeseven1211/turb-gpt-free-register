@@ -904,10 +904,10 @@ export interface components {
             samples: components["schemas"]["DiagnosticEvidenceRef"][];
         };
         DiagnosticAggregate: {
-            observed_outcome: string | null;
-            counts: components["schemas"]["DiagnosticAggregateCounts"];
+            observed_outcome?: string | null;
+            counts?: components["schemas"]["DiagnosticAggregateCounts"] | null;
             reason_groups: components["schemas"]["DiagnosticReasonGroup"][];
-            detail_ref: components["schemas"]["DiagnosticDetailRef"] | components["schemas"]["DiagnosticEvidenceRef"] | null;
+            detail_ref?: components["schemas"]["DiagnosticDetailRef"] | components["schemas"]["DiagnosticEvidenceRef"] | null;
             omitted_group_count?: number;
             omitted_failed_count?: number;
         };

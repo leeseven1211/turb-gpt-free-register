@@ -11,6 +11,8 @@ const location = computed(() => diagnosticLocation(props.diagnostic?.primary?.lo
 const relationLabels = {historical: '历史原因', child: '子任务原因', recovered: '已恢复的问题', cleanup: '清理问题'};
 const outcomeLabels: Record<string, string> = {all_failed: '全部失败', partial_failure: '部分失败', partial_success: '部分完成', all_succeeded: '全部成功', success: '全部成功', failed: '失败', empty: '无处理项'};
 const countLabels: Record<string, string> = {total: '总计', succeeded: '成功', failed: '失败', blocked: '受阻', skipped: '跳过', cancelled: '取消', pending: '待处理', unconfirmed: '未确认', partial: '部分完成'};
+// 扫描观察可能只保存原因分组，缺少数量不代表处理数量为零。
+const aggregateCounts = computed(() => Object.entries(props.diagnostic?.aggregate?.counts ?? {}));
 const detailRef = computed(() => { const value = props.diagnostic?.aggregate?.detail_ref; return value && ['task_results', 'bulk_items', 'child_runs'].includes(value.kind) ? value as import('../../../api/tasks').DiagnosticDetailRef : null; });
 </script>
 
@@ -39,7 +41,8 @@ const detailRef = computed(() => { const value = props.diagnostic?.aggregate?.de
       </li></ul>
       <div v-if="diagnostic.aggregate" aria-label="逐项结果汇总">
         <strong>{{ outcomeLabels[diagnostic.aggregate.observed_outcome || ''] || '逐项结果' }}</strong>
-        <p>{{ Object.entries(diagnostic.aggregate.counts).map(([key, count]) => `${countLabels[key] || key} ${count}`).join(' · ') }}</p>
+        <p v-if="aggregateCounts.length">{{ aggregateCounts.map(([key, count]) => `${countLabels[key] || key} ${count}`).join(' · ') }}</p>
+        <p v-else>未记录逐项数量统计</p>
         <ul><li v-for="group in diagnostic.aggregate.reason_groups" :key="group.reason_code">{{ reasonLabel(group.reason_code) }}：{{ group.count }}
           <template v-for="(sample, index) in group.samples" :key="index"><button v-if="sample.task_id" type="button" class="ui-link" @click="emit('child', sample.task_id, sample.run_id || null)"> · 任务 #{{ sample.task_id }}<template v-if="sample.run_id"> / 运行 #{{ sample.run_id }}</template></button></template>
         </li></ul>

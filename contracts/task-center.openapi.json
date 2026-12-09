@@ -4039,7 +4039,14 @@
             ]
           },
           "counts": {
-            "$ref": "#/components/schemas/DiagnosticAggregateCounts"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticAggregateCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "reason_groups": {
             "type": "array",
@@ -4072,10 +4079,7 @@
           }
         },
         "required": [
-          "observed_outcome",
-          "counts",
-          "reason_groups",
-          "detail_ref"
+          "reason_groups"
         ],
         "additionalProperties": false
       },
