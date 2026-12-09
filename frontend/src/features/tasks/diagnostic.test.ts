@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
-import {mount} from '@vue/test-utils';
-import {describe, expect, it} from 'vitest';
+import {DOMWrapper, flushPromises, mount} from '@vue/test-utils';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import TaskTable from './TaskTable.vue';
 import TaskFailure from './detail/TaskFailure.vue';
 import {emptyFilters, type OperationTask} from '../../api/tasks';
 import {filterColumns} from './filterDefinitions';
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const diagnostic = {
   schema_version: 1, catalog_version: 1, origin: 'structured',
@@ -22,14 +26,22 @@ const task = {id: '9007199254740993', task_type: 'twofa_setup', status: 'failed'
   error_message: '原始记录', next_actions: [{action: 'retry'}], diagnostic_state: 'ready', diagnostic_revision: 1, diagnostic} as OperationTask;
 
 describe('规范诊断统一呈现', () => {
-  it('已申请线路不覆盖实际业务停止点，具体原因优先于待确认', () => {
-    const wrapper = mount(TaskTable, {props: {items: [task], selected: new Set<string>(), loading: false, busy: false, error: ''}});
-    expect(wrapper.get('td[data-label="结果 / 错误"]').text()).toContain('历史激活未确认');
-    expect(wrapper.text()).toContain('本次未提交新配置');
-    expect(wrapper.text()).not.toContain('失败于 分配网络');
-    expect(wrapper.get('td[data-label="当前步骤"]').text()).toContain('2FA');
-    expect(wrapper.get('td[data-label="操作"]').text()).toContain('重跑');
-    wrapper.unmount();
+  it('已申请线路不覆盖实际业务停止点，悬停证据保留未提交事实', async () => {
+    vi.useFakeTimers();
+    const wrapper = mount(TaskTable, {attachTo: document.body, props: {items: [task], selected: new Set<string>(), loading: false, busy: false, error: ''}});
+    try {
+      expect(wrapper.get('td[data-label="结果 / 错误"]').text()).toContain('历史激活未确认');
+      expect(wrapper.text()).not.toContain('失败于 分配网络');
+      expect(wrapper.get('td[data-label="当前步骤"]').text()).toContain('2FA');
+      expect(wrapper.get('td[data-label="操作"]').text()).toContain('重跑');
+      await wrapper.get('button.tc-result-trigger').trigger('pointerenter', {pointerType: 'mouse'});
+      await vi.advanceTimersByTimeAsync(180); await flushPromises();
+      const page = new DOMWrapper(document.body);
+      const details = page.get('.tc-result-popover');
+      expect(details.text()).toContain('历史激活未确认');
+      expect(details.text()).toContain('本次未提交新配置');
+      expect(details.text()).toContain('原始记录');
+    } finally { wrapper.unmount(); }
   });
   it('详情使用相同原因，保留原始记录且区分四个确认轴', () => {
     const wrapper = mount(TaskFailure, {props: {execution: task, status: 'failed'}});

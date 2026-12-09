@@ -1,4 +1,4 @@
-import { C as e, F as t, H as n, K as r, L as i, _ as a, d as o, et as s, ft as c, h as l, l as u, lt as d, m as f, o as p, t as m, v as h, x as g } from "./_plugin-vue_export-helper-BSZsFlS8.js";
+import { C as e, F as t, H as n, K as r, L as i, _ as a, d as o, h as s, l as c, m as l, o as u, pt as d, t as f, tt as p, ut as m, v as h, x as g } from "./_plugin-vue_export-helper-Di6Ipbtt.js";
 // src/components/ListPagination.vue?vue&type=script&setup=true&lang.ts
 var _ = ["aria-label", "aria-busy"], v = { class: "list-pagination__layout" }, y = { class: "list-pagination__controls" }, b = { class: "list-pagination__pages" }, x = ["disabled"], S = [
 	"aria-label",
@@ -23,7 +23,7 @@ var _ = ["aria-label", "aria-busy"], v = { class: "list-pagination__layout" }, y
 	key: 0,
 	class: "list-pagination__error",
 	role: "alert"
-}, F = /*#__PURE__*/ m(/* @__PURE__ */ e({
+}, F = /*#__PURE__*/ f(/* @__PURE__ */ e({
 	__name: "ListPagination",
 	props: {
 		page: {},
@@ -43,12 +43,12 @@ var _ = ["aria-label", "aria-busy"], v = { class: "list-pagination__layout" }, y
 		] }
 	},
 	emits: ["update:page", "update:size"],
-	setup(e, { emit: m }) {
-		let F = e, I = m, L = f(() => Math.max(0, Math.floor(F.total) || 0)), R = f(() => Math.max(1, Math.floor(F.size) || 1)), z = f(() => Math.max(1, Math.floor(F.pages || Math.ceil(L.value / R.value)) || 1)), B = f(() => Math.min(z.value, Math.max(1, Math.floor(F.page) || 1))), V = f(() => L.value ? Math.min(L.value, (B.value - 1) * R.value + 1) : 0), H = f(() => Math.min(L.value, B.value * R.value)), U = f(() => [.../* @__PURE__ */ new Set([...F.pageSizes, R.value])].filter((e) => Number.isInteger(e) && e > 0).sort((e, t) => e - t)), W = s(String(B.value)), G = s(!1);
+	setup(e, { emit: f }) {
+		let F = e, I = f, L = l(() => Math.max(0, Math.floor(F.total) || 0)), R = l(() => Math.max(1, Math.floor(F.size) || 1)), z = l(() => Math.max(1, Math.floor(F.pages || Math.ceil(L.value / R.value)) || 1)), B = l(() => Math.min(z.value, Math.max(1, Math.floor(F.page) || 1))), V = l(() => L.value ? Math.min(L.value, (B.value - 1) * R.value + 1) : 0), H = l(() => Math.min(L.value, B.value * R.value)), U = l(() => [.../* @__PURE__ */ new Set([...F.pageSizes, R.value])].filter((e) => Number.isInteger(e) && e > 0).sort((e, t) => e - t)), W = p(String(B.value)), G = p(!1);
 		n([B, z], () => {
 			W.value = String(B.value), G.value = !1;
 		});
-		let K = f(() => {
+		let K = l(() => {
 			let e = z.value;
 			return e <= 7 ? Array.from({ length: e }, (e, t) => t + 1) : B.value <= 4 ? [
 				1,
@@ -91,42 +91,42 @@ var _ = ["aria-label", "aria-busy"], v = { class: "list-pagination__layout" }, y
 			let t = Number(e.target.value);
 			U.value.includes(t) && t !== R.value && (I("update:page", 1), I("update:size", t));
 		}
-		return (n, s) => (t(), h("nav", {
-			class: d(["tc-pagination list-pagination", { "list-pagination--compact": e.compact }]),
+		return (n, l) => (t(), h("nav", {
+			class: m(["tc-pagination list-pagination", { "list-pagination--compact": e.compact }]),
 			"aria-label": e.label,
 			"aria-busy": e.busy
-		}, [l("div", v, [
-			l("div", y, [l("div", b, [
-				l("button", {
+		}, [s("div", v, [
+			s("div", y, [s("div", b, [
+				s("button", {
 					type: "button",
 					class: "list-pagination__button list-pagination__previous",
 					disabled: e.busy || !L.value || B.value <= 1,
-					onClick: s[0] ||= (e) => q(B.value - 1)
+					onClick: l[0] ||= (e) => q(B.value - 1)
 				}, "上一页", 8, x),
 				(t(!0), h(o, null, i(K.value, (n) => (t(), h(o, { key: n }, [typeof n == "number" ? (t(), h("button", {
 					key: 0,
 					type: "button",
-					class: d(["list-pagination__button list-pagination__number", { "is-current": n === B.value }]),
+					class: m(["list-pagination__button list-pagination__number", { "is-current": n === B.value }]),
 					"aria-label": `第 ${n} 页`,
 					"aria-current": n === B.value ? "page" : void 0,
 					disabled: e.busy || !L.value || n === B.value,
 					onClick: (e) => q(n)
-				}, c(n), 11, S)) : (t(), h("span", C, "…"))], 64))), 128)),
-				l("span", w, c(B.value) + " / " + c(z.value), 1),
-				l("button", {
+				}, d(n), 11, S)) : (t(), h("span", C, "…"))], 64))), 128)),
+				s("span", w, d(B.value) + " / " + d(z.value), 1),
+				s("button", {
 					type: "button",
 					class: "list-pagination__button list-pagination__next",
 					disabled: e.busy || !L.value || B.value >= z.value,
-					onClick: s[1] ||= (e) => q(B.value + 1)
+					onClick: l[1] ||= (e) => q(B.value + 1)
 				}, "下一页", 8, T)
-			]), l("form", {
+			]), s("form", {
 				class: "list-pagination__jump",
 				novalidate: "",
-				onSubmit: u(J, ["prevent"])
-			}, [l("label", null, [
-				s[4] ||= g("跳至 ", -1),
-				r(l("input", {
-					"onUpdate:modelValue": s[2] ||= (e) => W.value = e,
+				onSubmit: c(J, ["prevent"])
+			}, [s("label", null, [
+				l[4] ||= g("跳至 ", -1),
+				r(s("input", {
+					"onUpdate:modelValue": l[2] ||= (e) => W.value = e,
 					"aria-label": "跳转页码",
 					"aria-invalid": G.value || void 0,
 					title: `输入 1 至 ${z.value} 的整数页码`,
@@ -135,15 +135,15 @@ var _ = ["aria-label", "aria-busy"], v = { class: "list-pagination__layout" }, y
 					pattern: "[0-9]*",
 					autocomplete: "off",
 					disabled: e.busy || !L.value || z.value <= 1,
-					onInput: s[3] ||= (e) => G.value = !1
-				}, null, 40, E), [[p, W.value]]),
-				s[5] ||= g(" 页", -1)
-			]), l("button", {
+					onInput: l[3] ||= (e) => G.value = !1
+				}, null, 40, E), [[u, W.value]]),
+				l[5] ||= g(" 页", -1)
+			]), s("button", {
 				class: "list-pagination__button",
 				type: "submit",
 				disabled: e.busy || !L.value || z.value <= 1
 			}, "跳转", 8, D)], 32)]),
-			l("div", O, [l("span", k, [L.value ? (t(), h("span", A, c(V.value.toLocaleString()) + "–" + c(H.value.toLocaleString()) + " / ", 1)) : a("", !0), g("共 " + c(L.value.toLocaleString()) + " 条", 1)]), l("label", j, [s[6] ||= g("每页 ", -1), l("select", {
+			s("div", O, [s("span", k, [L.value ? (t(), h("span", A, d(V.value.toLocaleString()) + "–" + d(H.value.toLocaleString()) + " / ", 1)) : a("", !0), g("共 " + d(L.value.toLocaleString()) + " 条", 1)]), s("label", j, [l[6] ||= g("每页 ", -1), s("select", {
 				"aria-label": "每页条数",
 				value: R.value,
 				disabled: e.busy,
@@ -151,7 +151,7 @@ var _ = ["aria-label", "aria-busy"], v = { class: "list-pagination__layout" }, y
 			}, [(t(!0), h(o, null, i(U.value, (e) => (t(), h("option", {
 				key: e,
 				value: e
-			}, c(e) + " 条", 9, N))), 128))], 40, M)])]),
+			}, d(e) + " 条", 9, N))), 128))], 40, M)])]),
 			G.value ? (t(), h("span", P, "请输入整数页码")) : a("", !0)
 		])], 10, _));
 	}

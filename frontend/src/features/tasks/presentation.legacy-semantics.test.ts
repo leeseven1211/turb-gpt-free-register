@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import {mount} from '@vue/test-utils';
-import {describe, expect, it} from 'vitest';
+import {DOMWrapper, flushPromises, mount} from '@vue/test-utils';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {OperationTask} from '../../api/tasks';
 import TaskTable from './TaskTable.vue';
 import {errorText, failureStageText, resultDetails, resultText} from './presentation';
@@ -10,6 +10,10 @@ const goTrial = {plan: 'go', kind: 'free_trial', eligible: true, duration_num_pe
 const plusDiscount = {plan: 'plus', kind: 'discount', eligible: true, discount_percentage: 50, duration_num_periods: 2, duration_period: 'month'};
 const checked = {current_plan_type: 'free', account_promotions: [goTrial, plusDiscount]};
 const planTask = (summary: Record<string, unknown>) => task({result_summary: summary});
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('提链结果和错误诊断的既有语义', () => {
   it('以提链状态为事实，成功后分别保留支付失败、响应缺失、处理中和完成', () => {
@@ -41,19 +45,26 @@ describe('提链结果和错误诊断的既有语义', () => {
     ];
     for (const [result_summary, expected] of cases) expect(resultText(task({task_type: 'extract_link', result_summary}))).toBe(expected);
   });
-  it('列表短摘要保留提链和支付事实，完整原因与代码移到展开内容并转义', () => {
+  it('列表短摘要保留提链和支付事实，悬停浮窗显示完整原因与代码并转义', async () => {
+    vi.useFakeTimers();
     const value = task({task_type: 'extract_link', status: 'failed', error_message: '支付<失败>', error_info: {display_code: 'PAYMENT'},
       result_summary: {extraction_status: 'succeeded', payment_status: 'failed'}});
-    const wrapper = mount(TaskTable, {props: {items: [value], selected: new Set<number>(), loading: false, busy: false, error: ''}});
-    const cell = wrapper.get('td[data-label="结果 / 错误"]');
-    const preview = cell.get('summary');
-    expect(preview.text()).toBe('提链成功支付失败');
-    expect([...preview.text()].length).toBeLessThanOrEqual(10);
-    expect(preview.attributes('title')).toContain('支付<失败>');
-    expect(cell.get('.list-result-details').text()).toContain('PAYMENT');
-    expect(cell.get('.list-result-details').text()).toContain('支付<失败>');
-    expect(cell.find('失败').exists()).toBe(false);
-    wrapper.unmount();
+    const wrapper = mount(TaskTable, {attachTo: document.body, props: {items: [value], selected: new Set<number>(), loading: false, busy: false, error: ''}});
+    try {
+      const cell = wrapper.get('td[data-label="结果 / 错误"]');
+      const preview = cell.get('button.tc-result-trigger');
+      expect(preview.text()).toBe('提链成功支付失败');
+      expect([...preview.text()].length).toBeLessThanOrEqual(10);
+      const page = new DOMWrapper(document.body);
+      expect(page.find('.tc-result-popover').exists()).toBe(false);
+      await preview.trigger('pointerenter', {pointerType: 'mouse'});
+      await vi.advanceTimersByTimeAsync(180); await flushPromises();
+      const details = page.get('.tc-result-popover');
+      expect(details.text()).toContain('PAYMENT');
+      expect(details.text()).toContain('支付<失败>');
+      expect(details.find('失败').exists()).toBe(false);
+      expect(wrapper.emitted('detail')).toBeUndefined();
+    } finally { wrapper.unmount(); }
   });
   it('失败步骤优先分类和 MFA 诊断，仅当证据匹配时纠正归因', () => {
     expect(failureStageText(task({task_type: 'extract_link', status: 'failed', failure_stage: 'access_token', failure_stage_label: '校验 Token', error_info: {stage: 'extraction'}}))).toBe('失败于 平台提链');
@@ -143,18 +154,25 @@ describe('套餐结果保留单次、多国和历史快照事实', () => {
     expect(resultDetails(value)).toContain('Plus: 五折 2个月');
     expect(resultDetails(value)).not.toMatch(/JP|12个月|国家查询/);
   });
-  it('列表使用原生可聚焦展开入口显示完整套餐证据并转义 HTML', async () => {
+  it('键盘聚焦结果入口显示完整套餐证据并转义 HTML', async () => {
+    vi.useFakeTimers();
     const value = planTask({current_plan_type: 'free', plan_check_country_results: [
       {country: 'JP', status: 'success', result: {account_promotions: [goTrial, plusDiscount]}},
       {country: 'VN', status: 'failed', error: '错误 " <img src=x> & 失败'},
     ]});
-    const wrapper = mount(TaskTable, {props: {items: [value], selected: new Set<number>(), loading: false, busy: false, error: ''}});
-    const details = wrapper.get('details');
-    expect(details.get('summary').text()).toBe('部分失败');
-    expect(details.find('img').exists()).toBe(false);
-    expect(details.text()).toContain('错误 " <img src=x> & 失败');
-    expect(details.text()).toContain('Plus: 五折 2个月');
-    expect(wrapper.findAll('details')).toHaveLength(1);
-    wrapper.unmount();
+    const wrapper = mount(TaskTable, {attachTo: document.body, props: {items: [value], selected: new Set<number>(), loading: false, busy: false, error: ''}});
+    try {
+      const preview = wrapper.get<HTMLButtonElement>('button.tc-result-trigger');
+      expect(preview.text()).toBe('部分失败');
+      preview.element.focus();
+      expect(document.activeElement).toBe(preview.element);
+      await vi.advanceTimersByTimeAsync(180); await flushPromises();
+      const page = new DOMWrapper(document.body);
+      const details = page.get('.tc-result-popover');
+      expect(details.find('img').exists()).toBe(false);
+      expect(details.text()).toContain('错误 " <img src=x> & 失败');
+      expect(details.text()).toContain('Plus: 五折 2个月');
+      expect(page.findAll('.tc-result-popover')).toHaveLength(1);
+    } finally { wrapper.unmount(); }
   });
 });

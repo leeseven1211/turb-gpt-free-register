@@ -1,9 +1,13 @@
-import {mount} from '@vue/test-utils';
-import {describe, expect, it} from 'vitest';
+import {DOMWrapper, flushPromises, mount} from '@vue/test-utils';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {canRetry, canStop, eligible, planResult, resultText, errorText, failureStageText, resultDetails, label, formatDateTime} from './presentation';
 import TaskResultCell from './TaskResultCell.vue';
 import type {OperationTask} from '../../api/tasks';
 const task = (patch: Partial<OperationTask>): OperationTask => ({id: 1, task_type: 'plan_check', ...patch});
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('任务公开表现和动作资格', () => {
   it('复用时间格式器后仍采用本地时区并区分缺失和无效时间', () => {
     const formatter = new Intl.DateTimeFormat('zh-CN', {
@@ -93,26 +97,34 @@ describe('任务公开表现和动作资格', () => {
     expect(resultText(task({task_type: 'sub2api_scan', status: 'success', result_summary: {ok: false}})))
       .toBe('Sub2API 异常扫描已完成');
   });
-  it('手机验证诊断在结果详情保留逐次细因和代码，并转义远端文本', () => {
+  it('悬停查看手机验证细因和代码，转义远端文本并支持 Escape 关闭', async () => {
+    vi.useFakeTimers();
     const value = task({task_type: 'codex_retry', status: 'failed', error_message: '手机验证失败', error_code: 'phone_attempts_exhausted',
       error_info: {summary: '手机验证失败', cause_summary: '第 2 次：当前号码触发风控 <phone>',
         code: 'phone_verification_failed', cause_code: 'codex_phone_verification_failed', cause_display_code: 'CODEX-PHONE-SEND'},
       result_summary: {ok: false}});
     expect(resultDetails(value)).toBe('手机验证失败 · 第 2 次：当前号码触发风控 <phone>');
-    const wrapper = mount(TaskResultCell, {props: {task: value}});
+    const wrapper = mount(TaskResultCell, {attachTo: document.body, props: {task: value}});
     try {
-      expect(wrapper.get('summary').attributes('title')).toContain('第 2 次：当前号码触发风控 <phone>');
-      expect(wrapper.get('.list-result-details').text()).toContain('CODEX-PHONE-SEND');
-      expect(wrapper.get('.list-result-details').text()).toContain('第 2 次：当前号码触发风控 <phone>');
+      const page = new DOMWrapper(document.body);
+      const trigger = wrapper.get('button.tc-result-trigger');
+      expect(page.find('.tc-result-popover').exists()).toBe(false);
+      await trigger.trigger('pointerenter', {pointerType: 'mouse'});
+      await vi.advanceTimersByTimeAsync(180); await flushPromises();
+      const details = page.get('.tc-result-popover');
+      expect(details.text()).toContain('CODEX-PHONE-SEND');
+      expect(details.text()).toContain('第 2 次：当前号码触发风控 <phone>');
       for (const code of ['phone_attempts_exhausted', 'phone_verification_failed', 'codex_phone_verification_failed']) {
-        expect(wrapper.get('.list-result-details').text()).toContain(code);
-        expect(wrapper.get('summary').attributes('title')).toContain(code);
-        expect(wrapper.get('summary').text()).not.toContain(code);
+        expect(details.text()).toContain(code);
+        expect(trigger.text()).not.toContain(code);
       }
-      expect([...wrapper.get('summary').text()].length).toBeLessThanOrEqual(10);
-      expect(wrapper.find('phone').exists()).toBe(false);
+      expect([...trigger.text()].length).toBeLessThanOrEqual(10);
+      expect(details.find('phone').exists()).toBe(false);
       expect(value.status).toBe('failed');
       expect(value.result_summary?.ok).toBe(false);
+      await page.get('.tc-result-popover').trigger('keydown', {key: 'Escape'});
+      await flushPromises();
+      expect(page.find('.tc-result-popover').exists()).toBe(false);
     } finally { wrapper.unmount(); }
   });
 });

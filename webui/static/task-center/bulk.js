@@ -1,12 +1,12 @@
-import { $ as e, A as t, C as n, E as r, F as i, G as a, H as o, K as s, L as c, M as l, R as u, S as d, T as f, Z as p, _ as m, a as h, c as g, d as _, dt as v, et as y, f as b, ft as x, g as S, h as C, it as w, j as T, k as E, l as D, lt as O, m as k, n as A, nt as j, o as M, r as ee, s as N, st as P, t as F, ut as I, v as L, x as R } from "./_plugin-vue_export-helper-BSZsFlS8.js";
-import { n as z, r as B, t as V } from "./ListFilterSummary-BHj5oP71.js";
-import { t as H } from "./TableState-DIqc-308.js";
+import { A as e, C as t, E as n, F as r, G as i, H as a, K as o, L as s, M as c, Q as l, R as u, S as d, T as f, _ as p, a as m, at as h, c as g, ct as _, d as v, dt as y, et as b, f as x, ft as S, g as C, h as w, j as T, k as E, l as D, m as O, n as k, o as A, pt as j, r as M, rt as N, s as ee, t as P, tt as F, ut as I, v as L, x as R } from "./_plugin-vue_export-helper-Di6Ipbtt.js";
+import { n as z, r as B, t as V } from "./ListFilterSummary-DZ46yAOW.js";
+import { t as H } from "./TableState-Cu7jYcl_.js";
 import { c as te, i as U, l as ne, o as W, r as re, s as ie, t as G } from "./queryAdapter-CmYvpGYq.js";
 import { t as K } from "./errorLabels-BB7SFA-7.js";
-import { _ as ae, c as q, d as J, f as oe, g as se, h as Y, l as ce, m as X, o as le, p as ue, s as de, u as fe, v as pe, y as me } from "./PopoverTrigger-CYkW8izb.js";
-import { t as he } from "./useNativeDialog-DWisXYg9.js";
+import { D as ae, O as q, S as oe, b as J, d as se, f as Y, g as ce, h as le, l as ue, m as de, p as fe, u as pe, v as X, y as me } from "./PopoverTrigger-1TvoLytg.js";
+import { t as he } from "./useNativeDialog-3ggJgljj.js";
 // node_modules/reka-ui/dist/Dialog/DialogRoot.js
-var [ge, _e] = /*#__PURE__*/ me("DialogRoot"), ve = /* @__PURE__ */ n({
+var [ge, _e] = /*#__PURE__*/ q("DialogRoot"), ve = /* @__PURE__ */ t({
 	inheritAttrs: !1,
 	__name: "DialogRoot",
 	props: {
@@ -33,10 +33,10 @@ var [ge, _e] = /*#__PURE__*/ me("DialogRoot"), ve = /* @__PURE__ */ n({
 	},
 	emits: ["update:open"],
 	setup(e, { emit: t }) {
-		let n = e, r = ae(n, "open", t, {
+		let n = e, r = oe(n, "open", t, {
 			defaultValue: n.defaultOpen,
 			passive: n.open === void 0
-		}), i = y(), a = y(), { modal: o, unmountOnHide: s } = w(n);
+		}), i = F(), a = F(), { modal: o, unmountOnHide: s } = h(n);
 		return _e({
 			open: r,
 			modal: o,
@@ -56,11 +56,11 @@ var [ge, _e] = /*#__PURE__*/ me("DialogRoot"), ve = /* @__PURE__ */ n({
 			triggerElement: i,
 			contentElement: a
 		}), (e, t) => u(e.$slots, "default", {
-			open: P(r),
+			open: _(r),
 			close: () => r.value = !1
 		});
 	}
-}), ye = /* @__PURE__ */ n({
+}), ye = /* @__PURE__ */ t({
 	__name: "DialogClose",
 	props: {
 		asChild: {
@@ -77,11 +77,11 @@ var [ge, _e] = /*#__PURE__*/ me("DialogRoot"), ve = /* @__PURE__ */ n({
 		let t = e;
 		X();
 		let n = ge();
-		return (r, o) => (i(), S(P(ce), E(t, {
+		return (a, o) => (r(), C(_(Y), E(t, {
 			type: e.as === "button" ? "button" : void 0,
-			onClick: o[0] ||= (e) => P(n).onOpenChange(!1)
+			onClick: o[0] ||= (e) => _(n).onOpenChange(!1)
 		}), {
-			default: a(() => [u(r.$slots, "default")]),
+			default: i(() => [u(a.$slots, "default")]),
 			_: 3
 		}, 16, ["type"]));
 	}
@@ -99,7 +99,7 @@ function Ce(e) {
 	return e ? "open" : "closed";
 }
 // node_modules/reka-ui/dist/Dialog/DialogContentImpl.js
-var we = /* @__PURE__ */ n({
+var we = /* @__PURE__ */ t({
 	__name: "DialogContentImpl",
 	props: {
 		forceMount: {
@@ -136,36 +136,36 @@ var we = /* @__PURE__ */ n({
 		"closeAutoFocus"
 	],
 	setup(e, { emit: t }) {
-		let n = e, r = t, o = ge(), { forwardRef: s, currentElement: c } = X();
-		return o.titleId ||= J(void 0, "reka-dialog-title"), o.descriptionId ||= J(void 0, "reka-dialog-description"), l(() => {
-			o.contentElement = c, pe() !== document.body && (o.triggerElement.value = pe());
-		}), (t, c) => (i(), S(P(de), {
+		let n = e, a = t, o = ge(), { forwardRef: s, currentElement: l } = X();
+		return o.titleId ||= de(void 0, "reka-dialog-title"), o.descriptionId ||= de(void 0, "reka-dialog-description"), c(() => {
+			o.contentElement = l, ae() !== document.body && (o.triggerElement.value = ae());
+		}), (t, c) => (r(), C(_(pe), {
 			"as-child": "",
 			loop: "",
 			trapped: n.trapFocus,
 			present: n.present,
-			onMountAutoFocus: c[5] ||= (e) => r("openAutoFocus", e),
-			onUnmountAutoFocus: c[6] ||= (e) => r("closeAutoFocus", e)
+			onMountAutoFocus: c[5] ||= (e) => a("openAutoFocus", e),
+			onUnmountAutoFocus: c[6] ||= (e) => a("closeAutoFocus", e)
 		}, {
-			default: a(() => [d(P(q), E({
-				id: P(o).contentId,
-				ref: P(s),
+			default: i(() => [d(_(se), E({
+				id: _(o).contentId,
+				ref: _(s),
 				as: e.as,
 				"as-child": e.asChild,
 				present: n.present,
 				"disable-outside-pointer-events": e.disableOutsidePointerEvents,
 				role: "dialog",
-				"aria-describedby": P(o).descriptionId,
-				"aria-labelledby": P(o).titleId,
-				"data-state": P(Ce)(P(o).open.value)
+				"aria-describedby": _(o).descriptionId,
+				"aria-labelledby": _(o).titleId,
+				"data-state": _(Ce)(_(o).open.value)
 			}, t.$attrs, {
-				onDismiss: c[0] ||= (e) => P(o).onOpenChange(!1),
-				onEscapeKeyDown: c[1] ||= (e) => r("escapeKeyDown", e),
-				onFocusOutside: c[2] ||= (e) => r("focusOutside", e),
-				onInteractOutside: c[3] ||= (e) => r("interactOutside", e),
-				onPointerDownOutside: c[4] ||= (e) => r("pointerDownOutside", e)
+				onDismiss: c[0] ||= (e) => _(o).onOpenChange(!1),
+				onEscapeKeyDown: c[1] ||= (e) => a("escapeKeyDown", e),
+				onFocusOutside: c[2] ||= (e) => a("focusOutside", e),
+				onInteractOutside: c[3] ||= (e) => a("interactOutside", e),
+				onPointerDownOutside: c[4] ||= (e) => a("pointerDownOutside", e)
 			}), {
-				default: a(() => [u(t.$slots, "default")]),
+				default: i(() => [u(t.$slots, "default")]),
 				_: 3
 			}, 16, [
 				"id",
@@ -180,7 +180,7 @@ var we = /* @__PURE__ */ n({
 			_: 3
 		}, 8, ["trapped", "present"]));
 	}
-}), Te = /* @__PURE__ */ n({
+}), Te = /* @__PURE__ */ t({
 	__name: "DialogContentModal",
 	props: {
 		forceMount: {
@@ -218,34 +218,34 @@ var we = /* @__PURE__ */ n({
 		"closeAutoFocus"
 	],
 	setup(e, { emit: t }) {
-		let n = e, r = t, s = ge(), c = Y(r), { forwardRef: l, currentElement: d } = X(), f = k(() => n.present ? d.value : void 0);
-		oe(f);
-		let p = k(() => {
+		let n = e, o = t, s = ge(), c = me(o), { forwardRef: l, currentElement: d } = X(), f = O(() => n.present ? d.value : void 0);
+		le(f);
+		let p = O(() => {
 			let { present: e, ...t } = n;
 			return t;
 		});
-		return o(() => n.present, (e, t) => {
+		return a(() => n.present, (e, t) => {
 			!e && t && s.triggerElement.value?.focus();
-		}), (t, r) => (i(), S(we, E({
+		}), (t, a) => (r(), C(we, E({
 			...p.value,
-			...P(c)
+			..._(c)
 		}, {
-			ref: P(l),
+			ref: _(l),
 			present: e.present,
-			"trap-focus": P(s).open.value,
+			"trap-focus": _(s).open.value,
 			"disable-outside-pointer-events": n.disableOutsidePointerEvents,
-			onCloseAutoFocus: r[0] ||= (e) => {
-				e.defaultPrevented || (e.preventDefault(), P(s).triggerElement.value?.focus());
+			onCloseAutoFocus: a[0] ||= (e) => {
+				e.defaultPrevented || (e.preventDefault(), _(s).triggerElement.value?.focus());
 			},
-			onPointerDownOutside: r[1] ||= (e) => {
+			onPointerDownOutside: a[1] ||= (e) => {
 				let t = e.detail.originalEvent, n = t.button === 0 && t.ctrlKey === !0;
 				(t.button === 2 || n) && e.preventDefault();
 			},
-			onFocusOutside: r[2] ||= (e) => {
+			onFocusOutside: a[2] ||= (e) => {
 				e.preventDefault();
 			}
 		}), {
-			default: a(() => [u(t.$slots, "default")]),
+			default: i(() => [u(t.$slots, "default")]),
 			_: 3
 		}, 16, [
 			"present",
@@ -253,7 +253,7 @@ var we = /* @__PURE__ */ n({
 			"disable-outside-pointer-events"
 		]));
 	}
-}), Ee = /* @__PURE__ */ n({
+}), Ee = /* @__PURE__ */ t({
 	__name: "DialogContentNonModal",
 	props: {
 		forceMount: {
@@ -290,35 +290,35 @@ var we = /* @__PURE__ */ n({
 		"closeAutoFocus"
 	],
 	setup(e, { emit: t }) {
-		let n = e, r = Y(t);
+		let n = e, o = me(t);
 		X();
-		let s = ge(), c = y(!1), l = y(!1), d = k(() => {
+		let s = ge(), c = F(!1), l = F(!1), d = O(() => {
 			let { present: e, ...t } = n;
 			return t;
 		});
-		return o(() => n.present, (e, t) => {
+		return a(() => n.present, (e, t) => {
 			!e && t && (c.value || s.triggerElement.value?.focus(), c.value = !1, l.value = !1);
-		}), (t, n) => (i(), S(we, E({
+		}), (t, n) => (r(), C(we, E({
 			...d.value,
-			...P(r)
+			..._(o)
 		}, {
 			present: e.present,
 			"trap-focus": !1,
 			"disable-outside-pointer-events": !1,
 			onCloseAutoFocus: n[0] ||= (e) => {
-				e.defaultPrevented || (c.value || P(s).triggerElement.value?.focus(), e.preventDefault()), c.value = !1, l.value = !1;
+				e.defaultPrevented || (c.value || _(s).triggerElement.value?.focus(), e.preventDefault()), c.value = !1, l.value = !1;
 			},
 			onInteractOutside: n[1] ||= (e) => {
 				e.defaultPrevented || (c.value = !0, e.detail.originalEvent.type === "pointerdown" && (l.value = !0));
 				let t = e.target;
-				P(s).triggerElement.value?.contains(t) && e.preventDefault(), e.detail.originalEvent.type === "focusin" && l.value && e.preventDefault();
+				_(s).triggerElement.value?.contains(t) && e.preventDefault(), e.detail.originalEvent.type === "focusin" && l.value && e.preventDefault();
 			}
 		}), {
-			default: a(() => [u(t.$slots, "default")]),
+			default: i(() => [u(t.$slots, "default")]),
 			_: 3
 		}, 16, ["present"]));
 	}
-}), De = /* @__PURE__ */ n({
+}), De = /* @__PURE__ */ t({
 	__name: "DialogContent",
 	props: {
 		forceMount: {
@@ -348,38 +348,38 @@ var we = /* @__PURE__ */ n({
 		"closeAutoFocus"
 	],
 	setup(e, { emit: t }) {
-		let n = e, r = t, o = ge(), c = Y(r), { forwardRef: l } = X(), d = k(() => n.forceMount || !o.unmountOnHide.value);
-		return (t, r) => (i(), S(P(fe), {
-			present: P(o).open.value,
+		let n = e, a = t, s = ge(), c = me(a), { forwardRef: l } = X(), d = O(() => n.forceMount || !s.unmountOnHide.value);
+		return (t, a) => (r(), C(_(fe), {
+			present: _(s).open.value,
 			"force-mount": d.value
 		}, {
-			default: a(({ present: r }) => [P(o).modal.value ? s((i(), S(Te, E({
+			default: i(({ present: a }) => [_(s).modal.value ? o((r(), C(Te, E({
 				key: 0,
-				ref: P(l),
-				present: !d.value || r
+				ref: _(l),
+				present: !d.value || a
 			}, {
 				...n,
-				...P(c),
+				..._(c),
 				...t.$attrs
 			}), {
-				default: a(() => [u(t.$slots, "default")]),
+				default: i(() => [u(t.$slots, "default")]),
 				_: 3
-			}, 16, ["present"])), [[N, e.forceMount || P(o).unmountOnHide.value || r]]) : s((i(), S(Ee, E({
+			}, 16, ["present"])), [[ee, e.forceMount || _(s).unmountOnHide.value || a]]) : o((r(), C(Ee, E({
 				key: 1,
-				ref: P(l),
-				present: !d.value || r
+				ref: _(l),
+				present: !d.value || a
 			}, {
 				...n,
-				...P(c),
+				..._(c),
 				...t.$attrs
 			}), {
-				default: a(() => [u(t.$slots, "default")]),
+				default: i(() => [u(t.$slots, "default")]),
 				_: 3
-			}, 16, ["present"])), [[N, e.forceMount || P(o).unmountOnHide.value || r]])]),
+			}, 16, ["present"])), [[ee, e.forceMount || _(s).unmountOnHide.value || a]])]),
 			_: 3
 		}, 8, ["present", "force-mount"]));
 	}
-}), Oe = /* @__PURE__ */ n({
+}), Oe = /* @__PURE__ */ t({
 	__name: "DialogDescription",
 	props: {
 		asChild: {
@@ -396,12 +396,12 @@ var we = /* @__PURE__ */ n({
 		let t = e;
 		X();
 		let n = ge();
-		return (e, r) => (i(), S(P(ce), E(t, { id: P(n).descriptionId }), {
-			default: a(() => [u(e.$slots, "default")]),
+		return (e, a) => (r(), C(_(Y), E(t, { id: _(n).descriptionId }), {
+			default: i(() => [u(e.$slots, "default")]),
 			_: 3
 		}, 16, ["id"]));
 	}
-}), ke = /* @__PURE__ */ n({
+}), ke = /* @__PURE__ */ t({
 	__name: "DialogOverlayImpl",
 	props: {
 		asChild: {
@@ -419,19 +419,19 @@ var we = /* @__PURE__ */ n({
 		}
 	},
 	setup(e) {
-		let t = e, n = ge(), r = se(t.present);
-		return o(() => t.present, (e) => r.value = e), X(), (t, r) => (i(), S(P(ce), {
+		let t = e, n = ge(), o = J(t.present);
+		return a(() => t.present, (e) => o.value = e), X(), (t, a) => (r(), C(_(Y), {
 			as: e.as,
 			"as-child": e.asChild,
-			"data-state": P(n).open.value ? "open" : "closed",
+			"data-state": _(n).open.value ? "open" : "closed",
 			style: { "pointer-events": "auto" },
-			onPointerdown: r[0] ||= D(() => {}, [
+			onPointerdown: a[0] ||= D(() => {}, [
 				"left",
 				"self",
 				"prevent"
 			])
 		}, {
-			default: a(() => [u(t.$slots, "default")]),
+			default: i(() => [u(t.$slots, "default")]),
 			_: 3
 		}, 8, [
 			"as",
@@ -439,7 +439,7 @@ var we = /* @__PURE__ */ n({
 			"data-state"
 		]));
 	}
-}), Ae = /* @__PURE__ */ n({
+}), Ae = /* @__PURE__ */ t({
 	__name: "DialogOverlay",
 	props: {
 		forceMount: {
@@ -456,29 +456,29 @@ var we = /* @__PURE__ */ n({
 		}
 	},
 	setup(e) {
-		let t = e, n = ge(), { forwardRef: r } = X(), o = k(() => t.forceMount || !n.unmountOnHide.value);
-		return (t, c) => P(n)?.modal.value ? (i(), S(P(fe), {
+		let t = e, n = ge(), { forwardRef: a } = X(), s = O(() => t.forceMount || !n.unmountOnHide.value);
+		return (t, c) => _(n)?.modal.value ? (r(), C(_(fe), {
 			key: 0,
-			present: P(n).open.value,
-			"force-mount": o.value
+			present: _(n).open.value,
+			"force-mount": s.value
 		}, {
-			default: a(({ present: i }) => [s(d(ke, E(t.$attrs, {
-				ref: P(r),
+			default: i(({ present: r }) => [o(d(ke, E(t.$attrs, {
+				ref: _(a),
 				as: e.as,
 				"as-child": e.asChild,
-				present: !o.value || i
+				present: !s.value || r
 			}), {
-				default: a(() => [u(t.$slots, "default")]),
+				default: i(() => [u(t.$slots, "default")]),
 				_: 3
 			}, 16, [
 				"as",
 				"as-child",
 				"present"
-			]), [[N, e.forceMount || P(n).unmountOnHide.value || i]])]),
+			]), [[ee, e.forceMount || _(n).unmountOnHide.value || r]])]),
 			_: 3
-		}, 8, ["present", "force-mount"])) : m("v-if", !0);
+		}, 8, ["present", "force-mount"])) : p("v-if", !0);
 	}
-}), je = /* @__PURE__ */ n({
+}), je = /* @__PURE__ */ t({
 	__name: "DialogPortal",
 	props: {
 		to: {
@@ -500,12 +500,12 @@ var we = /* @__PURE__ */ n({
 	},
 	setup(e) {
 		let t = e;
-		return (e, n) => (i(), S(P(le), I(f(t)), {
-			default: a(() => [u(e.$slots, "default")]),
+		return (e, n) => (r(), C(_(ue), y(f(t)), {
+			default: i(() => [u(e.$slots, "default")]),
 			_: 3
 		}, 16));
 	}
-}), Me = /* @__PURE__ */ n({
+}), Me = /* @__PURE__ */ t({
 	__name: "DialogTitle",
 	props: {
 		asChild: {
@@ -520,12 +520,12 @@ var we = /* @__PURE__ */ n({
 	},
 	setup(e) {
 		let t = e, n = ge();
-		return X(), (e, r) => (i(), S(P(ce), E(t, { id: P(n).titleId }), {
-			default: a(() => [u(e.$slots, "default")]),
+		return X(), (e, a) => (r(), C(_(Y), E(t, { id: _(n).titleId }), {
+			default: i(() => [u(e.$slots, "default")]),
 			_: 3
 		}, 16, ["id"]));
 	}
-}), [Ne, Pe] = /*#__PURE__*/ me("AlertDialogContent"), Fe = /* @__PURE__ */ n({
+}), [Ne, Pe] = /*#__PURE__*/ q("AlertDialogContent"), Fe = /* @__PURE__ */ t({
 	__name: "AlertDialogContent",
 	props: {
 		forceMount: {
@@ -554,30 +554,30 @@ var we = /* @__PURE__ */ n({
 		"openAutoFocus",
 		"closeAutoFocus"
 	],
-	setup(e, { emit: n }) {
-		let r = e, o = Y(n);
+	setup(t, { emit: n }) {
+		let a = t, o = me(n);
 		X();
-		let s = y();
+		let s = F();
 		return Pe({ onCancelElementChange: (e) => {
 			s.value = e;
-		} }), (e, n) => (i(), S(P(De), E({
-			...r,
-			...P(o)
+		} }), (t, n) => (r(), C(_(De), E({
+			...a,
+			..._(o)
 		}, {
 			role: "alertdialog",
 			onPointerDownOutside: n[0] ||= D(() => {}, ["prevent"]),
 			onInteractOutside: n[1] ||= D(() => {}, ["prevent"]),
 			onOpenAutoFocus: n[2] ||= () => {
-				t(() => {
+				e(() => {
 					s.value?.focus({ preventScroll: !0 });
 				});
 			}
 		}), {
-			default: a(() => [u(e.$slots, "default")]),
+			default: i(() => [u(t.$slots, "default")]),
 			_: 3
 		}, 16));
 	}
-}), Ie = /* @__PURE__ */ n({
+}), Ie = /* @__PURE__ */ t({
 	__name: "AlertDialogCancel",
 	props: {
 		asChild: {
@@ -591,15 +591,15 @@ var we = /* @__PURE__ */ n({
 		}
 	},
 	setup(e) {
-		let t = e, n = Ne(), { forwardRef: r, currentElement: o } = X();
-		return l(() => {
+		let t = e, n = Ne(), { forwardRef: a, currentElement: o } = X();
+		return c(() => {
 			n.onCancelElementChange(o.value);
-		}), (e, n) => (i(), S(P(ye), E(t, { ref: P(r) }), {
-			default: a(() => [u(e.$slots, "default")]),
+		}), (e, n) => (r(), C(_(ye), E(t, { ref: _(a) }), {
+			default: i(() => [u(e.$slots, "default")]),
 			_: 3
 		}, 16));
 	}
-}), Le = /* @__PURE__ */ n({
+}), Le = /* @__PURE__ */ t({
 	__name: "AlertDialogDescription",
 	props: {
 		asChild: {
@@ -614,12 +614,12 @@ var we = /* @__PURE__ */ n({
 	},
 	setup(e) {
 		let t = e;
-		return X(), (e, n) => (i(), S(P(Oe), I(f(t)), {
-			default: a(() => [u(e.$slots, "default")]),
+		return X(), (e, n) => (r(), C(_(Oe), y(f(t)), {
+			default: i(() => [u(e.$slots, "default")]),
 			_: 3
 		}, 16));
 	}
-}), Re = /* @__PURE__ */ n({
+}), Re = /* @__PURE__ */ t({
 	__name: "AlertDialogOverlay",
 	props: {
 		forceMount: {
@@ -637,12 +637,12 @@ var we = /* @__PURE__ */ n({
 	},
 	setup(e) {
 		let t = e;
-		return X(), (e, n) => (i(), S(P(Ae), I(f(t)), {
-			default: a(() => [u(e.$slots, "default")]),
+		return X(), (e, n) => (r(), C(_(Ae), y(f(t)), {
+			default: i(() => [u(e.$slots, "default")]),
 			_: 3
 		}, 16));
 	}
-}), ze = /* @__PURE__ */ n({
+}), ze = /* @__PURE__ */ t({
 	__name: "AlertDialogPortal",
 	props: {
 		to: {
@@ -664,12 +664,12 @@ var we = /* @__PURE__ */ n({
 	},
 	setup(e) {
 		let t = e;
-		return (e, n) => (i(), S(P(le), I(f(t)), {
-			default: a(() => [u(e.$slots, "default")]),
+		return (e, n) => (r(), C(_(ue), y(f(t)), {
+			default: i(() => [u(e.$slots, "default")]),
 			_: 3
 		}, 16));
 	}
-}), Be = /* @__PURE__ */ n({
+}), Be = /* @__PURE__ */ t({
 	__name: "AlertDialogRoot",
 	props: {
 		open: {
@@ -687,13 +687,13 @@ var we = /* @__PURE__ */ n({
 	},
 	emits: ["update:open"],
 	setup(e, { emit: t }) {
-		let n = ue(e, t);
-		return X(), (e, t) => (i(), S(P(ve), E(P(n), { modal: !0 }), {
-			default: a((t) => [u(e.$slots, "default", I(f(t)))]),
+		let n = ce(e, t);
+		return X(), (e, t) => (r(), C(_(ve), E(_(n), { modal: !0 }), {
+			default: i((t) => [u(e.$slots, "default", y(f(t)))]),
 			_: 3
 		}, 16));
 	}
-}), Ve = /* @__PURE__ */ n({
+}), Ve = /* @__PURE__ */ t({
 	__name: "AlertDialogTitle",
 	props: {
 		asChild: {
@@ -708,15 +708,15 @@ var we = /* @__PURE__ */ n({
 	},
 	setup(e) {
 		let t = e;
-		return X(), (e, n) => (i(), S(P(Me), I(f(t)), {
-			default: a(() => [u(e.$slots, "default")]),
+		return X(), (e, n) => (r(), C(_(Me), y(f(t)), {
+			default: i(() => [u(e.$slots, "default")]),
 			_: 3
 		}, 16));
 	}
 }), He = ["aria-label", "aria-busy"], Ue = { class: "cursor-pagination__layout" }, We = {
 	class: "cursor-pagination__count",
 	"aria-live": "polite"
-}, Ge = { class: "cursor-pagination__actions" }, Ke = ["disabled"], qe = ["disabled"], Je = ["disabled"], Ye = /*#__PURE__*/ F(/* @__PURE__ */ n({
+}, Ge = { class: "cursor-pagination__actions" }, Ke = ["disabled"], qe = ["disabled"], Je = ["disabled"], Ye = /*#__PURE__*/ P(/* @__PURE__ */ t({
 	__name: "CursorPagination",
 	props: {
 		hasPrevious: { type: Boolean },
@@ -738,36 +738,36 @@ var we = /* @__PURE__ */ n({
 		"first"
 	],
 	setup(e, { emit: t }) {
-		let n = e, r = t;
+		let n = e, i = t;
 		function a() {
-			!n.busy && n.hasPrevious && r("previous");
+			!n.busy && n.hasPrevious && i("previous");
 		}
 		function o() {
-			!n.busy && n.nextCursor && r("next");
+			!n.busy && n.nextCursor && i("next");
 		}
 		function s() {
-			!n.busy && n.hasCursor && r("first");
+			!n.busy && n.hasCursor && i("first");
 		}
-		return (t, n) => (i(), L("nav", {
+		return (t, n) => (r(), L("nav", {
 			class: "cursor-pagination",
 			"aria-label": e.label,
 			"aria-busy": e.busy
-		}, [C("div", Ue, [C("span", We, "本页 " + x(e.itemCount) + " 个", 1), C("div", Ge, [
-			e.hasCursor ? (i(), L("button", {
+		}, [w("div", Ue, [w("span", We, "本页 " + j(e.itemCount) + " 个", 1), w("div", Ge, [
+			e.hasCursor ? (r(), L("button", {
 				key: 0,
 				type: "button",
 				class: "cursor-pagination__first",
 				"data-cursor-first": "",
 				disabled: e.busy,
 				onClick: s
-			}, "返回首页", 8, Ke)) : m("", !0),
-			C("button", {
+			}, "返回首页", 8, Ke)) : p("", !0),
+			w("button", {
 				type: "button",
 				"data-cursor-previous": "",
 				disabled: e.busy || !e.hasPrevious,
 				onClick: a
 			}, "上一页", 8, qe),
-			C("button", {
+			w("button", {
 				type: "button",
 				"data-cursor-next": "",
 				disabled: e.busy || !e.nextCursor,
@@ -833,83 +833,83 @@ function nt(e) {
 	let t = new URLSearchParams({ page_size: "20" });
 	return e.cursor && t.set("cursor", e.cursor), e.q && t.set("q", e.q), e.operation && t.set("operation_key[]", e.operation), e.state && t.set("control_state[]", e.state), e.created_from && t.set("created_from", tt(e.created_from, !1)), e.created_to && t.set("created_before", tt(e.created_to, !0)), t;
 }
-function rt(t, n) {
-	let r = j(et(t())), i = j(null), a = j([]), s = k(() => a.value.length > 0), c = y(!1), l = y(!1), u = y(""), d = !1, f, m;
-	function h() {
-		f?.abort(), f = void 0, m = void 0, l.value = !1;
+function rt(e, t) {
+	let n = N(et(e())), r = N(null), i = N([]), o = O(() => i.value.length > 0), s = F(!1), c = F(!1), u = F(""), d = !1, f, p;
+	function m() {
+		f?.abort(), f = void 0, p = void 0, c.value = !1;
 	}
-	function g(e) {
-		return e.cursor === r.value.cursor && $e.every((t) => e[t] === r.value[t]) ? !1 : (h(), r.value = e, i.value = null, u.value = "", !0);
+	function h(e) {
+		return e.cursor === n.value.cursor && $e.every((t) => e[t] === n.value[t]) ? !1 : (m(), n.value = e, r.value = null, u.value = "", !0);
 	}
-	function _(e = !1, a) {
-		if (d || !c.value || t().view !== "list") return Promise.resolve();
-		if (m) return e || (l.value = !0), m;
+	function g(i = !1, a) {
+		if (d || !s.value || e().view !== "list") return Promise.resolve();
+		if (p) return i || (c.value = !0), p;
 		let o = new AbortController();
-		return f = o, l.value = !e || !i.value, m = (async () => {
+		return f = o, c.value = !i || !r.value, p = (async () => {
 			try {
-				let t = await n.api.request(`/batches?${nt(r.value)}`, {
+				let e = await t.api.request(`/batches?${nt(n.value)}`, {
 					method: "GET",
 					signal: o.signal
 				});
 				if (o.signal.aborted || a && !a()) return;
-				let s = i.value, c = Qe(t);
-				i.value = c, u.value = "", e && s && (s.items.length !== c.items.length || s.items.some((e, t) => e.id !== c.items[t]?.id)) && n.callbacks.notify?.("批次列表已更新");
+				let s = r.value, c = Qe(e);
+				r.value = c, u.value = "", i && s && (s.items.length !== c.items.length || s.items.some((e, t) => e.id !== c.items[t]?.id)) && t.callbacks.notify?.("批次列表已更新");
 			} catch (e) {
 				if (o.signal.aborted || e instanceof Error && e.name === "AbortError") return;
 				u.value = e instanceof Error ? e.message : "读取批次失败，请重试", e instanceof Error && "status" in e && e.status === 401 && !u.value.includes("登录") && (u.value += "，请重新登录后返回");
 			}
 		})().finally(() => {
-			f === o && (f = void 0, m = void 0, l.value = !1);
-		}), m;
+			f === o && (f = void 0, p = void 0, c.value = !1);
+		}), p;
+	}
+	function _(e) {
+		return h(et({
+			...n.value,
+			...e
+		})), t.callbacks.updateNavigation(e), g();
 	}
 	function v(e) {
-		return g(et({
-			...r.value,
-			...e
-		})), n.callbacks.updateNavigation(e), _();
-	}
-	function b(e) {
-		return a.value = [], v({
+		return i.value = [], _({
 			...e,
 			cursor: ""
 		});
 	}
+	function y() {
+		if (!s.value || c.value || !r.value?.nextCursor) return;
+		let e = r.value.nextCursor;
+		return i.value = [...i.value, n.value.cursor || ""], _({ cursor: e });
+	}
 	function x() {
-		if (!c.value || l.value || !i.value?.nextCursor) return;
-		let e = i.value.nextCursor;
-		return a.value = [...a.value, r.value.cursor || ""], v({ cursor: e });
+		let e = i.value;
+		if (s.value && !c.value && e.length) return i.value = e.slice(0, -1), _({ cursor: e[e.length - 1] });
 	}
 	function S() {
-		let e = a.value;
-		if (c.value && !l.value && e.length) return a.value = e.slice(0, -1), v({ cursor: e[e.length - 1] });
+		if (s.value && !c.value && n.value.cursor) return i.value = [], _({ cursor: "" });
 	}
-	function C() {
-		if (c.value && !l.value && r.value.cursor) return a.value = [], v({ cursor: "" });
+	function C(e) {
+		s.value = e, e || m();
 	}
-	function w(e) {
-		c.value = e, e || h();
-	}
-	return o(t, (e) => {
-		e.view === "list" ? g(et(e)) && (a.value = [], c.value && _()) : h();
-	}, { deep: !0 }), p(() => {
-		d = !0, h();
+	return a(e, (e) => {
+		e.view === "list" ? h(et(e)) && (i.value = [], s.value && g()) : m();
+	}, { deep: !0 }), l(() => {
+		d = !0, m();
 	}), {
-		navigation: e(r),
-		items: k(() => i.value?.items ?? []),
-		summary: k(() => i.value?.summary ?? {}),
-		nextCursor: k(() => i.value?.nextCursor ?? null),
-		loading: e(l),
-		visible: e(c),
-		error: e(u),
-		hasPrevious: s,
-		stale: k(() => !i.value),
-		refresh: _,
-		setVisible: w,
-		applyFilters: b,
-		next: x,
-		previous: S,
-		first: C,
-		resetFilters: () => b({
+		navigation: b(n),
+		items: O(() => r.value?.items ?? []),
+		summary: O(() => r.value?.summary ?? {}),
+		nextCursor: O(() => r.value?.nextCursor ?? null),
+		loading: b(c),
+		visible: b(s),
+		error: b(u),
+		hasPrevious: o,
+		stale: O(() => !r.value),
+		refresh: g,
+		setVisible: C,
+		applyFilters: v,
+		next: y,
+		previous: x,
+		first: S,
+		resetFilters: () => v({
 			q: "",
 			operation: "",
 			state: "",
@@ -947,32 +947,32 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 ], Jt = {
 	key: 1,
 	class: "bl-secondary"
-}, Yt = { class: "bl-results" }, Xt = ["disabled", "onClick"], Zt = ["disabled", "onClick"], Qt = { class: "bl-date" }, $t = ["disabled", "onClick"], en = /*#__PURE__*/ F(/* @__PURE__ */ n({
+}, Yt = { class: "bl-results" }, Xt = ["disabled", "onClick"], Zt = ["disabled", "onClick"], Qt = { class: "bl-date" }, $t = ["disabled", "onClick"], en = /*#__PURE__*/ P(/* @__PURE__ */ t({
 	__name: "BulkList",
 	props: {
 		navigation: {},
 		deps: {}
 	},
 	setup(e, { expose: t }) {
-		let n = e, r = rt(() => n.navigation, n.deps), { navigation: l, items: u, summary: f, nextCursor: p, loading: h, visible: b, error: w, hasPrevious: T, stale: E } = r, A = y(null), j = y(""), ee = y(), N = {
+		let n = e, c = rt(() => n.navigation, n.deps), { navigation: l, items: u, summary: f, nextCursor: m, loading: h, visible: y, error: b, hasPrevious: x, stale: T } = c, E = F(null), k = F(""), M = F(), N = {
 			plan_check: "查询套餐",
 			token_refresh: "刷新 AT",
 			password_setup: "补密码",
 			twofa_setup: "补 2FA",
 			codex_retry: "补 Codex",
 			account_completion: "组合补全"
-		}, F = (e) => e === "active" || e === "settling" ? "active" : [
+		}, ee = (e) => e === "active" || e === "settling" ? "active" : [
 			"paused",
 			"cancel_requested",
 			"stop_requested"
-		].includes(e) ? "warning" : "neutral", I = {
+		].includes(e) ? "warning" : "neutral", P = {
 			active: "执行中",
 			paused: "已暂停",
 			cancel_requested: "取消中",
 			stop_requested: "停止中",
 			ended: "已结束"
 		}, z = {
-			...I,
+			...P,
 			settling: "汇总中",
 			completed: "已完成",
 			preparing: "准备中"
@@ -998,7 +998,7 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 		function re(e, t = "—") {
 			return e == null || e === "" ? t : String(e);
 		}
-		let ie = k(() => u.value.map((e) => {
+		let ie = O(() => u.value.map((e) => {
 			let t = ne(e.summary ?? e.counts), r = {};
 			for (let [e, n] of Object.entries(t)) W(n) !== null && (r[e] = n);
 			let i = W(e.target_count), a = i === 0 || Object.keys(r).length > 0;
@@ -1017,7 +1017,7 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 				percent: f,
 				createdAt: n.deps.callbacks.formatDateTime(e.created_at)
 			};
-		})), G = k(() => {
+		})), G = O(() => {
 			let e = W(f.value.success_targets), t = W(f.value.partial_success_targets), n = W(f.value.failed_targets), r = W(f.value.attention_targets);
 			r !== null && n !== null && (n += r);
 			let i = e !== null && t !== null && n !== null ? e + t + n : null;
@@ -1031,7 +1031,7 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 		function K(e, t) {
 			return (100 * e / t).toFixed(1);
 		}
-		let ae = k(() => {
+		let ae = O(() => {
 			let e = W(f.value.total_batches), t = W(f.value.paused_batches), n = W(f.value.ended_batches), r = G.value;
 			return [
 				{
@@ -1040,7 +1040,7 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 					value: e,
 					unit: "批",
 					tone: "neutral",
-					detail: J.value.length ? "当前筛选" : "全部批次"
+					detail: oe.value.length ? "当前筛选" : "全部批次"
 				},
 				{
 					key: "active_batches",
@@ -1087,7 +1087,7 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 				...e,
 				display: e.value === null ? "—" : e.key === "success_rate" ? e.value.toFixed(1) : e.value.toLocaleString("zh-CN")
 			}));
-		}), q = k(() => {
+		}), q = O(() => {
 			let { success: e, partial: t, failed: n, total: r } = G.value;
 			return r ? [
 				{
@@ -1109,12 +1109,12 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 				...e,
 				width: `${100 * e.value / r}%`
 			})) : [];
-		}), J = k(() => {
+		}), oe = O(() => {
 			let e = l.value;
 			return [
 				["q", e.q ? `批次：${e.q}` : ""],
 				["operation", e.operation ? `操作：${N[e.operation] || e.operation}` : ""],
-				["state", e.state ? `状态：${I[e.state] || e.state}` : ""],
+				["state", e.state ? `状态：${P[e.state] || e.state}` : ""],
 				["date", e.created_from || e.created_to ? `创建日期：${e.created_from || "不限"} 至 ${e.created_to || "不限"}` : ""]
 			].filter(([, e]) => e).map(([e, t]) => ({
 				key: e,
@@ -1122,159 +1122,159 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 				removeLabel: `移除${t}`
 			}));
 		});
-		o(() => l.value.q, (e) => {
-			j.value = e || "";
-		}, { immediate: !0 }), o(() => n.navigation.view, () => {
-			A.value = null;
+		a(() => l.value.q, (e) => {
+			k.value = e || "";
+		}, { immediate: !0 }), a(() => n.navigation.view, () => {
+			E.value = null;
 		});
-		function oe(e) {
-			e === "date" ? r.applyFilters({
+		function J(e) {
+			e === "date" ? c.applyFilters({
 				created_from: "",
 				created_to: ""
-			}) : r.applyFilters({ [e]: "" });
+			}) : c.applyFilters({ [e]: "" });
 		}
 		function se(e, t) {
-			r.applyFilters({ [e]: t });
+			c.applyFilters({ [e]: t });
 		}
 		function Y(e, t, n) {
-			n.detail <= 0 || (se(e, t), A.value = null);
+			n.detail <= 0 || (se(e, t), E.value = null);
 		}
 		function ce() {
-			r.applyFilters({ q: j.value.trim() }), A.value = null;
+			c.applyFilters({ q: k.value.trim() }), E.value = null;
 		}
-		function X(e, t) {
-			b.value && !E.value && n.deps.callbacks.navigate("detail", {
+		function le(e, t) {
+			y.value && !T.value && n.deps.callbacks.navigate("detail", {
 				batch_id: e,
 				...t ? { result_state: t } : {}
 			});
 		}
-		function le(e) {
-			b.value && !E.value && n.deps.callbacks.navigate("detail", { batch_id: e }, !0);
+		function ue(e) {
+			y.value && !T.value && n.deps.callbacks.navigate("detail", { batch_id: e }, !0);
 		}
-		function ue() {
+		function de() {
 			let e = window.getSelection();
-			return E.value || !(e?.toString() && ee.value?.contains(e.anchorNode));
+			return T.value || !(e?.toString() && M.value?.contains(e.anchorNode));
 		}
-		async function de(e = !1) {
-			ue() && await r.refresh(e, ue);
+		async function fe(e = !1) {
+			de() && await c.refresh(e, de);
 		}
-		function fe(e) {
-			e || (A.value = null), r.setVisible(e);
+		function pe(e) {
+			e || (E.value = null), c.setVisible(e);
 		}
 		return t({
-			refresh: de,
-			setVisible: fe
-		}), (t, n) => (i(), L("section", {
+			refresh: fe,
+			setVisible: pe
+		}), (t, n) => (r(), L("section", {
 			class: "ui-list bl-root",
 			"aria-label": "批次列表",
-			"aria-busy": P(h)
+			"aria-busy": _(h)
 		}, [
-			ae.value.length ? (i(), L("div", {
+			ae.value.length ? (r(), L("div", {
 				key: 0,
 				class: "bl-kpis",
-				style: v({ "--bl-kpi-count": ae.value.length }),
+				style: S({ "--bl-kpi-count": ae.value.length }),
 				"aria-label": "当前筛选范围的全部批次统计",
 				title: "统计覆盖当前筛选范围的全部批次；同一账号在不同批次分别计数，批次内取账号当前结果。"
-			}, [(i(!0), L(_, null, c(ae.value, (e) => (i(), L("div", {
+			}, [(r(!0), L(v, null, s(ae.value, (e) => (r(), L("div", {
 				key: e.key,
-				class: O(["bl-kpi", `is-${e.tone}`]),
+				class: I(["bl-kpi", `is-${e.tone}`]),
 				"data-bulk-stat": e.key,
 				title: e.key === "success_rate" ? "成功率 = 成功 ÷（成功 + 部分成功 + 失败），不含待执行、取消和未执行。" : void 0
 			}, [
-				C("span", null, x(e.label), 1),
-				C("div", ot, [C("strong", { title: e.display }, [R(x(e.display), 1), e.value === null ? m("", !0) : (i(), L("small", ct, x(e.unit), 1))], 8, st), e.detail ? (i(), L("span", {
+				w("span", null, j(e.label), 1),
+				w("div", ot, [w("strong", { title: e.display }, [R(j(e.display), 1), e.value === null ? p("", !0) : (r(), L("small", ct, j(e.unit), 1))], 8, st), e.detail ? (r(), L("span", {
 					key: 0,
 					class: "bl-kpi-detail",
 					title: e.detail
-				}, x(e.detail), 9, lt)) : m("", !0)]),
-				e.key === "success_rate" && q.value.length ? (i(), L("span", {
+				}, j(e.detail), 9, lt)) : p("", !0)]),
+				e.key === "success_rate" && q.value.length ? (r(), L("span", {
 					key: 0,
 					class: "bl-kpi-rail",
 					role: "img",
 					"aria-label": q.value.map((e) => `${e.label} ${e.value}`).join("，")
-				}, [(i(!0), L(_, null, c(q.value, (e) => (i(), L("i", {
+				}, [(r(!0), L(v, null, s(q.value, (e) => (r(), L("i", {
 					key: e.key,
-					class: O(`is-${e.key}`),
-					style: v({ width: e.width }),
+					class: I(`is-${e.key}`),
+					style: S({ width: e.width }),
 					"aria-hidden": "true"
-				}, null, 6))), 128))], 8, ut)) : m("", !0)
-			], 10, at))), 128))], 4)) : m("", !0),
-			C("div", dt, [C("div", ft, [P(f).total_batches == null ? m("", !0) : (i(), L("span", pt, x(Number(P(f).total_batches).toLocaleString("zh-CN")) + " 批", 1)), d(V, {
-				items: J.value,
-				onRemove: oe
-			}, null, 8, ["items"])]), C("div", mt, [
-				J.value.length ? (i(), L("button", {
+				}, null, 6))), 128))], 8, ut)) : p("", !0)
+			], 10, at))), 128))], 4)) : p("", !0),
+			w("div", dt, [w("div", ft, [_(f).total_batches == null ? p("", !0) : (r(), L("span", pt, j(Number(_(f).total_batches).toLocaleString("zh-CN")) + " 批", 1)), d(V, {
+				items: oe.value,
+				onRemove: J
+			}, null, 8, ["items"])]), w("div", mt, [
+				oe.value.length ? (r(), L("button", {
 					key: 0,
 					type: "button",
 					class: "ui-link",
-					onClick: n[0] ||= (...e) => P(r).resetFilters && P(r).resetFilters(...e)
-				}, "清除筛选")) : m("", !0),
-				C("button", {
+					onClick: n[0] ||= (...e) => _(c).resetFilters && _(c).resetFilters(...e)
+				}, "清除筛选")) : p("", !0),
+				w("button", {
 					type: "button",
 					class: "ui-button ui-refresh-button",
-					disabled: P(h),
-					onClick: n[1] ||= (e) => P(r).refresh()
-				}, x(P(h) ? "刷新中…" : "刷新"), 9, ht),
-				C("button", {
+					disabled: _(h),
+					onClick: n[1] ||= (e) => _(c).refresh()
+				}, j(_(h) ? "刷新中…" : "刷新"), 9, ht),
+				w("button", {
 					type: "button",
 					class: "ui-button ui-button--primary",
 					onClick: n[2] ||= (t) => e.deps.callbacks.navigate("create")
 				}, "新建批次")
 			])]),
-			P(w) ? (i(), L("div", gt, [
-				C("span", null, x(P(w)), 1),
-				C("button", {
+			_(b) ? (r(), L("div", gt, [
+				w("span", null, j(_(b)), 1),
+				w("button", {
 					type: "button",
 					class: "ui-link",
-					disabled: P(h),
-					onClick: n[3] ||= (e) => P(r).refresh()
+					disabled: _(h),
+					onClick: n[3] ||= (e) => _(c).refresh()
 				}, "重试", 8, _t),
-				P(E) && P(l).cursor ? (i(), L("button", {
+				_(T) && _(l).cursor ? (r(), L("button", {
 					key: 0,
 					class: "ui-link",
 					type: "button",
-					disabled: P(h),
-					onClick: n[4] ||= (...e) => P(r).first && P(r).first(...e)
-				}, " 返回首页", 8, vt)) : m("", !0),
-				P(E) && P(T) ? (i(), L("button", {
+					disabled: _(h),
+					onClick: n[4] ||= (...e) => _(c).first && _(c).first(...e)
+				}, " 返回首页", 8, vt)) : p("", !0),
+				_(T) && _(x) ? (r(), L("button", {
 					key: 1,
 					class: "ui-link",
 					type: "button",
-					disabled: P(h),
-					onClick: n[5] ||= (...e) => P(r).previous && P(r).previous(...e)
-				}, " 上一页 ", 8, yt)) : m("", !0)
-			])) : m("", !0),
-			C("div", {
+					disabled: _(h),
+					onClick: n[5] ||= (...e) => _(c).previous && _(c).previous(...e)
+				}, " 上一页 ", 8, yt)) : p("", !0)
+			])) : p("", !0),
+			w("div", {
 				ref_key: "tableHost",
-				ref: ee,
+				ref: M,
 				class: "ui-table-scroll bl-table-wrap",
 				tabindex: "0",
 				role: "region",
 				"aria-label": "批次列表内容"
-			}, [C("table", bt, [C("thead", null, [C("tr", null, [
-				C("th", xt, [d(B, {
+			}, [w("table", bt, [w("thead", null, [w("tr", null, [
+				w("th", xt, [d(B, {
 					label: "批次名称或编号",
 					"trigger-label": "批次",
-					active: !!P(l).q,
-					summary: P(l).q,
-					open: A.value === "q",
-					"onUpdate:open": n[8] ||= (e) => A.value = e ? "q" : null
+					active: !!_(l).q,
+					summary: _(l).q,
+					open: E.value === "q",
+					"onUpdate:open": n[8] ||= (e) => E.value = e ? "q" : null
 				}, {
-					default: a(() => [C("form", {
+					default: i(() => [w("form", {
 						class: "bl-filter-fields",
 						onSubmit: D(ce, ["prevent"])
-					}, [C("label", null, [n[27] ||= R("名称或批次号", -1), s(C("input", {
-						"onUpdate:modelValue": n[6] ||= (e) => j.value = e,
+					}, [w("label", null, [n[27] ||= R("名称或批次号", -1), o(w("input", {
+						"onUpdate:modelValue": n[6] ||= (e) => k.value = e,
 						type: "search",
 						placeholder: "搜索批次名称或编号",
 						autocomplete: "off"
-					}, null, 512), [[M, j.value]])]), C("div", St, [C("button", {
+					}, null, 512), [[A, k.value]])]), w("div", St, [w("button", {
 						type: "button",
-						disabled: !P(l).q && !j.value,
+						disabled: !_(l).q && !k.value,
 						onClick: n[7] ||= (e) => {
-							oe("q"), A.value = null;
+							J("q"), E.value = null;
 						}
-					}, "清除此列", 8, Ct), n[28] ||= C("button", {
+					}, "清除此列", 8, Ct), n[28] ||= w("button", {
 						class: "list-filter-primary",
 						type: "submit"
 					}, "完成", -1)])], 32)]),
@@ -1284,44 +1284,44 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 					"summary",
 					"open"
 				])]),
-				C("th", null, [d(B, {
+				w("th", null, [d(B, {
 					label: "操作类型",
-					active: !!P(l).operation,
-					summary: N[P(l).operation || ""] || P(l).operation,
-					open: A.value === "operation",
-					"onUpdate:open": n[13] ||= (e) => A.value = e ? "operation" : null
+					active: !!_(l).operation,
+					summary: N[_(l).operation || ""] || _(l).operation,
+					open: E.value === "operation",
+					"onUpdate:open": n[13] ||= (e) => E.value = e ? "operation" : null
 				}, {
-					default: a(() => [C("fieldset", wt, [
-						n[30] ||= C("legend", { class: "ui-sr-only" }, "操作类型", -1),
-						C("label", Tt, [C("input", {
+					default: i(() => [w("fieldset", wt, [
+						n[30] ||= w("legend", { class: "ui-sr-only" }, "操作类型", -1),
+						w("label", Tt, [w("input", {
 							type: "radio",
 							name: "bulk-list-operation",
 							value: "",
-							checked: !P(l).operation,
+							checked: !_(l).operation,
 							onChange: n[9] ||= (e) => se("operation", ""),
 							onClick: n[10] ||= (e) => Y("operation", "", e)
 						}, null, 40, Et), n[29] ||= R("全部操作", -1)]),
-						(i(), L(_, null, c(N, (e, t) => C("label", {
+						(r(), L(v, null, s(N, (e, t) => w("label", {
 							class: "list-filter-option",
 							key: t
-						}, [C("input", {
+						}, [w("input", {
 							type: "radio",
 							name: "bulk-list-operation",
 							value: t,
-							checked: P(l).operation === t,
+							checked: _(l).operation === t,
 							onChange: (e) => se("operation", t),
 							onClick: (e) => Y("operation", t, e)
-						}, null, 40, Dt), R(x(e), 1)])), 64))
-					]), C("div", Ot, [C("button", {
+						}, null, 40, Dt), R(j(e), 1)])), 64))
+					]), w("div", Ot, [w("button", {
 						type: "button",
-						disabled: !P(l).operation,
+						disabled: !_(l).operation,
 						onClick: n[11] ||= (e) => {
-							oe("operation"), A.value = null;
+							J("operation"), E.value = null;
 						}
-					}, "清除此列", 8, kt), C("button", {
+					}, "清除此列", 8, kt), w("button", {
 						type: "button",
 						class: "list-filter-primary",
-						onClick: n[12] ||= (e) => A.value = null
+						onClick: n[12] ||= (e) => E.value = null
 					}, "完成")])]),
 					_: 1
 				}, 8, [
@@ -1329,44 +1329,44 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 					"summary",
 					"open"
 				])]),
-				C("th", null, [d(B, {
+				w("th", null, [d(B, {
 					label: "状态",
-					active: !!P(l).state,
-					summary: I[P(l).state || ""] || P(l).state,
-					open: A.value === "state",
-					"onUpdate:open": n[18] ||= (e) => A.value = e ? "state" : null
+					active: !!_(l).state,
+					summary: P[_(l).state || ""] || _(l).state,
+					open: E.value === "state",
+					"onUpdate:open": n[18] ||= (e) => E.value = e ? "state" : null
 				}, {
-					default: a(() => [C("fieldset", At, [
-						n[32] ||= C("legend", { class: "ui-sr-only" }, "运行状态", -1),
-						C("label", jt, [C("input", {
+					default: i(() => [w("fieldset", At, [
+						n[32] ||= w("legend", { class: "ui-sr-only" }, "运行状态", -1),
+						w("label", jt, [w("input", {
 							type: "radio",
 							name: "bulk-list-state",
 							value: "",
-							checked: !P(l).state,
+							checked: !_(l).state,
 							onChange: n[14] ||= (e) => se("state", ""),
 							onClick: n[15] ||= (e) => Y("state", "", e)
 						}, null, 40, Mt), n[31] ||= R("全部状态", -1)]),
-						(i(), L(_, null, c(I, (e, t) => C("label", {
+						(r(), L(v, null, s(P, (e, t) => w("label", {
 							class: "list-filter-option",
 							key: t
-						}, [C("input", {
+						}, [w("input", {
 							type: "radio",
 							name: "bulk-list-state",
 							value: t,
-							checked: P(l).state === t,
+							checked: _(l).state === t,
 							onChange: (e) => se("state", t),
 							onClick: (e) => Y("state", t, e)
-						}, null, 40, Nt), R(x(e), 1)])), 64))
-					]), C("div", Pt, [C("button", {
+						}, null, 40, Nt), R(j(e), 1)])), 64))
+					]), w("div", Pt, [w("button", {
 						type: "button",
-						disabled: !P(l).state,
+						disabled: !_(l).state,
 						onClick: n[16] ||= (e) => {
-							oe("state"), A.value = null;
+							J("state"), E.value = null;
 						}
-					}, "清除此列", 8, Ft), C("button", {
+					}, "清除此列", 8, Ft), w("button", {
 						type: "button",
 						class: "list-filter-primary",
-						onClick: n[17] ||= (e) => A.value = null
+						onClick: n[17] ||= (e) => E.value = null
 					}, "完成")])]),
 					_: 1
 				}, 8, [
@@ -1374,38 +1374,38 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 					"summary",
 					"open"
 				])]),
-				n[35] ||= C("th", null, "完成进度", -1),
-				n[36] ||= C("th", null, "当前结果", -1),
-				C("th", null, [d(B, {
+				n[35] ||= w("th", null, "完成进度", -1),
+				n[36] ||= w("th", null, "当前结果", -1),
+				w("th", null, [d(B, {
 					label: "创建时间",
-					active: !!(P(l).created_from || P(l).created_to),
-					summary: `${P(l).created_from || "不限"} 至 ${P(l).created_to || "不限"}`,
-					open: A.value === "date",
-					"onUpdate:open": n[25] ||= (e) => A.value = e ? "date" : null
+					active: !!(_(l).created_from || _(l).created_to),
+					summary: `${_(l).created_from || "不限"} 至 ${_(l).created_to || "不限"}`,
+					open: E.value === "date",
+					"onUpdate:open": n[25] ||= (e) => E.value = e ? "date" : null
 				}, {
-					default: a(() => [C("div", It, [
-						C("label", null, [n[33] ||= R("开始日期", -1), C("input", {
+					default: i(() => [w("div", It, [
+						w("label", null, [n[33] ||= R("开始日期", -1), w("input", {
 							type: "date",
-							value: P(l).created_from,
+							value: _(l).created_from,
 							onChange: n[19] ||= (e) => se("created_from", e.target.value),
-							onKeydown: n[20] ||= g(D((e) => A.value = null, ["prevent"]), ["enter"])
+							onKeydown: n[20] ||= g(D((e) => E.value = null, ["prevent"]), ["enter"])
 						}, null, 40, Lt)]),
-						C("label", null, [n[34] ||= R("截止日期", -1), C("input", {
+						w("label", null, [n[34] ||= R("截止日期", -1), w("input", {
 							type: "date",
-							value: P(l).created_to,
+							value: _(l).created_to,
 							onChange: n[21] ||= (e) => se("created_to", e.target.value),
-							onKeydown: n[22] ||= g(D((e) => A.value = null, ["prevent"]), ["enter"])
+							onKeydown: n[22] ||= g(D((e) => E.value = null, ["prevent"]), ["enter"])
 						}, null, 40, Rt)]),
-						C("div", zt, [C("button", {
+						w("div", zt, [w("button", {
 							type: "button",
-							disabled: !(P(l).created_from || P(l).created_to),
+							disabled: !(_(l).created_from || _(l).created_to),
 							onClick: n[23] ||= (e) => {
-								oe("date"), A.value = null;
+								J("date"), E.value = null;
 							}
-						}, "清除此列", 8, Bt), C("button", {
+						}, "清除此列", 8, Bt), w("button", {
 							type: "button",
 							class: "list-filter-primary",
-							onClick: n[24] ||= (e) => A.value = null
+							onClick: n[24] ||= (e) => E.value = null
 						}, "完成")])
 					])]),
 					_: 1
@@ -1414,84 +1414,84 @@ var it = ["aria-busy"], at = ["data-bulk-stat", "title"], ot = { class: "bl-kpi-
 					"summary",
 					"open"
 				])]),
-				n[37] ||= C("th", null, "操作", -1)
-			])]), C("tbody", null, [(i(!0), L(_, null, c(ie.value, (e) => (i(), L("tr", {
+				n[37] ||= w("th", null, "操作", -1)
+			])]), w("tbody", null, [(r(!0), L(v, null, s(ie.value, (e) => (r(), L("tr", {
 				key: e.id,
 				"data-bulk-row": e.id
 			}, [
-				C("td", Ht, [C("button", {
+				w("td", Ht, [w("button", {
 					type: "button",
 					class: "ui-link bl-name",
 					"data-bulk-open": "",
-					disabled: P(E),
+					disabled: _(T),
 					title: e.name,
-					onClick: (t) => X(e.id)
-				}, x(e.name), 9, Ut), C("span", {
+					onClick: (t) => le(e.id)
+				}, j(e.name), 9, Ut), w("span", {
 					class: "bl-secondary",
 					title: `批次 #${e.id}`
-				}, "#" + x(e.id), 9, Wt)]),
-				C("td", null, x(e.operation), 1),
-				C("td", null, [C("span", { class: O(["ui-badge bl-status", `ui-badge--${F(e.state)}`]) }, x(e.status), 3)]),
-				C("td", Gt, [e.total !== null && e.done !== null ? (i(), L(_, { key: 0 }, [C("span", Kt, [R(x(e.done) + " / " + x(e.total) + " ", 1), C("span", null, x(e.percent) + "%", 1)]), C("progress", {
+				}, "#" + j(e.id), 9, Wt)]),
+				w("td", null, j(e.operation), 1),
+				w("td", null, [w("span", { class: I(["ui-badge bl-status", `ui-badge--${ee(e.state)}`]) }, j(e.status), 3)]),
+				w("td", Gt, [e.total !== null && e.done !== null ? (r(), L(v, { key: 0 }, [w("span", Kt, [R(j(e.done) + " / " + j(e.total) + " ", 1), w("span", null, j(e.percent) + "%", 1)]), w("progress", {
 					value: e.done,
 					max: Math.max(1, e.total),
 					"aria-label": `已结束 ${e.done} 个，共 ${e.total} 个`
-				}, null, 8, qt)], 64)) : (i(), L("span", Jt, x(e.total === null ? "名单准备中" : "结果待汇总"), 1))]),
-				C("td", null, [C("div", Yt, [C("button", {
+				}, null, 8, qt)], 64)) : (r(), L("span", Jt, j(e.total === null ? "名单准备中" : "结果待汇总"), 1))]),
+				w("td", null, [w("div", Yt, [w("button", {
 					type: "button",
 					class: "bl-result is-success",
 					"data-bulk-result": "success",
-					disabled: P(E) || !e.counts.success,
-					onClick: (t) => X(e.id, "success")
-				}, " 成功 " + x(e.known ? e.counts.success || 0 : "—"), 9, Xt), C("button", {
+					disabled: _(T) || !e.counts.success,
+					onClick: (t) => le(e.id, "success")
+				}, " 成功 " + j(e.known ? e.counts.success || 0 : "—"), 9, Xt), w("button", {
 					type: "button",
 					class: "bl-result is-failed",
 					"data-bulk-result": "failed",
-					disabled: P(E) || !e.counts.failed,
-					onClick: (t) => X(e.id, "failed")
-				}, " 失败 " + x(e.known ? e.counts.failed || 0 : "—"), 9, Zt)])]),
-				C("td", Qt, x(e.createdAt), 1),
-				C("td", null, [C("button", {
+					disabled: _(T) || !e.counts.failed,
+					onClick: (t) => le(e.id, "failed")
+				}, " 失败 " + j(e.known ? e.counts.failed || 0 : "—"), 9, Zt)])]),
+				w("td", Qt, j(e.createdAt), 1),
+				w("td", null, [w("button", {
 					type: "button",
 					class: "ui-link",
 					"data-bulk-report": "",
-					disabled: P(E),
-					onClick: (t) => le(e.id)
+					disabled: _(T),
+					onClick: (t) => ue(e.id)
 				}, " 查看报告 ", 8, $t)])
-			], 8, Vt))), 128)), ie.value.length ? m("", !0) : (i(), S(H, {
+			], 8, Vt))), 128)), ie.value.length ? p("", !0) : (r(), C(H, {
 				key: 0,
 				colspan: 7,
-				loading: P(h),
-				error: P(w) ? " " : "",
+				loading: _(h),
+				error: _(b) ? " " : "",
 				"loading-title": "正在加载批次…",
 				"error-title": "暂时无法读取批次",
-				title: J.value.length ? "没有匹配的批次" : "还没有批次",
+				title: oe.value.length ? "没有匹配的批次" : "还没有批次",
 				text: "选择操作和账号范围，即可集中执行与追踪结果。"
 			}, {
-				default: a(() => [!P(h) && !P(w) ? (i(), L("button", {
+				default: i(() => [!_(h) && !_(b) ? (r(), L("button", {
 					key: 0,
 					type: "button",
 					class: "ui-button ui-button--primary",
 					"data-bulk-create": "",
 					onClick: n[26] ||= (t) => e.deps.callbacks.navigate("create")
-				}, "新建批次")) : m("", !0)]),
+				}, "新建批次")) : p("", !0)]),
 				_: 1
 			}, 8, [
 				"loading",
 				"error",
 				"title"
 			]))])])], 512),
-			P(E) ? m("", !0) : (i(), S(Ye, {
+			_(T) ? p("", !0) : (r(), C(Ye, {
 				key: 2,
-				"has-previous": P(T),
-				"next-cursor": P(p),
-				"item-count": P(u).length,
-				"has-cursor": !!P(l).cursor,
-				busy: P(h),
+				"has-previous": _(x),
+				"next-cursor": _(m),
+				"item-count": _(u).length,
+				"has-cursor": !!_(l).cursor,
+				busy: _(h),
 				label: "批次分页",
-				onPrevious: P(r).previous,
-				onNext: P(r).next,
-				onFirst: P(r).first
+				onPrevious: _(c).previous,
+				onNext: _(c).next,
+				onFirst: _(c).first
 			}, null, 8, [
 				"has-previous",
 				"next-cursor",
@@ -1549,20 +1549,20 @@ function cn(e) {
 		} catch {
 			return null;
 		}
-	}, r = y(t()), i = y(null), a = y(null), o = y({}), s = y(null), c = y(!1), l = y(!1), u = y(!1), d = y(""), f = y(""), m = y(""), h = y(0), g = /* @__PURE__ */ new Map(), _ = /* @__PURE__ */ new Set(), v = 0, b = !1, x = !0, S = !1, C = null, w = null, T = null, E = null, D, O = k(() => a.value?.operations || []), A = k(() => O.value.find((e) => e.key === r.value.operation_key)), j = k(() => String(A.value?.effective_settings?.config_revision ?? A.value?.config_revision ?? a.value?.config_revision ?? "")), M = k(() => i.value?.state || i.value?.status || ""), ee = k(() => M.value === "preparing"), N = k(() => Number(a.value?.limits?.concurrency_max) || 128), P = k(() => {
+	}, r = F(t()), i = F(null), a = F(null), o = F({}), s = F(null), c = F(!1), u = F(!1), d = F(!1), f = F(""), p = F(""), m = F(""), h = F(0), g = /* @__PURE__ */ new Map(), _ = /* @__PURE__ */ new Set(), v = 0, y = !1, b = !0, x = !1, S = null, C = null, w = null, T = null, E, D = O(() => a.value?.operations || []), k = O(() => D.value.find((e) => e.key === r.value.operation_key)), A = O(() => String(k.value?.effective_settings?.config_revision ?? k.value?.config_revision ?? a.value?.config_revision ?? "")), j = O(() => i.value?.state || i.value?.status || ""), M = O(() => j.value === "preparing"), N = O(() => Number(a.value?.limits?.concurrency_max) || 128), ee = O(() => {
 		h.value;
 		try {
 			return e.intents.pending();
 		} catch {
 			return null;
 		}
-	}), F = k(() => P.value?.length ?? 1), I = k(() => M.value === "ready" ? Number(i.value?.target_count ?? i.value?.total_count) : r.value.source?.kind === "ids" ? r.value.source.ids.length : r.value.source ? null : s.value), L = k(() => {
+	}), P = O(() => ee.value?.length ?? 1), I = O(() => j.value === "ready" ? Number(i.value?.target_count ?? i.value?.total_count) : r.value.source?.kind === "ids" ? r.value.source.ids.length : r.value.source ? null : s.value), L = O(() => {
 		let { source: e, query: t } = r.value;
 		if (e?.kind === "ids") return `已选 ${e.ids.length} 个账号`;
 		if (e?.kind === "batch_targets") return `批次 #${e.batch_id} 的固定名单`;
 		let n = [];
 		return t.plus_scope !== "all" && n.push(G(t.archived, t.plus_scope)), t.filters.email && n.push(`邮箱含「${t.filters.email}」`), n.join("，") || "按当前筛选";
-	}), R = k(() => l.value ? "正在固定账号范围…" : M.value === "ready" ? "账号范围已固定" : I.value === 0 ? "没有匹配账号" : "匹配账号数量"), z = k(() => l.value ? "正在准备本批次，请稍候" : M.value === "ready" ? "将使用这份固定名单创建批次" : I.value === 0 ? "请调整账号筛选条件" : r.value.source?.kind === "batch_targets" ? "创建时沿用原批次固定名单" : r.value.source?.kind === "ids" ? "将使用已选账号创建批次" : s.value == null ? "正在统计，创建时会核对最终数量" : `当前条件匹配 ${s.value} 个账号，将全部执行`), B = k(() => A.value?.availability?.available === !1 ? `当前设置不可用：${A.value.availability.reason || sn(A.value.availability).reason_code || "请检查配置"}。请到配置页调整。` : "");
+	}), R = O(() => u.value ? "正在固定账号范围…" : j.value === "ready" ? "账号范围已固定" : I.value === 0 ? "没有匹配账号" : "匹配账号数量"), z = O(() => u.value ? "正在准备本批次，请稍候" : j.value === "ready" ? "将使用这份固定名单创建批次" : I.value === 0 ? "请调整账号筛选条件" : r.value.source?.kind === "batch_targets" ? "创建时沿用原批次固定名单" : r.value.source?.kind === "ids" ? "将使用已选账号创建批次" : s.value == null ? "正在统计，创建时会核对最终数量" : `当前条件匹配 ${s.value} 个账号，将全部执行`), B = O(() => k.value?.availability?.available === !1 ? `当前设置不可用：${k.value.availability.reason || sn(k.value.availability).reason_code || "请检查配置"}。请到配置页调整。` : "");
 	function V() {
 		try {
 			e.storage.setItem(rn, JSON.stringify(r.value));
@@ -1602,7 +1602,7 @@ function cn(e) {
 	}
 	re(n(rn), n(an));
 	function K() {
-		d.value = "", f.value = "", m.value = "";
+		f.value = "", p.value = "", m.value = "";
 	}
 	function ae(e, t = "") {
 		let n = e;
@@ -1610,11 +1610,11 @@ function cn(e) {
 	}
 	function q(t, n = "") {
 		let r = t, i = ae(t, n);
-		r.field ? (d.value = i, f.value = r.field) : (d.value = "", f.value = "", e.callbacks.notify(i));
+		r.field ? (f.value = i, p.value = r.field) : (f.value = "", p.value = "", e.callbacks.notify(i));
 	}
-	let J = (e) => sn(e).name === "AbortError";
-	function oe(e) {
-		x = e, e || (clearTimeout(D), _.forEach((e) => e.abort()));
+	let oe = (e) => sn(e).name === "AbortError";
+	function J(e) {
+		b = e, e || (clearTimeout(E), _.forEach((e) => e.abort()));
 	}
 	async function se(t) {
 		let n = new AbortController();
@@ -1630,10 +1630,10 @@ function cn(e) {
 	async function Y(e = !1) {
 		if (a.value && !e) return;
 		let t = await se("/catalog");
-		b || (a.value = t, O.value.some((e) => e.key === r.value.operation_key) || (r.value.operation_key = O.value[0]?.key || "", i.value = null, H(), V()));
+		y || (a.value = t, D.value.some((e) => e.key === r.value.operation_key) || (r.value.operation_key = D.value[0]?.key || "", i.value = null, H(), V()));
 	}
 	async function ce() {
-		if (!x || b) return;
+		if (!b || y) return;
 		let t = v, n = JSON.stringify(e.adapter.normalize(r.value.query)), i = g.get(n);
 		if (i && e.now() - i.at < 3e4) {
 			o.value = i.facets, s.value = i.matched;
@@ -1645,36 +1645,36 @@ function cn(e) {
 			facets: c,
 			matched: l,
 			at: e.now()
-		}), g.size > 10 && g.delete(g.keys().next().value), !b && t === v && n === JSON.stringify(e.adapter.normalize(r.value.query)) && (o.value = c, s.value = l);
+		}), g.size > 10 && g.delete(g.keys().next().value), !y && t === v && n === JSON.stringify(e.adapter.normalize(r.value.query)) && (o.value = c, s.value = l);
 	}
-	function X() {
-		if (clearTimeout(D), !x) return;
+	function le() {
+		if (clearTimeout(E), !b) return;
 		let e = v;
-		D = setTimeout(() => {
+		E = setTimeout(() => {
 			ce().catch((t) => {
-				!J(t) && !b && e === v && q(t, "筛选选项更新失败：");
+				!oe(t) && !y && e === v && q(t, "筛选选项更新失败：");
 			});
 		}, 350);
 	}
-	function le() {
-		v++, E = null, l.value = !1, i.value = null, H();
+	function ue() {
+		v++, T = null, u.value = !1, i.value = null, H();
 	}
-	function ue(e) {
-		le(), clearTimeout(D), re(on(e), null), s.value = null, K(), S && X();
+	function de(e) {
+		ue(), clearTimeout(E), re(on(e), null), s.value = null, K(), x && le();
 	}
-	function de(e, t) {
-		l.value || (e === "name" ? r.value.name = String(t) : r.value.max_concurrency = Number(t), V());
+	function fe(e, t) {
+		u.value || (e === "name" ? r.value.name = String(t) : r.value.max_concurrency = Number(t), V());
 	}
-	function fe(e) {
-		l.value || r.value.operation_key === e || (r.value.operation_key = e, le(), K(), V());
+	function pe(e) {
+		u.value || r.value.operation_key === e || (r.value.operation_key = e, ue(), K(), V());
 	}
-	function pe(t) {
-		if (l.value) return;
+	function X(t) {
+		if (u.value) return;
 		let n = e.adapter.normalize({
 			...t,
 			limit: null
 		});
-		JSON.stringify(n) !== JSON.stringify(r.value.query) && (r.value.query = n, s.value = null, le(), K(), V(), X());
+		JSON.stringify(n) !== JSON.stringify(r.value.query) && (r.value.query = n, s.value = null, ue(), K(), V(), le());
 	}
 	function me(e, t) {
 		let n = on(r.value.query);
@@ -1684,13 +1684,13 @@ function cn(e) {
 			"date_from",
 			"date_to",
 			"plan"
-		].includes(e) ? Object.assign(n, { [e]: t }) : Object.assign(n.filters, { [e]: t }), pe(n);
+		].includes(e) ? Object.assign(n, { [e]: t }) : Object.assign(n.filters, { [e]: t }), X(n);
 	}
 	function he(e) {
-		e === "plus_scope" ? pe({
+		e === "plus_scope" ? X({
 			...r.value.query,
 			plus_scope: "all"
-		}) : e === "date" ? pe({
+		}) : e === "date" ? X({
 			...r.value.query,
 			date_from: "",
 			date_to: ""
@@ -1701,7 +1701,7 @@ function cn(e) {
 		].includes(e) ? "" : []);
 	}
 	function ge() {
-		l.value || (r.value.source = null, r.value.query = e.adapter.normalize(), s.value = null, le(), K(), V(), X());
+		u.value || (r.value.source = null, r.value.query = e.adapter.normalize(), s.value = null, ue(), K(), V(), le());
 	}
 	function _e(t, n) {
 		return e.callbacks.facetLabel?.(t, n) || n;
@@ -1729,7 +1729,7 @@ function cn(e) {
 	function ye(e) {
 		return ve(e).flatMap((e) => e.options);
 	}
-	let be = k(() => {
+	let be = O(() => {
 		let e = r.value.query, t = ie(e, _e, o.value);
 		return e.q && t.push({
 			key: "q",
@@ -1749,65 +1749,65 @@ function cn(e) {
 		}), t;
 	});
 	function xe() {
-		let e = A.value?.parameter_schema;
+		let e = k.value?.parameter_schema;
 		return e?.timezone_offset_min || sn(e?.properties).timezone_offset_min ? { timezone_offset_min: (/* @__PURE__ */ new Date()).getTimezoneOffset() } : {};
 	}
 	async function Se() {
-		if (!i.value || !x || b) return;
+		if (!i.value || !b || y) return;
 		let e = Z(i.value.id), t = v, n = await se(`/selections/${encodeURIComponent(e)}?page_size=1`);
-		b || t !== v || i.value?.id !== e || (i.value = {
+		y || t !== v || i.value?.id !== e || (i.value = {
 			...i.value,
 			...n
 		}, H());
 	}
 	async function Ce() {
-		if (x && !b) {
-			if (C) return C;
-			if (!S) return c.value = !0, C = (async () => {
+		if (b && !y) {
+			if (S) return S;
+			if (!x) return c.value = !0, S = (async () => {
 				try {
-					if (await Y(), b || !x) return;
+					if (await Y(), y || !b) return;
 					let e = v;
 					try {
 						await ce();
 					} catch (t) {
-						if (J(t)) return;
+						if (oe(t)) return;
 						e === v && q(t, "筛选选项读取失败：");
 					}
-					!b && e === v && i.value && await Se(), S = !0;
+					!y && e === v && i.value && await Se(), x = !0;
 				} catch (e) {
-					!J(e) && !b && q(e, "读取配置失败：");
+					!oe(e) && !y && q(e, "读取配置失败：");
 				} finally {
-					c.value = !1, C = null;
+					c.value = !1, S = null;
 				}
-			})(), C;
+			})(), S;
 		}
 	}
 	async function we(t, n) {
-		if (J(t) || b || n !== v) return;
-		E = null, l.value = !1;
+		if (oe(t) || y || n !== v) return;
+		T = null, u.value = !1;
 		let r = t;
 		if (r.code === "selection_consumed" && r.details?.existing_batch_id) K(), m.value = String(r.details.existing_batch_id), e.callbacks.notify(`${ae(t, "创建失败：")}，批次 #${m.value}`);
 		else if (["config_revision_changed", "selection_settings_mismatch"].includes(r.code)) {
-			i.value = null, H(), d.value = "", f.value = "";
+			i.value = null, H(), f.value = "", p.value = "";
 			try {
 				await Y(!0);
 			} catch (e) {
 				q(e, "配置读取失败：");
 			}
-			!b && n === v && e.callbacks.notify("配置已更新，请重新创建批次。");
+			!y && n === v && e.callbacks.notify("配置已更新，请重新创建批次。");
 		} else r.code === "selection_expired" && (i.value = null, H()), q(t, "创建失败：");
 	}
 	async function Te() {
-		let t = E;
-		if (!t || t.epoch !== v || T === v || b || !x) return;
+		let t = T;
+		if (!t || t.epoch !== v || w === v || y || !b) return;
 		let n = v;
-		T = n;
+		w = n;
 		try {
-			if (M.value === "preparing") return;
+			if (j.value === "preparing") return;
 			let a = i.value;
-			if (!a || M.value !== "ready") throw new tn(a?.error?.message || a?.error_detail?.message || "账号范围准备失败，请重试", 0, a?.error_code || "selection_preparation_failed");
+			if (!a || j.value !== "ready") throw new tn(a?.error?.message || a?.error_detail?.message || "账号范围准备失败，请重试", 0, a?.error_code || "selection_preparation_failed");
 			if (Number(a.target_count ?? a.total_count) <= 0) throw new tn("没有匹配账号，请调整筛选条件", 0, "selection_empty");
-			let o = A.value;
+			let o = k.value;
 			if (!o) throw new tn("没有可用的批量操作", 0, "operation_unavailable");
 			let s = {
 				name: r.value.name,
@@ -1817,26 +1817,26 @@ function cn(e) {
 					key: o.key,
 					version: o.version || 1
 				},
-				expected_config_revision: a.config_revision || j.value,
+				expected_config_revision: a.config_revision || A.value,
 				parameters: a.request_parameters || xe(),
 				execution: {
 					max_concurrency: Number(r.value.max_concurrency),
 					start_paused: t.paused
 				}
-			}, c = await e.intents.submit("create", "/batches", s), u = Z(c.id || c.batch_id);
-			if (b || n !== v) {
-				e.callbacks.notify(`原批次 #${u} 已创建${t.paused ? "并暂停" : ""}`);
+			}, c = await e.intents.submit("create", "/batches", s), l = Z(c.id || c.batch_id);
+			if (y || n !== v) {
+				e.callbacks.notify(`原批次 #${l} 已创建${t.paused ? "并暂停" : ""}`);
 				return;
 			}
-			i.value = null, H(), E = null, l.value = !1, e.callbacks.notify(x ? t.paused ? "批次已创建并暂停，可在详情继续执行" : "批次已受理，正在后台提交目标" : `原批次 #${u} 已创建${t.paused ? "并暂停" : ""}`), x && e.callbacks.navigate("detail", { batch_id: u });
+			i.value = null, H(), T = null, u.value = !1, e.callbacks.notify(b ? t.paused ? "批次已创建并暂停，可在详情继续执行" : "批次已受理，正在后台提交目标" : `原批次 #${l} 已创建${t.paused ? "并暂停" : ""}`), b && e.callbacks.navigate("detail", { batch_id: l });
 		} catch (e) {
 			await we(e, n);
 		} finally {
-			h.value++, T === n && (T = null);
+			h.value++, w === n && (w = null);
 		}
 	}
 	async function Ee(t = !1) {
-		if (l.value || u.value || b || !x) return;
+		if (u.value || d.value || y || !b) return;
 		K();
 		let n = Number(r.value.max_concurrency);
 		if (!Number.isInteger(n) || n < 1 || n > N.value) {
@@ -1847,19 +1847,19 @@ function cn(e) {
 			q(new tn("批次名称最多 120 个字符", 0, "invalid_name", {}, "name"));
 			return;
 		}
-		if (!A.value) {
+		if (!k.value) {
 			q(new tn("请先读取可用的批量操作", 0, "operation_unavailable"));
 			return;
 		}
 		te(i.value) && (i.value = null, H());
 		let a = v;
-		E = {
+		T = {
 			epoch: a,
 			paused: t
-		}, l.value = !0;
+		}, u.value = !0;
 		try {
-			if (!["ready", "preparing"].includes(M.value)) {
-				let t = A.value, n = {
+			if (!["ready", "preparing"].includes(j.value)) {
+				let t = k.value, n = {
 					operation: {
 						key: t.key,
 						version: t.version || 1
@@ -1872,16 +1872,16 @@ function cn(e) {
 						})
 					}),
 					parameters: xe(),
-					expected_config_revision: j.value
+					expected_config_revision: A.value
 				}, o = await e.intents.submit("selection", "/selections", n);
-				if (b || a !== v) return;
+				if (y || a !== v) return;
 				i.value = {
 					...o,
 					request_parameters: n.parameters,
 					config_revision: n.expected_config_revision
 				}, H(), V();
 			}
-			M.value === "preparing" && await Se(), !b && a === v && await Te();
+			j.value === "preparing" && await Se(), !y && a === v && await Te();
 		} catch (e) {
 			await we(e, a);
 		} finally {
@@ -1889,24 +1889,24 @@ function cn(e) {
 		}
 	}
 	async function De(e = !1) {
-		if (b || !x) return;
-		if (w?.epoch === v) return w.promise;
+		if (y || !b) return;
+		if (C?.epoch === v) return C.promise;
 		let t = v, n = (async () => {
-			let n = !S;
-			if (n && await Ce(), !b && x && S && t === v) try {
+			let n = !x;
+			if (n && await Ce(), !y && b && x && t === v) try {
 				e && await Y(!0), n || (i.value ? await Se() : await ce()), t === v && await Te();
 			} catch (e) {
-				!J(e) && t === v && (E ? await we(e, t) : q(e, "读取账号范围失败："));
+				!oe(e) && t === v && (T ? await we(e, t) : q(e, "读取账号范围失败："));
 			}
 		})();
-		w = {
+		C = {
 			epoch: t,
 			promise: n
 		};
 		try {
 			await n;
 		} finally {
-			w?.promise === n && (w = null);
+			C?.promise === n && (C = null);
 		}
 	}
 	function Oe(n, r) {
@@ -1916,21 +1916,21 @@ function cn(e) {
 			query: o,
 			source: i.kind === "query" ? null : i
 		};
-		le(), re(s, {
+		ue(), re(s, {
 			...r,
 			request_parameters: sn(n.parameters),
 			config_revision: n.expected_config_revision
 		});
 	}
 	async function ke(t) {
-		if (u.value || l.value || b) return;
-		u.value = !0, K();
+		if (d.value || u.value || y) return;
+		d.value = !0, K();
 		let n = v;
 		try {
 			let r = Xe(e.intents, t);
 			if (!r) return;
 			let a = await e.intents.recover(r);
-			if (b || n !== v || !x) {
+			if (y || n !== v || !b) {
 				e.callbacks.notify(r.path === "/batches" ? `原批次 #${Z(a.id || a.batch_id)} 已创建` : "原请求回执已找回，当前草稿保留。");
 				return;
 			}
@@ -1943,11 +1943,11 @@ function cn(e) {
 		} catch (e) {
 			q(e, "找回请求失败：");
 		} finally {
-			u.value = !1, h.value++;
+			d.value = !1, h.value++;
 		}
 	}
-	return p(() => {
-		b = !0, v++, clearTimeout(D), _.forEach((e) => e.abort()), _.clear(), E = null;
+	return l(() => {
+		y = !0, v++, clearTimeout(E), _.forEach((e) => e.abort()), _.clear(), T = null;
 	}), {
 		draft: r,
 		selection: i,
@@ -1955,19 +1955,19 @@ function cn(e) {
 		facets: o,
 		matched: s,
 		loading: c,
-		creating: l,
-		recovering: u,
-		error: d,
-		errorField: f,
+		creating: u,
+		recovering: d,
+		error: f,
+		errorField: p,
 		existingBatchId: m,
-		operations: O,
-		operation: A,
-		configRevision: j,
-		selectionState: M,
-		needsRefresh: ee,
+		operations: D,
+		operation: k,
+		configRevision: A,
+		selectionState: j,
+		needsRefresh: M,
 		concurrencyMax: N,
-		pendingCount: F,
-		pendingReceipts: P,
+		pendingCount: P,
+		pendingReceipts: ee,
 		count: I,
 		scopeLabel: L,
 		summary: R,
@@ -1981,10 +1981,10 @@ function cn(e) {
 		recover: ke,
 		restoreSelectionRequest: Oe,
 		loadFacets: ce,
-		applySeed: ue,
-		setVisible: oe,
-		setDraftField: de,
-		setOperation: fe,
+		applySeed: de,
+		setVisible: J,
+		setDraftField: fe,
+		setOperation: pe,
 		setQueryField: me,
 		clearFilter: he,
 		clearFilters: ge,
@@ -2294,7 +2294,7 @@ var Fn = {
 	key: 0,
 	class: "bulk-notice bulk-recovery",
 	"data-bulk-recovery": ""
-}, In = { role: "status" }, Ln = ["value", "disabled"], Rn = ["value"], zn = ["disabled"], Bn = { key: 1 }, Vn = /*#__PURE__*/ F(/* @__PURE__ */ n({
+}, In = { role: "status" }, Ln = ["value", "disabled"], Rn = ["value"], zn = ["disabled"], Bn = { key: 1 }, Vn = /*#__PURE__*/ P(/* @__PURE__ */ t({
 	__name: "BulkReceiptRecovery",
 	props: {
 		pending: {},
@@ -2303,7 +2303,7 @@ var Fn = {
 	},
 	emits: ["recover"],
 	setup(e, { emit: t }) {
-		let n = e, r = t, a = y(""), o = k(() => n.pending?.find((e) => e.storageKey === a.value) ?? n.pending?.[0]), s = k(() => {
+		let n = e, i = t, a = F(""), o = O(() => n.pending?.find((e) => e.storageKey === a.value) ?? n.pending?.[0]), c = O(() => {
 			let e = o.value?.body, t = Q(e?.selection).target_ids ?? Q(e?.source).ids;
 			return Array.isArray(t) ? t : [];
 		}), l = {
@@ -2340,26 +2340,26 @@ var Fn = {
 				d
 			].filter(Boolean).join(" · ");
 		}
-		return (t, n) => e.pending === null || e.pending.length ? (i(), L("div", Fn, [
-			C("span", In, x(e.pending === null ? "暂时无法读取待找回的请求。" : `有 ${e.pending.length} 个请求未收到回执，草稿已保留。`), 1),
-			e.pending && e.pending.length > 1 ? (i(), L("select", {
+		return (t, n) => e.pending === null || e.pending.length ? (r(), L("div", Fn, [
+			w("span", In, j(e.pending === null ? "暂时无法读取待找回的请求。" : `有 ${e.pending.length} 个请求未收到回执，草稿已保留。`), 1),
+			e.pending && e.pending.length > 1 ? (r(), L("select", {
 				key: 0,
 				"aria-label": "待找回的请求",
 				value: o.value?.storageKey,
 				disabled: e.disabled,
 				onChange: n[0] ||= (e) => a.value = e.target.value
-			}, [(i(!0), L(_, null, c(e.pending, (e, t) => (i(), L("option", {
+			}, [(r(!0), L(v, null, s(e.pending, (e, t) => (r(), L("option", {
 				key: e.storageKey,
 				value: e.storageKey
-			}, x(t + 1) + ". " + x(d(e)), 9, Rn))), 128))], 40, Ln)) : m("", !0),
-			C("button", {
+			}, j(t + 1) + ". " + j(d(e)), 9, Rn))), 128))], 40, Ln)) : p("", !0),
+			w("button", {
 				type: "button",
 				class: "jobs-tb-btn",
 				disabled: e.disabled,
-				onClick: n[1] ||= (e) => r("recover", o.value)
-			}, x(e.recovering ? "正在找回…" : "找回原请求"), 9, zn),
-			e.pending && e.pending.length > 1 && s.value.length > 3 ? (i(), L("details", Bn, [C("summary", null, "查看所选请求的完整名单（" + x(s.value.length) + " 个）", 1), C("p", null, x(s.value.map((e) => `#${e}`).join("、")), 1)])) : m("", !0)
-		])) : m("", !0);
+				onClick: n[1] ||= (e) => i("recover", o.value)
+			}, j(e.recovering ? "正在找回…" : "找回原请求"), 9, zn),
+			e.pending && e.pending.length > 1 && c.value.length > 3 ? (r(), L("details", Bn, [w("summary", null, "查看所选请求的完整名单（" + j(c.value.length) + " 个）", 1), w("p", null, j(c.value.map((e) => `#${e}`).join("、")), 1)])) : p("", !0)
+		])) : p("", !0);
 	}
 }), [["__scopeId", "data-v-dbf3d4c9"]]), Hn = {
 	key: 0,
@@ -2463,7 +2463,7 @@ var Fn = {
 	class: "bulk-error",
 	"data-bulk-action-error": "",
 	role: "alert"
-}, ri = { class: "bulk-side-actions" }, ii = ["disabled"], ai = ["disabled"], oi = /*#__PURE__*/ F(/* @__PURE__ */ n({
+}, ri = { class: "bulk-side-actions" }, ii = ["disabled"], ai = ["disabled"], oi = /*#__PURE__*/ P(/* @__PURE__ */ t({
 	__name: "BulkCreate",
 	props: {
 		navigation: {},
@@ -2474,8 +2474,8 @@ var Fn = {
 			default: !0
 		}
 	},
-	setup(e, { expose: n }) {
-		let r = e, a = cn(r.deps), { draft: u, loading: f, creating: p, recovering: h, error: v, errorField: b, existingBatchId: S, operations: w, operation: T, concurrencyMax: E, pendingReceipts: A, count: j, scopeLabel: M, summary: ee, hint: F, availabilityWarning: I, chips: z, needsRefresh: B } = a, V = y(), H = y(""), U = k(() => p.value || h.value), W = a.accountFilters.filter((e) => !["email", "date"].includes(e.key)), re = {
+	setup(t, { expose: n }) {
+		let i = t, l = cn(i.deps), { draft: u, loading: f, creating: m, recovering: h, error: y, errorField: b, existingBatchId: x, operations: S, operation: C, concurrencyMax: T, pendingReceipts: E, count: k, scopeLabel: A, summary: M, hint: N, availabilityWarning: P, chips: z, needsRefresh: B } = l, V = F(), H = F(""), U = O(() => m.value || h.value), W = l.accountFilters.filter((e) => !["email", "date"].includes(e.key)), re = {
 			plan_check: "套餐与优惠",
 			token_refresh: "获取最新访问令牌",
 			password_setup: "补充登录密码",
@@ -2495,7 +2495,7 @@ var Fn = {
 		}
 		function K(e, t, n) {
 			let r = new Set(te(u.value.query, e));
-			n ? r.add(t) : r.delete(t), a.setQueryField(e, [...r]);
+			n ? r.add(t) : r.delete(t), l.setQueryField(e, [...r]);
 		}
 		function ae(e) {
 			let t = (e?.target)?.closest("details");
@@ -2510,25 +2510,25 @@ var Fn = {
 			let n = t.currentTarget, r = n.nextElementSibling, i = n.getBoundingClientRect().left, a = Math.min(250, window.innerWidth - 48), o = Math.max(10, document.querySelector("main")?.getBoundingClientRect().left ?? 0), s = Math.max(o, Math.min(i, document.documentElement.clientWidth - a - 10));
 			r.style.setProperty("--bulk-filter-offset", `${s - i}px`), H.value = e;
 		}
-		function J(e) {
+		function oe(e) {
 			let t = e.target.closest("details");
 			t && !t.contains(e.relatedTarget) && (H.value = "");
 		}
-		return o(() => r.seed, (e) => {
-			e && a.applySeed(e);
-		}, { immediate: !0 }), o(() => r.visible, (e) => {
-			a.setVisible(e), e || (H.value = "");
-		}, { immediate: !0 }), o(b, async (e) => {
-			e && (await t(), Array.from(V.value?.querySelectorAll("[name],[data-query],[data-query-filter]") || []).find((t) => (t.name || t.dataset.query || t.dataset.queryFilter) === e)?.focus({ preventScroll: !0 }));
-		}), l(() => {
-			r.visible && a.initialize();
+		return a(() => i.seed, (e) => {
+			e && l.applySeed(e);
+		}, { immediate: !0 }), a(() => i.visible, (e) => {
+			l.setVisible(e), e || (H.value = "");
+		}, { immediate: !0 }), a(b, async (t) => {
+			t && (await e(), Array.from(V.value?.querySelectorAll("[name],[data-query],[data-query-filter]") || []).find((e) => (e.name || e.dataset.query || e.dataset.queryFilter) === t)?.focus({ preventScroll: !0 }));
+		}), c(() => {
+			i.visible && l.initialize();
 		}), n({
-			refresh: a.refresh,
-			recover: a.recover,
-			restoreSelectionRequest: a.restoreSelectionRequest,
-			setVisible: a.setVisible,
+			refresh: l.refresh,
+			recover: l.recover,
+			restoreSelectionRequest: l.restoreSelectionRequest,
+			setVisible: l.setVisible,
 			needsRefresh: B
-		}), (t, n) => P(f) && !P(w).length ? (i(), L("div", Hn, "正在读取操作和筛选配置…")) : (i(), L("form", {
+		}), (e, n) => _(f) && !_(S).length ? (r(), L("div", Hn, "正在读取操作和筛选配置…")) : (r(), L("form", {
 			key: 1,
 			ref_key: "form",
 			ref: V,
@@ -2536,246 +2536,246 @@ var Fn = {
 			class: "bulk-create-form",
 			novalidate: "",
 			"aria-busy": U.value,
-			onSubmit: n[17] ||= D((e) => P(a).createBatch(), ["prevent"]),
+			onSubmit: n[17] ||= D((e) => _(l).createBatch(), ["prevent"]),
 			onKeydown: n[18] ||= g((e) => ae(e), ["esc"])
-		}, [C("div", Wn, [
-			C("section", Gn, [C("div", Kn, [
-				n[19] ||= C("span", { class: "bulk-step-no" }, "1", -1),
-				n[20] ||= C("div", null, [C("h3", null, "选择操作"), C("p", { class: "bulk-section-note" }, "本次要对账号做什么")], -1),
-				C("button", {
+		}, [w("div", Wn, [
+			w("section", Gn, [w("div", Kn, [
+				n[19] ||= w("span", { class: "bulk-step-no" }, "1", -1),
+				n[20] ||= w("div", null, [w("h3", null, "选择操作"), w("p", { class: "bulk-section-note" }, "本次要对账号做什么")], -1),
+				w("button", {
 					type: "button",
 					class: "bulk-link",
 					"data-bulk-action": "list",
-					onClick: n[0] ||= (t) => e.deps.callbacks.navigate("list")
+					onClick: n[0] ||= (e) => t.deps.callbacks.navigate("list")
 				}, "← 返回批次列表")
-			]), C("div", qn, [(i(!0), L(_, null, c(P(w), (e) => (i(), L("label", {
+			]), w("div", qn, [(r(!0), L(v, null, s(_(S), (e) => (r(), L("label", {
 				key: e.key,
 				class: "bulk-operation",
 				title: e.availability?.available === !1 ? e.availability.reason || "当前不可用" : ""
 			}, [
-				C("input", {
+				w("input", {
 					type: "radio",
 					name: "operation_key",
 					value: e.key,
-					checked: P(u).operation_key === e.key,
+					checked: _(u).operation_key === e.key,
 					disabled: U.value,
 					required: "",
-					onChange: (t) => P(a).setOperation(e.key)
+					onChange: (t) => _(l).setOperation(e.key)
 				}, null, 40, Yn),
-				(i(), L("svg", Xn, [C("path", { d: ie[e.key] || ie.account_completion }, null, 8, Zn)])),
-				C("span", null, [C("strong", null, x(e.label || e.key), 1), C("small", null, x(re[e.key] || "批量账号操作"), 1)]),
-				n[21] ||= C("span", {
+				(r(), L("svg", Xn, [w("path", { d: ie[e.key] || ie.account_completion }, null, 8, Zn)])),
+				w("span", null, [w("strong", null, j(e.label || e.key), 1), w("small", null, j(re[e.key] || "批量账号操作"), 1)]),
+				n[21] ||= w("span", {
 					class: "bulk-operation-check",
 					"aria-hidden": "true"
 				}, "✓", -1)
 			], 8, Jn))), 128))])]),
-			C("section", Qn, [
-				n[24] ||= C("div", { class: "bulk-step-head" }, [C("span", { class: "bulk-step-no" }, "2"), C("div", null, [C("h3", null, "批次设置")])], -1),
-				P(I) ? (i(), L("p", $n, x(P(I)), 1)) : m("", !0),
-				C("div", er, [C("label", tr, [n[22] ||= R("批次名称", -1), C("input", {
+			w("section", Qn, [
+				n[24] ||= w("div", { class: "bulk-step-head" }, [w("span", { class: "bulk-step-no" }, "2"), w("div", null, [w("h3", null, "批次设置")])], -1),
+				_(P) ? (r(), L("p", $n, j(_(P)), 1)) : p("", !0),
+				w("div", er, [w("label", tr, [n[22] ||= R("批次名称", -1), w("input", {
 					name: "name",
 					maxlength: "120",
-					value: P(u).name,
+					value: _(u).name,
 					placeholder: "留空自动命名",
 					disabled: U.value,
-					"aria-invalid": P(b) === "name" || void 0,
-					"aria-describedby": P(b) === "name" ? "bulkCreateError" : void 0,
-					onInput: n[1] ||= (e) => P(a).setDraftField("name", G(e))
-				}, null, 40, nr)]), C("label", rr, [n[23] ||= R("本批并发上限", -1), C("input", {
+					"aria-invalid": _(b) === "name" || void 0,
+					"aria-describedby": _(b) === "name" ? "bulkCreateError" : void 0,
+					onInput: n[1] ||= (e) => _(l).setDraftField("name", G(e))
+				}, null, 40, nr)]), w("label", rr, [n[23] ||= R("本批并发上限", -1), w("input", {
 					name: "max_concurrency",
 					type: "number",
 					min: "1",
-					max: P(E),
+					max: _(T),
 					step: "1",
-					value: P(u).max_concurrency,
+					value: _(u).max_concurrency,
 					required: "",
 					disabled: U.value,
-					"aria-invalid": P(b) === "max_concurrency" || void 0,
-					"aria-describedby": P(b) === "max_concurrency" ? "bulkCreateError" : void 0,
-					onInput: n[2] ||= (e) => P(a).setDraftField("max_concurrency", G(e))
+					"aria-invalid": _(b) === "max_concurrency" || void 0,
+					"aria-describedby": _(b) === "max_concurrency" ? "bulkCreateError" : void 0,
+					onInput: n[2] ||= (e) => _(l).setDraftField("max_concurrency", G(e))
 				}, null, 40, ir)])])
 			]),
-			C("section", ar, [
-				C("div", or, [
-					n[25] ||= C("span", { class: "bulk-step-no" }, "3", -1),
-					n[26] ||= C("div", null, [C("h3", null, "账号范围"), C("p", { class: "bulk-section-note" }, "与账号列表使用同一套筛选")], -1),
-					C("button", {
+			w("section", ar, [
+				w("div", or, [
+					n[25] ||= w("span", { class: "bulk-step-no" }, "3", -1),
+					n[26] ||= w("div", null, [w("h3", null, "账号范围"), w("p", { class: "bulk-section-note" }, "与账号列表使用同一套筛选")], -1),
+					w("button", {
 						type: "button",
 						class: "bulk-link",
 						"data-bulk-action": "clear-filters",
 						disabled: U.value,
-						onClick: n[3] ||= (...e) => P(a).clearFilters && P(a).clearFilters(...e)
+						onClick: n[3] ||= (...e) => _(l).clearFilters && _(l).clearFilters(...e)
 					}, "清空条件", 8, sr)
 				]),
-				P(u).source ? (i(), L("div", cr, [C("span", null, x(P(u).source.kind === "ids" ? "使用已选账号" : `沿用批次 #${P(u).source.batch_id} 的账号名单`), 1), C("button", {
+				_(u).source ? (r(), L("div", cr, [w("span", null, j(_(u).source.kind === "ids" ? "使用已选账号" : `沿用批次 #${_(u).source.batch_id} 的账号名单`), 1), w("button", {
 					type: "button",
 					class: "bulk-link",
 					"data-bulk-action": "use-query",
 					disabled: U.value,
-					onClick: n[4] ||= (...e) => P(a).clearFilters && P(a).clearFilters(...e)
-				}, "改为按条件筛选", 8, lr)])) : m("", !0),
-				s(C("div", ur, [
-					C("div", dr, [
-						C("label", fr, [n[27] ||= C("span", { class: "bulk-sr-only" }, "邮箱或姓名", -1), C("input", {
+					onClick: n[4] ||= (...e) => _(l).clearFilters && _(l).clearFilters(...e)
+				}, "改为按条件筛选", 8, lr)])) : p("", !0),
+				o(w("div", ur, [
+					w("div", dr, [
+						w("label", fr, [n[27] ||= w("span", { class: "bulk-sr-only" }, "邮箱或姓名", -1), w("input", {
 							"data-query": "email",
 							type: "search",
-							value: P(u).query.filters.email,
+							value: _(u).query.filters.email,
 							autocomplete: "off",
 							placeholder: "搜索邮箱或姓名",
 							disabled: U.value,
-							onInput: n[5] ||= (e) => P(a).setQueryField("email", G(e))
+							onInput: n[5] ||= (e) => _(l).setQueryField("email", G(e))
 						}, null, 40, pr)]),
-						C("details", {
+						w("details", {
 							class: "bulk-filter-popover",
 							"data-filter-dates": "",
 							open: H.value === "date",
-							onFocusout: J
-						}, [C("summary", { onClick: n[6] ||= D((e) => q("date", e), ["prevent"]) }, [...n[28] ||= [R("创建日期", -1), C("svg", {
+							onFocusout: oe
+						}, [w("summary", { onClick: n[6] ||= D((e) => q("date", e), ["prevent"]) }, [...n[28] ||= [R("创建日期", -1), w("svg", {
 							viewBox: "0 0 16 16",
 							"aria-hidden": "true"
-						}, [C("path", { d: "m4 6 4 4 4-4" })], -1)]]), C("div", hr, [
-							C("div", gr, [n[29] ||= C("strong", null, "创建日期", -1), C("button", {
+						}, [w("path", { d: "m4 6 4 4 4-4" })], -1)]]), w("div", hr, [
+							w("div", gr, [n[29] ||= w("strong", null, "创建日期", -1), w("button", {
 								type: "button",
 								"aria-label": "关闭创建日期筛选",
 								onClick: n[7] ||= (e) => ae(e)
 							}, "完成")]),
-							C("label", _r, [n[30] ||= R("创建日期从", -1), C("input", {
+							w("label", _r, [n[30] ||= R("创建日期从", -1), w("input", {
 								"data-query": "date_from",
 								type: "date",
-								value: P(u).query.date_from,
+								value: _(u).query.date_from,
 								disabled: U.value,
-								onInput: n[8] ||= (e) => P(a).setQueryField("date_from", G(e))
+								onInput: n[8] ||= (e) => _(l).setQueryField("date_from", G(e))
 							}, null, 40, vr)]),
-							C("label", yr, [n[31] ||= R("创建日期至（含当天）", -1), C("input", {
+							w("label", yr, [n[31] ||= R("创建日期至（含当天）", -1), w("input", {
 								"data-query": "date_to",
 								type: "date",
-								value: P(u).query.date_to,
+								value: _(u).query.date_to,
 								disabled: U.value,
-								onInput: n[9] ||= (e) => P(a).setQueryField("date_to", G(e))
+								onInput: n[9] ||= (e) => _(l).setQueryField("date_to", G(e))
 							}, null, 40, br)])
 						])], 40, mr),
-						C("details", {
+						w("details", {
 							class: "bulk-filter-popover",
 							open: H.value === "more",
-							onFocusout: J
-						}, [C("summary", { onClick: n[10] ||= D((e) => q("more", e), ["prevent"]) }, [...n[32] ||= [R("更多查询", -1), C("svg", {
+							onFocusout: oe
+						}, [w("summary", { onClick: n[10] ||= D((e) => q("more", e), ["prevent"]) }, [...n[32] ||= [R("更多查询", -1), w("svg", {
 							viewBox: "0 0 16 16",
 							"aria-hidden": "true"
-						}, [C("path", { d: "m4 6 4 4 4-4" })], -1)]]), C("div", Sr, [
-							C("div", Cr, [n[33] ||= C("strong", null, "更多查询", -1), C("button", {
+						}, [w("path", { d: "m4 6 4 4 4-4" })], -1)]]), w("div", Sr, [
+							w("div", Cr, [n[33] ||= w("strong", null, "更多查询", -1), w("button", {
 								type: "button",
 								"aria-label": "关闭更多查询筛选",
 								onClick: n[11] ||= (e) => ae(e)
 							}, "完成")]),
-							C("label", wr, [n[34] ||= R("高级搜索", -1), C("input", {
+							w("label", wr, [n[34] ||= R("高级搜索", -1), w("input", {
 								"data-query": "q",
 								type: "search",
-								value: P(u).query.q,
+								value: _(u).query.q,
 								placeholder: "如：协议 jp",
 								autocomplete: "off",
 								disabled: U.value,
-								onInput: n[12] ||= (e) => P(a).setQueryField("q", G(e))
+								onInput: n[12] ||= (e) => _(l).setQueryField("q", G(e))
 							}, null, 40, Tr)]),
-							C("label", Er, [n[36] ||= R("归档范围", -1), C("select", {
+							w("label", Er, [n[36] ||= R("归档范围", -1), w("select", {
 								"data-query": "archived",
-								value: P(u).query.archived,
+								value: _(u).query.archived,
 								disabled: U.value,
-								onChange: n[13] ||= (e) => P(a).setQueryField("archived", G(e))
+								onChange: n[13] ||= (e) => _(l).setQueryField("archived", G(e))
 							}, [...n[35] ||= [
-								C("option", { value: "0" }, "未归档", -1),
-								C("option", { value: "only" }, "仅归档", -1),
-								C("option", { value: "all" }, "全部", -1)
+								w("option", { value: "0" }, "未归档", -1),
+								w("option", { value: "only" }, "仅归档", -1),
+								w("option", { value: "all" }, "全部", -1)
 							]], 40, Dr)])
 						])], 40, xr)
 					]),
-					C("div", Or, [(i(!0), L(_, null, c(P(W), (e) => (i(), L("details", {
+					w("div", Or, [(r(!0), L(v, null, s(_(W), (e) => (r(), L("details", {
 						key: e.key,
-						class: O(["bulk-filter-popover", { "has-value": e.kind === "text" ? !!P(ne)(P(u).query, e.key) : !!P(te)(P(u).query, e.key).length }]),
+						class: I(["bulk-filter-popover", { "has-value": e.kind === "text" ? !!_(ne)(_(u).query, e.key) : !!_(te)(_(u).query, e.key).length }]),
 						"data-filter-field": e.key,
 						open: H.value === e.key,
-						onFocusout: J
-					}, [C("summary", { onClick: D((t) => q(e.key, t), ["prevent"]) }, [
-						R(x(e.label), 1),
-						e.kind === "enum" && P(te)(P(u).query, e.key).length ? (i(), L("span", jr, x(P(te)(P(u).query, e.key).length), 1)) : m("", !0),
-						n[37] ||= C("svg", {
+						onFocusout: oe
+					}, [w("summary", { onClick: D((t) => q(e.key, t), ["prevent"]) }, [
+						R(j(e.label), 1),
+						e.kind === "enum" && _(te)(_(u).query, e.key).length ? (r(), L("span", jr, j(_(te)(_(u).query, e.key).length), 1)) : p("", !0),
+						n[37] ||= w("svg", {
 							viewBox: "0 0 16 16",
 							"aria-hidden": "true"
-						}, [C("path", { d: "m4 6 4 4 4-4" })], -1)
-					], 8, Ar), C("div", Mr, [C("div", Nr, [C("strong", null, x(e.label), 1), C("button", {
+						}, [w("path", { d: "m4 6 4 4 4-4" })], -1)
+					], 8, Ar), w("div", Mr, [w("div", Nr, [w("strong", null, j(e.label), 1), w("button", {
 						type: "button",
 						"aria-label": `关闭${e.label}筛选`,
 						onClick: n[14] ||= (e) => ae(e)
-					}, "完成", 8, Pr)]), e.kind === "text" ? (i(), L("label", Fr, [R(x(e.label), 1), C("input", {
+					}, "完成", 8, Pr)]), e.kind === "text" ? (r(), L("label", Fr, [R(j(e.label), 1), w("input", {
 						"data-query-filter": e.key,
-						value: P(ne)(P(u).query, e.key),
+						value: _(ne)(_(u).query, e.key),
 						inputmode: "numeric",
 						placeholder: "输入账号 ID",
 						disabled: U.value,
-						onInput: (t) => P(a).setQueryField(e.key, G(t))
-					}, null, 40, Ir)])) : (i(), L("div", Lr, [(i(!0), L(_, null, c(P(a).filterOptionGroups(e.key), (t) => (i(), L(_, { key: t.key }, [t.label ? (i(), L("p", Rr, x(t.label), 1)) : m("", !0), (i(!0), L(_, null, c(t.options, (t) => (i(), L("label", { key: t.value }, [
-						C("input", {
+						onInput: (t) => _(l).setQueryField(e.key, G(t))
+					}, null, 40, Ir)])) : (r(), L("div", Lr, [(r(!0), L(v, null, s(_(l).filterOptionGroups(e.key), (t) => (r(), L(v, { key: t.key }, [t.label ? (r(), L("p", Rr, j(t.label), 1)) : p("", !0), (r(!0), L(v, null, s(t.options, (t) => (r(), L("label", { key: t.value }, [
+						w("input", {
 							type: "checkbox",
 							"data-query-filter": e.key,
 							value: t.value,
-							checked: P(te)(P(u).query, e.key).includes(t.value),
+							checked: _(te)(_(u).query, e.key).includes(t.value),
 							disabled: U.value,
 							onChange: (n) => K(e.key, t.value, n.target.checked)
 						}, null, 40, zr),
-						C("span", null, x(t.label), 1),
-						e.key === "promotion" && t.count !== null && t.count !== void 0 ? (i(), L("small", Br, x(t.count), 1)) : m("", !0)
-					]))), 128))], 64))), 128)), P(a).filterOptions(e.key).length ? m("", !0) : (i(), L("span", Vr, "暂无可用选项"))]))])], 42, kr))), 128))]),
-					C("div", Hr, [(i(!0), L(_, null, c(P(z), (e) => (i(), L("button", {
+						w("span", null, j(t.label), 1),
+						e.key === "promotion" && t.count !== null && t.count !== void 0 ? (r(), L("small", Br, j(t.count), 1)) : p("", !0)
+					]))), 128))], 64))), 128)), _(l).filterOptions(e.key).length ? p("", !0) : (r(), L("span", Vr, "暂无可用选项"))]))])], 42, kr))), 128))]),
+					w("div", Hr, [(r(!0), L(v, null, s(_(z), (e) => (r(), L("button", {
 						key: e.key,
 						type: "button",
 						class: "bulk-filter-chip",
 						"data-clear-query": e.key,
 						"aria-label": e.removeLabel,
 						disabled: U.value,
-						onClick: (t) => P(a).clearFilter(e.key)
-					}, [R(x(e.label), 1), n[38] ||= C("span", { "aria-hidden": "true" }, "×", -1)], 8, Ur))), 128)), P(z).length ? m("", !0) : (i(), L("span", Wr, "全部未归档账号"))])
-				], 512), [[N, !P(u).source]])
+						onClick: (t) => _(l).clearFilter(e.key)
+					}, [R(j(e.label), 1), n[38] ||= w("span", { "aria-hidden": "true" }, "×", -1)], 8, Ur))), 128)), _(z).length ? p("", !0) : (r(), L("span", Wr, "全部未归档账号"))])
+				], 512), [[ee, !_(u).source]])
 			])
-		]), C("aside", Gr, [C("div", Kr, [
-			C("div", qr, [C("div", null, [n[39] ||= C("span", { class: "bulk-side-kicker" }, "执行摘要", -1), C("strong", Jr, x(P(ee)), 1)])]),
-			C("div", Yr, x(P(j) == null ? P(u).source ? "创建时确认" : "匹配中" : `${P(j)} 个`), 1),
-			C("p", Xr, x(P(F)), 1),
-			C("dl", Zr, [
-				C("div", null, [n[40] ||= C("dt", null, "操作", -1), C("dd", Qr, x(P(T)?.label || P(u).operation_key), 1)]),
-				C("div", null, [n[41] ||= C("dt", null, "范围", -1), C("dd", $r, x(P(M)), 1)]),
-				C("div", null, [n[42] ||= C("dt", null, "本批并发", -1), C("dd", ei, x(P(u).max_concurrency), 1)])
+		]), w("aside", Gr, [w("div", Kr, [
+			w("div", qr, [w("div", null, [n[39] ||= w("span", { class: "bulk-side-kicker" }, "执行摘要", -1), w("strong", Jr, j(_(M)), 1)])]),
+			w("div", Yr, j(_(k) == null ? _(u).source ? "创建时确认" : "匹配中" : `${_(k)} 个`), 1),
+			w("p", Xr, j(_(N)), 1),
+			w("dl", Zr, [
+				w("div", null, [n[40] ||= w("dt", null, "操作", -1), w("dd", Qr, j(_(C)?.label || _(u).operation_key), 1)]),
+				w("div", null, [n[41] ||= w("dt", null, "范围", -1), w("dd", $r, j(_(A)), 1)]),
+				w("div", null, [n[42] ||= w("dt", null, "本批并发", -1), w("dd", ei, j(_(u).max_concurrency), 1)])
 			]),
-			P(j) != null && P(j) >= 200 ? (i(), L("p", ti, "本批将处理 " + x(P(j)) + " 个账号。", 1)) : m("", !0),
-			P(v) ? (i(), L("p", ni, x(P(v)), 1)) : m("", !0),
-			P(S) ? (i(), L("button", {
+			_(k) != null && _(k) >= 200 ? (r(), L("p", ti, "本批将处理 " + j(_(k)) + " 个账号。", 1)) : p("", !0),
+			_(y) ? (r(), L("p", ni, j(_(y)), 1)) : p("", !0),
+			_(x) ? (r(), L("button", {
 				key: 2,
 				type: "button",
 				class: "bulk-link",
-				onClick: n[15] ||= (t) => e.deps.callbacks.navigate("detail", { batch_id: P(S) })
-			}, "查看批次 #" + x(P(S)), 1)) : m("", !0),
+				onClick: n[15] ||= (e) => t.deps.callbacks.navigate("detail", { batch_id: _(x) })
+			}, "查看批次 #" + j(_(x)), 1)) : p("", !0),
 			d(Vn, {
-				pending: P(A),
+				pending: _(E),
 				disabled: U.value,
-				recovering: P(h),
-				onRecover: P(a).recover
+				recovering: _(h),
+				onRecover: _(l).recover
 			}, null, 8, [
 				"pending",
 				"disabled",
 				"recovering",
 				"onRecover"
 			]),
-			C("div", ri, [C("button", {
+			w("div", ri, [w("button", {
 				type: "submit",
 				class: "jobs-tb-btn jobs-tb-btn--primary",
 				"data-bulk-submit": "",
-				disabled: U.value || P(j) === 0 || !P(w).length
-			}, x(P(p) ? "正在创建批次…" : "创建并执行"), 9, ii), C("button", {
+				disabled: U.value || _(k) === 0 || !_(S).length
+			}, j(_(m) ? "正在创建批次…" : "创建并执行"), 9, ii), w("button", {
 				type: "button",
 				class: "jobs-tb-btn",
 				"data-bulk-action": "create-paused",
-				disabled: U.value || P(j) === 0 || !P(w).length,
-				onClick: n[16] ||= (e) => P(a).createBatch(!0)
-			}, x(P(p) ? "正在创建批次…" : "创建并暂停"), 9, ai)]),
-			n[43] ||= C("p", { class: "bulk-side-foot" }, "提交时固定账号范围，暂停后可继续原批次", -1)
+				disabled: U.value || _(k) === 0 || !_(S).length,
+				onClick: n[16] ||= (e) => _(l).createBatch(!0)
+			}, j(_(m) ? "正在创建批次…" : "创建并暂停"), 9, ai)]),
+			n[43] ||= w("p", { class: "bulk-side-foot" }, "提交时固定账号范围，暂停后可继续原批次", -1)
 		])])], 40, Un));
 	}
 }), [["__scopeId", "data-v-0233587d"]]), si = [
@@ -2785,7 +2785,7 @@ var Fn = {
 	"cancelled"
 ];
 function ci(e, t, n = e().view === "detail") {
-	let r = y({ ...e() }), i = y(n), a = j(null), s = j(null), c = j(null), l = j([]), u = y(null), d = y(/* @__PURE__ */ new Set()), f = y([]), m = y(null), h = y(!1), g = y(!1), _ = y(!1), v = y(!1), b = y(!1), x = y(!1), S = y(""), C = y(""), w = y(""), T = j(null), E = !1, D = 0, O = !1, A, M = null, ee = "", N = null, P = "", F = null, I = "", L = /* @__PURE__ */ new Map(), R = () => `${r.value.batch_id || ""}:${r.value.round_id || ""}`, z = () => `${R()}:${r.value.result_state || ""}`, B = () => `${z()}:${r.value.cursor || ""}`;
+	let r = F({ ...e() }), i = F(n), o = N(null), s = N(null), c = N(null), u = N([]), d = F(null), f = F(/* @__PURE__ */ new Set()), p = F([]), m = F(null), h = F(!1), g = F(!1), _ = F(!1), v = F(!1), y = F(!1), b = F(!1), x = F(""), S = F(""), C = F(""), w = N(null), T = !1, E = 0, D = !1, k, A = null, j = "", M = null, ee = "", P = null, I = "", L = /* @__PURE__ */ new Map(), R = () => `${r.value.batch_id || ""}:${r.value.round_id || ""}`, z = () => `${R()}:${r.value.result_state || ""}`, B = () => `${z()}:${r.value.cursor || ""}`;
 	function V(e) {
 		let t = L.get(e);
 		t?.controller.abort();
@@ -2796,11 +2796,11 @@ function ci(e, t, n = e().view === "detail") {
 		return L.set(e, n), n;
 	}
 	function H(e, t) {
-		return !E && L.get(e) === t && !t.controller.signal.aborted;
+		return !T && L.get(e) === t && !t.controller.signal.aborted;
 	}
 	function te(...e) {
 		for (let t of e) L.get(t)?.controller.abort(), L.delete(t);
-		e.includes("detail") && (M = null, ee = ""), e.includes("targets") && (N = null, P = ""), e.includes("report") && (F = null, I = "");
+		e.includes("detail") && (A = null, j = ""), e.includes("targets") && (M = null, ee = ""), e.includes("report") && (P = null, I = "");
 	}
 	function U() {
 		let e = new URLSearchParams({ view: r.value.round_id ? "round" : "current" });
@@ -2813,94 +2813,94 @@ function ci(e, t, n = e().view === "detail") {
 		return e instanceof Error ? e.message : String(e);
 	}
 	function re(e) {
-		let t = new Map(l.value.map((e) => [Z(e.id), e]));
+		let t = new Map(u.value.map((e) => [Z(e.id), e]));
 		if (Array.isArray(e)) for (let n of e) {
 			let e = Q(n);
 			t.set(Z(e.id), e);
 		}
-		l.value = [...t.values()].sort((e, t) => Number(t.round_no) - Number(e.round_no));
+		u.value = [...t.values()].sort((e, t) => Number(t.round_no) - Number(e.round_no));
 	}
-	let ie = k(() => kn(a.value?.summary || a.value?.counts)), G = k(() => Q(a.value?.control)), K = k(() => G.value.revision ?? a.value?.control_revision), ae = k(() => ["ended", "completed"].includes(String(G.value.state || a.value?.control_state))), q = k(() => !!(G.value.paused || a.value?.is_paused)), J = k(() => f.value.length > 0), oe = k(() => s.value?.page?.has_more && s.value.page.next_cursor || null), se = k(() => i.value && r.value.view === "detail" && (!ae.value || !!m.value || !!G.value.pending)), Y = k(() => Object.hasOwn(ln, On(a.value)));
+	let ie = O(() => kn(o.value?.summary || o.value?.counts)), G = O(() => Q(o.value?.control)), K = O(() => G.value.revision ?? o.value?.control_revision), ae = O(() => ["ended", "completed"].includes(String(G.value.state || o.value?.control_state))), q = O(() => !!(G.value.paused || o.value?.is_paused)), oe = O(() => p.value.length > 0), J = O(() => s.value?.page?.has_more && s.value.page.next_cursor || null), se = O(() => i.value && r.value.view === "detail" && (!ae.value || !!m.value || !!G.value.pending)), Y = O(() => Object.hasOwn(ln, On(o.value)));
 	function ce(e) {
-		return !a.value || x.value || T.value || ae.value || G.value.pending ? !0 : e === "pause" ? q.value : e === "resume" ? !q.value : Q(a.value.capabilities || Q(a.value.operation).capabilities)[e] === !1;
+		return !o.value || b.value || w.value || ae.value || G.value.pending ? !0 : e === "pause" ? q.value : e === "resume" ? !q.value : Q(o.value.capabilities || Q(o.value.operation).capabilities)[e] === !1;
 	}
-	function X(e = !1) {
+	function le(e = !1) {
 		if (!i.value || r.value.view !== "detail") return Promise.resolve();
 		let n = B();
-		if (N && P === n) return e || (_.value = !0), N;
+		if (M && ee === n) return e || (_.value = !0), M;
 		let a = V("targets");
-		_.value = !e || !s.value, e || (C.value = "");
+		_.value = !e || !s.value, e || (S.value = "");
 		let o = (async () => {
 			try {
 				let e = U();
 				e.set("page_size", "50"), r.value.cursor && e.set("cursor", r.value.cursor), r.value.result_state && e.set("state[]", r.value.result_state);
 				let n = await t.api.request(`${ne("/targets")}?${e}`, { signal: a.controller.signal });
 				if (H("targets", a)) {
-					C.value = "";
+					S.value = "";
 					for (let e of n.items) An(e);
 					s.value = n;
 				}
 			} catch (e) {
-				H("targets", a) && (C.value = W(e));
+				H("targets", a) && (S.value = W(e));
 			} finally {
 				H("targets", a) && (_.value = !1);
 			}
 		})();
-		return N = o, P = n, o.finally(() => {
-			N === o && (N = null, P = "");
+		return M = o, ee = n, o.finally(() => {
+			M === o && (M = null, ee = "");
 		});
 	}
-	function le(e = !1, n = !e && !!c.value) {
+	function ue(e = !1, n = !e && !!c.value) {
 		if (!i.value || r.value.view !== "detail" || !h.value || !Y.value) return Promise.resolve();
-		let o = R();
-		if (F && I === o) return n || (v.value = !0), F;
-		let s = ae.value || Q(a.value?.selected_round).state === "completed", l = s && c.value?.phase === "completed" && c.value.summary_revision === a.value?.summary_revision && A === K.value;
-		if (!e && (l || !s && (c.value || w.value) && t.now() - D < 1e4)) return Promise.resolve();
-		let u = V("report"), d = K.value, f = a.value?.summary_revision;
+		let a = R();
+		if (P && I === a) return n || (v.value = !0), P;
+		let s = ae.value || Q(o.value?.selected_round).state === "completed", l = s && c.value?.phase === "completed" && c.value.summary_revision === o.value?.summary_revision && k === K.value;
+		if (!e && (l || !s && (c.value || C.value) && t.now() - E < 1e4)) return Promise.resolve();
+		let u = V("report"), d = K.value, f = o.value?.summary_revision;
 		v.value = !n || !c.value;
 		let p = !1, m, g;
 		return m = (async () => {
 			try {
 				let e = await t.api.request(`${ne("/report")}?${U()}`, { signal: u.controller.signal });
 				if (!H("report", u)) return;
-				c.value = e, w.value = "", A = d, p = (ae.value || Q(a.value?.selected_round).state === "completed") && (f !== a.value?.summary_revision || d !== K.value);
+				c.value = e, C.value = "", k = d, p = (ae.value || Q(o.value?.selected_round).state === "completed") && (f !== o.value?.summary_revision || d !== K.value);
 			} catch (e) {
-				H("report", u) && (w.value = W(e));
+				H("report", u) && (C.value = W(e));
 			} finally {
-				H("report", u) && (v.value = !1, D = t.now());
+				H("report", u) && (v.value = !1, E = t.now());
 			}
-			p && (F === g && (F = null, I = ""), le(!1, !0));
+			p && (P === g && (P = null, I = ""), ue(!1, !0));
 		})(), g = m.finally(() => {
-			F === g && (F = null, I = "");
-		}), F = g, I = o, g;
-	}
-	function ue() {
-		return !i.value || r.value.view !== "detail" || !Y.value ? Promise.resolve() : (h.value = !0, le(!!w.value));
+			P === g && (P = null, I = "");
+		}), P = g, I = a, g;
 	}
 	function de() {
+		return !i.value || r.value.view !== "detail" || !Y.value ? Promise.resolve() : (h.value = !0, ue(!!C.value));
+	}
+	function fe() {
 		h.value = !1, te("report"), v.value = !1;
 	}
-	function fe(e = !1) {
-		if (E || !i.value || r.value.view !== "detail" || !r.value.batch_id) return Promise.resolve();
-		let t = e || !a.value;
-		if (M && ee === R()) return t && (g.value = !0), M;
-		ee = R();
-		let n = pe(e).finally(() => {
-			M === n && (M = null, ee = "");
+	function pe(e = !1) {
+		if (T || !i.value || r.value.view !== "detail" || !r.value.batch_id) return Promise.resolve();
+		let t = e || !o.value;
+		if (A && j === R()) return t && (g.value = !0), A;
+		j = R();
+		let n = X(e).finally(() => {
+			A === n && (A = null, j = "");
 		});
-		return M = n, n;
+		return A = n, n;
 	}
-	async function pe(e = !1) {
-		if (E || !i.value || r.value.view !== "detail" || !r.value.batch_id) return;
-		let n = e || !a.value, o = V("detail");
-		g.value = n, e && (S.value = "");
+	async function X(e = !1) {
+		if (T || !i.value || r.value.view !== "detail" || !r.value.batch_id) return;
+		let n = e || !o.value, a = V("detail");
+		g.value = n, e && (x.value = "");
 		try {
-			let n = await t.api.request(`${ne()}?${U()}`, { signal: o.controller.signal });
-			if (!H("detail", o)) return;
-			S.value = "";
-			let r = a.value?.summary_revision;
-			if (a.value = n, re(n.rounds_head), n.selected_round && re([n.selected_round]), O || (u.value = typeof n.rounds_next_cursor == "string" ? n.rounds_next_cursor : null), m.value) {
-				let e = l.value.find((e) => e.id === m.value);
+			let n = await t.api.request(`${ne()}?${U()}`, { signal: a.controller.signal });
+			if (!H("detail", a)) return;
+			x.value = "";
+			let r = o.value?.summary_revision;
+			if (o.value = n, re(n.rounds_head), n.selected_round && re([n.selected_round]), D || (d.value = typeof n.rounds_next_cursor == "string" ? n.rounds_next_cursor : null), m.value) {
+				let e = u.value.find((e) => e.id === m.value);
 				if (e && e.state !== "preparing") {
 					if (m.value = null, e.state === "failed") {
 						let n = e.preparation_error_code;
@@ -2908,43 +2908,43 @@ function ci(e, t, n = e().view === "detail") {
 					} else e.completion_reason === "cancelled_before_freeze" ? t.callbacks.notify("重跑准备已取消，当前结果归属不变。") : t.callbacks.notify("重跑名单已固定，可以切换查看新轮次。");
 				}
 			}
-			le(e, !e && !!c.value), (e || !s.value || r !== n.summary_revision) && await X(!e);
+			ue(e, !e && !!c.value), (e || !s.value || r !== n.summary_revision) && await le(!e);
 		} catch (e) {
-			H("detail", o) && (S.value = W(e));
+			H("detail", a) && (x.value = W(e));
 		} finally {
-			H("detail", o) && (g.value = !1);
+			H("detail", a) && (g.value = !1);
 		}
 	}
 	async function me() {
-		if (!i.value || r.value.view !== "detail" || !u.value || b.value) return;
+		if (!i.value || r.value.view !== "detail" || !d.value || y.value) return;
 		let e = V("rounds");
-		b.value = !0;
+		y.value = !0;
 		try {
 			let n = new URLSearchParams({
 				page_size: "20",
-				cursor: u.value
+				cursor: d.value
 			}), r = await t.api.request(`${ne("/rounds")}?${n}`, { signal: e.controller.signal });
-			H("rounds", e) && (re(r.items), u.value = r.page.has_more && r.page.next_cursor || null, O = !0);
+			H("rounds", e) && (re(r.items), d.value = r.page.has_more && r.page.next_cursor || null, D = !0);
 		} catch (n) {
 			if (H("rounds", e)) {
 				let e = W(n);
 				t.callbacks.notify(/失败|错误/.test(e) ? e : `加载更多轮次失败：${e}`);
 			}
 		} finally {
-			H("rounds", e) && (b.value = !1);
+			H("rounds", e) && (y.value = !1);
 		}
 	}
 	function he(e, n = !1) {
-		n || (f.value = []), r.value = {
+		n || (p.value = []), r.value = {
 			...r.value,
 			...e
 		}, t.callbacks.updateNavigation(e);
 	}
 	async function ge() {
-		oe.value && !_.value && (f.value.push(r.value.cursor || ""), he({ cursor: oe.value }, !0));
+		J.value && !_.value && (p.value.push(r.value.cursor || ""), he({ cursor: J.value }, !0));
 	}
 	async function _e() {
-		J.value && !_.value && he({ cursor: f.value.pop() || "" }, !0);
+		oe.value && !_.value && he({ cursor: p.value.pop() || "" }, !0);
 	}
 	async function ve() {
 		he({ cursor: "" });
@@ -2962,65 +2962,65 @@ function ci(e, t, n = e().view === "detail") {
 		});
 	}
 	function xe(e, t) {
-		let n = new Set(d.value);
-		t ? n.add(Z(e)) : n.delete(e), d.value = n;
+		let n = new Set(f.value);
+		t ? n.add(Z(e)) : n.delete(e), f.value = n;
 	}
 	function Se(e) {
 		for (let t of s.value?.items || []) xe(An(t), e);
 	}
 	function Ce() {
-		d.value = /* @__PURE__ */ new Set();
+		f.value = /* @__PURE__ */ new Set();
 	}
 	function we(e) {
 		return (e === "unsuccessful" ? si : [e]).reduce((e, t) => e + (ie.value[t] || 0), 0);
 	}
 	function Te() {
-		T.value = null;
+		w.value = null;
 	}
 	async function Ee(e) {
-		if (!(x.value || E || !i.value || r.value.view !== "detail" || e.navigationKey !== B())) {
-			x.value = !0, T.value = null;
+		if (!(b.value || T || !i.value || r.value.view !== "detail" || e.navigationKey !== B())) {
+			b.value = !0, w.value = null;
 			try {
 				let n = await t.intents.submit(e.intentScope, e.path, e.body);
-				if (t.callbacks.notify(e.kind === "retry" ? "重跑已受理，正在按固定时点的结果准备新轮次。" : "控制请求已受理，正在读取批次最新状态。"), E || e.navigationKey !== B()) return;
-				e.kind === "retry" && (m.value = Z(n.round_id || n.id), Ce()), await fe(!0);
+				if (t.callbacks.notify(e.kind === "retry" ? "重跑已受理，正在按固定时点的结果准备新轮次。" : "控制请求已受理，正在读取批次最新状态。"), T || e.navigationKey !== B()) return;
+				e.kind === "retry" && (m.value = Z(n.round_id || n.id), Ce()), await pe(!0);
 			} catch (n) {
-				if (!E && e.navigationKey === B()) {
+				if (!T && e.navigationKey === B()) {
 					let r = W(n);
 					t.callbacks.notify(/失败|错误/.test(r) ? r : `${e.kind === "retry" ? "重跑失败" : "操作失败"}：${r}`);
 					let i = Q(n).code;
-					["control_revision_conflict", "control_revision_changed"].includes(String(i)) && await fe(!0);
+					["control_revision_conflict", "control_revision_changed"].includes(String(i)) && await pe(!0);
 				}
 			} finally {
-				x.value = !1;
+				b.value = !1;
 			}
 		}
 	}
 	async function De() {
-		let e = T.value;
+		let e = w.value;
 		e && await Ee(e);
 	}
 	async function Oe(e) {
-		if (!a.value || x.value || T.value) return;
+		if (!o.value || b.value || w.value) return;
 		let t = e === "selected";
 		if (!t && e !== "unsuccessful" && !si.includes(e)) return;
-		let n = t ? [...d.value] : [], i = t ? n.length : we(e);
+		let n = t ? [...f.value] : [], i = t ? n.length : we(e);
 		if (!i) return;
-		let o = Z(r.value.batch_id), s = r.value.round_id ? Z(r.value.round_id) : null, c = {
+		let a = Z(r.value.batch_id), s = r.value.round_id ? Z(r.value.round_id) : null, c = {
 			title: "确认重跑",
 			description: `将在当前批次下新建一轮，重跑 ${i} 个账号；不会覆盖历史轮次。`,
 			label: `重跑 ${i} 个`,
 			count: i,
 			scopeLabel: s ? "当前轮" : "当前结果",
-			path: `/batches/${o}/rounds`,
-			intentScope: `retry:${o}`,
+			path: `/batches/${a}/rounds`,
+			intentScope: `retry:${a}`,
 			navigationKey: B(),
 			kind: "retry",
 			body: {
 				source: {
 					view: s ? "round" : "current",
 					round_id: s,
-					observed_summary_revision: a.value.summary_revision,
+					observed_summary_revision: o.value.summary_revision,
 					observed_target_count: i
 				},
 				selection: t ? {
@@ -3033,7 +3033,7 @@ function ci(e, t, n = e().view === "detail") {
 				retry_mode: "automatic"
 			}
 		};
-		i >= 10 || e === "unsuccessful" ? T.value = c : await Ee(c);
+		i >= 10 || e === "unsuccessful" ? w.value = c : await Ee(c);
 	}
 	async function ke(e) {
 		if (![
@@ -3042,7 +3042,7 @@ function ci(e, t, n = e().view === "detail") {
 			"cancel_not_started",
 			"request_stop"
 		].includes(e) || ce(e)) return;
-		let t = ["pause", "resume"].includes(e), n = e === "request_stop", i = Z(r.value.batch_id), o = r.value.round_id ? Z(r.value.round_id) : null, s = (n ? ["running", "waiting"] : [
+		let t = ["pause", "resume"].includes(e), n = e === "request_stop", i = Z(r.value.batch_id), a = r.value.round_id ? Z(r.value.round_id) : null, s = (n ? ["running", "waiting"] : [
 			"pending_submit",
 			"waiting_account",
 			"queued",
@@ -3052,85 +3052,85 @@ function ci(e, t, n = e().view === "detail") {
 			description: n ? "已开始执行的账号会收到协作停止请求，正在收尾的步骤会完成，不会立即强制中断。" : "尚未开始的目标会取消；已开始账号链的必要步骤会继续收尾。",
 			label: n ? "停止执行" : "取消排队",
 			count: s,
-			scopeLabel: !t && o ? "当前轮" : "整个批次",
+			scopeLabel: !t && a ? "当前轮" : "整个批次",
 			path: `/batches/${i}/control`,
 			intentScope: `control:${i}:${e}`,
 			navigationKey: B(),
 			kind: "control",
 			body: {
 				action: e,
-				expected_control_revision: G.value.revision ?? a.value?.control_revision,
-				scope: !t && o ? {
+				expected_control_revision: G.value.revision ?? o.value?.control_revision,
+				scope: !t && a ? {
 					kind: "round",
-					round_id: o
+					round_id: a
 				} : { kind: "batch" }
 			}
 		};
-		t ? await Ee(c) : T.value = c;
+		t ? await Ee(c) : w.value = c;
 	}
 	function Ae(e) {
-		if (!a.value) return;
-		let n = Q(a.value.selection_summary).query || a.value.query_spec || Q(a.value.selection).query_spec;
+		if (!o.value) return;
+		let n = Q(o.value.selection_summary).query || o.value.query_spec || Q(o.value.selection).query_spec;
 		(e || n) && t.callbacks.copyBatch?.(n || {}, e ? {
 			kind: "batch_targets",
 			batch_id: Z(r.value.batch_id),
 			selection: { kind: "all" }
-		} : null, On(a.value));
+		} : null, On(o.value));
 	}
 	function je(e) {
-		i.value = e, e || (te("detail", "targets", "report", "rounds"), g.value = !1, _.value = !1, v.value = !1, b.value = !1, T.value = null);
+		i.value = e, e || (te("detail", "targets", "report", "rounds"), g.value = !1, _.value = !1, v.value = !1, y.value = !1, w.value = null);
 	}
-	return o(e, (e) => {
-		JSON.stringify(e) !== JSON.stringify(r.value) && (f.value = [], r.value = { ...e });
+	return a(e, (e) => {
+		JSON.stringify(e) !== JSON.stringify(r.value) && (p.value = [], r.value = { ...e });
 	}, {
 		deep: !0,
 		flush: "sync"
-	}), o(() => r.value.view, (e) => {
-		e !== "detail" && (de(), je(!1));
-	}, { flush: "sync" }), o(() => [
+	}), a(() => r.value.view, (e) => {
+		e !== "detail" && (fe(), je(!1));
+	}, { flush: "sync" }), a(() => [
 		R(),
 		z(),
 		r.value.cursor || "",
 		r.value.batch_id
 	], (e, t) => {
-		T.value = null, !t || e[0] !== t[0] ? (e[3] !== t?.[3] && (h.value = !1), te("detail", "targets", "report", "rounds"), a.value = null, s.value = null, c.value = null, l.value = [], u.value = null, O = !1, D = 0, A = void 0, S.value = "", w.value = "", C.value = "", g.value = !1, _.value = !1, v.value = !1, b.value = !1, Ce(), f.value = [], m.value = null, fe()) : (e[1] !== t[1] && (Ce(), f.value = []), s.value = null, X());
+		w.value = null, !t || e[0] !== t[0] ? (e[3] !== t?.[3] && (h.value = !1), te("detail", "targets", "report", "rounds"), o.value = null, s.value = null, c.value = null, u.value = [], d.value = null, D = !1, E = 0, k = void 0, x.value = "", C.value = "", S.value = "", g.value = !1, _.value = !1, v.value = !1, y.value = !1, Ce(), p.value = [], m.value = null, pe()) : (e[1] !== t[1] && (Ce(), p.value = []), s.value = null, le());
 	}, {
 		immediate: !0,
 		flush: "sync"
-	}), p(() => {
-		E = !0, te("detail", "targets", "report", "rounds"), T.value = null;
+	}), l(() => {
+		T = !0, te("detail", "targets", "report", "rounds"), w.value = null;
 	}), {
 		navigation: r,
-		detail: a,
+		detail: o,
 		targets: s,
 		report: c,
 		reportOpen: h,
-		rounds: l,
-		roundsCursor: u,
-		selected: d,
+		rounds: u,
+		roundsCursor: d,
+		selected: f,
 		pendingRound: m,
 		loading: g,
 		targetsLoading: _,
 		reportLoading: v,
-		roundsLoading: b,
-		writing: x,
-		error: S,
-		targetError: C,
-		reportError: w,
-		confirmation: T,
+		roundsLoading: y,
+		writing: b,
+		error: x,
+		targetError: S,
+		reportError: C,
+		confirmation: w,
 		counts: ie,
 		ended: ae,
 		paused: q,
 		needsPolling: se,
 		hasReport: Y,
-		hasPrevious: J,
-		nextCursor: oe,
+		hasPrevious: oe,
+		nextCursor: J,
 		controlDisabled: ce,
-		refresh: fe,
-		loadTargets: X,
-		openReport: ue,
-		closeReport: de,
-		refreshReport: le,
+		refresh: pe,
+		loadTargets: le,
+		openReport: de,
+		closeReport: fe,
+		refreshReport: ue,
 		moreRounds: me,
 		next: ge,
 		previous: _e,
@@ -3156,18 +3156,18 @@ var li = {
 }, ui = { class: "bulk-business-heading" }, di = { class: "bulk-business-metrics" }, fi = {
 	key: 1,
 	class: "bulk-report-empty"
-}, pi = /* @__PURE__ */ n({
+}, pi = /* @__PURE__ */ t({
 	__name: "BulkBusinessStats",
 	props: {
 		metrics: {},
 		groups: {}
 	},
 	setup(e) {
-		let t = e, n = k(() => t.groups ?? Sn(t.metrics));
-		return (e, t) => n.value.length ? (i(), L("div", li, [(i(!0), L(_, null, c(n.value, (e) => (i(), L("section", {
+		let t = e, n = O(() => t.groups ?? Sn(t.metrics));
+		return (e, t) => n.value.length ? (r(), L("div", li, [(r(!0), L(v, null, s(n.value, (e) => (r(), L("section", {
 			key: e.title,
 			class: "bulk-business-group"
-		}, [C("header", ui, [C("h4", null, x(e.title), 1), C("span", null, x(e.title === "国家查询项" ? "项" : "账号数"), 1)]), C("dl", di, [(i(!0), L(_, null, c(e.items, (e) => (i(), L("div", { key: e.title }, [C("dt", null, x(e.title), 1), C("dd", null, x(P($)(e.value)), 1)]))), 128))])]))), 128))])) : (i(), L("p", fi, "暂无已确认的功能统计。"));
+		}, [w("header", ui, [w("h4", null, j(e.title), 1), w("span", null, j(e.title === "国家查询项" ? "项" : "账号数"), 1)]), w("dl", di, [(r(!0), L(v, null, s(e.items, (e) => (r(), L("div", { key: e.title }, [w("dt", null, j(e.title), 1), w("dd", null, j(_($)(e.value)), 1)]))), 128))])]))), 128))])) : (r(), L("p", fi, "暂无已确认的功能统计。"));
 	}
 }), mi = ["aria-label"], hi = { role: "status" }, gi = {
 	key: 1,
@@ -3204,14 +3204,14 @@ var li = {
 }, Ki = {
 	key: 2,
 	class: "bulk-business-details"
-}, qi = /* @__PURE__ */ n({
+}, qi = /* @__PURE__ */ t({
 	__name: "BulkReport",
 	props: {
 		report: {},
 		formatDateTime: { type: Function }
 	},
 	setup(e) {
-		let t = e, n = k(() => Object.hasOwn(ln, String(t.report.operation_key))), r = k(() => Q(t.report.totals)), a = k(() => Q(t.report.duration)), o = k(() => Q(t.report.at_refresh)), s = k(() => Q(t.report.offers)), l = k(() => t.report.phase === "completed"), u = k(() => t.report.operation_key === "plan_check"), f = k(() => un(t.report.plans).sort((e, t) => e.plan === "unknown" ? 1 : t.plan === "unknown" ? -1 : (fn(t.accounts) || 0) - (fn(e.accounts) || 0))), p = k(() => un(s.value.by_plan).sort((e, t) => (fn(t.accounts) || 0) - (fn(e.accounts) || 0) || vn(e.plan).localeCompare(vn(t.plan)))), h = k(() => Math.max(0, ...f.value.map((e) => fn(e.accounts) || 0))), g = k(() => Math.max(0, ...p.value.map((e) => fn(e.accounts) || 0))), y = k(() => Sn(t.report.business_summary)), b = [
+		let t = e, n = O(() => Object.hasOwn(ln, String(t.report.operation_key))), i = O(() => Q(t.report.totals)), a = O(() => Q(t.report.duration)), o = O(() => Q(t.report.at_refresh)), c = O(() => Q(t.report.offers)), l = O(() => t.report.phase === "completed"), u = O(() => t.report.operation_key === "plan_check"), f = O(() => un(t.report.plans).sort((e, t) => e.plan === "unknown" ? 1 : t.plan === "unknown" ? -1 : (fn(t.accounts) || 0) - (fn(e.accounts) || 0))), m = O(() => un(c.value.by_plan).sort((e, t) => (fn(t.accounts) || 0) - (fn(e.accounts) || 0) || vn(e.plan).localeCompare(vn(t.plan)))), h = O(() => Math.max(0, ...f.value.map((e) => fn(e.accounts) || 0))), g = O(() => Math.max(0, ...m.value.map((e) => fn(e.accounts) || 0))), y = O(() => Sn(t.report.business_summary)), b = [
 			[
 				"成功",
 				"success",
@@ -3232,11 +3232,11 @@ var li = {
 				"active",
 				""
 			]
-		], S = [
+		], x = [
 			["AT 过期", "expired_accounts"],
 			["远端拒绝 AT", "invalid_accounts"],
 			["缺少 AT", "missing_token_accounts"]
-		], w = [
+		], C = [
 			[
 				"尝试刷新",
 				"attempted_accounts",
@@ -3274,79 +3274,79 @@ var li = {
 				"含待完成、未执行或缺少结果"
 			]
 		];
-		return (t, E) => n.value && e.report.population_ready === !1 ? (i(), L("section", {
+		return (t, E) => n.value && e.report.population_ready === !1 ? (r(), L("section", {
 			key: 0,
 			class: "bulk-plan-report bulk-report-placeholder",
-			"aria-label": P(dn)(e.report.operation_key) + "报告"
-		}, [C("h3", null, x(P(dn)(e.report.operation_key)) + "报告", 1), C("p", hi, x(P(mn)(e.report)) + " · " + x(e.report.phase === "preparing" ? "账号名单准备中，固定后生成报告。" : "该轮名单未固定，无法生成账号统计。"), 1)], 8, mi)) : n.value ? (i(), L("section", gi, [
-			C("header", _i, [C("div", null, [C("div", vi, [C("h3", yi, x(P(dn)(e.report.operation_key)) + x(l.value ? "完成报告" : "实时报告"), 1), C("span", { class: O(["bulk-report-phase", { "is-completed": l.value }]) }, x(l.value ? "已完成" : e.report.phase === "preparing" ? "名单准备中" : "统计更新中"), 3)]), C("p", null, x(P(mn)(e.report)) + " · " + x(P($)(r.value.accounts)) + " 个账号", 1)]), C("span", bi, "更新于 " + x(e.formatDateTime(e.report.generated_at)), 1)]),
-			P(Q)(e.report.projection).state && P(Q)(e.report.projection).state !== "current" ? (i(), L("p", xi, x(P(Q)(e.report.projection).state === "failed" ? "结果汇总暂时失败，以下统计尚未收齐，请稍后刷新。" : "执行结果正在汇总，以下统计尚未收齐。"), 1)) : m("", !0),
-			C("dl", Si, [(i(), L(_, null, c(b, ([e, t, n]) => C("div", {
+			"aria-label": _(dn)(e.report.operation_key) + "报告"
+		}, [w("h3", null, j(_(dn)(e.report.operation_key)) + "报告", 1), w("p", hi, j(_(mn)(e.report)) + " · " + j(e.report.phase === "preparing" ? "账号名单准备中，固定后生成报告。" : "该轮名单未固定，无法生成账号统计。"), 1)], 8, mi)) : n.value ? (r(), L("section", gi, [
+			w("header", _i, [w("div", null, [w("div", vi, [w("h3", yi, j(_(dn)(e.report.operation_key)) + j(l.value ? "完成报告" : "实时报告"), 1), w("span", { class: I(["bulk-report-phase", { "is-completed": l.value }]) }, j(l.value ? "已完成" : e.report.phase === "preparing" ? "名单准备中" : "统计更新中"), 3)]), w("p", null, j(_(mn)(e.report)) + " · " + j(_($)(i.value.accounts)) + " 个账号", 1)]), w("span", bi, "更新于 " + j(e.formatDateTime(e.report.generated_at)), 1)]),
+			_(Q)(e.report.projection).state && _(Q)(e.report.projection).state !== "current" ? (r(), L("p", xi, j(_(Q)(e.report.projection).state === "failed" ? "结果汇总暂时失败，以下统计尚未收齐，请稍后刷新。" : "执行结果正在汇总，以下统计尚未收齐。"), 1)) : p("", !0),
+			w("dl", Si, [(r(), L(v, null, s(b, ([e, t, n]) => w("div", {
 				key: t,
-				class: O(["bulk-report-metric", n])
-			}, [C("dt", null, x(e), 1), C("dd", null, [R(x(P($)(r.value[t])), 1), E[0] ||= C("span", null, "个", -1)])], 2)), 64))]),
-			C("div", Ci, [
-				C("span", null, "已结束 " + x(P($)(r.value.completed)) + " / " + x(P($)(r.value.accounts)) + " 个", 1),
-				C("span", null, "未执行 " + x(P($)(r.value.not_executed)) + " 个", 1),
-				C("span", null, "已取消 " + x(P($)(r.value.cancelled)) + " 个", 1)
+				class: I(["bulk-report-metric", n])
+			}, [w("dt", null, j(e), 1), w("dd", null, [R(j(_($)(i.value[t])), 1), E[0] ||= w("span", null, "个", -1)])], 2)), 64))]),
+			w("div", Ci, [
+				w("span", null, "已结束 " + j(_($)(i.value.completed)) + " / " + j(_($)(i.value.accounts)) + " 个", 1),
+				w("span", null, "未执行 " + j(_($)(i.value.not_executed)) + " 个", 1),
+				w("span", null, "已取消 " + j(_($)(i.value.cancelled)) + " 个", 1)
 			]),
-			C("div", wi, [C("section", Ti, [
-				C("div", Ei, [E[1] ||= C("h4", null, "账号执行耗时", -1), C("span", null, "已结束样本 " + x(P($)(a.value.sample_count)) + " 个", 1)]),
-				C("dl", Di, [
-					C("div", Oi, [E[2] ||= C("dt", null, "平均耗时", -1), C("dd", null, x(P(pn)(a.value.avg_seconds)), 1)]),
-					C("div", null, [E[3] ||= C("dt", null, "最快", -1), C("dd", null, x(P(pn)(a.value.min_seconds)), 1)]),
-					C("div", null, [E[4] ||= C("dt", null, "最慢", -1), C("dd", null, x(P(pn)(a.value.max_seconds)), 1)])
+			w("div", wi, [w("section", Ti, [
+				w("div", Ei, [E[1] ||= w("h4", null, "账号执行耗时", -1), w("span", null, "已结束样本 " + j(_($)(a.value.sample_count)) + " 个", 1)]),
+				w("dl", Di, [
+					w("div", Oi, [E[2] ||= w("dt", null, "平均耗时", -1), w("dd", null, j(_(pn)(a.value.avg_seconds)), 1)]),
+					w("div", null, [E[3] ||= w("dt", null, "最快", -1), w("dd", null, j(_(pn)(a.value.min_seconds)), 1)]),
+					w("div", null, [E[4] ||= w("dt", null, "最慢", -1), w("dd", null, j(_(pn)(a.value.max_seconds)), 1)])
 				]),
-				C("p", ki, [R(" 从账号开始执行到结束，" + x(u.value ? "含自动刷新及链内等待" : "含链内等待") + "，不含开始前排队。", 1), (P(fn)(a.value.missing_count) || 0) > 0 ? (i(), L(_, { key: 0 }, [R(x(P($)(a.value.missing_count)) + " 个已结束账号缺少有效耗时，未计入均值。", 1)], 64)) : P(fn)(a.value.sample_count) === 0 ? (i(), L(_, { key: 1 }, [R(" 暂无有效耗时样本。")], 64)) : m("", !0)])
-			]), u.value ? (i(), L("section", Ai, [
-				E[8] ||= C("div", { class: "bulk-report-section-head" }, [C("h4", null, "AT 检查与自动刷新"), C("span", null, "按账号去重")], -1),
-				C("dl", ji, [(i(), L(_, null, c(S, ([e, t]) => C("div", {
+				w("p", ki, [R(" 从账号开始执行到结束，" + j(u.value ? "含自动刷新及链内等待" : "含链内等待") + "，不含开始前排队。", 1), (_(fn)(a.value.missing_count) || 0) > 0 ? (r(), L(v, { key: 0 }, [R(j(_($)(a.value.missing_count)) + " 个已结束账号缺少有效耗时，未计入均值。", 1)], 64)) : _(fn)(a.value.sample_count) === 0 ? (r(), L(v, { key: 1 }, [R(" 暂无有效耗时样本。")], 64)) : p("", !0)])
+			]), u.value ? (r(), L("section", Ai, [
+				E[8] ||= w("div", { class: "bulk-report-section-head" }, [w("h4", null, "AT 检查与自动刷新"), w("span", null, "按账号去重")], -1),
+				w("dl", ji, [(r(), L(v, null, s(x, ([e, t]) => w("div", {
 					key: t,
 					class: "bulk-report-minor"
-				}, [C("dt", null, x(e), 1), C("dd", null, [R(x(P($)(o.value[t])), 1), E[5] ||= C("span", null, "个", -1)])])), 64))]),
-				C("dl", Mi, [(i(), L(_, null, c(w, ([e, t, n]) => C("div", {
+				}, [w("dt", null, j(e), 1), w("dd", null, [R(j(_($)(o.value[t])), 1), E[5] ||= w("span", null, "个", -1)])])), 64))]),
+				w("dl", Mi, [(r(), L(v, null, s(C, ([e, t, n]) => w("div", {
 					key: t,
-					class: O(["bulk-report-minor", n])
-				}, [C("dt", null, x(e), 1), C("dd", null, [R(x(P($)(o.value[t])), 1), E[6] ||= C("span", null, "个", -1)])], 2)), 64))]),
-				C("p", Ni, [
-					P(fn)(o.value.not_needed_accounts) === null ? m("", !0) : (i(), L(_, { key: 0 }, [R("未触发刷新 " + x(P($)(o.value.not_needed_accounts)) + " 个 · ", 1)], 64)),
-					R("刷新状态待确认 " + x(P($)(o.value.unknown_accounts)) + " 个", 1),
-					P(fn)(o.value.not_executed_accounts) === null ? m("", !0) : (i(), L(_, { key: 1 }, [R(" · 未开始执行 " + x(P($)(o.value.not_executed_accounts)) + " 个", 1)], 64)),
+					class: I(["bulk-report-minor", n])
+				}, [w("dt", null, j(e), 1), w("dd", null, [R(j(_($)(o.value[t])), 1), E[6] ||= w("span", null, "个", -1)])], 2)), 64))]),
+				w("p", Ni, [
+					_(fn)(o.value.not_needed_accounts) === null ? p("", !0) : (r(), L(v, { key: 0 }, [R("未触发刷新 " + j(_($)(o.value.not_needed_accounts)) + " 个 · ", 1)], 64)),
+					R("刷新状态待确认 " + j(_($)(o.value.unknown_accounts)) + " 个", 1),
+					_(fn)(o.value.not_executed_accounts) === null ? p("", !0) : (r(), L(v, { key: 1 }, [R(" · 未开始执行 " + j(_($)(o.value.not_executed_accounts)) + " 个", 1)], 64)),
 					E[7] ||= R("。待确认含执行中尚无结果及历史证据缺失；触发原因可能重叠，远端拒绝不等于本地过期。 ", -1)
 				])
-			])) : (i(), L("section", Pi, [E[9] ||= C("div", { class: "bulk-report-section-head" }, [C("h4", null, "功能统计"), C("span", null, "当前查看范围")], -1), d(pi, { groups: y.value }, null, 8, ["groups"])]))]),
-			u.value ? (i(), L("div", Fi, [C("section", Ii, [
-				E[13] ||= C("div", { class: "bulk-report-section-head" }, [C("div", null, [C("h4", null, "优惠结果"), C("p", null, "统计本次查到的可用优惠，按账号去重")])], -1),
-				C("dl", Li, [(i(), L(_, null, c(T, ([e, t, n]) => C("div", {
+			])) : (r(), L("section", Pi, [E[9] ||= w("div", { class: "bulk-report-section-head" }, [w("h4", null, "功能统计"), w("span", null, "当前查看范围")], -1), d(pi, { groups: y.value }, null, 8, ["groups"])]))]),
+			u.value ? (r(), L("div", Fi, [w("section", Ii, [
+				E[13] ||= w("div", { class: "bulk-report-section-head" }, [w("div", null, [w("h4", null, "优惠结果"), w("p", null, "统计本次查到的可用优惠，按账号去重")])], -1),
+				w("dl", Li, [(r(), L(v, null, s(T, ([e, t, n]) => w("div", {
 					key: t,
-					class: O(["bulk-report-metric", { "is-accent": t === "with_offer_accounts" }])
+					class: I(["bulk-report-metric", { "is-accent": t === "with_offer_accounts" }])
 				}, [
-					C("dt", null, x(e), 1),
-					C("dd", null, [R(x(P($)(s.value[t])), 1), E[10] ||= C("span", null, "个", -1)]),
-					C("small", null, x(n), 1)
+					w("dt", null, j(e), 1),
+					w("dd", null, [R(j(_($)(c.value[t])), 1), E[10] ||= w("span", null, "个", -1)]),
+					w("small", null, j(n), 1)
 				], 2)), 64))]),
-				C("div", Ri, [(i(!0), L(_, null, c(p.value, (e) => (i(), L("div", {
+				w("div", Ri, [(r(!0), L(v, null, s(m.value, (e) => (r(), L("div", {
 					key: String(e.plan),
 					class: "bulk-report-offer-row"
 				}, [
-					C("div", zi, [C("strong", null, x(P(vn)(e.plan)), 1), C("span", null, [C("b", null, x(P($)(e.accounts)), 1), E[11] ||= R(" 个账号", -1)])]),
-					C("span", Bi, [C("span", { style: v({ width: P(bn)(e.accounts, g.value) }) }, null, 4)]),
-					C("dl", Vi, [(i(!0), L(_, null, c(P(un)(e.kinds), (e) => (i(), L("div", { key: String(e.kind) }, [C("dt", null, x(P(yn)(e.kind)), 1), C("dd", null, [R(x(P($)(e.accounts)), 1), E[12] ||= C("span", null, "个", -1)])]))), 128))])
-				]))), 128)), p.value.length ? m("", !0) : (i(), L("p", Hi, x(P(fn)(s.value.with_offer_accounts) === 0 ? "本次尚未查到可用优惠。" : "暂无优惠套餐明细。"), 1))]),
-				E[14] ||= C("p", { class: "bulk-report-note" }, "同一账号可符合多个套餐或优惠，分项数量可能重叠。", -1)
-			]), C("section", Ui, [
-				E[16] ||= C("div", { class: "bulk-report-section-head" }, [C("div", null, [C("h4", null, "当前订阅套餐"), C("p", null, "本次查询确认的套餐状态")])], -1),
-				C("dl", Wi, [(i(!0), L(_, null, c(f.value, (e) => (i(), L("div", {
+					w("div", zi, [w("strong", null, j(_(vn)(e.plan)), 1), w("span", null, [w("b", null, j(_($)(e.accounts)), 1), E[11] ||= R(" 个账号", -1)])]),
+					w("span", Bi, [w("span", { style: S({ width: _(bn)(e.accounts, g.value) }) }, null, 4)]),
+					w("dl", Vi, [(r(!0), L(v, null, s(_(un)(e.kinds), (e) => (r(), L("div", { key: String(e.kind) }, [w("dt", null, j(_(yn)(e.kind)), 1), w("dd", null, [R(j(_($)(e.accounts)), 1), E[12] ||= w("span", null, "个", -1)])]))), 128))])
+				]))), 128)), m.value.length ? p("", !0) : (r(), L("p", Hi, j(_(fn)(c.value.with_offer_accounts) === 0 ? "本次尚未查到可用优惠。" : "暂无优惠套餐明细。"), 1))]),
+				E[14] ||= w("p", { class: "bulk-report-note" }, "同一账号可符合多个套餐或优惠，分项数量可能重叠。", -1)
+			]), w("section", Ui, [
+				E[16] ||= w("div", { class: "bulk-report-section-head" }, [w("div", null, [w("h4", null, "当前订阅套餐"), w("p", null, "本次查询确认的套餐状态")])], -1),
+				w("dl", Wi, [(r(!0), L(v, null, s(f.value, (e) => (r(), L("div", {
 					key: String(e.plan),
-					class: O({ "is-unknown": e.plan === "unknown" })
-				}, [C("dt", null, x(P(vn)(e.plan)), 1), C("dd", null, [C("span", null, [R(x(P($)(e.accounts)), 1), E[15] ||= C("small", null, "个", -1)]), C("span", {
-					class: O(["bulk-report-rail", { "is-muted": e.plan === "unknown" }]),
+					class: I({ "is-unknown": e.plan === "unknown" })
+				}, [w("dt", null, j(_(vn)(e.plan)), 1), w("dd", null, [w("span", null, [R(j(_($)(e.accounts)), 1), E[15] ||= w("small", null, "个", -1)]), w("span", {
+					class: I(["bulk-report-rail", { "is-muted": e.plan === "unknown" }]),
 					"aria-hidden": "true"
-				}, [C("span", { style: v({ width: P(bn)(e.accounts, h.value) }) }, null, 4)], 2)])], 2))), 128)), f.value.length ? m("", !0) : (i(), L("div", Gi, "暂无套餐结果。"))]),
-				E[17] ||= C("p", { class: "bulk-report-note" }, "“尚未确认”包含待完成、失败或缺少套餐记录的账号。", -1)
-			])])) : m("", !0),
-			u.value && y.value.length ? (i(), L("details", Ki, [E[18] ||= C("summary", null, [R("更多查询统计"), C("span", null, "展开查看")], -1), d(pi, { groups: y.value }, null, 8, ["groups"])])) : m("", !0)
-		])) : m("", !0);
+				}, [w("span", { style: S({ width: _(bn)(e.accounts, h.value) }) }, null, 4)], 2)])], 2))), 128)), f.value.length ? p("", !0) : (r(), L("div", Gi, "暂无套餐结果。"))]),
+				E[17] ||= w("p", { class: "bulk-report-note" }, "“尚未确认”包含待完成、失败或缺少套餐记录的账号。", -1)
+			])])) : p("", !0),
+			u.value && y.value.length ? (r(), L("details", Ki, [E[18] ||= w("summary", null, [R("更多查询统计"), w("span", null, "展开查看")], -1), d(pi, { groups: y.value }, null, 8, ["groups"])])) : p("", !0)
+		])) : p("", !0);
 	}
 }), Ji = ["aria-label"], Yi = {
 	key: 0,
@@ -3357,7 +3357,7 @@ var li = {
 }, Zi = {
 	class: "bulk-error",
 	role: "alert"
-}, Qi = ["disabled"], $i = /* @__PURE__ */ n({
+}, Qi = ["disabled"], $i = /* @__PURE__ */ t({
 	__name: "BulkReportView",
 	props: {
 		operationKey: {},
@@ -3368,22 +3368,22 @@ var li = {
 		onRetry: { type: Function }
 	},
 	setup(e) {
-		let t = e, n = k(() => Object.hasOwn(ln, t.operationKey)), r = k(() => `${ln[t.operationKey]}报告`);
-		return (t, a) => n.value ? (i(), L(_, { key: 0 }, [e.report && e.report.operation_key === e.operationKey ? (i(), S(qi, {
+		let t = e, n = O(() => Object.hasOwn(ln, t.operationKey)), i = O(() => `${ln[t.operationKey]}报告`);
+		return (t, a) => n.value ? (r(), L(v, { key: 0 }, [e.report && e.report.operation_key === e.operationKey ? (r(), C(qi, {
 			key: 0,
 			report: e.report,
 			"format-date-time": e.formatDateTime
-		}, null, 8, ["report", "format-date-time"])) : (i(), L("section", {
+		}, null, 8, ["report", "format-date-time"])) : (r(), L("section", {
 			key: 1,
 			class: "bulk-plan-report bulk-report-placeholder",
-			"aria-label": r.value
-		}, [C("h3", null, x(r.value), 1), e.error ? m("", !0) : (i(), L("p", Yi, "正在汇总本次执行结果…"))], 8, Ji)), e.error ? (i(), L("div", Xi, [C("p", Zi, x(e.error), 1), C("button", {
+			"aria-label": i.value
+		}, [w("h3", null, j(i.value), 1), e.error ? p("", !0) : (r(), L("p", Yi, "正在汇总本次执行结果…"))], 8, Ji)), e.error ? (r(), L("div", Xi, [w("p", Zi, j(e.error), 1), w("button", {
 			type: "button",
 			class: "jobs-tb-btn",
 			"data-bulk-action": "report-refresh",
 			disabled: e.loading,
 			onClick: a[0] ||= D((t) => e.onRetry(), ["stop"])
-		}, " 重新读取报告 ", 8, Qi)])) : m("", !0)], 64)) : m("", !0);
+		}, " 重新读取报告 ", 8, Qi)])) : p("", !0)], 64)) : p("", !0);
 	}
 }), ea = ["aria-busy"], ta = {
 	key: 0,
@@ -3436,7 +3436,7 @@ var li = {
 }, Da = { class: "bulk-target-action-line" }, Oa = ["onClick"], ka = { key: 1 }, Aa = ["onClick"], ja = {
 	key: 0,
 	class: "bulk-vue-result-details"
-}, Ma = /* @__PURE__ */ n({
+}, Ma = /* @__PURE__ */ t({
 	__name: "BulkTargets",
 	props: {
 		items: {},
@@ -3457,33 +3457,33 @@ var li = {
 		"filter"
 	],
 	setup(e, { expose: t, emit: n }) {
-		let r = e, s = n, u = y(null), f = j(r.items), p = k(() => f.value.map(Nn)), h = k(() => p.value.filter((e) => r.selected.has(e.id)).length), g = y(!1), v = k(() => [.../* @__PURE__ */ new Set([...r.resultStates, ...r.resultState ? [r.resultState] : []])]);
+		let o = e, l = n, u = F(null), f = N(o.items), m = O(() => f.value.map(Nn)), h = O(() => m.value.filter((e) => o.selected.has(e.id)).length), g = F(!1), y = O(() => [.../* @__PURE__ */ new Set([...o.resultStates, ...o.resultState ? [o.resultState] : []])]);
 		function b(e) {
-			g.value = !1, s("filter", e);
+			g.value = !1, l("filter", e);
 		}
-		function w(e, t) {
+		function x(e, t) {
 			t.detail <= 0 || b(e);
 		}
-		function E() {
+		function S() {
 			let e = window.getSelection();
 			return !!(e?.toString() && e.anchorNode && u.value?.contains(e.anchorNode));
 		}
-		function D() {
-			E() || (f.value = r.items);
+		function E() {
+			S() || (f.value = o.items);
 		}
-		o(() => r.items, (e) => {
-			E() && e.length || (f.value = e);
-		}), o(() => r.scope, () => {
-			f.value = r.items;
-		}), l(() => document.addEventListener("selectionchange", D)), T(() => document.removeEventListener("selectionchange", D));
-		let A = y(!1), M = j(null), ee = null;
-		function N(e, t) {
-			M.value = { ...e }, ee = t.currentTarget, A.value = !0;
+		a(() => o.items, (e) => {
+			S() && e.length || (f.value = e);
+		}), a(() => o.scope, () => {
+			f.value = o.items;
+		}), c(() => document.addEventListener("selectionchange", E)), T(() => document.removeEventListener("selectionchange", E));
+		let D = F(!1), k = N(null), A = null;
+		function M(e, t) {
+			k.value = { ...e }, A = t.currentTarget, D.value = !0;
 		}
-		function F(e) {
+		function ee(e) {
 			e.preventDefault();
-			let t = ee;
-			if (ee = null, !t?.isConnected || t.hasAttribute("disabled") || t.closest("[hidden],[inert]")) return;
+			let t = A;
+			if (A = null, !t?.isConnected || t.hasAttribute("disabled") || t.closest("[hidden],[inert]")) return;
 			let n = t;
 			for (; n;) {
 				if (getComputedStyle(n).display === "none" || getComputedStyle(n).visibility === "hidden") return;
@@ -3491,79 +3491,79 @@ var li = {
 			}
 			t.focus({ preventScroll: !0 });
 		}
-		function I() {
-			A.value = !1, g.value = !1;
+		function P() {
+			D.value = !1, g.value = !1;
 		}
 		function V(e) {
 			return e.target.checked;
 		}
 		function te(e, t = null) {
-			r.openTask(e, t);
+			o.openTask(e, t);
 		}
-		return t({ close: I }), (t, n) => (i(), L(_, null, [C("div", {
+		return t({ close: P }), (t, n) => (r(), L(v, null, [w("div", {
 			ref_key: "host",
 			ref: u,
 			class: "bulk-targets",
 			"aria-busy": e.loading
-		}, [e.error ? (i(), L("div", ta, [R(x(e.error) + " ", 1), C("button", {
+		}, [e.error ? (r(), L("div", ta, [R(j(e.error) + " ", 1), w("button", {
 			type: "button",
 			class: "ui-link",
-			onClick: n[0] ||= (e) => s("retry")
-		}, "重试读取明细")])) : m("", !0), C("div", na, [C("table", ra, [C("thead", null, [C("tr", null, [
-			C("th", ia, [C("input", {
+			onClick: n[0] ||= (e) => l("retry")
+		}, "重试读取明细")])) : p("", !0), w("div", na, [w("table", ra, [w("thead", null, [w("tr", null, [
+			w("th", ia, [w("input", {
 				type: "checkbox",
 				"data-select-page": "",
 				"aria-label": "选择当前页目标",
-				disabled: !p.value.length,
-				checked: p.value.length > 0 && h.value === p.value.length,
-				indeterminate: h.value > 0 && h.value < p.value.length,
-				onChange: n[1] ||= (e) => s("selectPage", V(e))
+				disabled: !m.value.length,
+				checked: m.value.length > 0 && h.value === m.value.length,
+				indeterminate: h.value > 0 && h.value < m.value.length,
+				onChange: n[1] ||= (e) => l("selectPage", V(e))
 			}, null, 40, aa)]),
-			n[11] ||= C("th", null, "ID", -1),
-			n[12] ||= C("th", null, "账号", -1),
-			C("th", null, [e.resultStates.length ? (i(), S(B, {
+			n[11] ||= w("th", null, "ID", -1),
+			n[12] ||= w("th", null, "账号", -1),
+			w("th", null, [e.resultStates.length ? (r(), C(B, {
 				key: 0,
 				label: "结果状态",
 				"trigger-label": "结果 / 阶段",
 				active: !!e.resultState,
-				summary: P(Dn)(e.resultState),
+				summary: _(Dn)(e.resultState),
 				open: g.value,
 				"onUpdate:open": n[6] ||= (e) => g.value = e
 			}, {
-				default: a(() => [C("fieldset", oa, [
-					n[10] ||= C("legend", { class: "ui-sr-only" }, "结果状态", -1),
-					C("label", sa, [
-						C("input", {
+				default: i(() => [w("fieldset", oa, [
+					n[10] ||= w("legend", { class: "ui-sr-only" }, "结果状态", -1),
+					w("label", sa, [
+						w("input", {
 							type: "radio",
 							name: "bulk-target-state",
 							value: "",
 							checked: !e.resultState,
 							onChange: n[2] ||= (e) => b(""),
-							onClick: n[3] ||= (e) => w("", e)
+							onClick: n[3] ||= (e) => x("", e)
 						}, null, 40, ca),
-						n[9] ||= C("span", null, "全部", -1),
-						C("strong", null, x(P($)(e.resultTotal)), 1)
+						n[9] ||= w("span", null, "全部", -1),
+						w("strong", null, j(_($)(e.resultTotal)), 1)
 					]),
-					(i(!0), L(_, null, c(v.value, (t) => (i(), L("label", {
+					(r(!0), L(v, null, s(y.value, (t) => (r(), L("label", {
 						key: t,
 						class: "list-filter-option"
 					}, [
-						C("input", {
+						w("input", {
 							type: "radio",
 							name: "bulk-target-state",
 							value: t,
 							checked: e.resultState === t,
 							onChange: (e) => b(t),
-							onClick: (e) => w(t, e)
+							onClick: (e) => x(t, e)
 						}, null, 40, la),
-						C("span", null, x(P(Dn)(t)), 1),
-						C("strong", null, x(e.resultCounts[t] || 0), 1)
+						w("span", null, j(_(Dn)(t)), 1),
+						w("strong", null, j(e.resultCounts[t] || 0), 1)
 					]))), 128))
-				]), C("div", ua, [C("button", {
+				]), w("div", ua, [w("button", {
 					type: "button",
 					disabled: !e.resultState,
 					onClick: n[4] ||= (e) => b("")
-				}, "清除此列", 8, da), C("button", {
+				}, "清除此列", 8, da), w("button", {
 					type: "button",
 					class: "list-filter-primary",
 					onClick: n[5] ||= (e) => g.value = !1
@@ -3573,125 +3573,125 @@ var li = {
 				"active",
 				"summary",
 				"open"
-			])) : (i(), L(_, { key: 1 }, [R("结果 / 阶段")], 64))]),
-			n[13] ||= C("th", null, "结果摘要", -1),
-			n[14] ||= C("th", null, "错误分类", -1),
-			n[15] ||= C("th", null, "操作", -1)
-		])]), C("tbody", null, [(i(!0), L(_, null, c(p.value, (t) => (i(), L("tr", {
+			])) : (r(), L(v, { key: 1 }, [R("结果 / 阶段")], 64))]),
+			n[13] ||= w("th", null, "结果摘要", -1),
+			n[14] ||= w("th", null, "错误分类", -1),
+			n[15] ||= w("th", null, "操作", -1)
+		])]), w("tbody", null, [(r(!0), L(v, null, s(m.value, (t) => (r(), L("tr", {
 			key: t.id,
 			"data-bulk-row-target": t.id
 		}, [
-			C("td", pa, [C("input", {
+			w("td", pa, [w("input", {
 				type: "checkbox",
 				"data-bulk-target": t.id,
 				"aria-label": "选择账号 " + t.account,
 				checked: e.selected.has(t.id),
-				onChange: (e) => s("toggle", t.id, V(e))
+				onChange: (e) => l("toggle", t.id, V(e))
 			}, null, 40, ma)]),
-			C("td", ha, [C("button", {
+			w("td", ha, [w("button", {
 				type: "button",
 				class: "bulk-cell-detail",
 				"aria-label": "查看完整账号 ID：" + t.accountId,
-				onClick: (e) => N(t, e)
-			}, "#" + x(t.accountId), 9, ga)]),
-			C("td", _a, [C("button", {
+				onClick: (e) => M(t, e)
+			}, "#" + j(t.accountId), 9, ga)]),
+			w("td", _a, [w("button", {
 				type: "button",
 				class: "bulk-cell-detail",
 				title: t.account,
-				onClick: (e) => N(t, e)
-			}, x(t.account), 9, va)]),
-			C("td", ya, [C("div", ba, [C("span", { class: O(["ui-badge bulk-badge", `ui-badge--${P(En)(t.stateKey)}`]) }, x(t.state), 3), t.stage && !["—", "-"].includes(t.stage) ? (i(), L("button", {
+				onClick: (e) => M(t, e)
+			}, j(t.account), 9, va)]),
+			w("td", ya, [w("div", ba, [w("span", { class: I(["ui-badge bulk-badge", `ui-badge--${_(En)(t.stateKey)}`]) }, j(t.state), 3), t.stage && !["—", "-"].includes(t.stage) ? (r(), L("button", {
 				key: 0,
 				type: "button",
 				class: "bulk-cell-detail bulk-target-stage",
-				onClick: (e) => N(t, e)
-			}, x(t.stage), 9, xa)) : m("", !0)])]),
-			C("td", Sa, [d(z, {
+				onClick: (e) => M(t, e)
+			}, j(t.stage), 9, xa)) : p("", !0)])]),
+			w("td", Sa, [d(z, {
 				text: t.summaryShort,
 				title: t.summary
 			}, {
-				default: a(() => [C("button", {
+				default: i(() => [w("button", {
 					type: "button",
 					class: "bulk-cell-detail",
 					"data-result-detail": "",
 					title: t.summary,
 					"aria-label": "查看完整结果摘要：" + t.summary,
-					onClick: (e) => N(t, e)
-				}, x(t.summaryShort), 9, Ca)]),
+					onClick: (e) => M(t, e)
+				}, j(t.summaryShort), 9, Ca)]),
 				_: 2
 			}, 1032, ["text", "title"])]),
-			C("td", wa, [t.reason ? (i(), S(z, {
+			w("td", wa, [t.reason ? (r(), C(z, {
 				key: 0,
 				text: t.reasonShort,
 				title: t.reason
 			}, {
-				default: a(() => [C("button", {
+				default: i(() => [w("button", {
 					type: "button",
 					class: "bulk-cell-detail",
 					title: t.reason,
-					onClick: (e) => N(t, e)
-				}, x(t.reasonShort), 9, Ta)]),
+					onClick: (e) => M(t, e)
+				}, j(t.reasonShort), 9, Ta)]),
 				_: 2
-			}, 1032, ["text", "title"])) : (i(), L(_, { key: 1 }, [R("—")], 64))]),
-			C("td", Ea, [C("div", Da, [t.taskId ? (i(), L("button", {
+			}, 1032, ["text", "title"])) : (r(), L(v, { key: 1 }, [R("—")], 64))]),
+			w("td", Ea, [w("div", Da, [t.taskId ? (r(), L("button", {
 				key: 0,
 				type: "button",
 				class: "ui-link",
 				"data-owned-task": "",
 				onClick: (e) => te(t.taskId, t.runId)
-			}, "查看执行", 8, Oa)) : (i(), L("span", ka, "尚未创建执行")), t.blockerTaskId ? (i(), L("button", {
+			}, "查看执行", 8, Oa)) : (r(), L("span", ka, "尚未创建执行")), t.blockerTaskId ? (r(), L("button", {
 				key: 2,
 				type: "button",
 				class: "ui-link",
 				"data-blocker-task": "",
 				title: "查看占用任务（其他执行）",
 				onClick: (e) => te(t.blockerTaskId)
-			}, "查看占用", 8, Aa)) : m("", !0)])])
-		], 8, fa))), 128)), p.value.length ? m("", !0) : (i(), S(H, {
+			}, "查看占用", 8, Aa)) : p("", !0)])])
+		], 8, fa))), 128)), m.value.length ? p("", !0) : (r(), C(H, {
 			key: 0,
 			colspan: 7,
 			loading: e.loading,
 			"loading-title": "正在读取账号明细…",
 			title: "当前条件下没有目标",
 			text: "更改结果筛选不会改变本批固定名单。"
-		}, null, 8, ["loading"]))])])])], 8, ea), d(P(ve), {
-			open: A.value,
-			"onUpdate:open": n[8] ||= (e) => A.value = e
+		}, null, 8, ["loading"]))])])])], 8, ea), d(_(ve), {
+			open: D.value,
+			"onUpdate:open": n[8] ||= (e) => D.value = e
 		}, {
-			default: a(() => [d(P(je), null, {
-				default: a(() => [d(P(Ae), { class: "bulk-vue-overlay" }), d(P(De), {
+			default: i(() => [d(_(je), null, {
+				default: i(() => [d(_(Ae), { class: "bulk-vue-overlay" }), d(_(De), {
 					class: "bulk-vue-dialog",
 					onEscapeKeyDown: n[7] ||= (e) => {
-						e.preventDefault(), I();
+						e.preventDefault(), P();
 					},
-					onCloseAutoFocus: F
+					onCloseAutoFocus: ee
 				}, {
-					default: a(() => [
-						d(P(Me), null, {
-							default: a(() => [...n[16] ||= [R("账号执行详情", -1)]]),
+					default: i(() => [
+						d(_(Me), null, {
+							default: i(() => [...n[16] ||= [R("账号执行详情", -1)]]),
 							_: 1
 						}),
-						d(P(Oe), null, {
-							default: a(() => [R(x(M.value?.account) + " · 账号 #" + x(M.value?.accountId), 1)]),
+						d(_(Oe), null, {
+							default: i(() => [R(j(k.value?.account) + " · 账号 #" + j(k.value?.accountId), 1)]),
 							_: 1
 						}),
-						M.value ? (i(), L("dl", ja, [
-							n[19] ||= C("dt", null, "结果 / 阶段", -1),
-							C("dd", null, x(M.value.state) + " · " + x(M.value.stage || "—"), 1),
-							n[20] ||= C("dt", null, "结果摘要", -1),
-							C("dd", null, x(M.value.summary), 1),
-							M.value.capabilities ? (i(), L(_, { key: 0 }, [n[17] ||= C("dt", null, "能力结果", -1), C("dd", null, x(M.value.capabilities), 1)], 64)) : m("", !0),
-							n[21] ||= C("dt", null, "错误分类 / 错误码", -1),
-							C("dd", null, x(M.value.reasonContent || "—"), 1),
-							n[22] ||= C("dt", null, "所属执行", -1),
-							C("dd", null, x(M.value.taskId ? "任务 #" + M.value.taskId : "尚未创建执行") + x(M.value.runId ? " · 运行 #" + M.value.runId : ""), 1),
-							M.value.blockerTaskId ? (i(), L(_, { key: 1 }, [n[18] ||= C("dt", null, "占用任务（其他执行）", -1), C("dd", null, "#" + x(M.value.blockerTaskId), 1)], 64)) : m("", !0)
-						])) : m("", !0),
-						d(P(ye), {
+						k.value ? (r(), L("dl", ja, [
+							n[19] ||= w("dt", null, "结果 / 阶段", -1),
+							w("dd", null, j(k.value.state) + " · " + j(k.value.stage || "—"), 1),
+							n[20] ||= w("dt", null, "结果摘要", -1),
+							w("dd", null, j(k.value.summary), 1),
+							k.value.capabilities ? (r(), L(v, { key: 0 }, [n[17] ||= w("dt", null, "能力结果", -1), w("dd", null, j(k.value.capabilities), 1)], 64)) : p("", !0),
+							n[21] ||= w("dt", null, "错误分类 / 错误码", -1),
+							w("dd", null, j(k.value.reasonContent || "—"), 1),
+							n[22] ||= w("dt", null, "所属执行", -1),
+							w("dd", null, j(k.value.taskId ? "任务 #" + k.value.taskId : "尚未创建执行") + j(k.value.runId ? " · 运行 #" + k.value.runId : ""), 1),
+							k.value.blockerTaskId ? (r(), L(v, { key: 1 }, [n[18] ||= w("dt", null, "占用任务（其他执行）", -1), w("dd", null, "#" + j(k.value.blockerTaskId), 1)], 64)) : p("", !0)
+						])) : p("", !0),
+						d(_(ye), {
 							class: "jobs-tb-btn",
 							"data-close-detail": ""
 						}, {
-							default: a(() => [...n[23] ||= [R("关闭", -1)]]),
+							default: i(() => [...n[23] ||= [R("关闭", -1)]]),
 							_: 1
 						})
 					]),
@@ -3734,7 +3734,7 @@ var li = {
 }, vo = {
 	class: "bulk-target-count",
 	role: "status"
-}, yo = { class: "bulk-report-dialog-heading" }, bo = { id: "bulkReportDialogTitle" }, xo = { id: "bulkReportDialogDescription" }, So = { class: "bulk-actions" }, Co = ["disabled"], wo = ["aria-busy"], To = { class: "bulk-vue-dialog-actions" }, Eo = /*#__PURE__*/ F(/* @__PURE__ */ n({
+}, yo = { class: "bulk-report-dialog-heading" }, bo = { id: "bulkReportDialogTitle" }, xo = { id: "bulkReportDialogDescription" }, So = { class: "bulk-actions" }, Co = ["disabled"], wo = ["aria-busy"], To = { class: "bulk-vue-dialog-actions" }, Eo = /*#__PURE__*/ P(/* @__PURE__ */ t({
 	__name: "BulkDetail",
 	props: {
 		navigation: {},
@@ -3745,22 +3745,22 @@ var li = {
 		}
 	},
 	emits: ["reportClose"],
-	setup(e, { expose: n, emit: r }) {
-		let l = e, u = r, f = ci(() => l.navigation, l.deps, l.visible ?? l.navigation.view === "detail"), { navigation: p, detail: g, targets: v, report: w, reportOpen: T, rounds: E, roundsCursor: A, selected: j, pendingRound: M, loading: ee, targetsLoading: N, reportLoading: F, roundsLoading: I, writing: z, error: B, targetError: H, reportError: te, confirmation: U, counts: ne, ended: W, paused: re, hasReport: ie, hasPrevious: G, nextCursor: K } = f, ae = k(() => g.value?.name || g.value?.title || "批次详情"), q = y(null), J = y(), oe = y("failed"), se = y(l.visible ?? l.navigation.view === "detail"), Y = k(() => T.value && se.value && p.value.view === "detail");
-		he(J, () => Y.value, () => se.value && p.value.view === "detail");
-		let ce = k(() => [
+	setup(t, { expose: n, emit: c }) {
+		let l = t, u = c, f = ci(() => l.navigation, l.deps, l.visible ?? l.navigation.view === "detail"), { navigation: h, detail: g, targets: y, report: b, reportOpen: S, rounds: T, roundsCursor: E, selected: k, pendingRound: A, loading: M, targetsLoading: N, reportLoading: ee, roundsLoading: P, writing: z, error: B, targetError: H, reportError: te, confirmation: U, counts: ne, ended: W, paused: re, hasReport: ie, hasPrevious: G, nextCursor: K } = f, ae = O(() => g.value?.name || g.value?.title || "批次详情"), q = F(null), oe = F(), J = F("failed"), se = F(l.visible ?? l.navigation.view === "detail"), Y = O(() => S.value && se.value && h.value.view === "detail");
+		he(oe, () => Y.value, () => se.value && h.value.view === "detail");
+		let ce = O(() => [
 			"success",
 			"partial_success",
 			"failed",
 			"not_executed",
 			"cancelled"
-		].reduce((e, t) => e + (ne.value[t] || 0), 0)), X = k(() => [
+		].reduce((e, t) => e + (ne.value[t] || 0), 0)), le = O(() => [
 			"pending_submit",
 			"waiting_account",
 			"queued",
 			"running",
 			"waiting"
-		].reduce((e, t) => e + (ne.value[t] || 0), 0)), le = k(() => E.value.find((e) => e.id === p.value.round_id)), ue = k(() => !!(Q(g.value?.selection_summary).query || g.value?.query_spec || Q(g.value?.selection).query_spec)), de = [
+		].reduce((e, t) => e + (ne.value[t] || 0), 0)), ue = O(() => T.value.find((e) => e.id === h.value.round_id)), de = O(() => !!(Q(g.value?.selection_summary).query || g.value?.query_spec || Q(g.value?.selection).query_spec)), fe = [
 			"running",
 			"queued",
 			"success",
@@ -3771,12 +3771,12 @@ var li = {
 			"waiting",
 			"not_executed",
 			"cancelled"
-		], fe = k(() => p.value.result_state ? [{
+		], pe = O(() => h.value.result_state ? [{
 			key: "result_state",
-			label: `结果状态：${Dn(p.value.result_state)}`,
-			title: `结果状态：${Dn(p.value.result_state)}`,
+			label: `结果状态：${Dn(h.value.result_state)}`,
+			title: `结果状态：${Dn(h.value.result_state)}`,
 			removeLabel: "清除结果状态筛选"
-		}] : []), pe = [
+		}] : []), X = [
 			["failed", "失败"],
 			["partial_success", "部分成功"],
 			["not_executed", "未执行"],
@@ -3813,10 +3813,10 @@ var li = {
 		async function ye(e, t) {
 			_e(t), await f.control(e);
 		}
-		function be(e) {
-			e.preventDefault();
+		function be(t) {
+			t.preventDefault();
 			let n = ge;
-			ge = null, t(() => {
+			ge = null, e(() => {
 				if (n?.isConnected && !n.hasAttribute("disabled") && !n.closest("[hidden],[inert]")) {
 					let e = n;
 					for (; e;) {
@@ -3831,10 +3831,10 @@ var li = {
 			return f.openReport();
 		}
 		async function Se() {
-			f.closeReport(), await t(), u("reportClose");
+			f.closeReport(), await e(), u("reportClose");
 		}
 		function Ce(e) {
-			let t = J.value;
+			let t = oe.value;
 			if (!t || e.target !== t) return;
 			let n = t.getBoundingClientRect();
 			(e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && Se();
@@ -3842,13 +3842,13 @@ var li = {
 		function we(e) {
 			se.value = e, f.setVisible(e), e || (q.value?.close(), ge = null);
 		}
-		return o(() => l.visible, (e) => {
+		return a(() => l.visible, (e) => {
 			e !== void 0 && we(e);
-		}, { flush: "sync" }), o(() => [
-			p.value.batch_id,
-			p.value.round_id,
-			p.value.result_state,
-			p.value.view
+		}, { flush: "sync" }), a(() => [
+			h.value.batch_id,
+			h.value.round_id,
+			h.value.result_state,
+			h.value.view
 		], () => {
 			q.value?.close(), ge = null;
 		}), n({
@@ -3858,153 +3858,153 @@ var li = {
 			showReport: xe,
 			setVisible: we,
 			needsRefresh: f.needsPolling
-		}), (t, n) => (i(), L("div", {
+		}), (e, n) => (r(), L("div", {
 			class: "bulk-detail-owner",
-			"aria-busy": P(ee)
+			"aria-busy": _(M)
 		}, [
-			P(B) ? (i(), L("p", Pa, [R(x(P(B)) + " ", 1), C("button", {
+			_(B) ? (r(), L("p", Pa, [R(j(_(B)) + " ", 1), w("button", {
 				type: "button",
 				class: "bulk-link",
-				onClick: n[0] ||= (e) => P(f).refresh(!0)
-			}, "重试读取批次")])) : m("", !0),
-			P(g) ? (i(), L("section", Fa, [
-				C("div", Ia, [C("div", La, [
-					C("span", { class: O(["ui-badge bulk-badge", `ui-badge--${P(En)(P(re) ? "paused" : P(Q)(P(g).control).state || P(g).control_state || P(g).state)}`]) }, x(P(Dn)(P(re) ? "paused" : P(Q)(P(g).control).state || P(g).control_state || P(g).state)), 3),
-					C("span", null, x(P(dn)(P(On)(P(g)))), 1),
-					C("span", null, "创建于 " + x(e.deps.callbacks.formatDateTime(P(g).created_at)), 1),
-					C("details", Ra, [n[17] ||= C("summary", null, "范围与设置", -1), C("dl", null, [
-						n[14] ||= C("dt", null, "名单生成", -1),
-						C("dd", null, x(e.deps.callbacks.formatDateTime(P(Q)(P(g).selection_summary).selection_at || P(g).selection_at)), 1),
-						n[15] ||= C("dt", null, "配置版本", -1),
-						C("dd", null, x(P(Q)(P(g).effective_settings).config_revision || P(g).config_revision || "—"), 1),
-						n[16] ||= C("dt", null, "结果更新", -1),
-						C("dd", null, x(e.deps.callbacks.formatDateTime(P(g).projected_at)), 1)
+				onClick: n[0] ||= (e) => _(f).refresh(!0)
+			}, "重试读取批次")])) : p("", !0),
+			_(g) ? (r(), L("section", Fa, [
+				w("div", Ia, [w("div", La, [
+					w("span", { class: I(["ui-badge bulk-badge", `ui-badge--${_(En)(_(re) ? "paused" : _(Q)(_(g).control).state || _(g).control_state || _(g).state)}`]) }, j(_(Dn)(_(re) ? "paused" : _(Q)(_(g).control).state || _(g).control_state || _(g).state)), 3),
+					w("span", null, j(_(dn)(_(On)(_(g)))), 1),
+					w("span", null, "创建于 " + j(t.deps.callbacks.formatDateTime(_(g).created_at)), 1),
+					w("details", Ra, [n[17] ||= w("summary", null, "范围与设置", -1), w("dl", null, [
+						n[14] ||= w("dt", null, "名单生成", -1),
+						w("dd", null, j(t.deps.callbacks.formatDateTime(_(Q)(_(g).selection_summary).selection_at || _(g).selection_at)), 1),
+						n[15] ||= w("dt", null, "配置版本", -1),
+						w("dd", null, j(_(Q)(_(g).effective_settings).config_revision || _(g).config_revision || "—"), 1),
+						n[16] ||= w("dt", null, "结果更新", -1),
+						w("dd", null, j(t.deps.callbacks.formatDateTime(_(g).projected_at)), 1)
 					])]),
-					P(Q)(P(g).projection).state && P(Q)(P(g).projection).state !== "current" ? (i(), L("span", za, "汇总同步中")) : m("", !0)
-				]), C("div", Ba, [
-					C("label", Va, [n[19] ||= C("span", { class: "bulk-sr-only" }, "结果视图", -1), C("select", {
-						value: P(p).round_id || "current",
+					_(Q)(_(g).projection).state && _(Q)(_(g).projection).state !== "current" ? (r(), L("span", za, "汇总同步中")) : p("", !0)
+				]), w("div", Ba, [
+					w("label", Va, [n[19] ||= w("span", { class: "bulk-sr-only" }, "结果视图", -1), w("select", {
+						value: _(h).round_id || "current",
 						"aria-label": "结果视图",
-						onChange: n[1] ||= (e) => P(f).setRound(e.target.value)
+						onChange: n[1] ||= (e) => _(f).setRound(e.target.value)
 					}, [
-						n[18] ||= C("option", { value: "current" }, "当前结果", -1),
-						(i(!0), L(_, null, c(P(E), (e) => (i(), L("option", {
+						n[18] ||= w("option", { value: "current" }, "当前结果", -1),
+						(r(!0), L(v, null, s(_(T), (e) => (r(), L("option", {
 							key: String(e.id),
 							value: String(e.id)
-						}, x(Number(e.round_no) === 1 ? "首轮" : "重跑 " + (Number(e.round_no) - 1)) + " · " + x(P(Dn)(e.state)) + " · " + x(e.target_count == null ? "准备中" : P($)(e.target_count) + " 个"), 9, Ua))), 128)),
-						P(p).round_id && !le.value ? (i(), L("option", {
+						}, j(Number(e.round_no) === 1 ? "首轮" : "重跑 " + (Number(e.round_no) - 1)) + " · " + j(_(Dn)(e.state)) + " · " + j(e.target_count == null ? "准备中" : _($)(e.target_count) + " 个"), 9, Ua))), 128)),
+						_(h).round_id && !ue.value ? (r(), L("option", {
 							key: 0,
-							value: P(p).round_id
-						}, "所选轮次 #" + x(P(p).round_id), 9, Wa)) : m("", !0)
+							value: _(h).round_id
+						}, "所选轮次 #" + j(_(h).round_id), 9, Wa)) : p("", !0)
 					], 40, Ha)]),
-					C("button", {
+					w("button", {
 						type: "button",
 						class: "jobs-tb-btn",
 						"data-bulk-action": "more-rounds",
-						disabled: !P(A) || P(I),
-						onClick: n[2] ||= (...e) => P(f).moreRounds && P(f).moreRounds(...e)
+						disabled: !_(E) || _(P),
+						onClick: n[2] ||= (...e) => _(f).moreRounds && _(f).moreRounds(...e)
 					}, "更多轮次", 8, Ga),
-					P(ie) ? (i(), L("button", {
+					_(ie) ? (r(), L("button", {
 						key: 0,
 						type: "button",
 						class: "jobs-tb-btn",
 						"data-bulk-action": "view-report",
 						onClick: xe
-					}, "查看报告")) : m("", !0),
-					C("button", {
+					}, "查看报告")) : p("", !0),
+					w("button", {
 						type: "button",
 						class: "jobs-tb-btn",
 						"data-bulk-action": "copy-targets",
-						onClick: n[3] ||= (e) => P(f).copyBatch(!0)
+						onClick: n[3] ||= (e) => _(f).copyBatch(!0)
 					}, "同一名单再次执行"),
-					C("button", {
+					w("button", {
 						type: "button",
 						class: "jobs-tb-btn",
 						"data-bulk-action": "copy-query",
-						disabled: !ue.value,
-						onClick: n[4] ||= (e) => P(f).copyBatch(!1)
+						disabled: !de.value,
+						onClick: n[4] ||= (e) => _(f).copyBatch(!1)
 					}, "复制条件新建", 8, Ka)
 				])]),
-				C("div", qa, [C("div", Ja, [C("p", Ya, [
-					C("strong", null, "已结束 " + x(P($)(ce.value)) + " / " + x(P($)(P(g).target_count)) + " 个", 1),
-					!P(W) && !P(re) ? (i(), L("span", Xa, x(P($)(X.value)) + " 个进行中", 1)) : m("", !0),
-					le.value?.completion_reason === "cancelled_before_freeze" ? (i(), L("span", Za, "本轮在名单生成前取消，当前结果未改变。")) : P(p).round_id ? (i(), L("span", Qa, "仅展示该轮名单及执行结果。")) : (i(), L("span", $a, "每个账号保留最近一轮结果"))
-				]), P(re) && !P(W) ? (i(), L("p", eo, "未开始的账号等待继续，已开始的账号继续收尾。")) : m("", !0)]), P(W) ? m("", !0) : (i(), L("div", to, [(i(), L(_, null, c(me, ([e, t, n]) => (i(), L(_, { key: e }, [!(e === "pause" && P(re)) && (e !== "resume" || P(re)) ? (i(), L("button", {
+				w("div", qa, [w("div", Ja, [w("p", Ya, [
+					w("strong", null, "已结束 " + j(_($)(ce.value)) + " / " + j(_($)(_(g).target_count)) + " 个", 1),
+					!_(W) && !_(re) ? (r(), L("span", Xa, j(_($)(le.value)) + " 个进行中", 1)) : p("", !0),
+					ue.value?.completion_reason === "cancelled_before_freeze" ? (r(), L("span", Za, "本轮在名单生成前取消，当前结果未改变。")) : _(h).round_id ? (r(), L("span", Qa, "仅展示该轮名单及执行结果。")) : (r(), L("span", $a, "每个账号保留最近一轮结果"))
+				]), _(re) && !_(W) ? (r(), L("p", eo, "未开始的账号等待继续，已开始的账号继续收尾。")) : p("", !0)]), _(W) ? p("", !0) : (r(), L("div", to, [(r(), L(v, null, s(me, ([e, t, n]) => (r(), L(v, { key: e }, [!(e === "pause" && _(re)) && (e !== "resume" || _(re)) ? (r(), L("button", {
 					key: 0,
 					type: "button",
-					class: O(["jobs-tb-btn", { "jobs-tb-btn--danger": ["cancel", "stop"].includes(n) }]),
+					class: I(["jobs-tb-btn", { "jobs-tb-btn--danger": ["cancel", "stop"].includes(n) }]),
 					"data-bulk-action": n,
-					disabled: P(f).controlDisabled(e),
+					disabled: _(f).controlDisabled(e),
 					onClick: (t) => ye(e, t)
-				}, x(t), 11, no)) : m("", !0)], 64))), 64))]))]),
-				C("div", ro, [
-					C("div", io, [n[20] ||= C("span", null, "账号总数", -1), C("strong", null, x(P($)(P(g).target_count)), 1)]),
-					C("div", ao, [n[21] ||= C("span", null, "进行中", -1), C("strong", null, x(X.value), 1)]),
-					C("div", oo, [n[22] ||= C("span", null, "成功", -1), C("strong", null, x(P(ne).success || 0), 1)]),
-					C("div", so, [n[23] ||= C("span", null, "未成功", -1), C("strong", null, x(P(f).retryCount("unsuccessful")), 1)])
+				}, j(t), 11, no)) : p("", !0)], 64))), 64))]))]),
+				w("div", ro, [
+					w("div", io, [n[20] ||= w("span", null, "账号总数", -1), w("strong", null, j(_($)(_(g).target_count)), 1)]),
+					w("div", ao, [n[21] ||= w("span", null, "进行中", -1), w("strong", null, j(le.value), 1)]),
+					w("div", oo, [n[22] ||= w("span", null, "成功", -1), w("strong", null, j(_(ne).success || 0), 1)]),
+					w("div", so, [n[23] ||= w("span", null, "未成功", -1), w("strong", null, j(_(f).retryCount("unsuccessful")), 1)])
 				]),
-				d(pi, { metrics: P(g).business_summary || P(g).metrics }, null, 8, ["metrics"])
-			])) : m("", !0),
-			C("section", co, [
-				C("div", lo, [C("h3", null, [
+				d(pi, { metrics: _(g).business_summary || _(g).metrics }, null, 8, ["metrics"])
+			])) : p("", !0),
+			w("section", co, [
+				w("div", lo, [w("h3", null, [
 					n[24] ||= R("账号明细 ", -1),
-					C("span", null, x(P(j).size ? "已选 " + P(j).size + " 个（可跨页）" : ""), 1),
-					C("button", {
+					w("span", null, j(_(k).size ? "已选 " + _(k).size + " 个（可跨页）" : ""), 1),
+					w("button", {
 						type: "button",
 						class: "bulk-link",
-						disabled: !P(j).size,
-						onClick: n[5] ||= (...e) => P(f).clearSelection && P(f).clearSelection(...e)
+						disabled: !_(k).size,
+						onClick: n[5] ||= (...e) => _(f).clearSelection && _(f).clearSelection(...e)
 					}, "清空选择", 8, uo)
-				]), C("div", fo, [
-					s(C("select", {
-						"onUpdate:modelValue": n[6] ||= (e) => oe.value = e,
+				]), w("div", fo, [
+					o(w("select", {
+						"onUpdate:modelValue": n[6] ||= (e) => J.value = e,
 						"aria-label": "重跑范围"
-					}, [(i(), L(_, null, c(pe, ([e, t]) => C("option", {
+					}, [(r(), L(v, null, s(X, ([e, t]) => w("option", {
 						key: e,
 						value: e
-					}, x(t), 9, po)), 64))], 512), [[h, oe.value]]),
-					C("button", {
+					}, j(t), 9, po)), 64))], 512), [[m, J.value]]),
+					w("button", {
 						type: "button",
 						class: "jobs-tb-btn jobs-tb-btn--primary",
 						"data-bulk-action": "retry",
-						disabled: P(z) || !!P(U) || !P(f).retryCount(oe.value),
-						onClick: n[7] ||= (e) => ve(oe.value, e)
-					}, "重跑" + x(pe.find((e) => e[0] === oe.value)?.[1]) + " (" + x(P(f).retryCount(oe.value)) + ")", 9, mo),
-					C("button", {
+						disabled: _(z) || !!_(U) || !_(f).retryCount(J.value),
+						onClick: n[7] ||= (e) => ve(J.value, e)
+					}, "重跑" + j(X.find((e) => e[0] === J.value)?.[1]) + " (" + j(_(f).retryCount(J.value)) + ")", 9, mo),
+					w("button", {
 						type: "button",
 						class: "jobs-tb-btn",
 						"data-bulk-action": "retry-selected",
-						disabled: P(z) || !!P(U) || !P(j).size,
+						disabled: _(z) || !!_(U) || !_(k).size,
 						onClick: n[8] ||= (e) => ve("selected", e)
-					}, "重跑勾选" + x(P(j).size ? " (" + P(j).size + ")" : ""), 9, ho)
+					}, "重跑勾选" + j(_(k).size ? " (" + _(k).size + ")" : ""), 9, ho)
 				])]),
-				P(M) ? (i(), L("p", go, "新轮次 #" + x(P(M)) + " 正在准备名单。", 1)) : m("", !0),
-				C("div", _o, [C("span", vo, "共 " + x(P($)(P(g)?.target_count)) + " 个账号 · 当前页 " + x(P(v)?.items.length || 0) + " 个", 1), d(V, {
-					items: fe.value,
-					onRemove: n[9] ||= (e) => P(f).setFilter("")
+				_(A) ? (r(), L("p", go, "新轮次 #" + j(_(A)) + " 正在准备名单。", 1)) : p("", !0),
+				w("div", _o, [w("span", vo, "共 " + j(_($)(_(g)?.target_count)) + " 个账号 · 当前页 " + j(_(y)?.items.length || 0) + " 个", 1), d(V, {
+					items: pe.value,
+					onRemove: n[9] ||= (e) => _(f).setFilter("")
 				}, null, 8, ["items"])]),
 				d(Ma, {
 					ref_key: "targetTable",
 					ref: q,
 					scope: [
-						P(p).batch_id,
-						P(p).round_id,
-						P(p).result_state,
-						P(p).cursor
+						_(h).batch_id,
+						_(h).round_id,
+						_(h).result_state,
+						_(h).cursor
 					].join(":"),
-					items: P(v)?.items || [],
-					selected: P(j),
-					loading: P(N) || P(ee) && !P(g),
-					error: P(H),
-					"result-state": P(p).result_state || "",
-					"result-counts": P(ne),
-					"result-total": P(g)?.target_count,
-					"result-states": de,
-					"open-task": e.deps.callbacks.openTask,
-					onFilter: P(f).setFilter,
-					onToggle: P(f).toggleTarget,
-					onSelectPage: P(f).selectPage,
-					onRetry: P(f).loadTargets
+					items: _(y)?.items || [],
+					selected: _(k),
+					loading: _(N) || _(M) && !_(g),
+					error: _(H),
+					"result-state": _(h).result_state || "",
+					"result-counts": _(ne),
+					"result-total": _(g)?.target_count,
+					"result-states": fe,
+					"open-task": t.deps.callbacks.openTask,
+					onFilter: _(f).setFilter,
+					onToggle: _(f).toggleTarget,
+					onSelectPage: _(f).selectPage,
+					onRetry: _(f).loadTargets
 				}, null, 8, [
 					"scope",
 					"items",
@@ -4021,15 +4021,15 @@ var li = {
 					"onRetry"
 				]),
 				d(Ye, {
-					"has-previous": P(G),
-					"next-cursor": P(K),
-					"item-count": P(v)?.items.length || 0,
-					"has-cursor": !!P(p).cursor,
-					busy: P(N),
+					"has-previous": _(G),
+					"next-cursor": _(K),
+					"item-count": _(y)?.items.length || 0,
+					"has-cursor": !!_(h).cursor,
+					busy: _(N),
 					label: "账号明细分页",
-					onNext: P(f).next,
-					onPrevious: P(f).previous,
-					onFirst: P(f).first
+					onNext: _(f).next,
+					onPrevious: _(f).previous,
+					onFirst: _(f).first
 				}, null, 8, [
 					"has-previous",
 					"next-cursor",
@@ -4041,41 +4041,41 @@ var li = {
 					"onFirst"
 				])
 			]),
-			(i(), S(b, { to: "body" }, [C("dialog", {
+			(r(), C(x, { to: "body" }, [w("dialog", {
 				ref_key: "reportDialog",
-				ref: J,
+				ref: oe,
 				class: "bulk-page bulk-report-dialog",
 				"data-bulk-report-dialog": "",
 				"aria-labelledby": "bulkReportDialogTitle",
 				"aria-describedby": "bulkReportDialogDescription",
 				onCancel: D(Se, ["prevent"]),
 				onClick: Ce
-			}, [C("header", yo, [C("div", null, [C("h2", bo, x(P(dn)(P(On)(P(g)))) + "报告", 1), C("p", xo, x(ae.value) + " · 批次 #" + x(P(p).batch_id) + " · " + x(P(p).round_id ? "所选轮次" : "当前结果"), 1)]), C("div", So, [C("button", {
+			}, [w("header", yo, [w("div", null, [w("h2", bo, j(_(dn)(_(On)(_(g)))) + "报告", 1), w("p", xo, j(ae.value) + " · 批次 #" + j(_(h).batch_id) + " · " + j(_(h).round_id ? "所选轮次" : "当前结果"), 1)]), w("div", So, [w("button", {
 				type: "button",
 				class: "jobs-tb-btn",
 				"data-bulk-report-close": "",
 				"aria-label": "关闭批次报告",
 				onClick: Se
-			}, [...n[25] ||= [R("关闭 ", -1), C("span", { "aria-hidden": "true" }, "×", -1)]]), C("button", {
+			}, [...n[25] ||= [R("关闭 ", -1), w("span", { "aria-hidden": "true" }, "×", -1)]]), w("button", {
 				type: "button",
 				class: "jobs-tb-btn",
-				disabled: P(F),
+				disabled: _(ee),
 				"data-bulk-action": "report-refresh",
-				onClick: n[10] ||= (e) => P(f).refreshReport(!0)
-			}, "刷新报告", 8, Co)])]), P(T) ? (i(), L("section", {
+				onClick: n[10] ||= (e) => _(f).refreshReport(!0)
+			}, "刷新报告", 8, Co)])]), _(S) ? (r(), L("section", {
 				key: 0,
 				"data-bulk-plan-report": "",
 				class: "bulk-report-dialog-body",
 				role: "region",
 				"aria-label": "批次报告",
-				"aria-busy": P(F)
+				"aria-busy": _(ee)
 			}, [d($i, {
-				"operation-key": P(On)(P(g)),
-				report: P(w),
-				error: P(te) ? "读取报告失败：" + P(te) : "",
-				"format-date-time": e.deps.callbacks.formatDateTime,
-				"on-retry": () => P(f).refreshReport(!0),
-				loading: P(F)
+				"operation-key": _(On)(_(g)),
+				report: _(b),
+				error: _(te) ? "读取报告失败：" + _(te) : "",
+				"format-date-time": t.deps.callbacks.formatDateTime,
+				"on-retry": () => _(f).refreshReport(!0),
+				loading: _(ee)
 			}, null, 8, [
 				"operation-key",
 				"report",
@@ -4083,44 +4083,44 @@ var li = {
 				"format-date-time",
 				"on-retry",
 				"loading"
-			])], 8, wo)) : m("", !0)], 544)])),
-			d(P(Be), {
-				open: !!P(U),
+			])], 8, wo)) : p("", !0)], 544)])),
+			d(_(Be), {
+				open: !!_(U),
 				"onUpdate:open": n[13] ||= (e) => {
-					e || P(f).cancelConfirmation();
+					e || _(f).cancelConfirmation();
 				}
 			}, {
-				default: a(() => [d(P(ze), null, {
-					default: a(() => [d(P(Re), { class: "bulk-vue-overlay" }), d(P(Fe), {
+				default: i(() => [d(_(ze), null, {
+					default: i(() => [d(_(Re), { class: "bulk-vue-overlay" }), d(_(Fe), {
 						class: "bulk-vue-dialog",
 						onEscapeKeyDown: n[12] ||= (e) => {
-							e.preventDefault(), P(f).cancelConfirmation();
+							e.preventDefault(), _(f).cancelConfirmation();
 						},
 						onCloseAutoFocus: be
 					}, {
-						default: a(() => [
-							d(P(Ve), null, {
-								default: a(() => [R(x(P(U)?.title), 1)]),
+						default: i(() => [
+							d(_(Ve), null, {
+								default: i(() => [R(j(_(U)?.title), 1)]),
 								_: 1
 							}),
-							d(P(Le), null, {
-								default: a(() => [R(x(P(U)?.description), 1)]),
+							d(_(Le), null, {
+								default: i(() => [R(j(_(U)?.description), 1)]),
 								_: 1
 							}),
-							C("p", null, "范围：" + x(P(U)?.scopeLabel) + " · 预计账号：" + x(P(U)?.count) + " 个", 1),
-							C("div", To, [d(P(Ie), {
+							w("p", null, "范围：" + j(_(U)?.scopeLabel) + " · 预计账号：" + j(_(U)?.count) + " 个", 1),
+							w("div", To, [d(_(Ie), {
 								class: "jobs-tb-btn",
 								"data-confirm-cancel": "",
-								onClick: P(f).cancelConfirmation
+								onClick: _(f).cancelConfirmation
 							}, {
-								default: a(() => [...n[26] ||= [R("返回", -1)]]),
+								default: i(() => [...n[26] ||= [R("返回", -1)]]),
 								_: 1
-							}, 8, ["onClick"]), C("button", {
+							}, 8, ["onClick"]), w("button", {
 								type: "button",
 								class: "jobs-tb-btn jobs-tb-btn--danger",
 								"data-confirm-submit": "",
-								onClick: n[11] ||= (...e) => P(f).confirm && P(f).confirm(...e)
-							}, x(P(U)?.label), 1)])
+								onClick: n[11] ||= (...e) => _(f).confirm && _(f).confirm(...e)
+							}, j(_(U)?.label), 1)])
 						]),
 						_: 1
 					})]),
@@ -4170,152 +4170,152 @@ function ko(e = {}) {
 var Ao = ["data-bulk-view"], jo = { class: "bulk-page-heading" }, Mo = { "data-bulk-title": "" }, No = {
 	key: 0,
 	class: "bulk-heading-id"
-}, Po = { class: "bulk-actions" }, Fo = ["aria-current"], Io = { "data-bulk-content": "" }, Lo = /*#__PURE__*/ F(/* @__PURE__ */ n({
+}, Po = { class: "bulk-actions" }, Fo = ["aria-current"], Io = { "data-bulk-content": "" }, Lo = /*#__PURE__*/ P(/* @__PURE__ */ t({
 	__name: "BulkPageShell",
 	props: {
 		deps: {},
 		initialNavigation: {}
 	},
-	setup(e, { expose: n }) {
-		let r = e, a = j(ko(r.initialNavigation)), c = j(null), u = k(() => c.value ?? a.value), f = j(a.value.view === "list" ? { ...a.value } : {
+	setup(t, { expose: n }) {
+		let i = t, s = N(ko(i.initialNavigation)), l = N(null), u = O(() => l.value ?? s.value), f = N(s.value.view === "list" ? { ...s.value } : {
 			tab: "bulk",
 			view: "list"
-		}), p = y(!1), h = y(!1), g = y(!1), _ = y(0), v = j(null), b = y(null), w = y(null), E = y(null), D = !1, A = 0, M = 0, ee = !1, P, F = null, I = "", z = k(() => p.value && h.value), B = {
-			...r.deps.callbacks,
+		}), m = F(!1), h = F(!1), g = F(!1), _ = F(0), v = N(null), y = F(null), b = F(null), x = F(null), S = !1, E = 0, D = 0, k = !1, A, M = null, P = "", z = O(() => m.value && h.value), B = {
+			...i.deps.callbacks,
 			navigate: (e, t, n) => {
 				Y(e, t, n);
 			},
 			updateNavigation: (e) => {
-				le(e);
+				ue(e);
 			},
 			notify: (e) => {
-				_.value++, r.deps.callbacks.notify(e);
+				_.value++, i.deps.callbacks.notify(e);
 			},
 			copyBatch: (e, t, n) => {
-				ue(e, t, n);
+				de(e, t, n);
 			}
 		}, V = {
-			pending: () => (_.value, r.deps.intents.pending()),
+			pending: () => (_.value, i.deps.intents.pending()),
 			submit: async (e, t, n) => {
 				try {
-					return await r.deps.intents.submit(e, t, n);
+					return await i.deps.intents.submit(e, t, n);
 				} finally {
 					_.value++;
 				}
 			},
 			recover: async (e) => {
 				try {
-					return await r.deps.intents.recover(e);
+					return await i.deps.intents.recover(e);
 				} finally {
 					_.value++;
 				}
 			}
 		}, H = {
-			api: r.deps.api,
+			api: i.deps.api,
 			callbacks: B
 		}, te = {
-			...r.deps,
+			...i.deps,
 			intents: V,
 			callbacks: B
 		}, U = {
-			api: r.deps.api,
+			api: i.deps.api,
 			intents: V,
 			callbacks: B,
-			now: r.deps.now
-		}, ne = k(() => {
+			now: i.deps.now
+		}, ne = O(() => {
 			_.value;
 			try {
-				return r.deps.intents.pending();
+				return i.deps.intents.pending();
 			} catch {
 				return [];
 			}
-		}), W = k(() => z.value ? c.value && E.value?.needsRefresh ? 2e3 : a.value.view === "list" ? 7e3 : a.value.view === "create" ? w.value?.needsRefresh ? 2e3 : 0 : E.value?.needsRefresh ? 2e3 : 0 : 0), re = k(() => a.value.view === "detail" ? E.value?.batchName || "批次详情" : a.value.view === "create" ? "新建批次" : "批量任务");
+		}), W = O(() => z.value ? l.value && x.value?.needsRefresh ? 2e3 : s.value.view === "list" ? 7e3 : s.value.view === "create" ? b.value?.needsRefresh ? 2e3 : 0 : x.value?.needsRefresh ? 2e3 : 0 : 0), re = O(() => s.value.view === "detail" ? x.value?.batchName || "批次详情" : s.value.view === "create" ? "新建批次" : "批量任务");
 		function ie() {
-			h.value = !document.hidden && (r.deps.isVisible?.() ?? !0), z.value || (c.value = null), ee !== z.value && (M++, ee = z.value), b.value?.setVisible(z.value && a.value.view === "list"), w.value?.setVisible(z.value && a.value.view === "create"), E.value?.setVisible(z.value && (a.value.view === "detail" || !!c.value));
+			h.value = !document.hidden && (i.deps.isVisible?.() ?? !0), z.value || (l.value = null), k !== z.value && (D++, k = z.value), y.value?.setVisible(z.value && s.value.view === "list"), b.value?.setVisible(z.value && s.value.view === "create"), x.value?.setVisible(z.value && (s.value.view === "detail" || !!l.value));
 		}
 		function G() {
-			clearTimeout(P), P = void 0, !D && W.value && (P = setTimeout(() => {
-				P = void 0, ie(), z.value && K(!1);
+			clearTimeout(A), A = void 0, !S && W.value && (A = setTimeout(() => {
+				A = void 0, ie(), z.value && K(!1);
 			}, W.value));
 		}
-		async function K(e = !0) {
-			if (await t(), D || (ie(), !z.value)) return;
+		async function K(t = !0) {
+			if (await e(), S || (ie(), !z.value)) return;
 			let n = JSON.stringify([
-				a.value,
-				c.value,
-				M
+				s.value,
+				l.value,
+				D
 			]);
-			if (F && I === n) return F;
+			if (M && P === n) return M;
 			let r = (async () => {
 				try {
-					a.value.view === "list" ? await b.value?.refresh(!e) : a.value.view === "create" ? await w.value?.refresh(e) : await E.value?.refresh(e), c.value && await E.value?.refresh(e);
+					s.value.view === "list" ? await y.value?.refresh(!t) : s.value.view === "create" ? await b.value?.refresh(t) : await x.value?.refresh(t), l.value && await x.value?.refresh(t);
 				} finally {
 					_.value++;
 				}
 			})();
-			F = r, I = n;
+			M = r, P = n;
 			try {
 				await r;
 			} finally {
-				F === r && (F = null, I = ""), G();
+				M === r && (M = null, P = ""), G();
 			}
 		}
 		async function ae() {
-			p.value = !0, await K(!1);
+			m.value = !0, await K(!1);
 		}
 		async function q() {
-			await t(), z.value && a.value.view === "detail" && await E.value?.showReport();
+			await e(), z.value && s.value.view === "detail" && await x.value?.showReport();
 		}
-		function J(e) {
-			p.value = e, ie(), G();
+		function oe(e) {
+			m.value = e, ie(), G();
 		}
-		function oe() {
-			return { ...a.value };
+		function J() {
+			return { ...s.value };
 		}
 		function se(e) {
-			a.value.view === "list" && (f.value = { ...a.value }), A++, a.value = ko(e), a.value.view === "list" && (f.value = { ...a.value }), c.value = null;
+			s.value.view === "list" && (f.value = { ...s.value }), E++, s.value = ko(e), s.value.view === "list" && (f.value = { ...s.value }), l.value = null;
 		}
-		async function Y(e, n = {}, i = !1) {
-			if (i && e === "detail") {
-				let i = ++A;
-				if (c.value = ko({
+		async function Y(t, n = {}, r = !1) {
+			if (r && t === "detail") {
+				let r = ++E;
+				if (l.value = ko({
 					tab: "bulk",
-					view: e,
+					view: t,
 					...n
-				}), p.value = !0, await t(), ie(), await E.value?.refresh(!1), D || i !== A || !z.value || !c.value) return;
-				if (E.value?.error) {
-					let e = E.value.error;
-					r.deps.callbacks.notify(/失败|错误/.test(e) ? e : `打开报告失败：${e}`), ce();
+				}), m.value = !0, await e(), ie(), await x.value?.refresh(!1), S || r !== E || !z.value || !l.value) return;
+				if (x.value?.error) {
+					let e = x.value.error;
+					i.deps.callbacks.notify(/失败|错误/.test(e) ? e : `打开报告失败：${e}`), ce();
 					return;
 				}
-				await E.value?.showReport(), G();
+				await x.value?.showReport(), G();
 			} else se({
 				tab: "bulk",
-				view: e,
+				view: t,
 				...n
-			}), p.value = !0, r.deps.onNavigation(oe(), "push"), await K(!1);
+			}), m.value = !0, i.deps.onNavigation(J(), "push"), await K(!1);
 		}
 		function ce() {
-			c.value && (A++, c.value = null, ie(), G());
+			l.value && (E++, l.value = null, ie(), G());
 		}
-		async function X() {
+		async function le() {
 			await Y("list", f.value);
 		}
-		async function le(e) {
-			ce(), A++, a.value = ko({
-				...a.value,
-				...e
-			}), r.deps.onNavigation(oe(), Object.keys(e).every((e) => e === "cursor") ? "replace" : "push"), await t(), G();
+		async function ue(t) {
+			ce(), E++, s.value = ko({
+				...s.value,
+				...t
+			}), i.deps.onNavigation(J(), Object.keys(t).every((e) => e === "cursor") ? "replace" : "push"), await e(), G();
 		}
-		async function ue(e, t, n = "plan_check", i = "") {
+		async function de(e, t, n = "plan_check", r = "") {
 			let a = JSON.parse(JSON.stringify({
 				query: e,
 				source: t
 			}));
 			v.value = {
-				name: String(i || ""),
+				name: String(r || ""),
 				operation_key: n,
-				query: r.deps.adapter.normalize({
+				query: i.deps.adapter.normalize({
 					...a.query,
 					limit: null
 				}),
@@ -4324,50 +4324,50 @@ var Ao = ["data-bulk-view"], jo = { class: "bulk-page-heading" }, Mo = { "data-b
 				max_concurrency: 10
 			}, await Y("create");
 		}
-		async function de(e = !1, t = "plan_check", n) {
+		async function fe(e = !1, t = "plan_check", n) {
 			if (!n) {
 				B.notify("账号范围未就绪，请返回账号页重试");
 				return;
 			}
 			let r = e ? n.ids.map((e) => Z(typeof e == "number" && Number.isSafeInteger(e) ? String(e) : e)) : [];
-			e && !r.length ? B.notify("请先选择账号") : await ue(n.query, e ? {
+			e && !r.length ? B.notify("请先选择账号") : await de(n.query, e ? {
 				kind: "ids",
 				entity: "account",
 				ids: r
 			} : null, t, n.name);
 		}
-		async function fe() {
-			await ue(r.deps.adapter.normalize(), null);
+		async function pe() {
+			await de(i.deps.adapter.normalize(), null);
 		}
-		async function pe(e, n) {
-			await t(), w.value?.restoreSelectionRequest(e, n);
+		async function X(t, n) {
+			await e(), b.value?.restoreSelectionRequest(t, n);
 		}
 		async function me(e) {
 			if (g.value) return;
 			g.value = !0;
-			let t = A;
+			let t = E;
 			try {
-				let n = Xe(r.deps.intents, e);
+				let n = Xe(i.deps.intents, e);
 				if (!n) return;
-				let i = await r.deps.intents.recover(n);
-				if (D || t !== A || !z.value) {
-					let e = i.id || i.batch_id || i.round_id;
+				let r = await i.deps.intents.recover(n);
+				if (S || t !== E || !z.value) {
+					let e = r.id || r.batch_id || r.round_id;
 					B.notify(n.path === "/batches" ? `原批次 #${Z(e)} 已创建` : `原请求回执已找回${e ? "，编号 #" + String(e) : ""}。`);
 					return;
 				}
-				if (n.path === "/selections") v.value = null, await pe(n.body, i), await Y("create"), B.notify("已找回原账号范围，新批次使用配置页已保存的设置。");
+				if (n.path === "/selections") v.value = null, await X(n.body, r), await Y("create"), B.notify("已找回原账号范围，新批次使用配置页已保存的设置。");
 				else if (n.path === "/batches") {
 					try {
-						r.deps.storage.removeItem("turb_bulk_selection_v1");
+						i.deps.storage.removeItem("turb_bulk_selection_v1");
 					} catch {}
-					await Y("detail", { batch_id: Z(i.id || i.batch_id) });
+					await Y("detail", { batch_id: Z(r.id || r.batch_id) });
 				} else {
 					let e = n.path.match(/^\/batches\/([1-9]\d*)\//);
 					e && await Y("detail", { batch_id: e[1] }), B.notify("原请求回执已找回。");
 				}
 			} catch (e) {
 				let t = e instanceof Error ? e.message : String(e);
-				r.deps.callbacks.notify(/失败|错误/.test(t) ? t : `找回请求失败：${t}`);
+				i.deps.callbacks.notify(/失败|错误/.test(t) ? t : `找回请求失败：${t}`);
 			} finally {
 				g.value = !1, _.value++;
 			}
@@ -4376,49 +4376,49 @@ var Ao = ["data-bulk-view"], jo = { class: "bulk-page-heading" }, Mo = { "data-b
 			let e = z.value;
 			ie(), !e && z.value ? K(!1) : G();
 		}
-		return o(W, G, { flush: "post" }), l(() => {
+		return a(W, G, { flush: "post" }), c(() => {
 			ie(), document.addEventListener("visibilitychange", he);
 		}), T(() => {
-			D = !0, clearTimeout(P), document.removeEventListener("visibilitychange", he);
+			S = !0, clearTimeout(A), document.removeEventListener("visibilitychange", he);
 		}), n({
 			activate: ae,
-			setVisible: J,
+			setVisible: oe,
 			refresh: K,
 			showReport: q,
-			navigationState: oe,
+			navigationState: J,
 			restoreNavigation: se,
 			navigate: Y,
-			fromAccounts: de,
+			fromAccounts: fe,
 			recover: me,
-			restoreSelectionRequest: pe
-		}), (e, t) => (i(), L("div", {
+			restoreSelectionRequest: X
+		}), (e, t) => (r(), L("div", {
 			class: "bulk-page bulk-page-shell",
 			"data-bulk-vue": "",
-			"data-bulk-view": a.value.view
+			"data-bulk-view": s.value.view
 		}, [
-			C("header", jo, [C("h2", Mo, [R(x(re.value) + " ", 1), a.value.view === "detail" ? (i(), L("span", No, "#" + x(a.value.batch_id), 1)) : m("", !0)]), C("div", Po, [
-				a.value.view === "list" ? m("", !0) : (i(), L("button", {
+			w("header", jo, [w("h2", Mo, [R(j(re.value) + " ", 1), s.value.view === "detail" ? (r(), L("span", No, "#" + j(s.value.batch_id), 1)) : p("", !0)]), w("div", Po, [
+				s.value.view === "list" ? p("", !0) : (r(), L("button", {
 					key: 0,
 					type: "button",
 					class: "jobs-tb-btn",
 					"data-bulk-action": "back-list",
-					onClick: t[0] ||= (e) => a.value.view === "detail" ? X() : Y("list")
+					onClick: t[0] ||= (e) => s.value.view === "detail" ? le() : Y("list")
 				}, "批次列表")),
-				C("button", {
+				w("button", {
 					type: "button",
 					class: "jobs-tb-btn",
 					"data-bulk-action": "refresh",
 					onClick: t[1] ||= (e) => K(!0)
 				}, "刷新"),
-				C("button", {
+				w("button", {
 					type: "button",
-					class: O(["jobs-tb-btn", a.value.view === "create" ? "is-current" : "jobs-tb-btn--primary"]),
-					"aria-current": a.value.view === "create" ? "page" : void 0,
+					class: I(["jobs-tb-btn", s.value.view === "create" ? "is-current" : "jobs-tb-btn--primary"]),
+					"aria-current": s.value.view === "create" ? "page" : void 0,
 					"data-bulk-action": "new",
-					onClick: fe
+					onClick: pe
 				}, "新建批次", 10, Fo)
 			])]),
-			a.value.view === "create" ? m("", !0) : (i(), S(Vn, {
+			s.value.view === "create" ? p("", !0) : (r(), C(Vn, {
 				key: 0,
 				pending: ne.value,
 				disabled: g.value,
@@ -4429,33 +4429,33 @@ var Ao = ["data-bulk-view"], jo = { class: "bulk-page-heading" }, Mo = { "data-b
 				"disabled",
 				"recovering"
 			])),
-			C("div", Io, [
-				s(d(en, {
+			w("div", Io, [
+				o(d(en, {
 					ref_key: "list",
-					ref: b,
-					navigation: a.value,
+					ref: y,
+					navigation: s.value,
 					deps: H
-				}, null, 8, ["navigation"]), [[N, a.value.view === "list"]]),
-				s(d(oi, {
+				}, null, 8, ["navigation"]), [[ee, s.value.view === "list"]]),
+				o(d(oi, {
 					ref_key: "create",
-					ref: w,
-					navigation: a.value,
+					ref: b,
+					navigation: s.value,
 					deps: te,
 					seed: v.value,
-					visible: z.value && a.value.view === "create"
+					visible: z.value && s.value.view === "create"
 				}, null, 8, [
 					"navigation",
 					"seed",
 					"visible"
-				]), [[N, a.value.view === "create"]]),
-				s(d(Eo, {
+				]), [[ee, s.value.view === "create"]]),
+				o(d(Eo, {
 					ref_key: "detail",
-					ref: E,
+					ref: x,
 					navigation: u.value,
 					deps: U,
-					visible: z.value && (a.value.view === "detail" || !!c.value),
+					visible: z.value && (s.value.view === "detail" || !!l.value),
 					onReportClose: ce
-				}, null, 8, ["navigation", "visible"]), [[N, a.value.view === "detail"]])
+				}, null, 8, ["navigation", "visible"]), [[ee, s.value.view === "detail"]])
 			])
 		], 8, Ao));
 	}
@@ -4575,13 +4575,13 @@ function Ho(e, t, n) {
 // src/features/bulk/mountBulkReport.ts
 function Uo(e, t) {
 	e.replaceChildren();
-	function n(t) {
-		ee(r($i, { ...t }), e);
+	function r(t) {
+		M(n($i, { ...t }), e);
 	}
-	return n(t), {
-		setView: n,
+	return r(t), {
+		setView: r,
 		destroy() {
-			ee(null, e);
+			M(null, e);
 		}
 	};
 }
@@ -4602,7 +4602,7 @@ function Ko(e, t) {
 		getItem: (e) => window.sessionStorage.getItem(e),
 		setItem: (e, t) => window.sessionStorage.setItem(e, t),
 		removeItem: (e) => window.sessionStorage.removeItem(e)
-	}, i = Ho(n, r, () => globalThis.crypto?.randomUUID?.() || `bulk-${Date.now()}-${Math.random().toString(36).slice(2)}`), a = A(Lo, {
+	}, i = Ho(n, r, () => globalThis.crypto?.randomUUID?.() || `bulk-${Date.now()}-${Math.random().toString(36).slice(2)}`), a = k(Lo, {
 		initialNavigation: t.navigation,
 		deps: {
 			api: n,
@@ -4623,8 +4623,8 @@ function Ko(e, t) {
 		}
 	});
 }
-function qo(e, i) {
-	let a = j(i.view), o = j(), s = A(n({ setup: () => () => r(en, {
+function qo(r, i) {
+	let a = N(i.view), o = N(), s = k(t({ setup: () => () => n(en, {
 		ref: o,
 		navigation: a.value,
 		deps: {
@@ -4632,12 +4632,12 @@ function qo(e, i) {
 			callbacks: i.callbacks
 		}
 	}) }));
-	return s.mount(e), {
+	return s.mount(r), {
 		setView(e) {
 			a.value = e;
 		},
-		setVisible(e) {
-			o.value?.setVisible(e), e && t(() => o.value?.refresh());
+		setVisible(t) {
+			o.value?.setVisible(t), t && e(() => o.value?.refresh());
 		},
 		refresh(e = !1) {
 			return o.value?.refresh(e);

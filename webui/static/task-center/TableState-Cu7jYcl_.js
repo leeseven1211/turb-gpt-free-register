@@ -1,4 +1,4 @@
-import { C as e, F as t, R as n, _ as r, ft as i, h as a, lt as o, v as s } from "./_plugin-vue_export-helper-BSZsFlS8.js";
+import { C as e, F as t, R as n, _ as r, h as i, pt as a, ut as o, v as s } from "./_plugin-vue_export-helper-Di6Ipbtt.js";
 // src/components/TableState.vue?vue&type=script&setup=true&lang.ts
 var c = { class: "ui-table__state-row" }, l = ["colspan"], u = ["role"], d = {
 	key: 0,
@@ -26,19 +26,19 @@ var c = { class: "ui-table__state-row" }, l = ["colspan"], u = ["role"], d = {
 	emits: ["retry"],
 	setup(e, { emit: p }) {
 		let m = e, h = p, g = () => !m.loading && !!m.error;
-		return (p, m) => (t(), s("tr", c, [a("td", { colspan: e.colspan }, [a("div", {
+		return (p, m) => (t(), s("tr", c, [i("td", { colspan: e.colspan }, [i("div", {
 			class: o(["ui-table-state", { "is-error": g() }]),
 			role: g() ? "alert" : "status"
 		}, [
 			e.loading ? (t(), s("span", d)) : r("", !0),
-			a("strong", null, i(e.loading ? e.loadingTitle : g() ? e.errorTitle : e.title), 1),
-			(e.loading ? e.loadingText : g() ? typeof e.error == "string" && e.error.trim() : e.text) ? (t(), s("p", f, i(e.loading ? e.loadingText : g() ? e.error : e.text), 1)) : r("", !0),
+			i("strong", null, a(e.loading ? e.loadingTitle : g() ? e.errorTitle : e.title), 1),
+			(e.loading ? e.loadingText : g() ? typeof e.error == "string" && e.error.trim() : e.text) ? (t(), s("p", f, a(e.loading ? e.loadingText : g() ? e.error : e.text), 1)) : r("", !0),
 			g() && e.retryLabel ? (t(), s("button", {
 				key: 2,
 				type: "button",
 				class: "ui-button",
 				onClick: m[0] ||= (e) => h("retry")
-			}, i(e.retryLabel), 1)) : r("", !0),
+			}, a(e.retryLabel), 1)) : r("", !0),
 			n(p.$slots, "default")
 		], 10, u)], 8, l)]));
 	}

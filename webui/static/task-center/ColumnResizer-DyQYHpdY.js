@@ -1,8 +1,8 @@
-import { C as e, F as t, Z as n, c as r, et as i, l as a, m as o, v as s } from "./_plugin-vue_export-helper-BSZsFlS8.js";
-import "./TableState-DIqc-308.js";
+import { C as e, F as t, Q as n, c as r, l as i, m as a, tt as o, v as s } from "./_plugin-vue_export-helper-Di6Ipbtt.js";
+import "./TableState-Cu7jYcl_.js";
 // src/shared/useColumnWidths.ts
 function c(e) {
-	let t = i([...e.defaults]), r = o(() => t.value.reduce((e, t) => e + t, 0));
+	let t = o([...e.defaults]), r = a(() => t.value.reduce((e, t) => e + t, 0));
 	try {
 		let n = JSON.parse(localStorage.getItem(e.storageKey) || "null");
 		if (Array.isArray(n) && n.length === e.defaults.length && n.every((e) => typeof e == "number" && Number.isFinite(e) && e > 0)) {
@@ -12,7 +12,7 @@ function c(e) {
 			} else n.every((t) => t >= (e.savedMin ?? e.min) && t <= e.max) && (t.value = n);
 		}
 	} catch {}
-	let a;
+	let i;
 	function s() {
 		try {
 			let n = e.totalStorageKey ? t.value.map((t) => Number((t / r.value * 100).toFixed(e.ratioPrecision ?? 4))) : t.value;
@@ -24,23 +24,23 @@ function c(e) {
 	}
 	function l(n, r) {
 		if (t.value[n] == null) return;
-		a?.();
-		let i = t.value[n], o = r.clientX, c = (r) => {
-			t.value[n] = Math.max(e.min, Math.min(e.max, i + r.clientX - o));
+		i?.();
+		let a = t.value[n], o = r.clientX, c = (r) => {
+			t.value[n] = Math.max(e.min, Math.min(e.max, a + r.clientX - o));
 		}, l = () => {
-			a?.(), s();
+			i?.(), s();
 		};
-		a = () => {
-			document.removeEventListener("pointermove", c), document.removeEventListener("pointerup", l), document.removeEventListener("pointercancel", l), a = void 0;
+		i = () => {
+			document.removeEventListener("pointermove", c), document.removeEventListener("pointerup", l), document.removeEventListener("pointercancel", l), i = void 0;
 		}, document.addEventListener("pointermove", c), document.addEventListener("pointerup", l, { once: !0 }), document.addEventListener("pointercancel", l, { once: !0 });
 	}
 	function u() {
-		a?.(), t.value = [...e.defaults];
+		i?.(), t.value = [...e.defaults];
 		try {
 			localStorage.removeItem(e.storageKey), e.totalStorageKey && localStorage.removeItem(e.totalStorageKey), e.onReset?.();
 		} catch {}
 	}
-	return n(() => a?.()), {
+	return n(() => i?.()), {
 		widths: t,
 		total: r,
 		resize: l,
@@ -54,13 +54,13 @@ var l = ["aria-label"], u = /* @__PURE__ */ e({
 	props: { label: {} },
 	emits: ["start", "nudge"],
 	setup(e, { emit: n }) {
-		let i = n;
+		let a = n;
 		return (n, o) => (t(), s("button", {
 			type: "button",
 			class: "ui-table__resize",
 			"aria-label": `调整${e.label}列宽，方向键调整`,
-			onPointerdown: o[0] ||= a((e) => i("start", e), ["prevent"]),
-			onKeydown: [o[1] ||= r(a((e) => i("nudge", -10), ["prevent"]), ["left"]), o[2] ||= r(a((e) => i("nudge", 10), ["prevent"]), ["right"])]
+			onPointerdown: o[0] ||= i((e) => a("start", e), ["prevent"]),
+			onKeydown: [o[1] ||= r(i((e) => a("nudge", -10), ["prevent"]), ["left"]), o[2] ||= r(i((e) => a("nudge", 10), ["prevent"]), ["right"])]
 		}, null, 40, l));
 	}
 });
