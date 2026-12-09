@@ -28,7 +28,8 @@ const task = {id: '9007199254740993', task_type: 'twofa_setup', status: 'failed'
 describe('规范诊断统一呈现', () => {
   it('已申请线路不覆盖实际业务停止点，悬停证据保留未提交事实', async () => {
     vi.useFakeTimers();
-    const wrapper = mount(TaskTable, {attachTo: document.body, props: {items: [task], selected: new Set<string>(), loading: false, busy: false, error: ''}});
+    const value = {...task, error_code: 'twofa_prior_activation_unconfirmed', error_info: {display_code: 'SETUP-PRIOR'}};
+    const wrapper = mount(TaskTable, {attachTo: document.body, props: {items: [value], selected: new Set<string>(), loading: false, busy: false, error: ''}});
     try {
       expect(wrapper.get('td[data-label="结果 / 错误"]').text()).toContain('历史激活未确认');
       expect(wrapper.text()).not.toContain('失败于 分配网络');
@@ -41,6 +42,8 @@ describe('规范诊断统一呈现', () => {
       expect(details.text()).toContain('历史激活未确认');
       expect(details.text()).toContain('本次未提交新配置');
       expect(details.text()).toContain('原始记录');
+      expect(details.text()).toContain('twofa_prior_activation_unconfirmed');
+      expect(details.text()).toContain('SETUP-PRIOR');
     } finally { wrapper.unmount(); }
   });
   it('详情使用相同原因，保留原始记录且区分四个确认轴', () => {
@@ -77,5 +80,58 @@ describe('规范诊断统一呈现', () => {
       expect(filters).toHaveProperty(field, '');
       expect(filterColumns.some(column => column.fields.includes(field as never))).toBe(true);
     }
+  });
+});
+
+describe('按实际结果显示浮窗', () => {
+  it('成功查套餐的空诊断不能盖掉旧式三套餐优惠结果', async () => {
+    vi.useFakeTimers();
+    const value = {id: '21', task_type: 'plan_check', status: 'success', diagnostic_state: 'ready',
+      diagnostic: {...diagnostic, primary: null, actions: [], issues: []},
+      result_summary: {ok: true, current_plan_type: 'free', plan_check_countries: ['IN'],
+        account_promotions: ['go', 'plus', 'team'].map(plan => ({country: 'IN', plan, kind: 'none'}))},
+    } as OperationTask;
+    const wrapper = mount(TaskTable, {attachTo: document.body, props: {items: [value], selected: new Set<string>(), loading: false, busy: false, error: ''}});
+    try {
+      const trigger = wrapper.get('button.tc-result-trigger');
+      expect(trigger.text()).toContain('免费套餐');
+      await trigger.trigger('pointerenter', {pointerType: 'mouse'});
+      await vi.advanceTimersByTimeAsync(180); await flushPromises();
+      const details = new DOMWrapper(document.body).get('.tc-result-popover');
+      for (const text of ['IN', 'Go: 无优惠', 'Plus: 无优惠', 'Team（Business）: 无优惠']) expect(details.text()).toContain(text);
+    } finally { wrapper.unmount(); }
+  });
+
+  it.each(['legacy', 'ready'])('普通注册成功在 %s 诊断下只显示成功且没有浮窗入口', state => {
+    const value = {id: '22', task_type: 'registration', status: 'success', target_status: 'account_available',
+      diagnostic_state: state, result_summary: {ok: true, message: '注册完成'},
+      diagnostic: {...diagnostic, primary: null, issues: [], actions: [{...diagnostic.actions[0],
+        submission: 'submitted', response: 'received', business_result: 'confirmed_success', local_result: 'saved'}]},
+    } as OperationTask;
+    const wrapper = mount(TaskTable, {props: {items: [value], selected: new Set<string>(), loading: false, busy: false, error: ''}});
+    try {
+      const cell = wrapper.get('td[data-label="结果 / 错误"]');
+      expect(cell.text()).toBe('成功');
+      expect(cell.find('button.tc-result-trigger').exists()).toBe(false);
+      expect(cell.get('.list-cell').attributes('title')).toBe('');
+    } finally { wrapper.unmount(); }
+  });
+
+  it('失败诊断与已取得的套餐结果同时显示，过期诊断不复述旧原因', async () => {
+    vi.useFakeTimers();
+    const value = {...task, task_type: 'plan_check', diagnostic_state: 'stale', error_message: '本次查询请求失败',
+      result_summary: {current_plan_type: 'free', account_promotions: [{plan: 'plus', kind: 'free_trial',
+        duration_num_periods: 1, duration_period: 'month', eligible: true}]},
+    } as OperationTask;
+    const wrapper = mount(TaskTable, {attachTo: document.body, props: {items: [value], selected: new Set<string>(), loading: false, busy: false, error: ''}});
+    try {
+      await wrapper.get('button.tc-result-trigger').trigger('pointerenter', {pointerType: 'mouse'});
+      await vi.advanceTimersByTimeAsync(180); await flushPromises();
+      const details = new DOMWrapper(document.body).get('.tc-result-popover');
+      expect(details.text()).toContain('Plus: 免费 1个月');
+      expect(details.text()).toContain('本次查询请求失败');
+      expect(details.text()).not.toContain('历史激活未确认');
+      expect(details.text()).not.toContain('本次未提交新配置');
+    } finally { wrapper.unmount(); }
   });
 });

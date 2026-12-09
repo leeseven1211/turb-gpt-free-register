@@ -1,8 +1,8 @@
-import type {OperationTask} from '../../api/tasks';
+import type {DiagnosticActionFact, OperationTask} from '../../api/tasks';
 import {taskWaitingLabel} from './statusDisplay';
 import {shortErrorLabel} from '../../shared/errorLabels';
-import {record} from './presentation';
-import {diagnosticSummary} from './diagnostic';
+import {errorText, formatDateTime, label, record, resultDetails} from './presentation';
+import {diagnosticFacts, diagnosticSummary, reasonLabel} from './diagnostic';
 
 export type ResultTone = 'success' | 'warning' | 'danger' | 'neutral' | 'active';
 export interface TaskResultSummary {label: string; secondary?: string; tone: ResultTone}
@@ -12,6 +12,106 @@ const list = (value: unknown) => Array.isArray(value) ? value.map(record) : [];
 const text = (value: unknown) => String(value || '').toLowerCase();
 const unconfirmed = new Set(['unknown', 'request_unknown', 'attention_required', 'manual_reconcile', 'unconfirmed', 'password_confirmation_pending', 'credential_pending_confirmation']);
 const failed = new Set(['failed', 'error', 'deactivated']);
+
+function abnormalAction(action: DiagnosticActionFact): boolean {
+  return action.response === 'not_received'
+    || ['confirmed_failure', 'unconfirmed'].includes(action.business_result) || action.local_result === 'save_failed';
+}
+
+function hasPromotionResult(r: Record<string, unknown>): boolean {
+  return list(r.account_promotions).some(item => item.plan && item.kind)
+    || ['plus_promo_kind', 'plus_promo_eligible', 'plus_trial_eligible', 'plus_discount_eligible',
+      'plus_promo_discount_percentage', 'plus_trial_discount_percentage'].some(key => r[key] != null);
+}
+
+function confirmedSuccess(task: OperationTask): boolean {
+  const r = record(task.result_summary), diagnostic = task.diagnostic_state === 'ready' ? task.diagnostic : null;
+  return task.status === 'success' && !task.error_message && !task.error_code && !task.error_info
+    && !unconfirmed.has(text(task.internal_status)) && !unconfirmed.has(text(r.status)) && !failed.has(text(r.status))
+    && !['not_created', 'email_verification_pending', 'credential_pending_confirmation', 'in_progress', 'deactivated', 'account_deactivated'].includes(text(task.target_status))
+    && (!diagnostic || !diagnostic.primary && !diagnostic.issues.length && !diagnostic.actions.some(abnormalAction));
+}
+
+/** 业务详情只读取已知结果字段，不展开完成消息、任意 JSON 或凭据。 */
+function businessDetails(task: OperationTask): string[] {
+  const r = record(task.result_summary);
+  const businessTask = {...task, error_message: undefined, error_info: undefined, error_code: undefined};
+  if (task.task_type === 'plan_check') {
+    const disabled = Array.isArray(r.plan_check_countries) && !r.plan_check_countries.length;
+    const countries = disabled ? [] : list(r.plan_check_country_results).filter(item => item.country);
+    const promotionCountries = countries.filter(item => hasPromotionResult(record(item.result)));
+    const plan = typeof (r.current_plan_type || r.plan_type) === 'string' ? String(r.current_plan_type || r.plan_type) : '';
+    const parts = hasPromotionResult(r) || promotionCountries.length
+      ? [resultDetails({...businessTask, result_summary: {...r, current_plan_type: plan, plan_check_country_results: promotionCountries}})]
+      : [plan ? `套餐 ${plan}` : '', ...list(r.country_failures).map(item => item.country && item.summary ? `${item.country}：${item.summary}` : ''),
+      !disabled && Array.isArray(r.failed_countries) && r.failed_countries.length ? `失败国家：${r.failed_countries.map(item => typeof item === 'string' ? item : String(record(item).country || '')).filter(Boolean).join('、')}` : ''].filter(Boolean);
+    if (countries.length !== promotionCountries.length && (hasPromotionResult(r) || promotionCountries.length)) {
+      // 优惠证据按国家筛选，整体查询结论仍由完整国家集合决定。
+      const overall = planSummary(businessTask, '查询失败');
+      const headline = [plan ? `套餐 ${plan}` : '', overall.label, overall.secondary].filter(Boolean).join(' · ');
+      parts[0] = [headline, ...parts[0]!.split('\n').slice(1)].join('\n');
+    }
+    // 只有套餐名的国家快照没有优惠证据，不能交给旧优惠兜底推断无优惠。
+    for (const country of countries.filter(item => !hasPromotionResult(record(item.result)))) {
+      const snapshot = record(country.result), hasSnapshot = Object.keys(snapshot).length > 0 && !!country.last_success_at;
+      const stale = country.status !== 'success' && hasSnapshot || ['queued', 'running'].includes(String(task.status));
+      const context = [`${String(country.country).toUpperCase()}${stale ? '（历史）' : ''}`];
+      const countryPlan = snapshot.current_plan_type || snapshot.plan_type;
+      context.push((country.status === 'success' || hasSnapshot) && typeof countryPlan === 'string' ? `套餐 ${countryPlan}` : label('status', country.status));
+      if (country.error || country.http_status) context.push(`本次查询${country.status === 'cancelled' ? '取消' : '失败'}: ${country.error || `HTTP ${country.http_status}`}`);
+      if (country.checked_at) context.push(`查询于 ${formatDateTime(country.checked_at)}`);
+      if (hasSnapshot && stale) context.push(`显示上次成功快照；上次成功查询: ${formatDateTime(country.last_success_at)}`);
+      parts.push(context.join('\n'));
+    }
+    return parts;
+  }
+  if (task.task_type === 'extract_link') {
+    const extraction = text(r.extraction_status), payment = text(r.payment_status);
+    if (extraction || payment || typeof r.has_link === 'boolean' || r.link_type) return [resultDetails(businessTask)];
+  }
+  if (task.task_type === 'c2a_scan' || task.task_type === 'sub2api_scan') {
+    const counters: [string, string, string][] = [['remote_errors', '异常', ' 条'], ['accounts', '账号数', ''], ['processed', '已处理', ''], ['refresh_queued', '刷新入队', ''], ['sync_queued', '同步入队', '']];
+    if (task.task_type === 'sub2api_scan') counters.push(['reauth_queued', '重新授权入队', '']);
+    const parts = counters.flatMap(([key, label, unit]) => typeof r[key] === 'number' && Number.isSafeInteger(r[key]) && Number(r[key]) >= 0
+      ? [`${label} ${r[key]}${unit}`] : []);
+    const reasons = Array.isArray(r.reasons) ? list(r.reasons) : Object.entries(record(r.reasons)).map(([code, count]) => ({code, count}));
+    for (const {code, count} of reasons) {
+      if (typeof code !== 'string' || !/^[a-z0-9_.-]{1,100}$/i.test(code) || typeof count !== 'number' || !Number.isSafeInteger(count) || count <= 0) continue;
+      const label = shortErrorLabel({cause_code: code});
+      parts.push(`${label === shortErrorLabel() ? code : label} ${count}`);
+    }
+    return parts;
+  }
+  if (task.task_type === 'deactivation_mail' && typeof r.detected === 'boolean') return [r.detected ? '发现封号邮件' : '未发现封号邮件'];
+  if (task.task_type === 'account_inspection') {
+    const outcome = ({valid: '令牌本地有效', refreshed: '令牌已刷新', deactivated_skipped: '已废账号跳过', deleted_skipped: '已删账号跳过'} as Record<string, string>)[text(r.inspection_outcome)];
+    return outcome ? [outcome, ...(r.plan_ok === false ? ['查套餐失败'] : [])] : [];
+  }
+  if (task.task_type === 'account_inspection_batch') {
+    return ['child_count', 'processed_count', 'failed_count'].flatMap(key => typeof r[key] === 'number' && Number.isSafeInteger(r[key]) && Number(r[key]) >= 0
+      ? [`${({child_count: '巡检总数', processed_count: '已处理', failed_count: '失败'} as Record<string, string>)[key]} ${r[key]}`] : []);
+  }
+  if (task.task_type === 'email_change' && r.email_change_confirmed === true && typeof record(r.post_change_live_check).accepted === 'boolean'
+    || task.task_type === 'codex_retry' && r.ok === true && ['success', 'failed', 'cancelled'].includes(text(record(r.sub2api_sync).status))
+    || task.task_type === 'codex_token_refresh' && r.ok === true && r.sub2_sync === 'failed') return [resultDetails(businessTask)];
+  if (task.task_type === 'sub2api_manual_upload' && r.uploaded === true && (task.status !== 'success' || r.ok === false)) return ['上传已完成，回写待确认'];
+  return [];
+}
+
+/** 业务结果与有效诊断独立合并，诊断状态不抑制套餐等具体结果。 */
+export function taskResultDetails(task: OperationTask): string[] {
+  const parts = businessDetails(task), diagnostic = task.diagnostic;
+  if (task.diagnostic_state === 'ready' && diagnostic
+    && (diagnostic.primary || diagnostic.issues.length || diagnostic.actions.some(abnormalAction) || !confirmedSuccess(task))) {
+    parts.push(...[diagnostic.primary, ...diagnostic.issues].flatMap(issue => issue ? [reasonLabel(issue.reason_code)] : []), ...diagnosticFacts(diagnostic));
+  }
+  const info = task.error_info;
+  if (info?.summary || info?.cause_summary || task.error_message) parts.push(errorText(info, task.error_message));
+  parts.push(...[task.error_message, task.error_code, info?.display_code, info?.cause_display_code, info?.code, info?.cause_code]
+    .filter((value): value is string => typeof value === 'string' && !!value));
+  if (task.diagnostic_state === 'stale' && (parts.length || !confirmedSuccess(task))) parts.push('诊断已过期，来源已变化，待重新核对');
+  return [...new Set(parts.filter(Boolean))];
+}
 
 function hasSpecificError(task: OperationTask): boolean {
   // Follow the backend classifier: a confirmed cause can coexist with an unknown
@@ -125,7 +225,7 @@ function planSummary(task: OperationTask, errorLabel: string): TaskResultSummary
  * errorLabel 来自共享错误目录；原始日志、错误码、国家明细只在详情中展示。
  * 不使用字符串截断或自由文本猜测结果，不改变任务的执行/重跑判定。
  */
-export function taskResultSummary(task: OperationTask, errorLabel = '执行异常'): TaskResultSummary {
+function projectedSummary(task: OperationTask, errorLabel: string): TaskResultSummary {
   const diagnostic = diagnosticSummary(task);
   if (diagnostic) return diagnostic;
   const r = record(task.result_summary), status = text(task.status), kind = task.task_type;
@@ -184,4 +284,12 @@ export function taskResultSummary(task: OperationTask, errorLabel = '执行异�
   if (kind === 'account_inspection_batch' && Number(r.failed_count) > 0) return summary('巡检已完成', 'warning', '存在失败');
   if (status === 'success' || r.ok === true) return summary(taskCompletionLabels[kind] || '任务已完成', 'success');
   return summary('结果未记录');
+}
+
+/** 普通成功只显示成功，有具体业务结果或异常时保留原有语义。 */
+export function taskResultSummary(task: OperationTask, errorLabel = '执行异常'): TaskResultSummary {
+  const successful = confirmedSuccess(task);
+  const source: OperationTask = task.diagnostic_state === 'stale' && successful ? {...task, diagnostic_state: 'legacy', diagnostic: null} : task;
+  const result = projectedSummary(source, errorLabel);
+  return successful && result.tone === 'success' && !businessDetails(task).length ? summary('成功', 'success') : result;
 }
