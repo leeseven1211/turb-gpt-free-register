@@ -217,7 +217,7 @@ PostgreSQL 保留修复阶段、原目标、任务引用、AT 摘要和重试时
 
 ## 环境要求
 
-- Python 3.10+（项目声明下限；当前锁已在 CPython 3.12.13、macOS x86_64 验证）
+- Python 3.11+（统一协议传输依赖 wreq；当前锁已在 CPython 3.12.13、macOS x86_64 验证）
 - Node.js 18+
 - 可用代理、系统代理/VPN，或 RoxyBrowser 代理环境
 - 如使用 Roxy 注册：需要本机 RoxyBrowser API 可访问

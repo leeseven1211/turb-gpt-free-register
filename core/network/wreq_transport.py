@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import codecs
 import copy
 from datetime import datetime, timedelta, timezone
 from email.message import Message
@@ -536,7 +537,7 @@ class WreqCookies:
         return f"<WreqCookies {self.get_dict()!r}>"
 
 
-class WreqHeaders:
+class WreqHeaders(Mapping[str, str]):
     """大小写不敏感的响应头视图，对齐 requests / curl_cffi 字典与多值接口。"""
 
     __slots__ = ("_raw", "_pairs_cache")
@@ -749,6 +750,43 @@ class WreqHttpResponse:
             return
         yield self.content
 
+    def iter_lines(self, chunk_size: int = 512, decode_unicode: bool = False, delimiter=None):
+        """按行增量读取响应，保留跨分块的文本、UTF-8 字符与 CRLF 边界。"""
+        decoder = codecs.getincrementaldecoder(self.encoding)(errors="replace") if decode_unicode else None
+        empty = "" if decode_unicode else b""
+        pending = empty
+        line_endings = ("\n", "\r") if decode_unicode else (b"\n", b"\r")
+
+        def split_lines(chunk, *, final=False):
+            nonlocal pending
+            data = pending + chunk
+            pending = empty
+            if delimiter is not None:
+                if not data:
+                    return
+                lines = data.split(delimiter)
+                if lines[-1]:
+                    pending = lines.pop()
+                yield from lines
+                if final and pending:
+                    yield pending
+                    pending = empty
+                return
+            lines = data.splitlines(keepends=True)
+            for index, line in enumerate(lines):
+                if not final and index == len(lines) - 1 and (
+                    line.endswith(line_endings[1]) or not line.endswith(line_endings)
+                ):
+                    # 尾部 CR 可能是下一分块 CRLF 的前半段，需等待下一个字节。
+                    pending = line
+                else:
+                    yield line.rstrip("\r\n" if decode_unicode else b"\r\n")
+
+        for chunk in self.iter_content(chunk_size=chunk_size):
+            if chunk:
+                yield from split_lines(decoder.decode(chunk) if decoder is not None else chunk)
+        yield from split_lines(decoder.decode(b"", final=True) if decoder is not None else empty, final=True)
+
     def raise_for_status(self) -> None:
         if 400 <= self.status_code < 600:
             raise RuntimeError(f"HTTP {self.status_code}: {self.url}")
@@ -795,6 +833,7 @@ class WreqHttpSession:
             emulation=self._emulation,
             cookie_store=True,
             redirect=wreq.redirect.Policy.limited(self._max_redirects),
+            no_proxy=not self.trust_env,
         )
         self._cookies = WreqCookies(self)
         if cookies is not None:

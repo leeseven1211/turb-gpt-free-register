@@ -5,9 +5,12 @@ from __future__ import annotations
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import os
 from queue import Queue
-from threading import Thread
+from threading import Event, Thread
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import wreq
 
@@ -247,3 +250,207 @@ class WreqCookieDeletionLocalContractTests(unittest.TestCase):
                     expected = {"state": "test-state", "pkce": "test-pkce"}
                 self.assertEqual(expected, session.cookies.get_dict())
                 self.assertEqual(expected, session.get(f"{self.base}/echo").json())
+
+
+class WreqProxyEnvironmentLocalContractTests(unittest.TestCase):
+    def test_environment_proxy_is_opt_in_and_explicit_proxies_remain_effective(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                payload = json.dumps({"path": self.path}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *_args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        proxy_url = f"http://127.0.0.1:{server.server_port}"
+        proxy_environment = {key: proxy_url for key in (
+            "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy",
+        )}
+        proxy_environment.update({"NO_PROXY": "", "no_proxy": ""})
+        try:
+            with patch.dict(os.environ, proxy_environment):
+                with WreqHttpSession(trust_env=False) as session:
+                    direct = session.get(f"{proxy_url}/direct", timeout=2)
+                    self.assertEqual("/direct", direct.json()["path"])
+                target = "http://wreq-review.invalid/explicit"
+                with WreqHttpSession(trust_env=False, proxy=proxy_url) as session:
+                    self.assertEqual(target, session.get(target, timeout=2).json()["path"])
+                with WreqHttpSession(trust_env=False) as session:
+                    self.assertEqual(target, session.get(
+                        target, proxies={"http": proxy_url, "https": proxy_url}, timeout=2,
+                    ).json()["path"])
+                with WreqHttpSession(trust_env=True) as session:
+                    self.assertEqual(target, session.get(target, timeout=2).json()["path"])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+
+class WreqHeaderConsumerLocalContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(429 if self.path == "/rate-limit" else 403)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cf-Mitigated", "challenge")
+                self.send_header("Cf-Ray", "0123456789abcdef-SJC")
+                self.send_header("Retry-After", "120")
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def version_string(self):
+                return "cloudflare"
+
+            def log_message(self, *_args):
+                pass
+
+        cls.server = HTTPServer(("127.0.0.1", 0), Handler)
+        cls.thread = Thread(target=cls.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        cls.thread.start()
+        cls.base = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=3)
+
+    def test_response_diagnostics_preserve_wreq_response_headers(self):
+        from core.network.response_diagnostics import safe_response_headers
+
+        with WreqHttpSession() as session:
+            response = session.get(f"{self.base}/challenge")
+            self.assertEqual({
+                "server": "cloudflare", "content-type": "application/json",
+                "cf-mitigated": "challenge", "cf-ray": "0123456789abcdef-SJC", "retry-after": "120",
+            }, safe_response_headers(response.headers))
+
+    def test_twofa_error_preserves_header_only_challenge_and_retry_after(self):
+        from core.kernels.protocol.local.twofa import _twofa_http_error
+
+        with WreqHttpSession() as session:
+            response = session.get(f"{self.base}/challenge")
+            error = _twofa_http_error("reauth_otp_validate", response)
+            self.assertTrue(error.challenge)
+            self.assertEqual("120", error.retry_after)
+            self.assertFalse(error.business_error)
+
+    def test_anguang_rate_limit_preserves_wreq_retry_after(self):
+        from core.extract_link.anguang.client import AnguangProvider
+        from core.extract_link.contracts import ProviderHTTPError
+
+        with WreqHttpSession() as session:
+            def send(method, path, **kwargs):
+                return session.request(method, f"{self.base}{path}", **kwargs)
+
+            config = SimpleNamespace(api_base=self.base, timeout=2)
+            provider = AnguangProvider(config, SimpleNamespace(request=send))
+            with self.assertRaises(ProviderHTTPError) as caught:
+                provider._request("GET", "/rate-limit", {
+                    "api_base": self.base, "api_key": "synthetic-api-key",
+                })
+            self.assertEqual(120, getattr(caught.exception, "retry_after_seconds", None))
+
+
+class WreqSseLocalContractTests(unittest.TestCase):
+    def test_iter_lines_preserves_empty_records_with_custom_delimiter(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                payload = b"first||" if self.path == "/trailing" else b"first||second||||tail"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *_args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        try:
+            with WreqHttpSession() as session:
+                response = session.get(f"http://127.0.0.1:{server.server_port}/records", stream=True)
+                self.assertEqual(
+                    [b"first", b"second", b"", b"tail"],
+                    list(response.iter_lines(delimiter=b"||")),
+                )
+                response = session.get(f"http://127.0.0.1:{server.server_port}/records", stream=True)
+                self.assertEqual(
+                    ["first", "second", "", "tail"],
+                    list(response.iter_lines(decode_unicode=True, delimiter="||")),
+                )
+                response = session.get(f"http://127.0.0.1:{server.server_port}/trailing", stream=True)
+                self.assertEqual([b"first", b""], list(response.iter_lines(delimiter=b"||")))
+                response = session.get(f"http://127.0.0.1:{server.server_port}/trailing", stream=True)
+                self.assertEqual(["first", ""], list(response.iter_lines(decode_unicode=True, delimiter="||")))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
+
+    def test_iter_lines_yields_split_sse_before_the_response_finishes(self):
+        for decode_unicode in (False, True):
+            with self.subTest(decode_unicode=decode_unicode):
+                self._assert_streamed_sse_lines(decode_unicode)
+
+    def _assert_streamed_sse_lines(self, decode_unicode):
+        finish = Event()
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                message = "结果".encode("utf-8")
+                for chunk in (b"event: res", b"ult\r", b"\ndata: ", message[:1], message[1:], b"\r\n\r\n"):
+                    self.wfile.write(f"{len(chunk):x}\r\n".encode("ascii") + chunk + b"\r\n")
+                    self.wfile.flush()
+                finish.wait(timeout=5)
+                self.wfile.write(b"4\r\ntail\r\n0\r\n\r\n")
+                self.wfile.flush()
+
+            def log_message(self, *_args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        observed: Queue = Queue()
+
+        def consume():
+            try:
+                with WreqHttpSession() as session:
+                    response = session.get(f"http://127.0.0.1:{server.server_port}/events", stream=True, timeout=4)
+                    for line in response.iter_lines(decode_unicode=decode_unicode):
+                        observed.put(line)
+            except Exception as exc:
+                observed.put(exc)
+
+        consumer = Thread(target=consume, daemon=True)
+        consumer.start()
+        try:
+            self.assertEqual("event: result" if decode_unicode else b"event: result", observed.get(timeout=2))
+            self.assertEqual("data: 结果" if decode_unicode else "data: 结果".encode("utf-8"), observed.get(timeout=2))
+            self.assertEqual("" if decode_unicode else b"", observed.get(timeout=2))
+            finish.set()
+            self.assertEqual("tail" if decode_unicode else b"tail", observed.get(timeout=2))
+        finally:
+            finish.set()
+            consumer.join(timeout=5)
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)

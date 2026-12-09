@@ -1,7 +1,10 @@
 """独立账号动作在原调用栈换线，未知写入不得被上层重试再次派发。"""
 from http.cookiejar import Cookie, CookieJar
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import Mock
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -52,6 +55,68 @@ def test_authorize_403_retries_only_current_get_on_new_transport_with_original_i
     assert replacement.proxies == {"http": "http://new.example:8080", "https": "http://new.example:8080"}
     prior_transport.close.assert_called_once()
     old.close.assert_called_once()
+
+
+def test_authorize_route_recovery_keeps_wreq_cookies_on_real_local_request():
+    from core.network.wreq_transport import WreqHttpSession
+
+    received = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seed = urlsplit(self.path).path == "/seed"
+            if not seed:
+                received.append(self.headers.get("Cookie", ""))
+            self.send_response(200 if seed or len(received) > 1 else 403)
+            if seed:
+                for value in (
+                    "state=fixture-state; Path=/",
+                    "same-name=root; Path=/",
+                    "same-name=api; Path=/api",
+                ):
+                    self.send_header("Set-Cookie", value)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    current = session()
+    current.session = WreqHttpSession(timeout=3)
+    previous_transport = current.session
+
+    def get_authorize(url, **kwargs):
+        assert url == "https://auth.openai.com/oauth/authorize"
+        return current.session.get(f"{base}/api/accounts/authorize", **kwargs)
+
+    current.get = get_authorize
+    client = recovery.AccountActionSession(current, recover=lambda *_args: base, check=lambda: None)
+    try:
+        current.session.get(f"{base}/seed")
+        current.session.cookies.set(
+            "remote-session", "fixture-session", domain=".chatgpt.com", path="/auth",
+            secure=True, expires=4102444800,
+        )
+        assert client.get("https://auth.openai.com/oauth/authorize").status_code == 200
+        assert current.session is not previous_transport
+        assert len(received) == 2
+        for header in received:
+            assert set(header.split("; ")) == {
+                "state=fixture-state", "same-name=root", "same-name=api",
+            }
+        remote = next(cookie for cookie in current.session.cookies.jar if cookie.name == "remote-session")
+        assert (remote.domain, remote.path, remote.secure, remote.expires) == (
+            ".chatgpt.com", "/auth", True, 4102444800,
+        )
+    finally:
+        current.session.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
 
 
 @pytest.mark.parametrize("path", [

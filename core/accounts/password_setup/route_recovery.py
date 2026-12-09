@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from http.cookiejar import CookieJar
 from urllib.parse import parse_qs, urlsplit
 
-from core.network.wreq_transport import Cookies, Session, synthetic_curl_code
+from core.network.wreq_transport import Session, synthetic_curl_code
 
 from core.accounts.password_setup.proxy import is_proxy_transport_failure
 from core.auth.state_machine import CancellationRequested
@@ -252,7 +252,6 @@ class AccountActionSession:
                 jar = CookieJar()
                 for cookie in getattr(old.cookies, "jar", old.cookies):
                     jar.set_cookie(copy.copy(cookie))
-                cookies = Cookies(jar) if hasattr(old.cookies, "jar") else jar
                 if capture is not None:
                     self._call(capture.flush)
                 self._call(old.close)
@@ -281,7 +280,7 @@ class AccountActionSession:
                 replacement = Session(impersonate=original.chrome_identity["impersonate"])
                 replacement.proxies = {"http": proxy, "https": proxy}
                 replacement.timeout = old.timeout
-                replacement.cookies = cookies
+                replacement.cookies = jar
             except Exception:
                 if replacement is not None:
                     replacement.close()
