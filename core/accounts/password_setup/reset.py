@@ -539,6 +539,10 @@ def run_protocol_password_reset(
     """
     from core.accounts.password_setup.replay import public_replay_result
 
+    # 登录后重置依赖同一认证会话中的 reset-required 状态，不能按注册快照
+    # 切换到普通改密的来源内核；历史候选的来源约束仍由恢复选择器校验。
+    if prime_login:
+        replay_mode = "compatible"
     replay_context = {"mode": replay_mode, "status": "compatible", "driver": "",
                       "snapshot": None, "reason": ""}
     result = _run_password_reset(

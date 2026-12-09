@@ -240,6 +240,64 @@ def _reset_dependencies(recovery, *, cached=None):
 
 
 @pytest.mark.parametrize("requested_mode", ["auto", "strict", "compatible"])
+def test_login_required_reset_uses_same_login_session_instead_of_registration_kernel(requested_mode):
+    from tests.accounts.test_password_reset_protocol import _ResetSession, _Response
+
+    recovery = Mock()
+    recovery.checkpoint = None
+
+    def prepare(*_args, **_kwargs):
+        if recovery.checkpoint is None:
+            recovery.checkpoint = SimpleNamespace(state="prepared", password="fixture-candidate")
+        return recovery.checkpoint.password
+
+    recovery.prepare.side_effect = prepare
+    recovery.mark_started.side_effect = lambda: setattr(recovery.checkpoint, "state", "started")
+    recovery.confirm.side_effect = lambda *_args, **_kwargs: (
+        setattr(recovery.checkpoint, "state", "confirmed") or "fixture-candidate"
+    )
+    session = _ResetSession([
+        _Response(401, {"error": {"code": "password_reset_required"}}),
+        _Response(200, {"page": {"type": "email_otp_verification"}}),
+        _Response(200, {"page": {"type": "new_password"}}),
+        _Response(200),
+    ])
+    session.post = Mock(wraps=session.post)
+    with (
+        _reset_dependencies(recovery) as reset,
+        patch.object(replay.device_snapshots, "load_registration_snapshot", return_value=SNAPSHOT),
+        patch("core.accounts.device_replay.preflight_replayed_session",
+              side_effect=AssertionError("登录后重置不能进入注册内核重放")),
+        patch.object(reset, "_network_preflight_with_retry", return_value=(
+            session, "https://auth.openai.com/log-in/password",
+        )),
+        patch.object(reset, "_saved_password", return_value="saved-password"),
+        patch.object(reset, "request_sentinel_token", return_value={}),
+        patch.object(reset, "build_sentinel_header", return_value=("fixture-sentinel", "")),
+        patch.object(reset, "_wait_reset_otp", return_value="123456"),
+        patch.object(reset, "_run_password_verification", return_value={
+            "ok": True, "password_auth_status": "verified", "auth_method": "password",
+        }),
+        patch.object(reset, "_complete_reset", return_value={"ok": True, "status": "success"}),
+    ):
+        result = reset.run_protocol_password_reset(
+            ACCOUNT["email"], prime_login=True, refresh_before_reset=False,
+            replay_mode=requested_mode,
+        )
+
+    assert result["ok"] is True, result
+    assert result["replay_mode"] == "compatible"
+    assert result["replay_evidence"]["source_kernel_bound"] is False
+    assert recovery.checkpoint.state == "confirmed"
+    assert [call.args[0] for call in session.post.call_args_list] == [
+        "https://auth.openai.com/api/accounts/password/verify",
+        "https://auth.openai.com/api/accounts/password/send-otp",
+        "https://auth.openai.com/api/accounts/email-otp/validate",
+        "https://auth.openai.com/api/accounts/password/reset",
+    ]
+
+
+@pytest.mark.parametrize("requested_mode", ["auto", "strict", "compatible"])
 def test_completed_recheck_reports_no_new_replay_without_reclassifying_previous_execution(requested_mode):
     recovery = Mock()
     recovery.checkpoint = SimpleNamespace(state="confirmed", completion_pending=False)

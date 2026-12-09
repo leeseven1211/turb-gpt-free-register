@@ -101,7 +101,12 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
             ))
     settings = operation_settings.completion_settings_from_snapshot(context.config_snapshot)
     task_trigger = str(data.get("task_trigger") or context.run.get("trigger") or "manual_account_setup")
-    replay_mode = str(data.get("replay_mode") or "auto").strip().lower()
+    force_password_reset_login = (
+        context.task_type == "password_reset_required"
+        or bool(data.get("force_password_reset_login"))
+    )
+    # 旧批量任务可能没有冻结重放模式；登录后重置必须使用同一认证会话。
+    replay_mode = "compatible" if force_password_reset_login else str(data.get("replay_mode") or "auto").strip().lower()
     if replay_mode not in {"auto", "strict", "compatible"}:
         return operation_results.finish_native_context(
             context, task_gateway.OperationResult.failed("改密重放模式无效"),
@@ -110,10 +115,6 @@ def handle_native_account_setup(context: task_gateway.OperationHandlerContext) -
         settings = {**settings, "replay_mode": replay_mode}
     # 持久化脱敏会移除含 password 的键；改密任务仍须保留其明确操作意图。
     force_password_reset = context.task_type in {"password_change", "password_reset_required"} or bool(data.get("force_password_reset"))
-    force_password_reset_login = (
-        context.task_type == "password_reset_required"
-        or bool(data.get("force_password_reset_login"))
-    )
     force_twofa_change = bool(data.get("force_twofa_change"))
     country = data.get("proxy_country_override")
     if country is not None:

@@ -122,6 +122,26 @@ class AccountBulkSubmissionTests(PostgresTestCase):
                 "twofa_change": "twofa_change",
             }[operation] for task in tasks))
 
+    def test_login_required_reset_bulk_freezes_compatible_mode_without_changing_password_change(self):
+        settings = {"password_driver": "protocol", "twofa_driver": "protocol"}
+        for account_id, operation in ((7, "password_reset"), (8, "password_change")):
+            with self.subTest(operation=operation):
+                self.account(account_id)
+                with (
+                    patch.object(bulk_submission, "_capture", return_value=(settings, tuple(settings), settings)),
+                    patch("core.runtime.capabilities.account_setup_unavailable", return_value=None),
+                    patch("core.operations.task_gateway.notify_dispatch"),
+                ):
+                    result = bulk_submission.submit_accounts([account_id], operation=operation)
+                self.assertEqual(1, result["started_count"])
+                task = next(item for item in self.tasks() if item["account_id"] == account_id)
+                if operation == "password_reset":
+                    self.assertEqual("compatible", task["data"].get("replay_mode"))
+                    self.assertEqual("compatible", task["run_data"].get("replay_mode"))
+                else:
+                    self.assertNotIn("replay_mode", task["data"])
+                    self.assertNotIn("replay_mode", task["run_data"])
+
     def test_token_freezes_driver_and_invalid_email_fallback_without_reading_single_accounts(self):
         self.account(7, email_invalid=True)
         snapshot = {"refresh_driver": "protocol", "refresh_protocol_version": "v1"}

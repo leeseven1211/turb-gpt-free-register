@@ -129,6 +129,7 @@ def _prepare(account, *, operation, trigger, parameters, settings, raw_snapshot)
         return {"steps": sorted(steps), "task_trigger": trigger,
                 "force_password_reset": operation in {"password_change", "password_reset"},
                 "force_password_reset_login": operation == "password_reset",
+                **({"replay_mode": "compatible"} if operation == "password_reset" else {}),
                 "force_twofa_change": operation == "twofa_change"}, {}
     if operation == "complete":
         from core.accounts.completion import completion_plan

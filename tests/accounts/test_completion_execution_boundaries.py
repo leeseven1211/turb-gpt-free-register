@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from core import db, operation_task_store
-from core.accounts import completion_dependencies, completion_execution, operation_settings, setup_execution
+from core.accounts import completion_dependencies, completion_execution, operation_results, operation_settings, setup_execution
 from core.codex import retry_service
 from core.operations import task_gateway
 from core.runtime import capabilities
@@ -266,6 +266,52 @@ class CompletionSetupBusyBoundaryTests(unittest.TestCase):
 
 
 class SharedSetupEvidenceOrderTests(unittest.TestCase):
+    def test_login_required_reset_always_passes_compatible_settings_for_old_and_flagged_tasks(self):
+        cases = (
+            ("password_reset_required", {}),
+            ("password_reset_required", {"replay_mode": "auto"}),
+            ("password_reset_required", {"replay_mode": "strict"}),
+            ("account_setup_retry", {
+                "force_password_reset": True, "force_password_reset_login": True,
+            }),
+        )
+        for task_type, data in cases:
+            with self.subTest(task_type=task_type, data=data):
+                context = execution_context(data={"steps": ["password"], **data})
+                context.task_type = task_type
+                with (
+                    patch.object(operation_settings, "completion_settings_from_snapshot",
+                                 return_value=dict(context.config_snapshot)),
+                    patch.object(capabilities, "account_setup_unavailable", return_value=None),
+                    patch.object(retry_service, "run_twofa_worker", return_value={
+                        "ok": False, "status": "failed", "mutation_submitted": False,
+                    }) as worker,
+                    patch.object(operation_results, "account_setup_receipt", return_value=("rejected", {})),
+                ):
+                    setup_execution.handle_native_account_setup(context)
+                self.assertTrue(worker.call_args.kwargs["force_password_reset"])
+                self.assertTrue(worker.call_args.kwargs["force_password_reset_login"])
+                self.assertEqual("compatible", worker.call_args.kwargs.get("execution_settings", {}).get("replay_mode"))
+                self.assertEqual("protocol", worker.call_args.kwargs["execution_settings"]["password_driver"])
+
+    def test_ordinary_password_change_preserves_requested_replay_mode(self):
+        for mode in ("auto", "strict", "compatible"):
+            with self.subTest(mode=mode):
+                context = execution_context(data={"steps": ["password"], "replay_mode": mode})
+                context.task_type = "password_change"
+                with (
+                    patch.object(operation_settings, "completion_settings_from_snapshot",
+                                 return_value=dict(context.config_snapshot)),
+                    patch.object(capabilities, "account_setup_unavailable", return_value=None),
+                    patch.object(retry_service, "run_twofa_worker", return_value={
+                        "ok": False, "status": "failed", "mutation_submitted": False,
+                    }) as worker,
+                    patch.object(operation_results, "account_setup_receipt", return_value=("rejected", {})),
+                ):
+                    setup_execution.handle_native_account_setup(context)
+                self.assertFalse(worker.call_args.kwargs["force_password_reset_login"])
+                self.assertEqual(mode, worker.call_args.kwargs["execution_settings"].get("replay_mode", "auto"))
+
     def test_registration_setup_confirms_only_after_adapter_writeback_and_receipt(self):
         events = []
         context = execution_context(data={"steps": ["password"], "source_job_id": 91}, events=events)
