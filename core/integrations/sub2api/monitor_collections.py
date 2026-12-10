@@ -14,6 +14,7 @@ from core.accounts.credentials import get_account_totp_secret_candidate
 from core.operations import task_gateway
 from core.storage import postgres as pg, records, sub2api
 from core.storage import sub2api_monitor as storage
+from core.storage.sub2api_repair_ownership import credential_scope as binding_scope
 from core.storage.codex import bulk_submission as codex_storage
 from core.storage.operations import bulk_submission
 
@@ -172,7 +173,8 @@ class Scan:
                 return {"accepted": False, "items": []}
             self.sync.append({"account_id": account_id, "email": self.accounts[account_id]["email"],
                               "filename": filename, "credential_id": credential["id"],
-                              "generation": generation, "remote_account_ids": queue_targets})
+                              "generation": generation, "remote_account_ids": queue_targets,
+                              "credential_scope": binding_scope(credential)})
             by_target = {row["remote_account_id"]: row for row in items}
             by_target.update({target: {"remote_account_id": target, "status": "pending"} for target in queue_targets})
             items = [by_target[target] for target in targets]

@@ -3,6 +3,8 @@
 import json
 from unittest.mock import patch
 
+from psycopg.types.json import Jsonb
+
 from core.storage import postgres, records, sub2api as store, sub2api_monitor as monitor_store
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
@@ -14,7 +16,8 @@ class Sub2ApiAssociationTests(PostgresTestCase):
         self.email = "association@example.test"
         self.filename = "codex-association.json"
         self.account_id = records.insert_row(records.ACCOUNTS, {"email": self.email})
-        self.content = {"email": self.email, "account_id": "fixture-openai", "access_token": "fixture"}
+        self.content = {"email": self.email, "account_id": "fixture-openai", "user_id": "fixture-member",
+                        "access_token": "fixture"}
         self.credential_id = records.insert_row(
             records.CODEX_CREDENTIALS,
             {"email": self.email, "filename": self.filename, "content": self.content},
@@ -22,11 +25,19 @@ class Sub2ApiAssociationTests(PostgresTestCase):
         self.generation = store.credential_generation(self.content)
 
     def _queue(self, targets=None, *, backend=None, trigger="sub2api_monitor", generation=None):
-        return store.queue(
+        rows = store.queue(
             self.filename, backend=backend or self.backend, email=self.email, account_id=self.account_id,
             credential_id=self.credential_id, generation=generation or self.generation,
             remote_account_ids=targets, trigger=trigger,
         )
+        # 本组验证已有绑定的断联/恢复；未核验指定目标的拒绝由 workspace 回归覆盖。
+        for row in rows:
+            if row["remote_account_id"] and not row.get("credential_scope"):
+                scope = {"email": self.email, "account_id": self.content["account_id"],
+                         "user_id": self.content["user_id"]}
+                self._set_job(row, values={"credential_scope": scope})
+                row["credential_scope"] = scope
+        return rows
 
     def _confirm(self, target, *, backend=None):
         return store.confirm_sync(
@@ -46,7 +57,8 @@ class Sub2ApiAssociationTests(PostgresTestCase):
         assignments = ", ".join(f"{key}=%s" for key in values)
         with postgres.connect() as conn, conn.cursor() as cur:
             cur.execute(
-                f"UPDATE {store._table()} SET {assignments} WHERE id=%s", (*values.values(), job["id"]),
+                f"UPDATE {store._table()} SET {assignments} WHERE id=%s",
+                (*(Jsonb(value) if isinstance(value, dict) else value for value in values.values()), job["id"]),
             )
 
     def _row(self, table, key):
@@ -196,13 +208,15 @@ class Sub2ApiAssociationTests(PostgresTestCase):
 
     def test_automatic_policy_keeps_other_target_from_current_credential_repair(self):
         self._queue([318])
-        store.save_repair(self.backend, self.account_id, remote_account_ids=[318, 319], stage="sync_wait")
+        store.save_repair(self.backend, self.account_id, remote_account_ids=[318, 319], stage="sync_wait",
+                          source_credential={"credential_id": self.credential_id, "email": self.email,
+                                             "account_id": "fixture-openai", "user_id": "fixture-member", "targets": [318, 319]})
         self.assertTrue(self._disconnect())
         self.assertEqual({"disconnected": True, "remote_account_ids": [319]}, self._policy())
 
     def test_disconnect_preserves_ambiguous_account_association_from_another_backend(self):
         self._queue([318])
-        self._queue([318], backend="second-backend")
+        self.assertTrue(self._confirm(318, backend="second-backend"))
         records.patch_row(records.ACCOUNTS, self.account_id, {
             "extra_json": {"sub2api_account_id": 318, "other": 4},
         })
@@ -253,7 +267,9 @@ class Sub2ApiAssociationTests(PostgresTestCase):
         self.assertTrue(self._confirm(318))
         old = store.list_jobs(backend=self.backend)[0]
         self._set_job(old, values={"status": "cancelled", "trigger": "replacement"})
-        store.save_repair(self.backend, self.account_id, remote_account_ids=[318, 319], stage="sync_wait")
+        store.save_repair(self.backend, self.account_id, remote_account_ids=[318, 319], stage="sync_wait",
+                          source_credential={"credential_id": self.credential_id, "email": self.email,
+                                             "account_id": "fixture-openai", "user_id": "fixture-member", "targets": [318, 319]})
         self.assertEqual({
             "disconnected": True, "reason_code": "sub2api_sync_cancelled", "remote_account_ids": [319],
         }, self._policy())
@@ -281,6 +297,7 @@ class Sub2ApiAssociationTests(PostgresTestCase):
 
     def test_candidates_include_cancelled_target_until_confirmed_deleted(self):
         old = self._queue([318])[0]
+        self.assertTrue(self._confirm(318))
         self._set_job(old, values={"status": "cancelled"})
         unrelated = self._queue([319])[0]
         self._set_job(unrelated, values={"status": "superseded"})

@@ -1,6 +1,7 @@
 """巡检内存决策在补传前使用已确认的替代目标。"""
 from __future__ import annotations
 
+import json
 from unittest.mock import patch
 
 from core.integrations.sub2api import monitor, monitor_collections
@@ -19,7 +20,7 @@ class Sub2ApiMonitorReplacementTests(PostgresTestCase):
         self.email = "replacement@example.test"
         self.account_id = records.insert_row(records.ACCOUNTS, {"email": self.email})
         self.filename = "replacement.json"
-        content = {"email": self.email, "account_id": "provider-identity",
+        content = {"email": self.email, "account_id": "provider-identity", "user_id": "provider-member",
                    "access_token": "isolated-access", "refresh_token": "isolated-refresh"}
         self.credential_id = records.insert_row(records.CODEX_CREDENTIALS, {
             "filename": self.filename, "email": self.email, "content": content})
@@ -28,7 +29,9 @@ class Sub2ApiMonitorReplacementTests(PostgresTestCase):
     def mapping_only_state(self, *, targets=(41,), mapping=None):
         sub2api.save_repair(
             self.backend, self.account_id, stage="sync_wait",
-            remote_account_ids=list(targets), source_generation=self.generation)
+            remote_account_ids=list(targets), source_generation=self.generation,
+            source_credential={"credential_id": self.credential_id, "email": self.email,
+                               "account_id": "provider-identity", "user_id": "provider-member", "targets": list(targets)})
         sub2api.save_repair(
             self.backend, self.account_id, superseded_targets=mapping or {"41": 42})
         # mapping-only 更新仍可保留旧 raw IDs，后续决策必须在内存先归一化。
@@ -42,8 +45,9 @@ class Sub2ApiMonitorReplacementTests(PostgresTestCase):
             account_id=self.account_id, email=self.email, credential_id=self.credential_id,
             remote_account_ids=[target], trigger="sub2api_monitor")[0]
         with postgres.connect() as conn:
-            conn.execute(f"""UPDATE {sub2api._table()} SET status=%s,stage=%s,
-                dispatch_requested=FALSE WHERE id=%s""", (status, status, row["id"]))
+            scope = {"email": self.email, "account_id": "provider-identity", "user_id": "provider-member"}
+            conn.execute(f"""UPDATE {sub2api._table()} SET status=%s,stage=%s,credential_scope=%s::jsonb,
+                dispatch_requested=FALSE WHERE id=%s""", (status, status, json.dumps(scope), row["id"]))
 
     def scan(self):
         accounts = {self.account_id: records.get_row(records.ACCOUNTS, self.account_id)}

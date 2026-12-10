@@ -8,6 +8,7 @@ from psycopg.errors import LockNotAvailable
 from psycopg.rows import dict_row
 
 from core.storage import postgres, records
+from core.storage.sub2api_repair_ownership import association_refs, credential_scope, job_binding_matches, verified_job_refs
 
 
 REMOTE_DELETED = "sub2api_remote_deleted"
@@ -96,35 +97,11 @@ def cancelled_replacement_targets(cur, credential_id, backend):
 
 
 def _association_targets(cur, credential_id, backend, blocked):
-    from core.storage import sub2api
-
-    cur.execute(f"""SELECT remote_account_id,target_key FROM {sub2api._table()}
-        WHERE credential_id=%s AND backend=%s
-        AND status NOT IN ('superseded','disconnected','cancelled',
-                           'blocked_archived','blocked_credential_identity','blocked_missing_credential')""",
-                (credential_id, backend))
-    targets = {job_target(row) for row in cur.fetchall()}
-    cur.execute(f"""SELECT data->>'sub2api_account_id' AS remote_account_id
-        FROM {postgres.qualified(records.CODEX_CREDENTIALS.name)}
-        WHERE id=%s AND data->>'sub2api_backend_identity'=%s""", (credential_id, backend))
-    row = cur.fetchone()
-    if row:
-        targets.add(_target(row["remote_account_id"]))
-    credentials = postgres.qualified(records.CODEX_CREDENTIALS.name)
-    accounts = postgres.qualified(records.ACCOUNTS.name)
-    repairs = postgres.qualified("sub2api_monitor_repairs")
-    cur.execute(f"""SELECT r.data FROM {credentials} c
-        JOIN {accounts} a ON lower(btrim(a.email))=lower(btrim(c.email))
-        JOIN {repairs} r ON r.account_id=a.id AND r.backend=%s
-        WHERE c.id=%s AND c.id=(
-            SELECT owner.id FROM {credentials} owner
-            WHERE lower(btrim(owner.email))=lower(btrim(a.email)) AND NOT owner.archived
-            ORDER BY COALESCE(owner.mtime,owner.updated_at) DESC,owner.id DESC LIMIT 1
-        )""", (backend, credential_id))
-    for row in cur.fetchall():
-        repair_targets, _ = sub2api._repair_targets(dict(row["data"] or {}))
-        targets.update(repair_targets)
-    return sorted(targets - set(blocked) - {None})
+    if not credential_id:
+        return []
+    refs = verified_job_refs(cur, backend, credential_id=credential_id)
+    refs.update(association_refs(cur, backend, credential_id=credential_id))
+    return sorted({target for _, target in refs} - set(blocked))
 
 
 def association_policy(credential_id: int, backend: str, *, conn=None) -> dict:
@@ -165,39 +142,20 @@ def list_association_targets(backend: str, *, include_content: bool = False) -> 
     sub2api.init()
     credentials = postgres.qualified(records.CODEX_CREDENTIALS.name)
     accounts = postgres.qualified(records.ACCOUNTS.name)
-    repairs = postgres.qualified("sub2api_monitor_repairs")
     content_column = ",c.data->'content' AS content" if include_content else ""
     with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(f"""WITH target_refs AS (
-            SELECT COALESCE(j.credential_id,legacy.id) AS credential_id,
-                   COALESCE(j.remote_account_id,NULLIF(j.target_key,0))::text AS target
-            FROM {sub2api._table()} j
-            LEFT JOIN {credentials} legacy ON j.credential_id IS NULL AND legacy.filename=j.filename
-              AND lower(btrim(legacy.email))=lower(btrim(j.email))
-            WHERE j.backend=%s
-              AND j.status NOT IN ('superseded','disconnected')
-            UNION
-            SELECT c.id, c.data->>'sub2api_account_id' FROM {credentials} c
-            WHERE c.data->>'sub2api_backend_identity'=%s
-            UNION
-            SELECT c.id,t.value FROM {repairs} r
-            JOIN {accounts} a ON a.id=r.account_id
-            JOIN LATERAL (
-                SELECT id FROM {credentials} WHERE lower(btrim(email))=lower(btrim(a.email))
-                ORDER BY archived,COALESCE(mtime,updated_at) DESC,id DESC LIMIT 1
-            ) c ON TRUE
-            CROSS JOIN LATERAL jsonb_array_elements_text(CASE
-                WHEN jsonb_typeof(r.data->'remote_account_ids')='array' THEN r.data->'remote_account_ids'
-                ELSE '[]'::jsonb END) t(value)
-            WHERE r.backend=%s AND NOT COALESCE(r.data->'superseded_targets','{{}}') ? t.value
-        )
-        SELECT c.id AS credential_id,a.id AS account_id,r.target{content_column}
-        FROM target_refs r JOIN {credentials} c ON c.id=r.credential_id
+        refs = verified_job_refs(cur, backend, include_cancelled=True)
+        refs.update(association_refs(cur, backend))
+        cur.execute(f"""SELECT c.id AS credential_id,a.id AS account_id,r.target{content_column}
+        FROM jsonb_to_recordset(%s::jsonb) r(credential_id bigint,target bigint)
+        JOIN {credentials} c ON c.id=r.credential_id
         LEFT JOIN {accounts} a ON lower(btrim(c.email))=lower(btrim(a.email))
-        WHERE r.target IS NOT NULL AND NOT EXISTS (
+        WHERE NOT EXISTS (
             SELECT 1 FROM {table()} d WHERE d.credential_id=c.id AND d.backend=%s
-              AND d.remote_account_id::text=r.target
-        ) ORDER BY c.id,r.target,a.id""", (backend, backend, backend, backend))
+              AND d.remote_account_id=r.target
+        ) ORDER BY c.id,r.target,a.id""", (json.dumps([
+            {"credential_id": credential_id, "target": target} for credential_id, target in refs
+        ]), backend))
         result = []
         for row in cur.fetchall():
             target = _target(row["target"])
@@ -318,7 +276,7 @@ def _disconnect(conn, cur, credential_id, backend, remote_id, generation, run_id
     cur.execute(f"""SELECT * FROM {sub2api._table()} WHERE backend=%s
         AND (credential_id=%s OR (credential_id IS NULL AND filename=%s AND lower(btrim(email))=%s))
         ORDER BY id FOR UPDATE NOWAIT""", (backend, credential_id, credential["filename"], email))
-    jobs = list(cur.fetchall())
+    jobs = [row for row in cur.fetchall() if job_binding_matches(row, credential)]
     matching = [row for row in jobs if remote_id in (row["target_key"], row["remote_account_id"])]
     if run_id and not any(row["run_id"] == run_id
                           and row["generation"] == sub2api.credential_generation(content)
@@ -335,8 +293,13 @@ def _disconnect(conn, cur, credential_id, backend, remote_id, generation, run_id
     deleted = deleted_targets(cur, credential_id, backend)
     credential_backend = credential.get("sub2api_backend_identity")
     same_credential_target = _target(credential.get("sub2api_account_id")) == remote_id
-    credential_matches = same_credential_target and credential_backend == backend
-    owned_target = any(row["status"] != "superseded" for row in matching) or remote_id in targets
+    owned_repair_target = remote_id in targets and (credential_id, remote_id) in association_refs(
+        cur, backend, credential_id=credential_id,
+    )
+    owned_target = owned_repair_target or (credential_id, remote_id) in verified_job_refs(
+        cur, backend, credential_id=credential_id, include_cancelled=True,
+    )
+    credential_matches = same_credential_target and credential_backend == backend and (owned_target or remote_id in deleted)
     extra_value = (account or {}).get("extra_json")
     extra = _object(extra_value)
     extra_backend = extra.get("sub2api_backend_identity")
@@ -348,7 +311,8 @@ def _disconnect(conn, cur, credential_id, backend, remote_id, generation, run_id
         cur, credential_id, account_id, backend, remote_id,
     )
     extra_matches = same_extra_target and (
-        extra_backend == backend or (not extra_backend and (credential_matches or legacy_owned))
+        (extra_backend == backend and (credential_matches or owned_target))
+        or (not extra_backend and (credential_matches or legacy_owned))
     )
     if not (owned_target or credential_matches or extra_matches or remote_id in deleted):
         return False
@@ -373,7 +337,7 @@ def _disconnect(conn, cur, credential_id, backend, remote_id, generation, run_id
     clear_primary = credential_matches or (same_credential_target and not credential_backend and legacy_owned)
     remaining_targets = [value for value in targets if value != remote_id]
     changes = {}
-    if not remaining_targets and not (credential_backend and credential_backend != backend):
+    if not (credential_backend and credential_backend != backend):
         adopted = {**deleted, remote_id: True}
         if not _association_targets(cur, credential_id, backend, adopted):
             changes["sub2_sync_error"] = f"{REMOTE_DELETED}: {REMOTE_DELETED_MESSAGE}"
@@ -420,17 +384,21 @@ def restore_manual_association(conn, *, credential_id, backend, generation, remo
             account = records.get_row_by(records.ACCOUNTS, "email", email, lower=True, conn=conn) if email else None
             # 手动上传只确认关联，启用调度仍应由原补传执行。
             cur.execute(f"""INSERT INTO {sub2api._table()}
-                (filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,
+                (filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,credential_scope,
                  status,stage,trigger,dispatch_requested)
-                SELECT %s,%s,%s,%s,%s,%s,%s,%s,'linked','linked','manual_upload',FALSE
+                SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,'linked','linked','manual_upload',FALSE
                 WHERE NOT EXISTS (
                     SELECT 1 FROM {sub2api._table()}
                     WHERE backend=%s AND credential_id=%s AND %s IN (target_key,remote_account_id)
                 ) ON CONFLICT DO NOTHING""", (
                 credential["filename"], backend, remote_account_id, remote_account_id,
                 account["id"] if account else None, credential_id, email, generation,
-                backend, credential_id, remote_account_id,
+                json.dumps(credential_scope(credential)), backend, credential_id, remote_account_id,
             ))
+            cur.execute(f"""UPDATE {sub2api._table()} SET credential_scope=%s::jsonb
+                WHERE backend=%s AND credential_id=%s AND %s IN (target_key,remote_account_id)
+                  AND status NOT IN ('superseded','disconnected')""",
+                        (json.dumps(credential_scope(credential)), backend, credential_id, remote_account_id))
             changes = {"sub2api_account_id": remote_account_id, "sub2api_backend_identity": backend}
             if str(credential.get("sub2_sync_error") or "").startswith(f"{REMOTE_DELETED}:"):
                 changes["sub2_sync_error"] = None

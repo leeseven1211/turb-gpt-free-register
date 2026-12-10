@@ -11,6 +11,7 @@ from psycopg.rows import dict_row
 from core.storage import postgres, records, sub2api
 from core.storage import sub2api_associations as associations
 from core.storage.operations import store as operation
+from core.storage.sub2api_repair_ownership import credential_scope, job_binding_matches
 
 
 _CANCEL_CODES = {"sub2api_sync_cancelled", "repair_cancelled"}
@@ -134,7 +135,7 @@ def _reconcile(conn, cur, credential_id, backend, old_id, new_id, generation, cr
         ORDER BY id FOR UPDATE NOWAIT""", (backend, credential_id, credential["filename"], email))
     jobs = list(cur.fetchall())
     old_jobs = [row for row in jobs if old_id in (row["target_key"], row["remote_account_id"])
-                and row["status"] != "superseded"]
+                and row["status"] != "superseded" and job_binding_matches(row, credential)]
     if any(row["status"] in (*sub2api.ACTIVE, "disconnected") or associations.job_target(row) != old_id
            for row in old_jobs):
         return False
@@ -154,14 +155,10 @@ def _reconcile(conn, cur, credential_id, backend, old_id, new_id, generation, cr
     if (str(old_id) in replaced or str(new_id) in replaced or repair.get("manual_requested")
             or new_id in (repair.get("disconnected_targets") or [])):
         return False
-    primary_matches = (associations._target(credential.get("sub2api_account_id")) == old_id
-                       and credential.get("sub2api_backend_identity") == backend)
-    owned = any(row["generation"] == generation for row in old_jobs)
-    if old_id in targets and not owned and not primary_matches:
-        cur.execute(f"""SELECT id FROM {postgres.qualified(records.CODEX_CREDENTIALS.name)}
-            WHERE lower(btrim(email))=%s ORDER BY archived,COALESCE(mtime,updated_at) DESC,id DESC LIMIT 1""", (email,))
-        owned = (cur.fetchone() or {}).get("id") == credential_id
-    if not (owned or primary_matches):
+    owned = any(row["status"] in {"success", "linked", "cancelled"} for row in old_jobs)
+    if old_id in targets and not owned:
+        owned = (credential_id, old_id) in associations.association_refs(cur, backend, credential_id=credential_id)
+    if not owned:
         return False
 
     cancel_code = _cancellation(cur, account_id, repair, old_jobs)
@@ -170,6 +167,8 @@ def _reconcile(conn, cur, credential_id, backend, old_id, new_id, generation, cr
     if cancel_code and any(row["status"] not in _REUSABLE_STATUSES for row in new_jobs):
         return False
     status = "cancelled" if cancel_code else "success" if credentials_confirmed else "pending"
+    scope = credential_scope(credential) if status in {"success", "pending"} else None
+    scope_json = json.dumps(scope) if scope else None
     if new_jobs:
         # 已独立排队或确认的目标保留原有任务、重试和回执。
         if cancel_code or all(row["status"] == "linked" or (
@@ -178,12 +177,13 @@ def _reconcile(conn, cur, credential_id, backend, old_id, new_id, generation, cr
             reusable = new_jobs
             if status == "pending":
                 reusable = [next((row for row in new_jobs if row["target_key"] == new_id), new_jobs[0])]
-            cur.execute(f"""UPDATE {sub2api._table()} SET generation=%s,status=%s,stage=%s,
+            cur.execute(f"""UPDATE {sub2api._table()} SET generation=%s,
+                credential_scope=COALESCE(%s::jsonb,credential_scope),status=%s,stage=%s,
                 error_code=%s,error=NULL,trigger='replacement',dispatch_requested=%s,
                 task_id=CASE WHEN %s THEN NULL ELSE task_id END,run_id=CASE WHEN %s THEN NULL ELSE run_id END,
                 attempt_count=CASE WHEN generation<>%s THEN 0 ELSE attempt_count END,
                 next_attempt_at=now(),updated_at=now() WHERE id=ANY(%s)""",
-                        (generation, status, "complete" if status == "success" else status, cancel_code or None,
+                        (generation, scope_json, status, "complete" if status == "success" else status, cancel_code or None,
                          status == "pending", status == "pending", status == "pending", generation,
                          [row["id"] for row in reusable]))
         else:
@@ -192,10 +192,12 @@ def _reconcile(conn, cur, credential_id, backend, old_id, new_id, generation, cr
     else:
         cur.execute(f"""INSERT INTO {sub2api._table()}
             (filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,
-             status,stage,trigger,dispatch_requested,error_code)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'replacement',%s,%s) ON CONFLICT DO NOTHING RETURNING id""",
+             credential_scope,status,stage,trigger,dispatch_requested,error_code)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,'replacement',%s,%s)
+            ON CONFLICT DO NOTHING RETURNING id""",
                     (credential["filename"], backend, new_id, new_id, account_id, credential_id, email, generation,
-                     status, "complete" if status == "success" else status, status == "pending", cancel_code or None))
+                     scope_json, status, "complete" if status == "success" else status, status == "pending",
+                     cancel_code or None))
         if not cur.fetchone():
             return False
 

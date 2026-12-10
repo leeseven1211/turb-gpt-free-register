@@ -9,6 +9,7 @@ import json
 from psycopg.rows import dict_row
 
 from core.storage import postgres as pg, records, sub2api
+from core.storage.sub2api_repair_ownership import job_binding_matches, locked_credentials
 from core.storage.operations import bulk_submission, common, schema
 from core.storage.operations.diagnostic_reads import apply_read_state, diagnostic_validity_sql
 from core.storage.operations.diagnostics import diagnostic_basis_sql
@@ -149,11 +150,11 @@ def save_repairs(conn, backend, states):
 def _update_jobs(conn, patches):
     if not patches:
         return
-    fields = ("filename", "credential_id", "account_id", "email", "generation", "status", "stage",
+    fields = ("filename", "credential_id", "account_id", "email", "generation", "credential_scope", "status", "stage",
               "error_code", "error", "trigger", "dispatch_requested", "attempt_count", "dispatch_no",
               "task_id", "run_id", "next_attempt_at")
     assignments = ",".join(f"{name}=s.{name}" for name in fields)
-    declarations = ("id bigint,filename text,credential_id bigint,account_id bigint,email text,generation text,"
+    declarations = ("id bigint,filename text,credential_id bigint,account_id bigint,email text,generation text,credential_scope jsonb,"
                     "status text,stage text,error_code text,error text,trigger text,dispatch_requested boolean,"
                     "attempt_count integer,dispatch_no integer,task_id bigint,run_id bigint,next_attempt_at timestamptz")
     with conn.cursor() as cur:
@@ -172,9 +173,24 @@ def queue_sync_many(conn, backend, intents):
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(value,0)) "
                     "FROM unnest(%s::text[]) AS value ORDER BY value",
                     ([sub2api._table() + str(key) + backend for key in sorted(by_credential)],))
+        scoped_ids = {item["credential_id"] for item in intents if "credential_scope" in item}
+        current = locked_credentials(cur, scoped_ids) if scoped_ids else {}
+        validated = []
+        for item in intents:
+            if "credential_scope" not in item:
+                validated.append(item)
+                continue
+            credential = current.get(item["credential_id"])
+            if (not credential or credential.get("archived") or not item["credential_scope"]
+                    or not job_binding_matches(item, credential)):
+                continue
+            validated.append({**item, "filename": credential["filename"],
+                              "generation": sub2api.credential_generation(credential["content"])})
+        if not validated:
+            return
         cur.execute(f"SELECT * FROM {sub2api._table()} WHERE backend=%s AND "
                     "(credential_id=ANY(%s) OR filename=ANY(%s)) ORDER BY id FOR UPDATE",
-                    (backend, list(by_credential), [item["filename"] for item in intents]))
+                    (backend, list(by_credential), [item["filename"] for item in validated]))
         existing = list(cur.fetchall())
         cur.execute(f"SELECT credential_id,remote_account_id FROM {sub2api.associations.table()} "
                     "WHERE backend=%s AND credential_id=ANY(%s)", (backend, list(by_credential)))
@@ -183,11 +199,18 @@ def queue_sync_many(conn, backend, intents):
             deleted[row["credential_id"]].add(row["remote_account_id"])
         patches, fresh = [], []
         now = datetime.now(timezone.utc)
-        for item in intents:
+        for item in validated:
+            credential = current.get(item["credential_id"])
             candidates = [row for row in existing if row["credential_id"] == item["credential_id"]
                           or row["filename"] == item["filename"]]
+            foreign = set()
+            if credential:
+                matching = [row for row in candidates if row["credential_id"] in (None, item["credential_id"])
+                            and job_binding_matches(row, credential)]
+                foreign = {row["target_key"] for row in candidates if row not in matching}
+                candidates = matching
             for target in item["remote_account_ids"]:
-                if target in deleted[item["credential_id"]]:
+                if target in deleted[item["credential_id"]] or target in foreign:
                     continue
                 prior = next((row for row in candidates if row["target_key"] == target
                               or row["remote_account_id"] == target), None)
@@ -199,6 +222,8 @@ def queue_sync_many(conn, backend, intents):
                 if row["status"] in {"superseded", "disconnected"} or sub2api._cancelled_replacement(row):
                     patches.append(row)
                     continue
+                if item.get("credential_scope") is not None:
+                    row["credential_scope"] = item["credential_scope"]
                 changed = row["generation"] != item["generation"]
                 if changed or row["status"] == "linked":
                     row.update(generation=item["generation"], account_id=item["account_id"], email=item["email"],
@@ -215,10 +240,10 @@ def queue_sync_many(conn, backend, intents):
         _update_jobs(conn, patches)
         for offset in range(0, len(fresh), _CHUNK_SIZE):
             cur.execute(f"INSERT INTO {sub2api._table()} "
-                        "(filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,trigger) "
-                        "SELECT s.filename,%s,s.target,s.target,s.account_id,s.credential_id,s.email,s.generation,'sub2api_monitor' "
+                        "(filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,credential_scope,trigger) "
+                        "SELECT s.filename,%s,s.target,s.target,s.account_id,s.credential_id,s.email,s.generation,s.credential_scope,'sub2api_monitor' "
                         "FROM jsonb_to_recordset(%s::jsonb) AS s(filename text,target bigint,account_id bigint,"
-                        "credential_id bigint,email text,generation text)",
+                        "credential_id bigint,email text,generation text,credential_scope jsonb)",
                         (backend, json.dumps(fresh[offset:offset + _CHUNK_SIZE], ensure_ascii=False)))
 
 
@@ -307,7 +332,9 @@ def enqueue_due_many(backend, *, include_retries, conn=None, held_accounts=()):
                 blocked, code, message = "blocked_missing_credential", "sub2api_credential_missing", "本地凭证已不存在"
             elif credential.get("archived"):
                 blocked, code, message = "blocked_archived", "sub2api_target_archived", "凭证已归档，已停止补传"
-            elif str(credential["content"].get("email") or "").casefold() != str(row["email"]).casefold():
+            elif (str(credential["content"].get("email") or "").casefold() != str(row["email"]).casefold()
+                  or ((row.get("credential_scope") is not None or not row.get("credential_id") or row.get("remote_account_id"))
+                      and not job_binding_matches(row, credential))):
                 blocked, code, message = "blocked_credential_identity", "sub2api_credential_identity_mismatch", "本地凭证身份已变化"
             elif common._account_is_deactivated(accounts.get(row["account_id"])):
                 code, message = "account_deactivated", "账号已废号，禁止创建任务"

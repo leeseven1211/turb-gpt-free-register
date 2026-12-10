@@ -12,6 +12,7 @@ from core.operations.runtime import OperationCancelled
 from core.runtime import scheduler_state
 from core.runtime.periodic import PeriodicThread
 from core.storage import codex, records, sub2api as store
+from core.storage.sub2api_repair_ownership import credential_scope as binding_scope, job_binding_matches
 
 logger = logging.getLogger(__name__)
 TASK_TYPE = "sub2api_sync"
@@ -47,7 +48,9 @@ def _checked_reference(row, *, conn=None):
         )
     if credential.get("archived"):
         raise _Blocked("blocked_archived", "sub2api_target_archived", "Codex 凭证已归档，已停止补传")
-    if str(credential["content"].get("email") or "").casefold() != str(row["email"]).casefold():
+    if (str(credential["content"].get("email") or "").casefold() != str(row["email"]).casefold()
+            or ((row.get("credential_scope") is not None or not row.get("credential_id") or row.get("remote_account_id"))
+                and not job_binding_matches(row, credential))):
         raise _Blocked(
             "blocked_credential_identity", "sub2api_credential_identity_mismatch", "本地凭证身份发生变化，等待手动核对"
         )
@@ -92,8 +95,15 @@ def _response(items):
 
 
 def _queue(filename, *, remote_account_ids=None, trigger="manual", delay_seconds=0, backend=None, failure=None,
-           preferred_job_id=None):
-    if preferred_job_id is not None:
+           preferred_job_id=None, expected_credential_id=None):
+    expected_scope = None
+    if expected_credential_id is not None:
+        reference = _credential_reference(filename, expected_credential_id)
+        expected_scope = binding_scope(reference) if reference else None
+        if not expected_scope or reference.get("archived"):
+            return []
+        auth, name = reference["content"], reference["filename"]
+    elif preferred_job_id is not None:
         original = next((item for item in store.list_jobs() if item["id"] == preferred_job_id), None)
         if original is None:
             raise ValueError("原补传记录已不存在，无法确定重跑目标")
@@ -119,11 +129,12 @@ def _queue(filename, *, remote_account_ids=None, trigger="manual", delay_seconds
         delay_seconds=max(0, float(delay_seconds)),
         failure=failure,
         **({"preferred_job_id": preferred_job_id} if preferred_job_id is not None else {}),
+        **({"expected_credential_scope": expected_scope} if expected_scope is not None else {}),
     )
 
 
 def queue_sync(filename: str, *, remote_account_ids=None, trigger="manual", delay_seconds=0, expected_backend=None,
-               preferred_job_id=None):
+               preferred_job_id=None, expected_credential_id=None):
     """显式请求先持久化；父授权占租约时保留 pending，稍后再次扫描。"""
     items = _queue(
         filename,
@@ -132,6 +143,7 @@ def queue_sync(filename: str, *, remote_account_ids=None, trigger="manual", dela
         delay_seconds=delay_seconds,
         backend=expected_backend,
         preferred_job_id=preferred_job_id,
+        expected_credential_id=expected_credential_id,
     )
     enqueue_due()
     selected = {row["id"] for row in items}
@@ -289,20 +301,14 @@ def _handle(context):
                     "configuration", "sub2api_backend_changed", "Sub2API 后端已变化，旧目标保留等待原后端"
                 )
             credential = _checked_reference(row)
+            if credential_generation(credential["content"]) != generation:
+                store.requeue_generation(row, credential)
+                raise _Superseded()
             if credential["filename"] != row["filename"]:
                 store.rename_reference(
                     row["id"], filename=credential["filename"], generation=generation, run_id=context.run_id
                 )
                 row["filename"] = credential["filename"]
-            latest = credential["content"]
-            if credential_generation(latest) != generation:
-                _queue(
-                    row["filename"],
-                    remote_account_ids=[row["remote_account_id"]] if row["remote_account_id"] else None,
-                    trigger="generation_changed",
-                    backend=row["backend"],
-                )
-                raise _Superseded()
             if not row["remote_account_id"] and row["trigger"] != "manual":
                 automatic_sync.checkpoint(row["filename"], row["credential_id"], row["backend"])
 
@@ -359,6 +365,7 @@ def _handle(context):
                 stage="complete",
                 remote_account_id=result.get("sub2api_account_id"),
                 fence=context.execution_fence,
+                credential_scope=binding_scope({"email": row["email"], "content": auth}),
                 write_metadata=lambda: codex.mark_codex_sub2_uploaded(
                     row["filename"], sub2api_account_id=result.get("sub2api_account_id"),
                     backend_identity=row["backend"],
@@ -466,29 +473,23 @@ def _handle(context):
             # 远端异常也可能晚于凭证更新，旧失败不能写入新代际元数据。
             try:
                 credential = _checked_reference(row)
-                if credential["filename"] != row["filename"]:
-                    store.rename_reference(
-                        row["id"], filename=credential["filename"], generation=generation, run_id=context.run_id
-                    )
-                    row["filename"] = credential["filename"]
-                latest = credential["content"]
             except _Blocked as blocked:
                 if callable(report):
                     report(stage="sub2api_sync" if sync_started else "preflight", state="failed", message=str(blocked), detail={"error_code": blocked.code})
                 return _blocked_result(context, row, blocked)
-            if credential_generation(latest) != generation:
-                _queue(
-                    row["filename"],
-                    remote_account_ids=[row["remote_account_id"]] if row["remote_account_id"] else None,
-                    trigger="generation_changed",
-                    backend=row["backend"],
-                )
+            if credential_generation(credential["content"]) != generation:
+                store.requeue_generation(row, credential)
                 if callable(report):
                     report(stage="sub2api_sync" if sync_started else "preflight", state="success", message="旧补传失败已由新凭证代际接续")
                 return task_gateway.OperationResult.success(
                     {"superseded": True}, message="旧补传失败已由新凭证代际接续",
                     diagnostic=superseded(),
                 )
+            if credential["filename"] != row["filename"]:
+                store.rename_reference(
+                    row["id"], filename=credential["filename"], generation=generation, run_id=context.run_id
+                )
+                row["filename"] = credential["filename"]
             saved = store.finish(
                 row["id"],
                 generation=generation,

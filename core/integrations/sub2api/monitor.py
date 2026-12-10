@@ -25,7 +25,8 @@ from core.storage.operations import runtime as operation_runtime_store
 from core.operations import task_gateway
 from core.operations.diagnostics.adapters import codex as diagnostics
 from core.operations.phase_reporting import report_phase
-from core.integrations.sub2api import monitor_collections
+from core.integrations.sub2api import monitor_collections, monitor_ownership
+from core.storage.sub2api_repair_ownership import source_credential
 from core.storage import sub2api_monitor as collection_store
 
 logger = logging.getLogger(__name__)
@@ -143,7 +144,7 @@ def _save(backend: str, account_id: int, state: dict, **changes) -> dict:
     if scan is not None:
         return scan.save(account_id, state, **changes)
     fields = {key: value for key, value in state.items() if key in {
-        "stage", "remote_account_ids", "source_generation", "run_id", "task_id", "next_attempt_at",
+        "stage", "remote_account_ids", "source_generation", "source_credential", "run_id", "task_id", "next_attempt_at",
         "last_code", "attempt_count", "last_sync_generation", "last_sync_at", "manual_requested",
         "superseded_targets",
     }}
@@ -243,6 +244,13 @@ def _run_failure_code(run: dict, row: dict) -> str:
     return "repair_failed"
 
 
+def _stop_repair(backend, account_id, state, run, code, summary, **changes):
+    if run and (observer := diagnostics.current_scan.get()) is not None:
+        observer.child_run(run, code, run_id=run.get("id"), task_id=state.get("task_id"), account_id=account_id)
+    _save(backend, account_id, state, stage="waiting_manual", manual_requested=False, last_code=code, **changes)
+    _reason(summary, code)
+
+
 def _process(backend: str, account: dict, rows: list[dict], remote: list[dict], summary: dict) -> None:
     account_id = int(account["id"])
     scan = _SCAN.get()
@@ -264,8 +272,6 @@ def _process(backend: str, account: dict, rows: list[dict], remote: list[dict], 
     if set(targets) - previous_targets:
         # 同邮箱新增远端账号也需要同步；已成功的旧目标由补传队列幂等保留。
         changes["last_sync_generation"] = ""
-    state = _save(backend, account_id, state, **changes)
-    targets = state.get("remote_account_ids") or []
     def skip(code):
         if stage in _CONTINUATION_STAGES and code in {
             "remote_account_id_missing", "account_deactivated", "codex_credential_archived", "local_credential_missing",
@@ -285,7 +291,34 @@ def _process(backend: str, account: dict, rows: list[dict], remote: list[dict], 
     if not available:
         skip("codex_credential_archived" if credentials else "local_credential_missing")
         return
-    row = available[0]
+    run_id = int(state.get("run_id") or 0)
+    run = ((scan.runs.get(run_id) if scan is not None else operation_runtime_store.get_run(run_id))
+           if run_id else None)
+    run_status = str((run or {}).get("status") or "").lower()
+    sync_receipt = _object(_object((run or {}).get("result_summary")).get("sub2api_sync"))
+    stopped_code = str(state.get("last_code") or "")
+    if str(sync_receipt.get("status") or "").lower() == "cancelled" or stopped_code == "sub2api_sync_cancelled":
+        stopped_code = "sub2api_sync_cancelled"
+    elif run_status in {"cancelled", "canceled", "cancelling", "stopping", "stopped", "terminated"} or (run or {}).get("cancel_requested_at") or stopped_code == "repair_cancelled":
+        stopped_code = "repair_cancelled"
+    else:
+        stopped_code = ""
+    normalized, _ = repair_store._repair_targets({**state, "remote_account_ids": targets})
+    row = monitor_ownership.select_credential(
+        backend, str(account["email"]), credentials, scan.jobs if scan is not None else repair_store.list_jobs(backend=backend),
+        state, normalized, remote,
+    )
+    if row is None:
+        if stopped_code:
+            _stop_repair(backend, account_id, state, run, stopped_code, summary)
+            return
+        reason = ("sub2api_credential_identity_mismatch" if any(isinstance(item.get("content"), dict)
+                                                               for item in available)
+                  else "local_credential_unreadable")
+        skip(reason)
+        return
+    changes["source_credential"] = source_credential(row, normalized)
+    state = _save(backend, account_id, state, **changes)
     if str(row.get("oauth_account_status") or "").lower() == "deactivated":
         skip("account_deactivated")
         return
@@ -300,25 +333,8 @@ def _process(backend: str, account: dict, rows: list[dict], remote: list[dict], 
         skip("local_credential_unreadable")
         return
     source = str(state.get("source_generation") or "")
-    run_id = int(state.get("run_id") or 0)
-    run = ((scan.runs.get(run_id) if scan is not None else operation_runtime_store.get_run(run_id))
-           if run_id else None)
-    run_status = str((run or {}).get("status") or "").lower()
-    sync_receipt = _object(_object((run or {}).get("result_summary")).get("sub2api_sync"))
-    stopped_code = str(state.get("last_code") or "")
-    if str(sync_receipt.get("status") or "").lower() == "cancelled" or stopped_code == "sub2api_sync_cancelled":
-        stopped_code = "sub2api_sync_cancelled"
-    elif run_status in {"cancelled", "canceled", "cancelling", "stopping", "stopped", "terminated"} or (run or {}).get("cancel_requested_at") or stopped_code == "repair_cancelled":
-        stopped_code = "repair_cancelled"
-    else:
-        stopped_code = ""
     if stopped_code:
-        if run and (observer := diagnostics.current_scan.get()) is not None:
-            observer.child_run(run, stopped_code, run_id=run_id, task_id=state.get("task_id"), account_id=account_id)
-        # 用户停止请求优先于凭据代际变化及新一轮异常扫描。
-        _save(backend, account_id, state, stage="waiting_manual", source_generation=generation,
-              manual_requested=False, last_code=stopped_code)
-        _reason(summary, stopped_code)
+        _stop_repair(backend, account_id, state, run, stopped_code, summary, source_generation=generation)
         return
     if stage in _WAIT_STAGES:
         if source and source != generation:

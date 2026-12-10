@@ -19,9 +19,12 @@ class Sub2ApiMonitorTests(PostgresTestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.account = {"id": 42, "email": "monitor@example.test", "extra_json": {"account_password": "saved-password"}}
-        self.content = {"email": self.account["email"], "access_token": "local-access", "refresh_token": "local-refresh"}
+        self.content = {"email": self.account["email"], "account_id": "fixture-workspace", "user_id": "fixture-member",
+                        "access_token": "local-access", "refresh_token": "local-refresh"}
         self.credential = {"filename": "monitor.json", "email": self.account["email"], "archived": False}
-        self.remote = [{"id": 7, "status": "error", "credentials": {"email": "MONITOR@example.test"}, "error_message": "401 unauthorized"}]
+        self.remote = [{"id": 7, "status": "error", "credentials": {
+            "email": "MONITOR@example.test", "chatgpt_account_id": "fixture-workspace", "chatgpt_user_id": "fixture-member",
+        }, "error_message": "401 unauthorized"}]
         self.patch("client.configured_backend_identity", return_value="test-backend")
         self.fetch = self.patch("client.list_configured_error_accounts", side_effect=lambda **_: self.remote)
         self.drain = self.patch("jobs.enqueue_due", return_value={"queued": 0})
@@ -108,6 +111,8 @@ class Sub2ApiMonitorTests(PostgresTestCase):
     def seed_refresh_wait(self, *, manual_requested=False, targets=None):
         return self.store.save_repair("test-backend", 42, stage="refresh_wait", run_id=11,
             remote_account_ids=targets or [7], source_generation=self.monitor.jobs.credential_generation(self.content),
+            source_credential={"credential_id": 1, "email": self.account["email"], "account_id": "fixture-workspace",
+                               "user_id": "fixture-member", "targets": targets or [7]},
             manual_requested=manual_requested)
 
     def test_merges_email_and_repairs_multiple_remote_ids_with_one_oauth(self):
@@ -127,7 +132,8 @@ class Sub2ApiMonitorTests(PostgresTestCase):
                       "network connection timeout", "unexpected upstream state"):
             with self.subTest(error=error):
                 self.store.save_repair("test-backend", 42, stage="idle", remote_account_ids=[], next_attempt_at=0)
-                self.remote[0].update(error_message=error, credentials={"email": self.account["email"], "access_token": "older-access"})
+                self.remote[0].update(error_message=error)
+                self.remote[0]["credentials"]["access_token"] = "older-access"
                 self.oauth.reset_mock()
                 self.assertEqual(1, self.monitor._run_once()["reauth_queued"])
                 self.oauth.assert_called_once()
@@ -456,7 +462,8 @@ class Sub2ApiMonitorTests(PostgresTestCase):
 
     def test_cooldown_account_does_not_starve_another_account_at_cycle_limit(self):
         second = {"id": 43, "email": "other@example.test", "extra_json": {"account_password": "saved-password"}}
-        self.remote.append({"id": 9, "credentials": {"email": second["email"]}, "error_message": "401 unauthorized"})
+        self.remote.append({"id": 9, "credentials": {**self.remote[0]["credentials"], "email": second["email"]},
+                            "error_message": "401 unauthorized"})
         self.credential["email"] = second["email"]
         self.content["email"] = second["email"]
         self.patch("db.get_account_by_email", side_effect=lambda email: self.account if email == self.account["email"] else second)
@@ -559,10 +566,13 @@ class ManualSub2ApiContinuationTests(PostgresTestCase):
         self.email = "manual-monitor@example.test"
         self.account_id = records.insert_row(records.ACCOUNTS, {"email": self.email})
         self.filename = "codex-manual-monitor.json"
-        self.content = {"email": self.email, "account_id": "stable-chatgpt-account", "access_token": "old-access", "refresh_token": "old-refresh"}
+        self.content = {"email": self.email, "account_id": "stable-chatgpt-account", "user_id": "stable-member",
+                        "access_token": "old-access", "refresh_token": "old-refresh"}
         codex.save_codex_credential_record(self.filename, self.content)
         self.scan = self.stack.enter_context(patch.object(monitor.client, "list_configured_error_accounts", return_value=[
-            {"id": remote_id, "credentials": {"email": self.email}, "error_message": "401 unauthorized"} for remote_id in (71, 72)
+            {"id": remote_id, "credentials": {"email": self.email, "chatgpt_account_id": "stable-chatgpt-account",
+                                                "chatgpt_user_id": "stable-member"},
+             "error_message": "401 unauthorized"} for remote_id in (71, 72)
         ]))
         self.stack.enter_context(patch.object(monitor.client, "configured_backend_identity", return_value="manual-backend"))
         self.stack.enter_context(patch.object(monitor.client, "configured_upload_options", return_value={}))
@@ -592,9 +602,12 @@ class ManualSub2ApiContinuationTests(PostgresTestCase):
 
     def seed_legacy_refresh_wait(self):
         run = self.enqueue_refresh(self.filename)
+        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
         return self.store.save_repair("manual-backend", self.account_id, stage="refresh_wait",
             run_id=run["run_id"], task_id=run["task_id"], manual_requested=True, remote_account_ids=[71, 72],
-            source_generation=self.monitor.jobs.credential_generation(self.content))
+            source_generation=self.monitor.jobs.credential_generation(self.content),
+            source_credential={"credential_id": credential["id"], "email": self.email,
+                               "account_id": "stable-chatgpt-account", "user_id": "stable-member", "targets": [71, 72]})
 
     def test_manual_refresh_chain_finishes_multiple_targets_without_enabling_new_scans(self):
         self.seed_legacy_refresh_wait()

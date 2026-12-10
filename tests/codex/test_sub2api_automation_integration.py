@@ -32,7 +32,7 @@ class Sub2ApiAutomationIntegrationTests(unittest.TestCase):
         self.assertTrue(result["queued"])
         upload.assert_not_called()
         queue.assert_called_once_with(
-            filename, remote_account_ids=[41, 42], trigger="automatic", expected_backend="backend-test",
+            filename, remote_account_ids=[41, 42], trigger="automatic", expected_backend="backend-test", expected_credential_id=12,
         )
 
     def test_refresh_queues_existing_associations_without_email_import(self):
@@ -61,7 +61,7 @@ class Sub2ApiAutomationIntegrationTests(unittest.TestCase):
         self.assertEqual("pending", result["status"])
         upload.assert_not_called()
         queue.assert_called_once_with(
-            filename, remote_account_ids=[41, 42], trigger="automatic", expected_backend="backend-test",
+            filename, remote_account_ids=[41, 42], trigger="automatic", expected_backend="backend-test", expected_credential_id=12,
         )
 
     def test_refresh_skips_unavailable_targets_and_only_queues_surviving_targets(self):
@@ -96,7 +96,7 @@ class Sub2ApiAutomationIntegrationTests(unittest.TestCase):
                 if remote_ids:
                     queue.assert_called_once_with(
                         filename, remote_account_ids=remote_ids,
-                        trigger="automatic", expected_backend="refresh-backend",
+                        trigger="automatic", expected_backend="refresh-backend", expected_credential_id=12,
                     )
                 else:
                     self.assertEqual(reason or "sub2api_remote_deleted", result["reason_code"])

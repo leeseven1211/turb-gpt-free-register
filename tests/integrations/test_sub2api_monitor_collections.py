@@ -36,12 +36,15 @@ class Sub2ApiMonitorCollectionTests(PostgresTestCase):
             name = f"codex-monitor-{index}.json"
             records.insert_row(records.CODEX_CREDENTIALS, {
                 "filename": name, "email": address, "content": {
-                    "email": address, "access_token": "synthetic-at", "refresh_token": "synthetic-rt",
+                    "email": address, "account_id": f"provider-account-{index}", "user_id": f"provider-member-{index}",
+                    "access_token": "synthetic-at", "refresh_token": "synthetic-rt",
                 },
             })
             self.ids.append(account_id)
             self.names.append(name)
-            self.remote.append({"id": index + 1, "email": address, "error_message": "401 unauthorized"})
+            self.remote.append({"id": index + 1, "email": address, "error_message": "401 unauthorized",
+                                "credentials": {"email": address, "chatgpt_account_id": f"provider-account-{index}",
+                                                "chatgpt_user_id": f"provider-member-{index}"}})
         for context in (
             patch.object(task_gateway, "notify_dispatch"),
             patch.object(self.monitor.operation_service, "_dispatch"),
@@ -190,8 +193,13 @@ class Sub2ApiMonitorCollectionTests(PostgresTestCase):
     def test_sync_continuation_queues_original_targets_with_collection_writes(self):
         self.remote = []
         for index, account_id in enumerate(self.ids):
+            credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.names[index])
+            targets = [100 + index, 200 + index]
             sub2api.save_repair("frozen-backend", account_id, stage="reauth_wait",
-                source_generation="old-generation", remote_account_ids=[100 + index, 200 + index])
+                source_generation="old-generation", remote_account_ids=targets,
+                source_credential={"credential_id": credential["id"], "email": credential["email"],
+                                   "account_id": f"provider-account-{index}", "user_id": f"provider-member-{index}",
+                                   "targets": targets})
         with (
             patch.object(self.monitor.jobs, "queue_sync", side_effect=AssertionError("single sync admission")),
             patch.object(self.monitor.db, "read_codex_credential", side_effect=AssertionError("single credential read")),

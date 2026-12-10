@@ -7,6 +7,7 @@ from typing import Any
 from core.integrations.sub2api import jobs
 from core.integrations.sub2api.client import Sub2ApiSyncError
 from core.storage import sub2api as store
+from core.storage.sub2api_repair_ownership import monitor_associated_targets
 
 
 class AutomaticSyncRedirected(RuntimeError):
@@ -63,13 +64,29 @@ def queue_associated_targets(
         return None
     if not remote_account_ids:
         raise Sub2ApiSyncError("queue_sync", "sub2api_account_id_invalid", "Sub2API 同步缺少有效的远端账号 ID")
+    if trigger == "sub2api_monitor":
+        owned = set(policy["remote_account_ids"])
+        if not set(remote_account_ids) <= owned:
+            owned.update(monitor_associated_targets(credential_id, backend))
+        remote_account_ids = [item for item in remote_account_ids if item in owned]
+        if not remote_account_ids:
+            return {
+                "status": "skipped", "reason_code": "sub2api_credential_identity_mismatch",
+                "message": "本地凭据与 Sub2API 巡检目标身份不符，已跳过同步",
+            }
     queued = jobs.queue_sync(
         filename, remote_account_ids=remote_account_ids, trigger=trigger, expected_backend=backend,
+        expected_credential_id=credential_id,
     )
     if not queued.get("accepted") or queued.get("items") == []:
         latest = store.association_policy(credential_id, backend)
         if latest["disconnected"] and not set(remote_account_ids).intersection(latest["remote_account_ids"]):
             return _disconnected(latest)
+        if trigger == "sub2api_monitor":
+            return {
+                "status": "skipped", "reason_code": "sub2api_credential_identity_mismatch",
+                "message": "本地凭据与 Sub2API 巡检目标身份不符，已跳过同步",
+            }
         raise Sub2ApiSyncError("queue_sync", "sub2api_sync_execution_error", "Sub2API 指定目标同步入队失败")
     return {
         "status": "pending", "pending": True, "queued": bool(queued.get("run_id")),

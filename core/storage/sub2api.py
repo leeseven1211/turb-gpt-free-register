@@ -9,10 +9,12 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from psycopg.errors import LockNotAvailable
+from psycopg.errors import LockNotAvailable, UniqueViolation
 from psycopg.rows import dict_row
 
 from core.storage import postgres, sub2api_associations as associations
+from core.storage.sub2api_repair_ownership import credential_scope as binding_scope
+from core.storage.sub2api_repair_ownership import job_binding_matches, locked_credentials, verified_monitor_targets
 
 _READY = set()
 _INIT_LOCK = threading.Lock()
@@ -28,6 +30,7 @@ _REPAIR_FIELDS = frozenset(
         "remote_account_ids",
         "superseded_targets",
         "source_generation",
+        "source_credential",
         "run_id",
         "task_id",
         "next_attempt_at",
@@ -51,12 +54,13 @@ def init():
     with _INIT_LOCK:
         if key in _READY:
             return
-        with postgres.connect() as conn, conn.cursor() as cur:
+        with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (_table() + ":init",))
             cur.execute(f"""CREATE TABLE IF NOT EXISTS {_table()} (
                 id BIGSERIAL PRIMARY KEY, filename TEXT NOT NULL, backend TEXT NOT NULL,
                 target_key BIGINT NOT NULL DEFAULT 0, remote_account_id BIGINT,
                 account_id BIGINT, credential_id BIGINT, email TEXT NOT NULL DEFAULT '', generation TEXT NOT NULL,
+                credential_scope JSONB,
                 status TEXT NOT NULL DEFAULT 'pending', stage TEXT NOT NULL DEFAULT 'pending',
                 error_code TEXT, error TEXT, trigger TEXT NOT NULL DEFAULT 'manual',
                 attempt_count INTEGER NOT NULL DEFAULT 0, dispatch_no INTEGER NOT NULL DEFAULT 0,
@@ -68,6 +72,7 @@ def init():
                 f"ALTER TABLE {_table()} ADD COLUMN IF NOT EXISTS dispatch_requested BOOLEAN NOT NULL DEFAULT TRUE"
             )
             cur.execute(f"ALTER TABLE {_table()} ADD COLUMN IF NOT EXISTS credential_id BIGINT")
+            cur.execute(f"ALTER TABLE {_table()} ADD COLUMN IF NOT EXISTS credential_scope JSONB")
             cur.execute(f"""CREATE UNIQUE INDEX IF NOT EXISTS sub2api_sync_credential_target
                 ON {_table()} (credential_id,backend,target_key) WHERE credential_id IS NOT NULL""")
             cur.execute(f"CREATE INDEX IF NOT EXISTS sub2api_sync_jobs_due ON {_table()} (status,next_attempt_at)")
@@ -81,9 +86,11 @@ def init():
 
 def _backfill_credential_account_ids(cur):
     """仅从唯一且成功的历史目标补齐关联，不增加上传次数或改变同步状态。"""
-    credentials = postgres.qualified("codex_credentials")
-    cur.execute("SELECT to_regclass(%s)", (credentials,))
-    if cur.fetchone()[0] is None:
+    from core.storage import records
+
+    credentials = postgres.qualified(records.CODEX_CREDENTIALS.name)
+    cur.execute("SELECT to_regclass(%s) AS credential_table", (credentials,))
+    if cur.fetchone()["credential_table"] is None:
         return
     cur.execute(f"""
         WITH targets AS (
@@ -98,14 +105,19 @@ def _backfill_credential_account_ids(cur):
                AND BOOL_OR(status = 'success')
                AND BOOL_AND(COALESCE(error_code, '') <> 'sub2api_account_missing')
         )
-        UPDATE {credentials} c
-        SET data = c.data || jsonb_build_object(
-            'sub2api_account_id', t.remote_id, 'sub2api_backend_identity', t.backend)
-        FROM targets t
-        WHERE c.id = t.credential_id
-          AND LOWER(BTRIM(c.email)) = t.email AND t.email <> '' AND t.backend <> ''
+        SELECT c.*, t.remote_id, t.backend, j.generation, j.credential_scope
+        FROM targets t JOIN {credentials} c ON c.id=t.credential_id
+        JOIN {_table()} j ON j.credential_id=c.id AND j.backend=t.backend AND j.remote_account_id=t.remote_id
+        WHERE j.status='success' AND NOT {associations.deleted_job_sql("j")}
+          AND LOWER(BTRIM(c.email))=t.email AND t.email<>'' AND t.backend<>''
           AND NULLIF(BTRIM(c.data->>'sub2api_account_id'), '') IS NULL
+        ORDER BY c.id FOR UPDATE OF c
     """)
+    proven = {row["id"]: (row["remote_id"], row["backend"], row["id"]) for row in cur.fetchall()
+              if job_binding_matches(row, records.merge_row(records.CODEX_CREDENTIALS, row))}
+    cur.executemany(f"""UPDATE {credentials}
+        SET data=data || jsonb_build_object('sub2api_account_id', %s::bigint, 'sub2api_backend_identity', %s::text)
+        WHERE id=%s""", proven.values())
 
 
 def credential_generation(auth_json):
@@ -157,6 +169,7 @@ def queue(
     delay_seconds=0,
     failure=None,
     preferred_job_id=None,
+    expected_credential_scope=None,
 ):
     """同后端逐目标幂等更新；新代际覆盖待同步状态，旧 Run 只保留在任务历史。"""
     init()
@@ -166,12 +179,33 @@ def queue(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
             (_table() + str(credential_id or filename) + backend,),
         )
+        credential = None
+        if expected_credential_scope is not None:
+            credential = locked_credentials(cur, [credential_id]).get(credential_id)
+            if not credential or credential.get("archived") or not job_binding_matches({
+                "email": email, "generation": generation, "credential_scope": expected_credential_scope,
+            }, credential):
+                return []
+            owned = verified_monitor_targets(cur, credential_id, backend)
+            remote_ids = [target for target in remote_ids or [] if target in owned]
+            if not remote_ids:
+                return []
+            filename = credential["filename"]
+            generation = credential_generation(credential["content"])
         cur.execute(
             f"""SELECT * FROM {_table()} WHERE (filename=%s OR credential_id=%s)
             AND backend=%s ORDER BY id FOR UPDATE""",
             (filename, credential_id, backend),
         )
         existing = list(cur.fetchall())
+        if credential is not None:
+            matching = [row for row in existing if row["credential_id"] in (None, credential_id)
+                        and job_binding_matches(row, credential)]
+            conflicts = {row["target_key"] for row in existing if row["filename"] == filename and row not in matching}
+            remote_ids = [target for target in remote_ids if target not in conflicts]
+            if not remote_ids:
+                return []
+            existing = matching
         deleted = associations.deleted_targets(cur, credential_id, backend)
         cancelled = associations.cancelled_replacement_targets(cur, credential_id, backend) if trigger != "manual" else set()
         targets = remote_ids or [
@@ -203,8 +237,8 @@ def queue(
             if row is None:
                 cur.execute(
                     f"""INSERT INTO {_table()}
-                    (filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,trigger,next_attempt_at)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,now()+(%s*interval '1 second')) RETURNING *""",
+                    (filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,credential_scope,trigger,next_attempt_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,now()+(%s*interval '1 second')) RETURNING *""",
                     (
                         filename,
                         backend,
@@ -214,6 +248,7 @@ def queue(
                         credential_id,
                         email,
                         generation,
+                        json.dumps(expected_credential_scope) if expected_credential_scope is not None else None,
                         trigger,
                         max(0, delay_seconds),
                     ),
@@ -253,6 +288,11 @@ def queue(
                         error_code=NULL,error=NULL,next_attempt_at=now(),updated_at=now() WHERE id=%s RETURNING *""",
                         (account_id, email, row["id"]),
                     )
+                    row = cur.fetchone()
+                if (expected_credential_scope is not None and row["credential_scope"] is None
+                        and row["status"] not in {"cancelled", "disconnected"}):
+                    cur.execute(f"""UPDATE {_table()} SET credential_scope=%s::jsonb,updated_at=now()
+                        WHERE id=%s RETURNING *""", (json.dumps(expected_credential_scope), row["id"]))
                     row = cur.fetchone()
             if not failure and row["status"] in ("pending", "blocked_backend"):
                 cur.execute(f"UPDATE {_table()} SET dispatch_requested=TRUE WHERE id=%s RETURNING *", (row["id"],))
@@ -402,6 +442,51 @@ def rename_reference(job_id, *, filename, generation, run_id):
         )
 
 
+def requeue_generation(job, observed_credential):
+    """只接续原 Run 的目标，在账本事务内重新核验已读取的稳定凭证行。"""
+    credential_id = int(observed_credential["id"])
+    if job.get("credential_id") not in (None, credential_id):
+        return False
+    observed_scope = binding_scope(observed_credential)
+    if not observed_scope:
+        return False
+    observed = {"email": job["email"], "credential_scope": observed_scope,
+                "generation": credential_generation(observed_credential["content"])}
+    table = _table()
+    try:
+        with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+            if not associations._queue_lock(cur, credential_id, job["backend"]):
+                return False
+            credential = locked_credentials(cur, [credential_id]).get(credential_id)
+            if (not credential or credential.get("archived") or not job_binding_matches(observed, credential)
+                    or ((job.get("credential_scope") is not None or associations.job_target(job)
+                         or not job.get("credential_id")) and not job_binding_matches(job, credential))):
+                return False
+            generation = credential_generation(credential["content"])
+            if generation == job["generation"]:
+                return False
+            cur.execute(f"""WITH original AS (
+                SELECT id FROM {table} WHERE id=%s FOR UPDATE NOWAIT
+            )
+                UPDATE {table} j SET filename=%s,credential_id=%s,generation=%s,
+                status='pending',stage='pending',error_code=NULL,error=NULL,trigger='generation_changed',
+                dispatch_requested=TRUE,attempt_count=0,task_id=NULL,run_id=NULL,next_attempt_at=now(),updated_at=now()
+                FROM original
+                WHERE j.id=original.id AND j.generation=%s AND j.run_id=%s AND j.status='running'
+                  AND j.credential_id IS NOT DISTINCT FROM %s AND j.remote_account_id IS NOT DISTINCT FROM %s
+                  AND NOT {associations.deleted_job_sql("j")}
+                  AND NOT EXISTS (SELECT 1 FROM {table} other WHERE other.id<>j.id
+                    AND other.backend=j.backend AND other.target_key=j.target_key
+                    AND (other.filename=%s OR other.credential_id=%s))""",
+                        (job["id"], credential["filename"], credential_id, generation, job["generation"],
+                         job["run_id"], job.get("credential_id"), job["remote_account_id"],
+                         credential["filename"], credential_id))
+            return cur.rowcount == 1
+    except (LockNotAvailable, UniqueViolation):
+        # 其他执行仍持有或已占用目标账本位置，保留原记录等下次收口。
+        return False
+
+
 def cancel(job_id, *, generation, run_id, execution_id):
     """取消只收口匹配的执行，不写凭证元数据，也不替代账号租约。"""
     from core.storage.operations import store as operation
@@ -431,6 +516,7 @@ def finish(
     delay_seconds=0,
     write_metadata=None,
     fence=None,
+    credential_scope=None,
 ):
     """旧代际/旧 Run 不可回写；元数据在持有该目标行锁期间一起确认。"""
     init()
@@ -454,7 +540,7 @@ def finish(
             write_metadata()
         cur.execute(
             f"""UPDATE {_table()} SET status=%s,stage=%s,error_code=%s,error=%s,
-            dispatch_requested=%s,
+            dispatch_requested=%s,credential_scope=COALESCE(%s::jsonb,credential_scope),
             remote_account_id=COALESCE(%s,remote_account_id),next_attempt_at=now()+(%s*interval '1 second'),
             updated_at=now() WHERE id=%s""",
             (
@@ -463,6 +549,7 @@ def finish(
                 error_code,
                 error,
                 status == "blocked_backend",
+                json.dumps(credential_scope) if status == "success" and credential_scope else None,
                 remote_account_id,
                 max(0, delay_seconds),
                 job_id,
@@ -514,6 +601,7 @@ def _repair_targets(data: dict, incoming=None) -> tuple[list[int], dict[str, int
 
 
 def _confirm_success_job(cur, *, credential, account, backend, generation, remote_account_id, count_upload):
+    scope = json.dumps(binding_scope(credential))
     cur.execute(
         f"""SELECT * FROM {_table()}
         WHERE credential_id=%s AND backend=%s AND (target_key=%s OR remote_account_id=%s)
@@ -530,7 +618,7 @@ def _confirm_success_job(cur, *, credential, account, backend, generation, remot
         count_now = bool(count_upload and not counted)
         cur.execute(
             f"""UPDATE {_table()} SET filename=%s,remote_account_id=%s,account_id=%s,email=%s,
-            generation=%s,status='success',stage='complete',error_code=NULL,error=NULL,
+            generation=%s,credential_scope=%s::jsonb,status='success',stage='complete',error_code=NULL,error=NULL,
             trigger=%s,task_id=NULL,run_id=NULL,dispatch_requested=FALSE,
             next_attempt_at=now(),updated_at=now()
             WHERE id=ANY(%s) RETURNING *""",
@@ -539,7 +627,7 @@ def _confirm_success_job(cur, *, credential, account, backend, generation, remot
                 int(remote_account_id),
                 int(account["id"]) if account else None,
                 account["email"] if account else credential["content"]["email"],
-                generation,
+                generation, scope,
                 "confirmation_counted" if counted or count_upload else "confirmation",
                 [row["id"] for row in rows],
             ),
@@ -547,9 +635,9 @@ def _confirm_success_job(cur, *, credential, account, backend, generation, remot
         return cur.fetchone(), count_now
     cur.execute(
         f"""INSERT INTO {_table()}
-        (filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,
+        (filename,backend,target_key,remote_account_id,account_id,credential_id,email,generation,credential_scope,
          status,stage,trigger,dispatch_requested,next_attempt_at)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'success','complete',%s,FALSE,now())
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,'success','complete',%s,FALSE,now())
         RETURNING *""",
         (
             credential["filename"],
@@ -559,7 +647,7 @@ def _confirm_success_job(cur, *, credential, account, backend, generation, remot
             int(account["id"]) if account else None,
             int(credential["id"]),
             account["email"] if account else credential["content"]["email"],
-            generation,
+            generation, scope,
             "confirmation_counted" if count_upload else "confirmation",
         ),
     )

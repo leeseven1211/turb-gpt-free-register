@@ -63,6 +63,16 @@ class Sub2ApiJobTests(PostgresTestCase):
     def rows(self):
         return self.store.list_jobs(filename=self.filename)
 
+    def link_targets(self, *targets):
+        credential = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        generation = self.store.credential_generation(credential["content"])
+        with records.transaction() as conn:
+            for target in targets:
+                self.assertTrue(self.store.restore_manual_association(
+                    conn, credential_id=credential["id"], backend="backend-a", generation=generation,
+                    remote_account_id=target,
+                ))
+
     def test_busy_parent_leaves_pending_then_runs_without_openai(self):
         parent = task_gateway.submit_durable_operation(
             task_type="codex_token_refresh", account_id=self.account_id, email=self.credential["email"], dispatch=False
@@ -162,8 +172,9 @@ class Sub2ApiJobTests(PostgresTestCase):
         self.assertEqual(0, self.jobs.enqueue_due()["queued"])
 
     def test_missing_target_preserves_other_remote_target_and_upload_history(self):
-        self.credential["account_id"] = "stable-provider-account"
+        self.credential.update(account_id="stable-provider-account", user_id="stable-provider-member")
         codex.save_codex_credential_record(self.filename, self.credential)
+        self.link_targets(41, 42)
         codex.mark_codex_sub2_uploaded(self.filename, sub2api_account_id=42, backend_identity="backend-a")
         self.store.save_repair(
             "backend-a", self.account_id, stage="sync_wait", remote_account_ids=[41, 42],
@@ -361,6 +372,9 @@ class Sub2ApiJobTests(PostgresTestCase):
         ])
 
     def test_missing_response_cannot_disconnect_a_newer_credential_generation(self):
+        self.credential.update(account_id="stable-provider-account", user_id="stable-provider-member")
+        codex.save_codex_credential_record(self.filename, self.credential)
+        self.link_targets(41)
         self.jobs.queue_sync(self.filename, remote_account_ids=[41])
         original = self.rows()[0]
         newer = {**self.credential, "access_token": "newer-access"}
@@ -409,7 +423,7 @@ class Sub2ApiJobTests(PostgresTestCase):
         from core.codex import sub2api_sync
 
         codex.mark_codex_sub2_uploaded(self.filename, sub2api_account_id=41, backend_identity="backend-a")
-        self.store.save_repair("backend-a", self.account_id, stage="idle", remote_account_ids=[41, 42])
+        self.link_targets(41, 42)
         with patch.object(
             self.jobs.client, "upload_and_enable_configured_codex_oauth_credential",
             return_value={"uploaded": True, "enabled": True, "sub2api_account_id": 99,
@@ -585,7 +599,7 @@ class Sub2ApiJobTests(PostgresTestCase):
         self.jobs.queue_sync(self.filename, trigger="oauth_failure")
         original = self.rows()[0]
         codex.mark_codex_sub2_uploaded(self.filename, sub2api_account_id=41, backend_identity="backend-a")
-        self.store.save_repair("backend-a", self.account_id, stage="idle", remote_account_ids=[41, 42])
+        self.link_targets(41, 42)
         with patch.object(
             self.jobs.client, "upload_and_enable_configured_codex_oauth_credential",
             return_value={"uploaded": True, "enabled": True, "sub2api_account_id": 99},
@@ -611,7 +625,7 @@ class Sub2ApiJobTests(PostgresTestCase):
         imported = []
 
         def upload(_auth, *, checkpoint, **kwargs):
-            codex.mark_codex_sub2_uploaded(self.filename, sub2api_account_id=41, backend_identity="backend-a")
+            self.link_targets(41)
             checkpoint()
             imported.append(99)
             return {"uploaded": True, "enabled": True, "sub2api_account_id": 99}
@@ -667,6 +681,9 @@ class Sub2ApiJobTests(PostgresTestCase):
             self.store.save_repair("backend-a", self.account_id, access_token="must-not-persist")
 
     def test_failure_after_credential_changes_keeps_new_generation_pending(self):
+        self.credential.update(account_id="stable-provider-account", user_id="stable-provider-member")
+        codex.save_codex_credential_record(self.filename, self.credential)
+        self.link_targets(41)
         self.jobs.queue_sync(self.filename, remote_account_ids=[41])
         old = self.rows()[0]
 
