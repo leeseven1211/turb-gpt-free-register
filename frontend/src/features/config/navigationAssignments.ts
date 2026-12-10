@@ -1,0 +1,131 @@
+/** 字段归属的显式覆盖表，旧键和顺序保持兼容。 */
+export const overrides: [string, string][] = [
+  [
+    "REGISTRATION_PROXY_RETRIES",
+    "注册主链路"
+  ],
+  [
+    "REGISTRATION_PROXY_RETRY_DELAY",
+    "注册主链路"
+  ],
+  [
+    "ACCOUNT_ACTION_PROXY_RETRIES",
+    "账号补全"
+  ],
+  [
+    "ACCOUNT_ACTION_PROXY_RETRY_DELAY",
+    "账号补全"
+  ],
+  [
+    "ACCOUNT_LIVE_CHECK_DRIVER",
+    "查活"
+  ],
+  [
+    "ACCOUNT_LIVE_CHECK_BROWSER_ENABLED",
+    "查活"
+  ],
+  [
+    "ACCOUNT_AT_REFRESH_DRIVER",
+    "刷新 AT"
+  ],
+  [
+    "SENTINEL_RS_REFRESH_BIN",
+    "刷新 AT"
+  ],
+  [
+    "ACCOUNT_AT_REFRESH_COUNTRY",
+    "刷新 AT"
+  ],
+  [
+    "OPENAI_PROTOCOL_VERSION",
+    "刷新 AT"
+  ],
+  [
+    "ACCOUNT_AT_REFRESH_NETWORK_RETRIES",
+    "刷新 AT"
+  ],
+  [
+    "ACCOUNT_AT_REFRESH_NETWORK_TIMEOUT_SECONDS",
+    "刷新 AT"
+  ],
+  [
+    "LIVE_CHECK_ROXY_FALLBACK_ENABLED",
+    "刷新 AT"
+  ],
+  [
+    "ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED",
+    "刷新 AT"
+  ],
+  [
+    "ACCOUNT_AUTH_PASSWORD_EMAIL_FALLBACK",
+    "刷新 AT"
+  ],
+  [
+    "ACCOUNT_AUTH_PROFILE_MODE",
+    "刷新 AT"
+  ],
+  [
+    "ACCOUNT_PASSWORD_DRIVER",
+    "补密码"
+  ],
+  [
+    "ACCOUNT_PASSWORD_RESET_ENABLED",
+    "补密码"
+  ],
+  [
+    "ACCOUNT_PASSWORD_CHANGE_REFRESH_BEFORE_RESET",
+    "补密码"
+  ],
+  [
+    "ACCOUNT_2FA_DRIVER",
+    "补 2FA"
+  ],
+  [
+    "ACCOUNT_2FA_BROWSER_FALLBACK_ENABLED",
+    "补 2FA"
+  ],
+  [
+    "ACCOUNT_2FA_PROTOCOL_REAUTH_ENABLED",
+    "补 2FA"
+  ],
+  [
+    "TWOFA_REAUTH_MAX_ATTEMPTS",
+    "补 2FA"
+  ],
+  [
+    "TWOFA_REAUTH_RETRY_DELAY",
+    "补 2FA"
+  ],
+  [
+    "ACCOUNT_EMAIL_CHANGE_ENABLED",
+    "邮箱换绑"
+  ],
+  [
+    "ACCOUNT_EMAIL_CHANGE_MIN_ACCOUNT_AGE_HOURS",
+    "邮箱换绑"
+  ],
+  ["CODEX_AUTH_URL_SOURCE", "Codex 授权路由"],
+  ["CPA_MANAGEMENT_URL", "CPA"],
+  ["CPA_MANAGEMENT_KEY", "CPA"],
+  ["CPA_REQUEST_TIMEOUT", "CPA"],
+  ["CPA_CREDENTIAL_CONFIRM_TIMEOUT", "CPA"],
+  ["CPA_SAVE_CALLBACK_RECEIPT", "CPA"],
+  ["SUB2API_API_BASE", "Sub2API"],
+  ["SUB2API_API_KEY", "Sub2API"],
+  ["SUB2API_API_TIMEOUT", "Sub2API"],
+  ["SUB2API_UPLOAD_GROUP_IDS", "Sub2API"],
+  ["SUB2API_UPLOAD_PROXY_ID", "Sub2API"],
+  ["SUB2API_UPLOAD_CONCURRENCY", "Sub2API"],
+  ["SUB2API_UPLOAD_PRIORITY", "Sub2API"],
+  ["SUB2API_UPLOAD_LOAD_FACTOR", "Sub2API"],
+  ["SUB2API_UPLOAD_MODELS", "Sub2API"],
+  ["CODEX_OAUTH_AUTO_UPLOAD_SUB2API", "Sub2API"],
+  ["CODEX_TOKEN_AUTO_SYNC_SUB2API", "Sub2API"],
+  ["SUB2API_MONITOR_GROUP_IDS", "Sub2API"],
+  ["C2A_MONITOR_ENABLED", "定时任务"],
+  ["C2A_MONITOR_INTERVAL_SECONDS", "定时任务"],
+  ["C2A_MONITOR_COOLDOWN_SECONDS", "定时任务"],
+  ["C2A_MONITOR_MAX_PER_CYCLE", "定时任务"],
+  ["TASK_CENTER_RETENTION_DAYS", "任务历史保留"],
+  ["TASK_CENTER_ARCHIVE_RETENTION_DAYS", "任务历史保留"]
+];
