@@ -25,6 +25,8 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 配置页面保留反馈、保存/撤销与生命周期接线；导航记忆、搜索和字段聚焦归 composable，菜单与字段映射、分类规则及 schema 数组投影分别维护，旧导航入口继续转导出。设置展示使用同一个草稿 owner，按原顺序渲染开关、参数和工具。[页面](../../frontend/src/features/config/ConfigPage.vue) · [导航状态](../../frontend/src/features/config/useConfigNavigation.ts) · [兼容入口](../../frontend/src/features/config/navigation.ts) · [投影与缓存](../../frontend/src/features/config/navigationProjection.ts) · [设置展示](../../frontend/src/features/config/ConfigSettingsSection.vue)
 
+配置字段外壳装配状态、控件和帮助，值转换与复合输入继续读写原草稿 owner，国家名称和默认选项缓存在模块内共享。控件同步转发原输入事件与编辑意图，帮助独立维护结构化说明和原截断阈值；密钥仍使用保留、设置和明确清除三态。[字段装配](../../frontend/src/features/config/ConfigField.vue) · [值转换](../../frontend/src/features/config/configFieldValue.ts) · [选项与缓存](../../frontend/src/features/config/useConfigFieldOptions.ts) · [控件](../../frontend/src/features/config/ConfigFieldControl.vue) · [帮助](../../frontend/src/features/config/useConfigFieldHelp.ts)
+
 邮箱 API 持有库存、导入、预检、批次和批量变更的传输类型，领域层保留视图、页面 handle、挂载回调及存储依赖，旧类型入口继续转导出。[邮箱客户端](../../frontend/src/api/email.ts) · [传输契约](../../frontend/src/api/email/contracts.ts) · [领域契约](../../frontend/src/features/email/contracts.ts)
 
 代理 API 持有记录视图、查询、分页响应、统计、池快照和客户端接口类型，领域层保留模块视图、宿主依赖、页面 handle 及详情快照，旧类型入口继续转导出。[代理客户端](../../frontend/src/api/proxy.ts) · [传输契约](../../frontend/src/api/proxy/contracts.ts) · [领域契约](../../frontend/src/features/proxy/contracts.ts)
