@@ -1,10 +1,10 @@
 import { computed, nextTick, onScopeDispose, reactive, ref, shallowRef } from 'vue';
 import { isAbort } from '../../api/client';
 import { createProxyApi } from '../../api/proxy';
+import { proxyRecordViews as views, useProxyRecordPages } from './useProxyRecordPages';
 import type {
   ProxyDetailSnapshot,
   ProxyModuleView,
-  ProxyPage,
   ProxyPoolSnapshot,
   ProxyQuery,
   ProxyRecordView,
@@ -12,29 +12,20 @@ import type {
   ProxySummary,
   ProxyTrafficDeps,
 } from './contracts';
-const views: ProxyRecordView[] = ['current', 'history', 'traffic'];
-const newPage = () => ({
-  page: 1,
-  size: 20,
-  total: 0,
-  state: 'all',
-  items: [] as ProxyRow[],
-  aggregate: undefined as ProxyPage['aggregate'],
-});
 export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
   const api = deps.api ?? createProxyApi(),
     visible = ref(false),
     view = ref<ProxyModuleView>(deps.view ?? 'pool'),
     recordView = ref<ProxyRecordView>('current');
   const filters = reactive({ window: 'all', purpose: 'all', search: '' }),
-    pages = reactive({ current: newPage(), history: newPage(), traffic: newPage() });
+    records = useProxyRecordPages(filters);
+  const { pages, scrollRevision, pendingScroll } = records;
   const summary = shallowRef<ProxySummary | null>(null),
     pool = shallowRef<ProxyPoolSnapshot | null>(null),
     detail = shallowRef<ProxyDetailSnapshot | null>(null);
   const loading = ref(false),
     error = ref(''),
-    openFilter = ref<string | null>(null),
-    scrollRevision = reactive({ current: 0, history: 0, traffic: 0 });
+    openFilter = ref<string | null>(null);
   const documentVisible = ref(!document.hidden),
     active = computed(() => visible.value && documentVisible.value);
   let generation = 0,
@@ -44,7 +35,6 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
   let debounce: ReturnType<typeof setTimeout> | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   let running: { key: string; promise: Promise<void> } | null = null;
   let fullRefreshPending = false;
-  const pendingScroll = new Set<ProxyRecordView>();
   const canRead = () => !disposed && visible.value && !document.hidden;
   function invalidate() {
     generation++;
@@ -77,17 +67,6 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
     if (delay) debounce = setTimeout(run, delay);
     else void nextTick(run);
   }
-  function query(name: ProxyRecordView): ProxyQuery {
-    const state = pages[name];
-    return {
-      page: state.page,
-      size: state.size,
-      window: filters.window,
-      purpose: name === 'traffic' ? 'all' : filters.purpose,
-      state: state.state,
-      search: filters.search,
-    };
-  }
   async function readPage(name: ProxyRecordView, q: ProxyQuery, signal: AbortSignal) {
     let result = await api.page(name, q, signal),
       page = q.page;
@@ -100,21 +79,13 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
     }
     return { result, page };
   }
-  function apply(name: ProxyRecordView, value: { result: ProxyPage; page: number }) {
-    Object.assign(pages[name], {
-      items: value.result.items,
-      total: value.result.total,
-      page: value.page,
-      aggregate: value.result.aggregate,
-    });
-  }
   const loaded = ref(false);
   async function load(target: ProxyRecordView | null = null, silent = false): Promise<void> {
     if (!canRead()) return;
     const full = !target || !summary.value || fullRefreshPending,
       readInventory = full || pool.value === null,
       names = full ? views : views.filter((name) => name === target || pendingScroll.has(name)),
-      queries = Object.fromEntries(names.map((name) => [name, query(name)])) as Record<
+      queries = Object.fromEntries(names.map((name) => [name, records.query(name)])) as Record<
         ProxyRecordView,
         ProxyQuery
       >;
@@ -149,10 +120,7 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
           inventory,
         ]);
         if (ticket !== generation || !canRead()) return;
-        results.forEach((result) => {
-          apply(result.name, result);
-          if (pendingScroll.delete(result.name)) scrollRevision[result.name]++;
-        });
+        results.forEach((result) => records.apply(result.name, result));
         if (full) {
           if (metrics) summary.value = metrics;
           fullRefreshPending = false;
@@ -224,46 +192,33 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
       filters[key] = patch[key]!;
     });
     loaded.value = false;
-    views.forEach((name) => {
-      pages[name].page = 1;
-      pendingScroll.add(name);
-    });
+    records.reset();
     queue(null, changed.every((key) => key === 'search') ? 260 : 0);
   }
   function setState(name: ProxyRecordView, value: string) {
     if (disposed || pages[name].state === value) return;
     loaded.value = false;
-    pages[name].state = value;
-    pages[name].page = 1;
-    pendingScroll.add(name);
+    records.setState(name, value);
     queue(name);
   }
   function setPage(name: ProxyRecordView, value: number) {
     if (disposed || !Number.isFinite(value)) return;
-    const state = pages[name],
-      next = Math.min(Math.max(1, Math.ceil(state.total / state.size)), Math.max(1, Math.floor(value)));
-    if (next === state.page) return;
+    const next = records.resolvePage(name, value);
+    if (next === pages[name].page) return;
     loaded.value = false;
-    state.page = next;
-    pendingScroll.add(name);
+    records.setPage(name, next);
     queue(name);
   }
   function setSize(name: ProxyRecordView, value: number) {
     if (disposed || ![20, 50, 100].includes(value) || pages[name].size === value) return;
     loaded.value = false;
-    pages[name].size = value;
-    pages[name].page = 1;
-    pendingScroll.add(name);
+    records.setSize(name, value);
     queue(name);
   }
   function resetFilters() {
     loaded.value = false;
     Object.assign(filters, { window: 'all', purpose: 'all', search: '' });
-    views.forEach((name) => {
-      pages[name].state = 'all';
-      pages[name].page = 1;
-      pendingScroll.add(name);
-    });
+    records.reset(true);
     queue();
   }
   function removeFilter(key: string) {
