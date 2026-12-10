@@ -1,0 +1,167 @@
+.registration-batch-header { display: flex; justify-content: space-between; align-items: center; gap: 9px 14px; flex-wrap: wrap; }
+.registration-batch-title, .registration-batch-meta, .registration-batch-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.registration-batch-title + .registration-batch-meta { margin-top: 4px; }
+.registration-batch-meta > span + span::before { content: '·'; margin-inline-end: 6px; }
+.registration-batch-actions { min-width: 0; max-width: 100%; }
+.registration-batch-header .registration-batch-actions > select { width: auto; max-width: 100%; text-overflow: ellipsis; }
+.registration-state {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-color-surface-subtle);
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.registration-state[data-tone=success] { background: var(--ui-color-success-soft); color: var(--registration-success-text); }
+.registration-state[data-tone=failed] { background: var(--ui-color-danger-soft); color: var(--registration-danger-text); }
+.registration-state[data-tone=running] { background: var(--ui-color-brand-soft); color: var(--ui-color-brand-hover); }
+.registration-state[data-tone=queued] { background: var(--ui-color-warning-soft); color: var(--registration-warning-text); }
+.registration-batch-meter { display: flex; height: 7px; margin: 0 15px; overflow: hidden; border-radius: var(--ui-radius-pill); background: var(--ui-color-border); }
+.registration-batch-meter > span { flex-basis: 0; transition: flex-grow .25s ease; }
+.registration-batch-meter [data-tone=success], .registration-status-dot[data-tone=success] { background: var(--ui-color-success); }
+.registration-batch-meter [data-tone=failed], .registration-status-dot[data-tone=failed] { background: var(--ui-color-danger); }
+.registration-batch-meter [data-tone=running], .registration-status-dot[data-tone=running] { background: var(--ui-color-brand); }
+.registration-batch-meter [data-tone=queued], .registration-status-dot[data-tone=queued] { background: var(--ui-color-warning); }
+.registration-batch-meter [data-tone=other], .registration-status-dot[data-tone=other] { background: var(--ui-color-border-strong); }
+.registration-batch-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 9px 15px; }
+.registration-launch .registration-batch-filters button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; border-color: transparent; color: var(--ui-color-text-secondary); font-variant-numeric: tabular-nums; }
+.registration-batch-filters button[aria-pressed=true], .registration-batch-actions button[aria-expanded=true] { background: var(--ui-color-brand-soft); color: var(--ui-color-brand-hover); border-color: transparent; }
+.registration-status-dot { width: 7px; height: 7px; border-radius: 50%; }
+.registration-batch-card { padding: 10px 15px; border-top: 1px solid var(--ui-color-border); transition: background .14s ease; }
+.registration-batch-card:hover { background: var(--ui-color-surface-subtle); }
+.registration-batch-card[data-tone=failed] { box-shadow: inset 3px 0 var(--ui-color-danger); }
+.registration-batch-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, .85fr) minmax(0, 1fr) 156px; align-items: center; gap: 8px 16px; min-height: 36px; }
+.registration-batch-identity, .registration-batch-result { min-width: 0; }
+.registration-batch-identity > strong { display: block; overflow-wrap: anywhere; }
+.registration-batch-row small { font-size: 12px; color: var(--ui-color-text-secondary); overflow-wrap: anywhere; }
+.registration-batch-result { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.registration-batch-card[data-tone=failed] .registration-batch-result > small { color: var(--registration-danger-text); }
+.registration-batch-timing { min-width: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.registration-batch-timing > strong { font-weight: 600; }
+.registration-batch-dates { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.registration-batch-dates small { max-width: 100%; }
+.registration-batch-row-actions { grid-column: -2; justify-content: flex-end; }
+.registration-batch-row-actions button, .registration-stage-selected button { min-height: 32px; font-size: 12px; }
+.registration-batch-row-actions button { white-space: normal; }
+.registration-launch :is(.registration-batch-footer, .registration-batch-notice) { border-top: 1px solid var(--ui-color-border); padding: 8px 15px; overflow-wrap: anywhere; }
+.registration-batch-evidence { margin-block: 10px 4px; padding: 14px; border: 1px solid var(--ui-color-border); border-radius: var(--ui-radius-md); background: var(--ui-color-surface-subtle); overflow-wrap: anywhere; }
+.registration-batch-evidence[hidden] { display: none; }
+.registration-stage-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 5px 10px; }
+.registration-stage-selected {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 14px;
+  margin-block: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-surface, #fff);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+}
+.registration-stage-selected-info { min-width: 0; flex: 1 1 260px; }
+.registration-stage-selected-head { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 4px; font-size: 13px; }
+.registration-stage-selected-state { color: var(--ui-color-text-secondary); font-weight: 600; font-size: 12.5px; }
+.registration-stage-selected[data-tone="failed"] .registration-stage-selected-state,
+.registration-stage-selected[data-tone="request_unknown"] .registration-stage-selected-state,
+.registration-stage-selected[data-tone="manual_reconcile"] .registration-stage-selected-state { color: #b91c1c; }
+.registration-stage-selected[data-tone="success"] .registration-stage-selected-state,
+.registration-stage-selected[data-tone="recovered"] .registration-stage-selected-state { color: #047857; }
+.registration-stage-selected p { margin-top: 5px; font-size: 12.5px; line-height: 1.5; color: var(--ui-color-text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.registration-stage-selected-actions { flex-shrink: 0; gap: 8px; }
+.registration-launch .registration-stage-selected-actions button {
+  min-height: 30px;
+  padding: 4px 13px;
+  border-radius: var(--ui-radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+.registration-launch .registration-stage-selected-actions .registration-stage-btn-detail {
+  border-color: var(--ui-color-border-strong);
+  background: var(--ui-color-surface-subtle);
+  color: var(--ui-color-text);
+}
+.registration-launch .registration-stage-selected-actions .registration-stage-btn-detail:not(:disabled):hover {
+  border-color: var(--ui-color-brand);
+  background: var(--ui-color-surface);
+  color: var(--ui-color-brand-hover);
+}
+.registration-launch .registration-stage-selected-actions .registration-stage-btn-log {
+  border-color: rgba(91, 92, 226, .32);
+  background: var(--ui-color-brand-soft);
+  color: var(--ui-color-brand-hover);
+}
+.registration-launch .registration-stage-selected-actions .registration-stage-btn-log:not(:disabled):hover {
+  border-color: var(--ui-color-brand);
+  background: var(--ui-color-brand);
+  color: #fff;
+}
+.registration-batch-evidence details {
+  margin-top: 10px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-surface);
+  overflow: hidden;
+}
+.registration-batch-evidence summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #f8fafc;
+  color: var(--ui-color-text-secondary);
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: background-color .15s ease, color .15s ease;
+}
+.registration-batch-evidence summary::-webkit-details-marker { display: none; }
+.registration-batch-evidence summary::before {
+  content: '▸';
+  display: inline-block;
+  font-size: 11px;
+  color: var(--ui-color-text-muted);
+  transition: transform .15s ease;
+}
+.registration-batch-evidence details[open] > summary {
+  border-bottom: 1px solid var(--ui-color-border);
+  color: var(--ui-color-text);
+}
+.registration-batch-evidence details[open] > summary::before { transform: rotate(90deg); color: var(--ui-color-brand); }
+.registration-batch-evidence details > :not(summary) { padding: 10px 12px; }
+.registration-relations-list { display: grid; gap: 8px; }
+.registration-relations-item {
+  padding: 9px 12px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-sm);
+  background: #fbfcfd;
+}
+.registration-relations-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.registration-relations-head strong { font-size: 12.5px; color: var(--ui-color-text); }
+.registration-relations-state { font-size: 11.5px; font-weight: 600; color: var(--ui-color-text-secondary); }
+.registration-diagnostic-code {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-sm);
+  background: #f4f6f9;
+  color: var(--ui-color-text);
+  font-family: var(--ui-font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.registration-attempt-item { margin-top: 8px; padding: 6px 0 6px 10px; border-left: 2px solid var(--ui-color-border-strong); }
+.registration-attempt-item:first-of-type { margin-top: 0; }
+.registration-attempt-item p { margin: 2px 0 0; font-size: 12px; color: var(--ui-color-text-secondary); }
+.registration-attempt-head { font-size: 12px; font-weight: 600; color: var(--ui-color-text); }

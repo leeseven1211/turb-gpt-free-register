@@ -1,0 +1,270 @@
+.registration-steps {
+  display: grid;
+  grid-template-columns: repeat(var(--reg-step-cols, 4), minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+.registration-steps.is-count-1 { grid-template-columns: minmax(0, 380px); }
+.registration-steps.is-count-2 { grid-template-columns: repeat(2, minmax(0, 340px)); }
+.registration-steps li {
+  display: flex;
+  min-width: 0;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-surface);
+  overflow: hidden;
+  transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+}
+.registration-steps li:hover { box-shadow: 0 3px 10px rgba(15, 23, 42, .06); transform: translateY(-1px); }
+.registration-progress .registration-steps li > button:first-child {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 5px;
+  border: 0;
+  border-radius: inherit;
+  min-height: 68px;
+  padding: 10px 12px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: background-color .15s ease;
+}
+.registration-progress .registration-steps li > button:first-child:not(:disabled):hover {
+  background: rgba(255, 255, 255, .36);
+  color: inherit;
+}
+.registration-progress .registration-steps li > button + button {
+  flex: 0 0 auto;
+  align-self: stretch;
+  border: 0;
+  border-left: 1px solid rgba(15, 23, 42, .1);
+  border-radius: 0;
+  padding: 0 11px;
+  background: rgba(255, 255, 255, .32);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.registration-progress .registration-steps li > button + button:not(:disabled):hover {
+  background: rgba(255, 255, 255, .65);
+  color: inherit;
+}
+.registration-steps li button:focus-visible { outline-offset: -2px; }
+.registration-step-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.registration-step-name { min-width: 0; }
+.registration-step-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.registration-steps small { color: inherit; opacity: .88; font-size: 11.5px; line-height: 1.4; }
+.registration-step-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+.registration-step-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.registration-step-dot.is-pulse {
+  background: #4f46e5;
+  box-shadow: 0 0 0 0 rgba(79, 70, 229, .45);
+  animation: reg-step-pulse 1.8s ease-out infinite;
+}
+.registration-step-dot.is-warning { background: #d97706; }
+.registration-step-dot.is-muted { background: #94a3b8; }
+@keyframes reg-step-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(79, 70, 229, .45); }
+  70% { box-shadow: 0 0 0 6px rgba(79, 70, 229, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(79, 70, 229, 0); }
+}
+.registration-step-dep {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border: 1px solid rgba(15, 23, 42, .08);
+  border-radius: var(--ui-radius-pill);
+  background: rgba(255, 255, 255, .64);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.35;
+}
+/* 语义状态渐变卡片 */
+.registration-steps li.is-success,
+.registration-steps li.is-recovered {
+  background: linear-gradient(180deg, #f0fdf6 0%, #dcfce7 100%);
+  border-color: #86efac;
+  color: #065f46;
+}
+.registration-steps li.is-success .registration-step-title,
+.registration-steps li.is-recovered .registration-step-title { color: #065f46; }
+.registration-steps li.is-success small,
+.registration-steps li.is-recovered small { color: #047857; opacity: 1; }
+.registration-steps li.is-success .registration-step-mark,
+.registration-steps li.is-recovered .registration-step-mark { background: #10b981; color: #fff; }
+
+.registration-steps li.is-failed,
+.registration-steps li.is-request_unknown,
+.registration-steps li.is-manual_reconcile,
+.registration-steps li.is-password_confirmation_pending {
+  background: linear-gradient(180deg, #fff5f5 0%, #fee2e2 100%);
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+.registration-steps li.is-failed .registration-step-title,
+.registration-steps li.is-request_unknown .registration-step-title,
+.registration-steps li.is-manual_reconcile .registration-step-title,
+.registration-steps li.is-password_confirmation_pending .registration-step-title { color: #991b1b; }
+.registration-steps li.is-failed small,
+.registration-steps li.is-request_unknown small,
+.registration-steps li.is-manual_reconcile small,
+.registration-steps li.is-password_confirmation_pending small { color: #b91c1c; opacity: 1; }
+.registration-steps li.is-failed .registration-step-mark,
+.registration-steps li.is-request_unknown .registration-step-mark,
+.registration-steps li.is-manual_reconcile .registration-step-mark,
+.registration-steps li.is-password_confirmation_pending .registration-step-mark { background: #ef4444; color: #fff; }
+
+.registration-steps li.is-running,
+.registration-steps li.is-active,
+.registration-steps li.is-queued,
+.registration-steps li.is-waiting,
+.registration-steps li.is-awaiting_confirmation {
+  background: linear-gradient(180deg, #eef2ff 0%, #e0e7ff 100%);
+  border-color: #a5b4fc;
+  color: #3730a3;
+}
+.registration-steps li.is-running .registration-step-title,
+.registration-steps li.is-active .registration-step-title,
+.registration-steps li.is-queued .registration-step-title,
+.registration-steps li.is-waiting .registration-step-title,
+.registration-steps li.is-awaiting_confirmation .registration-step-title { color: #3730a3; }
+.registration-steps li.is-running small,
+.registration-steps li.is-active small,
+.registration-steps li.is-queued small,
+.registration-steps li.is-waiting small,
+.registration-steps li.is-awaiting_confirmation small { color: #4338ca; opacity: 1; }
+
+.registration-steps li.is-stopped,
+.registration-steps li.is-interrupted,
+.registration-steps li.is-debug_paused,
+.registration-steps li.is-attention_required,
+.registration-steps li.is-partial_success,
+.registration-steps li.is-unconfirmed,
+.registration-steps li.is-record_incomplete,
+.registration-steps li.is-deferred {
+  background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #fcd34d;
+  color: #92400e;
+}
+.registration-steps li.is-stopped .registration-step-title,
+.registration-steps li.is-interrupted .registration-step-title,
+.registration-steps li.is-debug_paused .registration-step-title,
+.registration-steps li.is-attention_required .registration-step-title,
+.registration-steps li.is-partial_success .registration-step-title,
+.registration-steps li.is-unconfirmed .registration-step-title,
+.registration-steps li.is-record_incomplete .registration-step-title,
+.registration-steps li.is-deferred .registration-step-title { color: #92400e; }
+.registration-steps li.is-stopped small,
+.registration-steps li.is-interrupted small,
+.registration-steps li.is-debug_paused small,
+.registration-steps li.is-attention_required small,
+.registration-steps li.is-partial_success small,
+.registration-steps li.is-unconfirmed small,
+.registration-steps li.is-record_incomplete small,
+.registration-steps li.is-deferred small { color: #b45309; opacity: 1; }
+
+.registration-steps li.is-skipped,
+.registration-steps li.is-pending,
+.registration-steps li.is-not_executed,
+.registration-steps li.is-cancelled,
+.registration-steps li.is-unsupported,
+.registration-steps li.is-deactivated {
+  background: #f1f5f9;
+  border: 1px dashed #cbd5e1;
+  color: #475569;
+}
+.registration-steps li.is-skipped .registration-step-title,
+.registration-steps li.is-pending .registration-step-title,
+.registration-steps li.is-not_executed .registration-step-title,
+.registration-steps li.is-cancelled .registration-step-title,
+.registration-steps li.is-unsupported .registration-step-title,
+.registration-steps li.is-deactivated .registration-step-title { color: #475569; }
+.registration-steps li.is-skipped small,
+.registration-steps li.is-pending small,
+.registration-steps li.is-not_executed small,
+.registration-steps li.is-cancelled small,
+.registration-steps li.is-unsupported small,
+.registration-steps li.is-deactivated small { color: #64748b; opacity: 1; }
+
+/* 当前检视态保留原有语义底色，改用品牌紫高亮外环 */
+.registration-steps li.is-inspected {
+  border-style: solid;
+  border-color: var(--ui-color-brand);
+  box-shadow: 0 0 0 2px rgba(91, 92, 226, .28), 0 4px 12px rgba(15, 23, 42, .08);
+  transform: translateY(-1px);
+}
+@media (max-width: 960px) {
+  .registration-steps { grid-template-columns: repeat(min(var(--reg-step-cols, 4), 3), minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .registration-steps, .registration-steps.is-count-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .registration-steps.is-count-1 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .registration-step-dot.is-pulse { animation: none; }
+  .registration-steps li { transition: none; }
+}
+@media (max-width: 700px) {
+  .registration-launcher { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .registration-launcher > label:first-child { grid-column: 1 / -1; }
+  .registration-batch-row { grid-template-columns: minmax(0, 1fr) fit-content(156px); }
+  .registration-batch-identity { grid-column: 1 / -1; }
+  .registration-batch-timing { grid-column: 1 / -1; grid-row: 3; }
+  .registration-batch-row-actions { grid-row: 2; }
+}
+@media (max-width: 540px) {
+  .registration-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .registration-summary > div { padding: 8px 11px; }
+  .registration-summary > div:first-child { display: flex; align-items: center; justify-content: space-between; grid-column: 1 / -1; }
+  .registration-summary > div:nth-child(even) { border-inline-start: 0; }
+  .registration-summary > div:nth-child(n+4) { border-top: 1px solid var(--ui-color-border); }
+  .registration-summary dd { font-size: 20px; }
+  .registration-launch-panel, .registration-batch-header, .registration-batch-card, .registration-batch-filters, .registration-launch :is(.registration-batch-footer, .registration-batch-notice) { padding-inline: 10px; }
+  .registration-batch-meter { margin-inline: 10px; }
+  .registration-batch-header .registration-batch-actions > select { flex: 1 1 164px; }
+}
+@media (pointer: coarse) {
+  .registration-launch :is(button, select, input:not([type=checkbox])), .registration-launcher > .registration-debug,
+  .registration-launch :is(.registration-batch-filters, .registration-batch-actions) button { min-height: 44px; }
+  .registration-launch :is(select, input:not([type=checkbox])) { font-size: 16px; }
+}

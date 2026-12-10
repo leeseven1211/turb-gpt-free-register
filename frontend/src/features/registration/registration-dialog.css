@@ -1,0 +1,52 @@
+.registration-status-badge{gap:5px}
+.registration-status-badge::before{content:'';width:6px;height:6px;border-radius:50%;flex:none;background:currentColor;opacity:.85}
+.registration-dialog{position:fixed;inset:0;margin:auto;z-index:1300;overflow:auto;padding:0;border-radius:var(--ui-radius-lg);background:var(--ui-color-surface,#fff);color:var(--ui-color-text,#222);box-shadow:var(--ui-shadow-md)}
+.registration-dialog header{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;border-bottom:1px solid var(--ui-color-border);background:rgba(255,255,255,.96);backdrop-filter:blur(8px)}
+.registration-dialog-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;flex:1}
+.registration-dialog header :is(h2,h3){margin:0;font-size:16px;font-weight:700;color:var(--ui-color-text)}
+.registration-dialog-email{display:inline-flex;align-items:center;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 10px;border:1px solid var(--ui-color-border);border-radius:var(--ui-radius-pill);background:var(--ui-color-surface-subtle);color:var(--ui-color-text-secondary);font-size:12px;font-weight:600}
+.registration-dialog-pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:var(--ui-radius-pill);background:var(--ui-color-neutral-soft);color:var(--ui-color-text-secondary);font-size:12px;font-weight:600;line-height:1.3}
+.registration-dialog-pill[data-tone="success"],.registration-dialog-pill[data-tone="recovered"]{background:#dcfce7;color:#065f46}
+.registration-dialog-pill[data-tone="failed"],.registration-dialog-pill[data-tone="request_unknown"],.registration-dialog-pill[data-tone="manual_reconcile"],.registration-dialog-pill[data-tone="password_confirmation_pending"]{background:#fee2e2;color:#991b1b}
+.registration-dialog-pill[data-tone="running"],.registration-dialog-pill[data-tone="active"],.registration-dialog-pill[data-tone="queued"],.registration-dialog-pill[data-tone="waiting"],.registration-dialog-pill[data-tone="awaiting_confirmation"]{background:#e0e7ff;color:#3730a3}
+.registration-dialog-pill[data-tone="stopped"],.registration-dialog-pill[data-tone="interrupted"],.registration-dialog-pill[data-tone="debug_paused"],.registration-dialog-pill[data-tone="attention_required"],.registration-dialog-pill[data-tone="partial_success"],.registration-dialog-pill[data-tone="unconfirmed"],.registration-dialog-pill[data-tone="record_incomplete"]{background:#fef3c7;color:#92400e}
+.registration-dialog .registration-dialog-close{flex:none;min-height:32px;padding:5px 13px;border:1px solid var(--ui-color-border-strong);border-radius:var(--ui-radius-sm);background:var(--ui-color-surface);color:var(--ui-color-text);font-size:12.5px;font-weight:600;cursor:pointer}
+.registration-dialog .registration-dialog-close:hover{background:var(--ui-color-surface-subtle);border-color:var(--ui-color-brand);color:var(--ui-color-brand-hover)}
+.registration-dialog-body{display:flex;flex-direction:column;gap:14px;padding:18px 20px}
+.registration-dialog-pause{margin:0;padding:10px 13px;border:1px solid #fcd34d;border-radius:var(--ui-radius-md);background:#fffbeb;color:#92400e;font-size:12.5px;line-height:1.5}
+.registration-dialog-status{margin:0;font-size:13px;color:var(--ui-color-text-secondary)}
+.registration-dialog-error{margin:0;padding:9px 12px;border:1px solid var(--ui-color-danger-border);border-radius:var(--ui-radius-sm);background:var(--ui-color-danger-soft);color:#991b1b;font-size:12.5px}
+.registration-dialog-section{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--ui-color-border);border-radius:var(--ui-radius-md);background:var(--ui-color-surface-subtle)}
+.registration-dialog-section>strong{font-size:13px;color:var(--ui-color-text)}
+.registration-dialog-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.registration-dialog pre{max-height:50vh;overflow:auto;margin:0;white-space:pre-wrap;border:1px solid var(--ui-color-border);border-radius:var(--ui-radius-md);background:#f8fafc;color:#1e293b;padding:12px 14px;font-family:var(--ui-font-mono);font-size:12px;line-height:1.6}
+.registration-dialog pre.registration-dialog-log{max-height:54vh;padding:14px 16px;border-color:#1e293b;background:#0f172a;color:#e2e8f0;line-height:1.65;box-shadow:inset 0 1px 2px rgba(0,0,0,.25)}
+.registration-dialog-details{border:1px solid var(--ui-color-border);border-radius:var(--ui-radius-sm);background:var(--ui-color-surface);overflow:hidden}
+.registration-dialog-details summary{padding:8px 12px;background:#f8fafc;color:var(--ui-color-text-secondary);font-size:12px;font-weight:600;cursor:pointer}
+.registration-dialog-details[open] summary{border-bottom:1px solid var(--ui-color-border);color:var(--ui-color-text)}
+.registration-dialog-details pre{border:0;border-radius:0}
+/* 弹窗内步骤证据排版，保证未挂载 TaskDetail 时也有清晰间距与事实网格 */
+.registration-dialog-body .tc-step-evidence{display:flex;flex-direction:column;gap:12px;font-size:13px;color:var(--ui-color-text)}
+.registration-dialog-body .tc-step-evidence>p{margin:0;padding:9px 12px;border-radius:var(--ui-radius-sm);background:var(--ui-color-surface-subtle);border:1px solid var(--ui-color-border);line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.registration-dialog-body .tc-detail-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin:0;padding:12px;border:1px solid var(--ui-color-border);border-radius:var(--ui-radius-md);background:var(--ui-color-surface-subtle)}
+.registration-dialog-body .tc-detail-facts>div{min-width:0}
+.registration-dialog-body .tc-detail-facts dt{font-size:11.5px;color:var(--ui-color-text-secondary);margin-bottom:2px}
+.registration-dialog-body .tc-detail-facts dd{margin:0;font-weight:550;overflow-wrap:anywhere}
+.registration-dialog-body .tc-technical{border:1px solid var(--ui-color-border);border-radius:var(--ui-radius-md);background:var(--ui-color-surface);overflow:hidden}
+.registration-dialog-body .tc-technical>summary{padding:8px 12px;background:#f8fafc;color:var(--ui-color-text-secondary);font-size:12px;font-weight:600;cursor:pointer}
+.registration-dialog-body .tc-technical[open]>summary{border-bottom:1px solid var(--ui-color-border);color:var(--ui-color-text)}
+.registration-dialog-body .tc-technical>pre{border:0;border-radius:0}
+.registration-dialog-body .tc-attempt-list{list-style:none;margin:0;padding:0 12px}
+.registration-dialog-body .tc-attempt-list>li{padding:10px 0;border-bottom:1px solid var(--ui-color-border)}
+.registration-dialog-body .tc-attempt-list>li:last-child{border-bottom:0}
+.registration-dialog-body .tc-event-meta{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;font-size:12px}
+.registration-dialog-body .tc-attempt-list p{margin:4px 0;font-size:12.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.registration-dialog-body .tc-attempt-list small{color:var(--ui-color-text-secondary);font-size:11.5px}
+.registration-dialog-body .tc-attempt-list details{margin-top:6px}
+.registration-dialog-body .tc-attempt-list details summary{font-size:11.5px;color:var(--ui-color-text-secondary);cursor:pointer}
+.registration-dialog-body .tc-child-step{padding:10px 12px;border-top:1px solid var(--ui-color-border)}
+.registration-dialog-body .tc-child-step h4{margin:0 0 8px;font-size:13px;font-weight:650}
+.registration-dialog-body .tc-child-step h4 span{margin-left:8px;font-size:12px;color:var(--ui-color-text-secondary);font-weight:500}
+.registration-vue-page .ui-link:disabled{background:transparent;border-color:transparent;box-shadow:none;color:var(--ui-color-text-subtle)}
+.registration-dialog{box-sizing:border-box;width:min(900px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:90dvh;border:1px solid var(--ui-color-border)}.registration-dialog::backdrop{background:#0006}.registration-dialog:not([open]){display:none}.registration-dialog[open]{display:block}.registration-dialog pre{overflow-wrap:anywhere}
+@media(max-width:680px){.registration-dialog-body{padding:12px}.registration-dialog header{padding:12px}.registration-dialog :is(header,footer){flex-wrap:wrap}}

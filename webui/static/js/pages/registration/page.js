@@ -13,7 +13,10 @@ window.RegistrationPage = (() => {
       await bridge.setVisible(visible);
       if (visible && metadataDirty) {metadataDirty = false; await bridge.read('ensureMeta',true);}
     },
-    setView:bridge.setView, destroy:bridge.destroy,
+    setView(value) {
+      if (value === 'tasks') return window.TaskCenter?.open({filters:{type:'registration,registration_resume'}});
+      bridge.setView('launch');
+    }, destroy:bridge.destroy,
     load:options=>bridge.read('load',options), loadSummary:()=>bridge.read('loadSummary'),
     metadata() {
       if (!visible) {metadataDirty = true; return Promise.resolve();}
@@ -37,4 +40,3 @@ window.closeAccountTaskLogModal = () => window.TaskCenter?.closeDetail();
 window.setJobProgressBatch = id => window.RegistrationPage.selectBatch(id);
 window.retryJob = id => window.RegistrationPage.runAction('retry',{id});
 window.retryBatchFailedJobs = () => window.RegistrationPage.runAction('retryBatch');
-window.retrySelectedJobs = () => window.RegistrationPage.runAction('retryBulk');

@@ -1383,6 +1383,7 @@ function navigationModuleForTab(tab) {
 }
 function normalizeNavigationState(raw) {
   const tab = NAV_ALLOWED_TABS.includes(raw?.tab) ? raw.tab : 'overview';
+  if (tab === 'register' && raw?.view === 'tasks') return {tab: 'tasks'};
   if (tab === 'bulk') {
     const nav = {tab, view: ['list','create','detail'].includes(raw?.view) ? raw.view : 'list'};
     for (const key of ['batch_id','round_id','result_state','reason_code','cursor','q','operation','state','created_from','created_to']) {
@@ -1442,7 +1443,7 @@ function parseNavigationHash(hash) {
     try { view = decodeURIComponent(parts[1]); } catch (_) { return null; }
   }
   const nav = normalizeNavigationState({tab: parts[0], view});
-  return parts[1] && !nav.view ? null : nav;
+  return parts[1] && !nav.view && nav.tab === parts[0] ? null : nav;
 }
 function historyNavigationState() {
   if (history.state?.[NAV_HISTORY_KEY]) {
@@ -1618,7 +1619,7 @@ function activateTab(tab, persist=true, historyMode=persist ? 'push' : 'none') {
   if (persist) localStorage.setItem('gpt_console_active_tab', tab);
   window.DashboardPage?.setVisible(tab === 'overview');
   if (tab === 'register') {
-    window.RegistrationPage?.setView($('#tab-register')?.dataset.moduleView === 'tasks' ? 'tasks' : 'launch');
+    window.RegistrationPage?.setView('launch');
     if (!window.RegistrationPage) refreshJobs({coalesce: true});
   }
   window.RegistrationPage?.setVisible(tab === 'register');
@@ -1709,7 +1710,6 @@ if (document.readyState === 'loading') {
 const MODULE_VIEW_META = {
   register: {
     launch: '配置邮箱来源、批次数量与并发线程',
-    tasks: '查看自动化注册任务队列与验证码状态',
   },
   accounts: {
     active: '查询、筛选和批量维护活跃账号',
@@ -1755,7 +1755,7 @@ function setModuleView(module, view, persist=true, historyMode='push') {
     window.AccountsPage?.setVisible(ACTIVE_TAB === 'accounts' && view !== 'tasks' && view !== 'sales');
   }
   if (module === 'register') {
-    window.RegistrationPage?.setView(view === 'tasks' ? 'tasks' : 'launch');
+    window.RegistrationPage?.setView('launch');
     if (!window.RegistrationPage) refreshJobs({coalesce: true});
   }
   if (module === 'codex') {
@@ -1803,6 +1803,9 @@ $$('[data-module-subnav]').forEach(nav => nav.addEventListener('click', event =>
 function restoreModuleViewState() {
   Object.entries(MODULE_VIEW_META).forEach(([module, views]) => {
     let saved = localStorage.getItem(`gpt_console_module_view_${module}`);
+    if (module === 'register' && saved === 'tasks') {
+      saved = 'launch';localStorage.setItem('gpt_console_module_view_register', saved);
+    }
     if (module === 'outlook' && saved && saved !== 'list') {
       saved = 'list';localStorage.setItem('gpt_console_module_view_outlook', saved);
     }

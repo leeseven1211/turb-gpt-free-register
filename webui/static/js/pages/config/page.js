@@ -26,12 +26,8 @@ window.ConfigPage = (() => {
             void Promise.allSettled([loadCapabilities(),loadRegistrationEmailSources()]);
           },
           onNavigateTasks(target) {
-            if (target.registration) {
-              const register = document.getElementById('tab-register');if (register) register.dataset.moduleView = 'tasks';
-              window.RegistrationPage?.setView('tasks');
-              activateTab('register');
-              void window.RegistrationPage?.load({id:'',email:'',email_source:'',proxy:'',status:'',error:'',date_from:'',date_to:'',page:1});
-            } else window.TaskCenter.open({filters:{type:(target.types || []).join(',')}});
+            const types = target.registration ? ['registration', 'registration_resume'] : target.types || [];
+            window.TaskCenter.open({filters:{type:types.join(',')}});
           },
         });
         instance.setVisible(visible);
