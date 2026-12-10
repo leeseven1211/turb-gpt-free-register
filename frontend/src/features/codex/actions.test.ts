@@ -77,6 +77,15 @@ describe('Codex action receipts', () => {
 });
 
 describe('confirmation and submission boundaries', () => {
+  it('重跑冲突通知显示具体原因及占用任务，保留选择供稍后重试', async () => {
+    fetchMock.mockResolvedValueOnce(json({ok:false,accepted:false,started:[],started_count:0,
+      skipped:[{reason:'该账号已有排队或运行中的账号操作',reason_code:'account_busy',task_id:'544599',run_id:'548721'}]},409));
+    const actions=setup(['a.json']); await actions.run('reauthorize');
+    expect(actions.callbacks.notify).toHaveBeenLastCalledWith('重跑 Codex 授权失败: 该账号已有排队或运行中的账号操作（占用任务 #544599）');
+    expect(actions.callbacks.notify).toHaveBeenCalledTimes(1);
+    expect([...actions.selected.value]).toEqual(['a.json']); expect(actions.busy.value).toBe(false);
+    expect(actions.callbacks.openTasks).not.toHaveBeenCalled(); expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it('reauthorization preserves automatic upload explanation and cancellation sends no request', async () => {
     const actions = setup(); actions.callbacks.confirm.mockResolvedValue(false); await actions.run('reauthorize');
     const note = actions.callbacks.confirm.mock.calls[0]![0];

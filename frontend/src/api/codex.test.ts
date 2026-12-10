@@ -51,6 +51,39 @@ describe('Codex HTTP contract', () => {
     await expect(codexApi.reauthorize(['a.json'])).rejects.toMatchObject({message: '任务正在运行', status: 409, code: 'busy'});
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  it('重跑全部被跳过时显示原因、精确占用任务ID和原错误分类', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(
+      '{"ok":false,"accepted":false,"started":[],"started_count":0,"skipped":[{"reason":"该账号已有排队或运行中的账号操作","reason_code":"account_busy","task_id":9007199254740993,"run_id":9007199254740995}]}',
+      {status:409,headers:{'Content-Type':'application/json'}},
+    )));
+    await expect(codexApi.reauthorize(['a.json'])).rejects.toMatchObject({
+      status:409,code:'account_busy',message:'该账号已有排队或运行中的账号操作（占用任务 #9007199254740993）',
+    });
+  });
+  it('重跑拒绝汇总有效原因，缺少任务ID时仍显示原因并保留顶层错误代码', async () => {
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(json({ok:false,error:{code:'batch_rejected'},skipped:[
+      null,{reason:42,reason_code:'invalid_receipt'},{reason:'Codex 凭证不存在',reason_code:'credential_missing'},
+      {reason:'该账号已有排队或运行中的账号操作',reason_code:'account_busy',task_id:'invalid'},
+    ]},409)));
+    await expect(codexApi.reauthorize(['a.json','b.json'])).rejects.toMatchObject({status:409,code:'batch_rejected',
+      message:'Codex 凭证不存在；该账号已有排队或运行中的账号操作'});
+  });
+  it('服务端明确消息优先，缺少有效原因时保留HTTP兜底', async () => {
+    vi.stubGlobal('fetch',vi.fn()
+      .mockResolvedValueOnce(json({ok:false,message:'服务暂不可用',code:'unavailable',skipped:[{reason:'旧原因'}]},503))
+      .mockResolvedValueOnce(json({ok:false,skipped:[null,{reason:42}]},409)));
+    await expect(codexApi.reauthorize(['a.json'])).rejects.toMatchObject({status:503,code:'unavailable',message:'服务暂不可用'});
+    await expect(codexApi.reauthorize(['a.json'])).rejects.toMatchObject({status:409,message:'请求失败（HTTP 409）'});
+  });
+  it('部分受理保留成功回执和跳过项，不将其转换为失败', async () => {
+    const payload={ok:true,accepted:true,started:[{filename:'a.json',task_id:'9007199254740993'}],started_count:1,
+      skipped:[{filename:'b.json',reason:'该账号已有排队或运行中的账号操作',reason_code:'account_busy',task_id:'9007199254740995'}]};
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(
+      '{"ok":true,"accepted":true,"started":[{"filename":"a.json","task_id":9007199254740993}],"started_count":1,"skipped":[{"filename":"b.json","reason":"该账号已有排队或运行中的账号操作","reason_code":"account_busy","task_id":9007199254740995}]}',
+      {status:202,headers:{'Content-Type':'application/json'}},
+    )));
+    expect(await codexApi.reauthorize(['a.json','b.json'])).toEqual(payload);
+  });
 });
 
 describe('explicit sensitive downloads', () => {

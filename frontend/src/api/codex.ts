@@ -1,5 +1,6 @@
 import type {components} from './codex-schema';
 import {ApiError, request} from './client';
+import {optionalTaskId, parseTaskJson} from './taskIds';
 import {bulkMutationRequest,projectBulkMutation,submitBulkMutation,type BulkMutationOptions} from './bulkMutations';
 
 export type CodexRow = components['schemas']['CodexRow'];
@@ -22,14 +23,35 @@ export interface CodexDownload {blob: Blob; filename: string; acknowledged: stri
 export function emptyCodexFilters(): CodexFilters {
   return {q: '', plan: '', status: '', oauth_status: '', account_id: '', sub2api_id: '', date_from: '', date_to: '', expired_date: ''};
 }
-function post(path: string, body: object): Promise<CodexActionResponse> {
-  return request(`/api/codex/${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+function post(path: string, body: object, decode?: (text: string) => unknown): Promise<CodexActionResponse> {
+  return request(`/api/codex/${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}, decode);
 }
 async function bulkPost(path:string,body:object,options?:BulkMutationOptions):Promise<CodexActionResponse>{
   return projectBulkMutation(await submitBulkMutation(bulkMutationRequest,`/api/codex/${path}`,body,options),'codex',path==='delete-bulk'?'delete':'update') as CodexActionResponse;
 }
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+function reauthorizationResponse(text: string): unknown {
+  const payload = parseTaskJson(text), body = record(payload), error = record(body.error);
+  const hasMessage = [typeof body.error === 'string' ? body.error : error.message, body.message]
+    .some(value => typeof value === 'string' && value.trim());
+  if (body.ok !== false || hasMessage || !Array.isArray(body.skipped)) return payload;
+  const skipped = body.skipped.map(record)
+    .filter((item): item is Record<string, unknown> & {reason: string} => typeof item.reason === 'string' && !!item.reason.trim());
+  const reasons = skipped.map(item => {
+    const reason = item.reason.trim();
+    if (item.reason_code !== 'account_busy') return reason;
+    try {
+      const id = optionalTaskId(item.task_id);
+      return id ? `${reason}（占用任务 #${id}）` : reason;
+    } catch {
+      return reason;
+    }
+  });
+  if (!reasons.length) return payload;
+  return {...body, error: {...error, message: reasons.join('；'),
+    code: error.code || body.error_code || body.code || skipped.find(item => item.reason_code)?.reason_code || ''}};
 }
 function downloadName(disposition: string, fallback: string): string {
   const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
@@ -97,7 +119,7 @@ export const codexApi = {
   reset: (filename: string) => post('reset-export', {filename}),
   resetBulk: (filenames:string[],options?:BulkMutationOptions)=>bulkPost('reset-export-bulk',{filenames},options),
   refreshToken: (filenames: string[]) => post('refresh-token-bulk', {filenames}),
-  reauthorize: (filenames: string[]) => post('retry-bulk', {filenames}),
+  reauthorize: (filenames: string[]) => post('retry-bulk', {filenames}, reauthorizationResponse),
   uploadSub2: (filenames: string[]) => post('upload-sub2-bulk', {filenames}),
   download: (filename: string, cpa = false) => download(`/api/codex/${cpa ? 'download-from-cpa' : 'download'}/${encodeURIComponent(filename)}`,
     cpa ? filename.replace(/-cpa-callback\.json$/i, '-free.json') : filename, [filename], 'single'),
