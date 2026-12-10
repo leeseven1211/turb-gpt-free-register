@@ -1,6 +1,7 @@
 import {computed, nextTick, onScopeDispose, reactive, ref, watch} from 'vue';
 import {emptyFilters, tasksApi, type Facets, type OperationTask, type TaskFilters, type TaskId} from '../../api/tasks';
 import {isAbort} from '../../api/client';
+import {clearColumnFilter, filterColumns, filterSummary, isFilterActive, selectedTaskTypes} from './filterDefinitions';
 
 /** 列表拥有自己的请求、筛选、选择和轮询；页面外部只能通过显式方法访问。 */
 export function useTaskList() {
@@ -9,7 +10,24 @@ export function useTaskList() {
   const items = ref<OperationTask[]>([]), facets = ref<Facets>({});
   const selected = ref(new Set<TaskId>()), loading = ref(false), error = ref('');
   const visible = ref(false);
+  const targetDraft = ref(filters.target || '');
+  let targetTimer: ReturnType<typeof setTimeout> | undefined;
   const pages = computed(() => Math.max(1, Math.ceil(total.value / size.value)));
+  const activeFilters = computed(() => filterColumns.filter(column => isFilterActive(column, filters)));
+  const hasTeamFilter = computed(() => Boolean(filters.team_id));
+  const filterChips = computed(() => {
+    const chips = activeFilters.value.map(column => {
+      const title = `${column.label}：${filterSummary(column, filters, facets.value)}`;
+      const count = column.key === 'type' ? selectedTaskTypes(filters.type).length : 0;
+      return {key: column.key as string, label: count > 2 ? `类型：已选 ${count} 种` : title,
+        title, removeLabel: `清除${column.label}筛选`};
+    });
+    if (filters.team_id) {
+      const label = `Team：#${filters.team_id}`;
+      chips.push({key: 'team_id', label, title: label, removeLabel: '清除 Team 筛选'});
+    }
+    return chips;
+  });
   let requestId = 0, controller: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined, debounce: ReturnType<typeof setTimeout> | undefined;
   let queuedRefresh = 0;
@@ -92,6 +110,33 @@ export function useTaskList() {
     page.value = 1;
     selected.value = new Set();
   }
+  function updateFilters(value: TaskFilters) { Object.assign(filters, value); }
+  function commitTarget(rawValue: string) {
+    clearTimeout(targetTimer);
+    const next = rawValue.trim();
+    if (next === (filters.target || '')) return;
+    updateFilters({...filters, target: next});
+  }
+  function onTargetInput(value: string) {
+    targetDraft.value = value;
+    clearTimeout(targetTimer);
+    targetTimer = setTimeout(() => commitTarget(value), 250);
+  }
+  function clearTargetSearch() {
+    clearTimeout(targetTimer);
+    targetDraft.value = '';
+    commitTarget('');
+  }
+  function removeFilter(key: string) {
+    if (key === 'team_id') {
+      updateFilters({...filters, team_id: ''});
+      return;
+    }
+    const column = filterColumns.find(column => column.key === key);
+    if (column) updateFilters(clearColumnFilter(column, filters));
+  }
+  function setPage(value: number) { page.value = value; }
+  function setSize(value: number) { size.value = value; }
   function toggle(id: TaskId, checked: boolean) {
     const next = new Set(selected.value);
     checked ? next.add(id) : next.delete(id);
@@ -115,6 +160,10 @@ export function useTaskList() {
     controller?.abort();
     queueRefresh(delay);
   });
+  watch(() => filters.target, value => {
+    clearTimeout(targetTimer);
+    targetDraft.value = value || '';
+  });
   const visibilityChanged = () => {
     clearTimeout(timer);
     if (document.hidden) { ++queuedRefresh; clearTimeout(debounce); controller?.abort(); ++requestId; loading.value = false; }
@@ -123,8 +172,11 @@ export function useTaskList() {
   document.addEventListener('visibilitychange', visibilityChanged);
   onScopeDispose(() => {
     ++requestId; ++queuedRefresh; controller?.abort(); clearTimeout(timer); clearTimeout(debounce);
+    clearTimeout(targetTimer);
     document.removeEventListener('visibilitychange', visibilityChanged);
   });
   return {filters, page, size, pages, total, items, facets, selected, loading, error, visible,
-    refresh, setVisible, setFacetsVisible, applyFilters, toggle, togglePage};
+    targetDraft, activeFilters, hasTeamFilter, filterChips,
+    refresh, setVisible, setFacetsVisible, applyFilters, updateFilters, removeFilter, setPage, setSize,
+    onTargetInput, commitTarget, clearTargetSearch, toggle, togglePage};
 }

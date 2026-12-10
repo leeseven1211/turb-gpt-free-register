@@ -1,12 +1,12 @@
 import { C as e, F as t, H as n, L as r, S as i, _ as a, d as o, g as s, h as c, j as l, lt as u, m as d, mt as f, t as p, tt as m, v as h, x as g, z as _ } from "./_plugin-vue_export-helper-DEroNXrJ.js";
-import { n as v, t as y } from "./taskIds-BlchWwUp.js";
-import { n as b } from "./tasks-CZxXcv3L.js";
-import { n as x, t as S } from "./errorLabels-BBfo7YJe.js";
-import { n as C } from "./time-DOD6oyhP.js";
+import { n as v, t as y } from "./errorLabels-BBfo7YJe.js";
+import { n as b } from "./time-DOD6oyhP.js";
+import { n as x, t as S } from "./taskIds-BlchWwUp.js";
+import { n as ee } from "./tasks-CZxXcv3L.js";
 // src/features/tasks/diagnostic.ts
-var w = x.categoryLabels, ee = x.reasonLabels, te = x.operationLabels;
+var C = v.categoryLabels, w = v.reasonLabels, te = v.operationLabels;
 function T(e) {
-	return ee[e] || x.fallback;
+	return w[e] || v.fallback;
 }
 function E(e) {
 	return te[e] || "";
@@ -83,7 +83,7 @@ function ne(e) {
 	let t = e.diagnostic;
 	return t.primary ? {
 		label: T(t.primary.reason_code),
-		secondary: [w[t.primary.category], ...k(t)].filter(Boolean).join(" · "),
+		secondary: [C[t.primary.category], ...k(t)].filter(Boolean).join(" · "),
 		tone: t.primary.category === "diagnostics" ? "warning" : "danger"
 	} : t.issues.length ? {
 		label: T(t.issues[0].reason_code),
@@ -656,8 +656,8 @@ function pe(e, t = !1) {
 			count: t
 		}))).flatMap(({ code: e, count: t }) => {
 			if (typeof e != "string" || !/^[a-z0-9_.-]{1,100}$/i.test(e) || !Number.isSafeInteger(t) || Number(t) <= 0) return [];
-			let n = S({ cause_code: e });
-			return [`${n === S() ? e : n} ${t}`];
+			let n = y({ cause_code: e });
+			return [`${n === y() ? e : n} ${t}`];
 		});
 		return i.length && t.push(i.join("、")), t.join(" · ");
 	}
@@ -718,7 +718,7 @@ function he(e) {
 		t.status === "success" || i ? o.push(...B(r).map((e) => G({
 			...e,
 			country: t.country
-		}))) : o.push(M("status", t.status)), (t.error || t.http_status) && o.push(`本次查询${t.status === "cancelled" ? "取消" : "失败"}: ${t.error || `HTTP ${t.http_status}`}`), t.checked_at && o.push(`查询于 ${C(t.checked_at)}`), i && a && o.push(`显示上次成功快照；上次成功查询: ${C(t.last_success_at)}`), n.push(o.join("\n"));
+		}))) : o.push(M("status", t.status)), (t.error || t.http_status) && o.push(`本次查询${t.status === "cancelled" ? "取消" : "失败"}: ${t.error || `HTTP ${t.http_status}`}`), t.checked_at && o.push(`查询于 ${b(t.checked_at)}`), i && a && o.push(`显示上次成功快照；上次成功查询: ${b(t.last_success_at)}`), n.push(o.join("\n"));
 	}
 	return n.filter(Boolean).join("\n");
 }
@@ -780,7 +780,7 @@ function ye(e, t) {
 	return [...e, ...t.filter((e) => !n.has(String(e.id)))];
 }
 function be(e) {
-	return [...e].sort((e, t) => (Date.parse(e.created_at || "") || 0) - (Date.parse(t.created_at || "") || 0) || y(e.id, t.id));
+	return [...e].sort((e, t) => (Date.parse(e.created_at || "") || 0) - (Date.parse(t.created_at || "") || 0) || S(e.id, t.id));
 }
 function xe(e) {
 	let t = Object.entries(K(e)).filter(([e, t]) => e !== "step_state" && t != null && t !== "" && (!Array.isArray(t) || t.length > 0) && (typeof t != "object" || Array.isArray(t) || Object.keys(K(t)).length > 0));
@@ -944,8 +944,8 @@ var je = { class: "tc-step-relations" }, Me = /*#__PURE__*/ p(/* @__PURE__ */ e(
 				e.step.reason || e.step.message ? (t(), h("p", Pe, f(e.step.reason || e.step.message), 1)) : a("", !0),
 				c("dl", Fe, [
 					c("div", null, [s[0] ||= c("dt", null, "状态", -1), c("dd", null, f(u(De)(e.step)), 1)]),
-					c("div", null, [s[1] ||= c("dt", null, "开始", -1), c("dd", null, f(u(C)(e.step.started_at)), 1)]),
-					c("div", null, [s[2] ||= c("dt", null, "结束", -1), c("dd", null, f(u(C)(e.step.completed_at)), 1)]),
+					c("div", null, [s[1] ||= c("dt", null, "开始", -1), c("dd", null, f(u(b)(e.step.started_at)), 1)]),
+					c("div", null, [s[2] ||= c("dt", null, "结束", -1), c("dd", null, f(u(b)(e.step.completed_at)), 1)]),
 					c("div", null, [s[3] ||= c("dt", null, "耗时", -1), c("dd", null, f(u(re)(u(Te)(e.step))), 1)]),
 					e.step.raw_stages?.length ? (t(), h("div", Ie, [s[4] ||= c("dt", null, "原始阶段", -1), c("dd", null, f(e.step.raw_stages.join("、")), 1)])) : a("", !0)
 				]),
@@ -955,11 +955,11 @@ var je = { class: "tc-step-relations" }, Me = /*#__PURE__*/ p(/* @__PURE__ */ e(
 				}, null, 8, ["step", "siblings"]),
 				e.step.step_instances?.length ? (t(), h("details", Le, [c("summary", null, "阶段实例（" + f(e.step.step_instances.length) + "）", 1), c("ol", Re, [(t(!0), h(o, null, r(e.step.step_instances, (e, n) => (t(), h("li", { key: u(q)(e.step_instance_id) || n }, [
 					c("strong", null, "记录 " + f(n + 1) + " · " + f(u(X)(e.state)), 1),
-					c("p", null, f(u(C)(e.started_at)) + " → " + f(u(C)(e.completed_at)), 1),
+					c("p", null, f(u(b)(e.started_at)) + " → " + f(u(b)(e.completed_at)), 1),
 					e.message ? (t(), h("p", ze, f(e.message), 1)) : a("", !0)
 				]))), 128))])])) : a("", !0),
 				e.step.attempts?.length ? (t(), h("details", Be, [c("summary", null, "阶段事件（" + f(e.step.attempts.length) + "）", 1), c("ol", Ve, [(t(!0), h(o, null, r(e.step.attempts, (e, n) => (t(), h("li", { key: u(q)(e.event_id) || n }, [
-					c("div", He, [c("strong", null, "记录 " + f(n + 1) + " · " + f(u(X)(e.display_status || e.state)), 1), c("time", null, f(!e.created_at && e.event_time_known === !1 ? "发生时间未记录" : u(C)(u(q)(e.created_at))), 1)]),
+					c("div", He, [c("strong", null, "记录 " + f(n + 1) + " · " + f(u(X)(e.display_status || e.state)), 1), c("time", null, f(!e.created_at && e.event_time_known === !1 ? "发生时间未记录" : u(b)(u(q)(e.created_at))), 1)]),
 					c("p", null, f(e.message || "无补充说明"), 1),
 					c("small", null, [g(f(e.raw_stage_label || e.raw_stage), 1), e.event_id ? (t(), h(o, { key: 0 }, [g(" · 事件 " + f(e.event_id), 1)], 64)) : a("", !0)]),
 					c("details", null, [s[5] ||= c("summary", null, "技术字段", -1), c("pre", null, f(JSON.stringify(e, null, 2)), 1)])
@@ -986,60 +986,60 @@ var je = { class: "tc-step-relations" }, Me = /*#__PURE__*/ p(/* @__PURE__ */ e(
 	props: { detailRef: {} },
 	emits: ["child"],
 	setup(e, { emit: i }) {
-		let s = e, d = i, p = m(!1), _ = m(!1), y = m(""), x = m(null), S = null, C = 0;
-		async function w(e = 0) {
-			S?.abort(), S = new AbortController();
-			let t = ++C;
-			_.value = !0, y.value = "";
+		let s = e, d = i, p = m(!1), _ = m(!1), v = m(""), y = m(null), b = null, S = 0;
+		async function C(e = 0) {
+			b?.abort(), b = new AbortController();
+			let t = ++S;
+			_.value = !0, v.value = "";
 			try {
-				let n = await b.diagnosticItems(s.detailRef, e, 25, S.signal);
-				t === C && (x.value = n);
+				let n = await ee.diagnosticItems(s.detailRef, e, 25, b.signal);
+				t === S && (y.value = n);
 			} catch (e) {
-				t === C && !S.signal.aborted && (y.value = e instanceof Error ? e.message : "明细读取失败");
+				t === S && !b.signal.aborted && (v.value = e instanceof Error ? e.message : "明细读取失败");
 			} finally {
-				t === C && (_.value = !1);
+				t === S && (_.value = !1);
 			}
 		}
-		function ee(e) {
-			let t = v(e.task_id);
-			t && d("child", t, v(e.run_id));
+		function w(e) {
+			let t = x(e.task_id);
+			t && d("child", t, x(e.run_id));
 		}
 		function te(e) {
-			p.value = e.target.open, p.value && !x.value && !_.value && w();
+			p.value = e.target.open, p.value && !y.value && !_.value && C();
 		}
 		return n(() => s.detailRef, () => {
-			S?.abort(), ++C, x.value = null, p.value && w();
+			b?.abort(), ++S, y.value = null, p.value && C();
 		}), l(() => {
-			++C, S?.abort();
+			++S, b?.abort();
 		}), (e, n) => (t(), h("details", { onToggle: te }, [
 			n[4] ||= c("summary", null, "查看完整逐项结果", -1),
-			y.value ? (t(), h("p", Ke, [g(f(y.value) + " ", 1), c("button", {
+			v.value ? (t(), h("p", Ke, [g(f(v.value) + " ", 1), c("button", {
 				type: "button",
-				onClick: n[0] ||= (e) => w(x.value?.offset || 0)
+				onClick: n[0] ||= (e) => C(y.value?.offset || 0)
 			}, "重试")])) : a("", !0),
 			_.value ? (t(), h("p", qe, "正在读取逐项结果…")) : a("", !0),
-			x.value ? (t(), h(o, { key: 2 }, [
-				c("p", null, "共 " + f(x.value.total) + " 项，当前 " + f(x.value.total ? x.value.offset + 1 : 0) + "–" + f(x.value.offset + x.value.items.length), 1),
-				c("ul", null, [(t(!0), h(o, null, r(x.value.items, (e, r) => (t(), h("li", { key: r }, [
+			y.value ? (t(), h(o, { key: 2 }, [
+				c("p", null, "共 " + f(y.value.total) + " 项，当前 " + f(y.value.total ? y.value.offset + 1 : 0) + "–" + f(y.value.offset + y.value.items.length), 1),
+				c("ul", null, [(t(!0), h(o, null, r(y.value.items, (e, r) => (t(), h("li", { key: r }, [
 					e.task_id ? (t(), h("button", {
 						key: 0,
 						type: "button",
 						class: "ui-link",
-						onClick: (t) => ee(e)
-					}, [g("任务 #" + f(e.task_id), 1), e.run_id ? (t(), h(o, { key: 0 }, [g(" · 运行 #" + f(e.run_id), 1)], 64)) : a("", !0)], 8, Je)) : (t(), h("span", Ye, "项目 " + f(e.key || e.member_id || x.value.offset + r + 1), 1)),
+						onClick: (t) => w(e)
+					}, [g("任务 #" + f(e.task_id), 1), e.run_id ? (t(), h(o, { key: 0 }, [g(" · 运行 #" + f(e.run_id), 1)], 64)) : a("", !0)], 8, Je)) : (t(), h("span", Ye, "项目 " + f(e.key || e.member_id || y.value.offset + r + 1), 1)),
 					g(" · " + f(u(M)("status", e.status || e.execution_status)) + " ", 1),
 					e.reason_code || e.error_code ? (t(), h(o, { key: 2 }, [g(" · " + f(u(T)(String(e.reason_code || e.error_code))), 1)], 64)) : a("", !0),
 					c("details", null, [n[3] ||= c("summary", null, "原始明细", -1), c("pre", null, f(JSON.stringify(e, null, 2)), 1)])
 				]))), 128))]),
 				c("button", {
 					type: "button",
-					disabled: _.value || x.value.offset === 0,
-					onClick: n[1] ||= (e) => w(Math.max(0, x.value.offset - 25))
+					disabled: _.value || y.value.offset === 0,
+					onClick: n[1] ||= (e) => C(Math.max(0, y.value.offset - 25))
 				}, "上一页", 8, Xe),
 				c("button", {
 					type: "button",
-					disabled: _.value || x.value.next_offset == null,
-					onClick: n[2] ||= (e) => w(x.value.next_offset || 0)
+					disabled: _.value || y.value.next_offset == null,
+					onClick: n[2] ||= (e) => C(y.value.next_offset || 0)
 				}, "下一页", 8, Ze)
 			], 64)) : a("", !0)
 		], 32));
@@ -1101,7 +1101,7 @@ var je = { class: "tc-step-relations" }, Me = /*#__PURE__*/ p(/* @__PURE__ */ e(
 			].includes(e.kind) ? e : null;
 		});
 		return (n, i) => (t(), h("section", $e, [e.state === "stale" ? (t(), h(o, { key: 0 }, [i[1] ||= c("strong", null, "诊断已过期", -1), i[2] ||= c("p", null, "来源或证据已变化，失败位置与具体原因需要重新核对。", -1)], 64)) : e.diagnostic ? (t(), h(o, { key: 1 }, [
-			e.diagnostic.primary ? (t(), h("p", et, [c("strong", null, f(u(T)(e.diagnostic.primary.reason_code)), 1), c("span", null, " · " + f(u(w)[e.diagnostic.primary.category]), 1)])) : a("", !0),
+			e.diagnostic.primary ? (t(), h("p", et, [c("strong", null, f(u(T)(e.diagnostic.primary.reason_code)), 1), c("span", null, " · " + f(u(C)[e.diagnostic.primary.category]), 1)])) : a("", !0),
 			e.diagnostic.primary ? (t(), h("p", tt, "停止位置：" + f(p.value || "失败位置未记录"), 1)) : a("", !0),
 			e.diagnostic.last_success ? (t(), h("p", nt, "已确认完成：" + f(u(D)(e.diagnostic.last_success, (e) => u(M)("stage", e))), 1)) : a("", !0),
 			e.diagnostic.last_observed_stage ? (t(), h("p", rt, "最后观测进度：" + f(u(M)("stage", e.diagnostic.last_observed_stage)), 1)) : a("", !0),
@@ -1110,7 +1110,7 @@ var je = { class: "tc-step-relations" }, Me = /*#__PURE__*/ p(/* @__PURE__ */ e(
 				class: "tc-diagnostic-action"
 			}, [c("strong", null, f(u(E)(e.operation) || `动作 ${n + 1}`), 1), c("dl", null, [(t(!0), h(o, null, r(u(O)(e), (e) => (t(), h(o, { key: e.axis }, [c("dt", null, f(e.axis), 1), c("dd", null, f(e.text), 1)], 64))), 128))])]))), 128)),
 			e.diagnostic.issues.length ? (t(), h("ul", it, [(t(!0), h(o, null, r(e.diagnostic.issues, (e, n) => (t(), h("li", { key: n }, [
-				g(f(u(T)(e.reason_code)) + " · " + f(u(w)[e.category]), 1),
+				g(f(u(T)(e.reason_code)) + " · " + f(u(C)[e.category]), 1),
 				e.location ? (t(), h(o, { key: 0 }, [g(" · " + f(u(D)(e.location, (e) => u(M)("stage", e))), 1)], 64)) : a("", !0),
 				e.evidence.country ? (t(), h(o, { key: 1 }, [g(" · " + f(e.evidence.country), 1)], 64)) : a("", !0)
 			]))), 128))])) : a("", !0),

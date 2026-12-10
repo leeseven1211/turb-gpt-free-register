@@ -57,3 +57,71 @@ it.each([false, true])('后台轮询保留列表与空状态，主动刷新仍�
     vi.useRealTimers();
   }
 });
+
+it('目标搜索保持250ms草稿等待和260ms查询等待，后续页不提前读取', async () => {
+  vi.useFakeTimers();
+  Object.defineProperty(document, 'hidden', {configurable: true, value: false});
+  vi.mocked(tasksApi.list).mockReset().mockResolvedValue({ok: true, items: [{id: 7, task_type: 'plan_check', status: 'success'}], total: 80, page: 1, page_size: 20, revision: 'stable'});
+  const wrapper = mount(TaskCenter, {global: {stubs: {TaskDetail: true}}});
+  try {
+    wrapper.vm.setVisible(true); await flushPromises();
+    await wrapper.get('.list-pagination__next').trigger('click'); await flushPromises();
+    await wrapper.get('[aria-label="选择任务 #7"]').setValue(true);
+    vi.mocked(tasksApi.list).mockClear();
+    const input = wrapper.get<HTMLInputElement>('[aria-label="搜索任务目标"]');
+    await input.setValue('  alpha  ');
+    await vi.advanceTimersByTimeAsync(249);
+    expect(tasksApi.list).not.toHaveBeenCalled();
+    expect(wrapper.get('[aria-label="跳转页码"]').element).toHaveProperty('value', '2');
+    expect(wrapper.get('[aria-label="选择任务 #7"]').element).toHaveProperty('checked', true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(input.element.value).toBe('alpha');
+    expect(wrapper.get('[aria-label="跳转页码"]').element).toHaveProperty('value', '1');
+    expect(wrapper.get('[aria-label="选择任务 #7"]').element).toHaveProperty('checked', false);
+    await vi.advanceTimersByTimeAsync(259); expect(tasksApi.list).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(tasksApi.list).toHaveBeenCalledTimes(1);
+    expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({target: 'alpha', page: 1}), expect.any(AbortSignal));
+  } finally { wrapper.unmount(); vi.useRealTimers(); }
+});
+
+it('Enter只提前提交草稿，Escape清空目标并恢复焦点且不复活旧输入', async () => {
+  vi.useFakeTimers();
+  Object.defineProperty(document, 'hidden', {configurable: true, value: false});
+  vi.mocked(tasksApi.list).mockReset().mockResolvedValue({ok: true, items: [], total: 0, page: 1, page_size: 20, revision: 'empty'});
+  const wrapper = mount(TaskCenter, {attachTo: document.body, global: {stubs: {TaskDetail: true}}});
+  try {
+    wrapper.vm.setVisible(true); await flushPromises(); vi.mocked(tasksApi.list).mockClear();
+    const input = wrapper.get<HTMLInputElement>('[aria-label="搜索任务目标"]');
+    await input.setValue('pending'); await vi.advanceTimersByTimeAsync(100);
+    await input.trigger('keydown', {key: 'Enter'});
+    await vi.advanceTimersByTimeAsync(259); expect(tasksApi.list).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({target: 'pending'}), expect.any(AbortSignal));
+    vi.mocked(tasksApi.list).mockClear();
+    await input.setValue('discarded'); await input.trigger('keydown', {key: 'Escape'});
+    expect(input.element.value).toBe(''); expect(document.activeElement).toBe(input.element);
+    await vi.advanceTimersByTimeAsync(510);
+    expect(tasksApi.list).toHaveBeenCalledTimes(1);
+    expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({target: ''}), expect.any(AbortSignal));
+  } finally { wrapper.unmount(); vi.useRealTimers(); }
+});
+
+it('外部筛选替换目标时取消待提交草稿，摘要清除只移除对应列', async () => {
+  vi.useFakeTimers();
+  Object.defineProperty(document, 'hidden', {configurable: true, value: false});
+  vi.mocked(tasksApi.list).mockReset().mockResolvedValue({ok: true, items: [], total: 0, page: 1, page_size: 20, revision: 'empty'});
+  const wrapper = mount(TaskCenter, {global: {stubs: {TaskDetail: true}}});
+  try {
+    wrapper.vm.setVisible(true); await flushPromises();
+    await wrapper.get('[aria-label="搜索任务目标"]').setValue('old-draft');
+    await vi.advanceTimersByTimeAsync(100);
+    await wrapper.vm.open({filters: {target: 'external', status: 'failed', team_id: '9007199254740993', created_from: '2026-11-01', created_to: '2026-11-13'}});
+    await flushPromises(); vi.mocked(tasksApi.list).mockClear();
+    await vi.advanceTimersByTimeAsync(510); expect(tasksApi.list).not.toHaveBeenCalled();
+    expect(wrapper.get('[aria-label="搜索任务目标"]').element).toHaveProperty('value', 'external');
+    await wrapper.get('[aria-label="清除创建 / 完成筛选"]').trigger('click'); await flushPromises();
+    expect(tasksApi.list).toHaveBeenCalledTimes(1);
+    expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({target: 'external', status: 'failed', team_id: '9007199254740993', created_from: '', created_to: ''}), expect.any(AbortSignal));
+  } finally { wrapper.unmount(); vi.useRealTimers(); }
+});

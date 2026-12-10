@@ -1,83 +1,36 @@
 <script setup lang="ts">
-import {computed, nextTick, onBeforeUnmount, ref, watch} from 'vue';
-import {tasksApi, type OperationTask, type TaskAction, type TaskFilters, type TaskId} from '../../api/tasks';
-import {BulkMutationPendingError} from '../../api/bulkMutations';
+import {nextTick, ref, watch} from 'vue';
+import type {TaskAction, TaskFilters, TaskId} from '../../api/tasks';
 import TaskDetail from './detail/TaskDetail.vue';
 import TaskFiltersMenu from './TaskFilters.vue';
-import {clearColumnFilter, filterColumns, filterSummary, isFilterActive, selectedTaskTypes} from './filterDefinitions';
+import {filterColumns} from './filterDefinitions';
 import TaskTable from './TaskTable.vue';
 import ListPagination from '../../components/ListPagination.vue';
 import ListFilterSummary from '../../components/ListFilterSummary.vue';
 import ListToolbar from '../../components/ListToolbar.vue';
-import {eligible, isActive, record} from './presentation';
 import {notifyToast, type NotifyFn} from '../../shared/toast';
 import {useTaskList} from './useTaskList';
+import {useTaskActions} from './useTaskActions';
 import '../../styles/task-center.css';
 
 const props = defineProps<{notify?: NotifyFn}>();
 const emit = defineEmits<{batch: [string, string?]; changed: []}>();
 const list = useTaskList();
-const {filters, page, size, pages, total, items, facets, selected, loading, error, visible} = list;
+const {filters, page, size, pages, total, items, facets, selected, loading, error, visible,
+  targetDraft, activeFilters, hasTeamFilter, filterChips} = list;
 const detail = ref<InstanceType<typeof TaskDetail> | null>(null);
 const table = ref<InstanceType<typeof TaskTable> | null>(null);
-const busy = ref(false);
+const {busy, skipped, selectedRows, counts, labels, action, bulk} = useTaskActions({
+  list, refresh, changed: () => emit('changed'), notify: message => notifyToast(message, undefined, props.notify),
+});
 const openFilter = ref<string | null>(null);
 const targetInput = ref<HTMLInputElement | null>(null);
-const targetDraft = ref(filters.target || '');
-let targetTimer: ReturnType<typeof setTimeout> | undefined;
-watch(() => filters.target, value => {
-  clearTimeout(targetTimer);
-  targetDraft.value = value || '';
-});
-onBeforeUnmount(() => clearTimeout(targetTimer));
 watch(openFilter, key => {
   list.setFacetsVisible(key === 'mobile' || filterColumns.some(column => column.key === key && column.kind === 'select'));
 });
-const activeFilters = computed(() => filterColumns.filter(column => isFilterActive(column, filters)));
-const hasTeamFilter = computed(() => Boolean(filters.team_id));
-const filterChips = computed(() => {
-  const chips = activeFilters.value.map(column => {
-    const title = `${column.label}：${filterSummary(column, filters, facets.value)}`;
-    const count = column.key === 'type' ? selectedTaskTypes(filters.type).length : 0;
-    return {key: column.key as string, label: count > 2 ? `类型：已选 ${count} 种` : title,
-      title, removeLabel: `清除${column.label}筛选`};
-  });
-  if (filters.team_id) {
-    const label = `Team：#${filters.team_id}`;
-    chips.push({key: 'team_id', label, title: label, removeLabel: '清除 Team 筛选'});
-  }
-  return chips;
-});
-const skipped = ref<{id: TaskId; message: string}[]>([]);
-const selectedRows = computed(() => items.value.filter(task => selected.value.has(task.id)));
-const counts = computed(() => Object.fromEntries((['retry', 'cancel', 'terminate', 'delete'] as TaskAction[])
-  .map(action => [action, selectedRows.value.filter(task => eligible(task, action)).length])));
-const labels: Record<TaskAction, string> = {retry: '重跑', cancel: '取消排队', terminate: '终止运行', delete: '删除'};
-function updateFilters(value: TaskFilters) { Object.assign(filters, value); }
-function commitTarget(rawValue: string) {
-  clearTimeout(targetTimer);
-  const next = rawValue.trim();
-  if (next === (filters.target || '')) return;
-  updateFilters({...filters, target: next});
-}
-function onTargetInput(value: string) {
-  targetDraft.value = value;
-  clearTimeout(targetTimer);
-  targetTimer = setTimeout(() => commitTarget(value), 250);
-}
 function clearTargetSearch() {
-  clearTimeout(targetTimer);
-  targetDraft.value = '';
-  commitTarget('');
+  list.clearTargetSearch();
   targetInput.value?.focus();
-}
-function removeFilter(key: string) {
-  if (key === 'team_id') {
-    updateFilters({...filters, team_id: ''});
-    return;
-  }
-  const column = filterColumns.find(column => column.key === key);
-  if (column) updateFilters(clearColumnFilter(column, filters));
 }
 function backToTeam() {
   if (!filters.team_id) return;
@@ -102,62 +55,6 @@ async function refresh(options: {metadata?: boolean} = {}) {
   if (visible.value) await list.refresh(options);
 }
 function changed() { void refresh(); emit('changed'); }
-async function action(task: OperationTask, action: TaskAction) {
-  if (busy.value) return;
-  if (action === 'delete' && isActive(task)) return;
-  if (action !== 'retry') {
-    const text = action === 'delete' ? `确定删除任务 #${task.id}？\n\n任务会从任务中心隐藏，历史审计记录仍会保留。`
-      : task.status === 'queued' ? `确定取消排队中的任务 #${task.id}？`
-        : `确定终止任务 #${task.id}？\n\n任务会立即收口，已发出的远端请求证据会保留。`;
-    if (!window.confirm(text)) return;
-  }
-  busy.value = true; skipped.value = [];
-  try {
-    const result = await tasksApi.action(task.id, action);
-    const response = record(result.data || result);
-    const msg = action === 'retry' ? response.round_id || response.bulk_round_id ? '重跑已受理，已创建所属批次的新轮次' : '任务已重新入队'
-      : action === 'delete' ? '任务已删除' : result.state === 'cancelled' ? '任务已取消' : '任务已终止，原请求证据已保留';
-    notifyToast(msg, undefined, props.notify);
-    selected.value.delete(task.id);
-    await refresh();
-    emit('changed');
-  } catch (cause) { notifyToast(`${labels[action]}失败：${cause instanceof Error ? cause.message : String(cause)}`, undefined, props.notify); }
-  finally { busy.value = false; }
-}
-async function bulk(action: TaskAction) {
-  if (busy.value) return;
-  const targets = selectedRows.value.filter(task => eligible(task, action));
-  if (!targets.length) return;
-  const help = action === 'retry' ? '原任务记录和运行日志会保留，废号或无重跑来源的任务会跳过。'
-    : action === 'cancel' ? '只取消尚未开始的排队任务。' : action === 'delete'
-      ? '任务会从任务中心隐藏，历史审计记录仍会保留。' : '运行中的任务会立即收口，已发出的远端请求证据会保留。';
-  if (!window.confirm(`确定${labels[action]}选中的 ${targets.length} 个任务吗？\n\n${help}`)) return;
-  busy.value = true; skipped.value = [];
-  try {
-    const ids = targets.map(task => task.id);
-    const result = action === 'terminate'
-      ? await tasksApi.bulk(action, ids, {onAccepted: receipt => {
-        notifyToast(`终止请求已受理，正在等待结果（命令 ${receipt.command_id}）`, undefined, props.notify);
-      }})
-      : await tasksApi.bulk(action, ids);
-    const accepted = Array.isArray(result.accepted) ? result.accepted : [];
-    skipped.value = (result.skipped || []).map(item => ({id: item.task_id, message: item.error || item.message || '操作未接受'}));
-    const acceptedCount = Number(result.accepted_count ?? accepted.length);
-    let msg = '';
-    if (action === 'cancel') {
-      const cancelled = accepted.filter(item => item.state === 'cancelled').length;
-      const cancelling = accepted.filter(item => item.state === 'cancelling').length;
-      msg = `已取消 ${cancelled} 个，取消中 ${cancelling} 个${acceptedCount - cancelled - cancelling > 0 ? `，已受理 ${acceptedCount - cancelled - cancelling} 个` : ''}`;
-    } else { msg = `已${labels[action]} ${acceptedCount} 个`; }
-    const acceptedIds = new Set(accepted.map(item => String(item.task_id)));
-    selected.value = new Set([...selected.value].filter(id => !acceptedIds.has(String(id))));
-    if (skipped.value.length) msg += `，跳过 ${skipped.value.length} 个`;
-    notifyToast(msg, undefined, props.notify);
-    await refresh(); emit('changed');
-  } catch (cause) { notifyToast(cause instanceof BulkMutationPendingError
-    ? cause.message : `${labels[action]}失败：${cause instanceof Error ? cause.message : String(cause)}`, undefined, props.notify); }
-  finally { busy.value = false; }
-}
 defineExpose({open, refresh, closeDetail, setVisible});
 </script>
 <template>
@@ -166,15 +63,15 @@ defineExpose({open, refresh, closeDetail, setVisible});
       <ListToolbar :filtered="activeFilters.length > 0 || hasTeamFilter">
         <span class="ui-list-count tc-count" role="status">{{ total.toLocaleString() }} 个任务</span>
         <div class="tc-target-search" role="search">
-          <input ref="targetInput" type="search" :value="targetDraft" placeholder="搜索目标邮箱 / 账号..." aria-label="搜索任务目标" autocomplete="off" @input="onTargetInput(($event.target as HTMLInputElement).value)" @keydown.enter.prevent="commitTarget(targetDraft)" @keydown.esc.prevent="clearTargetSearch">
+          <input ref="targetInput" type="search" :value="targetDraft" placeholder="搜索目标邮箱 / 账号..." aria-label="搜索任务目标" autocomplete="off" @input="list.onTargetInput(($event.target as HTMLInputElement).value)" @keydown.enter.prevent="list.commitTarget(targetDraft)" @keydown.esc.prevent="clearTargetSearch">
           <button v-if="targetDraft" type="button" class="tc-target-search__clear" aria-label="清空目标搜索" title="清空目标搜索" @click="clearTargetSearch">×</button>
         </div>
         <span v-if="selectedRows.length" class="tc-selection" role="status">已选 {{ selectedRows.length }} 项</span>
         <div v-if="selectedRows.length" class="tc-bulk-actions" role="group" aria-label="选中任务批量操作"><button v-for="kind in (['retry', 'cancel', 'terminate', 'delete'] as TaskAction[])" :key="kind" type="button" class="ui-button" :class="{'ui-button--danger': kind === 'delete' || kind === 'terminate'}" :disabled="busy || !counts[kind]" @click="bulk(kind)">{{ labels[kind] }}{{ counts[kind] ? `（${counts[kind]}）` : '' }}</button></div>
-        <ListFilterSummary :items="filterChips" @remove="removeFilter"/>
+        <ListFilterSummary :items="filterChips" @remove="list.removeFilter"/>
         <template #actions>
           <button v-if="filters.team_id" type="button" class="ui-button" @click="backToTeam">返回该 Team</button>
-          <TaskFiltersMenu :model-value="filters" :facets="facets" :open="openFilter === 'mobile'" @update:model-value="updateFilters" @update:open="openFilter = $event ? 'mobile' : null"/>
+          <TaskFiltersMenu :model-value="filters" :facets="facets" :open="openFilter === 'mobile'" @update:model-value="list.updateFilters" @update:open="openFilter = $event ? 'mobile' : null"/>
           <button v-if="activeFilters.length || hasTeamFilter" type="button" class="ui-link" @click="list.applyFilters({})">清除筛选</button>
           <button type="button" class="ui-link" @click="table?.resetColumns()">恢复列宽</button>
           <button id="btnRefreshTasksV2" type="button" class="ui-button ui-refresh-button" :disabled="loading" @click="list.refresh()">{{ loading ? '刷新中…' : '刷新' }}</button>
@@ -193,8 +90,8 @@ defineExpose({open, refresh, closeDetail, setVisible});
           <button type="button" class="ui-link tc-feedback-dismiss" aria-label="关闭跳过原因" @click="skipped = []">关闭</button>
         </div>
       </div>
-      <TaskTable ref="table" :filters="filters" :facets="facets" v-model:open-filter="openFilter" @update:filters="updateFilters" :items="items" :selected="selected" :loading="loading" :error="error" :busy="busy" @select="list.toggle" @select-page="list.togglePage" @detail="openDetail" @action="action" @batch="(id, round) => emit('batch', id, round)" @retry="list.refresh()"/>
-      <ListPagination v-model:page="page" v-model:size="size" :pages="pages" :total="total" :busy="loading"/>
+      <TaskTable ref="table" :filters="filters" :facets="facets" v-model:open-filter="openFilter" @update:filters="list.updateFilters" :items="items" :selected="selected" :loading="loading" :error="error" :busy="busy" @select="list.toggle" @select-page="list.togglePage" @detail="openDetail" @action="action" @batch="(id, round) => emit('batch', id, round)" @retry="list.refresh()"/>
+      <ListPagination :page="page" :size="size" @update:page="list.setPage" @update:size="list.setSize" :pages="pages" :total="total" :busy="loading"/>
     </div>
   </section>
   <TaskDetail ref="detail" @refresh="changed"/>
