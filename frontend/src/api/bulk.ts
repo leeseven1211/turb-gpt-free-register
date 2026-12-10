@@ -1,4 +1,7 @@
-import type {BulkApi,BulkRecord} from '../features/bulk/contracts';
+export type BulkRecord = Record<string, unknown>;
+export interface BulkApi {
+  request<T = BulkRecord>(path: string, options?: RequestInit): Promise<T>;
+}
 
 export class BulkApiError extends Error {
   constructor(message:string,public status:number,public code='',public details:BulkRecord={},public field:string|null=null,

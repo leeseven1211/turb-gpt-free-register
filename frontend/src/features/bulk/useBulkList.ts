@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, readonly, ref, shallowRef, watch } from 'vue';
-import { readBulkPage, type BulkListDependencies, type BulkNavigation } from './contracts';
+import { readBulkPage, requestBulkList } from '../../api/bulkList';
+import type { BulkListDependencies, BulkNavigation } from './contracts';
 
 const filterKeys = ['q', 'operation', 'state', 'created_from', 'created_to'] as const;
 export type BulkListFilter = (typeof filterKeys)[number];
@@ -9,33 +10,6 @@ function listNavigation(source: BulkNavigation): BulkNavigation {
   const result: BulkNavigation = { tab: 'bulk', view: 'list', cursor: source.cursor || '' };
   for (const key of filterKeys) result[key] = source[key] || '';
   return result;
-}
-
-function dateBoundary(value: string, followingDay: boolean) {
-  const date = new Date(`${value}T00:00:00`);
-  const [year, month, day] = value.split('-').map(Number);
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-    date.getFullYear() !== year ||
-    date.getMonth() + 1 !== month ||
-    date.getDate() !== day
-  ) {
-    throw new Error('创建日期无效，请调整筛选条件');
-  }
-  // 使用本地日历的次日零点，包含整天并兼容夏令时切换。
-  if (followingDay) date.setDate(date.getDate() + 1);
-  return date.toISOString();
-}
-
-function queryFor(nav: BulkNavigation) {
-  const query = new URLSearchParams({ page_size: '20' });
-  if (nav.cursor) query.set('cursor', nav.cursor);
-  if (nav.q) query.set('q', nav.q);
-  if (nav.operation) query.set('operation_key[]', nav.operation);
-  if (nav.state) query.set('control_state[]', nav.state);
-  if (nav.created_from) query.set('created_from', dateBoundary(nav.created_from, false));
-  if (nav.created_to) query.set('created_before', dateBoundary(nav.created_to, true));
-  return query;
 }
 
 /** The shell starts refreshes and owns the polling timer. */
@@ -82,10 +56,7 @@ export function useBulkList(source: () => BulkNavigation, deps: BulkListDependen
     loading.value = !poll || !page.value;
     const read = async () => {
       try {
-        const response = await deps.api.request(`/batches?${queryFor(navigation.value)}`, {
-          method: 'GET',
-          signal: request.signal,
-        });
+        const response = await requestBulkList(deps.api, navigation.value, request.signal);
         if (request.signal.aborted || (canRender && !canRender())) return;
         const previous = page.value;
         const next = readBulkPage(response);
@@ -125,6 +96,11 @@ export function useBulkList(source: () => BulkNavigation, deps: BulkListDependen
   function applyFilters(filters: Filters) {
     previousCursors.value = [];
     return transition({ ...filters, cursor: '' });
+  }
+
+  function removeFilter(key: string) {
+    if (key === 'date') return applyFilters({ created_from: '', created_to: '' });
+    return applyFilters({ [key as BulkListFilter]: '' });
   }
 
   function next() {
@@ -183,6 +159,7 @@ export function useBulkList(source: () => BulkNavigation, deps: BulkListDependen
     refresh,
     setVisible,
     applyFilters,
+    removeFilter,
     next,
     previous,
     first,

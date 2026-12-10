@@ -1,0 +1,14 @@
+.bl-col-name {
+  width: 24%;
+  max-width: 340px;
+}
+.bl-filter-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bl-filter-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}

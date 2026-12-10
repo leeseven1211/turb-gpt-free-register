@@ -1,0 +1,107 @@
+.bl-table {
+  min-width: 860px;
+}
+.bl-col-name {
+  width: 24%;
+  max-width: 340px;
+}
+.bl-name {
+  display: block;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ui-color-text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.bl-secondary {
+  display: block;
+  font-size: 11px;
+  color: var(--ui-color-text-secondary);
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.bl-progress-copy {
+  display: block;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bl-table progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  min-width: 80px;
+  max-width: 140px;
+  height: 4px;
+  margin-top: 5px;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--ui-color-border);
+}
+.bl-table progress::-webkit-progress-bar {
+  background: var(--ui-color-border);
+}
+.bl-table progress::-webkit-progress-value {
+  background: var(--ui-color-brand);
+}
+.bl-table progress::-moz-progress-bar {
+  background: var(--ui-color-brand);
+}
+.bl-results {
+  display: flex;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+.bl-result {
+  border: 0;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  background: var(--ui-color-surface-subtle);
+}
+.bl-result.is-success {
+  color: var(--ui-color-success, #18794e);
+}
+.bl-result.is-failed {
+  color: var(--ui-color-danger, #c24141);
+}
+.bl-result:disabled {
+  color: var(--ui-color-text-secondary);
+  background: var(--ui-color-surface-subtle);
+  border-color: transparent;
+  opacity: 0.55;
+  cursor: default;
+}
+.bl-name:disabled,
+.bl-root .ui-link:disabled {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.bl-date {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--ui-color-text-secondary);
+}
+
+.bl-progress-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: 140px;
+}
+.bl-progress-copy span {
+  color: var(--ui-color-text-secondary);
+}

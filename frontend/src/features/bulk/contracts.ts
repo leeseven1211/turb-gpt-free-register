@@ -1,7 +1,8 @@
+import type { BulkApi, BulkRecord } from '../../api/bulk';
+export type { BulkApi, BulkRecord } from '../../api/bulk';
 import type {AccountQueryAdapter,AccountQuerySpec} from '../accounts/queryAdapter';
 
 export type BulkId=string;
-export type BulkRecord=Record<string,unknown>;
 export interface BulkNavigation {
   tab:'bulk';view:'list'|'create'|'detail';batch_id?:BulkId;round_id?:BulkId;result_state?:string;
   cursor?:string;q?:string;reason_code?:string;operation?:string;state?:string;created_from?:string;created_to?:string;
@@ -13,7 +14,6 @@ export interface BulkOperation extends BulkRecord {
   effective_settings?:BulkRecord;parameter_schema?:BulkRecord;capabilities?:BulkRecord;config_revision?:string;
 }
 export interface BulkCatalog extends BulkRecord {operations:BulkOperation[];query_schema:BulkRecord;limits:BulkRecord;config_revision?:string}
-export interface BulkApi {request<T=BulkRecord>(path:string,options?:RequestInit):Promise<T>}
 export interface BulkIntentRecord {storageKey:string;key:string;signature:string;path:string;body:BulkRecord}
 export interface BulkIntentClient {
   submit<T=BulkRecord>(scope:string,path:string,body:BulkRecord):Promise<T>;
@@ -54,24 +54,4 @@ export function bulkId(value:unknown):BulkId {
 export function bulkObject(value:unknown):BulkRecord {
   if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('服务端响应格式无效');
   return value as BulkRecord;
-}
-
-function record(value: unknown): BulkRecord {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('批次列表响应格式无效');
-  return value as BulkRecord;
-}
-
-export function readBulkPage(response: unknown) {
-  const data = record(response);
-  if (!Array.isArray(data.items)) throw new Error('批次列表响应格式无效');
-  const items = data.items.map((value: unknown): BulkRecord & { id: string } => {
-    const row = record(value);
-    const id = Number.isSafeInteger(row.id) ? String(row.id) : row.id;
-    if (typeof id !== 'string' || !/^[1-9]\d*$/.test(id)) throw new Error('批次编号无效');
-    return { ...row, id };
-  });
-  const cursor = data.next_cursor ?? (data.page == null ? null : record(data.page).next_cursor);
-  if (cursor != null && typeof cursor !== 'string') throw new Error('批次分页响应格式无效');
-  const summary = data.summary == null ? {} : record(data.summary);
-  return { items, summary, nextCursor: cursor || null };
 }
