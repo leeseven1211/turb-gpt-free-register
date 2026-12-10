@@ -1,18 +1,18 @@
-import { $ as e, A as t, C as n, F as r, G as i, H as a, K as o, L as s, M as c, Q as l, S as u, _ as d, a as f, c as p, d as m, dt as h, g, h as _, it as v, j as ee, l as y, lt as b, m as x, mt as S, n as C, o as te, pt as w, s as T, tt as E, v as D, x as O, y as k } from "./_plugin-vue_export-helper-DEroNXrJ.js";
-import { a as A, c as j, i as M, n as N, o as P, s as F, t as I } from "./teams-BNl7iKm1.js";
-import { t as L } from "./useNativeDialog-DfoB6vAx.js";
+import { $ as e, A as t, C as n, F as r, G as i, H as a, K as o, L as s, M as c, Q as l, S as u, Z as d, _ as f, a as p, c as m, d as h, dt as g, g as _, h as v, it as y, j as ee, l as b, lt as x, m as S, mt as C, n as w, o as te, pt as T, s as E, tt as D, v as O, x as k, y as A } from "./_plugin-vue_export-helper-DEroNXrJ.js";
+import { a as j, c as M, i as N, n as P, o as F, s as I, t as L } from "./teams-BNl7iKm1.js";
+import { t as ne } from "./useNativeDialog-DfoB6vAx.js";
 import { t as R } from "./errorLabels-BBfo7YJe.js";
 import { n as z } from "./tasks-CZxXcv3L.js";
 import { i as B } from "./taskIds-BlchWwUp.js";
-import { n as ne, t as V } from "./ColumnResizer-a0P1Gypo.js";
-import { r as H, t as U } from "./ListFilterSummary-DYPOWdLS.js";
-import { t as re } from "./ListPagination-JnIXFJcm.js";
-import { t as W } from "./ListResult-V97G8jWC.js";
+import { n as V, t as H } from "./ColumnResizer-a0P1Gypo.js";
+import { r as U, t as re } from "./ListFilterSummary-DYPOWdLS.js";
+import { t as W } from "./ListPagination-JnIXFJcm.js";
+import { t as G } from "./ListResult-V97G8jWC.js";
 import { t as ie } from "./ListToolbar-BhIFtclu.js";
 import { t as ae } from "./TableState-0Tih13KL.js";
-import { i as oe, n as G, r as K, t as q } from "./PopoverTrigger-CyZVnFyy.js";
+import { i as K, n as q, r as J, t as oe } from "./PopoverTrigger-CyZVnFyy.js";
 // src/features/teams/statusLabels.ts
-var se = Object.freeze({
+var Y = Object.freeze({
 	probe_expired: "核验结果已过期",
 	probe_not_found: "核验记录不存在",
 	team_workspace_unavailable: "工作区暂不可用",
@@ -52,27 +52,27 @@ var se = Object.freeze({
 	selection_expired: "固定名单已过期",
 	selection_consumed: "固定名单已使用"
 });
-function J(e, t) {
+function se(e, t) {
 	let n = String(e || t?.code || "").trim();
-	return se[n] || (n ? R({
+	return Y[n] || (n ? R({
 		code: n,
 		error_code: n
 	}) : t?.message || "状态待核对");
 }
-function Y(e) {
+function X(e) {
 	return e.display_name || e.name || e.workspace_id;
 }
-function X(e) {
+function ce(e) {
 	return e.purchased_seats === null ? e.planned_member_limit : e.planned_member_limit === null ? e.purchased_seats : Math.min(e.purchased_seats, e.planned_member_limit);
 }
-var ce = Object.freeze({
+var Z = Object.freeze({
 	owner: "所有者",
 	admin: "管理员",
 	member: "成员",
 	unknown: "待核验"
 });
-function Z(e) {
-	return ce[e] || "待核验";
+function Q(e) {
+	return Z[e] || "待核验";
 }
 function le(e) {
 	return e === "owner" ? "active" : e === "admin" ? "success" : e === "unknown" ? "warning" : "neutral";
@@ -92,7 +92,7 @@ function de(e) {
 function fe(e) {
 	return e === "success" ? "success" : e === "queued" || e === "running" ? "active" : e === "failed" ? "danger" : e === "partial_success" || e === "interrupted" ? "warning" : "neutral";
 }
-function pe(e) {
+function $(e) {
 	return {
 		available: "工作区可用",
 		deactivated: "工作区已停用",
@@ -100,24 +100,24 @@ function pe(e) {
 		unknown: "可用性待核验"
 	}[e || "unknown"] || "可用性待核验";
 }
-function me(e) {
+function pe(e) {
 	return e === "available" ? "success" : e === "deactivated" ? "danger" : e === "unavailable" ? "warning" : "neutral";
 }
-function he(e) {
+function me(e) {
 	let t = e.availability;
-	return t?.message?.trim() || (t?.reason_code ? J(t.reason_code) : "");
+	return t?.message?.trim() || (t?.reason_code ? se(t.reason_code) : "");
 }
-function ge(e) {
+function he(e) {
 	let t = e.last_sync_error;
-	return t?.message?.trim() || (t?.code ? J(t.code) : "") || he(e) || "同步任务未返回失败原因，请查看最近同步任务";
+	return t?.message?.trim() || (t?.code ? se(t.code) : "") || me(e) || "同步任务未返回失败原因，请查看最近同步任务";
 }
-var Q = Object.freeze({
+var ge = Object.freeze({
 	joined: "已加入",
 	left: "已退出",
 	unconfirmed: "待确认"
 });
 function _e(e) {
-	return Q[e || "unconfirmed"] || "待确认";
+	return ge[e || "unconfirmed"] || "待确认";
 }
 function ve(e) {
 	return e === "joined" ? "success" : e === "left" ? "danger" : "warning";
@@ -207,7 +207,7 @@ function ke(e, t = "待同步", n = "") {
 	return e == null || !Number.isFinite(e) ? t : `${e}${n}`;
 }
 function Ae(e) {
-	let t = X(e);
+	let t = ce(e);
 	return {
 		primary: `已购${e.purchased_seats === null ? "未返回" : ` ${e.purchased_seats} 席`}${e.planned_member_limit === null ? "" : ` · 上限 ${e.planned_member_limit}`}`,
 		secondary: t === null ? "需设本地上限" : "余量待预检",
@@ -221,30 +221,30 @@ function je(e) {
 		tone: e.membership_state === "joined" ? "success" : e.invitation_state === "pending" ? "active" : e.invitation_state === "revoked" || e.invitation_state === "expired" ? "danger" : "neutral"
 	};
 }
-function $(e) {
+function Me(e) {
 	return e.invite_only === !0 || e.account === null;
 }
-function Me(e) {
+function Ne(e) {
 	let t = e.latest_execution;
 	return {
-		primary: ($(e) ? {
+		primary: (Me(e) ? {
 			queued: "排队发送邀请",
 			running: "正在发送邀请",
 			waiting: "等待发送邀请"
 		}[t.status] : void 0) || Ce(t.status),
-		secondary: [Ee(t.stage), t.waiting_reason_code ? J(t.waiting_reason_code) : ""].filter(Boolean).join(" · "),
+		secondary: [Ee(t.stage), t.waiting_reason_code ? se(t.waiting_reason_code) : ""].filter(Boolean).join(" · "),
 		tone: we(t.status)
 	};
 }
-function Ne(e) {
+function Pe(e) {
 	let t = e.latest_execution, n = t.error_info;
 	return n ? {
-		label: J(n.code, n),
+		label: se(n.code, n),
 		secondary: n.code,
 		detail: n.message,
 		tone: "danger"
 	} : t.waiting_reason_code ? {
-		label: J(t.waiting_reason_code),
+		label: se(t.waiting_reason_code),
 		secondary: "等待处理",
 		detail: "",
 		tone: "warning"
@@ -254,11 +254,11 @@ function Ne(e) {
 		detail: "",
 		tone: "success"
 	} : Se.has(t.status) ? {
-		label: $(e) ? "正在发送邀请" : "正在处理加入",
+		label: Me(e) ? "正在发送邀请" : "正在处理加入",
 		secondary: "",
 		detail: "",
 		tone: "active"
-	} : $(e) && e.invitation_state === "pending" ? {
+	} : Me(e) && e.invitation_state === "pending" ? {
 		label: "等待对方接受",
 		secondary: "由对方自行接受邀请",
 		detail: "",
@@ -300,7 +300,7 @@ Object.freeze({
 		tone: "danger"
 	}
 });
-function Pe(e) {
+function Fe(e) {
 	let t = 0;
 	for (let n of String(e || "team")) t = (t << 5) - t + n.charCodeAt(0) | 0;
 	return [
@@ -314,80 +314,80 @@ function Pe(e) {
 		28
 	][Math.abs(t) % 8];
 }
-function Fe(e) {
+function Ie(e) {
 	let t = String(e || "").trim();
 	if (!t) return "TM";
 	let n = t.split(/[\s\-_·]+/).filter(Boolean);
 	return (n.length >= 2 ? Array.from(n[0])[0] + Array.from(n[1])[0] : Array.from(t).slice(0, 2).join("")).toUpperCase();
 }
-function Ie(e) {
+function Le(e) {
 	return !!(e && (e.last_sync_status === "queued" || e.last_sync_status === "running" || (e.processing_count ?? 0) > 0));
 }
 // src/features/teams/TeamBindModal.vue?vue&type=script&setup=true&lang.ts
-var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dialog__kicker" }, Be = {
+var Re = ["aria-busy"], ze = { class: "tm-dialog__head" }, Be = { class: "tm-dialog__kicker" }, Ve = {
 	id: "teamBindDialogTitle",
 	class: "tm-dialog__title"
-}, Ve = { class: "tm-dialog__desc" }, He = { class: "tm-mono" }, Ue = ["disabled"], We = { class: "tm-dialog__body" }, Ge = { class: "tm-field" }, Ke = { style: {
+}, He = { class: "tm-dialog__desc" }, Ue = { class: "tm-mono" }, We = ["disabled"], Ge = { class: "tm-dialog__body" }, Ke = { class: "tm-field" }, qe = { style: {
 	display: "flex",
 	"align-items": "center",
 	"justify-content": "space-between",
 	gap: "10px",
 	"flex-wrap": "wrap"
-} }, qe = {
+} }, Je = {
 	class: "tm-search-box",
 	style: {
 		flex: "1 1 260px",
 		"max-width": "340px"
 	}
-}, Je = ["disabled", "onKeydown"], Ye = {
+}, Ye = ["disabled", "onKeydown"], Xe = {
 	key: 0,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, Xe = { class: "tm-banner__copy" }, Ze = {
+}, Ze = { class: "tm-banner__copy" }, Qe = {
 	key: 1,
 	class: "tm-field__hint",
 	role: "status"
-}, Qe = {
+}, $e = {
 	key: 2,
 	class: "tm-banner tm-banner--warning",
 	role: "alert"
-}, $e = { class: "tm-banner__copy" }, et = ["aria-busy"], tt = {
+}, et = { class: "tm-banner__copy" }, tt = ["aria-busy"], nt = {
 	key: 0,
 	style: {
 		padding: "18px",
 		"text-align": "center",
 		color: "var(--ui-color-text-secondary)"
 	}
-}, nt = {
+}, rt = {
 	key: 1,
 	style: {
 		padding: "18px",
 		"text-align": "center",
 		color: "var(--ui-color-text-secondary)"
 	}
-}, rt = ["onClick"], it = {
+}, it = ["onClick"], at = {
 	class: "tm-candidate-row__left",
 	style: {
 		"min-width": "0",
 		flex: "1"
 	}
-}, at = [
+}, ot = [
 	"checked",
 	"aria-label",
 	"onChange"
-], ot = {
+], st = {
 	class: "tm-cell-stack",
 	style: { "min-width": "0" }
-}, st = { class: "tm-cell-primary" }, ct = {
+}, ct = { class: "tm-cell-primary" }, lt = {
 	class: "tm-mono",
 	style: { color: "var(--ui-color-text-muted)" }
-}, lt = {
+}, ut = {
 	key: 0,
 	class: "tm-badge tm-badge--neutral"
-}, ut = { class: "tm-badge tm-badge--neutral" }, dt = {
+}, dt = { class: "tm-badge tm-badge--neutral" }, ft = {
 	key: 1,
 	class: "tm-badge tm-badge--active"
-}, ft = {
+}, pt = {
 	key: 0,
 	class: "tm-cell-sub tm-local-manager-associations",
 	style: {
@@ -396,7 +396,7 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 		gap: "6px",
 		"flex-wrap": "wrap"
 	}
-}, pt = {
+}, mt = {
 	key: 1,
 	class: "tm-cell-sub",
 	style: {
@@ -405,7 +405,7 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 		gap: "6px",
 		"flex-wrap": "wrap"
 	}
-}, mt = ["disabled", "onClick"], ht = {
+}, ht = ["disabled", "onClick"], gt = {
 	key: 3,
 	style: {
 		display: "flex",
@@ -414,62 +414,62 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 		gap: "8px",
 		"padding-top": "2px"
 	}
-}, gt = { class: "tm-field__hint" }, _t = ["disabled"], vt = {
+}, _t = { class: "tm-field__hint" }, vt = ["disabled"], yt = {
 	key: 0,
 	class: "tm-field"
-}, yt = {
+}, bt = {
 	class: "tm-probe-stepper",
 	role: "status",
 	"aria-live": "polite"
-}, bt = { class: "tm-probe-step__dot" }, xt = {
+}, xt = { class: "tm-probe-step__dot" }, St = {
 	key: 0,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, St = { class: "tm-banner__copy" }, Ct = ["disabled"], wt = {
+}, Ct = { class: "tm-banner__copy" }, wt = ["disabled"], Tt = {
 	key: 1,
 	class: "tm-banner tm-banner--warning",
 	role: "alert"
-}, Tt = ["disabled"], Et = {
+}, Et = ["disabled"], Dt = {
 	key: 2,
 	class: "tm-field"
-}, Dt = { style: {
+}, Ot = { style: {
 	display: "flex",
 	"align-items": "center",
 	"justify-content": "space-between",
 	gap: "8px"
-} }, Ot = { class: "tm-field__hint" }, kt = {
+} }, kt = { class: "tm-field__hint" }, At = {
 	key: 0,
 	class: "tm-banner tm-banner--warning"
-}, At = {
+}, jt = {
 	key: 1,
 	class: "tm-workspace-list"
-}, jt = [
+}, Mt = [
 	"aria-checked",
 	"aria-disabled",
 	"onClick"
-], Mt = { style: {
+], Nt = { style: {
 	display: "flex",
 	"align-items": "flex-start",
 	gap: "10px",
 	"min-width": "0",
 	flex: "1"
-} }, Nt = [
+} }, Pt = [
 	"checked",
 	"disabled",
 	"onChange"
-], Pt = {
+], Ft = {
 	class: "tm-cell-stack",
 	style: {
 		"min-width": "0",
 		flex: "1"
 	}
-}, Ft = {
+}, It = {
 	class: "tm-cell-primary",
 	style: { "flex-wrap": "wrap" }
-}, It = {
+}, Lt = {
 	class: "tm-mono",
 	style: { color: "var(--ui-color-text-muted)" }
-}, Lt = { class: "tm-plan-tag" }, Rt = {
+}, Rt = { class: "tm-plan-tag" }, zt = {
 	class: "tm-cell-sub",
 	style: {
 		display: "flex",
@@ -477,20 +477,20 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 		gap: "10px",
 		"flex-wrap": "wrap"
 	}
-}, zt = {
+}, Bt = {
 	key: 0,
 	class: "tm-cell-sub is-danger"
-}, Bt = {
+}, Vt = {
 	key: 3,
 	class: "tm-field"
-}, Vt = {
+}, Ht = {
 	key: 0,
 	class: "tm-banner tm-banner--warning"
-}, Ht = { class: "tm-form-grid" }, Ut = { class: "tm-field" }, Wt = ["placeholder", "disabled"], Gt = { class: "tm-field" }, Kt = ["disabled"], qt = {
+}, Ut = { class: "tm-form-grid" }, Wt = { class: "tm-field" }, Gt = ["placeholder", "disabled"], Kt = { class: "tm-field" }, qt = ["disabled"], Jt = {
 	key: 4,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, Jt = { class: "tm-banner__copy" }, Yt = { class: "tm-dialog__foot" }, Xt = { class: "tm-field__hint" }, Zt = { class: "tm-dialog__foot-right" }, Qt = ["disabled"], $t = ["disabled"], en = /* @__PURE__ */ n({
+}, Yt = { class: "tm-banner__copy" }, Xt = { class: "tm-dialog__foot" }, Zt = { class: "tm-field__hint" }, Qt = { class: "tm-dialog__foot-right" }, $t = ["disabled"], en = ["disabled"], tn = /* @__PURE__ */ n({
 	__name: "TeamBindModal",
 	props: {
 		open: { type: Boolean },
@@ -524,47 +524,47 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 				key: "permission_check",
 				label: "核验管理权限"
 			}
-		], i = e, c = t, l = E();
-		L(l, () => i.open && i.visible, () => i.visible);
-		let u = E(""), f = E(!1), g = E(""), v = E([]), C = E(null), w = E({}), T = E(!1), k = E(""), j = E(null), M = E(!1), N = E(""), R = E(""), z = E(Date.now()), B = E(""), ne = E(""), V = E(""), H = E(!1), U = E(null), re = E(!1), W = null, ie = null, ae = null, oe = !1, G = null, K = null, q = null, se = 0, Y = x(() => i.open && i.visible), X = x(() => i.mode === "change_manager"), ce = x(() => v.value.find((e) => e.id === C.value) ?? null), ue = x(() => M.value || j.value?.status === "queued" || j.value?.status === "running"), de = x(() => {
+		], i = e, c = t, l = D();
+		ne(l, () => i.open && i.visible, () => i.visible);
+		let u = D(""), d = D(!1), p = D(""), _ = D([]), y = D(null), w = D({}), T = D(!1), E = D(""), A = D(null), M = D(!1), N = D(""), P = D(""), R = D(Date.now()), z = D(""), B = D(""), V = D(""), H = D(!1), U = D(null), re = D(!1), W = null, G = null, ie = null, ae = !1, K = null, q = null, J = null, oe = 0, Y = S(() => i.open && i.visible), X = S(() => i.mode === "change_manager"), ce = S(() => _.value.find((e) => e.id === y.value) ?? null), Z = S(() => M.value || A.value?.status === "queued" || A.value?.status === "running"), ue = S(() => {
 			if (re.value) return !0;
-			if (!j.value || !j.value.expires_at) return !1;
-			let e = Date.parse(j.value.expires_at);
-			return Number.isFinite(e) && e <= z.value;
-		}), fe = x(() => j.value?.workspaces.find((e) => e.workspace_id === R.value) ?? null), pe = x(() => {
-			let e = j.value;
+			if (!A.value || !A.value.expires_at) return !1;
+			let e = Date.parse(A.value.expires_at);
+			return Number.isFinite(e) && e <= R.value;
+		}), de = S(() => A.value?.workspaces.find((e) => e.workspace_id === P.value) ?? null), fe = S(() => {
+			let e = A.value;
 			if (!e) return -1;
 			if (e.status === "success" || e.stage === "complete") return n.length;
 			let t = n.findIndex((t) => t.key === e.stage);
 			return t >= 0 ? t : e.status === "queued" ? 0 : 1;
-		}), me = x(() => {
-			if (H.value || ue.value || de.value || !j.value || j.value.status !== "success" || j.value.manager_account.id !== C.value) return !1;
-			let e = fe.value;
-			return !(!e || !je(e) || X.value && !i.team);
+		}), $ = S(() => {
+			if (H.value || Z.value || ue.value || !A.value || A.value.status !== "success" || A.value.manager_account.id !== y.value) return !1;
+			let e = de.value;
+			return !(!e || !Ae(e) || X.value && !i.team);
 		});
+		function pe() {
+			K !== null && (window.clearTimeout(K), K = null), q !== null && (window.clearInterval(q), q = null), J !== null && (window.clearTimeout(J), J = null);
+		}
+		function me() {
+			K !== null && (window.clearTimeout(K), K = null), G &&= (G.abort(), null), M.value = !1;
+		}
 		function he() {
-			G !== null && (window.clearTimeout(G), G = null), K !== null && (window.clearInterval(K), K = null), q !== null && (window.clearTimeout(q), q = null);
+			J !== null && (window.clearTimeout(J), J = null), W &&= (W.abort(), null);
 		}
 		function ge() {
-			G !== null && (window.clearTimeout(G), G = null), ie &&= (ie.abort(), null), M.value = !1;
-		}
-		function Q() {
-			q !== null && (window.clearTimeout(q), q = null), W &&= (W.abort(), null);
+			ie?.abort(), ie = null, T.value = !1;
 		}
 		function _e() {
-			ae?.abort(), ae = null, T.value = !1;
+			he(), me(), ge(), pe(), u.value = "", d.value = !1, p.value = "", _.value = [], w.value = {}, ae = !1, E.value = "", y.value = null, A.value = null, N.value = "", P.value = "", z.value = "", B.value = "", V.value = "", U.value = null, re.value = !1, R.value = Date.now();
 		}
-		function ve() {
-			Q(), ge(), _e(), he(), u.value = "", f.value = !1, g.value = "", v.value = [], w.value = {}, oe = !1, k.value = "", C.value = null, j.value = null, N.value = "", R.value = "", B.value = "", ne.value = "", V.value = "", U.value = null, re.value = !1, z.value = Date.now();
-		}
-		function ye(e) {
+		function ve(e) {
 			return e instanceof DOMException && e.name === "AbortError";
 		}
-		async function be() {
-			if (!Y.value || oe || ae) return;
-			let e = new AbortController(), t = se;
-			ae = e, T.value = !0, k.value = "";
-			let n = () => t === se && ae === e && Y.value && !e.signal.aborted;
+		async function ye() {
+			if (!Y.value || ae || ie) return;
+			let e = new AbortController(), t = oe;
+			ie = e, T.value = !0, E.value = "";
+			let n = () => t === oe && ie === e && Y.value && !e.signal.aborted;
 			try {
 				let t = /* @__PURE__ */ new Map(), r = 1;
 				for (;;) {
@@ -580,20 +580,20 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 				}
 				let a = {};
 				for (let e of t.values()) (a[e.manager_account.id] ??= []).push(e);
-				w.value = a, oe = !0;
+				w.value = a, ae = !0;
 			} catch (e) {
 				if (!n()) return;
-				k.value = e instanceof Error ? e.message : "读取本地关联失败";
+				E.value = e instanceof Error ? e.message : "读取本地关联失败";
 			} finally {
-				n() && (ae = null, T.value = !1);
+				n() && (ie = null, T.value = !1);
 			}
 		}
-		function xe(e) {
+		function be(e) {
 			if (!Array.isArray(e)) return [];
 			let t = [];
 			for (let n of e) {
 				if (!n || typeof n != "object") continue;
-				let e = n, r = A(e.team_id);
+				let e = n, r = j(e.team_id);
 				r && e.membership_state === "joined" && t.push({
 					team_id: r,
 					workspace_id: String(e.workspace_id || ""),
@@ -606,11 +606,11 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 			}
 			return t;
 		}
-		async function Se() {
+		async function xe() {
 			if (!Y.value) return;
-			Q();
+			he();
 			let e = new AbortController();
-			W = e, f.value = !0, g.value = "";
+			W = e, d.value = !0, p.value = "";
 			try {
 				let t = new URLSearchParams({
 					paged: "1",
@@ -632,7 +632,7 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 				}
 				let i = await r.text();
 				if (e.signal.aborted || W !== e || !Y.value) return;
-				let a = i ? P(i) : null;
+				let a = i ? F(i) : null;
 				if (!r.ok || !a || a.ok === !1 || !Array.isArray(a.items)) {
 					let e = a && typeof a.error == "string" && a.error || a && typeof a.message == "string" && a.message || `加载本地账号失败（HTTP ${r.status}）`;
 					throw Error(e);
@@ -640,95 +640,95 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 				let o = [];
 				for (let e of a.items) {
 					if (!e || typeof e != "object") continue;
-					let t = e, n = A(t.id);
+					let t = e, n = j(t.id);
 					n && o.push({
 						id: n,
 						email: String(t.email || `账号 #${n}`),
 						archived: !!t.archived,
 						account_status: String(t.account_status || "未知状态"),
-						team_memberships: xe(t.team_memberships)
+						team_memberships: be(t.team_memberships)
 					});
 				}
-				v.value = o, !C.value && o.length === 1 && !Te(o[0]) && (C.value = o[0].id);
+				_.value = o, !y.value && o.length === 1 && !we(o[0]) && (y.value = o[0].id);
 			} catch (t) {
-				if (ye(t) || e.signal.aborted || W !== e) return;
-				g.value = t instanceof Error ? t.message : "加载账号列表失败";
+				if (ve(t) || e.signal.aborted || W !== e) return;
+				p.value = t instanceof Error ? t.message : "加载账号列表失败";
 			} finally {
-				W === e && (W = null, f.value = !1);
+				W === e && (W = null, d.value = !1);
 			}
 		}
-		function Ce() {
-			q !== null && window.clearTimeout(q), q = window.setTimeout(() => {
-				q = null, Se();
+		function Se() {
+			J !== null && window.clearTimeout(J), J = window.setTimeout(() => {
+				J = null, xe();
 			}, 260);
 		}
-		function we() {
-			u.value = "", Se();
+		function Ce() {
+			u.value = "", xe();
 		}
-		function Te(e) {
+		function we(e) {
 			return X.value && i.team?.manager_account.id === e.id;
 		}
-		function Ee(e) {
-			ue.value || H.value || (C.value !== e && (ge(), K !== null && (window.clearInterval(K), K = null), j.value = null, N.value = "", R.value = "", re.value = !1), C.value = e, V.value = "", U.value = null);
+		function Te(e) {
+			Z.value || H.value || (y.value !== e && (me(), q !== null && (window.clearInterval(q), q = null), A.value = null, N.value = "", P.value = "", re.value = !1), y.value = e, V.value = "", U.value = null);
 		}
-		function De(e) {
+		function Ee(e) {
 			let t = e.workspaces || [];
 			if (X.value) {
-				let e = t.find((e) => je(e));
-				R.value = e?.workspace_id ?? "";
+				let e = t.find((e) => Ae(e));
+				P.value = e?.workspace_id ?? "";
 				return;
 			}
-			if (e.suggested_workspace_id && t.some((t) => t.workspace_id === e.suggested_workspace_id && je(t))) {
-				R.value = e.suggested_workspace_id;
+			if (e.suggested_workspace_id && t.some((t) => t.workspace_id === e.suggested_workspace_id && Ae(t))) {
+				P.value = e.suggested_workspace_id;
 				return;
 			}
-			let n = t.filter(je);
-			R.value = n.length === 1 ? n[0].workspace_id : "";
+			let n = t.filter(Ae);
+			P.value = n.length === 1 ? n[0].workspace_id : "";
 		}
-		function Oe() {
-			K === null && (K = window.setInterval(() => {
-				z.value = Date.now();
+		function De() {
+			q === null && (q = window.setInterval(() => {
+				R.value = Date.now();
 			}, 5e3));
 		}
-		async function ke(e, t) {
+		async function Oe(e, t) {
 			if (Y.value && !t.signal.aborted) try {
 				let n = await i.api.getBindingProbe(e, t.signal);
 				if (t.signal.aborted || !Y.value) return;
-				if (j.value = n, z.value = Date.now(), n.status === "queued" || n.status === "running") {
-					G = window.setTimeout(() => {
-						G = null, ke(e, t);
+				if (A.value = n, R.value = Date.now(), n.status === "queued" || n.status === "running") {
+					K = window.setTimeout(() => {
+						K = null, Oe(e, t);
 					}, 1500);
 					return;
 				}
-				M.value = !1, n.status === "success" ? (De(n), Oe()) : (n.status === "failed" || n.status === "interrupted" || n.status === "cancelled") && (N.value = n.error_info?.message || J(n.error_info?.code) || "工作区核验失败");
+				M.value = !1, n.status === "success" ? (Ee(n), De()) : (n.status === "failed" || n.status === "interrupted" || n.status === "cancelled") && (N.value = n.error_info?.message || se(n.error_info?.code) || "工作区核验失败");
 			} catch (e) {
-				if (ye(e) || t.signal.aborted) return;
-				M.value = !1, N.value = e instanceof I || e instanceof Error ? e.message : "轮询探测状态失败";
+				if (ve(e) || t.signal.aborted) return;
+				M.value = !1, N.value = e instanceof L || e instanceof Error ? e.message : "轮询探测状态失败";
 			}
 		}
-		async function Ae(e) {
-			let t = e ?? C.value;
+		async function ke(e) {
+			let t = e ?? y.value;
 			if (!t || H.value) return;
-			C.value = t, ge();
+			y.value = t, me();
 			let n = new AbortController();
-			ie = n, M.value = !0, N.value = "", V.value = "", U.value = null, re.value = !1, R.value = "", j.value = null;
+			G = n, M.value = !0, N.value = "", V.value = "", U.value = null, re.value = !1, P.value = "", A.value = null;
 			try {
 				let e = await i.api.createBindingProbe({
-					manager_account_id: F(t, "管理母号 ID"),
+					manager_account_id: I(t, "管理母号 ID"),
 					...X.value && i.team ? { target_workspace_id: i.team.workspace_id } : {}
 				}, n.signal);
 				if (n.signal.aborted || !Y.value) return;
-				await ke(e.probe_id, n);
+				await Oe(e.probe_id, n);
 			} catch (e) {
-				if (ye(e) || n.signal.aborted) return;
-				M.value = !1, N.value = e instanceof I || e instanceof Error ? e.message : "发起绑定探测失败";
+				if (ve(e) || n.signal.aborted) return;
+				M.value = !1, N.value = e instanceof L || e instanceof Error ? e.message : "发起绑定探测失败";
 			}
 		}
-		function je(e) {
+		function Ae(e) {
 			return e.workspace_type === "team" && e.can_manage === !0 && (!X.value || e.workspace_id === i.team?.workspace_id);
 		}
-		function $(e) {
-			!je(e) || H.value || de.value || (R.value = e.workspace_id, V.value = "", U.value = null);
+		function je(e) {
+			!Ae(e) || H.value || ue.value || (P.value = e.workspace_id, V.value = "", U.value = null);
 		}
 		function Me(e) {
 			return e == null || !Number.isFinite(e) ? "未返回席位" : `已购 ${e} 席`;
@@ -737,11 +737,11 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 			return e.workspace_type === "team" ? e.can_manage === !0 ? X.value && e.workspace_id !== i.team?.workspace_id ? "更换母号仅核验当前工作区" : "当前工作区不可选" : "母号管理权限尚未确认" : "尚未确认是 Team 工作区";
 		}
 		function Pe(e) {
-			let t = pe.value;
-			return j.value?.status === "success" || e < t ? { "is-done": !0 } : e === t && ue.value ? { "is-current": !0 } : {};
+			let t = fe.value;
+			return A.value?.status === "success" || e < t ? { "is-done": !0 } : e === t && Z.value ? { "is-current": !0 } : {};
 		}
 		function Fe() {
-			let e = ne.value.trim();
+			let e = B.value.trim();
 			if (!e) return {
 				ok: !0,
 				value: null
@@ -760,10 +760,10 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 			};
 		}
 		async function Ie() {
-			if (!Y.value || !me.value || !j.value || !fe.value) return;
-			let e = se, t = () => e === se && i.open, n = j.value, r = fe.value, a = i.team;
+			if (!Y.value || !$.value || !A.value || !de.value) return;
+			let e = oe, t = () => e === oe && i.open, n = A.value, r = de.value, a = i.team;
 			if (V.value = "", U.value = null, !X.value) {
-				let e = B.value.trim();
+				let e = z.value.trim();
 				if (e.length > 120) {
 					V.value = "本地显示别名不能超过 120 个字符";
 					return;
@@ -787,17 +787,17 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 					c("notify", "工作区绑定成功，正在后台同步成员快照"), c("bound", o.team), c("close");
 				} catch (e) {
 					if (!t()) return;
-					if (e instanceof I) {
+					if (e instanceof L) {
 						if (e.code === "team_probe_expired" || e.code === "probe_expired") {
 							re.value = !0, V.value = "核验结果已过期，请重新探测后再提交";
 							return;
 						}
 						if (e.code === "team_already_bound") {
-							let t = A(e.details.existing_team_id);
+							let t = j(e.details.existing_team_id);
 							U.value = t, V.value = e.message || "该工作区已在本地绑定，可直接打开已有 Team";
 							return;
 						}
-						V.value = e.message || J(e.code);
+						V.value = e.message || se(e.code);
 					} else V.value = e instanceof Error ? e.message : "绑定工作区失败";
 				} finally {
 					t() && (H.value = !1);
@@ -815,26 +815,26 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 					c("notify", "管理母号已更换"), c("managerUpdated", e.team), c("close");
 				} catch (e) {
 					if (!t()) return;
-					if (e instanceof I) {
+					if (e instanceof L) {
 						if (e.code === "team_probe_expired" || e.code === "probe_expired") {
 							re.value = !0, V.value = "核验结果已过期，请重新探测后再提交";
 							return;
 						}
-						V.value = e.message || J(e.code);
+						V.value = e.message || se(e.code);
 					} else V.value = e instanceof Error ? e.message : "更换管理母号失败";
 				} finally {
 					t() && (H.value = !1);
 				}
 			}
 		}
-		function en() {
-			H.value || (Q(), ge(), _e(), c("close"));
+		function Le() {
+			H.value || (he(), me(), ge(), c("close"));
 		}
 		function tn(e) {
 			let t = l.value;
 			if (!t || e.target !== t) return;
 			let n = t.getBoundingClientRect();
-			(n.width === 0 && n.height === 0 || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && en();
+			(n.width === 0 && n.height === 0 || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && Le();
 		}
 		return a([
 			() => i.open,
@@ -842,245 +842,245 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 			() => i.team?.id,
 			() => i.team?.workspace_id
 		], () => {
-			++se, H.value = !1, ve(), Y.value && (Se(), be());
+			++oe, H.value = !1, _e(), Y.value && (xe(), ye());
 		}, {
 			immediate: !0,
 			flush: "sync"
 		}), a(Y, (e) => {
-			if (!e) Q(), ge(), _e(), he();
-			else if (W || Se(), be(), j.value?.status === "queued" || j.value?.status === "running") {
+			if (!e) he(), me(), ge(), pe();
+			else if (W || xe(), ye(), A.value?.status === "queued" || A.value?.status === "running") {
 				let e = new AbortController();
-				ie = e, M.value = !0, ke(j.value.id, e);
-			} else j.value?.status === "success" && (z.value = Date.now(), Oe());
+				G = e, M.value = !0, Oe(A.value.id, e);
+			} else A.value?.status === "success" && (R.value = Date.now(), De());
 		}, { flush: "sync" }), ee(() => {
-			++se, Q(), ge(), _e(), he();
-		}), (t, i) => (r(), D("dialog", {
+			++oe, he(), me(), ge(), pe();
+		}), (t, i) => (r(), O("dialog", {
 			ref_key: "dialogRef",
 			ref: l,
 			class: "tm-dialog tm-dialog--lg",
 			"aria-labelledby": "teamBindDialogTitle",
-			"aria-busy": H.value || ue.value,
-			onCancel: y(en, ["prevent"]),
+			"aria-busy": H.value || Z.value,
+			onCancel: b(Le, ["prevent"]),
 			onClick: tn
 		}, [
-			_("div", Re, [_("div", null, [
-				_("p", ze, S(X.value ? "TEAM MANAGER HANDOVER" : "TEAM WORKSPACE BINDING"), 1),
-				_("h3", Be, S(X.value ? "更换管理母号" : "绑定已有 Team 工作区"), 1),
-				_("p", Ve, [X.value && e.team ? (r(), D(m, { key: 0 }, [
-					i[7] ||= O(" 目标工作区：", -1),
-					_("strong", null, S(e.team.display_name || e.team.name || e.team.workspace_id), 1),
-					i[8] ||= O(" （", -1),
-					_("span", He, S(e.team.workspace_id), 1),
-					i[9] ||= O("），仅切换执行管理的本地母号，不转移远端所有权。 ", -1)
-				], 64)) : (r(), D(m, { key: 1 }, [O(" 选择具备工作区管理权限的本地账号作为母号，通过后台探测核验工作区后建立本地关联。 ")], 64))])
-			]), _("button", {
+			v("div", ze, [v("div", null, [
+				v("p", Be, C(X.value ? "TEAM MANAGER HANDOVER" : "TEAM WORKSPACE BINDING"), 1),
+				v("h3", Ve, C(X.value ? "更换管理母号" : "绑定已有 Team 工作区"), 1),
+				v("p", He, [X.value && e.team ? (r(), O(h, { key: 0 }, [
+					i[7] ||= k(" 目标工作区：", -1),
+					v("strong", null, C(e.team.display_name || e.team.name || e.team.workspace_id), 1),
+					i[8] ||= k(" （", -1),
+					v("span", Ue, C(e.team.workspace_id), 1),
+					i[9] ||= k("），仅切换执行管理的本地母号，不转移远端所有权。 ", -1)
+				], 64)) : (r(), O(h, { key: 1 }, [k(" 选择具备工作区管理权限的本地账号作为母号，通过后台探测核验工作区后建立本地关联。 ")], 64))])
+			]), v("button", {
 				type: "button",
 				class: "tm-dialog__close",
 				"aria-label": "关闭弹窗",
 				disabled: H.value,
-				onClick: en
-			}, " × ", 8, Ue)]),
-			_("div", We, [
-				_("section", Ge, [
-					_("div", Ke, [i[11] ||= _("span", { class: "tm-field__label" }, "1. 选择管理母号（包含已归档账号）", -1), _("div", qe, [
-						i[10] ||= _("svg", {
+				onClick: Le
+			}, " × ", 8, We)]),
+			v("div", Ge, [
+				v("section", Ke, [
+					v("div", qe, [i[11] ||= v("span", { class: "tm-field__label" }, "1. 选择管理母号（包含已归档账号）", -1), v("div", Je, [
+						i[10] ||= v("svg", {
 							class: "tm-search-box__icon",
 							viewBox: "0 0 24 24",
 							"aria-hidden": "true"
-						}, [_("circle", {
+						}, [v("circle", {
 							cx: "11",
 							cy: "11",
 							r: "7"
-						}), _("path", { d: "m20 20-3.5-3.5" })], -1),
-						o(_("input", {
+						}), v("path", { d: "m20 20-3.5-3.5" })], -1),
+						o(v("input", {
 							"onUpdate:modelValue": i[0] ||= (e) => u.value = e,
 							type: "search",
 							placeholder: "搜索账号邮箱或 #ID…",
 							"aria-label": "搜索管理母号",
 							disabled: H.value,
-							onInput: Ce,
-							onKeydown: p(y(Se, ["prevent"]), ["enter"])
-						}, null, 40, Je), [[te, u.value]]),
-						u.value ? (r(), D("button", {
+							onInput: Se,
+							onKeydown: m(b(xe, ["prevent"]), ["enter"])
+						}, null, 40, Ye), [[te, u.value]]),
+						u.value ? (r(), O("button", {
 							key: 0,
 							type: "button",
 							class: "tm-search-box__clear",
 							"aria-label": "清空搜索",
-							onClick: we
-						}, " × ")) : d("", !0)
+							onClick: Ce
+						}, " × ")) : f("", !0)
 					])]),
-					g.value ? (r(), D("div", Ye, [_("div", Xe, S(g.value), 1), _("button", {
+					p.value ? (r(), O("div", Xe, [v("div", Ze, C(p.value), 1), v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--sm",
-						onClick: Se
-					}, "重试")])) : d("", !0),
-					T.value ? (r(), D("div", Ze, " 正在读取本地管理母号关联… ")) : d("", !0),
-					k.value ? (r(), D("div", Qe, [_("div", $e, "读取本地管理母号关联失败：" + S(k.value) + "，暂未取得完整关联。", 1), _("button", {
+						onClick: xe
+					}, "重试")])) : f("", !0),
+					T.value ? (r(), O("div", Qe, " 正在读取本地管理母号关联… ")) : f("", !0),
+					E.value ? (r(), O("div", $e, [v("div", et, "读取本地管理母号关联失败：" + C(E.value) + "，暂未取得完整关联。", 1), v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--sm",
-						onClick: be
-					}, "重试关联读取")])) : d("", !0),
-					_("div", {
+						onClick: ye
+					}, "重试关联读取")])) : f("", !0),
+					v("div", {
 						class: "tm-candidate-list",
 						style: { "max-height": "210px" },
-						"aria-busy": f.value
-					}, [f.value && !v.value.length ? (r(), D("div", tt, " 正在搜索本地账号… ")) : v.value.length ? d("", !0) : (r(), D("div", nt, " 未找到匹配的本地账号，请调整搜索关键字。 ")), (r(!0), D(m, null, s(v.value, (e) => (r(), D("div", {
+						"aria-busy": d.value
+					}, [d.value && !_.value.length ? (r(), O("div", nt, " 正在搜索本地账号… ")) : _.value.length ? f("", !0) : (r(), O("div", rt, " 未找到匹配的本地账号，请调整搜索关键字。 ")), (r(!0), O(h, null, s(_.value, (e) => (r(), O("div", {
 						key: e.id,
-						class: h(["tm-candidate-row", { "is-selected": C.value === e.id }]),
+						class: g(["tm-candidate-row", { "is-selected": y.value === e.id }]),
 						style: { cursor: "pointer" },
-						onClick: (t) => Ee(e.id)
-					}, [_("div", it, [_("input", {
+						onClick: (t) => Te(e.id)
+					}, [v("div", at, [v("input", {
 						type: "radio",
 						name: "tm_bind_manager_account",
-						checked: C.value === e.id,
+						checked: y.value === e.id,
 						"aria-label": `选择母号 ${e.email}`,
-						onChange: (t) => Ee(e.id)
-					}, null, 40, at), _("div", ot, [
-						_("div", st, [
-							_("span", null, S(e.email), 1),
-							_("span", ct, "#" + S(e.id), 1),
-							e.archived ? (r(), D("span", lt, "已归档")) : d("", !0),
-							_("span", ut, S(e.account_status), 1),
-							Te(e) ? (r(), D("span", dt, "当前母号")) : d("", !0)
+						onChange: (t) => Te(e.id)
+					}, null, 40, ot), v("div", st, [
+						v("div", ct, [
+							v("span", null, C(e.email), 1),
+							v("span", lt, "#" + C(e.id), 1),
+							e.archived ? (r(), O("span", ut, "已归档")) : f("", !0),
+							v("span", dt, C(e.account_status), 1),
+							we(e) ? (r(), O("span", ft, "当前母号")) : f("", !0)
 						]),
-						w.value[e.id]?.length ? (r(), D("div", ft, [i[12] ||= _("span", null, "本地管理母号：", -1), (r(!0), D(m, null, s(w.value[e.id], (e) => (r(), D("span", {
+						w.value[e.id]?.length ? (r(), O("div", pt, [i[12] ||= v("span", null, "本地管理母号：", -1), (r(!0), O(h, null, s(w.value[e.id], (e) => (r(), O("span", {
 							key: e.id,
 							class: "acc-team-pill"
-						}, S(e.display_name || e.name || e.workspace_id), 1))), 128))])) : d("", !0),
-						e.team_memberships.length ? (r(), D("div", pt, [i[13] ||= _("span", null, "已关联 Team：", -1), (r(!0), D(m, null, s(e.team_memberships, (e) => (r(), D("span", {
+						}, C(e.display_name || e.name || e.workspace_id), 1))), 128))])) : f("", !0),
+						e.team_memberships.length ? (r(), O("div", mt, [i[13] ||= v("span", null, "已关联 Team：", -1), (r(!0), O(h, null, s(e.team_memberships, (e) => (r(), O("span", {
 							key: `${e.team_id}:${e.workspace_id}`,
 							class: "acc-team-pill"
-						}, S(e.display_name || e.name || `Team #${e.team_id}`) + " · " + S(b(Z)(e.role)), 1))), 128))])) : d("", !0)
-					])]), _("button", {
+						}, C(e.display_name || e.name || `Team #${e.team_id}`) + " · " + C(x(Q)(e.role)), 1))), 128))])) : f("", !0)
+					])]), v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--soft tm-btn--sm",
-						disabled: ue.value || H.value,
-						onClick: y((t) => Ae(e.id), ["stop"])
-					}, S(ue.value && C.value === e.id ? "探测中…" : "探测并核验工作区"), 9, mt)], 10, rt))), 128))], 8, et),
-					ce.value ? (r(), D("div", ht, [_("span", gt, [
-						i[14] ||= O(" 已选账号：", -1),
-						_("strong", null, S(ce.value.email), 1),
-						O("（#" + S(ce.value.id) + "） ", 1)
-					]), _("button", {
+						disabled: Z.value || H.value,
+						onClick: b((t) => ke(e.id), ["stop"])
+					}, C(Z.value && y.value === e.id ? "探测中…" : "探测并核验工作区"), 9, ht)], 10, it))), 128))], 8, tt),
+					ce.value ? (r(), O("div", gt, [v("span", _t, [
+						i[14] ||= k(" 已选账号：", -1),
+						v("strong", null, C(ce.value.email), 1),
+						k("（#" + C(ce.value.id) + "） ", 1)
+					]), v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--primary tm-btn--sm",
-						disabled: ue.value || H.value,
-						onClick: i[1] ||= (e) => Ae()
-					}, S(ue.value ? "正在探测工作区…" : "探测并核验工作区"), 9, _t)])) : d("", !0)
+						disabled: Z.value || H.value,
+						onClick: i[1] ||= (e) => ke()
+					}, C(Z.value ? "正在探测工作区…" : "探测并核验工作区"), 9, vt)])) : f("", !0)
 				]),
-				j.value || M.value || N.value ? (r(), D("section", vt, [
-					i[15] ||= _("span", { class: "tm-field__label" }, "2. 工作区核验进度", -1),
-					_("div", yt, [(r(), D(m, null, s(n, (e, t) => _("div", {
+				A.value || M.value || N.value ? (r(), O("section", yt, [
+					i[15] ||= v("span", { class: "tm-field__label" }, "2. 工作区核验进度", -1),
+					v("div", bt, [(r(), O(h, null, s(n, (e, t) => v("div", {
 						key: e.key,
-						class: h(["tm-probe-step", Pe(t)])
-					}, [_("span", bt, S(Pe(t)["is-done"] ? "✓" : t + 1), 1), _("span", null, S(e.label), 1)], 2)), 64))]),
-					N.value ? (r(), D("div", xt, [_("div", St, [_("span", null, S(N.value), 1)]), _("button", {
+						class: g(["tm-probe-step", Pe(t)])
+					}, [v("span", xt, C(Pe(t)["is-done"] ? "✓" : t + 1), 1), v("span", null, C(e.label), 1)], 2)), 64))]),
+					N.value ? (r(), O("div", St, [v("div", Ct, [v("span", null, C(N.value), 1)]), v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--sm",
-						disabled: !C.value || ue.value || H.value,
-						onClick: i[2] ||= (e) => Ae()
-					}, " 重新探测 ", 8, Ct)])) : d("", !0)
-				])) : d("", !0),
-				j.value && j.value.status === "success" && de.value ? (r(), D("div", wt, [i[16] ||= _("div", { class: "tm-banner__copy" }, [_("span", null, "核验结果已过期，请重新探测后继续确认绑定。")], -1), _("button", {
+						disabled: !y.value || Z.value || H.value,
+						onClick: i[2] ||= (e) => ke()
+					}, " 重新探测 ", 8, wt)])) : f("", !0)
+				])) : f("", !0),
+				A.value && A.value.status === "success" && ue.value ? (r(), O("div", Tt, [i[16] ||= v("div", { class: "tm-banner__copy" }, [v("span", null, "核验结果已过期，请重新探测后继续确认绑定。")], -1), v("button", {
 					type: "button",
 					class: "tm-btn tm-btn--sm",
-					disabled: !C.value || ue.value || H.value,
-					onClick: i[3] ||= (e) => Ae()
-				}, " 重新探测 ", 8, Tt)])) : d("", !0),
-				j.value && j.value.status === "success" ? (r(), D("section", Et, [_("div", Dt, [i[17] ||= _("span", { class: "tm-field__label" }, "3. 选择目标工作区（单选确认）", -1), _("span", Ot, " 核验账号：" + S(j.value.manager_account.email || `#${j.value.manager_account.id}`), 1)]), j.value.workspaces.length ? (r(), D("div", At, [(r(!0), D(m, null, s(j.value.workspaces, (e) => (r(), D("div", {
+					disabled: !y.value || Z.value || H.value,
+					onClick: i[3] ||= (e) => ke()
+				}, " 重新探测 ", 8, Et)])) : f("", !0),
+				A.value && A.value.status === "success" ? (r(), O("section", Dt, [v("div", Ot, [i[17] ||= v("span", { class: "tm-field__label" }, "3. 选择目标工作区（单选确认）", -1), v("span", kt, " 核验账号：" + C(A.value.manager_account.email || `#${A.value.manager_account.id}`), 1)]), A.value.workspaces.length ? (r(), O("div", jt, [(r(!0), O(h, null, s(A.value.workspaces, (e) => (r(), O("div", {
 					key: e.workspace_id,
-					class: h(["tm-workspace-option", {
-						"is-selected": R.value === e.workspace_id,
-						"is-disabled": !je(e) || de.value
+					class: g(["tm-workspace-option", {
+						"is-selected": P.value === e.workspace_id,
+						"is-disabled": !Ae(e) || ue.value
 					}]),
 					role: "radio",
-					"aria-checked": R.value === e.workspace_id,
-					"aria-disabled": !je(e) || de.value,
-					onClick: (t) => $(e)
-				}, [_("div", Mt, [_("input", {
+					"aria-checked": P.value === e.workspace_id,
+					"aria-disabled": !Ae(e) || ue.value,
+					onClick: (t) => je(e)
+				}, [v("div", Nt, [v("input", {
 					type: "radio",
 					name: "tm_probe_workspace",
-					checked: R.value === e.workspace_id,
-					disabled: !je(e) || de.value || H.value,
+					checked: P.value === e.workspace_id,
+					disabled: !Ae(e) || ue.value || H.value,
 					style: { "margin-top": "3px" },
-					onChange: (t) => $(e)
-				}, null, 40, Nt), _("div", Pt, [
-					_("div", Ft, [
-						_("span", null, S(e.name || e.workspace_id), 1),
-						_("span", It, S(e.workspace_id), 1),
-						_("span", Lt, S(e.workspace_type === "team" ? "Team" : e.workspace_type === "personal" ? "个人空间" : "类型待确认"), 1),
-						_("span", { class: h(["tm-badge", `tm-badge--${b(le)(e.role)}`]) }, S(b(Z)(e.role)), 3),
-						_("span", { class: h(["tm-badge", e.can_manage === !0 ? "tm-badge--success" : e.can_manage === !1 ? "tm-badge--danger" : "tm-badge--neutral"]) }, S(e.can_manage === !0 ? "可管理" : e.can_manage === !1 ? "无管理权限" : "权限待确认"), 3)
+					onChange: (t) => je(e)
+				}, null, 40, Pt), v("div", Ft, [
+					v("div", It, [
+						v("span", null, C(e.name || e.workspace_id), 1),
+						v("span", Lt, C(e.workspace_id), 1),
+						v("span", Rt, C(e.workspace_type === "team" ? "Team" : e.workspace_type === "personal" ? "个人空间" : "类型待确认"), 1),
+						v("span", { class: g(["tm-badge", `tm-badge--${x(le)(e.role)}`]) }, C(x(Q)(e.role)), 3),
+						v("span", { class: g(["tm-badge", e.can_manage === !0 ? "tm-badge--success" : e.can_manage === !1 ? "tm-badge--danger" : "tm-badge--neutral"]) }, C(e.can_manage === !0 ? "可管理" : e.can_manage === !1 ? "无管理权限" : "权限待确认"), 3)
 					]),
-					_("div", Rt, [_("span", null, S(Me(e.purchased_seats)), 1)]),
-					je(e) ? d("", !0) : (r(), D("div", zt, " 不可选原因：" + S(Ne(e)), 1))
-				])])], 10, jt))), 128))])) : (r(), D("div", kt, [...i[18] ||= [_("div", { class: "tm-banner__copy" }, "未在该账号下发现任何工作区。", -1)]]))])) : d("", !0),
-				!X.value && j.value && j.value.status === "success" && fe.value ? (r(), D("section", Bt, [
-					i[24] ||= _("span", { class: "tm-field__label" }, "4. 本地显示与席位上限设置（可选）", -1),
-					fe.value.purchased_seats === null ? (r(), D("div", Vt, [...i[19] ||= [_("div", { class: "tm-banner__copy" }, " 远端未返回已购席位数（未返回），强烈建议现在设置「本地计划人数上限」（含管理母号），否则后续拉人前必须先补设。 ", -1)]])) : d("", !0),
-					_("div", Ht, [_("label", Ut, [
-						i[20] ||= _("span", { class: "tm-field__label" }, "本地显示别名（display_name）", -1),
-						o(_("input", {
-							"onUpdate:modelValue": i[4] ||= (e) => B.value = e,
+					v("div", zt, [v("span", null, C(Me(e.purchased_seats)), 1)]),
+					Ae(e) ? f("", !0) : (r(), O("div", Bt, " 不可选原因：" + C(Ne(e)), 1))
+				])])], 10, Mt))), 128))])) : (r(), O("div", At, [...i[18] ||= [v("div", { class: "tm-banner__copy" }, "未在该账号下发现任何工作区。", -1)]]))])) : f("", !0),
+				!X.value && A.value && A.value.status === "success" && de.value ? (r(), O("section", Vt, [
+					i[24] ||= v("span", { class: "tm-field__label" }, "4. 本地显示与席位上限设置（可选）", -1),
+					de.value.purchased_seats === null ? (r(), O("div", Ht, [...i[19] ||= [v("div", { class: "tm-banner__copy" }, " 远端未返回已购席位数（未返回），强烈建议现在设置「本地计划人数上限」（含管理母号），否则后续拉人前必须先补设。 ", -1)]])) : f("", !0),
+					v("div", Ut, [v("label", Wt, [
+						i[20] ||= v("span", { class: "tm-field__label" }, "本地显示别名（display_name）", -1),
+						o(v("input", {
+							"onUpdate:modelValue": i[4] ||= (e) => z.value = e,
 							type: "text",
 							maxlength: "120",
-							placeholder: fe.value.name || "留空则使用远端工作区名称",
+							placeholder: de.value.name || "留空则使用远端工作区名称",
 							disabled: H.value
-						}, null, 8, Wt), [[te, B.value]]),
-						i[21] ||= _("span", { class: "tm-field__hint" }, "留空将展示远端工作区名称，最多 120 字符。", -1)
-					]), _("label", Gt, [
-						i[22] ||= _("span", { class: "tm-field__label" }, "本地计划人数上限（planned_member_limit）", -1),
-						o(_("input", {
-							"onUpdate:modelValue": i[5] ||= (e) => ne.value = e,
+						}, null, 8, Gt), [[te, z.value]]),
+						i[21] ||= v("span", { class: "tm-field__hint" }, "留空将展示远端工作区名称，最多 120 字符。", -1)
+					]), v("label", Kt, [
+						i[22] ||= v("span", { class: "tm-field__label" }, "本地计划人数上限（planned_member_limit）", -1),
+						o(v("input", {
+							"onUpdate:modelValue": i[5] ||= (e) => B.value = e,
 							type: "text",
 							inputmode: "numeric",
 							placeholder: "正整数（含母号），留空不设上限",
 							disabled: H.value
-						}, null, 8, Kt), [[te, ne.value]]),
-						i[23] ||= _("span", { class: "tm-field__hint" }, " 默认策略仅使用已购剩余席位；同时设置时取两者较小值。 ", -1)
+						}, null, 8, qt), [[te, B.value]]),
+						i[23] ||= v("span", { class: "tm-field__hint" }, " 默认策略仅使用已购剩余席位；同时设置时取两者较小值。 ", -1)
 					])])
-				])) : d("", !0),
-				V.value ? (r(), D("div", qt, [_("div", Jt, S(V.value), 1), U.value ? (r(), D("button", {
+				])) : f("", !0),
+				V.value ? (r(), O("div", Jt, [v("div", Yt, C(V.value), 1), U.value ? (r(), O("button", {
 					key: 0,
 					type: "button",
 					class: "tm-btn tm-btn--soft tm-btn--sm",
 					onClick: i[6] ||= (e) => c("openExistingTeam", U.value)
-				}, " 打开已绑定 Team ")) : d("", !0)])) : d("", !0)
+				}, " 打开已绑定 Team ")) : f("", !0)])) : f("", !0)
 			]),
-			_("div", Yt, [_("span", Xt, [X.value ? (r(), D(m, { key: 0 }, [O(" 仅更新本地执行管理身份，不自动退出或修改原有成员事实 ")], 64)) : (r(), D(m, { key: 1 }, [O(" 确认绑定后将立即入队后台首次成员与邀请同步任务 ")], 64))]), _("div", Zt, [_("button", {
+			v("div", Xt, [v("span", Zt, [X.value ? (r(), O(h, { key: 0 }, [k(" 仅更新本地执行管理身份，不自动退出或修改原有成员事实 ")], 64)) : (r(), O(h, { key: 1 }, [k(" 确认绑定后将立即入队后台首次成员与邀请同步任务 ")], 64))]), v("div", Qt, [v("button", {
 				type: "button",
 				class: "tm-btn",
 				disabled: H.value,
-				onClick: en
-			}, " 取消 ", 8, Qt), _("button", {
+				onClick: Le
+			}, " 取消 ", 8, $t), v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--primary",
-				disabled: !me.value,
+				disabled: !$.value,
 				onClick: Ie
-			}, S(H.value ? "提交中…" : X.value ? "确认更换母号" : "确认绑定工作区"), 9, $t)])])
-		], 40, Le));
+			}, C(H.value ? "提交中…" : X.value ? "确认更换母号" : "确认绑定工作区"), 9, en)])])
+		], 40, Re));
 	}
-}), tn = ["aria-busy"], nn = { class: "tm-dialog__head" }, rn = { class: "tm-dialog__desc" }, an = { class: "tm-mono" }, on = { style: {
+}), nn = ["aria-busy"], rn = { class: "tm-dialog__head" }, an = { class: "tm-dialog__desc" }, on = { class: "tm-mono" }, sn = { style: {
 	display: "flex",
 	"align-items": "center",
 	gap: "8px"
-} }, sn = ["disabled"], cn = { class: "tm-dialog__body" }, ln = { style: {
+} }, cn = ["disabled"], ln = { class: "tm-dialog__body" }, un = { style: {
 	display: "flex",
 	"align-items": "center",
 	"justify-content": "space-between",
 	gap: "10px",
 	"flex-wrap": "wrap"
-} }, un = {
+} }, dn = {
 	class: "tm-search-box",
 	style: {
 		flex: "1 1 260px",
 		"max-width": "340px"
 	}
-}, dn = ["onKeydown"], fn = {
+}, fn = ["onKeydown"], pn = {
 	class: "tm-filter-pills",
 	role: "group",
 	"aria-label": "候选筛选条件"
-}, pn = {
+}, mn = {
 	key: 0,
 	style: {
 		padding: "12px 14px",
@@ -1090,21 +1090,21 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 		display: "grid",
 		gap: "10px"
 	}
-}, mn = { class: "tm-field" }, hn = ["disabled"], gn = { style: {
+}, hn = { class: "tm-field" }, gn = ["disabled"], _n = { style: {
 	display: "flex",
 	"align-items": "center",
 	"justify-content": "space-between",
 	gap: "8px"
-} }, _n = {
+} }, vn = {
 	key: 0,
 	style: {
 		color: "var(--ui-color-danger, #b91c1c)",
 		"font-size": "12px"
 	}
-}, vn = {
+}, yn = {
 	key: 1,
 	class: "tm-field__hint"
-}, yn = ["disabled"], bn = {
+}, bn = ["disabled"], xn = {
 	key: 0,
 	style: {
 		display: "grid",
@@ -1113,107 +1113,107 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 		"border-top": "1px solid var(--ui-color-border)",
 		"font-size": "12px"
 	}
-}, xn = { style: {
+}, Sn = { style: {
 	display: "flex",
 	"align-items": "center",
 	gap: "12px",
 	"flex-wrap": "wrap"
-} }, Sn = { key: 0 }, Cn = { key: 1 }, wn = { key: 2 }, Tn = {
+} }, Cn = { key: 0 }, wn = { key: 1 }, Tn = { key: 2 }, En = {
 	key: 0,
 	style: {
 		display: "grid",
 		gap: "3px",
 		color: "var(--ui-color-text-secondary)"
 	}
-}, En = {
+}, Dn = {
 	key: 1,
 	style: { color: "var(--ui-color-danger, #b91c1c)" }
-}, Dn = {
+}, On = {
 	key: 2,
 	style: {
 		display: "grid",
 		gap: "6px"
 	}
-}, On = { class: "tm-mono" }, kn = [
+}, kn = { class: "tm-mono" }, An = [
 	"checked",
 	"disabled",
 	"onChange"
-], An = { class: "tm-mono" }, jn = {
+], jn = { class: "tm-mono" }, Mn = {
 	key: 0,
 	class: "tm-badge tm-badge--neutral"
-}, Mn = {
+}, Nn = {
 	key: 1,
 	class: "tm-field__hint"
-}, Nn = {
+}, Pn = {
 	key: 1,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, Pn = { class: "tm-banner__copy" }, Fn = { style: {
+}, Fn = { class: "tm-banner__copy" }, In = { style: {
 	display: "flex",
 	"align-items": "center",
 	"justify-content": "space-between",
 	gap: "8px",
 	"font-size": "12px"
-} }, In = ["disabled"], Ln = { class: "tm-field__hint tm-tabular" }, Rn = ["aria-busy"], zn = {
+} }, Ln = ["disabled"], Rn = { class: "tm-field__hint tm-tabular" }, zn = ["aria-busy"], Bn = {
 	key: 0,
-	style: {
-		padding: "24px",
-		"text-align": "center",
-		color: "var(--ui-color-text-secondary)"
-	}
-}, Bn = {
-	key: 1,
 	style: {
 		padding: "24px",
 		"text-align": "center",
 		color: "var(--ui-color-text-secondary)"
 	}
 }, Vn = {
+	key: 1,
+	style: {
+		padding: "24px",
+		"text-align": "center",
+		color: "var(--ui-color-text-secondary)"
+	}
+}, Hn = {
 	class: "tm-candidate-row__left",
 	style: {
 		"min-width": "0",
 		flex: "1"
 	}
-}, Hn = [
+}, Un = [
 	"checked",
 	"disabled",
 	"onChange"
-], Un = {
+], Wn = {
 	class: "tm-cell-stack",
 	style: { "min-width": "0" }
-}, Wn = {
+}, Gn = {
 	class: "tm-cell-primary",
 	style: { "flex-wrap": "wrap" }
-}, Gn = {
+}, Kn = {
 	class: "tm-mono",
 	style: { color: "var(--ui-color-text-muted)" }
-}, Kn = {
+}, qn = {
 	key: 0,
 	class: "tm-badge tm-badge--neutral"
-}, qn = {
+}, Jn = {
 	key: 1,
 	class: "tm-badge tm-badge--success"
-}, Jn = {
+}, Yn = {
 	key: 2,
 	class: "tm-badge tm-badge--neutral"
-}, Yn = {
+}, Xn = {
 	key: 3,
 	class: "tm-badge tm-badge--neutral"
-}, Xn = {
+}, Zn = {
 	key: 4,
 	class: "tm-badge tm-badge--danger"
-}, Zn = {
+}, Qn = {
 	key: 0,
 	class: "tm-cell-sub"
-}, Qn = { style: {
+}, $n = { style: {
 	display: "flex",
 	"align-items": "center",
 	gap: "6px",
 	flex: "none"
-} }, $n = {
+} }, er = {
 	key: 0,
 	class: "tm-badge tm-badge--warning"
-}, er = {
+}, tr = {
 	key: 2,
 	style: {
 		display: "flex",
@@ -1221,11 +1221,11 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 		"justify-content": "flex-end",
 		gap: "8px"
 	}
-}, tr = ["disabled"], nr = { class: "tm-field__hint tm-tabular" }, rr = ["disabled"], ir = { class: "tm-dialog__foot" }, ar = { style: {
+}, nr = ["disabled"], rr = { class: "tm-field__hint tm-tabular" }, ir = ["disabled"], ar = { class: "tm-dialog__foot" }, or = { style: {
 	display: "flex",
 	"align-items": "center",
 	gap: "10px"
-} }, or = { class: "tm-tabular" }, sr = ["disabled"], cr = { class: "tm-dialog__foot-right" }, lr = ["disabled"], ur = 20, dr = /* @__PURE__ */ n({
+} }, sr = { class: "tm-tabular" }, cr = ["disabled"], lr = { class: "tm-dialog__foot-right" }, ur = ["disabled"], dr = 20, fr = /* @__PURE__ */ n({
 	__name: "TeamCandidatePickerModal",
 	props: {
 		open: { type: Boolean },
@@ -1240,48 +1240,48 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 		"notify"
 	],
 	setup(t, { emit: n }) {
-		let i = t, c = n, l = E();
-		L(l, () => i.open && i.visible, () => i.visible);
-		let u = E(""), f = E(!0), g = E(!1), v = E(!1), b = E(!1), C = E(!1), w = E(1), T = E(0), k = E(!1), A = E(""), j = E([]), M = E([]), N = e({}), P = E(!1), F = E(""), R = E(!1), z = E(""), B = E(null), ne = null, V = null, H = null, U = x(() => i.open && i.visible), re = x(() => new Set(M.value)), W = x(() => Math.max(1, Math.ceil(T.value / ur))), ie = x(() => j.value.filter((e) => !e.disabled)), ae = x(() => ie.value.length > 0 && ie.value.every((e) => re.value.has(e.account.id)));
-		function oe(e) {
+		let i = t, c = n, l = D();
+		ne(l, () => i.open && i.visible, () => i.visible);
+		let u = D(""), d = D(!0), p = D(!1), _ = D(!1), y = D(!1), x = D(!1), w = D(1), T = D(0), E = D(!1), A = D(""), j = D([]), M = D([]), N = e({}), P = D(!1), F = D(""), I = D(!1), R = D(""), z = D(null), B = null, V = null, H = null, U = S(() => i.open && i.visible), re = S(() => new Set(M.value)), W = S(() => Math.max(1, Math.ceil(T.value / dr))), G = S(() => j.value.filter((e) => !e.disabled)), ie = S(() => G.value.length > 0 && G.value.every((e) => re.value.has(e.account.id)));
+		function ae(e) {
 			return e instanceof DOMException && e.name === "AbortError";
 		}
-		function G() {
-			H !== null && (window.clearTimeout(H), H = null), ne &&= (ne.abort(), null), V &&= (V.abort(), null), k.value = !1, R.value = !1;
-		}
 		function K() {
+			H !== null && (window.clearTimeout(H), H = null), B &&= (B.abort(), null), V &&= (V.abort(), null), E.value = !1, I.value = !1;
+		}
+		function q() {
 			M.value = [];
 			for (let e of Object.keys(N)) delete N[e];
 		}
-		function q() {
-			G(), u.value = "", f.value = !0, g.value = !1, v.value = !1, b.value = !1, C.value = !1, w.value = 1, T.value = 0, j.value = [], A.value = "", K(), P.value = !1, F.value = "", z.value = "", B.value = null;
+		function J() {
+			K(), u.value = "", d.value = !0, p.value = !1, _.value = !1, y.value = !1, x.value = !1, w.value = 1, T.value = 0, j.value = [], A.value = "", q(), P.value = !1, F.value = "", R.value = "", z.value = null;
 		}
-		function se() {
+		function oe() {
 			return {
 				page: w.value,
-				page_size: ur,
+				page_size: dr,
 				...u.value.trim() ? { q: u.value.trim() } : {},
-				scope: f.value ? "unassigned" : "all",
-				archived: C.value ? "all" : "0",
-				...g.value ? { has_access_token: "true" } : {},
-				...v.value ? { has_password: "true" } : {},
-				...b.value ? { totp_enabled: "true" } : {}
+				scope: d.value ? "unassigned" : "all",
+				archived: x.value ? "all" : "0",
+				...p.value ? { has_access_token: "true" } : {},
+				..._.value ? { has_password: "true" } : {},
+				...y.value ? { totp_enabled: "true" } : {}
 			};
 		}
 		async function Y() {
 			if (!U.value || !i.team) return;
-			ne && ne.abort();
+			B && B.abort();
 			let e = new AbortController();
-			ne = e, k.value = !0, A.value = "";
+			B = e, E.value = !0, A.value = "";
 			try {
-				let t = await i.api.listCandidates(i.team.id, se(), e.signal);
+				let t = await i.api.listCandidates(i.team.id, oe(), e.signal);
 				if (e.signal.aborted || !U.value) return;
 				j.value = t.items, T.value = t.total;
 			} catch (t) {
-				if (oe(t) || e.signal.aborted) return;
-				A.value = t instanceof I || t instanceof Error ? t.message : "加载候选账号失败";
+				if (ae(t) || e.signal.aborted) return;
+				A.value = t instanceof L || t instanceof Error ? t.message : "加载候选账号失败";
 			} finally {
-				ne === e && (ne = null, k.value = !1);
+				B === e && (B = null, E.value = !1);
 			}
 		}
 		function X() {
@@ -1295,26 +1295,26 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 		function Z() {
 			u.value = "", X();
 		}
-		function le(e, t) {
+		function Q(e, t) {
 			re.value.has(e) || (M.value = [...M.value, e]), t && !Object.hasOwn(N, e) && (N[e] = t);
 		}
-		function ue(e) {
+		function le(e) {
 			re.value.has(e) && (M.value = M.value.filter((t) => t !== e)), delete N[e];
 		}
-		function de(e, t, n) {
-			n && (re.value.has(e) ? ue(e) : le(e, t));
+		function ue(e, t, n) {
+			n && (re.value.has(e) ? le(e) : Q(e, t));
 		}
-		function fe() {
-			if (ae.value) {
-				let e = new Set(ie.value.map((e) => e.account.id));
+		function de() {
+			if (ie.value) {
+				let e = new Set(G.value.map((e) => e.account.id));
 				M.value = M.value.filter((t) => !e.has(t));
 				for (let t of e) delete N[t];
-			} else for (let e of ie.value) le(e.account.id, e.account.email);
+			} else for (let e of G.value) Q(e.account.id, e.account.email);
 		}
-		function pe(e) {
-			return e.category === "another_team" && e.other_teams.length ? `已归属「${e.other_teams.map((e) => e.display_name || e.name || e.workspace_id).join("、")}」` : e.reason_code ? J(e.reason_code) : me(e.category).label;
+		function fe(e) {
+			return e.category === "another_team" && e.other_teams.length ? `已归属「${e.other_teams.map((e) => e.display_name || e.name || e.workspace_id).join("、")}」` : e.reason_code ? se(e.reason_code) : $(e.category).label;
 		}
-		function me(e) {
+		function $(e) {
 			return {
 				new: {
 					label: "可加入",
@@ -1349,16 +1349,16 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 				tone: "neutral"
 			};
 		}
-		async function he() {
-			if (!i.team || R.value) return;
+		async function pe() {
+			if (!i.team || I.value) return;
 			let e = F.value.split(/[\r\n,;，；\t ]+/).map((e) => e.trim()).filter(Boolean);
 			if (!e.length) {
-				z.value = "请先粘贴邮箱地址或本地账号 ID";
+				R.value = "请先粘贴邮箱地址或本地账号 ID";
 				return;
 			}
 			V && V.abort();
 			let t = new AbortController();
-			V = t, R.value = !0, z.value = "";
+			V = t, I.value = !0, R.value = "";
 			try {
 				let n = await i.api.resolveCandidates(i.team.id, e, t.signal);
 				if (t.signal.aborted || !U.value) return;
@@ -1371,188 +1371,188 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 				else for (let t of e.candidates) t.disabled ? a.push({
 					email: t.account.email || `#${t.account.id}`,
 					account_id: t.account.id,
-					reason: pe(t)
-				}) : (le(t.account.id, t.account.email), r++);
-				B.value = a.length || o.length || s.length ? {
+					reason: fe(t)
+				}) : (Q(t.account.id, t.account.email), r++);
+				z.value = a.length || o.length || s.length ? {
 					matchedIneligible: a,
 					notFound: o,
 					ambiguous: s
-				} : null, r > 0 ? c("notify", `已解析并勾选 ${r} 个可选账号`) : B.value || c("notify", "没有可勾选的账号");
+				} : null, r > 0 ? c("notify", `已解析并勾选 ${r} 个可选账号`) : z.value || c("notify", "没有可勾选的账号");
 			} catch (e) {
-				if (oe(e) || t.signal.aborted) return;
-				z.value = e instanceof I || e instanceof Error ? e.message : "解析输入账号失败";
+				if (ae(e) || t.signal.aborted) return;
+				R.value = e instanceof L || e instanceof Error ? e.message : "解析输入账号失败";
 			} finally {
-				V === t && (V = null, R.value = !1);
+				V === t && (V = null, I.value = !1);
 			}
 		}
-		function ge(e) {
-			e < 1 || e > W.value || k.value || (w.value = e, Y());
+		function me(e) {
+			e < 1 || e > W.value || E.value || (w.value = e, Y());
 		}
-		function Q() {
+		function he() {
 			i.team && c("openAdvancedInAccounts", {
 				team_id: i.team.id,
 				effective_name: i.team.display_name || i.team.name || i.team.workspace_id
 			});
 		}
-		function _e() {
+		function ge() {
 			M.value.length && c("confirmCandidates", {
 				accountIds: [...M.value],
 				expectedEmails: { ...N }
 			});
 		}
-		function ve() {
-			G(), c("close");
+		function _e() {
+			K(), c("close");
 		}
-		function ye(e) {
+		function ve(e) {
 			let t = l.value;
 			if (!t || e.target !== t) return;
 			let n = t.getBoundingClientRect();
-			(n.width === 0 && n.height === 0 || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && ve();
+			(n.width === 0 && n.height === 0 || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && _e();
 		}
 		return a(() => [U.value, i.team?.id], ([e]) => {
-			e ? (q(), Y()) : G();
+			e ? (J(), Y()) : K();
 		}, { immediate: !0 }), ee(() => {
-			G();
-		}), (e, n) => (r(), D("dialog", {
+			K();
+		}), (e, n) => (r(), O("dialog", {
 			ref_key: "dialogRef",
 			ref: l,
 			class: "tm-dialog tm-dialog--xl",
 			"aria-labelledby": "teamCandidatePickerTitle",
-			"aria-busy": k.value || R.value,
-			onCancel: y(ve, ["prevent"]),
-			onClick: ye
+			"aria-busy": E.value || I.value,
+			onCancel: b(_e, ["prevent"]),
+			onClick: ve
 		}, [
-			_("div", nn, [_("div", null, [
-				n[13] ||= _("p", { class: "tm-dialog__kicker" }, "CANDIDATE PICKER", -1),
-				n[14] ||= _("h3", {
+			v("div", rn, [v("div", null, [
+				n[13] ||= v("p", { class: "tm-dialog__kicker" }, "CANDIDATE PICKER", -1),
+				n[14] ||= v("h3", {
 					id: "teamCandidatePickerTitle",
 					class: "tm-dialog__title"
 				}, " 选择待加入账号 ", -1),
-				_("p", rn, [t.team ? (r(), D(m, { key: 0 }, [
-					n[10] ||= O(" 目标 Team：", -1),
-					_("strong", null, S(t.team.display_name || t.team.name || t.team.workspace_id), 1),
-					n[11] ||= O(" （", -1),
-					_("span", an, S(t.team.workspace_id), 1),
-					n[12] ||= O("），默认聚焦未归属任何 Team 的账号。 ", -1)
-				], 64)) : d("", !0)])
-			]), _("div", on, [_("button", {
+				v("p", an, [t.team ? (r(), O(h, { key: 0 }, [
+					n[10] ||= k(" 目标 Team：", -1),
+					v("strong", null, C(t.team.display_name || t.team.name || t.team.workspace_id), 1),
+					n[11] ||= k(" （", -1),
+					v("span", on, C(t.team.workspace_id), 1),
+					n[12] ||= k("），默认聚焦未归属任何 Team 的账号。 ", -1)
+				], 64)) : f("", !0)])
+			]), v("div", sn, [v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--soft tm-btn--sm",
 				disabled: !t.team,
-				onClick: Q
-			}, " 去账号页高级筛选选人 → ", 8, sn), _("button", {
+				onClick: he
+			}, " 去账号页高级筛选选人 → ", 8, cn), v("button", {
 				type: "button",
 				class: "tm-dialog__close",
 				"aria-label": "关闭候选选人器",
-				onClick: ve
+				onClick: _e
 			}, " × ")])]),
-			_("div", cn, [
-				_("div", ln, [_("div", un, [
-					n[15] ||= _("svg", {
+			v("div", ln, [
+				v("div", un, [v("div", dn, [
+					n[15] ||= v("svg", {
 						class: "tm-search-box__icon",
 						viewBox: "0 0 24 24",
 						"aria-hidden": "true"
-					}, [_("circle", {
+					}, [v("circle", {
 						cx: "11",
 						cy: "11",
 						r: "7"
-					}), _("path", { d: "m20 20-3.5-3.5" })], -1),
-					o(_("input", {
+					}), v("path", { d: "m20 20-3.5-3.5" })], -1),
+					o(v("input", {
 						"onUpdate:modelValue": n[0] ||= (e) => u.value = e,
 						type: "search",
 						placeholder: "搜索候选账号邮箱或 #ID…",
 						"aria-label": "搜索候选账号",
 						onInput: ce,
-						onKeydown: p(y(X, ["prevent"]), ["enter"])
-					}, null, 40, dn), [[te, u.value]]),
-					u.value ? (r(), D("button", {
+						onKeydown: m(b(X, ["prevent"]), ["enter"])
+					}, null, 40, fn), [[te, u.value]]),
+					u.value ? (r(), O("button", {
 						key: 0,
 						type: "button",
 						class: "tm-search-box__clear",
 						"aria-label": "清空搜索",
 						onClick: Z
-					}, " × ")) : d("", !0)
-				]), _("button", {
+					}, " × ")) : f("", !0)
+				]), v("button", {
 					type: "button",
 					class: "tm-btn tm-btn--sm",
 					onClick: n[1] ||= (e) => P.value = !P.value
-				}, S(P.value ? "收起批量粘贴解析" : "批量粘贴邮箱或账号 ID"), 1)]),
-				_("div", fn, [
-					_("button", {
+				}, C(P.value ? "收起批量粘贴解析" : "批量粘贴邮箱或账号 ID"), 1)]),
+				v("div", pn, [
+					v("button", {
 						type: "button",
-						class: h(["tm-pill-toggle", { "is-active": f.value }]),
+						class: g(["tm-pill-toggle", { "is-active": d.value }]),
 						onClick: n[2] ||= (e) => {
-							f.value = !f.value, X();
+							d.value = !d.value, X();
 						}
 					}, " 仅未归属任何 Team ", 2),
-					_("button", {
+					v("button", {
 						type: "button",
-						class: h(["tm-pill-toggle", { "is-active": g.value }]),
+						class: g(["tm-pill-toggle", { "is-active": p.value }]),
 						onClick: n[3] ||= (e) => {
-							g.value = !g.value, X();
+							p.value = !p.value, X();
 						}
 					}, " 有 Token ", 2),
-					_("button", {
+					v("button", {
 						type: "button",
-						class: h(["tm-pill-toggle", { "is-active": v.value }]),
+						class: g(["tm-pill-toggle", { "is-active": _.value }]),
 						onClick: n[4] ||= (e) => {
-							v.value = !v.value, X();
+							_.value = !_.value, X();
 						}
 					}, " 有密码 ", 2),
-					_("button", {
+					v("button", {
 						type: "button",
-						class: h(["tm-pill-toggle", { "is-active": b.value }]),
+						class: g(["tm-pill-toggle", { "is-active": y.value }]),
 						onClick: n[5] ||= (e) => {
-							b.value = !b.value, X();
+							y.value = !y.value, X();
 						}
 					}, " 已启用 2FA ", 2),
-					_("button", {
+					v("button", {
 						type: "button",
-						class: h(["tm-pill-toggle", { "is-active": C.value }]),
+						class: g(["tm-pill-toggle", { "is-active": x.value }]),
 						onClick: n[6] ||= (e) => {
-							C.value = !C.value, X();
+							x.value = !x.value, X();
 						}
 					}, " 包含归档账号 ", 2)
 				]),
-				P.value ? (r(), D("section", pn, [
-					_("div", mn, [n[16] ||= _("div", { style: {
+				P.value ? (r(), O("section", mn, [
+					v("div", hn, [n[16] ||= v("div", { style: {
 						display: "flex",
 						"align-items": "center",
 						"justify-content": "space-between",
 						gap: "8px"
-					} }, [_("span", { class: "tm-field__label" }, "粘贴多行或逗号分隔的邮箱 / 本地账号 ID"), _("span", { class: "tm-field__hint" }, "仅查询本地账号集合，不触发登录或远端请求")], -1), o(_("textarea", {
+					} }, [v("span", { class: "tm-field__label" }, "粘贴多行或逗号分隔的邮箱 / 本地账号 ID"), v("span", { class: "tm-field__hint" }, "仅查询本地账号集合，不触发登录或远端请求")], -1), o(v("textarea", {
 						"onUpdate:modelValue": n[7] ||= (e) => F.value = e,
 						rows: "3",
 						placeholder: "例如：\nuser-a@example.com\n1024, 1025",
-						disabled: R.value
-					}, null, 8, hn), [[te, F.value]])]),
-					_("div", gn, [z.value ? (r(), D("span", _n, S(z.value), 1)) : (r(), D("span", vn, "系统将自动识别可选账号并勾选，列出未命中与同名冲突项")), _("button", {
+						disabled: I.value
+					}, null, 8, gn), [[te, F.value]])]),
+					v("div", _n, [R.value ? (r(), O("span", vn, C(R.value), 1)) : (r(), O("span", yn, "系统将自动识别可选账号并勾选，列出未命中与同名冲突项")), v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--soft tm-btn--sm",
-						disabled: R.value,
-						onClick: he
-					}, S(R.value ? "解析中…" : "解析并勾选"), 9, yn)]),
-					B.value ? (r(), D("div", bn, [
-						_("div", xn, [
-							B.value.matchedIneligible.length ? (r(), D("span", Sn, [
-								n[17] ||= O(" 不可选跳过：", -1),
-								_("strong", null, S(B.value.matchedIneligible.length), 1),
-								n[18] ||= O(" 个 ", -1)
-							])) : d("", !0),
-							B.value.notFound.length ? (r(), D("span", Cn, [
-								n[19] ||= O(" 未找到：", -1),
-								_("strong", null, S(B.value.notFound.length), 1),
-								n[20] ||= O(" 项 ", -1)
-							])) : d("", !0),
-							B.value.ambiguous.length ? (r(), D("span", wn, [
-								n[21] ||= O(" 同名冲突：", -1),
-								_("strong", null, S(B.value.ambiguous.length), 1),
-								n[22] ||= O(" 项 ", -1)
-							])) : d("", !0)
+						disabled: I.value,
+						onClick: pe
+					}, C(I.value ? "解析中…" : "解析并勾选"), 9, bn)]),
+					z.value ? (r(), O("div", xn, [
+						v("div", Sn, [
+							z.value.matchedIneligible.length ? (r(), O("span", Cn, [
+								n[17] ||= k(" 不可选跳过：", -1),
+								v("strong", null, C(z.value.matchedIneligible.length), 1),
+								n[18] ||= k(" 个 ", -1)
+							])) : f("", !0),
+							z.value.notFound.length ? (r(), O("span", wn, [
+								n[19] ||= k(" 未找到：", -1),
+								v("strong", null, C(z.value.notFound.length), 1),
+								n[20] ||= k(" 项 ", -1)
+							])) : f("", !0),
+							z.value.ambiguous.length ? (r(), O("span", Tn, [
+								n[21] ||= k(" 同名冲突：", -1),
+								v("strong", null, C(z.value.ambiguous.length), 1),
+								n[22] ||= k(" 项 ", -1)
+							])) : f("", !0)
 						]),
-						B.value.matchedIneligible.length ? (r(), D("div", Tn, [n[23] ||= _("strong", null, "不可选明细：", -1), (r(!0), D(m, null, s(B.value.matchedIneligible, (e) => (r(), D("div", { key: `skip:${e.account_id}` }, S(e.email) + " (#" + S(e.account_id) + ") — " + S(e.reason), 1))), 128))])) : d("", !0),
-						B.value.notFound.length ? (r(), D("div", En, " 未找到项：" + S(B.value.notFound.join("、")), 1)) : d("", !0),
-						B.value.ambiguous.length ? (r(), D("div", Dn, [n[25] ||= _("strong", null, "同名/多匹配冲突（请手工核对具体 #account_id 后勾选）：", -1), (r(!0), D(m, null, s(B.value.ambiguous, (e) => (r(), D("div", {
+						z.value.matchedIneligible.length ? (r(), O("div", En, [n[23] ||= v("strong", null, "不可选明细：", -1), (r(!0), O(h, null, s(z.value.matchedIneligible, (e) => (r(), O("div", { key: `skip:${e.account_id}` }, C(e.email) + " (#" + C(e.account_id) + ") — " + C(e.reason), 1))), 128))])) : f("", !0),
+						z.value.notFound.length ? (r(), O("div", Dn, " 未找到项：" + C(z.value.notFound.join("、")), 1)) : f("", !0),
+						z.value.ambiguous.length ? (r(), O("div", On, [n[25] ||= v("strong", null, "同名/多匹配冲突（请手工核对具体 #account_id 后勾选）：", -1), (r(!0), O(h, null, s(z.value.ambiguous, (e) => (r(), O("div", {
 							key: e.input,
 							style: {
 								padding: "8px 10px",
@@ -1562,7 +1562,7 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 								display: "grid",
 								gap: "5px"
 							}
-						}, [_("div", null, [n[24] ||= O("输入项：", -1), _("span", On, S(e.input), 1)]), (r(!0), D(m, null, s(e.candidates, (e) => (r(), D("label", {
+						}, [v("div", null, [n[24] ||= k("输入项：", -1), v("span", kn, C(e.input), 1)]), (r(!0), O(h, null, s(e.candidates, (e) => (r(), O("label", {
 							key: e.account.id,
 							style: {
 								display: "flex",
@@ -1570,96 +1570,96 @@ var Le = ["aria-busy"], Re = { class: "tm-dialog__head" }, ze = { class: "tm-dia
 								gap: "8px"
 							}
 						}, [
-							_("input", {
+							v("input", {
 								type: "checkbox",
 								checked: re.value.has(e.account.id),
 								disabled: e.disabled,
-								onChange: (t) => de(e.account.id, e.account.email, !e.disabled)
-							}, null, 40, kn),
-							_("span", null, S(e.account.email), 1),
-							_("span", An, "#" + S(e.account.id), 1),
-							e.account.archived ? (r(), D("span", jn, "已归档")) : d("", !0),
-							_("span", { class: h(["tm-badge", `tm-badge--${me(e.category).tone}`]) }, S(me(e.category).label), 3),
-							e.disabled && e.reason_code ? (r(), D("span", Mn, S(pe(e)), 1)) : d("", !0)
-						]))), 128))]))), 128))])) : d("", !0)
-					])) : d("", !0)
-				])) : d("", !0),
-				A.value ? (r(), D("div", Nn, [_("div", Pn, S(A.value), 1), _("button", {
+								onChange: (t) => ue(e.account.id, e.account.email, !e.disabled)
+							}, null, 40, An),
+							v("span", null, C(e.account.email), 1),
+							v("span", jn, "#" + C(e.account.id), 1),
+							e.account.archived ? (r(), O("span", Mn, "已归档")) : f("", !0),
+							v("span", { class: g(["tm-badge", `tm-badge--${$(e.category).tone}`]) }, C($(e.category).label), 3),
+							e.disabled && e.reason_code ? (r(), O("span", Nn, C(fe(e)), 1)) : f("", !0)
+						]))), 128))]))), 128))])) : f("", !0)
+					])) : f("", !0)
+				])) : f("", !0),
+				A.value ? (r(), O("div", Pn, [v("div", Fn, C(A.value), 1), v("button", {
 					type: "button",
 					class: "tm-btn tm-btn--sm",
 					onClick: Y
-				}, "重试")])) : d("", !0),
-				_("div", Fn, [_("button", {
+				}, "重试")])) : f("", !0),
+				v("div", In, [v("button", {
 					type: "button",
 					class: "tm-link-btn",
-					disabled: !ie.value.length,
-					onClick: fe
-				}, S(ae.value ? "取消勾选本页可选" : `全选本页可选 (${ie.value.length})`), 9, In), _("span", Ln, " 共 " + S(T.value) + " 条候选 · 第 " + S(w.value) + " / " + S(W.value) + " 页 ", 1)]),
-				_("div", {
+					disabled: !G.value.length,
+					onClick: de
+				}, C(ie.value ? "取消勾选本页可选" : `全选本页可选 (${G.value.length})`), 9, Ln), v("span", Rn, " 共 " + C(T.value) + " 条候选 · 第 " + C(w.value) + " / " + C(W.value) + " 页 ", 1)]),
+				v("div", {
 					class: "tm-candidate-list",
-					"aria-busy": k.value
-				}, [k.value && !j.value.length ? (r(), D("div", zn, " 正在加载候选账号… ")) : j.value.length ? d("", !0) : (r(), D("div", Bn, " 当前筛选条件下暂无候选账号，可放宽筛选或使用批量粘贴。 ")), (r(!0), D(m, null, s(j.value, (e) => (r(), D("label", {
+					"aria-busy": E.value
+				}, [E.value && !j.value.length ? (r(), O("div", Bn, " 正在加载候选账号… ")) : j.value.length ? f("", !0) : (r(), O("div", Vn, " 当前筛选条件下暂无候选账号，可放宽筛选或使用批量粘贴。 ")), (r(!0), O(h, null, s(j.value, (e) => (r(), O("label", {
 					key: e.account.id,
-					class: h(["tm-candidate-row", { "is-disabled": e.disabled }])
-				}, [_("div", Vn, [_("input", {
+					class: g(["tm-candidate-row", { "is-disabled": e.disabled }])
+				}, [v("div", Hn, [v("input", {
 					type: "checkbox",
 					checked: re.value.has(e.account.id),
 					disabled: e.disabled,
-					onChange: (t) => de(e.account.id, e.account.email, !e.disabled)
-				}, null, 40, Hn), _("div", Un, [_("div", Wn, [
-					_("span", null, S(e.account.email), 1),
-					_("span", Gn, "#" + S(e.account.id), 1),
-					e.account.archived ? (r(), D("span", Kn, "已归档")) : d("", !0),
-					e.has_access_token ? (r(), D("span", qn, "Token")) : d("", !0),
-					e.has_password ? (r(), D("span", Jn, "密码")) : d("", !0),
-					e.totp_enabled ? (r(), D("span", Yn, "2FA")) : d("", !0),
-					e.email_status === "invalid" ? (r(), D("span", Xn, "邮箱失效")) : d("", !0)
-				]), e.disabled || e.other_teams.length ? (r(), D("div", Zn, S(pe(e)), 1)) : d("", !0)])]), _("div", Qn, [e.category === "another_team" && e.other_teams.length ? (r(), D("span", $n, S(e.other_teams.map((e) => e.display_name || e.name || e.workspace_id).join("、")), 1)) : d("", !0), _("span", { class: h(["tm-badge", `tm-badge--${me(e.category).tone}`]) }, S(me(e.category).label), 3)])], 2))), 128))], 8, Rn),
-				W.value > 1 ? (r(), D("div", er, [
-					_("button", {
+					onChange: (t) => ue(e.account.id, e.account.email, !e.disabled)
+				}, null, 40, Un), v("div", Wn, [v("div", Gn, [
+					v("span", null, C(e.account.email), 1),
+					v("span", Kn, "#" + C(e.account.id), 1),
+					e.account.archived ? (r(), O("span", qn, "已归档")) : f("", !0),
+					e.has_access_token ? (r(), O("span", Jn, "Token")) : f("", !0),
+					e.has_password ? (r(), O("span", Yn, "密码")) : f("", !0),
+					e.totp_enabled ? (r(), O("span", Xn, "2FA")) : f("", !0),
+					e.email_status === "invalid" ? (r(), O("span", Zn, "邮箱失效")) : f("", !0)
+				]), e.disabled || e.other_teams.length ? (r(), O("div", Qn, C(fe(e)), 1)) : f("", !0)])]), v("div", $n, [e.category === "another_team" && e.other_teams.length ? (r(), O("span", er, C(e.other_teams.map((e) => e.display_name || e.name || e.workspace_id).join("、")), 1)) : f("", !0), v("span", { class: g(["tm-badge", `tm-badge--${$(e.category).tone}`]) }, C($(e.category).label), 3)])], 2))), 128))], 8, zn),
+				W.value > 1 ? (r(), O("div", tr, [
+					v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--sm",
-						disabled: w.value <= 1 || k.value,
-						onClick: n[8] ||= (e) => ge(w.value - 1)
-					}, " 上一页 ", 8, tr),
-					_("span", nr, S(w.value) + " / " + S(W.value), 1),
-					_("button", {
+						disabled: w.value <= 1 || E.value,
+						onClick: n[8] ||= (e) => me(w.value - 1)
+					}, " 上一页 ", 8, nr),
+					v("span", rr, C(w.value) + " / " + C(W.value), 1),
+					v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--sm",
-						disabled: w.value >= W.value || k.value,
-						onClick: n[9] ||= (e) => ge(w.value + 1)
-					}, " 下一页 ", 8, rr)
-				])) : d("", !0)
+						disabled: w.value >= W.value || E.value,
+						onClick: n[9] ||= (e) => me(w.value + 1)
+					}, " 下一页 ", 8, ir)
+				])) : f("", !0)
 			]),
-			_("div", ir, [_("div", ar, [_("strong", or, "已选 " + S(M.value.length) + " 个候选账号", 1), _("button", {
+			v("div", ar, [v("div", or, [v("strong", sr, "已选 " + C(M.value.length) + " 个候选账号", 1), v("button", {
 				type: "button",
 				class: "tm-link-btn",
 				disabled: !M.value.length,
-				onClick: K
-			}, " 清空已选 ", 8, sr)]), _("div", cr, [_("button", {
+				onClick: q
+			}, " 清空已选 ", 8, cr)]), v("div", lr, [v("button", {
 				type: "button",
 				class: "tm-btn",
-				onClick: ve
-			}, "取消"), _("button", {
+				onClick: _e
+			}, "取消"), v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--primary",
 				disabled: !M.value.length,
-				onClick: _e
-			}, " 下一步：本地预览与席位核对 ", 8, lr)])])
-		], 40, tn));
+				onClick: ge
+			}, " 下一步：本地预览与席位核对 ", 8, ur)])])
+		], 40, nn));
 	}
 });
 // src/features/teams/useTeamPolling.ts
-function fr() {
+function pr() {
 	return typeof document < "u" && !!document.hidden;
 }
-function pr(e) {
-	let t = Math.max(500, e.intervalMs ?? 3e3), n = E(!1), r, i = !1, o = !1, s = 0, c;
+function mr(e) {
+	let t = Math.max(500, e.intervalMs ?? 3e3), n = D(!1), r, i = !1, o = !1, s = 0, c;
 	function u() {
 		r !== void 0 && (clearTimeout(r), r = void 0), n.value = !1;
 	}
 	function d() {
-		return !o && e.visible() && !fr() && e.shouldPoll();
+		return !o && e.visible() && !pr() && e.shouldPoll();
 	}
 	function f(e) {
 		u(), d() && e === s && (n.value = !0, r = setTimeout(() => {
@@ -1691,7 +1691,7 @@ function pr(e) {
 		d() ? e ? m() : r === void 0 && !i && f(s) : h();
 	}
 	function _() {
-		fr() ? h() : g(!0);
+		pr() ? h() : g(!0);
 	}
 	return typeof document < "u" && document.addEventListener("visibilitychange", _), a([() => e.visible(), () => e.shouldPoll()], ([e, t], n) => {
 		g(n?.[0] === !1 && e === !0 && t);
@@ -1704,36 +1704,36 @@ function pr(e) {
 	};
 }
 // src/features/teams/TeamInvitationsTab.vue?vue&type=script&setup=true&lang.ts
-var mr = {
+var hr = {
 	class: "ui-list",
 	"aria-label": "邀请与入组记录"
-}, hr = { class: "ui-list-count" }, gr = { key: 0 }, _r = { class: "tm-search-box" }, vr = ["disabled"], yr = ["disabled"], br = ["disabled"], xr = {
+}, gr = { class: "ui-list-count" }, _r = { key: 0 }, vr = { class: "tm-search-box" }, yr = ["disabled"], br = ["disabled"], xr = ["disabled"], Sr = {
 	key: 0,
 	class: "ui-list-bulkbar"
-}, Sr = { class: "ui-list-bulkbar__count" }, Cr = ["aria-busy"], wr = { scope: "col" }, Tr = { style: {
+}, Cr = { class: "ui-list-bulkbar__count" }, wr = ["aria-busy"], Tr = { scope: "col" }, Er = { style: {
 	display: "inline-flex",
 	"align-items": "center",
 	gap: "10px"
-} }, Er = [
+} }, Dr = [
 	"checked",
 	"indeterminate",
 	"disabled"
-], Dr = { scope: "col" }, Or = { style: {
+], Or = { scope: "col" }, kr = { style: {
 	display: "grid",
 	gap: "10px"
-} }, kr = { class: "tm-field" }, Ar = ["value"], jr = ["value"], Mr = { class: "tm-field" }, Nr = ["value"], Pr = ["value"], Fr = { class: "list-filter-actions" }, Ir = { scope: "col" }, Lr = { style: {
+} }, Ar = { class: "tm-field" }, jr = ["value"], Mr = ["value"], Nr = { class: "tm-field" }, Pr = ["value"], Fr = ["value"], Ir = { class: "list-filter-actions" }, Lr = { scope: "col" }, Rr = { style: {
 	display: "grid",
 	gap: "10px"
-} }, Rr = { class: "tm-field" }, zr = ["value"], Br = ["value"], Vr = { class: "tm-field" }, Hr = ["value"], Ur = ["value"], Wr = { class: "list-filter-actions" }, Gr = { scope: "col" }, Kr = { scope: "col" }, qr = { "data-label": "目标账号" }, Jr = { style: {
+} }, zr = { class: "tm-field" }, Br = ["value"], Vr = ["value"], Hr = { class: "tm-field" }, Ur = ["value"], Wr = ["value"], Gr = { class: "list-filter-actions" }, Kr = { scope: "col" }, qr = { scope: "col" }, Jr = { "data-label": "目标账号" }, Yr = { style: {
 	display: "flex",
 	"align-items": "flex-start",
 	gap: "10px",
 	"min-width": "0"
-} }, Yr = [
+} }, Xr = [
 	"aria-label",
 	"checked",
 	"onChange"
-], Xr = { class: "tm-cell-stack" }, Zr = { class: "tm-cell-primary" }, Qr = ["title"], $r = {
+], Zr = { class: "tm-cell-stack" }, Qr = { class: "tm-cell-primary" }, $r = ["title"], ei = {
 	class: "tm-cell-sub",
 	style: {
 		display: "flex",
@@ -1741,16 +1741,16 @@ var mr = {
 		gap: "6px",
 		"flex-wrap": "wrap"
 	}
-}, ei = ["onClick"], ti = {
+}, ti = ["onClick"], ni = {
 	key: 2,
 	class: "tm-badge tm-badge--neutral"
-}, ni = { "data-label": "业务事实" }, ri = { class: "tm-cell-stack" }, ii = { class: "tm-cell-primary" }, ai = { class: "tm-cell-sub" }, oi = { "data-label": "执行与阶段" }, si = { class: "tm-cell-stack" }, ci = { class: "tm-cell-primary" }, li = {
+}, ri = { "data-label": "业务事实" }, ii = { class: "tm-cell-stack" }, ai = { class: "tm-cell-primary" }, oi = { class: "tm-cell-sub" }, si = { "data-label": "执行与阶段" }, ci = { class: "tm-cell-stack" }, li = { class: "tm-cell-primary" }, ui = {
 	key: 0,
 	class: "tm-badge__dot"
-}, ui = ["title"], di = { "data-label": "结果摘要" }, fi = { key: 0 }, pi = { class: "tm-mono" }, mi = { "data-label": "时间" }, hi = { class: "tm-cell-stack" }, gi = { class: "tm-cell-sub" }, _i = { class: "tm-cell-sub" }, vi = { "data-label": "操作" }, yi = { class: "tm-row-actions" }, bi = ["disabled", "onClick"], xi = ["disabled", "onClick"], Si = ["onClick"], Ci = {
+}, di = ["title"], fi = { "data-label": "结果摘要" }, pi = { key: 0 }, mi = { class: "tm-mono" }, hi = { "data-label": "时间" }, gi = { class: "tm-cell-stack" }, _i = { class: "tm-cell-sub" }, vi = { class: "tm-cell-sub" }, yi = { "data-label": "操作" }, bi = { class: "tm-row-actions" }, xi = ["disabled", "onClick"], Si = ["disabled", "onClick"], Ci = ["onClick"], wi = {
 	key: 3,
 	class: "tm-cell-sub"
-}, wi = /* @__PURE__ */ n({
+}, Ti = /* @__PURE__ */ n({
 	__name: "TeamInvitationsTab",
 	props: {
 		api: {},
@@ -1761,7 +1761,7 @@ var mr = {
 	},
 	emits: ["refresh-team", "clear-join-request"],
 	setup(t, { expose: n, emit: c }) {
-		let l = t, f = c, v = [
+		let l = t, d = c, p = [
 			{
 				value: "not_sent",
 				label: "未发邀请"
@@ -1786,7 +1786,7 @@ var mr = {
 				value: "unconfirmed",
 				label: "邀请待确认"
 			}
-		], C = [
+		], y = [
 			{
 				value: "joined",
 				label: "已加入"
@@ -1799,10 +1799,10 @@ var mr = {
 				value: "unconfirmed",
 				label: "待确认"
 			}
-		], T = Object.entries(xe).map(([e, t]) => ({
+		], w = Object.entries(xe).map(([e, t]) => ({
 			value: e,
 			label: t
-		})), A = Object.entries(Te).map(([e, t]) => ({
+		})), E = Object.entries(Te).map(([e, t]) => ({
 			value: e,
 			label: t
 		})), j = e({
@@ -1814,7 +1814,7 @@ var mr = {
 			execution_status: "",
 			stage: "",
 			join_request_id: l.joinRequestId || ""
-		}), M = E(""), N = E(null), P = E(!1), F = E(!1), I = E(""), L = E([]), R = E(0), z = E({}), B = E(l.joinRequestId || ""), oe = E(!!l.joinRequestId), G = E(/* @__PURE__ */ new Set()), K = E(/* @__PURE__ */ new Set()), q = E(/* @__PURE__ */ new Set()), { widths: se, total: J, resize: Y, resizeWithKeyboard: X } = ne({
+		}), M = D(""), N = D(null), P = D(!1), F = D(!1), I = D(""), L = D([]), ne = D(0), R = D({}), z = D(l.joinRequestId || ""), B = D(!!l.joinRequestId), K = D(/* @__PURE__ */ new Set()), q = D(/* @__PURE__ */ new Set()), J = D(/* @__PURE__ */ new Set()), { widths: oe, total: Y, resize: se, resizeWithKeyboard: X } = V({
 			defaults: [
 				215,
 				132,
@@ -1826,40 +1826,40 @@ var mr = {
 			storageKey: "turb_team_invitations_column_widths_v2",
 			min: 90,
 			max: 640
-		}), ce, Z = null, le = 0, ue = 0;
-		function de() {
-			let e = l.teamId, t = ue;
+		}), ce, Z = null, Q = 0, le = 0;
+		function ue() {
+			let e = l.teamId, t = le;
 			return {
 				teamId: e,
-				current: () => t === ue && e === l.teamId
+				current: () => t === le && e === l.teamId
 			};
 		}
-		function fe(e) {
+		function de(e) {
 			return `tm-badge--${e}`;
 		}
-		function pe(e, t) {
-			let n = z.value[e];
+		function fe(e, t) {
+			let n = R.value[e];
 			if (!n) return null;
 			let r = n.find((e) => e.value === t);
 			return r ? r.count : null;
 		}
-		let me = x(() => L.value.length > 0 && L.value.every((e) => G.value.has(e.id))), he = x(() => !me.value && L.value.some((e) => G.value.has(e.id))), ge = x(() => G.value.size ? K.value.size === 0 : L.value.some((e) => !$(e))), Q = x(() => {
-			let e = G.value.size, t = K.value.size;
-			return e && t ? t === e ? "批量重试发送" : "批量重试处理" : !e && L.value.length && L.value.every($) ? "批量重试发送" : "批量重跑";
+		let $ = S(() => L.value.length > 0 && L.value.every((e) => K.value.has(e.id))), pe = S(() => !$.value && L.value.some((e) => K.value.has(e.id))), me = S(() => K.value.size ? q.value.size === 0 : L.value.some((e) => !Me(e))), he = S(() => {
+			let e = K.value.size, t = q.value.size;
+			return e && t ? t === e ? "批量重试发送" : "批量重试处理" : !e && L.value.length && L.value.every(Me) ? "批量重试发送" : "批量重跑";
 		});
-		function ve(e) {
-			let t = new Set(G.value), n = new Set(K.value);
-			for (let r of L.value) e ? (t.add(r.id), $(r) && n.add(r.id)) : (t.delete(r.id), n.delete(r.id));
-			G.value = t, K.value = n;
+		function ge(e) {
+			let t = new Set(K.value), n = new Set(q.value);
+			for (let r of L.value) e ? (t.add(r.id), Me(r) && n.add(r.id)) : (t.delete(r.id), n.delete(r.id));
+			K.value = t, q.value = n;
 		}
-		function ye(e, t) {
-			let n = new Set(G.value), r = new Set(K.value);
-			t ? (n.add(e.id), $(e) && r.add(e.id)) : (n.delete(e.id), r.delete(e.id)), G.value = n, K.value = r;
+		function ve(e, t) {
+			let n = new Set(K.value), r = new Set(q.value);
+			t ? (n.add(e.id), Me(e) && r.add(e.id)) : (n.delete(e.id), r.delete(e.id)), K.value = n, q.value = r;
 		}
-		function we() {
-			G.value = /* @__PURE__ */ new Set(), K.value = /* @__PURE__ */ new Set();
+		function ye() {
+			K.value = /* @__PURE__ */ new Set(), q.value = /* @__PURE__ */ new Set();
 		}
-		let De = x(() => {
+		let we = S(() => {
 			let e = [];
 			return j.join_request_id && e.push({
 				key: "join_request_id",
@@ -1886,14 +1886,14 @@ var mr = {
 				label: `阶段：${Ee(j.stage)}`,
 				removeLabel: "清除阶段筛选"
 			}), e;
-		}), Oe = x(() => De.value.length > 0);
-		function ke(e) {
-			e === "q" ? (clearTimeout(ce), M.value = "", j.q = "") : e === "join_request_id" ? (j.join_request_id = "", f("clear-join-request")) : e === "invitation_state" ? j.invitation_state = "" : e === "membership_state" ? j.membership_state = "" : e === "execution_status" ? j.execution_status = "" : e === "stage" && (j.stage = ""), j.page = 1, ze();
+		}), De = S(() => we.value.length > 0);
+		function Oe(e) {
+			e === "q" ? (clearTimeout(ce), M.value = "", j.q = "") : e === "join_request_id" ? (j.join_request_id = "", d("clear-join-request")) : e === "invitation_state" ? j.invitation_state = "" : e === "membership_state" ? j.membership_state = "" : e === "execution_status" ? j.execution_status = "" : e === "stage" && (j.stage = ""), j.page = 1, ze();
+		}
+		function ke() {
+			clearTimeout(ce), M.value = "", j.q = "", j.invitation_state = "", j.membership_state = "", j.execution_status = "", j.stage = "", j.join_request_id && (j.join_request_id = "", d("clear-join-request")), j.page = 1, ze();
 		}
 		function Ae() {
-			clearTimeout(ce), M.value = "", j.q = "", j.invitation_state = "", j.membership_state = "", j.execution_status = "", j.stage = "", j.join_request_id && (j.join_request_id = "", f("clear-join-request")), j.page = 1, ze();
-		}
-		function Pe() {
 			clearTimeout(ce), M.value = "", j.q !== "" && (j.q = "", j.page = 1, ze());
 		}
 		function Fe(e, t) {
@@ -1913,7 +1913,7 @@ var mr = {
 			Z?.abort();
 			let t = new AbortController();
 			Z = t;
-			let n = ++le, r = l.teamId;
+			let n = ++Q, r = l.teamId;
 			e.silent || (P.value = !0), I.value = "";
 			let i = {
 				page: j.page,
@@ -1928,77 +1928,77 @@ var mr = {
 			};
 			try {
 				let e = await l.api.listInvitations(r, i, t.signal);
-				if (t.signal.aborted || n !== le || l.teamId !== r) return;
-				if (L.value = e.items, R.value = e.total, B.value) {
-					let e = await l.api.getJoinRequest(r, B.value, {
+				if (t.signal.aborted || n !== Q || l.teamId !== r) return;
+				if (L.value = e.items, ne.value = e.total, z.value) {
+					let e = await l.api.getJoinRequest(r, z.value, {
 						page: 1,
 						page_size: 1
 					}, t.signal);
-					if (t.signal.aborted || n !== le) return;
-					oe.value = ["preparing", ...Se].includes(e.request.status);
+					if (t.signal.aborted || n !== Q) return;
+					B.value = ["preparing", ...Se].includes(e.request.status);
 				}
-				e.facets && Object.keys(e.facets).length > 0 && (z.value = e.facets);
+				e.facets && Object.keys(e.facets).length > 0 && (R.value = e.facets);
 			} catch (r) {
-				if (t.signal.aborted || n !== le) return;
+				if (t.signal.aborted || n !== Q) return;
 				let i = r instanceof Error ? r.message : "加载邀请与入组记录失败";
 				e.silent || (I.value = i);
 			} finally {
-				Z === t && (Z = null), n === le && (P.value = !1);
+				Z === t && (Z = null), n === Q && (P.value = !1);
 			}
 		}
 		async function Be(e) {
-			if ($(e)) return;
-			let t = de(), n = new Set(q.value);
-			n.add(e.id), q.value = n;
+			if (Me(e)) return;
+			let t = ue(), n = new Set(J.value);
+			n.add(e.id), J.value = n;
 			try {
 				let n = await l.api.continueInvitation(t.teamId, e.id);
 				if (!t.current()) return;
-				B.value = n.id, oe.value = !0, l.callbacks.notify(n.reused ? `已复用当前进行中的入组执行（${e.email_snapshot}）` : `已受理继续加入（${e.email_snapshot}）`), await ze({
+				z.value = n.id, B.value = !0, l.callbacks.notify(n.reused ? `已复用当前进行中的入组执行（${e.email_snapshot}）` : `已受理继续加入（${e.email_snapshot}）`), await ze({
 					silent: !0,
 					includeFacets: 0
-				}), t.current() && f("refresh-team");
+				}), t.current() && d("refresh-team");
 			} catch (e) {
 				if (!t.current()) return;
 				l.callbacks.notify(e instanceof Error ? e.message : "继续加入提交失败");
 			} finally {
 				if (t.current()) {
-					let t = new Set(q.value);
-					t.delete(e.id), q.value = t;
+					let t = new Set(J.value);
+					t.delete(e.id), J.value = t;
 				}
 			}
 		}
 		async function Ve(e) {
-			let t = de(), n = new Set(q.value);
-			n.add(e.id), q.value = n;
+			let t = ue(), n = new Set(J.value);
+			n.add(e.id), J.value = n;
 			try {
 				let n = await l.api.retryInvitation(t.teamId, e.id);
 				if (!t.current()) return;
-				B.value = n.id, oe.value = !0, l.callbacks.notify(n.reused ? `已复用当前活跃执行（${e.email_snapshot}）` : $(e) ? `已受理重新发送邀请（${e.email_snapshot}），由对方自行接受` : `已创建重跑任务（${e.email_snapshot}）`), await ze({
+				z.value = n.id, B.value = !0, l.callbacks.notify(n.reused ? `已复用当前活跃执行（${e.email_snapshot}）` : Me(e) ? `已受理重新发送邀请（${e.email_snapshot}），由对方自行接受` : `已创建重跑任务（${e.email_snapshot}）`), await ze({
 					silent: !0,
 					includeFacets: 0
-				}), t.current() && f("refresh-team");
+				}), t.current() && d("refresh-team");
 			} catch (n) {
 				if (!t.current()) return;
-				l.callbacks.notify(n instanceof Error ? n.message : $(e) ? "重试发送提交失败" : "重跑提交失败");
+				l.callbacks.notify(n instanceof Error ? n.message : Me(e) ? "重试发送提交失败" : "重跑提交失败");
 			} finally {
 				if (t.current()) {
-					let t = new Set(q.value);
-					t.delete(e.id), q.value = t;
+					let t = new Set(J.value);
+					t.delete(e.id), J.value = t;
 				}
 			}
 		}
 		async function He() {
-			let e = [...G.value];
-			if (!e.length || F.value || K.value.size) return;
-			let t = de();
+			let e = [...K.value];
+			if (!e.length || F.value || q.value.size) return;
+			let t = ue();
 			F.value = !0;
 			try {
 				let n = await l.api.continueInvitationsBulk(t.teamId, e);
 				if (!t.current()) return;
-				B.value = n.id, oe.value = !0, l.callbacks.notify(`批量继续加入已持久受理 ${n.counts.unique_count} 项，等待后台逐项处理`), we(), await ze({
+				z.value = n.id, B.value = !0, l.callbacks.notify(`批量继续加入已持久受理 ${n.counts.unique_count} 项，等待后台逐项处理`), ye(), await ze({
 					silent: !0,
 					includeFacets: 0
-				}), t.current() && f("refresh-team");
+				}), t.current() && d("refresh-team");
 			} catch (e) {
 				if (!t.current()) return;
 				l.callbacks.notify(e instanceof Error ? e.message : "批量继续加入失败");
@@ -2007,17 +2007,17 @@ var mr = {
 			}
 		}
 		async function Ue() {
-			let e = [...G.value];
+			let e = [...K.value];
 			if (!e.length || F.value) return;
-			let t = Q.value, n = K.value.size === e.length, r = de();
+			let t = he.value, n = q.value.size === e.length, r = ue();
 			F.value = !0;
 			try {
 				let i = await l.api.retryInvitationsBulk(r.teamId, e);
 				if (!r.current()) return;
-				B.value = i.id, oe.value = !0, l.callbacks.notify(`${t}已持久受理 ${i.counts.unique_count} 项，${n ? "由对方自行接受邀请" : "等待后台逐项处理"}`), we(), await ze({
+				z.value = i.id, B.value = !0, l.callbacks.notify(`${t}已持久受理 ${i.counts.unique_count} 项，${n ? "由对方自行接受邀请" : "等待后台逐项处理"}`), ye(), await ze({
 					silent: !0,
 					includeFacets: 0
-				}), r.current() && f("refresh-team");
+				}), r.current() && d("refresh-team");
 			} catch (e) {
 				if (!r.current()) return;
 				l.callbacks.notify(e instanceof Error ? e.message : `${t}失败`);
@@ -2025,14 +2025,14 @@ var mr = {
 				r.current() && (F.value = !1);
 			}
 		}
-		return pr({
+		return mr({
 			visible: () => l.visible,
-			shouldPoll: () => oe.value || L.value.some((e) => Se.has(e.latest_execution.status)),
+			shouldPoll: () => B.value || L.value.some((e) => Se.has(e.latest_execution.status)),
 			onPoll: async () => {
 				await ze({
 					silent: !0,
 					includeFacets: 0
-				}), f("refresh-team");
+				}), d("refresh-team");
 			},
 			intervalMs: 3e3
 		}), a(M, (e) => {
@@ -2043,134 +2043,134 @@ var mr = {
 			}, 250));
 		}), a(() => l.joinRequestId, (e) => {
 			let t = e || "";
-			t !== j.join_request_id && (j.join_request_id = t, B.value = t, oe.value = !!t, j.page = 1, ze());
+			t !== j.join_request_id && (j.join_request_id = t, z.value = t, B.value = !!t, j.page = 1, ze());
 		}), a(() => l.teamId, () => {
-			ue += 1, q.value = /* @__PURE__ */ new Set(), F.value = !1, j.page = 1, we(), B.value = l.joinRequestId || "", oe.value = !!B.value, L.value = [], R.value = 0, z.value = {}, ze();
+			le += 1, J.value = /* @__PURE__ */ new Set(), F.value = !1, j.page = 1, ye(), z.value = l.joinRequestId || "", B.value = !!z.value, L.value = [], ne.value = 0, R.value = {}, ze();
 		}, { immediate: !0 }), a(() => l.visible, (e) => {
-			e ? ze() : (Z?.abort(), Z = null, le += 1, P.value = !1);
+			e ? ze() : (Z?.abort(), Z = null, Q += 1, P.value = !1);
 		}), ee(() => {
-			ue += 1, clearTimeout(ce), Z?.abort();
-		}), n({ refresh: () => ze() }), (e, n) => (r(), D("section", mr, [
-			u(ie, { filtered: Oe.value }, {
+			le += 1, clearTimeout(ce), Z?.abort();
+		}), n({ refresh: () => ze() }), (e, n) => (r(), O("section", hr, [
+			u(ie, { filtered: De.value }, {
 				actions: i(() => [
-					ge.value ? (r(), D("button", {
+					me.value ? (r(), O("button", {
 						key: 0,
 						type: "button",
 						class: "tm-btn tm-btn--soft",
-						disabled: !G.value.size || F.value,
+						disabled: !K.value.size || F.value,
 						onClick: n[2] ||= (e) => void He()
-					}, S(F.value ? "处理中…" : "批量继续加入"), 9, vr)) : d("", !0),
-					_("button", {
+					}, C(F.value ? "处理中…" : "批量继续加入"), 9, yr)) : f("", !0),
+					v("button", {
 						type: "button",
 						class: "tm-btn",
-						disabled: !G.value.size || F.value,
+						disabled: !K.value.size || F.value,
 						onClick: n[3] ||= (e) => void Ue()
-					}, S(Q.value), 9, yr),
-					_("button", {
+					}, C(he.value), 9, br),
+					v("button", {
 						type: "button",
 						class: "tm-btn ui-refresh-button",
 						disabled: P.value,
 						onClick: n[4] ||= (e) => void ze()
-					}, S(P.value ? "刷新中…" : "刷新"), 9, br)
+					}, C(P.value ? "刷新中…" : "刷新"), 9, xr)
 				]),
 				default: i(() => [
-					_("span", hr, [O(" 共 " + S(R.value.toLocaleString()) + " 条邀请记录 ", 1), G.value.size ? (r(), D("small", gr, "已选 " + S(G.value.size) + " 项", 1)) : d("", !0)]),
-					_("div", _r, [
-						n[27] ||= _("svg", {
+					v("span", gr, [k(" 共 " + C(ne.value.toLocaleString()) + " 条邀请记录 ", 1), K.value.size ? (r(), O("small", _r, "已选 " + C(K.value.size) + " 项", 1)) : f("", !0)]),
+					v("div", vr, [
+						n[27] ||= v("svg", {
 							class: "tm-search-box__icon",
 							viewBox: "0 0 16 16",
 							"aria-hidden": "true"
-						}, [_("circle", {
+						}, [v("circle", {
 							cx: "7",
 							cy: "7",
 							r: "4.5"
-						}), _("path", { d: "m10.5 10.5 3 3" })], -1),
-						o(_("input", {
+						}), v("path", { d: "m10.5 10.5 3 3" })], -1),
+						o(v("input", {
 							"onUpdate:modelValue": n[0] ||= (e) => M.value = e,
 							type: "search",
 							"aria-label": "搜索邀请记录",
 							placeholder: "搜索邮箱 / 本地账号 ID",
-							onKeydown: n[1] ||= p(y((e) => {
+							onKeydown: n[1] ||= m(b((e) => {
 								j.q = M.value.trim(), j.page = 1, ze();
 							}, ["prevent"]), ["enter"])
 						}, null, 544), [[te, M.value]]),
-						M.value ? (r(), D("button", {
+						M.value ? (r(), O("button", {
 							key: 0,
 							type: "button",
 							class: "tm-search-box__clear",
 							"aria-label": "清空搜索",
-							onClick: Pe
-						}, " × ")) : d("", !0)
+							onClick: Ae
+						}, " × ")) : f("", !0)
 					]),
-					u(U, {
-						items: De.value,
-						onRemove: ke
+					u(re, {
+						items: we.value,
+						onRemove: Oe
 					}, null, 8, ["items"])
 				]),
 				_: 1
 			}, 8, ["filtered"]),
-			G.value.size ? (r(), D("div", xr, [_("span", Sr, "已跨页选中 " + S(G.value.size) + " 条邀请记录", 1), _("button", {
+			K.value.size ? (r(), O("div", Sr, [v("span", Cr, "已跨页选中 " + C(K.value.size) + " 条邀请记录", 1), v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--ghost tm-btn--sm",
-				onClick: we
-			}, " 清空选择 ")])) : d("", !0),
-			_("div", {
+				onClick: ye
+			}, " 清空选择 ")])) : f("", !0),
+			v("div", {
 				class: "ui-table-wrap ui-table-scroll",
 				tabindex: "0",
 				"aria-label": "邀请与入组表格，可横向滚动",
 				"aria-busy": P.value
-			}, [_("table", {
+			}, [v("table", {
 				class: "ui-table ui-table--sticky-end ui-table--cards",
-				style: w({ "--ui-table-width": `${b(J)}px` })
+				style: T({ "--ui-table-width": `${x(Y)}px` })
 			}, [
-				n[43] ||= _("caption", { class: "ui-sr-only" }, "工作区邀请记录与入组状态（严格六列）", -1),
-				_("colgroup", null, [(r(!0), D(m, null, s(b(se), (e, t) => (r(), D("col", {
+				n[43] ||= v("caption", { class: "ui-sr-only" }, "工作区邀请记录与入组状态（严格六列）", -1),
+				v("colgroup", null, [(r(!0), O(h, null, s(x(oe), (e, t) => (r(), O("col", {
 					key: t,
-					style: w({ width: `${e}px` })
+					style: T({ width: `${e}px` })
 				}, null, 4))), 128))]),
-				_("thead", null, [_("tr", null, [
-					_("th", wr, [_("span", Tr, [_("input", {
+				v("thead", null, [v("tr", null, [
+					v("th", Tr, [v("span", Er, [v("input", {
 						type: "checkbox",
 						"aria-label": "全选当前页邀请记录",
-						checked: me.value,
-						indeterminate: he.value,
+						checked: $.value,
+						indeterminate: pe.value,
 						disabled: !L.value.length,
-						onChange: n[5] ||= (e) => ve(e.target.checked)
-					}, null, 40, Er), n[28] ||= _("span", null, "目标账号", -1)]), u(V, {
+						onChange: n[5] ||= (e) => ge(e.target.checked)
+					}, null, 40, Dr), n[28] ||= v("span", null, "目标账号", -1)]), u(H, {
 						label: "目标账号",
-						onStart: n[6] ||= (e) => b(Y)(0, e),
-						onNudge: n[7] ||= (e) => b(X)(0, e)
+						onStart: n[6] ||= (e) => x(se)(0, e),
+						onNudge: n[7] ||= (e) => x(X)(0, e)
 					})]),
-					_("th", Dr, [u(H, {
+					v("th", Or, [u(U, {
 						label: "业务事实",
 						active: !!(j.invitation_state || j.membership_state),
-						summary: [j.invitation_state ? b(be)(j.invitation_state) : "", j.membership_state ? b(_e)(j.membership_state) : ""].filter(Boolean).join(" · "),
+						summary: [j.invitation_state ? x(be)(j.invitation_state) : "", j.membership_state ? x(_e)(j.membership_state) : ""].filter(Boolean).join(" · "),
 						open: t.visible && N.value === "business",
 						"onUpdate:open": n[12] ||= (e) => N.value = e ? "business" : null
 					}, {
-						default: i(() => [_("div", Or, [
-							_("label", kr, [n[30] ||= _("span", { class: "tm-field__label" }, "邀请状态", -1), _("select", {
+						default: i(() => [v("div", kr, [
+							v("label", Ar, [n[30] ||= v("span", { class: "tm-field__label" }, "邀请状态", -1), v("select", {
 								value: j.invitation_state,
 								"aria-label": "筛选邀请状态",
 								onChange: n[8] ||= (e) => Fe("invitation_state", e.target.value)
-							}, [n[29] ||= _("option", { value: "" }, "全部邀请状态", -1), (r(), D(m, null, s(v, (e) => _("option", {
+							}, [n[29] ||= v("option", { value: "" }, "全部邀请状态", -1), (r(), O(h, null, s(p, (e) => v("option", {
 								key: e.value,
 								value: e.value
-							}, S(e.label) + S(pe("invitation_state", e.value) === null ? "" : ` (${pe("invitation_state", e.value)})`), 9, jr)), 64))], 40, Ar)]),
-							_("label", Mr, [n[32] ||= _("span", { class: "tm-field__label" }, "成员状态", -1), _("select", {
+							}, C(e.label) + C(fe("invitation_state", e.value) === null ? "" : ` (${fe("invitation_state", e.value)})`), 9, Mr)), 64))], 40, jr)]),
+							v("label", Nr, [n[32] ||= v("span", { class: "tm-field__label" }, "成员状态", -1), v("select", {
 								value: j.membership_state,
 								"aria-label": "筛选成员状态",
 								onChange: n[9] ||= (e) => Fe("membership_state", e.target.value)
-							}, [n[31] ||= _("option", { value: "" }, "全部成员状态", -1), (r(), D(m, null, s(C, (e) => _("option", {
+							}, [n[31] ||= v("option", { value: "" }, "全部成员状态", -1), (r(), O(h, null, s(y, (e) => v("option", {
 								key: e.value,
 								value: e.value
-							}, S(e.label) + S(pe("membership_state", e.value) === null ? "" : ` (${pe("membership_state", e.value)})`), 9, Pr)), 64))], 40, Nr)]),
-							_("div", Fr, [_("button", {
+							}, C(e.label) + C(fe("membership_state", e.value) === null ? "" : ` (${fe("membership_state", e.value)})`), 9, Fr)), 64))], 40, Pr)]),
+							v("div", Ir, [v("button", {
 								type: "button",
 								onClick: n[10] ||= (e) => {
 									j.invitation_state = "", j.membership_state = "", j.page = 1, N.value = null, ze();
 								}
-							}, " 清除 "), _("button", {
+							}, " 清除 "), v("button", {
 								type: "button",
 								class: "list-filter-primary",
 								onClick: n[11] ||= (e) => N.value = null
@@ -2181,41 +2181,41 @@ var mr = {
 						"active",
 						"summary",
 						"open"
-					]), u(V, {
+					]), u(H, {
 						label: "业务事实",
-						onStart: n[13] ||= (e) => b(Y)(1, e),
-						onNudge: n[14] ||= (e) => b(X)(1, e)
+						onStart: n[13] ||= (e) => x(se)(1, e),
+						onNudge: n[14] ||= (e) => x(X)(1, e)
 					})]),
-					_("th", Ir, [u(H, {
+					v("th", Lr, [u(U, {
 						label: "执行与阶段",
 						active: !!(j.execution_status || j.stage),
-						summary: [j.execution_status ? b(Ce)(j.execution_status) : "", j.stage ? b(Ee)(j.stage) : ""].filter(Boolean).join(" · "),
+						summary: [j.execution_status ? x(Ce)(j.execution_status) : "", j.stage ? x(Ee)(j.stage) : ""].filter(Boolean).join(" · "),
 						open: t.visible && N.value === "execution",
 						"onUpdate:open": n[19] ||= (e) => N.value = e ? "execution" : null
 					}, {
-						default: i(() => [_("div", Lr, [
-							_("label", Rr, [n[34] ||= _("span", { class: "tm-field__label" }, "执行状态", -1), _("select", {
+						default: i(() => [v("div", Rr, [
+							v("label", zr, [n[34] ||= v("span", { class: "tm-field__label" }, "执行状态", -1), v("select", {
 								value: j.execution_status,
 								"aria-label": "筛选执行状态",
 								onChange: n[15] ||= (e) => Ie("execution_status", e.target.value)
-							}, [n[33] ||= _("option", { value: "" }, "全部执行状态", -1), (r(!0), D(m, null, s(b(T), (e) => (r(), D("option", {
+							}, [n[33] ||= v("option", { value: "" }, "全部执行状态", -1), (r(!0), O(h, null, s(x(w), (e) => (r(), O("option", {
 								key: e.value,
 								value: e.value
-							}, S(e.label) + S(pe("execution_status", e.value) === null ? "" : ` (${pe("execution_status", e.value)})`), 9, Br))), 128))], 40, zr)]),
-							_("label", Vr, [n[36] ||= _("span", { class: "tm-field__label" }, "当前阶段", -1), _("select", {
+							}, C(e.label) + C(fe("execution_status", e.value) === null ? "" : ` (${fe("execution_status", e.value)})`), 9, Vr))), 128))], 40, Br)]),
+							v("label", Hr, [n[36] ||= v("span", { class: "tm-field__label" }, "当前阶段", -1), v("select", {
 								value: j.stage,
 								"aria-label": "筛选当前阶段",
 								onChange: n[16] ||= (e) => Ie("stage", e.target.value)
-							}, [n[35] ||= _("option", { value: "" }, "全部阶段", -1), (r(!0), D(m, null, s(b(A), (e) => (r(), D("option", {
+							}, [n[35] ||= v("option", { value: "" }, "全部阶段", -1), (r(!0), O(h, null, s(x(E), (e) => (r(), O("option", {
 								key: e.value,
 								value: e.value
-							}, S(e.label) + S(pe("stage", e.value) === null ? "" : ` (${pe("stage", e.value)})`), 9, Ur))), 128))], 40, Hr)]),
-							_("div", Wr, [_("button", {
+							}, C(e.label) + C(fe("stage", e.value) === null ? "" : ` (${fe("stage", e.value)})`), 9, Wr))), 128))], 40, Ur)]),
+							v("div", Gr, [v("button", {
 								type: "button",
 								onClick: n[17] ||= (e) => {
 									j.execution_status = "", j.stage = "", j.page = 1, N.value = null, ze();
 								}
-							}, " 清除 "), _("button", {
+							}, " 清除 "), v("button", {
 								type: "button",
 								class: "list-filter-primary",
 								onClick: n[18] ||= (e) => N.value = null
@@ -2226,52 +2226,52 @@ var mr = {
 						"active",
 						"summary",
 						"open"
-					]), u(V, {
+					]), u(H, {
 						label: "执行与阶段",
-						onStart: n[20] ||= (e) => b(Y)(2, e),
-						onNudge: n[21] ||= (e) => b(X)(2, e)
+						onStart: n[20] ||= (e) => x(se)(2, e),
+						onNudge: n[21] ||= (e) => x(X)(2, e)
 					})]),
-					_("th", Gr, [n[37] ||= O(" 结果摘要 ", -1), u(V, {
+					v("th", Kr, [n[37] ||= k(" 结果摘要 ", -1), u(H, {
 						label: "结果摘要",
-						onStart: n[22] ||= (e) => b(Y)(3, e),
-						onNudge: n[23] ||= (e) => b(X)(3, e)
+						onStart: n[22] ||= (e) => x(se)(3, e),
+						onNudge: n[23] ||= (e) => x(X)(3, e)
 					})]),
-					_("th", Kr, [n[38] ||= O(" 时间 ", -1), u(V, {
+					v("th", qr, [n[38] ||= k(" 时间 ", -1), u(H, {
 						label: "时间",
-						onStart: n[24] ||= (e) => b(Y)(4, e),
-						onNudge: n[25] ||= (e) => b(X)(4, e)
+						onStart: n[24] ||= (e) => x(se)(4, e),
+						onNudge: n[25] ||= (e) => x(X)(4, e)
 					})]),
-					n[39] ||= _("th", { scope: "col" }, "操作", -1)
+					n[39] ||= v("th", { scope: "col" }, "操作", -1)
 				])]),
-				_("tbody", null, [(r(!0), D(m, null, s(L.value, (e) => (r(), D("tr", {
+				v("tbody", null, [(r(!0), O(h, null, s(L.value, (e) => (r(), O("tr", {
 					key: e.id,
-					class: h({ "is-selected": G.value.has(e.id) })
+					class: g({ "is-selected": K.value.has(e.id) })
 				}, [
-					_("td", qr, [_("div", Jr, [_("input", {
+					v("td", Jr, [v("div", Yr, [v("input", {
 						type: "checkbox",
 						style: { "margin-top": "3px" },
 						"aria-label": `选择邀请记录 ${e.email_snapshot}`,
-						checked: G.value.has(e.id),
-						onChange: (t) => ye(e, t.target.checked)
-					}, null, 40, Yr), _("div", Xr, [_("div", Zr, [_("span", { title: e.email_snapshot || void 0 }, S(e.email_snapshot || e.account?.email || "未返回"), 9, Qr)]), _("div", $r, [e.account?.id ? (r(), D("button", {
+						checked: K.value.has(e.id),
+						onChange: (t) => ve(e, t.target.checked)
+					}, null, 40, Xr), v("div", Zr, [v("div", Qr, [v("span", { title: e.email_snapshot || void 0 }, C(e.email_snapshot || e.account?.email || "未返回"), 9, $r)]), v("div", ei, [e.account?.id ? (r(), O("button", {
 						key: 0,
 						type: "button",
 						class: "tm-link-btn tm-tabular",
 						onClick: (n) => t.callbacks.openAccountDetail(e.account.id)
-					}, " #" + S(e.account?.id), 9, ei)) : (r(), D(m, { key: 1 }, [n[40] ||= _("span", { class: "tm-badge tm-badge--neutral" }, "外部账号", -1), n[41] ||= _("span", null, "非本系统管理", -1)], 64)), e.account?.archived ? (r(), D("span", ti, "已归档")) : d("", !0)])])])]),
-					_("td", ni, [_("div", ri, [_("div", ii, [_("span", { class: h(["tm-badge", fe(b(je)(e).tone)]) }, S(b(je)(e).primary), 3)]), _("div", ai, S(b(je)(e).secondary), 1)])]),
-					_("td", oi, [_("div", si, [_("div", ci, [_("span", { class: h(["tm-badge", fe(b(Me)(e).tone)]) }, [b(Se).has(e.latest_execution.status) ? (r(), D("span", li)) : d("", !0), O(" " + S(b(Me)(e).primary), 1)], 2)]), _("div", {
+					}, " #" + C(e.account?.id), 9, ti)) : (r(), O(h, { key: 1 }, [n[40] ||= v("span", { class: "tm-badge tm-badge--neutral" }, "外部账号", -1), n[41] ||= v("span", null, "非本系统管理", -1)], 64)), e.account?.archived ? (r(), O("span", ni, "已归档")) : f("", !0)])])])]),
+					v("td", ri, [v("div", ii, [v("div", ai, [v("span", { class: g(["tm-badge", de(x(je)(e).tone)]) }, C(x(je)(e).primary), 3)]), v("div", oi, C(x(je)(e).secondary), 1)])]),
+					v("td", si, [v("div", ci, [v("div", li, [v("span", { class: g(["tm-badge", de(x(Ne)(e).tone)]) }, [x(Se).has(e.latest_execution.status) ? (r(), O("span", ui)) : f("", !0), k(" " + C(x(Ne)(e).primary), 1)], 2)]), v("div", {
 						class: "tm-cell-sub",
-						title: b(Me)(e).secondary
-					}, S(b(Me)(e).secondary), 9, ui)])]),
-					_("td", di, [u(W, {
-						label: b(Ne)(e).label,
-						secondary: b(Ne)(e).secondary,
-						tone: b(Ne)(e).tone,
-						title: b(Ne)(e).detail || b(Ne)(e).label
-					}, k({ _: 2 }, [b(Ne)(e).detail ? {
+						title: x(Ne)(e).secondary
+					}, C(x(Ne)(e).secondary), 9, di)])]),
+					v("td", fi, [u(G, {
+						label: x(Pe)(e).label,
+						secondary: x(Pe)(e).secondary,
+						tone: x(Pe)(e).tone,
+						title: x(Pe)(e).detail || x(Pe)(e).label
+					}, A({ _: 2 }, [x(Pe)(e).detail ? {
 						name: "details",
-						fn: i(() => [e.latest_execution.error_info?.code ? (r(), D("p", fi, [n[42] ||= O(" 原因码：", -1), _("span", pi, S(e.latest_execution.error_info?.code), 1)])) : d("", !0), _("p", null, S(b(Ne)(e).detail), 1)]),
+						fn: i(() => [e.latest_execution.error_info?.code ? (r(), O("p", pi, [n[42] ||= k(" 原因码：", -1), v("span", mi, C(e.latest_execution.error_info?.code), 1)])) : f("", !0), v("p", null, C(x(Pe)(e).detail), 1)]),
 						key: "0"
 					} : void 0]), 1032, [
 						"label",
@@ -2279,31 +2279,31 @@ var mr = {
 						"tone",
 						"title"
 					])]),
-					_("td", mi, [_("div", hi, [_("div", gi, " 核验于：" + S(e.last_verified_at ? t.callbacks.formatDateTime(e.last_verified_at) : "—"), 1), _("div", _i, " 更新于：" + S(t.callbacks.formatDateTime(e.updated_at)), 1)])]),
-					_("td", vi, [_("div", yi, [
-						e.actions.continue.enabled && !b($)(e) ? (r(), D("button", {
+					v("td", hi, [v("div", gi, [v("div", _i, " 核验于：" + C(e.last_verified_at ? t.callbacks.formatDateTime(e.last_verified_at) : "—"), 1), v("div", vi, " 更新于：" + C(t.callbacks.formatDateTime(e.updated_at)), 1)])]),
+					v("td", yi, [v("div", bi, [
+						e.actions.continue.enabled && !x(Me)(e) ? (r(), O("button", {
 							key: 0,
 							type: "button",
 							class: "tm-btn tm-btn--sm tm-btn--soft",
-							disabled: q.value.has(e.id),
+							disabled: J.value.has(e.id),
 							onClick: (t) => void Be(e)
-						}, " 继续加入 ", 8, bi)) : d("", !0),
-						e.actions.retry.enabled ? (r(), D("button", {
+						}, " 继续加入 ", 8, xi)) : f("", !0),
+						e.actions.retry.enabled ? (r(), O("button", {
 							key: 1,
 							type: "button",
 							class: "tm-btn tm-btn--sm",
-							disabled: q.value.has(e.id),
+							disabled: J.value.has(e.id),
 							onClick: (t) => void Ve(e)
-						}, S(b($)(e) ? "重试发送" : "重跑"), 9, xi)) : d("", !0),
-						e.actions.view_task.enabled && e.latest_execution.task_id ? (r(), D("button", {
+						}, C(x(Me)(e) ? "重试发送" : "重跑"), 9, Si)) : f("", !0),
+						e.actions.view_task.enabled && e.latest_execution.task_id ? (r(), O("button", {
 							key: 2,
 							type: "button",
 							class: "tm-btn tm-btn--sm tm-btn--ghost",
 							onClick: (n) => t.callbacks.openTask(e.latest_execution.task_id, e.latest_execution.run_id)
-						}, " 查看任务 ", 8, Si)) : d("", !0),
-						(!e.actions.continue.enabled || b($)(e)) && !e.actions.retry.enabled && !(e.actions.view_task.enabled && e.latest_execution.task_id) ? (r(), D("span", Ci, " — ")) : d("", !0)
+						}, " 查看任务 ", 8, Ci)) : f("", !0),
+						(!e.actions.continue.enabled || x(Me)(e)) && !e.actions.retry.enabled && !(e.actions.view_task.enabled && e.latest_execution.task_id) ? (r(), O("span", wi, " — ")) : f("", !0)
 					])])
-				], 2))), 128)), L.value.length ? d("", !0) : (r(), g(ae, {
+				], 2))), 128)), L.value.length ? f("", !0) : (r(), _(ae, {
 					key: 0,
 					colspan: 6,
 					loading: P.value,
@@ -2311,17 +2311,17 @@ var mr = {
 					"loading-title": "正在加载邀请与入组记录",
 					"loading-text": "同步当前工作区的远端邀请与入组进度",
 					"error-title": "加载邀请记录失败",
-					title: Oe.value ? "没有匹配的邀请记录" : "暂无邀请与入组记录",
-					text: Oe.value ? "可调整搜索或筛选条件后重试。" : "可通过「加入账号」或「邀请外部账号」发起邀请，也可同步工作区读取已有邀请。",
+					title: De.value ? "没有匹配的邀请记录" : "暂无邀请与入组记录",
+					text: De.value ? "可调整搜索或筛选条件后重试。" : "可通过「加入账号」或「邀请外部账号」发起邀请，也可同步工作区读取已有邀请。",
 					"retry-label": "重试",
 					onRetry: n[26] ||= (e) => void ze()
 				}, {
-					default: i(() => [!P.value && !I.value && Oe.value ? (r(), D("button", {
+					default: i(() => [!P.value && !I.value && De.value ? (r(), O("button", {
 						key: 0,
 						type: "button",
 						class: "tm-btn tm-btn--sm",
-						onClick: Ae
-					}, " 清除筛选条件 ")) : d("", !0)]),
+						onClick: ke
+					}, " 清除筛选条件 ")) : f("", !0)]),
 					_: 1
 				}, 8, [
 					"loading",
@@ -2329,11 +2329,11 @@ var mr = {
 					"title",
 					"text"
 				]))])
-			], 4)], 8, Cr),
-			u(re, {
+			], 4)], 8, wr),
+			u(W, {
 				page: j.page,
 				size: j.page_size,
-				total: R.value,
+				total: ne.value,
 				busy: P.value,
 				label: "邀请记录分页",
 				"onUpdate:page": Le,
@@ -2346,42 +2346,42 @@ var mr = {
 			])
 		]));
 	}
-}), Ti = ["aria-busy"], Ei = { class: "tm-dialog__head" }, Di = {
+}), Ei = ["aria-busy"], Di = { class: "tm-dialog__head" }, Oi = {
 	id: "teamMemberRolesDialogTitle",
 	class: "tm-dialog__title"
-}, Oi = {
+}, ki = {
 	key: 0,
 	class: "tm-dialog__desc"
-}, ki = {
+}, Ai = {
 	key: 1,
 	class: "tm-dialog__desc"
-}, Ai = ["aria-label"], ji = ["id"], Mi = {
+}, ji = ["aria-label"], Mi = ["id"], Ni = {
 	key: 0,
 	class: "tm-banner tm-banner--warning"
-}, Ni = { class: "tm-cell-stack" }, Pi = { class: "tm-cell-sub" }, Fi = {
+}, Pi = { class: "tm-cell-stack" }, Fi = { class: "tm-cell-sub" }, Ii = {
 	key: 0,
 	class: "tm-cell-sub"
-}, Ii = {
+}, Li = {
 	key: 1,
 	class: "tm-field"
-}, Li = ["disabled", "aria-describedby"], Ri = ["value", "disabled"], zi = {
+}, Ri = ["disabled", "aria-describedby"], zi = ["value", "disabled"], Bi = {
 	key: 2,
 	id: "teamMemberRolesManagerHint",
 	class: "tm-field__hint"
-}, Bi = {
+}, Vi = {
 	key: 3,
 	class: "tm-field__hint"
-}, Vi = {
+}, Hi = {
 	key: 4,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, Hi = { class: "tm-banner__copy" }, Ui = { class: "tm-dialog__foot" }, Wi = {
+}, Ui = { class: "tm-banner__copy" }, Wi = { class: "tm-dialog__foot" }, Gi = {
 	key: 0,
 	class: "tm-field__hint"
-}, Gi = {
+}, Ki = {
 	key: 1,
 	class: "tm-field__hint"
-}, Ki = { class: "tm-dialog__foot-right" }, qi = ["form", "disabled"], Ji = /* @__PURE__ */ n({
+}, qi = { class: "tm-dialog__foot-right" }, Ji = ["form", "disabled"], Yi = /* @__PURE__ */ n({
 	__name: "TeamMemberRolesModal",
 	props: {
 		api: {},
@@ -2394,18 +2394,18 @@ var mr = {
 	},
 	emits: ["close", "accepted"],
 	setup(e, { emit: t }) {
-		let n = e, i = t, c = E(), l = x(() => n.open && n.visible), u = x(() => n.action === "leave"), p = x(() => u.value ? "teamMemberLeaveForm" : "teamMemberRolesForm");
-		L(c, () => l.value, () => n.visible);
-		let g = E("member"), v = E(!1), C = E(""), te = [
+		let n = e, i = t, c = D(), l = S(() => n.open && n.visible), u = S(() => n.action === "leave"), d = S(() => u.value ? "teamMemberLeaveForm" : "teamMemberRolesForm");
+		ne(c, () => l.value, () => n.visible);
+		let m = D("member"), _ = D(!1), y = D(""), w = [
 			"owner",
 			"admin",
 			"member"
-		], w = x(() => !!n.managerAccountId && n.members.some((e) => e.account?.id === n.managerAccountId)), T = x(() => n.members.length > 0 && n.members.every(M)), O = x(() => w.value && g.value !== "owner"), k = x(() => n.members.map((e) => ({
+		], te = S(() => !!n.managerAccountId && n.members.some((e) => e.account?.id === n.managerAccountId)), T = S(() => n.members.length > 0 && n.members.every(N)), E = S(() => te.value && m.value !== "owner"), k = S(() => n.members.map((e) => ({
 			member: e,
-			reason: j(e, n.managerAccountId)
-		}))), A = x(() => k.value.filter((e) => !e.reason).length), N = x(() => v.value || !n.members.length || (u.value ? A.value !== n.members.length : !T.value || O.value)), P = 0, F = null;
+			reason: M(e, n.managerAccountId)
+		}))), A = S(() => k.value.filter((e) => !e.reason).length), j = S(() => _.value || !n.members.length || (u.value ? A.value !== n.members.length : !T.value || E.value)), P = 0, F = null;
 		function I() {
-			P += 1, F?.abort(), F = null, v.value = !1, C.value = "";
+			P += 1, F?.abort(), F = null, _.value = !1, y.value = "";
 		}
 		a([
 			() => n.open,
@@ -2416,20 +2416,20 @@ var mr = {
 		], () => {
 			I();
 			let e = n.members[0]?.role;
-			g.value = w.value ? "owner" : te.includes(e) ? e : "member";
+			m.value = te.value ? "owner" : w.includes(e) ? e : "member";
 		}, {
 			flush: "sync",
 			immediate: !0
 		}), ee(I);
-		function R() {
+		function L() {
 			I(), i("close");
 		}
-		async function z() {
-			if (!l.value || N.value) return;
-			let e = n.teamId, t = n.members.map((e) => e.id), r = g.value, a = P, o = new AbortController();
+		async function R() {
+			if (!l.value || j.value) return;
+			let e = n.teamId, t = n.members.map((e) => e.id), r = m.value, a = P, o = new AbortController();
 			F = o;
 			let s = () => a === P && l.value && n.teamId === e && !o.signal.aborted;
-			v.value = !0, C.value = "";
+			_.value = !0, y.value = "";
 			try {
 				let a = u.value ? await n.api.leaveMembers(e, { member_ids: t }, o.signal) : await n.api.changeMemberRoles(e, {
 					member_ids: t,
@@ -2439,128 +2439,128 @@ var mr = {
 				i("accepted", a), i("close");
 			} catch (e) {
 				if (!s()) return;
-				C.value = e instanceof Error ? e.message : u.value ? "退出请求提交失败，请重试" : "角色调整请求提交失败，请重试";
+				y.value = e instanceof Error ? e.message : u.value ? "退出请求提交失败，请重试" : "角色调整请求提交失败，请重试";
 			} finally {
-				s() && (v.value = !1), F === o && (F = null);
+				s() && (_.value = !1), F === o && (F = null);
 			}
 		}
-		function B(e) {
+		function z(e) {
 			let t = c.value;
 			if (!t || e.target !== t) return;
 			let n = t.getBoundingClientRect();
-			(n.width === 0 && n.height === 0 || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && R();
+			(n.width === 0 && n.height === 0 || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && L();
 		}
-		return (t, n) => (r(), D("dialog", {
+		return (t, n) => (r(), O("dialog", {
 			ref_key: "dialogRef",
 			ref: c,
 			class: "tm-dialog",
 			"aria-labelledby": "teamMemberRolesDialogTitle",
-			"aria-busy": v.value,
-			onCancel: y(R, ["prevent"]),
-			onClick: B
+			"aria-busy": _.value,
+			onCancel: b(L, ["prevent"]),
+			onClick: z
 		}, [
-			_("div", Ei, [_("div", null, [_("h3", Di, S(u.value ? "退出工作区" : "调整成员角色"), 1), u.value ? (r(), D("p", Oi, "已选 " + S(e.members.length) + " 名成员，可退出 " + S(A.value) + " 名，无法退出 " + S(e.members.length - A.value) + " 名。", 1)) : (r(), D("p", ki, "将调整所选 " + S(e.members.length) + " 名成员的工作区角色。", 1))]), _("button", {
+			v("div", Di, [v("div", null, [v("h3", Oi, C(u.value ? "退出工作区" : "调整成员角色"), 1), u.value ? (r(), O("p", ki, "已选 " + C(e.members.length) + " 名成员，可退出 " + C(A.value) + " 名，无法退出 " + C(e.members.length - A.value) + " 名。", 1)) : (r(), O("p", Ai, "将调整所选 " + C(e.members.length) + " 名成员的工作区角色。", 1))]), v("button", {
 				type: "button",
 				class: "tm-dialog__close",
 				"aria-label": u.value ? "关闭退出工作区弹窗" : "关闭角色调整弹窗",
-				onClick: R
-			}, "×", 8, Ai)]),
-			_("form", {
-				id: p.value,
+				onClick: L
+			}, "×", 8, ji)]),
+			v("form", {
+				id: d.value,
 				class: "tm-dialog__body",
 				novalidate: "",
-				onSubmit: y(z, ["prevent"])
+				onSubmit: b(R, ["prevent"])
 			}, [
-				u.value ? (r(), D("div", Mi, [...n[1] ||= [_("div", { class: "tm-banner__copy" }, "确认后，所选账号将退出此工作区，并失去该工作区的访问权限。", -1)]])) : d("", !0),
-				_("div", Ni, [(r(!0), D(m, null, s(k.value, (e) => (r(), D("div", {
+				u.value ? (r(), O("div", Ni, [...n[1] ||= [v("div", { class: "tm-banner__copy" }, "确认后，所选账号将退出此工作区，并失去该工作区的访问权限。", -1)]])) : f("", !0),
+				v("div", Pi, [(r(!0), O(h, null, s(k.value, (e) => (r(), O("div", {
 					key: e.member.id,
 					class: "tm-cell-stack"
-				}, [_("span", Pi, S(e.member.email || e.member.remote_user_id || `成员 #${e.member.id}`) + " · " + S(b(Z)(e.member.role)), 1), u.value && e.reason ? (r(), D("span", Fi, S(e.reason), 1)) : d("", !0)]))), 128))]),
-				u.value ? d("", !0) : (r(), D("label", Ii, [n[2] ||= _("span", { class: "tm-field__label" }, "目标角色", -1), o(_("select", {
-					"onUpdate:modelValue": n[0] ||= (e) => g.value = e,
+				}, [v("span", Fi, C(e.member.email || e.member.remote_user_id || `成员 #${e.member.id}`) + " · " + C(x(Q)(e.member.role)), 1), u.value && e.reason ? (r(), O("span", Ii, C(e.reason), 1)) : f("", !0)]))), 128))]),
+				u.value ? f("", !0) : (r(), O("label", Li, [n[2] ||= v("span", { class: "tm-field__label" }, "目标角色", -1), o(v("select", {
+					"onUpdate:modelValue": n[0] ||= (e) => m.value = e,
 					name: "member-role-target",
-					disabled: v.value,
-					"aria-describedby": w.value ? "teamMemberRolesManagerHint" : void 0
-				}, [(r(), D(m, null, s(te, (e) => _("option", {
+					disabled: _.value,
+					"aria-describedby": te.value ? "teamMemberRolesManagerHint" : void 0
+				}, [(r(), O(h, null, s(w, (e) => v("option", {
 					key: e,
 					value: e,
-					disabled: w.value && e !== "owner"
-				}, S(b(Z)(e)), 9, Ri)), 64))], 8, Li), [[f, g.value]])])),
-				!u.value && w.value ? (r(), D("p", zi, " 所选成员包含现任管理母号，降级前请先更换管理母号。 ")) : d("", !0),
-				u.value && A.value !== e.members.length ? (r(), D("p", Bi, "请返回列表调整所选成员后再提交。")) : d("", !0),
-				n[3] ||= _("p", { class: "tm-field__hint" }, "提交后可在任务中心查看逐项结果和重试，完成后自动刷新成员列表。", -1),
-				C.value ? (r(), D("div", Vi, [_("div", Hi, S(C.value), 1)])) : d("", !0)
-			], 40, ji),
-			_("div", Ui, [u.value ? (r(), D("span", Wi, "所选 " + S(e.members.length) + " 名成员", 1)) : (r(), D("span", Gi, S(e.members.length) + " 名成员 → " + S(b(Z)(g.value)), 1)), _("div", Ki, [_("button", {
+					disabled: te.value && e !== "owner"
+				}, C(x(Q)(e)), 9, zi)), 64))], 8, Ri), [[p, m.value]])])),
+				!u.value && te.value ? (r(), O("p", Bi, " 所选成员包含现任管理母号，降级前请先更换管理母号。 ")) : f("", !0),
+				u.value && A.value !== e.members.length ? (r(), O("p", Vi, "请返回列表调整所选成员后再提交。")) : f("", !0),
+				n[3] ||= v("p", { class: "tm-field__hint" }, "提交后可在任务中心查看逐项结果和重试，完成后自动刷新成员列表。", -1),
+				y.value ? (r(), O("div", Hi, [v("div", Ui, C(y.value), 1)])) : f("", !0)
+			], 40, Mi),
+			v("div", Wi, [u.value ? (r(), O("span", Gi, "所选 " + C(e.members.length) + " 名成员", 1)) : (r(), O("span", Ki, C(e.members.length) + " 名成员 → " + C(x(Q)(m.value)), 1)), v("div", qi, [v("button", {
 				type: "button",
 				class: "tm-btn",
-				onClick: R
-			}, "取消"), _("button", {
+				onClick: L
+			}, "取消"), v("button", {
 				type: "submit",
-				form: p.value,
-				class: h(["tm-btn tm-btn--primary", { "tm-btn--danger": u.value }]),
-				disabled: N.value
-			}, S(v.value ? "提交中…" : u.value ? `确认让 ${e.members.length} 名成员退出` : `确认将 ${e.members.length} 名成员设为${b(Z)(g.value)}`), 11, qi)])])
-		], 40, Ti));
+				form: d.value,
+				class: g(["tm-btn tm-btn--primary", { "tm-btn--danger": u.value }]),
+				disabled: j.value
+			}, C(_.value ? "提交中…" : u.value ? `确认让 ${e.members.length} 名成员退出` : `确认将 ${e.members.length} 名成员设为${x(Q)(m.value)}`), 11, Ji)])])
+		], 40, Ei));
 	}
-}), Yi = {
+}), Xi = {
 	class: "ui-list",
 	"aria-label": "工作区成员列表"
-}, Xi = { class: "ui-list-count" }, Zi = { class: "tm-search-box" }, Qi = ["disabled"], $i = ["disabled"], ea = ["disabled"], ta = {
+}, Zi = { class: "ui-list-count" }, Qi = { class: "tm-search-box" }, $i = ["disabled"], ea = ["disabled"], ta = ["disabled"], na = {
 	key: 0,
 	class: "ui-list-bulkbar"
-}, na = { class: "ui-list-bulkbar__count" }, ra = ["aria-busy"], ia = {
+}, ra = { class: "ui-list-bulkbar__count" }, ia = ["aria-busy"], aa = {
 	scope: "col",
 	class: "ui-col-check"
-}, aa = [
+}, oa = [
 	"checked",
 	"indeterminate",
 	"disabled"
-], oa = { scope: "col" }, sa = { scope: "col" }, ca = { class: "list-filter-options" }, la = [
+], sa = { scope: "col" }, ca = { scope: "col" }, la = { class: "list-filter-options" }, ua = [
 	"value",
 	"checked",
 	"onChange"
-], ua = { key: 0 }, da = { class: "list-filter-actions" }, fa = { scope: "col" }, pa = { class: "list-filter-options" }, ma = { class: "list-filter-option" }, ha = ["checked"], ga = [
+], da = { key: 0 }, fa = { class: "list-filter-actions" }, pa = { scope: "col" }, ma = { class: "list-filter-options" }, ha = { class: "list-filter-option" }, ga = ["checked"], _a = [
 	"value",
 	"checked",
 	"onChange"
-], _a = { key: 0 }, va = { class: "list-filter-actions" }, ya = { scope: "col" }, ba = { class: "list-filter-options" }, xa = [
+], va = { key: 0 }, ya = { class: "list-filter-actions" }, ba = { scope: "col" }, xa = { class: "list-filter-options" }, Sa = [
 	"value",
 	"checked",
 	"onChange"
-], Sa = { key: 0 }, Ca = { class: "list-filter-actions" }, wa = { scope: "col" }, Ta = { scope: "col" }, Ea = { class: "ui-col-check" }, Da = [
+], Ca = { key: 0 }, wa = { class: "list-filter-actions" }, Ta = { scope: "col" }, Ea = { scope: "col" }, Da = { class: "ui-col-check" }, Oa = [
 	"aria-label",
 	"checked",
 	"disabled",
 	"title",
 	"onChange"
-], Oa = { "data-label": "成员" }, ka = { class: "tm-cell-stack" }, Aa = { class: "tm-cell-primary" }, ja = ["title"], Ma = { class: "tm-cell-sub" }, Na = { "data-label": "本地账号" }, Pa = {
+], ka = { "data-label": "成员" }, Aa = { class: "tm-cell-stack" }, ja = { class: "tm-cell-primary" }, Ma = ["title"], Na = { class: "tm-cell-sub" }, Pa = { "data-label": "本地账号" }, Fa = {
 	key: 0,
 	class: "tm-cell-stack"
-}, Fa = { class: "tm-cell-primary" }, Ia = ["onClick"], La = {
+}, Ia = { class: "tm-cell-primary" }, La = ["onClick"], Ra = {
 	key: 0,
 	class: "tm-badge tm-badge--neutral"
-}, Ra = {
+}, za = {
 	key: 0,
 	class: "tm-cell-sub"
-}, za = {
+}, Ba = {
 	key: 1,
 	class: "tm-cell-stack"
-}, Ba = { "data-label": "角色" }, Va = { "data-label": "成员状态" }, Ha = { class: "tm-cell-stack" }, Ua = { class: "tm-cell-primary" }, Wa = { class: "tm-cell-sub" }, Ga = { "data-label": "加入时间" }, Ka = { class: "ui-time" }, qa = { "data-label": "最近任务" }, Ja = ["onClick"], Ya = {
+}, Va = { "data-label": "角色" }, Ha = { "data-label": "成员状态" }, Ua = { class: "tm-cell-stack" }, Wa = { class: "tm-cell-primary" }, Ga = { class: "tm-cell-sub" }, Ka = { "data-label": "加入时间" }, qa = { class: "ui-time" }, Ja = { "data-label": "最近任务" }, Ya = ["onClick"], Xa = {
 	key: 1,
 	class: "tm-cell-sub"
-}, Xa = { "data-label": "操作" }, Za = { class: "tm-row-actions" }, Qa = [
+}, Za = { "data-label": "操作" }, Qa = { class: "tm-row-actions" }, $a = [
 	"disabled",
 	"title",
 	"onClick"
-], $a = [
+], eo = [
 	"disabled",
 	"title",
 	"onClick"
-], eo = ["onClick"], to = ["onClick"], no = {
+], to = ["onClick"], no = ["onClick"], ro = {
 	key: 2,
 	class: "tm-cell-sub"
-}, ro = /* @__PURE__ */ n({
+}, io = /* @__PURE__ */ n({
 	__name: "TeamMembersTab",
 	props: {
 		api: {},
@@ -2571,7 +2571,7 @@ var mr = {
 	},
 	emits: ["role-change-accepted", "member-leave-accepted"],
 	setup(t, { expose: n, emit: c }) {
-		let l = t, f = c, v = [
+		let l = t, d = c, p = [
 			{
 				value: "owner",
 				label: "所有者"
@@ -2588,7 +2588,7 @@ var mr = {
 				value: "unknown",
 				label: "待核验"
 			}
-		], C = [
+		], y = [
 			{
 				value: "joined",
 				label: "已加入"
@@ -2601,7 +2601,7 @@ var mr = {
 				value: "unconfirmed",
 				label: "待确认"
 			}
-		], T = [
+		], w = [
 			{
 				value: "all",
 				label: "全部成员"
@@ -2614,35 +2614,35 @@ var mr = {
 				value: "unlinked",
 				label: "未关联本地账号"
 			}
-		], k = e({
+		], E = e({
 			page: 1,
 			page_size: 20,
 			q: "",
 			role: "",
 			membership_state: "joined",
 			linked: "all"
-		}), A = E(""), N = E(null), P = E(!1), F = E(""), I = E([]), L = E(0), R = E({}), z = E(/* @__PURE__ */ new Set()), B = E([]), W = E(!1), oe = E("roles"), G = x(() => I.value.filter((e) => z.value.has(e.id))), K = x(() => I.value.filter(M)), q = x(() => K.value.length > 0 && K.value.every((e) => z.value.has(e.id))), se = x(() => !q.value && G.value.length > 0);
-		function J() {
-			z.value = /* @__PURE__ */ new Set();
+		}), A = D(""), j = D(null), P = D(!1), F = D(""), I = D([]), L = D(0), ne = D({}), R = D(/* @__PURE__ */ new Set()), z = D([]), B = D(!1), G = D("roles"), K = S(() => I.value.filter((e) => R.value.has(e.id))), q = S(() => I.value.filter(N)), J = S(() => q.value.length > 0 && q.value.every((e) => R.value.has(e.id))), oe = S(() => !J.value && K.value.length > 0);
+		function Y() {
+			R.value = /* @__PURE__ */ new Set();
 		}
-		function Y(e) {
-			z.value = new Set(e ? K.value.map((e) => e.id) : []);
+		function se(e) {
+			R.value = new Set(e ? q.value.map((e) => e.id) : []);
 		}
 		function X(e, t) {
-			if (!M(e)) return;
-			let n = new Set(z.value);
-			t ? n.add(e.id) : n.delete(e.id), z.value = n;
+			if (!N(e)) return;
+			let n = new Set(R.value);
+			t ? n.add(e.id) : n.delete(e.id), R.value = n;
 		}
 		function ce(e) {
-			oe.value = "roles", B.value = e.filter(M), W.value = B.value.length > 0;
+			G.value = "roles", z.value = e.filter(N), B.value = z.value.length > 0;
+		}
+		function Z(e) {
+			G.value = "leave", z.value = [...e], B.value = z.value.length > 0;
 		}
 		function ue(e) {
-			oe.value = "leave", B.value = [...e], W.value = B.value.length > 0;
+			Y(), G.value === "leave" ? (l.callbacks.notify(`已受理 ${z.value.length} 名成员的退出请求，可在任务中心查看逐项结果`), d("member-leave-accepted", e)) : (l.callbacks.notify(`已受理 ${z.value.length} 名成员的角色调整，可在任务中心查看逐项结果`), d("role-change-accepted", e));
 		}
-		function de(e) {
-			J(), oe.value === "leave" ? (l.callbacks.notify(`已受理 ${B.value.length} 名成员的退出请求，可在任务中心查看逐项结果`), f("member-leave-accepted", e)) : (l.callbacks.notify(`已受理 ${B.value.length} 名成员的角色调整，可在任务中心查看逐项结果`), f("role-change-accepted", e));
-		}
-		let { widths: fe, total: pe, resize: me, resizeWithKeyboard: he } = ne({
+		let { widths: de, total: fe, resize: $, resizeWithKeyboard: pe } = V({
 			defaults: [
 				36,
 				210,
@@ -2656,36 +2656,36 @@ var mr = {
 			storageKey: "turb_team_members_column_widths_v3",
 			min: 36,
 			max: 640
-		}), ge, Q = null, ye = 0;
-		function be(e) {
+		}), me, he = null, ge = 0;
+		function ye(e) {
 			return `tm-badge--${e}`;
 		}
-		function xe(e, t) {
-			let n = R.value[e];
+		function be(e, t) {
+			let n = ne.value[e];
 			if (!n) return null;
 			let r = n.find((e) => e.value === t);
 			return r ? r.count : null;
 		}
-		let Se = x(() => {
+		let xe = S(() => {
 			let e = [];
-			if (k.q && e.push({
+			if (E.q && e.push({
 				key: "q",
-				label: `关键词：${k.q}`,
+				label: `关键词：${E.q}`,
 				removeLabel: "清除关键词筛选"
-			}), k.linked !== "all") {
-				let t = T.find((e) => e.value === k.linked)?.label ?? k.linked;
+			}), E.linked !== "all") {
+				let t = w.find((e) => e.value === E.linked)?.label ?? E.linked;
 				e.push({
 					key: "linked",
 					label: `本地账号：${t}`,
 					removeLabel: "清除本地账号筛选"
 				});
 			}
-			if (k.role && e.push({
+			if (E.role && e.push({
 				key: "role",
-				label: `角色：${Z(k.role)}`,
+				label: `角色：${Q(E.role)}`,
 				removeLabel: "清除角色筛选"
-			}), k.membership_state !== "joined") {
-				let t = C.find((e) => e.value === k.membership_state)?.label ?? _e(k.membership_state);
+			}), E.membership_state !== "joined") {
+				let t = y.find((e) => e.value === E.membership_state)?.label ?? _e(E.membership_state);
 				e.push({
 					key: "membership_state",
 					label: `成员状态：${t}`,
@@ -2693,351 +2693,351 @@ var mr = {
 				});
 			}
 			return e;
-		}), Ce = x(() => Se.value.length > 0);
-		function we(e) {
-			e === "q" ? (clearTimeout(ge), A.value = "", k.q = "") : e === "linked" ? k.linked = "all" : e === "role" ? k.role = "" : e === "membership_state" && (k.membership_state = "joined"), k.page = 1, $();
+		}), Se = S(() => xe.value.length > 0);
+		function Ce(e) {
+			e === "q" ? (clearTimeout(me), A.value = "", E.q = "") : e === "linked" ? E.linked = "all" : e === "role" ? E.role = "" : e === "membership_state" && (E.membership_state = "joined"), E.page = 1, je();
 		}
-		function Te() {
-			clearTimeout(ge), A.value = "", k.q = "", k.role = "", k.membership_state = "joined", k.linked = "all", k.page = 1, $();
+		function we() {
+			clearTimeout(me), A.value = "", E.q = "", E.role = "", E.membership_state = "joined", E.linked = "all", E.page = 1, je();
+		}
+		function Te(e) {
+			E.linked = e, E.page = 1, j.value = null, je();
 		}
 		function Ee(e) {
-			k.linked = e, k.page = 1, N.value = null, $();
+			E.role = e, E.page = 1, j.value = null, je();
 		}
 		function De(e) {
-			k.role = e, k.page = 1, N.value = null, $();
+			E.membership_state = e, E.page = 1, j.value = null, je();
 		}
-		function Oe(e) {
-			k.membership_state = e, k.page = 1, N.value = null, $();
+		function Oe() {
+			clearTimeout(me), A.value = "", E.q !== "" && (E.q = "", E.page = 1, je());
 		}
-		function ke() {
-			clearTimeout(ge), A.value = "", k.q !== "" && (k.q = "", k.page = 1, $());
+		function ke(e) {
+			E.page = e, je();
 		}
 		function Ae(e) {
-			k.page = e, $();
+			E.page_size = e, E.page = 1, je();
 		}
-		function je(e) {
-			k.page_size = e, k.page = 1, $();
-		}
-		async function $(e = {}) {
+		async function je(e = {}) {
 			if (!l.visible || !l.teamId) return !1;
-			Q?.abort();
+			he?.abort();
 			let t = new AbortController();
-			Q = t;
-			let n = ++ye;
-			e.silent || (J(), P.value = !0), F.value = "";
+			he = t;
+			let n = ++ge;
+			e.silent || (Y(), P.value = !0), F.value = "";
 			let r = {
-				page: k.page,
-				page_size: k.page_size,
+				page: E.page,
+				page_size: E.page_size,
 				include_facets: String(e.includeFacets ?? 1),
-				...k.q ? { q: k.q } : {},
-				...k.role ? { role: k.role } : {},
-				membership_state: k.membership_state || "joined",
-				linked: k.linked
+				...E.q ? { q: E.q } : {},
+				...E.role ? { role: E.role } : {},
+				membership_state: E.membership_state || "joined",
+				linked: E.linked
 			};
 			try {
 				let e = await l.api.listMembers(l.teamId, r, t.signal);
-				return n === ye && (I.value = e.items, z.value = new Set(e.items.filter((e) => M(e) && z.value.has(e.id)).map((e) => e.id)), L.value = e.total, e.facets && Object.keys(e.facets).length > 0 && (R.value = e.facets), !0);
+				return n === ge && (I.value = e.items, R.value = new Set(e.items.filter((e) => N(e) && R.value.has(e.id)).map((e) => e.id)), L.value = e.total, e.facets && Object.keys(e.facets).length > 0 && (ne.value = e.facets), !0);
 			} catch (r) {
-				if (t.signal.aborted || n !== ye) return !1;
+				if (t.signal.aborted || n !== ge) return !1;
 				let i = r instanceof Error ? r.message : "加载工作区成员失败";
 				return e.silent || (F.value = i), !1;
 			} finally {
-				Q === t && (Q = null), n === ye && (P.value = !1);
+				he === t && (he = null), n === ge && (P.value = !1);
 			}
 		}
 		return a(A, (e) => {
-			clearTimeout(ge);
+			clearTimeout(me);
 			let t = e.trim();
-			t !== k.q && (ge = setTimeout(() => {
-				k.q = t, k.page = 1, W.value = !1, J(), $();
+			t !== E.q && (me = setTimeout(() => {
+				E.q = t, E.page = 1, B.value = !1, Y(), je();
 			}, 250));
 		}), a(() => l.teamId, () => {
-			k.page = 1, W.value = !1, B.value = [], J(), I.value = [], L.value = 0, R.value = {}, $();
+			E.page = 1, B.value = !1, z.value = [], Y(), I.value = [], L.value = 0, ne.value = {}, je();
 		}, { immediate: !0 }), a(() => l.visible, (e) => {
-			e ? $() : (Q?.abort(), Q = null, ye += 1, P.value = !1, W.value = !1);
+			e ? je() : (he?.abort(), he = null, ge += 1, P.value = !1, B.value = !1);
 		}), ee(() => {
-			clearTimeout(ge), Q?.abort();
-		}), n({ refresh: (e) => $(e) }), (e, n) => (r(), D("section", Yi, [
-			u(ie, { filtered: Ce.value }, {
+			clearTimeout(me), he?.abort();
+		}), n({ refresh: (e) => je(e) }), (e, n) => (r(), O("section", Xi, [
+			u(ie, { filtered: Se.value }, {
 				actions: i(() => [
-					_("button", {
+					v("button", {
 						type: "button",
 						class: "tm-btn",
-						disabled: P.value || !G.value.length,
-						onClick: n[2] ||= (e) => ce(G.value)
-					}, " 批量调整角色 ", 8, Qi),
-					_("button", {
+						disabled: P.value || !K.value.length,
+						onClick: n[2] ||= (e) => ce(K.value)
+					}, " 批量调整角色 ", 8, $i),
+					v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--danger",
-						disabled: P.value || !G.value.length,
-						onClick: n[3] ||= (e) => ue(G.value)
-					}, " 批量退出工作区 ", 8, $i),
-					_("button", {
+						disabled: P.value || !K.value.length,
+						onClick: n[3] ||= (e) => Z(K.value)
+					}, " 批量退出工作区 ", 8, ea),
+					v("button", {
 						type: "button",
 						class: "tm-btn ui-refresh-button",
 						disabled: P.value,
-						onClick: n[4] ||= (e) => void $()
-					}, S(P.value ? "刷新中…" : "刷新"), 9, ea)
+						onClick: n[4] ||= (e) => void je()
+					}, C(P.value ? "刷新中…" : "刷新"), 9, ta)
 				]),
 				default: i(() => [
-					_("span", Xi, "共 " + S(L.value.toLocaleString()) + " 名成员", 1),
-					_("div", Zi, [
-						n[30] ||= _("svg", {
+					v("span", Zi, "共 " + C(L.value.toLocaleString()) + " 名成员", 1),
+					v("div", Qi, [
+						n[30] ||= v("svg", {
 							class: "tm-search-box__icon",
 							viewBox: "0 0 16 16",
 							"aria-hidden": "true"
-						}, [_("circle", {
+						}, [v("circle", {
 							cx: "7",
 							cy: "7",
 							r: "4.5"
-						}), _("path", { d: "m10.5 10.5 3 3" })], -1),
-						o(_("input", {
+						}), v("path", { d: "m10.5 10.5 3 3" })], -1),
+						o(v("input", {
 							"onUpdate:modelValue": n[0] ||= (e) => A.value = e,
 							type: "search",
 							"aria-label": "搜索工作区成员",
 							placeholder: "搜索邮箱 / 显示名 / 本地 ID",
-							onKeydown: n[1] ||= p(y((e) => {
-								k.q = A.value.trim(), k.page = 1, $();
+							onKeydown: n[1] ||= m(b((e) => {
+								E.q = A.value.trim(), E.page = 1, je();
 							}, ["prevent"]), ["enter"])
 						}, null, 544), [[te, A.value]]),
-						A.value ? (r(), D("button", {
+						A.value ? (r(), O("button", {
 							key: 0,
 							type: "button",
 							class: "tm-search-box__clear",
 							"aria-label": "清空搜索",
-							onClick: ke
-						}, " × ")) : d("", !0)
+							onClick: Oe
+						}, " × ")) : f("", !0)
 					]),
-					u(U, {
-						items: Se.value,
-						onRemove: we
+					u(re, {
+						items: xe.value,
+						onRemove: Ce
 					}, null, 8, ["items"])
 				]),
 				_: 1
 			}, 8, ["filtered"]),
-			G.value.length ? (r(), D("div", ta, [_("span", na, "当前页已选 " + S(G.value.length) + " 名成员，翻页或筛选后清空", 1), _("button", {
+			K.value.length ? (r(), O("div", na, [v("span", ra, "当前页已选 " + C(K.value.length) + " 名成员，翻页或筛选后清空", 1), v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--ghost tm-btn--sm",
-				onClick: J
-			}, "清空选择")])) : d("", !0),
-			_("div", {
+				onClick: Y
+			}, "清空选择")])) : f("", !0),
+			v("div", {
 				class: "ui-table-wrap ui-table-scroll",
 				tabindex: "0",
 				"aria-label": "成员表格，可横向滚动",
 				"aria-busy": P.value
-			}, [_("table", {
+			}, [v("table", {
 				class: "ui-table ui-table--sticky-end ui-table--cards",
-				style: w({ "--ui-table-width": `${b(pe)}px` })
+				style: T({ "--ui-table-width": `${x(fe)}px` })
 			}, [
-				n[40] ||= _("caption", { class: "ui-sr-only" }, "工作区已同步成员列表", -1),
-				_("colgroup", null, [(r(!0), D(m, null, s(b(fe), (e, t) => (r(), D("col", {
+				n[40] ||= v("caption", { class: "ui-sr-only" }, "工作区已同步成员列表", -1),
+				v("colgroup", null, [(r(!0), O(h, null, s(x(de), (e, t) => (r(), O("col", {
 					key: t,
-					style: w({ width: `${e}px` })
+					style: T({ width: `${e}px` })
 				}, null, 4))), 128))]),
-				_("thead", null, [_("tr", null, [
-					_("th", ia, [_("input", {
+				v("thead", null, [v("tr", null, [
+					v("th", aa, [v("input", {
 						type: "checkbox",
 						"aria-label": "全选当前页可调整角色的成员",
-						checked: q.value,
-						indeterminate: se.value,
-						disabled: P.value || !K.value.length,
-						onChange: n[5] ||= (e) => Y(e.target.checked)
-					}, null, 40, aa)]),
-					_("th", oa, [n[31] ||= O(" 成员 ", -1), u(V, {
+						checked: J.value,
+						indeterminate: oe.value,
+						disabled: P.value || !q.value.length,
+						onChange: n[5] ||= (e) => se(e.target.checked)
+					}, null, 40, oa)]),
+					v("th", sa, [n[31] ||= k(" 成员 ", -1), u(H, {
 						label: "成员",
-						onStart: n[6] ||= (e) => b(me)(1, e),
-						onNudge: n[7] ||= (e) => b(he)(1, e)
+						onStart: n[6] ||= (e) => x($)(1, e),
+						onNudge: n[7] ||= (e) => x(pe)(1, e)
 					})]),
-					_("th", sa, [u(H, {
+					v("th", ca, [u(U, {
 						label: "本地账号",
-						active: k.linked !== "all",
-						summary: T.find((e) => e.value === k.linked)?.label,
-						open: t.visible && N.value === "linked",
-						"onUpdate:open": n[10] ||= (e) => N.value = e ? "linked" : null
+						active: E.linked !== "all",
+						summary: w.find((e) => e.value === E.linked)?.label,
+						open: t.visible && j.value === "linked",
+						"onUpdate:open": n[10] ||= (e) => j.value = e ? "linked" : null
 					}, {
-						default: i(() => [_("fieldset", ca, [n[32] ||= _("legend", { class: "ui-sr-only" }, "本地账号关联筛选", -1), (r(), D(m, null, s(T, (e) => _("label", {
+						default: i(() => [v("fieldset", la, [n[32] ||= v("legend", { class: "ui-sr-only" }, "本地账号关联筛选", -1), (r(), O(h, null, s(w, (e) => v("label", {
 							key: e.value,
 							class: "list-filter-option"
 						}, [
-							_("input", {
+							v("input", {
 								type: "radio",
 								name: "member-linked",
 								value: e.value,
-								checked: k.linked === e.value,
-								onChange: (t) => Ee(e.value)
-							}, null, 40, la),
-							_("span", null, S(e.label), 1),
-							xe("linked", e.value) === null ? d("", !0) : (r(), D("small", ua, S(xe("linked", e.value)), 1))
-						])), 64))]), _("div", da, [_("button", {
+								checked: E.linked === e.value,
+								onChange: (t) => Te(e.value)
+							}, null, 40, ua),
+							v("span", null, C(e.label), 1),
+							be("linked", e.value) === null ? f("", !0) : (r(), O("small", da, C(be("linked", e.value)), 1))
+						])), 64))]), v("div", fa, [v("button", {
 							type: "button",
-							onClick: n[8] ||= (e) => Ee("all")
-						}, "重置"), _("button", {
+							onClick: n[8] ||= (e) => Te("all")
+						}, "重置"), v("button", {
 							type: "button",
 							class: "list-filter-primary",
-							onClick: n[9] ||= (e) => N.value = null
+							onClick: n[9] ||= (e) => j.value = null
 						}, "完成")])]),
 						_: 1
 					}, 8, [
 						"active",
 						"summary",
 						"open"
-					]), u(V, {
+					]), u(H, {
 						label: "本地账号",
-						onStart: n[11] ||= (e) => b(me)(2, e),
-						onNudge: n[12] ||= (e) => b(he)(2, e)
+						onStart: n[11] ||= (e) => x($)(2, e),
+						onNudge: n[12] ||= (e) => x(pe)(2, e)
 					})]),
-					_("th", fa, [u(H, {
+					v("th", pa, [u(U, {
 						label: "角色",
-						active: !!k.role,
-						summary: k.role ? b(Z)(k.role) : "",
-						open: t.visible && N.value === "role",
-						"onUpdate:open": n[16] ||= (e) => N.value = e ? "role" : null
+						active: !!E.role,
+						summary: E.role ? x(Q)(E.role) : "",
+						open: t.visible && j.value === "role",
+						"onUpdate:open": n[16] ||= (e) => j.value = e ? "role" : null
 					}, {
-						default: i(() => [_("fieldset", pa, [
-							n[34] ||= _("legend", { class: "ui-sr-only" }, "成员角色筛选", -1),
-							_("label", ma, [_("input", {
+						default: i(() => [v("fieldset", ma, [
+							n[34] ||= v("legend", { class: "ui-sr-only" }, "成员角色筛选", -1),
+							v("label", ha, [v("input", {
 								type: "radio",
 								name: "member-role",
 								value: "",
-								checked: !k.role,
-								onChange: n[13] ||= (e) => De("")
-							}, null, 40, ha), n[33] ||= _("span", null, "全部角色", -1)]),
-							(r(), D(m, null, s(v, (e) => _("label", {
+								checked: !E.role,
+								onChange: n[13] ||= (e) => Ee("")
+							}, null, 40, ga), n[33] ||= v("span", null, "全部角色", -1)]),
+							(r(), O(h, null, s(p, (e) => v("label", {
 								key: e.value,
 								class: "list-filter-option"
 							}, [
-								_("input", {
+								v("input", {
 									type: "radio",
 									name: "member-role",
 									value: e.value,
-									checked: k.role === e.value,
-									onChange: (t) => De(e.value)
-								}, null, 40, ga),
-								_("span", null, S(e.label), 1),
-								xe("role", e.value) === null ? d("", !0) : (r(), D("small", _a, S(xe("role", e.value)), 1))
+									checked: E.role === e.value,
+									onChange: (t) => Ee(e.value)
+								}, null, 40, _a),
+								v("span", null, C(e.label), 1),
+								be("role", e.value) === null ? f("", !0) : (r(), O("small", va, C(be("role", e.value)), 1))
 							])), 64))
-						]), _("div", va, [_("button", {
+						]), v("div", ya, [v("button", {
 							type: "button",
-							onClick: n[14] ||= (e) => De("")
-						}, "清除"), _("button", {
+							onClick: n[14] ||= (e) => Ee("")
+						}, "清除"), v("button", {
 							type: "button",
 							class: "list-filter-primary",
-							onClick: n[15] ||= (e) => N.value = null
+							onClick: n[15] ||= (e) => j.value = null
 						}, "完成")])]),
 						_: 1
 					}, 8, [
 						"active",
 						"summary",
 						"open"
-					]), u(V, {
+					]), u(H, {
 						label: "角色",
-						onStart: n[17] ||= (e) => b(me)(3, e),
-						onNudge: n[18] ||= (e) => b(he)(3, e)
+						onStart: n[17] ||= (e) => x($)(3, e),
+						onNudge: n[18] ||= (e) => x(pe)(3, e)
 					})]),
-					_("th", ya, [u(H, {
+					v("th", ba, [u(U, {
 						label: "成员状态",
-						active: k.membership_state !== "joined",
-						summary: C.find((e) => e.value === k.membership_state)?.label,
-						open: t.visible && N.value === "membership_state",
-						"onUpdate:open": n[21] ||= (e) => N.value = e ? "membership_state" : null
+						active: E.membership_state !== "joined",
+						summary: y.find((e) => e.value === E.membership_state)?.label,
+						open: t.visible && j.value === "membership_state",
+						"onUpdate:open": n[21] ||= (e) => j.value = e ? "membership_state" : null
 					}, {
-						default: i(() => [_("fieldset", ba, [n[35] ||= _("legend", { class: "ui-sr-only" }, "成员状态筛选", -1), (r(), D(m, null, s(C, (e) => _("label", {
+						default: i(() => [v("fieldset", xa, [n[35] ||= v("legend", { class: "ui-sr-only" }, "成员状态筛选", -1), (r(), O(h, null, s(y, (e) => v("label", {
 							key: e.value,
 							class: "list-filter-option"
 						}, [
-							_("input", {
+							v("input", {
 								type: "radio",
 								name: "member-state",
 								value: e.value,
-								checked: k.membership_state === e.value,
-								onChange: (t) => Oe(e.value)
-							}, null, 40, xa),
-							_("span", null, S(e.label), 1),
-							xe("membership_state", e.value) === null ? d("", !0) : (r(), D("small", Sa, S(xe("membership_state", e.value)), 1))
-						])), 64))]), _("div", Ca, [_("button", {
+								checked: E.membership_state === e.value,
+								onChange: (t) => De(e.value)
+							}, null, 40, Sa),
+							v("span", null, C(e.label), 1),
+							be("membership_state", e.value) === null ? f("", !0) : (r(), O("small", Ca, C(be("membership_state", e.value)), 1))
+						])), 64))]), v("div", wa, [v("button", {
 							type: "button",
-							onClick: n[19] ||= (e) => Oe("joined")
-						}, "恢复已加入"), _("button", {
+							onClick: n[19] ||= (e) => De("joined")
+						}, "恢复已加入"), v("button", {
 							type: "button",
 							class: "list-filter-primary",
-							onClick: n[20] ||= (e) => N.value = null
+							onClick: n[20] ||= (e) => j.value = null
 						}, "完成")])]),
 						_: 1
 					}, 8, [
 						"active",
 						"summary",
 						"open"
-					]), u(V, {
+					]), u(H, {
 						label: "成员状态",
-						onStart: n[22] ||= (e) => b(me)(4, e),
-						onNudge: n[23] ||= (e) => b(he)(4, e)
+						onStart: n[22] ||= (e) => x($)(4, e),
+						onNudge: n[23] ||= (e) => x(pe)(4, e)
 					})]),
-					_("th", wa, [n[36] ||= O(" 加入时间 ", -1), u(V, {
+					v("th", Ta, [n[36] ||= k(" 加入时间 ", -1), u(H, {
 						label: "加入时间",
-						onStart: n[24] ||= (e) => b(me)(5, e),
-						onNudge: n[25] ||= (e) => b(he)(5, e)
+						onStart: n[24] ||= (e) => x($)(5, e),
+						onNudge: n[25] ||= (e) => x(pe)(5, e)
 					})]),
-					_("th", Ta, [n[37] ||= O(" 最近任务 ", -1), u(V, {
+					v("th", Ea, [n[37] ||= k(" 最近任务 ", -1), u(H, {
 						label: "最近任务",
-						onStart: n[26] ||= (e) => b(me)(6, e),
-						onNudge: n[27] ||= (e) => b(he)(6, e)
+						onStart: n[26] ||= (e) => x($)(6, e),
+						onNudge: n[27] ||= (e) => x(pe)(6, e)
 					})]),
-					n[38] ||= _("th", { scope: "col" }, "操作", -1)
+					n[38] ||= v("th", { scope: "col" }, "操作", -1)
 				])]),
-				_("tbody", null, [(r(!0), D(m, null, s(I.value, (e) => (r(), D("tr", { key: e.id }, [
-					_("td", Ea, [_("input", {
+				v("tbody", null, [(r(!0), O(h, null, s(I.value, (e) => (r(), O("tr", { key: e.id }, [
+					v("td", Da, [v("input", {
 						type: "checkbox",
 						"aria-label": `选择成员 ${e.email || e.remote_user_id || e.id}`,
-						checked: z.value.has(e.id),
-						disabled: P.value || !b(M)(e),
-						title: b(M)(e) ? void 0 : "仅已加入且具有远端用户标识的成员可调整角色",
+						checked: R.value.has(e.id),
+						disabled: P.value || !x(N)(e),
+						title: x(N)(e) ? void 0 : "仅已加入且具有远端用户标识的成员可调整角色",
 						onChange: (t) => X(e, t.target.checked)
-					}, null, 40, Da)]),
-					_("td", Oa, [_("div", ka, [_("div", Aa, [_("span", { title: e.email || void 0 }, S(e.email || "未返回"), 9, ja)]), _("div", Ma, S(e.remote_user_id ? `远端 ID：${e.remote_user_id}` : "—"), 1)])]),
-					_("td", Na, [e.account ? (r(), D("div", Pa, [_("div", Fa, [_("button", {
+					}, null, 40, Oa)]),
+					v("td", ka, [v("div", Aa, [v("div", ja, [v("span", { title: e.email || void 0 }, C(e.email || "未返回"), 9, Ma)]), v("div", Na, C(e.remote_user_id ? `远端 ID：${e.remote_user_id}` : "—"), 1)])]),
+					v("td", Pa, [e.account ? (r(), O("div", Fa, [v("div", Ia, [v("button", {
 						type: "button",
 						class: "tm-link-btn tm-tabular",
 						onClick: (n) => t.callbacks.openAccountDetail(e.account.id)
-					}, " #" + S(e.account.id), 9, Ia), e.account.archived ? (r(), D("span", La, "已归档")) : d("", !0)]), e.account.email && e.account.email !== e.email ? (r(), D("div", Ra, S(e.account.email), 1)) : d("", !0)])) : (r(), D("div", za, [...n[39] ||= [_("span", { class: "tm-badge tm-badge--neutral" }, "外部账号", -1), _("span", { class: "tm-cell-sub" }, "非本系统管理", -1)]]))]),
-					_("td", Ba, [_("span", { class: h(["tm-badge", be(b(le)(e.role))]) }, S(b(Z)(e.role)), 3)]),
-					_("td", Va, [_("div", Ha, [_("div", Ua, [_("span", { class: h(["tm-badge", be(b(ve)(e.membership_state))]) }, S(b(_e)(e.membership_state)), 3)]), _("div", Wa, S(e.last_verified_at ? `核验 ${t.callbacks.formatDateTime(e.last_verified_at)}` : "待核验"), 1)])]),
-					_("td", Ga, [_("span", Ka, S(e.joined_at ? t.callbacks.formatDateTime(e.joined_at) : "未返回"), 1)]),
-					_("td", qa, [e.latest_task?.task_id ? (r(), D("button", {
+					}, " #" + C(e.account.id), 9, La), e.account.archived ? (r(), O("span", Ra, "已归档")) : f("", !0)]), e.account.email && e.account.email !== e.email ? (r(), O("div", za, C(e.account.email), 1)) : f("", !0)])) : (r(), O("div", Ba, [...n[39] ||= [v("span", { class: "tm-badge tm-badge--neutral" }, "外部账号", -1), v("span", { class: "tm-cell-sub" }, "非本系统管理", -1)]]))]),
+					v("td", Va, [v("span", { class: g(["tm-badge", ye(x(le)(e.role))]) }, C(x(Q)(e.role)), 3)]),
+					v("td", Ha, [v("div", Ua, [v("div", Wa, [v("span", { class: g(["tm-badge", ye(x(ve)(e.membership_state))]) }, C(x(_e)(e.membership_state)), 3)]), v("div", Ga, C(e.last_verified_at ? `核验 ${t.callbacks.formatDateTime(e.last_verified_at)}` : "待核验"), 1)])]),
+					v("td", Ka, [v("span", qa, C(e.joined_at ? t.callbacks.formatDateTime(e.joined_at) : "未返回"), 1)]),
+					v("td", Ja, [e.latest_task?.task_id ? (r(), O("button", {
 						key: 0,
 						type: "button",
 						class: "tm-link-btn tm-tabular",
 						onClick: (n) => t.callbacks.openTask(e.latest_task.task_id, e.latest_task?.run_id)
-					}, " 任务 #" + S(e.latest_task?.task_id), 9, Ja)) : (r(), D("span", Ya, "—"))]),
-					_("td", Xa, [_("div", Za, [
-						_("button", {
+					}, " 任务 #" + C(e.latest_task?.task_id), 9, Ya)) : (r(), O("span", Xa, "—"))]),
+					v("td", Za, [v("div", Qa, [
+						v("button", {
 							type: "button",
 							class: "tm-btn tm-btn--sm",
-							disabled: P.value || !b(M)(e),
-							title: b(M)(e) ? "调整此成员的工作区角色" : "仅已加入且具有远端用户标识的成员可调整角色",
+							disabled: P.value || !x(N)(e),
+							title: x(N)(e) ? "调整此成员的工作区角色" : "仅已加入且具有远端用户标识的成员可调整角色",
 							onClick: (t) => ce([e])
-						}, " 调整角色 ", 8, Qa),
-						_("button", {
+						}, " 调整角色 ", 8, $a),
+						v("button", {
 							type: "button",
 							class: "tm-btn tm-btn--sm tm-btn--danger",
-							disabled: P.value || !!b(j)(e, t.team?.manager_account.id),
-							title: b(j)(e, t.team?.manager_account.id) || "使用此成员账号退出工作区",
-							onClick: (t) => ue([e])
-						}, " 退出工作区 ", 8, $a),
-						e.account ? (r(), D("button", {
+							disabled: P.value || !!x(M)(e, t.team?.manager_account.id),
+							title: x(M)(e, t.team?.manager_account.id) || "使用此成员账号退出工作区",
+							onClick: (t) => Z([e])
+						}, " 退出工作区 ", 8, eo),
+						e.account ? (r(), O("button", {
 							key: 0,
 							type: "button",
 							class: "tm-btn tm-btn--sm",
 							onClick: (n) => t.callbacks.openAccountDetail(e.account.id)
-						}, " 查看本地账号 ", 8, eo)) : d("", !0),
-						e.latest_task?.task_id ? (r(), D("button", {
+						}, " 查看本地账号 ", 8, to)) : f("", !0),
+						e.latest_task?.task_id ? (r(), O("button", {
 							key: 1,
 							type: "button",
 							class: "tm-btn tm-btn--sm",
 							onClick: (n) => t.callbacks.openTask(e.latest_task.task_id, e.latest_task?.run_id)
-						}, " 查看任务 ", 8, to)) : d("", !0),
-						b(j)(e, t.team?.manager_account.id) ? (r(), D("span", no, S(b(j)(e, t.team?.manager_account.id)), 1)) : d("", !0)
+						}, " 查看任务 ", 8, no)) : f("", !0),
+						x(M)(e, t.team?.manager_account.id) ? (r(), O("span", ro, C(x(M)(e, t.team?.manager_account.id)), 1)) : f("", !0)
 					])])
-				]))), 128)), I.value.length ? d("", !0) : (r(), g(ae, {
+				]))), 128)), I.value.length ? f("", !0) : (r(), _(ae, {
 					key: 0,
 					colspan: 8,
 					loading: P.value,
@@ -3045,17 +3045,17 @@ var mr = {
 					"loading-title": "正在加载工作区成员",
 					"loading-text": "读取已同步的工作区成员与本地账号关联关系",
 					"error-title": "加载工作区成员失败",
-					title: Ce.value ? "没有匹配的成员记录" : "暂无已同步成员",
-					text: Ce.value ? "可调整搜索词或筛选条件后重新查询。" : "点击上方「同步」从工作区拉取最新成员名单。",
+					title: Se.value ? "没有匹配的成员记录" : "暂无已同步成员",
+					text: Se.value ? "可调整搜索词或筛选条件后重新查询。" : "点击上方「同步」从工作区拉取最新成员名单。",
 					"retry-label": "重试",
-					onRetry: n[28] ||= (e) => void $()
+					onRetry: n[28] ||= (e) => void je()
 				}, {
-					default: i(() => [!P.value && !F.value && Ce.value ? (r(), D("button", {
+					default: i(() => [!P.value && !F.value && Se.value ? (r(), O("button", {
 						key: 0,
 						type: "button",
 						class: "tm-btn tm-btn--sm",
-						onClick: Te
-					}, " 清除筛选条件 ")) : d("", !0)]),
+						onClick: we
+					}, " 清除筛选条件 ")) : f("", !0)]),
 					_: 1
 				}, 8, [
 					"loading",
@@ -3063,31 +3063,31 @@ var mr = {
 					"title",
 					"text"
 				]))])
-			], 4)], 8, ra),
-			u(re, {
-				page: k.page,
-				size: k.page_size,
+			], 4)], 8, ia),
+			u(W, {
+				page: E.page,
+				size: E.page_size,
 				total: L.value,
 				busy: P.value,
 				label: "成员列表分页",
-				"onUpdate:page": Ae,
-				"onUpdate:size": je
+				"onUpdate:page": ke,
+				"onUpdate:size": Ae
 			}, null, 8, [
 				"page",
 				"size",
 				"total",
 				"busy"
 			]),
-			u(Ji, {
+			u(Yi, {
 				api: t.api,
 				"team-id": t.teamId,
 				"manager-account-id": t.team?.manager_account.id,
-				members: B.value,
-				open: W.value,
+				members: z.value,
+				open: B.value,
 				visible: t.visible,
-				action: oe.value,
-				onClose: n[29] ||= (e) => W.value = !1,
-				onAccepted: de
+				action: G.value,
+				onClose: n[29] ||= (e) => B.value = !1,
+				onAccepted: ue
 			}, null, 8, [
 				"api",
 				"team-id",
@@ -3099,54 +3099,54 @@ var mr = {
 			])
 		]));
 	}
-}), io = {
+}), ao = {
 	class: "tm-detail-nav",
 	"aria-label": "Team 详情导航"
-}, ao = ["disabled"], oo = {
+}, oo = ["disabled"], so = {
 	key: 0,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, so = { class: "tm-banner__copy" }, co = { class: "tm-row-actions" }, lo = {
+}, co = { class: "tm-banner__copy" }, lo = { class: "tm-row-actions" }, uo = {
 	key: 1,
 	class: "tm-banner tm-banner--warning",
 	role: "alert"
-}, uo = { class: "tm-banner__copy" }, fo = { key: 0 }, po = { key: 1 }, mo = { class: "tm-row-actions" }, ho = ["aria-label"], go = ["disabled"], _o = {
+}, fo = { class: "tm-banner__copy" }, po = { key: 0 }, mo = { key: 1 }, ho = { class: "tm-row-actions" }, go = ["aria-label"], _o = ["disabled"], vo = {
 	key: 2,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, vo = { class: "tm-banner__copy" }, yo = { class: "tm-row-actions" }, bo = ["disabled"], xo = {
+}, yo = { class: "tm-banner__copy" }, bo = { class: "tm-row-actions" }, xo = ["disabled"], So = {
 	key: 3,
 	class: "tm-hero-card",
 	"aria-label": "工作区详情摘要"
-}, So = { class: "tm-hero-top" }, Co = { class: "tm-hero-title-group" }, wo = { class: "tm-hero-heading" }, To = { class: "tm-hero-name-row" }, Eo = {
+}, Co = { class: "tm-hero-top" }, wo = { class: "tm-hero-title-group" }, To = { class: "tm-hero-heading" }, Eo = { class: "tm-hero-name-row" }, Do = {
 	key: 0,
 	class: "tm-cell-sub"
-}, Do = { class: "tm-hero-meta-row" }, Oo = {
+}, Oo = { class: "tm-hero-meta-row" }, ko = {
 	key: 0,
 	class: "tm-availability-reason"
-}, ko = { class: "tm-hero-meta-row" }, Ao = { class: "tm-mono" }, jo = { key: 1 }, Mo = {
+}, Ao = { class: "tm-hero-meta-row" }, jo = { class: "tm-mono" }, Mo = { key: 1 }, No = {
 	key: 0,
 	class: "tm-badge tm-badge--neutral"
-}, No = { class: "tm-hero-actions" }, Po = ["disabled", "title"], Fo = ["disabled", "title"], Io = ["disabled"], Lo = { class: "tm-inline-menu" }, Ro = { class: "tm-inline-menu__panel" }, zo = ["disabled"], Bo = { class: "tm-facts-grid" }, Vo = { class: "tm-fact-tile" }, Ho = { class: "tm-fact-tile" }, Uo = { class: "tm-fact-tile" }, Wo = { class: "tm-fact-tile__value" }, Go = { class: "tm-fact-tile" }, Ko = { class: "tm-fact-tile__value" }, qo = {
+}, Po = { class: "tm-hero-actions" }, Fo = ["disabled", "title"], Io = ["disabled", "title"], Lo = ["disabled"], Ro = { class: "tm-inline-menu" }, zo = { class: "tm-inline-menu__panel" }, Bo = ["disabled"], Vo = { class: "tm-facts-grid" }, Ho = { class: "tm-fact-tile" }, Uo = { class: "tm-fact-tile" }, Wo = { class: "tm-fact-tile" }, Go = { class: "tm-fact-tile__value" }, Ko = { class: "tm-fact-tile" }, qo = { class: "tm-fact-tile__value" }, Jo = {
 	key: 0,
 	class: "tm-badge__dot"
-}, Jo = { class: "tm-fact-tile__sub" }, Yo = { class: "tm-seat-meter" }, Xo = { class: "tm-seat-meter__head" }, Zo = { class: "tm-seat-meter__foot" }, Qo = { class: "tm-seat-meter__foot" }, $o = {
+}, Yo = { class: "tm-fact-tile__sub" }, Xo = { class: "tm-seat-meter" }, Zo = { class: "tm-seat-meter__head" }, Qo = { class: "tm-seat-meter__foot" }, $o = { class: "tm-seat-meter__foot" }, es = {
 	key: 4,
 	class: "tm-hero-card",
 	"aria-busy": "true"
-}, es = {
+}, ts = {
 	class: "tm-tabs-bar",
 	role: "tablist",
 	"aria-label": "工作区详情页签"
-}, ts = { class: "tm-tabs" }, ns = ["aria-selected"], rs = { class: "tm-tab-count" }, is = ["aria-selected"], as = { class: "tm-tab-count" }, os = {
+}, ns = { class: "tm-tabs" }, rs = ["aria-selected"], is = { class: "tm-tab-count" }, as = ["aria-selected"], os = { class: "tm-tab-count" }, ss = {
 	key: 5,
 	class: "tm-banner tm-banner--info",
 	"aria-label": "本页提交的工作区任务",
 	"aria-live": "polite"
-}, ss = { class: "tm-banner__copy" }, cs = ["onClick"], ls = {
+}, cs = { class: "tm-banner__copy" }, ls = ["onClick"], us = {
 	key: 0,
 	class: "tm-cell-sub"
-}, us = /* @__PURE__ */ n({
+}, ds = /* @__PURE__ */ n({
 	__name: "TeamDetailView",
 	props: {
 		api: {},
@@ -3167,7 +3167,7 @@ var mr = {
 		"clear-join-request"
 	],
 	setup(e, { expose: t, emit: n }) {
-		let i = e, o = n, l = v(null), u = E(!1), f = E(""), p = E(!1), y = E(!1), C = E(null), te = E(null), T = E(null), k = E([]), A = /* @__PURE__ */ new Set([
+		let i = e, o = n, l = y(null), u = D(!1), d = D(""), p = D(!1), m = D(!1), b = D(null), w = D(null), te = D(null), E = D([]), A = /* @__PURE__ */ new Set([
 			"success",
 			"partial_success",
 			"failed",
@@ -3176,57 +3176,57 @@ var mr = {
 			"interrupted",
 			"deactivated",
 			"unsupported"
-		]), j = x(() => k.value.some((e) => !A.has(e.status))), M = E(!1), N = null, P = null, F = 0, I = x(() => l.value?.team ?? null), L = x(() => l.value?.actions ?? null), R = x(() => l.value?.permission_verified_at ?? null);
-		function ne(e) {
+		]), j = S(() => E.value.some((e) => !A.has(e.status))), M = D(!1), N = null, P = null, F = 0, I = S(() => l.value?.team ?? null), L = S(() => l.value?.actions ?? null), ne = S(() => l.value?.permission_verified_at ?? null);
+		function R(e) {
 			return `tm-badge--${e}`;
 		}
-		let V = x(() => {
+		let V = S(() => {
 			if (!I.value || !L.value) return !1;
 			let e = L.value.join.reason_code;
 			return e === "team_permission_denied" || e === "team_auth_required";
-		}), H = x(() => L.value?.join.reason_code ? J(L.value.join.reason_code) : "当前管理母号缺少管理权限或登录态已失效，暂不可执行邀请操作。"), U = x(() => {
+		}), H = S(() => L.value?.join.reason_code ? se(L.value.join.reason_code) : "当前管理母号缺少管理权限或登录态已失效，暂不可执行邀请操作。"), U = S(() => {
 			let e = L.value?.join;
 			return !e || !e.enabled && e.reason_code !== "team_limit_required";
-		}), re = x(() => {
+		}), re = S(() => {
 			let e = L.value?.join;
-			return e ? e.enabled ? "从现有账号选择成员并自动邀请入组" : e.reason_code === "team_limit_required" ? "当前未返回已购席位，点击可先配置本地上限或选人并设置上限" : J(e.reason_code) : "正在读取工作区操作状态";
-		}), W = x(() => L.value?.invite_external), ie = x(() => {
+			return e ? e.enabled ? "从现有账号选择成员并自动邀请入组" : e.reason_code === "team_limit_required" ? "当前未返回已购席位，点击可先配置本地上限或选人并设置上限" : se(e.reason_code) : "正在读取工作区操作状态";
+		}), W = S(() => L.value?.invite_external), G = S(() => {
 			let e = W.value;
-			return e ? e.enabled ? "向外部邮箱发送工作区邀请，由对方自行接受" : J(e.reason_code) : "正在读取外部邀请操作状态";
-		}), ae = x(() => p.value || !I.value || I.value.last_sync_status === "queued" || I.value.last_sync_status === "running" ? !0 : L.value ? !L.value.sync.enabled : !1), oe = x(() => I.value ? Ae(I.value) : null);
-		function G() {
-			let e = C.value;
+			return e ? e.enabled ? "向外部邮箱发送工作区邀请，由对方自行接受" : se(e.reason_code) : "正在读取外部邀请操作状态";
+		}), ie = S(() => p.value || !I.value || I.value.last_sync_status === "queued" || I.value.last_sync_status === "running" ? !0 : L.value ? !L.value.sync.enabled : !1), ae = S(() => I.value ? Ae(I.value) : null);
+		function K() {
+			let e = b.value;
 			e && e.querySelectorAll("details.tm-inline-menu[open]").forEach((e) => {
 				e.open = !1;
 			});
 		}
-		function K(e) {
-			(e.target instanceof Element ? e.target : null)?.closest("details.tm-inline-menu") || G();
+		function q(e) {
+			(e.target instanceof Element ? e.target : null)?.closest("details.tm-inline-menu") || K();
 		}
-		async function q(e = {}) {
+		async function J(e = {}) {
 			if (!i.visible || !i.teamId) return !1;
 			N?.abort();
 			let t = new AbortController();
 			N = t;
 			let n = ++F;
-			e.silent || (u.value = !0), f.value = "";
+			e.silent || (u.value = !0), d.value = "";
 			try {
 				let e = await i.api.detail(i.teamId, t.signal);
 				return n === F && (l.value = e, o("team-loaded", e.team), !0);
 			} catch (r) {
 				if (t.signal.aborted || n !== F) return !1;
 				let i = r instanceof Error ? r.message : "加载工作区详情失败";
-				return e.silent && l.value || (f.value = i), !1;
+				return e.silent && l.value || (d.value = i), !1;
 			} finally {
 				N === t && (N = null), n === F && (u.value = !1);
 			}
 		}
-		async function se() {
-			if (I.value && !ae.value) {
+		async function oe() {
+			if (I.value && !ie.value) {
 				p.value = !0;
 				try {
 					let e = await i.api.syncTeam(I.value.id);
-					ye(e, "同步工作区"), i.callbacks.notify(e.reused ? "当前已有进行中的同步任务，正在追踪进度" : "已启动工作区同步任务"), await q({ silent: !0 });
+					ve(e, "同步工作区"), i.callbacks.notify(e.reused ? "当前已有进行中的同步任务，正在追踪进度" : "已启动工作区同步任务"), await J({ silent: !0 });
 				} catch (e) {
 					i.callbacks.notify(e instanceof Error ? e.message : "同步任务提交失败");
 				} finally {
@@ -3234,47 +3234,47 @@ var mr = {
 				}
 			}
 		}
-		async function ce() {
-			if (I.value && !y.value) {
-				G(), y.value = !0;
+		async function Y() {
+			if (I.value && !m.value) {
+				K(), m.value = !0;
 				try {
 					let e = await i.api.reverifyTeam(I.value.id);
-					ye(e, "核验管理权限"), i.callbacks.notify("已提交管理权限重新核验任务"), e.task_id && await q({ silent: !0 });
+					ve(e, "核验管理权限"), i.callbacks.notify("已提交管理权限重新核验任务"), e.task_id && await J({ silent: !0 });
 				} catch (e) {
 					i.callbacks.notify(e instanceof Error ? e.message : "重新核验权限提交失败");
 				} finally {
-					y.value = !1;
+					m.value = !1;
 				}
 			}
 		}
-		function ue() {
-			I.value && (G(), i.callbacks.openTasksForTeam(I.value.id, Y(I.value)));
+		function Z() {
+			I.value && (K(), i.callbacks.openTasksForTeam(I.value.id, X(I.value)));
 		}
-		function Q() {
-			I.value && (G(), o("open-edit", I.value));
+		function ue() {
+			I.value && (K(), o("open-edit", I.value));
+		}
+		function ge() {
+			I.value && (K(), o("open-change-manager", I.value));
 		}
 		function _e() {
-			I.value && (G(), o("open-change-manager", I.value));
+			J({ silent: !1 }), i.section === "members" ? w.value?.refresh() : te.value?.refresh();
 		}
-		function ve() {
-			q({ silent: !1 }), i.section === "members" ? te.value?.refresh() : T.value?.refresh();
-		}
-		function ye(e, t) {
-			e.team_id === i.teamId && (k.value.some((t) => t.receipt.task_id === e.task_id && t.receipt.run_id === e.run_id) || (k.value = [...k.value, {
+		function ve(e, t) {
+			e.team_id === i.teamId && (E.value.some((t) => t.receipt.task_id === e.task_id && t.receipt.run_id === e.run_id) || (E.value = [...E.value, {
 				receipt: e,
 				label: t,
 				status: e.status,
 				progressError: ""
 			}], M.value = !0));
 		}
+		function ye(e) {
+			ve(e, "调整成员角色"), J({ silent: !0 });
+		}
 		function be(e) {
-			ye(e, "调整成员角色"), q({ silent: !0 });
+			ve(e, "退出工作区"), J({ silent: !0 });
 		}
-		function xe(e) {
-			ye(e, "退出工作区"), q({ silent: !0 });
-		}
-		async function Se() {
-			let e = k.value.filter((e) => !A.has(e.status));
+		async function xe() {
+			let e = E.value.filter((e) => !A.has(e.status));
 			if (!e.length) return;
 			P?.abort();
 			let t = new AbortController();
@@ -3292,240 +3292,240 @@ var mr = {
 				}
 			})), P === t && (P = null);
 		}
-		return pr({
+		return mr({
 			visible: () => i.visible,
-			shouldPoll: () => Ie(I.value) || j.value || M.value,
+			shouldPoll: () => Le(I.value) || j.value || M.value,
 			onPoll: async () => {
 				let e = i.teamId;
-				if (M.value = !0, await Se(), i.teamId !== e) return;
-				let t = await q({ silent: !0 }), n = !0;
-				i.section === "members" && (n = !!await te.value?.refresh({ silent: !0 })), i.teamId === e && (M.value = !t || !n);
+				if (M.value = !0, await xe(), i.teamId !== e) return;
+				let t = await J({ silent: !0 }), n = !0;
+				i.section === "members" && (n = !!await w.value?.refresh({ silent: !0 })), i.teamId === e && (M.value = !t || !n);
 			},
 			intervalMs: 3e3
 		}), a(() => i.teamId, () => {
-			l.value = null, P?.abort(), k.value = [], M.value = !1, f.value = "", q();
+			l.value = null, P?.abort(), E.value = [], M.value = !1, d.value = "", J();
 		}, { immediate: !0 }), c(() => {
-			document.addEventListener("click", K);
+			document.addEventListener("click", q);
 		}), a(() => i.visible, (e) => {
-			e ? q() : (N?.abort(), P?.abort(), N = null, F += 1, u.value = !1);
+			e ? J() : (N?.abort(), P?.abort(), N = null, F += 1, u.value = !1);
 		}), ee(() => {
-			N?.abort(), P?.abort(), document.removeEventListener("click", K);
+			N?.abort(), P?.abort(), document.removeEventListener("click", q);
 		}), t({
-			refresh: (e) => q(e),
-			refreshAll: ve,
+			refresh: (e) => J(e),
+			refreshAll: _e,
 			updateTeamSnapshot: (e) => {
 				l.value && l.value.team.id === e.id && (l.value = {
 					...l.value,
 					team: e
-				}), q({ silent: !0 });
+				}), J({ silent: !0 });
 			}
-		}), (t, n) => (r(), D("div", {
+		}), (t, n) => (r(), O("div", {
 			ref_key: "rootRef",
-			ref: C,
+			ref: b,
 			class: "tm-root"
 		}, [
-			_("nav", io, [_("button", {
+			v("nav", ao, [v("button", {
 				type: "button",
 				class: "tm-back-btn",
 				onClick: n[0] ||= (e) => o("back")
-			}, " ← 返回工作区列表 "), _("button", {
+			}, " ← 返回工作区列表 "), v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--ghost tm-btn--sm",
 				disabled: u.value,
-				onClick: ve
-			}, S(u.value ? "刷新中…" : "刷新详情"), 9, ao)]),
-			f.value && !I.value ? (r(), D("div", oo, [_("div", so, [n[14] ||= _("strong", null, "加载工作区详情失败：", -1), _("span", null, S(f.value), 1)]), _("div", co, [_("button", {
+				onClick: _e
+			}, C(u.value ? "刷新中…" : "刷新详情"), 9, oo)]),
+			d.value && !I.value ? (r(), O("div", so, [v("div", co, [n[14] ||= v("strong", null, "加载工作区详情失败：", -1), v("span", null, C(d.value), 1)]), v("div", lo, [v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--sm",
-				onClick: n[1] ||= (e) => void q()
-			}, "重试")])])) : d("", !0),
-			I.value && I.value.last_sync_status === "failed" ? (r(), D("div", lo, [_("div", uo, [
-				n[15] ||= _("strong", null, "最近一次同步失败：", -1),
-				_("span", null, S(b(ge)(I.value)), 1),
-				I.value.last_synced_at ? (r(), D("span", fo, " 以下展示历史成员快照（" + S(e.callbacks.formatDateTime(I.value.last_synced_at)) + "）。 ", 1)) : (r(), D("span", po, "暂无成功同步的成员快照。"))
-			]), _("div", mo, [I.value.latest_sync_task?.task_id ? (r(), D("button", {
+				onClick: n[1] ||= (e) => void J()
+			}, "重试")])])) : f("", !0),
+			I.value && I.value.last_sync_status === "failed" ? (r(), O("div", uo, [v("div", fo, [
+				n[15] ||= v("strong", null, "最近一次同步失败：", -1),
+				v("span", null, C(x(he)(I.value)), 1),
+				I.value.last_synced_at ? (r(), O("span", po, " 以下展示历史成员快照（" + C(e.callbacks.formatDateTime(I.value.last_synced_at)) + "）。 ", 1)) : (r(), O("span", mo, "暂无成功同步的成员快照。"))
+			]), v("div", ho, [I.value.latest_sync_task?.task_id ? (r(), O("button", {
 				key: 0,
 				type: "button",
 				class: "tm-btn tm-btn--sm",
 				"aria-label": `查看最近同步任务 #${I.value.latest_sync_task.task_id}`,
 				onClick: n[2] ||= (t) => e.callbacks.openTask(I.value.latest_sync_task.task_id, I.value.latest_sync_task.run_id)
-			}, " 查看同步任务 #" + S(I.value.latest_sync_task.task_id), 9, ho)) : d("", !0), _("button", {
+			}, " 查看同步任务 #" + C(I.value.latest_sync_task.task_id), 9, go)) : f("", !0), v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--sm",
-				disabled: ae.value,
-				onClick: n[3] ||= (e) => void se()
-			}, " 立即重新同步 ", 8, go)])])) : d("", !0),
-			I.value && V.value ? (r(), D("div", _o, [_("div", vo, [n[16] ||= _("strong", null, "管理权限异常：", -1), _("span", null, S(H.value), 1)]), _("div", yo, [_("button", {
+				disabled: ie.value,
+				onClick: n[3] ||= (e) => void oe()
+			}, " 立即重新同步 ", 8, _o)])])) : f("", !0),
+			I.value && V.value ? (r(), O("div", vo, [v("div", yo, [n[16] ||= v("strong", null, "管理权限异常：", -1), v("span", null, C(H.value), 1)]), v("div", bo, [v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--sm",
-				disabled: y.value || (L.value ? !L.value.reverify.enabled : !1),
-				onClick: n[4] ||= (e) => void ce()
-			}, S(y.value ? "核验提交中…" : "重新核验权限"), 9, bo), _("button", {
+				disabled: m.value || (L.value ? !L.value.reverify.enabled : !1),
+				onClick: n[4] ||= (e) => void Y()
+			}, C(m.value ? "核验提交中…" : "重新核验权限"), 9, xo), v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--sm tm-btn--danger",
-				onClick: _e
-			}, " 更换管理母号 ")])])) : d("", !0),
-			I.value ? (r(), D("section", xo, [_("div", So, [_("div", Co, [_("div", {
+				onClick: ge
+			}, " 更换管理母号 ")])])) : f("", !0),
+			I.value ? (r(), O("section", So, [v("div", Co, [v("div", wo, [v("div", {
 				class: "tm-workspace-avatar tm-workspace-avatar--lg",
-				style: w({ "--tm-hue": String(b(Pe)(I.value.workspace_id)) }),
+				style: T({ "--tm-hue": String(x(Fe)(I.value.workspace_id)) }),
 				"aria-hidden": "true"
-			}, S(b(Fe)(b(Y)(I.value))), 5), _("div", wo, [
-				_("div", To, [
-					_("h2", null, S(b(Y)(I.value)), 1),
-					_("span", { class: h(["tm-badge", ne(b(me)(I.value.availability?.status))]) }, S(b(pe)(I.value.availability?.status)), 3),
-					I.value.display_name && I.value.name && I.value.display_name !== I.value.name ? (r(), D("span", Eo, " 原名：" + S(I.value.name), 1)) : d("", !0),
-					_("button", {
+			}, C(x(Ie)(x(X)(I.value))), 5), v("div", To, [
+				v("div", Eo, [
+					v("h2", null, C(x(X)(I.value)), 1),
+					v("span", { class: g(["tm-badge", R(x(pe)(I.value.availability?.status))]) }, C(x($)(I.value.availability?.status)), 3),
+					I.value.display_name && I.value.name && I.value.display_name !== I.value.name ? (r(), O("span", Do, " 原名：" + C(I.value.name), 1)) : f("", !0),
+					v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--ghost tm-btn--sm",
 						title: "编辑工作区备注别名与本地人数上限",
-						onClick: Q
+						onClick: ue
 					}, " 编辑别名与上限 ")
 				]),
-				_("div", Do, [b(he)(I.value) ? (r(), D("span", Oo, S(b(he)(I.value)), 1)) : d("", !0), _("span", null, " 可用性核验：" + S(I.value.availability?.checked_at ? e.callbacks.formatDateTime(I.value.availability.checked_at) : "待核验"), 1)]),
-				_("div", ko, [
-					_("span", Ao, S(I.value.workspace_id), 1),
-					n[18] ||= _("span", null, "·", -1),
-					_("span", null, [n[17] ||= O(" 管理母号： ", -1), I.value.manager_account.id ? (r(), D("button", {
+				v("div", Oo, [x(me)(I.value) ? (r(), O("span", ko, C(x(me)(I.value)), 1)) : f("", !0), v("span", null, " 可用性核验：" + C(I.value.availability?.checked_at ? e.callbacks.formatDateTime(I.value.availability.checked_at) : "待核验"), 1)]),
+				v("div", Ao, [
+					v("span", jo, C(I.value.workspace_id), 1),
+					n[18] ||= v("span", null, "·", -1),
+					v("span", null, [n[17] ||= k(" 管理母号： ", -1), I.value.manager_account.id ? (r(), O("button", {
 						key: 0,
 						type: "button",
 						class: "tm-link-btn",
 						onClick: n[5] ||= (t) => e.callbacks.openAccountDetail(I.value.manager_account.id)
-					}, S(I.value.manager_account.email || `#${I.value.manager_account.id}`), 1)) : (r(), D("span", jo, S(I.value.manager_account.email || "—"), 1))]),
-					_("span", { class: h(["tm-badge", ne(b(le)(I.value.role))]) }, S(b(Z)(I.value.role)), 3),
-					I.value.manager_account.archived ? (r(), D("span", Mo, "已归档")) : d("", !0),
-					n[19] ||= _("span", null, "·", -1),
-					_("span", null, " 权限核验：" + S(R.value ? e.callbacks.formatDateTime(R.value) : "待核验"), 1)
+					}, C(I.value.manager_account.email || `#${I.value.manager_account.id}`), 1)) : (r(), O("span", Mo, C(I.value.manager_account.email || "—"), 1))]),
+					v("span", { class: g(["tm-badge", R(x(le)(I.value.role))]) }, C(x(Q)(I.value.role)), 3),
+					I.value.manager_account.archived ? (r(), O("span", No, "已归档")) : f("", !0),
+					n[19] ||= v("span", null, "·", -1),
+					v("span", null, " 权限核验：" + C(ne.value ? e.callbacks.formatDateTime(ne.value) : "待核验"), 1)
 				])
-			])]), _("div", No, [
-				_("button", {
+			])]), v("div", Po, [
+				v("button", {
 					type: "button",
 					class: "tm-btn tm-btn--primary",
 					disabled: U.value,
 					title: re.value,
 					onClick: n[6] ||= (e) => o("open-join", I.value)
-				}, " 加入账号 ", 8, Po),
-				_("button", {
+				}, " 加入账号 ", 8, Fo),
+				v("button", {
 					type: "button",
 					class: "tm-btn",
 					disabled: !W.value?.enabled,
-					title: ie.value,
+					title: G.value,
 					onClick: n[7] ||= (e) => o("open-external-invite", I.value)
-				}, " 邀请外部账号 ", 8, Fo),
-				_("button", {
+				}, " 邀请外部账号 ", 8, Io),
+				v("button", {
 					type: "button",
 					class: "tm-btn",
-					disabled: ae.value,
+					disabled: ie.value,
 					title: "同步工作区成员、邀请与席位",
-					onClick: n[8] ||= (e) => void se()
-				}, S(p.value || I.value.last_sync_status === "queued" || I.value.last_sync_status === "running" ? "同步中…" : "同步"), 9, Io),
-				_("details", Lo, [n[20] ||= _("summary", { "aria-label": "工作区更多操作" }, "···", -1), _("div", Ro, [
-					_("button", {
+					onClick: n[8] ||= (e) => void oe()
+				}, C(p.value || I.value.last_sync_status === "queued" || I.value.last_sync_status === "running" ? "同步中…" : "同步"), 9, Lo),
+				v("details", Ro, [n[20] ||= v("summary", { "aria-label": "工作区更多操作" }, "···", -1), v("div", zo, [
+					v("button", {
+						type: "button",
+						onClick: Z
+					}, "查看相关任务"),
+					v("button", {
 						type: "button",
 						onClick: ue
-					}, "查看相关任务"),
-					_("button", {
-						type: "button",
-						onClick: Q
 					}, "设置别名与人数上限"),
-					_("button", {
+					v("button", {
 						type: "button",
-						onClick: _e
+						onClick: ge
 					}, "更换管理母号"),
-					_("button", {
+					v("button", {
 						type: "button",
-						disabled: y.value || (L.value ? !L.value.reverify.enabled : !1),
-						onClick: n[9] ||= (e) => void ce()
-					}, S(y.value ? "权限核验提交中…" : "重新核验权限"), 9, zo)
+						disabled: m.value || (L.value ? !L.value.reverify.enabled : !1),
+						onClick: n[9] ||= (e) => void Y()
+					}, C(m.value ? "权限核验提交中…" : "重新核验权限"), 9, Bo)
 				])])
-			])]), _("div", Bo, [
-				_("div", Vo, [
-					n[21] ||= _("div", { class: "tm-fact-tile__label" }, [_("span", null, "已确认成员")], -1),
-					_("div", { class: h(["tm-fact-tile__value", { "is-null": I.value.confirmed_member_count === null }]) }, S(b(ke)(I.value.confirmed_member_count, "待同步")), 3),
-					n[22] ||= _("div", { class: "tm-fact-tile__sub" }, "远端已确认（含母号）", -1)
+			])]), v("div", Vo, [
+				v("div", Ho, [
+					n[21] ||= v("div", { class: "tm-fact-tile__label" }, [v("span", null, "已确认成员")], -1),
+					v("div", { class: g(["tm-fact-tile__value", { "is-null": I.value.confirmed_member_count === null }]) }, C(x(ke)(I.value.confirmed_member_count, "待同步")), 3),
+					n[22] ||= v("div", { class: "tm-fact-tile__sub" }, "远端已确认（含母号）", -1)
 				]),
-				_("div", Ho, [
-					n[23] ||= _("div", { class: "tm-fact-tile__label" }, [_("span", null, "待接受邀请")], -1),
-					_("div", { class: h(["tm-fact-tile__value", { "is-null": I.value.pending_invite_count === null }]) }, S(b(ke)(I.value.pending_invite_count, "待同步")), 3),
-					n[24] ||= _("div", { class: "tm-fact-tile__sub" }, "远端有效待接受", -1)
+				v("div", Uo, [
+					n[23] ||= v("div", { class: "tm-fact-tile__label" }, [v("span", null, "待接受邀请")], -1),
+					v("div", { class: g(["tm-fact-tile__value", { "is-null": I.value.pending_invite_count === null }]) }, C(x(ke)(I.value.pending_invite_count, "待同步")), 3),
+					n[24] ||= v("div", { class: "tm-fact-tile__sub" }, "远端有效待接受", -1)
 				]),
-				_("div", Uo, [
-					n[25] ||= _("div", { class: "tm-fact-tile__label" }, [_("span", null, "本系统处理中")], -1),
-					_("div", Wo, S(b(ke)(I.value.processing_count, "—")), 1),
-					n[26] ||= _("div", { class: "tm-fact-tile__sub" }, "独立计数，勿直接相加", -1)
+				v("div", Wo, [
+					n[25] ||= v("div", { class: "tm-fact-tile__label" }, [v("span", null, "本系统处理中")], -1),
+					v("div", Go, C(x(ke)(I.value.processing_count, "—")), 1),
+					n[26] ||= v("div", { class: "tm-fact-tile__sub" }, "独立计数，勿直接相加", -1)
 				]),
-				_("div", Go, [
-					n[27] ||= _("div", { class: "tm-fact-tile__label" }, [_("span", null, "同步状态")], -1),
-					_("div", Ko, [_("span", { class: h(["tm-badge", ne(b(fe)(I.value.last_sync_status))]) }, [I.value.last_sync_status === "queued" || I.value.last_sync_status === "running" ? (r(), D("span", qo)) : d("", !0), O(" " + S(b(de)(I.value.last_sync_status)), 1)], 2)]),
-					_("div", Jo, S(I.value.last_synced_at ? e.callbacks.formatDateTime(I.value.last_synced_at) : "待同步"), 1)
+				v("div", Ko, [
+					n[27] ||= v("div", { class: "tm-fact-tile__label" }, [v("span", null, "同步状态")], -1),
+					v("div", qo, [v("span", { class: g(["tm-badge", R(x(fe)(I.value.last_sync_status))]) }, [I.value.last_sync_status === "queued" || I.value.last_sync_status === "running" ? (r(), O("span", Jo)) : f("", !0), k(" " + C(x(de)(I.value.last_sync_status)), 1)], 2)]),
+					v("div", Yo, C(I.value.last_synced_at ? e.callbacks.formatDateTime(I.value.last_synced_at) : "待同步"), 1)
 				]),
-				_("div", Yo, [
-					_("div", Xo, [n[28] ||= _("span", { class: "tm-seat-meter__title" }, "席位与本地上限", -1), oe.value ? (r(), D("span", {
+				v("div", Xo, [
+					v("div", Zo, [n[28] ||= v("span", { class: "tm-seat-meter__title" }, "席位与本地上限", -1), ae.value ? (r(), O("span", {
 						key: 0,
-						class: h(["tm-badge", ne(oe.value.tone)])
-					}, " 加入前核算容量 ", 2)) : d("", !0)]),
-					_("div", Zo, [_("span", null, " 已占待预检 / 有效上限 " + S(b(ke)(b(X)(I.value), "未设置")), 1), n[29] ||= _("span", null, " 可用余量待预检 ", -1)]),
-					_("div", Qo, [_("span", null, "已购 " + S(b(ke)(I.value.purchased_seats, "未返回", " 席")), 1), _("span", null, "本地上限 " + S(b(ke)(I.value.planned_member_limit, "未设置", " 人")), 1)])
+						class: g(["tm-badge", R(ae.value.tone)])
+					}, " 加入前核算容量 ", 2)) : f("", !0)]),
+					v("div", Qo, [v("span", null, " 已占待预检 / 有效上限 " + C(x(ke)(x(ce)(I.value), "未设置")), 1), n[29] ||= v("span", null, " 可用余量待预检 ", -1)]),
+					v("div", $o, [v("span", null, "已购 " + C(x(ke)(I.value.purchased_seats, "未返回", " 席")), 1), v("span", null, "本地上限 " + C(x(ke)(I.value.planned_member_limit, "未设置", " 人")), 1)])
 				])
-			])])) : u.value ? (r(), D("section", $o, [...n[30] ||= [_("div", {
+			])])) : u.value ? (r(), O("section", es, [...n[30] ||= [v("div", {
 				class: "ui-table-state",
 				style: { "min-height": "120px" }
-			}, [_("span", {
+			}, [v("span", {
 				class: "ui-spinner",
 				"aria-hidden": "true"
-			}), _("strong", null, "正在加载工作区详情…")], -1)]])) : d("", !0),
-			_("div", es, [_("div", ts, [_("button", {
+			}), v("strong", null, "正在加载工作区详情…")], -1)]])) : f("", !0),
+			v("div", ts, [v("div", ns, [v("button", {
 				type: "button",
 				role: "tab",
-				class: h(["tm-tab-btn", { "is-active": e.section === "members" }]),
+				class: g(["tm-tab-btn", { "is-active": e.section === "members" }]),
 				"aria-selected": e.section === "members",
 				onClick: n[10] ||= (e) => o("update:section", "members")
-			}, [n[31] ||= _("span", null, "成员", -1), _("span", rs, S(I.value ? b(ke)(I.value.confirmed_member_count, "待同步") : "—"), 1)], 10, ns), _("button", {
+			}, [n[31] ||= v("span", null, "成员", -1), v("span", is, C(I.value ? x(ke)(I.value.confirmed_member_count, "待同步") : "—"), 1)], 10, rs), v("button", {
 				type: "button",
 				role: "tab",
-				class: h(["tm-tab-btn", { "is-active": e.section === "invitations" }]),
+				class: g(["tm-tab-btn", { "is-active": e.section === "invitations" }]),
 				"aria-selected": e.section === "invitations",
 				onClick: n[11] ||= (e) => o("update:section", "invitations")
-			}, [n[32] ||= _("span", null, "邀请", -1), _("span", as, [I.value ? (r(), D(m, { key: 0 }, [O(S((I.value.processing_count ?? 0) > 0 ? `${b(ke)(I.value.pending_invite_count, "待同步")} · 处理中 ${I.value.processing_count}` : b(ke)(I.value.pending_invite_count, "待同步")), 1)], 64)) : (r(), D(m, { key: 1 }, [O("—")], 64))])], 10, is)])]),
-			k.value.length ? (r(), D("div", os, [_("div", ss, [(r(!0), D(m, null, s(k.value, (t) => (r(), D("div", {
+			}, [n[32] ||= v("span", null, "邀请", -1), v("span", os, [I.value ? (r(), O(h, { key: 0 }, [k(C((I.value.processing_count ?? 0) > 0 ? `${x(ke)(I.value.pending_invite_count, "待同步")} · 处理中 ${I.value.processing_count}` : x(ke)(I.value.pending_invite_count, "待同步")), 1)], 64)) : (r(), O(h, { key: 1 }, [k("—")], 64))])], 10, as)])]),
+			E.value.length ? (r(), O("div", ss, [v("div", cs, [(r(!0), O(h, null, s(E.value, (t) => (r(), O("div", {
 				key: `${t.receipt.task_id}:${t.receipt.run_id}`,
 				class: "tm-row-actions"
 			}, [
-				_("span", null, S(t.label), 1),
-				_("span", { class: h(["tm-badge", ne(b(we)(t.status))]) }, S(b(Ce)(t.status)), 3),
-				_("button", {
+				v("span", null, C(t.label), 1),
+				v("span", { class: g(["tm-badge", R(x(we)(t.status))]) }, C(x(Ce)(t.status)), 3),
+				v("button", {
 					type: "button",
 					class: "tm-link-btn",
 					onClick: (n) => e.callbacks.openTask(t.receipt.task_id, t.receipt.run_id)
-				}, " 查看任务 #" + S(t.receipt.task_id) + " 及逐项结果 ", 9, cs),
-				t.progressError ? (r(), D("span", ls, "任务进度暂不可读取，" + S(t.progressError), 1)) : d("", !0)
-			]))), 128))])])) : d("", !0),
-			e.section === "members" ? (r(), g(ro, {
+				}, " 查看任务 #" + C(t.receipt.task_id) + " 及逐项结果 ", 9, ls),
+				t.progressError ? (r(), O("span", us, "任务进度暂不可读取，" + C(t.progressError), 1)) : f("", !0)
+			]))), 128))])])) : f("", !0),
+			e.section === "members" ? (r(), _(io, {
 				key: 6,
 				ref_key: "membersTabRef",
-				ref: te,
+				ref: w,
 				api: e.api,
 				"team-id": e.teamId,
 				team: I.value,
 				visible: e.visible && e.section === "members",
 				callbacks: e.callbacks,
-				onRoleChangeAccepted: be,
-				onMemberLeaveAccepted: xe
+				onRoleChangeAccepted: ye,
+				onMemberLeaveAccepted: be
 			}, null, 8, [
 				"api",
 				"team-id",
 				"team",
 				"visible",
 				"callbacks"
-			])) : (r(), g(wi, {
+			])) : (r(), _(Ti, {
 				key: 7,
 				ref_key: "invitationsTabRef",
-				ref: T,
+				ref: te,
 				api: e.api,
 				"team-id": e.teamId,
 				visible: e.visible && e.section === "invitations",
 				callbacks: e.callbacks,
 				"join-request-id": e.joinRequestId,
-				onRefreshTeam: n[12] ||= (e) => void q({ silent: !0 }),
+				onRefreshTeam: n[12] ||= (e) => void J({ silent: !0 }),
 				onClearJoinRequest: n[13] ||= (e) => o("clear-join-request")
 			}, null, 8, [
 				"api",
@@ -3536,17 +3536,17 @@ var mr = {
 			]))
 		], 512));
 	}
-}), ds = ["aria-busy"], fs = { class: "tm-dialog__head" }, ps = { class: "tm-dialog__desc" }, ms = { class: "tm-mono" }, hs = ["disabled"], gs = { class: "tm-banner tm-banner--info" }, _s = { class: "tm-banner__copy" }, vs = { class: "tm-field" }, ys = ["placeholder", "disabled"], bs = { class: "tm-field__hint" }, xs = { class: "tm-field" }, Ss = ["disabled"], Cs = {
+}), fs = ["aria-busy"], ps = { class: "tm-dialog__head" }, ms = { class: "tm-dialog__desc" }, hs = { class: "tm-mono" }, gs = ["disabled"], _s = { class: "tm-banner tm-banner--info" }, vs = { class: "tm-banner__copy" }, ys = { class: "tm-field" }, bs = ["placeholder", "disabled"], xs = { class: "tm-field__hint" }, Ss = { class: "tm-field" }, Cs = ["disabled"], ws = {
 	key: 0,
 	class: "tm-banner tm-banner--warning"
-}, ws = {
+}, Ts = {
 	key: 1,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, Ts = { class: "tm-banner__copy" }, Es = {
+}, Es = { class: "tm-banner__copy" }, Ds = {
 	class: "tm-dialog__foot",
 	style: { margin: "4px -22px -18px" }
-}, Ds = { class: "tm-field__hint" }, Os = { class: "tm-dialog__foot-right" }, ks = ["disabled"], As = ["disabled"], js = /* @__PURE__ */ n({
+}, Os = { class: "tm-field__hint" }, ks = { class: "tm-dialog__foot-right" }, As = ["disabled"], js = ["disabled"], Ms = /* @__PURE__ */ n({
 	__name: "TeamEditModal",
 	props: {
 		open: { type: Boolean },
@@ -3561,29 +3561,29 @@ var mr = {
 		"notify"
 	],
 	setup(e, { emit: t }) {
-		let n = e, i = t, s = x(() => n.open && n.visible), c = E();
-		L(c, () => s.value, () => n.visible);
-		let l = E(""), u = E(""), f = E(!1), p = E(""), h = E(!1), g = 0;
+		let n = e, i = t, s = S(() => n.open && n.visible), c = D();
+		ne(c, () => s.value, () => n.visible);
+		let l = D(""), u = D(""), d = D(!1), p = D(""), m = D(!1), g = 0;
 		a([() => n.open, () => n.team?.id], () => {
-			++g, f.value = !1, p.value = "", h.value = !1;
+			++g, d.value = !1, p.value = "", m.value = !1;
 		}, { flush: "sync" }), ee(() => {
 			++g;
 		});
-		let v = x(() => {
+		let _ = S(() => {
 			let e = n.team?.purchased_seats;
 			return e == null || !Number.isFinite(e) ? "未返回" : `已购 ${e} 席`;
 		});
-		function b() {
-			l.value = n.team?.display_name ?? "", u.value = n.team?.planned_member_limit !== null && n.team?.planned_member_limit !== void 0 ? String(n.team.planned_member_limit) : "", p.value = "", h.value = !1;
+		function y() {
+			l.value = n.team?.display_name ?? "", u.value = n.team?.planned_member_limit !== null && n.team?.planned_member_limit !== void 0 ? String(n.team.planned_member_limit) : "", p.value = "", m.value = !1;
 		}
 		a([
 			() => n.open,
 			() => n.team?.id,
 			() => n.team?.revision
 		], ([e]) => {
-			e && b();
+			e && y();
 		}, { immediate: !0 });
-		function C() {
+		function x() {
 			let e = u.value.trim();
 			if (!e) return {
 				ok: !0,
@@ -3604,20 +3604,20 @@ var mr = {
 		}
 		async function w() {
 			let e = n.team;
-			if (!n.open || !e || f.value) return;
-			p.value = "", h.value = !1;
+			if (!n.open || !e || d.value) return;
+			p.value = "", m.value = !1;
 			let t = l.value.trim();
 			if (t.length > 120) {
 				p.value = "工作区别名不能超过 120 个字符";
 				return;
 			}
-			let r = C();
+			let r = x();
 			if (!r.ok) {
 				p.value = r.message;
 				return;
 			}
 			let a = g, o = () => a === g && n.open && n.team?.id === e.id;
-			f.value = !0;
+			d.value = !0;
 			try {
 				let a = await n.api.updateTeam(e.id, {
 					expected_revision: e.revision,
@@ -3628,107 +3628,107 @@ var mr = {
 				i("notify", "工作区设置已保存"), i("updated", a.team), i("close");
 			} catch (e) {
 				if (!o()) return;
-				if (e instanceof I) {
+				if (e instanceof L) {
 					if (e.code === "team_revision_conflict" || e.code === "revision_conflict" || e.status === 409) {
-						h.value = !0, p.value = "工作区状态已变更（版本冲突），请关闭后刷新最新信息再重新编辑", i("conflict");
+						m.value = !0, p.value = "工作区状态已变更（版本冲突），请关闭后刷新最新信息再重新编辑", i("conflict");
 						return;
 					}
-					p.value = e.message || J(e.code);
+					p.value = e.message || se(e.code);
 				} else p.value = e instanceof Error ? e.message : "保存工作区设置失败";
 			} finally {
-				o() && (f.value = !1);
+				o() && (d.value = !1);
 			}
 		}
 		function T() {
-			f.value || i("close");
+			d.value || i("close");
 		}
-		function k(e) {
+		function E(e) {
 			let t = c.value;
 			if (!t || e.target !== t) return;
 			let n = t.getBoundingClientRect();
 			(n.width === 0 && n.height === 0 || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && T();
 		}
-		return (t, n) => (r(), D("dialog", {
+		return (t, n) => (r(), O("dialog", {
 			ref_key: "dialogRef",
 			ref: c,
 			class: "tm-dialog",
 			"aria-labelledby": "teamEditDialogTitle",
-			"aria-busy": f.value,
-			onCancel: y(T, ["prevent"]),
-			onClick: k
-		}, [_("div", fs, [_("div", null, [
-			n[3] ||= _("p", { class: "tm-dialog__kicker" }, "TEAM SETTINGS", -1),
-			n[4] ||= _("h3", {
+			"aria-busy": d.value,
+			onCancel: b(T, ["prevent"]),
+			onClick: E
+		}, [v("div", ps, [v("div", null, [
+			n[3] ||= v("p", { class: "tm-dialog__kicker" }, "TEAM SETTINGS", -1),
+			n[4] ||= v("h3", {
 				id: "teamEditDialogTitle",
 				class: "tm-dialog__title"
 			}, "编辑工作区设置", -1),
-			_("p", ps, [e.team ? (r(), D(m, { key: 0 }, [
-				n[2] ||= O(" 工作区：", -1),
-				_("strong", ms, S(e.team.workspace_id), 1),
-				O(" · 远端名称「" + S(e.team.name || "未返回") + "」 ", 1)
-			], 64)) : d("", !0)])
-		]), _("button", {
+			v("p", ms, [e.team ? (r(), O(h, { key: 0 }, [
+				n[2] ||= k(" 工作区：", -1),
+				v("strong", hs, C(e.team.workspace_id), 1),
+				k(" · 远端名称「" + C(e.team.name || "未返回") + "」 ", 1)
+			], 64)) : f("", !0)])
+		]), v("button", {
 			type: "button",
 			class: "tm-dialog__close",
 			"aria-label": "关闭编辑弹窗",
-			disabled: f.value,
+			disabled: d.value,
 			onClick: T
-		}, " × ", 8, hs)]), _("form", {
+		}, " × ", 8, gs)]), v("form", {
 			class: "tm-dialog__body",
 			novalidate: "",
-			onSubmit: y(w, ["prevent"])
+			onSubmit: b(w, ["prevent"])
 		}, [
-			_("div", gs, [_("div", _s, [
-				_("span", null, [n[5] ||= O(" 当前远端已购席位：", -1), _("strong", null, S(v.value), 1)]),
-				n[6] ||= _("span", null, "·", -1),
-				n[7] ||= _("span", null, "仅使用已购剩余席位，与已购席位共同取较小值。", -1)
+			v("div", _s, [v("div", vs, [
+				v("span", null, [n[5] ||= k(" 当前远端已购席位：", -1), v("strong", null, C(_.value), 1)]),
+				n[6] ||= v("span", null, "·", -1),
+				n[7] ||= v("span", null, "仅使用已购剩余席位，与已购席位共同取较小值。", -1)
 			])]),
-			_("label", vs, [
-				n[8] ||= _("span", { class: "tm-field__label" }, "工作区本地显示别名（display_name）", -1),
-				o(_("input", {
+			v("label", ys, [
+				n[8] ||= v("span", { class: "tm-field__label" }, "工作区本地显示别名（display_name）", -1),
+				o(v("input", {
 					"onUpdate:modelValue": n[0] ||= (e) => l.value = e,
 					type: "text",
 					maxlength: "120",
 					placeholder: e.team?.name || "留空将恢复远端工作区名称",
-					disabled: f.value
-				}, null, 8, ys), [[te, l.value]]),
-				_("span", bs, " 留空将清除自定义别名，恢复展示远端工作区名称「" + S(e.team?.name || "未返回") + "」。 ", 1)
+					disabled: d.value
+				}, null, 8, bs), [[te, l.value]]),
+				v("span", xs, " 留空将清除自定义别名，恢复展示远端工作区名称「" + C(e.team?.name || "未返回") + "」。 ", 1)
 			]),
-			_("label", xs, [
-				n[9] ||= _("span", { class: "tm-field__label" }, "本地计划人数上限（planned_member_limit）", -1),
-				o(_("input", {
+			v("label", Ss, [
+				n[9] ||= v("span", { class: "tm-field__label" }, "本地计划人数上限（planned_member_limit）", -1),
+				o(v("input", {
 					"onUpdate:modelValue": n[1] ||= (e) => u.value = e,
 					type: "text",
 					inputmode: "numeric",
 					placeholder: "输入正整数（含管理母号），或留空清除上限",
-					disabled: f.value
-				}, null, 8, Ss), [[te, u.value]]),
-				n[10] ||= _("span", { class: "tm-field__hint" }, " 仅接受正整数（含管理母号）或留空清除上限。下调上限不会移除现有成员或撤回邀请，仅拦截后续新增占位。 ", -1)
+					disabled: d.value
+				}, null, 8, Cs), [[te, u.value]]),
+				n[10] ||= v("span", { class: "tm-field__hint" }, " 仅接受正整数（含管理母号）或留空清除上限。下调上限不会移除现有成员或撤回邀请，仅拦截后续新增占位。 ", -1)
 			]),
-			e.team && (e.team.purchased_seats === null || e.team.purchased_seats === void 0) ? (r(), D("div", Cs, [...n[11] ||= [_("div", { class: "tm-banner__copy" }, " 当前远端未返回已购席位；若清除本地计划人数上限，后续批量加入新成员将被拦截，直到补充上限或同步出已购席位。 ", -1)]])) : d("", !0),
-			p.value ? (r(), D("div", ws, [_("div", Ts, S(p.value), 1)])) : d("", !0),
-			_("div", Es, [_("span", Ds, [e.team ? (r(), D(m, { key: 0 }, [O("当前修订版本 v" + S(e.team.revision), 1)], 64)) : d("", !0)]), _("div", Os, [_("button", {
+			e.team && (e.team.purchased_seats === null || e.team.purchased_seats === void 0) ? (r(), O("div", ws, [...n[11] ||= [v("div", { class: "tm-banner__copy" }, " 当前远端未返回已购席位；若清除本地计划人数上限，后续批量加入新成员将被拦截，直到补充上限或同步出已购席位。 ", -1)]])) : f("", !0),
+			p.value ? (r(), O("div", Ts, [v("div", Es, C(p.value), 1)])) : f("", !0),
+			v("div", Ds, [v("span", Os, [e.team ? (r(), O(h, { key: 0 }, [k("当前修订版本 v" + C(e.team.revision), 1)], 64)) : f("", !0)]), v("div", ks, [v("button", {
 				type: "button",
 				class: "tm-btn",
-				disabled: f.value,
+				disabled: d.value,
 				onClick: T
-			}, S(h.value ? "关闭并刷新" : "取消"), 9, ks), _("button", {
+			}, C(m.value ? "关闭并刷新" : "取消"), 9, As), v("button", {
 				type: "submit",
 				class: "tm-btn tm-btn--primary",
-				disabled: f.value || !e.team
-			}, S(f.value ? "保存中…" : "保存修改"), 9, As)])])
-		], 32)], 40, ds));
+				disabled: d.value || !e.team
+			}, C(d.value ? "保存中…" : "保存修改"), 9, js)])])
+		], 32)], 40, fs));
 	}
-}), Ms = ["aria-busy"], Ns = { class: "tm-dialog__head" }, Ps = { class: "tm-dialog__desc" }, Fs = { class: "tm-field" }, Is = [
+}), Ns = ["aria-busy"], Ps = { class: "tm-dialog__head" }, Fs = { class: "tm-dialog__desc" }, Is = { class: "tm-field" }, Ls = [
 	"disabled",
 	"aria-invalid",
 	"aria-describedby"
-], Ls = {
+], Rs = {
 	key: 0,
 	id: "teamExternalInviteError",
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, Rs = { class: "tm-banner__copy" }, zs = { class: "tm-dialog__foot" }, Bs = { class: "tm-dialog__foot-right" }, Vs = ["disabled"], Hs = /* @__PURE__ */ n({
+}, zs = { class: "tm-banner__copy" }, Bs = { class: "tm-dialog__foot" }, Vs = { class: "tm-dialog__foot-right" }, Hs = ["disabled"], Us = /* @__PURE__ */ n({
 	__name: "TeamExternalInviteModal",
 	props: {
 		open: { type: Boolean },
@@ -3742,30 +3742,30 @@ var mr = {
 		"notify"
 	],
 	setup(e, { emit: t }) {
-		let n = e, i = t, s = E(), c = x(() => n.open && n.visible);
-		L(s, () => c.value, () => n.visible);
-		let l = E(""), u = E(!1), f = E(""), p = E(!1), h = 0, g = null;
-		function v() {
-			++h, g?.abort(), g = null, u.value = !1, f.value = "", p.value = !1;
+		let n = e, i = t, s = D(), c = S(() => n.open && n.visible);
+		ne(s, () => c.value, () => n.visible);
+		let l = D(""), u = D(!1), d = D(""), p = D(!1), m = 0, g = null;
+		function _() {
+			++m, g?.abort(), g = null, u.value = !1, d.value = "", p.value = !1;
 		}
 		a([
 			() => n.open,
 			() => n.team?.id,
 			() => n.visible
 		], ([e, t], n) => {
-			v(), e && (n?.[0] !== e || n?.[1] !== t) && (l.value = "");
-		}, { flush: "sync" }), ee(v);
-		async function C() {
+			_(), e && (n?.[0] !== e || n?.[1] !== t) && (l.value = "");
+		}, { flush: "sync" }), ee(_);
+		async function y() {
 			let e = n.team;
 			if (!c.value || !e || u.value) return;
 			let t = l.value.trim();
-			if (f.value = "", p.value = !1, t.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) {
-				f.value = "请输入有效的邮箱地址", p.value = !0;
+			if (d.value = "", p.value = !1, t.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) {
+				d.value = "请输入有效的邮箱地址", p.value = !0;
 				return;
 			}
-			let r = h, a = new AbortController();
+			let r = m, a = new AbortController();
 			g = a;
-			let o = () => r === h && c.value && n.team?.id === e.id && !a.signal.aborted;
+			let o = () => r === m && c.value && n.team?.id === e.id && !a.signal.aborted;
 			u.value = !0;
 			try {
 				let r = await n.api.inviteExternal(e.id, { email: t }, a.signal);
@@ -3774,13 +3774,13 @@ var mr = {
 				s === null || c === null || l === null ? u = "外部邀请请求已受理，等待同步核对工作区人数与可用名额" : l > 0 && s + l > c && (u = `外部邀请请求已受理，当前占用 ${s} 人，上限 ${c} 人，名额不足，等待可用名额`), i("notify", u), i("submitted", r, e.id), i("close");
 			} catch (e) {
 				if (!o()) return;
-				f.value = e instanceof Error ? e.message : "外部邀请请求提交失败，请重试", p.value = e instanceof I && e.field === "email";
+				d.value = e instanceof Error ? e.message : "外部邀请请求提交失败，请重试", p.value = e instanceof L && e.field === "email";
 			} finally {
 				o() && (u.value = !1), g === a && (g = null);
 			}
 		}
 		function w() {
-			v(), i("close");
+			_(), i("close");
 		}
 		function T(e) {
 			let t = s.value;
@@ -3788,38 +3788,38 @@ var mr = {
 			let n = t.getBoundingClientRect();
 			(n.width === 0 && n.height === 0 || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && w();
 		}
-		return (t, n) => (r(), D("dialog", {
+		return (t, n) => (r(), O("dialog", {
 			ref_key: "dialogRef",
 			ref: s,
 			class: "tm-dialog",
 			"aria-labelledby": "teamExternalInviteDialogTitle",
 			"aria-busy": u.value,
-			onCancel: y(w, ["prevent"]),
+			onCancel: b(w, ["prevent"]),
 			onClick: T
 		}, [
-			_("div", Ns, [_("div", null, [
-				n[1] ||= _("p", { class: "tm-dialog__kicker" }, "TEAM INVITATION", -1),
-				n[2] ||= _("h3", {
+			v("div", Ps, [v("div", null, [
+				n[1] ||= v("p", { class: "tm-dialog__kicker" }, "TEAM INVITATION", -1),
+				n[2] ||= v("h3", {
 					id: "teamExternalInviteDialogTitle",
 					class: "tm-dialog__title"
 				}, "邀请外部账号", -1),
-				_("p", Ps, [e.team ? (r(), D(m, { key: 0 }, [O("邀请加入「" + S(b(Y)(e.team)) + "」", 1)], 64)) : d("", !0)])
-			]), _("button", {
+				v("p", Fs, [e.team ? (r(), O(h, { key: 0 }, [k("邀请加入「" + C(x(X)(e.team)) + "」", 1)], 64)) : f("", !0)])
+			]), v("button", {
 				type: "button",
 				class: "tm-dialog__close",
 				"aria-label": "关闭外部邀请弹窗",
 				onClick: w
 			}, "×")]),
-			_("form", {
+			v("form", {
 				id: "teamExternalInviteForm",
 				class: "tm-dialog__body",
 				novalidate: "",
-				onSubmit: y(C, ["prevent"])
+				onSubmit: b(y, ["prevent"])
 			}, [
-				n[5] ||= _("div", { class: "tm-banner tm-banner--info" }, [_("div", { class: "tm-banner__copy" }, " 此邮箱将标记为外部账号，非本系统管理。邀请由对方自行接受。 ")], -1),
-				_("label", Fs, [
-					n[3] ||= _("span", { class: "tm-field__label" }, "朋友的邮箱", -1),
-					o(_("input", {
+				n[5] ||= v("div", { class: "tm-banner tm-banner--info" }, [v("div", { class: "tm-banner__copy" }, " 此邮箱将标记为外部账号，非本系统管理。邀请由对方自行接受。 ")], -1),
+				v("label", Is, [
+					n[3] ||= v("span", { class: "tm-field__label" }, "朋友的邮箱", -1),
+					o(v("input", {
 						"onUpdate:modelValue": n[0] ||= (e) => l.value = e,
 						type: "email",
 						name: "external-invite-email",
@@ -3828,61 +3828,61 @@ var mr = {
 						placeholder: "friend@example.com",
 						disabled: u.value,
 						"aria-invalid": p.value ? "true" : void 0,
-						"aria-describedby": f.value ? "teamExternalInviteError" : "teamExternalInviteHint"
-					}, null, 8, Is), [[te, l.value]]),
-					n[4] ||= _("span", {
+						"aria-describedby": d.value ? "teamExternalInviteError" : "teamExternalInviteHint"
+					}, null, 8, Ls), [[te, l.value]]),
+					n[4] ||= v("span", {
 						id: "teamExternalInviteHint",
 						class: "tm-field__hint"
 					}, "对方无需先录入本系统；发送后可在邀请列表查看进度。", -1)
 				]),
-				f.value ? (r(), D("div", Ls, [_("div", Rs, S(f.value), 1)])) : d("", !0)
+				d.value ? (r(), O("div", Rs, [v("div", zs, C(d.value), 1)])) : f("", !0)
 			], 32),
-			_("div", zs, [n[6] ||= _("span", { class: "tm-field__hint" }, "使用工作区现有席位", -1), _("div", Bs, [_("button", {
+			v("div", Bs, [n[6] ||= v("span", { class: "tm-field__hint" }, "使用工作区现有席位", -1), v("div", Vs, [v("button", {
 				type: "button",
 				class: "tm-btn",
 				onClick: w
-			}, "取消"), _("button", {
+			}, "取消"), v("button", {
 				type: "submit",
 				form: "teamExternalInviteForm",
 				class: "tm-btn tm-btn--primary",
 				disabled: u.value || !e.team
-			}, S(u.value ? "提交中…" : "发送邀请"), 9, Vs)])])
-		], 40, Ms));
+			}, C(u.value ? "提交中…" : "发送邀请"), 9, Hs)])])
+		], 40, Ns));
 	}
-}), Us = ["aria-busy"], Ws = { class: "tm-dialog__head" }, Gs = { class: "tm-dialog__kicker" }, Ks = {
+}), Ws = ["aria-busy"], Gs = { class: "tm-dialog__head" }, Ks = { class: "tm-dialog__kicker" }, qs = {
 	id: "teamJoinDialogTitle",
 	class: "tm-dialog__title"
-}, qs = { class: "tm-mono" }, Js = { class: "tm-dialog__desc" }, Ys = { class: "tm-mono" }, Xs = ["disabled"], Zs = {
+}, Js = { class: "tm-mono" }, Ys = { class: "tm-dialog__desc" }, Xs = { class: "tm-mono" }, Zs = ["disabled"], Qs = {
 	key: 0,
 	class: "tm-dialog__body"
-}, Qs = {
+}, $s = {
 	key: 0,
 	class: "tm-field"
-}, $s = ["value", "disabled"], ec = { value: "" }, tc = ["value"], nc = {
+}, ec = ["value", "disabled"], tc = { value: "" }, nc = ["value"], rc = {
 	key: 0,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, rc = { class: "tm-banner__copy" }, ic = {
+}, ic = { class: "tm-banner__copy" }, ac = {
 	key: 1,
 	class: "tm-banner tm-banner--info",
 	role: "status"
-}, ac = {
+}, oc = {
 	key: 2,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, oc = { class: "tm-banner__copy" }, sc = { class: "tm-field" }, cc = { style: {
+}, sc = { class: "tm-banner__copy" }, cc = { class: "tm-field" }, lc = { style: {
 	display: "flex",
 	"align-items": "center",
 	"justify-content": "space-between",
 	gap: "8px",
 	"flex-wrap": "wrap"
-} }, lc = { class: "tm-field__label" }, uc = { class: "tm-field__hint" }, dc = { class: "tm-preview-grid" }, fc = { class: "tm-preview-stat is-highlight" }, pc = { class: "tm-preview-stat" }, mc = { class: "tm-preview-stat" }, hc = { class: "tm-preview-stat" }, gc = { class: "tm-preview-stat" }, _c = { class: "tm-preview-stat" }, vc = { class: "tm-preview-stat" }, yc = { class: "tm-seat-meter__head" }, bc = { class: "tm-badge tm-badge--neutral" }, xc = {
+} }, uc = { class: "tm-field__label" }, dc = { class: "tm-field__hint" }, fc = { class: "tm-preview-grid" }, pc = { class: "tm-preview-stat is-highlight" }, mc = { class: "tm-preview-stat" }, hc = { class: "tm-preview-stat" }, gc = { class: "tm-preview-stat" }, _c = { class: "tm-preview-stat" }, vc = { class: "tm-preview-stat" }, yc = { class: "tm-preview-stat" }, bc = { class: "tm-seat-meter__head" }, xc = { class: "tm-badge tm-badge--neutral" }, Sc = {
 	class: "tm-seat-meter__track",
 	"aria-hidden": "true"
-}, Sc = {
+}, Cc = {
 	class: "tm-seat-meter__foot",
 	style: { "flex-wrap": "wrap" }
-}, Cc = {
+}, wc = {
 	key: 0,
 	class: "tm-banner tm-banner--warning",
 	style: {
@@ -3890,65 +3890,65 @@ var mr = {
 		"align-items": "stretch"
 	},
 	role: "alert"
-}, wc = { style: {
+}, Tc = { style: {
 	display: "flex",
 	"align-items": "center",
 	gap: "8px",
 	"flex-wrap": "wrap"
-} }, Tc = ["disabled"], Ec = ["disabled"], Dc = {
+} }, Ec = ["disabled"], Dc = ["disabled"], Oc = {
 	key: 0,
 	style: {
 		color: "var(--ui-color-danger, #b91c1c)",
 		"font-size": "12px"
 	}
-}, Oc = {
+}, kc = {
 	key: 1,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, kc = { class: "tm-banner__copy" }, Ac = {
+}, Ac = { class: "tm-banner__copy" }, jc = {
 	key: 2,
 	class: "tm-banner tm-banner--warning",
 	role: "status"
-}, jc = {
+}, Mc = {
 	key: 3,
 	class: "tm-banner tm-banner--info"
-}, Mc = {
+}, Nc = {
 	key: 4,
 	class: "tm-banner tm-banner--warning",
 	role: "status"
-}, Nc = { class: "tm-banner__copy" }, Pc = {
+}, Pc = { class: "tm-banner__copy" }, Fc = {
 	key: 5,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, Fc = { class: "tm-banner__copy" }, Ic = {
+}, Ic = { class: "tm-banner__copy" }, Lc = {
 	key: 1,
 	class: "tm-dialog__body"
-}, Lc = { class: "tm-preview-grid" }, Rc = { class: "tm-preview-stat" }, zc = { class: "tm-preview-stat is-highlight" }, Bc = { class: "tm-preview-stat" }, Vc = { class: "tm-preview-stat" }, Hc = { class: "tm-preview-stat" }, Uc = ["disabled"], Wc = {
+}, Rc = { class: "tm-preview-grid" }, zc = { class: "tm-preview-stat" }, Bc = { class: "tm-preview-stat is-highlight" }, Vc = { class: "tm-preview-stat" }, Hc = { class: "tm-preview-stat" }, Uc = { class: "tm-preview-stat" }, Wc = ["disabled"], Gc = {
 	key: 0,
 	class: "tm-banner tm-banner--danger",
 	role: "alert"
-}, Gc = { class: "tm-banner__copy" }, Kc = ["aria-busy"], qc = {
+}, Kc = { class: "tm-banner__copy" }, qc = ["aria-busy"], Jc = {
 	key: 0,
 	style: {
 		padding: "18px",
 		"text-align": "center",
 		color: "var(--ui-color-text-secondary)"
 	}
-}, Jc = {
+}, Yc = {
 	class: "tm-cell-stack",
 	style: {
 		"min-width": "0",
 		flex: "1"
 	}
-}, Yc = { class: "tm-cell-primary" }, Xc = {
+}, Xc = { class: "tm-cell-primary" }, Zc = {
 	class: "tm-mono",
 	style: { color: "var(--ui-color-text-muted)" }
-}, Zc = { class: "tm-cell-sub" }, Qc = { style: {
+}, Qc = { class: "tm-cell-sub" }, $c = { style: {
 	display: "flex",
 	"align-items": "center",
 	gap: "8px",
 	flex: "none"
-} }, $c = ["onClick"], el = {
+} }, el = ["onClick"], tl = {
 	key: 1,
 	style: {
 		display: "flex",
@@ -3956,7 +3956,7 @@ var mr = {
 		"justify-content": "flex-end",
 		gap: "8px"
 	}
-}, tl = ["disabled"], nl = { class: "tm-field__hint tm-tabular" }, rl = ["disabled"], il = { class: "tm-dialog__foot" }, al = { class: "tm-dialog__foot-right" }, ol = ["disabled"], sl = ["disabled"], cl = { class: "tm-field__hint" }, ll = { class: "tm-dialog__foot-right" }, ul = /* @__PURE__ */ n({
+}, nl = ["disabled"], rl = { class: "tm-field__hint tm-tabular" }, il = ["disabled"], al = { class: "tm-dialog__foot" }, ol = { class: "tm-dialog__foot-right" }, sl = ["disabled"], cl = ["disabled"], ll = { class: "tm-field__hint" }, ul = { class: "tm-dialog__foot-right" }, dl = /* @__PURE__ */ n({
 	__name: "TeamJoinModal",
 	props: {
 		open: { type: Boolean },
@@ -3975,36 +3975,36 @@ var mr = {
 		"notify"
 	],
 	setup(e, { emit: t }) {
-		let n = e, i = t, c = E();
-		L(c, () => n.open && n.visible, () => n.visible);
-		let l = E("preview"), u = E([]), f = E(!1), p = E(""), g = E(""), v = E(null), C = E(null), T = E(!1), k = E(""), A = E(""), j = E(!1), M = E(""), N = E(!1), P = E(""), F = E(""), R = E(null), z = E(null), B = E(!1), ne = E(""), V = null, H = null, U = null, re = null, W = 0, ie = x(() => n.open && n.visible), ae = x(() => !n.initialTeam), oe = x(() => v.value?.id || g.value || n.target?.targetTeamId || ""), G = x(() => C.value?.counts.eligible_count ?? 0), K = x(() => N.value || j.value || T.value || !v.value || !C.value ? !1 : C.value.capacity.can_submit && G.value > 0), q = x(() => {
-			let e = C.value?.capacity;
+		let n = e, i = t, c = D();
+		ne(c, () => n.open && n.visible, () => n.visible);
+		let l = D("preview"), u = D([]), d = D(!1), p = D(""), m = D(""), _ = D(null), y = D(null), w = D(!1), E = D(""), A = D(""), j = D(!1), M = D(""), N = D(!1), P = D(""), F = D(""), I = D(null), R = D(null), z = D(!1), B = D(""), V = null, H = null, U = null, re = null, W = 0, G = S(() => n.open && n.visible), ie = S(() => !n.initialTeam), ae = S(() => _.value?.id || m.value || n.target?.targetTeamId || ""), K = S(() => y.value?.counts.eligible_count ?? 0), q = S(() => N.value || j.value || w.value || !_.value || !y.value ? !1 : y.value.capacity.can_submit && K.value > 0), J = S(() => {
+			let e = y.value?.capacity;
 			return !e || e.effective_limit === null || e.effective_limit <= 0 || e.occupied_count === null ? 0 : Math.min(100, Math.max(0, Math.round(e.occupied_count / e.effective_limit * 100)));
-		}), se = x(() => {
-			let e = C.value?.capacity;
+		}), oe = S(() => {
+			let e = y.value?.capacity;
 			if (!e || e.effective_limit === null || e.effective_limit <= 0) return 0;
 			let t = Math.round((e.additional_required ?? 0) / e.effective_limit * 100);
-			return Math.min(Math.max(0, 100 - q.value), Math.max(0, t));
-		}), Y = x(() => {
-			let e = C.value?.capacity;
+			return Math.min(Math.max(0, 100 - J.value), Math.max(0, t));
+		}), Y = S(() => {
+			let e = y.value?.capacity;
 			return !e || e.available_count === null || e.additional_required === null ? null : Math.max(0, e.available_count - e.additional_required);
-		}), X = x(() => {
-			let e = C.value?.capacity, t = e?.occupied_count, n = e?.effective_limit, r = e?.additional_required;
+		}), X = S(() => {
+			let e = y.value?.capacity, t = e?.occupied_count, n = e?.effective_limit, r = e?.additional_required;
 			return typeof t == "number" && Number.isFinite(t) && typeof n == "number" && Number.isFinite(n) && typeof r == "number" && Number.isFinite(r) && r > 0 && t + r > n;
-		}), ce = x(() => {
-			let e = C.value?.capacity;
+		}), ce = S(() => {
+			let e = y.value?.capacity;
 			return e && (e.blocking_reason_code === "team_limit_required" || e.available_count !== null && e.available_count <= 1) ? "is-warn" : "";
-		}), Z = x(() => z.value?.page ?? 1), le = x(() => Math.max(1, Math.ceil((z.value?.total ?? R.value?.counts.unique_count ?? 0) / (z.value?.page_size ?? 20))));
-		function ue(e) {
+		}), Z = S(() => R.value?.page ?? 1), Q = S(() => Math.max(1, Math.ceil((R.value?.total ?? I.value?.counts.unique_count ?? 0) / (R.value?.page_size ?? 20))));
+		function le(e) {
 			return e instanceof DOMException && e.name === "AbortError";
 		}
+		function ue() {
+			V && (V.abort(), V = null, d.value = !1), H && (H.abort(), H = null, w.value = !1), U && (U.abort(), U = null, z.value = !1), re && (re.abort(), re = null, j.value = !1);
+		}
 		function de() {
-			V && (V.abort(), V = null, f.value = !1), H && (H.abort(), H = null, T.value = !1), U && (U.abort(), U = null, B.value = !1), re && (re.abort(), re = null, j.value = !1);
+			W++, ue(), l.value = "preview", u.value = [], d.value = !1, p.value = "", m.value = "", _.value = null, y.value = null, w.value = !1, E.value = "", A.value = "", j.value = !1, M.value = "", N.value = !1, P.value = "", F.value = "", I.value = null, R.value = null, z.value = !1, B.value = "";
 		}
 		function fe() {
-			W++, de(), l.value = "preview", u.value = [], f.value = !1, p.value = "", g.value = "", v.value = null, C.value = null, T.value = !1, k.value = "", A.value = "", j.value = !1, M.value = "", N.value = !1, P.value = "", F.value = "", R.value = null, z.value = null, B.value = !1, ne.value = "";
-		}
-		function pe() {
 			if (!n.target) return null;
 			if (n.target.mode === "explicit") {
 				let e = [...n.target.accountIds || []];
@@ -4020,75 +4020,75 @@ var mr = {
 				selection_revision: n.target.selectionRevision
 			};
 		}
-		async function me(e) {
-			let t = pe();
-			if (!ie.value || !e || !t) return;
+		async function $(e) {
+			let t = fe();
+			if (!G.value || !e || !t) return;
 			H && H.abort();
 			let r = new AbortController();
-			H = r, T.value = !0, k.value = "";
+			H = r, w.value = !0, E.value = "";
 			try {
 				let i = await n.api.previewJoin(e, t, r.signal);
-				if (r.signal.aborted || !ie.value) return;
-				C.value = i;
+				if (r.signal.aborted || !G.value) return;
+				y.value = i;
 			} catch (e) {
-				if (ue(e) || r.signal.aborted) return;
-				C.value = null, k.value = e instanceof I || e instanceof Error ? e.message : "生成加入预览失败";
+				if (le(e) || r.signal.aborted) return;
+				y.value = null, E.value = e instanceof L || e instanceof Error ? e.message : "生成加入预览失败";
 			} finally {
-				H === r && (H = null, T.value = !1);
+				H === r && (H = null, w.value = !1);
 			}
 		}
-		async function he(e) {
+		async function pe(e) {
 			if (!e) return;
-			g.value = e;
+			m.value = e;
 			let t = u.value.find((t) => t.id === e);
 			if (t) {
-				v.value = t, await me(e);
+				_.value = t, await $(e);
 				return;
 			}
 			V && V.abort();
 			let r = new AbortController();
-			V = r, f.value = !0, p.value = "";
+			V = r, d.value = !0, p.value = "";
 			try {
 				let t = await n.api.detail(e, r.signal);
-				if (r.signal.aborted || !ie.value) return;
-				v.value = t.team, await me(t.team.id);
+				if (r.signal.aborted || !G.value) return;
+				_.value = t.team, await $(t.team.id);
 			} catch (e) {
-				if (ue(e) || r.signal.aborted) return;
-				p.value = e instanceof I || e instanceof Error ? e.message : "获取目标 Team 信息失败";
+				if (le(e) || r.signal.aborted) return;
+				p.value = e instanceof L || e instanceof Error ? e.message : "获取目标 Team 信息失败";
 			} finally {
-				V === r && (V = null, f.value = !1);
+				V === r && (V = null, d.value = !1);
 			}
 		}
-		async function ge() {
-			if (!ie.value) return;
+		async function me() {
+			if (!G.value) return;
 			V && V.abort();
 			let e = new AbortController();
-			V = e, f.value = !0, p.value = "";
+			V = e, d.value = !0, p.value = "";
 			try {
 				let t = await n.api.list({
 					page: 1,
 					page_size: 50,
 					include_facets: "0"
 				}, e.signal);
-				if (e.signal.aborted || !ie.value) return;
-				u.value = t.items, t.items.length === 1 && (g.value = t.items[0].id, v.value = t.items[0], await me(t.items[0].id));
+				if (e.signal.aborted || !G.value) return;
+				u.value = t.items, t.items.length === 1 && (m.value = t.items[0].id, _.value = t.items[0], await $(t.items[0].id));
 			} catch (t) {
-				if (ue(t) || e.signal.aborted) return;
-				p.value = t instanceof I || t instanceof Error ? t.message : "加载可选 Team 列表失败";
+				if (le(t) || e.signal.aborted) return;
+				p.value = t instanceof L || t instanceof Error ? t.message : "加载可选 Team 列表失败";
 			} finally {
-				V === e && (V = null, f.value = !1);
+				V === e && (V = null, d.value = !1);
 			}
 		}
-		async function Q() {
-			fe(), ie.value && n.target && (n.initialTeam ? (v.value = n.initialTeam, g.value = n.initialTeam.id, await me(n.initialTeam.id)) : n.target.targetTeamId ? await he(n.target.targetTeamId) : await ge());
+		async function he() {
+			de(), G.value && n.target && (n.initialTeam ? (_.value = n.initialTeam, m.value = n.initialTeam.id, await $(n.initialTeam.id)) : n.target.targetTeamId ? await pe(n.target.targetTeamId) : await me());
 		}
-		function _e(e) {
+		function ge(e) {
 			if (j.value || N.value) return;
 			let t = e.target.value;
-			C.value = null, k.value = "", P.value = "", F.value = "", t ? he(t) : (g.value = "", v.value = null);
+			y.value = null, E.value = "", P.value = "", F.value = "", t ? pe(t) : (m.value = "", _.value = null);
 		}
-		async function ve() {
-			if (!ie.value || !v.value || j.value) return;
+		async function _e() {
+			if (!G.value || !_.value || j.value) return;
 			M.value = "";
 			let e = A.value.trim();
 			if (!/^[1-9]\d*$/.test(e)) {
@@ -4100,9 +4100,9 @@ var mr = {
 				M.value = "本地计划人数上限数值超出有效范围";
 				return;
 			}
-			let r = v.value.id, a = v.value.revision, o = W, s = new AbortController();
+			let r = _.value.id, a = _.value.revision, o = W, s = new AbortController();
 			re = s;
-			let c = () => !s.signal.aborted && o === W && ie.value && v.value?.id === r && g.value === r;
+			let c = () => !s.signal.aborted && o === W && G.value && _.value?.id === r && m.value === r;
 			j.value = !0;
 			try {
 				let e = await n.api.updateTeam(r, {
@@ -4111,74 +4111,74 @@ var mr = {
 				}, s.signal);
 				if (!c()) return;
 				if (e.team.id !== r) throw Error("保存响应的工作区与当前目标不一致，请刷新后重试");
-				v.value = e.team;
+				_.value = e.team;
 				let o = u.value.findIndex((t) => t.id === e.team.id);
-				o >= 0 && u.value.splice(o, 1, e.team), i("teamUpdated", e.team), i("notify", "本地计划人数上限已更新，正在重新核算席位"), await me(r);
+				o >= 0 && u.value.splice(o, 1, e.team), i("teamUpdated", e.team), i("notify", "本地计划人数上限已更新，正在重新核算席位"), await $(r);
 			} catch (e) {
-				if (ue(e) || !c()) return;
-				M.value = e instanceof I || e instanceof Error ? e.message : "设置本地计划人数上限失败";
+				if (le(e) || !c()) return;
+				M.value = e instanceof L || e instanceof Error ? e.message : "设置本地计划人数上限失败";
 			} finally {
 				re === s && (re = null, j.value = !1);
 			}
 		}
-		async function ye() {
-			if (!K.value || !v.value || !C.value) return;
-			let e = pe();
+		async function ve() {
+			if (!q.value || !_.value || !y.value) return;
+			let e = fe();
 			if (!e) return;
-			let t = v.value.id, r = W;
+			let t = _.value.id, r = W;
 			N.value = !0, P.value = "", F.value = "";
 			try {
 				let a = await n.api.submitJoin(t, e);
 				if (i("submitted", a, t), r !== W) return;
-				R.value = a, l.value = "receipt", i("notify", "批量加入请求已持久受理，逐项结果见回执。实际入组结果可在邀请列表或任务中心追踪。"), await be(1);
+				I.value = a, l.value = "receipt", i("notify", "批量加入请求已持久受理，逐项结果见回执。实际入组结果可在邀请列表或任务中心追踪。"), await ye(1);
 			} catch (e) {
 				if (r !== W) return;
-				if (e instanceof I) {
+				if (e instanceof L) {
 					if (e.status === 409 && (e.code === "team_revision_conflict" || e.code === "revision_conflict")) {
-						F.value = "工作区状态已变更，已自动重新核算最新席位与名单，请二次确认后提交。", await he(t);
+						F.value = "工作区状态已变更，已自动重新核算最新席位与名单，请二次确认后提交。", await pe(t);
 						return;
 					}
 					if (e.status === 409 && e.code === "team_limit_required") {
-						F.value = "需要先配置本地计划人数上限，已重新加载席位核算。", await me(t);
+						F.value = "需要先配置本地计划人数上限，已重新加载席位核算。", await $(t);
 						return;
 					}
-					P.value = e.message || J(e.code);
+					P.value = e.message || se(e.code);
 				} else P.value = e instanceof Error ? e.message : "发起加入请求失败";
 			} finally {
 				r === W && (N.value = !1);
 			}
 		}
-		async function be(e) {
-			if (!ie.value || !R.value || B.value || e < 1 || z.value && e > le.value) return;
-			let t = R.value.team_id, r = R.value.id;
+		async function ye(e) {
+			if (!G.value || !I.value || z.value || e < 1 || R.value && e > Q.value) return;
+			let t = I.value.team_id, r = I.value.id;
 			U && U.abort();
 			let i = new AbortController();
-			U = i, B.value = !0, ne.value = "";
+			U = i, z.value = !0, B.value = "";
 			try {
 				let a = await n.api.getJoinRequest(t, r, {
 					page: e,
-					page_size: z.value?.page_size ?? 20
+					page_size: R.value?.page_size ?? 20
 				}, i.signal);
-				if (i.signal.aborted || !ie.value || R.value?.id !== r) return;
-				R.value = a.request, z.value = a;
+				if (i.signal.aborted || !G.value || I.value?.id !== r) return;
+				I.value = a.request, R.value = a;
 			} catch (e) {
-				if (ue(e) || i.signal.aborted) return;
-				ne.value = e instanceof Error ? e.message : "加载回执明细失败";
+				if (le(e) || i.signal.aborted) return;
+				B.value = e instanceof Error ? e.message : "加载回执明细失败";
 			} finally {
-				U === i && (U = null, B.value = !1);
+				U === i && (U = null, z.value = !1);
 			}
 		}
-		pr({
-			visible: () => ie.value && l.value === "receipt",
-			shouldPoll: () => !!(R.value && [
+		mr({
+			visible: () => G.value && l.value === "receipt",
+			shouldPoll: () => !!(I.value && [
 				"preparing",
 				"queued",
 				"running",
 				"waiting"
-			].includes(R.value.status)),
-			onPoll: () => be(Z.value)
+			].includes(I.value.status)),
+			onPoll: () => ye(Z.value)
 		});
-		function xe(e) {
+		function be(e) {
 			return e === "pending" ? {
 				label: "待处理",
 				tone: "neutral"
@@ -4196,118 +4196,118 @@ var mr = {
 				tone: "warning"
 			};
 		}
-		function Se(e) {
+		function xe(e) {
 			return e === "preparing" ? "正在准备" : Ce(e);
 		}
-		function Te() {
-			N.value || j.value || (de(), i("close"));
+		function Se() {
+			N.value || j.value || (ue(), i("close"));
 		}
-		function Ee(e) {
+		function Te(e) {
 			let t = c.value;
 			if (!t || e.target !== t) return;
 			let n = t.getBoundingClientRect();
-			(n.width === 0 && n.height === 0 || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && Te();
+			(n.width === 0 && n.height === 0 || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && Se();
 		}
 		return a(() => [
 			n.open,
 			n.initialTeam?.id,
 			n.target
 		], () => {
-			n.open ? (fe(), n.visible && Q()) : (W++, de(), N.value = !1);
+			n.open ? (de(), n.visible && he()) : (W++, ue(), N.value = !1);
 		}, { immediate: !0 }), a(() => n.visible, (e) => {
-			e ? n.open && (l.value === "receipt" && R.value || (v.value ? C.value || me(v.value.id) : Q())) : de();
+			e ? n.open && (l.value === "receipt" && I.value || (_.value ? y.value || $(_.value.id) : he())) : ue();
 		}), ee(() => {
-			W++, de();
-		}), (t, n) => (r(), D("dialog", {
+			W++, ue();
+		}), (t, n) => (r(), O("dialog", {
 			ref_key: "dialogRef",
 			ref: c,
 			class: "tm-dialog tm-dialog--lg",
 			"aria-labelledby": "teamJoinDialogTitle",
-			"aria-busy": N.value || j.value || T.value || B.value,
-			onCancel: y(Te, ["prevent"]),
-			onClick: Ee
+			"aria-busy": N.value || j.value || w.value || z.value,
+			onCancel: b(Se, ["prevent"]),
+			onClick: Te
 		}, [
-			_("div", Ws, [_("div", null, [
-				_("p", Gs, S(l.value === "receipt" ? "JOIN REQUEST RECEIPT" : "TEAM JOIN PREVIEW"), 1),
-				_("h3", Ks, [O(S(l.value === "receipt" ? "加入请求受理回执" : "加入 Team 预览与席位确认") + " ", 1), l.value === "receipt" && R.value ? (r(), D(m, { key: 0 }, [_("span", qs, "#" + S(R.value.id), 1), _("span", {
-					class: h(["tm-badge", `tm-badge--${b(we)(R.value.status)}`]),
+			v("div", Gs, [v("div", null, [
+				v("p", Ks, C(l.value === "receipt" ? "JOIN REQUEST RECEIPT" : "TEAM JOIN PREVIEW"), 1),
+				v("h3", qs, [k(C(l.value === "receipt" ? "加入请求受理回执" : "加入 Team 预览与席位确认") + " ", 1), l.value === "receipt" && I.value ? (r(), O(h, { key: 0 }, [v("span", Js, "#" + C(I.value.id), 1), v("span", {
+					class: g(["tm-badge", `tm-badge--${x(we)(I.value.status)}`]),
 					role: "status"
-				}, S(Se(R.value.status)), 3)], 64)) : d("", !0)]),
-				_("p", Js, [v.value ? (r(), D(m, { key: 0 }, [
-					n[7] ||= O(" 目标工作区：", -1),
-					_("strong", null, S(v.value.display_name || v.value.name || v.value.workspace_id), 1),
-					n[8] ||= O(" （", -1),
-					_("span", Ys, S(v.value.workspace_id), 1),
-					n[9] ||= O("） ", -1)
-				], 64)) : (r(), D(m, { key: 1 }, [O(" 请选择目标 Team，系统将执行纯本地名单去重与席位容量核算。 ")], 64))])
-			]), _("button", {
+				}, C(xe(I.value.status)), 3)], 64)) : f("", !0)]),
+				v("p", Ys, [_.value ? (r(), O(h, { key: 0 }, [
+					n[7] ||= k(" 目标工作区：", -1),
+					v("strong", null, C(_.value.display_name || _.value.name || _.value.workspace_id), 1),
+					n[8] ||= k(" （", -1),
+					v("span", Xs, C(_.value.workspace_id), 1),
+					n[9] ||= k("） ", -1)
+				], 64)) : (r(), O(h, { key: 1 }, [k(" 请选择目标 Team，系统将执行纯本地名单去重与席位容量核算。 ")], 64))])
+			]), v("button", {
 				type: "button",
 				class: "tm-dialog__close",
 				"aria-label": "关闭加入确认弹窗",
 				disabled: N.value || j.value,
-				onClick: Te
-			}, " × ", 8, Xs)]),
-			l.value === "preview" ? (r(), D("div", Zs, [
-				ae.value ? (r(), D("div", Qs, [
-					n[10] ||= _("span", { class: "tm-field__label" }, "目标 Team 工作区", -1),
-					_("select", {
-						value: g.value,
-						disabled: f.value || N.value || j.value,
+				onClick: Se
+			}, " × ", 8, Zs)]),
+			l.value === "preview" ? (r(), O("div", Qs, [
+				ie.value ? (r(), O("div", $s, [
+					n[10] ||= v("span", { class: "tm-field__label" }, "目标 Team 工作区", -1),
+					v("select", {
+						value: m.value,
+						disabled: d.value || N.value || j.value,
 						"aria-label": "选择目标 Team",
-						onChange: _e
-					}, [_("option", ec, S(f.value ? "正在加载可用 Team…" : "请选择一个已绑定的 Team"), 1), (r(!0), D(m, null, s(u.value, (e) => (r(), D("option", {
+						onChange: ge
+					}, [v("option", tc, C(d.value ? "正在加载可用 Team…" : "请选择一个已绑定的 Team"), 1), (r(!0), O(h, null, s(u.value, (e) => (r(), O("option", {
 						key: e.id,
 						value: e.id
-					}, S(e.display_name || e.name || e.workspace_id) + "（" + S(e.workspace_id) + " · 成员 " + S(b(ke)(e.confirmed_member_count, "待同步")) + "） ", 9, tc))), 128))], 40, $s),
-					p.value ? (r(), D("div", nc, [_("div", rc, S(p.value), 1), _("button", {
+					}, C(e.display_name || e.name || e.workspace_id) + "（" + C(e.workspace_id) + " · 成员 " + C(x(ke)(e.confirmed_member_count, "待同步")) + "） ", 9, nc))), 128))], 40, ec),
+					p.value ? (r(), O("div", rc, [v("div", ic, C(p.value), 1), v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--sm",
-						onClick: n[0] ||= (t) => e.target?.targetTeamId ? he(e.target.targetTeamId) : ge()
-					}, " 重试 ")])) : d("", !0)
-				])) : d("", !0),
-				T.value ? (r(), D("div", ic, [...n[11] ||= [_("div", { class: "tm-banner__copy" }, "正在执行本地名单分类与席位容量核算…", -1)]])) : d("", !0),
-				k.value ? (r(), D("div", ac, [_("div", oc, S(k.value), 1), oe.value ? (r(), D("button", {
+						onClick: n[0] ||= (t) => e.target?.targetTeamId ? pe(e.target.targetTeamId) : me()
+					}, " 重试 ")])) : f("", !0)
+				])) : f("", !0),
+				w.value ? (r(), O("div", ac, [...n[11] ||= [v("div", { class: "tm-banner__copy" }, "正在执行本地名单分类与席位容量核算…", -1)]])) : f("", !0),
+				E.value ? (r(), O("div", oc, [v("div", sc, C(E.value), 1), ae.value ? (r(), O("button", {
 					key: 0,
 					type: "button",
 					class: "tm-btn tm-btn--sm",
-					onClick: n[1] ||= (e) => me(oe.value)
-				}, " 重新核算 ")) : d("", !0)])) : d("", !0),
-				C.value ? (r(), D(m, { key: 3 }, [
-					_("section", sc, [_("div", cc, [_("span", lc, " 本次选定名单拆解（去重共 " + S(C.value.counts.unique_count) + " 个） ", 1), _("span", uc, " 最近同步：" + S(C.value.team_last_synced_at ? e.formatDateTime(C.value.team_last_synced_at) : "尚未同步"), 1)]), _("div", dc, [
-						_("div", fc, [n[12] ||= _("span", null, "新加入目标", -1), _("strong", null, S(C.value.counts.new_count), 1)]),
-						_("div", pc, [n[13] ||= _("span", null, "已有邀请直接续接", -1), _("strong", null, S(C.value.counts.resume_invite_count), 1)]),
-						_("div", mc, [n[14] ||= _("span", null, "已是成员跳过", -1), _("strong", null, S(C.value.counts.already_member_count), 1)]),
-						_("div", hc, [n[15] ||= _("span", null, "同 Team 执行可复用", -1), _("strong", null, S(C.value.counts.same_team_active_count), 1)]),
-						_("div", gc, [n[16] ||= _("span", null, "已属其他Team跳过", -1), _("strong", null, S(C.value.counts.another_team_count), 1)]),
-						_("div", _c, [n[17] ||= _("span", null, "缺认证材料跳过", -1), _("strong", null, S(C.value.counts.missing_auth_count), 1)]),
-						_("div", vc, [n[18] ||= _("span", null, "账号不可用或身份变化", -1), _("strong", null, S(C.value.counts.unavailable_count), 1)])
+					onClick: n[1] ||= (e) => $(ae.value)
+				}, " 重新核算 ")) : f("", !0)])) : f("", !0),
+				y.value ? (r(), O(h, { key: 3 }, [
+					v("section", cc, [v("div", lc, [v("span", uc, " 本次选定名单拆解（去重共 " + C(y.value.counts.unique_count) + " 个） ", 1), v("span", dc, " 最近同步：" + C(y.value.team_last_synced_at ? e.formatDateTime(y.value.team_last_synced_at) : "尚未同步"), 1)]), v("div", fc, [
+						v("div", pc, [n[12] ||= v("span", null, "新加入目标", -1), v("strong", null, C(y.value.counts.new_count), 1)]),
+						v("div", mc, [n[13] ||= v("span", null, "已有邀请直接续接", -1), v("strong", null, C(y.value.counts.resume_invite_count), 1)]),
+						v("div", hc, [n[14] ||= v("span", null, "已是成员跳过", -1), v("strong", null, C(y.value.counts.already_member_count), 1)]),
+						v("div", gc, [n[15] ||= v("span", null, "同 Team 执行可复用", -1), v("strong", null, C(y.value.counts.same_team_active_count), 1)]),
+						v("div", _c, [n[16] ||= v("span", null, "已属其他Team跳过", -1), v("strong", null, C(y.value.counts.another_team_count), 1)]),
+						v("div", vc, [n[17] ||= v("span", null, "缺认证材料跳过", -1), v("strong", null, C(y.value.counts.missing_auth_count), 1)]),
+						v("div", yc, [n[18] ||= v("span", null, "账号不可用或身份变化", -1), v("strong", null, C(y.value.counts.unavailable_count), 1)])
 					])]),
-					_("section", { class: h(["tm-seat-meter", ce.value]) }, [
-						_("div", yc, [n[19] ||= _("span", { class: "tm-seat-meter__title" }, " 席位与人数上限核对 ", -1), _("span", bc, " 依据：" + S(b(Oe)(C.value.capacity.basis)), 1)]),
-						_("div", xc, [_("div", {
+					v("section", { class: g(["tm-seat-meter", ce.value]) }, [
+						v("div", bc, [n[19] ||= v("span", { class: "tm-seat-meter__title" }, " 席位与人数上限核对 ", -1), v("span", xc, " 依据：" + C(x(Oe)(y.value.capacity.basis)), 1)]),
+						v("div", Sc, [v("div", {
 							class: "tm-seat-meter__fill",
-							style: w({ width: `${q.value}%` })
-						}, null, 4), _("div", {
+							style: T({ width: `${J.value}%` })
+						}, null, 4), v("div", {
 							class: "tm-seat-meter__fill--added",
-							style: w({ width: `${se.value}%` })
+							style: T({ width: `${oe.value}%` })
 						}, null, 4)]),
-						_("div", Sc, [_("span", null, [
-							n[20] ||= O(" 已购席位：", -1),
-							_("strong", null, S(b(ke)(C.value.capacity.purchased_seats, "未返回", " 席")), 1),
-							n[21] ||= O(" · 本地计划上限：", -1),
-							_("strong", null, S(C.value.capacity.planned_member_limit !== null && C.value.capacity.planned_member_limit !== void 0 ? `${C.value.capacity.planned_member_limit} 人` : "未设置"), 1)
-						]), _("span", null, [
-							n[22] ||= O(" 当前占用：", -1),
-							_("strong", null, S(b(ke)(C.value.capacity.occupied_count, "待同步", " 席")), 1),
-							n[23] ||= O(" · 本次新增占席：", -1),
-							_("strong", null, S(b(ke)(C.value.capacity.additional_required, "待同步", " 席")), 1),
-							n[24] ||= O(" · 提交后剩余：", -1),
-							_("strong", null, S(b(ke)(Y.value, "待同步", " 席")), 1)
+						v("div", Cc, [v("span", null, [
+							n[20] ||= k(" 已购席位：", -1),
+							v("strong", null, C(x(ke)(y.value.capacity.purchased_seats, "未返回", " 席")), 1),
+							n[21] ||= k(" · 本地计划上限：", -1),
+							v("strong", null, C(y.value.capacity.planned_member_limit !== null && y.value.capacity.planned_member_limit !== void 0 ? `${y.value.capacity.planned_member_limit} 人` : "未设置"), 1)
+						]), v("span", null, [
+							n[22] ||= k(" 当前占用：", -1),
+							v("strong", null, C(x(ke)(y.value.capacity.occupied_count, "待同步", " 席")), 1),
+							n[23] ||= k(" · 本次新增占席：", -1),
+							v("strong", null, C(x(ke)(y.value.capacity.additional_required, "待同步", " 席")), 1),
+							n[24] ||= k(" · 提交后剩余：", -1),
+							v("strong", null, C(x(ke)(Y.value, "待同步", " 席")), 1)
 						])])
 					], 2),
-					C.value.capacity.blocking_reason_code === "team_limit_required" ? (r(), D("div", Cc, [
-						n[25] ||= _("div", { class: "tm-banner__copy" }, [_("strong", null, "需先设置本地计划人数上限："), _("span", null, "远端未返回已购席位，且当前未配置本地人数上限（含母号），无法直接发起拉人。")], -1),
-						_("div", wc, [o(_("input", {
+					y.value.capacity.blocking_reason_code === "team_limit_required" ? (r(), O("div", wc, [
+						n[25] ||= v("div", { class: "tm-banner__copy" }, [v("strong", null, "需先设置本地计划人数上限："), v("span", null, "远端未返回已购席位，且当前未配置本地人数上限（含母号），无法直接发起拉人。")], -1),
+						v("div", Tc, [o(v("input", {
 							"onUpdate:modelValue": n[2] ||= (e) => A.value = e,
 							type: "text",
 							inputmode: "numeric",
@@ -4322,246 +4322,318 @@ var mr = {
 								background: "var(--ui-color-surface)"
 							},
 							disabled: j.value
-						}, null, 8, Tc), [[te, A.value]]), _("button", {
+						}, null, 8, Ec), [[te, A.value]]), v("button", {
 							type: "button",
 							class: "tm-btn tm-btn--primary tm-btn--sm",
 							disabled: j.value,
-							onClick: ve
-						}, S(j.value ? "保存核算中…" : "设置本地计划人数上限并重新核算"), 9, Ec)]),
-						M.value ? (r(), D("span", Dc, S(M.value), 1)) : d("", !0)
-					])) : !C.value.capacity.can_submit && C.value.capacity.blocking_reason_code ? (r(), D("div", Oc, [_("div", kc, S(b(J)(C.value.capacity.blocking_reason_code)), 1)])) : d("", !0),
-					X.value ? (r(), D("div", Ac, [...n[26] ||= [_("div", { class: "tm-banner__copy" }, " 请求受理后将等待可用席位，不会超额增购。 ", -1)]])) : d("", !0),
-					C.value.requires_sync ? (r(), D("div", jc, [...n[27] ||= [_("div", { class: "tm-banner__copy" }, " 将在后台自动先执行一次工作区同步与席位预检，确认远端最新席位后再发出新邀请。 ", -1)]])) : d("", !0)
-				], 64)) : d("", !0),
-				F.value ? (r(), D("div", Mc, [_("div", Nc, S(F.value), 1)])) : d("", !0),
-				P.value ? (r(), D("div", Pc, [_("div", Fc, S(P.value), 1)])) : d("", !0)
-			])) : R.value ? (r(), D("div", Ic, [
-				_("div", Lc, [
-					_("div", Rc, [n[28] ||= _("span", null, "待处理", -1), _("strong", null, S(R.value.counts.pending_count), 1)]),
-					_("div", zc, [n[29] ||= _("span", null, "已受理（含复用）", -1), _("strong", null, S(R.value.counts.accepted_count), 1)]),
-					_("div", Bc, [n[30] ||= _("span", null, "复用进行中", -1), _("strong", null, S(R.value.counts.reused_count), 1)]),
-					_("div", Vc, [n[31] ||= _("span", null, "跳过", -1), _("strong", null, S(R.value.counts.skipped_count), 1)]),
-					_("div", Hc, [n[32] ||= _("span", null, "受理失败", -1), _("strong", null, S(R.value.counts.failed_count), 1)])
+							onClick: _e
+						}, C(j.value ? "保存核算中…" : "设置本地计划人数上限并重新核算"), 9, Dc)]),
+						M.value ? (r(), O("span", Oc, C(M.value), 1)) : f("", !0)
+					])) : !y.value.capacity.can_submit && y.value.capacity.blocking_reason_code ? (r(), O("div", kc, [v("div", Ac, C(x(se)(y.value.capacity.blocking_reason_code)), 1)])) : f("", !0),
+					X.value ? (r(), O("div", jc, [...n[26] ||= [v("div", { class: "tm-banner__copy" }, " 请求受理后将等待可用席位，不会超额增购。 ", -1)]])) : f("", !0),
+					y.value.requires_sync ? (r(), O("div", Mc, [...n[27] ||= [v("div", { class: "tm-banner__copy" }, " 将在后台自动先执行一次工作区同步与席位预检，确认远端最新席位后再发出新邀请。 ", -1)]])) : f("", !0)
+				], 64)) : f("", !0),
+				F.value ? (r(), O("div", Nc, [v("div", Pc, C(F.value), 1)])) : f("", !0),
+				P.value ? (r(), O("div", Fc, [v("div", Ic, C(P.value), 1)])) : f("", !0)
+			])) : I.value ? (r(), O("div", Lc, [
+				v("div", Rc, [
+					v("div", zc, [n[28] ||= v("span", null, "待处理", -1), v("strong", null, C(I.value.counts.pending_count), 1)]),
+					v("div", Bc, [n[29] ||= v("span", null, "已受理（含复用）", -1), v("strong", null, C(I.value.counts.accepted_count), 1)]),
+					v("div", Vc, [n[30] ||= v("span", null, "复用进行中", -1), v("strong", null, C(I.value.counts.reused_count), 1)]),
+					v("div", Hc, [n[31] ||= v("span", null, "跳过", -1), v("strong", null, C(I.value.counts.skipped_count), 1)]),
+					v("div", Uc, [n[32] ||= v("span", null, "受理失败", -1), v("strong", null, C(I.value.counts.failed_count), 1)])
 				]),
-				_("button", {
+				v("button", {
 					type: "button",
 					class: "tm-btn tm-btn--sm",
-					disabled: B.value,
-					onClick: n[3] ||= (e) => be(Z.value)
-				}, S(B.value ? "正在刷新回执…" : "刷新回执"), 9, Uc),
-				ne.value ? (r(), D("div", Wc, [_("div", Gc, S(ne.value), 1)])) : d("", !0),
-				_("div", {
+					disabled: z.value,
+					onClick: n[3] ||= (e) => ye(Z.value)
+				}, C(z.value ? "正在刷新回执…" : "刷新回执"), 9, Wc),
+				B.value ? (r(), O("div", Gc, [v("div", Kc, C(B.value), 1)])) : f("", !0),
+				v("div", {
 					class: "tm-candidate-list",
 					style: { "max-height": "280px" },
-					"aria-busy": B.value
-				}, [z.value?.items.length ? d("", !0) : (r(), D("div", qc, " 当前页暂无明细条目。 ")), (r(!0), D(m, null, s(z.value?.items ?? [], (e) => (r(), D("div", {
+					"aria-busy": z.value
+				}, [R.value?.items.length ? f("", !0) : (r(), O("div", Jc, " 当前页暂无明细条目。 ")), (r(!0), O(h, null, s(R.value?.items ?? [], (e) => (r(), O("div", {
 					key: e.ordinal,
 					class: "tm-candidate-row"
-				}, [_("div", Jc, [_("div", Yc, [n[33] ||= _("span", null, "目标账号", -1), _("span", Xc, S(e.account_id ? `#${e.account_id}` : `目标 ${e.ordinal + 1}`), 1)]), _("div", Zc, S(e.message || (e.reason_code ? b(J)(e.reason_code) : "等待后台处理")), 1)]), _("div", Qc, [_("span", { class: h(["tm-badge", `tm-badge--${xe(e.acceptance_status).tone}`]) }, S(xe(e.acceptance_status).label), 3), e.task_id ? (r(), D("button", {
+				}, [v("div", Yc, [v("div", Xc, [n[33] ||= v("span", null, "目标账号", -1), v("span", Zc, C(e.account_id ? `#${e.account_id}` : `目标 ${e.ordinal + 1}`), 1)]), v("div", Qc, C(e.message || (e.reason_code ? x(se)(e.reason_code) : "等待后台处理")), 1)]), v("div", $c, [v("span", { class: g(["tm-badge", `tm-badge--${be(e.acceptance_status).tone}`]) }, C(be(e.acceptance_status).label), 3), e.task_id ? (r(), O("button", {
 					key: 0,
 					type: "button",
 					class: "tm-btn tm-btn--soft tm-btn--sm",
 					onClick: (t) => i("openTask", e.task_id, e.run_id)
-				}, " 查看任务 ", 8, $c)) : d("", !0)])]))), 128))], 8, Kc),
-				le.value > 1 ? (r(), D("div", el, [
-					_("button", {
+				}, " 查看任务 ", 8, el)) : f("", !0)])]))), 128))], 8, qc),
+				Q.value > 1 ? (r(), O("div", tl, [
+					v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--sm",
-						disabled: Z.value <= 1 || B.value,
-						onClick: n[4] ||= (e) => be(Z.value - 1)
-					}, " 上一页 ", 8, tl),
-					_("span", nl, " 第 " + S(Z.value) + " / " + S(le.value) + " 页（共 " + S(z.value?.total ?? R.value.counts.unique_count) + " 条） ", 1),
-					_("button", {
+						disabled: Z.value <= 1 || z.value,
+						onClick: n[4] ||= (e) => ye(Z.value - 1)
+					}, " 上一页 ", 8, nl),
+					v("span", rl, " 第 " + C(Z.value) + " / " + C(Q.value) + " 页（共 " + C(R.value?.total ?? I.value.counts.unique_count) + " 条） ", 1),
+					v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--sm",
-						disabled: Z.value >= le.value || B.value,
-						onClick: n[5] ||= (e) => be(Z.value + 1)
-					}, " 下一页 ", 8, rl)
-				])) : d("", !0)
-			])) : d("", !0),
-			_("div", il, [l.value === "preview" ? (r(), D(m, { key: 0 }, [n[34] ||= _("span", { class: "tm-field__hint" }, " 默认普通成员角色，自动接受指定工作区邀请并保留原个人空间 ", -1), _("div", al, [_("button", {
+						disabled: Z.value >= Q.value || z.value,
+						onClick: n[5] ||= (e) => ye(Z.value + 1)
+					}, " 下一页 ", 8, il)
+				])) : f("", !0)
+			])) : f("", !0),
+			v("div", al, [l.value === "preview" ? (r(), O(h, { key: 0 }, [n[34] ||= v("span", { class: "tm-field__hint" }, " 默认普通成员角色，自动接受指定工作区邀请并保留原个人空间 ", -1), v("div", ol, [v("button", {
 				type: "button",
 				class: "tm-btn",
 				disabled: N.value || j.value,
-				onClick: Te
-			}, " 取消 ", 8, ol), _("button", {
+				onClick: Se
+			}, " 取消 ", 8, sl), v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--primary",
-				disabled: !K.value,
-				onClick: ye
-			}, S(N.value ? "正在受理…" : "确认发起加入"), 9, sl)])], 64)) : (r(), D(m, { key: 1 }, [_("span", cl, " 共请求 " + S(R.value?.counts.requested_count ?? 0) + " 个目标账号 ", 1), _("div", ll, [oe.value ? (r(), D("button", {
+				disabled: !q.value,
+				onClick: ve
+			}, C(N.value ? "正在受理…" : "确认发起加入"), 9, cl)])], 64)) : (r(), O(h, { key: 1 }, [v("span", ll, " 共请求 " + C(I.value?.counts.requested_count ?? 0) + " 个目标账号 ", 1), v("div", ul, [ae.value ? (r(), O("button", {
 				key: 0,
 				type: "button",
 				class: "tm-btn tm-btn--soft",
-				onClick: n[6] ||= (e) => i("openTeamDetail", oe.value)
-			}, " 进入 Team 邀请列表追踪 ")) : d("", !0), _("button", {
+				onClick: n[6] ||= (e) => i("openTeamDetail", ae.value)
+			}, " 进入 Team 邀请列表追踪 ")) : f("", !0), v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--primary",
-				onClick: Te
+				onClick: Se
 			}, " 完成并关闭 ")])], 64))])
-		], 40, Us));
+		], 40, Ws));
 	}
-}), dl = ["aria-busy"], fl = { class: "tm-dialog__head" }, pl = ["disabled"], ml = {
-	key: 0,
-	class: "tm-cell-stack"
-}, hl = { class: "tm-field__hint tm-mono" }, gl = {
-	key: 1,
-	class: "tm-banner tm-banner--danger",
-	role: "alert"
-}, _l = { class: "tm-banner__copy" }, vl = {
-	class: "tm-dialog__foot",
-	style: { margin: "4px -22px -18px" }
-}, yl = { class: "tm-dialog__foot-right" }, bl = ["disabled"], xl = ["disabled"], Sl = /* @__PURE__ */ n({
-	__name: "TeamDeleteModal",
-	props: {
-		api: {},
-		team: {},
-		open: { type: Boolean },
-		visible: { type: Boolean }
-	},
-	emits: [
-		"close",
-		"deleted",
-		"conflict"
-	],
-	setup(e, { emit: t }) {
-		let n = e, i = t, o = E(), s = x(() => n.open && n.visible);
-		L(o, () => s.value, () => n.visible);
-		let c = E(!1), l = E(""), u = E(!1), f = 0, p = null;
-		function m() {
-			f += 1, p?.abort(), p = null, c.value = !1, l.value = "", u.value = !1;
+});
+// src/features/teams/useTeamsList.ts
+function fl(t, n) {
+	let r = e({
+		page: 1,
+		page_size: 20,
+		q: "",
+		role: "",
+		last_sync_status: ""
+	}), i = D(""), o = D(!1), s = D(""), l = D([]), u = D(0), d = D({}), f = D(/* @__PURE__ */ new Set()), p, m = null, h = 0, g = S(() => l.value.length > 0 && l.value.every((e) => f.value.has(e.id))), _ = S(() => !g.value && l.value.some((e) => f.value.has(e.id)));
+	function v(e) {
+		let t = new Set(f.value);
+		for (let n of l.value) e ? t.add(n.id) : t.delete(n.id);
+		f.value = t;
+	}
+	function y(e, t) {
+		let n = new Set(f.value);
+		t ? n.add(e) : n.delete(e), f.value = n;
+	}
+	function b() {
+		f.value = /* @__PURE__ */ new Set();
+	}
+	let x = S(() => {
+		let e = [];
+		return r.q && e.push({
+			key: "q",
+			label: `关键词：${r.q}`,
+			removeLabel: "清除关键词筛选"
+		}), r.role && e.push({
+			key: "role",
+			label: `母号角色：${Q(r.role)}`,
+			removeLabel: "清除母号角色筛选"
+		}), r.last_sync_status && e.push({
+			key: "last_sync_status",
+			label: `同步状态：${de(r.last_sync_status)}`,
+			removeLabel: "清除同步状态筛选"
+		}), e;
+	}), C = S(() => x.value.length > 0);
+	function w(e) {
+		e === "q" ? (clearTimeout(p), i.value = "", r.q = "") : e === "role" ? r.role = "" : e === "last_sync_status" && (r.last_sync_status = ""), r.page = 1, j();
+	}
+	function te() {
+		clearTimeout(p), i.value = "", r.q = "", r.role = "", r.last_sync_status = "", r.page = 1, j();
+	}
+	function T() {
+		clearTimeout(p), i.value = "", r.q !== "" && (r.q = "", r.page = 1, j());
+	}
+	function E(e) {
+		r.role = e, r.page = 1, n.closeFilters(), j();
+	}
+	function O(e) {
+		r.last_sync_status = e, r.page = 1, n.closeFilters(), j();
+	}
+	function k(e) {
+		n.closeMenu(), r.page = e, j();
+	}
+	function A(e) {
+		n.closeMenu(), r.page_size = e, r.page = 1, j();
+	}
+	async function j(e = {}) {
+		if (!t.visible) return;
+		m?.abort();
+		let i = new AbortController();
+		m = i;
+		let a = ++h;
+		e.silent || (o.value = !0), s.value = "";
+		let c = {
+			page: r.page,
+			page_size: r.page_size,
+			include_facets: String(e.includeFacets ?? 1),
+			...r.q ? { q: r.q } : {},
+			...r.role ? { role: r.role } : {},
+			...r.last_sync_status ? { last_sync_status: r.last_sync_status } : {}
+		};
+		try {
+			let e = await t.api.list(c, i.signal);
+			if (a !== h) return;
+			l.value = e.items, u.value = e.total, n.onResult(l.value), e.facets && Object.keys(e.facets).length > 0 && (d.value = e.facets);
+		} catch (t) {
+			if (i.signal.aborted || a !== h) return;
+			let n = t instanceof Error ? t.message : "加载 Team 工作区列表失败";
+			e.silent || (s.value = n);
+		} finally {
+			m === i && (m = null), a === h && (o.value = !1);
 		}
-		a([
-			() => n.open,
-			() => n.team?.id,
-			() => n.visible
-		], m, { flush: "sync" }), ee(m);
-		function h() {
-			c.value || (m(), i("close"));
+	}
+	function M() {
+		r.q = i.value.trim(), r.page = 1, j();
+	}
+	function N(e) {
+		f.value = new Set([...f.value].filter((t) => t !== e)), l.value = l.value.filter((t) => t.id !== e), u.value = Math.max(0, u.value - 1);
+	}
+	async function P() {
+		await j();
+		let e = Math.max(1, Math.ceil(u.value / r.page_size));
+		r.page > e && (r.page = e, await j());
+	}
+	return mr({
+		visible: () => t.visible,
+		shouldPoll: () => l.value.some(Le),
+		onPoll: () => j({
+			silent: !0,
+			includeFacets: 0
+		}),
+		intervalMs: 3e3
+	}), a(i, (e) => {
+		clearTimeout(p);
+		let t = e.trim();
+		t !== r.q && (p = setTimeout(() => {
+			r.q = t, r.page = 1, j();
+		}, 250));
+	}), c(() => {
+		j();
+	}), a(() => t.visible, (e) => {
+		e ? j() : (n.onHidden(), m?.abort(), m = null, h += 1, o.value = !1);
+	}), ee(() => {
+		clearTimeout(p), m?.abort();
+	}), {
+		query: r,
+		searchDraft: i,
+		loading: o,
+		error: s,
+		items: l,
+		total: u,
+		facets: d,
+		selectedIds: f,
+		pageSelected: g,
+		pageIndeterminate: _,
+		activeFilterChips: x,
+		isFiltered: C,
+		toggleSelectAllPage: v,
+		toggleSelectRow: y,
+		clearSelection: b,
+		removeFilter: w,
+		clearAllFilters: te,
+		clearSearch: T,
+		applyRoleFilter: E,
+		applySyncStatusFilter: O,
+		handlePageChange: k,
+		handleSizeChange: A,
+		fetchList: j,
+		submitSearch: M,
+		removeDeleted: N,
+		refreshAfterDelete: P
+	};
+}
+// src/features/teams/useTeamsListActions.ts
+function pl(e, t) {
+	let n = D(!1), r = D(/* @__PURE__ */ new Set());
+	async function i(n) {
+		if (r.value.has(n.id)) return;
+		let i = new Set(r.value);
+		i.add(n.id), r.value = i;
+		try {
+			let r = await e.api.syncTeam(n.id);
+			e.callbacks.notify(r.reused ? `工作区「${X(n)}」已有进行中的同步任务` : `已启动工作区「${X(n)}」同步`), await t.fetchList({
+				silent: !0,
+				includeFacets: 0
+			});
+		} catch (t) {
+			e.callbacks.notify(t instanceof Error ? t.message : "同步工作区提交失败");
+		} finally {
+			let e = new Set(r.value);
+			e.delete(n.id), r.value = e;
 		}
-		async function g() {
-			let e = n.team;
-			if (!s.value || !e || c.value || u.value) return;
-			let t = f, r = new AbortController();
-			p = r, c.value = !0, l.value = "";
-			let a = () => f === t && s.value && n.team?.id === e.id && !r.signal.aborted;
+	}
+	async function a() {
+		let r = [...t.selectedIds.value];
+		if (r.length && !n.value) {
+			n.value = !0;
 			try {
-				if (await n.api.deleteTeam(e.id, { expected_revision: e.revision }, r.signal), !a()) return;
-				i("deleted", e.id), i("close");
-			} catch (e) {
-				if (!a()) return;
-				l.value = e instanceof Error ? e.message : "删除工作区失败，请重试", e && typeof e == "object" && "code" in e && e.code === "revision_conflict" && (u.value = !0, i("conflict"));
+				let n = await e.api.syncTeamsBulk(r);
+				e.callbacks.notify(`批量同步已受理：排队 ${n.accepted_count - n.reused_count}，复用 ${n.reused_count}，跳过 ${n.skipped_count}`), t.clearSelection(), await t.fetchList({
+					silent: !0,
+					includeFacets: 0
+				});
+			} catch (t) {
+				e.callbacks.notify(t instanceof Error ? t.message : "批量同步提交失败");
 			} finally {
-				a() && (c.value = !1), p === r && (p = null);
+				n.value = !1;
 			}
 		}
-		function v(e) {
-			let t = o.value;
-			if (!t || e.target !== t) return;
-			let n = t.getBoundingClientRect();
-			(!n.width && !n.height || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && h();
-		}
-		return (t, n) => (r(), D("dialog", {
-			ref_key: "dialogRef",
-			ref: o,
-			class: "tm-dialog",
-			"aria-labelledby": "teamDeleteTitle",
-			"aria-describedby": "teamDeleteScope",
-			"aria-busy": c.value,
-			onCancel: y(h, ["prevent"]),
-			onClick: v
-		}, [_("div", fl, [n[0] ||= _("div", null, [_("h3", {
-			id: "teamDeleteTitle",
-			class: "tm-dialog__title"
-		}, "删除工作区"), _("p", { class: "tm-dialog__desc" }, "确认移除工作区的本地管理记录。")], -1), _("button", {
-			type: "button",
-			class: "tm-dialog__close",
-			"aria-label": "关闭删除工作区弹窗",
-			disabled: c.value,
-			onClick: h
-		}, "×", 8, pl)]), _("form", {
-			class: "tm-dialog__body",
-			onSubmit: y(g, ["prevent"])
-		}, [
-			e.team ? (r(), D("div", ml, [_("strong", null, S(b(Y)(e.team)), 1), _("span", hl, S(e.team.workspace_id), 1)])) : d("", !0),
-			n[2] ||= _("div", { class: "tm-banner tm-banner--warning" }, [_("div", {
-				id: "teamDeleteScope",
-				class: "tm-banner__copy"
-			}, "将删除本地工作区及成员、邀请和管理关联，保留账号和远端工作区。远端成员与邀请不受影响，后续可重新绑定。")], -1),
-			l.value ? (r(), D("div", gl, [_("div", _l, S(l.value), 1)])) : d("", !0),
-			_("div", vl, [n[1] ||= _("span", { class: "tm-field__hint" }, "已有任务历史保留", -1), _("div", yl, [_("button", {
-				type: "button",
-				class: "tm-btn",
-				disabled: c.value,
-				onClick: h
-			}, S(u.value ? "关闭并刷新" : "取消"), 9, bl), _("button", {
-				type: "submit",
-				class: "tm-btn tm-btn--danger",
-				disabled: c.value || !e.team || u.value
-			}, S(c.value ? "删除中…" : "确认删除"), 9, xl)])])
-		], 32)], 40, dl));
 	}
-}), Cl = {
-	class: "ui-list",
-	"aria-label": "Team 工作区列表"
-}, wl = { class: "ui-list-count" }, Tl = { key: 0 }, El = { class: "tm-search-box" }, Dl = ["disabled"], Ol = ["disabled"], kl = {
-	key: 0,
-	class: "ui-list-bulkbar"
-}, Al = { class: "ui-list-bulkbar__count" }, jl = ["aria-busy"], Ml = {
+	return {
+		bulkSyncing: n,
+		syncingIds: r,
+		handleSyncOne: i,
+		handleBulkSync: a
+	};
+}
+// src/features/teams/TeamsListFilters.vue?vue&type=script&setup=true&lang.ts
+var ml = {
 	scope: "col",
 	class: "ui-col-check"
-}, Nl = [
+}, hl = [
 	"checked",
 	"indeterminate",
 	"disabled"
-], Pl = { scope: "col" }, Fl = { scope: "col" }, Il = { class: "list-filter-options" }, Ll = { class: "list-filter-option" }, Rl = ["checked"], zl = [
+], gl = { scope: "col" }, _l = { scope: "col" }, vl = { class: "list-filter-options" }, yl = { class: "list-filter-option" }, bl = ["checked"], xl = [
 	"value",
 	"checked",
 	"onChange"
-], Bl = { key: 0 }, Vl = { class: "list-filter-actions" }, Hl = {
+], Sl = { key: 0 }, Cl = { class: "list-filter-actions" }, wl = {
 	scope: "col",
 	title: "远端已确认加入的成员数"
-}, Ul = {
+}, Tl = {
 	scope: "col",
 	title: "远端待接受的邀请数"
-}, Wl = { scope: "col" }, Gl = { scope: "col" }, Kl = { scope: "col" }, ql = { class: "list-filter-options" }, Jl = { class: "list-filter-option" }, Yl = ["checked"], Xl = [
+}, El = { scope: "col" }, Dl = { scope: "col" }, Ol = { scope: "col" }, kl = { class: "list-filter-options" }, Al = { class: "list-filter-option" }, jl = ["checked"], Ml = [
 	"value",
 	"checked",
 	"onChange"
-], Zl = { key: 0 }, Ql = { class: "list-filter-actions" }, $l = { class: "ui-col-check" }, eu = [
-	"aria-label",
-	"checked",
-	"onChange"
-], tu = { "data-label": "工作区" }, nu = { class: "tm-workspace-identity" }, ru = { class: "tm-workspace-copy" }, iu = { class: "tm-workspace-title-row" }, au = ["title", "onClick"], ou = { class: "tm-workspace-sub" }, su = ["title"], cu = { class: "tm-workspace-sub" }, lu = ["aria-label", "onClick"], uu = { "data-label": "管理母号" }, du = { class: "tm-cell-stack" }, fu = { class: "tm-cell-primary" }, pu = ["title", "onClick"], mu = { key: 1 }, hu = {
-	class: "tm-cell-sub",
-	style: {
-		display: "flex",
-		"align-items": "center",
-		gap: "5px",
-		"flex-wrap": "wrap"
-	}
-}, gu = {
-	key: 0,
-	class: "tm-badge tm-badge--neutral"
-}, _u = { "data-label": "已确认成员" }, vu = { class: "tm-metric-cell" }, yu = { "data-label": "待接受邀请" }, bu = { class: "tm-metric-cell" }, xu = { "data-label": "处理中" }, Su = { class: "tm-metric-cell" }, Cu = { "data-label": "席位 / 上限" }, wu = { class: "tm-cell-stack" }, Tu = { class: "tm-cell-primary" }, Eu = { class: "tm-cell-sub" }, Du = { "data-label": "最近同步" }, Ou = { class: "tm-cell-stack" }, ku = { class: "tm-cell-primary" }, Au = {
-	key: 0,
-	class: "tm-badge__dot"
-}, ju = { class: "tm-cell-sub tm-tabular" }, Mu = { "data-label": "操作" }, Nu = { class: "tm-row-actions" }, Pu = ["onClick"], Fu = ["onClick"], Iu = ["disabled", "onClick"], Lu = ["data-team-more"], Ru = ["onClick"], zu = ["onClick"], Bu = ["onClick"], Vu = ["onClick"], Hu = /* @__PURE__ */ n({
-	__name: "TeamsListView",
+], Nl = { key: 0 }, Pl = { class: "list-filter-actions" }, Fl = /* @__PURE__ */ n({
+	__name: "TeamsListFilters",
 	props: {
-		api: {},
+		query: {},
+		facets: {},
 		visible: { type: Boolean },
-		callbacks: {}
+		openFilter: {},
+		pageSelected: { type: Boolean },
+		pageIndeterminate: { type: Boolean },
+		empty: { type: Boolean }
 	},
 	emits: [
-		"open-detail",
-		"open-bind",
-		"open-edit",
-		"open-change-manager",
-		"open-join"
+		"select-page",
+		"role",
+		"sync-status",
+		"filter",
+		"resize",
+		"nudge"
 	],
-	setup(n, { expose: l, emit: f }) {
-		let v = n, C = f, T = [
+	setup(e, { emit: t }) {
+		let n = e, a = t, o = [
 			{
 				value: "owner",
 				label: "所有者"
@@ -4578,7 +4650,7 @@ var mr = {
 				value: "unknown",
 				label: "待核验"
 			}
-		], k = [
+		], c = [
 			{
 				value: "never",
 				label: "未同步"
@@ -4607,13 +4679,349 @@ var mr = {
 				value: "interrupted",
 				label: "同步中断"
 			}
-		], A = e({
-			page: 1,
-			page_size: 20,
-			q: "",
-			role: "",
-			last_sync_status: ""
-		}), j = E(""), M = E(null), N = E(!1), P = E(!1), F = E(""), I = E([]), L = E(0), R = E({}), z = E(/* @__PURE__ */ new Set()), B = E(/* @__PURE__ */ new Set()), W = E(null), se = E(null), J = E(null), X = null, { widths: ce, total: ue, resize: Q, resizeWithKeyboard: _e } = ne({
+		];
+		function l(e, t) {
+			let r = n.facets[e];
+			if (!r) return null;
+			let i = r.find((e) => e.value === t);
+			return i ? i.count : null;
+		}
+		return (t, n) => (r(), O("thead", null, [v("tr", null, [
+			v("th", ml, [v("input", {
+				type: "checkbox",
+				"aria-label": "全选当前页工作区",
+				checked: e.pageSelected,
+				indeterminate: e.pageIndeterminate,
+				disabled: e.empty,
+				onChange: n[0] ||= (e) => a("select-page", e.target.checked)
+			}, null, 40, hl)]),
+			v("th", gl, [n[23] ||= k(" 工作区 ", -1), u(H, {
+				label: "工作区",
+				onStart: n[1] ||= (e) => a("resize", 1, e),
+				onNudge: n[2] ||= (e) => a("nudge", 1, e)
+			})]),
+			v("th", _l, [u(U, {
+				label: "管理母号",
+				active: !!e.query.role,
+				summary: e.query.role ? x(Q)(e.query.role) : "",
+				open: e.visible && e.openFilter === "role",
+				"onUpdate:open": n[6] ||= (e) => a("filter", e ? "role" : null)
+			}, {
+				default: i(() => [v("fieldset", vl, [
+					n[25] ||= v("legend", { class: "ui-sr-only" }, "按母号角色筛选", -1),
+					v("label", yl, [v("input", {
+						type: "radio",
+						name: "team-role",
+						value: "",
+						checked: !e.query.role,
+						onChange: n[3] ||= (e) => a("role", "")
+					}, null, 40, bl), n[24] ||= v("span", null, "全部角色", -1)]),
+					(r(), O(h, null, s(o, (t) => v("label", {
+						key: t.value,
+						class: "list-filter-option"
+					}, [
+						v("input", {
+							type: "radio",
+							name: "team-role",
+							value: t.value,
+							checked: e.query.role === t.value,
+							onChange: (e) => a("role", t.value)
+						}, null, 40, xl),
+						v("span", null, C(t.label), 1),
+						l("role", t.value) === null ? f("", !0) : (r(), O("small", Sl, C(l("role", t.value)), 1))
+					])), 64))
+				]), v("div", Cl, [v("button", {
+					type: "button",
+					onClick: n[4] ||= (e) => a("role", "")
+				}, "清除"), v("button", {
+					type: "button",
+					class: "list-filter-primary",
+					onClick: n[5] ||= (e) => a("filter", null)
+				}, "完成")])]),
+				_: 1
+			}, 8, [
+				"active",
+				"summary",
+				"open"
+			]), u(H, {
+				label: "管理母号",
+				onStart: n[7] ||= (e) => a("resize", 2, e),
+				onNudge: n[8] ||= (e) => a("nudge", 2, e)
+			})]),
+			v("th", wl, [n[26] ||= k(" 已确认 ", -1), u(H, {
+				label: "已确认成员",
+				onStart: n[9] ||= (e) => a("resize", 3, e),
+				onNudge: n[10] ||= (e) => a("nudge", 3, e)
+			})]),
+			v("th", Tl, [n[27] ||= k(" 待接受 ", -1), u(H, {
+				label: "待接受邀请",
+				onStart: n[11] ||= (e) => a("resize", 4, e),
+				onNudge: n[12] ||= (e) => a("nudge", 4, e)
+			})]),
+			v("th", El, [n[28] ||= k(" 处理中 ", -1), u(H, {
+				label: "处理中",
+				onStart: n[13] ||= (e) => a("resize", 5, e),
+				onNudge: n[14] ||= (e) => a("nudge", 5, e)
+			})]),
+			v("th", Dl, [n[29] ||= k(" 席位 / 上限 ", -1), u(H, {
+				label: "席位 / 上限",
+				onStart: n[15] ||= (e) => a("resize", 6, e),
+				onNudge: n[16] ||= (e) => a("nudge", 6, e)
+			})]),
+			v("th", Ol, [u(U, {
+				label: "最近同步",
+				active: !!e.query.last_sync_status,
+				summary: e.query.last_sync_status ? x(de)(e.query.last_sync_status) : "",
+				open: e.visible && e.openFilter === "last_sync_status",
+				"onUpdate:open": n[20] ||= (e) => a("filter", e ? "last_sync_status" : null)
+			}, {
+				default: i(() => [v("fieldset", kl, [
+					n[31] ||= v("legend", { class: "ui-sr-only" }, "按同步状态筛选", -1),
+					v("label", Al, [v("input", {
+						type: "radio",
+						name: "team-sync",
+						value: "",
+						checked: !e.query.last_sync_status,
+						onChange: n[17] ||= (e) => a("sync-status", "")
+					}, null, 40, jl), n[30] ||= v("span", null, "全部同步状态", -1)]),
+					(r(), O(h, null, s(c, (t) => v("label", {
+						key: t.value,
+						class: "list-filter-option"
+					}, [
+						v("input", {
+							type: "radio",
+							name: "team-sync",
+							value: t.value,
+							checked: e.query.last_sync_status === t.value,
+							onChange: (e) => a("sync-status", t.value)
+						}, null, 40, Ml),
+						v("span", null, C(t.label), 1),
+						l("last_sync_status", t.value) === null ? f("", !0) : (r(), O("small", Nl, C(l("last_sync_status", t.value)), 1))
+					])), 64))
+				]), v("div", Pl, [v("button", {
+					type: "button",
+					onClick: n[18] ||= (e) => a("sync-status", "")
+				}, "清除"), v("button", {
+					type: "button",
+					class: "list-filter-primary",
+					onClick: n[19] ||= (e) => a("filter", null)
+				}, "完成")])]),
+				_: 1
+			}, 8, [
+				"active",
+				"summary",
+				"open"
+			]), u(H, {
+				label: "最近同步",
+				onStart: n[21] ||= (e) => a("resize", 7, e),
+				onNudge: n[22] ||= (e) => a("nudge", 7, e)
+			})]),
+			n[32] ||= v("th", { scope: "col" }, "操作", -1)
+		])]));
+	}
+}), Il = { class: "ui-col-check" }, Ll = ["aria-label", "checked"], Rl = { "data-label": "工作区" }, zl = { class: "tm-workspace-identity" }, Bl = { class: "tm-workspace-copy" }, Vl = { class: "tm-workspace-title-row" }, Hl = ["title"], Ul = { class: "tm-workspace-sub" }, Wl = ["title"], Gl = { class: "tm-workspace-sub" }, Kl = ["aria-label"], ql = { "data-label": "管理母号" }, Jl = { class: "tm-cell-stack" }, Yl = { class: "tm-cell-primary" }, Xl = ["title"], Zl = { key: 1 }, Ql = {
+	class: "tm-cell-sub",
+	style: {
+		display: "flex",
+		"align-items": "center",
+		gap: "5px",
+		"flex-wrap": "wrap"
+	}
+}, $l = {
+	key: 0,
+	class: "tm-badge tm-badge--neutral"
+}, eu = { "data-label": "已确认成员" }, tu = { class: "tm-metric-cell" }, nu = { "data-label": "待接受邀请" }, ru = { class: "tm-metric-cell" }, iu = { "data-label": "处理中" }, au = { class: "tm-metric-cell" }, ou = { "data-label": "席位 / 上限" }, su = { class: "tm-cell-stack" }, cu = { class: "tm-cell-primary" }, lu = { class: "tm-cell-sub" }, uu = { "data-label": "最近同步" }, du = { class: "tm-cell-stack" }, fu = { class: "tm-cell-primary" }, pu = {
+	key: 0,
+	class: "tm-badge__dot"
+}, mu = { class: "tm-cell-sub tm-tabular" }, hu = { "data-label": "操作" }, gu = { class: "tm-row-actions" }, _u = ["disabled"], vu = ["data-team-more"], yu = /* @__PURE__ */ n({
+	__name: "TeamListRow",
+	props: {
+		team: {},
+		selected: { type: Boolean },
+		syncing: { type: Boolean },
+		visible: { type: Boolean },
+		openActionId: {},
+		deleteOpen: { type: Boolean },
+		formatDateTime: {}
+	},
+	emits: [
+		"open-detail",
+		"open-join",
+		"select",
+		"sync",
+		"menu",
+		"tasks",
+		"edit",
+		"change-manager",
+		"delete",
+		"task",
+		"account"
+	],
+	setup(e, { emit: t }) {
+		let n = t;
+		function a(e) {
+			return `tm-badge--${e}`;
+		}
+		return (t, o) => (r(), O("tr", { class: g({ "is-selected": e.selected }) }, [
+			v("td", Il, [v("input", {
+				type: "checkbox",
+				"aria-label": `选择工作区 ${x(X)(e.team)}`,
+				checked: e.selected,
+				onChange: o[0] ||= (t) => n("select", e.team.id, t.target.checked)
+			}, null, 40, Ll)]),
+			v("td", Rl, [v("div", zl, [v("div", {
+				class: "tm-workspace-avatar",
+				style: T({ "--tm-hue": String(x(Fe)(e.team.workspace_id)) }),
+				"aria-hidden": "true"
+			}, C(x(Ie)(x(X)(e.team))), 5), v("div", Bl, [
+				v("div", Vl, [v("button", {
+					type: "button",
+					class: "tm-workspace-name-btn",
+					title: x(X)(e.team),
+					onClick: o[1] ||= (t) => n("open-detail", e.team.id, "members")
+				}, C(x(X)(e.team)), 9, Hl)]),
+				v("div", Ul, [v("span", {
+					class: "tm-mono",
+					title: e.team.workspace_id
+				}, C(e.team.workspace_id), 9, Wl)]),
+				v("div", Gl, [v("span", { class: g(["tm-badge", a(x(pe)(e.team.availability?.status))]) }, C(x($)(e.team.availability?.status)), 3)]),
+				e.team.last_sync_status === "failed" || x(me)(e.team) ? (r(), O("div", {
+					key: 0,
+					class: g(["tm-cell-sub tm-availability-reason", { "is-danger": e.team.last_sync_status === "failed" }])
+				}, C(e.team.last_sync_status === "failed" ? x(he)(e.team) : x(me)(e.team)), 3)) : f("", !0),
+				e.team.latest_sync_task?.task_id ? (r(), O("button", {
+					key: 1,
+					type: "button",
+					class: "tm-link-btn tm-tabular",
+					"aria-label": `查看最近同步任务 #${e.team.latest_sync_task.task_id}`,
+					onClick: o[2] ||= (t) => n("task", e.team.latest_sync_task.task_id, e.team.latest_sync_task.run_id)
+				}, " 同步任务 #" + C(e.team.latest_sync_task.task_id), 9, Kl)) : f("", !0)
+			])])]),
+			v("td", ql, [v("div", Jl, [v("div", Yl, [e.team.manager_account.id ? (r(), O("button", {
+				key: 0,
+				type: "button",
+				class: "tm-link-btn",
+				title: e.team.manager_account.email || void 0,
+				onClick: o[3] ||= (t) => n("account", e.team.manager_account.id)
+			}, C(e.team.manager_account.email || `#${e.team.manager_account.id}`), 9, Xl)) : (r(), O("span", Zl, C(e.team.manager_account.email || "—"), 1))]), v("div", Ql, [v("span", { class: g(["tm-badge", a(x(le)(e.team.role))]) }, C(x(Q)(e.team.role)), 3), e.team.manager_account.archived ? (r(), O("span", $l, "已归档")) : f("", !0)])])]),
+			v("td", eu, [v("div", tu, [v("span", { class: g(["tm-metric-val", { "is-null": e.team.confirmed_member_count === null }]) }, C(x(ke)(e.team.confirmed_member_count, "待同步")), 3)])]),
+			v("td", nu, [v("div", ru, [v("span", { class: g(["tm-metric-val", { "is-null": e.team.pending_invite_count === null }]) }, C(x(ke)(e.team.pending_invite_count, "待同步")), 3)])]),
+			v("td", iu, [v("div", au, [v("span", { class: g(["tm-metric-val", { "is-processing": (e.team.processing_count ?? 0) > 0 }]) }, C(x(ke)(e.team.processing_count, "—")), 3)])]),
+			v("td", ou, [v("div", su, [v("div", cu, [v("span", null, C(x(Ae)(e.team).primary), 1)]), v("div", lu, [v("span", { class: g(["tm-badge", a(x(Ae)(e.team).tone)]) }, C(x(Ae)(e.team).secondary), 3)])])]),
+			v("td", uu, [v("div", du, [v("div", fu, [v("span", { class: g(["tm-badge", a(x(fe)(e.team.last_sync_status))]) }, [e.team.last_sync_status === "queued" || e.team.last_sync_status === "running" ? (r(), O("span", pu)) : f("", !0), k(" " + C(x(de)(e.team.last_sync_status)), 1)], 2)]), v("div", mu, C(e.team.last_synced_at ? e.formatDateTime(e.team.last_synced_at) : "暂无成功快照"), 1)])]),
+			v("td", hu, [v("div", gu, [
+				v("button", {
+					type: "button",
+					class: "tm-btn tm-btn--sm",
+					onClick: o[4] ||= (t) => n("open-detail", e.team.id, "members")
+				}, " 查看 "),
+				v("button", {
+					type: "button",
+					class: "tm-btn tm-btn--sm tm-btn--soft",
+					title: "选择账号批量邀请并自动加入",
+					onClick: o[5] ||= (t) => n("open-join", e.team)
+				}, " 拉人 "),
+				v("button", {
+					type: "button",
+					class: "tm-btn tm-btn--sm",
+					disabled: e.syncing || e.team.last_sync_status === "queued" || e.team.last_sync_status === "running",
+					onClick: o[6] ||= (t) => n("sync", e.team)
+				}, C(e.syncing ? "同步中" : "同步"), 9, _u),
+				u(x(K), {
+					open: e.visible && e.openActionId === e.team.id,
+					modal: !1,
+					"onUpdate:open": o[12] ||= (t) => n("menu", t ? e.team.id : null)
+				}, {
+					default: i(() => [u(x(oe), { "as-child": "" }, {
+						default: i(() => [v("button", {
+							type: "button",
+							class: "tm-inline-menu-trigger",
+							"data-team-more": e.team.id,
+							"aria-label": "更多操作"
+						}, "···", 8, vu)]),
+						_: 1
+					}), u(x(q), null, {
+						default: i(() => [u(x(J), {
+							class: "tm-inline-menu__panel tm-list-menu__panel",
+							"data-team-menu": e.team.id,
+							side: "bottom",
+							align: "end",
+							"side-offset": 5,
+							"collision-padding": 8,
+							onCloseAutoFocus: o[11] ||= (t) => {
+								e.deleteOpen && t.preventDefault();
+							}
+						}, {
+							default: i(() => [
+								v("button", {
+									type: "button",
+									onClick: o[7] ||= (t) => n("tasks", e.team)
+								}, " 查看相关任务 "),
+								v("button", {
+									type: "button",
+									onClick: o[8] ||= (t) => n("edit", e.team)
+								}, " 设置别名与上限 "),
+								v("button", {
+									type: "button",
+									onClick: o[9] ||= (t) => n("change-manager", e.team)
+								}, " 更换管理母号 "),
+								v("button", {
+									type: "button",
+									class: "tm-menu-danger",
+									onClick: o[10] ||= (t) => n("delete", e.team)
+								}, "删除工作区")
+							]),
+							_: 1
+						}, 8, ["data-team-menu"])]),
+						_: 1
+					})]),
+					_: 1
+				}, 8, ["open"])
+			])])
+		], 2));
+	}
+}), bu = ["aria-busy"], xu = /* @__PURE__ */ n({
+	__name: "TeamsListTable",
+	props: {
+		items: {},
+		query: {},
+		facets: {},
+		selectedIds: {},
+		syncingIds: {},
+		loading: { type: Boolean },
+		error: {},
+		isFiltered: { type: Boolean },
+		visible: { type: Boolean },
+		openFilter: {},
+		openActionId: {},
+		deleteOpen: { type: Boolean },
+		pageSelected: { type: Boolean },
+		pageIndeterminate: { type: Boolean },
+		formatDateTime: {}
+	},
+	emits: [
+		"open-detail",
+		"open-join",
+		"select",
+		"sync",
+		"menu",
+		"tasks",
+		"edit",
+		"change-manager",
+		"delete",
+		"task",
+		"account",
+		"select-page",
+		"role",
+		"sync-status",
+		"filter",
+		"close-menu",
+		"refresh",
+		"clear-filters",
+		"open-bind"
+	],
+	setup(e, { emit: t }) {
+		let n = t, { widths: a, total: o, resize: c, resizeWithKeyboard: l } = V({
 			defaults: [
 				36,
 				194,
@@ -4628,565 +5036,422 @@ var mr = {
 			storageKey: "turb_teams_list_column_widths_v2",
 			min: 36,
 			max: 640
-		}), ve, ye = null, be = 0;
-		function xe(e) {
-			return `tm-badge--${e}`;
+		});
+		return (t, d) => (r(), O("div", {
+			class: "ui-table-wrap ui-table-scroll",
+			tabindex: "0",
+			"aria-label": "Team 工作区表格，可横向滚动",
+			"aria-busy": e.loading,
+			onScroll: d[18] ||= (e) => n("close-menu")
+		}, [v("table", {
+			class: "ui-table ui-table--sticky-end ui-table--cards",
+			style: T({ "--ui-table-width": `${x(o)}px` })
+		}, [
+			d[19] ||= v("caption", { class: "ui-sr-only" }, "已绑定的 ChatGPT Team 工作区列表", -1),
+			v("colgroup", null, [(r(!0), O(h, null, s(x(a), (e, t) => (r(), O("col", {
+				key: t,
+				style: T({ width: `${e}px` })
+			}, null, 4))), 128))]),
+			u(Fl, {
+				query: e.query,
+				facets: e.facets,
+				visible: e.visible,
+				"open-filter": e.openFilter,
+				"page-selected": e.pageSelected,
+				"page-indeterminate": e.pageIndeterminate,
+				empty: !e.items.length,
+				onSelectPage: d[0] ||= (e) => n("select-page", e),
+				onRole: d[1] ||= (e) => n("role", e),
+				onSyncStatus: d[2] ||= (e) => n("sync-status", e),
+				onFilter: d[3] ||= (e) => n("filter", e),
+				onResize: x(c),
+				onNudge: x(l)
+			}, null, 8, [
+				"query",
+				"facets",
+				"visible",
+				"open-filter",
+				"page-selected",
+				"page-indeterminate",
+				"empty",
+				"onResize",
+				"onNudge"
+			]),
+			v("tbody", null, [(r(!0), O(h, null, s(e.items, (t) => (r(), _(yu, {
+				key: t.id,
+				team: t,
+				selected: e.selectedIds.has(t.id),
+				syncing: e.syncingIds.has(t.id),
+				visible: e.visible,
+				"open-action-id": e.openActionId,
+				"delete-open": e.deleteOpen,
+				"format-date-time": e.formatDateTime,
+				onOpenDetail: d[4] ||= (e, t) => n("open-detail", e, t),
+				onOpenJoin: d[5] ||= (e) => n("open-join", e),
+				onSelect: d[6] ||= (e, t) => n("select", e, t),
+				onSync: d[7] ||= (e) => n("sync", e),
+				onMenu: d[8] ||= (e) => n("menu", e),
+				onTasks: d[9] ||= (e) => n("tasks", e),
+				onEdit: d[10] ||= (e) => n("edit", e),
+				onChangeManager: d[11] ||= (e) => n("change-manager", e),
+				onDelete: d[12] ||= (e) => n("delete", e),
+				onTask: d[13] ||= (e, t) => n("task", e, t),
+				onAccount: d[14] ||= (e) => n("account", e)
+			}, null, 8, [
+				"team",
+				"selected",
+				"syncing",
+				"visible",
+				"open-action-id",
+				"delete-open",
+				"format-date-time"
+			]))), 128)), e.items.length ? f("", !0) : (r(), _(ae, {
+				key: 0,
+				colspan: 9,
+				loading: e.loading,
+				error: e.error,
+				"loading-title": "正在加载 Team 工作区",
+				"loading-text": "获取已绑定的工作区、成员快照与同步状态",
+				"error-title": "加载工作区列表失败",
+				title: e.isFiltered ? "没有匹配的工作区" : "还没有绑定的 Team 工作区",
+				text: e.isFiltered ? "可调整搜索关键词或清除筛选条件后再试。" : "选择一个已有 ChatGPT Team 管理权的主账号完成探测与绑定，即可统一管理成员、席位并自动批量拉人。",
+				"retry-label": "重试",
+				onRetry: d[17] ||= (e) => n("refresh")
+			}, {
+				default: i(() => [!e.loading && !e.error && !e.isFiltered ? (r(), O("button", {
+					key: 0,
+					type: "button",
+					class: "tm-btn tm-btn--primary",
+					onClick: d[15] ||= (e) => n("open-bind")
+				}, " 绑定已有 Team ")) : !e.loading && !e.error && e.isFiltered ? (r(), O("button", {
+					key: 1,
+					type: "button",
+					class: "tm-btn tm-btn--sm",
+					onClick: d[16] ||= (e) => n("clear-filters")
+				}, " 清除筛选条件 ")) : f("", !0)]),
+				_: 1
+			}, 8, [
+				"loading",
+				"error",
+				"title",
+				"text"
+			]))])
+		], 4)], 40, bu));
+	}
+}), Su = ["aria-busy"], Cu = { class: "tm-dialog__head" }, wu = ["disabled"], Tu = {
+	key: 0,
+	class: "tm-cell-stack"
+}, Eu = { class: "tm-field__hint tm-mono" }, Du = {
+	key: 1,
+	class: "tm-banner tm-banner--danger",
+	role: "alert"
+}, Ou = { class: "tm-banner__copy" }, ku = {
+	class: "tm-dialog__foot",
+	style: { margin: "4px -22px -18px" }
+}, Au = { class: "tm-dialog__foot-right" }, ju = ["disabled"], Mu = ["disabled"], Nu = /* @__PURE__ */ n({
+	__name: "TeamDeleteModal",
+	props: {
+		api: {},
+		team: {},
+		open: { type: Boolean },
+		visible: { type: Boolean }
+	},
+	emits: [
+		"close",
+		"deleted",
+		"conflict"
+	],
+	setup(e, { emit: t }) {
+		let n = e, i = t, o = D(), s = S(() => n.open && n.visible);
+		ne(o, () => s.value, () => n.visible);
+		let c = D(!1), l = D(""), u = D(!1), d = 0, p = null;
+		function m() {
+			d += 1, p?.abort(), p = null, c.value = !1, l.value = "", u.value = !1;
 		}
-		function Se(e, t) {
-			let n = R.value[e];
-			if (!n) return null;
-			let r = n.find((e) => e.value === t);
-			return r ? r.count : null;
+		a([
+			() => n.open,
+			() => n.team?.id,
+			() => n.visible
+		], m, { flush: "sync" }), ee(m);
+		function h() {
+			c.value || (m(), i("close"));
 		}
-		let Ce = x(() => I.value.length > 0 && I.value.every((e) => z.value.has(e.id))), we = x(() => !Ce.value && I.value.some((e) => z.value.has(e.id)));
-		function Te(e) {
-			let t = new Set(z.value);
-			for (let n of I.value) e ? t.add(n.id) : t.delete(n.id);
-			z.value = t;
-		}
-		function Ee(e, t) {
-			let n = new Set(z.value);
-			t ? n.add(e) : n.delete(e), z.value = n;
-		}
-		function De() {
-			z.value = /* @__PURE__ */ new Set();
-		}
-		let Oe = x(() => {
-			let e = [];
-			return A.q && e.push({
-				key: "q",
-				label: `关键词：${A.q}`,
-				removeLabel: "清除关键词筛选"
-			}), A.role && e.push({
-				key: "role",
-				label: `母号角色：${Z(A.role)}`,
-				removeLabel: "清除母号角色筛选"
-			}), A.last_sync_status && e.push({
-				key: "last_sync_status",
-				label: `同步状态：${de(A.last_sync_status)}`,
-				removeLabel: "清除同步状态筛选"
-			}), e;
-		}), je = x(() => Oe.value.length > 0);
-		function $(e) {
-			e === "q" ? (clearTimeout(ve), j.value = "", A.q = "") : e === "role" ? A.role = "" : e === "last_sync_status" && (A.last_sync_status = ""), A.page = 1, Ue();
-		}
-		function Me() {
-			clearTimeout(ve), j.value = "", A.q = "", A.role = "", A.last_sync_status = "", A.page = 1, Ue();
-		}
-		function Ne() {
-			clearTimeout(ve), j.value = "", A.q !== "" && (A.q = "", A.page = 1, Ue());
-		}
-		function Le(e) {
-			A.role = e, A.page = 1, M.value = null, Ue();
-		}
-		function Re(e) {
-			A.last_sync_status = e, A.page = 1, M.value = null, Ue();
-		}
-		function ze(e) {
-			Ve(), A.page = e, Ue();
-		}
-		function Be(e) {
-			Ve(), A.page_size = e, A.page = 1, Ue();
-		}
-		function Ve() {
-			W.value = null;
-		}
-		function He(e) {
-			e.target instanceof Element && e.target.closest(".tm-list-menu__panel") || Ve();
-		}
-		async function Ue(e = {}) {
-			if (!v.visible) return;
-			ye?.abort();
-			let t = new AbortController();
-			ye = t;
-			let n = ++be;
-			e.silent || (N.value = !0), F.value = "";
-			let r = {
-				page: A.page,
-				page_size: A.page_size,
-				include_facets: String(e.includeFacets ?? 1),
-				...A.q ? { q: A.q } : {},
-				...A.role ? { role: A.role } : {},
-				...A.last_sync_status ? { last_sync_status: A.last_sync_status } : {}
-			};
+		async function g() {
+			let e = n.team;
+			if (!s.value || !e || c.value || u.value) return;
+			let t = d, r = new AbortController();
+			p = r, c.value = !0, l.value = "";
+			let a = () => d === t && s.value && n.team?.id === e.id && !r.signal.aborted;
 			try {
-				let e = await v.api.list(r, t.signal);
-				if (n !== be) return;
-				I.value = e.items, L.value = e.total, W.value && !I.value.some((e) => e.id === W.value) && Ve(), e.facets && Object.keys(e.facets).length > 0 && (R.value = e.facets);
-			} catch (r) {
-				if (t.signal.aborted || n !== be) return;
-				let i = r instanceof Error ? r.message : "加载 Team 工作区列表失败";
-				e.silent || (F.value = i);
-			} finally {
-				ye === t && (ye = null), n === be && (N.value = !1);
-			}
-		}
-		async function We(e) {
-			if (B.value.has(e.id)) return;
-			let t = new Set(B.value);
-			t.add(e.id), B.value = t;
-			try {
-				let t = await v.api.syncTeam(e.id);
-				v.callbacks.notify(t.reused ? `工作区「${Y(e)}」已有进行中的同步任务` : `已启动工作区「${Y(e)}」同步`), await Ue({
-					silent: !0,
-					includeFacets: 0
-				});
+				if (await n.api.deleteTeam(e.id, { expected_revision: e.revision }, r.signal), !a()) return;
+				i("deleted", e.id), i("close");
 			} catch (e) {
-				v.callbacks.notify(e instanceof Error ? e.message : "同步工作区提交失败");
+				if (!a()) return;
+				l.value = e instanceof Error ? e.message : "删除工作区失败，请重试", e && typeof e == "object" && "code" in e && e.code === "revision_conflict" && (u.value = !0, i("conflict"));
 			} finally {
-				let t = new Set(B.value);
-				t.delete(e.id), B.value = t;
+				a() && (c.value = !1), p === r && (p = null);
 			}
 		}
-		async function Ge() {
-			let e = [...z.value];
-			if (e.length && !P.value) {
-				P.value = !0;
-				try {
-					let t = await v.api.syncTeamsBulk(e);
-					v.callbacks.notify(`批量同步已受理：排队 ${t.accepted_count - t.reused_count}，复用 ${t.reused_count}，跳过 ${t.skipped_count}`), De(), await Ue({
-						silent: !0,
-						includeFacets: 0
-					});
-				} catch (e) {
-					v.callbacks.notify(e instanceof Error ? e.message : "批量同步提交失败");
-				} finally {
-					P.value = !1;
-				}
+		function _(e) {
+			let t = o.value;
+			if (!t || e.target !== t) return;
+			let n = t.getBoundingClientRect();
+			(!n.width && !n.height || e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && h();
+		}
+		return (t, n) => (r(), O("dialog", {
+			ref_key: "dialogRef",
+			ref: o,
+			class: "tm-dialog",
+			"aria-labelledby": "teamDeleteTitle",
+			"aria-describedby": "teamDeleteScope",
+			"aria-busy": c.value,
+			onCancel: b(h, ["prevent"]),
+			onClick: _
+		}, [v("div", Cu, [n[0] ||= v("div", null, [v("h3", {
+			id: "teamDeleteTitle",
+			class: "tm-dialog__title"
+		}, "删除工作区"), v("p", { class: "tm-dialog__desc" }, "确认移除工作区的本地管理记录。")], -1), v("button", {
+			type: "button",
+			class: "tm-dialog__close",
+			"aria-label": "关闭删除工作区弹窗",
+			disabled: c.value,
+			onClick: h
+		}, "×", 8, wu)]), v("form", {
+			class: "tm-dialog__body",
+			onSubmit: b(g, ["prevent"])
+		}, [
+			e.team ? (r(), O("div", Tu, [v("strong", null, C(x(X)(e.team)), 1), v("span", Eu, C(e.team.workspace_id), 1)])) : f("", !0),
+			n[2] ||= v("div", { class: "tm-banner tm-banner--warning" }, [v("div", {
+				id: "teamDeleteScope",
+				class: "tm-banner__copy"
+			}, "将删除本地工作区及成员、邀请和管理关联，保留账号和远端工作区。远端成员与邀请不受影响，后续可重新绑定。")], -1),
+			l.value ? (r(), O("div", Du, [v("div", Ou, C(l.value), 1)])) : f("", !0),
+			v("div", ku, [n[1] ||= v("span", { class: "tm-field__hint" }, "已有任务历史保留", -1), v("div", Au, [v("button", {
+				type: "button",
+				class: "tm-btn",
+				disabled: c.value,
+				onClick: h
+			}, C(u.value ? "关闭并刷新" : "取消"), 9, ju), v("button", {
+				type: "submit",
+				class: "tm-btn tm-btn--danger",
+				disabled: c.value || !e.team || u.value
+			}, C(c.value ? "删除中…" : "确认删除"), 9, Mu)])])
+		], 32)], 40, Su));
+	}
+}), Pu = {
+	class: "ui-list",
+	"aria-label": "Team 工作区列表"
+}, Fu = { class: "ui-list-count" }, Iu = { key: 0 }, Lu = { class: "tm-search-box" }, Ru = ["disabled"], zu = ["disabled"], Bu = {
+	key: 0,
+	class: "ui-list-bulkbar"
+}, Vu = { class: "ui-list-bulkbar__count" }, Hu = /* @__PURE__ */ n({
+	__name: "TeamsListView",
+	props: {
+		api: {},
+		visible: { type: Boolean },
+		callbacks: {}
+	},
+	emits: [
+		"open-detail",
+		"open-bind",
+		"open-edit",
+		"open-change-manager",
+		"open-join"
+	],
+	setup(e, { expose: n, emit: a }) {
+		let s = e, l = a, p = D(null), h = D(null), g = D(null), _ = D(null), y = null;
+		function S() {
+			h.value = null;
+		}
+		function w(e) {
+			e.target instanceof Element && e.target.closest(".tm-list-menu__panel") || S();
+		}
+		c(() => {
+			window.addEventListener("scroll", w, !0), window.addEventListener("resize", S);
+		});
+		let T = fl(s, {
+			closeMenu: S,
+			closeFilters: () => {
+				p.value = null;
+			},
+			onResult: (e) => {
+				h.value && !e.some((e) => e.id === h.value) && S();
+			},
+			onHidden: () => {
+				S(), g.value = null;
 			}
+		}), { query: E, searchDraft: A, loading: j, error: M, items: N, total: P, facets: F, selectedIds: I, pageSelected: L, pageIndeterminate: ne, activeFilterChips: R, isFiltered: z, toggleSelectAllPage: B, toggleSelectRow: V, clearSelection: H, removeFilter: U, clearAllFilters: G, clearSearch: ae, applyRoleFilter: K, applySyncStatusFilter: q, handlePageChange: J, handleSizeChange: oe, fetchList: Y, submitSearch: se } = T, { bulkSyncing: ce, syncingIds: Z, handleSyncOne: Q, handleBulkSync: le } = pl(s, T);
+		function ue(e) {
+			S(), s.callbacks.openTasksForTeam(e.id, X(e));
 		}
-		function Ke(e) {
-			Ve(), v.callbacks.openTasksForTeam(e.id, Y(e));
+		function de(e) {
+			S(), l("open-edit", e);
 		}
-		function qe(e) {
-			Ve(), C("open-edit", e);
+		function fe(e) {
+			S(), l("open-change-manager", e);
 		}
-		function Je(e) {
-			Ve(), C("open-change-manager", e);
+		function $(e) {
+			y = _.value?.querySelector(`[data-team-more="${e.id}"]`) ?? null, S(), g.value = { ...e };
 		}
-		function Ye(e) {
-			X = J.value?.querySelector(`[data-team-more="${e.id}"]`) ?? null, Ve(), se.value = { ...e };
-		}
-		function Xe() {
-			se.value = null, t(() => {
-				v.visible && (X?.isConnected ? X : J.value?.querySelector(".ui-table-scroll"))?.focus(), X = null;
+		function pe() {
+			g.value = null, t(() => {
+				s.visible && (y?.isConnected ? y : _.value?.querySelector(".ui-table-scroll"))?.focus(), y = null;
 			});
 		}
-		async function Ze(e) {
-			let t = se.value ? Y(se.value) : e;
-			z.value = new Set([...z.value].filter((t) => t !== e)), I.value = I.value.filter((t) => t.id !== e), L.value = Math.max(0, L.value - 1), v.callbacks.notify(`已删除工作区「${t}」的本地管理记录`), await Ue();
-			let n = Math.max(1, Math.ceil(L.value / A.page_size));
-			A.page > n && (A.page = n, await Ue());
+		async function me(e) {
+			let t = g.value ? X(g.value) : e;
+			T.removeDeleted(e), s.callbacks.notify(`已删除工作区「${t}」的本地管理记录`), await T.refreshAfterDelete();
 		}
-		return pr({
-			visible: () => v.visible,
-			shouldPoll: () => I.value.some(Ie),
-			onPoll: () => Ue({
-				silent: !0,
-				includeFacets: 0
-			}),
-			intervalMs: 3e3
-		}), a(j, (e) => {
-			clearTimeout(ve);
-			let t = e.trim();
-			t !== A.q && (ve = setTimeout(() => {
-				A.q = t, A.page = 1, Ue();
-			}, 250));
-		}), c(() => {
-			window.addEventListener("scroll", He, !0), window.addEventListener("resize", Ve), Ue();
-		}), a(() => v.visible, (e) => {
-			e ? Ue() : (Ve(), se.value = null, ye?.abort(), ye = null, be += 1, N.value = !1);
-		}), ee(() => {
-			clearTimeout(ve), ye?.abort(), window.removeEventListener("scroll", He, !0), window.removeEventListener("resize", Ve);
-		}), l({ refresh: (e) => Ue({
+		return ee(() => {
+			window.removeEventListener("scroll", w, !0), window.removeEventListener("resize", S);
+		}), n({ refresh: (e) => Y({
 			silent: e?.silent,
 			includeFacets: +!e?.silent
-		}) }), (e, t) => (r(), D("div", {
+		}) }), (t, n) => (r(), O("div", {
 			ref_key: "listRootRef",
-			ref: J,
+			ref: _,
 			class: "tm-root"
-		}, [_("section", Cl, [
-			u(ie, { filtered: je.value }, {
+		}, [v("section", Pu, [
+			u(ie, { filtered: x(z) }, {
 				actions: i(() => [
-					_("button", {
+					v("button", {
 						type: "button",
 						class: "tm-btn",
-						disabled: !z.value.size || P.value,
-						onClick: t[2] ||= (e) => void Ge()
-					}, S(P.value ? "同步提交中…" : "同步选中"), 9, Dl),
-					_("button", {
+						disabled: !x(I).size || x(ce),
+						onClick: n[3] ||= (e) => void x(le)()
+					}, C(x(ce) ? "同步提交中…" : "同步选中"), 9, Ru),
+					v("button", {
 						type: "button",
 						class: "tm-btn ui-refresh-button",
-						disabled: N.value,
-						onClick: t[3] ||= (e) => void Ue()
-					}, S(N.value ? "刷新中…" : "刷新"), 9, Ol),
-					_("button", {
+						disabled: x(j),
+						onClick: n[4] ||= (e) => void x(Y)()
+					}, C(x(j) ? "刷新中…" : "刷新"), 9, zu),
+					v("button", {
 						type: "button",
 						class: "tm-btn tm-btn--primary",
-						onClick: t[4] ||= (e) => C("open-bind")
+						onClick: n[5] ||= (e) => l("open-bind")
 					}, " 绑定已有 Team ")
 				]),
 				default: i(() => [
-					_("span", wl, [O(" 共 " + S(L.value.toLocaleString()) + " 个工作区 ", 1), z.value.size ? (r(), D("small", Tl, "已选 " + S(z.value.size) + " 项", 1)) : d("", !0)]),
-					_("div", El, [
-						t[33] ||= _("svg", {
+					v("span", Fu, [k(" 共 " + C(x(P).toLocaleString()) + " 个工作区 ", 1), x(I).size ? (r(), O("small", Iu, "已选 " + C(x(I).size) + " 项", 1)) : f("", !0)]),
+					v("div", Lu, [
+						n[18] ||= v("svg", {
 							class: "tm-search-box__icon",
 							viewBox: "0 0 16 16",
 							"aria-hidden": "true"
-						}, [_("circle", {
+						}, [v("circle", {
 							cx: "7",
 							cy: "7",
 							r: "4.5"
-						}), _("path", { d: "m10.5 10.5 3 3" })], -1),
-						o(_("input", {
-							"onUpdate:modelValue": t[0] ||= (e) => j.value = e,
+						}), v("path", { d: "m10.5 10.5 3 3" })], -1),
+						o(v("input", {
+							"onUpdate:modelValue": n[0] ||= (e) => d(A) ? A.value = e : null,
 							type: "search",
 							"aria-label": "搜索工作区",
 							placeholder: "搜索名称 / workspace_id / 母号邮箱",
-							onKeydown: t[1] ||= p(y((e) => {
-								A.q = j.value.trim(), A.page = 1, Ue();
-							}, ["prevent"]), ["enter"])
-						}, null, 544), [[te, j.value]]),
-						j.value ? (r(), D("button", {
+							onKeydown: n[1] ||= m(b((...e) => x(se) && x(se)(...e), ["prevent"]), ["enter"])
+						}, null, 544), [[te, x(A)]]),
+						x(A) ? (r(), O("button", {
 							key: 0,
 							type: "button",
 							class: "tm-search-box__clear",
 							"aria-label": "清空搜索",
-							onClick: Ne
-						}, " × ")) : d("", !0)
+							onClick: n[2] ||= (...e) => x(ae) && x(ae)(...e)
+						}, " × ")) : f("", !0)
 					]),
-					u(U, {
-						items: Oe.value,
-						onRemove: $
-					}, null, 8, ["items"])
+					u(re, {
+						items: x(R),
+						onRemove: x(U)
+					}, null, 8, ["items", "onRemove"])
 				]),
 				_: 1
 			}, 8, ["filtered"]),
-			z.value.size ? (r(), D("div", kl, [_("span", Al, "已跨页选中 " + S(z.value.size) + " 个工作区", 1), _("button", {
+			x(I).size ? (r(), O("div", Bu, [v("span", Vu, "已跨页选中 " + C(x(I).size) + " 个工作区", 1), v("button", {
 				type: "button",
 				class: "tm-btn tm-btn--ghost tm-btn--sm",
-				onClick: De
-			}, " 清空选择 ")])) : d("", !0),
-			_("div", {
-				class: "ui-table-wrap ui-table-scroll",
-				tabindex: "0",
-				"aria-label": "Team 工作区表格，可横向滚动",
-				"aria-busy": N.value,
-				onScroll: Ve
-			}, [_("table", {
-				class: "ui-table ui-table--sticky-end ui-table--cards",
-				style: w({ "--ui-table-width": `${b(ue)}px` })
-			}, [
-				t[44] ||= _("caption", { class: "ui-sr-only" }, "已绑定的 ChatGPT Team 工作区列表", -1),
-				_("colgroup", null, [(r(!0), D(m, null, s(b(ce), (e, t) => (r(), D("col", {
-					key: t,
-					style: w({ width: `${e}px` })
-				}, null, 4))), 128))]),
-				_("thead", null, [_("tr", null, [
-					_("th", Ml, [_("input", {
-						type: "checkbox",
-						"aria-label": "全选当前页工作区",
-						checked: Ce.value,
-						indeterminate: we.value,
-						disabled: !I.value.length,
-						onChange: t[5] ||= (e) => Te(e.target.checked)
-					}, null, 40, Nl)]),
-					_("th", Pl, [t[34] ||= O(" 工作区 ", -1), u(V, {
-						label: "工作区",
-						onStart: t[6] ||= (e) => b(Q)(1, e),
-						onNudge: t[7] ||= (e) => b(_e)(1, e)
-					})]),
-					_("th", Fl, [u(H, {
-						label: "管理母号",
-						active: !!A.role,
-						summary: A.role ? b(Z)(A.role) : "",
-						open: n.visible && M.value === "role",
-						"onUpdate:open": t[11] ||= (e) => M.value = e ? "role" : null
-					}, {
-						default: i(() => [_("fieldset", Il, [
-							t[36] ||= _("legend", { class: "ui-sr-only" }, "按母号角色筛选", -1),
-							_("label", Ll, [_("input", {
-								type: "radio",
-								name: "team-role",
-								value: "",
-								checked: !A.role,
-								onChange: t[8] ||= (e) => Le("")
-							}, null, 40, Rl), t[35] ||= _("span", null, "全部角色", -1)]),
-							(r(), D(m, null, s(T, (e) => _("label", {
-								key: e.value,
-								class: "list-filter-option"
-							}, [
-								_("input", {
-									type: "radio",
-									name: "team-role",
-									value: e.value,
-									checked: A.role === e.value,
-									onChange: (t) => Le(e.value)
-								}, null, 40, zl),
-								_("span", null, S(e.label), 1),
-								Se("role", e.value) === null ? d("", !0) : (r(), D("small", Bl, S(Se("role", e.value)), 1))
-							])), 64))
-						]), _("div", Vl, [_("button", {
-							type: "button",
-							onClick: t[9] ||= (e) => Le("")
-						}, "清除"), _("button", {
-							type: "button",
-							class: "list-filter-primary",
-							onClick: t[10] ||= (e) => M.value = null
-						}, "完成")])]),
-						_: 1
-					}, 8, [
-						"active",
-						"summary",
-						"open"
-					]), u(V, {
-						label: "管理母号",
-						onStart: t[12] ||= (e) => b(Q)(2, e),
-						onNudge: t[13] ||= (e) => b(_e)(2, e)
-					})]),
-					_("th", Hl, [t[37] ||= O(" 已确认 ", -1), u(V, {
-						label: "已确认成员",
-						onStart: t[14] ||= (e) => b(Q)(3, e),
-						onNudge: t[15] ||= (e) => b(_e)(3, e)
-					})]),
-					_("th", Ul, [t[38] ||= O(" 待接受 ", -1), u(V, {
-						label: "待接受邀请",
-						onStart: t[16] ||= (e) => b(Q)(4, e),
-						onNudge: t[17] ||= (e) => b(_e)(4, e)
-					})]),
-					_("th", Wl, [t[39] ||= O(" 处理中 ", -1), u(V, {
-						label: "处理中",
-						onStart: t[18] ||= (e) => b(Q)(5, e),
-						onNudge: t[19] ||= (e) => b(_e)(5, e)
-					})]),
-					_("th", Gl, [t[40] ||= O(" 席位 / 上限 ", -1), u(V, {
-						label: "席位 / 上限",
-						onStart: t[20] ||= (e) => b(Q)(6, e),
-						onNudge: t[21] ||= (e) => b(_e)(6, e)
-					})]),
-					_("th", Kl, [u(H, {
-						label: "最近同步",
-						active: !!A.last_sync_status,
-						summary: A.last_sync_status ? b(de)(A.last_sync_status) : "",
-						open: n.visible && M.value === "last_sync_status",
-						"onUpdate:open": t[25] ||= (e) => M.value = e ? "last_sync_status" : null
-					}, {
-						default: i(() => [_("fieldset", ql, [
-							t[42] ||= _("legend", { class: "ui-sr-only" }, "按同步状态筛选", -1),
-							_("label", Jl, [_("input", {
-								type: "radio",
-								name: "team-sync",
-								value: "",
-								checked: !A.last_sync_status,
-								onChange: t[22] ||= (e) => Re("")
-							}, null, 40, Yl), t[41] ||= _("span", null, "全部同步状态", -1)]),
-							(r(), D(m, null, s(k, (e) => _("label", {
-								key: e.value,
-								class: "list-filter-option"
-							}, [
-								_("input", {
-									type: "radio",
-									name: "team-sync",
-									value: e.value,
-									checked: A.last_sync_status === e.value,
-									onChange: (t) => Re(e.value)
-								}, null, 40, Xl),
-								_("span", null, S(e.label), 1),
-								Se("last_sync_status", e.value) === null ? d("", !0) : (r(), D("small", Zl, S(Se("last_sync_status", e.value)), 1))
-							])), 64))
-						]), _("div", Ql, [_("button", {
-							type: "button",
-							onClick: t[23] ||= (e) => Re("")
-						}, "清除"), _("button", {
-							type: "button",
-							class: "list-filter-primary",
-							onClick: t[24] ||= (e) => M.value = null
-						}, "完成")])]),
-						_: 1
-					}, 8, [
-						"active",
-						"summary",
-						"open"
-					]), u(V, {
-						label: "最近同步",
-						onStart: t[26] ||= (e) => b(Q)(7, e),
-						onNudge: t[27] ||= (e) => b(_e)(7, e)
-					})]),
-					t[43] ||= _("th", { scope: "col" }, "操作", -1)
-				])]),
-				_("tbody", null, [(r(!0), D(m, null, s(I.value, (e) => (r(), D("tr", {
-					key: e.id,
-					class: h({ "is-selected": z.value.has(e.id) })
-				}, [
-					_("td", $l, [_("input", {
-						type: "checkbox",
-						"aria-label": `选择工作区 ${b(Y)(e)}`,
-						checked: z.value.has(e.id),
-						onChange: (t) => Ee(e.id, t.target.checked)
-					}, null, 40, eu)]),
-					_("td", tu, [_("div", nu, [_("div", {
-						class: "tm-workspace-avatar",
-						style: w({ "--tm-hue": String(b(Pe)(e.workspace_id)) }),
-						"aria-hidden": "true"
-					}, S(b(Fe)(b(Y)(e))), 5), _("div", ru, [
-						_("div", iu, [_("button", {
-							type: "button",
-							class: "tm-workspace-name-btn",
-							title: b(Y)(e),
-							onClick: (t) => C("open-detail", e.id, "members")
-						}, S(b(Y)(e)), 9, au)]),
-						_("div", ou, [_("span", {
-							class: "tm-mono",
-							title: e.workspace_id
-						}, S(e.workspace_id), 9, su)]),
-						_("div", cu, [_("span", { class: h(["tm-badge", xe(b(me)(e.availability?.status))]) }, S(b(pe)(e.availability?.status)), 3)]),
-						e.last_sync_status === "failed" || b(he)(e) ? (r(), D("div", {
-							key: 0,
-							class: h(["tm-cell-sub tm-availability-reason", { "is-danger": e.last_sync_status === "failed" }])
-						}, S(e.last_sync_status === "failed" ? b(ge)(e) : b(he)(e)), 3)) : d("", !0),
-						e.latest_sync_task?.task_id ? (r(), D("button", {
-							key: 1,
-							type: "button",
-							class: "tm-link-btn tm-tabular",
-							"aria-label": `查看最近同步任务 #${e.latest_sync_task.task_id}`,
-							onClick: (t) => n.callbacks.openTask(e.latest_sync_task.task_id, e.latest_sync_task.run_id)
-						}, " 同步任务 #" + S(e.latest_sync_task.task_id), 9, lu)) : d("", !0)
-					])])]),
-					_("td", uu, [_("div", du, [_("div", fu, [e.manager_account.id ? (r(), D("button", {
-						key: 0,
-						type: "button",
-						class: "tm-link-btn",
-						title: e.manager_account.email || void 0,
-						onClick: (t) => n.callbacks.openAccountDetail(e.manager_account.id)
-					}, S(e.manager_account.email || `#${e.manager_account.id}`), 9, pu)) : (r(), D("span", mu, S(e.manager_account.email || "—"), 1))]), _("div", hu, [_("span", { class: h(["tm-badge", xe(b(le)(e.role))]) }, S(b(Z)(e.role)), 3), e.manager_account.archived ? (r(), D("span", gu, "已归档")) : d("", !0)])])]),
-					_("td", _u, [_("div", vu, [_("span", { class: h(["tm-metric-val", { "is-null": e.confirmed_member_count === null }]) }, S(b(ke)(e.confirmed_member_count, "待同步")), 3)])]),
-					_("td", yu, [_("div", bu, [_("span", { class: h(["tm-metric-val", { "is-null": e.pending_invite_count === null }]) }, S(b(ke)(e.pending_invite_count, "待同步")), 3)])]),
-					_("td", xu, [_("div", Su, [_("span", { class: h(["tm-metric-val", { "is-processing": (e.processing_count ?? 0) > 0 }]) }, S(b(ke)(e.processing_count, "—")), 3)])]),
-					_("td", Cu, [_("div", wu, [_("div", Tu, [_("span", null, S(b(Ae)(e).primary), 1)]), _("div", Eu, [_("span", { class: h(["tm-badge", xe(b(Ae)(e).tone)]) }, S(b(Ae)(e).secondary), 3)])])]),
-					_("td", Du, [_("div", Ou, [_("div", ku, [_("span", { class: h(["tm-badge", xe(b(fe)(e.last_sync_status))]) }, [e.last_sync_status === "queued" || e.last_sync_status === "running" ? (r(), D("span", Au)) : d("", !0), O(" " + S(b(de)(e.last_sync_status)), 1)], 2)]), _("div", ju, S(e.last_synced_at ? n.callbacks.formatDateTime(e.last_synced_at) : "暂无成功快照"), 1)])]),
-					_("td", Mu, [_("div", Nu, [
-						_("button", {
-							type: "button",
-							class: "tm-btn tm-btn--sm",
-							onClick: (t) => C("open-detail", e.id, "members")
-						}, " 查看 ", 8, Pu),
-						_("button", {
-							type: "button",
-							class: "tm-btn tm-btn--sm tm-btn--soft",
-							title: "选择账号批量邀请并自动加入",
-							onClick: (t) => C("open-join", e)
-						}, " 拉人 ", 8, Fu),
-						_("button", {
-							type: "button",
-							class: "tm-btn tm-btn--sm",
-							disabled: B.value.has(e.id) || e.last_sync_status === "queued" || e.last_sync_status === "running",
-							onClick: (t) => void We(e)
-						}, S(B.value.has(e.id) ? "同步中" : "同步"), 9, Iu),
-						u(b(oe), {
-							open: n.visible && W.value === e.id,
-							modal: !1,
-							"onUpdate:open": (t) => W.value = t ? e.id : null
-						}, {
-							default: i(() => [u(b(q), { "as-child": "" }, {
-								default: i(() => [_("button", {
-									type: "button",
-									class: "tm-inline-menu-trigger",
-									"data-team-more": e.id,
-									"aria-label": "更多操作"
-								}, "···", 8, Lu)]),
-								_: 2
-							}, 1024), u(b(G), null, {
-								default: i(() => [u(b(K), {
-									class: "tm-inline-menu__panel tm-list-menu__panel",
-									"data-team-menu": e.id,
-									side: "bottom",
-									align: "end",
-									"side-offset": 5,
-									"collision-padding": 8,
-									onCloseAutoFocus: t[28] ||= (e) => {
-										se.value && e.preventDefault();
-									}
-								}, {
-									default: i(() => [
-										_("button", {
-											type: "button",
-											onClick: (t) => Ke(e)
-										}, " 查看相关任务 ", 8, Ru),
-										_("button", {
-											type: "button",
-											onClick: (t) => qe(e)
-										}, " 设置别名与上限 ", 8, zu),
-										_("button", {
-											type: "button",
-											onClick: (t) => Je(e)
-										}, " 更换管理母号 ", 8, Bu),
-										_("button", {
-											type: "button",
-											class: "tm-menu-danger",
-											onClick: (t) => Ye(e)
-										}, "删除工作区", 8, Vu)
-									]),
-									_: 2
-								}, 1032, ["data-team-menu"])]),
-								_: 2
-							}, 1024)]),
-							_: 2
-						}, 1032, ["open", "onUpdate:open"])
-					])])
-				], 2))), 128)), I.value.length ? d("", !0) : (r(), g(ae, {
-					key: 0,
-					colspan: 9,
-					loading: N.value,
-					error: F.value,
-					"loading-title": "正在加载 Team 工作区",
-					"loading-text": "获取已绑定的工作区、成员快照与同步状态",
-					"error-title": "加载工作区列表失败",
-					title: je.value ? "没有匹配的工作区" : "还没有绑定的 Team 工作区",
-					text: je.value ? "可调整搜索关键词或清除筛选条件后再试。" : "选择一个已有 ChatGPT Team 管理权的主账号完成探测与绑定，即可统一管理成员、席位并自动批量拉人。",
-					"retry-label": "重试",
-					onRetry: t[30] ||= (e) => void Ue()
-				}, {
-					default: i(() => [!N.value && !F.value && !je.value ? (r(), D("button", {
-						key: 0,
-						type: "button",
-						class: "tm-btn tm-btn--primary",
-						onClick: t[29] ||= (e) => C("open-bind")
-					}, " 绑定已有 Team ")) : !N.value && !F.value && je.value ? (r(), D("button", {
-						key: 1,
-						type: "button",
-						class: "tm-btn tm-btn--sm",
-						onClick: Me
-					}, " 清除筛选条件 ")) : d("", !0)]),
-					_: 1
-				}, 8, [
-					"loading",
-					"error",
-					"title",
-					"text"
-				]))])
-			], 4)], 40, jl),
-			u(re, {
-				page: A.page,
-				size: A.page_size,
-				total: L.value,
-				busy: N.value,
+				onClick: n[6] ||= (...e) => x(H) && x(H)(...e)
+			}, " 清空选择 ")])) : f("", !0),
+			u(xu, {
+				items: x(N),
+				query: x(E),
+				facets: x(F),
+				"selected-ids": x(I),
+				"syncing-ids": x(Z),
+				loading: x(j),
+				error: x(M),
+				"is-filtered": x(z),
+				visible: e.visible,
+				"open-filter": p.value,
+				"open-action-id": h.value,
+				"delete-open": !!g.value,
+				"page-selected": x(L),
+				"page-indeterminate": x(ne),
+				"format-date-time": (t) => e.callbacks.formatDateTime(t),
+				onSelectPage: x(B),
+				onSelect: x(V),
+				onRole: x(K),
+				onSyncStatus: x(q),
+				onFilter: n[7] ||= (e) => p.value = e,
+				onCloseMenu: S,
+				onRefresh: n[8] ||= (e) => void x(Y)(),
+				onClearFilters: x(G),
+				onOpenBind: n[9] ||= (e) => l("open-bind"),
+				onOpenDetail: n[10] ||= (e, t) => l("open-detail", e, t),
+				onOpenJoin: n[11] ||= (e) => l("open-join", e),
+				onSync: n[12] ||= (e) => void x(Q)(e),
+				onMenu: n[13] ||= (e) => h.value = e,
+				onTasks: ue,
+				onEdit: de,
+				onChangeManager: fe,
+				onDelete: $,
+				onTask: n[14] ||= (t, n) => e.callbacks.openTask(t, n),
+				onAccount: n[15] ||= (t) => e.callbacks.openAccountDetail(t)
+			}, null, 8, [
+				"items",
+				"query",
+				"facets",
+				"selected-ids",
+				"syncing-ids",
+				"loading",
+				"error",
+				"is-filtered",
+				"visible",
+				"open-filter",
+				"open-action-id",
+				"delete-open",
+				"page-selected",
+				"page-indeterminate",
+				"format-date-time",
+				"onSelectPage",
+				"onSelect",
+				"onRole",
+				"onSyncStatus",
+				"onClearFilters"
+			]),
+			u(W, {
+				page: x(E).page,
+				size: x(E).page_size,
+				total: x(P),
+				busy: x(j),
 				label: "Team 工作区列表分页",
-				"onUpdate:page": ze,
-				"onUpdate:size": Be
+				"onUpdate:page": x(J),
+				"onUpdate:size": x(oe)
 			}, null, 8, [
 				"page",
 				"size",
 				"total",
-				"busy"
+				"busy",
+				"onUpdate:page",
+				"onUpdate:size"
 			])
-		]), u(Sl, {
-			api: n.api,
-			team: se.value,
-			open: !!se.value,
-			visible: n.visible,
-			onClose: Xe,
-			onDeleted: t[31] ||= (e) => void Ze(e),
-			onConflict: t[32] ||= (e) => void Ue({ silent: !0 })
+		]), u(Nu, {
+			api: e.api,
+			team: g.value,
+			open: !!g.value,
+			visible: e.visible,
+			onClose: pe,
+			onDeleted: n[16] ||= (e) => void me(e),
+			onConflict: n[17] ||= (e) => void x(Y)({ silent: !0 })
 		}, null, 8, [
 			"api",
 			"team",
@@ -5211,68 +5476,68 @@ var mr = {
 			return e?.view === "detail" && e.team_id ? {
 				tab: "teams",
 				view: "detail",
-				team_id: F(e.team_id, "Team ID"),
+				team_id: I(e.team_id, "Team ID"),
 				section: e.section === "invitations" ? "invitations" : "members"
 			} : {
 				tab: "teams",
 				view: "list"
 			};
 		}
-		let s = a(i.initialNavigation), c = E(i.initialVisible), l = E(s.view), f = E(s.team_id ?? null), p = E(s.section ?? "members"), m = E({}), h = x(() => f.value && m.value[f.value] || ""), _ = E(0), ee = v(null), y = E(null), b = E(null), S = E(!1), C = E("bind"), te = v(null), w = E(!1), O = v(null), k = E(!1), A = v(null), j = E(!1), M = v(null), N = v(null), P = E(!1), I = v(null);
-		function L(e = f.value) {
+		let s = a(i.initialNavigation), c = D(i.initialVisible), l = D(s.view), d = D(s.team_id ?? null), p = D(s.section ?? "members"), m = D({}), h = S(() => d.value && m.value[d.value] || ""), g = D(0), v = y(null), ee = D(null), b = D(null), x = D(!1), C = D("bind"), w = y(null), te = D(!1), T = y(null), k = D(!1), A = y(null), j = D(!1), M = y(null), N = y(null), P = D(!1), F = y(null);
+		function L(e = d.value) {
 			if (!e) return;
 			let t = { ...m.value };
 			delete t[e], m.value = t;
 		}
-		function R() {
-			return l.value === "detail" && f.value ? {
+		function ne() {
+			return l.value === "detail" && d.value ? {
 				tab: "teams",
 				view: "detail",
-				team_id: f.value,
+				team_id: d.value,
 				section: p.value
 			} : {
 				tab: "teams",
 				view: "list"
 			};
 		}
-		function z(e, n = "push", r = {}) {
+		function R(e, n = "push", r = {}) {
 			let o = a(e), s = l.value === "list";
-			(o.view !== "detail" || o.team_id !== I.value?.id) && (P.value = !1), o.view === "detail" && o.team_id ? (s && typeof window < "u" && (_.value = window.scrollY || 0), l.value = "detail", f.value = o.team_id, p.value = o.section ?? "members", typeof window < "u" && s && t(() => window.scrollTo({ top: 0 }))) : (l.value = "list", f.value = null, p.value = "members", m.value = {}, ee.value = null, t(() => {
-				typeof window < "u" && window.scrollTo({ top: _.value }), y.value?.refresh({ silent: !0 });
-			})), r.emit !== !1 && i.callbacks.onNavigation(R(), n);
+			(o.view !== "detail" || o.team_id !== F.value?.id) && (P.value = !1), o.view === "detail" && o.team_id ? (s && typeof window < "u" && (g.value = window.scrollY || 0), l.value = "detail", d.value = o.team_id, p.value = o.section ?? "members", typeof window < "u" && s && t(() => window.scrollTo({ top: 0 }))) : (l.value = "list", d.value = null, p.value = "members", m.value = {}, v.value = null, t(() => {
+				typeof window < "u" && window.scrollTo({ top: g.value }), ee.value?.refresh({ silent: !0 });
+			})), r.emit !== !1 && i.callbacks.onNavigation(ne(), n);
 		}
-		function B(e, t = "members") {
-			L(e), z({
+		function z(e, t = "members") {
+			L(e), R({
 				view: "detail",
 				team_id: e,
 				section: t
 			}, "push");
 		}
-		function ne() {
-			z({ view: "list" }, "push");
+		function B() {
+			R({ view: "list" }, "push");
 		}
 		function V(e) {
-			p.value !== e && (p.value = e, i.callbacks.onNavigation(R(), "replace"));
+			p.value !== e && (p.value = e, i.callbacks.onNavigation(ne(), "replace"));
 		}
 		function H() {
-			C.value = "bind", te.value = null, S.value = !0;
+			C.value = "bind", w.value = null, x.value = !0;
 		}
 		function U(e) {
-			C.value = "change_manager", te.value = e, S.value = !0;
+			C.value = "change_manager", w.value = e, x.value = !0;
 		}
 		function re(e) {
-			O.value = e, w.value = !0;
+			T.value = e, te.value = !0;
 		}
 		function W(e) {
 			A.value = e, k.value = !0;
 		}
+		function G(e) {
+			F.value = e, P.value = !0;
+		}
 		function ie(e) {
-			I.value = e, P.value = !0;
+			M.value = e.targetTeamId && v.value?.id === e.targetTeamId ? v.value : null, N.value = e, j.value = !0;
 		}
 		function ae(e) {
-			M.value = e.targetTeamId && ee.value?.id === e.targetTeamId ? ee.value : null, N.value = e, j.value = !0;
-		}
-		function oe(e) {
 			let t = A.value;
 			k.value = !1, t && (M.value = t, N.value = {
 				mode: "explicit",
@@ -5281,70 +5546,70 @@ var mr = {
 				targetTeamId: t.id
 			}, j.value = !0);
 		}
-		function G(e) {
-			S.value = !1, y.value?.refresh({ silent: !0 }), z({
+		function K(e) {
+			x.value = !1, ee.value?.refresh({ silent: !0 }), R({
 				view: "detail",
 				team_id: e.id,
 				section: "members"
 			}, "push");
 		}
-		function K(e) {
-			S.value = !1, se(e);
-		}
 		function q(e) {
-			S.value = !1, z({
+			x.value = !1, oe(e);
+		}
+		function J(e) {
+			x.value = !1, R({
 				view: "detail",
 				team_id: e,
 				section: "members"
 			}, "push");
 		}
-		function se(e) {
-			w.value = !1, O.value?.id === e.id && (O.value = e), ee.value?.id === e.id && (ee.value = e), M.value?.id === e.id && (M.value = e), A.value?.id === e.id && (A.value = e), I.value?.id === e.id && (I.value = e), l.value === "detail" && f.value === e.id && b.value?.updateTeamSnapshot(e), y.value?.refresh({ silent: !0 });
+		function oe(e) {
+			te.value = !1, T.value?.id === e.id && (T.value = e), v.value?.id === e.id && (v.value = e), M.value?.id === e.id && (M.value = e), A.value?.id === e.id && (A.value = e), F.value?.id === e.id && (F.value = e), l.value === "detail" && d.value === e.id && b.value?.updateTeamSnapshot(e), ee.value?.refresh({ silent: !0 });
 		}
-		function J() {
-			l.value === "detail" && f.value && b.value?.refresh({ silent: !0 }), y.value?.refresh({ silent: !0 });
+		function Y() {
+			l.value === "detail" && d.value && b.value?.refresh({ silent: !0 }), ee.value?.refresh({ silent: !0 });
 		}
-		function Y(e, t) {
+		function se(e, t) {
 			m.value = {
 				...m.value,
 				[t]: e.id
-			}, l.value === "detail" && f.value === t && b.value?.refreshAll(), y.value?.refresh({ silent: !0 });
+			}, l.value === "detail" && d.value === t && b.value?.refreshAll(), ee.value?.refresh({ silent: !0 });
 		}
 		function X(e, n) {
-			l.value === "detail" && f.value === n && (P.value = !1, m.value = {
+			l.value === "detail" && d.value === n && (P.value = !1, m.value = {
 				...m.value,
 				[n]: e.id
-			}, z({
+			}, R({
 				view: "detail",
 				team_id: n,
 				section: "invitations"
-			}, "replace"), t(() => b.value?.refreshAll()), y.value?.refresh({ silent: !0 }));
+			}, "replace"), t(() => b.value?.refreshAll()), ee.value?.refresh({ silent: !0 }));
 		}
 		function ce() {
-			S.value = !1, w.value = !1, k.value = !1, j.value = !1, P.value = !1;
+			x.value = !1, te.value = !1, k.value = !1, j.value = !1, P.value = !1;
 		}
 		function Z(e) {
 			c.value = e;
 		}
-		async function le() {
-			l.value === "detail" && f.value ? b.value?.refreshAll() : await y.value?.refresh();
+		async function Q() {
+			l.value === "detail" && d.value ? b.value?.refreshAll() : await ee.value?.refresh();
 		}
 		return n({
 			setVisible: Z,
-			navigate: z,
-			navigationState: R,
-			openJoinFromAccounts: ae,
+			navigate: R,
+			navigationState: ne,
+			openJoinFromAccounts: ie,
 			openBindModal: H,
 			closeDialogs: ce,
-			refresh: le
-		}), (t, n) => (r(), D("div", Uu, [
+			refresh: Q
+		}), (t, n) => (r(), O("div", Uu, [
 			o(u(Hu, {
 				ref_key: "listRef",
-				ref: y,
+				ref: ee,
 				api: e.api,
 				visible: c.value && l.value === "list",
 				callbacks: e.callbacks,
-				onOpenDetail: B,
+				onOpenDetail: z,
 				onOpenBind: H,
 				onOpenEdit: re,
 				onOpenChangeManager: U,
@@ -5353,24 +5618,24 @@ var mr = {
 				"api",
 				"visible",
 				"callbacks"
-			]), [[T, l.value === "list"]]),
-			l.value === "detail" && f.value ? (r(), g(us, {
+			]), [[E, l.value === "list"]]),
+			l.value === "detail" && d.value ? (r(), _(ds, {
 				key: 0,
 				ref_key: "detailRef",
 				ref: b,
 				api: e.api,
-				"team-id": f.value,
+				"team-id": d.value,
 				section: p.value,
 				visible: c.value && l.value === "detail",
 				callbacks: e.callbacks,
 				"join-request-id": h.value,
-				onBack: ne,
+				onBack: B,
 				"onUpdate:section": V,
 				onOpenEdit: re,
 				onOpenChangeManager: U,
 				onOpenJoin: W,
-				onOpenExternalInvite: ie,
-				onTeamLoaded: n[0] ||= (e) => ee.value = e,
+				onOpenExternalInvite: G,
+				onTeamLoaded: n[0] ||= (e) => v.value = e,
 				onClearJoinRequest: n[1] ||= (e) => L()
 			}, null, 8, [
 				"api",
@@ -5379,17 +5644,17 @@ var mr = {
 				"visible",
 				"callbacks",
 				"join-request-id"
-			])) : d("", !0),
-			u(en, {
-				open: S.value,
+			])) : f("", !0),
+			u(tn, {
+				open: x.value,
 				api: e.api,
 				mode: C.value,
-				team: te.value,
+				team: w.value,
 				visible: c.value,
-				onClose: n[2] ||= (e) => S.value = !1,
-				onBound: G,
-				onManagerUpdated: K,
-				onOpenExistingTeam: q,
+				onClose: n[2] ||= (e) => x.value = !1,
+				onBound: K,
+				onManagerUpdated: q,
+				onOpenExistingTeam: J,
 				onNotify: e.callbacks.notify
 			}, null, 8, [
 				"open",
@@ -5399,14 +5664,14 @@ var mr = {
 				"visible",
 				"onNotify"
 			]),
-			u(js, {
-				open: w.value,
+			u(Ms, {
+				open: te.value,
 				api: e.api,
-				team: O.value,
+				team: T.value,
 				visible: c.value,
-				onClose: n[3] ||= (e) => w.value = !1,
-				onUpdated: se,
-				onConflict: J,
+				onClose: n[3] ||= (e) => te.value = !1,
+				onUpdated: oe,
+				onConflict: Y,
 				onNotify: e.callbacks.notify
 			}, null, 8, [
 				"open",
@@ -5415,13 +5680,13 @@ var mr = {
 				"visible",
 				"onNotify"
 			]),
-			u(dr, {
+			u(fr, {
 				open: k.value,
 				api: e.api,
 				team: A.value,
 				visible: c.value,
 				onClose: n[4] ||= (e) => k.value = !1,
-				onConfirmCandidates: oe,
+				onConfirmCandidates: ae,
 				onOpenAdvancedInAccounts: n[5] ||= (t) => {
 					k.value = !1, e.callbacks.openAccountsCandidateMode(t);
 				},
@@ -5433,7 +5698,7 @@ var mr = {
 				"visible",
 				"onNotify"
 			]),
-			u(ul, {
+			u(dl, {
 				open: j.value,
 				api: e.api,
 				"initial-team": M.value,
@@ -5441,16 +5706,16 @@ var mr = {
 				visible: c.value,
 				"format-date-time": e.callbacks.formatDateTime,
 				onClose: n[6] ||= (e) => j.value = !1,
-				onSubmitted: Y,
+				onSubmitted: se,
 				onOpenTask: n[7] ||= (t, n) => e.callbacks.openTask(t, n),
 				onOpenTeamDetail: n[8] ||= (e) => {
-					j.value = !1, z({
+					j.value = !1, R({
 						view: "detail",
 						team_id: e,
 						section: "invitations"
 					}, "push");
 				},
-				onTeamUpdated: se,
+				onTeamUpdated: oe,
 				onNotify: e.callbacks.notify
 			}, null, 8, [
 				"open",
@@ -5461,10 +5726,10 @@ var mr = {
 				"format-date-time",
 				"onNotify"
 			]),
-			u(Hs, {
+			u(Us, {
 				open: P.value,
 				api: e.api,
-				team: I.value,
+				team: F.value,
 				visible: c.value,
 				onClose: n[9] ||= (e) => P.value = !1,
 				onSubmitted: X,
@@ -5481,7 +5746,7 @@ var mr = {
 });
 // src/teams.ts
 function Gu(e, t) {
-	let n = t.api ?? N(), r = C(Wu, {
+	let n = t.api ?? P(), r = w(Wu, {
 		api: n,
 		callbacks: t.callbacks,
 		initialNavigation: t.navigation,

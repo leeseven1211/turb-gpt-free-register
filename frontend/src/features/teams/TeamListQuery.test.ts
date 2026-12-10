@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import {DOMWrapper, flushPromises, mount, type VueWrapper} from '@vue/test-utils';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+import TeamsListView from './TeamsListView.vue';
+import type {TeamsApi} from '../../api/teams';
+import type {TeamDTO, TeamListQuery, TeamsHostCallbacks} from './contracts';
+
+const wrappers: VueWrapper[] = [];
+const base: TeamDTO = {
+  id: '9007199254740993', revision: 1, workspace_id: 'query-workspace', name: '工作区甲', display_name: null,
+  manager_account: {id: '31', email: 'manager@example.test', archived: false}, role: 'owner',
+  purchased_seats: 5, planned_member_limit: null, confirmed_member_count: 2, pending_invite_count: 0,
+  processing_count: 0, last_sync_status: 'success', last_synced_at: '2026-12-10T00:00:00Z',
+};
+function row(id: string, name: string): TeamDTO {
+  return {...base, id, name, workspace_id: `query-${id}`};
+}
+const pages = [
+  [base, row('9007199254740994', '工作区乙')],
+  [row('9007199254740995', '工作区丙'), row('9007199254740996', '工作区丁')],
+];
+const filtered = [row('9007199254740997', '筛选工作区戊'), row('9007199254740998', '筛选工作区己')];
+function fixture() {
+  const list = vi.fn<TeamsApi['list']>(async (query: TeamListQuery) => ({
+    items: query.role ? filtered : pages[(query.page || 1) - 1] || [],
+    total: 60, page: query.page || 1, page_size: query.page_size || 20, revision: 'query:1',
+    facets: {role: [{value: 'owner', count: 30}, {value: 'member', count: 30}], last_sync_status: []},
+  }));
+  const syncTeamsBulk = vi.fn<TeamsApi['syncTeamsBulk']>().mockResolvedValue({
+    accepted_count: 2, reused_count: 0, skipped_count: 0,
+  } as Awaited<ReturnType<TeamsApi['syncTeamsBulk']>>);
+  const callbacks: TeamsHostCallbacks = {
+    notify: vi.fn(), formatDateTime: value => value || '—', openTask: vi.fn(), openTasksForTeam: vi.fn(),
+    openAccountDetail: vi.fn(), openAccountsCandidateMode: vi.fn(), onNavigation: vi.fn(),
+  };
+  const wrapper = mount(TeamsListView, {
+    attachTo: document.body,
+    props: {api: {list, syncTeamsBulk} as unknown as TeamsApi, visible: true, callbacks},
+  });
+  wrappers.push(wrapper);
+  return {wrapper, list, syncTeamsBulk};
+}
+async function chooseRole(wrapper: VueWrapper, value: string) {
+  await wrapper.get('thead button[aria-label="筛选管理母号"]').trigger('click');
+  await flushPromises();
+  await new DOMWrapper(document.body).get(`input[name="team-role"][value="${value}"]`).setValue(true);
+  await flushPromises();
+}
+beforeEach(() => {
+  Object.defineProperty(document, 'hidden', {configurable: true, value: false});
+  vi.stubGlobal('ResizeObserver', class {observe() {} unobserve() {} disconnect() {}});
+});
+afterEach(() => {
+  wrappers.splice(0).forEach(wrapper => wrapper.unmount());
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it('搜索250ms提交保持Enter与待提交筛选交叠时的原读取顺序', async () => {
+  vi.useFakeTimers();
+  const {wrapper, list} = fixture();
+  await flushPromises();
+  const search = wrapper.get('input[aria-label="搜索工作区"]');
+  await search.setValue('  alpha  ');
+  await vi.advanceTimersByTimeAsync(100);
+  expect(list).toHaveBeenCalledTimes(1);
+  await search.trigger('keydown', {key: 'Enter'});
+  await flushPromises();
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(list.mock.lastCall?.[0]).toMatchObject({q: 'alpha', page: 1});
+  await vi.advanceTimersByTimeAsync(149);
+  expect(list).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(list).toHaveBeenCalledTimes(3);
+  expect(list.mock.lastCall?.[0]).toMatchObject({q: 'alpha', page: 1});
+
+  await search.setValue('  beta  ');
+  await vi.advanceTimersByTimeAsync(100);
+  await chooseRole(wrapper, 'member');
+  expect(list.mock.lastCall?.[0]).toMatchObject({q: 'alpha', role: 'member', page: 1});
+  await vi.advanceTimersByTimeAsync(150);
+  expect(list).toHaveBeenCalledTimes(5);
+  expect(list.mock.lastCall?.[0]).toMatchObject({q: 'beta', role: 'member', page: 1});
+});
+
+it('第二页改条数先读旧条数首页再读新条数首页', async () => {
+  const {wrapper, list} = fixture();
+  await flushPromises();
+  await wrapper.get('.list-pagination__next').trigger('click');
+  await flushPromises();
+  expect(list.mock.lastCall?.[0]).toMatchObject({page: 2, page_size: 20});
+  const before = list.mock.calls.length;
+  await wrapper.get('select[aria-label="每页条数"]').setValue('50');
+  await flushPromises();
+  expect(list.mock.calls.slice(before).map(([query]) => query)).toEqual([
+    {page: 1, page_size: 20, include_facets: '1'},
+    {page: 1, page_size: 50, include_facets: '1'},
+  ]);
+  expect(list.mock.calls[before]?.[1]?.aborted).toBe(true);
+  expect(wrapper.get('select[aria-label="每页条数"]').element).toHaveProperty('value', '50');
+});
+
+it('跨页和筛选保留选择，取消本页全选只移除本页并按完整ID批量同步', async () => {
+  const {wrapper, syncTeamsBulk} = fixture();
+  await flushPromises();
+  await wrapper.get('input[aria-label="选择工作区 工作区甲"]').setValue(true);
+  await wrapper.get('.list-pagination__next').trigger('click');
+  await flushPromises();
+  await wrapper.get('input[aria-label="选择工作区 工作区丙"]').setValue(true);
+  await chooseRole(wrapper, 'member');
+  expect(wrapper.get('.ui-list-bulkbar__count').text()).toContain('2 个工作区');
+  await wrapper.get('input[aria-label="全选当前页工作区"]').setValue(true);
+  expect(wrapper.get('.ui-list-bulkbar__count').text()).toContain('4 个工作区');
+  await wrapper.get('input[aria-label="全选当前页工作区"]').setValue(false);
+  expect(wrapper.get('.ui-list-bulkbar__count').text()).toContain('2 个工作区');
+  await wrapper.findAll('button').find(button => button.text() === '同步选中')!.trigger('click');
+  await flushPromises();
+  expect(syncTeamsBulk).toHaveBeenCalledExactlyOnceWith(['9007199254740993', '9007199254740995']);
+  expect(wrapper.find('.ui-list-bulkbar').exists()).toBe(false);
+});
