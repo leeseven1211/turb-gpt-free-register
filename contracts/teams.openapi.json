@@ -13,7 +13,7 @@
     }
   ],
   "x-authentication": "沿用现有同域认证，未认证 401 authentication_required，拒绝访问 403 access_denied。",
-  "x-source-contract": "docs/superpowers/specs/2026-11-27-team-management-api-contract.md",
+  "x-source-contract": "docs/architecture/business-logic.md",
   "paths": {
     "/api/teams/binding-probes": {
       "post": {
