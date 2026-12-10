@@ -1,15 +1,15 @@
 import type {NotifyFn} from '../../shared/toast';
 
-export type EmailView='overview'|'list';
+export type EmailView='list';
 export type LocalImportSource='outlook'|'generic_api'|'email_butler';
 export interface EmailMountDependencies {
- view?:EmailView;visible?:boolean;
+ view?:string;visible?:boolean;
  notify:NotifyFn;confirm(message:string):boolean|Promise<boolean>;
- clipboard(text:string):Promise<void>;onNavigate(view:EmailView):void;onInventoryChanged():Promise<void>;
+ clipboard(text:string):Promise<void>;onInventoryChanged():Promise<void>;
 }
 export interface EmailHandle {
- setView(view:EmailView):void;setVisible(visible:boolean):void;
- refreshOverview():Promise<void>;refreshInventory():Promise<void>;
+ setView(view:string):void;setVisible(visible:boolean):void;
+ refreshInventory():Promise<void>;
  openImport(source?:LocalImportSource):Promise<void>;openButlerImport():Promise<void>;closeDialogs():void;destroy():void;
 }
 export interface EmailIdentity {source:string;email:string}
@@ -22,7 +22,6 @@ export interface EmailRow extends EmailIdentity {
 export interface InventoryQuery {page:number;size:number;source:string;q:string;status:string;used_date:string;usage?:string}
 export interface Facet {value:string;count?:number}
 export interface InventoryResponse {items:EmailRow[];total:number;facets?:{source?:Facet[];status?:Facet[]};page?:number;page_size?:number}
-export interface SourceCard {source:string;label?:string;kind?:string;enabled?:boolean|string;dependency?:boolean|string;history_available?:boolean|string;default_visible?:boolean|string;dependency_reason?:string;total?:number;available?:number;used?:number;failed?:number;disabled?:number}
 export interface LocalImportPayload {source:LocalImportSource;text:string;expires_at?:string}
 export interface LocalPreview {source?:string;total_lines?:number;valid?:number;invalid?:number;invalid_rows?:{line:number;reason:string}[];duplicate_in_input?:number;existing?:number;new?:number;extra_fields?:number}
 export interface LocalImportResult {inserted?:number;accepted_count?:number;pending_sync_count?:number;skipped?:number;parsed?:number;invalid?:number;invalid_rows?:{line:number;reason:string}[];extra_fields?:number}

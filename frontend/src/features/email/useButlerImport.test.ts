@@ -29,7 +29,7 @@ describe('Butler original intent and lifecycle',()=>{
   localStorage.setItem(BUTLER_IMPORT_STORAGE_KEY,JSON.stringify({request_id:'original',preview_token:'token',batch_id:'batch',batch_status:'running'}));
   const f=fixture();f.handlers.set('/api/email-butler/imports/batch',()=>({batch:{batch_id:'batch',status:'partial_success',internal_status:'partial',internal_unknown_count:2,imported:1,failed:2,unknown:0,total:3,can_retry:true}}));
   const owner=useButlerImport(f.api,f.deps,{storage:localStorage});cleanups.push(owner.dispose);owner.setActive(true);await owner.poll();
-  expect(owner.canReset.value).toBe(false);expect(owner.batchTitle.value).toContain('部分');expect(owner.batchDetails.value).toContain('2');expect(owner.batchDetails.value).toContain('原请求');expect(f.deps.onNavigate).not.toHaveBeenCalled();
+  expect(owner.canReset.value).toBe(false);expect(owner.batchTitle.value).toContain('部分');expect(owner.batchDetails.value).toContain('2');expect(owner.batchDetails.value).toContain('原请求');
  });
  it('invalidates an old preview as soon as the filters change',async()=>{
   const f=fixture(),old=deferred<unknown>();f.handlers.set('/api/email-butler/import-preview',()=>old.promise);

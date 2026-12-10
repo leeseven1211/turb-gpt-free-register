@@ -1,11 +1,11 @@
 // Vue owns email data, selection, drafts and original import receipts; the shell owns navigation.
 window.EmailPage = (() => {
-  let instance = null, loading = null, visible = false, deliveredVisible = false, view = 'overview', navigationEpoch = 0;
+  let instance = null, loading = null, visible = false, deliveredVisible = false, navigationEpoch = 0;
   let inlineLoadError = null;
   const isVisible = () => visible && !document.getElementById('tab-outlook')?.classList.contains('hidden');
   function sync() {
     if (!instance) return;
-    instance.setView(view);
+    instance.setView('list');
     const next = isVisible();
     if (next !== deliveredVisible) {deliveredVisible = next;instance.setVisible(next);}
   }
@@ -29,7 +29,7 @@ window.EmailPage = (() => {
           const style = document.createElement('link');style.id = 'task-center-style';style.rel = 'stylesheet';style.href = root.dataset.styleUrl;document.head.append(style);
         }
         const module = await import(root.dataset.moduleUrl);
-        instance = module.mountEmail(root, {visible:false, view, notify:(message, options) => showToast(message, options), confirm:message => window.confirm(message), clipboard:async text => {if (!await copyText(text,false)) throw new Error('复制失败');}, onNavigate:value => setModuleView('outlook',value), onInventoryChanged:inventoryChanged});
+        instance = module.mountEmail(root, {visible:false, view:'list', notify:(message, options) => showToast(message, options), confirm:message => window.confirm(message), clipboard:async text => {if (!await copyText(text,false)) throw new Error('复制失败');}, onInventoryChanged:inventoryChanged});
         deliveredVisible = false;sync();return instance;
       })().catch(error => {
         loading = null;
@@ -58,15 +58,13 @@ window.EmailPage = (() => {
   }
   return {
     setVisible,
-    setView(value) {const next = ['overview','list'].includes(value) ? value : 'overview';if (view !== next) navigationEpoch++;view = next;instance?.setView(view);},
-    refreshOverview() {return invoke('refreshOverview');},
+    setView() {instance?.setView('list');},
     refreshInventory() {return invoke('refreshInventory');},
     openImport(source) {return invoke('openImport', ['outlook','generic_api','email_butler'].includes(source) ? source : undefined);},
     openButlerImport() {return invoke('openButlerImport');},
     closeDialogs() {navigationEpoch++;instance?.closeDialogs();},
   };
 })();
-function loadMailResources() {return window.EmailPage.refreshOverview();}
 function loadOutlook() {return window.EmailPage.refreshInventory();}
 function openOutlookImportModal(source) {return window.EmailPage.openImport(source);}
 function closeOutlookImportModal() {return window.EmailPage.closeDialogs();}

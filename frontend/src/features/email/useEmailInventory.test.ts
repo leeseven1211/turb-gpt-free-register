@@ -72,7 +72,6 @@ describe('email read scope and frozen actions',()=>{
   owner.setActive(false);write.resolve({deleted_count:1,deleted:[{source:'outlook',email:'first@example.test',sync:{lease_retained:true}}],skipped:[{source:'email_butler',email:'second@example.test',reason:'注册成功'}]});await action;
   expect(owner.state.selected.size).toBe(2);
   expect(f.deps.notify).toHaveBeenLastCalledWith('已删除 1 个，跳过 1 个',{tone:'warning',details:expect.stringMatching(/保留原租约\nsecond@example.test：注册成功/)});
-  expect(f.deps.onNavigate).not.toHaveBeenCalled();
  });
  it('freezes current page copying and never sends a secret read for selected other pages',async()=>{
   const f=fixture();f.handlers.set('/api/outlook/secret-bulk',()=>({values:[{value:'one-line'}]}));

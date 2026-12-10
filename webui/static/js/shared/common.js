@@ -1402,7 +1402,7 @@ function normalizeNavigationState(raw) {
     return {tab, view:'list'};
   }
   const module = navigationModuleForTab(tab);
-  const view = module === 'outlook' && raw?.view === 'derivations' ? 'overview' : raw?.view;
+  const view = module === 'outlook' ? 'list' : raw?.view;
   if (module && view && MODULE_VIEW_META[module]?.[view] !== undefined) return {tab, module, view};
   return {tab};
 }
@@ -1648,7 +1648,7 @@ function activateTab(tab, persist=true, historyMode=persist ? 'push' : 'none') {
     window.CodexCredentials?.setArchived(archived);
   }
   window.CodexCredentials?.setVisible(tab === 'codex');
-  window.EmailPage?.setView($('#tab-outlook')?.dataset.moduleView || 'overview');
+  window.EmailPage?.setView('list');
   window.EmailPage?.setVisible(tab === 'outlook');
   window.ProxyTraffic?.setView($('#tab-proxy-traffic')?.dataset.moduleView || 'pool');
   window.ProxyTraffic?.setVisible(tab === 'proxy-traffic');
@@ -1723,7 +1723,6 @@ const MODULE_VIEW_META = {
     archived: '集中查看和恢复已归档的 Codex 授权凭证',
   },
   outlook: {
-    overview: '查看邮箱供给、使用情况与 Email Butler 租约',
     list: '查询、导入和批量维护邮箱资源',
   },
   'proxy-traffic': {
@@ -1804,8 +1803,8 @@ $$('[data-module-subnav]').forEach(nav => nav.addEventListener('click', event =>
 function restoreModuleViewState() {
   Object.entries(MODULE_VIEW_META).forEach(([module, views]) => {
     let saved = localStorage.getItem(`gpt_console_module_view_${module}`);
-    if (module === 'outlook' && saved === 'derivations') {
-      saved = 'overview';localStorage.setItem('gpt_console_module_view_outlook', saved);
+    if (module === 'outlook' && saved && saved !== 'list') {
+      saved = 'list';localStorage.setItem('gpt_console_module_view_outlook', saved);
     }
     if (!saved || !views[saved]) return;
     const tab = document.getElementById(`tab-${module}`);

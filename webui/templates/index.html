@@ -123,16 +123,10 @@
       <svg class="sidebar-item-icon" viewBox="0 0 24 24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h11M9 12h11M9 19h11"/><circle cx="4" cy="5" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="19" r="1"/></svg>
       <span class="sidebar-item-label">任务中心</span><span class="sidebar-item-meta">统一</span>
     </button>
-    <div class="sidebar-module" data-sidebar-module="outlook">
-      <button type="button" data-tab="outlook" class="sidebar-item">
-        <svg class="sidebar-item-icon" viewBox="0 0 24 24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="M22 6l-10 7L2 6"/></svg>
-        <span class="sidebar-item-label">邮箱池</span>
-      </button>
-      <div class="sidebar-subnav" data-module-subnav="outlook" aria-label="邮箱资源池子菜单">
-        <button type="button" class="is-active" data-view="overview">资源总览</button>
-        <button type="button" data-view="list">邮箱列表</button>
-      </div>
-    </div>
+    <button type="button" data-tab="outlook" class="sidebar-item">
+      <svg class="sidebar-item-icon" viewBox="0 0 24 24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="M22 6l-10 7L2 6"/></svg>
+      <span class="sidebar-item-label">邮箱池</span>
+    </button>
     <div class="sidebar-module" data-sidebar-module="proxy-traffic">
       <button type="button" data-tab="proxy-traffic" class="sidebar-item">
         <svg class="sidebar-item-icon" viewBox="0 0 24 24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.7 5.5 3.7 9s-1.3 6.5-3.7 9c-2.4-2.5-3.7-5.5-3.7-9S9.6 5.5 12 3z"/></svg>
@@ -262,7 +256,7 @@
   </div>
 
   <!-- ============ 邮箱池 ============ -->
-  <div id="tab-outlook" class="hidden" data-module-view="overview">
+  <div id="tab-outlook" class="hidden" data-module-view="list">
     <div id="email-page-root"
          data-module-url="{{ url_for('static', filename='task-center/email.js', v=asset_version) }}"
          data-style-url="{{ url_for('static', filename='task-center/task-center.css', v=asset_version) }}"></div>

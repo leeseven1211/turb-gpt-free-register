@@ -9,7 +9,7 @@ describe('local import preview and receipt',()=>{
   const owner=useLocalImport(f.api,f.deps);owner.setActive(true);owner.open('generic_api');owner.update({text:'raw====url',expiresAt:'2026-12-01T12:00:00+08:00'});await owner.preview();const submit=owner.submit();owner.setActive(false);write.resolve({inserted:1,parsed:1,accepted_count:1,pending_sync_count:1});await submit;
   const bodies=f.calls.filter(c=>c.path.includes('/outlook/import')).map(c=>JSON.parse(String(c.options.body)));expect(bodies).toEqual([{source:'generic_api',text:'raw====url',expires_at:'2026-12-01T12:00:00+08:00'},{source:'generic_api',text:'raw====url',expires_at:'2026-12-01T12:00:00+08:00'}]);
   expect(f.deps.notify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('已接收 1'),expect.objectContaining({tone:'success',details:expect.stringContaining('处理中 1')}));
-  expect(f.deps.onNavigate).not.toHaveBeenCalled();owner.dispose();
+  owner.dispose();
  });
  it('部分导入只发一条警告，保留跳过数量和无效行原因',async()=>{
   const f=fixture();

@@ -136,23 +136,34 @@ describe('complete email page owner',()=>{
   expect(w.get('[data-email-note] summary').text().trim()).toBe('备注记录');
   expect(w.get('section[aria-label="邮箱池"]').findAll('thead tr')).toHaveLength(1);
  });
- it('旧历史入口与未知视图回到总览，进入库存只读取本地列表',async()=>{
-  const {w,calls}=await page('derivations');
-  const overview=w.get('section[aria-label="邮箱资源平台"]');
+ it.each([
+  ['overview','derivations'],
+  ['derivations','unknown'],
+  ['unknown','overview'],
+ ])('从 %s 切换到 %s 只显示库存，保留筛选和页码',async(initialView,nextView)=>{
+  const {w,calls}=await page(initialView);
   const inventory=w.get('section[aria-label="邮箱池"]');
-  expect(overview.isVisible()).toBe(true);
-  expect(inventory.isVisible()).toBe(false);
+  expect(inventory.isVisible()).toBe(true);
+  expect(calls.map(call=>call.path.split('?')[0])).toEqual(['/api/outlook']);
 
-  w.vm.setView('list');
+  await inventory.get('button[aria-label="筛选状态"]').trigger('click');
+  await flushPromises();
+  await new DOMWrapper(document.body).get('.list-filter-popover input[value="used"]').setValue(true);
+  await flushPromises();
+  await inventory.get('button[aria-label="第 2 页"]').trigger('click');
+  await flushPromises();
+  const lastQuery=new URL(calls.at(-1)!.path,'http://fixture').searchParams;
+  expect(lastQuery.get('status')).toBe('used');
+  expect(lastQuery.get('page')).toBe('2');
+
+  const readCount=calls.length;
+  w.vm.setView(nextView);
   await flushPromises();
   expect(inventory.isVisible()).toBe(true);
-  expect(overview.isVisible()).toBe(false);
-
-  w.vm.setView('unknown');
-  await flushPromises();
-  expect(overview.isVisible()).toBe(true);
-  expect(inventory.isVisible()).toBe(false);
-  expect(calls.map(call=>call.path.split('?')[0])).toEqual(['/api/dashboard','/api/outlook','/api/dashboard']);
+  expect(inventory.get('.list-filter-summary').text()).toContain('状态：已用');
+  expect(inventory.get('button[aria-current="page"]').text()).toBe('2');
+  expect(calls).toHaveLength(readCount);
+  expect(calls.some(call=>call.path.startsWith('/api/dashboard'))).toBe(false);
  });
  it('keeps expanded evidence after refresh and closes heading portals when hidden',async()=>{
   const {w}=await page();const details=w.get('[data-email-note]');(details.element as HTMLDetailsElement).open=true;
@@ -160,33 +171,31 @@ describe('complete email page owner',()=>{
   await w.get('button[aria-label="筛选状态"]').trigger('click');await flushPromises();expect(new DOMWrapper(document.body).find('.list-filter-popover').exists()).toBe(true);
   w.vm.setVisible(false);await flushPromises();expect(new DOMWrapper(document.body).find('.list-filter-popover').exists()).toBe(false);
  });
- it('renders local pools disabled in registration and keeps expanded source choices through refresh',async()=>{
-  const {w,handlers}=await page('overview');handlers.set('/api/dashboard',()=>({email:{supply:{sources:[{source:'outlook',kind:'local_pool',label:'Outlook',enabled:false,default_visible:false,total:2,available:1},{source:'other',kind:'on_demand',label:'其他服务',enabled:false,default_visible:false}]}}}));
-  await w.vm.refreshOverview();await flushPromises();expect(w.text()).toContain('Outlook');expect(w.text()).not.toContain('其他服务');
-  await w.findAll('button').find(b=>b.text().includes('显示未启用'))!.trigger('click');await w.vm.refreshOverview();await flushPromises();expect(w.text()).toContain('其他服务');
- });
- it('opens both imports without remote claim, and a local accepted result stays open',async()=>{
+ it('本地导入受理后保留窗口并刷新库存',async()=>{
   const {w,handlers,calls,deps}=await page();handlers.set('/api/outlook/import-preview',()=>({new:1,total_lines:1,valid:1}));handlers.set('/api/outlook/import',()=>({inserted:1,accepted_count:1,parsed:1}));
   await w.findAll('button').find(b=>b.text()==='导入邮箱')!.trigger('click');await flushPromises();
   await w.get('textarea[aria-label="邮箱资源"]').setValue('email----password----client----refresh');await w.get('button[data-local-submit]').trigger('click');await flushPromises();
   expect((w.get('dialog[data-email-local-import]').element as HTMLDialogElement).open).toBe(true);
   expect(deps.notify).toHaveBeenCalledTimes(1);
   expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining('已接收 1'),expect.objectContaining({tone:'success'}));
-  expect(w.text()).not.toContain('已接收 1');expect(deps.onNavigate).not.toHaveBeenCalled();
+  expect(w.text()).not.toContain('已接收 1');
+  expect(calls.filter(call=>call.path.startsWith('/api/outlook?'))).toHaveLength(2);
+  expect(calls.some(call=>call.path.startsWith('/api/dashboard'))).toBe(false);
   expect(calls.some(c=>c.path==='/api/email-butler/imports')).toBe(false);expect(calls.some(c=>c.path.startsWith('/api/email-service-sync'))).toBe(false);
  });
- it('keeps both Butler entries in sync, shows original filters and running recovery controls',async()=>{
+ it('列表按钮显示 Butler 导入进度，打开后可查看原始筛选和运行状态',async()=>{
   localStorage.setItem('turb.butler-import.v1',JSON.stringify({request_id:'original',preview_token:'preview',batch_id:'batch',batch_status:'running',filters:{provider:'auto',count:30}}));
   const {w}=await page('list',f=>f.handlers.set('/api/email-butler/imports/batch',()=>({batch:{batch_id:'batch',status:'running',imported:2,skipped:1,failed:1,unknown:1,pending:20,submitting:5,total:30,requested:30,can_retry:true,can_cancel:true}})));
-  expect(w.findAll('button[data-butler-opener]').map(button=>button.text())).toEqual(['Butler 导入中 · 2/30','Butler 导入中 · 2/30']);
-  await w.vm.openButlerImport();await flushPromises();expect(w.get('dialog[data-email-butler-import]').text()).toContain('全部来源');expect(w.get('dialog[data-email-butler-import]').text()).toContain('已处理 5 / 30');expect(w.get('dialog[data-email-butler-import]').text()).toContain('关闭，后台继续');expect(w.get('dialog[data-email-butler-import]').text()).not.toContain('继续原批次');
+  const opener=w.get('button[data-butler-opener]');
+  expect(opener.text()).toBe('Butler 导入中 · 2/30');
+  await opener.trigger('click');await flushPromises();expect(w.get('dialog[data-email-butler-import]').text()).toContain('全部来源');expect(w.get('dialog[data-email-butler-import]').text()).toContain('已处理 5 / 30');expect(w.get('dialog[data-email-butler-import]').text()).toContain('关闭，后台继续');expect(w.get('dialog[data-email-butler-import]').text()).not.toContain('继续原批次');
   await w.get('button[aria-label="关闭 Butler 导入窗口"]').trigger('click');await flushPromises();expect(w.find('button[aria-label="查看 Butler 导入进度"]').exists()).toBe(true);
  });
  it('hides recovery after completed/cancelled restore while preserving a result opener',async()=>{
   for(const status of ['completed','cancelled']){
    localStorage.setItem('turb.butler-import.v1',JSON.stringify({request_id:'original',preview_token:'preview',batch_id:'batch',batch_status:status,filters:{provider:'icloud_hme',count:2}}));
    const {w}=await page('list',f=>f.handlers.set('/api/email-butler/imports/batch',()=>({batch:{batch_id:'batch',status:status==='cancelled'?'running':'completed',imported:2,total:2,can_retry:false}})));
-   expect(w.find('button[aria-label="查看 Butler 导入进度"]').exists()).toBe(false);expect(w.findAll('button[data-butler-opener]').map(button=>button.text())).toEqual(['查看 Butler 导入','查看 Butler 导入']);expect((w.get('dialog[data-email-butler-import]').element as HTMLDialogElement).open).toBe(false);
+   expect(w.find('button[aria-label="查看 Butler 导入进度"]').exists()).toBe(false);expect(w.get('button[data-butler-opener]').text()).toBe('查看 Butler 导入');expect((w.get('dialog[data-email-butler-import]').element as HTMLDialogElement).open).toBe(false);
   }
  });
  it('opens row actions in an anchored menu and colors status values',async()=>{
@@ -203,8 +212,12 @@ describe('complete email page owner',()=>{
   const {w,calls}=await page();const section=w.get('section[aria-label="邮箱池"]');await section.findAll('button').find(button=>button.text()==='下一页')!.trigger('click');await flushPromises();calls.length=0;
   await section.get('select[aria-label="每页条数"]').setValue('50');await flushPromises();const reads=calls.filter(call=>call.path.startsWith('/api/outlook?'));expect(reads).toHaveLength(1);expect(reads[0]!.path).toContain('page=1&page_size=50');
  });
- it('opens local Butler paste import with original owned-lease help and complete address placeholders',async()=>{
-  const {w,calls}=await page('overview');await w.findAll('button').find(button=>button.text()==='粘贴导入')!.trigger('click');await flushPromises();
-  const dialog=w.get('dialog[data-email-local-import]');expect((dialog.get('select[aria-label="导入类型"]').element as HTMLSelectElement).value).toBe('email_butler');expect(dialog.text()).toContain('手动导入仅恢复本人原租约');expect(dialog.get('textarea').attributes('placeholder')).toContain('owned@icloud.com');expect(dialog.get('textarea').attributes('placeholder')).toContain('owned@outlook.com');expect(calls.some(call=>call.path==='/api/email-butler/imports')).toBe(false);
+ it('在库存选择粘贴导入 Butler 已有租约时显示帮助和完整地址示例',async()=>{
+  const {w,calls}=await page();
+  await w.findAll('button').find(button=>button.text()==='导入邮箱')!.trigger('click');
+  await flushPromises();
+  const dialog=w.get('dialog[data-email-local-import]');
+  await dialog.get('select[aria-label="导入类型"]').setValue('email_butler');
+  expect(dialog.text()).toContain('手动导入仅恢复本人原租约');expect(dialog.get('textarea').attributes('placeholder')).toContain('owned@icloud.com');expect(dialog.get('textarea').attributes('placeholder')).toContain('owned@outlook.com');expect(calls.some(call=>call.path==='/api/email-butler/imports')).toBe(false);
  });
 });
