@@ -1,69 +1,17 @@
 import {computed, nextTick, onScopeDispose, readonly, ref, shallowRef} from 'vue';
 import {ApiError, isAbort} from '../../api/client';
-import type {AccountFacets, AccountPlanDetails, AccountQueueSettings, AccountRow, AccountSearchTerm,
-  AccountStatusRow, AccountsReadApi} from '../../api/accounts';
+import type {AccountFacets, AccountQueueSettings, AccountRow, AccountSearchTerm, AccountsReadApi} from '../../api/accounts';
 import type {AccountListView, AccountQueryAdapter, AccountQuerySpec} from './queryAdapter';
 
-export type AccountViewRow = Partial<Omit<AccountRow, keyof AccountStatusRow | keyof AccountPlanDetails>>
-  & Partial<AccountStatusRow> & Partial<AccountPlanDetails>
-  & Pick<AccountRow, 'id' | 'email' | 'has_access_token' | 'has_account_password' | 'totp_enabled' | 'email_invalid'
-    | 'email_invalid_reason' | 'email_invalid_at' | 'email_invalid_source'
-    | 'plus_promo_kind' | 'plus_promo_eligible' | 'plus_trial_eligible' | 'plus_discount_eligible'>;
-export interface AccountSelectionSnapshot {
-  query: AccountQuerySpec;
-  ids: readonly string[];
-  expectedEmails: Readonly<Record<string, string>>;
-  created_at: string;
-  source: 'accounts';
-  generation: number;
-}
-export interface AccountPlanDetailsSnapshot {
-  accountId: string;
-  revision: string;
-  item: AccountPlanDetails;
-}
-export interface AccountActionContext {
-  accountIds: readonly string[];
-  expectedEmails: Readonly<Record<string, string>>;
-  querySnapshot: AccountQuerySpec;
-  archived: string;
-  rowHints: readonly AccountViewRow[];
-}
-interface DetailEntry {
-  revision: string;
-  version: number;
-  details?: AccountPlanDetails;
-  request?: {version: number; controller: AbortController; promise: Promise<AccountPlanDetailsSnapshot>};
-}
+import { copy, type AccountViewRow } from './accountListModel';
+import { useAccountSelection } from './useAccountSelection';
+import { useAccountPlanDetails } from './useAccountPlanDetails';
+export type { AccountViewRow, AccountSelectionSnapshot, AccountPlanDetailsSnapshot, AccountActionContext } from './accountListModel';
+
 const FACET_TTL_MS = 30_000;
-const detailKeys = ['account_promotions', 'promotion_query_snapshot', 'plan_check_country_results'] as const;
 const facetKeys = ['source', 'registration_driver', 'token', 'password', 'plan', 'quota', 'promotion', 'totp',
   'risk', 'codex', 'account_status', 'email_status'] as const;
 
-function copy<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(copy) as T;
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copy(item)])) as T;
-  return value;
-}
-function freeze<T>(value: T): T {
-  if (value && typeof value === 'object') {
-    Object.values(value).forEach(freeze);
-    Object.freeze(value);
-  }
-  return value;
-}
-function snapshot<T>(value: T): T { return freeze(copy(value)); }
-function idOf(value: string | number): string {
-  const id = String(value);
-  if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) throw new Error('账号 ID 无效');
-  return id;
-}
-function aborted(): never { throw new DOMException('读取已失效', 'AbortError'); }
-function fullDetails(row: AccountViewRow): AccountPlanDetails {
-  return copy({account_promotions: row.account_promotions ?? null,
-    promotion_query_snapshot: row.promotion_query_snapshot ?? null,
-    plan_check_country_results: row.plan_check_country_results ?? []});
-}
 function mailRisk(row: Pick<AccountViewRow, 'deactivation_mail_detected' | 'deactivation_mail_scan_status'>) {
   // 与服务端风险分面的历史布尔值和分类顺序一致。
   if (['true', '1', 'yes'].includes(String(row.deactivation_mail_detected).toLowerCase())) return 'detected';
@@ -77,15 +25,11 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
   const searchTerms = shallowRef<AccountSearchTerm[]>([]), queue = shallowRef<AccountQueueSettings | null>(null);
   const total = ref(0), page = ref(1), size = ref(20), loading = ref(false), polling = ref(false);
   const visible = ref(false), error = ref(''), invalidSearch = ref(false), draftSearch = ref('');
-  const selected = shallowRef<ReadonlySet<string>>(new Set());
-  const selectedEmails = shallowRef<Readonly<Record<string, string>>>({});
   const renderedSignature = ref('');
   const pages = computed(() => Math.max(1, Math.ceil(total.value / size.value)));
   const signature = computed(() => adapter.toLegacy(query.value, {paged: '1', page: page.value, page_size: size.value}).toString());
   const stale = computed(() => renderedSignature.value !== signature.value);
-  const pageSelected = computed(() => items.value.length > 0 && items.value.every(row => selected.value.has(String(row.id))));
-  const pageIndeterminate = computed(() => !pageSelected.value && items.value.some(row => selected.value.has(String(row.id))));
-  let epoch = 0, refreshTicket = 0, selectionGeneration = 0, consumerGeneration = 0, disposed = false, composing = false;
+  let epoch = 0, refreshTicket = 0, disposed = false, composing = false;
   let listController: AbortController | undefined, statusController: AbortController | undefined;
   let pollTimer: ReturnType<typeof setTimeout> | undefined, searchTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined, statusRevision = '', invalidQuery: string | undefined;
@@ -95,26 +39,20 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
     mailRiskById: Map<string, ReturnType<typeof mailRisk>>;
     mailRiskDirty: boolean;
   } | undefined;
-  const details = new Map<string, DetailEntry>();
-  const consumers = new Map<number, string>();
   const documentVisible = () => typeof document === 'undefined' || !document.hidden;
   const canRead = () => !disposed && visible.value && documentVisible();
   const current = (generation: number, key: string) => generation === epoch && key === signature.value && canRead();
 
-  function hasDetailConsumers(accountId: string) {
-    return [...consumers.values()].some(id => id === accountId);
-  }
-  function pruneDetails() {
-    const retained = new Set([...items.value.map(row => String(row.id)), ...consumers.values()]);
-    for (const [id, entry] of details) if (!retained.has(id)) {
-      entry.request?.controller.abort(); details.delete(id);
-    }
-  }
-  function cancelDetails() {
-    for (const entry of details.values()) {
-      entry.request?.controller.abort(); entry.request = undefined; ++entry.version;
-    }
-  }
+  const selection = useAccountSelection({query, items, stale, invalidSearch, isDisposed: () => disposed});
+  const {
+    selected, selectedEmails, pageSelected, pageIndeterminate, clearSelection, toggle, togglePage,
+    removeAcknowledgedSelection, getAccountSelectionSnapshot, getActionContext, getRowSnapshot,
+  } = selection;
+  const {
+    pruneDetails, cancelDetails, acceptFullRow, applyStatus, hideConsumers, disposeDetails,
+    openPlanDetailsConsumer, loadPlanDetails,
+  } = useAccountPlanDetails(api, items, canRead);
+
   function invalidate() {
     ++epoch; ++refreshTicket;
     listController?.abort(); statusController?.abort(); listController = statusController = undefined;
@@ -139,12 +77,10 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
   function acceptFullRows(rows: AccountRow[]) {
     items.value = copy(rows);
     for (const row of items.value) {
-      const id = String(row.id), old = details.get(id);
+      const id = String(row.id);
       // 复用分面的分页读取只记录新见到的账号，保留本轮分面已有的分类基线。
       if (facetSnapshot && !facetSnapshot.mailRiskById.has(id)) facetSnapshot.mailRiskById.set(id, mailRisk(row));
-      // Full list has complete public details but no detail revision. Do not invent one.
-      old?.request?.controller.abort();
-      details.set(id, {revision: '', version: (old?.version ?? 0) + 1, details: fullDetails(row)});
+      acceptFullRow(row);
     }
     pruneDetails();
   }
@@ -194,28 +130,6 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
     }
   }
   function refresh(): Promise<void> { return readPage(false); }
-  function applyStatus(row: AccountViewRow, incoming: AccountStatusRow, fields: string[]): AccountViewRow {
-    const merged = copy(row) as unknown as Record<string, unknown>;
-    for (const key of fields) delete merged[key];
-    Object.assign(merged, copy(incoming));
-    const id = String(row.id), old = details.get(id);
-    if (!old || old.revision !== incoming.plan_details_revision) {
-      // Old consumers join the latest version even when fetch ignores cancellation.
-      old?.request?.controller.abort();
-      details.set(id, {revision: incoming.plan_details_revision, version: (old?.version ?? 0) + 1});
-      const promotions = (value: typeof incoming.plan_summary.promotions) => value?.map(item => {
-        const plan = item.plan;
-        return {...item, plan: typeof plan === 'string' && plan.trim() ? plan : 'plus'};
-      }) ?? null;
-      merged.account_promotions = promotions(incoming.plan_summary.promotions);
-      merged.plan_check_country_results = incoming.plan_summary.countries.map(country => {
-        const {promotions: values, ...state} = country;
-        return {...state, ...(Array.isArray(values) ? {result: {account_promotions: promotions(values)}} : {})};
-      });
-      delete merged.promotion_query_snapshot;
-    }
-    return merged as unknown as AccountViewRow;
-  }
   // 仅当本轮已确认当前页状态时返回 true，供动作在读取后判断扫描结果。
   async function pollStatuses(): Promise<boolean> {
     clearTimeout(pollTimer); pollTimer = undefined;
@@ -275,9 +189,6 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
     if (delay) refreshTimer = setTimeout(execute, delay);
     else void nextTick(execute);
   }
-  function clearSelection() {
-    selected.value = new Set(); selectedEmails.value = {}; ++selectionGeneration;
-  }
   function commitQuery(raw: object, delay = 0) {
     if (disposed) return;
     const next = adapter.normalize(raw);
@@ -322,116 +233,11 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
   function submitSearch() { if (!composing) { clearTimeout(searchTimer); updateQuery({q: draftSearch.value}); } }
   function clearSearch() { composing = false; clearTimeout(searchTimer); updateQuery({q: ''}); }
   function removeSearchTerm(term: AccountSearchTerm) { updateQuery({q: term.query_without}); }
-  function toggle(accountId: string, checked: boolean) {
-    if (disposed) return;
-    if (checked && (stale.value || invalidSearch.value)) throw new Error('当前筛选结果尚未加载');
-    const id = idOf(accountId), row = items.value.find(item => String(item.id) === id);
-    if (checked && !row) throw new Error('账号不在当前页');
-    const ids = new Set(selected.value), emails = {...selectedEmails.value};
-    if (checked) {
-      ids.add(id);
-      if (row?.email?.trim()) emails[id] = row.email;
-      else delete emails[id];
-    }
-    else { ids.delete(id); delete emails[id]; }
-    selected.value = ids; selectedEmails.value = emails; ++selectionGeneration;
-  }
-  function togglePage(checked: boolean) {
-    for (const row of items.value) toggle(String(row.id), checked);
-  }
-  function removeAcknowledgedSelection(ids: readonly string[]) {
-    for (const id of ids) toggle(id, false);
-  }
-  function getAccountSelectionSnapshot(options: {ids?: readonly string[]; requireEmails?: boolean} = {}): AccountSelectionSnapshot {
-    const ids = [...new Set((options.ids ?? [...selected.value]).map(idOf))], emails: Record<string, string> = {};
-    const currentRows = new Map(items.value.map(row => [String(row.id), row]));
-    for (const id of ids) {
-      // A present row is authoritative even when its email is missing.
-      const email = currentRows.has(id) ? currentRows.get(id)?.email : selectedEmails.value[id];
-      if (email) emails[id] = email;
-    }
-    if (options.requireEmails && (ids.length > 500 || ids.some(id => !emails[id]?.trim()))) {
-      throw new Error(ids.length > 500 ? '一次最多处理 500 个账号' : '账号邮箱快照不完整，请刷新后重新选择');
-    }
-    return snapshot({query: query.value, ids, expectedEmails: emails, created_at: new Date().toISOString(),
-      source: 'accounts' as const, generation: selectionGeneration});
-  }
-  function getActionContext(options: {ids?: readonly string[]; requireEmails?: boolean} = {}): AccountActionContext {
-    const value = getAccountSelectionSnapshot(options), ids = new Set(value.ids);
-    return snapshot({accountIds: value.ids, expectedEmails: value.expectedEmails, querySnapshot: value.query,
-      archived: value.query.archived, rowHints: items.value.filter(row => ids.has(String(row.id)))});
-  }
-  function getRowSnapshot(accountId: string): AccountViewRow | undefined {
-    const row = items.value.find(item => String(item.id) === accountId);
-    return row ? snapshot(row) : undefined;
-  }
-  async function ensureDetails(accountId: string): Promise<AccountPlanDetailsSnapshot> {
-    if (!canRead() || !hasDetailConsumers(accountId)) aborted();
-    const entry = details.get(accountId);
-    if (!entry) aborted();
-    if (entry.details) return snapshot({accountId, revision: entry.revision, item: entry.details});
-    if (entry.request) return entry.request.promise;
-    const controller = new AbortController(), version = entry.version;
-    const promise: Promise<AccountPlanDetailsSnapshot> = api.planDetails(accountId, controller.signal).then(async result => {
-      if (!canRead() || !hasDetailConsumers(accountId)) aborted();
-      const latest = details.get(accountId);
-      if (!latest) aborted();
-      if (latest !== entry || latest.version !== version) return ensureDetails(accountId);
-      latest.details = copy(result.item);
-      items.value = items.value.map(row => String(row.id) === accountId ? {...row, ...copy(result.item)} : row);
-      return snapshot({accountId, revision: latest.revision, item: latest.details});
-    }, cause => {
-      if (!canRead() || !hasDetailConsumers(accountId)) aborted();
-      const latest = details.get(accountId);
-      if (latest && (latest !== entry || latest.version !== version)) return ensureDetails(accountId);
-      throw cause;
-    }).finally(() => {
-      if (entry.request?.promise === promise) entry.request = undefined;
-      pruneDetails();
-    });
-    entry.request = {version, controller, promise};
-    return promise;
-  }
-  async function loadPlanDetails(accountId: string, openGeneration: number): Promise<AccountPlanDetailsSnapshot> {
-    const id = idOf(accountId);
-    for (;;) {
-      if (consumers.get(openGeneration) !== id || !canRead()) aborted();
-      const owner = details.get(id), version = owner?.version;
-      let result: AccountPlanDetailsSnapshot;
-      try { result = await ensureDetails(id); }
-      catch (cause) {
-        if (consumers.get(openGeneration) !== id || !canRead()) aborted();
-        throw cause;
-      }
-      if (consumers.get(openGeneration) !== id || !canRead()) aborted();
-      // Cover revision changes between the shared promise settling and this consumer resuming.
-      if (details.get(id) !== owner || owner?.version !== version) continue;
-      return result;
-    }
-  }
-  function openPlanDetailsConsumer(accountId: string) {
-    const id = idOf(accountId), openGeneration = ++consumerGeneration;
-    if (!details.has(id)) throw new Error('账号详情已失效，请刷新列表');
-    consumers.set(openGeneration, id);
-    return {openGeneration, loadPlanDetails,
-      release() {
-        if (!consumers.delete(openGeneration)) return;
-        // Keep page caches, but only an open consumer may keep a request alive.
-        // Releasing one lease must not cancel another consumer's shared read.
-        if (!hasDetailConsumers(id)) {
-          const entry = details.get(id);
-          if (entry?.request) {
-            entry.request.controller.abort(); entry.request = undefined; ++entry.version;
-          }
-        }
-        pruneDetails();
-      }};
-  }
   function setVisible(value: boolean) {
     if (disposed || value === visible.value) return;
     visible.value = value;
     if (value) requestRefresh();
-    else { invalidate(); cancelDetails(); consumers.clear(); pruneDetails(); }
+    else { invalidate(); hideConsumers(); }
   }
   function visibilityChanged() {
     if (!documentVisible()) { invalidate(); cancelDetails(); }
@@ -439,7 +245,7 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
   }
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibilityChanged);
   onScopeDispose(() => {
-    disposed = true; invalidate(); clearTimeout(searchTimer); cancelDetails(); consumers.clear(); details.clear();
+    disposed = true; invalidate(); clearTimeout(searchTimer); disposeDetails();
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibilityChanged);
   });
   return {query: readonly(query), items: readonly(items), facets: readonly(facets), searchTerms: readonly(searchTerms),
