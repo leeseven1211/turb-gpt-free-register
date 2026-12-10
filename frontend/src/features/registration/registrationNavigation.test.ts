@@ -2,8 +2,9 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {runInNewContext} from 'node:vm';
 import {afterEach, expect, it, vi} from 'vitest';
+import {readCommonHostSources} from '../../shared/legacyHostScriptsTestSupport';
 
-const shell = readFileSync(resolve('../webui/static/js/shared/common.js'), 'utf8');
+const shell = readCommonHostSources().map(({source}) => source).join('\n');
 const config = readFileSync(resolve('../webui/static/js/pages/config/page.js'), 'utf8');
 const template = readFileSync(resolve('../webui/templates/index.html'), 'utf8');
 

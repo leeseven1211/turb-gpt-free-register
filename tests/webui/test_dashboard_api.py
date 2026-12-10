@@ -16,6 +16,7 @@ from core.storage.task_query_context import readonly_task_query
 from webui.app import create_app
 from webui.routes.dashboard import create_dashboard_blueprint
 from tests.support_pg import PostgresTestCase
+from tests.webui.host_source_support import config_style_source, rendered_script_assets
 
 
 class DashboardRouteTests(unittest.TestCase):
@@ -71,7 +72,7 @@ class _DashboardMarkup(HTMLParser):
 
 
 class DashboardUiScriptTests(unittest.TestCase):
-    MODERN_COMMON_JS = Path(__file__).resolve().parents[2] / "webui/static/js/shared/common.js"
+    MODERN_COMMON_JS = Path(__file__).resolve().parents[2] / "webui/static/js/shared/common/presentation.js"
 
     def test_compact_account_keeps_registration_driver_without_private_metadata(self):
         from webui.route_helpers import _compact_account_for_list
@@ -297,7 +298,8 @@ class DashboardApiTests(PostgresTestCase):
         return source
 
     def _modern_page_source(self, response):
-        return self._page_source(response, self.MODERN_ASSETS)
+        scripts = rendered_script_assets(response.get_data(as_text=True))
+        return self._page_source(response, ("css/shell.css", *scripts))
 
     def test_frontend_static_assets_are_referenced_and_served(self):
         assets = self.MODERN_ASSETS + (
@@ -630,8 +632,7 @@ class DashboardApiTests(PostgresTestCase):
         self.assertIn("padding-left: var(--sidebar-width);", html)
         self.assertIn("main > div { min-width: 0; max-width: 100%; width: 100%; }", html)
         self.assertIn("overscroll-behavior-y: contain;", html)
-        config_css = (Path(__file__).resolve().parents[2]
-                      / "frontend/src/features/config/config.css").read_text(encoding="utf-8")
+        config_css = config_style_source()
         self.assertIn(".config-vue-navigation { height: 100%; overflow-y: auto; overscroll-behavior: contain;", config_css)
         self.assertIn("var(--page-gutter) 28px;", html)
         self.assertIn("function containVerticalScroll(el)", html)

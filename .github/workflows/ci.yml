@@ -52,6 +52,7 @@ jobs:
         run: >-
           python tools/test_isolated.py --profile all --
           tests/tools/test_release_checks.py tests/webui/test_page_assets.py
+          tests/webui/test_page_asset_template.py tests/webui/test_asset_template_includes.py
           tests/accounts/test_account_grouped_facets.py -q
       - name: Validate task query contracts
         run: python tools/test_isolated.py --profile all -- tests/operations/test_task_center_queries.py tests/architecture/test_task_center_boundaries.py -q

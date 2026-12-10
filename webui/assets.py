@@ -9,6 +9,10 @@ from pathlib import Path
 from typing import Any
 
 _STATIC_LINK = re.compile(r"url_for\(\s*['\"]static['\"]\s*,\s*filename\s*=\s*(['\"])([^'\"]+)\1")
+_STATIC_INCLUDE = re.compile(
+    r"{%[-+]?\s*include\s+(['\"])([^'\"]+)\1(?:\s+ignore\s+missing)?"
+    r"(?:\s+(?:with|without)\s+context)?\s*[-+]?%}"
+)
 _ASSET_SUFFIXES = {".js", ".css"}
 
 
@@ -24,12 +28,14 @@ def _stamp(path: Path) -> tuple:
 
 
 @lru_cache(maxsize=32)
-def _template_info(stamp: tuple) -> tuple[bytes, tuple[str, ...]]:
+def _template_info(stamp: tuple) -> tuple[bytes, tuple[str, ...], tuple[str, ...]]:
     if len(stamp) == 1:
-        return b"missing", ()
+        return b"missing", (), ()
     content = Path(stamp[0]).read_bytes()
-    links = tuple(sorted({match.group(2) for match in _STATIC_LINK.finditer(content.decode("utf-8"))}))
-    return hashlib.sha256(content).digest(), links
+    source = content.decode("utf-8")
+    links = tuple(sorted({match.group(2) for match in _STATIC_LINK.finditer(source)}))
+    includes = tuple(sorted({match.group(2) for match in _STATIC_INCLUDE.finditer(source)}))
+    return hashlib.sha256(content).digest(), links, includes
 
 
 @lru_cache(maxsize=256)
@@ -39,19 +45,45 @@ def _content_digest(stamp: tuple) -> bytes:
     return hashlib.sha256(Path(stamp[0]).read_bytes()).digest()
 
 
+def _template_dependencies(template_root: Path) -> tuple[dict[str, bytes], set[str]]:
+    templates = {}
+    names = set()
+    pending = ["index.html"]
+    visited = set()
+    resolved_root = None
+    while pending:
+        name = pending.pop()
+        if name in visited:
+            continue
+        visited.add(name)
+        path = template_root / name
+        if name != "index.html":
+            relative = Path(name)
+            if relative.is_absolute() or ".." in relative.parts:
+                continue
+            if resolved_root is None:
+                resolved_root = template_root.resolve()
+            try:
+                path = path.resolve(strict=True)
+            except (OSError, RuntimeError):
+                continue
+            if not path.is_relative_to(resolved_root):
+                continue
+        stamp = _stamp(path)
+        if len(stamp) > 1:
+            templates[name], links, includes = _template_info(stamp)
+            names.update(links)
+            pending.extend(includes)
+    return templates, names
+
+
 def page_asset_version(app: Any) -> str:
     """Invalidate linked URLs together; unchanged requests perform metadata reads only."""
     static_root = Path(app.static_folder)
     template_root = Path(app.template_folder or "templates")
     if not template_root.is_absolute():
         template_root = Path(app.root_path) / template_root
-    templates = {}
-    names = set()
-    for name in ("index.html",):
-        stamp = _stamp(template_root / name)
-        if len(stamp) > 1:
-            templates[name], links = _template_info(stamp)
-            names.update(links)
+    templates, names = _template_dependencies(template_root)
     bundle = static_root / "task-center"
     if bundle.is_dir():
         names.update(path.relative_to(static_root).as_posix() for path in bundle.iterdir()

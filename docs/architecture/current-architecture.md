@@ -11,6 +11,8 @@
 | CLI | `main.run_registration` 是现有调用门面，转发给注册领域的 dispatcher。各驱动的选择和执行由领域入口负责。[CLI](../../main.py) · [注册分发](../../core/registration/dispatcher.py) |
 | WebUI | Flask 模板提供导航外壳，Vite 配置声明 11 个 Vue 页面入口并输出到 `webui/static/task-center/`。挂载函数注入各页面所需依赖。[主模板](../../webui/templates/index.html) · [构建入口](../../frontend/vite.config.ts) · [账号页装配](../../frontend/src/accounts.ts) |
 
+公共宿主保留经典脚本全局接口：脚本清单先加载账号筛选元数据和各职责函数，再由 `common.js` 按原顺序初始化共享状态、注册事件与观察器，之后加载页面桥及页面脚本，最后由 bootstrap 恢复导航。模板静态 include 及其静态资源共同参与页面内容版本；动态 include 不在当前扫描范围。[脚本清单](../../webui/templates/partials/scripts.html) · [初始化入口](../../webui/static/js/shared/common.js) · [导航历史](../../webui/static/js/shared/common/navigation-history.js) · [页面激活](../../webui/static/js/shared/common/navigation-shell.js) · [功能与请求](../../webui/static/js/shared/common/requests-capabilities.js) · [内容版本](../../webui/assets.py)
+
 ## 2. 后端与存储
 
 PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同一运行时装配入口，进程角色决定启动哪些组件。[运行时装配](../../core/runtime/assembly.py) · [存储架构](storage-architecture.md)

@@ -278,23 +278,4 @@
 
 <div id="toast" class="toast-stack" popover="manual" role="region" aria-label="系统通知" aria-live="polite"></div>
 
-<script src="{{ url_for('static', filename='js/shared/account-filter-metadata.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/shared/common.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/shared/page-bridge.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/shared/modal-compat.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/dashboard/page.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/registration/page.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/shared/account-query.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/accounts/page.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/accounts/bridge.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/sales.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/operations/page.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/accounts/email-change.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/email/page.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/codex/page.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/config/page.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/proxy/traffic.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/bulk/report.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/bulk/page.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/teams/page.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/bootstrap.js', v=asset_version) }}"></script>
+{% include 'partials/scripts.html' %}

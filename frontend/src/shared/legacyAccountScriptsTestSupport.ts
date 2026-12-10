@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {runInNewContext,type Context} from 'node:vm';
+import {readCommonHostSources} from './legacyHostScriptsTestSupport';
 
 function runSharedScript(name:string,sandbox:Context) {
   const source=readFileSync(resolve(process.cwd(),'../webui/static/js/shared',name),'utf8');
@@ -9,7 +10,9 @@ function runSharedScript(name:string,sandbox:Context) {
 
 export function runAccountScript(name:'account-query.js'|'common.js',sandbox:Context) {
   runSharedScript('account-filter-metadata.js',sandbox);
-  runSharedScript(name,sandbox);
+  if (name === 'common.js') {
+    for (const {file, source} of readCommonHostSources()) runInNewContext(source,sandbox,{filename:file});
+  } else runSharedScript(name,sandbox);
 }
 
 export function legacyFacetLabel(): (group:string,value:string)=>string {
