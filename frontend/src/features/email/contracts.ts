@@ -1,43 +1,49 @@
 import type {NotifyFn} from '../../shared/toast';
+import type {LocalImportSource} from '../../api/email/contracts';
 
-export type EmailView='list';
-export type LocalImportSource='outlook'|'generic_api'|'email_butler';
+// 保留原类型入口，挂载、视图和存储依赖继续由领域层管理。
+export type {
+  LocalImportSource,
+  EmailIdentity,
+  EmailRow,
+  InventoryQuery,
+  Facet,
+  InventoryResponse,
+  LocalImportPayload,
+  LocalPreview,
+  LocalImportResult,
+  MutationItem,
+  MutationResult,
+  ButlerFilters,
+  ButlerPreview,
+  ButlerRequest,
+  ButlerBatch,
+  BatchResponse,
+} from '../../api/email/contracts';
+
+export type EmailView = 'list';
+
 export interface EmailMountDependencies {
- view?:string;visible?:boolean;
- notify:NotifyFn;confirm(message:string):boolean|Promise<boolean>;
- clipboard(text:string):Promise<void>;onInventoryChanged():Promise<void>;
+  view?: string;
+  visible?: boolean;
+  notify: NotifyFn;
+  confirm(message: string): boolean | Promise<boolean>;
+  clipboard(text: string): Promise<void>;
+  onInventoryChanged(): Promise<void>;
 }
+
 export interface EmailHandle {
- setView(view:string):void;setVisible(visible:boolean):void;
- refreshInventory():Promise<void>;
- openImport(source?:LocalImportSource):Promise<void>;openButlerImport():Promise<void>;closeDialogs():void;destroy():void;
+  setView(view: string): void;
+  setVisible(visible: boolean): void;
+  refreshInventory(): Promise<void>;
+  openImport(source?: LocalImportSource): Promise<void>;
+  openButlerImport(): Promise<void>;
+  closeDialogs(): void;
+  destroy(): void;
 }
-export interface EmailIdentity {source:string;email:string}
-export interface EmailRow extends EmailIdentity {
- id?:number|string;status?:string;usage_state?:string;usage_detail?:string;registered_account_id?:number|string|null;
- resource_meta?:{password?:boolean;client_id?:boolean;refresh_token?:boolean;code_url?:boolean};
- remote_active?:boolean|null;remote_label?:string|null;last_activity_at?:string;used_at?:string;updated_at?:string;created_at?:string;synced_at?:string;
- service_sync_error?:string;note?:string;disabled_reason?:string;error_code?:string;reason_code?:string;disabled_reason_code?:string;
+
+export interface EmailStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
 }
-export interface InventoryQuery {page:number;size:number;source:string;q:string;status:string;used_date:string;usage?:string}
-export interface Facet {value:string;count?:number}
-export interface InventoryResponse {items:EmailRow[];total:number;facets?:{source?:Facet[];status?:Facet[]};page?:number;page_size?:number}
-export interface LocalImportPayload {source:LocalImportSource;text:string;expires_at?:string}
-export interface LocalPreview {source?:string;total_lines?:number;valid?:number;invalid?:number;invalid_rows?:{line:number;reason:string}[];duplicate_in_input?:number;existing?:number;new?:number;extra_fields?:number}
-export interface LocalImportResult {inserted?:number;accepted_count?:number;pending_sync_count?:number;skipped?:number;parsed?:number;invalid?:number;invalid_rows?:{line:number;reason:string}[];extra_fields?:number}
-export interface MutationItem extends EmailIdentity {reason?:string;reason_code?:string;sync?:{message?:string;lease_retained?:boolean}}
-export interface MutationResult {
- deleted?:boolean|MutationItem[];deleted_count?:number;updated?:boolean|MutationItem[];updated_count?:number;skipped?:MutationItem[];
- reason?:string;reason_code?:string;sync?:{message?:string;lease_retained?:boolean};lease_retained_count?:number;
-}
-export interface ButlerFilters {provider:string;count:number}
-export interface ButlerPreview {preview_token:string;available?:number;selected:number;resource_total?:number;availability_buckets?:Record<string,number>;filters?:ButlerFilters}
-export interface ButlerRequest {request_id:string;preview_token:string;filters?:ButlerFilters}
-export interface ButlerBatch {
- batch_id:string;request_id?:string;status:string;total?:number;requested?:number;
- imported?:number;skipped?:number;failed?:number;unknown?:number;pending?:number;submitting?:number;
- can_retry?:boolean;can_cancel?:boolean;internal_unknown_count?:number;internal_status?:string;
- error_code?:string;error_counts?:Record<string,number>;blocked_by?:string[];updated_at?:string;
-}
-export interface BatchResponse {ok?:boolean;batch:ButlerBatch}
-export interface EmailStorage {getItem(key:string):string|null;setItem(key:string,value:string):void;removeItem(key:string):void}

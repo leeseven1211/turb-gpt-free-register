@@ -1,7 +1,7 @@
 import {request} from './client';
 import {parseTaskJson} from './taskIds';
 import {parseBulkMutationJson,projectBulkMutation,submitBulkMutation,type BulkMutationOptions} from './bulkMutations';
-import type {BatchResponse,ButlerFilters,ButlerPreview,ButlerRequest,EmailIdentity,InventoryQuery,InventoryResponse,LocalImportPayload,LocalImportResult,LocalPreview,MutationResult} from '../features/email/contracts';
+import type {BatchResponse,ButlerFilters,ButlerPreview,ButlerRequest,EmailIdentity,InventoryQuery,InventoryResponse,LocalImportPayload,LocalImportResult,LocalPreview,MutationResult} from './email/contracts';
 export type EmailRequest=(path:string,options?:RequestInit)=>Promise<unknown>;
 export function createEmailApi(send:EmailRequest=(path,options)=>request(path,options,path.startsWith('/api/bulk-mutations/')||path==='/api/outlook/status-bulk'||path==='/api/outlook/delete-bulk'?parseBulkMutationJson:parseTaskJson)){
  const get=<T>(path:string,signal?:AbortSignal)=>send(path,{signal}) as Promise<T>;
