@@ -25,7 +25,10 @@ class CodexBulkSubmissionTests(PostgresTestCase):
             self.names.append(name)
             records.insert_row(records.CODEX_CREDENTIALS, {
                 "filename": name, "email": email,
-                "content": {"email": email, "access_token": "private-at", "refresh_token": "private-rt"},
+                "content": {
+                    "email": email, "account_id": f"workspace-{index}", "chatgpt_user_id": f"member-{index}",
+                    "access_token": "private-at", "refresh_token": "private-rt",
+                },
                 "oauth_status": "valid",
             })
         for context in (

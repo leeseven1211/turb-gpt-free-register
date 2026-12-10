@@ -1506,6 +1506,7 @@ class AccountTaskApiTests(PostgresTestCase):
         })
         record_store.insert_row(record_store.CODEX_CREDENTIALS, {
             "filename": "codex-a@example.com-free.json", "email": "a@example.com",
+            "content": {"email": "a@example.com", "account_id": "personal-workspace", "chatgpt_user_id": "member-a"},
         })
         with (
             patch("core.runtime.capabilities.require_feature", return_value=(True, "")),

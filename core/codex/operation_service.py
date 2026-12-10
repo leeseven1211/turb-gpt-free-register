@@ -1064,9 +1064,11 @@ def _execute_claimed_run_with_context(run_id: int, execution, settlement_context
             if not isinstance(raw_data.get("config_snapshot"), dict):
                 # 存量任务没有冻结此开关，不能因升级后的全局设置新增远端写入。
                 snapshot["auto_upload_sub2api"] = False
-            from core.codex.workspace_target import resolve_workspace_target
+            from core.codex.reauthorization_target import resolve_reauthorization_target
 
-            workspace_target = resolve_workspace_target(db.get_account(account_id) or {"id": account_id})
+            workspace_target = resolve_reauthorization_target(
+                raw_data, db.get_account(account_id) or {"id": account_id}, email,
+            )
             report(
                 stage="preflight", message="配置与授权工作区预检通过", state="success",
                 detail={"config_snapshot": snapshot, "workspace_target": workspace_target},

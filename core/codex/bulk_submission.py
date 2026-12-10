@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from core import db
+from core.codex import reauthorization_target
 from core.operations import task_gateway
 from core.storage import records
 from core.storage.codex import bulk_submission as storage
@@ -101,7 +102,7 @@ def _submit(kind, *, account_ids=(), filenames=(), trigger="manual_bulk", title=
         )
         by_id = {row["id"]: row for row in selected_accounts}
         by_email = {str(row.get("email") or "").strip().casefold(): row for row in selected_accounts}
-        # 凭证只在内存用于预检；最终 worker 仍按原 ID/代际重新校验。
+        # 凭证内容只在内存用于预检；worker 按任务所保存的原身份或代际重新校验。
         credential_rows = storage.credentials(
             conn, filenames=valid_names,
             emails=[str(by_id[number].get("email") or "").strip().casefold() for number in ids if number in by_id],
@@ -135,6 +136,12 @@ def _submit(kind, *, account_ids=(), filenames=(), trigger="manual_bulk", title=
                 credential, content_first=kind == "sub2api_manual_upload",
             ).casefold())
             targets.append(({"filename": name}, account, credential))
+        references, explicit_accounts, conflicts = {}, set(), set()
+        if kind == "codex_retry":
+            references, explicit_accounts, conflicts = reauthorization_target.selected_credential_targets(
+                (identity["filename"], account, credential)
+                for identity, account, credential in targets if "filename" in identity
+            )
         specs, seen_accounts, selected = [], set(), []
         for identity, account, credential in targets:
             email = str((account or {}).get("email") or _credential_email(
@@ -142,8 +149,10 @@ def _submit(kind, *, account_ids=(), filenames=(), trigger="manual_bulk", title=
             )).strip()
             base = {**identity, **({"email": email} if email else {})}
             account_id = (account or {}).get("id")
+            filename = identity.get("filename")
+            reference = references.get(filename)
             code = reason = None
-            if identity.get("filename") and credential is None:
+            if filename and credential is None:
                 code, reason = "credential_missing", "Codex 凭证不存在"
             elif account is None and (kind != "sub2api_manual_upload" or "id" in identity):
                 code, reason = "account_missing", "未找到对应的已注册账号"
@@ -153,6 +162,13 @@ def _submit(kind, *, account_ids=(), filenames=(), trigger="manual_bulk", title=
                 by_email.get(_credential_email(credential).casefold())
             ):
                 code, reason = "account_deactivated", "关联账号已停用"
+            elif account_id in conflicts:
+                code, reason = reauthorization_target.CONFLICT
+            elif not filename and account_id in explicit_accounts:
+                # 同一账号同时由账号 ID 和文件名选中时，以显式凭证为准。
+                continue
+            elif isinstance(reference, reauthorization_target.CodexWorkspaceError):
+                code, reason = reference.code, reference.message
             elif kind == "codex_retry" and account_id in seen_accounts:
                 continue
             elif kind == "codex_token_refresh" and (
@@ -190,7 +206,7 @@ def _submit(kind, *, account_ids=(), filenames=(), trigger="manual_bulk", title=
                 continue
             if account_id:
                 seen_accounts.add(account_id)
-            data = {}
+            data = {reauthorization_target.TARGET_KEY: reference} if reference else {}
             source_id = None
             if kind == "codex_token_refresh":
                 data.update(credential_filename=credential["filename"], resource_family=refresh.RESOURCE_FAMILY)
@@ -264,59 +280,7 @@ def submit_upload(*, account_ids=(), filenames=(), trigger="manual_upload"):
 
 
 def cancel_reauthorization(*, account_ids=(), emails=()):
-    """一次集合预取账号与活动 Run，再按精确 Run 发出取消信号。"""
-    from core.storage.operations import cancellation
+    from core.codex.reauthorization_cancellation import cancel
+
     ids, skipped = _ids(account_ids)
-    normalized_emails = list(dict.fromkeys(
-        str(value or "").strip() for value in emails if isinstance(value, str) and str(value or "").strip()
-    ))
-    records.init()
-    with records.transaction() as conn:
-        rows = storage.accounts(conn, account_ids=ids, emails=[value.casefold() for value in normalized_emails],
-                                for_update=False)
-        by_id = {int(row["id"]): row for row in rows}
-        by_email = {str(row.get("email") or "").strip().casefold(): row for row in rows}
-        active = storage.reauthorization_runs(conn, by_id)
-        targets = [(("id", number), by_id.get(number)) for number in ids]
-        targets.extend((("email", email), by_email.get(email.casefold())) for email in normalized_emails)
-        targets.sort(key=lambda entry: (
-            (active.get(int(entry[1]["id"])) or {}).get("id", 2**63) if entry[1] else 2**63,
-            int(entry[1]["id"]) if entry[1] else 2**63,
-        ))
-        target_ids = {int(account["id"]) for _, account in targets if account is not None}
-        cancellations = cancellation.cancel_runs_many(conn, [
-            {"id": int(run["id"]), "expected_status": run["status"], "reason": "用户手动停止 Codex 补跑"}
-            for account_id, run in active.items() if account_id in target_ids
-        ])
-        stopped = []
-        seen = set()
-        for (kind, value), account in targets:
-            key = int(account["id"]) if account else f"{kind}:{value}"
-            if key in seen:
-                continue
-            seen.add(key)
-            shown_email = str((account or {}).get("email") or (value if kind == "email" else "")).strip()
-            if account is None:
-                skipped.append({kind: value, "reason": "账号不存在", "reason_code": "account_missing"})
-                continue
-            run = active.get(int(account["id"]))
-            if not run:
-                skipped.append({"id": int(account["id"]), "email": shown_email,
-                                "reason": "未处于补跑中", "reason_code": "run_not_active"})
-                continue
-            result = cancellations.get(int(run["id"]))
-            if result is None:
-                skipped.append({"id": int(account["id"]), "email": shown_email,
-                                "reason": "执行实例不存在", "reason_code": "run_missing"})
-                continue
-            if result.get("cancel_skipped"):
-                skipped.append({"id": int(account["id"]), "email": shown_email,
-                                "reason": result.get("message") or "任务状态已变化",
-                                "reason_code": "run_state_changed"})
-                continue
-            cancelled = result.get("status") == "cancelled"
-            stopped.append({"id": int(account["id"]), "email": shown_email,
-                            "run_id": int(result["id"]), "running": not cancelled})
-        storage.project_cancel_requested(conn, stopped)
-    return {"ok": True, "stopped": stopped, "stopped_count": len(stopped),
-            "skipped": skipped, "skipped_count": len(skipped)}
+    return cancel(ids, skipped, emails)

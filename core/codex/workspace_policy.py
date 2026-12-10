@@ -14,6 +14,8 @@ from contextlib import contextmanager
 from functools import wraps
 from typing import Any, Iterator
 
+from core.codex.credential_identity import parse_credential_identity
+
 
 _TARGET = contextvars.ContextVar("codex_workspace_target", default=None)
 _PERSONAL_CANDIDATE = contextvars.ContextVar(
@@ -127,7 +129,7 @@ def _token_identities(storage: dict) -> tuple[list[str], list[str]]:
 
 
 def validate_codex_credential(storage: dict, email: str) -> bool:
-    """按当前目标校验真实 token、storage.account_id 和邮箱归属。"""
+    """按当前目标校验真实 token、工作区、邮箱和显式成员归属。"""
     target = current_workspace_target()
     if target is None:
         return True
@@ -172,6 +174,23 @@ def validate_codex_credential(storage: dict, email: str) -> bool:
             "codex_workspace_mismatch",
             "Codex 凭证邮箱与任务邮箱不一致",
         )
+
+    if "user_id" in target:
+        tokens = {key: storage.get(key) for key in ("id_token", "access_token")}
+        try:
+            token_member = parse_credential_identity(tokens).user_id
+        except ValueError:
+            raise CodexWorkspaceError(
+                "codex_workspace_mismatch", "Codex token 的身份字段不一致"
+            ) from None
+        if not token_member:
+            raise CodexWorkspaceError(
+                "codex_workspace_unconfirmed", "Codex token 缺少可确认的成员身份"
+            )
+        if token_member != target["user_id"]:
+            raise CodexWorkspaceError(
+                "codex_workspace_mismatch", "Codex token 不属于本次指定的成员"
+            )
 
     kind = str(target.get("kind") or "").strip().lower()
     target_workspace_id = str(target.get("workspace_id") or "").strip()
