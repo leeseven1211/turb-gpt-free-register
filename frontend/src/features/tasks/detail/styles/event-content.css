@@ -1,0 +1,190 @@
+/* 正文阅读画布与卡片列表 --------------------------------------------------- */
+.tc-detail-content {
+  min-height: 100px;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 24px 16px;
+  background: #f8fafc;
+  scrollbar-gutter: stable;
+}
+
+.tc-detail-content > section {
+  padding: 12px 0;
+  outline-offset: -2px;
+}
+
+.tc-detail-content .tc-detail-error {
+  margin: 0 0 12px;
+}
+
+.tc-detail-empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--ui-color-text-secondary);
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+}
+
+/* 事件时间线卡片 */
+.tc-event {
+  margin-bottom: 8px;
+  padding: 11px 14px;
+  border: 1px solid #e5e8ef;
+  border-left: 3.5px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+}
+
+.tc-event:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+
+.tc-event--success {
+  border-left-color: #10b981;
+}
+
+.tc-event--running {
+  border-left-color: #5b5ce2;
+}
+
+.tc-event--warning {
+  border-left-color: #f59e0b;
+}
+
+.tc-event--error {
+  border-left-color: #ef4444;
+  border-color: #fecaca;
+  background: #fffafa;
+}
+
+.tc-event-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ui-color-text-secondary);
+  line-height: 1.5;
+}
+
+.tc-event-meta time {
+  font-family: var(--ui-font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: #64748b;
+}
+
+.tc-event-meta strong {
+  font-weight: 600;
+  color: var(--ui-color-text);
+}
+
+.tc-event-level,
+.tc-event-step,
+.tc-event-state {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.tc-event-level {
+  background: #f1f5f9;
+  color: #475569;
+  font-family: var(--ui-font-mono);
+}
+
+.tc-event-level[data-level="ERROR"] {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.tc-event-level[data-level="WARN"],
+.tc-event-level[data-level="WARNING"] {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.tc-event-step {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+}
+
+.tc-event-state {
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.tc-event-state[data-state="success"],
+.tc-event-state[data-state="recovered"] {
+  background: #dcfce7;
+  color: #065f46;
+}
+
+.tc-event-state[data-state="failed"] {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.tc-event-state[data-state="skipped"],
+.tc-event-state[data-state="info"] {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.tc-event-id {
+  margin-left: auto;
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.tc-event p,
+.tc-log-line p {
+  margin: 6px 0 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  color: var(--ui-color-text);
+}
+
+.tc-event--error > p {
+  color: #991b1b;
+}
+
+.tc-technical {
+  margin-top: 6px;
+}
+
+.tc-technical summary,
+.tc-attempt-list details summary {
+  cursor: pointer;
+  color: var(--ui-color-text-secondary);
+  padding: 3px 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tc-detail-dialog pre,
+.tc-step-dialog pre {
+  font: 12px/1.6 var(--ui-font-mono);
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 10px 12px;
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  margin: 6px 0;
+}
+

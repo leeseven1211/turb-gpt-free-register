@@ -1,0 +1,208 @@
+.tc-detail-dialog .tc-step-select {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  align-items: center;
+  text-align: left;
+  gap: 4px 7px;
+  border: 0;
+  background: transparent;
+  padding: 9px 10px;
+  flex: 1;
+  min-width: 0;
+  border-radius: 0;
+}
+
+.tc-detail-dialog .tc-step-select:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: transparent;
+}
+
+.tc-step-select strong {
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tc-step-meta {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  color: var(--ui-color-text-secondary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tc-step-meta small {
+  font-size: inherit;
+}
+
+.tc-step-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ui-color-text-secondary);
+  flex-shrink: 0;
+}
+
+.tc-step-deps {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.tc-step-dep-chip {
+  font-style: normal;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  color: #334155;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tc-detail-dialog .tc-step-inspect {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 30px;
+  min-height: 32px;
+  padding: 2px 6px;
+  border: 0;
+  border-left: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 0;
+  background: transparent;
+  color: rgba(15, 23, 42, 0.48);
+}
+
+.tc-detail-dialog .tc-step-inspect:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.52);
+  border-color: rgba(15, 23, 42, 0.08);
+  color: var(--ui-color-text);
+}
+
+/* 折叠依赖与执行记录面板 ------------------------------------------------- */
+.tc-flow-relations {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.tc-flow-relations > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+  list-style: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.tc-flow-relations > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tc-flow-relations > summary::before {
+  content: "▸";
+  font-size: 11px;
+  color: var(--ui-color-text-muted);
+  transition: transform 0.15s ease;
+}
+
+.tc-flow-relations[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.tc-flow-relations > summary:hover {
+  border-color: var(--ui-color-brand);
+  color: var(--ui-color-text);
+}
+
+.tc-flow-relations[open] > summary {
+  border-color: #c7d2fe;
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.tc-flow-relations__count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tc-flow-relations[open] .tc-flow-relations__count {
+  background: rgba(255, 255, 255, 0.85);
+  color: #4338ca;
+}
+
+.tc-flow-relations__panel {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.tc-flow-relations__hint {
+  margin: 0 0 10px;
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+}
+
+.tc-flow-relations__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.tc-flow-relation {
+  padding: 10px 12px;
+  border: 1px solid #e5e8ef;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.tc-flow-relation__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tc-flow-relation__head > strong {
+  font-weight: 620;
+  color: var(--ui-color-text);
+}
+
+.tc-flow-relation__status {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  font-size: 11px;
+  color: var(--ui-color-text-secondary);
+}
+

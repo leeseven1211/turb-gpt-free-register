@@ -1,0 +1,245 @@
+.tc-detail-dialog,
+.tc-step-dialog {
+  color: var(--ui-color-text);
+  background: var(--ui-color-surface);
+  border: 1px solid #dbe2ec;
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.2), 0 4px 16px rgba(15, 23, 42, 0.08);
+  font: inherit;
+  padding: 0;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+}
+
+.tc-detail-dialog {
+  width: 1180px;
+  height: min(900px, calc(100dvh - 48px));
+  overflow: hidden;
+}
+
+.tc-detail-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.tc-detail-dialog::backdrop,
+.tc-step-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(2px);
+}
+
+.tc-detail-dialog button,
+.tc-step-dialog button {
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: 8px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  padding: 5px 12px;
+  min-height: 32px;
+  line-height: 1.35;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tc-detail-dialog button:hover:not(:disabled),
+.tc-step-dialog button:hover:not(:disabled) {
+  background: var(--ui-color-surface-subtle);
+  border-color: var(--ui-color-brand);
+}
+
+.tc-detail-dialog button:disabled,
+.tc-step-dialog button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.tc-detail-dialog :is(button, a, input, select, summary, [tabindex]):focus-visible,
+.tc-step-dialog :is(button, a, summary):focus-visible {
+  outline: 2px solid var(--ui-color-brand);
+  outline-offset: 2px;
+}
+
+.tc-detail-dialog h2,
+.tc-detail-dialog h3,
+.tc-step-dialog h3,
+.tc-step-dialog h4 {
+  margin: 0;
+  font-weight: 650;
+}
+
+/* 顶栏 --------------------------------------------------------------------- */
+.tc-detail-header {
+  display: grid;
+  grid-template-columns: auto minmax(72px, 1fr) auto auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 24px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-bottom: 1px solid #e2e8f0;
+  flex-shrink: 0;
+}
+
+.tc-detail-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.tc-detail-header h2 span {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid #c7d2fe;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.tc-detail-target {
+  min-width: 0;
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #334155;
+  font-family: var(--ui-font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.tc-detail-target:focus {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tc-detail-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.tc-detail-status strong {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.tc-detail-status--success strong {
+  background: #ecfdf5;
+  border-color: #86efac;
+  color: #047857;
+}
+
+.tc-detail-status--danger strong {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.tc-detail-status--active strong {
+  background: #eef2ff;
+  border-color: #a5b4fc;
+  color: #3730a3;
+}
+
+.tc-detail-status--warning strong {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #b45309;
+}
+
+.tc-detail-status > span {
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tc-detail-header-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.tc-detail-header-actions > button {
+  height: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.tc-detail-run {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ui-color-text-secondary);
+}
+
+.tc-detail-run select {
+  font: inherit;
+  height: 32px;
+  min-height: 32px;
+  max-width: 185px;
+  padding: 4px 24px 4px 10px;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: 8px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+}
+
+.tc-detail-error {
+  background: var(--ui-color-danger-soft);
+  color: #a12634;
+  padding: 8px 12px;
+  margin: 8px 24px;
+  border: 1px solid var(--ui-color-danger);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+
+.tc-detail-error button {
+  margin-left: 12px;
+}
+
+.tc-detail-notice,
+.tc-detail-muted {
+  color: var(--ui-color-text-secondary);
+  margin: 8px 0;
+}
+
+.tc-detail-dialog > .tc-detail-notice {
+  margin: 8px 24px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 12.5px;
+}
+

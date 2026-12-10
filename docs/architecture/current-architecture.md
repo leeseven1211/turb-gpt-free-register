@@ -17,6 +17,8 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 任务中心列表以 `/api/operations` 为例。路由解析查询参数，`query_service.list_operations` 调用任务仓储读取当前页，再按请求决定是否包含分面、批次和公开字段。任务操作另由 action service 处理。[任务路由](../../webui/routes/operations.py) · [查询服务](../../core/operations/query_service.py) · [操作服务](../../core/operations/action_service.py)
 
+任务详情由 `useTaskDetail` 持有 Task/Run 会话、可见性、统一取消边界、进度和刷新轮询；事件与日志窗口分别持有游标、在途读取及静默反馈，日志搜索和阶段筛选归日志窗口。展示门面保留原导出，标签、通用展示与业务结果分开；详情 CSS 入口按原级联顺序导入各职责样式。[详情状态](../../frontend/src/features/tasks/detail/useTaskDetail.ts) · [事件窗口](../../frontend/src/features/tasks/detail/useTaskEventStream.ts) · [日志窗口](../../frontend/src/features/tasks/detail/useTaskLogStream.ts) · [展示门面](../../frontend/src/features/tasks/presentation.ts) · [样式入口](../../frontend/src/features/tasks/detail/detail.css)
+
 账号列表和状态轮询在 API 客户端共用查询序列化器，分别调用列表与状态读取端点。API 层持有生成的查询类型别名和序列化接口；领域适配器保留视图范围、规范化、URL 回放及原查询类型出口，继续委托旧宿主的唯一实现。账号筛选的字段声明、查询规范化和 SQL 谓词有独立入口。[客户端](../../frontend/src/api/accounts.ts) · [客户端查询契约](../../frontend/src/api/accounts/query.ts) · [领域适配器](../../frontend/src/features/accounts/queryAdapter.ts) · [HTTP 路由](../../webui/routes/accounts.py) · [字段声明](../../contracts/account_filters.py) · [查询规范化](../../core/accounts/query.py) · [SQL 谓词](../../core/storage/accounts/query.py)
 
 配置 API 持有字段元数据、保存请求/响应及客户端接口类型，领域层持有草稿、密钥编辑、保存结果和 Vue 状态。原领域契约入口继续转导出传输类型。[配置客户端](../../frontend/src/api/config.ts) · [传输契约](../../frontend/src/api/config/contracts.ts) · [草稿契约](../../frontend/src/features/config/contracts.ts)

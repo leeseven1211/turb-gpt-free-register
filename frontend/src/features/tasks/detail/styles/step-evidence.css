@@ -1,0 +1,105 @@
+/* 步骤证据子弹窗 ----------------------------------------------------------- */
+.tc-step-dialog {
+  width: 680px;
+}
+
+.tc-step-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.tc-step-dialog > header {
+  padding: 14px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.tc-step-dialog h3 {
+  font-size: 16px;
+}
+
+.tc-step-dialog-body {
+  padding: 16px 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.tc-step-evidence__summary {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: var(--ui-color-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.tc-detail-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.tc-detail-facts > div {
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.tc-detail-facts dt {
+  color: var(--ui-color-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.tc-detail-facts dd {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ui-color-text);
+  overflow-wrap: anywhere;
+}
+
+.tc-attempt-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+
+.tc-attempt-list > li {
+  padding: 11px 13px;
+  margin-bottom: 8px;
+  border: 1px solid #e5e8ef;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.tc-attempt-list p {
+  margin: 6px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tc-child-step {
+  border-left: 2.5px solid #cbd5e1;
+  padding-left: 12px;
+  margin-top: 14px;
+}
+
+.tc-child-step h4 {
+  font-size: 14px;
+}
+
+.tc-child-step h4 span {
+  font-size: 12px;
+  color: var(--ui-color-text-secondary);
+  margin-left: 10px;
+}
+

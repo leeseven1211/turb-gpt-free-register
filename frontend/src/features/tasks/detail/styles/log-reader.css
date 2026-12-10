@@ -1,0 +1,16 @@
+/* 连续文本日志保留堆栈换行，原始 JSON 作为独立查看方式。 */
+.tc-log-toolbar {display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}
+.tc-log-search {display:flex;flex-wrap:wrap;flex:1;gap:6px;min-width:220px}
+.tc-log-search input {flex:1;min-width:160px}
+.tc-log-view {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tc-log-view button[aria-pressed="true"] {color:var(--ui-color-brand);background:var(--ui-color-brand-soft)}
+.tc-log-view a {font-size:12px}
+.tc-detail-dialog .tc-log-message {border:0;background:none;margin:3px 0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ui-color-text)}
+.tc-detail-dialog .tc-log-raw {white-space:pre-wrap;overflow-wrap:anywhere}
+.tc-log-line {border-radius:0;box-shadow:none;border-width:0 0 1px;padding:8px 4px}
+.tc-log-truncation {font-size:12px;color:var(--ui-color-warning,#92400e)}
+@media (max-width:600px) {.tc-log-toolbar,.tc-log-search {align-items:stretch;width:100%;min-width:0}.tc-log-search input {min-width:0}}
+@media (max-width:600px) {
+  .tc-log-search {flex:1 0 100%}
+  .tc-log-view {width:100%}
+}

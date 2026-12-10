@@ -1,0 +1,57 @@
+/* 运行日志卡片行 */
+.tc-log-line {
+  margin-bottom: 6px;
+  padding: 9px 12px;
+  border: 1px solid #e5e8ef;
+  border-radius: 8px;
+  background: #ffffff;
+  font-family: var(--ui-font-mono);
+  font-size: 12px;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.tc-log-line:hover {
+  border-color: #cbd5e1;
+  background: #fcfdff;
+}
+
+.tc-log-line[data-level="ERROR"] {
+  border-color: #fecaca;
+  background: #fffafa;
+}
+
+.tc-log-line .tc-event-meta {
+  font-family: var(--ui-font-sans);
+}
+
+.tc-log-level {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-family: var(--ui-font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.tc-log-level[data-level="ERROR"] {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.tc-log-level[data-level="WARN"],
+.tc-log-level[data-level="WARNING"] {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.tc-log-stage {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+}
+
