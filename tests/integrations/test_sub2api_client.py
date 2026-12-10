@@ -14,9 +14,10 @@ from core.integrations.sub2api import client
 class Sub2ApiClientTests(unittest.TestCase):
     def setUp(self):
         self.auth = {"email": "user@example.test", "access_token": "new-access", "refresh_token": "new-refresh"}
+        self.workspace_auth = {**self.auth, "account_id": "same-provider-account", "chatgpt_user_id": "same-member"}
         self.remote = {
             "id": 41, "name": "oauth---user@example.test", "platform": "openai", "type": "oauth", "status": "error",
-            "credentials": {"email": "user@example.test", "access_token": "old-access", "model_mapping": {"custom": "upstream"}, "chatgpt_account_id": "old-account"},
+            "credentials": {"email": "user@example.test", "access_token": "old-access", "model_mapping": {"custom": "upstream"}},
             "extra": {"device": "existing-device"}, "concurrency": 9, "priority": 70, "group_ids": [8], "proxy_id": 2, "load_factor": 150,
         }
         self.config = patch.multiple(cfg, create=True, SUB2API_API_BASE="https://sub2.example/prefix/", SUB2API_API_URL="", SUB2API_API_KEY="synthetic-key", SUB2API_API_TIMEOUT=12,
@@ -29,17 +30,19 @@ class Sub2ApiClientTests(unittest.TestCase):
         return Mock(status_code=status, json=Mock(return_value={"code": 0, "data": data}), text="synthetic-private-response")
 
     def test_target_update_preserves_settings_and_oauth_identity_fields(self):
-        with patch.object(client.requests, "get", return_value=self.response(self.remote)), patch.object(client.requests, "put", return_value=self.response({})) as put, patch.object(client.requests, "post", return_value=self.response({})) as post:
-            result = client.update_and_enable_configured_account(self.auth, 41)
+        auth = {**self.auth, "account_id": "same-account", "chatgpt_user_id": "same-member"}
+        remote = {**self.remote, "credentials": {**self.remote["credentials"], "chatgpt_account_id": "same-account", "chatgpt_user_id": "same-member"}}
+        with patch.object(client.requests, "get", return_value=self.response(remote)), patch.object(client.requests, "put", return_value=self.response({})) as put, patch.object(client.requests, "post", return_value=self.response({})) as post:
+            result = client.update_and_enable_configured_account(auth, 41)
         payload = put.call_args.kwargs["json"]
-        self.assertEqual(payload, {"credentials": {**self.remote["credentials"], "access_token": "new-access", "refresh_token": "new-refresh"}})
+        self.assertEqual(payload, {"credentials": {**remote["credentials"], "access_token": "new-access", "refresh_token": "new-refresh"}})
         self.assertTrue(result["uploaded"])
         self.assertTrue(result["enabled"])
         self.assertEqual([c.args[0].rsplit("/", 1)[-1] for c in post.call_args_list], ["clear-error", "schedulable"])
         self.assertNotIn("new-refresh", str(result))
 
     def test_missing_target_reconciles_only_one_healthy_identical_oauth_account(self):
-        auth = {**self.auth, "account_id": "same-provider-account"}
+        auth = self.workspace_auth
         replacement = {
             **self.remote, "id": 42, "status": "active", "schedulable": True,
             "credentials": {**auth, "chatgpt_account_id": "same-provider-account"},
@@ -54,7 +57,7 @@ class Sub2ApiClientTests(unittest.TestCase):
         post.assert_not_called()
 
     def test_replacement_uses_existing_full_inventory_without_listing_again(self):
-        auth = {**self.auth, "account_id": "same-provider-account"}
+        auth = self.workspace_auth
         replacement = {
             **self.remote, "id": 42, "status": "active", "schedulable": True,
             "credentials": {**auth, "chatgpt_account_id": "same-provider-account"},
@@ -69,10 +72,10 @@ class Sub2ApiClientTests(unittest.TestCase):
         )
 
     def test_redacted_account_detail_requires_followup_sync_instead_of_token_equality(self):
-        auth = {**self.auth, "account_id": "same-provider-account"}
+        auth = self.workspace_auth
         replacement = {
             **self.remote, "id": 42, "status": "active", "schedulable": True,
-            "credentials": {"email": self.auth["email"], "chatgpt_account_id": "same-provider-account"},
+            "credentials": {"email": self.auth["email"], "chatgpt_account_id": "same-provider-account", "chatgpt_user_id": "same-member"},
             "credentials_status": {"has_access_token": True, "has_refresh_token": True},
         }
         with patch.object(client.requests, "get", side_effect=[
@@ -85,10 +88,10 @@ class Sub2ApiClientTests(unittest.TestCase):
         post.assert_not_called()
 
     def test_redacted_candidate_requires_present_credentials_and_unique_provider_identity(self):
-        auth = {**self.auth, "account_id": "same-provider-account"}
+        auth = self.workspace_auth
         replacement = {
             **self.remote, "id": 42, "status": "active", "schedulable": True,
-            "credentials": {"email": self.auth["email"], "chatgpt_account_id": "same-provider-account"},
+            "credentials": {"email": self.auth["email"], "chatgpt_account_id": "same-provider-account", "chatgpt_user_id": "same-member"},
             "credentials_status": {"has_access_token": True, "has_refresh_token": True},
         }
         for change in [
@@ -110,7 +113,7 @@ class Sub2ApiClientTests(unittest.TestCase):
             self.assertIsNone(client.find_confirmed_replacement(auth, 41))
 
     def test_missing_target_keeps_retry_without_unique_same_credential_evidence(self):
-        auth = {**self.auth, "account_id": "same-provider-account"}
+        auth = self.workspace_auth
         replacement = {
             **self.remote, "id": 42, "status": "active", "schedulable": True,
             "credentials": {**auth, "chatgpt_account_id": "same-provider-account"},
@@ -138,11 +141,12 @@ class Sub2ApiClientTests(unittest.TestCase):
         get.assert_not_called()
 
     def test_target_update_maps_codex_fields_and_ignores_unrelated_local_fields(self):
-        auth = {**self.auth, "account_id": "new-account", "expired": "2026-12-01T00:00:00Z", "type": "codex", "model_mapping": {"unsafe": "override"}, "extra": {"unsafe": True}}
-        with patch.object(client.requests, "get", return_value=self.response(self.remote)), patch.object(client.requests, "put", return_value=self.response({})) as put, patch.object(client.requests, "post", return_value=self.response({})):
+        auth = {**self.auth, "account_id": "same-account", "chatgpt_user_id": "same-member", "expired": "2026-12-01T00:00:00Z", "type": "codex", "model_mapping": {"unsafe": "override"}, "extra": {"unsafe": True}}
+        remote = {**self.remote, "credentials": {**self.remote["credentials"], "chatgpt_account_id": "same-account", "chatgpt_user_id": "same-member"}}
+        with patch.object(client.requests, "get", return_value=self.response(remote)), patch.object(client.requests, "put", return_value=self.response({})) as put, patch.object(client.requests, "post", return_value=self.response({})):
             client.update_and_enable_configured_account(auth, 41)
         payload = put.call_args.kwargs["json"]
-        self.assertEqual(payload["credentials"]["chatgpt_account_id"], "new-account")
+        self.assertEqual(payload["credentials"]["chatgpt_account_id"], "same-account")
         self.assertEqual(payload["credentials"]["expires_at"], "2026-12-01T00:00:00Z")
         self.assertEqual(payload["credentials"]["model_mapping"], {"custom": "upstream"})
         self.assertNotIn("extra", payload)
@@ -157,7 +161,7 @@ class Sub2ApiClientTests(unittest.TestCase):
             },
         }
         token = synthetic_jwt(claims)
-        remote = {**self.remote, "credentials": {**self.remote["credentials"], "client_id": "existing-client", "plan_type": "free", "organization_id": "old-org"}}
+        remote = {**self.remote, "credentials": {**self.remote["credentials"], "chatgpt_account_id": "jwt-account", "chatgpt_user_id": "jwt-user", "client_id": "existing-client", "plan_type": "free", "organization_id": "old-org"}}
         auth = {**self.auth, "id_token": token}
         with patch.object(client.requests, "get", return_value=self.response(remote)), patch.object(client.requests, "put", return_value=self.response({})) as put, patch.object(client.requests, "post", return_value=self.response({})):
             client.update_and_enable_configured_account(auth, 41)
@@ -171,17 +175,18 @@ class Sub2ApiClientTests(unittest.TestCase):
 
     def test_target_update_explicit_metadata_overrides_jwt_and_missing_claims_preserve_remote(self):
         auth = {
-            **self.auth, "id_token": synthetic_jwt({"sub": "jwt-user", "https://api.openai.com/auth": {"chatgpt_plan_type": "free", "poid": "jwt-org"}}),
+            **self.auth, "account_id": "same-account", "id_token": synthetic_jwt({"sub": "jwt-user", "https://api.openai.com/auth": {"chatgpt_plan_type": "free", "poid": "jwt-org"}}),
             "chatgpt_user_id": "explicit-user", "plan_type": "plus", "organization_id": "explicit-org", "client_id": "explicit-client",
         }
-        with patch.object(client.requests, "get", return_value=self.response(self.remote)), patch.object(client.requests, "put", return_value=self.response({})) as put, patch.object(client.requests, "post", return_value=self.response({})):
+        remote = {**self.remote, "credentials": {**self.remote["credentials"], "chatgpt_account_id": "same-account", "chatgpt_user_id": "explicit-user"}}
+        with patch.object(client.requests, "get", return_value=self.response(remote)), patch.object(client.requests, "put", return_value=self.response({})) as put, patch.object(client.requests, "post", return_value=self.response({})):
             client.update_and_enable_configured_account(auth, 41)
         credentials = put.call_args.kwargs["json"]["credentials"]
         self.assertEqual(credentials["chatgpt_user_id"], "explicit-user")
         self.assertEqual(credentials["plan_type"], "plus")
         self.assertEqual(credentials["organization_id"], "explicit-org")
         self.assertEqual(credentials["client_id"], "explicit-client")
-        self.assertEqual(credentials["chatgpt_account_id"], "old-account")
+        self.assertEqual(credentials["chatgpt_account_id"], "same-account")
 
     def test_explicit_upload_options_are_normalized_and_applied(self):
         with patch.multiple(cfg, SUB2API_UPLOAD_GROUP_IDS="4, 7,4", SUB2API_UPLOAD_PROXY_ID="3", SUB2API_UPLOAD_CONCURRENCY="6", SUB2API_UPLOAD_PRIORITY="0", SUB2API_UPLOAD_LOAD_FACTOR="125", SUB2API_UPLOAD_MODELS="gpt-a\ngpt-b,gpt-a"):
@@ -479,7 +484,11 @@ class Sub2ApiClientTests(unittest.TestCase):
 
     def test_ambiguous_email_match_does_not_import_or_update(self):
         duplicate = {**self.remote, "id": 42}
-        with patch.object(client.requests, "get", return_value=self.response({"items": [self.remote, duplicate], "pages": 1})), patch.object(client.requests, "post") as post, patch.object(client.requests, "put") as put:
+        get_responses = [
+            self.response({"items": [self.remote, duplicate], "pages": 1}),
+            self.response(self.remote), self.response(duplicate),
+        ]
+        with patch.object(client.requests, "get", side_effect=get_responses), patch.object(client.requests, "post") as post, patch.object(client.requests, "put") as put:
             with self.assertRaises(client.Sub2ApiSyncError) as raised:
                 client.upload_and_enable_configured_codex_oauth_credential(self.auth)
         self.assertEqual(raised.exception.code, "sub2api_account_ambiguous")
@@ -559,13 +568,52 @@ class Sub2ApiClientTests(unittest.TestCase):
         self.assertEqual(raised.exception.backend_identity, client.configured_backend_identity())
         self.assertEqual(post.call_count, 1)
 
-    def test_initial_import_uses_remote_identity_dedup_without_fixed_settings(self):
+    def test_initial_import_only_creates_and_reads_back_without_fixed_settings(self):
         imported = self.response({"total": 1, "created": 1, "updated": 0, "failed": 0, "items": [{"index": 1, "action": "created", "account_id": 41}]})
-        with patch.object(client.requests, "get", return_value=self.response({"items": [], "pages": 1})), patch.object(client.requests, "post", return_value=imported) as post:
-            client.upload_configured_codex_oauth_credential(self.auth)
-        self.assertTrue(post.call_args.kwargs["json"]["update_existing"])
+        reads = [self.response({"items": [], "pages": 1}), self.response(self.remote)]
+        with patch.object(client.requests, "get", side_effect=reads) as get, patch.object(client.requests, "post", return_value=imported) as post:
+            result = client.upload_configured_codex_oauth_credential(self.auth)
+        self.assertFalse(post.call_args.kwargs["json"]["update_existing"])
+        self.assertEqual(result["sub2api_account_id"], 41)
+        self.assertEqual(get.call_count, 2)
         self.assertNotIn("concurrency", post.call_args.kwargs["json"])
         self.assertNotIn("priority", post.call_args.kwargs["json"])
+
+    def test_import_transmits_only_validated_top_level_oauth_identity(self):
+        free_token = synthetic_jwt({
+            "email": self.auth["email"],
+            "https://api.openai.com/auth": {"chatgpt_account_id": "free-space", "chatgpt_user_id": "free-user"},
+        })
+        team_token = synthetic_jwt({
+            "email": self.auth["email"],
+            "https://api.openai.com/auth": {"chatgpt_account_id": "team-space", "chatgpt_user_id": "team-user"},
+        })
+        auth = {
+            **self.auth, "access_token": free_token, "id_token": free_token,
+            "account_id": "free-space", "user_id": "free-user", "plan_type": "free",
+            "tokens": {"access_token": team_token, "refreshToken": "team-refresh", "id_token": team_token},
+            "chatgptAccountId": "team-space", "chatgptUserId": "team-user",
+            "user": {"email": "other@example.test"}, "authMode": "agent_identity",
+        }
+        original = json.dumps(auth)
+        remote = {
+            **self.remote, "credentials": {
+                "email": self.auth["email"], "chatgpt_account_id": "free-space", "chatgpt_user_id": "free-user",
+            },
+        }
+        reads = [self.response({"items": [], "pages": 1}), self.response(remote)]
+        imported = self.response({"total": 1, "created": 1, "items": [{"index": 1, "action": "created", "account_id": 41}]})
+        with patch.object(client.requests, "get", side_effect=reads), patch.object(client.requests, "post", return_value=imported) as post:
+            result = client.upload_configured_codex_oauth_credential(auth)
+
+        contents = json.loads(post.call_args.kwargs["json"]["contents"][0])
+        self.assertEqual(contents, {
+            "email": self.auth["email"], "access_token": free_token, "id_token": free_token,
+            "refresh_token": "new-refresh", "account_id": "free-space",
+            "chatgpt_user_id": "free-user", "plan_type": "free",
+        })
+        self.assertEqual(result["sub2api_account_id"], 41)
+        self.assertEqual(json.dumps(auth), original)
 
     def test_post_import_option_failure_preserves_imported_id_and_upload_fact(self):
         imported = self.response({"total": 1, "created": 1, "updated": 0, "failed": 0, "items": [{"index": 1, "action": "created", "account_id": 41}]})
@@ -575,8 +623,8 @@ class Sub2ApiClientTests(unittest.TestCase):
         self.assertTrue(raised.exception.uploaded)
         self.assertEqual(raised.exception.sub2api_account_id, 41)
 
-    def test_email_fallback_strips_known_oauth_name_prefix(self):
-        remote = {**self.remote, "credentials": {"access_token": "old-access"}}
+    def test_email_fallback_uses_explicit_extra_metadata(self):
+        remote = {**self.remote, "credentials": {"access_token": "old-access"}, "extra": {"email": self.auth["email"]}}
         with patch.object(client.requests, "get", return_value=self.response(remote)), patch.object(client.requests, "put", return_value=self.response({})) as put, patch.object(client.requests, "post", return_value=self.response({})):
             result = client.update_and_enable_configured_account(self.auth, 41)
         self.assertTrue(result["enabled"])

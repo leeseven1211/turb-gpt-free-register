@@ -2,7 +2,6 @@
 """sub2api Codex OAuth 凭证导入客户端。"""
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import math
@@ -13,6 +12,13 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import requests
+
+from core.codex.credential_identity import (
+    CredentialIdentity,
+    compare_credential_identities,
+    jwt_oauth_metadata,
+    parse_credential_identity,
+)
 
 
 class Sub2ApiSyncError(RuntimeError):
@@ -441,52 +447,40 @@ def configured_account_exists(account_id: int, *, expected_backend: str | None =
     return True
 
 
-def _validate_credential(auth_json: dict[str, Any], config: _ClientConfig) -> str:
+def _validate_credential(auth_json: dict[str, Any], config: _ClientConfig) -> CredentialIdentity:
     if not isinstance(auth_json, dict) or not any(str(auth_json.get(key) or "").strip() for key in ("refresh_token", "access_token")):
         raise Sub2ApiSyncError("upload", "sub2api_credential_invalid", "Codex OAuth 凭证缺少可上传的 Token", backend_identity=config.backend_identity)
     email = str(auth_json.get("email") or "").strip().casefold()
     if not email or "@" not in email:
         raise Sub2ApiSyncError("resolve_account", "sub2api_credential_identity_missing", "Codex OAuth 凭证缺少有效邮箱", backend_identity=config.backend_identity)
-    return email
+    try:
+        identity = parse_credential_identity(auth_json)
+    except ValueError:
+        raise Sub2ApiSyncError("resolve_account", "sub2api_credential_identity_mismatch", "Codex OAuth 凭证身份字段不一致", backend_identity=config.backend_identity) from None
+    if identity.workspace_id and not identity.user_id:
+        raise Sub2ApiSyncError("resolve_account", "sub2api_credential_identity_missing", "Codex OAuth 凭证缺少空间成员 ID", backend_identity=config.backend_identity)
+    return identity
 
 
-def _jwt_identity_fields(auth_json: dict[str, Any]) -> dict[str, str]:
-    # 与导入接口一致，仅补充新凭据携带的身份元数据；此处不把 claims 当作鉴权证明。
-    fields: dict[str, str] = {}
-    for token_field in ("id_token", "access_token"):
-        token = auth_json.get(token_field)
-        if not isinstance(token, str) or len(parts := token.split(".")) != 3:
-            continue
-        try:
-            claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
-        except (ValueError, UnicodeDecodeError):
-            continue
-        if not isinstance(claims, dict):
-            continue
-        auth = claims.get("https://api.openai.com/auth")
-        auth = auth if isinstance(auth, dict) else {}
-        organizations = auth.get("organizations")
-        organizations = [item for item in organizations if isinstance(item, dict)] if isinstance(organizations, list) else []
-        organization = next((item for item in organizations if item.get("is_default") is True), organizations[0] if organizations else {})
-        candidates = {
-            "chatgpt_account_id": auth.get("chatgpt_account_id"),
-            "chatgpt_user_id": auth.get("chatgpt_user_id") or auth.get("user_id") or claims.get("sub"),
-            "plan_type": auth.get("chatgpt_plan_type"),
-            "organization_id": auth.get("poid") or organization.get("id"),
-        }
-        for key, value in candidates.items():
-            if isinstance(value, str) and value.strip():
-                fields.setdefault(key, value.strip())
-    return fields
+def _remote_identity(remote: dict[str, Any]) -> CredentialIdentity:
+    credentials = remote.get("credentials")
+    extra = remote.get("extra")
+    email = extra.get("email") if isinstance(extra, dict) else None
+    return parse_credential_identity(
+        credentials if isinstance(credentials, dict) else {},
+        fallback_email=email if isinstance(email, str) else "",
+    )
 
 
-def _credentials_payload(auth_json: dict[str, Any], config: _ClientConfig, remote: dict[str, Any]) -> dict[str, Any]:
-    credentials = {**dict(remote.get("credentials") or {}), **_jwt_identity_fields(auth_json)}
+def _credentials_payload(auth_json: dict[str, Any], config: _ClientConfig, remote: dict[str, Any], identity: CredentialIdentity) -> dict[str, Any]:
+    credentials = {**remote["credentials"], **jwt_oauth_metadata(auth_json)}
     for field in _OAUTH_FIELDS:
         if auth_json.get(field) is not None and str(auth_json[field]).strip():
             credentials[field] = auth_json[field]
-    if auth_json.get("account_id"):
-        credentials["chatgpt_account_id"] = auth_json["account_id"]
+    if identity.workspace_id:
+        credentials["chatgpt_account_id"] = identity.workspace_id
+    if identity.user_id:
+        credentials["chatgpt_user_id"] = identity.user_id
     if auth_json.get("expired"):
         credentials["expires_at"] = auth_json["expired"]
     payload = {key: value for key, value in config.options.items() if key != "model_whitelist"}
@@ -498,17 +492,41 @@ def _credentials_payload(auth_json: dict[str, Any], config: _ClientConfig, remot
     return payload
 
 
-def _update_account(config: _ClientConfig, auth_json: dict[str, Any], account_id: int, *, checkpoint: Callable[[], None] | None, enable: bool) -> dict[str, Any]:
-    email = _validate_credential(auth_json, config)
+def _load_update_target(config: _ClientConfig, account_id: int, *, checkpoint: Callable[[], None] | None, bound: bool) -> tuple[dict[str, Any], CredentialIdentity]:
     try:
         account_id = _positive_id(account_id)
     except ValueError:
         raise Sub2ApiSyncError("resolve_account", "sub2api_account_id_invalid", "Sub2API 目标账号 ID 无效", backend_identity=config.backend_identity) from None
-    remote = _request_json(config, "get", f"{_ACCOUNTS_PATH}/{account_id}", stage="resolve_account", checkpoint=checkpoint, account_id=account_id)
-    if not isinstance(remote, dict) or str(remote.get("id")) != str(account_id) or str(remote.get("platform") or "").lower() != "openai" or str(remote.get("type") or "").lower() != "oauth" or _remote_email(remote) != email or not isinstance(remote.get("credentials"), dict):
-        raise Sub2ApiSyncError("resolve_account", "sub2api_account_identity_mismatch", "Sub2API 目标账号身份、平台或类型不匹配", sub2api_account_id=account_id, backend_identity=config.backend_identity)
-    payload = _credentials_payload(auth_json, config, remote)
-    _request_json(config, "put", f"/api/v1/admin/accounts/{account_id}", stage="upload", checkpoint=checkpoint, account_id=account_id, json=payload)
+    try:
+        remote = _request_json(config, "get", f"{_ACCOUNTS_PATH}/{account_id}", stage="resolve_account", checkpoint=checkpoint, account_id=account_id)
+    except Exception as exc:
+        if not bound and hasattr(exc, "sub2api_account_id"):
+            exc.sub2api_account_id = None
+        raise
+    if (
+        isinstance(remote, dict) and str(remote.get("id")) == str(account_id)
+        and str(remote.get("platform") or "").lower() == "openai"
+        and str(remote.get("type") or "").lower() == "oauth"
+        and isinstance(remote.get("credentials"), dict)
+    ):
+        try:
+            return remote, _remote_identity(remote)
+        except ValueError:
+            pass
+    raise _target_identity_error(config, account_id=account_id if bound else None)
+
+
+def _target_identity_error(config: _ClientConfig, *, account_id: int | None = None) -> Sub2ApiSyncError:
+    return Sub2ApiSyncError(
+        "resolve_account", "sub2api_account_identity_mismatch", "Sub2API 目标账号身份不一致或证据不足",
+        sub2api_account_id=account_id, backend_identity=config.backend_identity,
+    )
+
+
+def _write_account(config: _ClientConfig, auth_json: dict[str, Any], identity: CredentialIdentity, remote: dict[str, Any], *, checkpoint: Callable[[], None] | None, enable: bool) -> dict[str, Any]:
+    account_id = _positive_id(remote["id"])
+    payload = _credentials_payload(auth_json, config, remote, identity)
+    _request_json(config, "put", f"{_ACCOUNTS_PATH}/{account_id}", stage="upload", checkpoint=checkpoint, account_id=account_id, json=payload)
     if enable:
         _enable_account(config, account_id, checkpoint)
     return {"ok": True, "status": "success", "uploaded": True, "enabled": enable, "sub2api_account_id": account_id, "backend_identity": config.backend_identity, "created": 0, "updated": 1}
@@ -521,7 +539,12 @@ def _enable_account(config: _ClientConfig, account_id: int, checkpoint: Callable
 
 def update_and_enable_configured_account(auth_json: dict[str, Any], account_id: int, *, checkpoint: Callable[[], None] | None = None, expected_backend: str | None = None) -> dict[str, Any]:
     """校验指定远端账号后增量更新凭据、清错并恢复调度。"""
-    return _update_account(_capture_config(expected_backend), auth_json, account_id, checkpoint=checkpoint, enable=True)
+    config = _capture_config(expected_backend)
+    identity = _validate_credential(auth_json, config)
+    remote, target = _load_update_target(config, account_id, checkpoint=checkpoint, bound=True)
+    if compare_credential_identities(identity, target) != "same":
+        raise _target_identity_error(config, account_id=_positive_id(account_id))
+    return _write_account(config, auth_json, identity, remote, checkpoint=checkpoint, enable=True)
 
 
 @dataclass(frozen=True)
@@ -539,18 +562,17 @@ def find_confirmed_replacement(
 ) -> ReplacementCandidate | None:
     """只读确认唯一健康的同身份目标；隐藏凭据时要求继续实际同步。"""
     config = _capture_config(expected_backend)
-    email = _validate_credential(auth_json, config)
-    identity = str(auth_json.get("account_id") or auth_json.get("chatgpt_account_id") or "").strip()
-    if not identity or not all(
+    identity = _validate_credential(auth_json, config)
+    if not identity.workspace_id or not all(
         str(auth_json.get(field) or "").strip() for field in ("access_token", "refresh_token")
     ):
         return None
     matches = []
     identity_candidates = 0
     candidates = (
-        [remote_id for remote_id, address in account_inventory.items() if address == email]
+        [remote_id for remote_id, address in account_inventory.items() if address == identity.email]
         if account_inventory is not None else
-        [_positive_id(row["id"]) for row in _list_accounts(config, email=email, checkpoint=checkpoint)]
+        [_positive_id(row["id"]) for row in _list_accounts(config, email=identity.email, checkpoint=checkpoint)]
     )
     for remote_id in candidates:
         if remote_id == missing_account_id:
@@ -562,7 +584,6 @@ def find_confirmed_replacement(
         credentials = remote.get("credentials") if isinstance(remote, dict) else None
         if not isinstance(credentials, dict):
             continue
-        remote_identity = str(credentials.get("chatgpt_account_id") or credentials.get("account_id") or "").strip()
         if (
             str(remote.get("id")) != str(remote_id)
             or str(remote.get("platform") or "").lower() != "openai"
@@ -570,9 +591,15 @@ def find_confirmed_replacement(
             or str(remote.get("status") or "").lower() != "active"
             or remote.get("schedulable") is not True
             or remote.get("error_message")
-            or _remote_email(remote) != email
-            or remote_identity != identity
         ):
+            continue
+        try:
+            relation = compare_credential_identities(identity, _remote_identity(remote))
+        except ValueError:
+            return None
+        if relation == "unconfirmed":
+            return None
+        if relation != "same":
             continue
         identity_candidates += 1
         fields = ("access_token", "refresh_token")
@@ -594,39 +621,69 @@ def find_confirmed_replacement(
 
 def _configured_upload(auth_json: dict[str, Any], *, checkpoint: Callable[[], None] | None, enable: bool, expected_backend: str | None = None) -> dict[str, Any]:
     config = _capture_config(expected_backend)
-    email = _validate_credential(auth_json, config)
-    existing = _list_accounts(config, email=email, checkpoint=checkpoint)
-    if len(existing) > 1:
-        raise Sub2ApiSyncError("resolve_account", "sub2api_account_ambiguous", "Sub2API 中同一邮箱存在多条账号，请按远端 ID 分别同步", backend_identity=config.backend_identity)
-    if existing:
-        return _update_account(config, auth_json, existing[0]["id"], checkpoint=checkpoint, enable=enable)
+    if isinstance(auth_json, dict):
+        auth_json = auth_json.copy()
+    identity = _validate_credential(auth_json, config)
+    existing = _list_accounts(config, checkpoint=checkpoint)
+    matches = []
+    for candidate in existing:
+        if str(candidate.get("type") or "").lower() not in ("", "oauth"):
+            continue
+        try:
+            listed_identity = _remote_identity(candidate)
+        except ValueError:
+            listed_identity = None
+        if listed_identity:
+            if listed_identity.email and listed_identity.email != identity.email:
+                continue
+            # 列表可能省略邮箱；仅在空间明确不同时排除候选。
+            if (
+                not listed_identity.email and listed_identity.workspace_id and identity.workspace_id
+                and listed_identity.workspace_id != identity.workspace_id
+            ):
+                continue
+        remote, target = _load_update_target(config, candidate["id"], checkpoint=checkpoint, bound=False)
+        relation = compare_credential_identities(identity, target)
+        if relation == "unconfirmed" or (listed_identity and listed_identity.email and listed_identity.email != target.email):
+            raise _target_identity_error(config)
+        if relation == "same":
+            matches.append(remote)
+    if len(matches) > 1:
+        raise Sub2ApiSyncError("resolve_account", "sub2api_account_ambiguous", "Sub2API 中同一身份存在多条账号，请按远端 ID 分别同步", backend_identity=config.backend_identity)
+    if matches:
+        return _write_account(config, auth_json, identity, matches[0], checkpoint=checkpoint, enable=enable)
+
     _checkpoint(checkpoint, config=config, stage="upload")
     try:
-        result = upload_codex_oauth_credential(auth_json, f"{config.base}{_IMPORT_PATH}", api_token=config.headers.get("x-api-key"), timeout=config.timeout, upload_options=config.options, request_headers=config.headers)
+        result = upload_codex_oauth_credential(
+            auth_json, f"{config.base}{_IMPORT_PATH}", api_token=config.headers.get("x-api-key"),
+            timeout=config.timeout, upload_options=config.options, request_headers=config.headers,
+        )
     except Exception as exc:
         error = exc if isinstance(exc, Sub2ApiSyncError) else _safe_sync_failure("upload", exc)
         error.backend_identity = config.backend_identity
         raise error from None
     result["backend_identity"] = config.backend_identity
-    data = result.get("response", {}).get("data")
-    uploaded = False
+    body = result.get("response", {})
+    data = body.get("data", body)
     try:
         if not isinstance(data, dict):
             raise ValueError
-        counters = {key: int(data.get(key) or 0) for key in ("total", "created", "updated", "failed", "skipped")}
-        uploaded = counters["total"] == 1 and counters["created"] + counters["updated"] == 1 and counters["failed"] == 0
+        counters = tuple(int(data.get(key) or 0) for key in ("total", "created", "updated", "failed", "skipped"))
         items = data.get("items")
-        if counters["skipped"] or not uploaded or not isinstance(items, list) or len(items) != 1:
+        if counters != (1, 1, 0, 0, 0) or not isinstance(items, list) or len(items) != 1:
             raise ValueError
         item = items[0]
-        action = item.get("action")
-        if item.get("index") != 1 or action not in ("created", "updated") or counters[action] != 1:
+        if item.get("index") != 1 or item.get("action") != "created":
             raise ValueError
         account_id = _positive_id(item.get("account_id"))
+        if any(_positive_id(row["id"]) == account_id for row in existing):
+            raise ValueError
     except (ValueError, TypeError, AttributeError):
-        if not enable and not config.options:
-            return result
-        raise Sub2ApiSyncError("resolve_account", "sub2api_import_result_invalid", "Sub2API 导入结果无法唯一确认成功账号", uploaded=uploaded, backend_identity=config.backend_identity) from None
+        raise Sub2ApiSyncError("resolve_account", "sub2api_import_result_invalid", "Sub2API 导入结果无法唯一确认新建账号", backend_identity=config.backend_identity) from None
+    remote, target = _load_update_target(config, account_id, checkpoint=checkpoint, bound=False)
+    if compare_credential_identities(identity, target) != "same":
+        raise _target_identity_error(config)
     if not enable and not config.options:
         # 手动导入不执行恢复请求；仅在回执唯一确认成功账号时补回远端 ID。
         result["sub2api_account_id"] = account_id
@@ -634,7 +691,7 @@ def _configured_upload(auth_json: dict[str, Any], *, checkpoint: Callable[[], No
     # 导入接口不保证支持所有可选设置；按导入结果确认的原 ID 增量应用。
     if config.options:
         try:
-            updated = _update_account(config, auth_json, account_id, checkpoint=checkpoint, enable=enable)
+            updated = _write_account(config, auth_json, identity, remote, checkpoint=checkpoint, enable=enable)
         except Exception as exc:
             if isinstance(exc, Sub2ApiSyncError):
                 exc.uploaded = True
@@ -644,10 +701,10 @@ def _configured_upload(auth_json: dict[str, Any], *, checkpoint: Callable[[], No
                 exc.sub2api_account_id = account_id
             exc.backend_identity = config.backend_identity
             raise
-        updated.update(created=counters["created"], updated=counters["updated"])
+        updated.update(created=1, updated=0)
         return updated
     _enable_account(config, account_id, checkpoint)
-    return {"ok": True, "status": "success", "uploaded": True, "enabled": True, "sub2api_account_id": account_id, "backend_identity": config.backend_identity, "created": counters["created"], "updated": counters["updated"]}
+    return {"ok": True, "status": "success", "uploaded": True, "enabled": True, "sub2api_account_id": account_id, "backend_identity": config.backend_identity, "created": 1, "updated": 0}
 
 
 def upload_and_enable_configured_codex_oauth_credential(auth_json: dict[str, Any], *, checkpoint: Callable[[], None] | None = None, expected_backend: str | None = None) -> dict[str, Any]:
@@ -694,21 +751,35 @@ def upload_codex_oauth_credential(
     """把 Codex OAuth JSON 导入 sub2api 的 Codex Session 接口。"""
     if not isinstance(auth_json, dict):
         raise ValueError("Codex OAuth 凭证必须是 JSON 对象")
-    refresh_token = str(auth_json.get("refresh_token") or "").strip()
-    access_token = str(auth_json.get("access_token") or "").strip()
-    if not refresh_token and not access_token:
+    # 远端会优先读取某些嵌套字段，导入内容只保留核对过的顶层 OAuth 表示。
+    contents = {}
+    for key in ("access_token", "refresh_token", "id_token", "plan_type", "organization_id", "auth_provider", "expires_at", "expires"):
+        value = auth_json.get(key)
+        if isinstance(value, str) and value.strip():
+            contents[key] = value.strip()
+    if not (contents.get("refresh_token") or contents.get("access_token")):
         raise ValueError("Codex OAuth 凭证缺少 refresh_token/access_token")
+    for key in ("expires_at", "expires"):
+        value = auth_json.get(key)
+        if type(value) in (int, float):
+            contents[key] = value
 
     url = str(api_url or "").strip()
     if not url:
         raise ValueError("SUB2API_API_BASE 为空，无法上传到 sub2api")
 
-    email = str(auth_json.get("email") or "").strip()
-    account_id = str(auth_json.get("account_id") or "").strip()
+    identity = parse_credential_identity(auth_json)
+    for key, value in (
+        ("email", identity.email), ("account_id", identity.workspace_id), ("chatgpt_user_id", identity.user_id),
+    ):
+        if value:
+            contents[key] = value
+    email = str(auth_json.get("email") or "").strip() or identity.email
+    account_id = identity.workspace_id
     payload = {
-        "contents": [json.dumps(auth_json, ensure_ascii=False)],
+        "contents": [json.dumps(contents, ensure_ascii=False)],
         "name": email or (f"codex-{account_id[:8]}" if account_id else "codex-oauth"),
-        "update_existing": True,
+        "update_existing": False,
         "confirm_mixed_channel_risk": True,
     }
     headers = {

@@ -42,7 +42,7 @@ class Sub2ApiUploadTests(unittest.TestCase):
         _, kwargs = post.call_args
         self.assertEqual(kwargs["headers"]["x-api-key"], "admin-key")
         self.assertEqual(kwargs["json"]["name"], "codex@example.com")
-        self.assertTrue(kwargs["json"]["update_existing"])
+        self.assertFalse(kwargs["json"]["update_existing"])
         imported = json.loads(kwargs["json"]["contents"][0])
         self.assertEqual(imported["refresh_token"], "refresh-token")
 
@@ -83,7 +83,7 @@ class Sub2ApiUploadAndEnableTests(unittest.TestCase):
         )
         self.config_patch.start()
         self.addCleanup(self.config_patch.stop)
-        list_patch = patch.object(sub2api_client.requests, "get", return_value=self.response({"items": [], "pages": 1}))
+        list_patch = patch.object(sub2api_client.requests, "get", side_effect=self.read_account)
         list_patch.start()
         self.addCleanup(list_patch.stop)
 
@@ -93,11 +93,18 @@ class Sub2ApiUploadAndEnableTests(unittest.TestCase):
         response.json.return_value = {"code": 0, "data": data}
         return response
 
-    def imported(self, action="updated", account_id=41):
+    def read_account(self, url, **kwargs):
+        if url.endswith("/accounts"):
+            return self.response({"items": [], "pages": 1})
         return self.response({
-            "total": 1, "created": int(action == "created"), "updated": int(action == "updated"),
-            "failed": 0, "skipped": 0,
-            "items": [{"index": 1, "name": "codex@example.test", "action": action, "account_id": account_id}],
+            "id": int(url.rsplit("/", 1)[1]), "platform": "openai", "type": "oauth",
+            "credentials": {"email": self.auth["email"]},
+        })
+
+    def imported(self, account_id=41):
+        return self.response({
+            "total": 1, "created": 1, "updated": 0, "failed": 0, "skipped": 0,
+            "items": [{"index": 1, "name": "codex@example.test", "action": "created", "account_id": account_id}],
         })
 
     @patch("core.integrations.sub2api.client.requests.post")
@@ -122,7 +129,7 @@ class Sub2ApiUploadAndEnableTests(unittest.TestCase):
 
     @patch("core.integrations.sub2api.client.requests.post")
     def test_created_account_is_also_enabled(self, post):
-        post.side_effect = [self.imported(action="created", account_id=82), self.response({"id": 82}), self.response({"id": 82})]
+        post.side_effect = [self.imported(account_id=82), self.response({"id": 82}), self.response({"id": 82})]
         result = sub2api_client.upload_and_enable_configured_codex_oauth_credential(self.auth)
         self.assertEqual(result["sub2api_account_id"], 82)
         self.assertTrue(result["enabled"])
@@ -139,25 +146,26 @@ class Sub2ApiUploadAndEnableTests(unittest.TestCase):
         self.assertEqual(post.call_args.args[0], "https://sub2.example/api/v1/admin/accounts/import/codex-session")
 
     @patch("core.integrations.sub2api.client.requests.post")
-    def test_manual_import_does_not_guess_id_from_legacy_skipped_or_ambiguous_receipts(self, post):
+    def test_manual_import_rejects_incomplete_skipped_or_ambiguous_receipts(self, post):
         for data in (
             {"total": 1, "created": 1, "updated": 0, "failed": 0},
             {"total": 1, "created": 0, "updated": 0, "failed": 0, "skipped": 1,
              "items": [{"index": 1, "action": "skipped", "account_id": 41}]},
-            {"total": 1, "created": 0, "updated": 1, "failed": 0,
+            {"total": 1, "created": 1, "updated": 0, "failed": 0,
              "items": [
-                 {"index": 1, "action": "updated", "account_id": 41},
-                 {"index": 1, "action": "updated", "account_id": 42},
+                 {"index": 1, "action": "created", "account_id": 41},
+                 {"index": 1, "action": "created", "account_id": 42},
              ]},
         ):
             with self.subTest(data=data):
                 post.reset_mock()
                 post.return_value = self.response(data)
 
-                result = sub2api_client.upload_configured_codex_oauth_credential(self.auth)
+                with self.assertRaises(sub2api_client.Sub2ApiSyncError) as raised:
+                    sub2api_client.upload_configured_codex_oauth_credential(self.auth)
 
-                self.assertTrue(result["uploaded"])
-                self.assertNotIn("sub2api_account_id", result)
+                self.assertEqual(raised.exception.code, "sub2api_import_result_invalid")
+                self.assertIsNone(raised.exception.sub2api_account_id)
                 self.assertEqual(post.call_count, 1)
 
     @patch("core.integrations.sub2api.client.requests.post")
@@ -183,11 +191,11 @@ class Sub2ApiUploadAndEnableTests(unittest.TestCase):
     @patch("core.integrations.sub2api.client.requests.post")
     def test_missing_skipped_or_ambiguous_import_never_resets_account(self, post):
         for data in (
-            {"total": 1, "updated": 1, "failed": 0},
+            {"total": 1, "created": 1, "failed": 0},
             {"total": 1, "updated": 0, "failed": 0, "skipped": 1, "items": [{"index": 1, "action": "skipped", "account_id": 41}]},
-            {"total": 1, "updated": 1, "failed": 0, "items": [{"index": 1, "action": "updated"}]},
-            {"total": 1, "updated": 1, "failed": 0, "items": [{"index": 1, "action": "updated", "account_id": 41}, {"index": 1, "action": "updated", "account_id": 42}]},
-            {"total": 1, "updated": 1, "failed": 0, "items": [{"index": 1, "action": "updated", "account_id": "41/clear-error"}]},
+            {"total": 1, "created": 1, "failed": 0, "items": [{"index": 1, "action": "created"}]},
+            {"total": 1, "created": 1, "failed": 0, "items": [{"index": 1, "action": "created", "account_id": 41}, {"index": 1, "action": "created", "account_id": 42}]},
+            {"total": 1, "created": 1, "failed": 0, "items": [{"index": 1, "action": "created", "account_id": "41/clear-error"}]},
         ):
             with self.subTest(data=data):
                 post.reset_mock()
@@ -229,7 +237,7 @@ class Sub2ApiUploadAndEnableTests(unittest.TestCase):
 
         post.return_value = self.imported()
         cancellation = Cancelled("已取消")
-        checkpoint = Mock(side_effect=[None, None, cancellation])
+        checkpoint = Mock(side_effect=[None, None, None, cancellation])
         with self.assertRaises(Cancelled) as raised:
             sub2api_client.upload_and_enable_configured_codex_oauth_credential(self.auth, checkpoint=checkpoint)
         self.assertIs(raised.exception, cancellation)
@@ -245,7 +253,7 @@ class Sub2ApiUploadAndEnableTests(unittest.TestCase):
 
         lease_loss = LeaseLost("租约已失效")
         post.side_effect = [self.imported(), self.response({"id": 41, "status": "active"})]
-        checkpoint = Mock(side_effect=[None, None, None, lease_loss])
+        checkpoint = Mock(side_effect=[None, None, None, None, lease_loss])
         with self.assertRaises(LeaseLost) as raised:
             sub2api_client.upload_and_enable_configured_codex_oauth_credential(self.auth, checkpoint=checkpoint)
         self.assertIs(raised.exception, lease_loss)
