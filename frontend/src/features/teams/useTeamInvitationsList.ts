@@ -1,0 +1,273 @@
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import type { TeamsApi } from '../../api/teams';
+import type { TeamDecimalId, TeamFacets, TeamInvitationDTO, TeamInvitationsQuery } from './contracts';
+import { TEAM_ACTIVE_EXECUTION_STATUSES } from './statusLabels';
+import { useTeamPolling } from './useTeamPolling';
+import { invitationFilterChips, type TeamInvitationFilters } from './teamInvitationFilters';
+import { useTeamInvitationSelection } from './useTeamInvitationSelection';
+
+export function useTeamInvitationsList(
+  props: { api: TeamsApi; teamId: TeamDecimalId; visible: boolean; joinRequestId?: string },
+  events: { clearJoinRequest(): void; refreshTeam(): void; closeFilters(): void },
+) {
+  const query = reactive<TeamInvitationFilters>({
+    page: 1,
+    page_size: 20,
+    q: '',
+    invitation_state: '',
+    membership_state: '',
+    execution_status: '',
+    stage: '',
+    join_request_id: props.joinRequestId || '',
+  });
+
+  const searchDraft = ref('');
+  const loading = ref(false);
+  const bulkBusy = ref(false);
+  const error = ref('');
+  const items = ref<TeamInvitationDTO[]>([]);
+  const total = ref(0);
+  const facets = ref<TeamFacets>({});
+  const trackedRequestId = ref(props.joinRequestId || '');
+  const requestActive = ref(Boolean(props.joinRequestId));
+  const actingIds = ref<Set<TeamDecimalId>>(new Set());
+
+  const selection = useTeamInvitationSelection(items);
+  const { clearSelection } = selection;
+  const activeFilterChips = computed(() => invitationFilterChips(query));
+
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let activeController: AbortController | null = null;
+  let requestSeq = 0;
+  let operationEpoch = 0;
+
+  function operationScope() {
+    const teamId = props.teamId, epoch = operationEpoch;
+    return { teamId, current: () => epoch === operationEpoch && teamId === props.teamId };
+  }
+
+  const isFiltered = computed(() => activeFilterChips.value.length > 0);
+
+  function removeFilter(key: string): void {
+    if (key === 'q') {
+      clearTimeout(searchTimer);
+      searchDraft.value = '';
+      query.q = '';
+    } else if (key === 'join_request_id') {
+      query.join_request_id = '';
+      events.clearJoinRequest();
+    } else if (key === 'invitation_state') {
+      query.invitation_state = '';
+    } else if (key === 'membership_state') {
+      query.membership_state = '';
+    } else if (key === 'execution_status') {
+      query.execution_status = '';
+    } else if (key === 'stage') {
+      query.stage = '';
+    }
+    query.page = 1;
+    void fetchInvitations();
+  }
+
+  function clearAllFilters(): void {
+    clearTimeout(searchTimer);
+    searchDraft.value = '';
+    query.q = '';
+    query.invitation_state = '';
+    query.membership_state = '';
+    query.execution_status = '';
+    query.stage = '';
+    if (query.join_request_id) {
+      query.join_request_id = '';
+      events.clearJoinRequest();
+    }
+    query.page = 1;
+    void fetchInvitations();
+  }
+
+  function clearSearch(): void {
+    clearTimeout(searchTimer);
+    searchDraft.value = '';
+    if (query.q !== '') {
+      query.q = '';
+      query.page = 1;
+      void fetchInvitations();
+    }
+  }
+
+  function applyBusinessFilter(field: 'invitation_state' | 'membership_state', value: string): void {
+    query[field] = value;
+    query.page = 1;
+    void fetchInvitations();
+  }
+
+  function applyExecutionFilter(field: 'execution_status' | 'stage', value: string): void {
+    query[field] = value;
+    query.page = 1;
+    void fetchInvitations();
+  }
+
+  function handlePageChange(nextPage: number): void {
+    query.page = nextPage;
+    void fetchInvitations();
+  }
+
+  function handleSizeChange(nextSize: number): void {
+    query.page_size = nextSize;
+    query.page = 1;
+    void fetchInvitations();
+  }
+
+  async function fetchInvitations(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<void> {
+    if (!props.visible) return;
+    if (!props.teamId) return;
+    activeController?.abort();
+    const controller = new AbortController();
+    activeController = controller;
+    const seq = ++requestSeq;
+    const teamId = props.teamId;
+
+    if (!options.silent) {
+      loading.value = true;
+    }
+    error.value = '';
+
+    const requestQuery: TeamInvitationsQuery = {
+      page: query.page,
+      page_size: query.page_size,
+      include_facets: String(options.includeFacets ?? 1) as '0' | '1',
+      ...(query.q ? { q: query.q } : {}),
+      ...(query.invitation_state ? { invitation_state: query.invitation_state as NonNullable<TeamInvitationsQuery['invitation_state']> } : {}),
+      ...(query.membership_state ? { membership_state: query.membership_state as NonNullable<TeamInvitationsQuery['membership_state']> } : {}),
+      ...(query.execution_status ? { execution_status: query.execution_status as NonNullable<TeamInvitationsQuery['execution_status']> } : {}),
+      ...(query.stage ? { stage: query.stage as NonNullable<TeamInvitationsQuery['stage']> } : {}),
+      ...(query.join_request_id ? { join_request_id: query.join_request_id } : {}),
+    };
+
+    try {
+      const res = await props.api.listInvitations(teamId, requestQuery, controller.signal);
+      if (controller.signal.aborted || seq !== requestSeq || props.teamId !== teamId) return;
+      items.value = res.items;
+      total.value = res.total;
+      if (trackedRequestId.value) {
+        const receipt = await props.api.getJoinRequest(teamId, trackedRequestId.value, { page: 1, page_size: 1 }, controller.signal);
+        if (controller.signal.aborted || seq !== requestSeq) return;
+        requestActive.value = ['preparing', ...TEAM_ACTIVE_EXECUTION_STATUSES].includes(receipt.request.status);
+      }
+      if (res.facets && Object.keys(res.facets).length > 0) {
+        facets.value = res.facets;
+      }
+    } catch (err) {
+      if (controller.signal.aborted || seq !== requestSeq) return;
+      const message = err instanceof Error ? err.message : '加载邀请与入组记录失败';
+      if (!options.silent) {
+        error.value = message;
+      }
+    } finally {
+      if (activeController === controller) {
+        activeController = null;
+      }
+      if (seq === requestSeq) {
+        loading.value = false;
+      }
+    }
+  }
+
+  function submitSearch(): void {
+    query.q = searchDraft.value.trim();
+    query.page = 1;
+    void fetchInvitations();
+  }
+
+  function clearBusinessFilters(): void {
+    query.invitation_state = '';
+    query.membership_state = '';
+    query.page = 1;
+    events.closeFilters();
+    void fetchInvitations();
+  }
+
+  function clearExecutionFilters(): void {
+    query.execution_status = '';
+    query.stage = '';
+    query.page = 1;
+    events.closeFilters();
+    void fetchInvitations();
+  }
+
+  useTeamPolling({
+    visible: () => props.visible,
+    shouldPoll: () => requestActive.value || items.value.some(row => TEAM_ACTIVE_EXECUTION_STATUSES.has(row.latest_execution.status)),
+    onPoll: async () => {
+      await fetchInvitations({ silent: true, includeFacets: 0 });
+      events.refreshTeam();
+    },
+    intervalMs: 3000,
+  });
+
+  watch(searchDraft, value => {
+    clearTimeout(searchTimer);
+    const trimmed = value.trim();
+    if (trimmed === query.q) return;
+    searchTimer = setTimeout(() => {
+      query.q = trimmed;
+      query.page = 1;
+      void fetchInvitations();
+    }, 250);
+  });
+
+  watch(
+    () => props.joinRequestId,
+    nextId => {
+      const normalized = nextId || '';
+      if (normalized === query.join_request_id) return;
+      query.join_request_id = normalized;
+      trackedRequestId.value = normalized;
+      requestActive.value = Boolean(normalized);
+      query.page = 1;
+      void fetchInvitations();
+    },
+  );
+
+  watch(
+    () => props.teamId,
+    () => {
+      operationEpoch += 1;
+      actingIds.value = new Set();
+      bulkBusy.value = false;
+      query.page = 1;
+      clearSelection();
+      trackedRequestId.value = props.joinRequestId || '';
+      requestActive.value = Boolean(trackedRequestId.value);
+      items.value = [];
+      total.value = 0;
+      facets.value = {};
+      void fetchInvitations();
+    },
+    { immediate: true },
+  );
+
+  watch(() => props.visible, active => {
+    if (active) {
+      void fetchInvitations();
+    } else {
+      activeController?.abort();
+      activeController = null;
+      requestSeq += 1;
+      loading.value = false;
+    }
+  });
+
+  onBeforeUnmount(() => {
+    operationEpoch += 1;
+    clearTimeout(searchTimer);
+    activeController?.abort();
+  });
+
+  return {
+    query, searchDraft, loading, bulkBusy, error, items, total, facets, trackedRequestId, requestActive, actingIds,
+    ...selection, activeFilterChips, isFiltered, operationScope, fetchInvitations, removeFilter, clearAllFilters,
+    clearSearch, applyBusinessFilter, applyExecutionFilter, handlePageChange, handleSizeChange,
+    submitSearch, clearBusinessFilters, clearExecutionFilters,
+  };
+}
