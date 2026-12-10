@@ -1,4 +1,5 @@
 import {reactive} from 'vue';
+import {clampPage,getPageCount} from '../../shared/pagination';
 import type {EmailApi} from '../../api/email';
 import type {EmailIdentity,EmailMountDependencies,EmailRow,InventoryResponse,MutationItem,ParentHistory} from './contracts';
 import {deletionWarning,identity,keyOf,message} from './presentation';
@@ -10,7 +11,8 @@ export function useEmailInventory(api:EmailApi,deps:EmailMountDependencies){
  const scope=readScope(state,async(signal,valid)=>{
   for(let correction=0;correction<2;correction++){
    const result=await api.inventory({page:state.page,size:state.size,...state.filters},signal);if(!valid())return;
-   state.total=Math.max(0,Number(result.total)||0);const pages=Math.max(1,Math.ceil(state.total/state.size));
+   state.total=Math.max(0,Number(result.total)||0);
+   const pages=getPageCount(state.total,state.size);
    if(state.page>pages){state.page=pages;if(!correction)continue;throw new Error('列表范围已变化，请刷新后重试');}
    state.items=result.items||[];state.facets=result.facets||{};break;
   }
@@ -104,7 +106,11 @@ export function useEmailInventory(api:EmailApi,deps:EmailMountDependencies){
  }
  return{state,refresh:scope.refresh,setActive(value:boolean){if(!value)copyController?.abort();scope.setActive(value);},dispose(){copyController?.abort();scope.dispose();},updateFilters,toggle,togglePage,bulkDelete,bulkStatus,rowAction,copyRow,copyPage,
   resetFilters(){Object.assign(state.filters,{source:'all',q:'',status:'',used_date:'',usage:''});state.selected.clear();state.page=1;scope.schedule();},
-  setPage(value:number){if(!Number.isSafeInteger(value))return;state.page=Math.max(1,Math.min(value,Math.max(1,Math.ceil(state.total/state.size))));scope.schedule();},
+  setPage(value:number){
+   if(!Number.isSafeInteger(value))return;
+   state.page=clampPage(value,state.total,state.size);
+   scope.schedule();
+  },
   setSize(value:number){if(!Number.isSafeInteger(value)||value<1||value>500)return;state.size=value;state.page=1;scope.schedule();},
   async refreshDerivationSummary(){if(!scope.eligible())return;await scope.refresh();},
  };

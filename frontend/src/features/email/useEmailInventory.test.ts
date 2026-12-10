@@ -1,4 +1,5 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {flushPromises} from '@vue/test-utils';
 import {useEmailInventory} from './useEmailInventory';
 import {useEmailHistory} from './useEmailHistory';
 import {deferred,fixture} from './testSupport';
@@ -7,6 +8,32 @@ const cleanups:(()=>void)[]=[];
 beforeEach(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});});
 afterEach(()=>{cleanups.splice(0).forEach(fn=>fn());vi.useRealTimers();});
 describe('email read scope and frozen actions',()=>{
+ it('历史列表总数缩至整页时只补读有效末页，并保留跨页选择',async()=>{
+  const f=fixture();
+  let total=101;
+  f.handlers.set('/api/email-derivation/allocations',()=>{
+   const query=new URL(f.calls.at(-1)!.path,'http://fixture').searchParams;
+   const page=Number(query.get('page'));
+   return{items:[{id:page,source:'outlook',email:`page-${page}@example.test`}],total};
+  });
+  const owner=useEmailHistory(f.api,f.deps);
+  cleanups.push(owner.dispose);
+  owner.setActive(true);
+  await flushPromises();
+  owner.togglePage(true);
+  owner.setPage(3);
+  await flushPromises();
+  expect(owner.state.page).toBe(3);
+  total=100;
+  f.calls.length=0;
+  await owner.refresh();
+  const queries=f.calls.map(call=>new URL(call.path,'http://fixture').searchParams);
+  expect(queries.map(query=>query.get('page'))).toEqual(['3','2']);
+  expect(queries.map(query=>query.get('page_size'))).toEqual(['50','50']);
+  expect(owner.state.page).toBe(2);
+  expect(owner.state.items[0]?.email).toBe('page-2@example.test');
+  expect([...owner.state.selected.keys()]).toEqual(['1']);
+ });
  it('retains skipped selections after an asynchronously completed status command',async()=>{
   const f=fixture();f.handlers.set('/api/outlook/status-bulk',()=>({ok:true,accepted:true,command_id:'94'}));
   f.handlers.set('/api/bulk-mutations/94',()=>({ok:true,status:'partial_success',items:[{key:'outlook:a@test',status:'updated'},{key:'outlook:b@test',status:'skipped',reason:'protected'}]}));
