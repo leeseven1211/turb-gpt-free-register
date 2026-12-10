@@ -1,12 +1,13 @@
-import type {components} from '../../api/accounts-schema';
+import type {AccountQuerySerializer, AccountQuerySpec} from '../../api/accounts/query';
 
-export type AccountQuerySpec = components['schemas']['AccountQuerySpec'];
+// 保留原查询类型入口，调用方继续使用同一生成契约。
+export type {AccountQuerySpec} from '../../api/accounts/query';
+
 export type AccountListView = 'active' | 'team' | 'plus' | 'archived';
-export interface AccountQueryAdapter {
+export interface AccountQueryAdapter extends AccountQuerySerializer {
   viewScope(view: AccountListView): Pick<AccountQuerySpec, 'archived' | 'team_scope' | 'plus_scope'>;
   normalize(raw?: object): AccountQuerySpec;
   fromLegacy(params: URLSearchParams | string): AccountQuerySpec;
-  toLegacy(raw: AccountQuerySpec, paging?: Record<string, string | number>): URLSearchParams;
 }
 
 /** The shared legacy AccountQuery remains the only normalizer/serializer. */

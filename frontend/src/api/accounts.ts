@@ -1,6 +1,6 @@
 import type {components} from './accounts-schema';
 import {ApiError, request} from './client';
-import type {AccountQueryAdapter, AccountQuerySpec} from '../features/accounts/queryAdapter';
+import type {AccountQuerySerializer, AccountQuerySpec} from './accounts/query';
 
 export type AccountTeamMembershipItem = components['schemas']['AccountTeamMembership'];
 export type AccountRow = components['schemas']['AccountRow'];
@@ -51,7 +51,7 @@ function malformedImport(): never {
 }
 
 /** Validate the envelope only; never rewrite optional row projections or unknown enums. */
-export function createAccountsApi(query: AccountQueryAdapter): AccountsReadApi {
+export function createAccountsApi<Query extends AccountQuerySerializer>(query: Query): AccountsReadApi {
   return {
     async list(spec, page, size, signal, options) {
       const params = query.toLegacy(spec, {paged: '1', page, page_size: size});

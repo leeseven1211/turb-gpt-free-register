@@ -17,7 +17,7 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 任务中心列表以 `/api/operations` 为例。路由解析查询参数，`query_service.list_operations` 调用任务仓储读取当前页，再按请求决定是否包含分面、批次和公开字段。任务操作另由 action service 处理。[任务路由](../../webui/routes/operations.py) · [查询服务](../../core/operations/query_service.py) · [操作服务](../../core/operations/action_service.py)
 
-账号列表和状态轮询在 API 客户端共用查询序列化器，分别调用列表与状态读取端点。账号筛选的字段声明、查询规范化和 SQL 谓词有独立入口。[客户端](../../frontend/src/api/accounts.ts) · [HTTP 路由](../../webui/routes/accounts.py) · [字段声明](../../contracts/account_filters.py) · [查询规范化](../../core/accounts/query.py) · [SQL 谓词](../../core/storage/accounts/query.py)
+账号列表和状态轮询在 API 客户端共用查询序列化器，分别调用列表与状态读取端点。API 层持有生成的查询类型别名和序列化接口；领域适配器保留视图范围、规范化、URL 回放及原查询类型出口，继续委托旧宿主的唯一实现。账号筛选的字段声明、查询规范化和 SQL 谓词有独立入口。[客户端](../../frontend/src/api/accounts.ts) · [客户端查询契约](../../frontend/src/api/accounts/query.ts) · [领域适配器](../../frontend/src/features/accounts/queryAdapter.ts) · [HTTP 路由](../../webui/routes/accounts.py) · [字段声明](../../contracts/account_filters.py) · [查询规范化](../../core/accounts/query.py) · [SQL 谓词](../../core/storage/accounts/query.py)
 
 配置 API 持有字段元数据、保存请求/响应及客户端接口类型，领域层持有草稿、密钥编辑、保存结果和 Vue 状态。原领域契约入口继续转导出传输类型。[配置客户端](../../frontend/src/api/config.ts) · [传输契约](../../frontend/src/api/config/contracts.ts) · [草稿契约](../../frontend/src/features/config/contracts.ts)
 
@@ -43,7 +43,6 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 - **更改每页条数。** 公共分页器依次发出 `update:page(1)` 和 `update:size`。贩卖区把两个事件分别交给会立即刷新的方法，从第 2 页改条数时会读取两次。请求序号只阻止旧结果写回。[分页事件](../../frontend/src/components/ListPagination.vue) · [页面绑定](../../frontend/src/features/sales/SalesPage.vue) · [贩卖区列表](../../frontend/src/features/sales/useSalesList.ts)
 - **提交关键词。** 贩卖区直接绑定查询值，监听器在输入时清选择并归首页，回车才读取。任务中心的目标输入与查询刷新防抖均归 `useTaskList`，组件只转发输入和提交事件；这两层计时仍需后续按行为变更单独收敛。[贩卖区搜索](../../frontend/src/features/sales/SalesPage.vue) · [任务搜索框](../../frontend/src/features/tasks/TaskCenter.vue) · [任务列表状态](../../frontend/src/features/tasks/useTaskList.ts)
-- **接口与页面的依赖。** 账号 API 仍从功能目录导入查询适配接口，后续按领域迁移。Team、配置、邮箱与代理 API 已使用本层契约，领域入口保留展示、编辑状态、业务资格、宿主回调和兼容转导出。[账号 API](../../frontend/src/api/accounts.ts) · [Team 领域契约](../../frontend/src/features/teams/contracts.ts) · [配置草稿契约](../../frontend/src/features/config/contracts.ts) · [邮箱领域契约](../../frontend/src/features/email/contracts.ts) · [代理领域契约](../../frontend/src/features/proxy/contracts.ts)
 
 ## 5. 兼容入口
 
