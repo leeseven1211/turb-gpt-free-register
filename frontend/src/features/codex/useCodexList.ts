@@ -1,14 +1,16 @@
 import {computed, nextTick, onScopeDispose, reactive, ref} from 'vue';
 import {codexApi, emptyCodexFilters, type CodexFilters, type CodexFacets, type CodexRow} from '../../api/codex';
 import {isAbort} from '../../api/client';
+import {clampPage, getPageCount} from '../../shared/pagination';
+import {clearFilter} from './filterDefinitions';
 
-/** The page owns queries and filename selection; the shell calls explicit methods. */
+/** 查询和 filename 选择归状态层，页面通过明确的方法提交操作。 */
 export function useCodexList() {
   const filters = reactive<CodexFilters>(emptyCodexFilters());
   const items = ref<CodexRow[]>([]), facets = ref<CodexFacets>({});
   const total = ref(0), page = ref(1), size = ref(20), archived = ref(false);
   const selected = ref(new Set<string>()), loading = ref(false), error = ref(''), visible = ref(false);
-  const pages = computed(() => Math.max(1, Math.ceil(total.value / size.value)));
+  const pages = computed(() => getPageCount(total.value, size.value));
   const textFields = new Set<keyof CodexFilters>(['q', 'account_id', 'sub2api_id']);
   let generation = 0, scheduled = 0, disposed = false;
   let controller: AbortController | null = null;
@@ -90,7 +92,7 @@ export function useCodexList() {
   }
   function setPage(value: number) {
     if (disposed || !Number.isFinite(value)) return;
-    const next = Math.min(pages.value, Math.max(1, Math.floor(value)));
+    const next = clampPage(Math.floor(value), total.value, size.value);
     if (next === page.value) return;
     page.value = next; queueRefresh();
   }
@@ -116,6 +118,9 @@ export function useCodexList() {
     Object.assign(filters, emptyCodexFilters());
     selected.value = new Set(); page.value = 1; queueRefresh();
   }
+  function removeFilter(key: string) {
+    updateFilters(clearFilter(filters, key));
+  }
   function toggle(filename: string, checked: boolean) {
     const next = new Set(selected.value);
     checked ? next.add(filename) : next.delete(filename);
@@ -136,5 +141,5 @@ export function useCodexList() {
     document.removeEventListener('visibilitychange', visibilityChanged);
   });
   return {filters, items, facets, total, page, size, pages, archived, selected, loading, error, visible,
-    refresh, setVisible, setArchived, setPage, setSize, updateFilters, resetFilters, toggle, togglePage};
+    refresh, setVisible, setArchived, setPage, setSize, updateFilters, resetFilters, removeFilter, toggle, togglePage};
 }

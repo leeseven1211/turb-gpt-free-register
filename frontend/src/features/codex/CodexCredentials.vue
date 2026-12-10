@@ -6,7 +6,7 @@ import ListPagination from '../../components/ListPagination.vue';
 import CodexTable from './CodexTable.vue';
 import CodexFilters from './CodexFilters.vue';
 import {createCodexActions,type CodexAction} from './actions';
-import {clearFilter,filterChips} from './filterDefinitions';
+import {filterChips} from './filterDefinitions';
 import {useCodexList} from './useCodexList';
 import './codex.css';
 const props=defineProps<{callbacks:CodexCallbacks}>();
@@ -30,7 +30,6 @@ function setVisible(value:boolean){if(!value)openFilter.value=null;list.setVisib
 function setArchived(value:boolean){openFilter.value=null;list.setArchived(value);}
 async function refresh(){await list.refresh();}
 function rowAction(action:CodexAction,row:CodexRow){void actions.run(action,[row.filename],row);}
-function removeFilter(key:string){list.updateFilters(clearFilter(filters,key));}
 const visibilityChanged=()=>{documentVisible.value=!document.hidden;if(document.hidden)openFilter.value=null;};
 document.addEventListener('visibilitychange',visibilityChanged);
 onBeforeUnmount(()=>document.removeEventListener('visibilitychange',visibilityChanged));
@@ -40,7 +39,7 @@ defineExpose({refresh,setVisible,setArchived});
   <section v-show="visible" class="cx-root" aria-label="Codex 授权">
     <div class="ui-list cx-workspace">
       <div id="codexToolbarV2" class="ui-list-toolbar cx-toolbar">
-        <div class="ui-list-toolbar__main cx-toolbar-main"><span class="ui-list-count cx-count" role="status">{{ total.toLocaleString() }} 个凭证<span v-if="archived"> · 已归档</span></span><span v-if="selected.size" id="codexSelectedHintV2" class="cx-selected" role="status">已选 {{ selected.size }} 项</span><div v-if="selected.size" class="cx-bulk-actions" role="group" aria-label="选中凭证批量操作"><button v-for="entry in bulkActions" :id="entry.id" :key="entry.kind" type="button" class="ui-button" :class="{'ui-button--danger':entry.danger}" :title="entry.title" :disabled="busy" @click="actions.run(entry.kind)">{{ entry.kind==='archiveBulk' && archived?'恢复选中':entry.label }}</button></div><ListFilterSummary :items="chips" @remove="removeFilter"/></div>
+        <div class="ui-list-toolbar__main cx-toolbar-main"><span class="ui-list-count cx-count" role="status">{{ total.toLocaleString() }} 个凭证<span v-if="archived"> · 已归档</span></span><span v-if="selected.size" id="codexSelectedHintV2" class="cx-selected" role="status">已选 {{ selected.size }} 项</span><div v-if="selected.size" class="cx-bulk-actions" role="group" aria-label="选中凭证批量操作"><button v-for="entry in bulkActions" :id="entry.id" :key="entry.kind" type="button" class="ui-button" :class="{'ui-button--danger':entry.danger}" :title="entry.title" :disabled="busy" @click="actions.run(entry.kind)">{{ entry.kind==='archiveBulk' && archived?'恢复选中':entry.label }}</button></div><ListFilterSummary :items="chips" @remove="list.removeFilter"/></div>
         <div class="ui-list-toolbar__actions cx-toolbar-utilities"><CodexFilters :model-value="filters" :facets="facets" :open="documentVisible && openFilter === 'all'" @update:model-value="list.updateFilters" @update:open="openFilter=$event?'all':null"/><button v-if="chips.length" id="btnResetCodexFiltersV2" type="button" class="ui-link" @click="list.resetFilters">清除筛选</button><button v-if="uploadProgress" id="btnCodexUploadProgressV2" type="button" class="ui-button" @click="actions.showProgress">查看上传进度</button><button id="btnResetCodexColumnsV2" type="button" class="ui-link cx-reset-columns" title="恢复 Codex 列表默认列宽" @click="table?.resetColumns()">恢复列宽</button><button id="btnRefreshCodexV2" type="button" class="ui-button ui-refresh-button" :disabled="loading" @click="refresh">{{ loading?'刷新中…':'刷新' }}</button></div>
       </div>
       <div v-if="error && items.length" class="ui-list-feedback is-error cx-feedback" role="alert"><span>{{ error }}</span><button type="button" class="ui-link" @click="refresh">重试</button></div>

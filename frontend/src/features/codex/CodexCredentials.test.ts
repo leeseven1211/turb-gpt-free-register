@@ -30,6 +30,10 @@ describe('Codex整页接入',()=>{
     new DOMWrapper(document.body).get('input[type="radio"][value="plus"]').element.dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true,cancelable:true}));await flushPromises();
     expect(w.get('.cx-toolbar-main').text()).toContain('Plan：Plus');
     expect(fetchMock.mock.calls.filter(([url])=>url.startsWith('/api/codex?')).at(-1)?.[0]).toContain('plan=plus');
+    await w.get('button[aria-label="清除Plan筛选"]').trigger('click');await flushPromises();
+    expect(w.get('.cx-toolbar-main').text()).not.toContain('Plan：Plus');
+    expect(new URL(fetchMock.mock.calls.at(-1)![0],'http://localhost').searchParams.has('plan')).toBe(false);
+    await w.get('thead button[aria-label="筛选Plan"]').trigger('click');await flushPromises();
     w.vm.setVisible(false);await flushPromises();expect(new DOMWrapper(document.body).find('.list-filter-popover').exists()).toBe(false);
   });
   it('跨页选择通过原批量上传入口提交全部filename，202只回执且跳过项保留',async()=>{

@@ -153,6 +153,28 @@ describe('Codex 列表状态与请求生命周期', () => {
     expect(Object.values(list.filters).every(value => value === '')).toBe(true); expect(list.selected.value.size).toBe(0);
     expect(list.archived.value).toBe(true); expect(calls.at(-1)!.url.searchParams.get('archived')).toBe('only');
   });
+  it('清除文本摘要保留其他条件与跨页选择，仍在250ms后读取首页', async () => {
+    const list = setup(); list.setArchived(true); list.updateFilters({q: 'old', plan: 'plus'}); list.setVisible(true); await settle();
+    list.setPage(2); await settle(); list.toggle('off-page.json', true); calls.length = 0;
+    list.removeFilter('q'); await settle();
+    expect(list.page.value).toBe(1); expect(list.filters.q).toBe(''); expect(list.filters.plan).toBe('plus');
+    expect([...list.selected.value]).toEqual(['off-page.json']);
+    await vi.advanceTimersByTimeAsync(249); expect(calls).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1); await settle();
+    expect(calls).toHaveLength(1);
+    expect(Object.fromEntries(calls[0]!.url.searchParams)).toMatchObject({page: '1', plan: 'plus', archived: 'only'});
+    expect(calls[0]!.url.searchParams.has('q')).toBe(false);
+  });
+  it('清除日期摘要一次移除两个边界，保留其他筛选并清空选择', async () => {
+    const list = setup(); list.updateFilters({q: 'retained', date_from: '2026-11-01', date_to: '2026-11-14'}); list.setVisible(true); await settle();
+    list.setPage(2); await settle(); list.toggle('selected.json', true); calls.length = 0;
+    list.removeFilter('date'); await settle();
+    expect(list.filters.date_from).toBe(''); expect(list.filters.date_to).toBe(''); expect(list.filters.q).toBe('retained');
+    expect(list.selected.value.size).toBe(0); expect(calls).toHaveLength(1);
+    expect(Object.fromEntries(calls[0]!.url.searchParams)).toMatchObject({page: '1', q: 'retained'});
+    expect(calls[0]!.url.searchParams.has('date_from')).toBe(false); expect(calls[0]!.url.searchParams.has('date_to')).toBe(false);
+    list.removeFilter('missing-column'); await settle(); expect(calls).toHaveLength(1);
+  });
   it('scope卸载移除所有等待刷新和可见性监听，迟到结果不回写', async () => {
     const pending = deferred(); fetchResponse = async () => pending.promise;
     const list = setup(); list.setVisible(true); await settle(); list.updateFilters({q: 'scheduled'}); scopes[0]!.stop();
