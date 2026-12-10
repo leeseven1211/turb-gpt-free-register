@@ -1,0 +1,209 @@
+.config-action-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.config-tool-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.config-tool-head strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--config-text, #172033);
+}
+
+.config-tool-head--inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.config-tool-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.config-tool-picker-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.config-tool-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--config-muted, #596274);
+}
+
+.config-tool-controls--roxy {
+  align-items: flex-start;
+}
+
+.config-tool-controls--roxy > .config-roxy-picker {
+  flex: 1 1 240px;
+  min-width: 220px;
+}
+
+.config-tool-controls--roxy > button {
+  min-height: 36px;
+}
+
+.config-tool-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 220px;
+  flex: 1 1 240px;
+}
+
+.config-tool-controls label > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--config-muted, #596274);
+}
+
+.config-tool-controls select {
+  max-width: 100%;
+  min-height: 36px;
+}
+
+.config-action-tools .btn {
+  align-self: flex-start;
+  min-height: 34px;
+}
+
+.config-action-tools p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.config-section-v2-subhelp {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--config-muted, #596274);
+}
+
+.config-tool-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.config-tool-facts > div {
+  padding: 9px 11px;
+  border: 1px solid var(--config-border, #e5e8ef);
+  border-radius: 8px;
+  background: var(--config-surface, #fff);
+}
+
+.config-tool-facts dt {
+  font-size: 11px;
+  color: var(--config-muted, #596274);
+  margin-bottom: 3px;
+}
+
+.config-tool-facts dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--config-text, #172033);
+  overflow-wrap: anywhere;
+}
+
+.config-concurrency-types {
+  padding: 0;
+  list-style: none;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.config-concurrency-types li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--config-border, #e5e8ef);
+  border-radius: 8px;
+  background: var(--config-surface, #fff);
+}
+
+.config-concurrency-types li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.config-concurrency-metrics {
+  font-size: 12px;
+  color: var(--config-muted, #596274);
+}
+
+.config-concurrency-types small {
+  font-size: 11.5px;
+  color: var(--config-warning, #92400e);
+}
+
+.config-concurrency-extra {
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: 12px;
+  color: var(--config-muted, #596274);
+  display: grid;
+  gap: 4px;
+}
+
+.config-migration-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--config-warning-border, #fde68a);
+  border-radius: 8px;
+  background: var(--config-warning-soft, #fffbeb);
+}
+
+.config-tool-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--config-border, #e5e8ef);
+  font-size: 12px;
+  color: var(--config-muted, #596274);
+}
+
+.config-action-error {
+  border-color: var(--config-danger-border, #fecdca);
+  background: var(--config-danger-soft, #fef3f2);
+  color: var(--config-danger, #b42318) !important;
+}
+
+@media (max-width: 600px) {
+  .config-tool-controls > label,
+  .config-tool-controls--roxy > .config-roxy-picker {
+    width: 100%;
+    min-width: 0;
+  }
+  .config-tool-controls select {
+    width: 100%;
+  }
+  .config-concurrency-types li {
+    flex-wrap: wrap;
+  }
+}

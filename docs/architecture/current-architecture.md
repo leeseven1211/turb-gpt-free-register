@@ -27,6 +27,8 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 配置字段外壳装配状态、控件和帮助，值转换与复合输入继续读写原草稿 owner，国家名称和默认选项缓存在模块内共享。控件同步转发原输入事件与编辑意图，帮助独立维护结构化说明和原截断阈值；密钥仍使用保留、设置和明确清除三态。[字段装配](../../frontend/src/features/config/ConfigField.vue) · [值转换](../../frontend/src/features/config/configFieldValue.ts) · [选项与缓存](../../frontend/src/features/config/useConfigFieldOptions.ts) · [控件](../../frontend/src/features/config/ConfigFieldControl.vue) · [帮助](../../frontend/src/features/config/useConfigFieldHelp.ts)
 
+配置维护工具保留原动作门面，HTTP 路径和请求构造归 API，连接测试、巡检和并发动作分别编排。单一状态 owner 管理请求代次、提交去重、凭证及保存观察、可见性和原 1500/3000ms 轮询；工具展示只转发操作意图，派生与 Roxy 选择仍使用原草稿 owner，配置保存流程独立。[动作门面](../../frontend/src/features/config/configActions.ts) · [请求层](../../frontend/src/api/config/tools.ts) · [状态 owner](../../frontend/src/features/config/tools/useConfigActionState.ts) · [连接动作](../../frontend/src/features/config/tools/configConnectionActions.ts) · [巡检动作](../../frontend/src/features/config/tools/configInspectionActions.ts) · [并发动作](../../frontend/src/features/config/tools/configConcurrencyActions.ts) · [工具装配](../../frontend/src/features/config/ConfigActionTools.vue) · [展示派生与观察](../../frontend/src/features/config/tools/useConfigToolPresentation.ts)
+
 邮箱 API 持有库存、导入、预检、批次和批量变更的传输类型，领域层保留视图、页面 handle、挂载回调及存储依赖，旧类型入口继续转导出。[邮箱客户端](../../frontend/src/api/email.ts) · [传输契约](../../frontend/src/api/email/contracts.ts) · [领域契约](../../frontend/src/features/email/contracts.ts)
 
 代理 API 持有记录视图、查询、分页响应、统计、池快照和客户端接口类型，领域层保留模块视图、宿主依赖、页面 handle 及详情快照，旧类型入口继续转导出。[代理客户端](../../frontend/src/api/proxy.ts) · [传输契约](../../frontend/src/api/proxy/contracts.ts) · [领域契约](../../frontend/src/features/proxy/contracts.ts)
