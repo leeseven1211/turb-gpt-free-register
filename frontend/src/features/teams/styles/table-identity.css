@@ -1,0 +1,150 @@
+
+/* ---------- 工作区身份块（头像 + 双行名称/ID） ---------- */
+.tm-workspace-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tm-workspace-avatar {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: hsl(var(--tm-hue, 226) 82% 95%);
+  border: 1px solid hsl(var(--tm-hue, 226) 65% 86%);
+  color: hsl(var(--tm-hue, 226) 62% 38%);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.tm-workspace-avatar--lg {
+  flex-basis: 42px;
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  font-size: 14px;
+}
+
+.tm-workspace-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tm-workspace-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tm-workspace-name-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-color-text);
+  font-size: 13px;
+  font-weight: 650;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.tm-workspace-name-btn:hover {
+  color: var(--ui-color-brand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.tm-workspace-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--ui-color-text-secondary);
+}
+
+.tm-mono {
+  font-family: var(--ui-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+}
+
+.tm-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 语义徽章 ---------- */
+.tm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm-badge__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.tm-badge--neutral {
+  background: var(--ui-color-surface-subtle, #f1f5f9);
+  border-color: var(--ui-color-border, #e2e8f0);
+  color: var(--ui-color-text-secondary, #475569);
+}
+
+.tm-badge--success {
+  background: var(--ui-color-success-soft, #ecfdf5);
+  border-color: color-mix(in srgb, var(--ui-color-success, #059669) 24%, transparent);
+  color: var(--ui-color-success, #047857);
+}
+
+.tm-badge--active {
+  background: var(--ui-color-brand-soft, #eef2ff);
+  border-color: color-mix(in srgb, var(--ui-color-brand, #4f46e5) 26%, transparent);
+  color: var(--ui-color-brand, #4338ca);
+}
+
+.tm-badge--warning {
+  background: var(--ui-color-warning-soft, #fffbeb);
+  border-color: color-mix(in srgb, var(--ui-color-warning, #d97706) 28%, transparent);
+  color: var(--ui-color-warning, #b45309);
+}
+
+.tm-badge--danger {
+  background: var(--ui-color-danger-soft, #fef2f2);
+  border-color: color-mix(in srgb, var(--ui-color-danger, #dc2626) 26%, transparent);
+  color: var(--ui-color-danger, #b91c1c);
+}
+
+.tm-plan-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ui-color-surface-subtle);
+  border: 1px solid var(--ui-color-border);
+  color: var(--ui-color-text-secondary);
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}

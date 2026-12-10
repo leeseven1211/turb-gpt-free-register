@@ -1,0 +1,75 @@
+
+/* 候选账号选择器过滤胶囊与列表 */
+.tm-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tm-pill-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 999px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tm-pill-toggle.is-active {
+  border-color: var(--ui-color-brand);
+  background: var(--ui-color-brand-soft);
+  color: var(--ui-color-brand);
+  font-weight: 600;
+}
+
+.tm-candidate-list {
+  border: 1px solid var(--ui-color-border);
+  border-radius: 9px;
+  overflow: hidden;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.tm-candidate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ui-color-border);
+  background: var(--ui-color-surface);
+}
+
+.tm-candidate-row:last-child {
+  border-bottom: 0;
+}
+
+.tm-candidate-row:hover:not(.is-disabled) {
+  background: var(--ui-color-surface-subtle);
+}
+
+.tm-candidate-row.is-disabled {
+  opacity: 0.62;
+  background: var(--ui-color-surface-subtle);
+}
+
+.tm-candidate-row__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tm-candidate-row__left input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ui-color-brand);
+  flex: none;
+}

@@ -1,0 +1,38 @@
+
+/* 加入预览 6 格分解矩阵 */
+.tm-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tm-preview-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 8px;
+  background: var(--ui-color-surface-subtle);
+}
+
+.tm-preview-stat span {
+  font-size: 12px;
+  color: var(--ui-color-text-secondary);
+}
+
+.tm-preview-stat strong {
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm-preview-stat.is-highlight {
+  border-color: color-mix(in srgb, var(--ui-color-brand) 34%, var(--ui-color-border));
+  background: var(--ui-color-brand-soft);
+}
+
+.tm-preview-stat.is-highlight strong {
+  color: var(--ui-color-brand);
+}

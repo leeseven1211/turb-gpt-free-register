@@ -1,0 +1,135 @@
+
+/* 绑定探测 4 步进度条 */
+.tm-probe-stepper {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 10px;
+  background: var(--ui-color-surface-subtle);
+}
+
+.tm-probe-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ui-color-text-muted);
+}
+
+.tm-probe-step__dot {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--ui-color-border-strong);
+  background: var(--ui-color-surface);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tm-probe-step.is-done {
+  color: var(--ui-color-success, #047857);
+}
+
+.tm-probe-step.is-done .tm-probe-step__dot {
+  border-color: var(--ui-color-success, #059669);
+  background: var(--ui-color-success-soft, #ecfdf5);
+  color: var(--ui-color-success, #047857);
+}
+
+.tm-probe-step.is-current {
+  color: var(--ui-color-brand);
+  font-weight: 650;
+}
+
+.tm-probe-step.is-current .tm-probe-step__dot {
+  border-color: var(--ui-color-brand);
+  background: var(--ui-color-brand);
+  color: #fff;
+  box-shadow: 0 0 0 3px rgb(79 70 229 / 0.16);
+}
+
+/* 单选工作区探测卡片 */
+.tm-workspace-list {
+  display: grid;
+  gap: 8px;
+}
+
+.tm-workspace-option {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--ui-color-border);
+  border-radius: 10px;
+  background: var(--ui-color-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tm-workspace-option:hover:not(.is-disabled) {
+  border-color: var(--ui-color-border-strong);
+  background: var(--ui-color-surface-subtle);
+}
+
+.tm-workspace-option.is-selected {
+  border-color: var(--ui-color-brand);
+  background: color-mix(in srgb, var(--ui-color-brand-soft) 55%, var(--ui-color-surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-color-brand) 25%, transparent);
+}
+
+.tm-workspace-option.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.68;
+  background: var(--ui-color-surface-subtle);
+}
+
+/* 表单控件 */
+.tm-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tm-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tm-field__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-color-text);
+}
+
+.tm-field__hint {
+  font-size: 11px;
+  color: var(--ui-color-text-secondary);
+}
+
+.tm-field input:not([type="radio"]):not([type="checkbox"]):not([type="search"]),
+.tm-field select,
+.tm-field textarea {
+  width: 100%;
+  min-height: 35px;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: 7px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  font-size: 13px;
+}
+
+.tm-field input:not([type="radio"]):not([type="checkbox"]):not([type="search"]):focus,
+.tm-field select:focus,
+.tm-field textarea:focus {
+  border-color: var(--ui-color-brand);
+  box-shadow: 0 0 0 3px rgb(79 70 229 / 0.1);
+  outline: none;
+}

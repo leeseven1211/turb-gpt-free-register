@@ -1,0 +1,296 @@
+
+/* ---------- Team 详情页头部面板 ---------- */
+.tm-detail-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tm-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 6px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.tm-back-btn:hover {
+  color: var(--ui-color-text);
+  border-color: var(--ui-color-border-strong);
+  background: var(--ui-color-surface-subtle);
+}
+
+.tm-hero-card {
+  display: grid;
+  gap: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-lg, 12px);
+  background: var(--ui-color-surface);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.tm-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.tm-hero-title-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  min-width: 0;
+}
+
+.tm-hero-heading {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tm-hero-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tm-hero-name-row h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ui-color-text);
+}
+
+.tm-hero-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ui-color-text-secondary);
+}
+
+.tm-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 详情页四宫格非相加事实指标 + 席位进度条 */
+.tm-facts-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(240px, 1.35fr);
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-color-border);
+}
+
+.tm-fact-tile {
+  display: grid;
+  gap: 4px;
+  padding: 10px 13px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 8px;
+  background: var(--ui-color-surface-subtle);
+}
+
+.tm-fact-tile__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ui-color-text-secondary);
+}
+
+.tm-fact-tile__value {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-color-text);
+}
+
+.tm-fact-tile__value.is-null {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--ui-color-text-muted);
+}
+
+.tm-fact-tile__sub {
+  font-size: 11px;
+  color: var(--ui-color-text-muted);
+}
+
+/* 席位容量安全条 */
+.tm-seat-meter {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 8px;
+  background: linear-gradient(180deg, var(--ui-color-surface), var(--ui-color-surface-subtle));
+}
+
+.tm-seat-meter__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.tm-seat-meter__title {
+  font-weight: 650;
+  color: var(--ui-color-text);
+}
+
+.tm-seat-meter__track {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ui-color-border, #e2e8f0);
+  overflow: hidden;
+  display: flex;
+}
+
+.tm-seat-meter__fill {
+  height: 100%;
+  background: var(--ui-color-brand);
+  transition: width 0.25s ease;
+}
+
+.tm-seat-meter__fill--added {
+  height: 100%;
+  background: color-mix(in srgb, var(--ui-color-brand) 48%, #38bdf8);
+  transition: width 0.25s ease;
+}
+
+.tm-seat-meter.is-warn .tm-seat-meter__fill {
+  background: var(--ui-color-warning, #d97706);
+}
+
+.tm-seat-meter.is-danger .tm-seat-meter__fill,
+.tm-seat-meter.is-danger .tm-seat-meter__fill--added {
+  background: var(--ui-color-danger, #dc2626);
+}
+
+.tm-seat-meter__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ui-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 告警横幅（同步失败但保留旧快照、权限失效等） */
+.tm-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-color-border);
+  font-size: 12.5px;
+}
+
+.tm-banner--warning {
+  border-color: color-mix(in srgb, var(--ui-color-warning, #d97706) 35%, var(--ui-color-border));
+  background: var(--ui-color-warning-soft, #fffbeb);
+  color: #92400e;
+}
+
+.tm-banner--danger {
+  border-color: color-mix(in srgb, var(--ui-color-danger, #dc2626) 32%, var(--ui-color-border));
+  background: var(--ui-color-danger-soft, #fef2f2);
+  color: #991b1b;
+}
+
+.tm-banner--info {
+  border-color: color-mix(in srgb, var(--ui-color-brand) 30%, var(--ui-color-border));
+  background: var(--ui-color-brand-soft, #eef2ff);
+  color: var(--ui-color-text);
+}
+
+.tm-banner__copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+/* ---------- 详情页分段页签（成员 / 邀请） ---------- */
+.tm-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--ui-color-border);
+  padding-bottom: 0;
+}
+
+.tm-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tm-tab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ui-color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: -1px;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.tm-tab-btn:hover {
+  color: var(--ui-color-text);
+}
+
+.tm-tab-btn.is-active {
+  color: var(--ui-color-brand);
+  border-bottom-color: var(--ui-color-brand);
+}
+
+.tm-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--ui-color-surface-subtle);
+  color: var(--ui-color-text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm-tab-btn.is-active .tm-tab-count {
+  background: var(--ui-color-brand-soft);
+  color: var(--ui-color-brand);
+}

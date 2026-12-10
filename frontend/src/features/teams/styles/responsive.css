@@ -1,0 +1,51 @@
+
+/* ---------- 响应式适配 ---------- */
+@media (max-width: 1080px) {
+  .tm-facts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tm-seat-meter {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 860px) {
+  .tm-summary-strip {
+    grid-template-columns: 1fr;
+  }
+  .tm-probe-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tm-preview-grid,
+  .tm-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .tm-root .ui-table--cards tbody tr:not(.ui-table__state-row) > td[data-label]::before {
+    content: attr(data-label) !important;
+    display: block !important;
+    margin-bottom: 4px;
+    color: var(--ui-color-text-secondary) !important;
+    font-size: 11px !important;
+    font-weight: 550;
+  }
+  .tm-root .ui-table--cards tbody tr:not(.ui-table__state-row) > td:is([data-label="工作区"], [data-label="管理母号"], [data-label="成员"], [data-label="目标账号"]) {
+    grid-column: 1 / -1;
+  }
+  .tm-dialog,
+  .tm-dialog--lg,
+  .tm-dialog--xl {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+  .tm-dialog__head,
+  .tm-dialog__body,
+  .tm-dialog__foot {
+    padding-inline: 14px;
+  }
+  .tm-search-box {
+    flex: 1 1 100%;
+  }
+}

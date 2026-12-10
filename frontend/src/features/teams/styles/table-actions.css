@@ -1,0 +1,159 @@
+
+/* ---------- 独立非相加数字指标组（严禁伪装成已占总席位） ---------- */
+.tm-metric-cell {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm-metric-val {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ui-color-text);
+}
+
+.tm-metric-val.is-null {
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--ui-color-text-muted);
+}
+
+.tm-metric-val.is-processing {
+  color: var(--ui-color-brand);
+}
+
+.tm-cell-stack {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tm-cell-primary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 550;
+  color: var(--ui-color-text);
+}
+
+.tm-cell-primary > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tm-cell-sub {
+  font-size: 11.5px;
+  color: var(--ui-color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tm-cell-sub.is-danger {
+  color: var(--ui-color-danger, #b91c1c);
+}
+
+.tm-availability-reason {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tm-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+/* 表格行更多菜单 */
+.tm-inline-menu {
+  position: relative;
+}
+
+.tm-inline-menu > summary,
+.tm-inline-menu-trigger {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 27px;
+  padding: 0 7px;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: 6px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+}
+
+.tm-inline-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tm-inline-menu[open] > summary,
+.tm-inline-menu > summary:hover,
+.tm-inline-menu-trigger[data-state="open"],
+.tm-inline-menu-trigger:hover {
+  border-color: var(--ui-color-brand);
+  color: var(--ui-color-brand);
+  background: var(--ui-color-brand-soft);
+}
+
+.tm-inline-menu__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 5px);
+  z-index: 40;
+  min-width: 156px;
+  padding: 5px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 9px;
+  background: var(--ui-color-surface);
+  box-shadow: 0 10px 28px rgb(15 23 42 / 0.13);
+  display: grid;
+  gap: 2px;
+}
+
+.tm-inline-menu__panel button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 31px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-color-text);
+  font-size: 12px;
+  text-align: left;
+}
+
+.tm-inline-menu__panel button:hover:not(:disabled) {
+  background: var(--ui-color-surface-subtle);
+  color: var(--ui-color-brand);
+}
+
+/* 列表菜单挂到 body，脱离固定操作列与滚动容器的层叠和裁剪范围。 */
+.tm-list-menu__panel {
+  position: static;
+  inset: auto;
+  z-index: 1200;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  max-height: var(--reka-popover-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font: 13px/1.5 var(--ui-font-sans);
+}
+
+.tm-list-menu__panel button { font: inherit; cursor: pointer; box-sizing: border-box; }
+.tm-list-menu__panel button:focus-visible,
+.tm-inline-menu-trigger:focus-visible { outline: 2px solid var(--ui-color-brand); outline-offset: 2px; }
+.tm-list-menu__panel .tm-menu-danger,
+.tm-list-menu__panel button.tm-menu-danger:hover:not(:disabled) { color: var(--ui-color-danger, #b91c1c); }
+.tm-list-menu__panel button.tm-menu-danger:hover:not(:disabled) { background: var(--ui-color-danger-soft, #fef2f2); }

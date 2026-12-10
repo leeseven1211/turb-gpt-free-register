@@ -1,0 +1,174 @@
+
+/* ---------- 按钮规范 ---------- */
+.tm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid var(--ui-color-border-strong, #cbd5e1);
+  border-radius: var(--ui-radius-sm, 6px);
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tm-btn:hover:not(:disabled) {
+  background: var(--ui-color-surface-subtle, #f8fafc);
+  border-color: #94a3b8;
+}
+
+.tm-btn--primary {
+  border-color: var(--ui-color-brand);
+  background: var(--ui-color-brand);
+  color: var(--ui-color-text-inverse, #ffffff);
+  box-shadow: 0 1px 2px rgb(79 70 229 / 0.18);
+}
+
+.tm-btn--primary:hover:not(:disabled) {
+  border-color: var(--ui-color-brand-hover, #4338ca);
+  background: var(--ui-color-brand-hover, #4338ca);
+  color: var(--ui-color-text-inverse, #ffffff);
+}
+
+.tm-btn--soft {
+  border-color: color-mix(in srgb, var(--ui-color-brand) 28%, var(--ui-color-border));
+  background: var(--ui-color-brand-soft, #eef2ff);
+  color: var(--ui-color-brand);
+}
+
+.tm-btn--soft:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-color-brand) 14%, var(--ui-color-surface));
+  border-color: var(--ui-color-brand);
+}
+
+.tm-btn--danger {
+  border-color: color-mix(in srgb, var(--ui-color-danger, #dc2626) 35%, var(--ui-color-border));
+  background: var(--ui-color-danger-soft, #fef2f2);
+  color: var(--ui-color-danger, #b91c1c);
+}
+
+.tm-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-color-text-secondary);
+  padding-inline: 8px;
+}
+
+.tm-btn--ghost:hover:not(:disabled) {
+  background: var(--ui-color-surface-subtle);
+  border-color: transparent;
+  color: var(--ui-color-text);
+}
+
+.tm-btn--sm {
+  min-height: 27px;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+.tm-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tm-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-color-brand);
+  font-size: 12px;
+  font-weight: 550;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tm-link-btn:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------- 搜索输入框与列表工具区 ---------- */
+.tm-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 260px;
+  min-width: 180px;
+}
+
+.tm-search-box__icon {
+  position: absolute;
+  left: 9px;
+  width: 14px;
+  height: 14px;
+  color: var(--ui-color-text-muted);
+  pointer-events: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.75;
+}
+
+.tm-search-box input,
+.tm-field .tm-search-box input {
+  width: 100%;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 4px 28px 4px 32px;
+  border: 1px solid var(--ui-color-border-strong, #cbd5e1);
+  border-radius: 6px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  font-size: 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tm-search-box input:focus {
+  border-color: var(--ui-color-brand);
+  box-shadow: 0 0 0 3px rgb(79 70 229 / 0.1);
+  outline: none;
+}
+
+.tm-search-box input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.tm-search-box__clear {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ui-color-text-secondary);
+  font-size: 14px;
+}
+
+.tm-search-box__clear:hover {
+  background: var(--ui-color-surface-subtle);
+  color: var(--ui-color-text);
+}

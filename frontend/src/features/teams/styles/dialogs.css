@@ -1,0 +1,112 @@
+
+/* ---------- 原生 <dialog> 模态框设计（绑定、选人、加入确认、回执） ---------- */
+.tm-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: var(--ui-radius-lg, 14px);
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  box-shadow: 0 24px 60px rgb(15 23 42 / 0.22), 0 4px 16px rgb(15 23 42 / 0.08);
+  overflow: hidden;
+}
+
+.tm-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.tm-dialog--lg {
+  width: min(820px, calc(100vw - 32px));
+}
+
+.tm-dialog--xl {
+  width: min(960px, calc(100vw - 32px));
+}
+
+.tm-dialog::backdrop {
+  background: rgb(15 23 42 / 0.46);
+  backdrop-filter: blur(2px);
+}
+
+.tm-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px 15px;
+  border-bottom: 1px solid var(--ui-color-border);
+  background: var(--ui-color-surface);
+  flex: none;
+}
+
+.tm-dialog__kicker {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-color-brand);
+}
+
+.tm-dialog__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ui-color-text);
+}
+
+.tm-dialog__desc {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--ui-color-text-secondary);
+}
+
+.tm-dialog__close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--ui-color-border);
+  border-radius: 7px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text-secondary);
+}
+
+.tm-dialog__close:hover {
+  background: var(--ui-color-surface-subtle);
+  color: var(--ui-color-text);
+}
+
+.tm-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tm-dialog__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 22px;
+  border-top: 1px solid var(--ui-color-border);
+  background: var(--ui-color-surface-subtle);
+  flex: none;
+}
+
+.tm-dialog__foot-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
