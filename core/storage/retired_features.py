@@ -112,28 +112,41 @@ class _Cleanup:
             if found:
                 raise RuntimeError("retired_features_active: 移除模块仍有非终态任务，须先排空")
 
-    def shared_log(self, raw, resolved):
-        for table, schema, retired in (
-            ("operation_runs", self.operation_schema, "retired_runs"),
-            ("account_action_tasks", self.legacy_schema, "retired_legacy_tasks"),
-        ):
+    def logs(self):
+        sources = (("operation_runs", self.operation_schema, "retired_runs"),
+                   ("account_action_tasks", self.legacy_schema, "retired_legacy_tasks"))
+        candidates = {}
+        for table, schema, retired in sources:
+            if not self.has(table, "log_file", schema):
+                continue
+            rows = self.run(f"SELECT DISTINCT log_file FROM {self.table(table, schema)} "
+                            f"WHERE {_in('id', retired)} AND NULLIF(log_file,'') IS NOT NULL")
+            for row in rows:
+                raw = row["log_file"]
+                candidates[raw] = str(_allowed_log_path(raw))
+        if not candidates:
+            return
+        # 候选只保存路径，不读取日志正文。两个源表各集合扫描一次，避免每条
+        # 日志都全表查共享引用；临时表同时保留原路径和规范路径的精确匹配。
+        self.run("CREATE TEMP TABLE retired_log_candidates (raw_file TEXT PRIMARY KEY,path TEXT NOT NULL) ON COMMIT DROP")
+        self.run("INSERT INTO pg_temp.retired_log_candidates(raw_file,path) "
+                 "SELECT raw_file,path FROM jsonb_to_recordset(%s::jsonb) c(raw_file TEXT,path TEXT)",
+                 (_json([{"raw_file": raw, "path": path} for raw, path in candidates.items()]),))
+        self.run("ANALYZE pg_temp.retired_log_candidates")
+        self.run("CREATE TEMP TABLE retired_shared_log_paths (log_file TEXT PRIMARY KEY) ON COMMIT DROP")
+        for table, schema, retired in sources:
             if self.has(table, "log_file", schema):
-                found = self.run(f"SELECT 1 FROM {self.table(table, schema)} "
-                                 f"WHERE log_file=ANY(%s) AND NOT ({_in('id', retired)}) LIMIT 1",
-                                 ([raw, str(resolved)],))
-                if found:
-                    return True
-        return False
-
-    def logs(self, table, predicate, *, schema=None):
-        if self.has(table, "log_file", schema):
-            for row in self.run(f"SELECT DISTINCT log_file FROM {self.table(table, schema)} "
-                                f"WHERE ({predicate}) AND NULLIF(log_file,'') IS NOT NULL"):
-                resolved = _allowed_log_path(row["log_file"])
-                if self.shared_log(row["log_file"], resolved):
-                    continue
-                self.run(f"INSERT INTO {postgres.qualified(_LOG_CLEANUP)} (path) VALUES (%s) ON CONFLICT DO NOTHING",
-                         (str(resolved),))
+                self.run(f"INSERT INTO pg_temp.retired_shared_log_paths(log_file) "
+                         f"SELECT DISTINCT log_file FROM {self.table(table, schema)} "
+                         f"WHERE NOT ({_in('id', retired)}) AND log_file IN "
+                         "(SELECT raw_file FROM pg_temp.retired_log_candidates UNION "
+                         "SELECT path FROM pg_temp.retired_log_candidates) ON CONFLICT DO NOTHING")
+        # 多个原路径可指向同一个规范文件；任一别名被保留业务引用就保留整份文件。
+        self.run(f"INSERT INTO {postgres.qualified(_LOG_CLEANUP)}(path) "
+                 "SELECT DISTINCT path FROM pg_temp.retired_log_candidates WHERE path NOT IN ("
+                 "SELECT path FROM pg_temp.retired_log_candidates WHERE raw_file IN "
+                 "(SELECT log_file FROM pg_temp.retired_shared_log_paths) OR path IN "
+                 "(SELECT log_file FROM pg_temp.retired_shared_log_paths)) ON CONFLICT DO NOTHING")
 
     def prepare(self):
         # 排他表锁在取身份集合前持有到提交，旧进程不能在检测后重新插入/抢占。
@@ -176,8 +189,7 @@ class _Cleanup:
                            f"WHERE t.batch_id={self.table('account_action_batches', self.legacy_schema)}.id AND NOT ({_retired('t.task_type')}))"
         self.capture("retired_legacy_batches", "account_action_batches", legacy_batch,
                      schema=self.legacy_schema, empty="id TEXT")
-        self.logs("operation_runs", _in("id", "retired_runs"))
-        self.logs("account_action_tasks", legacy_match, schema=self.legacy_schema)
+        self.logs()
 
     def command_rows(self):
         table = "operation_bulk_mutation_commands"

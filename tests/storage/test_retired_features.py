@@ -354,6 +354,61 @@ class RetiredFeaturesTests(PostgresTestCase):
         self.assertEqual(self.sql("SELECT id FROM operation_runs"), [{"id": 12}])
 
 
+    def test_hundred_log_candidates_preserve_shared_paths_with_fixed_query_count(self):
+        from psycopg import Cursor
+        self.sql("""
+            CREATE TABLE IF NOT EXISTS account_action_tasks(id BIGINT PRIMARY KEY,task_uuid TEXT,task_type TEXT,
+                status TEXT,batch_id TEXT,log_file TEXT);
+        """)
+        normalized_directory = self.root / "normalize"
+        normalized_directory.mkdir()
+        canonical_shared = self.root / "canonical-shared.jsonl"
+        raw_shared = self.root / "raw-shared.jsonl"
+        canonical_shared.write_text("保留规范路径引用", encoding="utf-8")
+        raw_shared.write_text("保留原始路径引用", encoding="utf-8")
+        raw_canonical_alias = str(normalized_directory / ".." / canonical_shared.name)
+        self.sql("UPDATE operation_runs SET log_file=%s WHERE id=12", (str(canonical_shared.resolve()),))
+        self.sql("INSERT INTO account_action_tasks(id,task_uuid,task_type,status,log_file) "
+                 "VALUES(31,'keep-legacy-log','check_plan','success',%s)", (str(raw_shared),))
+        self.sql("UPDATE operation_runs SET log_file='' WHERE id=11")
+        counts = []
+        class DiscardProbe(Exception):
+            pass
+        for count in (3, 100):
+            rows = []
+            for index in range(count):
+                path = raw_canonical_alias if index == 0 else str(raw_shared) if index == 1 else str(self.root / f"candidate-{index}.jsonl")
+                rows.append({"id": 1000 + index, "run_uuid": f"candidate-{index}", "log_file": path})
+            self.sql("DELETE FROM operation_runs WHERE id>=1000")
+            self.sql("""INSERT INTO operation_runs(id,run_uuid,task_id,status,batch_id,log_file)
+                SELECT r.id,r.run_uuid,1,'success',1,r.log_file FROM jsonb_to_recordset(%s::jsonb)
+                r(id BIGINT,run_uuid TEXT,log_file TEXT)""", (json.dumps(rows),))
+            statements = []
+            original = Cursor.execute
+            def measured(cursor, statement, parameters=None, **kwargs):
+                statements.append(str(statement))
+                return original(cursor, statement, parameters, **kwargs)
+            with self.subTest(candidates=count), patch.object(Cursor, "execute", measured):
+                try:
+                    with postgres.connect(row_factory=dict_row) as conn:
+                        self.migration().apply_retirement(conn)
+                        with conn.cursor() as cur:
+                            cur.execute(f'SELECT path FROM "{self.schema}".retired_feature_log_cleanup ORDER BY path')
+                            queued = {row["path"] for row in cur.fetchall()}
+                        self.assertEqual(queued, {str((self.root / f"candidate-{index}.jsonl").resolve()) for index in range(2,count)})
+                        raise DiscardProbe()
+                except DiscardProbe:
+                    pass
+            counts.append(len(statements))
+            shared_queries = [statement for statement in statements if "log_file" in statement and "NOT (" in statement
+                              and ("operation_runs" in statement or "account_action_tasks" in statement)]
+            self.assertLessEqual(len(shared_queries), 2, "两个源表各查询一次共享引用")
+        print(f"退役日志候选SQL：3个={counts[0]}条，100个={counts[1]}条；共享引用各源表最多1次")
+        self.assertLessEqual(counts[1], counts[0] + 2, f"3个候选执行{counts[0]}条SQL，100个候选执行{counts[1]}条SQL")
+        self.assertTrue(canonical_shared.exists())
+        self.assertTrue(raw_shared.exists())
+
+
 class RetiredFeaturesStartupTests(PostgresTestCase):
     def test_new_schema_and_already_migrated_schema_initialize_normally(self):
         from core.storage import records
