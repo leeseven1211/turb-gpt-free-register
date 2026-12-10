@@ -8,6 +8,7 @@ from typing import Any
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage._common import _LOCK, _now
+from core.storage.codex.workspace_metadata import workspace_metadata_changes
 
 _CODEX_PLANS = {"free", "plus", "team", "pro", "enterprise"}
 _CODEX_STATE_FIELDS = (
@@ -110,6 +111,9 @@ def _upsert_codex_credential_record(filename: str, content: dict) -> int:
     payload = _codex_payload(filename, content)
     lock_key, identity = _codex_identity_lock_key(filename, content)
     table = postgres_store.qualified(record_store.CODEX_CREDENTIALS.name)
+    existing_columns = (
+        "id, account_id, email, data->>'workspace_name' AS workspace_name, data->>'name_source' AS name_source"
+    )
 
     with record_store.transaction() as conn, conn.cursor() as cur:
         # 同一账号的不同邮箱大小写会映射到同一 advisory lock，避免两个授权
@@ -117,13 +121,13 @@ def _upsert_codex_credential_record(filename: str, content: dict) -> int:
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (lock_key,))
         if identity[0] == "account_id":
             cur.execute(
-                f"SELECT id FROM {table} WHERE account_id = %s ORDER BY updated_at DESC, id DESC LIMIT 1 FOR UPDATE",
+                f"SELECT {existing_columns} FROM {table} WHERE account_id = %s ORDER BY updated_at DESC, id DESC LIMIT 1 FOR UPDATE",
                 (identity[1],),
             )
         elif identity[0] == "account_email":
             cur.execute(
                 f"""
-                SELECT id FROM {table}
+                SELECT {existing_columns} FROM {table}
                  WHERE account_id = %s
                    AND lower(btrim(COALESCE(email, ''))) = %s
                  ORDER BY updated_at DESC, id DESC
@@ -134,7 +138,7 @@ def _upsert_codex_credential_record(filename: str, content: dict) -> int:
         else:
             cur.execute(
                 f"""
-                SELECT id FROM {table}
+                SELECT {existing_columns} FROM {table}
                  WHERE lower(COALESCE(email, '')) = lower(%s)
                    AND lower(COALESCE(plan, '')) = lower(%s)
                  ORDER BY updated_at DESC, id DESC
@@ -150,6 +154,9 @@ def _upsert_codex_credential_record(filename: str, content: dict) -> int:
             lower=True,
             conn=conn,
         )
+        payload.update(workspace_metadata_changes(
+            content, existing, shared_workspace=identity[0] == "account_email", account=account, conn=conn,
+        ))
         account_deactivated = account_is_deactivated(account)
         account_reason = str((account or {}).get("account_status_reason") or "account_deactivated").strip()[:500]
         if account_deactivated:

@@ -53,6 +53,9 @@
   .cx-table td {display:block;height:auto;padding:0;border:0;min-width:0;background:transparent}
   .cx-table :is(th,td):last-child {position:static;border-left:0;background:transparent;box-shadow:none}
   .cx-table .cx-extra,.cx-direct-download,.cx-identity .list-cell-secondary {display:none}
+  .cx-table .cx-workspace-name {display:flex;align-items:baseline;gap:6px;grid-column:2;grid-row:2}
+  .cx-workspace-name::before {content:attr(data-label);flex:none;color:var(--ui-color-text-secondary);font-size:12px}
+  .cx-table .cx-actions {grid-column:3;grid-row:1}
   .cx-identity .list-cell-primary {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-height:18px}
   .cx-mobile-summary {display:block;max-width:100%;margin-top:4px;color:var(--ui-color-text-secondary);font-size:12px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .cx-row-actions {gap:0}

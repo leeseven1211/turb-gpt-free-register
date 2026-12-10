@@ -252,6 +252,8 @@ export interface components {
             email?: string;
             plan?: string;
             account_id?: string;
+            /** @description 来自同一工作区的远端 Team 名称或个人会话昵称。 */
+            workspace_name?: string | null;
             type?: string;
             last_refresh?: string;
             expired?: string;

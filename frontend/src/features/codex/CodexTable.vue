@@ -6,14 +6,13 @@ import type {CodexAction} from './actions';
 import ListCell from '../../components/ListCell.vue';
 import ColumnResizer from '../../components/ColumnResizer.vue';
 import TableState from '../../components/TableState.vue';
-import {useColumnWidths} from '../../shared/useColumnWidths';
 import {dateTimeLines} from '../../shared/time';
 import CodexFilters from './CodexFilters.vue';
-import {codexColumns} from './filterDefinitions';
+import {codexTableColumns, useCodexColumnWidths} from './columns';
 import {credentialStatus, oauthStatus, planTone} from './presentation';
 const props = defineProps<{items: CodexRow[]; selected:Set<string>; filters:FilterValues; facets:CodexFacets; loading:boolean;error:string;busy:boolean;visible:boolean;openFilter:string|null}>();
 const emit = defineEmits<{select:[string,boolean];selectPage:[boolean];action:[CodexAction,CodexRow];retry:[];'update:filters':[FilterValues];'update:openFilter':[string|null]}>();
-const {widths,total,resize,resizeWithKeyboard,resetColumns} = useColumnWidths({defaults:[42,228,78,98,98,168,96,134,134,138],storageKey:'gpt_console_table_widths_codex',totalStorageKey:'gpt_console_table_total_codex',min:28,max:2000});
+const {widths,total,resize,resizeWithKeyboard,resetColumns} = useCodexColumnWidths();
 const allChecked = computed(() => props.items.length > 0 && props.items.every(row => props.selected.has(row.filename)));
 const partial = computed(() => !allChecked.value && props.items.some(row => props.selected.has(row.filename)));
 const rows = computed(() => {
@@ -46,8 +45,9 @@ defineExpose({resetColumns});
       <colgroup><col v-for="(width,index) in widths" :key="index" :style="{width:`${width}px`}"></colgroup>
       <thead><tr>
         <th scope="col" class="ui-col-check"><input type="checkbox" aria-label="全选当前页 Codex 凭证" :checked="allChecked" :indeterminate="partial" :disabled="!items.length || busy" @change="emit('selectPage',($event.target as HTMLInputElement).checked)"></th>
-        <th v-for="(column,index) in codexColumns" :key="column.key" scope="col">
-          <CodexFilters :column="column" :model-value="filters" :facets="facets" :open="visible && openFilter === column.key" @update:model-value="emit('update:filters',$event)" @update:open="emit('update:openFilter',$event ? column.key : null)"/>
+        <th v-for="(column,index) in codexTableColumns" :key="column.key" scope="col">
+          <CodexFilters v-if="'fields' in column" :column="column" :model-value="filters" :facets="facets" :open="visible && openFilter === column.key" @update:model-value="emit('update:filters',$event)" @update:open="emit('update:openFilter',$event ? column.key : null)"/>
+          <span v-else>{{ column.label }}</span>
           <ColumnResizer :label="column.label" @start="resize(index+1,$event)" @nudge="resizeWithKeyboard(index+1,$event)"/>
         </th>
         <th scope="col">操作</th>
@@ -56,6 +56,7 @@ defineExpose({resetColumns});
         <tr v-for="{row,key,credential,oauth} in rows" :key="key" :class="{'is-selected':selected.has(row.filename)}">
           <td class="ui-col-check cx-check" data-label="选择"><input type="checkbox" :aria-label="`选择凭证 ${row.filename}`" :checked="selected.has(row.filename)" :disabled="busy" @change="emit('select',row.filename,($event.target as HTMLInputElement).checked)"></td>
           <td class="cx-identity" data-label="邮箱 / 文件"><ListCell :text="row.email || row.filename" :secondary="row.email ? row.filename : undefined" :title="`${row.email || ''} · 文件：${row.filename}${row.archived ? ' · 已归档' : ''}`"/><div class="cx-mobile-summary" :title="[display(row.plan),credential.title,oauth.title].join('；')">{{ [display(row.plan),credential.label,oauth.label].join(' · ') }}</div></td>
+          <td class="cx-workspace-name" data-label="空间名称"><ListCell :text="display(row.workspace_name)"/></td>
           <td class="cx-extra" data-label="Plan"><ListCell :text="display(row.plan)"><span v-if="row.plan" class="ui-badge cx-badge" :class="`ui-badge--${planTone(row.plan)}`">{{ row.plan }}</span><template v-else>—</template></ListCell></td>
           <td class="cx-extra" data-label="凭证状态"><ListCell :text="credential.label" :title="credential.title" :tone="credential.tone"><span class="ui-badge cx-badge" :class="`ui-badge--${credential.tone}`">{{ credential.label }}</span></ListCell></td>
           <td class="cx-extra" data-label="OAuth 状态"><ListCell :text="oauth.label" :title="oauth.title" :tone="oauth.tone"><span class="ui-badge cx-badge" :class="`ui-badge--${oauth.tone}`">{{ oauth.label }}</span></ListCell></td>
@@ -82,7 +83,7 @@ defineExpose({resetColumns});
             </PopoverRoot>
           </div></td>
         </tr>
-        <TableState v-if="!items.length" :colspan="10" :loading="loading" :error="error" loading-title="正在加载授权凭证" loading-text="正在同步 OAuth 与导出状态" error-title="凭证列表加载失败" title="没有匹配的凭证" text="可调整筛选条件，或清除全部筛选。" retry-label="重新加载" @retry="emit('retry')"/>
+        <TableState v-if="!items.length" :colspan="codexTableColumns.length + 2" :loading="loading" :error="error" loading-title="正在加载授权凭证" loading-text="正在同步 OAuth 与导出状态" error-title="凭证列表加载失败" title="没有匹配的凭证" text="可调整筛选条件，或清除全部筛选。" retry-label="重新加载" @retry="emit('retry')"/>
       </tbody>
     </table>
   </div>

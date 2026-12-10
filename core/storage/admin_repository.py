@@ -1780,11 +1780,13 @@ def _codex_item(row: dict) -> dict:
         sub2api_account_id = None
     exported_count = int(merged.get("exported_count") or 0)
     sub2_uploaded_count = int(merged.get("sub2_uploaded_count") or 0)
+    workspace_name = merged.get("workspace_name")
     return {
         "filename": merged.get("filename"),
         "email": merged.get("email") or "",
         "plan": merged.get("plan") or "",
         "account_id": merged.get("account_id") or "",
+        "workspace_name": workspace_name if isinstance(workspace_name, str) else None,
         "sub2api_account_id": sub2api_account_id,
         "type": merged.get("type") or "codex",
         "last_refresh": merged.get("last_refresh") or "",

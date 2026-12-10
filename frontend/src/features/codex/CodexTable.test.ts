@@ -28,6 +28,14 @@ describe('Codex凭证表格',()=>{
     await w.get('input[aria-label="选择凭证 large-凭证.json"]').setValue(true);
     expect(w.emitted('select')?.[0]).toEqual(['large-凭证.json',true]);
   });
+  it('显示空间名称，列头不添加筛选，空值维持占位',()=>{
+    const w=table({items:[{...row,workspace_name:'个人昵称'},{...row,filename:'legacy.json',workspace_name:null}]});
+    const header=w.findAll('thead th').find(cell=>cell.text()==='空间名称');
+    expect(header?.findAll('button').map(button=>button.attributes('aria-label'))).toEqual(['调整空间名称列宽，方向键调整']);
+    const names=w.findAll('td[data-label="空间名称"]');
+    expect(names.map(cell=>cell.text())).toEqual(['个人昵称','—']);
+    expect(names[0]!.get('[title]').attributes('title')).toBe('个人昵称');
+  });
   it('本页复选框独立于其他页选择，取消只发当前页差集意图',async()=>{
     const w=table({selected:new Set(['elsewhere.json',row.filename])});
     expect(w.find('input[aria-label="全选当前页 Codex 凭证"]').exists()).toBe(true);
@@ -55,15 +63,24 @@ describe('Codex凭证表格',()=>{
   it('恢复旧比例与total且列宽键盘调整写回原key',async()=>{
     localStorage.setItem('gpt_console_table_widths_codex','[4,20,6,10,10,10,10,10,10,10]');localStorage.setItem('gpt_console_table_total_codex','1000');
     const w=table();expect(w.find('col').exists()).toBe(true);
-    expect(w.findAll('col')).toHaveLength(10);expect(w.findAll('thead th')).toHaveLength(10);
+    expect(w.findAll('col')).toHaveLength(11);expect(w.findAll('thead th')).toHaveLength(11);
     expect(w.findAll('col')[1]!.attributes('style')).toContain('200px');
+    expect(w.findAll('col')[3]!.attributes('style')).toContain('60px');
+    expect(w.findAll('col')[10]!.attributes('style')).toContain('100px');
     await w.get('button[aria-label="调整邮箱 / 文件列宽，方向键调整"]').trigger('keydown',{key:'ArrowRight'});
     expect(w.findAll('col')[1]!.attributes('style')).toContain('210px');
-    expect(localStorage.getItem('gpt_console_table_total_codex')).toBe('1010');
-    w.vm.resetColumns();await w.vm.$nextTick();
+    expect(Number(localStorage.getItem('gpt_console_table_total_codex'))).toBeGreaterThan(1010);
+    expect(JSON.parse(localStorage.getItem('gpt_console_table_widths_codex') || '[]')).toHaveLength(11);
+    const restored=table();
+    const restoredWidths=restored.findAll<HTMLTableColElement>('col').map(column=>Number.parseFloat(column.element.style.width));
+    expect(restoredWidths).toHaveLength(11);
+    expect(restoredWidths[1]).toBeCloseTo(210, 1);
+    expect(restoredWidths[2]).toBeCloseTo(160, 1);
+    expect(restoredWidths[3]).toBeCloseTo(60, 1);
+    restored.vm.resetColumns();await restored.vm.$nextTick();
     expect(localStorage.getItem('gpt_console_table_widths_codex')).toBeNull();
     expect(localStorage.getItem('gpt_console_table_total_codex')).toBeNull();
-    expect(w.findAll('col')[1]!.attributes('style')).toContain('228px');
+    expect(restored.findAll('col')[1]!.attributes('style')).toContain('228px');
   });
   it('无数据的失败可重试，已有数据的失败不清空表格',async()=>{
     const w=table({items:[],error:'网络中断'});expect(w.find('[role="alert"]').exists()).toBe(true);

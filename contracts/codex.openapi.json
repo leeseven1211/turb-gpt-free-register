@@ -1016,6 +1016,13 @@
           "account_id": {
             "type": "string"
           },
+          "workspace_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "来自同一工作区的远端 Team 名称或个人会话昵称。"
+          },
           "type": {
             "type": "string"
           },
