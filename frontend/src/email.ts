@@ -7,5 +7,5 @@ export type {EmailHandle,EmailMountDependencies,EmailView,LocalImportSource} fro
 export function mountEmail(element:HTMLElement,deps:EmailMountDependencies):EmailHandle{
  const app=createApp(EmailPageShell,{api:createEmailApi(),deps,initialView:deps.view||'overview',initialVisible:deps.visible||false});
  const owner=app.mount(element) as InstanceType<typeof EmailPageShell>;
- return{setView:owner.setView,setVisible:owner.setVisible,refreshOverview:owner.refreshOverview,refreshInventory:owner.refreshInventory,refreshHistory:owner.refreshHistory,refreshDerivationSummary:owner.refreshDerivationSummary,openImport:owner.openImport,openButlerImport:owner.openButlerImport,closeDialogs:owner.closeDialogs,destroy:()=>app.unmount()};
+ return{setView:owner.setView,setVisible:owner.setVisible,refreshOverview:owner.refreshOverview,refreshInventory:owner.refreshInventory,openImport:owner.openImport,openButlerImport:owner.openButlerImport,closeDialogs:owner.closeDialogs,destroy:()=>app.unmount()};
 }

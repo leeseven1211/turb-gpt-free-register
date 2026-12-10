@@ -1,6 +1,6 @@
 import type {NotifyFn} from '../../shared/toast';
 
-export type EmailView='overview'|'list'|'derivations';
+export type EmailView='overview'|'list';
 export type LocalImportSource='outlook'|'generic_api'|'email_butler';
 export interface EmailMountDependencies {
  view?:EmailView;visible?:boolean;
@@ -9,7 +9,7 @@ export interface EmailMountDependencies {
 }
 export interface EmailHandle {
  setView(view:EmailView):void;setVisible(visible:boolean):void;
- refreshOverview():Promise<void>;refreshInventory():Promise<void>;refreshHistory():Promise<void>;refreshDerivationSummary():Promise<void>;
+ refreshOverview():Promise<void>;refreshInventory():Promise<void>;
  openImport(source?:LocalImportSource):Promise<void>;openButlerImport():Promise<void>;closeDialogs():void;destroy():void;
 }
 export interface EmailIdentity {source:string;email:string}
@@ -22,9 +22,6 @@ export interface EmailRow extends EmailIdentity {
 export interface InventoryQuery {page:number;size:number;source:string;q:string;status:string;used_date:string;usage?:string}
 export interface Facet {value:string;count?:number}
 export interface InventoryResponse {items:EmailRow[];total:number;facets?:{source?:Facet[];status?:Facet[]};page?:number;page_size?:number}
-export interface HistoryRow {id:number|string;source:string;email:string;parent_id?:number|string;parent_email?:string;state?:string;registered_account_id?:number|string|null;root_task_id?:number|string|null;created_at?:string}
-export interface HistoryQuery {page:number;size:number;source:string;parent_id:string;q:string;parent_q:string;state:string;related_q:string;created_from:string;created_to:string}
-export interface ParentHistory {source:string;parent_id:number|string;parent_email?:string;child_count?:number}
 export interface SourceCard {source:string;label?:string;kind?:string;enabled?:boolean|string;dependency?:boolean|string;history_available?:boolean|string;default_visible?:boolean|string;dependency_reason?:string;total?:number;available?:number;used?:number;failed?:number;disabled?:number}
 export interface LocalImportPayload {source:LocalImportSource;text:string;expires_at?:string}
 export interface LocalPreview {source?:string;total_lines?:number;valid?:number;invalid?:number;invalid_rows?:{line:number;reason:string}[];duplicate_in_input?:number;existing?:number;new?:number;extra_fields?:number}

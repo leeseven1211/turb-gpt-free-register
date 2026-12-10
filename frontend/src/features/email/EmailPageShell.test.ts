@@ -13,9 +13,7 @@ beforeEach(()=>{
 afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());localStorage.clear();vi.unstubAllGlobals();});
 async function page(view='list',configure?:(context:ReturnType<typeof fixture>)=>void){
  const f=fixture();f.handlers.set('/api/outlook',()=>({items:[{id:9,source:'outlook',email:'resource@example.test',status:'used',usage_state:'bound',registered_account_id:12,created_at:'2026-11-16T12:00:00Z',resource_meta:{password:true,client_id:true,refresh_token:true},note:'完整的错误原因会超过十个Unicode字符必须保留详情'}],total:45,facets:{source:[{value:'outlook',count:45}],status:[{value:'used',count:45}]}}));
- f.handlers.set('/api/email-derivation/summary',()=>({parents:[{source:'outlook',parent_id:9,child_count:2}]}));
- f.handlers.set('/api/email-derivation/allocations',()=>({items:[{id:1,source:'outlook',email:'child@example.test',parent_email:'resource@example.test',state:'reserved',created_at:'2026-11-16T12:00:00Z'}],total:1}));
- configure?.(f);const w=mount(EmailPageShell,{attachTo:document.body,props:{api:f.api,deps:f.deps,initialView:view as 'list',initialVisible:true}});wrappers.push(w);await flushPromises();return{w,...f};
+ configure?.(f);const w=mount(EmailPageShell,{attachTo:document.body,props:{api:f.api,deps:f.deps,initialView:view,initialVisible:true}});wrappers.push(w);await flushPromises();return{w,...f};
 }
 describe('complete email page owner',()=>{
  it('renders ownership states, old-address account context, usage filters, and delete refusal receipt',async()=>{
@@ -138,10 +136,23 @@ describe('complete email page owner',()=>{
   expect(w.get('[data-email-note] summary').text().trim()).toBe('备注记录');
   expect(w.get('section[aria-label="邮箱池"]').findAll('thead tr')).toHaveLength(1);
  });
- it('preserves explicit parent-history navigation and keeps the history readonly',async()=>{
-  const {w,deps}=await page();await w.get('button[aria-label="查看 resource@example.test 的历史子地址"]').trigger('click');await flushPromises();
-  expect(deps.onNavigate).toHaveBeenCalledWith('derivations');w.vm.setView('derivations');await flushPromises();
-  expect(w.get('section[aria-label="历史子邮箱"] [data-email-count-row]').text()).toContain('母邮箱');expect(w.text()).toContain('历史归属');expect(w.text()).toContain('只读');expect(w.find('button[data-history-write]').exists()).toBe(false);
+ it('旧历史入口与未知视图回到总览，进入库存只读取本地列表',async()=>{
+  const {w,calls}=await page('derivations');
+  const overview=w.get('section[aria-label="邮箱资源平台"]');
+  const inventory=w.get('section[aria-label="邮箱池"]');
+  expect(overview.isVisible()).toBe(true);
+  expect(inventory.isVisible()).toBe(false);
+
+  w.vm.setView('list');
+  await flushPromises();
+  expect(inventory.isVisible()).toBe(true);
+  expect(overview.isVisible()).toBe(false);
+
+  w.vm.setView('unknown');
+  await flushPromises();
+  expect(overview.isVisible()).toBe(true);
+  expect(inventory.isVisible()).toBe(false);
+  expect(calls.map(call=>call.path.split('?')[0])).toEqual(['/api/dashboard','/api/outlook','/api/dashboard']);
  });
  it('keeps expanded evidence after refresh and closes heading portals when hidden',async()=>{
   const {w}=await page();const details=w.get('[data-email-note]');(details.element as HTMLDetailsElement).open=true;
@@ -177,38 +188,6 @@ describe('complete email page owner',()=>{
    const {w}=await page('list',f=>f.handlers.set('/api/email-butler/imports/batch',()=>({batch:{batch_id:'batch',status:status==='cancelled'?'running':'completed',imported:2,total:2,can_retry:false}})));
    expect(w.find('button[aria-label="查看 Butler 导入进度"]').exists()).toBe(false);expect(w.findAll('button[data-butler-opener]').map(button=>button.text())).toEqual(['查看 Butler 导入','查看 Butler 导入']);expect((w.get('dialog[data-email-butler-import]').element as HTMLDialogElement).open).toBe(false);
   }
- });
- it('history selection is page-scoped/indeterminate and empty history keeps Butler guidance',async()=>{
-  const {w,handlers}=await page('derivations',f=>f.handlers.set('/api/email-derivation/allocations',()=>({items:[{id:1,email:'a@example.test',source:'outlook',state:'reserved'},{id:2,email:'b@example.test',source:'outlook',state:'used'}],total:2})));
-  await w.get('input[aria-label="选择历史子邮箱 a@example.test"]').setValue(true);expect((w.get('input[aria-label="全选当前页子邮箱"]').element as HTMLInputElement).indeterminate).toBe(true);
-  handlers.set('/api/email-derivation/allocations',()=>({items:[],total:0}));await w.vm.refreshHistory();await flushPromises();expect(w.get('section[aria-label="历史子邮箱"]').text()).toContain('Email Butler');expect(w.get('section[aria-label="历史子邮箱"]').text()).not.toContain('生成额度');
- });
- it('历史表格调列宽、勾选复制与恢复列宽沿用页面状态，且不额外读取',async()=>{
-  const {w,deps,calls}=await page('derivations');
-  const history=w.get('section[aria-label="历史子邮箱"]');
-  const reads=calls.filter(call=>call.path.startsWith('/api/email-derivation/allocations?')).length;
-  const emailColumn=()=>history.findAll('colgroup col')[1]!;
-  await history.get('button[aria-label="调整子邮箱列宽，方向键调整"]').trigger('keydown',{key:'ArrowRight'});
-  expect(emailColumn().attributes('style')).toContain('258px');
-  expect(localStorage.getItem('gpt_console_table_total_derivations')).toBe('1066');
-  expect(localStorage.getItem('gpt_console_table_widths_derivations')).not.toBeNull();
-
-  await history.get('input[aria-label="选择历史子邮箱 child@example.test"]').setValue(true);
-  expect(history.get('input[aria-label="全选当前页子邮箱"]').element).toHaveProperty('checked',true);
-  await history.findAll('button').find(button=>button.text()==='复制选中')!.trigger('click');
-  await flushPromises();
-  expect(deps.clipboard).toHaveBeenCalledWith('child@example.test');
-
-  await history.findAll('button').find(button=>button.text()==='恢复列宽')!.trigger('click');
-  expect(emailColumn().attributes('style')).toContain('248px');
-  expect(localStorage.getItem('gpt_console_table_total_derivations')).toBeNull();
-  expect(localStorage.getItem('gpt_console_table_widths_derivations')).toBeNull();
-  expect(calls.filter(call=>call.path.startsWith('/api/email-derivation/allocations?'))).toHaveLength(reads);
- });
- it('does not show zero-child parent actions or trust legacy writable history flags',async()=>{
-  const {w}=await page('list',f=>{f.handlers.set('/api/email-derivation/summary',()=>({parents:[{source:'outlook',parent_id:9,child_count:0,remaining:100,enabled:true}]}));f.handlers.set('/api/email-derivation/allocations',()=>({items:[{id:1,source:'outlook',email:'readonly@example.test',state:'reserved',can_generate:true,can_disable:true,can_delete:true,capabilities:{writable:true}}],total:1}));});
-  expect(w.find('button[aria-label="查看 resource@example.test 的历史子地址"]').exists()).toBe(false);
-  w.vm.setView('derivations');await flushPromises();expect(w.get('section[aria-label="历史子邮箱"]').text()).toContain('只读');expect(w.get('section[aria-label="历史子邮箱"]').findAll('button').some(button=>['生成','停用','删除'].includes(button.text()))).toBe(false);
  });
  it('opens row actions in an anchored menu and colors status values',async()=>{
   const {w}=await page();

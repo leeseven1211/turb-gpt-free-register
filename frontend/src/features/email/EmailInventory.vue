@@ -15,7 +15,7 @@ import {credentials,keyOf,reasonSummary,sourceLabels,statusLabels,usageLabels} f
 import type {useEmailInventory} from './useEmailInventory';
 import type {EmailRow} from './contracts';
 const props=defineProps<{owner:ReturnType<typeof useEmailInventory>;active:boolean;butlerLabel:string}>();
-const emit=defineEmits<{localImport:[];butlerImport:[];parent:[EmailRow]}>();
+const emit=defineEmits<{localImport:[];butlerImport:[]}>();
 const state=props.owner.state;
 const tableViewport=ref<HTMLElement>(),openAction=ref<string|null>(null);
 watch(()=>props.active,value=>{if(!value)openAction.value=null;});
@@ -40,7 +40,6 @@ const usageOptions=[
  {value:'account_deleted',label:usageLabels.account_deleted},
  {value:'registered_unbound',label:usageLabels.registered_unbound},
 ];
-const parent=(row:EmailRow)=>state.parents.find(item=>item.source===row.source&&String(item.parent_id)===String(row.id)&&Number(item.child_count)>0);
 const note=(row:EmailRow)=>row.service_sync_error||row.note||row.disabled_reason||'';
 type ValueTone='success'|'active'|'warning'|'danger'|'neutral';
 const moreActions={available:'恢复可用',disabled:'停用',failed:'标失败'} as const;
@@ -72,7 +71,6 @@ function activityDetail(row:EmailRow){return`${row.used_at?'最近使用':row.la
    </template>
   </ListToolbar>
   <div v-if="state.error" class="ui-list-feedback is-error" role="alert">{{ state.error }} <button class="ui-link" @click="owner.refresh()">重试</button></div>
-  <div v-if="state.summaryError" class="ui-list-feedback is-error" role="alert">{{ state.summaryError }} <button class="ui-link" @click="owner.refreshDerivationSummary()">重试</button></div>
   <div ref="tableViewport" class="ui-table-scroll em-table-wrap" role="region" tabindex="0" aria-label="邮箱列表，可滚动" @scroll="openAction=null"><table class="ui-table ui-table--sticky-end em-table" :style="{'--ui-table-width':`${widths.total.value}px`}">
    <colgroup><col v-for="(value,index) in widths.widths.value" :key="index" :style="{width:`${value}px`}"></colgroup>
    <thead><tr>
@@ -84,7 +82,7 @@ function activityDetail(row:EmailRow){return`${row.used_at?'最近使用':row.la
    </tr></thead>
    <tbody><tr v-for="row in state.items" :key="keyOf(row)" :class="{'is-selected':state.selected.has(keyOf(row))}">
     <td class="ui-col-check"><input type="checkbox" :aria-label="`选择邮箱 ${row.email}`" :checked="state.selected.has(keyOf(row))" @change="owner.toggle(row,($event.target as HTMLInputElement).checked)"></td>
-    <td><button v-if="parent(row)" class="em-cell-button" :aria-label="`查看 ${row.email} 的历史子地址`" :title="[row.email,row.remote_label,`历史子地址 ${parent(row)?.child_count} 个`].filter(Boolean).join(' · ')" @click="emit('parent',row)"><ListCell :text="row.email" :secondary="`查看历史 · ${parent(row)?.child_count} 个`"/></button><ListCell v-else :text="row.email" :secondary="row.remote_label||undefined"/></td>
+    <td><ListCell :text="row.email" :secondary="row.remote_label||undefined"/></td>
     <td><ListCell :text="sourceLabels[row.source]||row.source"><span class="em-source"><i :style="{background:sourceColor(row.source)}" aria-hidden="true"></i>{{ sourceLabels[row.source]||row.source }}</span></ListCell></td>
     <td><ListCell :text="statusLabels[row.status||'']||row.status||'状态记录缺失'"><span class="em-tone" :class="`is-${statusTone(row.status)}`"><i aria-hidden="true"></i>{{ statusLabels[row.status||'']||row.status||'状态记录缺失' }}</span></ListCell></td>
     <td><ListResult v-if="row.usage_detail" :data-email-usage-detail="row.usage_state" :label="usageLabels[row.usage_state||row.status||'']||row.usage_state||row.status||'状态记录缺失'" :secondary="usageAccount(row)" :title="row.usage_detail" :tone="usageTone(row.usage_state||row.status)"><template #details>{{ row.usage_detail }}</template></ListResult><ListCell v-else :text="usageLabels[row.usage_state||row.status||'']||row.usage_state||row.status||'状态记录缺失'" :secondary="usageAccount(row)"><span class="em-tone" :class="`is-${usageTone(row.usage_state||row.status)}`"><i aria-hidden="true"></i>{{ usageLabels[row.usage_state||row.status||'']||row.usage_state||row.status||'状态记录缺失' }}</span></ListCell></td>

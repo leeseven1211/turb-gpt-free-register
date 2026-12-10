@@ -1,12 +1,12 @@
 import {reactive} from 'vue';
 import {clampPage,getPageCount} from '../../shared/pagination';
 import type {EmailApi} from '../../api/email';
-import type {EmailIdentity,EmailMountDependencies,EmailRow,InventoryResponse,MutationItem,ParentHistory} from './contracts';
+import type {EmailIdentity,EmailMountDependencies,EmailRow,InventoryResponse,MutationItem} from './contracts';
 import {deletionWarning,identity,keyOf,message} from './presentation';
 import {readScope} from './readScope';
 import {BulkMutationPendingError} from '../../api/bulkMutations';
 export function useEmailInventory(api:EmailApi,deps:EmailMountDependencies){
- const state=reactive({items:[] as EmailRow[],parents:[] as ParentHistory[],total:0,page:1,size:20,filters:{source:'all',q:'',status:'',used_date:'',usage:''},facets:{} as NonNullable<InventoryResponse['facets']>,selected:new Map<string,EmailIdentity>(),loading:false,error:'',summaryError:'',busy:false,pendingCommandId:''});
+ const state=reactive({items:[] as EmailRow[],total:0,page:1,size:20,filters:{source:'all',q:'',status:'',used_date:'',usage:''},facets:{} as NonNullable<InventoryResponse['facets']>,selected:new Map<string,EmailIdentity>(),loading:false,error:'',busy:false,pendingCommandId:''});
  let copyController:AbortController|undefined;
  const scope=readScope(state,async(signal,valid)=>{
   for(let correction=0;correction<2;correction++){
@@ -16,7 +16,6 @@ export function useEmailInventory(api:EmailApi,deps:EmailMountDependencies){
    if(state.page>pages){state.page=pages;if(!correction)continue;throw new Error('列表范围已变化，请刷新后重试');}
    state.items=result.items||[];state.facets=result.facets||{};break;
   }
-  try{const result=await api.derivationSummary(signal);if(valid()){state.parents=result.parents||[];state.summaryError='';}}catch(cause){if(valid()&&!(cause instanceof Error&&cause.name==='AbortError'))state.summaryError=`子地址历史读取失败：${message(cause)}`;}
  });
  function updateFilters(patch:Partial<typeof state.filters>){const changed=Object.keys(patch).filter(key=>patch[key as keyof typeof patch]!==state.filters[key as keyof typeof state.filters]);if(!changed.length)return;Object.assign(state.filters,patch);state.page=1;if(changed.some(key=>key!=='q'))state.selected.clear();scope.schedule(changed.every(key=>key==='q')?250:0);}
  function toggle(row:EmailIdentity,checked:boolean){checked?state.selected.set(keyOf(row),identity(row)):state.selected.delete(keyOf(row));}
@@ -112,6 +111,5 @@ export function useEmailInventory(api:EmailApi,deps:EmailMountDependencies){
    scope.schedule();
   },
   setSize(value:number){if(!Number.isSafeInteger(value)||value<1||value>500)return;state.size=value;state.page=1;scope.schedule();},
-  async refreshDerivationSummary(){if(!scope.eligible())return;await scope.refresh();},
  };
 }

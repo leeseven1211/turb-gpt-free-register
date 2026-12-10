@@ -58,11 +58,9 @@ window.EmailPage = (() => {
   }
   return {
     setVisible,
-    setView(value) {const next = ['overview','list','derivations'].includes(value) ? value : 'overview';if (view !== next) navigationEpoch++;view = next;instance?.setView(view);},
+    setView(value) {const next = ['overview','list'].includes(value) ? value : 'overview';if (view !== next) navigationEpoch++;view = next;instance?.setView(view);},
     refreshOverview() {return invoke('refreshOverview');},
     refreshInventory() {return invoke('refreshInventory');},
-    refreshHistory() {return invoke('refreshHistory');},
-    refreshDerivationSummary() {return invoke('refreshDerivationSummary');},
     openImport(source) {return invoke('openImport', ['outlook','generic_api','email_butler'].includes(source) ? source : undefined);},
     openButlerImport() {return invoke('openButlerImport');},
     closeDialogs() {navigationEpoch++;instance?.closeDialogs();},
@@ -70,8 +68,6 @@ window.EmailPage = (() => {
 })();
 function loadMailResources() {return window.EmailPage.refreshOverview();}
 function loadOutlook() {return window.EmailPage.refreshInventory();}
-function loadEmailDerivationResources() {return window.EmailPage.refreshHistory();}
-function loadEmailDerivationSummary() {return window.EmailPage.refreshDerivationSummary();}
 function openOutlookImportModal(source) {return window.EmailPage.openImport(source);}
 function closeOutlookImportModal() {return window.EmailPage.closeDialogs();}
 function openButlerImportModal() {return window.EmailPage.openButlerImport();}

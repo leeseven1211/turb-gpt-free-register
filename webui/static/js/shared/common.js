@@ -1402,7 +1402,7 @@ function normalizeNavigationState(raw) {
     return {tab, view:'list'};
   }
   const module = navigationModuleForTab(tab);
-  const view = raw?.view;
+  const view = module === 'outlook' && raw?.view === 'derivations' ? 'overview' : raw?.view;
   if (module && view && MODULE_VIEW_META[module]?.[view] !== undefined) return {tab, module, view};
   return {tab};
 }
@@ -1725,7 +1725,6 @@ const MODULE_VIEW_META = {
   outlook: {
     overview: '查看邮箱供给、使用情况与 Email Butler 租约',
     list: '查询、导入和批量维护邮箱资源',
-    derivations: '查看母邮箱派生的历史子邮箱与绑定记录',
   },
   'proxy-traffic': {
     pool: '查看独立代理池库存、容量和线路状态',
@@ -1804,7 +1803,10 @@ $$('[data-module-subnav]').forEach(nav => nav.addEventListener('click', event =>
 }));
 function restoreModuleViewState() {
   Object.entries(MODULE_VIEW_META).forEach(([module, views]) => {
-    const saved = localStorage.getItem(`gpt_console_module_view_${module}`);
+    let saved = localStorage.getItem(`gpt_console_module_view_${module}`);
+    if (module === 'outlook' && saved === 'derivations') {
+      saved = 'overview';localStorage.setItem('gpt_console_module_view_outlook', saved);
+    }
     if (!saved || !views[saved]) return;
     const tab = document.getElementById(`tab-${module}`);
     if (!tab) return;
