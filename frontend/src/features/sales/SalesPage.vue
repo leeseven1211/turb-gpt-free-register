@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed,nextTick,onBeforeUnmount,onMounted,ref,watch} from 'vue';
 import ListPagination from '../../components/ListPagination.vue';
-import TableState from '../../components/TableState.vue';
+import SalesFilters from './SalesFilters.vue';
+import SalesTable from './SalesTable.vue';
 import type {SalesApi,SalesEvent,SalesItem,SalesProduct,SalesShop,SalesSource,SalesReceipt} from '../../api/sales';
 import {useSalesList} from './useSalesList';
 import './sales.css';
@@ -23,23 +24,16 @@ const editingShopId=ref<number|null>(null),editingSourceId=ref<string|null>(null
 const deletingShop=ref<SalesShop|null>(null),deleteBusy=ref(false),deleteError=ref('');
 const dialog=ref<HTMLElement|null>(null),restoreFocus=ref<HTMLElement|null>(null);
 const workspace=ref<HTMLElement|null>(null);
-const statusTabs=[['','全部','all'],['for_sale','待售','for_sale'],['listed','已上架','listed'],['sold','已售出','sold']] as const;
-const statusLabel=(value:string)=>({for_sale:'待售',listed:'已上架',sold:'已售出'} as Record<string,string>)[value]||value||'全部';
-const syncLabel=(item:SalesItem)=>item.sync_status==='idle'?(item.listed_at?'已同步':item.status==='for_sale'?'未上架':'手工标记'):({pending:'等待上架',running:'同步中',success:'已同步',failed:'同步失败',paused:'已暂停',unknown:'待确认'} as Record<string,string>)[item.sync_status]||'待确认';
-const money=(value:number|null|undefined,currency:string)=>value==null?'—':`${value.toFixed(2)} ${currency}`;
-const displayAmount=(item:SalesItem)=>money(item.order_amount??(item.order_ref?null:item.price??(item.status==='sold'?null:item.product_price)),item.currency);
-const amountLabel=(item:SalesItem)=>item.order_amount!=null?'订单实付':item.order_ref?'订单金额待补全':item.price!=null?'标记价格':item.status==='sold'?'售出金额未记录':item.product_price!=null?'商品价 · 尚未售出':'尚未产生订单';
 const syncErrors=computed(()=>shops.value.filter(shop=>shop.error_code&&(list.shopId.value==null||list.shopId.value===shop.id)));
 const syncError=(shop:SalesShop)=>shop.error_code==='shop_auth_invalid'?'商户授权已失效，请更新 Token 后检查连接，再重新同步。':shop.error_message||`同步失败（${shop.error_code}）`;
 const syncTime=(value:string|null)=>value?new Date(value).toLocaleString('zh-CN',{hour12:false}):'尚未成功同步';
-const statusTone=(value:string)=>value==='sold'?'success':value==='listed'?'active':'neutral';
 const fmt=(value:unknown)=>value==null||value===''?'—':String(value);
 const shopName=(id:number|null)=>shops.value.find(shop=>shop.id===id)?.name||'未选店铺';
 const selectedItems=computed(()=>list.items.value.filter(item=>list.selected.value.has(item.id)));
 const ownerWarning=computed(()=>{const shop=shops.value.find(item=>item.id===listingShopId.value);return shop&&shop.owner_id!==props.executorId?`当前执行端为 ${props.executorId}，店铺绑定 ${shop.owner_id}；提交后由后端校验执行端权限。`:'';});
 function report(message:string){notify(message);}
 const list=useSalesList(props.api,(message)=>report(message),items=>{batchReceipts.value=items.filter(item=>item.status==='failed'||Boolean(item.error_code));});
-const selectedCount=computed(()=>list.selected.value.size),pageSelected=computed(()=>list.items.value.length>0&&list.items.value.every(item=>list.selected.value.has(item.id)));
+const selectedCount=computed(()=>list.selected.value.size);
 const dialogOpen=computed(()=>Boolean(releaseIds.value)||listingOpen.value||managementOpen.value||jobsOpen.value||eventsOpen.value||addOpen.value);
 let metaGeneration=0,jobsGeneration=0,eventsGeneration=0;
 async function loadMeta(){
@@ -51,8 +45,6 @@ async function loadMeta(){
 async function loadProducts(shopId:number|null){products.value=[];listingProductId.value=null;if(shopId==null)return;try{products.value=(await props.api.products(shopId)).products;}catch(cause){report(cause instanceof Error?cause.message:'商品加载失败，请重试。');}}
 async function refreshAll(){await Promise.all([loadMeta(),list.refresh()]);}
 function setVisible(value:boolean){visible.value=value;list.setVisible(value);}
-function toggleAll(event:Event){list.togglePage((event.target as HTMLInputElement).checked);}
-function toggle(id:number,event:Event){list.toggle(id,(event.target as HTMLInputElement).checked);}
 function openListing(){
   if(!selectedCount.value){report('请先选择待售条目。');return;}
   restoreFocus.value=document.activeElement as HTMLElement;listingOpen.value=true;listingShopId.value=shops.value.find(shop=>shop.enabled)?.id||shops.value[0]?.id||null;if(listingShopId.value!=null)void loadProducts(listingShopId.value);void focusDialog();
@@ -124,7 +116,7 @@ async function deleteShop(){
     const result=await props.api.deleteShop(shop.id);
     if(editingShopId.value===shop.id)resetShopDraft();
     if(listingShopId.value===shop.id){listingShopId.value=null;products.value=[];listingProductId.value=null;}
-    if(list.shopId.value===shop.id){list.shopId.value=null;list.page.value=1;list.clearSelection();}
+    list.clearShopFilter(shop.id);
     deletingShop.value=null;
     report(result.archived?'店铺已移除，销售历史已保留。':'店铺已删除。');
     await Promise.all([loadMeta(),list.refresh()]);
@@ -179,7 +171,6 @@ function jobSummary(value:unknown){
 function jobItems(value:unknown){const job=(value&&typeof value==='object'?value:{}) as Record<string,unknown>;const summary=job.result_summary;if(summary&&typeof summary==='object'&&!Array.isArray(summary)&&Array.isArray((summary as Record<string,unknown>).items))return (summary as Record<string,unknown>).items as Array<Record<string,unknown>>;if(Array.isArray(summary))return summary as Array<Record<string,unknown>>;if(Array.isArray(job.items))return job.items as Array<Record<string,unknown>>;return [];}
 function openTask(value:unknown){const job=(value&&typeof value==='object'?value:{}) as Record<string,unknown>;const taskId=String(job.task_id||'');const runId=job.run_id==null?undefined:String(job.run_id);if(taskId||runId)props.openTask?.(taskId,runId);}
 watch(()=>list.shopId.value,value=>{if(value!=null)void loadProducts(value);});
-watch(()=>list.query.value,()=>{list.clearSelection();list.page.value=1;});
 onMounted(()=>{document.addEventListener('keydown',onKeydown);if(visible.value){list.setVisible(true);void loadMeta();}});
 watch(visible,value=>{if(value&&!metaLoaded.value)void loadMeta();if(!value){metaGeneration++;jobsGeneration++;eventsGeneration++;}});
 onBeforeUnmount(()=>document.removeEventListener('keydown',onKeydown));
@@ -188,18 +179,12 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
 <template>
   <section v-show="visible" class="sales-page" aria-label="贩卖区">
     <div ref="workspace" class="ui-list sales-workspace" :inert="Boolean(releaseIds)">
-      <div class="sales-tabs-bar">
-        <div class="sales-tabs" role="tablist" aria-label="销售状态">
-          <button v-for="[value,label,key] in statusTabs" :key="key" type="button" role="tab" :data-status="key" :aria-selected="list.status.value===value" :class="{'is-active':list.status.value===value}" @click="list.setStatus(value)">{{label}}<span>{{list.counts.value[key as keyof typeof list.counts.value]}}</span></button>
-        </div>
-        <div class="sales-head-actions"><button type="button" class="ui-button ui-button--primary" data-open-add @click="addOpen=true;void focusDialog()">加入待售</button><button type="button" class="ui-button" data-open-management @click="managementOpen=true;managementTab='shops';void focusDialog()">店铺与来源</button><button type="button" class="ui-button" data-open-jobs @click="openJobs">任务回执</button></div>
-      </div>
-      <div class="ui-list-toolbar sales-toolbar">
-        <div class="ui-list-toolbar__main">
-          <span class="ui-list-count">{{list.total.value.toLocaleString()}} 条</span>
-          <input v-model="list.query.value" class="sales-search" type="search" placeholder="搜索邮箱、订单号或商品" aria-label="搜索销售条目" @keyup.enter="list.page.value=1;list.refresh()">
-          <select v-model="list.sourceId.value" aria-label="账号来源" @change="list.page.value=1;list.clearSelection();list.refresh()"><option value="">全部来源</option><option v-for="source in sources" :key="source.id" :value="source.id">{{source.name}}</option></select>
-          <select v-model="list.shopId.value" aria-label="店铺" @change="list.page.value=1;list.clearSelection();list.refresh()"><option :value="null">全部店铺</option><option v-for="shop in shops" :key="shop.id" :value="shop.id">{{shop.name}}</option></select>
+      <SalesFilters :total="list.total.value" :status="list.status.value" :counts="list.counts.value" :query="list.query.value" :source-id="list.sourceId.value" :shop-id="list.shopId.value" :sources="sources" :shops="shops"
+        @status="list.setStatus" @update:query="list.setQuery" @update:source-id="list.setSource" @update:shop-id="list.setShop" @search="list.search" @apply="list.applyFilters">
+        <template #head-actions>
+          <div class="sales-head-actions"><button type="button" class="ui-button ui-button--primary" data-open-add @click="addOpen=true;void focusDialog()">加入待售</button><button type="button" class="ui-button" data-open-management @click="managementOpen=true;managementTab='shops';void focusDialog()">店铺与来源</button><button type="button" class="ui-button" data-open-jobs @click="openJobs">任务回执</button></div>
+        </template>
+        <template #bulk-actions>
           <div v-if="selectedCount" class="sales-bulk-actions" role="group" aria-label="选中销售条目批量操作">
             <span class="sales-selection" role="status">已选 {{selectedCount}} 项</span>
             <button type="button" class="ui-button" data-open-listing @click="openListing">选择商品上架</button>
@@ -208,35 +193,19 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
             <button type="button" class="ui-button" data-bulk-status="for_sale" @click="list.changeStatus('for_sale')">撤销售出</button>
             <button type="button" class="ui-button" data-bulk-release @click="openRelease([...list.selected.value],$event)">移出贩卖区</button>
           </div>
-        </div>
+        </template>
+        <template #actions>
         <div class="ui-list-toolbar__actions">
           <button type="button" class="ui-button ui-refresh-button" data-sales-refresh :disabled="list.loading.value" @click="refreshAll">{{list.loading.value?'刷新中…':'刷新'}}</button>
           <button type="button" class="ui-button" :disabled="list.shopId.value==null" @click="syncShop">立即同步</button>
         </div>
-      </div>
+        </template>
+      </SalesFilters>
       <div v-if="metaError" class="ui-list-feedback is-error sales-meta-error" data-sales-meta-error role="alert"><span>{{metaError}}</span><button type="button" class="ui-link" :disabled="metaLoading" @click="loadMeta">重试</button></div>
       <div v-if="batchReceipts.length" class="ui-list-feedback is-error sales-receipt-banner" data-sales-batch-receipts role="alert"><div class="sales-receipt-head"><span>以下条目处理失败，已保留勾选以便重试。</span><button type="button" class="ui-link" data-dismiss-receipts @click="batchReceipts=[]">关闭</button></div><ul class="sales-receipt-list"><li v-for="receipt in batchReceipts" :key="receipt.id">#{{receipt.id}} · {{receipt.status}}<template v-if="receipt.error_code"> · {{receipt.error_code}}</template><template v-if="receipt.message">：{{receipt.message}}</template></li></ul></div>
       <div v-for="shop in syncErrors" :key="shop.id" class="sales-sync-error" :data-shop-sync-error="shop.id" role="alert"><strong>{{shop.name}}：{{syncError(shop)}}</strong><span>上次成功同步：{{syncTime(shop.last_synced_at)}}；列表保留上次确认的数据。</span></div>
-      <div class="ui-table-scroll">
-        <table class="ui-table ui-table--sticky-end sales-table">
-          <thead><tr><th class="ui-col-check"><input type="checkbox" :checked="pageSelected" :indeterminate="selectedCount>0&&!pageSelected" aria-label="选择当前页" @change="toggleAll"></th><th>账号与来源</th><th>销售状态</th><th>店铺 / 商品</th><th>订单与金额</th><th>同步与归档</th><th>操作</th></tr></thead>
-          <tbody>
-            <TableState v-if="list.loading.value||list.error.value||!list.items.value.length" :colspan="7" :loading="list.loading.value" :error="list.error.value" title="暂无销售条目" text="可从账号列表批量加入待售，或调整筛选条件。" retry-label="重试" @retry="list.refresh"/>
-            <tr v-for="item in list.items.value" v-else :key="item.id" :class="{'is-selected':list.selected.value.has(item.id)}">
-              <td class="ui-col-check"><input :data-item-check="item.id" type="checkbox" :checked="list.selected.value.has(item.id)" :aria-label="`选择销售条目 ${item.id}`" @change="toggle(item.id,$event)"></td>
-              <td><strong>{{item.email}}</strong><small>{{item.source_id}} · 账号 #{{item.account_id}} · {{item.plan||'套餐未记录'}}</small></td>
-              <td><span class="ui-badge" :class="`ui-badge--${statusTone(item.status)}`">{{statusLabel(item.status)}}</span><small v-if="item.error_message" class="sales-error">{{item.error_message}}</small></td>
-              <td><strong>{{item.shop_name||'未上架'}}</strong><small>{{item.product_name||'尚未选择商品'}}</small></td>
-              <td><strong>{{displayAmount(item)}}</strong><small>{{amountLabel(item)}}</small><small v-if="item.order_ref">{{item.order_ref}}</small></td>
-              <td><span class="ui-badge" :class="item.sync_status==='failed'?'ui-badge--danger':item.sync_status==='running'?'ui-badge--active':''">{{syncLabel(item)}}</span><small v-if="item.archive_pending" class="sales-warning">归档待办</small><small v-if="item.archived" class="sales-muted">来源已归档</small></td>
-              <td><div class="sales-row-actions">
-                <button type="button" class="ui-link" @click="openEvents(item)">历史</button>
-                <button type="button" class="ui-link" :data-release-item="item.id" @click="openRelease([item.id],$event)">移出贩卖区</button>
-              </div></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <SalesTable :items="list.items.value" :selected="list.selected.value" :loading="list.loading.value" :error="list.error.value"
+        @select="list.toggle" @select-page="list.togglePage" @history="openEvents" @release="(id,event)=>openRelease([id],event)" @retry="list.refresh"/>
       <ListPagination :page="list.page.value" :size="list.pageSize.value" :pages="list.pages.value" :total="list.total.value" :busy="list.loading.value" :page-sizes="[20,50,100]" label="销售条目分页" @update:page="list.setPage" @update:size="list.setSize"/>
     </div>
     <div v-if="dialogOpen" ref="dialog" class="sales-modal-backdrop" @click.self="closeDialogs">

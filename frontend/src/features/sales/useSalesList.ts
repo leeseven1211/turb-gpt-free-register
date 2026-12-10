@@ -1,4 +1,4 @@
-import {computed,ref,shallowRef} from 'vue';
+import {computed,ref,shallowRef,watch} from 'vue';
 import type {SalesApi,SalesItem,SalesListParams,SalesStatus,SalesReceipt} from '../../api/sales';
 
 export function useSalesList(api:SalesApi,notify:(message:string)=>void=()=>{},onBatchResult:(items:SalesReceipt[])=>void=()=>{}) {
@@ -9,6 +9,13 @@ export function useSalesList(api:SalesApi,notify:(message:string)=>void=()=>{},o
   const pages=computed(()=>Math.max(1,Math.ceil(total.value/pageSize.value)));
   let generation=0;
   function clearSelection(){selected.value=new Set();}
+  watch(query,()=>{clearSelection();page.value=1;});
+  function setQuery(value:string){query.value=value;}
+  function setSource(value:string){sourceId.value=value;}
+  function setShop(value:number|null){shopId.value=value;}
+  function search(){page.value=1;return refresh();}
+  function applyFilters(){page.value=1;clearSelection();return refresh();}
+  function clearShopFilter(id:number){if(shopId.value!==id)return;shopId.value=null;page.value=1;clearSelection();}
   async function refresh() {
     if(!visible.value)return;
     const current=++generation; loading.value=true; error.value='';
@@ -65,5 +72,6 @@ export function useSalesList(api:SalesApi,notify:(message:string)=>void=()=>{},o
     void refresh();
   }
   return {items,total,page,pageSize,status,shopId,sourceId,query,counts,pages,selected,loading,error,visible,
-    refresh,setVisible,setStatus,toggle,togglePage,clearSelection,changeStatus,releaseItems,setPage,setSize};
+    refresh,setVisible,setStatus,toggle,togglePage,clearSelection,changeStatus,releaseItems,setPage,setSize,
+    setQuery,setSource,setShop,search,applyFilters,clearShopFilter};
 }
