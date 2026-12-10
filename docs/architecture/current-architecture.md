@@ -28,7 +28,7 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 | 任务中心 | `useTaskList` 管列表读取、请求序号和轮询，生成 `page/page_size` 后传给任务 API。API 把查询发到 `/api/operations`。[任务列表](../../frontend/src/features/tasks/useTaskList.ts) · [任务 API](../../frontend/src/api/tasks.ts) |
 | 代理 | API 将页码与条数转成 `limit/offset`，校验响应中的条数、总数和偏移。[代理 API](../../frontend/src/api/proxy.ts) |
 | 批量任务 | `useBulkList` 持有筛选、后端游标与真实回退栈，API 层转换日期、请求参数和响应。筛选、表格和统计组件分别渲染。[批量列表](../../frontend/src/features/bulk/useBulkList.ts) · [列表 API](../../frontend/src/api/bulkList.ts) |
-| Team | `useTeamsList` 持有查询、读取、分面、跨页选择与轮询接线，`useTeamsListActions` 负责同步动作。页面管理菜单和删除焦点，表头、表格与行组件分别渲染。仓储按同一筛选计算总数并取页。[列表状态](../../frontend/src/features/teams/useTeamsList.ts) · [同步动作](../../frontend/src/features/teams/useTeamsListActions.ts) · [页面](../../frontend/src/features/teams/TeamsListView.vue) · [查询](../../core/storage/teams/reads.py) |
+| Team | `useTeamsList` 持有查询、读取、分面、跨页选择与轮询接线，`useTeamsListActions` 负责同步动作。页面管理菜单和删除焦点，表头、表格与行组件分别渲染。API 目录拥有传输类型、ID/JSON 解析、读取与幂等写请求，原客户端和领域契约入口保留转发。仓储按同一筛选计算总数并取页。[列表状态](../../frontend/src/features/teams/useTeamsList.ts) · [同步动作](../../frontend/src/features/teams/useTeamsListActions.ts) · [API 入口](../../frontend/src/api/teams.ts) · [传输契约](../../frontend/src/api/teams/contracts.ts) · [查询](../../core/storage/teams/reads.py) |
 | Team 成员 | `useTeamMembersList` 持有查询、分页、分面、当前页选择与轮询；筛选和表格组件渲染，页签保留角色及退出弹窗接线。普通读取清选择，静默读取保留当前页仍可操作的选择。[列表状态](../../frontend/src/features/teams/useTeamMembersList.ts) · [页签](../../frontend/src/features/teams/TeamMembersTab.vue) |
 | Team 邀请 | `useTeamInvitationsList` 持有查询、分页和请求追踪，选择与写动作分别抽离。入组批次筛选和后台受理追踪独立，清除筛选不清除追踪。筛选、表格和行组件分别渲染。[列表状态](../../frontend/src/features/teams/useTeamInvitationsList.ts) · [业务动作](../../frontend/src/features/teams/useTeamInvitationActions.ts) · [跨页选择](../../frontend/src/features/teams/useTeamInvitationSelection.ts) |
 | 账号 | `useAccounts` 协调已提交查询、分页、列表及状态轮询、分面失效；`useAccountSelection` 持有跨页选择与冻结动作快照；`useAccountPlanDetails` 持有详情缓存、共享请求及消费者租约。原 owner 继续提供兼容接口，筛选与表格沿用现有组件。[列表状态](../../frontend/src/features/accounts/useAccounts.ts) · [选择](../../frontend/src/features/accounts/useAccountSelection.ts) · [详情缓存](../../frontend/src/features/accounts/useAccountPlanDetails.ts) |
@@ -37,7 +37,7 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 - **更改每页条数。** 公共分页器依次发出 `update:page(1)` 和 `update:size`。贩卖区把两个事件分别交给会立即刷新的方法，从第 2 页改条数时会读取两次。请求序号只阻止旧结果写回。[分页事件](../../frontend/src/components/ListPagination.vue) · [页面绑定](../../frontend/src/features/sales/SalesPage.vue) · [贩卖区列表](../../frontend/src/features/sales/useSalesList.ts)
 - **提交关键词。** 贩卖区直接绑定查询值，监听器在输入时清选择并归首页，回车才读取。任务中心的目标输入与查询刷新防抖均归 `useTaskList`，组件只转发输入和提交事件；这两层计时仍需后续按行为变更单独收敛。[贩卖区搜索](../../frontend/src/features/sales/SalesPage.vue) · [任务搜索框](../../frontend/src/features/tasks/TaskCenter.vue) · [任务列表状态](../../frontend/src/features/tasks/useTaskList.ts)
-- **接口与页面的依赖。** Team API 仍从页面功能目录导入 JSON 解析与 ID 转换函数，整理页面目录也会影响客户端。[Team API](../../frontend/src/api/teams.ts) · [Team 契约与解析](../../frontend/src/features/teams/contracts.ts)
+- **接口与页面的依赖。** 配置、邮箱、代理和账号 API 仍从功能目录导入传输类型或查询适配接口，后续按领域迁移。Team API 已使用本层契约与解析，领域入口保留视图、资格规则、宿主回调和兼容转导出。[配置 API](../../frontend/src/api/config.ts) · [邮箱 API](../../frontend/src/api/email.ts) · [代理 API](../../frontend/src/api/proxy.ts) · [账号 API](../../frontend/src/api/accounts.ts) · [Team 领域契约](../../frontend/src/features/teams/contracts.ts)
 
 ## 5. 兼容入口
 
