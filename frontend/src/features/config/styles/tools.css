@@ -1,0 +1,115 @@
+
+.config-sub2api-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.config-sub2api-search-row > input[type=search] {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+}
+
+.config-sub2api-search-count {
+  flex: none;
+  font-size: 12px;
+  color: var(--config-muted);
+  white-space: nowrap;
+}
+
+.config-sub2api-empty {
+  margin: 0;
+  color: var(--config-muted);
+}
+
+/* 代理来源高级参数折叠块 */
+.config-vue-source-advanced {
+  border: 1px solid var(--config-border);
+  border-radius: 10px;
+  background: var(--config-surface);
+  padding: 4px;
+}
+
+.config-vue-source-advanced > summary {
+  padding: 9px 12px;
+  border-radius: 7px;
+  font-weight: 600;
+  color: var(--config-text);
+  cursor: pointer;
+}
+
+.config-vue-source-advanced > summary:hover {
+  color: var(--config-accent);
+}
+
+.config-vue-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 8px 8px;
+}
+
+/* 工具面板与说明表格 */
+.config-vue-page .config-action-tools {
+  padding: 14px 16px;
+  border: 1px solid var(--config-border);
+  border-radius: 10px;
+  background: var(--config-surface);
+}
+
+.config-vue-page .config-action-tools .config-action-status {
+  color: var(--config-muted);
+}
+
+.config-vue-page .config-action-tools .config-action-error,
+.config-vue-error {
+  color: var(--config-danger);
+}
+
+.config-vue-field [aria-invalid=true] {
+  border-color: var(--config-danger);
+}
+
+.config-vue-table-card {
+  border: 1px solid var(--config-border);
+  border-radius: 10px;
+  background: var(--config-surface);
+  overflow: hidden;
+}
+
+.config-vue-pool-rules {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.config-vue-pool-rules caption {
+  text-align: start;
+  font-weight: 700;
+  padding: 10px 14px 6px;
+  color: var(--config-text);
+}
+
+.config-vue-pool-rules :is(th, td) {
+  text-align: start;
+  padding: 9px 14px;
+  border-top: 1px solid var(--config-border);
+  overflow-wrap: anywhere;
+}
+
+.config-vue-pool-rules th {
+  background: var(--config-subtle);
+  font-size: 12px;
+  color: var(--config-muted);
+  font-weight: 650;
+}
+
+.config-vue-section-note {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--config-border);
+  background: var(--config-surface);
+  margin: 0 !important;
+}

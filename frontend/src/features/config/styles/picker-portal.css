@@ -1,0 +1,156 @@
+
+/* 可搜索选择器 */
+.config-vue-page .config-vue-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 10px;
+  font-weight: 400;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.config-vue-page .config-vue-picker:hover:not(:disabled) {
+  border-color: #bcc3d4;
+  background: var(--config-surface);
+  color: inherit;
+}
+
+.config-vue-page .config-vue-picker:disabled {
+  background: var(--config-subtle);
+  opacity: 0.65;
+}
+
+.config-vue-page .config-vue-picker[data-state=open] {
+  border-color: var(--config-brand);
+  box-shadow: 0 0 0 3px rgba(91, 92, 226, 0.12);
+}
+
+.config-vue-picker::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: solid var(--config-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.15s ease;
+}
+
+.config-vue-picker[data-state=open]::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.config-vue-picker-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  z-index: 1200;
+  width: var(--reka-popover-trigger-width, 280px);
+  min-width: 0;
+  max-width: var(--reka-popover-content-available-width, calc(100vw - 20px));
+  max-height: min(410px, var(--reka-popover-content-available-height, 80dvh));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--config-control-border);
+  border-radius: 8px;
+  background: var(--config-subtle);
+  box-shadow: 0 12px 32px rgb(17 19 33 / 12%), 0 2px 8px rgb(17 19 33 / 5%);
+}
+
+.config-vue-picker-menu > input {
+  flex: none;
+  width: 100%;
+  background: var(--config-surface);
+}
+
+.config-vue-chips {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+  gap: 5px;
+  max-height: 86px;
+  overflow: auto;
+}
+
+.config-vue-picker-menu .config-vue-chip {
+  min-height: 26px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(91, 92, 226, 0.25);
+  background: var(--config-accent-soft);
+  color: var(--config-accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.config-vue-picker-menu .config-vue-chip:hover:not(:disabled) {
+  background: var(--config-danger-soft);
+  border-color: var(--config-danger-border);
+  color: var(--config-danger);
+}
+
+.config-vue-picker-options {
+  flex: 0 0 auto;
+  max-height: 230px;
+  overflow: auto;
+  display: grid;
+  gap: 4px;
+}
+
+.config-vue-picker-options:empty {
+  display: none;
+}
+
+.config-vue-picker-menu .config-vue-picker-options button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 9px;
+  border-color: transparent;
+  border-radius: 7px;
+  background: var(--config-surface);
+  text-align: start;
+}
+
+.config-vue-picker-menu .config-vue-picker-options button:hover:not(:disabled) {
+  background: var(--config-accent-soft);
+  border-color: rgba(91, 92, 226, 0.25);
+}
+
+.config-vue-picker-menu .config-vue-picker-options button:focus-visible,
+.config-vue-picker-menu .config-vue-chip:focus-visible {
+  outline-offset: -2px;
+}
+
+.config-vue-picker-menu .config-vue-picker-options [aria-pressed=true] {
+  background: var(--config-accent-soft);
+  border-color: rgba(91, 92, 226, 0.35);
+  color: var(--config-accent);
+  font-weight: 600;
+}
+
+.config-vue-choice-mark {
+  flex: none;
+  font-size: 12px;
+  width: 14px;
+  text-align: center;
+}
+
+.config-vue-choice-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.config-vue-picker-menu .config-vue-picker-empty {
+  margin: 0;
+  padding-inline: 4px;
+}

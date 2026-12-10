@@ -1,0 +1,195 @@
+
+/* 开关项：宽屏固定双列紧凑网格，窄屏自适应 */
+.config-vue-switch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 960px) {
+  .config-vue-switch-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+.config-vue-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 380px);
+  align-items: start;
+  gap: 18px;
+}
+
+.config-vue-switch-grid > .config-vue-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--config-border);
+  border-radius: 10px;
+  background: var(--config-surface);
+  scroll-margin-block: 12px 140px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.config-vue-switch-grid > .config-vue-field:hover {
+  border-color: var(--config-control-border);
+  background: #fcfcfe;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.config-vue-switch-grid > .config-vue-field.is-dirty {
+  border-color: rgba(91, 92, 226, 0.42);
+  background: #fafaff;
+  box-shadow: inset 3px 0 0 var(--config-brand);
+}
+
+.config-vue-switch-grid > .config-vue-field.is-invalid {
+  border-color: var(--config-danger-border);
+  background: #fffafa;
+  box-shadow: inset 3px 0 0 var(--config-danger);
+}
+
+.config-vue-switch-grid > .config-vue-field .config-vue-field-copy {
+  flex: 1 1 auto;
+}
+
+.config-vue-switch-grid > .config-vue-field .config-vue-field-control {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+/* 参数输入项：结构化表单卡片 */
+.config-vue-input-card {
+  border: 1px solid var(--config-border);
+  border-radius: 10px;
+  background: var(--config-surface);
+}
+
+.config-vue-input-card > .config-vue-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 400px);
+  align-items: start;
+  gap: 18px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--config-border);
+  scroll-margin-block: 12px 140px;
+  transition: background-color 0.15s ease;
+}
+
+.config-vue-input-card > .config-vue-field:first-child {
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+}
+
+.config-vue-input-card > .config-vue-field:last-child {
+  border-bottom: none;
+  border-bottom-left-radius: 10px;
+  border-bottom-right-radius: 10px;
+}
+
+.config-vue-input-card > .config-vue-field:hover {
+  background: #fafbfe;
+}
+
+.config-vue-input-card > .config-vue-field.is-dirty {
+  background: #fafaff;
+  box-shadow: inset 3px 0 0 var(--config-brand);
+}
+
+.config-vue-input-card > .config-vue-field.is-invalid {
+  background: #fffafa;
+  box-shadow: inset 3px 0 0 var(--config-danger);
+}
+
+/* 字段文案、配置键名与状态徽章 */
+.config-vue-field-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.config-vue-field-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.config-vue-field-copy label {
+  font-weight: 650;
+  color: var(--config-text);
+  line-height: 1.4;
+}
+
+.config-vue-field-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.config-vue-field-title label {
+  flex: none;
+  max-width: 100%;
+}
+
+.config-vue-field-name code {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--config-border);
+  background: var(--config-subtle);
+  font: 11px/1.45 var(--ui-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  color: var(--config-muted);
+}
+
+.config-vue-field-status {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--config-muted);
+  background: var(--config-subtle);
+  border: 1px solid var(--config-border);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.config-vue-field-status.is-pending {
+  background: var(--config-warning-soft);
+  border-color: var(--config-warning-border);
+  color: var(--config-warning);
+}
+
+.config-vue-field-status.is-clear,
+.config-vue-field-status.is-error {
+  background: var(--config-danger-soft);
+  border-color: var(--config-danger-border);
+  color: var(--config-danger);
+}
+
+.config-vue-field-status.is-configured {
+  background: var(--config-success-soft);
+  border-color: var(--config-success-border);
+  color: var(--config-success);
+}
+
+.config-vue-field-status.is-unconfigured {
+  background: var(--config-subtle);
+  border-color: var(--config-border);
+  color: var(--config-muted);
+}
+
+.config-vue-field-status.is-restart {
+  background: var(--config-accent-soft);
+  border-color: rgba(91, 92, 226, 0.25);
+  color: var(--config-accent);
+}

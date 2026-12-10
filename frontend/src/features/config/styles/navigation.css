@@ -1,0 +1,258 @@
+
+/* 双栏主布局 */
+.config-vue-layout {
+  display: grid;
+  grid-template-columns: clamp(192px, 21%, 244px) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.config-vue-navigation,
+.config-vue-content {
+  min-width: 0;
+  border: 1px solid var(--config-border);
+  border-radius: 12px;
+  background: var(--config-surface);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+/* 左侧导航栏 */
+.config-vue-navigation {
+  padding: 12px 10px;
+}
+
+.config-vue-navigation-head {
+  display: grid;
+  gap: 7px;
+}
+
+.config-vue-navigation-head label {
+  color: var(--config-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  padding-inline: 2px;
+}
+
+.config-vue-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.config-vue-search-icon {
+  position: absolute;
+  left: 10px;
+  width: 14px;
+  height: 14px;
+  color: var(--config-muted);
+  pointer-events: none;
+}
+
+.config-vue-page .config-vue-search-box input#config-vue-search {
+  width: 100%;
+  min-height: 36px;
+  padding-left: 32px;
+  border-radius: 8px;
+  background: var(--config-subtle);
+}
+
+.config-vue-page .config-vue-search-box input#config-vue-search:focus {
+  background: var(--config-surface);
+}
+
+.config-vue-page .config-vue-nav-toggle {
+  display: none;
+}
+
+.config-vue-menu {
+  margin-top: 12px;
+}
+
+.config-vue-nav-group + .config-vue-nav-group {
+  border-top: 1px solid var(--config-border);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+.config-vue-nav-group > p {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: #6b7280;
+  margin: 2px 8px 6px;
+}
+
+.config-vue-page .config-vue-nav-group button {
+  width: 100%;
+  min-height: 35px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--config-text);
+  font-weight: 500;
+}
+
+.config-vue-page .config-vue-nav-group button:hover:not(:disabled) {
+  background: var(--config-subtle);
+  border-color: transparent;
+  color: var(--config-text);
+}
+
+.config-vue-page .config-vue-nav-group [aria-current=page] {
+  background: var(--config-accent-soft);
+  color: var(--config-accent);
+  font-weight: 650;
+  box-shadow: inset 3px 0 0 var(--config-brand);
+}
+
+.config-vue-page .config-vue-nav-group [aria-current=page]:hover:not(:disabled) {
+  background: var(--config-accent-soft);
+  color: var(--config-accent);
+}
+
+.config-vue-nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.config-vue-pending {
+  flex: none;
+  border-radius: 999px;
+  padding: 1px 7px;
+  background: var(--config-warning-soft);
+  border: 1px solid var(--config-warning-border);
+  color: var(--config-warning);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.config-vue-page .config-vue-no-match {
+  margin: 8px 8px 2px;
+}
+
+/* 右侧内容头部：主标题、现代下划线页签、轻巧浅灰槽分段胶囊 */
+.config-vue-page .config-vue-content {
+  display: block;
+  width: 100%;
+  margin: 0;
+  background: #f8f9fc;
+}
+
+.config-vue-content-header {
+  padding: 12px 17px 0;
+  border-bottom: 1px solid var(--config-border);
+  background: var(--config-surface);
+  border-radius: 12px 12px 0 0;
+}
+
+.config-vue-content-header h2 {
+  margin: 0;
+  padding-bottom: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.config-vue-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.config-vue-domains {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  max-width: 100%;
+}
+
+.config-vue-content-header:has(.config-vue-subsections) .config-vue-domains {
+  border-bottom: 1px solid var(--config-border);
+}
+
+.config-vue-page .config-vue-domains button {
+  min-height: 32px;
+  padding: 4px 2px 7px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--config-muted);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.config-vue-page .config-vue-domains button:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: rgba(91, 92, 226, 0.35);
+  color: var(--config-text);
+}
+
+.config-vue-page .config-vue-domains [aria-pressed=true] {
+  background: transparent;
+  border-color: transparent;
+  border-bottom: 2px solid var(--config-brand);
+  color: var(--config-brand);
+  font-weight: 650;
+  box-shadow: none;
+}
+
+.config-vue-subsections {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0 10px;
+  padding: 3px;
+  border: 1px solid var(--config-border);
+  border-radius: 9px;
+  background: #f3f5f9;
+  max-width: 100%;
+}
+
+.config-vue-content-header:not(:has(.config-vue-domains:not([style*="display: none"]))) .config-vue-subsections {
+  margin-top: -4px;
+}
+
+.config-vue-page .config-vue-subsections button {
+  min-height: 28px;
+  padding: 3px 11px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--config-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.config-vue-page .config-vue-subsections button:hover:not(:disabled) {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--config-text);
+}
+
+.config-vue-page .config-vue-subsections [aria-pressed=true] {
+  background: var(--config-surface);
+  border-color: rgba(15, 23, 42, 0.06);
+  color: var(--config-brand);
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}

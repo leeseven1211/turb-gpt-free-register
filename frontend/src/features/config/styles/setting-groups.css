@@ -1,0 +1,44 @@
+
+/* 编辑区主容器与分组 */
+.config-vue-editor {
+  padding: 16px 17px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.config-vue-setting-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.config-vue-setting-group + .config-vue-setting-group {
+  padding-top: 6px;
+}
+
+.config-vue-setting-group > h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 0;
+  color: var(--config-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.config-vue-setting-group > h3::before {
+  content: '';
+  width: 3px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--config-brand);
+  flex: none;
+}
+
+.config-vue-subblock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

@@ -1,0 +1,158 @@
+
+/* 桌面端固定双滚动区 */
+@media (min-width: 861px) {
+  .config-vue-page {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--topbar-height, 56px) - 28px);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .config-vue-layout {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .config-vue-navigation {
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .config-vue-page .config-vue-content {
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .config-vue-savebar {
+    position: static;
+    flex-shrink: 0;
+    max-height: 40%;
+    overflow-y: auto;
+  }
+
+  .config-vue-page > :is([role=alert], [role=status]) {
+    flex-shrink: 0;
+    max-height: 20%;
+    overflow-y: auto;
+  }
+}
+
+/* 平板与移动端适配 */
+@media (max-width: 860px) {
+  .config-vue-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .config-vue-navigation-head {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .config-vue-navigation-head label {
+    grid-column: 1 / -1;
+  }
+
+  .config-vue-page .config-vue-nav-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 36px;
+    color: var(--config-accent);
+    text-align: start;
+  }
+
+  .config-vue-chevron {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: translateY(-2px) rotate(45deg);
+  }
+
+  [aria-expanded=true] > .config-vue-chevron {
+    transform: translateY(2px) rotate(225deg);
+  }
+
+  .config-vue-menu:not(.is-expanded) {
+    display: none;
+  }
+
+  .config-vue-savebar {
+    position: fixed;
+    z-index: 10;
+    inset-inline: var(--page-gutter, 12px);
+    bottom: max(10px, env(safe-area-inset-bottom));
+    max-height: 36dvh;
+    overflow: auto;
+  }
+
+  .config-vue-page:has(.config-vue-savebar) {
+    padding-bottom: 160px;
+  }
+}
+
+@media (max-width: 640px) {
+  .config-vue-content-header,
+  .config-vue-editor {
+    padding-inline: 11px;
+  }
+
+  .config-vue-switch-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .config-vue-input-card > .config-vue-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .config-vue-savebar {
+    flex-wrap: wrap;
+  }
+
+  .config-vue-save-state {
+    flex-basis: 100%;
+  }
+
+  .config-vue-save-actions {
+    width: 100%;
+  }
+
+  .config-vue-save-actions button {
+    flex: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .config-vue-page :is(button, input:not([type=checkbox]), select, textarea, .config-vue-switch),
+  .config-vue-picker-menu :is(.config-vue-picker-options button, input[type=search]) {
+    min-height: 44px;
+  }
+
+  .config-vue-page :is(.config-vue-nav-group, .config-vue-tabs, .config-vue-navigation-head) button {
+    min-height: 44px;
+  }
+
+  .config-vue-page :is(input:not([type=checkbox]), select, textarea),
+  .config-vue-picker-menu input[type=search] {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.config-vue-page, .config-vue-picker-menu) *,
+  :is(.config-vue-page, .config-vue-picker-menu) *::before,
+  :is(.config-vue-page, .config-vue-picker-menu) *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

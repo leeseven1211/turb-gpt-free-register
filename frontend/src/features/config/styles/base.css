@@ -1,0 +1,86 @@
+/* 配置中心工作区主样式：涵盖分栏导航、开关与参数分块、胶囊开关及底部悬浮保存栏。 */
+
+.config-vue-page,
+.config-vue-picker-menu {
+  --config-brand: var(--ui-color-brand, #5b5ce2);
+  --config-accent: var(--ui-color-brand-hover, #4f51be);
+  --config-accent-soft: var(--ui-color-brand-soft, #eef0ff);
+  --config-border: var(--ui-color-border, #e5e8ef);
+  --config-control-border: var(--ui-color-border-strong, #d5dae5);
+  --config-surface: var(--ui-color-surface, #ffffff);
+  --config-subtle: var(--ui-color-surface-subtle, #f8f9fc);
+  --config-text: var(--ui-color-text, #172033);
+  --config-muted: var(--ui-color-text-secondary, #596274);
+  --config-success: #067647;
+  --config-success-soft: #ecfdf3;
+  --config-success-border: #abefc6;
+  --config-warning: #92400e;
+  --config-warning-soft: #fffbeb;
+  --config-warning-border: #fde68a;
+  --config-danger: #b42318;
+  --config-danger-soft: #fef3f2;
+  --config-danger-border: #fecdca;
+  color: var(--config-text);
+  font: 13px/1.55 var(--ui-font-sans, system-ui, -apple-system, sans-serif);
+}
+
+:is(.config-vue-page, .config-vue-picker-menu) *,
+:is(.config-vue-page, .config-vue-picker-menu) *::before,
+:is(.config-vue-page, .config-vue-picker-menu) *::after {
+  box-sizing: border-box;
+}
+
+:is(.config-vue-page, .config-vue-picker-menu) :is(button, input, select, textarea) {
+  font: inherit;
+}
+
+/* 基础按钮与表单控件 */
+:is(.config-vue-page, .config-vue-picker-menu) button {
+  min-height: 36px;
+  border: 1px solid var(--config-control-border);
+  border-radius: 8px;
+  background: var(--config-surface);
+  color: inherit;
+  padding: 6px 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+:is(.config-vue-page, .config-vue-picker-menu) button:hover:not(:disabled) {
+  background: var(--config-accent-soft);
+  border-color: rgba(91, 92, 226, 0.35);
+  color: var(--config-accent);
+}
+
+:is(.config-vue-page, .config-vue-picker-menu) button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+:is(.config-vue-page, .config-vue-picker-menu) :is(input:not([type=checkbox]), select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--config-control-border);
+  border-radius: 8px;
+  background: var(--config-surface);
+  color: inherit;
+  padding: 6px 10px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+:is(.config-vue-page, .config-vue-picker-menu) :is(input:not([type=checkbox]), select, textarea):hover:not(:disabled) {
+  border-color: #bcc3d4;
+}
+
+:is(.config-vue-page, .config-vue-picker-menu) :is(input:not([type=checkbox]), select, textarea):focus {
+  outline: none;
+  border-color: var(--config-brand);
+  box-shadow: 0 0 0 3px rgba(91, 92, 226, 0.14);
+}
+
+:is(.config-vue-page, .config-vue-picker-menu) :is(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--config-brand);
+  outline-offset: 2px;
+}

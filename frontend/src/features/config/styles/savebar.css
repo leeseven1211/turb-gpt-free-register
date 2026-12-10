@@ -1,0 +1,58 @@
+
+/* 底部毛玻璃悬浮保存栏 */
+.config-vue-savebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 11px 16px;
+  border: 1px solid rgba(213, 218, 229, 0.92);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 10px 28px -6px rgba(15, 23, 42, 0.12), 0 2px 8px -2px rgba(15, 23, 42, 0.06);
+}
+
+.config-vue-save-state {
+  flex: 1;
+  min-width: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--config-brand);
+}
+
+.config-vue-save-state strong {
+  display: block;
+  font-size: 13px;
+  color: var(--config-text);
+}
+
+.config-vue-save-state span {
+  display: block;
+  color: var(--config-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.config-vue-save-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.config-vue-page .config-vue-savebar .primary,
+.config-vue-page .config-action-tools .primary {
+  background: var(--config-brand);
+  border-color: transparent;
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(91, 92, 226, 0.25);
+}
+
+.config-vue-page .primary:hover:not(:disabled) {
+  background: var(--config-accent);
+  border-color: transparent;
+  color: #ffffff;
+}

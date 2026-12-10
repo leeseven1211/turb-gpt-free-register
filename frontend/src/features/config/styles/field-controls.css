@@ -1,0 +1,161 @@
+
+/* 控件区与内联组合 */
+.config-vue-field-control {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.config-vue-field-control > p {
+  margin: 5px 0 0;
+}
+
+.config-vue-readonly-note {
+  margin: 0 !important;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--config-control-border);
+  background: var(--config-subtle);
+  font-size: 12.5px;
+  color: var(--config-muted);
+}
+
+.config-vue-locate-btn {
+  margin-top: 7px;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.config-vue-control-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.config-vue-control-group.has-multiline {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.config-vue-control-group :is(input:not([type=checkbox]), select, textarea) {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.config-vue-control-group.has-secret :is(input[type=password], input[type=text]) {
+  flex: 1 1 120px;
+  width: auto;
+}
+
+.config-vue-control-group textarea {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.config-vue-secret-clear {
+  flex: none;
+  white-space: nowrap;
+  color: var(--config-muted);
+}
+
+.config-vue-secret-clear:hover:not(:disabled) {
+  color: var(--config-danger);
+  background: var(--config-danger-soft);
+  border-color: var(--config-danger-border);
+}
+
+.config-vue-composite {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+}
+
+.config-vue-composite select {
+  flex: 1 1 140px;
+}
+
+.config-vue-composite input {
+  flex: 1 1 110px;
+}
+
+/* 现代胶囊拨动开关 */
+.config-vue-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  color: var(--config-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.config-vue-switch input {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  margin: 0;
+  width: 42px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #cbd5e1;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.14) !important;
+  cursor: inherit;
+  transition: background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.config-vue-switch input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22);
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.config-vue-switch input:checked {
+  background: var(--config-brand);
+}
+
+.config-vue-switch input:checked::after {
+  transform: translateX(18px);
+}
+
+.config-vue-switch input:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.config-vue-switch-text {
+  min-width: 3.1em;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--config-muted);
+  transition: color 0.15s ease;
+}
+
+.config-vue-switch.is-checked .config-vue-switch-text,
+.config-vue-switch:has(input:checked) .config-vue-switch-text {
+  color: var(--config-accent);
+  font-weight: 600;
+}
+
+.config-vue-switch:has(input:disabled) {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
