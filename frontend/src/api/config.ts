@@ -1,4 +1,4 @@
-import type {ConfigApi, ConfigField, ConfigFieldErrors, ConfigSaveResponse, ConfigUpdates} from '../features/config/contracts';
+import type {ConfigApi, ConfigField, ConfigFieldErrors, ConfigSaveResponse, ConfigUpdates} from './config/contracts';
 
 export class ConfigApiError extends Error {
   constructor(message: string, public status: number, public code = '', public fields: ConfigFieldErrors = {}) {
