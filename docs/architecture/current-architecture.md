@@ -51,6 +51,7 @@ Team 候选弹窗分别管理查询、跨页选择和粘贴解析，筛选栏、
 
 - **更改每页条数。** 公共分页器依次发出 `update:page(1)` 和 `update:size`。贩卖区把两个事件分别交给会立即刷新的方法，从第 2 页改条数时会读取两次。请求序号只阻止旧结果写回。[分页事件](../../frontend/src/components/ListPagination.vue) · [页面绑定](../../frontend/src/features/sales/SalesPage.vue) · [贩卖区列表](../../frontend/src/features/sales/useSalesList.ts)
 - **提交关键词。** 贩卖区直接绑定查询值，监听器在输入时清选择并归首页，回车才读取。任务中心的目标输入与查询刷新防抖均归 `useTaskList`，组件只转发输入和提交事件；这两层计时仍需后续按行为变更单独收敛。[贩卖区搜索](../../frontend/src/features/sales/SalesPage.vue) · [任务搜索框](../../frontend/src/features/tasks/TaskCenter.vue) · [任务列表状态](../../frontend/src/features/tasks/useTaskList.ts)
+- **候选弹窗回车搜索。** 回车会立即读取，但不会取消已排定的 260ms 输入防抖，因此计时到点后仍可能再次读取。本次职责拆分保留原时序，取消重复读取需作为独立行为修正。[候选查询](../../frontend/src/features/teams/useTeamCandidatesQuery.ts) · [筛选栏](../../frontend/src/features/teams/TeamCandidateFilters.vue)
 - **注册旧日志详情可见性。** 文档隐藏、关闭详情或卸载会取消读取；仅切换离开注册菜单不单独取消旧详情读取。[日志详情](../../frontend/src/features/registration/useRegistrationDetail.ts) · [生命周期协调](../../frontend/src/features/registration/useRegistration.ts)
 - **注册注入请求的同步异常。** 若注入的 `create` 或 `action` 在返回 Promise 前同步抛错，历史执行顺序会缓存已拒绝的在途请求，影响同一实例的后续提交。本次拆分保留原顺序，行为修正需独立处理。[操作编排](../../frontend/src/features/registration/registrationActions.ts)
 
