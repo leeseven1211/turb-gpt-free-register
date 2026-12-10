@@ -1,3 +1,4 @@
+
 .tc-detail-dialog .tc-step-select {
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr);
@@ -205,4 +206,3 @@
   font-size: 11px;
   color: var(--ui-color-text-secondary);
 }
-

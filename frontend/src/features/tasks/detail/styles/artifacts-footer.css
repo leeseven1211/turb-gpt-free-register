@@ -1,3 +1,4 @@
+
 /* 诊断资源卡片 */
 .tc-artifact {
   margin-bottom: 10px;
@@ -65,4 +66,3 @@
   flex-shrink: 0;
   color: var(--ui-color-text-secondary);
 }
-
