@@ -23,6 +23,8 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 邮箱 API 持有库存、导入、预检、批次和批量变更的传输类型，领域层保留视图、页面 handle、挂载回调及存储依赖，旧类型入口继续转导出。[邮箱客户端](../../frontend/src/api/email.ts) · [传输契约](../../frontend/src/api/email/contracts.ts) · [领域契约](../../frontend/src/features/email/contracts.ts)
 
+代理 API 持有记录视图、查询、分页响应、统计、池快照和客户端接口类型，领域层保留模块视图、宿主依赖、页面 handle 及详情快照，旧类型入口继续转导出。[代理客户端](../../frontend/src/api/proxy.ts) · [传输契约](../../frontend/src/api/proxy/contracts.ts) · [领域契约](../../frontend/src/features/proxy/contracts.ts)
+
 注册页提供发起注册、当前批次进度和日志入口。注册任务历史统一在任务中心查看，配置页“查看任务”按 `registration,registration_resume` 筛选，旧地址 `#register/tasks` 兼容跳到任务中心。独立注册记录表和手工邮箱验证码输入界面已退役。[注册页面](../../frontend/src/features/registration/RegistrationPage.vue) · [导航兼容](../../webui/static/js/shared/common.js) · [配置页跳转](../../webui/static/js/pages/config/page.js)
 
 ## 3. 现有列表实现
@@ -41,7 +43,7 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 - **更改每页条数。** 公共分页器依次发出 `update:page(1)` 和 `update:size`。贩卖区把两个事件分别交给会立即刷新的方法，从第 2 页改条数时会读取两次。请求序号只阻止旧结果写回。[分页事件](../../frontend/src/components/ListPagination.vue) · [页面绑定](../../frontend/src/features/sales/SalesPage.vue) · [贩卖区列表](../../frontend/src/features/sales/useSalesList.ts)
 - **提交关键词。** 贩卖区直接绑定查询值，监听器在输入时清选择并归首页，回车才读取。任务中心的目标输入与查询刷新防抖均归 `useTaskList`，组件只转发输入和提交事件；这两层计时仍需后续按行为变更单独收敛。[贩卖区搜索](../../frontend/src/features/sales/SalesPage.vue) · [任务搜索框](../../frontend/src/features/tasks/TaskCenter.vue) · [任务列表状态](../../frontend/src/features/tasks/useTaskList.ts)
-- **接口与页面的依赖。** 代理和账号 API 仍从功能目录导入传输类型或查询适配接口，后续按领域迁移。Team、配置与邮箱 API 已使用本层契约，领域入口保留展示、编辑状态、业务资格、宿主回调和兼容转导出。[代理 API](../../frontend/src/api/proxy.ts) · [账号 API](../../frontend/src/api/accounts.ts) · [Team 领域契约](../../frontend/src/features/teams/contracts.ts) · [配置草稿契约](../../frontend/src/features/config/contracts.ts) · [邮箱领域契约](../../frontend/src/features/email/contracts.ts)
+- **接口与页面的依赖。** 账号 API 仍从功能目录导入查询适配接口，后续按领域迁移。Team、配置、邮箱与代理 API 已使用本层契约，领域入口保留展示、编辑状态、业务资格、宿主回调和兼容转导出。[账号 API](../../frontend/src/api/accounts.ts) · [Team 领域契约](../../frontend/src/features/teams/contracts.ts) · [配置草稿契约](../../frontend/src/features/config/contracts.ts) · [邮箱领域契约](../../frontend/src/features/email/contracts.ts) · [代理领域契约](../../frontend/src/features/proxy/contracts.ts)
 
 ## 5. 兼容入口
 

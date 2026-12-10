@@ -1,55 +1,19 @@
 import type { TaskId } from '../../api/taskIds';
+import type { ProxyRecordView, ProxyRow, ProxyTrafficApi } from '../../api/proxy/contracts';
+
+// 保留原类型入口，页面及调用方逐步迁移。
+export type {
+  ProxyRecordView,
+  ProxyRow,
+  ProxyQuery,
+  ProxyPage,
+  ProxySummary,
+  ProxyPoolSnapshot,
+  ProxyTrafficApi,
+} from '../../api/proxy/contracts';
+
 export type ProxyModuleView = 'pool' | 'records';
-export type ProxyRecordView = 'current' | 'history' | 'traffic';
-/** Public fixed-field backend projection; components render explicit allowlists. */
-export interface ProxyRow {
-  id?: TaskId;
-  [key: string]: unknown;
-}
-export interface ProxyQuery {
-  page: number;
-  size: number;
-  window: string;
-  purpose: string;
-  state: string;
-  search: string;
-}
-export interface ProxyPage {
-  items: ProxyRow[];
-  count: number;
-  total: number;
-  limit: number;
-  offset: number;
-  has_more?: boolean;
-  aggregate?: Record<string, number>;
-}
-export interface ProxySummary {
-  ok?: boolean;
-  total_bytes: number;
-  today_bytes: number;
-  today_request_count?: number;
-  today_browser_count?: number;
-  today_route_count?: number;
-  purposes?: string[];
-  lease_states?: string[];
-  browser_states?: string[];
-  [key: string]: unknown;
-}
-export interface ProxyPoolSnapshot {
-  policy: Record<string, number>;
-  counts: Record<string, number>;
-  items?: ProxyRow[];
-  country_pools?: ProxyRow[];
-  waiting_local?: number;
-  workers_local?: number;
-  capacity_warning?: string | null;
-  [key: string]: unknown;
-}
-export interface ProxyTrafficApi {
-  page(view: ProxyRecordView, query: ProxyQuery, signal?: AbortSignal): Promise<ProxyPage>;
-  summary(signal?: AbortSignal): Promise<ProxySummary>;
-  pool(signal?: AbortSignal): Promise<ProxyPoolSnapshot | null>;
-}
+
 export interface ProxyTrafficDeps {
   api?: ProxyTrafficApi;
   visible?: boolean;

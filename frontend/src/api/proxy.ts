@@ -6,7 +6,7 @@ import type {
   ProxyRecordView,
   ProxySummary,
   ProxyTrafficApi,
-} from '../features/proxy/contracts';
+} from './proxy/contracts';
 const paths = {
   current: '/api/proxy-traffic/current',
   history: '/api/proxy-traffic/history',
