@@ -1,19 +1,14 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue';
-import ListCell from '../../components/ListCell.vue';
-import ListResult from '../../components/ListResult.vue';
 import ListPagination from '../../components/ListPagination.vue';
 import ListFilterSummary from '../../components/ListFilterSummary.vue';
-import {dateTimeLines,formatDateTime} from '../../shared/time';
 import {useColumnWidths} from '../../shared/useColumnWidths';
 import EmailColumnFilter from './EmailColumnFilter.vue';
 import ColumnResizer from '../../components/ColumnResizer.vue';
-import TableState from '../../components/TableState.vue';
 import ListToolbar from '../../components/ListToolbar.vue';
-import {PopoverContent,PopoverPortal,PopoverRoot,PopoverTrigger} from 'reka-ui';
-import {credentials,keyOf,reasonSummary,sourceLabels,statusLabels,usageLabels} from './presentation';
+import {keyOf,sourceLabels,statusLabels,usageLabels} from './presentation';
+import EmailInventoryTable from './EmailInventoryTable.vue';
 import type {useEmailInventory} from './useEmailInventory';
-import type {EmailRow} from './contracts';
 const props=defineProps<{owner:ReturnType<typeof useEmailInventory>;active:boolean;butlerLabel:string}>();
 const emit=defineEmits<{localImport:[];butlerImport:[]}>();
 const state=props.owner.state;
@@ -40,19 +35,7 @@ const usageOptions=[
  {value:'account_deleted',label:usageLabels.account_deleted},
  {value:'registered_unbound',label:usageLabels.registered_unbound},
 ];
-const note=(row:EmailRow)=>row.service_sync_error||row.note||row.disabled_reason||'';
-type ValueTone='success'|'active'|'warning'|'danger'|'neutral';
-const moreActions={available:'恢复可用',disabled:'停用',failed:'标失败'} as const;
-function statusTone(value?:string):ValueTone{return ({available:'success',used:'active',pending_sync:'warning',replaced:'warning',failed:'danger'} as Record<string,ValueTone>)[value||'']||'neutral';}
-function usageTone(value?:string):ValueTone{return ({available:'success',used_unbound:'active',bound:'active',pending_sync:'warning',replaced:'warning',failed:'danger'} as Record<string,ValueTone>)[value||'']||'neutral';}
-function credentialTone(row:EmailRow):ValueTone{const text=credentials(row).text;return text.includes('缺少')?'danger':text.includes('已配置')?'success':'neutral';}
-function usageAccount(row:EmailRow){return row.registered_account_id==null||!['bound','replaced'].includes(row.usage_state||'')?'':row.usage_state==='replaced'?`旧址关联 · 账号 #${row.registered_account_id}`:`账号 #${row.registered_account_id}`;}
-function sourceColor(source:string){return ({outlook:'#377dff',generic_api:'#7c5cf0',cloudflare_domain:'#e08a1e',icloud_hide:'#0e9aa7',email_butler:'#1f9d75'} as Record<string,string>)[source]||'#98a2b3';}
-function actionsFor(row:EmailRow){return Object.entries(moreActions).filter(([status])=>status!==row.status);}
-function runMore(row:EmailRow,status:string){openAction.value=null;props.owner.rowAction(row,status);}
 function removeFilter(key:string){props.owner.updateFilters({[key]:key==='source'?'all':''});}
-function activity(row:EmailRow){return row.last_activity_at||row.used_at||row.updated_at||row.created_at;}
-function activityDetail(row:EmailRow){return`${row.used_at?'最近使用':row.last_activity_at?'最近更新':'导入时间'}：${formatDateTime(activity(row))}${row.synced_at?`\n同步：${formatDateTime(row.synced_at)}`:''}`;}
 </script>
 <template>
  <section class="ui-list em-list em-inventory" aria-label="邮箱池" :aria-busy="state.loading">
@@ -71,8 +54,9 @@ function activityDetail(row:EmailRow){return`${row.used_at?'最近使用':row.la
    </template>
   </ListToolbar>
   <div v-if="state.error" class="ui-list-feedback is-error" role="alert">{{ state.error }} <button class="ui-link" @click="owner.refresh()">重试</button></div>
-  <div ref="tableViewport" class="ui-table-scroll em-table-wrap" role="region" tabindex="0" aria-label="邮箱列表，可滚动" @scroll="openAction=null"><table class="ui-table ui-table--sticky-end em-table" :style="{'--ui-table-width':`${widths.total.value}px`}">
-   <colgroup><col v-for="(value,index) in widths.widths.value" :key="index" :style="{width:`${value}px`}"></colgroup>
+  <div ref="tableViewport" class="ui-table-scroll em-table-wrap" role="region" tabindex="0" aria-label="邮箱列表，可滚动" @scroll="openAction=null">
+   <EmailInventoryTable :items="state.items" :selected="state.selected" :column-widths="widths.widths.value" :table-width="widths.total.value" :busy="state.busy" :loading="state.loading" :error="state.error" v-model:open-action="openAction" @toggle="owner.toggle" @copy="owner.copyRow" @action="owner.rowAction">
+    <template #head>
    <thead><tr>
     <th class="ui-col-check"><input type="checkbox" aria-label="全选当前页邮箱资源" :checked="!!state.items.length&&checked===state.items.length" :indeterminate="checked>0&&checked<state.items.length" :disabled="!state.items.length" @change="owner.togglePage(($event.target as HTMLInputElement).checked)"><ColumnResizer label="选择" @start="widths.resize(0,$event)" @nudge="widths.resizeWithKeyboard(0,$event)"/></th>
     <th><EmailColumnFilter label="邮箱" :value="state.filters.q" :active="active" @change="owner.updateFilters({q:$event})"/><ColumnResizer label="邮箱" @start="widths.resize(1,$event)" @nudge="widths.resizeWithKeyboard(1,$event)"/></th>
@@ -80,18 +64,9 @@ function activityDetail(row:EmailRow){return`${row.used_at?'最近使用':row.la
     <th><EmailColumnFilter label="状态" :value="state.filters.status" :options="statuses" :active="active" @change="owner.updateFilters({status:$event})"/><ColumnResizer label="状态" @start="widths.resize(3,$event)" @nudge="widths.resizeWithKeyboard(3,$event)"/></th>
     <th><EmailColumnFilter label="使用情况" :value="state.filters.usage" :options="usageOptions" :active="active" @change="owner.updateFilters({usage:$event})"/><ColumnResizer label="使用情况" @start="widths.resize(4,$event)" @nudge="widths.resizeWithKeyboard(4,$event)"/></th><th>凭证配置<ColumnResizer label="凭证配置" @start="widths.resize(5,$event)" @nudge="widths.resizeWithKeyboard(5,$event)"/></th><th><EmailColumnFilter label="最近活动" type="date" :value="state.filters.used_date" :active="active" @change="owner.updateFilters({used_date:$event})"/><ColumnResizer label="最近活动" @start="widths.resize(6,$event)" @nudge="widths.resizeWithKeyboard(6,$event)"/></th><th>备注 / 原因<ColumnResizer label="备注 / 原因" @start="widths.resize(7,$event)" @nudge="widths.resizeWithKeyboard(7,$event)"/></th><th>操作<ColumnResizer label="操作" @start="widths.resize(8,$event)" @nudge="widths.resizeWithKeyboard(8,$event)"/></th>
    </tr></thead>
-   <tbody><tr v-for="row in state.items" :key="keyOf(row)" :class="{'is-selected':state.selected.has(keyOf(row))}">
-    <td class="ui-col-check"><input type="checkbox" :aria-label="`选择邮箱 ${row.email}`" :checked="state.selected.has(keyOf(row))" @change="owner.toggle(row,($event.target as HTMLInputElement).checked)"></td>
-    <td><ListCell :text="row.email" :secondary="row.remote_label||undefined"/></td>
-    <td><ListCell :text="sourceLabels[row.source]||row.source"><span class="em-source"><i :style="{background:sourceColor(row.source)}" aria-hidden="true"></i>{{ sourceLabels[row.source]||row.source }}</span></ListCell></td>
-    <td><ListCell :text="statusLabels[row.status||'']||row.status||'状态记录缺失'"><span class="em-tone" :class="`is-${statusTone(row.status)}`"><i aria-hidden="true"></i>{{ statusLabels[row.status||'']||row.status||'状态记录缺失' }}</span></ListCell></td>
-    <td><ListResult v-if="row.usage_detail" :data-email-usage-detail="row.usage_state" :label="usageLabels[row.usage_state||row.status||'']||row.usage_state||row.status||'状态记录缺失'" :secondary="usageAccount(row)" :title="row.usage_detail" :tone="usageTone(row.usage_state||row.status)"><template #details>{{ row.usage_detail }}</template></ListResult><ListCell v-else :text="usageLabels[row.usage_state||row.status||'']||row.usage_state||row.status||'状态记录缺失'" :secondary="usageAccount(row)"><span class="em-tone" :class="`is-${usageTone(row.usage_state||row.status)}`"><i aria-hidden="true"></i>{{ usageLabels[row.usage_state||row.status||'']||row.usage_state||row.status||'状态记录缺失' }}</span></ListCell></td>
-    <td><ListResult :label="credentials(row).text" :title="credentials(row).detail" :tone="credentialTone(row)"><template #details>{{ credentials(row).detail }}</template></ListResult></td>
-    <td><ListResult v-bind="{label:dateTimeLines(activity(row)).text,secondary:dateTimeLines(activity(row)).secondary}" :title="activityDetail(row)"><template #details>{{ activityDetail(row) }}</template></ListResult></td>
-    <td><ListResult v-if="note(row)" data-email-note :label="reasonSummary(row)" :title="note(row)" :tone="row.service_sync_error?'danger':'neutral'"><template #details>{{ note(row) }}</template></ListResult><ListCell v-else text="—"/></td>
-    <td><div class="ui-row-actions em-row-actions"><button class="ui-link" :disabled="state.busy" @click="owner.copyRow(row)">复制素材</button><button class="ui-link ui-link--danger" :disabled="state.busy" @click="owner.rowAction(row,'delete')">删除</button><PopoverRoot v-if="!['replaced','pending_sync'].includes(row.status||'')" :open="openAction===keyOf(row)" :modal="false" @update:open="openAction=$event?keyOf(row):null"><PopoverTrigger as-child><button type="button" class="ui-link" :disabled="state.busy" :aria-label="`更多邮箱操作 ${row.email}`">更多</button></PopoverTrigger><PopoverPortal><PopoverContent class="em-row-menu" :aria-label="`${row.email} 的更多操作`" side="bottom" align="end" :side-offset="6" :collision-padding="10" hide-when-detached @open-auto-focus.prevent><button v-for="([status,label]) in actionsFor(row)" :key="status" type="button" :class="{'is-danger':status==='failed'}" :disabled="state.busy" @click="runMore(row,status)">{{ label }}</button></PopoverContent></PopoverPortal></PopoverRoot></div></td>
-   </tr><TableState v-if="!state.items.length" :colspan="9" :loading="state.loading" :error="state.error?' ':''" loading-title="正在加载邮箱资源…" error-title="邮箱资源加载失败" title="暂无邮箱资源" text="调整筛选条件或导入新的邮箱资源。"/></tbody>
-  </table></div>
+    </template>
+   </EmailInventoryTable>
+  </div>
   <ListPagination compact :page="state.page" :size="state.size" :total="state.total" :busy="state.loading" :page-sizes="[10,20,30,50,100]" label="邮箱资源分页" @update:page="owner.setPage" @update:size="owner.setSize"/>
  </section>
 </template>

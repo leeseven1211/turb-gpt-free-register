@@ -208,6 +208,34 @@ describe('complete email page owner',()=>{
   await menu.findAll('button').find(button=>button.text()==='停用')!.trigger('click');await flushPromises();
   expect(body.find('.em-row-menu').exists()).toBe(false);
  });
+ it('列宽调整不读取库存，跨页选择与单行复制保持完整来源身份',async()=>{
+  const {w,calls,deps}=await page('list',f=>{
+   f.handlers.set('/api/outlook',()=>{
+    const query=new URL(f.calls.at(-1)!.path,'http://fixture').searchParams;
+    const source=query.get('page')==='2'?'email_butler':'outlook';
+    return{items:[{source,email:'same@example.test',status:'used'}],total:45};
+   });
+   f.handlers.set('/api/outlook/secret',()=>({value:'copied-line'}));
+  });
+  const initialWidth=w.findAll('col')[1]!.attributes('style');
+  const reads=calls.filter(call=>call.path.startsWith('/api/outlook?')).length;
+  await w.get('button[aria-label="调整邮箱列宽，方向键调整"]').trigger('keydown',{key:'ArrowRight'});
+  expect(w.findAll('col')[1]!.attributes('style')).not.toBe(initialWidth);
+  await w.findAll('button').find(button=>button.text()==='恢复列宽')!.trigger('click');
+  expect(w.findAll('col')[1]!.attributes('style')).toBe(initialWidth);
+  expect(calls.filter(call=>call.path.startsWith('/api/outlook?'))).toHaveLength(reads);
+  await w.get('input[aria-label="选择邮箱 same@example.test"]').setValue(true);
+  await w.get('button[aria-label="第 2 页"]').trigger('click');await flushPromises();
+  await w.get('input[aria-label="选择邮箱 same@example.test"]').setValue(true);
+  expect(w.get('.em-toolbar').text()).toContain('已选 2 个邮箱');
+  await w.findAll('button').find(button=>button.text()==='复制素材')!.trigger('click');await flushPromises();
+  const secret=new URL(calls.find(call=>call.path.startsWith('/api/outlook/secret?'))!.path,'http://fixture');
+  expect(secret.searchParams.get('source')).toBe('email_butler');
+  expect(secret.searchParams.get('email')).toBe('same@example.test');
+  expect(deps.clipboard).toHaveBeenCalledWith('copied-line');
+  await w.get('button[aria-label="第 1 页"]').trigger('click');await flushPromises();
+  expect((w.get('input[aria-label="选择邮箱 same@example.test"]').element as HTMLInputElement).checked).toBe(true);
+ });
  it('changes page size atomically with one final page-one read',async()=>{
   const {w,calls}=await page();const section=w.get('section[aria-label="邮箱池"]');await section.findAll('button').find(button=>button.text()==='下一页')!.trigger('click');await flushPromises();calls.length=0;
   await section.get('select[aria-label="每页条数"]').setValue('50');await flushPromises();const reads=calls.filter(call=>call.path.startsWith('/api/outlook?'));expect(reads).toHaveLength(1);expect(reads[0]!.path).toContain('page=1&page_size=50');
