@@ -74,7 +74,7 @@ def classify_sources(sources, accounts):
             mail[task_id] = row
         elif row["task_type"] == "codex_token_refresh":
             refresh[task_id] = row
-        elif row["task_type"] in {*_OPERATIONS, "extract_link", "codex_retry"}:
+        elif row["task_type"] in {*_OPERATIONS, "codex_retry"}:
             regular[task_id] = row
         else:
             replies[task_id] = ({"ok": False, "error": "该任务类型暂不支持重跑"}, 400)
@@ -84,12 +84,12 @@ def classify_sources(sources, accounts):
 def _stage(spec):
     kind = spec["task_type"]
     return ("plan_check" if kind == "plan_check" else "live_check"
-        if kind in {"live_check", "token_refresh"} else "extract_link" if kind == "extract_link" else None)
+        if kind in {"live_check", "token_refresh"} else None)
 
 
 def _stage_busy(stage):
     return _reply({"accepted": False, "busy": True, "error": "该账号正在查询套餐" if stage == "plan_check"
-        else "该账号正在提链中" if stage == "extract_link" else "该账号正在查活"})
+        else "该账号正在查活"})
 
 
 def create_specs_many(conn, specifications):
@@ -154,7 +154,7 @@ def prepare_regular(conn, tasks, accounts, logger):
                 output[task_id] = _reply(rejection)
             else:
                 specs[task_id] = spec
-        for stage in ("plan_check", "live_check", "extract_link"):
+        for stage in ("plan_check", "live_check"):
             candidates = [spec["account_id"] for spec in specs.values() if _stage(spec) == stage]
             if not candidates:
                 continue
@@ -175,7 +175,7 @@ def commit_regular(conn, selected, accounts):
 
     output, eligible = {}, {}
     with conn.cursor() as cur:
-        for stage in ("plan_check", "live_check", "extract_link", None):
+        for stage in ("plan_check", "live_check", None):
             candidates = {task_id: spec for task_id, spec in selected.items() if _stage(spec) == stage}
             if not candidates:
                 continue
@@ -190,9 +190,6 @@ def commit_regular(conn, selected, accounts):
                         changes.update(plan_check_deadline_at=None, plan_check_completed_at=None)
                     elif stage == "live_check":
                         changes.update(live_check_ok=False, live_checked_at=None, live_check_http_status=None)
-                    else:
-                        changes.update(extract_link_ok=False, extract_link_type=spec["data"]["link_type"],
-                            extract_link_completed_at=None, extract_link_message="已入队", extract_link_checked_at=at)
                     rows.append({"account_id": spec["account_id"], "patch": changes})
                 allowed = set()
                 for offset in range(0, len(rows), _CHUNK_SIZE):
@@ -283,24 +280,6 @@ def _prepare(task, account, captures):
             "source_system": source, "source_id": f"{prefix}:{account['id']}:{uuid.uuid4().hex}",
             "resource_family": "completion_coordinator" if operation == "complete" else "openai_interactive",
             "trigger": trigger, "data": data, "config_snapshot": raw, "config_allowlist": allowlist}, None
-    if kind == "extract_link":
-        service = action_service.extract_link_service
-        if "extract" not in captures:
-            if not service._provider_mode_enabled("legacy", "extract_only"):
-                captures["extract"] = None
-            else:
-                service._cdk(None)
-                captures["extract"] = (service.get_config_snapshot(), service._paypal_options(None))
-        if captures["extract"] is None:
-            return None, {"accepted": False, "error": "虾扯蛋链平台或提取能力已关闭"}
-        raw, options = captures["extract"]
-        summary = task.get("result_summary") or {}
-        selected, _ = service._select_account_link_type(account=account, requested=summary.get("link_type") or None)
-        return {"task_type": kind, "account_id": account["id"], "email": email,
-            "source_system": "native_operations", "source_id": f"maintenance:extract_link:{account['id']}:{uuid.uuid4().hex}",
-            "resource_family": "openai_interactive", "trigger": trigger,
-            "data": {"link_type": selected, "payment_options": options},
-            "config_snapshot": raw, "config_allowlist": service.EXTRACT_CONFIG_ALLOWLIST}, None
     service = action_service.codex_operation_service
     if "codex" not in captures:
         raw = service._config_snapshot()

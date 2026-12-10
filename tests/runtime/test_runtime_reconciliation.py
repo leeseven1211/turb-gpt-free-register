@@ -69,7 +69,7 @@ class RuntimeReconciliationTests(TestCase):
                 result = reconciliation.legacy_recovery_exclusions({"live_check"}, operation_logger=Mock())
             self.assertEqual(active is not False, result["skip_all"])
 
-    def _patch_startup_recovery(self, stack, *, remote_failure=False):
+    def _patch_startup_recovery(self, stack):
         order = []
         callbacks = {}
         targets = (
@@ -77,15 +77,12 @@ class RuntimeReconciliationTests(TestCase):
             (reconciliation.operation_task_store, "repair_stale_compatibility_projections", "projection"),
             (reconciliation.db, "recover_interrupted_live_checks", "live"),
             (reconciliation.db, "recover_interrupted_plan_checks", "plan"),
-            (reconciliation.extract_link_service, "resume_known_remote_jobs", "remote"),
             (reconciliation.db, "recover_interrupted_registration_jobs", "registration"),
             (reconciliation.account_task_store, "recover_interrupted", "account"),
         )
         for owner, name, label in targets:
             def record(*_args, label=label, **_kwargs):
                 order.append(label)
-                if label == "remote" and remote_failure:
-                    raise RuntimeError("remote unavailable")
                 return 0
             callbacks[label] = stack.enter_context(patch.object(owner, name, side_effect=record))
         stack.enter_context(patch.object(
@@ -101,16 +98,15 @@ class RuntimeReconciliationTests(TestCase):
         ))
         return order, callbacks
 
-    def test_startup_recovers_inline_states_before_remote_resumption(self):
-        for remote_failure in (False, True):
-            with self.subTest(remote_failure=remote_failure), ExitStack() as stack:
-                order, callbacks = self._patch_startup_recovery(stack, remote_failure=remote_failure)
-                reconciliation.recover_before_dispatchers(Mock())
-            self.assertEqual(["native", "projection", "live", "plan", "remote", "registration", "account"], order)
-            callbacks["live"].assert_called_once_with(excluded_account_ids=[11])
-            callbacks["plan"].assert_called_once_with(excluded_account_ids=[11])
-            callbacks["registration"].assert_called_once_with(excluded_account_ids=[11], excluded_source_ids=["200"])
-            callbacks["account"].assert_called_once_with(excluded_account_ids=[11], excluded_source_ids=["300"])
+    def test_startup_recovers_account_and_registration_states(self):
+        with ExitStack() as stack:
+            order, callbacks = self._patch_startup_recovery(stack)
+            reconciliation.recover_before_dispatchers(Mock())
+        self.assertEqual(["native", "projection", "live", "plan", "registration", "account"], order)
+        callbacks["live"].assert_called_once_with(excluded_account_ids=[11])
+        callbacks["plan"].assert_called_once_with(excluded_account_ids=[11])
+        callbacks["registration"].assert_called_once_with(excluded_account_ids=[11], excluded_source_ids=["200"])
+        callbacks["account"].assert_called_once_with(excluded_account_ids=[11], excluded_source_ids=["300"])
 
     def test_failed_native_startup_recovery_does_not_continue(self):
         with ExitStack() as stack:
@@ -126,14 +122,14 @@ class RuntimeReconciliationTests(TestCase):
             order, callbacks = self._patch_startup_recovery(stack)
             def exclusions(task_types, **_kwargs):
                 return {
-                    "skip_all": set(task_types) == {"live_check", "token_refresh", "account_inspection"},
+                    "skip_all": set(task_types) == {"live_check", "token_refresh"},
                     "account_ids": [],
                     "source_ids": [],
                 }
             stack.enter_context(patch.object(reconciliation, "legacy_recovery_exclusions", side_effect=exclusions))
             reconciliation.recover_before_dispatchers(Mock())
         callbacks["live"].assert_not_called()
-        self.assertEqual(["native", "projection", "plan", "remote", "registration", "account"], order)
+        self.assertEqual(["native", "projection", "plan", "registration", "account"], order)
 
     def test_ready_dependency_recovery_only_notifies_existing_claim_owner(self):
         with patch.object(
@@ -155,18 +151,10 @@ class RuntimeReconciliationTests(TestCase):
         browser.assert_not_called()
         debug.assert_called_once_with()
 
-    def test_background_recovery_keeps_extract_and_codex_order(self):
-        order = []
-        with patch.object(
-            reconciliation, "legacy_recovery_exclusions", return_value={"skip_all": False, "account_ids": [11]},
-        ), patch.object(
-            reconciliation.db, "recover_interrupted_extract_links", side_effect=lambda **_kwargs: order.append("extract") or 0,
-        ) as extract, patch.object(
-            reconciliation.codex_operation_service, "resume_queued", side_effect=lambda: order.append("codex") or 0,
-        ):
+    def test_background_recovery_resumes_codex_queue(self):
+        with patch.object(reconciliation.codex_operation_service, "resume_queued", return_value=0) as resume:
             reconciliation.recover_account_background_state(Mock())
-        self.assertEqual(["extract", "codex"], order)
-        extract.assert_called_once_with(excluded_account_ids=[11])
+        resume.assert_called_once_with()
 
     def test_deferred_proxy_backfill_runs_after_worker_start(self):
         with patch.object(
@@ -178,21 +166,15 @@ class RuntimeReconciliationTests(TestCase):
     def test_periodic_recovery_repairs_projections_even_when_no_run_changed(self):
         with patch.object(
             reconciliation.operation_task_store, "recover_interrupted_runtime_runs", return_value=0,
-        ), patch("core.accounts.deactivation.mail_scan.reconcile_interrupted_scans", side_effect=RuntimeError("unavailable")), patch.object(
-            reconciliation.extract_link_service, "resume_known_remote_jobs",
-        ) as resume:
+        ), patch("core.accounts.deactivation.mail_scan.reconcile_interrupted_scans", side_effect=RuntimeError("unavailable")):
             self.assertEqual(0, reconciliation.recover_stale_runtime_runs(Mock()))
-        resume.assert_called_once_with(continuous_only=True)
 
     def test_periodic_storage_failure_does_not_continue_domain_recovery(self):
         with patch.object(
             reconciliation.operation_task_store, "recover_interrupted_runtime_runs", side_effect=RuntimeError("unavailable"),
-        ), patch.object(reconciliation, "reconcile_recovered_projections") as project, patch.object(
-            reconciliation.extract_link_service, "resume_known_remote_jobs",
-        ) as resume:
+        ), patch.object(reconciliation, "reconcile_recovered_projections") as project:
             self.assertEqual(0, reconciliation.recover_stale_runtime_runs(Mock()))
         project.assert_not_called()
-        resume.assert_not_called()
 
     def test_gateway_remains_the_only_periodic_recovery_clock(self):
         with patch.object(task_gateway, "_LAST_RUNTIME_RECOVERY_AT", 0.0), patch.object(

@@ -235,11 +235,6 @@ class FeatureAvailabilityTests(PostgresTestCase):
         self.assertFalse(result["features"]["live_check"]["enabled"])
         self.assertIn("1024Proxy", result["features"]["plan_check"]["reason"])
 
-    def test_extract_link_requires_base_and_cdk(self):
-        with patch.multiple("config.extract_link", EXTRACT_LINK_API_BASE="", EXTRACT_LINK_CDK=""):
-            result = feature_availability.feature_availability()
-        self.assertFalse(result["features"]["extract_link"]["enabled"])
-        self.assertIn("EXTRACT_LINK_API_BASE", result["features"]["extract_link"]["reason"])
 
     def test_capabilities_endpoint_and_backend_guard(self):
         client = create_app(auth_code="test-auth").test_client()

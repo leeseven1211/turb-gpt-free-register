@@ -65,10 +65,6 @@ function businessDetails(task: OperationTask): string[] {
     }
     return parts;
   }
-  if (task.task_type === 'extract_link') {
-    const extraction = text(r.extraction_status), payment = text(r.payment_status);
-    if (extraction || payment || typeof r.has_link === 'boolean' || r.link_type) return [resultDetails(businessTask)];
-  }
   if (task.task_type === 'c2a_scan' || task.task_type === 'sub2api_scan') {
     const counters: [string, string, string][] = [['remote_errors', '异常', ' 条'], ['accounts', '账号数', ''], ['processed', '已处理', ''], ['refresh_queued', '刷新入队', ''], ['sync_queued', '同步入队', '']];
     if (task.task_type === 'sub2api_scan') counters.push(['reauth_queued', '重新授权入队', '']);
@@ -83,14 +79,6 @@ function businessDetails(task: OperationTask): string[] {
     return parts;
   }
   if (task.task_type === 'deactivation_mail' && typeof r.detected === 'boolean') return [r.detected ? '发现封号邮件' : '未发现封号邮件'];
-  if (task.task_type === 'account_inspection') {
-    const outcome = ({valid: '令牌本地有效', refreshed: '令牌已刷新', deactivated_skipped: '已废账号跳过', deleted_skipped: '已删账号跳过'} as Record<string, string>)[text(r.inspection_outcome)];
-    return outcome ? [outcome, ...(r.plan_ok === false ? ['查套餐失败'] : [])] : [];
-  }
-  if (task.task_type === 'account_inspection_batch') {
-    return ['child_count', 'processed_count', 'failed_count'].flatMap(key => typeof r[key] === 'number' && Number.isSafeInteger(r[key]) && Number(r[key]) >= 0
-      ? [`${({child_count: '巡检总数', processed_count: '已处理', failed_count: '失败'} as Record<string, string>)[key]} ${r[key]}`] : []);
-  }
   if (task.task_type === 'email_change' && r.email_change_confirmed === true && typeof record(r.post_change_live_check).accepted === 'boolean'
     || task.task_type === 'codex_retry' && r.ok === true && ['success', 'failed', 'cancelled'].includes(text(record(r.sub2api_sync).status))
     || task.task_type === 'codex_token_refresh' && r.ok === true && r.sub2_sync === 'failed') return [resultDetails(businessTask)];
@@ -131,7 +119,7 @@ function hasSpecificError(task: OperationTask): boolean {
 const waitingLabels: Record<string, string> = {
   executor_capacity: '等待执行空位', resource_capacity: '等待资源空位', global_capacity: '等待全局空位',
   type_capacity: '等待本类空位', batch_paused: '等待批次继续', batch_capacity: '等待批次空位',
-  provider_capacity: '等待平台空位', account_busy: '等待账号空闲', remote_order_capacity: '等待订单名额',
+  account_busy: '等待账号空闲',
   not_due: '等待下次查询', execution_active: '等待执行退出', fairness_turn: '等待调度轮次',
   concurrency_policy_migration_required: '并发配置待迁移', scheduler_store_unavailable: '调度存储异常', permit_owner_lost: '执行许可变更',
 };
@@ -144,40 +132,10 @@ export const taskCompletionLabels: Record<string, string> = {
   email_change: '换绑已完成', codex_retry: '授权已完成', codex_token_refresh: '令牌刷新完成',
   sub2api_sync: '凭证同步完成', sub2api_manual_upload: '凭证上传完成', sub2api_scan: '异常扫描完成',
   live_check: '查活完成', token_refresh: '刷新完成', plan_check: '套餐查询完成', deactivation_mail: '邮件检查完成',
-  extract_link: '提链流程完成', account_inspection: '账号巡检完成', account_inspection_batch: '批次巡检完成',
   c2a_session_reimport: '令牌导入完成', c2a_scan: '异常扫描完成', sentinel_maintenance_check: '维护检查完成',
   bulk_mutation: '批量操作完成', task_terminate_bulk: '批量终止完成',
   sales_sync: '销售联动完成',
 };
-
-function extractionSummary(task: OperationTask, errorLabel: string): TaskResultSummary {
-  const r = record(task.result_summary), status = text(task.status);
-  const extraction = text(r.extraction_status), payment = text(r.payment_status);
-  const extracted = ['succeeded', 'success'].includes(extraction) || (!extraction && r.ok === true && r.has_link === true);
-  if (extracted) {
-    if (['failed', 'error'].includes(payment)) return summary('提链成功', 'danger', '支付失败');
-    if (['succeeded', 'success', 'paid'].includes(payment)) return summary('提链成功', 'success', '支付成功');
-    if (unconfirmed.has(payment)) return summary('提链成功', 'warning', '支付待确认');
-    if (['pending', 'pending_payment', 'processing'].includes(payment) || r.mode === 'manual_payment' && payment === 'not_started') {
-      return summary('提链成功', 'warning', r.mode === 'manual_payment' ? '待手动支付' : '支付处理中');
-    }
-    if (['cancelled', 'stopped', 'interrupted'].includes(status)) return summary('提链成功', 'warning', '后续已中断');
-    if (unconfirmed.has(status) || unconfirmed.has(text(task.internal_status))) return summary('提链成功', 'warning', '后续待确认');
-    if (['failed', 'partial_success'].includes(status)) return summary('提链成功', 'danger', '后续失败');
-    return summary('提链成功', 'success');
-  }
-  if (failed.has(extraction)) return summary(errorLabel, 'danger');
-  if (hasSpecificError(task)) return summary(errorLabel, 'danger');
-  if (unconfirmed.has(extraction)) return summary('提链待确认', 'warning');
-  if (['pending', 'queued'].includes(extraction)) return summary('等待提链', 'warning');
-  if (extraction === 'running') return summary('提链中', 'active');
-  if (status === 'cancelled') return summary('已取消');
-  if (['stopped', 'interrupted'].includes(status)) return summary('执行已中断', 'warning');
-  if (unconfirmed.has(status) || unconfirmed.has(text(task.internal_status))) return summary('提链待确认', 'warning');
-  if (task.error_message || task.error_info || r.ok === false || status === 'failed') return summary(errorLabel, 'danger');
-  if (r.ok === true) return summary('提链流程完成', 'success');
-  return summary('提链结果缺失', 'warning');
-}
 
 function planSummary(task: OperationTask, errorLabel: string): TaskResultSummary {
   const r = record(task.result_summary), status = text(task.status);
@@ -243,7 +201,6 @@ function projectedSummary(task: OperationTask, errorLabel: string): TaskResultSu
   if (status === 'running') return summary('执行中', 'active');
   if (['stopping', 'cancelling'].includes(status)) return summary('正在停止', 'warning');
   if (status === 'settling') return summary('正在收尾', 'active');
-  if (kind === 'extract_link') return extractionSummary(task, error);
   if (kind === 'email_change' && r.email_change_confirmed === true) return summary('邮箱已换绑', 'success', record(r.post_change_live_check).accepted ? '刷新已排队' : '刷新待处理');
   if (kind === 'codex_retry' && r.ok === true) {
     const sync = text(record(r.sub2api_sync).status);
@@ -255,12 +212,6 @@ function projectedSummary(task: OperationTask, errorLabel: string): TaskResultSu
   if (kind === 'codex_token_refresh' && r.ok === true) return summary('令牌已刷新', r.sub2_sync === 'failed' ? 'warning' : 'success', r.sub2_sync === 'failed' ? '同步失败' : undefined);
   if (kind === 'sub2api_manual_upload' && r.uploaded === true && (status !== 'success' || r.ok === false)) return summary('上传已完成', 'warning', '回写待确认');
   if (kind === 'sub2api_sync' && r.superseded === true) return summary('新凭证已接续');
-  if (kind === 'account_inspection') {
-    if (r.inspection_outcome === 'deactivated_skipped') return summary('已废账号跳过');
-    if (r.inspection_outcome === 'deleted_skipped') return summary('已删账号跳过');
-    if (r.inspection_outcome === 'valid') return summary('令牌本地有效', 'success');
-    if (r.inspection_outcome === 'refreshed') return summary('令牌已刷新', r.plan_ok === false ? 'warning' : 'success', r.plan_ok === false ? '查套餐失败' : undefined);
-  }
   if (kind === 'plan_check') return planSummary(task, error);
   if (status === 'cancelled') return summary('已取消');
   if (['stopped', 'interrupted'].includes(status)) return summary('执行已中断', 'warning');
@@ -281,7 +232,6 @@ function projectedSummary(task: OperationTask, errorLabel: string): TaskResultSu
   if (kind === 'deactivation_mail' && typeof r.detected === 'boolean') return summary(r.detected ? '发现封号邮件' : '未见封号邮件', r.detected ? 'warning' : 'neutral');
   if (kind === 'live_check' && r.ok === true) return summary('账号正常', 'success');
   if (kind === 'token_refresh' && r.ok === true) return summary('令牌已刷新', 'success');
-  if (kind === 'account_inspection_batch' && Number(r.failed_count) > 0) return summary('巡检已完成', 'warning', '存在失败');
   if (status === 'success' || r.ok === true) return summary(taskCompletionLabels[kind] || '任务已完成', 'success');
   return summary('结果未记录');
 }

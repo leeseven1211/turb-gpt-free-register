@@ -47,7 +47,7 @@ def page_asset_version(app: Any) -> str:
         template_root = Path(app.root_path) / template_root
     templates = {}
     names = set()
-    for name in ("index.html", "partials/extract_stats.html"):
+    for name in ("index.html",):
         stamp = _stamp(template_root / name)
         if len(stamp) > 1:
             templates[name], links = _template_info(stamp)

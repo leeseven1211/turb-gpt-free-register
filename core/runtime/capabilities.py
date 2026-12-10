@@ -278,7 +278,7 @@ def feature_availability(
     email_supply: dict[str, Any] | None = None,
     email_sources: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    from config import c2a, codex, email, extract_link, sub2api, roxybrowser
+    from config import c2a, codex, email, sub2api, roxybrowser
     from core.accounts.liveness import service as live_service
     from core.accounts.liveness.router import resolve_driver, LiveCheckDriverError
     from config import account as account_cfg
@@ -322,10 +322,6 @@ def feature_availability(
         for source, item in email_sources.items():
             item["available"] = int(display_rows.get(source, {}).get("available", 0) or 0)
 
-    extract_ok, extract_reason = _all_present([
-        ("EXTRACT_LINK_API_BASE", getattr(extract_link, "EXTRACT_LINK_API_BASE", "")),
-        ("EXTRACT_LINK_CDK", getattr(extract_link, "EXTRACT_LINK_CDK", "")),
-    ])
     sub2_ok, sub2_reason = _all_present([
         ("SUB2API_API_BASE", getattr(sub2api, "SUB2API_API_BASE", "") or getattr(sub2api, "SUB2API_API_URL", "")),
     ])
@@ -371,7 +367,6 @@ def feature_availability(
         "twofa_change": _feature(browser_enabled(), browser_unavailable_reason()),
         "account_setup": _feature(not setup_unavailable, (setup_unavailable or {}).get("error", "")),
         "codex_retry": _codex_retry_status(),
-        "extract_link": _feature(extract_ok, extract_reason),
         "sub2_upload": _feature(sub2_ok, sub2_reason),
         "c2a_sync": _feature(c2a_ok, c2a_reason),
         "cpa_download": _feature(cpa_ok, cpa_reason),

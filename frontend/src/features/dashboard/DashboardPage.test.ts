@@ -13,14 +13,12 @@ const sample={
  proxy:{platform:'1024proxy',active_leases:2,leases:[{endpoint:'192.0.2.1:8080',region:'US'},{endpoint:'192.0.2.2:8080',region:'JP'}]},
  codex:{total:4,pending:1,exported:3},
 };
-const extractSample={ok:true,today_extracted:7,today_plus_confirmed:2,awaiting_payment:1,needs_review:1,processing:1,all:42,providers:[]};
 
 function setup(){
  const calls:string[]=[];
  const api=createDashboardApi(async(path)=>{
   calls.push(path);
   if(path==='/api/dashboard')return sample;
-  if(path==='/api/extract-workbench/summary')return extractSample;
   return {features:{register:{enabled:true}}};
  });
  const wrapper=mount(DashboardPage,{attachTo:document.body,props:{api,deps:{visible:true,notify:vi.fn(),onNavigate:vi.fn(),onConfig:vi.fn()}}});
@@ -35,7 +33,6 @@ describe('dashboard Vue owner',()=>{
   const api={
    dashboard:()=>new Promise<any>(resolve=>{resolveDashboard=resolve;}),
    capabilities:async()=>({}),
-   extractSummary:async()=>extractSample,
    registrationDaily:async()=>({
     ok:true,date_from:'2026-11-26',date_to:'2026-11-26',
     rows:[{date:'2026-11-26',total:3,counts:{success:2,failed:1},accounts_total:2,plans:{free:2},promoted_accounts_total:1,promotion_presence:{eligible:1,none:1,unknown:0},offers:[{key:'offer-team-trial',plan:'team',label:'Team 免费 1个月',count:1,stale_count:0}],unpromoted_count:0}],
@@ -58,26 +55,22 @@ describe('dashboard Vue owner',()=>{
   expect(wrapper.get('[data-overview-card="accounts"]').text()).toContain('10');
  });
 
- it('renders the seven service areas and their live figures',async()=>{
+ it('展示六个服务区域及实时统计',async()=>{
   const {wrapper,calls}=setup();await flushPromises();
   expect(calls).toContain('/api/dashboard');
-  expect(calls).toContain('/api/extract-workbench/summary');
   expect(wrapper.get('[data-overview-card="email"]').text()).toContain('12');
   expect(wrapper.get('[data-overview-card="accounts"]').text()).toContain('10');
   expect(wrapper.get('[data-overview-card="codex"]').text()).toContain('4');
-  expect(wrapper.get('[data-overview-card="extract"]').text()).toContain('7');
-  expect(wrapper.get('[data-overview-card="extract"]').text()).not.toContain('待核对');
-  expect(wrapper.findAll('.ov-pulse-item')[4].text()).not.toContain('待核对');
   expect(wrapper.get('[data-overview-card="plans"]').text()).toContain('Plus');
   expect(wrapper.get('[data-overview-card="proxy"]').text()).toContain('1024Proxy');
   expect(wrapper.get('[data-overview-card="jobs"]').text()).toContain('今天');
-  expect(wrapper.findAll('.ov-pulse-item')).toHaveLength(7);
+  expect(wrapper.findAll('.ov-pulse-item')).toHaveLength(6);
  });
 
  it.each([0,1])('shows an actual ready rate for %i of 100 accounts',async ready=>{
   const api=createDashboardApi(async path=>path==='/api/dashboard'
    ?{...sample,accounts:{...sample.accounts,total:100,active:100,archived:0,codex_ready:ready,plans:{free:99,plus:1}}}
-   :path==='/api/extract-workbench/summary'?extractSample:{});
+   :{});
   const wrapper=mount(DashboardPage,{attachTo:document.body,props:{api,deps:{visible:true}}});wrappers.push(wrapper);await flushPromises();
   const meter=wrapper.get('[data-overview-card="accounts"] .ov-meter');
   expect(meter.get('strong').text()).toBe(`${ready}%`);
@@ -90,7 +83,7 @@ describe('dashboard Vue owner',()=>{
  it('surfaces an exhausted email pool as a warning instead of hiding it',async()=>{
   const api=createDashboardApi(async path=>path==='/api/dashboard'
    ?{...sample,email:{supply:{...sample.email.supply,available:0,used:20,sources:[{source:'outlook',label:'Outlook',kind:'local_pool',total:20,available:0,used:20}]},sources:[]}}
-   :path==='/api/extract-workbench/summary'?extractSample:{});
+   :{});
   const wrapper=mount(DashboardPage,{attachTo:document.body,props:{api,deps:{visible:true}}});wrappers.push(wrapper);await flushPromises();
   expect(wrapper.get('[data-overview-card="email"]').text()).toContain('库存耗尽');
   expect(wrapper.get('.ov-alerts').text()).toContain('邮箱池已用完');
@@ -99,21 +92,10 @@ describe('dashboard Vue owner',()=>{
  it('keeps an errored local supply visible as a read failure instead of zero',async()=>{
   const api=createDashboardApi(async path=>path==='/api/dashboard'
    ?{...sample,email:{supply:{status:'error',reason:'offline',sources:[{source:'outlook',kind:'local_pool',status:'error'}]},sources:[]}}
-   :path==='/api/extract-workbench/summary'?extractSample:{});
+   :{});
   const wrapper=mount(DashboardPage,{attachTo:document.body,props:{api,deps:{visible:true}}});wrappers.push(wrapper);await flushPromises();
   expect(wrapper.get('[data-overview-card="email"]').text()).toContain('读取失败');
   expect(wrapper.get('[data-overview-card="email"]').text()).not.toContain('库存耗尽');
- });
-
- it('renders even when the extract summary is unavailable',async()=>{
-  const api=createDashboardApi(async path=>{
-   if(path==='/api/dashboard')return sample;
-   if(path==='/api/extract-workbench/summary')throw new Error('extract offline');
-   return {};
-  });
-  const wrapper=mount(DashboardPage,{attachTo:document.body,props:{api,deps:{visible:true}}});wrappers.push(wrapper);await flushPromises();
-  expect(wrapper.get('[data-overview-card="accounts"]').text()).toContain('10');
-  expect(wrapper.get('[data-overview-card="extract"]').text()).toContain('空闲');
  });
 
  it('does not read while hidden and discards a late response after hiding',async()=>{
@@ -126,8 +108,8 @@ describe('dashboard Vue owner',()=>{
  });
 
  it('coalesces visible refreshes and polls from one owner',async()=>{
-  let resolve!:(value:any)=>void;const read=vi.fn(()=>new Promise<any>(done=>{resolve=done;}));const capabilities=vi.fn(async()=>({}));const extractSummary=vi.fn(async()=>extractSample);
-  const wrapper=mount(DashboardPage,{attachTo:document.body,props:{api:{dashboard:read,capabilities,extractSummary},deps:{visible:false}}});wrappers.push(wrapper);
+  let resolve!:(value:any)=>void;const read=vi.fn(()=>new Promise<any>(done=>{resolve=done;}));const capabilities=vi.fn(async()=>({}));
+  const wrapper=mount(DashboardPage,{attachTo:document.body,props:{api:{dashboard:read,capabilities},deps:{visible:false}}});wrappers.push(wrapper);
   await (wrapper.vm as any).load();expect(read).not.toHaveBeenCalled();
   (wrapper.vm as any).setVisible(true);const first=(wrapper.vm as any).load(),second=(wrapper.vm as any).load();expect(read).toHaveBeenCalledTimes(1);
   resolve(sample);await Promise.all([first,second]);await flushPromises();
@@ -139,7 +121,7 @@ describe('dashboard Vue owner',()=>{
   let resolve!: (value:any)=>void;
   const read=vi.fn(()=>new Promise<any>(done=>{resolve=done;}));
   const wrapper=mount(DashboardPage,{attachTo:document.body,props:{
-   api:{dashboard:read,capabilities:async()=>({}),extractSummary:async()=>extractSample},
+   api:{dashboard:read,capabilities:async()=>({})},
    deps:{visible:true},
   }});wrappers.push(wrapper);
   await nextTick();
@@ -170,7 +152,7 @@ describe('dashboard Vue owner',()=>{
  it('已加载总览在恢复可见时静默刷新并保留旧数据',async()=>{
   const read=vi.fn(async()=>sample);
   const wrapper=mount(DashboardPage,{attachTo:document.body,props:{
-   api:{dashboard:read,capabilities:async()=>({}),extractSummary:async()=>extractSample},
+   api:{dashboard:read,capabilities:async()=>({})},
    deps:{visible:true},
   }});wrappers.push(wrapper);
   await flushPromises();
@@ -192,7 +174,7 @@ describe('dashboard Vue owner',()=>{
    .mockImplementationOnce(()=>new Promise<any>(done=>{resolve=done;}));
   let resolve!: (value:any)=>void;
   const wrapper=mount(DashboardPage,{attachTo:document.body,props:{
-   api:{dashboard:read,capabilities:async()=>({}),extractSummary:async()=>extractSample},
+   api:{dashboard:read,capabilities:async()=>({})},
    deps:{visible:true},
   }});wrappers.push(wrapper);
   await flushPromises();
@@ -207,19 +189,27 @@ describe('dashboard Vue owner',()=>{
 
  it('discards pending reads and callbacks after unmount',async()=>{
   let resolve!:(value:any)=>void;const onReady=vi.fn(),onCapabilities=vi.fn(),read=vi.fn(()=>new Promise<any>(done=>{resolve=done;}));
-  const wrapper=mount(DashboardPage,{attachTo:document.body,props:{api:{dashboard:read,capabilities:async()=>({features:{register:{enabled:true}}}),extractSummary:async()=>extractSample},deps:{visible:true,onReady,onCapabilities}}});wrappers.push(wrapper);
+  const wrapper=mount(DashboardPage,{attachTo:document.body,props:{api:{dashboard:read,capabilities:async()=>({features:{register:{enabled:true}}})},deps:{visible:true,onReady,onCapabilities}}});wrappers.push(wrapper);
   wrapper.unmount();wrappers.splice(wrappers.indexOf(wrapper),1);resolve(sample);await flushPromises();
   expect(onReady).not.toHaveBeenCalled();expect(onCapabilities).not.toHaveBeenCalled();await vi.advanceTimersByTimeAsync(DASHBOARD_POLL_MS*2);expect(read).toHaveBeenCalledTimes(1);
  });
 
- it('binds every card action and pulse item to its navigation identity',async()=>{
+ it('绑定六个卡片和服务脉搏的导航身份',async()=>{
   const onNavigate=vi.fn();
-  const api=createDashboardApi(async path=>path==='/api/dashboard'?sample:path==='/api/extract-workbench/summary'?extractSample:{});
+  const api=createDashboardApi(async path=>path==='/api/dashboard'?sample:{});
   const wrapper=mount(DashboardPage,{attachTo:document.body,props:{api,deps:{visible:true,onNavigate}}});wrappers.push(wrapper);await flushPromises();
-  await wrapper.get('[data-overview-action="email"]').trigger('click');expect(onNavigate).toHaveBeenCalledWith('outlook');
-  await wrapper.get('[data-overview-action="proxy"]').trigger('click');expect(onNavigate).toHaveBeenCalledWith('proxy-traffic');
-  await wrapper.get('[data-overview-action="jobs"]').trigger('click');expect(onNavigate).toHaveBeenCalledWith('tasks');
-  await wrapper.get('[data-overview-action="extract"]').trigger('click');expect(onNavigate).toHaveBeenCalledWith('extract-workbench');
-  await wrapper.findAll('.ov-pulse-item')[4].trigger('click');expect(onNavigate).toHaveBeenCalledWith('extract-workbench');
+  const actions=[['email','outlook'],['accounts','accounts'],['codex','codex'],['plans','accounts'],['proxy','proxy-traffic'],['jobs','tasks']];
+  for(const [id,tab] of actions){
+   onNavigate.mockClear();
+   await wrapper.get(`[data-overview-action="${id}"]`).trigger('click');
+   expect(onNavigate).toHaveBeenCalledExactlyOnceWith(tab);
+  }
+  const pulse=wrapper.findAll('.ov-pulse-item');
+  expect(pulse).toHaveLength(actions.length);
+  for(const [index,[,tab]] of actions.entries()){
+   onNavigate.mockClear();
+   await pulse[index]!.trigger('click');
+   expect(onNavigate).toHaveBeenCalledExactlyOnceWith(tab);
+  }
  });
 });

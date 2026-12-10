@@ -308,62 +308,6 @@ class TaskErrorClassificationTests(unittest.TestCase):
         self.assertEqual("本地 Butler 邮箱库存为空", info["summary"])
         self.assertEqual("internal", info["source"])
 
-    def test_extract_original_order_reconciliation_uses_specific_evidence(self):
-        for reason, message, expected_code, expected_summary in (
-            ("remote_not_found", "原单连续查询返回 HTTP 404，已停止自动续查，待核验", "extract_order_not_found", "提链原单查询连续返回 HTTP 404"),
-            ("timeout", "原单自动续查已超过总时限，已停止自动续查，待核验", "extract_order_polling_timeout", "提链原单自动续查达到总时限"),
-            ("query_failures", "原单连续查询失败达到上限，已停止自动续查，待核验", "extract_order_query_failures", "提链原单连续查询失败达到上限"),
-            ("no_progress", "原单长时间没有有效进展，已停止自动续查，待核验", "extract_order_no_progress", "提链原单长时间没有有效进展"),
-        ):
-            with self.subTest(reason=reason):
-                info = classify_task_error(
-                    message, task_type="extract_link", stage="access_token",
-                    error_code="access_token_receipt_missing", task_status="attention_required",
-                    result_summary={"cause_code": "extract_reconcile_halted", "local_reconcile_reason": reason,
-                                    "outcome": "request_unknown", "reconcile_required": True},
-                )
-                self.assertEqual(expected_code, info["code"])
-                self.assertEqual(expected_summary, info["summary"])
-                self.assertEqual("remote_sync", info["stage"])
-                self.assertTrue(info["reconcile_required"])
-
-        from core.operations.stages import stage_label
-        self.assertEqual("原单状态查询", stage_label("remote_sync"))
-
-    def test_extract_provider_failure_surfaces_specific_recorded_cause(self):
-        for raw, expected_code, expected_summary in (
-            ("平台提链失败：失败阶段：Checkout approval｜上游 result=blocked", "extract_checkout_blocked", "Checkout approval 被阻断，原因未记录"),
-            ("平台提链失败：失败阶段：零元优惠校验｜原因：今日应付金额不是 0", "extract_nonzero_amount", "零元优惠校验失败：今日应付金额不是 0"),
-            ("平台提链失败：失败阶段：OpenAI Checkout 创建｜上游详情：OpenAI Checkout HTTP 400: Billing country must match request country.", "extract_country_mismatch", "OpenAI Checkout 账单国家与请求国家不一致（HTTP 400）"),
-            ("平台提链失败：失败阶段：UPI 支付确认｜原因：支付提供商拒绝", "extract_upi_rejected", "UPI 支付确认被支付提供商拒绝"),
-            ("平台提链失败：OpenAI Checkout HTTP 401: token_revoked", "extract_checkout_token_revoked", "OpenAI Checkout OAuth Token 已撤销（HTTP 401）"),
-            ("平台提链失败：blocked：支付确认被拦截", "extract_payment_blocked", "支付确认被拦截，原因未记录"),
-            ("平台提链失败：优惠未生效", "extract_promotion_not_applied", "优惠未生效，具体原因未记录"),
-            ("平台提链失败：任务处理失败", "extract_provider_task_failed", "提链平台任务处理失败，具体原因未记录"),
-            ("平台提链失败：支付提交失败，请稍后重试。", "extract_payment_submit_failed", "提链平台报告支付提交失败，具体原因未记录"),
-            ("平台提链失败：失败阶段：Sentinel 校验｜原因：网络或上游校验异常", "extract_sentinel_failed", "Sentinel 校验发生网络或上游异常，具体原因未记录"),
-            ("平台提链失败：网络连接失败，请稍后重试。", "extract_connection_failed", "提链平台报告网络连接失败"),
-            ("平台提链失败：支付授权或审批被阻止", "extract_payment_approval_blocked", "支付授权或审批被阻止，具体原因未记录"),
-            ("平台提链失败：checkout create failed: HTTP 400: Our systems have detected unusual activity", "extract_checkout_unusual_activity", "Checkout HTTP 400：上游提示异常活动"),
-            ("平台提链失败：支付方式设置流程失败", "extract_payment_method_failed", "支付方式设置流程失败，具体原因未记录"),
-            ("平台提链失败：上游结账风控拦截", "extract_checkout_risk_blocked", "平台报告上游结账被风控拦截"),
-            ("平台已明确拒绝提链请求：CDK is invalid or unavailable", "extract_cdk_invalid", "提链平台报告 CDK 无效或不可用"),
-            ("平台提链失败：token_revoked：access_token 已失效，请更换 token。", "extract_token_revoked", "提链平台报告 access_token 已失效（token_revoked）"),
-            ("平台提链失败：请求超时，请稍后重试。", "extract_request_timeout", "提链阶段请求超时，具体位置未记录"),
-            ("平台提链失败：Failed to perform, curl: (28) Operation timed out", "extract_request_timeout", "提链阶段请求超时，具体位置未记录"),
-            ("平台提链失败：Failed to perform, curl: (35) TLS connect error", "extract_tls_error", "提链阶段 TLS 连接失败"),
-            ("平台提链失败：Failed to perform, curl: (60) SSL certificate problem", "extract_certificate_error", "提链阶段 TLS 证书校验失败"),
-            ("平台提链失败：任务处理失败：curl: (60) SSL certificate problem", "extract_certificate_error", "提链阶段 TLS 证书校验失败"),
-            ("平台提链失败：Stripe confirm 后审批/结果查询阶段失败", "extract_approval_query_failed", "Stripe 确认后的审批或结果查询失败"),
-        ):
-            with self.subTest(raw=raw):
-                info = classify_task_error(
-                    raw, task_type="extract_link", stage="extraction", error_code="extract_provider_failed",
-                    result_summary={"cause_code": "extract_provider_failed"},
-                )
-                self.assertEqual(expected_code, info["code"])
-                self.assertEqual(expected_summary, info["summary"])
-                self.assertEqual("extraction", info["stage"])
 
     def test_plan_country_failure_reports_stage_without_inventing_cause(self):
         info = classify_task_error(
@@ -426,65 +370,6 @@ class TaskErrorClassificationTests(unittest.TestCase):
         self.assertTrue(info["reconcile_required"])
         self.assertEqual("manual_reconcile", info["next_action"])
 
-    def test_extract_categories_do_not_infer_cause_from_generic_http(self):
-        for raw in ("平台提链失败：HTTP 401", "平台提链失败：HTTP 400", "平台提链失败：原因未知"):
-            with self.subTest(raw=raw):
-                info = classify_task_error(raw, task_type="extract_link", stage="extraction",
-                                           error_code="extract_provider_failed")
-                self.assertEqual("extract_provider_failed", info["code"])
-
-    def test_extract_sync_provider_errors_keep_specific_causes_in_storage_projection(self):
-        from core.storage.operations.store import _error_fields
-
-        for raw, code in (
-            ("Provider TLS 连接失败（异常类型：SSLError）", "extract_tls_error"),
-            ("Provider TLS 证书校验失败（异常类型：SSLError）", "extract_certificate_error"),
-            ("Provider 请求超时（异常类型：Timeout）", "extract_request_timeout"),
-            ("Provider 域名解析失败（异常类型：ConnectionError）", "extract_provider_dns_error"),
-            ("Provider 连接失败（异常类型：ConnectionError）", "extract_provider_connection_error"),
-            ("Provider 请求异常（异常类型：ValueError）", "extract_provider_request_error"),
-            ("Provider 响应读取异常（异常类型：ValueError）", "extract_provider_response_error"),
-            ("Provider 响应状态码无效", "extract_provider_response_error"),
-            ("Provider 返回格式无效", "extract_provider_response_error"),
-        ):
-            with self.subTest(raw=raw):
-                info = classify_task_error(raw, task_type="extract_link", stage="remote_sync",
-                                           error_code="unknown.unclassified", task_status="failed",
-                                           result_summary={"message": "同步状态失败，已保留上次平台结果"})
-                self.assertEqual(code, info["code"])
-                self.assertEqual("external", info["source"])
-                self.assertEqual(("external", code, raw), _error_fields(
-                    raw, stage="remote_sync", task_type="extract_link", task_status="failed",
-                    result_summary={"message": "同步状态失败，已保留上次平台结果"}))
-
-    def test_provider_tls_transport_error_flows_into_extract_task_classification(self):
-        from types import SimpleNamespace
-        from unittest.mock import Mock
-        import wreq
-        from core.extract_link.contracts import ProviderError, request
-
-        transport = SimpleNamespace(request=Mock(side_effect=wreq.exceptions.TlsError("private-error")))
-        with self.assertRaises(ProviderError) as caught:
-            request(transport, "GET", "/status")
-        info = classify_task_error(str(caught.exception), task_type="extract_link", stage="remote_sync")
-        self.assertEqual("extract_tls_error", info["code"])
-        self.assertEqual("external", info["source"])
-        self.assertNotIn("private-error", str(caught.exception))
-
-    def test_extract_reconcile_reason_only_overrides_provider_error_when_known(self):
-        raw = "Provider TLS 连接失败（异常类型：SSLError）"
-        for reason_fields in ({}, {"local_reconcile_reason": None}, {"local_reconcile_reason": "unexpected"}):
-            with self.subTest(reason_fields=reason_fields):
-                info = classify_task_error(
-                    raw, task_type="extract_link",
-                    result_summary={"cause_code": "extract_reconcile_halted", **reason_fields},
-                )
-                self.assertEqual("extract_tls_error", info["code"])
-        info = classify_task_error(
-            raw, task_type="extract_link",
-            result_summary={"cause_code": "extract_reconcile_halted", "local_reconcile_reason": "remote_not_found"},
-        )
-        self.assertEqual("extract_order_not_found", info["code"])
 
     def test_butler_cutover_and_report_failures_are_classified(self):
         for code in ("email_cutover_target_invalid", "email_cutover_route_changed", "icloud_result_conflict", "icloud_identity_not_found"):
@@ -1495,7 +1380,6 @@ class TaskErrorClassificationTests(unittest.TestCase):
     def test_old_account_task_known_errors_no_longer_show_unknown(self):
         cases = (
             ("WebUI 重启导致任务中断，请重新执行", "token_refresh", "SYS-002"),
-            ("账号已删除或提链状态已被重置", "extract_link", "ACCT-002"),
             ("HTTP 403", "plan_check", "OA-PLAN-403"),
             ("Cloudflare 邮箱凭据缺失：请配置只读接口", "deactivation_mail", "CFG-001"),
             ("账号配置重试未返回结果", "account_setup_retry", "SYS-CODE-001"),
@@ -1514,69 +1398,6 @@ class TaskErrorClassificationTests(unittest.TestCase):
             classify_task_error("HTTP 403", task_type="password_setup")["code"],
         )
 
-    def test_extract_create_explicit_rejection_uses_exact_safe_message(self):
-        for message in (
-            "提链创建请求被远端拒绝（HTTP 403）",
-            "ExtractCreateRejected: 提链创建请求被远端拒绝（HTTP 403）",
-        ):
-            with self.subTest(message=message):
-                info = classify_task_error(message, task_type="extract_link")
-                self.assertEqual("external.extract_link.rejected", info["code"])
-                self.assertEqual("LINK-HTTP-403", info["display_code"])
-                self.assertEqual("提链创建请求被远端拒绝（HTTP 403）", info["summary"])
-        self.assertEqual(
-            "extract_link_failure_diagnostics_missing",
-            classify_task_error("提链创建请求 HTTP 403", task_type="extract_link")["code"],
-        )
-
-    def test_confirmed_provider_failure_has_specific_error_without_reconciliation(self):
-        info = classify_task_error(
-            "平台提链失败：必须隐藏的远端细项", stage="extraction", task_type="extract_link",
-            error_code="extract_provider_failed", task_status="failed",
-            result_summary={
-                "cause_code": "extract_provider_failed", "remote_result_state": "failed",
-                "remote_terminal_failure": True,
-            },
-        )
-        self.assertEqual("extract_provider_failed", info["code"])
-        self.assertEqual("extract_provider_failed", info["error_code"])
-        self.assertEqual("LINK-FAILED", info["display_code"])
-        self.assertEqual("平台提链失败", info["summary"])
-        self.assertEqual("extraction", info["stage"])
-        self.assertEqual("external", info["source"])
-        self.assertNotIn("reconcile_required", info)
-        self.assertNotEqual("manual_reconcile", info["next_action"])
-
-    def test_provider_failure_error_code_is_readable_without_summary(self):
-        info = classify_task_error(
-            "远端细项未保存", task_type="extract_link", error_code="extract_provider_failed",
-        )
-        self.assertEqual("extract_provider_failed", info["code"])
-        self.assertEqual("LINK-FAILED", info["display_code"])
-        self.assertEqual("平台提链失败", info["summary"])
-
-    def test_historical_provider_failure_keeps_existing_reconciliation(self):
-        info = classify_task_error(
-            "平台提链失败", task_type="extract_link", stage="payment",
-            error_code="extract_link_receipt_missing", task_status="attention_required",
-            result_summary={"outcome": "request_unknown", "reconcile_required": True},
-        )
-        self.assertEqual("extract_provider_failed", info["code"])
-        self.assertEqual("extract_provider_failed", info["error_code"])
-        self.assertEqual("extract_link_receipt_missing", info["original_error_code"])
-        self.assertEqual("LINK-FAILED", info["display_code"])
-        self.assertEqual("平台提链失败", info["summary"])
-        self.assertTrue(info["reconcile_required"])
-        self.assertEqual("manual_reconcile", info["next_action"])
-
-    def test_historical_provider_failure_only_matches_exact_extract_task_message(self):
-        for message, task_type in (
-            ("平台提链失败", "registration"),
-            ("平台提链失败原因未确认", "extract_link"),
-        ):
-            with self.subTest(message=message, task_type=task_type):
-                info = classify_task_error(message, task_type=task_type)
-                self.assertEqual(f"{task_type}_failure_diagnostics_missing", info["code"])
 
     def test_email_change_begin_local_prepare_has_specific_code(self):
         info = classify_task_error(
@@ -1686,31 +1507,6 @@ class TaskErrorClassificationTests(unittest.TestCase):
         self.assertEqual("external.openai.registration_rejected", from_summary["error_code"])
         self.assertEqual("external.openai.registration_rejected", from_summary["original_error_code"])
 
-    def test_extract_link_unknown_keeps_outcome_and_shows_safe_response_failure(self):
-        cases = (
-            ("extract_create_invalid_json", "OA-EXTRACT-001", "提链创建响应无法解析"),
-            ("extract_create_missing_job_id", "OA-EXTRACT-002", "提链创建响应缺少任务 ID"),
-            ("extract_create_transport_error", "NET-EXTRACT-001", "提链创建网络请求中断"),
-        )
-        for cause_code, display_code, cause_summary in cases:
-            with self.subTest(cause_code=cause_code):
-                info = classify_task_error(
-                    "提链结果待核验", task_type="extract_link", error_code="request_unknown",
-                    result_summary={"outcome": "request_unknown", "cause_code": cause_code},
-                )
-                self.assertEqual(cause_code, info["error_code"])
-                self.assertEqual(display_code, info["display_code"])
-                self.assertEqual(display_code, info["cause_display_code"])
-                self.assertEqual(cause_summary, info["cause_summary"])
-        http = classify_task_error(
-            "提链结果待核验", task_type="extract_link", error_code="request_unknown",
-            result_summary={
-                "outcome": "request_unknown", "cause_code": "extract_create_http_unknown",
-                "cause_diagnostics": {"http_status": 400},
-            },
-        )
-        self.assertEqual("OA-EXTRACT-HTTP", http["cause_display_code"])
-        self.assertEqual("提链创建请求返回 HTTP 400", http["cause_summary"])
 
     def test_email_change_verify_prepare_failure_keeps_begin_reconciliation(self):
         info = classify_task_error(
@@ -1952,7 +1748,7 @@ class RegistrationBrowserFailureCauseTests(unittest.TestCase):
                 "RuntimeError: 资料提交后的会话读取未完成", task_type=task_type,
             )
             self.assertNotEqual("profile_session_read_failed", profile["code"])
-        for task_type in ("extract_link", "plan_check", "live_check"):
+        for task_type in ("plan_check", "live_check"):
             for raw, code in cases:
                 with self.subTest(task_type=task_type, code=code):
                     info = classify_task_error(raw, task_type=task_type)
@@ -2028,7 +1824,7 @@ class RegistrationBrowserFailureCauseTests(unittest.TestCase):
     def test_browser_cause_does_not_reclassify_other_task_types(self):
         info = classify_task_error(
             "RuntimeError: 资料提交后的会话读取未完成",
-            task_type="extract_link",
+            task_type="plan_check",
         )
         self.assertNotEqual("profile_session_read_failed", info["code"])
 

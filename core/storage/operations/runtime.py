@@ -465,11 +465,6 @@ def _reconcile_parent_task_cur(cur, parent_task_id: int, *, child_task_id: int |
     ):
         # 迟到的补跑回执保留子任务结果，不撤销用户对原批次的取消或停止。
         return None
-    if str(parent.get("task_type") or "") == "account_inspection_batch":
-        # 巡检批次用定长聚合摘要，避免每个账号完成都重写全部子任务 JSON。
-        from core.storage.accounts.inspections import reconcile_parent_cur
-
-        return reconcile_parent_cur(cur, parent, child_task_id=child_task_id)
     cur.execute(
         f"""
         SELECT t.id, t.status, t.task_type, t.last_run_id,
@@ -1124,33 +1119,6 @@ def retry_runtime_task(task_id: int, *, trigger: str = "manual_retry", data: dic
         if managed:
             bulk_execution.inherit(conn, int(run["id"]), source_run_id=source_run_id, step_key=task_type)
             bulk_execution.changed(conn, managed)
-        if (
-            task_type == "extract_link"
-            and str(task.get("source_system") or "") == "native_operations"
-            and str(merged_data.get("workbench_action") or "") == "sync_status"
-        ):
-            try:
-                source_run_id = int(merged_data.get("provider_job_run_id") or previous_run.get("id") or 0)
-            except (TypeError, ValueError, OverflowError):
-                source_run_id = 0
-            provider_id = str(merged_data.get("provider_id") or "").strip()
-            if source_run_id > 0 and provider_id:
-                # 同步排队即切换最新 Run，因此必须同时复制原单快照，保留已取得的提链事实。
-                # 只复制同一任务、同一平台的 Provider 记录；凭据仍留在私有列中。
-                cur.execute(
-                    f"""
-                    INSERT INTO {_common._table('extract_link_provider_jobs')} (
-                        run_id, provider_id, job_id, extraction_state, payment_state,
-                        public_state, private_data
-                    )
-                    SELECT %s, job.provider_id, job.job_id, job.extraction_state,
-                           job.payment_state, job.public_state, job.private_data
-                    FROM {_common._table('extract_link_provider_jobs')} job
-                    JOIN {_common._table('operation_runs')} source_run ON source_run.id=job.run_id
-                    WHERE source_run.id=%s AND source_run.task_id=%s AND job.provider_id=%s
-                    """,
-                    (int(run["id"]), source_run_id, int(task_id), provider_id),
-                )
         cur.execute(
             f"""
             UPDATE {_common._table('operation_tasks')}
@@ -1244,48 +1212,11 @@ def list_queued_runs(*, limit: int = 500) -> list[dict]:
         return [_common._row(dict(row)) or {} for row in cur.fetchall()]
 
 
-def _extract_batch_workers_sql(alias: str = "b") -> str:
-    """旧批次及其他业务不启用提链工作台的每批并发门限。"""
-    return f"""CASE WHEN {alias}.batch_type='extract_link'
-        AND {alias}.data->>'workbench_batch'='true'
-        AND jsonb_typeof({alias}.data->'workers')='number'
-        AND ({alias}.data->>'workers') ~ '^([1-9]|[1-4][0-9]|50)$'
-        THEN ({alias}.data->>'workers')::integer END"""
-
-
-def _extract_batch_has_capacity_sql() -> str:
-    workers = _extract_batch_workers_sql()
-    return f"""(({workers}) IS NULL OR
-        (SELECT COUNT(*) FROM {_common._table('operation_runs')} batch_active
-         WHERE batch_active.batch_id=r.batch_id
-           AND batch_active.status IN ('running','waiting','cancelling','settling','stopping')) < ({workers}))"""
-
-
-def _claim_extract_batch_capacity(conn, cur, run: dict) -> bool:
-    """在认领事务内串行核验同批次，避免多个服务进程同时越过门限。"""
-    batch_id = run.get("batch_id")
-    if not batch_id:
-        return True
-    cur.execute(f"SELECT {_extract_batch_workers_sql()} AS workers FROM {_common._table('operation_batches')} b WHERE b.id=%s", (int(batch_id),))
-    batch = cur.fetchone()
-    workers = (batch or {}).get("workers")
-    if workers is None:
-        return True
-    record_store.advisory_xact_lock(conn, f"{_common._table('operation_batches')}:extract-workers:{int(batch_id)}")
-    cur.execute(
-        f"""SELECT COUNT(*) AS active FROM {_common._table('operation_runs')}
-            WHERE batch_id=%s AND status IN ('running','waiting','cancelling','settling','stopping')""",
-        (int(batch_id),),
-    )
-    return int(cur.fetchone()["active"]) < int(workers)
-
-
 def list_dispatchable_runs(
     *,
     limit: int = 500,
     task_types: Iterable[str] | None = None,
     source_systems: Iterable[str] | None = None,
-    prioritize_continuations: bool = False,
 ) -> list[dict]:
     """List current queued runs for gateway-registered task handlers.
 
@@ -1308,7 +1239,6 @@ def list_dispatchable_runs(
         "r.cancel_requested_at IS NULL",
         "(r.next_attempt_at IS NULL OR r.next_attempt_at <= now())",
         "t.last_run_id=r.id",
-        _extract_batch_has_capacity_sql(),
     ]
     params: list[Any] = []
     if values:
@@ -1318,25 +1248,10 @@ def list_dispatchable_runs(
         clauses.append("t.source_system = ANY(%s)")
         params.append(source_values)
     scan_limit = max(1, min(5000, int(limit or 500)))
-    continuation = f"""(t.task_type='extract_link' AND (
-        (r.data->>'provider_id' IN ('huanguang', 'legacy', 'anguang')
-         AND r.data->'extract_poll_continuation'='true'::jsonb)
-        OR (r.data->>'payment_source'='xxsyun'
-            AND r.data->>'workbench_action' IN ('sync_status','payment_sync')
-            AND EXISTS (SELECT 1 FROM {_common._table('extract_link_payment_orders')} payment
-                WHERE payment.task_id=r.task_id AND payment.payment_provider='xxsyun'
-                AND NULLIF(payment.remote_order_id,'') IS NOT NULL))))"""
     base_query = f"""
-        SELECT r.*, t.email_snapshot, t.task_type, t.source_system,
-               CASE WHEN t.task_type='account_inspection' THEN (
-                   SELECT CASE WHEN parent.data->>'workers' ~ '^[1-9][0-9]*$'
-                       THEN (parent.data->>'workers')::integer END
-                   FROM {_common._table('operation_tasks')} parent WHERE parent.id=t.parent_task_id
-               ) ELSE {_extract_batch_workers_sql()} END AS batch_workers,
-               CASE WHEN {continuation} THEN 'continuation' ELSE 'new' END AS dispatch_lane
+        SELECT r.*, t.email_snapshot, t.task_type, t.source_system
         FROM {_common._table('operation_runs')} r
         JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-        LEFT JOIN {_common._table('operation_batches')} b ON b.id=r.batch_id
         WHERE {' AND '.join(clauses)}
     """
     # 同级候选按本次进入就绪队列的时间排序，刚退回的旧任务应让已等待的任务先走。
@@ -1347,39 +1262,25 @@ def list_dispatchable_runs(
                 SELECT batches FROM {_common._table('operation_execution_dispatch_cursor')} WHERE id=1
             ), candidates AS ({base_query}), ranked AS (
                 SELECT candidates.*, ROW_NUMBER() OVER (
-                    PARTITION BY task_type, COALESCE(batch_id,0),
-                        CASE WHEN task_type='extract_link' THEN data->>'provider_id' ELSE '' END,
-                        dispatch_lane
+                    PARTITION BY task_type, COALESCE(batch_id,0)
                     ORDER BY COALESCE(next_attempt_at, created_at), created_at, id
                 ) AS dispatch_position
                 FROM candidates
-            ), lane_ranked AS (
+            ), type_ranked AS (
                 SELECT ranked.*, ROW_NUMBER() OVER (
-                    PARTITION BY task_type, CASE WHEN task_type='extract_link' THEN data->>'provider_id' ELSE '' END, dispatch_lane
+                    PARTITION BY task_type
                     ORDER BY dispatch_position,
                         ((CASE WHEN batch_id IS NULL THEN '' ELSE 'operation:' || batch_id::text END)
                             > COALESCE((SELECT batches->>ranked.task_type FROM cursor_state),'')) DESC,
                         CASE WHEN batch_id IS NULL THEN '' ELSE 'operation:' || batch_id::text END, created_at, id
-                ) AS lane_position FROM ranked
-            ), provider_ranked AS (
-                SELECT lane_ranked.*, ROW_NUMBER() OVER (
-                    PARTITION BY task_type, CASE WHEN task_type='extract_link' THEN data->>'provider_id' ELSE '' END
-                    ORDER BY lane_position, ((dispatch_lane='continuation') = %s) DESC,
-                        dispatch_position, created_at, id
-                ) AS provider_position FROM lane_ranked
-            ), type_ranked AS (
-                SELECT ranked.*, ROW_NUMBER() OVER (
-                    PARTITION BY task_type ORDER BY provider_position, dispatch_position,
-                        ((dispatch_lane='continuation') = %s) DESC, created_at, id
-                ) AS type_position FROM provider_ranked ranked
+                ) AS type_position FROM ranked
             )
             SELECT * FROM type_ranked
             ORDER BY type_position, dispatch_position,
-                ((dispatch_lane='continuation') = %s) DESC,
                 COALESCE(next_attempt_at, created_at), created_at, id
             LIMIT %s
             """,
-            (*params, bool(prioritize_continuations), bool(prioritize_continuations), bool(prioritize_continuations), scan_limit),
+            (*params, scan_limit),
         )
         return [_common._row(dict(row)) or {} for row in cur.fetchall()]
 
@@ -1407,7 +1308,6 @@ def claim_next_queued_run(
             "NOT (r.data ? 'bulk_target_round_id')",
             "r.cancel_requested_at IS NULL",
             "(r.next_attempt_at IS NULL OR r.next_attempt_at <= now())",
-            _extract_batch_has_capacity_sql(),
         ]
         params: list[Any] = []
         sources = [str(item).strip() for item in (source_systems or ()) if str(item).strip()]
@@ -1429,7 +1329,6 @@ def claim_next_queued_run(
             SELECT r.id
             FROM {_common._table('operation_runs')} r
             JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-            LEFT JOIN {_common._table('operation_batches')} b ON b.id=r.batch_id
             WHERE {' AND '.join(clauses)}
             ORDER BY r.created_at, r.id
             FOR UPDATE OF r SKIP LOCKED
@@ -1446,7 +1345,7 @@ def claim_next_queued_run(
             (run_id,),
         )
         run_meta = cur.fetchone()
-        if not run_meta or not _claim_extract_batch_capacity(conn, cur, run_meta):
+        if not run_meta:
             return None
         account = (
             record_store.get_row(
@@ -1601,7 +1500,7 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
             (int(run_id),),
         )
         run = cur.fetchone()
-        if not run or not _claim_extract_batch_capacity(conn, cur, run):
+        if not run:
             return None
         account_id = int(run.get("account_id") or 0)
         if account_id:
@@ -2638,100 +2537,6 @@ def confirm_grizzly_sms_cancellation(activation_id: str, *, outcome: str) -> boo
         return cur.rowcount > 0
 
 
-def _confirmed_extract_terminal_failure(cur, run: dict, result_summary: dict) -> bool:
-    """仅对持久化证据一致、没有支付悬置的提链终态允许正常失败收口。"""
-    if (
-        str(run.get("task_type") or "") != "extract_link"
-        or result_summary.get("remote_result_state") != "failed"
-        or result_summary.get("remote_terminal_failure") is not True
-        or result_summary.get("cause_code") != "extract_provider_failed"
-        or result_summary.get("extraction_status") != "failed"
-        or result_summary.get("payment_status") not in ("not_started", "failed")
-        or result_summary.get("reconcile_required") is True
-        or str(result_summary.get("outcome") or "").lower() in {"unknown", "request_unknown"}
-    ):
-        return False
-    data = _common._decode(run.get("data"))
-    data = data if isinstance(data, dict) else {}
-    intent = _remote_write_checkpoint(data)
-    receipt = data.get("remote_receipt")
-    receipt = receipt if isinstance(receipt, dict) else {}
-    if (
-        intent.get("action") != "extract_link_create"
-        or (intent.get("receipt_state") or intent.get("state")) != "confirmed"
-        or receipt.get("action") != "extract_link_create"
-        or (receipt.get("receipt_state") or receipt.get("outcome")) != "confirmed"
-        or not intent.get("request_id")
-        or receipt.get("request_id") != intent.get("request_id")
-    ):
-        return False
-    intent_detail = intent.get("detail")
-    intent_detail = intent_detail if isinstance(intent_detail, dict) else {}
-    receipt_detail = receipt.get("detail")
-    receipt_detail = receipt_detail if isinstance(receipt_detail, dict) else {}
-    cur.execute(
-        f"""
-        SELECT provider_id, job_id, extraction_state, payment_state, public_state
-        FROM {_common._table('extract_link_provider_jobs')}
-        WHERE run_id=%s
-        FOR SHARE
-        """,
-        (int(run["id"]),),
-    )
-    row = cur.fetchone()
-    if not row:
-        return False
-    job = dict(row)
-    provider_id = str(job.get("provider_id") or "").strip()
-    job_id = str(job.get("job_id") or "").strip()
-    public_state = _common._decode(job.get("public_state"))
-    public_state = public_state if isinstance(public_state, dict) else {}
-    summary = public_state.get("summary")
-    summary = summary if isinstance(summary, dict) else {}
-    return bool(
-        provider_id and job_id
-        and provider_id == str(data.get("provider_id") or "")
-        and provider_id == str(result_summary.get("provider_id") or "")
-        and provider_id == str(intent_detail.get("provider_id") or "")
-        and provider_id == str(receipt_detail.get("provider_id") or "")
-        and job_id == str(receipt_detail.get("remote_job_id") or "")
-        and job.get("extraction_state") == "failed"
-        and public_state.get("extraction_state") == "failed"
-        and job.get("payment_state") in {"not_started", "failed"}
-        and public_state.get("payment_state") == job.get("payment_state")
-        and result_summary.get("payment_status") == job.get("payment_state")
-        and summary.get("remote_terminal_failure") is True
-        and summary.get("remote_status") in {"FAILED", "ERROR", "CANCELED", "CANCELLED"}
-    )
-
-
-def _confirmed_independent_payment_partial(cur, run: dict, result_summary: dict) -> bool:
-    """外接付款外围失败已有完整事实时，保留提链成功的部分完成终态。"""
-    data = _common._decode(run.get("data"))
-    data = data if isinstance(data, dict) else {}
-    if (str(run.get("task_type") or "") != "extract_link"
-            or data.get("payment_source") != "xxsyun" or data.get("mode") != "auto_payment"
-            or result_summary.get("payment_source") != "xxsyun"
-            or result_summary.get("extraction_status") != "succeeded"
-            or result_summary.get("payment_status") not in {"not_started", "failed"}):
-        return False
-    cur.execute(f"SELECT extraction_state, payment_state, public_state FROM {_common._table('extract_link_provider_jobs')} WHERE run_id=%s FOR SHARE", (int(run["id"]),))
-    job = cur.fetchone()
-    if (not job or job["extraction_state"] != "succeeded"
-            or job["payment_state"] != result_summary.get("payment_status")):
-        return False
-    public = _common._decode(job["public_state"])
-    summary = public.get("summary") if isinstance(public, dict) else {}
-    summary = summary if isinstance(summary, dict) else {}
-    if summary.get("payment_order_id"):
-        cur.execute(f"SELECT task_id, payment_state FROM {_common._table('extract_link_payment_orders')} WHERE id=%s FOR SHARE", (int(summary["payment_order_id"]),))
-        order = cur.fetchone()
-        return bool(order and int(order["task_id"]) == int(run["task_id"])
-                    and order["payment_state"] == "failed" and job["payment_state"] == "failed")
-    return (summary.get("failure_code") == result_summary.get("failure_code")
-            and summary.get("failure_code") in {"MATERIAL_MISSING", "MATERIAL_UNSUPPORTED", "INVALID_AT"})
-
-
 def _confirmed_plan_refresh(run: dict, result_summary: dict) -> bool:
     """独立套餐后续查询失败不能推翻本 Run 已三证确认的 AT 刷新。"""
     refresh = result_summary.get("auto_refresh_at")
@@ -2972,15 +2777,6 @@ def finish_run(
         else:
             intent = _remote_write_checkpoint(found.get("data"))
             receipt = str(intent.get("receipt_state") or intent.get("state") or "started")
-            explicit_remote_rejection = (
-                str(found.get("task_type") or "") == "extract_link"
-                and status_value in {"failed", "unsupported"}
-                and str(dependency_result.get("remote_result_state") or "").lower() == "rejected"
-            )
-            confirmed_extract_failure = (
-                status_value == "failed"
-                and _confirmed_extract_terminal_failure(cur, found, dependency_result)
-            )
             password_page_failure = (
                 str(found.get("task_type") or "") in {"token_refresh", "live_check"}
                 and status_value == "failed"
@@ -2990,8 +2786,7 @@ def finish_run(
             )
             confirmed_independent_partial = (
                 status_value == "partial_success" and receipt == "confirmed"
-                and (_confirmed_independent_payment_partial(cur, found, dependency_result)
-                     or _confirmed_account_setup_partial(cur, found, dependency_result)
+                and (_confirmed_account_setup_partial(cur, found, dependency_result)
                      or (found.get("task_type") == "team_member_leave"
                          and dependency_result.get("remote_left") is True))
             )
@@ -3012,9 +2807,7 @@ def finish_run(
                     )
             if status_value != "deactivated" and intent and receipt not in {"rejected", "not_submitted"} and (
                 not (
-                    explicit_remote_rejection
-                    or confirmed_extract_failure
-                    or confirmed_independent_partial
+                    confirmed_independent_partial
                     or confirmed_plan_refresh
                     or password_change_pending_closeout
                 )
@@ -3086,8 +2879,6 @@ def finish_run(
                 "cancelled": "cancelled",
                 "stopped": "cancelled",
             }.get(status_value, "failed")
-            if task_type == "extract_link" and status_value in {"failed", "unsupported"}:
-                target_status = "account_available"
             cur.execute(
                 f"""
                 UPDATE {_common._table('operation_tasks')}

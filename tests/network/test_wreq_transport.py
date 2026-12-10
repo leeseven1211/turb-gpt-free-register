@@ -344,21 +344,6 @@ class WreqHeaderConsumerLocalContractTests(unittest.TestCase):
             self.assertEqual("120", error.retry_after)
             self.assertFalse(error.business_error)
 
-    def test_anguang_rate_limit_preserves_wreq_retry_after(self):
-        from core.extract_link.anguang.client import AnguangProvider
-        from core.extract_link.contracts import ProviderHTTPError
-
-        with WreqHttpSession() as session:
-            def send(method, path, **kwargs):
-                return session.request(method, f"{self.base}{path}", **kwargs)
-
-            config = SimpleNamespace(api_base=self.base, timeout=2)
-            provider = AnguangProvider(config, SimpleNamespace(request=send))
-            with self.assertRaises(ProviderHTTPError) as caught:
-                provider._request("GET", "/rate-limit", {
-                    "api_base": self.base, "api_key": "synthetic-api-key",
-                })
-            self.assertEqual(120, getattr(caught.exception, "retry_after_seconds", None))
 
 
 class WreqSseLocalContractTests(unittest.TestCase):

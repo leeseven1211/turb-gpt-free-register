@@ -1319,7 +1319,6 @@ def list_task_events(
     }
 
 
-
 def _read_log_run(task_id: int, run_id: int) -> dict:
     """日志分页和下载共用同一任务/Run 归属边界。"""
     with _task_read_connection() as conn, conn.cursor() as cur:
@@ -1994,26 +1993,13 @@ def list_queued_runs(*, limit: int = 500) -> list[dict]:
     return _runtime.list_queued_runs(limit=limit)
 
 
-def _extract_batch_workers_sql(alias: str = "b") -> str:
-    return _runtime._extract_batch_workers_sql(alias)
-
-
-def _extract_batch_has_capacity_sql() -> str:
-    return _runtime._extract_batch_has_capacity_sql()
-
-
-def _claim_extract_batch_capacity(conn, cur, run: dict) -> bool:
-    return _runtime._claim_extract_batch_capacity(conn, cur, run)
-
-
 def list_dispatchable_runs(
     *,
     limit: int = 500,
     task_types: Iterable[str] | None = None,
     source_systems: Iterable[str] | None = None,
-    prioritize_continuations: bool = False,
 ) -> list[dict]:
-    return _runtime.list_dispatchable_runs(limit=limit, task_types=task_types, source_systems=source_systems, prioritize_continuations=prioritize_continuations)
+    return _runtime.list_dispatchable_runs(limit=limit, task_types=task_types, source_systems=source_systems)
 
 
 def claim_next_queued_run(
@@ -2024,10 +2010,6 @@ def claim_next_queued_run(
     task_types: Iterable[str] | None = None,
 ) -> dict | None:
     return _runtime.claim_next_queued_run(execution_id=execution_id, worker_pid=worker_pid, source_systems=source_systems, task_types=task_types)
-
-
-def _requeue_stale_extract_continuations(cur, stale_seconds: int) -> list[dict]:
-    return _recovery._requeue_stale_extract_continuations(cur, stale_seconds)
 
 
 def recover_interrupted_runtime_runs(*, stale_after_seconds: int = 15 * 60) -> int:
@@ -2180,14 +2162,6 @@ def release_resource(resource_id: int, *, state: str = "released", detail: dict 
 
 def confirm_grizzly_sms_cancellation(activation_id: str, *, outcome: str) -> bool:
     return _runtime.confirm_grizzly_sms_cancellation(activation_id, outcome=outcome)
-
-
-def _confirmed_extract_terminal_failure(cur, run: dict, result_summary: dict) -> bool:
-    return _runtime._confirmed_extract_terminal_failure(cur, run, result_summary)
-
-
-def _confirmed_independent_payment_partial(cur, run: dict, result_summary: dict) -> bool:
-    return _runtime._confirmed_independent_payment_partial(cur, run, result_summary)
 
 
 def _confirmed_plan_refresh(run: dict, result_summary: dict) -> bool:

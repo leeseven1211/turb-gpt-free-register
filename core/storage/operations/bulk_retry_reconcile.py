@@ -62,20 +62,6 @@ def _child_summary(children: list[dict]) -> dict:
             "child_tasks": summaries}
 
 
-def _inspection_state(parent: dict, children: list[dict]) -> dict:
-    active = sum(str(child.get("status") or "") in common._ACTIVE_RUN_STATUSES for child in children)
-    failed = sum(str(child.get("status") or "") != "success"
-                 and str(child.get("status") or "") not in common._ACTIVE_RUN_STATUSES for child in children)
-    waiting = active > 0
-    return {"status": "waiting" if waiting else "success", "stage": "waiting" if waiting else "complete",
-        "target_status": "pending" if waiting else "completed",
-        "actions": [{"action": "cancel", "label": "停止巡检"}] if waiting else [{"action": "retry", "label": "再次巡检"}],
-        "summary": {"child_count": len(children), "processed_count": len(children) - active, "failed_count": failed},
-        "event_type": "inspection.reconciled", "level": "INFO",
-        "message": "等待本轮巡检子任务" if waiting else "本轮巡检处理完成，阶段结果见巡检历史",
-        "emit": str(parent.get("status") or "") != ("waiting" if waiting else "success")}
-
-
 def reconcile_parents_many(cur, parent_task_ids: list[int], *, child_task_ids=()) -> dict:
     """调用者同事务已更新子 Task/Run；返回批次及应交注册收口的父 Run。
 
@@ -141,19 +127,17 @@ def _reconcile_chunk(cur, ids: list[int], retried_children: set[int]) -> dict:
         children = grouped[task_id]
         if not children:
             continue
-        inspection = parent["task_type"] == "account_inspection_batch"
-        state = _inspection_state(parent, children) if inspection else _ordinary_state(children)
+        state = _ordinary_state(children)
         run = runs.get(int(parent.get("last_run_id") or 0))
         waiting = state["status"] == "waiting"
         replacement = bool(run and waiting and (
-            run["status"] not in common._ACTIVE_RUN_STATUSES if inspection
-            else run["status"] in common._TERMINAL_STATUSES))
-        write_run = bool(run and (inspection or replacement or run["status"] not in common._TERMINAL_STATUSES))
-        summary = _mapping(run.get("result_summary")) if run and not replacement and not inspection else {}
-        summary.update(state["summary"] if inspection else _child_summary(children))
+            run["status"] in common._TERMINAL_STATUSES))
+        write_run = bool(run and (replacement or run["status"] not in common._TERMINAL_STATUSES))
+        summary = _mapping(run.get("result_summary")) if run and not replacement else {}
+        summary.update(_child_summary(children))
         change = {"task_id": task_id, "run_id": int(run["id"]) if run else None,
             **state, "summary": common._scrub(summary), "source_system": str(parent.get("source_system") or "native_operations"),
-            "inspection": inspection, "write_run": write_run,
+            "write_run": write_run,
             "emit": write_run and (state.get("emit", True)), "event_uuid": uuid.uuid4().hex}
         changes.append(change)
         if write_run and not waiting:
@@ -163,12 +147,12 @@ def _reconcile_chunk(cur, ids: list[int], retried_children: set[int]) -> dict:
             batches.add(int(parent["batch_id"]))
         if replacement:
             run_uuid = uuid.uuid4().hex
-            data = _mapping(parent.get("data")) if inspection else (_mapping(run.get("data")) or _mapping(parent.get("data")))
+            data = _mapping(run.get("data")) or _mapping(parent.get("data"))
             reopen.append({"task_id": task_id, "task_uuid": parent["task_uuid"], "run_uuid": run_uuid,
-                "source_system": "native_operations" if inspection else change["source_system"],
-                "account_id": None if inspection else parent.get("account_id"),
-                "batch_id": parent.get("batch_id") if inspection else run.get("batch_id") or parent.get("batch_id"),
-                "resource_family": "inspection_coordinator" if inspection else run.get("resource_family") or "completion_coordinator",
+                "source_system": change["source_system"],
+                "account_id": parent.get("account_id"),
+                "batch_id": run.get("batch_id") or parent.get("batch_id"),
+                "resource_family": run.get("resource_family") or "completion_coordinator",
                 "data": common._scrub(data), "cancellation_token": uuid.uuid4().hex, "event_uuid": uuid.uuid4().hex})
     if not changes:
         return {"batch_ids": batches, "registration_run_ids": registration_runs}
@@ -225,23 +209,22 @@ def _write_changes(cur, changes: list[dict]) -> None:
             target_status TEXT,stage TEXT,actions JSONB) WHERE t.id=s.task_id""", (payload,))
     cur.execute(f"""UPDATE {common._table('operation_runs')} r
         SET status=s.status,progress_stage=s.stage,heartbeat_at=now(),result_summary=s.summary,
-            completed_at=CASE WHEN s.status='waiting' THEN NULL
-                WHEN s.inspection THEN COALESCE(r.completed_at,now()) ELSE now() END,
-            duration_ms=CASE WHEN s.status<>'waiting' AND NOT s.inspection THEN
+            completed_at=CASE WHEN s.status='waiting' THEN NULL ELSE now() END,
+            duration_ms=CASE WHEN s.status<>'waiting' THEN
                 GREATEST(0,(EXTRACT(EPOCH FROM (now()-COALESCE(r.started_at,r.created_at)))*1000)::BIGINT)
                 ELSE r.duration_ms END
         FROM jsonb_to_recordset(%s::jsonb) s(run_id BIGINT,status TEXT,stage TEXT,
-            summary JSONB,inspection BOOLEAN,write_run BOOLEAN)
+            summary JSONB,write_run BOOLEAN)
         WHERE r.id=s.run_id AND s.write_run""", (payload,))
-    waiting = [row["run_id"] for row in changes if row["write_run"] and row["status"] == "waiting" and not row["inspection"]]
+    waiting = [row["run_id"] for row in changes if row["write_run"] and row["status"] == "waiting"]
     if waiting:
         cur.execute(f"DELETE FROM {common._table('account_operation_leases')} WHERE run_id=ANY(%s)", (waiting,))
     cur.execute(f"""INSERT INTO {common._table('operation_events')}
         (event_uuid,task_id,run_id,source_system,source_id,level,stage,event_type,message,detail)
         SELECT s.event_uuid,s.task_id,s.run_id,
-            CASE WHEN s.inspection THEN 'native_operations' ELSE s.source_system END,
+            s.source_system,
             s.event_uuid,s.level,s.stage,s.event_type,s.message,
-            CASE WHEN s.inspection THEN s.summary ELSE '{{}}'::jsonb END
+            '{{}}'::jsonb
         FROM jsonb_to_recordset(%s::jsonb) s(event_uuid TEXT,task_id BIGINT,run_id BIGINT,
             source_system TEXT,level TEXT,stage TEXT,event_type TEXT,message TEXT,
-            inspection BOOLEAN,summary JSONB,emit BOOLEAN) WHERE s.emit""", (payload,))
+            summary JSONB,emit BOOLEAN) WHERE s.emit""", (payload,))

@@ -120,26 +120,3 @@ def test_full_executor_after_scan_stops_claiming_its_candidates(dispatch_state):
     assert dispatch_state.claimed == [71]
     assert dispatch_state.rolled_back == [71]
     assert not task_gateway._RUN_DISPATCHED
-
-
-def test_full_account_executor_keeps_extract_executor_dispatchable(dispatch_state):
-    dispatch_state.rows.append(
-        {"id": 73, "task_type": "extract_link", "source_system": "native_operations"},
-    )
-    accounts = DispatchCarrier(2, reject_first=True, on_submit=lambda run_id: setattr(accounts, "slots", 0))
-    extracts = DispatchCarrier(1)
-    handlers = {
-        "account_setup_retry": (lambda run_id: None, None),
-        "extract_link": (lambda run_id: None, None),
-    }
-    with patch.object(task_gateway, "_executor", return_value=accounts), \
-            patch.object(task_gateway, "_extract_executor", return_value=extracts):
-        try:
-            assert task_gateway._dispatch_registered_group(handlers, {}, None) == 1
-            assert dispatch_state.claimed == [71, 73]
-            assert accounts.accepted == []
-            assert extracts.accepted == [73]
-        finally:
-            accounts.finish()
-            extracts.finish()
-    assert not task_gateway._RUN_DISPATCHED

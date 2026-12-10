@@ -5,7 +5,6 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from core.extract_link import service as extract_link_service
 from core.accounts.plans import service as plan_check_service
 from core.storage import db_legacy
 from webui.app import create_app
@@ -50,49 +49,23 @@ class AccountOperationDeactivationPolicyTests(unittest.TestCase):
         claim.assert_not_called()
         submit.assert_not_called()
 
-    def test_extract_service_rejects_deactivated_account_before_claim_or_submit(self):
-        with (
-            patch.object(extract_link_service.db, "get_account", return_value=_DEACTIVATED_ACCOUNT),
-            patch.object(extract_link_service.db, "claim_account_extract") as claim,
-            patch.object(extract_link_service, "_submit_native_extract") as submit,
-        ):
-            result = extract_link_service.enqueue_account_extract(
-                account_id=7,
-                email="deactivated@example.test",
-                access_token="synthetic-token",
-            )
-
-        self.assertFalse(result["accepted"])
-        self.assertTrue(result["deactivated"])
-        claim.assert_not_called()
-        submit.assert_not_called()
-
-    def test_single_plan_and_extract_routes_reject_deactivated_account(self):
+    def test_single_plan_route_rejects_deactivated_account(self):
         with (
             patch("webui.routes.accounts._feature_unavailable", return_value=None),
             patch("webui.routes.accounts.db.get_account", return_value=_DEACTIVATED_ACCOUNT),
             patch("webui.routes.accounts.plan_check_service.enqueue_account_plan_check") as enqueue_plan,
-            patch("webui.routes.accounts.extract_link_service.enqueue_account_extract") as enqueue_extract,
         ):
             plan_response = self.client.post(
                 "/api/accounts/check-plan",
                 json={"account_id": 7},
                 headers=self.headers,
             )
-            extract_response = self.client.post(
-                "/api/accounts/extract-link",
-                json={"account_id": 7},
-                headers=self.headers,
-            )
 
         self.assertEqual(409, plan_response.status_code)
         self.assertTrue(plan_response.get_json()["deactivated"])
-        self.assertEqual(409, extract_response.status_code)
-        self.assertTrue(extract_response.get_json()["deactivated"])
         enqueue_plan.assert_not_called()
-        enqueue_extract.assert_not_called()
 
-    def test_bulk_plan_and_extract_routes_skip_deactivated_account(self):
+    def test_bulk_plan_route_skips_deactivated_account(self):
         with (
             patch("webui.routes.accounts._feature_unavailable", return_value=None),
             patch("webui.routes.accounts.db.get_account", return_value=_DEACTIVATED_ACCOUNT),
@@ -100,26 +73,14 @@ class AccountOperationDeactivationPolicyTests(unittest.TestCase):
             patch("webui.routes.accounts.account_bulk_submission.submit_accounts",
                   return_value={"accepted": False, "skipped": [{"id": 7, "reason": "账号已废号"}],
                                 "skipped_count": 1}),
-            patch("core.extract_link.account_bulk.submit_accounts",
-                  return_value={"ok": True, "started": [], "started_count": 0,
-                                "skipped": [{"id": 7, "reason": "账号已废号"}], "skipped_count": 1}),
             patch("webui.routes.accounts.plan_check_service.enqueue_account_plan_check") as enqueue_plan,
-            patch("webui.routes.accounts.extract_link_service.enqueue_account_extract") as enqueue_extract,
         ):
             plan_response = self.client.post(
                 "/api/accounts/check-plan-bulk",
                 json={"account_ids": [7]},
                 headers=self.headers,
             )
-            extract_response = self.client.post(
-                "/api/accounts/extract-link-bulk",
-                json={"account_ids": [7]},
-                headers=self.headers,
-            )
 
         self.assertEqual(202, plan_response.status_code)
         self.assertEqual(1, plan_response.get_json()["skipped_count"])
-        self.assertEqual(202, extract_response.status_code)
-        self.assertEqual(1, extract_response.get_json()["skipped_count"])
         enqueue_plan.assert_not_called()
-        enqueue_extract.assert_not_called()

@@ -1439,7 +1439,6 @@ class AccountTaskApiTests(PostgresTestCase):
             "css/shell.css", "js/shared/common.js", "js/pages/accounts/page.js",
             "js/pages/accounts/bridge.js",
             "js/pages/operations/page.js", "js/pages/accounts/email-change.js",
-            "js/pages/accounts/inspection.js",
         ):
             response = client.get(f"/static/{asset}")
             try:

@@ -22,7 +22,7 @@ _RECEIPT_VERSION = 1
 _CAPABILITIES = ('terminal','defer','typed_cleanup','independent_disposition','callback_handoff')
 _CLEANUP_KINDS = frozenset({
     'run_log', 'dependency_ready', 'completion_dependency',
-    'codex_refresh_marker', 'extract_plan_verify', 'extract_provider_writeback',
+    'codex_refresh_marker',
     'resource_release',
 })
 _CLEANUP_SCAN_CURSORS: dict[str,int] = {}
@@ -1351,28 +1351,6 @@ def _execute_cleanup(job, *, domain, deadline=None):
                 return result
             if result is not True:
                 raise RuntimeError('codex_refresh_marker_unconfirmed')
-    elif kind in {'extract_plan_verify', 'extract_provider_writeback'}:
-        from core.extract_link.service import apply_settlement_followup
-        if kind == 'extract_plan_verify':
-            from core.runtime.execution_access import execution_allowed
-            actual = _common._decode(job.get('settlement_actual_result')) or {}
-            summary = actual.get('result_summary') or {}
-            partial_payment_confirmed = (
-                actual.get('status') == 'partial_success'
-                and (summary.get('payment_state') in {'confirmed', 'succeeded', 'success'}
-                     or summary.get('payment_confirmed') is True)
-                and summary.get('reconcile_required') is not True
-                and summary.get('outcome') != 'request_unknown'
-            )
-            if actual.get('status') != 'success' and not partial_payment_confirmed:
-                return {'state': 'superseded', 'reason': 'actual_status_does_not_authorize_plan_verify'}
-            # Existing readiness is the authoritative new-business admission
-            # gate; a retired carrier may persist this job but cannot enqueue.
-            if not execution_allowed():
-                raise RuntimeError('healthy_owner_required')
-        with _common.settlement_scope(domain, deadline=deadline):
-            if not apply_settlement_followup(payload, deadline=deadline):
-                raise RuntimeError('extract_followup_unconfirmed')
     else:
         # Domain adapters are bound explicitly as their typed CAS APIs land.
         # Unknown/unavailable recovery is pending, never silently marked done.

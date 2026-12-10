@@ -116,16 +116,14 @@ def ensure_tables() -> None:
             cur.execute(f"CREATE INDEX IF NOT EXISTS idx_execution_permit_scopes_capacity ON {postgres.qualified('operation_execution_permit_scopes')} (scope_kind, scope_key, permit_id)")
             cur.execute(f"""CREATE TABLE IF NOT EXISTS {postgres.qualified('operation_execution_requests')} (
                 execution_key TEXT PRIMARY KEY, task_type TEXT NOT NULL, batch_key TEXT NOT NULL DEFAULT '',
-                dispatch_lane TEXT NOT NULL DEFAULT 'new',
                 observed_only BOOLEAN NOT NULL DEFAULT FALSE,
                 scopes JSONB NOT NULL DEFAULT '[]', blocked_by JSONB NOT NULL DEFAULT '[]',
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now(), seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )""")
-            cur.execute(f"ALTER TABLE {postgres.qualified('operation_execution_requests')} ADD COLUMN IF NOT EXISTS dispatch_lane TEXT NOT NULL DEFAULT 'new'")
             cur.execute(f"ALTER TABLE {postgres.qualified('operation_execution_requests')} ADD COLUMN IF NOT EXISTS observed_only BOOLEAN NOT NULL DEFAULT FALSE")
             cur.execute(f"""CREATE TABLE IF NOT EXISTS {postgres.qualified('operation_execution_dispatch_cursor')} (
                 id SMALLINT PRIMARY KEY CHECK (id=1), task_type TEXT NOT NULL DEFAULT '',
-                batches JSONB NOT NULL DEFAULT '{{}}', lanes JSONB NOT NULL DEFAULT '{{}}'
+                batches JSONB NOT NULL DEFAULT '{{}}'
             )""")
             cur.execute(f"INSERT INTO {postgres.qualified('operation_execution_dispatch_cursor')} (id) VALUES (1) ON CONFLICT DO NOTHING")
         _READY.add(key)
@@ -218,7 +216,7 @@ def dispatch_usage(conn) -> tuple[dict[tuple[str, str], int], set[str]]:
 
 def _capacity_reasons(scopes, counts) -> list[str]:
     codes = {"global": "global_capacity", "type": "type_capacity", "batch": "batch_capacity",
-             "provider": "provider_capacity", "continuation": "provider_capacity", "account": "account_busy"}
+             "account": "account_busy"}
     return list(dict.fromkeys(codes.get(scope["kind"], "resource_capacity") for scope in scopes
                              if counts.get((scope["kind"], scope["key"]), 0) + int(scope.get("units", 1)) > int(scope["limit"])))
 
@@ -233,17 +231,17 @@ class ClaimUnavailable(Exception):
         super().__init__(self.code)
 
 
-def _record_request(cur, *, execution_key, task_type, batch_key, scopes, metadata, reasons=(), observed_only=False):
+def _record_request(cur, *, execution_key, task_type, batch_key, scopes, reasons=(), observed_only=False):
     cur.execute(f"""INSERT INTO {postgres.qualified('operation_execution_requests')}
-        (execution_key,task_type,batch_key,scopes,dispatch_lane,blocked_by,observed_only)
-        VALUES (%s,%s,%s,%s::jsonb,%s,%s::jsonb,%s)
+        (execution_key,task_type,batch_key,scopes,blocked_by,observed_only)
+        VALUES (%s,%s,%s,%s::jsonb,%s::jsonb,%s)
         ON CONFLICT (execution_key) DO UPDATE SET task_type=EXCLUDED.task_type,
             batch_key=EXCLUDED.batch_key,scopes=EXCLUDED.scopes,
-            dispatch_lane=EXCLUDED.dispatch_lane,blocked_by=EXCLUDED.blocked_by,
+            blocked_by=EXCLUDED.blocked_by,
             observed_only=EXCLUDED.observed_only,seen_at=now()
         WHERE {postgres.qualified('operation_execution_requests')}.observed_only IS TRUE
            OR EXCLUDED.observed_only IS FALSE""",
-                (execution_key,task_type,batch_key,json.dumps(scopes),str(metadata.get("dispatch_lane") or "new"),
+                (execution_key,task_type,batch_key,json.dumps(scopes),
                  json.dumps(list(dict.fromkeys(reasons))),bool(observed_only)))
 
 
@@ -279,7 +277,6 @@ def observe_waiting_many(requests: list[dict], *, policy: Callable[[Any], list[t
             reasons = list(dict.fromkeys([*blocks, *_capacity_reasons(scopes, counts)])) or ["executor_capacity"]
             row = {"execution_key": key, "task_type": request["task_type"],
                    "batch_key": str(request.get("batch_key") or ""), "scopes": scopes,
-                   "dispatch_lane": str((request.get("metadata") or {}).get("dispatch_lane") or "new"),
                    "blocked_by": reasons}
             # 实际准入请求的公平身份、账号阻塞及seen_at均不能被纯观察改写。
             if not previous or (previous["observed_only"] and
@@ -292,12 +289,12 @@ def observe_waiting_many(requests: list[dict], *, policy: Callable[[Any], list[t
         if changed:
             target = postgres.qualified('operation_execution_requests')
             cur.execute(f"""INSERT INTO {target}
-                (execution_key,task_type,batch_key,scopes,dispatch_lane,blocked_by,observed_only)
-                SELECT execution_key,task_type,batch_key,scopes,dispatch_lane,blocked_by,TRUE
+                (execution_key,task_type,batch_key,scopes,blocked_by,observed_only)
+                SELECT execution_key,task_type,batch_key,scopes,blocked_by,TRUE
                 FROM jsonb_to_recordset(%s::jsonb) AS item(execution_key text,task_type text,
-                    batch_key text,scopes jsonb,dispatch_lane text,blocked_by jsonb)
+                    batch_key text,scopes jsonb,blocked_by jsonb)
                 ON CONFLICT(execution_key) DO UPDATE SET task_type=EXCLUDED.task_type,
-                    batch_key=EXCLUDED.batch_key,scopes=EXCLUDED.scopes,dispatch_lane=EXCLUDED.dispatch_lane,
+                    batch_key=EXCLUDED.batch_key,scopes=EXCLUDED.scopes,
                     blocked_by=EXCLUDED.blocked_by,seen_at=now()
                 WHERE {target}.observed_only IS TRUE""", (json.dumps(changed),))
         return results
@@ -329,17 +326,17 @@ def try_admit(*, execution_key: str, task_type: str, execution_id: str, run_id: 
         cur.execute(f"INSERT INTO {table('operation_execution_dispatch_cursor')} (id) VALUES (1) ON CONFLICT DO NOTHING")
         scopes, revision, policy_blocks = policy(conn)
         _record_request(cur,execution_key=execution_key,task_type=task_type,batch_key=batch_key,
-                        scopes=scopes,metadata=metadata)
+                        scopes=scopes)
         counts = occupied(cur)
         reasons = list(policy_blocks) + _capacity_reasons(scopes, counts)
         cur.execute(f"SELECT 1 FROM {table('operation_execution_permits')} WHERE execution_key=%s AND released_at IS NULL", (execution_key,))
         if cur.fetchone():
             reasons.append("execution_active")
         if not reasons:
-            cur.execute(f"SELECT task_type, batches, lanes FROM {table('operation_execution_dispatch_cursor')} WHERE id=1")
+            cur.execute(f"SELECT task_type, batches FROM {table('operation_execution_dispatch_cursor')} WHERE id=1")
             cursor = cur.fetchone()
             # 失去调度器的候选仅退出公平竞争，绝不据此回收活动许可。
-            cur.execute(f"""SELECT execution_key,task_type,batch_key,scopes,dispatch_lane,blocked_by
+            cur.execute(f"""SELECT execution_key,task_type,batch_key,scopes,blocked_by
                 FROM {table('operation_execution_requests')} request
                 WHERE seen_at > now() - interval '5 seconds' AND observed_only IS FALSE AND NOT EXISTS (
                     SELECT 1 FROM {table('operation_execution_permits')} active
@@ -358,12 +355,6 @@ def try_admit(*, execution_key: str, task_type: str, execution_id: str, run_id: 
                 next_batch = next((item for item in batches if item > last_batch), batches[0] if batches else batch_key)
                 if batch_key != next_batch:
                     reasons.append("fairness_turn")
-                elif task_type == "extract_link":
-                    lanes = sorted({row["dispatch_lane"] for row in ready if row["task_type"] == task_type and row["batch_key"] == batch_key})
-                    last_lane = str((cursor["lanes"] or {}).get(f"{task_type}:{batch_key}", ""))
-                    next_lane = next((item for item in lanes if item > last_lane), lanes[0] if lanes else "new")
-                    if str(metadata.get("dispatch_lane") or "new") != next_lane:
-                        reasons.append("fairness_turn")
         if reasons:
             cur.execute(f"UPDATE {table('operation_execution_requests')} SET blocked_by=%s::jsonb WHERE execution_key=%s", (json.dumps(list(dict.fromkeys(reasons))), execution_key))
             return {"blocked_by": list(dict.fromkeys(reasons))}
@@ -419,9 +410,8 @@ def try_admit(*, execution_key: str, task_type: str, execution_id: str, run_id: 
         for scope in scopes:
             cur.execute(f"INSERT INTO {table('operation_execution_permit_scopes')} (permit_id,scope_kind,scope_key,units,limit_snapshot) VALUES (%s,%s,%s,%s,%s)", (permit_id, scope["kind"], scope["key"], int(scope.get("units", 1)), int(scope["limit"])))
         cur.execute(f"""UPDATE {table('operation_execution_dispatch_cursor')}
-            SET task_type=%s,batches=batches || %s::jsonb,lanes=lanes || %s::jsonb WHERE id=1""",
-                    (task_type, json.dumps({task_type: batch_key}),
-                     json.dumps({f"{task_type}:{batch_key}": str(metadata.get("dispatch_lane") or "new")})))
+            SET task_type=%s,batches=batches || %s::jsonb WHERE id=1""",
+                    (task_type, json.dumps({task_type: batch_key})))
         cur.execute(f"DELETE FROM {table('operation_execution_requests')} WHERE execution_key=%s", (execution_key,))
         return {"permit_id": permit_id, "execution_id": execution_id, "policy_revision": revision,
                 "claimed_run": dict(claimed), "blocked_by": [],
@@ -608,7 +598,7 @@ def wait_details(execution_keys: list[str], *, conn) -> dict[str, list[dict]]:
         rows = list(cur.fetchall())
         counts = occupied(cur)
     codes = {"global": "global_capacity", "type": "type_capacity", "batch": "batch_capacity",
-             "provider": "provider_capacity", "continuation": "provider_capacity", "account": "account_busy",
+             "account": "account_busy",
              "resource": "resource_capacity", "registration_attempt": "resource_capacity"}
     for row in rows:
         details = []
@@ -626,5 +616,5 @@ def wait_details(execution_keys: list[str], *, conn) -> dict[str, list[dict]]:
 def dispatch_cursor() -> dict:
     ensure_tables()
     with postgres.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT task_type,batches,lanes FROM {postgres.qualified('operation_execution_dispatch_cursor')} WHERE id=1")
-        return dict(cur.fetchone() or {"task_type": "", "batches": {}, "lanes": {}})
+        cur.execute(f"SELECT task_type,batches FROM {postgres.qualified('operation_execution_dispatch_cursor')} WHERE id=1")
+        return dict(cur.fetchone() or {"task_type": "", "batches": {}})

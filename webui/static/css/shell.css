@@ -103,11 +103,6 @@
     .status-partial_success { color: #9a6700; background: #fff7d6; }
     .status-running { color: var(--amber); background: #fff7e6; }
     .status-success { color: var(--green); background: #e9f7ef; }
-    .extract-link-cell {
-      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-      margin-top: 4px; max-width: 100%;
-    }
-    .extract-link-cell .pill { min-width: auto; padding: 4px 10px; }
     .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .actions button { min-height: 30px; border: 1px solid var(--line); border-radius: 6px; background: #fff; padding: 0 10px; font-weight: 800; cursor: pointer; font-size: 12px; line-height: 1; display:inline-flex; align-items:center; justify-content:center; white-space:nowrap; }
     .actions button.primary { border-color: var(--blue); background: var(--blue); color: #fff; }
@@ -136,20 +131,17 @@
     .task-error-badge[data-source="workflow"] { border-color:#d9c5f1; color:#7044a0; background:#faf7ff; }
     .task-error-badge[data-source="user"] { border-color:#ccd1d8; color:#667085; background:#f8f9fa; }
     .task-error-cell-text { display:block; margin-top:4px; color:#8a6070; }
-    #liveLogPanel, #qrPanel { min-width: 0; max-width: 100%; overflow-x: hidden; }
-    #liveLogPanel:not(.hidden), #qrPanel:not(.hidden) {
+    #liveLogPanel { min-width: 0; max-width: 100%; overflow-x: hidden; }
+    #liveLogPanel:not(.hidden) {
       position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
       z-index: 1000; display: block; width: min(1100px, calc(100vw - 48px));
       max-height: min(760px, calc(100vh - 48px)); overflow: hidden;
       padding: 16px; border: 1px solid var(--line); border-radius: 12px;
       background: var(--surface); box-shadow: 0 0 0 9999px rgba(15,23,42,.45), 0 24px 70px rgba(15,23,42,.34);
     }
-    #qrPanel:not(.hidden) { width: min(520px, calc(100vw - 48px)); text-align: center; }
-    #liveLogPanel h3, #qrPanel h3 { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
-    #liveLogPanel h3 .btn, #qrPanel h3 .btn { margin-left:auto; float:none !important; }
+    #liveLogPanel h3 { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+    #liveLogPanel h3 .btn { margin-left:auto; float:none !important; }
     #liveLogPanel .log { max-height: calc(min(760px, calc(100vh - 48px)) - 74px); margin-top:0; }
-    #qrPanel img { display:block; max-width:min(360px, calc(100vw - 96px)); max-height:420px; margin:12px auto; border:1px solid var(--line); border-radius:10px; background:#fff; }
-    #qrPanel .qr-link { display:block; word-break:break-all; white-space:normal; font-size:12px; color:var(--muted); margin-top:8px; }
     .hidden { display: none !important; }
     /* 全局右上角通知容器的完整样式定义在 shared/ui-foundation.css */
     /* 分页条 */
@@ -957,19 +949,16 @@
     .accounts-table-v2 .status-action-cell {
       display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
     }
-    .accounts-table-v2 .status-action-cell button,
-    .accounts-table-v2 .extract-link-cell button {
+    .accounts-table-v2 .status-action-cell button {
       min-height: 26px; padding: 0 10px; border-radius: 13px;
       border: 1px solid #67c23a; background: #fff; color: #67c23a;
       font: inherit; font-size: 12px; cursor: pointer; line-height: 1;
       white-space: nowrap;
     }
-    .accounts-table-v2 .status-action-cell button:hover:not(:disabled),
-    .accounts-table-v2 .extract-link-cell button:hover:not(:disabled) {
+    .accounts-table-v2 .status-action-cell button:hover:not(:disabled) {
       background: #f0f9eb; border-color: #67c23a;
     }
-    .accounts-table-v2 .status-action-cell button:disabled,
-    .accounts-table-v2 .extract-link-cell button:disabled {
+    .accounts-table-v2 .status-action-cell button:disabled {
       opacity: .55; cursor: not-allowed;
     }
     .accounts-table-v2 .acc-v2-actions {
@@ -2060,13 +2049,11 @@
   }
 }
 
-/* ===== 移动端整体收口：邮箱池 / 提链 / 代理 / 配置 / 弹窗 ===== */
+/* ===== 移动端整体收口：邮箱池 / 代理 / 配置 / 弹窗 ===== */
 @media (max-width: 560px) {
   /* 邮箱池顶部操作区 */
 
   /* 邮箱资源卡片：移动端单列，标题与库存标签分开 */
-
-  /* 提链工作台工具栏 */
 
   /* 代理与流量 */
 
@@ -2092,13 +2079,9 @@
   .overview-customizer-list { padding-bottom: 12px; }
 }
 
-/* 提链工作台：页面样式表在本文件之后加载，这里用 id 前缀提高优先级。 */
-
 /* 配置页：二级类型切换按钮在手机上补足触控高度。 */
 
 @media (max-width: 560px) {
-  #accountInspectionHistory .jobs-tb-btn,
-  #accountInspectionFailures .jobs-tb-btn { min-height: 44px; }
   #overviewCustomizer .overview-customizer-item button { min-width: 40px; min-height: 40px; }
 }
 

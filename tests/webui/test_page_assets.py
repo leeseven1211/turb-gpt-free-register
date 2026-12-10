@@ -33,7 +33,7 @@ class PageAssetTemplateTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         parser.feed(response.get_data(as_text=True))
         paths = {urlsplit(url).path for url in parser.urls}
-        for page in ("accounts", "codex", "config", "dashboard", "email", "extract",
+        for page in ("accounts", "codex", "config", "dashboard", "email",
                      "proxy", "registration", "sales", "bulk", "task-center"):
             self.assertIn(f"/static/task-center/{page}.js", paths)
         for path in sorted(paths):
@@ -63,7 +63,7 @@ class PageAssetTemplateTests(unittest.TestCase):
         bundle_dir = Path(__file__).resolve().parents[2] / "webui" / "static" / "task-center"
         entries = {
             "accounts.js", "bulk.js", "codex.js", "config.js",
-            "dashboard.js", "email.js", "extract.js", "proxy.js",
+            "dashboard.js", "email.js", "proxy.js",
             "registration.js", "sales.js", "task-center.js", "teams.js",
             "task-center.css",
         }
@@ -243,7 +243,7 @@ class PageAssetVersionTests(unittest.TestCase):
 
     def test_retired_unlinked_page_bundles_do_not_change_the_version(self):
         current = self.version()
-        for page in ("dashboard", "proxy", "extractStats", "emailHistory", "bulk"):
+        for page in ("dashboard", "proxy", "emailHistory", "bulk"):
             bundle = self.static / page
             bundle.mkdir()
             for name in (f"{page}.js", f"{page}.css", "shared-hash.js"):
@@ -262,11 +262,9 @@ class PageAssetVersionTests(unittest.TestCase):
         icon.write_text("<svg>two</svg>", encoding="utf-8")
         self.assertNotEqual(self.version(), version)
 
-    def test_statistics_template_and_bundle_invalidate_cached_page(self):
-        partial = self.template.parent / "partials/extract_stats.html"
-        partial.parent.mkdir()
+    def test_template_and_bundle_invalidate_cached_page(self):
         previous = self.version()
-        for path in (partial, self.bundle / "extract.js", self.css):
+        for path in (self.template, self.bundle / "dashboard.js", self.css):
             path.write_text("updated", encoding="utf-8")
             current = self.version()
             self.assertNotEqual(current, previous)

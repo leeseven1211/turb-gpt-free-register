@@ -110,7 +110,7 @@ Oracle 通过服务器回环 HTTP 对同类接口各采样三次，全部 200：
 - [Codex 刷新](../../../core/codex/token_refresh_service.py)约 1543 行；[sub2 手动上传](../../../core/integrations/sub2api/manual_upload.py)约 39、90 行。
 - [CPA 下载](../../../core/codex/oauth.py)约 451、490 行；[Codex 路由](../../../webui/routes/codex.py)约 251 行。
 - [任务中心批量动作](../../../webui/routes/operations.py)约 437、453 行；[邮箱池批量路由](../../../webui/routes/email_pool.py)约 599、693 行。
-- [提链批次](../../../core/extract_link/service.py)约 2322、2463、2526 行；[账号原注册重跑](../../../core/accounts/registration_retry.py)约 191 行。
+- 提链批次（历史路径 `core/extract_link/service.py`，已退役，可通过 Git 历史查询）约 2322、2463、2526 行；[账号原注册重跑](../../../core/accounts/registration_retry.py)约 191 行。
 
 ## 5. 数据库、索引和队列
 

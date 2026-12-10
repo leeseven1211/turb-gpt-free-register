@@ -97,9 +97,6 @@ _LEGACY_GROUPS: tuple[tuple[Category, Resolution, str], ...] = (
         account_create_user_already_exists account_profile_required profile_completion_required
         password_setup_already_set password_change_required
     """),
-    ("account_state", "coarse", """
-        account.target_unavailable
-    """),
     ("remote_service", "identified", """
         external.email.service_unavailable external.openai.email_domain_rejected
         plan_http_rate_limited plan_http_server_error account_action_rate_limited
@@ -108,7 +105,7 @@ _LEGACY_GROUPS: tuple[tuple[Category, Resolution, str], ...] = (
         butler_response_not_json butler_response_invalid
     """),
     ("remote_service", "coarse", """
-        external.email external.openai external.roxy external.extract_link.rejected
+        external.email external.openai external.roxy
         external.openai.account_creation_rejected external.openai.registration_rejected
         external.openai.email_change_rejected external.openai.email_change_forbidden external.openai.plan_forbidden
         external.c2a.contract external.c2a.http external.c2a.remote_rejected external.c2a.safety
@@ -157,20 +154,20 @@ _LEGACY_GROUPS: tuple[tuple[Category, Resolution, str], ...] = (
     ("control", "identified", """
         service.interrupted user.interrupted task.pending worker_interrupted refresh_cancelled
         external.c2a.local_policy external.sub2api.local_policy workflow.retry_blocked
-        batch_capacity batch_paused not_due permit_owner_lost provider_capacity remote_order_capacity
+        batch_capacity batch_paused not_due permit_owner_lost
         resource_capacity type_capacity selection_expired
     """),
 )
 
-# 旧展示还有四个不对应单一请求动作的 HTTP 码族。
+# 旧展示保留不对应单一请求动作的 HTTP 码族。
 _LEGACY_HTTP_DISPLAY_PREFIXES = frozenset(
     {http_prefix for _, _, http_prefix in _REQUEST_LABELS.values()}
-    | {"OA-REG", "OA-AUTH", "OA-EXTRACT", "LINK-HTTP"}
+    | {"OA-REG", "OA-AUTH"}
 )
 
 DIAGNOSTIC_COMPONENTS = frozenset({
     "diagnostics", "openai_auth", "openai", "proxy_pool", "email_butler", "postgres", "runtime",
-    "browser", "roxy", "oauth", "codex", "c2a", "sub2api", "payment", "xxsyun", "sales", "scheduler",
+    "browser", "roxy", "oauth", "codex", "c2a", "sub2api", "sales", "scheduler",
     "registration", "account_setup", "account", "team", "operator", "unknown",
 }).union(component for domain in _DOMAIN_CATALOGS for component in domain.COMPONENTS)
 
@@ -254,7 +251,7 @@ UNMAPPED_LEGACY_HTTP_DISPLAY_CODES = frozenset(
 DIAGNOSTIC_OPERATIONS = frozenset({
     "mfa_issue_challenge", "mfa_enroll", "mfa_activate", "register", "profile_submit", "workspace_select",
     "password_setup", "password_change", "password_reset", "email_change", "account_setup", "browser_navigation",
-    "database_write", "extract_link", "plan_check", "local_commit", "local_writeback",
+    "database_write", "plan_check", "local_commit", "local_writeback",
 }).union(
     (operation for reason in REASONS.values() for operation in reason.allowed_operations),
     (operation for domain in _DOMAIN_CATALOGS for operation in domain.OPERATIONS),

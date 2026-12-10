@@ -57,7 +57,7 @@ _HIDDEN_MAIL_ADAPTER_KEYS = frozenset({"EMAIL_DOMAIN", "QQ_EMAIL"})
 
 # These values are read when a fixed worker pool or Flask auth context is
 # created. config.reload_all() still updates the .env-backed module values.
-RESTART_REQUIRED_KEYS = CONFIG_SCHEMA.restart_keys() | frozenset({"EXTRACT_LINK_QUEUE_LIMIT"})
+RESTART_REQUIRED_KEYS = CONFIG_SCHEMA.restart_keys()
 
 
 # ============================================================

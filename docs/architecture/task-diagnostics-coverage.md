@@ -1,6 +1,6 @@
 # 任务终态诊断覆盖
 
-下表按 `core/operations/stages.py` 的实际类型列出入口和回归文件。原生 handler 一栏指 runtime manifest 或各域注册函数实际绑定的方法。测试列给出可以定位的断言范围。带「旧模板」的两行只有历史消费入口。HTTP、页面与查询由公共读模型消费，不据此宣称每个类型分别跑过浏览器。
+下表按 `core/operations/stages.py` 的实际类型列出入口和回归文件。原生 handler 一栏指 runtime manifest 或各域注册函数实际绑定的方法。测试列给出可以定位的断言范围。带「旧模板」的类型只有历史消费入口。HTTP、页面与查询由公共读模型消费，不据此宣称每个类型分别跑过浏览器。
 
 ## 持久化和读取
 
@@ -11,7 +11,7 @@
 | 注册 | 终态 Job 与 RegistrationRun 投影后，按 Run/Job/Attempt/执行身份与来源摘要调用 `refresh_registration_diagnostic`。独立 CLI 归属原 RegistrationRun。 | `tests/operations/test_registration_diagnostic_projection.py`、`tests/registration/test_protocol_standalone.py` |
 | 共享查询和 API | 公开默认展示最新 Run，历史按指定 Run；列表、详情、progress 和结果关键词搜索直接读取持久诊断。普通 GET 不核对来源或事件指纹，不自动补写。已有快照为 ready，无快照为 legacy。 | `tests/operations/test_diagnostic_read_model.py`、`tests/operations/test_diagnostic_filter_store.py`、`tests/operations/test_diagnostic_api_filters.py` |
 | 共享页面 | 任务中心列表和详情消费后端主原因、证据缺口与次要原因。注册表格、日志及 batch slot 走按 Job 映射的实际 Run。 | `frontend/src/features/tasks/diagnostic.test.ts`、`frontend/src/features/tasks/diagnosticItems.test.ts`、`frontend/src/features/registration/RegistrationPage.test.ts`；注册 HTTP 在上述 read_model 用例 |
-| 历史 | 41 个注册项分发到各域历史适配器，与同 Run 的受控事实一并规范化。没有原始证据的历史记录可表达 missing。 | `tests/operations/test_diagnostic_type_coverage.py` 的逐类型无证据用例及跨执行范围测试 |
+| 历史 | 已登记类型分发到各域历史适配器，与同 Run 的受控事实一并规范化。没有原始证据的历史记录可表达 missing。 | `tests/operations/test_diagnostic_type_coverage.py` 的逐类型无证据用例及跨执行范围测试 |
 
 ## 类型与实际入口
 
@@ -31,9 +31,6 @@
 | `token_refresh` | `accounts.liveness.service._handle_live_operation` 的强制刷新模式 | `accounts/test_roxy_token_refresh_driver.py`、`accounts/test_accounts_health_diagnostic.py`，读回与实际回执 |
 | `plan_check` | `accounts.plans.service._handle_plan_operation`，另有逐国、旧任务和内联调用方 | `accounts/test_plan_failure_causes.py`、`accounts/test_accounts_health_diagnostic.py` |
 | `deactivation_mail` | `accounts.deactivation.mail_scan._handle_deactivation_operation` 及旧扫描 worker | `accounts/test_deactivation_mail_reporting.py`，单项和共享目标 |
-| `account_inspection` | `accounts.inspection.service._handle`；无需入队的快照子项在 `storage.accounts.inspections._create_children` 直接结算 | `accounts/test_account_inspection.py`、`accounts/test_accounts_health_diagnostic.py` |
-| `account_inspection_batch` | `storage.accounts.inspections.create_inspection/reconcile_parent_cur`，重跑集合另由 `inspection_retry_many._finish_parents` 更新 | `accounts/test_account_inspection.py`，空批及子项结果计数 |
-| `account_inspection_item` | 旧模板，当前创建器的 ITEM_TYPE 为 `account_inspection`；旧行进入历史适配与共享读取 | `operations/test_diagnostic_type_coverage.py`、`accounts/test_accounts_health_diagnostic.py` |
 | `codex_retry` | `codex.operation_service._execute_run`、旧 `codex.retry_service.run_worker` 及 `registration.service._run_codex_retry_job` | `codex/test_codex_operation_semantics.py`、`codex/test_settlement_codex.py` |
 | `codex_token_refresh` | `codex.token_refresh_service._handle_operation_context`、同步刷新和旧任务委托 | `codex/test_codex_token_refresh_durable.py`、`codex/test_codex_task_diagnostics.py` |
 | `c2a_scan` | `integrations.c2a.monitor._handle_scan` | `codex/test_codex_task_diagnostics.py`、`integrations/test_c2a_monitor.py`，本轮关联执行 |
@@ -41,7 +38,6 @@
 | `sub2api_scan` | `integrations.sub2api.monitor._handle_scan` | `codex/test_codex_task_diagnostics.py`，巡检使用实际修复 Run |
 | `sub2api_sync` | `integrations.sub2api.jobs._handle` | `codex/test_codex_task_diagnostics.py`，确认与代次写回 |
 | `sub2api_manual_upload` | `integrations.sub2api.manual_upload._handle` | `integrations/test_sub2api_manual_upload.py`，成功回执及写回 |
-| `extract_link` | `extract_link.service._handle_extract_operation`；已结束 Run 的独立确认见 `storage.extract_link.jobs._reconcile_completed_payment` | `extract_link/test_independent_payment_integration.py`、`extract_link/test_extract_commerce_diagnostic.py` |
 | `sales_sync` | `sales.runtime._execute`、`sales.jobs.execution` | `sales/test_sales_service.py`、`sales/test_sales_task_diagnostic.py`，独立读回和写回 |
 | `account_completion` | `accounts.completion_execution.handle_native_account_completion/run_account_completion_worker`；依赖写回 `storage.operations.runtime.apply_task_dependency_result` | `accounts/test_completion_dependency_diagnostic.py`、`accounts/test_completion_execution_boundaries.py` |
 | `team_probe` | `teams.execution._probe`，含身份子项或协调父 | `teams/test_execution.py`、`teams/test_task_diagnostic_aggregation.py` |
@@ -63,6 +59,6 @@
 
 ## 跨类型终态
 
-`runtime.request_run_cancel` 可直接使排队 Run 结束。进程恢复有 `recovery._recover_participating_one` 与 `recover_interrupted_runtime_runs` 两个写入口。批量入口另见 `bulk_control_facts.cancel_owned_runs_many`、`bulk_retry_reconcile._write_changes`、`bulk_retry_registration.reconcile_registration_many`、`registration.batch_stop.request_stops` 和对应批量投影。抽链的集合取消走 `extract_link.bulk_cancel._cancel_chunk`。旧事实投影还有 `projection._repair_terminal_task_projection`。这些都是独立的数据库写入口，应以其各自测试核对是否写入本次 Run 的诊断。
+`runtime.request_run_cancel` 可直接使排队 Run 结束。进程恢复有 `recovery._recover_participating_one` 与 `recover_interrupted_runtime_runs` 两个写入口。批量入口另见 `bulk_control_facts.cancel_owned_runs_many`、`bulk_retry_reconcile._write_changes`、`bulk_retry_registration.reconcile_registration_many`、`registration.batch_stop.request_stops` 和对应批量投影。旧事实投影还有 `projection._repair_terminal_task_projection`。这些都是独立的数据库写入口，应以其各自测试核对是否写入本次 Run 的诊断。
 
 父协调器结算曾经观察到的各子任务状态，可形成计数。只有子 Task 的当前指针、没有本轮接管的确切子 Run 时，不能据此把子原因当作父执行的主因。补项收口或正式更正改变已终态结果时，在写入侧更新诊断并追加修订；相同结果的同步重放保留原修订。普通查询只展示已保存快照。

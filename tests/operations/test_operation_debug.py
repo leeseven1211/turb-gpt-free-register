@@ -101,7 +101,7 @@ class OperationDebugTests(unittest.TestCase):
         self.assertEqual(401, response.get_json()["log"]["entries"][0]["response"]["status"])
 
     def test_inline_refresh_debug_is_accessible_from_its_own_parent_run(self):
-        task = {**self.task, "task_type": "extract_link"}
+        task = {**self.task, "task_type": "plan_check"}
         session = operation_debug.OperationDebugSession(operation_debug.artifact_job(task, task["runs"][0]), capture_mode="full")
         session.finalize("failed")
         with patch.object(operations.operation_task_store, "get_task", return_value=task):

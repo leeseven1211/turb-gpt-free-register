@@ -1,4 +1,4 @@
-import type {AccountActionContext, AccountViewRow} from './useAccounts';
+import type {AccountActionContext} from './useAccounts';
 import type {AccountActionDependencies} from './actions';
 import {accountRequestKeyHeader, createAccountOperationReceipts} from './operationReceipts';
 import {openAccountOperationTasks} from './taskNavigation';
@@ -9,7 +9,6 @@ export interface AccountQueuedDependencies {
   refresh(context: AccountActionContext): Promise<unknown>;
   pollStatuses(context: AccountActionContext): Promise<boolean>;
   refreshSummary(): void | Promise<unknown>;
-  reloadTasks(): void | Promise<unknown>;
   operationWorkers(): number;
   configuredLiveCheckDriver(): string | null;
   /** Inject the shared GET /api/config cache with its existing 30,000 ms TTL. */
@@ -24,7 +23,7 @@ export interface AccountQueuedDependencies {
   clearScheduled(handle: unknown): void;
   updateBusyLabel?(descriptor: string, trigger: HTMLElement | null, label: string): void;
 }
-type Kind = 'plan' | 'live' | 'token' | 'mail' | 'extract';
+type Kind = 'plan' | 'live' | 'token' | 'mail';
 interface Action {kind: Kind; single: boolean; error: string}
 const actions: Readonly<Record<string, Action>> = {
   'plan-check': {kind: 'plan', single: true, error: ''},
@@ -35,11 +34,9 @@ const actions: Readonly<Record<string, Action>> = {
   refreshSelectedToken: {kind: 'token', single: false, error: '刷新AT失败: '},
   'deactivation-mail-check': {kind: 'mail', single: true, error: '扫描失败: '},
   checkSelectedDeactivationMail: {kind: 'mail', single: false, error: '批量扫描失败: '},
-  'extract-link': {kind: 'extract', single: true, error: '提链失败: '},
-  extractSelectedLinks: {kind: 'extract', single: false, error: '批量提链失败: '},
 };
 const operationTypes: Readonly<Record<Kind, string>> = {
-  plan: 'plan_check', live: 'live_check', token: 'token_refresh', mail: 'deactivation_mail', extract: 'extract_link',
+  plan: 'plan_check', live: 'live_check', token: 'token_refresh', mail: 'deactivation_mail',
 };
 const receiptLabels = {plan: '查套餐', live: '查活', token: '刷新 AT', mail: '封号邮件扫描'};
 const mailReadLimit = 30;
@@ -122,22 +119,6 @@ function tokenSettings(raw: unknown): {description: string; debugDescription: st
     ? `使用${label}先复用该账号有效的登录会话；会话失效或尚未保存时，按实际挑战完成密码、2FA 或邮箱验证，核对账号身份并保存最新 accessToken。`
     : `使用${label}重新登录，按实际挑战完成密码、2FA 或邮箱验证，并保存最新 accessToken。`;
   return {description, debugDescription: debugEnabled ? 'Roxy 刷新调试已开启：实际使用 Roxy 时将显示浏览器并全程抓包；失败保留窗口，可从任务日志查看现场并下载 HAR。' : ''};
-}
-function trialKind(row: AccountViewRow): string {
-  const explicit = String(row.plus_promo_kind || '').trim().toLowerCase();
-  if (['free_trial', 'discount', 'other_promo', 'none', 'unknown'].includes(explicit)) return explicit;
-  const raw: unknown = row.plus_promo_discount_percentage ?? row.plus_trial_discount_percentage;
-  const percentage = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
-  const campaign = String(row.plus_promo_campaign_id || row.plus_trial_campaign_id || '').trim().toLowerCase();
-  const searchable = [campaign, row.plus_promo_title || row.plus_trial_title, row.plus_promo_promotion_type,
-    row.plus_promo_promotion_type_label || row.plus_trial_promotion_type_label].join(' ').toLowerCase();
-  if (percentage === 100) return 'free_trial';
-  if (Number.isFinite(percentage) && percentage > 0 && percentage < 100) return 'discount';
-  if (searchable.includes('pct-off') || searchable.includes('discount') || searchable.includes('% off')) return 'discount';
-  if (searchable.includes('free trial') || campaign.includes('-free') || campaign.includes('trial')) return 'free_trial';
-  if (searchable.trim()) return 'other_promo';
-  if (row.plus_discount_eligible === true) return 'discount';
-  return row.plus_promo_eligible === true || row.plus_trial_eligible === true ? 'unknown' : 'none';
 }
 
 export function createQueuedAccountActions(base: AccountActionDependencies, deps: AccountQueuedDependencies) {
@@ -310,31 +291,6 @@ export function createQueuedAccountActions(base: AccountActionDependencies, deps
         const startedIds = new Set(startedCount ? rows(result.started).map(item => String(item.id ?? item.account_id)) : []);
         const acceptedIds = action.single ? ids : ids.filter(id => startedIds.has(String(id)));
         void updateAfterAccepted(() => mailResults(acceptedIds, context, generation), current);
-      } else if (action.kind === 'extract') {
-        if (action.single) {
-          const row = supplied.rowHints.find(item => String(item.id) === String(ids[0]));
-          if (!row) {base.notify('账号不存在'); return;}
-          const plan = String(row.current_plan_type || row.plan_type || '').toLowerCase();
-          if (plan !== 'free' || trialKind(row) !== 'free_trial') {base.notify('仅支持已确认 Plus 免费试用资格的 free 账号提链；折扣优惠不支持'); return;}
-          if (!await base.confirm(`确定为该账号提链吗？\n\n${row.email || ('#' + ids[0])}\n\n提链类型按配置使用，成功会消耗 1 次 CDK。`)) return;
-        } else if (!await base.confirm(`确定为选中的 ${ids.length} 个账号批量提链吗？\n\n仅处理已确认的 Plus 免费试用账号，折扣优惠和历史待复查账号会自动跳过。成功会按账号消耗 CDK 次数。`)) return;
-        busy('提链中…');
-        const result = await post(action.single ? '/api/accounts/extract-link' : '/api/accounts/extract-link-bulk', action.single ? {account_id: ids[0]} : {account_ids: ids});
-        if (action.single) {
-          const fallback = result.fallback_from && result.link_type ? `；${String(result.fallback_from).toUpperCase()} 已失败，改用 ${String(result.link_type).toUpperCase()}` : '';
-          base.notify(`提炼任务已入队${result.task_id ? ` · 任务 #${result.task_id}` : ''}${fallback}，可在任务中心查看日志`);
-        } else {
-          const skipped = count(result.skipped_count) + count(result.busy_count) + count(result.failed_count);
-          const fallbackCount = rows(result.started).filter(item => item.fallback_from).length;
-          base.notify(`已入队 ${count(result.started_count)} 个${skipped ? `，跳过/失败 ${skipped} 个` : ''}${fallbackCount ? `，其中 ${fallbackCount} 个已自动跳过失败类型` : ''}${queueReasons(result)}`);
-        }
-        if (hasAcceptedTask(result, action.single)) {
-          void updateAfterAccepted(() => openAccountOperationTasks(
-            {openTasks: deps.openTasks, openTask: deps.openAccountTaskLog},
-            {single: action.single, type: operationTypes[action.kind], target: singleTarget || undefined, result},
-          ), current);
-        }
-        await updateAfterAccepted(async () => {await deps.reloadTasks(); await deps.pollStatuses(context);});
       }
     } catch (cause) {base.notify(action.error + message(cause));}
     finally {if (key) pending.delete(key); restore?.();}

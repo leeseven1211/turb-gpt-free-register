@@ -2,7 +2,6 @@ import {DOMWrapper, mount, flushPromises} from '@vue/test-utils';
 import {afterEach, expect, it, vi} from 'vitest';
 import {effectScope} from 'vue';
 import ConfigActionTools from './ConfigActionTools.vue';
-import ConfigFieldActions from './ConfigFieldActions.vue';
 import {createConfigDraft} from './useConfigDraft';
 import {createConfigActions} from './configActions';
 import {useConfigActions} from './useConfigActions';
@@ -12,7 +11,7 @@ const owners: ReturnType<typeof createConfigDraft>[] = [];
 const actions: ReturnType<typeof createConfigActions>[] = [];
 const wrappers: ReturnType<typeof mount>[] = [];
 function fixture() {
-  const fields = [{key: 'ROXY_WORKSPACE_ID', value: '7', label: '团队', group: 'RoxyBrowser', type: 'str'}, {key: 'ROXY_PROJECT_ID', value: '8', label: '项目', group: 'RoxyBrowser', type: 'str'}, {key: 'EXTRACT_LINK_PAYMENT_XXSYUN_API_KEY', value: '', label: '密钥', group: '提链', type: 'str', secret: true, configured: true}] as ConfigField[];
+  const fields = [{key: 'ROXY_WORKSPACE_ID', value: '7', label: '团队', group: 'RoxyBrowser', type: 'str'}, {key: 'ROXY_PROJECT_ID', value: '8', label: '项目', group: 'RoxyBrowser', type: 'str'}] as ConfigField[];
   const save = vi.fn(async () => ({ok: true, updated: ['ROXY_WORKSPACE_ID', 'ROXY_PROJECT_ID']}));
   const owner = createConfigDraft({initialFields: fields, api: {getSchema: async () => fields, save, invalidate() {}}});
   owners.push(owner); return {owner, save};
@@ -52,15 +51,6 @@ it('Roxy component supports searchable workspace selection in the sole draft own
   await wrapper.get('[data-config-action="save-roxy"]').trigger('click'); await flushPromises();
   expect(save).toHaveBeenCalledWith({ROXY_WORKSPACE_ID: '1', ROXY_PROJECT_ID: '2'});
 });
-it('quota component preserves zero balance, notifies via toast, and adds no inline status or secret editor', async () => {
-  const notify = vi.fn();
-  const {owner} = fixture(); const action = createConfigActions(owner, {notify, request: async () => ({ok: true, balance: {available_points: 0, pending_points: null, used_points: 0, cost_points: 1}})}); actions.push(action);
-  const wrapper = mount(ConfigFieldActions, {props: {actions: action, fieldKey: 'EXTRACT_LINK_PAYMENT_XXSYUN_API_KEY'}}); wrappers.push(wrapper);
-  await wrapper.get('button').trigger('click'); await flushPromises();
-  expect(wrapper.findAll('input')).toHaveLength(0);
-  expect(wrapper.find('[role="status"]').exists()).toBe(false);
-  expect(notify).toHaveBeenCalledWith(expect.stringContaining('可用 0 积分'), {tone: 'success'});
-});
 it('并发迁移预览失败时只在页内显示原因和重试，恢复时发送成功通知', async () => {
   const {owner} = fixture();
   const notify = vi.fn();
@@ -94,6 +84,26 @@ it('并发迁移预览失败时只在页内显示原因和重试，恢复时发�
   expect(wrapper.find('[role="alert"]').exists()).toBe(false);
   expect(retries()).toHaveLength(0);
   expect(wrapper.text()).toContain('检查各类型上限');
+});
+it('并发状态保留全局计数、注册批次限制与账号占用原因', async () => {
+  const {owner} = fixture();
+  const action = createConfigActions(owner, {request: async path => path.includes('preview')
+    ? {ok: true, migration_required: false}
+    : {
+      ok: true,
+      global: {occupied: 1, limit: 4, reserved: 1, executing: 0, cleaning: 0, debug_hold: 0},
+      queued: 2,
+      batches: [{batch_id: '注册批次', occupied: 1, limit: 3}],
+      types: [{key: 'ACCOUNT_PLAN_CHECK_WORKERS', label: '查套餐', occupied: 1, limit: 2, queued: 2,
+        blocked_by: [{code: 'global_capacity', occupied: 4, limit: 4}, {code: 'batch_capacity'}, {code: 'account_busy'}]}],
+    }});
+  actions.push(action);
+  const wrapper = mount(ConfigActionTools, {props: {owner, actions: action, tool: 'concurrency'}}); wrappers.push(wrapper);
+  await flushPromises();
+
+  expect(action.states.concurrency.text).toBe('当前占用 1 / 4；预约 1 · 执行 0 · 清理 0 · 调试保留 0；排队 2');
+  expect(wrapper.get('.config-concurrency-extra').text()).toBe('注册批次：1 / 3');
+  expect(wrapper.get('.config-concurrency-types').text()).toContain('等待全局空位（4/4）；等待当前批次空位；账号正由其他任务使用');
 });
 it('Sentinel mount starts observation and deactivation stops subsequent polling', async () => {
   vi.useFakeTimers(); const {owner} = fixture(); const request = vi.fn(async () => ({ok: true, running: true})); const action = createConfigActions(owner, {request}); actions.push(action);

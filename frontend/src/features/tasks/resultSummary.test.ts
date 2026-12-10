@@ -41,21 +41,6 @@ describe('任务列表语义短摘要', () => {
     expect(taskResultSummary(task('token_refresh', {}, {status: 'failed', error_message: '401 Unauthorized'}), '凭证失效').label).toBe('凭证失效');
   });
 
-  it('提链成功不被支付失败覆盖，支付成功不代表套餐已升级', () => {
-    for (const [payment, expected] of [
-      ['failed', '支付失败'], ['unknown', '支付待确认'], ['processing', '支付处理中'], ['succeeded', '支付成功'],
-    ]) {
-      const value = taskResultSummary(task('extract_link', {extraction_status: 'success', payment_status: payment}, {status: 'failed', error_message: '支付接口异常'}));
-      expect(value.label).toBe('提链成功');
-      expect(value.secondary).toBe(expected);
-      expect([...visible(value)].length).toBeLessThanOrEqual(10);
-      expect(visible(value)).not.toContain('升级');
-    }
-    expect(taskResultSummary(task('extract_link', {extraction_status: 'success', payment_status: 'not_started', mode: 'manual_payment'})).secondary).toBe('待手动支付');
-    expect(taskResultSummary(task('extract_link', {extraction_status: 'failed', ok: true, has_link: true}, {status: 'failed'}), '平台拒绝请求').label).toBe('平台拒绝请求');
-    expect(taskResultSummary(task('extract_link', {extraction_status: 'unknown'}, {status: 'failed'})).label).toBe('提链待确认');
-    expect(taskResultSummary(task('extract_link')).label).toBe('提链结果缺失');
-  });
 
   it('保留授权、换绑、令牌刷新、上传的独立成果与后续异常', () => {
     const values = [
@@ -67,10 +52,9 @@ describe('任务列表语义短摘要', () => {
       taskResultSummary(task('email_change', {email_change_confirmed: true, post_change_live_check: {accepted: true}})),
       taskResultSummary(task('codex_token_refresh', {ok: true, sub2_sync: 'failed'})),
       taskResultSummary(task('sub2api_manual_upload', {uploaded: true, ok: false}, {status: 'failed'})),
-      taskResultSummary(task('account_inspection', {inspection_outcome: 'refreshed', plan_ok: false})),
     ];
     expect(values.map(visible)).toEqual(['授权成功同步失败', '授权成功同步已停止', '授权成功同步已完成', '成功',
-      '邮箱已换绑刷新待处理', '邮箱已换绑刷新已排队', '令牌已刷新同步失败', '上传已完成回写待确认', '令牌已刷新查套餐失败']);
+      '邮箱已换绑刷新待处理', '邮箱已换绑刷新已排队', '令牌已刷新同步失败', '上传已完成回写待确认']);
     for (const value of values) expect([...visible(value)].length).toBeLessThanOrEqual(10);
   });
 
@@ -113,8 +97,8 @@ describe('任务列表语义短摘要', () => {
   });
 
   it('结构化具体原因优先于待确认状态，缺回执和未分类错误不伪装成已知原因', () => {
-    for (const taskType of ['token_refresh', 'plan_check', 'extract_link']) {
-      const base = task(taskType, {status: 'request_unknown', extraction_status: 'unknown'}, {status: 'failed', internal_status: 'request_unknown'});
+    for (const taskType of ['token_refresh', 'plan_check']) {
+      const base = task(taskType, {status: 'request_unknown'}, {status: 'failed', internal_status: 'request_unknown'});
       for (const [info, label] of [
         [{cause_code: 'email_otp_no_mail', reconcile_required: true}, '验证码未送达'],
         [{code: 'lease_expired', remote_state_impact: 'unknown'}, '邮箱租约已过期'],
@@ -140,8 +124,6 @@ describe('任务列表语义短摘要', () => {
     expect(taskResultSummary({...value, result_summary: {}, internal_status: 'request_unknown'}, '认证被拒绝').label).toBe('结果待确认');
     expect(taskResultSummary(task('token_refresh', {}, {status: 'failed', error_message: 'HTTP 401'}), '认证被拒绝').label).toBe('认证被拒绝');
     expect(taskResultSummary(task('token_refresh', {}, {status: 'failed'}), '一个未登记并且长度超限的错误摘要').label).toBe('执行异常');
-    expect(taskResultSummary(task('account_inspection', {inspection_outcome: 'valid'})).label).toBe('令牌本地有效');
-    expect(taskResultSummary(task('account_inspection', {inspection_outcome: 'deactivated_skipped'})).label).toBe('已废账号跳过');
     expect(taskResultSummary(task('sub2api_sync', {superseded: true})).label).toBe('新凭证已接续');
   });
 
@@ -250,11 +232,6 @@ describe('任务结果浮窗只保留具体结果与异常证据', () => {
     expect(taskResultDetails(task('sub2api_scan', {ok: true, accounts: null, processed: -1, reauth_queued: ''}))).toEqual([]);
   });
 
-  it('批量巡检只展示实际子任务数、已处理数和失败数', () => {
-    expect(taskResultDetails(task('account_inspection_batch', {child_count: 4, processed_count: 4, failed_count: 0})))
-      .toEqual(['巡检总数 4', '已处理 4', '失败 0']);
-    expect(taskResultDetails(task('account_inspection_batch', {child_count: null, processed_count: '', failed_count: -1}))).toEqual([]);
-  });
 
   it('国家快照只有套餐名时不生成不存在的优惠结论，混合国家仍保留真实优惠', () => {
     const value = task('plan_check', {plan_check_country_results: [
@@ -293,13 +270,8 @@ describe('任务结果浮窗只保留具体结果与异常证据', () => {
     expect(details).not.toContain('无优惠');
   });
 
-  it('提链支付、邮件检查和巡检结果只读真实业务字段', () => {
-    const extract = task('extract_link', {extraction_status: 'success', link_type: 'upi', payment_status: 'failed'}, {status: 'failed', error_message: '支付失败'});
-    expect(taskResultDetails(extract).join('\n')).toContain('提链成功 · UPI · 支付失败');
-    expect(visible(taskResultSummary(extract))).toBe('提链成功支付失败');
+  it('邮件检查结果只读真实业务字段', () => {
     expect(taskResultDetails(task('deactivation_mail', {detected: false}))).toEqual(['未发现封号邮件']);
-    expect(taskResultDetails(task('account_inspection', {inspection_outcome: 'refreshed', plan_ok: false})).join('\n')).toContain('令牌已刷新');
-    expect(taskResultSummary(task('account_inspection', {inspection_outcome: 'refreshed', plan_ok: false})).tone).toBe('warning');
   });
 
   it('取消、部分失败和待确认状态不按 ok 成功精简', () => {

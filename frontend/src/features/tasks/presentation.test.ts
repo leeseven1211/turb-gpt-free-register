@@ -54,11 +54,6 @@ describe('任务公开表现和动作资格', () => {
     expect(canStop(running)).toBe(false);
     expect(eligible(running, 'terminate')).toBe(false);
   });
-  it('提链成功后的支付失败不覆盖提链事实', () => {
-    expect(resultText(task({task_type: 'extract_link', status: 'failed', error_message: '支付失败',
-      result_summary: {extraction_status: 'success', payment_status: 'failed', link_type: 'plus'}})))
-      .toBe('提链成功 · PLUS · 支付失败');
-  });
   it('国家查询失败的历史优惠明确标识为历史，空国家数组忽略旧多国结果', () => {
     const summary = {current_plan_type: 'free', plan_check_countries: ['US'], plan_check_country_results: [{country: 'US', status: 'failed',
       last_success_at: '2026-11-01', result: {account_promotions: [{plan: 'plus', kind: 'free_trial'}]}}]};

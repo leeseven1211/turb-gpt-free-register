@@ -105,13 +105,11 @@ const checkedAt = computed(() => {
 
 const concurrencyTypes = computed(() => objects(state.value.snapshot?.types));
 const details = computed(() =>
-  ['providers', 'batches', 'remote_orders'].flatMap(key =>
-    objects(state.value.snapshot?.[key]).map(item => ({
-      label: display(item.label || item.key || item.id || item.batch_id, '当前'),
-      occupied: item.occupied ?? item.active ?? 0,
-      limit: item.limit ?? '—',
-    })),
-  ),
+  objects(state.value.snapshot?.batches).map(item => ({
+    label: display(item.label || item.key || item.id || item.batch_id, '当前'),
+    occupied: item.occupied ?? item.active ?? 0,
+    limit: item.limit ?? '—',
+  })),
 );
 const preview = computed(() => props.actions.states.concurrencyPreview);
 
@@ -123,12 +121,10 @@ const waitReason = (value: unknown) => {
     global_capacity: '等待全局空位',
     type_capacity: '等待本类空位',
     batch_capacity: '等待当前批次空位',
-    provider_capacity: '等待平台空位',
     account_busy: '账号正由其他任务使用',
     email_busy: '邮箱资源忙碌',
     runtime_not_ready: '执行服务尚未就绪',
     concurrency_policy_migration_required: '等待配置并发迁移策略',
-    remote_order_capacity: '等待远端订单名额',
     not_due: '等待下次平台查询',
     fairness_turn: '等待公平调度轮次',
     executor_capacity: '等待执行承载空位',
@@ -294,7 +290,7 @@ const waitReason = (value: unknown) => {
         {{ display(state.snapshot.policy_revision) }} · 观察时间 {{ formatDateTime(state.snapshot.observed_at) }}
       </p>
       <p class="config-section-v2-subhelp">
-        各类型上限是上限，不预留配额，合计可以超过全局。内部同步刷新 AT、查套餐与后处理归属巡检、提链或注册父任务，复用父任务许可；独立子任务按实际动作重新排队。
+        各类型上限是上限，不预留配额，合计可以超过全局。内部同步刷新 AT、查套餐与后处理归属自动巡检或注册父任务，复用父任务许可；独立子任务按实际动作重新排队。
       </p>
       <div v-if="preview.error" class="config-tool-notice config-action-error" role="alert">
         <span>{{ preview.error }}</span>
@@ -339,8 +335,7 @@ const waitReason = (value: unknown) => {
       <details class="config-concurrency-details-v2">
         <summary>业务附加限制与计量说明</summary>
         <p class="hint">
-          注册批次并发填写正整数，提链批次与平台保留 1–50；它们与全局、类型限制同时生效。XXSYUN
-          未结束订单名额在远端等待时仍占用，本地查询间隔不占执行槽。调试保留、停止清理和已预约执行仍计入占用。
+          注册批次并发填写正整数，并与全局、类型限制同时生效。调试保留、停止清理和已预约执行仍计入占用。
         </p>
         <p class="hint">
           账号补全等待独立子任务时不重复占全局槽；HME 合并扫描按一个扫描 Run 计数；邮箱导入按实际远端交接调用计数。Sub2API

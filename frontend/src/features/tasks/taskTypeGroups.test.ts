@@ -19,12 +19,9 @@ describe('任务类型分类', () => {
 
   it('按需显示历史别名，保留已选类型、接口新增类型及零计数', () => {
     const facets = [
-      {value: 'account_inspection_item', count: 3},
       {value: 'future_type', label: '新任务', count: 0},
     ];
     const groups = taskTypeGroups(facets, ['future_type', 'bulk_terminate', 'archived_task']);
-    expect(groups.find(group => group.key === 'inspection')?.options)
-      .toContainEqual({value: 'account_inspection_item', label: '账号巡检项', count: 3});
     expect(groups.find(group => group.key === 'system')?.options.map(item => item.value)).toContain('bulk_terminate');
     expect(groups.at(-1)).toMatchObject({
       key: 'other',
@@ -33,8 +30,6 @@ describe('任务类型分类', () => {
         {value: 'archived_task', label: 'archived_task'},
       ],
     });
-    expect(taskTypeGroups([]).flatMap(group => group.options.map(item => item.value)))
-      .not.toContain('account_inspection_item');
     expect(taskTypeLabel('team_invite', 'team_invite')).toBe(label('task_type', 'team_invite'));
   });
 

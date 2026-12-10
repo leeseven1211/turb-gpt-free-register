@@ -18,7 +18,7 @@ core/proxy/supply.py      代理供应商后台补货、出口检测和固定供
 core/email/remail/order_coordinator.py  Remail 意图 CAS、原订单恢复和交付收口
 ```
 
-账号（`core/storage/accounts/`）、注册任务（`core/storage/registration/jobs_repository.py`）、邮箱池（`core/storage/email/pool_repository.py`）和 Codex 凭证（`core/storage/codex/repository.py`）实现已全部下沉到对应领域仓储；其余领域仓储按 `core/storage/{accounts,registration,email,codex,operations,extract_link,proxy}/` 归组；根部保留连接、记录、兼容导出和运行配置等跨业务基础设施。原 `core.storage.accounts`、`core.storage.registration`、`core.storage.codex`、`core.storage.email.pool` 全模块名以同名包或门面模块保留并直接从领域仓储导出，不再通过 `db_legacy` 代理。统一任务存储入口是 `core.storage.operations.store`，`core.operation_task_store` 是它的模块级兼容别名。运行配置仓库位于 `core/storage/runtime_config.py`，由 `config/runtime.py` 继续延迟调用。
+账号（`core/storage/accounts/`）、注册任务（`core/storage/registration/jobs_repository.py`）、邮箱池（`core/storage/email/pool_repository.py`）和 Codex 凭证（`core/storage/codex/repository.py`）实现已全部下沉到对应领域仓储；其余领域仓储按 `core/storage/{accounts,registration,email,codex,operations,proxy}/` 归组；根部保留连接、记录、兼容导出和运行配置等跨业务基础设施。原 `core.storage.accounts`、`core.storage.registration`、`core.storage.codex`、`core.storage.email.pool` 全模块名以同名包或门面模块保留并直接从领域仓储导出，不再通过 `db_legacy` 代理。统一任务存储入口是 `core.storage.operations.store`，`core.operation_task_store` 是它的模块级兼容别名。运行配置仓库位于 `core/storage/runtime_config.py`，由 `config/runtime.py` 继续延迟调用。
 
 ### 表
 
@@ -52,8 +52,6 @@ core/email/remail/order_coordinator.py  Remail 意图 CAS、原订单恢复和�
 | `operation_batch_controls` / `operation_batch_rounds` | 批次控制版本、冻结设置、首轮和各重跑轮的范围与汇总 |
 | `operation_batch_target_rounds` / `operation_batch_run_links` | 每账号每轮状态与精确归属的父、子及续接 Run |
 | `operation_projection_outbox` / `operation_batch_control_commands` | 持久增量结果投影、控制回执与幂等恢复 |
-| `extract_link_provider_jobs` | 按 Run 保存提链平台原单、付款材料和平台自带支付状态 |
-| `extract_link_payment_orders` | 独立支付尝试、稳定幂等键、远端订单身份、支付状态和加密恢复请求 |
 | `account_password_recoveries` | Roxy 原账号及手动改密的密文候选、执行归属和确认历史 |
 | `account_protocol_sessions` | v3 刷新 AT 使用的加密登录 Cookie、设备画像和已验证身份，绑定账号及当前邮箱，默认保存 24 小时 |
 | `account_device_profiles` | 刷新 AT、补密码和改密实际使用的加密设备画像，绑定账号及当前邮箱；不保存 Cookie，不随会话过期，换绑后不可复用 |
@@ -166,17 +164,7 @@ Task 更新同时核对最新 Run 引用，不能用等待行锁前读到的旧�
 
 每片最多写 1,000 条事件，每次从数据库最多读 128 行。事件片和读取页均以原始数据 4 MiB 为目标，超大的单条记录可以独占一片，最后一片还包含任务等元数据。每页行数据在交还数据库连接后才交给 Python 脱敏和压缩。文件完成回读校验并落盘后，归档才开启删除事务，按 Run → Task 顺序取锁，再核对记录版本、关联关系和保留条件。已有记录在此期间变更、出现活动执行或遇到锁竞争，都保留受影响数据，留给后续扫描。每个数据库阶段有 2 秒预算。
 
-大任务可以跨多个 v1 gzip 文件。前面的文件只包含事件，通过 `task_id`、`run_id` 关联，在各自提交后删除已归档事件。最后一片才清理 Task、Run 及原生日志。确认回滚时只移除本次发布且文件身份仍匹配的归档，无法确认提交结果时保留文件。后台支付对账同样先锁 Run 再锁 Task，每轮最多扫描 64 条、共用 750 毫秒，单条最多 250 毫秒，锁忙留待下轮。指定账号的对账独立查询。
-
-### 独立支付订单
-
-提链任务的 `payment_source` 在批次、任务及 Run 创建时冻结；历史记录缺字段时解释为 `native`。平台自带支付继续使用原提链状态；独立支付通过 `core/storage/extract_link/payments.py` 保存到 `extract_link_payment_orders`，跨 Run 保留稳定订单身份，不把每次重跑当成新付款。
-
-支付提交前先在事务中保存提链材料所属节点、原请求体、幂等键和所用查询凭据，再调用远端。AT 与 API Key 等恢复数据以密文保存，复用运行配置主密钥；公开摘要不返回这些内容。远端订单身份、活动尝试和共享并发通过数据库约束及事务协调，写回同时核对当前任务执行围栏。回执丢失时重放原请求，取得订单 ID 后继续查询原单，服务重启与延期执行也沿用同一记录。
-
-独立支付完成与本地 Plus 到账分别保存；独立套餐检查必须晚于本次订单提交阶段，不能使用任务最初创建后、但本次付款之前的旧检查结果确认到账。提链材料绑定具体远端节点，避免幻光父子单材料混用。
-
-重复回执仅在账号、材料指纹、API 地址和支付来源一致时关联原订单；关联记录不重复占支付名额，也不能修改原订单归属。历史清理保留未结束支付、未完成套餐核验及仍被其他任务引用的原订单，已结束记录随任务一并归档，私有请求仍保留密文。
+大任务可以跨多个 v1 gzip 文件。前面的文件只包含事件，通过 `task_id`、`run_id` 关联，在各自提交后删除已归档事件。最后一片才清理 Task、Run 及原生日志。确认回滚时只移除本次发布且文件身份仍匹配的归档，无法确认提交结果时保留文件。
 
 ### 通用邮箱子地址
 
@@ -210,11 +198,13 @@ Task 更新同时核对最新 Run 引用，不能用等待行锁前读到的旧�
 
 订单私有凭证写入 `private_json`，普通查询只返回显式安全字段白名单。只有订单号、供应商/项目/模式/库存策略匹配，且 durable 状态为 `delivered` 并已保存完整私有凭证时，协调器才向注册或换绑流程交付邮箱。`owner_kind`、`owner_id` 和稳定 `acquisition_id` 将 root 任务与 retry/resume 子任务绑定，缺少身份上下文时拒绝付费下单。核验接口只能恢复当前操作所属意图，并返回脱敏订单摘要。
 
-### 其他邮箱订单与账号巡检
+### 其他邮箱订单
 
 MailCode/Xigua 的原订单保存在 PostgreSQL，历史商品请求与幂等键一并保留。取码由 advisory lock 按 MailCode 邮箱或西瓜订单协调，锁使用独立连接池，先在池外按阶段预算排队。MailCode 原子保存取码游标与私有候选验证码，恢复时重新检查时间、有效期和取码请求身份。客户端内存缓存用于加快读取，重启时从 PostgreSQL 恢复。
 
-账号巡检复用统一任务中心的 `operation_batches`、`operation_tasks`、`operation_runs` 和 `operation_batch_items`：父任务协调、每账号子任务走共享执行预算，清单保留最初 Run 关联用于历史读取；停止操作使用子任务当前活动 Run，单独取消子任务后同步收口父任务。AT 和套餐写回同时验证当前执行 fence 与账号邮箱/Token 快照，防止旧执行覆盖后续登录或换绑结果；套餐保存失败不覆盖已经确认的新 AT。巡检不新增 SQLite 或全量 JSON 集合。
+### 已废账号清理
+
+`core/storage/accounts/cleanup.py` 使用账号列表共用的归档、Plus 和 Team 范围条件，直接删除范围内最新状态明确为已废的账号。`POST /api/accounts/delete-deactivated` 要求明确归档范围；清理保留邮箱池和操作审计，不以普通查活失败或未知状态推断已废。页面范围与操作说明见[账号操作流程](../workflows/account-operations.md#已废账号清理)。
 
 ### 字段策略：提升列 + JSONB
 
@@ -466,7 +456,7 @@ python tools/migrations/migrate_collections_to_tables.py --verify    # 逐字段
 
 准入、容量检查、必要账号检查、Run 认领及许可创建在同一连接事务完成；取消与认领竞争同一状态，提交 worker 失败按 execution ID 回滚。配置保存先取得公共准入锁，再取得配置写锁，准入在锁内从运行配置表读取已提交的新键及 revision，不依赖进程缓存。配置提交成功后唤醒调度；通知丢失由 revision 轮询补位。
 
-许可释放按 permit ID + execution ID 幂等裁决，任务字段先到终态不能提前释放清理中的许可。owner 心跳过期先待核验，结合主机与进程启动身份确认退出后回收；PID 重用或 TTL 单独不能证明可重跑。Run 恢复、提链续查与注册恢复使用同一 owner 判据，存活不明时保留许可并自动复查，数据库断连停止新准入。远端未知结果仍保留原回执，执行许可不替代邮箱、支付订单或账号事实。
+许可释放按 permit ID + execution ID 幂等裁决，任务字段先到终态不能提前释放清理中的许可。owner 心跳过期先待核验，结合主机与进程启动身份确认退出后回收；PID 重用或 TTL 单独不能证明可重跑。Run 恢复与注册恢复使用同一 owner 判据，存活不明时保留许可并自动复查，数据库断连停止新准入。远端未知结果仍保留原回执，执行许可不替代邮箱订单或账号事实。
 
 `CONCURRENCY_POLICY_REVISION=1` 与完整新策略同事务保存，旧 `ACCOUNT_BATCH_WORKERS` 仅供预览，不无声推导历史全局。既有运行配置已激活但缺该标记时显示迁移待确认并保留 queued；新空库使用 schema 建议默认值。迁移预览为只读接口，具体配置与切换步骤见 [README 并发控制](../../README.md#全局与任务类型并发)。
 

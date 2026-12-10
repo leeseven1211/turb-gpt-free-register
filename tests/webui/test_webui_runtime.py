@@ -169,16 +169,12 @@ class WebUIRuntimeTests(unittest.TestCase):
             register_handlers = stack.enter_context(patch.object(runtime, "_register_runtime_handlers"))
             register_sales_handler = stack.enter_context(patch("core.sales.runtime.register_handler"))
             start_sales_sync = stack.enter_context(patch("core.sales.runtime.start_periodic_sync"))
-            resume_extract = stack.enter_context(patch("core.extract_link.service.resume_known_remote_jobs", return_value=0))
             cleanup_roxy = stack.enter_context(
                 patch("core.browser.roxy.client.cleanup_orphaned_profiles", return_value={"found": 0})
             )
             start_sms = stack.enter_context(patch.object(runtime.sms_provider, "start_cancel_worker"))
             recover_plans = stack.enter_context(
                 patch.object(runtime.db, "recover_interrupted_plan_checks", return_value=4)
-            )
-            recover_links = stack.enter_context(
-                patch.object(runtime.db, "recover_interrupted_extract_links", return_value=5)
             )
             recover_live = stack.enter_context(
                 patch.object(runtime.db, "recover_interrupted_live_checks", return_value=6)
@@ -217,13 +213,10 @@ class WebUIRuntimeTests(unittest.TestCase):
             recover_plans.side_effect = lambda **_kwargs: startup_order.append("recover_plans") or 4
             recover_live.side_effect = lambda **_kwargs: startup_order.append("recover_live") or 6
             start_dispatcher.side_effect = lambda: startup_order.append("start_dispatcher")
-            resume_extract.side_effect = lambda: startup_order.append("resume_extract") or 0
             self.assertTrue(runtime.start_runtime(logging.getLogger("test-webui-runtime")))
             self.assertFalse(runtime.start_runtime(logging.getLogger("test-webui-runtime")))
             self.assertLess(startup_order.index("recover_plans"), startup_order.index("start_dispatcher"))
             self.assertLess(startup_order.index("recover_live"), startup_order.index("start_dispatcher"))
-            self.assertLess(startup_order.index("recover_live"), startup_order.index("resume_extract"))
-            self.assertLess(startup_order.index("recover_plans"), startup_order.index("resume_extract"))
             # Managed execution owns the deferred maintenance worker.
             backfill_proxy.assert_not_called()
 
@@ -249,7 +242,6 @@ class WebUIRuntimeTests(unittest.TestCase):
             cleanup_roxy,
             start_sms,
             recover_plans,
-            recover_links,
             recover_live,
             resume_codex,
             set_dependency_handler,
@@ -263,9 +255,9 @@ class WebUIRuntimeTests(unittest.TestCase):
             start_proxy_pool,
         ):
             self.assertEqual(1, mock.call_count, getattr(mock, "_mock_name", "mock"))
-        self.assertEqual(5, recovery_exclusions.call_count)
+        self.assertEqual(4, recovery_exclusions.call_count)
         self.assertTrue(any(
-            set(call.kwargs.get("task_types") or ()) == {"live_check", "token_refresh", "account_inspection"}
+            set(call.kwargs.get("task_types") or ()) == {"live_check", "token_refresh"}
             for call in recovery_exclusions.call_args_list
         ))
         self.assertGreaterEqual(init_operations.call_count, 1)

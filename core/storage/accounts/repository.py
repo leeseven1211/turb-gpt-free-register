@@ -938,11 +938,6 @@ def list_account_plan_check_statuses(
         "expires_at", "plan_expires_at", "plan_renews_at", "renews_at",
         "billing_period", "billing_currency", "discount_amount", "discount_type",
         "discount_expires_at", "discount_promo_campaign_id",
-        "extract_link_status", "extract_link_ok", "extract_link_type",
-        "extract_link_message", "extract_link_error",
-        "extract_link_long_url", "extract_link_copy_paste",
-        "extract_link_image_url_png", "extract_link_image_url_svg",
-        "extract_link_expires_at",
         "codex_status", "codex_error",
     )
     with _LOCK:
@@ -986,7 +981,6 @@ def list_account_plan_check_statuses(
                     "quota_error": row.get("quota_error"),
                     "quota_type": row.get("quota_type"),
                     "quota_windows": row.get("quota_windows"),
-                    "extract_link_status": row.get("extract_link_status"),
                     "codex_status": row.get("codex_status"),
                 }
                 for row in all_rows

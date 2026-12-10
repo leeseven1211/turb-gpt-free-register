@@ -6,7 +6,7 @@ import type {DashboardDeps,DailyRegistrationStatsState} from './contracts';
 
 const props=defineProps<{api:any;deps:DashboardDeps}>();
 const owner=useDashboard(props.api,props.deps);
-const {data,extract,caps,daily,dailyLoading,dailyError,dailyUpdatedAt,dailyRequestedRange,dailyDisplayedRange,dailyScopeCurrent,loading,error,updatedAt}=owner;
+const {data,caps,daily,dailyLoading,dailyError,dailyUpdatedAt,dailyRequestedRange,dailyDisplayedRange,dailyScopeCurrent,loading,error,updatedAt}=owner;
 const mounted=ref(false);
 onMounted(()=>{mounted.value=true;});
 
@@ -63,16 +63,11 @@ const remainingLeases=computed(()=>Math.max(0,num(proxy.value.active_leases)-lea
 const registrationProxyDisabled=computed(()=>caps.value?.proxy?.registration?.enabled===false);
 const proxyTone=computed(()=>num(proxy.value.active_leases)>0?'ok':'idle');
 
-const extractData=computed<any>(()=>extract.value||{});
-const extractTone=computed(()=>num(extractData.value.processing)>0?'active':'idle');
-const extractEmpty=computed(()=>num(extractData.value.all)===0&&num(extractData.value.today_extracted)===0&&num(extractData.value.processing)===0&&num(extractData.value.awaiting_payment)===0);
-
 const pulse=computed(()=>[
   {id:'email',label:'邮箱',value:emailNumber.value,badge:email.value?.status==='error'?'读取失败':num(email.value?.available)===0?'库存耗尽':`${emailNumber.value} 可用`,hint:num(email.value?.available)===0?'库存耗尽':`邮箱总量 ${fmt(emailTotal.value)}`,tone:emailTone.value,tab:'outlook'},
   {id:'accounts',label:'账号',value:fmt(accounts.value.active),badge:`${fmt(accounts.value.active)} 活跃`,hint:`归档 ${fmt(accounts.value.archived)}`,tone:'ok',tab:'accounts'},
   {id:'codex',label:'Codex',value:fmt(codex.value.total),badge:num(codex.value.pending)>0?`待导 ${fmt(codex.value.pending)}`:`${fmt(codex.value.total)} 凭证`,hint:`待导出 ${fmt(codex.value.pending)}`,tone:codexTone.value,tab:'codex'},
   {id:'plans',label:'套餐',value:fmt(plans.value.length),badge:`${fmt(plans.value.length)} 类`,hint:`${fmt(planTotal.value)} 个已归类`,tone:'ok',tab:'accounts'},
-  {id:'extract',label:'提炼',value:fmt(extractData.value.today_extracted),badge:num(extractData.value.processing)>0?`进行 ${fmt(extractData.value.processing)}`:`今日 ${fmt(extractData.value.today_extracted)}`,hint:'今日已提炼',tone:extractTone.value,tab:'extract-workbench'},
   {id:'proxy',label:'代理',value:fmt(proxy.value.active_leases),badge:num(proxy.value.active_leases)>0?`${fmt(proxy.value.active_leases)} 出口`:proxyLabel(proxy.value.platform),hint:proxyLabel(proxy.value.platform),tone:proxyTone.value,tab:'proxy-traffic'},
   {id:'jobs',label:'任务',value:fmt(activeJobs.value),badge:activeJobs.value>0?`运行 ${fmt(activeJobs.value)}`:num(todayCounts.value.failed)>0?`异常 ${fmt(todayCounts.value.failed)}`:'空闲',hint:`累计 ${fmt(jobs.value.total)}`,tone:jobTone.value,tab:'tasks'},
 ]);
@@ -223,27 +218,6 @@ defineExpose({
      <p class="ov-foot">账号 Codex 就绪 {{fmt(accounts.codex_ready)}} · 覆盖 {{pct(accounts.codex_ready,accounts.active)}}% 活跃账号</p>
     </article>
 
-    <article class="ov-card ov-card--extract" data-overview-card="extract" style="--accent:#d97706;--accent-soft:#fdf3e3">
-     <header class="ov-card-head">
-      <div class="ov-card-title">
-       <span class="ov-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 15.5 20 18l2.5 1-2.5 1L19 22l-1-2-2.5-1 2.5-1 1-2.5Z"/></svg></span>
-       <div><h3>提炼</h3><p>提链工作台</p></div>
-      </div>
-      <button type="button" class="ov-link" data-overview-action="extract" @click="go('extract-workbench')">工作台<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
-     </header>
-     <div class="ov-figure">
-      <strong>{{fmt(extractData.today_extracted)}}</strong><span>今日已提炼</span>
-      <em class="ov-chip" :class="`is-${extractTone}`">{{extractTone==='idle'?'空闲':'处理中'}}</em>
-     </div>
-     <div v-if="!extractEmpty" class="ov-mini-grid ov-mini-grid--3">
-      <div><span>Plus 已确认</span><strong>{{fmt(extractData.today_plus_confirmed)}}</strong></div>
-      <div><span>处理中</span><strong>{{fmt(extractData.processing)}}</strong></div>
-      <div><span>待支付</span><strong>{{fmt(extractData.awaiting_payment)}}</strong></div>
-     </div>
-     <p v-if="extractEmpty" class="ov-empty">今日还没有提炼任务，进入工作台即可发起。</p>
-     <p class="ov-foot">{{extractEmpty?'提链工作台空闲':`累计 ${fmt(extractData.all)} 个提炼任务`}}</p>
-    </article>
-
     <article class="ov-card ov-card--plans" data-overview-card="plans" style="--accent:#8b5cf6;--accent-soft:#f3edff">
      <header class="ov-card-head">
       <div class="ov-card-title">
@@ -366,7 +340,7 @@ defineExpose({
 .ov-skeleton-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .ov-skeleton-grid i{height:220px}
 
-.ov-pulse{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.ov-pulse{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .ov-pulse-item{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;height:40px;padding:0 11px;border:1px solid var(--ov-line);border-radius:999px;background:#fff;color:inherit;font:inherit;text-align:left;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.03);transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease,background .16s ease}
 .ov-pulse-item:hover{transform:translateY(-1px);border-color:#cfd5e3;background:#fbfcfe;box-shadow:0 4px 12px rgba(16,24,40,.06)}
 .ov-pulse-item.is-ok:hover{border-color:#b8e3d4;background:#f8fdfb}
@@ -391,7 +365,7 @@ defineExpose({
 .ov-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;align-items:stretch}
 .ov-card{position:relative;display:flex;flex-direction:column;gap:13px;min-width:0;padding:18px;border:1px solid var(--ov-line);border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.03),0 6px 18px rgba(16,24,40,.035);overflow:hidden;transition:border-color .18s ease,box-shadow .18s ease}
 .ov-card:hover{border-color:#d7dce7;box-shadow:0 2px 6px rgba(16,24,40,.04),0 10px 24px rgba(16,24,40,.055)}
-.ov-card--email,.ov-card--accounts,.ov-card--codex,.ov-card--extract,.ov-card--plans,.ov-card--proxy{grid-column:span 4}
+.ov-card--email,.ov-card--accounts,.ov-card--codex,.ov-card--plans,.ov-card--proxy{grid-column:span 4}
 .ov-card--jobs{grid-column:span 12}
 .ov-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:38px;padding-bottom:10px;border-bottom:1px solid #f1f3f8}
 .ov-card-title{display:flex;align-items:center;gap:11px;min-width:0}
@@ -477,7 +451,7 @@ defineExpose({
  .ov-pulse{display:flex;overflow-x:auto;scrollbar-width:none;gap:8px;padding-bottom:2px}
  .ov-pulse::-webkit-scrollbar{display:none}
  .ov-pulse-item{flex:0 0 auto;min-width:136px}
- .ov-card--email,.ov-card--accounts,.ov-card--codex,.ov-card--extract,.ov-card--plans,.ov-card--proxy{grid-column:span 6}
+ .ov-card--email,.ov-card--accounts,.ov-card--codex,.ov-card--plans,.ov-card--proxy{grid-column:span 6}
  .ov-task-columns{grid-template-columns:repeat(2,minmax(0,1fr))}
  .ov-task-block--wide{grid-column:1/-1}
 }
@@ -487,7 +461,7 @@ defineExpose({
 }
 @media (max-width:620px){
  .ov-grid{grid-template-columns:minmax(0,1fr)}
- .ov-card--email,.ov-card--accounts,.ov-card--codex,.ov-card--extract,.ov-card--plans,.ov-card--proxy,.ov-card--jobs{grid-column:1/-1}
+ .ov-card--email,.ov-card--accounts,.ov-card--codex,.ov-card--plans,.ov-card--proxy,.ov-card--jobs{grid-column:1/-1}
  .ov-card{padding:16px}
  .ov-figure strong{font-size:30px}
  .ov-task-columns{grid-template-columns:minmax(0,1fr)}

@@ -202,7 +202,6 @@ class InstalledRuntime:
         from core.operations import executor
         from core.registration import service
         result['account_executor'] = executor.executor.runtime_status()
-        result['extract_executor'] = executor.extract_executor.runtime_status()
         result['registration_executor'] = service.registration_executor_status()
         return result
 
@@ -294,8 +293,7 @@ def _business_counts():
     from core.operations import executor
     from core.registration import service
     from core.email.email_butler import manual_import
-    statuses = (executor.executor.runtime_status(), executor.extract_executor.runtime_status(),
-                service.registration_executor_status())
+    statuses = (executor.executor.runtime_status(), service.registration_executor_status())
     butler = manual_import.dispatcher_status()
     return {'accepted': sum(item['accepted'] for item in statuses),
             'active': sum(item['active'] for item in statuses),
@@ -314,7 +312,7 @@ def _close_executors(timeout):
     # shutdown(False) revokes queueing without an unbounded join. The executor
     # still owns its thread handles; the following join checks the real threads.
     return all(pool.close_runtime(max(0., deadline - time.monotonic()))
-               for pool in (executor.executor, executor.extract_executor)
+               for pool in (executor.executor,)
                ) and service.close_runtime_executor(max(0., deadline - time.monotonic()))
 
 

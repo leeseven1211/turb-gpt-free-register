@@ -58,8 +58,8 @@ class _Database:
             return next((row for row in self.rows if (row["permit_id"], row["execution_id"]) == tuple(self.params)), None)
         if "SELECT task_uuid FROM" in self.last:
             return {"task_uuid": "task-original"}
-        if "SELECT task_type, batches, lanes" in self.last:
-            return {"task_type": "", "batches": {}, "lanes": {}}
+        if "SELECT task_type, batches" in self.last:
+            return {"task_type": "", "batches": {}}
         return None
 
 

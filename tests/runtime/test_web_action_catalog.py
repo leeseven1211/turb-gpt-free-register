@@ -17,8 +17,8 @@ RUNTIME_TYPES = {
     "twofa_change", "account_completion", "registration_resume",
 }
 NATIVE_TYPES = {
-    "live_check", "token_refresh", "plan_check", "deactivation_mail", "extract_link",
-    "email_change", "account_inspection", "account_inspection_batch", "codex_retry",
+    "live_check", "token_refresh", "plan_check", "deactivation_mail",
+    "email_change", "codex_retry",
     "codex_token_refresh", "sentinel_maintenance_check", "sub2api_scan",
     "sub2api_sync", "sub2api_manual_upload", "c2a_session_reimport", "c2a_scan",
     "sales_sync",
@@ -47,9 +47,9 @@ def probe():
         from contracts.operation_definitions import OPERATION_DEFINITIONS, OPERATION_TYPES, READ_COMPATIBILITY_OPERATION_TYPES
 
         action_types = [task_type for definition in OPERATION_DEFINITIONS
-                        for task_type in (*definition.dispatch_types, *definition.action_only_types)]
+                        for task_type in definition.dispatch_types]
         assert len(action_types) == len(set(action_types)), "操作类型有重复声明"
-        assert READ_COMPATIBILITY_OPERATION_TYPES == {"account_inspection_item", "bulk_terminate"}
+        assert READ_COMPATIBILITY_OPERATION_TYPES == {"bulk_terminate"}
         # A Web import must not incidentally install any execution handler.
         with patch.object(task_gateway, "register_operation_handler", forbidden), \
                 patch.object(task_gateway, "register_dispatch_handler", forbidden):
@@ -85,7 +85,6 @@ def probe():
         from core.accounts import operation_handlers
         from core.accounts.liveness import service as live
         from core.accounts.plans import service as plans
-        from core.accounts.inspection import service as inspection
         from core.integrations.sub2api import jobs
         from core.operations import action_service
         from core.maintenance import sentinel
@@ -95,8 +94,6 @@ def probe():
             ("live_check", "retry"): live._retry_live_check_operation,
             ("token_refresh", "retry"): live._retry_token_refresh_operation,
             ("plan_check", "retry"): plans._retry_plan_operation,
-            ("account_inspection", "cancel"): inspection._cancel_item,
-            ("account_inspection_batch", "retry"): inspection._retry_parent,
             ("sentinel_maintenance_check", "retry"): sentinel._retry_check,
             ("sentinel_maintenance_check", "cancel"): sentinel._cancel_check,
             ("sub2api_sync", "retry"): jobs._retry,
@@ -174,7 +171,7 @@ def probe():
                 hooks[spec.name].start(worker_context)
                 break
         assert REQUIRED_DISPATCH_TYPES == set(task_gateway.registered_dispatch_types())
-        assert REQUIRED_DISPATCH_TYPES == set(action_types) - {"account_inspection_batch", "sub2api_sync"}
+        assert REQUIRED_DISPATCH_TYPES == set(action_types) - {"sub2api_sync"}
         for key, handler in before.items():
             assert task_gateway.operation_action(*key) is handler, key
         assert operation_handlers.RUNTIME_HANDLER_TYPES <= set(task_gateway.registered_operation_types())
@@ -312,7 +309,7 @@ assert not [name for name in sys.modules if name.split('.')[0] in {'config', 'co
                                    cwd=ROOT, env=env, capture_output=True, text=True, timeout=45)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         result = json.loads(completed.stdout.strip().splitlines()[-1])
-        self.assertEqual(result, {"ok": True, "task_types": 25, "route_actions": 18, "worker_catalog": True})
+        self.assertEqual(result, {"ok": True, "task_types": 22, "route_actions": 18, "worker_catalog": True})
 
     def test_fresh_web_retries_team_parent_without_execution_registration(self):
         env = {key: value for key, value in os.environ.items()

@@ -56,12 +56,10 @@ _DEFINITIONS = (
     ("twofa_change", "改 2FA", "ACCOUNT_TWOFA_CHANGE_WORKERS", 3),
     ("account_setup_retry", "多步骤账号配置", "ACCOUNT_SETUP_WORKERS", 3),
     ("email_change", "换绑邮箱", "ACCOUNT_EMAIL_CHANGE_WORKERS", 3),
-    ("account_inspection", "一键巡检", "ACCOUNT_INSPECTION_WORKERS", 3),
     ("codex_retry", "Codex 授权", "CODEX_OAUTH_WORKERS", 3),
     ("codex_token_refresh", "刷新 Codex Token", "CODEX_TOKEN_REFRESH_WORKERS", 3),
     ("sub2api_sync", "Sub2API 上传与同步", "SUB2API_SYNC_WORKERS", 3),
     ("c2a_sync", "C2A 同步", "C2A_SYNC_WORKERS", 3),
-    ("extract_link", "提链", "EXTRACT_LINK_WORKERS", 3),
     ("email_import", "邮箱导入", "EMAIL_IMPORT_WORKERS", 1),
     ("sub2api_scan", "Sub2API 异常扫描", "SUB2API_SCAN_WORKERS", 1),
     ("maintenance_check", "维护检查", "MAINTENANCE_CHECK_WORKERS", 1),
@@ -76,8 +74,6 @@ _ALIASES = {
         if operation.admission_class not in {None, name} and not operation.deferred_admission_alias
     },
 }
-_PROVIDER_KEYS = {"legacy": "EXTRACT_LINK_LEGACY_CONCURRENCY", "lumen_flow": "EXTRACT_LINK_LUMEN_FLOW_CONCURRENCY",
-                  "huanguang": "EXTRACT_LINK_HUANGUANG_CONCURRENCY", "anguang": "EXTRACT_LINK_ANGUANG_CONCURRENCY"}
 
 
 def resolve_admission_class(run: Mapping[str, Any] | str) -> AdmissionClass:
@@ -231,18 +227,13 @@ def _policy(conn) -> tuple[dict[str, int], int, bool]:
     return values, revision, raw is not None and "CONCURRENCY_POLICY_REVISION" not in raw
 
 
-def _scope_policy(classification, *, batch_key=None,batch_limit=None,provider_key=None,provider_limit=None,extra_scopes=None):
+def _scope_policy(classification, *, batch_key=None,batch_limit=None,extra_scopes=None):
     def policy(conn):
         values, revision, migration_required = _policy(conn)
         scopes = [{"kind": "global", "key": "deployment", "limit": values["GLOBAL_TASK_WORKERS"]},
                   {"kind": "type", "key": classification.key, "limit": values[classification.config_key]}]
         if batch_key is not None and batch_limit is not None:
             scopes.append({"kind": "batch", "key": str(batch_key), "limit": int(batch_limit)})
-        if provider_key is not None:
-            from core.storage import runtime_config
-            raw = runtime_config.read_values(conn=conn) or {}
-            limit = int(raw.get(_PROVIDER_KEYS.get(str(provider_key), ""), provider_limit or 1))
-            scopes.append({"kind": "provider", "key": str(provider_key), "limit": limit})
         # 动态领域约束在准入事务的同一连接读取，不能使用候选扫描时的陈旧配额。
         additional = extra_scopes(conn) if callable(extra_scopes) else extra_scopes
         scopes.extend(dict(scope) for scope in (additional or []))
@@ -253,16 +244,12 @@ def _scope_policy(classification, *, batch_key=None,batch_limit=None,provider_ke
 
 
 def observe_waiting_many(requests: list[dict], *, prepare_scopes=None) -> list[AdmissionResult]:
-    """同一观察事务仅读一次全局策略、供应商配置及活动许可。"""
+    """同一观察事务仅读一次全局策略与活动许可。"""
     if not requests:
         return []
     normalized = [{**item, "task_type": resolve_admission_class(item["task_type"]).key} for item in requests]
     def policies(conn):
         values, revision, migration_required = _policy(conn)
-        provider_values = {}
-        if any(item.get("provider_key") is not None for item in normalized):
-            from core.storage import runtime_config
-            provider_values = runtime_config.read_values(conn=conn) or {}
         prepared = prepare_scopes(conn) if prepare_scopes else {}
         result = []
         for item in normalized:
@@ -271,10 +258,6 @@ def observe_waiting_many(requests: list[dict], *, prepare_scopes=None) -> list[A
                       {"kind": "type", "key": classification.key, "limit": values[classification.config_key]}]
             if item.get("batch_key") is not None and item.get("batch_limit") is not None:
                 scopes.append({"kind": "batch", "key": str(item["batch_key"]), "limit": int(item["batch_limit"])})
-            provider = item.get("provider_key")
-            if provider is not None:
-                scopes.append({"kind": "provider", "key": str(provider),
-                    "limit": int(provider_values.get(_PROVIDER_KEYS.get(str(provider), ""), item.get("provider_limit") or 1))})
             additional = prepared.get(item["execution_key"], item.get("extra_scopes"))
             additional = additional(conn) if callable(additional) else additional
             scopes.extend(dict(scope) for scope in (additional or []))
@@ -293,18 +276,16 @@ def observe_waiting_many(requests: list[dict], *, prepare_scopes=None) -> list[A
 
 def observe_waiting(*, execution_key: str, task_type: str,
                     batch_key: str | None = None,batch_limit: int | None = None,
-                    provider_key: str | None = None,provider_limit: int | None = None,
                     run_id: int | None = None,metadata: Mapping | None = None,
                     extra_scopes: list[dict] | None = None) -> AdmissionResult:
     return observe_waiting_many([dict(execution_key=execution_key,task_type=task_type,batch_key=batch_key,
-        batch_limit=batch_limit,provider_key=provider_key,provider_limit=provider_limit,run_id=run_id,
+        batch_limit=batch_limit,run_id=run_id,
         metadata=dict(metadata or {}),extra_scopes=extra_scopes)])[0]
 
 
 def try_admit_and_claim(*, execution_key: str, task_type: str,
                         claim: Callable[[Any, str], Mapping | None], execution_id: str | None = None,
                         batch_key: str | None = None, batch_limit: int | None = None,
-                        provider_key: str | None = None, provider_limit: int | None = None,
                         run_id: int | None = None, metadata: Mapping | None = None,
                         extra_scopes: list[dict] | None = None) -> AdmissionResult:
     from core.operations import settlement
@@ -327,7 +308,7 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
             raise ConcurrencyPolicyError("concurrency_policy_invalid", "准入缺少稳定执行身份或原子认领函数")
         owner = permits.current_owner()
         read_policy = _scope_policy(classification, batch_key=batch_key, batch_limit=batch_limit,
-                                    provider_key=provider_key, provider_limit=provider_limit, extra_scopes=extra_scopes)
+                                    extra_scopes=extra_scopes)
         admission_scopes = []
 
         def policy(conn):
@@ -628,7 +609,7 @@ def get_concurrency_status(*, include_details: bool = False) -> dict[str, Any]:
         for scope in scopes:
             key = (scope["scope_kind"], scope["scope_key"])
             counts[key] = counts.get(key, 0) + int(scope["units"])
-        capacity_codes = {"global_capacity", "type_capacity", "batch_capacity", "provider_capacity", "account_busy", "resource_capacity"}
+        capacity_codes = {"global_capacity", "type_capacity", "batch_capacity", "account_busy", "resource_capacity"}
         for request in requests:
             # 释放或策略上调后，展示不得继续沿用已消退的容量标签。
             current_scopes = [dict(scope) for scope in request["scopes"]]
@@ -673,13 +654,12 @@ def get_concurrency_status(*, include_details: bool = False) -> dict[str, Any]:
               "observed_at": datetime.now(timezone.utc).isoformat(), "global": global_status,
               "types": types, "migration_required": migration_required,
               "unknown_types": unknown_types, "scheduled": scheduled,
-              "providers": [], "batches": [], "remote_orders": []}
+              "batches": []}
     try:
-        for kind, target in (("provider", "providers"), ("batch", "batches")):
+        for kind, target in (("batch", "batches"),):
             keys = sorted({row["scope_key"] for row in scopes if row["scope_kind"] == kind})
             result[target] = [{"key": key, "occupied": sum(row["units"] for row in scopes if row["scope_kind"] == kind and row["scope_key"] == key),
                                "limit": _additional_scope_limit(kind, key, requests, scopes)} for key in keys[:100]]
-        result["remote_orders"], result["remote_waiting"] = _remote_order_status()
     except Exception as exc:
         raise ConcurrencyStoreUnavailable("业务附加容量状态暂不可用") from exc
     result["queued"] = sum(row["queued"] for row in types)
@@ -692,13 +672,10 @@ status_snapshot = get_concurrency_status
 
 
 def _additional_scope_limit(kind, key, requests, scopes):
-    from core.storage import postgres, runtime_config
+    from core.storage import postgres
     from core.storage.operations import store
 
     with postgres.connect() as conn:
-        if kind == "provider":
-            raw = runtime_config.read_values(conn=conn) or {}
-            return int(raw.get(_PROVIDER_KEYS.get(key, ""), 1))
         if kind == "batch" and key.startswith("operation:"):
             with conn.cursor() as cur:
                 cur.execute(f"SELECT data->>'workers' FROM {store._table('operation_batches')} WHERE id=%s", (int(key.split(":", 1)[1]),))
@@ -712,25 +689,6 @@ def _additional_scope_limit(kind, key, requests, scopes):
         if scope["scope_kind"] == kind and scope["scope_key"] == key and scope.get("limit_snapshot"):
             return int(scope["limit_snapshot"])
     return None
-
-
-def _remote_order_status():
-    from core.storage import postgres, runtime_config
-    from core.storage.operations import store
-
-    with postgres.connect() as conn, conn.cursor() as cur:
-        raw = runtime_config.read_values(conn=conn) or {}
-        cur.execute(f"""SELECT payment_provider,COUNT(*) FROM {store._table('extract_link_payment_orders')}
-            WHERE payment_state IN ('pending','unknown') AND NOT (summary ? 'related_payment_order_id')
-            GROUP BY payment_provider""")
-        orders = [{"key": row[0], "occupied": int(row[1]),
-                   "limit": int(raw.get("EXTRACT_LINK_PAYMENT_XXSYUN_CONCURRENCY", 1)) if row[0] == "xxsyun" else None}
-                  for row in cur.fetchall()]
-        cur.execute(f"""SELECT COUNT(*) FROM {store._table('operation_runs')} r
-            JOIN {store._table('operation_tasks')} t ON t.last_run_id=r.id
-            WHERE t.task_type='extract_link' AND r.status='queued' AND r.next_attempt_at>now()""")
-        waiting = int(cur.fetchone()[0])
-    return orders, waiting
 
 
 def _queued_counts() -> tuple[dict[str, dict], list[dict], int]:
@@ -752,13 +710,11 @@ def _queued_counts() -> tuple[dict[str, dict], list[dict], int]:
             WHERE r.status='queued' AND r.cancel_requested_at IS NULL
               AND (r.next_attempt_at IS NULL OR r.next_attempt_at<=now())
               AND r.source_system<>'registration_jobs'
-              AND t.task_type<>'account_inspection_batch'
             GROUP BY t.task_type,r.data->>'registration_driver'""")
         rows = list(cur.fetchall())
         cur.execute(f"""SELECT COUNT(*) FROM {store._table('operation_runs')} r
             JOIN {store._table('operation_tasks')} t ON t.last_run_id=r.id
-            WHERE r.status='queued' AND r.cancel_requested_at IS NULL AND r.next_attempt_at>now()
-              AND t.task_type<>'extract_link'""")
+            WHERE r.status='queued' AND r.cancel_requested_at IS NULL AND r.next_attempt_at>now()""")
         scheduled = int(cur.fetchone()["count"])
         cur.execute(f"""SELECT job_type AS task_type,
                 jsonb_build_object('registration_driver',data #>> '{{config_snapshot,registration_driver}}') AS data,

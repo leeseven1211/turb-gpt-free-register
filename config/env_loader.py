@@ -46,7 +46,6 @@ SECRET_ENV_KEYS: dict[str, str] = {
     "ICLOUD_HME_API_TOKEN": "iCloud HME 本地服务 API Token（可选）",
     "ICLOUD_HME_FORWARD_IMAP_PASSWORD": "隐藏邮箱转发目标的 IMAP 应用专用密码",
     "CPA_MANAGEMENT_KEY": "CPA 管理接口密钥",
-    "EXTRACT_LINK_CDK": "提链服务 CDK",
     "SUB2API_API_KEY": "sub2api 管理接口 API Key",
     "SUB2API_API_TOKEN": "sub2api 管理接口鉴权 Token（旧配置名，兼容）",
     "C2A_API_KEY": "C2A（ChatGPT2API）管理员 Key",

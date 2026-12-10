@@ -30,17 +30,17 @@ const menuIds=()=>Array.from(document.querySelectorAll('#accountsMoreActionsV2 .
 const toolMenuIds=()=>Array.from(document.querySelectorAll('#accountsGlobalToolsV2 .toolbar-overflow-section')).map(section=>Array.from(section.querySelectorAll('button')).map(button=>button.id));
 const expectedActions=[
   ['btnCheckSelectedLiveV2','checkSelectedLive',true,'live_check'],['btnCheckSelectedPlansV2','checkSelectedPlans',true,'plan_check'],['btnCheckSelectedDeactivationMailV2','checkSelectedDeactivationMail',true,'deactivation_mail'],
-  ['btnRefreshSelectedTokenV2','refreshSelectedToken',true,'token_refresh'],['btnCompleteSelectedAccountsV2','completeSelectedAccounts',true,undefined],['btnRetrySelectedRegistrationV2','retryAccountRegistration',true,undefined],['btnRetrySelectedCodexV2','retrySelectedCodex',true,'codex_retry'],['btnExtractSelectedLinksV2','extractSelectedLinks',true,'extract_link'],
+  ['btnRefreshSelectedTokenV2','refreshSelectedToken',true,'token_refresh'],['btnCompleteSelectedAccountsV2','completeSelectedAccounts',true,undefined],['btnRetrySelectedRegistrationV2','retryAccountRegistration',true,undefined],['btnRetrySelectedCodexV2','retrySelectedCodex',true,'codex_retry'],
   ['btnAddPasswordSelectedAccountsV2','addPasswordSelectedAccounts',true,'password_setup'],['btnChangePasswordSelectedAccountsV2','changePasswordSelectedAccounts',true,'password_setup'],['btnResetPasswordSelectedAccountsV2','resetPasswordSelectedAccounts',true,'password_setup'],['btnAddTwofaSelectedAccountsV2','addTwofaSelectedAccounts',true,undefined],['btnChangeTwofaSelectedAccountsV2','changeTwofaSelectedAccounts',true,'twofa_change'],['btnEmailChangeSelectedV2','openBulkEmailChangeForSelectedAccounts',true,undefined],
   ['btnReimportSelectedC2aV2','reimportSelectedC2a',true,'c2a_sync'],['btnUploadSelectedCodexSub2V2','uploadSelectedCodexSub2',true,'sub2_upload'],['btnDownloadSelectedCpaV2','downloadSelectedCpa',true,'cpa_download'],['btnJoinTeamSelectedV2','joinSelectedAccountsToTeam',true,undefined],['btnAddSelectedAccountsToSales','addSelectedAccountsToSales',true,undefined],['btnBulkFromSelectedAccounts','bulk-from-selected-accounts',false,undefined],
-  ['btnCopySelectedEmailsV2','copySelectedAccountEmails',true,undefined],['btnCopySelectedPasswordsV2','copySelectedAccountPasswords',true,undefined],['btnCopySelectedTotpsV2','copySelectedAccountTotpSecrets',true,undefined],['btnCopySelectedTokensV2','copySelectedAccountTokens',true,undefined],['btnCopySelectedLinesV2','copySelectedAccountLines',true,undefined],['btnCopySelectedExtractLinksV2','copySelectedAccountExtractLinks',true,undefined],['btnDownloadSelectedTxtV2','downloadSelectedAccountTxt',true,undefined],['btnDownloadSelectedSessionsV2','downloadSelectedAccountSessions',true,undefined],
+  ['btnCopySelectedEmailsV2','copySelectedAccountEmails',true,undefined],['btnCopySelectedPasswordsV2','copySelectedAccountPasswords',true,undefined],['btnCopySelectedTotpsV2','copySelectedAccountTotpSecrets',true,undefined],['btnCopySelectedTokensV2','copySelectedAccountTokens',true,undefined],['btnCopySelectedLinesV2','copySelectedAccountLines',true,undefined],['btnDownloadSelectedTxtV2','downloadSelectedAccountTxt',true,undefined],['btnDownloadSelectedSessionsV2','downloadSelectedAccountSessions',true,undefined],
   ['btnArchiveSelectedAccountsV2','archiveSelectedAccounts',true,undefined],['btnMarkSelectedEmailInvalidV2','setAccountsEmailInvalid:1',true,undefined],['btnClearSelectedEmailInvalidV2','setAccountsEmailInvalid:0',true,undefined],['btnStopSelectedCodexV2','stopSelectedCodex',true,undefined],['btnDeleteSelectedAccountsV2','deleteSelectedAccounts',true,undefined],
-  ['btnAccountInspection','openAccountInspectionStart',false,undefined],['btnAccountInspectionHistory','openAccountInspectionHistory',false,undefined],['btnBulkFromAccountFilters','bulk-from-account-filters',false,undefined],['btnDeleteDeactivatedAccounts','deleteDeactivatedAccounts',false,undefined],
+  ['btnBulkFromAccountFilters','bulk-from-account-filters',false,undefined],['btnDeleteDeactivatedAccounts','deleteDeactivatedAccounts',false,undefined],
 ] as const;
 
-it('菜单保留37个操作、批量六组与全局工具两组及组内顺序',async()=>{
+it('菜单保留33个操作、批量六组与全局工具两组及组内顺序',async()=>{
   const f=fixture();await f.flush();
-  expect(document.querySelectorAll('#accountsToolbarV2 button')).toHaveLength(42);
+  expect(document.querySelectorAll('#accountsToolbarV2 button')).toHaveLength(38);
   expect(quick()).toEqual(ACCOUNT_QUICK_ACTION_DEFAULTS);
   expect(Array.from(document.querySelectorAll('#accountsMoreActionsV2 .toolbar-overflow-section-title')).map(node=>node.textContent)).toEqual(ACCOUNT_TOOLBAR_SECTIONS);
   expect(Array.from(document.querySelectorAll('#accountsGlobalToolsV2 .toolbar-overflow-section-title')).map(node=>node.textContent)).toEqual(ACCOUNT_GLOBAL_TOOL_SECTIONS);
@@ -49,12 +49,12 @@ it('菜单保留37个操作、批量六组与全局工具两组及组内顺序',
   expect(ACCOUNT_TOOLBAR_BUTTONS.map(({id,action,selection,feature})=>[id,action,selection,feature])).toEqual(expectedActions);
   expect(ACCOUNT_TOOLBAR_BUTTONS.map(item=>item.label)).toEqual([
     '查活','查套餐','封号邮件',
-    '刷新AT','补全账号','重跑注册','补Codex','提链',
+    '刷新AT','补全账号','重跑注册','补Codex',
     '补密码','修改密码','重置密码','补2FA','改2FA','换绑邮箱',
     '同步C2A','传sub2','导CPA','加入Team','加入贩卖区','已选建批',
-    '复制邮箱','复制密码','复制密钥','复制AT','复制整行','复制提链','下载TXT','下载会话',
+    '复制邮箱','复制密码','复制密钥','复制AT','复制整行','下载TXT','下载会话',
     '归档选中','标记失效','解除失效','停Codex','删除选中',
-    '启动巡检','巡检历史','筛选建批','清理已废',
+    '筛选建批','清理已废',
   ]);
   for(const item of ACCOUNT_TOOLBAR_BUTTONS){
     expect(document.querySelectorAll(`#${item.id}`)).toHaveLength(1);
@@ -81,7 +81,7 @@ it('快捷入口固定五项且点击不读取、写入或监听历史 localStor
 it('selection、pending、能力和归档恢复状态保持',async()=>{
   const f=fixture(0);await f.flush();
   button('btnCopySelectedEmailsV2').click();expect(f.invoke).not.toHaveBeenCalled();
-  for(const id of ['btnBulkFromAccountFilters','btnBulkFromSelectedAccounts','btnAccountInspection','btnAccountInspectionHistory','btnDeleteDeactivatedAccounts'])expect(button(id).disabled).toBe(false);
+  for(const id of ['btnBulkFromAccountFilters','btnBulkFromSelectedAccounts','btnDeleteDeactivatedAccounts'])expect(button(id).disabled).toBe(false);
   await wrapper!.setProps({state:{selectedCount:2,archived:true,pending:{downloadSelectedAccountSessions:true}},capabilities:{live_check:{enabled:false,reason:'无驱动'}}});
   expect(button('btnArchiveSelectedAccountsV2').textContent).toBe('恢复选中');
   expect(button('btnArchiveSelectedAccountsV2').title).toBe('解除选中账号的归档标记');
@@ -135,7 +135,7 @@ it('保留 page-level 错误边界、卸载清理和 Escape 收起焦点恢复',
   target.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
   expect(menu.open).toBe(false);expect(document.activeElement).toBe(menu.querySelector('summary'));
   const tools=document.getElementById('accountsGlobalToolsV2') as HTMLDetailsElement;
-  tools.open=true;const toolTarget=button('btnAccountInspection');toolTarget.focus();
+  tools.open=true;const toolTarget=button('btnBulkFromAccountFilters');toolTarget.focus();
   toolTarget.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
   expect(tools.open).toBe(false);expect(document.activeElement).toBe(tools.querySelector('summary'));
   wrapper!.unmount();wrapper=undefined;expect(document.querySelectorAll('#accountsToolbarV2 button')).toHaveLength(0);

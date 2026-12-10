@@ -16,10 +16,6 @@ TASK_TYPE = "task_terminate_bulk"
 OPERATION = "operation_terminate"
 
 
-class _CancellationChanged(RuntimeError):
-    pass
-
-
 def register_commands():
     task_gateway.register_operation_actions(
         TASK_TYPE, retry_handler=task_gateway.default_operation_retry,
@@ -73,19 +69,6 @@ def _item(target, status, code=None, reason="", **data):
         {"task_id": target["task_id"], "run_id": target["run_id"], **data}))
 
 
-def _cancel_inspection(target, context, command_id):
-    """原父巡检终止实为协作取消；范围固定为用户确认时的 child Run。"""
-    _checkpoint(context, command_id)
-    if not storage.cancel_children(target["children"]):
-        raise _CancellationChanged()
-    _checkpoint(context, command_id)
-    current = storage.read_target(target["task_id"], target["run_id"])
-    if current and current["last_run_id"] == target["run_id"]:
-        task_gateway._operation().reconcile_parent_task(target["task_id"])
-    task_gateway.notify_dispatch()
-    return {"ok": True, "state": "cancelling", "message": "已记录停止请求，任务将在安全检查点收口"}
-
-
 def _terminate_codex(target, run, context, command_id):
     """保留原安全 finish/local token/账号三轴投影，提交缺口可重放。"""
     from core.codex import operation_service as codex
@@ -117,14 +100,10 @@ def _apply(target, context, command_id):
         if (summary.get("termination") == "manual" and summary.get("forced") is True
                 and target["task_type"] != "codex_retry"):
             return _item(target, "updated", state=run["status"], message="原执行已终止")
-        if target["task_type"] != "account_inspection_batch" and (
-                target["task_type"] != "codex_retry" or not summary.get("forced")):
+        if target["task_type"] != "codex_retry" or not summary.get("forced"):
             return _item(target, "skipped", "target_run_changed", "原执行已经结束", state=run["status"])
     _checkpoint(context, command_id)
-    if target["task_type"] == "account_inspection_batch":
-        payload = _cancel_inspection(target, context, command_id)
-        status = 200
-    elif target["task_type"] == "codex_retry":
+    if target["task_type"] == "codex_retry":
         payload = _terminate_codex(target, run, context, command_id)
         status = 200
     else:
@@ -178,8 +157,6 @@ def _handle(context):
             continue
         try:
             item = _apply(target, context, command_id)
-        except _CancellationChanged:
-            return context.defer(delay_seconds=1, reason="bulk_target_status_changed", stage="bulk_terminate")
         except control_errors:
             raise
         except Exception as exc:

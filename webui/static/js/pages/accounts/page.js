@@ -48,6 +48,7 @@ function accountActionRemoveAcknowledged(ids, context = null) {
   const owner = accountActionOwner();
   if (owner) owner.removeAcknowledgedSelection(acknowledged);
 }
+
 function accountActionClearSelection(context = null) {
   const owner = accountActionOwner();
   if (owner) owner.clearSelection();
@@ -946,43 +947,6 @@ function _planAction(r) {
   }
   return `<button data-plan-check="${esc(r.id)}" title="查询当前套餐以及 Go、Plus 免费试用或折扣优惠">查套餐</button>`;
 }
-function _fmtExtractExpire(v) {
-  if (!v) return '';
-  const raw = String(v).trim();
-  let n = Number(raw);
-  if (!Number.isNaN(n) && n > 0) {
-    if (n > 1e12) n = Math.floor(n / 1000);
-    const d = new Date(n * 1000);
-    if (!Number.isNaN(d.getTime())) return _fmtPlanTime(d.toISOString(), false);
-  }
-  return _fmtPlanTime(raw, false) || raw;
-}
-function _extractLinkCell(r) {
-  const s = r.extract_link_status || '';
-  const err = r.extract_link_error || '';
-  const msg = r.extract_link_message || '';
-  const title = [err, msg].filter(Boolean).join('；') || r.extract_link_job_id || '';
-  if (s === 'queued') return `<span class="pill status-running" title="${esc(title)}">提链排队</span>`;
-  if (s === 'running') return `<span class="pill status-running" title="${esc(title)}">${esc(compactAccountStatus(msg, '提链中') || '提链中')}</span>`;
-  if (s === 'success') {
-    const typ = (r.extract_link_type || '').toUpperCase();
-    const label = typ ? `提链成功(${typ})` : '提链成功';
-    const shortLabel = compactAccountStatus(label, '提链成功');
-    const detail = [title || '提炼成功，可在更多菜单复制地址', shortLabel !== label ? label : ''].filter(Boolean).join('；');
-    return `<div class="extract-link-cell"><span class="pill status-success" title="${esc(detail)}">${esc(shortLabel)}</span></div>`;
-  }
-  return '';
-}
-function _extractLinkAction(r) {
-  if (accountIsDeactivated(r)) return '';
-  const s = r.extract_link_status || '';
-  if (['queued','running'].includes(s)) return `<button disabled title="${esc(r.extract_link_message || '提链任务执行中')}">提链中…</button>`;
-  const plan = (r.current_plan_type || r.plan_type || '').toString().toLowerCase();
-  const eligible = plan === 'free' && _isFreeTrialPromotion(r);
-  if (!eligible) return '';
-  const failedReason = s === 'failed' ? (r.extract_link_error || r.extract_link_message || '') : '';
-  return `<button class="good" data-extract-link="${esc(r.id)}" title="${esc(failedReason ? '重新提链；上次失败原因：' + failedReason : '为已确认 Plus 免费试用资格的 free 账号创建提链任务')}">提链</button>`;
-}
 function _codexAction(r) {
   if (accountIsDeactivated(r)) return '';
   const s = r.codex_status || '';
@@ -1116,10 +1080,6 @@ function _accountsV2MoreMenu(r) {
     : retry?.available && !deactivated
       ? `<button type="button" data-account-registration-retry="${esc(r.id)}" title="${esc(retry.reason || '复用原注册记录，继续未完成步骤')}">${esc(retry.label || '重跑注册')}</button>`
       : retry ? `<button type="button" title="${esc(retry.reason || '当前没有可重跑的原注册任务')}" disabled>重跑注册</button>` : '';
-  const extractCopy = (String(r.extract_link_status || '').toLowerCase() === 'success' || r.extract_link_ok === true)
-    && (r.extract_link_long_url || r.extract_link_copy_paste)
-    ? cbtn('复制提炼地址', r.extract_link_long_url || r.extract_link_copy_paste, 'account-menu-copy')
-    : '';
   const groups = [
     {
       title: '凭据与查看',
@@ -1127,7 +1087,6 @@ function _accountsV2MoreMenu(r) {
         `<button type="button" data-account-copy-secret="copy_line" data-account-id="${esc(r.id)}">复制整行</button>`,
         r.has_account_password ? `<button type="button" data-account-copy-secret="account_password" data-account-id="${esc(r.id)}">复制账号密码</button>` : '',
         `<button type="button" data-account-copy-secret="chatgpt_session" data-account-id="${esc(r.id)}" title="复制已保存的浏览器 session JSON">复制 Session</button>`,
-        extractCopy,
         `<button type="button" data-account-task-history="${esc(r.email)}" title="在任务实例中查看该账号的 Codex 补跑、查活、AT 刷新、套餐和封号邮件历史">任务记录</button>`,
       ],
     },
@@ -1150,7 +1109,6 @@ function _accountsV2MoreMenu(r) {
         deactivated ? '' : `<button type="button" onclick="checkSelectedLive([Number('${esc(r.id)}')], this); return false;" title="只在线验证现有 Token；不会发送邮箱验证码或刷新 AT">查活</button>`,
         deactivated ? '' : `<button type="button" onclick="refreshSelectedToken([Number('${esc(r.id)}')], this); return false;" title="${esc(accountAtRefreshUiSettings().title)}">刷新AT</button>`,
         _planAction(r),
-        _extractLinkAction(r),
         _codexAction(r),
         `<button type="button" data-account-email-invalid="${esc(r.id)}" data-invalid="${r.email_invalid === true ? '0' : '1'}" title="仅更新独立邮箱失效标记，不修改 OpenAI 账号状态">${r.email_invalid === true ? '解除邮箱失效' : '标记邮箱失效'}</button>`,
         `<button type="button" data-account-archive="${esc(r.id)}" data-archived="${r.archived ? '0' : '1'}" title="${r.archived ? '解除账号的归档标记' : '给账号加上归档标记'}">${r.archived ? '恢复' : '归档'}</button>`,
@@ -1334,7 +1292,6 @@ function _accountDetailMarkup(r) {
       ${_accountDetailState('当前套餐', plan, plan.toLowerCase() === 'free' ? 'info' : 'success', r.plan_checked_at ? `检查于 ${_fmtPlanTime(r.plan_checked_at)}` : '')}
       ${countryDisplays.length ? _accountCountryDetailMarkup(r, countryDisplays) : _accountPromotionGroups(promotionDisplay.items).map(group => _accountDetailState(`${_promotionPlanLabel(group.plan)} 优惠`, _accountPromotionGroupLabel(group), _accountPromotionTone(group.lead), _accountPromotionGroupDetail(group, promotionDisplay.context))).join('')}
       ${_accountDetailState('Codex', codex.label === '-' ? '未授权' : codex.label, codexTone, codex.secondaryTitle)}
-      ${r.extract_link_message ? _accountDetailState('提链进度', r.extract_link_message) : ''}
       ${_accountDetailState('套餐检查', r.plan_checked_at ? _fmtPlanTime(r.plan_checked_at) : '未检查')}
     </div>
   </div>`;
@@ -1391,7 +1348,7 @@ function createAccountVuePresentation() {
       quota: _quotaCell, promotion: _promotionCell, totp: _totpCellV2, risk: _deactivationMailCell,
       time: _accountTimesCellV2},
     passwordAuthDisplay: _accountPasswordAuthDisplay,
-    plan: _planCell, extractLink: _extractLinkCell, codex: _codexCellV2, menu: _accountsV2MoreMenu,
+    plan: _planCell, codex: _codexCellV2, menu: _accountsV2MoreMenu,
     compactStatus: compactAccountStatus, codexDisplay: accountCodexDisplay,
     healthDisplay: accountHealthDisplay, statusLines: accountStatusLines, detailMarkup: _accountDetailMarkup,
     emailInvalidBadge: _accountEmailInvalidBadge, registrationDriverLabel: accountRegistrationDriverLabel,
@@ -1488,12 +1445,6 @@ async function copySelectedAccountLines(context = null) {
   return window.AccountsPage.invokeAction('copySelectedAccountLines', context);
 }
 
-async function copySelectedAccountExtractLinks(context = null) {
-  context = captureAccountActionContext(context);
-  if (!window.AccountsPage?.isReady?.()) { showToast('账号列表正在加载，请稍后重试'); return; }
-  return window.AccountsPage.invokeAction('copySelectedAccountExtractLinks', context);
-}
-
 async function copySelectedAccountPasswords(context = null) {
   context = captureAccountActionContext(context);
   if (!window.AccountsPage?.isReady?.()) { showToast('账号列表正在加载，请稍后重试'); return; }
@@ -1534,18 +1485,6 @@ async function checkOnePlan(id, btn, context = null) {
   context = captureAccountActionContext(context, [id]);
   if (!context || !window.AccountsPage?.isReady()) { showToast('账号列表正在加载，请稍后重试'); return; }
   return window.AccountsPage.invokeAction('plan-check', context, btn);
-}
-
-async function extractOneLink(id, btn, context = null) {
-  context = captureAccountActionContext(context, [id]);
-  if (!context || !window.AccountsPage?.isReady()) { showToast('账号列表正在加载，请稍后重试'); return; }
-  return window.AccountsPage.invokeAction('extract-link', context, btn);
-}
-
-async function extractSelectedLinks(context = null) {
-  context = captureAccountActionContext(context);
-  if (!context || !window.AccountsPage?.isReady()) { showToast('账号列表正在加载，请稍后重试'); return; }
-  return window.AccountsPage.invokeAction('extractSelectedLinks', context, null);
 }
 
 async function uploadSelectedCodexSub2(context = null) {
@@ -1710,6 +1649,12 @@ async function copySelectedAccountTokens(context = null) {
 
 // Vue passes an action descriptor and immutable public data. No fake event,
 // selection injection, or request-time lookup of the legacy account array.
+function deleteDeactivatedAccounts(context = null) {
+  context = captureAccountActionContext(context);
+  if (!context || !window.AccountsPage?.isReady()) { showToast('账号列表正在加载，请稍后重试'); return; }
+  return window.AccountsPage.invokeAction('deleteDeactivatedAccounts', context);
+}
+
 function invokeAccountAction(action, suppliedContext, trigger = null) {
   const context = captureAccountActionContext(suppliedContext);
   if (!context) throw new Error('账号动作上下文不可用，请刷新后重试');
@@ -1742,12 +1687,11 @@ function invokeAccountAction(action, suppliedContext, trigger = null) {
     });
   }
   if (name === 'bulk-from-account-filters' || name === 'bulk-from-selected-accounts') return BulkTasks.fromAccounts(name === 'bulk-from-selected-accounts', 'plan_check', {ids:[...context.accountIds],query:context.querySnapshot});
-  if (name === 'openAccountInspectionHistory') return window.AccountsPage.openInspectionHistory(trigger);
   const bulk = {
     copySelectedAccountTokens, copySelectedAccountLines, copySelectedAccountEmails,
-    copySelectedAccountExtractLinks, copySelectedAccountPasswords, copySelectedAccountTotpSecrets,
+    copySelectedAccountPasswords, copySelectedAccountTotpSecrets,
     downloadSelectedAccountTxt, downloadSelectedAccountSessions, downloadSelectedCpa,
-    checkSelectedPlans, extractSelectedLinks, uploadSelectedCodexSub2,
+    checkSelectedPlans, uploadSelectedCodexSub2,
     checkSelectedDeactivationMail, setupSelectedAccounts, addPasswordSelectedAccounts,
     addTwofaSelectedAccounts, changePasswordSelectedAccounts, changeTwofaSelectedAccounts,
     completeSelectedAccounts, stopSelectedCodex, retrySelectedCodex,
@@ -1760,7 +1704,6 @@ function invokeAccountAction(action, suppliedContext, trigger = null) {
   if (name === 'reimportSelectedC2a') return openC2aReimportConfirm(ids, trigger, context);
   if (name === 'openBulkEmailChangeForSelectedAccounts') return openBulkEmailChangeModal(ids, trigger, context);
   if (name === 'setAccountsEmailInvalid') return setAccountsEmailInvalid(null, value !== '0', trigger, context);
-  if (name === 'openAccountInspectionStart') return openAccountInspectionStart(context, trigger);
   if (name === 'deleteDeactivatedAccounts') return deleteDeactivatedAccounts(context);
   if (name === 'joinSelectedAccountsToTeam') {
     if (!context.accountIds.length) { showToast('请先选择账号'); return; }
@@ -1783,12 +1726,10 @@ function invokeAccountAction(action, suppliedContext, trigger = null) {
   if (name === 'account-archive') return archiveOneAccount(id, value === '1', trigger, context);
   if (name === 'account-restore') return restoreDeactivatedAccount(id, trigger, context);
   if (name === 'account-email-invalid') return setAccountsEmailInvalid([id], value === '1', trigger, context);
-  if (name === 'extract-link') return extractOneLink(id, trigger, context);
   if (name === 'account-task-history') return window.TaskCenter.open({filters: {target: email}});
   if (name === 'codex-stop') return stopOneAccountCodex(email, trigger, context);
   if (name === 'codex-reset-retrying') return resetOneAccountCodex(email, trigger, context);
   if (name === 'codex-retry') return retryOneAccountCodex(email, trigger, context);
-  if (name === 'qr-url') { if (!value) { showToast('二维码地址为空'); return; } return openQrModal(value); }
   if (name === 'copy-id') return copyText(copyStore.get(value));
   throw new Error(`未支持的账号动作：${name}`);
 }

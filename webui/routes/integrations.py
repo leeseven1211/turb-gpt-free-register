@@ -19,12 +19,10 @@ from core.storage import admin_repository
 from core.codex import operation_service as codex_operation_service, retry_service as codex_retry_service, token_refresh_service as codex_token_refresh_service
 from core import db
 from core.accounts.deactivation import mail_scan as deactivation_mail_service
-from core.extract_link import service as extract_link_service
 from core.accounts.liveness import service as live_check_service
 from core import operation_task_store
 from core.accounts.plans import service as plan_check_service
 from core.registration import service as svc
-from core.extract_link.huanguang.client import HuanguangQuotaError
 from core.operations.errors import classify_task_error
 from config import codex as codex_config
 from webui import config_editor
@@ -136,114 +134,6 @@ def create_integrations_blueprint(context: WebUIContext):
         except Exception as exc:
             logger.exception("获取 Roxy 团队/工作区失败")
             return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"}), 500
-
-    @bp.get("/api/extract-link/types")
-    def api_extract_link_types():
-        """代理读取提链服务当前启用的类型，不要求配置 CDK。"""
-        try:
-            return jsonify(extract_link_service.query_link_types())
-        except Exception as exc:
-            logger.warning("读取提链类型失败：%s", type(exc).__name__)
-            return jsonify({"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:300]}"}), 400
-
-    @bp.get("/api/extract-link/huanguang/cdk-quota")
-    def api_huanguang_cdk_quota():
-        """只读查询已保存的提链和扫码 CDK，不接受草稿密钥。"""
-        def response(payload, status=200):
-            result = jsonify(payload)
-            result.status_code = status
-            result.headers["Cache-Control"] = "no-store"
-            return result
-
-        if request.args or request.content_length:
-            return response({"ok": False, "error": "此接口仅查询已保存的 CDK，不接受查询参数或草稿密钥"}, 400)
-        try:
-            quota = extract_link_service.query_huanguang_cdk_quota()
-            if not isinstance(quota, dict) or quota.get("ok") is not True:
-                raise ValueError("额度结果未确认")
-            return response(quota)
-        except Exception as exc:
-            logger.warning("查询幻光 CDK 剩余次数失败：%s", type(exc).__name__)
-            return response({"ok": False, "error": "无法确认幻光 CDK 剩余次数，请检查已保存的 CDK 或稍后重试"}, 503)
-
-    @bp.post("/api/extract-link/huanguang/xxsyun-quota")
-    def api_huanguang_xxsyun_quota():
-        """查询幻光备用扫码剩余次数，不保存草稿 Key。"""
-        def response(payload, status=200):
-            result = jsonify(payload)
-            result.status_code = status
-            result.headers["Cache-Control"] = "no-store"
-            return result
-
-        data = request.get_json(silent=True)
-        if (not isinstance(data, dict) or set(data) - {"api_key"}
-                or ("api_key" in data and (not isinstance(data["api_key"], str) or len(data["api_key"]) > 512))):
-            return response({"ok": False, "error": "查询参数无效，请检查 XXSYUN API Key",
-                             "error_code": "config_invalid", "code": "config_invalid"}, 400)
-        try:
-            return response(extract_link_service.query_huanguang_xxsyun_quota(api_key=data.get("api_key")))
-        except HuanguangQuotaError as exc:
-            logger.warning("查询 XXSYUN 剩余次数失败：%s", exc.error_code)
-            return response({"ok": False, "error": str(exc), "error_code": exc.error_code, "code": exc.error_code}, 400)
-        except Exception as exc:
-            logger.warning("查询 XXSYUN 剩余次数失败：%s", type(exc).__name__)
-            return response({"ok": False, "error": "查询未成功，请核对 XXSYUN API Key 或在平台查看剩余次数",
-                             "error_code": "query_failed", "code": "query_failed"}, 400)
-
-    @bp.post("/api/extract-link/payments/xxsyun/balance")
-    def api_xxsyun_payment_balance():
-        """只读查询独立支付积分，区分已保存、草稿与明确清空的 Key。"""
-        def response(payload, status=200):
-            result = jsonify(payload)
-            result.status_code = status
-            result.headers["Cache-Control"] = "no-store"
-            return result
-
-        data = request.get_json(silent=True)
-        if (request.query_string or not isinstance(data, dict) or set(data) - {"api_key"}
-                or ("api_key" in data and (not isinstance(data["api_key"], str) or len(data["api_key"]) > 512))):
-            return response({"ok": False, "error": "查询参数无效，请检查 XXSYUN API Key",
-                             "error_code": "config_invalid", "code": "config_invalid"}, 400)
-        try:
-            from core.payments.runtime import query_xxsyun_balance
-
-            balance = query_xxsyun_balance(api_key=data.get("api_key"))
-            if not isinstance(balance, dict) or balance.get("ok") is not True or not isinstance(balance.get("balance"), dict):
-                return response({"ok": False, "error": "上游积分响应无效，请稍后重试",
-                                 "error_code": "invalid_response", "code": "invalid_response"}, 400)
-            return response(balance)
-        except Exception as exc:
-            code = str(getattr(exc, "code", "") or "query_failed")
-            logger.warning("查询独立 XXSYUN 积分失败：%s", code)
-            retry_after = getattr(exc, "retry_after_seconds", 0)
-            return response({"ok": False, "error": "查询积分未成功，请核对 XXSYUN 配置或稍后重试",
-                             "error_code": code, "code": code,
-                             "retry_after_seconds": retry_after if type(retry_after) is int and retry_after >= 0 else 0}, 400)
-
-    @bp.get("/api/extract-link/huanguang/cdk-quota/<kind>")
-    def api_huanguang_single_cdk_quota(kind):
-        """独立查询一项已保存 CDK，拒绝查询参数和请求正文。"""
-        def response(payload, status=200):
-            result = jsonify(payload)
-            result.status_code = status
-            result.headers["Cache-Control"] = "no-store"
-            return result
-
-        if kind not in {"extraction", "payment"} or request.query_string or request.get_data():
-            return response({"ok": False, "error": "此接口仅查询指定的已保存 CDK，不接受查询参数或请求正文",
-                             "error_code": "config_invalid", "code": "config_invalid"}, 400)
-        try:
-            quota = extract_link_service.query_huanguang_saved_cdk_quota(kind)
-            if not isinstance(quota, dict) or quota.get("ok") is not True or not isinstance(quota.get("quota"), dict):
-                raise HuanguangQuotaError("invalid_response", credential=kind)
-            return response(quota)
-        except HuanguangQuotaError as exc:
-            logger.warning("查询幻光单项 CDK 剩余次数失败：%s", exc.error_code)
-            return response({"ok": False, "error": str(exc), "error_code": exc.error_code, "code": exc.error_code}, 503)
-        except Exception as exc:
-            logger.warning("查询幻光单项 CDK 剩余次数失败：%s", type(exc).__name__)
-            error = HuanguangQuotaError("query_failed", credential=kind)
-            return response({"ok": False, "error": str(error), "error_code": error.error_code, "code": error.error_code}, 503)
 
     @bp.get("/api/icloud-hme/accounts")
     def api_icloud_hme_accounts():

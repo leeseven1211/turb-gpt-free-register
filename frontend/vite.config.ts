@@ -20,7 +20,6 @@ export default defineConfig({
         proxy: fileURLToPath(new URL('./src/proxy.ts', import.meta.url)),
         dashboard: fileURLToPath(new URL('./src/dashboard.ts', import.meta.url)),
         registration: fileURLToPath(new URL('./src/registration.ts', import.meta.url)),
-        extract: fileURLToPath(new URL('./src/extract.ts', import.meta.url)),
         teams: fileURLToPath(new URL('./src/teams.ts', import.meta.url)),
       },
       formats: ['es'],

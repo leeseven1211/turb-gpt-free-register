@@ -7,7 +7,7 @@ export interface AccountToolbarButton {id:string;label:string;section:string;sco
 export type AccountToolbarInvoke=(descriptor:string,context:AccountActionContext,trigger:HTMLElement)=>unknown|Promise<unknown>;
 
 export const ACCOUNT_TOOLBAR_SECTIONS=Object.freeze(['状态检测','修复与补全','密码与安全','同步与流转','复制与导出','标记与高危']);
-export const ACCOUNT_GLOBAL_TOOL_SECTIONS=Object.freeze(['巡检与建批','全局清理']);
+export const ACCOUNT_GLOBAL_TOOL_SECTIONS=Object.freeze(['批次创建','全局清理']);
 export const ACCOUNT_TOOLBAR_BUTTONS:readonly Readonly<AccountToolbarButton>[]=Object.freeze([
   // 状态检测
   Object.freeze({id:'btnCheckSelectedLiveV2',label:'查活',section:'状态检测',scope:'batch',action:'checkSelectedLive',className:'jobs-tb-btn',title:'只在线验证选中账号现有 Token，不发送邮箱验证码或刷新 AT',selection:true,feature:'live_check'}),
@@ -19,7 +19,6 @@ export const ACCOUNT_TOOLBAR_BUTTONS:readonly Readonly<AccountToolbarButton>[]=O
   Object.freeze({id:'btnCompleteSelectedAccountsV2',label:'补全账号',section:'修复与补全',scope:'batch',action:'completeSelectedAccounts',className:'jobs-tb-btn',title:'按配置补全选中账号的密码、套餐、2FA 和 Codex，刷新 AT 是否包含由配置决定',selection:true}),
   Object.freeze({id:'btnRetrySelectedRegistrationV2',label:'重跑注册',section:'修复与补全',scope:'batch',action:'retryAccountRegistration',className:'jobs-tb-btn',title:'找到选中账号的原注册任务，按当前进度继续注册或补跑缺失步骤',selection:true}),
   Object.freeze({id:'btnRetrySelectedCodexV2',label:'补Codex',section:'修复与补全',scope:'batch',action:'retrySelectedCodex',className:'jobs-tb-btn',title:'给选中的账号批量补跑 Codex 授权',selection:true,feature:'codex_retry'}),
-  Object.freeze({id:'btnExtractSelectedLinksV2',label:'提链',section:'修复与补全',scope:'batch',action:'extractSelectedLinks',className:'jobs-tb-btn',title:'仅给已确认 Plus 免费试用资格的 free 账号批量提链，折扣优惠会跳过',selection:true,feature:'extract_link'}),
 
   // 密码与安全
   Object.freeze({id:'btnAddPasswordSelectedAccountsV2',label:'补密码',section:'密码与安全',scope:'batch',action:'addPasswordSelectedAccounts',className:'jobs-tb-btn',title:'只给选中账号补充登录密码',selection:true,feature:'password_setup'}),
@@ -43,7 +42,6 @@ export const ACCOUNT_TOOLBAR_BUTTONS:readonly Readonly<AccountToolbarButton>[]=O
   Object.freeze({id:'btnCopySelectedTotpsV2',label:'复制密钥',section:'复制与导出',scope:'batch',action:'copySelectedAccountTotpSecrets',className:'jobs-tb-btn',title:'复制选中账号的 2FA 密钥（Authenticator 密钥），不是 6 位验证码，每个账号一行',selection:true}),
   Object.freeze({id:'btnCopySelectedTokensV2',label:'复制AT',section:'复制与导出',scope:'batch',action:'copySelectedAccountTokens',className:'jobs-tb-btn',title:'复制选中账号的 AT，每个账号一行',selection:true}),
   Object.freeze({id:'btnCopySelectedLinesV2',label:'复制整行',section:'复制与导出',scope:'batch',action:'copySelectedAccountLines',className:'jobs-tb-btn',title:'复制选中账号的账号、密码和 2FA，每个账号一行',selection:true}),
-  Object.freeze({id:'btnCopySelectedExtractLinksV2',label:'复制提链',section:'复制与导出',scope:'batch',action:'copySelectedAccountExtractLinks',className:'jobs-tb-btn',title:'复制选中账号已成功生成的提炼地址，每个地址一行',selection:true}),
   Object.freeze({id:'btnDownloadSelectedTxtV2',label:'下载TXT',section:'复制与导出',scope:'batch',action:'downloadSelectedAccountTxt',className:'jobs-tb-btn',title:'把选中账号的完整整行保存为 TXT 文件，每个账号一行',selection:true}),
   Object.freeze({id:'btnDownloadSelectedSessionsV2',label:'下载会话',section:'复制与导出',scope:'batch',action:'downloadSelectedAccountSessions',className:'jobs-tb-btn',title:'把选中账号已保存的 Session 按每个账号一个 JSON 打包为 ZIP，缺失账号列入结果清单',selection:true}),
 
@@ -55,9 +53,7 @@ export const ACCOUNT_TOOLBAR_BUTTONS:readonly Readonly<AccountToolbarButton>[]=O
   Object.freeze({id:'btnDeleteSelectedAccountsV2',label:'删除选中',section:'标记与高危',scope:'batch',action:'deleteSelectedAccounts',className:'jobs-tb-btn jobs-tb-btn--danger',title:'删除选中的本地账号和 Token 记录',selection:true}),
 
   // 全局工具（不依赖勾选）
-  Object.freeze({id:'btnAccountInspection',label:'启动巡检',section:'巡检与建批',scope:'global',action:'openAccountInspectionStart',className:'jobs-tb-btn',title:'按当前账号范围启动批量巡检任务',selection:false}),
-  Object.freeze({id:'btnAccountInspectionHistory',label:'巡检历史',section:'巡检与建批',scope:'global',action:'openAccountInspectionHistory',className:'jobs-tb-btn',title:'打开账号巡检历史，查看当前账号范围的巡检记录',selection:false}),
-  Object.freeze({id:'btnBulkFromAccountFilters',label:'筛选建批',section:'巡检与建批',scope:'global',action:'bulk-from-account-filters',className:'jobs-tb-btn',title:'按当前账号筛选条件创建批次，不改变当前列表筛选',selection:false}),
+  Object.freeze({id:'btnBulkFromAccountFilters',label:'筛选建批',section:'批次创建',scope:'global',action:'bulk-from-account-filters',className:'jobs-tb-btn',title:'按当前账号筛选条件创建批次，不改变当前列表筛选',selection:false}),
   Object.freeze({id:'btnDeleteDeactivatedAccounts',label:'清理已废',section:'全局清理',scope:'global',action:'deleteDeactivatedAccounts',className:'jobs-tb-btn jobs-tb-btn--danger',title:'清理确认范围内的全部已废账号，不受勾选、搜索或分页限制',selection:false}),
 ]);
 

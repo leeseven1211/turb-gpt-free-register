@@ -86,7 +86,7 @@ def _compact_account_for_list(row: dict) -> dict:
 
     原则：
     - 不返回完整 Token / Token 预览 / TOTP Secret。
-    - 时间戳、错误原因、提链详情等只在前端确实要展示时返回；空值不返回。
+    - 时间戳、错误原因等只在前端确实要展示时返回；空值不返回。
     - 复制/下载敏感内容时再通过 /secret 接口按需读取。
     """
     out = {
@@ -149,11 +149,6 @@ def _compact_account_for_list(row: dict) -> dict:
         "live_check_status", "live_check_error", "live_check_http_status", "live_checked_at",
         # 最近一次认证的低敏状态；完整认证上下文不进入列表。
         "last_auth_method", "last_auth_fallback_used",
-        # 提链成功/失败时才需要。
-        "extract_link_status", "extract_link_ok", "extract_link_type", "extract_link_message", "extract_link_error",
-        "extract_link_failed_types", "extract_link_last_failed_type", "extract_link_last_failed_at",
-        "extract_link_long_url", "extract_link_copy_paste", "extract_link_image_url_png",
-        "extract_link_image_url_svg", "extract_link_expires_at",
         # Codex 状态提示。
         "codex_error",
         # 封号邮件信号缓存（不包含邮件正文和任何凭据）。
@@ -198,10 +193,6 @@ def _account_secret_value(row: dict, field: str) -> str:
     field = (field or "").strip()
     if field == "email":
         return str(row.get("email") or "").strip()
-    if field == "extract_link":
-        if str(row.get("extract_link_status") or "").lower() != "success" and row.get("extract_link_ok") is not True:
-            return ""
-        return str(row.get("extract_link_long_url") or row.get("extract_link_copy_paste") or "").strip()
     if field == "access_token":
         return str(row.get("access_token") or "")
     if field == "copy_line":
@@ -215,7 +206,7 @@ def _account_secret_value(row: dict, field: str) -> str:
         return f"{row.get('email') or ''}----{password}" if password else ""
     if field == "totp_secret":
         return str(row.get("totp_secret") or "")
-    raise ValueError("field 仅支持 email/extract_link/access_token/copy_line/account_credentials_line/account_password/account_password_line/totp_secret/chatgpt_session")
+    raise ValueError("field 仅支持 email/access_token/copy_line/account_credentials_line/account_password/account_password_line/totp_secret/chatgpt_session")
 
 
 def _account_password(row: dict) -> str:

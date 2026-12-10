@@ -433,7 +433,7 @@ class OperationRouteMigrationPhase2Tests(unittest.TestCase):
         client = self._client()
         task_types = (
             "live_check", "token_refresh", "plan_check", "deactivation_mail",
-            "extract_link", "codex_token_refresh",
+            "codex_token_refresh",
         )
         registered = []
         try:

@@ -109,7 +109,6 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
             stack.enter_context(patch.object(plans, "check_account_plan", side_effect=query))
             stack.enter_context(patch.object(plans, "_wait_for_rate_slot"))
             stack.enter_context(patch.object(plans, "_log_plan_result"))
-            stack.enter_context(patch.object(plans, "_reconcile_extract_payment_after_plan"))
             auth = stack.enter_context(patch.object(liveness, "_run_live_check", side_effect=refresh or self.refresh))
             context = self.run_admitted(task, plans._handle_plan_operation)
         return operation.get_run(context.run_id), auth, context

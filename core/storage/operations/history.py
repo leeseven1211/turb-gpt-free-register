@@ -23,7 +23,7 @@ _EVENT_ROWS = 1000
 _PAGE_BYTES = 4 * 1024 * 1024
 _READ_ROWS = 128
 _SECTIONS = ("tasks", "runs", "events", "resources", "leases", "batch_items", "batches",
-             "projection_queue", "dependencies", "extract_link_payment_orders",
+             "projection_queue", "dependencies",
              "diagnostic_revisions", "diagnostic_manifests")
 
 
@@ -54,20 +54,6 @@ def _eligible_tasks():
       AND NOT (task.data ? 'bulk_target_round_id')
       AND task.completed_at IS NOT NULL
       AND task.completed_at < %s
-      AND NOT EXISTS (
-          SELECT 1 FROM {table('extract_link_payment_orders')} payment
-          WHERE payment.task_id=task.id
-            AND (payment.payment_state IN ('pending','unknown')
-              OR (payment.payment_state='succeeded'
-                AND COALESCE(payment.summary->>'plus_verification_status', '')
-                    NOT IN ('confirmed','not_applicable')))
-      )
-      AND NOT EXISTS (
-          SELECT 1 FROM {table('extract_link_payment_orders')} original
-          JOIN {table('extract_link_payment_orders')} linked
-            ON linked.summary->>'related_payment_order_id'=original.id::text
-          WHERE original.task_id=task.id AND linked.task_id<>task.id
-      )
       AND NOT EXISTS (
           SELECT 1 FROM {table('operation_runs')} uncertain_run
           WHERE uncertain_run.task_id=task.id
@@ -257,7 +243,7 @@ def _crossed_task_ids(cur, task_ids, event_ids, partial):
         params.append(task_ids)
     relations = [('operation_events', 'run_id', event_scope)]
     if not partial:
-        for relation, column in (('operation_batch_items', 'run_id'), ('extract_link_payment_orders', 'origin_run_id')):
+        for relation, column in (('operation_batch_items', 'run_id'),):
             relations.append((relation, column, f'child.task_id=ANY(%s) OR child.{column} IN ({run_scope})'))
             params.extend((task_ids, task_ids))
     selects = [
@@ -336,9 +322,6 @@ def _sections(task_ids, batch_ids, event_ids):
         'batches': Section('operation_batches', 'id=ANY(%s)', (batch_ids,)),
         'projection_queue': Section('operation_projection_queue', 'batch_id=ANY(%s)', (batch_ids,)),
         'dependencies': Section('operation_task_dependencies', dependency, (task_ids,)),
-        'extract_link_payment_orders': Section('extract_link_payment_orders', 'task_id=ANY(%s)', (task_ids,)),
-        # This relation is a version guard only. Its payload never enters the archive.
-        'provider_jobs': Section('extract_link_provider_jobs', related_run, (task_ids,), ('run_id',)),
     }
 
 
@@ -360,8 +343,6 @@ class Piece:
         with _database() as conn, conn.cursor() as cur:
             for name in ('runs', 'tasks', 'batches', 'diagnostic_revisions', 'diagnostic_manifests'):
                 self.expected[name] = self.sections[name].versions(cur)
-            if not partial:
-                self.expected['provider_jobs'] = self.sections['provider_jobs'].versions(cur)
             if self.expected['tasks'] != {(row['id'],): row['version'] for row in candidates}:
                 raise SnapshotChanged
             if set(self.expected['batches']) != {(i,) for i in self.batch_ids}:
@@ -429,10 +410,6 @@ class Piece:
         with _database() as conn, conn.cursor() as cur:
             # Keep simultaneous maintenance and non-FK writers out only for the short delete transaction.
             if self.task_ids:
-                cur.execute('SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0)) AS ok',
-                            (f'{common._schema_name()}:independent-payment:xxsyun',))
-                if not cur.fetchone()['ok']:
-                    raise SnapshotChanged
                 cur.execute(f"LOCK TABLE {table('operation_task_dependencies')} IN SHARE MODE NOWAIT")
                 if self.expected['runs']:
                     cur.execute(f'LOCK TABLE {common._permit_table()} IN SHARE MODE NOWAIT')
@@ -450,13 +427,11 @@ class Piece:
             self._check(cur, 'events')
             if not self.partial:
                 self._check(cur, 'batches')
-                for name in ('projection_queue', 'resources', 'leases', 'batch_items', 'dependencies',
-                             'extract_link_payment_orders', 'provider_jobs'):
+                for name in ('projection_queue', 'resources', 'leases', 'batch_items', 'dependencies'):
                     self._check(cur, name)
             else:
                 # Lease renewal can turn an expired lease into an active one without changing its Run.
                 self.sections['leases'].versions(cur, lock=True)
-                self.sections['extract_link_payment_orders'].versions(cur, lock=True)
             cur.execute(_eligible_tasks() + ' AND task.id=ANY(%s)', (self.cutoff, self.task_ids))
             if set(_ids(cur.fetchall())) != set(self.task_ids):
                 raise SnapshotChanged

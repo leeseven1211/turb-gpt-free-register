@@ -30,7 +30,7 @@ WebUI accounts / operations / codex 路由
   -> 写入终态、释放或标记待对账资源
 ```
 
-覆盖范围包括查活、套餐查询、刷新 AT、账号补全、2FA、封号邮件扫描、提链和 Codex
+覆盖范围包括查活、套餐查询、刷新 AT、账号补全、2FA、封号邮件扫描和 Codex
 相关任务。每个 service 决定自己的可执行条件、配置快照和远端确认方式；WebUI 只提交
 请求、显示服务端投影的状态和允许的后续动作。
 
@@ -42,9 +42,15 @@ WebUI accounts / operations / codex 路由
 
 同一数据库/schema 的 WebUI、CLI、手动、批量、定时和重跑入口共享 `GLOBAL_TASK_WORKERS`，各独立动作另受自己的类型上限约束；批次、平台与账号资源限制同时生效。`ACCOUNT_BATCH_WORKERS` 仅保留迁移预览参考，不再充当账号公共预算。类型上限不预留配额，合计可超过全局；配置键与默认值见 [README 并发控制](../../README.md#全局与任务类型并发)。
 
-容量不足只保留 queued，不写业务失败、不消耗重试次数。服务端通过 `admission_wait_reason` 与 `admission_wait_reasons` 返回完整等待原因，任务中心显示全局/类型/批次/平台、账号占用、查询未到期与公平轮次。巡检、提链和注册内部同步步骤复用父任务许可；独立子任务另行排队，直接执行业务的旧账号补全按多步骤账号配置计数。
+容量不足只保留 queued，不写业务失败、不消耗重试次数。服务端通过 `admission_wait_reason` 与 `admission_wait_reasons` 返回完整等待原因，任务中心显示全局/类型/批次/平台、账号占用、查询未到期与公平轮次。注册内部同步步骤复用父任务许可；独立子任务另行排队，直接执行业务的旧账号补全按多步骤账号配置计数。
 
 账号页与 Codex 页手动上传 Sub2API 使用 `sub2api_manual_upload`，共享 `SUB2API_SYNC_WORKERS`，只执行原手动上传步骤，不自动清错或启用远端调度。接口 202 表示持久入队，返回 task/run 引用；任务回执继续显示最终成功、失败或结果待确认，不把 accepted 当上传成功。任务只保存凭据存储引用、代际与后端摘要；执行前重新核验原身份及后端，Token 不进入普通任务 data。
+
+### 已废账号清理
+
+账号页通过 `POST /api/accounts/delete-deactivated` 清理当前归档、Plus 和 Team 视图范围内全部明确已废账号；操作范围不受勾选记录、搜索、当前页及其他列筛选缩小。请求必须显式指定 `archived`，同时传入当前视图的 `plus_scope` 和 `team_scope`，返回 `deleted_count`。
+
+[账号清理仓储](../../core/storage/accounts/cleanup.py)复用列表的统一范围条件，在删除时按最新账号状态核验已废资格；普通超时、查活失败和未知状态不会作为已废删除。邮箱池与操作审计保留。各视图的具体范围见 [README 已废账号清理](../../README.md#已废账号清理)。
 
 ### 批量任务入口
 

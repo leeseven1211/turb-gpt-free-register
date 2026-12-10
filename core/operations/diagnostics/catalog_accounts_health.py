@@ -1,4 +1,4 @@
-"""查活、刷新、套餐、巡检及停用邮件的静态诊断目录。"""
+"""查活、刷新、套餐及停用邮件的静态诊断目录。"""
 
 LEGACY_GROUPS = (
     ("control", "identified", "country_attempts_exhausted country_deadline_exhausted"),
@@ -45,7 +45,6 @@ OPERATIONS = (
 REASON_DEFINITIONS = (
     ("maintenance_account_missing", "account_state", "维护任务缺少账号", "identified", None, ()),
     ("imported_account_missing_access_token", "authentication", "导入账号缺少 AT", "identified", None, ()),
-    ("inspection_no_reusable_session", "workflow", "巡检无可复用登录会话", "identified", None, ("plan_check",)),
     ("plan_partial_failures", "workflow", "套餐部分查询失败", "coarse", None, ("plan_check",)),
     ("plan_checkout_failed", "workflow", "套餐结账验证失败", "coarse", None, ("plan_check",)),
     ("plan_local_commit_failed", "local_runtime", "套餐结果写入失败", "identified", None, ("plan_writeback",)),

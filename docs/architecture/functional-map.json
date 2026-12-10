@@ -25,8 +25,8 @@
       "name": "账号普通查活",
       "entrypoints": ["core/accounts/liveness/service.py", "core/accounts/liveness/router.py", "webui/routes/accounts.py"],
       "shared_components": ["core/proxy/account_routes.py", "core/operations/task_gateway.py", "core/accounts/liveness/protocol/v2.py", "core/accounts/liveness/roxy/probe.py", "core/kernels/browser/roxy/live_check.py", "core/kernels/protocol/local/plan_check.py"],
-      "config_keys": ["ACCOUNT_LIVE_CHECK_DRIVER", "ACCOUNT_LIVE_CHECK_BROWSER_ENABLED", "ACCOUNT_LIVE_CHECK_PROXY_MODE", "ACCOUNT_AUTH_PROFILE_MODE"],
-      "tests": ["tests/accounts/test_live_check_router.py", "tests/accounts/test_live_check_browser.py", "tests/accounts/test_live_check_status_ui.py", "tests/proxy/test_account_proxy.py", "tests/operations/test_account_tasks.py", "tests/accounts/test_liveness_kernel_execution.py", "tests/contracts/test_account_action_kernel_boundaries.py"],
+      "config_keys": ["ACCOUNT_LIVE_CHECK_DRIVER", "ACCOUNT_LIVE_CHECK_BROWSER_ENABLED", "ACCOUNT_AUTH_PROFILE_MODE"],
+      "tests": ["tests/accounts/test_live_check_router.py", "tests/accounts/test_live_check_browser.py", "frontend/src/features/accounts/presentation.test.ts", "tests/proxy/test_account_proxy.py", "tests/operations/test_account_tasks.py", "tests/accounts/test_liveness_kernel_execution.py", "tests/contracts/test_account_action_kernel_boundaries.py"],
       "acceptance": ["README.md", "docs/development/release-verification.md"]
     },
     {
@@ -34,7 +34,7 @@
       "name": "ChatGPT access token 自动刷新",
       "entrypoints": ["core/accounts/token_refresh.py", "core/accounts/liveness/service.py"],
       "shared_components": ["core/runtime/scheduler_state.py", "core/operations/task_gateway.py", "core/proxy/account_routes.py", "contracts/kernel_catalog.py", "core/kernels/registry.py", "core/kernels/protocol/local/refresh_at/v1.py", "core/kernels/protocol/local/refresh_at/v2.py", "core/kernels/protocol/local/refresh_at/v3.py", "core/kernels/browser/roxy/refresh_at.py"],
-      "config_keys": ["AT_AUTO_REFRESH_ENABLED", "AT_REFRESH_SCAN_INTERVAL_SECONDS", "AT_REFRESH_BEFORE_HOURS", "AT_REFRESH_INITIAL_DELAY_SECONDS", "AT_REFRESH_MAX_PER_CYCLE", "ACCOUNT_REFRESH_AT_PROXY_MODE"],
+      "config_keys": ["AT_AUTO_REFRESH_ENABLED", "AT_REFRESH_SCAN_INTERVAL_SECONDS", "AT_REFRESH_BEFORE_HOURS", "AT_REFRESH_INITIAL_DELAY_SECONDS", "AT_REFRESH_MAX_PER_CYCLE"],
       "tests": ["tests/runtime/test_scheduler_state.py", "tests/operations/test_account_tasks.py", "tests/accounts/test_protocol_refresh_selection.py", "tests/accounts/test_liveness_kernel_execution.py", "tests/contracts/test_kernel_domain_routing.py"],
       "acceptance": ["README.md", "docs/development/release-verification.md"]
     },
@@ -43,7 +43,7 @@
       "name": "Codex OAuth 凭证刷新",
       "entrypoints": ["core/codex/token_refresh_service.py", "webui/routes/codex.py"],
       "shared_components": ["core/runtime/scheduler_state.py", "core/operations/task_gateway.py", "core/codex/operation_service.py"],
-      "config_keys": ["CODEX_TOKEN_AUTO_REFRESH_ENABLED", "CODEX_TOKEN_REFRESH_BEFORE_HOURS", "CODEX_TOKEN_REFRESH_SCAN_INTERVAL_SECONDS", "CODEX_TOKEN_REFRESH_INITIAL_DELAY_SECONDS", "CODEX_TOKEN_REFRESH_MAX_PER_CYCLE", "ACCOUNT_CODEX_PROXY_MODE"],
+      "config_keys": ["CODEX_TOKEN_AUTO_REFRESH_ENABLED", "CODEX_TOKEN_REFRESH_BEFORE_HOURS", "CODEX_TOKEN_REFRESH_SCAN_INTERVAL_SECONDS", "CODEX_TOKEN_REFRESH_INITIAL_DELAY_SECONDS", "CODEX_TOKEN_REFRESH_MAX_PER_CYCLE"],
       "tests": ["tests/codex/test_codex_token_refresh.py", "tests/codex/test_codex_token_refresh_durable.py", "tests/codex/test_codex_operation_semantics.py", "tests/runtime/test_scheduler_state.py"],
       "acceptance": ["README.md", "docs/development/release-verification.md"]
     },
@@ -52,7 +52,7 @@
       "name": "封号邮件扫描",
       "entrypoints": ["core/accounts/deactivation/mail_scan.py", "webui/routes/accounts.py"],
       "shared_components": ["core/runtime/scheduler_state.py", "core/email/provider.py", "core/operations/task_gateway.py"],
-      "config_keys": ["EMAIL_BUTLER_RISK_SCAN_ENABLED", "EMAIL_BUTLER_RISK_SCAN_INTERVAL_SECONDS", "EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS", "EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS", "ACCOUNT_BATCH_WORKERS"],
+      "config_keys": ["EMAIL_BUTLER_RISK_SCAN_ENABLED", "EMAIL_BUTLER_RISK_SCAN_INTERVAL_SECONDS", "EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS", "EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS", "ACCOUNT_DEACTIVATION_MAIL_WORKERS"],
       "tests": ["tests/accounts/test_deactivation_mail.py", "tests/registration/test_registration_deactivation_retry.py", "tests/accounts/test_account_operation_deactivation_policy.py", "tests/runtime/test_scheduler_state.py"],
       "acceptance": ["README.md", "docs/development/release-verification.md"]
     },
@@ -66,21 +66,12 @@
       "acceptance": ["README.md", "docs/development/release-verification.md"]
     },
     {
-      "id": "extract_workbench",
-      "name": "提链工作台（查询与创建/执行）",
-      "entrypoints": ["webui/routes/extract_workbench.py", "webui/static/js/pages/extract_link/page.js", "core/extract_link/service.py", "core/extract_link/workbench_queries.py"],
-      "shared_components": ["core/storage/extract_link/batches.py", "core/storage/extract_link/jobs.py", "core/db.py", "core/storage/db_legacy.py", "core/operations/task_gateway.py"],
-      "config_keys": ["EXTRACT_LINK_DEFAULT_PROVIDER", "EXTRACT_LINK_DEFAULT_MODE", "EXTRACT_LINK_BATCH_WORKERS", "EXTRACT_LINK_QUEUE_LIMIT"],
-      "tests": ["tests/extract_link/test_extract_workbench_query.py", "tests/extract_link/test_extract_workbench_status_semantics.py", "tests/extract_link/test_extract_workbench_error_details.py", "tests/extract_link/test_extract_workbench_batches.py", "tests/extract_link/test_extract_workbench_routes.py", "tests/extract_link/test_extract_workbench_frontend.cjs"],
-      "acceptance": ["README.md", "docs/development/release-verification.md"]
-    },
-    {
       "id": "account_page_operations",
-      "name": "账号页、邮箱变更与巡检",
-      "entrypoints": ["webui/routes/accounts.py", "webui/static/js/pages/accounts/page.js", "webui/static/js/pages/accounts/email-change.js", "webui/static/js/pages/accounts/inspection.js", "core/accounts/email_change/service.py", "core/accounts/inspection/service.py"],
-      "shared_components": ["core/accounts/operation_coordinator.py", "core/accounts/operation_settings.py", "core/accounts/completion.py", "core/accounts/operation_results.py", "core/accounts/setup_execution.py", "core/accounts/completion_execution.py", "core/accounts/completion_dependencies.py", "core/accounts/operation_handlers.py", "core/storage/accounts/__init__.py", "core/storage/db_legacy.py", "core/storage/operations/store.py", "core/storage/accounts/inspections.py", "core/operations/task_gateway.py"],
-      "config_keys": ["ACCOUNT_BATCH_WORKERS", "ACCOUNT_EMAIL_CHANGE_ENABLED", "ACCOUNT_EMAIL_CHANGE_PROXY_MODE"],
-      "tests": ["tests/accounts/test_operation_settings.py", "tests/accounts/test_completion_execution_boundaries.py", "tests/accounts/test_completion_dispatch.py", "tests/accounts/test_completion_continuation.py", "tests/architecture/test_account_execution_boundaries.py", "tests/webui/test_webui_runtime.py", "tests/bulk/test_catalog_settings.py", "tests/accounts/test_account_search_api.py", "tests/accounts/test_account_multi_filters.py", "tests/accounts/test_account_filters_frontend.cjs", "tests/accounts/test_account_search_frontend.cjs", "tests/accounts/test_email_change_ui.py", "tests/accounts/test_email_change_service.py", "tests/accounts/test_email_change_auth_guard.py", "tests/accounts/test_account_inspection.py", "tests/accounts/test_account_inspection_ui.cjs"],
+      "name": "账号页与邮箱变更",
+      "entrypoints": ["webui/routes/accounts.py", "webui/static/js/pages/accounts/page.js", "webui/static/js/pages/accounts/email-change.js", "core/accounts/email_change/service.py"],
+      "shared_components": ["core/accounts/operation_coordinator.py", "core/accounts/operation_settings.py", "core/accounts/completion.py", "core/accounts/operation_results.py", "core/accounts/setup_execution.py", "core/accounts/completion_execution.py", "core/accounts/completion_dependencies.py", "core/accounts/operation_handlers.py", "core/storage/accounts/__init__.py", "core/storage/db_legacy.py", "core/storage/operations/store.py", "core/operations/task_gateway.py"],
+      "config_keys": ["GLOBAL_TASK_WORKERS", "ACCOUNT_EMAIL_CHANGE_ENABLED"],
+      "tests": ["tests/accounts/test_operation_settings.py", "tests/accounts/test_completion_execution_boundaries.py", "tests/accounts/test_completion_dispatch.py", "tests/accounts/test_completion_continuation.py", "tests/architecture/test_account_execution_boundaries.py", "tests/webui/test_webui_runtime.py", "tests/bulk/test_catalog_settings.py", "tests/accounts/test_account_search_api.py", "tests/accounts/test_account_multi_filters.py", "frontend/src/features/accounts/AccountFilters.test.ts", "frontend/src/features/accounts/queryAdapter.test.ts", "frontend/src/features/accounts/EmailChange.test.ts", "tests/accounts/test_email_change_service.py", "tests/accounts/test_email_change_auth_guard.py"],
       "acceptance": ["README.md", "docs/development/release-verification.md"]
     },
     {
@@ -88,7 +79,7 @@
       "name": "账号任务中心",
       "entrypoints": ["webui/routes/operations.py", "webui/static/js/pages/operations/page.js", "frontend/src/features/tasks/TaskCenter.vue"],
       "shared_components": ["core/operations/query_service.py", "core/operations/action_service.py", "core/operations/reconciliation.py", "contracts/task-center.openapi.json", "frontend/src/api/tasks.ts", "core/storage/operations/store.py", "core/storage/operations/projection.py", "core/storage/operations/runtime.py", "core/storage/operations/recovery.py", "core/storage/operations/common.py", "core/storage/operations/schema.py", "core/operations/task_gateway.py", "core/operation_task_store.py", "core/account_task_store.py", "core/storage/operations/legacy_task_store.py"],
-      "config_keys": ["ACCOUNT_BATCH_WORKERS"],
+      "config_keys": ["GLOBAL_TASK_WORKERS"],
       "tests": ["tests/operations/test_task_center_queries.py", "tests/operations/test_task_center_actions.py", "tests/runtime/test_runtime_reconciliation.py", "tests/operations/test_operation_runtime_store.py", "tests/operations/test_operation_task_store.py", "tests/architecture/test_task_execution_ownership.py", "tests/architecture/test_task_center_boundaries.py", "frontend/src/features/tasks/TaskCenter.test.ts", "frontend/src/features/tasks/detail/detail.test.ts", "tests/operations/test_account_tasks.py", "tests/webui/test_route_contract.py"],
       "acceptance": ["README.md", "docs/development/release-verification.md", "docs/architecture/storage-architecture.md"]
     }

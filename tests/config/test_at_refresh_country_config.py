@@ -46,16 +46,6 @@ class AtRefreshCountryConfigTests(unittest.TestCase):
             schema.apply_env_namespace(namespace)
         self.assertEqual("", namespace[KEY])
 
-    def test_nested_at_refresh_tasks_keep_country_in_their_snapshot(self):
-        from core.accounts.inspection.service import CONFIG_ALLOWLIST
-        from core.extract_link.service import EXTRACT_CONFIG_ALLOWLIST
-        from core.operations.task_gateway import normalize_config_snapshot
-
-        for allowlist in (CONFIG_ALLOWLIST, EXTRACT_CONFIG_ALLOWLIST):
-            with self.subTest(allowlist=tuple(allowlist)):
-                snapshot = normalize_config_snapshot({KEY: "JP"}, allowlist=allowlist)
-                self.assertEqual("JP", snapshot["refresh_at_country"])
-
     def test_at_network_recovery_limits_are_editable_and_bounded(self):
         expected = {
             "ACCOUNT_AT_REFRESH_NETWORK_RETRIES": (2, 0, 5),
@@ -72,11 +62,3 @@ class AtRefreshCountryConfigTests(unittest.TestCase):
                 for invalid in (minimum - 1, maximum + 1):
                     with self.assertRaises(ValueError):
                         schema.validate_value(key, invalid)
-
-        from core.extract_link.service import EXTRACT_CONFIG_ALLOWLIST
-        from core.operations.task_gateway import normalize_config_snapshot
-
-        snapshot = normalize_config_snapshot({key: value[0] for key, value in expected.items()},
-                                             allowlist=EXTRACT_CONFIG_ALLOWLIST)
-        self.assertEqual(2, snapshot["network_retry_limit"])
-        self.assertEqual(900, snapshot["network_timeout_seconds"])

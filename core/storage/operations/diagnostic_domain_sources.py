@@ -24,8 +24,7 @@ _CODEX = ("credential_saved", "credential_confirmed", "callback_submitted", "acc
           "credential_persisted", "checkpoint", "sub2_sync", "sub2_sync_reason_code", "reason", "action",
           "created", "updated", "remote_import_confirmed", "remote_update_confirmed", "uploaded", "synced",
           "refresh_queued", "reauth_queued", "sync_queued")
-_COMMERCE = ("provider_id", "payment_source", "extraction_status", "payment_status", "failure_code",
-             "archive_failed_count", "plus_status", "payment_confirmation_source", "payment_confirmed_plan_checked_at")
+_COMMERCE = ("archive_failed_count",)
 _REGISTRATION = ("cause_code", "error_code", "driver", "success", "route_recovery_blocked", "core_persisted",
                  "request_unknown", "current_password_not_submitted", "error")
 _REGISTRATION_FACTS = ("operation", "failure_kind", "failure_stage", "last_confirmed_stage", "http_status",

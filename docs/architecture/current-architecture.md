@@ -87,7 +87,7 @@ main.py / web.py / worker.py
 `config/schema.py` 为准，页面编辑器和所有入口必须共用相同的配置语义。
 
 WebUI 只维护现代界面：主模板为 `webui/templates/index.html`。总览、注册、任务中心、Codex 凭证、
-账号资产、批量任务、配置、邮箱、代理、提链工作台与独立提链统计使用 `frontend/` 中的 Vue 3 / TypeScript 模块，按需加载
+账号资产、批量任务、配置、邮箱和代理使用 `frontend/` 中的 Vue 3 / TypeScript 模块，按需加载
 `webui/static/task-center/` 构建产物；现有导航外壳通过薄桥接调用模块，页面不共享任务
 筛选 DOM 或分页状态。配置页只有一个草稿/保存 owner，旧全局配置仅接收已保存字段投影。
 邮箱 owner 拥有来源、库存/历史查询与选择、原请求导入和回执；本地粘贴不触发远端领取，
@@ -95,8 +95,7 @@ WebUI 只维护现代界面：主模板为 `webui/templates/index.html`。总览
 轮询和冻结只读详情；公开关联 ID 通过共享解码器保留精确十进制值。两页旧脚本只保留
 显式导航桥接，弹窗关闭、滚动锁和可见性由所属生命周期管理。
 总览 owner 拥有能力可见性、卡片数据、布局和轮询；注册 owner 拥有批次、查询、动作回执与日志读取，
-执行驱动仍归核心注册模块。提链工作台 owner 拥有主列表、缓存和批次选择，候选创建与详情/支付
-分别有明确的页面内生命周期；统计拥有独立读取范围。页面隐藏会失效读取，已受理写入保存原回执，
+执行驱动仍归核心注册模块。页面隐藏会失效读取，已受理写入保存原回执，
 新的明确提交使用新身份，未知提交的显式重试沿用原身份。公开 job、Task、Run 和 batch 标识精确解码，
 注册任务兼容地址 `#register/tasks` 可从配置动作、直接链接和历史恢复进入。
 新迁移页面的懒加载由 `shared/page-bridge.js` 处理；共享原生弹层管理位于
@@ -105,7 +104,7 @@ WebUI 只维护现代界面：主模板为 `webui/templates/index.html`。总览
 `webui/static/js/pages/`、`webui/static/js/shared/` 与 `webui/static/css/`。迁移边界、接口类型源与后续顺序见[架构收敛](convergence.md)。旧 `?ui=legacy` 链接和
 `ui_mode=legacy` Cookie 均返回现代页面；相关路由兼容检查属于现代界面的入口验收。
 
-`core/` 内按业务查找：`registration/`、`accounts/`、`codex/`、`email/`、`extract_link/`、`proxy/` 和 `sms/`。
+`core/` 内按业务查找：`registration/`、`accounts/`、`codex/`、`email/`、`proxy/` 和 `sms/`。
 执行实现按内核集中在 `kernels/browser/roxy/`、`kernels/protocol/local/` 与
 `kernels/protocol/protocol_oss_2/`。跨业务认证、浏览器资源、网络、任务和调度分别在
 `auth/`、`browser/`、`network/`、`operations/`、`runtime/`，仓储集中于 `storage/<业务>/`。
@@ -143,7 +142,7 @@ protocol-2 的独立上游源码和纯执行 runner 归协议内核，领域 `li
 会话缓存规则不随目录迁移改变。同一 Run 恢复、注册重跑、AT/Codex 新 Run 重跑和批量冻结
 分别沿用各自原规则。Rust 后续接入契约见 [专门说明](rust-kernel-bridge.md)。
 
-配置的模块结构与热加载名称保持不变。工具真实实现归入 `tools/{diagnostics,benchmarks,maintenance,migrations}/`，原命令保留薄入口；测试按业务归组，公共隔离与源码读取帮助文件继续位于 `tests/` 根部。
+配置的模块结构与热加载名称保持不变。工具真实实现归入 `tools/{diagnostics,benchmarks,maintenance,migrations}/`，命令直接使用实现路径；测试按业务归组，公共隔离与源码读取帮助文件继续位于 `tests/` 根部。
 
 ## 3. 主要业务流
 
@@ -233,18 +232,16 @@ PostgreSQL 是账号、注册任务、邮箱池、代理租约、Codex 凭证和
 任务 ID、不覆盖历史 run/event；`core.storage.operations.store.verify()` 用于检查映射、
 孤儿记录、活跃资源族和终态资源的一致性。
 
-公开的 `python tools/<脚本>.py` 命令同样保留薄入口，保持参数、当前工作目录、退出码和
-单次执行语义；模块导入时绑定真实实现模块。
+维护命令直接使用职责目录中的真实实现，已移除 `tools/` 根部重复的旧命令薄入口：
 
-| 原入口（均位于 `tools/`） | 真实实现目录 |
+| 用途 | 真实实现目录与示例 |
 | --- | --- |
-| `analyze_har_protocol.py`、`diagnose_protocol_password_interface.py`、`diagnose_roxy_auth_interface.py` | `tools/diagnostics/` |
-| `evaluate_http_backends.py`、`test_chatgpt_curl_cffi.py`、`test_performance.py` | `tools/benchmarks/` |
-| `import_outlook_pool.py`、`prepare_mail_pipeline_otp_patch.py`、`test_codex_oauth.py` | `tools/maintenance/` |
-| `migrate_codex_files.py`、`migrate_collections_to_tables.py`、`migrate_hme_inbox_to_butler.py`、`migrate_registration_attempts.py`、`migrate_runtime_config.py`、`migrate_unified_task_center.py` | `tools/migrations/` |
+| 协议与浏览器诊断 | `tools/diagnostics/`，如 `analyze_har_protocol.py`、`diagnose_roxy_auth_interface.py` |
+| 当前性能基线与预览 | `tools/benchmarks/`，如 `benchmark_bulk.py`、`benchmark_task_center_api.py` |
+| 邮箱维护、OAuth 检查与元数据生成 | `tools/maintenance/`，如 `import_outlook_pool.py`、`test_codex_oauth.py` |
+| 数据迁移、显式补录与设备资料补缺 | `tools/migrations/`，如 `migrate_runtime_config.py`、`backfill_legacy_device_profiles.py` |
 
-删除兼容入口前重新搜索仓库、部署脚本及外部命令引用，确认至少一个稳定版本无依赖，
-完成相应契约和回归验证后逐文件删除。
+`tools/deploy.py`、`tools/release.py` 和 `tools/test_isolated.py` 继续提供部署、发布与隔离测试入口。诊断迁移、已有部署迁移和必要 backfill 保留；旧 HTTP 后端比较实验及其专属依赖文件已退出。
 
 ## 6. 维护规则
 

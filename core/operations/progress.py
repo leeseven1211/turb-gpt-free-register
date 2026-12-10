@@ -542,12 +542,6 @@ def _project_execution(steps: list[dict[str, Any]], task_type: str, run: dict[st
                 state, evidence = "met", str(entered.get("evidence") or "explicit")
             elif state == "unknown" and observed and observed[-1].get("state") == "skipped" and observed[-1].get("evidence") not in {"unobserved", "inferred", "unconfirmed"}:
                 state, evidence = "not_met", str(observed[-1].get("evidence") or "explicit")
-            if task_type == "account_inspection" and item["id"] in {"network", "authenticate", "token", "plan_check"} and not observed:
-                outcome = summary.get("inspection_outcome")
-                if outcome in {"valid", "deleted_skipped", "deactivated_skipped"}:
-                    state, evidence = "not_met", "result_summary"
-                elif summary.get("invalid") is True and item["id"] in {"network", "authenticate", "token"}:
-                    state, evidence = "met", "result_summary"
             if task_type == "sales_sync" and not entered and data.get("action") in {"list", "sync"}:
                 selected = "sales_listing" if data["action"] == "list" else "sales_archive" if data.get("archive_only") else "sales_sync"
                 state, evidence = ("met" if item["id"] == selected else "not_met"), "run_data"
@@ -849,19 +843,7 @@ def _failure(task_type: str, run: dict[str, Any], attempts: list[dict[str, Any]]
             saved_stage = summary.get("stage")
         saved_event_id = run.get("failure_event_id") or data.get("failure_event_id") or (summary.get("failure_event_id") if isinstance(summary, dict) else None)
         saved_message = run.get("message") or data.get("failure_message") or run.get("error_message")
-        if (
-            task_type == "extract_link" and saved_stage == "payment"
-            and summary.get("mode") == "extract_only"
-            and summary.get("extraction_status") == "failed"
-            and summary.get("payment_status") == "not_started"
-            and str(run.get("error_message") or saved_message or "").strip() == "平台提链失败"
-        ):
-            # 旧版仅提链任务把最后的跳过支付记为失败阶段；明确的业务摘要优先于该兜底记录。
-            chosen = {
-                "main_step_id": "extract_link", "raw_stage": "extraction", "label": stage_label("extraction"),
-                "event_id": None, "state": "failed", "message": "平台提链失败", "evidence": "inferred",
-            }
-        elif saved_stage or saved_event_id:
+        if saved_stage or saved_event_id:
             chosen = {"main_step_id": run.get("failure_step_id") or data.get("failure_step_id") or saved_stage or "result", "raw_stage": saved_stage or run.get("progress_stage") or "result", "event_id": saved_event_id, "state": "failed", "message": _safe_message(saved_message), "evidence": "inferred"}
         else:
             last_activity = next((value for value in reversed(activity) if value.get("main_step_id") != "result"), None)
@@ -1544,24 +1526,6 @@ def _project_record_integrity(steps: list[dict[str, Any]], run: dict[str, Any]) 
         project(item)
 
 
-def _skip_local_inspection_branches(steps: list[dict[str, Any]], task_type: str, run: dict[str, Any]) -> None:
-    """本地巡检回执明确未进入网络时，保留具体跳过原因和未知时钟。"""
-    if task_type != "account_inspection":
-        return
-    summary = run.get("result_summary") if isinstance(run.get("result_summary"), dict) else {}
-    reason = {
-        "valid": "AT 本地有效，无需网络请求",
-        "deleted_skipped": "账号已删除，本次未进入网络巡检",
-        "deactivated_skipped": "账号已标记为已废，本次未进入网络巡检",
-    }.get(summary.get("inspection_outcome"))
-    if not reason:
-        return
-    for item in steps:
-        if item["id"] in {"network", "authenticate", "token", "plan_check"} and not item.get("attempts"):
-            _state(item, "skipped", reason=reason)
-            item["evidence"] = "result_summary_not_entered"
-
-
 def _project_debug_pause(steps: list[dict[str, Any]], run: dict[str, Any], current: dict[str, Any] | None) -> dict[str, Any] | None:
     """调试保留只改变展示和计时，不改变运行与阶段事实。"""
     source = run.get("debug_pause")
@@ -1639,14 +1603,6 @@ _PLAN_INLINE_REFRESH_STAGES = frozenset({
     "preflight", "network", "authenticate", "browser", "page", "login",
     "login_password", "login_mfa", "email_otp", "mfa_challenge", "token",
     "nested_live_check", "remote_request", "reconcile",
-})
-_EXTRACT_INLINE_LIVENESS_STAGES = frozenset({
-    "network", "authenticate", "browser", "page", "login", "login_password",
-    "login_mfa", "email_otp", "mfa_challenge", "token", "nested_live_check",
-})
-_EXTRACT_REFRESH_AUTH_STAGES = frozenset({
-    "authenticate", "browser", "page", "login", "login_password",
-    "login_mfa", "email_otp", "mfa_challenge", "token",
 })
 
 
@@ -1727,116 +1683,6 @@ def _normalize_inline_liveness_events(task_key: str, events: list[dict[str, Any]
             normalized.append(event)
         return normalized
 
-    if task_key == "extract_link":
-        # 提链自身的预检事件表示外层阶段有独立收口，不能由内联查活开始推成成功。
-        owns_preflight = any(event.get("event_type") == "extract.preflight" for event in events)
-        has_refresh = any(
-            _raw_stage(event) == "refresh_token"
-            or _event_detail(event).get("main_step_id") == "refresh_token"
-            or _raw_stage(event) in _EXTRACT_REFRESH_AUTH_STAGES
-            for event in events
-        )
-        inline_token_failed = any(
-            "legacy_index" not in event
-            and _event_state(event) == "failed"
-            and (
-                _raw_stage(event) in (_EXTRACT_REFRESH_AUTH_STAGES | {"access_token", "refresh_token"})
-                or _event_detail(event).get("main_step_id") in {"access_token", "refresh_token"}
-            )
-            for event in events
-        )
-        refresh_phase = False
-        extraction_started = False
-        outer_preflight_open = False
-        outer_preflight_closed = False
-        normalized = []
-
-        def close_outer_preflight(anchor: dict[str, Any]) -> None:
-            nonlocal outer_preflight_closed
-            if owns_preflight or not outer_preflight_open or outer_preflight_closed:
-                return
-            outer_preflight_closed = True
-            ts = _event_time(anchor)
-            close_detail: dict[str, Any] = {"step_state": "success", "raw_stage": "preflight"}
-            if ts:
-                close_detail["completed_at"] = ts
-            normalized.append({
-                "id": None,
-                "run_id": _event_run_id(anchor),
-                "stage": "preflight",
-                "event_type": "stage.success",
-                "created_at": ts,
-                "message": "提链前置配置检查通过",
-                "detail": close_detail,
-            })
-
-        for event in events:
-            raw = _raw_stage(event)
-            state = _event_state(event)
-            detail = _event_detail(event)
-            explicit_main = str(detail.get("main_step_id") or detail.get("step_id") or "").strip()
-            if "legacy_index" in event and has_explicit_events and raw in (_EXTRACT_INLINE_LIVENESS_STAGES | {"preflight"}):
-                continue
-            if raw in {"extract_link", "extraction"}:
-                close_outer_preflight(event)
-                extraction_started = True
-                normalized.append(event)
-                continue
-            if extraction_started or explicit_main:
-                normalized.append(event)
-                continue
-            if raw == "refresh_token" or raw in _EXTRACT_REFRESH_AUTH_STAGES:
-                close_outer_preflight(event)
-                refresh_phase = True
-            if raw == "access_token":
-                close_outer_preflight(event)
-                normalized.append(event)
-                if state in {"failed", "success", "skipped"} and has_refresh:
-                    refresh_phase = True
-                continue
-            if raw == "preflight":
-                msg = str(event.get("message") or "")
-                is_inline_preflight = (
-                    "force_refresh" in detail
-                    or "live_check_driver" in detail
-                    or "protocol_version" in detail
-                    or msg.startswith(("开始验证账号", "开始刷新账号", "查活配置预检"))
-                )
-                if is_inline_preflight:
-                    close_outer_preflight(event)
-                    target_main = "refresh_token" if refresh_phase else "access_token"
-                    next_detail = dict(detail)
-                    next_detail["main_step_id"] = target_main
-                    if state is not None and not next_detail.get("child_step_id") and not next_detail.get("child_id"):
-                        next_detail["child_step_id"] = "preflight"
-                    normalized.append({**event, "detail": next_detail})
-                    continue
-                if state == "failed" and inline_token_failed and not owns_preflight:
-                    close_outer_preflight(event)
-                    target_main = "refresh_token" if (refresh_phase or has_refresh) else "access_token"
-                    next_detail = dict(detail)
-                    next_detail["main_step_id"] = target_main
-                    next_detail["raw_stage"] = target_main
-                    normalized.append({**event, "stage": target_main, "detail": next_detail})
-                    continue
-                if state == "running":
-                    outer_preflight_open = True
-                elif state in {"success", "failed", "skipped"}:
-                    outer_preflight_closed = True
-                normalized.append(event)
-                continue
-            if raw in _EXTRACT_INLINE_LIVENESS_STAGES:
-                close_outer_preflight(event)
-                target_main = "refresh_token" if (refresh_phase or raw in _EXTRACT_REFRESH_AUTH_STAGES) else "access_token"
-                next_detail = dict(detail)
-                next_detail["main_step_id"] = target_main
-                if state is not None and not next_detail.get("child_step_id") and not next_detail.get("child_id"):
-                    next_detail["child_step_id"] = "session_token" if raw == "token" else raw
-                normalized.append({**event, "detail": next_detail})
-                continue
-            normalized.append(event)
-        return normalized
-
     if task_key == "token_refresh":
         auth_failed = any(
             _raw_stage(event) in {"authenticate", "browser", "page", "login", "login_password", "login_mfa", "email_otp", "mfa_challenge"}
@@ -1873,7 +1719,7 @@ def _synthesize_c2a_note_events(task_key: str, run: dict[str, Any], events: list
 _SUMMARY_FALLBACK_TASKS = frozenset({
     "sub2api_scan", "sub2api_sync", "sub2api_manual_upload",
     "bulk_terminate", "task_terminate_bulk", "bulk_mutation",
-    "sentinel_maintenance_check", "account_inspection_batch",
+    "sentinel_maintenance_check",
 })
 
 
@@ -1924,7 +1770,6 @@ def _synthesize_summary_only_events(task_key: str, run: dict[str, Any], events: 
             emit("sub2api_sync", terminal)
     elif task_key == "sentinel_maintenance_check" and summary.get("last_status") in {"refreshed", "cached", "failed", "stale", "missing", "corrupt"}:
         emit("sentinel_check", terminal)
-    # 批量巡检父任务的聚合计数只描述子任务；不冒充分派步骤执行记录。
     return [*events, *synthesized]
 
 
@@ -2214,7 +2059,6 @@ def build_progress_snapshot(
         task_lifecycle_observed=any(item.get("observed_order") is not None for item in task_lifecycle.values()),
     )
     _skip_disabled_registration_steps(ordered, task_key, run_value, recorded_steps)
-    _skip_local_inspection_branches(ordered, task_key, run_value)
     _project_record_integrity(ordered, run_value)
     if task_key in {"plan_check", "sub2api_scan", "sub2api_sync", "sub2api_manual_upload", "bulk_mutation", "bulk_terminate", "task_terminate_bulk"}:
         for partial_step in ordered:

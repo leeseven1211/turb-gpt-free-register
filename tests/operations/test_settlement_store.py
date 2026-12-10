@@ -719,8 +719,8 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
             from psycopg import OperationalError
             for kind in ('terminal','defer'):
                 with self.subTest(kind=kind):
-                    task,run,origin=self._leased_claim(task_type='extract_link' if kind=='defer' else 'plan_check',
-                        data={'provider_id':'legacy','extract_poll_continuation':True,
+                    task,run,origin=self._leased_claim(task_type='plan_check',
+                        data={'continuation_pending':True,
                               'original_order_id':'existing-order'} if kind=='defer' else None)
                     intent=(self._intent(origin,status='success') if kind=='terminal' else
                             self._intent(origin,kind='defer',reason='continue existing order',
@@ -800,8 +800,8 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
         def test_s12_old_defer_readback_preserves_same_run_g2_queued_running_and_terminal(self):
             for state in ('queued','running','terminal'):
                 with self.subTest(state=state):
-                    task,run,origin=self._leased_claim(task_type='extract_link',data={
-                        'provider_id':'legacy','extract_poll_continuation':True,
+                    task,run,origin=self._leased_claim(task_type='plan_check',data={
+                        'continuation_pending':True,
                         'original_order_id':'existing-order','original_request_id':'existing-request'})
                     first_intent=self._intent(origin,kind='defer',reason='poll original order',
                         delay_seconds=0,stage='remote_sync',data={'original_order_id':'existing-order'})

@@ -13,7 +13,7 @@ from tests.support_pg import PostgresTestCase
     ("setup_step_results", "route_failure", "response_observed", "step_instance_id"),
     ("country_failures", "promotion_query_history", "plan_http_status", "token_expired"),
     ("child_tasks", "reasons", "sub2api_sync", "refresh_queued"),
-    ("item_results", "archive_error_code", "extraction_status", "payment_source"),
+    ("item_results", "archive_error_code", "archive_failed_count"),
     ("reason_groups", "join_request_id", "duplicate_count", "item_pages"),
     ("registration_recovery_audit", "current_password_not_submitted", "core_persisted"),
 ])

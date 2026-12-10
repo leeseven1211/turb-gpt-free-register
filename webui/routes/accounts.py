@@ -19,7 +19,6 @@ import psycopg
 from flask import Response, jsonify, make_response, redirect, render_template, request, url_for
 from psycopg_pool import PoolTimeout
 
-from core.accounts.inspection import service as account_inspection_service
 from core.accounts import registration_retry as account_registration_retry
 from core.accounts.query import PLUS_SCOPES
 from contracts.account_filters import ACCOUNT_FILTER_FIELDS
@@ -35,7 +34,6 @@ from core.codex import operation_service as codex_operation_service, retry_servi
 from core import db
 from core.accounts.deactivation import mail_scan as deactivation_mail_service
 from core.accounts.email_change import service as email_change_service
-from core.extract_link import service as extract_link_service
 from core.accounts.liveness import service as live_check_service
 from core import operation_task_store
 from core.accounts.plans import service as plan_check_service
@@ -43,7 +41,6 @@ from core.storage import records as record_store
 from core.registration import service as svc
 from core.accounts.search import AccountSearchError, account_search_filters, parse_account_search
 from core.accounts.liveness.router import LiveCheckDriverError
-from core.accounts.plans.promotion import is_free_trial_record
 from core.operations import query_service as operation_query_service
 from core.operations import task_gateway
 from core.operations.account_receipts import normalize_request_key
@@ -158,70 +155,15 @@ def create_accounts_blueprint(context: WebUIContext):
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    def _inspection_page():
-        try:
-            page = int(request.args.get("page", "1"))
-            if not 1 <= page <= 100000000:
-                raise ValueError()
-            return page
-        except (TypeError, ValueError):
-            raise ValueError("page 必须为有效正整数")
-
-    @bp.get("/api/accounts/inspections")
-    def api_account_inspections():
-        from core.storage.accounts import inspections as account_inspections
-        try:
-            page = _inspection_page()
-        except ValueError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 400
-        return jsonify({"ok": True, **account_inspections.list_inspections(limit=20, offset=(page - 1) * 20)})
-
-    @bp.post("/api/accounts/inspections")
-    def api_start_account_inspection():
-        data = request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return jsonify({"ok": False, "error": "请求体必须是 JSON 对象"}), 400
-        unavailable = _feature_unavailable("live_check")
-        if unavailable:
-            return unavailable
-        try:
-            key = data.get("idempotency_key")
-            if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 120):
-                raise ValueError("idempotency_key 必须为 1–120 个字符")
-            task = account_inspection_service.start_inspection(workers=data.get("workers"),
-                archived=data.get("archived", "0"), plus_scope=data.get("plus_scope", "all"),
-                team_scope=data.get("team_scope", "all"), idempotency_key=key)
-        except ValueError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 400
-        return jsonify({"ok": True, "task": task, "created": task["created"]}), 202
-
-    @bp.get("/api/accounts/inspections/<int:inspection_id>/failures")
-    def api_account_inspection_failures(inspection_id):
-        from core.storage.accounts import inspections as account_inspections
-        try:
-            page = _inspection_page()
-        except ValueError as exc:
-            return jsonify({"ok": False, "error": str(exc)}), 400
-        result = account_inspections.failures(inspection_id, limit=20, offset=(page - 1) * 20)
-        if result is None:
-            return jsonify({"ok": False, "error": "巡检任务不存在"}), 404
-        return jsonify({"ok": True, **result})
-
-    @bp.post("/api/accounts/inspections/<int:inspection_id>/cancel")
-    def api_cancel_account_inspection(inspection_id):
-        from core.storage.accounts import inspections as account_inspections
-        if account_inspections.failures(inspection_id, limit=0) is None:
-            return jsonify({"ok": False, "error": "巡检任务不存在"}), 404
-        return jsonify(account_inspection_service.cancel_inspection(inspection_id))
 
     @bp.post("/api/accounts/delete-deactivated")
     def api_accounts_delete_deactivated():
-        from core.storage.accounts import inspections as account_inspections
+        from core.storage.accounts import cleanup as account_cleanup
         data = request.get_json(silent=True)
         if not isinstance(data, dict) or "archived" not in data:
             return jsonify({"ok": False, "error": "必须明确指定归档范围"}), 400
         try:
-            count = account_inspections.delete_deactivated(data["archived"], plus_scope=data.get("plus_scope", "all"),
+            count = account_cleanup.delete_deactivated(data["archived"], plus_scope=data.get("plus_scope", "all"),
                 team_scope=data.get("team_scope", "all"))
         except (ValueError, TypeError) as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
@@ -232,8 +174,6 @@ def create_accounts_blueprint(context: WebUIContext):
     def invalid_account_search(error):
         return jsonify({"ok": False, "code": "account_search_invalid", "error": str(error)}), 400
 
-    def _is_extract_eligible(acc: dict) -> bool:
-        return is_free_trial_record(acc)
     def _join_sub2_url(base: str, path: str) -> str:
         base = str(base or "").strip().rstrip("/")
         path = str(path or "").strip()
@@ -1182,82 +1122,6 @@ def create_accounts_blueprint(context: WebUIContext):
         )
         return jsonify(public_submission({"ok": True, **result})), 202
 
-    @bp.get("/api/extract-link/cdk")
-    def api_extract_link_cdk():
-        """查询当前配置或传入 CDK 的剩余次数。"""
-        unavailable = _feature_unavailable("extract_link")
-        if unavailable:
-            return unavailable
-        code = (request.args.get("code") or "").strip() or None
-        try:
-            return jsonify({"ok": True, **extract_link_service.query_cdk(cdk=code)})
-        except Exception as exc:
-            return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"}), 400
-
-    @bp.post("/api/accounts/extract-link")
-    def api_account_extract_link():
-        """单账号提链。Body {account_id|id, link_type?, cdk?}。"""
-        unavailable = _feature_unavailable("extract_link")
-        if unavailable:
-            return unavailable
-        data = request.get_json(silent=True) or {}
-        acc_id = data.get("account_id") or data.get("id")
-        try:
-            acc = db.get_account(int(acc_id))
-        except Exception:
-            acc = None
-        if not acc:
-            return jsonify({"ok": False, "error": "账号不存在"}), 404
-        if db.account_is_deactivated(acc):
-            return jsonify({"ok": False, "deactivated": True, "error": "账号已废号，不能提链"}), 409
-        if not _is_extract_eligible(acc):
-            return jsonify({"ok": False, "error": "仅支持确认具有 Plus 免费试用资格的 free 账号提链；半价和历史未知优惠不支持"}), 400
-        token = (acc.get("access_token") or "").strip()
-        if not token:
-            return jsonify({"ok": False, "error": "该账号没有 access_token"}), 400
-        try:
-            payment_options = {
-                key: data.get(key)
-                for key in ("paypal_region_selected", "paypal_country", "paypal_currency", "paypal_region")
-                if key in data
-            }
-            queued = extract_link_service.enqueue_account_extract(
-                account_id=int(acc.get("id")),
-                email=acc.get("email") or "",
-                access_token=token,
-                trigger="manual",
-                link_type=data.get("link_type"),
-                cdk=data.get("cdk"),
-                payment_options=payment_options,
-            )
-        except Exception as exc:
-            return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"}), 400
-        if queued.get("busy"):
-            return jsonify({"ok": False, **queued}), 409
-        if not queued.get("accepted"):
-            return jsonify({"ok": False, **queued}), 503
-        return jsonify({"ok": True, "started": True, **{k: v for k, v in queued.items() if k != "future"}}), 202
-
-    @bp.post("/api/accounts/extract-link-bulk")
-    def api_accounts_extract_link_bulk():
-        """集合受理账号页提链；远端执行继续使用原生 legacy handler。"""
-        unavailable = _feature_unavailable("extract_link")
-        if unavailable:
-            return unavailable
-        data = request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return jsonify({"ok": False, "error": "请求体必须是 JSON 对象"}), 400
-        ids = data.get("account_ids") or data.get("ids") or []
-        if not isinstance(ids, list) or not ids:
-            return jsonify({"ok": False, "error": "account_ids 必须是非空数组"}), 400
-        if len(ids) > 500:
-            return jsonify({"ok": False, "error": "单次最多提链 500 个账号"}), 400
-        from core.extract_link.account_bulk import submit_accounts
-        result = submit_accounts(ids, link_type=data.get("link_type"), cdk=data.get("cdk"),
-            payment_options={key: data[key] for key in (
-                "paypal_region_selected", "paypal_country", "paypal_currency", "paypal_region",
-            ) if key in data})
-        return jsonify(public_submission(result)), 202
 
     @bp.post("/api/accounts/<int:acc_id>/codex/upload-sub2")
     def api_account_codex_upload_sub2(acc_id: int):

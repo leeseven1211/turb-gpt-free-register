@@ -29,7 +29,6 @@ describe('C2A确认与持久任务回执',()=>{
      initialCapabilities:{},
      c2aDependencies:{request,notify,refreshAccounts:vi.fn(),openTasks:vi.fn()},
      emailChangeDependencies:{request:vi.fn(),notify,refreshAccounts:vi.fn(),openTasks:vi.fn(),syncModalScrollLock:vi.fn()},
-     inspectionDependencies:{request:vi.fn(),notify,operationWorkers:()=>3,randomUUID:()=> 'key',refreshAccounts:vi.fn(),refreshSummary:vi.fn(),openTasks:vi.fn(),openTask:vi.fn(),formatDateTime:String},
      actions:{isSupported:()=>false,isPending:()=>false,invoke:vi.fn(),setVisible:vi.fn(),dispose:vi.fn()},
    }});wrappers.push(shell);
    const vm=shell.vm as unknown as InstanceType<typeof AccountsPageShell>;

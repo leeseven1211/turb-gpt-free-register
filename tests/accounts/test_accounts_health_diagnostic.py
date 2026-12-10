@@ -34,37 +34,6 @@ def test_plan_preflight_without_token_records_no_remote_submission():
     assert finished["diagnostic"]["actions"][0]["submission"] == "not_submitted"
 
 
-def test_inspection_keeps_success_with_independent_plan_http_issue():
-    from contextlib import nullcontext
-    from core.accounts.inspection import service as inspection
-
-    context = SimpleNamespace(account_id=7, config_snapshot={}, resource_family="inspection",
-                              execution_fence={}, lease=Mock(return_value=nullcontext()),
-                              checkpoint=Mock(), report=Mock())
-    account = {"email": "fixture@example.test", "access_token": "expired"}
-
-    def run_inline(**kwargs):
-        result = kwargs["on_authenticated"]({"ok": True, "access_token": "fresh"}, SimpleNamespace(proxy=None))
-        return {"result": result}
-
-    with patch.object(inspection.store, "reserve_pipeline", return_value=True), \
-         patch.object(inspection.accounts, "get_account", return_value=account), \
-         patch.object(inspection.store, "save_liveness", return_value=True), \
-         patch.object(inspection.store, "save_plan", return_value=True), \
-         patch.object(inspection.live_check_service, "run_account_live_check_inline", side_effect=run_inline), \
-         patch.object(inspection.plan_check_service, "_query_account_plan",
-                      return_value={"ok": False, "http_status": 429, "error": "HTTP 429"}) as query:
-        result = inspection._handle(context)
-    assert query.call_count == 1
-    assert result.status == "success"
-    assert result.summary["live_ok"] is True
-    assert result.summary["plan_ok"] is False
-    assert result.diagnostic["primary"] is None
-    issue = result.diagnostic["issues"][0]
-    assert issue["reason_code"] == "plan_http_rate_limited"
-    assert issue["evidence"]["http_status"] == 429
-
-
 def test_inline_auth_diagnostic_uses_underlying_mfa_action_and_safe_transport():
     from core.operations.diagnostics.adapters.accounts_health import liveness_observation
 
@@ -133,7 +102,7 @@ def test_unknown_structured_auth_reason_is_kept_with_other_known_evidence(field)
     ]
 
 
-@pytest.mark.parametrize("entry", ["native", "legacy", "inline", "registration"])
+@pytest.mark.parametrize("entry", ["native", "legacy", "registration"])
 @pytest.mark.parametrize("raises", [False, True])
 def test_plan_terminal_writeback_preserves_query_and_original_result(entry, raises):
     context = SimpleNamespace(task_id=5, run_id=6, account_id=7, checkpoint=Mock(), report=Mock(), finish=Mock())
@@ -150,7 +119,6 @@ def test_plan_terminal_writeback_preserves_query_and_original_result(entry, rais
             patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
             patch("core.accounts.operation_results.own_account_route", return_value=route),
             patch.object(plans, "_log_plan_result"),
-            patch.object(plans, "_reconcile_extract_payment_after_plan"),
         ):
             stack.enter_context(item)
         finish = stack.enter_context(patch.object(plans.account_task_store, "finish_task"))
@@ -164,13 +132,7 @@ def test_plan_terminal_writeback_preserves_query_and_original_result(entry, rais
             return_value=False,
         ))
         common = {"account_id": 7, "email": account["email"], "access_token": account["access_token"]}
-        if entry == "inline":
-            reply = plans.run_account_plan_check_inline(**common, operation_context=context, trigger="extract")
-            assert reply["accepted"] is True
-            result = reply["result"]
-            observation = reply.get("diagnostic")
-            context.finish.assert_not_called()
-        elif entry == "registration":
+        if entry == "registration":
             result = plans.check_registration_account_plan(**common, proxy="fixture-route")
             observation = finish.call_args.kwargs.get("diagnostic")
         else:
@@ -180,10 +142,9 @@ def test_plan_terminal_writeback_preserves_query_and_original_result(entry, rais
             )
             observation = (context.finish if entry == "native" else finish).call_args.kwargs.get("diagnostic")
 
-    if entry != "inline":
-        settled = (context.finish if entry == "native" else finish).call_args.kwargs
-        assert settled["status"] == ("failed" if raises else "success")
-        assert settled["error"] == ("RuntimeError: 写回故障" if raises else None)
+    settled = (context.finish if entry == "native" else finish).call_args.kwargs
+    assert settled["status"] == ("failed" if raises else "success")
+    assert settled["error"] == ("RuntimeError: 写回故障" if raises else None)
     assert write.call_count == (2 if raises else 1)
     assert result["ok"] is (not raises)
     assert "写回故障" in result.get("error", "") if raises else result["http_status"] == 200
@@ -196,27 +157,6 @@ def test_plan_terminal_writeback_preserves_query_and_original_result(entry, rais
         problem, = observation["issues"]
     assert problem["reason_code"] == "plan_local_commit_failed"
     assert problem["location"]["operation"] == "plan_writeback"
-
-
-def test_snapshot_creates_diagnostic_from_actual_terminal_run_before_leaving_cursor():
-    from core.storage.accounts import inspections
-    from core.storage.operations import diagnostic_bulk
-
-    run = {"id": 50, "task_id": 40, "status": "failed",
-           "result_summary": {"inspection_outcome": "rejected"}}
-    cursor = Mock()
-    rows = iter([[{"account_id": 7}], [{"id": 40, "task_uuid": "fixture-task"}],
-                 [{"id": 50, "task_id": 40}], [run]])
-    cursor.fetchall.side_effect = lambda: next(rows)
-    with patch.object(inspections.uuid, "uuid4", return_value=SimpleNamespace(hex="fixture-task")), \
-         patch.object(inspections.task_run_log, "append"), \
-         patch.object(diagnostic_bulk, "write_terminal_run_diagnostics_cur") as write:
-        inspections._create_children(cursor, accounts=[{"id": 7, "email": "fixture@example.test", "deactivated": False}],
-                                     batch_id=2, parent_id=3, config_snapshot={})
-    write.assert_called_once()
-    assert write.call_args.args == (cursor,)
-    assert list(write.call_args.kwargs["observations"]) == [run["id"]]
-    assert write.call_args.kwargs["observations"][run["id"]]["primary"]["reason_code"] == "account_busy"
 
 
 @pytest.mark.parametrize("raises", [False, True])
@@ -274,24 +214,6 @@ def test_historical_plan_uses_run_scoped_country_evidence_with_final_success_pre
     assert issue["evidence"]["country"] == "US"
 
 
-def test_historical_inspection_keeps_success_and_independent_plan_issue():
-    from core.operations.diagnostics.adapters import accounts_health
-    from core.operations.diagnostics.normalize import normalize_diagnostic
-
-    run = {"task_type": "account_inspection", "status": "success", "result_summary": {
-        "live_ok": True, "plan_ok": False, "plan_error": "套餐结果保存失败：忽略的原文",
-    }}
-    observation = accounts_health.historical_observation(run, [])
-    diagnostic = normalize_diagnostic(context={"task_type": run["task_type"], "status": run["status"]},
-                                      observation=observation, evidence=[], legacy=run)
-    assert diagnostic["primary"] is None
-    issue, = diagnostic["issues"]
-    assert issue["reason_code"] == "plan_local_commit_failed"
-    assert issue["location"]["operation"] == "plan_writeback"
-    assert "忽略的原文" not in str(diagnostic)
-    assert accounts_health.historical_observation({**run, "result_summary": {"plan_ok": False}}, []) is None
-
-
 @pytest.mark.parametrize("different_reasons", [False, True])
 def test_historical_plan_primary_binds_actual_country_failure_tokens(different_reasons):
     from core.operations.diagnostics.adapters import accounts_health
@@ -335,35 +257,6 @@ def test_historical_successful_country_cannot_support_failure_primary():
         for index, ok, http in ((10, False, 403), (11, True, 200))
     ]
     assert accounts_health.historical_observation(run, evidence) is None
-
-
-def test_inspection_retry_directly_settled_runs_use_bulk_writer():
-    from core.storage.accounts import inspection_retry_many
-    from core.storage.operations import diagnostic_bulk
-
-    cursor = Mock()
-    cursor.fetchall.side_effect = [
-        [{"id": 101, "task_uuid": "busy-task"}, {"id": 102, "task_uuid": "dead-task"}],
-        [{"id": 201, "task_id": 101}, {"id": 202, "task_id": 102}],
-        [{"id": 201, "status": "failed", "result_summary": {"inspection_outcome": "rejected"}},
-         {"id": 202, "status": "success", "result_summary": {"inspection_outcome": "deactivated_skipped"}}],
-        [{"id": 300, "task_id": 200, "status": "success", "total": 2, "active": 0,
-          "summary": {"failed_count": 1}}],
-    ]
-    children = [
-        {"task_uuid": "busy-task", "status": "failed", "result_summary": {"inspection_outcome": "rejected"}},
-        {"task_uuid": "dead-task", "status": "success", "result_summary": {"inspection_outcome": "deactivated_skipped"}},
-    ]
-    parents = [{"task_id": 200, "run_id": 300, "status": "success", "total": 2, "failed": 1, "active": 0}]
-    with patch.object(diagnostic_bulk, "write_terminal_run_diagnostics_cur") as write:
-        inspection_retry_many._write_children(cursor, children)
-        inspection_retry_many._finish_parents(cursor, parents)
-    child_write, parent_write = write.call_args_list
-    assert child_write.args == parent_write.args == (cursor,)
-    observations = child_write.kwargs["observations"]
-    assert observations[201]["primary"]["reason_code"] == "account_busy"
-    assert observations[202]["issues"][0]["reason_code"] == "account.deactivated"
-    assert parent_write.kwargs["observations"][300]["aggregate"]["counts"] == {"total": 2, "succeeded": 1, "failed": 1}
 
 
 def test_formal_country_success_only_recovers_failure_for_same_country_and_action():

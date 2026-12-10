@@ -8,7 +8,7 @@ import time
 from unittest.mock import patch
 
 from core.operations import concurrency, settlement, task_gateway
-from core.operations.executor import AccountOperationExecutor, executor, extract_executor
+from core.operations.executor import AccountOperationExecutor, executor
 from core.storage.operations import common, permits, settlements
 
 
@@ -210,7 +210,7 @@ class NativeSettlementFixture:
 
     @staticmethod
     def _assert_executor_idle():
-        for pool in (executor, extract_executor):
+        for pool in (executor,):
             status = pool.runtime_status()
             assert status["accepted"] == status["active"] == 0, status
         with task_gateway._RUN_DISPATCH_LOCK:

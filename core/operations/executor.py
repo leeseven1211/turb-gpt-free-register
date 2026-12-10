@@ -77,11 +77,6 @@ def configured_workers() -> int:
     return max(_MIN_WORKERS, value)
 
 
-def configured_extract_workers() -> int:
-    """提链保留线程隔离，与账号、注册共用数据库业务预算。"""
-    return configured_workers()
-
-
 class AccountOperationExecutor:
     """A lazily-created operation pool with one process-wide budget.
 
@@ -317,7 +312,6 @@ class AccountOperationExecutor:
 
 
 executor = AccountOperationExecutor()
-extract_executor = AccountOperationExecutor(configured_extract_workers, thread_name_prefix="extract-link")
 
 
-__all__ = ["AccountOperationExecutor", "configured_workers", "configured_extract_workers", "executor", "extract_executor", "operation_log_context"]
+__all__ = ["AccountOperationExecutor", "configured_workers", "executor", "operation_log_context"]

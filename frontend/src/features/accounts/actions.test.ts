@@ -31,7 +31,7 @@ afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
 describe('account action dispatcher',()=>{
   it('does no secret work on construction and leaves unmigrated descriptors explicitly unsupported',async()=>{
     const {actions,deps}=setup();expect(actions.isSupported('copySelectedAccountTokens')).toBe(true);expect(actions.isSupported('account-copy-secret:chatgpt_session')).toBe(true);
-    for(const descriptor of ['account-copy-secret:arbitrary','copySelectedAccountTokens:extra','qr-url:https://example.test:443/image','account-delete'])expect(actions.isSupported(descriptor)).toBe(false);
+    for(const descriptor of ['account-copy-secret:arbitrary','copySelectedAccountTokens:extra','account-delete'])expect(actions.isSupported(descriptor)).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();expect(deps.clipboard).not.toHaveBeenCalled();await expect(actions.invoke('account-delete',context())).rejects.toThrow('未支持');expect(fetchMock).not.toHaveBeenCalled();
   });
   it('opt-in local mutations execute the real mutation owner through this dispatcher',async()=>{
@@ -58,7 +58,7 @@ describe('account action dispatcher',()=>{
 
 describe('on-demand secret copy',()=>{
   it.each([
-    ['copySelectedAccountTokens','access_token','已复制 2 个 Token'],['copySelectedAccountLines','account_credentials_line','已复制 2 行'],['copySelectedAccountEmails','email','已复制 2 个邮箱'],['copySelectedAccountExtractLinks','extract_link','已复制 2 个提炼地址'],['copySelectedAccountPasswords','account_password_line','本地未保存密码的账号已跳过'],['copySelectedAccountTotpSecrets','totp_secret','未设置 2FA 的账号已跳过'],
+    ['copySelectedAccountTokens','access_token','已复制 2 个 Token'],['copySelectedAccountLines','account_credentials_line','已复制 2 行'],['copySelectedAccountEmails','email','已复制 2 个邮箱'],['copySelectedAccountPasswords','account_password_line','本地未保存密码的账号已跳过'],['copySelectedAccountTotpSecrets','totp_secret','未设置 2FA 的账号已跳过'],
   ])('%s preserves endpoint, cross-page IDs and ordered nonempty values',async(descriptor,field,notice)=>{
     fetchMock.mockResolvedValue(json(secretResponse(['first',null,'',false,0,'second'])));const {actions,deps}=setup();await actions.invoke(descriptor,context());
     expect(fetchMock).toHaveBeenCalledTimes(1);expect(fetchMock.mock.calls[0]![0]).toBe('/api/accounts/secret-bulk');expect(fetchMock.mock.calls[0]![1]).toMatchObject({credentials:'same-origin',method:'POST',headers:{'Content-Type':'application/json'}});expect(posted()).toEqual({account_ids:[7,11],field});expect(deps.clipboard.mock.calls[0]?.[0]).toBe('first\nsecond');expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining(notice));expect(deps.confirm).not.toHaveBeenCalled();expect(deps.reloadCodex).not.toHaveBeenCalled();
@@ -72,7 +72,7 @@ describe('on-demand secret copy',()=>{
   it.each([[],null,{ok:true,values:{}},{ok:true,values:[null]},{ok:true,values:[{value:{secret:'unexpected'}}]}])('rejects malformed response %j without copying',async body=>{
     fetchMock.mockResolvedValue(json(body));const {actions,deps}=setup();await actions.invoke('copySelectedAccountTokens',context());expect(deps.clipboard).not.toHaveBeenCalled();expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining('响应格式无效'));
   });
-  it.each(['copySelectedAccountEmails','copySelectedAccountExtractLinks'])('%s reports explicit clipboard failure without success',async descriptor=>{
+  it.each(['copySelectedAccountEmails'])('%s reports explicit clipboard failure without success',async descriptor=>{
     fetchMock.mockResolvedValue(json(secretResponse()));const {actions,deps}=setup({clipboard:vi.fn().mockResolvedValue(false)});await actions.invoke(descriptor,context());expect(deps.clipboard).toHaveBeenCalledWith('first\nsecond',false);expect(deps.notify.mock.calls.flat().join(' ')).toContain('失败');expect(deps.notify.mock.calls.flat().join(' ')).not.toContain('已复制');
   });
   it('keeps row pending across recreated triggers until clipboard settles',async()=>{

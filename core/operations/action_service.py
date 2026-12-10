@@ -18,7 +18,6 @@ from core.accounts.liveness import service as live_check_service
 from core.accounts.plans import service as plan_check_service
 from core.codex import operation_service as codex_operation_service
 from core.codex import token_refresh_service as codex_token_refresh_service
-from core.extract_link import service as extract_link_service
 from core.operations import task_gateway
 from core.operations import task_gateway as account_task_store
 from core.operations.control_policy import TERMINATION_UNAVAILABLE_MESSAGE, supports_task_center_termination
@@ -385,16 +384,11 @@ def _accept_bulk_operation_action(
         sentinel_retries = (
             accept_sentinel_retries(tasks) if not request_key or len(request_key) <= 128 else {}
         )
-        from core.operations.task_center_inspection import accept_retries as accept_inspection_retries
-        inspection_retries = (
-            accept_inspection_retries(tasks) if not request_key or len(request_key) <= 128 else {}
-        )
         managed_retries = _accept_managed_retries(tasks, request_key=request_key)
     else:
         managed_retries = {}
         native_retries = {}
         sentinel_retries = {}
-        inspection_retries = {}
     cancelled = _accept_pending_cancellations(tasks) if action == "cancel" else {}
     if action == "cancel":
         from core.operations.task_center_cancel import accept_cancellations
@@ -428,8 +422,6 @@ def _accept_bulk_operation_action(
             payload, status = native_retries[task_id]
         elif task_id in sentinel_retries:
             payload, status = sentinel_retries[task_id]
-        elif task_id in inspection_retries:
-            payload, status = inspection_retries[task_id]
         elif task_id in cancelled:
             error = cancelled[task_id]
             payload, status = (
@@ -631,16 +623,6 @@ def retry_legacy_account_task(task_id: int, *, operation_logger: logging.Logger 
         )
     elif task_type == "deactivation_mail":
         queued = deactivation_mail_service.enqueue(int(account["id"]), trigger="manual_retry")
-    elif task_type == "extract_link":
-        result_summary = task.get("result_summary") if isinstance(task.get("result_summary"), dict) else {}
-        queued = extract_link_service.enqueue_account_extract(
-            account_id=int(account["id"]),
-            email=str(account.get("email") or ""),
-            access_token=str(account.get("access_token") or ""),
-            trigger="manual_retry",
-            # 失败类型会由提炼服务重新检查并自动换下一个可用类型。
-            link_type=str(result_summary.get("link_type") or "") or None,
-        )
     elif task_type == "codex_retry":
         queued = codex_operation_service.submit(
             email=str(account.get("email") or ""),

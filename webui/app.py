@@ -24,7 +24,6 @@ from core.storage import admin_repository
 from core.codex import operation_service as codex_operation_service, retry_service as codex_retry_service, token_refresh_service as codex_token_refresh_service
 from core import db
 from core.accounts.deactivation import mail_scan as deactivation_mail_service
-from core.extract_link import service as extract_link_service
 from core.accounts.liveness import service as live_check_service
 from core import operation_task_store
 from core.accounts.plans import service as plan_check_service
@@ -42,7 +41,6 @@ from webui.routes.codex import create_codex_blueprint
 from webui.routes.config import create_config_blueprint
 from webui.routes.dashboard import create_dashboard_blueprint
 from webui.routes.email_pool import create_email_pool_blueprint
-from webui.routes.extract_workbench import create_extract_workbench_blueprint
 from webui.routes.integrations import create_integrations_blueprint
 from webui.routes.jobs import create_jobs_blueprint
 from webui.routes.operations import create_operations_blueprint
@@ -104,7 +102,6 @@ def create_app(auth_code: str | None = None) -> Flask:
         create_proxy_traffic_blueprint,
         create_codex_blueprint,
         create_integrations_blueprint,
-        create_extract_workbench_blueprint,
         create_health_blueprint,
     ):
         app.register_blueprint(factory(context))

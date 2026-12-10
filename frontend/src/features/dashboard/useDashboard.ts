@@ -4,20 +4,6 @@ import type {DashboardDeps} from './contracts';
 
 export const DASHBOARD_POLL_MS = 20000;
 
-const num=(value:any)=>Number(value||0);
-
-function normalizeExtract(payload:any){
-  if(!payload||typeof payload!=='object'||payload.ok!==true)return null;
-  return {
-    today_extracted:num(payload.today_extracted),
-    today_plus_confirmed:num(payload.today_plus_confirmed),
-    awaiting_payment:num(payload.awaiting_payment),
-    processing:num(payload.processing),
-    all:num(payload.all),
-    providers:Array.isArray(payload.providers)?payload.providers.filter((item:any)=>item&&typeof item==='object'):[],
-  };
-}
-
 export function proxyLabel(platform:any){
   const value=String(platform||'').trim();
   return ({'1024proxy':'1024Proxy','711proxy':'711Proxy',manual:'手动代理池','1024':'1024Proxy',pool:'静态代理池',none:'直连',direct:'直连'} as Record<string,string>)[value.toLowerCase()]||value||'未配置';
@@ -25,7 +11,6 @@ export function proxyLabel(platform:any){
 
 export function useDashboard(api:DashboardApi,deps:DashboardDeps={}){
   const data=ref<any>(null);
-  const extract=ref<any>(null);
   const caps=ref<any>({});
   const daily=ref<any>(null);
   const dailyLoading=ref(false);
@@ -132,16 +117,8 @@ export function useDashboard(api:DashboardApi,deps:DashboardDeps={}){
         deps.onCapabilities?.(caps.value);
       }catch{}
     })();
-    const extractSummary=(async()=>{
-      try{
-        const result=await api.extractSummary?.(signal);
-        if(isCurrent())extract.value=normalizeExtract(result);
-      }catch{
-        if(isCurrent())extract.value=null;
-      }
-    })();
-    // Keep one refresh in flight while auxiliary reads finish; loading follows only the core read.
-    const pending=Promise.allSettled([core,capabilities,extractSummary]).then(()=>{
+    // 能力检查完成前保持刷新合并；加载态只跟随核心总览请求。
+    const pending=Promise.allSettled([core,capabilities]).then(()=>{
       if(current===epoch)inflight=undefined;
     });
     inflight=pending;return pending;
@@ -171,5 +148,5 @@ export function useDashboard(api:DashboardApi,deps:DashboardDeps={}){
     if(!daily.value||!dailyRequestedRange.value)return true;
     return dailyQueryKey(dailyRequestedRange.value)===dailyDisplayedQueryKey.value;
   });
-  return {data,extract,caps,daily,dailyLoading,dailyError,dailyUpdatedAt,dailyRequestedRange,dailyDisplayedRange,dailyScopeCurrent,loading,error,updatedAt,visible,hasData,load,loadDaily,setVisible};
+  return {data,caps,daily,dailyLoading,dailyError,dailyUpdatedAt,dailyRequestedRange,dailyDisplayedRange,dailyScopeCurrent,loading,error,updatedAt,visible,hasData,load,loadDaily,setVisible};
 }

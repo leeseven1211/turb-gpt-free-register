@@ -43,7 +43,6 @@ const bulkCopies: Readonly<Record<string, BulkCopy>> = {
   copySelectedAccountTokens: {field: 'access_token', empty: '选中账号没有可复制 Token', success: n => `已复制 ${n} 个 Token`, error: '复制失败: '},
   copySelectedAccountLines: {field: 'account_credentials_line', empty: '选中账号没有可复制整行', success: n => `已复制 ${n} 行`, error: '复制失败: '},
   copySelectedAccountEmails: {field: 'email', empty: '选中账号没有可复制的邮箱', success: n => `已复制 ${n} 个邮箱`, error: '复制邮箱失败: ', feedback: false, copyFailed: '复制邮箱失败'},
-  copySelectedAccountExtractLinks: {field: 'extract_link', empty: '选中账号没有成功提炼地址', success: n => `已复制 ${n} 个提炼地址`, error: '复制提炼地址失败: ', feedback: false, copyFailed: '复制提炼地址失败'},
   copySelectedAccountPasswords: {field: 'account_password_line', empty: '选中账号均未在本地保存密码', success: n => `已复制 ${n} 个账号密码；本地未保存密码的账号已跳过`, error: '复制密码失败: '},
   copySelectedAccountTotpSecrets: {field: 'totp_secret', empty: '选中账号没有已设置的 2FA 密钥', success: n => `已复制 ${n} 个 2FA 密钥；未设置 2FA 的账号已跳过`, error: '复制 2FA 失败: '},
 };

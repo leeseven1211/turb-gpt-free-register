@@ -60,7 +60,7 @@ class DiagnosticCatalogTests(unittest.TestCase):
     def test_legacy_http_inventory_tracks_unmigrated_statuses_for_known_families(self):
         outstanding = catalog.UNMAPPED_LEGACY_HTTP_DISPLAY_CODES
         for code in ("OA-MFA-401", "OA-MFA-403", "OA-MFA-503",
-                     "MAIL-OTP-HTTP-418", "OA-REG-429", "OA-AUTH-403", "OA-EXTRACT-502", "LINK-HTTP-400"):
+                     "MAIL-OTP-HTTP-418", "OA-REG-429", "OA-AUTH-403"):
             self.assertIn(code, outstanding)
             reason = get_reason(code)
             self.assertEqual((reason.reason_code, reason.category, reason.specificity),
@@ -73,12 +73,6 @@ class DiagnosticCatalogTests(unittest.TestCase):
         self.assertEqual((reason.category, reason.specificity), ("account_state", "identified"))
         self.assertEqual(reason.allowed_operations, ("twofa_candidate_check",))
 
-    def test_provider_codes_require_provider_scope(self):
-        reason = get_reason("LINK_EXPIRED", provider="xxsyun")
-        self.assertEqual(reason.reason_code, "xxsyun_payment_link_expired")
-        for provider in (None, "lumen_flow", "legacy"):
-            unknown = get_reason("LINK_EXPIRED", provider=provider)
-            self.assertEqual((unknown.reason_code, unknown.category), ("LINK_EXPIRED", "diagnostics"))
 
     def test_frontend_labels_are_generated_from_unique_reason_definitions(self):
         labels = label_catalog()

@@ -39,9 +39,8 @@ export const labels: Record<string, Record<string, string>> = {
     account_setup_retry:'账号配置补跑', password_setup:'补密码', twofa_setup:'补 2FA', account_completion:'补全账号',
     email_change:'换绑邮箱', password_change:'修改密码', password_reset_required:'重置密码（登录后）', twofa_change:'修改 2FA',
     codex_retry:'Codex 补跑', codex_token_refresh:'Codex Token 刷新', sub2api_sync:'sub2api 凭据同步',
-    live_check:'查活', token_refresh:'AT 刷新', plan_check:'查套餐', deactivation_mail:'查封号邮件', extract_link:'提炼',
+    live_check:'查活', token_refresh:'AT 刷新', plan_check:'查套餐', deactivation_mail:'查封号邮件',
     bulk_mutation:'批量数据操作', task_terminate_bulk:'批量终止任务',
-    account_inspection:'账号巡检', account_inspection_batch:'巡检批次',
     sub2api_manual_upload:'Sub2API 手动上传', sub2api_scan:'Sub2API 异常扫描',
     c2a_session_reimport:'C2A 重新导入', c2a_scan:'C2A 异常巡检',
     sentinel_maintenance_check:'Sentinel 维护检查',
@@ -80,14 +79,13 @@ export const labels: Record<string, Record<string, string>> = {
     password_completion:'保存与核验凭据', password_authentication:'验证新密码会话', credential_writeback:'保存新会话凭据',
     credential_readback:'读回账号凭据', private_session_readback:'读回私有协议会话', business_verification:'核验新 AT 业务身份', credential_completion:'完成改密收尾',
     twofa:'设置 2FA', plan:'套餐信息', plan_check:'查询套餐', plan_request:'请求套餐', refresh_token:'刷新 Token',
-    mailbox_scan:'扫描邮件', extract_link:'提炼', extraction:'平台提链', remote_sync:'原单状态查询', payment:'支付处理', login_mfa:'TOTP 验证', complete:'完成', interrupted:'执行中断', event:'事件',
+    mailbox_scan:'扫描邮件', login_mfa:'TOTP 验证', complete:'完成', interrupted:'执行中断', event:'事件',
   },
   run_count: {'0':'0 次', '1':'1 次', '2':'2 次', '3':'3 次', '4+':'4 次及以上'},
 };
 // 兼容历史或子项别名映射，同时保持已登记主任务类型键集合与列表短摘要契约一致。
 Object.defineProperties(labels.task_type, {
   bulk_terminate: {value: '批量任务终止', configurable: true},
-  account_inspection_item: {value: '账号巡检项', configurable: true},
 });
 
 export const teamTaskTypeLabels: Record<string, string> = {
@@ -161,8 +159,8 @@ const rows = (value: unknown): Record<string, unknown>[] => Array.isArray(value)
 export function admissionText(task: OperationTask | OperationRun): string {
   const reasons = task.admission_wait_reasons?.length ? task.admission_wait_reasons : task.admission_wait_reason ? [{code: task.admission_wait_reason}] : [];
   const names: Record<string, string> = {executor_capacity: '等待执行承载空位', resource_capacity: '等待业务资源空位', global_capacity: '等待全局空位',
-    type_capacity: '等待本类空位', batch_paused: '等待批次继续', batch_capacity: '等待当前批次空位', provider_capacity: '等待平台空位',
-    account_busy: '账号正由其他任务使用', remote_order_capacity: '等待远端订单名额', not_due: '等待下次平台查询',
+    type_capacity: '等待本类空位', batch_paused: '等待批次继续', batch_capacity: '等待当前批次空位',
+    account_busy: '账号正由其他任务使用', not_due: '等待下次查询',
     execution_active: '上一执行仍在退出或清理', fairness_turn: '等待公平调度轮次', concurrency_policy_migration_required: '等待配置并发迁移策略',
     scheduler_store_unavailable: '调度存储暂不可用', permit_owner_lost: '执行许可归属已变化'};
   return reasons.map(reason => {
@@ -286,38 +284,6 @@ function resultValue(task: OperationTask, compact = false): unknown {
   if (status === 'queued') return admissionText(task) ? admissionText(task) : '等待执行';
   if (status === 'running') return '执行中';
   const result = record(task.result_summary);
-  if (task.task_type === 'extract_link') {
-    const extraction = String(result.extraction_status || '').toLowerCase();
-    const payment = String(result.payment_status || '').toLowerCase();
-    const extracted = ['succeeded', 'success'].includes(extraction)
-      || (!extraction && result.ok === true && result.has_link === true);
-    if (extracted) {
-      const label = `提链成功${result.link_type ? ` · ${String(result.link_type).toUpperCase()}` : ''}`;
-      if (['failed', 'error'].includes(payment)) return `${label} · 支付失败`;
-      if (['succeeded', 'success', 'paid'].includes(payment)) return `${label} · 支付成功`;
-      if (['unknown', 'request_unknown', 'attention_required'].includes(payment)) return `${label} · 支付响应缺失`;
-      if (['pending', 'pending_payment', 'processing'].includes(payment)) {
-        return `${label} · ${result.mode === 'manual_payment' ? '等待手动支付' : '支付处理中'}`;
-      }
-      if (result.mode === 'manual_payment' && payment === 'not_started') return `${label} · 等待手动支付`;
-      if (['request_unknown', 'attention_required', 'partial_success'].includes(status)) return `${label} · 后续处理失败`;
-      if (['cancelled', 'stopped', 'interrupted'].includes(status)) return `${label} · 任务已中断`;
-      if (status === 'failed') return `${label} · 后续处理失败`;
-      return label;
-    }
-    if (['failed', 'error'].includes(extraction)) return '提链失败';
-    if (['unknown', 'request_unknown', 'attention_required'].includes(extraction)) return task.error_info?.summary || '提链失败 · 平台响应记录缺失';
-    if (['pending', 'queued'].includes(extraction)) return '等待提链';
-    if (extraction === 'running') return '提链中';
-    if (status === 'cancelled') return '任务已取消';
-    if (['stopped', 'interrupted'].includes(status)) return '任务已中断';
-    if (['request_unknown', 'attention_required', 'partial_success', 'unknown'].includes(status)) return task.error_info?.summary || '提链失败 · 平台响应记录缺失';
-    if (task.error_message) return errorText(task.error_info, task.error_message);
-    if (Object.prototype.hasOwnProperty.call(result, 'ok')) {
-      return result.message || result.status || (result.ok ? '提炼完成' : '提炼失败');
-    }
-    return result.message || (status === 'failed' ? '提链失败' : '提链结果未记录');
-  }
   if (task.error_message) return errorText(task.error_info, task.error_message);
   if (task.task_type === 'registration' || task.task_type === 'registration_resume') {
     return label('target_status', task.target_status) || '注册执行已结束';

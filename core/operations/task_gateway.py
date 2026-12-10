@@ -65,7 +65,6 @@ _RUN_DISPATCH_INTERVAL_SECONDS = 0.5
 _RUN_DISPATCH_BATCH_SIZE = 32
 _RUNTIME_RECOVERY_INTERVAL_SECONDS = 60.0
 _LAST_RUNTIME_RECOVERY_AT = 0.0
-_PREFER_EXTRACT_CONTINUATIONS = False
 
 
 _MISSING = object()
@@ -527,7 +526,7 @@ class OperationHandlerContext:
                                   payload: Mapping[str, Any], blocks_permit: bool = True) -> Mapping:
         """Declare an audited typed local tail before freezing terminal/defer."""
         allowed = {"run_log", "dependency_ready", "completion_dependency", "codex_refresh_marker",
-                   "extract_plan_verify", "extract_provider_writeback", "resource_release"}
+                   "resource_release"}
         if action_kind not in allowed or not resource_identity or len(str(resource_identity)) > 1000:
             raise ValueError("unsupported settlement obligation")
         if not isinstance(payload, Mapping):
@@ -975,12 +974,6 @@ def _executor():
     from core.operations.executor import executor
 
     return executor
-
-
-def _extract_executor():
-    from core.operations.executor import extract_executor
-
-    return extract_executor
 
 
 _OPERATION_HANDLER_ALLOWLISTS: dict[str, Iterable[str] | Mapping[str, str]] = {}
@@ -1966,17 +1959,6 @@ def _run_handler_snapshot() -> tuple[
         return dict(_DISPATCH_HANDLERS), dict(_DISPATCH_CAPACITY_HANDLERS)
 
 
-def _is_extract_continuation(run: Mapping[str, Any]) -> bool:
-    data = run.get("data")
-    return bool(
-        str(run.get("task_type") or "") == "extract_link"
-        and isinstance(data, Mapping)
-        and (run.get("dispatch_lane") == "continuation"
-             or (data.get("provider_id") in {"huanguang", "legacy", "anguang"}
-                 and data.get("extract_poll_continuation") is True))
-    )
-
-
 def _operation_admission_arguments(run: Mapping[str, Any], capacity_handler=None, *, observation=False) -> dict:
     from core.operations import concurrency
 
@@ -1985,8 +1967,6 @@ def _operation_admission_arguments(run: Mapping[str, Any], capacity_handler=None
     data = run.get("data") if isinstance(run.get("data"), Mapping) else {}
     batch_key = f"operation:{run['batch_id']}" if run.get("batch_id") else None
     batch_limit = run.get("batch_workers")
-    provider = str(data.get("provider_id") or "legacy") if task_type == "extract_link" else None
-    provider_limit = None
     extra_scopes = []
     if run.get("account_id"):
         extra_scopes.append({"kind": "account", "key": f"{int(run['account_id'])}:{run.get('resource_family') or 'openai_interactive'}", "limit": 1})
@@ -2002,13 +1982,8 @@ def _operation_admission_arguments(run: Mapping[str, Any], capacity_handler=None
         for key, value in requirements.items():
             if str(key).startswith("batch:"):
                 batch_limit = int(value)
-            elif task_type == "extract_link" and str(key) == provider:
-                provider_limit = int(value)
             else:
                 extra_scopes.append({"kind": "resource", "key": f"{task_type}:{key}", "limit": int(value)})
-    if _is_extract_continuation(run):
-        # 平台上限在同连接读取当前策略；续查独立最多两项，不能缓存旧平台值形成隐藏门限。
-        extra_scopes.append({"kind": "continuation", "key": str(provider), "limit": 2})
     if data.get("bulk_target_round_id"):
         batch_limit = None
         fixed_scopes = tuple(extra_scopes)
@@ -2028,8 +2003,7 @@ def _operation_admission_arguments(run: Mapping[str, Any], capacity_handler=None
     return dict(
         execution_key=f"operation_run:{run_id}", task_type=classification.key, run_id=run_id,
         batch_key=batch_key, batch_limit=int(batch_limit) if batch_limit is not None else None,
-        provider_key=provider, provider_limit=provider_limit, extra_scopes=extra_scopes,
-        metadata={"dispatch_lane": "continuation" if _is_extract_continuation(run) else "new"},
+        extra_scopes=extra_scopes,
     )
 
 
@@ -2171,7 +2145,7 @@ def rollback_admission(execution, *, reason: str = "executor_submit_failed") -> 
 
 
 def dispatch_registered_once(*, limit: int | None = None) -> int:
-    """所有类型共享持久公平游标与数据库业务预算，线程承载保留领域隔离。"""
+    """所有类型共享持久公平游标、数据库业务预算与账号任务承载。"""
     from core.runtime.execution_access import scoped_claim_allowed
     if not scoped_claim_allowed():
         return 0
@@ -2185,13 +2159,10 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
     from core.operations.executor import ScopedClaimWork
     from core.runtime.execution_access import scoped_claim_allowed
 
-    global _PREFER_EXTRACT_CONTINUATIONS
     # 每轮只读一次承载配置；最终许可和try_submit仍在实际提交时校验。
-    account_pool = pool if pool is not None else _executor() if any(name != "extract_link" for name in handlers) else None
-    extract_pool = pool if pool is not None else _extract_executor() if "extract_link" in handlers else None
-    carriers = {id(value): value for value in (account_pool, extract_pool) if value is not None}
-    capacity_hints = {key: carrier.available_slots() for key, carrier in carriers.items()}
-    slots = sum(capacity_hints.values())
+    selected_pool = pool if pool is not None else _executor()
+    available_slots = selected_pool.available_slots()
+    slots = available_slots
     source_systems: set[str] = set()
     accepts_all_sources = False
     for _handler, allowed_sources in handlers.values():
@@ -2203,14 +2174,11 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
         return 0
     requested_limit = int(limit or (_RUN_DISPATCH_BATCH_SIZE * 2))
     scan_limit = max(1,slots,min(5000,requested_limit))
-    with _RUN_DISPATCH_LOCK:
-        prefer_continuations = _PREFER_EXTRACT_CONTINUATIONS
     try:
         runs = _operation().list_dispatchable_runs(
             limit=scan_limit,
             task_types=tuple(handlers),
             source_systems=None if accepts_all_sources else tuple(sorted(source_systems)),
-            prioritize_continuations=prefer_continuations,
         )
     except (AttributeError, TypeError):
         # Compatibility with an older storage wrapper during a rolling update.
@@ -2232,8 +2200,7 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
         source_system = str(run.get("source_system") or "")
         if allowed_sources is not None and source_system not in allowed_sources:
             continue
-        selected_pool = pool if pool is not None else extract_pool if task_type == "extract_link" else account_pool
-        if capacity_hints[id(selected_pool)] <= 0:
+        if available_slots <= 0:
             waiting_observations.append(run)
             continue
         if submitted >= slots:
@@ -2268,17 +2235,11 @@ def _dispatch_registered_group(handlers, capacity_handlers, pool, *, limit: int 
             rollback_admission(execution)
             if not scoped_claim_allowed():
                 break
-            # 短暂拒收后继续看后续候选；真正满载时仅跳过对应承载，保留其他执行器。
-            capacity_hints[id(selected_pool)] = min(
-                capacity_hints[id(selected_pool)], selected_pool.available_slots(),
-            )
+            # 短暂拒收后继续检查候选；真正满载时只观察等待原因。
+            available_slots = min(available_slots, selected_pool.available_slots())
             continue
         submitted += 1
-        capacity_hints[id(selected_pool)] -= 1
-        data = run.get("data")
-        if task_type == "extract_link" and isinstance(data, Mapping) and data.get("provider_id") in {"huanguang", "legacy", "anguang"}:
-            with _RUN_DISPATCH_LOCK:
-                _PREFER_EXTRACT_CONTINUATIONS = not _is_extract_continuation(run)
+        available_slots -= 1
         try:
             def completed(_completed, *, run_id=int(run["id"]), execution=execution):
                 from core.operations import concurrency

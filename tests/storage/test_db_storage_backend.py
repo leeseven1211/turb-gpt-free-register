@@ -157,10 +157,6 @@ class ClaimConcurrencyTests(PostgresTestCase):
 
         self.assertEqual(sum(1 for r in results if r), 1, f"应恰好一个成功: {results}")
 
-    def test_extract_claim_is_exclusive(self):
-        self.assertTrue(db.claim_account_extract(self.acc_id))
-        self.assertFalse(db.claim_account_extract(self.acc_id))
-
     def test_stale_queue_entry_is_reclaimable(self):
         self.assertTrue(db.claim_account_plan_check(acc_id=self.acc_id))
         self.assertFalse(db.claim_account_plan_check(acc_id=self.acc_id))
@@ -410,7 +406,6 @@ class StartupRecoveryTests(PostgresTestCase):
         db.recover_interrupted_registration_jobs()
         db.recover_interrupted_plan_checks()
         db.recover_interrupted_live_checks()
-        db.recover_interrupted_extract_links()
 
         self.assertEqual(rs.count_rows(JOBS), before_jobs)
         self.assertEqual(rs.count_rows(ACCOUNTS), before_accounts)

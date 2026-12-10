@@ -12,7 +12,6 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/bulk-report.css', v=asset_version) }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/config.css', v=asset_version) }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/task-detail.css', v=asset_version) }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/extract_link.css', v=asset_version) }}">
   <style>
     #accountsPanelV2 :is(#accountRegistrationRetryResultV2, #accountC2aReimportResultV2) { flex-wrap: wrap; overflow: visible; align-items: center; }
     :is(#accountRegistrationRetryResultV2, #accountC2aReimportResultV2) details { min-width: 0; max-width: 100%; font-size: 12px; }
@@ -124,16 +123,6 @@
       <svg class="sidebar-item-icon" viewBox="0 0 24 24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h11M9 12h11M9 19h11"/><circle cx="4" cy="5" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="19" r="1"/></svg>
       <span class="sidebar-item-label">任务中心</span><span class="sidebar-item-meta">统一</span>
     </button>
-    <div class="sidebar-module" data-sidebar-module="extract-workbench">
-      <button type="button" data-tab="extract-workbench" class="sidebar-item" aria-controls="extractWorkbenchNav" aria-expanded="false">
-        <svg class="sidebar-item-icon" viewBox="0 0 24 24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 12h10M4 19h7"/><path d="m17 15 3 3-3 3"/><path d="M20 18h-6"/></svg>
-        <span class="sidebar-item-label">提链工作台</span>
-      </button>
-      <div id="extractWorkbenchNav" class="sidebar-subnav" aria-label="提链工作台子菜单">
-        <button type="button" class="sidebar-subnav-item" data-tab="extract-workbench">任务列表</button>
-        <button type="button" class="sidebar-subnav-item" data-tab="extract-stats">提链统计</button>
-      </div>
-    </div>
     <div class="sidebar-module" data-sidebar-module="outlook">
       <button type="button" data-tab="outlook" class="sidebar-item">
         <svg class="sidebar-item-icon" viewBox="0 0 24 24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="M22 6l-10 7L2 6"/></svg>
@@ -217,13 +206,6 @@
          data-style-url="{{ url_for('static', filename='task-center/task-center.css', v=asset_version) }}"></div>
   </div>
 
-  {% include 'partials/extract_stats.html' %}
-  <section id="tab-extract-workbench" class="hidden" aria-label="提链工作台">
-    <div id="extractWorkbenchRoot"
-         data-module-url="{{ url_for('static', filename='task-center/extract.js', v=asset_version) }}"
-         data-style-url="{{ url_for('static', filename='task-center/task-center.css', v=asset_version) }}"></div>
-  </section>
-
   <!-- ============ 账号 ============ -->
   <section id="tab-bulk" class="hidden" aria-label="批量任务">
     <div id="bulk-page-root"
@@ -246,26 +228,6 @@
     </section>
     <div id="accountDetailHost"></div>
     <div id="accountC2aConfirmHost"></div>
-    <style>
-      #accountInspectionStart, #accountInspectionHistory, #accountInspectionFailures { padding: 20px; max-height: 88dvh; overflow: auto; }
-      #accountInspectionHistory, #accountInspectionFailures { width: min(1180px, calc(100vw - 28px)); }
-      #accountInspectionStart .modal-header, #accountInspectionHistory .modal-header, #accountInspectionFailures .modal-header { display: flex; align-items: center; gap: 10px; }
-      #accountInspectionStart h2, #accountInspectionHistory h2, #accountInspectionFailures h2 { flex: 1; font-size: 18px; margin: 0; }
-      #accountInspectionStart p, #accountInspectionHistory p, #accountInspectionFailures p { color: var(--ui-color-text-secondary); line-height: 1.65; font-size: 13px; }
-      #accountInspectionWorkers { display: block; margin: 8px 0; width: 100%; padding: 9px; }
-      #accountInspectionStartError { color: var(--ui-color-danger); }
-      #accountInspectionHistoryContent, #accountInspectionFailuresContent { overflow: auto; }
-      [data-inspection-scroll] { overflow-x: auto; }
-      [data-inspection-scroll] table { width: 100%; min-width: 800px; border-collapse: collapse; font-size: 13px; }
-      [data-inspection-scroll] th, [data-inspection-scroll] td { padding: 10px; text-align: left; border-bottom: 1px solid var(--ui-color-border); }
-      [data-inspection-scroll] td { vertical-align: top; }
-      .inspection-error-reason { min-width: 240px; max-width: 460px; white-space: pre-wrap; overflow-wrap: anywhere; }
-      #accountInspectionFailures td:nth-child(2) { max-width: 230px; overflow-wrap: anywhere; }
-      #accountInspectionStart button, #accountInspectionHistory button, #accountInspectionFailures button { min-height: 34px; }
-      @media (max-width: 640px) {
-        #accountInspectionStart, #accountInspectionHistory, #accountInspectionFailures { padding: 14px; }
-      }
-    </style>
     <div id="accountEmailChangeHost"></div>
     <section class="account-tasks-panel" id="accountTasksPanel" aria-label="统一任务中心">
       <div id="task-center-root"
@@ -323,11 +285,6 @@
 </main>
 
 <div id="toast" class="toast-stack" popover="manual" role="region" aria-label="系统通知" aria-live="polite"></div>
-<div id="qrPanel" class="body hidden" role="dialog" aria-modal="true" aria-labelledby="qrPanelTitle">
-  <h3 id="qrPanelTitle">支付二维码 <button class="btn" id="btnCloseQrPanel" onclick="closeQrModal()">关闭</button></h3>
-  <img id="qrImage" alt="支付二维码">
-  <a id="qrOpenLink" class="qr-link" href="#" target="_blank" rel="noopener noreferrer"></a>
-</div>
 
 <script src="{{ url_for('static', filename='js/shared/account-filter-metadata.js', v=asset_version) }}"></script>
 <script src="{{ url_for('static', filename='js/shared/common.js', v=asset_version) }}"></script>
@@ -341,12 +298,9 @@
 <script src="{{ url_for('static', filename='js/pages/sales.js', v=asset_version) }}"></script>
 <script src="{{ url_for('static', filename='js/pages/operations/page.js', v=asset_version) }}"></script>
 <script src="{{ url_for('static', filename='js/pages/accounts/email-change.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/accounts/inspection.js', v=asset_version) }}"></script>
 <script src="{{ url_for('static', filename='js/pages/email/page.js', v=asset_version) }}"></script>
 <script src="{{ url_for('static', filename='js/pages/codex/page.js', v=asset_version) }}"></script>
 <script src="{{ url_for('static', filename='js/pages/config/page.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/extract_link/page.js', v=asset_version) }}"></script>
-<script src="{{ url_for('static', filename='js/pages/extract_link/stats.js', v=asset_version) }}"></script>
 <script src="{{ url_for('static', filename='js/pages/proxy/traffic.js', v=asset_version) }}"></script>
 <script src="{{ url_for('static', filename='js/pages/bulk/report.js', v=asset_version) }}"></script>
 <script src="{{ url_for('static', filename='js/pages/bulk/page.js', v=asset_version) }}"></script>

@@ -28,7 +28,6 @@ EXTENDED_PATHS = frozenset(
         "tests/accounts/test_settlement_account_adapters.py",
         "tests/accounts/test_settlement_remote_safety.py",
         "tests/codex/test_settlement_codex.py",
-        "tests/extract_link/test_settlement_extract.py",
         "tests/operations/test_settlement_cleanup_diagnostics.py",
         "tests/operations/test_settlement_contracts.py",
         "tests/operations/test_settlement_coordinator.py",

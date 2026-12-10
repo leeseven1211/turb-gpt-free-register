@@ -5,12 +5,10 @@ import type {ConfigDraftOwner, ConfigField as Field} from './contracts';
 import type {ConfigActions} from './configActions';
 import ConfigNavigation from './ConfigNavigation.vue';
 import ConfigField from './ConfigField.vue';
-import ConfigChoicePicker from './ConfigChoicePicker.vue';
 import ConfigActionTools from './ConfigActionTools.vue';
 import {
   destination,
   domainsFor,
-  extractProviders,
   fieldDestination,
   findDestination,
   menus,
@@ -78,12 +76,6 @@ const groupSections = computed(() => {
   }));
 });
 
-const providers = computed(() => extractProviders(props.owner.fields.value));
-const selectedProviders = computed(() =>
-  providers.value
-    .filter(provider => props.owner.readField(provider.enabledKey) === true)
-    .map(provider => provider.value),
-);
 const errors = computed(() => Object.entries(props.owner.fieldErrors));
 
 const tool = computed<'roxy' | 'proxy' | 'butler' | 'sentinel' | 'sub2api' | 'c2a' | 'concurrency' | null>(() => {
@@ -156,12 +148,6 @@ function search(value: string) {
   }
   Object.assign(current, found);
   resetViewport();
-}
-
-function selectProviders(values: string[]) {
-  for (const provider of providers.value) {
-    props.owner.setField(provider.enabledKey, values.includes(provider.value));
-  }
 }
 
 async function focusField(key: string) {
@@ -244,7 +230,6 @@ onMounted(() => {
   void props.owner.initialize().catch(() => {
     /* 读取失败与重试操作由 owner 暴露。 */
   });
-  void props.actions.loadExtractTypes();
 });
 
 defineExpose({open: selectMenu, focusField});
@@ -333,30 +318,6 @@ const poolRules = [
                 </tr>
               </tbody>
             </table>
-          </div>
-
-          <div
-            v-if="current.domain === '提链' && current.section === '通用配置'"
-            class="config-vue-subblock config-vue-subblock--inputs"
-          >
-            <div class="config-vue-input-card">
-              <div class="config-vue-field">
-                <div class="config-vue-field-copy">
-                  <div class="config-vue-field-name">
-                    <label>启用平台</label>
-                  </div>
-                  <p class="hint">选择允许在提链工作台中使用的平台；取消选择不会清除该平台的地址或 CDK。</p>
-                </div>
-                <div class="config-vue-field-control">
-                  <ConfigChoicePicker
-                    label="启用平台"
-                    :values="selectedProviders"
-                    :options="providers"
-                    @change="selectProviders"
-                  />
-                </div>
-              </div>
-            </div>
           </div>
 
           <template v-if="current.domain === '代理与网络' && current.section === '代理来源'">

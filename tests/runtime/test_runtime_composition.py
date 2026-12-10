@@ -283,8 +283,8 @@ class RuntimeCompositionTests(unittest.TestCase):
         names = (
             "account_setup_retry", "password_setup", "password_change", "password_reset_required",
             "twofa_setup", "twofa_change",
-            "account_completion", "registration_resume", "account_inspection", "live_check", "token_refresh",
-            "plan_check", "deactivation_mail", "extract_link", "email_change", "codex_retry",
+            "account_completion", "registration_resume", "live_check", "token_refresh",
+            "plan_check", "deactivation_mail", "email_change", "codex_retry",
             "codex_token_refresh", "sentinel_maintenance_check", "sub2api_scan", "sub2api_manual_upload",
             "c2a_session_reimport", "c2a_scan",
             "team_probe", "team_sync", "team_reverify", "team_join_request",

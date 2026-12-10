@@ -13,7 +13,6 @@ from config import operations as operations_config
 from config import proxy as proxy_config
 from config import schema as config_schema
 from config import env_loader
-from config import extract_link as extract_link_config
 from core.accounts import export as account_export
 from webui import config_editor
 from core import roxy_registration
@@ -86,45 +85,6 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
         self.assertFalse(hasattr(email_config, "OUTLOOK_ACCOUNTS_FILE"))
         self.assertFalse(hasattr(config_package, "OUTLOOK_ACCOUNTS_FILE"))
 
-    def test_extract_link_uses_documented_service_by_default(self):
-        self.assertEqual(
-            extract_link_config.EXTRACT_LINK_API_BASE,
-            "https://ple.bzb.qzz.io",
-        )
-
-    def test_extract_workbench_defaults_keep_legacy_and_disable_payment(self):
-        self.assertTrue(extract_link_config.EXTRACT_LINK_ENABLED)
-        self.assertEqual("legacy", extract_link_config.EXTRACT_LINK_DEFAULT_PROVIDER)
-        self.assertEqual("extract_only", extract_link_config.EXTRACT_LINK_DEFAULT_MODE)
-        self.assertTrue(extract_link_config.EXTRACT_LINK_LEGACY_ENABLED)
-        self.assertEqual(1, extract_link_config.EXTRACT_LINK_LEGACY_CONCURRENCY)
-        self.assertFalse(extract_link_config.EXTRACT_LINK_AUTO_PAYMENT_ENABLED)
-        self.assertFalse(extract_link_config.EXTRACT_LINK_LEGACY_AUTO_PAYMENT_ENABLED)
-        self.assertFalse(extract_link_config.EXTRACT_LINK_LUMEN_FLOW_ENABLED)
-        self.assertFalse(extract_link_config.EXTRACT_LINK_HUANGUANG_ENABLED)
-        self.assertFalse(extract_link_config.EXTRACT_LINK_HUANGUANG_SCAN_FALLBACK_ENABLED)
-        self.assertEqual("", extract_link_config.EXTRACT_LINK_HUANGUANG_XXSYUN_API_KEY)
-
-    def test_extract_preflight_settings_are_enabled_by_default_and_env_editable(self):
-        keys = ("EXTRACT_LINK_PREFLIGHT_ENABLED", "EXTRACT_LINK_PREFLIGHT_REFRESH_AT_ENABLED")
-        fields = {item["key"]: item for item in config_editor.EDITABLE_FIELDS}
-        for key in keys:
-            with self.subTest(key=key):
-                self.assertTrue(getattr(extract_link_config, key))
-                self.assertTrue(fields[key]["default"])
-                self.assertEqual("bool", fields[key]["type"])
-                self.assertEqual("提链", fields[key]["group"])
-
-        old_loaded = env_loader._LOADED
-        env_loader._LOADED = True
-        try:
-            with patch.dict(os.environ, {key: "false" for key in keys}, clear=False):
-                reloaded = importlib.reload(extract_link_config)
-                for key in keys:
-                    self.assertFalse(getattr(reloaded, key))
-        finally:
-            env_loader._LOADED = old_loaded
-            importlib.reload(extract_link_config)
 
     def test_blank_env_value_uses_default_for_all_supported_types(self):
         old_loaded = env_loader._LOADED
@@ -403,8 +363,6 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
         }.issubset(config_editor.RESTART_REQUIRED_KEYS))
         self.assertNotIn("PLAN_CHECK_WORKERS", config_editor.RESTART_REQUIRED_KEYS)
         self.assertNotIn("ACCOUNT_BATCH_WORKERS", config_editor.RESTART_REQUIRED_KEYS)
-        self.assertNotIn("EXTRACT_LINK_WORKERS", config_editor.RESTART_REQUIRED_KEYS)
-        self.assertEqual("并发控制", config_schema.CONFIG_SCHEMA["EXTRACT_LINK_WORKERS"].group)
         result = config_editor.update_config({})
         self.assertEqual([], result["restart_required"])
 
@@ -657,19 +615,6 @@ class ConfigDefaultFallbackTests(unittest.TestCase):
                     "SKYVERN_BROWSER_SESSION_TIMEOUT"):
             self.assertNotIn(key, fields)
 
-    def test_retired_browser_configuration_still_reads_legacy_environment(self):
-        for module_name, key, value, expected in (
-            ("config.browser_use", "BROWSER_USE_PROXY_COUNTRY_CODE", "gb", "gb"),
-            ("config.cloakbrowser", "CLOAK_USE_PROXY", "false", False),
-            ("config.skyvern", "SKYVERN_BROWSER_SESSION_TIMEOUT", "42", 42),
-        ):
-            module = importlib.import_module(module_name)
-            with self.subTest(key=key):
-                try:
-                    with patch.dict(os.environ, {key: value}):
-                        self.assertEqual(expected, getattr(importlib.reload(module), key))
-                finally:
-                    importlib.reload(module)
 
     def test_roxy_capacity_wait_fields_are_webui_editable(self):
         fields = {item["key"]: item for item in config_editor.EDITABLE_FIELDS}

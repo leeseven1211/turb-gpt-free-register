@@ -73,7 +73,7 @@ export function createLocalAccountMutations(deps:LocalAccountMutationDependencie
         if(!['0','only','all'].includes(archived))throw new Error('归档范围无效');
         const {plus_scope,team_scope}=context.querySnapshot;
         const scope=accountScopePayload(archived,plus_scope,team_scope);
-        if(!await deps.confirm(`确定删除「${accountScopeLabel(archived,plus_scope,team_scope)}」范围内全部已废账号？\n\n不限当前页，不受勾选、搜索或其他筛选影响。仅删除本地账号记录，保留邮箱池和巡检历史。此操作不可撤销。`))return;
+        if(!await deps.confirm(`确定删除「${accountScopeLabel(archived,plus_scope,team_scope)}」范围内全部已废账号？\n\n不限当前页，不受勾选、搜索或其他筛选影响。仅删除本地账号记录，保留邮箱池和操作历史。此操作不可撤销。`))return;
         restore=deps.beginBusy?.(descriptor,trigger)||undefined;attempted=true;refreshSummary=true;
         const result=await post('/api/accounts/delete-deactivated',scope,true),count=integerCount(result.deleted_count);
         accepted=true;deps.clearSelection(context);deps.notify(`已删除 ${count} 个已废账号`);

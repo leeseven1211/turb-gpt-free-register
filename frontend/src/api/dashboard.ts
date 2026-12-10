@@ -9,7 +9,6 @@ export type DailyRegistrationQuery=
 export interface DashboardApi {
  dashboard(signal?:AbortSignal):Promise<any>;
  capabilities(signal?:AbortSignal):Promise<any>;
- extractSummary?(signal?:AbortSignal):Promise<any>;
  registrationDaily?(query?:DailyRegistrationQuery,signal?:AbortSignal):Promise<any>;
 }
 
@@ -35,7 +34,6 @@ export function createDashboardApi(
  const get=<T>(path:string,signal?:AbortSignal)=>send(path,signal?{signal}:undefined) as Promise<T>;
  return {
   dashboard:(signal)=>get('/api/dashboard',signal),
-  extractSummary:(signal)=>get('/api/extract-workbench/summary',signal),
   registrationDaily:(query,signal)=>{
    const params=new URLSearchParams();
    if(query?.recentDataDays!==undefined)params.set('recent_data_days',String(query.recentDataDays));

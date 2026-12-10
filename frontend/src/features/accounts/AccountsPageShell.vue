@@ -12,7 +12,6 @@ import type {AccountActionDispatcher} from './actions';
 import {teamsApi} from '../../api/teams';
 import AccountsList from './AccountsList.vue';
 import AccountDetail from './AccountDetail.vue';
-import Inspection from './Inspection.vue';
 import EmailChange from './EmailChange.vue';
 import C2aReimport from './C2aReimport.vue';
 import RegistrationRetryReceipt from './RegistrationRetryReceipt.vue';
@@ -22,7 +21,6 @@ import {useAccountManualImport} from './useAccountManualImport';
 import type {RegistrationRetryEntry,RegistrationRetryReceipt as RegistrationReceipt} from './setupActions';
 import type {C2aReimportDependencies} from './useC2aReimport';
 import type {AccountEmailChangeDependencies} from './useAccountEmailChange';
-import type {AccountInspectionDependencies,InspectionDialog} from './useAccountInspection';
 
 const props=defineProps<{
   adapter:AccountQueryAdapter;api:AccountsReadApi;presentation:AccountPresentation;callbacks:AccountsCallbacks;
@@ -30,13 +28,11 @@ const props=defineProps<{
   detailPresentation:{renderBody(row:AccountViewRow):string;sourceLabel(value:unknown):string};
   syncModalScrollLock:()=>void;
   actions:AccountActionDispatcher;
-  inspectionDependencies:AccountInspectionDependencies;
   emailChangeDependencies:AccountEmailChangeDependencies;
   c2aDependencies:C2aReimportDependencies;
   initialCapabilities:AccountToolbarCapabilities;
 }>();
 const list=ref<InstanceType<typeof AccountsList>>(),drawer=ref<InstanceType<typeof AccountDetail>>();
-const inspection=ref<InstanceType<typeof Inspection>>();
 const emailChange=ref<InstanceType<typeof EmailChange>>();
 const c2a=ref<InstanceType<typeof C2aReimport>>();
 const toolbar=ref<InstanceType<typeof AccountsToolbar>>();
@@ -160,15 +156,6 @@ defineExpose({
   setCapabilities:(value:AccountToolbarCapabilities)=>{capabilities.value=value;},
   refreshQuickActions:()=>toolbar.value?.refreshQuickActions(),
   showRegistrationResult:(result:Partial<RegistrationReceipt>,context:AccountActionContext|null,open:(items:readonly RegistrationRetryEntry[])=>void|Promise<void>)=>registrationReceipt.value?.showResult(result,context,open),
-  openInspectionStart:(context:AccountActionContext,trigger:HTMLElement|null=null)=>inspection.value?.openStart(context,trigger),
-  openInspectionHistory:(trigger:HTMLElement|null=null)=>inspection.value?.openHistory(trigger),
-  openInspectionFailures:(id:number,trigger:HTMLElement|null=null)=>inspection.value?.openFailures(id,trigger),
-  closeInspection:(kind?:InspectionDialog)=>inspection.value?.close(kind),
-  refreshInspectionHistory:()=>inspection.value?.refreshHistory(),
-  refreshInspectionFailures:()=>inspection.value?.refreshFailures(),
-  changeInspectionPage:(delta:number)=>inspection.value?.changeHistoryPage(delta),
-  changeInspectionFailuresPage:(delta:number)=>inspection.value?.changeFailuresPage(delta),
-  stopInspection:(id:number)=>inspection.value?.stop(id),
   openEmailChange:(id:string,context:AccountActionContext,trigger:HTMLElement|null=null)=>emailChange.value?.openSingle(id,context,trigger),
   openBulkEmailChange:(context:AccountActionContext,trigger:HTMLElement|null=null)=>emailChange.value?.openBulk(context,trigger),
   closeEmailChange:(options:{restoreFocus?:boolean}={})=>emailChange.value?.close(options),
@@ -209,7 +196,6 @@ defineExpose({
     </template>
   </AccountsList>
   <AccountDetail ref="drawer" :api="detailApi" :presentation="detailPresentation" :callbacks="detailCallbacks"/>
-  <Inspection ref="inspection" :deps="inspectionDependencies"/>
   <EmailChange ref="emailChange" :deps="emailChangeDependencies"/>
   <C2aReimport ref="c2a" :deps="c2aDependencies"/>
   <RegistrationRetryReceipt ref="registrationReceipt" :notify="callbacks.notify"/>

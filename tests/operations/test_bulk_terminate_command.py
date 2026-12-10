@@ -267,73 +267,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
         self.assertEqual(1, result.summary["updated_count"])
         self.assertEqual("attention_required", records.get_row(records.ACCOUNTS, target["account_id"])["codex_status"])
 
-    def test_inspection_parent_freezes_all_children_without_expanding_to_later_runs(self):
-        from core.accounts.inspection import service as inspection
-        from core.storage.operations import bulk_terminate
-        inspection.register_actions()
-        parent = runtime.create_runtime_task(
-            task_type="account_inspection_batch", account_id=None, email="", resource_family="inspection_coordinator")
-        runtime.claim_run(parent["run"]["id"], execution_id="parent-worker", worker_pid=123)
-        with common._connect() as conn, conn.cursor() as cur:
-            children = bulk_submission.create_specs([
-                {"task_type": "fixture_terminate", "account_id": None, "email": "",
-                 "source_id": f"frozen-child-{index}", "resource_family": "inspection_snapshot"}
-                for index in range(125)
-            ], conn=conn)
-            cur.execute(f"""UPDATE {common._table('operation_tasks')} SET parent_task_id=%s,root_task_id=%s
-                WHERE id=ANY(%s)""", (parent["id"], parent["id"], [row["task_id"] for row in children]))
-        accepted = self.submit([parent["id"]])
-        frozen = bulk_terminate.targets(int(accepted["command_id"]))
-        self.assertEqual(125, len(frozen[0]["children"]))
-        later = runtime.create_runtime_task(
-            task_type="fixture_terminate", account_id=None, email="", parent_task_id=parent["id"])
-        inserts = []
-        execute = Cursor.execute
 
-        def capture(cursor, query, *args, **kwargs):
-            if "INSERT INTO" in str(query) and '"operation_events"' in str(query):
-                inserts.append(str(query))
-            return execute(cursor, query, *args, **kwargs)
-
-        context = self.claim(accepted)
-        with patch.object(Cursor, "execute", capture):
-            result = self.service().handle(context)
-        self.assertEqual(1, result.summary["updated_count"])
-        cancellation_inserts = [query for query in inserts if "'run.cancel_requested'" in query]
-        self.assertEqual(1, len(cancellation_inserts), "巡检子Run应集合取消并一次写事件")
-        self.assertEqual("queued", runtime.get_run(later["run"]["id"])["status"])
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) AS n FROM {common._table('operation_runs')} WHERE id=ANY(%s) AND status='cancelled'",
-                        ([row["run_id"] for row in children],))
-            self.assertEqual(125, cur.fetchone()["n"])
-
-    def test_inspection_queued_child_claim_race_defers_then_cancels_fixed_run(self):
-        from core.accounts.inspection import service as inspection
-        from core.storage.operations import cancellation
-        inspection.register_actions()
-        parent = runtime.create_runtime_task(
-            task_type="account_inspection_batch", account_id=None, email="", resource_family="inspection_coordinator")
-        runtime.claim_run(parent["run"]["id"], execution_id="parent-worker", worker_pid=123)
-        child = runtime.create_runtime_task(
-            task_type="fixture_terminate", account_id=None, email="", parent_task_id=parent["id"])
-        accepted = self.submit([parent["id"]])
-        context = self.claim(accepted)
-        cancel = cancellation.cancel_runs_many
-
-        def race(conn, requests):
-            runtime.claim_run(child["run"]["id"], execution_id="raced-child", worker_pid=123)
-            return cancel(conn, requests)
-
-        with patch.object(cancellation, "cancel_runs_many", side_effect=race):
-            result = self.service().handle(context)
-        self.assertEqual("deferred", result["status"])
-        self.assertEqual("running", runtime.get_run(child["run"]["id"])["status"])
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {common._table('operation_runs')} SET next_attempt_at=NULL WHERE id=%s",
-                        (context.run_id,))
-        result = self.service().handle(self.claim(accepted, "replacement"))
-        self.assertEqual(1, result.summary["updated_count"])
-        self.assertEqual("cancelling", runtime.get_run(child["run"]["id"])["status"])
 
     def test_later_retry_run_is_never_terminated_by_an_older_command(self):
         target = self.target()
@@ -372,23 +306,6 @@ class BulkTerminateCommandTests(PostgresTestCase):
         self.assertEqual(["target_not_running", None, "task_not_found"], [item["reason_code"] for item in items])
         self.assertEqual("queued", runtime.get_run(queued["run"]["id"])["status"])
 
-    def test_inspection_terminal_parent_replays_children_after_receipt_crash(self):
-        from core.accounts.inspection import service as inspection
-        inspection.register_actions()
-        parent = runtime.create_runtime_task(
-            task_type="account_inspection_batch", account_id=None, email="", resource_family="inspection_coordinator")
-        runtime.claim_run(parent["run"]["id"], execution_id="parent-worker", worker_pid=123)
-        child = runtime.create_runtime_task(
-            task_type="fixture_terminate", account_id=None, email="", parent_task_id=parent["id"])
-        accepted = self.submit([parent["id"]])
-        context = self.claim(accepted)
-        with patch.object(commands, "execute_chunk", side_effect=KeyboardInterrupt("after child cancellation")):
-            with self.assertRaises(KeyboardInterrupt):
-                self.service().handle(context)
-        runtime.finish_run(parent["run"]["id"], status="cancelled")
-        result = self.service().handle(context)
-        self.assertEqual(1, result.summary["updated_count"])
-        self.assertEqual("cancelled", runtime.get_run(child["run"]["id"])["status"])
 
     def test_command_recovery_keeps_original_target_run_snapshot(self):
         target = self.target()

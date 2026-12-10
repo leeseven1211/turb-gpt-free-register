@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from core.accounts.plans.promotion import MAX_CAMPAIGNS_PER_PLAN, classify_campaign, classify_plus_campaign, is_extract_link_eligible, normalize_percentage, parse_account_promotions, primary_plan_promotion, promotion_kind_from_record
+from core.accounts.plans.promotion import MAX_CAMPAIGNS_PER_PLAN, classify_campaign, classify_plus_campaign, normalize_percentage, parse_account_promotions, primary_plan_promotion, promotion_kind_from_record
 
 
 class AccountPromotionsTests(unittest.TestCase):
@@ -58,24 +58,6 @@ class AccountPromotionsTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(promotion_kind_from_record({"plus_trial_campaign_id": "plus-free-trial", "plus_trial_discount_percentage": value}), "unknown")
 
-    def test_workbench_accepts_only_confirmed_offers_on_free_accounts(self):
-        for kind, expected in (("free_trial", True), ("discount", True), ("other_promo", True), ("unknown", False), ("none", False)):
-            with self.subTest(kind=kind):
-                self.assertEqual(expected, is_extract_link_eligible({
-                    "current_plan_type": "free", "plus_promo_kind": kind,
-                }))
-        self.assertFalse(is_extract_link_eligible({
-            "current_plan_type": "plus", "plus_promo_kind": "free_trial",
-        }))
-
-    def test_workbench_accepts_no_promotion_only_when_explicitly_selected_and_previously_checked(self):
-        record = {"current_plan_type": "free", "plus_promo_kind": "none", "plan_check_status": "success"}
-        self.assertFalse(is_extract_link_eligible(record))
-        self.assertTrue(is_extract_link_eligible(record, allow_no_promotion=True))
-        self.assertFalse(is_extract_link_eligible({"current_plan_type": "free"}, allow_no_promotion=True))
-        self.assertFalse(is_extract_link_eligible({**record, "plus_promo_kind": "unknown"}, allow_no_promotion=True))
-        self.assertFalse(is_extract_link_eligible({**record, "current_plan_type": "plus"}, allow_no_promotion=True))
-        self.assertTrue(is_extract_link_eligible({**record, "plan_check_status": "failed", "plan_last_success_at": "2026-10-01"}, allow_no_promotion=True))
 
     def test_partial_metadata_can_still_classify_explicit_free_activity(self):
         promotions, _ = parse_account_promotions({"go": {"id": "go-one-month-free"}}, is_free=True)

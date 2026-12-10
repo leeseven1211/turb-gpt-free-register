@@ -327,10 +327,10 @@ describe('任务进度证据', () => {
     main_steps: [], outcome: { status: 'failed' }, failure });
   it('具体分类修正历史失败位置，保留原始失败字段', () => {
     const data = progress({ label: '校验 Token', stage: 'access_token', message: 'Roxy 浏览器登录未完成',
-      error_info: { stage: 'remote_sync', summary: '原单查询 HTTP 404' } });
+      error_info: { stage: 'plan_request', summary: '套餐查询 HTTP 403' } });
     const wrapper = mount(TaskProgress, { props: { progress: data, filter: null, active: true, context: '1:10' } });
-    expect(wrapper.text()).toContain('失败位置：原单状态查询');
-    expect(wrapper.text()).toContain('原单查询 HTTP 404');
+    expect(wrapper.text()).toContain('失败位置：请求套餐');
+    expect(wrapper.text()).toContain('套餐查询 HTTP 403');
     expect(wrapper.find('.tc-task-failure summary').text()).not.toContain('校验 Token');
     expect(wrapper.find('.tc-task-failure pre').text()).toContain('校验 Token');
     expect(data.failure?.message).toBe('Roxy 浏览器登录未完成');

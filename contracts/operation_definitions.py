@@ -32,15 +32,10 @@ class OperationDefinition:
     operations: tuple[OperationType, ...]
     action_targets: tuple[str, ...]
     worker_handler: HandlerRegistration | None = None
-    action_only_operations: tuple[OperationType, ...] = ()
 
     @property
     def dispatch_types(self) -> tuple[str, ...]:
         return tuple(operation.name for operation in self.operations)
-
-    @property
-    def action_only_types(self) -> tuple[str, ...]:
-        return tuple(operation.name for operation in self.action_only_operations)
 
 
 # 元组保持 Web 动作登记顺序，Worker 使用各 handler 原有的启动顺序。
@@ -62,12 +57,10 @@ OPERATION_DEFINITIONS = (
     ),
     OperationDefinition(
         (
-            OperationType("account_inspection", "accounts_health", "account_inspection"),
             OperationType("live_check", "accounts_health", "live_check"),
             OperationType("token_refresh", "accounts_health", "token_refresh"),
             OperationType("plan_check", "accounts_health", "plan_check"),
             OperationType("deactivation_mail", "accounts_health", "deactivation_mail"),
-            OperationType("extract_link", "commerce", "extract_link"),
             OperationType("email_change", "account_setup", "email_change"),
         ),
         (
@@ -75,12 +68,9 @@ OPERATION_DEFINITIONS = (
             "core.accounts.plans.service:register_actions",
             "core.accounts.deactivation.mail_scan:register_actions",
             "core.accounts.email_change.service:register_actions",
-            "core.accounts.inspection.service:register_actions",
-            "core.extract_link.service:register_actions",
         ),
         HandlerRegistration(10, "maintenance_handlers",
                             "core.accounts.liveness.service:register_maintenance_operation_handlers"),
-        action_only_operations=(OperationType("account_inspection_batch", "accounts_health", None),),
     ),
     OperationDefinition(
         (OperationType("codex_retry", "codex", "codex_retry"),), ("core.codex.operation_service:register_actions",),
@@ -141,8 +131,8 @@ WORKER_OPERATION_DEFINITIONS = tuple(sorted(
 OPERATION_TYPES = MappingProxyType({
     operation.name: operation
     for definition in WORKER_OPERATION_DEFINITIONS
-    for operation in (*definition.operations, *definition.action_only_operations)
+    for operation in definition.operations
 })
 
-# 历史巡检子项和批量终止展示类型继续由步骤和诊断目录读取。
-READ_COMPATIBILITY_OPERATION_TYPES = frozenset({"account_inspection_item", "bulk_terminate"})
+# 批量终止展示类型继续由步骤和诊断目录读取。
+READ_COMPATIBILITY_OPERATION_TYPES = frozenset({"bulk_terminate"})

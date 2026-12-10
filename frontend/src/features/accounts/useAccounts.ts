@@ -237,8 +237,7 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
       if (statusRevision !== result.revision) {
         items.value = result.items.map(incoming => {
           const row = byId.get(String(incoming.id))!;
-          if ((active(row.plan_check_status) && !active(incoming.plan_check_status))
-            || (active(row.extract_link_status) && !active(incoming.extract_link_status))) needsReload = true;
+          if (active(row.plan_check_status) && !active(incoming.plan_check_status)) needsReload = true;
           return applyStatus(row, incoming, result.status_fields);
         });
         statusRevision = result.revision;

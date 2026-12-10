@@ -173,46 +173,17 @@ describe('config action credential and result contracts', () => {
     expect(actions.states.butler.text).toContain('权限尚未齐全');
   });
   it('credential payloads preserve the full draft after trimming without display truncation', async () => {
-    const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>(async () => ({ok: true, remainingUses: 0, balance: {available_points: 0}}));
+    const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>(async () => ({ok: true, missing_permissions: []}));
     const {actions, secrets} = setup(request);
     const credential = 'key-' + 'x'.repeat(1500);
     for (const [key, action] of [
       ['EMAIL_BUTLER_API_KEY', 'testButler'],
-      ['EXTRACT_LINK_HUANGUANG_XXSYUN_API_KEY', 'queryHuanguangXxsyun'],
-      ['EXTRACT_LINK_PAYMENT_XXSYUN_API_KEY', 'queryXxsyunBalance'],
     ] as const) {
       secrets[key] = {mode: 'set', value: ` ${credential} `};
       await actions[action]();
       expect(JSON.parse(request.mock.calls.at(-1)![1]!.body as string).api_key).toBe(credential);
     }
     expect(JSON.stringify(actions.states)).not.toContain(credential);
-  });
-  it('both CDK queries refuse dirty saved-only credentials and preserve zero and unknown', async () => {
-    const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>(async () => ({ok: true, quota: {required: true, remaining: 0, reserved: null, active: false}}));
-    const {actions, dirty} = setup(request); dirty.EXTRACT_LINK_HUANGUANG_CDK = 'draft';
-    await actions.queryHuanguangQuota('extraction'); expect(request).not.toHaveBeenCalled();
-    delete dirty.EXTRACT_LINK_HUANGUANG_CDK; await actions.queryHuanguangQuota('extraction'); await actions.queryHuanguangQuota('payment');
-    expect(request.mock.calls.map(call => call[0])).toEqual(['/api/extract-link/huanguang/cdk-quota/extraction', '/api/extract-link/huanguang/cdk-quota/payment']);
-    expect(actions.states.huanguangExtraction.text).toBe('剩余 0 次 · 占用 未知 · 已停用');
-  });
-  it.each([['huanguangXxsyun', 'EXTRACT_LINK_HUANGUANG_XXSYUN_API_KEY', 'queryHuanguangXxsyun'], ['xxsyunBalance', 'EXTRACT_LINK_PAYMENT_XXSYUN_API_KEY', 'queryXxsyunBalance']] as const)('%s preserves retain/set/clear POST three-state', async (_name, key, method) => {
-    const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>(async () => ({ok: true, remainingUses: 0, totalUses: null, reservedUses: 0, balance: {available_points: 0, pending_points: null, used_points: 2, cost_points: 1}}));
-    const {actions, secrets} = setup(request);
-    await actions[method](); secrets[key] = {mode: 'set', value: ' draft '}; await actions[method](); secrets[key] = {mode: 'clear'}; await actions[method]();
-    expect(request.mock.calls.map(call => JSON.parse(call[1]!.body as string))).toEqual([{}, {api_key: 'draft'}, {api_key: ''}]);
-  });
-  it('base drafts block both XXSYUN queries and unknown error text is never displayed', async () => {
-    const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>(async () => {throw new Error('password=secret');});
-    const {actions, dirty} = setup(request);
-    dirty.EXTRACT_LINK_HUANGUANG_API_BASE = 'draft'; dirty.EXTRACT_LINK_PAYMENT_XXSYUN_API_BASE = 'draft';
-    await actions.queryHuanguangXxsyun(); await actions.queryXxsyunBalance(); expect(request).not.toHaveBeenCalled();
-    delete dirty.EXTRACT_LINK_PAYMENT_XXSYUN_API_BASE; await actions.queryXxsyunBalance();
-    expect(actions.states.xxsyunBalance.error).not.toContain('secret'); expect(actions.states.xxsyunBalance.error).toContain('查询积分失败');
-  });
-  it('dynamic types exclude disabled items and preserve existing owner value', async () => {
-    const {actions, dirty} = setup(async () => ({items: [{type: 'A', label: '一'}, {type: 'a'}, {type: 'b', enabled: false}]}));
-    dirty.EXTRACT_LINK_TYPE = 'unknown'; await actions.loadExtractTypes();
-    expect(actions.extractTypeOptions.value).toEqual([{value: 'a', label: '一'}]); expect(dirty.EXTRACT_LINK_TYPE).toBe('unknown');
   });
   it('concurrency preview only fills untouched policy keys and keeps task types intact', async () => {
     const request = vi.fn(async (path: string) => path.includes('preview') ? {proposed_values: {GLOBAL_TASK_WORKERS: 12, ACCOUNT_PLAN_CHECK_WORKERS: 3, EVIL: 'secret'}} : {types: [{config_key: 'ACCOUNT_PLAN_CHECK_WORKERS', key: 'plan_check', task_types: ['plan_check', 'live_check']}]});
@@ -257,18 +228,18 @@ describe('config action credential and result contracts', () => {
 describe('async request ownership', () => {
   it('single-flights manual clicks and drops late credential results after editing', async () => {
     const pending = deferred<unknown>(); const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>(() => pending.promise); const {actions, secrets} = setup(request);
-    const first = actions.queryXxsyunBalance(); const duplicate = actions.queryXxsyunBalance();
+    const first = actions.testButler(); const duplicate = actions.testButler();
     await flush(); expect(request).toHaveBeenCalledTimes(1);
-    secrets.EXTRACT_LINK_PAYMENT_XXSYUN_API_KEY = {mode: 'set', value: 'new'};
-    pending.resolve({ok: true, balance: {available_points: 100}}); await Promise.all([first, duplicate]);
-    expect(actions.states.xxsyunBalance.text).toBe(''); expect(actions.states.xxsyunBalance.snapshot).toBeNull();
+    secrets.EMAIL_BUTLER_API_KEY = {mode: 'set', value: 'new'};
+    pending.resolve({ok: true, missing_permissions: []}); await Promise.all([first, duplicate]);
+    expect(actions.states.butler.text).toBe(''); expect(actions.states.butler.snapshot).toBeNull();
   });
-  it('saved-key invalidation waits for prior GET before querying fresh credentials', async () => {
-    const old = deferred<unknown>(); const request = vi.fn().mockImplementationOnce(() => old.promise).mockResolvedValue({ok: true, quota: {required: true, remaining: 2, reserved: 0, active: true}});
-    const {actions, savedEvent} = setup(request); const first = actions.queryHuanguangQuota('payment'); await flush();
-    savedEvent(['EXTRACT_LINK_HUANGUANG_PAYMENT_CDK']); const fresh = actions.queryHuanguangQuota('payment'); await flush();
-    expect(request).toHaveBeenCalledTimes(1); old.resolve({ok: true, quota: {required: true, remaining: 99, reserved: 0, active: true}});
-    await Promise.all([first, fresh]); expect(request).toHaveBeenCalledTimes(2); expect(actions.states.huanguangPayment.text).toContain('剩余 2');
+  it('saved-key invalidation waits for prior GET before querying fresh Roxy credentials', async () => {
+    const old = deferred<unknown>(); const request = vi.fn().mockImplementationOnce(() => old.promise).mockResolvedValue({ok: true, items: [{id: '2', projectId: '3', label: '新团队'}]});
+    const {actions, savedEvent} = setup(request); const first = actions.loadRoxyWorkspaces(); await flush();
+    savedEvent(['ROXY_API_TOKEN']); const fresh = actions.loadRoxyWorkspaces(); await flush();
+    expect(request).toHaveBeenCalledTimes(1); old.resolve({ok: true, items: [{id: '99', projectId: '100', label: '旧团队'}]});
+    await Promise.all([first, fresh]); expect(request).toHaveBeenCalledTimes(2); expect(actions.roxyWorkspaces.value).toEqual([{id: '2', projectId: '3', label: '新团队'}]);
   });
   it('Sentinel polls only when visible and running; hidden late read never changes snapshot', async () => {
     vi.useFakeTimers(); const pending = deferred<unknown>(); const request = vi.fn().mockResolvedValueOnce({ok: true, running: true}).mockImplementationOnce(() => pending.promise);
@@ -321,20 +292,16 @@ describe('action boundary regressions', () => {
     expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
   });
   it('a synchronous transport exception does not leave a completed inflight entry preventing retry', async () => {
-    const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>().mockImplementationOnce(() => {throw new Error('secret');}).mockResolvedValue({items: [{type: 'a'}]});
-    const {actions} = setup(request); await actions.loadExtractTypes(); await actions.loadExtractTypes();
-    expect(request).toHaveBeenCalledTimes(2); expect(actions.extractTypeOptions.value).toEqual([{value: 'a', label: 'a'}]);
-  });
-  it('invalid array balance is rejected instead of appearing as unknown valid quota', async () => {
-    const {actions} = setup(async () => ({ok: true, balance: []})); await actions.queryXxsyunBalance();
-    expect(actions.states.xxsyunBalance.error).toContain('响应无效'); expect(actions.states.xxsyunBalance.snapshot).toBeNull();
+    const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>().mockImplementationOnce(() => {throw new Error('secret');}).mockResolvedValue({items: [{id: '1', projectId: '2', label: '团队'}]});
+    const {actions} = setup(request); await actions.loadRoxyWorkspaces(); await actions.loadRoxyWorkspaces();
+    expect(request).toHaveBeenCalledTimes(2); expect(actions.roxyWorkspaces.value).toEqual([{id: '1', projectId: '2', label: '团队'}]);
   });
   it('leaving the config page invalidates manual late results and document visibility cannot restart its polls', async () => {
     vi.useFakeTimers(); const pending = deferred<unknown>(); const request = vi.fn<NonNullable<ConfigActionDependencies['request']>>().mockResolvedValueOnce({running: true}).mockImplementationOnce(() => pending.promise);
-    const {actions} = setup(request); actions.setVisible('sentinel', true); await flush(); const query = actions.queryXxsyunBalance(); await flush();
+    const {actions} = setup(request); actions.setVisible('sentinel', true); await flush(); const query = actions.testButler(); await flush();
     actions.setPageActive(false); actions.setForeground(false); actions.setForeground(true);
-    pending.resolve({ok: true, balance: {available_points: 99}}); await query;
-    expect(actions.states.xxsyunBalance.snapshot).toBeNull(); await vi.advanceTimersByTimeAsync(5000); expect(request).toHaveBeenCalledTimes(2);
+    pending.resolve({ok: true, missing_permissions: []}); await query;
+    expect(actions.states.butler.snapshot).toBeNull(); await vi.advanceTimersByTimeAsync(5000); expect(request).toHaveBeenCalledTimes(2);
   });
   it('the real request adapter preserves bigint JSON receipts before JSON number parsing', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"ok":true,"accepted":true,"task_id":9007199254740993,"run_id":9007199254740995}', {headers: {'Content-Type': 'application/json'}}));
@@ -398,7 +365,7 @@ describe('toast notifications for config actions', () => {
       if (path === '/api/sub2api/groups') return {ok: true, groups: [{id: 16, name: 'Plus'}]};
       return {ok: true};
     });
-    const {actions, dirty} = setup(request, {notify});
+    const {actions} = setup(request, {notify});
     actions.setVisible('sentinel', true);
     await flush();
     await vi.advanceTimersByTimeAsync(1500);
@@ -416,8 +383,5 @@ describe('toast notifications for config actions', () => {
     await actions.querySub2ApiGroups();
     expect(notify).toHaveBeenLastCalledWith('已查询 1 个分组', {tone: 'success'});
 
-    dirty.EXTRACT_LINK_HUANGUANG_CDK = 'unsaved';
-    await actions.queryHuanguangQuota('extraction');
-    expect(notify).toHaveBeenLastCalledWith('请先保存此 CDK 或服务地址的更改，再查询剩余次数', {tone: 'warning'});
   });
 });

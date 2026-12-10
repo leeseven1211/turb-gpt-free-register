@@ -158,11 +158,7 @@ def legacy_terminal_error_fields(
     )
     if stage is None and infer:
         activity = next(iter(events), None)
-        if (task_type == "extract_link" and saved_stage == "payment"
-                and summary.get("mode") == "extract_only" and summary.get("extraction_status") == "failed"
-                and summary.get("payment_status") == "not_started" and (error or "").strip() == "平台提链失败"):
-            stage = "extraction"
-        elif saved_stage or saved_event_id:
+        if saved_stage or saved_event_id:
             stage = saved_stage or current_stage or "result"
             event_id = saved_event_id
         elif activity:

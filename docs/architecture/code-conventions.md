@@ -52,12 +52,12 @@ CLI / Web routes
 | `core/storage/` | PostgreSQL 领域仓储、统一 operation schema/projection/runtime 入口 |
 | `core/operations/task_gateway.py` | 账号任务兼容写入、事件和终态收口；统一投影由存储层负责 |
 
-代码首先按业务归入 `core/registration/`、`core/accounts/`、`core/email/`、`core/codex/`、`core/extract_link/` 等目录，再按具体驱动或提供方建立子目录。域内公共编排、状态和契约放在该业务根部，跨业务认证、浏览器、网络和任务能力分别归入 `auth/`、`browser/`、`network/`、`operations/`；不新增无职责边界的 `common/`、`utils/` 或 `misc/`。
+代码首先按业务归入 `core/registration/`、`core/accounts/`、`core/email/`、`core/codex/` 等目录，再按具体驱动或提供方建立子目录。域内公共编排、状态和契约放在该业务根部，跨业务认证、浏览器、网络和任务能力分别归入 `auth/`、`browser/`、`network/`、`operations/`；不新增无职责边界的 `common/`、`utils/` 或 `misc/`。
 
-现行注册驱动位于 `registration/roxy/` 和 `registration/protocol_oss_2/`。Roxy 主要实现仍在 `__init__.py`，protocol-2 已按入口、`lifecycle.py` 和 `runtime.py` 分工；不能在目录整理时顺带改变全局绑定或注册行为。接码及代理混合模块也暂时保持整块实现，后续抽取需独立验证。`tools/` 按 `diagnostics/`、`benchmarks/`、`maintenance/`、`migrations/` 归类，旧工具脚本只保留原命令兼容入口；测试按被保护业务归组，共用隔离与读取帮助文件留在 `tests/` 根部。
+现行注册驱动位于 `registration/roxy/` 和 `registration/protocol_oss_2/`。Roxy 主要实现仍在 `__init__.py`，protocol-2 已按入口、`lifecycle.py` 和 `runtime.py` 分工；不能在目录整理时顺带改变全局绑定或注册行为。接码及代理混合模块也暂时保持整块实现，后续抽取需独立验证。`tools/` 按 `diagnostics/`、`benchmarks/`、`maintenance/`、`migrations/` 归类，命令直接使用对应实现路径；测试按被保护业务归组，共用隔离与读取帮助文件留在 `tests/` 根部。
 
 浏览器能力模块是注册、Codex 和查活之间的调用边界；新增调用方不得直接导入驱动私有函数。
-Browser Use、Skyvern 和 CloakBrowser 已退役。历史配置可通过相应的 `config/` 模块读取，历史驱动值由驱动目录和账号筛选契约解释。
+Browser Use、Skyvern 和 CloakBrowser 及其专属配置已退役。历史驱动值继续由驱动目录和账号筛选契约解释。
 存储和任务服务只依赖领域入口，旧 façade 仅用于兼容期。
 
 ## 4. 配置规范
@@ -155,21 +155,21 @@ webui/static/
 ├── css/
 │   ├── shell.css
 │   ├── shared/ui-foundation.css
-│   └── pages/{config,extract_link,login}.css
+│   └── pages/{config,login}.css
 └── js/
     ├── shared/common.js
     ├── pages/
-    │   ├── accounts/{page,email-change,inspection}.js
+    │   ├── accounts/{page,email-change}.js
     │   ├── email/{page,butler-import}.js
     │   ├── dashboard/page.js  registration/page.js  operations/page.js
-    │   ├── codex/page.js  config/page.js  extract_link/page.js
+    │   ├── codex/page.js  config/page.js
     │   ├── proxy/traffic.js
     │   └── login/page.js
     └── bootstrap.js
 ```
 
 主页面保留普通 `<script>` 的加载顺序：
-`shared/common -> pages/dashboard/page -> pages/registration/page -> pages/accounts/page -> pages/operations/page -> pages/accounts/email-change -> pages/accounts/inspection -> pages/email/page -> pages/email/butler-import -> pages/codex/page -> pages/config/page -> pages/extract_link/page -> pages/proxy/traffic -> bootstrap`。
+`shared/common -> pages/dashboard/page -> pages/registration/page -> pages/accounts/page -> pages/operations/page -> pages/accounts/email-change -> pages/email/page -> pages/email/butler-import -> pages/codex/page -> pages/config/page -> pages/proxy/traffic -> bootstrap`。
 以上路径均相对于 `webui/static/js/`，扩展名为 `.js`；登录页单独加载 `pages/login/page.js`。
 账号功能块依赖 `pages/accounts/page.js` 的共享状态和页面工具，并在 `bootstrap.js` 初始化前声明全局处理函数；具体加载位置以 `webui/templates/index.html` 为准。保留顶层全局函数、全局状态和 HTML 内联事件接口；新代码不得依赖未声明的加载顺序，也不得把业务代码重新塞回模板。后续迁移事件委托或 ES module 时，必须先增加浏览器验收并评估全局 API 兼容范围。
 

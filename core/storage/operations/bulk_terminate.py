@@ -22,25 +22,13 @@ def init():
             source_system TEXT NOT NULL,
             initial_status TEXT NOT NULL,
             reason_code TEXT,
-            children JSONB NOT NULL DEFAULT '[]'::jsonb,
             PRIMARY KEY(command_id,ordinal)
         )""")
 
 
 def freeze(command_id, task_ids, *, conn):
     tasks = bulk_facts.get_action_tasks_many(task_ids, conn=conn)
-    children = {}
-    parent_ids = [task_id for task_id, task in tasks.items() if task["task_type"] == "account_inspection_batch"]
     with conn.cursor() as cur:
-        if parent_ids:
-            cur.execute(f"""SELECT t.parent_task_id,r.id AS run_id,r.status
-                FROM {common._table('operation_tasks')} t
-                JOIN {common._table('operation_runs')} r ON r.task_id=t.id
-                WHERE t.parent_task_id=ANY(%s) AND r.status=ANY(%s) ORDER BY r.id""",
-                (parent_ids, list(common._ACTIVE_RUN_STATUSES)))
-            for row in cur.fetchall():
-                children.setdefault(row["parent_task_id"], []).append(
-                    {"run_id": row["run_id"], "status": row["status"]})
         rows = []
         for ordinal, task_id in enumerate(task_ids):
             task = tasks.get(task_id) or {}
@@ -53,13 +41,13 @@ def freeze(command_id, task_ids, *, conn):
             rows.append({
                 "ordinal": ordinal, "task_id": task_id, "run_id": active["id"] if active else None,
                 "task_type": task.get("task_type") or "", "source_system": task.get("source_system") or "",
-                "initial_status": state, "reason_code": reason, "children": children.get(task_id, []),
+                "initial_status": state, "reason_code": reason,
             })
         cur.execute(f"""INSERT INTO {common._table(TABLE)}
-            (command_id,ordinal,task_id,run_id,task_type,source_system,initial_status,reason_code,children)
-            SELECT %s,s.ordinal,s.task_id,s.run_id,s.task_type,s.source_system,s.initial_status,s.reason_code,s.children
+            (command_id,ordinal,task_id,run_id,task_type,source_system,initial_status,reason_code)
+            SELECT %s,s.ordinal,s.task_id,s.run_id,s.task_type,s.source_system,s.initial_status,s.reason_code
             FROM jsonb_to_recordset(%s::jsonb) AS s(ordinal INTEGER,task_id BIGINT,run_id BIGINT,
-                task_type TEXT,source_system TEXT,initial_status TEXT,reason_code TEXT,children JSONB)""",
+                task_type TEXT,source_system TEXT,initial_status TEXT,reason_code TEXT)""",
             (command_id, json.dumps(rows, ensure_ascii=False)))
 
 
@@ -121,24 +109,3 @@ def project_codex(run):
              "empty" if terminal else state, ["queued", "running", "cancelling"],
              run.get("account_id"), run.get("account_id"), run.get("email_snapshot") or "",
              int(run["id"]), int(run["id"]), list(common._ACTIVE_RUN_STATUSES)))
-
-
-def cancel_children(children):
-    """集合取消冻结的精确子 Run；已提交取消意图不重复写事件。"""
-    from core.storage.operations import cancellation
-    ids = [int(child["run_id"]) for child in children]
-    if not ids:
-        return True
-    with common._connect() as conn, conn.transaction(), conn.cursor() as cur:
-        cur.execute(f"""SELECT id,status,cancel_requested_at FROM {common._table('operation_runs')}
-            WHERE id=ANY(%s) ORDER BY id""", (ids,))
-        current = list(cur.fetchall())
-        requests = [{"id": row["id"], "expected_status": row["status"], "reason": "用户停止本次账号巡检"}
-                    for row in current if row["status"] in common._ACTIVE_RUN_STATUSES
-                    and row["cancel_requested_at"] is None]
-        replies = cancellation.cancel_runs_many(conn, requests)
-        # 排队到运行的竞争交给同一命令下一次精确重放，不遗漏刚被认领的子 Run。
-        return not any(
-            reply and reply.get("cancel_skipped") and reply["status"] in common._ACTIVE_RUN_STATUSES
-            for reply in replies.values()
-        )

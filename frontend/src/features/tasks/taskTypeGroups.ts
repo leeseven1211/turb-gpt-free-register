@@ -8,10 +8,10 @@ const categories = [
   {key: 'security', label: '账号安全', types: [
     'password_setup', 'password_change', 'password_reset_required', 'twofa_setup', 'twofa_change', 'twofa_retry', 'email_change',
   ]},
-  {key: 'inspection', label: '账号巡检', types: [
-    'live_check', 'token_refresh', 'deactivation_mail', 'account_inspection', 'account_inspection_batch', 'account_inspection_item',
+  {key: 'inspection', label: '账号检测', types: [
+    'live_check', 'token_refresh', 'deactivation_mail',
   ]},
-  {key: 'commerce', label: '套餐与店铺', types: ['plan_check', 'extract_link', 'sales_sync']},
+  {key: 'commerce', label: '套餐与店铺', types: ['plan_check', 'sales_sync']},
   {key: 'platform', label: 'Codex 与平台同步', types: [
     'codex_retry', 'codex_token_refresh', 'sub2api_sync', 'sub2api_manual_upload', 'sub2api_scan', 'c2a_session_reimport', 'c2a_scan',
   ]},

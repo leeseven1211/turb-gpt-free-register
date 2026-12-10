@@ -18,6 +18,6 @@ class ButlerV2ErrorClassificationTests(unittest.TestCase):
 
     def test_unrelated_generic_permission_error_is_not_a_butler_failure(self):
         result = classify_task_error('其他平台拒绝请求 permission_denied',
-                                     task_type='extract_link', error_code='permission_denied')
+                                     task_type='live_check', error_code='permission_denied')
         self.assertNotIn('Butler', result['summary'])
         self.assertFalse(str(result.get('display_code')).startswith('MAIL-BUTLER'))

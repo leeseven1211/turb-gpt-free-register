@@ -143,23 +143,6 @@ def create_accounts_preview(count=300_000):
         record()
         return jsonify(ok=True, accepted=True, task_id=121, run_id=1212, message='合成换绑任务已入队'), 202
 
-    @app.route('/api/accounts/inspections', methods=['GET', 'POST'])
-    def inspections():
-        record()
-        if request.method == 'POST':
-            return jsonify(ok=True, created=True, task={'id': 121}), 202
-        return jsonify(ok=True, total=1, active=False, items=[{
-            'id': 17, 'task_id': 121, 'workers': 4, 'archived': '0', 'status': 'completed',
-            'created_at': '2026-11-15T08:00:00+08:00', 'checked_count': 3, 'skipped_count': 1,
-            'total_count': 4, 'invalid_count': 2, 'live_success_count': 1, 'live_failed_count': 1,
-            'deactivated_skipped_count': 1, 'plan_success_count': 1, 'plan_failed_count': 0}])
-
-    @app.get('/api/accounts/inspections/<int:inspection_id>/failures')
-    def inspection_failures(inspection_id):
-        record()
-        return jsonify(ok=True, total=1, items=[{'account_id': 299999, 'email': 'account-299999@example.test',
-            'status': 'deactivated_skipped', 'failed_at': '2026-11-15T08:00:00+08:00', 'error': '合成已废跳过'}])
-
     @app.post('/api/accounts/c2a/sync-bulk')
     def c2a():
         record()

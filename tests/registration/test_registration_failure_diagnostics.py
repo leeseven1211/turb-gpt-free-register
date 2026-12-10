@@ -155,7 +155,7 @@ def test_legacy_unknown_registration_does_not_invent_a_remote_http_cause(message
 
 def test_schema_key_error_is_local_configuration_mismatch_without_assuming_hot_reload():
     info = classify_task_error(
-        "KeyError: 'schema 未定义字段: EXTRACT_LINK_LEGACY_PAYMENT_CDK'", task_type="registration",
+        "KeyError: 'schema 未定义字段: UNKNOWN_TEST_CONFIG'", task_type="registration",
     )
     assert info["code"] == "local_config_schema_mismatch"
     assert info["source"] == "internal"

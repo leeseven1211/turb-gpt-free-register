@@ -311,15 +311,6 @@ def _prepare_chunk(
             rows.append(row)
             if group_key is not None:
                 planned_groups[group_key] = task_id
-            if (task["task_type"] == "extract_link" and task["source_system"] == "native_operations"
-                    and data.get("workbench_action") == "sync_status"):
-                try:
-                    source_run_id = int(data.get("provider_job_run_id") or prior.get("id") or 0)
-                except (TypeError, ValueError, OverflowError):
-                    source_run_id = 0
-                provider = str(data.get("provider_id") or "").strip()
-                if source_run_id > 0 and provider:
-                    row["provider_copy"] = {"task_id": task_id, "source_run_id": source_run_id, "provider_id": provider}
         return {"rows": rows, "replies": output, "planned_groups": planned_groups, "reuse": reuse}
 
 
@@ -346,7 +337,6 @@ def _commit_chunk(conn, prepared_rows: list[dict]) -> dict[int, dict]:
         rows = [row for row in rows if row["task_id"] in inserted]
         if not rows:
             return output
-        copies = [dict(row["provider_copy"]) for row in rows if row.get("provider_copy")]
         batches = {int(value) for row in rows
                    for value in (row["task_batch_id"], row["previous_batch_id"]) if value}
         parents = {int(row["parent_task_id"]) for row in rows if row["parent_task_id"]}
@@ -368,17 +358,6 @@ def _commit_chunk(conn, prepared_rows: list[dict]) -> dict[int, dict]:
             RETURNING id,run_id,event_uuid,created_at""", (payload,))
         events = {int(row["run_id"]): common._row(dict(row)) for row in cur.fetchall()}
         _update_accounts(cur, rows)
-        if copies:
-            for copy in copies:
-                copy["run_id"] = int(inserted[copy["task_id"]]["id"])
-            cur.execute(f"""INSERT INTO {common._table('extract_link_provider_jobs')}
-                (run_id,provider_id,job_id,extraction_state,payment_state,public_state,private_data)
-                SELECT s.run_id,job.provider_id,job.job_id,job.extraction_state,job.payment_state,
-                    job.public_state,job.private_data
-                FROM jsonb_to_recordset(%s::jsonb) s(run_id BIGINT,task_id BIGINT,source_run_id BIGINT,provider_id TEXT)
-                JOIN {common._table('operation_runs')} source ON source.id=s.source_run_id AND source.task_id=s.task_id
-                JOIN {common._table('extract_link_provider_jobs')} job
-                    ON job.run_id=source.id AND job.provider_id=s.provider_id""", (json.dumps(copies),))
         registration_runs = set()
         if parents:
             from core.storage.operations.bulk_retry_reconcile import reconcile_parents_many

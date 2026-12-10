@@ -10,7 +10,7 @@ TASK_TYPES = [
     "registration", "registration_resume", "codex_retry", "twofa_retry",
     "account_setup_retry", "password_setup", "password_change", "twofa_setup",
     "twofa_change", "account_completion", "live_check", "token_refresh",
-    "codex_token_refresh", "plan_check", "deactivation_mail", "extract_link",
+    "codex_token_refresh", "plan_check", "deactivation_mail",
     "email_change",
 ]
 
@@ -1357,60 +1357,10 @@ def test_failed_run_without_failed_event_uses_inferred_last_activity():
     assert snapshot["failure"]["step_id"] in {"preflight", "result"}
 
 
-def test_historical_extract_only_failure_uses_business_evidence_before_payment_skip():
-    run = _run(
-        "attention_required", failure_stage="payment", error_code="extract_link_receipt_missing",
-        error_message="平台提链失败", result_summary={
-            "mode": "extract_only", "extraction_status": "failed", "payment_status": "not_started",
-            "failure_stage": "payment", "outcome": "request_unknown", "reconcile_required": True,
-        },
-    )
-    events = [
-        _event("extract-start", "extraction", "running", message="开始平台提链"),
-        _event("payment-skip", "payment", "skipped", message="仅提链模式未触发任何支付接口"),
-    ]
-    failure = build_progress_snapshot(1, 2, "extract_link", run, events)["failure"]
-    assert failure["step_id"] == "extract_link"
-    assert failure["stage"] == "extraction"
-    assert failure["label"] == "平台提链"
-    assert failure["message"] == "平台提链失败"
-    assert failure["event_id"] is None
-    assert failure["evidence"] == "inferred"
-    assert failure["reconcile_required"] is True
-    assert failure["error_info"]["display_code"] == "LINK-FAILED"
-    assert failure["error_info"]["reconcile_required"] is True
-    assert run["failure_stage"] == run["result_summary"]["failure_stage"] == "payment"
 
 
-def test_historical_extract_failure_does_not_override_explicit_failure_or_unknown_facts():
-    base_summary = {"mode": "extract_only", "extraction_status": "failed", "payment_status": "not_started"}
-    for summary, message, events in (
-        (base_summary, "平台提链失败", [_event("real-failure", "preflight", "failed", message="配置缺失")]),
-        ({**base_summary, "extraction_status": "running"}, "平台提链失败", []),
-        ({**base_summary, "payment_status": "paid"}, "平台提链失败", []),
-        ({**base_summary, "mode": "extract_and_pay"}, "平台提链失败", []),
-        (base_summary, "平台提链结果待确认", []),
-    ):
-        run = _run("attention_required", failure_stage="payment", error_message=message, result_summary=summary)
-        failure = build_progress_snapshot(1, 2, "extract_link", run, events)["failure"]
-        assert failure["stage"] != "extraction"
-        if events:
-            assert failure["event_id"] == "real-failure"
-            assert failure["evidence"] == "explicit"
 
 
-def test_extract_payment_condition_keeps_chinese_label_without_planning_payment():
-    empty = build_progress_snapshot(1, 2, "extract_link", _run(), [])
-    assert not any("payment" in step["raw_stages"] for step in empty["main_steps"])
-    snapshot = build_progress_snapshot(1, 2, "extract_link", _run("failed"), [
-        _event("payment-skip", "payment", "skipped", message="仅提链模式未触发任何支付接口"),
-        _event("unrecognized", "unrecognized_condition", "skipped"),
-    ])
-    payment = _step(snapshot, "payment")
-    assert payment["label"] == "支付处理"
-    assert payment["state"] == "skipped"
-    assert payment["evidence"] == "explicit"
-    assert _step(snapshot, "unknown:unrecognized_condition")["label"] == "未知阶段：unrecognized_condition"
 
 
 def test_flow_for_exposes_stable_business_ids_and_raw_stage_projection():
@@ -1967,27 +1917,6 @@ def test_multi_route_registration_preserves_reused_email_and_marks_downstream_un
         assert _step(snapshot, step_id)["display_status"] == "not_executed"
 
 
-def test_extract_link_scopes_inline_liveness_and_active_current_exposes_next_step():
-    extract_events = [
-        _event(1, "preflight", "success", created_at="2026-11-20T14:00:00Z"),
-        _event(2, "network", "success", created_at="2026-11-20T14:00:01Z"),
-        _event(3, "access_token", "failed", message="AT 已过期", created_at="2026-11-20T14:00:02Z"),
-        _event(4, "network", "success", created_at="2026-11-20T14:00:03Z"),
-        _event(5, "login_password", "success", created_at="2026-11-20T14:00:05Z"),
-        _event(6, "email_otp", "success", created_at="2026-11-20T14:00:08Z"),
-        _event(7, "refresh_token", "success", created_at="2026-11-20T14:00:09Z"),
-        _event(8, "token", "success", created_at="2026-11-20T14:00:10Z"),
-    ]
-    snapshot = build_progress_snapshot(422120, 9008, "extract_link", _run("running"), extract_events)
-    assert not any(step["id"].startswith("unknown:") for step in snapshot["main_steps"])
-    assert [child["id"] for child in _step(snapshot, "access_token")["children"]] == ["network"]
-    assert {"network", "login_password", "email_otp", "session_token"} <= {
-        child["id"] for child in _step(snapshot, "refresh_token")["children"]
-    }
-    assert snapshot["current"]["step_id"] == "refresh_token"
-    assert snapshot["current"]["state"] == "success"
-    assert snapshot["current"]["next_step_id"] == "extract_link"
-    assert snapshot["current"]["next_label"] == "提炼"
 
 
 def test_plan_check_prerefresh_failure_ignores_legacy_progress_steps_and_token_refresh_skips_unentered_token():
@@ -2034,25 +1963,7 @@ def test_plan_check_prerefresh_failure_ignores_legacy_progress_steps_and_token_r
     assert _step(refresh_snap, "token")["display_status"] == "not_executed"
 
 
-def test_extract_link_outer_preflight_wrapper_failure_and_summary_only_background_tasks():
-    extract_events = [
-        _event(1, "preflight", "running", message="正在检查账号与 AT", created_at="2026-11-25T09:00:00Z"),
-        _event(2, "preflight", "success", message="查活配置预检通过", detail={"force_refresh": False}, created_at="2026-11-25T09:00:01Z"),
-        _event(3, "access_token", "failed", message="AT 在线验证未通过", created_at="2026-11-25T09:00:02Z"),
-        _event(4, "refresh_token", "running", message="AT 已确认失效，正在刷新", created_at="2026-11-25T09:00:03Z"),
-        _event(5, "preflight", "success", message="查活配置预检通过", detail={"force_refresh": True}, created_at="2026-11-25T09:00:04Z"),
-        _event(6, "login_password", "failed", message="Protocol v2 认证未完成", created_at="2026-11-25T09:00:10Z"),
-        _event(7, "preflight", "failed", message="提链前预检失败：AT 刷新结果待确认", created_at="2026-11-25T09:00:11Z"),
-    ]
-    extract_snap = build_progress_snapshot(422120, 424535, "extract_link", _run("failed"), extract_events)
-    assert _step(extract_snap, "preflight")["display_status"] == "success"
-    assert _step(extract_snap, "access_token")["display_status"] == "failed"
-    assert _step(extract_snap, "refresh_token")["display_status"] == "failed"
-    assert _step(extract_snap, "extract_link")["display_status"] == "not_executed"
-    assert extract_snap["failure"]["step_id"] == "refresh_token"
-    assert extract_snap["failure"]["label"] == "刷新 Token"
-    assert extract_snap["failure"]["stage"] == "login_password"
-
+def test_summary_only_background_tasks():
     sub2_scan = build_progress_snapshot(
         478234, 480718, "sub2api_scan",
         _run("success", started_at="2026-11-25T12:00:00Z", completed_at="2026-11-25T12:00:03Z",

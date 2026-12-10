@@ -21,32 +21,6 @@ def step(value, key):
     return next(item for item in value["main_steps"] if item["id"] == key)
 
 
-def test_actual_inspection_type_uses_refresh_and_plan_template_instead_of_dispatch():
-    value = snapshot("account_inspection", [event(1, "login_password", "success"),
-        event(2, "token", "success"), event(3, "plan_check", "success")])
-    ids = [item["id"] for item in value["main_steps"]]
-    assert ids == ["preflight", "network", "authenticate", "token", "plan_check", "result"]
-    assert step(value, "authenticate")["state"] == "success"
-    assert not any(key.startswith("unknown:") for key in ids)
-
-
-@pytest.mark.parametrize("outcome,reason", [
-    ("valid", "AT 本地有效，无需网络请求"),
-    ("deleted_skipped", "账号已删除，本次未进入网络巡检"),
-    ("deactivated_skipped", "账号已标记为已废，本次未进入网络巡检"),
-])
-def test_inspection_local_receipts_only_skip_explicitly_unentered_network_branches(outcome, reason):
-    value = snapshot("account_inspection", result_summary={"inspection_outcome": outcome})
-    for key in ("network", "authenticate", "token", "plan_check"):
-        item = step(value, key)
-        assert item["state"] == "skipped"
-        assert item["reason"] == reason
-        assert item["execution"]["condition"]["state"] == "not_met"
-        assert item["started_at"] is item["completed_at"] is item["duration_ms"] is None
-        assert item["attempts"] == []
-    assert not any(item["id"] == "dispatch" for item in value["main_steps"])
-
-
 @pytest.mark.parametrize("data,want", [
     ({"action": "list"}, ["preflight", "sales_listing", "result"]),
     ({"action": "sync"}, ["preflight", "sales_sync", "result"]),
@@ -166,9 +140,6 @@ AUDITED_PHASES = {
     "bulk_mutation": "bulk_mutation",
     "bulk_terminate": "bulk_terminate",
     "task_terminate_bulk": "bulk_terminate",
-    "account_inspection": "preflight network authenticate token plan_check",
-    "account_inspection_batch": "preflight dispatch",
-    "account_inspection_item": "preflight network authenticate token plan_check",
     "team_probe": "manager_auth workspace_discovery permission_check",
     "team_sync": "manager_verify state_check persist",
     "team_reverify": "manager_verify persist",
@@ -183,7 +154,6 @@ AUDITED_PHASES = {
     "sales_sync": "preflight sales_sync sales_listing sales_archive",
     "plan_check": "preflight network refresh_token plan_check",
     "deactivation_mail": "preflight mailbox_scan",
-    "extract_link": "preflight access_token refresh_token extract_link remote_sync payment plus aftercare",
     "email_change": "email network submit_email login_password email_otp",
 }
 
@@ -195,7 +165,7 @@ def test_audited_templates_keep_each_observed_business_stage_under_its_stable_id
     assert {item["id"] for item in value["main_steps"]} == set(phases.split()) | {"result"}
     for number, key in enumerate(phases.split(), 1):
         assert str(number) in step(value, key)["event_ids"]
-    assert len(AUDITED_PHASES) == len(TASK_TEMPLATES) == 41
+    assert set(AUDITED_PHASES) == set(TASK_TEMPLATES)
 
 
 def test_codex_refresh_actual_persist_and_readback_reports_share_stable_credential_phase():
@@ -247,12 +217,6 @@ def test_explicit_conditional_skip_confirms_not_triggered_but_absence_remains_un
     assert step(skipped, "phone_verify")["execution"]["condition"]["state"] == "not_met"
     absent = snapshot("codex_retry")
     assert step(absent, "phone_verify")["execution"]["condition"]["state"] == "unknown"
-
-
-def test_inspection_invalid_at_does_not_override_explicit_plan_branch_skip():
-    value = snapshot("account_inspection", [event(1, "plan_check", "skipped", message="登录驱动未提供可复用会话")],
-        result_summary={"invalid": True, "live_ok": True})
-    assert step(value, "plan_check")["execution"]["condition"]["state"] == "not_met"
 
 
 def test_skipped_twofa_does_not_override_frozen_plan_condition_that_was_met():

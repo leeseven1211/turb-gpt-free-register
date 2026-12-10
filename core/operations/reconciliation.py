@@ -14,7 +14,6 @@ from typing import Any
 from core import db, operation_task_store
 from core.accounts.operation_handlers import RUNTIME_HANDLER_TYPES
 from core.codex import operation_service as codex_operation_service
-from core.extract_link import service as extract_link_service
 from core.operations import task_gateway as account_task_store
 from core.runtime.periodic import PeriodicThread, execution_allowed
 
@@ -32,7 +31,7 @@ _PROXY_BACKFILL_PROGRESS_EVERY = 5000
 LEGACY_DURABLE_TASK_TYPES = frozenset({
     *RUNTIME_HANDLER_TYPES,
     "live_check", "token_refresh", "plan_check", "deactivation_mail",
-    "extract_link", "codex_token_refresh", "codex_retry",
+    "codex_token_refresh", "codex_retry",
 })
 
 
@@ -177,9 +176,8 @@ def recover_before_dispatchers(runtime_logger: logging.Logger | None = None) -> 
             "已修复 %s 个底层已结束但统一任务仍显示活动的兼容投影",
             repaired_compatibility_projections,
         )
-    # 原提链 Run 会内联查活和查询套餐，先恢复旧状态，再启动原单续查和调度。
     live_check_recovery = legacy_recovery_exclusions(
-        {"live_check", "token_refresh", "account_inspection"}, legacy_source_systems=(),
+        {"live_check", "token_refresh"}, legacy_source_systems=(),
     )
     if not live_check_recovery["skip_all"]:
         recovered_live_checks = db.recover_interrupted_live_checks(
@@ -200,12 +198,6 @@ def recover_before_dispatchers(runtime_logger: logging.Logger | None = None) -> 
             active_logger.warning("已恢复 %s 个因 WebUI 重启中断的套餐查询状态", recovered_plan_checks)
     else:
         active_logger.info("无法安全读取 durable plan_check 行级排除项，跳过旧套餐查询恢复")
-    try:
-        resumed_extract_jobs = extract_link_service.resume_known_remote_jobs()
-        if resumed_extract_jobs:
-            active_logger.warning("已为 %s 个中断的提链远端任务排队状态同步", resumed_extract_jobs)
-    except Exception:
-        active_logger.exception("恢复中断的提链远端状态同步失败")
     registration_recovery = legacy_recovery_exclusions(
         {"registration_resume"},
         legacy_source_systems=("registration_jobs",),
@@ -280,19 +272,8 @@ def recover_local_artifacts(runtime_logger: logging.Logger | None = None) -> Non
 
 
 def recover_account_background_state(runtime_logger: logging.Logger | None = None) -> None:
-    """在 SMS worker 启动后恢复旧提链状态、账号代理上下文和 Codex 队列。"""
+    """在 SMS worker 启动后恢复 Codex 队列。"""
     active_logger = runtime_logger or logger
-    extract_link_recovery = legacy_recovery_exclusions(
-        {"extract_link"}, legacy_source_systems=(),
-    )
-    if not extract_link_recovery["skip_all"]:
-        recovered_extract_links = db.recover_interrupted_extract_links(
-            excluded_account_ids=extract_link_recovery["account_ids"],
-        )
-        if recovered_extract_links:
-            active_logger.warning("已恢复 %s 个因 WebUI 重启中断的提链状态", recovered_extract_links)
-    else:
-        active_logger.info("无法安全读取 durable extract_link 行级排除项，跳过旧提链恢复")
     resumed_codex_runs = codex_operation_service.resume_queued()
     if resumed_codex_runs:
         active_logger.info("已恢复调度 %s 个数据库队列中的 Codex attempt", resumed_codex_runs)
@@ -420,10 +401,4 @@ def recover_stale_runtime_runs(operation_logger: logging.Logger | None = None) -
         return 0
     _resume_bulk_commands(active_logger)
     reconcile_recovered_projections(active_logger)
-    try:
-        from core.extract_link import service as extract_link_service
-
-        extract_link_service.resume_known_remote_jobs(continuous_only=True)
-    except Exception:
-        active_logger.exception("恢复中断的提链远端状态同步失败")
     return recovered

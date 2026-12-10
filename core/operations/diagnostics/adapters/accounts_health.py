@@ -346,17 +346,4 @@ def historical_observation(run, evidence):
             if summary.get("ok") is not True:
                 observation.pop("last_success", None)
             return observation
-    if task_type in {"account_inspection", "account_inspection_item"} and status == "success":
-        if summary.get("live_ok") is True and summary.get("plan_ok") is False:
-            error = summary.get("plan_error")
-            if error == "当前登录驱动未提供可复用的协议会话":
-                problem = issue("inspection_no_reusable_session", stage="plan_check",
-                                operation="plan_check", component="openai", source="legacy_code")
-            elif isinstance(error, str) and (error == "账号套餐结果未能保存" or error.startswith("套餐结果保存失败：")):
-                problem = issue("plan_local_commit_failed", stage="plan_check",
-                                operation="plan_writeback", component="postgres", source="legacy_code")
-            else:
-                problem = plan_issue({"error": error, "http_status": summary.get("plan_http_status")})
-                problem["evidence"]["source"] = "legacy_text"
-            return {"issues": [problem]}
     return None

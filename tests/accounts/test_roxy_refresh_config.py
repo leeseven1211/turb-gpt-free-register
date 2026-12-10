@@ -68,14 +68,6 @@ class RoxyRefreshConfigTests(unittest.TestCase):
         self.assertEqual("browser_roxy", settings["at_refresh_driver"])
         self.assertTrue(settings["at_refresh_roxy_debug_enabled"])
 
-    def test_inline_extract_refresh_freezes_driver_version_and_debug(self):
-        from core.extract_link import service as extract_link_service
-
-        expected = {"refresh_driver": DRIVER, "refresh_roxy_debug_enabled": DEBUG,
-                    "refresh_protocol_version": "OPENAI_PROTOCOL_VERSION"}
-        for name, key in expected.items():
-            self.assertEqual(key, extract_link_service.EXTRACT_CONFIG_ALLOWLIST.get(name))
-
 
 if __name__ == "__main__":
     unittest.main()

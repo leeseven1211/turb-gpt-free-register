@@ -21,12 +21,10 @@ ACCOUNT_TWOFA_SETUP_WORKERS: int = schema_default("ACCOUNT_TWOFA_SETUP_WORKERS")
 ACCOUNT_TWOFA_CHANGE_WORKERS: int = schema_default("ACCOUNT_TWOFA_CHANGE_WORKERS")
 ACCOUNT_SETUP_WORKERS: int = schema_default("ACCOUNT_SETUP_WORKERS")
 ACCOUNT_EMAIL_CHANGE_WORKERS: int = schema_default("ACCOUNT_EMAIL_CHANGE_WORKERS")
-ACCOUNT_INSPECTION_WORKERS: int = schema_default("ACCOUNT_INSPECTION_WORKERS")
 CODEX_OAUTH_WORKERS: int = schema_default("CODEX_OAUTH_WORKERS")
 CODEX_TOKEN_REFRESH_WORKERS: int = schema_default("CODEX_TOKEN_REFRESH_WORKERS")
 SUB2API_SYNC_WORKERS: int = schema_default("SUB2API_SYNC_WORKERS")
 C2A_SYNC_WORKERS: int = schema_default("C2A_SYNC_WORKERS")
-EXTRACT_LINK_WORKERS: int = schema_default("EXTRACT_LINK_WORKERS")
 EMAIL_IMPORT_WORKERS: int = schema_default("EMAIL_IMPORT_WORKERS")
 SUB2API_SCAN_WORKERS: int = schema_default("SUB2API_SCAN_WORKERS")
 MAINTENANCE_CHECK_WORKERS: int = schema_default("MAINTENANCE_CHECK_WORKERS")
@@ -74,7 +72,7 @@ def migration_preview(values: Mapping[str, Any] | None = None) -> dict[str, Any]
         "required_keys": list(POLICY_KEYS),
         "notes": [
             "旧账号池上限无法推导历史全局上限；全局 3 是新策略建议，请按当前部署资源明确设置。",
-            "注册与提链现在也计入全局上限；混跑峰值可能下降，类型上限之和可以超过全局。",
+            "注册任务计入全局上限；混跑峰值可能下降，类型上限之和可以超过全局。",
             "先停止旧版本新派发并排空旧 worker，再完整保存新策略；未确认迁移时新任务保留排队。",
             "本地与 Oracle 分别保存自己的策略；本预览不会修改配置或执行任务。",
         ],

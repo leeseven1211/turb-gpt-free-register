@@ -25,7 +25,7 @@ class CancellationChunkBoundsTests(PostgresTestCase):
         with common._connect() as conn:
             return bulk_submission.create_specs([
                 {"task_type": "chunk_cancel", "account_id": accounts[index] if accounts else None, "email": "",
-                 "resource_family": "inspection_snapshot", "source_id": f"{prefix}-{index}",
+                 "resource_family": "fixture_snapshot", "source_id": f"{prefix}-{index}",
                  "batch_id": batch_id,
                  "data": {"bulk_target_round_id": targets[index], "force_refresh": True,
                           "live_check_queued_at": "original-queue"} if targets else {}}

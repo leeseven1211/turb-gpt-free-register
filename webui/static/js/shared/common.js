@@ -59,11 +59,10 @@ const LIST_FACET_LABELS = {
     account_setup_retry:'账号配置补跑', password_setup:'补密码', twofa_setup:'补 2FA', account_completion:'补全账号',
     email_change:'换绑邮箱', password_change:'修改密码', twofa_change:'修改 2FA',
     codex_retry:'Codex 补跑', codex_token_refresh:'Codex Token 刷新', sub2api_sync:'sub2api 凭据同步',
-    live_check:'查活', token_refresh:'AT 刷新', plan_check:'查套餐', deactivation_mail:'查封号邮件', extract_link:'提炼',
+    live_check:'查活', token_refresh:'AT 刷新', plan_check:'查套餐', deactivation_mail:'查封号邮件',
     c2a_scan:'C2A 异常巡检', c2a_session_reimport:'C2A 定向同步',
     sub2api_scan:'Sub2API 异常巡检', sub2api_manual_upload:'Sub2API 手动上传',
     bulk_mutation:'批量账号变更', bulk_terminate:'批量任务终止', task_terminate_bulk:'批量终止任务',
-    account_inspection:'账号巡检', account_inspection_batch:'巡检批次', account_inspection_item:'账号巡检项',
     sentinel_maintenance_check:'Sentinel 维护检查',
   },
   trigger: {
@@ -91,7 +90,7 @@ const LIST_FACET_LABELS = {
     bulk_mutation:'执行批量变更', bulk_terminate:'执行批量终止', sentinel_check:'检查 Sentinel 资源',
     nested_live_check:'内联查活与刷新', remote_request:'远端请求', reconcile:'结果核验',
     twofa:'设置 2FA', plan:'套餐信息', plan_check:'查询套餐', plan_request:'请求套餐', refresh_token:'刷新 Token',
-    mailbox_scan:'扫描邮件', extract_link:'提炼', extraction:'平台提链', remote_sync:'原单状态查询', payment:'支付处理', login_mfa:'TOTP 验证', complete:'完成', interrupted:'执行中断', event:'事件',
+    mailbox_scan:'扫描邮件', login_mfa:'TOTP 验证', complete:'完成', interrupted:'执行中断', event:'事件',
   },
   run_count: {'0':'0 次', '1':'1 次', '2':'2 次', '3':'3 次', '4+':'4 次及以上'},
 };
@@ -1318,7 +1317,6 @@ const FEATURE_SELECTORS = {
   twofa_change: '#btnChangeTwofaSelectedAccountsV2,[data-account-action="twofa_change"]',
   account_setup: '#btnSetupSelectedAccountsV2,[data-account-setup]',
   plan_check: '#btnCheckSelectedPlansV2,#btnCheckSelectedPlans,[data-plan-check]',
-  extract_link: '#btnExtractSelectedLinksV2,#btnExtractSelectedLinks,[data-extract-link]',
   sub2_upload: '#btnUploadSelectedCodexSub2V2,#btnUploadSelectedCodexSub2,#btnCodexUploadSub2V2,[data-codex-upload-sub2]',
   c2a_sync: '#btnReimportSelectedC2aV2,[data-c2a-reimport]',
   codex_retry: '#btnRetrySelectedCodexV2,#btnRetrySelectedCodex,#btnCodexReauthorizeBulkV2,[data-codex-retry],[data-codex-reauthorize]',
@@ -1369,15 +1367,13 @@ const TAB_META = {
   bulk: { title: '批量任务', description: '按筛选范围创建、暂停和追踪批量账号操作' },
   teams: { title: 'Team 管理', description: '管理工作区成员、批量拉人与席位边界' },
   tasks: { title: '任务中心', description: '统一查看注册、恢复、Codex 补跑和账号操作的任务链路' },
-  'extract-workbench': { title: '提链工作台', description: '管理提链、支付状态和 Plus 权益核验' },
-  'extract-stats': { title: '提链统计', description: '查看提链产出、支付转化、平台表现和失败分布' },
   accounts: { title: '账号资产', description: '查询、筛选和批量维护已注册账号' },
   codex: { title: 'Codex 授权', description: '管理 OAuth 凭证、归档与导出状态' },
   outlook: { title: '邮箱资源池', description: '统一维护注册邮箱素材及可用状态' },
   'proxy-traffic': { title: '代理与流量', description: '查看持久化线路租约、线路历史和请求流量' },
   config: { title: '运行配置', description: '调整安全的运行参数与服务集成' },
 };
-const NAV_ALLOWED_TABS = ['overview','register','bulk','teams','tasks','accounts','codex','outlook','proxy-traffic','config','extract-workbench','extract-stats'];
+const NAV_ALLOWED_TABS = ['overview','register','bulk','teams','tasks','accounts','codex','outlook','proxy-traffic','config'];
 const NAV_HISTORY_KEY = 'gptConsoleNav';
 let ACTIVE_TAB = 'overview';
 let navigationHistoryBound = false;
@@ -1561,7 +1557,6 @@ setInterval(updateTopbarClock, 30000);
 function closePageDialogsForNavigation() {
   window.DashboardPage?.closeDialogs?.();
   window.RegistrationPage?.closeDetail?.();
-  window.ExtractWorkbenchPage?.closeDialogs?.();
   window.TeamsPage?.closeDialogs?.();
   window.SalesPage?.closeDialogs?.();
   window.EmailPage?.closeDialogs();
@@ -1591,20 +1586,18 @@ function activateTab(tab, persist=true, historyMode=persist ? 'push' : 'none') {
     if (!keepKeyboardFocus) focusedSidebarBtn.blur?.();
   }
   ACTIVE_TAB = tab;
-  const sidebarTab = tab === 'extract-stats' ? 'extract-workbench' : tab;
+  const sidebarTab = tab;
   $$('.sidebar-nav button[data-tab]').forEach(x => {
     const subnav = x.classList.contains('sidebar-subnav-item');
     const active = x.dataset.tab === (subnav ? tab : sidebarTab);
-    const extractParent = !subnav && x.dataset.tab === 'extract-workbench';
     x.classList.toggle(subnav ? 'is-active' : 'active', active);
-    if (extractParent) x.setAttribute('aria-expanded', String(active));
-    if (active && !extractParent) x.setAttribute('aria-current', 'page');
+    if (active) x.setAttribute('aria-current', 'page');
     else x.removeAttribute('aria-current');
   });
   $$('.sidebar-module[data-sidebar-module]').forEach(item => {
     item.classList.toggle('is-open', item.dataset.sidebarModule === sidebarTab);
   });
-  const contentTabs = ['overview','register','bulk','teams','accounts','codex','outlook','proxy-traffic','config','extract-workbench','extract-stats'];
+  const contentTabs = ['overview','register','bulk','teams','accounts','codex','outlook','proxy-traffic','config'];
   const accountTab = $('#tab-accounts');
   if (tab === 'tasks' && accountTab) accountTab.dataset.moduleView = 'tasks';
   if (tab === 'accounts' && accountTab?.dataset.moduleView === 'tasks') {
@@ -1629,8 +1622,6 @@ function activateTab(tab, persist=true, historyMode=persist ? 'push' : 'none') {
     if (!window.RegistrationPage) refreshJobs({coalesce: true});
   }
   window.RegistrationPage?.setVisible(tab === 'register');
-  window.ExtractWorkbenchPage?.setVisible(tab === 'extract-workbench');
-  window.ExtractStatsPage?.setVisible(tab === 'extract-stats');
   if (tab === 'overview' && !window.DashboardPage) ensureViewLoaded('overview', loadDashboard);
   if (tab === 'bulk' && window.BulkTasks) void BulkTasks.activate();
   window.BulkTasks?.setVisible(tab === 'bulk');
@@ -1663,8 +1654,6 @@ function activateTab(tab, persist=true, historyMode=persist ? 'push' : 'none') {
   window.ProxyTraffic?.setVisible(tab === 'proxy-traffic');
   window.ConfigPage?.setVisible(tab === 'config');
   if (tab === 'config') ensureViewLoaded('config', loadConfig, 30000);
-  if (tab === 'extract-workbench' && !window.ExtractWorkbenchPage) ensureViewLoaded('extract-workbench', loadExtractWorkbench, 0);
-  if (tab === 'extract-stats' && !window.ExtractStatsPage) ensureViewLoaded('extract-stats', loadExtractStats, 0);
   if (historyMode === 'push') recordNavigationHistory();
   else updateNavigationBackButton();
 }

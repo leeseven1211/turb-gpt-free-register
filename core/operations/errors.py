@@ -29,7 +29,6 @@ class TaskErrorCode(str, Enum):
     EXTERNAL_EMAIL_EMAIL_BUTLER_PREPARE = "external.email.email_butler_prepare"
     EXTERNAL_EMAIL_SERVICE_UNAVAILABLE = "external.email.service_unavailable"
     EXTERNAL_EMAIL_ACCOUNT_MISSING = "external.email.account_missing"
-    EXTERNAL_EXTRACT_REJECTED = "external.extract_link.rejected"
     EXTERNAL_OPENAI = "external.openai"
     EXTERNAL_OPENAI_ACCOUNT_CREATION_REJECTED = "external.openai.account_creation_rejected"
     EXTERNAL_OPENAI_REGISTRATION_REJECTED = "external.openai.registration_rejected"
@@ -48,7 +47,6 @@ class TaskErrorCode(str, Enum):
     EXTERNAL_NETWORK_REGISTRATION_TIMEOUT = "external.network.registration_timeout"
     EXTERNAL_NETWORK = "external.network"
     ACCOUNT_DEACTIVATED = "account.deactivated"
-    ACCOUNT_TARGET_UNAVAILABLE = "account.target_unavailable"
     ACCOUNT_EMAIL_ALREADY_USED = "account.email_already_used"
     ACCOUNT_EMAIL_MATCHES_CURRENT = "account.email_matches_current"
     INTERNAL_STORAGE = "internal.storage"
@@ -228,13 +226,6 @@ _RULES: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
         "账号状态",
         "账号已停用",
         ("account_deactivated", "账号已废", "账号已停用"),
-    ),
-    (
-        "account.target_unavailable",
-        "account",
-        "账号状态",
-        "操作目标已不可用",
-        ("账号已删除或提链状态已被重置",),
     ),
     (
         "external.network.mfa_transport",
@@ -576,11 +567,6 @@ _ERROR_METADATA: dict[str, dict[str, str]] = {
         "remote_state_impact": "not_started",
         "next_action": "retry_email_prepare",
     },
-    "account.target_unavailable": {
-        "retryability": "not_retryable",
-        "remote_state_impact": "not_started",
-        "next_action": "inspect_account_state",
-    },
     "task.pending": {
         "retryability": "conditional",
         "remote_state_impact": "unknown",
@@ -799,7 +785,6 @@ _DISPLAY_CODES = {
     "user.interrupted": "USR-001",
     "service.interrupted": "SYS-002",
     "account.deactivated": "ACCT-001",
-    "account.target_unavailable": "ACCT-002",
     "account.email_already_used": "ACCT-003",
     "account.email_matches_current": "ACCT-004",
     "task.pending": "STATE-001",
@@ -810,7 +795,6 @@ _DISPLAY_CODES = {
     "external.email.email_butler_prepare": "MAIL-004",
     "external.email.service_unavailable": "MAIL-002",
     "external.email.account_missing": "MAIL-003",
-    "external.extract_link.rejected": "LINK-HTTP-000",
     "external.openai": "OA-000",
     "external.openai.account_creation_rejected": "OA-REG-001",
     "external.openai.registration_rejected": "OA-REG-000",
@@ -857,7 +841,6 @@ _DISPLAY_SUMMARIES = {
     "user.interrupted": "任务已取消",
     "service.interrupted": "服务重启导致任务中断",
     "account.deactivated": "账号已停用",
-    "account.target_unavailable": "账号已删除或提链状态已重置",
     "account.email_already_used": "目标邮箱已被使用",
     "account.email_matches_current": "目标邮箱与当前邮箱相同",
     "task.pending": "套餐查询等待执行",
@@ -868,7 +851,6 @@ _DISPLAY_SUMMARIES = {
     "external.email.email_butler_prepare": "邮箱准备失败",
     "external.email.service_unavailable": "邮箱服务暂时不可用",
     "external.email.account_missing": "邮箱服务账号不存在",
-    "external.extract_link.rejected": "提链创建请求被远端拒绝",
     "external.openai": "OpenAI / Codex 服务异常",
     "external.openai.account_creation_rejected": "账号创建被上游拒绝",
     "external.openai.credential_expired": "授权已失效，请刷新 AT",
@@ -1492,42 +1474,6 @@ _CAUSE_DETAILS: dict[str, tuple[str, str]] = {
     "email_change_verify_prepare_failed": (
         "OA-EMAIL-VERIFY-001", "新邮箱验证请求在本地准备阶段失败",
     ),
-    "extract_create_invalid_json": ("OA-EXTRACT-001", "提链创建响应无法解析"),
-    "extract_create_missing_job_id": ("OA-EXTRACT-002", "提链创建响应缺少任务 ID"),
-    "extract_create_http_unknown": ("OA-EXTRACT-HTTP", "提链创建请求返回 HTTP 错误"),
-    "extract_create_transport_error": ("NET-EXTRACT-001", "提链创建网络请求中断"),
-    "extract_provider_response_missing": ("LINK-RESPONSE-MISSING", "提链平台请求未收到响应"),
-    "payment_provider_response_missing": ("PAYMENT-RESPONSE-MISSING", "支付平台请求未收到响应"),
-    "extract_provider_failed": ("LINK-FAILED", "平台提链失败"),
-    "extract_order_not_found": ("LINK-ORDER-404", "提链原单查询连续返回 HTTP 404"),
-    "extract_order_polling_timeout": ("LINK-ORDER-TIMEOUT", "提链原单自动续查达到总时限"),
-    "extract_order_query_failures": ("LINK-ORDER-QUERY", "提链原单连续查询失败达到上限"),
-    "extract_order_no_progress": ("LINK-ORDER-PROGRESS", "提链原单长时间没有有效进展"),
-    "extract_checkout_blocked": ("LINK-CHECKOUT-BLOCKED", "Checkout approval 被阻断，原因未记录"),
-    "extract_nonzero_amount": ("LINK-PROMO-AMOUNT", "零元优惠校验失败：今日应付金额不是 0"),
-    "extract_country_mismatch": ("LINK-COUNTRY-400", "OpenAI Checkout 账单国家与请求国家不一致（HTTP 400）"),
-    "extract_upi_rejected": ("LINK-UPI-REJECTED", "UPI 支付确认被支付提供商拒绝"),
-    "extract_checkout_token_revoked": ("LINK-CHECKOUT-TOKEN", "OpenAI Checkout OAuth Token 已撤销（HTTP 401）"),
-    "extract_payment_blocked": ("LINK-PAYMENT-BLOCKED", "支付确认被拦截，原因未记录"),
-    "extract_promotion_not_applied": ("LINK-PROMO-MISSING", "优惠未生效，具体原因未记录"),
-    "extract_provider_task_failed": ("LINK-TASK-FAILED", "提链平台任务处理失败，具体原因未记录"),
-    "extract_payment_submit_failed": ("LINK-PAYMENT-SUBMIT", "提链平台报告支付提交失败，具体原因未记录"),
-    "extract_sentinel_failed": ("LINK-SENTINEL", "Sentinel 校验发生网络或上游异常，具体原因未记录"),
-    "extract_connection_failed": ("NET-LINK-CONNECT", "提链平台报告网络连接失败"),
-    "extract_provider_connection_error": ("NET-LINK-CLIENT-CONNECT", "提链平台请求连接失败"),
-    "extract_provider_dns_error": ("NET-LINK-DNS", "提链平台请求域名解析失败"),
-    "extract_provider_request_error": ("LINK-REQUEST-ERROR", "提链平台请求发生异常，具体原因见异常类型"),
-    "extract_provider_response_error": ("LINK-RESPONSE-ERROR", "提链平台响应无效或读取异常"),
-    "extract_payment_approval_blocked": ("LINK-PAYMENT-APPROVAL", "支付授权或审批被阻止，具体原因未记录"),
-    "extract_checkout_unusual_activity": ("LINK-CHECKOUT-ACTIVITY", "Checkout HTTP 400：上游提示异常活动"),
-    "extract_payment_method_failed": ("LINK-PAYMENT-METHOD", "支付方式设置流程失败，具体原因未记录"),
-    "extract_checkout_risk_blocked": ("LINK-CHECKOUT-RISK", "平台报告上游结账被风控拦截"),
-    "extract_cdk_invalid": ("LINK-CDK-INVALID", "提链平台报告 CDK 无效或不可用"),
-    "extract_token_revoked": ("LINK-TOKEN-REVOKED", "提链平台报告 access_token 已失效（token_revoked）"),
-    "extract_request_timeout": ("NET-LINK-TIMEOUT", "提链阶段请求超时，具体位置未记录"),
-    "extract_tls_error": ("NET-LINK-TLS", "提链阶段 TLS 连接失败"),
-    "extract_certificate_error": ("NET-LINK-CERT", "提链阶段 TLS 证书校验失败"),
-    "extract_approval_query_failed": ("LINK-APPROVAL-QUERY", "Stripe 确认后的审批或结果查询失败"),
     "plan_country_queries_failed": ("OA-PLAN-COUNTRIES", "诊断记录不完整，缺少逐国套餐失败证据"),
     "mfa_code_missing": ("AUTH-MFA-001", "MFA 验证码不可用"),
     "mfa_factor_missing": ("AUTH-MFA-002", "MFA 验证方式不可用"),
@@ -2267,12 +2213,6 @@ def _specific_error_cause(summary: dict[str, Any], *, task_type: str = "") -> di
         }.get(failure_kind)
         if detail:
             return {"cause_code": code, "cause_display_code": detail[0], "cause_summary": detail[1]}
-    if code == "extract_create_http_unknown":
-        cause_diagnostics = summary.get("cause_diagnostics")
-        cause_diagnostics = cause_diagnostics if isinstance(cause_diagnostics, dict) else {}
-        status = cause_diagnostics.get("http_status")
-        if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
-            return {"cause_code": code, "cause_display_code": "OA-EXTRACT-HTTP", "cause_summary": f"提链创建请求返回 HTTP {status}"}
     if code == "email_change_verify_prepare_failed" and summary.get("remote_begin_accepted") is True:
         return {
             "cause_code": code,
@@ -2400,20 +2340,6 @@ def _classify_raw_task_error(
             "external", "OpenAI / ChatGPT", "套餐查询接口被拒绝",
             stage=stage, error_code=error_code, raw=raw,
         )
-    if str(task_type or "").strip().lower() == "extract_link":
-        rejected = re.fullmatch(
-            r"(?:ExtractCreateRejected:\s*)?提链创建请求被远端拒绝（HTTP ([1-5]\d{2})）",
-            raw,
-        )
-        if rejected:
-            status = rejected.group(1)
-            return _error_projection(
-                TaskErrorCode.EXTERNAL_EXTRACT_REJECTED.value,
-                "external", "提链服务", "创建请求被拒绝",
-                stage=stage, error_code=error_code, raw=raw,
-                summary=f"提链创建请求被远端拒绝（HTTP {status}）",
-                display_code=f"LINK-HTTP-{status}",
-            )
     if str(task_type or "").strip().lower() == "email_change" and raw in {
         "邮箱准备失败: begin 请求本地准备失败",
         "邮箱换绑失败: begin 请求本地准备失败",
@@ -2496,7 +2422,6 @@ _RECEIPT_TASK_LABELS = {
     "account_completion": ("ACCT-COMPLETE-RECEIPT", "账号补全"),
     "account_setup_retry": ("ACCT-SETUP-RECEIPT", "账号配置补跑"),
     "email_change": ("OA-EMAIL-RECEIPT", "邮箱换绑"),
-    "extract_link": ("LINK-RECEIPT", "提链"),
     "plan_check": ("OA-PLAN-RECEIPT", "套餐查询"),
     "deactivation_mail": ("MAIL-SCAN-RECEIPT", "停用邮件检查"),
 }
@@ -2805,71 +2730,6 @@ def _stored_specific_error_cause(raw: str, task_type: str, summary: dict[str, An
         return cause
     if task_key == "plan_check" and raw.startswith("全部国家查询失败"):
         code = "plan_country_queries_failed"
-    elif task_key == "extract_link":
-        for prefix, provider_code in (
-            ("Provider TLS 证书校验失败", "extract_certificate_error"),
-            ("Provider TLS 连接失败", "extract_tls_error"),
-            ("Provider 请求超时", "extract_request_timeout"),
-            ("Provider 域名解析失败", "extract_provider_dns_error"),
-            ("Provider 连接失败", "extract_provider_connection_error"),
-            ("Provider 请求异常", "extract_provider_request_error"),
-            ("Provider 响应读取异常", "extract_provider_response_error"),
-            ("Provider 响应状态码无效", "extract_provider_response_error"),
-            ("Provider 返回格式无效", "extract_provider_response_error"),
-        ):
-            if raw == prefix or raw.startswith(prefix + "（异常类型："):
-                code = provider_code
-                break
-        if summary.get("cause_code") == "extract_reconcile_halted":
-            code = {
-                "remote_not_found": "extract_order_not_found",
-                "timeout": "extract_order_polling_timeout",
-                "query_failures": "extract_order_query_failures",
-                "no_progress": "extract_order_no_progress",
-            }.get(summary.get("local_reconcile_reason"), code)
-        if not code and (summary.get("cause_code") == "extract_provider_failed" or "平台提链失败" in raw):
-            if "checkout approval" in lower and "result=blocked" in lower:
-                code = "extract_checkout_blocked"
-            elif "今日应付金额不是 0" in raw:
-                code = "extract_nonzero_amount"
-            elif "openai checkout http 400" in lower and "billing country must match request country" in lower:
-                code = "extract_country_mismatch"
-            elif "upi 支付确认" in lower and "支付提供商拒绝" in raw:
-                code = "extract_upi_rejected"
-            elif "openai checkout http 401" in lower and re.search(r"\btoken_revoked\b", lower):
-                code = "extract_checkout_token_revoked"
-            elif "支付确认被拦截" in raw:
-                code = "extract_payment_blocked"
-            elif "优惠未生效" in raw:
-                code = "extract_promotion_not_applied"
-            elif "支付提交失败" in raw:
-                code = "extract_payment_submit_failed"
-            elif "sentinel 校验" in lower and "网络或上游校验异常" in raw:
-                code = "extract_sentinel_failed"
-            elif "网络连接失败" in raw:
-                code = "extract_connection_failed"
-            elif "支付授权或审批被阻止" in raw:
-                code = "extract_payment_approval_blocked"
-            elif "checkout create failed" in lower and "http 400" in lower and "unusual activity" in lower:
-                code = "extract_checkout_unusual_activity"
-            elif "支付方式设置流程失败" in raw:
-                code = "extract_payment_method_failed"
-            elif "上游结账风控拦截" in raw:
-                code = "extract_checkout_risk_blocked"
-            elif "cdk is invalid or unavailable" in lower:
-                code = "extract_cdk_invalid"
-            elif "token_revoked" in lower and "access_token 已失效" in raw:
-                code = "extract_token_revoked"
-            elif "请求超时" in raw or ("curl: (28)" in lower and "operation timed out" in lower):
-                code = "extract_request_timeout"
-            elif "curl: (35)" in lower and "tls connect error" in lower:
-                code = "extract_tls_error"
-            elif "curl: (60)" in lower and "ssl certificate problem" in lower:
-                code = "extract_certificate_error"
-            elif "stripe confirm 后审批/结果查询阶段失败" in lower:
-                code = "extract_approval_query_failed"
-            elif "任务处理失败" in raw:
-                code = "extract_provider_task_failed"
     return _specific_error_cause({"cause_code": code}) if code else None
 
 
@@ -3065,11 +2925,9 @@ _CONCURRENCY_WAIT_REASONS = {
     "type_capacity": "等待本任务类型执行空位",
     "batch_paused": "批次已暂停，等待继续执行",
     "batch_capacity": "等待当前批次执行空位",
-    "provider_capacity": "等待当前平台执行空位",
     "account_busy": "账号正由其他任务使用",
     "execution_active": "上一次执行仍在退出或清理",
     "resource_capacity": "等待业务资源执行空位",
-    "remote_order_capacity": "等待远端订单名额",
     "fairness_turn": "等待其他可运行任务轮转",
     "not_due": "等待下次计划执行时间",
     "concurrency_policy_migration_required": "等待显式确认并保存部署并发策略",
@@ -3273,8 +3131,6 @@ def classify_task_error(
         "registration", "registration_resume", "twofa_retry", "account_setup_retry",
     }:
         cause = _specific_error_cause({"cause_code": "registration_password_unconfirmed"}, task_type=task_type)
-    if cause and cause["cause_code"].startswith("extract_order_"):
-        stage = "remote_sync"
     auth_diagnostics = summary_data.get("auth_diagnostics")
     if (
         str(task_type or "").strip().lower() in {"token_refresh", "live_check"}
@@ -3315,11 +3171,6 @@ def classify_task_error(
                           or str(error_code) in _BUTLER_RECIPIENT_CAUSES
                           or str(error_code) in _AT_CALLBACK_CAUSE_CODES):
         cause = _specific_error_cause({"cause_code": error_code}, task_type=task_type)
-    if cause is None and str(task_type or "").strip().lower() == "extract_link" and (
-        str(error_code or "").strip() == "extract_provider_failed" or raw == "平台提链失败"
-    ):
-        # 历史记录的明确平台失败仍可展示；恢复约束继续由已保存的回执状态决定。
-        cause = _specific_error_cause({"cause_code": "extract_provider_failed"}, task_type=task_type)
     if cause is None and raw:
         # 精确响应原因仍要求结构化证据，旧授权路由原文交给 HTTP 状态分类。
         candidate = min(

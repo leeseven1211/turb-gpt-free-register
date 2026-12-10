@@ -15,59 +15,8 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-describe('提链结果和错误诊断的既有语义', () => {
-  it('以提链状态为事实，成功后分别保留支付失败、响应缺失、处理中和完成', () => {
-    const extracted = {extraction_status: 'succeeded', payment_status: 'not_started', mode: 'extract_only', ok: false, message: '提炼失败'};
-    const value = task({task_type: 'extract_link', result_summary: extracted});
-    expect(resultText(value)).toBe('提链成功');
-    expect(resultText(value, true)).toBe('提链成功');
-    for (const [payment, status, expected] of [
-      ['failed', 'failed', '支付失败'], ['unknown', 'attention_required', '支付响应缺失'],
-      ['pending', 'partial_success', '支付处理中'], ['succeeded', 'success', '支付成功'],
-    ]) expect(resultText({...value, status, error_message: '支付接口异常', result_summary: {...extracted, mode: 'auto_payment', payment_status: payment}}))
-      .toBe(`提链成功 · ${expected}`);
-    expect(resultText({...value, result_summary: {...extracted, mode: 'manual_payment', payment_status: 'pending'}})).toBe('提链成功 · 等待手动支付');
-  });
-  it('缺少摘要保留等待、运行、取消和结果缺失，明确提链失败覆盖旧成功标记', () => {
-    for (const [status, expected] of [
-      ['queued', '等待执行'], ['running', '执行中'], ['cancelled', '任务已取消'], ['stopped', '任务已中断'], ['interrupted', '任务已中断'],
-      ['request_unknown', '提链失败 · 平台响应记录缺失'], ['attention_required', '提链失败 · 平台响应记录缺失'],
-      ['partial_success', '提链失败 · 平台响应记录缺失'], ['unknown', '提链失败 · 平台响应记录缺失'],
-      ['success', '提链结果未记录'], ['', '提链结果未记录'], ['failed', '提链失败'],
-    ]) expect(resultText(task({task_type: 'extract_link', status}))).toBe(expected);
-    expect(resultText(task({task_type: 'extract_link', status: 'failed', result_summary: {extraction_status: 'failed', ok: true, has_link: true, message: '提链成功'}}))).toBe('提链失败');
-    expect(resultText(task({task_type: 'extract_link', result_summary: {extraction_status: 'unknown', ok: false}}))).toBe('提链失败 · 平台响应记录缺失');
-  });
-  it('历史摘要继续区分已有链接、完成、失败和平台原始消息', () => {
-    const cases: [Record<string, unknown>, string][] = [
-      [{ok: true, has_link: true, link_type: 'upi'}, '提链成功 · UPI'], [{ok: true, has_link: false}, '提炼完成'],
-      [{ok: false}, '提炼失败'], [{ok: false, message: '平台拒绝请求'}, '平台拒绝请求'],
-    ];
-    for (const [result_summary, expected] of cases) expect(resultText(task({task_type: 'extract_link', result_summary}))).toBe(expected);
-  });
-  it('列表短摘要保留提链和支付事实，悬停浮窗显示完整原因与代码并转义', async () => {
-    vi.useFakeTimers();
-    const value = task({task_type: 'extract_link', status: 'failed', error_message: '支付<失败>', error_info: {display_code: 'PAYMENT'},
-      result_summary: {extraction_status: 'succeeded', payment_status: 'failed'}});
-    const wrapper = mount(TaskTable, {attachTo: document.body, props: {items: [value], selected: new Set<number>(), loading: false, busy: false, error: ''}});
-    try {
-      const cell = wrapper.get('td[data-label="结果 / 错误"]');
-      const preview = cell.get('button.tc-result-trigger');
-      expect(preview.text()).toBe('提链成功支付失败');
-      expect([...preview.text()].length).toBeLessThanOrEqual(10);
-      const page = new DOMWrapper(document.body);
-      expect(page.find('.tc-result-popover').exists()).toBe(false);
-      await preview.trigger('pointerenter', {pointerType: 'mouse'});
-      await vi.advanceTimersByTimeAsync(180); await flushPromises();
-      const details = page.get('.tc-result-popover');
-      expect(details.text()).toContain('PAYMENT');
-      expect(details.text()).toContain('支付<失败>');
-      expect(details.find('失败').exists()).toBe(false);
-      expect(wrapper.emitted('detail')).toBeUndefined();
-    } finally { wrapper.unmount(); }
-  });
+describe('错误诊断的既有语义', () => {
   it('失败步骤优先分类和 MFA 诊断，仅当证据匹配时纠正归因', () => {
-    expect(failureStageText(task({task_type: 'extract_link', status: 'failed', failure_stage: 'access_token', failure_stage_label: '校验 Token', error_info: {stage: 'extraction'}}))).toBe('失败于 平台提链');
     const value = task({task_type: 'token_refresh', status: 'deactivated', failure_stage: 'login_password', failure_stage_label: '账号密码', error_info: {stage: 'login_password'}});
     expect(failureStageText({...value, result_summary: {auth_diagnostics: {operation: 'mfa_verify'}}})).toBe('失败于 TOTP 验证');
     expect(failureStageText({...value, result_summary: {auth_diagnostics: {operation: 'password_verify'}}})).toBe('失败于 账号密码');

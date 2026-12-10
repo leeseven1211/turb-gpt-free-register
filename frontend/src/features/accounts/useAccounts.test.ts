@@ -525,17 +525,17 @@ describe('Accounts owner status 唯一轮询与生命周期', () => {
 
   it('status_fields 中缺失值删除旧字段，显式 null 保留，同 revision 不再次写入', async () => {
     const h = setup();
-    h.handlers.list = async () => listResult([row(1, {plan_check_error: 'old failure', extract_link_error: 'old extract', note: 'untouched'})]);
-    h.handlers.statuses = async () => statusResult([statusRow(1, {extract_link_error: null})],
-      {fields: ['plan_check_error', 'extract_link_error'], revision: 'same'});
+    h.handlers.list = async () => listResult([row(1, {plan_check_error: 'old failure', codex_error: 'old codex', note: 'untouched'})]);
+    h.handlers.statuses = async () => statusResult([statusRow(1, {codex_error: null})],
+      {fields: ['plan_check_error', 'codex_error'], revision: 'same'});
     h.owner.setVisible(true); await settle(); await h.owner.pollStatuses();
     expect(Object.hasOwn(h.owner.items.value[0]!, 'plan_check_error')).toBe(false);
-    expect(h.owner.items.value[0]!.extract_link_error).toBeNull(); expect(h.owner.items.value[0]!.note).toBe('untouched');
+    expect(h.owner.items.value[0]!.codex_error).toBeNull(); expect(h.owner.items.value[0]!.note).toBe('untouched');
     const acceptedRows = h.owner.items.value;
-    h.handlers.statuses = async () => statusResult([statusRow(1, {extract_link_error: 'should not repaint'})],
-      {fields: ['extract_link_error'], revision: 'same'});
+    h.handlers.statuses = async () => statusResult([statusRow(1, {codex_error: 'should not repaint'})],
+      {fields: ['codex_error'], revision: 'same'});
     await expect(h.owner.pollStatuses()).resolves.toBe(true);
-    expect(h.owner.items.value).toBe(acceptedRows); expect(h.owner.items.value[0]!.extract_link_error).toBeNull();
+    expect(h.owner.items.value).toBe(acceptedRows); expect(h.owner.items.value[0]!.codex_error).toBeNull();
     expect(h.listCalls).toHaveLength(1); expect(h.detailsCalls).toHaveLength(0);
   });
 
@@ -674,7 +674,7 @@ describe('Accounts owner status 唯一轮询与生命周期', () => {
     expect(h.detailsCalls).toHaveLength(0);
   });
 
-  it.each(['plan_check_status', 'extract_link_status'] as const)('%s 从运行到终态要完整刷新一次', async field => {
+  it.each(['plan_check_status'] as const)('%s 从运行到终态要完整刷新一次', async field => {
     const h = setup(); let reads = 0;
     h.handlers.list = async () => listResult([row(1, {[field]: reads++ === 0 ? 'running' : 'success', note: reads > 1 ? 'after terminal' : 'before'})]);
     h.handlers.statuses = async () => statusResult([statusRow(1, {[field]: 'success'})], {fields: [field]});

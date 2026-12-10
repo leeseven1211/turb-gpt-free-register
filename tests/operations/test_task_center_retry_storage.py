@@ -46,8 +46,7 @@ class TaskCenterRetryStorageTests(PostgresTestCase):
 
     def rows(self, table, where="TRUE", params=()):
         with store._connect() as conn, conn.cursor() as cur:
-            order = "run_id" if table == "extract_link_provider_jobs" else "id"
-            cur.execute(f"SELECT * FROM {store._table(table)} WHERE {where} ORDER BY {order}", params)
+            cur.execute(f"SELECT * FROM {store._table(table)} WHERE {where} ORDER BY id", params)
             return [dict(row) for row in cur.fetchall()]
 
     def test_hundred_append_runs_use_constant_sql_and_preserve_history(self):
@@ -216,22 +215,6 @@ class TaskCenterRetryStorageTests(PostgresTestCase):
         self.assertEqual(len(self.rows("operation_runs")), 1)
         self.assertEqual(self.rows("operation_tasks")[0]["last_run_id"], created["run_id"])
 
-    def test_extract_sync_copies_only_exact_task_and_provider_snapshot(self):
-        created = self.tasks(task_type="extract_link")[0]
-        other = self.tasks(task_type="extract_link", account_offset=1)[0]
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {store._table('extract_link_provider_jobs')}
-                (run_id,provider_id,job_id,public_state,private_data)
-                VALUES (%s,'first','provider-first','{{"visible":true}}','{{"private":"isolated"}}'),
-                       (%s,'other','provider-other','{{}}','{{}}')""",
-                (created["run_id"], other["run_id"]))
-            reply = self.retry(conn, [{"task_id": created["task_id"],
-                "data": {"workbench_action": "sync_status", "provider_id": "first",
-                         "provider_job_run_id": created["run_id"]}}])
-        copied = self.rows("extract_link_provider_jobs", "run_id=%s", (reply[created["task_id"]]["run_id"],))
-        self.assertEqual(len(copied), 1)
-        self.assertEqual((copied[0]["provider_id"], copied[0]["job_id"]), ("first", "provider-first"))
-        self.assertEqual(copied[0]["private_data"], {"private": "isolated"})
 
     def test_parent_reopens_waiting_run_without_rewriting_previous_terminal_evidence(self):
         parent = store.create_runtime_task(task_type="account_completion", account_id=None,

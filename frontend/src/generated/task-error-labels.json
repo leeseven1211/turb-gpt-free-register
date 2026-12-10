@@ -12,7 +12,6 @@
     "account.deactivated": "账号已停用",
     "account.email_already_used": "邮箱已被使用",
     "account.email_matches_current": "邮箱未变化",
-    "account.target_unavailable": "目标不可用",
     "browser_unavailable_on_deployment": "浏览器未配置",
     "configuration.invalid": "配置无效",
     "configuration.missing": "配置缺失",
@@ -34,7 +33,6 @@
     "external.email.account_missing": "邮箱账号不存在",
     "external.email.email_butler_prepare": "邮箱准备失败",
     "external.email.service_unavailable": "邮箱服务不可用",
-    "external.extract_link.rejected": "提链请求被拒",
     "external.network": "网络服务异常",
     "external.network.mfa_transport": "双重验证网络异常",
     "external.network.registration_timeout": "注册认证超时",
@@ -303,41 +301,6 @@
     "execution_active": "等待上次执行退出",
     "executor_capacity": "等待执行空位",
     "executor_submit_failed": "执行器未接收任务",
-    "extract_approval_query_failed": "支付结果查询失败",
-    "extract_cdk_invalid": "提链兑换码无效",
-    "extract_certificate_error": "提链证书校验失败",
-    "extract_checkout_blocked": "结账审批受阻",
-    "extract_checkout_risk_blocked": "结账被风控拦截",
-    "extract_checkout_token_revoked": "结账凭据已撤销",
-    "extract_checkout_unusual_activity": "结账异常活动",
-    "extract_connection_failed": "提链连接失败",
-    "extract_country_mismatch": "账单国家不符",
-    "extract_create_http_unknown": "提链接口异常",
-    "extract_create_invalid_json": "提链响应解析失败",
-    "extract_create_missing_job_id": "提链任务编号缺失",
-    "extract_create_transport_error": "提链网络中断",
-    "extract_nonzero_amount": "应付金额非零",
-    "extract_order_no_progress": "提链原单无进展",
-    "extract_order_not_found": "提链原单未找到",
-    "extract_order_polling_timeout": "提链续查超时",
-    "extract_order_query_failures": "提链原单查询失败",
-    "extract_payment_approval_blocked": "支付审批受阻",
-    "extract_payment_blocked": "支付确认受阻",
-    "extract_payment_method_failed": "支付方式设置失败",
-    "extract_payment_submit_failed": "支付提交失败",
-    "extract_promotion_not_applied": "优惠未生效",
-    "extract_provider_connection_error": "提链平台连接失败",
-    "extract_provider_dns_error": "提链域名解析失败",
-    "extract_provider_failed": "平台提链失败",
-    "extract_provider_request_error": "提链请求异常",
-    "extract_provider_response_error": "提链响应无效",
-    "extract_provider_response_missing": "提链请求无响应",
-    "extract_provider_task_failed": "平台任务失败",
-    "extract_request_timeout": "提链请求超时",
-    "extract_sentinel_failed": "安全校验异常",
-    "extract_tls_error": "提链加密连接失败",
-    "extract_token_revoked": "提链凭据已失效",
-    "extract_upi_rejected": "支付确认被拒",
     "fairness_turn": "等待调度轮转",
     "global_capacity": "等待全局空位",
     "icloud_identity_not_found": "原邮箱身份不存在",
@@ -516,7 +479,6 @@
     "password_verify_failed": "密码验证未完成",
     "password_verify_invalid_response": "密码验证响应无效",
     "passwordless_fallback_unavailable": "邮箱免密兜底不可用",
-    "payment_provider_response_missing": "支付请求无响应",
     "permission_denied": "邮箱操作权限不足",
     "permit_owner_lost": "执行许可归属已变化",
     "plan_config_invalid": "套餐查询配置异常",
@@ -544,7 +506,6 @@
     "protocol_v2_unknown_error": "协议认证证据不足",
     "protocol_v3_unknown_error": "协议认证证据不足",
     "protocol_rust_unknown_error": "Rust 认证未确认",
-    "provider_capacity": "等待平台空位",
     "provider_not_supported": "邮箱来源不支持",
     "provider_unavailable": "邮箱来源不可用",
     "proxy_connect_failed": "代理连接失败",
@@ -572,7 +533,6 @@
     "registration_profile_submission_unresolved": "资料提交待确认",
     "registration_route_close_failed": "旧连接关闭失败",
     "registration_session_invalid_response": "注册会话无效",
-    "remote_order_capacity": "等待远端订单名额",
     "remote_response_missing": "远端响应缺失",
     "request_unknown": "请求结果未确认",
     "resource_capacity": "等待资源空位",
@@ -893,7 +853,6 @@
   },
   "displayCodeLabels": {
     "ACCT-001": "账号已停用",
-    "ACCT-002": "目标不可用",
     "ACCT-003": "邮箱已被使用",
     "ACCT-004": "邮箱未变化",
     "AUTH-001": "授权已失效",
@@ -1168,32 +1127,6 @@
     "FLOW-STAGE-001": "浏览器阶段超时",
     "FLOW-UNSUPPORTED-001": "功能不支持",
     "FLOW-VERIFY-001": "验证流程失败",
-    "LINK-APPROVAL-QUERY": "支付结果查询失败",
-    "LINK-CDK-INVALID": "提链兑换码无效",
-    "LINK-CHECKOUT-ACTIVITY": "结账异常活动",
-    "LINK-CHECKOUT-BLOCKED": "结账审批受阻",
-    "LINK-CHECKOUT-RISK": "结账被风控拦截",
-    "LINK-CHECKOUT-TOKEN": "结账凭据已撤销",
-    "LINK-COUNTRY-400": "账单国家不符",
-    "LINK-FAILED": "平台提链失败",
-    "LINK-HTTP-000": "提链请求被拒",
-    "LINK-ORDER-404": "提链原单未找到",
-    "LINK-ORDER-PROGRESS": "提链原单无进展",
-    "LINK-ORDER-QUERY": "提链原单查询失败",
-    "LINK-ORDER-TIMEOUT": "提链续查超时",
-    "LINK-PAYMENT-APPROVAL": "支付审批受阻",
-    "LINK-PAYMENT-BLOCKED": "支付确认受阻",
-    "LINK-PAYMENT-METHOD": "支付方式设置失败",
-    "LINK-PAYMENT-SUBMIT": "支付提交失败",
-    "LINK-PROMO-AMOUNT": "应付金额非零",
-    "LINK-PROMO-MISSING": "优惠未生效",
-    "LINK-REQUEST-ERROR": "提链请求异常",
-    "LINK-RESPONSE-ERROR": "提链响应无效",
-    "LINK-RESPONSE-MISSING": "提链请求无响应",
-    "LINK-SENTINEL": "安全校验异常",
-    "LINK-TASK-FAILED": "平台任务失败",
-    "LINK-TOKEN-REVOKED": "提链凭据已失效",
-    "LINK-UPI-REJECTED": "支付确认被拒",
     "MAIL-001": "邮箱服务异常",
     "MAIL-002": "邮箱服务不可用",
     "MAIL-003": "邮箱账号不存在",
@@ -1307,14 +1240,7 @@
     "NET-AUTH-001": "协议认证网络失败",
     "NET-AUTH-002": "认证页面请求未完成",
     "NET-AUTH-NAVIGATION": "认证页面导航失败",
-    "NET-EXTRACT-001": "提链网络中断",
     "NET-HTTP2-001": "浏览器连接保活失败",
-    "NET-LINK-CERT": "提链证书校验失败",
-    "NET-LINK-CLIENT-CONNECT": "提链平台连接失败",
-    "NET-LINK-CONNECT": "提链连接失败",
-    "NET-LINK-DNS": "提链域名解析失败",
-    "NET-LINK-TIMEOUT": "提链请求超时",
-    "NET-LINK-TLS": "提链加密连接失败",
     "NET-MFA-PAGE": "双重验证网络失败",
     "NET-OTP-CLOSED": "验证码连接被关闭",
     "NET-OTP-DNS": "验证码域名解析失败",
@@ -1354,9 +1280,6 @@
     "OA-EMAIL-005": "邮箱换绑被拒",
     "OA-EMAIL-006": "邮箱域名被拒",
     "OA-EMAIL-VERIFY-001": "新邮箱验证准备失败",
-    "OA-EXTRACT-001": "提链响应解析失败",
-    "OA-EXTRACT-002": "提链任务编号缺失",
-    "OA-EXTRACT-HTTP": "提链接口异常",
     "OA-OTP-CODE-001": "邮箱验证码被拒",
     "OA-PLAN-403": "套餐请求被拒",
     "OA-PLAN-COUNTRIES": "逐国套餐证据不足",
@@ -1375,7 +1298,6 @@
     "OA-REG-REQUEST-001": "账号创建结果未确认",
     "OA-REG-RESPONSE-001": "后续验证地址缺失",
     "OA-REG-SESSION-001": "账号创建会话失效",
-    "PAYMENT-RESPONSE-MISSING": "支付请求无响应",
     "PROXY-001": "代理获取失败",
     "REQ-RESPONSE-001": "远端响应缺失",
     "ROXY-001": "浏览器服务异常",
@@ -1612,7 +1534,6 @@
     "external": "外部服务异常",
     "internal": "本地执行异常",
     "network": "网络异常",
-    "payment": "支付未完成",
     "sub2api": "凭据同步异常",
     "system": "任务协调异常",
     "unknown": "原因未分类",
@@ -4581,86 +4502,6 @@
       ],
       "pattern": "^OA-AUTH-4[0-9]{2}$",
       "label": "授权接口异常"
-    },
-    {
-      "fields": [
-        "cause_display_code",
-        "display_code"
-      ],
-      "pattern": "^OA-EXTRACT-401$",
-      "label": "提链请求未授权"
-    },
-    {
-      "fields": [
-        "cause_display_code",
-        "display_code"
-      ],
-      "pattern": "^OA-EXTRACT-403$",
-      "label": "提链请求被禁止"
-    },
-    {
-      "fields": [
-        "cause_display_code",
-        "display_code"
-      ],
-      "pattern": "^OA-EXTRACT-429$",
-      "label": "提链请求受限流"
-    },
-    {
-      "fields": [
-        "cause_display_code",
-        "display_code"
-      ],
-      "pattern": "^OA-EXTRACT-5[0-9]{2}$",
-      "label": "提链服务端异常"
-    },
-    {
-      "fields": [
-        "cause_display_code",
-        "display_code"
-      ],
-      "pattern": "^OA-EXTRACT-4[0-9]{2}$",
-      "label": "提链接口异常"
-    },
-    {
-      "fields": [
-        "cause_display_code",
-        "display_code"
-      ],
-      "pattern": "^LINK-HTTP-401$",
-      "label": "提链请求未授权"
-    },
-    {
-      "fields": [
-        "cause_display_code",
-        "display_code"
-      ],
-      "pattern": "^LINK-HTTP-403$",
-      "label": "提链请求被禁止"
-    },
-    {
-      "fields": [
-        "cause_display_code",
-        "display_code"
-      ],
-      "pattern": "^LINK-HTTP-429$",
-      "label": "提链请求受限流"
-    },
-    {
-      "fields": [
-        "cause_display_code",
-        "display_code"
-      ],
-      "pattern": "^LINK-HTTP-5[0-9]{2}$",
-      "label": "提链服务端异常"
-    },
-    {
-      "fields": [
-        "cause_display_code",
-        "display_code"
-      ],
-      "pattern": "^LINK-HTTP-4[0-9]{2}$",
-      "label": "提链接口异常"
     },
     {
       "fields": [

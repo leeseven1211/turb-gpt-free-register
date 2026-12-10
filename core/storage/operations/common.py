@@ -303,22 +303,8 @@ def _decode(value: Any) -> Any:
 
 _INTERNAL_GENERATED_COLUMNS = (
     "task_deleted_by_user",
-    "task_extract_provider_id",
-    "task_extract_mode",
-    "task_extract_payment_source",
     "run_source_bigint",
     "run_requested_status",
-    "run_extract_extraction_status",
-    "run_extract_payment_status",
-    "run_extract_plus_status",
-    "run_extract_legacy_succeeded",
-    "job_public_extraction_state",
-    "job_public_payment_state",
-    "job_public_plus_status",
-    "job_local_reconcile_halted",
-    "job_extraction_ever_succeeded",
-    "job_payment_submitted_at",
-    "job_summary_failure_code",
 )
 
 

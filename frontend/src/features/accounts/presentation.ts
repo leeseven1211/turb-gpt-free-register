@@ -43,7 +43,6 @@ export interface LegacyAccountPresenters {
   cells:Record<Exclude<AccountHtmlCellKey,'plan'|'codex'>,(row:AccountRenderRow)=>string>;
   passwordAuthDisplay(row:AccountRenderRow):AccountPasswordAuthDisplay;
   plan(row:AccountRenderRow):string;
-  extractLink(row:AccountRenderRow):string;
   codex(row:AccountRenderRow):string;
   menu(row:AccountRenderRow):string;
   emailInvalidBadge(row:AccountRenderRow):string;
@@ -78,14 +77,6 @@ export function createAccountPresentation(legacy:LegacyAccountPresenters):Accoun
     }
     return holder.innerHTML;
   }
-  function compactExtract(row:AccountRenderRow):string {
-    const holder=document.createElement('template');holder.innerHTML=legacy.extractLink(row);
-    for(const label of holder.content.querySelectorAll<HTMLElement>('.pill')){
-      const full=label.textContent||'';
-      if(Array.from(full).length>10){label.title=[label.title,full].filter(Boolean).join('；');label.textContent=row.extract_link_status==='running'?'提链中':Array.from(full).slice(0,9).join('')+'…';}
-    }
-    return holder.innerHTML;
-  }
   function menu(row:AccountRenderRow):string {
     const holder=document.createElement('template');holder.innerHTML=legacy.menu(row);
     // These two known old handlers become explicit actions, with no global selection reads.
@@ -100,7 +91,7 @@ export function createAccountPresentation(legacy:LegacyAccountPresenters):Accoun
   }
   return {
     cell(key,row){
-      if(key==='plan')return line(legacy.plan(row),compactExtract(row));
+      if(key==='plan')return line(legacy.plan(row));
       if(key==='account_status')return legacy.healthDisplay&&legacy.statusLines?legacy.statusLines(legacy.healthDisplay(row),'acc-v2-account-status'):compactStatus(row);
       if(key==='codex'){
         if(legacy.codexDisplay&&legacy.statusLines)return legacy.statusLines(legacy.codexDisplay(row),'acc-v2-codex');
@@ -122,7 +113,7 @@ const actionAttributes=[
   'account-registration-retry','account-registration-task','account-email-change','account-join-team','account-totp-copy',
   'account-copy-secret','account-setup','account-action','plan-check','deactivation-mail-check',
   'account-live-check','account-refresh-token','account-task-history','account-delete','account-archive',
-  'account-restore','account-email-invalid','extract-link','qr-url','codex-stop','codex-reset-retrying','codex-retry','copy-id',
+  'account-restore','account-email-invalid','codex-stop','codex-reset-retrying','codex-retry','copy-id',
 ] as const;
 export function actionFromTarget(target:EventTarget|null):{action:AccountActionDescriptor;trigger:HTMLElement}|undefined {
   if(!(target instanceof Element))return;
@@ -130,7 +121,7 @@ export function actionFromTarget(target:EventTarget|null):{action:AccountActionD
   if(!trigger||trigger.hasAttribute('disabled')||trigger.getAttribute('aria-disabled')==='true'||trigger.classList.contains('feature-unavailable'))return;
   const found=actionAttributes.find(attribute=>trigger.hasAttribute(`data-${attribute}`));
   if(!found)return;
-  const dynamic=['account-registration-task','account-copy-secret','account-action','qr-url','copy-id'].includes(found);
+  const dynamic=['account-registration-task','account-copy-secret','account-action','copy-id'].includes(found);
   const suffix=found==='account-email-invalid'?trigger.dataset.invalid:found==='account-archive'?trigger.dataset.archived:dynamic?trigger.getAttribute(`data-${found}`):undefined;
   return {action:suffix==null?found:`${found}:${suffix}`,trigger};
 }

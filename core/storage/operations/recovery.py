@@ -610,72 +610,6 @@ def list_reconciliation_accounts(
         return rows
 
 
-def _requeue_stale_extract_continuations(cur, stale_seconds: int) -> list[dict]:
-    """恢复已有原单或幂等提交回执的续查，保持同 Run 和原请求。"""
-    cur.execute(
-        f"""
-        SELECT run.* FROM {_common._table('operation_runs')} run
-        JOIN {_common._table('operation_tasks')} task ON task.id=run.task_id AND task.last_run_id=run.id
-        WHERE task.task_type='extract_link' AND task.source_system='native_operations'
-          AND run.data->>'provider_id' IN ('huanguang', 'legacy', 'anguang')
-          AND run.data->'extract_poll_continuation'='true'::jsonb
-          AND EXISTS (
-              SELECT 1 FROM {_common._table('operation_runs')} source_run
-              JOIN {_common._table('extract_link_provider_jobs')} job ON job.run_id=source_run.id
-              WHERE source_run.task_id=run.task_id AND job.provider_id=run.data->>'provider_id'
-                AND (source_run.id=run.id OR source_run.id=CASE
-                    WHEN run.data->>'provider_job_run_id' ~ '^[0-9]{{1,19}}$'
-                    THEN (run.data->>'provider_job_run_id')::numeric END)
-                AND (NULLIF(BTRIM(job.job_id), '') IS NOT NULL OR (job.provider_id='huanguang' AND
-                    job.private_data->'batch_receipt_pending'='true'::jsonb
-                    AND NULLIF(BTRIM(job.private_data->>'batch_receipt_secret'), '') IS NOT NULL
-                ) OR (job.provider_id='anguang' AND
-                    job.private_data->'anguang_submission_pending'='true'::jsonb
-                    AND NULLIF(BTRIM(job.private_data->>'anguang_request_encrypted'), '') IS NOT NULL
-                ))
-          )
-          AND run.status='running' AND run.cancel_requested_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM {_common._permit_table()} p
-              WHERE p.run_id=run.id AND p.released_at IS NULL)
-          AND (run.heartbeat_at IS NULL OR run.heartbeat_at < now() - (%s * interval '1 second'))
-          AND NOT EXISTS (
-              SELECT 1 FROM {_common._table('account_operation_leases')} lease
-              WHERE lease.run_id=run.id AND lease.expires_at > now()
-          )
-        FOR UPDATE OF run SKIP LOCKED
-        """,
-        (stale_seconds,),
-    )
-    rows = [dict(row) for row in cur.fetchall()]
-    for run in rows:
-        run_id = int(run['id'])
-        cur.execute(
-            f"""UPDATE {_common._table('operation_runs')}
-                SET status='queued', execution_id=NULL, worker_pid=NULL,
-                    heartbeat_at=now(), next_attempt_at=now(), progress_stage='remote_sync',
-                    completed_at=NULL
-                WHERE id=%s""",
-            (run_id,),
-        )
-        cur.execute(
-            f"""UPDATE {_common._table('operation_tasks')}
-                SET status='queued', current_stage='remote_sync', updated_at=now(), completed_at=NULL
-                WHERE id=%s AND last_run_id=%s""",
-            (int(run['task_id']), run_id),
-        )
-        cur.execute(f"DELETE FROM {_common._table('account_operation_leases')} WHERE run_id=%s", (run_id,))
-        event_uuid = uuid.uuid4().hex
-        cur.execute(
-            f"""INSERT INTO {_common._table('operation_events')} (
-                event_uuid, task_id, run_id, source_system, source_id,
-                level, stage, event_type, message, detail
-            ) VALUES (%s,%s,%s,%s,%s,'INFO','remote_sync','run.requeued',%s,%s::jsonb)""",
-            (event_uuid, int(run['task_id']), run_id, str(run.get('source_system') or 'native_operations'),
-             event_uuid, '续查进程已中断，原单已重新排队同步', _common._json({'reason': 'worker_restart'})),
-        )
-    return rows
-
-
 def recover_interrupted_runtime_runs(*, stale_after_seconds: int = 15 * 60) -> int:
     """收口真正失去 worker 的 attempt；有效租约和新鲜心跳均保留。
 
@@ -691,7 +625,6 @@ def recover_interrupted_runtime_runs(*, stale_after_seconds: int = 15 * 60) -> i
     ready_dependencies: list[dict] = []
     with _common._connect() as conn, conn.cursor() as cur:
         permits.admission_lock(conn)
-        requeued_continuations = _requeue_stale_extract_continuations(cur, stale_seconds)
         cur.execute(f"""SELECT r.id,(r.data->>'bulk_target_round_id')::bigint AS target_id
             FROM {_common._table('operation_runs')} r WHERE r.data->>'bulk_target_round_id' ~ '^[0-9]+$'
               AND r.status IN ('running','cancelling','settling')
@@ -956,7 +889,7 @@ def recover_interrupted_runtime_runs(*, stale_after_seconds: int = 15 * 60) -> i
                     datetime.now().isoformat(timespec="seconds"), account_number,
                 ),
             )
-        _projection._refresh_batches(cur, [row.get("batch_id") for row in recovered + requeued_continuations])
+        _projection._refresh_batches(cur, [row.get("batch_id") for row in recovered])
         for managed in managed_targets.values():
             bulk_execution.changed(conn, managed, event_kind="recovered")
     if ready_dependencies:
@@ -964,4 +897,4 @@ def recover_interrupted_runtime_runs(*, stale_after_seconds: int = 15 * 60) -> i
 
         for dependency in ready_dependencies:
             task_gateway.notify_dependency_ready(dependency)
-    return len(task_ids) + len(requeued_continuations) + settlement_recovery["recovered"]
+    return len(task_ids) + settlement_recovery["recovered"]

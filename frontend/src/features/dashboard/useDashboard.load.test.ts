@@ -30,13 +30,12 @@ afterEach(()=>{
 });
 
 describe('useDashboard independent response timing',()=>{
- it('publishes core data and ends loading before either auxiliary read settles',async()=>{
-  const dashboard=deferred(),capabilities=deferred(),extract=deferred();
+ it('在能力检查结束前发布核心数据并结束加载',async()=>{
+  const dashboard=deferred(),capabilities=deferred();
   const onReady=vi.fn(),onCapabilities=vi.fn(),notify=vi.fn();
   const {owner}=setup({
    dashboard:()=>dashboard.promise,
    capabilities:()=>capabilities.promise,
-   extractSummary:()=>extract.promise,
   },{onReady,onCapabilities,notify});
   const wholeLoad=owner.load();
   let settled=false;
@@ -56,23 +55,18 @@ describe('useDashboard independent response timing',()=>{
   await flushPromises();
   expect(owner.caps.value).toEqual({features:{register:{enabled:false}}});
   expect(onCapabilities).toHaveBeenCalledExactlyOnceWith({features:{register:{enabled:false}}});
-  expect(owner.extract.value).toBeNull();
-  expect(settled).toBe(false);
-
-  extract.resolve({ok:true,today_extracted:7,all:42,providers:[]});
   await wholeLoad;
-  expect(owner.extract.value.today_extracted).toBe(7);
-  expect(owner.extract.value.all).toBe(42);
+  expect(settled).toBe(true);
   expect(owner.updatedAt.value).toBe(updatedAt);
   expect(onReady).toHaveBeenCalledOnce();
   expect(notify).not.toHaveBeenCalled();
  });
 
  it('coalesces the whole refresh without restoring core loading while auxiliaries are pending',async()=>{
-  const dashboard=deferred(),capabilities=deferred(),extract=deferred();
+  const dashboard=deferred(),capabilities=deferred();
   const read=vi.fn(()=>dashboard.promise),dailyRead=vi.fn(async()=>({ok:true,rows:[]}));
   const {owner}=setup({
-   dashboard:read,capabilities:()=>capabilities.promise,extractSummary:()=>extract.promise,
+   dashboard:read,capabilities:()=>capabilities.promise,
    registrationDaily:dailyRead,
   });
   const first=owner.load();
@@ -89,7 +83,6 @@ describe('useDashboard independent response timing',()=>{
   expect(owner.loading.value).toBe(false);
 
   capabilities.resolve({});
-  extract.resolve(null);
   await first;
   await vi.advanceTimersByTimeAsync(DASHBOARD_POLL_MS);
   await flushPromises();
@@ -99,10 +92,10 @@ describe('useDashboard independent response timing',()=>{
  });
 
  it('reports core failure immediately while auxiliary completion keeps that error intact',async()=>{
-  const dashboard=deferred(),capabilities=deferred(),extract=deferred();
+  const dashboard=deferred(),capabilities=deferred();
   const notify=vi.fn(),onReady=vi.fn();
   const {owner}=setup({
-   dashboard:()=>dashboard.promise,capabilities:()=>capabilities.promise,extractSummary:()=>extract.promise,
+   dashboard:()=>dashboard.promise,capabilities:()=>capabilities.promise,
   },{notify,onReady});
   const pending=owner.load();
   dashboard.reject(new Error('总览读取超时'));
@@ -114,43 +107,38 @@ describe('useDashboard independent response timing',()=>{
   expect(owner.loading.value).toBe(false);
 
   capabilities.resolve({features:{register:{enabled:false}}});
-  extract.resolve({ok:true,today_extracted:7,providers:[]});
   await pending;
   expect(owner.error.value).toBe('总览读取超时');
   expect(owner.caps.value.features.register.enabled).toBe(false);
-  expect(owner.extract.value.today_extracted).toBe(7);
   expect(owner.updatedAt.value).toBeNull();
   expect(onReady).not.toHaveBeenCalled();
   expect(notify).not.toHaveBeenCalled();
  });
 
  it('keeps successful core data when auxiliaries fail without a failure notification',async()=>{
-  const dashboard=deferred(),capabilities=deferred(),extract=deferred();
+  const dashboard=deferred(),capabilities=deferred();
   const notify=vi.fn();
   const {owner}=setup({
-   dashboard:()=>dashboard.promise,capabilities:()=>capabilities.promise,extractSummary:()=>extract.promise,
+   dashboard:()=>dashboard.promise,capabilities:()=>capabilities.promise,
   },{notify});
   const pending=owner.load();
   dashboard.resolve({accounts:{active:10}});
   await flushPromises();
   expect(owner.data.value.accounts.active).toBe(10);
   capabilities.reject(new Error('能力读取失败'));
-  extract.reject(new Error('提炼读取失败'));
   await pending;
   expect(owner.error.value).toBe('');
   expect(owner.caps.value).toEqual({});
-  expect(owner.extract.value).toBeNull();
   expect(notify).not.toHaveBeenCalled();
  });
 
  it.each(['route-hidden','document-hidden','unmount'])('discards late auxiliary responses after %s',async mode=>{
-  const capabilities=deferred(),extract=deferred();
+  const capabilities=deferred();
   const onCapabilities=vi.fn();
   let signal!:AbortSignal;
   const {owner,wrapper}=setup({
    dashboard:async()=>({accounts:{active:10}}),
    capabilities:nextSignal=>{signal=nextSignal!;return capabilities.promise;},
-   extractSummary:()=>extract.promise,
   },{onCapabilities});
   const pending=owner.load();
   await flushPromises();
@@ -165,21 +153,18 @@ describe('useDashboard independent response timing',()=>{
   }
   expect(signal.aborted).toBe(true);
   capabilities.resolve({features:{register:{enabled:false}}});
-  extract.resolve({ok:true,today_extracted:999,providers:[]});
   await pending;
   expect(owner.caps.value).toEqual({});
-  expect(owner.extract.value).toBeNull();
   expect(onCapabilities).not.toHaveBeenCalled();
   expect(owner.loading.value).toBe(false);
  });
 
  it('prevents old auxiliaries and finalizers from overwriting a newer visible request',async()=>{
-  const oldCaps=deferred(),oldExtract=deferred(),nextDash=deferred(),nextCaps=deferred(),nextExtract=deferred();
+  const oldCaps=deferred(),nextDash=deferred(),nextCaps=deferred();
   const onCapabilities=vi.fn();
   const {owner}=setup({
    dashboard:vi.fn().mockResolvedValueOnce({accounts:{active:10}}).mockImplementation(()=>nextDash.promise),
    capabilities:vi.fn().mockImplementationOnce(()=>oldCaps.promise).mockImplementation(()=>nextCaps.promise),
-   extractSummary:vi.fn().mockImplementationOnce(()=>oldExtract.promise).mockImplementation(()=>nextExtract.promise),
   },{onCapabilities});
   const oldLoad=owner.load();
   await flushPromises();
@@ -188,21 +173,17 @@ describe('useDashboard independent response timing',()=>{
   const newLoad=owner.load();
   expect(owner.loading.value).toBe(true);
   oldCaps.resolve({features:{register:{enabled:false}}});
-  oldExtract.resolve({ok:true,today_extracted:999,providers:[]});
   await oldLoad;
   expect(owner.load()).toBe(newLoad);
   expect(owner.loading.value).toBe(true);
   expect(owner.caps.value).toEqual({});
-  expect(owner.extract.value).toBeNull();
   expect(onCapabilities).not.toHaveBeenCalled();
 
   nextDash.resolve({accounts:{active:20}});
   nextCaps.resolve({features:{register:{enabled:true}}});
-  nextExtract.resolve({ok:true,today_extracted:8,providers:[]});
   await newLoad;
   expect(owner.data.value.accounts.active).toBe(20);
   expect(owner.caps.value.features.register.enabled).toBe(true);
-  expect(owner.extract.value.today_extracted).toBe(8);
   expect(onCapabilities).toHaveBeenCalledOnce();
   expect(owner.loading.value).toBe(false);
  });

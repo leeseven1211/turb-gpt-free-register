@@ -65,15 +65,12 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
                         (f"operation_run:{run_id}",))
             return cur.fetchone()
 
-    def dispatch_full(self, types, *, other_pool_slots=0):
+    def dispatch_full(self, types):
         full = SimpleNamespace(available_slots=lambda: 0, try_submit=Mock())
-        other = SimpleNamespace(available_slots=lambda: other_pool_slots, try_submit=Mock())
         handlers = {kind: (Mock(), ("native_operations",)) for kind in types}
         before = permits.dispatch_cursor()
         task_gateway._RUN_DISPATCH_WAKE.clear()
-        with patch.object(task_gateway, "_executor", return_value=full), patch.object(
-            task_gateway, "_extract_executor", return_value=other
-        ), patch.dict(task_gateway._DISPATCH_HANDLERS, handlers, clear=True), patch.dict(
+        with patch.object(task_gateway, "_executor", return_value=full), patch.dict(task_gateway._DISPATCH_HANDLERS, handlers, clear=True), patch.dict(
             task_gateway._DISPATCH_CAPACITY_HANDLERS, {}, clear=True
         ), patch.object(store, "claim_run", wraps=store.claim_run) as claim:
             for _ in range(2):
@@ -81,7 +78,6 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
                 self.assertFalse(task_gateway._RUN_DISPATCH_WAKE.is_set())
         claim.assert_not_called()
         full.try_submit.assert_not_called()
-        other.try_submit.assert_not_called()
         self.assertEqual(before, permits.dispatch_cursor())
 
     def test_zero_slots_for_the_whole_carrier_records_global_wait_without_claim_or_wakeup(self):
@@ -192,13 +188,6 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
         self.assertEqual(before["blocked_by"], after["blocked_by"])
         self.assertGreater(after["seen_at"], before["seen_at"])
 
-    def test_full_account_carrier_is_observed_when_extract_carrier_has_free_slots(self):
-        self.policy(GLOBAL_TASK_WORKERS=1)
-        self.admit(self.queued("live_check"))
-        waiting = self.queued("plan_check")
-        self.dispatch_full(("live_check", "plan_check", "extract_link"), other_pool_slots=1)
-        self.assertEqual(["global_capacity"], self.request(waiting["id"])["blocked_by"])
-        self.assertEqual("queued", store.get_run(waiting["id"])["status"])
 
     def test_observed_type_wait_uses_free_global_budget_and_clears_after_owner_exits(self):
         self.policy(GLOBAL_TASK_WORKERS=3, ACCOUNT_PLAN_CHECK_WORKERS=1)

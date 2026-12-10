@@ -735,11 +735,10 @@ def _run_country_plan_checks(
         result["auto_refresh_at"] = at_recovery.summary
     if writeback_diagnostic is None:
         writeback_diagnostic = {}
-    if _observe_plan_writeback(
+    _observe_plan_writeback(
         lambda: plan_countries.save_country_summary(account_id, result, fence=fence),
         result=result, diagnostic=writeback_diagnostic,
-    ):
-        _reconcile_extract_payment_after_plan(account_id, result, trigger=trigger)
+    )
     count = result["country_success_count"]
     message = f"国家查询完成：{count}/{len(countries)} 成功"
     if result["failed_countries"]:
@@ -809,24 +808,6 @@ def _log_plan_result(email: str, trigger: str, result: dict) -> None:
             trigger,
             result.get("error") or "未知错误",
         )
-
-
-def _reconcile_extract_payment_after_plan(account_id: int, result: dict, *, trigger: str) -> None:
-    """套餐结果已保存后，补齐原单扫码完成的支付事实。"""
-    if (not result.get("ok") or str(trigger).startswith("registration")
-            or str(result.get("current_plan_type") or "").strip().lower() not in {"plus", "pro"}):
-        return
-    from core.storage.extract_link import jobs as extract_link_jobs
-
-    try:
-        counts = extract_link_jobs.reconcile_completed_payments(account_id=int(account_id))
-        if counts["confirmed"]:
-            logger.info("[套餐] 已补齐原单支付与到账状态：account_id=%s confirmed=%s", account_id, counts["confirmed"])
-        if counts["failed"]:
-            logger.warning("[套餐] 原单支付状态补齐未完成：account_id=%s failed=%s", account_id, counts["failed"])
-    except Exception as exc:
-        # 支付记录补齐失败不抹掉已保存的套餐查询结果，启动时可再次补齐。
-        logger.warning("[套餐] 原单支付状态补齐异常：account_id=%s error_type=%s", account_id, type(exc).__name__)
 
 
 def _run_plan_check(
@@ -1009,9 +990,8 @@ def _run_plan_check(
             result["auto_refresh_at"] = at_recovery.summary
         if countries == [] and not str(trigger).startswith("registration"):
             result.update(plan_check_countries=[], plan_check_partial=False)
-        if _observe_plan_writeback(lambda: db.update_account_plan_check(acc_id=account_id, result=result),
-                                   result=result, diagnostic=writeback_diagnostic):
-            _reconcile_extract_payment_after_plan(account_id, result, trigger=trigger)
+        _observe_plan_writeback(lambda: db.update_account_plan_check(acc_id=account_id, result=result),
+                                result=result, diagnostic=writeback_diagnostic)
         _log_plan_result(email, trigger, result)
         task_status = (
             "partial_success" if result.get("ok") and _checkout_summary(result)["checkout_failed_count"]
@@ -1129,45 +1109,6 @@ def _run_plan_check(
                 account_route.release(reason=f"plan-check-{account_id}")
         if release_queue_slot:
             _QUEUE_SLOTS.release()
-
-
-def run_account_plan_check_inline(
-    *, account_id: int, email: str, access_token: str, trigger: str,
-    operation_context, timezone_offset_min: str = "-",
-) -> dict:
-    """在持有账号租约的父 Run 内查询套餐，只结束套餐子步骤。"""
-    account_id = int(account_id)
-    if operation_context is None or int(getattr(operation_context, "account_id", 0) or 0) != account_id:
-        return {"accepted": False, "error": "套餐核验与父任务账号不匹配"}
-    _checkpoint(operation_context, "内联套餐查询前检查父任务状态")
-    token = str(access_token or "").strip()
-    if not token:
-        return {"accepted": False, "error": "账号缺少 access_token"}
-    account = db.get_account(account_id)
-    if not account:
-        return {"accepted": False, "error": "账号不存在"}
-    if db.account_is_deactivated(account):
-        return {"accepted": False, "deactivated": True, "error": "账号已废号，不能查询套餐"}
-    # 提链快照只包含提链配置；套餐国家、超时和重试必须独立捕获。
-    snapshot = get_config_snapshot()
-    config_snapshot = account_task_store.normalize_config_snapshot(snapshot, allowlist=PLAN_CONFIG_ALLOWLIST)
-    from config.countries import normalize_plan_check_countries
-    countries = normalize_plan_check_countries(config_snapshot.get("countries", []))
-    proxy_source = _country_proxy_source(snapshot)
-    if not db.claim_account_plan_check(acc_id=account_id, trigger=trigger):
-        return {"accepted": False, "busy": True, "error": "该账号正在查询套餐"}
-    diagnostic = {}
-    result = _run_plan_check(
-        account_id=account_id, email=str(email or "").strip(), access_token=token,
-        trigger=str(trigger or "manual"), proxy=None,
-        timezone_offset_min=str(timezone_offset_min or "-"),
-        task_id=int(operation_context.task_id), operation_context=operation_context,
-        finish_operation=False, diagnostic_result=diagnostic, config_snapshot=config_snapshot,
-        proxy_source=proxy_source, countries=countries,
-    )
-    return {"accepted": True, "busy": False, "account_id": account_id,
-            "task_id": int(operation_context.task_id), "result": result,
-            **({"diagnostic": diagnostic} if diagnostic else {})}
 
 
 def check_registration_account_plan(

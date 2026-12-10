@@ -76,9 +76,9 @@ describe('账号列表 HTTP 读契约', () => {
       last_password_auth_status: null, plan_promotion_country: null,
       plan_details_revision: 'rev-2', plan_summary: {promotions: null, countries: [{
         country: 'JP', status: 'failed', http_status: 403, error: '禁止访问', promotions: [],
-      }]}, plan_check_error: null, extract_link_error: null, extract_link_message: null, codex_error: null,
+      }]}, plan_check_error: null, codex_error: null,
     }], total: 1, page: 3, page_size: 20, offset: 40, limit: 20, revision: 'status-rev',
-      status_fields: ['plan_check_error', 'extract_link_error', 'codex_error'],
+      status_fields: ['plan_check_error', 'codex_error'],
       queue: {workers: 3, registration_workers: 4, queue_limit: 100, min_interval: 0.4, jitter: 0.3}};
     const fetch = vi.fn().mockResolvedValue(json(payload)); vi.stubGlobal('fetch', fetch);
     const controller = new AbortController();

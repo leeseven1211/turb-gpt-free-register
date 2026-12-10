@@ -11,7 +11,6 @@ from core.storage.operations import cancellation, common
 
 def accept_cancellations(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
     """只接管已知取消入口；任务资格与来源规则仍由原分发器决定。"""
-    from core.accounts.inspection import service as inspection
     from core.operations import action_service
     from core.maintenance import sentinel
 
@@ -19,7 +18,6 @@ def accept_cancellations(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
         task_gateway.default_operation_cancel: "用户手动停止统一 durable operation",
         action_service.cancel_runtime_task: "用户手动停止 WebUI durable operation",
         codex._cancel_operation_action: "用户手动停止 Codex 补跑",
-        inspection._cancel_item: "用户手动停止统一 durable operation",
         sentinel._cancel_check: "用户手动停止统一 durable operation",
     }
     selected, output = {}, {}
@@ -53,7 +51,7 @@ def accept_cancellations(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
         output.update({task_id: ({"ok": False, "error": "停止入口异常，请刷新后重试"}, 503)
                        for task_id in selected})
         return output
-    codex_updates, parents = [], set()
+    codex_updates = []
     for task_id, (task, run, handler) in selected.items():
         reply = replies.get(int(run["id"]))
         if reply is None:
@@ -73,8 +71,6 @@ def accept_cancellations(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
                     "run_id": int(run["id"]), "cancelled": state == "cancelled", "position": len(codex_updates)})
                 run_log.append(reply.get("log_file"), level="WARNING", message="已请求协作式取消",
                     task_id=task_id, run_id=int(run["id"]), stage="cancelling", event_type="run.cancel_requested")
-            if handler is inspection._cancel_item and task.get("parent_task_id"):
-                parents.add(int(task["parent_task_id"]))
     # 原 Codex 控制先提交 Run，再单独投影账号；这里保留边界，账号写入按集合执行。
     if codex_updates:
         with common._connect() as conn, conn.cursor() as cur:
@@ -100,16 +96,6 @@ def accept_cancellations(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
                 updated_at=%s,data=account.data || jsonb_build_object('codex_error','用户手动停止 Codex 补跑')
                 FROM resolved item WHERE account.id=item.id""",
                 (json.dumps(codex_updates), records._now()))
-    if parents:
-        from core.storage.operations.bulk_retry_reconcile import reconcile_parents_many
-        from core.storage.operations.bulk_retry_registration import reconcile_registration_many
-        from core.storage.operations.bulk_retry_projection import refresh_batches_many
-
-        with common._connect() as conn, conn.cursor() as cur:
-            facts = reconcile_parents_many(cur, sorted(parents), child_task_ids=selected)
-            batches = set(facts["batch_ids"])
-            batches.update(reconcile_registration_many(cur, parent_run_ids=facts["registration_run_ids"]))
-            refresh_batches_many(cur, batches)
     if any(payload.get("ok") and payload.get("state") != "empty" for payload, _ in output.values()):
         task_gateway.notify_dispatch()
     return output

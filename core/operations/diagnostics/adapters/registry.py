@@ -96,7 +96,6 @@ DIAGNOSTIC_ADAPTERS = MappingProxyType({
     # 注册、批量命令及历史展示仍有各自的类型入口。
     "registration": partial(_domain_adapter, domain="registration"),
     "twofa_retry": partial(_domain_adapter, domain="account_setup"),
-    "account_inspection_item": partial(_domain_adapter, domain="accounts_health"),
     "bulk_mutation": partial(_domain_adapter, domain="aggregates"),
     "bulk_terminate": partial(_domain_adapter, domain="aggregates"),
     "task_terminate_bulk": partial(_domain_adapter, domain="aggregates"),

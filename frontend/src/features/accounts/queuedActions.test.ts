@@ -16,13 +16,13 @@ function context(ids = ['7', '11'], rows: AccountViewRow[] = []): AccountActionC
 }
 function setup(overrides: Partial<AccountQueuedDependencies> = {}, baseOverrides: Partial<AccountActionDependencies> = {}) {
   const queued: AccountQueuedDependencies = {
-    refresh: async () => {}, pollStatuses: async () => true, refreshSummary: () => {}, reloadTasks: () => {},
+    refresh: async () => {}, pollStatuses: async () => true, refreshSummary: () => {},
     operationWorkers: () => 50, configuredLiveCheckDriver: () => 'protocol', readConfig: async () => [], fallbackConfig: () => [],
     openLiveLog: () => {}, openAccountTaskLog: () => {}, openTasks: () => {}, getRowSnapshot: () => undefined, isOwnerActive: () => true,
     clearScheduled: handle => clearTimeout(handle as ReturnType<typeof setTimeout>), ...overrides,
   };
   const q = {...queued, refresh: vi.fn(queued.refresh), pollStatuses: vi.fn(queued.pollStatuses), refreshSummary: vi.fn(queued.refreshSummary),
-    reloadTasks: vi.fn(queued.reloadTasks), readConfig: vi.fn(queued.readConfig), fallbackConfig: vi.fn(queued.fallbackConfig),
+    readConfig: vi.fn(queued.readConfig), fallbackConfig: vi.fn(queued.fallbackConfig),
     openLiveLog: vi.fn(queued.openLiveLog), openAccountTaskLog: vi.fn(queued.openAccountTaskLog), openTasks: vi.fn(queued.openTasks),
     getRowSnapshot: vi.fn(queued.getRowSnapshot), isOwnerActive: vi.fn(queued.isOwnerActive), clearScheduled: vi.fn(queued.clearScheduled)};
   const restore = vi.fn(), label = vi.fn();
@@ -42,14 +42,14 @@ describe('queued action boundary', () => {
     const noQueued = setup({}, {queued: undefined});
     expect(noQueued.actions.isSupported('plan-check')).toBe(false); expect(noQueued.actions.isSupported('account-totp-copy')).toBe(true);
     const {actions} = setup();
-    for (const name of ['plan-check','checkSelectedPlans','account-live-check','checkSelectedLive','account-refresh-token','refreshSelectedToken','deactivation-mail-check','checkSelectedDeactivationMail','extract-link','extractSelectedLinks']) expect(actions.isSupported(name)).toBe(true);
+    for (const name of ['plan-check','checkSelectedPlans','account-live-check','checkSelectedLive','account-refresh-token','refreshSelectedToken','deactivation-mail-check','checkSelectedDeactivationMail']) expect(actions.isSupported(name)).toBe(true);
     expect(actions.isSupported('plan-check:7')).toBe(false); expect(actions.isSupported('account-delete')).toBe(false); expect(fetchMock).not.toHaveBeenCalled();
   });
   it('blocks gated actions before config, confirmation or HTTP', async () => {
     const h = setup({}, {canInvoke: () => false}); await h.actions.invoke('refreshSelectedToken', context());
     expect(h.q.readConfig).not.toHaveBeenCalled(); expect(h.deps.confirm).not.toHaveBeenCalled(); expect(fetchMock).not.toHaveBeenCalled();
   });
-  it.each(['plan-check','account-live-check','account-refresh-token','deactivation-mail-check','extract-link'])('requires one ID for %s', async name => {
+  it.each(['plan-check','account-live-check','account-refresh-token','deactivation-mail-check'])('requires one ID for %s', async name => {
     const h = setup(); await h.actions.invoke(name, context()); expect(fetchMock).not.toHaveBeenCalled(); expect(messages(h)).toContain('一个账号');
   });
   it('invalid IDs and empty selection cannot create tasks', async () => {
@@ -64,7 +64,6 @@ describe('任务中心导航契约', () => {
     ['checkSelectedLive', 'live_check'],
     ['refreshSelectedToken', 'token_refresh'],
     ['checkSelectedDeactivationMail', 'deactivation_mail'],
-    ['extractSelectedLinks', 'extract_link'],
   ] as const;
   it.each(bulkCases)('批量 %s 即使只选一个账号也按类型打开任务列表', async (name, type) => {
     const h = setup(name === 'checkSelectedDeactivationMail' ? {getRowSnapshot: () => ({deactivation_mail_scan_status: 'success'})} : {});
@@ -77,7 +76,7 @@ describe('任务中心导航契约', () => {
   });
   it.each(bulkCases)('批量 %s 全部未入队时不打开任务中心', async name => {
     const h = setup();
-    const reason = name === 'checkSelectedDeactivationMail' ? '邮箱不可用' : name === 'extractSelectedLinks' ? '资格不满足' : '';
+    const reason = name === 'checkSelectedDeactivationMail' ? '邮箱不可用' : '';
     fetchMock.mockResolvedValue(json(receipt({
       started_count: 0, started: [], busy_count: 1, skipped_count: 1, skipped: reason ? [{reason}] : [],
     }), 202));
@@ -93,14 +92,11 @@ describe('任务中心导航契约', () => {
     ['account-live-check', 'live_check', receipt({started: [{email: 'seven@test'}]})],
     ['account-refresh-token', 'token_refresh', receipt({started: [{email: 'seven@test'}]})],
     ['deactivation-mail-check', 'deactivation_mail', {ok: true, accepted: true}],
-    ['extract-link', 'extract_link', {ok: true, started: true, accepted: true}],
   ] as const;
   it.each(singleCases)('单账号 %s 无任务号时按目标和类型打开任务列表', async (name, type, response) => {
     const h = setup(name === 'deactivation-mail-check' ? {getRowSnapshot: () => ({deactivation_mail_scan_status: 'success'})} : {});
     fetchMock.mockResolvedValue(json(response, 202));
-    const input = name === 'extract-link'
-      ? context(['7'], [accountRow(7, {email: 'seven@test', current_plan_type: 'free', plus_promo_kind: 'free_trial'})])
-      : context(['7']);
+    const input = context(['7']);
     await h.actions.invoke(name, input);
     if (name === 'deactivation-mail-check') await vi.advanceTimersByTimeAsync(1500);
     expect(h.q.openTasks).toHaveBeenCalledWith({filters: {type, target: 'seven@test'}});
@@ -625,29 +621,5 @@ describe('封号邮件状态轮询', () => {
     expect(messages(h)).not.toContain('批量扫描失败');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
-  });
-});
-
-describe('extract links', () => {
-  it.each([
-    {current_plan_type:'plus',plus_promo_kind:'free_trial'}, {current_plan_type:'free',plus_promo_kind:'discount'},
-    {current_plan_type:'free',plus_promo_kind:'unknown',plus_trial_eligible:true}, {current_plan_type:'go',plus_promo_kind:'free_trial'},
-  ])('does not submit a row without confirmed free Plus trial: %j',async fields=>{
-    const h=setup();await h.actions.invoke('extract-link',context(['7'],[accountRow(7,fields)]));expect(fetchMock).not.toHaveBeenCalled();expect(h.deps.confirm).not.toHaveBeenCalled();expect(messages(h)).toContain('仅支持已确认 Plus 免费试用资格');
-  });
-  it('single uses the original row for eligibility and confirmation, then shows the fallback task receipt',async()=>{
-    const row=accountRow(7,{email:'original@test',current_plan_type:'free',plus_promo_kind:'free_trial'});fetchMock.mockResolvedValue(json({ok:true,started:true,accepted:true,task_id:71,fallback_from:'go',link_type:'plus'},202));const h=setup({}, {confirm:()=>{row.email='changed@test';row.plus_promo_kind='discount';return true;}});await h.actions.invoke('extract-link',context(['7'],[row]));
-    expect(h.deps.confirm.mock.calls[0]![0]).toBe('确定为该账号提链吗？\n\noriginal@test\n\n提链类型按配置使用，成功会消耗 1 次 CDK。');expect(body()).toEqual({account_id:7});expect(fetchMock.mock.calls[0]![0]).toBe('/api/accounts/extract-link');expect(h.q.openAccountTaskLog).toHaveBeenCalledWith(71,null);expect(messages(h)).toContain('提炼任务已入队 · 任务 #71；GO 已失败，改用 PLUS');expect(h.q.reloadTasks).toHaveBeenCalledTimes(1);expect(h.q.pollStatuses).toHaveBeenCalledTimes(1);
-  });
-  it('keeps historical free trial derivation but rejects an explicit discount over 100-percent legacy data',async()=>{
-    fetchMock.mockResolvedValue(json({ok:true,started:true,accepted:true},202));const h=setup();
-    await h.actions.invoke('extract-link',context(['7'],[accountRow(7,{current_plan_type:'free',plus_promo_kind:'',plus_promo_discount_percentage:100})]));expect(fetchMock).toHaveBeenCalledTimes(1);
-    await h.actions.invoke('extract-link',context(['7'],[accountRow(7,{current_plan_type:'free',plus_promo_kind:'discount',plus_promo_discount_percentage:100})]));expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-  it('bulk sends the entire cross-page scope and reports combined skip/busy/failure and fallbacks',async()=>{
-    fetchMock.mockResolvedValue(json(receipt({started_count:2,started:[{id:7,fallback_from:'go'},{id:11}],skipped_count:3,busy_count:4,failed_count:5}),202));const h=setup();await h.actions.invoke('extractSelectedLinks',context());expect(body()).toEqual({account_ids:[7,11]});expect(fetchMock.mock.calls[0]![0]).toBe('/api/accounts/extract-link-bulk');expect(h.deps.confirm.mock.calls[0]![0]).toContain('2 个账号');expect(h.deps.confirm.mock.calls[0]![0]).toContain('折扣优惠和历史待复查');expect(h.q.openTasks).toHaveBeenCalledWith({filters:{type:'extract_link',target:''}});expect(messages(h)).toContain('已入队 2 个，跳过/失败 12 个，其中 1 个已自动跳过失败类型');
-  });
-  it('does not poll or retry rejected extraction; cancellation sends no request',async()=>{
-    fetchMock.mockResolvedValue(json({ok:false,error:'CDK 不可用'},400));const h=setup();await h.actions.invoke('extractSelectedLinks',context());expect(h.q.pollStatuses).not.toHaveBeenCalled();expect(h.q.reloadTasks).not.toHaveBeenCalled();expect(messages(h)).toContain('批量提链失败: CDK 不可用');const cancelled=setup({}, {confirm:()=>false});await cancelled.actions.invoke('extractSelectedLinks',context());expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

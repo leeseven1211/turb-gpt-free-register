@@ -4,8 +4,7 @@ import {optionalTaskId, parseTaskJson, taskId, type TaskId} from '../../api/task
 import {notifyToast, type NotifyFn, type ToastTone} from '../../shared/toast';
 import type {ConfigDraftOwner, ConfigOption, ConfigSaveOutcome} from './contracts';
 
-export type ConfigActionName = 'extractTypes' | 'roxy' | 'proxy' | 'butler' | 'huanguangExtraction'
-  | 'huanguangPayment' | 'huanguangXxsyun' | 'xxsyunBalance' | 'sentinel' | 'sub2api'
+export type ConfigActionName = 'roxy' | 'proxy' | 'butler' | 'sentinel' | 'sub2api'
   | 'c2a' | 'concurrency' | 'concurrencyPreview' | 'sub2apiGroups' | 'liandongBrowserToken';
 export type PollingAction = 'sentinel' | 'concurrency';
 export interface ConfigActionReceipt {accepted: true; task_id: TaskId; run_id?: TaskId | null}
@@ -25,18 +24,13 @@ export interface ConfigActionDependencies {
 }
 export interface ConfigActions {
   states: Record<ConfigActionName, ConfigActionState>;
-  extractTypeOptions: ComputedRef<ConfigOption[]>;
   roxyWorkspaces: ComputedRef<RoxyWorkspace[]>;
   sub2apiGroups: ComputedRef<ConfigOption[]>;
   querySub2ApiGroups(): Promise<void>;
-  loadExtractTypes(): Promise<void>;
   loadRoxyWorkspaces(): Promise<void>;
   saveRoxySelection(workspaceId: string, projectId: string): Promise<ConfigSaveOutcome | undefined>;
   testProxy(): Promise<void>;
   testButler(): Promise<void>;
-  queryHuanguangQuota(kind: 'extraction' | 'payment'): Promise<void>;
-  queryHuanguangXxsyun(): Promise<void>;
-  queryXxsyunBalance(): Promise<void>;
   getLiandongBrowserToken(): Promise<void>;
   refreshSentinel(options?: {silent?: boolean}): Promise<void>;
   checkSentinel(): Promise<void>;
@@ -54,42 +48,20 @@ export interface ConfigActions {
   dispose(): void;
 }
 
-const NAMES: ConfigActionName[] = ['extractTypes', 'roxy', 'proxy', 'butler', 'huanguangExtraction', 'huanguangPayment', 'huanguangXxsyun', 'xxsyunBalance', 'sentinel', 'sub2api', 'c2a', 'concurrency', 'concurrencyPreview', 'sub2apiGroups', 'liandongBrowserToken'];
+const NAMES: ConfigActionName[] = ['roxy', 'proxy', 'butler', 'sentinel', 'sub2api', 'c2a', 'concurrency', 'concurrencyPreview', 'sub2apiGroups', 'liandongBrowserToken'];
 const TRACKED_SUBMISSIONS = new Set<ConfigActionName>(['sentinel', 'sub2api', 'c2a', 'proxy']);
 const CREDENTIAL_KEYS: Partial<Record<ConfigActionName, string[]>> = {
   roxy: ['ROXY_API_BASE', 'ROXY_API_TOKEN'],
   proxy: ['PROXY_POOL_SOURCE', 'PROXY_POOL_DEFAULT_COUNTRY', 'PROXY_1024_API_URL', 'PROXY_1024_PROTOCOL', 'PROXY_1024_SESSION_MINUTES', 'PROXY_1024_VALIDATE', 'PROXY_711_API_URL', 'PROXY_711_PROTOCOL', 'PROXY_711_SESSION_MINUTES'],
   butler: ['EMAIL_BUTLER_API_BASE', 'EMAIL_BUTLER_API_KEY'],
-  huanguangExtraction: ['EXTRACT_LINK_HUANGUANG_CDK', 'EXTRACT_LINK_HUANGUANG_API_BASE'],
-  huanguangPayment: ['EXTRACT_LINK_HUANGUANG_PAYMENT_CDK', 'EXTRACT_LINK_HUANGUANG_API_BASE'],
-  huanguangXxsyun: ['EXTRACT_LINK_HUANGUANG_XXSYUN_API_KEY', 'EXTRACT_LINK_HUANGUANG_API_BASE'],
-  xxsyunBalance: ['EXTRACT_LINK_PAYMENT_XXSYUN_API_KEY', 'EXTRACT_LINK_PAYMENT_XXSYUN_API_BASE'],
 };
 function record(value: unknown): Record<string, unknown> {return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};}
 function text(value: unknown, fallback = ''): string {return typeof value === 'string' || typeof value === 'number' ? String(value).slice(0, 1000) : fallback;}
 function credential(value: unknown): string {return typeof value === 'string' ? value.trim() : '';}
 function list(value: unknown): unknown[] {return Array.isArray(value) ? value : [];}
-function nonnegative(value: unknown): boolean {return typeof value === 'number' && Number.isFinite(value) && value >= 0;}
 function count(value: unknown): boolean {return Number.isSafeInteger(value) && Number(value) >= 0;}
 function invalid(): never {throw {code: 'invalid_response'};}
 function post(body: Record<string, unknown>): RequestInit {return {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};}
-function quotaError(error: unknown, points = false, label = 'CDK'): string {
-  const code = text(record(error).code || record(error).error_code).toLowerCase();
-  const messages: Record<string, string> = {
-    key_missing: '未配置 XXSYUN API Key，请填写后重试', api_key_missing: '未配置 XXSYUN API Key，请填写后重试',
-    key_invalid: 'XXSYUN API Key 无效或已失效，请更新后重试', api_key_invalid: 'XXSYUN API Key 无效或已失效，请更新后重试',
-    unauthorized: 'XXSYUN API Key 无效或已失效，请更新后重试', unauthenticated: 'XXSYUN API Key 无效或已失效，请更新后重试',
-    forbidden: '当前 XXSYUN API Key 无权查询积分', cdk_invalid: `${label} 无效或已失效，请更新并保存后重试`,
-    cdk_missing: `未配置${label}，请填写并保存后重试`, config_invalid: '查询配置无效，请检查服务地址并保存后重试',
-    network_error: '查询遇到网络连接异常，请稍后重试', transport_error: '查询遇到网络连接异常，请稍后重试',
-    upstream_http_error: '上游服务暂时无法完成查询，请稍后重试', rate_limited: '查询过于频繁，请稍后重试',
-    invalid_response: points ? 'XXSYUN 积分响应无效，请稍后重试' : '上游查询响应无效，请稍后重试', request_timeout: '查询超时，请稍后重试',
-    employer_pending: 'XXSYUN 平台账号尚未就绪，请在平台检查账号状态',
-    password_change_required: 'XXSYUN 平台要求先修改密码，请在平台处理后重试',
-    insufficient_quota: 'XXSYUN 积分不足，请在平台检查积分余额',
-  };
-  return messages[code] || (points ? '查询积分失败，请检查 XXSYUN 配置或稍后重试' : '查询失败，请稍后重试');
-}
 function liandongBrowserError(error: unknown): string {
   const code = text(record(error).code || record(error).error_code).toLowerCase();
   const messages: Record<string, string> = {
@@ -129,12 +101,6 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
   function secretValue(key: string): string {
     const draft = owner.secretDraft(key);
     return draft.mode === 'set' ? credential(draft.value) : draft.mode === 'clear' ? '' : credential(value(key));
-  }
-  function keyPayload(key: string): Record<string, unknown> {
-    const draft = owner.secretDraft(key);
-    if (draft.mode === 'clear') return {api_key: ''};
-    if (draft.mode === 'set') return {api_key: credential(draft.value)};
-    return owner.isDirty(key) ? {api_key: credential(value(key))} : {};
   }
   function clearTimer(name: PollingAction) {const timer = timers.get(name); if (timer !== undefined) clearTimeout(timer); timers.delete(name);}
   function invalidate(name: ConfigActionName, keepSnapshot = false) {
@@ -237,18 +203,6 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     emitToast(message, 'warning');
     return Promise.resolve();
   }
-  function loadExtractTypes() {
-    return run('extractTypes', '/api/extract-link/types', {method: 'GET'}, {silent: true, apply: response => {
-      const seen = new Set<string>(); const options: ConfigOption[] = [];
-      for (const raw of list(response.items)) {
-        const item = record(raw), type = text(item.type).trim().toLowerCase();
-        if (!type || seen.has(type) || item.visible === false || item.enabled === false) continue;
-        seen.add(type); options.push({value: type, label: text(item.label, type) || type});
-      }
-      if (!options.length) invalid();
-      states.extractTypes.snapshot = {options};
-    }, error: () => '提链类型读取失败，保留当前选择。'});
-  }
   function loadRoxyWorkspaces() {
     return run('roxy', '/api/roxy/workspaces', {method: 'GET'}, {apply: response => {
       const items = list(response.items).map(raw => {
@@ -299,38 +253,6 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
       states.butler.text = missing.length ? `连接成功，权限尚未齐全：${missing.join('、')}。请在 Butler 为原客户端补充权限。` : `连接成功：${text(response.name, 'Email Butler')} · ${policy}`;
       return missing.length ? 'warning' : 'success';
     }, error: () => 'Email Butler 连接失败，请检查地址和客户端权限后重试。'});
-  }
-  function queryHuanguangQuota(kind: 'extraction' | 'payment') {
-    const name = kind === 'extraction' ? 'huanguangExtraction' : 'huanguangPayment';
-    const key = kind === 'extraction' ? 'EXTRACT_LINK_HUANGUANG_CDK' : 'EXTRACT_LINK_HUANGUANG_PAYMENT_CDK';
-    if (owner.isDirty(key) || owner.isDirty('EXTRACT_LINK_HUANGUANG_API_BASE')) return refuse(name, '请先保存此 CDK 或服务地址的更改，再查询剩余次数');
-    return run(name, `/api/extract-link/huanguang/cdk-quota/${kind}`, {method: 'GET'}, {apply: response => {
-      const quota = record(response.quota);
-      if (typeof quota.required !== 'boolean' || !(quota.remaining === null || count(quota.remaining)) || !(quota.reserved === null || count(quota.reserved)) || !(quota.active === null || typeof quota.active === 'boolean')) invalid();
-      states[name].snapshot = {required: quota.required, remaining: quota.remaining, reserved: quota.reserved, active: quota.active};
-      states[name].text = quota.required ? `剩余 ${quota.remaining ?? '未知'} 次 · 占用 ${quota.reserved ?? '未知'} · ${quota.active === false ? '已停用' : quota.active === true ? '已启用' : '可用状态未知'}` : '平台免计次';
-      return quota.active === false ? 'warning' : 'success';
-    }, error: error => quotaError(error, false, kind === 'extraction' ? '幻光提链 CDK' : '幻光支付扫码 CDK')});
-  }
-  function queryHuanguangXxsyun() {
-    if (owner.isDirty('EXTRACT_LINK_HUANGUANG_API_BASE')) return refuse('huanguangXxsyun', '请先保存服务地址的更改，再查询剩余次数');
-    return run('huanguangXxsyun', '/api/extract-link/huanguang/xxsyun-quota', post(keyPayload('EXTRACT_LINK_HUANGUANG_XXSYUN_API_KEY')), {posting: true, apply: response => {
-      if (!count(response.remainingUses) || !(response.totalUses == null || count(response.totalUses)) || !(response.reservedUses == null || count(response.reservedUses))) invalid();
-      states.huanguangXxsyun.snapshot = {remainingUses: response.remainingUses, totalUses: response.totalUses ?? null, reservedUses: response.reservedUses ?? null};
-      states.huanguangXxsyun.text = `剩余 ${response.remainingUses} 次 · 总次数 ${response.totalUses ?? '未知'} · 占用 ${response.reservedUses ?? '未知'}`;
-      return 'success';
-    }, error: error => quotaError(error)});
-  }
-  function queryXxsyunBalance() {
-    if (owner.isDirty('EXTRACT_LINK_PAYMENT_XXSYUN_API_BASE')) return refuse('xxsyunBalance', '请先保存服务地址的更改，再查询积分');
-    return run('xxsyunBalance', '/api/extract-link/payments/xxsyun/balance', post(keyPayload('EXTRACT_LINK_PAYMENT_XXSYUN_API_KEY')), {posting: true, apply: response => {
-      const balance = record(response.balance), keys = ['available_points', 'pending_points', 'used_points', 'cost_points'];
-      if (!response.balance || Array.isArray(response.balance) || !keys.every(key => balance[key] == null || nonnegative(balance[key]))) invalid();
-      states.xxsyunBalance.snapshot = Object.fromEntries(keys.map(key => [key, balance[key] ?? null]));
-      const points = (item: unknown) => item == null ? '未知' : `${item} 积分`;
-      states.xxsyunBalance.text = `可用 ${points(balance.available_points)} · 预占 ${points(balance.pending_points)} · 已用 ${points(balance.used_points)} · 每单 ${points(balance.cost_points)}`;
-      return 'success';
-    }, error: error => quotaError(error, true)});
   }
   function getLiandongBrowserToken() {
     return run('liandongBrowserToken', '/api/sales/browser-token', post({}), {posting: true, inlineError: true, apply: response => {
@@ -429,7 +351,7 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     await Promise.all([preview, run('concurrency', `/api/operations/concurrency${options.details ? '?details=1' : ''}`, {method: 'GET'}, {silent: Boolean(options.silent), apply: response => {
       states.concurrency.snapshot = response;
       const global = record(response.global);
-      states.concurrency.text = `当前占用 ${global.occupied ?? 0} / ${global.limit ?? '—'}${global.draining ? '，等待现有任务结束' : ''}；预约 ${global.reserved ?? 0} · 执行 ${global.executing ?? 0} · 清理 ${global.cleaning ?? 0} · 调试保留 ${global.debug_hold ?? 0}；排队 ${response.queued ?? 0} · 远端等待 ${response.remote_waiting ?? '—'}`;
+      states.concurrency.text = `当前占用 ${global.occupied ?? 0} / ${global.limit ?? '—'}${global.draining ? '，等待现有任务结束' : ''}；预约 ${global.reserved ?? 0} · 执行 ${global.executing ?? 0} · 清理 ${global.cleaning ?? 0} · 调试保留 ${global.debug_hold ?? 0}；排队 ${response.queued ?? 0}`;
       return 'info';
     }, error: () => '状态读取失败，请重试；显示的数据为上次观察结果。'})]);
   }
@@ -487,6 +409,6 @@ export function createConfigActions(owner: ConfigDraftOwner, dependencies: Confi
     clearTimer('sentinel'); clearTimer('concurrency');
     for (const name of NAMES) invalidate(name, true);
   }
-  return {states, sub2apiGroups:computed(()=>(states.sub2apiGroups.snapshot?.options||[]) as ConfigOption[]), querySub2ApiGroups, extractTypeOptions: computed(() => (states.extractTypes.snapshot?.options || []) as ConfigOption[]), roxyWorkspaces: computed(() => (states.roxy.snapshot?.items || []) as RoxyWorkspace[]),
-    loadExtractTypes, loadRoxyWorkspaces, saveRoxySelection, testProxy, testButler, queryHuanguangQuota, queryHuanguangXxsyun, queryXxsyunBalance, getLiandongBrowserToken, refreshSentinel, checkSentinel, refreshSub2Api, checkSub2Api, refreshC2a, checkC2a, refreshConcurrency, loadConcurrencyPreview, applyConcurrencyPreview, locateConcurrencyTasks, setVisible, setForeground, setPageActive, dispose};
+  return {states, sub2apiGroups:computed(()=>(states.sub2apiGroups.snapshot?.options||[]) as ConfigOption[]), querySub2ApiGroups, roxyWorkspaces: computed(() => (states.roxy.snapshot?.items || []) as RoxyWorkspace[]),
+    loadRoxyWorkspaces, saveRoxySelection, testProxy, testButler, getLiandongBrowserToken, refreshSentinel, checkSentinel, refreshSub2Api, checkSub2Api, refreshC2a, checkC2a, refreshConcurrency, loadConcurrencyPreview, applyConcurrencyPreview, locateConcurrencyTasks, setVisible, setForeground, setPageActive, dispose};
 }

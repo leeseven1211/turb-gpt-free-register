@@ -5,101 +5,11 @@ from unittest.mock import patch
 
 import pytest
 
-from core.accounts.inspection import service as inspection
+from core.operations.runtime import OperationCancelled
+from core.operations.task_gateway import OperationLeaseLost
 from core.sales import jobs, runtime as sales, service as sales_service
 from core.sales.errors import SalesError
 from core.teams import execution as teams
-from tests.accounts.test_account_inspection import token
-
-
-def _inspection_context():
-    events = []
-    return SimpleNamespace(
-        account_id=17, resource_family="openai_interactive", execution_fence={},
-        config_snapshot={}, checkpoint=lambda: None, lease=lambda **_: nullcontext(),
-        report=lambda **event: events.append(event),
-    ), events
-
-
-@pytest.mark.parametrize(("account", "expected"), [
-    (None, ["skipped"]),
-    ({"email": "fixture@example.test", "account_status": "deactivated"}, ["skipped"]),
-    ({"email": "fixture@example.test", "access_token": token(9999999999)}, ["skipped"]),
-])
-def test_inspection_local_return_explains_unexecuted_plan(account, expected):
-    context, events = _inspection_context()
-    with patch.object(inspection.store, "reserve_pipeline", return_value=True), patch.object(
-        inspection.accounts, "get_account", return_value=account
-    ), patch.object(inspection.live_check_service, "run_account_live_check_inline") as refresh:
-        result = inspection._handle(context)
-    assert result.status == "success"
-    assert not refresh.called
-    plan = [event for event in events if event.get("stage") == "plan_check"]
-    assert [event.get("state") for event in plan] == expected
-    assert all(event.get("message") for event in plan)
-    states = lambda stage: [event.get("state") for event in events if event.get("stage") == stage]
-    local_valid = account is not None and "access_token" in account
-    assert states("preflight") == ["running", "success" if local_valid else "skipped"]
-    assert states("network") == ["skipped"]
-    assert states("authenticate") == ["skipped"]
-    assert states("token") == ["success" if local_valid else "skipped"]
-
-
-@pytest.mark.parametrize(("plan", "saved", "expected"), [
-    ({"ok": True, "current_plan_type": "free"}, True, "success"),
-    ({"ok": False, "error": "套餐响应未确认"}, True, "failed"),
-    ({"ok": True, "current_plan_type": "free"}, False, "failed"),
-])
-def test_inspection_plan_closes_from_its_own_query_and_writeback(plan, saved, expected):
-    context, events = _inspection_context()
-    trace = []
-    account = {"email": "fixture@example.test", "access_token": token(1)}
-    session = SimpleNamespace(proxy=None)
-
-    def inline(**kwargs):
-        trace.append("refresh")
-        result = kwargs["on_authenticated"]({"ok": True, "status": "live", "access_token": "fresh"}, session)
-        return {"accepted": True, "result": result}
-
-    def save_token(*args, **kwargs):
-        trace.append("token_saved")
-        return True
-
-    def query(**kwargs):
-        assert kwargs["session"] is session
-        assert kwargs["access_token"] == "fresh"
-        trace.append("query")
-        return dict(plan)
-
-    def save_plan(*args, **kwargs):
-        trace.append("plan_saved")
-        return saved
-
-    with ExitStack() as stack:
-        stack.enter_context(patch.object(inspection.store, "reserve_pipeline", return_value=True))
-        stack.enter_context(patch.object(inspection.accounts, "get_account", return_value=account))
-        stack.enter_context(patch.object(inspection.live_check_service, "run_account_live_check_inline", side_effect=inline))
-        stack.enter_context(patch.object(inspection.store, "save_liveness", side_effect=save_token))
-        stack.enter_context(patch.object(inspection.plan_check_service, "_query_account_plan", side_effect=query))
-        stack.enter_context(patch.object(inspection.store, "save_plan", side_effect=save_plan))
-        result = inspection._handle(context)
-    assert trace == ["refresh", "token_saved", "query", "plan_saved"]
-    assert result.status == "success"
-    assert result.summary["plan_ok"] is (expected == "success")
-    assert [event.get("state") for event in events if event.get("stage") == "plan_check"] == ["running", expected]
-
-
-def test_inspection_without_reusable_session_skips_plan():
-    context, events = _inspection_context()
-    with patch.object(inspection.store, "reserve_pipeline", return_value=True), patch.object(
-        inspection.accounts, "get_account", return_value={"email": "fixture@example.test", "access_token": token(1)}
-    ), patch.object(inspection.live_check_service, "run_account_live_check_inline", return_value={
-        "accepted": True, "result": {"ok": True, "status": "live"},
-    }), patch.object(inspection.plan_check_service, "_query_account_plan") as query:
-        result = inspection._handle(context)
-    assert not query.called
-    assert result.status == "success" and result.summary["plan_ok"] is False
-    assert [event.get("state") for event in events if event.get("stage") == "plan_check"] == ["skipped"]
 
 
 @pytest.mark.parametrize(("payload", "method", "stage"), [
@@ -157,7 +67,7 @@ def test_sales_new_terminal_report_failure_keeps_business_result_and_call_count(
     assert result.status == "success"
 
 
-@pytest.mark.parametrize("error_type", [inspection.OperationCancelled, inspection.task_gateway.OperationLeaseLost, PermissionError])
+@pytest.mark.parametrize("error_type", [OperationCancelled, OperationLeaseLost, PermissionError])
 def test_new_phase_report_keeps_control_exceptions(error_type):
     from core.operations.phase_reporting import report_phase
 
@@ -186,7 +96,7 @@ def test_non_interrupting_diagnostic_preserves_required_local_settlement():
 
     def report(**event):
         events.append(event)
-        raise inspection.OperationCancelled("诊断回调取消不得代替既有业务检查点")
+        raise OperationCancelled("诊断回调取消不得代替既有业务检查点")
 
     report_phase(report, non_interrupting=True, stage="persist", state="running", message="准备保存已确认远端回执")
     assert events == [{"stage": "persist", "state": "running", "message": "准备保存已确认远端回执"}]
@@ -244,7 +154,7 @@ def test_team_invite_new_diagnostic_cancellation_cannot_interrupt_confirmed_invi
 
     def report(**event):
         if event.get("stage") == "persist" and event.get("state") == "running":
-            raise inspection.OperationCancelled("远端邀请已确认，新增诊断不得中断原回执保存")
+            raise OperationCancelled("远端邀请已确认，新增诊断不得中断原回执保存")
 
     def receipt(*args):
         trace.append("save")

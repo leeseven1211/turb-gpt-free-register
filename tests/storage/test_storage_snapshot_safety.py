@@ -195,15 +195,15 @@ class ConcurrentWriteTests(PostgresTestCase):
             except Exception as exc:  # pragma: no cover - failure detail is asserted below
                 errors.append(f"note: {exc}")
 
-        def update_extract() -> None:
+        def update_liveness() -> None:
             try:
                 barrier.wait(timeout=10)
-                self.assertTrue(db.update_account_extract(
+                self.assertTrue(db.update_account_liveness(
                     account_id,
-                    {"ok": True, "status": "success", "message": "extract-ok"},
+                    {"ok": True, "status": "live", "http_status": 200},
                 ))
             except Exception as exc:  # pragma: no cover - failure detail is asserted below
-                errors.append(f"extract: {exc}")
+                errors.append(f"liveness: {exc}")
 
         def update_proxy() -> None:
             try:
@@ -216,7 +216,7 @@ class ConcurrentWriteTests(PostgresTestCase):
 
         threads = [
             threading.Thread(target=update_note),
-            threading.Thread(target=update_extract),
+            threading.Thread(target=update_liveness),
             threading.Thread(target=update_proxy),
         ]
         with patch.object(db.compat_export, "schedule"):
@@ -229,8 +229,8 @@ class ConcurrentWriteTests(PostgresTestCase):
         self.assertTrue(all(not thread.is_alive() for thread in threads))
         row = rs.get_row(rs.ACCOUNTS, account_id)
         self.assertEqual(row["note"], "并发备注")
-        self.assertEqual(row["extract_link_status"], "success")
-        self.assertEqual(row["extract_link_message"], "extract-ok")
+        self.assertEqual(row["live_check_status"], "live")
+        self.assertEqual(row["live_check_http_status"], 200)
         self.assertEqual(row["registration_proxy_provider"], "provider-test")
         self.assertEqual(row["registration_proxy_region"], "US")
 
@@ -245,7 +245,7 @@ class ConcurrentWriteTests(PostgresTestCase):
         ):
             job = db.create_job("outlook")
             self.assertTrue(db.update_account_note(account_id, "boundary-note"))
-            self.assertTrue(db.update_account_extract(
+            self.assertTrue(db.update_account_liveness(
                 account_id, {"ok": True, "status": "success"},
             ))
             self.assertTrue(db.update_account_registration_proxy(
@@ -255,7 +255,7 @@ class ConcurrentWriteTests(PostgresTestCase):
         self.assertIsNotNone(rs.get_row(rs.JOBS, job["id"]))
         account = rs.get_row(rs.ACCOUNTS, account_id)
         self.assertEqual(account["note"], "boundary-note")
-        self.assertEqual(account["extract_link_status"], "success")
+        self.assertEqual(account["live_check_status"], "success")
         self.assertEqual(account["registration_proxy_region"], "CA")
 
     def test_duplicate_retry_creation_returns_one_shared_child(self):

@@ -154,7 +154,7 @@ class AccountReactivationStorageTests(PostgresTestCase):
         self.assertEqual("active", record_store.get_row(record_store.CODEX_CREDENTIALS, credential_id)["oauth_account_status"])
 
     def test_active_business_projection_prevents_restore(self):
-        for key in ("live_check_status", "plan_check_status", "codex_execution_status", "deactivation_mail_scan_status", "extract_link_status", "email_change_status"):
+        for key in ("live_check_status", "plan_check_status", "codex_execution_status", "deactivation_mail_scan_status", "email_change_status"):
             with self.subTest(key=key):
                 account_id = self._account(email=f"{key}@example.test", **{key: "running"})
                 with self.assertRaisesRegex(ValueError, "任务.*执行|任务.*进行"):

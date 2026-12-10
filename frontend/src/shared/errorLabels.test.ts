@@ -14,9 +14,9 @@ describe('同源错误短语适配', () => {
   });
   it('优先具体原因，动态HTTP错误保留事实，不根据401或原文判封号', () => {
     expect(shortErrorLabel({code: 'external.email', cause_code: 'email_otp_timeout'})).toBe(catalog.causeCodeLabels.email_otp_timeout);
-    expect(shortErrorLabel({cause_display_code: 'LINK-HTTP-401', code: 'external.extract_link.rejected'})).toBe('提链请求未授权');
-    expect(shortErrorLabel({cause_display_code: 'LINK-HTTP-429'})).toBe('提链请求受限流');
-    expect(shortErrorLabel({cause_display_code: 'LINK-HTTP-503'})).toBe('提链服务端异常');
+    expect(shortErrorLabel({cause_display_code: 'OA-PWD-401'})).toBe('密码请求未授权');
+    expect(shortErrorLabel({cause_display_code: 'OA-PWD-429'})).toBe('密码请求受限流');
+    expect(shortErrorLabel({cause_display_code: 'OA-PWD-503'})).toBe('密码服务端异常');
     expect(shortErrorLabel({summary: '401 deactivated'})).toBe(catalog.fallback);
     expect(shortErrorLabel({code: '__proto__'})).toBe(catalog.fallback);
   });

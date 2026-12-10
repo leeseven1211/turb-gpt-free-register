@@ -116,7 +116,7 @@ class OperationTaskStoreTests(PostgresTestCase):
 
     def test_password_page_failure_does_not_change_other_remote_unknown_tasks(self):
         for index, (task_type, status, cause) in enumerate((
-            ("extract_link", "failed", "password_change_required"),
+            ("plan_check", "failed", "password_change_required"),
             ("registration_resume", "failed", "password_page_error"),
             ("token_refresh", "cancelled", "password_change_required"),
             ("token_refresh", "failed", "password_result_unknown"),
@@ -1554,7 +1554,7 @@ class OperationTaskStoreTests(PostgresTestCase):
     def test_terminate_preserves_unknown_remote_write_as_attention_required(self):
         account_id = self._seed_runtime_account("terminate-unknown@example.com")
         task = operation_task_store.create_runtime_task(
-            task_type="extract_link", account_id=account_id,
+            task_type="fixture_remote_write", account_id=account_id,
             email="terminate-unknown@example.com", trigger="test",
         )
         run_id = int(task["run"]["id"])
@@ -1565,7 +1565,7 @@ class OperationTaskStoreTests(PostgresTestCase):
             run_id,
             execution_id=execution_id,
             lease_token=lease_token,
-            action="extract_link",
+            action="fixture_remote_write",
         )
 
         terminated = operation_task_store.terminate_run(run_id, reason="用户确认终止远端未知任务")

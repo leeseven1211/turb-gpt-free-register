@@ -51,7 +51,6 @@ describe('useDashboard daily registration owner',()=>{
   const api:DashboardApi={
    dashboard:async()=>({}),
    capabilities:async()=>({}),
-   extractSummary:async()=>({}),
    registrationDaily:vi.fn((query)=>{calls.push(query);return new Promise(done=>{resolve=done;});}),
   };
   let owner!:ReturnType<typeof useDashboard>;
@@ -77,7 +76,6 @@ describe('useDashboard daily registration owner',()=>{
   const api:DashboardApi={
    dashboard:async()=>({}),
    capabilities:async()=>({}),
-   extractSummary:async()=>({}),
    registrationDaily:vi.fn((from,to)=>new Promise((resolve,reject)=>{
     settle={resolve,reject};
    })),

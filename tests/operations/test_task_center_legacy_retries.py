@@ -132,20 +132,6 @@ class TaskCenterLegacyRetryTests(PostgresTestCase):
             reply = action_service.accept_bulk_operation_action("retry", [target["id"] for target in targets])
         self.assertEqual(reply["accepted_count"], 2)
 
-    def test_extract_retry_keeps_recorded_link_type_without_new_promotion_guard(self):
-        target = self.sources("extract_link", count=1)[0]
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {legacy_task_store._table('account_action_tasks')} SET result_summary=%s::jsonb WHERE id=%s",
-                ('{"link_type":"card"}', target["legacy_id"]))
-        service = action_service.extract_link_service
-        with patch.object(service, "_provider_mode_enabled", return_value=True), \
-                patch.object(service, "_cdk", return_value="isolated"), \
-                patch.object(service, "_select_account_link_type", return_value=("card", None)) as selected, \
-                patch.object(service, "_paypal_options", return_value={}):
-            reply = action_service.accept_bulk_operation_action("retry", [target["id"]])
-        self.assertEqual(reply["accepted_count"], 1)
-        self.assertEqual(selected.call_args.kwargs["requested"], "card")
-        self.assertNotIn("plus", selected.call_args.kwargs["account"])
 
     def test_duplicate_legacy_source_creates_only_first_account_task(self):
         target = self.sources("plan_check", count=1)[0]

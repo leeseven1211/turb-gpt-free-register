@@ -31,9 +31,6 @@ export const menus: Record<string,string[]> = {
     "C2A",
     "链动小铺"
   ],
-  "提链": [
-    "提链"
-  ],
   "系统与维护": [
     "并发控制",
     "通用配置",
@@ -57,7 +54,6 @@ export const aliases: Record<string,string> = {
   "sub2api": "Sub2API",
   "cpa": "CPA",
   "任务中心": "任务历史保留",
-  "提链": "提链",
   "系统设置": "通用配置",
   "网站配置": "WebUI 授权"
 };
@@ -373,17 +369,11 @@ interface CachedSearchEntry {
   group?: string;
   text: string;
 }
-// 按 schema 数组引用缓存投影字段、提链平台与小写搜索索引；配置重载替换数组时自动失效回收。
+// 按 schema 数组引用缓存投影字段与小写搜索索引；配置重载替换数组时自动失效回收。
 const projectedFieldsCache = new WeakMap<readonly ConfigField[], readonly ConfigField[]>();
-const extractProvidersCache = new WeakMap<
-  readonly ConfigField[],
-  readonly (ConfigOption & {value: string; label: string; enabledKey: string})[]
->();
 const searchTextCache = new WeakMap<readonly ConfigField[], Map<string, CachedSearchEntry>>();
 
 export const menuStorageKey = 'gpt_console_config_group';
-export const providerLabels: Record<string,string> = {legacy:'虾扯蛋链',lumen_flow:'流光',huanguang:'幻光',anguang:'暗光（XXSYUN 一条龙）'};
-const legacyExtract = new Set(['EXTRACT_LINK_API_BASE','EXTRACT_LINK_CDK','EXTRACT_LINK_TYPE','EXTRACT_LINK_REQUEST_TIMEOUT','EXTRACT_LINK_EVENT_TIMEOUT']);
 export const proxyPrefixes: Record<string,string> = {'1024proxy':'PROXY_1024_','711proxy':'PROXY_711_'};
 export function fieldDomain(field: ConfigField): string {return planKeys.has(field.key) ? '注册与账号' : overridesMap.get(field.key) || field.group || '其他';}
 export function menuFor(name: string): string {
@@ -421,20 +411,6 @@ export function registrationDriverValue(value: unknown): string {
   const current=String(value??'roxy').trim().toLowerCase()||'roxy';
   return ({protocol:'protocol_oss_2',protocol_oss:'protocol_oss_2',roxy_oss:'roxy'} as Record<string,string>)[current]||current;
 }
-function readExtractProviders(fields: readonly ConfigField[]) {
-  let cached = extractProvidersCache.get(fields);
-  if (!cached) {
-    const existingKeys = new Set(fields.map(field => field.key));
-    cached = schemaOptions(fields.find(field => field.key === 'EXTRACT_LINK_DEFAULT_PROVIDER'))
-      .map(option => ({...option,value:option.value.toLowerCase(),label:providerLabels[option.value.toLowerCase()] || option.label,enabledKey:`EXTRACT_LINK_${option.value.toUpperCase()}_ENABLED`}))
-      .filter(option => existingKeys.has(option.enabledKey));
-    extractProvidersCache.set(fields, cached);
-  }
-  return cached;
-}
-export function extractProviders(fields: readonly ConfigField[]) {
-  return readExtractProviders(fields).slice();
-}
 export function subsectionFor(field: ConfigField, fields: readonly ConfigField[]): string {
   const domain = fieldDomain(field), key = field.key;
   if (domain === '邮箱 / OTP') return emailConfigSectionForKey(key)[0]!;
@@ -442,12 +418,6 @@ export function subsectionFor(field: ConfigField, fields: readonly ConfigField[]
   if (domain === '接码平台') return smsConfigSectionForKey(key)[0]!;
   if (domain === 'CPA') return cpaConfigSectionForKey(key)[0]!;
   if (domain === 'Sub2API') return sub2apiConfigSectionForKey(key)[0]!;
-  if (domain === '提链') {
-    if (key.startsWith('EXTRACT_LINK_PAYMENT_')) return '独立支付';
-    const providers = readExtractProviders(fields);
-    if (providers.some(provider => provider.enabledKey === key)) return '通用配置';
-    return providers.find(provider => provider.value === 'legacy' ? legacyExtract.has(key) || key.startsWith('EXTRACT_LINK_LEGACY_') : key.startsWith(`EXTRACT_LINK_${provider.value.toUpperCase()}_`))?.label || '通用配置';
-  }
   return '';
 }
 const subsectionOrder: Record<string,string[]> = {
@@ -458,7 +428,6 @@ const subsectionOrder: Record<string,string[]> = {
   'Sub2API':['连接','上传目标','自动同步','巡检范围'],
 };
 export function subsectionsFor(domain: string, fields: readonly ConfigField[]): string[] {
-  if (domain === '提链') return ['通用配置',...readExtractProviders(fields).map(provider => provider.label),'独立支付'];
   const available = [...new Set(readProjectedFields(fields).filter(field => field.group === domain).map(field => subsectionFor(field,fields)))].filter(Boolean);
   const order = subsectionOrder[domain] || [];
   if (domain === '代理与网络') available.unshift('任务用池');
@@ -522,10 +491,6 @@ export function findDestination(query: string, fields: readonly ConfigField[], c
 }
 export function visibleFields(owner: ConfigDraftOwner, current: Destination, searching: boolean): ConfigField[] {
   let fields = readProjectedFields(owner.fields.value).filter(field => field.group === current.domain && (!current.section || subsectionFor(field,owner.fields.value) === current.section));
-  if (current.domain === '提链' && current.section === '通用配置') {
-    const enabled = new Set(readExtractProviders(owner.fields.value).map(provider => provider.enabledKey));
-    fields = fields.filter(field => !enabled.has(field.key));
-  }
   if (current.domain === '代理与网络' && current.section === '代理来源' && !searching) {
     const source = String(owner.readField('PROXY_POOL_SOURCE') || '1024proxy');
     fields = fields.filter(field => {
@@ -563,4 +528,4 @@ export function settingGroups(domain: string, fields: ConfigField[]): {title:str
   const seen = new Set(definitions.flatMap(([,keys]) => keys));
   return [...definitions.map(([title,keys]) => ({title,fields:keys.flatMap(key => fields.find(field => field.key===key) || [])})),{title:'其他参数',fields:fields.filter(field => !seen.has(field.key))}].filter(group => group.fields.length);
 }
-export function navigationCategory(menu: string): string {return ['注册与账号','邮箱与验证码'].includes(menu) ? '业务流程' : ['代理与网络','浏览器','服务集成','提链'].includes(menu) ? '资源与服务' : '系统';}
+export function navigationCategory(menu: string): string {return ['注册与账号','邮箱与验证码'].includes(menu) ? '业务流程' : ['代理与网络','浏览器','服务集成'].includes(menu) ? '资源与服务' : '系统';}

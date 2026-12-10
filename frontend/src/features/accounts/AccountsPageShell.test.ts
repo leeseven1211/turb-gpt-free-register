@@ -5,11 +5,9 @@ import {accountRow,deferred,listResponse,presentation,readApi,realAdapter} from 
 import {createAccountActions} from './actions';
 import {teamsApi} from '../../api/teams';
 import type {AccountQueuedDependencies} from './queuedActions';
-import type {AccountInspectionDependencies} from './useAccountInspection';
 
 function c2aDependencies(){return{request:vi.fn(),notify:vi.fn(),refreshAccounts:vi.fn(),openTasks:vi.fn()};}
 function emailChangeDependencies(){return{request:vi.fn(async()=>({sources:[{value:'outlook',label:'Outlook',enabled:true}]})),notify:vi.fn(),refreshAccounts:vi.fn(),openTasks:vi.fn(),syncModalScrollLock:vi.fn()};}
-function inspectionDependencies():AccountInspectionDependencies{return{request:vi.fn(async()=>({items:[],total:0})),notify:vi.fn(),operationWorkers:()=>4,randomUUID:()=> 'inspection-key',refreshAccounts:vi.fn(),refreshSummary:vi.fn(),openTask:vi.fn(),openTasks:vi.fn(),formatDateTime:String};}
 
 let wrapper:ReturnType<typeof mount>;
 beforeEach(()=>{
@@ -26,7 +24,7 @@ it('toolbar keeps in-flight downloads disabled across list refresh and applies c
   wrapper=mount(AccountsPageShell,{attachTo:document.body,props:{adapter:realAdapter(),api,presentation,
     callbacks:{invoke:legacy,openDetail:vi.fn()},detailApi:{roxyProfile:vi.fn()},detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},syncModalScrollLock:vi.fn(),
     initialCapabilities:{},
-    c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),inspectionDependencies:inspectionDependencies(),actions}});
+    c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),actions}});
   const vm=wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
   vm.setVisible(true);await flushPromises();
   await wrapper.get<HTMLInputElement>('.account-row-check').setValue(true);await flushPromises();
@@ -85,7 +83,7 @@ it.each([
     adapter:realAdapter(),api,presentation,callbacks:{invoke:legacy,openDetail:vi.fn()},
     detailApi:{roxyProfile:vi.fn()},detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},
     syncModalScrollLock:vi.fn(),initialCapabilities:{},c2aDependencies:c2aDependencies(),
-    emailChangeDependencies:emailChangeDependencies(),inspectionDependencies:inspectionDependencies(),actions,
+    emailChangeDependencies:emailChangeDependencies(),actions,
   }});
   const vm=wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
   vm.setVisible(true);
@@ -153,7 +151,7 @@ it('浏览器标签往返后空闲密码复制按钮保留键盘焦点',async()=
     adapter:realAdapter(),api,presentation,callbacks:{invoke:vi.fn(),openDetail:vi.fn()},
     detailApi:{roxyProfile:vi.fn()},detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},
     syncModalScrollLock:vi.fn(),initialCapabilities:{},c2aDependencies:c2aDependencies(),
-    emailChangeDependencies:emailChangeDependencies(),inspectionDependencies:inspectionDependencies(),
+    emailChangeDependencies:emailChangeDependencies(),
     actions:{isSupported:()=>false,isPending:()=>false,invoke:vi.fn(),setVisible:vi.fn(),dispose:vi.fn()},
   }});
   (wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>).setVisible(true);
@@ -194,7 +192,7 @@ it('封号扫描产生首个未发现结果时，风险筛选立即提供该选�
     callbacks: {invoke: vi.fn(), openDetail: vi.fn()},
     detailApi: {roxyProfile: vi.fn()}, detailPresentation: {renderBody: () => '', sourceLabel: () => ''},
     syncModalScrollLock: vi.fn(), initialCapabilities: {}, c2aDependencies: c2aDependencies(),
-    emailChangeDependencies: emailChangeDependencies(), inspectionDependencies: inspectionDependencies(),
+    emailChangeDependencies: emailChangeDependencies(),
     actions: {isSupported: () => false, isPending: () => false, invoke: vi.fn(), setVisible: vi.fn(), dispose: vi.fn()},
   }});
   const vm = wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
@@ -226,7 +224,7 @@ it('账号全部导入成功时向页面通知保留成功类型',async()=>{
   wrapper=mount(AccountsPageShell,{attachTo:document.body,props:{adapter:realAdapter(),api,presentation,
     callbacks:{invoke:vi.fn(),openDetail:vi.fn(),notify},detailApi:{roxyProfile:vi.fn()},
     detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},syncModalScrollLock:vi.fn(),initialCapabilities:{},
-    c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),inspectionDependencies:inspectionDependencies(),
+    c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),
     actions:{isSupported:()=>false,isPending:()=>false,invoke:vi.fn(),setVisible:vi.fn(),dispose:vi.fn()}}});
   (wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>).setVisible(true);
   await flushPromises();
@@ -243,7 +241,7 @@ it('list and legacy facade share one Vue drawer while page changes preserve its 
   wrapper=mount(AccountsPageShell,{attachTo:document.body,props:{adapter:realAdapter(),api,presentation,
     callbacks:{invoke:vi.fn(),openDetail:oldOpen,notify},detailApi:{roxyProfile},
     detailPresentation:{renderBody:row=>`<p>${row.email}</p>`,sourceLabel:()=>''},syncModalScrollLock:lock,
-    initialCapabilities:{},c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),inspectionDependencies:inspectionDependencies(),actions:{isSupported:()=>false,isPending:()=>false,invoke:vi.fn(),setVisible:vi.fn(),dispose:vi.fn()}}});
+    initialCapabilities:{},c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),actions:{isSupported:()=>false,isPending:()=>false,invoke:vi.fn(),setVisible:vi.fn(),dispose:vi.fn()}}});
   const vm=wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
   vm.setVisible(true);await flushPromises();
   const trigger=wrapper.get<HTMLButtonElement>('[data-account-detail-id="1"]');
@@ -270,26 +268,18 @@ it('list and legacy facade share one Vue drawer while page changes preserve its 
   expect(document.getElementById('accountDetailDrawer')?.classList.contains('hidden')).toBe(true);
   expect(notify).not.toHaveBeenCalled();expect(lock).toHaveBeenCalled();
 });
-it('routes supported actions once and keeps inspection dialogs on the same page owner',async()=>{
-  const {api}=readApi(),legacy=vi.fn(),invoke=vi.fn(),inspection=inspectionDependencies();
+it('只派发一次保留的账号动作',async()=>{
+  const {api}=readApi(),legacy=vi.fn(),invoke=vi.fn();
   wrapper=mount(AccountsPageShell,{attachTo:document.body,props:{adapter:realAdapter(),api,presentation,
     callbacks:{invoke:legacy,openDetail:vi.fn()},detailApi:{roxyProfile:vi.fn()},detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},syncModalScrollLock:vi.fn(),
-    initialCapabilities:{},c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),inspectionDependencies:inspection,actions:{isSupported:action=>action==='copySelectedAccountEmails',isPending:()=>true,invoke,setVisible:vi.fn(),dispose:vi.fn()}}});
+    initialCapabilities:{},c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),actions:{isSupported:action=>action==='copySelectedAccountEmails',isPending:()=>true,invoke,setVisible:vi.fn(),dispose:vi.fn()}}});
   const vm=wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
   vm.setVisible(true);await flushPromises();
   const context=vm.getActionContext();
   await vm.invokeAction('copySelectedAccountEmails',context);
   expect(invoke).toHaveBeenCalledOnce();expect(legacy).not.toHaveBeenCalled();
   expect(vm.isActionPending('copySelectedAccountEmails')).toBe(true);
-  const trigger=document.createElement('button');document.body.append(trigger);trigger.focus();
-  vm.openInspectionStart({...context,archived:'only'},trigger);await flushPromises();
-  expect(document.querySelectorAll('#accountInspectionStart')).toHaveLength(1);
-  expect(document.querySelector<HTMLDialogElement>('#accountInspectionStart')?.open).toBe(true);
-  expect(document.querySelector('#accountInspectionScope')?.textContent).toContain('已归档');
-  vm.closeInspection('start');await flushPromises();expect(document.activeElement).toBe(trigger);
-  vm.openInspectionHistory(trigger);await flushPromises();
-  expect(inspection.request).toHaveBeenCalledWith('/api/accounts/inspections?page=1',expect.objectContaining({signal:expect.any(AbortSignal)}));
-  vm.closeInspection();await flushPromises();expect(document.querySelector<HTMLDialogElement>('#accountInspectionHistory')?.open).toBe(false);
+
 });
 it('账号页可查询未确认的受理回执并打开原执行记录', async () => {
   sessionStorage.clear();
@@ -299,7 +289,7 @@ it('账号页可查询未确认的受理回执并打开原执行记录', async (
     .mockResolvedValueOnce({ok:true,found:true,items:[{task_id:'71',run_id:'72'}]});
   const openReceiptTask=vi.fn();
   const queued:AccountQueuedDependencies={
-    refresh:vi.fn(),pollStatuses:vi.fn(),refreshSummary:vi.fn(),reloadTasks:vi.fn(),
+    refresh:vi.fn(),pollStatuses:vi.fn(),refreshSummary:vi.fn(),
     configuredLiveCheckDriver:()=>null,operationWorkers:()=>1,readConfig:vi.fn(),fallbackConfig:()=>[],
     openReceiptTask,openAccountTaskLog:vi.fn(),openLiveLog:vi.fn(),openTasks:vi.fn(),getRowSnapshot:()=>undefined,
     isOwnerActive:()=>true,clearScheduled:vi.fn(),
@@ -310,7 +300,7 @@ it('账号页可查询未确认的受理回执并打开原执行记录', async (
     callbacks:{invoke:vi.fn(),openDetail:vi.fn()},detailApi:{roxyProfile:vi.fn()},
     detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},syncModalScrollLock:vi.fn(),
     initialCapabilities:{},
-    c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),inspectionDependencies:inspectionDependencies(),actions}});
+    c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),actions}});
   const vm=wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
   vm.setVisible(true);
   await flushPromises();
@@ -341,7 +331,7 @@ async function mountTeamCandidateShell(){
     callbacks:{invoke:vi.fn(),openDetail:vi.fn(),notify},detailApi:{roxyProfile:vi.fn()},
     detailPresentation:{renderBody:()=>'',sourceLabel:()=>''},syncModalScrollLock:vi.fn(),
     initialCapabilities:{},c2aDependencies:c2aDependencies(),emailChangeDependencies:emailChangeDependencies(),
-    inspectionDependencies:inspectionDependencies(),
+
     actions:{isSupported:()=>false,isPending:()=>false,invoke:vi.fn(),setVisible:vi.fn(),dispose:vi.fn()}}});
   const vm=wrapper.vm as unknown as InstanceType<typeof AccountsPageShell>;
   vm.setVisible(true);

@@ -63,8 +63,7 @@ class OperationGatewayDispatcherTests(PostgresTestCase):
         store.reset_ready()
         store.init()
         values = policy_values({})
-        values.update(GLOBAL_TASK_WORKERS=10, EXTRACT_LINK_WORKERS=10, MAINTENANCE_CHECK_WORKERS=10,
-                      EXTRACT_LINK_LEGACY_CONCURRENCY=10, EXTRACT_LINK_HUANGUANG_CONCURRENCY=10)
+        values.update(GLOBAL_TASK_WORKERS=10, MAINTENANCE_CHECK_WORKERS=10)
         runtime_config.write_values({key: str(value) for key, value in values.items()}, activate=True, source="test")
         for name in ("maintenance_test", "maintenance_capacity_test", "maintenance_capacity_reject_test", "maintenance_deferred_test"):
             concurrency.register_admission_alias(name, "maintenance_check")
@@ -185,16 +184,16 @@ class OperationGatewayDispatcherTests(PostgresTestCase):
 
         self.assertEqual([7001], submitted)
 
-    def test_provider_capacity_skips_full_provider_without_blocking_other_provider(self):
+    def test_resource_capacity_skips_full_resource_without_blocking_another_resource(self):
         from core.operations import task_gateway
 
         submitted = []
         callbacks = []
         completed = set()
         rows = [
-            {"id": 7101, "task_type": "maintenance_capacity_test", "source_system": "native_operations", "data": {"provider_id": "lumen_flow"}},
-            {"id": 7102, "task_type": "maintenance_capacity_test", "source_system": "native_operations", "data": {"provider_id": "lumen_flow"}},
-            {"id": 7103, "task_type": "maintenance_capacity_test", "source_system": "native_operations", "data": {"provider_id": "huanguang"}},
+            {"id": 7101, "task_type": "maintenance_capacity_test", "source_system": "native_operations", "data": {"resource_id": "resource_a"}},
+            {"id": 7102, "task_type": "maintenance_capacity_test", "source_system": "native_operations", "data": {"resource_id": "resource_a"}},
+            {"id": 7103, "task_type": "maintenance_capacity_test", "source_system": "native_operations", "data": {"resource_id": "resource_b"}},
         ]
 
         Future = partial(_UnstartedDispatchFuture, callbacks)
@@ -220,7 +219,7 @@ class OperationGatewayDispatcherTests(PostgresTestCase):
                 task_gateway.register_dispatch_handler(
                     "maintenance_capacity_test",
                     lambda _run_id: None,
-                    dispatch_capacity_key=lambda run: run["data"]["provider_id"],
+                    dispatch_capacity_key=lambda run: run["data"]["resource_id"],
                     dispatch_capacity_limit=lambda _key: 1,
                 )
                 self.assertEqual(2, task_gateway.dispatch_registered_once(limit=10))
@@ -237,13 +236,13 @@ class OperationGatewayDispatcherTests(PostgresTestCase):
 
         self.assertEqual([7101, 7103, 7102], submitted)
 
-    def test_provider_capacity_is_released_when_executor_rejects_submission(self):
+    def test_resource_capacity_is_released_when_executor_rejects_submission(self):
         from core.operations import task_gateway
 
         submitted = []
         rows = [
-            {"id": 7201, "task_type": "maintenance_capacity_reject_test", "source_system": "native_operations", "data": {"provider_id": "lumen_flow"}},
-            {"id": 7202, "task_type": "maintenance_capacity_reject_test", "source_system": "native_operations", "data": {"provider_id": "lumen_flow"}},
+            {"id": 7201, "task_type": "maintenance_capacity_reject_test", "source_system": "native_operations", "data": {"resource_id": "resource_a"}},
+            {"id": 7202, "task_type": "maintenance_capacity_reject_test", "source_system": "native_operations", "data": {"resource_id": "resource_a"}},
         ]
 
         Future = _UnstartedDispatchFuture
@@ -267,7 +266,7 @@ class OperationGatewayDispatcherTests(PostgresTestCase):
                 task_gateway.register_dispatch_handler(
                     "maintenance_capacity_reject_test",
                     lambda _run_id: None,
-                    dispatch_capacity_key=lambda run: run["data"]["provider_id"],
+                    dispatch_capacity_key=lambda run: run["data"]["resource_id"],
                     dispatch_capacity_limit=lambda _key: 1,
                 )
                 self.assertEqual(1, task_gateway.dispatch_registered_once(limit=10))
@@ -322,53 +321,6 @@ class OperationGatewayDispatcherTests(PostgresTestCase):
                 task_gateway.stop_dependency_dispatcher(timeout=2)
         self.assertIn("dependency_scheduler_unavailable", captured.output[0])
 
-    def test_single_slot_rotates_initial_and_huanguang_continuation(self):
-        from core.operations import task_gateway
-
-        submitted, callbacks = [], []
-        rows = [
-            {"id": 7301, "task_type": "extract_link", "source_system": "native_operations", "data": {"provider_id": "huanguang"}},
-            {"id": 7302, "task_type": "extract_link", "source_system": "native_operations", "data": {"provider_id": "huanguang", "extract_poll_continuation": True}},
-        ]
-
-        Future = partial(_UnstartedDispatchFuture, callbacks)
-
-        class Executor:
-            def available_slots(self):
-                return 1
-
-            def try_submit(self, _handler, run_id):
-                submitted.append(run_id)
-                return Future()
-
-        def list_runs(**kwargs):
-            return sorted(rows, key=lambda row: row["data"].get("extract_poll_continuation", False)
-                          != kwargs.get("prioritize_continuations", False))
-
-        with (
-            patch.object(task_gateway, "_operation", return_value=SimpleNamespace(list_dispatchable_runs=list_runs)),
-            patch.object(task_gateway, "_executor", return_value=Executor()),
-            patch.object(task_gateway, "_extract_executor", return_value=Executor()),
-            patch.object(task_gateway, "_DISPATCH_HANDLERS", {}),
-        ):
-            previous = task_gateway._run_handler_snapshot()[0].get("extract_link")
-            previous_capacity = task_gateway._run_handler_snapshot()[1].get("extract_link")
-            try:
-                task_gateway.register_dispatch_handler("extract_link", lambda _run_id: None,
-                    dispatch_capacity_key=lambda _run: "huanguang", dispatch_capacity_limit=lambda _key: 1)
-                for _ in range(4):
-                    self.assertEqual(1, task_gateway.dispatch_registered_once(limit=10))
-                    callbacks[-1](None)
-            finally:
-                task_gateway.unregister_dispatch_handler("extract_link")
-                if previous:
-                    task_gateway.register_dispatch_handler("extract_link", previous[0], source_systems=previous[1],
-                        dispatch_capacity_key=previous_capacity[0] if previous_capacity else None,
-                        dispatch_capacity_limit=previous_capacity[1] if previous_capacity else None)
-                for row in rows:
-                    task_gateway.release_dispatch(row["id"])
-        self.assertEqual({7301, 7302}, set(submitted[:2]))
-        self.assertEqual([submitted[0], submitted[1], submitted[0], submitted[1]], submitted)
 
     def test_deferred_handler_returns_without_terminal_finish(self):
         from core.operations import task_gateway
@@ -389,7 +341,7 @@ class OperationGatewayDispatcherTests(PostgresTestCase):
 
         def handler(context):
             self.assertFalse(context.deferred)
-            context.defer(delay_seconds=5, reason="等待远端状态", data={"extract_poll_continuation": True})
+            context.defer(delay_seconds=5, reason="等待远端状态", data={"deferred_poll": True})
             self.assertTrue(context.deferred)
 
         try:
@@ -406,122 +358,10 @@ class OperationGatewayDispatcherTests(PostgresTestCase):
             self.assertEqual(0, cur.fetchone()["n"])
         self.assertEqual("deferred", result["status"])
         self.assertEqual("queued", queued["status"])
-        self.assertTrue(queued["data"]["extract_poll_continuation"])
+        self.assertTrue(queued["data"]["deferred_poll"])
 
-    def test_continuations_use_two_slots_without_hiding_initial_work(self):
-        from core.operations import task_gateway
 
-        submitted, callbacks = [], []
-        rows = [
-            {"id": number, "task_type": "extract_link", "source_system": "native_operations", "data": {
-                "provider_id": "huanguang", "extract_poll_continuation": number < 7490}}
-            for number in range(7400, 7500)
-        ]
 
-        Future = partial(_UnstartedDispatchFuture, callbacks)
-
-        class Executor:
-            def available_slots(self):
-                return 10
-
-            def try_submit(self, _handler, run_id):
-                submitted.append(run_id)
-                return Future()
-
-        def list_runs(**kwargs):
-            continuation, initial = rows[:90], rows[90:]
-            if not kwargs.get("prioritize_continuations", False):
-                continuation, initial = initial, continuation
-            mixed = [row for pair in zip(continuation, initial) for row in pair]
-            mixed.extend(continuation[len(initial):])
-            return mixed[:kwargs["limit"]]
-
-        previous = task_gateway._run_handler_snapshot()[0].get("extract_link")
-        previous_capacity = task_gateway._run_handler_snapshot()[1].get("extract_link")
-        try:
-            with (
-                patch.object(task_gateway, "_operation", return_value=SimpleNamespace(list_dispatchable_runs=list_runs)),
-                patch.object(task_gateway, "_executor", return_value=Executor()),
-                patch.object(task_gateway, "_extract_executor", return_value=Executor()),
-            ):
-                task_gateway.register_dispatch_handler("extract_link", lambda _run_id: None,
-                    dispatch_capacity_key=lambda _run: {"huanguang": 10, "batch:1": 10},
-                    dispatch_capacity_limit=lambda _key: 10)
-                # 持久公平游标可能让刚登记的另一队列等下一轮，随后补齐空闲容量。
-                dispatched = sum(task_gateway.dispatch_registered_once(limit=64) for _ in range(3))
-                self.assertEqual(10, dispatched)
-                self.assertEqual(2, sum(run_id < 7490 for run_id in submitted))
-                self.assertEqual(8, sum(run_id >= 7490 for run_id in submitted))
-        finally:
-            for callback in callbacks:
-                callback(None)
-            task_gateway.unregister_dispatch_handler("extract_link")
-            if previous:
-                task_gateway.register_dispatch_handler("extract_link", previous[0], source_systems=previous[1],
-                    dispatch_capacity_key=previous_capacity[0] if previous_capacity else None,
-                    dispatch_capacity_limit=previous_capacity[1] if previous_capacity else None)
-            for row in rows:
-                task_gateway.release_dispatch(row["id"])
-
-    def test_legacy_continuation_capacity_preserves_initial_slots(self):
-        from core.operations import task_gateway
-
-        continuation = {"id": 7501, "task_type": "extract_link", "data": {
-            "provider_id": "legacy", "extract_poll_continuation": True}}
-        initial = {"id": 7504, "task_type": "extract_link", "data": {"provider_id": "legacy"}}
-        capacity = (lambda _run: {"legacy": 10}, lambda _key: 10)
-        with patch.object(task_gateway, "_operation", return_value=SimpleNamespace()):
-            self.assertTrue(task_gateway.admit_operation_run(continuation, capacity))
-            self.assertTrue(task_gateway.admit_operation_run({**continuation, "id": 7502}, capacity))
-            denied = task_gateway.admit_operation_run({**continuation, "id": 7503}, capacity)
-            self.assertIn("provider_capacity", denied.blocked_by)
-            self.assertTrue(task_gateway.admit_operation_run(initial, capacity))
-
-    def test_single_slot_rotates_initial_and_legacy_continuation(self):
-        from core.operations import task_gateway
-
-        submitted, callbacks = [], []
-        rows = [
-            {"id": 9301, "task_type": "extract_link", "source_system": "native_operations", "data": {"provider_id": "legacy"}},
-            {"id": 9302, "task_type": "extract_link", "source_system": "native_operations", "data": {"provider_id": "legacy", "extract_poll_continuation": True}},
-        ]
-
-        Future = partial(_UnstartedDispatchFuture, callbacks)
-
-        class Executor:
-            def available_slots(self):
-                return 1
-
-            def try_submit(self, _handler, run_id):
-                submitted.append(run_id)
-                return Future()
-
-        def list_runs(**kwargs):
-            return sorted(rows, key=lambda row: row["data"].get("extract_poll_continuation", False)
-                          != kwargs.get("prioritize_continuations", False))
-
-        previous = task_gateway._run_handler_snapshot()[0].get("extract_link")
-        previous_capacity = task_gateway._run_handler_snapshot()[1].get("extract_link")
-        try:
-            with (patch.object(task_gateway, "_operation", return_value=SimpleNamespace(list_dispatchable_runs=list_runs)),
-                  patch.object(task_gateway, "_executor", return_value=Executor()),
-                  patch.object(task_gateway, "_extract_executor", return_value=Executor()),
-                  patch.object(task_gateway, "_DISPATCH_HANDLERS", {})):
-                task_gateway.register_dispatch_handler("extract_link", lambda _run_id: None,
-                    dispatch_capacity_key=lambda _run: "legacy", dispatch_capacity_limit=lambda _key: 1)
-                for _ in range(4):
-                    self.assertEqual(1, task_gateway.dispatch_registered_once(limit=10))
-                    callbacks[-1](None)
-            self.assertEqual({9301, 9302}, set(submitted[:2]))
-            self.assertEqual([submitted[0], submitted[1], submitted[0], submitted[1]], submitted)
-        finally:
-            task_gateway.unregister_dispatch_handler("extract_link")
-            if previous:
-                task_gateway.register_dispatch_handler("extract_link", previous[0], source_systems=previous[1],
-                    dispatch_capacity_key=previous_capacity[0] if previous_capacity else None,
-                    dispatch_capacity_limit=previous_capacity[1] if previous_capacity else None)
-            for row in rows:
-                task_gateway.release_dispatch(row["id"])
 
     def test_schema_config_snapshot_object_is_consumed_without_defining_config(self):
         from core.codex import operation_service as codex_operation_service

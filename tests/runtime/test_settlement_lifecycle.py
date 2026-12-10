@@ -378,9 +378,9 @@ class SettlementLifecycleTests(unittest.TestCase):
         self.assertNotIn('private', repr(value))
 
     def test_executor_join_ignores_coordinator_owned_counts(self):
-        pools = [SimpleNamespace(close_runtime=lambda timeout: True) for _ in range(2)]
+        pool = SimpleNamespace(close_runtime=lambda timeout: True)
         modules = {
-            'core.operations.executor': SimpleNamespace(executor=pools[0], extract_executor=pools[1]),
+            'core.operations.executor': SimpleNamespace(executor=pool),
             'core.registration.service': SimpleNamespace(close_runtime_executor=lambda timeout: True),
         }
         import core.operations

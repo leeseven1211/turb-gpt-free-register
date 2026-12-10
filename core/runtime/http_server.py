@@ -17,12 +17,10 @@ from .request_timing import RequestTiming, current_request_timing
 AUDITED_WAITRESS_VERSION = '3.0.2'
 _SLOW_REQUEST_SECONDS = 1.0
 _OBSERVED_API_PATHS = frozenset({
-    '/api/accounts', '/api/accounts/inspections', '/api/accounts/plan-check-status',
+    '/api/accounts', '/api/accounts/plan-check-status',
     '/api/bulk/batches', '/api/bulk/catalog', '/api/bulk/query-facets',
     '/api/capabilities', '/api/codex', '/api/config', '/api/dashboard',
     '/api/email-derivation/allocations', '/api/email-derivation/summary',
-    '/api/extract-workbench/analytics', '/api/extract-workbench/batches',
-    '/api/extract-workbench/config', '/api/extract-workbench/summary', '/api/extract-workbench/tasks',
     '/api/jobs', '/api/operations', '/api/outlook', '/api/proxy-pool',
     '/api/proxy-traffic/current', '/api/proxy-traffic/history', '/api/proxy-traffic/summary',
     '/api/proxy-traffic/traffic', '/api/summary', '/api/ui-settings',
@@ -30,7 +28,6 @@ _OBSERVED_API_PATHS = frozenset({
 _OBSERVED_API_GROUPS = {
     '/api/accounts/': '/api/accounts/*',
     '/api/bulk/': '/api/bulk/*',
-    '/api/extract-workbench/': '/api/extract-workbench/*',
     '/api/jobs/': '/api/jobs/*',
     '/api/operations/': '/api/operations/*',
 }

@@ -5,7 +5,7 @@ from core import db
 from core.accounts import query
 from core.sales import store as sales
 from core.storage import admin_repository as admin, postgres, records
-from core.storage.accounts import inspections
+from core.storage.accounts import cleanup
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 
@@ -30,7 +30,7 @@ class AccountSalesVisibilityTests(PostgresTestCase):
         for facets in (listed["facets"], admin.account_query_facets(ACTIVE_SCOPE)):
             self.assertEqual(len(expected), sum(row["count"] for row in facets.get("source", [])))
         for where, params in (query.compile_query(ACTIVE_SCOPE),
-                              inspections.scope_predicate("0", "non_plus", "non_team")):
+                              cleanup.scope_predicate("0", "non_plus", "non_team")):
             with postgres.connect() as conn, conn.cursor() as cur:
                 cur.execute(f"SELECT a.id FROM {postgres.qualified('registered_accounts')} a "
                             f"WHERE {where} ORDER BY a.id DESC", params)

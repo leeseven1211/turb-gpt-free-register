@@ -118,18 +118,16 @@ class ExecutionPermitTests(PostgresTestCase):
         self.assertIn("global_capacity", self.admit("codex:overflow", "codex_retry").blocked_by)
         self.assertEqual(10, concurrency.get_concurrency_status()["global"]["occupied"])
 
-    def test_batch_provider_and_account_scopes_are_atomic(self):
+    def test_batch_and_account_scopes_are_atomic(self):
         self.policy(GLOBAL_TASK_WORKERS=4)
-        first = self.admit("one", "extract_link", batch_key="b1", batch_limit=1,
-                           provider_key="legacy", provider_limit=2,
+        first = self.admit("one", "plan_check", batch_key="b1", batch_limit=1,
                            extra_scopes=[{"kind": "account", "key": "a1", "limit": 1}])
         self.assertTrue(first)
-        blocked = self.admit("two", "extract_link", batch_key="b1", batch_limit=1,
-                             provider_key="legacy", provider_limit=2)
+        blocked = self.admit("two", "plan_check", batch_key="b1", batch_limit=1)
         self.assertIn("batch_capacity", blocked.blocked_by)
         self.assertEqual(1, concurrency.get_concurrency_status()["global"]["occupied"])
         self.assertIn("account_busy", self.admit("three", extra_scopes=[{"kind": "account", "key": "a1", "limit": 1}]).blocked_by)
-        self.assertTrue(self.admit("other-provider", "extract_link", provider_key="huanguang", provider_limit=1))
+        self.assertTrue(self.admit("other-batch", "plan_check", batch_key="b2", batch_limit=1))
 
     def test_same_execution_key_cannot_reenter_until_worker_exit(self):
         self.policy(GLOBAL_TASK_WORKERS=3)
@@ -180,7 +178,7 @@ class ExecutionPermitTests(PostgresTestCase):
 
     def test_global_one_nested_sync_steps_reuse_the_same_permit(self):
         self.policy(GLOBAL_TASK_WORKERS=1)
-        admitted = self.admit("inspection", "account_inspection")
+        admitted = self.admit("nested-plan", "plan_check")
         with concurrency.execution_scope(admitted.context):
             with concurrency.execution_scope(admitted.context):
                 self.assertIs(admitted.context, concurrency.current_execution())
@@ -327,17 +325,6 @@ class ExecutionPermitTests(PostgresTestCase):
         candidates = store.list_dispatchable_runs(limit=8, task_types=("live_check", "plan_check"))
         self.assertIn(later["run"]["id"], [row["id"] for row in candidates])
 
-    def test_new_work_and_saved_order_polling_alternate_persistently(self):
-        self.policy(GLOBAL_TASK_WORKERS=1)
-        first = self.admit("extract-new-1", "extract_link", metadata={"dispatch_lane": "new"})
-        self.assertFalse(self.admit("extract-new-2", "extract_link", metadata={"dispatch_lane": "new"}))
-        self.assertFalse(self.admit("extract-poll", "extract_link", metadata={"dispatch_lane": "continuation"}))
-        concurrency.release_execution(first.context)
-        self.assertIn("fairness_turn", self.admit("extract-new-2", "extract_link", metadata={"dispatch_lane": "new"}).blocked_by)
-        polling = self.admit("extract-poll", "extract_link", metadata={"dispatch_lane": "continuation"})
-        self.assertTrue(polling)
-        concurrency.release_execution(polling.context)
-        self.assertTrue(self.admit("extract-new-2", "extract_link", metadata={"dispatch_lane": "new"}))
 
     def test_cancel_and_terminal_cleanup_keep_permit_until_worker_exit(self):
         self.policy(GLOBAL_TASK_WORKERS=1)
@@ -580,15 +567,14 @@ class ExecutionPermitTests(PostgresTestCase):
 
     def test_delayed_runs_are_separate_from_ready_queue_and_unknown_types_are_visible(self):
         self.policy(GLOBAL_TASK_WORKERS=1)
-        extract = store.create_runtime_task(task_type="extract_link", account_id=None, email="", data={})
+        delayed = store.create_runtime_task(task_type="plan_check", account_id=None, email="", data={})
         regular = store.create_runtime_task(task_type="live_check", account_id=None, email="", data={})
         store.create_runtime_task(task_type="unsupported_old_task", account_id=None, email="", data={})
         with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {postgres.qualified('operation_runs')} SET next_attempt_at=now()+interval '1 hour' WHERE id=ANY(%s)", ([extract["run"]["id"], regular["run"]["id"]],))
+            cur.execute(f"UPDATE {postgres.qualified('operation_runs')} SET next_attempt_at=now()+interval '1 hour' WHERE id=ANY(%s)", ([delayed["run"]["id"], regular["run"]["id"]],))
         status = concurrency.get_concurrency_status()
         self.assertEqual(0, status["queued"])
-        self.assertEqual(1, status["scheduled"])
-        self.assertEqual(1, status["remote_waiting"])
+        self.assertEqual(2, status["scheduled"])
         self.assertEqual([{"task_type": "unsupported_old_task", "queued": 1, "code": "concurrency_policy_missing"}], status["unknown_types"])
 
     def test_gateway_single_local_slot_rotates_types_with_durable_cursor(self):
@@ -739,20 +725,6 @@ class ExecutionPermitTests(PostgresTestCase):
         self.assertFalse(result.admitted)
         self.assertIn("global_capacity", result.blocked_by)
 
-    def test_full_provider_with_more_than_a_window_of_batches_cannot_hide_another_provider(self):
-        self.policy(GLOBAL_TASK_WORKERS=3, EXTRACT_LINK_WORKERS=3)
-        current = self.admit("legacy-already-running", "extract_link", provider_key="legacy", provider_limit=1)
-        self.assertTrue(current)
-        for _ in range(70):
-            batch = store.create_runtime_batch(batch_type="extract_link", title="旧满平台批次", requested_count=1)
-            store.create_runtime_task(task_type="extract_link", account_id=None, email="", data={"provider_id": "legacy"}, batch_id=batch["id"])
-        later = store.create_runtime_task(task_type="extract_link", account_id=None, email="", data={"provider_id": "huanguang"})
-        candidates = store.list_dispatchable_runs(limit=8, task_types=("extract_link",))
-        target = next((row for row in candidates if row["id"] == later["run"]["id"]), None)
-        self.assertIsNotNone(target)
-        admitted = task_gateway.admit_operation_run(target)
-        self.assertTrue(admitted)
-        self.contexts.append(admitted.context)
 
     def test_concurrency_errors_have_fixed_classification_and_waits_are_not_failures(self):
         from core.operations.errors import classify_task_error
@@ -764,7 +736,7 @@ class ExecutionPermitTests(PostgresTestCase):
                 self.assertEqual(code, projected["code"])
                 self.assertTrue(projected["is_error"])
                 self.assertNotIn("UNK", projected["display_code"])
-        for code in ("global_capacity", "type_capacity", "batch_capacity", "provider_capacity", "account_busy",
+        for code in ("global_capacity", "type_capacity", "batch_capacity", "account_busy",
                      "execution_active", "fairness_turn", "concurrency_policy_migration_required"):
             with self.subTest(wait=code):
                 projected = classify_task_error(code, error_code=code)
@@ -790,26 +762,6 @@ class ExecutionPermitTests(PostgresTestCase):
         self.assertEqual(2, limits["registration:stable"])
         self.assertEqual(4, limits["butler-import:stable"])
 
-    def test_xxsyun_lane_requires_saved_remote_order_and_preserves_business_flag(self):
-        self.policy(GLOBAL_TASK_WORKERS=3)
-        task_ids = []
-        for index, remote_order in enumerate(("saved-order", None)):
-            task = store.create_runtime_task(task_type="extract_link", account_id=None, email="", data={
-                "provider_id": "legacy", "payment_source": "xxsyun", "workbench_action": "sync_status",
-                "extract_poll_continuation": False,
-            })
-            task_ids.append(task["run"]["id"])
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"""INSERT INTO {postgres.qualified('extract_link_payment_orders')}
-                    (task_id,origin_run_id,extract_provider_id,extract_job_id,material_job_id,payment_provider,
-                     attempt_no,api_base,idempotency_key,remote_order_id,material_fingerprint,private_encrypted,submission_state)
-                    VALUES (%s,%s,'legacy','fixture-job','fixture-material','xxsyun',1,
-                            'https://fixture.test',%s,%s,'fixture-fingerprint','fixture-encrypted','unknown')""",
-                            (task["id"], task["run"]["id"], f"fixture-order-{index}", remote_order))
-        candidates = {row["id"]: row for row in store.list_dispatchable_runs(limit=8)}
-        self.assertEqual("continuation", candidates[task_ids[0]]["dispatch_lane"])
-        self.assertEqual("new", candidates[task_ids[1]]["dispatch_lane"])
-        self.assertIs(False, candidates[task_ids[0]]["data"]["extract_poll_continuation"])
 
     def test_legacy_registration_codex_worker_reuses_parent_at_global_one(self):
         from core import db

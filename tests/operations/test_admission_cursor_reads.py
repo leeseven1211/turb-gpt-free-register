@@ -38,11 +38,11 @@ class AdmissionCursorChecks(unittest.TestCase):
                     self.result = [{'scope_kind': 'global', 'scope_key': 'deployment', 'occupied': occupied}]
                 elif sql.startswith('SELECT 1 FROM operation_execution_permits'):
                     self.result = [{'one': 1}] if active else []
-                elif sql.startswith('SELECT task_type, batches, lanes'):
-                    self.result = [{'task_type': last_type, 'batches': {}, 'lanes': {}}]
+                elif sql.startswith('SELECT task_type, batches'):
+                    self.result = [{'task_type': last_type, 'batches': {}}]
                 elif sql.startswith('SELECT execution_key,task_type,batch_key'):
                     self.result = [{'execution_key': f'request:{name}', 'task_type': name, 'batch_key': '',
-                                    'scopes': scopes, 'dispatch_lane': 'new', 'blocked_by': []}
+                                    'scopes': scopes, 'blocked_by': []}
                                    for name in ('live_check', 'token_refresh')]
                 else:
                     self.result = []
@@ -78,7 +78,7 @@ class AdmissionCursorChecks(unittest.TestCase):
         self.assertEqual(1, sum(sql.startswith('INSERT INTO operation_execution_requests') for sql, _ in statements))
         self.assertIn(('UPDATE operation_execution_requests SET blocked_by=%s::jsonb WHERE execution_key=%s',
                        ('["global_capacity"]', 'request:live_check')), statements)
-        self.assertFalse(any(sql.startswith('SELECT task_type, batches, lanes') for sql, _ in statements))
+        self.assertFalse(any(sql.startswith('SELECT task_type, batches') for sql, _ in statements))
         self.assertFalse(any(sql.startswith('SELECT execution_key,task_type,batch_key') for sql, _ in statements))
 
     def test_policy_or_active_denials_do_not_read_cursor(self):
@@ -87,13 +87,13 @@ class AdmissionCursorChecks(unittest.TestCase):
             with self.subTest(kwargs=kwargs):
                 result, statements = self.admit(**kwargs)
                 self.assertEqual(expected, result['blocked_by'])
-                self.assertFalse(any(sql.startswith('SELECT task_type, batches, lanes') for sql, _ in statements))
+                self.assertFalse(any(sql.startswith('SELECT task_type, batches') for sql, _ in statements))
 
     def test_available_capacity_preserves_persisted_type_fairness(self):
         result, statements = self.admit(last_type='live_check')
         self.assertEqual({'blocked_by': ['fairness_turn']}, result)
         sql = [item[0] for item in statements]
-        cursor = [i for i, value in enumerate(sql) if value.startswith('SELECT task_type, batches, lanes')]
+        cursor = [i for i, value in enumerate(sql) if value.startswith('SELECT task_type, batches')]
         ready = [i for i, value in enumerate(sql) if value.startswith('SELECT execution_key,task_type,batch_key')]
         self.assertEqual(1, len(cursor))
         self.assertEqual(1, len(ready))
@@ -108,4 +108,4 @@ class AdmissionCursorChecks(unittest.TestCase):
         self.assertTrue(result['permit_id'])
         self.assertEqual(1, sum(sql.startswith('INSERT INTO operation_execution_permits') for sql, _ in statements))
         self.assertEqual(1, sum(sql.startswith('UPDATE operation_execution_dispatch_cursor') for sql, _ in statements))
-        self.assertEqual(1, sum(sql.startswith('SELECT task_type, batches, lanes') for sql, _ in statements))
+        self.assertEqual(1, sum(sql.startswith('SELECT task_type, batches') for sql, _ in statements))

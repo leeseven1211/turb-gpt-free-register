@@ -388,11 +388,10 @@ class AdminRepositoryTests(PostgresTestCase):
         self.assertTrue(item["plan_details_revision"])
         self.assertIs(item["plan_summary"]["promotions"][0]["stale"], True)
         rs.patch_row(rs.ACCOUNTS, item["id"], {"account_promotions": [], "plan_check_countries": [],
-            "plan_check_country_results": [], "plan_check_error": None, "extract_link_error": None})
+            "plan_check_country_results": [], "plan_check_error": None})
         refreshed = repo.list_account_statuses(repo.PageRequest(1, 10, {}), compact=True)["items"][0]
         self.assertEqual(refreshed["plan_summary"], {"promotions": [], "countries": []})
         self.assertIsNone(refreshed["plan_check_error"])
-        self.assertIsNone(refreshed["extract_link_error"])
         self.assertNotEqual(item["plan_details_revision"], refreshed["plan_details_revision"])
 
     def test_account_promotions_are_returned_by_list_and_status_projection(self):

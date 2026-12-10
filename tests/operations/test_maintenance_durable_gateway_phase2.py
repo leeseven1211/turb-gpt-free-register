@@ -10,7 +10,6 @@ from core.operations import executor as account_operation_executor
 from core import db, account_task_store
 from core.storage import postgres as postgres_store, records as record_store
 from core.accounts.deactivation import mail_scan as deactivation_mail_service
-from core.extract_link import service as extract_link_service
 from core.accounts.liveness import service as live_check_service
 from core.accounts.plans import service as plan_check_service
 from core.operations import task_gateway
@@ -86,7 +85,6 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
         live_id = self._account("snapshot-live@example.test")
         plan_id = self._account("snapshot-plan@example.test")
         mail_id = self._account("snapshot-mail@example.test", email_source="cloudflare")
-        extract_id = self._account("snapshot-extract@example.test")
 
         with (
             patch.object(live_check_service, "_captured_proxy_source", return_value="direct"),
@@ -105,25 +103,14 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
             )
         with patch.object(deactivation_mail_service, "_LOOKBACK_DAYS", 123):
             mail = deactivation_mail_service.enqueue(mail_id, trigger="manual")
-        with patch.object(extract_link_service, "_cdk", return_value="submission-secret"):
-            extract = extract_link_service.enqueue_account_extract(
-                account_id=extract_id,
-                email="snapshot-extract@example.test",
-                access_token="enqueue-token-must-not-be-stored",
-                trigger="manual",
-                link_type="pix",
-                cdk="submission-secret",
-            )
-
-        self.assertTrue(all(item.get("accepted") for item in (live, plan, mail, extract)))
-        for item in (live, plan, mail, extract):
+        self.assertTrue(all(item.get("accepted") for item in (live, plan, mail)))
+        for item in (live, plan, mail):
             run = operation.get_run(item["run_id"])
             snapshot = run["data"].get("config_snapshot")
             self.assertIsInstance(snapshot, dict)
             self.assertIn("config_snapshot_revision", snapshot)
             self.assertNotIn("access_token", run["data"])
             self.assertNotIn("cdk", run["data"])
-            self.assertNotIn("EXTRACT_LINK_CDK", snapshot)
             self.assertNotIn("EMAIL_BUTLER_API_KEY", snapshot)
             self.assertNotIn("ICLOUD_HME_API_TOKEN", snapshot)
             self.assertNotIn("PLAN_CHECK_PROXY", snapshot)
@@ -180,61 +167,6 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
         self.assertEqual("pool", acquire.call_args.kwargs["source"])
         self.assertEqual(701, operation.get_run(submitted["run_id"])["data"]["config_snapshot"]["config_snapshot_revision"])
 
-    def test_extract_handler_consumes_captured_transport_config_and_reads_cdk_on_demand(self):
-        account_id = self._account("snapshot-extract-execute@example.test")
-        snapshot = _ConfigSnapshot({
-            "EXTRACT_LINK_API_BASE": "https://snapshot.extract.invalid",
-            "EXTRACT_LINK_TYPE": "pix",
-            "EXTRACT_LINK_REQUEST_TIMEOUT": 11,
-            "EXTRACT_LINK_EVENT_TIMEOUT": 33,
-        }, revision=702)
-        with (
-            patch.object(extract_link_service, "get_config_snapshot", return_value=snapshot),
-            patch.object(extract_link_service, "_cdk", return_value="runtime-secret"),
-        ):
-            submitted = extract_link_service.enqueue_account_extract(
-                account_id=account_id,
-                email="snapshot-extract-execute@example.test",
-                access_token="enqueue-token-must-not-be-stored",
-                trigger="manual",
-                link_type="pix",
-                cdk="submission-secret",
-            )
-
-        create_seen: dict[str, object] = {}
-        events_seen: dict[str, object] = {}
-
-        def create_job(**kwargs):
-            create_seen.update(kwargs)
-            kwargs["on_request_started"]()
-            return {"job_id": "snapshot-job", "cdk_remaining": 1}
-
-        def iter_events(*, job_id, cdk, **kwargs):
-            events_seen.update({"job_id": job_id, "cdk": cdk, **kwargs})
-            return iter([("result", {"result": {"payment_method": "pix"}})])
-
-        with (
-            patch.object(extract_link_service, "_cdk", return_value="runtime-secret"),
-            patch.object(extract_link_service, "_append_log", create=True),
-            patch.object(live_check_service, "run_account_live_check_inline", return_value={
-                "accepted": True,
-                "result": {"ok": True, "status": "live"},
-            }) as preflight,
-            patch.object(extract_link_service, "_create_extract_job", side_effect=create_job),
-            patch.object(extract_link_service, "_iter_sse_events", side_effect=iter_events),
-        ):
-            result = self._run_native("extract_link", submitted["run_id"])
-
-        self.assertEqual("success", result["status"])
-        run = operation.get_run(submitted["run_id"])
-        self.assertEqual(702, run["data"]["config_snapshot"]["config_snapshot_revision"])
-        self.assertNotIn("cdk", run["data"])
-        self.assertEqual("https://snapshot.extract.invalid", create_seen["api_base"])
-        self.assertEqual(11, create_seen["request_timeout"])
-        self.assertEqual("https://snapshot.extract.invalid", events_seen["api_base"])
-        self.assertEqual(33, events_seen["event_timeout"])
-        self.assertEqual("runtime-secret", events_seen["cdk"])
-        self.assertEqual(702, preflight.call_args.kwargs["config_snapshot"]["config_snapshot_revision"])
 
     def test_deactivation_handler_uses_submission_lookback_after_global_mutation(self):
         account_id = self._account("snapshot-mail-execute@example.test", email_source="cloudflare")
@@ -305,7 +237,6 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
                 "token_refresh",
                 "plan_check",
                 "deactivation_mail",
-                "extract_link",
             }.issubset(set(task_gateway.registered_operation_types()))
         )
 
@@ -315,7 +246,7 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
         self.assertIs(plan_check_service._ACCOUNT_EXECUTOR, common)
         self.assertIsNot(plan_check_service._EXECUTOR, common)
         self.assertTrue(callable(plan_check_service._EXECUTOR.submit))
-        for service in (deactivation_mail_service, extract_link_service):
+        for service in (deactivation_mail_service,):
             self.assertFalse(hasattr(service, "_EXECUTOR"), service.__name__)
             self.assertFalse(hasattr(service, "_ACCOUNT_EXECUTOR"), service.__name__)
         self.assertFalse(hasattr(deactivation_mail_service, "_HME_QUEUE"))
@@ -1244,94 +1175,7 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
         self.assertEqual("success", operation.get_run(submitted["run_id"])["status"])
         self.assertEqual("success", db.get_account(account_id)["deactivation_mail_scan_status"])
 
-    def test_extract_native_handler_rechecks_token_and_writes_link_without_token_payload(self):
-        account_id = self._account("extract-maintenance@example.test")
-        with (
-            patch.object(extract_link_service, "_cdk", return_value="test-cdk"),
-            patch.object(extract_link_service, "_append_log", create=True),
-            patch.object(live_check_service, "run_account_live_check_inline", return_value={
-                "accepted": True,
-                "result": {"ok": True, "status": "live"},
-            }),
-            patch.object(extract_link_service, "_create_extract_job", side_effect=lambda **kwargs: (
-                kwargs["on_request_started"](),
-                {"job_id": "job-1", "cdk_remaining": 2},
-            )[1]),
-            patch.object(extract_link_service, "_iter_sse_events", return_value=iter([
-                ("result", {"result": {"long_url": "https://links.invalid/one", "payment_method": "pix"}}),
-            ])),
-            patch.object(extract_link_service.account_task_store, "create_task", side_effect=AssertionError("legacy task")),
-            patch.object(extract_link_service, "TaskReporter", side_effect=AssertionError("legacy reporter")),
-        ):
-            submitted = extract_link_service.enqueue_account_extract(
-                account_id=account_id,
-                email="extract-maintenance@example.test",
-                access_token="enqueue-token-must-not-be-stored",
-                trigger="manual",
-                link_type="pix",
-                cdk="test-cdk",
-            )
-            self.assertTrue(submitted["accepted"])
-            run = operation.get_run(submitted["run_id"])
-            self.assertNotIn("access_token", run["data"])
-            result = self._run_native("extract_link", submitted["run_id"])
 
-        self.assertEqual("success", result["status"])
-        self.assertEqual("success", operation.get_run(submitted["run_id"])["status"])
-        account = db.get_account(account_id)
-        self.assertEqual("success", account["extract_link_status"])
-        self.assertTrue(account["extract_link_ok"])
-        run = operation.get_run(submitted["run_id"])
-        self.assertEqual("extract_job_create", run["data"]["remote_intent"]["action"])
-        self.assertEqual("confirmed", run["data"]["remote_intent"]["receipt_state"])
-        self.assertEqual("confirmed", run["data"]["remote_receipt"]["outcome"])
-        receipt_events = [
-            event for event in operation.list_task_events(
-                submitted["task_id"], run_id=submitted["run_id"], limit=100,
-            )["items"]
-            if event.get("event_type") == "remote.receipt_received"
-        ]
-        self.assertEqual(2, len(receipt_events))
-
-    def test_native_extract_job_create_exception_is_request_unknown_without_retry(self):
-        account_id = self._account("extract-job-unknown@example.test")
-
-        def fail_create(**kwargs):
-            kwargs["on_request_started"]()
-            raise RuntimeError("extract service disconnected")
-
-        with (
-            patch.object(extract_link_service, "_cdk", return_value="test-cdk"),
-            patch.object(extract_link_service, "_append_log", create=True),
-            patch.object(live_check_service, "run_account_live_check_inline", return_value={
-                "accepted": True,
-                "result": {"ok": True, "status": "live"},
-            }),
-            patch.object(
-                extract_link_service,
-                "_create_extract_job",
-                side_effect=fail_create,
-            ),
-            patch.object(extract_link_service, "_iter_sse_events", side_effect=AssertionError("no SSE after unknown create")),
-            patch.object(extract_link_service, "TaskReporter", side_effect=AssertionError("native reporter")),
-        ):
-            submitted = extract_link_service.enqueue_account_extract(
-                account_id=account_id,
-                email="extract-job-unknown@example.test",
-                access_token="enqueue-token-must-not-be-stored",
-                trigger="manual",
-                link_type="pix",
-                cdk="test-cdk",
-            )
-            result = self._run_native("extract_link", submitted["run_id"])
-
-        self.assertEqual("failed", result["status"])
-        self.assertTrue(result["reconcile_required"])
-        run = operation.get_run(submitted["run_id"])
-        self.assertEqual("attention_required", run["status"])
-        self.assertEqual("unknown", run["data"]["remote_intent"]["receipt_state"])
-        self.assertEqual("unknown", run["data"]["remote_receipt"]["outcome"])
-        self.assertEqual("request_unknown", db.get_account(account_id)["extract_link_status"])
 
     def test_cancelled_queued_maintenance_run_is_not_claimed_or_executed(self):
         account_id = self._account("cancel-maintenance@example.test")

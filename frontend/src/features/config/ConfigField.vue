@@ -97,9 +97,6 @@ const baseOptions = computed<ConfigOption[]>(() => {
       ? buildCountryOptions(props.field.country_codes || [], props.field.country_names)
       : parsedSchemaOptions.value;
   if (!result.length && props.field.csv_options) result = props.field.csv_options.map(item => ({value: item, label: item}));
-  if (props.field.key === 'EXTRACT_LINK_TYPE' && props.actions?.extractTypeOptions.value.length) {
-    result = props.actions.extractTypeOptions.value;
-  }
   if (props.field.key === 'ACCOUNT_LIVE_CHECK_DRIVER' && !props.owner.readField('ACCOUNT_LIVE_CHECK_BROWSER_ENABLED')) {
     result = result.filter(item => item.value !== 'browser_roxy' || item.disabled);
   }
@@ -123,8 +120,7 @@ const options = computed<ConfigOption[]>(() => {
 const hasSelect = computed(
   () =>
     singleCountry.value ||
-    !!props.field.options?.length ||
-    (props.field.key === 'EXTRACT_LINK_TYPE' && options.value.length > 0),
+    !!props.field.options?.length,
 );
 
 const searchableSingleSelect = computed(
@@ -132,7 +128,7 @@ const searchableSingleSelect = computed(
     !multi.value &&
     !isCountry.value &&
     hasSelect.value &&
-    (singleCountry.value || props.field.key === 'EXTRACT_LINK_TYPE' || options.value.length >= 5),
+    (singleCountry.value || options.value.length >= 5),
 );
 
 const isCountryPicker = computed(
@@ -297,10 +293,6 @@ const compactHelp = computed(() => structuredHelp.value ? structuredSummary.valu
 
 const fieldActionKeys = [
   'SALES_LIANDONG_TOKEN',
-  'EXTRACT_LINK_HUANGUANG_CDK',
-  'EXTRACT_LINK_HUANGUANG_PAYMENT_CDK',
-  'EXTRACT_LINK_HUANGUANG_XXSYUN_API_KEY',
-  'EXTRACT_LINK_PAYMENT_XXSYUN_API_KEY',
 ];
 </script>
 

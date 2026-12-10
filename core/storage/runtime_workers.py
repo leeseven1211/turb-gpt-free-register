@@ -29,7 +29,7 @@ COMPONENT_NAMES = frozenset({
     'deactivation_scanner', 'at_refresher', 'codex_refresher', 'sub2api_sync',
     'sub2api_monitor', 'c2a_monitor', 'auth_context_cleanup', 'task_retention', 'email_usage_reports',
     'registration_proxy_backfill', 'email_service_sync', 'config_observer',
-    'account_executor', 'extract_executor',
+    'account_executor',
     'registration_executor', 'butler_import_dispatcher',
 })
 SETTLEMENT_COUNT_NAMES = frozenset({'settlement_pending', 'resource_pending', 'permit_pending',

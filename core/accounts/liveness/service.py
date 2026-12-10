@@ -2560,17 +2560,13 @@ def register_maintenance_operation_handlers() -> bool:
     """
     from core.accounts.deactivation import mail_scan as deactivation_mail_service
     from core.accounts.email_change import service as email_change_service
-    from core.extract_link import service as extract_link_service
     from core.accounts.plans import service as plan_check_service
 
-    from core.accounts.inspection import service as account_inspection_service
 
     registered = (
-        account_inspection_service.register_operation_handlers(),
         register_operation_handlers(),
         plan_check_service.register_operation_handlers(),
         deactivation_mail_service.register_operation_handlers(),
-        extract_link_service.register_operation_handlers(),
         email_change_service.register_operation_handlers(),
     )
     return all(registered)

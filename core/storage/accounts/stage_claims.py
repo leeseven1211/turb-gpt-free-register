@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
-"""账号阶段原子抢占、状态流转与恢复仓储（plan_check / extract_link / live_check）。"""
+"""账号阶段原子抢占、状态流转与恢复仓储（plan_check / live_check）。"""
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta
 from typing import Any, Iterable
 
@@ -11,7 +10,6 @@ from core.storage._common import (
     _PLAN_CHECK_QUEUE_STALE_SECONDS,
     _PLAN_CHECK_STALE_SECONDS,
     _now,
-    _patch_account,
 )
 
 
@@ -184,131 +182,6 @@ def mark_account_plan_check_skipped(acc_id: int) -> bool:
         "plan_check_error": None,
     })
     return True
-
-
-def claim_account_extract(acc_id: int, trigger: str = "manual", link_type: str = "pix", *, conn=None) -> bool:
-    """原子占用账号提链任务；已有未超时任务时返回 False。"""
-    now = _now()
-    return _claim_account_stage(acc_id, "extract_link", {
-        "extract_link_status": "queued",
-        "extract_link_ok": False,
-        "extract_link_trigger": str(trigger or "manual"),
-        "extract_link_type": str(link_type or "pix").lower(),
-        "extract_link_queued_at": now,
-        "extract_link_started_at": None,
-        "extract_link_completed_at": None,
-        "extract_link_error": None,
-        "extract_link_message": "已入队",
-        "updated_at": now,
-    }, **({"conn": conn} if conn is not None else {}))
-
-
-def mark_account_extract_running(acc_id: int) -> bool:
-    """把提链任务标记为运行中。"""
-    now = _now()
-    return _mark_account_stage_running(acc_id, "extract_link", {
-        "extract_link_status": "running",
-        "extract_link_started_at": now,
-        "extract_link_error": None,
-        "extract_link_message": "任务运行中",
-        "updated_at": now,
-    })
-
-
-def update_account_extract(acc_id: int, result: dict | None = None, *, conn=None) -> bool:
-    """更新账号提链任务结果/进度。"""
-    result = result or {}
-    if conn is None and record_store.get_row(record_store.ACCOUNTS, int(acc_id)) is None:
-        return False
-    now = _now()
-    status = str(result.get("status") or ("success" if result.get("ok") else "failed"))
-    ok = bool(result.get("ok")) and status == "success"
-    changes: dict[str, Any] = {
-        "extract_link_status": status,
-        "extract_link_ok": ok,
-        "extract_link_checked_at": result.get("checked_at") or now,
-        "extract_link_error": None if ok or status == "running" else result.get("error"),
-        "updated_at": now,
-    }
-    if status in {"success", "failed", "stopped"}:
-        changes["extract_link_completed_at"] = now
-    for key in ("message", "job_id", "link_type", "cdk_remaining"):
-        if result.get(key) is not None:
-            changes[f"extract_link_{key}"] = result.get(key)
-    payload = result.get("result") if isinstance(result.get("result"), dict) else {}
-    if payload:
-        changes.update({
-            "extract_link_long_url": payload.get("long_url"),
-            "extract_link_copy_paste": payload.get("copy_paste"),
-            "extract_link_image_url_png": payload.get("image_url_png"),
-            "extract_link_image_url_svg": payload.get("image_url_svg"),
-            "extract_link_payment_method": payload.get("payment_method"),
-            "extract_link_payment_link_type": payload.get("payment_link_type"),
-            "extract_link_expires_at": payload.get("expires_at"),
-            "extract_link_result_json": json.dumps(payload, ensure_ascii=False),
-        })
-        if payload.get("cdk_remaining") is not None:
-            changes["extract_link_cdk_remaining"] = payload.get("cdk_remaining")
-    return _patch_account(int(acc_id), changes, **({"conn": conn} if conn is not None else {}))
-
-
-def mark_extract_link_type_failed(acc_id: int, link_type: str, error: str | None = None) -> bool:
-    """记录某账号已失败的提链类型，后续提炼自动跳过该类型。"""
-    normalized = str(link_type or "").strip().lower()
-    if not normalized:
-        return False
-    row = record_store.get_row(record_store.ACCOUNTS, int(acc_id))
-    if row is None:
-        return False
-    failed = row.get("extract_link_failed_types")
-    if isinstance(failed, str):
-        try:
-            failed = json.loads(failed)
-        except (TypeError, ValueError):
-            failed = []
-    if not isinstance(failed, list):
-        failed = []
-    failed_types = {
-        str(item or "").strip().lower()
-        for item in failed
-        if str(item or "").strip()
-    }
-    failed_types.add(normalized)
-    changes = {
-        "extract_link_failed_types": sorted(failed_types),
-        "extract_link_last_failed_type": normalized,
-        "extract_link_last_failed_at": _now(),
-        "updated_at": _now(),
-    }
-    if error:
-        changes["extract_link_last_failed_error"] = str(error)[:500]
-    return _patch_account(acc_id, changes)
-
-
-def recover_interrupted_extract_links(
-    *, excluded_account_ids: Iterable[int] | None = None,
-) -> int:
-    """服务启动时恢复上次进程中断的提链状态。"""
-    now = _now()
-    excluded = sorted({int(item) for item in (excluded_account_ids or ())})
-    where = '"extract_link_status" IN (%s, %s)'
-    params: list[Any] = ["queued", "running"]
-    if excluded:
-        where += ' AND "id" <> ALL(%s)'
-        params.append(excluded)
-    recovered = record_store.patch_rows_where(
-        record_store.ACCOUNTS,
-        changes={
-            "extract_link_status": "failed",
-            "extract_link_ok": False,
-            "extract_link_error": "WebUI 重启导致提链任务中断，请重新提链",
-            "extract_link_completed_at": now,
-            "updated_at": now,
-        },
-        where=where,
-        params=params,
-    )
-    return recovered
 
 
 def claim_account_live_check(acc_id: int, trigger: str = "manual", *, conn=None) -> bool:

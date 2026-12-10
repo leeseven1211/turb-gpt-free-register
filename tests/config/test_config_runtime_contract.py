@@ -19,10 +19,6 @@ from core.registration import service as registration_service
 # 对应 registration_service/live_check_service 的换线边界、chatgpt_plan 和
 # plan_check_service 的请求边界，以及 codex_token_refresh_service 的调度边界。
 RUNTIME_RANGES = (
-    ("EXTRACT_LINK_BATCH_WORKERS", 1, 50),
-    ("EXTRACT_LINK_LEGACY_CONCURRENCY", 1, 50),
-    ("EXTRACT_LINK_LUMEN_FLOW_CONCURRENCY", 1, 50),
-    ("EXTRACT_LINK_HUANGUANG_CONCURRENCY", 1, 50),
     ("REGISTRATION_PROXY_RETRIES", 0, 3),
     ("REGISTRATION_PROXY_RETRY_DELAY", 0, 10.0),
     ("ACCOUNT_ACTION_PROXY_RETRIES", 0, 3),
@@ -71,9 +67,6 @@ def test_missing_runtime_settings_are_schema_fields_with_explicit_restart_semant
         "EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS": (5, 3600),
         "EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS": (1, 365),
         "OUTLOOK_API_BASE": (None, None),
-        "EXTRACT_LINK_QUEUE_LIMIT": (1, 5000),
-        "EXTRACT_LINK_REQUEST_TIMEOUT": (5, 300),
-        "EXTRACT_LINK_EVENT_TIMEOUT": (30, 900),
     }
     fields = schema.CONFIG_SCHEMA
     for key, (lower, upper) in expected.items():
@@ -81,54 +74,10 @@ def test_missing_runtime_settings_are_schema_fields_with_explicit_restart_semant
         assert field.hot_edit == "restart" if key in {
             "AT_REFRESH_BEFORE_HOURS", "AT_REFRESH_INITIAL_DELAY_SECONDS",
             "AT_REFRESH_MAX_PER_CYCLE", "EMAIL_BUTLER_RISK_SCAN_INITIAL_DELAY_SECONDS",
-            "EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS", "EXTRACT_LINK_QUEUE_LIMIT",
+            "EMAIL_BUTLER_RISK_SCAN_LOOKBACK_DAYS",
         } else field.hot_edit == "safe"
         if lower is not None:
             assert (field.min_value, field.max_value) == (lower, upper)
-
-
-def test_extract_provider_payment_switches_are_editable_and_auto_payment_defaults_off():
-    fields = schema.CONFIG_SCHEMA
-    assert fields["EXTRACT_LINK_LUMEN_FLOW_ENABLED"].type == "bool"
-    assert fields["EXTRACT_LINK_LUMEN_FLOW_CDK"].secret is True
-    assert schema.schema_default("EXTRACT_LINK_DEFAULT_MODE") == "extract_only"
-    assert schema.schema_default("EXTRACT_LINK_AUTO_PAYMENT_ENABLED") is False
-    assert schema.schema_default("EXTRACT_LINK_LUMEN_FLOW_AUTO_PAYMENT_ENABLED") is False
-    assert schema.schema_default("EXTRACT_LINK_DEFAULT_PROVIDER") == "legacy"
-    assert schema.schema_default("EXTRACT_LINK_ENABLED") is True
-    assert schema.schema_default("EXTRACT_LINK_LEGACY_ENABLED") is True
-    assert schema.schema_default("EXTRACT_LINK_LEGACY_CONCURRENCY") == 1
-    assert schema.schema_default("EXTRACT_LINK_HUANGUANG_ENABLED") is False
-    for provider in ("LEGACY", "LUMEN_FLOW", "HUANGUANG"):
-        assert fields[f"EXTRACT_LINK_{provider}_CONCURRENCY"].type == "int"
-        assert fields[f"EXTRACT_LINK_{provider}_CONCURRENCY"].range == {"min": 1, "max": 50}
-
-
-def test_extract_link_legacy_environment_names_are_reused_with_separate_payment_cdk():
-    legacy_keys = {
-        "EXTRACT_LINK_API_BASE", "EXTRACT_LINK_CDK", "EXTRACT_LINK_TYPE",
-        "EXTRACT_LINK_REQUEST_TIMEOUT", "EXTRACT_LINK_EVENT_TIMEOUT",
-    }
-    assert legacy_keys.issubset(set(schema.CONFIG_SCHEMA.keys()))
-    legacy_connection_keys = {
-        key for key in schema.CONFIG_SCHEMA.keys()
-        if key.startswith("EXTRACT_LINK_LEGACY_") and key.endswith(("API_BASE", "CDK", "TYPE", "REQUEST_TIMEOUT", "EVENT_TIMEOUT"))
-    }
-    assert legacy_connection_keys == {"EXTRACT_LINK_LEGACY_PAYMENT_CDK"}
-
-
-def test_extract_link_cdk_values_are_never_returned_in_metadata_or_snapshot():
-    secret = "extract-link-config-test-secret"
-    with (
-        patch.object(schema, "_PUBLISHED_SNAPSHOT", None),
-        patch.object(env_loader, "read_env_file", return_value={}),
-        patch.dict("os.environ", {"EXTRACT_LINK_LUMEN_FLOW_CDK": secret}, clear=True),
-    ):
-        metadata = schema.effective_config_metadata()
-        assert next(item for item in metadata if item["key"] == "EXTRACT_LINK_LUMEN_FLOW_CDK")["value"] == ""
-        snapshot = schema.non_sensitive_snapshot().as_dict()
-        assert secret not in str(metadata)
-        assert secret not in str(snapshot)
 
 
 @pytest.mark.parametrize("key,lower,upper", RUNTIME_RANGES)

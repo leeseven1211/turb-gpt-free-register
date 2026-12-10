@@ -42,7 +42,8 @@ _UI_QUERY_R3_SCHEMA_VERSION = 6
 _SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION = 7
 _PERF_INDEXES_SCHEMA_VERSION = 8
 _ACCOUNT_FILTER_PROJECTIONS_SCHEMA_VERSION = 9
-_SCHEMA_VERSION = _ACCOUNT_FILTER_PROJECTIONS_SCHEMA_VERSION
+_RETIRED_FEATURES_SCHEMA_VERSION = 10
+_SCHEMA_VERSION = _RETIRED_FEATURES_SCHEMA_VERSION
 _SCHEMA_MIGRATIONS = "record_store_schema_migrations"
 
 
@@ -157,7 +158,6 @@ ACCOUNTS = TableSpec(
         "plan_check_ok": "BOOLEAN",
         "plan_last_success_at": "TEXT",
         "live_check_status": "TEXT",
-        "extract_link_status": "TEXT",
         "deactivation_mail_scan_status": "TEXT",
         "token_expires_at": "TEXT",
         # /api/auth/session 的完整响应。与 access_token 分列，便于后续恢复
@@ -264,7 +264,6 @@ ACCOUNTS = TableSpec(
         ("codex_credential_state",),
         ("codex_execution_status",),
         ("live_check_status",),
-        ("extract_link_status",),
         ("token_expires_at",),
         ("account_has_access_token",),
         ("account_has_password",),
@@ -1469,9 +1468,13 @@ def ensure_record_schema(conn) -> None:
         with conn.cursor() as cur:
             ensure_columns(cur, ACCOUNTS)
 
+    if _RETIRED_FEATURES_SCHEMA_VERSION not in applied:
+        from core.storage.retired_features import apply_retirement
+        apply_retirement(conn)
+
     with conn.cursor() as cur:
         cur.execute(
-            f"INSERT INTO {table} (version) VALUES (%s), (%s), (%s), (%s), (%s), (%s), (%s), (%s), (%s) ON CONFLICT DO NOTHING",
+            f"INSERT INTO {table} (version) VALUES (%s), (%s), (%s), (%s), (%s), (%s), (%s), (%s), (%s), (%s) ON CONFLICT DO NOTHING",
             (
                 _BASE_SCHEMA_VERSION,
                 _EMAIL_INVENTORY_SCHEMA_VERSION,
@@ -1482,6 +1485,7 @@ def ensure_record_schema(conn) -> None:
                 _SNAPSHOT_PRESENCE_NULL_SAFETY_SCHEMA_VERSION,
                 _PERF_INDEXES_SCHEMA_VERSION,
                 _ACCOUNT_FILTER_PROJECTIONS_SCHEMA_VERSION,
+                _RETIRED_FEATURES_SCHEMA_VERSION,
             ),
         )
 
@@ -1498,6 +1502,9 @@ def init() -> None:
             return
         with _connect() as conn:
             ensure_record_schema(conn)
+        # 文件删除只消费上一笔已提交事务的精确清单；失败保留进度，下次启动重试。
+        from core.storage.retired_features import drain_pending_files
+        drain_pending_files()
         _READY_KEY = ready_key
         _FORCE_SCHEMA_CHECK = False
 

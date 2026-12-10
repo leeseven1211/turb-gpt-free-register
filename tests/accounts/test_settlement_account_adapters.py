@@ -259,7 +259,6 @@ def test_plan_success_pending_does_not_overwrite_saved_plan():
         patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
         patch.object(plans, "_query_account_plan", return_value={"ok": True, "current_plan_type": "plus"}) as query,
         patch.object(plans.db, "update_account_plan_check", return_value=True) as writeback,
-        patch.object(plans, "_reconcile_extract_payment_after_plan"),
         patch.object(plans, "_log_plan_result"),
     ):
         with pytest.raises(Pending):
@@ -414,7 +413,6 @@ def test_plan_late_route_failure_retains_frozen_success_and_exact_handle():
         patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
         patch.object(plans, "_query_account_plan", return_value={"ok": True, "current_plan_type": "plus"}) as query,
         patch.object(plans.db, "update_account_plan_check", return_value=True) as writeback,
-        patch.object(plans, "_reconcile_extract_payment_after_plan"),
         patch.object(plans, "_log_plan_result"),
     ):
         with pytest.raises(task_gateway.OperationSettlementPending):

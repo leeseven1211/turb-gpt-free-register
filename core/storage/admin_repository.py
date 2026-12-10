@@ -816,7 +816,7 @@ def list_account_statuses(
         "plus_promo_promotion_type_label", "plan_check_ok", "plan_last_success_at",
         "codex_status", "codex_credential_state", "codex_execution_status",
         "codex_last_run_status", "codex_active_run_id",
-        "plan_check_status", "extract_link_status", "deactivation_mail_scan_status", "updated_at",
+        "plan_check_status", "deactivation_mail_scan_status", "updated_at",
     )
     selected = ", ".join(f"a.{postgres_store.quote_identifier(name)}" for name in fields)
     selected += (
@@ -858,7 +858,7 @@ def list_account_statuses(
         "quota_status", "quota_checked_at", "quota_http_status", "quota_error",
         "quota_type", "quota_windows", "quota_last_success_at",
         "billing_period", "billing_currency", "discount_amount", "discount_type", "discount_expires_at",
-        "discount_promo_campaign_id", "extract_link_status", "extract_link_ok", "extract_link_type",
+        "discount_promo_campaign_id",
         "plus_promo_eligible", "plus_promo_kind", "plus_discount_eligible",
         "plus_promo_campaign_id", "plus_promo_title", "plus_promo_summary",
         "plus_promo_discount_percentage", "plus_promo_duration_num_periods",
@@ -867,9 +867,7 @@ def list_account_statuses(
         "plus_trial_discount_percentage", "plus_trial_duration_num_periods",
         "plus_trial_duration_period", "plus_trial_promotion_type_label",
         "account_promotions", "promotion_query_snapshot", "plan_check_countries", "plan_check_country_results", "plan_check_partial",
-        "extract_link_message", "extract_link_error", "extract_link_long_url", "extract_link_copy_paste",
-        "extract_link_failed_types", "extract_link_last_failed_type", "extract_link_last_failed_at",
-        "extract_link_image_url_png", "extract_link_image_url_svg", "extract_link_expires_at", "codex_status",
+        "codex_status",
         "codex_credential_state", "codex_execution_status", "codex_last_run_status", "codex_active_run_id",
         "codex_error", "access_token", "account_status", "account_status_reason", "account_status_at",
         "updated_at", "deactivation_mail_scan_status", "deactivation_mail_detected",
@@ -927,7 +925,7 @@ def list_account_statuses(
                 countries.append(summary)
             item["plan_summary"] = {"promotions": promotions(details["account_promotions"]), "countries": countries}
             # 可清空字段必须显式返回，不能让上一轮错误/状态留在页面。
-            for key in ("plan_check_error", "extract_link_error", "extract_link_message", "codex_error"):
+            for key in ("plan_check_error", "codex_error"):
                 item[key] = row.get(key)
         items.append(item)
     return {

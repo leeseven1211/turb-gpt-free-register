@@ -40,7 +40,7 @@ class RoxyFailureCauseTests(unittest.TestCase):
             ("RuntimeError: 其他错误，浏览器导航失败：path=-", "registration"),
             ("TimeoutError: 浏览器导航失败：path=-", "registration"),
             ("RuntimeError: 浏览器导航失败：path=-；其他原因", "registration"),
-            ("RuntimeError: 浏览器导航失败：path=-", "extract_link"),
+            ("RuntimeError: 浏览器导航失败：path=-", "plan_check"),
         ):
             with self.subTest(raw=raw, task_type=task_type):
                 info = classify_task_error(raw, task_type=task_type)
@@ -57,7 +57,7 @@ class RoxyFailureCauseTests(unittest.TestCase):
 
     def test_native_cloudflare_text_requires_the_complete_generated_evidence(self):
         for raw, task_type in (
-            (_CF_NATIVE_ERROR, "extract_link"),
+            (_CF_NATIVE_ERROR, "plan_check"),
             (_CF_NATIVE_ERROR.replace("HTTP 403", "HTTP 200"), "registration"),
             (_CF_NATIVE_ERROR.replace("; auth_cloudflare_challenge:", "; 其他原因:"), "registration"),
             (_CF_NATIVE_ERROR.split("; ", 1)[0], "registration"),
@@ -115,7 +115,7 @@ class RoxyFailureCauseTests(unittest.TestCase):
 
     def test_submission_conflict_requires_exact_generated_exception_and_registration(self):
         for raw, task_type in (
-            (_CONFLICT, "extract_link"),
+            (_CONFLICT, "plan_check"),
             (_CONFLICT, "twofa_retry"),
             (_CONFLICT.replace("ValueError", "RuntimeError"), "registration"),
             ("ValueError: 当前 Run 仍有未决浏览器提交", "registration"),
@@ -171,6 +171,6 @@ class RoxyFailureCauseTests(unittest.TestCase):
                 info = classify_task_error(raw, task_type="registration")
                 self.assertNotEqual("account_create_registration_disallowed", (info or {}).get("code"))
         info = classify_task_error(
-            _PROFILE_PREFIX + '{"code":"registration_disallowed"}' + _PROFILE_SUFFIX, task_type="extract_link",
+            _PROFILE_PREFIX + '{"code":"registration_disallowed"}' + _PROFILE_SUFFIX, task_type="plan_check",
         )
         self.assertNotEqual("account_create_registration_disallowed", (info or {}).get("code"))

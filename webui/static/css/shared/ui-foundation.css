@@ -1419,28 +1419,6 @@ main:has(> #tab-accounts[data-module-view="tasks"]:not(.hidden)) {
   display: none;
 }
 
-/* 套餐列同时承载提炼结果；该状态不能被账号行的单行扫描规则隐藏。 */
-.accounts-table-v2 .col-plan > .acc-v2-sub {
-  display: inline-block;
-  margin: 0 0 0 4px;
-  max-width: none;
-  overflow: visible;
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
-.accounts-table-v2 .col-plan .extract-link-cell .pill.status-failed {
-  min-width: 0;
-  padding-left: 6px;
-  padding-right: 6px;
-  font-size: 12px;
-}
-
-.accounts-table-v2 .col-plan .extract-link-cell {
-  margin-top: 0;
-  white-space: nowrap;
-}
-
 /* Token 单元格只显示一个可点击状态；状态按钮本身负责复制完整 Token。 */
 .accounts-table-v2 .col-token {
   width: 126px;
@@ -1492,8 +1470,7 @@ main:has(> #tab-accounts[data-module-view="tasks"]:not(.hidden)) {
   opacity: .62;
 }
 
-.accounts-table-v2 .status-action-cell,
-.accounts-table-v2 .extract-link-cell {
+.accounts-table-v2 .status-action-cell {
   flex-wrap: nowrap;
   gap: 5px;
   margin-top: 0;
@@ -1571,8 +1548,7 @@ table[data-resizable-table="accounts"] {
     white-space: nowrap;
   }
 
-  #accountsPanelV2 table[data-resizable-table="accounts"] .status-action-cell,
-  #accountsPanelV2 table[data-resizable-table="accounts"] .extract-link-cell {
+  #accountsPanelV2 table[data-resizable-table="accounts"] .status-action-cell {
     flex-wrap: nowrap;
     gap: 2px;
     max-width: 100%;
@@ -1622,8 +1598,7 @@ table[data-resizable-table="codex"] {
 }
 
 /* Dialogs and feedback */
-#liveLogPanel:not(.hidden),
-#qrPanel:not(.hidden) {
+#liveLogPanel:not(.hidden) {
   border-color: var(--ui-color-border-strong);
   border-radius: var(--ui-radius-lg);
   box-shadow: 0 0 0 9999px rgba(15, 23, 42, .46), var(--ui-shadow-md);

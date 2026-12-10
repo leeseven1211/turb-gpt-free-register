@@ -42,7 +42,6 @@ PostgreSQL 仍是任务、执行与事件的唯一事实来源。JSONL 是带关
 | codex_token_refresh | 预检、刷新 Token、保存凭证 |
 | plan_check | 预检、网络、查询套餐 |
 | deactivation_mail | 预检、邮箱扫描；明确不支持、取消或失败 |
-| extract_link | 预检、Token 校验、按需刷新、提炼与远端回执 |
 | email_change | 邮箱、网络、发起换绑、按需重认证、验证码、确认及本地写回 |
 
 批次维持并发执行，汇总当前阶段与失败阶段分布。不能把批次中的并行任务误画成一条串行执行链。

@@ -9,7 +9,7 @@ import type {ConfigApi,ConfigField as Field,ConfigValue} from './contracts';
 const field=(key:string,group:string,value:ConfigValue='',extra:Partial<Field>={}):Field=>({key,group,value,label:key,type:'str',...extra});
 const disposers:(()=>void)[]=[];
 afterEach(()=>{disposers.splice(0).forEach(dispose=>dispose());localStorage.clear();});
-function setup(fields:Field[],notify=vi.fn()){const api:ConfigApi={getSchema:vi.fn(async()=>fields),save:vi.fn(async(updates)=>({ok:true,updated:Object.keys(updates),reloaded:true})),invalidate:vi.fn()};const owner=createConfigDraft({api,initialFields:fields,notify});const request=vi.fn(async()=>({items:[{type:'plus',label:'Plus'}]}));const actions=createConfigActions(owner,{request,notify});const wrapper=mount(ConfigPage,{props:{owner,actions,notify},attachTo:document.body});disposers.push(()=>{wrapper.unmount();actions.dispose();owner.dispose();});return {owner,api,actions,request,notify,wrapper};}
+function setup(fields:Field[],notify=vi.fn()){const api:ConfigApi={getSchema:vi.fn(async()=>fields),save:vi.fn(async(updates)=>({ok:true,updated:Object.keys(updates),reloaded:true})),invalidate:vi.fn()};const owner=createConfigDraft({api,initialFields:fields,notify});const request=vi.fn(async()=>({ok:true}));const actions=createConfigActions(owner,{request,notify});const wrapper=mount(ConfigPage,{props:{owner,actions,notify},attachTo:document.body});disposers.push(()=>{wrapper.unmount();actions.dispose();owner.dispose();});return {owner,api,actions,request,notify,wrapper};}
 async function search(wrapper:ReturnType<typeof mount>,value:string){await wrapper.get('#config-vue-search').setValue(value);await nextTick();}
 async function openPicker(trigger:Pick<DOMWrapper<Element>,'trigger'|'attributes'>) {
  await trigger.trigger('click');
@@ -104,7 +104,6 @@ describe('configuration renderer with one draft owner',()=>{
  it('keeps secret and composite raw drafts across navigation without browser persistence',async()=>{const {owner,wrapper}=setup([field('PROXY_POOL_WAIT_TIMEOUT','代理与网络',0,{type:'int'}),field('SMS_MAX_PRICE','接码平台',''),field('C2A_API_KEY','C2A','',{secret:true,configured:true})]);await flushPromises();await search(wrapper,'PROXY_POOL_WAIT_TIMEOUT');await wrapper.get('[data-key="PROXY_POOL_WAIT_TIMEOUT"]').setValue('timed');await wrapper.get('[aria-label="限时等待秒数"]').setValue('');expect(owner.readField('PROXY_POOL_WAIT_TIMEOUT')).toBeNull();await search(wrapper,'C2A_API_KEY');await wrapper.get('[data-key="C2A_API_KEY"]').setValue('private-draft');await search(wrapper,'SMS_MAX_PRICE');await wrapper.get('[data-key="SMS_MAX_PRICE"]').setValue('limited');await wrapper.get('[aria-label="短信价格上限"]').setValue('');await search(wrapper,'PROXY_POOL_WAIT_TIMEOUT');expect(wrapper.get('[aria-label="限时等待秒数"]').element).toHaveProperty('value','');expect(owner.readComposite('SMS_MAX_PRICE')?.mode).toBe('limited');expect(JSON.stringify(localStorage)).not.toContain('private-draft');await search(wrapper,'C2A_API_KEY');expect(wrapper.get('[data-key="C2A_API_KEY"]').element).toHaveProperty('value','private-draft');await wrapper.get('[aria-label="明确清除C2A_API_KEY"]').trigger('click');expect(owner.secretDraft('C2A_API_KEY').mode).toBe('clear');});
  it('does not replace the focused input for ordinary typing and restores field focus for validation navigation',async()=>{const {owner,wrapper}=setup([field('REGISTER_NAME','注册主链路'),field('C2A_API_BASE','C2A')]);await flushPromises();const input=wrapper.get('[data-key="REGISTER_NAME"]');(input.element as HTMLInputElement).focus();await input.setValue('abc');expect(wrapper.get('[data-key="REGISTER_NAME"]').element).toBe(input.element);expect(document.activeElement).toBe(input.element);owner.navigateField('C2A_API_BASE');await nextTick();await nextTick();expect(document.activeElement).toBe(wrapper.get('[data-key="C2A_API_BASE"]').element);});
  it('shows only selected proxy source except search; legacy values stay readonly',async()=>{const {owner,wrapper}=setup([field('PROXY_POOL_SOURCE','代理与网络','1024proxy',{options:[{value:'1024proxy',label:'1024'},{value:'711proxy',label:'711'},{value:'manual',label:'手动'}]}),field('PROXY_1024_API_URL','代理与网络'),field('PROXY_711_API_URL','代理与网络'),field('PROXY_POOL','代理与网络','',{type:'list_str_multiline'}),field('ACCOUNT_PLAN_CHECK_PROXY_MODE','代理与网络','none')]);await flushPromises();await wrapper.get('[data-config-subsection="代理来源"]').trigger('click');expect(wrapper.find('[data-key="PROXY_1024_API_URL"]').exists()).toBe(true);expect(wrapper.find('[data-key="PROXY_711_API_URL"]').exists()).toBe(false);owner.setField('PROXY_POOL_SOURCE','manual');await nextTick();expect(wrapper.find('[data-key="PROXY_POOL"]').exists()).toBe(true);await search(wrapper,'PROXY_711_API_URL');expect(wrapper.find('[data-key="PROXY_711_API_URL"]').exists()).toBe(true);await search(wrapper,'ACCOUNT_PLAN_CHECK_PROXY_MODE');expect(wrapper.text()).toContain('兼容保留');expect(wrapper.find('[data-key="ACCOUNT_PLAN_CHECK_PROXY_MODE"]').exists()).toBe(false);});
- it('maps platform picker to original enable fields and retains unknown multiselect values in order',async()=>{const {owner,wrapper}=setup([field('EXTRACT_LINK_DEFAULT_PROVIDER','提链','legacy',{options:[{value:'legacy',label:'虾扯蛋'},{value:'huanguang',label:'幻光'}]}),field('EXTRACT_LINK_LEGACY_ENABLED','提链',true,{type:'bool'}),field('EXTRACT_LINK_HUANGUANG_ENABLED','提链',false,{type:'bool'}),field('EXTRACT_LINK_HUANGUANG_CDK','提链','',{secret:true})]);await flushPromises();const picker=wrapper.findComponent({name:'ConfigChoicePicker'});await picker.vm.$emit('change',['huanguang']);expect(owner.readField('EXTRACT_LINK_LEGACY_ENABLED')).toBe(false);expect(owner.readField('EXTRACT_LINK_HUANGUANG_ENABLED')).toBe(true);expect(owner.dirtyKeys.value).not.toContain('EXTRACT_LINK_ENABLED_PROVIDERS');await search(wrapper,'EXTRACT_LINK_HUANGUANG_CDK');expect(wrapper.get('[data-config-subsection="幻光"]').attributes('aria-pressed')).toBe('true');});
  it('honors page visibility and action mounting without another draft owner',async()=>{const {actions,wrapper}=setup([field('SYSTEM_FIELD','通用配置')]);const visible=vi.spyOn(actions,'setPageActive');await wrapper.setProps({active:false});expect(visible).toHaveBeenLastCalledWith(false);expect(wrapper.find('[data-config-tool="sentinel"]').exists()).toBe(true);});
  it('honors deployment disabled fields and retains unknown select values and numeric zero',async()=>{const fields=[field('TEST','通用配置','unknown',{options:[{value:'a',label:'A'},{value:'b',label:'B'}]}),field('ZERO','通用配置',0,{type:'int'}),field('DISABLED','通用配置','',{readonly:true,reason:'当前部署不可用'})];const {owner}=setup(fields);const wrapper=mount(ConfigField,{props:{owner,field:fields[0]!}});expect(wrapper.get('select').element).toHaveProperty('value','unknown');wrapper.unmount();const zero=mount(ConfigField,{props:{owner,field:fields[1]!}});expect(zero.get('input').element).toHaveProperty('value','0');zero.unmount();const disabled=mount(ConfigField,{props:{owner,field:fields[2]!}});expect(disabled.get('fieldset').attributes()).toHaveProperty('disabled');expect(disabled.text()).toContain('当前部署不可用');disabled.unmount();});
 });
@@ -238,7 +237,7 @@ it('filters Sub2API monitor groups by name or ID while preserving selection', as
  expect(wrapper.get('[data-sub2api-monitor-group-empty]').text()).toContain('未找到匹配分组');
 });
 
-it('upgrades country, dynamic, and 5+ option single-select fields to searchable pickers', async () => {
+it('upgrades country and 5+ option single-select fields to searchable pickers', async () => {
  const {owner, wrapper} = setup([
   field('REGISTRATION_COUNTRY', '注册主链路', '', {country_codes: ['US', 'JP', 'NA']}),
   field('ACCOUNT_AT_REFRESH_COUNTRY', '刷新 AT', '', {country_codes: ['US', 'JP', 'NA']}),
@@ -253,9 +252,6 @@ it('upgrades country, dynamic, and 5+ option single-select fields to searchable 
     {value: 'sg', label: '新加坡'},
     {value: 'vn', label: '越南'},
    ],
-  }),
-  field('EXTRACT_LINK_TYPE', '提链', 'pix', {
-   options: [{value: 'pix', label: 'PIX'}, {value: 'momo', label: 'MoMo'}],
   }),
  ]);
  await flushPromises();
@@ -294,11 +290,6 @@ it('upgrades country, dynamic, and 5+ option single-select fields to searchable 
  expect(localeMenu.findAll('[data-choice]')).toHaveLength(1);
  await localeMenu.get('[data-choice]').trigger('click');
  expect(owner.readField('BROWSER_LOCALE_PROFILE')).toBe('sg');
-
- await search(wrapper, 'EXTRACT_LINK_TYPE');
- const extractMenu = await openPicker(wrapper.get('[data-key="EXTRACT_LINK_TYPE"]'));
- await extractMenu.get('input[type="search"]').setValue('plus');
- expect(extractMenu.findAll('[data-choice]')).toHaveLength(1);
 });
 
 it('allows selecting multiple registration countries as a comma-separated draft', async () => {

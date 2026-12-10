@@ -102,7 +102,7 @@ PLAN_CHECK_COUNTRIES = schema_default("PLAN_CHECK_COUNTRIES")
 PLAN_CHECK_COUNTRY_WAIT_TIMEOUT = schema_default("PLAN_CHECK_COUNTRY_WAIT_TIMEOUT")
 
 # 账号动作旧来源和固定地址仅兼容读取，实际来源由 PROXY_POOL_SOURCE 决定。
-# 第三方邮箱、短信、CPA/Sub2、提链服务和本地控制接口不使用这里的代理，避免浪费流量。
+# 第三方邮箱、短信、CPA/Sub2 和本地控制接口不使用这里的代理，避免浪费流量。
 ACCOUNT_ACTION_PROXY_MODE = "registration"
 ACCOUNT_ACTION_PROXY = ""
 

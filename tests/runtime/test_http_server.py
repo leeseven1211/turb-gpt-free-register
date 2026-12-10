@@ -123,7 +123,6 @@ class HttpServerTests(unittest.TestCase):
         self.server = HttpServer(app, host='127.0.0.1', port=0, spool_dir=Path(self.directory.name))
         self.port = self.server.start()[1]
         cases = {
-            '/api/extract-workbench/tasks?search=fixture-query': '/api/extract-workbench/tasks',
             '/api/accounts/fixture-account-id?search=fixture-query': '/api/accounts/*',
             '/api/unknown/fixture-account-id?search=fixture-query': '其他 API',
             '/static/fixture-file-name?search=fixture-query': '静态资源',

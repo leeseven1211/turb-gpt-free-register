@@ -26,7 +26,6 @@ from core.accounts import (
 )
 from core.accounts.operation_coordinator import COMPLETION_RESOURCE_FAMILY, RUNTIME_SOURCE_SYSTEM
 from core.accounts.deactivation import mail_scan as deactivation_mail_service
-from core.extract_link import service as extract_link_service
 from core.accounts.liveness import service as live_check_service
 from core import operation_task_store
 from core.accounts.plans import service as plan_check_service
@@ -341,7 +340,6 @@ def _stop_legacy_settlement_if_idle(timeout: float = 1.0) -> bool:
     """Join only our idle carrier; this is not a legacy worker shutdown."""
     global _legacy_settlement_started
     from core.operations import settlement
-    from core.operations.executor import extract_executor
     if not _legacy_settlement_started:
         return True
     # This compatibility entrypoint has no unified legacy producer stop proof.
@@ -351,8 +349,8 @@ def _stop_legacy_settlement_if_idle(timeout: float = 1.0) -> bool:
             return False
     if settlement.active_counts().get("registered"):
         return False
-    if any(int(value or 0) for carrier in (_ACCOUNT_EXECUTOR, extract_executor)
-           for key, value in carrier.runtime_status().items() if key in {"active", "accepted"}):
+    if any(int(value or 0) for key, value in _ACCOUNT_EXECUTOR.runtime_status().items()
+           if key in {"active", "accepted"}):
         return False
     deadline = time.monotonic() + max(0.0, float(timeout))
     if not settlement.drain_runtime(deadline) or not settlement.stop_runtime(deadline):

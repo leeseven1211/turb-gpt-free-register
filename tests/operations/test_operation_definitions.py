@@ -10,7 +10,6 @@ from core.operations.stages import flow_for
 
 @pytest.mark.parametrize(("task_type", "admission", "domain", "steps"), [
     ("sub2api_manual_upload", "sub2api_sync", "codex", ("preflight", "sub2api_sync", "result")),
-    ("extract_link", "extract_link", "commerce", ("preflight", "access_token", "refresh_token", "extract_link", "result")),
     ("sentinel_maintenance_check", "maintenance_check", "registration", ("preflight", "sentinel_check", "result")),
 ])
 def test_declared_owners_keep_existing_admission_and_display(task_type, admission, domain, steps):
@@ -40,3 +39,13 @@ def test_first_dynamic_admission_alias_rejects_another_valid_class(task_type, ex
 
         concurrency.register_admission_alias(task_type, expected)
         assert concurrency.resolve_admission_class(task_type).key == expected
+
+
+def test_retired_tasks_have_no_operation_or_diagnostic_entry():
+    from contracts.operation_definitions import OPERATION_TYPES
+    from core.operations.stages import TASK_TEMPLATES
+
+    retired = {"extract_link", "account_inspection", "account_inspection_batch", "account_inspection_item"}
+    assert retired.isdisjoint(OPERATION_TYPES)
+    assert retired.isdisjoint(DIAGNOSTIC_ADAPTERS)
+    assert retired.isdisjoint(TASK_TEMPLATES)

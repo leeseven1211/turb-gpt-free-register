@@ -201,7 +201,7 @@ def diagnostic_basis_sql(*, run_alias: str, source_alias: str | None = None) -> 
         extra = f"CASE WHEN {summary} IS NOT NULL THEN {_summary_basis_sql(summary, (*_SUMMARY_FIELDS, 'register_response_confirmed'))} END"
     run_summary = _summary_basis_sql(f"{run}.result_summary", _SUMMARY_FIELDS)
     old_failure = _scalar_fields_sql(f"{run}.data", (
-        "failure_stage", "failure_event_id", "failure_evidence", "provider_id", "payment_source",
+        "failure_stage", "failure_event_id", "failure_evidence",
     ))
     return (
         f"md5(jsonb_build_array({run}.source_system, {run}.source_id, {source_id}, {run}.id, {run}.task_id, "

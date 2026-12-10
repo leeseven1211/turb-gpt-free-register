@@ -380,7 +380,7 @@ M2四个功能可按领域并行，组合补全须等待owned Run上下文贯通
 - [任务存储](../../../core/storage/operations/store.py)：批次/项表、`retry_runtime_task`、当前Run选择与批次汇总。
 - [密码证据](../../../core/accounts/password_evidence.py)、[补全规划](../../../core/accounts/completion.py)、[Codex结果确认](../../../core/codex/operation_service.py)。
 - [WebUI协调](../../../webui/runtime.py)：子任务提交、依赖续接和账号动作；[任务网关](../../../core/operations/task_gateway.py)：执行注册与重跑。
-- [巡检存储](../../../core/storage/accounts/inspections.py)、[提链服务](../../../core/extract_link/service.py)：可复用批次概念及现有耦合。
+- 巡检存储（历史路径 `core/storage/accounts/inspections.py`，已退役，可通过 Git 历史查询）、提链服务（历史路径 `core/extract_link/service.py`，已退役，可通过 Git 历史查询）：可复用批次概念及现有耦合。
 - [历史保留](../../../core/operations/retention.py)、[任务流程说明](../../workflows/account-operations.md)：兼容投影、许可、恢复和清理边界。
 
 最小迁移结构、字段/索引计划、批量prepare契约、计数投影锁序和兼容回退门槛已在[详细设计](detailed-design.md)中补全。实施时仍须执行隔离数据库迁移、竞态恢复和性能验证，不能凭文档或原型声称已验收。首期不新增与用户需求无关的审批流程，不把“没有网络回执”当作必须逐账号人工核对的通用门槛。

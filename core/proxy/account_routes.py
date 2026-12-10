@@ -2,7 +2,7 @@
 """账号相关 OpenAI 功能的统一代理租约。
 
 注册任务、套餐查询、查活和 Codex OAuth 都通过本模块选择线路。
-邮箱/短信/CPA/Sub2/提链等第三方或本地服务不应使用这里的付费代理。
+邮箱/短信/CPA/Sub2等第三方或本地服务不应使用这里的付费代理。
 """
 from __future__ import annotations
 

@@ -147,27 +147,7 @@ class RetryParentReconcileManyTests(PostgresTestCase):
                         (parent["run"]["id"],))
             self.assertEqual(cur.fetchone()["n"], 0)
 
-    def test_inspection_parent_keeps_fixed_count_summary_and_reopens_audit(self):
-        parent, child = self.make_pair(parent_type="account_inspection_batch")
-        with store._connect() as conn, conn.cursor() as cur:
-            self.reconcile(cur, [parent["id"]], [child["id"]])
-            cur.execute(f"""SELECT t.status,t.next_actions,r.run_no,r.result_summary
-                FROM {store._table('operation_tasks')} t JOIN {store._table('operation_runs')} r ON r.id=t.last_run_id
-                WHERE t.id=%s""", (parent["id"],))
-            row = cur.fetchone()
-            self.assertEqual(row["status"], "waiting")
-            self.assertEqual(row["run_no"], 2)
-            self.assertEqual(row["result_summary"], {"child_count": 1, "processed_count": 0, "failed_count": 0})
-            self.assertEqual(row["next_actions"], [{"action": "cancel", "label": "停止巡检"}])
 
-    def test_inspection_current_run_replaces_previous_summary_with_fixed_counts(self):
-        parent, child = self.make_pair(parent_type="account_inspection_batch", parent_status="waiting")
-        with store._connect() as conn, conn.cursor() as cur:
-            self.reconcile(cur, [parent["id"]], [child["id"]])
-            cur.execute(f"SELECT result_summary FROM {store._table('operation_runs')} WHERE id=%s",
-                        (parent["run"]["id"],))
-            self.assertEqual(cur.fetchone()["result_summary"],
-                             {"child_count": 1, "processed_count": 0, "failed_count": 0})
 
     def test_parent_summary_hints_and_unknown_refresh_follow_original_rules(self):
         parent, child = self.make_pair(parent_status="waiting", child_status="failed")

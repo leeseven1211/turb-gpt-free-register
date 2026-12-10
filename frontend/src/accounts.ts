@@ -7,7 +7,6 @@ import type {AccountViewRow} from './features/accounts/useAccounts';
 import {createAccountActions,type AccountActionDependencies} from './features/accounts/actions';
 import {createAccountDownloads} from './features/accounts/browserDownloads';
 import {request} from './api/client';
-import type {AccountInspectionDependencies} from './features/accounts/useAccountInspection';
 import type {AccountEmailChangeDependencies} from './features/accounts/useAccountEmailChange';
 import type {C2aReimportDependencies} from './features/accounts/useC2aReimport';
 import type {AccountToolbarCapabilities} from './features/accounts/accountToolbar';
@@ -21,7 +20,6 @@ export function mountAccounts(element: HTMLElement, options: {
   detailPresentation: {renderBody(row: AccountViewRow): string; sourceLabel(value: unknown): string};
   syncModalScrollLock: () => void;
   actionDependencies: Pick<AccountActionDependencies,'notify'|'confirm'|'clipboard'|'reloadCodex'|'canInvoke'|'beginBusy'|'queued'|'setup'|'local'>;
-  inspectionDependencies: Omit<AccountInspectionDependencies,'request'>;
   emailChangeDependencies: Omit<AccountEmailChangeDependencies,'request'>;
   c2aDependencies: Omit<C2aReimportDependencies,'request'>;
   capabilities:AccountToolbarCapabilities;
@@ -34,7 +32,6 @@ export function mountAccounts(element: HTMLElement, options: {
     detailApi: createAccountDetailApi(), detailPresentation: options.detailPresentation,
     syncModalScrollLock: options.syncModalScrollLock,
     actions,
-    inspectionDependencies:{...options.inspectionDependencies,request},
     emailChangeDependencies:{...options.emailChangeDependencies,request},
     c2aDependencies:{...options.c2aDependencies,request},
     initialCapabilities:options.capabilities,

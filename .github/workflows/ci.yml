@@ -70,7 +70,7 @@ jobs:
           - name: registration-codex
             paths: "tests/registration tests/codex tests/auth tests/browser tests/network tests/rust"
           - name: email-integrations
-            paths: "tests/email tests/extract_link tests/teams tests/integrations tests/proxy tests/tools"
+            paths: "tests/email tests/teams tests/integrations tests/proxy tests/tools"
     services:
       postgres:
         image: postgres:16
@@ -125,7 +125,7 @@ jobs:
       - run: npm --prefix frontend run build
       - name: Verify checked-in page assets
         run: |
-          pages=(webui/static/dashboard/ webui/static/proxy/ webui/static/extractStats/ webui/static/emailHistory/ webui/static/bulk/ webui/static/task-center/)
+          pages=(webui/static/dashboard/ webui/static/proxy/ webui/static/emailHistory/ webui/static/bulk/ webui/static/task-center/)
           git diff --exit-code -- "${pages[@]}"
           test -z "$(git ls-files --others --exclude-standard -- "${pages[@]}")"
       - name: Verify generated assets match source

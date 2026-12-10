@@ -54,7 +54,7 @@ const failureLocation = computed(() => {
     ? (rawStage && !ignoredStages.includes(rawStage) && rawStage !== 'refresh_token' ? rawStage : classifiedStage)
     : rawStage;
   const subLabel = candidateSubStage && !ignoredStages.includes(candidateSubStage)
-    && !(autoRefreshFailed && ['refresh_token', 'plan_check', 'plan_request', 'extract_link', 'extraction'].includes(candidateSubStage))
+    && !(autoRefreshFailed && ['refresh_token', 'plan_check', 'plan_request'].includes(candidateSubStage))
     ? label('stage', candidateSubStage)
     : '';
   return subLabel && subLabel !== mainLabel ? `${mainLabel} · ${subLabel}` : mainLabel;
