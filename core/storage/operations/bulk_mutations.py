@@ -47,6 +47,7 @@ def init() -> None:
                 completed_at TIMESTAMPTZ
             )''')
             cur.execute(f'ALTER TABLE {common._table(_COMMANDS)} ADD COLUMN IF NOT EXISTS duplicate_count INTEGER NOT NULL DEFAULT 0')
+            cur.execute(f"CREATE INDEX IF NOT EXISTS idx_bulk_mutation_commands_task ON {common._table(_COMMANDS)} (task_id)")
             cur.execute(f'''CREATE TABLE IF NOT EXISTS {common._table(_RECEIPTS)} (
                 command_id BIGINT NOT NULL REFERENCES {common._table(_COMMANDS)}(id) ON DELETE CASCADE,
                 chunk_index INTEGER NOT NULL CHECK (chunk_index >= 0),

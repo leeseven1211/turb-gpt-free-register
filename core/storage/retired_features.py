@@ -498,7 +498,22 @@ class _Cleanup:
                          f"FROM jsonb_each(c.{column}) WHERE split_part(key,':',1) NOT IN "
                          "('extract_link','account_inspection','account_inspection_batch','account_inspection_item')), '{}'::jsonb)")
 
+    def ensure_task_reference_indexes(self):
+        # PostgreSQL 不会自动给引用端外键建索引；逐条删除 Task 时，FK 检查和
+        # owned-delete 守卫都需要这些前导列，避免反复扫描仍保留的业务行。
+        for name, table, column in (
+            ("idx_operation_tasks_parent", "operation_tasks", "parent_task_id"),
+            ("idx_operation_tasks_root", "operation_tasks", "root_task_id"),
+            ("idx_run_link_task", "operation_batch_run_links", "task_id"),
+            ("idx_projection_task", "operation_projection_outbox", "task_id"),
+            ("idx_bulk_mutation_commands_task", "operation_bulk_mutation_commands", "task_id"),
+        ):
+            if self.has(table, column):
+                self.run(f"CREATE INDEX IF NOT EXISTS {postgres.quote_identifier(name)} "
+                         f"ON {self.table(table)} ({postgres.quote_identifier(column)})")
+
     def final(self):
+        self.ensure_task_reference_indexes()
         # 独占表用 RESTRICT 删除，意外外部依赖会使整笔迁移回滚。
         for table in ("extract_link_payment_orders", "extract_link_provider_jobs"):
             self.run(f"DROP TABLE IF EXISTS {self.table(table)}")

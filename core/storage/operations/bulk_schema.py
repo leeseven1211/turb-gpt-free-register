@@ -203,6 +203,10 @@ CREATE INDEX IF NOT EXISTS idx_target_unsettled ON operation_batch_target_rounds
 
 CREATE INDEX IF NOT EXISTS idx_run_link_run ON operation_batch_run_links(run_id) WHERE run_id IS NOT NULL;
 
+CREATE INDEX IF NOT EXISTS idx_run_link_task ON operation_batch_run_links(task_id);
+
+CREATE INDEX IF NOT EXISTS idx_projection_task ON operation_projection_outbox(task_id);
+
 CREATE INDEX IF NOT EXISTS idx_projection_pending ON operation_projection_outbox(consumer_kind,available_at,id)
   WHERE processed_at IS NULL;
 

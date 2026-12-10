@@ -411,6 +411,8 @@ def _apply_operation_schema(cur) -> None:
         ("idx_operation_batches_created", "operation_batches", "created_at DESC"),
         ("idx_operation_tasks_created", "operation_tasks", "id DESC"),
         ("idx_operation_tasks_batch", "operation_tasks", "batch_id, id"),
+        ("idx_operation_tasks_parent", "operation_tasks", "parent_task_id"),
+        ("idx_operation_tasks_root", "operation_tasks", "root_task_id"),
         ("idx_operation_tasks_account", "operation_tasks", "account_id, id DESC"),
         ("idx_operation_tasks_status", "operation_tasks", "status, id DESC"),
         ("idx_operation_tasks_retention", "operation_tasks", "status, completed_at, id"),

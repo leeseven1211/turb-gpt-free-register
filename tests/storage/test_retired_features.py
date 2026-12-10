@@ -593,3 +593,41 @@ class RetiredFeaturesRealBulkTests(PostgresTestCase):
         self.assertEqual(self.execute("SELECT * FROM operation_selection_targets ORDER BY id"), before)
         self.assertEqual(self.execute("SELECT tgenabled FROM pg_trigger WHERE tgrelid='operation_selection_targets'::regclass AND tgname='bulk_frozen_target'"),
                          [{"tgenabled": "O"}])
+
+    def test_foreign_task_indexes_exist_for_fresh_and_upgraded_schema_without_changing_kept_tasks(self):
+        from core.storage.operations import bulk_mutations as commands
+        from core.storage.retired_features import apply_retirement
+        expected = {
+            "idx_operation_tasks_parent": ("operation_tasks", "parent_task_id"),
+            "idx_operation_tasks_root": ("operation_tasks", "root_task_id"),
+            "idx_run_link_task": ("operation_batch_run_links", "task_id"),
+            "idx_projection_task": ("operation_projection_outbox", "task_id"),
+            "idx_bulk_mutation_commands_task": ("operation_bulk_mutation_commands", "task_id"),
+        }
+        commands.init()
+        def assert_indexes():
+            rows = self.execute("""SELECT c.relname AS index_name,t.relname AS table_name,
+                i.indisvalid,i.indisready,a.attname AS leading_column,pg_get_expr(i.indpred,i.indrelid) AS predicate
+                FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid
+                JOIN pg_class t ON t.oid=i.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace
+                JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=i.indkey[0]
+                WHERE n.nspname=%s AND c.relname=ANY(%s)""", (self.schema,list(expected)))
+            self.assertEqual({row["index_name"] for row in rows}, set(expected))
+            for row in rows:
+                self.assertEqual((row["table_name"],row["leading_column"]),expected[row["index_name"]])
+                self.assertTrue(row["indisvalid"] and row["indisready"])
+                self.assertIsNone(row["predicate"], "完整索引覆盖任意非空外键值")
+        assert_indexes()
+        for name in expected:
+            self.execute(f'DROP INDEX "{name}"')
+        self.real_frozen_fixture()
+        keep_tasks = self.execute("SELECT * FROM operation_tasks WHERE id=2")
+        keep_runs = self.execute("SELECT * FROM operation_runs WHERE id=12")
+        with postgres.connect(row_factory=dict_row) as conn:
+            apply_retirement(conn)
+        assert_indexes()
+        with postgres.connect(row_factory=dict_row) as conn:
+            apply_retirement(conn)
+        assert_indexes()
+        self.assertEqual(self.execute("SELECT * FROM operation_tasks"),keep_tasks)
+        self.assertEqual(self.execute("SELECT * FROM operation_runs"),keep_runs)
