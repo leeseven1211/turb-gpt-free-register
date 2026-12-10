@@ -183,6 +183,28 @@ describe('complete email page owner',()=>{
   await w.get('input[aria-label="选择历史子邮箱 a@example.test"]').setValue(true);expect((w.get('input[aria-label="全选当前页子邮箱"]').element as HTMLInputElement).indeterminate).toBe(true);
   handlers.set('/api/email-derivation/allocations',()=>({items:[],total:0}));await w.vm.refreshHistory();await flushPromises();expect(w.get('section[aria-label="历史子邮箱"]').text()).toContain('Email Butler');expect(w.get('section[aria-label="历史子邮箱"]').text()).not.toContain('生成额度');
  });
+ it('历史表格调列宽、勾选复制与恢复列宽沿用页面状态，且不额外读取',async()=>{
+  const {w,deps,calls}=await page('derivations');
+  const history=w.get('section[aria-label="历史子邮箱"]');
+  const reads=calls.filter(call=>call.path.startsWith('/api/email-derivation/allocations?')).length;
+  const emailColumn=()=>history.findAll('colgroup col')[1]!;
+  await history.get('button[aria-label="调整子邮箱列宽，方向键调整"]').trigger('keydown',{key:'ArrowRight'});
+  expect(emailColumn().attributes('style')).toContain('258px');
+  expect(localStorage.getItem('gpt_console_table_total_derivations')).toBe('1066');
+  expect(localStorage.getItem('gpt_console_table_widths_derivations')).not.toBeNull();
+
+  await history.get('input[aria-label="选择历史子邮箱 child@example.test"]').setValue(true);
+  expect(history.get('input[aria-label="全选当前页子邮箱"]').element).toHaveProperty('checked',true);
+  await history.findAll('button').find(button=>button.text()==='复制选中')!.trigger('click');
+  await flushPromises();
+  expect(deps.clipboard).toHaveBeenCalledWith('child@example.test');
+
+  await history.findAll('button').find(button=>button.text()==='恢复列宽')!.trigger('click');
+  expect(emailColumn().attributes('style')).toContain('248px');
+  expect(localStorage.getItem('gpt_console_table_total_derivations')).toBeNull();
+  expect(localStorage.getItem('gpt_console_table_widths_derivations')).toBeNull();
+  expect(calls.filter(call=>call.path.startsWith('/api/email-derivation/allocations?'))).toHaveLength(reads);
+ });
  it('does not show zero-child parent actions or trust legacy writable history flags',async()=>{
   const {w}=await page('list',f=>{f.handlers.set('/api/email-derivation/summary',()=>({parents:[{source:'outlook',parent_id:9,child_count:0,remaining:100,enabled:true}]}));f.handlers.set('/api/email-derivation/allocations',()=>({items:[{id:1,source:'outlook',email:'readonly@example.test',state:'reserved',can_generate:true,can_disable:true,can_delete:true,capabilities:{writable:true}}],total:1}));});
   expect(w.find('button[aria-label="查看 resource@example.test 的历史子地址"]').exists()).toBe(false);
