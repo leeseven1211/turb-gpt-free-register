@@ -92,12 +92,8 @@ export function teamMemberLeaveReason(
   return '';
 }
 
-/** 普通账号接口的已确认成员关系摘要，不附加未确认邀请事实。 */
-export type AccountTeamMembershipBadge = Pick<TeamDTO, 'workspace_id' | 'name' | 'display_name' | 'role'> & {
-  team_id: TeamDecimalId;
-  membership_state: 'joined';
-  last_verified_at: Schemas['Timestamp'] | null;
-};
+// 保留旧类型入口，账号 HTTP 传输摘要由 API 层拥有。
+export type { AccountTeamMembershipBadge } from '../../api/teamBindingAccounts';
 
 export interface TeamsNavigationState {
   tab: 'teams';
