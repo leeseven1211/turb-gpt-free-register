@@ -7,22 +7,15 @@ import ListResult from '../../components/ListResult.vue';
 import { formatDateTime } from '../../shared/time';
 import type { ProxyPoolSnapshot } from './contracts';
 import { display, errorPresentation, number, object, status } from './presentation';
+import { useProxyPoolPagination } from './useProxyPoolPagination';
 const props = defineProps<{ pool: ProxyPoolSnapshot | null; loading: boolean }>();
 const emit = defineEmits<{ refresh: [] }>();
 const counts = computed(() => props.pool?.counts ?? {}),
   countries = computed(() => props.pool?.country_pools ?? []);
-const inventory = computed(() => props.pool?.items ?? []);
-const page = ref(1);
-const pageSize = ref(20);
-const tableScroll = ref<HTMLElement | null>(null);
-const lastPage = computed(() => Math.max(1, Math.ceil(inventory.value.length / pageSize.value)));
-const pageStart = computed(() => (page.value - 1) * pageSize.value);
-const visibleInventory = computed(() =>
-  inventory.value.slice(pageStart.value, pageStart.value + pageSize.value),
+const { inventory, page, pageSize, pageStart, visibleInventory } = useProxyPoolPagination(
+  () => props.pool?.items ?? [],
 );
-watch(lastPage, (last) => {
-  if (page.value > last) page.value = last;
-});
+const tableScroll = ref<HTMLElement | null>(null);
 watch([page, pageSize], () => {
   if (tableScroll.value) tableScroll.value.scrollTop = 0;
 });

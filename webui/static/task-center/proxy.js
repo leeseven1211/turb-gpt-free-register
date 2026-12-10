@@ -1,12 +1,13 @@
-import { $ as e, A as t, C as n, F as r, G as i, H as a, K as o, L as s, Q as c, S as l, _ as u, a as d, c as f, d as p, dt as m, g as h, h as g, it as _, j as v, k as y, l as b, lt as x, m as S, mt as C, n as w, pt as T, s as E, t as D, tt as O, v as k, x as A, y as j } from "./_plugin-vue_export-helper-PNBfOiF6.js";
-import { n as M, r as N, t as P } from "./ListFilterSummary-BtR7cY40.js";
+import { $ as e, A as t, C as n, F as r, G as i, H as a, K as o, L as s, Q as c, S as l, Z as u, _ as d, a as f, c as p, d as m, dt as h, g, h as _, it as v, j as y, k as b, l as x, lt as S, m as C, mt as w, n as T, pt as E, s as D, t as O, tt as k, v as A, x as j, y as M } from "./_plugin-vue_export-helper-PNBfOiF6.js";
+import { n as N, r as P, t as ee } from "./ListFilterSummary-BtR7cY40.js";
 import { t as F } from "./ListPagination-DOgERT3m.js";
 import { t as I } from "./TableState-CvomNGls.js";
 import { t as L } from "./ListResult-BaaoJ6Xw.js";
 import { n as R, t as z } from "./time-DOD6oyhP.js";
-import { n as B, t as V } from "./ColumnResizer-DEmdA7xP.js";
-import { n as H, r as U } from "./client-B5R_MNgP.js";
-import { r as ee } from "./taskIds-BlchWwUp.js";
+import { n as B } from "./pagination-Zv8HJD-5.js";
+import { n as te, t as ne } from "./ColumnResizer-DEmdA7xP.js";
+import { n as V, r as H } from "./client-B5R_MNgP.js";
+import { r as U } from "./taskIds-BlchWwUp.js";
 // src/features/proxy/presentation.ts
 function W(e, t = "—") {
 	return e == null || e === "" ? t : typeof e == "string" || typeof e == "number" ? String(e) : t;
@@ -77,7 +78,7 @@ function X(e) {
 		].includes(t) ? "success" : "neutral"
 	};
 }
-var te = {
+var re = {
 	supply_unavailable: {
 		label: "补货暂不可用",
 		evidence: "补货暂不可用"
@@ -100,7 +101,7 @@ var te = {
 	}
 };
 function Z(e) {
-	let t = W(e, ""), n = te[t];
+	let t = W(e, ""), n = re[t];
 	return n ? {
 		...n,
 		evidence: `${n.evidence}（${t}）`
@@ -109,7 +110,7 @@ function Z(e) {
 		evidence: t
 	};
 }
-function ne(e, t) {
+function ie(e, t) {
 	let n = e.registration_job_id != null && e.registration_job_id !== "";
 	if ((e.operation_task_id == null || e.operation_task_id === "") && !n) return "未关联任务";
 	let r = W(e.operation_task_type, n ? "registration" : "");
@@ -120,21 +121,21 @@ function ne(e, t) {
 		live_check: "查活"
 	}[r] || r : "未关联任务";
 }
-function re(e, t = !1) {
+function ae(e, t = !1) {
 	return [
 		["任务", e.operation_task_id],
 		["运行", e.operation_run_id],
 		...t ? [["注册 job", e.registration_job_id]] : []
 	].filter(([, e]) => e != null && e !== "").map(([e, t]) => `${e} #${W(t)}`).join(" · ") || "—";
 }
-function ie(e, t) {
+function oe(e, t) {
 	return {
-		text: ne(e, t),
-		secondary: re(e, e.operation_task_id == null || e.operation_task_id === ""),
-		title: [ne(e, t), re(e, !0)].join(" · ")
+		text: ie(e, t),
+		secondary: ae(e, e.operation_task_id == null || e.operation_task_id === ""),
+		title: [ie(e, t), ae(e, !0)].join(" · ")
 	};
 }
-function ae(e) {
+function se(e) {
 	if (e.availability !== "available" || q(e.total_bytes) == null) return {
 		text: "未采集",
 		title: "未采集"
@@ -146,7 +147,7 @@ function ae(e) {
 		title: t + (n ? "（部分字节未知）" : "")
 	};
 }
-function oe(e) {
+function ce(e) {
 	let t = G(e);
 	return [
 		"1xx",
@@ -160,7 +161,7 @@ function oe(e) {
 		return typeof n == "number" && Number.isSafeInteger(n) && n >= 0 ? [`${e}: ${n}`] : [];
 	}).join(" / ");
 }
-function se(e, t, n) {
+function le(e, t, n) {
 	let r = [], i = (e, t) => {
 		t != null && t !== "" && r.push({
 			label: e,
@@ -186,7 +187,7 @@ function se(e, t, n) {
 		["来源", t.source],
 		["字节口径", t.source === "protocol_http" ? "HTTP 传输正文；不含请求/响应头、TLS、隧道或代理商账单" : "浏览器可观测字节；不等同代理商账单"],
 		["总请求耗时", t.duration_ms == null ? null : `${W(t.duration_ms)} 毫秒`],
-		["状态族", oe(t.status_families)],
+		["状态族", ce(t.status_families)],
 		["重定向次数", t.redirect_count],
 		["解压后响应正文", t.decoded_response_bytes == null ? null : J(t.decoded_response_bytes)],
 		["字节未知请求数", t.byte_unknown_count],
@@ -202,7 +203,7 @@ function se(e, t, n) {
 		["未知数", t.unknown_count],
 		["线路租约", t.proxy_lease_id],
 		["账号", t.account_id],
-		["任务类型", ne(t, n)],
+		["任务类型", ie(t, n)],
 		["注册 job", t.registration_job_id],
 		["任务", t.operation_task_id],
 		["运行", t.operation_run_id],
@@ -226,30 +227,43 @@ function se(e, t, n) {
 	}
 	return r;
 }
+// src/features/proxy/useProxyPoolPagination.ts
+function ue(e) {
+	let t = C(e), n = k(1), r = k(20), i = C(() => B(t.value.length, r.value)), o = C(() => (n.value - 1) * r.value), s = C(() => t.value.slice(o.value, o.value + r.value));
+	return a(i, (e) => {
+		n.value > e && (n.value = e);
+	}), {
+		inventory: t,
+		page: n,
+		pageSize: r,
+		pageStart: o,
+		visibleInventory: s
+	};
+}
 // src/features/proxy/ProxyPool.vue?vue&type=script&setup=true&lang.ts
-var ce = {
+var de = {
 	class: "pt-workspace",
 	"data-proxy-module-panel": "pool"
-}, le = {
+}, fe = {
 	class: "pt-summary",
 	"aria-label": "代理池库存摘要"
-}, ue = { "data-proxy-summary": "poolCapacity" }, de = ["data-proxy-summary"], fe = {
+}, pe = { "data-proxy-summary": "poolCapacity" }, me = ["data-proxy-summary"], he = {
 	class: "ui-list pt-panel",
 	"aria-label": "独立代理池库存"
-}, pe = { class: "ui-list-toolbar pt-pool-header" }, me = { class: "ui-list-toolbar__main" }, he = {
+}, ge = { class: "ui-list-toolbar pt-pool-header" }, _e = { class: "ui-list-toolbar__main" }, ve = {
 	key: 0,
 	role: "status"
-}, ge = {
+}, ye = {
 	key: 1,
 	role: "status"
-}, _e = { class: "ui-list-toolbar__actions" }, ve = ["disabled"], ye = {
+}, be = { class: "ui-list-toolbar__actions" }, xe = ["disabled"], Se = {
 	key: 0,
 	class: "pt-country-summary",
 	"aria-label": "分国家代理池统计"
-}, be = { class: "pt-country-cards" }, xe = { class: "pt-country-metrics" }, Se = { key: 1 }, Ce = {
+}, Ce = { class: "pt-country-cards" }, we = { class: "pt-country-metrics" }, Te = { key: 1 }, Ee = {
 	class: "ui-table pt-table pt-pool-table",
 	"data-proxy-table": "pool"
-}, we = /*#__PURE__*/ D(/* @__PURE__ */ n({
+}, De = /*#__PURE__*/ O(/* @__PURE__ */ n({
 	__name: "ProxyPool",
 	props: {
 		pool: {},
@@ -257,13 +271,11 @@ var ce = {
 	},
 	emits: ["refresh"],
 	setup(e, { emit: t }) {
-		let n = e, o = t, c = S(() => n.pool?.counts ?? {}), d = S(() => n.pool?.country_pools ?? []), f = S(() => n.pool?.items ?? []), _ = O(1), v = O(20), y = O(null), b = S(() => Math.max(1, Math.ceil(f.value.length / v.value))), w = S(() => (_.value - 1) * v.value), T = S(() => f.value.slice(w.value, w.value + v.value));
-		a(b, (e) => {
-			_.value > e && (_.value = e);
-		}), a([_, v], () => {
-			y.value && (y.value.scrollTop = 0);
+		let n = e, o = t, c = C(() => n.pool?.counts ?? {}), f = C(() => n.pool?.country_pools ?? []), { inventory: p, page: v, pageSize: y, pageStart: b, visibleInventory: x } = ue(() => n.pool?.items ?? []), T = k(null);
+		a([v, y], () => {
+			T.value && (T.value.scrollTop = 0);
 		});
-		let E = S(() => `${[
+		let E = C(() => `${[
 			"fetching",
 			"checking",
 			"ready",
@@ -296,7 +308,7 @@ var ce = {
 				"shared",
 				"共享使用"
 			]
-		], N = [
+		], O = [
 			["ready", "可领取"],
 			["fetching", "补货中"],
 			["checking", "复检中"],
@@ -305,51 +317,51 @@ var ce = {
 			["rotation_wait", "等待轮换"],
 			["quarantine", "故障隔离"]
 		], P = (e) => q(e) ?? "—";
-		return (t, n) => (r(), k("div", ce, [g("div", le, [g("div", null, [n[3] ||= g("span", null, "代理池容量", -1), g("strong", ue, C(e.pool ? E.value : "—"), 1)]), (r(), k(p, null, s(D, ([t, n, r]) => g("div", { key: t }, [g("span", null, C(r), 1), g("strong", { "data-proxy-summary": t }, C(e.pool ? c.value[n] || 0 : "—"), 9, de)])), 64))]), g("section", fe, [
-			g("header", pe, [g("div", me, [n[4] ||= g("h3", null, "代理池库存", -1), e.pool ? (r(), k("span", he, [
-				A("快照包含最近 " + C(f.value.length) + " 条库存 · 最小可用 " + C(e.pool.policy.min_ready || 0) + " · 本进程等待 " + C(e.pool.waiting_local || 0) + " / 维护线程 " + C(e.pool.workers_local || 0), 1),
-				d.value.length ? (r(), k(p, { key: 0 }, [A(" · 分国家 " + C(d.value.length) + " 组", 1)], 64)) : u("", !0),
-				e.pool.capacity_warning ? (r(), k(p, { key: 1 }, [A(" · " + C(e.pool.capacity_warning), 1)], 64)) : u("", !0)
-			])) : (r(), k("span", ge, C(e.loading ? "正在加载代理池库存" : "代理池快照暂不可用"), 1))]), g("div", _e, [g("button", {
+		return (t, n) => (r(), A("div", de, [_("div", fe, [_("div", null, [n[3] ||= _("span", null, "代理池容量", -1), _("strong", pe, w(e.pool ? E.value : "—"), 1)]), (r(), A(m, null, s(D, ([t, n, r]) => _("div", { key: t }, [_("span", null, w(r), 1), _("strong", { "data-proxy-summary": t }, w(e.pool ? c.value[n] || 0 : "—"), 9, me)])), 64))]), _("section", he, [
+			_("header", ge, [_("div", _e, [n[4] ||= _("h3", null, "代理池库存", -1), e.pool ? (r(), A("span", ve, [
+				j("快照包含最近 " + w(S(p).length) + " 条库存 · 最小可用 " + w(e.pool.policy.min_ready || 0) + " · 本进程等待 " + w(e.pool.waiting_local || 0) + " / 维护线程 " + w(e.pool.workers_local || 0), 1),
+				f.value.length ? (r(), A(m, { key: 0 }, [j(" · 分国家 " + w(f.value.length) + " 组", 1)], 64)) : d("", !0),
+				e.pool.capacity_warning ? (r(), A(m, { key: 1 }, [j(" · " + w(e.pool.capacity_warning), 1)], 64)) : d("", !0)
+			])) : (r(), A("span", ye, w(e.loading ? "正在加载代理池库存" : "代理池快照暂不可用"), 1))]), _("div", be, [_("button", {
 				type: "button",
 				class: "ui-button ui-refresh-button",
 				disabled: e.loading,
 				onClick: n[0] ||= (e) => o("refresh")
-			}, C(e.loading ? "刷新中…" : "刷新"), 9, ve)])]),
-			d.value.length ? (r(), k("div", ye, [n[5] ||= g("strong", null, "分国家库存", -1), g("div", be, [(r(!0), k(p, null, s(d.value, (e, t) => (r(), k("div", {
+			}, w(e.loading ? "刷新中…" : "刷新"), 9, xe)])]),
+			f.value.length ? (r(), A("div", Se, [n[5] ||= _("strong", null, "分国家库存", -1), _("div", Ce, [(r(!0), A(m, null, s(f.value, (e, t) => (r(), A("div", {
 				key: String(e.provider) + ":" + String(e.region) + ":" + t,
 				class: "pt-country-card"
 			}, [
-				l(M, {
-					text: x(W)(e.region || e.country, "未标注"),
-					secondary: x(W)(e.provider, "未标注")
+				l(N, {
+					text: S(W)(e.region || e.country, "未标注"),
+					secondary: S(W)(e.provider, "未标注")
 				}, null, 8, ["text", "secondary"]),
-				g("div", xe, [(r(), k(p, null, s(N, ([t, n]) => g("span", {
+				_("div", we, [(r(), A(m, null, s(O, ([t, n]) => _("span", {
 					key: t,
-					class: m(["pt-country-metric", {
-						"is-nonzero": Number(x(G)(e.counts)[t]) > 0,
-						"is-warn": t === "quarantine" && Number(x(G)(e.counts)[t]) > 0
+					class: h(["pt-country-metric", {
+						"is-nonzero": Number(S(G)(e.counts)[t]) > 0,
+						"is-warn": t === "quarantine" && Number(S(G)(e.counts)[t]) > 0
 					}])
-				}, C(n) + " " + C(P(x(G)(e.counts)[t])), 3)), 64))]),
-				g("small", null, "等待 " + C(P(e.waiting_local)) + " · 目标 " + C(P(e.target_ready)), 1),
-				e.last_supply_error ? (r(), h(L, {
+				}, w(n) + " " + w(P(S(G)(e.counts)[t])), 3)), 64))]),
+				_("small", null, "等待 " + w(P(e.waiting_local)) + " · 目标 " + w(P(e.target_ready)), 1),
+				e.last_supply_error ? (r(), g(L, {
 					key: 0,
-					label: x(Z)(e.last_supply_error).label,
-					title: x(Z)(e.last_supply_error).evidence,
+					label: S(Z)(e.last_supply_error).label,
+					title: S(Z)(e.last_supply_error).evidence,
 					tone: "warning"
 				}, {
-					details: i(() => [A(C(x(Z)(e.last_supply_error).evidence), 1)]),
+					details: i(() => [j(w(S(Z)(e.last_supply_error).evidence), 1)]),
 					_: 2
-				}, 1032, ["label", "title"])) : u("", !0),
-				e.last_supply_error && Number(e.retry_after_seconds) ? (r(), k("small", Se, C(e.retry_after_seconds) + " 秒后补货", 1)) : u("", !0)
-			]))), 128))])])) : u("", !0),
-			g("div", {
+				}, 1032, ["label", "title"])) : d("", !0),
+				e.last_supply_error && Number(e.retry_after_seconds) ? (r(), A("small", Te, w(e.retry_after_seconds) + " 秒后补货", 1)) : d("", !0)
+			]))), 128))])])) : d("", !0),
+			_("div", {
 				ref_key: "tableScroll",
-				ref: y,
+				ref: T,
 				class: "ui-table-scroll pt-table-scroll",
 				tabindex: "0",
 				"aria-label": "代理池库存，可横向滚动"
-			}, [g("table", Ce, [g("thead", null, [g("tr", null, [(r(), k(p, null, s([
+			}, [_("table", Ee, [_("thead", null, [_("tr", null, [(r(), A(m, null, s([
 				"资源",
 				"状态",
 				"来源 / 国家",
@@ -357,44 +369,44 @@ var ce = {
 				"脱敏出口",
 				"校验 / 到期",
 				"最近错误"
-			], (e) => g("th", {
+			], (e) => _("th", {
 				key: e,
 				scope: "col"
-			}, C(e), 1)), 64))])]), g("tbody", null, [(r(!0), k(p, null, s(T.value, (e, t) => (r(), k("tr", { key: String(e.resource_id || w.value + t) }, [
-				g("td", null, [l(M, { text: x(W)(e.resource_id) }, null, 8, ["text"])]),
-				g("td", null, [l(L, {
-					label: x(X)(e.state).label,
-					title: x(X)(e.state).title,
-					tone: x(X)(e.state).tone
+			}, w(e), 1)), 64))])]), _("tbody", null, [(r(!0), A(m, null, s(S(x), (e, t) => (r(), A("tr", { key: String(e.resource_id || S(b) + t) }, [
+				_("td", null, [l(N, { text: S(W)(e.resource_id) }, null, 8, ["text"])]),
+				_("td", null, [l(L, {
+					label: S(X)(e.state).label,
+					title: S(X)(e.state).title,
+					tone: S(X)(e.state).tone
 				}, null, 8, [
 					"label",
 					"title",
 					"tone"
 				])]),
-				g("td", null, [l(M, {
-					text: x(W)(e.provider),
-					secondary: x(W)(e.region)
+				_("td", null, [l(N, {
+					text: S(W)(e.provider),
+					secondary: S(W)(e.region)
 				}, null, 8, ["text", "secondary"])]),
-				g("td", null, [l(M, { text: x(W)(e.endpoint) }, null, 8, ["text"])]),
-				g("td", null, [l(M, { text: x(W)(e.exit_ip) }, null, 8, ["text"])]),
-				g("td", null, [l(M, {
-					text: `校验 ${x(R)(e.checked_at)}`,
-					secondary: `到期 ${x(R)(e.expires_at)}`
+				_("td", null, [l(N, { text: S(W)(e.endpoint) }, null, 8, ["text"])]),
+				_("td", null, [l(N, { text: S(W)(e.exit_ip) }, null, 8, ["text"])]),
+				_("td", null, [l(N, {
+					text: `校验 ${S(R)(e.checked_at)}`,
+					secondary: `到期 ${S(R)(e.expires_at)}`
 				}, null, 8, ["text", "secondary"])]),
-				g("td", null, [l(L, {
-					label: x(Z)(e.last_error_code).label,
-					title: x(Z)(e.last_error_code).evidence,
+				_("td", null, [l(L, {
+					label: S(Z)(e.last_error_code).label,
+					title: S(Z)(e.last_error_code).evidence,
 					tone: e.last_error_code ? "warning" : "neutral"
-				}, j({ _: 2 }, [e.last_error_code ? {
+				}, M({ _: 2 }, [e.last_error_code ? {
 					name: "details",
-					fn: i(() => [A(C(x(Z)(e.last_error_code).evidence), 1)]),
+					fn: i(() => [j(w(S(Z)(e.last_error_code).evidence), 1)]),
 					key: "0"
 				} : void 0]), 1032, [
 					"label",
 					"title",
 					"tone"
 				])])
-			]))), 128)), f.value.length ? u("", !0) : (r(), h(I, {
+			]))), 128)), S(p).length ? d("", !0) : (r(), g(I, {
 				key: 0,
 				colspan: 7,
 				loading: e.loading && !e.pool,
@@ -406,28 +418,28 @@ var ce = {
 				"title",
 				"text"
 			]))])])], 512),
-			e.pool ? (r(), h(F, {
+			e.pool ? (r(), g(F, {
 				key: 1,
-				page: _.value,
-				"onUpdate:page": n[1] ||= (e) => _.value = e,
-				size: v.value,
-				"onUpdate:size": n[2] ||= (e) => v.value = e,
-				total: f.value.length,
+				page: S(v),
+				"onUpdate:page": n[1] ||= (e) => u(v) ? v.value = e : null,
+				size: S(y),
+				"onUpdate:size": n[2] ||= (e) => u(y) ? y.value = e : null,
+				total: S(p).length,
 				class: "pt-pool-pagination",
 				label: "代理池库存分页"
 			}, null, 8, [
 				"page",
 				"size",
 				"total"
-			])) : u("", !0)
+			])) : d("", !0)
 		])]));
 	}
-}), [["__scopeId", "data-v-0741bbd6"]]), Q = {
+}), [["__scopeId", "data-v-ab133a4d"]]), Q = {
 	search: "搜索",
 	state: "状态",
 	purpose: "用途",
 	window: "时间"
-}, Te = [
+}, Oe = [
 	{
 		value: "all",
 		label: "全部时间"
@@ -444,16 +456,16 @@ var ce = {
 		value: "7d",
 		label: "最近 7 天"
 	}
-], Ee = [
+], ke = [
 	"pending",
 	"leased",
 	"shared_pending",
 	"shared_leased",
 	"pool_leased"
 ];
-function De(e, t, n, r) {
-	if (e === "window") return Te;
-	let i = e === "purpose" ? n?.purposes ?? [] : t === "traffic" ? ["available"] : (n?.lease_states ?? []).filter((e) => t === "current" ? Ee.includes(e) : !Ee.includes(e)), a = [...new Set(i.filter((e) => typeof e == "string" && e !== "all"))];
+function Ae(e, t, n, r) {
+	if (e === "window") return Oe;
+	let i = e === "purpose" ? n?.purposes ?? [] : t === "traffic" ? ["available"] : (n?.lease_states ?? []).filter((e) => t === "current" ? ke.includes(e) : !ke.includes(e)), a = [...new Set(i.filter((e) => typeof e == "string" && e !== "all"))];
 	return r && r !== "all" && !a.includes(r) && a.push(r), [{
 		value: "all",
 		label: e === "state" ? "全部状态" : "全部用途"
@@ -462,14 +474,14 @@ function De(e, t, n, r) {
 		label: e === "state" ? X(t).label : t
 	}))];
 }
-function Oe(e, t) {
+function je(e, t) {
 	let n = [], r = (e, t, r) => n.push({
 		key: e,
 		label: `${t}：${r}`,
 		title: `${t}：${r}`,
 		removeLabel: `清除${t}筛选`
 	});
-	e.search && r("search", "搜索", e.search), e.window !== "all" && r("window", "时间", Te.find((t) => t.value === e.window)?.label || e.window), e.purpose !== "all" && r("purpose", "用途", e.purpose);
+	e.search && r("search", "搜索", e.search), e.window !== "all" && r("window", "时间", Oe.find((t) => t.value === e.window)?.label || e.window), e.purpose !== "all" && r("purpose", "用途", e.purpose);
 	for (let e of [
 		"current",
 		"history",
@@ -482,17 +494,17 @@ function Oe(e, t) {
 	return n;
 }
 // src/features/proxy/ProxyFilters.vue?vue&type=script&setup=true&lang.ts
-var ke = { class: "pt-filter-fields" }, Ae = {
+var Me = { class: "pt-filter-fields" }, Ne = {
 	key: 0,
 	class: "pt-filter-field"
-}, je = ["value"], Me = {
+}, Pe = ["value"], Fe = {
 	key: 1,
 	class: "pt-filter-field"
-}, Ne = ["value", "placeholder"], Pe = ["aria-label"], Fe = [
+}, Ie = ["value", "placeholder"], Le = ["aria-label"], Re = [
 	"data-proxy-filter-option",
 	"aria-pressed",
 	"onClick"
-], Ie = { class: "list-filter-actions" }, Le = ["disabled"], Re = /* @__PURE__ */ n({
+], ze = { class: "list-filter-actions" }, Be = ["disabled"], Ve = /* @__PURE__ */ n({
 	__name: "ProxyFilters",
 	props: {
 		column: {},
@@ -505,59 +517,59 @@ var ke = { class: "pt-filter-fields" }, Ae = {
 	},
 	emits: ["update:open", "change"],
 	setup(e, { emit: t }) {
-		let n = e, a = t, c = O("search"), l = S(() => [
+		let n = e, a = t, c = k("search"), l = C(() => [
 			"search",
 			"state",
 			...n.view === "traffic" ? [] : ["purpose"],
 			"window"
-		]), m = S(() => n.column ?? (l.value.includes(c.value) ? c.value : "search")), _ = S(() => m.value === "state" ? n.state : n.filters[m.value]), v = S(() => n.column ? _.value !== (m.value === "search" ? "" : "all") : l.value.some((e) => (e === "state" ? n.state : n.filters[e]) !== (e === "search" ? "" : "all")));
+		]), u = C(() => n.column ?? (l.value.includes(c.value) ? c.value : "search")), h = C(() => u.value === "state" ? n.state : n.filters[u.value]), v = C(() => n.column ? h.value !== (u.value === "search" ? "" : "all") : l.value.some((e) => (e === "state" ? n.state : n.filters[e]) !== (e === "search" ? "" : "all")));
 		function y(e) {
-			a("change", m.value, e), m.value !== "search" && a("update:open", !1);
+			a("change", u.value, e), u.value !== "search" && a("update:open", !1);
 		}
-		function w() {
-			a("change", m.value, m.value === "search" ? "" : "all"), a("update:open", !1);
+		function b() {
+			a("change", u.value, u.value === "search" ? "" : "all"), a("update:open", !1);
 		}
-		return (t, n) => (r(), h(N, {
-			label: e.column ? x(Q)[e.column] : "代理记录",
-			"trigger-label": e.triggerLabel || (e.column ? x(Q)[e.column] : "筛选"),
+		return (t, n) => (r(), g(P, {
+			label: e.column ? S(Q)[e.column] : "代理记录",
+			"trigger-label": e.triggerLabel || (e.column ? S(Q)[e.column] : "筛选"),
 			active: v.value,
-			summary: _.value,
+			summary: h.value,
 			open: e.open,
 			"onUpdate:open": n[4] ||= (e) => a("update:open", e)
 		}, {
-			default: i(() => [g("div", ke, [
-				e.column ? u("", !0) : (r(), k("label", Ae, [n[5] ||= A("筛选列", -1), o(g("select", {
+			default: i(() => [_("div", Me, [
+				e.column ? d("", !0) : (r(), A("label", Ne, [n[5] ||= j("筛选列", -1), o(_("select", {
 					"onUpdate:modelValue": n[0] ||= (e) => c.value = e,
 					"aria-label": "选择代理记录筛选列"
-				}, [(r(!0), k(p, null, s(l.value, (e) => (r(), k("option", {
+				}, [(r(!0), A(m, null, s(l.value, (e) => (r(), A("option", {
 					key: e,
 					value: e
-				}, C(x(Q)[e]), 9, je))), 128))], 512), [[d, c.value]])])),
-				m.value === "search" ? (r(), k("label", Me, [n[6] ||= A("搜索", -1), g("input", {
-					value: _.value,
+				}, w(S(Q)[e]), 9, Pe))), 128))], 512), [[f, c.value]])])),
+				u.value === "search" ? (r(), A("label", Fe, [n[6] ||= j("搜索", -1), _("input", {
+					value: h.value,
 					type: "search",
 					placeholder: e.view === "traffic" ? "来源、方法或关联 ID" : "账号、任务、租约或 IP",
 					"aria-label": "搜索代理记录",
 					autocomplete: "off",
 					onInput: n[1] ||= (e) => y(e.target.value),
-					onKeydown: n[2] ||= f(b((e) => a("update:open", !1), ["prevent"]), ["enter"])
-				}, null, 40, Ne)])) : (r(), k("div", {
+					onKeydown: n[2] ||= p(x((e) => a("update:open", !1), ["prevent"]), ["enter"])
+				}, null, 40, Ie)])) : (r(), A("div", {
 					key: 2,
 					class: "pt-filter-options",
 					role: "group",
-					"aria-label": x(Q)[m.value]
-				}, [(r(!0), k(p, null, s(x(De)(m.value, e.view, e.summary, _.value), (e) => (r(), k("button", {
+					"aria-label": S(Q)[u.value]
+				}, [(r(!0), A(m, null, s(S(Ae)(u.value, e.view, e.summary, h.value), (e) => (r(), A("button", {
 					key: e.value,
 					type: "button",
 					"data-proxy-filter-option": e.value,
-					"aria-pressed": e.value === _.value,
+					"aria-pressed": e.value === h.value,
 					onClick: (t) => y(e.value)
-				}, C(e.label), 9, Fe))), 128))], 8, Pe)),
-				g("div", Ie, [g("button", {
+				}, w(e.label), 9, Re))), 128))], 8, Le)),
+				_("div", ze, [_("button", {
 					type: "button",
-					disabled: _.value === (m.value === "search" ? "" : "all"),
-					onClick: w
-				}, " 清除此列", 8, Le), g("button", {
+					disabled: h.value === (u.value === "search" ? "" : "all"),
+					onClick: b
+				}, " 清除此列", 8, Be), _("button", {
 					type: "button",
 					class: "list-filter-primary",
 					onClick: n[3] ||= (e) => a("update:open", !1)
@@ -572,7 +584,7 @@ var ke = { class: "pt-filter-fields" }, Ae = {
 			"open"
 		]));
 	}
-}), ze = ["aria-label", "aria-busy"], Be = ["data-proxy-table"], Ve = { class: "ui-sr-only" }, He = { key: 1 }, Ue = ["onClick"], We = { key: 1 }, Ge = ["onClick"], Ke = { key: 1 }, qe = /* @__PURE__ */ n({
+}), He = ["aria-label", "aria-busy"], Ue = ["data-proxy-table"], We = { class: "ui-sr-only" }, Ge = { key: 1 }, Ke = ["onClick"], qe = { key: 1 }, Je = ["onClick"], Ye = { key: 1 }, Xe = /* @__PURE__ */ n({
 	__name: "ProxyRecordsTable",
 	props: {
 		view: {},
@@ -594,7 +606,7 @@ var ke = { class: "pt-filter-fields" }, Ae = {
 		"retry"
 	],
 	setup(e, { expose: n, emit: i }) {
-		let o = e, c = i, d = {
+		let o = e, c = i, u = {
 			current: [
 				145,
 				144,
@@ -629,17 +641,17 @@ var ke = { class: "pt-filter-fields" }, Ae = {
 			current: "proxyCurrent",
 			history: "proxyHistory",
 			traffic: "proxyTraffic"
-		}[o.view], m = B({
-			defaults: d[o.view],
+		}[o.view], p = te({
+			defaults: u[o.view],
 			storageKey: "gpt_console_table_widths_" + f,
 			totalStorageKey: "gpt_console_table_total_" + f,
 			min: 28,
 			max: 2e3
-		}), _ = O(), v = o.scrollRevision;
+		}), h = k(), v = o.scrollRevision;
 		a(() => [o.items, o.scrollRevision], async () => {
-			o.scrollRevision !== v && (v = o.scrollRevision, await t(), _.value && (_.value.scrollTop = 0));
+			o.scrollRevision !== v && (v = o.scrollRevision, await t(), h.value && (h.value.scrollTop = 0));
 		});
-		let b = S(() => o.view === "traffic" ? [
+		let y = C(() => o.view === "traffic" ? [
 			{
 				label: "来源",
 				filter: "search"
@@ -680,12 +692,12 @@ var ke = { class: "pt-filter-fields" }, Ae = {
 				label: "时间",
 				filter: "window"
 			}]
-		]), w = S(() => ({
+		]), x = C(() => ({
 			current: "当前租约",
 			history: "线路历史",
 			traffic: "请求流量"
 		})[o.view]);
-		function E(e) {
+		function T(e) {
 			let t = R(e.acquired_at), n = e[o.view === "history" ? "released_at" : "expires_at"];
 			return {
 				text: t,
@@ -696,27 +708,27 @@ var ke = { class: "pt-filter-fields" }, Ae = {
 		function D(e, t) {
 			o.view !== "current" && c("detail", o.view, e, t.currentTarget);
 		}
-		return n({ resetColumns: m.resetColumns }), (t, n) => (r(), k("div", {
+		return n({ resetColumns: p.resetColumns }), (t, n) => (r(), A("div", {
 			ref_key: "scroll",
-			ref: _,
+			ref: h,
 			class: "ui-table-scroll pt-table-scroll",
 			tabindex: "0",
-			"aria-label": `${w.value}列表，可横向滚动`,
+			"aria-label": `${x.value}列表，可横向滚动`,
 			"aria-busy": e.loading
-		}, [g("table", {
+		}, [_("table", {
 			class: "ui-table ui-table--sticky-end pt-table pt-records-table",
 			"data-proxy-table": e.view,
-			style: T({ "--ui-table-width": `${x(m).total.value}px` })
+			style: E({ "--ui-table-width": `${S(p).total.value}px` })
 		}, [
-			g("caption", Ve, C(w.value), 1),
-			g("colgroup", null, [(r(!0), k(p, null, s(x(m).widths.value, (e, t) => (r(), k("col", {
+			_("caption", We, w(x.value), 1),
+			_("colgroup", null, [(r(!0), A(m, null, s(S(p).widths.value, (e, t) => (r(), A("col", {
 				key: t,
-				style: T({ width: `${e}px` })
+				style: E({ width: `${e}px` })
 			}, null, 4))), 128))]),
-			g("thead", null, [g("tr", null, [(r(!0), k(p, null, s(b.value, (t, i) => (r(), k("th", {
+			_("thead", null, [_("tr", null, [(r(!0), A(m, null, s(y.value, (t, i) => (r(), A("th", {
 				key: t.label,
 				scope: "col"
-			}, [t.filter ? (r(), h(Re, {
+			}, [t.filter ? (r(), g(Ve, {
 				key: 0,
 				column: t.filter,
 				"trigger-label": t.label,
@@ -736,83 +748,83 @@ var ke = { class: "pt-filter-fields" }, Ae = {
 				"summary",
 				"open",
 				"onUpdate:open"
-			])) : (r(), k("span", He, C(t.label), 1)), i < b.value.length - 1 ? (r(), h(V, {
+			])) : (r(), A("span", Ge, w(t.label), 1)), i < y.value.length - 1 ? (r(), g(ne, {
 				key: 2,
 				label: t.label,
-				onStart: (e) => x(m).resize(i, e),
-				onNudge: (e) => x(m).resizeWithKeyboard(i, e)
+				onStart: (e) => S(p).resize(i, e),
+				onNudge: (e) => S(p).resizeWithKeyboard(i, e)
 			}, null, 8, [
 				"label",
 				"onStart",
 				"onNudge"
-			])) : u("", !0)]))), 128))])]),
-			g("tbody", null, [(r(!0), k(p, null, s(e.items, (t, n) => (r(), k("tr", { key: `${e.view}:${t.id ?? n}` }, [e.view === "traffic" ? (r(), k(p, { key: 0 }, [
-				g("td", null, [l(M, { text: x(W)(t.source) }, null, 8, ["text"])]),
-				g("td", null, [l(M, { text: x(W)(t.method) }, null, 8, ["text"])]),
-				g("td", null, [l(L, {
-					label: x(ae)(t).text === "未采集" ? "未采集" : "可观测",
-					title: x(W)(t.availability),
-					tone: x(ae)(t).text === "未采集" ? "neutral" : "success"
+			])) : d("", !0)]))), 128))])]),
+			_("tbody", null, [(r(!0), A(m, null, s(e.items, (t, n) => (r(), A("tr", { key: `${e.view}:${t.id ?? n}` }, [e.view === "traffic" ? (r(), A(m, { key: 0 }, [
+				_("td", null, [l(N, { text: S(W)(t.source) }, null, 8, ["text"])]),
+				_("td", null, [l(N, { text: S(W)(t.method) }, null, 8, ["text"])]),
+				_("td", null, [l(L, {
+					label: S(se)(t).text === "未采集" ? "未采集" : "可观测",
+					title: S(W)(t.availability),
+					tone: S(se)(t).text === "未采集" ? "neutral" : "success"
 				}, null, 8, [
 					"label",
 					"title",
 					"tone"
 				])]),
-				g("td", null, [l(M, y({ ref_for: !0 }, x(ae)(t)), null, 16)]),
-				g("td", null, [l(M, {
+				_("td", null, [l(N, b({ ref_for: !0 }, S(se)(t)), null, 16)]),
+				_("td", null, [l(N, {
 					text: [
 						t.request_count,
 						t.failed_count,
 						t.unfinished_count,
 						t.unknown_count
-					].map((e) => x(q)(e) ?? "—").join(" / "),
+					].map((e) => S(q)(e) ?? "—").join(" / "),
 					title: "请求 / 失败 / 未完成 / 未知"
 				}, null, 8, ["text"])]),
-				g("td", null, [l(M, y({ ref_for: !0 }, x(ie)(t, e.facetLabel)), null, 16)]),
-				g("td", null, [l(M, y({ ref_for: !0 }, x(z)(t.started_at), { title: x(R)(t.started_at) }), null, 16, ["title"])]),
-				g("td", null, [t.id == null ? (r(), k("span", We, "—")) : (r(), k("button", {
+				_("td", null, [l(N, b({ ref_for: !0 }, S(oe)(t, e.facetLabel)), null, 16)]),
+				_("td", null, [l(N, b({ ref_for: !0 }, S(z)(t.started_at), { title: S(R)(t.started_at) }), null, 16, ["title"])]),
+				_("td", null, [t.id == null ? (r(), A("span", qe, "—")) : (r(), A("button", {
 					key: 0,
 					type: "button",
 					class: "ui-link",
 					"data-proxy-detail": "traffic",
 					"aria-label": "查看请求流量详情",
 					onClick: (e) => D(t, e)
-				}, " 详情", 8, Ue))])
-			], 64)) : (r(), k(p, { key: 1 }, [
-				g("td", null, [l(M, {
-					text: x(W)(t.lease_id, "未提供租约 ID"),
-					secondary: x(W)(t.provider)
+				}, " 详情", 8, Ke))])
+			], 64)) : (r(), A(m, { key: 1 }, [
+				_("td", null, [l(N, {
+					text: S(W)(t.lease_id, "未提供租约 ID"),
+					secondary: S(W)(t.provider)
 				}, null, 8, ["text", "secondary"])]),
-				g("td", null, [l(M, { text: x(W)(t.exit_ip) }, null, 8, ["text"])]),
-				g("td", null, [l(L, {
-					label: x(X)(t.state).label,
-					title: x(X)(t.state).title,
-					tone: x(X)(t.state).tone
+				_("td", null, [l(N, { text: S(W)(t.exit_ip) }, null, 8, ["text"])]),
+				_("td", null, [l(L, {
+					label: S(X)(t.state).label,
+					title: S(X)(t.state).title,
+					tone: S(X)(t.state).tone
 				}, null, 8, [
 					"label",
 					"title",
 					"tone"
 				])]),
-				g("td", null, [l(M, { text: x(W)(t.account_id) }, null, 8, ["text"])]),
-				g("td", null, [l(M, { text: x(W)(t.purpose) }, null, 8, ["text"])]),
-				g("td", null, [l(M, { text: x(re)(t, e.view === "history") }, null, 8, ["text"])]),
-				e.view === "current" ? (r(), k(p, { key: 0 }, [g("td", null, [l(M, { text: x(W)(t.route_attempt_no) }, null, 8, ["text"])]), g("td", null, [l(M, y({ ref_for: !0 }, E(t)), null, 16)])], 64)) : (r(), k(p, { key: 1 }, [g("td", null, [l(M, y({ ref_for: !0 }, E(t)), null, 16)]), g("td", null, [t.id == null ? (r(), k("span", Ke, "—")) : (r(), k("button", {
+				_("td", null, [l(N, { text: S(W)(t.account_id) }, null, 8, ["text"])]),
+				_("td", null, [l(N, { text: S(W)(t.purpose) }, null, 8, ["text"])]),
+				_("td", null, [l(N, { text: S(ae)(t, e.view === "history") }, null, 8, ["text"])]),
+				e.view === "current" ? (r(), A(m, { key: 0 }, [_("td", null, [l(N, { text: S(W)(t.route_attempt_no) }, null, 8, ["text"])]), _("td", null, [l(N, b({ ref_for: !0 }, T(t)), null, 16)])], 64)) : (r(), A(m, { key: 1 }, [_("td", null, [l(N, b({ ref_for: !0 }, T(t)), null, 16)]), _("td", null, [t.id == null ? (r(), A("span", Ye, "—")) : (r(), A("button", {
 					key: 0,
 					type: "button",
 					class: "ui-link",
 					"data-proxy-detail": "history",
 					"aria-label": "查看线路历史详情",
 					onClick: (e) => D(t, e)
-				}, " 详情", 8, Ge))])], 64))
-			], 64))]))), 128)), e.items.length ? u("", !0) : (r(), h(I, {
+				}, " 详情", 8, Je))])], 64))
+			], 64))]))), 128)), e.items.length ? d("", !0) : (r(), g(I, {
 				key: 0,
 				colspan: 8,
 				loading: e.loading,
 				error: e.error,
-				"loading-title": `正在加载${w.value}`,
+				"loading-title": `正在加载${x.value}`,
 				"loading-text": "正在同步代理与流量 API",
 				"error-title": "代理与流量数据暂不可用",
-				title: `暂无${w.value}`,
+				title: `暂无${x.value}`,
 				text: "当前没有可显示的持久化记录。",
 				"retry-label": "重新加载",
 				onRetry: n[1] ||= (e) => c("retry")
@@ -822,9 +834,9 @@ var ke = { class: "pt-filter-fields" }, Ae = {
 				"loading-title",
 				"title"
 			]))])
-		], 12, Be)], 8, ze));
+		], 12, Ue)], 8, He));
 	}
-}), Je = { class: "pt-detail-head" }, Ye = { id: "proxyTrafficDetailTitle" }, Xe = { class: "pt-detail-fields" }, Ze = /* @__PURE__ */ n({
+}), Ze = { class: "pt-detail-head" }, Qe = { id: "proxyTrafficDetailTitle" }, $e = { class: "pt-detail-fields" }, et = /* @__PURE__ */ n({
 	__name: "ProxyDetail",
 	props: {
 		snapshot: {},
@@ -832,23 +844,23 @@ var ke = { class: "pt-filter-fields" }, Ae = {
 	},
 	emits: ["close"],
 	setup(e, { emit: n }) {
-		let i = e, o = n, c = O(), l = O(), u = S(() => i.snapshot ? se(i.snapshot.view, i.snapshot.row, i.facetLabel) : []), d = null, f = !1;
-		function m() {
+		let i = e, o = n, c = k(), l = k(), u = C(() => i.snapshot ? le(i.snapshot.view, i.snapshot.row, i.facetLabel) : []), d = null, f = !1;
+		function p() {
 			d !== null && (document.body.style.overflow = d, d = null);
 		}
 		return a(() => i.snapshot, async (e) => {
-			await t(), f || (e ? c.value?.open || (d = document.body.style.overflow, document.body.style.overflow = "hidden", c.value?.showModal(), c.value?.scrollTo?.({ top: 0 }), l.value?.focus({ preventScroll: !0 })) : (c.value?.close(), m()));
-		}, { immediate: !0 }), v(() => {
-			f = !0, c.value?.close(), m();
-		}), (t, n) => (r(), k("dialog", {
+			await t(), f || (e ? c.value?.open || (d = document.body.style.overflow, document.body.style.overflow = "hidden", c.value?.showModal(), c.value?.scrollTo?.({ top: 0 }), l.value?.focus({ preventScroll: !0 })) : (c.value?.close(), p()));
+		}, { immediate: !0 }), y(() => {
+			f = !0, c.value?.close(), p();
+		}), (t, n) => (r(), A("dialog", {
 			ref_key: "dialog",
 			ref: c,
 			class: "pt-detail-dialog",
 			"aria-labelledby": "proxyTrafficDetailTitle",
-			onCancel: n[1] ||= b((e) => o("close"), ["prevent"]),
-			onClick: n[2] ||= b((e) => o("close"), ["self"]),
+			onCancel: n[1] ||= x((e) => o("close"), ["prevent"]),
+			onClick: n[2] ||= x((e) => o("close"), ["self"]),
 			onClose: n[3] ||= (t) => e.snapshot && o("close")
-		}, [g("div", Je, [g("h3", Ye, C(e.snapshot?.view === "history" ? "线路历史详情" : "请求流量详情"), 1), g("button", {
+		}, [_("div", Ze, [_("h3", Qe, w(e.snapshot?.view === "history" ? "线路历史详情" : "请求流量详情"), 1), _("button", {
 			ref_key: "closeButton",
 			ref: l,
 			type: "button",
@@ -856,14 +868,14 @@ var ke = { class: "pt-filter-fields" }, Ae = {
 			"data-proxy-close-detail": "",
 			"aria-label": "关闭详情",
 			onClick: n[0] ||= (e) => o("close")
-		}, " 关闭 ", 512)]), g("dl", Xe, [(r(!0), k(p, null, s(u.value, (e, t) => (r(), k("div", { key: `${t}:${e.label}` }, [g("dt", null, C(e.label), 1), g("dd", null, C(e.value), 1)]))), 128))])], 544));
+		}, " 关闭 ", 512)]), _("dl", $e, [(r(!0), A(m, null, s(u.value, (e, t) => (r(), A("div", { key: `${t}:${e.label}` }, [_("dt", null, w(e.label), 1), _("dd", null, w(e.value), 1)]))), 128))])], 544));
 	}
-}), Qe = {
+}), tt = {
 	current: "/api/proxy-traffic/current",
 	history: "/api/proxy-traffic/history",
 	traffic: "/api/proxy-traffic/traffic"
 };
-function $e(e, t) {
+function nt(e, t) {
 	let n = t;
 	if (!n || typeof n != "object" || n.ok !== !0) throw Error("代理列表接口响应无效");
 	if (n.view != null && n.view !== e) throw Error("代理列表接口视图不匹配");
@@ -880,7 +892,7 @@ function $e(e, t) {
 		aggregate: n.aggregate
 	};
 }
-function et() {
+function rt() {
 	return {
 		async page(e, t, n) {
 			let r = new URLSearchParams({
@@ -891,23 +903,23 @@ function et() {
 				state: t.state,
 				search: t.search.trim()
 			});
-			return $e(e, await U(Qe[e] + "?" + r, { signal: n }, ee));
+			return nt(e, await H(tt[e] + "?" + r, { signal: n }, U));
 		},
 		async summary(e) {
-			let t = await U("/api/proxy-traffic/summary", { signal: e });
+			let t = await H("/api/proxy-traffic/summary", { signal: e });
 			if (t?.ok !== !0 || !Number.isFinite(Number(t.total_bytes)) || !Number.isFinite(Number(t.today_bytes))) throw Error("流量统计接口响应无效");
 			return t;
 		},
 		async pool(e) {
 			try {
-				let t = await U("/api/proxy-pool", { signal: e });
+				let t = await H("/api/proxy-pool", { signal: e });
 				return t?.ok === !0 && t.policy && t.counts && typeof t.counts == "object" ? {
 					...t,
 					items: Array.isArray(t.items) ? t.items : [],
 					country_pools: Array.isArray(t.country_pools) ? t.country_pools : []
 				} : null;
 			} catch (e) {
-				if (H(e)) throw e;
+				if (V(e)) throw e;
 				return null;
 			}
 		}
@@ -918,7 +930,7 @@ var $ = [
 	"current",
 	"history",
 	"traffic"
-], tt = () => ({
+], it = () => ({
 	page: 1,
 	size: 20,
 	total: 0,
@@ -926,38 +938,38 @@ var $ = [
 	items: [],
 	aggregate: void 0
 });
-function nt(n = {}) {
-	let r = n.api ?? et(), i = O(!1), a = O(n.view ?? "pool"), o = O("current"), s = e({
+function at(n = {}) {
+	let r = n.api ?? rt(), i = k(!1), a = k(n.view ?? "pool"), o = k("current"), s = e({
 		window: "all",
 		purpose: "all",
 		search: ""
 	}), l = e({
-		current: tt(),
-		history: tt(),
-		traffic: tt()
-	}), u = _(null), d = _(null), f = _(null), p = O(!1), m = O(""), h = O(null), g = e({
+		current: it(),
+		history: it(),
+		traffic: it()
+	}), u = v(null), d = v(null), f = v(null), p = k(!1), m = k(""), h = k(null), g = e({
 		current: 0,
 		history: 0,
 		traffic: 0
-	}), v = O(!document.hidden), y = S(() => i.value && v.value), b = 0, x = 0, C = !1, w = null, T, E, D = null, k = !1, A = /* @__PURE__ */ new Set(), j = () => !C && i.value && !document.hidden;
+	}), _ = k(!document.hidden), y = C(() => i.value && _.value), b = 0, x = 0, S = !1, w = null, T, E, D = null, O = !1, A = /* @__PURE__ */ new Set(), j = () => !S && i.value && !document.hidden;
 	function M() {
 		b++, x++, w?.abort(), w = null, clearTimeout(T), clearTimeout(E), T = E = void 0, D = null, p.value = !1;
 	}
 	function N() {
 		clearTimeout(E), j() && (E = setTimeout(() => {
-			E = void 0, z(null, !0);
+			E = void 0, R(null, !0);
 		}, 3e4));
 	}
 	function P(e = null, n = 0, r = !1) {
-		e || (k = !0), M();
+		e || (O = !0), M();
 		let i = x;
 		if (!j()) return;
 		let a = () => {
-			T = void 0, i === x && j() && z(e, r);
+			T = void 0, i === x && j() && R(e, r);
 		};
 		n ? T = setTimeout(a, n) : t(a);
 	}
-	function F(e) {
+	function ee(e) {
 		let t = l[e];
 		return {
 			page: t.page,
@@ -968,7 +980,7 @@ function nt(n = {}) {
 			search: s.search
 		};
 	}
-	async function I(e, t, n) {
+	async function F(e, t, n) {
 		let i = await r.page(e, t, n), a = t.page;
 		if (n.aborted) throw new DOMException("Aborted", "AbortError");
 		return i.total === 0 ? {
@@ -982,7 +994,7 @@ function nt(n = {}) {
 			page: a
 		});
 	}
-	function L(e, t) {
+	function I(e, t) {
 		Object.assign(l[e], {
 			items: t.result.items,
 			total: t.result.total,
@@ -990,36 +1002,36 @@ function nt(n = {}) {
 			aggregate: t.result.aggregate
 		});
 	}
-	let R = O(!1);
-	async function z(e = null, t = !1) {
+	let L = k(!1);
+	async function R(e = null, t = !1) {
 		if (!j()) return;
-		let i = !e || !u.value || k, a = i || d.value === null, o = i ? $ : $.filter((t) => t === e || A.has(t)), s = Object.fromEntries(o.map((e) => [e, F(e)])), c = JSON.stringify([i, s]), f = t && R.value;
+		let i = !e || !u.value || O, a = i || d.value === null, o = i ? $ : $.filter((t) => t === e || A.has(t)), s = Object.fromEntries(o.map((e) => [e, ee(e)])), c = JSON.stringify([i, s]), f = t && L.value;
 		if (D?.key === c) return f || (p.value = !0), D.promise;
-		M(), i && (k = !0);
+		M(), i && (O = !0);
 		let h = b, _ = new AbortController();
 		w = _, f || (p.value = !0);
 		let v = (async () => {
 			try {
 				let e = a ? r.pool(_.signal).catch((e) => {
-					if (H(e)) throw e;
+					if (V(e)) throw e;
 					return null;
 				}) : null, [t, c, l] = await Promise.all([
 					Promise.all(o.map(async (e) => ({
 						name: e,
-						...await I(e, s[e], _.signal)
+						...await F(e, s[e], _.signal)
 					}))),
 					i ? r.summary(_.signal) : null,
 					e
 				]);
 				if (h !== b || !j()) return;
 				t.forEach((e) => {
-					L(e.name, e), A.delete(e.name) && g[e.name]++;
-				}), i && (c && (u.value = c), k = !1), a && (d.value = l), m.value = "", R.value = !0, n.onReady?.();
+					I(e.name, e), A.delete(e.name) && g[e.name]++;
+				}), i && (c && (u.value = c), O = !1), a && (d.value = l), m.value = "", L.value = !0, n.onReady?.();
 			} catch (e) {
-				if (h !== b || !j() || H(e)) return;
+				if (h !== b || !j() || V(e)) return;
 				f || (o.forEach((e) => {
 					l[e].items = [], l[e].total = 0;
-				}), i && (u.value = null, d.value = null), R.value = !1), m.value = e instanceof Error ? e.message : String(e);
+				}), i && (u.value = null, d.value = null), L.value = !1), m.value = e instanceof Error ? e.message : String(e);
 			} finally {
 				h === b && (p.value = !1, w = null, D = null, N());
 			}
@@ -1029,44 +1041,44 @@ function nt(n = {}) {
 			promise: v
 		}, v;
 	}
-	function B(e = {}) {
+	function z(e = {}) {
 		let n = f.value?.opener;
 		f.value = null, e.restoreFocus !== !1 && n?.isConnected && t(() => n.focus({ preventScroll: !0 }));
 	}
-	function V(e) {
-		C || i.value === e || (i.value = e, e ? P(null, 0, !0) : (M(), h.value = null, B({ restoreFocus: !1 })));
+	function B(e) {
+		S || i.value === e || (i.value = e, e ? P(null, 0, !0) : (M(), h.value = null, z({ restoreFocus: !1 })));
 	}
-	function U(e) {
-		!C && ["pool", "records"].includes(e) && a.value !== e && (a.value = e, h.value = null, B({ restoreFocus: !1 }));
+	function te(e) {
+		!S && ["pool", "records"].includes(e) && a.value !== e && (a.value = e, h.value = null, z({ restoreFocus: !1 }));
 	}
-	function ee(e) {
-		!C && $.includes(e) && o.value !== e && (o.value = e, h.value = null, B({ restoreFocus: !1 }));
+	function ne(e) {
+		!S && $.includes(e) && o.value !== e && (o.value = e, h.value = null, z({ restoreFocus: !1 }));
 	}
-	function W(e) {
+	function H(e) {
 		let t = Object.keys(e).filter((t) => e[t] !== void 0 && e[t] !== s[t]);
-		t.length && !C && (t.forEach((t) => {
+		t.length && !S && (t.forEach((t) => {
 			s[t] = e[t];
-		}), R.value = !1, $.forEach((e) => {
+		}), L.value = !1, $.forEach((e) => {
 			l[e].page = 1, A.add(e);
 		}), P(null, t.every((e) => e === "search") ? 260 : 0));
 	}
-	function G(e, t) {
-		C || l[e].state === t || (R.value = !1, l[e].state = t, l[e].page = 1, A.add(e), P(e));
+	function U(e, t) {
+		S || l[e].state === t || (L.value = !1, l[e].state = t, l[e].page = 1, A.add(e), P(e));
 	}
-	function K(e, t) {
-		if (C || !Number.isFinite(t)) return;
+	function W(e, t) {
+		if (S || !Number.isFinite(t)) return;
 		let n = l[e], r = Math.min(Math.max(1, Math.ceil(n.total / n.size)), Math.max(1, Math.floor(t)));
-		r !== n.page && (R.value = !1, n.page = r, A.add(e), P(e));
+		r !== n.page && (L.value = !1, n.page = r, A.add(e), P(e));
 	}
-	function q(e, t) {
-		!C && [
+	function G(e, t) {
+		!S && [
 			20,
 			50,
 			100
-		].includes(t) && l[e].size !== t && (R.value = !1, l[e].size = t, l[e].page = 1, A.add(e), P(e));
+		].includes(t) && l[e].size !== t && (L.value = !1, l[e].size = t, l[e].page = 1, A.add(e), P(e));
 	}
-	function J() {
-		R.value = !1, Object.assign(s, {
+	function K() {
+		L.value = !1, Object.assign(s, {
 			window: "all",
 			purpose: "all",
 			search: ""
@@ -1074,27 +1086,27 @@ function nt(n = {}) {
 			l[e].state = "all", l[e].page = 1, A.add(e);
 		}), P();
 	}
-	function Y(e) {
-		e.startsWith("state:") ? G(e.slice(6), "all") : e === "search" ? W({ search: "" }) : (e === "window" || e === "purpose") && W({ [e]: "all" });
+	function q(e) {
+		e.startsWith("state:") ? U(e.slice(6), "all") : e === "search" ? H({ search: "" }) : (e === "window" || e === "purpose") && H({ [e]: "all" });
 	}
-	function X(e, t, n = null) {
-		!C && j() && (f.value = {
+	function J(e, t, n = null) {
+		!S && j() && (f.value = {
 			view: e,
 			row: JSON.parse(JSON.stringify(t)),
 			opener: n
 		});
 	}
-	function te() {
-		v.value = !document.hidden, document.hidden ? (M(), h.value = null, B({ restoreFocus: !1 })) : i.value && P(null, 0, !0);
+	function Y() {
+		_.value = !document.hidden, document.hidden ? (M(), h.value = null, z({ restoreFocus: !1 })) : i.value && P(null, 0, !0);
 	}
-	document.addEventListener("visibilitychange", te);
-	function Z() {
-		C || (C = !0, M(), B({ restoreFocus: !1 }), document.removeEventListener("visibilitychange", te));
+	document.addEventListener("visibilitychange", Y);
+	function X() {
+		S || (S = !0, M(), z({ restoreFocus: !1 }), document.removeEventListener("visibilitychange", Y));
 	}
-	return c(Z), n.visible && V(!0), {
+	return c(X), n.visible && B(!0), {
 		visible: i,
 		active: y,
-		documentVisible: v,
+		documentVisible: _,
 		view: a,
 		recordView: o,
 		filters: s,
@@ -1106,50 +1118,50 @@ function nt(n = {}) {
 		error: m,
 		openFilter: h,
 		scrollRevision: g,
-		load: z,
-		setVisible: V,
-		setView: U,
-		setRecordView: ee,
-		updateFilters: W,
-		setState: G,
-		setPage: K,
-		setSize: q,
-		resetFilters: J,
-		removeFilter: Y,
-		openDetail: X,
-		closeDetail: B,
-		dispose: Z
+		load: R,
+		setVisible: B,
+		setView: te,
+		setRecordView: ne,
+		updateFilters: H,
+		setState: U,
+		setPage: W,
+		setSize: G,
+		resetFilters: K,
+		removeFilter: q,
+		openDetail: J,
+		closeDetail: z,
+		dispose: X
 	};
 }
 // src/features/proxy/ProxyTrafficPage.vue?vue&type=script&setup=true&lang.ts
-var rt = {
+var ot = {
 	class: "pt-root",
 	"data-proxy-vue": ""
-}, it = {
+}, st = {
 	class: "pt-workspace",
 	"data-proxy-module-panel": "records"
-}, at = {
+}, ct = {
 	class: "pt-summary",
 	"aria-label": "租约与流量摘要"
-}, ot = { "data-proxy-summary": "totalBytes" }, st = { "data-proxy-summary": "todayBytes" }, ct = { "data-proxy-summary": "todayRequestCount" }, lt = { "data-proxy-summary": "todayRouteCount" }, ut = { class: "ui-list pt-records-sheet" }, dt = { class: "ui-list-toolbar pt-toolbar" }, ft = [
+}, lt = { "data-proxy-summary": "totalBytes" }, ut = { "data-proxy-summary": "todayBytes" }, dt = { "data-proxy-summary": "todayRequestCount" }, ft = { "data-proxy-summary": "todayRouteCount" }, pt = { class: "ui-list pt-records-sheet" }, mt = { class: "ui-list-toolbar pt-toolbar" }, ht = [
 	"data-proxy-view",
 	"aria-selected",
 	"aria-controls",
 	"tabindex",
 	"onClick"
-], pt = { class: "ui-list-toolbar__main pt-toolbar-main" }, mt = {
+], gt = { class: "ui-list-toolbar__main pt-toolbar-main" }, _t = {
 	class: "ui-list-count pt-count",
 	role: "status"
-}, ht = { class: "ui-list-toolbar__actions pt-toolbar-actions" }, gt = { class: "pt-mobile-filter" }, _t = ["disabled"], vt = [
+}, vt = { class: "ui-list-toolbar__actions pt-toolbar-actions" }, yt = { class: "pt-mobile-filter" }, bt = ["disabled"], xt = [
 	"id",
 	"aria-label",
 	"aria-hidden",
 	"data-proxy-panel"
-], yt = /* @__PURE__ */ n({
+], St = /* @__PURE__ */ n({
 	__name: "ProxyTrafficPage",
 	props: { deps: {} },
 	setup(e, { expose: t }) {
-		let n = e, i = nt(n.deps), { view: a, recordView: c, filters: d, pages: f, summary: h, pool: _, detail: v, loading: y, error: b, active: w, openFilter: T } = i, D = O({}), j = [
+		let n = e, i = at(n.deps), { view: a, recordView: c, filters: u, pages: f, summary: p, pool: g, detail: v, loading: y, error: b, active: x, openFilter: T } = i, E = k({}), O = [
 			"current",
 			"history",
 			"traffic"
@@ -1157,18 +1169,18 @@ var rt = {
 			current: "当前租约",
 			history: "线路历史",
 			traffic: "请求流量"
-		}, N = S(() => Oe(d, {
+		}, N = C(() => je(u, {
 			current: f.current.state,
 			history: f.history.state,
 			traffic: f.traffic.state
-		})), I = S(() => f[c.value]);
-		function L(e, t, n) {
+		})), P = C(() => f[c.value]);
+		function I(e, t, n) {
 			t === "state" ? i.setState(e, n) : i.updateFilters({ [t]: n });
 		}
-		function R() {
-			D.value[c.value]?.resetColumns(), n.deps.notify?.("已恢复默认列宽");
+		function L() {
+			E.value[c.value]?.resetColumns(), n.deps.notify?.("已恢复默认列宽");
 		}
-		function z(e) {
+		function R(e) {
 			if (![
 				"ArrowLeft",
 				"ArrowRight",
@@ -1176,54 +1188,54 @@ var rt = {
 				"End"
 			].includes(e.key)) return;
 			e.preventDefault();
-			let t = j.indexOf(c.value), n = e.key === "Home" ? 0 : e.key === "End" ? j.length - 1 : (t + (e.key === "ArrowRight" ? 1 : -1) + j.length) % j.length;
-			i.setRecordView(j[n]), e.currentTarget.querySelector(`[data-proxy-view="${j[n]}"]`)?.focus({ preventScroll: !0 });
+			let t = O.indexOf(c.value), n = e.key === "Home" ? 0 : e.key === "End" ? O.length - 1 : (t + (e.key === "ArrowRight" ? 1 : -1) + O.length) % O.length;
+			i.setRecordView(O[n]), e.currentTarget.querySelector(`[data-proxy-view="${O[n]}"]`)?.focus({ preventScroll: !0 });
 		}
 		return t({
 			load: i.load,
 			setVisible: i.setVisible,
 			setView: i.setView,
 			closeDetail: i.closeDetail
-		}), (t, n) => (r(), k("div", rt, [
-			o(l(we, {
-				pool: x(_),
-				loading: x(y),
-				onRefresh: n[0] ||= (e) => x(i).load()
-			}, null, 8, ["pool", "loading"]), [[E, x(a) === "pool"]]),
-			o(g("div", it, [g("div", at, [
-				g("div", null, [n[8] ||= g("span", null, "累计可观测流量", -1), g("strong", ot, C(x(h) ? x(J)(x(h).total_bytes) : "—"), 1)]),
-				g("div", null, [n[9] ||= g("span", null, "今日可观测流量", -1), g("strong", st, C(x(h) ? x(J)(x(h).today_bytes) : "—"), 1)]),
-				g("div", null, [n[10] ||= g("span", null, "今日请求记录", -1), g("strong", ct, C(x(h) ? x(h).today_request_count ?? x(h).today_browser_count ?? "—" : "—"), 1)]),
-				g("div", null, [n[11] ||= g("span", null, "今日新建线路", -1), g("strong", lt, C(x(h)?.today_route_count ?? "—"), 1)])
-			]), g("div", ut, [g("div", dt, [
-				g("div", {
+		}), (t, n) => (r(), A("div", ot, [
+			o(l(De, {
+				pool: S(g),
+				loading: S(y),
+				onRefresh: n[0] ||= (e) => S(i).load()
+			}, null, 8, ["pool", "loading"]), [[D, S(a) === "pool"]]),
+			o(_("div", st, [_("div", ct, [
+				_("div", null, [n[8] ||= _("span", null, "累计可观测流量", -1), _("strong", lt, w(S(p) ? S(J)(S(p).total_bytes) : "—"), 1)]),
+				_("div", null, [n[9] ||= _("span", null, "今日可观测流量", -1), _("strong", ut, w(S(p) ? S(J)(S(p).today_bytes) : "—"), 1)]),
+				_("div", null, [n[10] ||= _("span", null, "今日请求记录", -1), _("strong", dt, w(S(p) ? S(p).today_request_count ?? S(p).today_browser_count ?? "—" : "—"), 1)]),
+				_("div", null, [n[11] ||= _("span", null, "今日新建线路", -1), _("strong", ft, w(S(p)?.today_route_count ?? "—"), 1)])
+			]), _("div", pt, [_("div", mt, [
+				_("div", {
 					class: "pt-view-tabs",
 					role: "tablist",
 					"aria-label": "代理与流量视图",
-					onKeydown: z
-				}, [(r(), k(p, null, s(j, (e) => g("button", {
+					onKeydown: R
+				}, [(r(), A(m, null, s(O, (e) => _("button", {
 					key: e,
 					type: "button",
 					role: "tab",
 					"data-proxy-view": e,
-					"aria-selected": x(c) === e,
+					"aria-selected": S(c) === e,
 					"aria-controls": `proxy-panel-${e}`,
-					tabindex: x(c) === e ? 0 : -1,
-					class: m({ "is-active": x(c) === e }),
-					onClick: (t) => x(i).setRecordView(e)
-				}, [A(C(M[e]) + " ", 1), g("span", null, C(x(b) ? "—" : x(f)[e].total), 1)], 10, ft)), 64))], 32),
-				g("div", pt, [g("span", mt, C(x(b) ? "数据暂不可用" : `${I.value.total.toLocaleString()} 条记录`), 1), l(P, {
+					tabindex: S(c) === e ? 0 : -1,
+					class: h({ "is-active": S(c) === e }),
+					onClick: (t) => S(i).setRecordView(e)
+				}, [j(w(M[e]) + " ", 1), _("span", null, w(S(b) ? "—" : S(f)[e].total), 1)], 10, ht)), 64))], 32),
+				_("div", gt, [_("span", _t, w(S(b) ? "数据暂不可用" : `${P.value.total.toLocaleString()} 条记录`), 1), l(ee, {
 					items: N.value,
-					onRemove: x(i).removeFilter
+					onRemove: S(i).removeFilter
 				}, null, 8, ["items", "onRemove"])]),
-				g("div", ht, [
-					g("span", gt, [l(Re, {
-						view: x(c),
-						filters: x(d),
-						state: I.value.state,
-						summary: x(h),
-						open: x(w) && x(T) === "all",
-						onChange: n[1] ||= (e, t) => L(x(c), e, t),
+				_("div", vt, [
+					_("span", yt, [l(Ve, {
+						view: S(c),
+						filters: S(u),
+						state: P.value.state,
+						summary: S(p),
+						open: S(x) && S(T) === "all",
+						onChange: n[1] ||= (e, t) => I(S(c), e, t),
 						"onUpdate:open": n[2] ||= (e) => T.value = e ? "all" : null
 					}, null, 8, [
 						"view",
@@ -1232,53 +1244,53 @@ var rt = {
 						"summary",
 						"open"
 					])]),
-					N.value.length ? (r(), k("button", {
+					N.value.length ? (r(), A("button", {
 						key: 0,
 						type: "button",
 						class: "ui-link",
-						onClick: n[3] ||= (...e) => x(i).resetFilters && x(i).resetFilters(...e)
-					}, "清除筛选")) : u("", !0),
-					g("button", {
+						onClick: n[3] ||= (...e) => S(i).resetFilters && S(i).resetFilters(...e)
+					}, "清除筛选")) : d("", !0),
+					_("button", {
 						type: "button",
 						class: "ui-link",
 						"aria-label": "恢复当前列表列宽",
-						onClick: R
+						onClick: L
 					}, "恢复列宽"),
-					g("button", {
+					_("button", {
 						type: "button",
 						class: "ui-button pt-refresh-btn ui-refresh-button",
-						disabled: x(y),
-						onClick: n[4] ||= (e) => x(i).load()
-					}, C(x(y) ? "刷新中…" : "刷新"), 9, _t)
+						disabled: S(y),
+						onClick: n[4] ||= (e) => S(i).load()
+					}, w(S(y) ? "刷新中…" : "刷新"), 9, bt)
 				])
-			]), (r(), k(p, null, s(j, (t) => o(g("section", {
+			]), (r(), A(m, null, s(O, (t) => o(_("section", {
 				id: `proxy-panel-${t}`,
 				key: t,
 				role: "tabpanel",
 				"aria-label": M[t],
-				"aria-hidden": x(c) !== t,
+				"aria-hidden": S(c) !== t,
 				"data-proxy-panel": t,
 				class: "pt-panel"
-			}, [l(qe, {
+			}, [l(Xe, {
 				ref_for: !0,
 				ref: (e) => {
-					e && (D.value[t] = e);
+					e && (E.value[t] = e);
 				},
 				view: t,
-				items: x(f)[t].items,
-				filters: x(d),
-				state: x(f)[t].state,
-				summary: x(h),
-				loading: x(y),
-				error: x(b),
-				visible: x(w) && x(a) === "records" && x(c) === t,
-				"open-filter": x(T),
-				"scroll-revision": x(i).scrollRevision[t],
+				items: S(f)[t].items,
+				filters: S(u),
+				state: S(f)[t].state,
+				summary: S(p),
+				loading: S(y),
+				error: S(b),
+				visible: S(x) && S(a) === "records" && S(c) === t,
+				"open-filter": S(T),
+				"scroll-revision": S(i).scrollRevision[t],
 				"facet-label": e.deps.facetLabel,
-				onFilter: (e, n) => L(t, e, n),
+				onFilter: (e, n) => I(t, e, n),
 				"onUpdate:openFilter": n[5] ||= (e) => T.value = e,
-				onDetail: x(i).openDetail,
-				onRetry: n[6] ||= (e) => x(i).load()
+				onDetail: S(i).openDetail,
+				onRetry: n[6] ||= (e) => S(i).load()
 			}, null, 8, [
 				"view",
 				"items",
@@ -1294,18 +1306,18 @@ var rt = {
 				"onFilter",
 				"onDetail"
 			]), l(F, {
-				page: x(f)[t].page,
-				size: x(f)[t].size,
-				total: x(f)[t].total,
-				busy: x(y),
+				page: S(f)[t].page,
+				size: S(f)[t].size,
+				total: S(f)[t].total,
+				busy: S(y),
 				"page-sizes": [
 					20,
 					50,
 					100
 				],
 				label: `${M[t]}分页`,
-				"onUpdate:page": (e) => x(i).setPage(t, e),
-				"onUpdate:size": (e) => x(i).setSize(t, e)
+				"onUpdate:page": (e) => S(i).setPage(t, e),
+				"onUpdate:size": (e) => S(i).setSize(t, e)
 			}, null, 8, [
 				"page",
 				"size",
@@ -1314,18 +1326,18 @@ var rt = {
 				"label",
 				"onUpdate:page",
 				"onUpdate:size"
-			])], 8, vt), [[E, x(c) === t]])), 64))])], 512), [[E, x(a) === "records"]]),
-			l(Ze, {
-				snapshot: x(v),
+			])], 8, xt), [[D, S(c) === t]])), 64))])], 512), [[D, S(a) === "records"]]),
+			l(et, {
+				snapshot: S(v),
 				"facet-label": e.deps.facetLabel,
-				onClose: n[7] ||= (e) => x(i).closeDetail()
+				onClose: n[7] ||= (e) => S(i).closeDetail()
 			}, null, 8, ["snapshot", "facet-label"])
 		]));
 	}
 });
 // src/proxy.ts
-function bt(e, t = {}) {
-	let n = w(yt, { deps: t }), r = n.mount(e);
+function Ct(e, t = {}) {
+	let n = T(St, { deps: t }), r = n.mount(e);
 	return {
 		load: r.load,
 		setVisible: r.setVisible,
@@ -1334,4 +1346,4 @@ function bt(e, t = {}) {
 		destroy: () => n.unmount()
 	};
 }
-export { bt as mountProxyTraffic };
+export { Ct as mountProxyTraffic };
