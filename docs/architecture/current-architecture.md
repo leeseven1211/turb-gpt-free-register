@@ -29,7 +29,7 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 总览由 `useDashboard` 持有核心统计、能力、每日统计及读取与轮询状态。页面接线、纯数据投影、邮箱卡片、资产卡片与任务卡片分开；资产卡片以多根组件保留原 DOM 顺序。页面和卡片样式分别以 `scoped` 加载，每日统计沿用独立组件和原日期口径。[读取状态](../../frontend/src/features/dashboard/useDashboard.ts) · [页面](../../frontend/src/features/dashboard/DashboardPage.vue) · [纯投影](../../frontend/src/features/dashboard/dashboardViewModel.ts) · [每日统计](../../frontend/src/features/dashboard/DailyRegistrationStats.vue)
 
-注册页提供发起注册、当前批次进度和日志入口。注册任务历史统一在任务中心查看，配置页“查看任务”按 `registration,registration_resume` 筛选，旧地址 `#register/tasks` 兼容跳到任务中心。独立注册记录表和手工邮箱验证码输入界面已退役。[注册页面](../../frontend/src/features/registration/RegistrationPage.vue) · [导航兼容](../../webui/static/js/shared/common.js) · [配置页跳转](../../webui/static/js/pages/config/page.js)
+注册页提供发起注册、当前批次进度和日志入口。`useRegistration` 保留元数据、库存及生命周期协调，批次读取、日志详情和操作编排分别管理；批次面板的筛选、展开与阶段读取归独立 composable，标题操作与统计筛选组件负责展示和发事件。注册任务历史统一在任务中心查看，配置页“查看任务”按 `registration,registration_resume` 筛选，旧地址 `#register/tasks` 兼容跳到任务中心。独立注册记录表和手工邮箱验证码输入界面已退役。[注册页面](../../frontend/src/features/registration/RegistrationPage.vue) · [协调入口](../../frontend/src/features/registration/useRegistration.ts) · [批次读取](../../frontend/src/features/registration/useRegistrationBatch.ts) · [日志详情](../../frontend/src/features/registration/useRegistrationDetail.ts) · [操作编排](../../frontend/src/features/registration/registrationActions.ts) · [批次面板状态](../../frontend/src/features/registration/useRegistrationBatchPanel.ts) · [导航兼容](../../webui/static/js/shared/common.js) · [配置页跳转](../../webui/static/js/pages/config/page.js)
 
 ## 3. 现有列表实现
 
