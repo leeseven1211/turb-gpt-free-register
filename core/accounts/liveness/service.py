@@ -31,6 +31,7 @@ from core.accounts.liveness.durable_tasks import (
     start_maintenance_dispatcher as start_maintenance_dispatcher,
 )
 from core.accounts.liveness.execution_cleanup import _finish_execution_cleanup
+from core.accounts.liveness.execution_failures import _finish_cancelled_execution, _finish_failed_execution
 from core.accounts.liveness.inline import (
     is_checking as is_checking,
     queue_settings as queue_settings,
@@ -450,6 +451,11 @@ def _run_live_check(
             diagnostic_result.update(observation)
         return observation
 
+    def publish_result(next_result: dict) -> None:
+        # 后续写回或上报抛错时，资源收尾仍读取已经得到的结果。
+        nonlocal result
+        result = next_result
+
     preflight_open = True
     network_open = False
     network_started = False
@@ -730,18 +736,13 @@ def _run_live_check(
 
         probe_diagnostic = None
         if not force_refresh:
-            def publish_probe_result(probe_result):
-                # 上报中断时，收尾仍能读取已经得到的探测结果。
-                nonlocal result
-                result = probe_result
-
             result, probe_diagnostic = _probe_saved_access_token(
                 _SUBMISSION_ENTRY, saved_access_token=saved_access_token, saved_claims=saved_claims,
                 proxy=proxy, email=email, selected_live_check_driver=selected_live_check_driver,
                 operation_context=operation_context, auth_context_recorder=auth_context_recorder,
                 reporter=reporter, acquire_retry_route=acquire_retry_route,
                 acquire_explicit_route=acquire_explicit_route, current_route=lambda: route,
-                publish_result=publish_probe_result,
+                publish_result=publish_result,
             )
 
         if result is None:
@@ -1040,150 +1041,22 @@ def _run_live_check(
         raise
     except OperationCancelled as exc:
         debug_cancelled = True
-        receipt_outcome = str((refresh_boundary or {}).get("receipt_outcome") or "")
-        remote_unknown = bool(
-            force_refresh
-            and refresh_boundary
-            and receipt_outcome not in {"rejected", "not_submitted"}
+        return _finish_cancelled_execution(
+            _SUBMISSION_ENTRY, exc, account_id=account_id, force_refresh=force_refresh,
+            refresh_boundary=refresh_boundary, operation_context=operation_context,
+            preflight_open=preflight_open, network_open=network_open, reporter=reporter,
+            save_result=save_result, observe=observe, publish_result=publish_result,
         )
-        if remote_unknown and receipt_outcome not in {"unknown", "local_commit_required", "confirmed"}:
-            _record_refresh_receipt(
-                operation_context,
-                refresh_boundary,
-                "unknown",
-                {"response_observed": receipt_outcome == "response_received", "cancelled": True},
-            )
-        result = {
-            "ok": False,
-            "status": "failed" if remote_unknown else "cancelled",
-            "checked_at": datetime.now().isoformat(timespec="seconds"),
-            "error": (
-                "刷新 AT 请求已跨越远端边界，取消结果待确认"
-                if remote_unknown else str(exc) or "查活任务已取消"
-            ),
-            "cancelled": not remote_unknown,
-            "error_code": "refresh_cancelled" if remote_unknown else "cancelled",
-        }
-        if remote_unknown:
-            result.update({
-                "reconcile_required": True,
-                "manual_reconcile": True,
-                "next_action": "manual_reconcile",
-            })
-        try:
-            save_result(account_id, result)
-        except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
-            raise
-        except Exception:
-            logger.exception("[查活] 取消状态写回失败: account_id=%s", account_id)
-        if preflight_open:
-            reporter.note("查活在预检完成前取消", stage="preflight", level="WARNING", detail={"cancelled": True})
-        reporter.finish(
-            status="failed" if remote_unknown else "cancelled",
-            message="刷新 AT 请求结果待确认，需人工对账" if remote_unknown else "查活任务已取消",
-            error=result["error"],
-            result_summary={
-                "cause_code": result["error_code"],
-                "reconcile_required": remote_unknown,
-                "manual_reconcile": remote_unknown,
-                "next_action": result.get("next_action"),
-            },
-            diagnostic=observe(result, "failed" if remote_unknown else "cancelled",
-                               stage="preflight" if preflight_open else "network" if network_open else None),
-        )
-        return result
     except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
         raise
     except Exception as exc:
-        receipt_outcome = str((refresh_boundary or {}).get("receipt_outcome") or "")
-        remote_unknown = bool(
-            force_refresh
-            and refresh_boundary
-            and receipt_outcome not in {"rejected", "not_submitted"}
+        return _finish_failed_execution(
+            _SUBMISSION_ENTRY, exc, account_id=account_id, force_refresh=force_refresh,
+            refresh_boundary=refresh_boundary, operation_context=operation_context,
+            preflight_open=preflight_open, network_open=network_open, reporter=reporter,
+            email=email, route=route,
+            save_result=save_result, observe=observe, publish_result=publish_result,
         )
-        if remote_unknown and receipt_outcome not in {"unknown", "local_commit_required", "confirmed"}:
-            try:
-                _record_refresh_receipt(
-                    operation_context,
-                    refresh_boundary,
-                    "unknown",
-                    {"response_observed": receipt_outcome == "response_received"},
-                )
-            except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
-                raise
-            except Exception:
-                logger.exception("[查活] 远端刷新异常回执写入失败: account_id=%s", account_id)
-        unknown = bool(force_refresh and (_refresh_exception_is_unknown(exc) or remote_unknown))
-        result = {
-            "ok": False,
-            "status": "failed",
-            "checked_at": datetime.now().isoformat(timespec="seconds"),
-            "error": f"{type(exc).__name__}: {str(exc)[:500]}",
-            "error_code": str(
-                getattr(exc, "code", "") or getattr(exc, "error_code", "") or ""
-            ).strip() or (
-                "refresh_local_commit_failed" if receipt_outcome == "local_commit_required"
-                else "refresh_driver_exception"
-            ),
-            "auth_method": "legacy_email_otp" if force_refresh else "access_token",
-        }
-        if unknown:
-            result.update({
-                "reconcile_required": True,
-                "manual_reconcile": True,
-                "next_action": "manual_reconcile",
-            })
-        _attach_auth_projection(
-            result,
-            auth_method=result["auth_method"],
-        )
-        try:
-            save_result(account_id, result)
-        except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
-            raise
-        except Exception:
-            logger.exception("[查活] 写入异常状态失败: account_id=%s", account_id)
-        logger.exception("[查活] 后台异常: %s", email)
-        try:
-            _append_log(email, f"[查活] 后台异常：{result['error']}")
-        except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
-            raise
-        except Exception:
-            pass
-        if preflight_open:
-            reporter.stage(
-                "preflight", "failed", "查活预检失败",
-                level="ERROR", detail={"error": result["error"]},
-            )
-        elif network_open:
-            reporter.stage(
-                "network", "failed", "查活网络线路申请失败",
-                level="ERROR", detail={"error": result["error"]},
-            )
-        else:
-            reporter.stage(
-                "authenticate" if force_refresh else "access_token",
-                "failed",
-                "刷新 AT 后台异常" if force_refresh else "AT 验证后台异常",
-                level="ERROR",
-                detail={"error": result["error"]},
-            )
-        reporter.finish(
-            status="failed",
-            message="刷新 AT 结果待确认，需人工对账" if unknown else "查活后台执行异常",
-            error=result["error"],
-            route=route,
-            result_summary={
-                "cause_code": _safe_refresh_cause_code(result),
-                "reconcile_required": unknown,
-                "manual_reconcile": unknown,
-                "next_action": result.get("next_action"),
-            },
-            diagnostic=observe(result, "failed", exception=exc,
-                               stage="preflight" if preflight_open else "network" if network_open
-                               else "authenticate" if force_refresh else "access_token"),
-        )
-        return result
     finally:
         _finish_execution_cleanup(
             _SUBMISSION_ENTRY, account_id=account_id, account_route=account_route,
