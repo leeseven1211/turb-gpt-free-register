@@ -1,0 +1,29 @@
+
+@media (max-width: 560px) {
+
+  .account-detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .email-change-modal {
+    padding: 10px;
+  }
+
+  .email-change-dialog {
+    max-height: calc(100dvh - 20px);
+  }
+
+  .email-change-head,
+  .email-change-form {
+    padding-inline: 16px;
+  }
+
+  .email-change-foot {
+    flex-direction: column-reverse;
+  }
+
+  .email-change-foot button {
+    width: 100%;
+    min-height: 44px;
+  }
+}

@@ -1,0 +1,224 @@
+
+
+    /* ---- 邮箱池 ---- */
+
+    /* ---- 邮箱池导入弹窗 ---- */
+
+
+    /* ---- 新版配置布局（追加在概览下方） ---- */
+    .config-section-v2-subhelp {
+      margin: 12px 0 0; font-size: 13px; color: #909399; line-height: 1.5;
+    }
+
+    /* ---- 配置页概览 ---- */
+
+    /* ================================================================
+       Turb Console · 2026 workspace shell
+       只覆盖视觉与布局，业务 DOM id / API 交互保持不变。
+       ================================================================ */
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --soft: #f7f8fb;
+      --text: #172033;
+      --muted: #596274;
+      --line: #e5e8ef;
+      --blue: #5b5ce2;
+      --green: #1f9d75;
+      --red: #db4b55;
+      --amber: #c98216;
+      --page-gutter: 20px;
+      --sidebar-width: 232px;
+      --sidebar-accent: #8b8cf8;
+      --sidebar-accent-soft: rgba(139, 140, 248, .13);
+      --topbar-height: 60px;
+      --module-subnav-height: 0px;
+      --shadow-sm: 0 1px 2px rgba(16, 24, 40, .03), 0 8px 24px rgba(16, 24, 40, .04);
+    }
+    body {
+      min-height: 0; padding-left: var(--sidebar-width);
+      background:
+        radial-gradient(circle at 72% -10%, rgba(91, 92, 226, .08), transparent 30rem),
+        var(--bg);
+      color: var(--text); letter-spacing: -.006em;
+    }
+    button, input, textarea, select { letter-spacing: inherit; }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 3px solid rgba(91, 92, 226, .22); outline-offset: 2px;
+    }
+    input:focus, textarea:focus, select:focus {
+      border-color: #a7a8f4; box-shadow: 0 0 0 3px rgba(91, 92, 226, .09); outline: none;
+    }
+    .app-sidebar {
+      width: var(--sidebar-width); padding: 12px;
+      background: #111321; border: 0; color: #fff;
+      box-shadow: 14px 0 40px rgba(17, 19, 33, .09);
+    }
+    .sidebar-brand {
+      height: 64px; padding: 0 10px 12px; gap: 11px;
+      border-bottom: 1px solid rgba(255,255,255,.08);
+    }
+    .sidebar-brand-icon { width: 34px; height: 36px; }
+    .sidebar-brand-copy { min-width: 0; display: grid; gap: 2px; }
+    .sidebar-brand-title { color: #fff; font-size: 15px; letter-spacing: -.02em; }
+    .sidebar-brand-subtitle { color: #8c95ad; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; }
+    .sidebar-nav { padding: 16px 2px; gap: 4px; }
+    .sidebar-nav-group-label {
+      padding: 0 12px 6px; color: #717a92; font-size: 11.5px; font-weight: 700;
+      letter-spacing: .04em;
+    }
+    .sidebar-nav-group-label:not(:first-child) { margin-top: 18px; }
+    .app-sidebar .sidebar-nav button,
+    .app-sidebar .sidebar-nav button.sidebar-item {
+      position: relative; min-height: 40px; padding: 8px 12px; gap: 11px;
+      border-radius: 9px; color: #9da5b8; font-size: 13px; font-weight: 600;
+      background: transparent; box-shadow: none;
+    }
+    .app-sidebar .sidebar-nav button:not(.active):not(.is-active):focus:not(:focus-visible) {
+      color: #9da5b8; background: transparent; box-shadow: none; outline: none;
+    }
+    .app-sidebar .sidebar-nav button:hover,
+    .app-sidebar .sidebar-nav button:focus-visible { color: #fff; background: rgba(255,255,255,.06); }
+    .app-sidebar .sidebar-nav button:focus-visible { outline: 2px solid var(--sidebar-accent, #8b8cf8); outline-offset: -2px; }
+    .app-sidebar .sidebar-nav button.active {
+      color: #fff; background: linear-gradient(100deg, rgba(91,92,226,.34), rgba(91,92,226,.14));
+      box-shadow: inset 0 0 0 1px rgba(151,152,255,.15);
+    }
+    .app-sidebar .sidebar-nav button.active::before {
+      content: ""; position: absolute; left: -2px; top: 10px; bottom: 10px; width: 3px;
+      border-radius: 999px; background: #8b8cf8; box-shadow: 0 0 14px rgba(139,140,248,.75);
+    }
+    .app-sidebar .sidebar-nav .sidebar-module:has(.sidebar-subnav) > button.sidebar-item.active {
+      color: #ffffff; background: transparent; box-shadow: none;
+    }
+    .app-sidebar .sidebar-nav .sidebar-module:has(.sidebar-subnav) > button.sidebar-item.active:hover {
+      background: rgba(255,255,255,.05);
+    }
+    .app-sidebar .sidebar-nav .sidebar-module:has(.sidebar-subnav) > button.sidebar-item.active::before {
+      display: none;
+    }
+    .app-sidebar .sidebar-nav .sidebar-module:has(.sidebar-subnav) > button.sidebar-item.active .sidebar-item-icon {
+      color: #8b8cf8;
+    }
+    .sidebar-item-icon { width: 18px; height: 18px; }
+    .sidebar-item-meta {
+      min-width: 22px; height: 20px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 999px; color: #b8c0d2; background: rgba(255,255,255,.08); font-size: 11.5px; font-weight: 700;
+    }
+    .sidebar-item.active .sidebar-item-meta { color: #dedeff; background: rgba(139,140,248,.2); }
+    .sidebar-module { display: grid; gap: 2px; }
+    .sidebar-subnav {
+      display: none; position: relative; gap: 3px;
+      margin: 2px 0 6px 19px; padding: 2px 0 2px 10px;
+      border-left: 1px solid rgba(255,255,255,0.10);
+    }
+    .sidebar-module.is-open .sidebar-subnav { display: grid; }
+    .app-sidebar .sidebar-nav .sidebar-subnav button {
+      min-height: 32px; padding: 6px 10px; border-radius: 8px;
+      color: #848da3; font-size: 12px; font-weight: 600;
+      background: transparent; box-shadow: none;
+    }
+    .app-sidebar .sidebar-nav .sidebar-subnav button:not(.is-active):focus:not(:focus-visible) {
+      color: #848da3; background: transparent; box-shadow: none; outline: none;
+    }
+    .app-sidebar .sidebar-nav .sidebar-subnav button:hover,
+    .app-sidebar .sidebar-nav .sidebar-subnav button:focus-visible { color: #e2e5f0; background: rgba(255,255,255,.05); }
+    .app-sidebar .sidebar-nav .sidebar-subnav button.is-active {
+      color: #fff;
+      background: linear-gradient(100deg, rgba(91,92,226,.34), rgba(91,92,226,.14));
+      box-shadow: inset 0 0 0 1px rgba(151,152,255,.15);
+    }
+    .app-sidebar .sidebar-nav .sidebar-subnav button.is-active:hover {
+      color: #fff;
+      background: linear-gradient(100deg, rgba(91,92,226,.38), rgba(91,92,226,.18));
+    }
+    .sidebar-footer { padding: 12px 2px 2px; border-color: rgba(255,255,255,.08); gap: 1px; }
+    .sidebar-footer a, .sidebar-logout button {
+      min-height: 38px; padding: 8px 12px; border-radius: 8px; color: #7f879d; font-size: 12px;
+    }
+    .sidebar-footer a:hover { color: #fff; background: rgba(255,255,255,.055); }
+    .sidebar-logout button:hover { color: #ff9aa1; background: rgba(219,75,85,.1); }
+
+    .app-topbar {
+      position: fixed; z-index: 150; top: 0; right: 0; left: var(--sidebar-width); height: var(--topbar-height);
+      display: flex; align-items: center; justify-content: space-between; gap: 20px;
+      padding: 0 var(--page-gutter); border-bottom: 1px solid rgba(224,228,237,.9);
+      background: rgba(248,249,252,.86); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    }
+    .topbar-leading { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+    .nav-history-back {
+      width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.8);
+      color: #586174; cursor: pointer; transition: color .16s ease, border-color .16s ease, background .16s ease, opacity .16s ease;
+    }
+    .nav-history-back:hover:not(:disabled) { color: var(--blue); border-color: #b9baf5; background: #fff; }
+    .nav-history-back:disabled { cursor: not-allowed; opacity: .42; }
+    .nav-history-back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; }
+    .mobile-nav-toggle {
+      display: none; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 10px;
+      align-items: center; justify-content: center; background: #fff; color: var(--text); cursor: pointer;
+    }
+    .mobile-nav-toggle svg { width: 18px; height: 18px; stroke: currentColor; fill: none; }
+    .topbar-heading { min-width: 0; margin-right: auto; }
+    .topbar-eyebrow { color: #7d8596; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; }
+    .topbar-title-row { display: flex; align-items: center; gap: 9px; margin-top: 2px; }
+    .topbar-title { font-size: 19px; font-weight: 760; line-height: 1.15; letter-spacing: -.02em; }
+    .topbar-description { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar-actions { display: flex; align-items: center; gap: 10px; }
+    .system-health {
+      min-height: 34px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px;
+      border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.85);
+      color: #586174; font-size: 12px; font-weight: 650;
+    }
+    .system-health-dot { width: 7px; height: 7px; border-radius: 50%; background: #2dbb8a; box-shadow: 0 0 0 4px rgba(45,187,138,.12); }
+    .topbar-clock { color: #7d8596; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .sidebar-scrim { display: none; }
+    main {
+      width: calc(100% - var(--page-gutter) * 2); margin: calc(var(--topbar-height) + 26px) var(--page-gutter) 28px;
+      gap: 16px;
+    }
+    main > div { min-width: 0; max-width: 100%; width: 100%; }
+    main > div:not(.hidden) { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    /* 弹窗挂载容器由其 fixed 子节点负责布局，不参与页面网格间距。 */
+    main > :is(div, section):not(.hidden) > [id$="Host"] { display: contents; }
+    .register-title { display: none; }
+    section.card, .accounts-panel-v2, .codex-panel-v2 {
+      border-color: var(--line); border-radius: 13px; box-shadow: var(--shadow-sm);
+    }
+    .stats { gap: 12px; }
+    .data-panel-heading {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 18px 20px 0;
+    }
+    .data-panel-kicker { color: #7d8596; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; }
+    .data-panel-title { margin-top: 4px; font-size: 16px; font-weight: 760; letter-spacing: -.02em; }
+    .data-panel-copy { margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .jobs-toolbar-v2 {
+      padding: 16px 20px 18px; gap: 10px; border-bottom: 1px solid #edf0f5;
+      align-items: flex-end;
+    }
+    .jobs-toolbar-v2 .jobs-tb-btn { height: 38px; min-height: 38px; }
+    .jobs-toolbar-v2 .jobs-tb-btn { padding: 8px 13px; border-radius: 8px; font-size: 12px; font-weight: 650; }
+    .jobs-toolbar-v2 .jobs-tb-btn--primary { padding-inline: 18px; box-shadow: 0 8px 18px rgba(91,92,226,.19); }
+    .jobs-toolbar-v2 .jobs-tb-btn--primary, #accountsToolbarV2 .jobs-tb-btn--primary, .codex-filter-v2 .jobs-tb-btn--primary, #codexToolbarV2 .jobs-tb-btn--primary {
+      background: #5b5ce2; border-color: #5b5ce2;
+    }
+    .accounts-table-v2-wrap, .codex-table-v2-wrap {
+      max-height: min(720px, calc(100vh - var(--topbar-height) - var(--module-subnav-height) - 160px));
+      overflow: auto; scrollbar-color: #ccd1dc transparent; overscroll-behavior: contain;
+    }
+    .accounts-table-v2 thead th, .codex-table-v2 thead th {
+      position: sticky; top: 0; z-index: 6; height: 42px;
+      background: var(--ui-color-surface-subtle, #f8fafc); color: #596274; font-size: 12px; font-weight: 700; letter-spacing: .01em;
+    }
+    .accounts-table-v2 td, .codex-table-v2 td { height: 52px; color: #4c5568; background: var(--ui-color-surface, #ffffff); }
+    .accounts-table-v2 tbody tr:hover td, .codex-table-v2 tbody tr:hover td { background: #f8f9fc; }
+    .accounts-table-v2 tbody tr.is-selected td, .codex-table-v2 tbody tr.is-selected td { background: var(--ui-color-brand-soft, #f1f1ff); }
+    .accounts-table-v2 tbody tr.is-selected:hover td, .codex-table-v2 tbody tr.is-selected:hover td { background: #e8e9fe; }
+    .pill { border-radius: 999px !important; font-weight: 700 !important; }
+    .jobs-v2-pager { background: #fbfbfc; }
+    .codex-filter-v2 { padding: 16px 18px 0; }
+    #accountsToolbarV2, #codexToolbarV2 { padding: 12px 18px 16px; }
+    #accountsToolbarV2 .acc-v2-btn-group, .codex-filter-v2 .acc-v2-btn-group {
+      border-radius: 9px; border-color: #e8eaf0; background: #f8f9fb;
+    }

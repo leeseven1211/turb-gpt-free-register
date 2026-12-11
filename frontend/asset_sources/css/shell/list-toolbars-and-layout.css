@@ -1,0 +1,181 @@
+
+    /* ---- 模块子导航 / 固定操作区 ---- */
+    .task-records-command-deck {
+      position: sticky; top: calc(var(--topbar-height) + var(--module-subnav-height) + 10px); z-index: 42;
+      display: flex; align-items: center; justify-content: flex-start; gap: 10px; min-width: 0; padding: 10px 20px;
+      border-bottom: 1px solid #edf0f5;
+      background: rgba(255,255,255,.97); box-shadow: 0 10px 24px rgba(17,24,39,.06);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    }
+    .task-records-command-deck .jobs-tb-btn { min-height: 34px; padding: 0 11px; border: 1px solid #dfe2e9; border-radius: 8px; background: #fff; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+    .task-records-command-deck .jobs-tb-btn--danger { color: #c43d47; border-color: #efc7ca; }
+    .accounts-command-deck {
+      position: relative; top: auto; z-index: 35;
+      border-bottom: 1px solid #e7e9ef; background: rgba(255,255,255,.95);
+      backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px);
+      box-shadow: 0 10px 24px rgba(17,24,39,.07);
+    }
+    .accounts-command-deck #accountsToolbarV2 {
+      max-height: none; flex-wrap: wrap; align-items: center; overflow: visible; padding-block: 8px;
+    }
+    .accounts-command-deck #accountsToolbarV2 .acc-v2-btn-group { flex: 0 0 auto; flex-wrap: nowrap; padding-block: 4px; }
+    .codex-command-deck {
+      position: sticky; top: calc(var(--topbar-height) + var(--module-subnav-height) + 10px); z-index: 35;
+      border-bottom: 1px solid #e7e9ef; background: rgba(255,255,255,.96);
+      box-shadow: 0 10px 24px rgba(17,24,39,.07); backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px);
+    }
+    #codexToolbarV2 { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+    .task-records-command-deck .jobs-tb-btn,
+    #accountsToolbarV2 .jobs-tb-btn,
+    #codexToolbarV2 .jobs-tb-btn {
+      height: 34px; min-height: 34px; padding: 0 11px; border-radius: 8px;
+      font-size: 12px; font-weight: 650;
+    }
+    .accounts-command-deck #accountsToolbarV2 .acc-v2-btn-group {
+      gap: 6px; padding: 0 9px 0 0; border: 0; border-right: 1px solid #e5e8ef;
+      border-radius: 0; background: transparent;
+    }
+
+    /* 四类数据列表共用同一套面板、操作栏、按钮和表头规格。 */
+    #accountsPanelV2 {
+      border: 1px solid var(--line); border-radius: 13px; background: #fff;
+      box-shadow: var(--shadow-sm); overflow: visible;
+    }
+    .task-records-command-deck, .accounts-command-deck, .codex-command-deck {
+      position: sticky; top: calc(var(--topbar-height) + var(--module-subnav-height) + 10px); z-index: 42;
+      border: 0; background: rgba(255,255,255,.98); box-shadow: none;
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    }
+    .list-action-toolbar {
+      min-height: 56px; display: flex; align-items: center; align-content: center;
+      gap: 8px; padding: 10px 16px; flex-wrap: wrap; overflow: visible;
+      border-bottom: 1px solid #e7eaf0; background: rgba(255,255,255,.98);
+    }
+    .task-records-command-deck.list-action-toolbar { justify-content: flex-start; }
+    .list-action-toolbar .list-selection-hint {
+      min-width: 52px; padding-right: 4px; color: #737c8e; font-size: 11px; font-weight: 750;
+    }
+    .list-action-toolbar .jobs-tb-btn {
+      height: 34px; min-height: 34px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid #dfe2e9; border-radius: 8px; background: #fff; color: #5f687a;
+      box-shadow: none; font: inherit; font-size: 11px; font-weight: 700; line-height: 1; white-space: nowrap;
+    }
+    .list-action-toolbar .jobs-tb-btn--primary {
+      color: #fff; border-color: #5b5ce2; background: #5b5ce2; box-shadow: none;
+    }
+    .list-action-toolbar .jobs-tb-btn--good { color: #39795d; border-color: #cee5d8; background: #f5faf7; }
+    .list-action-toolbar .jobs-tb-btn--danger { color: #c84b54; border-color: #f0c5c9; background: #fff7f7; }
+    .list-action-toolbar .jobs-tb-btn:disabled { opacity: .48; cursor: not-allowed; }
+    .account-search-control { width: 360px; max-width: 100%; min-width: 0; }
+    .account-advanced-search {
+      display: flex; align-items: center; gap: 8px; width: 100%; max-width: 100%; min-height: 34px;
+      padding: 0 8px 0 10px; box-sizing: border-box; border: 1px solid #dfe2e9;
+      border-radius: 8px; background: #fff;
+    }
+    .account-advanced-search:focus-within { border-color: #5b5ce2; box-shadow: 0 0 0 2px #ededff; }
+    .account-advanced-search label { flex: 0 0 auto; color: #5f687a; font-size: 11px; font-weight: 700; }
+    .account-advanced-search input {
+      flex: 1; width: 0; min-width: 0; height: 32px; min-height: 0 !important; margin: 0; padding: 0;
+      border: 0; border-radius: 0; background: transparent; box-shadow: none !important; outline: none;
+      color: #30384b; font: inherit; font-size: 12px;
+    }
+    .account-advanced-search input::placeholder { color: #727b8d; }
+    .account-advanced-search input::-webkit-search-cancel-button { display: none; }
+    .account-advanced-search button {
+      flex: 0 0 24px; width: 24px; height: 24px; min-height: 24px; margin: 0; padding: 0;
+      border: 0; border-radius: 4px; background: transparent; color: #5f687a; font-size: 18px;
+      line-height: 1; cursor: pointer;
+    }
+    .account-advanced-search button:hover { background: #f0f1f8; }
+    .account-advanced-search button:focus-visible { outline: 2px solid #5b5ce2; outline-offset: 1px; }
+    .account-advanced-search button[hidden] { display: none; }
+    .account-search-error { margin: 5px 0 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+    .account-search-error { color: #b42335; }
+    .account-search-error[hidden], .account-search-summary[hidden] { display: none; }
+    .account-advanced-search:has(input[aria-invalid="true"]) { border-color: #b42335; }
+    .account-search-summary .column-filter-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+    @media (max-width: 640px) {
+      .account-search-control { flex: 1 1 100%; width: 100%; }
+      .account-advanced-search input { font-size: 16px; }
+    }
+    .accounts-command-deck #accountsToolbarV2,
+    #codexToolbarV2 { padding: 10px 16px; }
+    .accounts-command-deck #accountsToolbarV2 .acc-v2-btn-group {
+      gap: 6px; padding: 0 10px 0 0; border: 0; border-right: 1px solid #e5e8ef;
+      border-radius: 0; background: transparent;
+    }
+    .list-action-toolbar .list-selection-hint {
+      min-width: 122px; display: inline-flex; align-items: center; gap: 7px; color: #858d9d;
+    }
+    .list-action-toolbar .list-selection-hint::before {
+      content: ""; width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%;
+      background: #c4c9d2; box-shadow: 0 0 0 3px rgba(151,158,172,.1);
+    }
+    .list-action-toolbar.has-selection .list-selection-hint { color: #4f51be; }
+    .list-action-toolbar.has-selection .list-selection-hint::before {
+      background: #6264e8; box-shadow: 0 0 0 3px rgba(98,100,232,.12);
+    }
+    .accounts-command-deck #accountsToolbarV2 .account-quick-actions {
+      display: inline-flex; flex: 0 0 auto; flex-wrap: nowrap; border-right: 0;
+    }
+    .toolbar-overflow {
+      position: relative; flex: 0 0 auto; align-self: center;
+    }
+    .toolbar-overflow > summary {
+      height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px;
+      border: 1px solid #dfe2e9; border-radius: 8px; color: #5f687a; background: #fff;
+      font-size: 12px; font-weight: 650; cursor: pointer; list-style: none; user-select: none;
+    }
+    .toolbar-overflow > summary::-webkit-details-marker { display: none; }
+    .toolbar-overflow > summary::after {
+      content: ""; width: 5px; height: 5px; margin-top: -2px;
+      border-right: 1.5px solid #8b93a3; border-bottom: 1.5px solid #8b93a3; transform: rotate(45deg);
+      transition: transform .16s ease;
+    }
+    .toolbar-overflow[open] > summary { color: #4f51be; border-color: #cfd0fa; background: #f7f7ff; }
+    .toolbar-overflow[open] > summary::after { margin-top: 2px; transform: rotate(225deg); }
+    .toolbar-overflow-menu {
+      position: absolute; z-index: 4300; top: calc(100% + 7px); left: 0;
+      width: min(420px, calc(100vw - 32px)); display: grid; grid-template-columns: 1fr 1fr; gap: 7px;
+      padding: 9px; border: 1px solid #e0e3ea; border-radius: 11px; background: #fff;
+      box-shadow: 0 18px 38px rgba(28,34,52,.17), 0 2px 7px rgba(28,34,52,.06);
+    }
+    .toolbar-overflow-section {
+      min-width: 0; display: flex; align-content: flex-start; gap: 6px; flex-wrap: wrap;
+      padding: 9px; border: 1px solid #eceef3; border-radius: 9px; background: #fafbfc;
+    }
+    .toolbar-overflow-section--wide { grid-column: 1 / -1; }
+    .toolbar-overflow-section-title {
+      flex: 0 0 100%; color: #7d8596; font-size: 11.5px; font-weight: 700; letter-spacing: .04em;
+    }
+    .toolbar-overflow-menu .jobs-tb-btn { height: 31px; min-height: 31px; padding-inline: 9px; }
+    .accounts-table-v2-wrap, .codex-table-v2-wrap {
+      border-radius: 0 0 13px 13px;
+    }
+    /* 账号列表占满可用视口：筛选摘要出现时缩短表格滚动区，不再把分页推到屏幕外。 */
+    #tab-accounts:not([data-module-view="tasks"]) #accountsPanelV2 {
+      height: calc(100vh - var(--topbar-height) - 42px);
+      height: calc(100dvh - var(--topbar-height) - 42px);
+      display: flex; flex-direction: column;
+    }
+    #accountsPanelV2 > .accounts-command-deck,
+    #accountsPanelV2 > .column-filter-summary,
+    #accountsPanelV2 > .jobs-v2-pager { flex: 0 0 auto; }
+    #accountsPanelV2 > .accounts-table-v2-wrap {
+      flex: 1 1 auto; min-height: 180px; max-height: none;
+      border-radius: 0;
+    }
+    #accountsPanelV2 > .column-filter-summary {
+      min-width: 0; min-height: 38px; flex-wrap: nowrap;
+      padding-block: 5px; overflow-x: auto; overflow-y: hidden;
+      overscroll-behavior-x: contain; scrollbar-width: thin;
+    }
+    #accountsPanelV2 > .column-filter-summary > * { flex: 0 0 auto; }
+    #accountsPanelV2 > .jobs-v2-pager {
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+    }
+    .accounts-table-v2 thead th, .codex-table-v2 thead th {
+      height: 42px; padding: 0 12px; border-bottom: 1px solid var(--ui-color-border, #e5e8ef);
+      background: var(--ui-color-surface-subtle, #f8fafc); color: #596274; font-size: 12px; font-weight: 700;
+    }
+    .column-filter-header .table-col-resizer { right: -4px; }

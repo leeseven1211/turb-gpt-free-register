@@ -1,0 +1,290 @@
+
+/* Shared surfaces */
+section.card,
+.accounts-panel-v2,
+.account-tasks-panel,
+.codex-panel-v2,
+.overview-panel,
+.overview-metric {
+  border-color: var(--ui-color-border);
+  border-radius: var(--ui-radius-lg);
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.data-panel-title,
+.overview-panel-head h3 {
+  color: var(--ui-color-text);
+  font-size: var(--ui-font-size-lg);
+  line-height: var(--ui-line-height-tight);
+}
+
+.data-panel-copy,
+.overview-panel-head span {
+  color: var(--ui-color-text-muted);
+}
+
+/* Shared control hierarchy */
+button.btn,
+.ui-button,
+.jobs-tb-btn,
+.actions button,
+.pager-bar button,
+.overview-panel-head button {
+  min-height: 30px;
+  padding-inline: 9px;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-color-text-secondary);
+  background: var(--ui-color-surface);
+  font-size: var(--ui-font-size-xs);
+  font-weight: 700;
+  transition: border-color .16s ease, background .16s ease, color .16s ease, box-shadow .16s ease;
+}
+
+button.btn:hover:not(:disabled),
+.ui-button:hover:not(:disabled),
+.jobs-tb-btn:hover:not(:disabled),
+.actions button:hover:not(:disabled),
+.pager-bar button:hover:not(:disabled),
+.overview-panel-head button:hover:not(:disabled) {
+  border-color: #b9bfce;
+  color: var(--ui-color-text);
+  background: var(--ui-color-surface-subtle);
+}
+
+button.btn.primary,
+.ui-button--primary,
+.jobs-tb-btn--primary,
+.overview-refresh {
+  border-color: var(--ui-color-brand);
+  color: #fff;
+  background: var(--ui-color-brand);
+  box-shadow: 0 7px 16px rgba(91, 92, 226, .16);
+}
+
+button.btn.primary:hover:not(:disabled),
+.ui-button--primary:hover:not(:disabled),
+.jobs-tb-btn--primary:hover:not(:disabled),
+.overview-refresh:hover:not(:disabled) {
+  border-color: var(--ui-color-brand-hover);
+  background: var(--ui-color-brand-hover);
+}
+
+button.btn.good,
+.jobs-tb-btn--good,
+.actions button.good {
+  border-color: #cce5d8;
+  color: #39795d;
+  background: var(--ui-color-success-soft);
+}
+
+button.btn.danger,
+.ui-button--danger,
+.jobs-tb-btn--danger,
+.actions button.danger {
+  border-color: #efc5c9;
+  color: var(--ui-color-danger);
+  background: var(--ui-color-danger-soft);
+}
+
+button:not(.ui-link):not(.ac-link):not(.bulk-link):not(.tc-link):disabled,
+button.btn:disabled,
+.ui-button:disabled,
+.jobs-tb-btn:disabled,
+.actions button:disabled {
+  color: #a8afbd;
+  background: #f4f5f7;
+  border-color: var(--ui-color-border);
+  box-shadow: none;
+}
+
+.ui-link:disabled,
+.ac-link:disabled,
+.bulk-link:disabled,
+.tc-link:disabled {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--ui-color-text-muted);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Shared status language */
+.pill {
+  min-height: 24px;
+  padding: 3px 9px;
+  border-radius: var(--ui-radius-pill) !important;
+  font-size: var(--ui-font-size-xs);
+  font-weight: 700 !important;
+  line-height: 1.2;
+}
+
+.status-success,
+.status-available {
+  color: var(--ui-color-success) !important;
+  background: var(--ui-color-success-soft) !important;
+}
+
+.status-running,
+.status-stopping,
+.status-pending {
+  color: var(--ui-color-warning) !important;
+  background: var(--ui-color-warning-soft) !important;
+}
+
+.status-failed {
+  color: var(--ui-color-danger) !important;
+  background: var(--ui-color-danger-soft) !important;
+}
+
+.status-used,
+.status-cancelled,
+.status-stopped,
+.status-disabled,
+.status-skipped {
+  color: var(--ui-color-text-muted) !important;
+  background: #f1f3f6 !important;
+}
+
+/* Tables and list scaffolding */
+.accounts-table-v2-wrap,
+.codex-table-v2-wrap {
+  border-top-color: var(--ui-color-border);
+  scrollbar-color: #c8ceda transparent;
+}
+
+table {
+  font-size: var(--ui-font-size-sm);
+}
+
+th,
+td {
+  border-bottom-color: #edf0f4;
+}
+
+th,
+.accounts-table-v2 thead th,
+.codex-table-v2 thead th {
+  color: var(--ui-color-text-muted);
+  background: var(--ui-color-surface-subtle);
+  font-size: var(--ui-font-size-xs);
+  font-weight: 750;
+}
+
+tr:hover td,
+.accounts-table-v2 tbody tr:hover td,
+.codex-table-v2 tbody tr:hover td {
+  background: #f8f9fc;
+}
+
+.list-state-row:hover .table-state-cell,
+.list-state-row .table-state-cell {
+  height: 210px !important;
+  padding: 28px !important;
+  overflow: visible !important;
+  color: var(--ui-color-text-secondary);
+  background: var(--ui-color-surface) !important;
+  text-align: center;
+  text-overflow: ellipsis !important;
+  white-space: normal !important;
+}
+
+.table-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 150px;
+}
+
+.table-state strong {
+  color: var(--ui-color-text);
+  font-size: var(--ui-font-size-md);
+  font-weight: 750;
+}
+
+.table-state small {
+  max-width: 360px;
+  color: var(--ui-color-text-muted);
+  font-size: var(--ui-font-size-xs);
+  line-height: 1.55;
+}
+
+.table-state-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 3px;
+  border-radius: var(--ui-radius-lg);
+  color: var(--ui-color-text-subtle);
+  background: var(--ui-color-surface-subtle);
+}
+
+.table-state-icon svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.table-state.is-error .table-state-icon {
+  color: var(--ui-color-danger);
+  background: var(--ui-color-danger-soft);
+}
+
+.table-state-spinner {
+  width: 24px;
+  height: 24px;
+  margin-bottom: 8px;
+  border: 2px solid #e2e4fb;
+  border-top-color: var(--ui-color-brand);
+  border-radius: 50%;
+  animation: table-state-spin .8s linear infinite;
+}
+
+@keyframes table-state-spin {
+  to { transform: rotate(360deg); }
+}
+
+.sub-cell,
+.muted,
+.pager-bar .pager-info {
+  color: var(--ui-color-text-muted);
+}
+
+/* List pages: make the page title, selection actions, and row content read as
+   one deliberate hierarchy instead of a wall of controls. */
+
+/* Account assets: keep the heading in the fixed-height list layout. */
+
+.acc-v2-email-link {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.acc-v2-email-link:hover .acc-v2-email {
+  color: var(--ui-color-brand-hover);
+}
+
+.acc-v2-email-link:focus-visible {
+  outline: 2px solid var(--ui-color-brand);
+  outline-offset: 3px;
+}
+
+/* Keep secondary actions visually quieter than the primary selection actions. */
