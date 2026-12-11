@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from core import operation_task_store
 from core.browser import traffic as browser_traffic
+from core.storage.proxy import lease_listing
 from core.storage.proxy import leases as proxy_lease_store
 from tests.proxy.traffic_backend_support import ProxyTrafficCase
 from webui.app import create_app
@@ -145,7 +146,7 @@ class ProxyTrafficQueryTests(ProxyTrafficCase):
         self._seed_lease(lease_id="lease-one-cutoff")
         now = datetime.now()
         with patch.object(
-            proxy_lease_store,
+            lease_listing,
             "_lease_window_cutoff",
             side_effect=[now - timedelta(days=1), now + timedelta(days=1)],
         ) as cutoff:

@@ -1,17 +1,13 @@
 """账号执行类批量受理，执行仍由既有领域 handler 持有。"""
 from __future__ import annotations
 
-from datetime import datetime
-import json
 import uuid
-
-from psycopg.rows import dict_row
 
 from core import db
 from core.operations import task_gateway
 from core.operations.account_receipts import source_prefix
-from core.storage import records
-from core.storage.operations import bulk_retry_projection, bulk_submission, common, schema
+from core.storage.accounts import bulk_submission as submission_store
+from core.storage.operations import bulk_submission, common
 
 _SETUP = {
     "setup": ("account_setup_retry", {"password", "plan_check", "twofa"}),
@@ -204,40 +200,21 @@ def submit_accounts(account_ids, *, operation, trigger="manual_bulk", parameters
             parameters["backend_error"] = {
                 "error_code": "c2a_manual_queue_failed", "error": "C2A 重新导入入队失败，请查看服务日志",
             }
-    records.init()
-    schema.init_operation_schema()
     started, ready, busy, failed = [], [], [], []
     batch = None
-    with common._connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT * FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY(%s) ORDER BY id FOR UPDATE", (ids,))
-        accounts = {int(row["id"]): records.merge_row(records.ACCOUNTS, row) for row in cur.fetchall()}
+    with submission_store.submission_transaction() as conn:
+        accounts = submission_store.lock_accounts(conn, ids)
         sources = {value: _source(task_type, value, operation, request_key, trigger) for value in ids}
-        # 同一个账号原始请求重发必须先复用原 Run，不会因该 Run 活跃而变 busy。
-        prior = {}
-        if request_key:
-            cur.execute(f"""SELECT t.id AS task_id,t.account_id,t.source_id,t.source_system,t.trigger,
-                    t.email_snapshot AS email,t.data,t.status AS task_status,
-                    r.id AS run_id,r.status FROM {common._table('operation_tasks')} t
-                JOIN LATERAL (SELECT id,status FROM {common._table('operation_runs')}
-                    WHERE task_id=t.id ORDER BY run_no,id LIMIT 1) r ON TRUE
-                WHERE t.source_system=%s AND t.source_id=ANY(%s)""", (source_system, list(sources.values())))
-            prior = {int(row["account_id"]): dict(row) for row in cur.fetchall()}
-        cur.execute(f"""SELECT account_id,resource_family,task_id,id AS run_id,status
-            FROM {common._table('operation_runs')}
-            WHERE account_id=ANY(%s) AND resource_family=%s AND status=ANY(%s)
-            ORDER BY account_id,id""", (ids, family, list(common._ACTIVE_RUN_STATUSES)))
-        active = {int(row["account_id"]): dict(row) for row in cur.fetchall()}
+        prior = (
+            submission_store.first_runs_for_sources(conn, source_system, list(sources.values()))
+            if request_key else {}
+        )
+        active = submission_store.active_runs_for_accounts(conn, ids, family)
         registration_ids, registration_emails = set(), set()
         if operation == "complete":
-            cur.execute(f"""SELECT account_id,LOWER(BTRIM(email)) AS email FROM {records._qualified(records.JOBS)}
-                WHERE status=ANY(%s) AND COALESCE(NULLIF(job_type,''),'registration') IN ('registration','registration_resume')
-                  AND (account_id=ANY(%s) OR LOWER(BTRIM(email))=ANY(%s))""",
-                (["pending", "queued", "running", "stopping", "cancelling", "settling", "waiting", "debug_paused"],
-                 ids, [str(a.get("email") or "").strip().lower() for a in accounts.values()]))
-            for row in cur.fetchall():
-                if row.get("account_id"):
-                    registration_ids.add(int(row["account_id"]))
-                registration_emails.add(str(row.get("email") or ""))
+            registration_ids, registration_emails = submission_store.registration_conflicts(
+                conn, ids, [str(a.get("email") or "").strip().lower() for a in accounts.values()],
+            )
         specs, details = [], {}
         for account_id in ids:
             account = accounts.get(account_id)
@@ -279,19 +256,10 @@ def submit_accounts(account_ids, *, operation, trigger="manual_bulk", parameters
                           "source_system": source_system, "source_id": sources[account_id], "trigger": trigger,
                           "resource_family": family, "data": data, "config_snapshot": raw_snapshot, "config_allowlist": allowlist})
         if operation in {"live", "token", "plan"} and specs:
-            from core.storage.accounts import stage_claims
             stage = "plan_check" if operation == "plan" else "live_check"
-            guard, guard_args = stage_claims.stage_claim_guard(stage, require_alive=stage == "live_check")
-            at = datetime.now().isoformat(timespec="seconds")
-            changes = {f"{stage}_status": "queued", f"{stage}_trigger": trigger, f"{stage}_queued_at": at,
-                       f"{stage}_started_at": None, f"{stage}_error": None, "updated_at": at}
-            if stage == "plan_check":
-                changes.update(plan_check_deadline_at=None, plan_check_completed_at=None)
-            else:
-                changes.update(live_check_ok=False, live_checked_at=None, live_check_http_status=None)
-            claimed = records.patch_rows_where_returning(records.ACCOUNTS, changes=changes,
-                where=f"id=ANY(%s) AND ({guard})", params=([s["account_id"] for s in specs], *guard_args), conn=conn, id_only=True)
-            allowed = {int(row["id"]) for row in claimed}
+            allowed = submission_store.claim_stages(
+                conn, [spec["account_id"] for spec in specs], stage=stage, trigger=trigger,
+            )
             for spec in specs:
                 if spec["account_id"] not in allowed:
                     item = {"id": spec["account_id"], "email": spec["email"], "reason": "该账号正在查询套餐" if operation == "plan" else "该账号正在查活"}
@@ -305,11 +273,7 @@ def submit_accounts(account_ids, *, operation, trigger="manual_bulk", parameters
                 spec.update(batch_id=int(batch["id"]), batch_ordinal=ordinal)
             created = bulk_submission.create_specs(specs, conn=conn)
             started.extend({**item, "id": item["account_id"], "task_type": task_type, **details[item["account_id"]]} for item in created)
-            cur.execute(f"UPDATE {common._table('operation_batches')} "
-                        "SET skipped_count=%s,data=data || %s::jsonb WHERE id=%s",
-                        (len(skipped), json.dumps({"skipped": skipped, "skipped_count": len(skipped)}, ensure_ascii=False),
-                         int(batch["id"])))
-            bulk_retry_projection.refresh_batches_many(cur, [int(batch["id"])])
+            submission_store.finish_batch(conn, int(batch["id"]), skipped)
     if any(not item.get("reused") for item in started):
         task_gateway.notify_dispatch()
     order = {account_id: index for index, account_id in enumerate(ids)}

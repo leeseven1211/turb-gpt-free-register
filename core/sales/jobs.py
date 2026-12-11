@@ -11,7 +11,8 @@ from uuid import uuid4
 from core.operations import task_gateway
 from core.operations.diagnostics.adapters import commerce
 from core.operations.runtime import OperationCancelled
-from core.storage import postgres, records
+from core.storage import records
+from core.storage.operations import sales_queries
 from core.storage.operations import store as operations
 
 from .errors import SalesError
@@ -59,22 +60,12 @@ def request_id(key):
 
 
 def lock(conn, key):
-    records.advisory_xact_lock(conn, f"sales:{postgres.schema_name()}:{key}")
+    sales_queries.lock_sales_request(conn, key)
 
 
 def receipt(source_id, intent, *, conn):
     """读取原请求回执，在事务内拒绝同键不同目标。"""
-    tasks = operations._table("operation_tasks")
-    runs = operations._table("operation_runs")
-    with conn.cursor() as cur:
-        cur.execute(f"""
-            SELECT t.id AS task_id, t.data, r.id AS run_id, r.status
-            FROM {tasks} t LEFT JOIN LATERAL (
-                SELECT id, status FROM {runs} WHERE task_id=t.id ORDER BY run_no DESC LIMIT 1
-            ) r ON TRUE
-            WHERE t.source_system=%s AND t.source_id=%s
-            """, (SOURCE_SYSTEM, source_id))
-        prior = cur.fetchone()
+    prior = sales_queries.read_sales_request(SOURCE_SYSTEM, source_id, conn=conn)
     if prior is None:
         return None
     if (prior["data"] or {}).get("intent_digest") != intent:
@@ -98,16 +89,7 @@ def submit(payload, *, conn, source_id=None, trigger="manual"):
 
 
 def active_payloads(*, conn):
-    tasks = operations._table("operation_tasks")
-    runs = operations._table("operation_runs")
-    with conn.cursor() as cur:
-        cur.execute(f"""
-            SELECT t.data
-            FROM {tasks} t JOIN {runs} r ON r.task_id=t.id
-            WHERE t.task_type=%s AND t.source_system=%s
-              AND r.status IN ('queued','running','cancelling','settling','stopping','waiting')
-            """, (TASK_TYPE, SOURCE_SYSTEM))
-        return [row["data"] for row in cur.fetchall()]
+    return sales_queries.active_sales_payloads(TASK_TYPE, SOURCE_SYSTEM, conn=conn)
 
 
 def pack_result(result):
@@ -125,21 +107,7 @@ def unpack_result(result):
 
 
 def list_jobs(*, limit=20):
-    operations.init()
-    tasks = operations._table("operation_tasks")
-    runs = operations._table("operation_runs")
-    with records.transaction() as conn, conn.cursor() as cur:
-        cur.execute(f"""
-            SELECT t.id, t.data, r.id AS run_id, r.status, r.result_summary,
-                   r.error_code, r.error_message, t.created_at, t.updated_at
-            FROM {tasks} t JOIN LATERAL (
-                SELECT id, status, result_summary, error_code, error_message, created_at
-                FROM {runs} WHERE task_id=t.id ORDER BY run_no DESC LIMIT 1
-            ) r ON TRUE
-            WHERE t.task_type=%s AND t.source_system=%s AND t.task_deleted_by_user IS FALSE
-            ORDER BY r.created_at DESC, r.id DESC LIMIT %s
-            """, (TASK_TYPE, SOURCE_SYSTEM, limit))
-        tasks_found = cur.fetchall()
+    tasks_found = sales_queries.list_sales_job_rows(TASK_TYPE, SOURCE_SYSTEM, limit=limit)
     jobs = []
     for task in tasks_found:
         payload = task.get("data") or {}
