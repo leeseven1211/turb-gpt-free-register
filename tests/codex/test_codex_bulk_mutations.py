@@ -13,6 +13,7 @@ from core import db
 from core.storage import postgres as postgres_store, records as record_store
 from tests.support_pg import PostgresTestCase
 from webui.routes import codex
+from webui.routes.codex_routes import exports
 from webui.runtime import WebUIContext
 
 
@@ -189,7 +190,7 @@ class CodexBulkMutationTests(PostgresTestCase):
         from core.codex import oauth
 
         with (
-            patch.object(codex, "_feature_unavailable", return_value=None),
+            patch.object(exports, "_feature_unavailable", return_value=None),
             patch.object(oauth, "list_cpa_codex_auth_files", return_value=[]),
             patch.object(oauth, "download_cpa_codex_auth_text",
                          side_effect=lambda **kwargs: ('{"type":"codex"}', kwargs["local_filename"], {})),

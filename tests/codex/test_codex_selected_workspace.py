@@ -87,7 +87,7 @@ class CodexSelectedWorkspaceTests(PostgresTestCase):
         from webui.app import create_app
 
         client = create_app(auth_code="synthetic").test_client()
-        with patch("webui.routes.codex._feature_unavailable", return_value=None):
+        with patch("webui.routes.codex_routes.operations._feature_unavailable", return_value=None):
             response = client.post(
                 "/api/codex/retry-bulk",
                 json={"filenames": [TEAM_FILENAME], TARGET_KEY: {"workspace_id": PERSONAL}},

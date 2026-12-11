@@ -14,6 +14,7 @@ from core import db
 from core.storage import records
 from tests.support_pg import PostgresTestCase
 from webui.routes import codex
+from webui.routes.codex_routes import exports
 from webui.runtime import WebUIContext
 
 
@@ -71,7 +72,7 @@ class CodexBulkReadTests(PostgresTestCase):
         from core.codex.cpa_download import CpaDownloadError
 
         with (
-            patch.object(codex, "_feature_unavailable", return_value=None),
+            patch.object(exports, "_feature_unavailable", return_value=None),
             patch.object(oauth, "list_cpa_codex_auth_files", return_value=[]),
             patch.object(oauth, "download_cpa_codex_auth_text",
                          side_effect=[('{"type":"codex","kept":"original"}', "remote-first.json", {}),
