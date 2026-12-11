@@ -9,6 +9,7 @@ import unittest
 from core.operations.error_labels import (
     CAUSE_CODE_LABELS, CODE_LABELS, FALLBACK_LABEL, label_catalog, label_for_code, short_error_label,
 )
+from core.operations.errors import TaskErrorCode
 from tools.maintenance.generate_task_error_labels import rendered_catalog
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,13 +21,17 @@ TABLES = {
     '_SUB2API_ERROR_DETAILS', '_C2A_ERROR_DETAILS', '_CONCURRENCY_ERROR_DETAILS',
     '_CONCURRENCY_WAIT_REASONS', '_CAUSES', 'ROXY_LOGIN_CAUSES',
 }
-SOURCES = ('core/operations/errors.py', 'core/accounts/plans/errors.py',
-           'core/accounts/liveness/roxy/refresh_errors.py')
+SOURCES = (
+    ROOT / 'core/operations/errors.py',
+    *sorted((ROOT / 'core/operations/error_classification').rglob('*.py')),
+    ROOT / 'core/accounts/plans/errors.py',
+    ROOT / 'core/accounts/liveness/roxy/refresh_errors.py',
+)
 
 
 def classifier_tables():
-    for filename in SOURCES:
-        for node in ast.parse((ROOT / filename).read_text()).body:
+    for source in SOURCES:
+        for node in ast.parse(source.read_text(encoding='utf-8')).body:
             if not isinstance(node, (ast.Assign, ast.AnnAssign)):
                 continue
             target = node.targets[0] if isinstance(node, ast.Assign) else node.target
@@ -76,12 +81,9 @@ class TaskErrorLabelTests(unittest.TestCase):
                 self.assertEqual(expected, short_error_label(info))
 
     def test_stable_enum_and_derived_integration_categories_are_covered(self):
-        tree = ast.parse((ROOT / SOURCES[0]).read_text())
-        enum = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'TaskErrorCode')
-        for node in enum.body:
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant):
-                with self.subTest(code=node.value.value):
-                    self.assertIsNotNone(label_for_code('code', node.value.value))
+        for code in TaskErrorCode:
+            with self.subTest(code=code.value):
+                self.assertIsNotNone(label_for_code('code', code.value))
         for table, node in classifier_tables():
             if table not in {'_SUB2API_ERROR_DETAILS', '_C2A_ERROR_DETAILS'}:
                 continue
