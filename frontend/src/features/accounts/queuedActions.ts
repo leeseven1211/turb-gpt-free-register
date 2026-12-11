@@ -4,6 +4,7 @@ import {accountRequestKeyHeader, createAccountOperationReceipts} from './operati
 import {openAccountOperationTasks} from './taskNavigation';
 import type {AccountTaskOpen} from './taskNavigation';
 import type {TaskId} from '../../api/taskIds';
+import {createQueuedMailPolling} from './queuedMailPolling';
 
 export interface AccountQueuedDependencies {
   refresh(context: AccountActionContext): Promise<unknown>;
@@ -39,8 +40,6 @@ const operationTypes: Readonly<Record<Kind, string>> = {
   plan: 'plan_check', live: 'live_check', token: 'token_refresh', mail: 'deactivation_mail',
 };
 const receiptLabels = {plan: '查套餐', live: '查活', token: '刷新 AT', mail: '封号邮件扫描'};
-const mailReadLimit = 30;
-const offscreenFacetReadInterval = 10;
 const isSupported = (name: string) => Object.prototype.hasOwnProperty.call(actions, name);
 const message = (cause: unknown) => cause instanceof Error ? cause.message : '请求失败，请稍后重试。';
 function object(value: unknown): Record<string, unknown> {
@@ -122,57 +121,17 @@ function tokenSettings(raw: unknown): {description: string; debugDescription: st
 }
 
 export function createQueuedAccountActions(base: AccountActionDependencies, deps: AccountQueuedDependencies) {
-  const pending = new Set<string>(), waits = new Set<() => void>();
+  const pending = new Set<string>();
   const receipts = createAccountOperationReceipts(base, deps.openReceiptTask ?? deps.openAccountTaskLog);
-  let mailReads: {generation: number; targets: Set<{ids: number[]; attempts: number}>} | undefined;
   let visible = true, disposed = false, readGeneration = 0;
   const keyFor = (name: string, ids: readonly (string | number)[]) => actions[name]?.single ? JSON.stringify([name, ...ids.map(String)]) : name;
   const active = (generation: number) => !disposed && visible && generation === readGeneration && deps.isOwnerActive();
-  function stopReads() {++readGeneration; for (const stop of [...waits]) stop();}
-  function wait(generation: number): Promise<boolean> {
-    if (!active(generation)) return Promise.resolve(false);
-    return new Promise(resolve => {
-      let handle: unknown;
-      const stop = () => {deps.clearScheduled(handle); waits.delete(stop); resolve(false);};
-      waits.add(stop);
-      handle = base.schedule(() => {waits.delete(stop); resolve(active(generation));}, 1500);
-    });
+  const mailPolling = createQueuedMailPolling(base, deps, active, updateAfterAccepted);
+  function stopReads() {
+    ++readGeneration;
+    mailPolling.stopWaiting();
   }
-  async function mailResults(ids: number[], context: AccountActionContext, generation: number): Promise<void> {
-    const target = {ids, attempts: 0};
-    if (mailReads?.generation === generation) {
-      if (ids.length) mailReads.targets.add(target);
-      return;
-    }
-    const pendingReads = {generation, targets: new Set(ids.length ? [target] : [])};
-    mailReads = pendingReads;
-    let round = 0, lastFacetReadRound = 0;
-    try {
-      await deps.pollStatuses(context);
-      while (pendingReads.targets.size && await wait(generation)) {
-        // 只处理本次读取开始前已获受理的账号，避免把新增账号的旧状态当成扫描结果。
-        const targets = [...pendingReads.targets];
-        const read = await deps.pollStatuses(context);
-        if (!active(generation)) return;
-        ++round;
-        let hasOffscreenTargets = false;
-        for (const target of targets) {
-          const visibleRows = read ? target.ids.map(id => deps.getRowSnapshot(String(id))).filter(row => row != null) : [];
-          if (read && !visibleRows.length) hasOffscreenTargets = true;
-          const finished = visibleRows.length > 0 && visibleRows.every(row => {
-            const status = row.deactivation_mail_scan_status;
-            return typeof status === 'string' && status !== '' && status !== 'queued' && status !== 'running';
-          });
-          if (++target.attempts >= mailReadLimit || finished) pendingReads.targets.delete(target);
-        }
-        // 当前页确认看不到整组目标时，所有批次共用一次低频的权威分面补读。
-        if (hasOffscreenTargets && (round - lastFacetReadRound >= offscreenFacetReadInterval || !pendingReads.targets.size)) {
-          lastFacetReadRound = round;
-          await updateAfterAccepted(() => deps.refresh(context), () => active(generation));
-        }
-      }
-    } finally { if (mailReads === pendingReads) mailReads = undefined; }
-  }
+
   async function updateAfterAccepted(update: () => unknown, current: () => boolean = () => true): Promise<void> {
     try {if (current()) await update();} catch (cause) {if (current()) base.notify(`请求已处理，但页面更新失败: ${message(cause)}`);}
   }
@@ -290,7 +249,7 @@ export function createQueuedAccountActions(base: AccountActionDependencies, deps
         }
         const startedIds = new Set(startedCount ? rows(result.started).map(item => String(item.id ?? item.account_id)) : []);
         const acceptedIds = action.single ? ids : ids.filter(id => startedIds.has(String(id)));
-        void updateAfterAccepted(() => mailResults(acceptedIds, context, generation), current);
+        void updateAfterAccepted(() => mailPolling.readResults(acceptedIds, context, generation), current);
       }
     } catch (cause) {base.notify(action.error + message(cause));}
     finally {if (key) pending.delete(key); restore?.();}
