@@ -13,7 +13,6 @@ from webui.runtime import WebUIContext
 from webui.routes.account_routes.common import (
     _ACCOUNT_REQUEST_KEY_HEADER,
     _with_account_request_key,
-    _load_bulk_operation_accounts,
     _strict_positive_account_id,
 )
 from webui.routes.account_routes.queries import register_queries_routes
