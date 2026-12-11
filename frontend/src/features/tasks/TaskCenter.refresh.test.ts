@@ -58,7 +58,7 @@ it.each([false, true])('后台轮询保留列表与空状态，主动刷新仍�
   }
 });
 
-it('目标搜索保持250ms草稿等待和260ms查询等待，后续页不提前读取', async () => {
+it('目标搜索仅等待250ms，后续页草稿保留页码与选择后一次提交', async () => {
   vi.useFakeTimers();
   Object.defineProperty(document, 'hidden', {configurable: true, value: false});
   vi.mocked(tasksApi.list).mockReset().mockResolvedValue({ok: true, items: [{id: 7, task_type: 'plan_check', status: 'success'}], total: 80, page: 1, page_size: 20, revision: 'stable'});
@@ -78,14 +78,14 @@ it('目标搜索保持250ms草稿等待和260ms查询等待，后续页不提前
     expect(input.element.value).toBe('alpha');
     expect(wrapper.get('[aria-label="跳转页码"]').element).toHaveProperty('value', '1');
     expect(wrapper.get('[aria-label="选择任务 #7"]').element).toHaveProperty('checked', false);
-    await vi.advanceTimersByTimeAsync(259); expect(tasksApi.list).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
     expect(tasksApi.list).toHaveBeenCalledTimes(1);
     expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({target: 'alpha', page: 1}), expect.any(AbortSignal));
+    await vi.advanceTimersByTimeAsync(510);
+    expect(tasksApi.list).toHaveBeenCalledTimes(1);
   } finally { wrapper.unmount(); vi.useRealTimers(); }
 });
 
-it('Enter只提前提交草稿，Escape清空目标并恢复焦点且不复活旧输入', async () => {
+it('Enter立即读取并取消草稿等待，Escape清空目标并恢复焦点且不复活旧输入', async () => {
   vi.useFakeTimers();
   Object.defineProperty(document, 'hidden', {configurable: true, value: false});
   vi.mocked(tasksApi.list).mockReset().mockResolvedValue({ok: true, items: [], total: 0, page: 1, page_size: 20, revision: 'empty'});
@@ -95,9 +95,11 @@ it('Enter只提前提交草稿，Escape清空目标并恢复焦点且不复活�
     const input = wrapper.get<HTMLInputElement>('[aria-label="搜索任务目标"]');
     await input.setValue('pending'); await vi.advanceTimersByTimeAsync(100);
     await input.trigger('keydown', {key: 'Enter'});
-    await vi.advanceTimersByTimeAsync(259); expect(tasksApi.list).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
+    await flushPromises();
+    expect(tasksApi.list).toHaveBeenCalledTimes(1);
     expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({target: 'pending'}), expect.any(AbortSignal));
+    await vi.advanceTimersByTimeAsync(510);
+    expect(tasksApi.list).toHaveBeenCalledTimes(1);
     vi.mocked(tasksApi.list).mockClear();
     await input.setValue('discarded'); await input.trigger('keydown', {key: 'Escape'});
     expect(input.element.value).toBe(''); expect(document.activeElement).toBe(input.element);

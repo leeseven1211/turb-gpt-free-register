@@ -40,20 +40,20 @@ describe('任务列表请求生命周期', () => {
     list.filters.created_to = '2026-11-13'; await nextTick(); await nextTick();
     expect(tasksApi.list).toHaveBeenCalledTimes(2);
   });
-  it('文本编辑保留260毫秒防抖，后续页筛选归一不提前请求', async () => {
+  it.each(['target', 'task_id', 'batch', 'result'] as const)('列筛选%s保留260毫秒防抖，后续页筛选归一不提前请求', async key => {
     vi.mocked(tasksApi.list).mockImplementation(async query => ({...response(1), total: 100, page: query.page}));
     const list = setup(); list.setVisible(true); await nextTick(); await nextTick();
     list.page.value = 3; await nextTick(); await nextTick();
     vi.mocked(tasksApi.list).mockClear();
-    list.filters.target = 'a'; await nextTick();
+    list.filters[key] = 'a'; await nextTick();
     expect(list.page.value).toBe(1);
     await vi.advanceTimersByTimeAsync(200);
-    list.filters.target = 'ab'; await nextTick();
+    list.filters[key] = 'ab'; await nextTick();
     await vi.advanceTimersByTimeAsync(259);
     expect(tasksApi.list).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(tasksApi.list).toHaveBeenCalledTimes(1);
-    expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({target: 'ab', page: 1}), expect.any(AbortSignal));
+    expect(tasksApi.list).toHaveBeenLastCalledWith(expect.objectContaining({[key]: 'ab', page: 1}), expect.any(AbortSignal));
   });
   it('离散筛选取代待发文本读取，隐藏页取消待发刷新', async () => {
     vi.mocked(tasksApi.list).mockResolvedValue(response(1));

@@ -12,6 +12,7 @@ export function useTaskList() {
   const visible = ref(false);
   const targetDraft = ref(filters.target || '');
   let targetTimer: ReturnType<typeof setTimeout> | undefined;
+  let targetCommit: {value: string} | undefined;
   const pages = computed(() => Math.max(1, Math.ceil(total.value / size.value)));
   const activeFilters = computed(() => filterColumns.filter(column => isFilterActive(column, filters)));
   const hasTeamFilter = computed(() => Boolean(filters.team_id));
@@ -115,7 +116,16 @@ export function useTaskList() {
     clearTimeout(targetTimer);
     const next = rawValue.trim();
     if (next === (filters.target || '')) return;
+    const submission = {value: next};
+    targetCommit = submission;
+    // 顶部输入已完成等待；立即取消旧读取，由查询观察入口统一归页和提交。
+    clearTimeout(timer);
+    clearTimeout(debounce);
+    ++queuedRefresh;
+    ++requestId;
+    controller?.abort();
     updateFilters({...filters, target: next});
+    void nextTick(() => { if (targetCommit === submission) targetCommit = undefined; });
   }
   function onTargetInput(value: string) {
     targetDraft.value = value;
@@ -147,10 +157,12 @@ export function useTaskList() {
     selected.value = new Set();
     clearTimeout(timer);
     const changed = (Object.keys(filters) as (keyof TaskFilters)[]).filter(key => query[key] !== previous[key]);
+    const targetReady = changed.includes('target') && targetCommit?.value === query.target;
+    targetCommit = undefined;
     if (changed.length) {
       facets.value = {};
       metadataFilters = '';
-      normalizedDelay = changed.every(key => textFilters.has(key)) && query.page_size === previous.page_size ? 260 : 0;
+      normalizedDelay = !targetReady && changed.every(key => textFilters.has(key)) && query.page_size === previous.page_size ? 260 : 0;
       // 页码归一后由同一观察入口发起请求，保留文本防抖，避免第二个 page watcher 重复读取。
       if (page.value !== 1) { page.value = 1; return; }
     }

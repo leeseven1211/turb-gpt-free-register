@@ -57,7 +57,7 @@ Team 全局样式入口按原级联顺序导入 `styles/` 分片，基础控件�
 
 | 列表 | 当前查询和分页如何工作 |
 | --- | --- |
-| 任务中心 | `useTaskList` 管列表读取、请求序号和轮询，生成 `page/page_size` 后传给任务 API。API 把查询发到 `/api/operations`。[任务列表](../../frontend/src/features/tasks/useTaskList.ts) · [任务 API](../../frontend/src/api/tasks.ts) |
+| 任务中心 | `useTaskList` 管已提交查询、请求序号和轮询。顶部目标输入以一次 250ms 防抖提交，回车立即提交并取消待读取，统一归首页、清选择和失效旧响应；列筛选和外部导航沿用原调度，纯文本条件仍等待 260ms；分面缓存和轮询保持原规则。生成 `page/page_size` 后传给任务 API。API 把查询发到 `/api/operations`。[任务列表](../../frontend/src/features/tasks/useTaskList.ts) · [任务 API](../../frontend/src/api/tasks.ts) |
 | 代理 | API 将页码与条数转成 `limit/offset`，校验响应中的条数、总数和偏移。[代理 API](../../frontend/src/api/proxy.ts) |
 | 批量任务 | `useBulkList` 持有筛选、后端游标与真实回退栈，API 层转换日期、请求参数和响应。筛选、表格和统计组件分别渲染。[批量列表](../../frontend/src/features/bulk/useBulkList.ts) · [列表 API](../../frontend/src/api/bulkList.ts) |
 | Team | `useTeamsList` 持有查询、读取、分面、跨页选择与轮询接线，`useTeamsListActions` 负责同步动作。页面管理菜单和删除焦点，表头、表格与行组件分别渲染。API 目录拥有传输类型、ID/JSON 解析、读取与幂等写请求，原客户端和领域契约入口保留转发。仓储按同一筛选计算总数并取页。[列表状态](../../frontend/src/features/teams/useTeamsList.ts) · [同步动作](../../frontend/src/features/teams/useTeamsListActions.ts) · [API 入口](../../frontend/src/api/teams.ts) · [传输契约](../../frontend/src/api/teams/contracts.ts) · [查询](../../core/storage/teams/reads.py) |
@@ -68,7 +68,6 @@ Team 全局样式入口按原级联顺序导入 `styles/` 分片，基础控件�
 
 ## 4. 与统一规范的差距
 
-- **任务目标关键词。** 任务中心的目标输入与查询刷新防抖均归 `useTaskList`，组件只转发输入和提交事件；这两层计时仍需后续按行为变更单独收敛。[任务搜索框](../../frontend/src/features/tasks/TaskCenter.vue) · [任务列表状态](../../frontend/src/features/tasks/useTaskList.ts)
 - **候选弹窗回车搜索。** 回车会立即读取，但不会取消已排定的 260ms 输入防抖，因此计时到点后仍可能再次读取。本次职责拆分保留原时序，取消重复读取需作为独立行为修正。[候选查询](../../frontend/src/features/teams/useTeamCandidatesQuery.ts) · [筛选栏](../../frontend/src/features/teams/TeamCandidateFilters.vue)
 - **候选账号 ID 搜索。** 输入框提示可搜索 `#ID`，实际查询按去除首尾空白后的原字符串精确匹配账号 ID，不去掉 `#` 或前导零。当前按 ID 查询应输入不带 `#`、不补前导零的数字；邮箱仍按输入值模糊匹配。本次保留原语义，提示与查询的统一需单独处理。[筛选栏提示](../../frontend/src/features/teams/TeamCandidateFilters.vue) · [后端匹配](../../core/teams/queries.py)
 - **注册旧日志详情可见性。** 文档隐藏、关闭详情或卸载会取消读取；仅切换离开注册菜单不单独取消旧详情读取。[日志详情](../../frontend/src/features/registration/useRegistrationDetail.ts) · [生命周期协调](../../frontend/src/features/registration/useRegistration.ts)
