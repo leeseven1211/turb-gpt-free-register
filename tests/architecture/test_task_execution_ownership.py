@@ -21,12 +21,14 @@ def test_action_and_recovery_services_are_independent_of_http_and_webui():
 
 
 def test_operation_routes_do_not_dispatch_business_actions_or_write_store():
-    tree = ast.parse((ROOT / "webui/routes/operations.py").read_text())
+    routes = ROOT / "webui/routes"
+    paths = [routes / "operations.py", *(routes / "operation_routes").rglob("*.py")]
     forbidden = {"retry_job", "retry_task", "retry_runtime_task", "request_cancel", "request_run_cancel",
                  "terminate_run", "delete_tasks", "operation_action", "retry_managed_task"}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            assert node.func.attr not in forbidden, node.func.attr
+    for path in paths:
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                assert node.func.attr not in forbidden, (path, node.func.attr)
 
 
 def test_mutable_execution_state_has_one_owner():
