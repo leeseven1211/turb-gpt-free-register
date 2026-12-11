@@ -84,6 +84,22 @@ describe('Team 加入预检与上限', () => {
     }
   });
 
+  it('TeamJoinModal：只读取工作区选项首页，并按本页唯一结果自动预检', async () => {
+    const api = createJoinApi({
+      list: vi.fn(async () => ({ items: [joinTeam], total: 51, page: 1, page_size: 20, revision: 'teams:1' })),
+    });
+    const wrapper = mount(TeamJoinModal, { attachTo: document.body, props: {
+      open: true, api, target: { mode: 'explicit', accountIds: ['3001'] },
+      visible: true, formatDateTime: value => value || '—' } });
+    try {
+      await flushPromises();
+      expect(api.list).toHaveBeenCalledExactlyOnceWith({ page: 1, page_size: 50, include_facets: '0' }, expect.any(AbortSignal));
+      expect(api.previewJoin).toHaveBeenCalledExactlyOnceWith(joinTeam.id, { account_ids: ['3001'] }, expect.any(AbortSignal));
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it('TeamJoinModal：保存上限期间禁切 Team，旧 Team 的迟到保存不能覆盖新目标', async () => {
     const pendingSave = pendingResponse<Awaited<ReturnType<TeamsApi['updateTeam']>>>();
     const otherTeam: TeamDTO = { ...joinTeam, id: '9007199254740994', workspace_id: 'ws-beta',

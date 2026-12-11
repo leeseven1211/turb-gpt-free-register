@@ -1,16 +1,6 @@
+import type { TeamInvitationFilters } from '../../api/teams/invitationRead';
 import { TEAM_EXECUTION_LABELS, TEAM_JOIN_STAGE_LABELS, teamExecutionLabel,
   teamInvitationStateLabel, teamJoinStageLabel, teamMembershipLabel } from './statusLabels';
-
-export interface TeamInvitationFilters {
-  page: number;
-  pageSize: number;
-  q: string;
-  invitation_state: string;
-  membership_state: string;
-  execution_status: string;
-  stage: string;
-  join_request_id: string;
-}
 
 export const INVITATION_STATE_OPTIONS = [
   { value: 'not_sent', label: '未发邀请' }, { value: 'pending', label: '待接受邀请' },
@@ -24,43 +14,43 @@ export const MEMBERSHIP_STATE_OPTIONS = [
 export const EXECUTION_STATUS_OPTIONS = Object.entries(TEAM_EXECUTION_LABELS).map(([value, label]) => ({ value, label }));
 export const STAGE_OPTIONS = Object.entries(TEAM_JOIN_STAGE_LABELS).map(([value, label]) => ({ value, label }));
 
-export function invitationFilterChips(query: TeamInvitationFilters) {
+export function invitationFilterChips(filters: TeamInvitationFilters) {
   const chips: Array<{ key: string; label: string; removeLabel: string }> = [];
-  if (query.join_request_id) {
+  if (filters.joinRequestId) {
     chips.push({
-      key: 'join_request_id',
-      label: `入组批次：#${query.join_request_id}`,
+      key: 'joinRequestId',
+      label: `入组批次：#${filters.joinRequestId}`,
       removeLabel: '清除批次过滤',
     });
   }
-  if (query.q) {
-    chips.push({ key: 'q', label: `关键词：${query.q}`, removeLabel: '清除关键词筛选' });
+  if (filters.q) {
+    chips.push({ key: 'q', label: `关键词：${filters.q}`, removeLabel: '清除关键词筛选' });
   }
-  if (query.invitation_state) {
+  if (filters.invitationState) {
     chips.push({
-      key: 'invitation_state',
-      label: `邀请状态：${teamInvitationStateLabel(query.invitation_state)}`,
+      key: 'invitationState',
+      label: `邀请状态：${teamInvitationStateLabel(filters.invitationState)}`,
       removeLabel: '清除邀请状态筛选',
     });
   }
-  if (query.membership_state) {
+  if (filters.membershipState) {
     chips.push({
-      key: 'membership_state',
-      label: `成员状态：${teamMembershipLabel(query.membership_state)}`,
+      key: 'membershipState',
+      label: `成员状态：${teamMembershipLabel(filters.membershipState)}`,
       removeLabel: '清除成员状态筛选',
     });
   }
-  if (query.execution_status) {
+  if (filters.executionStatus) {
     chips.push({
-      key: 'execution_status',
-      label: `执行状态：${teamExecutionLabel(query.execution_status)}`,
+      key: 'executionStatus',
+      label: `执行状态：${teamExecutionLabel(filters.executionStatus)}`,
       removeLabel: '清除执行状态筛选',
     });
   }
-  if (query.stage) {
+  if (filters.stage) {
     chips.push({
       key: 'stage',
-      label: `阶段：${teamJoinStageLabel(query.stage)}`,
+      label: `阶段：${teamJoinStageLabel(filters.stage)}`,
       removeLabel: '清除阶段筛选',
     });
   }

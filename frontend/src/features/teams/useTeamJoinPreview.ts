@@ -1,3 +1,4 @@
+import { readUnfilteredTeamWorkspacePage } from '../../api/teams/workspaceQueries';
 import { TeamApiError } from '../../api/teams';
 import type { JoinPreviewTargetPayload, TeamDecimalId } from './contracts';
 import { isAbortError, type TeamJoinProps, type TeamJoinState } from './teamJoinState';
@@ -119,10 +120,7 @@ export function useTeamJoinPreview(props: TeamJoinProps, state: TeamJoinState) {
     teamsError.value = '';
 
     try {
-      const res = await props.api.list(
-        { page: 1, page_size: 50, include_facets: '0' },
-        controller.signal,
-      );
+      const res = await readUnfilteredTeamWorkspacePage(props.api, { page: 1, pageSize: 50 }, controller.signal);
       if (controller.signal.aborted || !isActiveDialog.value) return;
       availableTeams.value = res.items;
       if (res.items.length === 1) {

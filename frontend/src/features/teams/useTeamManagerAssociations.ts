@@ -1,3 +1,4 @@
+import { readUnfilteredTeamWorkspacePage } from '../../api/teams/workspaceQueries';
 import type { TeamDTO, TeamDecimalId } from './contracts';
 import type { TeamBindingProps, TeamBindingState } from './teamBindingState';
 
@@ -25,10 +26,10 @@ export function useTeamManagerAssociations(props: TeamBindingProps, state: TeamB
       const teamsById = new Map<TeamDecimalId, TeamDTO>();
       let page = 1;
       while (true) {
-        const response = await props.api.list({ page, page_size: 100, include_facets: '0' }, controller.signal);
+        const response = await readUnfilteredTeamWorkspacePage(props.api, { page, pageSize: 100 }, controller.signal);
         if (!current()) return;
         for (const team of response.items) teamsById.set(team.id, team);
-        if (page * response.page_size >= response.total) break;
+        if (page * response.pageSize >= response.total) break;
         ++page;
       }
       const index: Record<string, TeamDTO[]> = {};

@@ -6,7 +6,7 @@ import { teamRoleLabel } from './statusLabels';
 import { ROLE_OPTIONS, MEMBERSHIP_STATE_OPTIONS, LINKED_OPTIONS, type TeamMemberFilters } from './teamMemberFilters';
 
 const props = defineProps<{
-  query: TeamMemberFilters; facets: TeamFacets; visible: boolean; openFilter: string | null;
+  filters: TeamMemberFilters; facets: TeamFacets; visible: boolean; openFilter: string | null;
   loading: boolean; selectableCount: number; pageSelected: boolean; pageIndeterminate: boolean;
 }>();
 const emit = defineEmits<{
@@ -42,8 +42,8 @@ function facetCount(field: string, value: string): number | null {
     <th scope="col">
       <FilterPopover
         label="本地账号"
-        :active="query.linked !== 'all'"
-        :summary="LINKED_OPTIONS.find(o => o.value === query.linked)?.label"
+        :active="filters.linked !== 'all'"
+        :summary="LINKED_OPTIONS.find(o => o.value === filters.linked)?.label"
         :open="visible && openFilter === 'linked'"
         @update:open="emit('filter', $event ? 'linked' : null)"
       >
@@ -54,7 +54,7 @@ function facetCount(field: string, value: string): number | null {
               type="radio"
               name="member-linked"
               :value="opt.value"
-              :checked="query.linked === opt.value"
+              :checked="filters.linked === opt.value"
               @change="emit('linked', opt.value)"
             />
             <span>{{ opt.label }}</span>
@@ -71,15 +71,15 @@ function facetCount(field: string, value: string): number | null {
     <th scope="col">
       <FilterPopover
         label="角色"
-        :active="Boolean(query.role)"
-        :summary="query.role ? teamRoleLabel(query.role) : ''"
+        :active="Boolean(filters.role)"
+        :summary="filters.role ? teamRoleLabel(filters.role) : ''"
         :open="visible && openFilter === 'role'"
         @update:open="emit('filter', $event ? 'role' : null)"
       >
         <fieldset class="list-filter-options">
           <legend class="ui-sr-only">成员角色筛选</legend>
           <label class="list-filter-option">
-            <input type="radio" name="member-role" value="" :checked="!query.role" @change="emit('role', '')" />
+            <input type="radio" name="member-role" value="" :checked="!filters.role" @change="emit('role', '')" />
             <span>全部角色</span>
           </label>
           <label v-for="opt in ROLE_OPTIONS" :key="opt.value" class="list-filter-option">
@@ -87,7 +87,7 @@ function facetCount(field: string, value: string): number | null {
               type="radio"
               name="member-role"
               :value="opt.value"
-              :checked="query.role === opt.value"
+              :checked="filters.role === opt.value"
               @change="emit('role', opt.value)"
             />
             <span>{{ opt.label }}</span>
@@ -104,10 +104,10 @@ function facetCount(field: string, value: string): number | null {
     <th scope="col">
       <FilterPopover
         label="成员状态"
-        :active="query.membership_state !== 'joined'"
-        :summary="MEMBERSHIP_STATE_OPTIONS.find(o => o.value === query.membership_state)?.label"
-        :open="visible && openFilter === 'membership_state'"
-        @update:open="emit('filter', $event ? 'membership_state' : null)"
+        :active="filters.membershipState !== 'joined'"
+        :summary="MEMBERSHIP_STATE_OPTIONS.find(o => o.value === filters.membershipState)?.label"
+        :open="visible && openFilter === 'membershipState'"
+        @update:open="emit('filter', $event ? 'membershipState' : null)"
       >
         <fieldset class="list-filter-options">
           <legend class="ui-sr-only">成员状态筛选</legend>
@@ -116,11 +116,11 @@ function facetCount(field: string, value: string): number | null {
               type="radio"
               name="member-state"
               :value="opt.value"
-              :checked="query.membership_state === opt.value"
+              :checked="filters.membershipState === opt.value"
               @change="emit('membership', opt.value)"
             />
             <span>{{ opt.label }}</span>
-            <small v-if="facetCount('membership_state', opt.value) !== null">{{ facetCount('membership_state', opt.value) }}</small>
+            <small v-if="facetCount('membershipState', opt.value) !== null">{{ facetCount('membershipState', opt.value) }}</small>
           </label>
         </fieldset>
         <div class="list-filter-actions">

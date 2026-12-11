@@ -1,21 +1,21 @@
 <script setup lang="ts">
 import TableState from '../../components/TableState.vue';
 import { useColumnWidths } from '../../shared/useColumnWidths';
-import type { TeamDecimalId, TeamFacets, TeamInvitationDTO, TeamsHostCallbacks } from './contracts';
-import type { TeamInvitationFilters } from './teamInvitationFilters';
+import type { TeamDecimalId, TeamInvitationDTO, TeamsHostCallbacks } from './contracts';
+import type { TeamInvitationFacets, TeamInvitationFilters } from '../../api/teams/invitationRead';
 import TeamInvitationsFilters from './TeamInvitationsFilters.vue';
 import TeamInvitationRow from './TeamInvitationRow.vue';
 
 defineProps<{
-  items: TeamInvitationDTO[]; query: TeamInvitationFilters; facets: TeamFacets;
+  items: TeamInvitationDTO[]; filters: TeamInvitationFilters; facets: TeamInvitationFacets;
   selectedIds: Set<TeamDecimalId>; actingIds: Set<TeamDecimalId>;
   loading: boolean; error: string; isFiltered: boolean; visible: boolean; openFilter: string | null;
   pageSelected: boolean; pageIndeterminate: boolean; formatDateTime: TeamsHostCallbacks['formatDateTime'];
 }>();
 const emit = defineEmits<{
   'select-page': [checked: boolean]; filter: [value: string | null];
-  business: [field: 'invitation_state' | 'membership_state', value: string];
-  execution: [field: 'execution_status' | 'stage', value: string];
+  business: [field: 'invitationState' | 'membershipState', value: string];
+  execution: [field: 'executionStatus' | 'stage', value: string];
   'clear-business': []; 'clear-execution': []; 'clear-filters': []; refresh: [];
   select: [row: TeamInvitationDTO, checked: boolean]; continue: [row: TeamInvitationDTO]; retry: [row: TeamInvitationDTO];
   task: [taskId: TeamDecimalId, runId?: TeamDecimalId | null]; account: [accountId: TeamDecimalId];
@@ -36,7 +36,7 @@ const { widths, total: tableWidth, resize, resizeWithKeyboard } = useColumnWidth
       <colgroup>
         <col v-for="(width, idx) in widths" :key="idx" :style="{ width: `${width}px` }" />
       </colgroup>
-      <TeamInvitationsFilters :query="query" :facets="facets" :visible="visible" :open-filter="openFilter"
+      <TeamInvitationsFilters :filters="filters" :facets="facets" :visible="visible" :open-filter="openFilter"
         :page-selected="pageSelected" :page-indeterminate="pageIndeterminate" :empty="!items.length"
         @select-page="emit('select-page', $event)" @filter="emit('filter', $event)"
         @business="(field, value) => emit('business', field, value)" @execution="(field, value) => emit('execution', field, value)"

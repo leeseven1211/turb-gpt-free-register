@@ -128,7 +128,7 @@ defineExpose({ refresh: (options?: { silent?: boolean }) => fetchMembers(options
       <button type="button" class="tm-btn tm-btn--ghost tm-btn--sm" @click="clearSelection">清空选择</button>
     </div>
 
-    <TeamMembersTable :items="items" :team="team" :query="query" :facets="facets" :selected-ids="selectedIds"
+    <TeamMembersTable :items="items" :team="team" :filters="query.filters" :facets="facets" :selected-ids="selectedIds"
       :visible="visible" :open-filter="openFilter" :loading="loading" :error="error" :is-filtered="isFiltered"
       :selectable-count="selectableMembers.length" :page-selected="pageSelected" :page-indeterminate="pageIndeterminate"
       :format-date-time="value => callbacks.formatDateTime(value)"

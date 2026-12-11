@@ -14,7 +14,7 @@ import {
 
 
 defineProps<{
-  items: TeamMemberDTO[]; team?: TeamDTO | null; query: TeamMemberFilters; facets: TeamFacets;
+  items: TeamMemberDTO[]; team?: TeamDTO | null; filters: TeamMemberFilters; facets: TeamFacets;
   selectedIds: Set<TeamDecimalId>; visible: boolean; openFilter: string | null; loading: boolean; error: string;
   selectableCount: number; pageSelected: boolean; pageIndeterminate: boolean; isFiltered: boolean;
   formatDateTime: TeamsHostCallbacks['formatDateTime'];
@@ -44,7 +44,7 @@ function badgeClass(tone: BadgeTone): string {
     <colgroup>
       <col v-for="(width, idx) in widths" :key="idx" :style="{ width: `${width}px` }" />
     </colgroup>
-    <TeamMembersFilters :query="query" :facets="facets" :visible="visible" :open-filter="openFilter"
+    <TeamMembersFilters :filters="filters" :facets="facets" :visible="visible" :open-filter="openFilter"
       :loading="loading" :selectable-count="selectableCount" :page-selected="pageSelected" :page-indeterminate="pageIndeterminate"
       @select-page="emit('select-page', $event)" @linked="emit('linked', $event)" @role="emit('role', $event)"
       @membership="emit('membership', $event)" @filter="emit('filter', $event)" @resize="resize" @nudge="resizeWithKeyboard" />

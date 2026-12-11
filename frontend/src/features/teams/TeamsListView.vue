@@ -102,7 +102,7 @@ onBeforeUnmount(() => {
 });
 
 defineExpose({
-  refresh: (options?: { silent?: boolean }) => fetchList({ silent: options?.silent, includeFacets: options?.silent ? 0 : 1 }),
+  refresh: (options?: { silent?: boolean }) => fetchList({ silent: options?.silent, includeFacets: !options?.silent }),
 });
 </script>
 
@@ -178,7 +178,7 @@ defineExpose({
         </button>
       </div>
 
-      <TeamsListTable :items="items" :query="query" :facets="facets" :selected-ids="selectedIds"
+      <TeamsListTable :items="items" :filters="query.filters" :facets="facets" :selected-ids="selectedIds"
         :syncing-ids="syncingIds" :loading="loading" :error="error" :is-filtered="isFiltered"
         :visible="visible" :open-filter="openFilter" :open-action-id="openActionId" :delete-open="Boolean(deleteTarget)"
         :page-selected="pageSelected" :page-indeterminate="pageIndeterminate" :format-date-time="value => callbacks.formatDateTime(value)"

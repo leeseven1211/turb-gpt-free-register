@@ -1,23 +1,24 @@
 <script setup lang="ts">
 import ColumnResizer from '../../components/ColumnResizer.vue';
 import FilterPopover from '../../components/FilterPopover.vue';
-import type { TeamFacets } from './contracts';
+import type { TeamInvitationFacets, TeamInvitationFilters } from '../../api/teams/invitationRead';
 import { teamExecutionLabel, teamInvitationStateLabel, teamJoinStageLabel, teamMembershipLabel } from './statusLabels';
-import { INVITATION_STATE_OPTIONS, MEMBERSHIP_STATE_OPTIONS, EXECUTION_STATUS_OPTIONS, STAGE_OPTIONS,
-  type TeamInvitationFilters } from './teamInvitationFilters';
+import {
+  INVITATION_STATE_OPTIONS, MEMBERSHIP_STATE_OPTIONS, EXECUTION_STATUS_OPTIONS, STAGE_OPTIONS,
+} from './teamInvitationFilters';
 
 const props = defineProps<{
-  query: TeamInvitationFilters; facets: TeamFacets; visible: boolean; openFilter: string | null;
+  filters: TeamInvitationFilters; facets: TeamInvitationFacets; visible: boolean; openFilter: string | null;
   pageSelected: boolean; pageIndeterminate: boolean; empty: boolean;
 }>();
 const emit = defineEmits<{
   'select-page': [checked: boolean]; filter: [value: string | null];
-  business: [field: 'invitation_state' | 'membership_state', value: string];
-  execution: [field: 'execution_status' | 'stage', value: string];
+  business: [field: 'invitationState' | 'membershipState', value: string];
+  execution: [field: 'executionStatus' | 'stage', value: string];
   'clear-business': []; 'clear-execution': [];
   resize: [index: number, event: PointerEvent]; nudge: [index: number, delta: number];
 }>();
-function facetCount(field: string, value: string): number | null {
+function facetCount(field: keyof TeamInvitationFacets, value: string): number | null {
   const list = props.facets[field];
   if (!list) return null;
   const hit = list.find(item => item.value === value);
@@ -46,10 +47,10 @@ function facetCount(field: string, value: string): number | null {
     <th scope="col">
       <FilterPopover
         label="业务事实"
-        :active="Boolean(query.invitation_state || query.membership_state)"
+        :active="Boolean(filters.invitationState || filters.membershipState)"
         :summary="[
-          query.invitation_state ? teamInvitationStateLabel(query.invitation_state) : '',
-          query.membership_state ? teamMembershipLabel(query.membership_state) : '',
+          filters.invitationState ? teamInvitationStateLabel(filters.invitationState) : '',
+          filters.membershipState ? teamMembershipLabel(filters.membershipState) : '',
         ].filter(Boolean).join(' · ')"
         :open="visible && openFilter === 'business'"
         @update:open="emit('filter', $event ? 'business' : null)"
@@ -58,13 +59,13 @@ function facetCount(field: string, value: string): number | null {
           <label class="tm-field">
             <span class="tm-field__label">邀请状态</span>
             <select
-              :value="query.invitation_state"
+              :value="filters.invitationState"
               aria-label="筛选邀请状态"
-              @change="emit('business', 'invitation_state', ($event.target as HTMLSelectElement).value)"
+              @change="emit('business', 'invitationState', ($event.target as HTMLSelectElement).value)"
             >
               <option value="">全部邀请状态</option>
               <option v-for="opt in INVITATION_STATE_OPTIONS" :key="opt.value" :value="opt.value">
-                {{ opt.label }}{{ facetCount('invitation_state', opt.value) !== null ? ` (${facetCount('invitation_state', opt.value)})` : '' }}
+                {{ opt.label }}{{ facetCount('invitationState', opt.value) !== null ? ` (${facetCount('invitationState', opt.value)})` : '' }}
               </option>
             </select>
           </label>
@@ -72,13 +73,13 @@ function facetCount(field: string, value: string): number | null {
           <label class="tm-field">
             <span class="tm-field__label">成员状态</span>
             <select
-              :value="query.membership_state"
+              :value="filters.membershipState"
               aria-label="筛选成员状态"
-              @change="emit('business', 'membership_state', ($event.target as HTMLSelectElement).value)"
+              @change="emit('business', 'membershipState', ($event.target as HTMLSelectElement).value)"
             >
               <option value="">全部成员状态</option>
               <option v-for="opt in MEMBERSHIP_STATE_OPTIONS" :key="opt.value" :value="opt.value">
-                {{ opt.label }}{{ facetCount('membership_state', opt.value) !== null ? ` (${facetCount('membership_state', opt.value)})` : '' }}
+                {{ opt.label }}{{ facetCount('membershipState', opt.value) !== null ? ` (${facetCount('membershipState', opt.value)})` : '' }}
               </option>
             </select>
           </label>
@@ -100,10 +101,10 @@ function facetCount(field: string, value: string): number | null {
     <th scope="col">
       <FilterPopover
         label="执行与阶段"
-        :active="Boolean(query.execution_status || query.stage)"
+        :active="Boolean(filters.executionStatus || filters.stage)"
         :summary="[
-          query.execution_status ? teamExecutionLabel(query.execution_status) : '',
-          query.stage ? teamJoinStageLabel(query.stage) : '',
+          filters.executionStatus ? teamExecutionLabel(filters.executionStatus) : '',
+          filters.stage ? teamJoinStageLabel(filters.stage) : '',
         ].filter(Boolean).join(' · ')"
         :open="visible && openFilter === 'execution'"
         @update:open="emit('filter', $event ? 'execution' : null)"
@@ -112,13 +113,13 @@ function facetCount(field: string, value: string): number | null {
           <label class="tm-field">
             <span class="tm-field__label">执行状态</span>
             <select
-              :value="query.execution_status"
+              :value="filters.executionStatus"
               aria-label="筛选执行状态"
-              @change="emit('execution', 'execution_status', ($event.target as HTMLSelectElement).value)"
+              @change="emit('execution', 'executionStatus', ($event.target as HTMLSelectElement).value)"
             >
               <option value="">全部执行状态</option>
               <option v-for="opt in EXECUTION_STATUS_OPTIONS" :key="opt.value" :value="opt.value">
-                {{ opt.label }}{{ facetCount('execution_status', opt.value) !== null ? ` (${facetCount('execution_status', opt.value)})` : '' }}
+                {{ opt.label }}{{ facetCount('executionStatus', opt.value) !== null ? ` (${facetCount('executionStatus', opt.value)})` : '' }}
               </option>
             </select>
           </label>
@@ -126,7 +127,7 @@ function facetCount(field: string, value: string): number | null {
           <label class="tm-field">
             <span class="tm-field__label">当前阶段</span>
             <select
-              :value="query.stage"
+              :value="filters.stage"
               aria-label="筛选当前阶段"
               @change="emit('execution', 'stage', ($event.target as HTMLSelectElement).value)"
             >

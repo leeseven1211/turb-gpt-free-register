@@ -1,9 +1,13 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import type { TeamsApi } from '../../api/teams';
-import type { TeamDecimalId, TeamFacets, TeamInvitationDTO, TeamInvitationsQuery } from './contracts';
+import {
+  projectTeamInvitationFacets, readTeamInvitations, readTrackedTeamJoinRequest,
+  type TeamInvitationFacets, type TeamInvitationFilters,
+} from '../../api/teams/invitationRead';
+import type { TeamDecimalId, TeamInvitationDTO } from './contracts';
 import { TEAM_ACTIVE_EXECUTION_STATUSES } from './statusLabels';
 import { useTeamPolling } from './useTeamPolling';
-import { invitationFilterChips, type TeamInvitationFilters } from './teamInvitationFilters';
+import { invitationFilterChips } from './teamInvitationFilters';
 import { useTeamInvitationSelection } from './useTeamInvitationSelection';
 import { TEAM_PAGE_CHANGED_MESSAGE, useTeamPagination } from './useTeamPagination';
 import { useTeamSearch } from './useTeamSearch';
@@ -14,15 +18,17 @@ export function useTeamInvitationsList(
   events: { clearJoinRequest(): void; refreshTeam(): void; closeFilters(): void },
 ) {
   const visible = useTeamVisibility(() => props.visible);
-  const query = reactive<TeamInvitationFilters>({
+  const query = reactive({
     page: 1,
     pageSize: 20,
-    q: '',
-    invitation_state: '',
-    membership_state: '',
-    execution_status: '',
-    stage: '',
-    join_request_id: props.joinRequestId || '',
+    filters: {
+      q: '',
+      invitationState: '',
+      membershipState: '',
+      executionStatus: '',
+      stage: '',
+      joinRequestId: props.joinRequestId || '',
+    } satisfies TeamInvitationFilters,
   });
 
   const loading = ref(false);
@@ -30,14 +36,14 @@ export function useTeamInvitationsList(
   const error = ref('');
   const items = ref<TeamInvitationDTO[]>([]);
   const total = ref(0);
-  const facets = ref<TeamFacets>({});
+  const facets = ref<TeamInvitationFacets>({});
   const trackedRequestId = ref(props.joinRequestId || '');
   const requestActive = ref(Boolean(props.joinRequestId));
   const actingIds = ref<Set<TeamDecimalId>>(new Set());
 
   const selection = useTeamInvitationSelection(items);
   const { clearSelection } = selection;
-  const activeFilterChips = computed(() => invitationFilterChips(query));
+  const activeFilterChips = computed(() => invitationFilterChips(query.filters));
 
   let activeController: AbortController | null = null;
   let requestSeq = 0;
@@ -60,17 +66,17 @@ export function useTeamInvitationsList(
     if (key === 'q') {
       clearSearch();
       return;
-    } else if (key === 'join_request_id') {
-      query.join_request_id = '';
+    } else if (key === 'joinRequestId') {
+      query.filters.joinRequestId = '';
       events.clearJoinRequest();
-    } else if (key === 'invitation_state') {
-      query.invitation_state = '';
-    } else if (key === 'membership_state') {
-      query.membership_state = '';
-    } else if (key === 'execution_status') {
-      query.execution_status = '';
+    } else if (key === 'invitationState') {
+      query.filters.invitationState = '';
+    } else if (key === 'membershipState') {
+      query.filters.membershipState = '';
+    } else if (key === 'executionStatus') {
+      query.filters.executionStatus = '';
     } else if (key === 'stage') {
-      query.stage = '';
+      query.filters.stage = '';
     }
     query.page = 1;
     pagination.scheduleRead();
@@ -78,13 +84,13 @@ export function useTeamInvitationsList(
 
   function clearAllFilters(): void {
     resetSearchDraft();
-    query.q = '';
-    query.invitation_state = '';
-    query.membership_state = '';
-    query.execution_status = '';
-    query.stage = '';
-    if (query.join_request_id) {
-      query.join_request_id = '';
+    query.filters.q = '';
+    query.filters.invitationState = '';
+    query.filters.membershipState = '';
+    query.filters.executionStatus = '';
+    query.filters.stage = '';
+    if (query.filters.joinRequestId) {
+      query.filters.joinRequestId = '';
       events.clearJoinRequest();
     }
     query.page = 1;
@@ -92,35 +98,35 @@ export function useTeamInvitationsList(
   }
 
   function commitSearch(value: string): void {
-    query.q = value;
+    query.filters.q = value;
     query.page = 1;
     pagination.scheduleRead();
   }
 
   const {
     searchDraft, setSearchDraft, resetSearchDraft, submitSearch, flushPendingSearch, compositionStart, compositionEnd,
-  } = useTeamSearch(() => query.q, commitSearch);
+  } = useTeamSearch(() => query.filters.q, commitSearch);
 
   function clearSearch(): void {
     resetSearchDraft();
-    if (query.q) commitSearch('');
+    if (query.filters.q) commitSearch('');
   }
 
-  function applyBusinessFilter(field: 'invitation_state' | 'membership_state', value: string): void {
-    query[field] = value;
+  function applyBusinessFilter(field: 'invitationState' | 'membershipState', value: string): void {
+    query.filters[field] = value;
     query.page = 1;
     pagination.scheduleRead();
   }
 
-  function applyExecutionFilter(field: 'execution_status' | 'stage', value: string): void {
-    query[field] = value;
+  function applyExecutionFilter(field: 'executionStatus' | 'stage', value: string): void {
+    query.filters[field] = value;
     query.page = 1;
     pagination.scheduleRead();
   }
 
   const { setPage: handlePageChange, setSize: handleSizeChange } = pagination;
 
-  async function fetchInvitations(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<void> {
+  async function fetchInvitations(options: { silent?: boolean; includeFacets?: boolean } = {}): Promise<void> {
     if (!pagination.startRead(options.silent) || !visible.value) return;
     if (!props.teamId) return;
     activeController?.abort();
@@ -134,21 +140,13 @@ export function useTeamInvitationsList(
     }
     error.value = '';
 
-    const requestQuery: TeamInvitationsQuery = {
-      page_size: query.pageSize,
-      include_facets: String(options.includeFacets ?? 1) as '0' | '1',
-      ...(query.q ? { q: query.q } : {}),
-      ...(query.invitation_state ? { invitation_state: query.invitation_state as NonNullable<TeamInvitationsQuery['invitation_state']> } : {}),
-      ...(query.membership_state ? { membership_state: query.membership_state as NonNullable<TeamInvitationsQuery['membership_state']> } : {}),
-      ...(query.execution_status ? { execution_status: query.execution_status as NonNullable<TeamInvitationsQuery['execution_status']> } : {}),
-      ...(query.stage ? { stage: query.stage as NonNullable<TeamInvitationsQuery['stage']> } : {}),
-      ...(query.join_request_id ? { join_request_id: query.join_request_id } : {}),
-    };
+    const requestQuery = { pageSize: query.pageSize, filters: { ...query.filters } };
+    const readOptions = { includeFacets: options.includeFacets };
 
     const isCurrent = () => !controller.signal.aborted && seq === requestSeq && props.teamId === teamId;
     try {
       const result = await pagination.readPage(
-        page => props.api.listInvitations(teamId, { ...requestQuery, page }, controller.signal),
+        page => readTeamInvitations(props.api, teamId, { ...requestQuery, page }, readOptions, controller.signal),
         isCurrent,
         {
           silent: options.silent,
@@ -162,15 +160,14 @@ export function useTeamInvitationsList(
       total.value = res.total;
       const receiptId = trackedRequestId.value;
       if (receiptId && !result.outOfRange) {
-        const receipt = await props.api.getJoinRequest(teamId, receiptId, { page: 1, page_size: 1 }, controller.signal);
+        const receipt = await readTrackedTeamJoinRequest(props.api, teamId, receiptId, controller.signal);
         if (!isCurrent()) return;
         if (trackedRequestId.value === receiptId) {
           requestActive.value = ['preparing', ...TEAM_ACTIVE_EXECUTION_STATUSES].includes(receipt.request.status);
         }
       }
-      if (res.facets && Object.keys(res.facets).length > 0) {
-        facets.value = res.facets;
-      }
+      const nextFacets = projectTeamInvitationFacets(res.facets);
+      if (nextFacets) facets.value = nextFacets;
     } catch (err) {
       if (!isCurrent()) return;
       const message = err instanceof Error ? err.message : '加载邀请与入组记录失败';
@@ -188,16 +185,16 @@ export function useTeamInvitationsList(
   }
 
   function clearBusinessFilters(): void {
-    query.invitation_state = '';
-    query.membership_state = '';
+    query.filters.invitationState = '';
+    query.filters.membershipState = '';
     query.page = 1;
     events.closeFilters();
     pagination.scheduleRead();
   }
 
   function clearExecutionFilters(): void {
-    query.execution_status = '';
-    query.stage = '';
+    query.filters.executionStatus = '';
+    query.filters.stage = '';
     query.page = 1;
     events.closeFilters();
     pagination.scheduleRead();
@@ -209,7 +206,7 @@ export function useTeamInvitationsList(
     onPoll: async () => {
       const teamId = props.teamId;
       const priorSeq = requestSeq;
-      const pending = fetchInvitations({ silent: true, includeFacets: 0 });
+      const pending = fetchInvitations({ silent: true, includeFacets: false });
       const seq = requestSeq;
       await pending;
       if (seq !== priorSeq && visible.value && props.teamId === teamId && seq === requestSeq) {
@@ -225,18 +222,18 @@ export function useTeamInvitationsList(
     ([teamId, nextId], [previousTeamId]) => {
       const normalized = nextId || '';
       const teamChanged = teamId !== previousTeamId;
-      if (!teamChanged && normalized === query.join_request_id) return;
+      if (!teamChanged && normalized === query.filters.joinRequestId) return;
       if (teamChanged) {
         operationEpoch += 1;
         actingIds.value = new Set();
         bulkBusy.value = false;
-        resetSearchDraft(query.q);
+        resetSearchDraft(query.filters.q);
         clearSelection();
         items.value = [];
         total.value = 0;
         facets.value = {};
       }
-      query.join_request_id = normalized;
+      query.filters.joinRequestId = normalized;
       trackedRequestId.value = normalized;
       requestActive.value = Boolean(normalized);
       query.page = 1;

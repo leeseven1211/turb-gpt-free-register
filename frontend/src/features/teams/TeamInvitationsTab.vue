@@ -114,7 +114,7 @@ defineExpose({ refresh: () => fetchInvitations() });
       </button>
     </div>
 
-    <TeamInvitationsTable :items="items" :query="query" :facets="facets" :selected-ids="selectedIds"
+    <TeamInvitationsTable :items="items" :filters="query.filters" :facets="facets" :selected-ids="selectedIds"
       :acting-ids="actingIds" :loading="loading" :error="error" :is-filtered="isFiltered" :visible="visible"
       :open-filter="openFilter" :page-selected="pageSelected" :page-indeterminate="pageIndeterminate"
       :format-date-time="value => callbacks.formatDateTime(value)"

@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import TableState from '../../components/TableState.vue';
+import type { TeamWorkspaceFacets, TeamWorkspaceFilters } from '../../api/teams/workspaceQueries';
 import { useColumnWidths } from '../../shared/useColumnWidths';
-import type { TeamDTO, TeamDecimalId, TeamFacets, TeamsHostCallbacks } from './contracts';
+import type { TeamDTO, TeamDecimalId, TeamsHostCallbacks } from './contracts';
 import TeamsListFilters from './TeamsListFilters.vue';
 import TeamListRow from './TeamListRow.vue';
 
 defineProps<{
   items: TeamDTO[];
-  query: { role: string; last_sync_status: string };
-  facets: TeamFacets;
+  filters: Pick<TeamWorkspaceFilters, 'role' | 'lastSyncStatus'>;
+  facets: TeamWorkspaceFacets;
   selectedIds: Set<TeamDecimalId>;
   syncingIds: Set<TeamDecimalId>;
   loading: boolean;
@@ -59,7 +60,7 @@ const { widths, total: tableWidth, resize, resizeWithKeyboard } = useColumnWidth
       <colgroup>
         <col v-for="(width, idx) in widths" :key="idx" :style="{ width: `${width}px` }" />
       </colgroup>
-      <TeamsListFilters :query="query" :facets="facets" :visible="visible" :open-filter="openFilter"
+      <TeamsListFilters :filters="filters" :facets="facets" :visible="visible" :open-filter="openFilter"
         :page-selected="pageSelected" :page-indeterminate="pageIndeterminate" :empty="!items.length"
         @select-page="emit('select-page', $event)" @role="emit('role', $event)"
         @sync-status="emit('sync-status', $event)" @filter="emit('filter', $event)"

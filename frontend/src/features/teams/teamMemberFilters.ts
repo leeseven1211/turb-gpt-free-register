@@ -1,3 +1,5 @@
+export type { TeamMemberFilters } from '../../api/teams/memberRead';
+
 export const ROLE_OPTIONS = [
   { value: 'owner', label: '所有者' },
   { value: 'admin', label: '管理员' },
@@ -16,12 +18,3 @@ export const LINKED_OPTIONS = [
   { value: 'linked', label: '已关联本地账号' },
   { value: 'unlinked', label: '未关联本地账号' },
 ] as const;
-
-export interface TeamMemberFilters {
-  page: number;
-  pageSize: number;
-  q: string;
-  role: string;
-  membership_state: string;
-  linked: 'all' | 'linked' | 'unlinked';
-}

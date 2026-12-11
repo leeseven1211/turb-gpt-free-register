@@ -22,7 +22,7 @@ export function useTeamsListActions(
           ? `工作区「${teamDisplayName(team)}」已有进行中的同步任务`
           : `已启动工作区「${teamDisplayName(team)}」同步`,
       );
-      await list.fetchList({ silent: true, includeFacets: 0 });
+      await list.fetchList({ silent: true, includeFacets: false });
     } catch (err) {
       props.callbacks.notify(err instanceof Error ? err.message : '同步工作区提交失败');
     } finally {
@@ -42,7 +42,7 @@ export function useTeamsListActions(
         `批量同步已受理：排队 ${res.accepted_count - res.reused_count}，复用 ${res.reused_count}，跳过 ${res.skipped_count}`,
       );
       list.clearSelection();
-      await list.fetchList({ silent: true, includeFacets: 0 });
+      await list.fetchList({ silent: true, includeFacets: false });
     } catch (err) {
       props.callbacks.notify(err instanceof Error ? err.message : '批量同步提交失败');
     } finally {

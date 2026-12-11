@@ -26,7 +26,7 @@ export function useTeamInvitationActions(
           ? `已复用当前进行中的入组执行（${row.email_snapshot}）`
           : `已受理继续加入（${row.email_snapshot}）`,
       );
-      await fetchInvitations({ silent: true, includeFacets: 0 });
+      await fetchInvitations({ silent: true, includeFacets: false });
       if (scope.current()) refreshTeam();
     } catch (err) {
       if (!scope.current()) return;
@@ -57,7 +57,7 @@ export function useTeamInvitationActions(
             ? `已受理重新发送邀请（${row.email_snapshot}），由对方自行接受`
             : `已创建重跑任务（${row.email_snapshot}）`,
       );
-      await fetchInvitations({ silent: true, includeFacets: 0 });
+      await fetchInvitations({ silent: true, includeFacets: false });
       if (scope.current()) refreshTeam();
     } catch (err) {
       if (!scope.current()) return;
@@ -85,7 +85,7 @@ export function useTeamInvitationActions(
         `批量继续加入已持久受理 ${res.counts.unique_count} 项，等待后台逐项处理`,
       );
       clearSelection();
-      await fetchInvitations({ silent: true, includeFacets: 0 });
+      await fetchInvitations({ silent: true, includeFacets: false });
       if (scope.current()) refreshTeam();
     } catch (err) {
       if (!scope.current()) return;
@@ -111,7 +111,7 @@ export function useTeamInvitationActions(
         `${operationLabel}已持久受理 ${res.counts.unique_count} 项，${onlyInvites ? '由对方自行接受邀请' : '等待后台逐项处理'}`,
       );
       clearSelection();
-      await fetchInvitations({ silent: true, includeFacets: 0 });
+      await fetchInvitations({ silent: true, includeFacets: false });
       if (scope.current()) refreshTeam();
     } catch (err) {
       if (!scope.current()) return;

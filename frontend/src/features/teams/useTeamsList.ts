@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import type { TeamsApi } from '../../api/teams';
-import type { TeamDTO, TeamDecimalId, TeamFacets, TeamListQuery } from './contracts';
+import { readTeamWorkspacePage, type TeamWorkspaceFacets, type TeamWorkspaceQuery } from '../../api/teams/workspaceQueries';
+import type { TeamDTO, TeamDecimalId } from './contracts';
 import { isTeamActivelyRunning, teamRoleLabel, teamSyncLabel } from './statusLabels';
 import { useTeamPolling } from './useTeamPolling';
 import { TEAM_PAGE_CHANGED_MESSAGE, useTeamPagination } from './useTeamPagination';
@@ -16,25 +17,17 @@ interface TeamsListEvents {
 
 export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events: TeamsListEvents) {
   const visible = useTeamVisibility(() => props.visible);
-  const query = reactive<{
-    page: number;
-    pageSize: number;
-    q: string;
-    role: string;
-    last_sync_status: string;
-  }>({
+  const query = reactive<TeamWorkspaceQuery>({
     page: 1,
     pageSize: 20,
-    q: '',
-    role: '',
-    last_sync_status: '',
+    filters: { q: '', role: '', lastSyncStatus: '' },
   });
 
   const loading = ref(false);
   const error = ref('');
   const items = ref<TeamDTO[]>([]);
   const total = ref(0);
-  const facets = ref<TeamFacets>({});
+  const facets = ref<TeamWorkspaceFacets>({});
   const selectedIds = ref<Set<TeamDecimalId>>(new Set());
   let activeController: AbortController | null = null;
   let requestSeq = 0;
@@ -69,16 +62,16 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
 
   const activeFilterChips = computed(() => {
     const chips: Array<{ key: string; label: string; removeLabel: string }> = [];
-    if (query.q) {
-      chips.push({ key: 'q', label: `关键词：${query.q}`, removeLabel: '清除关键词筛选' });
+    if (query.filters.q) {
+      chips.push({ key: 'q', label: `关键词：${query.filters.q}`, removeLabel: '清除关键词筛选' });
     }
-    if (query.role) {
-      chips.push({ key: 'role', label: `母号角色：${teamRoleLabel(query.role)}`, removeLabel: '清除母号角色筛选' });
+    if (query.filters.role) {
+      chips.push({ key: 'role', label: `母号角色：${teamRoleLabel(query.filters.role)}`, removeLabel: '清除母号角色筛选' });
     }
-    if (query.last_sync_status) {
+    if (query.filters.lastSyncStatus) {
       chips.push({
-        key: 'last_sync_status',
-        label: `同步状态：${teamSyncLabel(query.last_sync_status)}`,
+        key: 'lastSyncStatus',
+        label: `同步状态：${teamSyncLabel(query.filters.lastSyncStatus)}`,
         removeLabel: '清除同步状态筛选',
       });
     }
@@ -92,9 +85,9 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
       clearSearch();
       return;
     } else if (key === 'role') {
-      query.role = '';
-    } else if (key === 'last_sync_status') {
-      query.last_sync_status = '';
+      query.filters.role = '';
+    } else if (key === 'lastSyncStatus') {
+      query.filters.lastSyncStatus = '';
     }
     query.page = 1;
     pagination.scheduleRead();
@@ -102,37 +95,37 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
 
   function clearAllFilters(): void {
     resetSearchDraft();
-    query.q = '';
-    query.role = '';
-    query.last_sync_status = '';
+    query.filters.q = '';
+    query.filters.role = '';
+    query.filters.lastSyncStatus = '';
     query.page = 1;
     pagination.scheduleRead();
   }
 
   function commitSearch(value: string): void {
-    query.q = value;
+    query.filters.q = value;
     query.page = 1;
     pagination.scheduleRead();
   }
 
   const {
     searchDraft, setSearchDraft, resetSearchDraft, submitSearch, flushPendingSearch, compositionStart, compositionEnd,
-  } = useTeamSearch(() => query.q, commitSearch);
+  } = useTeamSearch(() => query.filters.q, commitSearch);
 
   function clearSearch(): void {
     resetSearchDraft();
-    if (query.q) commitSearch('');
+    if (query.filters.q) commitSearch('');
   }
 
   function applyRoleFilter(value: string): void {
-    query.role = value;
+    query.filters.role = value;
     query.page = 1;
     events.closeFilters();
     pagination.scheduleRead();
   }
 
   function applySyncStatusFilter(value: string): void {
-    query.last_sync_status = value;
+    query.filters.lastSyncStatus = value;
     query.page = 1;
     events.closeFilters();
     pagination.scheduleRead();
@@ -150,7 +143,7 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     pagination.setSize(nextSize);
   }
 
-  async function fetchList(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<void> {
+  async function fetchList(options: { silent?: boolean; includeFacets?: boolean } = {}): Promise<void> {
     if (!pagination.startRead(options.silent) || !visible.value) return;
     activeController?.abort();
     const controller = new AbortController();
@@ -162,18 +155,13 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     }
     error.value = '';
 
-    const requestQuery: TeamListQuery = {
-      page_size: query.pageSize,
-      include_facets: String(options.includeFacets ?? 1) as '0' | '1',
-      ...(query.q ? { q: query.q } : {}),
-      ...(query.role ? { role: query.role as NonNullable<TeamListQuery['role']> } : {}),
-      ...(query.last_sync_status ? { last_sync_status: query.last_sync_status as NonNullable<TeamListQuery['last_sync_status']> } : {}),
-    };
+    const requestQuery = { pageSize: query.pageSize, filters: { ...query.filters } };
+    const includeFacets = options.includeFacets ?? true;
 
     const isCurrent = () => !controller.signal.aborted && seq === requestSeq;
     try {
       const result = await pagination.readPage(
-        page => props.api.list({ ...requestQuery, page }, controller.signal),
+        page => readTeamWorkspacePage(props.api, { ...requestQuery, page }, includeFacets, controller.signal),
         isCurrent,
         {
           silent: options.silent,
@@ -217,7 +205,7 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
   useTeamPolling({
     visible: () => props.visible,
     shouldPoll: () => items.value.some(isTeamActivelyRunning),
-    onPoll: () => fetchList({ silent: true, includeFacets: 0 }),
+    onPoll: () => fetchList({ silent: true, includeFacets: false }),
     onResume: false,
     intervalMs: 3000,
   });

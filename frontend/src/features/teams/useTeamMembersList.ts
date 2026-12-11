@@ -1,8 +1,9 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import type { TeamsApi } from '../../api/teams';
-import { canChangeTeamMemberRole, type TeamDecimalId, type TeamFacets, type TeamMemberDTO, type TeamMembersQuery } from './contracts';
+import { projectTeamMemberFacets, readTeamMembers, type TeamMembersPageQuery } from '../../api/teams/memberRead';
+import { canChangeTeamMemberRole, type TeamDecimalId, type TeamFacets, type TeamMemberDTO } from './contracts';
 import { teamMembershipLabel, teamRoleLabel } from './statusLabels';
-import { LINKED_OPTIONS, MEMBERSHIP_STATE_OPTIONS, type TeamMemberFilters } from './teamMemberFilters';
+import { LINKED_OPTIONS, MEMBERSHIP_STATE_OPTIONS } from './teamMemberFilters';
 import { TEAM_PAGE_CHANGED_MESSAGE, useTeamPagination } from './useTeamPagination';
 import { useTeamSearch } from './useTeamSearch';
 import { useTeamVisibility } from './useTeamVisibility';
@@ -12,13 +13,10 @@ export function useTeamMembersList(
   events: { closeFilters(): void; closeRoleModal(): void; resetRoleTargets(): void },
 ) {
   const visible = useTeamVisibility(() => props.visible);
-  const query = reactive<TeamMemberFilters>({
+  const query = reactive<TeamMembersPageQuery>({
     page: 1,
     pageSize: 20,
-    q: '',
-    role: '',
-    membership_state: 'joined',
-    linked: 'all',
+    filters: { q: '', role: '', membershipState: 'joined', linked: 'all' },
   });
 
   const loading = ref(false);
@@ -60,19 +58,19 @@ export function useTeamMembersList(
 
   const activeFilterChips = computed(() => {
     const chips: Array<{ key: string; label: string; removeLabel: string }> = [];
-    if (query.q) {
-      chips.push({ key: 'q', label: `关键词：${query.q}`, removeLabel: '清除关键词筛选' });
+    if (query.filters.q) {
+      chips.push({ key: 'q', label: `关键词：${query.filters.q}`, removeLabel: '清除关键词筛选' });
     }
-    if (query.linked !== 'all') {
-      const label = LINKED_OPTIONS.find(o => o.value === query.linked)?.label ?? query.linked;
+    if (query.filters.linked !== 'all') {
+      const label = LINKED_OPTIONS.find(o => o.value === query.filters.linked)?.label ?? query.filters.linked;
       chips.push({ key: 'linked', label: `本地账号：${label}`, removeLabel: '清除本地账号筛选' });
     }
-    if (query.role) {
-      chips.push({ key: 'role', label: `角色：${teamRoleLabel(query.role)}`, removeLabel: '清除角色筛选' });
+    if (query.filters.role) {
+      chips.push({ key: 'role', label: `角色：${teamRoleLabel(query.filters.role)}`, removeLabel: '清除角色筛选' });
     }
-    if (query.membership_state !== 'joined') {
-      const label = MEMBERSHIP_STATE_OPTIONS.find(o => o.value === query.membership_state)?.label ?? teamMembershipLabel(query.membership_state);
-      chips.push({ key: 'membership_state', label: `成员状态：${label}`, removeLabel: '恢复默认仅查看已加入' });
+    if (query.filters.membershipState !== 'joined') {
+      const label = MEMBERSHIP_STATE_OPTIONS.find(o => o.value === query.filters.membershipState)?.label ?? teamMembershipLabel(query.filters.membershipState);
+      chips.push({ key: 'membershipState', label: `成员状态：${label}`, removeLabel: '恢复默认仅查看已加入' });
     }
     return chips;
   });
@@ -84,11 +82,11 @@ export function useTeamMembersList(
       clearSearch();
       return;
     } else if (key === 'linked') {
-      query.linked = 'all';
+      query.filters.linked = 'all';
     } else if (key === 'role') {
-      query.role = '';
-    } else if (key === 'membership_state') {
-      query.membership_state = 'joined';
+      query.filters.role = '';
+    } else if (key === 'membershipState') {
+      query.filters.membershipState = 'joined';
     }
     query.page = 1;
     pagination.scheduleRead();
@@ -96,37 +94,37 @@ export function useTeamMembersList(
 
   function clearAllFilters(): void {
     resetSearchDraft();
-    query.q = '';
-    query.role = '';
-    query.membership_state = 'joined';
-    query.linked = 'all';
+    query.filters.q = '';
+    query.filters.role = '';
+    query.filters.membershipState = 'joined';
+    query.filters.linked = 'all';
     query.page = 1;
     pagination.scheduleRead();
   }
 
   function applyLinked(value: 'all' | 'linked' | 'unlinked'): void {
-    query.linked = value;
+    query.filters.linked = value;
     query.page = 1;
     events.closeFilters();
     pagination.scheduleRead();
   }
 
   function applyRole(value: string): void {
-    query.role = value;
+    query.filters.role = value;
     query.page = 1;
     events.closeFilters();
     pagination.scheduleRead();
   }
 
   function applyMembershipState(value: string): void {
-    query.membership_state = value;
+    query.filters.membershipState = value;
     query.page = 1;
     events.closeFilters();
     pagination.scheduleRead();
   }
 
   function commitSearch(value: string): void {
-    query.q = value;
+    query.filters.q = value;
     query.page = 1;
     events.closeRoleModal();
     pagination.scheduleRead();
@@ -134,16 +132,16 @@ export function useTeamMembersList(
 
   const {
     searchDraft, setSearchDraft, resetSearchDraft, submitSearch, flushPendingSearch, compositionStart, compositionEnd,
-  } = useTeamSearch(() => query.q, commitSearch);
+  } = useTeamSearch(() => query.filters.q, commitSearch);
 
   function clearSearch(): void {
     resetSearchDraft();
-    if (query.q) commitSearch('');
+    if (query.filters.q) commitSearch('');
   }
 
   const { setPage: handlePageChange, setSize: handleSizeChange } = pagination;
 
-  async function fetchMembers(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<boolean> {
+  async function fetchMembers(options: { silent?: boolean; includeFacets?: boolean } = {}): Promise<boolean> {
     if ((options.silent && loading.value) || !pagination.startRead(options.silent) || !visible.value) return false;
     const teamId = props.teamId;
     if (!teamId) return false;
@@ -158,19 +156,13 @@ export function useTeamMembersList(
     }
     error.value = '';
 
-    const requestQuery: TeamMembersQuery = {
-      page_size: query.pageSize,
-      include_facets: String(options.includeFacets ?? 1) as '0' | '1',
-      ...(query.q ? { q: query.q } : {}),
-      ...(query.role ? { role: query.role as NonNullable<TeamMembersQuery['role']> } : {}),
-      membership_state: (query.membership_state || 'joined') as NonNullable<TeamMembersQuery['membership_state']>,
-      linked: query.linked,
-    };
+    const request = { pageSize: query.pageSize, filters: { ...query.filters } };
+    const readOptions = { includeFacets: options.includeFacets, signal: controller.signal };
 
     const isCurrent = () => !controller.signal.aborted && seq === requestSeq && props.teamId === teamId;
     try {
       const result = await pagination.readPage(
-        page => props.api.listMembers(teamId, { ...requestQuery, page }, controller.signal),
+        page => readTeamMembers(props.api, teamId, { ...request, page }, readOptions),
         isCurrent,
         {
           silent: options.silent,
@@ -185,7 +177,7 @@ export function useTeamMembersList(
         selectedIds.value.has(member.id)).map(member => member.id));
       total.value = res.total;
       if (res.facets && Object.keys(res.facets).length > 0) {
-        facets.value = res.facets;
+        facets.value = projectTeamMemberFacets(res.facets);
       }
       return !result.outOfRange;
     } catch (err) {
@@ -208,7 +200,7 @@ export function useTeamMembersList(
   watch(
     () => props.teamId,
     (_teamId, previousId) => {
-      resetSearchDraft(query.q);
+      resetSearchDraft(query.filters.q);
       query.page = 1;
       events.closeRoleModal();
       events.resetRoleTargets();

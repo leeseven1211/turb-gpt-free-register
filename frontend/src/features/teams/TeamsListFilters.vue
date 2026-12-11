@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import ColumnResizer from '../../components/ColumnResizer.vue';
 import FilterPopover from '../../components/FilterPopover.vue';
-import type { TeamFacets } from './contracts';
+import type { TeamWorkspaceFacets, TeamWorkspaceFilters } from '../../api/teams/workspaceQueries';
 import { teamRoleLabel, teamSyncLabel } from './statusLabels';
 
 const props = defineProps<{
-  query: { role: string; last_sync_status: string };
-  facets: TeamFacets;
+  filters: Pick<TeamWorkspaceFilters, 'role' | 'lastSyncStatus'>;
+  facets: TeamWorkspaceFacets;
   visible: boolean;
   openFilter: string | null;
   pageSelected: boolean;
@@ -38,7 +38,7 @@ const SYNC_STATUS_OPTIONS = [
   { value: 'interrupted', label: '同步中断' },
 ] as const;
 
-function facetCount(field: string, value: string): number | null {
+function facetCount(field: keyof TeamWorkspaceFacets, value: string): number | null {
   const list = props.facets[field];
   if (!list) return null;
   const hit = list.find(item => item.value === value);
@@ -68,15 +68,15 @@ function facetCount(field: string, value: string): number | null {
     <th scope="col">
       <FilterPopover
         label="管理母号"
-        :active="Boolean(query.role)"
-        :summary="query.role ? teamRoleLabel(query.role) : ''"
+        :active="Boolean(filters.role)"
+        :summary="filters.role ? teamRoleLabel(filters.role) : ''"
         :open="visible && openFilter === 'role'"
         @update:open="emit('filter', $event ? 'role' : null)"
       >
         <fieldset class="list-filter-options">
           <legend class="ui-sr-only">按母号角色筛选</legend>
           <label class="list-filter-option">
-            <input type="radio" name="team-role" value="" :checked="!query.role" @change="emit('role', '')" />
+            <input type="radio" name="team-role" value="" :checked="!filters.role" @change="emit('role', '')" />
             <span>全部角色</span>
           </label>
           <label v-for="opt in ROLE_OPTIONS" :key="opt.value" class="list-filter-option">
@@ -84,7 +84,7 @@ function facetCount(field: string, value: string): number | null {
               type="radio"
               name="team-role"
               :value="opt.value"
-              :checked="query.role === opt.value"
+              :checked="filters.role === opt.value"
               @change="emit('role', opt.value)"
             />
             <span>{{ opt.label }}</span>
@@ -122,10 +122,10 @@ function facetCount(field: string, value: string): number | null {
     <th scope="col">
       <FilterPopover
         label="最近同步"
-        :active="Boolean(query.last_sync_status)"
-        :summary="query.last_sync_status ? teamSyncLabel(query.last_sync_status) : ''"
-        :open="visible && openFilter === 'last_sync_status'"
-        @update:open="emit('filter', $event ? 'last_sync_status' : null)"
+        :active="Boolean(filters.lastSyncStatus)"
+        :summary="filters.lastSyncStatus ? teamSyncLabel(filters.lastSyncStatus) : ''"
+        :open="visible && openFilter === 'lastSyncStatus'"
+        @update:open="emit('filter', $event ? 'lastSyncStatus' : null)"
       >
         <fieldset class="list-filter-options">
           <legend class="ui-sr-only">按同步状态筛选</legend>
@@ -134,7 +134,7 @@ function facetCount(field: string, value: string): number | null {
               type="radio"
               name="team-sync"
               value=""
-              :checked="!query.last_sync_status"
+              :checked="!filters.lastSyncStatus"
               @change="emit('sync-status', '')"
             />
             <span>全部同步状态</span>
@@ -144,12 +144,12 @@ function facetCount(field: string, value: string): number | null {
               type="radio"
               name="team-sync"
               :value="opt.value"
-              :checked="query.last_sync_status === opt.value"
+              :checked="filters.lastSyncStatus === opt.value"
               @change="emit('sync-status', opt.value)"
             />
             <span>{{ opt.label }}</span>
-            <small v-if="facetCount('last_sync_status', opt.value) !== null">
-              {{ facetCount('last_sync_status', opt.value) }}
+            <small v-if="facetCount('lastSyncStatus', opt.value) !== null">
+              {{ facetCount('lastSyncStatus', opt.value) }}
             </small>
           </label>
         </fieldset>

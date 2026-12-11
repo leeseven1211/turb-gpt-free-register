@@ -126,6 +126,7 @@ it.each([1, 2])('在第 %s 页改条数只读取新条数首页，保留入组�
   expect(getJoinRequest.mock.calls.slice(beforeTracking)).toEqual([
     ['7', '9101', {page: 1, page_size: 1}, expect.any(AbortSignal)],
   ]);
+  expect(getJoinRequest.mock.lastCall?.[3]).toBe(listInvitations.mock.lastCall?.[2]);
   expect(wrapper.get('.ui-list-bulkbar').text()).toContain('已跨页选中 1 条');
 });
 
