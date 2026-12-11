@@ -1,50 +1,9 @@
-import {flushPromises,mount} from '@vue/test-utils';
+import {flushPromises} from '@vue/test-utils';
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import SalesPage from './SalesPage.vue';
 import {createSalesApi} from '../../api/sales';
-import type {SalesApi,SalesEvent,SalesItem,SalesListResponse} from '../../api/sales';
+import type {SalesEvent} from '../../api/sales';
 
-function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(done=>{resolve=done;});return{promise,resolve};}
-const item=(id:number, accountId=id):SalesItem=>({
-  id, source_id:'local', account_id:accountId, email:`account-${accountId}@example.test`, plan:'Free',
-  status:'for_sale', shop_id:null, product_id:null, shop_name:'', product_name:'',
-  external_inventory_id:'', order_ref:'', order_amount:null, currency:'CNY', channel:'',
-  price:null, sold_at:null, paid_at:null, note:'', listed_at:null, archived:false,
-  archive_pending:false, sync_status:'idle', error_code:'', error_message:'',
-  created_at:'2026-11-27T00:00:00Z', updated_at:'2026-11-27T00:00:00Z',
-});
-function response(rows:SalesItem[],page=1,total=30):SalesListResponse {
-  return {ok:true,items:rows,total,page,page_size:20,counts:{all:total,for_sale:total,listed:0,sold:0}};
-}
-function released(ids:number[]) {
-  return {
-    ok:true as const,items:ids.map(id=>({id,status:'released',error_code:'',message:''})),
-    total:ids.length,success_count:ids.length,failed_count:0,released_count:ids.length,
-  };
-}
-function fixture(initialVisible=true) {
-  const calls:{path:string;body?:unknown}[]=[];
-  const api:SalesApi={
-    async list(params){calls.push({path:'list',body:params});return response(params.page===1?[item(1),item(2)]:[item(3),item(4)],params.page);},
-    async sources(){return {ok:true,sources:[{id:'local',name:'本地',kind:'local',base_url:'',auth_env:'',enabled:true,created_at:'2026-11-26T00:00:00Z',updated_at:'2026-11-27T00:00:00Z',auth_configured:true}]};},
-    async shops(){return {ok:true,shops:[{id:7,name:'测试店铺',platform:'liandong',base_url:'https://wzyp.cn',token_env:'TOKEN_ENV',external_shop_id:'external-shop-7',enabled:true,owner_id:'local',sync_interval:60,last_synced_at:'2026-11-27T00:00:00Z',error_code:'shop_timeout',error_message:'上次同步超时',created_at:'2026-11-26T00:00:00Z',updated_at:'2026-11-27T00:00:00Z',token_configured:true}]};},
-    async products(){return {ok:true,products:[{id:9,shop_id:7,external_product_id:'p',goods_key:'goods',name:'测试商品',status:'available',price:20}]};},
-    async addItems(body){calls.push({path:'add',body});return {ok:true,items:[],total:0,success_count:0,failed_count:0};},
-    async changeStatus(body){calls.push({path:'status',body});return {ok:true,items:[],total:0,success_count:0,failed_count:0};},
-    async releaseItems(body){calls.push({path:'release',body});return released(body.item_ids);},
-    async listItems(body){calls.push({path:'listItems',body});return {ok:true,accepted:true,task_id:'t',run_id:'r',status:'queued'};},
-    async checkShop(){return {ok:true,shop:{id:7,name:'测试店铺',platform:'liandong',base_url:'https://wzyp.cn',token_env:'TOKEN_ENV',external_shop_id:'external-shop-7',enabled:true,owner_id:'local',sync_interval:60,last_synced_at:'2026-11-27T00:00:00Z',error_code:'shop_timeout',error_message:'上次同步超时',created_at:'2026-11-26T00:00:00Z',updated_at:'2026-11-27T00:00:00Z',token_configured:true},capabilities:{},product_count:0,external_shop_id:'external-shop-7'};},
-    async syncShop(){return {ok:true,accepted:true,task_id:'t',run_id:'r',status:'queued'};},
-    async jobs(){return {ok:true,jobs:[]};},
-    async events(){return {ok:true,events:[]};},
-    async saveSource(){return {ok:true,source:{id:'oracle',name:'Oracle',kind:'remote',base_url:'https://example.test',auth_env:'AUTH_ENV',enabled:true}};},
-    async saveShop(){return {ok:true,shop:{id:7,name:'测试店铺',platform:'liandong',base_url:'https://wzyp.cn',token_env:'TOKEN_ENV',external_shop_id:'external-shop-7',enabled:true,owner_id:'local',sync_interval:60,last_synced_at:'2026-11-27T00:00:00Z',error_code:'shop_timeout',error_message:'上次同步超时',created_at:'2026-11-26T00:00:00Z',updated_at:'2026-11-27T00:00:00Z',token_configured:true}};},
-    async deleteShop(shopId){calls.push({path:'deleteShop',body:shopId});return {ok:true,shop_id:shopId,deleted:true,archived:false};},
-  };
-  const notify=vi.fn();
-  const wrapper=mount(SalesPage,{attachTo:document.body,props:{api,initialVisible,notify}});
-  return {wrapper,calls,api,notify};
-}
+import {deferred,fixture,item,released,response} from './salesTestSupport';
 
 afterEach(()=>{document.body.replaceChildren();vi.restoreAllMocks();});
 
@@ -145,177 +104,6 @@ describe('SalesPage',()=>{
     expect(body?.item_ids).toEqual([1,3]);
   });
 
-  it('移出弹窗明确库存前置条件和保留范围，取消不发请求',async()=>{
-    const {wrapper,calls}=fixture();
-    await flushPromises();
-    await wrapper.get('[data-release-item="1"]').trigger('click');
-    const dialog=wrapper.get('[aria-labelledby="salesReleaseTitle"]');
-    expect(dialog.text()).toContain('1 个销售条目');
-    expect(dialog.text()).toContain('源账号');
-    expect(dialog.text()).toContain('销售历史');
-    expect(dialog.text()).toContain('归档状态');
-    expect(dialog.text()).toContain('先撤回平台库存');
-    expect(dialog.text()).toContain('成交或订单');
-    expect(calls.filter(call=>call.path==='release')).toEqual([]);
-
-    await dialog.get('[data-cancel-release]').trigger('click');
-    expect(wrapper.find('[aria-labelledby="salesReleaseTitle"]').exists()).toBe(false);
-    expect(calls.filter(call=>call.path==='release')).toEqual([]);
-    expect(wrapper.find('[data-release-item="1"]').exists()).toBe(true);
-  });
-
-  it('行内移出仅提交当前销售条目，刷新列表和统计并保留其他勾选',async()=>{
-    const {wrapper,api,calls,notify}=fixture();
-    await flushPromises();
-    await wrapper.get('[data-item-check="1"]').setValue(true);
-    await wrapper.get('[data-item-check="2"]').setValue(true);
-    await wrapper.get('[data-release-item="2"]').trigger('click');
-    vi.spyOn(api,'list').mockResolvedValue(response([item(1)],1,29));
-    await wrapper.get('[data-confirm-release]').trigger('click');
-    await flushPromises();
-
-    expect(calls.filter(call=>call.path==='release')).toEqual([{path:'release',body:{item_ids:[2]}}]);
-    expect(wrapper.find('[data-release-item="2"]').exists()).toBe(false);
-    expect(wrapper.findAll('tbody input:checked').map(input=>input.attributes('data-item-check'))).toEqual(['1']);
-    expect(wrapper.get('[data-status="for_sale"] span').text()).toBe('29');
-    expect(notify).toHaveBeenCalledWith('已移出贩卖区 1 项');
-  });
-
-  it('批量移出使用弹窗打开时的跨页选择',async()=>{
-    const {wrapper,calls}=fixture();
-    await flushPromises();
-    await wrapper.get('[data-item-check="1"]').setValue(true);
-    await wrapper.get('[aria-label="第 2 页"]').trigger('click');
-    await flushPromises();
-    await wrapper.get('[data-item-check="3"]').setValue(true);
-    await wrapper.get('[data-bulk-release]').trigger('click');
-    expect(wrapper.get('[aria-labelledby="salesReleaseTitle"]').text()).toContain('2 个销售条目');
-
-    await wrapper.get('[data-item-check="4"]').setValue(true);
-    await wrapper.get('[data-confirm-release]').trigger('click');
-    await flushPromises();
-    expect(calls.filter(call=>call.path==='release')).toEqual([{path:'release',body:{item_ids:[1,3]}}]);
-    expect(wrapper.findAll('tbody input:checked').map(input=>input.attributes('data-item-check'))).toEqual(['4']);
-  });
-
-  it('部分移出失败只保留失败项供重试并展示逐项原因',async()=>{
-    const {wrapper,api,notify}=fixture();
-    await flushPromises();
-    const release=vi.spyOn(api,'releaseItems').mockResolvedValueOnce({
-      ok:true,items:[{id:1,status:'released'},{id:2,status:'failed',error_code:'sales_release_inventory_present',message:'平台库存仍存在，请先撤回并确认'}],
-      total:2,success_count:1,failed_count:1,released_count:1,
-    });
-    await wrapper.get('[data-item-check="1"]').setValue(true);
-    await wrapper.get('[data-item-check="2"]').setValue(true);
-    await wrapper.get('[data-bulk-release]').trigger('click');
-    vi.spyOn(api,'list').mockResolvedValue(response([item(2)],1,29));
-    await wrapper.get('[data-confirm-release]').trigger('click');
-    await flushPromises();
-
-    const banner=wrapper.get('[data-sales-batch-receipts]');
-    expect(banner.text()).toContain('平台库存仍存在，请先撤回并确认');
-    expect(banner.findAll('li')).toHaveLength(1);
-    expect(wrapper.findAll('tbody input:checked').map(input=>input.attributes('data-item-check'))).toEqual(['2']);
-    expect(notify).toHaveBeenCalledWith('已移出贩卖区 1 项，失败 1 项');
-    await wrapper.get('[data-bulk-release]').trigger('click');
-    await wrapper.get('[data-confirm-release]').trigger('click');
-    await flushPromises();
-    expect(release.mock.calls).toEqual([[{item_ids:[1,2]}],[{item_ids:[2]}]]);
-    expect(wrapper.find('[data-sales-batch-receipts]').exists()).toBe(false);
-  });
-
-  it('请求网络失败时保留勾选及确认范围并允许重试',async()=>{
-    const {wrapper,api}=fixture();
-    await flushPromises();
-    const release=vi.spyOn(api,'releaseItems').mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    await wrapper.get('[data-item-check="1"]').setValue(true);
-    await wrapper.get('[data-bulk-release]').trigger('click');
-    await wrapper.get('[data-confirm-release]').trigger('click');
-    await flushPromises();
-
-    const dialog=wrapper.get('[aria-labelledby="salesReleaseTitle"]');
-    expect(dialog.get('[role="alert"]').text()).toContain('网络请求失败');
-    expect(wrapper.findAll('tbody input:checked')).toHaveLength(1);
-    await dialog.get('[data-confirm-release]').trigger('click');
-    await flushPromises();
-    expect(release.mock.calls).toEqual([[{item_ids:[1]}],[{item_ids:[1]}]]);
-    expect(wrapper.find('[aria-labelledby="salesReleaseTitle"]').exists()).toBe(false);
-  });
-
-  it('移出请求等待回执时禁止重复提交、取消、遮罩和 Escape 关闭',async()=>{
-    const {wrapper,api}=fixture();
-    await flushPromises();
-    const pending=deferred<ReturnType<typeof released>>();
-    const release=vi.spyOn(api,'releaseItems').mockReturnValueOnce(pending.promise);
-    await wrapper.get('[data-release-item="1"]').trigger('click');
-    const dialog=wrapper.get('[aria-labelledby="salesReleaseTitle"]');
-    const confirm=dialog.get('[data-confirm-release]');
-    await Promise.all([confirm.trigger('click'),confirm.trigger('click')]);
-    await dialog.get('[data-cancel-release]').trigger('click');
-    await wrapper.get('.sales-modal-backdrop').trigger('click');
-    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
-    await flushPromises();
-    expect(confirm.attributes('disabled')).toBeDefined();
-    expect(release).toHaveBeenCalledTimes(1);
-    expect(wrapper.find('[aria-labelledby="salesReleaseTitle"]').exists()).toBe(true);
-
-    pending.resolve(released([1]));
-    await flushPromises();
-    expect(wrapper.find('[aria-labelledby="salesReleaseTitle"]').exists()).toBe(false);
-  });
-
-  it('移出末页最后一项后回到有效页并刷新条目和统计',async()=>{
-    const {wrapper,api}=fixture(false);
-    const list=vi.spyOn(api,'list').mockImplementation(async params=>{
-      return response(params.page===1?[item(1)]:[item(21)],params.page,21);
-    });
-    (wrapper.vm as unknown as {setVisible:(value:boolean)=>void}).setVisible(true);
-    await flushPromises();
-    await wrapper.get('[aria-label="第 2 页"]').trigger('click');
-    await flushPromises();
-    await wrapper.get('[data-release-item="21"]').trigger('click');
-    list.mockImplementation(async params=>{
-      return response(params.page===1?[item(1)]:[],params.page,20);
-    });
-    await wrapper.get('[data-confirm-release]').trigger('click');
-    await flushPromises();
-
-    expect(list.mock.calls.map(([params])=>params.page)).toEqual([1,2,2,1]);
-    expect(wrapper.get('[aria-current="page"]').attributes('aria-label')).toBe('第 1 页');
-    expect(wrapper.find('[data-release-item="1"]').exists()).toBe(true);
-    expect(wrapper.get('[data-status="all"] span').text()).toBe('20');
-  });
-
-  it('仅内联展示失败回执且支持关闭，全部成功仅走右上角通知',async()=>{
-    const {wrapper,calls,api,notify}=fixture();
-    await flushPromises();
-    await wrapper.get('[data-item-check="1"]').setValue(true);
-    await wrapper.get('[data-item-check="2"]').setValue(true);
-    vi.spyOn(api,'changeStatus').mockResolvedValueOnce({
-      ok:true,items:[{id:2,status:'listed'},{id:1,status:'failed',error_code:'source_unavailable',message:'来源不可达'}],
-      total:2,success_count:1,failed_count:1,
-    });
-    await wrapper.get('[data-bulk-status="listed"]').trigger('click');
-    await flushPromises();
-    const banner=wrapper.get('[data-sales-batch-receipts]');
-    expect(notify.mock.calls).toEqual([['已完成 1 项，失败 1 项']]);
-    expect(banner.text()).toContain('来源不可达');
-    expect(banner.text()).not.toContain('#2 · listed');
-    expect(wrapper.findAll('tbody input:checked')).toHaveLength(1);
-    expect(calls.some(call=>call.path==='status')).toBe(false);
-    await wrapper.get('[data-dismiss-receipts]').trigger('click');
-    expect(wrapper.find('[data-sales-batch-receipts]').exists()).toBe(false);
-
-    vi.spyOn(api,'changeStatus').mockResolvedValueOnce({
-      ok:true,items:[{id:1,status:'listed'}],
-      total:1,success_count:1,failed_count:0,
-    });
-    await wrapper.get('[data-bulk-status="listed"]').trigger('click');
-    await flushPromises();
-    expect(notify).toHaveBeenCalledWith('已更新 1 项');
-    expect(wrapper.find('[data-sales-batch-receipts]').exists()).toBe(false);
-  });
-
   it('销售配置加载失败显示独立重试横幅，瞬态同步失败仅走右上角通知',async()=>{
     const {wrapper,api,notify}=fixture(false);
     const shopsSpy=vi.spyOn(api,'shops')
@@ -364,11 +152,13 @@ describe('SalesPage',()=>{
     expect(wrapper.text()).toContain('部分成功');
   });
 
-  it('切换搜索条件时清空当前跨页选择',async()=>{
+  it('提交搜索条件时清空当前选择',async()=>{
     const {wrapper}=fixture();
     await flushPromises();
     await wrapper.get('[data-item-check="1"]').setValue(true);
     await wrapper.get('.sales-search').setValue('new@example.test');
+    expect(wrapper.findAll('tbody input:checked')).toHaveLength(1);
+    await wrapper.get('.sales-search').trigger('keyup',{key:'Enter'});
     expect(wrapper.findAll('tbody input:checked')).toHaveLength(0);
   });
 

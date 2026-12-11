@@ -36,8 +36,8 @@ async function setup() {
 }
 afterEach(()=>{wrappers.splice(0).forEach(wrapper=>wrapper.unmount());});
 
-describe('贩卖区筛选和分页行为基线',()=>{
-  it('输入先清空跨页选择并回首页，回车之前不请求列表',async()=>{
+describe('贩卖区筛选和分页',()=>{
+  it('输入草稿保留当前页和跨页选择，回车一次提交首页查询',async()=>{
     const {wrapper,calls,reads}=await setup();
     await wrapper.get('[data-item-check="101"]').setValue(true);
     await wrapper.get('[aria-label="第 2 页"]').trigger('click');await flushPromises();
@@ -46,22 +46,24 @@ describe('贩卖区筛选和分页行为基线',()=>{
     calls.length=0;
     await wrapper.get('[aria-label="搜索销售条目"]').setValue('order-42');await flushPromises();
     expect(reads()).toHaveLength(0);
-    expect(wrapper.find('[aria-label="选中销售条目批量操作"]').exists()).toBe(false);
-    expect((wrapper.get('[aria-label="跳转页码"]').element as HTMLInputElement).value).toBe('1');
+    expect(wrapper.get('[aria-label="选中销售条目批量操作"]').text()).toContain('已选 2 项');
+    expect((wrapper.get('[aria-label="跳转页码"]').element as HTMLInputElement).value).toBe('2');
     expect(wrapper.find('[data-item-check="201"]').exists()).toBe(true);
     await wrapper.get('[aria-label="搜索销售条目"]').trigger('keyup',{key:'Enter'});await flushPromises();
     expect(reads()).toHaveLength(1);
     expect(Object.fromEntries(reads()[0]!.searchParams)).toEqual({page:'1',page_size:'20',q:'order-42'});
+    expect(wrapper.find('[aria-label="选中销售条目批量操作"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-current="page"]').attributes('aria-label')).toBe('第 1 页');
   });
 
-  it('第二页改条数仍按原事件顺序读取旧条数与新条数，并保留跨页选择',async()=>{
+  it('第二页改条数只读取新条数的首页，并保留跨页选择',async()=>{
     const {wrapper,calls,reads}=await setup();
     await wrapper.get('[data-item-check="101"]').setValue(true);
     await wrapper.get('[aria-label="第 2 页"]').trigger('click');await flushPromises();
     await wrapper.get('[data-item-check="201"]').setValue(true);calls.length=0;
     await wrapper.get('[aria-label="每页条数"]').setValue('50');await flushPromises();
     expect(reads().map(url=>Object.fromEntries(url.searchParams))).toEqual([
-      {page:'1',page_size:'20'},{page:'1',page_size:'50'},
+      {page:'1',page_size:'50'},
     ]);
     expect(wrapper.get('[aria-label="选中销售条目批量操作"]').text()).toContain('已选 2 项');
     expect((wrapper.get('[data-item-check="101"]').element as HTMLInputElement).checked).toBe(true);
@@ -81,5 +83,62 @@ describe('贩卖区筛选和分页行为基线',()=>{
     expect(Object.fromEntries(reads()[0]!.searchParams)).toEqual({page:'1',page_size:'20',source_id:'oracle',shop_id:'7'});
     expect(wrapper.find('[aria-label="选中销售条目批量操作"]').exists()).toBe(false);
     expect(calls.filter(url=>url.pathname==='/api/sales/shops/7/products')).toHaveLength(1);
+  });
+
+  it('刷新、翻页和立即筛选只使用已提交搜索，输入草稿保留到回车', async () => {
+    const {wrapper,calls,reads}=await setup();
+    const search=wrapper.get<HTMLInputElement>('[aria-label="搜索销售条目"]');
+    await search.setValue('order-42');
+    await search.trigger('keyup',{key:'Enter'});
+    await flushPromises();
+    calls.length=0;
+
+    await search.setValue('order-43');
+    await wrapper.get('[data-sales-refresh]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[aria-label="第 2 页"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[aria-label="账号来源"]').setValue('oracle');
+    await flushPromises();
+    await wrapper.get('[aria-label="店铺"]').setValue('7');
+    await flushPromises();
+    await wrapper.get('[data-status="listed"]').trigger('click');
+    await flushPromises();
+    expect(search.element.value).toBe('order-43');
+    expect(reads().map(url=>Object.fromEntries(url.searchParams))).toEqual([
+      {page:'1',page_size:'20',q:'order-42'},
+      {page:'2',page_size:'20',q:'order-42'},
+      {page:'1',page_size:'20',source_id:'oracle',q:'order-42'},
+      {page:'1',page_size:'20',source_id:'oracle',shop_id:'7',q:'order-42'},
+      {page:'1',page_size:'20',source_id:'oracle',shop_id:'7',status:'listed',q:'order-42'},
+    ]);
+
+    calls.length=0;
+    await search.trigger('keyup',{key:'Enter'});
+    await flushPromises();
+    expect(reads().map(url=>Object.fromEntries(url.searchParams))).toEqual([
+      {page:'1',page_size:'20',source_id:'oracle',shop_id:'7',status:'listed',q:'order-43'},
+    ]);
+  });
+
+  it('回车再次提交相同搜索时刷新首页并保留跨页选择', async () => {
+    const {wrapper,calls,reads}=await setup();
+    const search=wrapper.get('[aria-label="搜索销售条目"]');
+    await search.setValue('order-42');
+    await search.trigger('keyup',{key:'Enter'});
+    await flushPromises();
+    await wrapper.get('[data-item-check="101"]').setValue(true);
+    await wrapper.get('[aria-label="第 2 页"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[data-item-check="201"]').setValue(true);
+    calls.length=0;
+
+    await search.trigger('keyup',{key:'Enter'});
+    await flushPromises();
+    expect(reads().map(url=>Object.fromEntries(url.searchParams))).toEqual([
+      {page:'1',page_size:'20',q:'order-42'},
+    ]);
+    expect(wrapper.get('[aria-label="选中销售条目批量操作"]').text()).toContain('已选 2 项');
+    expect(wrapper.get<HTMLInputElement>('[data-item-check="101"]').element.checked).toBe(true);
   });
 });

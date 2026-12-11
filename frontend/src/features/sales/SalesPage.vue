@@ -179,8 +179,8 @@ defineExpose({setVisible,refresh:()=>Promise.all([list.refresh(),loadMeta()]),ad
 <template>
   <section v-show="visible" class="sales-page" aria-label="贩卖区">
     <div ref="workspace" class="ui-list sales-workspace" :inert="Boolean(releaseIds)">
-      <SalesFilters :total="list.total.value" :status="list.status.value" :counts="list.counts.value" :query="list.query.value" :source-id="list.sourceId.value" :shop-id="list.shopId.value" :sources="sources" :shops="shops"
-        @status="list.setStatus" @update:query="list.setQuery" @update:source-id="list.setSource" @update:shop-id="list.setShop" @search="list.search" @apply="list.applyFilters">
+      <SalesFilters :total="list.total.value" :status="list.status.value" :counts="list.counts.value" :query="list.queryDraft.value" :source-id="list.sourceId.value" :shop-id="list.shopId.value" :sources="sources" :shops="shops"
+        @status="list.setStatus" @update:query="list.setQuery" @update:source-id="list.setSource" @update:shop-id="list.setShop" @search="list.search">
         <template #head-actions>
           <div class="sales-head-actions"><button type="button" class="ui-button ui-button--primary" data-open-add @click="addOpen=true;void focusDialog()">加入待售</button><button type="button" class="ui-button" data-open-management @click="managementOpen=true;managementTab='shops';void focusDialog()">店铺与来源</button><button type="button" class="ui-button" data-open-jobs @click="openJobs">任务回执</button></div>
         </template>
