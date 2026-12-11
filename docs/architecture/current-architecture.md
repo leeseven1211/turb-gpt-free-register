@@ -25,6 +25,8 @@ Codex 路由按查询、状态修改、凭证下载和后台操作注册到同�
 
 邮箱池路由将库存、同步与旧入口兼容查询，导入编排，以及单条和批量修改分组注册。原解析、公开批次与同步状态辅助名称继续可从装配入口导入，Butler 服务调用仍在原分支延迟导入。[装配入口](../../webui/routes/email_pool.py) · [查询](../../webui/routes/email_pool_routes/queries.py) · [导入](../../webui/routes/email_pool_routes/imports.py) · [修改](../../webui/routes/email_pool_routes/mutations.py) · [解析与公开投影](../../webui/routes/email_pool_routes/common.py)
 
+旧注册任务接口按查询、提交、批量控制、debug、diagnostics 和原供应商订单核验分组注册。工厂保留原 Blueprint 和浏览器不可用异常处理器，进度投影与诊断事件契约保留旧辅助名称。各函数仍按原分支调用注册服务、读取证据及返回产物。[装配入口](../../webui/routes/jobs.py) · [查询](../../webui/routes/job_routes/queries.py) · [提交](../../webui/routes/job_routes/submission.py) · [批量控制](../../webui/routes/job_routes/mutations.py) · [debug](../../webui/routes/job_routes/debug.py) · [diagnostics](../../webui/routes/job_routes/diagnostics.py) · [原订单核验](../../webui/routes/job_routes/remail.py) · [共享投影与契约](../../webui/routes/job_routes/common.py)
+
 任务中心列表以 `/api/operations` 为例。路由解析查询参数，`query_service.list_operations` 调用任务仓储读取当前页，再按请求决定是否包含分面、批次和公开字段。任务操作另由 action service 处理。[任务路由](../../webui/routes/operations.py) · [查询服务](../../core/operations/query_service.py) · [操作服务](../../core/operations/action_service.py)
 
 任务详情由 `useTaskDetail` 持有 Task/Run 会话、可见性、统一取消边界、进度和刷新轮询；事件与日志窗口分别持有游标、在途读取及静默反馈，日志搜索和阶段筛选归日志窗口。展示门面保留原导出，标签、通用展示与业务结果分开；详情 CSS 入口按原级联顺序导入各职责样式。[详情状态](../../frontend/src/features/tasks/detail/useTaskDetail.ts) · [事件窗口](../../frontend/src/features/tasks/detail/useTaskEventStream.ts) · [日志窗口](../../frontend/src/features/tasks/detail/useTaskLogStream.ts) · [展示门面](../../frontend/src/features/tasks/presentation.ts) · [样式入口](../../frontend/src/features/tasks/detail/detail.css)
@@ -80,6 +82,7 @@ Team 全局样式入口按原级联顺序导入 `styles/` 分片，基础控件�
 - **候选账号 ID 搜索。** 输入框提示可搜索 `#ID`，实际查询按去除首尾空白后的原字符串精确匹配账号 ID，不去掉 `#` 或前导零。当前按 ID 查询应输入不带 `#`、不补前导零的数字；邮箱仍按输入值模糊匹配。本次保留原语义，提示与查询的统一需单独处理。[筛选栏提示](../../frontend/src/features/teams/TeamCandidateFilters.vue) · [后端匹配](../../core/teams/queries.py)
 - **注册旧日志详情可见性。** 文档隐藏、关闭详情或卸载会取消读取；仅切换离开注册菜单不单独取消旧详情读取。[日志详情](../../frontend/src/features/registration/useRegistrationDetail.ts) · [生命周期协调](../../frontend/src/features/registration/useRegistration.ts)
 - **注册注入请求的同步异常。** 若注入的 `create` 或 `action` 在返回 Promise 前同步抛错，历史执行顺序会缓存已拒绝的在途请求，影响同一实例的后续提交。本次拆分保留原顺序，行为修正需独立处理。[操作编排](../../frontend/src/features/registration/registrationActions.ts)
+- **旧手工验证码参数。** `/api/manual-otp` 的非整数 `job_id` 在查询前转换时触发服务器错误。当前保留历史处理次序，该参数校验可独立修正。[验证码入口](../../webui/routes/job_routes/submission.py)
 
 ## 5. 兼容入口
 
