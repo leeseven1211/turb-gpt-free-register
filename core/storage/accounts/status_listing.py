@@ -15,6 +15,7 @@ from core.storage.accounts.listing_scope import (
     _account_where,
     _read_account_memberships,
 )
+from core.storage.accounts.projection import decorate_account
 from core.storage.accounts.query import _ACCOUNT_ACCESS_TOKEN_PRESENT, _ACCOUNT_PASSWORD_PRESENT
 from core.storage.query_support import PageRequest, _connect, _q, _revision, _text
 
@@ -31,7 +32,6 @@ def list_account_statuses(
     date_from: str = "",
     date_to: str = "",
 ) -> dict:
-    from core import db
     accounts = _q(record_store.ACCOUNTS)
     where, params = _account_where(
         archived,
@@ -113,7 +113,7 @@ def list_account_statuses(
     }
     items = []
     for raw in raw_rows:
-        row = db.decorate_account(record_store.merge_row(record_store.ACCOUNTS, raw))
+        row = decorate_account(record_store.merge_row(record_store.ACCOUNTS, raw))
         item = {key: value for key, value in row.items() if key in wanted | {"id", "email", "archived", "plan_type", "current_plan_type", "plus_trial_eligible"} and value not in (None, "")}
         item["team_memberships"] = memberships.get(int(row["id"]), [])
         item["has_access_token"] = bool(_text(row.get("has_access_token")))

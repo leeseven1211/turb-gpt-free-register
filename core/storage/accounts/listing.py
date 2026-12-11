@@ -16,6 +16,7 @@ from core.storage.accounts.listing_scope import (
     _account_where,
     _attach_account_memberships,
 )
+from core.storage.accounts.projection import decorate_account
 from core.storage.accounts.query import (
     _ACCOUNT_ACCESS_TOKEN_PRESENT,
     _ACCOUNT_PASSWORD_PRESENT,
@@ -49,8 +50,6 @@ def list_accounts(
     date_to: str = "",
     include_facets: bool = True,
 ) -> dict:
-    from core import db
-
     accounts = _q(record_store.ACCOUNTS)
     where, params = _account_where(archived, plan, q, date_from, date_to, request.filters,
                                  team_scope=team_scope, plus_scope=plus_scope)
@@ -114,7 +113,7 @@ def list_accounts(
                     (*params, request.limit, request.offset),
                 )
                 page_rows = cur.fetchall()
-        rows = [db.decorate_account(record_store.merge_row(record_store.ACCOUNTS, row)) for row in page_rows]
+        rows = [decorate_account(record_store.merge_row(record_store.ACCOUNTS, row)) for row in page_rows]
         _attach_account_memberships(rows, conn=conn)
         if include_facets and not share_search_scope:
             facet_cache_key = (
