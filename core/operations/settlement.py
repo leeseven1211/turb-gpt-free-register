@@ -29,6 +29,7 @@ from .settlement_resource_evidence import (
     _resources_pending as _resources_pending,
     _precleanup_pending as _precleanup_pending,
 )
+from .settlement_status import count_owned_responsibilities, project_runtime_status, runtime_error_codes
 
 logger = logging.getLogger(__name__)
 
@@ -981,19 +982,14 @@ def active_counts():
         valid = _check_integrity()
         carrier_valid = _check_carrier_health()
         owned = [item for item in _REGISTRY.values() if not item.released]
-        terminal = [item for item in owned if item.intent is not None and not _has_authority(item)
-                    and not _precleanup_pending(item)]
-        resources = [item for item in owned if _precleanup_pending(item)
-                     or (_has_authority(item) and _resources_pending(item))]
-        permits = [item for item in owned if _has_authority(item) and not _resources_pending(item)
-                   and item.callback_exited]
-        return {"settlement_pending": len(terminal), "resource_pending": len(resources),
-                "permit_pending": len(permits),
-                "compensation_inflight": sum(int(item.inflight or item._release_inflight) for item in owned) + _SCAN_INFLIGHT,
-                "unpersisted": sum(int(item.intent is not None and not _has_authority(item)) for item in owned),
-                "callback_active": sum(int(item.callback_active) for item in owned),
-                "unverified_scan_pending": _blocking_scans(),
-                "registered": max(len(owned), len(_EXPECTED), int(not valid), int(not carrier_valid))}
+        counts = count_owned_responsibilities(
+            owned, has_authority=_has_authority, precleanup_pending=_precleanup_pending,
+            resources_pending=_resources_pending,
+        )
+        counts["compensation_inflight"] += _SCAN_INFLIGHT
+        counts["unverified_scan_pending"] = _blocking_scans()
+        counts["registered"] = max(len(owned), len(_EXPECTED), int(not valid), int(not carrier_valid))
+        return counts
 
 
 def drain_counts():
@@ -1013,36 +1009,21 @@ def runtime_status():
             # 采样可立即阻止新领取，恢复由处理完本次 I/O 结果的路径发布。
             _ADMISSION.block("settlement")
         alive = bool(_THREAD is not None and _THREAD.is_alive())
-        errors = sorted({code for item in _REGISTRY.values() if not item.released
-                         for code in (item.error_code, item._scope_error) if code})
-        if _CARRIER_ERROR:
-            errors.insert(0, _CARRIER_ERROR)
-        if _REGISTRY_ERROR:
-            errors.insert(0, _REGISTRY_ERROR)
-        if _SCAN_BLOCKED:
-            errors.extend(sorted(set(_SCAN_BLOCKED.values())))
-        elif _SCAN_ERROR:
-            errors.append(_SCAN_ERROR)
-        if overdue:
-            errors.append("settlement_io_timeout")
+        errors = runtime_error_codes(
+            _REGISTRY.values(), carrier_error=_CARRIER_ERROR, registry_error=_REGISTRY_ERROR,
+            scan_blocked=_SCAN_BLOCKED, scan_error=_SCAN_ERROR, overdue=overdue,
+        )
         oldest = max((time.monotonic() - item.created_at for item in _REGISTRY.values()
                       if not item.released), default=0.0)
         for domain_id in _SCAN_BLOCKED:
             detail = _SCAN_DIAGNOSTICS.get(domain_id, {})
             oldest = max(oldest, float(detail.get("age_seconds", 0.0))
                          + max(0.0, time.monotonic() - float(detail.get("observed_at", time.monotonic()))))
-        return {"started": _STARTED, "alive": alive, "thread_alive": alive,
-                "healthy": bool(_STARTED and alive and not errors),
-                "stopping": _STOP, "error_code": errors[0] if errors else "",
-                "counts": counts, "oldest_age_seconds": oldest,
-                "cleanup_scan_error_code": _SCAN_ERROR,
-                "durable_cleanup_errors": len(_SCAN_BLOCKED),
-                "cleanup_recovery_stage": "blocked" if any(
-                    code in _PERMANENT_CODES for code in _SCAN_BLOCKED.values()) else
-                    "waiting" if _SCAN_BLOCKED else "",
-                "stages": {name: sum(int(item.stage == name and not item.released)
-                                    for item in _REGISTRY.values())
-                           for name in ("callback", "resources", "settlement", "permit")}}
+        return project_runtime_status(
+            _REGISTRY.values(), counts=counts, started=_STARTED, alive=alive, stopping=_STOP,
+            errors=errors, oldest_age_seconds=oldest, scan_error=_SCAN_ERROR,
+            scan_blocked=_SCAN_BLOCKED, permanent_codes=_PERMANENT_CODES,
+        )
 
 
 def _blocking_scans():
