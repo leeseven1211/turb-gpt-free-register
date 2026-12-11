@@ -3,14 +3,12 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Iterable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from core.operations.operation_actions import (
     default_operation_cancel, default_operation_retry, default_operation_terminate,
 )
-
-if TYPE_CHECKING:
-    from core.operations.operation_context import OperationHandlerContext
+from core.operations.operation_context import OperationHandlerContext
 
 
 _DISPATCH_HANDLERS: dict[str, tuple[Callable[[int], Any], tuple[str, ...] | None]] = {}
