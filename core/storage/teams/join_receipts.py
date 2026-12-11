@@ -1,7 +1,6 @@
 """Team 加入执行与成员离开回执的持久化。"""
 from __future__ import annotations
 
-from core.storage.teams import repository as r
 from core.storage.teams.join_invitations import _invitation, update_invitation
 from core.storage.teams.join_members import (
     _account_by_email, _apply_member, _refresh_known_counts, _release_departed_ownership, _timestamp,
@@ -11,6 +10,8 @@ from core.storage.teams.join_members import (
 def apply_member_leave_receipt(team_id, member_id, *, account_id, remote_user_id, workspace_id,
                                checked_at, task_id, run_id, conn=None):
     """投影已确认的自退事实，并原子释放该成员已结束的本地占用。"""
+    from core.storage.teams import repository as r
+
     at = _timestamp(checked_at)
     if at is None or at.tzinfo is None:
         raise ValueError("退出核验时间必须包含时区")
@@ -107,6 +108,8 @@ def apply_member_leave_receipt(team_id, member_id, *, account_id, remote_user_id
 
 def save_execution_receipt(team_id, *, request_key, workspace_id, manager_account_id, manager_revision,
                            execution_fence, kind, facts, invitation_id=None, conn=None):
+    from core.storage.teams import repository as r
+
     with r._write_connection(conn) as db:
         team = r._require_team(db, team_id, lock=True)
         if workspace_id != team["workspace_id"]:

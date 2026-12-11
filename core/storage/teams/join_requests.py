@@ -1,10 +1,10 @@
 """Team 固定名单请求、项目状态和执行计数。"""
 from __future__ import annotations
 
-from core.storage.teams import repository as r
-
 
 def _counts(db, request):
+    from core.storage.teams import repository as r
+
     counts = r._one(db, f"""
         SELECT count(*) FILTER (WHERE acceptance_status='pending') AS pending_count,
           count(*) FILTER (WHERE acceptance_status IN ('accepted','reused')) AS accepted_count,
@@ -19,6 +19,8 @@ def _counts(db, request):
 def create_join_request(team_id, *, operation="join", targets, requested_count=None, selection_id=None,
                         selection_revision=None, task_id=None, run_id=None, batch_id=None, capacity=None,
                         task_factory=None, conn=None):
+    from core.storage.teams import repository as r
+
     with r._write_connection(conn) as db:
         team = r._require_team(db, team_id, lock=True)
         if operation == "join" and team["purchased_seats"] is None and team["planned_member_limit"] is None:
@@ -77,6 +79,8 @@ def create_join_request(team_id, *, operation="join", targets, requested_count=N
 
 
 def get_join_request(team_id, request_id, *, conn=None):
+    from core.storage.teams import repository as r
+
     with r._connection(conn) as db:
         row = r._one(db, f"SELECT * FROM {r.table('team_join_requests')} WHERE team_id=%s AND id=%s",
                      (int(team_id), int(request_id)))
@@ -87,6 +91,8 @@ def get_join_request(team_id, request_id, *, conn=None):
 
 def create_retry_join_request(team_id, request_id, *, task_factory=None, conn=None):
     """集合复制原固定名单，新请求重新受理，保留原请求与逐项回执。"""
+    from core.storage.teams import repository as r
+
     with r._write_connection(conn) as db:
         team = r._require_team(db, team_id, lock=True)
         original = r._one(db, f"SELECT * FROM {r.table('team_join_requests')} "
@@ -120,6 +126,8 @@ def create_retry_join_request(team_id, request_id, *, task_factory=None, conn=No
 
 
 def update_join_request(team_id, request_id, *, changes, conn=None):
+    from core.storage.teams import repository as r
+
     allowed = {"task_id", "run_id", "batch_id", "status", "waiting_reason_code", "capacity"}
     if set(changes) - allowed:
         raise ValueError("加入请求更新包含未授权字段")
@@ -135,6 +143,8 @@ def update_join_request(team_id, request_id, *, changes, conn=None):
 
 
 def list_join_items(team_id, request_id, query=None, *, conn=None):
+    from core.storage.teams import repository as r
+
     query = query or {}
     with r._connection(conn) as db:
         request = get_join_request(team_id, request_id, conn=db)
@@ -156,6 +166,8 @@ def list_join_items(team_id, request_id, query=None, *, conn=None):
 
 
 def get_pending_join_items(request_id, *, limit=100, conn=None):
+    from core.storage.teams import repository as r
+
     with r._connection(conn) as db:
         return r._all(db, f"SELECT * FROM {r.table('team_join_request_items')} "
                       "WHERE request_id=%s AND acceptance_status='pending' ORDER BY ordinal LIMIT %s",
@@ -163,6 +175,8 @@ def get_pending_join_items(request_id, *, limit=100, conn=None):
 
 
 def mark_join_item(team_id, request_id, ordinal, *, changes, conn=None):
+    from core.storage.teams import repository as r
+
     allowed = {"account_id", "invitation_id", "acceptance_status", "task_id", "run_id",
                "execution_status", "reason_code", "message"}
     if set(changes) - allowed:
@@ -185,6 +199,8 @@ def mark_join_item(team_id, request_id, ordinal, *, changes, conn=None):
 
 
 def summarize_join_execution(team_id, request_id, *, conn=None):
+    from core.storage.teams import repository as r
+
     with r._connection(conn) as db:
         if get_join_request(team_id, request_id, conn=db) is None:
             r._error("join_request_not_found", "加入请求不存在", status=404)

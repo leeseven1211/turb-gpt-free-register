@@ -1,11 +1,11 @@
 """Team 加入、快照和回执共享的成员事实更新。"""
 from __future__ import annotations
 
-from core.storage.teams import repository as r
-
 
 def _release_departed_ownership(db, team_id, account_id, email, match_email):
     """仅释放目标 Team 已无当前成员或邀请占用的账号归属。"""
+    from core.storage.teams import repository as r
+
     with db.cursor() as cur:
         cur.execute(f"""
             DELETE FROM {r.table('team_account_ownership')} ownership
@@ -27,6 +27,8 @@ def _release_departed_ownership(db, team_id, account_id, email, match_email):
 
 def _settle_confirmed_member_departure(db, team_id, invitation):
     """旧加入父任务结束后收回退出时暂留的占位，保留原任务终态与邀请事实。"""
+    from core.storage.teams import repository as r
+
     if invitation["invitation_state"] == "pending":
         return invitation
     email = str(invitation.get("email_snapshot") or "").strip().casefold()
@@ -74,6 +76,8 @@ def _member_key(item):
 
 def _clear_archive_on_first_membership(db, account_id):
     # 账号行锁与手动归档串行；跨 Team 的已有成员关系也算已归类。
+    from core.storage.teams import repository as r
+
     archived = r._one(db, f"SELECT id FROM {r.table(r.records.ACCOUNTS.name)} "
                          "WHERE id=%s AND archived FOR NO KEY UPDATE", (account_id,))
     if archived and not r.get_account_memberships([account_id], conn=db):
@@ -81,6 +85,8 @@ def _clear_archive_on_first_membership(db, account_id):
 
 
 def _apply_member(db, team_id, item, *, at, source_revision=0, task_id=None, run_id=None):
+    from core.storage.teams import repository as r
+
     identity = _member_key(item)
     account_id = item.get("account_id")
     if account_id is None and item.get("email"):
@@ -127,6 +133,8 @@ def _apply_member(db, team_id, item, *, at, source_revision=0, task_id=None, run
 
 
 def _account_by_email(db, email):
+    from core.storage.teams import repository as r
+
     if not email:
         return None
     accounts = r._all(db, f"SELECT id FROM {r.table(r.records.ACCOUNTS.name)} WHERE lower(btrim(COALESCE(email,'')))=%s LIMIT 2",
@@ -135,11 +143,15 @@ def _account_by_email(db, email):
 
 
 def _timestamp(value):
+    from core.storage.teams import repository as r
+
     return r.datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else value
 
 
 def _refresh_known_counts(db, team_id):
     """逐目标成果只更新已建立的计数，不虚构完整远端同步时间或未知数量。"""
+    from core.storage.teams import repository as r
+
     with db.cursor() as cur:
         cur.execute(f"""
             UPDATE {r.table('team_workspaces')} w SET

@@ -214,7 +214,6 @@ def summary(team_id, account_ids, expected_emails=None, *, conn=None):
 
 def snapshot(team_id, account_ids, expected_emails=None, *, conn=None):
     """一次读取预检、Team 窄快照与容量事实，三者来自相同数据库快照。"""
-    # repository 先完成初始化，避免 joins 首次导入时触发相互引用。
     from core.storage.teams import repository
     from core.storage.teams.joins import _occupancy_sql
 

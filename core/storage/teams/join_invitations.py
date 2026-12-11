@@ -1,12 +1,13 @@
 """Team 邀请意图、容量读取和名额预留。"""
 from __future__ import annotations
 
-from core.storage.teams import repository as r
 from core.storage.teams.join_members import _settle_confirmed_member_departure
 from core.teams.domain import capacity as evaluate_capacity
 
 
 def _invitation(db, team_id, invitation_id, *, lock=False):
+    from core.storage.teams import repository as r
+
     row = r._one(db, f"SELECT * FROM {r.table('team_invitations')} WHERE team_id=%s AND id=%s" +
                  (" FOR UPDATE" if lock else ""), (int(team_id), int(invitation_id)))
     if row is None:
@@ -15,6 +16,8 @@ def _invitation(db, team_id, invitation_id, *, lock=False):
 
 
 def _find_intent(db, team_id, *, account_id=None, email=None, remote_id=None):
+    from core.storage.teams import repository as r
+
     conditions, values = [], [int(team_id)]
     if account_id is not None:
         conditions.append("account_id=%s")
@@ -33,6 +36,8 @@ def _find_intent(db, team_id, *, account_id=None, email=None, remote_id=None):
 
 def prepare_external_invitation(team_id, email, *, conn=None):
     """外部邮箱只保存邀请意图，不建立托管账号或账号业务占用。"""
+    from core.storage.teams import repository as r
+
     normalized = str(email or "").strip().casefold()
     if not normalized:
         r._error("parameter_invalid", "邮箱不能为空", status=422)
@@ -56,6 +61,8 @@ def prepare_external_invitation(team_id, email, *, conn=None):
 
 def _occupancy_sql():
     # 已关联账号使用稳定本地 ID；未关联的相同邮箱也映射到此 ID，再对远端身份去重。
+    from core.storage.teams import repository as r
+
     return f"""
         WITH raw_facts AS MATERIALIZED (
           SELECT m.account_id,lower(btrim(COALESCE(m.email,''))) AS email,m.identity_key AS identity
@@ -83,6 +90,8 @@ def _occupancy_sql():
 
 def get_capacity(team_id, *, team=None, conn=None):
     """读取容量事实；调用方可复用同一只读事务已取得的 Team 窄快照。"""
+    from core.storage.teams import repository as r
+
     if team is not None and int(team["id"]) != int(team_id):
         raise ValueError("Team 快照标识不符")
     with r._connection(conn) as db:
@@ -98,6 +107,8 @@ def get_capacity(team_id, *, team=None, conn=None):
 
 
 def reserve_capacity(team_id, invitation_id, *, for_invite=True, conn=None):
+    from core.storage.teams import repository as r
+
     with r._write_connection(conn) as db:
         # 受理时已取得跨 Team 账号占用；容量只在工作区锁内计算并预留。
         team = r._require_team(db, team_id, lock=True)
@@ -124,6 +135,8 @@ def reserve_capacity(team_id, invitation_id, *, for_invite=True, conn=None):
 
 
 def update_invitation(team_id, invitation_id, *, changes, execution_fence=None, conn=None):
+    from core.storage.teams import repository as r
+
     allowed = {"remote_invitation_id", "invitation_state", "membership_state", "execution_status", "stage",
                "waiting_reason_code", "reason_code", "error_message", "last_task_id", "last_run_id", "active",
                "seat_reserved", "manager_revision", "local_saved", "last_verified_at"}
@@ -173,6 +186,8 @@ def update_invitation(team_id, invitation_id, *, changes, execution_fence=None, 
 
 
 def start_invitation_execution(team_id, invitation_id, *, task_id, run_id, conn=None):
+    from core.storage.teams import repository as r
+
     with r._write_connection(conn) as db:
         r._require_team(db, team_id, lock=True)
         return r._one(db, f"""

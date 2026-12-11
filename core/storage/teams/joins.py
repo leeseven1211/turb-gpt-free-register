@@ -1,7 +1,6 @@
 """Team 固定名单受理和仓储兼容入口。"""
 from __future__ import annotations
 
-from core.storage.teams import repository as r
 from core.storage.teams.join_invitations import (
     _find_intent,
     _invitation,
@@ -47,6 +46,8 @@ from core.teams.domain import classify
 
 
 def accept_join_item(team_id, request_id, ordinal, *, task_factory=None, conn=None):
+    from core.storage.teams import repository as r
+
     with r._write_connection(conn) as db:
         request = get_join_request(team_id, request_id, conn=db)
         if request is None:
@@ -154,6 +155,8 @@ def accept_join_item(team_id, request_id, ordinal, *, task_factory=None, conn=No
 
 def _lock_request_execution(db, request):
     """先锁集合父链，再取业务锁，与停止请求和子任务入队保持相同顺序。"""
+    from core.storage.teams import repository as r
+
     if request.get("task_id") is None:
         return
     from core.storage.operations.common import _table as operation_table
@@ -172,6 +175,8 @@ def _lock_request_execution(db, request):
 
 
 def accept_join_window(request_id, *, limit=100, task_factory=None):
+    from core.storage.teams import repository as r
+
     with r._connection() as db:
         request = r._one(db, f"SELECT team_id FROM {r.table('team_join_requests')} WHERE id=%s", (int(request_id),))
         if request is None:

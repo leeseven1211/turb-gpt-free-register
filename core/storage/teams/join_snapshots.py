@@ -1,15 +1,17 @@
 """Team 完整和部分远端快照的仓储应用。"""
 from __future__ import annotations
 
-from core.storage.teams import repository as r
 from core.storage.teams.join_invitations import _find_intent, update_invitation
 from core.storage.teams.join_members import _account_by_email, _apply_member
+from core.storage.teams.workspace_writes import UNSET
 
 
 def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_revision, members=None,
-                        invitations=None, purchased_seats=r.UNSET, name=r.UNSET, members_complete=False,
+                        invitations=None, purchased_seats=UNSET, name=UNSET, members_complete=False,
                         invitations_complete=False, observed_at=None, snapshot_sequence=None,
                         task_id=None, run_id=None, conn=None):
+    from core.storage.teams import repository as r
+
     with r._write_connection(conn) as db:
         team = r._require_team(db, team_id, lock=True)
         if team["workspace_id"] != workspace_id:
@@ -179,6 +181,8 @@ def apply_sync_snapshot(team_id, *, workspace_id, manager_account_id, manager_re
 
 def _release_external_departed_members(db, team_id, *, at):
     """已接受的历史邀请不能覆盖成员名单连续完整缺项的离开事实。"""
+    from core.storage.teams import repository as r
+
     with db.cursor() as cur:
         cur.execute(f"""
             UPDATE {r.table('team_invitations')} i SET membership_state='left',
@@ -211,6 +215,8 @@ def _release_external_departed_members(db, team_id, *, at):
 
 def _release_confirmed_absent(db, team_id):
     """仅双完整缺项、执行已终态且无当前远端关系时释放意图名额与业务占用。"""
+    from core.storage.teams import repository as r
+
     with db.cursor() as cur:
         cur.execute(f"""
             UPDATE {r.table('team_account_ownership')} o SET absent_complete_count=CASE
