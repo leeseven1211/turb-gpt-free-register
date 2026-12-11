@@ -6,7 +6,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
-from core.operations import concurrency, settlement
+from core.operations import concurrency, concurrency_policy, permit_lifecycle, settlement
 from core.storage.operations import permits
 from tests.operations.support_settlement_permits import _AdmissionDatabase, SettlementPermitFixture
 
@@ -77,7 +77,7 @@ class SettlementPermitTests(SettlementPermitFixture):
                 classification = concurrency.resolve_admission_class(kind)
                 values = {"GLOBAL_TASK_WORKERS": 3, classification.config_key: 2}
                 account_scope = {"kind": "account", "key": "11:family", "limit": 1}
-                stack.enter_context(patch.object(concurrency, "_policy", return_value=(values, 1, False)))
+                stack.enter_context(patch.object(concurrency_policy, "_policy", return_value=(values, 1, False)))
                 stack.enter_context(patch.object(permits, "current_owner", return_value={"pid": 101}))
                 stack.enter_context(patch.object(permits.postgres, "connect", return_value=database))
                 stack.enter_context(patch.object(permits, "ensure_tables"))
@@ -147,7 +147,7 @@ class SettlementPermitTests(SettlementPermitFixture):
                 patch("core.runtime.process.get_runtime_context", return_value=SimpleNamespace(mode="worker")), \
                 patch.object(permits, "current_owner", return_value={"pid": 101}), \
                 patch.object(permits, "try_admit", return_value=admitted), \
-                patch.object(concurrency, "release_permit", return_value=True):
+                patch.object(permit_lifecycle, "release_permit", return_value=True):
             result = concurrency.try_admit_and_claim(execution_key="operation_dependency:1",
                                                      task_type="account_setup_retry", claim=lambda *_: {"id": 1})
             self.assertTrue(result.admitted)
@@ -191,5 +191,5 @@ class SettlementPermitTests(SettlementPermitFixture):
         self.assertEqual(("settlement_registration",), following.blocked_by)
 
     def test_registration_failure_latch_blocks_clean_stop(self):
-        concurrency._REGISTRATION_FAILED.set()
+        permit_lifecycle._REGISTRATION_FAILED.set()
         self.assertFalse(concurrency.stop_release_runtime(time.monotonic()))

@@ -5,7 +5,7 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
-from core.operations import concurrency, settlement
+from core.operations import concurrency, permit_lifecycle, settlement
 from core.storage.operations import permits
 from tests.operations.support_settlement_permits import _Database
 
@@ -45,13 +45,13 @@ class PermitRenewalResponsibilityTests(unittest.TestCase):
         stack.enter_context(patch.object(settlement, "_REGISTRY_ERROR", ""))
         stack.enter_context(patch.object(settlement, "_ADMISSION", None))
         stack.enter_context(patch.object(settlement, "_DEADLINE", None))
-        stack.enter_context(patch.object(concurrency, "_PERMIT_RENEWALS", {}, create=True))
-        stack.enter_context(patch.object(concurrency, "validate_execution", return_value=True))
+        stack.enter_context(patch.object(permit_lifecycle, "_PERMIT_RENEWALS", {}, create=True))
+        stack.enter_context(patch.object(permit_lifecycle, "validate_execution", return_value=True))
         stack.enter_context(patch.object(concurrency.permits, "heartbeat", return_value=True))
-        stack.enter_context(patch.object(concurrency, "heartbeat_permit", side_effect=renew))
-        stack.enter_context(patch.object(concurrency, "release_permit", return_value=True))
+        stack.enter_context(patch.object(permit_lifecycle, "heartbeat_permit", side_effect=renew))
+        stack.enter_context(patch.object(permit_lifecycle, "release_permit", return_value=True))
         stack.enter_context(patch.object(permits.postgres, "connect", side_effect=AssertionError("offline checkout forbidden")))
-        stack.enter_context(patch.object(concurrency.threading, "Event", FastEvent))
+        stack.enter_context(patch.object(permit_lifecycle.threading, "Event", FastEvent))
         settlement.register_execution(context, context.settlement_ticket)
         try:
             with concurrency.execution_scope(context):
@@ -75,7 +75,7 @@ class PermitRenewalResponsibilityTests(unittest.TestCase):
                 settlement._progress(item)
             self.assertTrue(context.released)
             self.assertEqual(0, settlement.active_counts()["registered"])
-            self.assertEqual({}, concurrency._PERMIT_RENEWALS)
+            self.assertEqual({}, permit_lifecycle._PERMIT_RENEWALS)
         finally:
             leave.set()
             for thread in threading.enumerate():
@@ -97,11 +97,11 @@ class PermitRenewalResponsibilityTests(unittest.TestCase):
         row = {"permit_id": context.permit_id, "execution_id": context.execution_id,
                "owner": {"host_id": "synthetic"}, "metadata": {}}
         database = _Database([row])
-        with patch.object(concurrency, "_PERMIT_RENEWALS", {}, create=True), \
-                patch.object(concurrency, "validate_execution", return_value=True), \
+        with patch.object(permit_lifecycle, "_PERMIT_RENEWALS", {}, create=True), \
+                patch.object(permit_lifecycle, "validate_execution", return_value=True), \
                 patch.object(concurrency.permits, "heartbeat", return_value=True), \
-                patch.object(concurrency, "heartbeat_permit", side_effect=renew), \
-                patch.object(concurrency.threading, "Event", FastEvent):
+                patch.object(permit_lifecycle, "heartbeat_permit", side_effect=renew), \
+                patch.object(permit_lifecycle.threading, "Event", FastEvent):
             try:
                 with concurrency.execution_scope(context):
                     self.assertTrue(entered.wait(1))

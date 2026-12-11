@@ -1,13 +1,14 @@
 """真实执行承载满额时仍展示数据库容量原因，观察不能认领或改变调度。"""
 from __future__ import annotations
 
+
 import os
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from cryptography.fernet import Fernet
 
-from core.operations import concurrency, task_gateway
+from core.operations import concurrency, concurrency_policy, task_gateway
 from core.storage import postgres, records, runtime_config
 from core.storage.operations import legacy_task_store, permits, store
 from tests.support_pg import PostgresTestCase
@@ -128,7 +129,7 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
             if threading.get_ident() == observer_thread:
                 queries.append(str(query))
             return original(cursor, query, params, **kwargs)
-        with patch.object(psycopg.Cursor, "execute", capture), patch.object(concurrency, "_policy", wraps=concurrency._policy) as policy:
+        with patch.object(psycopg.Cursor, "execute", capture), patch.object(concurrency_policy, "_policy", wraps=concurrency_policy._policy) as policy:
             first = task_gateway.observe_operation_runs(waiting)
         self.assertEqual(1, policy.call_count)
         self.assertEqual({("global_capacity",)}, {item.blocked_by for item in first})

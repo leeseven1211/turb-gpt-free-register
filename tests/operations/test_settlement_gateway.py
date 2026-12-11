@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pytest
 from core.operations import task_gateway as gateway
+from core.operations import permit_lifecycle
 
 
 @pytest.fixture(autouse=True)
@@ -466,7 +467,7 @@ def test_scope_entry_failure_seals_unstarted_rollback_and_recovers_without_callb
         assert intent.payload["subtype"] == "unstarted_rollback"
         if not healthy: raise OSError("synthetic persistence offline")
         return {"actual_result":{"status":"queued"},"transition_id":intent.transition_id}
-    with patch.object(concurrency,"validate_execution",side_effect=OSError("validation unavailable") if failed_stage == "validate" else None,return_value=True), \
+    with patch.object(permit_lifecycle,"validate_execution",side_effect=OSError("validation unavailable") if failed_stage == "validate" else None,return_value=True), \
          patch.object(concurrency.permits,"heartbeat",side_effect=OSError("initial heartbeat ACK unavailable") if failed_stage == "initial_heartbeat_exception" else None,return_value=failed_stage != "initial_heartbeat_false"), \
          patch.object(concurrency,"release_execution",side_effect=AssertionError("early release")), \
          patch.object(settlements,"submit_intent",side_effect=submit), \

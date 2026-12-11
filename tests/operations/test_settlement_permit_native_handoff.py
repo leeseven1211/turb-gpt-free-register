@@ -8,7 +8,7 @@ import uuid
 import unittest
 from concurrent.futures import Future, ThreadPoolExecutor
 from unittest.mock import patch
-from core.operations import concurrency, settlement
+from core.operations import concurrency, permit_lifecycle, settlement
 from core.storage.operations import permits
 from tests.operations.support_settlement_permits import _Database
 
@@ -33,6 +33,7 @@ class NativePermitHandoffFaultTests(unittest.TestCase):
         self.stack.enter_context(patch.object(task_gateway, "notify_dispatch"))
         self.stack.enter_context(patch("core.runtime.execution_access.execution_allowed", return_value=True))
         self.stack.enter_context(patch.object(concurrency, "validate_execution", return_value=True))
+        self.stack.enter_context(patch.object(permit_lifecycle, "validate_execution", return_value=True))
         self.stack.enter_context(patch.object(permits, "heartbeat", return_value=True))
         self.submissions = []
         self.receipts = {}
@@ -44,7 +45,7 @@ class NativePermitHandoffFaultTests(unittest.TestCase):
         self.permit_commits = 0
         self.release_attempts = []
         self.stack.enter_context(patch.object(settlements, "submit_intent", side_effect=self.submit))
-        self.stack.enter_context(patch.object(concurrency, "release_permit", side_effect=self.release))
+        self.stack.enter_context(patch.object(permit_lifecycle, "release_permit", side_effect=self.release))
         identifier = uuid.uuid4().hex
         self.execution = concurrency.ExecutionContext(
             identifier, "execution-" + identifier, "operation_run:7", "plan_check",

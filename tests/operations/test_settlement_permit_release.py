@@ -4,7 +4,7 @@ import threading
 import time
 import inspect
 from unittest.mock import patch
-from core.operations import concurrency, settlement
+from core.operations import concurrency, permit_lifecycle, settlement
 from core.storage.operations import permits
 from tests.operations.support_settlement_permits import _Database, SettlementPermitFixture
 
@@ -13,25 +13,25 @@ class SettlementPermitTests(SettlementPermitFixture):
     def test_pending_responsibility_blocks_finally_and_does_not_mark_local_exit(self):
         context = self.execution()
         released = []
-        with patch.object(concurrency, "release_permit", side_effect=lambda *args, **kwargs: released.append(args) or True):
+        with patch.object(permit_lifecycle, "release_permit", side_effect=lambda *args, **kwargs: released.append(args) or True):
             self.assertFalse(concurrency.release_execution(context))
         self.assertFalse(context.released)
         self.assertFalse(context._stop.is_set())
         self.assertEqual([], released)
         self.assertEqual(set(), permits._LOCAL_EXITS)
-        self.assertEqual({}, concurrency._RELEASE_PENDING)
+        self.assertEqual({}, permit_lifecycle._RELEASE_PENDING)
 
     def test_registry_registration_gap_retains_participating_permit(self):
         context = self.execution()
         # A committed ticket exists even if post-commit local registration failed.
-        with patch.object(concurrency, "release_permit", return_value=True):
+        with patch.object(permit_lifecycle, "release_permit", return_value=True):
             self.assertFalse(concurrency.release_execution(context))
         self.assertFalse(context.released)
 
     def test_legacy_nonparticipant_still_releases_immediately(self):
         context = self.execution(participating=False)
         released = []
-        with patch.object(concurrency, "release_permit", side_effect=lambda *args, **kwargs: released.append(args) or True):
+        with patch.object(permit_lifecycle, "release_permit", side_effect=lambda *args, **kwargs: released.append(args) or True):
             self.assertTrue(concurrency.release_execution(context))
         self.assertTrue(context.released)
         self.assertTrue(context._stop.is_set())
@@ -42,11 +42,11 @@ class SettlementPermitTests(SettlementPermitFixture):
         context = self.execution()
         with patch.object(settlement, "responsibility", return_value=object(), create=True), \
                 patch.object(settlement, "release_eligible", return_value=True, create=True), \
-                patch.object(concurrency, "release_permit", side_effect=OSError("synthetic unavailable")), \
-                patch.object(concurrency.threading, "Thread") as thread:
+                patch.object(permit_lifecycle, "release_permit", side_effect=OSError("synthetic unavailable")), \
+                patch.object(permit_lifecycle.threading, "Thread") as thread:
             self.assertFalse(concurrency.release_execution(context))
         self.assertFalse(context.released)
-        self.assertEqual({}, concurrency._RELEASE_PENDING)
+        self.assertEqual({}, permit_lifecycle._RELEASE_PENDING)
         self.assertEqual(set(), permits._LOCAL_EXITS)
         thread.assert_not_called()
 
@@ -96,7 +96,7 @@ class SettlementPermitTests(SettlementPermitFixture):
         results = []
         with patch.object(settlement, "responsibility", return_value=object()), \
                 patch.object(settlement, "release_eligible", return_value=True), \
-                patch.object(concurrency, "release_permit", side_effect=release):
+                patch.object(permit_lifecycle, "release_permit", side_effect=release):
             first = threading.Thread(target=lambda: results.append(concurrency.release_execution(context)))
             second = threading.Thread(target=lambda: results.append(concurrency.release_execution(context)))
             first.start()
@@ -112,7 +112,7 @@ class SettlementPermitTests(SettlementPermitFixture):
 
     def test_legacy_retry_pending_is_reported_and_blocks_clean_stop(self):
         context = self.execution(participating=False)
-        concurrency._RELEASE_PENDING[("permit-original", "execution-original")] = (context, "worker_exit")
+        permit_lifecycle._RELEASE_PENDING[("permit-original", "execution-original")] = (context, "worker_exit")
         status = getattr(concurrency, "release_runtime_status", lambda: {"pending": 0, "inflight": 0, "alive": False})()
         self.assertEqual(1, status["pending"])
         stop = getattr(concurrency, "stop_release_runtime", lambda deadline: True)
@@ -168,12 +168,12 @@ class SettlementPermitTests(SettlementPermitFixture):
             def wait(self, _):
                 return False
         def carrier():
-            concurrency._retry_releases()
+            permit_lifecycle._retry_releases()
             returned.set()
             leave.wait(1)
         thread = threading.Thread(target=carrier)
-        with patch.object(concurrency, "_RELEASE_RETRY_THREAD", thread), \
-                patch.object(concurrency.threading, "Event", ImmediateWait):
+        with patch.object(permit_lifecycle, "_RELEASE_RETRY_THREAD", thread), \
+                patch.object(permit_lifecycle.threading, "Event", ImmediateWait):
             thread.start()
             try:
                 self.assertTrue(returned.wait(1))

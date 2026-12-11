@@ -5,6 +5,7 @@ classification/retention tests and never claim actual PostgreSQL role coverage.
 """
 from __future__ import annotations
 
+
 from contextlib import ExitStack
 from dataclasses import replace
 import hashlib
@@ -19,7 +20,7 @@ from unittest.mock import patch
 import psycopg
 from psycopg import errors
 
-from core.operations import concurrency, settlement
+from core.operations import concurrency, permit_lifecycle, settlement
 from core.operations.settlement_contracts import (
     OperationSettlementConflict, OperationSettlementFenced, OperationSettlementPending, SettlementDomain, seal_intent,
 )
@@ -68,7 +69,7 @@ class PersistentSettlementFaultTests(unittest.TestCase):
         self.stack.enter_context(patch.object(settlement, "time", self.clock))
         self.stack.enter_context(patch.object(postgres, "connect", side_effect=AssertionError("S14 offline DB checkout forbidden")))
         self.stack.enter_context(patch.object(postgres, "database_url", side_effect=AssertionError("S14 offline configuration forbidden")))
-        self.stack.enter_context(patch.object(concurrency, "release_permit", return_value=True))
+        self.stack.enter_context(patch.object(permit_lifecycle, "release_permit", return_value=True))
         self.execution = concurrency.ExecutionContext("s14-permit", "s14-execution", "operation_run:7",
             "plan_check", {"id": 7, "task_id": 8}, domain_schema="s14_offline", _domain_url="s14_offline")
         self.ticket = {"permit_id": self.execution.permit_id, "execution_id": self.execution.execution_id,
@@ -255,7 +256,7 @@ class PersistentSettlementFaultTests(unittest.TestCase):
         self.stack.enter_context(patch.object(concurrency.permits, "release", side_effect=release))
         # Keep the actual concurrency adapter so its exception/handoff behavior
         # is tested instead of replacing it with a coordinator-only fake.
-        self.stack.enter_context(patch.object(concurrency, "release_permit", wraps=_ORIGINAL_RELEASE_PERMIT))
+        self.stack.enter_context(patch.object(permit_lifecycle, "release_permit", wraps=_ORIGINAL_RELEASE_PERMIT))
         self.release_error = errors.InsufficientPrivilege("synthetic permit SQL password=do-not-export")
         settlement.callback_started(self.execution)
         settlement.settle(self.execution, self.intent, self.submit)
@@ -293,7 +294,7 @@ class PersistentSettlementFaultTests(unittest.TestCase):
         self.assertFalse(self.execution.released)
 
 
-_ORIGINAL_RELEASE_PERMIT = concurrency.release_permit
+_ORIGINAL_RELEASE_PERMIT = permit_lifecycle.release_permit
 
 
 class PersistentDomainScannerFaultTests(unittest.TestCase):

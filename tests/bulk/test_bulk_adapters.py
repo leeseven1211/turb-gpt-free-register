@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from core.accounts import operation_settings
 from core.bulk_operations import adapters, catalog, results
-from core.operations import task_gateway
+from core.operations import concurrency_policy, task_gateway
 from core.storage import records
 from core.storage.operations import store
 from tests.support_pg import PostgresTestCase
@@ -69,7 +69,7 @@ class BulkResultTests(TestCase):
         self.assertTrue(callable(args["extra_scopes"]))
         provider = concurrency._scope_policy(concurrency.resolve_admission_class("plan_check"),
                                             extra_scopes=args["extra_scopes"])
-        with patch.object(concurrency, "_policy", return_value=(policy_values({}), 12, False)):
+        with patch.object(concurrency_policy, "_policy", return_value=(policy_values({}), 12, False)):
             scopes, _, _ = provider(connection)
         self.assertIn({"kind": "batch", "key": "operation:70", "limit": 1}, scopes)
         cursor.execute.assert_called_once()
@@ -431,7 +431,7 @@ class ManagedAdapterTests(BulkAdapterStoreTests):
         policy = policy_values({})
         policy.update(GLOBAL_TASK_WORKERS=3, ACCOUNT_PLAN_CHECK_WORKERS=3)
         fixture = install_native_settlement_fixture(self)
-        with patch.object(concurrency, "_policy", return_value=(policy, 12, False)):
+        with patch.object(concurrency_policy, "_policy", return_value=(policy, 12, False)):
             first = task_gateway.admit_operation_run(store.get_run(run_ids[0]))
             self.assertTrue(first.admitted)
             try:

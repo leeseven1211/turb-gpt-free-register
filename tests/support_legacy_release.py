@@ -6,7 +6,7 @@ import threading
 import time
 from unittest.mock import patch
 
-from core.operations import concurrency
+from core.operations import concurrency, permit_lifecycle
 from core.storage import postgres, registration
 from core.storage.operations import permits
 
@@ -177,9 +177,9 @@ class LegacyReleaseFixture:
                 exited = self._scopes[key] == 0
             renewal = getattr(context, "_permit_renewal", None)
             joined = renewal is None or (renewal.release_confirmed and not renewal.thread.is_alive())
-            with concurrency._RELEASE_LOCK:
-                pending = key in concurrency._RELEASE_PENDING
-                inflight = concurrency._RELEASE_INFLIGHT
+            with permit_lifecycle._RELEASE_LOCK:
+                pending = key in permit_lifecycle._RELEASE_PENDING
+                inflight = permit_lifecycle._RELEASE_INFLIGHT
             if context.released and exited and joined and not pending and not inflight:
                 self._readback(context, deadline)
                 if not any(concurrency.release_runtime_status().values()):

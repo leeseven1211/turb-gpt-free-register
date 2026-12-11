@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 import pytest
 
+from core.operations import permit_lifecycle
+
 ROLLBACK_SQL = """DO $$ BEGIN
     RAISE EXCEPTION 'synthetic retryable transaction rollback' USING ERRCODE='40001';
 END $$"""
@@ -397,9 +399,9 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             self.assertFalse(execution.released, state)
             self.assertIsNone(self._permit_row(execution)["released_at"], state)
             self.assertNotIn((execution.permit_id, execution.execution_id),
-                             concurrency._RELEASE_PENDING, state)
+                             permit_lifecycle._RELEASE_PENDING, state)
             self.assertEqual(0, concurrency.release_runtime_status()["pending"], state)
-            concurrency._retry_releases()  # Empty native queue cannot adopt it.
+            permit_lifecycle._retry_releases()  # Empty native queue cannot adopt it.
             self.assertIsNone(self._permit_row(execution)["released_at"], state)
             self.assertFalse(settlement.release_eligible(execution), state)
             self.assertEqual(1, concurrency.get_concurrency_status()["global"]["occupied"])

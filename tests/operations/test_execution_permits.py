@@ -1,6 +1,7 @@
 """共享业务预算的跨进程、原子认领、退出释放与恢复回归。"""
 from __future__ import annotations
 
+
 import multiprocessing
 import os
 import threading
@@ -11,7 +12,7 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
-from core.operations import concurrency, settlement, task_gateway
+from core.operations import concurrency, permit_lifecycle, settlement, task_gateway
 from core.storage import postgres, runtime_config
 from core.storage.operations import permits, store
 from core.storage.operations import common as operation_common
@@ -238,8 +239,8 @@ class ExecutionPermitTests(PostgresTestCase):
     def test_release_failure_after_thread_exit_is_retried(self):
         self.policy(GLOBAL_TASK_WORKERS=1)
         admitted = self.admit("release-retry")
-        original = concurrency.release_permit
-        with patch.object(concurrency, "release_permit", side_effect=OSError("测试数据库暂断")):
+        original = permit_lifecycle.release_permit
+        with patch.object(permit_lifecycle, "release_permit", side_effect=OSError("测试数据库暂断")):
             self.assertFalse(concurrency.release_execution(admitted.context))
             self.assertFalse(admitted.context.released)
         deadline = time.monotonic() + 4
@@ -409,7 +410,7 @@ class ExecutionPermitTests(PostgresTestCase):
         allow_resource, resource_attempted = threading.Event(), threading.Event()
         permit_committed = threading.Event()
         callback_count, permit_attempts = [], []
-        original_release = concurrency.release_permit
+        original_release = permit_lifecycle.release_permit
         class Resource:
             release_confirmed = False
             def release(resource, *, deadline=None):
@@ -435,7 +436,7 @@ class ExecutionPermitTests(PostgresTestCase):
             context.register_cleanup(resource, key=f"synthetic-resource:{execution.permit_id}")
             context.finish(status="success", result_summary={"synthetic_writeback": "confirmed"})
         try:
-            with patch.object(concurrency, "release_permit", side_effect=release_with_faults):
+            with patch.object(permit_lifecycle, "release_permit", side_effect=release_with_faults):
                 task_gateway.execute_admitted(execution, callback)
                 self.assertTrue(resource_attempted.wait(3))
                 self.assertFalse(execution.released)

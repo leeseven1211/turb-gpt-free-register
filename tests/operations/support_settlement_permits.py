@@ -4,7 +4,7 @@ from contextlib import ExitStack
 import threading
 import unittest
 from unittest.mock import patch
-from core.operations import concurrency, settlement
+from core.operations import concurrency, permit_lifecycle, settlement
 from core.storage.operations import permits
 
 
@@ -81,8 +81,8 @@ class SettlementPermitFixture(unittest.TestCase):
         self.stack.enter_context(patch.object(permits.postgres, "schema_name", return_value="permit_original"))
         self.stack.enter_context(patch.object(permits.postgres, "connect", side_effect=AssertionError("offline: unexpected database checkout")))
         self.stack.enter_context(patch.object(permits, "_LOCAL_EXITS", set()))
-        self.stack.enter_context(patch.object(concurrency, "_RELEASE_PENDING", {}))
-        self.stack.enter_context(patch.object(concurrency, "_REGISTRATION_FAILED", threading.Event(), create=True))
+        self.stack.enter_context(patch.object(permit_lifecycle, "_RELEASE_PENDING", {}))
+        self.stack.enter_context(patch.object(permit_lifecycle, "_REGISTRATION_FAILED", threading.Event(), create=True))
         self.stack.enter_context(patch.object(settlement, "responsibility", return_value=None, create=True))
         self.stack.enter_context(patch.object(settlement, "release_eligible", return_value=False, create=True))
         self.stack.enter_context(patch.object(settlement, "request_release", create=True))
