@@ -12,7 +12,7 @@ from cryptography.fernet import Fernet
 
 from core import db
 from core.operations import run_log
-from core.registration import service
+from core.registration import local_executor, service
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 
@@ -40,11 +40,11 @@ def test_internal_default_remains_compatible_without_restoring_a_fixed_maximum()
 
 @pytest.mark.parametrize("value", [value for value in INVALID_WORKERS if value is not None])
 def test_invalid_executor_workers_do_not_change_the_previous_default(value):
-    with patch.object(service, "_executor_workers", 30), patch.object(service, "_executor", None):
+    with patch.object(local_executor, "_executor_workers", 30), patch.object(local_executor, "_executor", None):
         with pytest.raises(ValueError, match="workers"):
             service.get_executor(max_workers=value)
         assert service.get_executor_workers() == 30
-        assert service._executor is None
+        assert local_executor._executor is None
 
 
 @pytest.mark.parametrize("value", [True, 1.5, 0, "1.5", []])
@@ -134,8 +134,8 @@ class RegistrationWorkerStorageTests(PostgresTestCase):
         }))
         self.stack.enter_context(patch.object(run_log, "_LOG_ROOT", root))
         self.stack.enter_context(patch.object(run_log, "_TASK_LOG_ROOT", root / "tasks"))
-        self.stack.enter_context(patch.object(service, "_executor", None))
-        self.stack.enter_context(patch.object(service, "_executor_workers", 4))
+        self.stack.enter_context(patch.object(local_executor, "_executor", None))
+        self.stack.enter_context(patch.object(local_executor, "_executor_workers", 4))
 
     def test_new_registration_batch_persists_thirty_workers_without_starting_real_jobs(self):
         snapshot = {"registration_driver": "protocol_oss_2", "proxy_country": "JP"}

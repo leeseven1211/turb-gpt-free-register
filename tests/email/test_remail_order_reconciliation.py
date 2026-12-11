@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from core.accounts.email_change import execution, mailbox, worker
 from core.accounts.email_change import submission as email_change_submission
 from core.accounts.email_change import service as email_change_service
+from core.registration import local_executor
 from core.registration import service as registration_service
 from core.email.remail.client import RemailError, RemailOrderUncertain
 from core.email.remail.order_coordinator import RemailOrderCoordinator
@@ -83,7 +84,7 @@ class RemailRegistrationReconciliationTests(unittest.TestCase):
             patch.object(service, "_enrich_account_registration_state", return_value=None),
             patch.object(service, "_read_linked_attempt_for_job", return_value=(None, False)),
             patch.object(service.db, "create_retry_job") as create_retry,
-            patch.object(service, "get_executor") as executor,
+            patch.object(local_executor, "get_executor") as executor,
         ):
             info = service.get_retry_info(job)
             result = service.retry_job(9)

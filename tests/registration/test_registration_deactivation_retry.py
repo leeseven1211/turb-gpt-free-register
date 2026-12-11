@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import Mock, patch
 
+from core.registration import local_executor
 from core.registration import service as service
 from core.storage import registration as registration_store
 
@@ -151,7 +152,7 @@ class RegistrationDeactivationRetryTests(unittest.TestCase):
                 return_value={"target_status": "deactivated"},
             ) as get_attempt,
             patch.object(service.db, "create_retry_job", return_value=(retry_job, True)) as create_retry,
-            patch.object(service, "get_executor", return_value=executor),
+            patch.object(local_executor, "get_executor", return_value=executor),
         ):
             result = service.retry_job(81)
 
@@ -179,7 +180,7 @@ class RegistrationDeactivationRetryTests(unittest.TestCase):
                 side_effect=RuntimeError("registration storage unavailable"),
             ) as get_attempt,
             patch.object(service.db, "create_retry_job", return_value=(retry_job, True)) as create_retry,
-            patch.object(service, "get_executor", return_value=executor),
+            patch.object(local_executor, "get_executor", return_value=executor),
         ):
             result = service.retry_job(81)
 

@@ -16,7 +16,7 @@ from cryptography.fernet import Fernet
 
 from core import db
 from core.operations import concurrency, run_log
-from core.registration import admission, service, standalone
+from core.registration import admission, job_scheduler, local_executor, service, standalone
 from core.storage import registration, runtime_config
 from core.storage.operations import permits
 from tests.support_pg import PostgresTestCase
@@ -243,7 +243,7 @@ class RegistrationConcurrencyTests(PostgresTestCase):
         pool = Mock()
         pool.available_slots.return_value = 1
         pool.try_submit.side_effect = RuntimeError("测试执行器拒绝提交")
-        with patch.object(service, "get_executor", return_value=pool), \
+        with patch.object(local_executor, "get_executor", return_value=pool), \
                 patch.object(db, "claim_job_for_execution", wraps=db.claim_job_for_execution) as claim:
             self.assertEqual(0, service.dispatch_pending_once())
         claim.assert_not_called()
@@ -265,9 +265,9 @@ class RegistrationConcurrencyTests(PostgresTestCase):
             return future
 
         pool.try_submit.side_effect = submit
-        with patch.object(service, "get_executor", return_value=pool), \
+        with patch.object(local_executor, "get_executor", return_value=pool), \
                 patch.object(admission, "pending_jobs", return_value=jobs), \
-                patch.object(service, "_DISPATCHING_JOBS", {}), \
+                patch.object(job_scheduler, "_DISPATCHING_JOBS", {}), \
                 patch.object(db, "claim_job_for_execution", wraps=db.claim_job_for_execution) as claim:
             self.assertEqual(10, service.dispatch_pending_once())
             self.assertEqual(0, service.dispatch_pending_once())
@@ -278,23 +278,23 @@ class RegistrationConcurrencyTests(PostgresTestCase):
                 futures[0].set_exception(RuntimeError("测试线程提交后失败"))
             self.assertEqual(1, service.dispatch_pending_once())
             self.assertEqual(1, pool.try_submit.call_args.args[1]["id"])
-            self.assertEqual(10, len(service._DISPATCHING_JOBS))
+            self.assertEqual(10, len(job_scheduler._DISPATCHING_JOBS))
 
     def test_executor_full_does_not_reserve_dispatch_capacity_or_claim_job(self):
         job = self.job()
         pool = Mock()
         pool.available_slots.return_value = 1
         pool.try_submit.return_value = None
-        with patch.object(service, "get_executor", return_value=pool), \
-                patch.object(service, "_DISPATCHING_JOBS", {}), \
+        with patch.object(local_executor, "get_executor", return_value=pool), \
+                patch.object(job_scheduler, "_DISPATCHING_JOBS", {}), \
                 patch.object(db, "claim_job_for_execution", wraps=db.claim_job_for_execution) as claim:
             self.assertEqual(0, service.dispatch_pending_once())
-            self.assertEqual({}, service._DISPATCHING_JOBS)
+            self.assertEqual({}, job_scheduler._DISPATCHING_JOBS)
             completed = Future()
             completed.set_result(None)
             pool.try_submit.return_value = completed
             self.assertEqual(1, service.dispatch_pending_once())
-            self.assertEqual({}, service._DISPATCHING_JOBS)
+            self.assertEqual({}, job_scheduler._DISPATCHING_JOBS)
             claim.assert_not_called()
         self.assertEqual("pending", db.get_job(job["id"])["status"])
 
@@ -303,18 +303,18 @@ class RegistrationConcurrencyTests(PostgresTestCase):
         pool = Mock()
         pool.available_slots.return_value = 1
         pool.try_submit.return_value = Future()
-        with patch.object(service, "get_executor", return_value=pool), \
-                patch.object(service, "_DISPATCHING_JOBS", {}):
-            service._DISPATCH_PASS_LOCK.acquire()
+        with patch.object(local_executor, "get_executor", return_value=pool), \
+                patch.object(job_scheduler, "_DISPATCHING_JOBS", {}):
+            job_scheduler._DISPATCH_PASS_LOCK.acquire()
             try:
                 self.assertEqual(0, service.dispatch_pending_once())
                 pool.available_slots.assert_not_called()
             finally:
-                service._DISPATCH_PASS_LOCK.release()
+                job_scheduler._DISPATCH_PASS_LOCK.release()
             with patch.object(admission, "dispatch_candidates", side_effect=concurrency.ConcurrencyStoreUnavailable("测试容量读取失败")):
                 with self.assertRaises(concurrency.ConcurrencyStoreUnavailable):
                     service.dispatch_pending_once()
-            self.assertEqual({}, service._DISPATCHING_JOBS)
+            self.assertEqual({}, job_scheduler._DISPATCHING_JOBS)
             self.assertEqual(1, service.dispatch_pending_once())
         self.assertEqual("pending", db.get_job(job["id"])["status"])
 

@@ -21,7 +21,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from config.operation_drivers import (
     operation_driver_aliases,
@@ -33,10 +33,30 @@ from core.codex import retry_service as codex_retry_service
 from core import db
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway as account_task_store
-from core.operations.executor import AccountOperationExecutor
 from core.registration.postprocess import summarize_postprocess, decide_recovery
 from core.registration.driver_selection import REGISTRATION_DRIVERS, normalize_registration_driver
+from core.registration import local_executor
 from core.registration.admission import mark_execution_state
+from core.registration.completed_jobs import (
+    close_jobs_for_completed_account_tasks as close_jobs_for_completed_account_tasks,
+)
+from core.registration.job_scheduler import (
+    dispatcher_status as dispatcher_status,
+    dispatch_pending_once as dispatch_pending_once,
+    notify_dispatch,
+    start_dispatcher,
+    stop_dispatcher as stop_dispatcher,
+)
+from core.registration.local_executor import (
+    validate_registration_workers,
+    _normalize_workers as _normalize_workers,
+    get_executor as get_executor,
+    configure_submission_workers,
+    get_executor_workers,
+    registration_executor_status as registration_executor_status,
+    close_runtime_executor as close_runtime_executor,
+    shutdown_executor as _shutdown_local_executor,
+)
 from core.email.remail.client import RemailOrderUncertain
 from core.operations.errors import REGISTRATION_REQUEST_UNKNOWN_CAUSE_CODES
 
@@ -45,22 +65,6 @@ if TYPE_CHECKING:
     from core.storage.registration.retry_followups import RetryFollowup
 
 logger = logging.getLogger('core.registration_service')
-
-# workers 只保留批次默认值，执行承载与业务许可分别管理。
-_DEFAULT_MAX_WORKERS = 4
-_MIN_MAX_WORKERS = 1
-_executor: AccountOperationExecutor | None = None
-_executor_workers = _DEFAULT_MAX_WORKERS
-_executor_lock = threading.RLock()
-_DISPATCH_LOCK = threading.RLock()
-_DISPATCH_PASS_LOCK = threading.Lock()
-_DISPATCH_STOP = threading.Event()
-_DISPATCH_WAKE = threading.Event()
-_DISPATCH_THREAD: threading.Thread | None = None
-_DISPATCHING_JOBS: dict[int, dict] = {}
-_DISPATCH_INTERVAL = 0.5
-# 周期收口轮转历史候选，避免长期缺项或旧代次占住每轮前几条。
-_COMPLETED_ACCOUNT_TASKS_CURSOR: tuple[int, int] = (0, 0)
 
 _STOP_EVENTS: dict[int, threading.Event] = {}
 _ACTIVE_JOBS: set[int] = set()
@@ -1782,100 +1786,10 @@ def _acquire_registration_proxy_with_retries(
     return acquire_proxy(**acquire_kwargs)
 
 
-def validate_registration_workers(value: Any) -> int:
-    """批次并发按正整数原值保存，由配置中的全局、驱动和批次额度共同裁决。"""
-    if isinstance(value, str):
-        value = value.strip()
-        if not value.isascii() or not value.isdigit():
-            raise ValueError("workers 必须为正整数")
-        value = int(value)
-    if type(value) is not int or value < _MIN_MAX_WORKERS:
-        raise ValueError("workers 必须为正整数")
-    return value
-
-
-def _normalize_workers(max_workers: int | None) -> int:
-    if max_workers is None:
-        return _DEFAULT_MAX_WORKERS
-    return validate_registration_workers(max_workers)
-
-
-def _registration_worker_capacity() -> int:
-    from core.operations.executor import configured_workers
-
-    return configured_workers()
-
-
-def get_executor(max_workers: int | None = None) -> AccountOperationExecutor:
-    """返回按需承载已获准任务的执行器；批次 workers 不再重建业务预算。"""
-    from core.runtime.execution_access import require_execution_component
-    require_execution_component()
-    global _executor, _executor_workers
-    with _executor_lock:
-        if max_workers is not None:
-            _executor_workers = _normalize_workers(max_workers)
-        if _executor is None:
-            _executor = AccountOperationExecutor(
-                _registration_worker_capacity, thread_name_prefix="reg-worker",
-            )
-    return _executor
-
-
-def configure_submission_workers(max_workers: int | None = None) -> int:
-    """Freeze requested batch concurrency without creating an execution carrier."""
-    global _executor_workers
-    with _executor_lock:
-        if max_workers is not None:
-            _executor_workers = _normalize_workers(max_workers)
-        return _executor_workers
-
-
-def get_executor_workers() -> int:
-    """新批次请求的默认并发数；实际执行仍受共享许可限制。"""
-    with _executor_lock:
-        return _executor_workers
-
-
-def registration_executor_status() -> dict:
-    """Local counters only; status cannot create the lazy executor or read DB."""
-    with _executor_lock:
-        executor = _executor
-    if executor is None:
-        return {"accepted": 0, "active": 0, "generation": 0,
-                "retired_pools": 0, "current_pool_workers": None}
-    return executor.runtime_status()
-
-
-def dispatcher_status() -> dict:
-    with _DISPATCH_LOCK:
-        return {"started": _DISPATCH_THREAD is not None,
-                "alive": bool(_DISPATCH_THREAD and _DISPATCH_THREAD.is_alive()),
-                "stopping": _DISPATCH_STOP.is_set(), "in_flight": len(_DISPATCHING_JOBS)}
-
-
 def shutdown_executor(wait: bool = True) -> None:
-    global _executor
+    """关闭派发后再释放注册执行器。"""
     stop_dispatcher()
-    with _executor_lock:
-        executor, _executor = _executor, None
-    if executor is not None:
-        executor.shutdown(wait=wait)
-
-
-def close_runtime_executor(timeout: float = 3.0) -> bool:
-    """Retain a managed executor until its real thread teardown succeeds."""
-    global _executor
-    with _executor_lock:
-        executor = _executor
-    if executor is None:
-        return True
-    if not executor.close_runtime(timeout=timeout):
-        return False
-    with _executor_lock:
-        if _executor is not executor:
-            return False
-        _executor = None
-    return True
+    _shutdown_local_executor(wait=wait)
 
 
 def _claim_job_for_worker(job_id: int) -> bool:
@@ -1904,109 +1818,6 @@ def _execute_queued_job(job: dict) -> None:
     admission.run_job(job_id, execute)
 
 
-def close_jobs_for_completed_account_tasks(*, limit: int = 50) -> int:
-    """账号配置子任务已成功、但注册任务仍停在 partial/failed 时收口。
-
-    2FA/套餐重跑是入队式执行：事务内即时收口，同时由定期对账修复历史
-    成功但未触发回调的子任务。
-    """
-    from core.storage import postgres
-    from psycopg.rows import dict_row
-
-    global _COMPLETED_ACCOUNT_TASKS_CURSOR
-    if not postgres.enabled():
-        return 0
-    from core.storage.registration.completed_account_tasks import read_candidates, reconcile_candidate
-
-    try:
-        with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-            candidate_limit = max(1, int(limit))
-            cursor = _COMPLETED_ACCOUNT_TASKS_CURSOR
-            candidates = read_candidates(cur, after=cursor, limit=candidate_limit)
-            if not candidates and cursor != (0, 0):
-                # 到尾部后只回绕一次，每轮仍最多处理 limit 个候选。
-                _COMPLETED_ACCOUNT_TASKS_CURSOR = (0, 0)
-                candidates = read_candidates(cur, after=(0, 0), limit=candidate_limit)
-            _COMPLETED_ACCOUNT_TASKS_CURSOR = candidates[-1][:2] if candidates else (0, 0)
-    except Exception:
-        logger.exception("[Service] 读取账号配置对账候选失败")
-        return 0
-    closed = 0
-    for job_id, child_task_id, child_run_id in candidates:
-        try:
-            changed = reconcile_candidate(child_task_id, child_run_id=child_run_id)
-            if changed:
-                _finish_registration_run(
-                    "success", result_summary={"job_id": job_id, "status": "success",
-                                               "manual_reconcile": "account_setup_completed"},
-                )
-                try:
-                    from core import operation_task_store
-
-                    operation_task_store.sync_registration_job(job_id)
-                except Exception:
-                    logger.exception("[Job %s] 同步账号配置收口投影失败", job_id)
-                closed += 1
-        except Exception:
-            logger.exception("[Job %s] 账号配置收口失败", job_id)
-    return closed
-
-
-def dispatch_pending_once() -> int:
-    """先只读筛选剩余业务容量，再提交候选；原子认领仍在 worker 内完成。"""
-    from core.registration.admission import dispatch_candidates, pending_jobs
-
-    from core.operations.executor import ScopedClaimWork
-    from core.runtime.execution_access import scoped_claim_allowed
-    if not scoped_claim_allowed():
-        return 0
-    if not _DISPATCH_PASS_LOCK.acquire(blocking=False):
-        return 0
-    try:
-        pool = get_executor()
-        slots = pool.available_slots()
-        if slots <= 0:
-            return 0
-        jobs = pending_jobs()
-        with _DISPATCH_LOCK:
-            in_flight = list(_DISPATCHING_JOBS.values())
-        candidates = dispatch_candidates(jobs, in_flight=in_flight, limit=slots)
-        submitted = 0
-        for job in candidates:
-            job_id = int(job["id"])
-            with _DISPATCH_LOCK:
-                _DISPATCHING_JOBS[job_id] = job
-            try:
-                future = pool.try_submit(ScopedClaimWork(_execute_queued_job), job)
-            except Exception:
-                with _DISPATCH_LOCK:
-                    _DISPATCHING_JOBS.pop(job_id, None)
-                logger.exception("[Service] executor_submit_failed：注册任务 #%s 保留排队", job_id)
-                continue
-            if future is None:
-                with _DISPATCH_LOCK:
-                    _DISPATCHING_JOBS.pop(job_id, None)
-                break
-            submitted += 1
-
-            def finished(completed, source_id=job_id):
-                with _DISPATCH_LOCK:
-                    _DISPATCHING_JOBS.pop(source_id, None)
-                try:
-                    completed.result()
-                except Exception:
-                    logger.exception("[Service] 注册调度异常：任务 #%s", source_id)
-
-            future.add_done_callback(finished)
-        return submitted
-    finally:
-        _DISPATCH_PASS_LOCK.release()
-
-
-def notify_dispatch() -> None:
-    _DISPATCH_WAKE.set()
-
-
 def _enqueue_job(job_id: int, *, account_task_id: int | None = None) -> None:
     """持久保存依赖关系后开放派发，避免其他进程读到尚未完成的入队。"""
     if not db._patch_job(int(job_id), {
@@ -2016,60 +1827,6 @@ def _enqueue_job(job_id: int, *, account_task_id: int | None = None) -> None:
         raise RuntimeError("注册任务入队记录不存在")
     start_dispatcher()
     notify_dispatch()
-
-
-def start_dispatcher(*, interval_seconds: float = 0.5) -> bool:
-    """恢复阶段结束后启动扫描；不为历史 interrupted 任务创建新注册。"""
-    from core.runtime.execution_access import component_start_allowed
-    if not component_start_allowed():
-        return False
-    global _DISPATCH_THREAD, _DISPATCH_INTERVAL
-    with _DISPATCH_LOCK:
-        if _DISPATCH_THREAD is not None and _DISPATCH_THREAD.is_alive():
-            notify_dispatch()
-            return False
-        _DISPATCH_INTERVAL = max(0.05, float(interval_seconds))
-        _DISPATCH_STOP.clear()
-
-        def loop():
-            ticks = 0
-            while not _DISPATCH_STOP.is_set():
-                _DISPATCH_WAKE.clear()
-                try:
-                    dispatch_pending_once()
-                except Exception:
-                    logger.exception("[Service] scheduler_store_unavailable：暂停本轮注册准入")
-                ticks += 1
-                if ticks % 60 == 0:
-                    try:
-                        from core.storage import registration as registration_store
-
-                        registration_store.close_jobs_for_interrupted_runs()
-                        registration_store.close_stuck_running_jobs()
-                        close_jobs_for_completed_account_tasks()
-                    except Exception:
-                        logger.exception("[Service] 收口中断任务行失败")
-                    try:
-                        from core.registration import auto_retry
-
-                        auto_retry.run_once()
-                    except Exception:
-                        logger.exception("[Service] 自动重试扫描失败")
-                _DISPATCH_WAKE.wait(_DISPATCH_INTERVAL)
-
-        _DISPATCH_THREAD = threading.Thread(target=loop, name="registration-dispatcher", daemon=True)
-        _DISPATCH_THREAD.start()
-        return True
-
-
-def stop_dispatcher(*, timeout: float = 2.0) -> bool:
-    _DISPATCH_STOP.set()
-    _DISPATCH_WAKE.set()
-    with _DISPATCH_LOCK:
-        thread = _DISPATCH_THREAD
-    if thread is not None and thread is not threading.current_thread():
-        thread.join(timeout=max(0, timeout))
-    return thread is None or not thread.is_alive()
 
 
 # ============================================================
@@ -3405,7 +3162,7 @@ def submit_registration(
     email_source = validate_email_source(email_source)
 
     # 批次快照与请求并发一起冻结；不把整批任务压入线程池等待。
-    with _executor_lock:
+    with local_executor._executor_lock:
         # 同一批任务共享入队瞬间的国家快照；即使配置在提交循环期间热加载，
         # 也不能让同一批排队任务分裂到不同的默认国家。
         registration_snapshot = registration_config_snapshot(proxy_wait_timeout=proxy_wait_timeout)

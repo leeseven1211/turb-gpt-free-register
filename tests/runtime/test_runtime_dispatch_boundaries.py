@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from core.codex import operation_service as codex
 from core.operations import concurrency, task_gateway
+from core.registration import local_executor
 from core.registration import service as registration
 from core.runtime import execution_access
 from core.storage import postgres
@@ -39,7 +40,7 @@ class RuntimeDispatchBoundaryTests(unittest.TestCase):
             self.assertFalse(codex.start_dispatcher())
 
     def test_web_registration_tick_does_not_create_pool_or_read_jobs(self):
-        with patch.object(registration, "get_executor", side_effect=AssertionError("closed gate cannot create a pool")):
+        with patch.object(local_executor, "get_executor", side_effect=AssertionError("closed gate cannot create a pool")):
             self.assertEqual(registration.dispatch_pending_once(), 0)
 
     def test_web_gateway_tick_does_not_read_or_submit(self):
@@ -58,11 +59,11 @@ class RuntimeDispatchBoundaryTests(unittest.TestCase):
         self.assertEqual(result.blocked_by, ("runtime_not_ready",))
 
     def test_submission_workers_do_not_create_executor(self):
-        with patch.object(registration, "_executor_workers", 3), patch.object(
-                registration, "_executor", None):
+        with patch.object(local_executor, "_executor_workers", 3), patch.object(
+                local_executor, "_executor", None):
             self.assertEqual(registration.configure_submission_workers(7), 7)
-            self.assertEqual(registration._executor_workers, 7)
-            self.assertIsNone(registration._executor)
+            self.assertEqual(local_executor._executor_workers, 7)
+            self.assertIsNone(local_executor._executor)
 
 
 if __name__ == "__main__":

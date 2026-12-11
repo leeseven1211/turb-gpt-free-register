@@ -234,15 +234,18 @@ class DrainTests(unittest.TestCase):
         self.assertIsNone(instance._executor)
 
     def test_registration_status_reads_existing_references_without_pool_creation(self):
-        scope = self.product("core/registration/service.py", ["dispatcher_status", "registration_executor_status"], {
+        from core.registration import service
+
+        self.product("core/registration/job_scheduler.py", ["dispatcher_status"], {
             "_DISPATCH_LOCK": threading.RLock(), "_DISPATCH_THREAD": None,
-            "_DISPATCH_STOP": threading.Event(), "_DISPATCHING_JOBS": {7: {}},
+            "_DISPATCH_STOP": threading.Event(), "_DISPATCHING_JOBS": {7: {}}})
+        executor = self.product("core/registration/local_executor.py", ["registration_executor_status"], {
             "_executor_lock": threading.RLock(), "_executor": None})
-        self.assertEqual({"started": False, "alive": False, "stopping": False, "in_flight": 1}, scope["dispatcher_status"]())
-        self.assertEqual(0, scope["registration_executor_status"]()["accepted"])
+        self.assertEqual({"started": False, "alive": False, "stopping": False, "in_flight": 1}, service.dispatcher_status())
+        self.assertEqual(0, service.registration_executor_status()["accepted"])
         pool = types.SimpleNamespace(runtime_status=Mock(return_value={"accepted": 2, "active": 1}))
-        scope["_executor"] = pool
-        self.assertEqual(2, scope["registration_executor_status"]()["accepted"])
+        executor["_executor"] = pool
+        self.assertEqual(2, service.registration_executor_status()["accepted"])
         pool.runtime_status.assert_called_once()
 
     def test_bulk_stop_retains_alive_references_and_returns_false(self):
