@@ -1,20 +1,22 @@
 import {reactive} from 'vue';
 import {clampPage,getPageCount} from '../../shared/pagination';
 import type {EmailApi} from '../../api/email';
-import type {EmailIdentity,EmailMountDependencies,EmailRow,InventoryResponse,MutationItem} from './contracts';
+import type {EmailIdentity,EmailMountDependencies,EmailRow,InventoryFilters,InventoryPage,MutationItem} from './contracts';
 import {deletionWarning,identity,keyOf,message} from './presentation';
 import {readScope} from './readScope';
 import {BulkMutationPendingError} from '../../api/bulkMutations';
+const emptyFilters:InventoryFilters={source:'all',q:'',status:'',usedDate:'',usage:''};
+
 export function useEmailInventory(api:EmailApi,deps:EmailMountDependencies){
- const state=reactive({items:[] as EmailRow[],total:0,page:1,size:20,filters:{source:'all',q:'',status:'',used_date:'',usage:''},facets:{} as NonNullable<InventoryResponse['facets']>,selected:new Map<string,EmailIdentity>(),loading:false,error:'',busy:false,pendingCommandId:''});
+ const state=reactive({items:[] as EmailRow[],total:0,page:1,pageSize:20,filters:{...emptyFilters},facets:{} as InventoryPage['facets'],selected:new Map<string,EmailIdentity>(),loading:false,error:'',busy:false,pendingCommandId:''});
  let copyController:AbortController|undefined;
  const scope=readScope(state,async(signal,valid)=>{
   for(let correction=0;correction<2;correction++){
-   const result=await api.inventory({page:state.page,size:state.size,...state.filters},signal);if(!valid())return;
-   state.total=Math.max(0,Number(result.total)||0);
-   const pages=getPageCount(state.total,state.size);
+   const result=await api.inventory({page:state.page,pageSize:state.pageSize,filters:state.filters},signal);if(!valid())return;
+   state.total=result.total;
+   const pages=getPageCount(state.total,state.pageSize);
    if(state.page>pages){state.page=pages;if(!correction)continue;throw new Error('列表范围已变化，请刷新后重试');}
-   state.items=result.items||[];state.facets=result.facets||{};break;
+   state.items=result.items;state.facets=result.facets;break;
   }
  });
  function updateFilters(patch:Partial<typeof state.filters>){const changed=Object.keys(patch).filter(key=>patch[key as keyof typeof patch]!==state.filters[key as keyof typeof state.filters]);if(!changed.length)return;Object.assign(state.filters,patch);state.page=1;if(changed.some(key=>key!=='q'))state.selected.clear();scope.schedule(changed.every(key=>key==='q')?250:0);}
@@ -104,12 +106,12 @@ export function useEmailInventory(api:EmailApi,deps:EmailMountDependencies){
   });
  }
  return{state,refresh:scope.refresh,setActive(value:boolean){if(!value)copyController?.abort();scope.setActive(value);},dispose(){copyController?.abort();scope.dispose();},updateFilters,toggle,togglePage,bulkDelete,bulkStatus,rowAction,copyRow,copyPage,
-  resetFilters(){Object.assign(state.filters,{source:'all',q:'',status:'',used_date:'',usage:''});state.selected.clear();state.page=1;scope.schedule();},
+  resetFilters(){Object.assign(state.filters,emptyFilters);state.selected.clear();state.page=1;scope.schedule();},
   setPage(value:number){
    if(!Number.isSafeInteger(value))return;
-   state.page=clampPage(value,state.total,state.size);
+   state.page=clampPage(value,state.total,state.pageSize);
    scope.schedule();
   },
-  setSize(value:number){if(!Number.isSafeInteger(value)||value<1||value>500)return;state.size=value;state.page=1;scope.schedule();},
+  setSize(value:number){if(!Number.isSafeInteger(value)||value<1||value>500)return;state.pageSize=value;state.page=1;scope.schedule();},
  };
 }

@@ -2,7 +2,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {flushPromises} from '@vue/test-utils';
 import {useEmailInventory} from './useEmailInventory';
 import {deferred,fixture} from './testSupport';
-import type {InventoryResponse} from './contracts';
+import type {InventoryResponse} from '../../api/email/contracts';
 const cleanups:(()=>void)[]=[];
 beforeEach(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});});
 afterEach(()=>{cleanups.splice(0).forEach(fn=>fn());vi.useRealTimers();});

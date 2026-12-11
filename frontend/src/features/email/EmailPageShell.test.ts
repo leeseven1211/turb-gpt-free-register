@@ -136,6 +136,28 @@ describe('complete email page owner',()=>{
   expect(w.get('[data-email-note] summary').text().trim()).toBe('备注记录');
   expect(w.get('section[aria-label="邮箱池"]').findAll('thead tr')).toHaveLength(1);
  });
+ it('提交和清除最近活动日期时只读一次首页并保留状态筛选',async()=>{
+  const {w,calls}=await page();
+  const body=new DOMWrapper(document.body);
+  await w.get('button[aria-label="筛选状态"]').trigger('click');await flushPromises();
+  await body.get('.list-filter-popover input[type=radio][value=used]').setValue(true);await flushPromises();
+  await body.get('.list-filter-primary').trigger('click');await flushPromises();
+  await w.get('button[aria-label="第 2 页"]').trigger('click');await flushPromises();
+  await w.get('button[aria-label="筛选最近活动"]').trigger('click');await flushPromises();
+  const readParams=()=>calls.filter(call=>call.path.startsWith('/api/outlook?'))
+    .map(call=>new URL(call.path,'http://fixture').searchParams);
+  calls.length=0;
+  await body.get('input[aria-label="最近活动"]').setValue('2026-11-16');await flushPromises();
+  expect(readParams().map(query=>[query.get('page'),query.get('status'),query.get('used_date')]))
+    .toEqual([['1','used','2026-11-16']]);
+  expect(w.get('.list-filter-summary').text()).toContain('最近使用日期：2026-11-16');
+  await body.get('.list-filter-primary').trigger('click');await flushPromises();
+  calls.length=0;
+  await w.get('button[aria-label="移除used_date筛选"]').trigger('click');await flushPromises();
+  expect(readParams().map(query=>[query.get('page'),query.get('status'),query.get('used_date')]))
+    .toEqual([['1','used','']]);
+  expect(w.get('.list-filter-summary').text()).toContain('状态：已用');
+ });
  it.each([
   ['overview','derivations'],
   ['derivations','unknown'],

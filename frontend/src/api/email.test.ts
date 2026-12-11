@@ -21,15 +21,25 @@ describe('email existing HTTP contracts',()=>{
   it('库存请求保留筛选条件和取消信号',async()=>{
     const send=vi.fn(async(_path:string,_options?:RequestInit)=>({items:[],total:0})),api=createEmailApi(send);
     const signal=new AbortController().signal;
-    await api.inventory({page:2,size:20,source:'all',q:'邮箱 +',status:'used',used_date:'2026-11-16'},signal);
+    await api.inventory({page:2,pageSize:20,filters:{source:'all',q:'邮箱 +',status:'used',usedDate:'2026-11-16',usage:''}},signal);
     const first=new URL(send.mock.calls[0]![0],'http://fixture');
     expect(Object.fromEntries(first.searchParams)).toEqual({paged:'1',page:'2',page_size:'20',source:'all',q:'邮箱 +',status:'used',used_date:'2026-11-16',usage:''});
     expect(send.mock.calls[0]![1]).toEqual({signal});
   });
   it.each(['bound','used_unbound'])('preserves inventory usage filter %s',async usage=>{
     const send=vi.fn(async(_path:string,_options?:RequestInit)=>({items:[],total:0}));
-    await createEmailApi(send).inventory({page:1,size:20,source:'all',q:'',status:'',used_date:'',usage});
+    await createEmailApi(send).inventory({page:1,pageSize:20,filters:{source:'all',q:'',status:'',usedDate:'',usage}});
     expect(new URL(send.mock.calls[0]![0],'http://fixture').searchParams.get('usage')).toBe(usage);
+  });
+  it('库存 API 转换总数并保留原行序和分面',async()=>{
+    const items=[{source:'outlook',email:'later@example.test'},{source:'generic_api',email:'earlier@example.test'}];
+    const facets={source:[{value:'outlook',count:15}]};
+    const api=createEmailApi(vi.fn()
+      .mockResolvedValueOnce({items,total:'17',facets,page:1,page_size:20})
+      .mockResolvedValueOnce({total:-1}));
+    const query={page:1,pageSize:20,filters:{source:'all',q:'',status:'',usedDate:'',usage:''}};
+    expect(await api.inventory(query)).toEqual({items,total:17,facets});
+    expect(await api.inventory(query)).toEqual({items:[],total:0,facets:{}});
   });
   it('never changes source-specific imports or original request identities',async()=>{
     const send=vi.fn(async(_path:string,_options?:RequestInit)=>({ok:true})),api=createEmailApi(send);
@@ -52,7 +62,7 @@ describe('email existing HTTP contracts',()=>{
   });
   it('读取库存响应保留邮箱与关联账号的大整数标识',async()=>{
     vi.stubGlobal('fetch',vi.fn(async()=>new Response('{"items":[{"id":9007199254740993,"source":"outlook","email":"fixture@example.test","registered_account_id":9007199254740997}],"total":1}',{headers:{'Content-Type':'application/json'}})));
-    const rows=await createEmailApi().inventory({page:1,size:20,source:'all',q:'',status:'',used_date:''});
+    const rows=await createEmailApi().inventory({page:1,pageSize:20,filters:{source:'all',q:'',status:'',usedDate:'',usage:''}});
     expect(rows.items[0]).toMatchObject({id:'9007199254740993',registered_account_id:'9007199254740997'});
   });
 });

@@ -34,14 +34,18 @@ export interface EmailRow extends EmailIdentity {
   disabled_reason_code?: string;
 }
 
-export interface InventoryQuery {
-  page: number;
-  size: number;
+export interface InventoryFilters {
   source: string;
   q: string;
   status: string;
-  used_date: string;
-  usage?: string;
+  usedDate: string;
+  usage: string;
+}
+
+export interface InventoryQuery {
+  page: number;
+  pageSize: number;
+  filters: InventoryFilters;
 }
 
 export interface Facet {
@@ -50,14 +54,20 @@ export interface Facet {
 }
 
 export interface InventoryResponse {
+  items?: EmailRow[];
+  total?: number;
+  facets?: InventoryPage['facets'];
+  page?: number;
+  page_size?: number;
+}
+
+export interface InventoryPage {
   items: EmailRow[];
   total: number;
-  facets?: {
+  facets: {
     source?: Facet[];
     status?: Facet[];
   };
-  page?: number;
-  page_size?: number;
 }
 
 export interface LocalImportPayload {

@@ -15,7 +15,7 @@ const state=props.owner.state;
 const tableViewport=ref<HTMLElement>(),openAction=ref<string|null>(null);
 watch(()=>props.active,value=>{if(!value)openAction.value=null;});
 let resetScrollOnNextResult=false;
-watch([()=>state.page,()=>state.size,()=>Object.values(state.filters)],()=>{
+watch([()=>state.page,()=>state.pageSize,()=>Object.values(state.filters)],()=>{
   resetScrollOnNextResult=true;
 });
 watch(()=>state.items,()=>{
@@ -25,7 +25,11 @@ watch(()=>state.items,()=>{
 },{flush:'post'});
 const widths=useColumnWidths({defaults:[40,228,112,104,120,160,140,164,228],storageKey:'gpt_console_table_widths_outlook',totalStorageKey:'gpt_console_table_total_outlook',min:28,max:20000});
 const checked=computed(()=>state.items.filter(row=>state.selected.has(keyOf(row))).length);
-const chips=computed(()=>Object.entries(state.filters).filter(([key,value])=>value&&(key!=='source'||value!=='all')).map(([key,value])=>({key,label:`${({q:'邮箱',source:'类型',status:'状态',used_date:'最近使用日期',usage:'使用情况'} as Record<string,string>)[key]}：${key==='source'?sourceLabels[value]||value:key==='status'?statusLabels[value]||value:key==='usage'?usageLabels[value]||value:value}`,removeLabel:`移除${key}筛选`})));
+const chips=computed(()=>Object.entries(state.filters).filter(([key,value])=>value&&(key!=='source'||value!=='all')).map(([key,value])=>({
+  key,
+  label:`${({q:'邮箱',source:'类型',status:'状态',usedDate:'最近使用日期',usage:'使用情况'} as Record<string,string>)[key]}：${key==='source'?sourceLabels[value]||value:key==='status'?statusLabels[value]||value:key==='usage'?usageLabels[value]||value:value}`,
+  removeLabel:key==='usedDate'?'移除used_date筛选':`移除${key}筛选`,
+})));
 const sources=computed(()=>Object.entries(sourceLabels).filter(([key])=>key!=='all').map(([value,label])=>({value,label,count:state.facets.source?state.facets.source.find(row=>row.value===value)?.count??0:undefined})));
 const statuses=computed(()=>[...new Set([...Object.keys(statusLabels),...(state.facets.status||[]).map(row=>row.value),state.filters.status])].filter(Boolean).map(value=>({value,label:statusLabels[value]||value,count:state.facets.status?state.facets.status.find(row=>row.value===value)?.count??0:undefined})));
 const usageOptions=[
@@ -62,11 +66,11 @@ function removeFilter(key:string){props.owner.updateFilters({[key]:key==='source
     <th><EmailColumnFilter label="邮箱" :value="state.filters.q" :active="active" @change="owner.updateFilters({q:$event})"/><ColumnResizer label="邮箱" @start="widths.resize(1,$event)" @nudge="widths.resizeWithKeyboard(1,$event)"/></th>
     <th><EmailColumnFilter label="类型" :value="state.filters.source" empty-value="all" :options="sources" :active="active" @change="owner.updateFilters({source:$event})"/><ColumnResizer label="类型" @start="widths.resize(2,$event)" @nudge="widths.resizeWithKeyboard(2,$event)"/></th>
     <th><EmailColumnFilter label="状态" :value="state.filters.status" :options="statuses" :active="active" @change="owner.updateFilters({status:$event})"/><ColumnResizer label="状态" @start="widths.resize(3,$event)" @nudge="widths.resizeWithKeyboard(3,$event)"/></th>
-    <th><EmailColumnFilter label="使用情况" :value="state.filters.usage" :options="usageOptions" :active="active" @change="owner.updateFilters({usage:$event})"/><ColumnResizer label="使用情况" @start="widths.resize(4,$event)" @nudge="widths.resizeWithKeyboard(4,$event)"/></th><th>凭证配置<ColumnResizer label="凭证配置" @start="widths.resize(5,$event)" @nudge="widths.resizeWithKeyboard(5,$event)"/></th><th><EmailColumnFilter label="最近活动" type="date" :value="state.filters.used_date" :active="active" @change="owner.updateFilters({used_date:$event})"/><ColumnResizer label="最近活动" @start="widths.resize(6,$event)" @nudge="widths.resizeWithKeyboard(6,$event)"/></th><th>备注 / 原因<ColumnResizer label="备注 / 原因" @start="widths.resize(7,$event)" @nudge="widths.resizeWithKeyboard(7,$event)"/></th><th>操作<ColumnResizer label="操作" @start="widths.resize(8,$event)" @nudge="widths.resizeWithKeyboard(8,$event)"/></th>
+    <th><EmailColumnFilter label="使用情况" :value="state.filters.usage" :options="usageOptions" :active="active" @change="owner.updateFilters({usage:$event})"/><ColumnResizer label="使用情况" @start="widths.resize(4,$event)" @nudge="widths.resizeWithKeyboard(4,$event)"/></th><th>凭证配置<ColumnResizer label="凭证配置" @start="widths.resize(5,$event)" @nudge="widths.resizeWithKeyboard(5,$event)"/></th><th><EmailColumnFilter label="最近活动" type="date" :value="state.filters.usedDate" :active="active" @change="owner.updateFilters({usedDate:$event})"/><ColumnResizer label="最近活动" @start="widths.resize(6,$event)" @nudge="widths.resizeWithKeyboard(6,$event)"/></th><th>备注 / 原因<ColumnResizer label="备注 / 原因" @start="widths.resize(7,$event)" @nudge="widths.resizeWithKeyboard(7,$event)"/></th><th>操作<ColumnResizer label="操作" @start="widths.resize(8,$event)" @nudge="widths.resizeWithKeyboard(8,$event)"/></th>
    </tr></thead>
     </template>
    </EmailInventoryTable>
   </div>
-  <ListPagination compact :page="state.page" :size="state.size" :total="state.total" :busy="state.loading" :page-sizes="[10,20,30,50,100]" label="邮箱资源分页" @update:page="owner.setPage" @update:size="owner.setSize"/>
+  <ListPagination compact :page="state.page" :size="state.pageSize" :total="state.total" :busy="state.loading" :page-sizes="[10,20,30,50,100]" label="邮箱资源分页" @update:page="owner.setPage" @update:size="owner.setSize"/>
  </section>
 </template>
