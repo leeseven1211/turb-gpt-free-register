@@ -23,6 +23,8 @@ WebUI 响应投影按用途归入 `webui/presentation/`。账号列表字段与�
 
 Codex 路由按查询、状态修改、凭证下载和后台操作注册到同一个兼容 Blueprint。原辅助名称与共享模块对象继续由装配入口导出，下载和操作组在注册时绑定原日志与补跑回调。[装配入口](../../webui/routes/codex.py) · [查询](../../webui/routes/codex_routes/queries.py) · [状态修改](../../webui/routes/codex_routes/mutations.py) · [下载](../../webui/routes/codex_routes/exports.py) · [后台操作](../../webui/routes/codex_routes/operations.py) · [辅助函数](../../webui/routes/codex_routes/common.py)
 
+邮箱池路由将库存、同步与旧入口兼容查询，导入编排，以及单条和批量修改分组注册。原解析、公开批次与同步状态辅助名称继续可从装配入口导入，Butler 服务调用仍在原分支延迟导入。[装配入口](../../webui/routes/email_pool.py) · [查询](../../webui/routes/email_pool_routes/queries.py) · [导入](../../webui/routes/email_pool_routes/imports.py) · [修改](../../webui/routes/email_pool_routes/mutations.py) · [解析与公开投影](../../webui/routes/email_pool_routes/common.py)
+
 任务中心列表以 `/api/operations` 为例。路由解析查询参数，`query_service.list_operations` 调用任务仓储读取当前页，再按请求决定是否包含分面、批次和公开字段。任务操作另由 action service 处理。[任务路由](../../webui/routes/operations.py) · [查询服务](../../core/operations/query_service.py) · [操作服务](../../core/operations/action_service.py)
 
 任务详情由 `useTaskDetail` 持有 Task/Run 会话、可见性、统一取消边界、进度和刷新轮询；事件与日志窗口分别持有游标、在途读取及静默反馈，日志搜索和阶段筛选归日志窗口。展示门面保留原导出，标签、通用展示与业务结果分开；详情 CSS 入口按原级联顺序导入各职责样式。[详情状态](../../frontend/src/features/tasks/detail/useTaskDetail.ts) · [事件窗口](../../frontend/src/features/tasks/detail/useTaskEventStream.ts) · [日志窗口](../../frontend/src/features/tasks/detail/useTaskLogStream.ts) · [展示门面](../../frontend/src/features/tasks/presentation.ts) · [样式入口](../../frontend/src/features/tasks/detail/detail.css)
