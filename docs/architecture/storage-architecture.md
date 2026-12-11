@@ -52,6 +52,8 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 
 启动参数清单在 `config/runtime.py`。数据库连接、实例的配置加密主密钥等从启动环境取得。数据库配置启用后，`runtime_config_values` 保存密文，`runtime_config_meta` 保存启用状态和版本，`runtime_config_history` 保存变更历史。进程配置观察器按版本应用变更。[配置门面](../../config/runtime.py) · [加密与事务](../../core/storage/runtime_config.py) · [配置观察](../../core/runtime/config_observer.py)
 
+启动文件的路径、写锁和加载状态由 `env_loader.py` 持有，物理写入使用同目录临时文件替换。配置字段、默认值与范围由 schema 的声明模块提供，解析保留历史别名和来源优先级。有效配置通过原 schema 入口发布快照，保存和观察流程读取同一份已发布状态。[启动加载](../../config/env_loader.py) · [文件读写](../../config/env_file.py) · [配置声明](../../config/schema_data/) · [快照发布](../../config/schema.py)
+
 ## 迁移与回滚
 
 - 基础表按 schema 记录迁移版本，注册事实、任务与 Team 表使用各自的迁移入口。注册事实启动迁移取得锁后重新读取已提交的目录和版本，避免并发首次访问重复执行 DDL。现有大表的诊断索引另有显式建立、核验命令。[基础行表](../../core/storage/records.py) · [注册事实](../../core/storage/registration/fact_schema.py) · [任务表](../../core/storage/operations/schema.py) · [诊断索引](../../tools/migrations/migrate_operation_diagnostic_indexes.py)
