@@ -1,3 +1,4 @@
+import {flushPromises} from '@vue/test-utils';
 import {effectScope, nextTick} from 'vue';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {useCodexList} from './useCodexList';
@@ -9,7 +10,7 @@ function result(filenames = ['first.json'], total = filenames.length, page = 1, 
   return Response.json({ok: true, accounts: filenames.map(filename => ({filename, email: 'same@example.test', plan: 'free', exported: false, archived: false})), total, page, page_size: 20, offset: (page - 1) * 20, limit: 20, revision: String(page), facets, summary: {total, exported: 0, pending: total}});
 }
 function setup() { const scope = effectScope(); scopes.push(scope); return scope.run(useCodexList)!; }
-async function settle() { await nextTick(); for (let i = 0; i < 12; i++) await Promise.resolve(); await nextTick(); }
+async function settle() { await nextTick(); await flushPromises(); await nextTick(); }
 function deferred() { let resolve!: (response: Response) => void; const promise = new Promise<Response>(done => {resolve = done;}); return {resolve, promise}; }
 beforeEach(() => {
   vi.useFakeTimers(); calls.length = 0;
