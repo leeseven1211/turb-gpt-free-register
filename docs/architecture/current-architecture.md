@@ -25,6 +25,8 @@ PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同
 
 Codex 授权和 Token 刷新各自提供任务受理、执行和结算入口。授权按远端调用、写回和回执、后续同步组织执行。Token 刷新在原执行中核对请求边界与租约，将凭据读回、确认回执和结算标记交给各自模块。[Codex 授权](../../core/codex/operation_service.py) · [授权执行](../../core/codex/operation_execution.py) · [Token 刷新](../../core/codex/token_refresh_service.py) · [刷新执行](../../core/codex/token_refresh_attempt.py)
 
+查活与刷新 AT 共用服务入口。入队材料和响应转换在受理模块，结果分类和可公开认证诊断分别在结果模块，阶段报告集中处理旧 Reporter 与原生 Run 的事件投影。服务继续协调任务执行、远端回执和结果写回。[服务入口](../../core/accounts/liveness/service.py) · [受理材料](../../core/accounts/liveness/submission.py) · [结果分类](../../core/accounts/liveness/refresh_outcomes.py) · [认证诊断投影](../../core/accounts/liveness/result_projection.py) · [阶段报告](../../core/accounts/liveness/reporting.py)
+
 WebUI 响应投影按用途归入 `webui/presentation/`。账号列表字段与按需复制取值分别维护；任务单行摘要调用诊断展示，批次按根任务归并尝试并复用单行摘要。批次选择保留原始行对象，当前尝试的摘要供尝试历史复用。`route_helpers.py` 保留 HTTP 辅助函数并转出原函数名，`webui.app` 继续提供原任务摘要和批次入口。[兼容入口](../../webui/route_helpers.py) · [账号列表](../../webui/presentation/account_list.py) · [复制取值](../../webui/presentation/account_values.py) · [任务诊断](../../webui/presentation/job_diagnostics.py) · [单任务摘要](../../webui/presentation/job_rows.py) · [批次进度](../../webui/presentation/job_batches.py)
 
 账号路由工厂创建同一个兼容 Blueprint，再按职责注册查询、凭据、补齐、邮箱操作、本地修改、后台检查、外部集成和 CPA 下载。各组在注册时绑定原有日志、队列或预备下载回调，共享请求键装饰器归辅助模块。原账号入口继续导出已有共享模块对象和辅助名称。[装配入口](../../webui/routes/accounts.py) · [查询](../../webui/routes/account_routes/queries.py) · [凭据](../../webui/routes/account_routes/credentials.py) · [账号补齐](../../webui/routes/account_routes/setup.py) · [邮箱操作](../../webui/routes/account_routes/email_operations.py) · [本地修改](../../webui/routes/account_routes/mutations.py) · [后台检查](../../webui/routes/account_routes/checks.py) · [外部集成](../../webui/routes/account_routes/integrations.py) · [CPA 下载](../../webui/routes/account_routes/cpa_export.py) · [请求辅助](../../webui/routes/account_routes/common.py)
@@ -38,6 +40,8 @@ Codex 路由按查询、状态修改、凭证下载和后台操作注册到同�
 任务中心列表以 `/api/operations` 为例。路由解析查询参数，`query_service.list_operations` 调用任务仓储读取当前页，再按请求决定是否包含分面、批次和公开字段。任务操作另由 action service 处理。[任务路由](../../webui/routes/operations.py) · [查询服务](../../core/operations/query_service.py) · [操作服务](../../core/operations/action_service.py)
 
 任务中心使用同一个兼容 Blueprint 注册列表、单项与批量动作、诊断修订清单和 Run 读取。Run 读取按任务归属提供进度、事件、日志和调试产物，日志下载沿用原响应头。诊断修订清单按原接口预览、受理和查询。[Run 读取](../../webui/routes/operation_routes/runs.py) · [诊断修订](../../webui/routes/operation_routes/diagnostic_maintenance.py)
+
+Run 日志入口管理文件位置、路径校验和共享写锁。文件追加、字节游标读取与流式导出、内容脱敏分别归对应模块，归档继续通过日志入口读取并核验同一 Run 的文件。[日志入口](../../core/operations/run_log.py) · [写入](../../core/operations/run_log_writes.py) · [读取](../../core/operations/run_log_reads.py) · [脱敏](../../core/operations/run_log_redaction.py)
 
 任务详情由 `useTaskDetail` 持有 Task/Run 会话、可见性、统一取消边界、进度和刷新轮询；事件与日志窗口分别持有游标、在途读取及静默反馈，日志搜索和阶段筛选归日志窗口。展示门面保留原导出，标签、通用展示与业务结果分开；详情 CSS 入口按原级联顺序导入各职责样式。[详情状态](../../frontend/src/features/tasks/detail/useTaskDetail.ts) · [事件窗口](../../frontend/src/features/tasks/detail/useTaskEventStream.ts) · [日志窗口](../../frontend/src/features/tasks/detail/useTaskLogStream.ts) · [展示门面](../../frontend/src/features/tasks/presentation.ts) · [样式入口](../../frontend/src/features/tasks/detail/detail.css)
 
@@ -79,7 +83,7 @@ Team 全局样式入口按原级联顺序导入 `styles/` 分片，基础控件�
 
 | 列表 | 当前查询和分页如何工作 |
 | --- | --- |
-| 任务中心 | `useTaskList` 管已提交查询、请求序号和轮询。顶部目标输入以一次 250ms 防抖提交，回车立即提交并取消待读取，统一归首页、清选择和失效旧响应；列筛选和外部导航沿用原调度，纯文本条件仍等待 260ms；分面缓存和轮询保持原规则。生成 `page/page_size` 后传给任务 API。API 把查询发到 `/api/operations`。[任务列表](../../frontend/src/features/tasks/useTaskList.ts) · [任务 API](../../frontend/src/api/tasks.ts) |
+| 任务中心 | `useTaskList` 管已提交查询、请求序号和轮询。顶部目标输入以一次 250ms 防抖提交，回车立即提交并取消待读取，统一归首页、清选择和失效旧响应；列筛选和外部导航沿用原调度，纯文本条件仍等待 260ms；分面缓存和轮询保持原规则。列表持有页码、条数和筛选快照，API 适配器转换分页和分面参数，再发送到 `/api/operations`。[任务列表](../../frontend/src/features/tasks/useTaskList.ts) · [查询适配](../../frontend/src/api/taskListRead.ts) · [任务 API](../../frontend/src/api/tasks.ts) |
 | 代理 | API 将页码与条数转成 `limit/offset`，校验响应中的条数、总数和偏移。[代理 API](../../frontend/src/api/proxy.ts) |
 | 批量任务 | `useBulkList` 持有筛选、后端游标与真实回退栈，API 层转换日期、请求参数和响应。筛选、表格和统计组件分别渲染。[批量列表](../../frontend/src/features/bulk/useBulkList.ts) · [列表 API](../../frontend/src/api/bulkList.ts) |
 | Team | `useTeamsList` 持有查询、读取、分面、跨页选择与轮询接线，`useTeamsListActions` 负责同步动作。页面管理菜单和删除焦点，表头、表格与行组件分别渲染。工作区列表、母号关联和加入弹窗共用读取适配器。原客户端保留 HTTP 参数、ID/JSON 解析与幂等写请求。仓储按同一筛选计算总数并取页。[列表状态](../../frontend/src/features/teams/useTeamsList.ts) · [同步动作](../../frontend/src/features/teams/useTeamsListActions.ts) · [API 入口](../../frontend/src/api/teams.ts) · [工作区查询 API](../../frontend/src/api/teams/workspaceQueries.ts) · [查询](../../core/storage/teams/reads.py) |
