@@ -803,8 +803,19 @@ var $t = [
 	compareError: "",
 	comparing: !1
 });
+// src/api/registrationBatchRead.ts
+function sn(e, t, n) {
+	return e.jobs({
+		paged: 1,
+		...t.listQuery,
+		view: "batch",
+		progress_batch_id: t.batchId,
+		refresh_generation: t.refreshGeneration,
+		progress_detail: 0
+	}, n);
+}
 // src/features/registration/useRegistrationBatch.ts
-function sn({ api: e, state: t, active: n, mutations: r }) {
+function cn({ api: e, state: t, active: n, mutations: r }) {
 	let i = 0, a = 0, o = "", s, c = "", l = 0;
 	function u() {
 		i++, s?.controller.abort(), s = void 0, t.loading = !1;
@@ -846,32 +857,39 @@ function sn({ api: e, state: t, active: n, mutations: r }) {
 		let y = () => n.value && h === i && _ === t.view, b = (async () => {
 			try {
 				for (let n = 0; n < 2; n++) {
-					let i = {
-						paged: 1,
-						...t.query,
-						view: _ === "tasks" ? "table" : "batch",
-						progress_batch_id: t.batchId,
-						refresh_generation: v
-					};
-					(_ === "launch" || u.automatic) && (i.progress_detail = 0), _ === "tasks" && u.automatic && c === m && Date.now() - l < 3e4 && (i.include_facets = 0);
-					let a = await e.jobs(i, g.signal);
+					let i;
+					if (_ === "launch") i = await sn(e, {
+						listQuery: { ...t.query },
+						batchId: t.batchId,
+						refreshGeneration: v
+					}, g.signal);
+					else {
+						let n = {
+							paged: 1,
+							...t.query,
+							view: "table",
+							progress_batch_id: t.batchId,
+							refresh_generation: v
+						};
+						u.automatic && (n.progress_detail = 0), u.automatic && c === m && Date.now() - l < 3e4 && (n.include_facets = 0), i = await e.jobs(n, g.signal);
+					}
 					if (!y()) return;
-					if (Object.prototype.hasOwnProperty.call(a, "status_counts") && (t.statusCounts = a.status_counts || {}), _ === "launch") {
-						t.batches = a.progress_batches || [];
-						let e = a.progress_batch || null;
+					if (Object.prototype.hasOwnProperty.call(i, "status_counts") && (t.statusCounts = i.status_counts || {}), _ === "launch") {
+						t.batches = i.progress_batches || [];
+						let e = i.progress_batch || null;
 						if (!e && t.batchId) {
 							let e = $(t.batches[0]?.batch_id);
 							if (e !== t.batchId && (t.batchId = e, t.batch = null, e && !n)) continue;
 						}
 						!t.batchId && e?.batch_id && (t.batchId = $(e.batch_id)), t.batch = e, t.batchRefreshGeneration = v;
 					} else {
-						t.total = Math.max(0, Number(a.total ?? a.items?.length ?? 0) || 0), Object.prototype.hasOwnProperty.call(a, "facets") && (t.facets = a.facets || {}, c = m, l = Date.now());
+						t.total = Math.max(0, Number(i.total ?? i.items?.length ?? 0) || 0), Object.prototype.hasOwnProperty.call(i, "facets") && (t.facets = i.facets || {}, c = m, l = Date.now());
 						let e = Math.max(1, Math.ceil(t.total / t.query.page_size));
 						if (t.query.page > e) {
 							if (t.query.page = e, !n) continue;
 							throw Error("列表范围已变化，请刷新后重试");
 						}
-						t.jobs = a.items || [];
+						t.jobs = i.items || [];
 					}
 					t.error = "", r.refreshPending = !1, o = JSON.stringify({
 						view: _,
@@ -926,7 +944,7 @@ function sn({ api: e, state: t, active: n, mutations: r }) {
 	};
 }
 // src/features/registration/useRegistrationDetail.ts
-function cn({ api: e, deps: t, state: n, docVisible: r, isDisposed: i }) {
+function ln({ api: e, deps: t, state: n, docVisible: r, isDisposed: i }) {
 	let a = 0, o, s = !1, c, l, u = () => !i() && r.value && n.detail.id !== null, d = (e, t) => u() && e === a && String(n.detail.id) === String(t);
 	function f() {
 		a++, c?.abort(), l?.abort(), c = l = void 0, window.clearTimeout(o), o = void 0, n.detail.loading = !1, n.detail.comparing = !1;
@@ -993,8 +1011,8 @@ function cn({ api: e, deps: t, state: n, docVisible: r, isDisposed: i }) {
 	};
 }
 // src/features/registration/registrationActions.ts
-var ln = (e) => encodeURIComponent(String(q(e)));
-function un({ api: e, deps: t, state: n, registrationUnavailable: r, mutations: i, notify: a, invalidatePageReads: o, load: s, closeDetail: c, refreshDetail: l }) {
+var un = (e) => encodeURIComponent(String(q(e)));
+function dn({ api: e, deps: t, state: n, registrationUnavailable: r, mutations: i, notify: a, invalidatePageReads: o, load: s, closeDetail: c, refreshDetail: l }) {
 	let u, d = /* @__PURE__ */ new Map();
 	function f(e, t = "已受理") {
 		let n = e.message || e.warning || (e.started_count == null ? e.deleted_count == null ? e.cancelled == null ? t : `已取消 ${e.cancelled} 个排队任务` : `已删除 ${e.deleted_count} 个任务` : `已提交 ${e.started_count} 个失败任务重跑`), r = Array.isArray(e.skipped) ? e.skipped.length : 0, i = e.ok === !1 ? "error" : r ? "warning" : "success";
@@ -1075,7 +1093,7 @@ function un({ api: e, deps: t, state: n, registrationUnavailable: r, mutations: 
 			retry: `${r?.retry_label || "重试"}任务 #${r?.id}`,
 			deleteBulk: `删除选中的 ${c.length} 个任务与对应日志`,
 			retryBulk: `重试选中的 ${c.length} 个任务`
-		}, u = e === "retry" && r?.retry_action === "codex" ? "仅补跑 Codex 授权" : e === "retry" && r?.retry_action === "twofa" ? "重新登录检查并补齐 Authenticator 2FA" : e === "retry" && r?.retry_action === "registration_resume" ? "使用已保存账号密码继续邮箱验证" : "有原邮箱则复用，没有原邮箱则重新领取；已创建账号的任务按缺失步骤补跑，不能重试的由后端校验", d = e === "retry" || e === "retryBulk" || e === "retryBatch" ? `\n${u}。原任务记录和日志会保留。` : e === "stop" || e === "stopBatch" ? "\n任务会在当前步骤检查点退出。" : e === "cancelAll" || e === "cancelBatch" ? "\n运行中的任务不受影响。" : "", f = encodeURIComponent(n.batchId), p = r ? ln(r.id) : "";
+		}, u = e === "retry" && r?.retry_action === "codex" ? "仅补跑 Codex 授权" : e === "retry" && r?.retry_action === "twofa" ? "重新登录检查并补齐 Authenticator 2FA" : e === "retry" && r?.retry_action === "registration_resume" ? "使用已保存账号密码继续邮箱验证" : "有原邮箱则复用，没有原邮箱则重新领取；已创建账号的任务按缺失步骤补跑，不能重试的由后端校验", d = e === "retry" || e === "retryBulk" || e === "retryBatch" ? `\n${u}。原任务记录和日志会保留。` : e === "stop" || e === "stopBatch" ? "\n任务会在当前步骤检查点退出。" : e === "cancelAll" || e === "cancelBatch" ? "\n运行中的任务不受影响。" : "", f = encodeURIComponent(n.batchId), p = r ? un(r.id) : "";
 		return await (t.confirm ? t.confirm(`确定${l[e]}吗？${d}`) : window.confirm(`确定${l[e]}吗？${d}`)) ? m(...{
 			cancelAll: ["/api/jobs/cancel-pending", {}],
 			stopBatch: [`/api/jobs/batches/${f}/stop`, {}],
@@ -1102,8 +1120,8 @@ function un({ api: e, deps: t, state: n, registrationUnavailable: r, mutations: 
 	};
 }
 // src/features/registration/useRegistration.ts
-var dn = 1e4;
-function fn(t) {
+var fn = 1e4;
+function pn(t) {
 	let n = t.api || Qt(), r = w(!!t.visible), i = w(!document.hidden), a = !1, o = v(() => r.value && i.value && !a), s = e({
 		jobs: [],
 		total: 0,
@@ -1131,18 +1149,18 @@ function fn(t) {
 	}), u = (e, n) => re(e, n, t.notify), d = 0, f = 0, p, m, g, _, y = 0, b = !0, x = {
 		hold: 0,
 		refreshPending: !1
-	}, { invalidateJobs: S, shouldPollJobs: C, load: T, setBatch: D, readBatchProgress: O, updateQuery: k, setPage: A, setSize: j } = sn({
+	}, { invalidateJobs: S, shouldPollJobs: C, load: T, setBatch: D, readBatchProgress: O, updateQuery: k, setPage: A, setSize: j } = cn({
 		api: n,
 		state: s,
 		active: o,
 		mutations: x
-	}), { invalidateDetail: M, refreshDetail: N, openLog: P, closeDetail: F, compare: I } = cn({
+	}), { invalidateDetail: M, refreshDetail: N, openLog: P, closeDetail: F, compare: I } = ln({
 		api: n,
 		deps: t,
 		state: s,
 		docVisible: i,
 		isDisposed: () => a
-	}), { create: L, action: R, executeAction: z, batchActions: ee } = un({
+	}), { create: L, action: R, executeAction: z, batchActions: ee } = dn({
 		api: n,
 		deps: t,
 		state: s,
@@ -1193,7 +1211,7 @@ function fn(t) {
 	}
 	function W(e = !1) {
 		if (_) return _.promise;
-		if (e && (b = !0), !o.value || !b && s.meta && Date.now() - y < dn) return Promise.resolve();
+		if (e && (b = !0), !o.value || !b && s.meta && Date.now() - y < fn) return Promise.resolve();
 		let t = ++f, r = new AbortController(), i = (async () => {
 			try {
 				let e = await n.metadata(r.signal);
@@ -1269,37 +1287,37 @@ function fn(t) {
 	};
 }
 // src/features/registration/RegistrationPage.vue?vue&type=script&setup=true&lang.ts
-var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
+var mn = ["data-view"], hn = { class: "registration-launch" }, gn = {
 	class: "registration-summary",
 	"aria-label": "注册与本地邮箱概览"
-}, gn = {
+}, _n = {
 	class: "registration-launch-panel",
 	"aria-labelledby": "registration-launch-title"
-}, _n = { class: "registration-launcher" }, vn = ["disabled", "aria-describedby"], yn = ["value"], bn = { class: "registration-debug" }, xn = ["disabled", "title"], Sn = { class: "registration-hint registration-hint-bar" }, Cn = {
+}, vn = { class: "registration-launcher" }, yn = ["disabled", "aria-describedby"], bn = ["value"], xn = { class: "registration-debug" }, Sn = ["disabled", "title"], Cn = { class: "registration-hint registration-hint-bar" }, wn = {
 	id: "registrationEmailSupplyHint",
 	class: "registration-supply-note"
-}, wn = { class: "registration-dialog-title" }, Tn = { id: "registration-log-title" }, En = ["title"], Dn = { class: "registration-dialog-body" }, On = {
+}, Tn = { class: "registration-dialog-title" }, En = { id: "registration-log-title" }, Dn = ["title"], On = { class: "registration-dialog-body" }, kn = {
 	key: 0,
 	class: "registration-dialog-status"
-}, kn = {
+}, An = {
 	key: 1,
 	class: "registration-dialog-error",
 	role: "alert"
-}, An = { class: "registration-dialog-log" }, jn = {
+}, jn = { class: "registration-dialog-log" }, Mn = {
 	key: 3,
 	class: "registration-dialog-section"
-}, Mn = { class: "registration-dialog-actions" }, Nn = ["disabled"], Pn = ["href"], Fn = { key: 0 }, In = {
+}, Nn = { class: "registration-dialog-actions" }, Pn = ["disabled"], Fn = ["href"], In = { key: 0 }, Ln = {
 	key: 1,
 	class: "registration-dialog-error",
 	role: "alert"
-}, Ln = {
+}, Rn = {
 	key: 4,
 	class: "registration-dialog-section"
-}, Rn = ["href"], zn = { class: "registration-dialog-details" }, Bn = /* @__PURE__ */ t({
+}, zn = ["href"], Bn = { class: "registration-dialog-details" }, Vn = /* @__PURE__ */ t({
 	__name: "RegistrationPage",
 	props: { deps: {} },
 	setup(e, { expose: t }) {
-		let s = e, h = fn({
+		let s = e, h = pn({
 			...s.deps,
 			view: "launch"
 		}), { state: b } = h, S = w();
@@ -1479,12 +1497,12 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 		}), (t, r) => (n(), T("div", {
 			class: "registration-vue-page",
 			"data-view": _(b).view
-		}, [i(p("section", mn, [
-			p("dl", hn, [(n(!0), T(u, null, a(H.value, (e) => (n(), T("div", { key: e.label }, [p("dt", null, y(e.label), 1), p("dd", null, y(typeof e.value == "number" ? e.value.toLocaleString("zh-CN") : e.value), 1)]))), 128))]),
-			p("section", gn, [r[19] ||= p("h2", { id: "registration-launch-title" }, "新建注册批次", -1), p("form", {
+		}, [i(p("section", hn, [
+			p("dl", gn, [(n(!0), T(u, null, a(H.value, (e) => (n(), T("div", { key: e.label }, [p("dt", null, y(e.label), 1), p("dd", null, y(typeof e.value == "number" ? e.value.toLocaleString("zh-CN") : e.value), 1)]))), 128))]),
+			p("section", _n, [r[19] ||= p("h2", { id: "registration-launch-title" }, "新建注册批次", -1), p("form", {
 				novalidate: "",
 				onSubmit: g(ie, ["prevent"])
-			}, [p("div", _n, [
+			}, [p("div", vn, [
 				p("label", null, [r[15] ||= D("邮箱来源 ", -1), i(p("select", {
 					"onUpdate:modelValue": r[0] ||= (e) => k.value = e,
 					disabled: !_(b).meta || N.value || !I.value.length,
@@ -1492,7 +1510,7 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 				}, [r[14] ||= p("option", { value: "" }, "请选择本次邮箱来源", -1), (n(!0), T(u, null, a(I.value, (e) => (n(), T("option", {
 					key: String(e.value),
 					value: String(e.value)
-				}, y(e.label || e.value), 9, yn))), 128))], 8, vn), [[l, k.value]])]),
+				}, y(e.label || e.value), 9, bn))), 128))], 8, yn), [[l, k.value]])]),
 				p("label", null, [r[16] ||= D("注册数量", -1), i(p("input", {
 					"onUpdate:modelValue": r[1] ||= (e) => E.value = e,
 					min: "1",
@@ -1516,7 +1534,7 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 					void 0,
 					{ number: !0 }
 				]])]),
-				p("label", bn, [i(p("input", {
+				p("label", xn, [i(p("input", {
 					"onUpdate:modelValue": r[3] ||= (e) => A.value = e,
 					type: "checkbox"
 				}, null, 512), [[m, A.value]]), r[18] ||= D(" 调试模式", -1)]),
@@ -1525,8 +1543,8 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 					class: "registration-start",
 					disabled: _(b).creating || P.value || !k.value || !!L.value,
 					title: L.value || void 0
-				}, y(_(b).creating ? "提交中…" : "开始注册"), 9, xn)
-			]), p("p", Sn, [
+				}, y(_(b).creating ? "提交中…" : "开始注册"), 9, Sn)
+			]), p("p", Cn, [
 				R.value ? (n(), T("span", {
 					key: 0,
 					id: "registration-launch-hint",
@@ -1540,7 +1558,7 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 					"data-registration-source-retry": "",
 					onClick: r[4] ||= (e) => _(h).ensureMeta(!0)
 				}, "重试")) : c("", !0),
-				p("span", Cn, y(V.value), 1)
+				p("span", wn, y(V.value), 1)
 			])], 32)]),
 			j.value ? (n(), f(Xt, {
 				key: 0,
@@ -1584,17 +1602,17 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 			onCancel: r[12] ||= g((...e) => _(h).closeDetail && _(h).closeDetail(...e), ["prevent"]),
 			onClose: r[13] ||= (...e) => _(h).closeDetail && _(h).closeDetail(...e),
 			onClick: J
-		}, [p("header", null, [p("div", wn, [p("h2", Tn, "任务 #" + y(_(b).detail.id) + " 日志", 1), _(b).detail.job ? (n(), T(u, { key: 0 }, [_(b).detail.job.email ? (n(), T("span", {
+		}, [p("header", null, [p("div", Tn, [p("h2", En, "任务 #" + y(_(b).detail.id) + " 日志", 1), _(b).detail.job ? (n(), T(u, { key: 0 }, [_(b).detail.job.email ? (n(), T("span", {
 			key: 0,
 			class: "registration-dialog-email",
 			title: String(_(b).detail.job.email)
-		}, y(_(b).detail.job.email), 9, En)) : c("", !0), p("span", { class: d(["ui-badge registration-status-badge", `ui-badge--${K(_(b).detail.job)}`]) }, y(G(_(b).detail.job.debug_state === "paused" ? "debug_paused" : _(b).detail.job.display_status || _(b).detail.job.status)), 3)], 64)) : c("", !0)]), p("button", {
+		}, y(_(b).detail.job.email), 9, Dn)) : c("", !0), p("span", { class: d(["ui-badge registration-status-badge", `ui-badge--${K(_(b).detail.job)}`]) }, y(G(_(b).detail.job.debug_state === "paused" ? "debug_paused" : _(b).detail.job.display_status || _(b).detail.job.status)), 3)], 64)) : c("", !0)]), p("button", {
 			type: "button",
 			class: "ui-button registration-dialog-close",
 			onClick: r[9] ||= (...e) => _(h).closeDetail && _(h).closeDetail(...e)
-		}, "关闭")]), p("div", Dn, [
-			_(b).detail.loading ? (n(), T("p", On, "加载中…")) : c("", !0),
-			_(b).detail.error ? (n(), T("p", kn, y(_(b).detail.error), 1)) : c("", !0),
+		}, "关闭")]), p("div", On, [
+			_(b).detail.loading ? (n(), T("p", kn, "加载中…")) : c("", !0),
+			_(b).detail.error ? (n(), T("p", An, y(_(b).detail.error), 1)) : c("", !0),
 			["ready", "stale"].includes(_(b).detail.job?.diagnostic_state) ? (n(), f(ee, {
 				key: 2,
 				diagnostic: _(b).detail.job.diagnostic,
@@ -1608,31 +1626,31 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 				"revision",
 				"raw"
 			])) : c("", !0),
-			p("pre", An, y(_(b).detail.log || "（暂无日志）"), 1),
-			_(b).detail.debug?.enabled ? (n(), T("div", jn, [
+			p("pre", jn, y(_(b).detail.log || "（暂无日志）"), 1),
+			_(b).detail.debug?.enabled ? (n(), T("div", Mn, [
 				r[20] ||= p("strong", null, "网络调试", -1),
-				p("div", Mn, [
+				p("div", Nn, [
 					p("button", {
 						type: "button",
 						class: "ui-button",
 						disabled: _(b).detail.comparing,
 						onClick: se
-					}, "与同批成功任务对比", 8, Nn),
+					}, "与同批成功任务对比", 8, Pn),
 					p("a", {
 						class: "ui-link",
 						href: `/api/jobs/${_(b).detail.id}/debug/har`,
 						download: ""
-					}, "下载脱敏 HAR", 8, Pn),
+					}, "下载脱敏 HAR", 8, Fn),
 					p("button", {
 						type: "button",
 						class: "ui-button ui-button--primary",
 						onClick: r[11] ||= (e) => _(h).action(`/api/jobs/${_(b).detail.id}/debug/release`, { action: "finish" })
 					}, "结束调试并收口")
 				]),
-				_(b).detail.comparison ? (n(), T("pre", Fn, y(typeof _(b).detail.comparison == "object" ? JSON.stringify(_(b).detail.comparison, null, 2) : _(b).detail.comparison), 1)) : c("", !0),
-				_(b).detail.compareError ? (n(), T("p", In, y(_(b).detail.compareError), 1)) : c("", !0)
+				_(b).detail.comparison ? (n(), T("pre", In, y(typeof _(b).detail.comparison == "object" ? JSON.stringify(_(b).detail.comparison, null, 2) : _(b).detail.comparison), 1)) : c("", !0),
+				_(b).detail.compareError ? (n(), T("p", Ln, y(_(b).detail.compareError), 1)) : c("", !0)
 			])) : c("", !0),
-			_(b).detail.diagnostics?.captured ? (n(), T("div", Ln, [
+			_(b).detail.diagnostics?.captured ? (n(), T("div", Rn, [
 				r[22] ||= p("strong", null, "失败诊断", -1),
 				_(b).detail.diagnostics.screenshot_url ? (n(), T("a", {
 					key: 0,
@@ -1640,15 +1658,15 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 					href: String(_(b).detail.diagnostics.screenshot_url),
 					target: "_blank",
 					rel: "noopener"
-				}, "打开失败截图", 8, Rn)) : c("", !0),
-				p("details", zn, [r[21] ||= p("summary", null, "完整诊断证据", -1), p("pre", null, y(typeof _(b).detail.diagnostics == "object" ? JSON.stringify(_(b).detail.diagnostics, null, 2) : _(b).detail.diagnostics), 1)])
+				}, "打开失败截图", 8, zn)) : c("", !0),
+				p("details", Bn, [r[21] ||= p("summary", null, "完整诊断证据", -1), p("pre", null, y(typeof _(b).detail.diagnostics == "object" ? JSON.stringify(_(b).detail.diagnostics, null, 2) : _(b).detail.diagnostics), 1)])
 			])) : c("", !0)
-		])], 544)], 8, pn));
+		])], 544)], 8, mn));
 	}
 });
 // src/registration.ts
-function Vn(e, t = {}) {
-	let n = b(Bn, { deps: {
+function Hn(e, t = {}) {
+	let n = b(Vn, { deps: {
 		...t,
 		api: t.api || Qt()
 	} }), r = n.mount(e);
@@ -1670,4 +1688,4 @@ function Vn(e, t = {}) {
 		destroy: () => n.unmount()
 	};
 }
-export { Vn as mountRegistration };
+export { Hn as mountRegistration };

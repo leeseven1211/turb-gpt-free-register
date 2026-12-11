@@ -1,7 +1,8 @@
 import {flushPromises,mount} from '@vue/test-utils';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import RegistrationPage from './RegistrationPage.vue';
-import type {JobProgressResponse, JobsResponse, RegistrationApi, RegistrationJob} from '../../api/registration';
+import {createRegistrationApi, type JobProgressResponse, type JobsResponse, type RegistrationApi, type RegistrationJob} from '../../api/registration';
+import type {RegistrationHandle} from './contracts';
 const wrappers:ReturnType<typeof mount>[]=[];
 function setup(initialJobs: {items?: RegistrationJob[]; total?: number} = {
  items:[{id:'9007199254740993',email:'long-address@example.test',email_source:'outlook',status:'failed',error_message:'raw diagnostic details that must remain available only in expansion'}],
@@ -22,8 +23,52 @@ function launchBatch(api: RegistrationApi, id: string, items: RegistrationJob[])
   vi.mocked(api.jobs).mockResolvedValue({progress_batch:{batch_id:id,items}});
 }
 beforeEach(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};vi.spyOn(window,'scrollTo').mockImplementation(()=>{});});
-afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());document.body.replaceChildren();});
+afterEach(()=>{wrappers.splice(0).forEach(w=>w.unmount());document.body.replaceChildren();vi.unstubAllGlobals();});
 describe('注册启动与列表退役',()=>{
+ it('批次轻量读取保留原查询与回退信号，隐藏后丢弃迟到补读',async()=>{
+  const json=(value:unknown)=>new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json'}});
+  let finishFallback!: (response:Response)=>void;
+  const fallback=new Promise<Response>(resolve=>{finishFallback=resolve;});
+  const fetch=vi.fn<typeof globalThis.fetch>(async input=>{
+   const path=String(input);
+   if(path==='/api/email-sources')return json({sources:[],registration_drivers:[]});
+   const url=new URL(path,'http://registration.test');
+   if(url.pathname!=='/api/jobs')throw new Error('测试未声明请求 '+path);
+   const batchId=url.searchParams.get('progress_batch_id');
+   if(batchId==='')return json({progress_batch:null,progress_batches:[]});
+   if(batchId==='missing-batch')return json({progress_batch:null,progress_batches:[{batch_id:'next-batch',items:[]}]});
+   if(batchId==='next-batch')return fallback;
+   throw new Error('测试未声明批次 '+batchId);
+  });
+  vi.stubGlobal('fetch',fetch);
+
+  const wrapper=mount(RegistrationPage,{attachTo:document.body,props:{deps:{api:createRegistrationApi(),visible:true}}});
+  wrappers.push(wrapper);
+  const page=wrapper.vm as unknown as Pick<RegistrationHandle,'load'|'setVisible'>;
+  const requests=()=>fetch.mock.calls.filter(([url])=>String(url).startsWith('/api/jobs?'));
+  await page.load();
+  const reading=page.load({page:2,page_size:999,status:'running',email:'历史 +&',progress_batch_id:' missing-batch '});
+  await flushPromises();
+
+  const prefix='/api/jobs?paged=1';
+  const filters='&page=2&page_size=500&status=running&id=&email=%E5%8E%86%E5%8F%B2+%2B%26&email_source=&proxy=&error=&date_from=&date_to=';
+  expect(requests().map(([url])=>url)).toEqual([
+   prefix+'&page=1&page_size=20&status=&id=&email=&email_source=&proxy=&error=&date_from=&date_to=&view=batch&progress_batch_id=&refresh_generation=1&progress_detail=0',
+   prefix+filters+'&view=batch&progress_batch_id=missing-batch&refresh_generation=2&progress_detail=0',
+   prefix+filters+'&view=batch&progress_batch_id=next-batch&refresh_generation=2&progress_detail=0',
+  ]);
+  const signal=requests()[1]?.[1]?.signal;
+  expect(signal).toBeInstanceOf(AbortSignal);
+  expect(requests()[2]?.[1]?.signal).toBe(signal);
+  expect(signal?.aborted).toBe(false);
+  page.setVisible(false);
+  expect(signal?.aborted).toBe(true);
+  finishFallback(json({progress_batch:{batch_id:'next-batch',items:[{id:7,email:'late@example.test',status:'failed'}]}}));
+  await reading;
+  await flushPromises();
+  expect(wrapper.text()).not.toContain('late@example.test');
+  expect(requests()).toHaveLength(3);
+ });
  it('旧任务视图输入打开启动页且不再渲染独立任务表',async()=>{
   const {wrapper,api}=setup();await flushPromises();
   expect(wrapper.get('.registration-launch-panel').isVisible()).toBe(true);

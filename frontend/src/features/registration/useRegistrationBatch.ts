@@ -1,7 +1,8 @@
 import type {ComputedRef} from 'vue';
 import {isAbort} from '../../api/client';
 import {taskId} from '../../api/taskIds';
-import type {RegistrationApi,RegistrationId} from '../../api/registration';
+import type {JobsResponse,RegistrationApi,RegistrationId} from '../../api/registration';
+import {readRegistrationBatchPage} from '../../api/registrationBatchRead';
 import type {RegistrationLoadOptions,RegistrationQuery} from './contracts';
 import {activeStatuses,batchString,emptyQuery,message,type RegistrationMutationState,type RegistrationOwnerState} from './registrationState';
 
@@ -60,12 +61,18 @@ export function useRegistrationBatch({api,state,active,mutations}:RegistrationBa
     const promise=(async()=>{
       try{
         for(let correction=0;correction<2;correction++){
-          const params:Record<string,string|number>={paged:1,...state.query,view:requestView==='tasks'?'table':'batch',
-            progress_batch_id:state.batchId,refresh_generation:generation};
-          // 轮询只要轻量列表；进度明细按需从 /api/jobs/<id>/progress 读取。
-          if(requestView==='launch'||options.automatic)params.progress_detail=0;
-          if(requestView==='tasks'&&options.automatic&&facetsSignature===signature&&Date.now()-facetsAt<30000)params.include_facets=0;
-          const result=await api.jobs(params,controller.signal);
+          let result:JobsResponse;
+          if(requestView==='launch'){
+            result=await readRegistrationBatchPage(api,{
+              listQuery:{...state.query},batchId:state.batchId,refreshGeneration:generation,
+            },controller.signal);
+          }else{
+            const params:Record<string,string|number>={paged:1,...state.query,view:'table',
+              progress_batch_id:state.batchId,refresh_generation:generation};
+            if(options.automatic)params.progress_detail=0;
+            if(options.automatic&&facetsSignature===signature&&Date.now()-facetsAt<30000)params.include_facets=0;
+            result=await api.jobs(params,controller.signal);
+          }
           if(!valid())return;
           if(Object.prototype.hasOwnProperty.call(result,'status_counts'))state.statusCounts=result.status_counts||{};
           if(requestView==='launch'){
