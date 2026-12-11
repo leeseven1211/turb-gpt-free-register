@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createAccountsApi} from './accounts';
+import {createAccountsApi, findAccountOperationReceipt} from './accounts';
 import {createAccountQueryAdapter, type AccountQueryAdapter} from '../features/accounts/queryAdapter';
 import {runAccountScript} from '../shared/legacyAccountScriptsTestSupport';
 
@@ -162,4 +162,22 @@ describe('账号列表 HTTP 读契约', () => {
     await expect(api.statuses(query.normalize(), 1, 10)).rejects.toBe(failure);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+});
+
+it('按原请求编号读取账号受理回执，保留大 ID 和空 Run', async () => {
+  const send = vi.fn().mockResolvedValue({
+    ok: true, found: true, items: [{task_id: '9007199254740993', run_id: 72}, {task_id: 11, run_id: '0'}],
+  });
+  await expect(findAccountOperationReceipt('fixture-request-key', send)).resolves.toEqual([
+    {task_id: '9007199254740993', run_id: 72}, {task_id: 11, run_id: null},
+  ]);
+  expect(send).toHaveBeenCalledExactlyOnceWith('/api/accounts/operation-receipt', {
+    method: 'GET', cache: 'no-store', headers: {'X-Account-Request-Key': 'fixture-request-key'},
+  });
+});
+
+it('拒绝 found 与回执条目数不一致的响应', async () => {
+  const send = vi.fn().mockResolvedValue({ok: true, found: true, items: []});
+  await expect(findAccountOperationReceipt('fixture-request-key', send)).rejects.toThrow('回执格式无效');
+  expect(send).toHaveBeenCalledTimes(1);
 });

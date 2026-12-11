@@ -1,6 +1,7 @@
 import type {components} from './accounts-schema';
 import {ApiError, request} from './client';
 import type {AccountQuerySerializer, AccountQuerySpec} from './accounts/query';
+import {optionalTaskId, taskId, type TaskId} from './taskIds';
 
 export type AccountTeamMembershipItem = components['schemas']['AccountTeamMembership'];
 export type AccountRow = components['schemas']['AccountRow'];
@@ -48,6 +49,27 @@ function importEnvelope(value: unknown): value is AccountImportReceipt {
 }
 function malformedImport(): never {
   throw new ApiError('账号导入返回了无效的响应，请重试。', 200, 'account_import_response_invalid');
+}
+
+export const accountRequestKeyHeader = 'X-Account-Request-Key';
+
+export interface AccountOperationReceipt {
+  task_id: TaskId;
+  run_id: TaskId | null;
+}
+
+export async function findAccountOperationReceipt(
+  key: components['schemas']['AccountOperationRequestKey'],
+  send: (path: string, options?: RequestInit) => Promise<unknown> = request,
+): Promise<AccountOperationReceipt[]> {
+  const result = await send('/api/accounts/operation-receipt', {
+    method: 'GET',
+    cache: 'no-store',
+    headers: {[accountRequestKeyHeader]: key},
+  }) as Partial<components['schemas']['AccountOperationReceipts']>;
+  if (result?.ok !== true || typeof result.found !== 'boolean' || !Array.isArray(result.items)
+    || result.found !== (result.items.length > 0)) throw new Error('回执格式无效');
+  return result.items.map(item => ({task_id: taskId(item.task_id), run_id: optionalTaskId(item.run_id)}));
 }
 
 /** Validate the envelope only; never rewrite optional row projections or unknown enums. */

@@ -1,16 +1,16 @@
 import {readonly, shallowRef} from 'vue';
+import {findAccountOperationReceipt, type AccountOperationReceipt} from '../../api/accounts';
 import {ApiError} from '../../api/client';
-import {optionalTaskId, taskId, type TaskId} from '../../api/taskIds';
+import type {TaskId} from '../../api/taskIds';
 import type {AccountActionDependencies} from './actions';
 
-export const accountRequestKeyHeader = 'X-Account-Request-Key';
+export {accountRequestKeyHeader} from '../../api/accounts';
 const storageKey = 'turb_account_operation_receipts';
 const requestKeyPattern = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/;
 const waitMs = 10000;
 
 interface RequestReference {key: string; label: string; count: number; submittedAt: number}
-interface TaskReference {task_id: TaskId; run_id: TaskId | null}
-interface ReceiptEntry extends RequestReference {items: TaskReference[]; message: string; loading: boolean}
+interface ReceiptEntry extends RequestReference {items: AccountOperationReceipt[]; message: string; loading: boolean}
 
 function readStored(): RequestReference[] {
   try {
@@ -79,12 +79,7 @@ export function createAccountOperationReceipts(
     if (!entry || entry.loading) return;
     update(key, {loading: true});
     try {
-      const result = await base.request('/api/accounts/operation-receipt', {
-        method: 'GET', cache: 'no-store', headers: {[accountRequestKeyHeader]: key},
-      }) as {ok?: boolean; found?: boolean; items?: Record<string, unknown>[]};
-      if (result?.ok !== true || typeof result.found !== 'boolean' || !Array.isArray(result.items)
-        || result.found !== (result.items.length > 0)) throw new Error('回执格式无效');
-      const items = result.items.map(item => ({task_id: taskId(item.task_id), run_id: optionalTaskId(item.run_id)}));
+      const items = await findAccountOperationReceipt(key, (path, options) => base.request(path, options));
       update(key, {items, message: items.length
         ? `当前查到 ${items.length} 条任务回执`
         : '暂未查到任务回执，原请求可能仍在处理中。'});
@@ -92,7 +87,7 @@ export function createAccountOperationReceipts(
       update(key, {message: `回执查询失败：${cause instanceof Error ? cause.message : '请稍后再查'}`});
     } finally { update(key, {loading: false}); }
   }
-  async function open(item: TaskReference): Promise<void> {
+  async function open(item: AccountOperationReceipt): Promise<void> {
     try { await showTask(item.task_id, item.run_id); }
     catch (cause) { base.notify(`打开任务失败：${cause instanceof Error ? cause.message : '请稍后重试'}`); }
   }

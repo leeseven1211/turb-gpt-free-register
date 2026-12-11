@@ -43,6 +43,8 @@ Codex 路由按查询、状态修改、凭证下载和后台操作注册到同�
 
 账号列表和状态轮询在 API 客户端共用查询序列化器，分别调用列表与状态读取端点。API 层持有生成的查询类型别名和序列化接口；领域适配器保留视图范围、规范化、URL 回放及原查询类型出口，继续委托旧宿主的唯一实现。账号筛选的字段声明、查询规范化和 SQL 谓词有独立入口。[客户端](../../frontend/src/api/accounts.ts) · [客户端查询契约](../../frontend/src/api/accounts/query.ts) · [领域适配器](../../frontend/src/features/accounts/queryAdapter.ts) · [HTTP 路由](../../webui/routes/accounts.py) · [字段声明](../../contracts/account_filters.py) · [查询规范化](../../core/accounts/query.py) · [SQL 谓词](../../core/storage/accounts/query.py)
 
+账号受理结果未确认时，页面会话保留原请求键，用户可手动查询已受理的任务。账号 API 负责读取该回执并归一原 Task 和 Run 标识，查询结果继续由页内会话展示和打开。[回执 API](../../frontend/src/api/accounts.ts) · [页内回执](../../frontend/src/features/accounts/operationReceipts.ts)
+
 账号旧宿主按动作上下文、状态与套餐/优惠投影、悬浮详情、详情标记和动作转发分片，入口只初始化原兼容状态与监听。Vue 继续持有列表查询、选择和详情消费者；桥接闭包持有唯一实例、共享加载和导航代次，挂载依赖通过 getter 读取该闭包当前值。跨页动作沿用冻结的完整选区及旧邮箱快照。[宿主入口](../../webui/static/js/pages/accounts/page.js) · [动作上下文](../../webui/static/js/pages/accounts/legacy/action-context.js) · [悬浮详情](../../webui/static/js/pages/accounts/legacy/tooltip.js) · [详情标记](../../webui/static/js/pages/accounts/legacy/detail-markup.js) · [动作分派](../../webui/static/js/pages/accounts/legacy/action-dispatch.js) · [桥接](../../webui/static/js/pages/accounts/bridge.js) · [挂载依赖](../../webui/static/js/pages/accounts/mount-dependencies.js)
 
 配置 API 持有字段元数据、保存请求/响应及客户端接口类型，领域层持有草稿、密钥编辑、保存结果和 Vue 状态。原领域契约入口继续转导出传输类型。[配置客户端](../../frontend/src/api/config.ts) · [传输契约](../../frontend/src/api/config/contracts.ts) · [草稿契约](../../frontend/src/features/config/contracts.ts)

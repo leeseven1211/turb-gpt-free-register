@@ -3374,7 +3374,20 @@ function ni(e) {
 function ri() {
 	throw new ve("账号导入返回了无效的响应，请重试。", 200, "account_import_response_invalid");
 }
-function ii(e) {
+var ii = "X-Account-Request-Key";
+async function ai(e, t = q) {
+	let n = await t("/api/accounts/operation-receipt", {
+		method: "GET",
+		cache: "no-store",
+		headers: { [ii]: e }
+	});
+	if (n?.ok !== !0 || typeof n.found != "boolean" || !Array.isArray(n.items) || n.found !== n.items.length > 0) throw Error("回执格式无效");
+	return n.items.map((e) => ({
+		task_id: ye(e.task_id),
+		run_id: be(e.run_id)
+	}));
+}
+function oi(e) {
 	return {
 		async list(t, n, r, i, a) {
 			let o = e.toLegacy(t, {
@@ -3412,7 +3425,7 @@ function ii(e) {
 	};
 }
 // src/api/accountDetail.ts
-function ai() {
+function si() {
 	return { async roxyProfile(e, t) {
 		if (!/^[1-9]\d*$/.test(e)) throw Error("账号 ID 无效");
 		let n = await q(`/api/accounts/${encodeURIComponent(e)}/roxy-profile`, { signal: t });
@@ -3425,21 +3438,21 @@ function ai() {
 	} };
 }
 // src/features/accounts/operationReceipts.ts
-var oi = "X-Account-Request-Key", si = "turb_account_operation_receipts", ci = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/, li = 1e4;
-function ui() {
+var ci = "turb_account_operation_receipts", li = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/, ui = 1e4;
+function di() {
 	try {
-		let e = JSON.parse(sessionStorage.getItem(si) || "[]");
-		return Array.isArray(e) ? e.filter((e) => e && typeof e == "object" && typeof e.key == "string" && ci.test(e.key) && typeof e.label == "string" && Number.isSafeInteger(e.count) && e.count > 0 && Number.isSafeInteger(e.submittedAt) && e.submittedAt > 0) : [];
+		let e = JSON.parse(sessionStorage.getItem(ci) || "[]");
+		return Array.isArray(e) ? e.filter((e) => e && typeof e == "object" && typeof e.key == "string" && li.test(e.key) && typeof e.label == "string" && Number.isSafeInteger(e.count) && e.count > 0 && Number.isSafeInteger(e.submittedAt) && e.submittedAt > 0) : [];
 	} catch {
 		return [];
 	}
 }
-function di(e) {
+function fi(e) {
 	try {
-		sessionStorage.setItem(si, JSON.stringify(e));
+		sessionStorage.setItem(ci, JSON.stringify(e));
 	} catch {}
 }
-function fi(e) {
+function pi(e) {
 	return {
 		...e,
 		items: [],
@@ -3447,15 +3460,15 @@ function fi(e) {
 		loading: !1
 	};
 }
-function pi(e, t) {
-	let n = T(ui().map(fi)), r = (e, t) => {
+function mi(e, t) {
+	let n = T(di().map(pi)), r = (e, t) => {
 		n.value = n.value.map((n) => n.key === e ? {
 			...n,
 			...t
 		} : n);
 	};
 	function i(e) {
-		n.value = n.value.filter((t) => t.key !== e), di(ui().filter((t) => t.key !== e));
+		n.value = n.value.filter((t) => t.key !== e), fi(di().filter((t) => t.key !== e));
 	}
 	async function a(t, r, a) {
 		let o = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(16)), (e) => e.toString(16).padStart(2, "0")).join(""), s = {
@@ -3464,16 +3477,16 @@ function pi(e, t) {
 			count: r,
 			submittedAt: e.now().getTime()
 		};
-		di([s, ...ui()]);
+		fi([s, ...di()]);
 		let c;
 		try {
 			let e = new Promise((e, t) => {
-				c = setTimeout(() => t(/* @__PURE__ */ Error("等待受理超时")), li);
+				c = setTimeout(() => t(/* @__PURE__ */ Error("等待受理超时")), ui);
 			}), t = await Promise.race([a(o), e]);
 			return i(o), t;
 		} catch (r) {
 			if (r instanceof ve && (r.unavailableFeature || r.status >= 400 && r.status < 500 && r.status !== 408)) throw i(o), r;
-			n.value = [fi(s), ...n.value];
+			n.value = [pi(s), ...n.value];
 			let a = r instanceof ve ? `。${r.message}` : "";
 			e.notify(`${t}受理结果未确认，可在账号页查询回执${a}`);
 			return;
@@ -3486,19 +3499,10 @@ function pi(e, t) {
 		if (i && !i.loading) {
 			r(t, { loading: !0 });
 			try {
-				let n = await e.request("/api/accounts/operation-receipt", {
-					method: "GET",
-					cache: "no-store",
-					headers: { [oi]: t }
-				});
-				if (n?.ok !== !0 || typeof n.found != "boolean" || !Array.isArray(n.items) || n.found !== n.items.length > 0) throw Error("回执格式无效");
-				let i = n.items.map((e) => ({
-					task_id: ye(e.task_id),
-					run_id: be(e.run_id)
-				}));
+				let n = await ai(t, (t, n) => e.request(t, n));
 				r(t, {
-					items: i,
-					message: i.length ? `当前查到 ${i.length} 条任务回执` : "暂未查到任务回执，原请求可能仍在处理中。"
+					items: n,
+					message: n.length ? `当前查到 ${n.length} 条任务回执` : "暂未查到任务回执，原请求可能仍在处理中。"
 				});
 			} catch (e) {
 				r(t, { message: `回执查询失败：${e instanceof Error ? e.message : "请稍后再查"}` });
@@ -3525,8 +3529,8 @@ function pi(e, t) {
 	};
 }
 // src/features/accounts/queuedMailPolling.ts
-var mi = 30, hi = 10;
-function gi(e, t, n, r) {
+var hi = 30, gi = 10;
+function _i(e, t, n, r) {
 	let i = /* @__PURE__ */ new Set(), a;
 	function o() {
 		for (let e of [...i]) e();
@@ -3569,9 +3573,9 @@ function gi(e, t, n, r) {
 						let t = e.deactivation_mail_scan_status;
 						return typeof t == "string" && t !== "" && t !== "queued" && t !== "running";
 					});
-					(++n.attempts >= mi || r) && l.targets.delete(n);
+					(++n.attempts >= hi || r) && l.targets.delete(n);
 				}
-				s && (u - d >= hi || !l.targets.size) && (d = u, await r(() => t.refresh(i), () => n(o)));
+				s && (u - d >= gi || !l.targets.size) && (d = u, await r(() => t.refresh(i), () => n(o)));
 			}
 		} finally {
 			a === l && (a = void 0);
@@ -3583,7 +3587,7 @@ function gi(e, t, n, r) {
 	};
 }
 // src/features/accounts/queuedActions.ts
-var _i = {
+var vi = {
 	"plan-check": {
 		kind: "plan",
 		single: !0,
@@ -3624,24 +3628,24 @@ var _i = {
 		single: !1,
 		error: "批量扫描失败: "
 	}
-}, vi = {
+}, yi = {
 	plan: "plan_check",
 	live: "live_check",
 	token: "token_refresh",
 	mail: "deactivation_mail"
-}, yi = {
+}, bi = {
 	plan: "查套餐",
 	live: "查活",
 	token: "刷新 AT",
 	mail: "封号邮件扫描"
-}, bi = (e) => Object.prototype.hasOwnProperty.call(_i, e), xi = (e) => e instanceof Error ? e.message : "请求失败，请稍后重试。";
-function Si(e) {
+}, xi = (e) => Object.prototype.hasOwnProperty.call(vi, e), Si = (e) => e instanceof Error ? e.message : "请求失败，请稍后重试。";
+function Ci(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) throw Error("服务端响应格式无效");
 	let t = e;
 	if (t.ok === !1) throw Error(typeof t.error == "string" ? t.error : "请求失败");
 	return t;
 }
-function Ci(e) {
+function wi(e) {
 	if (e == null) return [];
 	if (!Array.isArray(e)) throw Error("服务端响应格式无效");
 	return e.map((e) => {
@@ -3654,18 +3658,18 @@ function Z(e) {
 	if (!Number.isSafeInteger(t) || t < 0) throw Error("服务端响应格式无效");
 	return t;
 }
-function wi(e) {
+function Ti(e) {
 	if (!Array.isArray(e?.accountIds)) throw Error("账号动作上下文不可用，请刷新后重试");
 	return [...new Set(e.accountIds.map((e) => {
 		if (typeof e != "string" || !/^[1-9]\d*$/.test(e) || !Number.isSafeInteger(Number(e))) throw Error("账号 ID 无效");
 		return Number(e);
 	}))];
 }
-function Ti(e) {
-	return Array.isArray(e) ? Object.freeze(e.map(Ti)) : e && typeof e == "object" ? Object.freeze(Object.fromEntries(Object.entries(e).map(([e, t]) => [e, Ti(t)]))) : e;
+function Ei(e) {
+	return Array.isArray(e) ? Object.freeze(e.map(Ei)) : e && typeof e == "object" ? Object.freeze(Object.fromEntries(Object.entries(e).map(([e, t]) => [e, Ei(t)]))) : e;
 }
-function Ei(e, t) {
-	return Ti({
+function Di(e, t) {
+	return Ei({
 		accountIds: t.map(String),
 		expectedEmails: { ...e.expectedEmails },
 		querySnapshot: e.querySnapshot,
@@ -3673,22 +3677,22 @@ function Ei(e, t) {
 		rowHints: []
 	});
 }
-function Di(e) {
-	let t = [...Ci(e.skipped), ...Ci(e.failed)].map((e) => String(e.reason || e.error || "").replace(/\s+/g, " ").trim()).filter(Boolean);
+function Oi(e) {
+	let t = [...wi(e.skipped), ...wi(e.failed)].map((e) => String(e.reason || e.error || "").replace(/\s+/g, " ").trim()).filter(Boolean);
 	return t.length ? `；${t.slice(0, 3).map((e) => e.length > 80 ? `${e.slice(0, 80)}…` : e).join("；")}${t.length > 3 ? `；另有 ${t.length - 3} 条原因` : ""}` : "";
 }
-function Oi(e, t) {
+function ki(e, t) {
 	let n = e.rowHints.find((e) => String(e.id) === String(t));
 	return String(n?.email || e.expectedEmails[String(t)] || "").trim() || String(t);
 }
-function ki(e) {
+function Ai(e) {
 	return Array.isArray(e) ? e.length : 0;
 }
-function Ai(e, t) {
-	let n = ki(e.started) + ki(e.queued) + ki(e.reused), r = Z(e.started_count) + Z(e.queued_count) + Z(e.reused_count);
+function ji(e, t) {
+	let n = Ai(e.started) + Ai(e.queued) + Ai(e.reused), r = Z(e.started_count) + Z(e.queued_count) + Z(e.reused_count);
 	return n > 0 || r > 0 || t && (e.accepted === !0 || e.started === !0);
 }
-function ji(e) {
+function Mi(e) {
 	let t = Array.isArray(e) ? e.filter((e) => e && typeof e == "object") : [], n = (e) => t.find((t) => t.key === e), r = n("ACCOUNT_AT_REFRESH_DRIVER"), i = String(r?.value || "protocol").trim().toLowerCase(), a = i === "browser_roxy" ? "browser_roxy" : [
 		"rust",
 		"sentinel_rs",
@@ -3699,8 +3703,8 @@ function ji(e) {
 		debugDescription: s ? "Roxy 刷新调试已开启：实际使用 Roxy 时将显示浏览器并全程抓包；失败保留窗口，可从任务日志查看现场并下载 HAR。" : ""
 	};
 }
-function Mi(e, t) {
-	let n = /* @__PURE__ */ new Set(), r = pi(e, t.openReceiptTask ?? t.openAccountTaskLog), i = !0, a = !1, o = 0, s = (e, t) => _i[e]?.single ? JSON.stringify([e, ...t.map(String)]) : e, c = (e) => !a && i && e === o && t.isOwnerActive(), l = gi(e, t, c, d);
+function Ni(e, t) {
+	let n = /* @__PURE__ */ new Set(), r = mi(e, t.openReceiptTask ?? t.openAccountTaskLog), i = !0, a = !1, o = 0, s = (e, t) => vi[e]?.single ? JSON.stringify([e, ...t.map(String)]) : e, c = (e) => !a && i && e === o && t.isOwnerActive(), l = _i(e, t, c, d);
 	function u() {
 		++o, l.stopWaiting();
 	}
@@ -3708,54 +3712,54 @@ function Mi(e, t) {
 		try {
 			n() && await t();
 		} catch (t) {
-			n() && e.notify(`请求已处理，但页面更新失败: ${xi(t)}`);
+			n() && e.notify(`请求已处理，但页面更新失败: ${Si(t)}`);
 		}
 	}
 	async function f(u, f, p = null) {
-		if (!bi(u)) throw Error(`未支持的账号动作：${u}`);
+		if (!xi(u)) throw Error(`未支持的账号动作：${u}`);
 		if (a || !i || e.canInvoke?.(u, p) === !1) return;
-		let m = _i[u], h, g, _ = o, v = () => c(_);
+		let m = vi[u], h, g, _ = o, v = () => c(_);
 		try {
-			let i = wi(f);
+			let i = Ti(f);
 			if (!i.length) {
 				e.notify("请先选择账号");
 				return;
 			}
 			if (m.single && i.length !== 1) throw Error("此操作只能选择一个账号");
-			let a = i.length === 1 ? Oi(f, i[0]) : "";
+			let a = i.length === 1 ? ki(f, i[0]) : "";
 			if (h = s(u, i), n.has(h)) {
 				h = void 0;
 				return;
 			}
 			n.add(h);
-			let o = Ei(f, i), c = (t) => {
+			let o = Di(f, i), c = (t) => {
 				g = e.beginBusy?.(u, p, t) || void 0;
 			}, y = async (t, n, r) => {
 				let i = {}, a = { method: "POST" };
-				r && (i[oi] = r), n !== void 0 && (i["Content-Type"] = "application/json", a.body = JSON.stringify(n)), (r || n !== void 0) && (a.headers = i);
-				let o = Si(await e.request(t, a));
+				r && (i[ii] = r), n !== void 0 && (i["Content-Type"] = "application/json", a.body = JSON.stringify(n)), (r || n !== void 0) && (a.headers = i);
+				let o = Ci(await e.request(t, a));
 				if (r && o.ok !== !0) throw Error("服务端响应格式无效");
 				return o;
-			}, b = (e, t, n) => r.submit(yi[e], i.length, (e) => y(t, n, e));
+			}, b = (e, t, n) => r.submit(bi[e], i.length, (e) => y(t, n, e));
 			if (m.kind === "plan") {
 				c("查询中…");
 				let n;
 				try {
 					n = await b("plan", m.single ? "/api/accounts/check-plan" : "/api/accounts/check-plan-bulk", m.single ? { account_id: i[0] } : { account_ids: i });
 				} catch (n) {
-					e.notify(m.error + xi(n)), m.single && v() && t.pollStatuses(o).catch((t) => {
-						v() && e.notify(`套餐状态读取失败: ${xi(t)}`);
+					e.notify(m.error + Si(n)), m.single && v() && t.pollStatuses(o).catch((t) => {
+						v() && e.notify(`套餐状态读取失败: ${Si(t)}`);
 					});
 					return;
 				}
 				if (!n) return;
 				let r = Z(n.failed_count);
-				e.notify(m.single ? String(n.message || "套餐查询已加入后台队列") : `已入队 ${Z(n.started_count)} 个，查询中跳过 ${Z(n.busy_count)} 个${r ? `，入队失败 ${r} 个` : ""}${Ci(n.skipped).length ? `，跳过 ${Ci(n.skipped).length} 个` : ""}${Di(n)}`), Ai(n, m.single) && d(() => Y({
+				e.notify(m.single ? String(n.message || "套餐查询已加入后台队列") : `已入队 ${Z(n.started_count)} 个，查询中跳过 ${Z(n.busy_count)} 个${r ? `，入队失败 ${r} 个` : ""}${wi(n.skipped).length ? `，跳过 ${wi(n.skipped).length} 个` : ""}${Oi(n)}`), ji(n, m.single) && d(() => Y({
 					openTasks: t.openTasks,
 					openTask: t.openAccountTaskLog
 				}, {
 					single: m.single,
-					type: vi[m.kind],
+					type: yi[m.kind],
 					target: a || void 0,
 					result: n
 				}), v), d(() => t.pollStatuses(o), v);
@@ -3768,13 +3772,13 @@ function Mi(e, t) {
 					driver: t.configuredLiveCheckDriver()
 				});
 				if (!s) return;
-				let l = Ci(s.skipped).length, u = Z(s.failed_count);
-				e.notify(`查活已入队 ${Z(s.started_count)} 个，忙碌 ${Z(s.busy_count)} 个${u ? `，失败 ${u}` : ""}${l ? `，跳过 ${l}` : ""}（配置驱动：${t.configuredLiveCheckDriver() || "默认"}，实际驱动：${s.live_check_driver || "未知"}）${Di(s)}`), Ai(s, m.single) && d(() => Y({
+				let l = wi(s.skipped).length, u = Z(s.failed_count);
+				e.notify(`查活已入队 ${Z(s.started_count)} 个，忙碌 ${Z(s.busy_count)} 个${u ? `，失败 ${u}` : ""}${l ? `，跳过 ${l}` : ""}（配置驱动：${t.configuredLiveCheckDriver() || "默认"}，实际驱动：${s.live_check_driver || "未知"}）${Oi(s)}`), ji(s, m.single) && d(() => Y({
 					openTasks: t.openTasks,
 					openTask: t.openAccountTaskLog
 				}, {
 					single: m.single,
-					type: vi[m.kind],
+					type: yi[m.kind],
 					target: a || void 0,
 					result: s
 				}), v), d(() => t.refresh(o), v), d(() => t.refreshSummary(), v);
@@ -3785,18 +3789,18 @@ function Mi(e, t) {
 				} catch {
 					r = t.fallbackConfig();
 				}
-				let l = ji(r), f = i.length === 1 ? "这个账号" : `选中的 ${i.length} 个账号`;
+				let l = Mi(r), f = i.length === 1 ? "这个账号" : `选中的 ${i.length} 个账号`;
 				if (!await e.confirm(`确定刷新${f}的 AT 吗？\n\n${l.description}${l.debugDescription ? `\n\n${l.debugDescription}` : ""}${i.length > 1 ? `\n\n并发线程数：${n}` : ""}`)) return;
 				t.updateBusyLabel?.(u, p, "刷新中…");
 				let h = await b("token", "/api/accounts/refresh-token-bulk", { account_ids: i });
 				if (!h) return;
-				let g = Ci(h.skipped).length, _ = Z(h.failed_count);
-				e.notify(`刷新AT已入队 ${Z(h.started_count)} 个，忙碌 ${Z(h.busy_count)} 个${_ ? `，失败 ${_}` : ""}${g ? `，跳过 ${g}` : ""}${Di(h)}`), Ai(h, m.single) && d(() => Y({
+				let g = wi(h.skipped).length, _ = Z(h.failed_count);
+				e.notify(`刷新AT已入队 ${Z(h.started_count)} 个，忙碌 ${Z(h.busy_count)} 个${_ ? `，失败 ${_}` : ""}${g ? `，跳过 ${g}` : ""}${Oi(h)}`), ji(h, m.single) && d(() => Y({
 					openTasks: t.openTasks,
 					openTask: t.openAccountTaskLog
 				}, {
 					single: m.single,
-					type: vi[m.kind],
+					type: yi[m.kind],
 					target: a || void 0,
 					result: h
 				}), v), d(() => t.refresh(o), v), d(() => t.refreshSummary(), v);
@@ -3805,26 +3809,26 @@ function Mi(e, t) {
 				let n = await b("mail", m.single ? `/api/accounts/${i[0]}/check-deactivation-mail` : "/api/accounts/check-deactivation-mail-bulk", m.single ? void 0 : { account_ids: i });
 				if (!n) return;
 				let r = Z(n.started_count);
-				e.notify(m.single ? "封号邮件扫描已入队；不会刷新 AT" : `已入队 ${r} 个，跳过 ${Z(n.skipped_count)} 个；不会刷新 AT${Di(n)}`), Ai(n, m.single) && d(() => Y({
+				e.notify(m.single ? "封号邮件扫描已入队；不会刷新 AT" : `已入队 ${r} 个，跳过 ${Z(n.skipped_count)} 个；不会刷新 AT${Oi(n)}`), ji(n, m.single) && d(() => Y({
 					openTasks: t.openTasks,
 					openTask: t.openAccountTaskLog
 				}, {
 					single: m.single,
-					type: vi[m.kind],
+					type: yi[m.kind],
 					target: a || void 0,
 					result: n
 				}), v);
-				let s = new Set(r ? Ci(n.started).map((e) => String(e.id ?? e.account_id)) : []), u = m.single ? i : i.filter((e) => s.has(String(e)));
+				let s = new Set(r ? wi(n.started).map((e) => String(e.id ?? e.account_id)) : []), u = m.single ? i : i.filter((e) => s.has(String(e)));
 				d(() => l.readResults(u, o, _), v);
 			}
 		} catch (t) {
-			e.notify(m.error + xi(t));
+			e.notify(m.error + Si(t));
 		} finally {
 			h && n.delete(h), g?.();
 		}
 	}
 	return {
-		isSupported: bi,
+		isSupported: xi,
 		invoke: f,
 		receipts: r.view,
 		isPending: (e, t) => n.has(s(e, t.accountIds)),
@@ -3837,7 +3841,7 @@ function Mi(e, t) {
 	};
 }
 // src/features/accounts/setupActions.ts
-var Ni = {
+var Pi = {
 	password: {
 		label: "补密码",
 		type: "password_setup"
@@ -3862,14 +3866,14 @@ var Ni = {
 		label: "补全账号",
 		type: "account_completion"
 	}
-}, Pi = {
+}, Fi = {
 	addPasswordSelectedAccounts: "password",
 	addTwofaSelectedAccounts: "twofa",
 	changePasswordSelectedAccounts: "password_change",
 	resetPasswordSelectedAccounts: "password_reset",
 	changeTwofaSelectedAccounts: "twofa_change",
 	completeSelectedAccounts: "complete"
-}, Fi = /* @__PURE__ */ new Set([
+}, Ii = /* @__PURE__ */ new Set([
 	"account-setup",
 	"setupSelectedAccounts",
 	"codex-stop",
@@ -3880,8 +3884,8 @@ var Ni = {
 	"uploadSelectedCodexSub2",
 	"account-registration-retry",
 	"retryAccountRegistration"
-]), Ii = (e, t) => Object.prototype.hasOwnProperty.call(e, t);
-function Li(e) {
+]), Li = (e, t) => Object.prototype.hasOwnProperty.call(e, t);
+function Ri(e) {
 	let t = e.indexOf(":");
 	return t < 0 ? {
 		name: e,
@@ -3891,11 +3895,11 @@ function Li(e) {
 		value: e.slice(t + 1)
 	};
 }
-function Ri(e) {
-	let { name: t, value: n } = Li(e);
-	return t === "account-action" ? Ii(Ni, n) : t === "account-registration-task" ? /^[1-9]\d*$/.test(n) : !e.includes(":") && (Fi.has(t) || Ii(Pi, t));
+function zi(e) {
+	let { name: t, value: n } = Ri(e);
+	return t === "account-action" ? Li(Pi, n) : t === "account-registration-task" ? /^[1-9]\d*$/.test(n) : !e.includes(":") && (Ii.has(t) || Li(Fi, t));
 }
-function zi(e, t = !1) {
+function Bi(e, t = !1) {
 	if (!e || typeof e != "object" || Array.isArray(e)) throw Error("服务端响应格式无效");
 	let n = e;
 	if (t && n.ok === !1) throw Error(typeof n.error == "string" ? n.error : "请求失败");
@@ -3904,19 +3908,19 @@ function zi(e, t = !1) {
 function Q(e) {
 	if (e == null) return [];
 	if (!Array.isArray(e)) throw Error("服务端响应格式无效");
-	return e.map((e) => zi(e));
+	return e.map((e) => Bi(e));
 }
 function $(e) {
 	let t = Number(e || 0);
 	if (!Number.isSafeInteger(t) || t < 0) throw Error("服务端响应格式无效");
 	return t;
 }
-function Bi(e) {
-	return Array.isArray(e) ? Object.freeze(e.map(Bi)) : e && typeof e == "object" ? Object.freeze(Object.fromEntries(Object.entries(e).map(([e, t]) => [e, Bi(t)]))) : e;
-}
 function Vi(e) {
+	return Array.isArray(e) ? Object.freeze(e.map(Vi)) : e && typeof e == "object" ? Object.freeze(Object.fromEntries(Object.entries(e).map(([e, t]) => [e, Vi(t)]))) : e;
+}
+function Hi(e) {
 	if (!Array.isArray(e?.accountIds)) throw Error("账号动作上下文不可用，请刷新后重试");
-	return Bi({
+	return Vi({
 		accountIds: [...new Set(e.accountIds.map((e) => {
 			if (typeof e != "string" || !/^[1-9]\d*$/.test(e) || !Number.isSafeInteger(Number(e))) throw Error("账号 ID 无效");
 			return e;
@@ -3927,9 +3931,9 @@ function Vi(e) {
 		rowHints: e.rowHints
 	});
 }
-function Hi(e) {
+function Ui(e) {
 	let t = Q(e.started), n = Q(e.reused), r = Q(e.skipped);
-	return Bi({
+	return Vi({
 		started: t,
 		reused: n,
 		skipped: r,
@@ -3938,45 +3942,45 @@ function Hi(e) {
 		skipped_count: $(e.skipped_count ?? r.length)
 	});
 }
-function Ui(e) {
+function Wi(e) {
 	return `注册重跑：已创建 ${e.started_count} 个，进行中 ${e.reused_count} 个，跳过 ${e.skipped_count} 个`;
 }
-var Wi = {
+var Gi = {
 	registration: "registration",
 	registration_resume: "registration_resume",
 	codex: "codex_retry",
 	twofa: "account_setup_retry",
 	plan_check: "plan_check"
 };
-function Gi(e) {
+function Ki(e) {
 	return e && typeof e == "object" && !Array.isArray(e) ? e : null;
 }
-function Ki(e) {
+function qi(e) {
 	return ["skipped", "failed"].some((t) => Array.isArray(e[t]) && e[t].length > 0 || Number(e[`${t}_count`] || 0) > 0) ? zn(e) : "";
 }
-function qi(e, t = [
+function Ji(e, t = [
 	"started",
 	"queued",
 	"reused"
 ], n = !1) {
-	let r = Gi(e);
+	let r = Ki(e);
 	return r ? Pn(e) ? !0 : t.some((e) => Array.isArray(r[e]) && r[e].length > 0) || t.some((e) => Number(r[`${e}_count`] || 0) > 0) || r.accepted === !0 && n : !1;
 }
-function Ji(e) {
-	let t = Gi(e);
+function Yi(e) {
+	let t = Ki(e);
 	if (!t) return [];
-	let n = [t.retry_action, ...["started", "reused"].flatMap((e) => Array.isArray(t[e]) ? t[e].map((e) => Gi(e)?.retry_action) : [])];
-	return [...new Set(n.filter((e) => typeof e == "string" && e in Wi).map((e) => Wi[e]))];
+	let n = [t.retry_action, ...["started", "reused"].flatMap((e) => Array.isArray(t[e]) ? t[e].map((e) => Ki(e)?.retry_action) : [])];
+	return [...new Set(n.filter((e) => typeof e == "string" && e in Gi).map((e) => Gi[e]))];
 }
-function Yi(e, t, n) {
-	let r = Gi(e);
+function Xi(e, t, n) {
+	let r = Ki(e);
 	if (!n) return r?.registration_resume ? "registration_resume" : t;
 	let i = Array.isArray(r?.started) ? r.started : [], a = /* @__PURE__ */ new Set();
-	return i.length ? (i.some((e) => Gi(e)?.registration_resume) && a.add("registration_resume"), i.some((e) => !Gi(e)?.registration_resume) && a.add(t)) : Number(r?.started_count || 0) > 0 && a.add(t), [...a].join(",");
+	return i.length ? (i.some((e) => Ki(e)?.registration_resume) && a.add("registration_resume"), i.some((e) => !Ki(e)?.registration_resume) && a.add(t)) : Number(r?.started_count || 0) > 0 && a.add(t), [...a].join(",");
 }
-var Xi = (e) => e instanceof Error ? e.message : "请求失败，请稍后重试。", Zi = (e) => e === "account-registration-retry" || e === "retryAccountRegistration", Qi = (e) => e.startsWith("account-") || e.startsWith("codex-");
-function $i(e, t) {
-	let n = /* @__PURE__ */ new Set(), r = /* @__PURE__ */ new Set(), i = (e, t) => Qi(Li(e).name) ? JSON.stringify([e, ...t]) : e;
+var Zi = (e) => e instanceof Error ? e.message : "请求失败，请稍后重试。", Qi = (e) => e === "account-registration-retry" || e === "retryAccountRegistration", $i = (e) => e.startsWith("account-") || e.startsWith("codex-");
+function ea(e, t) {
+	let n = /* @__PURE__ */ new Set(), r = /* @__PURE__ */ new Set(), i = (e, t) => $i(Ri(e).name) ? JSON.stringify([e, ...t]) : e;
 	async function a(e, n) {
 		let r = e.length === 1 ? e[0] : void 0, i = r && n.rowHints.find((e) => String(e.id) === String(r.account_id)), a = Pn(r);
 		await t.openTasks({
@@ -3989,23 +3993,23 @@ function $i(e, t) {
 		try {
 			await t();
 		} catch (t) {
-			e.notify(`请求已处理，但页面更新失败: ${Xi(t)}`);
+			e.notify(`请求已处理，但页面更新失败: ${Zi(t)}`);
 		}
 	}
 	function s(e, n) {
-		n && qi(n.result, n.type === "sub2api_manual_upload" ? ["queued"] : void 0, n.single) && o(() => Y(t, n)), o(() => t.refresh(e));
+		n && Ji(n.result, n.type === "sub2api_manual_upload" ? ["queued"] : void 0, n.single) && o(() => Y(t, n)), o(() => t.refresh(e));
 	}
 	async function c(c, l, u = null) {
-		if (!Ri(c)) throw Error(`未支持的账号动作：${Li(c).name}`);
+		if (!zi(c)) throw Error(`未支持的账号动作：${Ri(c).name}`);
 		if (e.canInvoke?.(c, u) === !1) return;
-		let { name: d, value: f } = Li(c), p = d === "account-action" ? f : Ii(Pi, d) ? Pi[d] : void 0, m = p ? Ni[p] : void 0, h, g, _ = [], v = !1, y = m ? `${m.label}失败: ` : d.includes("setup") || d === "setupSelectedAccounts" ? "补齐账号配置失败: " : d === "codex-stop" ? "停止失败: " : d === "codex-reset-retrying" ? "重置失败: " : d === "codex-retry" ? "触发补跑失败: " : d === "stopSelectedCodex" ? "停止选中补跑失败: " : d === "retrySelectedCodex" ? "批量补跑失败: " : d === "uploadSelectedCodexSub2" ? "批量上传 sub2 失败: " : "注册重跑提交失败: ";
+		let { name: d, value: f } = Ri(c), p = d === "account-action" ? f : Li(Fi, d) ? Fi[d] : void 0, m = p ? Pi[p] : void 0, h, g, _ = [], v = !1, y = m ? `${m.label}失败: ` : d.includes("setup") || d === "setupSelectedAccounts" ? "补齐账号配置失败: " : d === "codex-stop" ? "停止失败: " : d === "codex-reset-retrying" ? "重置失败: " : d === "codex-retry" ? "触发补跑失败: " : d === "stopSelectedCodex" ? "停止选中补跑失败: " : d === "retrySelectedCodex" ? "批量补跑失败: " : d === "uploadSelectedCodexSub2" ? "批量上传 sub2 失败: " : "注册重跑提交失败: ";
 		try {
-			let y = Vi(l), b = y.accountIds.map(Number), x = b[0];
+			let y = Hi(l), b = y.accountIds.map(Number), x = b[0];
 			if (!b.length) {
 				e.notify("请先选择账号");
 				return;
 			}
-			if (Qi(d) && b.length !== 1) throw Error("此操作只能选择一个账号");
+			if ($i(d) && b.length !== 1) throw Error("此操作只能选择一个账号");
 			let S = y.rowHints.find((e) => String(e.id) === String(x)), C = y.expectedEmails[String(x)] || S?.email || "", w = S?.email || C || `账号 #${x}`;
 			if (d === "account-registration-task") {
 				await a([{
@@ -4015,7 +4019,7 @@ function $i(e, t) {
 				}], y);
 				return;
 			}
-			if (Zi(d) && y.accountIds.some((e) => r.has(e))) {
+			if (Qi(d) && y.accountIds.some((e) => r.has(e))) {
 				e.notify("所选账号的注册重跑正在提交，请稍后查看结果");
 				return;
 			}
@@ -4023,12 +4027,12 @@ function $i(e, t) {
 				h = void 0;
 				return;
 			}
-			n.add(h), Zi(d) && (_ = y.accountIds, _.forEach((e) => r.add(e)));
+			n.add(h), Qi(d) && (_ = y.accountIds, _.forEach((e) => r.add(e)));
 			let T;
-			if (T = d === "account-setup" ? `补齐账号配置？\n\n${w}\n\n只执行账号密码、套餐查询和 Authenticator 2FA，不执行 Codex 授权。` : d === "setupSelectedAccounts" ? `确定补齐选中的 ${b.length} 个账号配置吗？\n\n只执行：账号密码、套餐查询、Authenticator 2FA。\n不会执行 Codex 授权。` : m ? Qi(d) ? `${m.label}？\n\n${w}` : `确定${m.label}选中的 ${b.length} 个账号吗？` : d === "codex-stop" ? `确定停止该账号的 Codex 补跑吗？\n\n${C}\n\n会发送停止信号并将状态标记为“已停止”。` : d === "codex-reset-retrying" ? `确定重置该账号的 Codex「补跑中」状态吗？\n\n${C}\n\n重置后状态会变为“失败”，可再次点击“补跑 Codex”。` : d === "codex-retry" ? `重新跑 Codex 授权？\n\n${C}\n\n按实际验证要求使用邮箱 OTP（自动收）。手机接码仅在开关开启且遇到手机验证时使用；关闭后遇到手机验证会报错退出。\n\n补跑会在后台进行，完成后状态自动更新。` : d === "stopSelectedCodex" ? `确定停止选中的 ${b.length} 个账号的 Codex 补跑吗？\n\n会向正在补跑的任务发送停止信号，并将状态标记为“已停止”；未在补跑的账号会自动跳过。` : d === "retrySelectedCodex" ? `批量补跑选中的 ${b.length} 个账号 Codex 授权？\n\n并发线程数：${t.operationWorkers()}\n\n按实际验证要求使用邮箱 OTP。手机接码仅在开关开启且遇到手机验证时使用；关闭后遇到手机验证会报错退出。\n\n补跑中和已废号账号会自动跳过。` : d === "uploadSelectedCodexSub2" ? `确定上传选中的 ${b.length} 个账号的 Codex OAuth 凭证到 sub2api 吗？\n\n未完成 Codex OAuth 的账号会自动跳过。` : `确定为${b.length === 1 ? `账号 #${x}` : `选中的 ${b.length} 个账号`}${b.length === 1 && S?.registration_retry?.label || "重跑原注册任务"}吗？\n\n复用原注册记录，按当前进度重跑或补齐缺失步骤。正在执行、已完成或没有原任务的账号会显示对应结果。`, !await e.confirm(T)) return;
-			g = e.beginBusy?.(c, u, Zi(d) ? "提交中…" : d === "uploadSelectedCodexSub2" ? "提交上传…" : void 0) || void 0;
+			if (T = d === "account-setup" ? `补齐账号配置？\n\n${w}\n\n只执行账号密码、套餐查询和 Authenticator 2FA，不执行 Codex 授权。` : d === "setupSelectedAccounts" ? `确定补齐选中的 ${b.length} 个账号配置吗？\n\n只执行：账号密码、套餐查询、Authenticator 2FA。\n不会执行 Codex 授权。` : m ? $i(d) ? `${m.label}？\n\n${w}` : `确定${m.label}选中的 ${b.length} 个账号吗？` : d === "codex-stop" ? `确定停止该账号的 Codex 补跑吗？\n\n${C}\n\n会发送停止信号并将状态标记为“已停止”。` : d === "codex-reset-retrying" ? `确定重置该账号的 Codex「补跑中」状态吗？\n\n${C}\n\n重置后状态会变为“失败”，可再次点击“补跑 Codex”。` : d === "codex-retry" ? `重新跑 Codex 授权？\n\n${C}\n\n按实际验证要求使用邮箱 OTP（自动收）。手机接码仅在开关开启且遇到手机验证时使用；关闭后遇到手机验证会报错退出。\n\n补跑会在后台进行，完成后状态自动更新。` : d === "stopSelectedCodex" ? `确定停止选中的 ${b.length} 个账号的 Codex 补跑吗？\n\n会向正在补跑的任务发送停止信号，并将状态标记为“已停止”；未在补跑的账号会自动跳过。` : d === "retrySelectedCodex" ? `批量补跑选中的 ${b.length} 个账号 Codex 授权？\n\n并发线程数：${t.operationWorkers()}\n\n按实际验证要求使用邮箱 OTP。手机接码仅在开关开启且遇到手机验证时使用；关闭后遇到手机验证会报错退出。\n\n补跑中和已废号账号会自动跳过。` : d === "uploadSelectedCodexSub2" ? `确定上传选中的 ${b.length} 个账号的 Codex OAuth 凭证到 sub2api 吗？\n\n未完成 Codex OAuth 的账号会自动跳过。` : `确定为${b.length === 1 ? `账号 #${x}` : `选中的 ${b.length} 个账号`}${b.length === 1 && S?.registration_retry?.label || "重跑原注册任务"}吗？\n\n复用原注册记录，按当前进度重跑或补齐缺失步骤。正在执行、已完成或没有原任务的账号会显示对应结果。`, !await e.confirm(T)) return;
+			g = e.beginBusy?.(c, u, Qi(d) ? "提交中…" : d === "uploadSelectedCodexSub2" ? "提交上传…" : void 0) || void 0;
 			let E = async (t, n) => {
-				let r = zi(await e.request(t, {
+				let r = Bi(await e.request(t, {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify(n)
@@ -4037,7 +4041,7 @@ function $i(e, t) {
 			};
 			if (d === "account-setup" || d === "setupSelectedAccounts") {
 				let t = d === "account-setup", n = await E(t ? `/api/accounts/${x}/setup` : "/api/accounts/setup-bulk", t ? {} : { account_ids: b }), r = Q(n.skipped).length;
-				e.notify(t ? String(n.message || "已开始补齐账号配置") : (r ? `已开始补齐 ${$(n.started_count)} 个，跳过 ${r} 个` : `已开始补齐 ${$(n.started_count)} 个账号配置`) + Ki(n)), s(y, {
+				e.notify(t ? String(n.message || "已开始补齐账号配置") : (r ? `已开始补齐 ${$(n.started_count)} 个，跳过 ${r} 个` : `已开始补齐 ${$(n.started_count)} 个账号配置`) + qi(n)), s(y, {
 					single: t,
 					target: t ? w : "",
 					type: "account_setup_retry",
@@ -4048,8 +4052,8 @@ function $i(e, t) {
 					account_ids: b,
 					action: p
 				}), r = Q(n.skipped).length;
-				e.notify(t ? String(n.message || `${m.label}已入队`) : (r ? `已开始 ${$(n.started_count)} 个，跳过 ${r} 个` : String(n.message || `${m.label}已入队`)) + Ki(n));
-				let i = Yi(n, m.type, !t);
+				e.notify(t ? String(n.message || `${m.label}已入队`) : (r ? `已开始 ${$(n.started_count)} 个，跳过 ${r} 个` : String(n.message || `${m.label}已入队`)) + qi(n));
+				let i = Xi(n, m.type, !t);
 				s(y, i ? {
 					single: t,
 					target: t ? w : "",
@@ -4069,7 +4073,7 @@ function $i(e, t) {
 				} : void 0);
 			} else if (d === "stopSelectedCodex" || d === "retrySelectedCodex") {
 				let t = d === "stopSelectedCodex", n = await E(`/api/codex/${t ? "stop" : "retry"}-bulk`, { account_ids: b }), r = Q(n.skipped).length;
-				e.notify(t ? `已停止 ${$(n.stopped_count)} 个${r ? `，跳过 ${r} 个` : ""}` : (r ? `已开始 ${$(n.started_count)} 个，跳过 ${r} 个` : String(n.message || "已开始批量补跑")) + Ki(n)), s(y, t ? void 0 : {
+				e.notify(t ? `已停止 ${$(n.stopped_count)} 个${r ? `，跳过 ${r} 个` : ""}` : (r ? `已开始 ${$(n.started_count)} 个，跳过 ${r} 个` : String(n.message || "已开始批量补跑")) + qi(n)), s(y, t ? void 0 : {
 					single: !1,
 					target: "",
 					type: "codex_retry",
@@ -4082,11 +4086,11 @@ function $i(e, t) {
 					type: "sub2api_manual_upload",
 					result: n
 				})) : (e.notify(`已上传 ${$(n.uploaded_count)} 个${r ? `，跳过/失败 ${r} 个${i}` : ""}`), await o(() => t.pollStatuses(y)));
-			} else if (Zi(d)) {
-				let n = await E(b.length === 1 ? `/api/accounts/${x}/registration-retry` : "/api/accounts/registration-retry-bulk", b.length === 1 ? {} : { account_ids: b }), r = Hi(n), i = Qi(d);
-				if (e.notify(Ui(r) + (i ? "" : Ki(n))), i && t.showRegistrationResult(r, y, (e) => a(e, y)), i) {
-					if ((r.started[0] || r.reused[0]) && qi(r)) {
-						let e = Ji(n)[0] || "registration";
+			} else if (Qi(d)) {
+				let n = await E(b.length === 1 ? `/api/accounts/${x}/registration-retry` : "/api/accounts/registration-retry-bulk", b.length === 1 ? {} : { account_ids: b }), r = Ui(n), i = $i(d);
+				if (e.notify(Wi(r) + (i ? "" : qi(n))), i && t.showRegistrationResult(r, y, (e) => a(e, y)), i) {
+					if ((r.started[0] || r.reused[0]) && Ji(r)) {
+						let e = Yi(n)[0] || "registration";
 						await o(() => Y(t, {
 							single: !0,
 							target: C,
@@ -4095,12 +4099,12 @@ function $i(e, t) {
 						}));
 					}
 				} else {
-					let e = Ji(n);
-					e.length && qi(r) ? await o(() => Y(t, {
+					let e = Yi(n);
+					e.length && Ji(r) ? await o(() => Y(t, {
 						single: !1,
 						type: e.join(","),
 						result: n
-					})) : qi(r) && await o(() => Y(t, {
+					})) : Ji(r) && await o(() => Y(t, {
 						single: !1,
 						type: "registration",
 						result: n
@@ -4109,28 +4113,28 @@ function $i(e, t) {
 				await t.refresh(y);
 			}
 		} catch (t) {
-			v && (y = Zi(d) ? "注册重跑请求已处理，页面更新失败: " : "请求已处理，但页面更新失败: "), e.notify(y + Xi(t));
+			v && (y = Qi(d) ? "注册重跑请求已处理，页面更新失败: " : "请求已处理，但页面更新失败: "), e.notify(y + Zi(t));
 		} finally {
 			h && n.delete(h), _.forEach((e) => r.delete(e)), g?.();
 		}
 	}
 	return {
-		isSupported: Ri,
+		isSupported: zi,
 		invoke: c,
-		isPending: (e, t) => Zi(Li(e).name) ? t.accountIds.some((e) => r.has(e)) : n.has(i(e, t.accountIds))
+		isPending: (e, t) => Qi(Ri(e).name) ? t.accountIds.some((e) => r.has(e)) : n.has(i(e, t.accountIds))
 	};
 }
 // src/features/accounts/localMutations.ts
-var ea = (e) => e && typeof e == "object" && "message" in e ? String(e.message) : "请求失败，请稍后重试。";
-function ta(e) {
+var ta = (e) => e && typeof e == "object" && "message" in e ? String(e.message) : "请求失败，请稍后重试。";
+function na(e) {
 	let t = e.indexOf(":");
 	return {
 		name: t < 0 ? e : e.slice(0, t),
 		value: t < 0 ? void 0 : e.slice(t + 1)
 	};
 }
-function na(e) {
-	let { name: t, value: n } = ta(e);
+function ra(e) {
+	let { name: t, value: n } = na(e);
 	return ["account-archive", "account-email-invalid"].includes(t) ? n === "0" || n === "1" : t === "setAccountsEmailInvalid" ? n === void 0 || n === "0" || n === "1" : n === void 0 && [
 		"account-delete",
 		"account-restore",
@@ -4140,33 +4144,33 @@ function na(e) {
 		"deleteDeactivatedAccounts"
 	].includes(t);
 }
-function ra(e) {
+function ia(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) throw Error("服务端响应格式无效");
 	let t = e;
 	if (t.ok === !1) throw Error(typeof t.error == "string" ? t.error : "请求失败");
 	return t;
 }
-function ia(e) {
+function aa(e) {
 	let t = Number(e);
 	if (e == null || e === "" || typeof e == "boolean" || !Number.isSafeInteger(t) || t < 0) throw Error("服务端响应格式无效");
 	return t;
 }
-function aa(e) {
+function oa(e) {
 	if (!Array.isArray(e?.accountIds)) throw Error("账号动作上下文不可用，请刷新后重试");
 	return [...new Set(e.accountIds.map((e) => {
 		if (typeof e != "string" || !/^[1-9]\d*$/.test(e)) throw Error("账号 ID 无效");
 		return Number.isSafeInteger(Number(e)) ? Number(e) : e;
 	}))];
 }
-function oa(e, t) {
+function sa(e, t) {
 	if (!Array.isArray(e)) throw Error("服务端响应格式无效");
 	let n = new Set(t.map(String));
-	return [...new Set(e.map((e) => ra(e).id).filter((e) => (typeof e == "number" && Number.isSafeInteger(e) || typeof e == "string") && n.has(String(e))).map(String))];
+	return [...new Set(e.map((e) => ia(e).id).filter((e) => (typeof e == "number" && Number.isSafeInteger(e) || typeof e == "string") && n.has(String(e))).map(String))];
 }
-function sa(e) {
+function ca(e) {
 	let t = /* @__PURE__ */ new Set();
 	function n(e, t) {
-		return e.startsWith("account-") ? JSON.stringify([e, ...t.accountIds]) : e === "restoreSelectedAccounts" ? "archiveSelectedAccounts" : ta(e).name;
+		return e.startsWith("account-") ? JSON.stringify([e, ...t.accountIds]) : e === "restoreSelectedAccounts" ? "archiveSelectedAccounts" : na(e).name;
 	}
 	async function r(t, n, r = !1) {
 		if ([
@@ -4176,11 +4180,11 @@ function sa(e) {
 			"/api/accounts/email-invalid-bulk"
 		].includes(t)) {
 			let r = await Se(e.request, t, n, { onAccepted: (t) => e.notify(`批量命令已受理，正在执行（命令 ${t.command_id}）`) });
-			return ra(Ce(r, "accounts", t.endsWith("/delete-bulk") ? "delete" : "update"));
+			return ia(Ce(r, "accounts", t.endsWith("/delete-bulk") ? "delete" : "update"));
 		}
 		let i = r ? new AbortController() : void 0, a = i ? setTimeout(() => i.abort(), 3e4) : void 0;
 		try {
-			return ra(await e.request(t, {
+			return ia(await e.request(t, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify(n),
@@ -4192,14 +4196,14 @@ function sa(e) {
 	}
 	async function i(t, n, r) {
 		let i = (await Promise.allSettled([Promise.resolve().then(() => e.refresh(t)), ...n ? [Promise.resolve().then(() => e.refreshSummary())] : []])).find((e) => e.status === "rejected");
-		i && e.notify(`${r ? "操作已处理，" : ""}页面刷新失败: ${ea(i.reason)}`);
+		i && e.notify(`${r ? "操作已处理，" : ""}页面刷新失败: ${ta(i.reason)}`);
 	}
 	async function a(a, o, s = null) {
-		if (!na(a)) throw Error(`未支持的账号动作：${ta(a).name}`);
+		if (!ra(a)) throw Error(`未支持的账号动作：${na(a).name}`);
 		if (e.canInvoke?.(a, s) === !1) return;
-		let { name: c, value: l } = ta(a), u = c === "deleteDeactivatedAccounts", d = c === "account-email-invalid" || c === "setAccountsEmailInvalid", f, p, m = !1, h = !1, g = !1, _ = u ? "删除请求失败，请刷新核实：" : d ? "更新邮箱失效标记失败: " : c === "account-restore" ? "恢复账号失败: " : c === "deleteSelectedAccounts" ? "批量删除失败: " : "删除失败: ";
+		let { name: c, value: l } = na(a), u = c === "deleteDeactivatedAccounts", d = c === "account-email-invalid" || c === "setAccountsEmailInvalid", f, p, m = !1, h = !1, g = !1, _ = u ? "删除请求失败，请刷新核实：" : d ? "更新邮箱失效标记失败: " : c === "account-restore" ? "恢复账号失败: " : c === "deleteSelectedAccounts" ? "批量删除失败: " : "删除失败: ";
 		try {
-			let i = u ? [] : aa(o), v = o.archived;
+			let i = u ? [] : oa(o), v = o.archived;
 			if (!u && !i.length) {
 				e.notify("请先选择账号");
 				return;
@@ -4240,9 +4244,9 @@ function sa(e) {
 					invalid: n,
 					reason: c,
 					expected_emails: t
-				}), d = ia(u.updated_count), f = Array.isArray(u.skipped) ? u.skipped.length : 0;
+				}), d = aa(u.updated_count), f = Array.isArray(u.skipped) ? u.skipped.length : 0;
 				if (h = !0, Array.isArray(u.items)) {
-					let t = oa(u.updated, i);
+					let t = sa(u.updated, i);
 					t.length && e.removeAcknowledgedSelection(t, o);
 				}
 				e.notify(`${n ? "已标记邮箱失效" : "已清除本地邮箱失效标记"} ${d} 个${f ? `，跳过 ${f} 个（邮箱可能已变更）` : ""}`);
@@ -4255,7 +4259,7 @@ function sa(e) {
 				let { plus_scope: t, team_scope: n } = o.querySnapshot, i = ie(v, t, n);
 				if (!await e.confirm(`确定删除「${ce(v, t, n)}」范围内全部已废账号？\n\n不限当前页，不受勾选、搜索或其他筛选影响。仅删除本地账号记录，保留邮箱池和操作历史。此操作不可撤销。`)) return;
 				p = e.beginBusy?.(a, s) || void 0, m = !0, g = !0;
-				let c = ia((await r("/api/accounts/delete-deactivated", i, !0)).deleted_count);
+				let c = aa((await r("/api/accounts/delete-deactivated", i, !0)).deleted_count);
 				h = !0, e.clearSelection(o), e.notify(`已删除 ${c} 个已废账号`);
 			} else if (c === "account-restore") {
 				if (![
@@ -4286,8 +4290,8 @@ function sa(e) {
 					...n ? { archived: u } : {}
 				} : n ? { archived: u } : {}), S, C;
 				if (t) {
-					S = oa(b[n ? "updated" : "deleted"], i);
-					let e = ia(b[n ? "updated_count" : "deleted_count"]), t = Array.isArray(b.skipped) ? b.skipped.length : 0;
+					S = sa(b[n ? "updated" : "deleted"], i);
+					let e = aa(b[n ? "updated_count" : "deleted_count"]), t = Array.isArray(b.skipped) ? b.skipped.length : 0;
 					C = `已${d} ${e} 个${t ? `，跳过 ${t} 个` : ""}`;
 				} else {
 					if (b[n ? "updated" : "deleted"] !== !0 || (n || b.id !== void 0) && String(b.id) !== String(y)) throw Error("服务端未确认账号操作结果");
@@ -4296,7 +4300,7 @@ function sa(e) {
 				h = !0, g = !0, S.length && e.removeAcknowledgedSelection(S, o), e.notify(C);
 			}
 		} catch (t) {
-			e.notify(t instanceof we ? t.message : `${h ? "操作已处理，页面更新失败: " : _}${ea(t)}`);
+			e.notify(t instanceof we ? t.message : `${h ? "操作已处理，页面更新失败: " : _}${ta(t)}`);
 		} finally {
 			(h || u && m) && await i(o, g || u, h);
 			try {
@@ -4311,13 +4315,13 @@ function sa(e) {
 		}
 	}
 	return {
-		isSupported: na,
+		isSupported: ra,
 		invoke: a,
 		isPending: (e, r) => t.has(n(e, r))
 	};
 }
 // src/features/accounts/actions.ts
-var ca = {
+var la = {
 	copySelectedAccountTokens: {
 		field: "access_token",
 		empty: "选中账号没有可复制 Token",
@@ -4350,19 +4354,19 @@ var ca = {
 		success: (e) => `已复制 ${e} 个 2FA 密钥；未设置 2FA 的账号已跳过`,
 		error: "复制 2FA 失败: "
 	}
-}, la = {
+}, ua = {
 	copy_line: "账号整行已复制",
 	chatgpt_session: "ChatGPT session 已复制",
 	account_password: "账号密码已复制",
 	totp_secret: "TOTP 密钥已复制",
 	access_token: "Token 已复制",
 	manual_import_line: "手动导入资料已复制"
-}, ua = {
+}, da = {
 	downloadSelectedAccountTxt: "生成 TXT 失败: ",
 	downloadSelectedAccountSessions: "下载 Session 失败: ",
 	downloadSelectedCpa: "下载 CPA 失败: "
-}, da = (e, t) => Object.prototype.hasOwnProperty.call(e, t);
-function fa(e) {
+}, fa = (e, t) => Object.prototype.hasOwnProperty.call(e, t);
+function pa(e) {
 	let t = e.indexOf(":");
 	return t < 0 ? {
 		name: e,
@@ -4374,27 +4378,27 @@ function fa(e) {
 		hasValue: !0
 	};
 }
-function pa(e) {
-	let { name: t, value: n, hasValue: r } = fa(e);
-	return t === "account-copy-secret" ? r && da(la, n) : !r && (t === "account-totp-copy" || da(ca, t) || da(ua, t));
-}
 function ma(e) {
+	let { name: t, value: n, hasValue: r } = pa(e);
+	return t === "account-copy-secret" ? r && fa(ua, n) : !r && (t === "account-totp-copy" || fa(la, t) || fa(da, t));
+}
+function ha(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) throw Error("服务端响应格式无效");
 	let t = e;
 	if (t.ok === !1) throw Error(typeof t.error == "string" ? t.error : "请求失败");
 	return t;
 }
-function ha(e) {
+function ga(e) {
 	if (!e) return "";
 	if (typeof e != "string") throw Error("服务端响应格式无效");
 	return e;
 }
-function ga(e) {
+function _a(e) {
 	let t = Number(e || 0);
 	if (!Number.isFinite(t) || !Number.isInteger(t) || t < 0) throw Error("服务端响应格式无效");
 	return t;
 }
-function _a(e) {
+function va(e) {
 	if (e.download_url == null || e.download_url === "") throw Error("服务端未返回下载地址");
 	if (typeof e.download_url != "string" || e.filename != null && typeof e.filename != "string") throw Error("服务端响应格式无效");
 	if (!e.download_url.trim()) throw Error("服务端未返回下载地址");
@@ -4403,7 +4407,7 @@ function _a(e) {
 		filename: e.filename || ""
 	};
 }
-function va(e) {
+function ya(e) {
 	if (!Array.isArray(e?.accountIds)) throw Error("账号动作上下文不可用，请刷新后重试");
 	let t = e.accountIds.map((e) => {
 		if (typeof e != "string" || !/^[1-9]\d*$/.test(e) || !Number.isSafeInteger(Number(e))) throw Error("账号 ID 无效");
@@ -4411,18 +4415,18 @@ function va(e) {
 	});
 	return Object.freeze([...new Set(t)]);
 }
-function ya(e) {
+function ba(e) {
 	return e instanceof Error ? e.message : "请求失败，请稍后重试。";
 }
-function ba(e) {
-	let t = e.queued ? Mi(e, e.queued) : void 0, n = e.setup ? $i(e, e.setup) : void 0, r = e.local ? sa({
+function xa(e) {
+	let t = e.queued ? Ni(e, e.queued) : void 0, n = e.setup ? ea(e, e.setup) : void 0, r = e.local ? ca({
 		...e.local,
 		request: e.request,
 		notify: e.notify,
 		confirm: e.confirm,
 		canInvoke: e.canInvoke,
 		beginBusy: e.beginBusy
-	}) : void 0, i = /* @__PURE__ */ new Set(), a = (e, t) => e.startsWith("account-") ? JSON.stringify([e, ...t.map(String)]) : e, o = async (t, n) => ma(await e.request(t, {
+	}) : void 0, i = /* @__PURE__ */ new Set(), a = (e, t) => e.startsWith("account-") ? JSON.stringify([e, ...t.map(String)]) : e, o = async (t, n) => ha(await e.request(t, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(n)
@@ -4433,21 +4437,21 @@ function ba(e) {
 			field: t
 		});
 		if (!Array.isArray(n.values)) throw Error("服务端响应格式无效");
-		return n.values.map((e) => ha(ma(e).value)).filter(Boolean);
+		return n.values.map((e) => ga(ha(e).value)).filter(Boolean);
 	}
 	async function c(c, l, u = null) {
 		if (t?.isSupported(c)) return t.invoke(c, l, u);
 		if (n?.isSupported(c)) return n.invoke(c, l, u);
 		if (r?.isSupported(c)) return r.invoke(c, l, u);
-		if (!pa(c)) throw Error(`未支持的账号动作：${fa(c).name}`);
+		if (!ma(c)) throw Error(`未支持的账号动作：${pa(c).name}`);
 		if (e.canInvoke?.(c, u) === !1) return;
-		let { name: d, value: f } = fa(c), p = da(ca, d) ? ca[d] : void 0, m = p?.error ?? ua[d] ?? (d === "account-totp-copy" ? "复制验证码失败: " : "复制失败: "), h, g, _ = !1, v = () => {
+		let { name: d, value: f } = pa(c), p = fa(la, d) ? la[d] : void 0, m = p?.error ?? da[d] ?? (d === "account-totp-copy" ? "复制验证码失败: " : "复制失败: "), h, g, _ = !1, v = () => {
 			h && i.delete(h);
 			let e = g;
 			g = void 0, e?.();
 		};
 		try {
-			let t = va(l);
+			let t = ya(l);
 			if (!t.length) {
 				e.notify("请先选择账号");
 				return;
@@ -4468,17 +4472,17 @@ function ba(e) {
 				let r = p.feedback === !1 ? await e.clipboard(n.join("\n"), !1) : await e.clipboard(n.join("\n"));
 				e.notify(p.copyFailed && !r ? p.copyFailed : p.success(n.length));
 			} else if (d === "account-copy-secret") {
-				let n = ha(ma(await e.request(`/api/accounts/${t[0]}/secret?field=${encodeURIComponent(f)}`)).value);
+				let n = ga(ha(await e.request(`/api/accounts/${t[0]}/secret?field=${encodeURIComponent(f)}`)).value);
 				if (!n) {
 					e.notify("可复制内容为空");
 					return;
 				}
 				let r = await e.clipboard(n, !1);
-				e.notify(r ? la[f] : "复制失败");
+				e.notify(r ? ua[f] : "复制失败");
 			} else if (d === "account-totp-copy") {
-				let n = ma(await e.request(`/api/accounts/${t[0]}/totp-code`)), r = ha(n.code);
+				let n = ha(await e.request(`/api/accounts/${t[0]}/totp-code`)), r = ga(n.code);
 				if (!r) throw Error("验证码为空");
-				let i = ga(n.remaining_seconds), a = await e.clipboard(r, !1);
+				let i = _a(n.remaining_seconds), a = await e.clipboard(r, !1);
 				e.notify(a ? `验证码已复制，剩余 ${i} 秒` : "验证码已查询，但复制失败");
 			} else if (d === "downloadSelectedAccountTxt") {
 				let n = await s(t, "copy_line");
@@ -4492,25 +4496,25 @@ function ba(e) {
 				let n = await o("/api/accounts/download-session-bulk", {
 					account_ids: t,
 					prepare: !0
-				}), { url: r, filename: i } = _a(n), a = ga(n.added_count), s = ga(n.skipped_count);
+				}), { url: r, filename: i } = va(n), a = _a(n.added_count), s = _a(n.skipped_count);
 				await e.downloadUrl(r, i), e.notify(a === 0 ? `没有可下载的 Session，已生成结果清单，跳过 ${s} 个；开始下载，分类原因见 ZIP 内 manifest.json；Session 缺失或无效的账号请先刷新 AT，读取失败的账号请重试` : `已打包 ${a} 个账号 Session，跳过 ${s} 个；开始下载，结果见 ZIP 内 manifest.json`);
 			} else if (d === "downloadSelectedCpa") {
 				let n = await o("/api/accounts/download-cpa-bulk", {
 					account_ids: t,
 					prepare: !0
-				}), { url: r, filename: i } = _a(n), a = ga(n.error_count);
+				}), { url: r, filename: i } = va(n), a = _a(n.error_count);
 				await e.downloadUrl(r, i), e.notify(`已生成 ZIP，开始下载${a ? `（${a} 个失败见 manifest）` : ""}`), e.schedule(() => {
-					Promise.resolve().then(() => e.reloadCodex()).catch((t) => e.notify(`下载已开始，但 Codex 列表刷新失败: ${ya(t)}`));
+					Promise.resolve().then(() => e.reloadCodex()).catch((t) => e.notify(`下载已开始，但 Codex 列表刷新失败: ${ba(t)}`));
 				}, 1200);
 			}
 		} catch (t) {
-			e.notify(m + ya(t));
+			e.notify(m + ba(t));
 		} finally {
 			_ ? e.schedule(v, 1200) : v();
 		}
 	}
 	return {
-		isSupported: (e) => pa(e) || t?.isSupported(e) === !0 || n?.isSupported(e) === !0 || r?.isSupported(e) === !0,
+		isSupported: (e) => ma(e) || t?.isSupported(e) === !0 || n?.isSupported(e) === !0 || r?.isSupported(e) === !0,
 		invoke: c,
 		isPending: (e, o) => i.has(a(e, o.accountIds)) || t?.isPending(e, o) === !0 || n?.isPending(e, o) === !0 || r?.isPending(e, o) === !0,
 		receipts: t?.receipts,
@@ -4519,7 +4523,7 @@ function ba(e) {
 	};
 }
 // src/features/accounts/browserDownloads.ts
-function xa(e) {
+function Sa(e) {
 	function t(t, n, r, i) {
 		let a, o = () => {
 			try {
@@ -4552,13 +4556,13 @@ function xa(e) {
 	};
 }
 // src/accounts.ts
-function Sa(e, t) {
-	let n = oe(t.query), r = xa({
+function Ca(e, t) {
+	let n = oe(t.query), r = Sa({
 		document,
 		origin: window.location.origin,
 		urls: URL,
 		schedule: (e, t) => setTimeout(e, t)
-	}), i = ba({
+	}), i = xa({
 		...t.actionDependencies,
 		request: q,
 		...r,
@@ -4567,10 +4571,10 @@ function Sa(e, t) {
 	});
 	return M(Qr, {
 		adapter: n,
-		api: ii(n),
+		api: oi(n),
 		presentation: bt(t.presentation),
 		callbacks: t.callbacks,
-		detailApi: ai(),
+		detailApi: si(),
 		detailPresentation: t.detailPresentation,
 		syncModalScrollLock: t.syncModalScrollLock,
 		actions: i,
@@ -4585,4 +4589,4 @@ function Sa(e, t) {
 		initialCapabilities: t.capabilities
 	}).provide(ot, t.actionDependencies.clipboard).mount(e);
 }
-export { Sa as mountAccounts };
+export { Ca as mountAccounts };
