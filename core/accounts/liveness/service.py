@@ -17,7 +17,9 @@ from core.operations.runtime import OperationCancelled
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
-from core.accounts.liveness import native_submission, proxy_policy, refresh_receipts, settings, submission, writeback
+from core.accounts.liveness import (
+    native_submission, network_recovery, proxy_policy, refresh_receipts, settings, submission, writeback,
+)
 from core.accounts.liveness.durable_tasks import (
     _handle_live_operation as _handle_live_operation,
     _retry_live_check_operation as _retry_live_check_operation,
@@ -453,15 +455,7 @@ def _run_live_check(
     network_started = False
     debug_activation = None
     debug_cancelled = False
-    network_recovery_started = None
-    network_recovery_deadline = None
-    network_route_retries = 0
-    network_recovery_attempts = 0
-    same_route_retries = 0
-    network_recovery_exhausted = False
-    network_recovery_timeout = False
-    network_recovery_history: list[dict] = []
-    final_network_failure = None
+    recovery = network_recovery.RecoveryState()
     try:
         _checkpoint(operation_context)
         with _LOCK:
@@ -575,7 +569,7 @@ def _run_live_check(
                 account_id=account_id,
                 email=email,
                 purpose=purpose,
-                rotation_index=max(0, attempt - 1) + (network_route_retries * 4 if force_refresh else 0),
+                rotation_index=max(0, attempt - 1) + (recovery.route_retries * 4 if force_refresh else 0),
                 retry_callback=report_retry,
                 config_snapshot=config_snapshot,
                 source=proxy_source or _snapshot_value(
@@ -583,8 +577,8 @@ def _run_live_check(
                     "refresh_at_proxy_mode" if force_refresh else "live_check_proxy_mode",
                 ),
                 **({"region": refresh_country} if refresh_country else {}),
-                **({"timeout": max(0, network_recovery_deadline - time.monotonic())}
-                   if force_refresh and network_recovery_deadline is not None else {}),
+                **({"timeout": max(0, recovery.deadline - time.monotonic())}
+                   if force_refresh and recovery.deadline is not None else {}),
             )
             from core.accounts.operation_results import own_account_route
             account_route = own_account_route(
@@ -706,140 +700,33 @@ def _run_live_check(
                 close_unsubmitted_boundary=close_unsubmitted_boundary,
             )
 
+        def release_failed_route(attempt_result):
+            nonlocal account_route
+            if account_route is not None:
+                from core.accounts.operation_results import AccountRouteCleanup
+                if isinstance(account_route, AccountRouteCleanup):
+                    account_route.record_cleanup_facts({
+                        "operation_stage": "auth_network_rotation",
+                        "completed_steps": [],
+                        "observed_steps": [{"step": "auth_attempt", "ok": bool(attempt_result.get("ok")),
+                                            "local_business_writeback_confirmed": False}],
+                        "unexecuted_steps": ["next_auth_attempt"],
+                    })
+                account_route.release(reason=f"at-network-failure-{account_id}", fault=True)
+                account_route = None
+
+        def clear_route_view():
+            nonlocal route
+            route = {}
+
         def invoke_refresh(call, *, driver_name: str):
-            """仅 AT 自动恢复网络故障，同一 Run 的历史未知回执不阻断换线登录。"""
-            nonlocal account_route, route, network_recovery_started, network_recovery_deadline
-            nonlocal network_route_retries, network_recovery_attempts, same_route_retries
-            nonlocal network_recovery_exhausted, network_recovery_timeout, final_network_failure
-            from core.network.at_transport_recovery import AtRecoveryScope, AtRecoveryTimeout, network_failure, result_network_failure
-
-            if not force_refresh:
-                return invoke_refresh_once(call, driver_name=driver_name)
-            retry_limit, timeout_seconds = _at_network_recovery_policy(config_snapshot)
-            if network_recovery_started is None:
-                network_recovery_started = time.monotonic()
-                network_recovery_deadline = network_recovery_started + timeout_seconds
-
-            def snapshot():
-                return {
-                    "same_route_retries": same_route_retries, "route_retries": network_route_retries,
-                    "attempts": network_recovery_attempts,
-                    "elapsed_seconds": round(max(0, time.monotonic() - network_recovery_started), 3),
-                    "exhausted": network_recovery_exhausted, "timeout": network_recovery_timeout,
-                    "history": list(network_recovery_history),
-                }
-
-            def safe_failure(failure):
-                return {key: failure[key] for key in (
-                    "failure_kind", "exception_type", "curl_error_code", "http_status", "network_error",
-                    "transport_kind", "response_observed", "operation",
-                ) if key in failure}
-
-            def retry_event(event):
-                detail = {"attempt": network_recovery_attempts, **safe_failure(event)}
-                reporter.note(
-                    stage="authenticate", level="WARNING", message="AT 网络请求失败，沿原线路和当前步骤重试一次",
-                    detail={**detail, "same_route_retry": True},
-                )
-                network_recovery_history.append({**detail, "event": "same_route_retry"})
-                del network_recovery_history[:-24]
-
-            while True:
-                final_network_failure = None
-                scope = AtRecoveryScope(
-                    checkpoint=lambda: _checkpoint(operation_context, "AT 网络恢复前检查任务状态"),
-                    on_event=retry_event, deadline=network_recovery_deadline,
-                )
-                network_recovery_attempts += 1
-                try:
-                    with scope.activate():
-                        attempt_result = invoke_refresh_once(call, driver_name=driver_name)
-                        if isinstance(attempt_result, dict) and attempt_result.get("ok") and str(attempt_result.get("access_token") or "").strip():
-                            # 后置套餐/落库回调耗时不能把已拿到的 AT 改写为网络超时。
-                            _checkpoint(operation_context, "AT 已获取，写回前检查任务状态")
-                        else:
-                            scope.check()
-                        failure = result_network_failure(attempt_result)
-                except AtRecoveryTimeout:
-                    same_route_retries += scope.same_route_retries
-                    if scope.pending_network_failure:
-                        final_network_failure = safe_failure(scope.pending_network_failure)
-                    network_recovery_exhausted = network_recovery_timeout = True
-                    attempt_result = {
-                        "ok": False, "status": "failed", "error": "at_refresh_network_budget_exhausted",
-                        "error_category": "network", "live_check_driver": driver_name,
-                        "roxy_fallback_allowed": False,
-                    }
-                    if refresh_boundary is not None:
-                        _record_refresh_receipt(operation_context, refresh_boundary, "unknown", {
-                            "response_observed": False, "network_recovery_timeout": True,
-                        })
-                        attempt_result = _mark_refresh_reconcile_required(attempt_result)
-                    else:
-                        attempt_result.update(mutation_submitted=False, action_dispatched=False)
-                    attempt_result["network_recovery"] = snapshot()
-                    return attempt_result
-                except (OperationCancelled, account_task_store.OperationLeaseLost):
-                    raise
-                except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
-                    raise
-                except Exception as exc:
-                    failure = network_failure(error=exc)
-                    if failure is None:
-                        raise
-                    attempt_result = {
-                        "ok": False, "status": "failed", "error": "refresh_driver_exception",
-                        "error_category": "network", "live_check_driver": driver_name,
-                        "auth_diagnostics": {"operation": "protocol_v3_auth" if driver_name == "protocol_v3" else "protocol_v2_auth",
-                                             **failure},
-                    }
-                    if refresh_boundary is not None:
-                        attempt_result = _mark_refresh_reconcile_required(attempt_result)
-                same_route_retries += scope.same_route_retries
-                if failure is None:
-                    final_network_failure = None
-                    if isinstance(attempt_result, dict):
-                        attempt_result["network_recovery"] = snapshot()
-                    return attempt_result
-                final_network_failure = safe_failure(failure)
-                # 通用驱动包装不能覆盖底层已确证的网络证据，耗尽后的错误分类也需要这份诊断。
-                diagnostics = attempt_result.get("auth_diagnostics")
-                diagnostics = dict(diagnostics) if isinstance(diagnostics, dict) else {}
-                diagnostics.update({key: value for key, value in final_network_failure.items() if key != "operation"})
-                if not diagnostics.get("operation"):
-                    diagnostics["operation"] = {
-                        "protocol_v3": "protocol_v3_auth", "browser_roxy": "roxy_login", "roxy_browser": "roxy_login",
-                    }.get(driver_name, "protocol_v2_auth")
-                if diagnostics.get("cause_operation") or "cause_failure_kind" in diagnostics:
-                    diagnostics["cause_failure_kind"] = final_network_failure["failure_kind"]
-                attempt_result["auth_diagnostics"] = diagnostics
-                network_recovery_history.append({
-                    "event": "route_failure", "attempt": network_recovery_attempts, **final_network_failure,
-                })
-                del network_recovery_history[:-24]
-                if account_route is not None:
-                    from core.accounts.operation_results import AccountRouteCleanup
-                    if isinstance(account_route, AccountRouteCleanup):
-                        account_route.record_cleanup_facts({
-                            "operation_stage": "auth_network_rotation",
-                            "completed_steps": [],
-                            "observed_steps": [{"step": "auth_attempt", "ok": bool(attempt_result.get("ok")),
-                                                "local_business_writeback_confirmed": False}],
-                            "unexecuted_steps": ["next_auth_attempt"],
-                        })
-                    account_route.release(reason=f"at-network-failure-{account_id}", fault=True)
-                    account_route = None
-                if str(proxy or "").strip() or network_route_retries >= retry_limit:
-                    network_recovery_exhausted = True
-                    attempt_result["network_recovery"] = snapshot()
-                    return attempt_result
-                network_route_retries += 1
-                reporter.note(
-                    stage="authenticate", level="WARNING", message="AT 网络恢复仍失败，隔离原线路并换新线路重新登录",
-                    detail={"attempt": network_recovery_attempts, "route_retry": network_route_retries,
-                            "restart_login": True, **final_network_failure},
-                )
-                route = {}
+            return network_recovery.invoke_refresh(
+                sys.modules[__name__], recovery, call, driver_name=driver_name,
+                operation_context=operation_context, force_refresh=force_refresh,
+                config_snapshot=config_snapshot, proxy=proxy, reporter=reporter,
+                invoke_refresh_once=invoke_refresh_once, current_boundary=lambda: refresh_boundary,
+                release_failed_route=release_failed_route, clear_route_view=clear_route_view,
+            )
 
         probe_diagnostic = None
         if not force_refresh:
@@ -1300,7 +1187,7 @@ def _run_live_check(
     finally:
         _finish_execution_cleanup(
             _SUBMISSION_ENTRY, account_id=account_id, account_route=account_route,
-            result=result, force_refresh=force_refresh, final_network_failure=final_network_failure,
+            result=result, force_refresh=force_refresh, final_network_failure=recovery.final_failure,
             release_queue_slot=release_queue_slot, debug_activation=debug_activation,
             debug_cancelled=debug_cancelled,
         )
