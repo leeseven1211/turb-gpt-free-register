@@ -9,10 +9,21 @@
 from __future__ import annotations
 
 import os
-import re
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+
+from config import env_file
+from config.env_file import _escape_env_value as _escape_env_value
+from config.env_values import (
+    EXPLICIT_EMPTY_LIST_ENV_KEYS as EXPLICIT_EMPTY_LIST_ENV_KEYS,
+)
+from config.env_values import (
+    SECRET_ENV_KEYS as SECRET_ENV_KEYS,
+)
+from config.env_values import (
+    _coerce_env_value as _coerce_env_value,
+)
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _ENV_PATH = _PROJECT_ROOT / ".env"
@@ -20,41 +31,6 @@ _LOADED = False
 _MISSING = object()
 _ENV_WRITE_LOCK = threading.RLock()
 _ENV_WRITE_DEPTH = threading.local()
-
-# 这些多行列表字段允许用空值显式覆盖为 []。
-# 例如 WebUI 清空代理池后会写入 PROXY_POOL="" / PROXY_POOL="[]"，不能再回退到源码默认本地代理。
-EXPLICIT_EMPTY_LIST_ENV_KEYS = {"PROXY_POOL"}
-
-# 统一管理：env key -> 说明（.env.example 用）
-SECRET_ENV_KEYS: dict[str, str] = {
-    "WEBUI_AUTH_CODE": "WebUI 登录授权码",
-    "WEBUI_SESSION_SECRET": "WebUI Session Cookie 签名密钥",
-    "ROXY_API_TOKEN": "RoxyBrowser 本地 API Token",
-    "PLAN_CHECK_PROXY": "套餐查询专用代理（可能包含认证信息）",
-    "PROXY_1024_API_URL": "1024Proxy 白名单提取 API URL",
-    "QQ_IMAP_PASSWORD": "QQ 邮箱 IMAP 授权码（不是 QQ 密码）",
-    "GPTMAIL_API_KEY": "GPTMail API Key",
-    "EMAIL_BUTLER_API_KEY": "Email Butler API Key",
-    "CLOUDFLARE_API_KEY": "Cloudflare Worker 临时邮箱 API Key / ADMIN_PASSWORD",
-    "CLOUDFLARE_SIGNAL_API_KEY": "Cloudflare 封号邮件只读信号 API Key",
-    "CLOUDFLARE_CUSTOM_AUTH": "Cloudflare Worker 全局密码 x-custom-auth",
-    "MAIL_NEST_API_KEY": "MailNest API Key",
-    "REMAIL_API_KEY": "Remail API Key",
-    "MAILCODE_API_KEY": "MailCode API Key",
-    "XIGUA_API_KEY": "西瓜 API Key",
-    "CLOUDMAIL_AUTH_TOKEN": "CloudMail Authorization Token",
-    "ICLOUD_HME_API_TOKEN": "iCloud HME 本地服务 API Token（可选）",
-    "ICLOUD_HME_FORWARD_IMAP_PASSWORD": "隐藏邮箱转发目标的 IMAP 应用专用密码",
-    "CPA_MANAGEMENT_KEY": "CPA 管理接口密钥",
-    "SUB2API_API_KEY": "sub2api 管理接口 API Key",
-    "SUB2API_API_TOKEN": "sub2api 管理接口鉴权 Token（旧配置名，兼容）",
-    "C2A_API_KEY": "C2A（ChatGPT2API）管理员 Key",
-    "SALES_LIANDONG_TOKEN": "链动小铺商户 Token",
-    "SMS_API_KEY": "接码平台 API Key（如 GrizzlySMS）",
-    "L_ADMIN_AUTH_CODE": "本地 L 接码服务 ADMIN_AUTH_CODE",
-    "H_ADMIN_AUTH_CODE": "本地 H 接码服务 ADMIN_AUTH_CODE",
-}
-
 
 def env_path() -> Path:
     """外置 bootstrap 只认显式绝对路径，锁内始终使用同一文件。"""
@@ -145,50 +121,9 @@ def env_str(key: str, default: str = "") -> str:
     return str(value).strip()
 
 
-def _escape_env_value(value: str) -> str:
-    # 统一双引号，避免空格/特殊字符问题
-    escaped = (
-        str(value)
-        .replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\n", "\\n")
-        .replace("\r", "\\r")
-    )
-    return f'"{escaped}"'
-
-
 def read_env_file(*, override: bool = False) -> dict[str, str]:
     """使用与 load_dotenv 相同的引号、插值和注释规则解析物理文件。"""
-    path = env_path()
-    if not path.exists():
-        return {}
-    try:
-        from dotenv.main import DotEnv
-    except ImportError:  # pragma: no cover - 正式依赖包含 python-dotenv
-        pass
-    else:
-        return {key: value for key, value in DotEnv(
-            dotenv_path=path, encoding="utf-8", interpolate=True, override=override,
-        ).dict().items() if value is not None}
-    out: dict[str, str] = {}
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export ") :].strip()
-        if "=" not in line:
-            continue
-        key, val = line.split("=", 1)
-        key = key.strip()
-        val = val.strip()
-        if not key:
-            continue
-        if (val.startswith('"') and val.endswith('"')) or (val.startswith("'") and val.endswith("'")):
-            val = val[1:-1]
-            val = val.replace("\\n", "\n").replace("\\\"", '"').replace("\\\\", "\\")
-        out[key] = val
-    return out
+    return env_file.read_values(env_path(), override=override)
 
 
 def restore_environment(before: dict[str, str], expected: dict[str, str] | None = None) -> None:
@@ -259,44 +194,7 @@ def _write_env_values_locked(updates: dict[str, str]) -> list[str]:
     if not updates:
         return []
 
-    path = env_path()
-    existing_lines: list[str] = []
-    if path.exists():
-        existing_lines = path.read_text(encoding="utf-8").splitlines()
-
-    remaining = {str(k): ("" if v is None else str(v)) for k, v in updates.items()}
-    written: list[str] = []
-    out_lines: list[str] = []
-    key_re = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
-
-    for line in existing_lines:
-        m = key_re.match(line)
-        if not m:
-            out_lines.append(line)
-            continue
-        key = m.group(1)
-        if key in remaining:
-            out_lines.append(f"{key}={_escape_env_value(remaining.pop(key))}")
-            written.append(key)
-        else:
-            out_lines.append(line)
-
-    if remaining:
-        if out_lines and out_lines[-1].strip():
-            out_lines.append("")
-        out_lines.append("# ---- updated by WebUI / config.env_loader ----")
-        for key, value in remaining.items():
-            out_lines.append(f"{key}={_escape_env_value(value)}")
-            written.append(key)
-
-    text = "\n".join(out_lines).rstrip() + "\n"
-    tmp = path.with_name(path.name + ".tmp")
-    descriptor = os.open(tmp, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-        if hasattr(os, "fchmod"):
-            os.fchmod(stream.fileno(), 0o600)
-        stream.write(text)
-    tmp.replace(path)
+    written = env_file.write_values(env_path(), updates)
 
     # 让当前进程立刻看到新值
     load_env(override=True)
@@ -307,38 +205,6 @@ def _write_env_values_locked(updates: dict[str, str]) -> list[str]:
         for key, value in updates.items():
             os.environ[str(key)] = "" if value is None else str(value)
     return written
-
-
-def _coerce_env_value(raw: str, default, vtype: str | None = None):
-    if vtype is None:
-        if isinstance(default, bool):
-            vtype = "bool"
-        elif isinstance(default, int) and not isinstance(default, bool):
-            vtype = "int"
-        elif isinstance(default, float):
-            vtype = "float"
-        elif isinstance(default, (list, tuple)):
-            vtype = "list_str_multiline"
-        else:
-            vtype = "str"
-    if vtype == "bool":
-        return str(raw).strip().lower() in ("true", "1", "yes", "on", "y")
-    if vtype == "int":
-        return int(str(raw).strip())
-    if vtype == "float":
-        return float(str(raw).strip())
-    if vtype == "list_str_multiline":
-        text = str(raw)
-        # 兼容旧值：PROXY_POOL='["http://..."]'
-        try:
-            import ast
-            val = ast.literal_eval(text)
-            if isinstance(val, (list, tuple)):
-                return [str(x).strip() for x in val if str(x).strip()]
-        except Exception:
-            pass
-        return [line.strip() for line in text.splitlines() if line.strip()]
-    return str(raw).strip()
 
 
 def env_value(key: str, default=None, vtype: str | None = None):
