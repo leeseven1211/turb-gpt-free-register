@@ -28,7 +28,7 @@ PostgreSQL 保存本实例的业务事实。按下表定位写入仓储、读取
 
 ### Team 工作区与加入事实
 
-`team_workspaces` 引用管理账号。成员、邀请、加入请求及逐项结果分别落表。写入口在同一事务中保存关联事实及待派发记录。列表从对应领域表读取，受理回执与成员事实分别查询。[表定义](../../core/storage/teams/schema.py) · [仓储与待派发记录](../../core/storage/teams/repository.py) · [加入事务](../../core/storage/teams/joins.py)
+`team_workspaces` 引用管理账号。成员、邀请、加入请求及逐项结果分别落表。写入口在同一事务中保存关联事实及待派发记录。列表从对应领域表读取，受理回执与成员事实分别查询。[表定义](../../core/storage/teams/schema.py) · [仓储入口](../../core/storage/teams/repository.py) · [工作区写入](../../core/storage/teams/workspace_writes.py) · [绑定探测](../../core/storage/teams/binding_probes.py) · [回执与待派发记录](../../core/storage/teams/request_outbox.py) · [认证上下文](../../core/storage/teams/auth_contexts.py) · [加入事务](../../core/storage/teams/joins.py)
 
 Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号变更和删除，同时允许同步事务为邀请外键取得 `KEY SHARE`。其他来源的执行围栏沿用原锁定方式，不能用弱化账号互斥或增加远端重试处理锁冲突。
 
@@ -41,6 +41,8 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 后台原有的 `admin_repository` 和 `PageRequest` 继续服务现有调用方。账号、注册、Codex 和邮箱列表由对应仓储读库，仪表盘共享各领域的统计条件。统一任务入口把列表、当前 Run 投影、详情、进度和历史记录交给各自的查询模块。[后台查询入口](../../core/storage/admin_repository.py) · [统一任务入口](../../core/storage/operations/store.py)
 
 跨表写入由当前业务操作持有事务。仓储按已有顺序加锁、读写，并使用调用方传来的连接。账号批量入队在同一次提交中完成阶段占用、批次和 Task/Run 写入，新增任务提交后才唤醒 worker。[账号批量受理](../../core/accounts/bulk_submission.py) · [账号受理仓储](../../core/storage/accounts/bulk_submission.py)
+
+执行许可仓储入口保留原连接配置、锁和进程状态。准入按冻结域领取许可，心跳和释放按同一执行身份处理，状态查询继续识别历史 scope。[许可入口](../../core/storage/operations/permits.py) · [准入](../../core/storage/operations/permit_admission.py) · [续租与释放](../../core/storage/operations/permit_release.py) · [状态读取](../../core/storage/operations/permit_reads.py)
 
 任务协调器持有一份原执行责任注册簿和共享锁。准入在仓储的认领事务中复核范围，事务提交后才登记本地责任。回执与资源交接使用原执行身份，域扫描与线程启停复用协调器的状态与排空预算。[结算入口](../../core/operations/settlement.py) · [准入](../../core/operations/settlement_admission.py) · [回执与对账](../../core/operations/settlement_transitions.py) · [启停](../../core/operations/settlement_lifecycle.py)
 
