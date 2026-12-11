@@ -16,7 +16,7 @@ export function useTeamInvitationsList(
   const visible = useTeamVisibility(() => props.visible);
   const query = reactive<TeamInvitationFilters>({
     page: 1,
-    page_size: 20,
+    pageSize: 20,
     q: '',
     invitation_state: '',
     membership_state: '',
@@ -135,7 +135,7 @@ export function useTeamInvitationsList(
     error.value = '';
 
     const requestQuery: TeamInvitationsQuery = {
-      page_size: query.page_size,
+      page_size: query.pageSize,
       include_facets: String(options.includeFacets ?? 1) as '0' | '1',
       ...(query.q ? { q: query.q } : {}),
       ...(query.invitation_state ? { invitation_state: query.invitation_state as NonNullable<TeamInvitationsQuery['invitation_state']> } : {}),

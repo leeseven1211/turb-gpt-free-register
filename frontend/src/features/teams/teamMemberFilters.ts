@@ -19,7 +19,7 @@ export const LINKED_OPTIONS = [
 
 export interface TeamMemberFilters {
   page: number;
-  page_size: number;
+  pageSize: number;
   q: string;
   role: string;
   membership_state: string;

@@ -192,7 +192,7 @@ defineExpose({
 
       <ListPagination
         :page="query.page"
-        :size="query.page_size"
+        :size="query.pageSize"
         :total="total"
         :busy="loading"
         label="Team 工作区列表分页"

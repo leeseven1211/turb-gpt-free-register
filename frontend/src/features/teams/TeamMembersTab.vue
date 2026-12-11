@@ -139,7 +139,7 @@ defineExpose({ refresh: (options?: { silent?: boolean }) => fetchMembers(options
 
     <ListPagination
       :page="query.page"
-      :size="query.page_size"
+      :size="query.pageSize"
       :total="total"
       :busy="loading"
       label="成员列表分页"

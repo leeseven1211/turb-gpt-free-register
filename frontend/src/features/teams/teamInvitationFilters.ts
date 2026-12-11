@@ -3,7 +3,7 @@ import { TEAM_EXECUTION_LABELS, TEAM_JOIN_STAGE_LABELS, teamExecutionLabel,
 
 export interface TeamInvitationFilters {
   page: number;
-  page_size: number;
+  pageSize: number;
   q: string;
   invitation_state: string;
   membership_state: string;

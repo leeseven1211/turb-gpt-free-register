@@ -18,13 +18,13 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
   const visible = useTeamVisibility(() => props.visible);
   const query = reactive<{
     page: number;
-    page_size: number;
+    pageSize: number;
     q: string;
     role: string;
     last_sync_status: string;
   }>({
     page: 1,
-    page_size: 20,
+    pageSize: 20,
     q: '',
     role: '',
     last_sync_status: '',
@@ -145,7 +145,7 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
   }
 
   function handleSizeChange(nextSize: number): void {
-    if (nextSize === query.page_size) return;
+    if (nextSize === query.pageSize) return;
     events.closeMenu();
     pagination.setSize(nextSize);
   }
@@ -163,7 +163,7 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     error.value = '';
 
     const requestQuery: TeamListQuery = {
-      page_size: query.page_size,
+      page_size: query.pageSize,
       include_facets: String(options.includeFacets ?? 1) as '0' | '1',
       ...(query.q ? { q: query.q } : {}),
       ...(query.role ? { role: query.role as NonNullable<TeamListQuery['role']> } : {}),

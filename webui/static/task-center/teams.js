@@ -1431,7 +1431,7 @@ function Tn(e, n, r) {
 		});
 	}
 	async function l(t, n, r) {
-		let { page: i, page_size: a } = e, o = await t(i);
+		let { page: i, pageSize: a } = e, o = await t(i);
 		if (!n()) return;
 		let s = V(o.total, a);
 		if (i <= s) return {
@@ -1456,7 +1456,7 @@ function Tn(e, n, r) {
 		t !== e.page && (e.page = t, c());
 	}
 	function d(t) {
-		t !== e.page_size && (e.page_size = t, e.page = 1, c());
+		t !== e.pageSize && (e.pageSize = t, e.page = 1, c());
 	}
 	return b(o), {
 		setPage: u,
@@ -1509,7 +1509,7 @@ var Dn = 20;
 function On() {
 	return {
 		page: 1,
-		page_size: Dn,
+		pageSize: Dn,
 		q: "",
 		scopeUnassignedOnly: !0,
 		filterHasToken: !1,
@@ -2495,7 +2495,7 @@ function Zr(e) {
 function Qr(t, n) {
 	let r = Mn(() => t.visible), i = e({
 		page: 1,
-		page_size: 20,
+		pageSize: 20,
 		q: "",
 		invitation_state: "",
 		membership_state: "",
@@ -2543,7 +2543,7 @@ function Qr(t, n) {
 		let a = ++y, s = t.teamId;
 		e.silent || (o.value = !0), c.value = "";
 		let m = {
-			page_size: i.page_size,
+			page_size: i.pageSize,
 			include_facets: String(e.includeFacets ?? 1),
 			...i.q ? { q: i.q } : {},
 			...i.invitation_state ? { invitation_state: i.invitation_state } : {},
@@ -3257,7 +3257,7 @@ var ei = { scope: "col" }, ti = { style: {
 			]),
 			u(W, {
 				page: S(d).page,
-				size: S(d).page_size,
+				size: S(d).pageSize,
 				total: S(b),
 				busy: S(h),
 				label: "邀请记录分页",
@@ -3883,7 +3883,7 @@ var ei = { scope: "col" }, ti = { style: {
 function Uo(t, n) {
 	let r = Mn(() => t.visible), i = e({
 		page: 1,
-		page_size: 20,
+		pageSize: 20,
 		q: "",
 		role: "",
 		membership_state: "joined",
@@ -3965,7 +3965,7 @@ function Uo(t, n) {
 		let f = ++x;
 		e.silent || (g(), o.value = !0), s.value = "";
 		let p = {
-			page_size: i.page_size,
+			page_size: i.pageSize,
 			include_facets: String(e.includeFacets ?? 1),
 			...i.q ? { q: i.q } : {},
 			...i.role ? { role: i.role } : {},
@@ -4185,7 +4185,7 @@ var Wo = {
 			]),
 			u(W, {
 				page: S(p).page,
-				size: S(p).page_size,
+				size: S(p).pageSize,
 				total: S(b),
 				busy: S(g),
 				label: "成员列表分页",
@@ -5998,7 +5998,7 @@ var Qc = {
 function wu(t, n) {
 	let r = Mn(() => t.visible), i = e({
 		page: 1,
-		page_size: 20,
+		pageSize: 20,
 		q: "",
 		role: "",
 		last_sync_status: ""
@@ -6058,7 +6058,7 @@ function wu(t, n) {
 		e !== i.page && (n.closeMenu(), g.setPage(e));
 	}
 	function V(e) {
-		e !== i.page_size && (n.closeMenu(), g.setSize(e));
+		e !== i.pageSize && (n.closeMenu(), g.setSize(e));
 	}
 	async function H(e = {}) {
 		if (!g.startRead(e.silent) || !r.value) return;
@@ -6068,7 +6068,7 @@ function wu(t, n) {
 		let c = ++m;
 		e.silent || (o.value = !0), s.value = "";
 		let f = {
-			page_size: i.page_size,
+			page_size: i.pageSize,
 			include_facets: String(e.includeFacets ?? 1),
 			...i.q ? { q: i.q } : {},
 			...i.role ? { role: i.role } : {},
@@ -7030,7 +7030,7 @@ var Eu = {
 			]),
 			u(W, {
 				page: S(C).page,
-				size: S(C).page_size,
+				size: S(C).pageSize,
 				total: S(k),
 				busy: S(E),
 				label: "Team 工作区列表分页",

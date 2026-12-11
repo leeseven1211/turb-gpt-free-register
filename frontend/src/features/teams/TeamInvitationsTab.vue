@@ -127,7 +127,7 @@ defineExpose({ refresh: () => fetchInvitations() });
 
     <ListPagination
       :page="query.page"
-      :size="query.page_size"
+      :size="query.pageSize"
       :total="total"
       :busy="loading"
       label="邀请记录分页"

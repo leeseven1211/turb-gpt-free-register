@@ -10,7 +10,7 @@ const PAGE_SIZE = 20;
 function defaultQuery() {
   return {
     page: 1,
-    page_size: PAGE_SIZE,
+    pageSize: PAGE_SIZE,
     q: '',
     scopeUnassignedOnly: true,
     filterHasToken: false,

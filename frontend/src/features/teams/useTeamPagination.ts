@@ -4,7 +4,7 @@ import { getPageCount } from '../../shared/pagination';
 export const TEAM_PAGE_CHANGED_MESSAGE = '列表结果已变化，请刷新后重试。';
 
 export function useTeamPagination(
-  query: { page: number; page_size: number },
+  query: { page: number; pageSize: number },
   read: () => Promise<unknown>,
   invalidateRead: () => void,
 ) {
@@ -42,7 +42,7 @@ export function useTeamPagination(
     isCurrent: () => boolean,
     options: { silent?: boolean; clearRows(): void },
   ): Promise<{ response: Response; outOfRange: boolean } | undefined> {
-    const { page, page_size: pageSize } = query;
+    const { page, pageSize } = query;
     const first = await fetch(page);
     if (!isCurrent()) return;
     const lastPage = getPageCount(first.total, pageSize);
@@ -73,8 +73,8 @@ export function useTeamPagination(
   }
 
   function setSize(pageSize: number): void {
-    if (pageSize === query.page_size) return;
-    query.page_size = pageSize;
+    if (pageSize === query.pageSize) return;
+    query.pageSize = pageSize;
     query.page = 1;
     scheduleRead();
   }

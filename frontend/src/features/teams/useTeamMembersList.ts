@@ -14,7 +14,7 @@ export function useTeamMembersList(
   const visible = useTeamVisibility(() => props.visible);
   const query = reactive<TeamMemberFilters>({
     page: 1,
-    page_size: 20,
+    pageSize: 20,
     q: '',
     role: '',
     membership_state: 'joined',
@@ -159,7 +159,7 @@ export function useTeamMembersList(
     error.value = '';
 
     const requestQuery: TeamMembersQuery = {
-      page_size: query.page_size,
+      page_size: query.pageSize,
       include_facets: String(options.includeFacets ?? 1) as '0' | '1',
       ...(query.q ? { q: query.q } : {}),
       ...(query.role ? { role: query.role as NonNullable<TeamMembersQuery['role']> } : {}),
