@@ -6,6 +6,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from core.accounts.deactivation import mail_scan as service
+from core.accounts.deactivation import hme_scan
+from core.accounts.deactivation import single_scan
+from core.accounts.deactivation import settings as mail_settings
 from core.operations import run_log as task_run_log
 from core.operations.runtime import OperationCancelled
 from core.operations.progress import build_progress_snapshot
@@ -52,17 +55,18 @@ class DeactivationMailReportingTests(unittest.TestCase):
             return list(results)
 
         with ExitStack() as stack:
-            stack.enter_context(patch.object(service, "db", database))
+            stack.enter_context(patch.object(single_scan, "db", database))
             stack.enter_context(patch.object(service.mail_store, "update_many", side_effect=write_collection))
-            stack.enter_context(patch.object(service, "logger"))
+            stack.enter_context(patch.object(single_scan, "logger"))
             stack.enter_context(patch.object(service.account_task_store, "start_task"))
             stack.enter_context(patch.object(service.account_task_store, "append_event", side_effect=report))
             legacy_finish = stack.enter_context(patch.object(service.account_task_store, "finish_task", side_effect=finish))
             scans = {
-                "email_butler": stack.enter_context(patch.object(service, "scan_openai_deactivation", side_effect=scan)),
-                "cloudflare": stack.enter_context(patch.object(service, "scan_cloudflare_deactivation", side_effect=scan)),
-                "icloud_hide": stack.enter_context(patch.object(service, "scan_hme_deactivation_bulk", side_effect=scan_bulk)),
+                "email_butler": stack.enter_context(patch.object(single_scan, "scan_openai_deactivation", side_effect=scan)),
+                "cloudflare": stack.enter_context(patch.object(single_scan, "scan_cloudflare_deactivation", side_effect=scan)),
+                "icloud_hide": stack.enter_context(patch.object(single_scan, "scan_hme_deactivation_bulk", side_effect=scan_bulk)),
             }
+            stack.enter_context(patch.object(hme_scan, "scan_hme_deactivation_bulk", scans["icloud_hide"]))
             yield SimpleNamespace(
                 context=context, operation_context=context if native else None,
                 events=events, execution=execution, database=database, scans=scans,
@@ -250,7 +254,7 @@ class DeactivationMailReportingTests(unittest.TestCase):
 
     def test_hme_provider_exception_closes_actual_scan_stage(self):
         with self._scenario(source="icloud_hide") as scenario:
-            scenario.scans["icloud_hide"].side_effect = service.ForwardIMAPError("模拟共享邮箱失败")
+            scenario.scans["icloud_hide"].side_effect = hme_scan.ForwardIMAPError("模拟共享邮箱失败")
             self._group(scenario)
             self.assertEqual(("mailbox_scan", "failed"), self._states(scenario)[-1])
             self.assertIn(("preflight", "success"), self._states(scenario))
@@ -290,7 +294,7 @@ class DeactivationMailReportingTests(unittest.TestCase):
             self.assertEqual("cancelled", scenario.finish.call_args.kwargs["status"])
 
     def test_hme_cancellation_after_first_alias_keeps_main_scan_unfinished(self):
-        with self._scenario(source="icloud_hide") as scenario, patch.object(service, "_HME_PAYLOAD_CHUNK_SIZE", 1):
+        with self._scenario(source="icloud_hide") as scenario, patch.object(mail_settings, "_HME_PAYLOAD_CHUNK_SIZE", 1):
             result_blocks = 0
             def cancel_before_second_block(message):
                 nonlocal result_blocks

@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from core.accounts.deactivation import mail_scan as scans
+from core.accounts.deactivation import single_scan
 from core.email.email_butler import client as butler, v2, lease_bindings
 from core.email import forward_imap as imap
 
@@ -206,10 +207,10 @@ class HistoricalScanRouteTests(unittest.TestCase):
     def test_single_account_scan_does_not_report_ok_false_as_success(self):
         account = {"id": 7, "email": CHILD, "email_source": "icloud_hide"}
         reporter = Mock()
-        with patch.object(scans, "_ReporterAdapter", return_value=reporter), patch.object(
+        with patch.object(single_scan, "_ReporterAdapter", return_value=reporter), patch.object(
             scans.db, "get_account", return_value=account
         ), patch.object(scans.db, "update_account_deactivation_mail") as update, patch.object(
-            scans, "scan_hme_deactivation_bulk", return_value={CHILD: {"ok": False, "error": "signal_history_incomplete"}}
+            single_scan, "scan_hme_deactivation_bulk", return_value={CHILD: {"ok": False, "error": "signal_history_incomplete"}}
         ):
             scans._scan(7, "manual")
         self.assertEqual(reporter.finish.call_args.kwargs["status"], "failed")

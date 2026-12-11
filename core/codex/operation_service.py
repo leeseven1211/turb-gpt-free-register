@@ -14,7 +14,13 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Iterable
 
-from contracts.operation_drivers import registration_codex_driver
+from core.codex.operation_snapshot import (
+    _legacy_config_snapshot,
+    _project_config_snapshot,
+    _schema_config_snapshot,
+    _snapshot_payload,
+)
+from core.codex.route_cleanup import _RouteCleanup
 from core.storage import accounts as db
 from core.storage.operations import runtime as operation_task_store
 from core.operations import run_log as task_run_log
@@ -38,60 +44,6 @@ _DISPATCHED_RUNS: set[int] = set()
 _DISPATCH_LOCK = threading.RLock()
 _CONFIG_SNAPSHOT_PROVIDER: Callable[..., Any] | None = None
 _CONFIG_PROVIDER_LOCK = threading.RLock()
-
-
-class _RouteCleanup:
-    """Exact live route handle; the registry retains it until release confirms."""
-
-    def __init__(self, route, run_id: int, resource_id: int | None, *, domain=None) -> None:
-        self.route = route
-        self.run_id = int(run_id)
-        self.resource_id = int(resource_id) if resource_id is not None else None
-        self.proxy_pool_child = None
-        self.domain = domain
-        self.released = False
-        self.physical_released = False
-        self._provider_returned = False
-        lease = getattr(route, "lease", None)
-        lease_id = getattr(lease, "lease_id", None)
-        metadata = getattr(lease, "metadata", None)
-        self._persistent_lease_id = (
-            str(lease_id) if lease_id is not None and isinstance(metadata, Mapping)
-            and (metadata.get("persistent_lease") or metadata.get("pool_resource_id")) else None
-        )
-        self._lock = threading.RLock()
-
-    def release(self, *, deadline=None) -> bool:
-        with self._lock:
-            if self.released:
-                return True
-            if not self.physical_released:
-                if not self._provider_returned:
-                    result = self.route.release(reason=f"codex-operation-{self.run_id}")
-                    if result is False:
-                        raise OperationSettlementPending("Codex route release unconfirmed")
-                    self._provider_returned = True
-                if self._persistent_lease_id is not None:
-                    from core.storage import postgres
-                    from core.storage.operations.common import settlement_scope
-                    from psycopg.rows import dict_row
-                    with settlement_scope(self.domain, deadline=deadline):
-                        with postgres.connect(row_factory=dict_row, deadline=deadline) as conn, conn.cursor() as cur:
-                            cur.execute(
-                                f"SELECT lease_id, state FROM {postgres.qualified('proxy_leases')} WHERE lease_id=%s",
-                                (self._persistent_lease_id,),
-                            )
-                            row = cur.fetchone()
-                    if not row or row.get("state") not in {"released", "recent"}:
-                        raise OperationSettlementPending("Codex original proxy release unconfirmed")
-                self.physical_released = True
-            if self.resource_id is not None:
-                from core.storage.operations.common import settlement_scope
-                with settlement_scope(self.domain, deadline=deadline):
-                    if not operation_task_store.release_resource(self.resource_id, state="released"):
-                        raise OperationSettlementPending("Codex route resource release unconfirmed")
-            self.released = True
-            return True
 
 
 class _CompletionRegistrationPending(task_gateway.OperationLeaseUnavailable):
@@ -123,22 +75,6 @@ _CODEX_FAILURE_CATEGORIES = {
     "codex_consent_unverifiable": "auth",
     "codex_phone_verification_disabled": "configuration",
 }
-
-# C's schema snapshot is intentionally broad because it is also consumed by
-# the configuration UI.  A Codex operation must capture only the choices that
-# its execution boundary can use.  Keep the translation here so the task
-# payload remains stable while C evolves its schema names.
-_SNAPSHOT_MISSING = object()
-_SNAPSHOT_REVISION_KEY = "config_snapshot_revision"
-_ACCOUNT_PROXY_MODE_KEYS = {
-    "password": ("ACCOUNT_PASSWORD_PROXY_MODE", "password_proxy_mode"),
-    "twofa": ("ACCOUNT_2FA_PROXY_MODE", "twofa_proxy_mode"),
-    "plan_check": ("ACCOUNT_PLAN_CHECK_PROXY_MODE", "plan_check_proxy_mode"),
-    "live_check": ("ACCOUNT_LIVE_CHECK_PROXY_MODE", "live_check_proxy_mode"),
-    "refresh_at": ("ACCOUNT_REFRESH_AT_PROXY_MODE", "refresh_at_proxy_mode"),
-    "codex": ("ACCOUNT_CODEX_PROXY_MODE", "codex_proxy_mode"),
-}
-
 
 def _is_confirmed_account_deactivation(result: Mapping[str, Any]) -> bool:
     evidence = " ".join(
@@ -247,229 +183,6 @@ def set_config_snapshot_provider(provider: Callable[..., Any] | None) -> None:
     global _CONFIG_SNAPSHOT_PROVIDER
     with _CONFIG_PROVIDER_LOCK:
         _CONFIG_SNAPSHOT_PROVIDER = provider
-
-
-def _legacy_config_snapshot(driver_override: str | None = None) -> dict:
-    """Compatibility reader for deployments before C's provider is installed."""
-    from config import codex as cfg
-    from config import account as account_cfg
-    from config import proxy as proxy_cfg
-    from config import roxybrowser as roxy_cfg
-
-    driver = str(
-        driver_override if driver_override is not None
-        else getattr(cfg, "CODEX_OAUTH_DRIVER", "protocol")
-    ).strip().lower()
-    if driver == "same_as_registration":
-        driver = str(getattr(roxy_cfg, "REGISTRATION_DRIVER", "protocol") or "protocol").strip().lower()
-        driver = registration_codex_driver(driver)
-    return {
-        "oauth_driver": driver,
-        "auth_source": str(getattr(cfg, "CODEX_AUTH_URL_SOURCE", "cpa") or "cpa").strip().lower(),
-        "auto_upload_sub2api": bool(getattr(cfg, "CODEX_OAUTH_AUTO_UPLOAD_SUB2API", False)),
-        "phone_enabled": bool(getattr(cfg, "CODEX_PHONE_ENABLED", True)),
-        "sms_provider": str(getattr(cfg, "SMS_PROVIDER", "grizzly") or "grizzly").strip().lower(),
-        "sms_country": str(getattr(cfg, "SMS_COUNTRY", "") or ""),
-        "account_proxy_mode": str(
-            getattr(account_cfg, "ACCOUNT_CODEX_PROXY_MODE", None)
-            or getattr(proxy_cfg, "ACCOUNT_ACTION_PROXY_MODE", "registration")
-            or "registration"
-        ),
-        "account_proxy_modes": {
-            "password": str(getattr(account_cfg, "ACCOUNT_PASSWORD_PROXY_MODE", "registration") or "registration"),
-            "twofa": str(getattr(account_cfg, "ACCOUNT_2FA_PROXY_MODE", "registration") or "registration"),
-            "plan_check": str(getattr(account_cfg, "ACCOUNT_PLAN_CHECK_PROXY_MODE", "direct") or "direct"),
-            "live_check": str(getattr(account_cfg, "ACCOUNT_LIVE_CHECK_PROXY_MODE", "direct") or "direct"),
-            "refresh_at": str(getattr(account_cfg, "ACCOUNT_REFRESH_AT_PROXY_MODE", "registration") or "registration"),
-            "codex": str(getattr(account_cfg, "ACCOUNT_CODEX_PROXY_MODE", "registration") or "registration"),
-        },
-    }
-
-
-def _snapshot_payload(raw: Any) -> tuple[dict, object | None]:
-    """Normalize C's immutable ConfigSnapshot without retaining its object.
-
-    C's ``as_dict`` deliberately returns the thawed values only, so read the
-    revision before calling it.  The recursive thaw also handles a compatible
-    provider that exposes nested ``MappingProxyType`` values; ``deepcopy``
-    cannot copy those proxies directly.
-    """
-    revision = getattr(raw, "revision", _SNAPSHOT_MISSING)
-    if isinstance(raw, Mapping):
-        payload = _thaw_snapshot_value(raw)
-        revision = payload.get("revision", revision)
-        if revision is _SNAPSHOT_MISSING or revision is None:
-            # Test/rolling providers from before C's revision contract may
-            # still publish one of these envelope names.  Do not use these
-            # aliases for the real ConfigSnapshot object.
-            revision = payload.get("version")
-            if revision is None:
-                revision = payload.get("config_version")
-        values = payload.get("values")
-        if values is None:
-            values = payload.get("snapshot")
-        values = values if isinstance(values, Mapping) else payload
-    else:
-        as_dict = getattr(raw, "as_dict", None)
-        values = as_dict() if callable(as_dict) else getattr(raw, "values", None)
-    if not isinstance(values, Mapping):
-        raise TypeError("配置 snapshot 必须提供 Mapping values")
-    return _thaw_snapshot_value(values), (
-        None if revision is _SNAPSHOT_MISSING else revision
-    )
-
-
-def _thaw_snapshot_value(value: Any) -> Any:
-    """Copy ordinary snapshot containers without copying mapping proxies."""
-    if isinstance(value, Mapping):
-        return {key: _thaw_snapshot_value(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_thaw_snapshot_value(item) for item in value]
-    if isinstance(value, (set, frozenset)):
-        return {_thaw_snapshot_value(item) for item in value}
-    return value
-
-
-def _snapshot_value(values: Mapping[str, Any], *keys: str, default: Any = None) -> Any:
-    for key in keys:
-        if key in values:
-            return values[key]
-    return default
-
-
-def _snapshot_text(value: Any, default: str, *, lower: bool = False) -> str:
-    text = str(value if value is not None else default).strip()
-    return text.lower() if lower else text
-
-
-def _registration_driver_for_snapshot(values: Mapping[str, Any]) -> str:
-    configured = _snapshot_value(
-        values,
-        "REGISTRATION_DRIVER",
-        "registration_driver",
-        default=None,
-    )
-    if configured is None or not str(configured).strip():
-        # This fallback is only for old injected/partial providers.  The real
-        # C snapshot contains REGISTRATION_DRIVER and is resolved without
-        # consulting mutable module globals.
-        try:
-            from config import roxybrowser as roxy_cfg
-
-            configured = getattr(roxy_cfg, "REGISTRATION_DRIVER", "protocol")
-        except (ImportError, AttributeError):
-            configured = "protocol"
-    return _snapshot_text(configured, "protocol", lower=True)
-
-
-def _project_config_snapshot(
-    values: Mapping[str, Any],
-    revision: object | None,
-    *,
-    driver_override: str | None = None,
-) -> dict[str, Any]:
-    """Project C's uppercase schema values into the execution snapshot.
-
-    The returned mapping is the only representation persisted in an
-    operation task.  In particular, it intentionally excludes C's ``sources``
-    and every unrelated non-sensitive schema field.
-    """
-    override = driver_override
-    configured_driver = _snapshot_value(
-        values,
-        "CODEX_OAUTH_DRIVER",
-        "oauth_driver",
-        default="protocol",
-    )
-    driver = _snapshot_text(
-        configured_driver if override is None else override,
-        "protocol",
-        lower=True,
-    )
-    if driver == "same_as_registration":
-        driver = registration_codex_driver(_registration_driver_for_snapshot(values))
-
-    action_proxy = _snapshot_value(
-        values,
-        "ACCOUNT_ACTION_PROXY_MODE",
-        "account_proxy_mode",
-        default="registration",
-    )
-    codex_proxy = _snapshot_value(
-        values,
-        "ACCOUNT_CODEX_PROXY_MODE",
-        "codex_proxy_mode",
-        default=None,
-    )
-    effective_codex_proxy = codex_proxy
-    # C publishes both the newer purpose-specific key and the historical
-    # ACCOUNT_ACTION_PROXY_MODE key.  If the newer value is still its default
-    # and the legacy value is explicitly non-default, retain the old env
-    # compatibility behavior; a purpose-specific non-default always wins.
-    if (
-        effective_codex_proxy is None
-        or (
-            str(effective_codex_proxy).strip().lower() in {"", "registration"}
-            and str(action_proxy or "").strip().lower() not in {"", "registration"}
-        )
-    ):
-        effective_codex_proxy = action_proxy
-    modes: dict[str, str] = {}
-    nested_modes = _snapshot_value(values, "account_proxy_modes", default=None)
-    if isinstance(nested_modes, Mapping):
-        nested_modes = _thaw_snapshot_value(nested_modes)
-    else:
-        nested_modes = {}
-    for name, keys in _ACCOUNT_PROXY_MODE_KEYS.items():
-        value = _snapshot_value(values, *keys, default=None)
-        if value is None:
-            value = _snapshot_value(nested_modes, name, default=None)
-        if value is None and name == "codex":
-            value = effective_codex_proxy
-        if value is None:
-            value = "direct" if name in {"plan_check", "live_check"} else "registration"
-        modes[name] = str(value or ("direct" if name in {"plan_check", "live_check"} else "registration"))
-
-    output: dict[str, Any] = {
-        "oauth_driver": driver,
-        "auth_source": _snapshot_text(
-            _snapshot_value(values, "CODEX_AUTH_URL_SOURCE", "auth_source", default="cpa"),
-            "cpa",
-            lower=True,
-        ),
-        "phone_enabled": bool(_snapshot_value(
-            values, "CODEX_PHONE_ENABLED", "phone_enabled", default=True,
-        )),
-        "sms_provider": _snapshot_text(
-            _snapshot_value(values, "SMS_PROVIDER", "sms_provider", default="grizzly"),
-            "grizzly",
-            lower=True,
-        ),
-        "sms_country": str(
-            _snapshot_value(values, "SMS_COUNTRY", "sms_country", default="") or ""
-        ),
-        "account_proxy_mode": str(effective_codex_proxy or action_proxy or "registration"),
-        "account_proxy_modes": modes,
-        "auto_upload_sub2api": bool(_snapshot_value(
-            values, "CODEX_OAUTH_AUTO_UPLOAD_SUB2API", "auto_upload_sub2api", default=False,
-        )),
-    }
-    if revision is not None:
-        output[_SNAPSHOT_REVISION_KEY] = revision
-    return output
-
-
-def _schema_config_snapshot(driver_override: str | None = None) -> dict | None:
-    """Read the pluggable, atomic non-sensitive snapshot supplied by C."""
-    try:
-        from config import schema
-    except ImportError:
-        return None
-    provider = getattr(schema, "non_sensitive_snapshot", None)
-    if provider is None:
-        return None
-    values, revision = _snapshot_payload(provider())
-    return _project_config_snapshot(values, revision, driver_override=driver_override)
 
 
 def _config_snapshot(driver_override: str | None = None) -> dict:

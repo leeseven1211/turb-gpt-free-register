@@ -1,6 +1,7 @@
 """Team 阶段以当前 Run 的远端回执与隔离数据库写回为准。"""
 from unittest.mock import patch
 
+from core.teams import execution_common
 from core.storage.operations import store as operations
 from tests.support_pg import PostgresTestCase
 from tests.teams import test_execution as support
@@ -25,7 +26,7 @@ class TeamHandlerPhaseReportingTests(PostgresTestCase):
         submitted = self.execution.enqueue_operation(None, "team_probe", {
             "probe_id": probe["id"], "manager_account_id": self.accounts[0], "request_key": "phase-probe",
         })
-        with patch.object(self.execution, "remote_adapter", return_value=support._Remote(self.accounts)):
+        with patch.object(execution_common, "remote_adapter", return_value=support._Remote(self.accounts)):
             result = self.run_identity("team_probe", submitted)
         self.assertEqual("success", result["status"])
         child = self.child(submitted["task_id"], "team_probe")
@@ -35,7 +36,7 @@ class TeamHandlerPhaseReportingTests(PostgresTestCase):
     def test_sync_closes_manager_and_complete_state_before_persist(self):
         team = self.bind()
         submitted = self.execution.enqueue_operation(None, "team_sync", {"team_id": team["id"], "request_key": "phase-sync"})
-        with patch.object(self.execution, "remote_adapter", return_value=support._Remote(self.accounts)):
+        with patch.object(execution_common, "remote_adapter", return_value=support._Remote(self.accounts)):
             result = self.run_identity("team_sync", submitted)
         self.assertEqual("success", result["status"])
         child = self.child(submitted["task_id"], "team_sync")
@@ -45,7 +46,7 @@ class TeamHandlerPhaseReportingTests(PostgresTestCase):
     def test_reverify_closes_manager_and_persist_from_confirmed_workspace(self):
         team = self.bind()
         submitted = self.execution.enqueue_operation(None, "team_reverify", {"team_id": team["id"], "request_key": "phase-reverify"})
-        with patch.object(self.execution, "remote_adapter", return_value=support._Remote(self.accounts)):
+        with patch.object(execution_common, "remote_adapter", return_value=support._Remote(self.accounts)):
             result = self.run_identity("team_reverify", submitted)
         self.assertEqual("success", result["status"])
         child = self.child(submitted["task_id"], "team_reverify")
@@ -66,7 +67,7 @@ class TeamHandlerPhaseReportingTests(PostgresTestCase):
             return result
 
         remote.discover = discover
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             result = self.run_identity("team_probe", submitted)
         self.assertEqual("success", result["status"])
         child = self.child(submitted["task_id"], "team_probe")
@@ -82,7 +83,7 @@ class TeamHandlerPhaseReportingTests(PostgresTestCase):
             return {**original(*args), "invitations_complete": False}
 
         remote.snapshot = snapshot
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             result = self.run_identity("team_sync", submitted)
         self.assertEqual("partial_success", result["status"])
         child = self.child(submitted["task_id"], "team_sync")

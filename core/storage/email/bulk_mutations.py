@@ -247,16 +247,9 @@ def _handle_delete_chunk(chunk, parameters, *, conn):
 
 
 def _after_commit(chunk, parameters, items):
-    from core.storage import compat_export
-    kinds = {'generic_api': 'generic_api_emails', 'cloudflare_domain': 'domain_emails'}
-    changed_sources = set()
-    for item in items:
-        status = item.get('status') if isinstance(item, dict) else item.status
-        data = item.get('data') if isinstance(item, dict) else item.data
-        if status == 'updated' and isinstance(data, dict):
-            changed_sources.add(data.get('source'))
-    for source in sorted(changed_sources & kinds.keys()):
-        compat_export.schedule(kinds[source])
+    from core.email.pool_mutations import schedule_pool_exports
+
+    schedule_pool_exports(items)
 
 
 def register_handlers(register=None):

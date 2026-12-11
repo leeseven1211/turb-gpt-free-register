@@ -6,6 +6,7 @@ from psycopg.rows import dict_row
 
 from core.integrations.sub2api import jobs
 from core.storage import postgres, records, sub2api as store, sub2api_monitor as monitor_store
+from core.storage import sub2api_schema
 from core.storage.sub2api_repair_ownership import credential_scope, monitor_associated_targets, source_credential
 from tests.support_pg import PostgresTestCase
 
@@ -33,7 +34,7 @@ class Sub2ApiBindingMigrationTests(PostgresTestCase):
         ))
         with postgres.connect() as conn:
             conn.execute(f"ALTER TABLE {store._table()} DROP COLUMN credential_scope")
-        with patch.object(store, "_READY", set()):
+        with patch.object(sub2api_schema, "_READY", set()):
             store.init()
             store.init()
         self.assertIsNone(store.list_jobs(backend=self.backend)[0]["credential_scope"])

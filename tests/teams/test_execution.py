@@ -6,6 +6,7 @@ from contextlib import ExitStack
 from unittest.mock import patch
 
 from core import account_task_store
+from core.teams import execution_common
 from core.operations import task_gateway
 from core.storage import postgres, records
 from core.storage.operations import store as operations
@@ -119,7 +120,7 @@ class TeamExecutionTests(PostgresTestCase):
             "request_key": "execution-probe-request-0001",
         })
         remote = _Remote(self.accounts)
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             result = self.run_identity("team_probe", submission)
         self.assertEqual("success", result["status"])
         saved = self.store.get_probe(probe["id"])
@@ -130,7 +131,7 @@ class TeamExecutionTests(PostgresTestCase):
     def test_sync_failure_retains_last_successful_member_and_seat_facts(self):
         team = self.bind()
         remote = _Remote(self.accounts)
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             submission = self.execution.enqueue_operation(None, "team_sync", {
                 "team_id": team["id"], "request_key": "execution-sync-success-0001",
             })
@@ -163,7 +164,7 @@ class TeamExecutionTests(PostgresTestCase):
         self.assertNotEqual(gateway_submit["task_id"], submitted["task_id"])
         operations.request_run_cancel(busy["run_id"])
         self.ready(submitted["run_id"])
-        with patch.object(self.execution, "remote_adapter", return_value=_Remote(self.accounts)):
+        with patch.object(execution_common, "remote_adapter", return_value=_Remote(self.accounts)):
             self.assertEqual("success", self.run_identity("team_probe", submitted)["status"])
 
     def test_join_uses_separate_manager_and_member_tasks_and_persists_verified_context(self):
@@ -177,7 +178,7 @@ class TeamExecutionTests(PostgresTestCase):
             task_factory=self.execution.enqueue_operation,
         )
         remote = _Remote(self.accounts)
-        with patch.object(self.execution, "remote_adapter", return_value=remote), patch.dict(
+        with patch.object(execution_common, "remote_adapter", return_value=remote), patch.dict(
             "os.environ", {"TURB_CONFIG_ENCRYPTION_KEY": Fernet.generate_key().decode()}
         ):
             self.run_task("team_join_request", request["run_id"])
@@ -222,7 +223,7 @@ class TeamExecutionTests(PostgresTestCase):
             task_factory=self.execution.enqueue_operation,
         )
         remote = _Remote(self.accounts)
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             self.run_task("team_join_request", request["run_id"])
             item = self.store.list_join_items(team["id"], request["id"])["items"][0]
             self.assertEqual("accepted", item["acceptance_status"])
@@ -270,7 +271,7 @@ class TeamExecutionTests(PostgresTestCase):
         self.assertEqual("deferred", self.run_task("team_join", item["run_id"])["status"])
         invite = self.child(item["task_id"], "team_invite")
         remote = _Remote(self.accounts)
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             self.assertEqual("success", self.run_task("team_invite", invite["last_run_id"])["status"])
             self.ready(item["run_id"])
             self.assertEqual("success", self.run_task("team_join", item["run_id"])["status"])
@@ -315,7 +316,7 @@ class TeamExecutionTests(PostgresTestCase):
         )
         remote = _Remote(self.accounts)
         remote.joined = True
-        with patch.object(self.execution, "remote_adapter", return_value=remote), patch.dict(
+        with patch.object(execution_common, "remote_adapter", return_value=remote), patch.dict(
             "os.environ", {"TURB_CONFIG_ENCRYPTION_KEY": ""}
         ):
             self.run_task("team_join_request", request["run_id"])
@@ -343,7 +344,7 @@ class TeamExecutionTests(PostgresTestCase):
         })
         remote = _Remote(self.accounts)
         remote.fail_snapshot = True
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             self.run_identity("team_sync", submitted)
         task = operations.get_task(submitted["task_id"])
         retry = self.execution.retry_task(task, request_key="sync-manual-retry-key-0001")
@@ -352,7 +353,7 @@ class TeamExecutionTests(PostgresTestCase):
         self.assertNotEqual(submitted["run_id"], retry["run_id"])
         self.assertEqual(2, len(operations.get_task(submitted["task_id"])["runs"]))
         remote.fail_snapshot = False
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             self.assertEqual("success", self.run_identity("team_sync", retry)["status"])
 
     def test_pending_or_accepted_invitation_accepts_without_manager_auth_or_new_capacity(self):
@@ -371,7 +372,7 @@ class TeamExecutionTests(PostgresTestCase):
         remote = _Remote(self.accounts)
         remote.joined = True
         remote.fail_snapshot = True
-        with patch.object(self.execution, "remote_adapter", return_value=remote), patch.dict(
+        with patch.object(execution_common, "remote_adapter", return_value=remote), patch.dict(
             "os.environ", {"TURB_CONFIG_ENCRYPTION_KEY": Fernet.generate_key().decode()}
         ):
             self.run_task("team_join", item["run_id"])
@@ -405,7 +406,7 @@ class TeamExecutionTests(PostgresTestCase):
         self.assertEqual("deferred", self.run_task("team_probe", submission["run_id"])["status"])
         newer = self.child(submission["task_id"], "team_probe")
         self.assertNotEqual(original["last_run_id"], newer["last_run_id"])
-        with patch.object(self.execution, "remote_adapter", return_value=_Remote(self.accounts)):
+        with patch.object(execution_common, "remote_adapter", return_value=_Remote(self.accounts)):
             self.assertEqual("success", self.run_task("team_probe", newer["last_run_id"])["status"])
             self.ready(submission["run_id"])
             self.assertEqual("success", self.run_task("team_probe", submission["run_id"])["status"])
@@ -472,7 +473,7 @@ class TeamExecutionTests(PostgresTestCase):
         self.assertNotEqual(original["last_run_id"], newer["last_run_id"])
         remote = _Remote(self.accounts)
         remote.invited = True
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             result = self.run_task("team_invite", newer["last_run_id"])
         self.assertEqual("success", result["status"], result)
         self.assertEqual([], remote.invite_accounts)
@@ -495,7 +496,7 @@ class TeamExecutionTests(PostgresTestCase):
             team["id"], expected_revision=team["revision"], changes={"manager_account_id": self.accounts[1]},
             probe_id=probe["id"], probe_revision=probe["revision"],
         )
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             old_result = self.run_task("team_reverify", old_child["last_run_id"])
             self.assertTrue(old_result["result_summary"]["manager_changed"])
             self.ready(submission["run_id"])

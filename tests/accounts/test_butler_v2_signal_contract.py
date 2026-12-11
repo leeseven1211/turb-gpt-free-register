@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 
 from config import email as email_config
 from core.accounts.deactivation import mail_scan
+from core.accounts.deactivation import hme_scan
 from core.email.email_butler.client import EmailButlerClientError
 from core.runtime import capabilities
 from core.storage import records as store
@@ -30,7 +31,7 @@ class V2SignalContractTests(PostgresTestCase):
         context.is_cancel_requested.return_value = False
         result = {'ok': False, 'error_code': 'signal_scan_unsupported', 'error': 'v2 暂不提供封号邮件扫描'}
         self.seed(store.ACCOUNTS, [{'id': 1, 'email': 'fixture@icloud.com'}])
-        with patch.object(mail_scan, 'scan_hme_deactivation_bulk', return_value={'fixture@icloud.com': result}):
+        with patch.object(hme_scan, 'scan_hme_deactivation_bulk', return_value={'fixture@icloud.com': result}):
             mail_scan._scan_hme_group(context, [{'account_id': 1, 'email': 'fixture@icloud.com'}], 'manual')
         row = store.get_row(store.ACCOUNTS, 1)
         self.assertEqual(row['deactivation_mail_scan_status'], 'unsupported')

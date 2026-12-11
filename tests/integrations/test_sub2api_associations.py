@@ -6,6 +6,7 @@ from unittest.mock import patch
 from psycopg.types.json import Jsonb
 
 from core.storage import postgres, records, sub2api as store, sub2api_monitor as monitor_store
+from core.storage import sub2api_schema
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 
@@ -120,7 +121,7 @@ class Sub2ApiAssociationTests(PostgresTestCase):
                 "filename": self.filename, "account_id": self.account_id, "credential_id": self.credential_id,
                 "email": self.email, "generation": updated_generation, "remote_account_ids": [318],
             }])
-        with patch.object(store, "_READY", set()):
+        with patch.object(sub2api_schema, "_READY", set()):
             store.init()
         self.assertEqual([(318, "disconnected")], [
             (row["remote_account_id"], row["status"]) for row in store.list_jobs(backend=self.backend)

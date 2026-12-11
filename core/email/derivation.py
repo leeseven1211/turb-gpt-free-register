@@ -5,45 +5,19 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
-from contextlib import contextmanager
-from contextvars import ContextVar
 from typing import Any
 
 from config import email as email_config
+from core.email.derivation_policy import _SUPPORTED_SOURCES as _SUPPORTED_SOURCES
+from core.email.derivation_policy import enabled_for as enabled_for, policy_snapshot as policy_snapshot, use_policy as use_policy
+from core.email.derivation_profiles import _butler_locator_valid, _inventory_profile_usable, _profile_credentials
+from core.email.derivation_summaries import capacity_summary as capacity_summary, generation_capacity_summary as generation_capacity_summary
+from core.email.derivation_summaries import list_allocations as list_allocations, public_summary as public_summary
 from core.storage import records as record_store
-from core.storage.email import address_allocations as store
+from core.storage.email import address_allocations as store, allocation_reads
 
-_SUPPORTED_SOURCES = {"icloud_hide", "outlook"}
-_POLICY = ContextVar("email_derivation_policy", default=None)
 _PROFILE_LOCK = threading.RLock()
 EmailDerivationError = store.EmailDerivationError
-
-
-def policy_snapshot() -> dict:
-    """只冻结非敏感生成选项，旧绑定不依赖此开关恢复。"""
-    raw = getattr(email_config, "EMAIL_DERIVATION_SOURCES", "icloud_hide")
-    sources = raw.replace(";", ",").split(",") if isinstance(raw, str) else list(raw or [])
-    return {
-        "enabled": bool(getattr(email_config, "EMAIL_DERIVATION_ENABLED", False)),
-        "sources": list(dict.fromkeys(str(value).strip() for value in sources if str(value).strip())),
-        "max_children": max(1, int(getattr(email_config, "EMAIL_DERIVATION_MAX_CHILDREN", 3) or 3)),
-        "tag_length": max(4, min(24, int(getattr(email_config, "EMAIL_DERIVATION_TAG_LENGTH", 6) or 6))),
-    }
-
-
-@contextmanager
-def use_policy(policy: dict | None):
-    """同线程的一次领取使用任务入队时的策略。"""
-    token = _POLICY.set(dict(policy) if isinstance(policy, dict) else None)
-    try:
-        yield
-    finally:
-        _POLICY.reset(token)
-
-
-def enabled_for(source: str, *, policy: dict | None = None) -> bool:
-    selected = policy if isinstance(policy, dict) else (_POLICY.get() or policy_snapshot())
-    return bool(selected.get("enabled") and source in selected.get("sources", []))
 
 
 def find_binding(address: str) -> dict | None:
@@ -154,8 +128,7 @@ def generate_inventory(source: str, count: int, request_id: str, parent_id: int 
     request = {"request_id": request_id, "source": source, "count": count, "parent_id": parent_id}
     with record_store.transaction() as conn:
         record_store.advisory_xact_lock(conn, f"email-address-generation-request:{request_id}")
-        saved_request = record_store.get_row_by(record_store.EMAIL_ADDRESS_GENERATION_REQUESTS,
-            "request_id", request_id, conn=conn)
+        saved_request = allocation_reads.read_generation_request(request_id, conn=conn)
         if saved_request:
             if (saved_request["source"], int(saved_request["requested"]), saved_request.get("parent_id")) != (source, count, parent_id):
                 raise EmailDerivationError("email_derivation_request_conflict", "该生成请求已用于不同来源、数量或母资源")
@@ -163,8 +136,7 @@ def generate_inventory(source: str, count: int, request_id: str, parent_id: int 
             result["reused"] = int(result["created"]) + int(result["reused"])
             result["created"] = 0
             return result
-        previous = record_store.list_rows(record_store.EMAIL_ADDRESS_ALLOCATIONS,
-            where="data->>'generation_request_id' = %s", params=(request_id,), order_by="id ASC", conn=conn)
+        previous = allocation_reads.read_legacy_generation_allocations(request_id, conn=conn)
         if previous:
             if any(row.get("generation_request") != request for row in previous):
                 raise EmailDerivationError("email_derivation_request_conflict", "该生成请求已用于不同来源、数量或母资源")
@@ -235,82 +207,12 @@ def release_address(address: str, *, status: str, note: str | None = None, perma
     return True
 
 
-def _profile_credentials(profile: dict) -> dict:
-    from config.runtime import read_persisted_values
-
-    reference = str(profile.get("credential_ref") or "")
-    password = str(read_persisted_values().get(reference) or os.environ.get(reference) or "").strip()
-    if not password:
-        raise EmailDerivationError("email_derivation_profile_unavailable", "原收件配置的凭据引用缺失，不能切换当前全局收件账号")
-    secret_field = "api_key" if profile["connector"] == "forward_butler" else "password"
-    locator = dict(profile.get("inbox_locator") or {})
-    if profile["connector"] == "forward_butler":
-        from core.email.email_butler.v2 import normalize_base
-        locator.update(api_base=normalize_base(locator.get("api_base", "")), api_version=2,
-                       credential_ref=reference)
-    return {
-        **locator, "connector": profile["connector"], secret_field: password,
-        "id": profile["id"], "inbox_key": profile["inbox_key"], "revision": profile["revision"],
-        **({"require_recipient_evidence": True, 'butler_identity': dict(profile.get('butler_identity') or {})}
-           if profile["connector"] == "forward_butler" else {}),
-    }
-
-
-def _butler_locator_valid(locator: dict) -> bool:
-    """v2 路由以租约隔离读取，不要求客户端保存物理收件箱。"""
-    from core.email.email_butler.v2 import normalize_base, ButlerV2Error
-    try:
-        normalize_base(str(locator.get('api_base') or ''))
-        return True
-    except ButlerV2Error:
-        return False
-
-
-def _inventory_profile_usable(profile: dict, source: str, *, secret_cache: dict | None = None) -> bool:
-    """新领取只认固定路由及其原密钥引用，不探测网络或当前全局收件账号。"""
-    connectors = {"forward_imap", "forward_butler"} if source == "icloud_hide" else {"outlook"}
-    if not profile or profile.get("state") != "active" or profile.get("connector") not in connectors:
-        return False
-    reference = str(profile.get("credential_ref") or "").strip()
-    if not reference:
-        return False
-    if source != "icloud_hide":
-        return True
-    locator = profile.get("inbox_locator") or {}
-    if not isinstance(locator, dict):
-        return False
-    if profile["connector"] == "forward_butler":
-        if not _butler_locator_valid(locator):
-            return False
-    else:
-        if not str(locator.get("server") or "").strip():
-            return False
-        email = str(locator.get("email") or "").strip()
-        if not email.partition("@")[0] or not email.partition("@")[2]:
-            return False
-        try:
-            if not 1 <= int(locator.get("port", 993)) <= 65535:
-                return False
-        except (TypeError, ValueError):
-            return False
-    from config.runtime import read_persisted_values
-    if secret_cache is None:
-        secret_cache = {}
-    if "persisted" not in secret_cache:
-        secret_cache["persisted"] = read_persisted_values()
-    return bool(str(secret_cache["persisted"].get(reference) or os.environ.get(reference) or "").strip())
-
-
 def inbox_profiles_for_addresses(addresses: list[str]) -> dict[str, dict]:
     """一次查出批量地址及其母地址的固定收件配置，不逐地址查整池。"""
     targets = list(dict.fromkeys(str(value or "").strip().lower() for value in addresses if str(value or "").strip()))
     if not targets:
         return {}
-    rows = record_store.list_rows(
-        record_store.EMAIL_ADDRESS_ALLOCATIONS,
-        where="source = %s AND (address_norm = ANY(%s) OR LOWER(parent_address) = ANY(%s))",
-        params=("icloud_hide", targets, targets), order_by="id DESC",
-    )
+    rows = allocation_reads.read_inbox_routes(targets)
     result: dict[str, dict] = {}
     profiles: dict[int, dict] = {}
     for row in rows:
@@ -356,212 +258,6 @@ def fetch_bound_otp(address: str, *, after_ts: float, **kwargs) -> str:
         )
         return fetch_otp_with_account(account, after_ts=after_ts, target_email=address, **kwargs)
     raise RuntimeError("原子地址收件连接器尚未支持精确取码")
-
-
-def capacity_summary(source: str) -> dict:
-    """仅 SELECT 统计实际可领取库存，复用领取健康条件及已固定收件配置。"""
-    from psycopg.rows import dict_row
-    from core.storage import postgres as postgres_store
-
-    selected = str(source or "").strip()
-    policy = policy_snapshot()
-    result = {"source": selected, "enabled": False, "remaining": 0, "parent_count": 0,
-        "remaining_parent_count": 0, "issued": 0, "max_children": policy["max_children"], "reason": ""}
-    if not enabled_for(selected, policy=policy):
-        result["reason"] = "该来源未启用邮箱子地址库存"
-        return result
-    if selected not in _SUPPORTED_SOURCES:
-        result["reason"] = "该邮箱连接器尚未声明精确子地址能力"
-        return result
-    table = record_store.ICLOUD_HIDE_POOL if selected == "icloud_hide" else record_store.OUTLOOK_POOL
-    parents = postgres_store.qualified(table.name)
-    ledger = postgres_store.qualified(record_store.EMAIL_ADDRESS_ALLOCATIONS.name)
-    profiles = postgres_store.qualified(record_store.EMAIL_INBOX_PROFILES.name)
-    account_id = str(getattr(email_config, "ICLOUD_HME_ACCOUNT_ID", "") or "").strip()
-    conditions, values = store.inventory_eligibility(selected,
-        account_ids=[account_id] if selected == "icloud_hide" and account_id else None)
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute("SELECT to_regclass(%s) AS parents, to_regclass(%s) AS ledger, to_regclass(%s) AS profiles", (parents, ledger, profiles))
-        if not all(cur.fetchone().values()):
-            result["reason"] = "子地址账本尚未初始化"
-            return result
-        cur.execute(f"""SELECT profile.id, profile.state, profile.connector, profile.credential_ref, profile.data,
-                   count(*) AS stock, array_agg(DISTINCT a.parent_id) AS parent_ids
-            FROM {ledger} a JOIN {parents} p ON p.id = a.parent_id
-            JOIN {profiles} profile ON profile.id = a.inbox_profile_id
-            WHERE {' AND '.join(conditions)} GROUP BY profile.id""", values)
-        eligible_parents, secret_cache = set(), {}
-        for row in cur.fetchall():
-            profile = {**dict(row.get("data") or {}), **dict(row)}
-            if _inventory_profile_usable(profile, selected, secret_cache=secret_cache):
-                result["remaining"] += int(row["stock"])
-                eligible_parents.update(row["parent_ids"])
-        result["parent_count"] = len(eligible_parents)
-        result["remaining_parent_count"] = result["parent_count"]
-        cur.execute(f"SELECT count(*) AS issued FROM {ledger} WHERE source = %s", (selected,))
-        result["issued"] = int(cur.fetchone()["issued"])
-    result["enabled"] = result["remaining"] > 0
-    if not result["enabled"]:
-        result["reason"] = "可领取子地址库存不足，请先生成或恢复可用库存后重跑"
-    return result
-
-
-def generation_capacity_summary(source: str) -> dict:
-    """只读取本地事实估算新意图容量，不同步母资源，也不创建路由或持久密钥。"""
-    from psycopg.rows import dict_row
-    from core.storage import postgres as postgres_store
-
-    selected = str(source or "").strip()
-    policy = policy_snapshot()
-    result = {"source": selected, "enabled": False, "remaining": 0, "parent_count": 0,
-              "remaining_parent_count": 0, "issued": 0, "max_children": policy["max_children"], "reason": ""}
-    if selected not in _SUPPORTED_SOURCES:
-        result["reason"] = "该邮箱连接器尚未声明精确子地址能力"
-        return result
-    if selected == "icloud_hide":
-        mode = str(getattr(email_config, "ICLOUD_HME_INBOX_MODE", "sidecar"))
-        if mode not in {"forward_imap", "forward_butler"}:
-            result["reason"] = "iCloud 子地址需要 Gmail IMAP 或严格 Butler 收件链路"
-            return result
-        names = (("ICLOUD_HME_API_BASE", "EMAIL_BUTLER_API_BASE", "EMAIL_BUTLER_API_KEY", "ICLOUD_HME_FORWARD_IMAP_EMAIL")
-                 if mode == "forward_butler" else ("ICLOUD_HME_API_BASE", "ICLOUD_HME_FORWARD_IMAP_SERVER",
-                    "ICLOUD_HME_FORWARD_IMAP_EMAIL", "ICLOUD_HME_FORWARD_IMAP_PASSWORD"))
-        missing = [name for name in names
-                   if not str(getattr(email_config, name, "") or "").replace(" ", "").strip()]
-        try:
-            port_ok = 1 <= int(getattr(email_config, "ICLOUD_HME_FORWARD_IMAP_PORT", 993) or 993) <= 65535
-        except (ValueError, TypeError):
-            port_ok = False
-        if mode == "forward_butler":
-            port_ok = _butler_locator_valid({"api_base": getattr(email_config, "EMAIL_BUTLER_API_BASE", ""),
-                "mailbox_email": getattr(email_config, "ICLOUD_HME_FORWARD_IMAP_EMAIL", "")})
-        if missing or not port_ok:
-            if mode == "forward_butler":
-                result["reason"] = "子地址收件链路缺少完整 Butler API 地址、Key 或最终收件箱"
-                return result
-            result["reason"] = "子地址收件链路缺少完整 Gmail IMAP 配置" if not port_ok else "、".join(missing) + " 未配置"
-            return result
-    table = record_store.ICLOUD_HIDE_POOL if selected == "icloud_hide" else record_store.OUTLOOK_POOL
-    parent_table = postgres_store.qualified(table.name)
-    ledger_table = postgres_store.qualified(record_store.EMAIL_ADDRESS_ALLOCATIONS.name)
-    profiles_table = postgres_store.qualified(record_store.EMAIL_INBOX_PROFILES.name)
-    conditions = ["COALESCE(p.status, 'available') IN ('available', 'used', 'replaced', 'reserved')",
-                  "COALESCE(p.data->>'remote_active', 'true') <> 'false'",
-                  "COALESCE(p.data->>'archived', 'false') <> 'true'",
-                  "COALESCE(p.data->>'email_invalid', 'false') <> 'true'",
-                  "COALESCE(p.data->>'disabled_reason', '') NOT IN ('remote_inactive', 'remote_missing', 'manual_disabled')",
-                  "COALESCE(p.data->'derivation_policy'->>'enabled', 'true') <> 'false'",
-                  "position('+' in split_part(p.email, '@', 1)) = 0",
-                  "position('@' in p.email) > 1",
-                  "octet_length(split_part(p.email, '@', 1)) + 1 + COALESCE((p.data->'derivation_policy'->>'tag_length')::integer, %s) <= 64",
-                  "octet_length(p.email) + 1 + COALESCE((p.data->'derivation_policy'->>'tag_length')::integer, %s) <= 254",
-                  "(p.data->'derivation_policy'->>'inbox_profile_id' IS NULL OR profile.state = 'active')"]
-    values: list[Any] = [selected, policy["max_children"], policy["tag_length"], policy["tag_length"]]
-    if selected == "outlook":
-        conditions += ["COALESCE(NULLIF(BTRIM(p.data->>'client_id'), ''), NULLIF(BTRIM(p.data->>'clientId'), '')) IS NOT NULL",
-                       "COALESCE(NULLIF(BTRIM(p.data->>'refresh_token'), ''), NULLIF(BTRIM(p.data->>'refreshToken'), '')) IS NOT NULL"]
-    else:
-        conditions.append("NULLIF(BTRIM(p.account_id), '') IS NOT NULL")
-        account_id = str(getattr(email_config, "ICLOUD_HME_ACCOUNT_ID", "") or "").strip()
-        if account_id:
-            conditions.append("p.account_id = %s")
-            values.append(account_id)
-    # 不调用 record_store.init：容量预览仅执行 SELECT，缺失新表视为尚无可用容量。
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute("SELECT to_regclass(%s) AS parents, to_regclass(%s) AS ledger, to_regclass(%s) AS profiles",
-                    (parent_table, ledger_table, profiles_table))
-        relations = cur.fetchone()
-        if not all(relations.values()):
-            result["reason"] = "子地址账本尚未初始化"
-            return result
-        cur.execute(f"""
-            WITH issued AS (
-                SELECT parent_id, count(*) AS amount FROM {ledger_table}
-                WHERE source = %s GROUP BY parent_id
-            ), eligible AS (
-                SELECT COALESCE(issued.amount, 0) AS issued,
-                       GREATEST(0, COALESCE((p.data->'derivation_policy'->>'max_children')::bigint, %s)) AS ceiling
-                FROM {parent_table} p LEFT JOIN issued ON issued.parent_id = p.id
-                LEFT JOIN {profiles_table} profile ON profile.id = (p.data->'derivation_policy'->>'inbox_profile_id')::bigint
-                WHERE {' AND '.join(conditions)}
-            )
-            SELECT count(*) AS parent_count, count(*) FILTER (WHERE ceiling > issued) AS remaining_parent_count,
-                   COALESCE(sum(GREATEST(0, ceiling - issued)), 0) AS remaining,
-                   COALESCE(sum(issued), 0) AS issued FROM eligible
-        """, values)
-        result.update({key: int(value) for key, value in cur.fetchone().items()})
-    result["enabled"] = result["remaining"] > 0
-    if not result["enabled"]:
-        result["reason"] = "没有可派生的母邮箱，或每母邮箱派生额度已用完"
-    return result
-
-
-def public_summary(source: str | None = None) -> dict:
-    from core.storage import postgres as postgres_store
-
-    selected = str(source or "").strip()
-    policy = policy_snapshot()
-    groups = store.parent_allocation_counts(source=selected)
-    tables = {"icloud_hide": record_store.ICLOUD_HIDE_POOL, "outlook": record_store.OUTLOOK_POOL,
-              "generic_api": record_store.GENERIC_API_POOL, "cloudflare_domain": record_store.DOMAIN_POOL}
-    parent_rows = {}
-    with record_store.transaction() as conn, conn.cursor() as cur:
-        for parent_source in dict.fromkeys(row["source"] for row in groups):
-            spec = tables.get(parent_source)
-            ids = [int(row["parent_id"]) for row in groups if row["source"] == parent_source]
-            if spec and ids:
-                cur.execute(f"SELECT id, email, data->'derivation_policy' AS policy, COALESCE(data->>'email_invalid', 'false') = 'true' AS email_invalid FROM {postgres_store.qualified(spec.name)} WHERE id = ANY(%s)", (ids,))
-                parent_rows.update({(parent_source, int(row["id"])): row for row in cur.fetchall()})
-    parents = []
-    summary = {"total": 0, "parent_count": len(groups), "available": 0, "disabled": 0, "reserved": 0, "used": 0, "replaced": 0, "retired": 0}
-    for group in groups:
-        key = (group["source"], int(group["parent_id"]))
-        parent = parent_rows.get(key) or {}
-        max_children = int((parent.get("policy") or {}).get("max_children", policy["max_children"]))
-        child_count = int(group["issued"])
-        parents.append({"source": key[0], "parent_id": key[1], "parent_email": parent.get("email", ""),
-                        "child_count": child_count, "max_children": max_children,
-                        "remaining": 0 if parent.get("email_invalid") else max(0, max_children - child_count)})
-        summary["total"] += child_count
-        for state in ("available", "disabled", "reserved", "used", "replaced", "retired"):
-            summary[state] += int(group[state])
-    return {**policy, **summary, "parents": parents}
-
-
-def list_allocations(source: str | None = None, parent_id: int | None = None, page: int = 1, page_size: int = 50,
-                     q: str = "", parent_q: str = "", state: str = "", related_q: str = "",
-                     created_from: str = "", created_to: str = "") -> dict:
-    page, page_size = max(1, int(page)), max(1, min(100, int(page_size)))
-    if state and state not in store._STATES:
-        raise EmailDerivationError("email_derivation_request_conflict", "未知的子地址库存状态")
-    if created_from or created_to:
-        from datetime import date
-        try:
-            for value in (created_from, created_to):
-                if value:
-                    date.fromisoformat(value)
-        except (TypeError, ValueError) as exc:
-            raise EmailDerivationError("email_derivation_request_conflict", "生成时间须为有效日期") from exc
-        if created_from and created_to and created_from > created_to:
-            raise EmailDerivationError("email_derivation_request_conflict", "生成时间起始日期不能晚于结束日期")
-    filters = dict(source=str(source or "").strip(), parent_id=parent_id, q=q, parent_q=parent_q,
-        state=state, related_q=related_q, created_from=created_from, created_to=created_to)
-    rows = store.list_allocations(**filters, limit=page_size, offset=(page - 1) * page_size)
-    clauses, values = store.allocation_filters(**filters)
-    total = record_store.count_rows(record_store.EMAIL_ADDRESS_ALLOCATIONS, where=" AND ".join(clauses), params=values)
-    public = []
-    for row in rows:
-        unassigned = all(row.get(key) is None for key in ("acquisition_id", "owner_kind", "owner_id", "account_id"))
-        public.append({
-            "id": row["id"], "email": row["address"], "parent_id": row["parent_id"],
-            "parent_email": row["parent_address"], "source": row["source"], "state": row["state"],
-            "registered_account_id": row.get("account_id"),
-            "root_task_id": row.get("owner_id") if row.get("owner_kind") == "registration_root" else None,
-            "created_at": row.get("created_at"), "updated_at": row.get("updated_at"),
-            "can_disable": unassigned and row["state"] == "available",
-            "can_restore": unassigned and row["state"] == "disabled",
-        })
-    return {"items": public, "total": total, "page": page, "page_size": page_size}
 
 
 def parent_has_allocations(source: str, parent_id: int, *, conn=None) -> bool:

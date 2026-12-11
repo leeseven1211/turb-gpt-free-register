@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from core.teams import execution_common, execution_recovery, join_request_execution
 from core.teams import execution
 from core.teams.errors import TeamError
 
@@ -28,8 +29,8 @@ def test_parent_all_join_failures_keep_legacy_partial_without_double_count(monke
         get_join_request=lambda *args: {"counts": {"failed_count": 1}},
         summarize_join_execution=lambda *args: {"active_count": 0, "failed_count": 2},
     )
-    monkeypatch.setattr(execution, "_store", lambda: store)
-    monkeypatch.setattr(execution, "_join_result_items", lambda *args: rows, raising=False)
+    monkeypatch.setattr(execution_common, "_store", lambda: store)
+    monkeypatch.setattr(join_request_execution, "_join_result_items", lambda *args: rows, raising=False)
     ctx = SimpleNamespace(run={"data": {"team_id": 4, "request_id": 5}}, task_id=9, run_id=17,
                           checkpoint=lambda: None, report=lambda **event: None)
     result = execution._join_request(ctx)
@@ -47,7 +48,7 @@ def test_identity_uses_current_parent_exact_child_before_unknown_return(monkeypa
              "data": {"coordinator_run_id": child_parent, "coordinator_task_id": 9, "probe_id": 8}}
     ctx = SimpleNamespace(run={"data": {"probe_id": 8, "identity_task_id": 19, "identity_run_id": 32}},
                           task_type="team_probe", task_id=9, run_id=17, checkpoint=lambda: None)
-    monkeypatch.setattr(execution, "_operations", lambda: SimpleNamespace(get_run=lambda run_id: child))
+    monkeypatch.setattr(execution_common, "_operations", lambda: SimpleNamespace(get_run=lambda run_id: child))
     result = execution._identity_coordinator(ctx)
     assert result.status == "request_unknown"
     diagnostic = result.as_dict().get("diagnostic")
@@ -76,7 +77,7 @@ def test_outbox_failure_retains_gateway_exception_identity_and_detail(monkeypatc
     error = TeamError("team_store_unavailable", "合成持久化错误")
     def fail(**kwargs):
         raise error
-    monkeypatch.setattr(execution, "reconcile_execution_projections", fail)
+    monkeypatch.setattr(execution_recovery, "reconcile_execution_projections", fail)
     with pytest.raises(TeamError) as caught:
         execution._drain(SimpleNamespace(checkpoint=lambda: None, report=lambda **event: None))
     assert caught.value is error

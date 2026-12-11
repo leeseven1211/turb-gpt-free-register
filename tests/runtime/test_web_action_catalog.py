@@ -230,10 +230,10 @@ def probe_team():
         stack.enter_context(patch.object(postgres, "connect", forbidden))
         stack.enter_context(patch.object(postgres, "connect_dedicated", forbidden))
         from core.operations import task_gateway
-        from core.teams import execution
+        from core.teams import execution, execution_common
         stack.enter_context(patch.object(execution, "retry_task", retry_team))
-        stack.enter_context(patch.object(execution, "_store", forbidden))
-        stack.enter_context(patch.object(execution, "_operations", forbidden))
+        stack.enter_context(patch.object(execution_common, "_store", forbidden))
+        stack.enter_context(patch.object(execution_common, "_operations", forbidden))
         with patch.object(task_gateway, "register_operation_handler", forbidden), \
                 patch.object(task_gateway, "register_dispatch_handler", forbidden):
             from core.runtime.assembly import install

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from core.integrations.sub2api import jobs
 from core.storage import postgres, records, sub2api as store
+from core.storage import sub2api_schema
 from core.storage.sub2api_passive import reconcile_inactive_target
 from tests.support_pg import PostgresTestCase
 
@@ -65,7 +66,7 @@ class Sub2ApiBindingRequeueTests(PostgresTestCase):
             "content": {**content, "account_id": "fixture-free"}, "sub2api_account_id": None,
         })
 
-        with patch.object(store, "_READY", set()):
+        with patch.object(sub2api_schema, "_READY", set()):
             store.init()
 
         row = records.get_row(records.CODEX_CREDENTIALS, credential_id)
@@ -77,7 +78,7 @@ class Sub2ApiBindingRequeueTests(PostgresTestCase):
         self._rotate(credential_id, content)
         records.patch_row(records.CODEX_CREDENTIALS, credential_id, {"sub2api_account_id": None})
 
-        with patch.object(store, "_READY", set()):
+        with patch.object(sub2api_schema, "_READY", set()):
             store.init()
 
         row = records.get_row(records.CODEX_CREDENTIALS, credential_id)

@@ -7,6 +7,8 @@ import pytest
 from core import db, operation_task_store
 from core.accounts import completion_execution, operation_settings, setup_execution
 from core.accounts.deactivation import mail_scan
+from core.accounts.deactivation import single_scan
+from core.accounts.email_change import followup
 from core.accounts.email_change import service as email_change
 from core.accounts.liveness import service as liveness
 from core.accounts.plans import service as plans
@@ -59,7 +61,7 @@ def test_scan_pending_success_does_not_write_a_business_failure():
         patch.object(mail_scan.db, "get_account", return_value={
             "id": 41, "email": ctx.email, "email_source": "email_butler",
         }),
-        patch.object(mail_scan, "scan_openai_deactivation", return_value={"ok": True, "detected": False}) as scan,
+        patch.object(single_scan, "scan_openai_deactivation", return_value={"ok": True, "detected": False}) as scan,
         patch.object(mail_scan.db, "update_account_deactivation_mail") as writeback,
     ):
         with pytest.raises(Pending):
@@ -182,7 +184,7 @@ def test_email_close_pending_preserves_change_and_blocks_cross_family_child():
     with EmailChangeReportingTests().scenario() as scenario:
         scenario.context.register_cleanup = Mock()
         scenario.begin.return_value.session.session.close.side_effect = OSError("actor still open")
-        with patch.object(email_change, "_enqueue_live_check_child") as child:
+        with patch.object(followup, "_enqueue_live_check_child") as child:
             result = email_change._handle_email_change(scenario.context)
         assert result.status == "success"
         assert result.summary["email_change_confirmed"] is True

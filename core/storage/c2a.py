@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 
 from core.storage import postgres, records
 from core.storage.operations import common as operation
+from core.storage.operations import schema as operation_schema
 
 _TABLE = "c2a_monitor_repairs"
 ACTIVE_STAGES = ("refresh_pending", "refresh_wait", "refresh_retry", "sync_wait")
@@ -142,3 +143,41 @@ def cancelled_refresh_runs(run_ids) -> set[int]:
                 OR result_summary->>'requested_status' IN ('cancelled','canceled','stopped','terminated')
             )""", (list(run_ids),))
         return {row["id"] for row in cur.fetchall()}
+
+
+@contextmanager
+def upload_submission_transaction():
+    """当前连接已绑定时使用保存点，受理失败可单独回滚。"""
+    records.init()
+    operation_schema.init_operation_schema()
+    with operation._connect() as conn, conn.transaction():
+        yield conn
+
+
+def upload_submission_facts(conn, account_ids, source_ids, *, resource_family):
+    """使用受理事务依次锁定账号、读取原请求的最新 Run 和活动 Run。"""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT * FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
+            (account_ids,),
+        )
+        accounts = {int(row["id"]): records.merge_row(records.ACCOUNTS, row) for row in cur.fetchall()}
+        cur.execute(
+            f"""SELECT t.source_id,t.id AS task_id,t.account_id,t.email_snapshot AS email,
+                       r.id AS run_id,r.status
+                FROM {operation._table('operation_tasks')} t
+                JOIN LATERAL (SELECT id,status FROM {operation._table('operation_runs')}
+                    WHERE task_id=t.id ORDER BY run_no DESC,id DESC LIMIT 1) r ON TRUE
+                WHERE t.source_system='native_operations' AND t.source_id=ANY(%s)""",
+            (source_ids,),
+        )
+        existing = {row["source_id"]: dict(row) for row in cur.fetchall()}
+        cur.execute(
+            f"""SELECT id AS run_id,task_id,account_id,status
+                FROM {operation._table('operation_runs')}
+                WHERE account_id=ANY(%s) AND resource_family=%s AND status=ANY(%s)
+                ORDER BY account_id,id""",
+            (account_ids, resource_family, list(operation._ACTIVE_RUN_STATUSES)),
+        )
+        active = {int(row["account_id"]): dict(row) for row in cur.fetchall()}
+    return accounts, existing, active

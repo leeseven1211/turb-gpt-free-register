@@ -14,7 +14,7 @@ from core.operations import task_gateway
 from core.operations.runtime import OperationAccountDeactivated, OperationCancelled
 from core.storage import postgres, records
 from core.storage.operations import store as operations
-from core.teams import service
+from core.teams import execution_common, member_leave, service
 from core.teams.errors import TeamError
 from core.teams.validation import validate_payload
 from tests.support_pg import PostgresTestCase
@@ -89,7 +89,7 @@ class TeamMemberLeaveTests(PostgresTestCase):
             }, key)
 
     def drive(self, submission, remote, *, limit=30):
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             for _ in range(limit):
                 self.ready(int(submission["run_id"]))
                 result = self.run_task("team_member_leave", int(submission["run_id"]))
@@ -315,7 +315,7 @@ class TeamMemberLeaveTests(PostgresTestCase):
         remote = _LeaveRemote()
         self.run_task("team_member_leave", int(submission["run_id"]))
         child = self.child(int(submission["task_id"]), "team_member_leave")
-        with patch.object(self.execution, "remote_adapter", return_value=remote), patch.object(
+        with patch.object(execution_common, "remote_adapter", return_value=remote), patch.object(
             self.store, "apply_member_leave_receipt",
             side_effect=TeamError("team_store_unavailable", "测试写回暂不可用", retryable=True),
         ):
@@ -357,34 +357,28 @@ class TeamMemberLeaveTests(PostgresTestCase):
         return context, data, SimpleNamespace(leave_workspace=leave_workspace), delete_calls, receipts, intent_attempts
 
     def test_before_leave_account_deactivation_propagates_without_delete_or_unknown_receipt(self):
-        from core.teams import member_leaves
-
         signal = OperationAccountDeactivated("退出认证期间账号已由其他执行确认停用")
         context, data, remote, delete_calls, receipts, intent_attempts = self.before_leave_control_fixture(signal)
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             with self.assertRaises(OperationAccountDeactivated) as caught:
-                member_leaves._execute_member(context, data)
+                member_leave._execute_member(context, data)
         self.assertIs(signal, caught.exception)
         self.assertEqual(["team_member_leave"], intent_attempts)
         self.assertEqual([], delete_calls)
         self.assertEqual([], receipts)
 
     def test_before_leave_auth_cancellation_becomes_runtime_cancel_without_delete_or_unknown_receipt(self):
-        from core.teams import member_leaves
-
         signal = CancellationRequested("认证安全检查点收到退出任务取消请求")
         context, data, remote, delete_calls, receipts, intent_attempts = self.before_leave_control_fixture(signal)
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             with self.assertRaises(OperationCancelled) as caught:
-                member_leaves._execute_member(context, data)
+                member_leave._execute_member(context, data)
         self.assertEqual(str(signal), str(caught.exception))
         self.assertEqual(["team_member_leave"], intent_attempts)
         self.assertEqual([], delete_calls)
         self.assertEqual([], receipts)
 
     def test_confirmed_leave_keeps_remote_fact_when_receipt_save_is_interrupted(self):
-        from core.teams import member_leaves
-
         context, data, _, _, _, _ = self.before_leave_control_fixture(None)
         context.remote_request_started = lambda *_args, **_kwargs: None
         for signal in (
@@ -394,10 +388,10 @@ class TeamMemberLeaveTests(PostgresTestCase):
         ):
             with self.subTest(signal=type(signal).__name__):
                 remote = _LeaveRemote()
-                with patch.object(self.execution, "remote_adapter", return_value=remote), patch.object(
-                    member_leaves, "_save_receipt", side_effect=signal,
+                with patch.object(execution_common, "remote_adapter", return_value=remote), patch.object(
+                    member_leave, "_save_receipt", side_effect=signal,
                 ):
-                    result = member_leaves._execute_member(context, data)
+                    result = member_leave._execute_member(context, data)
                 self.assertEqual("request_unknown", result.status)
                 self.assertTrue(result.summary["remote_left"])
                 self.assertFalse(result.summary["local_binding_released"])

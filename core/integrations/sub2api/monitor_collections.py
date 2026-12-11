@@ -6,13 +6,11 @@ import importlib
 import json
 import os
 
-from psycopg.rows import dict_row
-
 from config import email as email_config
 from core import db
 from core.accounts.credentials import get_account_totp_secret_candidate
 from core.operations import task_gateway
-from core.storage import postgres as pg, records, sub2api
+from core.storage import sub2api
 from core.storage import sub2api_monitor as storage
 from core.storage.sub2api_repair_ownership import credential_scope as binding_scope
 from core.storage.codex import bulk_submission as codex_storage
@@ -196,7 +194,7 @@ class Scan:
             ready, reason = operation_service._feature_ready(snapshot)
             if not unavailable and not ready:
                 unavailable = {"accepted": False, "error": reason}
-        with pg.connect(row_factory=dict_row) as conn:
+        with storage.submission_transaction() as conn:
             # 先保存补传意图并锁定所有待投递任务，再进入账号准入，沿用补传生产者锁序。
             storage.queue_sync_many(conn, self.backend, self.sync)
             storage.enqueue_due_many(self.backend, include_retries=include_retries, conn=conn,

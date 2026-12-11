@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 from core.storage import records
 from core.storage import sub2api as store
+from core.storage import sub2api_schema
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 
@@ -108,7 +109,7 @@ class Sub2ApiConfirmationStoreTests(PostgresTestCase):
     def test_initialization_backfills_only_unambiguous_historical_success_without_counting_upload(self):
         old = self._queue(1544)
         self._set_job(old["id"], status="success", stage="complete")
-        with patch.object(store, "_READY", set()):
+        with patch.object(sub2api_schema, "_READY", set()):
             store.init()
             store.init()
         credential = records.get_row(records.CODEX_CREDENTIALS, self.credential_id)
@@ -121,12 +122,12 @@ class Sub2ApiConfirmationStoreTests(PostgresTestCase):
         self._set_job(first["id"], status="success", stage="complete")
         second = self._queue(1555)
         self._set_job(second["id"], status="success", stage="complete")
-        with patch.object(store, "_READY", set()):
+        with patch.object(sub2api_schema, "_READY", set()):
             store.init()
         self.assertIsNone(records.get_row(records.CODEX_CREDENTIALS, self.credential_id).get("sub2api_account_id"))
         self._set_job(first["id"], status="superseded")
         self._set_job(second["id"], status="pending", error_code="sub2api_account_missing")
-        with patch.object(store, "_READY", set()):
+        with patch.object(sub2api_schema, "_READY", set()):
             store.init()
         self.assertIsNone(records.get_row(records.CODEX_CREDENTIALS, self.credential_id).get("sub2api_account_id"))
 
@@ -135,11 +136,11 @@ class Sub2ApiConfirmationStoreTests(PostgresTestCase):
         self._set_job(first["id"], status="superseded")
         second = self._queue(1544)
         self._set_job(second["id"], status="success", stage="complete")
-        with patch.object(store, "_READY", set()):
+        with patch.object(sub2api_schema, "_READY", set()):
             store.init()
         self.assertEqual(1544, records.get_row(records.CODEX_CREDENTIALS, self.credential_id).get("sub2api_account_id"))
         records.patch_row(records.CODEX_CREDENTIALS, self.credential_id, {"sub2api_account_id": 1600})
-        with patch.object(store, "_READY", set()):
+        with patch.object(sub2api_schema, "_READY", set()):
             store.init()
         self.assertEqual(1600, records.get_row(records.CODEX_CREDENTIALS, self.credential_id).get("sub2api_account_id"))
 
@@ -152,12 +153,12 @@ class Sub2ApiConfirmationStoreTests(PostgresTestCase):
             remote_account_ids=[1544],
         )[0]
         self._set_job(second["id"], status="success")
-        with patch.object(store, "_READY", set()):
+        with patch.object(sub2api_schema, "_READY", set()):
             store.init()
         self.assertIsNone(records.get_row(records.CODEX_CREDENTIALS, self.credential_id).get("sub2api_account_id"))
         self._set_job(second["id"], status="superseded")
         self._set_job(first["id"], email="different@example.test")
-        with patch.object(store, "_READY", set()):
+        with patch.object(sub2api_schema, "_READY", set()):
             store.init()
         self.assertIsNone(records.get_row(records.CODEX_CREDENTIALS, self.credential_id).get("sub2api_account_id"))
 

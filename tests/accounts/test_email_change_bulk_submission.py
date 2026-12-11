@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from flask import Flask
 
+from core.accounts.email_change import submission, worker
 from core.accounts.email_change import service
 from core.storage import records
 from core.storage.operations import common, store as operations
@@ -39,8 +40,8 @@ class EmailChangeBulkSubmissionTests(PostgresTestCase):
         snapshot = service._config_snapshot()
         with patch.object(service, 'submit_email_change', side_effect=AssertionError('不循环单条提交')), \
              patch.object(common, '_connect', side_effect=counted), \
-             patch.object(service, 'register_operation_handlers', side_effect=AssertionError('Web 不注册执行 handler')), \
-             patch.object(service, '_config_snapshot', return_value=snapshot) as capture, \
+             patch.object(worker, 'register_operation_handlers', side_effect=AssertionError('Web 不注册执行 handler')), \
+             patch.object(submission, '_config_snapshot', return_value=snapshot) as capture, \
              patch.object(service.task_gateway, 'notify_dispatch') as notify:
             result = service.submit_email_change_bulk(ids + [ids[0]], source='outlook', idempotency_key='bulk-change')
         self.assertEqual((result['started_count'], result['skipped_count']), (15, 0))
@@ -95,7 +96,7 @@ class EmailChangeBulkSubmissionTests(PostgresTestCase):
             first = service.submit_email_change_bulk([first_id], source='outlook', idempotency_key='fixed')
             with self.assertRaisesRegex(ValueError, 'idempotency_key_conflict'):
                 service.submit_email_change_bulk([second_id], source='outlook', idempotency_key='fixed')
-            with patch.object(service, '_config_snapshot', side_effect=AssertionError('重放不重捕获配置')):
+            with patch.object(submission, '_config_snapshot', side_effect=AssertionError('重放不重捕获配置')):
                 replay = service.submit_email_change_bulk([first_id], source='outlook', idempotency_key='fixed')
         self.assertEqual(replay, first)
 

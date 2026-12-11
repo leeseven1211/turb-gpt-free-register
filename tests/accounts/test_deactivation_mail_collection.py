@@ -2,6 +2,7 @@
 from unittest.mock import Mock, patch
 
 from core.accounts.deactivation import mail_scan
+from core.accounts.deactivation import hme_scan
 from core.storage import records as store
 from core.storage.operations import common, schema
 from tests.email.test_email_collection_reads import CursorCounter
@@ -73,7 +74,7 @@ class DeactivationMailCollectionTests(PostgresTestCase):
         context = Mock()
         context.is_cancel_requested.return_value = False
         with patch.object(mail_scan.db, 'update_account_deactivation_mail', side_effect=AssertionError('per-account update')), \
-             patch.object(mail_scan, 'scan_hme_deactivation_bulk', return_value={
+             patch.object(hme_scan, 'scan_hme_deactivation_bulk', return_value={
                  '1@icloud.test': {'ok': True, 'detected': True},
                  '2@icloud.test': {'ok': True, 'detected': False},
                  '3@icloud.test': {'ok': False, 'error_code': 'signal_scan_unsupported'},

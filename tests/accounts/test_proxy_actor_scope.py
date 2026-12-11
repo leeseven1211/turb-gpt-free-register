@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from core.accounts import operation_results
+from core.accounts.email_change import execution, worker
 from core.accounts.email_change import service as email_change
 from core.accounts.liveness import service as liveness
 from core.accounts.plans import service as plans
@@ -237,12 +238,13 @@ def test_protocol_email_change_registers_route_as_owner_process():
         register_cleanup=Mock(), add_settlement_obligation=Mock(),
     )
     with (
-        patch.object(email_change, "db") as database,
+        patch.object(worker, "db") as database,
+        patch.object(execution, "db", new=database),
         patch.object(email_change.email_provider, "validate_email_source", return_value="outlook"),
-        patch.object(email_change, "_acquire_email_change_target", return_value=("new@example.test", None)),
+        patch.object(execution, "_acquire_email_change_target", return_value=("new@example.test", None)),
         patch("core.auth.email_guard.email_auth_session", return_value=nullcontext()),
         patch("core.browser.traffic.record_unavailable"),
-        patch.object(email_change, "acquire_account_proxy", return_value=_route()),
+        patch.object(execution, "acquire_account_proxy", return_value=_route()),
         patch.object(operation_results, "own_account_route", side_effect=_ownership_boundary(observed)),
     ):
         database.get_account.return_value = {

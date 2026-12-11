@@ -166,6 +166,8 @@ class TeamSelectionStorageTests(PostgresTestCase):
         self.assertEqual("team_join_endpoint_required", denied.get_json()["error"]["code"])
 
     def test_join_request_consumption_is_visible_to_preview_and_later_join(self):
+        from psycopg.errors import LockNotAvailable
+
         from core.storage.teams import schema
         from core.teams.errors import TeamError
         from core.teams.selection import read_team_selection
@@ -175,6 +177,9 @@ class TeamSelectionStorageTests(PostgresTestCase):
             cur.execute(f"""INSERT INTO {bulk_common.table('team_workspaces')}
                 (id,workspace_id,manager_account_id) VALUES (7,'consumed-workspace',%s)""", (self.ids[0],))
             read_team_selection(str(selected["id"]), 1, "7", for_consumption=True, conn=conn)
+            with self.assertRaises(LockNotAvailable), bulk_common.connect() as other, other.cursor() as probe:
+                probe.execute(f"SELECT id FROM {bulk_common.table('operation_selections')} WHERE id=%s FOR UPDATE NOWAIT",
+                              (selected["id"],))
             cur.execute(f"""INSERT INTO {bulk_common.table('team_join_requests')}
                 (team_id,selection_id,selection_revision,requested_count,unique_count)
                 VALUES (7,%s,1,2,2) RETURNING id""", (selected["id"],))

@@ -3,12 +3,10 @@ from __future__ import annotations
 
 import hashlib
 
-from psycopg.rows import dict_row
-
 from core.integrations.c2a import client, manual_sync
 from core.operations import task_gateway
-from core.storage import records
-from core.storage.operations import bulk_submission, common, schema
+from core.storage import c2a as storage
+from core.storage.operations import bulk_submission, common
 
 
 def queue_targets(targets, *, expected_backend: str, trigger: str):
@@ -48,33 +46,12 @@ def queue_targets(targets, *, expected_backend: str, trigger: str):
     if not prepared:
         return results
     manual_sync.register_handler()
-    records.init()
-    schema.init_operation_schema()
     account_ids = sorted({spec["account_id"] for _, spec in prepared})
-    with common._connect() as conn, conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"SELECT * FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
-            (account_ids,),
+    source_ids = [spec["source_id"] for _, spec in prepared]
+    with storage.upload_submission_transaction() as conn:
+        accounts, existing, active = storage.upload_submission_facts(
+            conn, account_ids, source_ids, resource_family=manual_sync.RESOURCE_FAMILY,
         )
-        accounts = {int(row["id"]): records.merge_row(records.ACCOUNTS, row) for row in cur.fetchall()}
-        cur.execute(
-            f"""SELECT t.source_id,t.id AS task_id,t.account_id,t.email_snapshot AS email,
-                       r.id AS run_id,r.status
-                FROM {common._table('operation_tasks')} t
-                JOIN LATERAL (SELECT id,status FROM {common._table('operation_runs')}
-                    WHERE task_id=t.id ORDER BY run_no DESC,id DESC LIMIT 1) r ON TRUE
-                WHERE t.source_system='native_operations' AND t.source_id=ANY(%s)""",
-            ([spec["source_id"] for _, spec in prepared],),
-        )
-        existing = {row["source_id"]: dict(row) for row in cur.fetchall()}
-        cur.execute(
-            f"""SELECT id AS run_id,task_id,account_id,status
-                FROM {common._table('operation_runs')}
-                WHERE account_id=ANY(%s) AND resource_family=%s AND status=ANY(%s)
-                ORDER BY account_id,id""",
-            (account_ids, manual_sync.RESOURCE_FAMILY, list(common._ACTIVE_RUN_STATUSES)),
-        )
-        active = {int(row["account_id"]): dict(row) for row in cur.fetchall()}
         fresh, indexes, scheduled = [], [], {}
         for index, spec in prepared:
             account_id = spec["account_id"]

@@ -7,6 +7,8 @@ from unittest.mock import Mock, patch
 from core import account_task_store as legacy_account_task_store
 from core import db
 from core.accounts.deactivation import mail_scan as deactivation_mail_service
+from core.accounts.deactivation import hme_scan
+from core.accounts.deactivation import single_scan
 from core.storage import records as record_store
 from core.operations import task_gateway as account_task_store
 from core.storage.records import ACCOUNTS, CODEX_CREDENTIALS
@@ -144,7 +146,7 @@ class DeactivationMailTests(PostgresTestCase):
         ])
         with (
             patch.object(
-                deactivation_mail_service,
+                single_scan,
                 "scan_openai_deactivation",
                 side_effect=deactivation_mail_service.EmailButlerClientError(
                     "Email Butler 请求失败 (/signals/scan): HTTP 404; email account not found"
@@ -166,7 +168,7 @@ class DeactivationMailTests(PostgresTestCase):
         ])
         with (
             patch.object(
-                deactivation_mail_service,
+                single_scan,
                 "scan_openai_deactivation",
                 side_effect=deactivation_mail_service.EmailButlerClientError(
                     "Email Butler 请求失败 (/signals/scan): HTTP 503; service unavailable"
@@ -208,7 +210,7 @@ class DeactivationMailTests(PostgresTestCase):
         self.seed(ACCOUNTS, [{"id": entry["account_id"], "email": entry["email"]} for entry in entries])
         with (
             patch.object(
-                deactivation_mail_service,
+                hme_scan,
                 "scan_hme_deactivation_bulk",
                 return_value={"first@icloud.com": result, "second@icloud.com": result},
             ) as scan,

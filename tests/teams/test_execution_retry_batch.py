@@ -5,6 +5,7 @@ import copy
 import unittest
 from unittest.mock import patch
 
+from core.teams import execution_common
 from core.storage import postgres, records
 from core.storage.operations import store as operations
 from tests.teams import test_execution as execution_support
@@ -29,7 +30,7 @@ class TeamBatchRetryTests(execution_support.PostgresTestCase):
             task_factory=self.execution.enqueue_operation,
         )
         remote = execution_support._Remote(self.accounts)
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             self.run_task("team_join_request", request["run_id"])
             original = self.store.list_join_items(team["id"], request["id"])["items"][0]
             self.ready(original["run_id"])

@@ -5,6 +5,7 @@ import json
 
 from core.storage import postgres as pg, records as store
 from core.storage.email.bulk_mutations import _patch_many
+from core.storage.operations import common
 
 
 def load_many(account_ids, *, conn):
@@ -19,6 +20,42 @@ def hme_anchor(*, conn):
         cur.execute(f"SELECT id,email FROM {pg.qualified(store.ACCOUNTS.name)} "
                     "WHERE archived=FALSE AND lower(btrim(email_source))='icloud_hide' ORDER BY id LIMIT 1")
         return cur.fetchone()
+
+
+def lock_submission_targets(account_ids, *, conn):
+    """仅在选中有效 HME 地址时追加共享锚点，并保持账号锁顺序。"""
+    with conn.cursor() as cur:
+        # 回滚保存点只释放本轮账号锁，保留调用方已持有的锁和未提交修改。
+        cur.execute("SAVEPOINT deactivation_mail_targets")
+        lock_ids = account_ids
+        accounts = load_many(lock_ids, conn=conn)
+        anchor = None
+        if any(str(account.get("email_source") or "").strip().lower() == "icloud_hide"
+               and "@" in str(account.get("email") or "") for account in accounts.values()):
+            cur.execute("ROLLBACK TO SAVEPOINT deactivation_mail_targets")
+            anchor = hme_anchor(conn=conn)
+            lock_ids = sorted(set(account_ids) | ({int(anchor["id"])} if anchor else set()))
+            accounts = load_many(lock_ids, conn=conn)
+        cur.execute("RELEASE SAVEPOINT deactivation_mail_targets")
+    return accounts, lock_ids, anchor
+
+
+def submission_runs(lock_ids, source_ids, *, first_run, conn):
+    """按原请求或旧幂等键读取归属 Run，再读取已锁账号的活动扫描。"""
+    with conn.cursor() as cur:
+        prior = {}
+        if source_ids:
+            order = "ASC" if first_run else "DESC"
+            cur.execute(f"""SELECT t.source_id,t.data,t.batch_id,t.id AS task_id,r.id AS run_id,r.status
+                FROM {common._table('operation_tasks')} t LEFT JOIN LATERAL (SELECT id,status
+                    FROM {common._table('operation_runs')} WHERE task_id=t.id
+                    ORDER BY run_no {order},id {order} LIMIT 1) r ON TRUE
+                WHERE t.source_system='native_operations' AND t.source_id=ANY(%s)""", (source_ids,))
+            prior = {row["source_id"]: dict(row) for row in cur.fetchall()}
+        cur.execute(f"""SELECT account_id,task_id,id AS run_id,status FROM {common._table('operation_runs')}
+            WHERE account_id=ANY(%s) AND resource_family='mailbox_scan' AND status=ANY(%s) ORDER BY id""",
+            (lock_ids, list(common._ACTIVE_RUN_STATUSES)))
+        return prior, {int(row["account_id"]): dict(row) for row in cur.fetchall()}
 
 
 def update_many(results, *, conn=None, accounts=None):

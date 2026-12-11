@@ -1,0 +1,123 @@
+"""本地邮箱领取、注册关联和结果持久化，均使用调用方事务。"""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+
+from core.email.inventory_errors import LocalEmailInventoryError
+from core.storage import postgres as postgres_store, records as record_store
+from core.storage.email.local_inventory import TABLES, inventory_eligibility, table_for_source
+
+
+def lock_claim_intent(stable_id: str, *, conn) -> tuple[dict | None, dict | None]:
+    record_store.advisory_xact_lock(conn, 'local-email-acquisition:' + stable_id)
+    remote = record_store.get_row_by(record_store.EMAIL_BUTLER_CLAIM_INTENTS, 'acquisition_id', stable_id, conn=conn)
+    if remote:
+        return remote, None
+    previous = record_store.get_row_by(record_store.LOCAL_EMAIL_CLAIMS, 'acquisition_id', stable_id, conn=conn)
+    return None, previous
+
+
+def lock_claimed_pool_row(source: str, pool_id: int, *, conn) -> dict | None:
+    return record_store.get_row(TABLES[source], pool_id, conn=conn, for_update=True)
+
+
+def lock_available_pool_row(source: str, *, batch: str, conn) -> tuple[int, dict, str] | None:
+    """按原顺序锁库存行和完整地址，并在地址锁内重查资格。"""
+    spec = table_for_source(source)
+    table = postgres_store.qualified(spec.name)
+    eligible, params = inventory_eligibility(source, batch_id=batch)
+    while True:
+        with conn.cursor() as cursor:
+            cursor.execute(f'SELECT p.id, p.email FROM {table} p WHERE {eligible} ORDER BY p.id LIMIT 1 FOR UPDATE OF p SKIP LOCKED', params)
+            candidate = cursor.fetchone()
+        if not candidate:
+            return None
+        address = str(candidate['email']).strip().lower()
+        record_store.advisory_xact_lock(conn, 'registered-account:' + address)
+        with conn.cursor() as cursor:
+            cursor.execute(f'SELECT p.id FROM {table} p WHERE p.id = %s AND {eligible}', [candidate['id'], *params])
+            if not cursor.fetchone():
+                continue
+        return candidate['id'], record_store.get_row(spec, candidate['id'], conn=conn), address
+
+
+def save_claim(source: str, pool_id: int, original: dict, address: str, *,
+               stable_id: str, owner_kind: str, owner_id: str, conn) -> tuple[int, dict]:
+    spec = TABLES[source]
+    profile_id = ((original.get('derivation_policy') or {}).get('inbox_profile_id')
+                  if source == 'icloud_hide' else original.get('inbox_profile_id'))
+    claim_id = record_store.insert_row(record_store.LOCAL_EMAIL_CLAIMS, {
+        'acquisition_id': stable_id, 'owner_kind': owner_kind, 'owner_id': owner_id,
+        'source': source, 'pool_id': pool_id, 'address_norm': address, 'status': 'claimed',
+        'inbox_profile_id': profile_id,
+    }, conn=conn)
+    record_store.patch_row(spec, pool_id, {
+        'status': 'used', 'used_at': datetime.now().isoformat(), 'local_acquisition_id': stable_id,
+        'local_owner_kind': owner_kind, 'local_owner_id': owner_id,
+        'local_inbox_profile_id': profile_id,
+    }, conn=conn)
+    row = record_store.get_row(spec, pool_id, conn=conn)
+    return claim_id, row
+
+
+def bind_job(conn, row: dict, source: str, claim_id: int, batch_id: str, job_id: int | None) -> None:
+    changes = {'email': row['email'], 'email_source': source, 'email_lease_id': f'local:{claim_id}'}
+    if job_id is not None:
+        job = record_store.get_row(record_store.JOBS, int(job_id), conn=conn, for_update=True)
+        if not job:
+            raise LocalEmailInventoryError('local_email_job_missing', '领取所属注册任务不存在')
+        if job.get('email') and str(job['email']).lower() != str(row['email']).lower():
+            raise LocalEmailInventoryError('email_derivation_identity_conflict', '注册任务已绑定其他完整邮箱')
+        record_store.patch_row(record_store.JOBS, job['id'], changes, conn=conn)
+        root_id = int(job.get('root_job_id') or job['id'])
+        if root_id != int(job_id):
+            root = record_store.get_row(record_store.JOBS, root_id, conn=conn, for_update=True)
+            if root and root.get('email') and str(root['email']).lower() != str(row['email']).lower():
+                raise LocalEmailInventoryError('email_derivation_identity_conflict', '根任务已绑定其他完整邮箱')
+            if root:
+                record_store.patch_row(record_store.JOBS, root_id, changes, conn=conn)
+        attempts = postgres_store.qualified('registration_attempts')
+        with conn.cursor() as cursor:
+            cursor.execute('SELECT to_regclass(%s) AS relation', (attempts,))
+            if cursor.fetchone()['relation']:
+                cursor.execute(f'UPDATE {attempts} SET email = %s, email_snapshot = %s, email_source = %s, data = data || %s::jsonb, updated_at = now() WHERE root_job_id = %s',
+                               (row['email'], row['email'], source, json.dumps(changes), root_id))
+        batch_id = batch_id or str(job.get('batch_id') or '')
+    if batch_id:
+        key = batch_id + '\x1f' + str(row['email']).lower()
+        previous = record_store.get_row_by(record_store.REGISTRATION_BATCH_EMAIL_CLAIMS, 'claim_key', key, conn=conn)
+        if previous and previous.get('job_id') != job_id:
+            raise LocalEmailInventoryError('email_derivation_identity_conflict', '本批次其他任务已领取该邮箱')
+        if not previous:
+            record_store.insert_row(record_store.REGISTRATION_BATCH_EMAIL_CLAIMS, {
+                'claim_key': key, 'batch_id': batch_id, 'email': str(row['email']).lower(),
+                'job_id': job_id, 'email_source': source, 'claimed_at': datetime.now().isoformat(),
+            }, conn=conn)
+
+
+def lock_outcome_target(address: str, source: str | None, *, conn) -> tuple[str, dict | None, dict | None] | None:
+    """先锁原库存行，调用方用同一事务提交结果与使用证据。"""
+    previous = record_store.get_row_by(record_store.LOCAL_EMAIL_CLAIMS, 'address_norm', address, conn=conn)
+    if previous:
+        if source and source != previous['source']:
+            raise LocalEmailInventoryError('email_derivation_identity_conflict', '本地领取结果来源不一致')
+        source = previous['source']
+        return source, previous, lock_claimed_pool_row(source, previous['pool_id'], conn=conn)
+    # Butler 人工库存只使用本地结果，即使仅做了预览/收码也不远端释放。
+    if source not in {'email_butler', 'icloud_hide'}:
+        return None
+    row = record_store.get_row_by(TABLES[source], 'email', address, lower=True, conn=conn)
+    if not row:
+        return None
+    return source, None, lock_claimed_pool_row(source, row['id'], conn=conn)
+
+
+def save_outcome(source: str, row: dict, previous: dict | None, status: str, note, *, conn) -> None:
+    # 删除只移除列表素材，不抹掉迟到的成功事实，也不复活已删除行。
+    changes = {} if row.get('status') == 'tombstone' or row.get('pool_deleted_at') else {'status': status}
+    if note is not None:
+        changes['note'] = str(note)
+    record_store.patch_row(TABLES[source], row['id'], changes, conn=conn)
+    if previous:
+        record_store.patch_row(record_store.LOCAL_EMAIL_CLAIMS, previous['id'], {'status': status}, conn=conn)

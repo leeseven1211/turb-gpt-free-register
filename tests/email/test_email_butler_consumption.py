@@ -167,7 +167,7 @@ class ButlerConsumptionTests(PostgresTestCase):
         from unittest.mock import Mock
         from core.accounts.email_change import service as email_change_service
         context=SimpleNamespace(checkpoint=Mock(),config_snapshot={},run={'data':{'remail_acquisition_id':'change:17'}},task_id=17)
-        with patch('core.email.provider.acquire_email',return_value='primary@example.test') as acquire,patch('core.db.get_account_by_email',return_value=None):
+        with patch('core.email.provider.acquire_email',return_value='primary@example.test') as acquire,patch('core.storage.accounts.get_account_by_email',return_value=None):
             target,error=email_change_service._acquire_email_change_target(context,account_id=7,source='email_butler',current_email='old@example.test')
         self.assertIsNone(error)
         self.assertEqual(acquire.call_args.kwargs,{'owner_kind':'email_change','owner_id':17,'acquisition_id':'change:17'})

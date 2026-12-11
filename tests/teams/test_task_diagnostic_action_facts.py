@@ -4,7 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.teams import execution, member_leaves, role_changes
+from core.teams import (
+    execution, execution_common, invitation_execution, join_execution, member_leave, role_change_member,
+    workspace_observation,
+)
 from core.teams.errors import TeamError
 
 
@@ -31,19 +34,19 @@ def run_failure(monkeypatch, kind, error, *, authenticate=False):
         raise error
     remote = SimpleNamespace(invite=fail, accept=fail, change_member_role=fail, leave_workspace=leave,
                              verify_member=fail if authenticate else lambda *a, **k: {"joined": False, "workspace_id": "workspace"})
-    monkeypatch.setattr(execution, "_store", lambda: store)
-    monkeypatch.setattr(execution, "_invitation_for_child", lambda c: (team, invitation))
-    monkeypatch.setattr(execution, "_validate_target", lambda *a: None)
-    monkeypatch.setattr(execution, "_snapshot", lambda *a: {"_snapshot_result": {"members_complete": True, "invitations_complete": True}})
-    monkeypatch.setattr(execution, "remote_adapter", lambda: remote)
-    monkeypatch.setattr(member_leaves, "_team", lambda *a, **k: team)
-    monkeypatch.setattr(member_leaves, "_member", lambda *a, **k: {"id": 6})
-    monkeypatch.setattr(member_leaves, "_receipt_to_reuse", lambda *a: None)
-    monkeypatch.setattr(role_changes, "_fixed_team", lambda *a, **k: team)
-    monkeypatch.setattr(role_changes, "_eligible_member", lambda *a, **k: None)
+    monkeypatch.setattr(execution_common, "_store", lambda: store)
+    monkeypatch.setattr(invitation_execution, "_invitation_for_child", lambda c: (team, invitation))
+    monkeypatch.setattr(join_execution, "_validate_target", lambda *a: None)
+    monkeypatch.setattr(workspace_observation, "_snapshot", lambda *a: {"_snapshot_result": {"members_complete": True, "invitations_complete": True}})
+    monkeypatch.setattr(execution_common, "remote_adapter", lambda: remote)
+    monkeypatch.setattr(member_leave, "_team", lambda *a, **k: team)
+    monkeypatch.setattr(member_leave, "_member", lambda *a, **k: {"id": 6})
+    monkeypatch.setattr(member_leave, "_receipt_to_reuse", lambda *a: None)
+    monkeypatch.setattr(role_change_member, "_fixed_team", lambda *a, **k: team)
+    monkeypatch.setattr(role_change_member, "_eligible_member", lambda *a, **k: None)
     result = {"invite": lambda: execution._invite(ctx), "accept": lambda: execution._accept(ctx),
-              "leave": lambda: member_leaves._execute_member(ctx, data),
-              "role": lambda: role_changes._execute_member(ctx)}[kind]()
+              "leave": lambda: member_leave._execute_member(ctx, data),
+              "role": lambda: role_change_member._execute_member(ctx)}[kind]()
     return result, receipts
 
 

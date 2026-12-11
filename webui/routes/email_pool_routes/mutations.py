@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import uuid
 from flask import jsonify, request
+
+from core.email import pool_mutations
 from webui.runtime import WebUIContext
 from webui.route_helpers import _pool_source_arg
 from webui.routes.email_pool_routes.common import _email_sync_status
@@ -10,20 +12,17 @@ from webui.routes.email_pool_routes.common import _email_sync_status
 
 def register_mutations_routes(bp, context: WebUIContext):
     def _single_pool_status(data, source, *, domain=False):
-        from core.storage.email import bulk_mutations
         email = str(data.get("email") or "").strip()
         status = str(data.get("status") or "").strip()
         allowed = ("available", "used", "failed") if domain else ("available", "used", "failed", "disabled")
         if not email or status not in allowed:
             return jsonify({"ok": False, "error": "email 或 status 非法"}), 400
         try:
-            results = bulk_mutations.update_status_many([{"source": source, "email": email}], status, data.get("note"))
-        except ValueError as exc:
+            item = pool_mutations.update_status(source, email, status, data.get("note"))
+        except pool_mutations.InvalidPoolMutation as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
-        item = results[0]
         if item.status != "updated":
             return jsonify({"ok": False, "error": item.reason, "error_code": item.reason_code}), (404 if item.reason_code == "email_not_found" else 409)
-        bulk_mutations._after_commit((), {}, results)
         return jsonify({"ok": True, "updated": True})
 
     @bp.post("/api/outlook/status")
@@ -74,18 +73,14 @@ def register_mutations_routes(bp, context: WebUIContext):
         return _submit_pool_bulk("email_pool_status", parameters={"status": status, "note": note})
 
     def _single_pool_delete(data, source):
-        from core.storage.email import bulk_mutations
         email = str(data.get("email") or "").strip()
         if not email:
             return jsonify({"ok": False, "error": "email 为空"}), 400
         try:
-            results = bulk_mutations.delete_many([{"source": source, "email": email}])
-        except ValueError as exc:
+            item = pool_mutations.delete(source, email)
+        except pool_mutations.InvalidPoolMutation as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
-        item = results[0]
         deleted = item.status == "updated"
-        if deleted:
-            bulk_mutations._after_commit((), {}, results)
         return jsonify({"ok": True, "deleted": deleted, "local_deleted": deleted,
             "sync": _email_sync_status(source, email) if deleted else None,
             "reason": item.reason if not deleted else "",

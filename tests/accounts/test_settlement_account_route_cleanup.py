@@ -6,6 +6,7 @@ import pytest
 
 from core import operation_task_store
 from core.accounts import operation_results
+from core.accounts.email_change import followup
 from core.accounts.email_change import service as email_change
 from core.accounts.plans import service as plans
 from core.operations import task_gateway
@@ -157,7 +158,7 @@ def test_email_actor_is_quiescent_while_original_proxy_cleanup_remains_owned():
         scenario.proxy.return_value = route
         with (
             patch("core.storage.proxy.leases.release", side_effect=OSError("synthetic release unconfirmed")),
-            patch.object(email_change, "_enqueue_live_check_child", return_value={"accepted": False}),
+            patch.object(followup, "_enqueue_live_check_child", return_value={"accepted": False}),
         ):
             result = email_change._handle_email_change(scenario.context)
         assert result.status == "success"

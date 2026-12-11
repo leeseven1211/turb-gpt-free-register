@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 from flask import Flask
 
 from core import account_task_store
+from core.accounts.email_change import execution, followup, mailbox
 from core.storage import records as record_store
 from core.operations import run_log as task_run_log
 from core.storage.records import ACCOUNTS
@@ -398,10 +399,10 @@ class EmailChangeLoggingTests(unittest.TestCase):
             patch.object(email_change_service.db, "claim_account_email_change", return_value=True),
             patch.object(email_change_service.email_provider, "acquire_email", return_value="  Taken@Example.test "),
             patch.object(email_change_service.db, "mark_account_email_change_running") as mark_running,
-            patch.object(email_change_service, "acquire_account_proxy", return_value=route) as acquire_proxy,
-            patch.object(email_change_service, "begin_change_with_optional_reauth", return_value=begin) as begin_call,
+            patch.object(execution, "acquire_account_proxy", return_value=route) as acquire_proxy,
+            patch.object(execution, "begin_change_with_optional_reauth", return_value=begin) as begin_call,
             patch.object(email_change_service.db, "finish_account_email_change", return_value=True) as finish,
-            patch.object(email_change_service, "_release_unconsumed") as release,
+            patch.object(mailbox, "_release_unconsumed") as release,
         ):
             result = email_change_service._handle_email_change(context)
 
@@ -438,10 +439,10 @@ class EmailChangeLoggingTests(unittest.TestCase):
                     patch("core.browser.traffic.record_unavailable"),
                     patch.object(email_change_service.db, "claim_account_email_change", return_value=True),
                     patch.object(email_change_service.email_provider, "acquire_email", return_value="taken@example.test"),
-                    patch.object(email_change_service, "acquire_account_proxy") as acquire_proxy,
-                    patch.object(email_change_service, "begin_change_with_optional_reauth") as begin_call,
+                    patch.object(execution, "acquire_account_proxy") as acquire_proxy,
+                    patch.object(execution, "begin_change_with_optional_reauth") as begin_call,
                     patch.object(email_change_service.db, "finish_account_email_change", return_value=True) as finish,
-                    patch.object(email_change_service, "_release_unconsumed") as release,
+                    patch.object(mailbox, "_release_unconsumed") as release,
                 ):
                     result = email_change_service._handle_email_change(context)
 
@@ -462,9 +463,9 @@ class EmailChangeLoggingTests(unittest.TestCase):
             patch.object(email_change_service.db, "claim_account_email_change", return_value=True),
             patch.object(email_change_service.email_provider, "acquire_email", return_value=" OLD@example.test "),
             patch.object(email_change_service.db, "finish_account_email_change", return_value=True) as finish,
-            patch.object(email_change_service, "_release_unconsumed") as release,
-            patch.object(email_change_service, "acquire_account_proxy") as acquire_proxy,
-            patch.object(email_change_service, "begin_change_with_optional_reauth") as begin_call,
+            patch.object(mailbox, "_release_unconsumed") as release,
+            patch.object(execution, "acquire_account_proxy") as acquire_proxy,
+            patch.object(execution, "begin_change_with_optional_reauth") as begin_call,
         ):
             result = email_change_service._handle_email_change(context)
 
@@ -545,10 +546,10 @@ class EmailChangeLoggingTests(unittest.TestCase):
             patch.object(email_change_service.db, "claim_account_email_change", return_value=True), \
             patch.object(email_change_service.email_provider, "acquire_email", return_value="new@example.test"), \
             patch.object(email_change_service.db, "mark_account_email_change_running", return_value=True), \
-            patch.object(email_change_service, "acquire_account_proxy", return_value=route), \
-            patch.object(email_change_service, "_account_stable_identity", return_value=identity), \
+            patch.object(execution, "acquire_account_proxy", return_value=route), \
+            patch.object(execution, "_account_stable_identity", return_value=identity), \
             patch("core.auth.protocol.session.BrowserSession", return_value=session), \
-            patch.object(email_change_service, "begin_change_with_optional_reauth", return_value=begin) as begin_call, \
+            patch.object(execution, "begin_change_with_optional_reauth", return_value=begin) as begin_call, \
             patch.object(email_change_service.email_provider, "wait_for_otp", side_effect=RuntimeError("mailbox wait timed out")), \
             patch.object(email_change_service.db, "finish_account_email_change", return_value=True):
             result = email_change_service._handle_email_change(context)
@@ -612,13 +613,13 @@ class EmailChangeLoggingTests(unittest.TestCase):
                     patch.object(email_change_service.db, "claim_account_email_change", return_value=True),
                     patch.object(email_change_service.email_provider, "acquire_email", return_value="new@example.test"),
                     patch.object(email_change_service.db, "mark_account_email_change_running", return_value=True),
-                    patch.object(email_change_service, "acquire_account_proxy", return_value=route),
-                    patch.object(email_change_service, "_account_stable_identity", return_value=identity),
+                    patch.object(execution, "acquire_account_proxy", return_value=route),
+                    patch.object(execution, "_account_stable_identity", return_value=identity),
                     patch("core.auth.protocol.session.BrowserSession", return_value=session),
-                    patch.object(email_change_service, "begin_change_with_optional_reauth", return_value=begin),
+                    patch.object(execution, "begin_change_with_optional_reauth", return_value=begin),
                     patch.object(email_change_service.email_provider, "wait_for_otp", return_value="123456"),
                     patch.object(email_change_service.db, "finish_account_email_change", return_value=True) as finish,
-                    patch.object(email_change_service, "_release_unconsumed") as release,
+                    patch.object(mailbox, "_release_unconsumed") as release,
                 ):
                     result = email_change_service._handle_email_change(context)
 
@@ -897,18 +898,18 @@ class EmailChangeCloseoutTests(unittest.TestCase):
             patch.object(email_change_service.db, "claim_account_email_change", return_value=True),
             patch.object(email_change_service.email_provider, "acquire_email", return_value="new@example.test"),
             patch.object(email_change_service.db, "mark_account_email_change_running", return_value=True),
-            patch.object(email_change_service, "acquire_account_proxy", return_value=route),
-            patch.object(email_change_service, "_account_stable_identity", return_value=identity),
+            patch.object(execution, "acquire_account_proxy", return_value=route),
+            patch.object(execution, "_account_stable_identity", return_value=identity),
             patch("core.auth.protocol.session.BrowserSession", return_value=session),
-            patch.object(email_change_service, "begin_change_with_optional_reauth", return_value=begin),
+            patch.object(execution, "begin_change_with_optional_reauth", return_value=begin),
             patch.object(email_change_service.email_provider, "wait_for_otp", return_value="123456"),
             patch.object(email_change_service.EmailChangeProtocol, "prepare_verify", return_value=Mock()),
             patch.object(email_change_service.EmailChangeProtocol, "verify"),
             patch.object(email_change_service.email_provider, "email_material_line", return_value="new@example.test"),
             patch.object(email_change_service.db, "finish_account_email_change", return_value=True),
-            patch.object(email_change_service, "_enqueue_live_check_child", return_value={"accepted": False}),
+            patch.object(followup, "_enqueue_live_check_child", return_value={"accepted": False}),
             patch.object(
-                email_change_service,
+                execution,
                 "_finalize_consumed_email",
                 return_value={
                     "status": "failed",
@@ -1074,7 +1075,7 @@ class EmailChangeEligibilityTests(unittest.TestCase):
             "core.accounts.email_change.service.EmailChangeProtocol.begin",
             side_effect=[first, {"success": True}],
         ) as begin, patch(
-            "core.accounts.email_change.service.perform_recent_login",
+            "core.accounts.email_change.reauth.perform_recent_login",
             return_value=fresh,
         ) as recent_login:
             result = begin_change_with_optional_reauth(
@@ -1117,7 +1118,7 @@ class EmailChangeEligibilityTests(unittest.TestCase):
             "core.accounts.email_change.service.EmailChangeProtocol.begin",
             side_effect=[first, proxy_forbidden],
         ) as begin, patch(
-            "core.accounts.email_change.service.perform_recent_login",
+            "core.accounts.email_change.reauth.perform_recent_login",
             return_value={"access_token": "proxy-at", "protocol_session": proxy_session},
         ) as recent_login:
             with self.assertRaises(RemoteRequestRejected):
@@ -1240,7 +1241,7 @@ class EmailChangeEligibilityTests(unittest.TestCase):
         fresh_session.get_chatgpt_headers.side_effect = RuntimeError("private-token")
         context = Mock(run_id=21)
         with patch(
-            "core.accounts.email_change.service.perform_recent_login",
+            "core.accounts.email_change.reauth.perform_recent_login",
             return_value={"access_token": "fresh-at", "protocol_session": fresh_session},
         ):
             with self.assertRaises(LocalRequestPrepareError):
@@ -1275,7 +1276,7 @@ class EmailChangeEligibilityTests(unittest.TestCase):
         fresh_session.post.side_effect = ConnectionError("TLS reset")
         context = Mock(run_id=22)
         with patch(
-            "core.accounts.email_change.service.perform_recent_login",
+            "core.accounts.email_change.reauth.perform_recent_login",
             return_value={"access_token": "fresh-at", "protocol_session": fresh_session},
         ):
             with self.assertRaises(RemoteRequestUnknown):
@@ -1345,7 +1346,7 @@ class EmailChangeEligibilityTests(unittest.TestCase):
                 {"success": True},
             ],
         ) as begin, patch(
-            "core.accounts.email_change.service.perform_recent_login",
+            "core.accounts.email_change.reauth.perform_recent_login",
             return_value={"access_token": "fresh-at", "protocol_session": fresh_session},
         ):
             with self.assertRaises(RemoteRequestUnknown):

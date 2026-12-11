@@ -9,7 +9,16 @@ from core.operations.runtime import OperationCancelled
 from core.operations.task_gateway import OperationLeaseLost
 from core.sales import jobs, runtime as sales, service as sales_service
 from core.sales.errors import SalesError
-from core.teams import execution as teams
+from core.teams import (
+    execution_common,
+    execution_recovery,
+    invitation_execution,
+    join_execution,
+    join_request_execution,
+    outbox,
+    submission,
+    workspace_observation,
+)
 
 
 @pytest.mark.parametrize(("payload", "method", "stage"), [
@@ -119,10 +128,14 @@ def test_outbox_round_never_reports_success_when_any_delivery_is_released_for_re
 
     context = SimpleNamespace(checkpoint=lambda: None, report=lambda **event: events.append(event),
         defer=lambda **_: {"status": "deferred"})
-    with patch.object(teams, "_store", return_value=store), patch.object(teams, "enqueue_operation", side_effect=enqueue), patch.object(
-        teams, "_attach_outbox_result"
-    ), patch.object(teams, "reconcile_execution_projections"), patch.object(teams.gateway, "notify_dispatch"):
-        result = teams._drain(context)
+    with (
+        patch.object(execution_common, "_store", return_value=store),
+        patch.object(submission, "enqueue_operation", side_effect=enqueue),
+        patch.object(outbox, "_attach_outbox_result"),
+        patch.object(execution_recovery, "reconcile_execution_projections"),
+        patch.object(outbox.gateway, "notify_dispatch"),
+    ):
+        result = outbox._drain(context)
     assert result == {"status": "deferred"}
     assert [value for kind, value in trace if kind == "enqueue"] == [0, 1]
     assert [value for kind, value in trace if kind == "retry"] == list(range(failures))
@@ -140,8 +153,11 @@ def test_team_request_dispatch_state_uses_actual_acceptance_counts(counts, expec
         get_join_request=lambda *a: {"counts": counts}, summarize_join_execution=lambda *a: {"active_count": 0, "failed_count": 0})
     context = SimpleNamespace(run={"data": {"team_id": 1, "request_id": 2}}, task_id=3, run_id=4,
         checkpoint=lambda: None, report=lambda **event: events.append(event))
-    with patch.object(teams, "_store", return_value=store), patch.object(teams, "_join_result_items", return_value=[]):
-        result = teams._join_request(context)
+    with (
+        patch.object(execution_common, "_store", return_value=store),
+        patch.object(join_request_execution, "_join_result_items", return_value=[]),
+    ):
+        result = join_request_execution._join_request(context)
     assert result.status == ("partial_success" if counts["failed_count"] else "success")
     assert [event.get("state") for event in events if event.get("stage") == "dispatch"] == [expected]
     assert [event.get("state") for event in events if event.get("stage") == "state_check"] == ["running", "success"]
@@ -166,11 +182,15 @@ def test_team_invite_new_diagnostic_cancellation_cannot_interrupt_confirmed_invi
         checkpoint=lambda: None, lease=lambda **_: nullcontext(), report=report,
         remote_request_started=lambda *a, **k: None, remote_request_receipt=lambda **_: trace.append("confirmed"))
     adapter = SimpleNamespace(invite=lambda *a: trace.append("remote") or {"remote_invitation_id": "invite", "invitation_state": "pending"})
-    with patch.object(teams, "_store", return_value=store), patch.object(teams, "_invitation_for_child", return_value=(team, invitation)), patch.object(
-        teams, "_validate_target"
-    ), patch.object(teams, "_snapshot", return_value={"_snapshot_result": {"members_complete": True, "invitations_complete": True}}), patch.object(
-        teams, "remote_adapter", return_value=adapter
-    ), patch.object(teams, "_receipt", side_effect=receipt):
-        result = teams._invite(context)
+    snapshot = {"_snapshot_result": {"members_complete": True, "invitations_complete": True}}
+    with (
+        patch.object(execution_common, "_store", return_value=store),
+        patch.object(invitation_execution, "_invitation_for_child", return_value=(team, invitation)),
+        patch.object(join_execution, "_validate_target"),
+        patch.object(workspace_observation, "_snapshot", return_value=snapshot),
+        patch.object(execution_common, "remote_adapter", return_value=adapter),
+        patch.object(invitation_execution, "_receipt", side_effect=receipt),
+    ):
+        result = invitation_execution._invite(context)
     assert result.status == "success"
     assert trace == ["remote", "save", "confirmed"]

@@ -1,6 +1,7 @@
 """成员操作阶段仅在实际认证、远端回执与本地写回边界闭合。"""
 from unittest.mock import patch
 
+from core.teams import execution_common
 from core.operations import task_gateway
 from core.operations.runtime import OperationCancelled
 from core.storage.operations import store as operations
@@ -135,7 +136,7 @@ class MemberLeavePhaseReportingTests(PostgresTestCase):
             return original(context, **event)
 
         remote = leaves._LeaveRemote()
-        with patch.object(self.execution, "remote_adapter", return_value=remote), patch.object(
+        with patch.object(execution_common, "remote_adapter", return_value=remote), patch.object(
             task_gateway.OperationHandlerContext, "report", report,
         ):
             self.assertEqual("cancelled", self.run_task("team_member_leave", child["last_run_id"])["status"])

@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from flask import Flask
 
+from core.teams import execution_common, submission
 from core.teams import service
 from core.storage import records
 from core.teams.remote import TeamRemoteError
@@ -25,7 +26,7 @@ class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
         receipt = self.execution.enqueue_operation(None, "team_sync", {
             "team_id": team["id"], "request_key": key,
         })
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             result = self.run_identity("team_sync", receipt)
         return receipt, result
 
@@ -107,7 +108,7 @@ class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
         records.patch_row(records.ACCOUNTS, self.accounts[0], {"account_status": "deactivated"})
         receipt = service.sync_team(team["id"], {}, "availability-local-manager-dead-0001")
         remote = _UnavailableRemote(self.accounts)
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             result = self.run_task("team_sync", receipt["run_id"])
         self.assertEqual(result["status"], "failed")
         team = service.get_team(team["id"])["team"]
@@ -128,7 +129,7 @@ class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
         receipt = self.execution.enqueue_operation(None, "team_reverify", {
             "team_id": team["id"], "request_key": "availability-reverify-preserve-0001",
         })
-        with patch.object(self.execution, "remote_adapter", return_value=_AvailableRemote(self.accounts)):
+        with patch.object(execution_common, "remote_adapter", return_value=_AvailableRemote(self.accounts)):
             self.assertEqual(self.run_identity("team_reverify", receipt)["status"], "success")
         saved = self.store.get_team(team["id"])
         self.assertEqual(saved["permissions"]["availability"]["status"], "deactivated")
@@ -150,7 +151,7 @@ class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
         self.assertEqual(self.run_task("team_sync", child["last_run_id"])["status"], "deactivated")
         self.ready(receipt["run_id"])
         remote = _UnavailableRemote(self.accounts)
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             self.run_task("team_sync", receipt["run_id"])
         team = service.get_team(team["id"])["team"]
         self.assertEqual(team["last_sync_status"], "failed")
@@ -194,7 +195,7 @@ class TeamSyncAvailabilityExecutionTests(PostgresTestCase):
                 raise TeamRemoteError("account_deactivated", "原管理账号已停用")
             return original(conn, kind, payload)
 
-        with patch.object(self.execution, "enqueue_operation", side_effect=changed_during_enqueue):
+        with patch.object(submission, "enqueue_operation", side_effect=changed_during_enqueue):
             result = self.run_task("team_sync", receipt["run_id"])
         self.assertEqual(result["status"], "deferred")
         data = service.get_team(team["id"])["team"]

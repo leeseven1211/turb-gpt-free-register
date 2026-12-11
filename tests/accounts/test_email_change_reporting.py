@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from core.accounts.email_change import execution, followup, mailbox, reauth, worker
 from core.accounts.email_change import service as service
 from core.operations.runtime import OperationCancelled
 from core.operations.task_gateway import OperationLeaseLost
@@ -30,32 +31,36 @@ class EmailChangeReportingTests(unittest.TestCase):
             # Local inventory acquisitions carry the persisted submission identity;
             # this reporting fixture represents a fresh, non-derived mailbox.
             stack.enter_context(patch("core.email.derivation.store.find_allocation", return_value=None))
-            database = stack.enter_context(patch.object(service, "db"))
+            database = Mock()
             database.get_account.return_value = {
                 "email": context.email, "access_token": "fixture-at", "email_source": "outlook",
             }
             database.get_account_by_email.return_value = None
             database.claim_account_email_change.return_value = True
             database.finish_account_email_change.return_value = True
-            provider = stack.enter_context(patch.object(service, "email_provider"))
+            provider = Mock()
             provider.validate_email_source.return_value = "outlook"
             provider.acquire_email.return_value = "new@example.test"
             provider.wait_for_otp.return_value = "123456"
             provider.email_material_line.return_value = "fixture-material"
-            proxy = stack.enter_context(patch.object(service, "acquire_account_proxy", return_value=route))
-            stack.enter_context(patch.object(service, "_account_stable_identity", return_value=SimpleNamespace(session_payload=lambda: {})))
+            for module in (execution, mailbox, worker):
+                stack.enter_context(patch.object(module, "db", new=database))
+                stack.enter_context(patch.object(module, "email_provider", new=provider))
+            proxy = stack.enter_context(patch.object(execution, "acquire_account_proxy", return_value=route))
+            stack.enter_context(patch.object(execution, "_account_stable_identity", return_value=SimpleNamespace(session_payload=lambda: {})))
             session_factory = stack.enter_context(patch("core.auth.protocol.session.BrowserSession", return_value=session))
-            start = stack.enter_context(patch.object(service, "begin_change_with_optional_reauth", return_value=begin))
-            protocol = stack.enter_context(patch.object(service, "EmailChangeProtocol"))
+            start = stack.enter_context(patch.object(execution, "begin_change_with_optional_reauth", return_value=begin))
+            protocol = stack.enter_context(patch.object(execution, "EmailChangeProtocol"))
+            stack.enter_context(patch.object(reauth, "EmailChangeProtocol", new=protocol))
             stack.enter_context(patch("core.browser.traffic.record_unavailable"))
             stack.enter_context(patch("core.operation_task_store.register_resource", return_value={
                 "id": 901, "resource_uuid": "fixture-route-resource",
             }))
             stack.enter_context(patch("core.operation_task_store.release_resource", return_value=True))
-            release = stack.enter_context(patch.object(service, "_release_unconsumed"))
-            readback = stack.enter_context(patch.object(service, "_safe_readback", return_value=True))
-            closeout = stack.enter_context(patch.object(service, "_finalize_consumed_email", return_value={"status": "success"}))
-            stack.enter_context(patch.object(service, "_enqueue_live_check_child", return_value={"accepted": False}))
+            release = stack.enter_context(patch.object(mailbox, "_release_unconsumed"))
+            readback = stack.enter_context(patch.object(execution, "_safe_readback", return_value=True))
+            closeout = stack.enter_context(patch.object(execution, "_finalize_consumed_email", return_value={"status": "success"}))
+            stack.enter_context(patch.object(followup, "_enqueue_live_check_child", return_value={"accepted": False}))
             yield SimpleNamespace(
                 context=context, events=events, db=database, provider=provider,
                 proxy=proxy, session_factory=session_factory, begin=start,
@@ -160,7 +165,7 @@ class EmailChangeReportingTests(unittest.TestCase):
                         OperationCancelled("远端请求中取消"),
                     ]
                 )
-                with patch.object(service, "perform_recent_login", return_value={"access_token": "fixture-at", "protocol_session": Mock()}):
+                with patch.object(reauth, "perform_recent_login", return_value={"access_token": "fixture-at", "protocol_session": Mock()}):
                     result = service._handle_email_change(scenario.context)
                 self.assertEqual("request_unknown", result.status)
                 scenario.release.assert_not_called()
@@ -249,7 +254,7 @@ class RecentLoginReportingTests(unittest.TestCase):
                     recent.pop("access_token")
                 elif case == "missing_session":
                     recent.pop("protocol_session")
-                with patch.object(service, "EmailChangeProtocol") as protocol, patch.object(service, "perform_recent_login", return_value=recent) as login:
+                with patch.object(reauth, "EmailChangeProtocol") as protocol, patch.object(reauth, "perform_recent_login", return_value=recent) as login:
                     protocol.return_value.begin.side_effect = [
                         service.RemoteRequestRejected("reauth required", http_status=401),
                         service.RemoteRequestRejected("fixture rejection", http_status=400),

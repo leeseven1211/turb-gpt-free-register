@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 from cryptography.fernet import Fernet
 from psycopg.errors import LockNotAvailable
 
+from core.teams import execution_common
 from core.operations import run_log, settlement, task_gateway
 from core.operations.runtime import OperationAccountDeactivated
 from core.runtime import process
@@ -136,7 +137,7 @@ class TeamDispatchProgressTests(PostgresTestCase):
 
         emails = {account: f"execution-{index}@example.test" for index, account in enumerate(self.accounts)}
         remote = _Workspaces(emails)
-        self.enterContext(patch.object(self.execution, "remote_adapter", return_value=remote))
+        self.enterContext(patch.object(execution_common, "remote_adapter", return_value=remote))
         requests = []
         self.execution.ensure_outbox_drain()
         for manager, member in (self.accounts[:2], self.accounts[2:]):

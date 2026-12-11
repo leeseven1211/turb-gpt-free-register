@@ -9,6 +9,7 @@ from unittest.mock import patch
 from flask import Flask
 import pytest
 
+from core.teams import execution_common
 from core.operations import task_gateway
 from core.storage import postgres
 from core.storage.operations import store as operations
@@ -104,7 +105,7 @@ class TeamMemberRoleTests(PostgresTestCase):
             )
 
     def drive(self, submission, remote, *, limit=30):
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             for _ in range(limit):
                 self.ready(submission["run_id"])
                 result = self.run_task("team_member_roles", submission["run_id"])
@@ -329,7 +330,7 @@ class TeamMemberRoleTests(PostgresTestCase):
         remote = _RoleRemote(members)
         self.run_task("team_member_roles", int(submission["run_id"]))
         first = self.child(int(submission["task_id"]), "team_member_roles")
-        with patch.object(self.execution, "remote_adapter", return_value=remote):
+        with patch.object(execution_common, "remote_adapter", return_value=remote):
             self.assertEqual("success", self.run_task("team_member_roles", first["last_run_id"])["status"])
         self.interrupt(int(submission["run_id"]))
         self.execution.reconcile_execution_projections(recover=True)

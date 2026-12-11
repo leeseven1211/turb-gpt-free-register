@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from core.auth import email_guard as guard
+from core.accounts.email_change import execution, followup
 from core.accounts.email_change import service as service
 from core.storage import records as record_store
 from core.storage.email import address_allocations as store
@@ -96,19 +97,19 @@ class EmailChangeAuthGuardTests(PostgresTestCase):
                 patch("core.browser.traffic.record_unavailable"),
                 patch.object(service.email_provider, "validate_email_source", return_value="outlook"),
                 patch.object(service.db, "claim_account_email_change", return_value=True),
-                patch.object(service, "_acquire_email_change_target", return_value=(self.target, None)),
+                patch.object(execution, "_acquire_email_change_target", return_value=(self.target, None)),
                 patch.object(service.db, "mark_account_email_change_running"),
-                patch.object(service, "acquire_account_proxy", return_value=route),
-                patch.object(service, "_account_stable_identity", return_value=SimpleNamespace(session_payload=lambda: {})),
+                patch.object(execution, "acquire_account_proxy", return_value=route),
+                patch.object(execution, "_account_stable_identity", return_value=SimpleNamespace(session_payload=lambda: {})),
                 patch("core.auth.protocol.session.BrowserSession", return_value=session),
-                patch.object(service, "begin_change_with_optional_reauth", side_effect=begin),
+                patch.object(execution, "begin_change_with_optional_reauth", side_effect=begin),
                 patch.object(service.email_provider, "wait_for_otp", side_effect=wait),
-                patch.object(service, "EmailChangeProtocol", return_value=Mock()),
+                patch.object(execution, "EmailChangeProtocol", return_value=Mock()),
                 patch.object(service.email_provider, "email_material_line", return_value="fixture-material"),
                 patch.object(service.db, "finish_account_email_change", side_effect=writeback),
-                patch.object(service, "_safe_readback", return_value=True),
-                patch.object(service, "_finalize_consumed_email", return_value={"status": "success"}),
-                patch.object(service, "_enqueue_live_check_child", side_effect=child),
+                patch.object(execution, "_safe_readback", return_value=True),
+                patch.object(execution, "_finalize_consumed_email", return_value={"status": "success"}),
+                patch.object(followup, "_enqueue_live_check_child", side_effect=child),
             ]
             for mocked in mocks:
                 stack.enter_context(mocked)

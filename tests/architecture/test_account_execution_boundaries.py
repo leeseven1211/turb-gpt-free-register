@@ -7,7 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 EXECUTION_MODULES = (
-    "operation_results", "setup_execution", "completion_execution", "completion_dependencies",
+    "operation_results", "operation_lifecycle", "operation_receipts", "operation_result_projection",
+    "operation_routes", "setup_execution", "completion_execution", "completion_dependencies",
 )
 
 

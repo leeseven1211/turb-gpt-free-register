@@ -4,6 +4,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from core.accounts.email_change import execution, mailbox, worker
+from core.accounts.email_change import submission as email_change_submission
 from core.accounts.email_change import service as email_change_service
 from core.registration import service as registration_service
 from core.email.remail.client import RemailError, RemailOrderUncertain
@@ -110,9 +112,9 @@ class RemailEmailChangeReconciliationTests(unittest.TestCase):
             patch.object(service.db, "claim_account_email_change", return_value=True),
             patch.object(service.email_provider, "acquire_email", side_effect=error) as allocate,
             patch.object(service.db, "finish_account_email_change", return_value=True) as finish,
-            patch.object(service, "acquire_account_proxy") as acquire_proxy,
-            patch.object(service, "begin_change_with_optional_reauth") as begin,
-            patch.object(service, "_release_unconsumed") as release,
+            patch.object(execution, "acquire_account_proxy") as acquire_proxy,
+            patch.object(execution, "begin_change_with_optional_reauth") as begin,
+            patch.object(mailbox, "_release_unconsumed") as release,
         ):
             result = service._handle_email_change(context)
 
@@ -135,9 +137,9 @@ class RemailEmailChangeReconciliationTests(unittest.TestCase):
         account["email_change_status"] = finish.call_args.kwargs["outcome"]
         with (
             patch.object(email_change_service.db, "get_account", return_value=account),
-            patch.object(email_change_service, "_account_age_gate_error", return_value=None),
+            patch.object(email_change_submission, "_account_age_gate_error", return_value=None),
             patch("core.runtime.capabilities.require_email_source", return_value=(True, "")),
-            patch.object(email_change_service, "register_operation_handlers") as register,
+            patch.object(worker, "register_operation_handlers") as register,
         ):
             submission = email_change_service.submit_email_change(7, source="remail")
         self.assertFalse(submission["accepted"])
