@@ -1,6 +1,7 @@
 import {computed, nextTick, onScopeDispose, readonly, ref, shallowRef} from 'vue';
 import {ApiError, isAbort} from '../../api/client';
 import type {AccountFacets, AccountQueueSettings, AccountRow, AccountSearchTerm, AccountsReadApi} from '../../api/accounts';
+import {accountQuerySignature} from '../../api/accounts/query';
 import type {AccountListView, AccountQueryAdapter, AccountQuerySpec} from './queryAdapter';
 
 import { copy, type AccountViewRow } from './accountListModel';
@@ -27,7 +28,7 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
   const visible = ref(false), error = ref(''), invalidSearch = ref(false), draftSearch = ref('');
   const renderedSignature = ref('');
   const pages = computed(() => Math.max(1, Math.ceil(total.value / size.value)));
-  const signature = computed(() => adapter.toLegacy(query.value, {paged: '1', page: page.value, page_size: size.value}).toString());
+  const signature = computed(() => accountQuerySignature(adapter, query.value, {page: page.value, pageSize: size.value}));
   const stale = computed(() => renderedSignature.value !== signature.value);
   let epoch = 0, refreshTicket = 0, disposed = false, composing = false;
   let listController: AbortController | undefined, statusController: AbortController | undefined;
@@ -88,7 +89,7 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
     invalidate();
     if (!canRead()) return;
     const generation = epoch, controller = new AbortController();
-    const filter = adapter.toLegacy(query.value).toString();
+    const filter = accountQuerySignature(adapter, query.value);
     const includeFacets = !reuseFacets || facetSnapshot?.filter !== filter
       || facetSnapshot.mailRiskDirty || Date.now() - facetSnapshot.readAt >= FACET_TTL_MS;
     let freshFacets: {values: AccountFacets; readAt: number} | undefined;
@@ -193,7 +194,8 @@ export function useAccounts(adapter: AccountQueryAdapter, api: AccountsReadApi) 
     if (disposed) return;
     const next = adapter.normalize(raw);
     clearTimeout(searchTimer); searchTimer = undefined;
-    if (adapter.toLegacy(next).toString() === adapter.toLegacy(query.value).toString() && next.limit === query.value.limit) {
+    const sameFilters = accountQuerySignature(adapter, next) === accountQuerySignature(adapter, query.value);
+    if (sameFilters && next.limit === query.value.limit) {
       draftSearch.value = next.q; return;
     }
     query.value = copy(next); draftSearch.value = next.q; page.value = 1; clearSelection();

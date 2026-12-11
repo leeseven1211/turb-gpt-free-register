@@ -6,3 +6,16 @@ export type AccountQuerySpec = components['schemas']['AccountQuerySpec'];
 export interface AccountQuerySerializer {
   toLegacy(raw: AccountQuerySpec, paging?: Record<string, string | number>): URLSearchParams;
 }
+
+export function accountQuerySignature(
+  serializer: AccountQuerySerializer,
+  query: AccountQuerySpec,
+  pagination?: {page: number; pageSize: number},
+): string {
+  if (!pagination) return serializer.toLegacy(query).toString();
+  return serializer.toLegacy(query, {
+    paged: '1',
+    page: pagination.page,
+    page_size: pagination.pageSize,
+  }).toString();
+}
