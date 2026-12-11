@@ -17,6 +17,14 @@
 
 PostgreSQL 保存账号、资源和任务运行记录。Web 和 Worker 共享同一运行时装配入口，进程角色决定启动哪些组件。[运行时装配](../../core/runtime/assembly.py) · [存储架构](storage-architecture.md)
 
+共享并发入口按任务类型解析额度，等待观察与原子认领分别处理。认领、许可、结算凭据及公平游标在同次事务提交。Worker 使用同一组许可状态续期、释放和排空。[并发入口](../../core/operations/concurrency.py) · [额度策略](../../core/operations/concurrency_policy.py) · [原子认领](../../core/operations/concurrency_admission.py) · [许可生命周期](../../core/operations/permit_lifecycle.py)
+
+任务网关保留提交与执行入口。任务受理保存配置快照，执行处理器使用同一个 Run 上下文写进度和结算。普通 Run 和依赖任务分别由各自的持久调度器领取，业务提交成功后唤醒相应调度器。[任务网关](../../core/operations/task_gateway.py) · [任务受理](../../core/operations/operation_submission.py) · [运行上下文](../../core/operations/operation_context.py) · [Run 调度](../../core/operations/operation_run_dispatcher.py) · [依赖调度](../../core/operations/operation_dependency_dispatcher.py)
+
+注册服务向 WebUI、CLI 和 Worker 提供原有入口。派发器负责选取作业并移交执行器，单作业围绕同一执行状态处理身份、线路、驱动结果和清理。重跑资格及受理共用原任务与 Attempt 事实。[注册服务](../../core/registration/service.py) · [派发器](../../core/registration/job_scheduler.py) · [单作业](../../core/registration/job_worker.py) · [重跑资格](../../core/registration/retry_policy.py) · [重跑受理](../../core/registration/retry_submission.py)
+
+Codex 授权和 Token 刷新各自提供任务受理、执行和结算入口。授权按远端调用、写回和回执、后续同步组织执行。Token 刷新在原执行中核对请求边界与租约，将凭据读回、确认回执和结算标记交给各自模块。[Codex 授权](../../core/codex/operation_service.py) · [授权执行](../../core/codex/operation_execution.py) · [Token 刷新](../../core/codex/token_refresh_service.py) · [刷新执行](../../core/codex/token_refresh_attempt.py)
+
 WebUI 响应投影按用途归入 `webui/presentation/`。账号列表字段与按需复制取值分别维护；任务单行摘要调用诊断展示，批次按根任务归并尝试并复用单行摘要。批次选择保留原始行对象，当前尝试的摘要供尝试历史复用。`route_helpers.py` 保留 HTTP 辅助函数并转出原函数名，`webui.app` 继续提供原任务摘要和批次入口。[兼容入口](../../webui/route_helpers.py) · [账号列表](../../webui/presentation/account_list.py) · [复制取值](../../webui/presentation/account_values.py) · [任务诊断](../../webui/presentation/job_diagnostics.py) · [单任务摘要](../../webui/presentation/job_rows.py) · [批次进度](../../webui/presentation/job_batches.py)
 
 账号路由工厂创建同一个兼容 Blueprint，再按职责注册查询、凭据、补齐、邮箱操作、本地修改、后台检查、外部集成和 CPA 下载。各组在注册时绑定原有日志、队列或预备下载回调，共享请求键装饰器归辅助模块。原账号入口继续导出已有共享模块对象和辅助名称。[装配入口](../../webui/routes/accounts.py) · [查询](../../webui/routes/account_routes/queries.py) · [凭据](../../webui/routes/account_routes/credentials.py) · [账号补齐](../../webui/routes/account_routes/setup.py) · [邮箱操作](../../webui/routes/account_routes/email_operations.py) · [本地修改](../../webui/routes/account_routes/mutations.py) · [后台检查](../../webui/routes/account_routes/checks.py) · [外部集成](../../webui/routes/account_routes/integrations.py) · [CPA 下载](../../webui/routes/account_routes/cpa_export.py) · [请求辅助](../../webui/routes/account_routes/common.py)

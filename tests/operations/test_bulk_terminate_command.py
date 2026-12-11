@@ -12,6 +12,7 @@ from psycopg import Cursor, OperationalError
 from core.operations import action_service, bulk_mutation_service, task_gateway
 from core.storage import records
 from core.storage.operations import bulk_mutations as commands, bulk_submission, common, legacy_task_store, runtime, schema
+from core.storage.operations import store as operation_store
 from tests.support_pg import PostgresTestCase
 from webui.routes.operations import create_operations_blueprint
 from webui.runtime import WebUIContext
@@ -168,7 +169,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
                 self.service().handle(context)
         self.assertEqual("stopped", runtime.get_run(target["run"]["id"])["status"])
         self.assertEqual([], commands.get_command_result(int(accepted["command_id"]))["items"])
-        with patch.object(runtime, "terminate_run", side_effect=AssertionError("already terminated")):
+        with patch.object(operation_store, "terminate_run", side_effect=AssertionError("already terminated")):
             result = self.service().handle(context)
         self.assertEqual(1, result.summary["updated_count"])
         self.assertEqual(1, len(commands.get_command_result(int(accepted["command_id"]))["items"]))
@@ -209,7 +210,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
         })
         accepted = self.submit([target["id"]])
         context = self.claim(accepted)
-        terminate = runtime.terminate_run
+        terminate = operation_store.terminate_run
         token = Mock()
         codex._LOCAL_TOKENS[target["run"]["id"]] = token
         self.addCleanup(codex._LOCAL_TOKENS.pop, target["run"]["id"], None)
@@ -218,7 +219,7 @@ class BulkTerminateCommandTests(PostgresTestCase):
             terminate(*args, **kwargs)
             raise KeyboardInterrupt("committed run before Codex projection")
 
-        with patch.object(runtime, "terminate_run", side_effect=finish_then_crash):
+        with patch.object(operation_store, "terminate_run", side_effect=finish_then_crash):
             with self.assertRaises(KeyboardInterrupt):
                 self.service().handle(context)
         self.assertEqual("stopped", runtime.get_run(target["run"]["id"])["status"])
