@@ -5,11 +5,13 @@ import { teamMembershipLabel, teamRoleLabel } from './statusLabels';
 import { LINKED_OPTIONS, MEMBERSHIP_STATE_OPTIONS, type TeamMemberFilters } from './teamMemberFilters';
 import { useTeamPagination } from './useTeamPagination';
 import { useTeamSearch } from './useTeamSearch';
+import { useTeamVisibility } from './useTeamVisibility';
 
 export function useTeamMembersList(
   props: { api: TeamsApi; teamId: TeamDecimalId; visible: boolean },
   events: { closeFilters(): void; closeRoleModal(): void; resetRoleTargets(): void },
 ) {
+  const visible = useTeamVisibility(() => props.visible);
   const query = reactive<TeamMemberFilters>({
     page: 1,
     page_size: 20,
@@ -49,11 +51,12 @@ export function useTeamMembersList(
 
   let activeController: AbortController | null = null;
   let requestSeq = 0;
-  const pagination = useTeamPagination(query, fetchMembers, () => {
+  function invalidateRead(): void {
     requestSeq += 1;
     activeController?.abort();
     activeController = null;
-  });
+  }
+  const pagination = useTeamPagination(query, fetchMembers, invalidateRead);
 
   const activeFilterChips = computed(() => {
     const chips: Array<{ key: string; label: string; removeLabel: string }> = [];
@@ -130,7 +133,7 @@ export function useTeamMembersList(
   }
 
   const {
-    searchDraft, setSearchDraft, resetSearchDraft, submitSearch, compositionStart, compositionEnd,
+    searchDraft, setSearchDraft, resetSearchDraft, submitSearch, flushPendingSearch, compositionStart, compositionEnd,
   } = useTeamSearch(() => query.q, commitSearch);
 
   function clearSearch(): void {
@@ -141,8 +144,7 @@ export function useTeamMembersList(
   const { setPage: handlePageChange, setSize: handleSizeChange } = pagination;
 
   async function fetchMembers(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<boolean> {
-    pagination.cancel();
-    if (!props.visible) return false;
+    if ((options.silent && loading.value) || !pagination.startRead(options.silent) || !visible.value) return false;
     if (!props.teamId) return false;
     activeController?.abort();
     const controller = new AbortController();
@@ -195,7 +197,8 @@ export function useTeamMembersList(
 
   watch(
     () => props.teamId,
-    () => {
+    (_teamId, previousId) => {
+      resetSearchDraft(query.q);
       query.page = 1;
       events.closeRoleModal();
       events.resetRoleTargets();
@@ -203,25 +206,25 @@ export function useTeamMembersList(
       items.value = [];
       total.value = 0;
       facets.value = {};
-      void fetchMembers();
+      if (previousId === undefined) void fetchMembers();
+      else pagination.scheduleRead();
     },
     { immediate: true },
   );
 
-  watch(() => props.visible, active => {
+  watch(visible, active => {
     if (active) {
-      void fetchMembers();
+      pagination.scheduleRead(flushPendingSearch);
     } else {
-      activeController?.abort();
-      activeController = null;
-      requestSeq += 1;
+      pagination.cancel();
+      invalidateRead();
       loading.value = false;
       events.closeRoleModal();
     }
-  });
+  }, { flush: 'sync' });
 
   onBeforeUnmount(() => {
-    activeController?.abort();
+    invalidateRead();
   });
 
   return {

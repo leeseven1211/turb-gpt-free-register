@@ -160,3 +160,54 @@ it('成员退出受理后跟踪精确任务，成员读取临时失败恢复后�
   await vi.advanceTimersByTimeAsync(6000);
   expect(tasksApi.detail).toHaveBeenCalledTimes(count);
 });
+
+it('浏览器隐藏取消旧任务读取，恢复正常读取成员一次且慢读不会被静默刷新抢占', async () => {
+  const { detail, listMembers } = mountDetail();
+  await flushPromises();
+  await wrapper.findAll('button').find(button => button.text() === '同步')!.trigger('click');
+  await flushPromises();
+
+  const taskDetail = vi.mocked(tasksApi.detail);
+  const terminal = {
+    ok: true, task: { id: '4001', status: 'success', runs: [{ id: '5001', status: 'success' }] },
+  } as OperationDetail;
+  let finishOldTask!: (result: OperationDetail) => void;
+  taskDetail.mockReturnValueOnce(new Promise(resolve => { finishOldTask = resolve; }));
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(taskDetail).toHaveBeenCalledTimes(1);
+  const oldSignal = taskDetail.mock.lastCall?.[1];
+
+  const documentHidden = (hidden: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  documentHidden(true);
+  expect(oldSignal?.aborted).toBe(true);
+  const beforeMembers = listMembers.mock.calls.length;
+  const beforeDetail = detail.mock.calls.length;
+  type MemberResponse = Awaited<ReturnType<TeamsApi['listMembers']>>;
+  let finishMembers!: (result: MemberResponse) => void;
+  listMembers.mockReturnValueOnce(new Promise(resolve => { finishMembers = resolve; }));
+  taskDetail.mockResolvedValueOnce(terminal);
+  documentHidden(false);
+  await flushPromises();
+  expect(listMembers).toHaveBeenCalledTimes(beforeMembers + 1);
+  expect(detail).toHaveBeenCalledTimes(beforeDetail + 1);
+  const restoredSignal = listMembers.mock.lastCall?.[2];
+
+  finishOldTask(terminal);
+  await flushPromises();
+  expect(taskDetail).toHaveBeenCalledTimes(2);
+  expect(listMembers).toHaveBeenCalledTimes(beforeMembers + 1);
+  expect(detail).toHaveBeenCalledTimes(beforeDetail + 1);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(restoredSignal?.aborted).toBe(false);
+  expect(listMembers).toHaveBeenCalledTimes(beforeMembers + 1);
+
+  finishMembers({ items: [member], total: 1, page: 1, page_size: 20, revision: 'members:restored' });
+  await flushPromises();
+  completed = true;
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(listMembers).toHaveBeenCalledTimes(beforeMembers + 2);
+  expect(wrapper.get('tbody tr td[data-label="角色"]').text()).toBe('管理员');
+});

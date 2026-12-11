@@ -90,6 +90,8 @@ Team 全局样式入口按原级联顺序导入 `styles/` 分片，基础控件�
 
 Team 工作区、成员和邀请列表会合并公共分页组件在同一轮发出的页码与条数事件，改条数时只读取一次新条数的首页。已生效筛选沿用原值。搜索输入先保存在草稿中，回车立即提交，连续输入 250ms 后仅提交最终关键词。组合输入完成后才开始防抖，逐项清除保留其余条件。 [Team 查询调度](../../frontend/src/features/teams/useTeamPagination.ts) · [Team 搜索](../../frontend/src/features/teams/useTeamSearch.ts)
 
+Team 三张主列表在应用页签切走或浏览器标签隐藏时暂停读取及轮询，并取消在途请求。重新可见时先提交待发的关键词，再按最终条件读取一次含分面的列表。工作区和邀请的静默轮询从下一轮间隔继续，成员任务先恢复进度跟踪，后续静默刷新等待当前列表读取完成。邀请已受理的批次在隐藏期间仍可记录，恢复后继续跟踪原回执。[可见性门禁](../../frontend/src/features/teams/useTeamVisibility.ts) · [Team 轮询](../../frontend/src/features/teams/useTeamPolling.ts) · [详情任务](../../frontend/src/features/teams/useTeamDetailTasks.ts)
+
 ## 4. 与统一规范的差距
 
 - **Team 列表越界。** 常规列表读取缺少越界补读，工作区删除后的刷新另有页码校正。[分页组件](../../frontend/src/components/ListPagination.vue) · [工作区](../../frontend/src/features/teams/useTeamsList.ts) · [成员](../../frontend/src/features/teams/useTeamMembersList.ts) · [邀请](../../frontend/src/features/teams/useTeamInvitationsList.ts)

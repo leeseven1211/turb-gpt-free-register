@@ -47,13 +47,15 @@ window.TeamsPage = (() => {
   }
 
   async function drainPendingJoin(api) {
-    if (drainingJoin) return drainingJoin;
+    if (drainingJoin) {
+      await drainingJoin;
+      return drainPendingJoin(api);
+    }
     const request = pendingJoin;
-    if (!request || request.generation !== generation || !isVisible()) return;
-    const drain = Promise.resolve().then(() => {
+    if (!request || request.generation !== generation || !isVisible() || !api.openJoinFromAccounts) return;
+    const drain = Promise.resolve().then(async () => {
       if (request !== pendingJoin || request.generation !== generation || !isVisible()) return;
-      return api.openJoinFromAccounts?.(request.payload);
-    }).then(() => {
+      await api.openJoinFromAccounts(request.payload);
       if (pendingJoin === request) pendingJoin = null;
     });
     drainingJoin = drain;
@@ -200,7 +202,10 @@ window.TeamsPage = (() => {
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (!isVisible()) closeDialogs();
+    const active = isVisible();
+    instance?.setVisible?.(active);
+    if (!active) closeDialogs();
+    else if (instance) void drainPendingJoin(instance).catch(report);
   });
 
   return {

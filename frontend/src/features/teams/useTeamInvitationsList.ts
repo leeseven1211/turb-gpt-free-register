@@ -7,11 +7,13 @@ import { invitationFilterChips, type TeamInvitationFilters } from './teamInvitat
 import { useTeamInvitationSelection } from './useTeamInvitationSelection';
 import { useTeamPagination } from './useTeamPagination';
 import { useTeamSearch } from './useTeamSearch';
+import { useTeamVisibility } from './useTeamVisibility';
 
 export function useTeamInvitationsList(
   props: { api: TeamsApi; teamId: TeamDecimalId; visible: boolean; joinRequestId?: string },
   events: { clearJoinRequest(): void; refreshTeam(): void; closeFilters(): void },
 ) {
+  const visible = useTeamVisibility(() => props.visible);
   const query = reactive<TeamInvitationFilters>({
     page: 1,
     page_size: 20,
@@ -39,11 +41,12 @@ export function useTeamInvitationsList(
 
   let activeController: AbortController | null = null;
   let requestSeq = 0;
-  const pagination = useTeamPagination(query, fetchInvitations, () => {
+  function invalidateRead(): void {
     requestSeq += 1;
     activeController?.abort();
     activeController = null;
-  });
+  }
+  const pagination = useTeamPagination(query, fetchInvitations, invalidateRead);
   let operationEpoch = 0;
 
   function operationScope() {
@@ -95,7 +98,7 @@ export function useTeamInvitationsList(
   }
 
   const {
-    searchDraft, setSearchDraft, resetSearchDraft, submitSearch, compositionStart, compositionEnd,
+    searchDraft, setSearchDraft, resetSearchDraft, submitSearch, flushPendingSearch, compositionStart, compositionEnd,
   } = useTeamSearch(() => query.q, commitSearch);
 
   function clearSearch(): void {
@@ -118,8 +121,7 @@ export function useTeamInvitationsList(
   const { setPage: handlePageChange, setSize: handleSizeChange } = pagination;
 
   async function fetchInvitations(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<void> {
-    pagination.cancel();
-    if (!props.visible) return;
+    if (!pagination.startRead(options.silent) || !visible.value) return;
     if (!props.teamId) return;
     activeController?.abort();
     const controller = new AbortController();
@@ -149,10 +151,13 @@ export function useTeamInvitationsList(
       if (controller.signal.aborted || seq !== requestSeq || props.teamId !== teamId) return;
       items.value = res.items;
       total.value = res.total;
-      if (trackedRequestId.value) {
-        const receipt = await props.api.getJoinRequest(teamId, trackedRequestId.value, { page: 1, page_size: 1 }, controller.signal);
-        if (controller.signal.aborted || seq !== requestSeq) return;
-        requestActive.value = ['preparing', ...TEAM_ACTIVE_EXECUTION_STATUSES].includes(receipt.request.status);
+      const receiptId = trackedRequestId.value;
+      if (receiptId) {
+        const receipt = await props.api.getJoinRequest(teamId, receiptId, { page: 1, page_size: 1 }, controller.signal);
+        if (controller.signal.aborted || seq !== requestSeq || props.teamId !== teamId) return;
+        if (trackedRequestId.value === receiptId) {
+          requestActive.value = ['preparing', ...TEAM_ACTIVE_EXECUTION_STATUSES].includes(receipt.request.status);
+        }
       }
       if (res.facets && Object.keys(res.facets).length > 0) {
         facets.value = res.facets;
@@ -193,57 +198,58 @@ export function useTeamInvitationsList(
     visible: () => props.visible,
     shouldPoll: () => requestActive.value || items.value.some(row => TEAM_ACTIVE_EXECUTION_STATUSES.has(row.latest_execution.status)),
     onPoll: async () => {
-      await fetchInvitations({ silent: true, includeFacets: 0 });
-      events.refreshTeam();
+      const teamId = props.teamId;
+      const priorSeq = requestSeq;
+      const pending = fetchInvitations({ silent: true, includeFacets: 0 });
+      const seq = requestSeq;
+      await pending;
+      if (seq !== priorSeq && visible.value && props.teamId === teamId && seq === requestSeq) {
+        events.refreshTeam();
+      }
     },
+    onResume: false,
     intervalMs: 3000,
   });
 
   watch(
-    () => props.joinRequestId,
-    nextId => {
+    [() => props.teamId, () => props.joinRequestId],
+    ([teamId, nextId], [previousTeamId]) => {
       const normalized = nextId || '';
-      if (normalized === query.join_request_id) return;
+      const teamChanged = teamId !== previousTeamId;
+      if (!teamChanged && normalized === query.join_request_id) return;
+      if (teamChanged) {
+        operationEpoch += 1;
+        actingIds.value = new Set();
+        bulkBusy.value = false;
+        resetSearchDraft(query.q);
+        clearSelection();
+        items.value = [];
+        total.value = 0;
+        facets.value = {};
+      }
       query.join_request_id = normalized;
       trackedRequestId.value = normalized;
       requestActive.value = Boolean(normalized);
       query.page = 1;
-      void fetchInvitations();
-    },
-  );
-
-  watch(
-    () => props.teamId,
-    () => {
-      operationEpoch += 1;
-      actingIds.value = new Set();
-      bulkBusy.value = false;
-      query.page = 1;
-      clearSelection();
-      trackedRequestId.value = props.joinRequestId || '';
-      requestActive.value = Boolean(trackedRequestId.value);
-      items.value = [];
-      total.value = 0;
-      facets.value = {};
-      void fetchInvitations();
+      if (previousTeamId === undefined) void fetchInvitations();
+      else pagination.scheduleRead();
     },
     { immediate: true },
   );
 
-  watch(() => props.visible, active => {
+  watch(visible, active => {
     if (active) {
-      void fetchInvitations();
+      pagination.scheduleRead(flushPendingSearch);
     } else {
-      activeController?.abort();
-      activeController = null;
-      requestSeq += 1;
+      pagination.cancel();
+      invalidateRead();
       loading.value = false;
     }
-  });
+  }, { flush: 'sync' });
 
   onBeforeUnmount(() => {
     operationEpoch += 1;
-    activeController?.abort();
+    invalidateRead();
   });
 
   return {

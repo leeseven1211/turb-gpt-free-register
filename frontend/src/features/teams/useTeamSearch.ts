@@ -37,12 +37,16 @@ export function useTeamSearch(committed: () => string, commit: (value: string) =
     setSearchDraft(event);
   }
 
-  function resetSearchDraft(): void {
+  function flushPendingSearch(): void {
+    if (timer !== undefined) submitSearch();
+  }
+
+  function resetSearchDraft(value = ''): void {
     cancelPending();
     composing = false;
-    searchDraft.value = '';
+    searchDraft.value = value;
   }
 
   onBeforeUnmount(cancelPending);
-  return { searchDraft, setSearchDraft, resetSearchDraft, submitSearch, compositionStart, compositionEnd };
+  return { searchDraft, setSearchDraft, resetSearchDraft, submitSearch, flushPendingSearch, compositionStart, compositionEnd };
 }

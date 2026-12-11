@@ -5,6 +5,7 @@ import { isTeamActivelyRunning, teamRoleLabel, teamSyncLabel } from './statusLab
 import { useTeamPolling } from './useTeamPolling';
 import { useTeamPagination } from './useTeamPagination';
 import { useTeamSearch } from './useTeamSearch';
+import { useTeamVisibility } from './useTeamVisibility';
 
 interface TeamsListEvents {
   closeMenu(): void;
@@ -14,6 +15,7 @@ interface TeamsListEvents {
 }
 
 export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events: TeamsListEvents) {
+  const visible = useTeamVisibility(() => props.visible);
   const query = reactive<{
     page: number;
     page_size: number;
@@ -36,11 +38,12 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
   const selectedIds = ref<Set<TeamDecimalId>>(new Set());
   let activeController: AbortController | null = null;
   let requestSeq = 0;
-  const pagination = useTeamPagination(query, fetchList, () => {
+  function invalidateRead(): void {
     requestSeq += 1;
     activeController?.abort();
     activeController = null;
-  });
+  }
+  const pagination = useTeamPagination(query, fetchList, invalidateRead);
   const pageSelected = computed(() => items.value.length > 0 && items.value.every(row => selectedIds.value.has(row.id)));
   const pageIndeterminate = computed(() => !pageSelected.value && items.value.some(row => selectedIds.value.has(row.id)));
 
@@ -113,7 +116,7 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
   }
 
   const {
-    searchDraft, setSearchDraft, resetSearchDraft, submitSearch, compositionStart, compositionEnd,
+    searchDraft, setSearchDraft, resetSearchDraft, submitSearch, flushPendingSearch, compositionStart, compositionEnd,
   } = useTeamSearch(() => query.q, commitSearch);
 
   function clearSearch(): void {
@@ -148,8 +151,7 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
   }
 
   async function fetchList(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<void> {
-    pagination.cancel();
-    if (!props.visible) return;
+    if (!pagination.startRead(options.silent) || !visible.value) return;
     activeController?.abort();
     const controller = new AbortController();
     activeController = controller;
@@ -213,25 +215,25 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     visible: () => props.visible,
     shouldPoll: () => items.value.some(isTeamActivelyRunning),
     onPoll: () => fetchList({ silent: true, includeFacets: 0 }),
+    onResume: false,
     intervalMs: 3000,
   });
 
   onMounted(() => { void fetchList(); });
 
-  watch(() => props.visible, active => {
+  watch(visible, active => {
     if (active) {
-      void fetchList();
+      pagination.scheduleRead(flushPendingSearch);
     } else {
-      events.onHidden();
-      activeController?.abort();
-      activeController = null;
-      requestSeq += 1;
+      pagination.cancel();
+      invalidateRead();
       loading.value = false;
+      events.onHidden();
     }
-  });
+  }, { flush: 'sync' });
 
   onBeforeUnmount(() => {
-    activeController?.abort();
+    invalidateRead();
   });
 
   return {

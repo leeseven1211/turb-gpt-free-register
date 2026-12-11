@@ -6,10 +6,13 @@ import { formatSeatLimitDisplay, teamReasonLabel } from './statusLabels';
 interface TeamDetailQueryProps {
   api: TeamsApi;
   teamId: TeamDecimalId;
-  visible: boolean;
 }
 
-export function useTeamDetailQuery(props: TeamDetailQueryProps, onTeamLoaded: (team: TeamDTO) => void) {
+export function useTeamDetailQuery(
+  props: TeamDetailQueryProps,
+  visible: () => boolean,
+  onTeamLoaded: (team: TeamDTO) => void,
+) {
   const detail = shallowRef<TeamDetailResponse | null>(null);
   const loading = ref(false);
   const error = ref('');
@@ -59,7 +62,7 @@ export function useTeamDetailQuery(props: TeamDetailQueryProps, onTeamLoaded: (t
   const seatDisplay = computed(() => (team.value ? formatSeatLimitDisplay(team.value) : null));
 
   async function fetchDetail(options: { silent?: boolean } = {}): Promise<boolean> {
-    if (!props.visible) return false;
+    if (!visible()) return false;
     if (!props.teamId) return false;
     activeController?.abort();
     const controller = new AbortController();
@@ -104,9 +107,6 @@ export function useTeamDetailQuery(props: TeamDetailQueryProps, onTeamLoaded: (t
 
   function abortDetail(): void {
     activeController?.abort();
-  }
-
-  function invalidateDetail(): void {
     activeController = null;
     requestSeq += 1;
     loading.value = false;
@@ -136,7 +136,6 @@ export function useTeamDetailQuery(props: TeamDetailQueryProps, onTeamLoaded: (t
     clearSnapshot,
     clearError,
     abortDetail,
-    invalidateDetail,
     updateTeamSnapshot,
   };
 }

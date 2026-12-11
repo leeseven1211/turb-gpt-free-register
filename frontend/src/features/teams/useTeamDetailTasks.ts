@@ -18,18 +18,18 @@ interface TeamDetailTasksProps {
   api: TeamsApi;
   teamId: TeamDecimalId;
   section: 'members' | 'invitations';
-  visible: boolean;
   callbacks: TeamsHostCallbacks;
 }
 
 interface TeamDetailTasksOptions {
-  query: Pick<ReturnType<typeof useTeamDetailQuery>, 'team' | 'actions' | 'fetchDetail'>;
+  query: Pick<ReturnType<typeof useTeamDetailQuery>, 'team' | 'actions' | 'loading' | 'fetchDetail'>;
+  visible: () => boolean;
   closeMenus: () => void;
   refreshMembers: (options: { silent?: boolean }) => Promise<boolean> | undefined;
 }
 
 export function useTeamDetailTasks(props: TeamDetailTasksProps, options: TeamDetailTasksOptions) {
-  const { team, actions, fetchDetail } = options.query;
+  const { team, actions, loading, fetchDetail } = options.query;
   const { closeMenus } = options;
   const syncing = ref(false);
   const reverifying = ref(false);
@@ -39,6 +39,7 @@ export function useTeamDetailTasks(props: TeamDetailTasksProps, options: TeamDet
   const refreshPending = ref(false);
 
   let taskController: AbortController | null = null;
+  let taskEpoch = 0;
 
   const syncDisabled = computed(() => {
     if (syncing.value || !team.value) return true;
@@ -129,33 +130,34 @@ export function useTeamDetailTasks(props: TeamDetailTasksProps, options: TeamDet
   }
 
   useTeamPolling({
-    visible: () => props.visible,
+    visible: options.visible,
     shouldPoll: () => isTeamActivelyRunning(team.value) || hasTrackedTasks.value || refreshPending.value,
+    onResume: refreshTrackedTasks,
     onPoll: async () => {
       const teamId = props.teamId;
+      const epoch = taskEpoch;
+      const isCurrent = () => options.visible() && props.teamId === teamId && taskEpoch === epoch;
       refreshPending.value = true;
       await refreshTrackedTasks();
-      if (props.teamId !== teamId) return;
+      if (!isCurrent() || loading.value) return;
       const detailRefreshed = await fetchDetail({ silent: true });
-      let membersRefreshed = true;
-      if (props.section === 'members') {
-        membersRefreshed = Boolean(await options.refreshMembers({ silent: true }));
-      }
-      if (props.teamId === teamId) {
-        refreshPending.value = !detailRefreshed || !membersRefreshed;
-      }
+      if (!isCurrent()) return;
+      const membersRefreshed = props.section !== 'members' || Boolean(await options.refreshMembers({ silent: true }));
+      if (isCurrent()) refreshPending.value = !detailRefreshed || !membersRefreshed;
     },
     intervalMs: 3000,
   });
 
   function resetTasks(): void {
-    taskController?.abort();
+    abortTasks();
     trackedTasks.value = [];
     refreshPending.value = false;
   }
 
   function abortTasks(): void {
+    taskEpoch += 1;
     taskController?.abort();
+    taskController = null;
   }
 
   return {

@@ -9,6 +9,7 @@ import type { TeamDTO, TeamDecimalId, TeamsHostCallbacks } from './contracts';
 import { formatNullableCount } from './statusLabels';
 import { useTeamDetailQuery } from './useTeamDetailQuery';
 import { useTeamDetailTasks } from './useTeamDetailTasks';
+import { useTeamVisibility } from './useTeamVisibility';
 
 const props = defineProps<{
   api: TeamsApi;
@@ -33,7 +34,9 @@ const emit = defineEmits<{
 const rootRef = ref<HTMLElement | null>(null);
 const membersTabRef = ref<InstanceType<typeof TeamMembersTab> | null>(null);
 const invitationsTabRef = ref<InstanceType<typeof TeamInvitationsTab> | null>(null);
-const query = useTeamDetailQuery(props, team => emit('team-loaded', team));
+const visible = useTeamVisibility(() => props.visible);
+const visibilityEpoch = ref(0);
+const query = useTeamDetailQuery(props, () => visible.value, team => emit('team-loaded', team));
 const {
   loading, error, team, actions, permissionVerifiedAt, showPermissionBanner,
   permissionBannerMessage, joinButtonDisabled, joinButtonTitle, externalInviteAction,
@@ -42,6 +45,7 @@ const {
 const tasks = useTeamDetailTasks(props, {
   query,
   closeMenus,
+  visible: () => visible.value,
   refreshMembers: options => membersTabRef.value?.refresh(options),
 });
 const {
@@ -86,12 +90,14 @@ function refreshAll(): void {
 }
 
 watch(
-  () => props.teamId,
-  () => {
-    query.clearSnapshot();
-    tasks.resetTasks();
-    query.clearError();
-    void fetchDetail();
+  [() => props.teamId, visible, visibilityEpoch],
+  ([teamId, active], [previousTeamId]) => {
+    if (teamId !== previousTeamId) {
+      query.clearSnapshot();
+      tasks.resetTasks();
+      query.clearError();
+    }
+    if (active) void fetchDetail();
   },
   { immediate: true },
 );
@@ -100,15 +106,12 @@ onMounted(() => {
   document.addEventListener('click', handleDocumentClick);
 });
 
-watch(() => props.visible, active => {
-  if (active) {
-    void fetchDetail();
-  } else {
-    query.abortDetail();
-    tasks.abortTasks();
-    query.invalidateDetail();
-  }
-});
+watch(visible, active => {
+  if (active) return;
+  query.abortDetail();
+  tasks.abortTasks();
+  visibilityEpoch.value += 1;
+}, { flush: 'sync' });
 
 onBeforeUnmount(() => {
   query.abortDetail();

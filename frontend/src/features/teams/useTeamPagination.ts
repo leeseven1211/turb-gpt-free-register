@@ -6,12 +6,23 @@ export function useTeamPagination(
   invalidateRead: () => void,
 ) {
   let queued: symbol | undefined;
+  let prepareRead: (() => void) | undefined;
 
   function cancel(): void {
     queued = undefined;
+    prepareRead = undefined;
   }
 
-  function scheduleRead(): void {
+  function startRead(silent = false): boolean {
+    // 恢复时优先执行有分面的读取，先提交待定查询再构建参数。
+    if (silent && queued) return false;
+    prepareRead?.();
+    cancel();
+    return true;
+  }
+
+  function scheduleRead(prepare?: () => void): void {
+    if (prepare) prepareRead = prepare;
     if (queued) return;
     invalidateRead();
     const ticket = Symbol();
@@ -19,7 +30,6 @@ export function useTeamPagination(
     // 同轮的分页与搜索提交共用最后一次已生效查询。
     void nextTick(() => {
       if (queued !== ticket) return;
-      queued = undefined;
       void read();
     });
   }
@@ -38,5 +48,5 @@ export function useTeamPagination(
   }
 
   onBeforeUnmount(cancel);
-  return { setPage, setSize, scheduleRead, cancel };
+  return { setPage, setSize, scheduleRead, startRead, cancel };
 }

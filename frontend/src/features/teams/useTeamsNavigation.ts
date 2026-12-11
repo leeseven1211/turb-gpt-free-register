@@ -92,7 +92,7 @@ export function useTeamsNavigation(context: TeamsNavigationOptions) {
         if (typeof window !== 'undefined') {
           window.scrollTo({ top: savedScrollY.value });
         }
-        void listRef.value?.refresh({ silent: true });
+        if (wasList) void listRef.value?.refresh({ silent: true });
       });
     }
 

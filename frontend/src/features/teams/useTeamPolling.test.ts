@@ -31,3 +31,31 @@ describe('Team 可见性轮询', () => {
     expect(onPoll).toHaveBeenCalledTimes(3);
   });
 });
+
+it('列表恢复先等待下一轮，旧轮收尾不重排已启动的计时', async () => {
+  vi.useFakeTimers();
+  const visible = ref(true);
+  let finishFirst!: () => void;
+  const first = new Promise<void>(resolve => { finishFirst = resolve; });
+  const onPoll = vi.fn().mockImplementationOnce(() => first).mockResolvedValue(undefined);
+  const scope = effectScope();
+  scope.run(() => useTeamPolling({
+    visible: () => visible.value, shouldPoll: () => true, onPoll, onResume: false, intervalMs: 500,
+  }));
+  try {
+    await vi.advanceTimersByTimeAsync(500);
+    expect(onPoll).toHaveBeenCalledTimes(1);
+    visible.value = false;
+    visible.value = true;
+    await vi.advanceTimersByTimeAsync(250);
+    finishFirst();
+    await Promise.resolve();
+    expect(onPoll).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(249);
+    expect(onPoll).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onPoll).toHaveBeenCalledTimes(2);
+  } finally {
+    scope.stop();
+  }
+});
