@@ -58,29 +58,11 @@ def _completed_at(job: dict) -> datetime | None:
 
 
 def _candidates(now: datetime, delay_seconds: int, max_attempts: int) -> list[dict]:
-    from psycopg.rows import dict_row
-
-    from core.storage import postgres as postgres_store
+    from core.storage.registration.dispatch_reads import auto_retry_candidates
 
     cutoff = now - timedelta(hours=24)
     ready_before = now - timedelta(seconds=delay_seconds)
-    table = postgres_store.qualified("registration_jobs")
-    with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT j.id, j.email, j.status, j.job_type, j.data,
-                       COALESCE(j.job_retry_attempt, 0) AS retry_attempt
-                FROM {table} j
-                WHERE j.status = 'failed'
-                  AND j.job_type IN ('registration', 'registration_resume')
-                  AND NOT EXISTS (
-                      SELECT 1 FROM {table} child WHERE child.parent_job_id = j.id
-                  )
-                  AND COALESCE(j.job_retry_attempt, 0) < %s
-                ORDER BY j.id DESC
-                LIMIT %s""",
-            (int(max_attempts), _SCAN_LIMIT),
-        )
-        rows = cur.fetchall()
+    rows = auto_retry_candidates(max_attempts, scan_limit=_SCAN_LIMIT)
     selected: list[dict] = []
     for job in rows:
         completed = _completed_at(job)

@@ -177,7 +177,7 @@ class TaskObservationStoreTests(PostgresTestCase):
     def test_terminal_registration_progress_snapshot_is_cached_between_polls(self):
         """注册页 5 秒轮询不能反复重放终态 Run 的全部事件。"""
         from unittest.mock import patch
-        from core.storage.operations import store as operation
+        from core.storage.operations import run_progress_reads, store as operation
 
         job = db.create_job("icloud_hide")
         db.update_job_progress(job["id"], "email_otp", "success", "验证码已确认")
@@ -185,8 +185,8 @@ class TaskObservationStoreTests(PostgresTestCase):
         db.finish_job_progress(job["id"], success=True)
         operation.clear_progress_snapshot_cache()
         with patch(
-            "core.storage.operations.store.build_progress_snapshot",
-            wraps=operation.build_progress_snapshot,
+            "core.storage.operations.run_progress_reads.build_progress_snapshot",
+            wraps=run_progress_reads.build_progress_snapshot,
         ) as build:
             first = operation.get_registration_progress([job["id"]])[job["id"]]
             second = operation.get_registration_progress([job["id"]])[job["id"]]

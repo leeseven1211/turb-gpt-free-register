@@ -1,0 +1,163 @@
+"""注册任务的状态流转、执行领取及排队取消。"""
+from __future__ import annotations
+
+from typing import Any, Iterable
+
+from core.storage import postgres as postgres_store, records as record_store
+from core.storage.registration.job_legacy_callbacks import _patch_job, _registration_now, _sync_operation_job
+
+
+def update_job(
+    job_id: int,
+    *,
+    status: str | None = None,
+    email: str | None = None,
+    error: str | None = None,
+    started_at: str | None = None,
+    completed_at: str | None = None,
+    account_id: int | None = None,
+    proxy_provider: str | None = None,
+    proxy_status: str | None = None,
+    proxy_endpoint: str | None = None,
+    proxy_exit_ip: str | None = None,
+    proxy_region: str | None = None,
+    proxy_acquired_at: str | None = None,
+    proxy_expires_at: str | None = None,
+) -> None:
+    changes = {
+        key: value
+        for key, value in {
+            "status": status,
+            "email": email,
+            "error_message": error,
+            "started_at": started_at,
+            "completed_at": completed_at,
+            "account_id": account_id,
+            "proxy_provider": proxy_provider,
+            "proxy_status": proxy_status,
+            "proxy_endpoint": proxy_endpoint,
+            "proxy_exit_ip": proxy_exit_ip,
+            "proxy_region": proxy_region,
+            "proxy_acquired_at": proxy_acquired_at,
+            "proxy_expires_at": proxy_expires_at,
+        }.items()
+        if value is not None
+    }
+    if changes:
+        # 任务状态和进度由多个线程同时更新，不能再用全量快照写回；否则停止请求
+        # 可能刚写入 stopping，就被另一个线程的旧快照覆盖回 running。
+        _patch_job(job_id, changes)
+
+
+def _cancel_queued_registration_runs(conn, job_ids: Iterable[int], *, completed_at: str, error_message: str) -> None:
+    """在取消 Job 的事务内收口尚未开始的 RegistrationRun。"""
+    ids = [int(job_id) for job_id in job_ids]
+    if not ids:
+        return
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            UPDATE {postgres_store.qualified('registration_runs')}
+               SET status='cancelled', completed_at=%s, heartbeat_at=%s,
+                   error_message=%s
+             WHERE job_id = ANY(%s) AND status='queued'
+            """,
+            (completed_at, completed_at, error_message, ids),
+        )
+
+
+def transition_job_status(
+    job_id: int,
+    from_statuses: tuple[str, ...] | list[str] | set[str],
+    to_status: str,
+    **changes,
+) -> bool:
+    """只在当前状态仍属于 from_statuses 时完成一次状态转换。"""
+    allowed = tuple(str(item) for item in from_statuses if str(item))
+    if not allowed:
+        return False
+    placeholders = ", ".join("%s" for _ in allowed)
+    changes = dict(changes)
+    changes["status"] = str(to_status)
+    pending_cancel = to_status == "cancelled" and set(allowed) == {"pending"}
+    if pending_cancel:
+        completed_at = changes.get("completed_at") or _registration_now()
+        changes["completed_at"] = completed_at
+        with record_store.transaction() as conn:
+            changed = record_store.claim_row(
+                record_store.JOBS,
+                int(job_id),
+                changes=changes,
+                guard=f'"status" IN ({placeholders})',
+                guard_params=allowed,
+                conn=conn,
+            )
+            if changed:
+                _cancel_queued_registration_runs(
+                    conn, (job_id,), completed_at=completed_at,
+                    error_message=str(changes.get("error_message") or "用户手动取消"),
+                )
+    else:
+        changed = record_store.claim_row(
+            record_store.JOBS,
+            int(job_id),
+            changes=changes,
+            guard=f'"status" IN ({placeholders})',
+            guard_params=allowed,
+        )
+    if changed:
+        _sync_operation_job(job_id)
+    return changed
+
+
+def claim_job_for_execution(
+    job_id: int, *, started_at: str | None = None,
+    execution_id: str | None = None, conn=None,
+) -> bool:
+    """原子领取排队任务；准入调用在同一事务中写入执行身份。"""
+    if conn is not None:
+        changes = {"status": "running", "started_at": started_at or _registration_now()}
+        if execution_id is not None:
+            changes["execution_id"] = str(execution_id)
+        # 准入锁内不能再开连接同步投影；获准 worker 启动后统一刷新读模型。
+        return record_store.claim_row(
+            record_store.JOBS, int(job_id), changes=changes,
+            guard='"status" = %s', guard_params=("pending",), conn=conn,
+        )
+    return transition_job_status(
+        job_id,
+        ("pending",),
+        "running",
+        started_at=started_at or _registration_now(),
+        **({"execution_id": str(execution_id)} if execution_id is not None else {}),
+    )
+
+
+def cancel_pending_jobs(*, batch_id: str | None = None) -> int:
+    """一次性取消排队任务；可限定到某个批次。"""
+    where = '"status" = %s'
+    params: list[Any] = ["pending"]
+    if batch_id:
+        where += ' AND "batch_id" = %s'
+        params.append(str(batch_id))
+    completed_at = _registration_now()
+    error_message = "用户手动取消"
+    with record_store.transaction() as conn:
+        cancelled_rows = record_store.patch_rows_where_returning(
+            record_store.JOBS,
+            changes={
+                "status": "cancelled",
+                "completed_at": completed_at,
+                "error_message": error_message,
+            },
+            where=where,
+            params=params,
+            conn=conn,
+        )
+        _cancel_queued_registration_runs(
+            conn, (row["id"] for row in cancelled_rows),
+            completed_at=completed_at, error_message=error_message,
+        )
+    for row in cancelled_rows:
+        _sync_operation_job(int(row["id"]))
+    return len(cancelled_rows)

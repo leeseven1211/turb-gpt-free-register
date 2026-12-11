@@ -11,7 +11,7 @@ from core.accounts.plans import submission as plan_submission
 from core.bulk_operations.catalog import normalize_parameters
 from core.bulk_operations import preflight_policy
 from core.storage import records
-from core.storage.operations import store
+from core.storage.operations import bulk_execution, bulk_preflight, store
 
 
 _STAGE_SUBMISSIONS = {"plan_check": plan_submission, "token_refresh": live_submission}
@@ -50,30 +50,9 @@ def prepare_many(targets: Sequence[Mapping], *, context: Mapping, conn, prefligh
             targets, settings=snapshot, conn=conn, account_table=records._qualified(records.ACCOUNTS),
             run_table=store._table('operation_runs'), job_table=records._qualified(records.JOBS),
             active_statuses=store._ACTIVE_RUN_STATUSES)
-    if preflight_only and key in {"token_refresh", "codex_retry"}:
-        # 只读资格不需要解压账号会话、历史结果或凭据；与执行时重检分开。
-        with conn.cursor() as cur:
-            cur.execute(f"""SELECT id,email,email_invalid,codex_status,codex_credential_state,
-                data->>'account_status' AS account_status,
-                CASE WHEN account_has_access_token THEN 'present' ELSE '' END AS access_token
-                FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY(%s)""", (account_ids,))
-            accounts = {int(row["id"]): dict(row) for row in cur.fetchall()}
-    else:
-        accounts = {int(row["id"]): row for row in records.list_rows(records.ACCOUNTS, where="id=ANY(%s)", params=(account_ids,), conn=conn)}
-    active = {}
-    with conn.cursor() as cur:
-        order = " ORDER BY id" if key == "plan_check" else ""
-        cur.execute(f"SELECT id,task_id,account_id,resource_family FROM {store._table('operation_runs')} WHERE account_id=ANY(%s) AND status=ANY(%s){order}",
-                    (account_ids, list(store._ACTIVE_RUN_STATUSES)))
-        for row in cur.fetchall():
-            active.setdefault(int(row["account_id"]), dict(row))
-    emails = [str(row.get("email") or "").strip().lower() for row in accounts.values() if row.get("email")]
-    with conn.cursor() as cur:
-        cur.execute(f"""SELECT account_id,email FROM {records._qualified(records.JOBS)}
-            WHERE COALESCE(NULLIF(job_type,''),'registration') IN ('registration','registration_resume')
-            AND status=ANY(%s) AND (account_id=ANY(%s) OR LOWER(BTRIM(email))=ANY(%s))""",
-            (["pending", "queued", "running", "stopping", "cancelling", "settling", "waiting", "debug_paused"], account_ids, emails))
-        jobs = list(cur.fetchall())
+    accounts, active, jobs = bulk_preflight.execution_facts(
+        conn, account_ids, narrow_accounts=preflight_only and key in {"token_refresh", "codex_retry"},
+        ordered_runs=key == "plan_check")
     busy_accounts = {int(row.get("account_id") or 0) for row in jobs}
     busy_emails = {str(row.get("email") or "").strip().lower() for row in jobs}
     availability = {}
@@ -231,7 +210,6 @@ def submit_chunk(conn, targets: Sequence[Mapping], context: Mapping) -> list[dic
 
 def _submit_fresh(conn, items: Sequence[Mapping], context: Mapping) -> dict[int, dict]:
     """共用集合写入；正常路径 SQL 数量不随目标数增长。"""
-    import json
     key, snapshot = _key(context), _settings(context)
     eligible = list(items)
     output = {}
@@ -267,14 +245,7 @@ def _submit_fresh(conn, items: Sequence[Mapping], context: Mapping) -> dict[int,
     if key == "codex_retry" and eligible:
         # 账号队列投影与Run同事务，资产态及旧成功结论独立保存。
         changes = [{"account_id": int(item["account"]["id"]), "run_id": receipt["run_id"]} for item, receipt in zip(eligible, submitted, strict=True)]
-        with conn.cursor() as cur:
-            cur.execute(f"""UPDATE {records._qualified(records.ACCOUNTS)} a
-              SET codex_execution_status='queued',codex_active_run_id=s.run_id,
-                  codex_status=CASE WHEN a.codex_status='success' OR a.codex_credential_state IN ('valid','pending_confirmation')
-                    THEN a.codex_status ELSE 'retrying' END,
-                  updated_at=%s,data=a.data || %s::jsonb
-              FROM jsonb_to_recordset(%s::jsonb) s(account_id BIGINT,run_id BIGINT) WHERE a.id=s.account_id""",
-              (now, json.dumps({"updated_at": now}), json.dumps(changes)))
+        bulk_execution.project_codex_queued(conn, changes, now)
     return output
 
 

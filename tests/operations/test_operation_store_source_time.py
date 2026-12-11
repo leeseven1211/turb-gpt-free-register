@@ -114,7 +114,9 @@ class OperationTaskStoreTests(OperationStoreFixture):
             if not increment["has_more"]:
                 break
         self.assertEqual(ids, seen)
-        with patch.object(operation, "build_progress_snapshot", wraps=operation.build_progress_snapshot) as build:
+        from core.storage.operations import run_progress_reads
+
+        with patch.object(run_progress_reads, "build_progress_snapshot", wraps=run_progress_reads.build_progress_snapshot) as build:
             operation_task_store.get_run_progress(task_id, run_id)
         self.assertEqual("2026-09-08T02:05:46+00:00", build.call_args.args[3]["started_at"])
         self.assertEqual(

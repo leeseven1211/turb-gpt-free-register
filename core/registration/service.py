@@ -1916,70 +1916,25 @@ def close_jobs_for_completed_account_tasks(*, limit: int = 50) -> int:
     global _COMPLETED_ACCOUNT_TASKS_CURSOR
     if not postgres.enabled():
         return 0
-    jobs_table = postgres.qualified("registration_jobs")
-    tasks_table = postgres.qualified("operation_tasks")
-    runs_table = postgres.qualified("operation_runs")
-    registration_runs_table = postgres.qualified("registration_runs")
+    from core.storage.registration.completed_account_tasks import read_candidates, reconcile_candidate
+
     try:
-        with postgres.connect(row_factory=dict_row) as conn:
-            with conn.cursor() as cur:
-                candidate_sql = f"""
-                    SELECT DISTINCT j.id AS job_id,
-                                    child_task.id AS child_task_id,
-                                    child_run.id AS child_run_id
-                    FROM {jobs_table} j
-                    JOIN {tasks_table} child_task
-                      ON child_task.account_id = j.account_id
-                    JOIN {runs_table} child_run
-                      ON child_run.id = child_task.last_run_id
-                     AND child_run.status = 'success'
-                    WHERE j.status IN ('partial_success', 'failed')
-                      AND (j.id, child_task.id) > (%s, %s)
-                      AND (
-                        child_task.data->>'source_job_id' = j.id::text
-                        OR EXISTS (
-                            SELECT 1
-                            FROM {registration_runs_table} registration_run
-                            WHERE registration_run.id = CASE
-                                WHEN child_task.data->>'registration_run_id' ~ '^[0-9]+$'
-                                THEN (child_task.data->>'registration_run_id')::bigint
-                                ELSE NULL
-                            END
-                              AND registration_run.job_id = j.id
-                        )
-                      )
-                    ORDER BY j.id, child_task.id
-                    LIMIT %s
-                    """
-                candidate_limit = max(1, int(limit))
-                cursor = _COMPLETED_ACCOUNT_TASKS_CURSOR
-                cur.execute(candidate_sql, (*cursor, candidate_limit))
-                rows = cur.fetchall()
-                if not rows and cursor != (0, 0):
-                    # 到尾部后只回绕一次，每轮仍最多处理 limit 个候选。
-                    _COMPLETED_ACCOUNT_TASKS_CURSOR = (0, 0)
-                    cur.execute(candidate_sql, (0, 0, candidate_limit))
-                    rows = cur.fetchall()
-                candidates = [
-                    (int(row["job_id"]), int(row["child_task_id"]), int(row["child_run_id"]))
-                    for row in rows
-                ]
-                _COMPLETED_ACCOUNT_TASKS_CURSOR = (
-                    candidates[-1][:2] if candidates else (0, 0)
-                )
+        with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+            candidate_limit = max(1, int(limit))
+            cursor = _COMPLETED_ACCOUNT_TASKS_CURSOR
+            candidates = read_candidates(cur, after=cursor, limit=candidate_limit)
+            if not candidates and cursor != (0, 0):
+                # 到尾部后只回绕一次，每轮仍最多处理 limit 个候选。
+                _COMPLETED_ACCOUNT_TASKS_CURSOR = (0, 0)
+                candidates = read_candidates(cur, after=(0, 0), limit=candidate_limit)
+            _COMPLETED_ACCOUNT_TASKS_CURSOR = candidates[-1][:2] if candidates else (0, 0)
     except Exception:
         logger.exception("[Service] 读取账号配置对账候选失败")
         return 0
     closed = 0
     for job_id, child_task_id, child_run_id in candidates:
         try:
-            from core.storage.operations import registration_completion
-
-            with postgres.connect(row_factory=dict_row) as conn:
-                with conn.cursor() as cur:
-                    changed = registration_completion.reconcile_parent_registration_job_for_child(
-                        cur, child_task_id, child_run_id=child_run_id,
-                    )
+            changed = reconcile_candidate(child_task_id, child_run_id=child_run_id)
             if changed:
                 _finish_registration_run(
                     "success", result_summary={"job_id": job_id, "status": "success",

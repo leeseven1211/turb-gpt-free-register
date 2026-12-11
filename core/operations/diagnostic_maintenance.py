@@ -13,31 +13,11 @@ from core.operations.diagnostics.correction_rules import propose_historical_corr
 from core.storage.operations import common, diagnostic_manifests as manifests
 from core.storage.operations import diagnostic_revisions as revisions
 from core.storage.operations.diagnostic_correction_source import read_rule_events_cur
-from core.storage.operations.diagnostic_history_sources import read_domain_events_cur, attach_registration_source_cur, history_input_fingerprint_sql
-from core.storage.operations.diagnostic_reads import diagnostic_validity_sql, selected_diagnostic_source_cur
+from core.storage.operations.diagnostic_history_sources import read_domain_events_cur
+from core.storage.operations import diagnostic_maintenance as storage
 
 OPERATION = "task_diagnostic_correct"
 MAX_MANIFEST_RUNS = 1000
-
-
-def _run_cur(cur, run_id, *, lock=False):
-    identity = int(revisions.positive_id(run_id))
-    cur.execute(f"SELECT r.source_system FROM {common._table('operation_runs')} r WHERE r.id=%s" +
-                (" FOR UPDATE OF r" if lock else ""), (identity,))
-    owner = cur.fetchone()
-    if owner is None:
-        return None
-    # 与最终 CAS 共用来源选择；原生 Run 不依赖任何可选旧来源表。
-    sources = selected_diagnostic_source_cur(cur, run_alias="r", source_systems=(owner["source_system"],))
-    source_join, _ = sources
-    summary = "s.source_summary" if source_join else "r.result_summary"
-    message = "s.effective_error_message" if source_join else "r.error_message"
-    cur.execute(f"SELECT r.*, t.task_type, t.attempt_id, {summary} AS effective_summary, "
-        f"{message} AS effective_message, {diagnostic_validity_sql(run_alias='r', sources=sources)} AS diagnostic_check "
-        f"FROM {common._table('operation_runs')} r JOIN {common._table('operation_tasks')} t ON t.id=r.task_id {source_join} "
-        "WHERE r.id=%s", (identity,))
-    row = cur.fetchone()
-    return attach_registration_source_cur(cur, dict(row)) if row else None
 
 
 def _entry_cur(cur, run, *, batch_key):
@@ -45,9 +25,7 @@ def _entry_cur(cur, run, *, batch_key):
     domain_events = read_domain_events_cur(cur, run)
     events = sorted({event["id"]: event for event in [*rule_events, *domain_events]}.values(), key=lambda event: event["id"])
     # 事件 token 来自数据库统一表达式；规则前提的集合变化也使清单失效。
-    cur.execute(f"SELECT {history_input_fingerprint_sql(run_alias='r')} AS fingerprint "
-                f"FROM {common._table('operation_runs')} r WHERE r.id=%s", (run["id"],))
-    fingerprint = cur.fetchone()["fingerprint"]
+    fingerprint = storage.input_fingerprint_cur(cur, run)
     state = run["diagnostic_check"]["state"]
     effective = {**run, "result_summary": run["effective_summary"] if run.get("effective_summary") is not None else run.get("result_summary"),
         "error_message": run.get("effective_message") if run.get("effective_message") is not None else run.get("error_message")}
@@ -139,13 +117,10 @@ def preview_diagnostics(run_ids=None, *, after_run_id=None, limit=100, batch_key
     if not isinstance(batch, str) or not 1 <= len(batch) <= 160:
         raise ValueError("诊断批次编号无效")
     with common._connect() as conn, conn.cursor() as cur:
-        cur.execute("SET TRANSACTION READ ONLY")
+        storage.set_readonly_cur(cur)
         if run_ids is None:
             after = int(revisions.positive_id(after_run_id)) if after_run_id is not None else 0
-            cur.execute(f"SELECT id FROM {common._table('operation_runs')} WHERE id>%s "
-                        f"AND (status IN ({common._TERMINAL_STATUS_SQL}) OR "
-                        "(source_system='registration_jobs' AND status IN ('request_unknown','manual_reconcile'))) ORDER BY id LIMIT %s", (after, limit+1))
-            found = [str(row["id"]) for row in cur.fetchall()]
+            found = storage.terminal_ids_cur(cur, after=after, limit=limit+1)
             has_more, ids = len(found) > limit, found[:limit]
         else:
             if not isinstance(run_ids, (list, tuple)) or len(run_ids) > limit:
@@ -154,7 +129,7 @@ def preview_diagnostics(run_ids=None, *, after_run_id=None, limit=100, batch_key
             has_more = False
         entries, states, classes = [], Counter(), Counter()
         for run_id in ids:
-            run = _run_cur(cur, run_id)
+            run = storage.read_run_cur(cur, run_id)
             if run is None or not revisions.terminal_run(run):
                 states["unavailable"] += 1
                 continue
@@ -177,10 +152,9 @@ def preview_undo(audit_ids, *, batch_key=None):
     batch = batch_key or f"diagnostic-undo-{uuid.uuid4().hex}"
     entries, skipped = [], 0
     with common._connect() as conn, conn.cursor() as cur:
-        cur.execute("SET TRANSACTION READ ONLY")
+        storage.set_readonly_cur(cur)
         for value in dict.fromkeys(revisions.positive_id(value) for value in audit_ids):
-            cur.execute(f"SELECT run_id FROM {common._table('operation_diagnostic_revisions')} WHERE id=%s", (int(value),))
-            row = cur.fetchone()
+            row = storage.revision_run_cur(cur, int(value))
             if not row or not row["run_id"]:
                 skipped += 1
                 continue
@@ -195,7 +169,7 @@ def preview_undo(audit_ids, *, batch_key=None):
 
 def _recompute_entry_cur(cur, entry, *, batch_key, lock=False):
     proposal = entry["proposal"]
-    run = _run_cur(cur, proposal["run_id"], lock=lock)
+    run = storage.read_run_cur(cur, proposal["run_id"], lock=lock)
     if run is None or not revisions.terminal_run(run):
         return None
     if proposal["mode"] == "restore_original":
@@ -212,7 +186,7 @@ def apply_manifest(manifest, *, idempotency_key, trigger="manual"):
     register_handlers()
     worker.commands.init()
     with common._connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (f"{common._schema_name()}:diagnostic-manifest:{value['batch_key']}",))
+        storage.lock_batch_cur(cur, value["batch_key"])
         existing = manifests.find_cur(cur, value["batch_key"], lock=True)
         if not existing:
             for entry in value["entries"]:
@@ -244,8 +218,7 @@ def _apply_chunk(chunk, parameters, *, conn):
             if entry is None:
                 raise ValueError("诊断清单缺少命令目标")
             key = f"manifest:{parameters['manifest_id']}:{run_id}"
-            cur.execute(f"SELECT * FROM {common._table('operation_diagnostic_revisions')} WHERE change_key=%s", (key,))
-            prior = cur.fetchone()
+            prior = storage.previous_change_cur(cur, key)
             if prior:
                 applied = revisions.apply_diagnostic_correction_cur(cur, proposal=entry["proposal"], change_key=key)
             elif _recompute_entry_cur(cur, entry, batch_key=entry["proposal"]["batch_key"], lock=True) != entry:
@@ -269,8 +242,7 @@ def manifest_status(manifest_id):
     with common._connect() as conn, conn.cursor() as cur:
         row = manifests.get_cur(cur, manifest_id)
         count = len(row["manifest"]["entries"])
-        cur.execute(f"SELECT to_revision FROM {common._table('operation_diagnostic_revisions')} WHERE batch_key=%s", (row["batch_key"],))
-        applied = len(cur.fetchall())
+        applied = storage.count_applied_cur(cur, row["batch_key"])
     command = worker.commands.get_command(row["command_id"]) if row["command_id"] else None
     return {"manifest_id": str(row["id"]), "batch_key": row["batch_key"], "command_id": str(row["command_id"]) if row["command_id"] else None,
             "target_count": count, "applied_count": applied, "result": command.get("result") if command else None}

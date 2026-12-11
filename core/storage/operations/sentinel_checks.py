@@ -49,3 +49,17 @@ def request_check(cache_key, *, create):
         if not result.get("accepted") or not result.get("task_id") or not result.get("run_id"):
             raise RuntimeError("sentinel_request_not_accepted")
         return result
+
+
+def active_checks_many(conn, cache_keys: list[str]) -> dict[str, dict]:
+    with conn.cursor() as cur:
+        cur.execute(f"""SELECT DISTINCT ON (r.data->>'cache_key') r.task_id,r.id AS run_id,r.status,
+                r.data->>'cache_key' AS cache_key
+            FROM {common._table('operation_tasks')} task
+            JOIN {common._table('operation_runs')} r ON r.task_id=task.id
+            WHERE task.task_type='sentinel_maintenance_check'
+              AND r.data->>'cache_key'=ANY(%s)
+              AND r.status=ANY(%s)
+            ORDER BY r.data->>'cache_key',r.id DESC""",
+            (cache_keys, list(common._ACTIVE_RUN_STATUSES)))
+        return {row["cache_key"]: dict(row) for row in cur.fetchall()}

@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 from core import account_task_store, operation_task_store
+from core.operations.stages import stage_label
 from core.storage.operations import common as operation_common
 from tests.support_pg import PostgresTestCase
 
@@ -483,7 +484,7 @@ class OperationTaskReadOptimizationTests(PostgresTestCase):
                 predicates.append(f"NULLIF({expression},'') IS NOT NULL")
                 cur.execute(f"SELECT {expression} AS value,COUNT(*) AS count {query} WHERE {' AND '.join(predicates)} GROUP BY 1 ORDER BY 1", values)
                 facets[name] = [{"value": str(row["value"]), "count": int(row["count"]),
-                                 **({"label": operation_task_store.stage_label(row["value"])} if name == "stage" else {})} for row in cur.fetchall()]
+                                 **({"label": stage_label(row["value"])} if name == "stage" else {})} for row in cur.fetchall()]
         return {"total": total, "items": items, "facets": facets}
 
     def test_operation_facet_cache_scope_hits_and_invalidates_on_state_change(self):

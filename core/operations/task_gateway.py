@@ -1988,13 +1988,9 @@ def _operation_admission_arguments(run: Mapping[str, Any], capacity_handler=None
         batch_limit = None
         fixed_scopes = tuple(extra_scopes)
         def managed_scopes(conn):
-            from core.storage.operations import store
-            with conn.cursor() as cur:
-                cur.execute(f"""SELECT c.batch_id,c.desired_workers FROM {store._table('operation_batch_controls')} c
-                    JOIN {store._table('operation_batch_target_rounds')} tr ON tr.batch_id=c.batch_id
-                    JOIN {store._table('operation_batch_run_links')} l ON l.target_round_id=tr.id
-                    WHERE l.run_id=%s AND l.relation IN ('owned_root','owned_child','owned_continuation')""", (int(run["id"]),))
-                managed = cur.fetchone()
+            from core.storage.operations.admission_reads import read_managed_batch_limit
+
+            managed = read_managed_batch_limit(conn, int(run["id"]))
             if managed is None:
                 raise concurrency.ConcurrencyPolicyError("bulk_ownership_missing", "批量执行归属缺失，暂停新准入")
             return [*fixed_scopes, {"kind": "batch", "key": f"operation:{managed['batch_id']}", "limit": int(managed["desired_workers"])}]
@@ -2027,14 +2023,9 @@ def observe_operation_runs(runs: list[Mapping[str, Any]], capacity_handlers=None
     def prepare_scopes(conn):
         if not managed_ids:
             return {}
-        from core.storage.operations import store
-        with conn.cursor() as cur:
-            cur.execute(f"""SELECT l.run_id,c.batch_id,c.desired_workers
-                FROM {store._table('operation_batch_run_links')} l
-                JOIN {store._table('operation_batch_target_rounds')} tr ON tr.id=l.target_round_id
-                JOIN {store._table('operation_batch_controls')} c ON c.batch_id=tr.batch_id
-                WHERE l.run_id=ANY(%s) AND l.relation IN ('owned_root','owned_child','owned_continuation')""", (managed_ids,))
-            limits = {int(row["run_id"]): row for row in cur.fetchall()}
+        from core.storage.operations.admission_reads import read_managed_batch_limits
+
+        limits = read_managed_batch_limits(conn, managed_ids)
         result = {}
         for item in requests:
             if item["run_id"] not in managed_ids:

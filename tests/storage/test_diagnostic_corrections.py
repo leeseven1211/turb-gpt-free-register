@@ -49,10 +49,10 @@ class DiagnosticCorrectionStoreTests(PostgresTestCase):
 
     def proposal(self, run_id):
         from core.operations.diagnostics.correction_rules import propose_historical_correction
-        from core.operations.diagnostic_maintenance import _run_cur
+        from core.storage.operations.diagnostic_maintenance import read_run_cur
         from core.storage.operations import diagnostic_revisions
         with common._connect() as conn, conn.cursor() as cur:
-            run = _run_cur(cur, run_id)
+            run = read_run_cur(cur, run_id)
             rule = propose_historical_correction(run, [])
             return diagnostic_revisions.prepare_diagnostic_proposal_cur(cur, run_id=run_id,
                 observation=rule["diagnostic"], rule_id=rule["rule_id"], reason=rule["reason"])
@@ -209,7 +209,7 @@ class DiagnosticCorrectionStoreTests(PostgresTestCase):
                 self.assertEqual(store.get_run(run_id), before)
 
     def test_nested_pending_scope_and_relation_changes_conflict_before_apply(self):
-        from core.operations.diagnostic_maintenance import _run_cur
+        from core.storage.operations.diagnostic_maintenance import read_run_cur
         from core.operations.diagnostics.correction_rules import propose_historical_correction
         for changes in ({"scope": {"execution_id": "another-execution"}}, {"relation": "historical"}):
             with self.subTest(changes=changes):
@@ -225,7 +225,7 @@ class DiagnosticCorrectionStoreTests(PostgresTestCase):
                 with common._connect() as conn, conn.cursor() as cur:
                     cur.execute(f"UPDATE {common._table('operation_runs')} SET result_summary=%s::jsonb WHERE id=%s",
                         (json.dumps(summary), run_id))
-                    current = _run_cur(cur, run_id)
+                    current = read_run_cur(cur, run_id)
                 self.assertIsNone(propose_historical_correction(current, []))
                 self.assertEqual(self.apply(proposal, f"nested-conflict-{run_id}")["status"], "skipped_conflict")
                 self.assertIsNone(store.get_run(run_id)["diagnostic"])

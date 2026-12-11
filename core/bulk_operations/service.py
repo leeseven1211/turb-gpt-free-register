@@ -5,10 +5,12 @@ import logging
 import threading
 import time
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timezone
-from typing import Any, Mapping
 
-from core.accounts.query import AccountQueryError, normalize_query, compile_query, query_schema
+from core.accounts.query import AccountQueryError
+from core.bulk_operations import submission
+from core.bulk_operations.submission import _id, _validate_result_selection, catalog
 
 logger = logging.getLogger(__name__)
 _STOP = threading.Event()
@@ -27,195 +29,20 @@ def _store():
     return bulk
 
 
-def _catalog():
-    from core.bulk_operations import catalog
-    return catalog
-
-
 def _error(code: str, message: str, status=422, **detail):
     return _store().BulkError(code, message, status=status, detail=detail)
 
 
-def catalog() -> dict:
-    data = dict(_catalog().catalog())
-    data["query_schema"] = query_schema()
-    data.setdefault("limits", {"explicit_ids_max": 10000, "target_limit_max": 100000, "page_size_max": 100})
-    return data
-
-
-def _operation(raw: Any) -> tuple[str, int]:
-    if not isinstance(raw, Mapping) or set(raw) - {"key", "version"}:
-        raise _error("operation_invalid", "请选择有效的批量操作。")
-    key, version = raw.get("key"), raw.get("version", 1)
-    if not isinstance(key, str) or isinstance(version, bool) or not isinstance(version, int) or version != 1:
-        raise _error("operation_version_unsupported", "批量操作版本不受支持。")
-    return key, version
-
-
-def _id(value: Any, field: str) -> int:
-    if isinstance(value, bool) or not str(value or "").isdigit() or not 0 < int(value) <= 9223372036854775807:
-        raise _error("parameter_invalid", "目标标识必须为有效正整数。", field=field)
-    return int(value)
-
-
-def _source(raw: Any) -> dict:
-    if not isinstance(raw, Mapping):
-        raise _error("query_invalid", "请选择账号范围。")
-    source = dict(raw)
-    kind = source.get("kind")
-    if kind == "query":
-        if set(source) - {"kind", "query"}:
-            raise _error("field_not_supported", "查询来源包含不支持的字段。")
-        source["query"] = normalize_query(source.get("query"))
-    elif kind == "ids":
-        if set(source) - {"kind", "entity", "ids"} or source.get("entity", "account") != "account":
-            raise _error("query_invalid", "显式账号来源无效。")
-        ids = source.get("ids")
-        if not isinstance(ids, list) or not ids or len(ids) > 10000:
-            raise _error("query_invalid", "请选择 1 至 10,000 个账号。")
-        source["ids"] = list(dict.fromkeys(_id(value, "ids") for value in ids))
-    elif kind == "batch_targets":
-        if set(source) - {"kind", "batch_id", "selection", "view", "round_id"}:
-            raise _error("field_not_supported", "原批账号来源包含不支持的字段。")
-        source["batch_id"] = _id(source.get("batch_id"), "batch_id")
-        view = source.get("view", "current")
-        if view not in {"current", "round"}:
-            raise _error("parameter_invalid", "原批来源视图无效。")
-        if view == "round":
-            source["round_id"] = _id(source.get("round_id"), "round_id")
-        elif source.get("round_id") is not None:
-            raise _error("parameter_invalid", "当前结果视图不能指定执行轮次。")
-        selection = source.get("selection") or {"kind": "all"}
-        _validate_result_selection(selection, allow_all=True)
-        source["selection"] = selection
-    else:
-        raise _error("query_invalid", "账号范围来源不受支持。")
-    return source
-
-
-def _validate_result_selection(selection, *, allow_all=False):
-    if not isinstance(selection, Mapping):
-        raise _error("parameter_invalid", "重跑范围必须为对象。")
-    kind = selection.get("kind")
-    if kind == "targets":
-        if set(selection) - {"kind", "target_ids"}:
-            raise _error("field_not_supported", "目标选择包含不支持的字段。")
-        ids = selection.get("target_ids")
-        if not isinstance(ids, list) or not ids or len(ids) > 10000:
-            raise _error("parameter_invalid", "请选择 1 至 10,000 个固定目标。")
-        for value in ids:
-            _id(value, "target_ids")
-    elif kind == "result_filter":
-        if set(selection) - {"kind", "states", "reason_codes", "result_filters"}:
-            raise _error("field_not_supported", "结果选择包含不支持的字段。")
-        allowed = {"failed", "partial_success", "attention_required", "not_executed", "cancelled"}
-        states = selection.get("states")
-        if not isinstance(states, list) or not states or any(not isinstance(value, str) or value not in allowed for value in states):
-            raise _error("parameter_invalid", "只能按终态未成功结果生成重跑范围。")
-        reasons = selection.get("reason_codes")
-        if reasons is not None and (not isinstance(reasons, list) or len(reasons) > 100
-                                   or any(not isinstance(value, str) or len(value) > 200 for value in reasons)):
-            raise _error("parameter_invalid", "错误分类必须为原因码数组。")
-        result_filters = selection.get("result_filters")
-        if result_filters is not None:
-            if not isinstance(result_filters, Mapping) or any(not isinstance(k, str) or not isinstance(v, (str, bool, int)) for k, v in result_filters.items()):
-                raise _error("parameter_invalid", "功能结果筛选值必须为文本、整数或布尔值。")
-        # 受理前复用仓储的字段白名单和长度限制，不生成必定准备失败的轮次。
-        from core.storage.operations.bulk_selections import result_predicate
-        result_predicate(selection)
-    elif kind != "all" or not allow_all or set(selection) != {"kind"}:
-        raise _error("parameter_invalid", "不支持的结果范围。")
-
-
 def create_selection(payload: dict, request_key: str) -> dict:
-    started = time.monotonic()
-    _store().init()
-    key, version = _operation(payload.get("operation"))
-    parameters = _catalog().normalize_parameters(key, payload.get("parameters") or {})
-    source = _source(payload.get("source"))
-    if key == "team_join" and source["kind"] not in {"query", "ids"}:
-        raise _error("query_invalid", "Team 名单来源无效。")
-    expected = payload.get("expected_config_revision")
-    previous = _store().find_selection_request(request_key)
-    if previous:
-        previous_source = (previous.get("query_spec") or {}).get("source", {})
-        if previous_source.get("kind") == "query":
-            previous_source = {**previous_source, "query": normalize_query(previous_source.get("query"))}
-        if (previous["action_key"] != key or previous["action_version"] != version
-                or previous["parameters"] != parameters or previous_source != source
-                or (expected is not None and str(expected) != str(previous["config_revision"]))):
-            raise _error("idempotency_conflict", "该幂等键已经用于不同的账号范围或参数。", 409)
-        return dict(previous, reused=True)
-    settings = _catalog().capture_settings(key, parameters)
-    if expected is not None and str(expected) != str(settings["config_revision"]):
-        raise _error("config_revision_changed", "执行设置已变化，请重新查看设置。", 409,
-                     config_revision=settings["config_revision"], effective_settings=settings.get("effective_settings", {}))
-    result = _store().create_selection(request_key=request_key, source=source,
-        operation_key=key, operation_version=version, parameters=settings["parameters"],
-        config_revision=settings["config_revision"], config_snapshot=settings["config_snapshot"],
-        query_spec=source.get("query") or {})
-    wake()
-    if not result.get("reused"):
-        logger.info("批次名单已受理 selection_id=%s source=%s operation=%s accept_ms=%.1f",
-                    result["id"], source["kind"], key, (time.monotonic() - started) * 1000)
-    return result
+    return submission.create_selection(payload, request_key, get_store=_store, wake=wake, logger=logger)
 
 
 def prepare_selection(item: dict) -> dict:
-    """固定指定的批量名单并写入预检回执。"""
-    saved = item.get("query_spec") or {}
-    spec = saved.get("query", saved) if "source" in saved else saved
-    source_kind = saved.get("source", {}).get("kind", item.get("selection_kind"))
-    where, params = compile_query(spec, exclude_sales=source_kind in {"query", "account_query"}) if spec else ("TRUE", [])
-    operation_key = item["action_key"]
-    if operation_key == "plan_check":
-        preflight_options = {"preflight_policy": "plan_check_db_v1"}
-    elif operation_key == "team_join":
-        from core.teams.selection import preflight_team_targets
-        preflight_options = {"preflight": preflight_team_targets, "preflight_identity_only": True}
-    else:
-        from core.bulk_operations import adapters
-        settings = item.get("config_snapshot") or {}
-
-        def preflight(targets, conn):
-            return adapters.preflight_many(targets, operation_key=operation_key, settings=settings, conn=conn)
-
-        preflight_options = {"preflight": preflight, "preflight_identity_only": True}
-    return _store().freeze_selection(
-        item["id"], where_sql=where, params=params,
-        owner_id=item.get("owner_id"), fence=item.get("fence"), **preflight_options,
-    )
+    return submission.prepare_selection(item, get_store=_store)
 
 
 def create_batch(payload: dict, request_key: str) -> dict:
-    key, _version = _operation(payload.get("operation"))
-    if key == "team_join":
-        raise _error("team_join_endpoint_required", "请从 Team 发起加入。")
-    parameters = _catalog().normalize_parameters(key, payload.get("parameters") or {})
-    revision = payload.get("selection_revision")
-    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
-        raise _error("parameter_invalid", "请提供有效的名单修订。", field="selection_revision")
-    execution = payload.get("execution") or {}
-    if not isinstance(execution, Mapping) or set(execution) - {"max_concurrency", "start_paused"}:
-        raise _error("parameter_invalid", "批次执行设置无效。")
-    start_paused = execution.get("start_paused", False)
-    if not isinstance(start_paused, bool):
-        raise _error("parameter_invalid", "创建后暂停必须为布尔值。", field="execution.start_paused")
-    maximum = execution.get("max_concurrency", 1)
-    if isinstance(maximum, bool) or not isinstance(maximum, int) or not 1 <= maximum <= 128:
-        raise _error("parameter_invalid", "本批并发上限必须为 1 至 128 的整数。")
-    name = payload.get("name") or ""
-    if not isinstance(name, str) or len(name.strip()) > 120:
-        raise _error("parameter_invalid", "批次名称不能超过 120 字符。", field="name")
-    # 仓储先核验原请求身份；已受理重发不得因当前配置变化破坏幂等回执。
-    result = _store().create_batch(request_key=request_key,
-        selection_id=_id(payload.get("selection_id"), "selection_id"),
-        selection_revision=revision, operation_key=key,
-        parameters=parameters, config_revision=str(payload.get("expected_config_revision") or ""),
-        name=name.strip() or f"{_catalog().OPERATIONS[key]}批量任务", max_concurrency=maximum,
-        start_paused=start_paused)
-    wake()
-    return result
+    return submission.create_batch(payload, request_key, get_store=_store, wake=wake)
 
 
 def create_round(batch_id: int, payload: dict, request_key: str) -> dict:
@@ -259,19 +86,16 @@ def request_control(batch_id: int, payload: dict, request_key: str) -> dict:
 
 def retry_managed_task(task_id: int, *, request_key: str | None = None) -> dict | None:
     """旧任务中心的人工重跑统一生成单目标新轮；非管理任务返回 None。"""
-    from core.storage.operations import store
-    from psycopg.rows import dict_row
-    with store._connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"SELECT t.batch_id,t.data,r.data AS run_data FROM {store._table('operation_tasks')} t "
-                    f"LEFT JOIN {store._table('operation_runs')} r ON r.id=t.last_run_id WHERE t.id=%s", (int(task_id),))
-        task = cur.fetchone()
+    from core.storage.operations import bulk_execution, store
+
+    with store._connect() as conn:
+        task = bulk_execution.retry_task_identity(conn, task_id)
         if not task:
             return None
         target_round_id = (task.get("run_data") or {}).get("bulk_target_round_id") or (task.get("data") or {}).get("bulk_target_round_id")
         if not target_round_id:
             return None
-        cur.execute(f"SELECT batch_id,canonical_target_id FROM {store._table('operation_batch_target_rounds')} WHERE id=%s", (int(target_round_id),))
-        target = cur.fetchone()
+        target = bulk_execution.retry_target(conn, target_round_id)
         if not target:
             raise _error("managed_target_missing", "批量任务归属缺失，已保留原任务，请检查数据。", 409)
     result = create_round(int(target["batch_id"]), {"source": {"view": "current"},

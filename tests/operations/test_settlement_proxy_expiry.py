@@ -182,7 +182,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
                 )
             slot, anchor = shared_pool or self._seed_ready_pool(ttl_seconds=ttl_seconds)
             child = pool.claim(
-                slot["profile_key"], min_ttl=min_ttl, max_age=60, allow_reuse=True, reuse_limit=100,
+                slot["profile_key"], min_ttl=min_ttl, allow_reuse=True, reuse_limit=100,
                 correlation={"purpose": "plan-check", "operation_task_id": task["id"],
                              "operation_run_id": run["id"]},
             )
@@ -587,7 +587,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
 
             try:
                 with self._owner_state("exited"), self._passive_only():
-                    with patch.object(settlements, "_execute_cleanup", side_effect=invalidate_claim):
+                    with patch("core.storage.operations.settlement_cleanup_worker._execute_cleanup", side_effect=invalidate_claim):
                         outcome = self._run_resource(case)
                     self.assertIn(outcome["state"], {"pending", "claim_lost"})
                     self.assertIn("job", captured)

@@ -39,17 +39,7 @@ def _submit_groups(groups):
     output = {}
     with common._connect() as conn:
         lock_keys(conn, ["sentinel-maintenance:" + key for key in groups])
-        with conn.cursor() as cur:
-            cur.execute(f"""SELECT DISTINCT ON (r.data->>'cache_key') r.task_id,r.id AS run_id,r.status,
-                    r.data->>'cache_key' AS cache_key
-                FROM {common._table('operation_tasks')} task
-                JOIN {common._table('operation_runs')} r ON r.task_id=task.id
-                WHERE task.task_type='sentinel_maintenance_check'
-                  AND r.data->>'cache_key'=ANY(%s)
-                  AND r.status=ANY(%s)
-                ORDER BY r.data->>'cache_key',r.id DESC""",
-                (list(groups), list(common._ACTIVE_RUN_STATUSES)))
-            active = {row["cache_key"]: dict(row) for row in cur.fetchall()}
+        active = sentinel_checks.active_checks_many(conn, list(groups))
         pending = [(key, member) for key, members in groups.items() if key not in active for member in members]
         results = bulk_retry_tasks.retry_tasks_many(conn, [
             {"task_id": task_id, "trigger": "manual_retry", "data": {"retry_action": "manual_retry"},

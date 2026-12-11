@@ -1,7 +1,6 @@
 """任务中心历史账号来源的集合预检和新任务重建。"""
 from __future__ import annotations
 
-import json
 import uuid
 
 from core import db
@@ -9,7 +8,9 @@ from core.accounts import bulk_submission as account_submission
 from core.operations import run_log, task_gateway
 from core.storage import records
 from core.storage.email.bulk_mutations import _patch_many
-from core.storage.operations import bulk_submission, legacy_task_store, store
+from core.storage.operations import bulk_submission
+from core.storage.operations import task_center_legacy_retry as legacy_storage
+from core.storage.registration import operation_sources
 
 _OPERATIONS = {
     "live_check": "live", "token_refresh": "token", "plan_check": "plan",
@@ -50,13 +51,7 @@ def select_retries(tasks, *, excluded=()):
 
 
 def read_sources(conn, selected):
-    if not selected:
-        return {}
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {legacy_task_store._table('account_action_tasks')} WHERE id=ANY(%s)",
-            (sorted(set(selected.values())),))
-        sources = {int(row["id"]): legacy_task_store._decode_row(dict(row)) for row in cur.fetchall()}
-    return {task_id: sources.get(source_id) for task_id, source_id in selected.items()}
+    return legacy_storage.read_sources(conn, selected)
 
 
 def classify_sources(sources, accounts):
@@ -102,128 +97,85 @@ def create_specs_many(conn, specifications):
 
 def prepare_regular(conn, tasks, accounts, logger):
     """完成原 submit 资格检查；阶段被拒绝项不能预占资源族。"""
-    from core.storage.accounts import stage_claims
-
     output, specs, captures = {}, {}, {}
     if not tasks:
         return {"specs": specs, "replies": output}
     account_ids = sorted({int(row["account_id"]) for row in tasks.values()})
-    with conn.cursor() as cur:
-        # 原普通 submit 唯一约束仅覆盖四状态，不增加 waiting/stopping 限制。
-        cur.execute(f"""SELECT account_id,resource_family,task_id,id AS run_id,status
-            FROM {store._table('operation_runs')} WHERE account_id=ANY(%s)
-              AND status IN ('queued','running','cancelling','settling') ORDER BY id DESC""", (account_ids,))
-        active = {}
-        for row in cur.fetchall():
-            active.setdefault((row["account_id"], row["resource_family"]), dict(row))
-        complete = {int(row["account_id"]) for row in tasks.values() if row["task_type"] == "account_completion"}
-        registration_ids, registration_emails = set(), set()
-        if complete:
-            emails = [str(accounts[number].get("email") or "").strip().lower() for number in complete if number in accounts]
-            cur.execute(f"""SELECT account_id,lower(btrim(email)) AS email FROM {records._qualified(records.JOBS)}
-                WHERE COALESCE(NULLIF(job_type,''),'registration') IN ('registration','registration_resume')
-                  AND status=ANY(%s) AND (account_id=ANY(%s) OR lower(btrim(email))=ANY(%s))""",
-                (["pending", "queued", "running", "stopping", "cancelling", "settling", "waiting", "debug_paused"],
-                 sorted(complete), emails))
-            for row in cur.fetchall():
-                registration_ids.add(row["account_id"])
-                registration_emails.add(row["email"])
-        for task_id, task in tasks.items():
-            account = accounts.get(int(task["account_id"]))
-            if not account:
-                output[task_id] = ({"ok": False, "error": "关联账号不存在"}, 404)
-                continue
-            family = "completion_coordinator" if task["task_type"] == "account_completion" else "openai_interactive"
-            blocker = active.get((account["id"], family))
-            if blocker:
-                output[task_id] = _reply({"accepted": False, "busy": True,
-                    "error": "该账号已有排队或运行中的账号操作", **blocker})
-                continue
-            if task["task_type"] == "account_completion" and (account["id"] in registration_ids
-                    or str(account.get("email") or "").strip().lower() in registration_emails):
-                output[task_id] = _reply({"accepted": False, "busy": True,
-                    "error": "该账号仍有注册任务正在执行，请等待结束后补全账号"})
-                continue
-            try:
-                spec, rejection = _prepare(task, account, captures)
-            except Exception as exc:
-                logger.exception("历史来源重跑预检失败：task_id=%s", task_id)
-                output[task_id] = ({"ok": False, "error": f"重试入口异常：{type(exc).__name__}: {exc}"}, 503)
-                continue
-            if rejection:
-                output[task_id] = _reply(rejection)
-            else:
-                specs[task_id] = spec
-        for stage in ("plan_check", "live_check"):
-            candidates = [spec["account_id"] for spec in specs.values() if _stage(spec) == stage]
-            if not candidates:
-                continue
-            guard, params = stage_claims.stage_claim_guard(stage, require_alive=stage == "live_check")
-            cur.execute(f"SELECT id FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY(%s) AND ({guard})",
-                (candidates, *params))
-            allowed = {row["id"] for row in cur.fetchall()}
-            for task_id, spec in list(specs.items()):
-                if _stage(spec) == stage and spec["account_id"] not in allowed:
-                    output[task_id] = _stage_busy(stage)
-                    specs.pop(task_id)
+    active = legacy_storage.active_runs_by_resource(conn, account_ids)
+    complete = {int(row["account_id"]) for row in tasks.values() if row["task_type"] == "account_completion"}
+    registration_ids, registration_emails = set(), set()
+    if complete:
+        emails = [str(accounts[number].get("email") or "").strip().lower() for number in complete if number in accounts]
+        registration_ids, registration_emails = operation_sources.active_completion_registration(
+            conn, sorted(complete), emails)
+    for task_id, task in tasks.items():
+        account = accounts.get(int(task["account_id"]))
+        if not account:
+            output[task_id] = ({"ok": False, "error": "关联账号不存在"}, 404)
+            continue
+        family = "completion_coordinator" if task["task_type"] == "account_completion" else "openai_interactive"
+        blocker = active.get((account["id"], family))
+        if blocker:
+            output[task_id] = _reply({"accepted": False, "busy": True,
+                "error": "该账号已有排队或运行中的账号操作", **blocker})
+            continue
+        if task["task_type"] == "account_completion" and (account["id"] in registration_ids
+                or str(account.get("email") or "").strip().lower() in registration_emails):
+            output[task_id] = _reply({"accepted": False, "busy": True,
+                "error": "该账号仍有注册任务正在执行，请等待结束后补全账号"})
+            continue
+        try:
+            spec, rejection = _prepare(task, account, captures)
+        except Exception as exc:
+            logger.exception("历史来源重跑预检失败：task_id=%s", task_id)
+            output[task_id] = ({"ok": False, "error": f"重试入口异常：{type(exc).__name__}: {exc}"}, 503)
+            continue
+        if rejection:
+            output[task_id] = _reply(rejection)
+        else:
+            specs[task_id] = spec
+    for stage in ("plan_check", "live_check"):
+        candidates = [spec["account_id"] for spec in specs.values() if _stage(spec) == stage]
+        if not candidates:
+            continue
+        allowed = legacy_storage.available_stage_accounts(conn, stage, candidates)
+        for task_id, spec in list(specs.items()):
+            if _stage(spec) == stage and spec["account_id"] not in allowed:
+                output[task_id] = _stage_busy(stage)
+                specs.pop(task_id)
     return {"specs": specs, "replies": output}
 
 
 def commit_regular(conn, selected, accounts):
     """仅为统一仲裁选中的赢家集合写入阶段和 Task/Run。"""
-    from core.storage.accounts import stage_claims
-
     output, eligible = {}, {}
-    with conn.cursor() as cur:
-        for stage in ("plan_check", "live_check", None):
-            candidates = {task_id: spec for task_id, spec in selected.items() if _stage(spec) == stage}
-            if not candidates:
-                continue
-            allowed = {spec["account_id"] for spec in candidates.values()}
-            if stage is not None:
-                guard, params = stage_claims.stage_claim_guard(stage, require_alive=stage == "live_check")
-                at, rows = records._now(), []
-                for spec in candidates.values():
-                    changes = {f"{stage}_trigger": spec["trigger"], f"{stage}_queued_at": at,
-                        f"{stage}_started_at": None, f"{stage}_error": None}
-                    if stage == "plan_check":
-                        changes.update(plan_check_deadline_at=None, plan_check_completed_at=None)
-                    elif stage == "live_check":
-                        changes.update(live_check_ok=False, live_checked_at=None, live_check_http_status=None)
-                    rows.append({"account_id": spec["account_id"], "patch": changes})
-                allowed = set()
-                for offset in range(0, len(rows), _CHUNK_SIZE):
-                    cur.execute(f"""UPDATE {records._qualified(records.ACCOUNTS)} account
-                        SET {stage}_status='queued',updated_at=%s,data=account.data || item.patch
-                        FROM jsonb_to_recordset(%s::jsonb) item(account_id BIGINT,patch JSONB)
-                        WHERE account.id=item.account_id AND ({guard}) RETURNING account.id""",
-                        (at, json.dumps(rows[offset:offset + _CHUNK_SIZE], ensure_ascii=False), *params))
-                    allowed.update(row["id"] for row in cur.fetchall())
-            for task_id, spec in candidates.items():
-                if spec["account_id"] in allowed:
-                    eligible[task_id] = spec
-                else:
-                    output[task_id] = {"accepted": False, "busy": True, "error": _stage_busy(stage)[0]["error"]}
-        created = create_specs_many(conn, eligible.values())
-        changes = {}
-        for task_id, spec, item in zip(eligible, eligible.values(), created, strict=True):
-            output[task_id] = item
-            if spec["task_type"] == "codex_retry":
-                account = accounts[spec["account_id"]]
-                asset, legacy = str(account.get("codex_credential_state") or "").lower(), str(account.get("codex_status") or "").lower()
-                status = "success" if asset == "valid" else "pending_confirmation" if asset == "pending_confirmation" else (
-                    "deactivated" if asset == "deactivated" else "success" if legacy == "success" else "retrying")
-                changes[account["id"]] = {"codex_execution_status": "queued",
-                    "codex_active_run_id": item["run_id"], "codex_status": status}
-        patches = list(changes.items())
-        for offset in range(0, len(patches), _CHUNK_SIZE):
-            _patch_many(conn, records.ACCOUNTS, dict(patches[offset:offset + _CHUNK_SIZE]))
-        if created:
-            cur.execute(f"SELECT id,task_id,log_file FROM {store._table('operation_runs')} WHERE id=ANY(%s)",
-                ([row["run_id"] for row in created],))
-            logs = list(cur.fetchall())
-        else:
-            logs = []
+    for stage in ("plan_check", "live_check", None):
+        candidates = {task_id: spec for task_id, spec in selected.items() if _stage(spec) == stage}
+        if not candidates:
+            continue
+        allowed = {spec["account_id"] for spec in candidates.values()}
+        if stage is not None:
+            allowed = legacy_storage.queue_stage(conn, stage, candidates.values())
+        for task_id, spec in candidates.items():
+            if spec["account_id"] in allowed:
+                eligible[task_id] = spec
+            else:
+                output[task_id] = {"accepted": False, "busy": True, "error": _stage_busy(stage)[0]["error"]}
+    created = create_specs_many(conn, eligible.values())
+    changes = {}
+    for task_id, spec, item in zip(eligible, eligible.values(), created, strict=True):
+        output[task_id] = item
+        if spec["task_type"] == "codex_retry":
+            account = accounts[spec["account_id"]]
+            asset, legacy = str(account.get("codex_credential_state") or "").lower(), str(account.get("codex_status") or "").lower()
+            status = "success" if asset == "valid" else "pending_confirmation" if asset == "pending_confirmation" else (
+                "deactivated" if asset == "deactivated" else "success" if legacy == "success" else "retrying")
+            changes[account["id"]] = {"codex_execution_status": "queued",
+                "codex_active_run_id": item["run_id"], "codex_status": status}
+    patches = list(changes.items())
+    for offset in range(0, len(patches), _CHUNK_SIZE):
+        _patch_many(conn, records.ACCOUNTS, dict(patches[offset:offset + _CHUNK_SIZE]))
+    logs = legacy_storage.run_log_paths(conn, [row["run_id"] for row in created]) if created else []
     return output, logs
 
 

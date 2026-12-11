@@ -6,8 +6,7 @@ from psycopg.errors import SerializationFailure
 from core.operations import task_center_legacy_retry as legacy
 from core.operations import task_center_retry as native
 from core.operations import task_gateway
-from core.storage import records
-from core.storage.operations import bulk_retry_tasks, store
+from core.storage.operations import bulk_retry_tasks, store, task_center_retry_reads
 
 
 def _busy(winner=None):
@@ -58,18 +57,11 @@ def accept_retries(tasks, *, excluded=(), request_key=None, operation_logger=Non
                 parent_versions = bulk_retry_tasks.lock_retry_parents_many(conn, selected_native,
                     additional_parent_task_ids=registration_contexts)
                 retry_followups.prelock_followup_sources(conn, registration.followups)
-                with conn.cursor() as cur:
-                    cur.execute(f"""SELECT * FROM {records._qualified(records.ACCOUNTS)}
-                        WHERE id=ANY(%s) ORDER BY id FOR UPDATE SKIP LOCKED""", (sorted(account_ids - {0}),))
-                    accounts = {int(row["id"]): records.merge_row(records.ACCOUNTS, row) for row in cur.fetchall()}
-                    unlocked = account_ids - {0} - accounts.keys()
-                    if unlocked:
-                        cur.execute(f"SELECT id FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY(%s)",
-                            (sorted(unlocked),))
-                        if cur.fetchone():
-                            # 旧单项可能先持账号再收口父 Run；不能持父锁等待账号。
-                            # 整波退出并释放父锁后重读，不把临时锁占用冒充账号缺失。
-                            raise SerializationFailure("账号正在变更，请刷新后重试")
+                accounts, occupied = task_center_retry_reads.lock_accounts(conn, account_ids)
+                if occupied:
+                    # 旧单项可能先持账号再收口父 Run；不能持父锁等待账号。
+                    # 整波退出并释放父锁后重读，不把临时锁占用冒充账号缺失。
+                    raise SerializationFailure("账号正在变更，请刷新后重试")
                 groups = legacy.classify_sources(sources, accounts)
                 prepared_native = native.prepare_retries(conn, selected_native,
                     operation_logger=logger, accounts=accounts)

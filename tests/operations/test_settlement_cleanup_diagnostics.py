@@ -19,7 +19,7 @@ from core.operations.settlement_contracts import (
 )
 from core.runtime.readiness import component_ready
 from core.storage import postgres
-from core.storage.operations import settlements
+from core.storage.operations import settlements, settlement_cleanup_worker
 
 
 def domain_for(name="cleanup_diag"):
@@ -47,10 +47,10 @@ class CleanupDiagnosticTests(unittest.TestCase):
         self.error = errors.InsufficientPrivilege("private password=never-export")
         self.stack.enter_context(patch.object(postgres, "connect", side_effect=AssertionError("offline DB forbidden")))
         self.stack.enter_context(patch.object(postgres, "database_url", side_effect=AssertionError("offline config forbidden")))
-        self.stack.enter_context(patch.object(settlements, "_claim_cleanup", side_effect=lambda **kw: dict(self.row)))
-        self.stack.enter_context(patch.object(settlements, "cleanup_diagnostics", return_value=[]))
-        self.stack.enter_context(patch.object(settlements, "_complete_cleanup", side_effect=self.complete))
-        self.stack.enter_context(patch.object(settlements, "_execute_cleanup", side_effect=self.action))
+        self.stack.enter_context(patch.object(settlement_cleanup_worker, "_claim_cleanup", side_effect=lambda **kw: dict(self.row)))
+        self.stack.enter_context(patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]))
+        self.stack.enter_context(patch.object(settlement_cleanup_worker, "_complete_cleanup", side_effect=self.complete))
+        self.stack.enter_context(patch.object(settlement_cleanup_worker, "_execute_cleanup", side_effect=self.action))
 
     def complete(self, job, **kwargs):
         self.completed.append((dict(job), kwargs))
@@ -109,7 +109,7 @@ class CleanupDiagnosticTests(unittest.TestCase):
         self.assertEqual("settlement_cleanup_waiting", result["error_code"])
 
     def test_failed_completion_cas_is_never_acknowledged_as_durable_block(self):
-        with patch.object(settlements, "_complete_cleanup", return_value=False):
+        with patch.object(settlement_cleanup_worker, "_complete_cleanup", return_value=False):
             result = self.run_once()
         self.assertEqual("claim_lost", result["state"])
         self.assertIsNot(result.get("blocked"), True)
@@ -127,8 +127,8 @@ class CleanupDiagnosticTests(unittest.TestCase):
         self.row["id"] = 18
         def complete_other(job, **kwargs):
             self.actions.append(job["id"])
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[diagnostic]), \
-                patch.object(settlements, "_execute_cleanup", side_effect=complete_other):
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[diagnostic]), \
+                patch.object(settlement_cleanup_worker, "_execute_cleanup", side_effect=complete_other):
             result = self.run_once()
         self.assertEqual(18, result["cleanup_id"])
         self.assertEqual("done", result["state"])
@@ -142,8 +142,8 @@ class CleanupDiagnosticTests(unittest.TestCase):
             {"cleanup_id": 18, "state": "pending", "blocked": False,
              "error_code": "settlement_cleanup_waiting", "blocks_permit": True},
         ]
-        with patch.object(settlements, "cleanup_diagnostics", return_value=rows), \
-                patch.object(settlements, "_claim_cleanup", return_value=None):
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=rows), \
+                patch.object(settlement_cleanup_worker, "_claim_cleanup", return_value=None):
             result = self.run_once()
         self.assertEqual(18, result["cleanup_id"])
         self.assertEqual([17], [row["cleanup_id"] for row in result["diagnostics"]])
@@ -182,8 +182,8 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
         self.stack.enter_context(patch.object(postgres, "database_url", side_effect=AssertionError("offline config forbidden")))
 
     def _read_timeout(self):
-        with patch.object(settlements, "cleanup_diagnostics", side_effect=TimeoutError("private")), \
-                patch.object(settlements, "_claim_cleanup") as claim:
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", side_effect=TimeoutError("private")), \
+                patch.object(settlement_cleanup_worker, "_claim_cleanup") as claim:
             settlement._scan_domains()
         claim.assert_not_called()
 
@@ -212,8 +212,8 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
     def test_owner_loss_shutdown_still_blocks_on_known_cleanup_after_read_timeout(self):
         durable = {"state": "pending", "error_code": "settlement_storage_unavailable",
                    "blocks_permit": True, "identity": {"permit_id": "original-permit"}}
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[durable]), \
-                patch.object(settlements, "_claim_cleanup", return_value=None):
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[durable]), \
+                patch.object(settlement_cleanup_worker, "_claim_cleanup", return_value=None):
             settlement._scan_domains()
         self.clock.value += 1
         self._read_timeout()
@@ -222,8 +222,8 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
         self.assertEqual(1, settlement.drain_counts()["unverified_scan_pending"])
 
     def test_owner_loss_shutdown_still_blocks_after_ambiguous_cleanup_claim(self):
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[]), \
-                patch.object(settlements, "_claim_cleanup", side_effect=OperationalError("private")):
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]), \
+                patch.object(settlement_cleanup_worker, "_claim_cleanup", side_effect=OperationalError("private")):
             settlement._scan_domains()
         self.clock.value += 1
         self._read_timeout()
@@ -238,7 +238,7 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
                 cursor.execute.side_effect = TimeoutError("private")
                 connect = MagicMock(side_effect=OperationalError("private") if boundary == "checkout" else None)
                 connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value = cursor
-                with patch.object(settlements, "cleanup_diagnostics", return_value=[]), \
+                with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]), \
                         patch.object(settlements._common, "_connect", connect):
                     settlement._scan_domains()
                 self.assertEqual(1, settlement.active_counts()["unverified_scan_pending"])
@@ -255,7 +255,7 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
     def test_candidate_read_failure_retains_durable_work_observed_in_same_scan(self):
         durable = {"state": "pending", "error_code": "settlement_storage_unavailable",
                    "blocked": False, "blocks_permit": True, "identity": {"permit_id": "original-permit"}}
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[durable]), \
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[durable]), \
                 patch.object(settlements._common, "_connect", side_effect=TimeoutError("private")):
             settlement._scan_domains()
         self._begin_owner_loss_shutdown()
@@ -265,7 +265,7 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
     def test_candidate_read_failure_does_not_assume_nonblocking_diagnostic_is_only_work(self):
         diagnostic = {"state": "pending", "blocked": False, "blocks_permit": False,
                       "error_code": "settlement_storage_unavailable"}
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[diagnostic]), \
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[diagnostic]), \
                 patch.object(settlements._common, "_connect", side_effect=TimeoutError("private")):
             settlement._scan_domains()
         self._begin_owner_loss_shutdown()
@@ -277,12 +277,12 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
                     "blocks_permit": True, "identity": {"permit_id": "original-permit",
                                                         "execution_id": "original-execution"}}
         prior = {**observed, "identity": {"permit_id": "prior-permit", "execution_id": "prior-execution"}}
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[] if ambiguous else [prior]), \
-                patch.object(settlements, "_claim_cleanup", return_value=None,
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[] if ambiguous else [prior]), \
+                patch.object(settlement_cleanup_worker, "_claim_cleanup", return_value=None,
                              side_effect=OperationalError("write result unknown") if ambiguous else None):
             settlement._scan_domains()
         self.clock.value += 1
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[observed]), \
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[observed]), \
                 patch.object(settlements._common, "_connect", side_effect=TimeoutError("private")):
             settlement._scan_domains()
         execution = SimpleNamespace(**observed["identity"], settlement_domain=self.domain, released=False)
@@ -318,7 +318,7 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
         ]
         writer_cursor = writer.__enter__.return_value.cursor.return_value.__enter__.return_value
         writer_cursor.execute.side_effect = TimeoutError("write result unknown")
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[]), \
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]), \
                 patch.object(settlements._common, "_connect", side_effect=[reader, writer]):
             settlement._scan_domains()
         self.assertTrue(writer_cursor.execute.call_args.args[0].lstrip().startswith("UPDATE "))
@@ -326,13 +326,13 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
         self.assertFalse(settlement.drain_runtime(self.clock.value))
 
     def test_empty_due_scan_keeps_ambiguous_claim_until_unfinished_work_is_checked(self):
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[]), \
-                patch.object(settlements, "_claim_cleanup", side_effect=OperationalError("write result unknown")):
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]), \
+                patch.object(settlement_cleanup_worker, "_claim_cleanup", side_effect=OperationalError("write result unknown")):
             settlement._scan_domains()
         connection = MagicMock()
         cursor = connection.__enter__.return_value.cursor.return_value.__enter__.return_value
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[]), \
-                patch.object(settlements, "_claim_cleanup", return_value=None), \
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]), \
+                patch.object(settlement_cleanup_worker, "_claim_cleanup", return_value=None), \
                 patch.object(settlements._common, "_connect", return_value=connection):
             cursor.fetchone.return_value = {"present": 1}
             self.clock.value += 1
@@ -351,7 +351,7 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
         self.assertEqual(0, settlement.drain_counts()["unverified_scan_pending"])
 
     def test_owner_loss_shutdown_still_blocks_on_permanent_read_error(self):
-        with patch.object(settlements, "cleanup_diagnostics",
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics",
                           side_effect=errors.InsufficientPrivilege("private")):
             settlement._scan_domains()
         self._begin_owner_loss_shutdown()
@@ -361,12 +361,12 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
     def test_permanent_candidate_error_blocks_shutdown_after_nonblocking_cleanup(self):
         nonblocking = {"state": "pending", "blocked": False, "blocks_permit": False,
                        "error_code": "settlement_storage_unavailable"}
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[nonblocking]), \
-                patch.object(settlements, "_claim_cleanup", return_value=None):
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[nonblocking]), \
+                patch.object(settlement_cleanup_worker, "_claim_cleanup", return_value=None):
             settlement._scan_domains()
         self.assertEqual(0, settlement.drain_counts()["unverified_scan_pending"])
         self.clock.value += 1
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[]), \
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]), \
                 patch.object(settlements._common, "_connect",
                              side_effect=errors.InsufficientPrivilege("private")):
             settlement._scan_domains()
@@ -398,8 +398,8 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
             self.assertTrue(granted)
             self.assertFalse(settlement.idle_for_owner_retry())
         self.clock.value += 1
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[]), \
-                patch.object(settlements, "_claim_cleanup", side_effect=OperationalError("private")):
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]), \
+                patch.object(settlement_cleanup_worker, "_claim_cleanup", side_effect=OperationalError("private")):
             settlement._scan_domains()
         self.assertFalse(settlement.idle_for_owner_retry())
 
@@ -417,10 +417,10 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
 
     def test_real_dispatcher_blocked_return_makes_empty_registry_unready(self):
         row = job_for(self.domain)
-        with patch.object(settlements, "_claim_cleanup", return_value=row), \
-                patch.object(settlements, "cleanup_diagnostics", return_value=[]), \
-                patch.object(settlements, "_execute_cleanup", side_effect=errors.InsufficientPrivilege("secret")), \
-                patch.object(settlements, "_complete_cleanup", return_value=True):
+        with patch.object(settlement_cleanup_worker, "_claim_cleanup", return_value=row), \
+                patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]), \
+                patch.object(settlement_cleanup_worker, "_execute_cleanup", side_effect=errors.InsufficientPrivilege("secret")), \
+                patch.object(settlement_cleanup_worker, "_complete_cleanup", return_value=True):
             settlement._scan_domains()
         status = settlement.runtime_status()
         self.assertFalse(component_ready("settlement", status))
@@ -444,8 +444,8 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
                         "storage needs bounded persistent blocked readback")
         diagnostic = {"cleanup_id": 17, "state": "reconciliation_required", "blocked": True,
                       "error_code": "settlement_storage_permission_denied", "blocks_permit": True}
-        with patch.object(settlements, "_claim_cleanup", return_value=None), \
-                patch.object(settlements, "cleanup_diagnostics", return_value=[diagnostic]):
+        with patch.object(settlement_cleanup_worker, "_claim_cleanup", return_value=None), \
+                patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[diagnostic]):
             settlement._scan_domains()
         self.assertFalse(component_ready("settlement", settlement.runtime_status()))
 
@@ -506,10 +506,10 @@ class CleanupScannerDiagnosticTests(unittest.TestCase):
         item.callback_exited = item.release_requested = True
         item._durable_pending = True
         job = job_for(self.domain)
-        with patch.object(settlements, "cleanup_diagnostics", return_value=[]), \
-                patch.object(settlements, "_claim_cleanup", return_value=job), \
-                patch.object(settlements, "_execute_cleanup", side_effect=errors.InsufficientPrivilege("private")), \
-                patch.object(settlements, "_complete_cleanup", return_value=True), \
+        with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]), \
+                patch.object(settlement_cleanup_worker, "_claim_cleanup", return_value=job), \
+                patch.object(settlement_cleanup_worker, "_execute_cleanup", side_effect=errors.InsufficientPrivilege("private")), \
+                patch.object(settlement_cleanup_worker, "_complete_cleanup", return_value=True), \
                 patch.object(settlements, "mark_cleanup_handoff", return_value=True):
             settlement._progress(item)
         self.assertEqual("settlement_storage_permission_denied", item._blocked_error)

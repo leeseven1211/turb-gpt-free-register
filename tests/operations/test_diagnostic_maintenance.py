@@ -67,7 +67,7 @@ class DiagnosticManifestContractTests(TestCase):
 
 class DiagnosticMaintenanceSourceTests(TestCase):
     def test_native_maintenance_reader_never_mentions_absent_legacy_tables(self):
-        from core.operations import diagnostic_maintenance as maintenance
+        from core.storage.operations import diagnostic_maintenance as storage
 
         run = {"id": 12, "task_id": 8, "source_system": "native_operations", "task_type": "twofa_setup",
                "attempt_id": None, "result_summary": {}, "error_message": "本地写回失败",
@@ -81,15 +81,15 @@ class DiagnosticMaintenanceSourceTests(TestCase):
             cur.fetchone.return_value = ({"relation": None, "has_identity": False}
                                         if "to_regclass" in sql else run)
         cur.execute.side_effect = execute
-        result = maintenance._run_cur(cur, "12", lock=True)
+        result = storage.read_run_cur(cur, "12", lock=True)
         self.assertEqual(result, run)
         self.assertTrue(any("FOR UPDATE OF r" in sql for sql in queries))
         self.assertFalse(any("to_regclass" in sql for sql in queries))
 
     def test_missing_run_does_not_inspect_legacy_sources(self):
-        from core.operations import diagnostic_maintenance as maintenance
+        from core.storage.operations import diagnostic_maintenance as storage
 
         cur = MagicMock()
         cur.fetchone.return_value = None
-        self.assertIsNone(maintenance._run_cur(cur, "12"))
+        self.assertIsNone(storage.read_run_cur(cur, "12"))
         self.assertEqual(cur.execute.call_count, 1)

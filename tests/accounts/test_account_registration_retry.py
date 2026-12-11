@@ -321,6 +321,39 @@ class AccountRegistrationRetryTests(PostgresTestCase):
         self.assertIn("废号", result["skipped"][0]["reason"])
         execute.assert_not_called()
 
+    def test_retry_sources_use_three_set_queries_or_stop_after_missing_accounts(self):
+        from psycopg import Cursor
+
+        from core.storage.registration.account_retry_sources import read_account_retry_sources
+        from core.storage.task_query_context import task_query
+
+        linked_account = self._account()
+        root, _ = self._chain(linked_account)
+        extra_accounts = [self._account(f"extra-{i}@example.test") for i in range(7)]
+        execute = Cursor.execute
+
+        def read(ids):
+            with (
+                task_query(),
+                patch.object(Cursor, "execute", autospec=True, side_effect=execute) as statements,
+                patch.object(postgres, "connect", wraps=postgres.connect) as connections,
+            ):
+                result = read_account_retry_sources(
+                    ids,
+                    active_statuses=("pending", "running"),
+                    registration_types=("registration", "registration_resume"),
+                    postprocess_types=("twofa_retry", "codex_retry"),
+                )
+            self.assertEqual(1, connections.call_count)
+            return result, statements.call_count
+
+        (_, _, one_jobs), one_count = read([linked_account])
+        (_, _, many_jobs), many_count = read([linked_account, *extra_accounts])
+        self.assertIn(root, one_jobs)
+        self.assertIn(root, many_jobs)
+        self.assertEqual((3, 3), (one_count, many_count))
+        self.assertEqual((({}, {}, {}), 1), read([2**63 - 1]))
+
     def test_projection_connection_count_does_not_grow_per_account(self):
         module = importlib.import_module("core.accounts.registration_retry")
         accounts = []

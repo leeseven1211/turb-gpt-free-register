@@ -13,7 +13,8 @@ from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 from core.operations.settlement_contracts import SettlementDomain, seal_intent, OperationSettlementConflict
-from core.storage.operations import common, settlements
+from core.storage.operations import common, settlements, settlement_cleanup_queue, settlement_cleanup_worker
+from core.storage.operations import settlement_receipts, settlement_reconciliation
 
 _UNIT_DOMAIN_ID=hashlib.sha256(json.dumps(
     ['postgresql://unit.invalid/not-contacted','test_origin','test_origin'],
@@ -52,12 +53,12 @@ class SettlementStoreOfflineTests(unittest.TestCase):
         connect = MagicMock()
         connect.__enter__.return_value = conn
         with patch.object(common, "_connect", return_value=connect), \
-             patch.object(settlements, "_read_cur", side_effect=[None, None, {"receipt_id": 1}]), \
-             patch.object(settlements, "_permit_fence", return_value={"metadata": {"settlement_ticket": {"owner": {}}}}), \
-             patch.object(settlements, "_lock_original_managed_target", return_value=None), \
-             patch.object(settlements, "_lock_origin"), \
-             patch.object(settlements, "_first_write_fence", return_value={"task_id": 1, "last_run_id": 1}), \
-             patch.object(settlements, "_verify_domain_cur"), \
+             patch.object(settlement_receipts, "_read_cur", side_effect=[None, None, {"receipt_id": 1}]), \
+             patch.object(settlement_receipts, "_permit_fence", return_value={"metadata": {"settlement_ticket": {"owner": {}}}}), \
+             patch.object(settlement_receipts, "_lock_original_managed_target", return_value=None), \
+             patch.object(settlement_receipts, "_lock_origin"), \
+             patch.object(settlement_receipts, "_first_write_fence", return_value={"task_id": 1, "last_run_id": 1}), \
+             patch.object(settlement_receipts, "_verify_domain_cur"), \
              patch.object(runtime, "finish_run", return_value=actual) as finish:
             settlements.submit_intent(intent, domain=self.domain)
         self.assertEqual(diagnostic, finish.call_args.kwargs.get("diagnostic"))
@@ -87,8 +88,8 @@ class SettlementStoreOfflineTests(unittest.TestCase):
         expected = {'status':'success', 'receipt_id':7, 'transition_event_uuid':'original'}
         conn = MagicMock()
         with patch.object(common, '_connect', return_value=conn), \
-             patch.object(settlements, '_read_cur', return_value=expected), \
-             patch.object(settlements, '_permit_fence') as fence, \
+             patch.object(settlement_receipts, '_read_cur', return_value=expected), \
+             patch.object(settlement_receipts, '_permit_fence') as fence, \
              patch('core.bulk_operations.execution.fact_update') as fact:
             self.assertEqual(expected, settlements.submit_intent(intent, domain=self.domain))
             fence.assert_not_called()
@@ -168,11 +169,11 @@ class SettlementStoreOfflineTests(unittest.TestCase):
                     'execution_id':'exec-1','permit_id':'permit-exec-1'}
         cursor.fetchone.side_effect = row
         with patch.object(common,'_connect',return_value=connect), \
-             patch.object(settlements,'_read_cur',side_effect=[None,None,{'receipt_id':1}]), \
-             patch.object(settlements,'_permit_fence',return_value={'metadata':{'settlement_ticket':{'owner':{}}}}), \
-             patch.object(settlements,'_first_write_fence',return_value={'task_id':1,'last_run_id':1}), \
-             patch.object(settlements,'_verify_domain_cur',return_value={}), \
-             patch.object(settlements,'_lock_origin'), \
+             patch.object(settlement_receipts,'_read_cur',side_effect=[None,None,{'receipt_id':1}]), \
+             patch.object(settlement_receipts,'_permit_fence',return_value={'metadata':{'settlement_ticket':{'owner':{}}}}), \
+             patch.object(settlement_receipts,'_first_write_fence',return_value={'task_id':1,'last_run_id':1}), \
+             patch.object(settlement_receipts,'_verify_domain_cur',return_value={}), \
+             patch.object(settlement_receipts,'_lock_origin'), \
              patch.object(runtime,'finish_run',return_value={'id':1,'task_id':1,'status':'success',
                           'terminal_event_id':1,'terminal_event_uuid':'original-event'}), \
              patch.object(bulk_schema,'_READY_KEY','another-domain'), \
@@ -186,8 +187,8 @@ class SettlementStoreOfflineTests(unittest.TestCase):
         from core.operations import settlement
         helper = getattr(settlements,'reconcile_superseded',lambda *args,**kwargs: {'unsafe':True})
         with patch.object(settlement,'superseded_handoff_ready',return_value=False,create=True), \
-             patch.object(settlements,'read_receipt',return_value=None), \
-             patch.object(settlements,'read_disposition',return_value=None), \
+             patch.object(settlement_reconciliation,'read_receipt',return_value=None), \
+             patch.object(settlement_reconciliation,'read_disposition',return_value=None), \
              patch.object(common,'_connect') as connect:
             self.assertIsNone(helper(make_intent(),domain=self.domain))
             connect.assert_not_called()
@@ -236,7 +237,7 @@ class SettlementStoreOfflineTests(unittest.TestCase):
         cur.fetchone.return_value={'id':33}
         settlements._CLEANUP_SCAN_CURSORS.pop(self.domain.domain_id,None)
         with patch.object(common,'_connect',return_value=conn), \
-             patch.object(settlements,'_cleanup_handoff_ready',return_value=False):
+             patch.object(settlement_cleanup_queue,'_cleanup_handoff_ready',return_value=False):
             self.assertIsNone(settlements._claim_cleanup(domain=self.domain))
             claimed=settlements._claim_cleanup(domain=self.domain)
         self.assertEqual(33,claimed['id'])
@@ -732,8 +733,8 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
                     before=self._execution_snapshot(task['id'],run['id'])
                     counts=self._transition_counts(run['id'])
                     self.assertEqual([],before['leases'])
-                    with patch.object(settlements,'_permit_fence',side_effect=AssertionError('ACK readback reentered fence')), \
-                         patch.object(settlements,'_lock_original_managed_target',side_effect=AssertionError('ACK readback locked target')), \
+                    with patch.object(settlement_receipts,'_permit_fence',side_effect=AssertionError('ACK readback reentered fence')), \
+                         patch.object(settlement_receipts,'_lock_original_managed_target',side_effect=AssertionError('ACK readback locked target')), \
                          patch('core.operations.run_log.append',side_effect=AssertionError('ACK readback appended log')), \
                          patch('core.operations.task_gateway.notify_dependency_ready',side_effect=AssertionError('ACK readback notified')):
                         confirmed=settlements.read_receipt(intent,domain=self.domain)
@@ -761,7 +762,7 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
                     # permit/business lock can serialize first persistence.
                     barrier.wait(timeout=5)
                 return original_read(cur,*args,**kwargs)
-            with patch.object(settlements,'_read_cur',side_effect=synchronized_read):
+            with patch.object(settlement_receipts,'_read_cur',side_effect=synchronized_read):
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     futures=[pool.submit(settlements.submit_intent,intent,domain=self.domain) for _ in range(2)]
                     receipts=[future.result(timeout=10) for future in futures]
@@ -822,7 +823,7 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
                     counts=self._transition_counts(run['id'])
                     self.assertEqual('queued' if state=='queued' else 'running' if state=='running' else 'success',
                                      before['run'][0]['status'])
-                    with patch.object(settlements,'_first_write_fence',side_effect=AssertionError('late defer rewrote G2')):
+                    with patch.object(settlement_receipts,'_first_write_fence',side_effect=AssertionError('late defer rewrote G2')):
                         late=settlements.submit_intent(first_intent,domain=self.domain)
                         exact=settlements.read_receipt(first_intent,domain=self.domain)
                     self.assertEqual(first['receipt_id'],late['receipt_id'])
@@ -1049,7 +1050,7 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
                     errors.append(error)
             with postgres.connect(row_factory=dict_row) as cancellation,cancellation.cursor() as cur:
                 cur.execute(f"SELECT id FROM {common._table('operation_runs')} WHERE id=%s FOR UPDATE",(run['id'],))
-                with patch.object(settlements,'_permit_fence',side_effect=fence):
+                with patch.object(settlement_receipts,'_permit_fence',side_effect=fence):
                     thread=threading.Thread(target=worker)
                     thread.start()
                     self.assertTrue(ready.wait(2),'settlement did not enter original permit fence')
@@ -1085,14 +1086,14 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
             with patch.object(settlement,'cleanup_handoff_ready',return_value=True):
                 settlements.mark_cleanup_handoff(origin,domain=self.domain)
             # Simulate first typed local tail outage before ACK.
-            with patch.object(settlements,'_execute_cleanup',side_effect=OSError('local store unavailable')):
+            with patch.object(settlement_cleanup_worker,'_execute_cleanup',side_effect=OSError('local store unavailable')):
                 result=settlements.run_cleanup_once(domain=self.domain,permit_id=origin['permit_id'],execution_id=origin['execution_id'])
                 self.assertEqual('pending',result['state'])
             with postgres.connect(row_factory=dict_row) as conn,conn.cursor() as cur:
                 cur.execute(f"UPDATE {permits._permit_table(self.schema)} SET released_at=now(),state='released' WHERE permit_id=%s",(origin['permit_id'],))
                 cur.execute(f"UPDATE {common._table('operation_settlement_cleanup')} SET next_attempt_at=now() WHERE permit_id=%s",(origin['permit_id'],))
             with patch.object(settlement,'cleanup_handoff_ready',return_value=False), \
-                 patch.object(settlements,'_execute_cleanup',return_value=None) as apply:
+                 patch.object(settlement_cleanup_worker,'_execute_cleanup',return_value=None) as apply:
                 result=settlements.run_cleanup_once(domain=self.domain)
             self.assertEqual('done',result['state'])
             apply.assert_called_once()

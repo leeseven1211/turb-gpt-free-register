@@ -10,8 +10,8 @@ from core.accounts.liveness import service as liveness
 from core.accounts.plans import service as plans
 from core.codex import operation_service as codex
 from core.operations import run_log, task_gateway
-from core.storage import records
-from core.storage.operations import store
+from core.storage.operations import store, task_center_retry_reads
+from core.storage.registration import operation_sources
 
 
 def _data(task: Mapping) -> dict:
@@ -79,33 +79,16 @@ def prepare_retries(conn, selected: dict, *, operation_logger=None, accounts=Non
     logger = operation_logger or action_service.action_logger
     if accounts is None:
         account_ids = sorted({int(task.get("account_id") or 0) for task, _ in selected.values()})
-        account_ids = [value for value in account_ids if value > 0]
-        accounts = {}
-        if account_ids:
-            with conn.cursor() as cur:
-                cur.execute(
-                    f"SELECT * FROM {records._qualified(records.ACCOUNTS)} WHERE id=ANY(%s) ORDER BY id",
-                    (account_ids,),
-                )
-                accounts = {row["id"]: records.merge_row(records.ACCOUNTS, row) for row in cur.fetchall()}
+        accounts = task_center_retry_reads.read_accounts(conn, [value for value in account_ids if value > 0])
     codex_accounts = [int(task.get("account_id") or 0) for task, kind in selected.values() if kind == "codex"]
-    active = {}
-    if codex_accounts:
-        with conn.cursor() as cur:
-            cur.execute(f"""SELECT id,task_id,account_id,status FROM {store._table('operation_runs')}
-                WHERE account_id=ANY(%s) AND resource_family='openai_interactive'
-                  AND status IN ('queued','running','cancelling','settling','stopping')
-                ORDER BY id DESC""", (codex_accounts,))
-            for row in cur.fetchall():
-                active.setdefault(row["account_id"], dict(row))
+    active = task_center_retry_reads.active_codex_runs(conn, codex_accounts)
     shared = {}
     job_ids = sorted({int(_data(task).get("source_job_id") or 0)
         for task, kind in selected.values()
         if kind == "runtime" and task.get("task_type") == "registration_resume"})
     job_ids = [value for value in job_ids if value > 0]
     if job_ids:
-        shared["registration_sources"] = {int(job["id"]): job for job in records.list_rows(
-            records.JOBS, where="id=ANY(%s)", params=(job_ids,), conn=conn)}
+        shared["registration_sources"] = operation_sources.retry_source_jobs(conn, job_ids)
     for task_id, (task, kind) in selected.items():
         account = accounts.get(int(task.get("account_id") or 0))
         if kind == "runtime" and store._account_is_deactivated(account):

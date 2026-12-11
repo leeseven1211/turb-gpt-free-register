@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from core.accounts.plans.submission import PLAN_CHECK_RULES as RULES
 from core.accounts.plans.submission import bulk_eligibility as plan_check_result
+from core.storage.operations import bulk_preflight
 
 
 PLAN_CHECK_POLICY = "plan_check_db_v1"
@@ -23,9 +24,7 @@ def effective_settings(settings):
 
 def sql_result_cases(facts):
     """只接受服务器固定表达式；顺序、状态和错误码与Python规则共享。"""
-    return tuple("CASE " + " ".join(f"WHEN {facts[name]} THEN '{rule[index]}'"
-                 for rule in RULES for name in (rule[0],)) + f" ELSE {default} END"
-                 for index, default in ((1, "'ready'"), (2, "NULL::text")))
+    return bulk_preflight.sql_result_cases(facts, RULES)
 
 
 def prepare_plan_check(targets, *, settings, conn, account_table, run_table, job_table, active_statuses):
@@ -34,23 +33,10 @@ def prepare_plan_check(targets, *, settings, conn, account_table, run_table, job
         return int(target.get("account_id") or target.get("entity_id") or target.get("target_id") or 0)
 
     ids = sorted({identity(target) for target in targets if identity(target) > 0})
-    with conn.cursor() as cur:
-        cur.execute(f"""SELECT id,email,email_invalid,codex_status,codex_credential_state,
-            data->>'account_status' AS account_status,
-            CASE WHEN account_has_access_token THEN 'present' ELSE '' END AS access_token
-            FROM {account_table} WHERE id=ANY(%s)""", (ids,))
-        accounts = {int(row["id"]): dict(row) for row in cur.fetchall()}
-        cur.execute(f"SELECT id,account_id FROM {run_table} WHERE account_id=ANY(%s) AND status=ANY(%s) ORDER BY id",
-                    (ids, list(active_statuses)))
-        active = {}
-        for row in cur.fetchall():
-            active.setdefault(int(row["account_id"]), int(row["id"]))
-        emails = [str(row.get("email") or "").strip().lower() for row in accounts.values() if row.get("email")]
-        cur.execute(f"""SELECT account_id,email FROM {job_table}
-            WHERE COALESCE(NULLIF(job_type,''),'registration')=ANY(%s) AND status=ANY(%s)
-              AND (account_id=ANY(%s) OR LOWER(BTRIM(email))=ANY(%s))""",
-                    (list(REGISTRATION_TYPES), list(REGISTRATION_STATUSES), ids, emails))
-        jobs = list(cur.fetchall())
+    accounts, active, jobs = bulk_preflight.plan_check_facts(
+        conn, ids, account_table=account_table, run_table=run_table, job_table=job_table,
+        active_statuses=active_statuses, registration_types=REGISTRATION_TYPES,
+        registration_statuses=REGISTRATION_STATUSES)
     busy_accounts = {int(row.get("account_id") or 0) for row in jobs}
     busy_emails = {str(row.get("email") or "").strip().lower() for row in jobs}
     result = []

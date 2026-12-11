@@ -1,11 +1,8 @@
 """任务中心特殊排队取消：集合事实提交后执行本地信号及集合账号投影。"""
 from __future__ import annotations
 
-import json
-
 from core.codex import operation_service as codex
 from core.operations import run_log, task_gateway
-from core.storage import records
 from core.storage.operations import cancellation, common
 
 
@@ -73,29 +70,8 @@ def accept_cancellations(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
                     task_id=task_id, run_id=int(run["id"]), stage="cancelling", event_type="run.cancel_requested")
     # 原 Codex 控制先提交 Run，再单独投影账号；这里保留边界，账号写入按集合执行。
     if codex_updates:
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""WITH input AS (
-                SELECT * FROM jsonb_to_recordset(%s::jsonb)
-                    item(email TEXT,run_id BIGINT,cancelled BOOLEAN,position INTEGER)
-            ), resolved AS (
-                SELECT DISTINCT ON (matched.id) matched.id,input.run_id,input.cancelled
-                FROM input CROSS JOIN LATERAL (
-                    SELECT id FROM {records._qualified(records.ACCOUNTS)}
-                    WHERE lower(email)=lower(input.email) LIMIT 1
-                ) matched ORDER BY matched.id,input.position DESC
-            ) UPDATE {records._qualified(records.ACCOUNTS)} account SET
-                codex_execution_status=CASE WHEN item.cancelled THEN 'empty' ELSE 'cancelling' END,
-                codex_active_run_id=CASE WHEN item.cancelled THEN NULL ELSE item.run_id END,
-                codex_last_run_status=CASE WHEN item.cancelled THEN 'cancelled' ELSE account.codex_last_run_status END,
-                codex_status=CASE
-                    WHEN account.codex_credential_state='valid' THEN 'success'
-                    WHEN account.codex_credential_state='pending_confirmation' THEN 'pending_confirmation'
-                    WHEN account.codex_credential_state='deactivated' THEN 'deactivated'
-                    WHEN account.codex_status='success' THEN 'success'
-                    WHEN item.cancelled THEN 'stopped' ELSE 'retrying' END,
-                updated_at=%s,data=account.data || jsonb_build_object('codex_error','用户手动停止 Codex 补跑')
-                FROM resolved item WHERE account.id=item.id""",
-                (json.dumps(codex_updates), records._now()))
+        with common._connect() as conn:
+            cancellation.project_codex_cancellations(conn, codex_updates)
     if any(payload.get("ok") and payload.get("state") != "empty" for payload, _ in output.values()):
         task_gateway.notify_dispatch()
     return output

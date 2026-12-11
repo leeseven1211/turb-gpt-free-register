@@ -13,12 +13,12 @@ PostgreSQL 保存本实例的业务事实。按下表定位写入仓储、读取
 | 查找对象 | 事实和操作入口 |
 | --- | --- |
 | 账号 | `registered_accounts` 保存账号事实，明确筛选字段可建列或生成列，其他属性保存在 `data`。账号生命周期、阶段抢占和批量读取分别有对应仓储。[账号仓储](../../core/storage/accounts/) · [阶段抢占](../../core/storage/accounts/stage_claims.py) |
-| 注册 | `registration_jobs` 保存作业，`registration_attempts`、`registration_runs` 关联注册意图与执行实例。领取作业时由数据库检查旧状态。批次邮箱领取记录独立保留。[作业仓储](../../core/storage/registration/jobs_repository.py) · [批量受理](../../core/storage/registration/bulk_submission.py) |
+| 注册 | `registration_jobs` 保存作业，`registration_attempts`、`registration_runs` 关联注册意图与执行实例。账号页的原任务来源由[注册来源查询](../../core/storage/registration/account_retry_sources.py)批量读取。领取作业时由数据库检查旧状态。批次邮箱领取记录独立保留。[作业仓储](../../core/storage/registration/jobs_repository.py) · [批量受理](../../core/storage/registration/bulk_submission.py) |
 | 邮箱 | `email_pool_*` 保存各来源库存，`email_address_allocations` 保存地址分配。Butler 领取映射和供应商订单各自保留原身份，退还与删除走领域仓储。[库存](../../core/storage/email/pool_repository.py) · [地址分配](../../core/storage/email/address_allocations.py) · [Butler 领取](../../core/storage/email/butler_claims.py) · [订单](../../core/storage/email/provider_orders.py) |
 | 代理 | `proxy_pool_resources` 保存库存资源状态，`proxy_leases` 保存任务占用与归还事实。`pool.py` 保留库存入口，领取与交付在 `pool_leases.py`，维护在 `pool_maintenance.py`；均由数据库协调。[库存](../../core/storage/proxy/pool.py) · [租约](../../core/storage/proxy/leases.py) |
 | 任务与执行 | `operation_tasks` 保存任务，`operation_runs` 区分历次执行，事件与资源按任务、Run 关联。`runtime.py` 保留写入入口，提交、领取、租约、依赖、取消和终态分别由同目录 `runtime_*` 模块实现，远端意图与回执在 `remote_checkpoint.py`。列表和详情从统一仓储读取。[表定义](../../core/storage/operations/schema.py) · [执行写入](../../core/storage/operations/runtime.py) · [查询](../../core/storage/operations/store.py) |
 | 批量任务 | 选择表固定目标，`operation_batch_controls`、`operation_batch_rounds` 保存冻结设置和轮次，运行关联表保存每轮对应的 Run。批量命令另有逐项回执。[批量表](../../core/storage/operations/bulk_schema.py) · [批量命令](../../core/storage/operations/bulk_mutations.py) |
-| 销售 | `sales_items` 通过来源标识关联原账号，`sales_item_events` 记录条目事件。销售条目与来源账号各自维护生命周期。[销售仓储](../../core/sales/store.py) · [销售服务](../../core/sales/service.py) |
+| 销售 | `sales_items` 通过来源标识关联原账号，`sales_item_events` 记录条目事件。销售条目与来源账号各自维护生命周期。[销售仓储](../../core/storage/sales/) · [销售服务](../../core/sales/service.py) |
 
 ### Team 工作区与加入事实
 
@@ -31,6 +31,10 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 `codex_credentials` 保存凭证与刷新状态。`codex_callback_receipts` 保存外部回调的提交回执。确认回调和取得可用凭证有各自的记录。同步任务和远端账号关联由对应同步仓储维护。[表定义](../../core/storage/record_tables/runtime.py) · [凭证仓储](../../core/storage/codex/repository.py) · [同步关联](../../core/storage/sub2api_associations.py)
 
 ## 查询与投影
+
+后台原有的 `admin_repository` 和 `PageRequest` 继续服务现有调用方。账号、注册、Codex 和邮箱列表由对应仓储读库，仪表盘共享各领域的统计条件。统一任务入口把列表、当前 Run 投影、详情、进度和历史记录交给各自的查询模块。[后台查询入口](../../core/storage/admin_repository.py) · [统一任务入口](../../core/storage/operations/store.py)
+
+跨表写入由当前业务操作持有事务。仓储按已有顺序加锁、读写，并使用调用方传来的连接。账号批量入队在同一次提交中完成阶段占用、批次和 Task/Run 写入，新增任务提交后才唤醒 worker。[账号批量受理](../../core/accounts/bulk_submission.py) · [账号受理仓储](../../core/storage/accounts/bulk_submission.py)
 
 账号筛选的字段、允许值和标签由一份元数据声明。`core/accounts/query.py` 规范化请求，领域 SQL 编译范围。列表、状态轮询、分面和批量固定名单复用账号查询规则。[字段声明](../../contracts/account_filters.py) · [查询契约](../../core/accounts/query.py) · [SQL 条件](../../core/storage/accounts/query.py) · [列表与状态读取](../../core/storage/admin_repository.py)
 

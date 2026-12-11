@@ -1,4 +1,5 @@
 """任务列表结果搜索、详情诊断和既有索引迁移的 PostgreSQL 验证。"""
+from core.teams import execution_common
 from core.storage.operations import common, store
 from tests.operations.test_task_center_queries import client
 from tests.support_pg import PostgresTestCase
@@ -177,7 +178,7 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
                         "child_tasks": [{"task_id": 991, "run_id": 992, "status": "success"}]}, "data": child_data}
                 ctx = SimpleNamespace(task_type=parent_type, task_id=parent_id, run_id=parent_run,
                                       run={"data": parent_data}, checkpoint=lambda: None)
-                with patch.object(execution, "_operations", return_value=SimpleNamespace(get_run=lambda run_id: child_value)):
+                with patch.object(execution_common, "_operations", return_value=SimpleNamespace(get_run=lambda run_id: child_value)):
                     if slot == "identity":
                         result = execution._identity_coordinator(ctx)
                     else:
@@ -185,7 +186,7 @@ class DiagnosticFilterStoreTests(PostgresTestCase):
                                       "membership_state": "not_joined", "invitation_state": "none"}
                         team_store = SimpleNamespace(get_invitation=lambda *args: invitation,
                                                      update_invitation=lambda *args, **kwargs: None)
-                        with patch.object(execution, "_store", return_value=team_store), patch.object(execution, "_team", return_value={"id": 4}):
+                        with patch.object(execution_common, "_store", return_value=team_store), patch.object(execution_common, "_team", return_value={"id": 4}):
                             result = execution._join(ctx)
                 ref = result.as_dict()["diagnostic"]["aggregate"]["detail_ref"]
                 self.assertEqual({"kind": "child_runs", "task_id": str(parent_id), "run_id": str(parent_run)}, ref)

@@ -8,7 +8,7 @@ from unittest.mock import patch
 from psycopg import Cursor, Error
 
 from core.storage import records, registration
-from core.storage.operations import common, projection, runtime, store
+from core.storage.operations import common, projection, projection_batches, projection_registration_job, runtime, store
 from tests.support_pg import PostgresTestCase
 
 
@@ -54,7 +54,7 @@ class ProjectionTransactionLockTests(PostgresTestCase):
         observed_paths = []
         real_connect = common._connect
         real_execute = Cursor.execute
-        real_upsert_batch = projection._upsert_batch
+        real_upsert_batch = projection_registration_job._upsert_batch
         real_project_events = projection._project_registration_fact_events
 
         @contextmanager
@@ -98,7 +98,7 @@ class ProjectionTransactionLockTests(PostgresTestCase):
 
         with patch.object(common, "_connect", bounded_connect), \
                 patch.object(Cursor, "execute", observed_execute), \
-                patch.object(projection, "_upsert_batch", observed_batch), \
+                patch.object(projection_registration_job, "_upsert_batch", observed_batch), \
                 patch.object(projection, "_project_registration_fact_events", observed_events), \
                 patch.object(projection, "_PROJECTION_WRITE_RETRY_LIMIT", 1), \
                 ThreadPoolExecutor(max_workers=2, thread_name_prefix="projection-lock") as pool:
@@ -129,7 +129,7 @@ class ProjectionTransactionLockTests(PostgresTestCase):
         observed_paths = []
         real_connect = common._connect
         real_execute = Cursor.execute
-        real_refresh = projection._refresh_batch
+        real_refresh = projection_batches._refresh_batch
 
         @contextmanager
         def bounded_connect():
@@ -167,7 +167,7 @@ class ProjectionTransactionLockTests(PostgresTestCase):
 
         with patch.object(common, "_connect", bounded_connect), \
                 patch.object(Cursor, "execute", observed_execute), \
-                patch.object(projection, "_refresh_batch", observed_refresh), \
+                patch.object(projection_batches, "_refresh_batch", observed_refresh), \
                 ThreadPoolExecutor(max_workers=2, thread_name_prefix="projection-runtime-lock") as pool:
             finished = pool.submit(run_participant, "runtime", lambda: runtime.finish_run(
                 fixture["run_id"], status="failed", error="合成运行时失败事实",

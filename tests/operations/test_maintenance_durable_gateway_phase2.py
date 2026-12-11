@@ -10,6 +10,11 @@ from core.operations import executor as account_operation_executor
 from core import db, account_task_store
 from core.storage import postgres as postgres_store, records as record_store
 from core.accounts.deactivation import mail_scan as deactivation_mail_service
+from core.accounts.deactivation import hme_scan
+from core.accounts.deactivation import reporting
+from core.accounts.deactivation import single_scan
+from core.accounts.deactivation import settings as mail_settings
+from core.email import forward_imap
 from core.accounts.liveness import service as live_check_service
 from core.accounts.plans import service as plan_check_service
 from core.operations import task_gateway
@@ -101,7 +106,7 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
                 access_token="synthetic-access-token",
                 trigger="manual",
             )
-        with patch.object(deactivation_mail_service, "_LOOKBACK_DAYS", 123):
+        with patch.object(mail_settings, "_LOOKBACK_DAYS", 123):
             mail = deactivation_mail_service.enqueue(mail_id, trigger="manual")
         self.assertTrue(all(item.get("accepted") for item in (live, plan, mail)))
         for item in (live, plan, mail):
@@ -172,14 +177,14 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
         account_id = self._account("snapshot-mail-execute@example.test", email_source="cloudflare")
         snapshot = _ConfigSnapshot({}, revision=703)
         with (
-            patch.object(deactivation_mail_service, "get_config_snapshot", return_value=snapshot),
-            patch.object(deactivation_mail_service, "_LOOKBACK_DAYS", 123),
+            patch.object(mail_settings, "get_config_snapshot", return_value=snapshot),
+            patch.object(mail_settings, "_LOOKBACK_DAYS", 123),
         ):
             submitted = deactivation_mail_service.enqueue(account_id, trigger="manual")
 
         with (
-            patch.object(deactivation_mail_service, "_LOOKBACK_DAYS", 1),
-            patch.object(deactivation_mail_service, "scan_cloudflare_deactivation", return_value={
+            patch.object(mail_settings, "_LOOKBACK_DAYS", 1),
+            patch.object(single_scan, "scan_cloudflare_deactivation", return_value={
                 "ok": True,
                 "detected": False,
                 "checked_at": "2026-09-14T12:00:00Z",
@@ -938,12 +943,12 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
         }
         with (
             patch.object(
-                deactivation_mail_service,
-                "scan_hme_deactivation",
+                forward_imap,
+                "scan_openai_deactivation",
                 side_effect=AssertionError("HME aliases must use the bulk scanner"),
             ) as per_alias,
             patch.object(
-                deactivation_mail_service,
+                hme_scan,
                 "scan_hme_deactivation_bulk",
                 return_value=results,
             ) as bulk_scan,
@@ -953,7 +958,7 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
                 side_effect=AssertionError("native HME must not create legacy tasks"),
             ),
             patch.object(
-                deactivation_mail_service,
+                reporting,
                 "TaskReporter",
                 side_effect=AssertionError("native HME must use structured events"),
             ),
@@ -1011,7 +1016,7 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
         }
 
         with patch.object(
-            deactivation_mail_service,
+            hme_scan,
             "scan_hme_deactivation_bulk",
             return_value=results,
         ) as bulk_scan:
@@ -1046,7 +1051,7 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
         first_id = self._account("partial-first@icloud.example", email_source="icloud_hide")
         second_id = self._account("partial-second@icloud.example", email_source="icloud_hide")
         with patch.object(
-            deactivation_mail_service,
+            hme_scan,
             "scan_hme_deactivation_bulk",
             return_value={
                 "partial-first@icloud.example": {
@@ -1095,7 +1100,7 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
             }
 
         with patch.object(
-            deactivation_mail_service,
+            hme_scan,
             "scan_hme_deactivation_bulk",
             side_effect=scan_then_cancel,
         ) as bulk_scan:
@@ -1158,13 +1163,13 @@ class MaintenanceDurableGatewayTests(PostgresTestCase):
             email_source="cloudflare",
         )
         with (
-            patch.object(deactivation_mail_service, "scan_cloudflare_deactivation", return_value={
+            patch.object(single_scan, "scan_cloudflare_deactivation", return_value={
                 "detected": False,
                 "checked_at": "2026-09-14T12:00:00+00:00",
                 "confidence": "none",
             }),
             patch.object(deactivation_mail_service.account_task_store, "create_task", side_effect=AssertionError("legacy task")),
-            patch.object(deactivation_mail_service, "TaskReporter", side_effect=AssertionError("legacy reporter")),
+            patch.object(reporting, "TaskReporter", side_effect=AssertionError("legacy reporter")),
         ):
             submitted = deactivation_mail_service.enqueue(account_id, trigger="manual")
             self.assertTrue(submitted["accepted"])

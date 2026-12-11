@@ -57,7 +57,7 @@ class TaskRunningQueryRoutingTests(unittest.TestCase):
                 store._common.postgres_store, "qualified",
                 side_effect=lambda name: f'"offline"."{name}"',
             ))
-            stack.enter_context(patch.object(store, "_attach_plan_failure_summaries"))
+            stack.enter_context(patch("core.storage.operations.task_listing._attach_plan_failure_summaries"))
             stack.enter_context(patch.object(store._common, "_attach_admission_wait"))
             stack.enter_context(patch.object(store.bulk_execution, "attach_context"))
             response = store.list_tasks(**kwargs)

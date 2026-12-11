@@ -53,12 +53,9 @@ def registration_admission_class(job: Mapping | None = None, *, driver: str | No
 
 def pending_jobs() -> list[dict]:
     """读取全部可派发批次，按类型、批次轮转，避免旧大批次遮挡其他任务。"""
-    jobs = records.list_rows(
-        records.JOBS,
-        where='"status" = %s AND COALESCE(data->>\'registration_dispatch_ready\', '
-              'data->\'data\'->>\'registration_dispatch_ready\', \'true\') <> \'false\'',
-        params=("pending",), order_by="id",
-    )
+    from core.storage.registration.dispatch_reads import pending_jobs as read_pending_jobs
+
+    jobs = read_pending_jobs()
     for job in jobs:
         job["task_type"] = registration_admission_class(job)
         job["batch_key"] = f"registration:{job.get('batch_id') or job['id']}"
