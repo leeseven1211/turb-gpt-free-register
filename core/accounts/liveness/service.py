@@ -6,7 +6,7 @@ import logging
 import sys
 import threading
 import time
-import uuid
+import uuid as uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -17,7 +17,7 @@ from core.operations.runtime import OperationCancelled
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
-from core.accounts.liveness import native_submission, proxy_policy, settings, submission
+from core.accounts.liveness import native_submission, proxy_policy, refresh_receipts, settings, submission, writeback
 from core.accounts.liveness.durable_tasks import (
     _handle_live_operation as _handle_live_operation,
     _retry_live_check_operation as _retry_live_check_operation,
@@ -28,11 +28,13 @@ from core.accounts.liveness.durable_tasks import (
     start_dispatcher as start_dispatcher,
     start_maintenance_dispatcher as start_maintenance_dispatcher,
 )
+from core.accounts.liveness.execution_cleanup import _finish_execution_cleanup
 from core.accounts.liveness.inline import (
     is_checking as is_checking,
     queue_settings as queue_settings,
     run_account_live_check_inline as run_account_live_check_inline,
 )
+from core.accounts.liveness.ordinary_probe import _probe_saved_access_token
 from core.accounts.liveness.protocol.legacy import check_account_liveness, log_path
 from core.accounts.liveness.proxy_policy import (
     _token_probe_retryable as _token_probe_retryable,
@@ -43,13 +45,13 @@ from core.accounts.liveness.refresh_outcomes import (
     _is_proxy_transport_failure,
     _mark_refresh_reconcile_required,
     _refresh_exception_is_unknown,
-    _refresh_result_before_remote_boundary,
+    _refresh_result_before_remote_boundary as _refresh_result_before_remote_boundary,
     _refresh_result_is_no_mail,
-    _refresh_result_is_rejected,
+    _refresh_result_is_rejected as _refresh_result_is_rejected,
     _refresh_result_is_temporary_mailbox_failure,
     _refresh_result_is_unknown,
-    _refresh_result_not_submitted,
-    _unknown_refresh_response_observed,
+    _refresh_result_not_submitted as _refresh_result_not_submitted,
+    _unknown_refresh_response_observed as _unknown_refresh_response_observed,
 )
 from core.accounts.liveness.reporting import (
     _ReporterAdapter as _BaseReporterAdapter,
@@ -399,20 +401,10 @@ def _run_live_check(
     reuse_session: bool | None = None,
 ) -> dict:
     def save_result(account_id, result):
-        from core.accounts.email_invalid import mark_invalid_email_result
-        from core.auth.browser.auth_context import CancellationRequested
-
-        saved = result_writer(result) if callable(result_writer) else db.update_account_liveness(account_id, result)
-        if saved:
-            try:
-                mark_invalid_email_result(
-                    account_id, email, result, operation_context=operation_context,
-                    checkpoint=lambda: _checkpoint(operation_context, "邮箱失效事实写入前检查任务状态"),
-                )
-            except CancellationRequested as exc:
-                # 认证层取消统一交回既有维护任务取消收口，不能降为存储或驱动故障。
-                raise OperationCancelled(str(exc) or "用户手动停止维护任务") from exc
-        return saved
+        return writeback._save_live_result(
+            _SUBMISSION_ENTRY, account_id, result, email=email, operation_context=operation_context,
+            result_writer=result_writer,
+        )
 
     refresh_authenticated_hook = on_authenticated
     if force_refresh and callable(on_authenticated):
@@ -696,163 +688,23 @@ def _run_live_check(
                     )
         saved_access_token = str(account.get("access_token") or "").strip()
         saved_claims = token_claims(saved_access_token) if saved_access_token else {}
-        last_probe_error = ""
-        last_probe_error_category = None
-        last_probe_http_status = None
 
         def invoke_refresh_once(call, *, driver_name: str):
-            """在网络预检完成后建立远端请求边界，并执行一次刷新。"""
-            nonlocal refresh_boundary, last_unsubmitted_boundary
-            from core.network.at_transport_recovery import AtRecoveryTimeout, network_failure
-
-            if operation_context is None:
-                return call(None)
-            prior_unknown = bool(refresh_boundary and refresh_boundary.get("receipt_outcome") in {
-                "unknown", "response_received", "local_commit_required",
-            })
-
-            def begin_remote_request() -> None:
+            def publish_boundary(boundary):
                 nonlocal refresh_boundary
-                if refresh_boundary is not None:
-                    return
-                request_id = f"token-refresh:{operation_context.run_id}:{uuid.uuid4().hex}"
-                # 只有匿名网络预检完成后才持久化边界；不记录 Token、密码、代理或原始响应。
-                operation_context.remote_request_started(
-                    "token_refresh",
-                    request_id=request_id,
-                    detail={
-                        "driver": str(driver_name or "unknown"),
-                        "trigger": str(trigger or "manual"),
-                        "protocol_version": _refresh_protocol_version(driver_name),
-                    },
-                )
-                refresh_boundary = {
-                    "action": "token_refresh",
-                    "request_id": request_id,
-                    "receipt_outcome": "started",
-                    "pending_confirmation": False,
-                }
-            try:
-                remote_result = call(begin_remote_request)
-                # 兼容适配器和未调用回调的测试替身保持保守策略：只有明确的预检错误
-                # 才不打开“结果未知”的安全栅栏。
-                if refresh_boundary is None and not _refresh_result_before_remote_boundary(remote_result):
-                    begin_remote_request()
-            except account_task_store.OperationLeaseLost:
-                raise
-            except AtRecoveryTimeout:
-                raise
-            except OperationCancelled as exc:
-                _record_refresh_receipt(
-                    operation_context,
-                    refresh_boundary,
-                    "unknown",
-                    {"response_observed": False, "cancelled": True},
-                )
-                raise exc
-            except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
-                raise
-            except Exception as exc:
-                if refresh_boundary is None:
-                    # 适配器未报告阶段就抛错时，保守地按远端结果未知处理。
-                    begin_remote_request()
-                transport_failure = network_failure(error=exc) if force_refresh else None
-                _record_refresh_receipt(
-                    operation_context,
-                    refresh_boundary,
-                    "unknown",
-                    {
-                        "response_observed": bool((transport_failure or {}).get("response_observed")),
-                        "exception_type": type(exc).__name__,
-                    },
-                )
-                return _mark_refresh_reconcile_required(
-                    {
-                        "error": "refresh_driver_exception",
-                        "error_category": "network" if transport_failure else "runtime",
-                        "auth_diagnostics": {
-                            "operation": "protocol_v3_auth" if driver_name == "protocol_v3" else "protocol_v2_auth",
-                            "failure_kind": "runtime_exception",
-                            "exception_type": type(exc).__name__[:80],
-                            **(transport_failure or {}),
-                        },
-                    },
-                )
+                refresh_boundary = boundary
 
-            if not isinstance(remote_result, dict):
-                _record_refresh_receipt(
-                    operation_context,
-                    refresh_boundary,
-                    "unknown",
-                    {"response_observed": True, "response_type": type(remote_result).__name__},
-                )
-                return _mark_refresh_reconcile_required({"error": "refresh_result_invalid"})
-            if _refresh_result_not_submitted(remote_result):
-                if prior_unknown:
-                    reporter.note(
-                        stage="authenticate", message="本轮尚未派发认证请求，前次未知回执继续保留",
-                        detail={"attempt_not_submitted": True, "previous_receipt_preserved": True},
-                    )
-                    return _mark_refresh_reconcile_required(remote_result)
-                _record_refresh_receipt(
-                    operation_context, refresh_boundary, "not_submitted",
-                    {
-                        "mutation_submitted": False,
-                        "action_dispatched": False,
-                        "cause_code": _safe_refresh_cause_code(remote_result),
-                    },
-                )
-                # 旧认证没有提交，浏览器兜底应建立自己的全新 intent。
+            def close_unsubmitted_boundary():
+                nonlocal refresh_boundary, last_unsubmitted_boundary
                 last_unsubmitted_boundary = refresh_boundary
                 refresh_boundary = None
-                return remote_result
-            if _refresh_result_is_unknown(remote_result) and not _refresh_result_before_remote_boundary(remote_result):
-                _record_refresh_receipt(
-                    operation_context,
-                    refresh_boundary,
-                    "unknown",
-                    {"response_observed": _unknown_refresh_response_observed(remote_result), "status": remote_result.get("status")},
-                )
-                return _mark_refresh_reconcile_required(remote_result)
-            if remote_result.get("ok") and str(remote_result.get("access_token") or "").strip():
-                _record_refresh_receipt(
-                    operation_context,
-                    refresh_boundary,
-                    "response_received",
-                    {
-                        "response_observed": True,
-                        "remote_result_confirmed": True,
-                        "status": remote_result.get("status"),
-                    },
-                )
-                return remote_result
-            if _refresh_result_is_rejected(remote_result):
-                if prior_unknown:
-                    reporter.note(
-                        stage="authenticate", message="本轮认证被拒绝，前次未知回执继续保留",
-                        detail={"attempt_rejected": True, "previous_receipt_preserved": True},
-                    )
-                    return _mark_refresh_reconcile_required(remote_result)
-                _record_refresh_receipt(
-                    operation_context,
-                    refresh_boundary,
-                    "rejected",
-                    {
-                        "response_observed": True,
-                        "status": remote_result.get("status"),
-                        "error_code": remote_result.get("error_code") or remote_result.get("error"),
-                    },
-                )
-                return remote_result
-            if _refresh_result_before_remote_boundary(remote_result):
-                return _mark_refresh_reconcile_required(remote_result) if prior_unknown else remote_result
-            _record_refresh_receipt(
-                operation_context,
-                refresh_boundary,
-                "unknown",
-                {"response_observed": _unknown_refresh_response_observed(remote_result), "status": remote_result.get("status")},
+
+            return refresh_receipts.invoke_refresh_once(
+                sys.modules[__name__], call, driver_name=driver_name,
+                operation_context=operation_context, trigger=trigger, force_refresh=force_refresh, reporter=reporter,
+                current_boundary=lambda: refresh_boundary, publish_boundary=publish_boundary,
+                close_unsubmitted_boundary=close_unsubmitted_boundary,
             )
-            return _mark_refresh_reconcile_required(remote_result)
 
         def invoke_refresh(call, *, driver_name: str):
             """仅 AT 自动恢复网络故障，同一 Run 的历史未知回执不阻断换线登录。"""
@@ -990,142 +842,14 @@ def _run_live_check(
                 route = {}
 
         probe_diagnostic = None
-        if saved_access_token and not force_refresh:
-            probe_attempts = 4 if proxy is None else 1
-            _append_log(email, "[查活] 优先验证现有 accessToken；有效则无需重复发送邮箱验证码")
-            for attempt in range(1, probe_attempts + 1):
-                _checkpoint(operation_context)
-                selected_proxy = acquire_retry_route(attempt) if proxy is None else acquire_explicit_route()
-                reporter.stage(
-                    "access_token",
-                    "running",
-                    message="优先在线验证现有 AT；有效则不发送邮箱验证码",
-                    detail={
-                        "attempt_no": attempt,
-                        "token_expires_at": saved_claims.get("token_expires_at"),
-                    },
-                )
-                probe = run_probe(
-                    driver=selected_live_check_driver,
-                    probe=check_account_plan,
-                    token=saved_access_token,
-                    proxy=selected_proxy,
-                    email=email,
-                    max_attempts=1,
-                    browser_probe=_browser_live_check_probe,
-                    context_recorder=auth_context_recorder,
-                    route_context=route,
-                )
-                try:
-                    last_probe_http_status = int(probe.get("http_status"))
-                except (TypeError, ValueError):
-                    last_probe_http_status = None
-                last_probe_error_category = probe.get("error_category")
-                probe_diagnostic = probe
-                if probe.get("ok"):
-                    result = {
-                        "ok": True,
-                        "status": "live",
-                        "checked_at": datetime.now().isoformat(timespec="seconds"),
-                        "http_status": last_probe_http_status or 200,
-                        "access_token": saved_access_token,
-                        "session": {
-                            "account": {"planType": probe.get("current_plan_type")},
-                        },
-                        "proxy_used": selected_proxy or None,
-                        "validation_method": "access_token",
-                        "live_check_driver": probe.get("live_check_driver") or selected_live_check_driver,
-                    }
-                    _append_log(
-                        email,
-                        f"[查活] accessToken 验证成功：HTTP {probe.get('http_status') or 200} "
-                        f"plan={probe.get('current_plan_type') or 'unknown'}",
-                    )
-                    reporter.stage(
-                        "access_token",
-                        "success",
-                        message="AT 在线验证成功",
-                        detail={
-                            "http_status": probe.get("http_status") or 200,
-                            "plan": probe.get("current_plan_type") or "unknown",
-                        },
-                    )
-                    break
-
-                unusable_code = detect_account_unusable_text(
-                    f"{probe.get('error') or ''} {probe.get('response_preview') or ''}"
-                )
-                if unusable_code:
-                    result = {
-                        "ok": False,
-                        "status": "deactivated",
-                        "checked_at": datetime.now().isoformat(timespec="seconds"),
-                        "error": unusable_code,
-                        "http_status": last_probe_http_status,
-                        "validation_method": "access_token",
-                        "error_category": probe.get("error_category"),
-                        "live_check_driver": probe.get("live_check_driver") or selected_live_check_driver,
-                    }
-                    break
-
-                _append_log(
-                    email,
-                    f"[查活] accessToken 验证未通过（{attempt}/{probe_attempts}）："
-                    f"{str(probe.get('error') or '未知错误')[:220]}",
-                )
-                last_probe_error = str(probe.get("error") or "现有 accessToken 无法验证")[:220]
-                reporter.note(
-                    stage="access_token",
-                    level="WARNING",
-                    message=f"AT 在线验证未通过（{attempt}/{probe_attempts}）",
-                    detail={
-                        "http_status": probe.get("http_status"),
-                        "error_category": probe.get("error_category"),
-                        "error": probe.get("error"),
-                    },
-                )
-                if not _token_probe_retryable(probe) or attempt >= probe_attempts:
-                    _append_log(email, "[查活] 现有 Token 无法确认状态；不会自动登录，请单独点击“刷新AT”")
-                    break
-
-            if result is None:
-                probe_driver = probe.get("live_check_driver") or selected_live_check_driver
-                reporter.stage(
-                    "access_token", "failed", "AT 在线验证未通过",
-                    level="ERROR",
-                    detail={
-                        "http_status": last_probe_http_status,
-                        "error_category": last_probe_error_category,
-                        "error": last_probe_error,
-                    },
-                )
-                result = {
-                    "ok": False,
-                    "status": "failed",
-                    "checked_at": datetime.now().isoformat(timespec="seconds"),
-                    "error": "现有 accessToken 已过期或失效，请点击“刷新AT”",
-                    "http_status": last_probe_http_status,
-                    "validation_method": "access_token",
-                    "probe_error": last_probe_error,
-                    "error_category": probe.get("error_category"),
-                    "live_check_driver": probe_driver,
-                    "token_expired": bool(
-                        probe.get("token_expired") is True
-                        or probe.get("needs_live_check") is True
-                        or saved_claims.get("token_expired") is True
-                    ),
-                    "needs_live_check": bool(probe.get("needs_live_check")),
-                }
-        elif not force_refresh:
-            result = {
-                "ok": False,
-                "status": "failed",
-                "checked_at": datetime.now().isoformat(timespec="seconds"),
-                "error": "账号没有 accessToken，请点击“刷新AT”后再查活",
-                "validation_method": "access_token",
-            }
-            probe_diagnostic = {"error": "access_token_missing"}
-            reporter.stage("access_token", "failed", result["error"], level="ERROR", detail={"validation_method": "access_token"})
+        if not force_refresh:
+            result, probe_diagnostic = _probe_saved_access_token(
+                _SUBMISSION_ENTRY, saved_access_token=saved_access_token, saved_claims=saved_claims,
+                proxy=proxy, email=email, selected_live_check_driver=selected_live_check_driver,
+                operation_context=operation_context, auth_context_recorder=auth_context_recorder,
+                reporter=reporter, acquire_retry_route=acquire_retry_route,
+                acquire_explicit_route=acquire_explicit_route, current_route=lambda: route,
+            )
 
         if result is None:
             reporter.note(
@@ -1372,40 +1096,10 @@ def _run_live_check(
             "network_route": route.get("network_route"),
             "proxy_used": route.get("proxy_used"),
         })
-        try:
-            writeback_ok = bool(save_result(account_id, result))
-        except (OperationCancelled, account_task_store.OperationLeaseLost, account_task_store.OperationAccountDeactivated,
-                *account_task_store.SETTLEMENT_CONTROL_ERRORS):
-            raise
-        except Exception:
-            if refresh_boundary and refresh_boundary.get("pending_confirmation"):
-                _record_refresh_receipt(
-                    operation_context,
-                    refresh_boundary,
-                    "local_commit_required",
-                    {
-                        "remote_result_confirmed": True,
-                        "local_business_writeback_confirmed": False,
-                        "local_readback_confirmed": False,
-                        "response_observed": True,
-                    },
-                )
-            raise
-        if refresh_boundary and refresh_boundary.get("pending_confirmation"):
-            refresh_confirmed = _confirm_refresh_receipt(
-                context=operation_context,
-                boundary=refresh_boundary,
-                result=result,
-                account_id=account_id,
-                writeback_ok=writeback_ok,
-            )
-            if not refresh_confirmed:
-                try:
-                    save_result(account_id, result)
-                except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
-                    raise
-                except Exception:
-                    logger.exception("[查活] 远端刷新未确认状态写回失败: account_id=%s", account_id)
+        writeback_ok = writeback._writeback_live_result(
+            _SUBMISSION_ENTRY, account_id, result, operation_context=operation_context,
+            refresh_boundary=refresh_boundary, save_result=save_result,
+        )
         if force_refresh:
             _report_refresh_finished(
                 reporter, result, selected_refresh_driver, report_roxy_password=_report_roxy_password_evidence,
@@ -1598,22 +1292,12 @@ def _run_live_check(
         )
         return result
     finally:
-        if account_route is not None:
-            if _is_proxy_transport_failure(result) or force_refresh and final_network_failure:
-                account_route.release(reason=f"live-check-{account_id}", fault=True)
-            else:
-                account_route.release(reason=f"live-check-{account_id}")
-        with _LOCK:
-            _RUNNING.discard(int(account_id))
-        if release_queue_slot:
-            _QUEUE_SLOTS.release()
-        if debug_activation is not None:
-            from core.operations import debug as operation_debug
-
-            operation_debug.deactivate(
-                debug_activation,
-                status="cancelled" if debug_cancelled else "success" if (result or {}).get("ok") else "failed",
-            )
+        _finish_execution_cleanup(
+            _SUBMISSION_ENTRY, account_id=account_id, account_route=account_route,
+            result=result, force_refresh=force_refresh, final_network_failure=final_network_failure,
+            release_queue_slot=release_queue_slot, debug_activation=debug_activation,
+            debug_cancelled=debug_cancelled,
+        )
 
 
 def _cancel_unclaimed_native_run(run_id: int | None, reason: str) -> None:
