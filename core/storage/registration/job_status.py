@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from core.storage import postgres as postgres_store, records as record_store
+from core.storage import postgres as postgres_store
+from core.storage import records as record_store
 from core.storage.registration.job_legacy_callbacks import _patch_job, _registration_now, _sync_operation_job
 
 
@@ -161,3 +162,42 @@ def cancel_pending_jobs(*, batch_id: str | None = None) -> int:
     for row in cancelled_rows:
         _sync_operation_job(int(row["id"]))
     return len(cancelled_rows)
+
+
+def cancel_pending_jobs_many(
+    job_ids: Iterable[int] | None = None,
+    *,
+    batch_id: str | None = None,
+) -> int:
+    """收口仍待执行的注册 Job 和 RegistrationRun，保留业务 Attempt。"""
+    from core import db
+    from core.storage.operations.projection_registration_run import _project_cancelled_registration_jobs
+
+    where = '"status" = %s'
+    params: list[Any] = ["pending"]
+    if job_ids is not None:
+        ids = list(dict.fromkeys(int(job_id) for job_id in job_ids))
+        if not ids:
+            return 0
+        where += " AND id = ANY(%s)"
+        params.append(ids)
+    if batch_id is not None:
+        where += ' AND "batch_id" = %s'
+        params.append(batch_id)
+
+    completed_at = db._registration_now()
+    error_message = "用户手动取消"
+    with record_store.transaction() as conn:
+        cancelled = record_store.patch_rows_where_returning(
+            record_store.JOBS,
+            changes={"status": "cancelled", "completed_at": completed_at, "error_message": error_message},
+            where=where,
+            params=params,
+            conn=conn,
+            id_only=True,
+        )
+        ids = [row["id"] for row in cancelled]
+        db._cancel_queued_registration_runs(conn, ids, completed_at=completed_at, error_message=error_message)
+    if ids:
+        _project_cancelled_registration_jobs(ids, completed_at=completed_at, error_message=error_message)
+    return len(ids)

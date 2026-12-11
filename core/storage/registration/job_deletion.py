@@ -70,3 +70,71 @@ def delete_jobs(job_ids: list[int], *, delete_log: bool = True, allow_running: b
             except Exception:
                 pass
     return rows, skipped
+
+
+def delete_registration_jobs_many(job_ids: list[int]) -> tuple[list[dict], list[dict]]:
+    """删除本地 Job，保留已关联的 RegistrationRun 及其历史标识。"""
+    ids = sorted(set(job_ids))
+    if not ids:
+        return [], []
+
+    from core import db
+    from core.storage import postgres, registration
+    from core.storage.operations import projection
+    from core.storage.operations.projection_registration_run import _project_cancelled_registration_jobs
+
+    registration.init()
+    jobs = postgres.qualified(record_store.JOBS.name)
+    runs = postgres.qualified("registration_runs")
+    with record_store.transaction() as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT id,status FROM {jobs} WHERE id = ANY(%s) ORDER BY id FOR UPDATE",
+            (ids,),
+        )
+        selected = {row["id"]: row["status"] for row in cur.fetchall()}
+        cur.execute(
+            f"SELECT job_id,status FROM {runs} WHERE job_id = ANY(%s) ORDER BY job_id FOR UPDATE",
+            (ids,),
+        )
+        run_statuses = {row["job_id"]: row["status"] for row in cur.fetchall()}
+        protected = {
+            job_id for job_id, status in selected.items()
+            if status in {"running", "stopping"} or run_statuses.get(job_id) == "running"
+        }
+        eligible = selected.keys() - protected
+        pending = [job_id for job_id in eligible if selected[job_id] == "pending"]
+        completed_at = db._registration_now()
+        reason = "用户删除排队任务"
+        db._cancel_queued_registration_runs(conn, pending, completed_at=completed_at, error_message=reason)
+        if eligible:
+            cur.execute(
+                f"""UPDATE {runs}
+                    SET data=data || jsonb_build_object('deleted_job_id', job_id), job_id=NULL
+                    WHERE job_id = ANY(%s)""",
+                (sorted(eligible),),
+            )
+            deleted = record_store.delete_rows_where_returning(
+                record_store.JOBS, where="id = ANY(%s)", params=(sorted(eligible),), conn=conn,
+            )
+        else:
+            deleted = []
+
+    if pending:
+        _project_cancelled_registration_jobs(pending, completed_at=completed_at, error_message=reason)
+    if deleted:
+        try:
+            projection.mark_registration_jobs_deleted(row["id"] for row in deleted)
+        except Exception:
+            projection.logger.exception("标记批量注册任务来源已删除失败")
+    for row in deleted:
+        if row.get("log_file"):
+            try:
+                task_run_log.resolve_path(str(row["log_file"])).unlink(missing_ok=True)
+            except (OSError, ValueError):
+                projection.logger.warning("删除注册任务 #%s 日志失败", row["id"])
+
+    skipped = [
+        {"id": job_id, "reason": "运行中，不能删除" if job_id in protected else "任务不存在"}
+        for job_id in ids if job_id not in eligible
+    ]
+    return deleted, skipped

@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from core.operations.stages import normalize_stage
-from core.storage import postgres as postgres_store, records as record_store
+from core.storage import postgres as postgres_store
+from core.storage import records as record_store
 from core.storage.operations import common as _common
 from core.storage.operations.projection_registration_attempt import _next_registration_actions
 
@@ -133,3 +134,56 @@ def _refresh_registration_task_latest_run(
         from core.storage.operations import registration_completion
 
         registration_completion.reconcile(cur, int(latest["id"]), enqueue_projection=False)
+
+
+def _project_cancelled_registration_jobs(ids: list[int], *, completed_at: str, error_message: str) -> None:
+    """更新已有兼容投影，保持 Job/RegistrationRun 为实际取消来源。"""
+    from core.storage.operations import projection, schema
+
+    schema.init_operation_schema()
+    source_ids = [str(job_id) for job_id in ids]
+    task_table = _common._table("operation_tasks")
+    run_table = _common._table("operation_runs")
+
+    def write():
+        with _common._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"""
+                WITH locked_tasks AS MATERIALIZED (
+                    SELECT task.id
+                    FROM {task_table} task
+                    WHERE EXISTS (
+                        SELECT 1 FROM {run_table} run
+                        WHERE run.task_id=task.id AND run.source_system='registration_jobs'
+                          AND run.source_id = ANY(%s) AND run.status='queued'
+                    )
+                    ORDER BY task.id FOR UPDATE OF task
+                ), cancelled AS (
+                    UPDATE {run_table} run
+                    SET status='cancelled', progress_stage='complete',
+                        completed_at=%s, error_message=%s
+                    FROM locked_tasks task
+                    WHERE run.task_id=task.id AND run.source_system='registration_jobs' AND run.source_id = ANY(%s)
+                      AND run.status='queued'
+                    RETURNING run.id, run.task_id
+                )
+                UPDATE {task_table} task
+                SET status='cancelled', current_stage='complete', completed_at=%s,
+                    error_message=%s, updated_at=now()
+                FROM cancelled
+                WHERE task.id=cancelled.task_id AND task.last_run_id=cancelled.id
+                  AND task.status='queued'
+                RETURNING task.batch_id
+                """,
+                (source_ids, completed_at, error_message, source_ids, completed_at, error_message),
+            )
+            return sorted({int(row["batch_id"]) for row in cur.fetchall() if row["batch_id"] is not None})
+
+    try:
+        batch_ids = projection._run_projection_write_with_retry(write, operation_name="cancel_pending_jobs_many")
+        for batch_id in batch_ids:
+            projection.enqueue_batch_projection(
+                batch_id, reason="registration_jobs_cancelled", source_system="registration_jobs",
+            )
+    except Exception:
+        projection.logger.exception("同步批量取消注册任务投影失败")
