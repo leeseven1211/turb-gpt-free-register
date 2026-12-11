@@ -88,6 +88,8 @@ Team 全局样式入口按原级联顺序导入 `styles/` 分片，基础控件�
 
 ## 4. 与统一规范的差距
 
+- **Team 列表修改每页条数。** 公共分页组件先提交第 1 页，再提交新条数。工作区、成员和邀请列表分别响应两个事件，可能先请求旧条数的首页，再请求新条数的首页。常规列表读取缺少越界补读，工作区删除后的刷新另有页码校正。[分页组件](../../frontend/src/components/ListPagination.vue) · [工作区](../../frontend/src/features/teams/useTeamsList.ts) · [成员](../../frontend/src/features/teams/useTeamMembersList.ts) · [邀请](../../frontend/src/features/teams/useTeamInvitationsList.ts)
+- **Team 列表回车搜索。** 工作区、成员和邀请会立即查询，已有的输入防抖仍可到点再次请求。[工作区](../../frontend/src/features/teams/useTeamsList.ts) · [成员](../../frontend/src/features/teams/useTeamMembersList.ts) · [邀请](../../frontend/src/features/teams/useTeamInvitationsList.ts)
 - **候选弹窗回车搜索。** 回车会立即读取，但不会取消已排定的 260ms 输入防抖，因此计时到点后仍可能再次读取。本次职责拆分保留原时序，取消重复读取需作为独立行为修正。[候选查询](../../frontend/src/features/teams/useTeamCandidatesQuery.ts) · [筛选栏](../../frontend/src/features/teams/TeamCandidateFilters.vue)
 - **候选账号 ID 搜索。** 输入框提示可搜索 `#ID`，实际查询按去除首尾空白后的原字符串精确匹配账号 ID，不去掉 `#` 或前导零。当前按 ID 查询应输入不带 `#`、不补前导零的数字；邮箱仍按输入值模糊匹配。本次保留原语义，提示与查询的统一需单独处理。[筛选栏提示](../../frontend/src/features/teams/TeamCandidateFilters.vue) · [后端匹配](../../core/teams/queries.py)
 - **注册旧日志详情可见性。** 文档隐藏、关闭详情或卸载会取消读取；仅切换离开注册菜单不单独取消旧详情读取。[日志详情](../../frontend/src/features/registration/useRegistrationDetail.ts) · [生命周期协调](../../frontend/src/features/registration/useRegistration.ts)
