@@ -17,7 +17,7 @@ from core.operations.runtime import OperationCancelled
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
-from core.accounts.liveness import native_submission, submission
+from core.accounts.liveness import native_submission, proxy_policy, settings, submission
 from core.accounts.liveness.durable_tasks import (
     _handle_live_operation as _handle_live_operation,
     _retry_live_check_operation as _retry_live_check_operation,
@@ -34,6 +34,11 @@ from core.accounts.liveness.inline import (
     run_account_live_check_inline as run_account_live_check_inline,
 )
 from core.accounts.liveness.protocol.legacy import check_account_liveness, log_path
+from core.accounts.liveness.proxy_policy import (
+    _token_probe_retryable as _token_probe_retryable,
+    _at_network_recovery_policy as _at_network_recovery_policy,
+    _is_retryable_account_proxy_acquisition_error as _is_retryable_account_proxy_acquisition_error,
+)
 from core.accounts.liveness.refresh_outcomes import (
     _is_proxy_transport_failure,
     _mark_refresh_reconcile_required,
@@ -62,6 +67,10 @@ from core.accounts.liveness.result_projection import (
     _safe_refresh_auth_diagnostics,
     _safe_refresh_cause_code,
 )
+from core.accounts.liveness.settings import (
+    _REFRESH_AT_VERSIONS_BY_INTERNAL_DRIVER as _REFRESH_AT_VERSIONS_BY_INTERNAL_DRIVER,
+    _snapshot_value as _snapshot_value,
+)
 from core.accounts.liveness.submission import (
     LIVE_CONFIG_ALLOWLIST as LIVE_CONFIG_ALLOWLIST,
     _missing_access_token_error as _missing_access_token_error,
@@ -80,15 +89,12 @@ from core.operations.executor import executor as _EXECUTOR
 
 logger = logging.getLogger('core.live_check_service')
 
-# 受理按调用读取旧入口的依赖，内联继续共享本进程的查活集合和队列许可。
+# 迁出的逻辑按调用读取旧入口的依赖，共享本进程的查活集合与队列许可。
 _SUBMISSION_ENTRY = sys.modules[__name__]
 _QUEUE_LIMIT = 500
 _QUEUE_SLOTS = threading.BoundedSemaphore(_QUEUE_LIMIT)  # synchronous inline compatibility only
 _RUNNING: set[int] = set()
 _LOCK = threading.Lock()
-_REFRESH_AT_VERSIONS_BY_INTERNAL_DRIVER = {
-    driver: version for version, driver in REFRESH_AT_INTERNAL_DRIVERS.items()
-}
 
 
 def _refresh_execution_runner(driver: str):
@@ -107,12 +113,6 @@ def _refresh_execution_runner(driver: str):
             "refresh_at", "protocol", protocol_version=_REFRESH_AT_VERSIONS_BY_INTERNAL_DRIVER[driver],
         )
     return registry.resolve_operation_runner(binding)
-
-
-def _snapshot_value(snapshot, key: str, default=None):
-    if isinstance(snapshot, dict) and key in snapshot:
-        return snapshot[key]
-    return default
 
 
 def _resolve_at_refresh_country(*, account_id: int, email: str, config_snapshot: dict | None) -> str:
@@ -239,86 +239,16 @@ def _append_log(email: str, line: str, *, clear: bool = False) -> None:
         f.write(f"{stamp} [INFO] {line}\n")
 
 
-def _token_probe_retryable(result: dict) -> bool:
-    """只有网络/风控类结果才值得换线路；查活不会因 Token 失效自动重登录。"""
-    if result.get("needs_live_check") or result.get("token_expired") is True:
-        return False
-    status = result.get("http_status")
-    if status is None:
-        return True
-    try:
-        status = int(status)
-    except (TypeError, ValueError):
-        return False
-    return status in {403, 408, 409, 425, 429} or status >= 500
-
-
 def _roxy_fallback_enabled(config_snapshot: dict | None = None) -> bool:
-    # 通过 config.proxy 读取，保证 WebUI 写入 .env 后 reload_all() 能立即生效。
-    if config_snapshot is not None:
-        return bool(_snapshot_value(config_snapshot, "roxy_fallback_enabled", True))
-    from config import proxy as proxy_config
-
-    return bool(getattr(proxy_config, "LIVE_CHECK_ROXY_FALLBACK_ENABLED", True))
+    return settings._roxy_fallback_enabled(_SUBMISSION_ENTRY, config_snapshot)
 
 
 def _account_action_proxy_retry_limit(config_snapshot: dict | None = None) -> int:
-    """读取账号动作代理申请的额外换线次数。"""
-    if config_snapshot is not None:
-        try:
-            value = int(_snapshot_value(config_snapshot, "proxy_retry_limit", 2) or 0)
-        except (TypeError, ValueError):
-            value = 2
-        return max(0, min(3, value))
-    try:
-        from config import proxy as proxy_config
-
-        value = int(getattr(proxy_config, "ACCOUNT_ACTION_PROXY_RETRIES", 2) or 0)
-    except (TypeError, ValueError, ImportError):
-        value = 2
-    return max(0, min(3, value))
+    return proxy_policy._account_action_proxy_retry_limit(_SUBMISSION_ENTRY, config_snapshot)
 
 
 def _account_action_proxy_retry_delay(config_snapshot: dict | None = None) -> float:
-    if config_snapshot is not None:
-        try:
-            value = float(_snapshot_value(config_snapshot, "proxy_retry_delay", 1.0) or 0.0)
-        except (TypeError, ValueError):
-            value = 1.0
-        return max(0.0, min(10.0, value))
-    try:
-        from config import proxy as proxy_config
-
-        value = float(getattr(proxy_config, "ACCOUNT_ACTION_PROXY_RETRY_DELAY", 1.0) or 0)
-    except (TypeError, ValueError, ImportError):
-        value = 1.0
-    return max(0.0, min(10.0, value))
-
-
-def _at_network_recovery_policy(config_snapshot: dict | None) -> tuple[int, float]:
-    """冻结本 Run 的额外换线次数和网络恢复总预算。"""
-    from config import account as account_config
-
-    def number(key, attribute, default):
-        raw = config_snapshot.get(key, default) if isinstance(config_snapshot, dict) else getattr(account_config, attribute, default)
-        try:
-            return int(raw)
-        except (TypeError, ValueError, OverflowError):
-            return default
-
-    retries = number("network_retry_limit", "ACCOUNT_AT_REFRESH_NETWORK_RETRIES", 2)
-    seconds = number("network_timeout_seconds", "ACCOUNT_AT_REFRESH_NETWORK_TIMEOUT_SECONDS", 900)
-    return max(0, min(5, retries)), float(max(60, min(3600, seconds)))
-
-
-def _is_retryable_account_proxy_acquisition_error(error: object) -> bool:
-    """只把代理平台/租约碰撞视为可换线错误。"""
-    text = str(error or "").lower()
-    return any(marker in text for marker in (
-        "duplicateproxyerror",
-        "1024proxy 获取失败",
-        "1024proxy 批量获取失败",
-    ))
+    return proxy_policy._account_action_proxy_retry_delay(_SUBMISSION_ENTRY, config_snapshot)
 
 
 def _acquire_account_proxy_with_retries(
@@ -368,84 +298,27 @@ def _acquire_account_proxy_with_retries(
 
 
 def _resolve_refresh_driver(requested: str | None = None, *, config_snapshot: dict | None = None) -> str:
-    """Resolve and freeze the explicit AT-refresh implementation for one task."""
-    from config import account as account_config
-    from core.auth.protocol.version import resolve_protocol_version
-
-    value = None if requested is None else str(requested or "").strip().lower()
-    if value in {"browser_roxy", "roxy"}:
-        return "browser_roxy"
-    if value in {"rust", "sentinel_rs", "sentinel-rs"}:
-        return "rust"
-    configured_driver = str(_snapshot_value(
-        config_snapshot, "refresh_driver", getattr(account_config, "ACCOUNT_AT_REFRESH_DRIVER", "protocol"),
-    ) or "protocol").strip().lower()
-    if value is None and configured_driver == "browser_roxy":
-        return "browser_roxy"
-    if value is None and configured_driver in {"rust", "sentinel_rs", "sentinel-rs"}:
-        return "rust"
-    legacy_v2_alias = value == "protocol_v2"
-    if value is None:
-        try:
-            version = resolve_protocol_version(
-                "refresh_at", requested=_snapshot_value(config_snapshot, "refresh_protocol_version"),
-            )
-        except ValueError as exc:
-            logger.warning("[查活] 协议版本配置无效，刷新 AT 回落 v1：%s", exc)
-            version = "v1"
-    else:
-        version = REFRESH_AT_VERSION_ALIASES.get(value)
-        if version is None:
-            logger.warning("[查活] 不支持的刷新 AT 版本/驱动 %r，回落 v1", value)
-            version = "v1"
-
-    # Only the old literal driver name keeps the old kill-switch semantics.
-    # The new OPENAI_PROTOCOL_VERSION=v2 is the explicit replacement and must
-    # not be silently disabled by a stale compatibility flag.
-    if legacy_v2_alias and not bool(getattr(account_config, "ACCOUNT_AUTH_V2_ENABLED", False)):
-        logger.warning("[查活] 旧配置 protocol_v2 未开启兼容开关，刷新 AT 回落 v1")
-        version = "v1"
-    version = resolve_protocol_version("refresh_at", requested=version)
-    return REFRESH_AT_INTERNAL_DRIVERS.get(version, REFRESH_AT_INTERNAL_DRIVERS["v1"])
+    return settings._resolve_refresh_driver(_SUBMISSION_ENTRY, requested, config_snapshot=config_snapshot)
 
 
 def _refresh_protocol_version(refresh_driver: str | None) -> str | None:
-    """Expose the stable public version for a legacy internal driver value."""
-    selected = str(refresh_driver or "").strip().lower()
-    if refresh_driver is None or selected in {"browser_roxy", "rust", "sentinel_rs", "sentinel-rs"}:
-        return None if selected == "browser_roxy" else ("rust" if selected else None)
-    return _REFRESH_AT_VERSIONS_BY_INTERNAL_DRIVER.get(selected, "v1")
+    return settings._refresh_protocol_version(_SUBMISSION_ENTRY, refresh_driver)
 
 
 def _refresh_driver_request(refresh_driver: str | None) -> str | None:
-    """保留浏览器驱动，同时兼容旧任务使用的协议版本字段。"""
-    selected = str(refresh_driver or "").strip().lower()
-    if selected in {"browser_roxy", "rust", "sentinel_rs", "sentinel-rs"}:
-        return "browser_roxy" if selected == "browser_roxy" else "rust"
-    return _refresh_protocol_version(refresh_driver)
+    return settings._refresh_driver_request(_SUBMISSION_ENTRY, refresh_driver)
 
 
 def deployment_unavailable(
     *, force_refresh: bool, driver: str | None = None, config_snapshot: dict | None = None,
 ) -> dict | None:
-    """按已经解析的查活/刷新驱动在业务开始前检查部署能力。"""
-    from core.runtime.capabilities import browser_operation_unavailable
-
-    selected = (
-        _resolve_refresh_driver(driver, config_snapshot=config_snapshot)
-        if force_refresh else driver or _snapshot_value(config_snapshot, "live_check_driver")
-    )
-    return browser_operation_unavailable(
-        selected or "protocol_current",
-        browser_fallback_enabled=force_refresh and _roxy_fallback_enabled(config_snapshot),
-        fallback_setting="LIVE_CHECK_ROXY_FALLBACK_ENABLED",
+    return settings.deployment_unavailable(
+        _SUBMISSION_ENTRY, force_refresh=force_refresh, driver=driver, config_snapshot=config_snapshot,
     )
 
 
 def configured_refresh_unavailable(config_snapshot: dict) -> dict | None:
-    """检查批次配置默认的刷新驱动，账号例外在逐目标准备时处理。"""
-    selected = _resolve_refresh_driver(config_snapshot=config_snapshot)
-    return deployment_unavailable(force_refresh=True, driver=selected, config_snapshot=config_snapshot)
+    return settings.configured_refresh_unavailable(_SUBMISSION_ENTRY, config_snapshot)
 
 
 def _resolve_protocol_identity(
