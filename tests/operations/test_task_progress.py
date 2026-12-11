@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
-from core.operations import progress
+from core.operations import progress, stages
 from core.operations.progress import build_progress_snapshot
 from core.operations.stages import flow_for
 
@@ -849,7 +849,7 @@ def test_route_projection_reuses_default_stage_resolution_and_only_hashes_outer_
         _event("explicit", "login", "success", detail={"route_attempt_no": 2, "main_step_id": "browser"}),
     ]
     with (
-        patch.object(progress, "resolve_step", wraps=progress.resolve_step) as resolve_step,
+        patch.object(stages, "resolve_step", wraps=stages.resolve_step) as resolve_step,
         patch.object(progress.hashlib, "sha256", wraps=progress.hashlib.sha256) as sha256,
     ):
         snapshot = build_progress_snapshot(1, 2, "registration", run, events)
