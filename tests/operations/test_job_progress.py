@@ -875,14 +875,14 @@ class JobProgressTests(PostgresTestCase):
         self.assertEqual([item["id"] for item in slot["attempts"]], [751, 755])
 
     def test_progress_batch_reuses_current_attempt_error_classification(self):
-        from webui import route_helpers
+        from webui.presentation import job_diagnostics
 
         rows = [
             {"id": 1, "batch_id": "batch", "status": "failed", "error_message": "历史请求失败"},
             {"id": 2, "root_job_id": 1, "retry_attempt": 1, "batch_id": "batch",
              "status": "request_unknown", "error_message": "当前请求失败"},
         ]
-        with patch.object(route_helpers, "_job_error_info", wraps=route_helpers._job_error_info) as error_info:
+        with patch.object(job_diagnostics, "_job_error_info", wraps=job_diagnostics._job_error_info) as error_info:
             current = _latest_progress_batch(rows, summarize_routes=True, public_status=True)["items"][0]
 
         attempts = current["attempts"]
