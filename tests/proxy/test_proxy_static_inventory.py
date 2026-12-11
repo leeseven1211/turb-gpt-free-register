@@ -1,10 +1,11 @@
 """静态来源跨国家库存的兼容领取与安全边界。"""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+import threading
 from unittest.mock import patch
 
 from config import account as account_cfg, proxy as cfg
-from core.proxy import pool as proxy_pool
+from core.proxy import pool as proxy_pool, pool_v2
 from core.storage.proxy import pool as store, leases as proxy_lease_store
 from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
@@ -13,49 +14,58 @@ from tests.support_pg import PostgresTestCase
 class ProxyStaticInventoryTests(PostgresTestCase):
     urls = ["http://192.0.2.70:8080"]
     policy = {"min_ready": 1, "max_size": 2, "wait_timeout": .5, "min_ttl": 300,
-              "max_age": 60, "max_idle": 300, "workers": 1}
+              "max_idle": 300, "workers": 1}
 
     @contextmanager
     def environment(self, *, countries=None):
         with (
             patch.object(proxy_pool, "_profiles", {}),
-            patch.object(proxy_pool, "_prewarm", True),
+            patch.object(pool_v2, "_STOP", threading.Event()),
+            patch.object(pool_v2, "_STATES", {}),
             patch.object(proxy_pool, "settings", return_value=self.policy),
             patch.object(proxy_pool, "start"),
-            patch.object(proxy_pool._stop, "is_set", return_value=False),
+            patch.object(proxy_pool, "_stop", threading.Event()),
             patch.object(cfg, "REGISTRATION_PROXY_MODE", "none"),
             patch.object(cfg, "PROXY_POOL_SOURCE", "manual", create=True),
             patch.object(cfg, "ACCOUNT_ACTION_PROXY", ""),
+            patch.object(cfg, "PROXY_POOL_DEFAULT_COUNTRY", ""),
+            patch.object(cfg, "PROXY_POOL_PREFLIGHT_MODE", "off"),
             patch.object(cfg, "PROXY_POOL", self.urls),
             patch.object(cfg, "PROXY_POOL_COUNTRIES", countries or []),
             patch.object(cfg, "PLAN_CHECK_COUNTRIES", []),
             patch.object(account_cfg, "ACCOUNT_PLAN_CHECK_PROXY_MODE", "pool"),
-            patch("core.proxy.provider._validate_proxy_with_retries", return_value=("198.51.100.70", "JP")),
+            patch("core.proxy.provider._validate_proxy_with_retries", side_effect=AssertionError("领取不能重新检测")),
         ):
             yield
 
-    def seed(self, *, urls=None, region=None, observed="JP", exit_ip=None):
+    def seed(self, *, urls=None, region=None, observed="JP", url_index=0):
         options = {"urls": urls or self.urls}
         if region:
             options["region"] = region
         profile = proxy_pool._profile("proxy_pool", options)
+        state = pool_v2.ProducerState(profile.key, profile.provider, options, region or "")
         slot = store.reserve_slot(profile.key, "proxy_pool", max_size=20, timeout=60)
-        exit_ip = exit_ip or "198.51.100." + options["urls"][0].split(".")[-1].split(":")[0]
-        with patch("core.proxy.provider._validate_proxy_with_retries", return_value=(exit_ip, observed)):
-            lease = proxy_pool._fetch_static(profile, slot, self.policy)
-        self.assertTrue(store.publish(slot, lease))
-        return slot, lease
+        self.assertIsNotNone(slot)
+        url = options["urls"][url_index]
+        exit_ip = "198.51.100." + url.split(".")[-1].split(":")[0]
+        with patch.object(cfg, "PROXY_POOL", options["urls"]), patch(
+            "core.proxy.provider._validate_proxy_with_retries", return_value=(exit_ip, observed),
+        ):
+            pool_v2._validate_and_publish(state, slot, url)
+        resource = record_store.get_row(store.RESOURCES, slot["id"])
+        self.assertEqual(resource["state"], "ready")
+        return slot, resource["anchor_lease_id"]
 
     def acquire(self, *, region=None, urls=None, shared=False, limit=3):
         return proxy_pool.acquire(provider="proxy_pool", static_urls=urls or self.urls,
                                   region=region, purpose="plan-check" if shared else "live-check",
                                   allow_reuse=shared, reuse_limit=limit, timeout=.5)
 
-    def test_country_prewarm_inventory_serves_real_generic_controller(self):
-        # 只有一个端点时，JP预热不能饿死不传国家的查活/2FA/密码入口。
+    def test_country_inventory_serves_real_generic_controller_with_one_endpoint(self):
+        # 已有 JP 库存可供未指定国家的任务领取，不需要复制唯一手工端点。
         with self.environment(countries=["JP"]):
-            self.assertTrue(proxy_pool.maintain_once(role="supply"))
-            lease = self.acquire()
+            self.seed(region="JP")
+            lease = proxy_pool.acquire_proxy(purpose="live-check", timeout=.5)
             self.assertEqual("JP", lease.region)
             self.assertEqual({"leased": 1}, store.counts())
             with record_store.transaction() as conn:
@@ -79,13 +89,13 @@ class ProxyStaticInventoryTests(PostgresTestCase):
 
     def test_wrong_country_unknown_country_and_other_source_are_rejected(self):
         with self.environment():
-            slot, anchor = self.seed()
+            slot, anchor_id = self.seed()
             with self.assertRaises(proxy_pool.ProxyPoolTimeout):
                 self.acquire(region="VN")
             with self.assertRaises(proxy_pool.ProxyPoolTimeout):
                 self.acquire(urls=["http://192.0.2.71:8080"])
             record_store.patch_row(store.RESOURCES, slot["id"], {"region": None})
-            row = record_store.get_row_by(store.LEASES, "lease_id", anchor.lease_id)
+            row = record_store.get_row_by(store.LEASES, "lease_id", anchor_id)
             record_store.patch_row(store.LEASES, row["id"], {"region": None})
             with self.assertRaises(proxy_pool.ProxyPoolTimeout):
                 self.acquire(region="JP")
@@ -116,19 +126,21 @@ class ProxyStaticInventoryTests(PostgresTestCase):
                 self.acquire(region="JP", shared=True, limit=2)
             with record_store.transaction() as conn:
                 self.assertEqual(2, proxy_lease_store.plan_check_exit_ip_count(conn, "198.51.100.70"))
-            self.assertEqual({"rotation_wait": 1}, store.counts())
+            self.assertEqual({"retired": 1}, store.counts())
 
-    def test_borrowed_inventory_still_rejects_ttl_staleness_fault_and_cooldown(self):
-        for reason in ("ttl", "stale", "fault", "cooldown"):
+    def test_borrowed_inventory_checks_ttl_fault_and_cooldown_without_rechecks(self):
+        for reason in ("ttl", "old-check", "fault", "cooldown"):
             with self.subTest(reason=reason), self.environment():
                 # 每个分支使用不同来源与端点，避免先前分支的库存互相干扰。
-                number = {"ttl": 80, "stale": 81, "fault": 82, "cooldown": 83}[reason]
+                number = {"ttl": 80, "old-check": 81, "fault": 82, "cooldown": 83}[reason]
                 urls = [f"http://192.0.2.{number}:8080"]
                 slot, _ = self.seed(urls=urls, region="JP")
                 if reason == "ttl":
                     record_store.patch_row(store.RESOURCES, slot["id"], {"expires_at": store._stamp(100)})
-                elif reason == "stale":
+                elif reason == "old-check":
                     record_store.patch_row(store.RESOURCES, slot["id"], {"checked_at": store._stamp(-120)})
+                    self.assertEqual(self.acquire(urls=urls).region, "JP")
+                    continue
                 else:
                     lease = self.acquire(urls=urls)
                     store.release(lease, reason="测试释放", fault=reason == "fault", cooldown=60)
@@ -141,8 +153,8 @@ class ProxyStaticInventoryTests(PostgresTestCase):
             with self.subTest(reason=reason), self.environment():
                 number = {"provider": 90, "url": 91, "region": 92}[reason]
                 urls = [f"http://192.0.2.{number}:8080"]
-                slot, anchor = self.seed(urls=urls)
-                row = record_store.get_row_by(store.LEASES, "lease_id", anchor.lease_id)
+                slot, anchor_id = self.seed(urls=urls)
+                row = record_store.get_row_by(store.LEASES, "lease_id", anchor_id)
                 changes = {"provider": "1024proxy"} if reason == "provider" else (
                     {"proxy_url": "http://192.0.2.99:8080"} if reason == "url" else {"region": "VN"})
                 record_store.patch_row(store.LEASES, row["id"], changes)
@@ -150,28 +162,30 @@ class ProxyStaticInventoryTests(PostgresTestCase):
                     self.acquire(urls=urls, region="JP")
                 self.assertEqual("ready", record_store.get_row(store.RESOURCES, slot["id"])["state"])
 
-    def test_full_pool_refill_keeps_borrowable_ready_country_for_generic_waiter(self):
-        # worker先运行时，不能把调用方即将借用的唯一JP库存当作旧profile回收。
-        with self.environment(), patch.object(proxy_pool, "settings", return_value={**self.policy, "max_size": 1}):
+    def test_compatible_country_inventory_satisfies_single_slot_generic_target(self):
+        with self.environment(), patch.multiple(cfg, PROXY_POOL_MAX_SIZE=1, PROXY_POOL_MIN_READY=1):
             slot, _ = self.seed(region="JP")
             generic = proxy_pool._profile("proxy_pool", {"urls": self.urls})
             generic.waiting = 1
-            proxy_pool.maintain_once(role="supply")
-            generic.waiting = 0
+            state = pool_v2.ProducerState(generic.key, generic.provider, generic.options, "")
+            self.assertFalse(pool_v2._produce_once(state, pool_v2._policy()))
+            self.assertEqual(state.queue.qsize(), 0)
             self.assertEqual("ready", record_store.get_row(store.RESOURCES, slot["id"])["state"])
             self.assertEqual("JP", self.acquire().region)
 
-    def test_full_pool_deficit_does_not_reclaim_compatible_ready_contribution(self):
-        # target2大于兼容ready1时，另一条已占用也不能导致唯一ready被回收补货。
+    def test_refill_only_reserves_deficit_and_preserves_other_country_leases(self):
         urls = ["http://192.0.2.70:8080", "http://192.0.2.71:8080"]
-        with self.environment():
+        with self.environment(), patch.multiple(cfg, PROXY_POOL=urls, PROXY_POOL_MAX_SIZE=2, PROXY_POOL_MIN_READY=1):
             jp, _ = self.seed(urls=urls, region="JP")
-            self.seed(urls=urls, region="VN", observed="VN", exit_ip="198.51.100.71")
+            self.seed(urls=urls, region="VN", observed="VN", url_index=1)
             occupied = self.acquire(urls=urls, region="VN")
             generic = proxy_pool._profile("proxy_pool", {"urls": urls})
             generic.waiting = 1
-            proxy_pool.maintain_once(role="supply")
-            generic.waiting = 0
+            state = pool_v2.ProducerState(generic.key, generic.provider, generic.options, "")
+            self.assertTrue(pool_v2._produce_once(state, pool_v2._policy()))
+            self.assertEqual(state.queue.qsize(), 1)
+            self.assertEqual(store.availability(generic.key, min_ttl=300, **proxy_pool._static_claim_scope(generic.options)),
+                             {"ready": 1, "fetching": 1})
             self.assertEqual("ready", record_store.get_row(store.RESOURCES, jp["id"])["state"])
             self.assertEqual("JP", self.acquire(urls=urls).region)
             self.assertEqual("pool_leased", record_store.get_row_by(store.LEASES, "lease_id", occupied.lease_id)["state"])

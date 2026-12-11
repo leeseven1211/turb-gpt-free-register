@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import sys
 import tempfile
 import unittest
 import uuid
@@ -159,6 +160,14 @@ class PostgresTestCase(unittest.TestCase):
         from core import db
         from core.storage import records as record_store
         record_store.reset_ready()
+        # TRUNCATE 同时清除了迁移标记和任务事实，进程缓存不能跨用例保留。
+        for module_name, reset_name in (
+            ("core.storage.registration", "reset_ready"),
+            ("core.storage.operations.store", "clear_progress_snapshot_cache"),
+        ):
+            module = sys.modules.get(module_name)
+            if module is not None:
+                getattr(module, reset_name)()
         dependency_directory = tempfile.TemporaryDirectory()
         stack = ExitStack()
         stack.callback(dependency_directory.cleanup)

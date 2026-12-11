@@ -1,12 +1,13 @@
 """711 来源复用统一库存、领取和释放的边界验证。"""
 from datetime import datetime, timedelta
 from unittest.mock import patch
+import threading
 import uuid
 
 import pytest
 
 from config import proxy as cfg
-from core.proxy import account_routes as account_proxy, pool as proxy_pool
+from core.proxy import account_routes as account_proxy, pool as proxy_pool, pool_v2
 from core.storage.proxy import pool as store, leases as proxy_lease_store
 from core.storage import records as record_store
 from core.proxy.provider import ProxyLease, acquire_registration_proxy
@@ -42,25 +43,25 @@ def test_711_unconfigured_account_route_is_reported_without_network():
     assert "711Proxy" in result["reason"]
 
 
-def test_711_maintenance_requests_its_adapter_and_budget():
-    now = datetime.now()
-    lease = ProxyLease("test", "711proxy", "http://192.0.2.1:80", "192.0.2.1:80", now,
-                       expires_at=now + timedelta(minutes=30), region="JP")
+def test_711_producer_requests_its_adapter_after_reserving_supplier_budget():
     with patch.multiple(cfg, PROXY_POOL_SOURCE="711proxy", PROXY_711_API_URL="http://example.test/gen",
                         PROXY_711_ACQUIRE_TIMEOUT=99, PROXY_POOL_DEFAULT_COUNTRY="JP"), \
-         patch.object(proxy_pool, "_profiles", {}), patch.object(proxy_pool, "_prewarm", False), \
-         patch.object(proxy_pool._stop, "is_set", return_value=False), \
-         patch.object(store, "maintenance", return_value=[]), \
+         patch.object(proxy_pool, "_profiles", {}), patch.object(pool_v2, "_STOP", threading.Event()), \
          patch.object(store, "reserve_refill_slots", return_value=[{"resource_id": "test"}]) as reserve, \
-         patch.object(store, "publish", return_value=True) as publish, \
-         patch("core.proxy.supply.fetch_candidates", return_value=iter([lease])) as fetch:
+         patch("core.proxy.supply.request_candidate_endpoints", return_value=["192.0.2.1:80"]) as request:
         profile = proxy_pool._profile("711proxy", proxy_pool._provider_options("711proxy", region="JP"))
         profile.waiting = 1
-        assert proxy_pool.maintain_once(role="supply")
-    assert fetch.call_args.kwargs["source"] == "711proxy"
-    assert reserve.call_args.args[1] == "711proxy"
+        state = pool_v2.ProducerState(profile.key, profile.provider, profile.options, "JP")
+        assert pool_v2._produce_once(state, pool_v2._policy())
+
+    request.assert_called_once()
+    assert request.call_args.kwargs["source"] == "711proxy"
+    assert request.call_args.args[0]["region"] == "JP"
+    assert reserve.call_args.args == (profile.key, "711proxy")
     assert reserve.call_args.kwargs["timeout"] == 159
-    publish.assert_called_once()
+    slot, pending = state.queue.get_nowait()
+    assert slot == {"resource_id": "test"}
+    assert pending.endpoint == "192.0.2.1:80"
 
 
 class Proxy711InventoryTests(PostgresTestCase):

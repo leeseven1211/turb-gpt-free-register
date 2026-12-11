@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import subprocess
+import threading
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
-from core.proxy import pool as proxy_pool
+import pytest
+
+from core.proxy import pool, pool_v2
 from core.proxy.preflight import TargetPreflightResult, registration_target_preflight
+from core.storage import records
+from core.storage.proxy import pool as store
+from tests.support_pg import PostgresTestCase
 
 
 def _completed(returncode: int, stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess:
@@ -43,35 +49,49 @@ def test_sentinel_preflight_success_is_accepted():
     assert result.code == "chatgpt_preflight_ok"
 
 
-def test_pool_check_retires_a_resource_rejected_by_target_preflight():
-    anchor = {"proxy_url": "http://203.0.113.9:8080", "endpoint": "203.0.113.9:8080",
-              "exit_ip": "198.51.100.8", "region": "VN"}
-    resource = {"anchor_lease_id": "lease-1", "provider": "proxy_pool"}
-    policy = {"min_ttl": 300, "max_age": 60}
-    with patch("core.proxy.pool.record_store.get_row_by", return_value=anchor), \
-            patch("core.proxy.provider._validate_proxy_with_retries", return_value=("198.51.100.8", "VN")), \
-            patch("config.proxy.PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", True), \
-            patch("core.proxy.preflight.registration_target_preflight",
-                  return_value=TargetPreflightResult(False, "chatgpt_preflight_warmup_403")) as preflight, \
-            patch("core.proxy.pool.store.finish_check", return_value=True) as finish, \
-            patch("core.proxy.pool._retire") as retire:
-        proxy_pool._check(resource, policy)
+class ProxyCandidatePreflightTests(PostgresTestCase):
+    def test_target_preflight_rejection_never_publishes_candidate(self):
+        url = "http://203.0.113.9:8080"
+        options = {"urls": [url], "region": "VN"}
+        profile = pool._profile_key("proxy_pool", options)
+        state = pool_v2.ProducerState(profile, "proxy_pool", options, "VN")
+        slot = store.reserve_slot(profile, "proxy_pool", max_size=2, timeout=60)
+        self.assertIsNotNone(slot)
 
-    preflight.assert_called_once_with(anchor["proxy_url"], exit_ip=anchor["exit_ip"])
-    finish.assert_called_once()
-    kwargs = finish.call_args.kwargs
-    assert kwargs["success"] is False
-    assert kwargs["failure_code"] == "chatgpt_preflight_warmup_403"
-    assert kwargs["max_failures"] == 3
-    retire.assert_called_once_with(resource)
+        with patch.multiple("config.proxy", PROXY_POOL_SOURCE="manual", PROXY_POOL=[url],
+                            PROXY_POOL_PREFLIGHT_MODE="rust", PROXY_1024_API_TIMEOUT=8), \
+             patch.object(pool_v2, "_STOP", threading.Event()), \
+             patch("core.proxy.provider._validate_proxy_with_retries", return_value=("198.51.100.8", "VN")), \
+             patch("core.proxy.preflight.registration_target_preflight",
+                   return_value=TargetPreflightResult(False, "chatgpt_preflight_warmup_403")) as preflight:
+            pool_v2._validate_and_publish(state, slot, url)
+
+        preflight.assert_called_once_with(url, timeout=8)
+        resource = records.get_row_by(store.RESOURCES, "resource_id", slot["resource_id"])
+        self.assertEqual(resource["state"], "failed")
+        self.assertEqual(resource["last_error_code"], "chatgpt_preflight_warmup_403")
+        self.assertEqual(records.count_rows(store.LEASES), 0)
+        self.assertIsNone(store.claim(profile, min_ttl=300, correlation={"purpose": "registration"}))
 
 
-def test_preflight_country_list_skips_stable_countries():
-    with patch("config.proxy.PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", True), \
-            patch("config.proxy.PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", ["VN", "IN"]):
-        assert proxy_pool._registration_preflight_required("VN") is True
-        assert proxy_pool._registration_preflight_required("IN") is True
-        assert proxy_pool._registration_preflight_required("JP") is False
-    with patch("config.proxy.PROXY_POOL_REGISTRATION_PREFLIGHT_ENABLED", True), \
-            patch("config.proxy.PROXY_POOL_REGISTRATION_PREFLIGHT_COUNTRIES", []):
-        assert proxy_pool._registration_preflight_required("JP") is True
+@pytest.mark.parametrize(("mode", "expected"), [
+    ("rust", (True, "rust-ok")),
+    ("light", (False, "light-rejected")),
+    ("off", (True, "off")),
+])
+def test_preflight_dispatches_to_the_configured_mode(mode, expected):
+    url = "http://203.0.113.9:8080"
+    with patch("core.proxy.preflight.registration_target_preflight",
+               return_value=TargetPreflightResult(True, "rust-ok")) as rust, \
+         patch("core.proxy.preflight._http_preflight",
+               return_value=TargetPreflightResult(False, "light-rejected")) as light:
+        assert pool_v2._preflight_ok(url, mode, timeout=7) == expected
+
+    if mode == "rust":
+        rust.assert_called_once_with(url, timeout=7)
+    else:
+        rust.assert_not_called()
+    if mode == "light":
+        light.assert_called_once_with(url, timeout=7)
+    else:
+        light.assert_not_called()

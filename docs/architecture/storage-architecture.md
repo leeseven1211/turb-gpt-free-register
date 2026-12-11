@@ -6,7 +6,7 @@ PostgreSQL 保存本实例的业务事实。按下表定位写入仓储、读取
 
 - `core/storage/postgres.py` 解析数据库和 schema，管理普通连接池和专用连接。`require_ready()` 在缺少连接配置或数据库不可用时终止启动，生产库 `turb_console` 默认受连接保护。[连接与保护](../../core/storage/postgres.py)
 - Web 与 Worker 在同一实例共用数据库与 schema。用于开发和测试的隔离库与临时 schema 由[验证入口](../development/release-verification.md)约束，同一实例的运行目录和数据库身份见[部署与运维](../deployment/operations.md)。
-- 账号、注册任务、邮箱池、凭证等基础行表及其版本迁移由 `records.py` 定义。任务、Team、销售和运行配置另有领域表。旧 `core.db` 指向兼容门面，门面继续委托同一套仓储。[行表定义](../../core/storage/records.py) · [兼容门面](../../core/storage/db_legacy.py)
+- 账号、注册任务、邮箱池、凭证等基础行表由 `record_tables` 定义。读写和事务在 `record_rows`，版本由 `records.py` 调度。任务、Team、销售和运行配置另有领域表。旧 `core.db` 指向兼容门面，门面继续委托同一套仓储。[行表定义](../../core/storage/record_tables/) · [基础读写](../../core/storage/record_rows/) · [版本调度](../../core/storage/records.py) · [兼容门面](../../core/storage/db_legacy.py)
 
 ## 业务表与读写入口
 
@@ -15,8 +15,8 @@ PostgreSQL 保存本实例的业务事实。按下表定位写入仓储、读取
 | 账号 | `registered_accounts` 保存账号事实，明确筛选字段可建列或生成列，其他属性保存在 `data`。账号生命周期、阶段抢占和批量读取分别有对应仓储。[账号仓储](../../core/storage/accounts/) · [阶段抢占](../../core/storage/accounts/stage_claims.py) |
 | 注册 | `registration_jobs` 保存作业，`registration_attempts`、`registration_runs` 关联注册意图与执行实例。领取作业时由数据库检查旧状态。批次邮箱领取记录独立保留。[作业仓储](../../core/storage/registration/jobs_repository.py) · [批量受理](../../core/storage/registration/bulk_submission.py) |
 | 邮箱 | `email_pool_*` 保存各来源库存，`email_address_allocations` 保存地址分配。Butler 领取映射和供应商订单各自保留原身份，退还与删除走领域仓储。[库存](../../core/storage/email/pool_repository.py) · [地址分配](../../core/storage/email/address_allocations.py) · [Butler 领取](../../core/storage/email/butler_claims.py) · [订单](../../core/storage/email/provider_orders.py) |
-| 代理 | `proxy_pool_resources` 保存库存资源状态，`proxy_leases` 保存任务占用与归还事实。分配容量、领取和释放由数据库协调。[库存](../../core/storage/proxy/pool.py) · [租约](../../core/storage/proxy/leases.py) |
-| 任务与执行 | `operation_tasks` 保存任务，`operation_runs` 区分历次执行，事件与资源按任务、Run 关联。租约、依赖、回执与终态由执行仓储写入，列表和详情从统一仓储读取。[表定义](../../core/storage/operations/schema.py) · [执行写入](../../core/storage/operations/runtime.py) · [查询](../../core/storage/operations/store.py) |
+| 代理 | `proxy_pool_resources` 保存库存资源状态，`proxy_leases` 保存任务占用与归还事实。`pool.py` 保留库存入口，领取与交付在 `pool_leases.py`，维护在 `pool_maintenance.py`；均由数据库协调。[库存](../../core/storage/proxy/pool.py) · [租约](../../core/storage/proxy/leases.py) |
+| 任务与执行 | `operation_tasks` 保存任务，`operation_runs` 区分历次执行，事件与资源按任务、Run 关联。`runtime.py` 保留写入入口，提交、领取、租约、依赖、取消和终态分别由同目录 `runtime_*` 模块实现，远端意图与回执在 `remote_checkpoint.py`。列表和详情从统一仓储读取。[表定义](../../core/storage/operations/schema.py) · [执行写入](../../core/storage/operations/runtime.py) · [查询](../../core/storage/operations/store.py) |
 | 批量任务 | 选择表固定目标，`operation_batch_controls`、`operation_batch_rounds` 保存冻结设置和轮次，运行关联表保存每轮对应的 Run。批量命令另有逐项回执。[批量表](../../core/storage/operations/bulk_schema.py) · [批量命令](../../core/storage/operations/bulk_mutations.py) |
 | 销售 | `sales_items` 通过来源标识关联原账号，`sales_item_events` 记录条目事件。销售条目与来源账号各自维护生命周期。[销售仓储](../../core/sales/store.py) · [销售服务](../../core/sales/service.py) |
 
@@ -24,9 +24,11 @@ PostgreSQL 保存本实例的业务事实。按下表定位写入仓储、读取
 
 `team_workspaces` 引用管理账号。成员、邀请、加入请求及逐项结果分别落表。写入口在同一事务中保存关联事实及待派发记录。列表从对应领域表读取，受理回执与成员事实分别查询。[表定义](../../core/storage/teams/schema.py) · [仓储与待派发记录](../../core/storage/teams/repository.py) · [加入事务](../../core/storage/teams/joins.py)
 
+Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号变更和删除，同时允许同步事务为邀请外键取得 `KEY SHARE`。其他来源的执行围栏沿用原锁定方式，不能用弱化账号互斥或增加远端重试处理锁冲突。
+
 ### Codex 凭证与回执
 
-`codex_credentials` 保存凭证与刷新状态。`codex_callback_receipts` 保存外部回调的提交回执。确认回调和取得可用凭证有各自的记录。同步任务和远端账号关联由对应同步仓储维护。[表定义](../../core/storage/records.py) · [凭证仓储](../../core/storage/codex/repository.py) · [同步关联](../../core/storage/sub2api_associations.py)
+`codex_credentials` 保存凭证与刷新状态。`codex_callback_receipts` 保存外部回调的提交回执。确认回调和取得可用凭证有各自的记录。同步任务和远端账号关联由对应同步仓储维护。[表定义](../../core/storage/record_tables/runtime.py) · [凭证仓储](../../core/storage/codex/repository.py) · [同步关联](../../core/storage/sub2api_associations.py)
 
 ## 查询与投影
 
@@ -35,6 +37,8 @@ PostgreSQL 保存本实例的业务事实。按下表定位写入仓储、读取
 ### 优惠查询投影
 
 `account_promotion_offers` 将账号优惠投影为可查询行，数据库触发器在源账号更新时同步。套餐、折扣、期限需要在同一优惠行上匹配。列表筛选不必逐条解析账号历史 JSON。[投影与迁移](../../core/storage/accounts/promotion_offers.py) · [匹配条件](../../core/storage/accounts/query.py)
+
+历史成功结果可能包含转成 JSONB 时无法表示的转义字符。快照存在性此时记为 `unknown`，原始文本及已记录的优惠证据保留。基础行表 v11 在已有 schema 替换生成列函数。[生成列函数](../../core/storage/record_schema/account_functions.py)
 
 ### 统一任务诊断
 
@@ -46,6 +50,6 @@ PostgreSQL 保存本实例的业务事实。按下表定位写入仓储、读取
 
 ## 迁移与回滚
 
-- 基础表按 schema 记录迁移版本，任务与 Team 表使用各自的迁移入口。现有大表的诊断索引另有显式建立、核验命令。[基础行表](../../core/storage/records.py) · [任务表](../../core/storage/operations/schema.py) · [诊断索引](../../tools/migrations/migrate_operation_diagnostic_indexes.py)
+- 基础表按 schema 记录迁移版本，注册事实、任务与 Team 表使用各自的迁移入口。注册事实启动迁移取得锁后重新读取已提交的目录和版本，避免并发首次访问重复执行 DDL。现有大表的诊断索引另有显式建立、核验命令。[基础行表](../../core/storage/records.py) · [注册事实](../../core/storage/registration/fact_schema.py) · [任务表](../../core/storage/operations/schema.py) · [诊断索引](../../tools/migrations/migrate_operation_diagnostic_indexes.py)
 - 从历史集合导入行表时，使用专用迁移工具的预览、应用和逐条核验模式。兼容导出器从数据库重读并生成外部需要的文件，改动导出文件不会写回数据库。[集合迁移](../../tools/migrations/migrate_collections_to_tables.py) · [兼容导出](../../core/storage/compat_export.py)
 - 运行配置迁移先预览，再备份原启动配置、加密写入并读回核对。恢复同一实例需要配套的数据库备份、启动配置与原加密主密钥。[配置迁移](../../tools/migrations/migrate_runtime_config.py) · [备份与恢复](../deployment/operations.md)

@@ -15,6 +15,8 @@
 
 Python 入口从进程环境读取独立测试库 `DATABASE_URL`，验证回环地址、库名与 `test_` schema，禁用项目 dotenv。未指定 schema 时自动生成。`default` 只选普通用例，`extended` 只选扩展用例，`all` 包含指定范围内的两类用例。路径、用例节点和 `-k` 继续生效。[隔离入口](../../tools/test_isolated.py) · [profile 定义](../../tools/test_profiles.py)
 
+数据库用例复用 `PostgresTestCase`：每个类使用临时 schema，逐用例清表时同步复位行表、注册迁移和任务进度缓存。创建后台许可释放器的 CLI 用例须在退出前通过已有 `LegacyReleaseFixture` 等待自己创建的许可与线程归零，不能依靠后续用例清理。拆分测试文件时保留原用例与 profile；继承 PostgreSQL 基类的用例自动归入 `extended`，按路径分类的离线用例须同步登记。
+
 正式前端产物在工作副本自身安装的 `frontend/node_modules` 下构建，依赖使用 `npm --prefix frontend ci` 准备。当前 library 构建会在源码注释中记录模块路径；跨工作副本复用的依赖软链接会使注释包含外部路径，并连带改变 chunk 哈希，导致 CI 重建校验失败。
 
 ## 当前 CI 策略
@@ -43,6 +45,8 @@ Python 入口从进程环境读取独立测试库 `DATABASE_URL`，验证回环�
 | `test` | 保留稳定的汇总检查名，并使用 `always()` 等待上游；验证模式、三类布尔开关及至少一类检查被选中，文档模式只含文档、完整模式须全选；计划失败、选中文档未实际成功、必需作业失败或被跳过均失败，只有未选中的作业允许跳过 |
 
 前端不再串联 `npm run check` 与 `build` 重复执行生成检查和类型检查，也不运行零匹配的 `tests/*/test_*.cjs` 命令。页面桥接由现存 Vitest 用例承接；选中全套时覆盖整个 `frontend/src` 测试树。
+
+`registration-codex` 分组在测试前安装 Playwright Chromium 及系统依赖，供真实 DOM 用例使用；其他分组不重复安装。
 
 以上是当前源码定义的策略。远端 CI 是否通过及实际耗时，须以推送或手动运行后的 GitHub Actions 回执确认；本地选测或构建结果不能代替远端执行记录。
 

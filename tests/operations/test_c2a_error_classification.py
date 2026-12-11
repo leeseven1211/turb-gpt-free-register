@@ -109,7 +109,7 @@ class C2AErrorClassificationTests(unittest.TestCase):
         self.assertEqual("failed", by_id["c2a_platform_oauth"]["state"])
         self.assertEqual("not_executed", by_id["c2a_update"]["display_status"])
 
-    def test_note_only_platform_failure_keeps_authentication_success(self):
+    def test_note_only_platform_failure_preserves_authentication_record_gap(self):
         from core.operations.progress import build_progress_snapshot
 
         snapshot = build_progress_snapshot(1, 2, "c2a_session_reimport", {
@@ -120,8 +120,10 @@ class C2AErrorClassificationTests(unittest.TestCase):
             {"id": 2, "stage": "c2a_platform_oauth", "event_type": "note.info", "created_at": "2026-12-07T01:00:02Z", "message": "获取 Platform 凭据"},
         ])
         by_id = {step["id"]: step for step in snapshot["main_steps"]}
-        self.assertEqual("success", by_id["c2a_authenticate"]["state"])
-        self.assertEqual("failed", by_id["c2a_platform_oauth"]["state"])
+        authentication = by_id["c2a_authenticate"]
+        self.assertEqual(("pending", "gaps", None),
+                         (authentication["state"], authentication["record_status"], authentication["completed_at"]))
+        self.assertEqual("c2a_platform_oauth", snapshot["failure"]["stage"])
         self.assertEqual("not_executed", by_id["c2a_update"]["display_status"])
 
     def test_bulk_refresh_rejections_have_specific_short_labels(self):

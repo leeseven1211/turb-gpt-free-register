@@ -1,7 +1,6 @@
-"""Account deep-page SQL selection without a database connection.
+"""通过账号读取入口验证深页 SQL 的选择与投影。
 
-These tests exercise both repository entry points and their SQL boundary.
-PostgreSQL row equivalence and query performance are verified separately.
+真实 PostgreSQL 的等价结果由仓储集成测试覆盖。
 """
 from contextlib import contextmanager
 from copy import deepcopy
@@ -13,25 +12,45 @@ from core.accounts.query import FILTER_FIELDS
 from core.storage import admin_repository as repo
 
 
+LATEST = "2026-11-16T12:00:00"
+NARROW_PAGE = "WITH account_page_ids AS MATERIALIZED"
+PAGE_LIMIT = "LIMIT %s OFFSET %s"
+
+
 class _ReadCursor:
     def __init__(self, total, rows):
         self.total = total
         self.rows = rows
         self.queries = []
+        self.local_settings = []
+        self.statement = ""
 
-    def execute(self, sql, params):
+    def execute(self, sql, params=None):
+        self.statement = sql
+        if sql.startswith("SET LOCAL "):
+            self.local_settings.append(sql)
+            return
         self.queries.append((sql, deepcopy(params)))
 
     def fetchone(self):
-        assert len(self.queries) == 1
-        return {"total": self.total, "latest": "2026-11-16T12:00:00"}
+        assert self.statement.startswith("SELECT COUNT(*) AS total, MAX(a.updated_at) AS latest")
+        return {"total": self.total, "latest": LATEST, "version": 1}
 
     def fetchall(self):
-        assert len(self.queries) in (2, 3)
-        return deepcopy(self.rows) if len(self.queries) == 2 else []
+        if self.statement.startswith("SELECT to_regclass"):
+            return [{"ready": False}]
+        if "FULL JOIN summary ON FALSE" in self.statement:
+            return [*deepcopy(self.rows), {"id": None, "facet": None, "count": self.total, "latest": LATEST}]
+        if "summary.__matched_total" in self.statement:
+            summary = {"__matched_total": self.total, "__matched_latest": LATEST}
+            return [{**row, **summary} for row in deepcopy(self.rows)] or [dict(summary, id=None)]
+        if PAGE_LIMIT in self.statement:
+            return deepcopy(self.rows)
+        assert "AS facet" in self.statement or "f.facet" in self.statement
+        return []
 
     @contextmanager
-    def cursor(self):
+    def cursor(self, *, row_factory=None):
         yield self
 
 
@@ -42,10 +61,14 @@ def _read(entry, request, *, total=100000, rows=(), **kwargs):
     def connect():
         yield cursor
 
-    with patch.object(repo, "_connect", connect):
+    with patch.object(repo, "_connect", connect), patch.object(repo, "_ACCOUNT_FACET_CACHE", {}):
         response = getattr(repo, entry)(request, **kwargs)
-    assert len(cursor.queries) == (3 if entry == "list_accounts" else 2)
+    assert cursor.local_settings == ["SET LOCAL jit = off"]
     return response, cursor.queries
+
+
+def _page_queries(queries):
+    return [(sql, params) for sql, params in queries if PAGE_LIMIT in sql]
 
 
 ENTRIES = ("list_accounts", "list_account_statuses")
@@ -68,9 +91,13 @@ ENTRIES = ("list_accounts", "list_account_statuses")
 )
 def test_narrow_ids_only_at_approved_population_and_depth(entry, total, offset, enabled):
     result, queries = _read(entry, repo.PageRequest(page=offset + 1, page_size=1), total=total)
-    page_sql, params = queries[1]
-    assert page_sql.startswith("WITH ") is enabled
-    assert params == (1, offset)
+    assert len(queries) == 1 + bool(total) + (entry == "list_accounts")
+    if total:
+        (page_sql, params), = _page_queries(queries)
+        assert page_sql.startswith(NARROW_PAGE) is enabled
+        assert params == (1, offset)
+    else:
+        assert _page_queries(queries) == []
     assert result["total"] == total
     assert result["page"] == offset + 1
     assert result["items"] == []
@@ -83,18 +110,31 @@ def test_narrow_ids_only_at_approved_population_and_depth(entry, total, offset, 
     ("date_from", "2026-11-01"), ("date_to", "2026-11-16"),
     ("date_from", " "),
 ))
-def test_search_plan_and_dates_keep_original_page_strategy(entry, field, value):
+def test_search_plan_and_dates_do_not_use_unfiltered_deep_page(entry, field, value):
     _, queries = _read(entry, repo.PageRequest(page=10001, page_size=1), **{field: value})
-    assert queries[1][0].startswith("SELECT ")
-    assert queries[1][0].endswith("ORDER BY a.id DESC LIMIT %s OFFSET %s")
+    (page_sql, params), = _page_queries(queries)
+    if entry == "list_accounts" and field == "q":
+        assert "FROM base ORDER BY id DESC LIMIT %s OFFSET %s" in page_sql
+        assert "FULL JOIN summary ON FALSE" in page_sql
+    else:
+        assert page_sql.startswith("SELECT ")
+        assert page_sql.endswith("ORDER BY a.id DESC LIMIT %s OFFSET %s")
+    assert not page_sql.startswith(NARROW_PAGE)
+    assert tuple(params[-2:]) == (1, 10000)
 
 
 @pytest.mark.parametrize("entry", ENTRIES)
 @pytest.mark.parametrize("field", (*FILTER_FIELDS, "trial", "future_filter"))
-def test_any_business_filter_keeps_original_page_strategy(entry, field):
+def test_any_business_filter_disables_unfiltered_deep_page(entry, field):
     request = repo.PageRequest(page=10001, page_size=1, filters={field: "has"})
     _, queries = _read(entry, request)
-    assert queries[1][0].startswith("SELECT ")
+    (page_sql, params), = _page_queries(queries)
+    if field == "password":
+        assert page_sql.startswith("WITH matched AS MATERIALIZED")
+        assert "summary.__matched_total" in page_sql
+    else:
+        assert page_sql.startswith("SELECT ")
+    assert params[-2:] == (1, 10000)
 
 
 @pytest.mark.parametrize("entry", ENTRIES)
@@ -108,7 +148,7 @@ def test_any_business_filter_keeps_original_page_strategy(entry, field):
 def test_archived_scope_is_retained_inside_narrow_page(entry, archived, predicate):
     _, queries = _read(entry, repo.PageRequest(page=10001, page_size=1), archived=archived)
     page_sql = queries[1][0]
-    assert page_sql.startswith("WITH ")
+    assert page_sql.startswith(NARROW_PAGE)
     assert f" a WHERE {predicate} ORDER BY a.id DESC LIMIT %s OFFSET %s)" in page_sql
     assert queries[1][1] == (1, 10000)
 
@@ -117,7 +157,7 @@ def test_archived_scope_is_retained_inside_narrow_page(entry, archived, predicat
 def test_empty_column_filters_do_not_disable_deep_page(entry):
     request = repo.PageRequest(page=10001, page_size=1, filters={key: "" for key in FILTER_FIELDS})
     _, queries = _read(entry, request)
-    assert queries[1][0].startswith("WITH ")
+    assert queries[1][0].startswith(NARROW_PAGE)
 
 
 @pytest.mark.parametrize("entry", ENTRIES)
@@ -147,7 +187,7 @@ def test_deep_page_preserves_projection_parameters_count_and_facets(entry):
 def test_count_changes_select_strategy_again_without_caching(entry):
     request = repo.PageRequest(page=10001, page_size=1)
     observed = [
-        _read(entry, request, total=total)[1][1][0].startswith("WITH ")
+        _read(entry, request, total=total)[1][1][0].startswith(NARROW_PAGE)
         for total in (100000, 99999, 100001, 100000)
     ]
     assert observed == [True, False, False, True]

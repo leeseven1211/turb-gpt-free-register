@@ -17,7 +17,7 @@ from tests.support_pg import PostgresTestCase
 class ProxyExitExclusionTests(PostgresTestCase):
     urls = [f"http://192.0.2.{number}:8080" for number in range(1, 5)]
     policy = {"min_ready": 1, "max_size": 20, "wait_timeout": 0, "min_ttl": 300,
-              "max_age": 60, "max_idle": 300, "workers": 1}
+              "max_idle": 300, "workers": 1}
 
     @contextmanager
     def environment(self):
@@ -58,7 +58,7 @@ class ProxyExitExclusionTests(PostgresTestCase):
 
     def claim(self, excluded_exit_ip):
         profile = proxy_pool._profile("proxy_pool", {"urls": self.urls})
-        return store.claim(profile.key, min_ttl=300, max_age=60,
+        return store.claim(profile.key, min_ttl=300,
                            correlation={"purpose": "registration"},
                            excluded_exit_ip=excluded_exit_ip)
 
@@ -124,7 +124,7 @@ class ProxyExitExclusionTests(PostgresTestCase):
             profile = proxy_pool._profile("proxy_pool", {"urls": self.urls})
 
             lease = store.claim(
-                profile.key, min_ttl=300, max_age=60, correlation={"purpose": "password-setup"},
+                profile.key, min_ttl=300, correlation={"purpose": "password-setup"},
                 excluded_exit_ip=first.exit_ip,
                 excluded_exit_ips={f" {second.exit_ip} ", "", second.exit_ip},
             )

@@ -32,8 +32,10 @@ EXTENDED_PATHS = frozenset(
         "tests/accounts/test_live_check_browser.py",
         # 高耗时/多并发 settlement 压测与真实子进程 HTTP/心跳服务检查（--profile all 时完整运行）
         "tests/accounts/test_settlement_account_adapters.py",
+        "tests/accounts/test_settlement_account_route_cleanup.py",
         "tests/accounts/test_settlement_remote_safety.py",
         "tests/codex/test_settlement_codex.py",
+        "tests/codex/test_settlement_codex_cleanup.py",
         "tests/operations/test_settlement_cleanup_diagnostics.py",
         "tests/operations/test_settlement_contracts.py",
         "tests/operations/test_settlement_coordinator.py",

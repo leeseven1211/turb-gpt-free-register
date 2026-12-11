@@ -97,7 +97,14 @@ class NewAccountEmailIndexTests(AccountEmailIndexAssertions, PostgresTestCase):
         with executed_sql() as statements:
             rs.init()
         self.assert_expected_index()
-        self.assertEqual(len(account_analyzes(statements)), 1)
+        # 初始化另为邮箱库存建立 lower(email) 索引并收集其统计。
+        codex_index = next(index for index, sql in enumerate(statements)
+                           if f'CREATE INDEX "{INDEX_NAME}"' in sql)
+        inventory_index = next(index for index, sql in enumerate(statements)
+                               if 'CREATE INDEX "idx_registered_accounts_email_lower"' in sql)
+        self.assertLess(codex_index, inventory_index)
+        self.assertEqual(len(account_analyzes(statements[codex_index:inventory_index])), 1)
+        self.assertEqual(len(account_analyzes(statements[inventory_index:])), 1)
 
 
 class LegacyAccountEmailIndexTests(AccountEmailIndexAssertions, PostgresTestCase):

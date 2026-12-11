@@ -14,7 +14,7 @@
 
 ## Codex 账号邮箱索引
 
-存储初始化使用 `idx_registered_accounts_normalized_email`，核对 Btree、非唯一、有效状态和账号表的规范邮箱表达式。[初始化与定义校验](../../core/storage/records.py) · [索引契约用例](../../tests/storage/test_codex_account_email_index.py)
+存储初始化使用 `idx_registered_accounts_normalized_email`，核对 Btree、非唯一、有效状态和账号表的规范邮箱表达式。[初始化与定义校验](../../core/storage/record_schema/indexes.py) · [索引契约用例](../../tests/storage/test_codex_account_email_index.py)
 
 使用目标实例现有的 psql 连接。将 `app_schema` 设为已核实的 schema，先查是否有同名对象：
 

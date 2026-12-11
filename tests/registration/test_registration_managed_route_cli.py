@@ -10,6 +10,7 @@ from core.registration.route_recovery import (
 )
 from core.registration.standalone import _run_managed_registration_driver
 from core.storage import registration
+from tests.support_legacy_release import install_legacy_release_fixture
 from tests.support_pg import PostgresTestCase
 
 
@@ -96,6 +97,8 @@ class ManagedRouteCliTests(PostgresTestCase):
 
     def test_cli_final_run_preserves_structured_current_route_failure(self):
         from core.registration.standalone import run_registration_in_context
+
+        install_legacy_release_fixture(self)
         seen = []
         failure = RegistrationRouteFailure("preauth", http_status=403, response_received=True, replay_safe=True)
 
@@ -121,6 +124,8 @@ class ManagedRouteCliTests(PostgresTestCase):
 
     def test_cli_blocked_terminal_keeps_only_safe_history_without_recreating_old_route_failure(self):
         from core.registration.standalone import run_registration_in_context
+
+        install_legacy_release_fixture(self)
         seen = []
         old_failure = RegistrationRouteFailure("profile_submit", transport_kind="timeout")
         old_audit = [{

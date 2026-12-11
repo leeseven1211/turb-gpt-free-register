@@ -47,16 +47,21 @@ def test_independent_type_budget_is_projected_without_lower_clamp(workers):
 
 
 @pytest.mark.parametrize("workers", (100, 1000))
-def test_shared_account_budget_environment_is_published_without_upper_clamp(workers):
+def test_legacy_account_budget_is_previewed_without_upper_clamp(workers):
+    from config.concurrency import migration_preview
+
+    values = {"ACCOUNT_BATCH_WORKERS": str(workers)}
+    preview = migration_preview(values)
+    assert preview["legacy_account_workers"] == workers
+    assert preview["proposed_values"]["ACCOUNT_PLAN_CHECK_WORKERS"] == workers
+    assert preview["proposed_values"]["GLOBAL_TASK_WORKERS"] == 3
     with (
-        patch.dict("os.environ", {"ACCOUNT_BATCH_WORKERS": str(workers)}, clear=True),
+        patch.dict("os.environ", values, clear=True),
         patch.object(env_loader, "read_env_file", return_value={}),
         patch.object(schema, "_PUBLISHED_SNAPSHOT", None),
     ):
-        item = next(item for item in schema.effective_config_metadata() if item["key"] == "ACCOUNT_BATCH_WORKERS")
-        assert item["invalid_env"] is False
-        assert item["value"] == workers
-        assert schema.resolve_config({"ACCOUNT_BATCH_WORKERS": str(workers)}, strict=True)["ACCOUNT_BATCH_WORKERS"].value == workers
+        assert "ACCOUNT_BATCH_WORKERS" not in {item["key"] for item in schema.effective_config_metadata()}
+        assert "ACCOUNT_BATCH_WORKERS" not in schema.resolve_config(values, strict=True)
 
 
 def test_missing_runtime_settings_are_schema_fields_with_explicit_restart_semantics():

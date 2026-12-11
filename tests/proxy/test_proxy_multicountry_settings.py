@@ -1,9 +1,9 @@
-"""代理池预热国家与独立后台额度的行为回归。"""
-from datetime import datetime, timedelta
+"""代理池国家目录、冷启动及每国独立容量。"""
 import importlib
 import os
 from pathlib import Path
 import tempfile
+import threading
 from unittest.mock import patch
 
 import pytest
@@ -11,12 +11,11 @@ import pytest
 import config
 from config import account as account_cfg, env_loader, proxy as cfg, schema
 from config.countries import ISO_3166_ALPHA2
-from core.proxy import pool as proxy_pool
-from core.proxy.provider import ProxyLease
-
-
-POLICY = {"min_ready": 2, "max_size": 20, "wait_timeout": 0, "min_ttl": 300,
-          "max_age": 60, "max_idle": 300, "workers": 5}
+from core.proxy import pool as proxy_pool, pool_v2
+from core.storage import records
+from core.storage.proxy import pool as store
+from tests.proxy.pool_fixtures import publish_anchor
+from tests.support_pg import PostgresTestCase
 
 
 def test_country_pickers_use_the_same_catalog_as_configuration_validation():
@@ -70,79 +69,86 @@ def test_pool_countries_validate_and_reload_without_changing_plan_countries():
                 config.reload_all()
 
 
-def test_prewarm_unions_extra_registration_and_plan_countries():
-    with patch.object(proxy_pool, "_profiles", {}), patch.object(proxy_pool, "_prewarm", True), \
-         patch.object(proxy_pool, "settings", return_value=POLICY), \
-         patch.object(proxy_pool.store, "maintenance", return_value=[]), \
-         patch.object(proxy_pool.store, "take_check", return_value=None), \
-         patch.object(proxy_pool.store, "reserve_refill_slots", return_value=[]), \
-         patch.object(cfg, "PROXY_POOL_COUNTRIES", ["DE", "JP"], create=True), \
-         patch.object(cfg, "PLAN_CHECK_COUNTRIES", ["JP", "VN"]), \
-         patch.object(cfg, "REGISTRATION_PROXY_MODE", "1024"), \
-         patch.object(cfg, "PROXY_1024_REGION", "US"), \
-             patch.object(cfg, "PROXY_POOL_SOURCE", "1024proxy", create=True), \
-             patch.object(cfg, "PROXY_POOL_DEFAULT_COUNTRY", "US", create=True), \
-         patch.object(cfg, "PROXY_1024_API_URL", "https://proxy.example.test/api"), \
-         patch.object(account_cfg, "ACCOUNT_PLAN_CHECK_PROXY_MODE", "provider:1024proxy"):
-        proxy_pool.maintain_once()
-        profiles = list(proxy_pool._profiles.values())
-        assert {profile.options["region"] for profile in profiles} == {"DE", "JP", "VN", "US"}
-        assert len(profiles) == 4
+def test_configured_states_union_extra_registration_and_plan_countries():
+    with patch.object(proxy_pool, "_profiles", {}), patch.object(pool_v2, "_STATES", {}), \
+         patch.object(pool_v2, "_STOP", threading.Event()), \
+         patch.multiple(cfg, PROXY_POOL_COUNTRIES=["DE", "JP"], PLAN_CHECK_COUNTRIES=["JP", "VN"],
+                        PROXY_POOL_SOURCE="1024proxy", PROXY_POOL_DEFAULT_COUNTRY="US",
+                        PROXY_1024_API_URL="https://proxy.example.test/api"), \
+         patch.object(account_cfg, "ACCOUNT_PLAN_CHECK_PROXY_MODE", "provider:1024proxy"), \
+         patch("core.proxy.supply.request_candidate_endpoints") as request:
+        states = pool_v2._configured_states()
+        assert {(state.provider, state.country) for state in states} == {
+            ("1024proxy", country) for country in ("US", "DE", "JP", "VN")
+        }
+        assert len(states) == 4
+        for state in states:
+            assert not pool_v2._produce_once(state, pool_v2._policy())
+        request.assert_not_called()
 
 
-def test_static_country_profiles_are_prewarmed_for_actual_plan_source():
-    with patch.object(proxy_pool, "_profiles", {}), patch.object(proxy_pool, "_prewarm", True), \
-         patch.object(proxy_pool, "settings", return_value=POLICY), \
-         patch.object(proxy_pool.store, "maintenance", return_value=[]), \
-         patch.object(proxy_pool.store, "take_check", return_value=None), \
-         patch.object(proxy_pool.store, "reserve_refill_slots", return_value=[]), \
-         patch.object(cfg, "PROXY_POOL_COUNTRIES", ["US"], create=True), \
-         patch.object(cfg, "PLAN_CHECK_COUNTRIES", ["JP", "VN"]), \
-         patch.object(cfg, "REGISTRATION_PROXY_MODE", "none"), \
-             patch.object(cfg, "PROXY_POOL_SOURCE", "manual", create=True), \
-         patch.object(cfg, "ACCOUNT_ACTION_PROXY", ""), \
-         patch.object(cfg, "PROXY_POOL", ["http://static.example.test:1234"]), \
+def test_static_states_follow_the_unified_source_and_plan_countries():
+    urls = ["http://static.example.test:1234"]
+    with patch.object(proxy_pool, "_profiles", {}), patch.object(pool_v2, "_STATES", {}), \
+         patch.multiple(cfg, PROXY_POOL_COUNTRIES=["US"], PLAN_CHECK_COUNTRIES=["JP", "VN"],
+                        PROXY_POOL_DEFAULT_COUNTRY="", PROXY_POOL_SOURCE="manual", PROXY_POOL=urls,
+                        REGISTRATION_PROXY_MODE="none"), \
          patch.object(account_cfg, "ACCOUNT_PLAN_CHECK_PROXY_MODE", "pool"):
-        proxy_pool.maintain_once()
-        profiles = list(proxy_pool._profiles.values())
-        assert {profile.options.get("region") for profile in profiles if profile.options.get("region")} == {"US", "JP", "VN"}
-        assert all(profile.provider == "proxy_pool" for profile in profiles)
+        states = pool_v2._configured_states()
+
+    assert {(state.provider, state.country) for state in states} == {
+        ("proxy_pool", country) for country in ("", "US", "JP", "VN")
+    }
+    assert len(states) == 4
+    assert all(state.options["urls"] == urls for state in states)
 
 
-def test_supply_role_can_publish_while_existing_inventory_needs_check():
-    profile = proxy_pool.Profile("jp", "1024proxy", {"region": "JP", "session_minutes": 30})
-    lease = ProxyLease("new", "1024proxy", "http://proxy.example.test:1234", "proxy.example.test:1234",
-                       datetime.now(), expires_at=datetime.now() + timedelta(minutes=30))
-    published = []
+class ProxyCountrySupplyTests(PostgresTestCase):
+    def test_new_supply_is_published_with_old_ready_inventory_in_another_country(self):
+        with patch.object(proxy_pool, "_profiles", {}), patch.object(pool_v2, "_STATES", {}), \
+             patch.object(pool_v2, "_STOP", threading.Event()), \
+             patch.multiple(cfg, PROXY_POOL_COUNTRIES=["VN"], PLAN_CHECK_COUNTRIES=[],
+                            PROXY_POOL_SOURCE="1024proxy", PROXY_POOL_DEFAULT_COUNTRY="JP",
+                            PROXY_1024_API_URL="https://proxy.example.test/api",
+                            PROXY_1024_PROTOCOL="http", PROXY_1024_SESSION_MINUTES=30,
+                            PROXY_POOL_MIN_READY=1, PROXY_POOL_MAX_SIZE=2,
+                            PROXY_POOL_PREFLIGHT_MODE="off"), \
+             patch("core.proxy.supply.request_candidate_endpoints", return_value=["192.0.2.2:8080"]) as request, \
+             patch("core.proxy.provider._validate_proxy_with_retries", return_value=("198.51.100.2", "VN")) as validate:
+            states = {state.country: state for state in pool_v2._configured_states()}
+            existing, _ = publish_anchor(states["JP"].key, 1, region="JP")
+            old_check = store._stamp(-600)
+            records.patch_row(store.RESOURCES, existing["id"], {"checked_at": old_check})
+            state = states["VN"]
+            proxy_pool._profiles[state.key].waiting = 1
+            self.assertTrue(pool_v2._produce_once(state, pool_v2._policy()))
+            slot, pending = state.queue.get_nowait()
+            pool_v2._validate_and_publish(state, slot, pending.endpoint,
+                                          acquired_at=pending.acquired_at, expires_at=pending.expires_at)
+            state.queue.task_done()
 
-    def publish(_slot, candidate):
-        published.append(candidate.lease_id)
-        return True
-
-    with patch.object(proxy_pool, "_profiles", {profile.key: profile}), \
-         patch.object(proxy_pool, "_prewarm", False), \
-         patch.object(proxy_pool, "_current_profile_keys", return_value={"jp"}), \
-         patch.object(proxy_pool, "settings", return_value=POLICY), \
-         patch.object(proxy_pool.store, "maintenance", return_value=[]), \
-         patch.object(proxy_pool.store, "take_check", return_value={"resource_id": "old"}), \
-         patch.object(proxy_pool.store, "reserve_refill_slots", return_value=[{"resource_id": "new"}]), \
-         patch.object(proxy_pool.store, "publish", side_effect=publish), \
-         patch.object(proxy_pool.store, "fail_slot"), \
-         patch.object(proxy_pool, "_check", side_effect=AssertionError("补货额度被复检占用")), \
-         patch("core.proxy.supply.fetch_candidates", return_value=iter([lease])):
-        assert proxy_pool.maintain_once(role="supply") is True
-    assert published == ["new"]
+        request.assert_called_once()
+        self.assertEqual(request.call_args.args[0]["region"], "VN")
+        validate.assert_called_once()
+        self.assertEqual(validate.call_args.args[0], "http://192.0.2.2:8080")
+        self.assertEqual(store.counts(), {"ready": 2, "failed": 1})
+        failed = records.list_rows(store.RESOURCES, where="state = 'failed'")
+        self.assertEqual(failed[0]["last_error_code"], "supply_unqueued")
+        self.assertEqual(records.get_row(store.RESOURCES, existing["id"])["checked_at"], old_check)
 
 
-def test_snapshot_warns_when_enabled_country_reserves_exceed_global_capacity():
-    options = [("1024proxy", {"region": "JP", "api_url": "https://private.example.test/api"}),
-               ("1024proxy", {"region": "VN", "api_url": "https://private.example.test/api"})]
-    with patch.object(proxy_pool, "settings", return_value={**POLICY, "min_ready": 3, "max_size": 4}), \
-         patch.object(proxy_pool, "_configured_profile_options", return_value=options), \
-         patch.object(proxy_pool, "_profiles", {}), \
-         patch.object(proxy_pool.store, "counts", return_value={}), \
-         patch.object(proxy_pool.store, "public_items", return_value=[]):
+def test_snapshot_applies_capacity_per_country_and_masks_supplier_api():
+    with patch.multiple(cfg, PROXY_POOL_COUNTRIES=["VN"], PLAN_CHECK_COUNTRIES=[],
+                        PROXY_POOL_SOURCE="1024proxy", PROXY_POOL_DEFAULT_COUNTRY="JP",
+                        PROXY_1024_API_URL="https://private.example.test/api",
+                        PROXY_POOL_MIN_READY=3, PROXY_POOL_MAX_SIZE=4), \
+         patch.object(proxy_pool, "_profiles", {}), patch.object(pool_v2, "_STATES", {}), \
+         patch.object(pool_v2, "running", return_value=False), \
+         patch.object(store, "counts", return_value={}), patch.object(store, "public_items", return_value=[]):
+        pool_v2._configured_states()
         snapshot = proxy_pool.snapshot()
+
     assert snapshot["min_ready_total"] == 6
-    assert "超过全池容量 4" in snapshot["capacity_warning"]
+    assert snapshot["capacity_warning"] is None
+    assert [(item["region"], item["target_ready"]) for item in snapshot["country_pools"]] == [("JP", 3), ("VN", 3)]
     assert "private.example" not in str(snapshot)

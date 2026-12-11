@@ -1,8 +1,6 @@
-# -*- coding: utf-8 -*-
-import json
+"""配置字段登记、默认值、兼容解析和校验契约。"""
 import importlib
 import os
-import tempfile
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
@@ -18,8 +16,6 @@ from config.schema import (
     ConfigValidationError,
     build_non_sensitive_snapshot,
     effective_config_metadata,
-    non_sensitive_snapshot,
-    publish_config_snapshot,
     validate_config_updates,
     validate_value,
 )
@@ -27,8 +23,6 @@ from webui import config_editor
 
 
 class ConfigSchemaTests(unittest.TestCase):
-
-
     def test_protocol_oss_2_is_an_editable_registration_choice(self):
         self.assertEqual(validate_config_updates({"REGISTRATION_DRIVER": "protocol_oss_2"}), {
             "REGISTRATION_DRIVER": "protocol_oss_2",
@@ -127,11 +121,8 @@ class ConfigSchemaTests(unittest.TestCase):
 
     def test_every_editable_module_is_in_reload_boundary(self):
         reloadable = set(config._RELOADABLE_SUBMODULES)
-        self.assertTrue({
-            field.module
-            for field in CONFIG_SCHEMA.fields
-            if field.module
-        }.issubset(reloadable))
+        owners = {field.module for field in CONFIG_SCHEMA.editable_fields if field.module}
+        self.assertEqual(set(), owners - reloadable)
 
     def test_global_concurrency_accepts_positive_integers_without_fixed_upper_bound(self):
         key = "GLOBAL_TASK_WORKERS"
@@ -146,10 +137,9 @@ class ConfigSchemaTests(unittest.TestCase):
         self.assertNotIn("max", metadata)
         self.assertEqual(3, metadata["default"])
 
-
     def test_invalid_range_option_unknown_and_cross_field_updates_are_rejected(self):
         with self.assertRaises(ConfigValidationError):
-            validate_value("ACCOUNT_BATCH_WORKERS", 0)
+            validate_value("GLOBAL_TASK_WORKERS", 0)
         with self.assertRaises(ConfigValidationError):
             validate_value("REGISTRATION_PROXY_MODE", "not-a-route")
         with self.assertRaises(ConfigValidationError):
@@ -184,28 +174,6 @@ class ConfigSchemaTests(unittest.TestCase):
             with self.subTest(key=field.key):
                 self.assertEqual(field.default, validate_value(field.key, field.default))
 
-    def test_effective_metadata_reports_default_and_env_sources(self):
-        with patch.object(config_schema, "_PUBLISHED_SNAPSHOT", None), patch(
-            "config.env_loader.read_env_file", return_value={}
-        ), patch.dict(os.environ, {}, clear=True):
-            defaults = {
-                item["key"]: item
-                for item in effective_config_metadata()
-            }
-            self.assertEqual(3, defaults["ACCOUNT_BATCH_WORKERS"]["value"])
-            self.assertEqual("default", defaults["ACCOUNT_BATCH_WORKERS"]["source"])
-
-        with patch.object(config_schema, "_PUBLISHED_SNAPSHOT", None), patch(
-            "config.env_loader.read_env_file", return_value={}
-        ), patch.dict(os.environ, {"ACCOUNT_BATCH_WORKERS": "7"}, clear=True):
-            values = {
-                item["key"]: item
-                for item in effective_config_metadata()
-            }
-            self.assertEqual(7, values["ACCOUNT_BATCH_WORKERS"]["value"])
-            self.assertEqual("env", values["ACCOUNT_BATCH_WORKERS"]["source"])
-            self.assertEqual("ACCOUNT_BATCH_WORKERS", values["ACCOUNT_BATCH_WORKERS"]["source_key"])
-
     def test_real_protocol_module_accepts_only_schema_legal_override(self):
         from config import openai_protocol
 
@@ -218,287 +186,6 @@ class ConfigSchemaTests(unittest.TestCase):
         finally:
             env_loader._LOADED = old_loaded
             importlib.reload(openai_protocol)
-
-    def test_secret_metadata_and_snapshot_never_contain_secret_value(self):
-        secret = "schema-test-secret-do-not-return"
-        with patch.object(config_schema, "_PUBLISHED_SNAPSHOT", None), patch(
-            "config.env_loader.read_env_file", return_value={}
-        ), patch.dict(os.environ, {"ROXY_API_TOKEN": secret}, clear=True):
-            metadata = effective_config_metadata()
-            token = next(item for item in metadata if item["key"] == "ROXY_API_TOKEN")
-            self.assertEqual("", token["value"])
-            self.assertTrue(token["configured"])
-            self.assertNotIn("default", token)
-            self.assertNotIn(secret, json.dumps(metadata, ensure_ascii=False))
-
-            snapshot = non_sensitive_snapshot()
-            self.assertNotIn("ROXY_API_TOKEN", snapshot.values)
-            self.assertNotIn(secret, json.dumps(snapshot.as_dict(), ensure_ascii=False))
-
-    def test_snapshot_is_immutable_and_published_as_one_versioned_object(self):
-        with patch.object(config_schema, "_PUBLISHED_SNAPSHOT", None), patch(
-            "config.env_loader.read_env_file", return_value={}
-        ), patch.dict(os.environ, {"ACCOUNT_BATCH_WORKERS": "9"}, clear=True):
-            candidate = build_non_sensitive_snapshot(strict=True)
-            published = publish_config_snapshot(candidate)
-            current = non_sensitive_snapshot()
-
-            self.assertIs(published, current)
-            self.assertEqual(0, current.revision)
-            self.assertEqual(9, current["ACCOUNT_BATCH_WORKERS"])
-            self.assertEqual("env", current.sources["ACCOUNT_BATCH_WORKERS"])
-            self.assertNotIn("PROXY_POOL", current.values)
-            with self.assertRaises(TypeError):
-                current.values["ACCOUNT_BATCH_WORKERS"] = 1
-            with self.assertRaises(TypeError):
-                current.sources["ACCOUNT_BATCH_WORKERS"] = "default"
-            with self.assertRaises(AttributeError):
-                current.revision = 99
-
-    def test_config_metadata_distinguishes_published_and_pending_environment(self):
-        with patch.object(config_schema, "_PUBLISHED_SNAPSHOT", None), patch(
-            "config.env_loader.read_env_file", return_value={}
-        ), patch.dict(os.environ, {"ACCOUNT_BATCH_WORKERS": "3"}, clear=True):
-            initial = {
-                item["key"]: item
-                for item in effective_config_metadata()
-            }["ACCOUNT_BATCH_WORKERS"]
-            self.assertEqual(3, initial["value"])
-            self.assertEqual(3, initial["configured_value"])
-            self.assertFalse(initial["pending_reload"])
-
-            os.environ["ACCOUNT_BATCH_WORKERS"] = "9"
-            pending = {
-                item["key"]: item
-                for item in effective_config_metadata()
-            }["ACCOUNT_BATCH_WORKERS"]
-
-        self.assertEqual(3, pending["published_effective_value"])
-        self.assertEqual("env", pending["published_effective_source"])
-        self.assertEqual("ACCOUNT_BATCH_WORKERS", pending["source_key"])
-        self.assertEqual("ACCOUNT_BATCH_WORKERS", pending["configured_source_key"])
-        self.assertEqual(3, pending["value"])
-        self.assertEqual(9, pending["configured_value"])
-        self.assertEqual(initial["published_revision"], pending["published_revision"])
-        self.assertTrue(pending["pending_reload"])
-
-    def test_non_sensitive_snapshot_redacts_proxy_and_provider_baits(self):
-        expected_sensitive = {
-            "PROXY_POOL",
-            "ACCOUNT_ACTION_PROXY",
-            "PROXY_1024_API_URL",
-            "ROXY_API_TOKEN",
-            "EMAIL_BUTLER_API_KEY",
-            "GPTMAIL_API_KEY",
-            "CLOUDFLARE_API_KEY",
-            "CLOUDFLARE_SIGNAL_API_KEY",
-            "CLOUDFLARE_CUSTOM_AUTH",
-            "MAIL_NEST_API_KEY",
-            "CLOUDMAIL_AUTH_TOKEN",
-            "ICLOUD_HME_API_TOKEN",
-            "ICLOUD_HME_FORWARD_IMAP_PASSWORD",
-            "SUB2API_API_KEY",
-            "CPA_MANAGEMENT_KEY",
-            "SMS_API_KEY",
-            "H_ADMIN_AUTH_CODE",
-            "L_ADMIN_AUTH_CODE",
-        }
-        self.assertTrue(
-            expected_sensitive.issubset(
-                {field.key for field in CONFIG_SCHEMA.fields if field.secret}
-            )
-        )
-        bait_values = {}
-        for field in CONFIG_SCHEMA.fields:
-            if not field.secret:
-                continue
-            bait = f"schema-bait-{field.key}"
-            bait_values[field.key] = (
-                f"https://user:{bait}@proxy.example.test:443"
-                if field.type == "list_str_multiline"
-                or field.key in {"PROXY_1024_API_URL", "PLAN_CHECK_PROXY", "ACCOUNT_ACTION_PROXY"}
-                else bait
-            )
-        bait_values["PROXY_POOL"] = "https://user:schema-bait-proxy-pool@proxy.example.test:443"
-
-        snapshot = build_non_sensitive_snapshot(bait_values, strict=True)
-        serialized = json.dumps({
-            "revision": snapshot.revision,
-            "values": snapshot.as_dict(),
-            "sources": dict(snapshot.sources),
-        }, ensure_ascii=False, sort_keys=True)
-        self.assertNotIn("schema-bait-", serialized)
-        for value in bait_values.values():
-            self.assertNotIn(value, serialized)
-        for key in bait_values:
-            self.assertNotIn(key, snapshot.values)
-
-    def test_reload_failure_restores_modules_without_global_env_clear(self):
-        import config.browser as browser
-        import config.openai_protocol as openai_protocol
-
-        before_browser = dict(browser.__dict__)
-        before_protocol = dict(openai_protocol.__dict__)
-        calls = []
-
-        def fake_reload(module):
-            calls.append(module.__name__)
-            module._schema_test_partial = True
-            if len(calls) == 2:
-                raise RuntimeError("simulated reload failure")
-            return module
-
-        with patch.dict(os.environ, {"UNRELATED_THREAD_ENV": "keep"}, clear=True), patch(
-            "config.env_loader.load_env"
-        ), patch.object(config, "_RELOADABLE_SUBMODULES", (
-            "config.browser", "config.openai_protocol"
-        )), patch.object(config._importlib, "reload", side_effect=fake_reload), patch.object(
-            config, "_refresh_top_level_constants"
-        ):
-            with self.assertRaises(RuntimeError):
-                config.reload_all()
-
-            self.assertEqual("keep", os.environ["UNRELATED_THREAD_ENV"])
-            self.assertNotIn("_schema_test_partial", browser.__dict__)
-            self.assertNotIn("_schema_test_partial", openai_protocol.__dict__)
-            self.assertEqual(before_browser, browser.__dict__)
-            self.assertEqual(before_protocol, openai_protocol.__dict__)
-
-    def test_environment_restore_skips_concurrent_unrelated_key(self):
-        before = {"CONFIG_KEY": "old"}
-        expected = {"CONFIG_KEY": "new"}
-        with patch.dict(os.environ, {"CONFIG_KEY": "new", "CONCURRENT_KEY": "keep"}, clear=True):
-            env_loader.restore_environment(before, expected)
-            self.assertEqual("old", os.environ["CONFIG_KEY"])
-            self.assertEqual("keep", os.environ["CONCURRENT_KEY"])
-
-    def test_failed_config_save_restores_file_and_environment(self):
-        fd, raw_path = tempfile.mkstemp(prefix="turb-config-schema-")
-        os.close(fd)
-        path = Path(raw_path)
-        path.unlink()
-        self.addCleanup(lambda: path.unlink() if path.exists() else None)
-
-        with patch.object(env_loader, "_ENV_PATH", path), patch.object(
-            config, "reload_all", side_effect=RuntimeError("simulated reload failure")
-        ), patch.dict(os.environ, {"UNRELATED_THREAD_ENV": "keep"}, clear=True):
-            with self.assertRaises(RuntimeError):
-                config_editor.update_config({"ACCOUNT_PLAN_CHECK_WORKERS": 4})
-            self.assertFalse(path.exists())
-            self.assertNotIn("ACCOUNT_PLAN_CHECK_WORKERS", os.environ)
-            self.assertEqual("keep", os.environ["UNRELATED_THREAD_ENV"])
-
-    def test_config_workspace_exposes_only_supported_email_settings(self):
-        legacy_source_order = "outlook,generic_api,cloudflare_domain,mailnest"
-        with tempfile.TemporaryDirectory() as temp_dir:
-            path = Path(temp_dir) / ".env"
-            path.write_text(f'EMAIL_SOURCE="{legacy_source_order}"\n', encoding="utf-8")
-            try:
-                with patch.object(env_loader, "_ENV_PATH", path), patch.object(
-                    config_schema, "_PUBLISHED_SNAPSHOT", None
-                ), patch.dict(os.environ, {
-                    "PYTHON_DOTENV_DISABLED": "1", "EMAIL_SOURCE": legacy_source_order,
-                }, clear=True):
-                    config_editor.update_config({"OTP_MAX_WAIT": 241})
-                    metadata = {item["key"]: item for item in config_editor.get_config()}
-                    visible = {key for key, item in metadata.items() if item["group"] == "邮箱 / OTP"}
-                    self.assertEqual({
-                        "USE_EMAIL_SERVICE", "REGISTER_EMAIL", "OTP_MAX_WAIT", "OTP_POLL_INTERVAL",
-                        "EMAIL_SOURCE", "EMAIL_BUTLER_API_BASE", "EMAIL_BUTLER_API_KEY",
-                        "EMAIL_BUTLER_REQUEST_TIMEOUT", "REMAIL_API_BASE", "REMAIL_API_KEY",
-                        "REMAIL_REQUEST_TIMEOUT", "ICLOUD_HME_API_BASE", "ICLOUD_HME_API_TOKEN",
-                        "ICLOUD_HME_REQUEST_TIMEOUT", "ICLOUD_HME_INBOX_MODE",
-                        "ICLOUD_HME_BUTLER_BRIDGE_ENABLED", "ICLOUD_HME_FORWARD_IMAP_SERVER",
-                        "ICLOUD_HME_FORWARD_IMAP_PORT", "ICLOUD_HME_FORWARD_IMAP_EMAIL",
-                        "ICLOUD_HME_FORWARD_IMAP_PASSWORD",
-                    }, visible)
-                    self.assertEqual(legacy_source_order, env_loader.read_env_file()["EMAIL_SOURCE"])
-                    self.assertEqual(legacy_source_order, metadata["EMAIL_SOURCE"]["value"])
-                    self.assertIn("outlook", metadata["EMAIL_SOURCE"]["csv_options"])
-                    self.assertIn("cloudflare_domain", metadata["EMAIL_SOURCE"]["csv_options"])
-            finally:
-                config.reload_all()
-
-    def test_enum_none_survives_save_reload_and_metadata(self):
-        fd, raw_path = tempfile.mkstemp(prefix="turb-config-enum-")
-        os.close(fd)
-        path = Path(raw_path)
-        self.addCleanup(lambda: path.unlink() if path.exists() else None)
-        try:
-            with patch.object(env_loader, "_ENV_PATH", path), patch.object(
-                config_schema, "_PUBLISHED_SNAPSHOT", None
-            ), patch.dict(os.environ, {"PYTHON_DOTENV_DISABLED": "1"}, clear=True):
-                result = config_editor.update_config({
-                    "REGISTRATION_PROXY_MODE": "none",
-                    "CLOUDFLARE_AUTH_MODE": "NONE",
-                    "PROXY_1024_REGION": "",
-                    "REGISTER_NAME": "-",
-                })
-                self.assertTrue(result["reloaded"])
-                saved = env_loader.read_env_file()
-                metadata = {item["key"]: item for item in effective_config_metadata()}
-                for key in ("REGISTRATION_PROXY_MODE", "CLOUDFLARE_AUTH_MODE"):
-                    self.assertEqual("none", saved[key])
-                    self.assertEqual("none", metadata[key]["value"])
-                    self.assertFalse(metadata[key]["pending_reload"])
-                    module = importlib.import_module(CONFIG_SCHEMA[key].module)
-                    self.assertEqual("none", getattr(module, key))
-                self.assertEqual("", saved["PROXY_1024_REGION"])
-                self.assertEqual("", saved["REGISTER_NAME"])
-        finally:
-            config.reload_all()
-
-    def test_full_candidate_is_validated_before_env_write(self):
-        fd, raw_path = tempfile.mkstemp(prefix="turb-config-preflight-")
-        os.close(fd)
-        path = Path(raw_path)
-        path.write_text("ACCOUNT_BATCH_WORKERS=0\n", encoding="utf-8")
-        self.addCleanup(lambda: path.unlink() if path.exists() else None)
-
-        with patch.object(env_loader, "_ENV_PATH", path), patch.dict(
-            os.environ, {}, clear=True
-        ):
-            with self.assertRaises(ConfigValidationError):
-                config_editor.update_config({"OTP_MAX_WAIT": 600})
-            self.assertEqual("ACCOUNT_BATCH_WORKERS=0\n", path.read_text(encoding="utf-8"))
-            self.assertNotIn("OTP_MAX_WAIT", os.environ)
-
-    def test_dotenv_disabled_short_circuits_before_file_parser(self):
-        fd, raw_path = tempfile.mkstemp(prefix="turb-dotenv-disabled-")
-        os.close(fd)
-        path = Path(raw_path)
-        path.write_text("DOTENV_SHOULD_NOT_LOAD=secret\n", encoding="utf-8")
-        self.addCleanup(lambda: path.unlink() if path.exists() else None)
-
-        old_loaded = env_loader._LOADED
-        try:
-            env_loader._LOADED = False
-            with patch.object(env_loader, "_ENV_PATH", path), patch.dict(
-                os.environ, {"PYTHON_DOTENV_DISABLED": "1"}, clear=True
-            ):
-                env_loader.load_env(override=True)
-                self.assertNotIn("DOTENV_SHOULD_NOT_LOAD", os.environ)
-        finally:
-            env_loader._LOADED = old_loaded
-
-    def test_dotenv_disabled_explicit_write_does_not_read_file_and_updates_process(self):
-        fd, raw_path = tempfile.mkstemp(prefix="turb-dotenv-write-disabled-")
-        os.close(fd)
-        path = Path(raw_path)
-        path.write_text("DOTENV_SHOULD_NOT_LOAD=secret\n", encoding="utf-8")
-        self.addCleanup(lambda: path.unlink() if path.exists() else None)
-
-        old_loaded = env_loader._LOADED
-        try:
-            env_loader._LOADED = False
-            with patch.object(env_loader, "_ENV_PATH", path), patch.object(
-                env_loader, "read_env_file", side_effect=AssertionError("dotenv file was read")
-            ), patch.dict(os.environ, {"PYTHON_DOTENV_DISABLED": "1"}, clear=True):
-                env_loader.write_env_values({"ACCOUNT_BATCH_WORKERS": "7"})
-                self.assertEqual("7", os.environ["ACCOUNT_BATCH_WORKERS"])
-                self.assertNotIn("DOTENV_SHOULD_NOT_LOAD", os.environ)
-        finally:
-            env_loader._LOADED = old_loaded
 
     def test_env_example_only_contains_bootstrap_editable_fields(self):
         example = Path(".env.example").read_text(encoding="utf-8")
@@ -513,9 +200,6 @@ class ConfigSchemaTests(unittest.TestCase):
                     self.assertNotRegex(generated, rf"(?m)^{field.key}=")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 def test_legacy_registration_defaults_resolve_without_becoming_editable_choices():
     for previous, current in (("protocol", "protocol_oss_2"), ("protocol_oss", "protocol_oss_2"), ("roxy_oss", "roxy")):
@@ -523,7 +207,6 @@ def test_legacy_registration_defaults_resolve_without_becoming_editable_choices(
         assert resolution.value == current
         assert resolution.invalid is False
         assert resolution.source == "env"
-
 
 def test_registration_password_policy_keeps_legacy_otp_readable_without_an_otp_choice():
     field = CONFIG_SCHEMA["REGISTRATION_AUTH_MODE"]

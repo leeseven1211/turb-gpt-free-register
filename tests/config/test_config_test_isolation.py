@@ -87,6 +87,26 @@ def test_explicit_environment_override_remains_supported(monkeypatch):
     assert openai_protocol.OPENAI_PROTOCOL_VERSION == "v1"
 
 
+def test_isolated_runner_clears_defaults_for_generated_fields_without_importing_schema(tmp_path):
+    directory = tmp_path / "config"
+    directory.mkdir()
+    (directory / "schema.py").write_text(
+        'raise AssertionError("测试入口不得导入业务配置")\n'
+        'CONCURRENCY_WORKER_DEFAULTS = {"SYNTHETIC_GENERATED_WORKERS": 3}\n'
+        '_DEFAULTS = {**CONCURRENCY_WORKER_DEFAULTS}\n'
+        '_FIELD_DEFINITIONS = [{"key": key} for key in CONCURRENCY_WORKER_DEFAULTS]\n',
+        encoding="utf-8",
+    )
+    environment = build_isolated_environment(
+        {"SYNTHETIC_GENERATED_WORKERS": "poison", "CUSTOM_TEST_VALUE": "preserve"},
+        database_url="postgresql://test:test@127.0.0.1:55432/turb_opt_20260914",
+        schema="test_generated_env_isolation",
+        project_root=tmp_path,
+    )
+    assert "SYNTHETIC_GENERATED_WORKERS" not in environment
+    assert environment["CUSTOM_TEST_VALUE"] == "preserve"
+
+
 def test_isolated_runner_removes_runtime_identity_and_shared_directory():
     keys = ("TURB_RUNTIME_MODE", "TURB_RUNTIME_DIR", "TURB_INSTANCE_ID")
     environment = build_isolated_environment(

@@ -3,6 +3,10 @@
 from unittest import TestCase
 from unittest.mock import patch
 
+from core.integrations.sub2api import manual_upload
+from core.operations import task_gateway
+from core.storage import codex, records
+from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 
 
@@ -55,26 +59,38 @@ class AccountReactivationApiTests(TestCase):
         self.assertEqual(409, response.status_code)
         self.assertIn("操作进行中", response.get_json()["error"])
 
+class RestoredCredentialUploadTests(PostgresTestCase):
     def test_restored_credential_requires_reauthorization_before_upload(self):
-        filename = "codex-restored@example.test-free.json"
-        row = {
-            "filename": filename, "email": "restored@example.test",
-            "oauth_account_status": "active", "oauth_status": "valid",
-            "oauth_refresh_error": "account_restored_reauth_required: 解封后需重新授权",
-        }
+        email = "restored@example.test"
+        filename = f"codex-{email}-free.json"
+        account_id, = self.seed(records.ACCOUNTS, [{
+            "email": email, "account_status": "deactivated", "codex_status": "deactivated",
+        }])
+        codex.save_codex_credential_record(filename, {"email": email, "access_token": "fixture"})
+        client = create_app(auth_code="test-auth").test_client()
+        headers = {"X-Auth-Code": "test-auth"}
+        restored = client.post(
+            f"/api/accounts/{account_id}/restore", json={"reason": "已恢复访问"}, headers=headers,
+        )
+        self.assertEqual(200, restored.status_code, restored.get_json())
         with (
             patch("webui.routes.accounts._feature_unavailable", return_value=None),
-            patch("core.integrations.sub2api.manual_upload.credential_store.get_codex_account", return_value=row) as credential,
-            patch("webui.routes.accounts.db.get_account_by_email", return_value={"account_status": "active"}),
-            patch("webui.routes.accounts.db.read_codex_credential") as read,
+            patch.object(manual_upload.client, "configured_backend_identity", return_value="fixture"),
+            patch.object(manual_upload.client, "upload_configured_codex_oauth_credential") as upload,
+            patch.object(task_gateway, "notify_dispatch") as dispatch,
         ):
-            response = self.client.post(
-                "/api/codex/upload-sub2-bulk", json={"filenames": [filename]}, headers=self.headers,
+            response = client.post(
+                "/api/codex/upload-sub2-bulk", json={"filenames": [filename]}, headers=headers,
             )
+        self.assertEqual(202, response.status_code)
         result = response.get_json()
+        self.assertEqual(0, result["queued_count"])
         self.assertEqual(0, result["uploaded_count"])
-        self.assertEqual(1, result["failed_count"])
-        self.assertIn("重新授权", result["failed"][0]["error"])
-        self.assertEqual("sub2api_credential_reauthorization_required", result["failed"][0]["error_code"])
-        credential.assert_called_once_with(filename)
-        read.assert_not_called()
+        self.assertEqual(0, result["failed_count"])
+        self.assertEqual(1, result["skipped_count"])
+        skipped, = result["skipped"]
+        self.assertEqual(filename, skipped["filename"])
+        self.assertEqual("reauthorization_required", skipped["reason_code"])
+        self.assertIn("重新授权", skipped["reason"])
+        dispatch.assert_not_called()
+        upload.assert_not_called()

@@ -28,10 +28,19 @@ def account_row():
 def parent_row():
     return {
         "id": 22, "task_id": 11, "last_run_id": 22, "source_id": "10",
+        "source_system": "registration_jobs", "run_uuid": "parent-run",
         "task_type": "registration_resume", "resolved_account_id": 7,
         "resolved_batch_id": None, "status": "waiting", "error_message": None,
         "data": {"completion_handoff": {"task_id": 33}}, "result_summary": {},
     }
+
+
+def terminal_diagnostic_rows():
+    run = {**parent_row(), "status": "success", "diagnostic_revision": 0}
+    return [run, {"has_jobs": True, "has_accounts": True},
+            {"relation": "registration_runs", "has_identity": True},
+            {"token": "a" * 32, "task_type": "registration_resume", "attempt_id": None},
+            {**run, "diagnostic_revision": 1}]
 
 
 class CapturedRecordReadUnitTests(TestCase):
@@ -66,7 +75,7 @@ class CapturedRecordReadUnitTests(TestCase):
             parent_row(), {"id": 10, "status": "success", "data": {}}, {"last_run_id": 22},
             {"id": 33, "run_id": 34, "task_type": "password_setup", "status": "success",
              "completed_at": None, "error_message": None},
-            account_row(), {**parent_row(), "status": "success", "diagnostic_revision": 1},
+            account_row(), *terminal_diagnostic_rows(),
         ]
         with common.settlement_scope(self.domain), patch.object(records, "_READY_KEY", "another-domain"), patch.object(
             records, "init", side_effect=AssertionError("captured read attempted record migration"),
@@ -122,7 +131,7 @@ class CapturedRecordReadUnitTests(TestCase):
             parent_row(), {"last_run_id": 22},
             {"id": 33, "run_id": 34, "task_type": "password_setup", "status": "success",
              "completed_at": None, "error_message": None},
-            {**parent_row(), "status": "success", "diagnostic_revision": 1},
+            *terminal_diagnostic_rows(),
         ]
         with patch.object(records, "get_row", side_effect=[
             {"id": 10, "status": "success"}, records.merge_row(records.ACCOUNTS, account_row()),

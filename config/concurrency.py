@@ -2,6 +2,7 @@
 """每部署业务并发策略的配置投影与只读迁移预览。"""
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -11,6 +12,7 @@ from config.schema import CONCURRENCY_WORKER_DEFAULTS, non_sensitive_snapshot, s
 GLOBAL_TASK_WORKERS: int = schema_default("GLOBAL_TASK_WORKERS")
 REGISTRATION_ROXY_WORKERS: int = schema_default("REGISTRATION_ROXY_WORKERS")
 REGISTRATION_PROTO2_WORKERS: int = schema_default("REGISTRATION_PROTO2_WORKERS")
+REGISTRATION_RUST_WORKERS: int = schema_default("REGISTRATION_RUST_WORKERS")
 ACCOUNT_LIVE_CHECK_WORKERS: int = schema_default("ACCOUNT_LIVE_CHECK_WORKERS")
 ACCOUNT_TOKEN_REFRESH_WORKERS: int = schema_default("ACCOUNT_TOKEN_REFRESH_WORKERS")
 ACCOUNT_PLAN_CHECK_WORKERS: int = schema_default("ACCOUNT_PLAN_CHECK_WORKERS")
@@ -45,15 +47,23 @@ def policy_values(values: Mapping[str, Any] | None = None) -> dict[str, int]:
     return {key: validate_value(key, source.get(key, schema_default(key))) for key in POLICY_KEYS}
 
 
+def _read_legacy_account_workers(value: Any) -> int | None:
+    """仅按旧字段的正整数口径读历史值，独立于可保存字段的 schema。"""
+    raw = str(value).strip()
+    if not re.fullmatch(r"\+?\d+", raw):
+        return None
+    try:
+        workers = int(raw)
+    except ValueError:
+        return None
+    return workers if workers > 0 else None
+
+
 def migration_preview(values: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """仅生成建议，不把历史账号池上限解释成历史全局上限，也不写配置。"""
     source = values or {}
     required = values is not None and "CONCURRENCY_POLICY_REVISION" not in source
-    legacy = source.get("ACCOUNT_BATCH_WORKERS")
-    try:
-        legacy = validate_value("ACCOUNT_BATCH_WORKERS", legacy) if legacy is not None else None
-    except ValueError:
-        legacy = None
+    legacy = _read_legacy_account_workers(source.get("ACCOUNT_BATCH_WORKERS"))
     proposed = {key: schema_default(key) for key in POLICY_KEYS}
     if required and legacy is not None:
         proposed.update({key: legacy for key in _LEGACY_ACCOUNT_KEYS})

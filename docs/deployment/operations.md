@@ -30,12 +30,14 @@ python3 tools/deploy.py "$target" --check
 - Oracle 从独立空库开始，使用独立 `TURB_MAIL_CONSUMER_ID` 和加密主密钥。仅使用协议驱动时设置 `TURB_BROWSER_ENABLED=false`。使用 711Proxy IP 白名单的实例还需登记新服务器出口。保留现有 [Nginx 站点](../../deploy/nginx/turb.leeseven.com.conf)及备份服务。
 - 仍为旧 combined 的 Oracle 需要单独安装 [Web 单元](../../deploy/systemd/turb-oracle-web.service)和 [Worker 单元](../../deploy/systemd/turb-oracle-worker.service)。按模板准备 ubuntu 所有的包外运行与任务日志目录，保留实例启动文件，将 `90-sentinel-artifact.conf`、`protocol.conf` 迁到 worker 的 drop-in 目录，按需同步到 web。执行 `sudo systemctl daemon-reload`。空闲时停用旧单元，核对旧 PID 和 8000 端口已释放，再依序启用 worker 和 web。若需恢复旧单元，排空后先停新 web 再停新 worker，核对端口与任务锁已释放。
 - 两个角色使用相同实例、提交、数据库和启动文件。历史日志通过 `TURB_LEGACY_LOG_ROOTS` 精确列出旧目录供只读接续，新日志进入 `TASK_RUN_LOG_ROOT`。固定包重建托管配置时用[模板渲染器](../../tools/render_release_manager.py)，保留原外置解释器路径。渲染后的配置须由对应托管器加载。
+- Rust 配置的 `SENTINEL_RS_BIN`、`SENTINEL_RS_REFRESH_BIN`、`SENTINEL_RS_TIMEOUT_SECONDS` 和 `SENTINEL_RS_LOG_LEVEL` 随运行配置发布，供下一次原生调用使用。部署变量 `TURB_SENTINEL_RS_BIN` 和 `TURB_SENTINEL_RS_REFRESH_BIN` 优先决定各自的二进制路径。
 
 ## 专项维护
 
 | 作业 | 入口与恢复要点 |
 | --- | --- |
 | 旧运行配置迁入数据库 | 在对应部署目录执行 `python tools/migrations/migrate_runtime_config.py --source-root . --dry-run`。备份并停机后用 `--apply`。恢复时使用匹配的数据库和原启动配置、密钥。[迁移脚本](../../tools/migrations/migrate_runtime_config.py) |
+| 旧账号并发迁移 | 运行配置迁入数据库后，在「配置 → 系统与维护 → 并发控制」查看迁移预览。已保存的 `ACCOUNT_BATCH_WORKERS` 正整数用于账号类上限建议，全局上限请按部署资源独立确认。排空旧 worker 后一次保存完整策略。 |
 | 历史 HME 固定收件路由 | 默认只读预览。迁移用 `--apply --receipt <新的私有回执>`。回滚先用 `--rollback <回执>` 预览，确认后加 `--apply`。保留旧 profile 和凭据版本。[路由迁移脚本](../../tools/migrations/migrate_hme_inbox_to_butler.py) |
 | 账号设备资料补缺 | 先用[会话来源工具](../../tools/migrations/backfill_account_device_profiles.py)，再用[旧账号来源工具](../../tools/migrations/backfill_legacy_device_profiles.py)。每端、每个工具独立传 `--source-root`、`--source-instance`、`--manifest`、`--receipt` 生成私有清单和预览回执，备份后沿用原清单并换新回执加 `--apply`。复查新增及跳过数，保留已有设备行。 |
 | 大表在线预建索引 | [Codex 账号邮箱索引](database-indexes.md#codex-账号邮箱索引)给出事务外建索引、统计及无效索引恢复步骤。[邮箱库存索引](database-indexes.md#邮箱库存资格索引)给出 v1/v2 迁移标记、在线预建锁与重试方法。 |

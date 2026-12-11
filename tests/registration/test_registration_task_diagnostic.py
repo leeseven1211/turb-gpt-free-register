@@ -1,11 +1,10 @@
-"""注册与维护诊断只采用当前终态的结构化证据。"""
+"""注册终态诊断只采用受控的结构化证据。"""
 
 from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
 
-from core.maintenance import sentinel
 from core.registration.route_recovery import RegistrationRouteFailure
 
 
@@ -136,62 +135,6 @@ def test_partial_rust_keeps_2fa_failure_alongside_saved_registration():
     assert all(action["business_result"] != "confirmed_failure" for action in diagnostic["actions"])
 
 
-@pytest.mark.parametrize(("mode", "expected_status", "expected_trace", "expected_reason", "operation"), [
-    ("config", "failed", [("preflight", "failed")],
-     "maintenance_cache_changed", "sentinel_maintenance_preflight"),
-    ("busy", "deferred", ["checkpoint", "lease", "maintenance_cache_busy"], None, None),
-    ("paused", "deferred", ["runtime_execution_paused"], None, None),
-    ("download", "failed", ["checkpoint", "lease", "checkpoint", ("preflight", "success"),
-                            ("sentinel_check", "running"), "run", "close", ("sentinel_check", "failed")],
-     "download_timeout", "sentinel_resource_download"),
-    ("shape", "failed", ["checkpoint", "lease", "checkpoint", ("preflight", "success"),
-                         ("sentinel_check", "running"), "run", "close", ("sentinel_check", "failed")],
-     "sdk_marker_missing", "sentinel_resource_validate"),
-    ("cache_save", "success", ["checkpoint", "lease", "checkpoint", ("preflight", "success"),
-                               ("sentinel_check", "running"), "run", "close", ("sentinel_check", "success")],
-     "cache_io_failed", "sentinel_cache_write"),
-])
-def test_sentinel_keeps_checkpoint_report_and_lease_order(mode, expected_status, expected_trace,
-                                                        expected_reason, operation, monkeypatch):
-    from contextlib import nullcontext
-
-    trace = []
-    reason = {"download": "download_timeout", "shape": "sdk_marker_missing", "cache_save": "cache_io_failed"}.get(mode)
-
-    def acquire(*, create):
-        assert create is True
-        trace.append("lease")
-        return None if mode == "busy" else SimpleNamespace(close=lambda: trace.append("close"))
-
-    def run(lease):
-        trace.append("run")
-        lease.close()
-        return sentinel.AssetCheck("failed", reason) if mode in {"download", "shape"} else sentinel.AssetCheck("refreshed")
-
-    service = SimpleNamespace(_mutex=nullcontext(), _lease=acquire, _run_check=run,
-                              _summary=lambda *, running: {"error_code": reason})
-    monkeypatch.setattr(sentinel, "_cache_key", lambda current: "different" if mode == "config" else "original")
-    monkeypatch.setattr(sentinel, "_execution_allowed", lambda: mode != "paused")
-    monkeypatch.setattr(sentinel, "get_service", lambda: service)
-    context = SimpleNamespace(
-        run={"data": {"cache_key": "original"}}, run_id=7, task_id=3,
-        report=lambda *, stage, state, message: trace.append((stage, state)),
-        checkpoint=lambda: trace.append("checkpoint"),
-        defer=lambda *, delay_seconds, reason: trace.append(reason) or SimpleNamespace(status="deferred"),
-    )
-
-    result = sentinel._handle_check(context)
-
-    assert trace == expected_trace
-    assert result.status == expected_status
-    if expected_reason:
-        problem = result.diagnostic["issues"][0] if mode == "cache_save" else result.diagnostic["primary"]
-        assert problem["reason_code"] == expected_reason
-        assert problem["location"]["operation"] == operation
-    else:
-        assert getattr(result, "diagnostic", None) is None
-
-
 def test_terminal_worker_saves_only_narrow_evidence_after_legacy_projection(monkeypatch):
     from core import operation_task_store
     from core.registration import service
@@ -228,92 +171,6 @@ def test_terminal_worker_saves_only_narrow_evidence_after_legacy_projection(monk
     assert "private-test" not in repr(trace)
 
 
-def test_previous_or_different_route_is_not_joined_to_current_request():
-    from core.operations.diagnostics.adapters.registration import registration_observation
-
-    prior = {"operation": "preauth", "http_status": 403, "response_received": True,
-             "transport_kind": "", "replay_safe": True}
-    result = {
-        "cause_code": "account_create_invalid_state",
-        "registration_diagnostics": {"operation": "profile_submit", "failure_stage": "profile", "http_status": 409,
-                                     "failure_kind": "http_error", "auth_error": {"code": "invalid_state"}},
-        "route_failure": prior,
-        "registration_recovery_audit": [{"route_failure": prior}],
-    }
-    diagnostic = registration_observation(result, status="failed", driver="protocol_oss_2", route_attempt_no=2)
-    problem = diagnostic["primary"]
-    assert problem["reason_code"] == "account_create_invalid_state"
-    assert problem["location"]["operation"] == "profile_submit"
-    assert problem["evidence"]["http_status"] == 409
-    assert diagnostic["related_causes"][0]["reason_code"] == "protocol_auth_http_failed"
-
-
-def test_only_explicit_typed_route_confirms_no_response():
-    from core.operations.diagnostics.adapters.registration import registration_observation
-
-    inferred = {
-        "registration_diagnostics": {"operation": "otp_validate", "failure_stage": "email_otp",
-                                     "failure_kind": "transport_error", "exception_type": "ReadTimeout"},
-    }
-    first = registration_observation(inferred, status="failed", driver="protocol_oss_2")
-    assert not first["actions"]
-    assert first["primary"]["evidence"]["transport_kind"] == "timeout"
-    confirmed = {**inferred, "route_failure": RegistrationRouteFailure("otp_validate", transport_kind="timeout")}
-    second = registration_observation(confirmed, status="failed", driver="protocol_oss_2")
-    assert second["actions"][0]["response"] == "not_received"
-    assert second["actions"][0]["submission"] == "unobserved"
-
-
-def test_legacy_interrupted_cli_remains_interrupted_with_a_known_dependency_cause():
-    from core.operations.diagnostics.adapters.registration import registration_observation
-
-    error = ModuleNotFoundError("合成私有模块路径不能进入诊断")
-    result = registration_observation(None, status="interrupted", driver="protocol_oss_2", error=error)
-    assert result["primary"]["reason_code"] == "python_module_missing"
-    assert result["primary"]["evidence"]["exception_type"] == "ModuleNotFoundError"
-    assert "合成私有模块路径" not in repr(result)
-
-
-def test_bad_optional_route_evidence_does_not_break_valid_current_reason():
-    from core.operations.diagnostics.adapters.registration import registration_observation
-
-    raw = {"operation": "preauth", "http_status": None, "response_received": False,
-           "transport_kind": ["private-value"], "replay_safe": True}
-    diagnostic = registration_observation(
-        {"cause_code": "sentinel_rs_binary_unavailable", "route_failure": raw,
-         "registration_recovery_audit": [{"route_failure": {"operation": ["bad"]}}, {"route_failure": raw}]},
-        status="failed", driver="sentinel_rs",
-    )
-    assert diagnostic["primary"]["reason_code"] == "sentinel_rs_binary_unavailable"
-    assert not diagnostic["related_causes"]
-    assert "private-value" not in repr(diagnostic)
-
-
-def test_historical_observation_keeps_same_job_attempt_and_driver_execution_namespaces():
-    from core.operations.diagnostics.adapters.registration import historical_observation
-
-    operation = {
-        "source_system": "registration_jobs", "source_id": "99", "status": "failed",
-        "execution_id": "job-uuid", "registration_execution_id": "worker-execution", "attempt_id": 21,
-    }
-    origin = {
-        "job_id": 99, "attempt_id": 21, "status": "failed", "execution_id": "worker-execution",
-        "result_summary": {
-            "registration_diagnostic_source": {"version": 1, "driver": "protocol_oss_2"},
-            "registration_diagnostics": {
-                "operation": "otp_validate", "failure_stage": "email_otp", "last_confirmed_stage": "password",
-                "failure_kind": "transport_error", "otp_received": True,
-            },
-        },
-    }
-    selected = historical_observation({**operation, "registration_source": origin})
-    assert selected["primary"]["reason_code"] == "protocol_post_otp_transport_failed"
-    assert selected["last_success"]["stage"] == "password"
-    assert "scope" not in selected
-    for change in ({"job_id": 100}, {"attempt_id": 22}, {"execution_id": "another-execution"}):
-        assert historical_observation({**operation, "registration_source": {**origin, **change}}) is None
-
-
 def test_explicit_registration_rate_limit_refines_generic_http_error():
     from core.operations.diagnostics.adapters.registration import registration_observation
 
@@ -347,16 +204,6 @@ def test_partial_registration_preserves_core_write_and_independent_postprocess_e
     assert saved["operation"] == "registration_core_save"
     assert saved["local_result"] == "saved"
     assert saved["business_result"] == "not_applicable"
-
-
-def test_historical_sentinel_retains_preflight_and_resource_steps():
-    from core.operations.diagnostics.adapters.registry import adapt_historical_diagnostic
-
-    run = {"task_type": "sentinel_maintenance_check", "status": "failed"}
-    for code, stage in (("maintenance_cache_changed", "preflight"), ("download_timeout", "sentinel_check")):
-        diagnostic = adapt_historical_diagnostic({**run, "result_summary": {"error_code": code}})
-        assert diagnostic["primary"]["reason_code"] == code
-        assert diagnostic["primary"]["location"]["step_id"] == stage
 
 
 def test_registration_completion_separates_parent_boundary_from_failed_child():
@@ -405,92 +252,6 @@ def test_cf_proxy_verification_result_has_its_own_reason():
     assert not diagnostic["actions"]
 
 
-@pytest.mark.parametrize("container", [None, "registration_diagnostics", "route_failure", "cause_diagnostics"])
-@pytest.mark.parametrize("identity", [
-    {"run_id": 999}, {"scope": {"execution_id": "foreign"}}, {"scope": {"attempt_id": 999}},
-    {"relation": "historical"}, {"scope": {"relation": "recovered"}},
-])
-def test_historical_registration_rejects_foreign_or_related_fact_records(container, identity):
-    from core.operations.diagnostics.adapters.registration import historical_observation
-
-    facts = {
-        "registration_diagnostics": {"failure_kind": "http_error", "operation": "profile_submit",
-                                     "failure_stage": "profile", "http_status": 409,
-                                     "auth_error": {"code": "account_deactivated"}},
-        "route_failure": {"operation": "profile_submit", "transport_kind": "timeout",
-                          "response_received": False, "replay_safe": False},
-        "cause_diagnostics": {"http_status": 403, "auth_endpoint": "nextauth_signin",
-                              "response_kind": "cloudflare_challenge"},
-    }
-    summary = {container: {**facts[container], **identity}} if container else {"cause_code": "account_deactivated", **identity}
-    if container == "cause_diagnostics":
-        summary["cause_code"] = "auth_cloudflare_challenge"
-    run = {"id": 2, "task_id": 1, "execution_id": "current", "attempt_id": 3,
-           "task_type": "registration", "status": "failed", "result_summary": summary}
-    diagnostic = historical_observation(run)
-    if container == "cause_diagnostics":
-        assert diagnostic["primary"]["reason_code"] == "auth_cloudflare_challenge"
-        assert diagnostic["primary"]["location"] is None
-        assert "http_status" not in diagnostic["primary"]["evidence"]
-    else:
-        assert diagnostic is None or diagnostic["primary"] is None
-    assert not (diagnostic or {}).get("actions")
-
-
-@pytest.mark.parametrize("operation_summary", [{}, {"cause_code": "registration_failed"}])
-def test_historical_registration_validates_source_summary_in_its_own_execution_domain(operation_summary):
-    from core.operations.diagnostics.adapters.registration import historical_observation
-
-    source = {"id": 88, "job_id": 9, "attempt_id": 3, "execution_id": "registration-current", "status": "failed"}
-    run = {"id": 2, "task_id": 1, "source_system": "registration_jobs", "source_id": "9",
-           "execution_id": "job-uuid", "attempt_id": 3, "registration_execution_id": "registration-current",
-           "status": "failed", "task_type": "registration", "result_summary": operation_summary}
-    for scope, expected in (({"run_id": 88, "execution_id": "registration-current"}, True),
-                            ({"run_id": 2, "execution_id": "job-uuid"}, False),
-                            ({"run_id": 88, "job_id": 10}, False)):
-        result = historical_observation({**run, "registration_source": {
-            **source, "result_summary": {"registration_diagnostics": {
-                "scope": scope, "operation": "profile_submit", "failure_stage": "profile",
-                "failure_kind": "http_error", "http_status": 409, "auth_error": {"code": "account_deactivated"},
-            }},
-        }})
-        if expected:
-            assert result["primary"]["reason_code"] == "protocol_auth_http_failed"
-        else:
-            assert result is None or result["primary"]["reason_code"] in {"registration_failed", "task_failure_diagnostics_missing"}
-
-
-def test_recovery_attempt_is_historical_until_its_failed_operation_is_confirmed_recovered():
-    from core.operations.diagnostics.adapters.registration import registration_observation
-
-    diagnostic = registration_observation({
-        "cause_code": "registration_profile_submission_unresolved", "route_recovery_blocked": True,
-        "registration_diagnostics": {"failure_kind": "unknown", "failure_stage": "profile"},
-        "registration_recovery_audit": [{"route_failure": {
-            "operation": "profile_submit", "transport_kind": "timeout", "response_received": False, "replay_safe": False,
-        }}],
-    }, status="failed", driver="protocol_oss_2")
-    assert diagnostic["related_causes"][0]["relation"] == "historical"
-
-
-def test_historical_registration_filters_foreign_audit_and_postprocess_independently():
-    from core.operations.diagnostics.adapters.registration import historical_observation
-
-    result = historical_observation({
-        "id": 2, "task_id": 1, "execution_id": "current", "status": "partial_success",
-        "task_type": "registration", "result_summary": {
-            "core_persisted": True, "cause_code": "internal.storage",
-            "codex": {"status": "failed", "error_code": "account_deactivated", "scope": {"run_id": 999}},
-            "twofa": {"status": "failed", "error_code": "mfa_invalid_code"},
-            "registration_recovery_audit": [{"scope": {"execution_id": "foreign"},
-                "route_failure": {"operation": "profile_submit", "transport_kind": "timeout"}}],
-        },
-    })
-    assert result["primary"]["reason_code"] == "internal.storage"
-    assert [issue["reason_code"] for issue in result["issues"]] == ["mfa_invalid_code"]
-    assert not result["related_causes"]
-
-
 @pytest.mark.parametrize("mode,reason,status", [
     ("missing", "registration_resume_source_missing", "failed"),
     ("exception", "registration_resume_dispatch_failed", "failed"),
@@ -536,145 +297,3 @@ def test_legacy_resume_wrapper_records_its_own_dispatch_boundary(mode, reason, s
     elif mode == "rejected":
         assert result.error == "原入队拒绝"
         assert result.diagnostic["primary"]["resolution"] == "missing"
-
-
-def test_historical_registration_does_not_join_distinct_requests_at_the_same_operation():
-    from core.operations.diagnostics.adapters.registration import historical_observation
-
-    result = historical_observation({
-        "id": 2, "task_id": 1, "execution_id": "current", "status": "failed", "task_type": "registration",
-        "result_summary": {
-            "registration_diagnostics": {"operation": "profile_submit", "failure_stage": "profile",
-                                         "request_id": "current-profile", "failure_kind": "unknown"},
-            "route_failure": {"operation": "profile_submit", "transport_kind": "timeout",
-                              "response_received": False, "replay_safe": False, "request_id": "older-profile"},
-        },
-    })
-    assert not result["actions"]
-    assert "transport_kind" not in result["primary"]["evidence"]
-
-
-@pytest.mark.parametrize("source_identity,expect_action", [
-    ({"request_id": "current-profile", "route_attempt_no": 2}, True),
-    ({"request_id": "other-profile", "route_attempt_no": 2}, False),
-    ({"request_id": "current-profile", "route_attempt_no": 3}, False),
-    ({"request_id": "current-profile", "operation": "password_create"}, False),
-    ({"route_attempt_no": 2}, False),
-])
-@pytest.mark.parametrize("identity_in_scope", [False, True])
-def test_operation_and_registration_sources_merge_request_facts_only_when_request_matches(
-    source_identity, expect_action, identity_in_scope,
-):
-    from core.operations.diagnostics.adapters.registration import historical_observation
-
-    operation = {
-        "id": 2, "task_id": 1, "source_system": "registration_jobs", "source_id": "9",
-        "execution_id": "operation-execution", "registration_execution_id": "registration-execution",
-        "attempt_id": 3, "status": "failed", "task_type": "registration",
-        "result_summary": {"registration_diagnostics": {
-            "request_id": "current-profile", "operation": "profile_submit", "failure_stage": "profile",
-            "failure_kind": "unknown", "route_attempt_no": 2,
-            "scope": {"run_id": 2, "execution_id": "operation-execution"},
-        }},
-        "registration_source": {
-            "id": 88, "job_id": 9, "attempt_id": 3, "execution_id": "registration-execution", "status": "failed",
-            "result_summary": {"cause_code": "protocol_auth_transport_failed", "route_failure": {
-                "operation": "profile_submit", "transport_kind": "timeout", **source_identity,
-                "response_received": False, "replay_safe": False,
-                "scope": {"run_id": 88, "execution_id": "registration-execution"},
-            }},
-        },
-    }
-    if identity_in_scope:
-        for facts in (operation["result_summary"]["registration_diagnostics"],
-                      operation["registration_source"]["result_summary"]["route_failure"]):
-            for key in ("request_id", "route_attempt_no"):
-                if key in facts:
-                    facts["scope"][key] = facts.pop(key)
-    before = deepcopy(operation)
-    result = historical_observation(operation)
-    assert bool(result["actions"]) is expect_action
-    assert (result["primary"]["evidence"].get("transport_kind") == "timeout") is expect_action
-    assert result["primary"]["reason_code"] == (
-        "protocol_auth_transport_failed" if expect_action else "protocol_failure_evidence_missing"
-    )
-    assert result["primary"]["location"]["operation"] == "profile_submit"
-    assert result["primary"]["location"]["request_id"] is None
-    assert operation == before
-
-
-def test_operation_and_registration_sources_keep_distinct_valid_request_facts_separate():
-    from core.operations.diagnostics.adapters.registration import historical_observation
-
-    operation = {
-        "id": 2, "task_id": 1, "source_system": "registration_jobs", "source_id": "9",
-        "execution_id": "operation-execution", "registration_execution_id": "registration-execution",
-        "attempt_id": 3, "status": "failed", "task_type": "registration",
-        "result_summary": {"registration_diagnostics": {
-            "request_id": "current-profile", "operation": "profile_submit", "failure_stage": "profile",
-            "failure_kind": "unknown",
-        }},
-        "registration_source": {
-            "id": 88, "job_id": 9, "attempt_id": 3, "execution_id": "registration-execution", "status": "failed",
-            "result_summary": {"registration_diagnostics": {
-                "request_id": "other-profile", "operation": "profile_submit", "failure_stage": "profile",
-                "failure_kind": "transport_error", "exception_type": "TimeoutError",
-            }},
-        },
-    }
-    result = historical_observation(operation)
-    assert result["primary"]["reason_code"] == "protocol_failure_evidence_missing"
-    assert not result["actions"]
-
-
-@pytest.mark.parametrize("code_key", ["cause_code", "error_code"])
-@pytest.mark.parametrize("reason_in_current", [False, True])
-def test_operation_and_registration_sources_do_not_attach_unowned_reason_to_request(code_key, reason_in_current):
-    from core.operations.diagnostics.adapters.registration import historical_observation
-
-    request = {"registration_diagnostics": {
-        "request_id": "current-profile", "operation": "profile_submit", "failure_stage": "profile",
-        "failure_kind": "unknown",
-    }}
-    reason = {code_key: "account_deactivated"}
-    result = historical_observation({
-        "id": 2, "task_id": 1, "source_system": "registration_jobs", "source_id": "9",
-        "execution_id": "operation-execution", "registration_execution_id": "registration-execution",
-        "attempt_id": 3, "status": "failed", "task_type": "registration",
-        "result_summary": reason if reason_in_current else request,
-        "registration_source": {
-            "id": 88, "job_id": 9, "attempt_id": 3, "execution_id": "registration-execution", "status": "failed",
-            "result_summary": request if reason_in_current else reason,
-        },
-    })
-    assert result["primary"]["reason_code"] == (
-        "account.deactivated" if reason_in_current else "protocol_failure_evidence_missing"
-    )
-    assert (result["primary"]["location"] is None) is reason_in_current
-    assert not result["actions"]
-
-
-def test_historical_registration_does_not_accept_foreign_nested_auth_code_from_audit():
-    from core.operations.diagnostics.adapters.registration import historical_observation
-
-    result = historical_observation({
-        "id": 2, "task_id": 1, "execution_id": "current", "status": "failed", "task_type": "registration",
-        "result_summary": {"cause_code": "internal.storage", "registration_recovery_audit": [{
-            "registration_diagnostics": {"operation": "profile_submit", "failure_stage": "profile",
-                                         "failure_kind": "http_error", "http_status": 409,
-                                         "auth_error": {"code": "invalid_state", "scope": {"run_id": 999}}},
-        }]},
-    })
-    assert all(item["reason_code"] != "account_create_invalid_state" for item in result["related_causes"])
-
-
-@pytest.mark.parametrize("identity", [{"scope": {"run_id": 999}}, {"relation": "historical"}])
-def test_registration_historical_rejection_survives_common_legacy_normalization(identity):
-    from core.operations.diagnostics.adapters.registry import adapt_historical_diagnostic
-    from core.operations.diagnostics.normalize import normalize_diagnostic
-
-    run = {"id": 2, "run_id": 2, "task_id": 1, "execution_id": "current", "status": "failed",
-           "task_type": "registration", "result_summary": {"cause_code": "account_deactivated", **identity}}
-    normalized = normalize_diagnostic(context=run, observation=adapt_historical_diagnostic(run), evidence=[], legacy=run)
-    assert normalized["primary"]["resolution"] == "missing"
-    assert normalized["primary"]["reason_code"] != "account_deactivated"

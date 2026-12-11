@@ -7,32 +7,59 @@ import atexit
 import os
 import threading
 import time
-import uuid
-from collections.abc import Mapping
-from dataclasses import dataclass, field
 from typing import Any
 
-from flask import Flask
-
-from core.codex import operation_service as codex_operation_service, retry_service as codex_retry_service, token_refresh_service as codex_token_refresh_service
-from core import db
+from core import db as db
+from core.codex import (
+    operation_service as codex_operation_service,
+    retry_service as codex_retry_service,  # noqa: F401
+    token_refresh_service as codex_token_refresh_service,  # noqa: F401
+)
 from core.accounts import (
-    completion_dependencies,
-    completion_execution,
-    operation_results,
+    completion_dependencies as completion_dependencies,
+    completion_execution as completion_execution,
+    operation_results as operation_results,
     operation_handlers,
     operation_settings,
-    setup_execution,
+    setup_execution as setup_execution,
 )
 from core.accounts.operation_coordinator import COMPLETION_RESOURCE_FAMILY, RUNTIME_SOURCE_SYSTEM
-from core.accounts.deactivation import mail_scan as deactivation_mail_service
-from core.accounts.liveness import service as live_check_service
+from core.accounts.deactivation import mail_scan as deactivation_mail_service  # noqa: F401
+from core.accounts.liveness import service as live_check_service  # noqa: F401
 from core import operation_task_store
-from core.accounts.plans import service as plan_check_service
+from core.accounts.plans import service as plan_check_service  # noqa: F401
 from core.sms import provider as sms_provider
-from core.operations import action_service, reconciliation, task_gateway
+from core.operations import action_service as action_service, reconciliation, task_gateway as task_gateway
 from core.operations import task_gateway as account_task_store
 from core.operations.executor import executor as _ACCOUNT_EXECUTOR
+
+from webui.runtime_account_operations import (
+    _runtime_config_snapshot as _runtime_config_snapshot,
+    _legacy_runtime_snapshot as _legacy_runtime_snapshot,
+    _completion_settings_from_snapshot as _completion_settings_from_snapshot,
+    _runtime_submission_snapshot as _runtime_submission_snapshot,
+    _runtime_execution_settings as _runtime_execution_settings,
+    _account_setup_readback as _account_setup_readback,
+    _account_setup_receipt as _account_setup_receipt,
+    _submit_native_account_setup_child as _submit_native_account_setup_child,
+    _safe_operation_result as _safe_operation_result,
+    _NativeTaskLifecycle as _NativeTaskLifecycle,
+    _run_account_completion_worker as _run_account_completion_worker,
+    _native_task_data as _native_task_data,
+    _finish_native_context as _finish_native_context,
+    _handle_native_account_setup as _handle_native_account_setup,
+    _handle_native_account_completion as _handle_native_account_completion,
+    _handle_native_registration_resume as _handle_native_registration_resume,
+    _completion_deployment_unavailable as _completion_deployment_unavailable,
+    _retry_native_runtime_task as _retry_native_runtime_task,
+    _cancel_native_runtime_task as _cancel_native_runtime_task,
+    _register_runtime_handlers as _register_runtime_handlers,
+    _legacy_recovery_exclusions as _legacy_recovery_exclusions,
+    _legacy_recovery_allowed as _legacy_recovery_allowed,
+    _handle_ready_completion_dependency as _handle_ready_completion_dependency,
+    _submit_ready_completion_dependency as _submit_ready_completion_dependency,
+)
+from webui.runtime_context import WebUIContext as WebUIContext
 
 logger = logging.getLogger(__name__)
 
@@ -43,290 +70,6 @@ _COMPLETION_RESOURCE_FAMILY = COMPLETION_RESOURCE_FAMILY
 _RUNTIME_CONFIG_ALLOWLIST = operation_settings.RUNTIME_CONFIG_ALLOWLIST
 _RUNTIME_HANDLER_TYPES = operation_handlers.RUNTIME_HANDLER_TYPES
 _LEGACY_DURABLE_TASK_TYPES = reconciliation.LEGACY_DURABLE_TASK_TYPES
-
-
-def _runtime_config_snapshot() -> Any | None:
-    """兼容旧入口，配置快照由账号核心模块提供。"""
-    return operation_settings.runtime_config_snapshot()
-
-
-def _legacy_runtime_snapshot(settings: Mapping[str, Any]) -> dict[str, Any]:
-    """兼容旧入口，沿用账号核心模块的旧格式快照。"""
-    return operation_settings.legacy_runtime_snapshot(settings)
-
-
-def _completion_settings_from_snapshot(
-    snapshot: Mapping[str, Any] | None,
-    *,
-    fallback: Mapping[str, Any] | None = None,
-) -> dict[str, object]:
-    """兼容旧入口，由账号核心模块投影补全设置。"""
-    return operation_settings.completion_settings_from_snapshot(snapshot, fallback=fallback)
-
-
-def _runtime_submission_snapshot(settings: Mapping[str, Any]) -> tuple[Any, Mapping[str, str]]:
-    """兼容旧入口，由账号核心模块捕获提交快照。"""
-    return operation_settings.runtime_submission_snapshot(settings)
-
-
-def _runtime_execution_settings(
-    settings: Mapping[str, Any],
-) -> tuple[Any, Mapping[str, str], dict[str, object]]:
-    """兼容旧入口，保留配置捕获时机与本入口日志。"""
-    return operation_settings.runtime_execution_settings(settings, operation_logger=logger)
-
-
-def _account_setup_readback(
-    account_id: int,
-    email: str,
-    steps: set[str],
-    result: Mapping[str, Any],
-) -> tuple[bool, dict[str, bool]]:
-    """兼容旧入口，委托账号核心模块的唯一实现。"""
-    return operation_results.account_setup_readback(
-        account_id,
-        email,
-        steps,
-        result,
-    )
-
-
-def _account_setup_receipt(
-    account_id: int,
-    email: str,
-    steps: set[str],
-    result: Mapping[str, Any],
-) -> tuple[str, dict[str, Any]]:
-    """兼容旧入口，委托账号核心模块的唯一实现。"""
-    return operation_results.account_setup_receipt(
-        account_id,
-        email,
-        steps,
-        result,
-    )
-
-
-def _submit_native_account_setup_child(
-    context: task_gateway.OperationHandlerContext,
-    *,
-    steps: set[str],
-    task_trigger: str,
-) -> dict[str, Any]:
-    """兼容旧入口，委托账号核心模块的唯一实现。"""
-    return setup_execution.submit_native_account_setup_child(
-        context,
-        steps=steps,
-        task_trigger=task_trigger,
-    )
-
-
-def _safe_operation_result(
-    value: Any,
-    *,
-    default_message: str = "账号操作未完成",
-) -> task_gateway.OperationResult:
-    """兼容旧入口，委托账号核心模块的唯一实现。"""
-    return operation_results.safe_operation_result(
-        value,
-        default_message=default_message,
-    )
-
-
-_NativeTaskLifecycle = operation_results.NativeTaskLifecycle
-
-
-def _run_account_completion_worker(
-    email: str,
-    *,
-    account_id: int,
-    task_id: int,
-    task_trigger: str,
-    planned_steps: list[str],
-    settings: dict[str, object],
-    initial_result_summary: dict[str, Any] | None = None,
-    context: task_gateway.OperationHandlerContext | None = None,
-    reservation_held: bool | None = None,
-) -> task_gateway.OperationResult | None:
-    """兼容旧入口，委托账号核心模块的唯一实现。"""
-    return completion_execution.run_account_completion_worker(
-        email,
-        account_id=account_id,
-        task_id=task_id,
-        task_trigger=task_trigger,
-        planned_steps=planned_steps,
-        settings=settings,
-        initial_result_summary=initial_result_summary,
-        context=context,
-        reservation_held=reservation_held,
-    )
-
-
-def _native_task_data(context: task_gateway.OperationHandlerContext) -> dict[str, Any]:
-    """兼容旧入口，委托账号核心模块的唯一实现。"""
-    return operation_results.native_task_data(
-        context,
-    )
-
-
-def _finish_native_context(
-    context: task_gateway.OperationHandlerContext,
-    result: task_gateway.OperationResult,
-) -> task_gateway.OperationResult:
-    """兼容旧入口，委托账号核心模块的唯一实现。"""
-    return operation_results.finish_native_context(
-        context,
-        result,
-    )
-
-
-def _handle_native_account_setup(context: task_gateway.OperationHandlerContext) -> task_gateway.OperationResult:
-    """兼容旧入口，委托账号核心模块的唯一实现。"""
-    return setup_execution.handle_native_account_setup(
-        context,
-    )
-
-
-def _handle_native_account_completion(context: task_gateway.OperationHandlerContext) -> task_gateway.OperationResult:
-    """兼容旧入口，委托账号核心模块的唯一实现。"""
-    return completion_execution.handle_native_account_completion(
-        context,
-    )
-
-
-def _handle_native_registration_resume(context: task_gateway.OperationHandlerContext) -> task_gateway.OperationResult:
-    """兼容旧入口，历史注册续跑 handler 由账号核心模块持有。"""
-    return operation_handlers.handle_native_registration_resume(context)
-
-
-def _completion_deployment_unavailable(steps: set[str], settings: dict) -> dict | None:
-    """兼容旧入口，补全能力组合由账号核心模块判断。"""
-    return operation_settings.completion_deployment_unavailable(steps, settings)
-
-
-def _retry_native_runtime_task(task: Mapping[str, Any]) -> dict[str, Any]:
-    """兼容旧入口，任务重跑业务由动作应用层持有。"""
-    return action_service.retry_runtime_task(task)
-
-
-def _cancel_native_runtime_task(task: Mapping[str, Any]) -> dict[str, Any]:
-    """兼容旧入口，任务停止业务由动作应用层持有。"""
-    return action_service.cancel_runtime_task(task)
-
-
-def _register_runtime_handlers() -> None:
-    """组合根保留启动入口，注册状态仅由核心模块维护。"""
-    operation_handlers.register_runtime_handlers()
-
-
-def _legacy_recovery_exclusions(
-    task_types: set[str] | frozenset[str] | tuple[str, ...],
-    *,
-    legacy_source_systems: tuple[str, ...] | list[str] | set[str] | frozenset[str] | None = None,
-) -> dict[str, Any]:
-    """兼容旧入口，行级恢复规则由核心 reconciliation 服务拥有。"""
-    return reconciliation.legacy_recovery_exclusions(
-        task_types, legacy_source_systems=legacy_source_systems, operation_logger=logger,
-    )
-
-
-def _legacy_recovery_allowed(task_types: set[str] | frozenset[str] | tuple[str, ...]) -> bool:
-    """兼容旧入口，启动恢复使用核心服务的行级排除项。"""
-    return reconciliation.legacy_recovery_allowed(task_types, operation_logger=logger)
-
-
-def _handle_ready_completion_dependency(dependency: dict) -> None:
-    """兼容旧入口，委托账号核心模块的唯一实现。"""
-    return completion_dependencies.handle_ready_completion_dependency(
-        dependency,
-    )
-
-
-def _submit_ready_completion_dependency(dependency: dict):
-    """兼容旧入口，委托账号核心模块的唯一实现。"""
-    return completion_dependencies.submit_ready_completion_dependency(
-        dependency,
-    )
-
-
-@dataclass
-class WebUIContext:
-    """Explicit dependencies shared by route groups."""
-
-    app: Flask
-    logger: logging.Logger
-    prepared_downloads: dict[str, dict[str, Any]] = field(default_factory=dict)
-
-    def put_prepared_download(
-        self,
-        content: bytes,
-        filename: str,
-        mimetype: str = "application/zip",
-    ) -> str:
-        now = time.time()
-        # Prune short-lived downloads before adding the next one.
-        for key, value in list(self.prepared_downloads.items()):
-            if now - float(value.get("created_at") or 0) > 600:
-                self.prepared_downloads.pop(key, None)
-        download_id = uuid.uuid4().hex
-        self.prepared_downloads[download_id] = {
-            "content": bytes(content),
-            "filename": filename,
-            "mimetype": mimetype,
-            "created_at": now,
-        }
-        return download_id
-
-    def enqueue_codex_retry(self, email: str, *, trigger: str = "manual") -> dict:
-        """Compatibility name for the unified Codex operation coordinator."""
-        return codex_operation_service.submit(email, trigger=trigger)
-
-    def enqueue_account_setup(
-        self,
-        account_id: int,
-        *,
-        trigger: str = "manual_account_setup",
-        steps: set[str] | tuple[str, ...] | list[str] | None = None,
-        task_type: str | None = None,
-        operation: str | None = None,
-        replay_mode: str | None = None,
-    ) -> dict:
-        """委托共享账号协调器，保留现有入口与配置捕获。"""
-        from config.account import completion_settings
-        from core.accounts import operation_coordinator
-        kwargs = {
-            "trigger": trigger,
-            "steps": steps,
-            "task_type": task_type,
-            "operation": operation,
-            "snapshot_bundle": _runtime_execution_settings(completion_settings()),
-            "register_handlers": _register_runtime_handlers,
-            "operation_logger": self.logger,
-        }
-        normalized_replay_mode = str(replay_mode or "").strip().lower()
-        if normalized_replay_mode in {"strict", "compatible"}:
-            kwargs["replay_mode"] = normalized_replay_mode
-        return operation_coordinator.enqueue_account_setup(
-            account_id, **kwargs,
-        )
-
-    def enqueue_account_completion(
-        self,
-        account_id: int,
-        *,
-        trigger: str = "manual_account_completion",
-    ) -> dict:
-        """委托共享账号协调器，保留现有入口与配置捕获。"""
-        from config.account import completion_settings
-        from core.accounts import operation_coordinator
-        return operation_coordinator.enqueue_account_completion(
-            account_id, trigger=trigger,
-            snapshot_bundle=_runtime_execution_settings(completion_settings()),
-            register_handlers=_register_runtime_handlers, operation_logger=self.logger,
-        )
-
-    def retry_account_task_result(self, task_id: int) -> tuple[dict, int]:
-        """兼容旧入口，历史任务重跑由动作应用层持有。"""
-        return action_service.retry_legacy_account_task(task_id, operation_logger=self.logger)
 
 
 _runtime_lock = threading.Lock()
@@ -460,15 +203,6 @@ def start_runtime(runtime_logger: logging.Logger | None = None) -> bool:
         sales_store.init()
         _start_legacy_settlement()
         reconciliation.recover_before_handlers(active_logger)
-        try:
-            from core.proxy import pool as proxy_pool
-
-            # v2 只由 worker 进程持有 supply engine，避免 web/worker 双份
-            # producer 同时向供应商提取；web 仍可在领取时惰性启动 v1。
-            if not proxy_pool._v2_enabled():
-                proxy_pool.start(prewarm=True)
-        except Exception:
-            active_logger.exception("独立代理池启动失败；代理任务将在领取时返回明确错误")
         _register_runtime_handlers()
         from core.maintenance import sentinel
         from core.integrations.sub2api import monitor as sub2api_monitor

@@ -91,8 +91,13 @@ class EmailInvalidResultTests(unittest.TestCase):
             mark(7, EMAIL, result)
         self.assertEqual(original, {key: result[key] for key in original})
         self.assertEqual("failed", result["email_invalid_marking"]["status"])
-        observation = {"primary": {"reason_code": "email_resource_invalid"}}
-        diagnostic = marking_diagnostic(observation, result)
+        observation = {"primary": {"reason_code": "email_resource_invalid"},
+                       "actions": [{"operation": "email_otp", "submission": "submitted"}]}
+        frozen = task_gateway.OperationResult.failed("原任务失败", diagnostic=observation)
+        diagnostic = marking_diagnostic(frozen.diagnostic, result)
+        diagnostic = task_gateway.OperationResult.failed("原任务失败", diagnostic=diagnostic).as_dict()["diagnostic"]
+        self.assertEqual(observation["actions"], diagnostic["actions"])
+        self.assertEqual(observation, frozen.as_dict()["diagnostic"])
         self.assertEqual(observation["primary"], diagnostic["primary"])
         self.assertEqual("internal.storage", diagnostic["issues"][0]["reason_code"])
         self.assertNotIn("私有错误原文", str(result) + str(diagnostic))

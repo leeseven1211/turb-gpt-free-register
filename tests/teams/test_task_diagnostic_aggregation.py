@@ -31,7 +31,7 @@ def test_parent_all_join_failures_keep_legacy_partial_without_double_count(monke
     monkeypatch.setattr(execution, "_store", lambda: store)
     monkeypatch.setattr(execution, "_join_result_items", lambda *args: rows, raising=False)
     ctx = SimpleNamespace(run={"data": {"team_id": 4, "request_id": 5}}, task_id=9, run_id=17,
-                          checkpoint=lambda: None)
+                          checkpoint=lambda: None, report=lambda **event: None)
     result = execution._join_request(ctx)
     assert result.status == "partial_success"
     aggregate = (result.as_dict().get("diagnostic") or {}).get("aggregate") or {}
@@ -78,6 +78,6 @@ def test_outbox_failure_retains_gateway_exception_identity_and_detail(monkeypatc
         raise error
     monkeypatch.setattr(execution, "reconcile_execution_projections", fail)
     with pytest.raises(TeamError) as caught:
-        execution._drain(SimpleNamespace(checkpoint=lambda: None))
+        execution._drain(SimpleNamespace(checkpoint=lambda: None, report=lambda **event: None))
     assert caught.value is error
     assert (getattr(error, "operation_diagnostic", {}).get("primary") or {}).get("reason_code") == "team_store_unavailable"

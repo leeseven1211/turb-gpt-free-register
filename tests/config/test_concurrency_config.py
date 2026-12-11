@@ -33,7 +33,8 @@ class ConcurrencyConfigTests(unittest.TestCase):
                 policy_values({"GLOBAL_TASK_WORKERS": invalid})
 
     def test_legacy_key_reading_survives_but_writing_reports_migration(self):
-        self.assertEqual(9, schema.validate_value("ACCOUNT_BATCH_WORKERS", "9"))
+        self.assertEqual(9, migration_preview({"ACCOUNT_BATCH_WORKERS": "9"})["legacy_account_workers"])
+        self.assertNotIn("ACCOUNT_BATCH_WORKERS", schema.CONFIG_SCHEMA)
         with self.assertRaises(schema.ConfigValidationError) as caught:
             schema.validate_config_updates({"ACCOUNT_BATCH_WORKERS": 9})
         self.assertEqual("concurrency_config_migrated", caught.exception.code)
@@ -51,6 +52,13 @@ class ConcurrencyConfigTests(unittest.TestCase):
         self.assertEqual(before, source)
         self.assertEqual(set(POLICY_KEYS), set(preview["required_keys"]))
         self.assertFalse(migration_preview(None)["migration_required"])
+
+    def test_preview_ignores_invalid_legacy_account_limits(self):
+        for invalid in ("", 0, -1, True, None, 1.5, "1_000", "abc"):
+            with self.subTest(invalid=invalid):
+                preview = migration_preview({"ACCOUNT_BATCH_WORKERS": invalid})
+                self.assertIsNone(preview["legacy_account_workers"])
+                self.assertEqual(3, preview["proposed_values"]["ACCOUNT_PLAN_CHECK_WORKERS"])
 
     def test_new_policy_values_do_not_depend_on_legacy_pool(self):
         policy = policy_values({"GLOBAL_TASK_WORKERS": "5", "ACCOUNT_PLAN_CHECK_WORKERS": "11", "ACCOUNT_BATCH_WORKERS": "1"})
@@ -107,6 +115,8 @@ class ConcurrencyMigrationSaveTests(unittest.TestCase):
         self.path = Path(self.directory.name) / ".env"
         self.path.write_text("WEBUI_AUTH_CODE=fixture\n", encoding="utf-8")
         self.repository = _Repository()
+        saved_configuration = config.capture_reload_state()
+        self.addCleanup(config.restore_reload_state, saved_configuration)
         for context in (
             patch.object(env_loader, "_ENV_PATH", self.path),
             patch.object(runtime, "_repository", return_value=self.repository),
@@ -118,8 +128,6 @@ class ConcurrencyMigrationSaveTests(unittest.TestCase):
             context.start()
             self.addCleanup(context.stop)
         runtime.reset_cache()
-        self.addCleanup(runtime.reset_cache)
-        self.addCleanup(config.reload_all)
 
     def test_partial_first_save_is_rejected_without_publishing_or_writing(self):
         config.reload_all()
@@ -133,6 +141,7 @@ class ConcurrencyMigrationSaveTests(unittest.TestCase):
 
     def test_complete_save_applies_once_then_partial_updates_are_allowed(self):
         proposed = config_editor.get_concurrency_migration_preview()["proposed_values"]
+        self.assertEqual(8, proposed["ACCOUNT_PLAN_CHECK_WORKERS"])
         proposed["GLOBAL_TASK_WORKERS"] = 10
         old_file = self.path.read_bytes()
         result = config_editor.update_config(proposed)
@@ -195,13 +204,16 @@ class ConcurrencyConfigRouteTests(unittest.TestCase):
         self.assertIn("ACCOUNT_BATCH_WORKERS", response.json["fields"])
 
     def test_preview_is_read_only_and_contains_only_concurrency_fields(self):
-        preview = migration_preview({"ACCOUNT_BATCH_WORKERS": "9", "SMS_API_KEY": "fixture-secret"})
-        with patch("webui.config_editor.get_concurrency_migration_preview", return_value=preview), patch(
+        values = {"ACCOUNT_BATCH_WORKERS": "9", "SMS_API_KEY": "fixture-secret"}
+        with patch.object(runtime, "load_values", return_value=values), patch(
             "webui.config_editor.update_config"
         ) as update:
             response = self.client.get("/api/config/concurrency-preview")
         self.assertEqual(200, response.status_code)
         self.assertTrue(response.json["migration_required"])
+        self.assertEqual(9, response.json["legacy_account_workers"])
+        self.assertEqual(9, response.json["proposed_values"]["ACCOUNT_PLAN_CHECK_WORKERS"])
+        self.assertEqual(3, response.json["proposed_values"]["GLOBAL_TASK_WORKERS"])
         self.assertNotIn("fixture-secret", response.get_data(as_text=True))
         update.assert_not_called()
 

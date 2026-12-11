@@ -1,146 +1,15 @@
 """OAuth 成功后按任务快照上传凭证并恢复 Sub2API 调度。"""
 import json
-import os
-import tempfile
-from contextlib import ExitStack
-from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
-from core import account_task_store
-from core.codex import oauth, operation_service as service
+from core.codex import operation_service as service
 from core.integrations.sub2api import client as sub2api_client
-from core.operations import run_log
-from core.storage import codex as codex_store, records, sub2api as sub2api_store
+from core.storage import codex as codex_store
 from core.storage.operations import store as operation
-from tests.support_pg import PostgresTestCase
-from tests.support_settlement import install_native_settlement_fixture
+from tests.codex.support_oauth_sub2api import OAuthSub2ApiCase
 
 
-class CodexOAuthSub2ApiTests(PostgresTestCase):
-    def setUp(self):
-        stack = ExitStack()
-        self.addCleanup(stack.close)
-        log_root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
-        stack.enter_context(patch.object(run_log, "_LOG_ROOT", log_root))
-        stack.enter_context(patch.object(run_log, "_TASK_LOG_ROOT", log_root / "tasks"))
-        stack.enter_context(patch.dict(os.environ, {"OPERATION_TASK_DB_SCHEMA": self.schema}))
-        stack.enter_context(patch.object(account_task_store, "_SCHEMA", self.schema))
-        stack.enter_context(patch.object(account_task_store, "_READY_KEY", ""))
-        stack.enter_context(patch.object(service, "_feature_ready", return_value=(True, "")))
-        stack.enter_context(patch.object(sub2api_client, "configured_backend_identity", return_value="backend-test"))
-        account_task_store.init()
-        # Each native test truncates the capability marker but retains readiness.
-        operation.reset_ready()
-        operation.init()
-        install_native_settlement_fixture(self)
-        self.email = "oauth-sub2api@example.test"
-        self.account_id = records.insert_row(records.ACCOUNTS, {
-            "email": self.email, "account_status": "active",
-        })
-        self.filename = "codex-oauth-sub2api@example.test-free.json"
-        self.credential = {
-            "email": self.email, "type": "codex", "account_id": "oauth-account",
-            "access_token": "synthetic-new-access", "refresh_token": "synthetic-new-refresh",
-        }
-
-    def _execute(self, *, enabled=True, confirmed=True, sync_error=None, credential=None, cancelled=False, saved_snapshot=True, targets=None):
-        task = service.operation_task_store.create_runtime_task(
-            task_type="codex_retry", account_id=self.account_id, email=self.email,
-            data={"config_snapshot": {"oauth_driver": "protocol", "auto_upload_sub2api": enabled},
-                  **({"sub2api_targets": targets} if targets else {})} if saved_snapshot else {},
-        )
-        route = Mock(proxy_url=None, provider="test", mode="direct", region="")
-        route.public_dict.return_value = {"network_route": "test-direct"}
-        cancellation = {"requested": False}
-
-        def authorize(*args, **kwargs):
-            if confirmed:
-                codex_store.save_codex_credential_record(self.filename, credential or self.credential)
-            cancellation["requested"] = cancelled
-            return {
-                "ok": confirmed, "status": "success" if confirmed else "failed",
-                "credential_confirmed": confirmed,
-                "file_path": f"/logical/credentials/{self.filename}" if confirmed else None,
-                "message": "Codex 凭证已保存" if confirmed else "授权失败",
-            }
-
-        with (
-            patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
-            patch.object(service, "_config_snapshot", return_value={"oauth_driver": "protocol", "auto_upload_sub2api": True}),
-            patch.object(oauth, "run_codex_oauth", side_effect=authorize) as grant,
-            patch.object(service.CancellationToken, "requested", side_effect=lambda **kwargs: cancellation["requested"]),
-            patch.object(
-                sub2api_client, "upload_and_enable_configured_codex_oauth_credential",
-                create=True, side_effect=sync_error,
-                return_value={"ok": True, "uploaded": True, "enabled": True, "sub2api_account_id": 42,
-                              "backend_identity": "backend-test"},
-            ) as upload,
-        ):
-            self._oauth_grant = grant
-            self._sub2api_upload = upload
-            run_id = int(task["run"]["id"])
-            returned = service._execute_run(run_id)
-            self.settlement_fixture.wait_for_run_released(run_id)
-        run = service.operation_task_store.get_run(int(task["run"]["id"]))
-        row = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
-        return returned, run, row, upload
-
-    def test_monitor_success_queues_original_targets_without_generic_upload(self):
-        targets = {"backend_identity": "original-backend", "remote_account_ids": [41, 42]}
-        with patch("core.integrations.sub2api.jobs.queue_sync", return_value={"accepted": True, "pending": True}) as queue:
-            returned, run, _, upload = self._execute(targets=targets)
-        self.assertEqual("success", run["status"])
-        self.assertEqual("pending", returned["sub2api_sync"]["status"])
-        self.assertEqual("original-backend", queue.call_args.kwargs["expected_backend"])
-        self.assertEqual([41, 42], queue.call_args.kwargs["remote_account_ids"])
-        upload.assert_not_called()
-
-    def test_monitor_oauth_queues_only_original_targets_that_are_still_associated(self):
-        targets = {"backend_identity": "original-backend", "remote_account_ids": [41, 42]}
-        with (
-            patch.object(sub2api_store, "association_policy", return_value={
-                "disconnected": True, "remote_account_ids": [42, 43],
-            }) as policy,
-            patch("core.integrations.sub2api.jobs.queue_sync", return_value={"accepted": True, "pending": True}) as queue,
-        ):
-            returned, run, row, upload = self._execute(targets=targets)
-        self.assertEqual("success", run["status"])
-        self.assertEqual("pending", returned["sub2api_sync"]["status"])
-        policy.assert_called_once_with(row["id"], "original-backend")
-        queue.assert_called_once_with(
-            self.filename, remote_account_ids=[42], trigger="sub2api_monitor", expected_backend="original-backend",
-        )
-        upload.assert_not_called()
-
-    def test_disconnected_backend_skips_oauth_auto_upload_without_failing_authorization(self):
-        with (
-            patch.object(sub2api_store, "association_policy", return_value={
-                "disconnected": True, "remote_account_ids": [],
-            }) as policy,
-            patch("core.integrations.sub2api.jobs.queue_sync") as queue,
-        ):
-            returned, run, row, upload = self._execute()
-        self.assertEqual("success", returned["status"])
-        self.assertEqual("success", run["status"])
-        sync = run["result_summary"]["sub2api_sync"]
-        self.assertEqual("skipped", sync["status"])
-        self.assertEqual("sub2api_remote_deleted", sync["reason_code"])
-        events = operation.list_task_events(run["task_id"])["items"]
-        self.assertIn("stage.skipped", [event["event_type"] for event in events if event["stage"] == "sub2api_sync"])
-        self.assertIsNone(row.get("sub2_sync_error"))
-        policy.assert_called_once_with(row["id"], "backend-test")
-        queue.assert_not_called()
-        upload.assert_not_called()
-
-    def test_monitor_cancel_after_oauth_skips_followup_sync(self):
-        targets = {"backend_identity": "original-backend", "remote_account_ids": [41]}
-        with patch("core.integrations.sub2api.jobs.queue_sync") as queue:
-            returned, run, _, upload = self._execute(targets=targets, cancelled=True)
-        self.assertEqual("success", run["status"])
-        self.assertEqual("cancelled", returned["sub2api_sync"]["status"])
-        queue.assert_not_called()
-        upload.assert_not_called()
-
+class CodexOAuthSub2ApiTests(OAuthSub2ApiCase):
     def test_enabled_uploads_current_credential_and_saves_success_summary(self):
         returned, run, row, upload = self._execute()
 

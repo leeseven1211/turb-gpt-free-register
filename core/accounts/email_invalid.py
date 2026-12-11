@@ -8,6 +8,7 @@ import logging
 from core import db
 from core.auth.browser.auth_context import CancellationRequested
 from core.operations import task_gateway
+from core.operations.diagnostics.contracts import serialize_observation
 from core.operations.diagnostics.legacy import issue_from_code
 from core.operations.runtime import OperationAccountDeactivated, OperationCancelled
 
@@ -83,9 +84,10 @@ def mark_invalid_email_result(account_id: int, email: str, result: dict, *,
 def marking_diagnostic(observation: Mapping | None, result: Mapping) -> dict | None:
     """标记失败是附加存储问题，不替换原认证原因或远端未知回执。"""
     marker = result.get("email_invalid_marking")
+    diagnostic = serialize_observation(observation)
     if not isinstance(marker, Mapping) or marker.get("status") != "failed":
-        return dict(observation) if observation is not None else None
-    diagnostic = dict(observation or {})
+        return diagnostic
+    diagnostic = diagnostic or {}
     issue = issue_from_code(
         "internal.storage", source="structured", authored={"component": "postgres"},
         location={"stage": "email_invalid_mark", "operation": "local_writeback",
