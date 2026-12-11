@@ -8,6 +8,12 @@ from tests.support_runtime import standalone_owner_fixture
 
 
 class ProtocolStandaloneCase(PostgresTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # 延续拆分前独立 CLI 测试的业务表建表顺序。
+        registration.init()
+
     def setUp(self):
         super().setUp()
         self.enterContext(standalone_owner_fixture())

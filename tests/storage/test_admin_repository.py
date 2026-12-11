@@ -4,7 +4,7 @@ import json
 
 from core.storage import admin_repository as repo
 from core.storage import records as rs
-from tests.storage.admin_repository_support import AdminRepositoryFixture
+from tests.storage.admin_repository_support import AdminRepositoryFixture, _QueryCounter as _QueryCounter
 
 
 class AdminRepositoryTests(AdminRepositoryFixture):

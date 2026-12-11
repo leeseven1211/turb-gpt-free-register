@@ -25,6 +25,8 @@ class LegacyReleaseFixture:
         self._records = {}
         self._domains = {}
         self._runs = {}
+        self._expected_run_conflicts = {}
+        self._observed_run_conflicts = {}
         self._scopes = {}
         self._condition = threading.Condition()
         self._stack = ExitStack()
@@ -92,10 +94,14 @@ class LegacyReleaseFixture:
                 key = (context.permit_id, context.execution_id)
                 identity = {name: result.get(name) for name in
                             ("id", "attempt_id", "job_id", "execution_id")}
-                assert identity["execution_id"] == context.execution_id, "registration run generation changed"
                 with self._condition:
                     assert self.contexts.get(key) is context
-                    if identity not in self._runs[key]:
+                    if identity["execution_id"] != context.execution_id:
+                        assert result["status"] in registration.ACTIVE_RUN_STATUSES
+                        assert self._expected_run_conflicts.get(identity["id"]) == identity, \
+                            "registration run generation changed"
+                        self._observed_run_conflicts.setdefault(key, {})[identity["id"]] = identity
+                    elif identity not in self._runs[key]:
                         self._runs[key].append(identity)
             return result
 
@@ -104,6 +110,14 @@ class LegacyReleaseFixture:
         self._stack.enter_context(patch.object(registration, "start_run", start_run))
         self._started = True
         return self
+
+    def expect_active_run_conflict(self, run):
+        """记录已由测试建立的旧 Run，保留实际调用方的活动代际拒绝。"""
+        assert run["status"] in registration.ACTIVE_RUN_STATUSES and run["execution_id"]
+        with self._condition:
+            self._expected_run_conflicts[run["id"]] = {
+                name: run[name] for name in ("id", "attempt_id", "job_id", "execution_id")
+            }
 
     def run_identities(self, context):
         with self._condition:
@@ -144,7 +158,9 @@ class LegacyReleaseFixture:
         expected = self._records[key]
         assert (row is not None and all(row[name] == value for name, value in expected.items())
                 and row["released_at"] is not None), "exact legacy permit release readback failed"
-        for run in self.run_identities(context):
+        with self._condition:
+            conflicts = list(self._observed_run_conflicts.get(key, {}).values())
+        for run in self.run_identities(context) + conflicts:
             actual = self._run_row({**run, "_context_key": key}, deadline)
             assert actual is not None and all(actual[name] == value for name, value in run.items()), \
                 "exact original registration run identity changed"

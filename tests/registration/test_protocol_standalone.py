@@ -14,6 +14,7 @@ class ProtocolStandaloneTests(ProtocolStandaloneCase):
     def test_active_run_cannot_be_stolen(self):
         attempt = registration_standalone.prepare_attempt(self.email)
         run = registration.start_run(attempt["id"], execution_id="other-execution", initial_status="running")
+        self.legacy_release_fixture.expect_active_run_conflict(run)
         with self.assertRaisesRegex(RuntimeError, "活动执行"):
             run_protocol_in_context(lambda **kwargs: self.fail("不应调用驱动"), {"email": self.email})
         self.assertEqual(registration.get_run(run["id"])["status"], "running")

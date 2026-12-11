@@ -48,6 +48,9 @@ def test_classification_keeps_smoke_nodes_default_and_moves_other_risks():
 @pytest.mark.parametrize("path", (
     "tests/accounts/test_settlement_account_route_cleanup.py",
     "tests/codex/test_settlement_codex_cleanup.py",
+    "tests/operations/test_settlement_permit_release.py",
+    "tests/operations/test_settlement_permit_renewal.py",
+    "tests/operations/test_settlement_permit_native_handoff.py",
 ))
 def test_split_offline_settlement_tests_stay_extended(path):
     assert test_profiles.classify_node(path, f"{path}::test_cleanup", is_postgres=False) == "extended"

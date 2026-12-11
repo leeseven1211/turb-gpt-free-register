@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 import signal
 import socket
@@ -16,7 +17,11 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from core.runtime.http_server import HttpServer
 
-def emit(value):print(json.dumps(value,sort_keys=True),flush=True)
+def emit(value):
+    # 信号处理器可以在上一条回执写出时重入；每条短 JSON 用一次管道写入。
+    line = (json.dumps(value, sort_keys=True) + "\n").encode()
+    os.write(sys.stdout.fileno(), line)
+
 def module(name,**values):
     result=ModuleType(name);result.__dict__.update(values);return result
 

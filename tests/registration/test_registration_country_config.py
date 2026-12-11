@@ -179,12 +179,38 @@ class RegistrationCountrySaveMigrationTests(unittest.TestCase):
             self.assertEqual(["REGISTRATION_PROXY_RETRIES"], result["updated"])
             self.assertNotIn("REGISTRATION_COUNTRY", runtime.read_persisted_values())
 
-    def test_old_supplier_country_fields_also_freeze_the_previous_country(self):
+    def test_supported_supplier_country_updates_freeze_the_historical_country(self):
+        old_api_url = "https://example.test/api?region=US"
+        new_api_url = "https://example.test/api?region=GB"
         cases = (
-            ("PROXY_1024_REGION=US\n", {"PROXY_1024_REGION": "GB"}),
-            ("PROXY_1024_API_URL=https://example.test/api?region=US\n", {"PROXY_1024_API_URL": "https://example.test/api?region=GB"}),
+            ("PROXY_1024_REGION", "US", "PROXY_POOL_DEFAULT_COUNTRY", "GB"),
+            ("PROXY_1024_API_URL", old_api_url, "PROXY_1024_API_URL", new_api_url),
         )
-        for original, updates in cases:
-            with self.subTest(updates=updates), self.temporary_editor_environment(original):
-                config_editor.update_config(updates)
-                self.assertEqual("US", runtime.read_persisted_values()["REGISTRATION_COUNTRY"])
+        for source_key, old_value, update_key, new_value in cases:
+            original = f"{source_key}={old_value}\n"
+            with self.subTest(source_key=source_key, update_key=update_key), self.temporary_editor_environment(original):
+                field = schema.CONFIG_SCHEMA["REGISTRATION_COUNTRY"]
+                before = schema.resolve_field(field, runtime.read_persisted_values(), strict=True)
+                self.assertEqual(("US", source_key), (before.value, before.source_key))
+                result = config_editor.update_config({update_key: new_value})
+                saved = runtime.read_persisted_values()
+                self.assertEqual({update_key, "REGISTRATION_COUNTRY"}, set(result["database_updated"]))
+                self.assertEqual(new_value, saved[update_key])
+                self.assertEqual("GB", schema.resolve_config(saved, strict=True)["PROXY_POOL_DEFAULT_COUNTRY"].value)
+                self.assertEqual("US", saved["REGISTRATION_COUNTRY"])
+                if source_key != update_key:
+                    self.assertEqual(old_value, saved[source_key])
+
+    def test_retired_supplier_region_update_rejects_the_entire_save(self):
+        original = {"PROXY_1024_REGION": "US", "PROXY_1024_API_URL": "https://example.test/api?region=US"}
+        text = "".join(f"{key}={value}\n" for key, value in original.items())
+        with self.temporary_editor_environment(text) as (path, reload_all):
+            with self.assertRaises(schema.ConfigValidationError) as caught:
+                config_editor.update_config({
+                    "PROXY_1024_REGION": "GB",
+                    "PROXY_1024_API_URL": "https://example.test/api?region=GB",
+                })
+            self.assertIn("PROXY_1024_REGION", caught.exception.errors)
+            self.assertEqual(original, runtime.read_persisted_values())
+            self.assertEqual(text, path.read_text(encoding="utf-8"))
+            reload_all.assert_not_called()

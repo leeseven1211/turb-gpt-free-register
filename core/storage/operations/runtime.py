@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Iterable
+# 保留调用方替换同一模块对象的兼容入口。
+from core.storage import records as record_store  # noqa: F401
+from core.bulk_operations import execution as bulk_execution  # noqa: F401
 from core.storage.operations.remote_checkpoint import (
     _remote_checkpoint_event as _remote_checkpoint_event,
     _remote_write_checkpoint as _remote_write_checkpoint,

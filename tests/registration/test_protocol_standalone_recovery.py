@@ -52,6 +52,7 @@ class ProtocolStandaloneRecoveryTests(ProtocolStandaloneCase):
 
     def test_live_pid_or_permission_denied_does_not_allow_takeover(self):
         _, run = self._start_old_cli_run()
+        self.legacy_release_fixture.expect_active_run_conflict(run)
         for error in (None, PermissionError(errno.EPERM, "无法确认 PID")):
             with self.subTest(error=type(error).__name__), patch.object(registration_standalone.os, "kill", side_effect=error), self.assertRaisesRegex(RuntimeError, "活动执行"):
                 run_protocol_in_context(lambda **kwargs: self.fail("不应抢占驱动"), {"email": self.email})
@@ -59,6 +60,7 @@ class ProtocolStandaloneRecoveryTests(ProtocolStandaloneCase):
 
     def test_foreign_host_or_legacy_owner_is_never_recovered_by_local_pid(self):
         _, run = self._start_old_cli_run(host="foreign-worker-host")
+        self.legacy_release_fixture.expect_active_run_conflict(run)
         with patch.object(registration_standalone.os, "kill") as probe, self.assertRaisesRegex(RuntimeError, "活动执行"):
             run_protocol_in_context(lambda **kwargs: self.fail("不应抢占驱动"), {"email": self.email})
         probe.assert_not_called()

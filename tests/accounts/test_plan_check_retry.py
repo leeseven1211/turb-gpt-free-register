@@ -218,13 +218,19 @@ class PlanCheckRetryTests(PostgresTestCase):
                     release=Mock(),
                 )
                 with (
-                    patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
+                    patch("core.proxy.account_routes.acquire_account_proxy", return_value=route) as acquire,
                     patch.object(plan_check_service, "_query_account_plan", return_value={
                         "ok": False, "http_status": None if transport_failure else 403,
                         "error": "线路连接失败" if transport_failure else "HTTP 403",
                         "proxy_transport_failure": transport_failure,
-                    }),
+                    }) as query,
                 ):
-                    task_gateway._execute_operation_handler("plan_check", int(retry["id"]))
+                    run_id = int(retry["id"])
+                    outcome = task_gateway._execute_operation_handler("plan_check", run_id)
+                    self.assertEqual("failed", outcome["status"], outcome)
+                    # 下一场景须从已完成真实结算和释放的执行边界开始。
+                    self.settlement_fixture.wait_for_run_released(run_id)
+                acquire.assert_called_once()
+                query.assert_called_once()
                 expected = {"reason": f"plan-check-{account_id}", "fault": transport_failure}
                 route.release.assert_called_once_with(**expected)
