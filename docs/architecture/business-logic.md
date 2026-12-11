@@ -38,6 +38,6 @@ Team HTTP 成功响应含 `ok: true`、`request_id` 和 `data`，错误响应含
 
 Task 标识逻辑任务，Run 标识一次执行。查询某次执行的进度、事件与日志时，同时使用 `task_id`、`run_id`。`list_run_events` 用事件 ID 续读，`read_run_logs` 用文件游标续读。诊断观测由 `record_native_observation` 或 `record_legacy_observation` 绑定到对应 Run 的事件。[执行查询](../../core/operations/query_service.py) · [观测写入](../../core/storage/operations/observations.py)
 
-任务进度经 `build_progress_snapshot` 汇总当前 Run 的事件、阶段实例与回执。历史事件先按来源适配，再按 Run 和线路归属投影，旧线路的步骤与失败进入各自的线路记录。注册批次列表通过 `registration_progress_summary` 生成短摘要。[进度快照](../../core/operations/progress.py) · [线路归属](../../core/operations/progress_routes.py) · [注册短摘要](../../core/operations/registration_progress_summary.py)
+任务进度经 `build_progress_snapshot` 汇总当前 Run 的事件、阶段实例与回执。历史事件先按来源适配，再按 Run 和线路归属投影，旧线路的步骤与失败进入各自的线路记录。注册批次列表通过 `registration_progress_summary` 生成短摘要。 阶段词汇、任务模板和展示条件独立维护，阶段解析沿用原入口与历史原始阶段映射。[阶段入口](../../core/operations/stages.py) · [词汇](../../core/operations/stage_catalog.py) · [模板](../../core/operations/stage_templates.py) · [展示条件](../../core/operations/stage_presentation.py)[进度快照](../../core/operations/progress.py) · [线路归属](../../core/operations/progress_routes.py) · [注册短摘要](../../core/operations/registration_progress_summary.py)
 
 根因、证据和展示短语分别有对应入口。`normalize_diagnostic` 结合当前执行身份与证据选择主因，`project_diagnostic` 根据原因目录生成原因和类别标签。旧错误结构的短摘要由 `short_error_label` 按结构化字段映射。排查时以同一 Run 的原始事件和诊断证据为准。[诊断归一](../../core/operations/diagnostics/normalize.py) · [诊断展示](../../core/operations/diagnostics/presentation.py) · [错误短语](../../core/operations/error_labels.py)

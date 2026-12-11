@@ -8,169 +8,27 @@ from __future__ import annotations
 
 from typing import Any
 
-
-FLOW_VERSION = 2
-
-# 注册页面、邮箱、凭证准备、密码和验证码是同一认证主步骤中的独立阶段。
-REGISTRATION_AUTH_STAGES = (
-    "page", "submit_email", "auth_redirect", "login", "credential_prepare", "password", "login_password", "email_otp",
+from .stage_catalog import (
+    DIAGNOSTIC_CONTEXT_FIELDS as DIAGNOSTIC_CONTEXT_FIELDS,
+    DIAGNOSTIC_TRIGGER_STATUSES as DIAGNOSTIC_TRIGGER_STATUSES,
+    ERROR_FIELDS as ERROR_FIELDS,
+    EVENT_BASE_FIELDS as EVENT_BASE_FIELDS,
+    EVENT_TYPES as EVENT_TYPES,
+    FLOW_VERSION as FLOW_VERSION,
+    PASSWORD_COMPLETION_STAGES as PASSWORD_COMPLETION_STAGES,
+    PASSWORD_RESET_AUTH_STAGES as PASSWORD_RESET_AUTH_STAGES,
+    PASSWORD_RESET_SUB_STAGES as PASSWORD_RESET_SUB_STAGES,
+    REGISTRATION_AUTH_STAGES as REGISTRATION_AUTH_STAGES,
+    STAGE_EVENT_FIELDS as STAGE_EVENT_FIELDS,
+    STEP_STATES as STEP_STATES,
+    WAIT_REASONS as WAIT_REASONS,
+    build_stages as _build_stages,
 )
-
-# 改密流程的认证准备、重置子阶段与改密后凭据核验收尾阶段。
-PASSWORD_RESET_AUTH_STAGES = ("device_replay", "refresh_at", "pre_login")
-PASSWORD_RESET_SUB_STAGES = ("send_otp", "wait_otp", "validate_otp", "reset")
-PASSWORD_COMPLETION_STAGES = (
-    "password_authentication",
-    "credential_writeback",
-    "credential_readback",
-    "private_session_readback",
-    "business_verification",
-    "credential_completion",
-)
+from .stage_presentation import build_presentation_conditions as _build_presentation_conditions
+from .stage_templates import build_task_templates as _build_task_templates
 
 
-STEP_STATES = frozenset({"pending", "running", "success", "skipped", "failed"})
-
-# 等待原因使用有限枚举，便于聚合时长而无需解析驱动日志文本。
-# ``unknown`` 表示明确未知，区别于缺失原因和已测量的非等待阶段。
-WAIT_REASONS = frozenset({
-    "resource_wait", "driver_command", "page_transition", "email_wait",
-    "human_delay", "db_write", "projection", "cleanup", "unknown",
-})
-
-# 任务中心投影消费的公开事件契约（窗口 E）。每个诊断事件都带关联字段和
-# ``event_type``；阶段转移还带 state_before/state_after 与时间信息。
-EVENT_TYPES = frozenset({
-    "diagnostic",
-    "capture_started", "capture_finished", "stage", "stage_timing",
-    "network_request", "email_evidence", "failure_diagnostics",
-    "page_snapshot", "page_error", "console", "websocket_open",
-    "websocket_frame", "websocket_close", "capture_warning",
-    "capture_degraded", "snapshot_error", "collector_started", "debug_paused",
-    "debug_released", "debug_hold_skipped",
-})
-DIAGNOSTIC_TRIGGER_STATUSES = frozenset({"failed", "partial_success", "unknown"})
-DIAGNOSTIC_CONTEXT_FIELDS = frozenset({
-    "job_id", "attempt_id", "run_id", "execution_id", "trigger_stage", "last_confirmed_state",
-    "failure_stage", "email_evidence",
-})
-ERROR_FIELDS = frozenset({
-    "error_code", "source", "stage", "retryability", "remote_state_impact", "next_action",
-})
-EVENT_BASE_FIELDS = frozenset({
-    "event_type", "kind", "captured_at", "job_id", "attempt_id", "run_id", "execution_id",
-    "trigger_stage", "last_confirmed_state", "failure_stage", "stage", "error",
-})
-STAGE_EVENT_FIELDS = frozenset({
-    "state_before", "state_after", "duration_ms", "wait_reason",
-})
-
-
-STAGES: dict[str, dict[str, str]] = {
-    "authenticate": {"label": "登录与身份验证", "group": "identity"},
-    "set_password": {"label": "设置账号密码", "group": "security"},
-    "device_replay": {"label": "设备证据重放", "group": "security"},
-    "set_twofa": {"label": "配置 Authenticator 2FA", "group": "security"},
-    "phone_verify": {"label": "手机验证", "group": "identity"},
-    "credential": {"label": "保存与确认凭证", "group": "codex"},
-    "refresh_dispatch": {"label": "提交 Token 刷新任务", "group": "account"},
-    "codex_dispatch": {"label": "提交 Codex 授权任务", "group": "codex"},
-    "result": {"label": "结果", "group": "system"},
-    "queued": {"label": "进入队列", "group": "system"},
-    "preflight": {"label": "配置预检", "group": "system"},
-    "email": {"label": "准备邮箱", "group": "resource"},
-    "network": {"label": "分配网络", "group": "resource"},
-    "browser": {"label": "启动浏览器", "group": "browser"},
-    "page": {"label": "打开页面", "group": "browser"},
-    "submit_email": {"label": "提交邮箱", "group": "identity"},
-    "auth_redirect": {"label": "进入认证", "group": "identity"},
-    "credential_prepare": {"label": "准备注册凭证", "group": "identity"},
-    "password": {"label": "提交注册密码", "group": "identity"},
-    "login_password": {"label": "账号密码", "group": "identity"},
-    "mfa_challenge": {"label": "TOTP MFA", "group": "identity"},
-    "email_otp": {"label": "邮箱验证", "group": "identity"},
-    "profile": {"label": "账号资料", "group": "identity"},
-    "token": {"label": "获取 Token", "group": "account"},
-    "oauth": {"label": "Codex 授权", "group": "codex"},
-    "auth_url": {"label": "获取授权地址", "group": "codex"},
-    "workspace": {"label": "工作区", "group": "codex"},
-    "login": {"label": "登录 OpenAI", "group": "identity"},
-    "login_mfa": {"label": "登录 MFA", "group": "identity"},
-    "phone_check": {"label": "检查手机验证", "group": "codex"},
-    "phone_acquire": {"label": "申请接码号码", "group": "resource"},
-    "phone_otp": {"label": "短信验证", "group": "identity"},
-    "consent": {"label": "确认授权", "group": "codex"},
-    "callback": {"label": "接收 OAuth 回调", "group": "codex"},
-    "credential_confirm": {"label": "确认远端凭证", "group": "codex"},
-    "credential_persist": {"label": "保存凭证", "group": "codex"},
-    "sub2api_sync": {"label": "上传并启用 Sub2API", "group": "codex"},
-    "sub2api_scan": {"label": "扫描 Sub2API 异常账号", "group": "codex"},
-    "sub2api_repair": {"label": "调度 Sub2API 修复", "group": "codex"},
-    "c2a_scan": {"label": "读取 C2A 异常账号", "group": "account"},
-    "c2a_repair": {"label": "调度 C2A 修复", "group": "account"},
-    "c2a_safety": {"label": "确认 C2A 安全策略", "group": "codex"},
-    "c2a_resolve": {"label": "定位 C2A 账号", "group": "codex"},
-    "c2a_authenticate": {"label": "复用登录会话", "group": "identity"},
-    "c2a_platform_oauth": {"label": "获取 Platform 凭据", "group": "codex"},
-    "c2a_update": {"label": "更新 C2A 凭据", "group": "codex"},
-    "cancelling": {"label": "正在停止", "group": "system"},
-    "codex": {"label": "Codex 授权", "group": "codex"},
-    "plan": {"label": "生成补全计划", "group": "account"},
-    "twofa": {"label": "Authenticator 2FA", "group": "security"},
-    "plan_check": {"label": "查询套餐", "group": "account"},
-    "access_token": {"label": "校验 Token", "group": "account"},
-    "refresh_token": {"label": "刷新 Token", "group": "account"},
-    "account_setup_dispatch": {"label": "提交账号配置任务", "group": "account"},
-    "account_setup": {"label": "执行账号配置", "group": "account"},
-    "account_status": {"label": "确认账号状态", "group": "account"},
-    "dispatch": {"label": "提交独立子任务", "group": "system"},
-    "role_change": {"label": "调整成员角色", "group": "team"},
-    "member_leave": {"label": "退出工作区", "group": "team"},
-    "password_checkpoint": {"label": "保存密码检查点", "group": "security"},
-    "password_reset": {"label": "重置账号密码", "group": "security"},
-    "password_reset_otp": {"label": "验证密码重置邮件", "group": "identity"},
-    "refresh_at": {"label": "改密前刷新会话", "group": "identity"},
-    "pre_login": {"label": "改密前登录准备", "group": "identity"},
-    "send_otp": {"label": "发送重置验证码", "group": "identity"},
-    "wait_otp": {"label": "等待重置验证码", "group": "identity"},
-    "validate_otp": {"label": "校验重置验证码", "group": "identity"},
-    "reset": {"label": "提交新密码", "group": "security"},
-    "password_completion": {"label": "保存与核验凭据", "group": "security"},
-    "password_authentication": {"label": "验证新密码会话", "group": "security"},
-    "credential_writeback": {"label": "保存新会话凭据", "group": "security"},
-    "credential_readback": {"label": "读回账号凭据", "group": "security"},
-    "private_session_readback": {"label": "读回私有协议会话", "group": "security"},
-    "business_verification": {"label": "核验新 AT 业务身份", "group": "security"},
-    "credential_completion": {"label": "完成改密收尾", "group": "security"},
-    "change_email": {"label": "换绑邮箱", "group": "identity"},
-    "change_email_begin": {"label": "发起邮箱换绑", "group": "identity"},
-    "change_email_verify": {"label": "确认新邮箱", "group": "identity"},
-    "new_email_otp": {"label": "验证新邮箱验证码", "group": "identity"},
-    "recent_login": {"label": "登录重认证", "group": "identity"},
-    "writeback": {"label": "保存换绑结果", "group": "account"},
-    "mailbox_scan": {"label": "扫描邮件", "group": "account"},
-    "bulk_mutation": {"label": "执行批量变更", "group": "system"},
-    "bulk_terminate": {"label": "执行批量终止", "group": "system"},
-    "sentinel_check": {"label": "检查 Sentinel 资源", "group": "system"},
-    "nested_live_check": {"label": "内联查活与刷新", "group": "account"},
-    "remote_request": {"label": "远端请求", "group": "system"},
-    "reconcile": {"label": "结果核验", "group": "system"},
-    "manager_auth": {"label": "认证管理账号", "group": "team"},
-    "workspace_discovery": {"label": "识别 Team 工作区", "group": "team"},
-    "permission_check": {"label": "探测管理权限", "group": "team"},
-    "manager_verify": {"label": "核对管理身份", "group": "team"},
-    "state_check": {"label": "核对成员与邀请", "group": "team"},
-    "invite": {"label": "发送成员邀请", "group": "team"},
-    "member_auth": {"label": "认证目标成员", "group": "team"},
-    "accept": {"label": "接受 Team 邀请", "group": "team"},
-    "member_verify": {"label": "核验成员关系", "group": "team"},
-    "persist": {"label": "保存 Team 成果", "group": "team"},
-    "sales_sync": {"label": "同步店铺库存与订单", "group": "sales"},
-    "sales_listing": {"label": "核对与上架账号", "group": "sales"},
-    "sales_archive": {"label": "归档来源账号", "group": "sales"},
-    "complete": {"label": "完成", "group": "system"},
-    "interrupted": {"label": "执行中断", "group": "system"},
-}
+STAGES: dict[str, dict[str, str]] = _build_stages()
 
 ALIASES = {
     "running": "queued",
@@ -217,157 +75,7 @@ def _s(step_id: str, *raw: str, depends_on: tuple[str, ...] = ()) -> dict[str, A
 
 # 这里是唯一模板源。即使执行器新增 raw stage，也保持业务 ID 稳定；
 # 列表覆盖 operation 层当前发出的全部任务类型，包括此前缺失的两个 change 变体。
-TASK_TEMPLATES: _FLOW = {
-    "registration": _flow(
-        _s("network"), _s("email"), _s("browser", depends_on=("network",)),
-        _s("authenticate", *REGISTRATION_AUTH_STAGES, depends_on=("network", "email")),
-        _s("profile", depends_on=("authenticate",)), _s("token", depends_on=("authenticate",)),
-        _s("codex", "codex", "oauth", depends_on=("token",)),
-        _s("set_twofa", "twofa", "twofa_result", depends_on=("token",)),
-        _s("plan_check", depends_on=("token",)),
-    ),
-    "registration_resume": _flow(
-        _s("network"), _step("email", "复用账号邮箱", "resource", "email"),
-        _s("browser", depends_on=("network",)),
-        _s("authenticate", *REGISTRATION_AUTH_STAGES, depends_on=("network", "email")),
-        _s("profile", depends_on=("authenticate",)), _s("token", depends_on=("authenticate",)),
-        _s("codex", "codex", "oauth", depends_on=("token",)),
-        _s("set_twofa", "twofa", "twofa_result", depends_on=("token",)),
-        _s("plan_check", depends_on=("token",)),
-    ),
-    "codex_retry": _flow(
-        _s("preflight"), _s("network", depends_on=("preflight",)),
-        _s("browser", depends_on=("network",)), _s("auth_url", depends_on=("network",)),
-        _s("authenticate", "login", "login_password", "login_mfa", "email_otp", "mfa_challenge", depends_on=("auth_url",)),
-        _s("workspace", depends_on=("authenticate",)),
-        _s("phone_verify", "phone_check", "phone_acquire", "phone_otp", depends_on=("authenticate",)),
-        _s("consent", depends_on=("authenticate",)), _s("callback", depends_on=("authenticate",)),
-        _s("credential", "credential_confirm", "credential_persist", depends_on=("callback",)),
-        _s("sub2api_sync", depends_on=("credential",)),
-    ),
-    "twofa_retry": _flow(
-        _s("network"), _s("browser", depends_on=("network",)),
-        _s("authenticate", "login", "login_password", "email_otp", "mfa_challenge", depends_on=("network",)),
-        _s("set_twofa", "twofa", "twofa_result", depends_on=("authenticate",)),
-        _s("plan_check", depends_on=("set_twofa",)),
-    ),
-    "account_setup_retry": _flow(
-        _s("network"), _s("plan_check", depends_on=("network",)), _s("browser", depends_on=("network",)),
-        _s("authenticate", "login", "email_otp", "mfa_challenge", *PASSWORD_RESET_AUTH_STAGES, depends_on=("network",)),
-        _s(
-            "set_password",
-            "login_password", "password_reset", "password_reset_otp", "password_checkpoint",
-            *PASSWORD_RESET_SUB_STAGES, *PASSWORD_COMPLETION_STAGES,
-            depends_on=("authenticate",),
-        ),
-        _s("set_twofa", "twofa", "twofa_result", depends_on=("authenticate",)),
-    ),
-    "password_setup": _flow(
-        _s("network"), _s("browser", depends_on=("network",)),
-        _s("authenticate", "login", "email_otp", "mfa_challenge", *PASSWORD_RESET_AUTH_STAGES, depends_on=("network",)),
-        _s(
-            "set_password",
-            "login_password", "password_reset", "password_reset_otp", "password_checkpoint",
-            *PASSWORD_RESET_SUB_STAGES, *PASSWORD_COMPLETION_STAGES,
-            depends_on=("authenticate",),
-        ),
-    ),
-    "password_change": _flow(
-        _s("network"), _s("browser", depends_on=("network",)),
-        _s("authenticate", "login", "email_otp", "mfa_challenge", *PASSWORD_RESET_AUTH_STAGES, depends_on=("network",)),
-        _s(
-            "set_password",
-            "login_password", "password_reset", "password_reset_otp", "password_checkpoint",
-            *PASSWORD_RESET_SUB_STAGES,
-            depends_on=("network",),
-        ),
-        _s("password_completion", *PASSWORD_COMPLETION_STAGES, depends_on=("set_password",)),
-    ),
-    "password_reset_required": _flow(
-        _s("network"),
-        _s("authenticate", "login_password", "email_otp", depends_on=("network",)),
-        _s(
-            "set_password",
-            "password_reset", "password_reset_otp", "password_checkpoint",
-            *PASSWORD_RESET_SUB_STAGES,
-            depends_on=("authenticate",),
-        ),
-        _s("password_completion", *PASSWORD_COMPLETION_STAGES, depends_on=("set_password",)),
-    ),
-    "twofa_setup": _flow(_s("network"), _s("set_twofa", "twofa", "twofa_result", depends_on=("network",))),
-    "twofa_change": _flow(
-        _s("network"), _s("browser", depends_on=("network",)),
-        _s("authenticate", "login", "email_otp", "mfa_challenge", depends_on=("network",)),
-        _s("set_twofa", "twofa", "twofa_result", depends_on=("authenticate",)),
-    ),
-    "account_completion": _flow(
-        _s("plan"), _s("refresh_dispatch", "refresh_token", "dispatch"), _s("account_setup_dispatch", "account_setup"), _s("network"), _s("plan_check"), _s("browser"),
-        _s("authenticate", "login", "login_password", "email_otp", "mfa_challenge", *PASSWORD_RESET_AUTH_STAGES),
-        _s("set_password", "password_reset", "password_checkpoint", *PASSWORD_RESET_SUB_STAGES, *PASSWORD_COMPLETION_STAGES),
-        _s("set_twofa", "twofa", "twofa_result"), _s("codex_dispatch", "codex", "oauth", "dispatch"),
-    ),
-    # 依赖只说明明确失败后哪些本地步骤无法进入，不强制按模板顺序运行。
-    # 补全子任务分支各自独立调度，保持无依赖推断。
-    "live_check": _flow(_s("preflight"), _s("network", depends_on=("preflight",)), _s("access_token", depends_on=("network",))),
-    "token_refresh": _flow(
-        _s("preflight"), _s("network", depends_on=("preflight",)),
-        _s("authenticate", "browser", "page", "login", "login_password", "login_mfa", "email_otp",
-           "mfa_challenge", depends_on=("network",)),
-        _s("refresh_token", depends_on=("authenticate",)), _s("token", depends_on=("refresh_token",)),
-    ),
-    "codex_token_refresh": _flow(_s("preflight"), _s("refresh_token", depends_on=("preflight",)), _s("credential", "credential_confirm", "credential_persist", depends_on=("refresh_token",))),
-    "c2a_scan": _flow(
-        _s("preflight"), _s("c2a_scan", depends_on=("preflight",)), _s("c2a_repair", depends_on=("c2a_scan",)),
-    ),
-    "c2a_session_reimport": _flow(
-        _s("preflight"), _s("c2a_resolve", depends_on=("preflight",)),
-        _s("c2a_authenticate", depends_on=("c2a_resolve",)),
-        _s("c2a_platform_oauth", depends_on=("c2a_authenticate",)),
-        _s("c2a_safety", depends_on=("c2a_platform_oauth",)),
-        _s("c2a_update", depends_on=("c2a_safety",)),
-    ),
-    "sub2api_scan": _flow(
-        _s("preflight"), _s("sub2api_scan", depends_on=("preflight",)), _s("sub2api_repair", depends_on=("sub2api_scan",)),
-    ),
-    "sub2api_sync": _flow(_s("preflight"), _s("sub2api_sync", depends_on=("preflight",))),
-    "sub2api_manual_upload": _flow(_s("preflight"), _s("sub2api_sync", depends_on=("preflight",))),
-    "bulk_mutation": _flow(_s("bulk_mutation")),
-    "bulk_terminate": _flow(_s("bulk_terminate")),
-    "task_terminate_bulk": _flow(_s("bulk_terminate")),
-    "team_probe": _flow(_s("manager_auth"), _s("workspace_discovery"), _s("permission_check")),
-    "team_sync": _flow(_s("manager_verify"), _s("state_check"), _s("persist")),
-    "team_reverify": _flow(_s("manager_verify"), _s("persist")),
-    "team_join_request": _flow(_s("state_check"), _s("dispatch")),
-    "team_join": _flow(
-        _s("manager_verify"), _s("state_check"), _s("invite"), _s("member_auth"),
-        _s("accept"), _s("member_verify"), _s("persist"),
-    ),
-    "team_invite": _flow(_s("manager_verify"), _s("state_check"), _s("invite"), _s("persist")),
-    "team_accept": _flow(_s("member_auth"), _s("accept"), _s("member_verify"), _s("persist")),
-    "team_member_roles": _flow(_s("manager_verify"), _s("state_check"), _s("role_change"), _s("persist")),
-    "team_member_leave": _flow(_s("member_auth"), _s("state_check"), _s("member_leave"), _s("persist")),
-    "team_outbox_drain": _flow(_s("dispatch")),
-    "sentinel_maintenance_check": _flow(_s("preflight"), _s("sentinel_check", depends_on=("preflight",))),
-    "sales_sync": _flow(
-        _s("preflight"), _s("sales_sync", depends_on=("preflight",)),
-        _s("sales_listing", depends_on=("preflight",)),
-        _s("sales_archive", depends_on=("preflight",)),
-    ),
-    "plan_check": _flow(
-        _s("preflight"), _s("network", depends_on=("preflight",)),
-        _step("refresh_token", "刷新 AT", "account", "refresh_token", "authenticate", "login", "login_password",
-              "login_mfa", "email_otp", "mfa_challenge", "reauth", "token", "browser", "page", "nested_live_check",
-              depends_on=("preflight",)),
-        _s("plan_check", depends_on=("network",)),
-    ),
-    "deactivation_mail": _flow(_s("preflight"), _s("mailbox_scan", depends_on=("preflight",))),
-    "email_change": _flow(
-        _s("email"), _s("network", depends_on=("email",)),
-        _s("submit_email", "submit_email", "change_email", "change_email_begin", "change_email_verify", "writeback", depends_on=("network",)),
-        _s("login_password", "login_password", "reauth", "recent_login", depends_on=("submit_email",)),
-        _s("email_otp", "email_otp", "new_email_otp", depends_on=("submit_email",)),
-    ),
-}
+TASK_TEMPLATES: _FLOW = _build_task_templates(_step, _flow, _s)
 
 # 公开兼容视图仍保留 raw stage 元组，供只需要旧诊断词汇的调用方使用；
 # 新投影统一读取模板。
@@ -376,51 +84,7 @@ TASK_FLOWS: dict[str, tuple[str, ...]] = {
     for task_type, flow in TASK_TEMPLATES.items()
 }
 
-# 仅供进度读模型使用；不参与执行器调度、模板过滤或失败传播。
-# 模板中相邻的节点没有隐含顺序，也不表示并行。动态条件只能由本次
-# Run 的冻结配置、计划或真实阶段事件确认，不能查询当前账号状态补猜。
-_PRESENTATION_CONDITIONS: dict[str, dict[str, tuple[str, str | None, tuple[str, ...]]]] = {
-    task_type: {
-        "browser": ("所选驱动需要浏览器时进入", None, ()),
-        "profile": ("认证页面要求补充账号资料时进入", None, ()),
-        "codex": ("本次任务启用 Codex 授权", "codex_enabled", ()),
-        "set_twofa": ("本次任务启用 2FA 配置", "twofa_enabled", ()),
-        "plan_check": ("本次任务启用套餐查询", "plan_check_enabled", ()),
-    } for task_type in ("registration", "registration_resume")
-}
-for _task_type in ("twofa_retry", "account_setup_retry", "password_setup", "twofa_setup", "twofa_change", "account_completion"):
-    _PRESENTATION_CONDITIONS[_task_type] = {
-        "browser": ("所选驱动或回退流程需要浏览器时进入", None, ()),
-        "authenticate": ("当前登录态需要认证时进入", None, ()),
-        "set_password": ("计划要求设置或更改密码", None, ("password",)),
-        "set_twofa": ("计划要求配置或更改 2FA", None, ("twofa",)),
-        "plan_check": ("计划要求查询套餐", None, ("plan_check",)),
-    }
-_PRESENTATION_CONDITIONS["password_change"] = {
-    "browser": ("所选驱动或回退流程需要浏览器时进入", None, ()),
-    "authenticate": ("改密前刷新会话或需要登录认证时进入", None, ()),
-}
-_PRESENTATION_CONDITIONS.update({
-    "codex_retry": {
-        "browser": ("所选授权驱动需要浏览器时进入", None, ()),
-        "workspace": ("授权页面要求选择工作区时进入", None, ()),
-        "phone_verify": ("授权页面要求手机验证时进入", None, ()),
-        "sub2api_sync": ("本次任务启用自动上传 Sub2API", "auto_upload_sub2api", ()),
-    },
-    "plan_check": {"refresh_token": ("AT 失效且本次允许自动刷新时进入", None, ())},
-    "sales_sync": {
-        "sales_sync": ("本次操作为同步库存与订单", None, ()),
-        "sales_listing": ("本次操作为上架账号", None, ()),
-        "sales_archive": ("本次操作为处理来源账号归档", None, ()),
-    },
-    "email_change": {"login_password": ("远端要求重新认证时进入", None, ())},
-    "deactivation_mail": {"mailbox_scan": ("邮箱来源支持扫描且预检通过时进入", None, ())},
-})
-_PRESENTATION_CONDITIONS["account_completion"].update({
-    "refresh_dispatch": ("补全计划需要刷新 AT", None, ("refresh_at",)),
-    "account_setup_dispatch": ("补全计划需要账号配置", None, ("account_setup", "password", "twofa", "plan_check")),
-    "codex_dispatch": ("补全计划需要 Codex 授权", None, ("codex",)),
-})
+_PRESENTATION_CONDITIONS = _build_presentation_conditions()
 
 
 def stage_presentation_for(task_type: str, step_id: str) -> dict[str, Any]:
