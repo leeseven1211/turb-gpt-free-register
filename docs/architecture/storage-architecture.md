@@ -12,7 +12,7 @@ PostgreSQL 保存本实例的业务事实。按下表定位写入仓储、读取
 
 | 查找对象 | 事实和操作入口 |
 | --- | --- |
-| 账号 | `registered_accounts` 保存账号事实，明确筛选字段可建列或生成列，其他属性保存在 `data`。账号生命周期、阶段抢占和批量读取分别有对应仓储。[账号仓储](../../core/storage/accounts/) · [阶段抢占](../../core/storage/accounts/stage_claims.py) |
+| 账号 | `registered_accounts` 保存账号事实，明确筛选字段可建列或生成列，其他属性保存在 `data`。原账号仓储入口转发记录读取、读模型、凭据与会话、套餐和注册相关写入。生命周期、阶段抢占和批量读取各有对应仓储。[账号仓储入口](../../core/storage/accounts/repository.py) · [记录读取](../../core/storage/accounts/record_reads.py) · [读模型](../../core/storage/accounts/projection.py) · [阶段抢占](../../core/storage/accounts/stage_claims.py) |
 | 注册 | `registration_jobs` 保存作业，`registration_attempts`、`registration_runs` 关联注册意图与执行实例。账号页的原任务来源由[注册来源查询](../../core/storage/registration/account_retry_sources.py)批量读取。领取作业时由数据库检查旧状态。批次邮箱领取记录独立保留。[作业仓储](../../core/storage/registration/jobs_repository.py) · [批量受理](../../core/storage/registration/bulk_submission.py) |
 | 邮箱 | `email_pool_*` 保存各来源库存，`email_address_allocations` 保存地址分配。Butler 领取映射和供应商订单各自保留原身份，退还与删除走领域仓储。[库存](../../core/storage/email/pool_repository.py) · [地址分配](../../core/storage/email/address_allocations.py) · [Butler 领取](../../core/storage/email/butler_claims.py) · [订单](../../core/storage/email/provider_orders.py) |
 | 代理 | `proxy_pool_resources` 保存库存资源状态，`proxy_leases` 保存任务占用与归还事实。`pool.py` 保留库存入口，领取与交付在 `pool_leases.py`，维护在 `pool_maintenance.py`；均由数据库协调。[库存](../../core/storage/proxy/pool.py) · [租约](../../core/storage/proxy/leases.py) |
