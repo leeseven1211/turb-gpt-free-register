@@ -98,7 +98,15 @@ function toggle(value: string) {
     open.value = false;
     return;
   }
+  if (value === '') {
+    emit('change', []);
+    return;
+  }
   emit('change', props.values.includes(value) ? props.values.filter(item => item !== value) : [...props.values, value]);
+}
+
+function isSelected(value: string) {
+  return props.values.includes(value) || (value === '' && props.values.length === 0);
 }
 
 function setOpen(value: boolean) {
@@ -227,11 +235,11 @@ function keyboard(event: KeyboardEvent) {
               type="button"
               data-choice
               :disabled="option.disabled"
-              :aria-pressed="values.includes(option.value)"
+              :aria-pressed="isSelected(option.value)"
               :title="option.reason"
               @click="toggle(option.value)"
             >
-              <span class="config-vue-choice-mark" aria-hidden="true">{{ values.includes(option.value) ? '✓' : '○' }}</span>
+              <span class="config-vue-choice-mark" aria-hidden="true">{{ isSelected(option.value) ? '✓' : '○' }}</span>
               <span class="config-vue-choice-label">
                 {{ option.label }}{{ option.disabled && option.reason ? `（${option.reason}）` : '' }}
               </span>

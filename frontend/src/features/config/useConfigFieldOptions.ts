@@ -81,7 +81,9 @@ export function useConfigFieldOptions(props: ConfigFieldProps, state: ReturnType
     if (props.field.key === 'ACCOUNT_LIVE_CHECK_DRIVER' && !props.owner.readField('ACCOUNT_LIVE_CHECK_BROWSER_ENABLED')) {
       result = result.filter(item => item.value !== 'browser_roxy' || item.disabled);
     }
-    if (props.field.key === 'ACCOUNT_AT_REFRESH_COUNTRY') result = [{ value: '', label: '跟随注册国家' }, ...result];
+    if (['ACCOUNT_AT_REFRESH_COUNTRY', 'PLAN_CHECK_COUNTRIES'].includes(props.field.key)) {
+      result = [{ value: '', label: '跟随注册国家' }, ...result];
+    }
     return result;
   });
 

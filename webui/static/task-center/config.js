@@ -3,9 +3,9 @@ import { i as M, n as ee, r as N, t as te } from "./PopoverTrigger-BpiHNojf.js";
 import { n as P } from "./time-DOD6oyhP.js";
 import { t as ne } from "./toast-T1KNFB7d.js";
 import { r as re } from "./client-B5R_MNgP.js";
-import { a as ie, n as ae, r as oe } from "./taskIds-BlchWwUp.js";
+import { a as ie, n as ae, r as F } from "./taskIds-BlchWwUp.js";
 // src/features/config/navigationDefinitions.ts
-var F = {
+var I = {
 	注册与账号: [
 		"注册主链路",
 		"账号补全",
@@ -38,7 +38,7 @@ var F = {
 		"任务历史保留",
 		"注册调试"
 	]
-}, I = {
+}, L = {
 	注册设置: "注册主链路",
 	账号设置: "账号补全",
 	注册与账号: "注册主链路",
@@ -54,7 +54,7 @@ var F = {
 	任务中心: "任务历史保留",
 	系统设置: "通用配置",
 	网站配置: "WebUI 授权"
-}, se = [
+}, oe = [
 	"ACCOUNT_PLAN_CHECK_DRIVER",
 	"PLAN_CHECK_AUTO_REFRESH_AT_ENABLED",
 	"PLAN_CHECK_PAYMENT_METHODS_ENABLED",
@@ -66,7 +66,7 @@ var F = {
 	"PLAN_CHECK_REGISTRATION_RECHECK_DELAY",
 	"PLAN_CHECK_MIN_INTERVAL",
 	"PLAN_CHECK_JITTER"
-], ce = {
+], se = {
 	查活: [["查活策略", ["ACCOUNT_LIVE_CHECK_DRIVER", "ACCOUNT_LIVE_CHECK_BROWSER_ENABLED"]]],
 	"刷新 AT": [["刷新 AT 策略", [
 		"ACCOUNT_AT_REFRESH_DRIVER",
@@ -89,10 +89,10 @@ var F = {
 		"ACCOUNT_2FA_PROTOCOL_REAUTH_ENABLED"
 	]], ["2FA 重认证参数", ["TWOFA_REAUTH_MAX_ATTEMPTS", "TWOFA_REAUTH_RETRY_DELAY"]]],
 	邮箱换绑: [["邮箱换绑策略", ["ACCOUNT_EMAIL_CHANGE_ENABLED", "ACCOUNT_EMAIL_CHANGE_MIN_ACCOUNT_AGE_HOURS"]]]
-}, le = "gpt_console_config_group", ue = {
+}, ce = "gpt_console_config_group", le = {
 	"1024proxy": "PROXY_1024_",
 	"711proxy": "PROXY_711_"
-}, de = {
+}, ue = {
 	"邮箱 / OTP": [
 		"通用邮箱 / OTP",
 		"iCloud 隐藏邮箱",
@@ -120,8 +120,8 @@ var F = {
 		"自动同步",
 		"巡检范围"
 	]
-}, fe = {
-	...ce,
+}, de = {
+	...se,
 	C2A: [["连接", [
 		"C2A_API_BASE",
 		"C2A_API_KEY",
@@ -190,7 +190,7 @@ var F = {
 			"REGISTRATION_DEBUG_QUEUE_SIZE"
 		]]
 	]
-}, pe = [
+}, fe = [
 	["REGISTRATION_PROXY_RETRIES", "注册主链路"],
 	["REGISTRATION_PROXY_RETRY_DELAY", "注册主链路"],
 	["ACCOUNT_ACTION_PROXY_RETRIES", "账号补全"],
@@ -241,11 +241,11 @@ var F = {
 	["C2A_MONITOR_MAX_PER_CYCLE", "定时任务"],
 	["TASK_CENTER_RETENTION_DAYS", "任务历史保留"],
 	["TASK_CENTER_ARCHIVE_RETENTION_DAYS", "任务历史保留"]
-], me = {
+], pe = {
 	"1024proxy": { prefix: "PROXY_1024_" },
 	"711proxy": { prefix: "PROXY_711_" }
 };
-function he(e) {
+function me(e) {
 	return [
 		"USE_EMAIL_SERVICE",
 		"REGISTER_EMAIL",
@@ -255,7 +255,7 @@ function he(e) {
 		"EMAIL_SOURCE"
 	].includes(e) ? ["通用邮箱 / OTP", "邮箱来源选择、OTP 等待参数、手动邮箱等通用设置"] : e.startsWith("EMAIL_BUTLER_") ? ["Email Butler", "已导入邮箱的租约连接与取码权限"] : e.startsWith("REMAIL_") ? ["Remail", "历史 Remail 原订单收码连接；新邮箱请在邮箱服务中准备后导入"] : e.startsWith("ICLOUD_HME_") ? ["iCloud 隐藏邮箱", "已导入与历史隐藏邮箱的固定收件连接；邮箱管理在邮箱服务完成"] : ["其他邮箱配置", ""];
 }
-function ge(e) {
+function he(e) {
 	return ["REGISTRATION_PROXY_RETRIES", "REGISTRATION_PROXY_RETRY_DELAY"].includes(e) ? ["注册主链路", "注册任务重试参数已归入注册主链路；线路本身由统一代理池按国家需求领取。"] : ["ACCOUNT_ACTION_PROXY_RETRIES", "ACCOUNT_ACTION_PROXY_RETRY_DELAY"].includes(e) ? ["账号补全", "账号动作重试参数已归入账号补全；新任务不在这里选择代理供应商。"] : [
 		"PROXY_1024_REGION",
 		"PROXY_1024_ROTATE_SESSION_TIME",
@@ -299,9 +299,9 @@ function ge(e) {
 		"PLAN_CHECK_REGISTRATION_RECHECK_DELAY",
 		"PLAN_CHECK_MIN_INTERVAL",
 		"PLAN_CHECK_JITTER"
-	].includes(e) ? ["高级兼容", "旧版逐动作来源字段仅用于读取历史快照；新任务按账号国家和业务用途从统一代理池领取线路。"] : Object.values(me).some((t) => e.startsWith(t.prefix)) || e.startsWith("REGISTRATION_PROXY_") ? ["代理来源", "当前供应商的提取、检测和粘性参数；切换来源会保留各供应商配置。"] : ["高级兼容", "历史代理配置保留供兼容读取；新任务统一向代理池申请线路。"];
+	].includes(e) ? ["高级兼容", "旧版逐动作来源字段仅用于读取历史快照；新任务按账号国家和业务用途从统一代理池领取线路。"] : Object.values(pe).some((t) => e.startsWith(t.prefix)) || e.startsWith("REGISTRATION_PROXY_") ? ["代理来源", "当前供应商的提取、检测和粘性参数；切换来源会保留各供应商配置。"] : ["高级兼容", "历史代理配置保留供兼容读取；新任务统一向代理池申请线路。"];
 }
-function _e(e) {
+function ge(e) {
 	return [
 		"CODEX_PHONE_ENABLED",
 		"SMS_PROVIDER",
@@ -315,14 +315,14 @@ function _e(e) {
 		"CODEX_PHONE_TOTAL_TIMEOUT"
 	].includes(e) ? ["通用接码", "手机接码关闭时，Codex OAuth 遇到手机验证会报错退出；接码配置只在开启且实际需要时检查。H 通道可复用 SMS_SERVICE/SMS_COUNTRY 作为 projectId/country"] : e === "SMS_API_KEY" ? ["GrizzlySMS", "GrizzlySMS 平台 API Key 配置"] : e.startsWith("H_") ? ["H 接码", "H_API.md 本地 H 取号服务配置；项目ID/国家留空时复用通用字段"] : e.startsWith("L_") ? ["L 接码", "本地 L 取号服务配置，接口约定见 README"] : ["其他接码配置", ""];
 }
-function ve(e) {
+function _e(e) {
 	return [
 		"CPA_MANAGEMENT_URL",
 		"CPA_MANAGEMENT_KEY",
 		"CPA_REQUEST_TIMEOUT"
 	].includes(e) ? ["连接", "CPA 管理接口的地址、密钥和请求超时"] : ["凭证确认", "Callback 后等待 CPA 生成真实凭证，以及是否保存回执"];
 }
-function ye(e) {
+function ve(e) {
 	return [
 		"SUB2API_API_BASE",
 		"SUB2API_API_KEY",
@@ -330,28 +330,28 @@ function ye(e) {
 	].includes(e) ? ["连接", "Sub2API 管理接口的地址、密钥和请求超时"] : e.startsWith("SUB2API_UPLOAD_") ? ["上传目标", "上传到 Sub2API 后的分组、代理、调度属性和模型映射"] : ["CODEX_OAUTH_AUTO_UPLOAD_SUB2API", "CODEX_TOKEN_AUTO_SYNC_SUB2API"].includes(e) ? ["自动同步", "授权完成或 Token 刷新后，是否自动把凭证同步到 Sub2API"] : e === "SUB2API_MONITOR_GROUP_IDS" ? ["巡检范围", "异常巡检只扫描这些分组；留空扫描全部账号"] : ["连接", ""];
 }
 // src/features/config/navigationProjection.ts
-var be = new Map(pe), xe = new Set(se), Se = /* @__PURE__ */ new Map();
-for (let [e, t] of Object.entries(I)) {
-	let n = Se.get(t);
-	n ? n.push(e) : Se.set(t, [e]);
+var ye = new Map(fe), be = new Set(oe), xe = /* @__PURE__ */ new Map();
+for (let [e, t] of Object.entries(L)) {
+	let n = xe.get(t);
+	n ? n.push(e) : xe.set(t, [e]);
 }
-var Ce = /* @__PURE__ */ new WeakMap(), we = /* @__PURE__ */ new WeakMap();
-function L(e) {
-	return xe.has(e.key) ? "注册与账号" : be.get(e.key) || e.group || "其他";
+var Se = /* @__PURE__ */ new WeakMap(), Ce = /* @__PURE__ */ new WeakMap();
+function we(e) {
+	return be.has(e.key) ? "注册与账号" : ye.get(e.key) || e.group || "其他";
 }
 function R(e) {
-	if (F[e]) return e;
-	let t = I[e] || e || "其他";
-	return Object.keys(F).find((e) => F[e].includes(t)) || t;
+	if (I[e]) return e;
+	let t = L[e] || e || "其他";
+	return Object.keys(I).find((e) => I[e].includes(t)) || t;
 }
 function z(e) {
-	let t = Ce.get(e);
+	let t = Se.get(e);
 	if (!t) {
 		let n = /* @__PURE__ */ new Set();
 		t = e.filter((e) => !e.hidden && !n.has(e.key) && !!n.add(e.key)).map((e) => ({
 			...e,
-			group: L(e)
-		})), Ce.set(e, t);
+			group: we(e)
+		})), Se.set(e, t);
 	}
 	return t;
 }
@@ -360,11 +360,11 @@ function Te(e) {
 }
 function Ee(e) {
 	let t = [...new Set(z(e).map((e) => R(e.group)))];
-	return [...Object.keys(F).filter((e) => t.includes(e)), ...t.filter((e) => !F[e])];
+	return [...Object.keys(I).filter((e) => t.includes(e)), ...t.filter((e) => !I[e])];
 }
 function De(e, t) {
 	let n = [...new Set(z(t).filter((t) => R(t.group) === e).map((e) => e.group))];
-	return [...(F[e] || []).filter((e) => n.includes(e)), ...n.filter((t) => !(F[e] || []).includes(t))];
+	return [...(I[e] || []).filter((e) => n.includes(e)), ...n.filter((t) => !(I[e] || []).includes(t))];
 }
 function Oe(e) {
 	return (e?.options || []).flatMap((e) => typeof e == "string" ? [{
@@ -385,15 +385,15 @@ function ke(e) {
 	}[t] || t;
 }
 function Ae(e, t) {
-	let n = L(e), r = e.key;
-	return n === "邮箱 / OTP" ? he(r)[0] : n === "代理与网络" ? ge(r)[0] : n === "接码平台" ? _e(r)[0] : n === "CPA" ? ve(r)[0] : n === "Sub2API" ? ye(r)[0] : "";
+	let n = we(e), r = e.key;
+	return n === "邮箱 / OTP" ? me(r)[0] : n === "代理与网络" ? he(r)[0] : n === "接码平台" ? ge(r)[0] : n === "CPA" ? _e(r)[0] : n === "Sub2API" ? ve(r)[0] : "";
 }
 function B(e, t) {
-	let n = [...new Set(z(t).filter((t) => t.group === e).map((e) => Ae(e, t)))].filter(Boolean), r = de[e] || [];
+	let n = [...new Set(z(t).filter((t) => t.group === e).map((e) => Ae(e, t)))].filter(Boolean), r = ue[e] || [];
 	return e === "代理与网络" && n.unshift("任务用池"), [...r.filter((e) => n.includes(e)), ...n.filter((e) => !r.includes(e))];
 }
 function V(e, t) {
-	let n = R(e), r = F[e] ? De(n, t)[0] || e : I[e] || e;
+	let n = R(e), r = I[e] ? De(n, t)[0] || e : L[e] || e;
 	return {
 		menu: n,
 		domain: r,
@@ -401,7 +401,7 @@ function V(e, t) {
 	};
 }
 function je(e, t) {
-	let n = L(e);
+	let n = we(e);
 	return {
 		menu: R(n),
 		domain: n,
@@ -409,11 +409,11 @@ function je(e, t) {
 	};
 }
 function Me(e, t) {
-	let n = we.get(t);
-	n || (n = /* @__PURE__ */ new Map(), we.set(t, n));
+	let n = Ce.get(t);
+	n || (n = /* @__PURE__ */ new Map(), Ce.set(t, n));
 	let r = n.get(e.key);
 	if (r && r.label === e.label && r.help === e.help && r.group === e.group) return r.text;
-	let i = L(e), a = [
+	let i = we(e), a = [
 		e.key,
 		e.label,
 		e.help,
@@ -421,7 +421,7 @@ function Me(e, t) {
 		i,
 		R(i),
 		Ae(e, t),
-		...Se.get(i) || []
+		...xe.get(i) || []
 	].join(" ").toLowerCase();
 	return n.set(e.key, {
 		label: e.label,
@@ -435,13 +435,13 @@ function Ne(e, t, n = "") {
 	if (!r) return null;
 	let i = z(t), a = i.find((e) => e.key.toLowerCase() === r);
 	if (a) return je(a, t);
-	let o = [...new Set(i.map((e) => e.group))], s = Object.entries(I).find(([e]) => e.toLowerCase() === r)?.[1], c = o.find((e) => e.toLowerCase() === r) || (s && o.includes(s) ? s : void 0);
+	let o = [...new Set(i.map((e) => e.group))], s = Object.entries(L).find(([e]) => e.toLowerCase() === r)?.[1], c = o.find((e) => e.toLowerCase() === r) || (s && o.includes(s) ? s : void 0);
 	if (c) return {
 		menu: R(c),
 		domain: c,
 		section: B(c, t)[0] || ""
 	};
-	let l = Object.keys(F).find((e) => e.toLowerCase() === r);
+	let l = Object.keys(I).find((e) => e.toLowerCase() === r);
 	if (l) return V(l, t);
 	let u = i.filter((e) => Me(e, t).includes(r)), d = u.find((e) => R(e.group) === n) || u[0];
 	if (d) return je(d, t);
@@ -454,7 +454,7 @@ function Pe(e, t, n) {
 		let t = String(e.readField("PROXY_POOL_SOURCE") || "1024proxy");
 		r = r.filter((e) => {
 			if (e.key === "PROXY_POOL") return t === "manual";
-			let n = Object.keys(ue).find((t) => e.key.startsWith(ue[t]));
+			let n = Object.keys(le).find((t) => e.key.startsWith(le[t]));
 			return !n || t === n;
 		});
 	}
@@ -465,7 +465,7 @@ function Fe(e, t) {
 		title: "查询套餐",
 		fields: t
 	}];
-	let n = fe[e];
+	let n = de[e];
 	if (e === "定时任务" && (n = [
 		["Email Butler 风险扫描", ["EMAIL_BUTLER_"]],
 		["ChatGPT AT 自动刷新", ["AT_"]],
@@ -680,26 +680,29 @@ var Le = {
 			return [...i, ...r.filter((e) => !a.has(e))];
 		}), D = C(() => n.values.map((e) => y.value.find((t) => t.value === e)?.label || e).join("、") || n.emptyLabel), O = C(() => n.placeholder || (n.country ? "搜索国家名称或代码" : "搜索并筛选"));
 		function j(e) {
-			n.disabled || (n.single ? (r("change", [e]), u.value = !1) : r("change", n.values.includes(e) ? n.values.filter((t) => t !== e) : [...n.values, e]));
+			n.disabled || (n.single ? (r("change", [e]), u.value = !1) : e === "" ? r("change", []) : r("change", n.values.includes(e) ? n.values.filter((t) => t !== e) : [...n.values, e]));
 		}
 		function P(e) {
-			e && (l.value = ""), u.value = e;
+			return n.values.includes(e) || e === "" && n.values.length === 0;
 		}
 		function ne(e) {
-			e.preventDefault(), f.value?.focus({ preventScroll: !0 });
+			e && (l.value = ""), u.value = e;
 		}
 		function re(e) {
+			e.preventDefault(), f.value?.focus({ preventScroll: !0 });
+		}
+		function ie(e) {
 			if (e.key !== "Tab" || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
 			let t = e.currentTarget.querySelectorAll("input:not(:disabled), button:not(:disabled)"), n = e.shiftKey ? t[0] : t[t.length - 1];
 			e.target === n && h.value && (e.stopPropagation(), e.shiftKey && e.preventDefault(), g = !0, h.value.focus({ preventScroll: !0 }), u.value = !1);
 		}
-		function ie(e) {
+		function ae(e) {
 			g && e.preventDefault(), g = !1;
 		}
 		o(() => n.disabled, (e) => {
 			e && (u.value = !1);
 		});
-		function ae(e) {
+		function F(e) {
 			if (e.isComposing) return;
 			let t = e.currentTarget;
 			if (e.target === f.value) {
@@ -727,7 +730,7 @@ var Le = {
 		}
 		return (t, n) => (i(), _(S(M), {
 			open: u.value,
-			"onUpdate:open": P
+			"onUpdate:open": ne
 		}, {
 			default: a(() => [d(S(te), { "as-child": "" }, {
 				default: a(() => [v("button", x({
@@ -749,16 +752,16 @@ var Le = {
 					"side-offset": 6,
 					"collision-padding": 10,
 					"hide-when-detached": "",
-					onOpenAutoFocus: ne,
-					onCloseAutoFocus: ie,
+					onOpenAutoFocus: re,
+					onCloseAutoFocus: ae,
 					onEscapeKeyDown: n[1] ||= (e) => {
 						e.isComposing && e.preventDefault();
 					}
 				}, {
 					default: a(() => [v("div", x(typeof t.$attrs.id == "string" ? { "aria-labelledby": t.$attrs.id } : {}, {
 						class: "config-vue-picker-menu",
-						onKeydownCapture: re,
-						onKeydown: ae
+						onKeydownCapture: ie,
+						onKeydown: F
 					}), [
 						s(v("input", {
 							ref_key: "searchInput",
@@ -784,15 +787,15 @@ var Le = {
 							class: "config-vue-picker-options",
 							"aria-label": e.label,
 							role: "group"
-						}, [(i(!0), A(m, null, c(T.value, (t) => (i(), A("button", {
-							key: t.value,
+						}, [(i(!0), A(m, null, c(T.value, (e) => (i(), A("button", {
+							key: e.value,
 							type: "button",
 							"data-choice": "",
-							disabled: t.disabled,
-							"aria-pressed": e.values.includes(t.value),
-							title: t.reason,
-							onClick: (e) => j(t.value)
-						}, [v("span", $e, w(e.values.includes(t.value) ? "✓" : "○"), 1), v("span", et, w(t.label) + w(t.disabled && t.reason ? `（${t.reason}）` : ""), 1)], 8, Qe))), 128))], 8, Ze),
+							disabled: e.disabled,
+							"aria-pressed": P(e.value),
+							title: e.reason,
+							onClick: (t) => j(e.value)
+						}, [v("span", $e, w(P(e.value) ? "✓" : "○"), 1), v("span", et, w(e.label) + w(e.disabled && e.reason ? `（${e.reason}）` : ""), 1)], 8, Qe))), 128))], 8, Ze),
 						T.value.length ? p("", !0) : (i(), A("p", tt, w(y.value.length ? e.emptySearchText : e.emptyOptionsText), 1))
 					], 16)]),
 					_: 1
@@ -1109,7 +1112,7 @@ var Le = {
 				"aria-describedby": `${e.id}-help ${e.id}-error`,
 				values: e.searchableSingleSelect ? [e.selectValue] : e.list,
 				options: e.options,
-				"empty-label": e.field.key === "PLAN_CHECK_COUNTRIES" ? "沿用账号注册国家" : e.field.key === "PROXY_POOL_COUNTRIES" ? "未选择额外预热国家" : "未选择",
+				"empty-label": e.field.key === "PLAN_CHECK_COUNTRIES" ? "跟随注册国家" : e.field.key === "PROXY_POOL_COUNTRIES" ? "未选择额外预热国家" : "未选择",
 				onChange: a[3] ||= (t) => e.searchableSingleSelect ? n("set", t[0] ?? "") : n("setList", t)
 			}, null, 8, [
 				"id",
@@ -1410,7 +1413,7 @@ function Xt(e, t) {
 		return !t.length && e.field.csv_options && (t = e.field.csv_options.map((e) => ({
 			value: e,
 			label: e
-		}))), e.field.key === "ACCOUNT_LIVE_CHECK_DRIVER" && !e.owner.readField("ACCOUNT_LIVE_CHECK_BROWSER_ENABLED") && (t = t.filter((e) => e.value !== "browser_roxy" || e.disabled)), e.field.key === "ACCOUNT_AT_REFRESH_COUNTRY" && (t = [{
+		}))), e.field.key === "ACCOUNT_LIVE_CHECK_DRIVER" && !e.owner.readField("ACCOUNT_LIVE_CHECK_BROWSER_ENABLED") && (t = t.filter((e) => e.value !== "browser_roxy" || e.disabled)), ["ACCOUNT_AT_REFRESH_COUNTRY", "PLAN_CHECK_COUNTRIES"].includes(e.field.key) && (t = [{
 			value: "",
 			label: "跟随注册国家"
 		}, ...t]), t;
@@ -2136,7 +2139,7 @@ function _r(n) {
 	}), a = k(), o = {}, s = {}, c = C(() => !!r.value.trim()), l = C(() => De(i.menu, n.owner.fields.value)), u = C(() => B(i.domain, n.owner.fields.value)), d = C(() => Pe(n.owner, i, c.value)), f = C(() => Fe(i.domain, d.value));
 	function p() {
 		try {
-			localStorage.setItem(le, i.domain || i.menu);
+			localStorage.setItem(ce, i.domain || i.menu);
 		} catch {}
 	}
 	function m() {
@@ -2151,7 +2154,7 @@ function _r(n) {
 	}
 	function h(e) {
 		let t = V(e, n.owner.fields.value);
-		F[e] && o[t.menu] && (t.domain = o[t.menu]), t.section = s[t.domain] || B(t.domain, n.owner.fields.value)[0] || "", Object.assign(i, t), p(), m();
+		I[e] && o[t.menu] && (t.domain = o[t.menu]), t.section = s[t.domain] || B(t.domain, n.owner.fields.value)[0] || "", Object.assign(i, t), p(), m();
 	}
 	function g(e) {
 		i.domain = e, o[i.menu] = e, i.section = s[e] || B(e, n.owner.fields.value)[0] || "", p(), m();
@@ -2590,7 +2593,7 @@ function Wr(t) {
 		let t = Object.keys(e)[0];
 		t && te(t);
 	}
-	async function oe(e, a = {}) {
+	async function F(e, a = {}) {
 		if (m) return { status: "disposed" };
 		if (o.value) return { status: "busy" };
 		let c = /* @__PURE__ */ new Map(), u = {};
@@ -2666,14 +2669,14 @@ function Wr(t) {
 			o.value = !1, b = /* @__PURE__ */ new Set();
 		}
 	}
-	async function F(e) {
+	async function I(e) {
 		if (m) return { status: "disposed" };
 		if (o.value) return { status: "busy" };
-		if (Array.isArray(e)) return oe(e, { notify: !1 });
+		if (Array.isArray(e)) return F(e, { notify: !1 });
 		for (let [t, n] of Object.entries(e)) M(t, n, { force: !0 });
-		return oe(Object.keys(e), { notify: !1 });
+		return F(Object.keys(e), { notify: !1 });
 	}
-	function I() {
+	function L() {
 		m = !0, h++;
 		for (let e of p) e.abort();
 		p.clear(), f.clear();
@@ -2703,13 +2706,13 @@ function Wr(t) {
 		reset: N,
 		initialize: re,
 		refresh: P,
-		saveAll: (e) => oe(S.value, e),
-		saveSubset: F,
+		saveAll: (e) => F(S.value, e),
+		saveSubset: I,
 		navigateField: te,
 		subscribeSaved(e) {
 			return f.add(e), () => f.delete(e);
 		},
-		dispose: I
+		dispose: L
 	};
 }
 // src/api/config/tools.ts
@@ -2720,7 +2723,7 @@ function J(e) {
 		body: JSON.stringify(e)
 	};
 }
-var Gr = (e, t) => re(e, t, oe), Y = {
+var Gr = (e, t) => re(e, t, F), Y = {
 	roxyWorkspaces: () => ["/api/roxy/workspaces", { method: "GET" }],
 	proxyTest: (e) => ["/api/proxy-provider/test", J(e)],
 	butlerTest: (e) => ["/api/email-butler/test-connection", J(e)],

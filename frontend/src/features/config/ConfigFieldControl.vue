@@ -118,7 +118,7 @@ const fieldActionKeys = [
         :options="options"
         :empty-label="
           field.key === 'PLAN_CHECK_COUNTRIES'
-            ? '沿用账号注册国家'
+            ? '跟随注册国家'
             : field.key === 'PROXY_POOL_COUNTRIES'
               ? '未选择额外预热国家'
               : '未选择'
