@@ -2,26 +2,35 @@
 """Codex OAuth access token 状态、refresh grant 与后台巡检。"""
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import re
 import threading
 import uuid
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
 import requests
 
 from config import codex as _cfg
+from core.codex.token_refresh_metadata import (
+    _apply_account_status_override,
+    _iso_utc,
+    _jwt_exp,
+    _utc_now,
+    oauth_metadata,
+    refresh_error_requires_reauth,
+    sub2api_status_requires_reauth,
+)
 from core.runtime import scheduler_state
 from core.runtime.periodic import PeriodicThread
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway
 from core.operations.diagnostics.adapters import codex as diagnostics
 from core.storage import codex as db
+from core.storage.codex import refresh_markers
 from core.storage.operations import runtime as operation_runtime_store
 from core.operations.runtime import OperationCancelled
 from core.operations.settlement_contracts import (
@@ -54,18 +63,6 @@ _RECONCILIATION_QUERY_BATCH_SIZE = 500
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{8,}\b")
 _CREDENTIAL_URL_RE = re.compile(r"(?i)(https?://)[^/@\s]+@")
 _LONG_OPAQUE_RE = re.compile(r"\b[A-Za-z0-9_\-.]{48,}\b")
-_REAUTH_ERROR_MARKERS = (
-    "account_restored_reauth_required",
-    "invalid_grant",
-    "invalid refresh token",
-    "refresh_token_invalidated",
-    "refresh token invalidated",
-    "refresh token expired",
-    "refresh token revoked",
-    "token has been revoked",
-    "your session has ended",
-    "session has ended",
-)
 
 
 class TokenRefreshError(RuntimeError):
@@ -168,14 +165,6 @@ def _observed_refresh_error(error, code, *, operation=TASK_TYPE, cause=None, **f
     return error
 
 
-def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _iso_utc(value: datetime) -> str:
-    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def _safe_text(value: object, limit: int = 500) -> str:
     """保留错误码/类型，移除凭证、代理凭据和可能的长 opaque 值。"""
     text = re.sub(r"\s+", " ", str(value or "")).strip()
@@ -183,86 +172,6 @@ def _safe_text(value: object, limit: int = 500) -> str:
     text = _JWT_RE.sub("<redacted-jwt>", text)
     text = _LONG_OPAQUE_RE.sub("<redacted>", text)
     return text[:limit]
-
-
-def _parse_datetime(value: object) -> datetime | None:
-    text = str(value or "").strip()
-    if not text:
-        return None
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
-
-
-def _jwt_exp(access_token: str) -> datetime | None:
-    try:
-        parts = str(access_token or "").split(".")
-        if len(parts) < 2:
-            return None
-        raw = parts[1] + "=" * (-len(parts[1]) % 4)
-        payload = json.loads(base64.urlsafe_b64decode(raw.encode("ascii")))
-        exp = payload.get("exp")
-        if not isinstance(exp, (int, float)):
-            return None
-        return datetime.fromtimestamp(float(exp), tz=timezone.utc)
-    except Exception:
-        return None
-
-
-def oauth_metadata(content: dict[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
-    """计算可直接给 WebUI 使用的 OAuth 生命周期状态，不返回任何 token。"""
-    current = now or _utc_now()
-    expires_at = _parse_datetime(content.get("expired")) or _jwt_exp(
-        str(content.get("access_token") or "")
-    )
-    has_access_token = bool(str(content.get("access_token") or "").strip())
-    refreshable = bool(str(content.get("refresh_token") or "").strip())
-    seconds_left = int((expires_at - current).total_seconds()) if expires_at else None
-    threshold = max(1, int(getattr(_cfg, "CODEX_TOKEN_REFRESH_BEFORE_HOURS", 24) or 24)) * 3600
-
-    if not has_access_token:
-        status = "missing"
-    elif expires_at is None:
-        status = "unknown"
-    elif seconds_left <= 0:
-        status = "expired"
-    elif seconds_left <= threshold:
-        status = "expiring"
-    else:
-        status = "valid"
-
-    return {
-        "oauth_status": status,
-        "oauth_expires_at": _iso_utc(expires_at) if expires_at else "",
-        "oauth_seconds_left": seconds_left,
-        "oauth_refreshable": refreshable,
-        "oauth_auto_refresh": bool(getattr(_cfg, "CODEX_TOKEN_AUTO_REFRESH_ENABLED", True)),
-    }
-
-
-def refresh_error_requires_reauth(error: object) -> bool:
-    lowered = str(error or "").strip().lower()
-    return bool(lowered and any(marker in lowered for marker in _REAUTH_ERROR_MARKERS))
-
-
-def sub2api_status_requires_reauth(http_status: object) -> bool:
-    """Sub2API 401 表示远端已撤销 OAuth Token，需要重新授权。"""
-    try:
-        return int(http_status or 0) == 401
-    except (TypeError, ValueError):
-        return False
-
-
-def _apply_account_status_override(item: dict[str, Any]) -> dict[str, Any]:
-    """Make a confirmed account deactivation override local token expiry."""
-    if str(item.get("oauth_account_status") or "").strip().lower() == "deactivated":
-        item["oauth_status"] = "deactivated"
-        item["oauth_reauth_required"] = True
-    return item
 
 
 def decorate_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -540,34 +449,6 @@ def _clear_refresh_marker_after_terminal(filename: str) -> bool:
     return True
 
 
-def _read_settlement_marker(conn, filename: str, *, for_update: bool = False) -> dict | None:
-    """Read an already initialized original table without a global schema check."""
-    from core.storage import postgres, records
-
-    with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT *, xmin::text AS __record_version FROM {postgres.qualified('codex_credentials')} "
-            "WHERE filename=%s" + (" FOR UPDATE" if for_update else ""),
-            (filename,),
-        )
-        return records.merge_row(records.CODEX_CREDENTIALS, cur.fetchone())
-
-
-def _patch_settlement_marker(conn, row: Mapping[str, Any], changes: Mapping[str, Any]) -> bool:
-    """CAS only this original credential row; never initialize or migrate tables."""
-    from core.storage import postgres
-
-    with conn.cursor() as cur:
-        cur.execute(
-            f"UPDATE {postgres.qualified('codex_credentials')} "
-            "SET data=data || %s::jsonb, updated_at=%s "
-            "WHERE id=%s AND filename=%s AND xmin::text=%s",
-            (json.dumps(dict(changes)), _iso_utc(_utc_now()), int(row["id"]),
-             str(row["filename"]), str(row["__record_version"])),
-        )
-        return cur.rowcount == 1
-
-
 def _capture_settlement_marker(
     filename: str, run_id: int, updated: Mapping[str, Any], *,
     execution_id: str, lease_token: str,
@@ -582,7 +463,7 @@ def _capture_settlement_marker(
             operation_runtime_store.fence_execution(
                 cur, run_id, execution_id=execution_id, lease_token=lease_token,
             )
-        row = _read_settlement_marker(conn, filename, for_update=True)
+        row = refresh_markers.read_settlement_marker(conn, filename, for_update=True)
         content = (row or {}).get("content") or {}
         if not row or row.get("oauth_refresh_error") != _PENDING_MARKER or any(
             str(content.get(name) or "") != str(updated.get(name) or "")
@@ -591,7 +472,7 @@ def _capture_settlement_marker(
             raise TokenRefreshRequestUnknownError(
                 "refresh marker credential generation changed", credential_persisted=True,
             )
-        if not _patch_settlement_marker(
+        if not refresh_markers.patch_settlement_marker(
             conn, row,
             {"oauth_refresh_settlement_run_id": int(run_id),
              "oauth_refresh_settlement_version": marker_version,
@@ -600,7 +481,7 @@ def _capture_settlement_marker(
             raise TokenRefreshRequestUnknownError(
                 "refresh marker generation changed", credential_persisted=True,
             )
-        stamped = _read_settlement_marker(conn, filename)
+        stamped = refresh_markers.read_settlement_marker(conn, filename)
         return {
             "filename": filename, "credential_id": int(row["id"]), "run_id": int(run_id),
             "marker_version": marker_version,
@@ -615,7 +496,7 @@ def apply_settlement_marker(payload: Mapping[str, Any], *, deadline: float | Non
     from psycopg.rows import dict_row
 
     with postgres.connect(row_factory=dict_row, deadline=deadline) as conn:
-        row = _read_settlement_marker(conn, str(payload["filename"]), for_update=True)
+        row = refresh_markers.read_settlement_marker(conn, str(payload["filename"]), for_update=True)
         if not row:
             return {"state": "superseded", "original_resource_disposition": "superseded"}
         if (
@@ -632,7 +513,7 @@ def apply_settlement_marker(payload: Mapping[str, Any], *, deadline: float | Non
             or row.get("oauth_refresh_error") != _PENDING_MARKER
         ):
             raise OperationSettlementConflict("Codex original marker projection changed")
-        return _patch_settlement_marker(
+        return refresh_markers.patch_settlement_marker(
             conn, row,
             {"oauth_refresh_error": None, "oauth_refresh_settlement_state": "cleared"},
         )

@@ -7,6 +7,7 @@ import psycopg
 
 from core import db
 from core.storage import admin_repository, postgres, records
+from core.storage.codex import listing
 from core.storage.sub2api import credential_generation
 from core.storage.teams import schema as team_schema
 from tests.support_pg import PostgresTestCase
@@ -56,7 +57,7 @@ class CodexWorkspaceMetadataTests(PostgresTestCase):
 
         with (
             patch.object(psycopg.Cursor, "execute", observe),
-            patch.object(admin_repository, "_codex_item", wraps=admin_repository._codex_item) as project,
+            patch.object(listing, "_codex_item", wraps=listing._codex_item) as project,
         ):
             result = admin_repository.list_codex(admin_repository.PageRequest())
 

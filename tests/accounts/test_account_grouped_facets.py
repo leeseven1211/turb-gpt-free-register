@@ -16,7 +16,7 @@ import unittest
 from unittest.mock import patch
 
 from core.storage import admin_repository as admin
-from core.storage.accounts import promotion_offers
+from core.storage.accounts import listing, listing_facets, promotion_offers
 from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
@@ -83,7 +83,7 @@ class AccountGroupedFacetRoutingTests(unittest.TestCase):
         statements = []
         connection = _SqlCaptureConnection(statements)
         with (
-            patch.object(admin, "_connect", return_value=connection),
+            patch.object(listing, "_connect", return_value=connection),
             patch.object(
                 admin.postgres_store, "connect",
                 side_effect=AssertionError("offline routing test opened PostgreSQL"),
@@ -93,8 +93,8 @@ class AccountGroupedFacetRoutingTests(unittest.TestCase):
                 side_effect=AssertionError("offline routing test initialized storage"),
             ),
             patch.object(
-                admin, "_account_list_grouped_facets_sql",
-                wraps=admin._account_list_grouped_facets_sql,
+                listing_facets, "_account_list_grouped_facets_sql",
+                wraps=listing_facets._account_list_grouped_facets_sql,
             ) as grouped,
         ):
             result = admin.list_accounts(
@@ -257,14 +257,14 @@ class AccountGroupedFacetPayloadTests(PostgresTestCase):
 
         # PostgreSQL itself rejects any write from either list query shape.
         # Seed writes happened in setUp and are outside these read transactions.
-        with patch.object(admin, "_connect", side_effect=read_only_connection):
+        with patch.object(listing, "_connect", side_effect=read_only_connection):
             for archived, expected_total in (("0", 4), ("all", 5)):
                 with self.subTest(archived=archived):
                     request = admin.PageRequest(
                         page_size=2, filters=dict(_EMPTY_ROUTE_FILTERS),
                     )
                     with patch.object(
-                        admin, "_account_list_grouped_facets_eligible",
+                        listing_facets, "_account_list_grouped_facets_eligible",
                         return_value=False,
                     ):
                         baseline = admin.list_accounts(request, archived=archived)
@@ -324,17 +324,17 @@ class AccountGroupedFacetPayloadTests(PostgresTestCase):
                     page=1, page_size=50, filters=dict(_EMPTY_ROUTE_FILTERS),
                 )
                 with (
-                    patch.object(admin, "_account_list_grouped_facets_eligible", return_value=False),
+                    patch.object(listing_facets, "_account_list_grouped_facets_eligible", return_value=False),
                     patch.object(
-                        admin, "_account_list_grouped_facets_sql",
-                        wraps=admin._account_list_grouped_facets_sql,
+                        listing_facets, "_account_list_grouped_facets_sql",
+                        wraps=listing_facets._account_list_grouped_facets_sql,
                     ) as baseline_helper,
                 ):
                     baseline = admin.list_accounts(request, **repository_kwargs)
                 baseline_helper.assert_not_called()
                 with patch.object(
-                    admin, "_account_list_grouped_facets_sql",
-                    wraps=admin._account_list_grouped_facets_sql,
+                    listing_facets, "_account_list_grouped_facets_sql",
+                    wraps=listing_facets._account_list_grouped_facets_sql,
                 ) as grouped:
                     actual = admin.list_accounts(request, **repository_kwargs)
                 grouped.assert_called_once()
@@ -351,10 +351,10 @@ class AccountGroupedFacetPayloadTests(PostgresTestCase):
                 )
                 query = {"paged": "1", "page_size": 50, **http_kwargs}
                 with (
-                    patch.object(admin, "_account_list_grouped_facets_eligible", return_value=False),
+                    patch.object(listing_facets, "_account_list_grouped_facets_eligible", return_value=False),
                     patch.object(
-                        admin, "_account_list_grouped_facets_sql",
-                        wraps=admin._account_list_grouped_facets_sql,
+                        listing_facets, "_account_list_grouped_facets_sql",
+                        wraps=listing_facets._account_list_grouped_facets_sql,
                     ) as http_baseline_helper,
                 ):
                     baseline_response = self.client.get(
@@ -364,8 +364,8 @@ class AccountGroupedFacetPayloadTests(PostgresTestCase):
                 self.assertEqual(baseline_response.status_code, 200)
                 baseline_json = baseline_response.get_json()
                 with patch.object(
-                    admin, "_account_list_grouped_facets_sql",
-                    wraps=admin._account_list_grouped_facets_sql,
+                    listing_facets, "_account_list_grouped_facets_sql",
+                    wraps=listing_facets._account_list_grouped_facets_sql,
                 ) as http_grouped:
                     actual_response = self.client.get(
                         "/api/accounts", query_string=query, headers=self.headers,

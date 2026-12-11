@@ -10,6 +10,7 @@ import pytest
 
 from core.accounts.query import FILTER_FIELDS
 from core.storage import admin_repository as repo
+from core.storage.accounts import listing, status_listing
 
 
 LATEST = "2026-11-16T12:00:00"
@@ -61,7 +62,8 @@ def _read(entry, request, *, total=100000, rows=(), **kwargs):
     def connect():
         yield cursor
 
-    with patch.object(repo, "_connect", connect), patch.object(repo, "_ACCOUNT_FACET_CACHE", {}):
+    owner = listing if entry == "list_accounts" else status_listing
+    with patch.object(owner, "_connect", connect), patch.object(listing, "_ACCOUNT_FACET_CACHE", {}):
         response = getattr(repo, entry)(request, **kwargs)
     assert cursor.local_settings == ["SET LOCAL jit = off"]
     return response, cursor.queries

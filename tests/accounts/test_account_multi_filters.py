@@ -8,6 +8,7 @@ from core.accounts import query as account_query
 from core.bulk_operations import service as bulk_service
 from core.storage import admin_repository as repo
 from core.storage import records as rs
+from core.storage.accounts import listing
 from core.storage.accounts.promotion_offers import offer_key
 from core.storage.operations import bulk
 from tests.support_pg import PostgresTestCase
@@ -51,7 +52,7 @@ class AccountMultiFilterTests(PostgresTestCase):
         url = "/api/accounts"
         full = self.client.get(url, query_string=params, headers=self.headers).get_json()
         self.assertTrue(full["facets"]["plan"])
-        with patch.object(repo, "_facet_dict", side_effect=AssertionError("意外执行筛选统计")):
+        with patch.object(listing, "_facet_dict", side_effect=AssertionError("意外执行筛选统计")):
             response = self.client.get(url, query_string={**params, "include_facets": "0"}, headers=self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {**full, "facets": {}})

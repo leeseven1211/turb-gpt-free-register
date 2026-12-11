@@ -4,6 +4,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from core.storage import admin_repository as repo, records
+from core.storage.accounts import listing, listing_facets, status_listing
 from tests.support_pg import PostgresTestCase
 
 
@@ -21,7 +22,10 @@ class AccountReadPerformanceTests(PostgresTestCase):
 
     def test_empty_count_skips_page_query_for_list_and_polling(self):
         request = repo.PageRequest(filters={"source": "missing"})
-        with patch.object(repo, "_account_page_sql", side_effect=AssertionError("空结果重复分页")):
+        with (
+            patch.object(listing, "_account_page_sql", side_effect=AssertionError("空结果重复分页")),
+            patch.object(status_listing, "_account_page_sql", side_effect=AssertionError("空结果重复分页")),
+        ):
             listed = repo.list_accounts(request, include_facets=False)
             polled = repo.list_account_statuses(request, compact=True)
         for result in (listed, polled):
@@ -29,7 +33,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
 
     def test_empty_facets_are_cached_and_fixed_timestamp_base_changes_invalidate(self):
         request = repo.PageRequest(filters={"source": "missing"})
-        with patch.object(repo, "_facet_dict", wraps=repo._facet_dict) as aggregate:
+        with patch.object(listing, "_facet_dict", wraps=listing._facet_dict) as aggregate:
             first = repo.list_accounts(request)
             self.assertEqual(repo.list_accounts(request), first)
             self.assertEqual(aggregate.call_count, 1)
@@ -68,7 +72,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
             def before_expiry():
                 yield earlier_transaction
 
-            with patch.object(repo, "_connect", side_effect=before_expiry):
+            with patch.object(listing, "_connect", side_effect=before_expiry):
                 first = repo.list_accounts(request)
             self.assertEqual((first["total"], first["items"]), (0, []))
             self.assertIn({"value": "has", "count": 1}, first["facets"]["token"])
@@ -126,11 +130,13 @@ class AccountReadPerformanceTests(PostgresTestCase):
                 yield Connection(connection)
 
         request = repo.PageRequest(page=2, page_size=2, filters={"password": "change_required"})
-        for reader, options in ((repo.list_accounts, {"include_facets": True}),
-                                (repo.list_accounts, {"include_facets": False}),
-                                (repo.list_account_statuses, {"compact": True})):
+        for owner, reader, options in (
+            (listing, repo.list_accounts, {"include_facets": True}),
+            (listing, repo.list_accounts, {"include_facets": False}),
+            (status_listing, repo.list_account_statuses, {"compact": True}),
+        ):
             statements.clear()
-            with patch.object(repo, "_connect", side_effect=capture):
+            with patch.object(owner, "_connect", side_effect=capture):
                 result = reader(request, **options)
             self.assertEqual(result["total"], 3)
             self.assertEqual([row["id"] for row in result["items"]], [self.ids[0]])
@@ -175,7 +181,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
                 with self.subTest(archived=archived, page=page):
                     request = repo.PageRequest(page=page, page_size=1, filters={"password": "change_required"})
                     repo.clear_account_facet_cache()
-                    with patch.object(repo, "_account_password_combined_facets_eligible", return_value=False):
+                    with patch.object(listing_facets, "_account_password_combined_facets_eligible", return_value=False):
                         expected = repo.list_accounts(request, archived=archived)
                     actual = repo.list_accounts(request, archived=archived)
                     self.assertEqual(actual, expected)
@@ -183,7 +189,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
             records.patch_row(records.ACCOUNTS, account_id, {"last_password_auth_status": "verified"})
         repo.clear_account_facet_cache()
         request = repo.PageRequest(filters={"password": "change_required"})
-        with patch.object(repo, "_account_password_combined_facets_eligible", return_value=False):
+        with patch.object(listing_facets, "_account_password_combined_facets_eligible", return_value=False):
             expected = repo.list_accounts(request)
         self.assertEqual(repo.list_accounts(request), expected)
 
@@ -200,7 +206,10 @@ class AccountReadPerformanceTests(PostgresTestCase):
                 connection.commit()
                 self.assertEqual(connection.execute("SHOW jit").fetchone()["jit"], before)
 
-        with patch.object(repo, "_connect", side_effect=observe):
+        with (
+            patch.object(listing, "_connect", side_effect=observe),
+            patch.object(status_listing, "_connect", side_effect=observe),
+        ):
             repo.list_accounts(repo.PageRequest(), include_facets=False)
             repo.list_account_statuses(repo.PageRequest(), compact=True)
         self.assertEqual(observed, ["off", "off"])

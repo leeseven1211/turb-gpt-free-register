@@ -7,13 +7,14 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from core.accounts.query import normalize_query
-from core.storage import admin_repository, records as record_store
+from core.storage import records as record_store
 from core.storage.accounts import promotion_offers
+from core.storage.accounts.query import _account_facet_expressions, _promotion_table
+from core.storage.query_support import _connect, _q
 from core.storage.registration.promotion_presence import (
     fresh_promotion_offers_from_snapshot,
     promotion_presence_from_snapshot,
 )
-
 
 TIMEZONE = ZoneInfo("Asia/Shanghai")
 MAX_DAYS = 366
@@ -102,9 +103,9 @@ def _recent_data_days(value: str | int | None) -> int | None:
 
 def _account_promotions_sql(*, recent_data_days: bool = False) -> str:
     """按账号入库日覆盖索引过滤，常规账号不再回表解压 plan_last_success_result_json。"""
-    accounts = admin_repository._q(record_store.ACCOUNTS)
-    offers = admin_repository._promotion_table()
-    promotion = admin_repository._account_facet_expressions()["promotion"]
+    accounts = _q(record_store.ACCOUNTS)
+    offers = _promotion_table()
+    promotion = _account_facet_expressions()["promotion"]
     narrow_snapshot_sql = """CASE
         WHEN snapshot_row.snap IS NULL THEN NULL::jsonb
         WHEN jsonb_typeof(snapshot_row.snap) = 'object' THEN
@@ -244,7 +245,7 @@ def registration_daily_analytics(
     summary_offers = {}
     # 命名游标只保留一批账号；关闭本事务 JIT 并按全量结果规划游标，
     # 避免命名游标默认 cursor_tuple_fraction=0.1 退化为逐行 Nested Loop。
-    with admin_repository._connect() as conn:
+    with _connect() as conn:
         with conn.cursor() as setup_cur:
             setup_cur.execute("SET LOCAL jit = off")
             setup_cur.execute("SET LOCAL cursor_tuple_fraction = 1.0")

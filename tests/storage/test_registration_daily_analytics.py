@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from core.storage import admin_repository
 from core.storage import records as rs
-from core.storage.accounts import promotion_offers
+from core.storage.accounts import promotion_offers, query
 from core.storage.registration import analytics
 from tests.support_pg import PostgresTestCase
 
@@ -54,7 +54,7 @@ class RegistrationDailyAnalyticsTests(PostgresTestCase):
         self._job("current@example.test", "2026-11-27T01:00:00+00:00", current)
         self._job("current@example.test", "2026-11-28T01:00:00+00:00", current)
 
-        with patch.object(admin_repository, "_registration_cohort_source_sql", side_effect=AssertionError("must not read jobs")):
+        with patch.object(query, "_registration_cohort_source_sql", side_effect=AssertionError("must not read jobs")):
             result = analytics.registration_daily_analytics(date_from="2026-11-26", date_to="2026-11-28")
 
         self.assertEqual(result["cohort_basis"], "account_created_at")
