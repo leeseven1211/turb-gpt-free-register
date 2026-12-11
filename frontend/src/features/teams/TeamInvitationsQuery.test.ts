@@ -84,21 +84,24 @@ it('清除入组批次筛选与宿主回声后仍追踪原受理请求并继续�
   expect(getJoinRequest).toHaveBeenLastCalledWith('7', '9101', {page: 1, page_size: 1}, expect.any(AbortSignal));
 });
 
-it('搜索Enter保留250ms提交的现有顺序', async () => {
+it('邀请搜索从第二页按一次回车提交首页并保留入组批次', async () => {
   vi.useFakeTimers();
-  const {wrapper, listInvitations} = fixture();
+  const {wrapper, listInvitations} = fixture('9101');
   await flushPromises();
+  await wrapper.get('.list-pagination__next').trigger('click');
+  await flushPromises();
+  const before = listInvitations.mock.calls.length;
   const search = wrapper.get('[aria-label="搜索邀请记录"]');
   await search.setValue('  alpha  ');
   await vi.advanceTimersByTimeAsync(100);
-  expect(listInvitations).toHaveBeenCalledTimes(1);
+  expect(listInvitations).toHaveBeenCalledTimes(before);
   await search.trigger('keydown', {key: 'Enter'});
   await flushPromises();
-  expect(listInvitations).toHaveBeenCalledTimes(2);
-  expect(listInvitations.mock.lastCall?.[1]).toMatchObject({q: 'alpha', page: 1, page_size: 20});
+  expect(listInvitations).toHaveBeenCalledTimes(before + 1);
   await vi.advanceTimersByTimeAsync(150);
-  expect(listInvitations).toHaveBeenCalledTimes(3);
-  expect(listInvitations.mock.lastCall?.[1]).toMatchObject({q: 'alpha', page: 1, page_size: 20});
+  expect(listInvitations.mock.calls.slice(before).map(([, query]) => query)).toEqual([
+    {q: 'alpha', page: 1, page_size: 20, include_facets: '1', join_request_id: '9101'},
+  ]);
 });
 
 it.each([1, 2])('在第 %s 页改条数只读取新条数首页，保留入组批次筛选与选择', async firstPage => {

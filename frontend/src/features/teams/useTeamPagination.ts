@@ -16,7 +16,7 @@ export function useTeamPagination(
     invalidateRead();
     const ticket = Symbol();
     queued = ticket;
-    // 分页控件同步发出页码与条数事件，本轮只读取最后提交的查询。
+    // 同轮的分页与搜索提交共用最后一次已生效查询。
     void nextTick(() => {
       if (queued !== ticket) return;
       queued = undefined;
@@ -38,5 +38,5 @@ export function useTeamPagination(
   }
 
   onBeforeUnmount(cancel);
-  return { setPage, setSize, cancel };
+  return { setPage, setSize, scheduleRead, cancel };
 }

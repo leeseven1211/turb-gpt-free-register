@@ -4,6 +4,7 @@ import { canChangeTeamMemberRole, type TeamDecimalId, type TeamFacets, type Team
 import { teamMembershipLabel, teamRoleLabel } from './statusLabels';
 import { LINKED_OPTIONS, MEMBERSHIP_STATE_OPTIONS, type TeamMemberFilters } from './teamMemberFilters';
 import { useTeamPagination } from './useTeamPagination';
+import { useTeamSearch } from './useTeamSearch';
 
 export function useTeamMembersList(
   props: { api: TeamsApi; teamId: TeamDecimalId; visible: boolean },
@@ -18,7 +19,6 @@ export function useTeamMembersList(
     linked: 'all',
   });
 
-  const searchDraft = ref('');
   const loading = ref(false);
   const error = ref('');
   const items = ref<TeamMemberDTO[]>([]);
@@ -47,7 +47,6 @@ export function useTeamMembersList(
     selectedIds.value = next;
   }
 
-  let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let activeController: AbortController | null = null;
   let requestSeq = 0;
   const pagination = useTeamPagination(query, fetchMembers, () => {
@@ -79,9 +78,8 @@ export function useTeamMembersList(
 
   function removeFilter(key: string): void {
     if (key === 'q') {
-      clearTimeout(searchTimer);
-      searchDraft.value = '';
-      query.q = '';
+      clearSearch();
+      return;
     } else if (key === 'linked') {
       query.linked = 'all';
     } else if (key === 'role') {
@@ -90,49 +88,54 @@ export function useTeamMembersList(
       query.membership_state = 'joined';
     }
     query.page = 1;
-    void fetchMembers();
+    pagination.scheduleRead();
   }
 
   function clearAllFilters(): void {
-    clearTimeout(searchTimer);
-    searchDraft.value = '';
+    resetSearchDraft();
     query.q = '';
     query.role = '';
     query.membership_state = 'joined';
     query.linked = 'all';
     query.page = 1;
-    void fetchMembers();
+    pagination.scheduleRead();
   }
 
   function applyLinked(value: 'all' | 'linked' | 'unlinked'): void {
     query.linked = value;
     query.page = 1;
     events.closeFilters();
-    void fetchMembers();
+    pagination.scheduleRead();
   }
 
   function applyRole(value: string): void {
     query.role = value;
     query.page = 1;
     events.closeFilters();
-    void fetchMembers();
+    pagination.scheduleRead();
   }
 
   function applyMembershipState(value: string): void {
     query.membership_state = value;
     query.page = 1;
     events.closeFilters();
-    void fetchMembers();
+    pagination.scheduleRead();
   }
 
+  function commitSearch(value: string): void {
+    query.q = value;
+    query.page = 1;
+    events.closeRoleModal();
+    pagination.scheduleRead();
+  }
+
+  const {
+    searchDraft, setSearchDraft, resetSearchDraft, submitSearch, compositionStart, compositionEnd,
+  } = useTeamSearch(() => query.q, commitSearch);
+
   function clearSearch(): void {
-    clearTimeout(searchTimer);
-    searchDraft.value = '';
-    if (query.q !== '') {
-      query.q = '';
-      query.page = 1;
-      void fetchMembers();
-    }
+    resetSearchDraft();
+    if (query.q) commitSearch('');
   }
 
   const { setPage: handlePageChange, setSize: handleSizeChange } = pagination;
@@ -190,19 +193,6 @@ export function useTeamMembersList(
     }
   }
 
-  watch(searchDraft, value => {
-    clearTimeout(searchTimer);
-    const trimmed = value.trim();
-    if (trimmed === query.q) return;
-    searchTimer = setTimeout(() => {
-      query.q = trimmed;
-      query.page = 1;
-      events.closeRoleModal();
-      clearSelection();
-      void fetchMembers();
-    }, 250);
-  });
-
   watch(
     () => props.teamId,
     () => {
@@ -231,19 +221,14 @@ export function useTeamMembersList(
   });
 
   onBeforeUnmount(() => {
-    clearTimeout(searchTimer);
     activeController?.abort();
   });
 
-  function submitSearch(): void {
-    query.q = searchDraft.value.trim();
-    query.page = 1;
-    void fetchMembers();
-  }
   return {
+    setSearchDraft, submitSearch, compositionStart, compositionEnd,
     query, searchDraft, loading, error, items, total, facets, selectedIds, selectedMembers, selectableMembers,
     pageSelected, pageIndeterminate, activeFilterChips, isFiltered, clearSelection, toggleSelectAllPage, toggleSelectRow,
     removeFilter, clearAllFilters, applyLinked, applyRole, applyMembershipState, clearSearch,
-    handlePageChange, handleSizeChange, fetchMembers, submitSearch,
+    handlePageChange, handleSizeChange, fetchMembers,
   };
 }

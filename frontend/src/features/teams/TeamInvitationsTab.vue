@@ -34,7 +34,7 @@ const {
   pageSelected, pageIndeterminate, showBulkContinue, bulkRetryLabel, activeFilterChips, isFiltered,
   toggleSelectAllPage, toggleSelectRow, clearSelection, fetchInvitations, removeFilter, clearAllFilters,
   clearSearch, applyBusinessFilter, applyExecutionFilter, handlePageChange, handleSizeChange,
-  submitSearch, clearBusinessFilters, clearExecutionFilters,
+  submitSearch, setSearchDraft, compositionStart, compositionEnd, clearBusinessFilters, clearExecutionFilters,
 } = list;
 const { handleContinueRow, handleRetryRow, handleBulkContinue, handleBulkRetry } =
   useTeamInvitationActions(props, list, refreshTeam);
@@ -56,11 +56,14 @@ defineExpose({ refresh: () => fetchInvitations() });
           <path d="m10.5 10.5 3 3" />
         </svg>
         <input
-          v-model="searchDraft"
+          :value="searchDraft"
           type="search"
           aria-label="搜索邀请记录"
           placeholder="搜索邮箱 / 本地账号 ID"
-          @keydown.enter.prevent="submitSearch"
+          @input="setSearchDraft"
+          @keydown.enter="submitSearch"
+          @compositionstart="compositionStart"
+          @compositionend="compositionEnd"
         />
         <button
           v-if="searchDraft"

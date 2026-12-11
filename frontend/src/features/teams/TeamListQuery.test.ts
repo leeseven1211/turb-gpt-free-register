@@ -57,7 +57,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('搜索250ms提交保持Enter与待提交筛选交叠时的原读取顺序', async () => {
+it('回车只提交一次，离散筛选读取已生效关键词，草稿继续防抖', async () => {
   vi.useFakeTimers();
   const {wrapper, list} = fixture();
   await flushPromises();
@@ -72,16 +72,23 @@ it('搜索250ms提交保持Enter与待提交筛选交叠时的原读取顺序', 
   await vi.advanceTimersByTimeAsync(149);
   expect(list).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(1);
-  expect(list).toHaveBeenCalledTimes(3);
-  expect(list.mock.lastCall?.[0]).toMatchObject({q: 'alpha', page: 1});
+  expect(list).toHaveBeenCalledTimes(2);
+  await search.trigger('keydown', {key: 'Enter'});
+  await search.setValue('alpha');
+  await vi.advanceTimersByTimeAsync(250);
+  expect(list).toHaveBeenCalledTimes(2);
 
   await search.setValue('  beta  ');
   await vi.advanceTimersByTimeAsync(100);
   await chooseRole(wrapper, 'member');
   expect(list.mock.lastCall?.[0]).toMatchObject({q: 'alpha', role: 'member', page: 1});
   await vi.advanceTimersByTimeAsync(150);
-  expect(list).toHaveBeenCalledTimes(5);
+  expect(list).toHaveBeenCalledTimes(4);
   expect(list.mock.lastCall?.[0]).toMatchObject({q: 'beta', role: 'member', page: 1});
+  await wrapper.get('[aria-label="清除关键词筛选"]').trigger('click');
+  await vi.advanceTimersByTimeAsync(250);
+  expect(list).toHaveBeenCalledTimes(5);
+  expect(list.mock.lastCall?.[0]).toEqual({page: 1, page_size: 20, include_facets: '1', role: 'member'});
 });
 
 it.each([1, 2])('在第 %s 页改条数只读取新条数首页，保留已提交筛选与选择', async firstPage => {

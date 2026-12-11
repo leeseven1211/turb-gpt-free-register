@@ -6,6 +6,7 @@ import { useTeamPolling } from './useTeamPolling';
 import { invitationFilterChips, type TeamInvitationFilters } from './teamInvitationFilters';
 import { useTeamInvitationSelection } from './useTeamInvitationSelection';
 import { useTeamPagination } from './useTeamPagination';
+import { useTeamSearch } from './useTeamSearch';
 
 export function useTeamInvitationsList(
   props: { api: TeamsApi; teamId: TeamDecimalId; visible: boolean; joinRequestId?: string },
@@ -22,7 +23,6 @@ export function useTeamInvitationsList(
     join_request_id: props.joinRequestId || '',
   });
 
-  const searchDraft = ref('');
   const loading = ref(false);
   const bulkBusy = ref(false);
   const error = ref('');
@@ -37,7 +37,6 @@ export function useTeamInvitationsList(
   const { clearSelection } = selection;
   const activeFilterChips = computed(() => invitationFilterChips(query));
 
-  let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let activeController: AbortController | null = null;
   let requestSeq = 0;
   const pagination = useTeamPagination(query, fetchInvitations, () => {
@@ -56,9 +55,8 @@ export function useTeamInvitationsList(
 
   function removeFilter(key: string): void {
     if (key === 'q') {
-      clearTimeout(searchTimer);
-      searchDraft.value = '';
-      query.q = '';
+      clearSearch();
+      return;
     } else if (key === 'join_request_id') {
       query.join_request_id = '';
       events.clearJoinRequest();
@@ -72,12 +70,11 @@ export function useTeamInvitationsList(
       query.stage = '';
     }
     query.page = 1;
-    void fetchInvitations();
+    pagination.scheduleRead();
   }
 
   function clearAllFilters(): void {
-    clearTimeout(searchTimer);
-    searchDraft.value = '';
+    resetSearchDraft();
     query.q = '';
     query.invitation_state = '';
     query.membership_state = '';
@@ -88,29 +85,34 @@ export function useTeamInvitationsList(
       events.clearJoinRequest();
     }
     query.page = 1;
-    void fetchInvitations();
+    pagination.scheduleRead();
   }
 
+  function commitSearch(value: string): void {
+    query.q = value;
+    query.page = 1;
+    pagination.scheduleRead();
+  }
+
+  const {
+    searchDraft, setSearchDraft, resetSearchDraft, submitSearch, compositionStart, compositionEnd,
+  } = useTeamSearch(() => query.q, commitSearch);
+
   function clearSearch(): void {
-    clearTimeout(searchTimer);
-    searchDraft.value = '';
-    if (query.q !== '') {
-      query.q = '';
-      query.page = 1;
-      void fetchInvitations();
-    }
+    resetSearchDraft();
+    if (query.q) commitSearch('');
   }
 
   function applyBusinessFilter(field: 'invitation_state' | 'membership_state', value: string): void {
     query[field] = value;
     query.page = 1;
-    void fetchInvitations();
+    pagination.scheduleRead();
   }
 
   function applyExecutionFilter(field: 'execution_status' | 'stage', value: string): void {
     query[field] = value;
     query.page = 1;
-    void fetchInvitations();
+    pagination.scheduleRead();
   }
 
   const { setPage: handlePageChange, setSize: handleSizeChange } = pagination;
@@ -171,18 +173,12 @@ export function useTeamInvitationsList(
     }
   }
 
-  function submitSearch(): void {
-    query.q = searchDraft.value.trim();
-    query.page = 1;
-    void fetchInvitations();
-  }
-
   function clearBusinessFilters(): void {
     query.invitation_state = '';
     query.membership_state = '';
     query.page = 1;
     events.closeFilters();
-    void fetchInvitations();
+    pagination.scheduleRead();
   }
 
   function clearExecutionFilters(): void {
@@ -190,7 +186,7 @@ export function useTeamInvitationsList(
     query.stage = '';
     query.page = 1;
     events.closeFilters();
-    void fetchInvitations();
+    pagination.scheduleRead();
   }
 
   useTeamPolling({
@@ -201,17 +197,6 @@ export function useTeamInvitationsList(
       events.refreshTeam();
     },
     intervalMs: 3000,
-  });
-
-  watch(searchDraft, value => {
-    clearTimeout(searchTimer);
-    const trimmed = value.trim();
-    if (trimmed === query.q) return;
-    searchTimer = setTimeout(() => {
-      query.q = trimmed;
-      query.page = 1;
-      void fetchInvitations();
-    }, 250);
   });
 
   watch(
@@ -258,14 +243,14 @@ export function useTeamInvitationsList(
 
   onBeforeUnmount(() => {
     operationEpoch += 1;
-    clearTimeout(searchTimer);
     activeController?.abort();
   });
 
   return {
+    setSearchDraft, submitSearch, compositionStart, compositionEnd,
     query, searchDraft, loading, bulkBusy, error, items, total, facets, trackedRequestId, requestActive, actingIds,
     ...selection, activeFilterChips, isFiltered, operationScope, fetchInvitations, removeFilter, clearAllFilters,
     clearSearch, applyBusinessFilter, applyExecutionFilter, handlePageChange, handleSizeChange,
-    submitSearch, clearBusinessFilters, clearExecutionFilters,
+    clearBusinessFilters, clearExecutionFilters,
   };
 }

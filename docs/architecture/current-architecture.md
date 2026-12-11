@@ -88,12 +88,11 @@ Team 全局样式入口按原级联顺序导入 `styles/` 分片，基础控件�
 | 账号 | `useAccounts` 协调已提交查询、分页、列表及状态轮询、分面失效；`useAccountSelection` 持有跨页选择与冻结动作快照；`useAccountPlanDetails` 持有详情缓存、共享请求及消费者租约。原 owner 继续提供兼容接口，筛选与表格沿用现有组件。[列表状态](../../frontend/src/features/accounts/useAccounts.ts) · [选择](../../frontend/src/features/accounts/useAccountSelection.ts) · [详情缓存](../../frontend/src/features/accounts/useAccountPlanDetails.ts) |
 | 贩卖区 | `useSalesList` 分开搜索草稿和已提交条件，回车提交并归首页，来源/店铺/状态切换只带已提交搜索。同轮分页事件合并成一次最终条件读取，提交时立即使旧响应失效；同查询翻页或改条数保留选区，新筛选清选区，重复显示通知不重复读取，隐藏后恢复最终已提交条件。越界最多补读一次；补读期间总数再次收缩时校正页码、清空错页内容并提示手动刷新。[列表状态](../../frontend/src/features/sales/useSalesList.ts) · [筛选展示](../../frontend/src/features/sales/SalesFilters.vue) · [页面接线](../../frontend/src/features/sales/SalesPage.vue) |
 
-Team 工作区、成员和邀请列表会合并公共分页组件在同一轮发出的页码与条数事件，改条数时只读取一次新条数的首页。已生效筛选沿用原值。 [Team 分页调度](../../frontend/src/features/teams/useTeamPagination.ts)
+Team 工作区、成员和邀请列表会合并公共分页组件在同一轮发出的页码与条数事件，改条数时只读取一次新条数的首页。已生效筛选沿用原值。搜索输入先保存在草稿中，回车立即提交，连续输入 250ms 后仅提交最终关键词。组合输入完成后才开始防抖，逐项清除保留其余条件。 [Team 查询调度](../../frontend/src/features/teams/useTeamPagination.ts) · [Team 搜索](../../frontend/src/features/teams/useTeamSearch.ts)
 
 ## 4. 与统一规范的差距
 
 - **Team 列表越界。** 常规列表读取缺少越界补读，工作区删除后的刷新另有页码校正。[分页组件](../../frontend/src/components/ListPagination.vue) · [工作区](../../frontend/src/features/teams/useTeamsList.ts) · [成员](../../frontend/src/features/teams/useTeamMembersList.ts) · [邀请](../../frontend/src/features/teams/useTeamInvitationsList.ts)
-- **Team 列表回车搜索。** 工作区、成员和邀请会立即查询，已有的输入防抖仍可到点再次请求。[工作区](../../frontend/src/features/teams/useTeamsList.ts) · [成员](../../frontend/src/features/teams/useTeamMembersList.ts) · [邀请](../../frontend/src/features/teams/useTeamInvitationsList.ts)
 - **候选弹窗回车搜索。** 回车会立即读取，但不会取消已排定的 260ms 输入防抖，因此计时到点后仍可能再次读取。本次职责拆分保留原时序，取消重复读取需作为独立行为修正。[候选查询](../../frontend/src/features/teams/useTeamCandidatesQuery.ts) · [筛选栏](../../frontend/src/features/teams/TeamCandidateFilters.vue)
 - **候选账号 ID 搜索。** 输入框提示可搜索 `#ID`，实际查询按去除首尾空白后的原字符串精确匹配账号 ID，不去掉 `#` 或前导零。当前按 ID 查询应输入不带 `#`、不补前导零的数字；邮箱仍按输入值模糊匹配。本次保留原语义，提示与查询的统一需单独处理。[筛选栏提示](../../frontend/src/features/teams/TeamCandidateFilters.vue) · [后端匹配](../../core/teams/queries.py)
 - **注册旧日志详情可见性。** 文档隐藏、关闭详情或卸载会取消读取；仅切换离开注册菜单不单独取消旧详情读取。[日志详情](../../frontend/src/features/registration/useRegistrationDetail.ts) · [生命周期协调](../../frontend/src/features/registration/useRegistration.ts)

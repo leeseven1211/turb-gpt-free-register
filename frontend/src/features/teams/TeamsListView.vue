@@ -53,7 +53,7 @@ const {
   query, searchDraft, loading, error, items, total, facets, selectedIds, pageSelected, pageIndeterminate,
   activeFilterChips, isFiltered, toggleSelectAllPage, toggleSelectRow, clearSelection, removeFilter,
   clearAllFilters, clearSearch, applyRoleFilter, applySyncStatusFilter, handlePageChange, handleSizeChange,
-  fetchList, submitSearch,
+  fetchList, submitSearch, setSearchDraft, compositionStart, compositionEnd,
 } = list;
 const { bulkSyncing, syncingIds, handleSyncOne, handleBulkSync } = useTeamsListActions(props, list);
 
@@ -122,11 +122,14 @@ defineExpose({
             <path d="m10.5 10.5 3 3" />
           </svg>
           <input
-            v-model="searchDraft"
+            :value="searchDraft"
             type="search"
             aria-label="搜索工作区"
             placeholder="搜索名称 / workspace_id / 母号邮箱"
-            @keydown.enter.prevent="submitSearch"
+            @input="setSearchDraft"
+            @keydown.enter="submitSearch"
+            @compositionstart="compositionStart"
+            @compositionend="compositionEnd"
           />
           <button
             v-if="searchDraft"

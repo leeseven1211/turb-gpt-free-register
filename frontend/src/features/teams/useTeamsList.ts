@@ -4,6 +4,7 @@ import type { TeamDTO, TeamDecimalId, TeamFacets, TeamListQuery } from './contra
 import { isTeamActivelyRunning, teamRoleLabel, teamSyncLabel } from './statusLabels';
 import { useTeamPolling } from './useTeamPolling';
 import { useTeamPagination } from './useTeamPagination';
+import { useTeamSearch } from './useTeamSearch';
 
 interface TeamsListEvents {
   closeMenu(): void;
@@ -27,14 +28,12 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     last_sync_status: '',
   });
 
-  const searchDraft = ref('');
   const loading = ref(false);
   const error = ref('');
   const items = ref<TeamDTO[]>([]);
   const total = ref(0);
   const facets = ref<TeamFacets>({});
   const selectedIds = ref<Set<TeamDecimalId>>(new Set());
-  let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let activeController: AbortController | null = null;
   let requestSeq = 0;
   const pagination = useTeamPagination(query, fetchList, () => {
@@ -87,50 +86,53 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
 
   function removeFilter(key: string): void {
     if (key === 'q') {
-      clearTimeout(searchTimer);
-      searchDraft.value = '';
-      query.q = '';
+      clearSearch();
+      return;
     } else if (key === 'role') {
       query.role = '';
     } else if (key === 'last_sync_status') {
       query.last_sync_status = '';
     }
     query.page = 1;
-    void fetchList();
+    pagination.scheduleRead();
   }
 
   function clearAllFilters(): void {
-    clearTimeout(searchTimer);
-    searchDraft.value = '';
+    resetSearchDraft();
     query.q = '';
     query.role = '';
     query.last_sync_status = '';
     query.page = 1;
-    void fetchList();
+    pagination.scheduleRead();
   }
 
+  function commitSearch(value: string): void {
+    query.q = value;
+    query.page = 1;
+    pagination.scheduleRead();
+  }
+
+  const {
+    searchDraft, setSearchDraft, resetSearchDraft, submitSearch, compositionStart, compositionEnd,
+  } = useTeamSearch(() => query.q, commitSearch);
+
   function clearSearch(): void {
-    clearTimeout(searchTimer);
-    searchDraft.value = '';
-    if (query.q !== '') {
-      query.q = '';
-      query.page = 1;
-      void fetchList();
-    }
+    resetSearchDraft();
+    if (query.q) commitSearch('');
   }
 
   function applyRoleFilter(value: string): void {
     query.role = value;
     query.page = 1;
     events.closeFilters();
-    void fetchList();
+    pagination.scheduleRead();
   }
 
   function applySyncStatusFilter(value: string): void {
     query.last_sync_status = value;
     query.page = 1;
     events.closeFilters();
-    void fetchList();
+    pagination.scheduleRead();
   }
 
   function handlePageChange(nextPage: number): void {
@@ -192,12 +194,6 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     }
   }
 
-  function submitSearch(): void {
-    query.q = searchDraft.value.trim();
-    query.page = 1;
-    void fetchList();
-  }
-
   function removeDeleted(teamId: TeamDecimalId): void {
     selectedIds.value = new Set([...selectedIds.value].filter(id => id !== teamId));
     items.value = items.value.filter(team => team.id !== teamId);
@@ -220,17 +216,6 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     intervalMs: 3000,
   });
 
-  watch(searchDraft, value => {
-    clearTimeout(searchTimer);
-    const trimmed = value.trim();
-    if (trimmed === query.q) return;
-    searchTimer = setTimeout(() => {
-      query.q = trimmed;
-      query.page = 1;
-      void fetchList();
-    }, 250);
-  });
-
   onMounted(() => { void fetchList(); });
 
   watch(() => props.visible, active => {
@@ -246,14 +231,14 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
   });
 
   onBeforeUnmount(() => {
-    clearTimeout(searchTimer);
     activeController?.abort();
   });
 
   return {
+    setSearchDraft, submitSearch, compositionStart, compositionEnd,
     query, searchDraft, loading, error, items, total, facets, selectedIds, pageSelected, pageIndeterminate,
     activeFilterChips, isFiltered, toggleSelectAllPage, toggleSelectRow, clearSelection, removeFilter,
     clearAllFilters, clearSearch, applyRoleFilter, applySyncStatusFilter, handlePageChange, handleSizeChange,
-    fetchList, submitSearch, removeDeleted, refreshAfterDelete,
+    fetchList, removeDeleted, refreshAfterDelete,
   };
 }

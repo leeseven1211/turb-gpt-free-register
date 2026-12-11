@@ -34,7 +34,7 @@ const {
   query, searchDraft, loading, error, items, total, facets, selectedIds, selectedMembers, selectableMembers,
   pageSelected, pageIndeterminate, activeFilterChips, isFiltered, clearSelection, toggleSelectAllPage, toggleSelectRow,
   removeFilter, clearAllFilters, applyLinked, applyRole, applyMembershipState, clearSearch,
-  handlePageChange, handleSizeChange, fetchMembers, submitSearch,
+  handlePageChange, handleSizeChange, fetchMembers, submitSearch, setSearchDraft, compositionStart, compositionEnd,
 } = list;
 function openRoleModal(members: TeamMemberDTO[]): void {
   memberAction.value = 'roles';
@@ -73,11 +73,14 @@ defineExpose({ refresh: (options?: { silent?: boolean }) => fetchMembers(options
           <path d="m10.5 10.5 3 3" />
         </svg>
         <input
-          v-model="searchDraft"
+          :value="searchDraft"
           type="search"
           aria-label="搜索工作区成员"
           placeholder="搜索邮箱 / 显示名 / 本地 ID"
-          @keydown.enter.prevent="submitSearch"
+          @input="setSearchDraft"
+          @keydown.enter="submitSearch"
+          @compositionstart="compositionStart"
+          @compositionend="compositionEnd"
         />
         <button
           v-if="searchDraft"
