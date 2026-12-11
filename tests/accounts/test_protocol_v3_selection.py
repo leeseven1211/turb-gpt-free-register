@@ -86,7 +86,11 @@ class ProtocolV3SelectionTests(unittest.TestCase):
                 result = service._run_live_check(
                     account_id=7, email="fixture@example.test", trigger="fixture", proxy=proxy,
                     force_refresh=True, refresh_driver="v3",
-                    config_snapshot={"auth_raw_context_enabled": False, "roxy_fallback_enabled": False},
+                    config_snapshot={
+                        "auth_raw_context_enabled": False,
+                        "roxy_fallback_enabled": False,
+                        "refresh_at_country": "US",
+                    },
                 )
                 self.assertTrue(result["ok"])
                 self.assertEqual("v3", result["protocol_version"])
