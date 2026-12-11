@@ -9,7 +9,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_action_and_recovery_services_are_independent_of_http_and_webui():
     for name in (
-        "core/operations/action_service.py", "core/operations/reconciliation.py",
+        "core/operations/action_service.py",
+        "core/operations/action_bulk.py",
+        "core/operations/action_bulk_receipts.py",
+        "core/operations/action_compatibility.py",
+        "core/operations/reconciliation.py",
         "core/accounts/operation_handlers.py",
     ):
         tree = ast.parse((ROOT / name).read_text())
