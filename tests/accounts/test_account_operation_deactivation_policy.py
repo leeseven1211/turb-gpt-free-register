@@ -51,7 +51,7 @@ class AccountOperationDeactivationPolicyTests(unittest.TestCase):
 
     def test_single_plan_route_rejects_deactivated_account(self):
         with (
-            patch("webui.routes.accounts._feature_unavailable", return_value=None),
+            patch("webui.routes.account_routes.checks._feature_unavailable", return_value=None),
             patch("webui.routes.accounts.db.get_account", return_value=_DEACTIVATED_ACCOUNT),
             patch("webui.routes.accounts.plan_check_service.enqueue_account_plan_check") as enqueue_plan,
         ):
@@ -67,7 +67,7 @@ class AccountOperationDeactivationPolicyTests(unittest.TestCase):
 
     def test_bulk_plan_route_skips_deactivated_account(self):
         with (
-            patch("webui.routes.accounts._feature_unavailable", return_value=None),
+            patch("webui.routes.account_routes.checks._feature_unavailable", return_value=None),
             patch("webui.routes.accounts.db.get_account", return_value=_DEACTIVATED_ACCOUNT),
             patch("webui.routes.accounts.record_store.list_rows", return_value=[_DEACTIVATED_ACCOUNT]),
             patch("webui.routes.accounts.account_bulk_submission.submit_accounts",

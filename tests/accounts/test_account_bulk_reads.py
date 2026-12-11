@@ -92,7 +92,7 @@ class AccountBulkReadTests(PostgresTestCase):
             {"filename": name, "email": email, "plan": "free", "exported_count": 0}
             for name, email in zip(names, ["first@example.test", "second@example.test"])
         ])
-        with patch("webui.routes.accounts._feature_unavailable", return_value=None), \
+        with patch("webui.routes.account_routes.cpa_export._feature_unavailable", return_value=None), \
                 patch.object(oauth, "list_cpa_codex_auth_files", return_value=[{"name": name} for name in names]), \
                 patch.object(oauth, "find_cpa_codex_auth_file", side_effect=lambda **kw: {"name": kw["local_filename"]}), \
                 patch.object(oauth, "download_cpa_codex_auth_text", side_effect=[

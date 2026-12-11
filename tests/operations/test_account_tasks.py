@@ -992,6 +992,7 @@ class AccountTaskApiTests(PostgresTestCase):
                 "icloud_hide", "icloud_hide", "cloudflare",
             ])
         ])
+        operation_task_store.init()
         client = create_app(auth_code="test-auth").test_client()
         client.environ_base["HTTP_X_AUTH_CODE"] = "test-auth"
         actions = [

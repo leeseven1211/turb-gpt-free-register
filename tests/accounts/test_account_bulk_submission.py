@@ -259,7 +259,7 @@ class AccountBulkSubmissionTests(PostgresTestCase):
         self.account(7)
         self.account(8, account_status="deactivated")
         client = create_app(auth_code="synthetic-auth").test_client()
-        with patch("webui.routes.accounts._feature_unavailable", return_value=None), \
+        with patch("webui.routes.account_routes.integrations._feature_unavailable", return_value=None), \
                 patch("core.integrations.c2a.client.configured_backend_identity",
                       side_effect=C2AError("configuration", "c2a_config_invalid", "private-synthetic-secret")) as capture, \
                 patch("core.operations.task_gateway.notify_dispatch") as notify:
@@ -372,7 +372,9 @@ class AccountBulkSubmissionTests(PostgresTestCase):
             ("check-plan-bulk", {"account_ids": [7, 8]}, "plan"),
             ("c2a/sync-bulk", {"account_ids": [7, 8]}, "c2a"),
         ):
-            with self.subTest(endpoint=endpoint), patch("webui.routes.accounts._feature_unavailable", return_value=None), \
+            with self.subTest(endpoint=endpoint), \
+                    patch("webui.routes.account_routes.checks._feature_unavailable", return_value=None), \
+                    patch("webui.routes.account_routes.integrations._feature_unavailable", return_value=None), \
                     patch.object(bulk_submission, "submit_accounts", return_value=response) as submit:
                 result = client.post("/api/accounts/" + endpoint, json=body, headers=headers)
                 self.assertEqual(result.status_code, 202)

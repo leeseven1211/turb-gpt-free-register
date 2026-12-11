@@ -12,6 +12,7 @@ from flask import Flask
 
 from core.codex import cpa_download, oauth
 from webui.routes import accounts, codex
+from webui.routes.account_routes import cpa_export
 from webui.runtime import WebUIContext
 
 
@@ -21,7 +22,7 @@ def cpa_routes(monkeypatch):
     context = WebUIContext(app, logging.getLogger(__name__))
     app.register_blueprint(accounts.create_accounts_blueprint(context))
     app.register_blueprint(codex.create_codex_blueprint(context))
-    monkeypatch.setattr(accounts, "_feature_unavailable", lambda name: None)
+    monkeypatch.setattr(cpa_export, "_feature_unavailable", lambda name: None)
     monkeypatch.setattr(codex, "_feature_unavailable", lambda name: None)
     monkeypatch.setattr(oauth, "_cpa_management_origin", lambda: "https://cpa.example.test")
     monkeypatch.setattr(oauth, "_cpa_management_key", lambda: "私有测试管理密钥")

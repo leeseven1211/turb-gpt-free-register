@@ -141,7 +141,7 @@ class CodexBulkSubmissionTests(PostgresTestCase):
              {"filename": self.names[0]}),
         ):
             with self.subTest(endpoint=endpoint), \
-                    patch("webui.routes.accounts._feature_unavailable", return_value=None), \
+                    patch("webui.routes.account_routes.integrations._feature_unavailable", return_value=None), \
                     patch.object(client, "configured_backend_identity",
                                  side_effect=client.Sub2ApiSyncError(
                                      "configuration", "sub2api_config_invalid",

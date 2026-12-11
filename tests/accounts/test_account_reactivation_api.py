@@ -74,7 +74,7 @@ class RestoredCredentialUploadTests(PostgresTestCase):
         )
         self.assertEqual(200, restored.status_code, restored.get_json())
         with (
-            patch("webui.routes.accounts._feature_unavailable", return_value=None),
+            patch("webui.routes.account_routes.integrations._feature_unavailable", return_value=None),
             patch.object(manual_upload.client, "configured_backend_identity", return_value="fixture"),
             patch.object(manual_upload.client, "upload_configured_codex_oauth_credential") as upload,
             patch.object(task_gateway, "notify_dispatch") as dispatch,
