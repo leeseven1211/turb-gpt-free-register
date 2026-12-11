@@ -47,22 +47,18 @@ _CLIENT_AUTH_SESSION_RE = re.compile(
 
 
 def redact_text(value: Any, limit: int | None = 4000) -> str:
-    from core.operations import run_log
-
     text = str(value or "")
-    text = run_log._JWT_RE.sub("[REDACTED_TOKEN]", text)
-    text = run_log._BEARER_RE.sub("Bearer [REDACTED]", text)
-    text = run_log._PROXY_RE.sub(r"\g<scheme>***@", text)
-    text = run_log._TEXT_IDENTIFIER_RE.sub(lambda match: f"{match.group(1)}=[REDACTED]", text)
-    text = run_log._TEXT_SECRET_RE.sub(lambda match: f"{match.group(1)}=[REDACTED]", text)
-    text = run_log._CHINESE_OTP_RE.sub("验证码=[REDACTED]", text)
-    text = run_log._CLIENT_AUTH_SESSION_RE.sub("oai-client-auth-session=[REDACTED]", text)
+    text = _JWT_RE.sub("[REDACTED_TOKEN]", text)
+    text = _BEARER_RE.sub("Bearer [REDACTED]", text)
+    text = _PROXY_RE.sub(r"\g<scheme>***@", text)
+    text = _TEXT_IDENTIFIER_RE.sub(lambda match: f"{match.group(1)}=[REDACTED]", text)
+    text = _TEXT_SECRET_RE.sub(lambda match: f"{match.group(1)}=[REDACTED]", text)
+    text = _CHINESE_OTP_RE.sub("验证码=[REDACTED]", text)
+    text = _CLIENT_AUTH_SESSION_RE.sub("oai-client-auth-session=[REDACTED]", text)
     return text if limit is None else text[: max(0, int(limit))]
 
 
 def scrub(value: Any, depth: int = 0) -> Any:
-    from core.operations import run_log
-
     if depth > 5:
         return "[truncated]"
     if isinstance(value, dict):
@@ -70,20 +66,20 @@ def scrub(value: Any, depth: int = 0) -> Any:
         for raw_key, raw_value in list(value.items())[:100]:
             key = str(raw_key)[:100]
             lowered = key.lower()
-            if lowered in run_log._PRIVATE_IDENTIFIER_KEYS or any(part in lowered for part in run_log._SECRET_PARTS):
+            if lowered in _PRIVATE_IDENTIFIER_KEYS or any(part in lowered for part in _SECRET_PARTS):
                 continue
             if lowered in {"proxy", "proxy_url", "proxy_used"}:
-                result[key] = run_log.redact_text(raw_value, 500)
+                result[key] = redact_text(raw_value, 500)
             else:
-                result[key] = run_log.scrub(raw_value, depth + 1)
+                result[key] = scrub(raw_value, depth + 1)
         return result
     if isinstance(value, (list, tuple)):
-        return [run_log.scrub(item, depth + 1) for item in list(value)[:100]]
+        return [scrub(item, depth + 1) for item in list(value)[:100]]
     if isinstance(value, (str, bytes)):
-        return run_log.redact_text(value)
+        return redact_text(value)
     if value is None or isinstance(value, (bool, int, float)):
         return value
-    return run_log.redact_text(value, 1000)
+    return redact_text(value, 1000)
 
 
 def _scrub_complete(value: Any, *, truncations: list | None = None, path: str = "fields", depth: int = 0) -> Any:
@@ -92,8 +88,6 @@ def _scrub_complete(value: Any, *, truncations: list | None = None, path: str = 
     新写字段受深度、条目数与文本大小限制，明确记录裁剪位置；读历史正文
     不重复应用写入限制，避免把已经保存的异常堆栈无声裁掉。
     """
-    from core.operations import run_log
-
     writing = truncations is not None
     def mark(reason):
         if writing:
@@ -109,19 +103,19 @@ def _scrub_complete(value: Any, *, truncations: list | None = None, path: str = 
                 break
             key = str(raw_key)
             lowered = key.lower()
-            if lowered in run_log._PRIVATE_IDENTIFIER_KEYS or any(part in lowered for part in run_log._SECRET_PARTS):
+            if lowered in _PRIVATE_IDENTIFIER_KEYS or any(part in lowered for part in _SECRET_PARTS):
                 continue
-            result[key] = run_log._scrub_complete(raw_value, truncations=truncations, path=f"{path}.{key}", depth=depth + 1)
+            result[key] = _scrub_complete(raw_value, truncations=truncations, path=f"{path}.{key}", depth=depth + 1)
         return result
     if isinstance(value, (list, tuple)):
         if writing and len(value) > 100:
             mark("field_items_limit")
         values = value[:100] if writing else value
-        return [run_log._scrub_complete(item, truncations=truncations, path=f"{path}[{index}]", depth=depth + 1)
+        return [_scrub_complete(item, truncations=truncations, path=f"{path}[{index}]", depth=depth + 1)
                 for index, item in enumerate(values)]
     if value is None or isinstance(value, (bool, int, float)):
         return value
-    text = run_log.redact_text(value, None)
+    text = redact_text(value, None)
     if writing and len(text) > 16000:
         mark("field_text_limit")
         return text[:16000]

@@ -1,9 +1,13 @@
 """JSONL 追加及日志 handler。"""
 from __future__ import annotations
 
+import json
 import logging
-from datetime import datetime
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
+
+from core.operations.run_log_redaction import _scrub_complete, redact_text
 
 
 def append(
@@ -30,10 +34,10 @@ def append(
         return False
     try:
         path = run_log._validated_path(log_file, for_write=True)
-        if isinstance(created_at, run_log.datetime):
-            ts = created_at.astimezone(run_log.timezone.utc).isoformat()
+        if isinstance(created_at, datetime):
+            ts = created_at.astimezone(timezone.utc).isoformat()
         else:
-            ts = str(created_at or run_log.datetime.now(run_log.timezone.utc).isoformat())
+            ts = str(created_at or datetime.now(timezone.utc).isoformat())
         context = run_log.current_context()
         effective_task_id = task_id if task_id is not None else context.get("task_id")
         effective_run_id = run_id if run_id is not None else context.get("run_id")
@@ -52,7 +56,7 @@ def append(
             "run_id": int(effective_run_id) if effective_run_id is not None else None,
             "stage": str(effective_stage or "event")[:80],
             "event_type": str(event_type or "note.info")[:120],
-            "message": run_log.redact_text(message, None),
+            "message": redact_text(message, None),
             "fields": {},
         }
         truncations: list[dict] = []
@@ -64,13 +68,13 @@ def append(
             ("main_step_id", main_step_id if main_step_id is not None else event_context.get("main_step_id")),
         ):
             if value is not None:
-                record[key] = run_log._scrub_complete(value, truncations=truncations, path=key)
+                record[key] = _scrub_complete(value, truncations=truncations, path=key)
         for key, original, cap in (("level", str(level or "INFO"), 16),
                                    ("stage", str(effective_stage or "event"), 80),
                                    ("event_type", str(event_type or "note.info"), 120)):
             if len(original) > cap:
                 truncations.append({"path": key, "reason": "metadata_text_limit"})
-        record["fields"] = run_log._scrub_complete(fields or {}, truncations=truncations)
+        record["fields"] = _scrub_complete(fields or {}, truncations=truncations)
         if truncations:
             record["truncations"] = truncations
         # 先完整脱敏再分段，跨边界凭据不会落盘；同一捕获在锁内连续写入。
@@ -90,7 +94,7 @@ def append(
         if not spans:
             spans.append((0, 0))
         parts = len(spans)
-        capture_id = run_log.uuid.uuid4().hex if parts > 1 else None
+        capture_id = uuid.uuid4().hex if parts > 1 else None
         with run_log._LOCK:
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as handle:
@@ -101,7 +105,7 @@ def append(
                         part.update(capture_id=capture_id, part=index + 1, parts=parts)
                         if index:
                             part["capture_previous_tail"] = message_text[max(0, start - 1000):start]
-                    handle.write(run_log.json.dumps(part, ensure_ascii=False, separators=(",", ":")) + "\n")
+                    handle.write(json.dumps(part, ensure_ascii=False, separators=(",", ":")) + "\n")
         return True
     except Exception:
         return False
@@ -147,7 +151,7 @@ class TaskRunLogHandler(logging.Handler):
                 stage=context.get("stage") or self.stage,
                 event_type="log.record",
                 fields={"logger": record.name, "thread": record.threadName},
-                created_at=run_log.datetime.fromtimestamp(record.created, tz=run_log.timezone.utc),
+                created_at=datetime.fromtimestamp(record.created, tz=timezone.utc),
             )
         except Exception:
             self.handleError(record)
