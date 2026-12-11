@@ -84,7 +84,7 @@ it('清除入组批次筛选与宿主回声后仍追踪原受理请求并继续�
   expect(getJoinRequest).toHaveBeenLastCalledWith('7', '9101', {page: 1, page_size: 1}, expect.any(AbortSignal));
 });
 
-it('搜索Enter保留250ms提交，第二页改条数依次读取旧条数和新条数首页', async () => {
+it('搜索Enter保留250ms提交的现有顺序', async () => {
   vi.useFakeTimers();
   const {wrapper, listInvitations} = fixture();
   await flushPromises();
@@ -98,17 +98,32 @@ it('搜索Enter保留250ms提交，第二页改条数依次读取旧条数和新
   expect(listInvitations.mock.lastCall?.[1]).toMatchObject({q: 'alpha', page: 1, page_size: 20});
   await vi.advanceTimersByTimeAsync(150);
   expect(listInvitations).toHaveBeenCalledTimes(3);
-  await wrapper.get('.list-pagination__next').trigger('click');
+  expect(listInvitations.mock.lastCall?.[1]).toMatchObject({q: 'alpha', page: 1, page_size: 20});
+});
+
+it.each([1, 2])('在第 %s 页改条数只读取新条数首页，保留入组批次筛选与选择', async firstPage => {
+  const {wrapper, listInvitations, getJoinRequest} = fixture('9101');
   await flushPromises();
-  expect(listInvitations.mock.lastCall?.[1]).toMatchObject({q: 'alpha', page: 2, page_size: 20});
-  const beforeSize = listInvitations.mock.calls.length;
-  await wrapper.get('.list-pagination__size select').setValue('50');
+  await wrapper.get('tbody input[type="checkbox"]').setValue(true);
+  const before = listInvitations.mock.calls.length;
+  if (firstPage === 2) {
+    await wrapper.get('.list-pagination__next').trigger('click');
+    await flushPromises();
+  }
+  const beforeTracking = getJoinRequest.mock.calls.length;
+  const size = wrapper.get('select[aria-label="每页条数"]');
+  await size.setValue('50');
   await flushPromises();
-  expect(listInvitations.mock.calls.slice(beforeSize).map(([, query]) => query)).toEqual([
-    {q: 'alpha', page: 1, page_size: 20, include_facets: '1'},
-    {q: 'alpha', page: 1, page_size: 50, include_facets: '1'},
+  await size.trigger('change');
+  await flushPromises();
+  expect(listInvitations.mock.calls.slice(before).map(([, query]) => query)).toEqual([
+    ...(firstPage === 2 ? [{page: 2, page_size: 20, include_facets: '1', join_request_id: '9101'}] : []),
+    {page: 1, page_size: 50, include_facets: '1', join_request_id: '9101'},
   ]);
-  expect(listInvitations.mock.calls[beforeSize]?.[2]?.aborted).toBe(true);
+  expect(getJoinRequest.mock.calls.slice(beforeTracking)).toEqual([
+    ['7', '9101', {page: 1, page_size: 1}, expect.any(AbortSignal)],
+  ]);
+  expect(wrapper.get('.ui-list-bulkbar').text()).toContain('已跨页选中 1 条');
 });
 
 it('混合外部邀请跨页选择保留精确ID，全选取消只清本页并按混合语义批量重试', async () => {

@@ -84,21 +84,67 @@ it('搜索250ms提交保持Enter与待提交筛选交叠时的原读取顺序', 
   expect(list.mock.lastCall?.[0]).toMatchObject({q: 'beta', role: 'member', page: 1});
 });
 
-it('第二页改条数先读旧条数首页再读新条数首页', async () => {
+it.each([1, 2])('在第 %s 页改条数只读取新条数首页，保留已提交筛选与选择', async firstPage => {
+  const {wrapper, list} = fixture();
+  await flushPromises();
+  await chooseRole(wrapper, 'member');
+  await wrapper.get('input[aria-label="选择工作区 筛选工作区戊"]').setValue(true);
+  const before = list.mock.calls.length;
+  if (firstPage === 2) {
+    await wrapper.get('.list-pagination__next').trigger('click');
+    await flushPromises();
+  }
+  const size = wrapper.get('select[aria-label="每页条数"]');
+  await size.setValue('50');
+  await flushPromises();
+  await size.trigger('change');
+  await flushPromises();
+  expect(list.mock.calls.slice(before).map(([query]) => query)).toEqual([
+    ...(firstPage === 2 ? [{page: 2, page_size: 20, include_facets: '1', role: 'member'}] : []),
+    {page: 1, page_size: 50, include_facets: '1', role: 'member'},
+  ]);
+  expect(size.element).toHaveProperty('value', '50');
+  expect(wrapper.get('.ui-list-bulkbar__count').text()).toContain('1 个工作区');
+});
+
+it.each(['成功', '失败'] as const)('改条数后旧静默读取%s不更新列表、总数、错误或加载态', async outcome => {
   const {wrapper, list} = fixture();
   await flushPromises();
   await wrapper.get('.list-pagination__next').trigger('click');
   await flushPromises();
-  expect(list.mock.lastCall?.[0]).toMatchObject({page: 2, page_size: 20});
+  type Result = Awaited<ReturnType<TeamsApi['list']>>;
+  let finishOld!: (value: Result) => void;
+  let failOld!: (cause: Error) => void;
+  let finishNext!: (value: Result) => void;
+  const old = new Promise<Result>((resolve, reject) => { finishOld = resolve; failOld = reject; });
+  const next = new Promise<Result>(resolve => { finishNext = resolve; });
+  list.mockReturnValueOnce(old).mockReturnValueOnce(next);
   const before = list.mock.calls.length;
-  await wrapper.get('select[aria-label="每页条数"]').setValue('50');
+  const refreshing = wrapper.vm.refresh({silent: true});
+  const changeSize = wrapper.get('select[aria-label="每页条数"]').setValue('50');
+  expect(list.mock.calls[before]?.[1]?.aborted).toBe(true);
+  await changeSize;
   await flushPromises();
   expect(list.mock.calls.slice(before).map(([query]) => query)).toEqual([
-    {page: 1, page_size: 20, include_facets: '1'},
+    {page: 2, page_size: 20, include_facets: '0'},
     {page: 1, page_size: 50, include_facets: '1'},
   ]);
-  expect(list.mock.calls[before]?.[1]?.aborted).toBe(true);
-  expect(wrapper.get('select[aria-label="每页条数"]').element).toHaveProperty('value', '50');
+  const response = (items: TeamDTO[], total: number): Result => ({
+    items, total, page: 1, page_size: 50, revision: 'query:next',
+  });
+  if (outcome === '成功') finishOld(response([row('11', '过期工作区')], 91));
+  else failOld(new Error('旧请求失败'));
+  await refreshing;
+  await flushPromises();
+  expect(wrapper.get('nav[aria-label="Team 工作区列表分页"]').attributes('aria-busy')).toBe('true');
+  expect(wrapper.text()).not.toContain('过期工作区');
+  expect(wrapper.text()).not.toContain('共 91 条');
+  expect(wrapper.text()).not.toContain('旧请求失败');
+  finishNext(response([row('12', '当前工作区')], 1));
+  await flushPromises();
+  expect(wrapper.text()).toContain('当前工作区');
+  expect(wrapper.text()).toContain('共 1 条');
+  expect(wrapper.get('nav[aria-label="Team 工作区列表分页"]').attributes('aria-busy')).toBe('false');
 });
 
 it('跨页和筛选保留选择，取消本页全选只移除本页并按完整ID批量同步', async () => {

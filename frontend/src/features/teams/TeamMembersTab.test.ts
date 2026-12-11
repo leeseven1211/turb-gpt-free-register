@@ -11,7 +11,7 @@ beforeEach(()=>{
   HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
   HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
 });
-afterEach(()=>{wrapper?.unmount();vi.restoreAllMocks();});
+afterEach(()=>{wrapper?.unmount();vi.useRealTimers();vi.restoreAllMocks();});
 
 const team:TeamDTO={
   id:'7',workspace_id:'ws-roles',name:'角色测试',display_name:null,revision:1,
@@ -25,7 +25,7 @@ function member(id:string,overrides:Partial<TeamMemberDTO>={}):TeamMemberDTO{
 }
 function mountMembers(items:TeamMemberDTO[],total=items.length){
   const listMembers=vi.fn<TeamsApi['listMembers']>(async(_id,query)=>({
-    items:query.page===2?[member('906')]:items,total,page:query.page||1,page_size:20,revision:'roles:1',
+    items:query.page===2?[member('906')]:items,total,page:query.page||1,page_size:query.page_size||20,revision:'roles:1',
   }));
   const receipt={accepted:true as const,reused:false,team_id:'7',task_id:'4001',run_id:'5001',status:'queued' as const};
   const changeMemberRoles=vi.fn(async()=>receipt);
@@ -67,6 +67,34 @@ it('批量仅选择当前页可调整成员，翻页后清空选择',async()=>{
   await flushPromises();
   expect(wrapper.find('.ui-list-bulkbar').exists()).toBe(false);
   expect(wrapper.get('tbody input[type="checkbox"]').element).toHaveProperty('checked',false);
+});
+
+it.each([1, 2])('成员在第 %s 页改条数只读取新条数首页，保留筛选并清除本页选择', async firstPage => {
+  vi.useFakeTimers();
+  const {listMembers} = mountMembers([member('901')], 60);
+  await flushPromises();
+  const search = wrapper.get('input[aria-label="搜索工作区成员"]');
+  await search.setValue('member');
+  await search.trigger('keydown', {key: 'Enter'});
+  await flushPromises();
+  const before = listMembers.mock.calls.length;
+  if (firstPage === 2) {
+    await wrapper.get('button[aria-label="第 2 页"]').trigger('click');
+    await flushPromises();
+  }
+  await wrapper.get('tbody input[type="checkbox"]').setValue(true);
+  expect(wrapper.get('.ui-list-bulkbar').text()).toContain('当前页已选 1 名成员');
+  const size = wrapper.get('select[aria-label="每页条数"]');
+  await size.setValue('50');
+  await flushPromises();
+  await size.trigger('change');
+  await flushPromises();
+  const filters = {q: 'member', membership_state: 'joined', linked: 'all', include_facets: '1'};
+  expect(listMembers.mock.calls.slice(before).map(([teamId, query]) => [teamId, query])).toEqual([
+    ...(firstPage === 2 ? [['7', {...filters, page: 2, page_size: 20}]] : []),
+    ['7', {...filters, page: 1, page_size: 50}],
+  ]);
+  expect(wrapper.find('.ui-list-bulkbar').exists()).toBe(false);
 });
 
 it('批量角色调整仅提交当前页勾选的成员记录',async()=>{

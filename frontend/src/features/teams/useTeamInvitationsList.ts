@@ -5,6 +5,7 @@ import { TEAM_ACTIVE_EXECUTION_STATUSES } from './statusLabels';
 import { useTeamPolling } from './useTeamPolling';
 import { invitationFilterChips, type TeamInvitationFilters } from './teamInvitationFilters';
 import { useTeamInvitationSelection } from './useTeamInvitationSelection';
+import { useTeamPagination } from './useTeamPagination';
 
 export function useTeamInvitationsList(
   props: { api: TeamsApi; teamId: TeamDecimalId; visible: boolean; joinRequestId?: string },
@@ -39,6 +40,11 @@ export function useTeamInvitationsList(
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let activeController: AbortController | null = null;
   let requestSeq = 0;
+  const pagination = useTeamPagination(query, fetchInvitations, () => {
+    requestSeq += 1;
+    activeController?.abort();
+    activeController = null;
+  });
   let operationEpoch = 0;
 
   function operationScope() {
@@ -107,18 +113,10 @@ export function useTeamInvitationsList(
     void fetchInvitations();
   }
 
-  function handlePageChange(nextPage: number): void {
-    query.page = nextPage;
-    void fetchInvitations();
-  }
-
-  function handleSizeChange(nextSize: number): void {
-    query.page_size = nextSize;
-    query.page = 1;
-    void fetchInvitations();
-  }
+  const { setPage: handlePageChange, setSize: handleSizeChange } = pagination;
 
   async function fetchInvitations(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<void> {
+    pagination.cancel();
     if (!props.visible) return;
     if (!props.teamId) return;
     activeController?.abort();

@@ -3,6 +3,7 @@ import type { TeamsApi } from '../../api/teams';
 import { canChangeTeamMemberRole, type TeamDecimalId, type TeamFacets, type TeamMemberDTO, type TeamMembersQuery } from './contracts';
 import { teamMembershipLabel, teamRoleLabel } from './statusLabels';
 import { LINKED_OPTIONS, MEMBERSHIP_STATE_OPTIONS, type TeamMemberFilters } from './teamMemberFilters';
+import { useTeamPagination } from './useTeamPagination';
 
 export function useTeamMembersList(
   props: { api: TeamsApi; teamId: TeamDecimalId; visible: boolean },
@@ -49,6 +50,11 @@ export function useTeamMembersList(
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let activeController: AbortController | null = null;
   let requestSeq = 0;
+  const pagination = useTeamPagination(query, fetchMembers, () => {
+    requestSeq += 1;
+    activeController?.abort();
+    activeController = null;
+  });
 
   const activeFilterChips = computed(() => {
     const chips: Array<{ key: string; label: string; removeLabel: string }> = [];
@@ -129,18 +135,10 @@ export function useTeamMembersList(
     }
   }
 
-  function handlePageChange(nextPage: number): void {
-    query.page = nextPage;
-    void fetchMembers();
-  }
-
-  function handleSizeChange(nextSize: number): void {
-    query.page_size = nextSize;
-    query.page = 1;
-    void fetchMembers();
-  }
+  const { setPage: handlePageChange, setSize: handleSizeChange } = pagination;
 
   async function fetchMembers(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<boolean> {
+    pagination.cancel();
     if (!props.visible) return false;
     if (!props.teamId) return false;
     activeController?.abort();

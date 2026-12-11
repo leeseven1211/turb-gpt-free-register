@@ -3,6 +3,7 @@ import type { TeamsApi } from '../../api/teams';
 import type { TeamDTO, TeamDecimalId, TeamFacets, TeamListQuery } from './contracts';
 import { isTeamActivelyRunning, teamRoleLabel, teamSyncLabel } from './statusLabels';
 import { useTeamPolling } from './useTeamPolling';
+import { useTeamPagination } from './useTeamPagination';
 
 interface TeamsListEvents {
   closeMenu(): void;
@@ -36,6 +37,11 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let activeController: AbortController | null = null;
   let requestSeq = 0;
+  const pagination = useTeamPagination(query, fetchList, () => {
+    requestSeq += 1;
+    activeController?.abort();
+    activeController = null;
+  });
   const pageSelected = computed(() => items.value.length > 0 && items.value.every(row => selectedIds.value.has(row.id)));
   const pageIndeterminate = computed(() => !pageSelected.value && items.value.some(row => selectedIds.value.has(row.id)));
 
@@ -128,19 +134,19 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
   }
 
   function handlePageChange(nextPage: number): void {
+    if (nextPage === query.page) return;
     events.closeMenu();
-    query.page = nextPage;
-    void fetchList();
+    pagination.setPage(nextPage);
   }
 
   function handleSizeChange(nextSize: number): void {
+    if (nextSize === query.page_size) return;
     events.closeMenu();
-    query.page_size = nextSize;
-    query.page = 1;
-    void fetchList();
+    pagination.setSize(nextSize);
   }
 
   async function fetchList(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<void> {
+    pagination.cancel();
     if (!props.visible) return;
     activeController?.abort();
     const controller = new AbortController();
