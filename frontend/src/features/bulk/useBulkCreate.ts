@@ -1,5 +1,6 @@
 import {computed,onScopeDispose,ref} from 'vue';
 import {BulkApiError} from '../../api/bulk';
+import {bulkQueryFacetsPath,bulkSelectionStatusPath} from '../../api/bulkCreateRead';
 import {accountScopeLabel,type AccountQuerySpec} from '../accounts/queryAdapter';
 import {accountFilters,facetOptionGroups,filterChips,selectedValues,type AccountFacetOption,type AccountFilterField,type AccountFilterKey} from '../accounts/filterDefinitions';
 import type {BulkCatalog,BulkCreateDependencies,BulkDraft,BulkIntentRecord,BulkRecord} from './contracts';
@@ -82,7 +83,7 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
   const cached=facetCache.get(signature);
   if(cached&&deps.now()-cached.at<30000){facets.value=cached.facets;matched.value=cached.matched;return;}
   matched.value=null;
-  const data=await read<BulkRecord>(`/query-facets?query=${encodeURIComponent(signature)}`);
+  const data=await read<BulkRecord>(bulkQueryFacetsPath(signature));
   const value=record(data.facets||data) as Facets,found=data.matched==null?null:Number(data.matched);
   facetCache.set(signature,{facets:value,matched:found,at:deps.now()});if(facetCache.size>10)facetCache.delete(facetCache.keys().next().value!);
   if(!disposed&&currentEpoch===epoch&&signature===JSON.stringify(deps.adapter.normalize(draft.value.query))){facets.value=value;matched.value=found;}
@@ -134,7 +135,7 @@ export function useBulkCreate(deps:BulkCreateDependencies) {
  function parameters():BulkRecord{const schema=operation.value?.parameter_schema;return schema?.timezone_offset_min||record(schema?.properties).timezone_offset_min?{timezone_offset_min:new Date().getTimezoneOffset()}:{};}
  async function pollSelection(){
   if(!selection.value||!visible||disposed)return;const id=bulkId(selection.value.id),currentEpoch=epoch;
-  const result=await read<Selection>(`/selections/${encodeURIComponent(id)}?page_size=1`);
+  const result=await read<Selection>(bulkSelectionStatusPath(id));
   if(disposed||currentEpoch!==epoch||selection.value?.id!==id)return;
   selection.value={...selection.value,...result};saveSelection();
  }

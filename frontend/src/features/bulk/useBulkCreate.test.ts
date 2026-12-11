@@ -30,14 +30,15 @@ describe('批次创建 owner',()=>{
  ] as const)('从 %s 列表建批次时，条件、执行摘要、预览与固定名单使用同一套餐范围',async(view,chipLabel,summaryLabel)=>{
   const h=setup();
   const scope=h.deps.adapter.viewScope(view);
-  const query=h.deps.adapter.normalize({...scope,filters:{email:'example.test'}});
+  const query=h.deps.adapter.normalize({...scope,q:'note:"有 空格 +&"',filters:{email:'example.test'}});
   h.owner.applySeed(h.draft({query}));
   await h.owner.initialize();
   expect(h.owner.chips.value.find(chip=>chip.key==='plus_scope')?.label).toBe(chipLabel);
   expect(h.owner.scopeLabel.value).toContain(summaryLabel);
   expect(h.owner.scopeLabel.value).toContain('邮箱含「example.test」');
   const preview=h.calls.find(call=>call.path.startsWith('/query-facets'))!;
-  expect(JSON.parse(decodeURIComponent(preview.path.split('?query=')[1]!))).toMatchObject(scope);
+  expect(preview.path).toBe('/query-facets?query='+encodeURIComponent(JSON.stringify(query)));
+  expect(preview.options).toEqual({signal:expect.any(AbortSignal)});
   await h.owner.createBatch(true);
   expect(h.calls.find(call=>call.path==='/selections')?.body).toMatchObject({source:{kind:'query',query:scope}});
   h.owner.clearFilter('plus_scope');
@@ -80,6 +81,8 @@ describe('批次创建 owner',()=>{
  });
  it('固定名单保留大整数字符串及来源快照，按 ready revision 创建暂停批次',async()=>{
   const h=setup();const ids=['9007199254740993','9007199254740995'];const seed=h.draft({source:{kind:'ids',entity:'account',ids}});h.owner.applySeed(seed);ids.push('5');await h.owner.initialize();await h.owner.createBatch(true);
+  expect(h.calls.slice(-3).map(call=>call.path)).toEqual(['/selections','/selections/9007199254740993?page_size=1','/batches']);
+  expect(h.calls.at(-2)?.options).toEqual({signal:expect.any(AbortSignal)});
   const writes=h.calls.filter(call=>call.body);expect(writes.map(call=>call.path)).toEqual(['/selections','/batches']);expect(writes[0]!.body).toMatchObject({source:{kind:'ids',entity:'account',ids:['9007199254740993','9007199254740995']},parameters:{timezone_offset_min:new Date().getTimezoneOffset()},expected_config_revision:'r1'});
   expect(writes[1]!.body).toMatchObject({selection_id:'9007199254740993',selection_revision:2,execution:{max_concurrency:3,start_paused:true},expected_config_revision:'r1'});expect(h.callbacks.navigate).toHaveBeenCalledWith('detail',{batch_id:'9007199254740997'});expect(h.store.getItem('turb_bulk_selection_v1')).toBeNull();
  });
