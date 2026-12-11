@@ -3,22 +3,21 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'core/operations/error_labels.py'
 TARGET = ROOT / 'frontend/src/generated/task-error-labels.json'
 DIAGNOSTIC_TARGET = ROOT / 'frontend/src/generated/task-diagnostic-labels.json'
 
 
 def rendered_catalog() -> str:
-    spec = importlib.util.spec_from_file_location('task_error_labels', SOURCE)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    catalog = module.label_catalog()
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from core.operations.error_labels import label_catalog
+
+    catalog = label_catalog()
     labels = [catalog['fallback']]
     for field in ('codeLabels', 'causeCodeLabels', 'displayCodeLabels', 'categoryLabels'):
         labels.extend(catalog[field].values())
@@ -33,8 +32,6 @@ def main() -> int:
     parser.add_argument('--check', action='store_true', help='只验证已提交目录与源文件一致')
     args = parser.parse_args()
     content = rendered_catalog()
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
     from core.operations.diagnostics.catalog import DIAGNOSTIC_OPERATIONS, label_catalog
     from core.operations.diagnostics.labels import OPERATION_LABELS
     if DIAGNOSTIC_OPERATIONS - OPERATION_LABELS.keys():
