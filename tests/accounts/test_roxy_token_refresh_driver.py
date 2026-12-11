@@ -173,7 +173,8 @@ class RoxyRefreshDriverTests(unittest.TestCase):
                             stack.enter_context(item)
                         service._run_live_check(account_id=1, email=EMAIL, trigger="fixture", proxy=None,
                                                 force_refresh=True, refresh_driver="browser_roxy",
-                                                config_snapshot={"auth_raw_context_enabled": False}, operation_context=context)
+                                                config_snapshot={"auth_raw_context_enabled": False, "refresh_at_country": "JP"},
+                                                operation_context=context)
                         unknown = [call for call in context.remote_request_receipt.call_args_list
                                    if call.kwargs.get("outcome") == "unknown"]
                         self.assertTrue(unknown)
