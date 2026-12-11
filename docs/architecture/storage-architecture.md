@@ -50,6 +50,10 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 
 诊断保存在对应 Run。日常列表和详情读取落库快照，区分已有规范诊断和旧记录。显式更正与撤销单独记录修订和清单。查询历史 Run 时按它自身的标识读取。[读取状态](../../core/storage/operations/diagnostic_reads.py) · [修订与清单表](../../core/storage/operations/diagnostic_schema.py) · [诊断归一与证据](../../core/operations/diagnostics/normalize.py)
 
+### 任务中心历史归档
+
+历史仓储先扫描可归档的任务和空批次，再按有界分段读取快照。归档回读校验通过后，用独立短事务重新核对行版本、运行和资源状态，并在同一事务清理通过复核的记录。[候选扫描](../../core/storage/operations/history_candidates.py) · [分段查询](../../core/storage/operations/history_sections.py) · [归档与清理事务](../../core/storage/operations/history.py)
+
 ## 运行配置与启动配置
 
 启动参数清单在 `config/runtime.py`。数据库连接、实例的配置加密主密钥等从启动环境取得。数据库配置启用后，`runtime_config_values` 保存密文，`runtime_config_meta` 保存启用状态和版本，`runtime_config_history` 保存变更历史。进程配置观察器按版本应用变更。[配置门面](../../config/runtime.py) · [加密与事务](../../core/storage/runtime_config.py) · [配置观察](../../core/runtime/config_observer.py)

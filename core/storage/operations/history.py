@@ -3,8 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from time import monotonic
 
 from psycopg.errors import DeadlockDetected, LockNotAvailable, QueryCanceled, SerializationFailure
@@ -15,6 +14,20 @@ from core.operations import log_archive
 from core.storage import postgres
 from core.storage.operations import common, schema
 from core.storage.operations.common import _table as table
+from core.storage.operations.history_candidates import (  # noqa: F401
+    ScanPosition,
+    _candidate_page,
+    _candidates,
+    _eligible_batches,
+    _eligible_tasks,
+    _ids,
+)
+from core.storage.operations.history_sections import (  # noqa: F401
+    Section,
+    _crossed_task_ids,
+    _primary_event_versions,
+    _sections,
+)
 
 # File I/O has its own cancellation checkpoints. These deadlines apply only to SQL.
 _TX_SECONDS = 2.0
@@ -46,163 +59,6 @@ def _database():
             raise SnapshotChanged from exc
 
 
-def _eligible_tasks():
-    return f"""
-    SELECT task.id, task.batch_id, task.source_system, task.completed_at, task.xmin::text AS version
-    FROM {table('operation_tasks')} task
-    WHERE task.status IN ({common._TERMINAL_STATUS_SQL})
-      AND NOT (task.data ? 'bulk_target_round_id')
-      AND task.completed_at IS NOT NULL
-      AND task.completed_at < %s
-      AND NOT EXISTS (
-          SELECT 1 FROM {table('operation_runs')} uncertain_run
-          WHERE uncertain_run.task_id=task.id
-            AND task.task_type IN ('token_refresh', 'live_check')
-            AND uncertain_run.status='failed'
-            AND uncertain_run.result_summary->>'cause_code' IN ('password_change_required', 'password_page_error')
-            AND uncertain_run.result_summary->>'outcome'='request_unknown'
-      )
-      AND NOT EXISTS (
-          SELECT 1 FROM {table('operation_runs')} run
-          WHERE run.task_id=task.id
-            AND run.status IN ({common._ACTIVE_RUN_STATUS_SQL})
-      )
-      AND NOT (
-          task.source_system='registration_jobs'
-          AND EXISTS (
-              SELECT 1 FROM {table('registration_jobs')} source_task
-              WHERE source_task.id::text=task.source_id
-                AND source_task.status IN ({common._ACTIVE_RUN_STATUS_SQL})
-          )
-      )
-      AND NOT (
-          task.source_system='account_action_tasks'
-          AND EXISTS (
-              SELECT 1 FROM {table('account_action_tasks')} source_task
-              WHERE source_task.id::text=task.source_id
-                AND source_task.status IN ({common._ACTIVE_RUN_STATUS_SQL})
-          )
-      )
-      AND NOT EXISTS (
-          SELECT 1
-          FROM {table('account_operation_leases')} lease
-          JOIN {table('operation_runs')} run ON run.id=lease.run_id
-          WHERE run.task_id=task.id AND lease.expires_at >= now()
-      )
-      AND NOT EXISTS (
-          SELECT 1 FROM {table('operation_tasks')} child
-          WHERE child.id<>task.id
-            AND (child.parent_task_id=task.id OR child.root_task_id=task.id)
-      )
-      AND NOT EXISTS (
-          SELECT 1 FROM {table('operation_task_dependencies')} dependency
-          WHERE dependency.status<>'completed'
-            AND (
-              (
-                dependency.parent_source_system=task.source_system
-                AND dependency.parent_source_id IN (task.source_id, task.id::text)
-              ) OR (
-                dependency.child_source_system=task.source_system
-                AND dependency.child_source_id IN (task.source_id, task.id::text)
-              )
-            )
-      )
-      AND NOT EXISTS (
-          SELECT 1 FROM {table('operation_runs')} r JOIN {common._permit_table()} p ON p.run_id=r.id
-          WHERE r.task_id=task.id AND p.released_at IS NULL
-      )
-    """
-
-
-def _eligible_batches():
-    return f"""SELECT b.id, b.completed_at FROM {table('operation_batches')} b
-        WHERE b.status IN ({common._TERMINAL_STATUS_SQL}) AND b.completed_at < %s
-          AND b.source_system <> 'bulk_manager'
-          AND NOT EXISTS (SELECT FROM {table('operation_tasks')} t WHERE t.batch_id=b.id)
-          AND NOT EXISTS (SELECT FROM {table('operation_runs')} r WHERE r.batch_id=b.id)
-          AND NOT EXISTS (SELECT FROM {table('operation_batch_items')} i WHERE i.batch_id=b.id)
-          AND NOT EXISTS (SELECT FROM {table('operation_projection_queue')} q
-                          WHERE q.batch_id=b.id AND q.status IN ('queued','running'))"""
-
-
-def _ids(rows):
-    return [row['id'] for row in rows]
-
-
-@dataclass(frozen=True)
-class ScanPosition:
-    tasks: tuple[datetime, int] | None = None
-    batches: tuple[datetime, int] | None = None
-
-
-def _candidate_page(cur, relation, eligibility, alias, cutoff, limit, after):
-    # Evaluate the joins only for this page. A LIMIT after the joins can scan the
-    # entire protected history without returning a cursor before the SQL deadline.
-    sql = f"""SELECT id, completed_at FROM {table(relation)}
-        WHERE status IN ({common._TERMINAL_STATUS_SQL}) AND completed_at < %s"""
-    params = [cutoff]
-    if after:
-        sql += ' AND (completed_at, id) > (%s, %s)'
-        params.extend(after)
-    cur.execute(sql + ' ORDER BY completed_at,id LIMIT %s', (*params, limit))
-    page = cur.fetchall()
-    if not page:
-        return [], None
-    next_key = (page[-1]['completed_at'], page[-1]['id']) if len(page) == limit else None
-    cur.execute(eligibility + f' AND {alias}.id=ANY(%s) ORDER BY {alias}.completed_at,{alias}.id',
-                (cutoff, _ids(page)))
-    return cur.fetchall(), next_key
-
-
-def _candidates(cutoff, limit, after):
-    # These are only availability probes. Release every lock before reading payloads or writing files.
-    with _database() as conn, conn.cursor() as cur:
-        candidates, task_key = ([], None) if after and not after.tasks else _candidate_page(
-            cur, 'operation_tasks', _eligible_tasks(), 'task', cutoff, limit, after.tasks if after else None,
-        )
-        proposed = _ids(candidates)
-        if proposed:
-            runs = f"SELECT task_id,id FROM {table('operation_runs')} WHERE task_id=ANY(%s) ORDER BY id"
-            cur.execute(runs, (proposed,))
-            seen = {(r['task_id'], r['id']) for r in cur.fetchall()}
-            cur.execute(runs + ' FOR UPDATE SKIP LOCKED', (proposed,))
-            held = {(r['task_id'], r['id']) for r in cur.fetchall()}
-            busy = {task for task, _ in seen ^ held}
-            cur.execute(f"SELECT id FROM {table('operation_tasks')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE SKIP LOCKED",
-                        ([i for i in proposed if i not in busy],))
-            held_tasks = set(_ids(cur.fetchall()))
-            # A Run may have committed between probing Runs and locking their parents.
-            cur.execute(runs, (proposed,))
-            busy.update(task for task, _ in held ^ {(r['task_id'], r['id']) for r in cur.fetchall()})
-            busy.update(set(proposed) - held_tasks)
-        else:
-            busy = set()
-        batches, batch_key = ([], None) if after and not after.batches else _candidate_page(
-            cur, 'operation_batches', _eligible_batches(), 'b', cutoff, limit, after.batches if after else None,
-        )
-        proposed_batches = _ids(batches)
-        cur.execute(f"SELECT id FROM {table('operation_batches')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE SKIP LOCKED",
-                    (proposed_batches,))
-        empty_batches = _ids(cur.fetchall())
-    cursor = ScanPosition(task_key, batch_key) if task_key or batch_key else None
-    available = [r for r in candidates if r['id'] not in busy]
-    return available, empty_batches, len(busy) + len(proposed_batches) - len(empty_batches), cursor
-
-
-def _primary_event_versions(cur, task_ids):
-    """仅按已保存的四个主证据编号查询实表，同时核对事件的 Task 和 Run 归属。"""
-    cur.execute(f"""SELECT e.id, e.xmin::text AS version
-        FROM {table('operation_runs')} r
-        CROSS JOIN generate_series(0, 3) AS slot(i)
-        CROSS JOIN LATERAL (SELECT (r.diagnostic #> '{{basis,evidence_tokens}}')->>slot.i AS token) ref
-        JOIN {table('operation_events')} e ON e.run_id=r.id AND e.task_id=r.task_id AND e.id=CASE
-            WHEN ref.token ~ '^[1-9][0-9]{{0,18}}:[0-9a-f]{{32}}$'
-                AND pg_input_is_valid(split_part(ref.token, ':', 1), 'bigint')
-            THEN split_part(ref.token, ':', 1)::bigint END
-        WHERE r.task_id=ANY(%s) AND r.diagnostic IS NOT NULL""", (task_ids,))
-    return {row['id']: row['version'] for row in cur.fetchall()}
-
-
 def _event_piece(task_ids):
     """普通事件按原行数和字节限制取页，主证据随最后一段的 Run 归档。"""
     versions = []
@@ -228,101 +84,6 @@ def _event_piece(task_ids):
         # 只余主证据时即使超过普通页预算也要完成；Section.pages 依旧分多页读取正文。
         versions.extend(primary.items())
     return versions, False
-
-
-def _crossed_task_ids(cur, task_ids, event_ids, partial):
-    """Two independent FKs can disagree in legacy data. Preserve both owners of such a row."""
-    if not task_ids:
-        return set()
-    runs = table('operation_runs')
-    run_scope = f"SELECT id FROM {runs} WHERE task_id=ANY(%s)"
-    event_scope = 'child.id=ANY(%s)'
-    params = [event_ids]
-    if not partial:
-        event_scope += f' OR child.run_id IN ({run_scope})'
-        params.append(task_ids)
-    relations = [('operation_events', 'run_id', event_scope)]
-    if not partial:
-        for relation, column in (('operation_batch_items', 'run_id'),):
-            relations.append((relation, column, f'child.task_id=ANY(%s) OR child.{column} IN ({run_scope})'))
-            params.extend((task_ids, task_ids))
-    selects = [
-        f"""SELECT unnest(ARRAY[child.task_id,r.task_id]) AS id FROM {table(relation)} child
-            JOIN {runs} r ON r.id=child.{column}
-            WHERE ({scope}) AND child.task_id<>r.task_id""" for relation, column, scope in relations
-    ]
-    cur.execute(' UNION '.join(selects), params)
-    return set(_ids(cur.fetchall())).intersection(task_ids)
-
-
-@dataclass(frozen=True)
-class Section:
-    relation: str
-    where: str
-    params: tuple
-    keys: tuple = ('id',)
-
-    def version_sql(self):
-        if self.relation == 'operation_runs':
-            return "(r.xmin::text || ':' || r.diagnostic_revision::text)"
-        return 'r.xmin::text'
-
-    def versions(self, cur, *, lock=False, limit=None):
-        keys = ','.join(self.keys)
-        sql = f"SELECT {keys},{self.version_sql()} AS _version FROM {table(self.relation)} r WHERE {self.where} ORDER BY {keys}"
-        params = self.params
-        if limit is not None:
-            sql += ' LIMIT %s'
-            params = (*params, limit)
-        cur.execute(sql + (' FOR UPDATE OF r NOWAIT' if lock else ''), params)
-        return {self.key(row): row['_version'] for row in cur.fetchall()}
-
-    def key(self, row):
-        return tuple(row[k] for k in self.keys)
-
-    def pages(self):
-        # The database returns at most one page. Its connection is returned before the first yield.
-        end = None
-        keys = ','.join(self.keys)
-        while True:
-            where = self.where
-            params = self.params
-            if end is not None:
-                where += f" AND ({keys}) > ({','.join(['%s'] * len(end))})"
-                params = (*params, *end)
-            with _database() as conn, conn.cursor() as cur:
-                cur.execute(f"""WITH page AS MATERIALIZED (
-                    SELECT r.*,{self.version_sql()} AS _version,octet_length(row_to_json(r)::text) AS _bytes
-                    FROM {table(self.relation)} r WHERE {where} ORDER BY {keys} LIMIT %s
-                ), sized AS (SELECT page.*,sum(_bytes) OVER (ORDER BY {keys}) AS _total FROM page)
-                SELECT * FROM sized WHERE _total <= %s OR _total=_bytes ORDER BY {keys}""",
-                            (*params, _READ_ROWS, _PAGE_BYTES))
-                rows = cur.fetchall()
-            if not rows:
-                return
-            end = self.key(rows[-1])
-            yield rows
-
-
-def _sections(task_ids, batch_ids, event_ids):
-    run_scope = f"SELECT id FROM {table('operation_runs')} WHERE task_id=ANY(%s)"
-    related_run = f'run_id IN ({run_scope})'
-    dependency = f"""EXISTS (SELECT FROM {table('operation_tasks')} t WHERE t.id=ANY(%s)
-        AND ((r.parent_source_system=t.source_system AND r.parent_source_id IN (t.source_id,t.id::text))
-          OR (r.child_source_system=t.source_system AND r.child_source_id IN (t.source_id,t.id::text))))"""
-    return {
-        'tasks': Section('operation_tasks', 'id=ANY(%s)', (task_ids,)),
-        'runs': Section('operation_runs', 'task_id=ANY(%s)', (task_ids,)),
-        'events': Section('operation_events', 'id=ANY(%s) AND task_id=ANY(%s)', (event_ids, task_ids)),
-        'diagnostic_revisions': Section('operation_diagnostic_revisions', related_run, (task_ids,)),
-        'diagnostic_manifests': Section('operation_diagnostic_manifests', 'task_id=ANY(%s)', (task_ids,)),
-        'resources': Section('operation_resources', related_run, (task_ids,)),
-        'leases': Section('account_operation_leases', related_run, (task_ids,), ('run_id','account_id','resource_family')),
-        'batch_items': Section('operation_batch_items', 'task_id=ANY(%s)', (task_ids,)),
-        'batches': Section('operation_batches', 'id=ANY(%s)', (batch_ids,)),
-        'projection_queue': Section('operation_projection_queue', 'batch_id=ANY(%s)', (batch_ids,)),
-        'dependencies': Section('operation_task_dependencies', dependency, (task_ids,)),
-    }
 
 
 class Piece:
