@@ -843,12 +843,18 @@ def _run_live_check(
 
         probe_diagnostic = None
         if not force_refresh:
+            def publish_probe_result(probe_result):
+                # 上报中断时，收尾仍能读取已经得到的探测结果。
+                nonlocal result
+                result = probe_result
+
             result, probe_diagnostic = _probe_saved_access_token(
                 _SUBMISSION_ENTRY, saved_access_token=saved_access_token, saved_claims=saved_claims,
                 proxy=proxy, email=email, selected_live_check_driver=selected_live_check_driver,
                 operation_context=operation_context, auth_context_recorder=auth_context_recorder,
                 reporter=reporter, acquire_retry_route=acquire_retry_route,
                 acquire_explicit_route=acquire_explicit_route, current_route=lambda: route,
+                publish_result=publish_probe_result,
             )
 
         if result is None:
@@ -1097,8 +1103,8 @@ def _run_live_check(
             "proxy_used": route.get("proxy_used"),
         })
         writeback_ok = writeback._writeback_live_result(
-            _SUBMISSION_ENTRY, account_id, result, operation_context=operation_context,
-            refresh_boundary=refresh_boundary, save_result=save_result,
+            _SUBMISSION_ENTRY, account_id, result, operation_context=operation_context, current_boundary=lambda: refresh_boundary,
+            save_result=save_result,
         )
         if force_refresh:
             _report_refresh_finished(

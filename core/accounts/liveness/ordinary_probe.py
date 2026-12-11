@@ -19,6 +19,7 @@ def _probe_saved_access_token(
     acquire_retry_route: Callable[[int], str],
     acquire_explicit_route: Callable[[], str],
     current_route: Callable[[], dict],
+    publish_result: Callable[[dict], None],
 ) -> tuple[dict, dict]:
     """返回探测结果和原诊断，当前线路的所有权由执行方维护。"""
     result = None
@@ -72,6 +73,7 @@ def _probe_saved_access_token(
                     "validation_method": "access_token",
                     "live_check_driver": probe.get("live_check_driver") or selected_live_check_driver,
                 }
+                publish_result(result)
                 entry._append_log(
                     email,
                     f"[查活] accessToken 验证成功：HTTP {probe.get('http_status') or 200} "
@@ -160,6 +162,7 @@ def _probe_saved_access_token(
             "error": "账号没有 accessToken，请点击“刷新AT”后再查活",
             "validation_method": "access_token",
         }
+        publish_result(result)
         probe_diagnostic = {"error": "access_token_missing"}
         reporter.stage("access_token", "failed", result["error"], level="ERROR", detail={"validation_method": "access_token"})
 

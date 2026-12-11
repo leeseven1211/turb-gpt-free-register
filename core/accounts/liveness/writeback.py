@@ -21,7 +21,7 @@ def _save_live_result(entry, account_id: int, result: dict, *, email: str, opera
 
 
 def _writeback_live_result(
-    entry, account_id: int, result: dict, *, operation_context, refresh_boundary: dict | None, save_result,
+    entry, account_id: int, result: dict, *, operation_context, current_boundary, save_result,
 ) -> bool:
     """写回当前结果，再收口等待本地确认的刷新回执。"""
     try:
@@ -34,6 +34,7 @@ def _writeback_live_result(
     ):
         raise
     except Exception:
+        refresh_boundary = current_boundary()
         if refresh_boundary and refresh_boundary.get("pending_confirmation"):
             entry._record_refresh_receipt(
                 operation_context,
@@ -47,6 +48,7 @@ def _writeback_live_result(
                 },
             )
         raise
+    refresh_boundary = current_boundary()
     if refresh_boundary and refresh_boundary.get("pending_confirmation"):
         refresh_confirmed = entry._confirm_refresh_receipt(
             context=operation_context,

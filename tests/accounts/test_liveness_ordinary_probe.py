@@ -56,3 +56,43 @@ def test_rotated_probe_uses_current_route_and_leaves_final_release_to_worker():
     ]
     assert events.release_old.call_args == call(reason="live-check-7-preflight-rotate")
     assert events.release_final.call_args == call(reason="live-check-7")
+
+
+def test_successful_probe_result_is_visible_to_cleanup_if_stage_reporting_loses_the_lease():
+    import pytest
+
+    events = Mock()
+    route = SimpleNamespace(
+        proxy_url=None, public_dict=lambda: {"network_route": "direct"},
+        release=events.release,
+    )
+    events.accounts.mark_account_live_check_running.return_value = True
+    events.accounts.get_account.return_value = {"access_token": "fixture-at"}
+    events.probe.return_value = {"ok": True, "http_status": 200}
+    events.is_transport_failure.return_value = False
+    loss = service.account_task_store.OperationLeaseLost("合成的执行权丢失")
+
+    def report(stage, status, message, **_):
+        if (stage, status) == ("access_token", "success"):
+            raise loss
+
+    events.reporter.stage.side_effect = report
+    with (
+        patch.multiple(
+            service, db=events.accounts, _reporter=Mock(return_value=events.reporter),
+            _append_log=Mock(), run_probe=events.probe, token_claims=Mock(return_value={}),
+            _is_proxy_transport_failure=events.is_transport_failure,
+        ),
+        patch("core.proxy.account_routes.acquire_account_proxy", return_value=route),
+    ):
+        with pytest.raises(type(loss)) as caught:
+            service._run_live_check(
+                account_id=8, email="fixture@example.test", proxy=None, trigger="fixture",
+                config_snapshot={"auth_raw_context_enabled": False},
+            )
+
+    assert caught.value is loss
+    result = events.is_transport_failure.call_args.args[0]
+    assert result["ok"] and result["access_token"] == "fixture-at"
+    events.release.assert_called_once_with(reason="live-check-8")
+    events.accounts.update_account_liveness.assert_not_called()
