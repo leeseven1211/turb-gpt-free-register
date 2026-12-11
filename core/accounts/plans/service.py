@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import random
+import sys
 import threading
 import time
 import uuid
@@ -14,21 +15,27 @@ from config import proxy as proxy_cfg
 from config.schema import get_config_snapshot
 from core.operations.diagnostics.adapters import accounts_health
 from core.operations.runtime import OperationCancelled
-from core.operations import run_log as task_run_log
+from core.operations import run_log as task_run_log  # noqa: F401
 from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
-from core.accounts.plans import submission
+from core.accounts.plans import reporting, result_presentation, result_summary, submission
 from core.accounts.plans.client import check_account_plan
 from core.accounts.plans.promotion import (
-    normalize_duration_num_periods, normalize_duration_period, primary_plan_promotion,
-    promotion_label, sanitize_promotion_text,
+    normalize_duration_num_periods as normalize_duration_num_periods,
+    normalize_duration_period as normalize_duration_period,
+    primary_plan_promotion as primary_plan_promotion,
+    promotion_label as promotion_label,
+    sanitize_promotion_text as sanitize_promotion_text,
 )
+from core.accounts.plans.result_summary import _checkout_summary as _checkout_summary
 from core.operations.reporter import TaskReporter
 from core.operations.executor import configured_workers, operation_log_context
 from core.operations.executor import executor as _ACCOUNT_EXECUTOR
 from core.accounts.liveness.service import LIVE_CONFIG_ALLOWLIST
 
 logger = logging.getLogger('core.plan_check_service')
+# 新模块沿用套餐查询原入口的 Reporter 和展示绑定。
+_REPORTING_OWNER = sys.modules[__name__]
 
 
 def _int_setting(name: str, default: int, lower: int, upper: int) -> int:
@@ -118,84 +125,12 @@ def _captured_proxy_source(purpose: str) -> str | None:
         return None
 
 
-class _ReporterAdapter:
-    """Route the established reporter calls to a native operation context."""
-
+class _ReporterAdapter(reporting.ReporterAdapter):
     def __init__(self, task_id: int | None, context=None, *, finish_operation: bool = True,
                  diagnostic_result: dict | None = None):
-        self._legacy = TaskReporter(task_id) if context is None else None
-        self._context = context
-        self._finish_operation = finish_operation
-        self._diagnostic_result = diagnostic_result
-
-    def start(self, message: str = "开始执行") -> None:
-        if self._context is None:
-            self._legacy.start(message)
-        else:
-            self._native_report("preflight", state="running", message=message)
-
-    def _native_report(self, stage: str, **event):
-        task_run_log.set_current_stage(
-            stage, task_id=getattr(self._context, "task_id", None),
-            run_id=getattr(self._context, "run_id", None),
-        )
-        result = self._context.report(stage=stage, **event)
-        if isinstance(result, dict):
-            task_run_log.set_current_stage(
-                stage,
-                event_id=result.get("event_id", result.get("id")),
-                event_uuid=result.get("event_uuid"),
-                source_event_id=result.get("source_event_id"),
-                source_system=result.get("source_system"),
-                main_step_id=result.get("main_step_id"),
-            )
-        return result
-
-    def stage(self, stage: str, state: str, message: str, **kwargs) -> None:
-        if self._context is None:
-            self._legacy.stage(stage, state, message, **kwargs)
-        else:
-            self._native_report(stage, state=state, message=message, **kwargs)
-
-    def note(self, message: str, *, stage: str = "event", **kwargs) -> None:
-        if self._context is None:
-            self._legacy.note(message, stage=stage, **kwargs)
-        else:
-            self._native_report(stage, message=message, **kwargs)
-
-    def resource(self, event_type: str, message: str, *, stage: str = "network", **kwargs) -> None:
-        if self._context is None:
-            self._legacy.resource(event_type, message, stage=stage, **kwargs)
-        else:
-            self._native_report(stage, message=message, event_type=event_type, **kwargs)
-
-    def finish(self, *, status: str, message: str, **kwargs) -> None:
-        diagnostic = kwargs.get("diagnostic")
-        if self._diagnostic_result is not None and diagnostic:
-            self._diagnostic_result.update(diagnostic)
-        if not self._finish_operation:
-            self.stage(
-                "plan_check", "success" if status in {"success", "partial_success"} else "failed",
-                message, detail={
-                    "status": status,
-                    **({"partial_success": True} if status == "partial_success" else {}),
-                    **dict(kwargs.get("result_summary") or {}),
-                },
-            )
-            return
-        if self._context is None:
-            self._legacy.finish(status=status, message=message, **kwargs)
-            return
-        summary = dict(kwargs.get("result_summary") or {})
-        for key in ("route", "validation_method"):
-            if kwargs.get(key) is not None:
-                summary[key] = kwargs[key]
-        self._context.finish(
-            status=status,
-            message=message,
-            error=kwargs.get("error"),
-            result_summary=summary,
-            diagnostic=diagnostic,
+        super().__init__(
+            _REPORTING_OWNER, task_id, context,
+            finish_operation=finish_operation, diagnostic_result=diagnostic_result,
         )
 
 
@@ -351,117 +286,26 @@ def _query_account_plan(
 
 def _plan_query_record(result: dict, *, phase: str) -> dict:
     """逐次保存已脱敏活动信息，首次响应不会被注册复查覆盖。"""
-    record = {
-        "phase": phase,
-        "ok": bool(result.get("ok")),
-        "http_status": result.get("http_status"),
-        "checked_at": result.get("checked_at"),
-        "current_plan_type": result.get("current_plan_type"),
-    }
-    if not result.get("ok"):
-        record["error"] = sanitize_promotion_text(result.get("error"))
-    for key in ("account_promotions", "promotion_query_snapshot"):
-        if key in result:
-            record[key] = result[key]
-    return record
+    return reporting._plan_query_record(_REPORTING_OWNER, result, phase=phase)
 
 
 def _record_promotion_queries(reporter, result: dict) -> None:
     """每次响应单独写入任务事件，证据保持扁平以兼容日志深度限制。"""
-    records = result.get("promotion_query_history")
-    if not isinstance(records, list):
-        records = [_plan_query_record(result, phase="initial")]
-    for record in records:
-        detail = {key: value for key, value in record.items() if key != "promotion_query_snapshot"}
-        snapshot = record.get("promotion_query_snapshot")
-        if isinstance(snapshot, dict):
-            detail.update(snapshot)
-        reporter.note(
-            "已保存套餐优惠响应记录", stage="plan_check",
-            event_type="promotion.query.recorded", detail=detail,
-        )
+    return reporting._record_promotion_queries(_REPORTING_OWNER, reporter, result)
 
 
 def _plan_promotion_log_summary(result: dict) -> str:
     """只概述本次响应，缺少套餐记录时不能推断为无优惠。"""
-    raw = result.get("account_promotions")
-    promotions = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
-    summaries = []
-    for plan, label in (("team", "Team"), ("plus", "Plus"), ("go", "Go")):
-        items = [item for item in promotions if item.get("plan") == plan]
-        if not items:
-            description = "未记录"
-        else:
-            selected = primary_plan_promotion(items, plan)
-            if selected.get("kind") not in {"free_trial", "discount", "other_promo", "none"}:
-                description = "活动未识别"
-            else:
-                description = promotion_label({f"plus_promo_{key}": selected.get(key) for key in (
-                    "kind", "discount_percentage", "duration_num_periods", "duration_period",
-                )})
-                if selected.get("kind") == "other_promo":
-                    periods = normalize_duration_num_periods(selected.get("duration_num_periods"))
-                    period = normalize_duration_period(selected.get("duration_period"))
-                    unit = {"day": "天", "week": "周", "month": "个月", "year": "年"}.get(
-                        (period or "").lower(), period,
-                    )
-                    if periods is not None and unit:
-                        description += f" {periods} {unit}"
-        summaries.append(f"{label}：{description}")
-    return "；".join(summaries)
-
-
-def _checkout_summary(result: dict) -> dict:
-    """套餐成功与支付预检成功分别统计，半价不按零金额判断成功。"""
-    items = [item for item in (result.get("account_promotions") or []) if isinstance(item, dict)
-             and item.get("plan") == "plus" and item.get("checkout_status") in {"success", "failed", "skipped"}
-             and not item.get("stale")]
-    succeeded = sum(item.get("checkout_status") == "success" for item in items)
-    failed = sum(item.get("checkout_status") != "success" for item in items)
-    return {"checkout_check_count": len(items), "checkout_success_count": succeeded,
-            "checkout_failed_count": failed}
+    return result_presentation._plan_promotion_log_summary(_REPORTING_OWNER, result)
 
 
 def _checkout_message(result: dict) -> str:
-    counts = _checkout_summary(result)
-    return (f"；支付预检 {counts['checkout_success_count']}/{counts['checkout_check_count']} 成功"
-            if counts["checkout_check_count"] else "")
+    return result_summary._checkout_message(_REPORTING_OWNER, result)
 
 
 def _plan_result_summary(result: dict) -> dict:
     """把套餐结果和活动证据写入每次任务，避免账号快照更新后丢失历史。"""
-    keys = (
-        "http_status", "current_plan_type", "plus_trial_eligible",
-        "plus_discount_eligible", "plus_promo_kind", "plus_promo_discount_percentage",
-        "plus_promo_duration_num_periods", "plus_promo_duration_period",
-        "checked_at", "token_expires_at", "plan_check_countries", "plan_check_partial",
-        "country_success_count", "country_total_count", "failed_countries", "auto_refresh_at",
-    )
-    summary = {
-        "ok": bool(result.get("ok")),
-        "cancelled": result.get("cancelled") is True,
-        **{key: result.get(key) for key in keys},
-    }
-    from core.bulk_operations.plan_report_evidence import plan_report_snapshot
-    summary["plan_report_evidence"] = plan_report_snapshot(result)
-    if result.get("ok") is not True:
-        from core.accounts.plans.errors import classify_plan_failure
-        issue = classify_plan_failure(result, local_check_observed=True).get("code")
-        if issue in {"token_missing", "token_local_expired", "token_http_401"}:
-            summary["plan_at_issue"] = issue
-    summary.update(_checkout_summary(result))
-    from core.accounts.plans.errors import country_failures_from_summary
-    summary["country_failures"] = country_failures_from_summary(result)
-    for key in ("account_promotions", "promotion_query_snapshot"):
-        if key in result:
-            summary[key] = result[key]
-    if isinstance(result.get("promotion_query_history"), list):
-        # 完整证据按响应保存在独立任务事件中，摘要只保存查询索引。
-        summary["promotion_query_history"] = [
-            {key: record.get(key) for key in ("phase", "country", "ok", "http_status", "checked_at", "current_plan_type")}
-            for record in result["promotion_query_history"]
-        ]
-    return summary
+    return result_summary._plan_result_summary(_REPORTING_OWNER, result)
 
 
 def _observe_plan_writeback(save, *, result: dict, diagnostic: dict):
@@ -711,10 +555,7 @@ def _run_country_plan_checks(
                     rows, progress = plan_countries.update_country_progress(
                         account_id, country, progress, action="auth_retry", fence=fence,
                     )
-            query_detail = dict(records[0])
-            snapshot = query_detail.pop("promotion_query_snapshot", None)
-            if isinstance(snapshot, dict):
-                query_detail.update(snapshot)
+            query_detail = result_presentation.country_query_detail(records[0])
             reporter.note(
                 (f"{country} 套餐查询成功：{_plan_promotion_log_summary(answer)}"
                  if answer.get("ok") else f"{country} 套餐查询失败，继续其他国家"),
@@ -739,16 +580,7 @@ def _run_country_plan_checks(
         lambda: plan_countries.save_country_summary(account_id, result, fence=fence),
         result=result, diagnostic=writeback_diagnostic,
     )
-    count = result["country_success_count"]
-    message = f"国家查询完成：{count}/{len(countries)} 成功"
-    if result["failed_countries"]:
-        message += "；失败国家：" + "、".join(result["failed_countries"])
-    message += _checkout_message(result)
-    message += "\n" + "\n".join(
-        f"{row['country']}：{_plan_promotion_log_summary(row.get('result') or {})}"
-        if row.get("status") == "success" else f"{row['country']}：本次查询失败"
-        for row in rows
-    )
+    message = result_presentation.country_completion_message(_REPORTING_OWNER, result, countries, rows)
     task_status = ("partial_success" if result["ok"] and (result["plan_check_partial"] or _checkout_summary(result)["checkout_failed_count"])
                    else "success" if result["ok"] else "failed")
     if any_plan_queried:
@@ -756,16 +588,7 @@ def _run_country_plan_checks(
             "plan_check",
             "success" if result["ok"] else "failed",
             message,
-            detail={
-                **{key: result.get(key) for key in (
-                    "current_plan_type", "checked_at", "plan_check_countries", "country_success_count",
-                    "country_total_count", "failed_countries", "account_promotions",
-                )},
-                "country_results": [{key: row.get(key) for key in (
-                    "country", "status", "checked_at", "http_status", "error",
-                )} for row in rows],
-                **({"partial_success": True} if task_status == "partial_success" else {}),
-            },
+            detail=result_presentation.country_completion_detail(result, rows, task_status),
         )
     summary = _plan_result_summary(result)
     reporter.finish(status=task_status, message=message,
