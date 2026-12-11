@@ -28,6 +28,8 @@
 - 普通 Rust 刷新可配置专用产物 `TURB_SENTINEL_RS_REFRESH_BIN` / `SENTINEL_RS_REFRESH_BIN`；注册、改密和严格回放继续使用原产物。[刷新选择](../../core/kernels/rust/sentinel_rs/bridge.py)
 - 本地托管切换从项目根目录运行 `python3 tools/deploy.py local --sentinel-binary <包外绝对路径>` 预览，核对后沿用参数加 `--apply`，再运行 `--check`。[部署与回退](../../docs/deployment/operations.md)
 
+`build.rs` 按有序的 Cargo 文件、构建脚本和 `src/` 中源码与 JSON 的路径及内容生成 `device-build.txt`。严格回放会核对这份构建指纹，内核文件的路径调整也会改变该值。[指纹生成](build.rs) · [内核设备信息](src/device.rs)
+
 ## 验证入口
 
 - 本目录的 `target/release/sentinel-rs register -n 1` 默认输出 dry-run 请求计划；版本及离线检查不能替代真实业务验收。

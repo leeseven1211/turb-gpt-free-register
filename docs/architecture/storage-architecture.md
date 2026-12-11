@@ -36,6 +36,8 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 
 跨表写入由当前业务操作持有事务。仓储按已有顺序加锁、读写，并使用调用方传来的连接。账号批量入队在同一次提交中完成阶段占用、批次和 Task/Run 写入，新增任务提交后才唤醒 worker。[账号批量受理](../../core/accounts/bulk_submission.py) · [账号受理仓储](../../core/storage/accounts/bulk_submission.py)
 
+任务协调器持有一份原执行责任注册簿和共享锁。准入在仓储的认领事务中复核范围，事务提交后才登记本地责任。回执与资源交接使用原执行身份，域扫描与线程启停复用协调器的状态与排空预算。[结算入口](../../core/operations/settlement.py) · [准入](../../core/operations/settlement_admission.py) · [回执与对账](../../core/operations/settlement_transitions.py) · [启停](../../core/operations/settlement_lifecycle.py)
+
 账号筛选的字段、允许值和标签由一份元数据声明。`core/accounts/query.py` 规范化请求，领域 SQL 编译范围。列表、状态轮询、分面和批量固定名单复用账号查询规则。[字段声明](../../contracts/account_filters.py) · [查询契约](../../core/accounts/query.py) · [SQL 条件](../../core/storage/accounts/query.py) · [列表与状态读取](../../core/storage/admin_repository.py)
 
 ### 优惠查询投影
