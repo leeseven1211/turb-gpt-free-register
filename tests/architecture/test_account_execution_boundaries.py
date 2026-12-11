@@ -9,6 +9,10 @@ ROOT = Path(__file__).resolve().parents[2]
 EXECUTION_MODULES = (
     "operation_results", "operation_lifecycle", "operation_receipts", "operation_result_projection",
     "operation_routes", "setup_execution", "completion_execution", "completion_dependencies",
+    "completion_execution_state", "completion_child_submission", "completion_inline_setup", "completion_handoff",
+    "liveness/execution", "liveness/execution_preflight", "liveness/execution_auth_context",
+    "liveness/execution_reporting", "liveness/execution_cleanup", "liveness/execution_failures",
+    "liveness/execution_routes", "liveness/refresh_execution", "liveness/refresh_fallback",
 )
 
 
