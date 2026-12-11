@@ -22,6 +22,14 @@ from .settlement_contracts import (
     OperationSettlementPending, SettlementIntent, _freeze, same_intent, thaw, classify_failure,
 )
 
+from .settlement_resource_evidence import (
+    _lease_confirmed as _lease_confirmed,
+    _confirmed as _confirmed,
+    _cleanup_confirmed as _cleanup_confirmed,
+    _resources_pending as _resources_pending,
+    _precleanup_pending as _precleanup_pending,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -229,26 +237,6 @@ def callback_exited(execution):
             item.callback_exited = True
             _update_admission()
             _CONDITION.notify_all()
-
-
-def _lease_confirmed(lease):
-    # Native lease state is changed under its own lock, which deliberately spans
-    # database I/O. Read the atomically assigned state without taking that lock.
-    data = vars(lease)
-    confirmed = (data.get("_state") == "release_confirmed"
-                 or data.get("release_confirmed") is True
-                 or data.get("released") is True or data.get("_released") is True)
-    heartbeat = data.get("_heartbeat_thread")
-    return bool(confirmed and (heartbeat is None or not heartbeat.is_alive()))
-
-
-def _confirmed(resource, result=None):
-    if result is False:
-        return False
-    data = vars(resource)
-    return bool(data.get("release_confirmed") is True
-                or data.get("released") is True or data.get("_released") is True
-                or result is True)
 
 
 def register_lease(execution, lease, *, scope_kind="final"):
@@ -682,12 +670,6 @@ def settle(execution, intent, submit):
     return _submit_once(item)
 
 
-def _resources_pending(item):
-    return (any(not _lease_confirmed(lease) for lease, _ in item._leases)
-            or any(cleanup.blocking and not _cleanup_confirmed(cleanup) for cleanup in item._cleanups)
-            or item._durable_pending)
-
-
 def cleanup_handoff_ready(ticket):
     """Prove local ownership transfer for this exact persisted obligation."""
     if not isinstance(ticket, Mapping):
@@ -730,19 +712,6 @@ def superseded_handoff_ready(origin):
         if origin.get("request_digest", item.intent.request_digest) != item.intent.request_digest:
             return False
         return all(not cleanup.blocking or _cleanup_confirmed(cleanup) for cleanup in item._cleanups)
-
-
-def _cleanup_confirmed(cleanup):
-    return cleanup.confirmed or _confirmed(cleanup.handle)
-
-
-def _precleanup_pending(item):
-    return (any(cleanup.before_transition and not _cleanup_confirmed(cleanup)
-                for cleanup in item._cleanups)
-            or bool(item.intent is not None
-                    and item.intent.origin.get("lease_requirement") == "step_release_unconfirmed"
-                    and any(kind == "step" and not _lease_confirmed(lease)
-                            for lease, kind in item._leases)))
 
 
 def _run_cleanups(item, *, before_transition):
