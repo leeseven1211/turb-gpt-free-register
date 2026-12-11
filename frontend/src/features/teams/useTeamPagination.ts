@@ -38,12 +38,12 @@ export function useTeamPagination(
   }
 
   async function readPage<Response extends { total: number }>(
-    fetch: (page: number) => Promise<Response>,
+    readPageAt: (page: number) => Promise<Response>,
     isCurrent: () => boolean,
     options: { silent?: boolean; clearRows(): void },
   ): Promise<{ response: Response; outOfRange: boolean } | undefined> {
     const { page, pageSize } = query;
-    const first = await fetch(page);
+    const first = await readPageAt(page);
     if (!isCurrent()) return;
     const lastPage = getPageCount(first.total, pageSize);
     if (page <= lastPage) return { response: first, outOfRange: false };
@@ -51,7 +51,7 @@ export function useTeamPagination(
     query.page = lastPage;
     let response: Response;
     try {
-      response = await fetch(lastPage);
+      response = await readPageAt(lastPage);
     } catch (error) {
       if (isCurrent()) {
         if (options.silent) query.page = page;
