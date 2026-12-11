@@ -40,6 +40,53 @@ def operation_data(
     }
 
 
+def _missing_access_token_error(account: dict, *, submission_failed: bool = False) -> dict:
+    """构造缺少刷新 AT 时的本地分类回执，不触发注册或远程认证。"""
+    imported = str(account.get("email_source") or "").strip().lower() == "manual_import"
+    if imported:
+        reason = "此账号尚无访问令牌（AT），当前无法在 Turb 刷新。"
+        result = {"error_code": "imported_account_missing_access_token", "error": reason}
+    else:
+        result = {
+            "not_registered": True,
+            "error": "账号没有现有 access_token，拒绝刷新 AT；请先完成账号注册或执行注册续跑",
+        }
+    if submission_failed:
+        result.pop("not_registered", None)
+        result.update(reason=result["error"], submission_failed=True)
+    return result
+
+
+def _numeric_batch_id(value: str | int | None) -> int | None:
+    try:
+        return int(value) if value is not None and str(value).strip().isdigit() else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _native_response(submitted: dict, *, task_type: str, account_id: int, email: str, trigger: str) -> dict:
+    accepted = bool(submitted.get("accepted"))
+    response = {
+        "accepted": accepted,
+        # A newly created or idempotently reused item is accepted, not busy.
+        # The gateway's busy rejection is the only conflict signal.
+        "busy": bool(submitted.get("busy")) and not accepted,
+        "account_id": account_id,
+        "email": email,
+        "status": submitted.get("status") or ("queued" if accepted else "failed"),
+        "trigger": trigger,
+        "task_type": task_type,
+        "task_id": submitted.get("task_id"),
+        "run_id": submitted.get("run_id"),
+        "source_system": submitted.get("source_system"),
+        "source_id": submitted.get("source_id"),
+        "reused": bool(submitted.get("reused")),
+    }
+    if submitted.get("error"):
+        response["error"] = submitted["error"]
+    return response
+
+
 def prepare_bulk_refresh(account: Mapping, *, snapshot: dict, availability: dict) -> tuple[str | None, dict]:
     """使用相同驱动完成资格检查和本轮入队，按驱动复用部署检查。"""
     if not has_access_token(account):

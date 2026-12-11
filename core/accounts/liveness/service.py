@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import threading
 import time
 import uuid
@@ -19,11 +18,35 @@ from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
 from core.accounts.liveness import submission
 from core.accounts.liveness.protocol.legacy import check_account_liveness, log_path
+from core.accounts.liveness.refresh_outcomes import (
+    _is_proxy_transport_failure,
+    _mark_refresh_reconcile_required,
+    _refresh_exception_is_unknown,
+    _refresh_result_before_remote_boundary,
+    _refresh_result_is_no_mail,
+    _refresh_result_is_rejected,
+    _refresh_result_is_temporary_mailbox_failure,
+    _refresh_result_is_unknown,
+    _refresh_result_not_submitted,
+    _unknown_refresh_response_observed,
+)
+from core.accounts.liveness.result_projection import (
+    _SAFE_AUTH_DIAGNOSTIC_OPERATIONS as _SAFE_AUTH_DIAGNOSTIC_OPERATIONS,
+    _SAFE_AUTH_FAILURE_KINDS as _SAFE_AUTH_FAILURE_KINDS,
+    _SAFE_REFRESH_CAUSE_CODES as _SAFE_REFRESH_CAUSE_CODES,
+    _attach_auth_projection,
+    _safe_refresh_auth_diagnostics,
+    _safe_refresh_cause_code,
+)
+from core.accounts.liveness.submission import (
+    _missing_access_token_error as _missing_access_token_error,
+    _native_response as _native_response,
+    _numeric_batch_id as _numeric_batch_id,
+)
 from core.operations.reporter import TaskReporter
 from core.accounts.plans.client import check_account_plan, token_claims
 from core.accounts.liveness.router import LiveCheckDriverError, resolve_driver, run_probe
 from core.auth.protocol.openai_auth import detect_account_unusable_text
-from core.auth.challenge import auth_result_for_operation
 from core.operations.executor import configured_workers, operation_log_context
 from core.operations.executor import executor as _EXECUTOR
 
@@ -83,23 +106,6 @@ def _snapshot_value(snapshot, key: str, default=None):
     if isinstance(snapshot, dict) and key in snapshot:
         return snapshot[key]
     return default
-
-
-def _missing_access_token_error(account: dict, *, submission_failed: bool = False) -> dict:
-    """构造缺少刷新 AT 时的本地分类回执，不触发注册或远程认证。"""
-    imported = str(account.get("email_source") or "").strip().lower() == "manual_import"
-    if imported:
-        reason = "此账号尚无访问令牌（AT），当前无法在 Turb 刷新。"
-        result = {"error_code": "imported_account_missing_access_token", "error": reason}
-    else:
-        result = {
-            "not_registered": True,
-            "error": "账号没有现有 access_token，拒绝刷新 AT；请先完成账号注册或执行注册续跑",
-        }
-    if submission_failed:
-        result.pop("not_registered", None)
-        result.update(reason=result["error"], submission_failed=True)
-    return result
 
 
 def _resolve_at_refresh_country(*, account_id: int, email: str, config_snapshot: dict | None) -> str:
@@ -251,316 +257,6 @@ def _checkpoint(context, message: str = "用户手动停止维护任务") -> Non
             raise OperationCancelled(message)
 
 
-_SAFE_REFRESH_CAUSE_CODES = frozenset({
-    "access_token_missing", "account_deactivated", "auth_page_unknown",
-    "auth_route_rejected", "email_otp_failed", "email_otp_send_failed",
-    "mfa_code_missing", "mfa_factor_missing", "mfa_issue_challenge_failed",
-    "mfa_issue_challenge_invalid_response", "mfa_rejected", "mfa_secret_invalid",
-    "mfa_secret_missing", "mfa_verify_failed", "mfa_verify_invalid_response",
-    "network_preflight_failed", "oauth_callback_failed", "oauth_callback_rejected", "password_missing",
-    "password_rejected", "password_rejected_email_fallback_failed",
-    "password_result_unknown", "password_sentinel_failed", "password_change_required", "password_page_error",
-    "auth_operation_timeout", "auth_context_missing",
-    "roxy_password_prepare_timeout",
-    "password_verify_failed", "password_verify_invalid_response",
-    "password_login_unavailable", "email_verification_required",
-    "passwordless_fallback_unavailable", "protocol_network_error",
-    "protocol_v2_unknown_error", "protocol_v3_unknown_error", "protocol_rust_unknown_error",
-    "refresh_driver_exception", "refresh_result_invalid",
-    "refresh_cancelled", "refresh_local_commit_failed", "remote_response_missing",
-    "roxy_not_configured", "roxy_profile_open_failed", "roxy_driver_attach_failed",
-    "roxy_navigation_failed", "roxy_login_failed", "roxy_session_fetch_failed",
-    "roxy_authenticated_callback_failed", "email_submit_unconfirmed", "email_otp_no_mail",
-    "roxy_proxy_tunnel_failed",
-    "roxy_login_page_not_ready", "roxy_login_page_timeout",
-    "roxy_login_preflight_timeout", "roxy_login_preflight_failed",
-    "password_entry_navigation_failed", "profile_completion_required",
-    "identity_mismatch", "identity_unconfirmed", "account_reference_mismatch",
-    "workspace_ambiguous", "workspace_missing", "account_profile_required",
-    "untrusted_auth_url", "auth_challenge_loop", "cached_session_network_failed",
-    "cached_session_http_failed", "cached_session_invalid_response",
-    "auth_redirect_invalid", "auth_redirect_limit", "auth_navigation_failed",
-    "session_fetch_failed", "session_invalid_response",
-    "email_otp_validate_failed", "email_otp_validate_invalid_response",
-    "workspace_select_failed", "workspace_select_invalid_response",
-    "access_token_expired", "auth_context_ambiguous", "session_identity_mismatch",
-    "at_refresh_network_budget_exhausted",
-})
-_SAFE_AUTH_DIAGNOSTIC_OPERATIONS = frozenset({
-    "email_otp", "email_otp_send", "email_otp_validate", "workspace_select", "mfa_issue_challenge", "mfa_verify",
-    "network_preflight", "password_email_fallback", "password_verify", "password_sentinel", "password_login",
-    "protocol_v2_auth", "protocol_v3_auth", "session_reuse", "oauth_callback", "session_fetch",
-    "roxy_open", "roxy_driver", "roxy_navigation", "roxy_login", "roxy_email_otp", "roxy_session", "roxy_callback",
-})
-_SAFE_AUTH_FAILURE_KINDS = frozenset({
-    "fallback_failed", "http_error", "imap_error", "invalid_code", "manual_timeout",
-    "no_mail", "mailbox_error", "otp_error", "rejected", "runtime_exception", "transport_error",
-    "unconfirmed", "invalid_response", "missing_token", "identity_mismatch", "token_expired",
-    "redirect_invalid", "redirect_limit",
-})
-
-
-def _safe_refresh_cause_code(result: dict | None) -> str | None:
-    """只保存协议适配器定义的稳定码，不能把异常原文当作原因码。"""
-    value = result if isinstance(result, dict) else {}
-    for key in ("error_code", "error"):
-        code = str(value.get(key) or "").strip().lower()
-        if code in _SAFE_REFRESH_CAUSE_CODES:
-            return code
-    return None
-
-
-def _safe_refresh_auth_diagnostics(value: object) -> dict | None:
-    """把认证诊断限制为无凭据的字段和值，再写入任务事件和摘要。"""
-    if not isinstance(value, dict):
-        return None
-    safe: dict = {}
-    from core.network.response_diagnostics import safe_auth_error, safe_response_headers
-    from core.accounts.liveness.protocol.otp_diagnostics import MAILBOX_ERROR_CODES, OTP_OPERATIONS, TRANSPORT_EXCEPTION_TYPES
-
-    auth_error = safe_auth_error(value.get("auth_error"))
-    headers = safe_response_headers(value.get("response_headers"))
-    if auth_error:
-        safe["auth_error"] = auth_error
-    diagnostic_operation = value.get("cause_operation") or value.get("operation")
-    diagnostic_kind = value.get("cause_failure_kind") or value.get("failure_kind")
-    if diagnostic_operation == "oauth_callback" and diagnostic_kind == "rejected":
-        raw_error = value.get("auth_error")
-        if isinstance(raw_error, dict) and raw_error.get("code") in {
-            "OAuthCallback", "OAuthSignin", "Configuration", "AccessDenied", "invalid_state", "invalid_grant",
-        }:
-            safe["auth_error"] = {"code": raw_error["code"]}
-    if headers:
-        safe["response_headers"] = headers
-    for key in ("operation", "cause_operation"):
-        text = str(value.get(key) or "").strip()
-        if text in _SAFE_AUTH_DIAGNOSTIC_OPERATIONS:
-            safe[key] = text
-    for key in ("failure_kind", "cause_failure_kind"):
-        text = str(value.get(key) or "").strip()
-        if text in _SAFE_AUTH_FAILURE_KINDS:
-            safe[key] = text
-    cause_code = str(value.get("cause_code") or "").strip()
-    if cause_code in _SAFE_REFRESH_CAUSE_CODES:
-        safe["cause_code"] = cause_code
-    exception_type = str(value.get("exception_type") or "").strip()
-    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", exception_type):
-        safe["exception_type"] = exception_type
-    if diagnostic_operation in OTP_OPERATIONS:
-        mailbox_code = value.get("mailbox_error_code")
-        if isinstance(mailbox_code, str) and mailbox_code in MAILBOX_ERROR_CODES:
-            safe["mailbox_error_code"] = mailbox_code
-        transport_type = value.get("transport_exception_type")
-        if isinstance(transport_type, str) and transport_type in TRANSPORT_EXCEPTION_TYPES:
-            safe["transport_exception_type"] = transport_type
-    if diagnostic_operation in {"roxy_navigation", "roxy_login", "roxy_email_otp", "roxy_session", "roxy_callback"}:
-        network_error = value.get("network_error")
-        if isinstance(network_error, str) and network_error in {
-            "ERR_TUNNEL_CONNECTION_FAILED", "ERR_PROXY_CONNECTION_FAILED", "ERR_CONNECTION_RESET",
-            "ERR_CONNECTION_CLOSED", "ERR_CONNECTION_REFUSED", "ERR_CONNECTION_TIMED_OUT", "ERR_TIMED_OUT",
-            "ERR_NAME_NOT_RESOLVED", "ERR_DNS_TIMED_OUT", "ERR_SSL_PROTOCOL_ERROR",
-            "ERR_CERT_AUTHORITY_INVALID", "ERR_CERT_DATE_INVALID", "ERR_HTTP2_PROTOCOL_ERROR",
-            "ERR_HTTP2_PING_FAILED", "Failed to fetch",
-        }:
-            safe["network_error"] = network_error
-        if value.get("transport_kind") in {"proxy", "connection", "timeout", "dns", "tls", "certificate"}:
-            safe["transport_kind"] = value["transport_kind"]
-    status = value.get("http_status")
-    if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
-        safe["http_status"] = status
-    if isinstance(value.get("response_observed"), bool):
-        safe["response_observed"] = value["response_observed"]
-    curl_code = value.get("curl_error_code")
-    callback_diagnostic = diagnostic_operation in {"oauth_callback", "session_fetch"}
-    curl_codes = {5, 6, 7, 18, 28, 35, 52, 55, 56, 60, 97} if diagnostic_operation in OTP_OPERATIONS else {28, 35, 56, 60}
-    if (isinstance(curl_code, int) and not isinstance(curl_code, bool)
-            and (1 <= curl_code <= 999 if callback_diagnostic else curl_code in curl_codes)):
-        safe["curl_error_code"] = curl_code
-    if callback_diagnostic:
-        for key, maximum in (("redirect_hop", 12), ("retry_attempt", 1)):
-            number = value.get(key)
-            if isinstance(number, int) and not isinstance(number, bool) and 0 <= number <= maximum:
-                safe[key] = number
-        if value.get("target_host") in {"auth.openai.com", "chatgpt.com"}:
-            safe["target_host"] = value["target_host"]
-        path = str(value.get("target_path") or "")
-        if re.fullmatch(r"/[A-Za-z0-9_./-]{0,199}", path):
-            safe["target_path"] = path
-    return safe or None
-
-
-def _refresh_result_is_unknown(result: dict | None) -> bool:
-    """A refresh response without remote confirmation must remain reconcilable."""
-    value = result if isinstance(result, dict) else {}
-    auth = value.get("auth") if isinstance(value.get("auth"), dict) else {}
-    result_codes = [
-        str(value.get(key) or "").strip().lower()
-        for key in ("error_code", "status", "error")
-    ]
-    auth_codes = [
-        str(auth.get(key) or "").strip().lower()
-        for key in ("code", "status")
-    ]
-    markers = (
-        "request_unknown", "password_result_unknown", "protocol_v2_unknown_error", "protocol_v3_unknown_error",
-        "protocol_rust_unknown_error", "oauth_callback_failed",
-    )
-    return bool(
-        value.get("request_unknown") or value.get("manual_reconcile") or value.get("reconcile_required") or
-        any(any(marker in code for marker in markers) for code in result_codes)
-        or (
-            not _refresh_result_before_remote_boundary(value)
-            and (
-                auth.get("next_action") == "manual_reconcile"
-                or any(any(marker in code for marker in markers) for code in auth_codes)
-            )
-        )
-    )
-
-
-def _unknown_refresh_response_observed(result: dict) -> bool:
-    """页面错误不能冒充已经观测到认证 HTTP 响应。"""
-    if result.get("error_code") in {
-        "password_change_required", "password_page_error", "auth_operation_timeout", "auth_context_missing",
-        "roxy_proxy_tunnel_failed",
-        "roxy_password_prepare_timeout",
-    }:
-        return result.get("response_observed") is True
-    return True
-
-
-def _refresh_exception_is_unknown(exc: BaseException) -> bool:
-    text = str(exc or "").strip().lower()
-    return any(marker in text for marker in (
-        "request_unknown", "password_result_unknown", "oauth_callback_failed",
-        "protocol_v2_unknown_error", "protocol_v3_unknown_error", "protocol_rust_unknown_error",
-    ))
-
-
-def _refresh_result_before_remote_boundary(result: dict | None) -> bool:
-    """判断刷新结果是否明确发生在远端认证边界之前。"""
-    value = result if isinstance(result, dict) else {}
-    if _refresh_result_not_submitted(value):
-        return True
-    if value.get("remote_request_started") is True:
-        return False
-    if value.get("remote_request_started") is False:
-        return True
-    codes = {
-        str(value.get(key) or "").strip().lower()
-        for key in ("error_code", "error", "status")
-    }
-    return bool(codes & {"auth_route_rejected", "network_preflight_failed"})
-
-
-def _refresh_result_not_submitted(result: dict | None) -> bool:
-    """只有适配器同时确认认证未提交和动作未派发，才能关闭旧请求边界。"""
-    value = result if isinstance(result, dict) else {}
-    return value.get("mutation_submitted") is False and value.get("action_dispatched") is False
-
-
-def _refresh_result_is_no_mail(result: dict | None) -> bool:
-    """只有明确的邮箱取码超时可按 AT 开关进入浏览器兜底。"""
-    value = result if isinstance(result, dict) else {}
-    diagnostics = value.get("auth_diagnostics")
-    diagnostics = diagnostics if isinstance(diagnostics, dict) else {}
-    codes = {str(value.get(key) or "") for key in ("error", "error_code")}
-    return bool(
-        codes & {"email_otp_failed", "email_otp_no_mail"}
-        and not _refresh_result_is_rejected(value)
-        and (diagnostics.get("cause_operation") or diagnostics.get("operation")) == "email_otp"
-        and (diagnostics.get("cause_failure_kind") or diagnostics.get("failure_kind")) == "no_mail"
-        and diagnostics.get("mailbox_error_code") == "inbound_code_timeout"
-    )
-
-
-def _refresh_result_is_temporary_mailbox_failure(result: dict | None) -> bool:
-    """收件请求的明确临时故障可尝试浏览器登录，不计为 OpenAI 线路故障。"""
-    from core.accounts.liveness.protocol.otp_diagnostics import BUTLER_TRANSPORT_ERROR_CODES
-
-    value = result if isinstance(result, dict) else {}
-    diagnostics = value.get("auth_diagnostics")
-    diagnostics = diagnostics if isinstance(diagnostics, dict) else {}
-    codes = {str(value.get(key) or "") for key in ("error", "error_code")}
-    return bool(
-        codes & {"email_otp_failed", "email_otp_no_mail"}
-        and not _refresh_result_is_rejected(value)
-        and (diagnostics.get("cause_operation") or diagnostics.get("operation")) == "email_otp"
-        and diagnostics.get("mailbox_error_code") in BUTLER_TRANSPORT_ERROR_CODES
-        and (diagnostics.get("cause_failure_kind") or diagnostics.get("failure_kind")) == "transport_error"
-    )
-
-
-def _is_proxy_transport_failure(result: dict | None) -> bool:
-    """仅把明确的预检网络失败标记为代理故障。"""
-    value = result if isinstance(result, dict) else {}
-    codes = {str(value.get(key) or "").strip().lower() for key in ("error", "error_code")}
-    return "network_preflight_failed" in codes
-
-
-def _refresh_result_is_rejected(result: dict | None) -> bool:
-    """Return true only for an explicit, safe remote rejection.
-
-    A generic failed response can mean that the remote login was accepted but
-    the response was lost.  Treating that as a normal failure would permit a
-    second remote login, so only protocol/account rejection markers are
-    allowed to close the remote-write checkpoint.
-    """
-    value = result if isinstance(result, dict) else {}
-    if str(value.get("status") or "").strip().lower() == "deactivated":
-        return True
-    auth = value.get("auth") if isinstance(value.get("auth"), dict) else {}
-    final_codes = {
-        str(value.get(key) or "").strip().lower()
-        for key in ("error_code", "error", "status")
-    } | {
-        str(auth.get(key) or "").strip().lower()
-        for key in ("code", "status")
-    }
-    # 密码拒绝后进入邮箱兜底，后续失败并不能证明整条刷新已被远端拒绝。
-    # v2 会同时保留 password_auth_status=rejected，不能让这个步骤状态覆盖最终结果。
-    if "password_rejected_email_fallback_failed" in final_codes:
-        return False
-    codes = [
-        str(value.get(key) or "").strip().lower()
-        for key in ("error_code", "error", "status", "password_auth_status")
-    ] + [
-        str(auth.get(key) or "").strip().lower()
-        for key in ("code", "status", "password_auth_status")
-    ]
-    markers = (
-        "account_deactivated",
-        "password_rejected",
-        "passwordless_fallback_unavailable",
-        "email_verification_required",
-    )
-    return any(code in markers for code in codes if code)
-
-
-def _mark_refresh_reconcile_required(result: dict | None, error: str | None = None) -> dict:
-    value = dict(result) if isinstance(result, dict) else {}
-    value.pop("request_unknown", None)
-    value.update({
-        "ok": False,
-        "status": "failed",
-        "reconcile_required": True,
-        "manual_reconcile": True,
-        "next_action": "manual_reconcile",
-    })
-    cause = _safe_refresh_cause_code(value)
-    if str(value.get("error_code") or "").strip() == "request_unknown":
-        value["error_code"] = cause or "remote_response_missing"
-    if str(value.get("error") or "").strip() == "request_unknown":
-        value["error"] = cause or "remote_response_missing"
-    if error:
-        value.setdefault("error", str(error)[:500])
-    else:
-        value.setdefault("error", "remote_response_missing")
-    if _safe_refresh_cause_code(value) is None:
-        value.setdefault("error_code", "remote_response_missing")
-    return value
-
-
 def _record_refresh_receipt(context, boundary: dict | None, outcome: str, detail: dict | None = None) -> None:
     """Persist one refresh receipt without swallowing a safety-boundary error."""
     if context is None or not boundary:
@@ -612,25 +308,6 @@ def _confirm_refresh_receipt(
         result, "刷新 AT 已收到远端响应，但本地业务写回/读回未完成，需人工对账"
     ))
     return False
-
-
-def _attach_auth_projection(
-    result: dict,
-    *,
-    auth_method: str,
-    remote_identity: str = "existing",
-) -> dict:
-    """Attach the safe cross-driver authentication result to a task result."""
-    if isinstance(result, dict):
-        result.setdefault(
-            "auth",
-            auth_result_for_operation(
-                result,
-                auth_method=auth_method,
-                remote_identity=remote_identity,
-            ).as_dict(),
-        )
-    return result
 
 
 def is_checking(email: str) -> bool:
@@ -2339,36 +2016,6 @@ def _run_live_check(
                 debug_activation,
                 status="cancelled" if debug_cancelled else "success" if (result or {}).get("ok") else "failed",
             )
-
-
-def _numeric_batch_id(value: str | int | None) -> int | None:
-    try:
-        return int(value) if value is not None and str(value).strip().isdigit() else None
-    except (TypeError, ValueError):
-        return None
-
-
-def _native_response(submitted: dict, *, task_type: str, account_id: int, email: str, trigger: str) -> dict:
-    accepted = bool(submitted.get("accepted"))
-    response = {
-        "accepted": accepted,
-        # A newly created or idempotently reused item is accepted, not busy.
-        # The gateway's busy rejection is the only conflict signal.
-        "busy": bool(submitted.get("busy")) and not accepted,
-        "account_id": account_id,
-        "email": email,
-        "status": submitted.get("status") or ("queued" if accepted else "failed"),
-        "trigger": trigger,
-        "task_type": task_type,
-        "task_id": submitted.get("task_id"),
-        "run_id": submitted.get("run_id"),
-        "source_system": submitted.get("source_system"),
-        "source_id": submitted.get("source_id"),
-        "reused": bool(submitted.get("reused")),
-    }
-    if submitted.get("error"):
-        response["error"] = submitted["error"]
-    return response
 
 
 def _cancel_unclaimed_native_run(run_id: int | None, reason: str) -> None:
