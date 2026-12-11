@@ -1,6 +1,6 @@
 import { computed, nextTick, onScopeDispose, reactive, ref, shallowRef } from 'vue';
 import { isAbort } from '../../api/client';
-import { createProxyApi } from '../../api/proxy';
+import { createProxyApi, isProxyPageOutOfRange } from '../../api/proxy';
 import { proxyRecordViews as views, useProxyRecordPages } from './useProxyRecordPages';
 import type {
   ProxyDetailSnapshot,
@@ -72,7 +72,7 @@ export function useProxyTraffic(deps: ProxyTrafficDeps = {}) {
       page = q.page;
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
     if (result.total === 0) return { result, page: 1 };
-    if (result.offset >= result.total) {
+    if (isProxyPageOutOfRange(result)) {
       page = Math.max(1, Math.ceil(result.total / q.size));
       result = await api.page(name, { ...q, page }, signal);
       if (result.total === 0) page = 1;

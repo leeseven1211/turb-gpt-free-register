@@ -310,18 +310,26 @@ describe('single proxy read owner', () => {
     expect(h.requests).toHaveLength(6);
     expect(h.owner.pages.current.items[0]?.id).toBe(3);
   });
-  it('corrects a shrinking final page once and resets page on size/filter changes', async () => {
+  it.each([
+    { requestedPage: 4, total: 21, returnedOffset: 60, returnedLimit: 20, correctedPage: 2 },
+    { requestedPage: 2, total: 41, returnedOffset: 41, returnedLimit: 10, correctedPage: 3 },
+  ])('按响应偏移量校正第 $requestedPage 页一次，改条数读取首页', async (example) => {
     const h = setup();
     h.owner.setVisible(true);
     await settle();
     h.requests.length = 0;
-    h.setRead((_view, q) =>
-      Promise.resolve(page(q.page === 2 ? [{ id: 22 }] : [], 21, (q.page - 1) * q.size, q.size)),
-    );
-    h.owner.setPage('history', 4);
+    h.setRead((_view, q) => Promise.resolve(
+      q.page === example.requestedPage
+        ? page([], example.total, example.returnedOffset, example.returnedLimit)
+        : page([{ id: 22 }], example.total, (q.page - 1) * q.size, q.size),
+    ));
+    h.owner.setPage('history', example.requestedPage);
     await settle();
-    expect(h.requests.map((r) => r.query.page)).toEqual([4, 2]);
-    expect(h.owner.pages.history.page).toBe(2);
+    expect(h.requests.map((r) => r.query.page)).toEqual([example.requestedPage, example.correctedPage]);
+    expect(h.requests[1]?.query).toEqual({ ...h.requests[0]?.query, page: example.correctedPage });
+    expect(h.requests[0]?.signal).toBeInstanceOf(AbortSignal);
+    expect(h.requests[1]?.signal).toBe(h.requests[0]?.signal);
+    expect(h.owner.pages.history.page).toBe(example.correctedPage);
     h.requests.length = 0;
     h.owner.setPage('history', 1);
     h.owner.setSize('history', 50);

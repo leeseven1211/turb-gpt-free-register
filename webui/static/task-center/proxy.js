@@ -892,7 +892,10 @@ function rt(e, t) {
 		aggregate: n.aggregate
 	};
 }
-function it() {
+function it(e) {
+	return e.offset >= e.total;
+}
+function at() {
 	return {
 		async page(e, t, n) {
 			let r = new URLSearchParams({
@@ -930,7 +933,7 @@ var $ = [
 	"current",
 	"history",
 	"traffic"
-], at = () => ({
+], ot = () => ({
 	page: 1,
 	size: 20,
 	total: 0,
@@ -938,11 +941,11 @@ var $ = [
 	items: [],
 	aggregate: void 0
 });
-function ot(t) {
+function st(t) {
 	let n = e({
-		current: at(),
-		history: at(),
-		traffic: at()
+		current: ot(),
+		history: ot(),
+		traffic: ot()
 	}), r = e({
 		current: 0,
 		history: 0,
@@ -999,12 +1002,12 @@ function ot(t) {
 	};
 }
 // src/features/proxy/useProxyTraffic.ts
-function st(n = {}) {
-	let r = n.api ?? it(), i = k(!1), a = k(n.view ?? "pool"), o = k("current"), s = e({
+function ct(n = {}) {
+	let r = n.api ?? at(), i = k(!1), a = k(n.view ?? "pool"), o = k("current"), s = e({
 		window: "all",
 		purpose: "all",
 		search: ""
-	}), l = ot(s), { pages: u, scrollRevision: d, pendingScroll: f } = l, p = v(null), m = v(null), h = v(null), g = k(!1), _ = k(""), y = k(null), b = k(!document.hidden), x = C(() => i.value && b.value), S = 0, w = 0, T = !1, E = null, D, O, A = null, j = !1, M = () => !T && i.value && !document.hidden;
+	}), l = st(s), { pages: u, scrollRevision: d, pendingScroll: f } = l, p = v(null), m = v(null), h = v(null), g = k(!1), _ = k(""), y = k(null), b = k(!document.hidden), x = C(() => i.value && b.value), S = 0, w = 0, T = !1, E = null, D, O, A = null, j = !1, M = () => !T && i.value && !document.hidden;
 	function N() {
 		S++, w++, E?.abort(), E = null, clearTimeout(D), clearTimeout(O), D = O = void 0, A = null, g.value = !1;
 	}
@@ -1028,7 +1031,7 @@ function st(n = {}) {
 		return i.total === 0 ? {
 			result: i,
 			page: 1
-		} : (i.offset >= i.total && (a = Math.max(1, Math.ceil(i.total / t.size)), i = await r.page(e, {
+		} : (it(i) && (a = Math.max(1, Math.ceil(i.total / t.size)), i = await r.page(e, {
 			...t,
 			page: a
 		}, n), i.total === 0 && (a = 1)), {
@@ -1162,34 +1165,34 @@ function st(n = {}) {
 	};
 }
 // src/features/proxy/ProxyTrafficPage.vue?vue&type=script&setup=true&lang.ts
-var ct = {
+var lt = {
 	class: "pt-root",
 	"data-proxy-vue": ""
-}, lt = {
+}, ut = {
 	class: "pt-workspace",
 	"data-proxy-module-panel": "records"
-}, ut = {
+}, dt = {
 	class: "pt-summary",
 	"aria-label": "租约与流量摘要"
-}, dt = { "data-proxy-summary": "totalBytes" }, ft = { "data-proxy-summary": "todayBytes" }, pt = { "data-proxy-summary": "todayRequestCount" }, mt = { "data-proxy-summary": "todayRouteCount" }, ht = { class: "ui-list pt-records-sheet" }, gt = { class: "ui-list-toolbar pt-toolbar" }, _t = [
+}, ft = { "data-proxy-summary": "totalBytes" }, pt = { "data-proxy-summary": "todayBytes" }, mt = { "data-proxy-summary": "todayRequestCount" }, ht = { "data-proxy-summary": "todayRouteCount" }, gt = { class: "ui-list pt-records-sheet" }, _t = { class: "ui-list-toolbar pt-toolbar" }, vt = [
 	"data-proxy-view",
 	"aria-selected",
 	"aria-controls",
 	"tabindex",
 	"onClick"
-], vt = { class: "ui-list-toolbar__main pt-toolbar-main" }, yt = {
+], yt = { class: "ui-list-toolbar__main pt-toolbar-main" }, bt = {
 	class: "ui-list-count pt-count",
 	role: "status"
-}, bt = { class: "ui-list-toolbar__actions pt-toolbar-actions" }, xt = { class: "pt-mobile-filter" }, St = ["disabled"], Ct = [
+}, xt = { class: "ui-list-toolbar__actions pt-toolbar-actions" }, St = { class: "pt-mobile-filter" }, Ct = ["disabled"], wt = [
 	"id",
 	"aria-label",
 	"aria-hidden",
 	"data-proxy-panel"
-], wt = /* @__PURE__ */ n({
+], Tt = /* @__PURE__ */ n({
 	__name: "ProxyTrafficPage",
 	props: { deps: {} },
 	setup(e, { expose: t }) {
-		let n = e, i = st(n.deps), { view: a, recordView: c, filters: u, pages: f, summary: p, pool: g, detail: v, loading: y, error: b, active: x, openFilter: T } = i, E = k({}), O = [
+		let n = e, i = ct(n.deps), { view: a, recordView: c, filters: u, pages: f, summary: p, pool: g, detail: v, loading: y, error: b, active: x, openFilter: T } = i, E = k({}), O = [
 			"current",
 			"history",
 			"traffic"
@@ -1224,18 +1227,18 @@ var ct = {
 			setVisible: i.setVisible,
 			setView: i.setView,
 			closeDetail: i.closeDetail
-		}), (t, n) => (r(), A("div", ct, [
+		}), (t, n) => (r(), A("div", lt, [
 			o(l(Oe, {
 				pool: S(g),
 				loading: S(y),
 				onRefresh: n[0] ||= (e) => S(i).load()
 			}, null, 8, ["pool", "loading"]), [[D, S(a) === "pool"]]),
-			o(_("div", lt, [_("div", ut, [
-				_("div", null, [n[8] ||= _("span", null, "累计可观测流量", -1), _("strong", dt, w(S(p) ? S(Y)(S(p).total_bytes) : "—"), 1)]),
-				_("div", null, [n[9] ||= _("span", null, "今日可观测流量", -1), _("strong", ft, w(S(p) ? S(Y)(S(p).today_bytes) : "—"), 1)]),
-				_("div", null, [n[10] ||= _("span", null, "今日请求记录", -1), _("strong", pt, w(S(p) ? S(p).today_request_count ?? S(p).today_browser_count ?? "—" : "—"), 1)]),
-				_("div", null, [n[11] ||= _("span", null, "今日新建线路", -1), _("strong", mt, w(S(p)?.today_route_count ?? "—"), 1)])
-			]), _("div", ht, [_("div", gt, [
+			o(_("div", ut, [_("div", dt, [
+				_("div", null, [n[8] ||= _("span", null, "累计可观测流量", -1), _("strong", ft, w(S(p) ? S(Y)(S(p).total_bytes) : "—"), 1)]),
+				_("div", null, [n[9] ||= _("span", null, "今日可观测流量", -1), _("strong", pt, w(S(p) ? S(Y)(S(p).today_bytes) : "—"), 1)]),
+				_("div", null, [n[10] ||= _("span", null, "今日请求记录", -1), _("strong", mt, w(S(p) ? S(p).today_request_count ?? S(p).today_browser_count ?? "—" : "—"), 1)]),
+				_("div", null, [n[11] ||= _("span", null, "今日新建线路", -1), _("strong", ht, w(S(p)?.today_route_count ?? "—"), 1)])
+			]), _("div", gt, [_("div", _t, [
 				_("div", {
 					class: "pt-view-tabs",
 					role: "tablist",
@@ -1251,13 +1254,13 @@ var ct = {
 					tabindex: S(c) === e ? 0 : -1,
 					class: h({ "is-active": S(c) === e }),
 					onClick: (t) => S(i).setRecordView(e)
-				}, [j(w(M[e]) + " ", 1), _("span", null, w(S(b) ? "—" : S(f)[e].total), 1)], 10, _t)), 64))], 32),
-				_("div", vt, [_("span", yt, w(S(b) ? "数据暂不可用" : `${P.value.total.toLocaleString()} 条记录`), 1), l(F, {
+				}, [j(w(M[e]) + " ", 1), _("span", null, w(S(b) ? "—" : S(f)[e].total), 1)], 10, vt)), 64))], 32),
+				_("div", yt, [_("span", bt, w(S(b) ? "数据暂不可用" : `${P.value.total.toLocaleString()} 条记录`), 1), l(F, {
 					items: N.value,
 					onRemove: S(i).removeFilter
 				}, null, 8, ["items", "onRemove"])]),
-				_("div", bt, [
-					_("span", xt, [l(He, {
+				_("div", xt, [
+					_("span", St, [l(He, {
 						view: S(c),
 						filters: S(u),
 						state: P.value.state,
@@ -1289,7 +1292,7 @@ var ct = {
 						class: "ui-button pt-refresh-btn ui-refresh-button",
 						disabled: S(y),
 						onClick: n[4] ||= (e) => S(i).load()
-					}, w(S(y) ? "刷新中…" : "刷新"), 9, St)
+					}, w(S(y) ? "刷新中…" : "刷新"), 9, Ct)
 				])
 			]), (r(), A(m, null, s(O, (t) => o(_("section", {
 				id: `proxy-panel-${t}`,
@@ -1354,7 +1357,7 @@ var ct = {
 				"label",
 				"onUpdate:page",
 				"onUpdate:size"
-			])], 8, Ct), [[D, S(c) === t]])), 64))])], 512), [[D, S(a) === "records"]]),
+			])], 8, wt), [[D, S(c) === t]])), 64))])], 512), [[D, S(a) === "records"]]),
 			l(tt, {
 				snapshot: S(v),
 				"facet-label": e.deps.facetLabel,
@@ -1364,8 +1367,8 @@ var ct = {
 	}
 });
 // src/proxy.ts
-function Tt(e, t = {}) {
-	let n = T(wt, { deps: t }), r = n.mount(e);
+function Et(e, t = {}) {
+	let n = T(Tt, { deps: t }), r = n.mount(e);
 	return {
 		load: r.load,
 		setVisible: r.setVisible,
@@ -1374,4 +1377,4 @@ function Tt(e, t = {}) {
 		destroy: () => n.unmount()
 	};
 }
-export { Tt as mountProxyTraffic };
+export { Et as mountProxyTraffic };

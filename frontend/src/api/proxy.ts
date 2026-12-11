@@ -43,6 +43,10 @@ export function normalizeProxyPage(view: ProxyRecordView, value: unknown): Proxy
     aggregate: payload.aggregate as ProxyPage['aggregate'],
   };
 }
+export function isProxyPageOutOfRange(page: Pick<ProxyPage, 'offset' | 'total'>): boolean {
+  return page.offset >= page.total;
+}
+
 export function createProxyApi(): ProxyTrafficApi {
   return {
     async page(view, query, signal) {
