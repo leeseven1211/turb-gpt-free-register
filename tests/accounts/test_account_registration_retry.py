@@ -93,6 +93,31 @@ class AccountRegistrationRetryTests(PostgresTestCase):
         self.assertEqual(account, result["skipped"][0]["account_id"])
         execute.assert_not_called()
 
+    def test_email_alone_can_show_active_registration_but_cannot_select_failed_source(self):
+        account = self._account()
+        job = records.insert_row(records.JOBS, {
+            "job_uuid": str(uuid.uuid4()), "job_type": "registration", "email": "pending@example.test",
+            "status": "failed",
+        })
+
+        projection = self._projection(account)
+        self.assertFalse(projection["available"])
+        self.assertFalse(projection["active"])
+        self.assertIsNone(projection["source_job_id"])
+        with patch.object(registration_service, "retry_jobs") as retry:
+            self.assertEqual(200, self._post(account).status_code)
+        retry.assert_not_called()
+
+        records.patch_row(records.JOBS, job, {"status": "running"})
+        projection = self._projection(account)
+        self.assertTrue(projection["active"])
+        self.assertEqual(job, projection["source_job_id"])
+        with patch.object(registration_service, "retry_jobs") as retry:
+            response = self._post(account)
+        self.assertEqual(202, response.status_code)
+        self.assertEqual(job, response.get_json()["reused"][0]["source_job_id"])
+        retry.assert_not_called()
+
     def test_latest_child_is_selected_instead_of_old_failure(self):
         account = self._account()
         root, attempt = self._chain(account)
