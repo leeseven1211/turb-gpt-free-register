@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TeamsApi } from '../../api/teams';
+import { createTeamsApi, type TeamsApi } from '../../api/teams';
 import TeamCandidatePickerModal from './TeamCandidatePickerModal.vue';
 import type { TeamCandidateDTO, TeamDTO } from './contracts';
 
@@ -66,10 +66,54 @@ afterEach(() => {
   if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden);
   else Reflect.deleteProperty(document, 'hidden');
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
 describe('候选弹窗搜索与筛选', () => {
+  it('候选请求保留精确 URL，历史空邮箱的勾选仅回填账号 ID', async () => {
+    const accountId = '9007199254740999';
+    const historicalCandidate = {
+      ...candidate(accountId, ''),
+      account: { id: accountId, email: null, archived: true },
+    };
+    const fetch = vi.fn<typeof globalThis.fetch>(async path => {
+      const items = String(path).includes('archived=all') ? [historicalCandidate] : [];
+      const data = { ...response(1, items.length), items };
+      const raw = JSON.stringify({ ok: true, data }).replace(JSON.stringify(accountId), accountId);
+      return new Response(raw, { headers: { 'Content-Type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const wrapper = mount(TeamCandidatePickerModal, {
+      attachTo: document.body,
+      props: { api: createTeamsApi(), team, open: true, visible: true },
+    });
+    mounted.push(wrapper);
+    await flushPromises();
+    const endpoint = '/api/teams/9007199254740993/candidates';
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([endpoint + '?page_size=20&scope=unassigned&archived=0&page=1']);
+    expect(fetch.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+
+    const button = (label: string) => wrapper.findAll('button').find(button => button.text() === label)!;
+    for (const label of ['仅未归属任何 Team', '包含归档账号', '有 Token', '有密码', '已启用 2FA']) {
+      await button(label).trigger('click');
+    }
+    const search = wrapper.get('input[aria-label="搜索候选账号"]');
+    await search.setValue('  研发 +&  ');
+    await search.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(fetch.mock.calls.at(-1)?.[0]).toBe(endpoint +
+      '?page_size=20&q=%E7%A0%94%E5%8F%91+%2B%26&scope=all&archived=all&has_access_token=true&has_password=true&totp_enabled=true&page=1');
+
+    const row = wrapper.get('.tm-candidate-row');
+    expect(row.text()).toContain('#' + accountId);
+    expect(row.text()).toContain('已归档');
+    expect(row.text()).toContain('可加入');
+    await row.get('input[type="checkbox"]').setValue(true);
+    await button('下一步：本地预览与席位核对').trigger('click');
+    expect(wrapper.emitted('confirmCandidates')).toEqual([[{ accountIds: [accountId], expectedEmails: {} }]]);
+  });
+
   it('翻页携带已提交关键词，搜索草稿不进入分页请求', async () => {
     const { button, search, requests } = await view();
     await search.setValue('已提交');

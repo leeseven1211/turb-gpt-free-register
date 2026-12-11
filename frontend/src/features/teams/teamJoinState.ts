@@ -1,7 +1,10 @@
 import { computed, ref } from 'vue';
 import type { TeamsApi } from '../../api/teams';
-import type { AccountsJoinRequestPayload, JoinPreviewResponse, JoinRequestDTO, JoinRequestItemDTO, JoinRequestItemsResponse, TeamDTO } from './contracts';
+import type { TeamJoinReceiptPage } from '../../api/teams/joinReceiptRead';
+import type { AccountsJoinRequestPayload, JoinPreviewResponse, JoinRequestDTO, JoinRequestItemDTO, TeamDTO } from './contracts';
 import { teamExecutionLabel, type BadgeTone } from './statusLabels';
+
+const DEFAULT_RECEIPT_PAGE_SIZE = 20;
 
 export interface TeamJoinProps {
   open: boolean;
@@ -54,7 +57,7 @@ export function createTeamJoinState(props: TeamJoinProps) {
   const submitError = ref('');
   const submitNotice = ref('');
   const receipt = ref<JoinRequestDTO | null>(null);
-  const receiptItems = ref<JoinRequestItemsResponse | null>(null);
+  const receiptItems = ref<TeamJoinReceiptPage | null>(null);
   const receiptLoading = ref(false);
   const receiptError = ref('');
   const dialogEpoch = { value: 0 };
@@ -124,9 +127,11 @@ export function createTeamJoinState(props: TeamJoinProps) {
 
   const receiptPage = computed(() => receiptItems.value?.page ?? 1);
 
+  const receiptPageSize = computed(() => receiptItems.value?.pageSize ?? DEFAULT_RECEIPT_PAGE_SIZE);
+
   const receiptTotalPages = computed(() => Math.max(1, Math.ceil(
     (receiptItems.value?.total ?? receipt.value?.counts.unique_count ?? 0) /
-    (receiptItems.value?.page_size ?? 20),
+    receiptPageSize.value,
   )));
 
   return {
@@ -160,6 +165,7 @@ export function createTeamJoinState(props: TeamJoinProps) {
     needsCapacityWait,
     meterToneClass,
     receiptPage,
+    receiptPageSize,
     receiptTotalPages,
     dialogEpoch,
   };

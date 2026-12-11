@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { JoinRequestDTO, JoinRequestItemDTO, JoinRequestItemsResponse } from './contracts';
+import type { TeamJoinReceiptPage } from '../../api/teams/joinReceiptRead';
+import type { JoinRequestDTO, JoinRequestItemDTO } from './contracts';
 import type { BadgeTone } from './statusLabels';
 
 defineProps<{
   receipt: JoinRequestDTO;
-  receiptItems: JoinRequestItemsResponse | null;
+  receiptItems: TeamJoinReceiptPage | null;
   receiptLoading: boolean;
   receiptError: string;
   receiptPage: number;

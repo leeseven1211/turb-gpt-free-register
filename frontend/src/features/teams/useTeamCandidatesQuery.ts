@@ -1,36 +1,39 @@
 import { computed, reactive, ref, toRefs, type ComputedRef } from 'vue';
+import { readTeamCandidatePage, type TeamCandidateQuery } from '../../api/teams/candidateRead';
 import { getPageCount } from '../../shared/pagination';
-import type { TeamCandidateDTO, TeamCandidatesQuery } from './contracts';
+import type { TeamCandidateDTO } from './contracts';
 import { isAbortError, type TeamCandidatePickerProps } from './teamCandidatePickerState';
 import { TEAM_PAGE_CHANGED_MESSAGE, useTeamPagination } from './useTeamPagination';
 import { useTeamSearch } from './useTeamSearch';
 
 const PAGE_SIZE = 20;
 
-function defaultQuery() {
+function defaultFilters(): TeamCandidateQuery['filters'] {
   return {
-    page: 1,
-    pageSize: PAGE_SIZE,
     q: '',
     scopeUnassignedOnly: true,
-    filterHasToken: false,
-    filterHasPassword: false,
-    filterTotpEnabled: false,
-    filterIncludeArchived: false,
+    includeArchived: false,
+    hasAccessToken: false,
+    hasPassword: false,
+    totpEnabled: false,
   };
 }
 
 export function useTeamCandidatesQuery(props: TeamCandidatePickerProps, active: ComputedRef<boolean>) {
-  const query = reactive(defaultQuery());
-  const { page, scopeUnassignedOnly, filterHasToken, filterHasPassword, filterTotpEnabled, filterIncludeArchived } = toRefs(query);
+  const query = reactive<TeamCandidateQuery>({ page: 1, pageSize: PAGE_SIZE, filters: defaultFilters() });
+  const { page } = toRefs(query);
+  const {
+    scopeUnassignedOnly, includeArchived: filterIncludeArchived, hasAccessToken: filterHasToken,
+    hasPassword: filterHasPassword, totpEnabled: filterTotpEnabled,
+  } = toRefs(query.filters);
   const total = ref(0);
   const loading = ref(false);
   const loadError = ref('');
   const items = ref<TeamCandidateDTO[]>([]);
-  const totalPages = computed(() => getPageCount(total.value, PAGE_SIZE));
+  const totalPages = computed(() => getPageCount(total.value, query.pageSize));
   let loadController: AbortController | null = null;
   const pagination = useTeamPagination(query, fetchCandidates, invalidateRead);
-  const search = useTeamSearch(() => query.q, commitSearch, 260);
+  const search = useTeamSearch(() => query.filters.q, commitSearch, 260);
 
   function invalidateRead(): void {
     loadController?.abort();
@@ -46,7 +49,8 @@ export function useTeamCandidatesQuery(props: TeamCandidatePickerProps, active: 
   function resetCandidates(): void {
     abortCandidates();
     search.resetSearchDraft();
-    Object.assign(query, defaultQuery());
+    query.page = 1;
+    Object.assign(query.filters, defaultFilters());
     total.value = 0;
     items.value = [];
     loadError.value = '';
@@ -54,18 +58,6 @@ export function useTeamCandidatesQuery(props: TeamCandidatePickerProps, active: 
 
   function resumeCandidates(): void {
     pagination.scheduleRead(search.flushPendingSearch);
-  }
-
-  function buildCandidatesQuery(): TeamCandidatesQuery {
-    return {
-      page_size: PAGE_SIZE,
-      ...(query.q ? { q: query.q } : {}),
-      scope: query.scopeUnassignedOnly ? 'unassigned' : 'all',
-      archived: query.filterIncludeArchived ? 'all' : '0',
-      ...(query.filterHasToken ? { has_access_token: 'true' } : {}),
-      ...(query.filterHasPassword ? { has_password: 'true' } : {}),
-      ...(query.filterTotpEnabled ? { totp_enabled: 'true' } : {}),
-    };
   }
 
   async function fetchCandidates(): Promise<void> {
@@ -78,11 +70,11 @@ export function useTeamCandidatesQuery(props: TeamCandidatePickerProps, active: 
     loading.value = true;
     loadError.value = '';
 
-    const requestQuery = buildCandidatesQuery();
+    const requestQuery = { pageSize: query.pageSize, filters: { ...query.filters } };
     const isCurrent = () => loadController === controller && active.value && props.team?.id === teamId;
     try {
       const result = await pagination.readPage(
-        page => props.api.listCandidates(teamId, { ...requestQuery, page }, controller.signal),
+        page => readTeamCandidatePage(props.api, teamId, { ...requestQuery, page }, controller.signal),
         isCurrent,
         { clearRows: () => { items.value = []; } },
       );
@@ -107,13 +99,13 @@ export function useTeamCandidatesQuery(props: TeamCandidatePickerProps, active: 
   }
 
   function commitSearch(value: string): void {
-    query.q = value;
+    query.filters.q = value;
     applyFilters();
   }
 
   function clearSearch(): void {
     search.resetSearchDraft();
-    if (query.q) commitSearch('');
+    if (query.filters.q) commitSearch('');
   }
 
   function goPage(nextPage: number): void {
