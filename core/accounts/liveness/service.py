@@ -32,6 +32,7 @@ from core.accounts.liveness.durable_tasks import (
 )
 from core.accounts.liveness.execution_cleanup import _finish_execution_cleanup
 from core.accounts.liveness.execution_failures import _finish_cancelled_execution, _finish_failed_execution
+from core.accounts.liveness.execution_routes import ExecutionRoutes
 from core.accounts.liveness.inline import (
     is_checking as is_checking,
     queue_settings as queue_settings,
@@ -44,14 +45,16 @@ from core.accounts.liveness.proxy_policy import (
     _at_network_recovery_policy as _at_network_recovery_policy,
     _is_retryable_account_proxy_acquisition_error as _is_retryable_account_proxy_acquisition_error,
 )
+from core.accounts.liveness.refresh_execution import execute_primary_refresh
+from core.accounts.liveness.refresh_fallback import execute_browser_fallback
 from core.accounts.liveness.refresh_outcomes import (
-    _is_proxy_transport_failure,
+    _is_proxy_transport_failure as _is_proxy_transport_failure,
     _mark_refresh_reconcile_required,
     _refresh_exception_is_unknown,
     _refresh_result_before_remote_boundary as _refresh_result_before_remote_boundary,
-    _refresh_result_is_no_mail,
+    _refresh_result_is_no_mail as _refresh_result_is_no_mail,
     _refresh_result_is_rejected as _refresh_result_is_rejected,
-    _refresh_result_is_temporary_mailbox_failure,
+    _refresh_result_is_temporary_mailbox_failure as _refresh_result_is_temporary_mailbox_failure,
     _refresh_result_is_unknown,
     _refresh_result_not_submitted as _refresh_result_not_submitted,
     _unknown_refresh_response_observed as _unknown_refresh_response_observed,
@@ -429,9 +432,7 @@ def _run_live_check(
             _checkpoint(operation_context, "AT 成功回调完成后检查任务状态")
             return value
 
-    account_route = None
     result = None
-    route: dict = {}
     reporter = _reporter(
         task_id,
         operation_context,
@@ -457,11 +458,14 @@ def _run_live_check(
         result = next_result
 
     preflight_open = True
-    network_open = False
-    network_started = False
     debug_activation = None
     debug_cancelled = False
     recovery = network_recovery.RecoveryState()
+    routes = ExecutionRoutes(
+        _SUBMISSION_ENTRY, account_id=account_id, email=email, proxy=proxy, force_refresh=force_refresh,
+        config_snapshot=config_snapshot, proxy_source=proxy_source, operation_context=operation_context,
+        reporter=reporter, recovery=recovery,
+    )
     try:
         _checkpoint(operation_context)
         with _LOCK:
@@ -485,17 +489,15 @@ def _run_live_check(
         selected_refresh_driver = _resolve_refresh_driver(
             refresh_driver, config_snapshot=config_snapshot,
         ) if force_refresh else None
-        # A possible browser fallback can keep using this route after the
-        # worker process exits; only known protocol-only paths are local.
-        route_actor_scope = "external"
+        # 浏览器兜底可能在 worker 退出后仍占用线路，仅明确使用协议的流程可按进程持有。
         if not force_refresh and selected_live_check_driver == "protocol_current":
-            route_actor_scope = "owner_process"
+            routes.actor_scope = "owner_process"
         elif (
             force_refresh
             and selected_refresh_driver in {"protocol_v2", "protocol_v3", "rust"}
             and _snapshot_value(config_snapshot, "roxy_fallback_enabled") is False
         ):
-            route_actor_scope = "owner_process"
+            routes.actor_scope = "owner_process"
         if selected_refresh_driver == "browser_roxy" and operation_context is not None:
             from config import account as account_config
 
@@ -532,118 +534,12 @@ def _run_live_check(
         from core.proxy.account_routes import acquire_account_proxy
 
         # 显式线路来自同一认证链，必须继续复用；普通查活仍按原入口自行解析国家。
-        refresh_country = _resolve_at_refresh_country(
-            account_id=account_id, email=email, config_snapshot=config_snapshot,
-        ) if force_refresh and not str(proxy or "").strip() else None
-
-        def begin_network_stage() -> None:
-            nonlocal network_open, network_started
-            network_open = True
-            if not network_started:
-                reporter.stage("network", "running", "正在申请查活网络线路")
-                network_started = True
-
-        def acquire_retry_route(attempt: int) -> str:
-            """网络预检每次重试都释放旧租约并申请新线路。"""
-            nonlocal account_route, route, network_open
-            begin_network_stage()
-            if account_route is not None:
-                from core.accounts.operation_results import AccountRouteCleanup
-                if isinstance(account_route, AccountRouteCleanup):
-                    account_route.record_cleanup_facts({
-                        "operation_stage": "auth_preflight_rotation",
-                        "completed_steps": [], "observed_steps": [],
-                        "unexecuted_steps": ["next_auth_attempt"],
-                    })
-                account_route.release(reason=f"live-check-{account_id}-preflight-rotate")
-            account_route = None
-            route = {}
-            purpose = "token-refresh" if force_refresh else "live-check"
-
-            def report_retry(next_attempt: int, retry_limit: int, error: Exception) -> None:
-                message = f"申请账号动作线路失败，准备换线重试 ({next_attempt}/{retry_limit})"
-                _append_log(email, f"[查活] {message}: {type(error).__name__}: {str(error)[:220]}")
-                reporter.note(
-                    stage="network",
-                    level="WARNING",
-                    message=message,
-                    detail={"error": f"{type(error).__name__}: {str(error)[:300]}"},
-                )
-
-            account_route = _acquire_account_proxy_with_retries(
-                acquire_proxy=acquire_account_proxy,
-                account_id=account_id,
-                email=email,
-                purpose=purpose,
-                rotation_index=max(0, attempt - 1) + (recovery.route_retries * 4 if force_refresh else 0),
-                retry_callback=report_retry,
-                config_snapshot=config_snapshot,
-                source=proxy_source or _snapshot_value(
-                    config_snapshot,
-                    "refresh_at_proxy_mode" if force_refresh else "live_check_proxy_mode",
-                ),
-                **({"region": refresh_country} if refresh_country else {}),
-                **({"timeout": max(0, recovery.deadline - time.monotonic())}
-                   if force_refresh and recovery.deadline is not None else {}),
-            )
-            from core.accounts.operation_results import own_account_route
-            account_route = own_account_route(
-                operation_context, account_route, purpose=purpose, actor_scope=route_actor_scope,
-            )
-            route = account_route.public_dict()
-            _append_log(
-                email,
-                f"[查活] 查活线路 {attempt}/4 "
-                f"network_route={route.get('network_route')} proxy_mode={route.get('proxy_mode')} "
-                f"proxy_used={route.get('proxy_used') or '-'} "
-                f"fallback_reason={route.get('proxy_fallback_reason') or '-'}",
-            )
-            reporter.resource(
-                "resource.acquired",
-                message=f"已选择查活线路（第 {attempt}/4 次）",
-                stage="network",
-                detail=route,
-            )
-            reporter.stage("network", "success", "网络线路已就绪", detail={
-                key: route.get(key)
-                for key in ("network_route", "proxy_mode", "proxy_provider", "proxy_region")
-            })
-            network_open = False
-            if force_refresh and selected_refresh_driver != "browser_roxy":
-                reporter.stage("authenticate", "running", "正在准备账号认证")
-            return account_route.proxy_url
-
-        def acquire_explicit_route() -> str:
-            """有显式线路时只申请一次；空值改由统一代理池领取线路。"""
-            nonlocal account_route, route, network_open
-            if not str(proxy or "").strip():
-                # 空字符串是旧调用方的“未提供线路”表现，不能把它传成
-                # BrowserSession 直连；改走统一池领取并沿用本次查活链路。
-                return acquire_retry_route(1)
-            if account_route is None:
-                begin_network_stage()
-                account_route = acquire_account_proxy(
-                    account_id=account_id,
-                    email=email,
-                    purpose="token-refresh" if force_refresh else "live-check",
-                    explicit_proxy=proxy,
-                    source=proxy_source or _snapshot_value(
-                        config_snapshot,
-                        "refresh_at_proxy_mode" if force_refresh else "live_check_proxy_mode",
-                    ),
-                )
-                from core.accounts.operation_results import own_account_route
-                account_route = own_account_route(
-                    operation_context, account_route, purpose="token-refresh" if force_refresh else "live-check",
-                    actor_scope=route_actor_scope,
-                )
-                route = account_route.public_dict()
-                reporter.resource("resource.acquired", "已选择指定账号线路", stage="network", detail=route)
-                reporter.stage("network", "success", "网络线路已就绪")
-                network_open = False
-                if force_refresh and selected_refresh_driver != "browser_roxy":
-                    reporter.stage("authenticate", "running", "正在准备账号认证")
-            return account_route.proxy_url
+        routes.bind_acquisition(
+            acquire_account_proxy,
+            refresh_country=_resolve_at_refresh_country(
+                account_id=account_id, email=email, config_snapshot=config_snapshot,
+            ) if force_refresh and not str(proxy or "").strip() else None,
+        )
 
         # 查活和刷新 AT 是两个不同动作：
         # - 查活只验证数据库里的现有 AT，不发送邮箱 OTP，也不偷偷刷新 AT。
@@ -656,6 +552,7 @@ def _run_live_check(
                 message="邮箱已失效，优先使用保存的密码及 2FA 登录",
                 detail={"protocol_version": "v2", "token_refresh_driver": selected_refresh_driver},
             )
+        routes.refresh_driver = selected_refresh_driver
         protocol_identity = _resolve_protocol_identity(
             account_id, selected_refresh_driver, config_snapshot,
         )
@@ -706,32 +603,13 @@ def _run_live_check(
                 close_unsubmitted_boundary=close_unsubmitted_boundary,
             )
 
-        def release_failed_route(attempt_result):
-            nonlocal account_route
-            if account_route is not None:
-                from core.accounts.operation_results import AccountRouteCleanup
-                if isinstance(account_route, AccountRouteCleanup):
-                    account_route.record_cleanup_facts({
-                        "operation_stage": "auth_network_rotation",
-                        "completed_steps": [],
-                        "observed_steps": [{"step": "auth_attempt", "ok": bool(attempt_result.get("ok")),
-                                            "local_business_writeback_confirmed": False}],
-                        "unexecuted_steps": ["next_auth_attempt"],
-                    })
-                account_route.release(reason=f"at-network-failure-{account_id}", fault=True)
-                account_route = None
-
-        def clear_route_view():
-            nonlocal route
-            route = {}
-
         def invoke_refresh(call, *, driver_name: str):
             return network_recovery.invoke_refresh(
                 sys.modules[__name__], recovery, call, driver_name=driver_name,
                 operation_context=operation_context, force_refresh=force_refresh,
                 config_snapshot=config_snapshot, proxy=proxy, reporter=reporter,
                 invoke_refresh_once=invoke_refresh_once, current_boundary=lambda: refresh_boundary,
-                release_failed_route=release_failed_route, clear_route_view=clear_route_view,
+                release_failed_route=routes.release_failed, clear_route_view=routes.clear_view,
             )
 
         probe_diagnostic = None
@@ -740,8 +618,8 @@ def _run_live_check(
                 _SUBMISSION_ENTRY, saved_access_token=saved_access_token, saved_claims=saved_claims,
                 proxy=proxy, email=email, selected_live_check_driver=selected_live_check_driver,
                 operation_context=operation_context, auth_context_recorder=auth_context_recorder,
-                reporter=reporter, acquire_retry_route=acquire_retry_route,
-                acquire_explicit_route=acquire_explicit_route, current_route=lambda: route,
+                reporter=reporter, acquire_retry_route=routes.acquire_retry,
+                acquire_explicit_route=routes.acquire_explicit, current_route=lambda: routes.view,
                 publish_result=publish_result,
             )
 
@@ -758,216 +636,36 @@ def _run_live_check(
         if not force_refresh and result is not None:
             result.setdefault("live_check_driver", selected_live_check_driver)
 
-        if result is None and selected_refresh_driver == "browser_roxy":
-            refresh_access_token = _refresh_execution_runner(selected_refresh_driver)
-
-            _append_log(email, "[查活][Roxy] 开始浏览器登录刷新 AT")
-            _checkpoint(operation_context, "Roxy 登录刷新 AT 前检查取消状态")
-            def run_browser_refresh(on_remote_request_started):
-                selected_proxy = acquire_retry_route(1) if not str(proxy or "").strip() else acquire_explicit_route()
-                reporter.stage("browser", "running", "正在启动 Roxy 浏览器", detail={"child_step_id": "browser"})
-                return refresh_access_token(
-                    email, proxy=selected_proxy,
-                    **({"context_recorder": auth_context_recorder} if auth_context_recorder is not None else {}),
-                    on_remote_request_started=on_remote_request_started,
-                    **({"on_authenticated": refresh_authenticated_hook} if callable(refresh_authenticated_hook) else {}),
-                )
-
-            result = invoke_refresh(
-                run_browser_refresh,
-                driver_name="browser_roxy",
+        if result is None:
+            result = execute_primary_refresh(
+                _SUBMISSION_ENTRY, selected_refresh_driver=selected_refresh_driver, routes=routes,
+                proxy=proxy, email=email, trigger=trigger, reporter=reporter,
+                operation_context=operation_context, auth_context_recorder=auth_context_recorder,
+                refresh_authenticated_hook=refresh_authenticated_hook, invoke_refresh=invoke_refresh,
+                protocol_identity=protocol_identity, account_id=account_id, reuse_session=reuse_session,
+                force_refresh=force_refresh, completion_auth=completion_auth, publish_result=publish_result,
             )
-            if isinstance(result, dict):
-                result.setdefault("live_check_driver", "browser_roxy")
-                result.setdefault("auth_method", "roxy_browser")
-        elif result is None and proxy is None:
-            # WebUI 默认调用由账号代理配置选路，重试时允许真正轮换线路。
-            _append_log(email, f"[查活] 开始后台执行 trigger={trigger}，网络预检失败时将轮换代理")
-            if selected_refresh_driver in {"protocol_v2", "protocol_v3", "rust"}:
-                refresh_access_token = _refresh_execution_runner(selected_refresh_driver)
-
-                _checkpoint(operation_context, "刷新 AT 前检查取消状态")
-                result = invoke_refresh(
-                    lambda on_remote_request_started: refresh_access_token(
-                        email,
-                        proxy=None,
-                        proxy_supplier=acquire_retry_route,
-                        identity=protocol_identity,
-                        context_recorder=auth_context_recorder,
-                        on_remote_request_started=on_remote_request_started,
-                        **({"account_id": account_id} if selected_refresh_driver in {"protocol_v3", "rust"} else {}),
-                        **({"country": refresh_country} if selected_refresh_driver == "rust" else {}),
-                        **({"reuse_session": reuse_session}
-                           if reuse_session is not None and selected_refresh_driver in {"protocol_v3", "rust"} else {}),
-                        **({"callback_recovery": True, "callback_checkpoint": lambda: _checkpoint(operation_context, "AT 回调恢复前检查任务状态")}
-                           if selected_refresh_driver == "protocol_v2" and force_refresh and not completion_auth else {}),
-                        **({"on_authenticated": refresh_authenticated_hook} if callable(refresh_authenticated_hook) else {}),
-                    ),
-                    driver_name=selected_refresh_driver,
-                )
-            else:
-                _checkpoint(operation_context, "邮箱登录刷新 AT 前检查取消状态")
-                result = invoke_refresh(
-                    lambda on_remote_request_started: check_account_liveness(
-                        email,
-                        proxy=None,
-                        clear_log=False,
-                        proxy_supplier=acquire_retry_route,
-                        **({"on_remote_request_started": on_remote_request_started} if on_remote_request_started else {}),
-                        **({"on_authenticated": refresh_authenticated_hook} if callable(refresh_authenticated_hook) else {}),
-                    ),
-                    driver_name=selected_refresh_driver or "legacy_email_otp",
-                )
-        elif result is None:
-            # 有效显式线路继续复用调用方租约；空字符串按未提供线路走统一代理池。
-            _append_log(
-                email,
-                "[查活] 开始后台执行 "
-                f"trigger={trigger} network_route={route.get('network_route')} "
-                f"proxy_mode={route.get('proxy_mode')} proxy_used={route.get('proxy_used') or '-'} "
-                f"fallback_reason={route.get('proxy_fallback_reason') or '-'}",
-            )
-            if selected_refresh_driver in {"protocol_v2", "protocol_v3", "rust"}:
-                refresh_access_token = _refresh_execution_runner(selected_refresh_driver)
-
-                _checkpoint(operation_context, "刷新 AT 前检查取消状态")
-                def run_explicit_refresh(on_remote_request_started):
-                    selected_proxy = acquire_explicit_route()
-                    return refresh_access_token(
-                        email, proxy=selected_proxy, identity=protocol_identity,
-                        context_recorder=auth_context_recorder,
-                        on_remote_request_started=on_remote_request_started,
-                        **({"account_id": account_id} if selected_refresh_driver in {"protocol_v3", "rust"} else {}),
-                        **({"country": refresh_country} if selected_refresh_driver == "rust" else {}),
-                        **({"reuse_session": reuse_session}
-                           if reuse_session is not None and selected_refresh_driver in {"protocol_v3", "rust"} else {}),
-                        **({"callback_recovery": True, "callback_checkpoint": lambda: _checkpoint(operation_context, "AT 回调恢复前检查任务状态")}
-                           if selected_refresh_driver == "protocol_v2" and force_refresh and not completion_auth else {}),
-                        **({"on_authenticated": refresh_authenticated_hook} if callable(refresh_authenticated_hook) else {}),
-                    )
-
-                result = invoke_refresh(
-                    run_explicit_refresh,
-                    driver_name=selected_refresh_driver,
-                )
-            else:
-                _checkpoint(operation_context, "邮箱登录刷新 AT 前检查取消状态")
-                def run_explicit_email_refresh(on_remote_request_started):
-                    selected_proxy = acquire_explicit_route()
-                    return check_account_liveness(
-                        email, proxy=selected_proxy, clear_log=False,
-                        **({"on_remote_request_started": on_remote_request_started} if on_remote_request_started else {}),
-                        **({"on_authenticated": refresh_authenticated_hook} if callable(refresh_authenticated_hook) else {}),
-                    )
-
-                result = invoke_refresh(
-                    run_explicit_email_refresh,
-                    driver_name=selected_refresh_driver or "legacy_email_otp",
-                )
         if refresh_boundary is not None:
             _checkpoint(operation_context, "刷新 AT 请求完成后检查取消状态")
-        no_mail_roxy_fallback = (
-            force_refresh and selected_refresh_driver in {"protocol_v2", "protocol_v3"}
-            and _refresh_result_is_no_mail(result)
+        def activate_fallback_debug():
+            nonlocal debug_activation
+            if debug_activation is None and operation_context is not None:
+                from config import account as account_config
+                from core.operations import debug as operation_debug
+
+                if bool(_snapshot_value(
+                    config_snapshot, "refresh_roxy_debug_enabled",
+                    getattr(account_config, "ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED", False),
+                )):
+                    debug_activation = operation_debug.activate(operation_context)
+
+        result = execute_browser_fallback(
+            _SUBMISSION_ENTRY, result, force_refresh=force_refresh, selected_refresh_driver=selected_refresh_driver,
+            refresh_boundary=refresh_boundary, saved_access_token=saved_access_token, completion_auth=completion_auth,
+            config_snapshot=config_snapshot, activate_debug=activate_fallback_debug, reporter=reporter, email=email,
+            routes=routes, auth_context_recorder=auth_context_recorder,
+            refresh_authenticated_hook=refresh_authenticated_hook, invoke_refresh=invoke_refresh,
         )
-        mailbox_roxy_fallback = (
-            force_refresh and selected_refresh_driver in {"protocol_v2", "protocol_v3"}
-            and _refresh_result_is_temporary_mailbox_failure(result)
-        )
-        if (
-            not result.get("ok")
-            and result.get("status") != "deactivated"
-            and (
-                no_mail_roxy_fallback
-                or mailbox_roxy_fallback
-                or (
-                    not _refresh_result_is_unknown(result)
-                    and (refresh_boundary is None or refresh_boundary.get("receipt_outcome") == "rejected")
-                    and result.get("roxy_fallback_allowed", True)
-                )
-            )
-            and (bool(saved_access_token) or completion_auth)
-            and force_refresh
-            and selected_refresh_driver != "browser_roxy"
-            and _roxy_fallback_enabled(config_snapshot)
-        ):
-            from core.accounts.liveness.roxy.flow import available as roxy_available
-            refresh_access_token = _refresh_execution_runner("browser_roxy")
-            if roxy_available():
-                if debug_activation is None and operation_context is not None:
-                    from config import account as account_config
-                    from core.operations import debug as operation_debug
-
-                    if bool(_snapshot_value(
-                        config_snapshot, "refresh_roxy_debug_enabled",
-                        getattr(account_config, "ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED", False),
-                    )):
-                        debug_activation = operation_debug.activate(operation_context)
-                reporter.note(
-                    stage="roxy_fallback",
-                    level="WARNING",
-                    message=("协议取码等待无邮件，按已启用的开关尝试 Roxy 浏览器兜底"
-                             if no_mail_roxy_fallback else
-                             "验证码收件请求发生临时网络故障，按已启用的开关尝试 Roxy 浏览器兜底"
-                             if mailbox_roxy_fallback else "协议登录未通过，启用 Roxy 浏览器 NextAuth 兜底"),
-                    detail={"protocol_error": result.get("error"),
-                            **({"no_mail_fallback": True, "previous_receipt_preserved": True} if no_mail_roxy_fallback else {}),
-                            **({"mailbox_failure_fallback": True, "previous_receipt_preserved": True}
-                               if mailbox_roxy_fallback else {})},
-                )
-                _append_log(email, "[查活] 协议登录未通过，启用 Roxy 浏览器 NextAuth 兜底")
-                if proxy is None and account_route is not None:
-                    # A protocol failure can be caused by the current exit
-                    # (403/TLS/proxy corruption). Do not send the browser
-                    # fallback through that same lease; rotate once while
-                    # keeping explicit caller-selected proxies untouched.
-                    from core.accounts.operation_results import AccountRouteCleanup
-                    if isinstance(account_route, AccountRouteCleanup):
-                        account_route.record_cleanup_facts({
-                            "operation_stage": "auth_browser_fallback_rotation",
-                            "completed_steps": [],
-                            "observed_steps": [{"step": "protocol_auth", "ok": bool(result.get("ok")),
-                                                "local_business_writeback_confirmed": False}],
-                            "unexecuted_steps": ["browser_auth_fallback"],
-                        })
-                    if _is_proxy_transport_failure(result):
-                        account_route.release(
-                            reason=f"live-check-{account_id}-roxy-fallback-rotate",
-                            fault=True,
-                        )
-                    else:
-                        account_route.release(reason=f"live-check-{account_id}-roxy-fallback-rotate")
-                    account_route = None
-                    route = {}
-
-                def run_roxy_refresh(on_remote_request_started):
-                    selected_roxy_proxy = (
-                        acquire_retry_route(5) if account_route is None and not str(proxy or "").strip()
-                        else acquire_explicit_route() if account_route is None else account_route.proxy_url
-                    )
-                    if on_remote_request_started:
-                        on_remote_request_started()
-                    refresh_kwargs = {"proxy": selected_roxy_proxy}
-                    if auth_context_recorder is not None:
-                        refresh_kwargs["context_recorder"] = auth_context_recorder
-                    if callable(refresh_authenticated_hook):
-                        refresh_kwargs["on_authenticated"] = refresh_authenticated_hook
-                    reporter.stage("browser", "running", "正在启动 Roxy 浏览器", detail={"child_step_id": "browser"})
-                    return refresh_access_token(email, **refresh_kwargs)
-
-                roxy_result = invoke_refresh(
-                    run_roxy_refresh,
-                    driver_name="roxy_browser",
-                )
-                if isinstance(roxy_result, dict):
-                    # Keep the task-center result tied to the actual driver after
-                    # the fallback; otherwise a Roxy outcome is projected as a
-                    # Protocol v2 password outcome and becomes misleading to
-                    # operators.
-                    roxy_result.setdefault("fallback_used", True)
-                    roxy_result.setdefault("auth_method", "roxy_browser")
-                    roxy_result.setdefault("live_check_driver", "browser_roxy")
-                result = roxy_result
         if refresh_boundary is not None:
             _checkpoint(operation_context, "刷新 AT 最终结果写回前检查取消状态")
         if isinstance(result, dict):
@@ -985,10 +683,10 @@ def _run_live_check(
             result.setdefault("token_refresh_driver", selected_refresh_driver)
             result.setdefault("protocol_version", _refresh_protocol_version(selected_refresh_driver))
         result.update({
-            "proxy_provider": route.get("proxy_provider"),
-            "proxy_region": route.get("proxy_region"),
-            "network_route": route.get("network_route"),
-            "proxy_used": route.get("proxy_used"),
+            "proxy_provider": routes.view.get("proxy_provider"),
+            "proxy_region": routes.view.get("proxy_region"),
+            "network_route": routes.view.get("network_route"),
+            "proxy_used": routes.view.get("proxy_used"),
         })
         writeback_ok = writeback._writeback_live_result(
             _SUBMISSION_ENTRY, account_id, result, operation_context=operation_context, current_boundary=lambda: refresh_boundary,
@@ -1028,7 +726,7 @@ def _run_live_check(
                 result, selected_refresh_driver, cause_code_for=_safe_refresh_cause_code,
                 protocol_version_for=_refresh_protocol_version, diagnostics_for=_safe_refresh_auth_diagnostics,
             ),
-            route={**route, **{key: result.get(key) for key in ("network_route", "proxy_provider", "proxy_region", "proxy_used")}},
+            route={**routes.view, **{key: result.get(key) for key in ("network_route", "proxy_provider", "proxy_region", "proxy_used")}},
             validation_method=result.get("validation_method"),
             diagnostic=observe(result, final_status, stage="authenticate" if force_refresh else "access_token",
                                writeback_ok=writeback_ok, probe=probe_diagnostic),
@@ -1044,7 +742,7 @@ def _run_live_check(
         return _finish_cancelled_execution(
             _SUBMISSION_ENTRY, exc, account_id=account_id, force_refresh=force_refresh,
             refresh_boundary=refresh_boundary, operation_context=operation_context,
-            preflight_open=preflight_open, network_open=network_open, reporter=reporter,
+            preflight_open=preflight_open, network_open=routes.network_open, reporter=reporter,
             save_result=save_result, observe=observe, publish_result=publish_result,
         )
     except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
@@ -1053,13 +751,13 @@ def _run_live_check(
         return _finish_failed_execution(
             _SUBMISSION_ENTRY, exc, account_id=account_id, force_refresh=force_refresh,
             refresh_boundary=refresh_boundary, operation_context=operation_context,
-            preflight_open=preflight_open, network_open=network_open, reporter=reporter,
-            email=email, route=route,
+            preflight_open=preflight_open, network_open=routes.network_open, reporter=reporter,
+            email=email, route=routes.view,
             save_result=save_result, observe=observe, publish_result=publish_result,
         )
     finally:
         _finish_execution_cleanup(
-            _SUBMISSION_ENTRY, account_id=account_id, account_route=account_route,
+            _SUBMISSION_ENTRY, account_id=account_id, account_route=routes.held,
             result=result, force_refresh=force_refresh, final_network_failure=recovery.final_failure,
             release_queue_slot=release_queue_slot, debug_activation=debug_activation,
             debug_cancelled=debug_cancelled,

@@ -29,6 +29,7 @@ def execution():
         "_append_log": Mock(), "_reporter": Mock(return_value=events.reporter), "_checkpoint": Mock(),
         "token_claims": Mock(return_value={}), "_resolve_protocol_identity": Mock(return_value=None),
         "_refresh_execution_runner": Mock(return_value=events.runner),
+        "check_account_liveness": Mock(side_effect=AssertionError("测试必须使用替身驱动")),
         "_is_proxy_transport_failure": events.transport_failure,
     }
     events.transport_failure.return_value = False
@@ -45,13 +46,16 @@ def execution():
         yield events
 
 
-def run(*, queue_slot=True):
+def run(*, queue_slot=True, proxy="http://route.example.test:8080", refresh_driver="browser_roxy"):
     context = SimpleNamespace(run_id=10, remote_request_started=Mock(), remote_request_receipt=Mock())
     return service._run_live_check(
-        account_id=7, email="fixture@example.test", proxy="http://route.example.test:8080",
+        account_id=7, email="fixture@example.test", proxy=proxy,
         trigger="fixture", task_id=9, operation_context=context,
-        force_refresh=True, refresh_driver="browser_roxy", release_queue_slot=queue_slot,
-        config_snapshot={"auth_raw_context_enabled": False, "refresh_roxy_debug_enabled": True},
+        force_refresh=True, refresh_driver=refresh_driver, release_queue_slot=queue_slot,
+        config_snapshot={
+            "auth_raw_context_enabled": False, "refresh_at_country": "JP",
+            "refresh_roxy_debug_enabled": True, "roxy_fallback_enabled": False,
+        },
     )
 
 
@@ -82,3 +86,19 @@ def test_route_release_exception_propagates_and_stops_later_cleanup(execution):
     execution.running.discard.assert_not_called()
     execution.queue.release.assert_not_called()
     execution.deactivate.assert_not_called()
+
+
+def test_failed_rotation_release_leaves_the_same_route_for_final_cleanup(execution):
+    def attempt(_email, *, proxy_supplier, **_kwargs):
+        proxy_supplier(1)
+        proxy_supplier(2)
+        pytest.fail("线路释放失败后进入了下一次认证")
+
+    execution.runner.side_effect = attempt
+    execution.release.side_effect = [RuntimeError("fixture rotation release failure"), None]
+    assert run(proxy=None, refresh_driver="v2")["ok"] is False
+    assert execution.route.call_count == 1
+    assert execution.release.call_args_list == [
+        call(reason="live-check-7-preflight-rotate"),
+        call(reason="live-check-7"),
+    ]
