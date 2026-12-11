@@ -15,6 +15,8 @@
 
 Python 入口从进程环境读取独立测试库 `DATABASE_URL`，验证回环地址、库名与 `test_` schema，禁用项目 dotenv。未指定 schema 时自动生成。`default` 只选普通用例，`extended` 只选扩展用例，`all` 包含指定范围内的两类用例。路径、用例节点和 `-k` 继续生效。[隔离入口](../../tools/test_isolated.py) · [profile 定义](../../tools/test_profiles.py)
 
+正式前端产物在工作副本自身安装的 `frontend/node_modules` 下构建，依赖使用 `npm --prefix frontend ci` 准备。当前 library 构建会在源码注释中记录模块路径；跨工作副本复用的依赖软链接会使注释包含外部路径，并连带改变 chunk 哈希，导致 CI 重建校验失败。
+
 ## 当前 CI 策略
 
 [工作流](../../.github/workflows/ci.yml)保留 push 和 pull request，新增无输入项的 `workflow_dispatch`，手动运行始终检查完整 Python、前端与文档。计划作业获取完整 Git 历史，通过事件参数区分差异策略：push 使用推送前后提交，非快进推送保守回退完整检查；PR 使用目标分支与来源提交的共同祖先计算差异。实际测试库存、文档检查、构建与测试目录统一检出 `github.sha`；PR 上该值是 GitHub 合并提交，保留对合并结果的集成覆盖。选择与执行只需仓库只读权限，不触发发版或部署。
