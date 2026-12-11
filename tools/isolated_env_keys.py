@@ -112,6 +112,10 @@ def _collect_from_python(path: Path) -> set[str]:
     except (OSError, SyntaxError) as exc:
         raise TestEnvironmentError(f"无法扫描配置环境变量 {path}: {exc}") from exc
 
+    config_schema = (
+        (path.name == "schema.py" and path.parent.name == "config")
+        or (path.parent.name == "schema_data" and path.parent.parent.name == "config")
+    )
     keys: set[str] = set()
     for statement in ast.walk(tree):
         if isinstance(statement, (ast.Assign, ast.AnnAssign)):
@@ -121,8 +125,10 @@ def _collect_from_python(path: Path) -> set[str]:
             target_names = {
                 target.id for target in targets if isinstance(target, ast.Name)
             }
-            if path.name == "schema.py":
-                if _SCHEMA_KEY_MAPPINGS.intersection(target_names):
+            if config_schema:
+                if _SCHEMA_KEY_MAPPINGS.intersection(target_names) or any(
+                    name.endswith("_DEFAULTS") for name in target_names
+                ):
                     for item in ast.walk(statement.value):
                         if not isinstance(item, ast.Dict):
                             continue
@@ -131,7 +137,7 @@ def _collect_from_python(path: Path) -> set[str]:
                             for key in item.keys
                             if (key_text := _constant_string(key)) is not None
                         )
-        if path.name == "schema.py" and isinstance(statement, ast.Dict):
+        if config_schema and isinstance(statement, ast.Dict):
             # 只在配置 schema 里收集字段字典，避免误收普通业务记录里的 key。
             for key, value in zip(statement.keys, statement.values):
                 if _constant_string(key) == "key":

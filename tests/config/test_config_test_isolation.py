@@ -97,13 +97,26 @@ def test_isolated_runner_clears_defaults_for_generated_fields_without_importing_
         '_FIELD_DEFINITIONS = [{"key": key} for key in CONCURRENCY_WORKER_DEFAULTS]\n',
         encoding="utf-8",
     )
+    data = directory / "schema_data"
+    data.mkdir()
+    (data / "defaults.py").write_text(
+        'raise AssertionError("测试入口不得导入业务配置")\n'
+        'BROWSER_DEFAULTS = {"SYNTHETIC_DATA_DEFAULT": True}\n',
+        encoding="utf-8",
+    )
+    (data / "fields.py").write_text(
+        'raise AssertionError("测试入口不得导入业务配置")\n'
+        'BROWSER_FIELDS = [{"key": "SYNTHETIC_DATA_FIELD"}]\n',
+        encoding="utf-8",
+    )
+    synthetic_keys = {"SYNTHETIC_GENERATED_WORKERS", "SYNTHETIC_DATA_DEFAULT", "SYNTHETIC_DATA_FIELD"}
     environment = build_isolated_environment(
-        {"SYNTHETIC_GENERATED_WORKERS": "poison", "CUSTOM_TEST_VALUE": "preserve"},
+        {**dict.fromkeys(synthetic_keys, "poison"), "CUSTOM_TEST_VALUE": "preserve"},
         database_url="postgresql://test:test@127.0.0.1:55432/turb_opt_20260914",
         schema="test_generated_env_isolation",
         project_root=tmp_path,
     )
-    assert "SYNTHETIC_GENERATED_WORKERS" not in environment
+    assert synthetic_keys.isdisjoint(environment)
     assert environment["CUSTOM_TEST_VALUE"] == "preserve"
 
 
