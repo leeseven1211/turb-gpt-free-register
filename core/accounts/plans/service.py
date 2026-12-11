@@ -536,62 +536,7 @@ def _cancel_unclaimed_native_run(run_id: int | None) -> None:
 
 
 def _handle_plan_operation(context):
-    if context.account_id is None:
-        _ReporterAdapter(context.task_id, context).stage("preflight", "failed", "套餐查询缺少账号", level="ERROR")
-        context.finish(status="failed", message="套餐查询缺少账号", error="套餐查询缺少账号",
-                       diagnostic={"primary": accounts_health.issue(
-                           "maintenance_account_missing", stage="preflight", operation="plan_check", component="account",
-                       )})
-        return None
-    data = context.run.get("data") if isinstance(context.run.get("data"), dict) else {}
-    account = db.get_account(int(context.account_id))
-    if not account:
-        context.finish(status="cancelled", message="账号不存在，取消套餐查询", error="账号不存在",
-                       diagnostic=accounts_health.stopped("preflight", "plan_check"))
-        return None
-    access_token = str((account or {}).get("access_token") or "").strip()
-    email = str((account or {}).get("email") or context.email or "").strip()
-    standalone = not str(context.run.get("trigger") or "").startswith("registration")
-    auto_refresh = standalone and bool(_snapshot_value(context.config_snapshot, "auto_refresh_at_enabled", False))
-    if not access_token and not auto_refresh:
-        error = "账号缺少 access_token"
-        _ReporterAdapter(context.task_id, context).stage("preflight", "failed", error, level="ERROR")
-        db.update_account_plan_check(
-            acc_id=int(context.account_id),
-            result={"ok": False, "status": "failed", "error": error},
-        )
-        context.finish(status="failed", message=error, error=error,
-                       diagnostic=accounts_health.plan_observation(
-                           {"error": error}, summary={}, status="failed", stage="preflight",
-                       ))
-        return None
-    with context.lease(resource_family="openai_interactive", scope_kind="final"):
-        with operation_log_context(context, stage="preflight"):
-            recovery = None
-            if auto_refresh:
-                from core.accounts.plans.at_recovery import PlanAtRecovery
-                recovery = PlanAtRecovery(context, account_id=int(context.account_id), email=email,
-                                          config_snapshot=context.config_snapshot)
-            _run_plan_check(
-                account_id=int(context.account_id),
-                email=email,
-                access_token=access_token,
-                trigger=str(context.run.get("trigger") or "manual"),
-                proxy=None,
-                timezone_offset_min=str(data.get("timezone_offset_min") or "-"),
-                task_id=int(context.task_id),
-                operation_context=context,
-                release_queue_slot=False,
-                config_snapshot=context.config_snapshot,
-                proxy_source=str(
-                    data.get("proxy_source")
-                    or _snapshot_value(context.config_snapshot, "route_source")
-                    or ""
-                ).strip() or None,
-                countries=data.get("countries") if isinstance(data.get("countries"), list) else None,
-                at_recovery=recovery,
-            )
-    return None
+    return handlers._handle_plan_operation(_REPORTING_OWNER, context)
 
 
 def _retry_plan_operation(task):
