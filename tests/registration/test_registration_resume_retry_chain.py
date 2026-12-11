@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 from flask import Flask
 
+from core.registration import retry_projection, retry_reads
 from core.registration import service as svc
 from core.storage import registration as store
 from webui import runtime
@@ -49,7 +50,8 @@ class ResumeRetryChainTests(unittest.TestCase):
                  patch.object(operations.operation_task_store, 'list_tasks', side_effect=lambda **kw: {'items': [self._task()]}), \
                  patch.object(operations.operation_task_store, 'list_batches', return_value=[]), \
                  patch.object(operations.operation_task_store, 'get_task', side_effect=lambda *a, **kw: self._task()), \
-                 patch.object(svc, '_retry_jobs_by_ids', side_effect=lambda ids: {i: {21: root, 22: child}[i] for i in ids}), \
+                 patch.object(retry_projection, '_retry_jobs_by_ids', side_effect=lambda ids: {i: {21: root, 22: child}[i] for i in ids}), \
+                 patch.object(retry_reads, '_retry_jobs_by_ids', return_value={21: root}), \
                  patch.object(svc.db, 'get_successful_retries_for_jobs', return_value={}), \
                  patch.object(svc.db, 'get_accounts_for_jobs', return_value={22: account}), \
                  patch.object(store, 'get_attempts_for_root_jobs', return_value={21: attempt}):
@@ -77,7 +79,7 @@ class ResumeRetryChainTests(unittest.TestCase):
              patch.object(svc, '_account_for_job', return_value=account), \
              patch.object(svc, '_enrich_account_registration_state', side_effect=lambda x: x), \
              patch.object(svc, '_read_linked_attempt_for_job', return_value=(attempt, False)), \
-             patch.object(svc, '_retry_jobs_by_ids', return_value={21: root}), \
+             patch.object(retry_reads, '_retry_jobs_by_ids', return_value={21: root}), \
              patch.object(svc, '_prefetch_retry_facts', return_value={
                  22: svc._RetryFacts(source=child, root=root, source_attempt=attempt,
                                      root_attempt=attempt, account=account),
@@ -139,7 +141,7 @@ class ResumeRetryChainTests(unittest.TestCase):
                  patch.object(svc.db, 'get_successful_retry_for_job', return_value=None), \
                  patch.object(svc, '_account_for_job', return_value=account), \
                  patch.object(svc, '_read_linked_attempt_for_job', return_value=(attempt, False)), \
-                 patch.object(svc, '_retry_jobs_by_ids', return_value={}, side_effect=OSError('测试读取失败') if failure else None):
+                 patch.object(retry_reads, '_retry_jobs_by_ids', return_value={}, side_effect=OSError('测试读取失败') if failure else None):
                 self.assertFalse(svc.get_retry_info(child)['retryable'])
 
     def test_successful_descendant_prevents_redundant_resume(self):
@@ -153,13 +155,13 @@ class ResumeRetryChainTests(unittest.TestCase):
         with patch.object(svc.db, 'get_successful_retry_for_job', return_value=None), \
              patch.object(svc, '_account_for_job', return_value=account), \
              patch.object(svc, '_read_linked_attempt_for_job', return_value=(attempt, False)), \
-             patch.object(svc, '_retry_jobs_by_ids', return_value={21: root}) as roots:
+             patch.object(retry_reads, '_retry_jobs_by_ids', return_value={21: root}) as roots:
             single = svc.get_retry_info(child)
             roots.assert_called_once_with([21])
         with patch.object(svc.db, 'get_successful_retries_for_jobs', return_value={}), \
              patch.object(svc.db, 'get_accounts_for_jobs', return_value={22: account, 23: account}), \
              patch.object(store, 'get_attempts_for_root_jobs', return_value={21: attempt}), \
-             patch.object(svc, '_retry_jobs_by_ids', return_value={21: root}) as roots:
+             patch.object(retry_reads, '_retry_jobs_by_ids', return_value={21: root}) as roots:
             bulk = svc.get_retry_info_bulk([child, dict(child, id=23)])
             roots.assert_called_once_with([21])
         self.assertEqual(single, bulk[22])
@@ -173,7 +175,7 @@ class ResumeRetryChainTests(unittest.TestCase):
              patch.object(svc, '_account_for_job', return_value=account), \
              patch.object(svc, '_enrich_account_registration_state', side_effect=lambda x: x), \
              patch.object(svc, '_read_linked_attempt_for_job', return_value=(attempt, False)), \
-             patch.object(svc, '_retry_jobs_by_ids', return_value={21: root}), \
+             patch.object(retry_reads, '_retry_jobs_by_ids', return_value={21: root}), \
              patch.object(svc.db, 'create_retry_job', return_value=({'id': 23, 'log_file': '/tmp/resume-test.log'}, True)) as create, \
              patch.object(svc, '_enqueue_job', new=executor):
             result = svc.retry_job(22, registration_driver='roxy')
@@ -194,7 +196,7 @@ class ResumeRetryChainTests(unittest.TestCase):
              patch.object(svc, '_account_for_job', return_value=account), \
              patch.object(svc, '_enrich_account_registration_state', side_effect=lambda x: x), \
              patch.object(svc, '_read_linked_attempt_for_job', return_value=(attempt, False)), \
-             patch.object(svc, '_retry_jobs_by_ids', return_value={21: root}), \
+             patch.object(retry_reads, '_retry_jobs_by_ids', return_value={21: root}), \
              patch.object(svc.db, 'create_retry_job', return_value=({'id': 23, 'log_file': '/tmp/resume-test.log'}, True)) as create, \
              patch.object(svc, '_enqueue_job', new=executor):
             result = svc.retry_job(22, registration_driver='roxy')
@@ -218,7 +220,7 @@ class ResumeRetryChainTests(unittest.TestCase):
              patch.object(svc, '_account_for_job', return_value=account), \
              patch.object(svc, '_enrich_account_registration_state', side_effect=lambda x: x), \
              patch.object(svc, '_read_linked_attempt_for_job', return_value=(attempt, False)), \
-             patch.object(svc, '_retry_jobs_by_ids', return_value={21: root}), \
+             patch.object(retry_reads, '_retry_jobs_by_ids', return_value={21: root}), \
              patch.object(svc.db, 'create_retry_job', return_value=({'id': 23, 'log_file': '/tmp/resume-test.log'}, True)) as create, \
              patch.object(svc, '_enqueue_job', new=executor):
             svc._deactivate_job(22)
@@ -253,8 +255,8 @@ class ResumeRetryChainTests(unittest.TestCase):
         root, child, _, _ = facts()
         for allowed in (False, True):
             item = copy.deepcopy(task)
-            with patch.object(svc, '_retry_jobs_by_ids', return_value={22: child}), \
-                 patch.object(svc, 'get_retry_info_bulk', return_value={22: {'retryable': allowed, 'retry_action': 'registration_resume', 'retry_reason': '校验结果'}}):
+            with patch.object(retry_projection, '_retry_jobs_by_ids', return_value={22: child}), \
+                 patch.object(retry_projection, 'get_retry_info_bulk', return_value={22: {'retryable': allowed, 'retry_action': 'registration_resume', 'retry_reason': '校验结果'}}):
                 svc.attach_registration_resume_retry_info([item])
             self.assertEqual(bool(item['next_actions']), allowed)
             self.assertEqual(item['retryable'], allowed)
@@ -267,8 +269,8 @@ class ResumeRetryChainTests(unittest.TestCase):
         task = dict(self._task(), target_status='account_available',
                     next_actions=[{'action': 'twofa_retry', 'source_job_id': 22}])
         _, child, _, _ = facts()
-        with patch.object(svc, '_retry_jobs_by_ids', return_value={22: child}), \
-             patch.object(svc, 'get_retry_info_bulk', return_value={22: {
+        with patch.object(retry_projection, '_retry_jobs_by_ids', return_value={22: child}), \
+             patch.object(retry_projection, 'get_retry_info_bulk', return_value={22: {
                  'retryable': False,
                  'retry_reason': '账号配置已齐，无需补跑',
                  'display_status': 'success',

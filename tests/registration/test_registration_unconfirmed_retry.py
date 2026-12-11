@@ -3,6 +3,7 @@ import copy
 import unittest
 from unittest.mock import Mock, patch
 
+from core.registration import retry_projection, retry_reads
 from core.registration import service as svc
 from tests.registration import test_registration_resume_retry_chain as resume_tests
 from webui.routes import operations
@@ -203,12 +204,12 @@ class UnconfirmedRegistrationRetryTests(unittest.TestCase):
         with patch.object(svc.db, "get_successful_retry_for_job", return_value=None), \
              patch.object(svc, "_account_for_job", return_value=None), \
              patch.object(svc, "_read_linked_attempt_for_job", return_value=(attempt, False)), \
-             patch.object(svc, "_retry_jobs_by_ids", side_effect=lambda ids: {21: root} if 21 in ids else {}):
+             patch.object(retry_reads, "_retry_jobs_by_ids", side_effect=lambda ids: {21: root} if 21 in ids else {}):
             self.assertTrue(svc.get_retry_info(child)["retryable"])
         with patch.object(svc.db, "get_successful_retries_for_jobs", return_value={}), \
              patch.object(svc.db, "get_accounts_for_jobs", return_value={}), \
              patch("core.storage.registration.get_attempts_for_root_jobs", return_value={21: attempt}), \
-             patch.object(svc, "_retry_jobs_by_ids", side_effect=lambda ids: {21: root} if 21 in ids else {}):
+             patch.object(retry_reads, "_retry_jobs_by_ids", side_effect=lambda ids: {21: root} if 21 in ids else {}):
             self.assertTrue(svc.get_retry_info_bulk([child])[22]["retryable"])
 
     def test_original_attempt_with_unknown_remote_facts_can_be_retried(self):
@@ -265,8 +266,8 @@ class UnconfirmedRegistrationRetryTests(unittest.TestCase):
                 "source_id": "21:registration", "status": "request_unknown", "target_status": "not_created",
                 "latest_legacy_job_id": 21, "next_actions": []}
         info = svc._build_retry_info(job, account=None, attempt=attempt, successful_retry=None)
-        with patch.object(svc, "_retry_jobs_by_ids", return_value={21: job}), \
-             patch.object(svc, "get_retry_info_bulk", return_value={21: info}):
+        with patch.object(retry_projection, "_retry_jobs_by_ids", return_value={21: job}), \
+             patch.object(retry_projection, "get_retry_info_bulk", return_value={21: info}):
             svc.attach_registration_resume_retry_info([task])
         self.assertEqual(task["status"], "request_unknown")
         self.assertTrue(task["retryable"])
@@ -282,8 +283,8 @@ class UnconfirmedRegistrationRetryTests(unittest.TestCase):
                         "source_id": "21:registration", "status": "request_unknown",
                         "target_status": "request_unknown", "latest_legacy_job_id": 21, "next_actions": []}
                 info = {"retryable": True, "retry_action": retry_action, "retry_label": "补跑后处理"}
-                with patch.object(svc, "_retry_jobs_by_ids", return_value={21: job}), \
-                     patch.object(svc, "get_retry_info_bulk", return_value={21: info}):
+                with patch.object(retry_projection, "_retry_jobs_by_ids", return_value={21: job}), \
+                     patch.object(retry_projection, "get_retry_info_bulk", return_value={21: info}):
                     svc.attach_registration_resume_retry_info([task])
                 self.assertTrue(task["retryable"])
                 self.assertEqual(task["next_actions"], [{"action": task_action, "label": "补跑后处理",
