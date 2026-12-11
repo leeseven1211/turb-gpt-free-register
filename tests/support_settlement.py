@@ -7,7 +7,7 @@ import threading
 import time
 from unittest.mock import patch
 
-from core.operations import concurrency, settlement, task_gateway
+from core.operations import concurrency, operation_run_dispatcher, settlement, task_gateway
 from core.operations.executor import AccountOperationExecutor, executor
 from core.storage.operations import common, permits, settlements
 
@@ -213,8 +213,8 @@ class NativeSettlementFixture:
         for pool in (executor,):
             status = pool.runtime_status()
             assert status["accepted"] == status["active"] == 0, status
-        with task_gateway._RUN_DISPATCH_LOCK:
-            assert not task_gateway._RUN_DISPATCHED
+        with operation_run_dispatcher._RUN_DISPATCH_LOCK:
+            assert not operation_run_dispatcher._RUN_DISPATCHED
 
     def wait_for_run_released(self, run_id):
         """Read one original generation until its real carrier releases it.

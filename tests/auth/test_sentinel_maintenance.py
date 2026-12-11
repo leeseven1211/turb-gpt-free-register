@@ -10,6 +10,8 @@ import threading
 import time
 import os
 from pathlib import Path
+from contextlib import ExitStack
+from unittest.mock import patch
 
 import pytest
 
@@ -31,6 +33,7 @@ class _MaintenanceNativeOwner:
         self.native = NativeSettlementFixture(timeout=10)
         self.monkeypatch = monkeypatch
         self.original_undo = monkeypatch.undo
+        self.registries = ExitStack()
         self.schema = schema
         self.previous_schema = previous_schema
         self.tmp_path = tmp_path
@@ -73,6 +76,7 @@ class _MaintenanceNativeOwner:
             else:
                 os.environ["TURB_DB_SCHEMA"] = self.previous_schema
             postgres.reset_cache()
+            self.registries.close()
             self.original_undo()
             self.tmp_path_factory._retention_policy = self.previous_retention_policy
         except BaseException as error:
@@ -116,11 +120,6 @@ def isolated_maintenance_database(monkeypatch, tmp_path, tmp_path_factory):
     from core.maintenance import sentinel
     from core.operations import task_gateway, run_log
 
-    # This test process has an explicit worker consumer, never a background
-    # dispatcher or a Web-owned callback. Preserve global handlers across tests.
-    for name in ("_DISPATCH_HANDLERS", "_DISPATCH_CAPACITY_HANDLERS", "_OPERATION_HANDLERS",
-                 "_OPERATION_HANDLER_ALLOWLISTS", "_OPERATION_ACTIONS", "_OPERATION_ACTION_SOURCES"):
-        monkeypatch.setattr(task_gateway, name, {})
     monkeypatch.setattr(sentinel, "_SERVICE_INSTANCES", {})
     monkeypatch.setattr(sentinel, "_CACHE_DIRECTORY", None)
     monkeypatch.setattr(run_log, "_LOG_ROOT", tmp_path / "logs")
@@ -130,6 +129,10 @@ def isolated_maintenance_database(monkeypatch, tmp_path, tmp_path_factory):
                                     tmp_path=tmp_path, tmp_path_factory=tmp_path_factory)
     _MAINTENANCE_NATIVE_OWNER = owner
     try:
+        # 保留原注册表对象，替身随本次 Worker 的资源一起归还。
+        for name in ("_DISPATCH_HANDLERS", "_DISPATCH_CAPACITY_HANDLERS", "_OPERATION_HANDLERS",
+                     "_OPERATION_HANDLER_ALLOWLISTS", "_OPERATION_ACTIONS", "_OPERATION_ACTION_SOURCES"):
+            owner.registries.enter_context(patch.dict(getattr(task_gateway, name), clear=True))
         owner.native.start()
         yield
     finally:

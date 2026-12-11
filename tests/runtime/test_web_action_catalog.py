@@ -105,6 +105,7 @@ def probe():
         # entrypoint runs first; this is the reported restart regression.
         from core import operation_task_store
         from core.bulk_operations import execution as bulk_execution
+        from core.operations import operation_actions
         from core.bulk_operations import service as bulk_service
         writes = []
         durable = SimpleNamespace(
@@ -114,6 +115,7 @@ def probe():
         )
         stack.enter_context(patch.object(task_gateway, "_operation", return_value=durable))
         stack.enter_context(patch.object(task_gateway, "operation_is_deactivated", return_value=False))
+        stack.enter_context(patch.object(operation_actions, "operation_is_deactivated", return_value=False))
         stack.enter_context(patch.object(bulk_service, "retry_managed_task", return_value=None))
         stack.enter_context(patch.object(bulk_execution, "retry_managed", return_value=None))
         sync_job = {"id": 17, "filename": "sync-fixture.json", "remote_account_id": 41, "backend": "test"}

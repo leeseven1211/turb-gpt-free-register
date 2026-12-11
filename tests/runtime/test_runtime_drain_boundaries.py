@@ -150,13 +150,13 @@ class DrainTests(unittest.TestCase):
     def test_runtime_recovery_loop_does_not_run_while_gate_closed(self):
         stop = Mock()
         stop.is_set.side_effect = [False, True]
-        scope = self.product("core/operations/task_gateway.py", ["_run_dispatch_loop"], {
+        dispatch = self.stack.enter_context(patch("core.operations.task_gateway.dispatch_registered_once"))
+        scope = self.product("core/operations/operation_run_dispatcher.py", ["_run_dispatch_loop"], {
             "_RUN_DISPATCH_STOP": stop, "_RUN_DISPATCH_WAKE": Mock(), "_RUN_DISPATCH_INTERVAL_SECONDS": 0,
-            "_recover_stale_runtime_runs_if_due": Mock(), "dispatch_registered_once": Mock(),
-            "logger": Mock()})
+            "_recover_stale_runtime_runs_if_due": Mock(), "logger": Mock()})
         scope["_run_dispatch_loop"]()
         scope["_recover_stale_runtime_runs_if_due"].assert_not_called()
-        scope["dispatch_registered_once"].assert_not_called()
+        dispatch.assert_not_called()
 
     def bulk(self):
         store = types.SimpleNamespace(
@@ -198,10 +198,9 @@ class DrainTests(unittest.TestCase):
         self.concurrency.try_admit_and_claim = claim
         handler = Mock()
         self.store.list_ready_task_dependencies = Mock(return_value=[{"id": 9}])
-        scope = self.gateway()
-        scope.update(_dependency_handler=lambda: handler, _executor=lambda: types.SimpleNamespace(available_slots=lambda: 1),
-                     _DEPENDENCY_BATCH_SIZE=10, Mapping=dict, logger=Mock())
-        self.product("core/operations/task_gateway.py", ["_dependency_tick"], scope)
+        self.gateway()["_executor"] = lambda: types.SimpleNamespace(available_slots=lambda: 1)
+        scope = self.product("core/operations/operation_dependency_dispatcher.py", ["_dependency_tick"], {
+            "_dependency_handler": lambda: handler, "_DEPENDENCY_BATCH_SIZE": 10, "logger": Mock()})
         self.assertEqual(0, scope["_dependency_tick"]())
         handler.assert_not_called()
         self.rollback.requeue_dependency.assert_called_once()

@@ -12,7 +12,7 @@ from core import account_task_store, db
 from core.storage import records as record_store
 from core.operations import run_log as task_run_log
 from core.operations.runtime import OperationAccountDeactivated
-from core.operations import reconciliation, task_gateway
+from core.operations import operation_run_dispatcher, reconciliation, task_gateway
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
@@ -1023,8 +1023,8 @@ class DurableOperationGatewayPhase2Tests(PostgresTestCase):
         self.assertEqual("interrupted", operation.get_run(run_id)["status"])
 
     def test_stale_runtime_recovery_tick_is_periodic_and_reconciles_projections(self):
-        previous = getattr(task_gateway, "_LAST_RUNTIME_RECOVERY_AT", None)
-        task_gateway._LAST_RUNTIME_RECOVERY_AT = 0.0
+        previous = getattr(operation_run_dispatcher, "_LAST_RUNTIME_RECOVERY_AT", None)
+        operation_run_dispatcher._LAST_RUNTIME_RECOVERY_AT = 0.0
         try:
             with (
                 patch.object(reconciliation, "operation_task_store") as operation_module,
@@ -1039,7 +1039,7 @@ class DurableOperationGatewayPhase2Tests(PostgresTestCase):
                 self.assertEqual(0, task_gateway._recover_stale_runtime_runs_if_due(now=182.0))
                 self.assertEqual(0, task_gateway._recover_stale_runtime_runs_if_due(now=200.0))
         finally:
-            task_gateway._LAST_RUNTIME_RECOVERY_AT = previous
+            operation_run_dispatcher._LAST_RUNTIME_RECOVERY_AT = previous
 
     def test_defer_reuses_run_preserves_remote_intent_and_releases_lease(self):
         account_id = self._runtime_account("deferred@example.test")

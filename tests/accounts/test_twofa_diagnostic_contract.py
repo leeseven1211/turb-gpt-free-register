@@ -1,5 +1,5 @@
 """待确认的旧 2FA 激活与本次提交事实分别记录。"""
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import logging
 from pathlib import Path
 import tempfile
@@ -14,7 +14,7 @@ import pytest
 from core import db, operation_task_store
 from core.accounts import operation_results, operation_settings, setup_execution
 from core.codex import retry_service
-from core.operations import run_log, runtime, task_gateway
+from core.operations import operation_run_dispatcher, run_log, runtime, task_gateway
 from core.storage.operations import legacy_task_store, projection
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
@@ -34,24 +34,25 @@ def test_native_twofa_fixture_restores_previously_registered_handler(monkeypatch
         "_OPERATION_HANDLERS", "_OPERATION_HANDLER_ALLOWLISTS", "_OPERATION_ACTIONS",
         "_OPERATION_ACTION_SOURCES", "_DISPATCH_HANDLERS", "_DISPATCH_CAPACITY_HANDLERS",
     )
-    for name in registry_names:
-        monkeypatch.setattr(task_gateway, name, {})
-    monkeypatch.setattr(task_gateway, "_RUN_DISPATCH_WAKE", Mock())
-    task_gateway.register_operation_handler(
-        "twofa_setup", Mock(), config_allowlist={"fixture": "FIXTURE"},
-        retry_handler=Mock(), cancel_handler=Mock(), source_systems=("webui_runtime",),
-        dispatch_capacity_key=Mock(), dispatch_capacity_limit=Mock(),
-    )
-    before = {name: dict(getattr(task_gateway, name)) for name in registry_names}
-    test_case = TestCase()
+    with ExitStack() as isolated_registries:
+        for name in registry_names:
+            isolated_registries.enter_context(patch.dict(getattr(task_gateway, name), clear=True))
+        monkeypatch.setattr(operation_run_dispatcher, "_RUN_DISPATCH_WAKE", Mock())
+        task_gateway.register_operation_handler(
+            "twofa_setup", Mock(), config_allowlist={"fixture": "FIXTURE"},
+            retry_handler=Mock(), cancel_handler=Mock(), source_systems=("webui_runtime",),
+            dispatch_capacity_key=Mock(), dispatch_capacity_limit=Mock(),
+        )
+        before = {name: dict(getattr(task_gateway, name)) for name in registry_names}
+        test_case = TestCase()
 
-    try:
-        _use_native_twofa_handler(test_case)
-        assert task_gateway._OPERATION_HANDLERS["twofa_setup"] is setup_execution.handle_native_account_setup
-    finally:
-        test_case.doCleanups()
+        try:
+            _use_native_twofa_handler(test_case)
+            assert task_gateway._OPERATION_HANDLERS["twofa_setup"] is setup_execution.handle_native_account_setup
+        finally:
+            test_case.doCleanups()
 
-    assert {name: getattr(task_gateway, name) for name in registry_names} == before
+        assert {name: getattr(task_gateway, name) for name in registry_names} == before
 
 
 @pytest.fixture

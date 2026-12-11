@@ -178,7 +178,7 @@ class CodexCancellationStageTests(unittest.TestCase):
             stack.enter_context(patch.object(service.db, "update_account_codex_operation_state"))
             # Keep the real lease/context state machine; this offline fixture
             # only suppresses the synthetic lease's renewal thread.
-            stack.enter_context(patch("core.operations.task_gateway.threading.Thread.start"))
+            stack.enter_context(patch("core.operations.operation_lease.threading.Thread.start"))
             stack.enter_context(patch.object(service.task_gateway.OperationHandlerContext, "register_cleanup"))
             stack.enter_context(patch.object(service, "CancellationToken", return_value=Mock()))
             stack.enter_context(patch.object(service, "_forget_dispatched"))

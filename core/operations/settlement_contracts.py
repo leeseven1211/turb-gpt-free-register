@@ -146,3 +146,6 @@ def classify_cleanup_failure(exc):
         # interpret arbitrary error text as authority to release or block.
         return "settlement_cleanup_waiting", False
     return classify_failure(exc)
+
+
+SETTLEMENT_CONTROL_ERRORS = (OperationSettlementPending, OperationSettlementConflict, OperationSettlementFenced)

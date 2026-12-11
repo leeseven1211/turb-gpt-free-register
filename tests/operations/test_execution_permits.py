@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
-from core.operations import concurrency, permit_lifecycle, settlement, task_gateway
+from core.operations import concurrency, operation_run_dispatcher, permit_lifecycle, settlement, task_gateway
 from core.storage import postgres, runtime_config
 from core.storage.operations import permits, store
 from core.storage.operations import common as operation_common
@@ -629,7 +629,7 @@ class ExecutionPermitTests(PostgresTestCase):
 
         try:
             with patch.object(task_gateway, "dispatch_registered_once", side_effect=dispatch), patch.object(
-                task_gateway, "_recover_stale_runtime_runs_if_due"
+                operation_run_dispatcher, "_recover_stale_runtime_runs_if_due"
             ):
                 task_gateway.start_dispatcher(interval_seconds=.05)
                 self.assertTrue(ready.wait(2))

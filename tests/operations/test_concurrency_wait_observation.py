@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from cryptography.fernet import Fernet
 
-from core.operations import concurrency, concurrency_policy, task_gateway
+from core.operations import concurrency, concurrency_policy, operation_run_dispatcher, task_gateway
 from core.storage import postgres, records, runtime_config
 from core.storage.operations import legacy_task_store, permits, store
 from tests.support_pg import PostgresTestCase
@@ -70,13 +70,13 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
         full = SimpleNamespace(available_slots=lambda: 0, try_submit=Mock())
         handlers = {kind: (Mock(), ("native_operations",)) for kind in types}
         before = permits.dispatch_cursor()
-        task_gateway._RUN_DISPATCH_WAKE.clear()
+        operation_run_dispatcher._RUN_DISPATCH_WAKE.clear()
         with patch.object(task_gateway, "_executor", return_value=full), patch.dict(task_gateway._DISPATCH_HANDLERS, handlers, clear=True), patch.dict(
             task_gateway._DISPATCH_CAPACITY_HANDLERS, {}, clear=True
         ), patch.object(store, "claim_run", wraps=store.claim_run) as claim:
             for _ in range(2):
                 self.assertEqual(0, task_gateway.dispatch_registered_once(limit=8))
-                self.assertFalse(task_gateway._RUN_DISPATCH_WAKE.is_set())
+                self.assertFalse(operation_run_dispatcher._RUN_DISPATCH_WAKE.is_set())
         claim.assert_not_called()
         full.try_submit.assert_not_called()
         self.assertEqual(before, permits.dispatch_cursor())
@@ -308,19 +308,19 @@ class ConcurrencyWaitObservationTests(PostgresTestCase):
 
         def wait_for_next_tick(interval):
             self.assertGreaterEqual(interval, .05)
-            task_gateway._RUN_DISPATCH_STOP.set()
+            operation_run_dispatcher._RUN_DISPATCH_STOP.set()
 
         wake.wait.side_effect = wait_for_next_tick
         handlers = {"plan_check": (Mock(), ("native_operations",))}
-        task_gateway._RUN_DISPATCH_STOP.clear()
+        operation_run_dispatcher._RUN_DISPATCH_STOP.clear()
         try:
             with patch.object(task_gateway, "_executor", return_value=full), patch.dict(
                 task_gateway._DISPATCH_HANDLERS, handlers, clear=True
-            ), patch.object(task_gateway, "_RUN_DISPATCH_WAKE", wake), patch.object(
-                task_gateway, "_recover_stale_runtime_runs_if_due"
+            ), patch.object(operation_run_dispatcher, "_RUN_DISPATCH_WAKE", wake), patch.object(
+                operation_run_dispatcher, "_recover_stale_runtime_runs_if_due"
             ):
                 task_gateway._run_dispatch_loop()
             wake.wait.assert_called_once()
             wake.set.assert_not_called()
         finally:
-            task_gateway._RUN_DISPATCH_STOP.clear()
+            operation_run_dispatcher._RUN_DISPATCH_STOP.clear()

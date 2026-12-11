@@ -3,7 +3,7 @@ from contextlib import ExitStack
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from core.operations import reconciliation, task_gateway
+from core.operations import operation_run_dispatcher, reconciliation, task_gateway
 
 
 class RuntimeReconciliationTests(TestCase):
@@ -177,7 +177,7 @@ class RuntimeReconciliationTests(TestCase):
         project.assert_not_called()
 
     def test_gateway_remains_the_only_periodic_recovery_clock(self):
-        with patch.object(task_gateway, "_LAST_RUNTIME_RECOVERY_AT", 0.0), patch.object(
+        with patch.object(operation_run_dispatcher, "_LAST_RUNTIME_RECOVERY_AT", 0.0), patch.object(
             reconciliation, "recover_stale_runtime_runs", side_effect=[0, 2],
         ) as recover:
             self.assertEqual(0, task_gateway._recover_stale_runtime_runs_if_due(now=60.0))

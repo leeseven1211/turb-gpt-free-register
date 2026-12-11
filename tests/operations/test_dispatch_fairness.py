@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from core.operations import concurrency, task_gateway
+from core.operations import concurrency, operation_run_dispatcher, task_gateway
 from core.runtime import execution_access
 from core.storage import postgres
 
@@ -58,7 +58,7 @@ def dispatch_state():
         stack.enter_context(patch.object(postgres, "database_url", side_effect=AssertionError("离线测试禁止读取配置")))
         stack.enter_context(patch.object(execution_access, "scoped_claim_allowed", side_effect=lambda: state.allowed))
         stack.enter_context(patch.object(concurrency, "order_dispatch_candidates", side_effect=lambda rows: rows))
-        stack.enter_context(patch.object(task_gateway, "_RUN_DISPATCHED", set()))
+        stack.enter_context(patch.object(operation_run_dispatcher, "_RUN_DISPATCHED", set()))
         stack.enter_context(patch.object(task_gateway, "_operation", return_value=SimpleNamespace(
             list_dispatchable_runs=lambda **kwargs: rows,
         )))
@@ -86,7 +86,7 @@ def test_transient_submit_rejection_does_not_hide_later_candidate(dispatch_state
         assert dispatch_state.rolled_back == [71]
     finally:
         pool.finish()
-    assert not task_gateway._RUN_DISPATCHED
+    assert not operation_run_dispatcher._RUN_DISPATCHED
 
 
 def test_global_pause_after_submit_stops_before_next_claim(dispatch_state):
@@ -111,7 +111,7 @@ def test_rollback_closing_gate_stops_before_next_claim(dispatch_state):
         assert dispatch(pool) == 0
     assert dispatch_state.claimed == [71]
     assert dispatch_state.rolled_back == [71]
-    assert not task_gateway._RUN_DISPATCHED
+    assert not operation_run_dispatcher._RUN_DISPATCHED
 
 
 def test_full_executor_after_scan_stops_claiming_its_candidates(dispatch_state):
@@ -119,4 +119,4 @@ def test_full_executor_after_scan_stops_claiming_its_candidates(dispatch_state):
     assert dispatch(pool) == 0
     assert dispatch_state.claimed == [71]
     assert dispatch_state.rolled_back == [71]
-    assert not task_gateway._RUN_DISPATCHED
+    assert not operation_run_dispatcher._RUN_DISPATCHED
