@@ -1,5 +1,6 @@
 import {computed,onScopeDispose,ref,shallowRef} from 'vue';
-import type {SalesApi,SalesItem,SalesListParams,SalesStatus,SalesReceipt} from '../../api/sales';
+import type {SalesApi,SalesItem,SalesStatus,SalesReceipt} from '../../api/sales';
+import {readSalesListPage} from '../../api/salesListRead';
 
 export function useSalesList(api:SalesApi,notify:(message:string)=>void=()=>{},onBatchResult:(items:SalesReceipt[])=>void=()=>{}) {
   const items=shallowRef<SalesItem[]>([]), total=ref(0), page=ref(1), pageSize=ref(20);
@@ -57,8 +58,16 @@ export function useSalesList(api:SalesApi,notify:(message:string)=>void=()=>{},o
     if(!visible.value)return;
     const current=++generation; loading.value=true; error.value='';
     try {
-      const params:SalesListParams={page:page.value,page_size:pageSize.value,status:status.value,shop_id:shopId.value,source_id:sourceId.value,q:query.value};
-      const result=await api.list(params);
+      const result=await readSalesListPage(api,{
+        page:page.value,
+        pageSize:pageSize.value,
+        filters:{
+          status:status.value,
+          shopId:shopId.value,
+          sourceId:sourceId.value,
+          q:query.value,
+        },
+      });
       if(current!==generation)return;
       total.value=result.total;counts.value=result.counts;
       if(page.value>pages.value){

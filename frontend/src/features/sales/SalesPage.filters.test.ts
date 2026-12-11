@@ -39,6 +39,7 @@ afterEach(()=>{wrappers.splice(0).forEach(wrapper=>wrapper.unmount());});
 describe('贩卖区筛选和分页',()=>{
   it('输入草稿保留当前页和跨页选择，回车一次提交首页查询',async()=>{
     const {wrapper,calls,reads}=await setup();
+    expect(reads().map(url=>url.pathname+url.search)).toEqual(['/api/sales/items?page=1&page_size=20']);
     await wrapper.get('[data-item-check="101"]').setValue(true);
     await wrapper.get('[aria-label="第 2 页"]').trigger('click');await flushPromises();
     await wrapper.get('[data-item-check="201"]').setValue(true);
@@ -105,6 +106,7 @@ describe('贩卖区筛选和分页',()=>{
     await wrapper.get('[data-status="listed"]').trigger('click');
     await flushPromises();
     expect(search.element.value).toBe('order-43');
+    expect(reads().at(-1)?.search).toBe('?page=1&page_size=20&status=listed&shop_id=7&source_id=oracle&q=order-42');
     expect(reads().map(url=>Object.fromEntries(url.searchParams))).toEqual([
       {page:'1',page_size:'20',q:'order-42'},
       {page:'2',page_size:'20',q:'order-42'},
