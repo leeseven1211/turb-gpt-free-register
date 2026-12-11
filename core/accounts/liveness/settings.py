@@ -107,3 +107,23 @@ def configured_refresh_unavailable(entry: ModuleType, config_snapshot: dict) -> 
     """检查批次配置默认的刷新驱动，账号例外在逐目标准备时处理。"""
     selected = entry._resolve_refresh_driver(config_snapshot=config_snapshot)
     return entry.deployment_unavailable(force_refresh=True, driver=selected, config_snapshot=config_snapshot)
+
+
+def _resolve_at_refresh_country(*, account_id: int, email: str, config_snapshot: dict | None) -> str:
+    """独立 AT 操作在登录前固定本轮国家；旧快照缺字段时沿用注册国家。"""
+    from config import account as account_config
+    from config.countries import ISO_3166_ALPHA2
+
+    policy = (
+        config_snapshot.get("refresh_at_country", "")
+        if isinstance(config_snapshot, dict)
+        else getattr(account_config, "ACCOUNT_AT_REFRESH_COUNTRY", "")
+    )
+    country = str(policy or "").strip().upper()
+    if country:
+        if country not in ISO_3166_ALPHA2:
+            raise ValueError("AT 刷新国家必须为有效的 ISO 两位国家代码，或留空跟随注册国家")
+        return country
+    from core.proxy.account_routes import resolve_account_region
+
+    return resolve_account_region(account_id=account_id, email=email)

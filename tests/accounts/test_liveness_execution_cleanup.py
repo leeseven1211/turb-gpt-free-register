@@ -102,3 +102,14 @@ def test_failed_rotation_release_leaves_the_same_route_for_final_cleanup(executi
         call(reason="live-check-7-preflight-rotate"),
         call(reason="live-check-7"),
     ]
+
+
+def test_cleanup_releases_debug_activation_if_preflight_reporting_raises(execution):
+    def report(stage, state, *_args, **_kwargs):
+        if stage == "preflight" and state == "success":
+            raise RuntimeError("fixture preflight report failure")
+
+    execution.reporter.stage.side_effect = report
+    assert run()["ok"] is False
+    execution.route.assert_not_called()
+    execution.deactivate.assert_called_once_with(sentinel.activation, status="failed")

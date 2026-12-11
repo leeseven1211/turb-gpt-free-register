@@ -167,3 +167,23 @@ def _probe_saved_access_token(
         reporter.stage("access_token", "failed", result["error"], level="ERROR", detail={"validation_method": "access_token"})
 
     return result, probe_diagnostic
+
+
+def _browser_live_check_probe(
+    *,
+    token: str,
+    proxy: str | None,
+    email: str | None = None,
+    context_recorder=None,
+    route_context: dict | None = None,
+) -> dict:
+    """延迟加载 Roxy AT probe，避免 current 路径提前初始化浏览器依赖。"""
+    from core.accounts.liveness.roxy.probe import run_probe
+
+    return run_probe(
+        token=token,
+        proxy=proxy,
+        email=email,
+        context_recorder=context_recorder,
+        route_context=route_context,
+    )

@@ -119,3 +119,21 @@ def execute_primary_refresh(
                 driver_name=selected_refresh_driver or "legacy_email_otp",
             )
     return result
+
+
+def bind_refresh_runner(entry: ModuleType, driver: str):
+    """只绑定已经解析的刷新选择；旧 v1 继续接受领域公开 probe 的替换。"""
+    if driver == "legacy":
+        return entry.check_account_liveness
+    from contracts.kernel_catalog import operation_binding
+    from core.kernels import registry
+
+    if driver == "browser_roxy":
+        binding = operation_binding("refresh_at", "browser_roxy")
+    elif driver == "rust":
+        binding = operation_binding("refresh_at", "rust")
+    else:
+        binding = operation_binding(
+            "refresh_at", "protocol", protocol_version=entry._REFRESH_AT_VERSIONS_BY_INTERNAL_DRIVER[driver],
+        )
+    return registry.resolve_operation_runner(binding)

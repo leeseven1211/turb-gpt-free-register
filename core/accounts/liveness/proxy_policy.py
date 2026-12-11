@@ -75,3 +75,49 @@ def _is_retryable_account_proxy_acquisition_error(error: object) -> bool:
         "1024proxy 获取失败",
         "1024proxy 批量获取失败",
     ))
+
+
+def acquire_account_proxy_with_retries(
+    entry: ModuleType, *,
+    acquire_proxy,
+    account_id: int,
+    email: str,
+    purpose: str,
+    rotation_index: int = 0,
+    retry_callback=None,
+    config_snapshot: dict | None = None,
+    source: str | None = None,
+    region: str | None = None,
+    timeout: float | None = None,
+):
+    """只重试账号动作的代理申请，不重跑后续认证步骤。"""
+    retry_limit = entry._account_action_proxy_retry_limit(config_snapshot)
+    base_rotation = max(0, int(rotation_index or 0))
+    deadline = None if timeout is None else entry.time.monotonic() + max(0, float(timeout))
+    for attempt in range(retry_limit + 1):
+        remaining = None if deadline is None else deadline - entry.time.monotonic()
+        if remaining is not None and remaining <= 0:
+            from core.network.at_transport_recovery import AtRecoveryTimeout
+
+            raise AtRecoveryTimeout("AT 刷新等待代理时网络恢复总预算耗尽")
+        try:
+            return acquire_proxy(
+                account_id=account_id,
+                email=email,
+                purpose=purpose,
+                rotation_index=base_rotation + attempt,
+                **({"source": source} if source else {}),
+                **({"region": region} if region else {}),
+                **({"timeout": remaining} if remaining is not None else {}),
+            )
+        except (entry.account_task_store.OperationSettlementPending, entry.account_task_store.OperationSettlementConflict, entry.account_task_store.OperationSettlementFenced):
+            raise
+        except Exception as exc:
+            if attempt >= retry_limit or not entry._is_retryable_account_proxy_acquisition_error(exc):
+                raise
+            next_attempt = attempt + 1
+            if retry_callback is not None:
+                retry_callback(next_attempt, retry_limit, exc)
+            delay = entry._account_action_proxy_retry_delay(config_snapshot)
+            if delay:
+                entry.time.sleep(delay if deadline is None else min(delay, max(0, deadline - entry.time.monotonic())))

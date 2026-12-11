@@ -167,3 +167,32 @@ def invoke_refresh_once(
         },
     )
     return entry._mark_refresh_reconcile_required(remote_result)
+
+
+def checkpoint(entry, context, message: str = "用户手动停止维护任务") -> None:
+    if context is not None:
+        context.checkpoint(message)
+        # The normal token poll is intentionally throttled.  A remote request
+        # boundary is a safety fence, so cancellation must be observed again
+        # immediately after the heartbeat rather than waiting for the next
+        # throttled poll.
+        if context.is_cancel_requested(force=True):
+            raise entry.OperationCancelled(message)
+
+
+def _record_refresh_receipt(context, boundary: dict | None, outcome: str, detail: dict | None = None) -> None:
+    """Persist one refresh receipt without swallowing a safety-boundary error."""
+    if context is None or not boundary:
+        return
+    context.remote_request_receipt(
+        outcome=outcome,
+        action=str(boundary["action"]),
+        request_id=str(boundary["request_id"]),
+        detail=dict(detail or {}),
+    )
+    boundary["receipt_outcome"] = str(outcome)
+    boundary["pending_confirmation"] = str(outcome) == "response_received"
+    boundary["diagnostic_receipt_detail"] = {
+        key: detail[key] for key in ("response_observed", "remote_result_confirmed", "local_business_writeback_confirmed")
+        if isinstance(detail, dict) and type(detail.get(key)) is bool
+    }
