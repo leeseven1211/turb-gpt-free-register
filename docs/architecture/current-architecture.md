@@ -92,9 +92,10 @@ Team 工作区、成员和邀请列表会合并公共分页组件在同一轮发
 
 Team 三张主列表在应用页签切走或浏览器标签隐藏时暂停读取及轮询，并取消在途请求。重新可见时先提交待发的关键词，再按最终条件读取一次含分面的列表。工作区和邀请的静默轮询从下一轮间隔继续，成员任务先恢复进度跟踪，后续静默刷新等待当前列表读取完成。邀请已受理的批次在隐藏期间仍可记录，恢复后继续跟踪原回执。[可见性门禁](../../frontend/src/features/teams/useTeamVisibility.ts) · [Team 轮询](../../frontend/src/features/teams/useTeamPolling.ts) · [详情任务](../../frontend/src/features/teams/useTeamDetailTasks.ts)
 
+Team 工作区、成员和邀请读取时按相同筛选下的总数校正越界页码，最多补读一次。补读继续使用原筛选、条数和分面选项。若总数再次收缩，列表更新页码和总数、清空行并提示刷新。普通补读失败时清空无效页并提示重试，静默补读失败时保留此前显示。工作区删除后的列表刷新走同一路径。[Team 分页](../../frontend/src/features/teams/useTeamPagination.ts)
+
 ## 4. 与统一规范的差距
 
-- **Team 列表越界。** 常规列表读取缺少越界补读，工作区删除后的刷新另有页码校正。[分页组件](../../frontend/src/components/ListPagination.vue) · [工作区](../../frontend/src/features/teams/useTeamsList.ts) · [成员](../../frontend/src/features/teams/useTeamMembersList.ts) · [邀请](../../frontend/src/features/teams/useTeamInvitationsList.ts)
 - **候选弹窗回车搜索。** 回车会立即读取，但不会取消已排定的 260ms 输入防抖，因此计时到点后仍可能再次读取。本次职责拆分保留原时序，取消重复读取需作为独立行为修正。[候选查询](../../frontend/src/features/teams/useTeamCandidatesQuery.ts) · [筛选栏](../../frontend/src/features/teams/TeamCandidateFilters.vue)
 - **候选账号 ID 搜索。** 输入框提示可搜索 `#ID`，实际查询按去除首尾空白后的原字符串精确匹配账号 ID，不去掉 `#` 或前导零。当前按 ID 查询应输入不带 `#`、不补前导零的数字；邮箱仍按输入值模糊匹配。本次保留原语义，提示与查询的统一需单独处理。[筛选栏提示](../../frontend/src/features/teams/TeamCandidateFilters.vue) · [后端匹配](../../core/teams/queries.py)
 - **注册旧日志详情可见性。** 文档隐藏、关闭详情或卸载会取消读取；仅切换离开注册菜单不单独取消旧详情读取。[日志详情](../../frontend/src/features/registration/useRegistrationDetail.ts) · [生命周期协调](../../frontend/src/features/registration/useRegistration.ts)

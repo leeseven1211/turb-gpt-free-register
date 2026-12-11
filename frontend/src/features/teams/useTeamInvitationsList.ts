@@ -5,7 +5,7 @@ import { TEAM_ACTIVE_EXECUTION_STATUSES } from './statusLabels';
 import { useTeamPolling } from './useTeamPolling';
 import { invitationFilterChips, type TeamInvitationFilters } from './teamInvitationFilters';
 import { useTeamInvitationSelection } from './useTeamInvitationSelection';
-import { useTeamPagination } from './useTeamPagination';
+import { TEAM_PAGE_CHANGED_MESSAGE, useTeamPagination } from './useTeamPagination';
 import { useTeamSearch } from './useTeamSearch';
 import { useTeamVisibility } from './useTeamVisibility';
 
@@ -135,7 +135,6 @@ export function useTeamInvitationsList(
     error.value = '';
 
     const requestQuery: TeamInvitationsQuery = {
-      page: query.page,
       page_size: query.page_size,
       include_facets: String(options.includeFacets ?? 1) as '0' | '1',
       ...(query.q ? { q: query.q } : {}),
@@ -146,15 +145,25 @@ export function useTeamInvitationsList(
       ...(query.join_request_id ? { join_request_id: query.join_request_id } : {}),
     };
 
+    const isCurrent = () => !controller.signal.aborted && seq === requestSeq && props.teamId === teamId;
     try {
-      const res = await props.api.listInvitations(teamId, requestQuery, controller.signal);
-      if (controller.signal.aborted || seq !== requestSeq || props.teamId !== teamId) return;
-      items.value = res.items;
+      const result = await pagination.readPage(
+        page => props.api.listInvitations(teamId, { ...requestQuery, page }, controller.signal),
+        isCurrent,
+        {
+          silent: options.silent,
+          clearRows: () => { items.value = []; },
+        },
+      );
+      if (!result || !isCurrent()) return;
+      const res = result.response;
+      items.value = result.outOfRange ? [] : res.items;
+      if (result.outOfRange) error.value = TEAM_PAGE_CHANGED_MESSAGE;
       total.value = res.total;
       const receiptId = trackedRequestId.value;
-      if (receiptId) {
+      if (receiptId && !result.outOfRange) {
         const receipt = await props.api.getJoinRequest(teamId, receiptId, { page: 1, page_size: 1 }, controller.signal);
-        if (controller.signal.aborted || seq !== requestSeq || props.teamId !== teamId) return;
+        if (!isCurrent()) return;
         if (trackedRequestId.value === receiptId) {
           requestActive.value = ['preparing', ...TEAM_ACTIVE_EXECUTION_STATUSES].includes(receipt.request.status);
         }
@@ -163,7 +172,7 @@ export function useTeamInvitationsList(
         facets.value = res.facets;
       }
     } catch (err) {
-      if (controller.signal.aborted || seq !== requestSeq) return;
+      if (!isCurrent()) return;
       const message = err instanceof Error ? err.message : '加载邀请与入组记录失败';
       if (!options.silent) {
         error.value = message;

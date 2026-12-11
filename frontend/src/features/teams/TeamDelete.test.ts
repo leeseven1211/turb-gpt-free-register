@@ -3,7 +3,7 @@ import {DOMWrapper,flushPromises,mount,type VueWrapper} from '@vue/test-utils';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import TeamsListView from './TeamsListView.vue';
 import TeamDeleteModal from './TeamDeleteModal.vue';
-import type {TeamsApi} from '../../api/teams';
+import {createTeamsApi,type TeamsApi} from '../../api/teams';
 import type {TeamDTO,TeamsHostCallbacks} from './contracts';
 
 const team:TeamDTO={
@@ -96,19 +96,107 @@ describe('Team 工作区删除与菜单',()=>{
     expect(wrapper.emitted('deleted')).toBeUndefined();
     expect(wrapper.get('dialog').attributes('open')).toBeDefined();
   });
-  it('删除最后一页的唯一工作区后返回有效页码并展示保留工作区',async()=>{
-    const {wrapper,api}=list();
-    vi.mocked(api.list).mockResolvedValue({items:[team],total:21,page:1,page_size:20,revision:'teams:1'});
-    await flushPromises();await wrapper.vm.refresh();await flushPromises();
-    await wrapper.get('.list-pagination__next').trigger('click');await flushPromises();
-    const panel=await openMenu(wrapper);
-    await panel.findAll('button').find(button=>button.text()==='删除工作区')!.trigger('click');await flushPromises();
-    vi.mocked(api.list).mockImplementation(async query=>({items:query.page===2?[]:[{...team,id:'42',name:'保留工作区'}],
-      total:20,page:query.page||1,page_size:20,revision:'teams:2'}));
-    await wrapper.findComponent(TeamDeleteModal).get('form').trigger('submit');await flushPromises();
-    expect(vi.mocked(api.list).mock.calls.at(-1)?.[0].page).toBe(1);
-    expect(wrapper.text()).toContain('保留工作区');
-    expect(wrapper.get<HTMLButtonElement>('.list-pagination__next').element.disabled).toBe(true);
+  it.each([
+    { label: '一次收缩', correctedTotal: 100, expectedPage: 2 },
+    { label: '连续收缩', correctedTotal: 49, expectedPage: 1 },
+  ])('末页删除遇到$label，只写一次、只补读一次并保留其他选区', async ({ correctedTotal, expectedPage }) => {
+    const first = { ...team, id: '42', name: '首页保留工作区' };
+    const second = { ...team, id: '43', name: '第二页保留工作区' };
+    const deletion = deferred<Response>();
+    const correction = deferred<Response>();
+    const json = (data: unknown) => new Response(JSON.stringify({ ok: true, data }));
+    const pageResponse = (items: TeamDTO[], total: number, page: number, pageSize = 50) =>
+      json({ items, total, page, page_size: pageSize, revision: 'teams:fixture' });
+    let deleted = false;
+    let corrected = false;
+    const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === 'DELETE') return deletion.promise;
+      const { searchParams } = new URL(url, window.location.origin);
+      const page = Number(searchParams.get('page'));
+      const pageSize = Number(searchParams.get('page_size'));
+      if (!deleted) return pageResponse([page === 1 ? first : page === 2 ? second : team], 101, page, pageSize);
+      if (page === 3) return pageResponse([], 100, page);
+      if (!corrected && page === 2) {
+        corrected = true;
+        return correction.promise;
+      }
+      return pageResponse(page === 1 ? [first] : [second], correctedTotal, page);
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const host = callbacks();
+    const wrapper = mount(TeamsListView, {
+      attachTo: document.body,
+      props: { api: createTeamsApi(), callbacks: host, visible: true },
+    });
+    mounted.push(wrapper);
+    await flushPromises();
+    const search = wrapper.get('input[aria-label="搜索工作区"]');
+    await search.setValue('工作区');
+    await search.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    const size = wrapper.get<HTMLSelectElement>('select[aria-label="每页条数"]');
+    await size.setValue('50');
+    await flushPromises();
+    const select = (item: TeamDTO) => wrapper.get<HTMLInputElement>(`input[aria-label="选择工作区 ${item.name}"]`);
+    const nextPage = () => wrapper.get<HTMLButtonElement>('.list-pagination__next');
+    await select(first).setValue(true);
+    await nextPage().trigger('click');
+    await flushPromises();
+    await select(second).setValue(true);
+    await nextPage().trigger('click');
+    await flushPromises();
+    await select(team).setValue(true);
+    expect(wrapper.text()).toContain('已跨页选中 3 个工作区');
+    expect(wrapper.get('[aria-current="page"]').text()).toBe('3');
+
+    const panel = await openMenu(wrapper);
+    await panel.findAll('button').find(button => button.text() === '删除工作区')!.trigger('click');
+    const dialog = wrapper.findComponent(TeamDeleteModal);
+    const urlBeforeDelete = window.location.href;
+    fetcher.mockClear();
+    const calls = () => fetcher.mock.calls.map(([url, options]) => {
+      const { pathname, searchParams } = new URL(url, window.location.origin);
+      return [options?.method || 'GET', pathname, Object.fromEntries(searchParams)];
+    });
+    const deleteCall = ['DELETE', `/api/teams/${team.id}`, {}];
+    const pageCall = (page: number) =>
+      ['GET', '/api/teams', { page: String(page), page_size: '50', include_facets: '1', q: '工作区' }];
+
+    await dialog.get('form').trigger('submit');
+    await dialog.get('form').trigger('submit');
+    expect(calls()).toEqual([deleteCall]);
+    expect(fetcher.mock.calls[0]?.[1]?.body).toBe('{"expected_revision":4}');
+    expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get('Idempotency-Key')).toBeTruthy();
+    deleted = true;
+    deletion.resolve(json({ team_id: team.id, deleted: true }));
+    await flushPromises();
+    expect(calls()).toEqual([deleteCall, pageCall(3), pageCall(2)]);
+    expect(wrapper.get('.list-pagination').attributes('aria-busy')).toBe('true');
+    expect(wrapper.text()).toContain('已跨页选中 2 个工作区');
+    expect(wrapper.find(`input[aria-label="选择工作区 ${team.name}"]`).exists()).toBe(false);
+
+    correction.resolve(pageResponse(correctedTotal === 100 ? [second] : [], correctedTotal, 2));
+    await flushPromises();
+    expect(calls()).toEqual([deleteCall, pageCall(3), pageCall(2)]);
+    expect(wrapper.get('[aria-current="page"]').text()).toBe(String(expectedPage));
+    expect(wrapper.get('.list-pagination').attributes('aria-busy')).toBe('false');
+    expect(size.element.value).toBe('50');
+    expect(nextPage().element.disabled).toBe(true);
+    expect(window.location.href).toBe(urlBeforeDelete);
+    expect(host.notify).toHaveBeenCalledExactlyOnceWith('已删除工作区「待删除工作区」的本地管理记录');
+    expect(dialog.get('dialog').attributes('open')).toBeUndefined();
+    if (expectedPage === 2) {
+      expect(select(second).element.checked).toBe(true);
+    } else {
+      expect(wrapper.get('[role="alert"]').text()).toContain('列表结果已变化，请刷新后重试。');
+      expect(wrapper.find('tbody input[type="checkbox"]').exists()).toBe(false);
+    }
+
+    await wrapper.vm.refresh();
+    await flushPromises();
+    expect(calls()).toEqual([deleteCall, pageCall(3), pageCall(2), pageCall(expectedPage)]);
+    expect(select(expectedPage === 1 ? first : second).element.checked).toBe(true);
+    expect(wrapper.text()).toContain('已跨页选中 2 个工作区');
   });
   it('切换目标后旧删除回包不关闭新弹窗或触发删除事件',async()=>{
     const pending=deferred<{team_id:string;deleted:true}>(),api={deleteTeam:vi.fn(()=>pending.promise)} as unknown as TeamsApi;

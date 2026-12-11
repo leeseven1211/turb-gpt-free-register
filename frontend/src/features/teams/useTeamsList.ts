@@ -3,7 +3,7 @@ import type { TeamsApi } from '../../api/teams';
 import type { TeamDTO, TeamDecimalId, TeamFacets, TeamListQuery } from './contracts';
 import { isTeamActivelyRunning, teamRoleLabel, teamSyncLabel } from './statusLabels';
 import { useTeamPolling } from './useTeamPolling';
-import { useTeamPagination } from './useTeamPagination';
+import { TEAM_PAGE_CHANGED_MESSAGE, useTeamPagination } from './useTeamPagination';
 import { useTeamSearch } from './useTeamSearch';
 import { useTeamVisibility } from './useTeamVisibility';
 
@@ -163,7 +163,6 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     error.value = '';
 
     const requestQuery: TeamListQuery = {
-      page: query.page,
       page_size: query.page_size,
       include_facets: String(options.includeFacets ?? 1) as '0' | '1',
       ...(query.q ? { q: query.q } : {}),
@@ -171,17 +170,30 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
       ...(query.last_sync_status ? { last_sync_status: query.last_sync_status as NonNullable<TeamListQuery['last_sync_status']> } : {}),
     };
 
+    const isCurrent = () => !controller.signal.aborted && seq === requestSeq;
     try {
-      const res = await props.api.list(requestQuery, controller.signal);
-      if (seq !== requestSeq) return;
-      items.value = res.items;
+      const result = await pagination.readPage(
+        page => props.api.list({ ...requestQuery, page }, controller.signal),
+        isCurrent,
+        {
+          silent: options.silent,
+          clearRows: () => {
+            items.value = [];
+            events.onResult(items.value);
+          },
+        },
+      );
+      if (!result || !isCurrent()) return;
+      const res = result.response;
+      items.value = result.outOfRange ? [] : res.items;
+      if (result.outOfRange) error.value = TEAM_PAGE_CHANGED_MESSAGE;
       total.value = res.total;
       events.onResult(items.value);
       if (res.facets && Object.keys(res.facets).length > 0) {
         facets.value = res.facets;
       }
     } catch (err) {
-      if (controller.signal.aborted || seq !== requestSeq) return;
+      if (!isCurrent()) return;
       const message = err instanceof Error ? err.message : '加载 Team 工作区列表失败';
       if (!options.silent) {
         error.value = message;
@@ -200,15 +212,6 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     selectedIds.value = new Set([...selectedIds.value].filter(id => id !== teamId));
     items.value = items.value.filter(team => team.id !== teamId);
     total.value = Math.max(0, total.value - 1);
-  }
-
-  async function refreshAfterDelete(): Promise<void> {
-    await fetchList();
-    const lastPage = Math.max(1, Math.ceil(total.value / query.page_size));
-    if (query.page > lastPage) {
-      query.page = lastPage;
-      await fetchList();
-    }
   }
 
   useTeamPolling({
@@ -241,6 +244,6 @@ export function useTeamsList(props: { api: TeamsApi; visible: boolean }, events:
     query, searchDraft, loading, error, items, total, facets, selectedIds, pageSelected, pageIndeterminate,
     activeFilterChips, isFiltered, toggleSelectAllPage, toggleSelectRow, clearSelection, removeFilter,
     clearAllFilters, clearSearch, applyRoleFilter, applySyncStatusFilter, handlePageChange, handleSizeChange,
-    fetchList, removeDeleted, refreshAfterDelete,
+    fetchList, removeDeleted,
   };
 }

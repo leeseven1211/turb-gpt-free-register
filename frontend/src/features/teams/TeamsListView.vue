@@ -93,7 +93,7 @@ async function handleDeleted(teamId: TeamDecimalId): Promise<void> {
   const name = deleteTarget.value ? teamDisplayName(deleteTarget.value) : teamId;
   list.removeDeleted(teamId);
   props.callbacks.notify(`已删除工作区「${name}」的本地管理记录`);
-  await list.refreshAfterDelete();
+  await fetchList();
 }
 
 onBeforeUnmount(() => {

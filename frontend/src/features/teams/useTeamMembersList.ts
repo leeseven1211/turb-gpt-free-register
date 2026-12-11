@@ -3,7 +3,7 @@ import type { TeamsApi } from '../../api/teams';
 import { canChangeTeamMemberRole, type TeamDecimalId, type TeamFacets, type TeamMemberDTO, type TeamMembersQuery } from './contracts';
 import { teamMembershipLabel, teamRoleLabel } from './statusLabels';
 import { LINKED_OPTIONS, MEMBERSHIP_STATE_OPTIONS, type TeamMemberFilters } from './teamMemberFilters';
-import { useTeamPagination } from './useTeamPagination';
+import { TEAM_PAGE_CHANGED_MESSAGE, useTeamPagination } from './useTeamPagination';
 import { useTeamSearch } from './useTeamSearch';
 import { useTeamVisibility } from './useTeamVisibility';
 
@@ -145,7 +145,8 @@ export function useTeamMembersList(
 
   async function fetchMembers(options: { silent?: boolean; includeFacets?: 0 | 1 } = {}): Promise<boolean> {
     if ((options.silent && loading.value) || !pagination.startRead(options.silent) || !visible.value) return false;
-    if (!props.teamId) return false;
+    const teamId = props.teamId;
+    if (!teamId) return false;
     activeController?.abort();
     const controller = new AbortController();
     activeController = controller;
@@ -158,7 +159,6 @@ export function useTeamMembersList(
     error.value = '';
 
     const requestQuery: TeamMembersQuery = {
-      page: query.page,
       page_size: query.page_size,
       include_facets: String(options.includeFacets ?? 1) as '0' | '1',
       ...(query.q ? { q: query.q } : {}),
@@ -167,19 +167,29 @@ export function useTeamMembersList(
       linked: query.linked,
     };
 
+    const isCurrent = () => !controller.signal.aborted && seq === requestSeq && props.teamId === teamId;
     try {
-      const res = await props.api.listMembers(props.teamId, requestQuery, controller.signal);
-      if (seq !== requestSeq) return false;
-      items.value = res.items;
-      selectedIds.value = new Set(res.items.filter(member => canChangeTeamMemberRole(member) &&
+      const result = await pagination.readPage(
+        page => props.api.listMembers(teamId, { ...requestQuery, page }, controller.signal),
+        isCurrent,
+        {
+          silent: options.silent,
+          clearRows: () => { items.value = []; },
+        },
+      );
+      if (!result || !isCurrent()) return false;
+      const res = result.response;
+      items.value = result.outOfRange ? [] : res.items;
+      if (result.outOfRange) error.value = TEAM_PAGE_CHANGED_MESSAGE;
+      selectedIds.value = new Set(items.value.filter(member => canChangeTeamMemberRole(member) &&
         selectedIds.value.has(member.id)).map(member => member.id));
       total.value = res.total;
       if (res.facets && Object.keys(res.facets).length > 0) {
         facets.value = res.facets;
       }
-      return true;
+      return !result.outOfRange;
     } catch (err) {
-      if (controller.signal.aborted || seq !== requestSeq) return false;
+      if (!isCurrent()) return false;
       const message = err instanceof Error ? err.message : '加载工作区成员失败';
       if (!options.silent) {
         error.value = message;
