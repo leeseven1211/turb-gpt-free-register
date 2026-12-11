@@ -70,3 +70,15 @@ def _registration_recheck_delay(owner, config_snapshot: dict | None = None) -> f
     except (TypeError, ValueError):
         value = 2.0
     return max(0.0, min(30.0, value))
+
+
+def queue_settings() -> dict:
+    from core.accounts.plans import service
+
+    return {
+        "workers": service.configured_workers(),
+        "registration_workers": service._WORKERS,
+        "queue_limit": service._QUEUE_LIMIT,
+        "min_interval": service._float_setting("PLAN_CHECK_MIN_INTERVAL", 0.4, 0.0, 30.0),
+        "jitter": service._float_setting("PLAN_CHECK_JITTER", 0.3, 0.0, 30.0),
+    }

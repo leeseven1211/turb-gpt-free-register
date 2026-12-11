@@ -246,3 +246,17 @@ def run_country_plan_checks(
                         run_id=getattr(operation_context, "run_id", None), writeback=writeback_diagnostic,
                     ))
     return result
+
+
+def _interrupted_country_result(account_id: int, error_result: dict, *, fence: dict | None) -> dict:
+    from core.storage.accounts.plan_countries import finish_unfinished_countries
+    from core.accounts.plans.countries import aggregate_country_results
+    rows = finish_unfinished_countries(account_id, status=error_result.get("status") or "failed", error=error_result["error"], fence=fence)
+    result = aggregate_country_results(rows)
+    result.update(error_result)
+    result["promotion_query_history"] = [
+        {"phase": "initial", "country": row["country"], "ok": row.get("status") == "success",
+         "http_status": row.get("http_status"), "checked_at": row.get("checked_at")}
+        for row in rows
+    ]
+    return result

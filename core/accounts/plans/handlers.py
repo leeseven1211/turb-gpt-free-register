@@ -122,3 +122,17 @@ def _handle_plan_operation(owner, context):
                 at_recovery=recovery,
             )
     return None
+
+
+class _RegistrationExecutorCompatibility:
+    """Keep the old registration-pool patch surface without a local worker."""
+
+    def submit(self, *_args, **_kwargs):
+        raise RuntimeError(
+            "plan_check native operations must be submitted through task_gateway"
+        )
+
+
+def _checkpoint(context, message: str = "用户手动停止套餐查询") -> None:
+    if context is not None:
+        context.checkpoint(message)

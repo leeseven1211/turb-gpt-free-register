@@ -115,3 +115,35 @@ def _record_promotion_queries(owner, reporter, result: dict) -> None:
             "已保存套餐优惠响应记录", stage="plan_check",
             event_type="promotion.query.recorded", detail=detail,
         )
+
+
+def _observe_plan_writeback(save, *, result: dict, diagnostic: dict):
+    """记录已有写回的返回值或异常，沿用调用方的处理分支。"""
+    try:
+        saved = save()
+    except Exception as exc:
+        diagnostic.update(result=result, exception=exc)
+        raise
+    if saved is False:
+        diagnostic.update(result=result, exception=None)
+    return saved
+
+
+def _log_plan_result(email: str, trigger: str, result: dict) -> None:
+    from core.accounts.plans import service
+
+    if result.get("ok"):
+        service.logger.info(
+            "[Plan] 后台查询成功: %s, plan=%s, %s, trigger=%s",
+            email,
+            result.get("current_plan_type") or "unknown",
+            service._plan_promotion_log_summary(result),
+            trigger,
+        )
+    else:
+        service.logger.warning(
+            "[Plan] 后台查询失败: %s, trigger=%s, error=%s",
+            email,
+            trigger,
+            result.get("error") or "未知错误",
+        )

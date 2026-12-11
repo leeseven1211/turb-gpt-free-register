@@ -20,8 +20,7 @@ from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
 from core.accounts.plans import (
     country_execution, execution, handlers, query_execution, query_policy, registration_execution,
-    reporting, result_presentation,
-    result_summary, settings,
+    reporting, result_presentation, result_summary, settings,
 )
 from core.accounts.plans import submission as _submission
 from core.accounts.plans.client import check_account_plan as check_account_plan
@@ -32,9 +31,13 @@ from core.accounts.plans.promotion import (
     promotion_label as promotion_label,
     sanitize_promotion_text as sanitize_promotion_text,
 )
+from core.accounts.plans.country_execution import _interrupted_country_result as _interrupted_country_result
+from core.accounts.plans.handlers import _RegistrationExecutorCompatibility, _checkpoint as _checkpoint
+from core.accounts.plans.query_policy import queue_settings as queue_settings
+from core.accounts.plans.reporting import _log_plan_result as _log_plan_result, _observe_plan_writeback as _observe_plan_writeback
 from core.accounts.plans.result_summary import _checkout_summary as _checkout_summary
 from core.operations.reporter import TaskReporter
-from core.operations.executor import configured_workers, operation_log_context
+from core.operations.executor import configured_workers as configured_workers, operation_log_context
 from core.operations.executor import executor as _ACCOUNT_EXECUTOR
 from core.accounts.liveness.service import LIVE_CONFIG_ALLOWLIST
 
@@ -57,15 +60,6 @@ _QUEUE_LIMIT = _int_setting("PLAN_CHECK_QUEUE_LIMIT", 500, _WORKERS, 5000)
 _QUEUE_SLOTS = threading.BoundedSemaphore(_QUEUE_LIMIT)  # synchronous compatibility only
 _RATE_LOCK = threading.Lock()
 _NEXT_REQUEST_AT = 0.0
-
-
-class _RegistrationExecutorCompatibility:
-    """Keep the old registration-pool patch surface without a local worker."""
-
-    def submit(self, *_args, **_kwargs):
-        raise RuntimeError(
-            "plan_check native operations must be submitted through task_gateway"
-        )
 
 
 # Older callers/tests patch this symbol to observe the registration boundary.
@@ -94,11 +88,6 @@ class _ReporterAdapter(reporting.ReporterAdapter):
             _REPORTING_OWNER, task_id, context,
             finish_operation=finish_operation, diagnostic_result=diagnostic_result,
         )
-
-
-def _checkpoint(context, message: str = "用户手动停止套餐查询") -> None:
-    if context is not None:
-        context.checkpoint(message)
 
 
 def _wait_for_rate_slot(config_snapshot: dict | None = None, *, deadline_at: float | None = None,
@@ -157,18 +146,6 @@ def _plan_result_summary(result: dict) -> dict:
     return result_summary._plan_result_summary(_REPORTING_OWNER, result)
 
 
-def _observe_plan_writeback(save, *, result: dict, diagnostic: dict):
-    """记录已有写回的返回值或异常，沿用调用方的处理分支。"""
-    try:
-        saved = save()
-    except Exception as exc:
-        diagnostic.update(result=result, exception=exc)
-        raise
-    if saved is False:
-        diagnostic.update(result=result, exception=None)
-    return saved
-
-
 def _plan_check_session(route, account_id: int, email: str):
     return query_execution._plan_check_session(_REPORTING_OWNER, route, account_id, email)
 
@@ -187,38 +164,6 @@ def _run_country_plan_checks(
         operation_context=operation_context, config_snapshot=config_snapshot, proxy_source=proxy_source,
         fence=fence, at_recovery=at_recovery, writeback_diagnostic=writeback_diagnostic,
     )
-
-
-def _interrupted_country_result(account_id: int, error_result: dict, *, fence: dict | None) -> dict:
-    from core.storage.accounts.plan_countries import finish_unfinished_countries
-    from core.accounts.plans.countries import aggregate_country_results
-    rows = finish_unfinished_countries(account_id, status=error_result.get("status") or "failed", error=error_result["error"], fence=fence)
-    result = aggregate_country_results(rows)
-    result.update(error_result)
-    result["promotion_query_history"] = [
-        {"phase": "initial", "country": row["country"], "ok": row.get("status") == "success",
-         "http_status": row.get("http_status"), "checked_at": row.get("checked_at")}
-        for row in rows
-    ]
-    return result
-
-
-def _log_plan_result(email: str, trigger: str, result: dict) -> None:
-    if result.get("ok"):
-        logger.info(
-            "[Plan] 后台查询成功: %s, plan=%s, %s, trigger=%s",
-            email,
-            result.get("current_plan_type") or "unknown",
-            _plan_promotion_log_summary(result),
-            trigger,
-        )
-    else:
-        logger.warning(
-            "[Plan] 后台查询失败: %s, trigger=%s, error=%s",
-            email,
-            trigger,
-            result.get("error") or "未知错误",
-        )
 
 
 def _run_plan_check(
@@ -346,16 +291,6 @@ def enqueue_account_plan_check(
         account_request_key=account_request_key,
         source_job_id=source_job_id,
     )
-
-
-def queue_settings() -> dict:
-    return {
-        "workers": configured_workers(),
-        "registration_workers": _WORKERS,
-        "queue_limit": _QUEUE_LIMIT,
-        "min_interval": _float_setting("PLAN_CHECK_MIN_INTERVAL", 0.4, 0.0, 30.0),
-        "jitter": _float_setting("PLAN_CHECK_JITTER", 0.3, 0.0, 30.0),
-    }
 
 
 register_actions()
