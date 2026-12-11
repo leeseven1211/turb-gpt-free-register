@@ -32,7 +32,7 @@ def _default_stage_claim(operation_key: str):
     if operation_key == "plan_check":
         from core.accounts.plans.submission import claim_many
     elif operation_key == "token_refresh":
-        from core.accounts.liveness.submission import claim_many
+        from core.storage.accounts.liveness_submission import claim_many
     else:
         return None
     return partial(claim_many, retry=True)
