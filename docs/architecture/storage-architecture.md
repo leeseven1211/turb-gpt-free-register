@@ -54,7 +54,7 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 
 ### 统一任务诊断
 
-诊断保存在对应 Run。日常列表和详情读取落库快照，区分已有规范诊断和旧记录。显式更正与撤销单独记录修订和清单。查询历史 Run 时按它自身的标识读取。[读取状态](../../core/storage/operations/diagnostic_reads.py) · [修订与清单表](../../core/storage/operations/diagnostic_schema.py) · [诊断归一与证据](../../core/operations/diagnostics/normalize.py)
+诊断保存在对应 Run。日常列表和详情读取落库快照，区分已有规范诊断和旧记录。显式更正与撤销单独记录修订和清单。查询历史 Run 时按它自身的标识读取。归一化入口按运行身份核对证据，再按既有顺序裁决主因并生成响应。[运行身份](../../core/operations/diagnostics/normalization_identity.py) · [证据](../../core/operations/diagnostics/normalization_evidence.py) · [主因裁决](../../core/operations/diagnostics/normalization_arbitration.py) · [读取状态](../../core/storage/operations/diagnostic_reads.py) · [修订与清单表](../../core/storage/operations/diagnostic_schema.py) · [诊断归一与证据](../../core/operations/diagnostics/normalize.py)
 
 ### 任务中心历史归档
 
