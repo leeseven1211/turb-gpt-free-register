@@ -1,11 +1,8 @@
-import {readFileSync} from 'node:fs';
-import {resolve} from 'node:path';
+import {accountHelperSource} from '../../shared/legacyHostScriptsTestSupport';
 import {runInNewContext} from 'node:vm';
 import {describe,expect,it,vi} from 'vitest';
 
-const source=readFileSync(resolve(process.cwd(),'../webui/static/js/pages/accounts/page.js'),'utf8');
-const script=source.slice(0,source.indexOf('// Account list/query/selection state'))
-  +source.slice(source.indexOf('function invokeAccountAction('));
+const script=accountHelperSource('action-context.js')+accountHelperSource('action-dispatch.js');
 
 function setup(result:unknown){
   const selected=new Set(['7','11','13','17','23','50']);

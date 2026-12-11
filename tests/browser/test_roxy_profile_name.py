@@ -17,7 +17,7 @@ class RoxyProfileNameTests(unittest.TestCase):
     def test_recent_fingerprint_section_exposes_roxy_profile_window_name(self):
         source = (
             Path(__file__).resolve().parents[2]
-            / "webui/static/js/pages/accounts/page.js"
+            / "webui/static/js/pages/accounts/legacy/detail-markup.js"
         ).read_text(encoding="utf-8")
         fingerprint_section = source[
             source.index("function _accountDetailFingerprintMarkup"):

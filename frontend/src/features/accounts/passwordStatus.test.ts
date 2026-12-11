@@ -1,5 +1,4 @@
-import {readFileSync} from 'node:fs';
-import {resolve} from 'node:path';
+import {runAccountHostScripts} from '../../shared/legacyHostScriptsTestSupport';
 import {runInNewContext} from 'node:vm';
 import {mount} from '@vue/test-utils';
 import {describe,expect,it} from 'vitest';
@@ -9,9 +8,6 @@ import AccountsTable from './AccountsTable.vue';
 import {createAccountPresentation,type AccountRenderRow,type LegacyAccountPresenters} from './presentation';
 import {accountRow,realAdapter} from './uiTestSupport';
 
-function script(path:string):string {
-  return readFileSync(resolve(process.cwd(),'../webui/static/js',path),'utf8');
-}
 describe('需要修改密码状态',()=>{
   it('密码列使用结构化状态显示本地凭据与远端结果，详情保留同一状态和色调',()=>{
     const sandbox={
@@ -20,8 +16,8 @@ describe('需要修改密码状态',()=>{
       short:(value:string,length:number)=>value.slice(0,length),facetLabel:legacyFacetLabel(),
     };
     runAccountScript('account-query.js',sandbox);
-    const createPresenters=runInNewContext(
-      script('pages/accounts/page.js')+'\ncreateAccountVuePresentation',sandbox,
+    runAccountHostScripts(sandbox);
+    const createPresenters=runInNewContext('createAccountVuePresentation',sandbox,
     ) as ()=>LegacyAccountPresenters & {detailMarkup(row:AccountRenderRow):string};
     const legacy=createPresenters();
     const accountPresentation=createAccountPresentation(legacy);

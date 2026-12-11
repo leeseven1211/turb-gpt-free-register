@@ -63,6 +63,23 @@ class PageAssetTemplateTests(unittest.TestCase):
                 self.assertNotIn("async", attributes)
                 self.assertNotIn("type", attributes)
         self.assertIn("/static/js/pages/config/page.js", paths)
+        account_helpers = [
+            "action-context", "runtime-status", "tooltip", "plan-quota",
+            "promotion-results", "promotion-display", "status-actions", "detail-markup",
+            "presentation-adapter", "live-log", "action-wrappers", "action-dispatch",
+        ]
+        account_order = ["/static/js/shared/account-query.js"] + [
+            f"/static/js/pages/accounts/legacy/{name}.js" for name in account_helpers
+        ] + [
+            "/static/js/pages/accounts/page.js",
+            "/static/js/pages/accounts/mount-dependencies.js",
+            "/static/js/pages/accounts/bridge.js",
+        ]
+        self.assertEqual(
+            [path for path in ordered_paths if path in account_order], account_order,
+        )
+        for path in account_order:
+            self.assertTrue((Path(app.static_folder) / path.removeprefix("/static/")).is_file(), path)
         versions = {tuple(parse_qs(urlsplit(url).query).get("v", [])) for url in parser.urls}
         self.assertEqual(len(versions), 1)
         version = next(iter(versions))

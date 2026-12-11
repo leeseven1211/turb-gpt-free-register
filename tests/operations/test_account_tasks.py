@@ -30,6 +30,7 @@ from core.auth.protocol.openai_auth import AccountUnusableError
 from webui import app as webui_app
 from webui.app import create_app
 from tests.support_pg import PostgresTestCase
+from tests.webui.host_source_support import rendered_script_assets
 
 
 def _jwt_with_exp(exp: datetime) -> str:
@@ -1435,11 +1436,7 @@ class AccountTaskApiTests(PostgresTestCase):
         app = create_app(auth_code="test-auth")
         client = app.test_client()
         html = client.get("/", headers={"X-Auth-Code": "test-auth"}).get_data(as_text=True)
-        for asset in (
-            "css/shell.css", "js/shared/common.js", "js/pages/accounts/page.js",
-            "js/pages/accounts/bridge.js",
-            "js/pages/operations/page.js", "js/pages/accounts/email-change.js",
-        ):
+        for asset in ("css/shell.css", *rendered_script_assets(html)):
             response = client.get(f"/static/{asset}")
             try:
                 self.assertEqual(response.status_code, 200, asset)

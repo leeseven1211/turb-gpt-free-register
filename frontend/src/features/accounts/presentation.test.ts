@@ -1,6 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {readFileSync} from 'node:fs';
-import {resolve} from 'node:path';
+import {accountHostSource} from '../../shared/legacyHostScriptsTestSupport';
 import {runInNewContext} from 'node:vm';
 import {runAccountScript} from '../../shared/legacyAccountScriptsTestSupport';
 import {actionFromTarget,createAccountPresentation,type LegacyAccountPresenters} from './presentation';
@@ -9,7 +8,7 @@ function legacy():LegacyAccountPresenters{return{cells:{token:()=>'',account_sta
 function html(value:string){const el=document.createElement('div');el.innerHTML=value;return el;}
 describe('账号旧presenter边界',()=>{
  it('注册驱动名称跟随生成的筛选标签，兼容历史大小写和未知值',()=>{
-  const source=readFileSync(resolve(process.cwd(),'../webui/static/js/pages/accounts/page.js'),'utf8');
+  const source=accountHostSource();
   const body=source.slice(source.indexOf('function accountRegistrationDriverLabel('),source.indexOf('function _accountEmailInvalidBadge('));
   const sandbox={window:{} as {AccountFilterMetadata:{fields:{registration_driver:{labels:Record<string,string>}}}},URLSearchParams};
   runAccountScript('account-query.js',sandbox);
@@ -24,7 +23,7 @@ describe('账号旧presenter边界',()=>{
  it('转换两种旧inline动作且保留绑定ID，未知inline拒绝执行',()=>{const old=legacy(),p=createAccountPresentation(old),menu=html(p.menu(accountRow(7)));expect(menu.querySelector('[onclick]')).toBeNull();expect(menu.querySelector('[data-account-live-check]')?.getAttribute('data-account-live-check')).toBe('7');expect(actionFromTarget(menu.querySelector('[data-account-refresh-token]'))?.action).toBe('account-refresh-token');old.menu=()=>'<button onclick="unexpected()">危险</button>';expect(()=>createAccountPresentation(old).menu(accountRow())).toThrow();});
  it('长错误和执行结果均≤10字，全文留在title且优惠展示不改写',()=>{const old=legacy(),p=createAccountPresentation(old),error='这是一个包含完整原始诊断细节的长错误消息';const row=accountRow(1,{codex_error:error,live_check_status:'failed',live_check_error:error});const codex=html(p.cell('codex',row)),status=html(p.cell('account_status',row)),plan=html(p.cell('plan',row));expect(Array.from(codex.querySelector('.account-cell-line--sub')?.textContent||'').length).toBeLessThanOrEqual(10);expect(codex.querySelector('[title]')?.getAttribute('title')).toBe(error);expect(Array.from(status.querySelector('.account-cell-line--sub')?.textContent||'').length).toBeLessThanOrEqual(10);expect(Array.from(status.querySelector('.is-fail')?.textContent||'').length).toBeLessThanOrEqual(10);expect(plan.textContent).toBe('free');expect(p.cell('promotion',row)).toBe('<span data-accounts-tooltip="完整优惠">优惠原语义</span>');});
  it('真实旧账号状态已恢复查活时历史停用原因不覆盖成功时间',()=>{
-  const source=readFileSync(resolve(process.cwd(),'../webui/static/js/pages/accounts/page.js'),'utf8');
+  const source=accountHostSource();
   const functionSource=(name:string)=>{const start=source.indexOf(`function ${name}(`);const next=source.slice(start+1).search(/\n(?:async )?function /);return source.slice(start,next<0?undefined:start+1+next);};
   const context:Record<string,unknown>={esc:(value:unknown)=>String(value??''),short:(value:string,length:number)=>value.slice(0,length)};
   runInNewContext(['accountIsDeactivated','_liveCheckHttpStatus','_fmtPlanTime','_accountStatusCellV2'].map(functionSource).join('\n'),context);
@@ -37,7 +36,7 @@ describe('账号旧presenter边界',()=>{
   const token=menu.querySelector<HTMLElement>('[data-account-token-refresh]');const mail=cell.querySelector<HTMLElement>('[data-account-deactivation-mail]');expect(token).not.toBeNull();expect(mail).not.toBeNull();token!.setAttribute('aria-disabled','true');token!.classList.add('feature-unavailable');mail!.setAttribute('disabled','');expect(actionFromTarget(token)).toBeUndefined();expect(actionFromTarget(mail)).toBeUndefined();
  });
  it('真实多国优惠聚合为固定三标签并保留全部国家和历史tooltip内容',()=>{
-  const source=readFileSync(resolve(process.cwd(),'../webui/static/js/pages/accounts/page.js'),'utf8');const section=source.slice(source.indexOf('function _plusPromotionKind('),source.indexOf('function _planAction('));const context:Record<string,unknown>={esc:(value:unknown)=>String(value??'').replaceAll('&','&amp;').replaceAll('"','&quot;'),_fmtPlanTime:(value:unknown)=>String(value||'')};runInNewContext(section,context);
+  const source=accountHostSource();const section=source.slice(source.indexOf('function _plusPromotionKind('),source.indexOf('function _planAction('));const context:Record<string,unknown>={esc:(value:unknown)=>String(value??'').replaceAll('&','&amp;').replaceAll('"','&quot;'),_fmtPlanTime:(value:unknown)=>String(value||'')};runInNewContext(section,context);
   const old=legacy();old.cells.promotion=context._promotionCell as LegacyAccountPresenters['cells']['promotion'];const row=accountRow(1,{plan_check_status:'failed',plan_check_country_results:[
     {country:'US',status:'success',checked_at:'2026-11-01T10:00:00Z',result:{account_promotions:[{plan:'plus',kind:'free_trial',eligible:true,duration_num_periods:1,duration_period:'month'}]}},
     {country:'JP',status:'success',checked_at:'2026-11-14T10:00:00Z',result:{account_promotions:[{plan:'plus',kind:'discount',eligible:true,discount_percentage:50,duration_num_periods:2,duration_period:'month'}]}},
@@ -52,7 +51,7 @@ describe('账号旧presenter边界',()=>{
  });
  it('动态action保留动作和邮箱无关值，disabled不派发',()=>{const el=html('<button data-account-action="password">密码</button><button data-account-email-invalid="1" data-invalid="0">解除</button><button data-account-action="password" disabled>禁用</button>');const buttons=el.querySelectorAll('button');expect(actionFromTarget(buttons[0]!)?.action).toBe('account-action:password');expect(actionFromTarget(buttons[1]!)?.action).toBe('account-email-invalid:0');expect(actionFromTarget(buttons[2]!)).toBeUndefined();});
  it('uses mainline compact health and Codex presenters for HTTP, confirmed deactivation and legacy execution state',()=>{
-  const source=readFileSync(resolve(process.cwd(),'../webui/static/js/pages/accounts/page.js'),'utf8');
+  const source=accountHostSource();
   const functionSource=(name:string)=>{const start=source.indexOf(`function ${name}(`);const next=source.slice(start+1).search(/\n(?:async )?function /);return source.slice(start,next<0?undefined:start+1+next);};
   const context:Record<string,unknown>={esc:(value:unknown)=>String(value??'').replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;')};
   runInNewContext(['accountIsDeactivated','_liveCheckHttpStatus','_fmtPlanTime','compactAccountStatus','accountCodexDisplay','accountHealthDisplay','accountStatusLines'].map(functionSource).join('\n'),context);
