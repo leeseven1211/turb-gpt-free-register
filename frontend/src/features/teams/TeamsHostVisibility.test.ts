@@ -63,10 +63,11 @@ it('浏览器标签隐藏和恢复同步给 Vue，恢复时仍检查应用页签
 
   setDocumentHidden(true);
   expect(instance.setVisible.mock.calls).toEqual([[false]]);
-  expect(instance.closeDialogs).toHaveBeenCalledTimes(1);
+  expect(instance.closeDialogs).toHaveBeenCalledExactlyOnceWith({ preserveCandidate: true });
   setDocumentHidden(false);
   expect(instance.setVisible.mock.calls).toEqual([[false], [true]]);
   page.setVisible(false);
+  expect(instance.closeDialogs).toHaveBeenLastCalledWith(undefined);
   setDocumentHidden(true);
   setDocumentHidden(false);
   expect(instance.setVisible.mock.lastCall).toEqual([false]);

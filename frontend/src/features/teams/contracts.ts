@@ -102,6 +102,11 @@ export interface TeamsNavigationState {
   section?: 'members' | 'invitations';
 }
 
+export interface TeamDialogCloseOptions {
+  /** 浏览器临时隐藏时保留候选会话。 */
+  preserveCandidate?: boolean;
+}
+
 export interface AccountsJoinRequestPayload {
   mode: 'explicit' | 'selection';
   accountIds?: readonly TeamDecimalId[];

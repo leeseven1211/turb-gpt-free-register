@@ -3,6 +3,7 @@ import { createTeamsApi, type TeamsApi } from './api/teams';
 import TeamsPageShell from './features/teams/TeamsPageShell.vue';
 import type {
   AccountsJoinRequestPayload,
+  TeamDialogCloseOptions,
   TeamsHostCallbacks,
   TeamsNavigationState,
 } from './features/teams/contracts';
@@ -20,7 +21,7 @@ export interface MountedTeamsApp {
   navigationState(): TeamsNavigationState;
   openJoinFromAccounts(payload: AccountsJoinRequestPayload): void;
   openBindModal(): void;
-  closeDialogs(): void;
+  closeDialogs(options?: TeamDialogCloseOptions): void;
   refresh(): Promise<void>;
   destroy(): void;
 }
@@ -42,7 +43,7 @@ export function mountTeams(root: HTMLElement, options: MountTeamsOptions): Mount
     navigationState: () => instance.navigationState(),
     openJoinFromAccounts: payload => instance.openJoinFromAccounts(payload),
     openBindModal: () => instance.openBindModal(),
-    closeDialogs: () => instance.closeDialogs(),
+    closeDialogs: options => instance.closeDialogs(options),
     refresh: () => instance.refresh(),
     destroy: () => app.unmount(),
   };

@@ -63,7 +63,7 @@ Codex 路由按查询、状态修改、凭证下载和后台操作注册到同�
 
 Team 详情将快照读取与任务受理、精确 Task/Run 跟踪分开，3 秒轮询按原顺序补读详情和成员，直到终态后的读取成功。详情组件保留成员/邀请引用和刷新门面，摘要、提示与独立指标分别渲染；页面壳负责装配，导航与弹窗会话各有状态入口。[详情读取](../../frontend/src/features/teams/useTeamDetailQuery.ts) · [详情任务](../../frontend/src/features/teams/useTeamDetailTasks.ts) · [详情组件](../../frontend/src/features/teams/TeamDetailView.vue) · [页面导航](../../frontend/src/features/teams/useTeamsNavigation.ts) · [弹窗会话](../../frontend/src/features/teams/useTeamModalSessions.ts)
 
-Team 候选弹窗分别管理查询、跨页选择和粘贴解析，筛选栏、列表与解析面板只渲染并发事件。查询沿用 260ms 搜索防抖和原筛选参数，选择保留首次邮箱快照；关闭或隐藏时取消两种读取，重新打开按原顺序重置会话。高级选人继续传递目标 Team 到账号页。[弹窗装配](../../frontend/src/features/teams/TeamCandidatePickerModal.vue) · [候选查询](../../frontend/src/features/teams/useTeamCandidatesQuery.ts) · [跨页选择](../../frontend/src/features/teams/useTeamCandidateSelection.ts) · [粘贴解析](../../frontend/src/features/teams/useTeamCandidateResolve.ts)
+Team 候选弹窗分别管理查询、跨页选择和粘贴解析，筛选栏、列表与解析面板只渲染并发事件。关键词草稿与已提交查询分开，回车立即提交或等待 260ms 防抖，翻页只带已提交条件。越界最多补读一次。隐藏时取消列表和粘贴解析，恢复后按最终条件读取一次列表，保留跨页选区及首次邮箱快照。明确关闭弹窗（含离开 Team 应用页）或更换目标 Team 时重置会话。高级选人继续传递目标 Team 到账号页。[弹窗装配](../../frontend/src/features/teams/TeamCandidatePickerModal.vue) · [候选查询](../../frontend/src/features/teams/useTeamCandidatesQuery.ts) · [跨页选择](../../frontend/src/features/teams/useTeamCandidateSelection.ts) · [粘贴解析](../../frontend/src/features/teams/useTeamCandidateResolve.ts)
 
 Team 绑定与更换母号共用一个弹窗会话，账号 HTTP 与响应解析归 API，关联索引完整遍历后才生效，探测与提交各自保留原取消和回包归属。账号、探测、工作区和本地选项分组件渲染；探测仍按 1500ms 轮询，成功后每 5 秒检查到期，更换母号只核验原工作区。[会话协调](../../frontend/src/features/teams/useTeamBinding.ts) · [账号 API](../../frontend/src/api/teamBindingAccounts.ts) · [关联索引](../../frontend/src/features/teams/useTeamManagerAssociations.ts) · [探测](../../frontend/src/features/teams/useTeamBindingProbe.ts) · [提交](../../frontend/src/features/teams/useTeamBindingSubmit.ts)
 
@@ -96,7 +96,6 @@ Team 工作区、成员和邀请读取时按相同筛选下的总数校正越界
 
 ## 4. 与统一规范的差距
 
-- **候选弹窗回车搜索。** 回车会立即读取，但不会取消已排定的 260ms 输入防抖，因此计时到点后仍可能再次读取。本次职责拆分保留原时序，取消重复读取需作为独立行为修正。[候选查询](../../frontend/src/features/teams/useTeamCandidatesQuery.ts) · [筛选栏](../../frontend/src/features/teams/TeamCandidateFilters.vue)
 - **候选账号 ID 搜索。** 输入框提示可搜索 `#ID`，实际查询按去除首尾空白后的原字符串精确匹配账号 ID，不去掉 `#` 或前导零。当前按 ID 查询应输入不带 `#`、不补前导零的数字；邮箱仍按输入值模糊匹配。本次保留原语义，提示与查询的统一需单独处理。[筛选栏提示](../../frontend/src/features/teams/TeamCandidateFilters.vue) · [后端匹配](../../core/teams/queries.py)
 - **注册旧日志详情可见性。** 文档隐藏、关闭详情或卸载会取消读取；仅切换离开注册菜单不单独取消旧详情读取。[日志详情](../../frontend/src/features/registration/useRegistrationDetail.ts) · [生命周期协调](../../frontend/src/features/registration/useRegistration.ts)
 - **注册注入请求的同步异常。** 若注入的 `create` 或 `action` 在返回 Promise 前同步抛错，历史执行顺序会缓存已拒绝的在途请求，影响同一实例的后续提交。本次拆分保留原顺序，行为修正需独立处理。[操作编排](../../frontend/src/features/registration/registrationActions.ts)

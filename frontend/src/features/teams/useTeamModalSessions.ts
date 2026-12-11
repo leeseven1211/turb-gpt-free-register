@@ -5,6 +5,7 @@ import type {
   AccountsJoinRequestPayload,
   JoinRequestDTO,
   TeamDTO,
+  TeamDialogCloseOptions,
   TeamDecimalId,
   TeamsNavigationState,
 } from './contracts';
@@ -160,10 +161,10 @@ export function useTeamModalSessions(options: TeamModalSessionsOptions) {
     void listRef.value?.refresh({ silent: true });
   }
 
-  function closeDialogs(): void {
+  function closeDialogs(options: TeamDialogCloseOptions = {}): void {
     bindModalOpen.value = false;
     editModalOpen.value = false;
-    candidateModalOpen.value = false;
+    if (!options.preserveCandidate) candidateModalOpen.value = false;
     joinModalOpen.value = false;
     externalInviteModalOpen.value = false;
   }

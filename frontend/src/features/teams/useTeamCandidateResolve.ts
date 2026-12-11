@@ -14,7 +14,8 @@ export function useTeamCandidateResolve(props:TeamCandidatePickerProps,isActiveD
   let resolveController: AbortController | null = null;
 
   async function resolvePastedValues() {
-    if (!props.team || resolving.value) return;
+    const teamId = props.team?.id;
+    if (!isActiveDialog.value || !teamId || resolving.value) return;
     const values = pasteText.value
       .split(/[\r\n,;，；\t ]+/)
       .map(item => item.trim())
@@ -30,13 +31,10 @@ export function useTeamCandidateResolve(props:TeamCandidatePickerProps,isActiveD
     resolving.value = true;
     resolveError.value = '';
 
+    const isCurrent = () => resolveController === controller && isActiveDialog.value && props.team?.id === teamId;
     try {
-      const res = await props.api.resolveCandidates(
-        props.team.id,
-        values,
-        controller.signal,
-      );
-      if (controller.signal.aborted || !isActiveDialog.value) return;
+      const res = await props.api.resolveCandidates(teamId, values, controller.signal);
+      if (!isCurrent()) return;
 
       let matchedSelectable = 0;
       const matchedIneligible: Array<{
@@ -73,7 +71,7 @@ export function useTeamCandidateResolve(props:TeamCandidatePickerProps,isActiveD
         onNotify('没有可勾选的账号');
       }
     } catch (err) {
-      if (isAbortError(err) || controller.signal.aborted) return;
+      if (!isCurrent() || isAbortError(err)) return;
       resolveError.value =
         err instanceof TeamApiError
           ? err.message
@@ -89,10 +87,18 @@ export function useTeamCandidateResolve(props:TeamCandidatePickerProps,isActiveD
   }
 
   function abortResolve() {
-    if (resolveController) {
-      resolveController.abort();
-      resolveController = null;
-    }
+    resolveController?.abort();
+    resolveController = null;
+    resolving.value = false;
   }
-  return {showPastePanel,pasteText,resolving,resolveError,resolveSummary,resolvePastedValues,abortResolve};
+
+  function resetResolve() {
+    abortResolve();
+    showPastePanel.value = false;
+    pasteText.value = '';
+    resolveError.value = '';
+    resolveSummary.value = null;
+  }
+
+  return {showPastePanel,pasteText,resolving,resolveError,resolveSummary,resolvePastedValues,abortResolve,resetResolve};
 }

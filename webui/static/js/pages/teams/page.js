@@ -188,8 +188,8 @@ window.TeamsPage = (() => {
     }
   }
 
-  function closeDialogs() {
-    instance?.closeDialogs?.();
+  function closeDialogs(options) {
+    instance?.closeDialogs?.(options);
   }
 
   async function refresh() {
@@ -204,7 +204,7 @@ window.TeamsPage = (() => {
   document.addEventListener('visibilitychange', () => {
     const active = isVisible();
     instance?.setVisible?.(active);
-    if (!active) closeDialogs();
+    if (!active) closeDialogs({ preserveCandidate: visible && document.hidden });
     else if (instance) void drainPendingJoin(instance).catch(report);
   });
 

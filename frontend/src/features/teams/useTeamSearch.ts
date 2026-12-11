@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref } from 'vue';
 
-export function useTeamSearch(committed: () => string, commit: (value: string) => void) {
+export function useTeamSearch(committed: () => string, commit: (value: string) => void, delayMs = 250) {
   const searchDraft = ref(committed());
   let timer: ReturnType<typeof setTimeout> | undefined;
   let composing = false;
@@ -23,7 +23,7 @@ export function useTeamSearch(committed: () => string, commit: (value: string) =
     searchDraft.value = event.target.value;
     cancelPending();
     if (!composing && !(event as InputEvent).isComposing && searchDraft.value.trim() !== committed()) {
-      timer = setTimeout(() => submitSearch(), 250);
+      timer = setTimeout(() => submitSearch(), delayMs);
     }
   }
 

@@ -1,67 +1,98 @@
-import {computed,ref} from 'vue';
-import {TeamApiError} from '../../api/teams';
-import type {TeamCandidateDTO,TeamCandidatesQuery} from './contracts';
-import {isAbortError,type TeamCandidatePickerProps} from './teamCandidatePickerState';
+import { computed, reactive, ref, toRefs, type ComputedRef } from 'vue';
+import { getPageCount } from '../../shared/pagination';
+import type { TeamCandidateDTO, TeamCandidatesQuery } from './contracts';
+import { isAbortError, type TeamCandidatePickerProps } from './teamCandidatePickerState';
+import { TEAM_PAGE_CHANGED_MESSAGE, useTeamPagination } from './useTeamPagination';
+import { useTeamSearch } from './useTeamSearch';
 
-export function useTeamCandidatesQuery(props:TeamCandidatePickerProps){
-  const searchQuery = ref('');
-  const scopeUnassignedOnly = ref(true);
-  const filterHasToken = ref(false);
-  const filterHasPassword = ref(false);
-  const filterTotpEnabled = ref(false);
-  const filterIncludeArchived = ref(false);
+const PAGE_SIZE = 20;
 
-  const page = ref(1);
-  const pageSize = 20;
+function defaultQuery() {
+  return {
+    page: 1,
+    page_size: PAGE_SIZE,
+    q: '',
+    scopeUnassignedOnly: true,
+    filterHasToken: false,
+    filterHasPassword: false,
+    filterTotpEnabled: false,
+    filterIncludeArchived: false,
+  };
+}
+
+export function useTeamCandidatesQuery(props: TeamCandidatePickerProps, active: ComputedRef<boolean>) {
+  const query = reactive(defaultQuery());
+  const { page, scopeUnassignedOnly, filterHasToken, filterHasPassword, filterTotpEnabled, filterIncludeArchived } = toRefs(query);
   const total = ref(0);
   const loading = ref(false);
   const loadError = ref('');
   const items = ref<TeamCandidateDTO[]>([]);
-
+  const totalPages = computed(() => getPageCount(total.value, PAGE_SIZE));
   let loadController: AbortController | null = null;
-  let searchTimer: number | null = null;
+  const pagination = useTeamPagination(query, fetchCandidates, invalidateRead);
+  const search = useTeamSearch(() => query.q, commitSearch, 260);
 
-  const isActiveDialog = computed(() => props.open && props.visible);
-  const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
+  function invalidateRead(): void {
+    loadController?.abort();
+    loadController = null;
+  }
+
+  function abortCandidates(): void {
+    pagination.cancel();
+    invalidateRead();
+    loading.value = false;
+  }
+
+  function resetCandidates(): void {
+    abortCandidates();
+    search.resetSearchDraft();
+    Object.assign(query, defaultQuery());
+    total.value = 0;
+    items.value = [];
+    loadError.value = '';
+  }
+
+  function resumeCandidates(): void {
+    pagination.scheduleRead(search.flushPendingSearch);
+  }
 
   function buildCandidatesQuery(): TeamCandidatesQuery {
     return {
-      page: page.value,
-      page_size: pageSize,
-      ...(searchQuery.value.trim() ? { q: searchQuery.value.trim() } : {}),
-      scope: scopeUnassignedOnly.value ? 'unassigned' : 'all',
-      archived: filterIncludeArchived.value ? 'all' : '0',
-      ...(filterHasToken.value ? { has_access_token: 'true' } : {}),
-      ...(filterHasPassword.value ? { has_password: 'true' } : {}),
-      ...(filterTotpEnabled.value ? { totp_enabled: 'true' } : {}),
+      page_size: PAGE_SIZE,
+      ...(query.q ? { q: query.q } : {}),
+      scope: query.scopeUnassignedOnly ? 'unassigned' : 'all',
+      archived: query.filterIncludeArchived ? 'all' : '0',
+      ...(query.filterHasToken ? { has_access_token: 'true' } : {}),
+      ...(query.filterHasPassword ? { has_password: 'true' } : {}),
+      ...(query.filterTotpEnabled ? { totp_enabled: 'true' } : {}),
     };
   }
 
-  async function fetchCandidates() {
-    if (!isActiveDialog.value || !props.team) return;
-    if (loadController) loadController.abort();
+  async function fetchCandidates(): Promise<void> {
+    pagination.startRead();
+    const teamId = props.team?.id;
+    if (!active.value || !teamId) return;
+    invalidateRead();
     const controller = new AbortController();
     loadController = controller;
     loading.value = true;
     loadError.value = '';
 
+    const requestQuery = buildCandidatesQuery();
+    const isCurrent = () => loadController === controller && active.value && props.team?.id === teamId;
     try {
-      const res = await props.api.listCandidates(
-        props.team.id,
-        buildCandidatesQuery(),
-        controller.signal,
+      const result = await pagination.readPage(
+        page => props.api.listCandidates(teamId, { ...requestQuery, page }, controller.signal),
+        isCurrent,
+        { clearRows: () => { items.value = []; } },
       );
-      if (controller.signal.aborted || !isActiveDialog.value) return;
-      items.value = res.items;
-      total.value = res.total;
-    } catch (err) {
-      if (isAbortError(err) || controller.signal.aborted) return;
-      loadError.value =
-        err instanceof TeamApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : '加载候选账号失败';
+      if (!result || !isCurrent()) return;
+      items.value = result.outOfRange ? [] : result.response.items;
+      total.value = result.response.total;
+      if (result.outOfRange) loadError.value = TEAM_PAGE_CHANGED_MESSAGE;
+    } catch (error) {
+      if (!isCurrent() || isAbortError(error)) return;
+      loadError.value = error instanceof Error ? error.message : '加载候选账号失败';
     } finally {
       if (loadController === controller) {
         loadController = null;
@@ -70,41 +101,31 @@ export function useTeamCandidatesQuery(props:TeamCandidatePickerProps){
     }
   }
 
-  function triggerFilterReload() {
-    page.value = 1;
-    void fetchCandidates();
+  function applyFilters(): void {
+    query.page = 1;
+    pagination.scheduleRead();
   }
 
-  function scheduleSearch() {
-    if (searchTimer !== null) window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => {
-      searchTimer = null;
-      triggerFilterReload();
-    }, 260);
+  function commitSearch(value: string): void {
+    query.q = value;
+    applyFilters();
   }
 
-  function clearSearch() {
-    searchQuery.value = '';
-    triggerFilterReload();
+  function clearSearch(): void {
+    search.resetSearchDraft();
+    if (query.q) commitSearch('');
   }
 
-  function goPage(nextPage: number) {
+  function goPage(nextPage: number): void {
     if (nextPage < 1 || nextPage > totalPages.value || loading.value) return;
-    page.value = nextPage;
-    void fetchCandidates();
+    pagination.setPage(nextPage);
   }
 
-  function abortCandidates() {
-    if (searchTimer !== null) {
-      window.clearTimeout(searchTimer);
-      searchTimer = null;
-    }
-    if (loadController) {
-      loadController.abort();
-      loadController = null;
-    }
-  }
-  return {searchQuery,scopeUnassignedOnly,filterHasToken,filterHasPassword,filterTotpEnabled,
-    filterIncludeArchived,page,pageSize,total,loading,loadError,items,isActiveDialog,totalPages,
-    buildCandidatesQuery,fetchCandidates,triggerFilterReload,scheduleSearch,clearSearch,goPage,abortCandidates};
+  return {
+    page, scopeUnassignedOnly, filterHasToken, filterHasPassword, filterTotpEnabled, filterIncludeArchived,
+    total, loading, loadError, items, totalPages, fetchCandidates, applyFilters, clearSearch, goPage,
+    abortCandidates, resetCandidates, resumeCandidates,
+    searchDraft: search.searchDraft, setSearchDraft: search.setSearchDraft, submitSearch: search.submitSearch,
+    compositionStart: search.compositionStart, compositionEnd: search.compositionEnd,
+  };
 }

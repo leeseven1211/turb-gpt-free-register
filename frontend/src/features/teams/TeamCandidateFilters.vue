@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 
 const props = defineProps<{
-  searchQuery: string;
+  searchDraft: string;
   scopeUnassignedOnly: boolean;
   filterHasToken: boolean;
   filterHasPassword: boolean;
@@ -12,22 +12,19 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  'update:searchQuery': [value: string];
   'update:scopeUnassignedOnly': [value: boolean];
   'update:filterHasToken': [value: boolean];
   'update:filterHasPassword': [value: boolean];
   'update:filterTotpEnabled': [value: boolean];
   'update:filterIncludeArchived': [value: boolean];
   'update:showPastePanel': [value: boolean];
-  search: [];
-  reload: [];
+  'search-input': [event: Event];
+  'submit-search': [event: KeyboardEvent];
+  'composition-start': [];
+  'composition-end': [event: CompositionEvent];
+  'apply-filters': [];
   clear: [];
 }>();
-
-const searchQuery = computed({
-  get: () => props.searchQuery,
-  set: (value: string) => emit('update:searchQuery', value),
-});
 
 const scopeUnassignedOnly = computed({
   get: () => props.scopeUnassignedOnly,
@@ -69,15 +66,17 @@ const showPastePanel = computed({
         <path d="m20 20-3.5-3.5" />
       </svg>
       <input
-        v-model="searchQuery"
+        :value="searchDraft"
         type="search"
         placeholder="搜索候选账号邮箱或 #ID…"
         aria-label="搜索候选账号"
-        @input="emit('search')"
-        @keydown.enter.prevent="emit('reload')"
+        @input="emit('search-input', $event)"
+        @keydown.enter="emit('submit-search', $event)"
+        @compositionstart="emit('composition-start')"
+        @compositionend="emit('composition-end', $event)"
       />
       <button
-        v-if="searchQuery"
+        v-if="searchDraft"
         type="button"
         class="tm-search-box__clear"
         aria-label="清空搜索"
@@ -103,7 +102,7 @@ const showPastePanel = computed({
       :class="{ 'is-active': scopeUnassignedOnly }"
       @click="
         scopeUnassignedOnly = !scopeUnassignedOnly;
-        emit('reload');
+        emit('apply-filters');
       "
     >
       仅未归属任何 Team
@@ -114,7 +113,7 @@ const showPastePanel = computed({
       :class="{ 'is-active': filterHasToken }"
       @click="
         filterHasToken = !filterHasToken;
-        emit('reload');
+        emit('apply-filters');
       "
     >
       有 Token
@@ -125,7 +124,7 @@ const showPastePanel = computed({
       :class="{ 'is-active': filterHasPassword }"
       @click="
         filterHasPassword = !filterHasPassword;
-        emit('reload');
+        emit('apply-filters');
       "
     >
       有密码
@@ -136,7 +135,7 @@ const showPastePanel = computed({
       :class="{ 'is-active': filterTotpEnabled }"
       @click="
         filterTotpEnabled = !filterTotpEnabled;
-        emit('reload');
+        emit('apply-filters');
       "
     >
       已启用 2FA
@@ -147,7 +146,7 @@ const showPastePanel = computed({
       :class="{ 'is-active': filterIncludeArchived }"
       @click="
         filterIncludeArchived = !filterIncludeArchived;
-        emit('reload');
+        emit('apply-filters');
       "
     >
       包含归档账号

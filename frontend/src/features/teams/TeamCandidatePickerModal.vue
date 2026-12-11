@@ -6,6 +6,7 @@ import type {TeamDTO} from './contracts';
 import {useTeamCandidatesQuery} from './useTeamCandidatesQuery';
 import {useTeamCandidateSelection} from './useTeamCandidateSelection';
 import {useTeamCandidateResolve} from './useTeamCandidateResolve';
+import {useTeamVisibility} from './useTeamVisibility';
 import TeamCandidateFilters from './TeamCandidateFilters.vue';
 import TeamCandidatePastePanel from './TeamCandidatePastePanel.vue';
 import TeamCandidateList from './TeamCandidateList.vue';
@@ -27,12 +28,13 @@ const emit = defineEmits<{
 }>();
 
 const dialogRef = ref<HTMLDialogElement>();
-useNativeDialog(dialogRef, () => props.open && props.visible, () => props.visible);
+const isActiveDialog = useTeamVisibility(() => props.open && props.visible);
+useNativeDialog(dialogRef, () => isActiveDialog.value, () => props.visible);
 
-const query=useTeamCandidatesQuery(props);
-const {searchQuery,scopeUnassignedOnly,filterHasToken,filterHasPassword,filterTotpEnabled,
-  filterIncludeArchived,page,total,loading,loadError,items,isActiveDialog,totalPages,
-  fetchCandidates,triggerFilterReload,scheduleSearch,clearSearch,goPage}=query;
+const query=useTeamCandidatesQuery(props, isActiveDialog);
+const {searchDraft,scopeUnassignedOnly,filterHasToken,filterHasPassword,filterTotpEnabled,
+  filterIncludeArchived,page,total,loading,loadError,items,totalPages,
+  fetchCandidates,applyFilters,clearSearch,goPage,setSearchDraft,submitSearch,compositionStart,compositionEnd}=query;
 const selection=useTeamCandidateSelection(items);
 const {selectedIds,expectedEmails,selectedSet,selectableOnPage,allPageSelectableChecked,
   clearSelection,toggleCandidate,toggleSelectAllPage}=selection;
@@ -42,27 +44,12 @@ const {showPastePanel,pasteText,resolving,resolveError,resolveSummary,resolvePas
 function abortRequests() {
   query.abortCandidates();
   resolver.abortResolve();
-  loading.value = false;
-  resolving.value = false;
 }
 
 function resetState() {
-  abortRequests();
-  searchQuery.value = '';
-  scopeUnassignedOnly.value = true;
-  filterHasToken.value = false;
-  filterHasPassword.value = false;
-  filterTotpEnabled.value = false;
-  filterIncludeArchived.value = false;
-  page.value = 1;
-  total.value = 0;
-  items.value = [];
-  loadError.value = '';
+  query.resetCandidates();
+  resolver.resetResolve();
   clearSelection();
-  showPastePanel.value = false;
-  pasteText.value = '';
-  resolveError.value = '';
-  resolveSummary.value = null;
 }
 
 function openAdvancedAccounts() {
@@ -104,15 +91,16 @@ function onBackdropClick(event: MouseEvent) {
   }
 }
 
+watch(isActiveDialog, active => {
+  if (active) query.resumeCandidates();
+  else abortRequests();
+}, { flush: 'sync' });
+
 watch(
-  () => [isActiveDialog.value, props.team?.id],
-  ([active]) => {
-    if (active) {
-      resetState();
-      void fetchCandidates();
-    } else {
-      abortRequests();
-    }
+  [() => props.open, () => props.team?.id],
+  () => {
+    resetState();
+    if (isActiveDialog.value) query.resumeCandidates();
   },
   { immediate: true },
 );
@@ -166,15 +154,18 @@ onBeforeUnmount(() => {
 
     <div class="tm-dialog__body">
       <TeamCandidateFilters
-        v-model:search-query="searchQuery"
+        :search-draft="searchDraft"
         v-model:scope-unassigned-only="scopeUnassignedOnly"
         v-model:filter-has-token="filterHasToken"
         v-model:filter-has-password="filterHasPassword"
         v-model:filter-totp-enabled="filterTotpEnabled"
         v-model:filter-include-archived="filterIncludeArchived"
         v-model:show-paste-panel="showPastePanel"
-        @search="scheduleSearch"
-        @reload="triggerFilterReload"
+        @search-input="setSearchDraft"
+        @submit-search="submitSearch"
+        @composition-start="compositionStart"
+        @composition-end="compositionEnd"
+        @apply-filters="applyFilters"
         @clear="clearSearch"
       />
 
