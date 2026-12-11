@@ -33,5 +33,19 @@
     "css/shell/workspace-responsive.css",
     "css/shell/mobile-toolbars.css",
     "css/shell/account-and-codex-responsive.css"
+  ],
+  "webui/static/css/pages/bulk.css": [
+    "css/bulk/page.css",
+    "css/bulk/create.css",
+    "css/bulk/list.css",
+    "css/bulk/detail.css",
+    "css/bulk/responsive.css",
+    "css/bulk/create-layout.css",
+    "css/bulk/create-steps.css"
+  ],
+  "webui/static/css/pages/login.css": [
+    "css/login/page.css",
+    "css/login/form.css",
+    "css/login/responsive.css"
   ]
 }
