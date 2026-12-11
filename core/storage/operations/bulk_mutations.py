@@ -2,13 +2,23 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from contextlib import contextmanager
 import json
 import threading
 from typing import Any
 
 from core.operations.runtime import OperationCancelled
 from core.storage.operations import common, schema
+from core.storage.operations.bulk_mutation_receipt_reads import (
+    get_command_result as get_command_result,
+    read_receipt_page as read_receipt_page,
+)
+from core.storage.operations.bulk_team_retry_receipts import (
+    _lock_inline_task_retry as _lock_inline_task_retry,
+    finish_inline_task_retry as finish_inline_task_retry,
+    inline_task_retry_items as inline_task_retry_items,
+    inline_task_retry_owner as inline_task_retry_owner,
+    save_inline_task_retry_item as save_inline_task_retry_item,
+)
 
 _LOCK = threading.RLock()
 _READY: set[tuple[str, str]] = set()
@@ -97,77 +107,6 @@ def find_command_by_request_key_hash(request_key_hash: str) -> dict | None:
         return dict(row) if row else None
 
 
-def inline_task_retry_items(command_id: int) -> dict[int, dict]:
-    """读取任务中心已经提交的逐项回执，进程重入只补余项。"""
-    with common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT items FROM {common._table(_RECEIPTS)} WHERE command_id=%s ORDER BY chunk_index",
-            (int(command_id),),
-        )
-        return {
-            int(item["key"]): dict(item)
-            for row in cur.fetchall() for item in row["items"]
-        }
-
-
-@contextmanager
-def inline_task_retry_owner(command_id: int):
-    """会话锁只串行同一集合处理器，不开启包住子请求的外层事务。"""
-    from core.storage import postgres
-    from psycopg.rows import dict_row
-
-    key = f"{common._schema_name()}:task-center-team-retry:{int(command_id)}"
-    with postgres.connect(row_factory=dict_row, autocommit=True) as conn, conn.cursor() as cur:
-        cur.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,0)) AS owned", (key,))
-        owned = bool(cur.fetchone()["owned"])
-        try:
-            yield owned
-        finally:
-            if owned:
-                cur.execute("SELECT pg_advisory_unlock(hashtextextended(%s,0))", (key,))
-
-
-def _lock_inline_task_retry(cur, command_id: int) -> dict:
-    """仅 HTTP 内联接缝可以不使用 Worker execution fence。"""
-    cur.execute(f"SELECT * FROM {common._table(_COMMANDS)} WHERE id=%s FOR UPDATE", (int(command_id),))
-    row = cur.fetchone()
-    if row is None or row["operation"] != "task_center_team_retry" or row["task_id"] is not None:
-        raise ValueError("inline_task_retry_command_invalid")
-    return dict(row)
-
-
-def save_inline_task_retry_item(command_id: int, ordinal: int, item: Mapping[str, Any]) -> None:
-    """子请求独立提交后保存回执；重复提交保留先前已经持久的结果。"""
-    with common._connect() as conn, conn.cursor() as cur:
-        _lock_inline_task_retry(cur, command_id)
-        cur.execute(
-            f"""INSERT INTO {common._table(_RECEIPTS)}
-                (command_id,chunk_index,execution_id,items,outcome)
-                VALUES (%s,%s,'task_center_http',%s::jsonb,%s)
-                ON CONFLICT (command_id,chunk_index) DO NOTHING""",
-            (int(command_id), int(ordinal), _json([dict(item)]), str(item["status"])),
-        )
-
-
-def finish_inline_task_retry(command_id: int, result: Mapping[str, Any]) -> dict:
-    """完整固定名单都有回执后保存旧 HTTP 包络，后续先重放该结果。"""
-    with common._connect() as conn, conn.cursor() as cur:
-        command = _lock_inline_task_retry(cur, command_id)
-        if command["result"] is not None:
-            return dict(command["result"])
-        cur.execute(
-            f"SELECT COUNT(*) AS n FROM {common._table(_RECEIPTS)} WHERE command_id=%s",
-            (int(command_id),),
-        )
-        if int(cur.fetchone()["n"]) != len(command["targets"]):
-            raise ValueError("inline_task_retry_receipts_incomplete")
-        cur.execute(
-            f"UPDATE {common._table(_COMMANDS)} SET result=%s::jsonb,completed_at=now() WHERE id=%s",
-            (_json(result), int(command_id)),
-        )
-        return dict(result)
-
-
 def attach_task(command_id: int, task_id: int, *, conn) -> None:
     with conn.cursor() as cur:
         cur.execute(f'UPDATE {common._table(_COMMANDS)} SET task_id=%s WHERE id=%s',
@@ -250,86 +189,6 @@ def save_result(command_id: int, result: Mapping[str, Any], *, run_id: int, exec
         _execution_fence(cur, command, run_id, execution_id)
         cur.execute(f'UPDATE {common._table(_COMMANDS)} SET result=%s::jsonb,completed_at=now() WHERE id=%s',
             (_json(result),int(command_id)))
-
-
-def get_command_result(command_id: int) -> dict:
-    init()
-    with common._connect() as conn:
-        command = get_command(command_id, conn=conn)
-        if command['result'] is not None:
-            return command['result']
-        with conn.cursor() as cur:
-            cur.execute(f'SELECT chunk_index,items FROM {common._table(_RECEIPTS)} WHERE command_id=%s ORDER BY chunk_index',
-                (int(command_id),))
-            receipts = list(cur.fetchall())
-        items = [item for receipt in receipts for item in receipt['items']]
-        return {'command_id':int(command_id),'operation':command['operation'],'items':items,
-            'requested_count':len(command['input_targets']),'unique_count':len(command['targets']),
-            'duplicate_count':command['duplicate_count'],
-            'updated_count':sum(item['status']=='updated' for item in items),
-            'failed_count':sum(item['status']=='failed' for item in items),
-            'skipped_count':sum(item['status']=='skipped' for item in items)}
-
-
-def read_receipt_page(command_id: int, *, offset: int, limit: int) -> dict:
-    """Read the current Run and item page from the same PostgreSQL snapshot."""
-    init()
-    with common._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"""
-            WITH command AS (
-                SELECT c.id AS command_id, c.operation, c.task_id, r.id AS run_id,
-                       CASE
-                           WHEN r.status = 'interrupted' AND r.cancel_requested_at IS NULL
-                               AND r.result_summary->>'recovery_reason' = 'worker_restart' THEN 'queued'
-                           WHEN r.status IS NOT NULL THEN r.status
-                           WHEN (c.result->>'failed_count')::integer = 0 THEN 'success'
-                           WHEN (c.result->>'updated_count')::integer > 0 THEN 'partial_success'
-                           ELSE 'failed'
-                       END AS status,
-                       jsonb_array_length(c.input_targets) AS requested_count,
-                       jsonb_array_length(c.targets) AS unique_count,
-                       c.duplicate_count, c.result
-                FROM {common._table(_COMMANDS)} c
-                LEFT JOIN {common._table('operation_tasks')} t ON t.id = c.task_id
-                LEFT JOIN {common._table('operation_runs')} r ON r.id = t.last_run_id
-                WHERE c.id = %s
-            ), running_items AS MATERIALIZED (
-                SELECT receipt.chunk_index, item.value, item.position
-                FROM command c
-                JOIN {common._table(_RECEIPTS)} receipt USING (command_id)
-                CROSS JOIN LATERAL jsonb_array_elements(receipt.items)
-                    WITH ORDINALITY AS item(value, position)
-                WHERE c.result IS NULL
-            ), running_counts AS (
-                SELECT count(*) AS item_count,
-                       count(*) FILTER (WHERE value->>'status' = 'updated') AS updated_count,
-                       count(*) FILTER (WHERE value->>'status' = 'skipped') AS skipped_count,
-                       count(*) FILTER (WHERE value->>'status' = 'failed') AS failed_count
-                FROM running_items
-            ), page AS (
-                SELECT page_items.value, page_items.chunk_index, page_items.position
-                FROM (
-                    SELECT value, chunk_index, position FROM running_items
-                    UNION ALL
-                    SELECT item.value, 0, item.position FROM command c
-                    CROSS JOIN LATERAL jsonb_array_elements(c.result->'items')
-                        WITH ORDINALITY AS item(value, position)
-                ) page_items
-                ORDER BY chunk_index, position
-                LIMIT %s OFFSET %s
-            )
-            SELECT command_id, operation, task_id, run_id, status, requested_count, unique_count, duplicate_count,
-                   COALESCE(jsonb_array_length(result->'items'), item_count) AS item_count,
-                   COALESCE((result->>'updated_count')::integer, updated_count) AS updated_count,
-                   COALESCE((result->>'skipped_count')::integer, skipped_count) AS skipped_count,
-                   COALESCE((result->>'failed_count')::integer, failed_count) AS failed_count,
-                   COALESCE((SELECT jsonb_agg(value ORDER BY chunk_index, position) FROM page), '[]'::jsonb) AS items
-            FROM command CROSS JOIN running_counts
-        """, (command_id, limit, offset))
-        row = cur.fetchone()
-        if row is None:
-            raise LookupError("bulk_command_not_found")
-        return dict(row)
 
 
 def list_recoverable_commands(operations: tuple[str, ...], *, limit: int = 100,
