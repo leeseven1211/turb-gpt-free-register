@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import logging
-import os
-import random
+import os as os
+import random as random
 import sys
 import threading
-import time
+import time as time
 import uuid as uuid
 from datetime import datetime as datetime
 
-from config import proxy as proxy_cfg
+from config import proxy as proxy_cfg  # noqa: F401
 from config.schema import get_config_snapshot as get_config_snapshot
 from core.operations.diagnostics.adapters import accounts_health
 from core.operations.runtime import OperationCancelled as OperationCancelled
@@ -19,11 +19,12 @@ from core.operations import run_log as task_run_log  # noqa: F401
 from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
 from core.accounts.plans import (
-    country_execution, execution, handlers, registration_execution, reporting, result_presentation,
+    country_execution, execution, handlers, query_execution, query_policy, registration_execution,
+    reporting, result_presentation,
     result_summary, settings,
 )
 from core.accounts.plans import submission as _submission
-from core.accounts.plans.client import check_account_plan
+from core.accounts.plans.client import check_account_plan as check_account_plan
 from core.accounts.plans.promotion import (
     normalize_duration_num_periods as normalize_duration_num_periods,
     normalize_duration_period as normalize_duration_period,
@@ -44,19 +45,11 @@ _REPORTING_OWNER = sys.modules[__name__]
 
 
 def _int_setting(name: str, default: int, lower: int, upper: int) -> int:
-    try:
-        value = int(getattr(proxy_cfg, name, default) or default)
-    except (TypeError, ValueError):
-        value = default
-    return max(lower, min(upper, value))
+    return query_policy._int_setting(_REPORTING_OWNER, name, default, lower, upper)
 
 
 def _float_setting(name: str, default: float, lower: float, upper: float) -> float:
-    try:
-        value = float(getattr(proxy_cfg, name, default) or 0.0)
-    except (TypeError, ValueError):
-        value = default
-    return max(lower, min(upper, value))
+    return query_policy._float_setting(_REPORTING_OWNER, name, default, lower, upper)
 
 
 _WORKERS = _int_setting("PLAN_CHECK_WORKERS", 3, 1, 16)
@@ -86,11 +79,7 @@ _snapshot_value = settings._snapshot_value
 
 
 def _payment_methods_enabled(config_snapshot: dict | None = None) -> bool:
-    """支付预检遵循入队快照，兼容缺少该字段的历史任务。"""
-    return bool(_snapshot_value(
-        config_snapshot, "payment_methods_enabled",
-        getattr(proxy_cfg, "PLAN_CHECK_PAYMENT_METHODS_ENABLED", False),
-    ))
+    return query_policy._payment_methods_enabled(_REPORTING_OWNER, config_snapshot)
 
 
 def _captured_proxy_source(purpose: str) -> str | None:
@@ -114,48 +103,13 @@ def _checkpoint(context, message: str = "用户手动停止套餐查询") -> Non
 
 def _wait_for_rate_slot(config_snapshot: dict | None = None, *, deadline_at: float | None = None,
                         operation_context=None) -> None:
-    """为所有查询线程分配错开的请求启动时间。"""
-    global _NEXT_REQUEST_AT
-    min_interval = _float_setting(
-        "PLAN_CHECK_MIN_INTERVAL", 0.4, 0.0, 30.0,
-    ) if config_snapshot is None else max(
-        0.0,
-        min(30.0, float(_snapshot_value(config_snapshot, "min_interval", 0.4) or 0.0)),
+    return query_policy._wait_for_rate_slot(
+        _REPORTING_OWNER, config_snapshot, deadline_at=deadline_at, operation_context=operation_context,
     )
-    jitter = _float_setting(
-        "PLAN_CHECK_JITTER", 0.3, 0.0, 30.0,
-    ) if config_snapshot is None else max(
-        0.0,
-        min(30.0, float(_snapshot_value(config_snapshot, "jitter", 0.3) or 0.0)),
-    )
-    with _RATE_LOCK:
-        now = time.monotonic()
-        scheduled = max(now, _NEXT_REQUEST_AT) + (random.uniform(0.0, jitter) if jitter else 0.0)
-        _NEXT_REQUEST_AT = scheduled + min_interval
-    wait_seconds = scheduled - now
-    if deadline_at is None:
-        if wait_seconds > 0:
-            time.sleep(wait_seconds)
-        return
-    while True:
-        _checkpoint(operation_context, "套餐限速等待时检查取消状态")
-        remaining = deadline_at - time.time()
-        if remaining <= 0:
-            raise TimeoutError("国家查询总期限已到")
-        wait_seconds = scheduled - time.monotonic()
-        if wait_seconds <= 0:
-            return
-        time.sleep(min(.25, wait_seconds, remaining))
 
 
 def _registration_recheck_delay(config_snapshot: dict | None = None) -> float:
-    if config_snapshot is None:
-        return _float_setting("PLAN_CHECK_REGISTRATION_RECHECK_DELAY", 2.0, 0.0, 30.0)
-    try:
-        value = float(_snapshot_value(config_snapshot, "registration_recheck_delay", 2.0) or 0.0)
-    except (TypeError, ValueError):
-        value = 2.0
-    return max(0.0, min(30.0, value))
+    return query_policy._registration_recheck_delay(_REPORTING_OWNER, config_snapshot)
 
 
 def _query_account_plan(
@@ -171,90 +125,12 @@ def _query_account_plan(
     checkout_country: str | None = None,
     checkout_checkpoint=None,
 ) -> dict:
-    """执行套餐查询和新注册账号复查，不负责队列/数据库状态流转。"""
-    _wait_for_rate_slot(config_snapshot)
-    query_kwargs = {
-        "proxy": proxy,
-        "timezone_offset_min": timezone_offset_min,
-    }
-    if config_snapshot is not None:
-        try:
-            timeout = max(
-                1.0,
-                min(60.0, float(_snapshot_value(config_snapshot, "plan_check_timeout", 15.0) or 15.0)),
-            )
-        except (TypeError, ValueError):
-            timeout = 15.0
-        try:
-            max_attempts = max(
-                1,
-                min(4, int(_snapshot_value(config_snapshot, "plan_check_max_attempts", 2) or 1)),
-            )
-        except (TypeError, ValueError):
-            max_attempts = 2
-        try:
-            retry_delay = max(
-                0.0,
-                min(30.0, float(_snapshot_value(config_snapshot, "plan_check_retry_delay", 1.5) or 0.0)),
-            )
-        except (TypeError, ValueError):
-            retry_delay = 1.5
-        query_kwargs.update({
-            "timeout": timeout,
-            "max_attempts": max_attempts,
-            "retry_delay": retry_delay,
-        })
-    if session is not None:
-        query_kwargs["session"] = session
-    if include_checkout and not str(trigger).startswith("registration"):
-        query_kwargs.update(include_checkout=True, checkout_country=checkout_country,
-                            checkout_checkpoint=checkout_checkpoint)
-    result = check_account_plan(access_token, **query_kwargs)
-    query_history = [_plan_query_record(result, phase="initial")]
-
-    recheck_delay = _registration_recheck_delay(config_snapshot)
-    should_recheck = (
-        trigger == "registration_auto"
-        and recheck_delay > 0
-        and bool(result.get("ok"))
-        and str(result.get("current_plan_type") or "").lower() == "free"
-        and not bool(result.get("plus_promo_eligible", result.get("plus_trial_eligible")))
+    return query_execution._query_account_plan(
+        _REPORTING_OWNER, email=email, access_token=access_token, trigger=trigger, proxy=proxy,
+        timezone_offset_min=timezone_offset_min, session=session, config_snapshot=config_snapshot,
+        include_checkout=include_checkout, checkout_country=checkout_country,
+        checkout_checkpoint=checkout_checkpoint,
     )
-    if should_recheck:
-        logger.info("[Plan] 新账号暂未发现 Plus 优惠，%.1fs 后复查一次: %s", recheck_delay, email)
-        time.sleep(recheck_delay)
-        _wait_for_rate_slot(config_snapshot)
-        recheck_kwargs = {
-            "proxy": proxy,
-            "timezone_offset_min": timezone_offset_min,
-            "max_attempts": 1,
-        }
-        if config_snapshot is not None:
-            try:
-                recheck_kwargs["timeout"] = max(
-                    1.0,
-                    min(60.0, float(_snapshot_value(config_snapshot, "plan_check_timeout", 15.0) or 15.0)),
-                )
-                recheck_kwargs["retry_delay"] = max(
-                    0.0,
-                    min(30.0, float(_snapshot_value(config_snapshot, "plan_check_retry_delay", 1.5) or 0.0)),
-                )
-            except (TypeError, ValueError):
-                recheck_kwargs.update({"timeout": 15.0, "retry_delay": 1.5})
-        if session is not None:
-            recheck_kwargs["session"] = session
-        recheck_result = check_account_plan(access_token, **recheck_kwargs)
-        query_history.append(_plan_query_record(recheck_result, phase="registration_recheck"))
-        if recheck_result.get("ok"):
-            result = recheck_result
-        else:
-            logger.warning(
-                "[Plan] 新账号资格复查失败，保留首次成功结果: %s, %s",
-                email,
-                recheck_result.get("error") or "未知错误",
-            )
-    result["promotion_query_history"] = query_history
-    return result
 
 
 def _plan_query_record(result: dict, *, phase: str) -> dict:
@@ -294,51 +170,7 @@ def _observe_plan_writeback(save, *, result: dict, diagnostic: dict):
 
 
 def _plan_check_session(route, account_id: int, email: str):
-    """Reuse the account registration device for the plan request.
-
-    OpenAI's accounts/check can return different promotion payloads depending on
-    the request device. Accounts registered by the Rust/Windows driver probe with
-    the same stored device profile; accounts without one keep the legacy path.
-    """
-    if os.getenv("TURB_PLAN_REUSE_REGISTRATION_PROFILE", "1") != "1":
-        return None
-    try:
-        from core.storage.accounts import device_profiles
-        from core.auth.protocol.session import BrowserSession
-
-        saved = device_profiles.load_profile(int(account_id), str(email or "")) or {}
-        browser_profile = saved.get("browser_profile") or {}
-        device_id = str(saved.get("device_id") or "").strip()
-        if not device_id or not isinstance(browser_profile, dict) or not browser_profile:
-            return None
-        from config.browser import (
-            build_browser_environment, resolve_chrome_identity, resolve_impersonate,
-        )
-
-        saved_impersonate = str(saved.get("impersonate") or browser_profile.get("impersonate") or "").strip()
-        # The Rust pool can contain Chrome versions not shipped by the installed
-        # curl_cffi (for example chrome140/chrome149). Keep the Windows device
-        # facts but align the claimed UA/client hints/TLS with a supported build.
-        resolved_impersonate = resolve_impersonate(saved_impersonate or "chrome146")
-        chrome_identity = resolve_chrome_identity(resolved_impersonate)
-        built_profile = build_browser_environment(
-            {}, base_profile=dict(browser_profile), chrome_identity=chrome_identity,
-        )
-        built_profile["impersonate"] = resolved_impersonate
-        identity = {
-            "device_id": device_id,
-            "browser_profile": built_profile,
-            "chrome_identity": chrome_identity,
-        }
-        return BrowserSession(
-            proxy=route.proxy_url,
-            detect_exit_geo=False,
-            identity=identity,
-            preserve_identity=True,
-        )
-    except Exception:
-        logger.warning("[Plan] 读取账号注册画像失败，回退到默认查询画像", exc_info=True)
-        return None
+    return query_execution._plan_check_session(_REPORTING_OWNER, route, account_id, email)
 
 
 def _run_country_plan_checks(
