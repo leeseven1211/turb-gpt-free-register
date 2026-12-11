@@ -8,17 +8,18 @@ import random
 import sys
 import threading
 import time
-import uuid
+import uuid as uuid
 from datetime import datetime
 
 from config import proxy as proxy_cfg
-from config.schema import get_config_snapshot
+from config.schema import get_config_snapshot as get_config_snapshot
 from core.operations.diagnostics.adapters import accounts_health
 from core.operations.runtime import OperationCancelled
 from core.operations import run_log as task_run_log  # noqa: F401
 from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
-from core.accounts.plans import reporting, result_presentation, result_summary, submission
+from core.accounts.plans import handlers, reporting, result_presentation, result_summary, settings
+from core.accounts.plans import submission as _submission
 from core.accounts.plans.client import check_account_plan
 from core.accounts.plans.promotion import (
     normalize_duration_num_periods as normalize_duration_num_periods,
@@ -34,7 +35,8 @@ from core.operations.executor import executor as _ACCOUNT_EXECUTOR
 from core.accounts.liveness.service import LIVE_CONFIG_ALLOWLIST
 
 logger = logging.getLogger('core.plan_check_service')
-# 新模块沿用套餐查询原入口的 Reporter 和展示绑定。
+submission = _submission
+# 拆出的步骤沿用套餐查询原入口的可替换绑定。
 _REPORTING_OWNER = sys.modules[__name__]
 
 
@@ -76,34 +78,8 @@ class _RegistrationExecutorCompatibility:
 # expected by the remaining account-operation compatibility surface.
 _EXECUTOR = _RegistrationExecutorCompatibility()
 
-# Only stable, non-sensitive execution settings are copied into a durable
-# Run.  The actual proxy URL/API token remains an on-demand resource owned by
-# the account/HTTP clients and is never part of task data.
-PLAN_CONFIG_ALLOWLIST = {
-    **LIVE_CONFIG_ALLOWLIST,
-    "plan_check_timeout": "PLAN_CHECK_TIMEOUT",
-    "plan_check_max_attempts": "PLAN_CHECK_MAX_ATTEMPTS",
-    "plan_check_retry_delay": "PLAN_CHECK_RETRY_DELAY",
-    "registration_recheck_delay": "PLAN_CHECK_REGISTRATION_RECHECK_DELAY",
-    "min_interval": "PLAN_CHECK_MIN_INTERVAL",
-    "jitter": "PLAN_CHECK_JITTER",
-    "route_source": "ACCOUNT_PLAN_CHECK_PROXY_MODE",
-    "driver": "ACCOUNT_PLAN_CHECK_DRIVER",
-    "proxy_allow_reuse": "PLAN_CHECK_PROXY_ALLOW_REUSE",
-    "proxy_reuse_limit": "PLAN_CHECK_PROXY_REUSE_LIMIT",
-    "countries": "PLAN_CHECK_COUNTRIES",
-    "country_wait_timeout": "PLAN_CHECK_COUNTRY_WAIT_TIMEOUT",
-    "payment_methods_enabled": "PLAN_CHECK_PAYMENT_METHODS_ENABLED",
-    "auto_refresh_at_enabled": "PLAN_CHECK_AUTO_REFRESH_AT_ENABLED",
-    "legacy_route_source": "ACCOUNT_ACTION_PROXY_MODE",
-    "registration_route_source": "REGISTRATION_PROXY_MODE",
-}
-
-
-def _snapshot_value(snapshot, key: str, default=None):
-    if isinstance(snapshot, dict) and key in snapshot:
-        return snapshot[key]
-    return default
+PLAN_CONFIG_ALLOWLIST = settings.build_plan_config_allowlist(LIVE_CONFIG_ALLOWLIST)
+_snapshot_value = settings._snapshot_value
 
 
 def _payment_methods_enabled(config_snapshot: dict | None = None) -> bool:
@@ -116,13 +92,7 @@ def _payment_methods_enabled(config_snapshot: dict | None = None) -> bool:
 
 def _captured_proxy_source(purpose: str) -> str | None:
     """Resolve the effective route once, without persisting its URL/secret."""
-    try:
-        from core.proxy.account_routes import account_action_proxy_mode
-
-        return str(account_action_proxy_mode(purpose) or "").strip() or None
-    except Exception:
-        logger.exception("[Plan] 读取账号动作线路配置失败: purpose=%s", purpose)
-        return None
+    return settings._captured_proxy_source(_REPORTING_OWNER, purpose)
 
 
 class _ReporterAdapter(reporting.ReporterAdapter):
@@ -1045,40 +1015,12 @@ def check_registration_account_plan(
         return result
 
 
-def _numeric_batch_id(value: str | int | None) -> int | None:
-    try:
-        return int(value) if value is not None and str(value).strip().isdigit() else None
-    except (TypeError, ValueError):
-        return None
-
-
-def _native_response(submitted: dict, *, account_id: int, email: str, trigger: str) -> dict:
-    accepted = bool(submitted.get("accepted"))
-    response = {
-        "accepted": accepted,
-        "busy": bool(submitted.get("busy")) and not accepted,
-        "account_id": account_id,
-        "email": email,
-        "status": submitted.get("status") or ("queued" if accepted else "failed"),
-        "trigger": trigger,
-        "task_id": submitted.get("task_id"),
-        "run_id": submitted.get("run_id"),
-        "reused": bool(submitted.get("reused")),
-    }
-    if submitted.get("error"):
-        response["error"] = submitted["error"]
-    return response
+_numeric_batch_id = _submission._numeric_batch_id
+_native_response = _submission._native_response
 
 
 def _cancel_unclaimed_native_run(run_id: int | None) -> None:
-    if not run_id:
-        return
-    try:
-        from core.storage.operations import runtime as operation_runtime_store
-
-        operation_runtime_store.request_run_cancel(int(run_id), reason="账号套餐查询业务状态已被其他请求占用")
-    except Exception:
-        logger.exception("[Plan] 取消孤立 durable run 失败: run_id=%s", run_id)
+    return _submission._cancel_unclaimed_native_run(_REPORTING_OWNER, run_id)
 
 
 def _handle_plan_operation(context):
@@ -1142,78 +1084,23 @@ def _handle_plan_operation(context):
 
 def _retry_plan_operation(task):
     """旧 Run 首次重跑补齐新增配置，已有快照保持原选择。"""
-    from core.bulk_operations.execution import retry_managed
-    managed_retry = retry_managed(task)
-    if managed_retry is not None:
-        return managed_retry
-    from core.storage.operations import store
-    if account_task_store.operation_is_deactivated(task) or str(task.get("status") or "") in {
-        "queued", "running", "cancelling", "settling", "stopping", "waiting",
-    }:
-        return account_task_store.default_operation_retry(task)
-    previous = store.get_run(int(task.get("last_run_id") or 0)) or {}
-    previous_data = previous.get("data") or {}
-    snapshot = dict(previous_data.get("config_snapshot") or {})
-    if "auto_refresh_at_enabled" in snapshot:
-        return account_task_store.default_operation_retry(task)
-    current = account_task_store.normalize_config_snapshot(get_config_snapshot(), allowlist=PLAN_CONFIG_ALLOWLIST)
-    # 仅补本次新增的恢复配置，不替换原国家、支付预检或套餐预算。
-    for key in ("auto_refresh_at_enabled", *LIVE_CONFIG_ALLOWLIST):
-        if key not in snapshot and key in current:
-            snapshot[key] = current[key]
-    try:
-        run = store.retry_runtime_task(int(task["id"]), trigger="manual_retry",
-                                      data={"retry_action": "manual_retry", "config_snapshot": snapshot})
-    except (LookupError, ValueError) as exc:
-        return {"accepted": False, "busy": False, "error": str(exc)}
-    account_task_store.notify_dispatch()
-    return {"accepted": True, "busy": False, "reused": False, "task_id": int(task["id"]),
-            "run_id": run["id"], "account_id": task.get("account_id"), "status": "queued"}
+    return handlers._retry_plan_operation(_REPORTING_OWNER, task)
 
 
 def register_actions() -> None:
     """Keep plan snapshot retry semantics available to a fresh Web process."""
-    account_task_store.register_operation_actions(
-        "plan_check", retry_handler=_retry_plan_operation,
-        cancel_handler=account_task_store.default_operation_cancel,
-        terminate_handler=account_task_store.default_operation_terminate,
-    )
+    return handlers.register_actions(_REPORTING_OWNER)
 
 
 def register_operation_handlers() -> bool:
-    register = getattr(account_task_store, "register_operation_handler", None)
-    if not callable(register):
-        return False
-    register(
-        "plan_check",
-        _handle_plan_operation,
-        source_systems=("native_operations",),
-        config_allowlist=PLAN_CONFIG_ALLOWLIST,
-    )
-    register_actions()
-    return True
+    return handlers.register_operation_handlers(_REPORTING_OWNER)
 
 
 def start_dispatcher() -> bool:
-    if not register_operation_handlers():
-        return False
-    starter = getattr(account_task_store, "start_dispatcher", None)
-    return bool(starter()) if callable(starter) else False
+    return handlers.start_dispatcher(_REPORTING_OWNER)
 
 
-def _country_proxy_source(snapshot) -> str:
-    """历史快照只保留兼容值；新领取统一使用当前代理池来源。"""
-    from core.proxy.account_routes import normalize_proxy_source
-
-    values = snapshot.as_dict() if callable(getattr(snapshot, "as_dict", None)) else snapshot
-    for key in ("ACCOUNT_PLAN_CHECK_PROXY_MODE", "ACCOUNT_ACTION_PROXY_MODE", "REGISTRATION_PROXY_MODE"):
-        try:
-            normalize_proxy_source(str((values or {}).get(key) or "registration"))
-        except ValueError:
-            # 旧快照可能带未来供应商 ID，不能因选路字段阻断重跑；供应商
-            # 解析已迁移到池配置，目标国家和原预算仍由同一快照继续使用。
-            continue
-    return "pool"
+_country_proxy_source = settings._country_proxy_source
 
 
 def _submit_native_plan(
@@ -1221,50 +1108,16 @@ def _submit_native_plan(
     batch_id: str | None, idempotency_key: str | None,
     account_request_key: str | None = None, source_job_id: int | None = None,
 ) -> dict:
-    register_operation_handlers()
-    key = str(idempotency_key or "").strip() or None
-    source_id = (
-        f"maintenance:plan_check:{account_id}:{key}"
-        if key else f"maintenance:plan_check:{account_id}:{uuid.uuid4().hex}"
-    )
-    snapshot_kwargs = {"config_snapshot_provider": get_config_snapshot}
-    registration_trigger = str(trigger).startswith("registration")
-    if not registration_trigger:
-        from config.countries import normalize_plan_check_countries
-        snapshot = get_config_snapshot()
-        values = snapshot.as_dict() if callable(getattr(snapshot, "as_dict", None)) else snapshot
-        countries = normalize_plan_check_countries(values.get("PLAN_CHECK_COUNTRIES", []))
-        source = _country_proxy_source(snapshot)
-        snapshot_kwargs = {"config_snapshot": snapshot}
-    else:
-        source = _captured_proxy_source("plan-check")
-    return account_task_store.submit_durable_operation(
-        task_type="plan_check",
+    return _submission._submit_native_plan(
+        _REPORTING_OWNER,
         account_id=account_id,
         email=email,
         trigger=trigger,
-        source_system="native_operations",
-        source_id=source_id,
-        idempotency_key=key,
-        **({
-            "account_request_key": account_request_key,
-            "claim_before_create": lambda conn: db.claim_account_plan_check(
-                acc_id=account_id, trigger=trigger, conn=conn,
-            ),
-        } if account_request_key else {}),
-        batch_id=_numeric_batch_id(batch_id),
-        resource_family="openai_interactive",
-        data=({
-            "timezone_offset_min": str(timezone_offset_min or "-"),
-            "proxy_source": source,
-            **({"source_job_id": int(source_job_id)} if source_job_id is not None else {}),
-        } if registration_trigger else submission.operation_data(
-            countries=countries, timezone_offset_min=timezone_offset_min,
-            proxy_source=source, source_job_id=source_job_id,
-        )),
-        **snapshot_kwargs,
-        config_allowlist=PLAN_CONFIG_ALLOWLIST,
-        dispatch=True,
+        timezone_offset_min=timezone_offset_min,
+        batch_id=batch_id,
+        idempotency_key=idempotency_key,
+        account_request_key=account_request_key,
+        source_job_id=source_job_id,
     )
 
 
@@ -1282,52 +1135,19 @@ def enqueue_account_plan_check(
     source_job_id: int | None = None,
 ) -> dict:
     """Persist a plan check in the native operation queue when available."""
-    account_id = int(account_id)
-    email = str(email or "").strip()
-    trigger = str(trigger or "manual")
-    access_token = str(access_token or "").strip()
-    if not access_token and (str(trigger).startswith("registration") or not bool(getattr(proxy_cfg, "PLAN_CHECK_AUTO_REFRESH_AT_ENABLED", True))):
-        return {"accepted": False, "busy": False, "error": "账号缺少 access_token"}
-    account = db.get_account(account_id)
-    if not account:
-        return {"accepted": False, "busy": False, "error": "账号不存在"}
-    if db.account_is_deactivated(account):
-        return {
-            "accepted": False,
-            "busy": False,
-            "deactivated": True,
-            "error": "账号已废号，不能查询套餐",
-        }
-    claimed = False
-    key = str(idempotency_key or "").strip() or None
-    if not key and not account_request_key:
-        if not db.claim_account_plan_check(acc_id=account_id, trigger=trigger):
-            return {"accepted": False, "busy": True, "error": "该账号正在查询套餐"}
-        claimed = True
-    try:
-        submitted = _submit_native_plan(
-            account_id=account_id, email=email, trigger=trigger,
-            timezone_offset_min=str(timezone_offset_min or "-"),
-            batch_id=batch_id, idempotency_key=key,
-            **({"account_request_key": account_request_key} if account_request_key else {}),
-            source_job_id=source_job_id,
-        )
-    except Exception as exc:
-        error = f"套餐查询任务持久化失败: {type(exc).__name__}: {str(exc)[:300]}"
-        if claimed:
-            db.update_account_plan_check(acc_id=account_id, result={"ok": False, "error": error})
-        return {"accepted": False, "busy": False, "error": error}
-    if not submitted.get("accepted"):
-        return _native_response(submitted, account_id=account_id, email=email, trigger=trigger)
-    if key and not account_request_key and not submitted.get("reused"):
-        if not db.claim_account_plan_check(acc_id=account_id, trigger=trigger):
-            _cancel_unclaimed_native_run(submitted.get("run_id"))
-            return {
-                "accepted": False, "busy": True, "account_id": account_id,
-                "email": email, "task_id": submitted.get("task_id"),
-                "run_id": submitted.get("run_id"), "error": "该账号正在查询套餐",
-            }
-    return _native_response(submitted, account_id=account_id, email=email, trigger=trigger)
+    return _submission.enqueue_account_plan_check(
+        _REPORTING_OWNER,
+        account_id=account_id,
+        email=email,
+        access_token=access_token,
+        trigger=trigger,
+        proxy=proxy,
+        timezone_offset_min=timezone_offset_min,
+        batch_id=batch_id,
+        idempotency_key=idempotency_key,
+        account_request_key=account_request_key,
+        source_job_id=source_job_id,
+    )
 
 
 def queue_settings() -> dict:

@@ -101,6 +101,52 @@ class MaintenanceGatewayLifecycleCases:
         self.assertEqual(keyed["task_id"], retry["task_id"])
         self.assertEqual(keyed["run_id"], retry["run_id"])
 
+    def test_account_request_claim_and_receipt_commit_or_rollback_together(self):
+        from core.storage.operations import runtime
+
+        cases = (
+            ("token_refresh", "live_check_status", live_check_service.enqueue_account_live_check,
+             {"force_refresh": True, "driver": "protocol_v2"}),
+            ("plan_check", "plan_check_status", plan_check_service.enqueue_account_plan_check,
+             {"access_token": "synthetic-access-token"}),
+        )
+        for task_type, status_field, enqueue, options in cases:
+            with (
+                self.subTest(task_type=task_type),
+                patch.object(live_check_service, "deployment_unavailable", return_value=None),
+                patch.object(live_check_service, "_append_log"),
+                patch.object(task_gateway, "notify_dispatch") as notify,
+            ):
+                email = f"account-request-{task_type}@example.test"
+                account_id = self._account(email)
+                original_status = db.get_account(account_id).get(status_field)
+                request_key = f"{account_id:032x}"
+                arguments = {
+                    "account_id": account_id, "email": email, "trigger": "manual",
+                    "account_request_key": request_key, **options,
+                }
+                with patch.object(runtime, "_insert_runtime_run", side_effect=RuntimeError("fixture rollback")):
+                    rejected = enqueue(**arguments)
+                self.assertFalse(rejected["accepted"])
+                self.assertEqual(original_status, db.get_account(account_id).get(status_field))
+                self.assertEqual([], operation.find_account_request_receipts(request_key))
+                self.assertIsNone(operation.active_run_for_account(account_id, "openai_interactive"))
+                notify.assert_not_called()
+
+                first = enqueue(**arguments)
+                replay = enqueue(**arguments)
+                self.assertTrue(first["accepted"], first.get("error"))
+                self.assertTrue(replay["accepted"] and replay["reused"])
+                self.assertEqual(first["task_id"], replay["task_id"])
+                self.assertEqual(first["run_id"], replay["run_id"])
+                self.assertEqual(task_type, operation.get_task(first["task_id"])["task_type"])
+                self.assertEqual("queued", db.get_account(account_id)[status_field])
+                self.assertEqual(
+                    [{"task_id": str(first["task_id"]), "run_id": str(first["run_id"])}],
+                    operation.find_account_request_receipts(request_key),
+                )
+                notify.assert_called_once()
+
     def test_cancelled_queued_maintenance_run_is_not_claimed_or_executed(self):
         account_id = self._account("cancel-maintenance@example.test")
         with patch.object(plan_check_service, "_query_account_plan", side_effect=AssertionError("network must not run")):
