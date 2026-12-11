@@ -10,19 +10,51 @@
 | Vue 组件测试 | `npm --prefix frontend test -- src/features/bulk/BulkPageShell.test.ts` |
 | 页面入口测试 | `npm --prefix frontend test -- src/features/bulk/bulkEntry.test.ts` |
 | 前端构建 | `npm --prefix frontend run build` |
+| 文档标题、链接与锚点 | `python tools/ci/check_docs.py` |
 | 检查待提交内容 | `git status --short`、`git diff --check`、`git diff --cached --check` |
 
 Python 入口从进程环境读取独立测试库 `DATABASE_URL`，验证回环地址、库名与 `test_` schema，禁用项目 dotenv。未指定 schema 时自动生成。`default` 只选普通用例，`extended` 只选扩展用例，`all` 包含指定范围内的两类用例。路径、用例节点和 `-k` 继续生效。[隔离入口](../../tools/test_isolated.py) · [profile 定义](../../tools/test_profiles.py)
 
-## 当前 CI
+## 当前 CI 策略
 
-push 和 pull request 触发下列作业。[工作流配置](../../.github/workflows/ci.yml)
+[工作流](../../.github/workflows/ci.yml)保留 push 和 pull request，新增无输入项的 `workflow_dispatch`，手动运行始终检查完整 Python、前端与文档。计划作业获取完整 Git 历史，通过事件参数区分差异策略：push 使用推送前后提交，非快进推送保守回退完整检查；PR 使用目标分支与来源提交的共同祖先计算差异。实际测试库存、文档检查、构建与测试目录统一检出 `github.sha`；PR 上该值是 GitHub 合并提交，保留对合并结果的集成覆盖。选择与执行只需仓库只读权限，不触发发版或部署。
 
-| 作业 | 实际执行范围 |
+[选择器](../../tools/ci/select_tests.py)和[影响映射](../../tools/ci/policy.py)使用标准库生成 `mode`、原因、三个检查开关、Python 矩阵、前端目标及受影响文档路径。规则如下：
+
+| 变更范围 | 检查范围 |
 | --- | --- |
-| `test` | 依赖锁和 `pip check`、Ruff、无指定路径的 `default`、以 `all` 单独运行的发布内容、页面产物、账号统计和任务查询契约测试 |
-| `postgres-extended` | PostgreSQL 16 隔离库，分四组指定路径执行 `extended` |
-| `frontend` | 配置了错误标签用例、`npm run check`、Node 桥接命令、`npm run build` 及产物核对。当前 `tests/*/test_*.cjs` 匹配 0 个仓库文件，不能据此记为桥接测试已执行 |
+| 仅 Markdown | 核对全部已跟踪 Markdown 的本地链接、锚点与空标题；不安装 Python 或前端依赖 |
+| 已登记的前端领域或入口 | 对应领域及已查证的跨领域调用方、API 导出消费者的现存 Vitest 用例，加完整前端构建一次 |
+| 已登记的后端领域 | 本领域、相邻调用方及架构/契约目录的 Python 用例；具体关系以影响映射为准 |
+| Python `test_*.py` 文件 | 该测试所属目录中的普通与扩展用例；静态导入链显示跨领域复用时回退完整检查，共享测试辅助与分类入口同样扩大范围 |
+| 共享接口、后端配置、依赖锁、CI 自身或其他未登记路径 | 完整 Python、前端与文档检查 |
+| 基线缺失、历史不可用、空差异或无法找到有效领域目标 | 保守回退完整检查；完整范围仍无有效目标时明确失败 |
+
+重命名同时纳入旧、新路径，删除使用旧路径判断影响；执行目标取当前仍有效的测试路径。账号与任务领域还覆盖批量、注册等已查证的运行时消费者；账号动作、配置样式和已识别页面产物同时覆盖读取其源码或产物的 Python 用例。前端同时执行现有源码分层门禁，已登记 `core` 领域同时执行历史根文件引用守卫。必需的消费者或源码门禁缺失、为空时回退完整检查。Vitest 目标按当前 `src/**/*.test.ts` 核对。领域映射不意味着任意单页都可缩小范围，未登记路径会扩大检查。
+
+| 作业 | 执行条件与职责 |
+| --- | --- |
+| `plan` | 每次运行，输出选择结果；`docs_enabled` 为真时执行无依赖文档检查器，不访问网络，并以 `docs_checked` 输出该步骤的实际结果 |
+| `checks` | `python_enabled` 为真时安装已审查依赖锁，单次核对锁元数据、`pip check` 和 Ruff |
+| `postgres-extended` | `python_enabled` 为真时展开动态矩阵，保留原作业 ID；每组使用 PostgreSQL 16 独立 CI 库与 `test_ci` schema，经隔离入口以 `all` 一次覆盖目标内的普通、扩展用例 |
+| `frontend` | `frontend_enabled` 为真时只运行选中的 Vitest 目标，再完整 `build` 一次；构建包含生成契约、元数据与类型核对，随后核对已提交页面产物、未跟踪产物及既有生成契约差异 |
+| `test` | 保留稳定的汇总检查名，并使用 `always()` 等待上游；验证模式、三类布尔开关及至少一类检查被选中，文档模式只含文档、完整模式须全选；计划失败、选中文档未实际成功、必需作业失败或被跳过均失败，只有未选中的作业允许跳过 |
+
+前端不再串联 `npm run check` 与 `build` 重复执行生成检查和类型检查，也不运行零匹配的 `tests/*/test_*.cjs` 命令。页面桥接由现存 Vitest 用例承接；选中全套时覆盖整个 `frontend/src` 测试树。
+
+以上是当前源码定义的策略。远端 CI 是否通过及实际耗时，须以推送或手动运行后的 GitHub Actions 回执确认；本地选测或构建结果不能代替远端执行记录。
+
+### 本地预览与执行选择结果
+
+以下命令从仓库根目录执行，使用项目 Python 环境；`BASE_SHA`、`HEAD_SHA` 为待比较的已提交版本。预览不执行测试，也不读取未提交改动；加 `--full` 可强制完整选择。
+
+```bash
+python tools/ci/select_tests.py --root . --base "$BASE_SHA" --head "$HEAD_SHA" --event push --output /tmp/turb-ci-selection.json
+python tools/ci/run_tests.py --suite python --targets '["tests/config"]'
+python tools/ci/run_tests.py --suite frontend --targets '["src/features/bulk"]'
+```
+
+执行器接收 JSON 路径数组，不通过 shell 拆词；空数组、越界、不存在或零匹配路径会失败，测试子进程的失败退出码保留。Python 执行仍须提供前述安全测试库环境。选择器的 `--event` 默认为 `push`，复现 PR 差异时改用 `pull_request`；此参数只决定比较方式，测试库存仍取当前检出目录。工作流的比较提交、事件、手动标志和目标 JSON 均通过环境变量传递。
 
 ## 部署后
 

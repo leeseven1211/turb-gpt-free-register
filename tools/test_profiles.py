@@ -23,6 +23,12 @@ EXTENDED_PATHS = frozenset(
     {
         "tests/webui/test_route_contract.py",
         "tests/tools/test_release_checks.py",
+        "tests/tools/test_release_runtime_safety.py",
+        "tests/tools/test_release_manifest.py",
+        "tests/tools/test_release_assets.py",
+        "tests/tools/test_release_bootstrap.py",
+        "tests/tools/test_release_cli.py",
+        "tests/tools/test_release_retired_guard.py",
         "tests/accounts/test_live_check_browser.py",
         # 高耗时/多并发 settlement 压测与真实子进程 HTTP/心跳服务检查（--profile all 时完整运行）
         "tests/accounts/test_settlement_account_adapters.py",
