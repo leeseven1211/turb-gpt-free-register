@@ -4,6 +4,7 @@ import {flushPromises} from '@vue/test-utils';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 
 const script=readFileSync(resolve(process.cwd(),'../webui/static/js/pages/bulk/page.js'),'utf8');
+const reportScript=readFileSync(resolve(process.cwd(),'../webui/static/js/pages/bulk/report.js'),'utf8');
 type Adapter={
   activate():Promise<void>;navigate(view:string,extra?:Record<string,string>,focus?:boolean):Promise<void>;
   restoreNavigation(navigation:Record<string,string>):void;navigationState():Record<string,string>;setVisible(value:boolean):void;
@@ -15,7 +16,8 @@ beforeEach(()=>{
   document.body.innerHTML='<section id="tab-bulk"><div id="bulk-page-root" data-module-url="/bulk.js" data-style-url="/bulk.css"></div></section>';
   vi.stubGlobal('showToast',vi.fn());vi.stubGlobal('activateTab',vi.fn());vi.stubGlobal('recordNavigationHistory',vi.fn());
   vi.stubGlobal('formatDateTime',String);vi.stubGlobal('facetLabel',String);vi.stubGlobal('openAccountTaskLog',vi.fn());
-  browser.BulkPlanReport={render:vi.fn(()=>'<section class="bulk-plan-report">只读套餐报告</section>')};
+  new Function(reportScript)();
+  browser.BulkPlanReport!.render=vi.fn(()=>'<section class="bulk-plan-report">只读套餐报告</section>');
   Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,value:function(this:HTMLDialogElement){this.open=true;}});
   Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,value:function(this:HTMLDialogElement){this.open=false;this.dispatchEvent(new Event('close'));}});
 });

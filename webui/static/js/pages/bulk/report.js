@@ -74,5 +74,32 @@ window.BulkPlanReport = (() => {
     const title = `${operationNames[operationKey] || '批次'}报告`;
     return `<section class="bulk-plan-report bulk-report-placeholder" aria-label="${escape(title)}"><h3>${escape(title)}</h3><p role="alert">${escape(message)}</p></section>`;
   }
-  return {render, loading, error};
+  function renderBusinessSummary(metrics,expanded=false) {
+    metrics={...metrics};
+    if(Object.prototype.hasOwnProperty.call(metrics,'account.token_refresh.unconfirmed')){
+      metrics['account.token_refresh.failed']=Number(metrics['account.token_refresh.failed']||0)+Number(metrics['account.token_refresh.unconfirmed']||0);
+      delete metrics['account.token_refresh.unconfirmed'];
+    }
+    const names={'account.confirmed_no_offer':'本次确认无优惠','account.plan.free':'套餐 · Free','account.plan.plus':'套餐 · Plus','account.plan.pro':'套餐 · Pro','account.plan.team':'套餐 · Team','account.plan.go':'套餐 · Go',confirmed_no_offer_accounts:'本次确认无优惠',no_offer:'无优惠',free_trial:'免费试用',half_price:'半价优惠',other_discount:'其他折扣',success:'成功',failed:'失败',partial_success:'部分成功',confirmed:'已确认',newly_set:'新设置',already_set:'验证已有密码',newly_enabled:'新启用',already_satisfied:'原本已满足',usable_credential:'可用凭证',credential_pending_confirmation:'凭证缺失',confirmed_accounts:'已确认账号',country_success:'查询成功',country_failed:'查询失败','country_query.success':'国家项查询成功','country_query.failed':'国家项查询失败',plan:'套餐',plans:'套餐分布',promotion:'优惠',promotions:'优惠分布',countries:'国家项',password:'密码',twofa:'2FA',codex:'Codex',access_token:'AT',plan_check:'套餐查询',free:'Free',plus:'Plus',team:'Team',pro:'Pro',unknown:'记录缺失',none:'无优惠',not_executed:'未执行',attention_required:'失败',pending:'待执行'};
+    for(const [kind,name]of Object.entries({none:'无优惠',free_trial:'免费试用',half_price:'半价优惠',other_discount:'其他折扣',discount:'折扣优惠',other_promo:'其他优惠'}))names[`account.plus_offer.${kind}`]=`优惠 · ${name}`;
+    for(const [kind,name]of Object.entries({unchanged:'优惠未变化',new_offer:'新增优惠',offer_removed:'优惠消失',changed:'优惠变化',not_comparable:'历史条件不可比较'}))names[`account.comparison.${kind}`]=name;
+    Object.assign(names,{'account.password_setup.confirmed':'密码已确认','account.twofa_setup.confirmed':'2FA 已确认','account.codex.credential_confirmed':'Codex 凭证已确认','account.token_refresh.confirmed':'AT 刷新成功','account.token_refresh.unconfirmed':'AT 刷新失败','account.token_refresh.failed':'AT 刷新失败'});
+    for(const [step,name]of Object.entries({password:'密码',twofa:'2FA',codex:'Codex',access_token:'AT',plan_check:'套餐'})){
+      names[`step.${step}.confirmed`]=`${name} · 已完成`;
+      names[`step.${step}.pending`]=`${name} · 待完成`;
+    }
+    const groups=new Map();
+    function walk(obj,prefix='',depth=0){if(depth>3||!obj||typeof obj!=='object')return;for(const [k,v]of Object.entries(obj)){
+      if(['schema','schema_version','version','updated_at'].includes(k))continue;
+      const title=prefix?`${prefix} · ${names[k]||k}`:names[k]||k;
+      if(typeof v==='number'){
+        const group=k.startsWith('country_query.')||k.startsWith('country_')?'国家查询项':k.startsWith('account.plan.')?'套餐分布':k.startsWith('account.plus_offer.')||k.startsWith('account.comparison.')||k==='account.confirmed_no_offer'?'优惠结果':k.startsWith('step.')?'补全项目':'执行结果';
+        if(!groups.has(group))groups.set(group,[]);groups.get(group).push([title,v,group==='国家查询项'?'项':'个']);
+      }else if(v&&typeof v==='object')walk(v,title,depth+1);
+    }}
+    walk(metrics);
+    const content=`<div class="bulk-business-groups">${[...groups].map(([name,rows])=>`<section class="bulk-business-group"><h4>${escape(name)} · ${name==='国家查询项'?'项':'账号数'}</h4><dl class="bulk-business-metrics">${rows.map(([title,value])=>`<div><dt>${escape(title)}</dt><dd>${value}</dd></div>`).join('')}</dl></section>`).join('')}</div>`;
+    return groups.size?(expanded?content:`<details class="bulk-business-details"><summary>功能统计<span>展开查看</span></summary>${content}</details>`):'';
+  }
+  return {render, loading, error, renderBusinessSummary};
 })();
