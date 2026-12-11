@@ -161,3 +161,56 @@ def _attach_auth_projection(
             ).as_dict(),
         )
     return result
+
+
+def _live_observation(
+    value, status, *, refresh, boundary, stage, exception, writeback_ok, probe,
+    observation_for, diagnostics_for,
+):
+    """组装本次上报诊断，保留原运行边界和邮箱标记证据。"""
+    from core.accounts.email_invalid import marking_diagnostic
+
+    auth = value.get("auth_diagnostics")
+    observation = observation_for(
+        value, status=status, refresh=refresh, stage=stage, exception=exception,
+        diagnostics=diagnostics_for(auth),
+        upstream_cause=auth.get("cause_code") if isinstance(auth, dict) else None,
+        boundary=boundary, writeback_ok=writeback_ok, probe=probe,
+    )
+    return marking_diagnostic(observation, value)
+
+
+def _live_terminal_summary(
+    result, selected_refresh_driver, *, cause_code_for, protocol_version_for, diagnostics_for,
+):
+    """组装任务终态摘要，保留各个可选字段原有缺失语义。"""
+    return {
+        "ok": bool(result.get("ok")),
+        "status": result.get("status"),
+        "http_status": result.get("http_status"),
+        "error_category": result.get("error_category"),
+        "cause_code": cause_code_for(result),
+        "reconcile_required": bool(result.get("reconcile_required")),
+        "manual_reconcile": bool(result.get("manual_reconcile")),
+        "next_action": result.get("next_action"),
+        "checked_at": result.get("checked_at"),
+        "plan": (result.get("session") or {}).get("account", {}).get("planType"),
+        "live_check_driver": result.get("live_check_driver"),
+        "token_refresh_driver": selected_refresh_driver,
+        "protocol_version": protocol_version_for(selected_refresh_driver),
+        "auth_method": result.get("auth_method"),
+        "password_auth_status": result.get("password_auth_status"),
+        "password_action_dispatched": result.get("password_action_dispatched"),
+        "fallback_used": result.get("fallback_used"),
+        "debug_browser_kept": bool(result.get("debug_browser_kept")),
+        "auth_diagnostics": diagnostics_for(result.get("auth_diagnostics")),
+        **({"email_invalid_marking": result["email_invalid_marking"]} if "email_invalid_marking" in result else {}),
+        "auth_facts": result.get("auth_facts"),
+        "challenge_chain": result.get("challenge_chain"),
+        "email_otp_status": result.get("email_otp_status"),
+        "mfa_status": result.get("mfa_status"),
+        "fingerprint": result.get("fingerprint"),
+        "token_expired": result.get("token_expired"),
+        "needs_live_check": result.get("needs_live_check"),
+        **({"network_recovery": result["network_recovery"]} if "network_recovery" in result else {}),
+    }

@@ -12,6 +12,29 @@ from core.storage.accounts.liveness_submission import (
 )
 
 
+# Persist only non-sensitive choices required to execute a native Run.  ATs,
+# passwords, cookies, and proxy URLs remain account/client data and are loaded
+# on demand after claim.
+LIVE_CONFIG_ALLOWLIST = {
+    "live_check_driver": "ACCOUNT_LIVE_CHECK_DRIVER",
+    "browser_enabled": "ACCOUNT_LIVE_CHECK_BROWSER_ENABLED",
+    "refresh_protocol_version": "OPENAI_PROTOCOL_VERSION",
+    "refresh_driver": "ACCOUNT_AT_REFRESH_DRIVER",
+    "refresh_roxy_debug_enabled": "ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED",
+    "live_check_proxy_mode": "ACCOUNT_LIVE_CHECK_PROXY_MODE",
+    "refresh_at_proxy_mode": "ACCOUNT_REFRESH_AT_PROXY_MODE",
+    "refresh_at_country": "ACCOUNT_AT_REFRESH_COUNTRY",
+    "network_retry_limit": "ACCOUNT_AT_REFRESH_NETWORK_RETRIES",
+    "network_timeout_seconds": "ACCOUNT_AT_REFRESH_NETWORK_TIMEOUT_SECONDS",
+    "roxy_fallback_enabled": "LIVE_CHECK_ROXY_FALLBACK_ENABLED",
+    "proxy_retry_limit": "ACCOUNT_ACTION_PROXY_RETRIES",
+    "proxy_retry_delay": "ACCOUNT_ACTION_PROXY_RETRY_DELAY",
+    "auth_profile_mode": "ACCOUNT_AUTH_PROFILE_MODE",
+    "auth_raw_context_enabled": "ACCOUNT_AUTH_RAW_CONTEXT_ENABLED",
+    "auth_v2_enabled": "ACCOUNT_AUTH_V2_ENABLED",
+}
+
+
 def has_access_token(account: Mapping) -> bool:
     return bool(str(account.get("access_token") or "").strip())
 

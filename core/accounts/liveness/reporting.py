@@ -228,3 +228,47 @@ def _report_protocol_v2_refresh(
         )
         if operation == "session_fetch":
             reporter.stage("token", "failed", "认证后的 Session 未取得有效 AT", level="ERROR", detail={"auth_diagnostics": diagnostics})
+
+
+def _report_refresh_finished(
+    reporter, result, selected_refresh_driver, *, report_roxy_password, report_protocol_refresh, cause_code_for,
+) -> None:
+    """按已确定的刷新结果上报原有阶段和原因。"""
+    if result.get("live_check_driver") == "browser_roxy":
+        report_roxy_password(reporter, result)
+    if selected_refresh_driver == "browser_roxy" or result.get("live_check_driver") == "browser_roxy":
+        from core.accounts.liveness.roxy.refresh_errors import ROXY_LOGIN_CAUSES, roxy_login_failure_code
+
+        error_message = str(result.get("error") or "")
+        page_error = result.get("error_code") in {
+            "password_change_required", "password_page_error", "auth_operation_timeout", "auth_context_missing",
+            "roxy_proxy_tunnel_failed",
+            "roxy_password_prepare_timeout",
+        }
+        login_cause = ROXY_LOGIN_CAUSES.get(result.get("error_code") or roxy_login_failure_code(error_message))
+        failure_message = error_message if page_error else login_cause[1] if login_cause else "Roxy 浏览器登录未完成"
+        failed_stage = {
+            "open": "browser", "driver": "browser", "navigation": "page",
+        }.get(result.get("failure_stage"))
+        stage = failed_stage if not result.get("ok") and failed_stage else "authenticate"
+        reporter.stage(
+            stage, "success" if result.get("ok") else "failed",
+            "Roxy 浏览器登录已完成" if result.get("ok") else failure_message,
+            level="INFO" if result.get("ok") else "ERROR",
+            detail={"auth_method": result.get("auth_method"), "error": result.get("error"),
+                    "error_code": cause_code_for(result),
+                    **({"child_step_id": stage} if stage in {"browser", "page"} else {})},
+        )
+        if result.get("ok"):
+            reporter.stage("token", "success", "最新 AT 已获取并保存")
+    elif selected_refresh_driver in {"protocol_v2", "protocol_v3"}:
+        report_protocol_refresh(reporter, result)
+    elif result.get("ok"):
+        reporter.stage("authenticate", "success", "邮箱登录已完成")
+        reporter.stage("email_otp", "success", "登录验证已通过")
+        reporter.stage("token", "success", "最新 AT 已获取并保存")
+    else:
+        reporter.stage(
+            "authenticate", "failed", "邮箱登录刷新 AT 未完成",
+            level="ERROR", detail={"error": result.get("error")},
+        )

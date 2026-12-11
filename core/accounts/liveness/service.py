@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
 import uuid
@@ -16,7 +17,22 @@ from core.operations.runtime import OperationCancelled
 from core.operations import run_log as task_run_log
 from core.operations import task_gateway as account_task_store
 from core.storage import accounts as db
-from core.accounts.liveness import submission
+from core.accounts.liveness import native_submission, submission
+from core.accounts.liveness.durable_tasks import (
+    _handle_live_operation as _handle_live_operation,
+    _retry_live_check_operation as _retry_live_check_operation,
+    _retry_token_refresh_operation as _retry_token_refresh_operation,
+    register_actions,
+    register_maintenance_operation_handlers as register_maintenance_operation_handlers,
+    register_operation_handlers as register_operation_handlers,
+    start_dispatcher as start_dispatcher,
+    start_maintenance_dispatcher as start_maintenance_dispatcher,
+)
+from core.accounts.liveness.inline import (
+    is_checking as is_checking,
+    queue_settings as queue_settings,
+    run_account_live_check_inline as run_account_live_check_inline,
+)
 from core.accounts.liveness.protocol.legacy import check_account_liveness, log_path
 from core.accounts.liveness.refresh_outcomes import (
     _is_proxy_transport_failure,
@@ -33,6 +49,7 @@ from core.accounts.liveness.refresh_outcomes import (
 from core.accounts.liveness.reporting import (
     _ReporterAdapter as _BaseReporterAdapter,
     _report_protocol_v2_refresh as _project_protocol_v2_refresh,
+    _report_refresh_finished,
     _report_roxy_password_evidence as _report_roxy_password_evidence,
 )
 from core.accounts.liveness.result_projection import (
@@ -40,10 +57,13 @@ from core.accounts.liveness.result_projection import (
     _SAFE_AUTH_FAILURE_KINDS as _SAFE_AUTH_FAILURE_KINDS,
     _SAFE_REFRESH_CAUSE_CODES as _SAFE_REFRESH_CAUSE_CODES,
     _attach_auth_projection,
+    _live_observation,
+    _live_terminal_summary,
     _safe_refresh_auth_diagnostics,
     _safe_refresh_cause_code,
 )
 from core.accounts.liveness.submission import (
+    LIVE_CONFIG_ALLOWLIST as LIVE_CONFIG_ALLOWLIST,
     _missing_access_token_error as _missing_access_token_error,
     _native_response as _native_response,
     _numeric_batch_id as _numeric_batch_id,
@@ -52,11 +72,16 @@ from core.operations.reporter import TaskReporter
 from core.accounts.plans.client import check_account_plan, token_claims
 from core.accounts.liveness.router import LiveCheckDriverError, resolve_driver, run_probe
 from core.auth.protocol.openai_auth import detect_account_unusable_text
-from core.operations.executor import configured_workers, operation_log_context
+from core.operations.executor import (
+    configured_workers as configured_workers,
+    operation_log_context as operation_log_context,
+)
 from core.operations.executor import executor as _EXECUTOR
 
 logger = logging.getLogger('core.live_check_service')
 
+# 受理按调用读取旧入口的依赖，内联继续共享本进程的查活集合和队列许可。
+_SUBMISSION_ENTRY = sys.modules[__name__]
 _QUEUE_LIMIT = 500
 _QUEUE_SLOTS = threading.BoundedSemaphore(_QUEUE_LIMIT)  # synchronous inline compatibility only
 _RUNNING: set[int] = set()
@@ -82,29 +107,6 @@ def _refresh_execution_runner(driver: str):
             "refresh_at", "protocol", protocol_version=_REFRESH_AT_VERSIONS_BY_INTERNAL_DRIVER[driver],
         )
     return registry.resolve_operation_runner(binding)
-
-
-# Persist only non-sensitive choices required to execute a native Run.  ATs,
-# passwords, cookies, and proxy URLs remain account/client data and are loaded
-# on demand after claim.
-LIVE_CONFIG_ALLOWLIST = {
-    "live_check_driver": "ACCOUNT_LIVE_CHECK_DRIVER",
-    "browser_enabled": "ACCOUNT_LIVE_CHECK_BROWSER_ENABLED",
-    "refresh_protocol_version": "OPENAI_PROTOCOL_VERSION",
-    "refresh_driver": "ACCOUNT_AT_REFRESH_DRIVER",
-    "refresh_roxy_debug_enabled": "ACCOUNT_AT_REFRESH_ROXY_DEBUG_ENABLED",
-    "live_check_proxy_mode": "ACCOUNT_LIVE_CHECK_PROXY_MODE",
-    "refresh_at_proxy_mode": "ACCOUNT_REFRESH_AT_PROXY_MODE",
-    "refresh_at_country": "ACCOUNT_AT_REFRESH_COUNTRY",
-    "network_retry_limit": "ACCOUNT_AT_REFRESH_NETWORK_RETRIES",
-    "network_timeout_seconds": "ACCOUNT_AT_REFRESH_NETWORK_TIMEOUT_SECONDS",
-    "roxy_fallback_enabled": "LIVE_CHECK_ROXY_FALLBACK_ENABLED",
-    "proxy_retry_limit": "ACCOUNT_ACTION_PROXY_RETRIES",
-    "proxy_retry_delay": "ACCOUNT_ACTION_PROXY_RETRY_DELAY",
-    "auth_profile_mode": "ACCOUNT_AUTH_PROFILE_MODE",
-    "auth_raw_context_enabled": "ACCOUNT_AUTH_RAW_CONTEXT_ENABLED",
-    "auth_v2_enabled": "ACCOUNT_AUTH_V2_ENABLED",
-}
 
 
 def _snapshot_value(snapshot, key: str, default=None):
@@ -134,14 +136,7 @@ def _resolve_at_refresh_country(*, account_id: int, email: str, config_snapshot:
 
 
 def _captured_proxy_source(purpose: str) -> str | None:
-    """Resolve a route mode once; never put the selected URL in task data."""
-    try:
-        from core.proxy.account_routes import account_action_proxy_mode
-
-        return str(account_action_proxy_mode(purpose) or "").strip() or None
-    except Exception:
-        logger.exception("[查活] 读取账号动作线路配置失败: purpose=%s", purpose)
-        return None
+    return native_submission._captured_proxy_source(_SUBMISSION_ENTRY, purpose)
 
 
 class _ReporterAdapter(_BaseReporterAdapter):
@@ -233,13 +228,6 @@ def _confirm_refresh_receipt(
         result, "刷新 AT 已收到远端响应，但本地业务写回/读回未完成，需人工对账"
     ))
     return False
-
-
-def is_checking(email: str) -> bool:
-    acc = db.get_account_by_email(email)
-    if not acc:
-        return False
-    return str(acc.get("live_check_status") or "") in {"queued", "running"}
 
 
 def _append_log(email: str, line: str, *, clear: bool = False) -> None:
@@ -586,16 +574,11 @@ def _run_live_check(
     last_unsubmitted_boundary = None
 
     def observe(value, status, *, stage=None, exception=None, writeback_ok=False, probe=None):
-        from core.accounts.email_invalid import marking_diagnostic
-
-        auth = value.get("auth_diagnostics")
-        observation = accounts_health.liveness_observation(
-            value, status=status, refresh=force_refresh, stage=stage, exception=exception,
-            diagnostics=_safe_refresh_auth_diagnostics(auth),
-            upstream_cause=auth.get("cause_code") if isinstance(auth, dict) else None,
-            boundary=refresh_boundary or last_unsubmitted_boundary, writeback_ok=writeback_ok, probe=probe,
+        observation = _live_observation(
+            value, status, refresh=force_refresh, boundary=refresh_boundary or last_unsubmitted_boundary,
+            stage=stage, exception=exception, writeback_ok=writeback_ok, probe=probe,
+            observation_for=accounts_health.liveness_observation, diagnostics_for=_safe_refresh_auth_diagnostics,
         )
-        observation = marking_diagnostic(observation, value)
         if diagnostic_result is not None:
             diagnostic_result.update(observation)
         return observation
@@ -1551,44 +1534,10 @@ def _run_live_check(
                 except Exception:
                     logger.exception("[查活] 远端刷新未确认状态写回失败: account_id=%s", account_id)
         if force_refresh:
-            if result.get("live_check_driver") == "browser_roxy":
-                _report_roxy_password_evidence(reporter, result)
-            if selected_refresh_driver == "browser_roxy" or result.get("live_check_driver") == "browser_roxy":
-                from core.accounts.liveness.roxy.refresh_errors import ROXY_LOGIN_CAUSES, roxy_login_failure_code
-
-                error_message = str(result.get("error") or "")
-                page_error = result.get("error_code") in {
-                    "password_change_required", "password_page_error", "auth_operation_timeout", "auth_context_missing",
-                    "roxy_proxy_tunnel_failed",
-                    "roxy_password_prepare_timeout",
-                }
-                login_cause = ROXY_LOGIN_CAUSES.get(result.get("error_code") or roxy_login_failure_code(error_message))
-                failure_message = error_message if page_error else login_cause[1] if login_cause else "Roxy 浏览器登录未完成"
-                failed_stage = {
-                    "open": "browser", "driver": "browser", "navigation": "page",
-                }.get(result.get("failure_stage"))
-                stage = failed_stage if not result.get("ok") and failed_stage else "authenticate"
-                reporter.stage(
-                    stage, "success" if result.get("ok") else "failed",
-                    "Roxy 浏览器登录已完成" if result.get("ok") else failure_message,
-                    level="INFO" if result.get("ok") else "ERROR",
-                    detail={"auth_method": result.get("auth_method"), "error": result.get("error"),
-                            "error_code": _safe_refresh_cause_code(result),
-                            **({"child_step_id": stage} if stage in {"browser", "page"} else {})},
-                )
-                if result.get("ok"):
-                    reporter.stage("token", "success", "最新 AT 已获取并保存")
-            elif selected_refresh_driver in {"protocol_v2", "protocol_v3"}:
-                _report_protocol_v2_refresh(reporter, result)
-            elif result.get("ok"):
-                reporter.stage("authenticate", "success", "邮箱登录已完成")
-                reporter.stage("email_otp", "success", "登录验证已通过")
-                reporter.stage("token", "success", "最新 AT 已获取并保存")
-            else:
-                reporter.stage(
-                    "authenticate", "failed", "邮箱登录刷新 AT 未完成",
-                    level="ERROR", detail={"error": result.get("error")},
-                )
+            _report_refresh_finished(
+                reporter, result, selected_refresh_driver, report_roxy_password=_report_roxy_password_evidence,
+                report_protocol_refresh=_report_protocol_v2_refresh, cause_code_for=_safe_refresh_cause_code,
+            )
         if result.get("ok"):
             if result.get("validation_method") == "access_token":
                 _append_log(email, "[查活] 完成：账号正常，现有 accessToken 已通过在线验证")
@@ -1614,36 +1563,10 @@ def _run_live_check(
                 else f"查活失败：{_safe_refresh_cause_code(result) or '认证未完成'}"
             ),
             error=result.get("error") if not result.get("ok") else None,
-            result_summary={
-                "ok": bool(result.get("ok")),
-                "status": result.get("status"),
-                "http_status": result.get("http_status"),
-                "error_category": result.get("error_category"),
-                "cause_code": _safe_refresh_cause_code(result),
-                "reconcile_required": bool(result.get("reconcile_required")),
-                "manual_reconcile": bool(result.get("manual_reconcile")),
-                "next_action": result.get("next_action"),
-                "checked_at": result.get("checked_at"),
-                "plan": (result.get("session") or {}).get("account", {}).get("planType"),
-                "live_check_driver": result.get("live_check_driver"),
-                "token_refresh_driver": selected_refresh_driver,
-                "protocol_version": _refresh_protocol_version(selected_refresh_driver),
-                "auth_method": result.get("auth_method"),
-                "password_auth_status": result.get("password_auth_status"),
-                "password_action_dispatched": result.get("password_action_dispatched"),
-                "fallback_used": result.get("fallback_used"),
-                "debug_browser_kept": bool(result.get("debug_browser_kept")),
-                "auth_diagnostics": _safe_refresh_auth_diagnostics(result.get("auth_diagnostics")),
-                **({"email_invalid_marking": result["email_invalid_marking"]} if "email_invalid_marking" in result else {}),
-                "auth_facts": result.get("auth_facts"),
-                "challenge_chain": result.get("challenge_chain"),
-                "email_otp_status": result.get("email_otp_status"),
-                "mfa_status": result.get("mfa_status"),
-                "fingerprint": result.get("fingerprint"),
-                "token_expired": result.get("token_expired"),
-                "needs_live_check": result.get("needs_live_check"),
-                **({"network_recovery": result["network_recovery"]} if "network_recovery" in result else {}),
-            },
+            result_summary=_live_terminal_summary(
+                result, selected_refresh_driver, cause_code_for=_safe_refresh_cause_code,
+                protocol_version_for=_refresh_protocol_version, diagnostics_for=_safe_refresh_auth_diagnostics,
+            ),
             route={**route, **{key: result.get(key) for key in ("network_route", "proxy_provider", "proxy_region", "proxy_used")}},
             validation_method=result.get("validation_method"),
             diagnostic=observe(result, final_status, stage="authenticate" if force_refresh else "access_token",
@@ -1821,211 +1744,7 @@ def _run_live_check(
 
 
 def _cancel_unclaimed_native_run(run_id: int | None, reason: str) -> None:
-    if not run_id:
-        return
-    try:
-        from core.storage.operations import runtime as operation_runtime_store
-
-        operation_runtime_store.request_run_cancel(int(run_id), reason=reason)
-    except Exception:
-        logger.exception("[查活] 取消孤立 durable run 失败: run_id=%s", run_id)
-
-
-def _handle_live_operation(context):
-    if context.account_id is None:
-        _reporter(context.task_id, context).stage("preflight", "failed", "查活缺少账号", level="ERROR")
-        context.finish(status="failed", message="查活缺少账号", error="查活缺少账号",
-                       diagnostic={"primary": accounts_health.issue(
-                           "maintenance_account_missing", stage="preflight",
-                           operation="live_check_preflight", component="account",
-                       )})
-        return None
-    data = context.run.get("data") if isinstance(context.run.get("data"), dict) else {}
-    unavailable = deployment_unavailable(
-        force_refresh=bool(data.get("force_refresh")),
-        driver=data.get("refresh_driver") if data.get("force_refresh") else data.get("driver"),
-        config_snapshot=context.config_snapshot,
-    )
-    if unavailable:
-        return account_task_store.OperationResult.failed(
-            unavailable["error"], unavailable,
-            diagnostic=accounts_health.liveness_observation(
-                unavailable, status="failed", refresh=bool(data.get("force_refresh")), stage="preflight",
-            ),
-        )
-    account = db.get_account(int(context.account_id))
-    email = str((account or {}).get("email") or context.email or "").strip()
-    # Email-change post-checks use a distinct durable resource family so the
-    # child can be queued while the parent is settling.  Normal live-check
-    # and token-refresh runs still carry ``openai_interactive`` in their run
-    # row; using the frozen run family here keeps the lease fence consistent
-    # for both paths.
-    with context.lease(resource_family=context.resource_family, scope_kind="final"):
-        if data.get("completion_auth"):
-            from core.accounts.completion import active_registration_job
-
-            if active_registration_job(int(context.account_id), email):
-                raise account_task_store.OperationLeaseUnavailable(
-                    "该账号仍有注册任务正在执行，等待注册结束后补全账号"
-                )
-        with operation_log_context(context, stage="preflight"):
-            _run_live_check(
-                account_id=int(context.account_id),
-                email=email,
-                proxy=None,
-                trigger=str(context.run.get("trigger") or "manual"),
-                task_id=int(context.task_id),
-                force_refresh=bool(data.get("force_refresh")),
-                driver=data.get("driver") or None,
-                refresh_driver=data.get("refresh_driver") or None,
-                release_queue_slot=False,
-                operation_context=context,
-                config_snapshot=context.config_snapshot,
-                proxy_source=str(
-                    data.get("proxy_source")
-                    or _snapshot_value(
-                        context.config_snapshot,
-                        "refresh_at_proxy_mode" if data.get("force_refresh") else "live_check_proxy_mode",
-                    )
-                    or ""
-                ).strip() or None,
-                **({"completion_auth": True} if data.get("completion_auth") else {}),
-            )
-    return None
-
-
-def _retry_token_refresh_operation(task: dict) -> dict:
-    """重跑刷新 AT 时固定当前配置，历史 Run 仍保留原驱动和请求证据。"""
-    from core.bulk_operations.execution import retry_managed
-    managed_retry = retry_managed(task)
-    if managed_retry is not None:
-        return managed_retry
-    from core.storage.operations import store as operation
-
-    if account_task_store.operation_is_deactivated(task):
-        return {"accepted": False, "busy": False, "deactivated": True, "error": "账号已废号，不能重跑"}
-    if str(task.get("status") or "").strip().lower() in {
-        "queued", "running", "cancelling", "settling", "stopping", "waiting",
-    }:
-        return {"accepted": False, "busy": True, "error": "任务仍在执行"}
-    task_id = int(task.get("id") or 0)
-    if not task_id:
-        return {"accepted": False, "busy": False, "error": "任务缺少 id"}
-    snapshot = account_task_store.normalize_config_snapshot(
-        get_config_snapshot(), allowlist=LIVE_CONFIG_ALLOWLIST,
-    )
-    refresh_driver = _resolve_refresh_driver(config_snapshot=snapshot)
-    unavailable = deployment_unavailable(force_refresh=True, driver=refresh_driver, config_snapshot=snapshot)
-    if unavailable:
-        return unavailable
-    try:
-        run = operation.retry_runtime_task(
-            task_id, trigger="manual_retry",
-            data={
-                "retry_action": "manual_retry", "force_refresh": True,
-                "refresh_driver": _refresh_driver_request(refresh_driver),
-                "config_snapshot": snapshot,
-                "proxy_source": snapshot.get("refresh_at_proxy_mode") or "",
-            },
-        )
-    except (LookupError, ValueError) as exc:
-        return {
-            "accepted": False, "busy": False, "error": str(exc),
-            "deactivated": "账号已废号" in str(exc),
-        }
-    account_task_store.notify_dispatch()
-    return {
-        "accepted": True, "busy": False, "reused": False,
-        "task_id": task_id, "run_id": int(run["id"]),
-        "account_id": int(task.get("account_id") or 0) or None,
-        "email": str(task.get("email_snapshot") or ""),
-        "status": "queued", "source_system": "native_operations",
-    }
-
-
-def _retry_live_check_operation(task: dict) -> dict:
-    """原生查活重试沿用历史快照，入队前验证其浏览器需求。"""
-    data = task.get("data") if isinstance(task.get("data"), dict) else {}
-    snapshot = data.get("config_snapshot") if isinstance(data.get("config_snapshot"), dict) else None
-    unavailable = deployment_unavailable(
-        force_refresh=False,
-        driver=data.get("driver") or _snapshot_value(snapshot, "live_check_driver"),
-        config_snapshot=snapshot,
-    )
-    if unavailable:
-        return unavailable
-    return account_task_store.default_operation_retry(task)
-
-
-def register_actions() -> None:
-    """Register deployment-aware retries and durable stops without execution."""
-    for task_type, retry in (
-        ("live_check", _retry_live_check_operation),
-        ("token_refresh", _retry_token_refresh_operation),
-    ):
-        account_task_store.register_operation_actions(
-            task_type, retry_handler=retry,
-            cancel_handler=account_task_store.default_operation_cancel,
-            terminate_handler=account_task_store.default_operation_terminate,
-        )
-
-
-def register_operation_handlers() -> bool:
-    """Register maintenance handlers; runtime owns starting the one dispatcher."""
-    register = getattr(account_task_store, "register_operation_handler", None)
-    if not callable(register):
-        return False
-    register(
-        "live_check",
-        _handle_live_operation,
-        source_systems=("native_operations",),
-        config_allowlist=LIVE_CONFIG_ALLOWLIST,
-        retry_handler=_retry_live_check_operation,
-    )
-    register(
-        "token_refresh",
-        _handle_live_operation,
-        source_systems=("native_operations",),
-        config_allowlist=LIVE_CONFIG_ALLOWLIST,
-        retry_handler=_retry_token_refresh_operation,
-    )
-    register_actions()
-    return True
-
-
-def start_dispatcher() -> bool:
-    if not register_operation_handlers():
-        return False
-    starter = getattr(account_task_store, "start_dispatcher", None)
-    return bool(starter()) if callable(starter) else False
-
-
-def register_maintenance_operation_handlers() -> bool:
-    """Runtime entrypoint for all maintenance handler registrations.
-
-    B's runtime hook can call this one function during startup; each service
-    remains the owner of its own handler implementation and no second
-    dispatcher is created here.
-    """
-    from core.accounts.deactivation import mail_scan as deactivation_mail_service
-    from core.accounts.email_change import service as email_change_service
-    from core.accounts.plans import service as plan_check_service
-
-
-    registered = (
-        register_operation_handlers(),
-        plan_check_service.register_operation_handlers(),
-        deactivation_mail_service.register_operation_handlers(),
-        email_change_service.register_operation_handlers(),
-    )
-    return all(registered)
-
-
-def start_maintenance_dispatcher() -> bool:
-    if not register_maintenance_operation_handlers():
-        return False
-    starter = getattr(account_task_store, "start_dispatcher", None)
-    return bool(starter()) if callable(starter) else False
+    native_submission._cancel_unclaimed_native_run(_SUBMISSION_ENTRY, run_id, reason)
 
 
 def _submit_native_live(
@@ -2037,176 +1756,14 @@ def _submit_native_live(
     config_snapshot: dict | None = None,
     account_request_key: str | None = None,
 ) -> dict:
-    register_operation_handlers()
-    key = str(idempotency_key or "").strip() or None
-    source_id = (
-        f"maintenance:{task_type}:{account_id}:{key}"
-        if key else f"maintenance:{task_type}:{account_id}:{uuid.uuid4().hex}"
+    return native_submission._submit_native_live(
+        _SUBMISSION_ENTRY,
+        account_id=account_id, email=email, trigger=trigger, task_type=task_type,
+        force_refresh=force_refresh, driver=driver, refresh_driver=refresh_driver,
+        explicit_proxy_requested=explicit_proxy_requested, batch_id=batch_id, idempotency_key=idempotency_key,
+        resource_family=resource_family, allow_missing_token=allow_missing_token, config_snapshot=config_snapshot,
+        account_request_key=account_request_key,
     )
-    return account_task_store.submit_durable_operation(
-        task_type=task_type,
-        account_id=account_id,
-        email=email,
-        trigger=trigger,
-        source_system="native_operations",
-        source_id=source_id,
-        idempotency_key=key,
-        **({
-            "account_request_key": account_request_key,
-            "claim_before_create": lambda conn: db.claim_account_live_check(
-                acc_id=account_id, trigger=trigger, conn=conn,
-            ),
-        } if account_request_key else {}),
-        batch_id=_numeric_batch_id(batch_id),
-        resource_family=str(resource_family or "openai_interactive"),
-        data=submission.operation_data(
-            force_refresh=force_refresh, driver=driver, refresh_driver=refresh_driver,
-            proxy_source=_captured_proxy_source("token-refresh" if force_refresh else "live-check"),
-            explicit_proxy_requested=explicit_proxy_requested, allow_missing_token=allow_missing_token,
-        ),
-        **({"config_snapshot": config_snapshot, "config_allowlist": (*LIVE_CONFIG_ALLOWLIST, "config_snapshot_revision")}
-           if config_snapshot is not None else {
-               "config_snapshot_provider": get_config_snapshot, "config_allowlist": LIVE_CONFIG_ALLOWLIST,
-           }),
-        dispatch=True,
-    )
-
-
-def run_account_live_check_inline(
-    *,
-    account_id: int,
-    email: str,
-    trigger: str,
-    force_refresh: bool = False,
-    proxy: str | None = None,
-    driver: str | None = None,
-    operation_context=None,
-    config_snapshot: dict | None = None,
-    on_authenticated=None,
-    result_writer=None,
-    allow_missing_token: bool = False,
-    parent_step_id: str | None = None,
-    reuse_session: bool | None = None,
-) -> dict:
-    """Synchronously run the preflight inside its parent durable operation.
-
-    The native path deliberately creates no child task and no local queue slot:
-    the extract handler already owns the account lease and durable Run.
-    """
-    account_id = int(account_id)
-    email = str(email or "").strip()
-    if not email:
-        return {"accepted": False, "busy": False, "error": "email 为空"}
-
-    effective_live_check_driver = None
-    effective_refresh_driver = None
-    if not force_refresh:
-        try:
-            effective_live_check_driver = resolve_driver(
-                driver or _snapshot_value(config_snapshot, "live_check_driver")
-            )
-        except LiveCheckDriverError as exc:
-            return {"accepted": False, "busy": False, "error": str(exc)}
-    else:
-        effective_refresh_driver = _resolve_refresh_driver(driver, config_snapshot=config_snapshot)
-
-    unavailable = deployment_unavailable(
-        force_refresh=force_refresh, driver=effective_refresh_driver if force_refresh else effective_live_check_driver,
-        config_snapshot=config_snapshot,
-    )
-    if unavailable:
-        return unavailable
-
-    account = db.get_account(account_id)
-    if not account:
-        return {"accepted": False, "busy": False, "error": "账号不存在"}
-    if db.account_is_deactivated(account):
-        return {
-            "accepted": False, "busy": False, "deactivated": True,
-            "error": "账号已标记为封号，停止查活/刷新 AT",
-        }
-    if force_refresh and not allow_missing_token and not str(account.get("access_token") or "").strip():
-        return {"accepted": False, "busy": False, **_missing_access_token_error(account)}
-
-    if force_refresh and account.get("email_invalid") is True and effective_refresh_driver not in {"browser_roxy", "protocol_v3"}:
-        effective_refresh_driver = "protocol_v2"
-
-    native_inline = operation_context is not None
-    if not native_inline and not _QUEUE_SLOTS.acquire(blocking=False):
-        return {"accepted": False, "busy": False, "queue_full": True, "error": "查活队列已满，请稍后重试"}
-    if not db.claim_account_live_check(acc_id=account_id, trigger=trigger):
-        if not native_inline:
-            _QUEUE_SLOTS.release()
-        return {"accepted": False, "busy": True, "error": "该账号正在查活"}
-
-    task_type = "token_refresh" if force_refresh else "live_check"
-    diagnostic = {}
-    task_id = int(operation_context.task_id) if native_inline else None
-    try:
-        if not native_inline:
-            task_id = account_task_store.create_task(
-                task_type=task_type,
-                account_id=account_id,
-                email=email,
-                trigger=str(trigger or "manual"),
-            )
-        result = _run_live_check(
-            account_id=account_id,
-            email=email,
-            proxy=proxy,
-            trigger=str(trigger or "manual"),
-            task_id=task_id,
-            force_refresh=bool(force_refresh),
-            driver=effective_live_check_driver,
-            refresh_driver=_refresh_driver_request(effective_refresh_driver),
-            release_queue_slot=False,
-            operation_context=operation_context,
-            finish_operation=not native_inline,
-            config_snapshot=config_snapshot,
-            parent_step_id=parent_step_id,
-            diagnostic_result=diagnostic,
-            **({"on_authenticated": on_authenticated} if callable(on_authenticated) else {}),
-            **({"result_writer": result_writer} if callable(result_writer) else {}),
-            **({"reuse_session": reuse_session}
-               if reuse_session is not None and effective_refresh_driver in {"protocol_v3", "rust"} else {}),
-        )
-    except account_task_store.OperationLeaseLost:
-        # An extract parent must let the gateway fence the whole operation;
-        # converting a lost child heartbeat into a normal inline failure could
-        # incorrectly report a remote auth attempt as safely failed.
-        raise
-    except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
-        raise
-    except Exception as exc:
-        result = {
-            "ok": False, "status": "failed",
-            "error": f"查活内联执行异常: {type(exc).__name__}: {str(exc)[:300]}",
-        }
-        try:
-            result_writer(result) if callable(result_writer) else db.update_account_liveness(account_id, result)
-        except (account_task_store.OperationSettlementPending, account_task_store.OperationSettlementConflict, account_task_store.OperationSettlementFenced):
-            raise
-        except Exception:
-            logger.exception("[查活] 内联异常状态写回失败: account_id=%s", account_id)
-        diagnostic = accounts_health.liveness_observation(
-            result, status="failed", refresh=force_refresh, exception=exc,
-        )
-        if not native_inline and task_id:
-            account_task_store.finish_task(
-                task_id, status="failed", message="查活内联执行异常", error=result["error"], diagnostic=diagnostic,
-            )
-    finally:
-        if not native_inline:
-            _QUEUE_SLOTS.release()
-    return {
-        "accepted": True,
-        "busy": False,
-        "account_id": account_id,
-        "task_id": task_id,
-        "task_type": task_type,
-        "result": result,
-        **({"diagnostic": diagnostic} if diagnostic else {}),
-    }
 
 
 def enqueue_account_live_check(
@@ -2224,106 +1781,13 @@ def enqueue_account_live_check(
     config_snapshot: dict | None = None,
     account_request_key: str | None = None,
 ) -> dict:
-    account_id = int(account_id)
-    email = str(email or "").strip()
-    trigger = str(trigger or "manual")
-    if not email:
-        return {"accepted": False, "busy": False, "error": "email 为空"}
-    snapshot = (dict(config_snapshot) if config_snapshot is not None else
-                account_task_store.normalize_config_snapshot(get_config_snapshot(), allowlist=LIVE_CONFIG_ALLOWLIST))
-    effective_live_check_driver = None
-    effective_refresh_driver = None
-    if not force_refresh:
-        try:
-            effective_live_check_driver = resolve_driver(driver or snapshot.get("live_check_driver") if config_snapshot is not None else driver)
-        except LiveCheckDriverError as exc:
-            return {"accepted": False, "busy": False, "error": str(exc)}
-    else:
-        effective_refresh_driver = (_resolve_refresh_driver(driver, config_snapshot=snapshot)
-                                    if config_snapshot is not None else _resolve_refresh_driver(driver))
-    unavailable = deployment_unavailable(
-        force_refresh=force_refresh, driver=effective_refresh_driver if force_refresh else effective_live_check_driver,
-        config_snapshot=snapshot,
+    return native_submission.enqueue_account_live_check(
+        _SUBMISSION_ENTRY,
+        account_id=account_id, email=email, trigger=trigger, proxy=proxy, batch_id=batch_id,
+        force_refresh=force_refresh, driver=driver, idempotency_key=idempotency_key,
+        resource_family=resource_family, allow_missing_token=allow_missing_token,
+        config_snapshot=config_snapshot, account_request_key=account_request_key,
     )
-    if unavailable:
-        return unavailable
-    account = db.get_account(account_id)
-    if not account:
-        return {"accepted": False, "busy": False, "error": "账号不存在"}
-    if db.account_is_deactivated(account):
-        return {
-            "accepted": False, "busy": False, "deactivated": True,
-            "error": "账号已标记为封号，停止查活/刷新 AT",
-        }
-    if force_refresh and allow_missing_token:
-        from core.accounts.completion import active_registration_job
-
-        if active_registration_job(account_id, email):
-            return {
-                "accepted": False, "busy": True, "error_code": "registration_in_progress",
-                "error": "该账号仍有注册任务正在执行，请等待结束后补全账号",
-            }
-    if force_refresh and not allow_missing_token and not submission.has_access_token(account):
-        return {"accepted": False, "busy": False, **_missing_access_token_error(account)}
-
-    if force_refresh:
-        effective_refresh_driver = submission.driver_for_account(account, effective_refresh_driver)
-
-    task_type = "token_refresh" if force_refresh else "live_check"
-    claimed = False
-    key = str(idempotency_key or "").strip() or None
-    if not key and not account_request_key:
-        if not db.claim_account_live_check(acc_id=account_id, trigger=trigger):
-            return {"accepted": False, "busy": True, "error": "该账号正在查活"}
-        claimed = True
-    try:
-        submitted = _submit_native_live(
-            account_id=account_id, email=email, trigger=trigger, task_type=task_type,
-            force_refresh=force_refresh, driver=effective_live_check_driver,
-            refresh_driver=_refresh_driver_request(effective_refresh_driver),
-            explicit_proxy_requested=proxy is not None,
-            batch_id=batch_id, idempotency_key=key,
-            resource_family=resource_family,
-            config_snapshot=snapshot,
-            **({"account_request_key": account_request_key} if account_request_key else {}),
-            **({"allow_missing_token": True} if force_refresh and allow_missing_token else {}),
-        )
-    except Exception as exc:
-        error = f"查活任务持久化失败: {type(exc).__name__}: {str(exc)[:300]}"
-        if claimed:
-            db.update_account_liveness(account_id, {"ok": False, "status": "failed", "error": error})
-        return {"accepted": False, "busy": False, "error": error}
-    if not submitted.get("accepted"):
-        if claimed and not submitted.get("busy"):
-            db.update_account_liveness(account_id, {"ok": False, "status": "failed", "error": submitted.get("error")})
-        return _native_response(submitted, task_type=task_type, account_id=account_id, email=email, trigger=trigger)
-    if key and not account_request_key and not submitted.get("reused"):
-        if not db.claim_account_live_check(acc_id=account_id, trigger=trigger):
-            _cancel_unclaimed_native_run(submitted.get("run_id"), "账号查活业务状态已被其他请求占用")
-            return {
-                "accepted": False, "busy": True, "account_id": account_id,
-                "email": email, "task_id": submitted.get("task_id"),
-                "run_id": submitted.get("run_id"), "error": "该账号正在查活",
-            }
-    if not account_request_key or not submitted.get("reused"):
-        _append_log(
-            email,
-            f"[{'刷新AT' if force_refresh else '查活'}] 已持久化 account_id={account_id} trigger={trigger}",
-            clear=True,
-        )
-    response = _native_response(
-        submitted, task_type=task_type, account_id=account_id, email=email, trigger=trigger,
-    )
-    if effective_live_check_driver:
-        response["live_check_driver"] = effective_live_check_driver
-    if force_refresh:
-        response["token_refresh_driver"] = effective_refresh_driver
-        response["protocol_version"] = _refresh_protocol_version(effective_refresh_driver)
-    return response
-
-
-def queue_settings() -> dict:
-    return {"workers": configured_workers(), "queue_limit": _QUEUE_LIMIT}
 
 
 # Registration is side-effect free when the shared helper is not installed yet;
