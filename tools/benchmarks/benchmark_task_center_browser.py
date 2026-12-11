@@ -39,6 +39,7 @@ def main() -> None:
     source_file = ROOT / 'tools/benchmarks/task_center_browser_sample.mjs'
     source = source_file.read_text().replace('export default ', '', 1)
     fingerprint_paths = [source_file, ROOT / 'tools/diagnostics/preview_task_center.py',
+                         ROOT / 'tools/diagnostics/preview_task_center_samples.py',
                          ROOT / 'tools/benchmarks/task_center_ui_preview.py',
                          ROOT / 'webui/static/task-center/task-center.js',
                          ROOT / 'webui/static/task-center/task-center.css',
