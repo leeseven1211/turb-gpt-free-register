@@ -1,6 +1,7 @@
 import {computed, nextTick, onScopeDispose, reactive, ref, watch} from 'vue';
 import {emptyFilters, tasksApi, type Facets, type OperationTask, type TaskFilters, type TaskId} from '../../api/tasks';
 import {isAbort} from '../../api/client';
+import {readTaskListPage, type TaskListReadQuery} from '../../api/taskListRead';
 import {clearColumnFilter, filterColumns, filterSummary, isFilterActive, selectedTaskTypes} from './filterDefinitions';
 
 /** 列表拥有自己的请求、筛选、选择和轮询；页面外部只能通过显式方法访问。 */
@@ -36,6 +37,7 @@ export function useTaskList() {
   let facetsVisible = false;
   const textFilters = new Set<keyof TaskFilters>(['task_id', 'target', 'batch', 'result']);
   let normalizedDelay: number | undefined;
+  const snapshotQuery = (): TaskListReadQuery => ({filters: {...filters}, page: page.value, pageSize: size.value});
   const filterSignature = () => JSON.stringify({...filters});
   const facetsNeedRefresh = (signature = filterSignature()) =>
     facetsVisible && (metadataFilters !== signature || Date.now() - metadataAt >= 30000);
@@ -57,7 +59,7 @@ export function useTaskList() {
     clearTimeout(timer);
     clearTimeout(debounce);
     ++queuedRefresh;
-    const query = {...filters, page: page.value, page_size: size.value};
+    const query = snapshotQuery();
     const signature = JSON.stringify(query);
     const activeFilters = filterSignature();
     const metadata = Boolean(options.metadata || facetsNeedRefresh(activeFilters));
@@ -67,7 +69,7 @@ export function useTaskList() {
     // 后台同步沿用当前范围的内容和空状态，主动读取仍保留加载反馈。
     loading.value = !options.background || renderedSignature !== signature;
     try {
-      const result = await tasksApi.list({...query, include_facets: metadata ? 1 : 0, include_batches: 0}, controller.signal);
+      const result = await readTaskListPage(tasksApi, query, metadata, controller.signal);
       if (id !== requestId) return;
       total.value = Number(result.total || 0);
       if (page.value > pages.value) { page.value = pages.value; return; }
@@ -153,16 +155,16 @@ export function useTaskList() {
     selected.value = next;
   }
   function togglePage(checked: boolean) { selected.value = new Set(checked ? items.value.map(item => item.id) : []); }
-  watch(() => ({...filters, page: page.value, page_size: size.value}), (query, previous) => {
+  watch(snapshotQuery, (query, previous) => {
     selected.value = new Set();
     clearTimeout(timer);
-    const changed = (Object.keys(filters) as (keyof TaskFilters)[]).filter(key => query[key] !== previous[key]);
-    const targetReady = changed.includes('target') && targetCommit?.value === query.target;
+    const changed = (Object.keys(filters) as (keyof TaskFilters)[]).filter(key => query.filters[key] !== previous.filters[key]);
+    const targetReady = changed.includes('target') && targetCommit?.value === query.filters.target;
     targetCommit = undefined;
     if (changed.length) {
       facets.value = {};
       metadataFilters = '';
-      normalizedDelay = !targetReady && changed.every(key => textFilters.has(key)) && query.page_size === previous.page_size ? 260 : 0;
+      normalizedDelay = !targetReady && changed.every(key => textFilters.has(key)) && query.pageSize === previous.pageSize ? 260 : 0;
       // 页码归一后由同一观察入口发起请求，保留文本防抖，避免第二个 page watcher 重复读取。
       if (page.value !== 1) { page.value = 1; return; }
     }
