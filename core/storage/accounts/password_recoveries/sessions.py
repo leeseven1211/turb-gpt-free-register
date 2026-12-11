@@ -1,0 +1,195 @@
+"""密码恢复会话与协议缓存的原子持久化和收尾。"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+from psycopg.rows import dict_row
+
+from core.storage import postgres as pg, records
+from core.storage.accounts.password_recoveries.checkpoints import _checkpoint, _confirm
+from core.storage.accounts.password_recoveries.ownership import _fence
+from core.storage.accounts.password_recoveries.provenance import (
+    _normalize_device_replay_provenance,
+    _protocol_session_digest,
+    _session_context,
+    _validate_protocol_session,
+)
+from core.storage.accounts.password_recoveries.storage import (
+    PasswordRecoveryError,
+    PrivateCheckpoint,
+    _TABLE,
+    _cipher,
+    _credentials,
+    _database_errors,
+    _json_object,
+    _owned_checkpoint,
+    _owner,
+    _validate_password,
+    init,
+)
+
+
+def save_password_recovery_session(recovery_id: int, *, access_token: str, session_info: dict,
+                                   verified_password: str | None = None, auth_method: str = "",
+                                   password_auth_status: str = "",
+                                   **owner) -> PrivateCheckpoint | None:
+    """保存认证会话；明确验证原密码时，原子确认原值并结束未提交的补密码候选。"""
+    identity = _owner(owner)
+    if identity.purpose != "manual":
+        raise PasswordRecoveryError("session_context_invalid")
+    claims = _session_context(identity, access_token, session_info)
+    if verified_password is not None and password_auth_status != "verified":
+        raise PasswordRecoveryError("password_login_confirmation_unverified")
+    cipher, key = _cipher() if verified_password is not None else (None, None)
+    init()
+    with _database_errors(), pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        account, attempts = _fence(cur, identity)
+        row = _owned_checkpoint(cur, recovery_id, identity)
+        confirmed_checkpoint = None
+        if verified_password is not None:
+            payload = _credentials(row, cipher)
+            if row["state"] != "prepared" or payload.get("intent") != "password_add":
+                raise PasswordRecoveryError("password_login_confirmation_not_prepared")
+            if not verified_password or verified_password != payload["old_password"]:
+                raise PasswordRecoveryError("password_login_confirmation_mismatch")
+            _validate_password(identity, account, attempts, payload, key)
+            # 此候选从未派发；确认的是本轮实际通过认证的原密码。
+            payload["password"] = verified_password
+            _confirm(cur, row, identity, account, attempts, payload, key)
+            encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
+            cur.execute(f"UPDATE {pg.qualified(_TABLE)} SET state='confirmed',version=version+1,"
+                        "confirmation='existing_password_login',credential_ciphertext=%s,"
+                        "confirmed_at=now(),updated_at=now() WHERE id=%s RETURNING *",
+                        (encrypted, int(recovery_id)))
+            confirmed_checkpoint = _checkpoint(cur.fetchone(), cipher)
+            account = records.get_row(records.ACCOUNTS, identity.account_id, conn=cur.connection)
+        extra = _json_object(account.get("extra_json"))
+        extra["registration_checkpoint"] = "registered"
+        extra.pop("registration_pending_reason", None)
+        changes = {
+            "access_token": access_token,
+            "expires_at": session_info.get("expires") or account.get("expires_at"),
+            "token_expires_at": claims.get("token_expires_at"), "token_expired": claims.get("token_expired"),
+            "chatgpt_session": json.dumps(session_info, ensure_ascii=False),
+            "extra_json": json.dumps(extra, ensure_ascii=False),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if verified_password is not None:
+            changes.update(last_password_auth_status="verified", last_auth_error_code="")
+            if auth_method:
+                changes["last_auth_method"] = auth_method
+        records.patch_row(records.ACCOUNTS, identity.account_id, changes, conn=cur.connection)
+        return confirmed_checkpoint
+
+
+def save_manual_password_change_session(
+    recovery_id: int,
+    *,
+    access_token: str,
+    session_info: dict,
+    protocol_session: dict,
+    auth_method: str = "",
+    **owner,
+) -> None:
+    """在待收尾改密检查点的同一事务中保存账号会话和私有协议缓存。"""
+    identity = _owner(owner)
+    if identity.purpose != "manual":
+        raise PasswordRecoveryError("session_context_invalid")
+    claims = _session_context(identity, access_token, session_info)
+    cipher, key = _cipher()
+    init()
+    from core.storage.accounts import device_snapshots, protocol_sessions
+
+    device_snapshots.init()
+    protocol_sessions.init()
+    with _database_errors(), pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        account, attempts = _fence(cur, identity)
+        row = _owned_checkpoint(cur, recovery_id, identity)
+        payload = _credentials(row, cipher)
+        if (row["state"] != "confirmed" or payload.get("intent", "password_change") != "password_change"
+                or payload.get("completion_pending") is not True):
+            raise PasswordRecoveryError("password_change_completion_not_pending")
+        expected_provenance = _normalize_device_replay_provenance(
+            payload.get("device_replay_provenance"), required=False
+        )
+        _validate_protocol_session(
+            protocol_session, session_info, identity, expected_provenance, conn=cur.connection,
+        )
+        _validate_password(identity, account, attempts, payload, key, confirmed=True)
+        if not protocol_sessions.save_session(
+            identity.account_id, identity.email, protocol_session, conn=cur.connection
+        ):
+            raise PasswordRecoveryError("protocol_session_persistence_failed")
+        payload["protocol_session_digest"] = _protocol_session_digest(protocol_session)
+        encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
+        cur.execute(
+            f"UPDATE {pg.qualified(_TABLE)} SET credential_ciphertext=%s,updated_at=now() "
+            "WHERE id=%s",
+            (encrypted, int(recovery_id)),
+        )
+        changes = {
+            "access_token": access_token,
+            "expires_at": session_info.get("expires") or account.get("expires_at"),
+            "token_expires_at": claims.get("token_expires_at"),
+            "token_expired": claims.get("token_expired"),
+            "chatgpt_session": json.dumps(session_info, ensure_ascii=False),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if auth_method:
+            changes["last_auth_method"] = auth_method
+            # A successful reset/login verification clears the stale
+            # login-page error that originally required the reset.
+            changes.update(last_password_auth_status="verified", last_auth_error_code="")
+        records.patch_row(records.ACCOUNTS, identity.account_id, changes, conn=cur.connection)
+
+
+def complete_manual_password_change(
+    recovery_id: int,
+    *,
+    expected_version: int,
+    access_token: str,
+    **owner,
+) -> PrivateCheckpoint:
+    """在业务核验完成后，只在事务内清理待收尾标记。"""
+    identity = _owner(owner)
+    if identity.purpose != "manual":
+        raise PasswordRecoveryError("recovery_owner_mismatch")
+    cipher, key = _cipher()
+    init()
+    from core.storage.accounts import device_snapshots, protocol_sessions
+
+    device_snapshots.init()
+    protocol_sessions.init()
+    with _database_errors(), pg.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        account, attempts = _fence(cur, identity)
+        row = _owned_checkpoint(cur, recovery_id, identity)
+        payload = _credentials(row, cipher)
+        if row["state"] != "confirmed" or payload.get("completion_pending") is not True:
+            raise PasswordRecoveryError("password_change_completion_not_pending")
+        if row["version"] != expected_version:
+            raise PasswordRecoveryError("version_conflict")
+        if str(account.get("access_token") or "") != str(access_token or ""):
+            raise PasswordRecoveryError("session_token_conflict")
+        session_info = _json_object(account.get("chatgpt_session"))
+        _session_context(identity, access_token, session_info)
+        cached_protocol_session = protocol_sessions.load_session(
+            identity.account_id, identity.email, conn=cur.connection
+        )
+        expected_provenance = _normalize_device_replay_provenance(
+            payload.get("device_replay_provenance"), required=False
+        )
+        _validate_protocol_session(
+            cached_protocol_session, session_info, identity, expected_provenance, conn=cur.connection,
+        )
+        if payload.get("protocol_session_digest") != _protocol_session_digest(cached_protocol_session):
+            raise PasswordRecoveryError("protocol_session_digest_mismatch")
+        _validate_password(identity, account, attempts, payload, key, confirmed=True)
+        payload["completion_pending"] = False
+        encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
+        cur.execute(
+            f"UPDATE {pg.qualified(_TABLE)} SET credential_ciphertext=%s,version=version+1,"
+            "updated_at=now() WHERE id=%s RETURNING *",
+            (encrypted, int(recovery_id)),
+        )
+        return _checkpoint(cur.fetchone(), cipher)
