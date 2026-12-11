@@ -10,13 +10,15 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-import inspect
+import inspect as inspect
 import logging
+import sys
 import threading
 import time
 from typing import Any, Callable
-from types import SimpleNamespace
+from types import SimpleNamespace as SimpleNamespace
 
+from . import settlement_cleanup, settlement_transitions
 from .settlement_admission import (
     reserve_admission as reserve_admission,
     _pending_tails as _pending_tails,
@@ -34,7 +36,7 @@ from .settlement_admission import (
 )
 from .settlement_contracts import (
     CleanupDiagnosticReadUnavailable, OperationSettlementConflict, OperationSettlementFenced,
-    OperationSettlementPending, SettlementIntent, _freeze, same_intent, thaw, classify_failure,
+    OperationSettlementPending, SettlementIntent, _freeze, same_intent as same_intent, thaw, classify_failure,
 )
 
 from .settlement_resource_evidence import (
@@ -47,6 +49,8 @@ from .settlement_resource_evidence import (
 from .settlement_status import count_owned_responsibilities, project_runtime_status, runtime_error_codes
 
 logger = logging.getLogger(__name__)
+# 协调器提供唯一的状态与可替换入口，步骤模块经参数使用原绑定。
+_OWNER = sys.modules[__name__]
 
 
 @dataclass(eq=False)
@@ -359,150 +363,16 @@ def _check_carrier_health():
 
 
 def _submit_once(item):
-    try:
-        with _operation_deadline() as deadline:
-            receipt = item._submit(item.intent, deadline)
-        if not isinstance(receipt, Mapping):
-            raise OperationSettlementPending("settlement_receipt_missing")
-        if str(receipt.get("transition_id", "")) != item.intent.transition_id:
-            raise OperationSettlementConflict("settlement_receipt_identity_mismatch")
-        if receipt.get("request_digest", item.intent.request_digest) != item.intent.request_digest:
-            raise OperationSettlementConflict("settlement_receipt_digest_mismatch")
-        frozen = _freeze(receipt)
-    except Exception as exc:
-        with _CONDITION:
-            item.inflight = False
-            _failure(item, exc)
-            _update_admission()
-            _CONDITION.notify_all()
-        if isinstance(exc, (OperationSettlementConflict, OperationSettlementFenced)):
-            raise
-        raise OperationSettlementPending("operation_settlement_pending") from None
-    with _CONDITION:
-        item._receipt = frozen
-        item._blocked_error = ""
-        item._reconcile_required = False
-        item._durable_pending = getattr(item.execution, "settlement_domain", None) is not None
-        item.error_code = ""
-        item.inflight = False
-        item.next_attempt = 0.0
-        _update_admission()
-        _CONDITION.notify_all()
-    return thaw(frozen)
+    return settlement_transitions._submit_once(_OWNER, item)
 
 
 def settle(execution, intent, submit):
-    if not isinstance(intent, SettlementIntent):
-        raise TypeError("settle requires a sealed intent")
-    retry_resources = False
-    durable_retry = None
-    # 首次移交前核实账号范围，避免健康请求在每次正常移交时先采到一次全局关闭。
-    with _LOCK:
-        original = _find(execution)
-        scope = _local_account_scope(original, intent) if original and original.intent is None else None
-        resource_generation = original._resource_generation if original is not None else None
-    scope_error = ""
-    if scope is not None:
-        try:
-            if not _scope_in_storage(original, scope):
-                scope = None
-        except Exception:
-            # 隔离证据读取失败时保守阻止其他准入，原任务仍应正常提交回执。
-            scope_error = original._scope_error
-            scope = None
-    with _CONDITION:
-        item = _find(execution)
-        if item is None:
-            raise OperationSettlementFenced("settlement_responsibility_missing")
-        if item.intent is not None and not same_intent(item.intent, intent):
-            raise OperationSettlementConflict("settlement_intent_conflict")
-        rollback = intent.payload.get("subtype") == "unstarted_rollback"
-        if rollback and item._callback_started:
-            raise OperationSettlementConflict("settlement_callback_already_started")
-        for name in ("permit_id", "execution_id"):
-            if str(intent.origin.get(name, "")) != str(item.ticket.get(name, "")):
-                raise OperationSettlementFenced("settlement_origin_mismatch")
-        if item.inflight:
-            raise OperationSettlementPending("operation_settlement_pending")
-        if item._receipt is not None:
-            if not item._blocked_error:
-                return thaw(item._receipt)
-            # Explicit repeated same-intent confirmation is the only local
-            # rearm boundary; it never invokes a business callback.
-            item._blocked_error = ""
-            item.error_code = ""
-            item.next_attempt = 0.0
-            retry_resources = True
-            durable_retry = item._blocked_cleanup
-        if item._disposition is not None and item._blocked_error in _PERMANENT_CODES:
-            # Supersession grants resource authority, never a terminal receipt.
-            # Explicit same-intent confirmation may retry only that cleanup.
-            item._blocked_error = ""
-            item.error_code = ""
-            item.next_attempt = 0.0
-            retry_resources = True
-        if item._disposition is not None and not retry_resources:
-            raise OperationSettlementFenced("settlement_original_intent_superseded")
-        if item.intent is None:
-            item.intent, item._submit = intent, submit
-            item._account_scope = scope if item._resource_generation == resource_generation else None
-            item._scope_error = scope_error or item._scope_error
-        if rollback:
-            # Winning this lock proves the callback has never started and
-            # irrevocably closes its admission, including a cancelled future.
-            item.callback_exited = True
-        precleanup = _precleanup_pending(item)
-        if precleanup and item._blocked_error in _PERMANENT_CODES:
-            item._blocked_error = ""
-            item.error_code = ""
-            item.next_attempt = 0.0
-            retry_resources = True
-        if precleanup and not retry_resources:
-            item.stage = "resources"
-            item.error_code = item._blocked_error or "settlement_cleanup_pending"
-            _update_admission()
-            _CONDITION.notify_all()
-            raise OperationSettlementPending("operation_settlement_pending")
-        if not retry_resources:
-            item._blocked_error = ""
-            item.inflight = True
-            item.stage = "settlement"
-            _update_admission()
-            _CONDITION.notify_all()
-    if retry_resources:
-        if durable_retry is not None:
-            try:
-                retry_cleanup(domain=execution.settlement_domain, identity=durable_retry)
-            except Exception as exc:
-                with _CONDITION:
-                    _failure(item, exc)
-                    _update_admission()
-                raise OperationSettlementPending("operation_settlement_pending") from None
-            item._blocked_cleanup = None
-        _progress(item)
-        if item._disposition is not None:
-            raise OperationSettlementFenced("settlement_original_intent_superseded")
-        if item.error_code or item._receipt is None:
-            raise OperationSettlementPending("operation_settlement_pending")
-        return item.receipt
-    return _submit_once(item)
+    return settlement_transitions.settle(_OWNER, execution, intent, submit)
 
 
 def cleanup_handoff_ready(ticket):
     """Prove local ownership transfer for this exact persisted obligation."""
-    if not isinstance(ticket, Mapping):
-        return False
-    identity = SimpleNamespace(permit_id=ticket.get("permit_id", ""),
-                               execution_id=ticket.get("execution_id", ""),
-                               settlement_domain=SimpleNamespace(domain_id=ticket.get("domain_id", "")))
-    with _LOCK:
-        item = _find(identity)
-        if item is None or not _has_authority(item) or not item.callback_exited or item.callback_active:
-            return False
-        if ticket.get("ticket_id") and ticket.get("ticket_id") != item.ticket.get("ticket_id"):
-            return False
-        return (all(_lease_confirmed(lease) for lease, _ in item._leases)
-                and all(not cleanup.blocking or _cleanup_confirmed(cleanup) for cleanup in item._cleanups))
+    return settlement_cleanup.cleanup_handoff_ready(_OWNER, ticket)
 
 
 def _has_authority(item):
@@ -511,64 +381,19 @@ def _has_authority(item):
 
 def superseded_handoff_ready(origin):
     """Prove actors stopped while leaving final-token authority to storage."""
-    if not isinstance(origin, Mapping):
-        return False
-    identity = SimpleNamespace(
-        permit_id=origin.get("permit_id", ""), execution_id=origin.get("execution_id", ""),
-        settlement_domain=SimpleNamespace(domain_id=origin.get("domain_id", "")))
-    with _LOCK:
-        item = _find(identity)
-        if item is None or item.intent is None or not item.callback_exited or item.callback_active:
-            return False
-        if origin.get("ticket_id") != item.ticket.get("ticket_id"):
-            return False
-        for key in ("run_uuid", "run_id", "task_id", "domain_id"):
-            if key in item.intent.origin and origin.get(key) != item.intent.origin[key]:
-                return False
-        if origin.get("transition_id", item.intent.transition_id) != item.intent.transition_id:
-            return False
-        if origin.get("request_digest", item.intent.request_digest) != item.intent.request_digest:
-            return False
-        return all(not cleanup.blocking or _cleanup_confirmed(cleanup) for cleanup in item._cleanups)
+    return settlement_cleanup.superseded_handoff_ready(_OWNER, origin)
 
 
 def _run_cleanups(item, *, before_transition):
-    if (before_transition and item.intent is not None
-            and item.intent.origin.get("lease_requirement") == "step_release_unconfirmed"):
-        for lease, kind in item._leases:
-            if kind != "step" or _lease_confirmed(lease):
-                continue
-            _call_cleanup(lease.release)
-            if not _lease_confirmed(lease):
-                raise OperationSettlementPending("settlement_step_scope_unconfirmed")
-    for cleanup in item._cleanups:
-        if cleanup.before_transition != before_transition or _cleanup_confirmed(cleanup):
-            continue
-        result = _call_cleanup(cleanup.handle.release)
-        if not _confirmed(cleanup.handle, result):
-            raise OperationSettlementPending("settlement_cleanup_unconfirmed")
-        with _LOCK:
-            cleanup.confirmed = True
+    return settlement_cleanup._run_cleanups(_OWNER, item, before_transition=before_transition)
 
 
 def release_eligible(execution):
-    with _LOCK:
-        item = _find(execution)
-        return bool(item is not None and item.callback_exited and not item.callback_active
-                    and _has_authority(item) and not item.inflight
-                    and not item.error_code and not _resources_pending(item))
+    return settlement_cleanup.release_eligible(_OWNER, execution)
 
 
-def request_release(execution, *, reason="worker_exit"):
-    with _CONDITION:
-        item = _find(execution)
-        if item is None:
-            return False
-        item.release_requested = True
-        item.reason = str(reason)
-        _update_admission()
-        _CONDITION.notify_all()
-        return item.released
+def request_release(execution, *, reason='worker_exit'):
+    return settlement_cleanup.request_release(_OWNER, execution, reason=reason)
 
 
 def _release_execution(execution, reason, deadline):
@@ -578,220 +403,19 @@ def _release_execution(execution, reason, deadline):
 
 
 def _call_cleanup(method, receipt=None):
-    parameters = inspect.signature(method).parameters
-    keywords = any(item.kind == inspect.Parameter.VAR_KEYWORD for item in parameters.values())
-    with _operation_deadline() as deadline:
-        kwargs = {"deadline": deadline} if "deadline" in parameters or keywords else {}
-        if receipt is not None and ("receipt" in parameters or keywords):
-            kwargs["receipt"] = receipt
-        return method(**kwargs)
+    return settlement_cleanup._call_cleanup(_OWNER, method, receipt)
 
 
 def _join_lease(lease):
-    heartbeat = vars(lease).get("_heartbeat_thread")
-    if heartbeat is not None and heartbeat is not threading.current_thread():
-        with _operation_deadline() as deadline:
-            heartbeat.join(max(0.0, deadline - time.monotonic()))
+    return settlement_cleanup._join_lease(_OWNER, lease)
 
 
 def _reconcile_once(item):
-    domain = getattr(item.execution, "settlement_domain", None)
-    if domain is None:
-        raise OperationSettlementFenced("settlement_original_domain_missing")
-    _run_cleanups(item, before_transition=True)
-    _run_cleanups(item, before_transition=False)
-    from core.storage.operations import settlements
-    with _operation_deadline() as deadline:
-        disposition = settlements.reconcile_superseded(item.intent, domain=domain, deadline=deadline)
-    if not isinstance(disposition, Mapping):
-        raise OperationSettlementPending("settlement_supersession_unproved")
-    if disposition.get("disposition_kind") == "original_receipt":
-        receipt = disposition.get("receipt")
-        if (not isinstance(receipt, Mapping)
-                or receipt.get("transition_id") != item.intent.transition_id
-                or receipt.get("request_digest", item.intent.request_digest) != item.intent.request_digest):
-            raise OperationSettlementConflict("settlement_receipt_identity_mismatch")
-        with _LOCK:
-            item._receipt = _freeze(receipt)
-            item._durable_pending = True
-    else:
-        result = disposition.get("result")
-        if (disposition.get("disposition_kind") != "live_superseded"
-                or disposition.get("original_intent_committed") is not False
-                or not isinstance(result, Mapping)
-                or result.get("original_intent_committed") is not False
-                or not result.get("event_uuid")
-                or disposition.get("transition_id", result.get("transition_id")) != item.intent.transition_id
-                or disposition.get("request_digest", result.get("request_digest")) != item.intent.request_digest
-                or disposition.get("lease_disposition", result.get("lease_disposition")) != "exact_original_token_absent"
-                or result.get("resource_disposition") not in {"no_blocking_resources", "cleanup_pending"}):
-            raise OperationSettlementConflict("settlement_supersession_proof_mismatch")
-        for key in ("domain_id", "permit_id", "execution_id", "ticket_id", "run_id", "run_uuid"):
-            if key in item.intent.origin and str(disposition.get(key, "")) != str(item.intent.origin[key]):
-                raise OperationSettlementConflict("settlement_supersession_identity_mismatch")
-        with _LOCK:
-            item._disposition = _freeze(disposition)
-            item._durable_pending = result["resource_disposition"] != "no_blocking_resources"
-    with _LOCK:
-        item._reconcile_required = False
-        item.error_code = ""
-        item.next_attempt = 0.0
+    return settlement_transitions._reconcile_once(_OWNER, item)
 
 
 def _progress(item):
-    with _CONDITION:
-        if item.released or item.inflight or item.next_attempt > time.monotonic():
-            return
-        if item._blocked_error:
-            return
-        if item._reconcile_required:
-            if not item.callback_exited or item.callback_active:
-                return
-            item.inflight = True
-            action = "reconcile"
-        elif _precleanup_pending(item):
-            if not item.callback_exited or item.callback_active:
-                return
-            item.inflight = True
-            action = "precleanup"
-        elif item.intent is not None and not _has_authority(item):
-            item.inflight = True
-            action = "submit"
-        elif _has_authority(item) and item.callback_exited and not item.callback_active:
-            item.inflight = True
-            action = "cleanup"
-        else:
-            return
-    if action == "submit":
-        try:
-            _submit_once(item)
-        except (OperationSettlementPending, OperationSettlementConflict, OperationSettlementFenced):
-            pass
-        return
-    try:
-        if action == "reconcile":
-            _reconcile_once(item)
-            return
-        if action == "precleanup":
-            _run_cleanups(item, before_transition=True)
-            with _CONDITION:
-                item.error_code = ""
-                item.stage = "settlement"
-                item.next_attempt = 0.0
-            return
-        # Callback exit transfers handle ownership before the carrier touches
-        # lease heartbeat or pending step release.
-        for lease, kind in item._leases:
-            if _lease_confirmed(lease):
-                continue
-            if kind == "final":
-                method_name = "mark_release_confirmed" if item._receipt is not None else "mark_disposition_confirmed"
-                method = getattr(lease, method_name, None)
-                if method is None:
-                    raise OperationSettlementPending("settlement_final_scope_unconfirmed")
-                if item._receipt is not None:
-                    _call_cleanup(method, receipt=item.receipt)
-                else:
-                    with _operation_deadline():
-                        method(item.disposition)
-            else:
-                result = _call_cleanup(lease.release)
-            _join_lease(lease)
-            if not _lease_confirmed(lease):
-                raise OperationSettlementPending("settlement_scope_unconfirmed")
-        _run_cleanups(item, before_transition=False)
-        domain = getattr(item.execution, "settlement_domain", None)
-        if domain is not None:
-            from core.storage.operations import settlements
-            if (item._disposition is not None
-                    and thaw(item._disposition).get("result", {}).get("resource_disposition") == "cleanup_pending"):
-                # A superseded disposition may have been created while an
-                # original resource was still reconciliation_required.
-                # Readback is pure and lets storage append the exact resource
-                # confirmation after its own lock/CAS proof.
-                with _operation_deadline() as deadline:
-                    refreshed = settlements.reconcile_superseded(item.intent, domain=domain, deadline=deadline)
-                if isinstance(refreshed, Mapping) and refreshed.get("disposition_kind") == "live_superseded":
-                    with _LOCK:
-                        item._disposition = _freeze(refreshed)
-            if item._receipt is not None:
-                with _operation_deadline() as deadline:
-                    handoff = settlements.mark_cleanup_handoff(item.ticket, domain=domain, deadline=deadline)
-                if not handoff:
-                    raise OperationSettlementPending("settlement_cleanup_handoff_unconfirmed")
-                with _operation_deadline() as deadline:
-                    cleanup_outcome = settlements.run_cleanup_once(
-                        domain=domain, deadline=deadline, permit_id=item.execution.permit_id,
-                        execution_id=item.execution.execution_id)
-                with _LOCK:
-                    cleanup_result = _cleanup_failure_result(cleanup_outcome)
-                    if (_record_cleanup_result(domain, cleanup_result, scoped=True)
-                            and cleanup_result.get("blocks_permit", True)):
-                        item._durable_pending = True
-                        item.error_code = cleanup_result.get("error_code") or "settlement_storage_unavailable"
-                        item._blocked_error = item.error_code if cleanup_result.get("blocked") else ""
-                        item._blocked_cleanup = (_freeze(cleanup_result["identity"])
-                                                 if item._blocked_error and cleanup_result.get("identity") else None)
-                        item.attempts += 1
-                        item.next_attempt = time.monotonic() + float(cleanup_result.get("retry_after_seconds") or .2)
-                        return
-                    if cleanup_result is None:
-                        detail = _SCAN_DIAGNOSTICS.get(domain.domain_id, {})
-                        identity = detail.get("identity") or {}
-                        if (not detail.get("requires_domain_scan")
-                                and _SCAN_BLOCKED.get(domain.domain_id) not in _PERMANENT_CODES
-                                and (not detail.get("durable")
-                                     or (identity.get("permit_id") == item.execution.permit_id
-                                         and identity.get("execution_id") == item.execution.execution_id))):
-                            # Owned compensation remains allowed after owner
-                            # loss. Its successful scoped DB read can retire a
-                            # transport failure without reopening domain scans.
-                            _clear_scan_diagnostic(domain)
-            with _operation_deadline() as deadline:
-                blocks = settlements.cleanup_blocks_permit(item.execution.permit_id, item.execution.execution_id,
-                                                          domain=domain, deadline=deadline)
-            with _LOCK:
-                item._durable_pending = bool(blocks)
-            if blocks:
-                with _CONDITION:
-                    if _scope_is_proven(item):
-                        # 原许可继续等待剩余回执动作，独立账号仍可按范围认领。
-                        item.next_attempt = time.monotonic() + 0.05
-                        return
-                raise OperationSettlementPending("settlement_durable_cleanup_pending")
-        with _CONDITION:
-            item.inflight = False
-            item.error_code = ""
-            item.stage = "permit"
-            eligible = item.release_requested and release_eligible(item.execution)
-            item._release_inflight = eligible
-            _update_admission()
-        if eligible:
-            with _operation_deadline() as deadline:
-                _release_execution(item.execution, item.reason, deadline)
-            if not getattr(item.execution, "released", False):
-                code = getattr(item.execution, "_permit_release_error_code", "")
-                if code in _PERMANENT_CODES:
-                    with _LOCK:
-                        item.error_code = code
-                        item._blocked_error = code
-                        item.attempts += 1
-                    raise OperationSettlementPending("settlement_permit_unconfirmed")
-                raise OperationSettlementPending("settlement_permit_unconfirmed")
-            with _CONDITION:
-                item.released = True
-                item.stage = "released"
-                _EXPECTED.discard(_key(item.execution, item.ticket))
-    except Exception as exc:
-        with _CONDITION:
-            if not item._blocked_error:
-                _failure(item, exc)
-    finally:
-        with _CONDITION:
-            item.inflight = False
-            item._release_inflight = False
-            _update_admission()
-            _CONDITION.notify_all()
+    return settlement_cleanup._progress(_OWNER, item)
 
 
 def active_counts():
