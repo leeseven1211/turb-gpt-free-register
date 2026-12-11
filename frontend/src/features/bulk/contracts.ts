@@ -1,8 +1,9 @@
-import type { BulkApi, BulkRecord } from '../../api/bulk';
-export type { BulkApi, BulkRecord } from '../../api/bulk';
+import type { BulkApi, BulkId, BulkRecord } from '../../api/bulk';
 import type {AccountQueryAdapter,AccountQuerySpec} from '../accounts/queryAdapter';
 
-export type BulkId=string;
+export { bulkId } from '../../api/bulk';
+export type { BulkApi, BulkId, BulkRecord } from '../../api/bulk';
+
 export interface BulkNavigation {
   tab:'bulk';view:'list'|'create'|'detail';batch_id?:BulkId;round_id?:BulkId;result_state?:string;
   cursor?:string;q?:string;reason_code?:string;operation?:string;state?:string;created_from?:string;created_to?:string;
@@ -46,10 +47,6 @@ export interface BulkDetailDependencies {api:BulkApi;intents:BulkIntentClient;ca
 export interface BulkPageDependencies extends BulkCreateDependencies {
   onNavigation(navigation:BulkNavigation,mode:'push'|'replace'):void;
   isVisible?():boolean;
-}
-export function bulkId(value:unknown):BulkId {
-  if(typeof value!=='string'||!/^[1-9]\d*$/.test(value))throw new Error('任务标识无效');
-  return value;
 }
 export function bulkObject(value:unknown):BulkRecord {
   if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('服务端响应格式无效');

@@ -1,4 +1,10 @@
 export type BulkRecord = Record<string, unknown>;
+export type BulkId = string;
+
+export function bulkId(value: unknown): BulkId {
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) throw new Error('任务标识无效');
+  return value;
+}
 export interface BulkApi {
   request<T = BulkRecord>(path: string, options?: RequestInit): Promise<T>;
 }

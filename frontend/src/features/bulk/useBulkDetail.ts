@@ -1,4 +1,5 @@
 import {computed, onScopeDispose, ref, shallowRef, watch} from 'vue';
+import {requestBulkBatchDetail, requestBulkBatchReport, requestBulkBatchRounds, requestBulkBatchTargets} from '../../api/bulkDetail';
 import {bulkId, type BulkDetailDependencies, type BulkNavigation, type BulkPageData, type BulkRecord} from './contracts';
 import type {AccountQuerySpec} from '../accounts/queryAdapter';
 import {object, countsOf, operationKey, operationNames, targetId} from './bulkDetailPresentation';
@@ -35,8 +36,6 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
     if(kinds.includes('targets')){targetsPending=null;targetsPendingKey='';}
     if(kinds.includes('report')){reportPending=null;reportPendingKey='';}
   }
-  function params() {const p=new URLSearchParams({view:navigation.value.round_id?'round':'current'});if(navigation.value.round_id)p.set('round_id',bulkId(navigation.value.round_id));return p;}
-  function path(suffix='') {return `/batches/${bulkId(navigation.value.batch_id)}${suffix}`;}
   function message(cause: unknown) {return cause instanceof Error?cause.message:String(cause);}
   function mergeRounds(items: unknown) {
     const merged=new Map(rounds.value.map(round=>[bulkId(round.id),round]));
@@ -64,8 +63,11 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
     if(targetsPending&&targetsPendingKey===key){if(!silent)targetsLoading.value=true;return targetsPending;}
     const request=begin('targets');targetsLoading.value=!silent||!targets.value;if(!silent)targetError.value='';
     const pending=(async()=>{
-      try {const p=params();p.set('page_size','50');if(navigation.value.cursor)p.set('cursor',navigation.value.cursor);if(navigation.value.result_state)p.set('state[]',navigation.value.result_state);
-        const data=await deps.api.request<BulkPageData>(`${path('/targets')}?${p}`,{signal:request.controller.signal});
+      try {
+        const {batch_id, round_id, cursor, result_state} = navigation.value;
+        const data = await requestBulkBatchTargets<BulkPageData>(
+          deps.api, {batchId: batch_id, roundId: round_id, cursor, resultState: result_state}, request.controller.signal,
+        );
         if(valid('targets',request)){targetError.value='';for(const row of data.items)targetId(row);targets.value=data;}
       }catch(cause){if(valid('targets',request))targetError.value=message(cause);}finally{if(valid('targets',request))targetsLoading.value=false;}
     })();
@@ -88,7 +90,10 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
     let pending!:Promise<void>,tracked!:Promise<void>;
     pending=(async()=>{
       try {
-        const data=await deps.api.request<BulkRecord>(`${path('/report')}?${params()}`,{signal:request.controller.signal});
+        const {batch_id, round_id} = navigation.value;
+        const data = await requestBulkBatchReport(
+          deps.api, {batchId: batch_id, roundId: round_id}, request.controller.signal,
+        );
         if(!valid('report',request))return;
         report.value=data;reportError.value='';reportControlRevision=requestedRevision;
         const nowComplete=ended.value || object(detail.value?.selected_round).state==='completed';
@@ -125,7 +130,12 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
     if(disposed || !visible.value || navigation.value.view!=='detail' || !navigation.value.batch_id)return;
     const showLoading=force||!detail.value;
     const request=begin('detail');loading.value=showLoading;if(force)error.value='';
-    try {const data=await deps.api.request<BulkRecord>(`${path()}?${params()}`,{signal:request.controller.signal});if(!valid('detail',request))return;
+    try {
+      const {batch_id, round_id} = navigation.value;
+      const data = await requestBulkBatchDetail(
+        deps.api, {batchId: batch_id, roundId: round_id}, request.controller.signal,
+      );
+      if(!valid('detail',request))return;
       error.value='';const previousRevision=detail.value?.summary_revision;detail.value=data;mergeRounds(data.rounds_head);if(data.selected_round)mergeRounds([data.selected_round]);
       if(!roundsStarted)roundsCursor.value=typeof data.rounds_next_cursor==='string'?data.rounds_next_cursor:null;
       if(pendingRound.value){
@@ -148,7 +158,10 @@ export function useBulkDetail(getNavigation: () => BulkNavigation, deps: BulkDet
   }
   async function moreRounds() {
     if(!visible.value || navigation.value.view!=='detail' || !roundsCursor.value||roundsLoading.value)return;const request=begin('rounds');roundsLoading.value=true;
-    try {const p=new URLSearchParams({page_size:'20',cursor:roundsCursor.value});const data=await deps.api.request<BulkPageData>(`${path('/rounds')}?${p}`,{signal:request.controller.signal});
+    try {
+      const data = await requestBulkBatchRounds<BulkPageData>(
+        deps.api, navigation.value.batch_id, roundsCursor.value, request.controller.signal,
+      );
       if(valid('rounds',request)){mergeRounds(data.items);roundsCursor.value=data.page.has_more?data.page.next_cursor||null:null;roundsStarted=true;}
     }catch(cause){if(valid('rounds',request)){const msg=message(cause);deps.callbacks.notify(/失败|错误/.test(msg)?msg:`加载更多轮次失败：${msg}`);}}finally{if(valid('rounds',request))roundsLoading.value=false;}
   }

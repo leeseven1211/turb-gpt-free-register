@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
+import {flushPromises, mount} from '@vue/test-utils';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {tasksApi, type DiagnosticDetailRef} from '../../api/tasks';
+import {tasksApi, type DiagnosticDetailRef, type DiagnosticItemPage} from '../../api/tasks';
 import {actionFacts} from './diagnostic';
+import DiagnosticItems from './detail/DiagnosticItems.vue';
 
 afterEach(() => vi.restoreAllMocks());
 describe('诊断事实与分页明细', () => {
@@ -33,5 +35,33 @@ describe('诊断事实与分页明细', () => {
     ]);
     expect(first.items).toEqual([{task_id: '9007199254740997', run_id: '9007199254740998', ordinal: 0}]);
     expect(second).toMatchObject({items: [{ordinal: 25}], total: 10000, offset: 25, next_offset: 50});
+  });
+  it('更换运行后只展示当前引用，旧读取即使返回也不覆盖', async () => {
+    const first: DiagnosticDetailRef = {kind: 'task_results', task_id: '51', run_id: '52'};
+    const current: DiagnosticDetailRef = {...first, run_id: '53'};
+    let finishOld!: (result: DiagnosticItemPage) => void;
+    const oldResponse = new Promise<DiagnosticItemPage>(resolve => { finishOld = resolve; });
+    const read = vi.spyOn(tasksApi, 'diagnosticItems')
+      .mockReturnValueOnce(oldResponse)
+      .mockResolvedValueOnce({offset: 0, total: 1, next_offset: null, items: [{key: '当前结果'}]});
+    const wrapper = mount(DiagnosticItems, {props: {detailRef: first}});
+    try {
+      const details = wrapper.get('details');
+      details.element.open = true;
+      await details.trigger('toggle');
+      expect(read).toHaveBeenCalledTimes(1);
+      const oldSignal = read.mock.calls[0]?.[3];
+
+      await wrapper.setProps({detailRef: current});
+      await flushPromises();
+      expect(oldSignal?.aborted).toBe(true);
+      expect(read).toHaveBeenLastCalledWith(current, 0, 25, expect.any(AbortSignal));
+      expect(wrapper.text()).toContain('当前结果');
+
+      finishOld({offset: 0, total: 1, next_offset: null, items: [{key: '迟到结果'}]});
+      await flushPromises();
+      expect(wrapper.text()).toContain('当前结果');
+      expect(wrapper.text()).not.toContain('迟到结果');
+    } finally { wrapper.unmount(); }
   });
 });
