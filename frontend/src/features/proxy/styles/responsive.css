@@ -1,0 +1,38 @@
+@media (max-width: 680px) {
+  .pt-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pt-summary > div {
+    padding: 10px 12px;
+  }
+  .pt-summary strong {
+    font-size: 17px;
+  }
+  .pt-toolbar .pt-mobile-filter {
+    display: inline-flex;
+  }
+  .pt-view-tabs button {
+    padding: 8px;
+    min-height: 40px;
+  }
+  .pt-detail-dialog {
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 24px);
+  }
+  .pt-detail-fields > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .pt-detail-head,
+  .pt-detail-fields {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .pt-country-summary {
+    padding: 12px;
+  }
+  .pt-filter-field input,
+  .pt-filter-field select {
+    font-size: 16px;
+  }
+}

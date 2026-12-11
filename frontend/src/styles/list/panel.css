@@ -1,0 +1,107 @@
+/*
+ * 共享列表外观：所有列表页使用同一套面板、工具栏、表格、状态行、徽章与行内操作。
+ * 页面只补充列宽和本页特有的单元格内容，不再重复定义这些基础样式。
+ */
+
+/* Panel ------------------------------------------------------------------- */
+.ui-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-color-surface);
+  box-shadow: var(--ui-shadow-sm);
+  overflow: hidden;
+}
+
+/* Toolbar: count and active filters on the left, actions on the right. */
+.ui-list-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: 52px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--ui-color-border);
+  background: var(--ui-color-surface);
+  flex: 0 0 auto;
+}
+
+.ui-list-toolbar__main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ui-list-toolbar__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.ui-list-count {
+  flex: none;
+  color: var(--ui-color-text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ui-list-count small {
+  margin-left: 8px;
+  color: var(--ui-color-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ui-list-note {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ui-color-border);
+  color: var(--ui-color-text-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/* Bulk actions for the current selection sit directly under the toolbar. */
+.ui-list-bulkbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ui-color-brand) 18%, var(--ui-color-surface));
+  background: var(--ui-color-brand-soft);
+  flex: 0 0 auto;
+}
+
+.ui-list-bulkbar__count {
+  margin-right: 4px;
+  color: var(--ui-color-brand);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* Feedback strip under the toolbar. */
+.ui-list-feedback {
+  margin: 10px 14px 0;
+  padding: 9px 12px;
+  border: 1px solid var(--ui-color-success-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-success-soft);
+  color: var(--ui-color-text);
+  overflow-wrap: anywhere;
+}
+
+.ui-list-feedback.is-error {
+  border-color: var(--ui-color-danger-border);
+  background: var(--ui-color-danger-soft);
+}

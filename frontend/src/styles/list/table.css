@@ -1,0 +1,204 @@
+/* Table ------------------------------------------------------------------- */
+.ui-table-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-color-border-strong) transparent;
+}
+
+.ui-table-scroll:focus-visible {
+  outline: 2px solid var(--ui-color-brand);
+  outline-offset: -2px;
+}
+
+.ui-table {
+  width: var(--ui-table-width, 100%);
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  color: var(--ui-color-text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.ui-table th {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--ui-color-border);
+  background: var(--ui-color-surface-subtle, #f8fafc);
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+  font-weight: 620;
+  font-stretch: 94%;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-table td {
+  height: 52px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ui-color-border);
+  background: var(--ui-color-surface, #ffffff);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+  transition: background .12s ease;
+}
+
+.ui-table tbody tr:last-child td { border-bottom: 0; }
+.ui-table tbody tr:hover > td { background: var(--ui-color-surface-subtle, #f8f9fb); }
+.ui-table tbody tr.is-selected > td { background: var(--ui-color-brand-soft, #f1f1ff); }
+.ui-table tbody tr.is-selected:hover > td { background: #e8e9fe; }
+
+.ui-table :is(th, td).ui-col-check { width: 44px; padding-inline: 14px 0; }
+
+.ui-table input[type="checkbox"] {
+  display: block;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--ui-color-brand);
+  cursor: pointer;
+}
+.ui-table .ui-time { color: var(--ui-color-text-secondary); font-size: 12px; }
+
+/* 右侧固定操作列在桌面和平板横向滚动时保持吸边可达（手机端切换卡片后释放）。 */
+@media (min-width: 681px) {
+  .ui-table--sticky-end :is(th, td):last-child {
+    position: sticky;
+    right: 0;
+    border-left: 1px solid var(--ui-color-border);
+    box-shadow: -6px 0 12px -6px rgba(15, 23, 42, 0.08);
+  }
+
+  .ui-table--sticky-end td:last-child {
+    z-index: 4;
+    background: var(--ui-color-surface, #ffffff);
+  }
+
+  .ui-table--sticky-end tbody tr:hover > td:last-child {
+    background: var(--ui-color-surface-subtle, #f8f9fb);
+  }
+
+  .ui-table--sticky-end tbody tr.is-selected > td:last-child {
+    background: var(--ui-color-brand-soft, #f1f1ff);
+  }
+
+  .ui-table--sticky-end tbody tr.is-selected:hover > td:last-child {
+    background: #e8e9fe;
+  }
+
+  .ui-table--sticky-end th:last-child,
+  .ui-table--sticky-end thead th:last-child {
+    top: 0;
+    z-index: 12;
+    background: var(--ui-color-surface-subtle, #f8fafc);
+  }
+
+  .ui-table--sticky-end .ui-table__state-row td:last-child {
+    position: static;
+    border-left: 0;
+    box-shadow: none;
+    background: var(--ui-color-surface, #ffffff);
+  }
+}
+
+/* Column resize handle, shared by every resizable table. */
+.ui-table__resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 1;
+  width: 9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize !important;
+  touch-action: none;
+}
+
+.ui-table__resize::after {
+  content: "";
+  position: absolute;
+  top: 30%;
+  left: 4px;
+  height: 40%;
+  border-left: 1px solid var(--ui-color-border-strong);
+}
+
+.ui-table__resize:hover::after,
+.ui-table__resize:focus-visible::after { border-color: var(--ui-color-brand); }
+
+/* Empty / loading / error row. */
+.ui-table .ui-table__state-row td,
+.ui-table .ui-table__state-row:hover td {
+  height: auto;
+  padding: 0;
+  background: var(--ui-color-surface);
+}
+
+.ui-table-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 240px;
+  padding: 28px 20px;
+  text-align: center;
+  white-space: normal;
+}
+
+.ui-table-state strong { color: var(--ui-color-text); font-size: 14px; font-weight: 680; }
+.ui-table-state p { max-width: 460px; margin: 0; color: var(--ui-color-text-muted); font-size: 12.5px; line-height: 1.55; }
+.ui-table-state.is-error strong { color: var(--ui-color-danger); }
+
+.ui-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--ui-color-border);
+  border-top-color: var(--ui-color-brand);
+  border-radius: 50%;
+  animation: ui-spin .7s linear infinite;
+}
+
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+
+/* Status badge: one shape for every status in every list. */
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 1px 8px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-color-neutral-soft);
+  color: var(--ui-color-text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.ui-badge--success { background: var(--ui-color-success-soft); border-color: var(--ui-color-success-border); color: var(--ui-color-success); }
+.ui-badge--danger { background: var(--ui-color-danger-soft); border-color: var(--ui-color-danger-border); color: var(--ui-color-danger); }
+.ui-badge--warning { background: var(--ui-color-warning-soft); border-color: var(--ui-color-warning-border); color: var(--ui-color-warning); }
+.ui-badge--active { background: var(--ui-color-brand-soft); border-color: var(--a-200, #cfd0fa); color: var(--ui-color-brand); }

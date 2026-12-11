@@ -1,0 +1,102 @@
+.pt-filter-fields {
+  display: grid;
+  gap: 12px;
+}
+.pt-filter-field {
+  display: grid;
+  gap: 6px;
+}
+.pt-filter-field input,
+.pt-filter-field select {
+  width: 100%;
+  padding: 7px 9px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: 5px;
+}
+.pt-filter-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 300px;
+  overflow: auto;
+}
+.pt-filter-options button {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  text-align: left;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-color-text);
+  font-size: 13px;
+  transition: background .12s ease, color .12s ease;
+}
+.pt-filter-options button:hover {
+  background: var(--ui-color-surface-subtle);
+}
+.pt-filter-options button[aria-pressed='true'] {
+  background: var(--ui-color-brand-soft);
+  color: var(--ui-color-brand);
+  font-weight: 600;
+}
+.pt-detail-dialog {
+  max-width: min(820px, calc(100vw - 32px));
+  width: 820px;
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  border: 1px solid var(--ui-color-border-strong);
+  border-radius: 10px;
+  background: var(--ui-color-surface);
+  color: var(--ui-color-text);
+  overscroll-behavior: contain;
+  box-shadow: 0 20px 70px rgb(0 0 0 / 24%);
+  font: 13px/1.5 var(--ui-font-sans);
+}
+.pt-detail-dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+.pt-detail-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--ui-color-surface);
+  border-bottom: 1px solid var(--ui-color-border);
+}
+.pt-detail-head h3 {
+  font-size: 16px;
+  margin: 0;
+}
+.pt-detail-fields {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 4px 18px 16px;
+}
+.pt-detail-fields > div {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ui-color-border);
+}
+.pt-detail-fields dt {
+  color: var(--ui-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.pt-detail-fields dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pt-detail-fields > div:last-child {
+  border-bottom: 0;
+}
