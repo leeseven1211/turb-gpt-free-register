@@ -42,6 +42,8 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 
 跨表写入由当前业务操作持有事务。仓储按已有顺序加锁、读写，并使用调用方传来的连接。账号批量入队在同一次提交中完成阶段占用、批次和 Task/Run 写入，新增任务提交后才唤醒 worker。[账号批量受理](../../core/accounts/bulk_submission.py) · [账号受理仓储](../../core/storage/accounts/bulk_submission.py)
 
+批量投影在同一事务中读取变更证据、写入目标增量并更新轮次和批次汇总。批量重跑先读取候选并锁定需要收口的父任务，再通过原保存点创建 Run。注册补密码交接维护子任务投影，注册收口按当前账号事实核对父 Job、Run 和批次，沿用结算事务。[批量投影](../../core/storage/operations/bulk_projection.py) · [轮次与批次汇总](../../core/storage/operations/bulk_projection_summary.py) · [批量重跑](../../core/storage/operations/bulk_retry_tasks.py) · [重跑候选](../../core/storage/operations/bulk_retry_candidates.py) · [补密码交接](../../core/storage/operations/registration_completion.py) · [注册收口](../../core/storage/operations/registration_followup.py)
+
 执行许可仓储入口保留原连接配置、锁和进程状态。准入按冻结域领取许可，心跳和释放按同一执行身份处理，状态查询继续识别历史 scope。[许可入口](../../core/storage/operations/permits.py) · [准入](../../core/storage/operations/permit_admission.py) · [续租与释放](../../core/storage/operations/permit_release.py) · [状态读取](../../core/storage/operations/permit_reads.py)
 
 任务协调器持有一份原执行责任注册簿和共享锁。准入在仓储的认领事务中复核范围，事务提交后才登记本地责任。回执与资源交接使用原执行身份，域扫描与线程启停复用协调器的状态与排空预算。[结算入口](../../core/operations/settlement.py) · [准入](../../core/operations/settlement_admission.py) · [回执与对账](../../core/operations/settlement_transitions.py) · [启停](../../core/operations/settlement_lifecycle.py)
