@@ -51,15 +51,10 @@ def test_stale_record_preserves_raw_message_without_reasserting_old_cause():
     assert run == original
 
 
-def test_compatibility_sync_passes_optional_observation_to_owned_transaction(monkeypatch):
-    from unittest.mock import Mock
-    from core.storage.operations import projection, store
+def test_compatibility_sync_exports_account_projection():
+    from core.storage.operations import projection_account, store
 
-    sync = Mock()
-    monkeypatch.setattr(projection, "sync_account_task", sync)
-    observation = {"primary": {"reason_code": "internal.storage"}}
-    store.sync_account_task(7, diagnostic=observation)
-    sync.assert_called_once_with(7, diagnostic=observation)
+    assert store.sync_account_task is projection_account.sync_account_task
 
 
 def test_saved_progress_diagnostic_skips_legacy_failure_inference(monkeypatch):
