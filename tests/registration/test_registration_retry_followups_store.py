@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
+import threading
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -755,6 +756,7 @@ class RegistrationRetryFollowupsStoreTests(PostgresTestCase):
     def test_followup_collection_sql_is_constant_for_one_and_twenty_targets(self):
         api = self.api()
         execute = Cursor.execute
+        owner_thread = threading.get_ident()
         for offset, action in ((0, "plan_check"), (21, "codex"), (42, "twofa")):
             with self.subTest(action=action):
                 small = [self.spec(offset + 1, action)]
@@ -763,12 +765,15 @@ class RegistrationRetryFollowupsStoreTests(PostgresTestCase):
                 for specs in (small, large):
                     queries = []
                     def measured(cursor, query, *args, **kwargs):
-                        queries.append(str(query))
+                        # 补丁覆盖整个进程，只统计当前同步调用的 SQL。
+                        if threading.get_ident() == owner_thread:
+                            queries.append(str(query))
                         return execute(cursor, query, *args, **kwargs)
                     with patch.object(Cursor, "execute", measured):
                         replies = api.admit(specs)
                     self.assertTrue(all(row["accepted"] for row in replies.values()), replies)
                     counts.append(len(queries))
                 print(f"注册后处理{action}: 1目标SQL={counts[0]}, 20目标SQL={counts[1]}")
+                self.assertGreater(counts[0], 0, counts)
                 self.assertEqual(counts[0], counts[1], counts)
                 self.assertLessEqual(counts[1], 30, counts)
