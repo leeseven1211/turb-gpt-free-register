@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from psycopg import OperationalError
 from core.storage.operations import common as _common
 from core.storage.operations.settlement_identity import _json, _protocol, _thaw, _verify_domain_identity
+from core.storage.operations.settlement_run_log import TEAM_LOG_CURSOR
 
 
 _CLEANUP_SCAN_CURSORS: dict[str,int] = {}
@@ -145,6 +146,15 @@ def _claim_cleanup(*, domain, deadline=None, permit_id=None, execution_id=None):
         return None
 
 
+def _cleanup_detail(job, detail):
+    # 自动重试与显式重试都保留原始起点，写入未确认时不能推进到新文件尾。
+    if job.get('action_kind') == 'run_log':
+        original = _common._decode(job.get('disposition'))
+        if isinstance(original, Mapping) and TEAM_LOG_CURSOR in original:
+            return _json({**detail, TEAM_LOG_CURSOR: original[TEAM_LOG_CURSOR]})
+    return _json(detail)
+
+
 def _complete_cleanup(job, *, domain, error_code=None, deadline=None, disposition='done', detail=None,
                       retry_after_seconds=0.0):
     with _common.settlement_scope(domain, deadline=deadline):
@@ -156,7 +166,7 @@ def _complete_cleanup(job, *, domain, error_code=None, deadline=None, dispositio
                     disposition=%s::jsonb
                 WHERE id=%s AND domain_id=%s AND claim_token=%s AND state='claimed' RETURNING id''',
                 (disposition, error_code is None, error_code,
-                 max(0.0, min(5.0, float(retry_after_seconds))), _json(detail or {}),
+                 max(0.0, min(5.0, float(retry_after_seconds))), _cleanup_detail(job, detail or {}),
                  int(job['id']), domain.domain_id, str(job['claim_token'])))
             return cur.fetchone() is not None
 
@@ -253,8 +263,8 @@ def retry_cleanup(*, domain, identity, deadline=None):
                   AND execution_id=%s AND permit_id=%s AND action_kind=%s AND resource_identity=%s
                   AND state='reconciliation_required' AND claim_token IS NULL
                   AND disposition->>'retry_blocked'='true' RETURNING id''',
-                (_json({'retry_blocked': False, 'explicit_retry': True,
-                        'previous_error_code': job.get('last_error_code')}),
+                (_cleanup_detail(job, {'retry_blocked': False, 'explicit_retry': True,
+                                       'previous_error_code': job.get('last_error_code')}),
                  int(job['id']), domain.domain_id,
                  *(identity[key] for key in _CLEANUP_IDENTITY_FIELDS)))
             if cur.fetchone() is None:
