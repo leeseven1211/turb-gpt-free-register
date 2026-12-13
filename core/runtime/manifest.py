@@ -51,6 +51,8 @@ COMPONENTS = (
     ComponentSpec("bulk_workers", "service", "core.bulk_operations.service:start_workers"),
     ComponentSpec("butler_import_dispatcher", "service", "core.email.email_butler.manual_import:start_dispatcher",
                   stop_target="core.email.email_butler.manual_import:stop_dispatcher"),
+    ComponentSpec("team_maintenance", "service", "core.teams.maintenance:start",
+                  stop_target="core.teams.maintenance:stop"),
     ComponentSpec("recover_ready_dependencies", "recovery", "core.operations.reconciliation:recover_ready_dependencies", with_logger=True),
     ComponentSpec("recover_local_artifacts", "recovery", "core.operations.reconciliation:recover_local_artifacts", with_logger=True),
     ComponentSpec("sms_cancel_worker", "service", "core.sms.provider:start_cancel_worker"),

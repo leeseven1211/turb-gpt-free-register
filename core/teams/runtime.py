@@ -1,4 +1,4 @@
-"""Team 运行时登记；扫描与执行均由共享持久任务调度器承担。"""
+"""Team 运行时登记；出站维护由 Worker 承担，业务执行沿用统一调度器。"""
 from core.operations import task_gateway
 from core.teams import execution
 from core.teams.execution import recover_pending, register_handlers

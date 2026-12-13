@@ -5,153 +5,26 @@ from dataclasses import asdict, replace
 from importlib import import_module
 import logging
 from pathlib import Path
-from threading import Lock
 import time
 
 from .bindings import build_components
 from .bootstrap import RuntimeBootstrap
 from .composition import ComponentHooks, RuntimeController
 from .config_observer import create_config_observer
-from .context import RuntimeContext, RuntimeMode
-from .instance_owner import ExecutionOwner, OwnerError
+from .context import RuntimeContext
+from .heartbeat_binding import _HeartbeatBinding
+from .instance_owner import ExecutionOwner
 from .managed import ManagedRuntime
 from .finalizer import BoundedFinalizer
-from .manifest import COMPONENTS
 from .readiness import (compatibility_status, component_ready, execution_ready, remote_status,
                         REQUIRED_COMPONENTS, SETTLEMENT_COUNT_KEYS)
 
-_PRODUCERS = ('deactivation_scanner', 'at_refresher', 'codex_refresher', 'sub2api_sync',
-              'sub2api_monitor', 'c2a_monitor', 'auth_context_cleanup', 'task_retention',
-              'registration_proxy_backfill', 'sales_sync')
-_CLAIMERS = ('registration_dispatcher', 'operation_dispatcher', 'dependency_dispatcher',
-             'butler_import_dispatcher')
-_STOPS = {
- 'proxy_pool': 'core.proxy.pool:stop',
- 'projection_worker': 'core.operation_task_store:stop_projection_worker',
- 'bulk_workers': 'core.bulk_operations.service:stop_workers',
- 'sms_cancel_worker': 'core.sms.provider:stop_cancel_worker',
- 'deactivation_scanner': 'core.accounts.deactivation.mail_scan:stop_periodic_scanner',
- 'at_refresher': 'core.accounts.token_refresh:stop_periodic_refresher',
- 'codex_refresher': 'core.codex.token_refresh_service:stop_periodic_refresher',
- 'sub2api_sync': 'core.integrations.sub2api.jobs:stop_periodic_sync',
- 'sub2api_monitor': 'core.integrations.sub2api.monitor:stop_periodic_monitor',
- 'c2a_monitor': 'core.integrations.c2a.monitor:stop_periodic_monitor',
- 'sales_sync': 'core.sales.runtime:stop_periodic_sync',
- 'auth_context_cleanup': 'core.accounts.auth_context_cleanup:stop_periodic_cleanup',
- 'task_retention': 'core.operations.retention:stop_periodic_cleanup',
- 'registration_proxy_backfill': 'core.operations.reconciliation:stop_periodic_account_proxy_backfill',
- 'email_usage_reports': 'core.email.email_butler.usage_reports:stop_worker',
- 'email_service_sync': 'core.email.email_butler.service_facts:stop_worker',
-}
-_STATUS = {
- 'settlement': 'core.operations.settlement:runtime_status',
- 'proxy_pool': 'core.proxy.pool:worker_status',
- 'projection_worker': 'core.operation_task_store:projection_worker_status',
- 'registration_dispatcher': 'core.registration.service:dispatcher_status',
- 'operation_dispatcher': 'core.operations.task_gateway:dispatcher_status',
- 'dependency_dispatcher': 'core.operations.task_gateway:dependency_dispatcher_status',
- 'bulk_workers': 'core.bulk_operations.service:worker_status',
- 'butler_import_dispatcher': 'core.email.email_butler.manual_import:dispatcher_status',
- 'sms_cancel_worker': 'core.sms.provider:cancel_worker_status',
- 'deactivation_scanner': 'core.accounts.deactivation.mail_scan:scheduler_status',
- 'at_refresher': 'core.accounts.token_refresh:scheduler_status',
- 'codex_refresher': 'core.codex.token_refresh_service:scheduler_status',
- 'sub2api_sync': 'core.integrations.sub2api.jobs:scheduler_status',
- 'sub2api_monitor': 'core.integrations.sub2api.monitor:scheduler_status',
- 'c2a_monitor': 'core.integrations.c2a.monitor:scheduler_status',
- 'sales_sync': 'core.sales.runtime:periodic_sync_status',
- 'auth_context_cleanup': 'core.accounts.auth_context_cleanup:scheduler_status',
- 'task_retention': 'core.operations.retention:scheduler_status',
- 'registration_proxy_backfill': 'core.operations.reconciliation:account_proxy_backfill_status',
- 'email_usage_reports': 'core.email.email_butler.usage_reports:worker_runtime_status',
- 'email_service_sync': 'core.email.email_butler.service_facts:worker_runtime_status',
-}
+from .service_registry import _CLAIMERS, _PRODUCERS, _STATUS, _STOPS
 
 
 def _lookup(target):
     module, attr = target.split(':', 1)
     return getattr(import_module(module), attr)
-
-
-class _HeartbeatBinding:
-    """Allocate a durable generation only after the controller acquired owner."""
-    def __init__(self, context, owner, bootstrap, collector):
-        self.context, self.owner, self.bootstrap = context, owner, bootstrap
-        self.collector = collector
-        self.reporter = None
-        self.generation = None
-        self._pause_epoch = 0
-        self._epoch_lock = Lock()
-        self._settlement_refresh_pending = False
-
-    def owner_pause_changed(self):
-        with self._epoch_lock:
-            self._pause_epoch += 1
-        if self.reporter is not None:
-            self.reporter.request_refresh()
-
-    def _settlement_unblocked(self):
-        with self._epoch_lock:
-            self._settlement_refresh_pending = True
-        self.reporter.request_refresh()
-
-    def start(self):
-        from core.storage import postgres, runtime_workers
-        from .worker_heartbeat import WorkerHeartbeat
-        self.owner.require_owner()
-        identity = asdict(self.owner.status().identity)
-        identity.update(mode=self.context.mode.value, release=self.bootstrap.release)
-        with postgres.connect() as conn:
-            runtime_workers.ensure_tables(conn)
-            self.owner.require_owner()
-            self.generation = runtime_workers.begin_generation(self.bootstrap.instance_id,
-                identity['nonce'], identity, conn=conn)
-        def collect():
-            with self._epoch_lock:
-                epoch = self._pause_epoch
-                accelerated = self._settlement_refresh_pending
-                self._settlement_refresh_pending = False
-            status = {**self.collector(), '_owner_pause_epoch': epoch}
-            if accelerated:
-                # 每个常规心跳最多补采一次，防止结算反复开关造成连续写入。
-                status['_settlement_only_blocked'] = False
-            return status
-
-        def write(status):
-            self.context.admission.notify_once_when_unblocked('settlement', None)
-            observe_recovery = (self.context.mode == RuntimeMode.WORKER
-                                and status.get('_settlement_only_blocked') is True
-                                and status.get('ready') is False)
-            with postgres.connect() as conn:
-                # Pool checkout can outlive an ownership pause. Recheck here,
-                # then use the same single writer and generation CAS as usual.
-                try:
-                    self.owner.require_owner()
-                except OwnerError as exc:
-                    if exc.code != 'owner_probe_paused':
-                        raise
-                    status = {**status, 'ready': False}
-                    observe_recovery = False
-                with self._epoch_lock:
-                    if status.get('_owner_pause_epoch') != self._pause_epoch:
-                        status = {**status, 'ready': False}
-                        observe_recovery = False
-                accepted = runtime_workers.heartbeat(self.generation, status, conn=conn)
-            if accepted and observe_recovery:
-                # 事务提交后订阅。即使采样与提交之间已放行，也能及时补发。
-                self.context.admission.notify_once_when_unblocked('settlement', self._settlement_unblocked)
-            return accepted
-        self.reporter = WorkerHeartbeat(admission=self.context.admission,
-            write_heartbeat=write, collect_status=collect)
-        self.reporter.start()
-
-    def stop(self, timeout=3.0):
-        stopped = self.reporter is None or self.reporter.stop(timeout=timeout)
-        self.context.admission.notify_once_when_unblocked('settlement', None)
-        return stopped
-
-    def status(self):
-        return {'healthy': False, 'state': 'new'} if self.reporter is None else self.reporter.status()
 
 
 class InstalledRuntime:
@@ -275,6 +148,8 @@ def _idle_for_owner_retry(context):
     from core.operations import concurrency, settlement
     from core.registration import service
 
+    from core.teams import maintenance
+
     # Keep unrelated admission reasons in force. A setup or shutdown in progress
     # cannot enter the retry path. The dedicated probe and watchdog stay separate.
     if {'startup', 'startup_failed', 'draining', 'owner_lost'}.intersection(
@@ -284,6 +159,7 @@ def _idle_for_owner_retry(context):
     pending_dispatch = service.dispatcher_status().get('in_flight')
     return (all(type(value) is int and value == 0 for value in business_counts.values())
             and type(pending_dispatch) is int and pending_dispatch == 0
+            and maintenance.idle_for_owner_retry()
             and bulk.idle_for_owner_retry()
             and concurrency.idle_for_owner_retry()
             and settlement.idle_for_owner_retry())

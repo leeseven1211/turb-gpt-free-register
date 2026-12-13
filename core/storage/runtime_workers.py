@@ -18,7 +18,7 @@ from core.storage import postgres as postgres_store
 _INSTANCE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$')
 _NONCE = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
 COMPONENT_NAMES = frozenset({
-    'settlement',
+    'settlement', 'team_maintenance',
     'operation_storage', 'bulk_storage', 'c2a_monitor_storage', 'recover_before_handlers', 'proxy_pool',
     'maintenance_handlers', 'account_handlers', 'codex_retry_handler', 'codex_refresh_handler',
     'sentinel_handler', 'sub2api_monitor_handler', 'sub2api_upload_handler', 'c2a_sync_handler', 'c2a_monitor_handler',
@@ -60,7 +60,7 @@ _ERROR_CODES = _SETTLEMENT_ERROR_CODES | frozenset({'config_read_failed', 'confi
     'heartbeat_write_failed', 'heartbeat_collect_failed', 'heartbeat_timeout',
     'heartbeat_fenced', 'heartbeat_thread_dead', 'heartbeat_interrupted',
     'heartbeat_start_failed', 'runtime_not_ready', 'owner_lost',
-    'scheduler_cycle_retry_pending', 'scheduler_cycle_failed', 'scheduler_state_unavailable'})
+    'team_maintenance_retry', 'scheduler_cycle_retry_pending', 'scheduler_cycle_failed', 'scheduler_state_unavailable'})
 
 
 class RuntimeWorkerStoreError(RuntimeError):
@@ -129,6 +129,11 @@ def normalize_status(value: Mapping) -> dict:
             raise ValueError('runtime_worker_invalid_status')
         component = {}
         bool_fields = _BOOL_FIELDS | {'admission_blocked'} if name == 'settlement' else _BOOL_FIELDS
+        if name == 'team_maintenance':
+            bool_fields = bool_fields | {'listening'}
+            for key in ('checks', 'idle_checks', 'processed', 'reconciled', 'failures'):
+                if key in source:
+                    component[key] = _nonnegative(source[key])
         for key in bool_fields:
             if key in source:
                 if type(source[key]) is not bool:
