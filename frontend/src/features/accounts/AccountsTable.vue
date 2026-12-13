@@ -4,6 +4,7 @@ import {PopoverContent,PopoverPortal,PopoverRoot,PopoverTrigger} from 'reka-ui';
 import type {AccountFacets} from '../../api/accounts';
 import type {AccountQuerySpec} from './queryAdapter';
 import type {AccountViewRow} from './useAccounts';
+import MobileListTools from '../../components/MobileListTools.vue';
 import ListCell from '../../components/ListCell.vue';
 import ColumnResizer from '../../components/ColumnResizer.vue';
 import TableState from '../../components/TableState.vue';
@@ -71,7 +72,9 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',closeMenu);window.remov
 defineExpose({resetColumns,closeMenu});
 </script>
 <template>
-  <div ref="root" class="accounts-table-v2-wrap ac-table-scroll" tabindex="0" aria-label="账号列表，可横向滚动" :aria-busy="loading" @scroll="closeMenu">
+  <MobileListTools label="全选当前页账号" :checked="pageSelected" :indeterminate="pageIndeterminate"
+    :disabled="stale || !items.length" @change="emit('selectPage', $event)" />
+  <div data-list-scroll ref="root" class="accounts-table-v2-wrap ac-table-scroll" tabindex="0" aria-label="账号列表，可横向滚动" :aria-busy="loading" @scroll="closeMenu">
     <table class="accounts-table-v2 ac-table" :style="{width:`${total}px`}" :data-stale="stale||undefined">
       <caption class="ac-sr-only">账号资产，支持跨页选择</caption>
       <colgroup><col v-for="(width,index) in widths" :key="index" :style="{width:`${width}px`}"></colgroup>

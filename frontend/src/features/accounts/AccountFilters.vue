@@ -2,6 +2,7 @@
 import {computed,ref,watch,type DeepReadonly} from 'vue';
 import type {AccountFacets} from '../../api/accounts';
 import type {AccountQuerySpec} from './queryAdapter';
+import FilterCheckbox from '../../components/FilterCheckbox.vue';
 import FilterPopover from '../../components/FilterPopover.vue';
 import {accountFilters,columnActive,facetOptionGroups,filterChips,selectedValues,textValue,type AccountColumn,type AccountFacetLabel,type AccountFilterField} from './filterDefinitions';
 const props=defineProps<{query:DeepReadonly<AccountQuerySpec>;facets:DeepReadonly<AccountFacets>;label:AccountFacetLabel;open:boolean;column?:AccountColumn}>();
@@ -37,7 +38,9 @@ function clear(){emit('clear',current.value.key);emit('update:open',false);}
           <label v-if="!optionSearch.trim()" class="list-filter-option"><input type="checkbox" :checked="!selected.length" @change="emit('change',current.key as AccountFilterField,[])"><span>全部</span></label>
           <div v-for="group in filteredGroups" :key="group.key" class="ac-filter-group">
             <p v-if="group.label" class="ac-filter-group-title">{{ group.label }}</p>
-            <label class="list-filter-option" v-for="option in group.options" :key="option.value"><input type="checkbox" :value="option.value" :checked="selected.includes(option.value)" @change="toggle(option.value,($event.target as HTMLInputElement).checked)"><span>{{ option.label }}</span><small v-if="option.count!==null&&option.count!==undefined">{{ option.count }}</small></label>
+            <FilterCheckbox v-for="option in group.options" :key="option.value" :value="option.value"
+              :checked="selected.includes(option.value)" :label="option.label || option.value" :count="option.count"
+              @change="toggle(option.value, $event)" />
           </div>
           <p v-if="!filteredGroups.length" class="ac-filter-empty">没有匹配的选项</p>
         </fieldset>

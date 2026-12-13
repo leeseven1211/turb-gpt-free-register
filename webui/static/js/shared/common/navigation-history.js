@@ -79,19 +79,104 @@ function historyNavigationState() {
   return parseNavigationHash(location.hash);
 }
 
+// 窄屏浮层只借用一个同地址历史项。菜单索引和页面参数仍由原页面拥有。
+const mobileNavigationViewport = window.matchMedia?.('(max-width: 860px)');
+let navigationOverlay = null;
+let pendingOverlayReturn = null;
+
+function isNavigationOverlayEntry() {
+  return history.state?.[NAV_HISTORY_KEY] && history.state.gptConsoleNavOverlay === location.hash;
+}
+
+function beginNavigationOverlay() {
+  if (!navigationHistoryBound || !mobileNavigationViewport?.matches || pendingOverlayReturn) return;
+  if (!history.state?.[NAV_HISTORY_KEY]) recordNavigationHistory('replace');
+  if (!isNavigationOverlayEntry()) {
+    history.pushState({...history.state, gptConsoleNavOverlay: location.hash}, '', location.hash);
+  }
+  navigationOverlay = {hash: location.hash, index: history.state.gptConsoleNavIndex};
+  updateNavigationBackButton();
+}
+
+function returnFromNavigationOverlay(mode) {
+  if (pendingOverlayReturn || !isNavigationOverlayEntry()) return;
+  // 刷新或前进到已失效的浮层项时，只回到它对应的页面。孤立项就地清理。
+  if (history.length <= 1 || window.navigation?.canGoBack === false) {
+    const state = {...history.state, gptConsoleNavIndex: 0};
+    delete state.gptConsoleNavOverlay;
+    history.replaceState(state, '');
+    navigationOverlay = null;
+    if (mode) recordNavigationHistory(mode);
+    updateNavigationBackButton();
+    return;
+  }
+  navigationOverlay = {hash: location.hash, index: history.state.gptConsoleNavIndex};
+  pendingOverlayReturn = {mode};
+  updateNavigationBackButton();
+  history.back();
+}
+
+function cancelNavigationChoice() {
+  const choice = $('dialog.choice-sheet[open]');
+  if (!choice) return false;
+  // 让控件自己的取消处理清理草稿展示、滚动锁和焦点，不能直接移除 open 属性。
+  choice.dispatchEvent(new Event('cancel', {cancelable: true}));
+  return true;
+}
+
+function syncNavigationOverlay() {
+  if (mobileNavigationViewport?.matches && (document.body.classList.contains('sidebar-open') || $('dialog.tc-detail-dialog[open], dialog.choice-sheet[open]'))) {
+    beginNavigationOverlay();
+  } else {
+    returnFromNavigationOverlay();
+  }
+}
+
+function restoreNavigationHistory() {
+  const previous = navigationOverlay;
+  const pending = pendingOverlayReturn;
+  navigationOverlay = pendingOverlayReturn = null;
+  if (previous && !isNavigationOverlayEntry() && history.state?.[NAV_HISTORY_KEY] &&
+      previous.hash === location.hash && previous.index === history.state.gptConsoleNavIndex) {
+    if (pending) {
+      // 手动关闭后的回退是异步的，期间的切页或重新打开留给当前意图处理。
+      if (pending.mode) recordNavigationHistory(pending.mode);
+      syncNavigationOverlay();
+    } else if (!cancelNavigationChoice()) {
+      closeMobileSidebar();
+      if ($('dialog.tc-detail-dialog[open]')) window.TaskCenter?.closeDetail();
+    }
+    updateNavigationBackButton();
+    return;
+  }
+  if (!isNavigationOverlayEntry() || location.hash !== navigationHash(currentNavigationState())) {
+    applyNavigationState(historyNavigationState() || {tab: 'overview'});
+  }
+  if (isNavigationOverlayEntry()) syncNavigationOverlay();
+}
+
 function updateNavigationBackButton() {
   const button = $('#navHistoryBack');
   if (!button) return;
   const index = Number(history.state?.gptConsoleNavIndex || 0);
-  button.disabled = index <= 0;
+  button.disabled = Boolean(pendingOverlayReturn) || (index <= 0 && !isNavigationOverlayEntry());
 }
 
 function recordNavigationHistory(mode = 'push') {
+  if (pendingOverlayReturn) {
+    pendingOverlayReturn.mode = mode;
+    return;
+  }
   const nav = currentNavigationState();
   const hash = navigationHash(nav);
   const current = historyNavigationState();
-  if (mode === 'push' && current && JSON.stringify(current) === JSON.stringify(nav) && location.hash === hash) {
+  const overlay = isNavigationOverlayEntry();
+  if ((mode === 'push' || overlay) && current && JSON.stringify(current) === JSON.stringify(nav) && location.hash === hash) {
     updateNavigationBackButton();
+    return;
+  }
+  if (overlay && mode === 'replace' && navigationHistoryBound) {
+    returnFromNavigationOverlay(mode);
     return;
   }
   const currentIndex = history.state?.[NAV_HISTORY_KEY] ? Number(history.state.gptConsoleNavIndex || 0) : 0;
@@ -105,7 +190,10 @@ function recordNavigationHistory(mode = 'push') {
     gptConsoleTeamsNav: nav.tab === 'teams' ? nav : null,
     gptConsoleNavIndex: nextIndex,
   };
-  history[mode === 'push' ? 'pushState' : 'replaceState'](nextState, '', hash);
+  // 侧栏点选其他菜单时，直接把临时项改成新页面，避免在旧页面多停一次。
+  delete nextState.gptConsoleNavOverlay;
+  navigationOverlay = null;
+  history[mode === 'push' && !overlay ? 'pushState' : 'replaceState'](nextState, '', hash);
   updateNavigationBackButton();
 }
 
@@ -141,7 +229,14 @@ function initializeNavigationHistory(fallbackTab = 'overview') {
   $('#navHistoryBack')?.addEventListener('click', () => {
     if (!$('#navHistoryBack').disabled) history.back();
   });
-  window.addEventListener('popstate', () => {
-    applyNavigationState(historyNavigationState() || {tab: 'overview'});
+  window.addEventListener('popstate', restoreNavigationHistory);
+  mobileNavigationViewport?.addEventListener?.('change', () => {
+    if (!mobileNavigationViewport.matches) closeMobileSidebar();
+    syncNavigationOverlay();
   });
+  // 任务详情和筛选面板都由 Vue 挂载到 body。
+  new MutationObserver(records => {
+    if (records.some(record => record.target.matches('dialog.tc-detail-dialog, dialog.choice-sheet'))) syncNavigationOverlay();
+  }).observe(document.body, {subtree: true, attributes: true, attributeFilter: ['open']});
+  syncNavigationOverlay();
 }

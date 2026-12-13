@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterRadio from '../../components/FilterRadio.vue';
 import {computed, ref, useId, watch} from 'vue';
 import type {Facets, TaskFilters} from '../../api/tasks';
 import {clearColumnFilter, filterSummary, isFilterActive, type FilterColumn} from './filterDefinitions';
@@ -33,11 +34,6 @@ const filteredOptions = computed(() => {
 function update(key: keyof TaskFilters, value: string) {
   emit('update:modelValue', {...props.modelValue, [key]: value});
 }
-function choose(value: string, event: MouseEvent) {
-  update(field.value, value);
-  // 原生 radio 的方向键也会合成 click；只有指针选择直接收起。
-  if (event.detail > 0) emit('done');
-}
 function clear() {
   emit('update:modelValue', clearColumnFilter(props.column, props.modelValue));
   emit('done');
@@ -56,15 +52,12 @@ function clear() {
     <template v-else-if="column.kind === 'select'">
       <input v-if="options.length > 8" v-model="optionSearch" type="search" class="list-filter-search" :aria-label="`搜索${column.label}选项`" placeholder="筛选选项..." autocomplete="off">
       <div class="tc-filter-options" role="radiogroup" :aria-label="column.label">
-        <label v-if="!optionSearch.trim()" class="tc-filter-option" :class="{'is-selected': !selected}">
-          <input type="radio" :name="fieldId" value="" :checked="!selected" @change="update(field, '')" @click="choose('', $event)">
-          <span class="tc-filter-option-label">{{ allLabels[column.group || ''] || '全部' }}</span>
-        </label>
-        <label v-for="item in filteredOptions" :key="item.value" class="tc-filter-option" :class="{'is-selected': selected === item.value}">
-          <input type="radio" :name="fieldId" :value="item.value" :checked="selected === item.value" @change="update(field, item.value)" @click="choose(item.value, $event)">
-          <span class="tc-filter-option-label">{{ item.text }}</span>
-          <span v-if="item.count != null" class="tc-filter-option-count">{{ item.count }}</span>
-        </label>
+        <FilterRadio v-if="!optionSearch.trim()" class="tc-filter-option" :class="{'is-selected': !selected}"
+          :name="fieldId" value="" :label="allLabels[column.group || ''] || '全部'" :checked="!selected"
+          @change="update(field, $event)" @done="emit('done')" />
+        <FilterRadio v-for="item in filteredOptions" :key="item.value" class="tc-filter-option"
+          :class="{'is-selected': selected === item.value}" :name="fieldId" :value="item.value" :label="item.text"
+          :count="item.count" :checked="selected === item.value" @change="update(field, $event)" @done="emit('done')" />
         <p v-if="!filteredOptions.length" class="tc-filter-hint">没有匹配的选项</p>
       </div>
     </template>

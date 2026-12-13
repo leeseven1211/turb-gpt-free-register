@@ -75,11 +75,14 @@ async function navigate(view:BulkNavigation['view'],extra:Partial<BulkNavigation
   if(detail.value?.error){const msg=detail.value.error;props.deps.callbacks.notify(/失败|错误/.test(msg)?msg:`打开报告失败：${msg}`);closeListReport();return;}
   await detail.value?.showReport();schedule();return;
  }
- restoreNavigation({tab:'bulk',view,...extra});active.value=true;
- props.deps.onNavigation(navigationState(),'push');await refresh(false);
+ const returning = view === 'list' && navigation.value.view !== 'list' && !Object.keys(extra).length;
+ const mode = returning && navigation.value.view === 'create' ? 'replace' : 'push';
+ restoreNavigation(returning ? listNavigation.value : {tab:'bulk', view, ...extra});
+ active.value = true;
+ props.deps.onNavigation(navigationState(), mode);
+ await refresh(false);
 }
 function closeListReport(){if(!reportNavigation.value)return;navigationEpoch++;reportNavigation.value=null;syncVisibility();schedule();}
-async function closeDetail(){await navigate('list',listNavigation.value);}
 async function updateNavigation(extra:Partial<BulkNavigation>){
  closeListReport();
  navigationEpoch++;
@@ -121,7 +124,12 @@ defineExpose({activate,setVisible,refresh,showReport,navigationState,restoreNavi
  <div class="bulk-page bulk-page-shell" data-bulk-vue :data-bulk-view="navigation.view">
   <header class="bulk-page-heading">
    <h2 data-bulk-title>{{title}} <span v-if="navigation.view==='detail'" class="bulk-heading-id">#{{navigation.batch_id}}</span></h2>
-   <div class="bulk-actions"><button v-if="navigation.view!=='list'" type="button" class="jobs-tb-btn" data-bulk-action="back-list" @click="navigation.view==='detail'?closeDetail():navigate('list')">批次列表</button><button type="button" class="jobs-tb-btn" data-bulk-action="refresh" @click="refresh(true)">刷新</button><button type="button" class="jobs-tb-btn" :class="navigation.view==='create'?'is-current':'jobs-tb-btn--primary'" :aria-current="navigation.view==='create'?'page':undefined" data-bulk-action="new" @click="newBatch">新建批次</button></div>
+   <div v-if="navigation.view !== 'list'" class="bulk-actions">
+    <button type="button" class="jobs-tb-btn" data-bulk-action="back-list" @click="navigate('list')">批次列表</button>
+    <button type="button" class="jobs-tb-btn" data-bulk-action="refresh" @click="refresh(true)">刷新</button>
+    <button type="button" class="jobs-tb-btn" :class="navigation.view==='create'?'is-current':'jobs-tb-btn--primary'"
+      :aria-current="navigation.view==='create'?'page':undefined" data-bulk-action="new" @click="newBatch">新建批次</button>
+   </div>
   </header>
   <BulkReceiptRecovery v-if="navigation.view!=='create'" :pending="pending" :disabled="recovering" :recovering="recovering" @recover="recover"/>
   <div data-bulk-content>

@@ -1,4 +1,4 @@
-import { A as e, H as t, M as n, j as r } from "./_plugin-vue_export-helper-PNBfOiF6.js";
+import { A as e, M as t, U as n, j as r } from "./_plugin-vue_export-helper-BjR0h-zT.js";
 // src/shared/useNativeDialog.ts
 var i = /* @__PURE__ */ new Set(), a, o, s = !1;
 function c() {
@@ -54,12 +54,16 @@ function d(e) {
 }
 function f(i, a, o = () => !0) {
 	let s = null, c = !1, f;
-	async function p() {
+	function p(e) {
 		let t = i.value;
-		t && !c && (a() && !t.open ? (s = document.activeElement instanceof HTMLElement ? document.activeElement : null, t.showModal(), f = t, l(t), await e(), !c && t.open && t.querySelector("button,input,select,textarea")?.focus()) : a() || (t.open && t.close(), u(t), s && o() && !document.hidden && d(s) && s.focus()));
+		!t || c || t.open || (s = e ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null), t.showModal(), f = t, l(t));
 	}
-	t(a, () => void p(), { flush: "post" }), n(() => void p()), r(() => {
+	async function m() {
+		let t = i.value;
+		t && !c && (a() && !t.open ? (p(), await e(), !c && t.open && t.querySelector("button,input,select,textarea")?.focus()) : a() || (t.open && t.close(), u(t), s && o() && !document.hidden && d(s) && s.focus()));
+	}
+	return n(a, () => void m(), { flush: "post" }), t(() => void m()), r(() => {
 		c = !0, f?.close(), f && u(f);
-	});
+	}), { present: p };
 }
 export { f as t };

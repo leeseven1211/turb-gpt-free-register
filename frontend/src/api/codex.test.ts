@@ -1,4 +1,5 @@
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {Blob as NodeBlob} from 'node:buffer';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {codexApi, emptyCodexFilters} from './codex';
 
 function json(value: unknown, status = 200, headers = {}) {
@@ -87,6 +88,9 @@ describe('Codex HTTP contract', () => {
 });
 
 describe('explicit sensitive downloads', () => {
+  // Node 24 的 Response.blob() 使用全局构造器，jsdom 的 Blob 缺少 text()。
+  beforeEach(() => {vi.stubGlobal('Blob', NodeBlob);});
+
   it('encodes the opaque filename, saves credential JSON and reads RFC5987 disposition', async () => {
     const body = {access_token: 'fixture-only-secret', email: 'test@example.test'};
     const fetch = vi.fn().mockResolvedValue(json(body, 200, {'Content-Disposition': "attachment; filename*=UTF-8''%E5%87%AD%E8%AF%81.json"})); vi.stubGlobal('fetch', fetch);

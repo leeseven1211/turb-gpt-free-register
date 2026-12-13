@@ -37,7 +37,10 @@
 .cx-menu-actions button {padding:6px 9px;min-height:34px;text-align:left;border:0;border-radius:5px;background:transparent;color:inherit}
 .cx-menu-actions button:hover:not(:disabled) {background:var(--ui-color-brand-soft);color:var(--ui-color-brand)}
 .cx-menu-actions .cx-danger {color:var(--ui-color-danger)}
+/* 全选与表头共用卡片断点，避免监听自身布局变化。 */
+.cx-workspace > .mobile-list-tools--container {--mobile-tools-display:none}
 @container cx-workspace (max-width:860px) {
+  .cx-workspace > .mobile-list-tools--container {--mobile-tools-display:flex}
   #codexToolbarV2.cx-toolbar {display:grid;grid-template-columns:minmax(0,1fr);padding:8px 10px;gap:6px 10px}
   #codexToolbarV2 .cx-toolbar-utilities {width:100%;margin-left:0;justify-content:flex-end}
   .cx-toolbar-main {width:100%;gap:8px}

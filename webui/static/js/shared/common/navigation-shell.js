@@ -1,13 +1,51 @@
+let releaseSidebarScroll = null;
+
+function lockSidebarScroll() {
+  const {body, documentElement: root} = document;
+  const x = window.scrollX || 0;
+  const y = Math.max(0, window.scrollY || root.scrollTop || 0);
+  const restore = [];
+  function lock(element, name, value) {
+    const {style} = element;
+    const before = style.getPropertyValue(name);
+    const priority = style.getPropertyPriority(name);
+    style.setProperty(name, value);
+    const applied = style.getPropertyValue(name);
+    restore.push(() => {
+      if (style.getPropertyValue(name) === applied) style.setProperty(name, before, priority);
+    });
+  }
+  // 保持页面原来的视觉位置，侧栏的独立滚动区仍可正常滑动。
+  lock(root, 'overflow', 'hidden');
+  lock(body, 'position', 'fixed');
+  lock(body, 'top', -y + 'px');
+  lock(body, 'width', '100%');
+  lock(body, 'overflow', 'hidden');
+  const scrim = $('#sidebarScrim');
+  if (scrim) lock(scrim, 'touch-action', 'none');
+  return () => {
+    restore.forEach(reset => reset());
+    window.scrollTo(x, y);
+  };
+}
+
 function closeMobileSidebar() {
+  if (!document.body.classList.contains('sidebar-open')) return;
   document.body.classList.remove('sidebar-open');
-  const toggle = $('#mobileNavToggle');
-  if (toggle) toggle.setAttribute('aria-expanded', 'false');
+  $('#mobileNavToggle')?.setAttribute('aria-expanded', 'false');
+  releaseSidebarScroll?.();
+  releaseSidebarScroll = null;
+  // 菜单切页会在同一调用栈内写入新地址，等它先复用临时历史项。
+  queueMicrotask(syncNavigationOverlay);
 }
 
 function toggleMobileSidebar() {
-  const open = document.body.classList.toggle('sidebar-open');
-  const toggle = $('#mobileNavToggle');
-  if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (document.body.classList.contains('sidebar-open')) return closeMobileSidebar();
+  if (!mobileNavigationViewport?.matches || document.body.matches('.modal-open, .em-native-dialog-lock')) return;
+  beginNavigationOverlay();
+  releaseSidebarScroll = lockSidebarScroll();
+  document.body.classList.add('sidebar-open');
+  $('#mobileNavToggle')?.setAttribute('aria-expanded', 'true');
 }
 
 function containVerticalScroll(el) {
@@ -34,6 +72,7 @@ function updateTopbarClock() {
 }
 
 function closePageDialogsForNavigation() {
+  cancelNavigationChoice();
   window.DashboardPage?.closeDialogs?.();
   window.RegistrationPage?.closeDetail?.();
   window.TeamsPage?.closeDialogs?.();

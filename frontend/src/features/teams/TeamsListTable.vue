@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import MobileListTools from '../../components/MobileListTools.vue';
 import TableState from '../../components/TableState.vue';
+import { useTeamTableTools } from './useTeamTableTools';
 import { useColumnWidths } from '../../shared/useColumnWidths';
 import type { TeamDTO, TeamDecimalId, TeamFacets, TeamsHostCallbacks } from './contracts';
 import TeamsListFilters from './TeamsListFilters.vue';
 import TeamListRow from './TeamListRow.vue';
 
-defineProps<{
+const props = defineProps<{
   items: TeamDTO[];
   query: { role: string; last_sync_status: string };
   facets: TeamFacets;
@@ -22,6 +24,7 @@ defineProps<{
   pageIndeterminate: boolean;
   formatDateTime: TeamsHostCallbacks['formatDateTime'];
 }>();
+const { mobileFilters, selection } = useTeamTableTools(props, '全选当前页工作区', () => !props.items.length);
 const emit = defineEmits<{
   'open-detail': [teamId: TeamDecimalId, section?: 'members' | 'invitations'];
   'open-join': [team: TeamDTO];
@@ -52,6 +55,9 @@ const { widths, total: tableWidth, resize, resizeWithKeyboard } = useColumnWidth
 
 </script>
 <template>
+  <MobileListTools :breakpoint="680" v-bind="selection" @change="emit('select-page', $event)">
+    <div ref="mobileFilters" style="display: contents"></div>
+  </MobileListTools>
   <div class="ui-table-wrap ui-table-scroll" tabindex="0" aria-label="Team 工作区表格，可横向滚动"
     :aria-busy="loading" @scroll="emit('close-menu')">
     <table class="ui-table ui-table--sticky-end ui-table--cards" :style="{ '--ui-table-width': `${tableWidth}px` }">
@@ -60,7 +66,7 @@ const { widths, total: tableWidth, resize, resizeWithKeyboard } = useColumnWidth
         <col v-for="(width, idx) in widths" :key="idx" :style="{ width: `${width}px` }" />
       </colgroup>
       <TeamsListFilters :query="query" :facets="facets" :visible="visible" :open-filter="openFilter"
-        :page-selected="pageSelected" :page-indeterminate="pageIndeterminate" :empty="!items.length"
+        :selection="selection" :mobile-filters="mobileFilters"
         @select-page="emit('select-page', $event)" @role="emit('role', $event)"
         @sync-status="emit('sync-status', $event)" @filter="emit('filter', $event)"
         @resize="resize" @nudge="resizeWithKeyboard" />

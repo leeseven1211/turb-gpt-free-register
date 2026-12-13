@@ -6,7 +6,6 @@ defineProps<{ rows: BulkListRow[]; stale: boolean; loading: boolean; error: stri
 const emit = defineEmits<{
   open: [id: string, resultState?: string];
   report: [id: string];
-  create: [];
 }>();
 </script>
 <template>
@@ -79,7 +78,9 @@ const emit = defineEmits<{
         </button>
       </td>
     </tr>
-    <TableState v-if="!rows.length" :colspan="7" :loading="loading" :error="error ? ' ' : ''" loading-title="正在加载批次…" error-title="暂时无法读取批次" :title="filtered ? '没有匹配的批次' : '还没有批次'" text="选择操作和账号范围，即可集中执行与追踪结果。"><button v-if="!loading && !error" type="button" class="ui-button ui-button--primary" data-bulk-create @click="emit('create')">新建批次</button></TableState>
+    <TableState v-if="!rows.length" :colspan="7" :loading="loading" :error="error ? ' ' : ''"
+      loading-title="正在加载批次…" error-title="暂时无法读取批次" :title="filtered ? '没有匹配的批次' : '还没有批次'"
+      text="选择操作和账号范围，即可集中执行与追踪结果。" />
   </tbody>
 </table>
 </template>
