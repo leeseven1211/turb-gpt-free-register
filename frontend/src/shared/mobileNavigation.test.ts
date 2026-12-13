@@ -38,7 +38,7 @@ function host(hash = '#overview', narrow = true, restored?: Entry[]) {
     back: vi.fn(() => { pending++; }),
   };
   const sandbox: Context = {
-    document: doc, location, history, MutationObserver, URLSearchParams, queueMicrotask,
+    document: doc, location, history, MutationObserver, URLSearchParams, queueMicrotask, Event,
     localStorage: {getItem: () => null, setItem: vi.fn()},
     addEventListener: events.addEventListener.bind(events), setTimeout: vi.fn(), setInterval: vi.fn(),
     scrollY: 271, scrollX: 4, scrollTo, matchMedia: () => viewport,
@@ -264,4 +264,27 @@ it('桌面与手机互转只调整临时项，保留已打开的详情', async (
   ui.detail.open = false;
   await tick();
   expect(ui.history.back).toHaveBeenCalledTimes(1);
+});
+
+
+it('手机筛选返回只请求取消控件，不离开列表或重新读取', async () => {
+  const ui = host();
+  ui.click('tasks');
+  ui.setVisible.mockClear();
+  const picker = ui.doc.createElement('dialog');
+  picker.className = 'choice-sheet';
+  ui.doc.body.append(picker);
+  const cancel = vi.fn((event: Event) => {event.preventDefault(); picker.open = false;});
+  picker.addEventListener('cancel', cancel);
+  picker.open = true;
+  await tick();
+  expect(ui.entries().map(entry => entry.hash)).toEqual(['#overview', '#tasks', '#tasks']);
+  await ui.move(-1);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(picker.open).toBe(false);
+  expect(ui.active()).toBe('tasks');
+  expect(ui.setVisible).not.toHaveBeenCalled();
+  expect(ui.history.back).not.toHaveBeenCalled();
+  await ui.move(-1);
+  expect(ui.active()).toBe('overview');
 });

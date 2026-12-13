@@ -72,6 +72,7 @@ function updateTopbarClock() {
 }
 
 function closePageDialogsForNavigation() {
+  cancelNavigationChoice();
   window.DashboardPage?.closeDialogs?.();
   window.RegistrationPage?.closeDetail?.();
   window.TeamsPage?.closeDialogs?.();

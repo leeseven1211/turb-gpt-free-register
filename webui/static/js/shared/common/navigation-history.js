@@ -116,8 +116,16 @@ function returnFromNavigationOverlay(mode) {
   history.back();
 }
 
+function cancelNavigationChoice() {
+  const choice = $('dialog.choice-sheet[open]');
+  if (!choice) return false;
+  // 让控件自己的取消处理清理草稿展示、滚动锁和焦点，不能直接移除 open 属性。
+  choice.dispatchEvent(new Event('cancel', {cancelable: true}));
+  return true;
+}
+
 function syncNavigationOverlay() {
-  if (mobileNavigationViewport?.matches && (document.body.classList.contains('sidebar-open') || $('dialog.tc-detail-dialog[open]'))) {
+  if (mobileNavigationViewport?.matches && (document.body.classList.contains('sidebar-open') || $('dialog.tc-detail-dialog[open], dialog.choice-sheet[open]'))) {
     beginNavigationOverlay();
   } else {
     returnFromNavigationOverlay();
@@ -134,7 +142,7 @@ function restoreNavigationHistory() {
       // 手动关闭后的回退是异步的，期间的切页或重新打开留给当前意图处理。
       if (pending.mode) recordNavigationHistory(pending.mode);
       syncNavigationOverlay();
-    } else {
+    } else if (!cancelNavigationChoice()) {
       closeMobileSidebar();
       if ($('dialog.tc-detail-dialog[open]')) window.TaskCenter?.closeDetail();
     }
@@ -226,9 +234,9 @@ function initializeNavigationHistory(fallbackTab = 'overview') {
     if (!mobileNavigationViewport.matches) closeMobileSidebar();
     syncNavigationOverlay();
   });
-  // 详情由 Vue 传送到 body，列表点击和其他页面的详情桥接共用这个对话框。
+  // 任务详情和筛选面板都由 Vue 挂载到 body。
   new MutationObserver(records => {
-    if (records.some(record => record.target.matches('dialog.tc-detail-dialog'))) syncNavigationOverlay();
+    if (records.some(record => record.target.matches('dialog.tc-detail-dialog, dialog.choice-sheet'))) syncNavigationOverlay();
   }).observe(document.body, {subtree: true, attributes: true, attributeFilter: ['open']});
   syncNavigationOverlay();
 }
