@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mockTeamPhone, teamPhoneTools } from './teamMobileTest';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {flushPromises,mount,type VueWrapper} from '@vue/test-utils';
 import TeamMembersTab from './TeamMembersTab.vue';
@@ -119,4 +120,41 @@ it('未关联本地账号的成员明确标记外部账号且不提供本地账�
   expect(row.text()).toContain('外部账号');
   expect(row.text()).toContain('非本系统管理');
   expect(row.findAll('button').map(button=>button.text())).not.toContain('查看本地账号');
+});
+
+it('手机成员全选仅覆盖可调整角色的成员，三个筛选沿用同一查询', async () => {
+  mockTeamPhone();
+  const {listMembers, changeMemberRoles} = mountMembers([
+    member('901'), member('902'), member('903', {membership_state: 'left'}), member('904', {remote_user_id: null}),
+  ]);
+  await flushPromises();
+  const {selection, open} = teamPhoneTools(wrapper, '全选当前页可调整角色的成员', ['本地账号', '角色', '成员状态']);
+  await wrapper.get('tbody input[type=checkbox]').setValue(true);
+  expect(selection.element.indeterminate).toBe(true);
+  await selection.setValue(true);
+  expect(wrapper.findAll('tbody input:checked')).toHaveLength(2);
+  expect(wrapper.findAll('tbody input:checked:disabled')).toHaveLength(0);
+  for (const [field, name, value] of [
+    ['本地账号', 'member-linked', 'unlinked'], ['角色', 'member-role', 'admin'], ['成员状态', 'member-state', 'left'],
+  ]) {
+    const sheet = await open(field);
+    await sheet.get(`input[name="${name}"][value="${value}"]`).setValue(true);
+    await flushPromises();
+    expect(document.querySelector('dialog[open]')).toBeNull();
+    expect(selection.element.checked).toBe(false);
+  }
+  expect(listMembers).toHaveBeenCalledTimes(4);
+  expect(listMembers.mock.lastCall?.[1]).toMatchObject({page: 1, linked: 'unlinked', role: 'admin', membership_state: 'left'});
+  expect(changeMemberRoles).not.toHaveBeenCalled();
+  listMembers.mockReturnValueOnce(new Promise(() => {}));
+  await wrapper.get('.ui-refresh-button').trigger('click');
+  expect(selection.element.disabled).toBe(true);
+});
+
+it('手机成员没有可调整角色的记录时仍可筛选，禁用全选', async () => {
+  mockTeamPhone();
+  mountMembers([member('901', {remote_user_id: null})]);
+  await flushPromises();
+  const {selection} = teamPhoneTools(wrapper, '全选当前页可调整角色的成员', ['本地账号', '角色', '成员状态']);
+  expect(selection.element.disabled).toBe(true);
 });

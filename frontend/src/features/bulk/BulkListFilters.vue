@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import FilterRadio from '../../components/FilterRadio.vue';
 import FilterPopover from '../../components/FilterPopover.vue';
 import type { BulkNavigation } from './contracts';
 import type { BulkListFilter } from './useBulkList';
@@ -25,15 +26,15 @@ watch(
   },
 );
 function removeFilter(key: string) {
+  openFilter.value = null;
+  if (key === 'q') {
+    draftSearch.value = '';
+    if (!props.navigation.q) return;
+  }
   emit('remove', key);
 }
 function filter(key: BulkListFilter, value: string) {
   emit('apply', { [key]: value });
-}
-function chooseFilter(key: BulkListFilter, value: string, event: MouseEvent) {
-  if (event.detail <= 0) return;
-  filter(key, value);
-  openFilter.value = null;
 }
 function search() {
   emit('apply', { q: draftSearch.value.trim() });
@@ -59,7 +60,7 @@ defineExpose({ close: () => { openFilter.value = null; } });
           autocomplete="off"
       /></label>
       <div class="list-filter-actions">
-        <button type="button" :disabled="!navigation.q && !draftSearch" @click="removeFilter('q'); openFilter = null">清除此列</button
+        <button type="button" :disabled="!navigation.q && !draftSearch" @click="removeFilter('q')">清除此列</button
         ><button class="list-filter-primary" type="submit">完成</button>
       </div>
     </form></FilterPopover
@@ -74,28 +75,13 @@ defineExpose({ close: () => { openFilter.value = null; } });
     @update:open="openFilter = $event ? 'operation' : null"
     ><fieldset class="list-filter-options">
       <legend class="ui-sr-only">操作类型</legend>
-      <label class="list-filter-option"
-        ><input
-          type="radio"
-          name="bulk-list-operation"
-          value=""
-          :checked="!navigation.operation"
-          @change="filter('operation', '')"
-          @click="chooseFilter('operation', '', $event)"
-        />全部操作</label
-      ><label class="list-filter-option" v-for="(label, key) in operations" :key="key"
-        ><input
-          type="radio"
-          name="bulk-list-operation"
-          :value="key"
-          :checked="navigation.operation === key"
-          @change="filter('operation', key)"
-          @click="chooseFilter('operation', key, $event)"
-        />{{ label }}</label
-      >
+      <FilterRadio name="bulk-list-operation" value="" label="全部操作" :checked="!navigation.operation"
+        @change="filter('operation', $event)" @done="openFilter = null" />
+      <FilterRadio v-for="(label, key) in operations" :key="key" name="bulk-list-operation" :value="key" :label="label"
+        :checked="navigation.operation === key" @change="filter('operation', $event)" @done="openFilter = null" />
     </fieldset>
     <div class="list-filter-actions">
-      <button type="button" :disabled="!navigation.operation" @click="removeFilter('operation'); openFilter = null">清除此列</button>
+      <button type="button" :disabled="!navigation.operation" @click="removeFilter('operation')">清除此列</button>
       <button type="button" class="list-filter-primary" @click="openFilter = null">完成</button>
     </div></FilterPopover
   >
@@ -109,28 +95,13 @@ defineExpose({ close: () => { openFilter.value = null; } });
     @update:open="openFilter = $event ? 'state' : null"
     ><fieldset class="list-filter-options">
       <legend class="ui-sr-only">运行状态</legend>
-      <label class="list-filter-option"
-        ><input
-          type="radio"
-          name="bulk-list-state"
-          value=""
-          :checked="!navigation.state"
-          @change="filter('state', '')"
-          @click="chooseFilter('state', '', $event)"
-        />全部状态</label
-      ><label class="list-filter-option" v-for="(label, key) in states" :key="key"
-        ><input
-          type="radio"
-          name="bulk-list-state"
-          :value="key"
-          :checked="navigation.state === key"
-          @change="filter('state', key)"
-          @click="chooseFilter('state', key, $event)"
-        />{{ label }}</label
-      >
+      <FilterRadio name="bulk-list-state" value="" label="全部状态" :checked="!navigation.state"
+        @change="filter('state', $event)" @done="openFilter = null" />
+      <FilterRadio v-for="(label, key) in states" :key="key" name="bulk-list-state" :value="key" :label="label"
+        :checked="navigation.state === key" @change="filter('state', $event)" @done="openFilter = null" />
     </fieldset>
     <div class="list-filter-actions">
-      <button type="button" :disabled="!navigation.state" @click="removeFilter('state'); openFilter = null">清除此列</button>
+      <button type="button" :disabled="!navigation.state" @click="removeFilter('state')">清除此列</button>
       <button type="button" class="list-filter-primary" @click="openFilter = null">完成</button>
     </div></FilterPopover
   >
@@ -157,7 +128,7 @@ defineExpose({ close: () => { openFilter.value = null; } });
           :value="navigation.created_to"
           @change="filter('created_to', ($event.target as HTMLInputElement).value)"
           @keydown.enter.prevent="openFilter = null" /></label
-      ><div class="list-filter-actions"><button type="button" :disabled="!(navigation.created_from || navigation.created_to)" @click="removeFilter('date'); openFilter = null">清除此列</button><button type="button" class="list-filter-primary" @click="openFilter = null">完成</button></div>
+      ><div class="list-filter-actions"><button type="button" :disabled="!(navigation.created_from || navigation.created_to)" @click="removeFilter('date')">清除此列</button><button type="button" class="list-filter-primary" @click="openFilter = null">完成</button></div>
     </div></FilterPopover
   >
 </th>

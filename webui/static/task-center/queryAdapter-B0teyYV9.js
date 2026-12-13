@@ -1,4 +1,37 @@
-var e = {
+import { C as e, F as t, _ as n, h as r, ht as i, v as a } from "./_plugin-vue_export-helper-BjR0h-zT.js";
+// src/components/FilterCheckbox.vue?vue&type=script&setup=true&lang.ts
+var o = { class: "list-filter-option" }, s = [
+	"value",
+	"checked",
+	"disabled",
+	"data-query-filter"
+], c = { key: 0 }, l = /* @__PURE__ */ e({
+	__name: "FilterCheckbox",
+	props: {
+		value: {},
+		label: {},
+		count: {},
+		checked: { type: Boolean },
+		disabled: { type: Boolean },
+		queryKey: {}
+	},
+	emits: ["change"],
+	setup(e, { emit: l }) {
+		let u = l;
+		return (l, d) => (t(), a("label", o, [
+			r("input", {
+				type: "checkbox",
+				value: e.value,
+				checked: e.checked,
+				disabled: e.disabled,
+				"data-query-filter": e.queryKey,
+				onChange: d[0] ||= (e) => u("change", e.target.checked)
+			}, null, 40, s),
+			r("span", null, i(e.label), 1),
+			e.count == null ? n("", !0) : (t(), a("small", c, i(e.count), 1))
+		]));
+	}
+}), u = {
 	fields: {
 		id: {
 			label: "账号 ID",
@@ -302,84 +335,84 @@ var e = {
 	}
 };
 // src/features/accounts/filterDefinitions.ts
-function t(t, n) {
-	let r = e.fields[t], i = r.type === "text" ? { kind: "text" } : {
+function d(e, t) {
+	let n = u.fields[e], r = n.type === "text" ? { kind: "text" } : {
 		kind: "enum",
-		group: r.group,
-		order: r.order
+		group: n.group,
+		order: n.order
 	};
 	return {
-		key: t,
-		label: r.label,
-		...i,
-		...n
+		key: e,
+		label: n.label,
+		...r,
+		...t
 	};
 }
-var n = [
-	t("id", {
+var f = [
+	d("id", {
 		label: "ID",
 		placeholder: "#"
 	}),
-	t("email", { placeholder: "邮箱或姓名" }),
-	t("source"),
-	t("registration_driver"),
-	t("token"),
-	t("account_status"),
-	t("password", { label: "账号密码" }),
+	d("email", { placeholder: "邮箱或姓名" }),
+	d("source"),
+	d("registration_driver"),
+	d("token"),
+	d("account_status"),
+	d("password", { label: "账号密码" }),
 	{
 		key: "plan",
 		label: "套餐",
 		kind: "enum",
 		group: "plan"
 	},
-	t("quota"),
-	t("promotion"),
-	t("totp"),
-	t("risk"),
-	t("codex"),
+	d("quota"),
+	d("promotion"),
+	d("totp"),
+	d("risk"),
+	d("codex"),
 	{
 		key: "date",
 		label: "创建 / 更新",
 		kind: "date-range"
 	},
-	t("email_status")
-], r = Object.fromEntries(Object.values(e.fields).map((e) => [e.group, e.labels]));
-function i(e, t, n) {
-	let i = e(t, n);
-	if (i && i !== n) return i;
-	let a = r[t];
-	return a && Object.hasOwn(a, n) ? a[n] : n;
+	d("email_status")
+], p = Object.fromEntries(Object.values(u.fields).map((e) => [e.group, e.labels]));
+function m(e, t, n) {
+	let r = e(t, n);
+	if (r && r !== n) return r;
+	let i = p[t];
+	return i && Object.hasOwn(i, n) ? i[n] : n;
 }
-function a(e, t) {
+function h(e, t) {
 	return t === "plan" ? e.plan : t === "id" || t === "email" || t === "date" ? [] : e.filters[t] || [];
 }
-function o(e, t) {
+function g(e, t) {
 	return t === "date_from" || t === "date_to" ? e[t] : t === "id" || t === "email" ? e.filters[t] : "";
 }
-function s(e, t) {
-	return t.kind === "date-range" ? !!(e.date_from || e.date_to) : t.kind === "text" ? !!o(e, t.key) : a(e, t.key).length > 0;
+function _(e, t) {
+	return t.kind === "date-range" ? !!(e.date_from || e.date_to) : t.kind === "text" ? !!g(e, t.key) : h(e, t.key).length > 0;
 }
-var c = {
+var v = {
 	team: "Team",
 	plus: "Plus",
 	go: "Go",
 	status: "状态",
 	legacy: "兼容条件"
-}, l = [
+}, y = [
 	"team",
 	"plus",
 	"go",
 	"status",
 	"legacy"
-], u = e.promotion.status_order, d = new Set(e.promotion.legacy_values), f = new Set(u), p = new RegExp(e.promotion.pattern, "i");
-function m(e, t) {
+], b = u.promotion.status_order, x = new Set(u.promotion.legacy_values), S = new Set(b), C = new RegExp(u.promotion.pattern, "i");
+function w(e, t) {
 	let n = e[t];
 	return Array.isArray(n) ? n : [];
 }
-function h(e, t, n = "") {
-	if (t && Object.hasOwn(c, t)) return t;
-	if (f.has(e)) return "status";
-	if (p.test(e)) {
+function T(e, t, n = "") {
+	if (t && Object.hasOwn(v, t)) return t;
+	if (S.has(e)) return "status";
+	if (C.test(e)) {
 		let e = n.toLowerCase();
 		if (/^team(?:\s|·|：|:)/.test(e)) return "team";
 		if (/^plus(?:\s|·|：|:)/.test(e)) return "plus";
@@ -387,14 +420,14 @@ function h(e, t, n = "") {
 	}
 	return "legacy";
 }
-function g(e, t = !1) {
-	return p.test(e) ? t ? "已选优惠（信息暂不可用）" : "优惠信息暂不可用" : e;
+function E(e, t = !1) {
+	return C.test(e) ? t ? "已选优惠（信息暂不可用）" : "优惠信息暂不可用" : e;
 }
-function _(e, t, n = !1) {
+function D(e, t, n = !1) {
 	let r = String(e.value);
-	return e.label ? String(e.label) : p.test(r) ? g(r, n) : i(t, "promotion", r);
+	return e.label ? String(e.label) : C.test(r) ? E(r, n) : m(t, "promotion", r);
 }
-function v(e, t) {
+function O(e, t) {
 	let n = String(e.label || "").toLowerCase(), r = /免费|free(?:\s+trial)?/.test(n), i = /半价|五折|half[\s-]*price|50\s*%/.test(n), a = n.match(/(\d+(?:\.\d+)?)\s*%/), o = a ? Number(a[1]) : i ? 50 : r ? 100 : null, s = n.match(/(\d+(?:\.\d+)?)\s*(个?月|周|天|年|months?|weeks?|days?|years?)/), c = s ? Number(s[1]) : Infinity, l = s?.[2] || "", u = l.includes("年") || l.includes("year") ? c * 365 : l.includes("月") || l.includes("month") ? c * 30 : l.includes("周") || l.includes("week") ? c * 7 : (l.includes("天") || l.includes("day"), c);
 	return [
 		r ? 0 : o === null ? 2 : 1,
@@ -404,43 +437,43 @@ function v(e, t) {
 		t
 	];
 }
-function y(e, t, n) {
-	let r = new Set(a(e, "promotion")), i = m(t, "promotion"), o = i.some((e) => p.test(String(e.value || ""))), s = /* @__PURE__ */ new Map();
+function k(e, t, n) {
+	let r = new Set(h(e, "promotion")), i = w(t, "promotion"), a = i.some((e) => C.test(String(e.value || ""))), o = /* @__PURE__ */ new Map();
 	for (let e of i) {
 		let t = String(e.value || "");
 		if (!t || t !== "all_none" && !(Number(e.count || 0) > 0) && !r.has(t)) continue;
-		let i = _(e, n, r.has(t));
-		s.set(t, {
+		let i = D(e, n, r.has(t));
+		o.set(t, {
 			...e,
 			value: t,
 			count: e.count == null ? 0 : Number(e.count),
-			group: h(t, e.group, i),
+			group: T(t, e.group, i),
 			label: i
 		});
 	}
-	s.has("all_none") || s.set("all_none", {
+	o.has("all_none") || o.set("all_none", {
 		value: "all_none",
 		count: 0,
 		group: "status",
-		label: _({ value: "all_none" }, n)
+		label: D({ value: "all_none" }, n)
 	});
-	for (let e of r) if (!s.has(e)) {
-		let t = _({ value: e }, n, !0);
-		s.set(e, {
+	for (let e of r) if (!o.has(e)) {
+		let t = D({ value: e }, n, !0);
+		o.set(e, {
 			value: e,
 			count: 0,
-			group: h(e, void 0, t),
+			group: T(e, void 0, t),
 			label: t
 		});
 	}
-	return [...s.values()].filter((e) => p.test(e.value) || !o || r.has(e.value) || e.group !== "legacy" && !d.has(e.value));
+	return [...o.values()].filter((e) => C.test(e.value) || !a || r.has(e.value) || e.group !== "legacy" && !x.has(e.value));
 }
-function b(e, t, n, r) {
-	let o = a(e, n.key), s = n.kind === "enum" ? m(t, n.key) : [];
+function A(e, t, n, r) {
+	let i = h(e, n.key), a = n.kind === "enum" ? w(t, n.key) : [];
 	if (n.key === "promotion") {
 		let n = /* @__PURE__ */ new Map();
-		for (let i of y(e, t, r)) {
-			let e = h(i.value, i.group), t = n.get(e) || [];
+		for (let i of k(e, t, r)) {
+			let e = T(i.value, i.group), t = n.get(e) || [];
 			t.push({
 				...i,
 				group: e
@@ -450,60 +483,60 @@ function b(e, t, n, r) {
 			let t = e[0]?.group || "legacy";
 			e.sort((n, r) => {
 				if (t === "status") {
-					let e = u.indexOf(n.value), t = u.indexOf(r.value);
-					return (e < 0 ? u.length : e) - (t < 0 ? u.length : t);
+					let e = b.indexOf(n.value), t = b.indexOf(r.value);
+					return (e < 0 ? b.length : e) - (t < 0 ? b.length : t);
 				}
 				if (t === "team" || t === "plus" || t === "go") {
-					let t = v(n, e.indexOf(n)), i = v(r, e.indexOf(r));
+					let t = O(n, e.indexOf(n)), i = O(r, e.indexOf(r));
 					for (let e = 0; e < t.length; e++) if (t[e] !== i[e]) return t[e] < i[e] ? -1 : 1;
 				}
 				return 0;
 			});
 		}
-		return l.filter((e) => n.has(e)).map((e) => ({
+		return y.filter((e) => n.has(e)).map((e) => ({
 			key: e,
-			label: c[e],
+			label: v[e],
 			options: n.get(e)
 		}));
 	}
-	let d = s.filter((e) => e.value && (Number(e.count || 0) > 0 || o.includes(e.value))).map((e) => ({ ...e }));
-	for (let e of o) d.some((t) => t.value === e) || d.push({
+	let o = a.filter((e) => e.value && (Number(e.count || 0) > 0 || i.includes(e.value))).map((e) => ({ ...e }));
+	for (let e of i) o.some((t) => t.value === e) || o.push({
 		value: e,
 		count: 0
 	});
-	let f = n.order || [];
-	d.sort((e, t) => {
-		let n = f.indexOf(e.value), r = f.indexOf(t.value);
-		return (n < 0 ? f.length : n) - (r < 0 ? f.length : r);
+	let s = n.order || [];
+	o.sort((e, t) => {
+		let n = s.indexOf(e.value), r = s.indexOf(t.value);
+		return (n < 0 ? s.length : n) - (r < 0 ? s.length : r);
 	});
-	let p = n.group || n.key;
-	return d.length ? [{
-		key: p,
+	let c = n.group || n.key;
+	return o.length ? [{
+		key: c,
 		label: "",
-		options: d.map((e) => ({
+		options: o.map((e) => ({
 			...e,
-			label: e.label || i(r, p, e.value)
+			label: e.label || m(r, c, e.value)
 		}))
 	}] : [];
 }
-function x(e, t, r) {
-	return n.flatMap((n) => {
-		let s = "";
-		s = n.kind === "date-range" ? e.date_from && e.date_to ? `${e.date_from} 至 ${e.date_to}` : e.date_from ? `自 ${e.date_from}` : e.date_to ? `截至 ${e.date_to}` : "" : n.kind === "text" ? o(e, n.key) : a(e, n.key).map((e) => {
-			let a = r && m(r, n.key).find((t) => t.value === e);
-			return a?.label ? a.label : n.key === "promotion" && p.test(e) ? g(e, !0) : i(t, n.group || n.key, e);
+function j(e, t, n) {
+	return f.flatMap((r) => {
+		let i = "";
+		i = r.kind === "date-range" ? e.date_from && e.date_to ? `${e.date_from} 至 ${e.date_to}` : e.date_from ? `自 ${e.date_from}` : e.date_to ? `截至 ${e.date_to}` : "" : r.kind === "text" ? g(e, r.key) : h(e, r.key).map((e) => {
+			let i = n && w(n, r.key).find((t) => t.value === e);
+			return i?.label ? i.label : r.key === "promotion" && C.test(e) ? E(e, !0) : m(t, r.group || r.key, e);
 		}).join("、");
-		let c = `${n.label}：${s}`;
-		return s ? [{
-			key: n.key,
-			label: c,
-			title: c,
-			removeLabel: `清除${n.label}筛选`
+		let a = `${r.label}：${i}`;
+		return i ? [{
+			key: r.key,
+			label: a,
+			title: a,
+			removeLabel: `清除${r.label}筛选`
 		}] : [];
 	});
 }
 // src/features/accounts/queryAdapter.ts
-function S(e) {
+function M(e) {
 	return {
 		viewScope: (t) => e.viewScope(t),
 		normalize: (t) => e.normalize(t),
@@ -511,14 +544,14 @@ function S(e) {
 		toLegacy: (t, n) => e.toLegacy(t, n)
 	};
 }
-function C(e, t = "all", n = "all") {
+function N(e, t = "all", n = "all") {
 	return {
 		archived: e,
 		...t === "all" ? {} : { plus_scope: t },
 		...n === "all" ? {} : { team_scope: n }
 	};
 }
-function w(e, t = "all", n = "all") {
+function P(e, t = "all", n = "all") {
 	let r = [];
 	n === "team" && r.push("Team"), t === "plus" && r.push("Plus");
 	let i = r.length ? `${r.join(" 成员中的 ")} 账号` : "账号", a = e === "all" ? r.length ? "" : "全部" : e === "only" ? "已归档" : "未归档", o = [];
@@ -528,4 +561,4 @@ function w(e, t = "all", n = "all") {
 	let c = a && r.length ? `${a} ${i}` : `${a}${i}`;
 	return o.length ? `${c}（${o.join("，")}）` : c;
 }
-export { s as a, a as c, n as i, o as l, C as n, b as o, S as r, x as s, w as t };
+export { _ as a, h as c, f as i, g as l, N as n, A as o, M as r, j as s, P as t, l as u };

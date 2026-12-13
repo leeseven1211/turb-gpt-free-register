@@ -1,4 +1,4 @@
-import { C as e, F as t, H as n, L as r, S as i, _ as a, d as o, g as s, h as c, j as l, lt as u, m as d, mt as f, t as p, tt as m, v as h, x as g, z as _ } from "./_plugin-vue_export-helper-PNBfOiF6.js";
+import { C as e, F as t, L as n, S as r, U as i, _ as a, d as o, g as s, h as c, ht as l, j as u, m as d, nt as f, t as p, ut as m, v as h, x as g, z as _ } from "./_plugin-vue_export-helper-BjR0h-zT.js";
 import { n as v } from "./time-DOD6oyhP.js";
 import { n as y, t as b } from "./errorLabels-BBfo7YJe.js";
 import { n as ee, t as x } from "./taskIds-BlchWwUp.js";
@@ -911,12 +911,12 @@ var Me = { class: "tc-step-relations" }, $ = /*#__PURE__*/ p(/* @__PURE__ */ e({
 		siblings: {}
 	},
 	setup(e) {
-		let n = e, i = d(() => Ae(n.step, n.siblings));
-		return (n, s) => (t(), h("dl", Me, [(t(!0), h(o, null, r(i.value, (e) => (t(), h("div", { key: e.label }, [c("dt", null, f(e.label), 1), c("dd", null, f(e.value), 1)]))), 128)), (t(!0), h(o, null, r(e.step.execution?.waits_for || [], (e, n) => (t(), h("div", { key: `${e.task_id}:${e.run_id}:${n}` }, [s[1] ||= c("dt", null, "关联子任务", -1), c("dd", null, [e.task_id ? (t(), h(o, { key: 0 }, [
-			g(f(u(w)("task_type", e.task_type)) + " #" + f(e.task_id), 1),
-			e.run_id ? (t(), h(o, { key: 0 }, [g(" · 运行 #" + f(e.run_id), 1)], 64)) : a("", !0),
-			e.status ? (t(), h(o, { key: 1 }, [g(" · " + f(u(Y)(e.status)), 1)], 64)) : a("", !0)
-		], 64)) : (t(), h(o, { key: 1 }, [s[0] ||= g("子任务关联标识未记录", -1), e.status ? (t(), h(o, { key: 0 }, [g(" · " + f(u(Y)(e.status)), 1)], 64)) : a("", !0)], 64))])]))), 128))]));
+		let r = e, i = d(() => Ae(r.step, r.siblings));
+		return (r, s) => (t(), h("dl", Me, [(t(!0), h(o, null, n(i.value, (e) => (t(), h("div", { key: e.label }, [c("dt", null, l(e.label), 1), c("dd", null, l(e.value), 1)]))), 128)), (t(!0), h(o, null, n(e.step.execution?.waits_for || [], (e, n) => (t(), h("div", { key: `${e.task_id}:${e.run_id}:${n}` }, [s[1] ||= c("dt", null, "关联子任务", -1), c("dd", null, [e.task_id ? (t(), h(o, { key: 0 }, [
+			g(l(m(w)("task_type", e.task_type)) + " #" + l(e.task_id), 1),
+			e.run_id ? (t(), h(o, { key: 0 }, [g(" · 运行 #" + l(e.run_id), 1)], 64)) : a("", !0),
+			e.status ? (t(), h(o, { key: 1 }, [g(" · " + l(m(Y)(e.status)), 1)], 64)) : a("", !0)
+		], 64)) : (t(), h(o, { key: 1 }, [s[0] ||= g("子任务关联标识未记录", -1), e.status ? (t(), h(o, { key: 0 }, [g(" · " + l(m(Y)(e.status)), 1)], 64)) : a("", !0)], 64))])]))), 128))]));
 	}
 }), [["__scopeId", "data-v-69d878fd"]]), Ne = { class: "tc-step-evidence" }, Pe = {
 	key: 0,
@@ -940,40 +940,40 @@ var Me = { class: "tc-step-relations" }, $ = /*#__PURE__*/ p(/* @__PURE__ */ e({
 		siblings: {}
 	},
 	setup(e) {
-		return (n, s) => {
-			let l = _("StepEvidence", !0);
+		return (i, s) => {
+			let u = _("StepEvidence", !0);
 			return t(), h("section", Ne, [
-				e.step.reason || e.step.message ? (t(), h("p", Pe, f(e.step.reason || e.step.message), 1)) : a("", !0),
+				e.step.reason || e.step.message ? (t(), h("p", Pe, l(e.step.reason || e.step.message), 1)) : a("", !0),
 				c("dl", Fe, [
-					c("div", null, [s[0] ||= c("dt", null, "状态", -1), c("dd", null, f(u(Oe)(e.step)), 1)]),
-					c("div", null, [s[1] ||= c("dt", null, "开始", -1), c("dd", null, f(u(v)(e.step.started_at)), 1)]),
-					c("div", null, [s[2] ||= c("dt", null, "结束", -1), c("dd", null, f(u(v)(e.step.completed_at)), 1)]),
-					c("div", null, [s[3] ||= c("dt", null, "耗时", -1), c("dd", null, f(u(T)(u(Ee)(e.step))), 1)]),
-					e.step.raw_stages?.length ? (t(), h("div", Ie, [s[4] ||= c("dt", null, "原始阶段", -1), c("dd", null, f(e.step.raw_stages.join("、")), 1)])) : a("", !0)
+					c("div", null, [s[0] ||= c("dt", null, "状态", -1), c("dd", null, l(m(Oe)(e.step)), 1)]),
+					c("div", null, [s[1] ||= c("dt", null, "开始", -1), c("dd", null, l(m(v)(e.step.started_at)), 1)]),
+					c("div", null, [s[2] ||= c("dt", null, "结束", -1), c("dd", null, l(m(v)(e.step.completed_at)), 1)]),
+					c("div", null, [s[3] ||= c("dt", null, "耗时", -1), c("dd", null, l(m(T)(m(Ee)(e.step))), 1)]),
+					e.step.raw_stages?.length ? (t(), h("div", Ie, [s[4] ||= c("dt", null, "原始阶段", -1), c("dd", null, l(e.step.raw_stages.join("、")), 1)])) : a("", !0)
 				]),
-				i($, {
+				r($, {
 					step: e.step,
 					siblings: e.siblings
 				}, null, 8, ["step", "siblings"]),
-				e.step.step_instances?.length ? (t(), h("details", Le, [c("summary", null, "阶段实例（" + f(e.step.step_instances.length) + "）", 1), c("ol", Re, [(t(!0), h(o, null, r(e.step.step_instances, (e, n) => (t(), h("li", { key: u(K)(e.step_instance_id) || n }, [
-					c("strong", null, "记录 " + f(n + 1) + " · " + f(u(Y)(e.state)), 1),
-					c("p", null, f(u(v)(e.started_at)) + " → " + f(u(v)(e.completed_at)), 1),
-					e.message ? (t(), h("p", ze, f(e.message), 1)) : a("", !0)
+				e.step.step_instances?.length ? (t(), h("details", Le, [c("summary", null, "阶段实例（" + l(e.step.step_instances.length) + "）", 1), c("ol", Re, [(t(!0), h(o, null, n(e.step.step_instances, (e, n) => (t(), h("li", { key: m(K)(e.step_instance_id) || n }, [
+					c("strong", null, "记录 " + l(n + 1) + " · " + l(m(Y)(e.state)), 1),
+					c("p", null, l(m(v)(e.started_at)) + " → " + l(m(v)(e.completed_at)), 1),
+					e.message ? (t(), h("p", ze, l(e.message), 1)) : a("", !0)
 				]))), 128))])])) : a("", !0),
-				e.step.attempts?.length ? (t(), h("details", Be, [c("summary", null, "阶段事件（" + f(e.step.attempts.length) + "）", 1), c("ol", Ve, [(t(!0), h(o, null, r(e.step.attempts, (e, n) => (t(), h("li", { key: u(K)(e.event_id) || n }, [
-					c("div", He, [c("strong", null, "记录 " + f(n + 1) + " · " + f(u(Y)(e.display_status || e.state)), 1), c("time", null, f(!e.created_at && e.event_time_known === !1 ? "发生时间未记录" : u(v)(u(K)(e.created_at))), 1)]),
-					c("p", null, f(e.message || "无补充说明"), 1),
-					c("small", null, [g(f(e.raw_stage_label || e.raw_stage), 1), e.event_id ? (t(), h(o, { key: 0 }, [g(" · 事件 " + f(e.event_id), 1)], 64)) : a("", !0)]),
-					c("details", null, [s[5] ||= c("summary", null, "技术字段", -1), c("pre", null, f(JSON.stringify(e, null, 2)), 1)])
+				e.step.attempts?.length ? (t(), h("details", Be, [c("summary", null, "阶段事件（" + l(e.step.attempts.length) + "）", 1), c("ol", Ve, [(t(!0), h(o, null, n(e.step.attempts, (e, n) => (t(), h("li", { key: m(K)(e.event_id) || n }, [
+					c("div", He, [c("strong", null, "记录 " + l(n + 1) + " · " + l(m(Y)(e.display_status || e.state)), 1), c("time", null, l(!e.created_at && e.event_time_known === !1 ? "发生时间未记录" : m(v)(m(K)(e.created_at))), 1)]),
+					c("p", null, l(e.message || "无补充说明"), 1),
+					c("small", null, [g(l(e.raw_stage_label || e.raw_stage), 1), e.event_id ? (t(), h(o, { key: 0 }, [g(" · 事件 " + l(e.event_id), 1)], 64)) : a("", !0)]),
+					c("details", null, [s[5] ||= c("summary", null, "技术字段", -1), c("pre", null, l(JSON.stringify(e, null, 2)), 1)])
 				]))), 128))])])) : a("", !0),
-				u(Q)(e.step.children).length ? (t(), h("details", Ue, [c("summary", null, "子步骤（" + f(u(Q)(e.step.children).length) + "）", 1), (t(!0), h(o, null, r(u(Q)(e.step.children), (n) => (t(), h("section", {
+				m(Q)(e.step.children).length ? (t(), h("details", Ue, [c("summary", null, "子步骤（" + l(m(Q)(e.step.children).length) + "）", 1), (t(!0), h(o, null, n(m(Q)(e.step.children), (n) => (t(), h("section", {
 					key: n.id,
 					class: "tc-child-step"
-				}, [c("h4", null, [g(f(u(Z)(n)) + " ", 1), c("span", null, f(u(Y)(u(J)(n))), 1)]), i(l, {
+				}, [c("h4", null, [g(l(m(Z)(n)) + " ", 1), c("span", null, l(m(Y)(m(J)(n))), 1)]), r(u, {
 					step: n,
 					siblings: e.step.children
 				}, null, 8, ["step", "siblings"])]))), 128))])) : a("", !0),
-				e.step.evidence && Object.keys(u(G)(e.step.evidence)).length ? (t(), h("details", We, [s[6] ||= c("summary", null, "步骤证据", -1), c("pre", null, f(JSON.stringify(e.step.evidence, null, 2)), 1)])) : a("", !0)
+				e.step.evidence && Object.keys(m(G)(e.step.evidence)).length ? (t(), h("details", We, [s[6] ||= c("summary", null, "步骤证据", -1), c("pre", null, l(JSON.stringify(e.step.evidence, null, 2)), 1)])) : a("", !0)
 			]);
 		};
 	}
@@ -987,8 +987,8 @@ var Me = { class: "tc-step-relations" }, $ = /*#__PURE__*/ p(/* @__PURE__ */ e({
 	__name: "DiagnosticItems",
 	props: { detailRef: {} },
 	emits: ["child"],
-	setup(e, { emit: i }) {
-		let s = e, d = i, p = m(!1), _ = m(!1), v = m(""), y = m(null), b = null, x = 0;
+	setup(e, { emit: r }) {
+		let s = e, d = r, p = f(!1), _ = f(!1), v = f(""), y = f(null), b = null, x = 0;
 		async function S(e = 0) {
 			b?.abort(), b = new AbortController();
 			let t = ++x;
@@ -1009,39 +1009,39 @@ var Me = { class: "tc-step-relations" }, $ = /*#__PURE__*/ p(/* @__PURE__ */ e({
 		function T(e) {
 			p.value = e.target.open, p.value && !y.value && !_.value && S();
 		}
-		return n(() => s.detailRef, () => {
+		return i(() => s.detailRef, () => {
 			b?.abort(), ++x, y.value = null, p.value && S();
-		}), l(() => {
+		}), u(() => {
 			++x, b?.abort();
-		}), (e, n) => (t(), h("details", { onToggle: T }, [
-			n[4] ||= c("summary", null, "查看完整逐项结果", -1),
-			v.value ? (t(), h("p", Ke, [g(f(v.value) + " ", 1), c("button", {
+		}), (e, r) => (t(), h("details", { onToggle: T }, [
+			r[4] ||= c("summary", null, "查看完整逐项结果", -1),
+			v.value ? (t(), h("p", Ke, [g(l(v.value) + " ", 1), c("button", {
 				type: "button",
-				onClick: n[0] ||= (e) => S(y.value?.offset || 0)
+				onClick: r[0] ||= (e) => S(y.value?.offset || 0)
 			}, "重试")])) : a("", !0),
 			_.value ? (t(), h("p", qe, "正在读取逐项结果…")) : a("", !0),
 			y.value ? (t(), h(o, { key: 2 }, [
-				c("p", null, "共 " + f(y.value.total) + " 项，当前 " + f(y.value.total ? y.value.offset + 1 : 0) + "–" + f(y.value.offset + y.value.items.length), 1),
-				c("ul", null, [(t(!0), h(o, null, r(y.value.items, (e, r) => (t(), h("li", { key: r }, [
+				c("p", null, "共 " + l(y.value.total) + " 项，当前 " + l(y.value.total ? y.value.offset + 1 : 0) + "–" + l(y.value.offset + y.value.items.length), 1),
+				c("ul", null, [(t(!0), h(o, null, n(y.value.items, (e, n) => (t(), h("li", { key: n }, [
 					e.task_id ? (t(), h("button", {
 						key: 0,
 						type: "button",
 						class: "ui-link",
 						onClick: (t) => C(e)
-					}, [g("任务 #" + f(e.task_id), 1), e.run_id ? (t(), h(o, { key: 0 }, [g(" · 运行 #" + f(e.run_id), 1)], 64)) : a("", !0)], 8, Je)) : (t(), h("span", Ye, "项目 " + f(e.key || e.member_id || y.value.offset + r + 1), 1)),
-					g(" · " + f(u(w)("status", e.status || e.execution_status)) + " ", 1),
-					e.reason_code || e.error_code ? (t(), h(o, { key: 2 }, [g(" · " + f(u(P)(String(e.reason_code || e.error_code))), 1)], 64)) : a("", !0),
-					c("details", null, [n[3] ||= c("summary", null, "原始明细", -1), c("pre", null, f(JSON.stringify(e, null, 2)), 1)])
+					}, [g("任务 #" + l(e.task_id), 1), e.run_id ? (t(), h(o, { key: 0 }, [g(" · 运行 #" + l(e.run_id), 1)], 64)) : a("", !0)], 8, Je)) : (t(), h("span", Ye, "项目 " + l(e.key || e.member_id || y.value.offset + n + 1), 1)),
+					g(" · " + l(m(w)("status", e.status || e.execution_status)) + " ", 1),
+					e.reason_code || e.error_code ? (t(), h(o, { key: 2 }, [g(" · " + l(m(P)(String(e.reason_code || e.error_code))), 1)], 64)) : a("", !0),
+					c("details", null, [r[3] ||= c("summary", null, "原始明细", -1), c("pre", null, l(JSON.stringify(e, null, 2)), 1)])
 				]))), 128))]),
 				c("button", {
 					type: "button",
 					disabled: _.value || y.value.offset === 0,
-					onClick: n[1] ||= (e) => S(Math.max(0, y.value.offset - 25))
+					onClick: r[1] ||= (e) => S(Math.max(0, y.value.offset - 25))
 				}, "上一页", 8, Xe),
 				c("button", {
 					type: "button",
 					disabled: _.value || y.value.next_offset == null,
-					onClick: n[2] ||= (e) => S(y.value.next_offset || 0)
+					onClick: r[2] ||= (e) => S(y.value.next_offset || 0)
 				}, "下一页", 8, Ze)
 			], 64)) : a("", !0)
 		], 32));
@@ -1070,8 +1070,8 @@ var Me = { class: "tc-step-relations" }, $ = /*#__PURE__*/ p(/* @__PURE__ */ e({
 		raw: {}
 	},
 	emits: ["child"],
-	setup(e, { emit: n }) {
-		let i = e, l = n, p = d(() => I(i.diagnostic?.primary?.location, (e) => w("stage", e))), m = {
+	setup(e, { emit: r }) {
+		let i = e, u = r, f = d(() => I(i.diagnostic?.primary?.location, (e) => w("stage", e))), p = {
 			historical: "历史原因",
 			child: "子任务原因",
 			recovered: "已恢复的问题",
@@ -1102,49 +1102,49 @@ var Me = { class: "tc-step-relations" }, $ = /*#__PURE__*/ p(/* @__PURE__ */ e({
 				"child_runs"
 			].includes(e.kind) ? e : null;
 		});
-		return (n, i) => (t(), h("section", $e, [e.state === "stale" ? (t(), h(o, { key: 0 }, [i[1] ||= c("strong", null, "诊断已过期", -1), i[2] ||= c("p", null, "来源或证据已变化，失败位置与具体原因需要重新核对。", -1)], 64)) : e.diagnostic ? (t(), h(o, { key: 1 }, [
-			e.diagnostic.primary ? (t(), h("p", et, [c("strong", null, f(u(P)(e.diagnostic.primary.reason_code)), 1), c("span", null, " · " + f(u(N)[e.diagnostic.primary.category]), 1)])) : a("", !0),
-			e.diagnostic.primary ? (t(), h("p", tt, "停止位置：" + f(p.value || "失败位置未记录"), 1)) : a("", !0),
-			e.diagnostic.last_success ? (t(), h("p", nt, "已确认完成：" + f(u(I)(e.diagnostic.last_success, (e) => u(w)("stage", e))), 1)) : a("", !0),
-			e.diagnostic.last_observed_stage ? (t(), h("p", rt, "最后观测进度：" + f(u(w)("stage", e.diagnostic.last_observed_stage)), 1)) : a("", !0),
-			(t(!0), h(o, null, r(e.diagnostic.actions, (e, n) => (t(), h("div", {
-				key: n,
+		return (r, i) => (t(), h("section", $e, [e.state === "stale" ? (t(), h(o, { key: 0 }, [i[1] ||= c("strong", null, "诊断已过期", -1), i[2] ||= c("p", null, "来源或证据已变化，失败位置与具体原因需要重新核对。", -1)], 64)) : e.diagnostic ? (t(), h(o, { key: 1 }, [
+			e.diagnostic.primary ? (t(), h("p", et, [c("strong", null, l(m(P)(e.diagnostic.primary.reason_code)), 1), c("span", null, " · " + l(m(N)[e.diagnostic.primary.category]), 1)])) : a("", !0),
+			e.diagnostic.primary ? (t(), h("p", tt, "停止位置：" + l(f.value || "失败位置未记录"), 1)) : a("", !0),
+			e.diagnostic.last_success ? (t(), h("p", nt, "已确认完成：" + l(m(I)(e.diagnostic.last_success, (e) => m(w)("stage", e))), 1)) : a("", !0),
+			e.diagnostic.last_observed_stage ? (t(), h("p", rt, "最后观测进度：" + l(m(w)("stage", e.diagnostic.last_observed_stage)), 1)) : a("", !0),
+			(t(!0), h(o, null, n(e.diagnostic.actions, (e, r) => (t(), h("div", {
+				key: r,
 				class: "tc-diagnostic-action"
-			}, [c("strong", null, f(u(F)(e.operation) || `动作 ${n + 1}`), 1), c("dl", null, [(t(!0), h(o, null, r(u(L)(e), (e) => (t(), h(o, { key: e.axis }, [c("dt", null, f(e.axis), 1), c("dd", null, f(e.text), 1)], 64))), 128))])]))), 128)),
-			e.diagnostic.issues.length ? (t(), h("ul", it, [(t(!0), h(o, null, r(e.diagnostic.issues, (e, n) => (t(), h("li", { key: n }, [
-				g(f(u(P)(e.reason_code)) + " · " + f(u(N)[e.category]), 1),
-				e.location ? (t(), h(o, { key: 0 }, [g(" · " + f(u(I)(e.location, (e) => u(w)("stage", e))), 1)], 64)) : a("", !0),
-				e.evidence.country ? (t(), h(o, { key: 1 }, [g(" · " + f(e.evidence.country), 1)], 64)) : a("", !0)
+			}, [c("strong", null, l(m(F)(e.operation) || `动作 ${r + 1}`), 1), c("dl", null, [(t(!0), h(o, null, n(m(L)(e), (e) => (t(), h(o, { key: e.axis }, [c("dt", null, l(e.axis), 1), c("dd", null, l(e.text), 1)], 64))), 128))])]))), 128)),
+			e.diagnostic.issues.length ? (t(), h("ul", it, [(t(!0), h(o, null, n(e.diagnostic.issues, (e, n) => (t(), h("li", { key: n }, [
+				g(l(m(P)(e.reason_code)) + " · " + l(m(N)[e.category]), 1),
+				e.location ? (t(), h(o, { key: 0 }, [g(" · " + l(m(I)(e.location, (e) => m(w)("stage", e))), 1)], 64)) : a("", !0),
+				e.evidence.country ? (t(), h(o, { key: 1 }, [g(" · " + l(e.evidence.country), 1)], 64)) : a("", !0)
 			]))), 128))])) : a("", !0),
-			e.diagnostic.related_causes.length ? (t(), h("ul", at, [(t(!0), h(o, null, r(e.diagnostic.related_causes, (e, n) => (t(), h("li", { key: n }, [
-				g(f(m[e.relation]) + "：" + f(u(P)(e.reason_code)) + " ", 1),
+			e.diagnostic.related_causes.length ? (t(), h("ul", at, [(t(!0), h(o, null, n(e.diagnostic.related_causes, (e, n) => (t(), h("li", { key: n }, [
+				g(l(p[e.relation]) + "：" + l(m(P)(e.reason_code)) + " ", 1),
 				e.task_id ? (t(), h("button", {
 					key: 0,
 					type: "button",
 					class: "ui-link",
-					onClick: (t) => l("child", e.task_id, e.run_id)
-				}, [g("任务 #" + f(e.task_id), 1), e.run_id ? (t(), h(o, { key: 0 }, [g(" · 运行 #" + f(e.run_id), 1)], 64)) : a("", !0)], 8, ot)) : a("", !0),
-				e.diagnostic_revision == null ? a("", !0) : (t(), h("span", st, " · 诊断版本 " + f(e.diagnostic_revision), 1))
+					onClick: (t) => u("child", e.task_id, e.run_id)
+				}, [g("任务 #" + l(e.task_id), 1), e.run_id ? (t(), h(o, { key: 0 }, [g(" · 运行 #" + l(e.run_id), 1)], 64)) : a("", !0)], 8, ot)) : a("", !0),
+				e.diagnostic_revision == null ? a("", !0) : (t(), h("span", st, " · 诊断版本 " + l(e.diagnostic_revision), 1))
 			]))), 128))])) : a("", !0),
 			e.diagnostic.aggregate ? (t(), h("div", ct, [
-				c("strong", null, f(_[e.diagnostic.aggregate.observed_outcome || ""] || "逐项结果"), 1),
-				y.value.length ? (t(), h("p", lt, f(y.value.map(([e, t]) => `${v[e] || e} ${t}`).join(" · ")), 1)) : (t(), h("p", ut, "未记录逐项数量统计")),
-				c("ul", null, [(t(!0), h(o, null, r(e.diagnostic.aggregate.reason_groups, (e) => (t(), h("li", { key: e.reason_code }, [g(f(u(P)(e.reason_code)) + "：" + f(e.count) + " ", 1), (t(!0), h(o, null, r(e.samples, (e, n) => (t(), h(o, { key: n }, [e.task_id ? (t(), h("button", {
+				c("strong", null, l(_[e.diagnostic.aggregate.observed_outcome || ""] || "逐项结果"), 1),
+				y.value.length ? (t(), h("p", lt, l(y.value.map(([e, t]) => `${v[e] || e} ${t}`).join(" · ")), 1)) : (t(), h("p", ut, "未记录逐项数量统计")),
+				c("ul", null, [(t(!0), h(o, null, n(e.diagnostic.aggregate.reason_groups, (e) => (t(), h("li", { key: e.reason_code }, [g(l(m(P)(e.reason_code)) + "：" + l(e.count) + " ", 1), (t(!0), h(o, null, n(e.samples, (e, n) => (t(), h(o, { key: n }, [e.task_id ? (t(), h("button", {
 					key: 0,
 					type: "button",
 					class: "ui-link",
-					onClick: (t) => l("child", e.task_id, e.run_id || null)
-				}, [g(" · 任务 #" + f(e.task_id), 1), e.run_id ? (t(), h(o, { key: 0 }, [g(" / 运行 #" + f(e.run_id), 1)], 64)) : a("", !0)], 8, dt)) : a("", !0)], 64))), 128))]))), 128))]),
-				e.diagnostic.aggregate.omitted_group_count ? (t(), h("p", ft, "另有 " + f(e.diagnostic.aggregate.omitted_group_count) + " 组原因、" + f(e.diagnostic.aggregate.omitted_failed_count || 0) + " 项失败，完整结果见逐项明细。", 1)) : a("", !0),
+					onClick: (t) => u("child", e.task_id, e.run_id || null)
+				}, [g(" · 任务 #" + l(e.task_id), 1), e.run_id ? (t(), h(o, { key: 0 }, [g(" / 运行 #" + l(e.run_id), 1)], 64)) : a("", !0)], 8, dt)) : a("", !0)], 64))), 128))]))), 128))]),
+				e.diagnostic.aggregate.omitted_group_count ? (t(), h("p", ft, "另有 " + l(e.diagnostic.aggregate.omitted_group_count) + " 组原因、" + l(e.diagnostic.aggregate.omitted_failed_count || 0) + " 项失败，完整结果见逐项明细。", 1)) : a("", !0),
 				b.value ? (t(), s(Qe, {
 					key: 3,
 					"detail-ref": b.value,
-					onChild: i[0] ||= (e, t) => l("child", e, t)
+					onChild: i[0] ||= (e, t) => u("child", e, t)
 				}, null, 8, ["detail-ref"])) : a("", !0)
 			])) : a("", !0),
-			e.diagnostic.primary?.evidence.refs.length ? (t(), h("p", pt, [i[3] ||= g("依据：", -1), (t(!0), h(o, null, r(e.diagnostic.primary.evidence.refs, (e, n) => (t(), h("span", { key: n }, f(n ? "、" : "") + f(e.event_id ? `事件 #${e.event_id}` : e.run_id ? `运行 #${e.run_id}` : "本次结构化结果"), 1))), 128))])) : a("", !0),
-			c("details", mt, [c("summary", null, "诊断技术详情 · 版本 " + f(e.revision || 0), 1), c("pre", null, f(JSON.stringify(e.diagnostic, null, 2)), 1)])
-		], 64)) : a("", !0), e.raw ? (t(), h("details", ht, [i[4] ||= c("summary", null, "原始记录", -1), c("pre", null, f(e.raw), 1)])) : a("", !0)]));
+			e.diagnostic.primary?.evidence.refs.length ? (t(), h("p", pt, [i[3] ||= g("依据：", -1), (t(!0), h(o, null, n(e.diagnostic.primary.evidence.refs, (e, n) => (t(), h("span", { key: n }, l(n ? "、" : "") + l(e.event_id ? `事件 #${e.event_id}` : e.run_id ? `运行 #${e.run_id}` : "本次结构化结果"), 1))), 128))])) : a("", !0),
+			c("details", mt, [c("summary", null, "诊断技术详情 · 版本 " + l(e.revision || 0), 1), c("pre", null, l(JSON.stringify(e.diagnostic, null, 2)), 1)])
+		], 64)) : a("", !0), e.raw ? (t(), h("details", ht, [i[4] ||= c("summary", null, "原始记录", -1), c("pre", null, l(e.raw), 1)])) : a("", !0)]));
 	}
 }), [["__scopeId", "data-v-09930b45"]]);
 export { P as A, w as B, J as C, ge as D, he as E, E as F, C as H, T as I, D as L, O as M, ie as N, R as O, ae as P, A as R, Z as S, K as T, S as V, xe as _, ke as a, Ee as b, Q as c, Te as d, we as f, G as g, be as h, je as i, M as j, le as k, De as l, Se as m, Ge as n, Ae as o, ye as p, $ as r, Oe as s, gt as t, Ce as u, Y as v, q as w, X as x, _e as y, oe as z };

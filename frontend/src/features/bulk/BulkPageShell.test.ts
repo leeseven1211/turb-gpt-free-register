@@ -1,4 +1,4 @@
-import {flushPromises,mount} from '@vue/test-utils';
+import {DOMWrapper,flushPromises,mount} from '@vue/test-utils';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import BulkPageShell from './BulkPageShell.vue';
 import {createBulkIntent} from './useBulkIntent';
@@ -161,6 +161,67 @@ it('reopening terminal detail starts a fresh read without waiting on the aborted
  expect(h.request.mock.calls.filter(([path])=>path==='/batches/9007199254740993?view=current')).toHaveLength(3);
  release({id:'9007199254740993',name:'aborted old result'});await old;await flushPromises();
  expect(document.body.textContent).not.toContain('aborted old result');
+});
+it.each([
+ {q:'',mobile:false},{q:'已应用',mobile:false},{q:'',mobile:true},{q:'已应用',mobile:true},
+])('批次名称清空草稿后重开为空，只有已应用的搜索才重置游标和读取列表（手机 $mobile，搜索「$q」）',async({q,mobile})=>{
+ vi.stubGlobal('matchMedia',()=>({matches:mobile,addEventListener:vi.fn(),removeEventListener:vi.fn()}));
+ const h=fixture({q,state:'ended',cursor:'page/+='});await h.wrapper.vm.activate();await flushPromises();
+ const trigger=h.wrapper.get('thead button[aria-label="筛选批次名称或编号"]');
+ const body=new DOMWrapper(document.body);
+ const search=()=>body.get<HTMLInputElement>('.bl-filter-fields input[type="search"]');
+ await trigger.trigger('click');await flushPromises();
+ expect(!!search().element.closest('dialog[open]')).toBe(mobile);
+ expect(search().element.value).toBe(q);
+ await search().setValue('尚未应用');
+ await body.get('.bl-filter-fields .list-filter-actions button[type="button"]').trigger('click');await flushPromises();
+ expect(trigger.attributes('aria-expanded')).toBe('false');
+ await trigger.trigger('click');await flushPromises();
+ expect(search().element.value).toBe('');
+ expect(body.get<HTMLButtonElement>('.bl-filter-fields button[type="button"]').element.disabled).toBe(true);
+ expect(h.wrapper.vm.navigationState()).toEqual({tab:'bulk',view:'list',state:'ended',...(q?{}:{cursor:'page/+='})});
+ expect(h.deps.onNavigation).toHaveBeenCalledTimes(q?1:0);
+ expect(h.request).toHaveBeenCalledTimes(q?2:1);
+});
+it.each(['list','back-list'])('从新建页通过 %s 返回保留批次筛选、游标和已访问的上一页，替换新建页历史',async action=>{
+ const filters={q:'套餐',state:'ended',operation:'plan_check',created_from:'2026-10-01',created_to:'2026-10-31'};
+ const h=fixture(filters);
+ h.request.mockResolvedValueOnce({items:[{id:'72'}],next_cursor:'page/+='});
+ await h.wrapper.vm.activate();await flushPromises();
+ await h.wrapper.get('[data-cursor-next]').trigger('click');await flushPromises();
+ const before={tab:'bulk',view:'list',...filters,cursor:'page/+='};
+ expect(h.wrapper.vm.navigationState()).toEqual(before);
+ const listQuery=h.request.mock.calls.at(-1)![0];
+ await h.wrapper.get('.bl-toolbar .ui-button--primary').trigger('click');await flushPromises();
+ expect(h.deps.onNavigation).toHaveBeenLastCalledWith({tab:'bulk',view:'create'},'push');
+ await h.wrapper.get(`[data-bulk-action="${action}"]`).trigger('click');await flushPromises();
+ expect(h.wrapper.vm.navigationState()).toEqual(before);
+ expect(h.deps.onNavigation).toHaveBeenLastCalledWith(before,'replace');
+ expect(h.request.mock.calls.filter(([path])=>path.startsWith('/batches?')).map(([path])=>path).slice(1)).toEqual([listQuery,listQuery]);
+ expect(h.wrapper.get<HTMLButtonElement>('[data-cursor-previous]').element.disabled).toBe(false);
+ await h.wrapper.get('[data-cursor-previous]').trigger('click');await flushPromises();
+ expect(h.wrapper.vm.navigationState()).toEqual({tab:'bulk',view:'list',...filters});
+ expect(h.request.mock.calls.some(([,options])=>options?.method==='POST')).toBe(false);
+});
+it('直开新建页后返回默认列表，替换当前历史且不沿用无来源的游标',async()=>{
+ const h=fixture({view:'create',cursor:'unrelated'});await h.wrapper.vm.activate();await flushPromises();
+ await h.wrapper.get('[data-bulk-action="list"]').trigger('click');await flushPromises();
+ expect(h.deps.onNavigation).toHaveBeenLastCalledWith({tab:'bulk',view:'list'},'replace');
+ const lists=h.request.mock.calls.filter(([path])=>path.startsWith('/batches?'));
+ expect(lists).toHaveLength(1);
+ expect(new URL(lists[0]![0],'http://local').searchParams.has('cursor')).toBe(false);
+});
+it('列表有数据和空结果时都只保留一组刷新和新建入口',async()=>{
+ const h=fixture();await h.wrapper.vm.activate();await flushPromises();
+ function checkActions(){
+  const labels=h.wrapper.findAll('button').filter(button=>button.isVisible()).map(button=>button.text());
+  for(const label of ['刷新','新建批次'])expect(labels.filter(text=>text===label)).toHaveLength(1);
+ }
+ checkActions();
+ h.request.mockResolvedValueOnce({items:[],next_cursor:null});
+ await h.wrapper.get('.bl-toolbar .ui-refresh-button').trigger('click');await flushPromises();
+ expect(h.wrapper.text()).toContain('还没有批次');
+ checkActions();
 });
 it('查看批次在页面内展示，返回列表后恢复原筛选和分页',async()=>{
  const h=fixture({q:'套餐',state:'ended',cursor:'list.page.2'});

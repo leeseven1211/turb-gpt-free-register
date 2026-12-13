@@ -58,7 +58,7 @@ function changed() { void refresh(); emit('changed'); }
 defineExpose({open, refresh, closeDetail, setVisible});
 </script>
 <template>
-  <section v-show="visible" class="tc-root" aria-label="统一任务中心">
+  <section v-show="visible" class="tc-root" data-list-outer aria-label="统一任务中心">
     <div class="ui-list tc-workspace">
       <ListToolbar :filtered="activeFilters.length > 0 || hasTeamFilter">
         <span class="ui-list-count tc-count" role="status">{{ total.toLocaleString() }} 个任务</span>
@@ -73,7 +73,7 @@ defineExpose({open, refresh, closeDetail, setVisible});
           <button v-if="filters.team_id" type="button" class="ui-button" @click="backToTeam">返回该 Team</button>
           <TaskFiltersMenu :model-value="filters" :facets="facets" :open="openFilter === 'mobile'" @update:model-value="list.updateFilters" @update:open="openFilter = $event ? 'mobile' : null"/>
           <button v-if="activeFilters.length || hasTeamFilter" type="button" class="ui-link" @click="list.applyFilters({})">清除筛选</button>
-          <button type="button" class="ui-link" @click="table?.resetColumns()">恢复列宽</button>
+          <button type="button" class="ui-link tc-reset-columns" @click="table?.resetColumns()">恢复列宽</button>
           <button id="btnRefreshTasksV2" type="button" class="ui-button ui-refresh-button" :disabled="loading" @click="list.refresh()">{{ loading ? '刷新中…' : '刷新' }}</button>
         </template>
       </ListToolbar>
@@ -227,5 +227,9 @@ defineExpose({open, refresh, closeDetail, setVisible});
     background: transparent;
     box-shadow: none;
   }
+}
+@media(max-width:680px) {
+  .tc-workspace .ui-list-toolbar .tc-reset-columns {display:none}
+  .tc-workspace .tc-target-search input {font-size:16px;min-height:40px}
 }
 </style>

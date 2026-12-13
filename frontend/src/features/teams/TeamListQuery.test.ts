@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mockTeamPhone, teamPhoneTools } from './teamMobileTest';
 import {DOMWrapper, flushPromises, mount, type VueWrapper} from '@vue/test-utils';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import TeamsListView from './TeamsListView.vue';
@@ -118,4 +119,40 @@ it('跨页和筛选保留选择，取消本页全选只移除本页并按完整I
   await flushPromises();
   expect(syncTeamsBulk).toHaveBeenCalledExactlyOnceWith(['9007199254740993', '9007199254740995']);
   expect(wrapper.find('.ui-list-bulkbar').exists()).toBe(false);
+});
+
+it('手机工作区只显示一套母号与同步筛选，切回表头保留条件和半选状态', async () => {
+  const resize = mockTeamPhone();
+  const {wrapper, list, syncTeamsBulk} = fixture();
+  await flushPromises();
+  const fields = ['管理母号', '最近同步'];
+  const {selection, open} = teamPhoneTools(wrapper, '全选当前页工作区', fields);
+  const role = await open('管理母号');
+  expect(role.text()).toContain('30');
+  await role.get('input[name="team-role"][value="member"]').setValue(true);
+  await flushPromises();
+  const sync = await open('最近同步');
+  await sync.get('input[name="team-sync"][value="failed"]').setValue(true);
+  await flushPromises();
+  expect(list.mock.lastCall?.[0]).toMatchObject({page: 1, role: 'member', last_sync_status: 'failed'});
+  expect(document.querySelector('dialog[open]')).toBeNull();
+  await selection.setValue(true);
+  expect(wrapper.findAll('tbody input:checked')).toHaveLength(2);
+  await wrapper.get('tbody input[type=checkbox]').setValue(false);
+  expect(selection.element.indeterminate).toBe(true);
+  await resize(681);
+  expect(wrapper.findAll('.mobile-list-tools :is(button, input)')).toHaveLength(0);
+  expect(wrapper.findAll('thead button[data-active]')).toHaveLength(2);
+  expect(wrapper.get('thead input[aria-label="全选当前页工作区"]').element).toHaveProperty('indeterminate', true);
+  await resize(1100);
+  expect(wrapper.findAll('thead button[data-active]')).toHaveLength(2);
+  expect(document.querySelector('dialog.choice-sheet')).toBeNull();
+  await resize(390);
+  const phone = teamPhoneTools(wrapper, '全选当前页工作区', fields);
+  expect(phone.selection.element.indeterminate).toBe(true);
+  const reopened = await phone.open('管理母号');
+  expect(reopened.get('input[name="team-role"]:checked').element).toHaveProperty('value', 'member');
+  await reopened.get('.list-filter-primary').trigger('click');
+  expect(list).toHaveBeenCalledTimes(3);
+  expect(syncTeamsBulk).not.toHaveBeenCalled();
 });

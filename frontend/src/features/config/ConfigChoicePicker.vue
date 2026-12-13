@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger} from 'reka-ui';
+import ChoiceSurface from '../../components/ChoiceSurface.vue';
 import {computed, ref, watch} from 'vue';
 import type {ConfigOption} from './contracts';
 
@@ -122,6 +122,7 @@ function focusSearch(event: Event) {
 function leaveOnTab(event: KeyboardEvent) {
   if (event.key !== 'Tab' || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
   const menu = event.currentTarget as HTMLElement;
+  if (menu.closest('dialog')) return;
   const controls = menu.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)');
   const edge = event.shiftKey ? controls[0] : controls[controls.length - 1];
   if (event.target !== edge || !trigger.value) return;
@@ -174,8 +175,9 @@ function keyboard(event: KeyboardEvent) {
 </script>
 
 <template>
-  <PopoverRoot :open="open" @update:open="setOpen">
-    <PopoverTrigger as-child>
+  <ChoiceSurface :open="open" :label="label" sheet keep-input @update:open="setOpen"
+    @open-auto-focus="focusSearch" @close-auto-focus="onCloseAutoFocus">
+    <template #trigger>
       <button
         ref="trigger"
         v-bind="$attrs"
@@ -185,71 +187,63 @@ function keyboard(event: KeyboardEvent) {
         :disabled="disabled"
         :title="summary"
       >{{ summary }}</button>
-    </PopoverTrigger>
-    <PopoverPortal>
-      <PopoverContent
-        as-child
-        side="bottom"
-        align="start"
-        :side-offset="6"
-        :collision-padding="10"
-        hide-when-detached
-        @open-auto-focus="focusSearch"
-        @close-auto-focus="onCloseAutoFocus"
-        @escape-key-down="event => { if (event.isComposing) event.preventDefault(); }"
+    </template>
+    <div
+      v-bind="typeof $attrs.id === 'string' ? {'aria-labelledby': $attrs.id} : {}"
+      class="config-vue-picker-menu"
+      @keydown.capture="leaveOnTab"
+      @keydown="keyboard"
+    >
+      <input
+        ref="searchInput"
+        v-model="query"
+        type="search"
+        :disabled="disabled"
+        :aria-label="`搜索${label}`"
+        :placeholder="searchPlaceholder"
+      />
+      <div
+        v-if="open && !single && values.length"
+        class="config-vue-chips"
+        :aria-label="country ? '已选国家，可点击移除' : `已选${label}，可点击移除`"
       >
-        <div
-          v-bind="typeof $attrs.id === 'string' ? {'aria-labelledby': $attrs.id} : {}"
-          class="config-vue-picker-menu"
-          @keydown.capture="leaveOnTab"
-          @keydown="keyboard"
+        <button
+          v-for="value in values"
+          :key="value"
+          type="button"
+          class="config-vue-chip"
+          :aria-label="`移除 ${value}`"
+          @click="toggle(value)"
         >
-          <input
-            ref="searchInput"
-            v-model="query"
-            type="search"
-            :disabled="disabled"
-            :aria-label="`搜索${label}`"
-            :placeholder="searchPlaceholder"
-          />
-          <div
-            v-if="!single && values.length"
-            class="config-vue-chips"
-            :aria-label="country ? '已选国家，可点击移除' : `已选${label}，可点击移除`"
-          >
-            <button
-              v-for="value in values"
-              :key="value"
-              type="button"
-              class="config-vue-chip"
-              :aria-label="`移除 ${value}`"
-              @click="toggle(value)"
-            >
-              {{ all.find(item => item.value === value)?.label || value }} ×
-            </button>
-          </div>
-          <div class="config-vue-picker-options" :aria-label="label" role="group">
-            <button
-              v-for="option in filtered"
-              :key="option.value"
-              type="button"
-              data-choice
-              :disabled="option.disabled"
-              :aria-pressed="isSelected(option.value)"
-              :title="option.reason"
-              @click="toggle(option.value)"
-            >
-              <span class="config-vue-choice-mark" aria-hidden="true">{{ isSelected(option.value) ? '✓' : '○' }}</span>
-              <span class="config-vue-choice-label">
-                {{ option.label }}{{ option.disabled && option.reason ? `（${option.reason}）` : '' }}
-              </span>
-            </button>
-          </div>
-          <p v-if="!filtered.length" class="hint config-vue-picker-empty" role="status">
-            {{ all.length ? emptySearchText : emptyOptionsText }}
-          </p>
-        </div>
-      </PopoverContent>
-    </PopoverPortal>
-  </PopoverRoot>
+          {{ all.find(item => item.value === value)?.label || value }} ×
+        </button>
+      </div>
+      <div v-if="open" class="config-vue-picker-options" :aria-label="label" role="group">
+        <button
+          v-for="option in filtered"
+          :key="option.value"
+          type="button"
+          data-choice
+          :disabled="option.disabled"
+          :aria-pressed="isSelected(option.value)"
+          :title="option.reason"
+          @click="toggle(option.value)"
+        >
+          <span class="config-vue-choice-mark" aria-hidden="true">{{ isSelected(option.value) ? '✓' : '○' }}</span>
+          <span class="config-vue-choice-label">
+            {{ option.label }}{{ option.disabled && option.reason ? `（${option.reason}）` : '' }}
+          </span>
+        </button>
+      </div>
+      <p v-if="open && !filtered.length" class="hint config-vue-picker-empty" role="status">
+        {{ all.length ? emptySearchText : emptyOptionsText }}
+      </p>
+    </div>
+  </ChoiceSurface>
 </template>
+
+<style>
+.choice-sheet[open] .config-vue-picker-menu {width:100%;max-height:none;min-height:0;padding:12px;overflow:auto}
+.choice-sheet[open] .config-vue-picker-options {flex:1 1 auto;min-height:48px;max-height:42dvh;overscroll-behavior:contain}
+.choice-sheet[open] .config-vue-picker-menu input[type=search] {flex:none;min-height:44px;font-size:16px}
+</style>

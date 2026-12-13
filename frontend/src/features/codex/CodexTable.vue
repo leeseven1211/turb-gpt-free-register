@@ -3,6 +3,7 @@ import {computed, ref, watch} from 'vue';
 import {PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger} from 'reka-ui';
 import type {CodexFacets, CodexFilters as FilterValues, CodexRow} from '../../api/codex';
 import type {CodexAction} from './actions';
+import MobileListTools from '../../components/MobileListTools.vue';
 import ListCell from '../../components/ListCell.vue';
 import ColumnResizer from '../../components/ColumnResizer.vue';
 import TableState from '../../components/TableState.vue';
@@ -39,7 +40,9 @@ function display(value: unknown) { return value == null || value === '' ? '—' 
 defineExpose({resetColumns});
 </script>
 <template>
-  <div class="ui-table-scroll cx-table-scroll" tabindex="0" aria-label="Codex 凭证列表，可横向滚动" :aria-busy="loading">
+  <MobileListTools container label="全选当前页 Codex 凭证" :checked="allChecked" :indeterminate="partial"
+    :disabled="!items.length || busy" @change="emit('selectPage', $event)" />
+  <div data-list-scroll class="ui-table-scroll cx-table-scroll" tabindex="0" aria-label="Codex 凭证列表，可横向滚动" :aria-busy="loading">
     <table class="ui-table ui-table--sticky-end cx-table" :style="{'--ui-table-width':`${total}px`}">
       <caption class="ui-sr-only">Codex 凭证，支持跨页选择</caption>
       <colgroup><col v-for="(width,index) in widths" :key="index" :style="{width:`${width}px`}"></colgroup>

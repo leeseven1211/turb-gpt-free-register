@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mockTeamPhone, teamPhoneTools } from './teamMobileTest';
 import {DOMWrapper, flushPromises, mount, type VueWrapper} from '@vue/test-utils';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import TeamInvitationsTab from './TeamInvitationsTab.vue';
@@ -135,4 +136,39 @@ it('混合外部邀请跨页选择保留精确ID，全选取消只清本页并�
     '9007199254740993', '9007199254740995', '9007199254740996',
   ]);
   expect(wrapper.find('.ui-list-bulkbar').exists()).toBe(false);
+});
+
+it('手机邀请保留跨页选择，业务和执行两组筛选可连续修改并独立清除', async () => {
+  mockTeamPhone();
+  const {wrapper, listInvitations, retryInvitationsBulk} = fixture();
+  await flushPromises();
+  const {selection, open} = teamPhoneTools(wrapper, '全选当前页邀请记录', ['业务事实', '执行与阶段']);
+  await wrapper.get('tbody input[type=checkbox]').setValue(true);
+  expect(selection.element.indeterminate).toBe(true);
+  await wrapper.get('.list-pagination__next').trigger('click');
+  await flushPromises();
+  expect(selection.element.indeterminate).toBe(false);
+  await selection.setValue(true);
+  expect(wrapper.get('.ui-list-bulkbar').text()).toContain('已跨页选中 3 条');
+  await selection.setValue(false);
+  expect(wrapper.get('.ui-list-bulkbar').text()).toContain('已跨页选中 1 条');
+  const business = await open('业务事实');
+  await business.get('select[aria-label="筛选邀请状态"]').setValue('pending');
+  await business.get('select[aria-label="筛选成员状态"]').setValue('joined');
+  await business.get('.list-filter-primary').trigger('click');
+  await flushPromises();
+  const execution = await open('执行与阶段');
+  await execution.get('select[aria-label="筛选执行状态"]').setValue('failed');
+  await execution.get('select[aria-label="筛选当前阶段"]').setValue('invite');
+  expect(listInvitations.mock.lastCall?.[1]).toMatchObject({
+    page: 1, invitation_state: 'pending', membership_state: 'joined', execution_status: 'failed', stage: 'invite',
+  });
+  await execution.get('.list-filter-actions button:first-child').trigger('click');
+  await flushPromises();
+  expect(listInvitations.mock.lastCall?.[1]).toEqual({
+    page: 1, page_size: 20, include_facets: '1', invitation_state: 'pending', membership_state: 'joined',
+  });
+  expect(listInvitations).toHaveBeenCalledTimes(7);
+  expect(selection.element.indeterminate).toBe(true);
+  expect(retryInvitationsBulk).not.toHaveBeenCalled();
 });

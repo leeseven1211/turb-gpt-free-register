@@ -54,10 +54,18 @@ function visibleOwner(element:HTMLElement){
 }
 export function useNativeDialog(element:Ref<HTMLDialogElement|undefined>,opened:()=>boolean,canRestoreFocus:()=>boolean=()=>true){
  let opener:HTMLElement|null=null,disposed=false,owned:HTMLDialogElement|undefined;
+ // 触摸设备需要在点击调用栈里打开已挂载的输入框。原有调用方仍通过 watch 控制。
+ function present(trigger?:HTMLElement){
+  const dialog=element.value;
+  if(!dialog||disposed||dialog.open)return;
+  opener=trigger??(document.activeElement instanceof HTMLElement?document.activeElement:null);
+  dialog.showModal();owned=dialog;acquire(dialog);
+ }
  async function sync(){
   const dialog=element.value;if(!dialog||disposed)return;
-  if(opened()&&!dialog.open){opener=document.activeElement instanceof HTMLElement?document.activeElement:null;dialog.showModal();owned=dialog;acquire(dialog);await nextTick();if(!disposed&&dialog.open)dialog.querySelector<HTMLElement>('button,input,select,textarea')?.focus();}
+  if(opened()&&!dialog.open){present();await nextTick();if(!disposed&&dialog.open)dialog.querySelector<HTMLElement>('button,input,select,textarea')?.focus();}
   else if(!opened()){if(dialog.open)dialog.close();release(dialog);if(opener&&canRestoreFocus()&&!document.hidden&&visibleOwner(opener))opener.focus();}
  }
  watch(opened,()=>void sync(),{flush:'post'});onMounted(()=>void sync());onBeforeUnmount(()=>{disposed=true;owned?.close();if(owned)release(owned);});
+ return {present};
 }

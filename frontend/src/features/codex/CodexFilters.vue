@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterRadio from '../../components/FilterRadio.vue';
 import {computed, ref, useId} from 'vue';
 import type {CodexFacets, CodexFilters as FilterValues} from '../../api/codex';
 import FilterPopover from '../../components/FilterPopover.vue';
@@ -20,12 +21,6 @@ const options = computed(() => {
 });
 function change(field: keyof FilterValues, value: string) { emit('update:modelValue', {...props.modelValue, [field]: value}); }
 function clear() { emit('update:modelValue', clearFilter(props.modelValue,current.value.key)); emit('update:open',false); }
-function finishPointerChoice(event: MouseEvent, field: keyof FilterValues, value: string) {
-  if (event.detail <= 0) return;
-  // 关闭 Portal 会卸载 radio，原生 change 可能不再触发；先提交点击值。
-  change(field, value);
-  emit('update:open', false);
-}
 </script>
 <template>
   <div :class="{'cx-all-filters': !column}">
@@ -34,8 +29,11 @@ function finishPointerChoice(event: MouseEvent, field: keyof FilterValues, value
         <div v-if="!column" class="cx-filter-field">筛选列<div class="list-filter-options" role="radiogroup" aria-label="选择筛选列"><label v-for="entry in codexColumns" :key="entry.key" class="list-filter-option" :data-filter-value="entry.key"><input type="radio" :name="`${radioName}-column`" :value="entry.key" :checked="chosen===entry.key" @change="setChosen(entry.key)"><span>{{ entry.label }}</span></label></div></div>
         <fieldset v-if="current.kind === 'enum'" class="list-filter-options">
           <legend class="cx-sr-only">{{ current.label }}</legend>
-          <label class="list-filter-option"><input type="radio" :name="radioName" value="" :checked="!modelValue[current.fields[0]!]" @change="change(current.fields[0]!,'')" @click="finishPointerChoice($event,current.fields[0]!,'')"><span>全部</span></label>
-          <label class="list-filter-option" v-for="option in options" :key="option.value"><input type="radio" :name="radioName" :value="option.value" :checked="modelValue[current.fields[0]!] === option.value" @change="change(current.fields[0]!,option.value)" @click="finishPointerChoice($event,current.fields[0]!,option.value)"><span>{{ option.label }}</span><small>{{ option.count }}</small></label>
+          <FilterRadio :name="radioName" value="" label="全部" :checked="!modelValue[current.fields[0]!]"
+            @change="change(current.fields[0]!, $event)" @done="emit('update:open', false)" />
+          <FilterRadio v-for="option in options" :key="option.value" :name="radioName" :value="option.value"
+            :label="option.label || option.value" :count="option.count" :checked="modelValue[current.fields[0]!] === option.value"
+            @change="change(current.fields[0]!, $event)" @done="emit('update:open', false)" />
         </fieldset>
         <template v-else>
           <label v-for="(field,index) in current.fields" :key="field" class="cx-filter-field">{{ current.kind === 'date-range' ? (index ? '截止日期' : '开始日期') : current.label }}

@@ -2,6 +2,7 @@
 import ColumnResizer from '../../components/ColumnResizer.vue';
 import FilterPopover from '../../components/FilterPopover.vue';
 import type { TeamFacets } from './contracts';
+import type { TeamTableSelection } from './useTeamTableTools';
 import { teamRoleLabel, teamSyncLabel } from './statusLabels';
 
 const props = defineProps<{
@@ -9,9 +10,8 @@ const props = defineProps<{
   facets: TeamFacets;
   visible: boolean;
   openFilter: string | null;
-  pageSelected: boolean;
-  pageIndeterminate: boolean;
-  empty: boolean;
+  selection: TeamTableSelection;
+  mobileFilters: HTMLElement | null;
 }>();
 const emit = defineEmits<{
   'select-page': [checked: boolean];
@@ -51,11 +51,12 @@ function facetCount(field: string, value: string): number | null {
   <tr>
     <th scope="col" class="ui-col-check">
       <input
+        v-if="!mobileFilters"
         type="checkbox"
-        aria-label="全选当前页工作区"
-        :checked="pageSelected"
-        :indeterminate="pageIndeterminate"
-        :disabled="empty"
+        :aria-label="selection.label"
+        :checked="selection.checked"
+        :indeterminate="selection.indeterminate"
+        :disabled="selection.disabled"
         @change="emit('select-page', ($event.target as HTMLInputElement).checked)"
       />
     </th>
@@ -66,36 +67,38 @@ function facetCount(field: string, value: string): number | null {
     </th>
 
     <th scope="col">
-      <FilterPopover
-        label="管理母号"
-        :active="Boolean(query.role)"
-        :summary="query.role ? teamRoleLabel(query.role) : ''"
-        :open="visible && openFilter === 'role'"
-        @update:open="emit('filter', $event ? 'role' : null)"
-      >
-        <fieldset class="list-filter-options">
-          <legend class="ui-sr-only">按母号角色筛选</legend>
-          <label class="list-filter-option">
-            <input type="radio" name="team-role" value="" :checked="!query.role" @change="emit('role', '')" />
-            <span>全部角色</span>
-          </label>
-          <label v-for="opt in ROLE_OPTIONS" :key="opt.value" class="list-filter-option">
-            <input
-              type="radio"
-              name="team-role"
-              :value="opt.value"
-              :checked="query.role === opt.value"
-              @change="emit('role', opt.value)"
-            />
-            <span>{{ opt.label }}</span>
-            <small v-if="facetCount('role', opt.value) !== null">{{ facetCount('role', opt.value) }}</small>
-          </label>
-        </fieldset>
-        <div class="list-filter-actions">
-          <button type="button" @click="emit('role', '')">清除</button>
-          <button type="button" class="list-filter-primary" @click="emit('filter', null)">完成</button>
-        </div>
-      </FilterPopover>
+      <Teleport :to="mobileFilters" :disabled="!mobileFilters">
+        <FilterPopover
+          label="管理母号"
+          :active="Boolean(query.role)"
+          :summary="query.role ? teamRoleLabel(query.role) : ''"
+          :open="visible && openFilter === 'role'"
+          @update:open="emit('filter', $event ? 'role' : null)"
+        >
+          <fieldset class="list-filter-options">
+            <legend class="ui-sr-only">按母号角色筛选</legend>
+            <label class="list-filter-option">
+              <input type="radio" name="team-role" value="" :checked="!query.role" @change="emit('role', '')" />
+              <span>全部角色</span>
+            </label>
+            <label v-for="opt in ROLE_OPTIONS" :key="opt.value" class="list-filter-option">
+              <input
+                type="radio"
+                name="team-role"
+                :value="opt.value"
+                :checked="query.role === opt.value"
+                @change="emit('role', opt.value)"
+              />
+              <span>{{ opt.label }}</span>
+              <small v-if="facetCount('role', opt.value) !== null">{{ facetCount('role', opt.value) }}</small>
+            </label>
+          </fieldset>
+          <div class="list-filter-actions">
+            <button type="button" @click="emit('role', '')">清除</button>
+            <button type="button" class="list-filter-primary" @click="emit('filter', null)">完成</button>
+          </div>
+        </FilterPopover>
+      </Teleport>
       <ColumnResizer label="管理母号" @start="emit('resize', 2, $event)" @nudge="emit('nudge', 2, $event)" />
     </th>
 
@@ -120,44 +123,46 @@ function facetCount(field: string, value: string): number | null {
     </th>
 
     <th scope="col">
-      <FilterPopover
-        label="最近同步"
-        :active="Boolean(query.last_sync_status)"
-        :summary="query.last_sync_status ? teamSyncLabel(query.last_sync_status) : ''"
-        :open="visible && openFilter === 'last_sync_status'"
-        @update:open="emit('filter', $event ? 'last_sync_status' : null)"
-      >
-        <fieldset class="list-filter-options">
-          <legend class="ui-sr-only">按同步状态筛选</legend>
-          <label class="list-filter-option">
-            <input
-              type="radio"
-              name="team-sync"
-              value=""
-              :checked="!query.last_sync_status"
-              @change="emit('sync-status', '')"
-            />
-            <span>全部同步状态</span>
-          </label>
-          <label v-for="opt in SYNC_STATUS_OPTIONS" :key="opt.value" class="list-filter-option">
-            <input
-              type="radio"
-              name="team-sync"
-              :value="opt.value"
-              :checked="query.last_sync_status === opt.value"
-              @change="emit('sync-status', opt.value)"
-            />
-            <span>{{ opt.label }}</span>
-            <small v-if="facetCount('last_sync_status', opt.value) !== null">
-              {{ facetCount('last_sync_status', opt.value) }}
-            </small>
-          </label>
-        </fieldset>
-        <div class="list-filter-actions">
-          <button type="button" @click="emit('sync-status', '')">清除</button>
-          <button type="button" class="list-filter-primary" @click="emit('filter', null)">完成</button>
-        </div>
-      </FilterPopover>
+      <Teleport :to="mobileFilters" :disabled="!mobileFilters">
+        <FilterPopover
+          label="最近同步"
+          :active="Boolean(query.last_sync_status)"
+          :summary="query.last_sync_status ? teamSyncLabel(query.last_sync_status) : ''"
+          :open="visible && openFilter === 'last_sync_status'"
+          @update:open="emit('filter', $event ? 'last_sync_status' : null)"
+        >
+          <fieldset class="list-filter-options">
+            <legend class="ui-sr-only">按同步状态筛选</legend>
+            <label class="list-filter-option">
+              <input
+                type="radio"
+                name="team-sync"
+                value=""
+                :checked="!query.last_sync_status"
+                @change="emit('sync-status', '')"
+              />
+              <span>全部同步状态</span>
+            </label>
+            <label v-for="opt in SYNC_STATUS_OPTIONS" :key="opt.value" class="list-filter-option">
+              <input
+                type="radio"
+                name="team-sync"
+                :value="opt.value"
+                :checked="query.last_sync_status === opt.value"
+                @change="emit('sync-status', opt.value)"
+              />
+              <span>{{ opt.label }}</span>
+              <small v-if="facetCount('last_sync_status', opt.value) !== null">
+                {{ facetCount('last_sync_status', opt.value) }}
+              </small>
+            </label>
+          </fieldset>
+          <div class="list-filter-actions">
+            <button type="button" @click="emit('sync-status', '')">清除</button>
+            <button type="button" class="list-filter-primary" @click="emit('filter', null)">完成</button>
+          </div>
+        </FilterPopover>
+      </Teleport>
       <ColumnResizer label="最近同步" @start="emit('resize', 7, $event)" @nudge="emit('nudge', 7, $event)" />
     </th>
 

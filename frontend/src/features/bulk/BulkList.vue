@@ -75,10 +75,10 @@ defineExpose({ refresh, setVisible });
           <span v-if="summary.total_batches != null" class="ui-list-count">{{ Number(summary.total_batches).toLocaleString('zh-CN') }} 批</span>
           <ListFilterSummary :items="chips" @remove="list.removeFilter" />
         </div>
-        <div class="ui-list-toolbar__actions">
+        <div v-if="props.navigation.view === 'list'" class="ui-list-toolbar__actions">
           <button v-if="chips.length" type="button" class="ui-link" @click="list.resetFilters">清除筛选</button>
-          <button type="button" class="ui-button ui-refresh-button" :disabled="loading" @click="list.refresh()">{{ loading ? '刷新中…' : '刷新' }}</button>
-          <button type="button" class="ui-button ui-button--primary" @click="deps.callbacks.navigate('create')">新建批次</button>
+          <button type="button" class="ui-button ui-refresh-button" data-bulk-action="refresh" :disabled="loading" @click="list.refresh()">{{ loading ? '刷新中…' : '刷新' }}</button>
+          <button type="button" class="ui-button ui-button--primary" data-bulk-action="new" data-bulk-create @click="deps.callbacks.navigate('create')">新建批次</button>
         </div>
       </div>
     <div v-if="error" class="ui-list-feedback is-error bl-error" role="alert">
@@ -104,7 +104,7 @@ defineExpose({ refresh, setVisible });
     </div>
     <div ref="tableHost" class="ui-table-scroll bl-table-wrap" tabindex="0" role="region" aria-label="批次列表内容">
       <BulkListTable :rows="rows" :stale="stale" :loading="loading" :error="error" :filtered="!!chips.length"
-        @open="open" @report="report" @create="deps.callbacks.navigate('create')">
+        @open="open" @report="report">
         <BulkListFilters ref="filters" :navigation="navigation" :view="props.navigation.view"
           @apply="list.applyFilters" @remove="list.removeFilter" />
       </BulkListTable>

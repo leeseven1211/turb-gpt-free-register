@@ -1,11 +1,11 @@
-import { $ as e, C as t, F as n, H as r, K as i, L as a, M as o, S as s, _ as c, a as l, d as u, dt as d, g as f, h as p, i as m, j as h, l as g, lt as _, m as v, mt as y, n as b, o as x, pt as S, s as C, tt as w, v as T, w as E, x as D } from "./_plugin-vue_export-helper-PNBfOiF6.js";
-import { C as O, I as k, S as A, T as j, a as M, b as N, c as P, g as F, k as I, n as L, r as R, s as z, t as ee, v as B, x as V, y as H } from "./DiagnosticPanel-BH8-W231.js";
-import { t as te } from "./useNativeDialog-B9Yd_dZw.js";
-import { t as U } from "./errorLabels-BBfo7YJe.js";
-import { n as W, t as G } from "./time-DOD6oyhP.js";
-import { n as K, r as ne } from "./client-B5R_MNgP.js";
-import { t as re } from "./toast-T1KNFB7d.js";
-import { a as q, r as J } from "./taskIds-BlchWwUp.js";
+import { C as e, F as t, L as n, M as r, S as i, U as a, _ as o, a as s, d as c, et as l, ft as u, g as d, h as f, ht as p, i as m, j as h, l as g, m as _, mt as v, n as y, nt as b, o as x, q as S, s as C, ut as w, v as T, w as E, x as D } from "./_plugin-vue_export-helper-BjR0h-zT.js";
+import { C as O, I as k, S as A, T as j, a as M, b as N, c as P, g as F, k as I, n as L, r as R, s as z, t as ee, v as B, x as V, y as H } from "./DiagnosticPanel-pt77BSPl.js";
+import { t as U } from "./useNativeDialog-dX46RJjf.js";
+import { t as W } from "./errorLabels-BBfo7YJe.js";
+import { n as G, t as K } from "./time-DOD6oyhP.js";
+import { n as q, r as te } from "./client-B5R_MNgP.js";
+import { t as ne } from "./toast-T1KNFB7d.js";
+import { a as J, r as re } from "./taskIds-BlchWwUp.js";
 // src/features/registration/RegistrationProgress.vue?vue&type=script&setup=true&lang.ts
 var ie = { class: "registration-progress" }, ae = {
 	key: 1,
@@ -52,7 +52,7 @@ var ie = { class: "registration-progress" }, ae = {
 }, je = { class: "registration-relations-list" }, Me = { class: "registration-relations-head" }, Ne = { class: "registration-relations-state" }, Pe = { class: "registration-dialog-title" }, Fe = ["data-tone"], Ie = { class: "registration-dialog-body" }, Le = {
 	key: 0,
 	class: "registration-dialog-pause"
-}, Re = /* @__PURE__ */ t({
+}, Re = /* @__PURE__ */ e({
 	__name: "RegistrationProgress",
 	props: {
 		job: {},
@@ -61,13 +61,13 @@ var ie = { class: "registration-progress" }, ae = {
 		focusFailure: { type: Boolean }
 	},
 	emits: ["log", "child"],
-	setup(e, { emit: t }) {
-		let r = e, i = t, o = v(() => r.job?.progress?.diagnostic_state ? r.job.progress : r.job), l = v(() => {
+	setup(e, { emit: r }) {
+		let a = e, s = r, l = _(() => a.job?.progress?.diagnostic_state ? a.job.progress : a.job), m = _(() => {
 			let e = [
-				r.job?.progress,
-				r.job?.progress_snapshot,
-				r.job?.progress_v2
-			].find((e) => Array.isArray(e?.main_steps))?.main_steps || Object.entries(r.job?.progress_steps || {}).map(([e, t]) => ({
+				a.job?.progress,
+				a.job?.progress_snapshot,
+				a.job?.progress_v2
+			].find((e) => Array.isArray(e?.main_steps))?.main_steps || Object.entries(a.job?.progress_steps || {}).map(([e, t]) => ({
 				id: e,
 				...t
 			}));
@@ -76,96 +76,96 @@ var ie = { class: "registration-progress" }, ae = {
 				id: String(e.id || e.step_id || e.key || `step-${t + 1}`),
 				label: e.label || e.name || e.id || e.step_id
 			})));
-		}), m = w(), h = w(), b = w(), x = v(() => {
-			if (!r.inline) return;
-			if (b.value) return l.value.find((e) => V(e) === b.value);
-			if (!r.focusFailure) return;
-			let e = String(F(r.job?.progress?.failure).step_id || "");
-			return l.value.find((t) => V(t) === e) || l.value.find((e) => O(e) === "failed");
+		}), h = b(), y = b(), x = b(), S = _(() => {
+			if (!a.inline) return;
+			if (x.value) return m.value.find((e) => V(e) === x.value);
+			if (!a.focusFailure) return;
+			let e = String(F(a.job?.progress?.failure).step_id || "");
+			return m.value.find((t) => V(t) === e) || m.value.find((e) => O(e) === "failed");
 		});
 		function C(e) {
-			r.inline ? b.value = V(e) : i("log", V(e));
+			a.inline ? x.value = V(e) : s("log", V(e));
 		}
-		te(h, () => !!m.value && r.active, () => r.active);
-		let E = (e) => k(N(e)), D = v(() => {
-			let e = l.value.length;
+		U(y, () => !!h.value && a.active, () => a.active);
+		let E = (e) => k(N(e)), D = _(() => {
+			let e = m.value.length;
 			return e <= 1 ? 1 : e === 2 ? 2 : e === 3 || e === 6 ? 3 : e === 4 || e === 7 || e === 8 ? 4 : 5;
 		});
 		function j(e) {
 			let t = [];
 			return e.depends_on?.length && t.push("前置：" + e.depends_on.map((e) => {
-				let t = l.value.find((t) => t.id === e || V(t) === e);
+				let t = m.value.find((t) => t.id === e || V(t) === e);
 				return t ? A(t) : e;
 			}).join("、")), e.execution?.condition?.label && t.push("条件：" + e.execution.condition.label), e.execution?.parallel_group && t.push("并行：" + e.execution.parallel_group), t.join(" · ");
 		}
 		function I(e) {
-			let t = h.value;
+			let t = y.value;
 			if (!t || e.target !== t) return;
 			let n = t.getBoundingClientRect();
-			(e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && (m.value = void 0);
+			(e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && (h.value = void 0);
 		}
 		function H(e) {
 			let t = F(e.debug_pause);
-			return t.state === "paused" ? `调试暂停 · 等待结束调试${t.paused_at ? ` · 暂停于 ${W(t.paused_at)}` : " · 暂停时间未记录"}${t.hold_until ? ` · 保留至 ${W(t.hold_until)}` : ""}` : "";
+			return t.state === "paused" ? `调试暂停 · 等待结束调试${t.paused_at ? ` · 暂停于 ${G(t.paused_at)}` : " · 暂停时间未记录"}${t.hold_until ? ` · 保留至 ${G(t.hold_until)}` : ""}` : "";
 		}
-		function U(e) {
-			let t = e.attempts || [], n = e.children || [], i = (e) => e.raw_stage_label || n.find((t) => t.id === e.raw_stage)?.label || e.raw_stage || "阶段", a = [...new Set(t.map(i))];
+		function W(e) {
+			let t = e.attempts || [], n = e.children || [], r = (e) => e.raw_stage_label || n.find((t) => t.id === e.raw_stage)?.label || e.raw_stage || "阶段", i = [...new Set(t.map(r))];
 			return [
 				`${A(e)} · ${z(e)}`,
 				H(e),
 				e.reason || e.message || "",
-				`开始：${W(e.started_at)}`,
-				`结束：${W(e.completed_at)}`,
+				`开始：${G(e.started_at)}`,
+				`结束：${G(e.completed_at)}`,
 				`耗时：${E(e)}`,
-				a.length ? `已记录阶段：${a.join("、")}` : "",
+				i.length ? `已记录阶段：${i.join("、")}` : "",
 				n.length ? `子步骤（${n.length}）` : "",
 				...n.map((e) => `${A(e)} · ${z(e)} · ${E(e)}${e.reason || e.message ? `\n${e.reason || e.message}` : ""}`),
 				t.length ? `阶段事件（${t.length} 条）` : "",
-				...t.map((e, t) => `${t + 1}. ${i(e)} · ${B(e.display_status || e.state)}${e.created_at ? ` · ${W(e.created_at)}` : e.event_time_known === !1 ? " · 发生时间未记录" : ""}${e.message ? `\n${e.message}` : ""}`),
-				r.inline ? "点击步骤查看阶段摘要" : "点击步骤查看对应日志"
+				...t.map((e, t) => `${t + 1}. ${r(e)} · ${B(e.display_status || e.state)}${e.created_at ? ` · ${G(e.created_at)}` : e.event_time_known === !1 ? " · 发生时间未记录" : ""}${e.message ? `\n${e.message}` : ""}`),
+				a.inline ? "点击步骤查看阶段摘要" : "点击步骤查看对应日志"
 			].filter(Boolean).join("\n");
 		}
-		return (t, r) => (n(), T("div", ie, [
-			["ready", "stale"].includes(o.value?.diagnostic_state) ? (n(), f(ee, {
+		return (r, a) => (t(), T("div", ie, [
+			["ready", "stale"].includes(l.value?.diagnostic_state) ? (t(), d(ee, {
 				key: 0,
-				diagnostic: o.value.diagnostic,
-				state: o.value.diagnostic_state,
-				revision: o.value.diagnostic_revision,
+				diagnostic: l.value.diagnostic,
+				state: l.value.diagnostic_state,
+				revision: l.value.diagnostic_revision,
 				raw: e.job.error_message,
-				onChild: r[0] ||= (e, t) => i("child", e, t)
+				onChild: a[0] ||= (e, t) => s("child", e, t)
 			}, null, 8, [
 				"diagnostic",
 				"state",
 				"revision",
 				"raw"
-			])) : c("", !0),
-			l.value.length ? (n(), T("div", ae, [e.inline ? (n(), T("h3", oe, "执行阶段")) : c("", !0), r[6] ||= p("p", { class: "registration-step-note" }, "按首次记录排列，不代表固定执行顺序", -1)])) : c("", !0),
-			l.value.length ? (n(), T("ul", {
+			])) : o("", !0),
+			m.value.length ? (t(), T("div", ae, [e.inline ? (t(), T("h3", oe, "执行阶段")) : o("", !0), a[6] ||= f("p", { class: "registration-step-note" }, "按首次记录排列，不代表固定执行顺序", -1)])) : o("", !0),
+			m.value.length ? (t(), T("ul", {
 				key: 2,
-				class: d(["registration-steps", `is-count-${l.value.length === 1 ? "1" : l.value.length === 2 ? "2" : "many"}`]),
-				style: S({ "--reg-step-cols": D.value }),
+				class: u(["registration-steps", `is-count-${m.value.length === 1 ? "1" : m.value.length === 2 ? "2" : "many"}`]),
+				style: v({ "--reg-step-cols": D.value }),
 				"aria-label": "注册执行阶段，排列不代表固定顺序"
-			}, [(n(!0), T(u, null, a(l.value, (t) => (n(), T("li", {
-				key: _(V)(t),
-				class: d([`is-${_(O)(t)}`, { "is-inspected": x.value === t }])
-			}, [p("button", {
+			}, [(t(!0), T(c, null, n(m.value, (r) => (t(), T("li", {
+				key: w(V)(r),
+				class: u([`is-${w(O)(r)}`, { "is-inspected": S.value === r }])
+			}, [f("button", {
 				type: "button",
-				title: U(t),
-				"aria-pressed": e.inline ? x.value === t : void 0,
-				onClick: (e) => C(t)
+				title: W(r),
+				"aria-pressed": e.inline ? S.value === r : void 0,
+				onClick: (e) => C(r)
 			}, [
-				p("strong", ce, [_(O)(t) === "success" || _(O)(t) === "recovered" ? (n(), T("span", le, "✓")) : [
+				f("strong", ce, [w(O)(r) === "success" || w(O)(r) === "recovered" ? (t(), T("span", le, "✓")) : [
 					"failed",
 					"request_unknown",
 					"manual_reconcile",
 					"password_confirmation_pending"
-				].includes(_(O)(t)) ? (n(), T("span", ue, "!")) : [
+				].includes(w(O)(r)) ? (t(), T("span", ue, "!")) : [
 					"running",
 					"active",
 					"queued",
 					"waiting",
 					"awaiting_confirmation"
-				].includes(_(O)(t)) ? (n(), T("span", de)) : [
+				].includes(w(O)(r)) ? (t(), T("span", de)) : [
 					"stopped",
 					"interrupted",
 					"debug_paused",
@@ -174,62 +174,62 @@ var ie = { class: "registration-progress" }, ae = {
 					"unconfirmed",
 					"record_incomplete",
 					"deferred"
-				].includes(_(O)(t)) ? (n(), T("span", fe)) : (n(), T("span", pe)), p("span", me, y(_(A)(t)), 1)]),
-				p("span", he, [p("small", ge, y(_(z)(t)), 1), p("small", _e, "耗时 " + y(E(t)), 1)]),
-				(n(!0), T(u, null, a(_(M)(t), (e) => (n(), T("small", {
+				].includes(w(O)(r)) ? (t(), T("span", fe)) : (t(), T("span", pe)), f("span", me, p(w(A)(r)), 1)]),
+				f("span", he, [f("small", ge, p(w(z)(r)), 1), f("small", _e, "耗时 " + p(E(r)), 1)]),
+				(t(!0), T(c, null, n(w(M)(r), (e) => (t(), T("small", {
 					key: e,
 					class: "registration-step-marker"
-				}, y(e), 1))), 128)),
-				H(t) ? (n(), T("small", ve, y(H(t)), 1)) : c("", !0),
-				j(t) ? (n(), T("span", ye, y(j(t)), 1)) : c("", !0)
-			], 8, se), e.inline ? c("", !0) : (n(), T("button", {
+				}, p(e), 1))), 128)),
+				H(r) ? (t(), T("small", ve, p(H(r)), 1)) : o("", !0),
+				j(r) ? (t(), T("span", ye, p(j(r)), 1)) : o("", !0)
+			], 8, se), e.inline ? o("", !0) : (t(), T("button", {
 				key: 0,
 				type: "button",
-				"aria-label": `查看${_(A)(t)}的关系与证据`,
-				onClick: (e) => m.value = t
-			}, "详情", 8, be))], 2))), 128))], 6)) : c("", !0),
-			x.value ? (n(), T("div", {
+				"aria-label": `查看${w(A)(r)}的关系与证据`,
+				onClick: (e) => h.value = r
+			}, "详情", 8, be))], 2))), 128))], 6)) : o("", !0),
+			S.value ? (t(), T("div", {
 				key: 3,
 				class: "registration-stage-selected",
-				"data-tone": _(O)(x.value)
-			}, [p("div", Se, [p("div", Ce, [p("strong", null, y(_(A)(x.value)), 1), p("span", we, " · " + y(_(z)(x.value)), 1)]), x.value.reason || x.value.message ? (n(), T("p", Te, y(x.value.reason || x.value.message), 1)) : e.focusFailure && _(V)(x.value) === _(F)(e.job.progress?.failure).step_id && _(F)(e.job.progress?.failure).message ? (n(), T("p", Ee, y(_(F)(e.job.progress?.failure).message), 1)) : c("", !0)]), p("div", De, [p("button", {
+				"data-tone": w(O)(S.value)
+			}, [f("div", Se, [f("div", Ce, [f("strong", null, p(w(A)(S.value)), 1), f("span", we, " · " + p(w(z)(S.value)), 1)]), S.value.reason || S.value.message ? (t(), T("p", Te, p(S.value.reason || S.value.message), 1)) : e.focusFailure && w(V)(S.value) === w(F)(e.job.progress?.failure).step_id && w(F)(e.job.progress?.failure).message ? (t(), T("p", Ee, p(w(F)(e.job.progress?.failure).message), 1)) : o("", !0)]), f("div", De, [f("button", {
 				type: "button",
 				class: "registration-stage-btn-detail",
-				"aria-label": `查看${_(A)(x.value)}的关系与证据`,
-				onClick: r[1] ||= (e) => m.value = x.value
-			}, "阶段详情", 8, Oe), p("button", {
+				"aria-label": `查看${w(A)(S.value)}的关系与证据`,
+				onClick: a[1] ||= (e) => h.value = S.value
+			}, "阶段详情", 8, Oe), f("button", {
 				type: "button",
 				class: "registration-stage-btn-log",
-				onClick: r[2] ||= (e) => i("log", _(V)(x.value))
-			}, "阶段日志")])], 8, xe)) : l.value.length ? c("", !0) : (n(), T("p", ke, "暂无阶段记录，可查看任务日志。")),
-			l.value.length ? (n(), T("details", Ae, [r[7] ||= p("summary", null, "依赖与执行记录", -1), p("div", je, [(n(!0), T(u, null, a(l.value, (e) => (n(), T("div", {
-				key: _(V)(e),
+				onClick: a[2] ||= (e) => s("log", w(V)(S.value))
+			}, "阶段日志")])], 8, xe)) : m.value.length ? o("", !0) : (t(), T("p", ke, "暂无阶段记录，可查看任务日志。")),
+			m.value.length ? (t(), T("details", Ae, [a[7] ||= f("summary", null, "依赖与执行记录", -1), f("div", je, [(t(!0), T(c, null, n(m.value, (e) => (t(), T("div", {
+				key: w(V)(e),
 				class: "registration-relations-item"
-			}, [p("div", Me, [p("strong", null, y(_(A)(e)), 1), p("span", Ne, y(_(z)(e)), 1)]), s(R, {
+			}, [f("div", Me, [f("strong", null, p(w(A)(e)), 1), f("span", Ne, p(w(z)(e)), 1)]), i(R, {
 				step: e,
-				siblings: l.value
-			}, null, 8, ["step", "siblings"])]))), 128))])])) : c("", !0),
-			p("dialog", {
+				siblings: m.value
+			}, null, 8, ["step", "siblings"])]))), 128))])])) : o("", !0),
+			f("dialog", {
 				ref_key: "dialog",
-				ref: h,
+				ref: y,
 				class: "registration-dialog registration-step-dialog",
 				"aria-label": "注册步骤关系与证据",
-				onCancel: r[4] ||= g((e) => m.value = void 0, ["prevent"]),
-				onClose: r[5] ||= (e) => m.value = void 0,
+				onCancel: a[4] ||= g((e) => h.value = void 0, ["prevent"]),
+				onClose: a[5] ||= (e) => h.value = void 0,
 				onClick: I
-			}, [p("header", null, [p("div", Pe, [p("h3", null, y(m.value ? _(A)(m.value) : "步骤详情"), 1), m.value ? (n(), T("span", {
+			}, [f("header", null, [f("div", Pe, [f("h3", null, p(h.value ? w(A)(h.value) : "步骤详情"), 1), h.value ? (t(), T("span", {
 				key: 0,
 				class: "registration-dialog-pill",
-				"data-tone": _(O)(m.value)
-			}, y(_(z)(m.value)), 9, Fe)) : c("", !0)]), p("button", {
+				"data-tone": w(O)(h.value)
+			}, p(w(z)(h.value)), 9, Fe)) : o("", !0)]), f("button", {
 				type: "button",
 				class: "ui-button registration-dialog-close",
-				onClick: r[3] ||= (e) => m.value = void 0
-			}, "关闭")]), p("div", Ie, [m.value && H(m.value) ? (n(), T("p", Le, y(H(m.value)), 1)) : c("", !0), m.value ? (n(), f(L, {
+				onClick: a[3] ||= (e) => h.value = void 0
+			}, "关闭")]), f("div", Ie, [h.value && H(h.value) ? (t(), T("p", Le, p(H(h.value)), 1)) : o("", !0), h.value ? (t(), d(L, {
 				key: 1,
-				step: m.value,
-				siblings: l.value
-			}, null, 8, ["step", "siblings"])) : c("", !0)])], 544)
+				step: h.value,
+				siblings: m.value
+			}, null, 8, ["step", "siblings"])) : o("", !0)])], 544)
 		]));
 	}
 }), ze = [
@@ -272,7 +272,7 @@ var Be = (e, t, n) => {
 }, Ve = (e) => e.toLocaleString("zh-CN"), He = (e) => F(F(e.progress).failure);
 function Ue(e) {
 	if (!e || !Number.isFinite(Date.parse(e))) return null;
-	let { text: t, secondary: n } = G(e);
+	let { text: t, secondary: n } = K(e);
 	return {
 		label: n ? `${t.slice(5)} ${n}` : t,
 		full: n ? `${t} ${n}` : t
@@ -285,7 +285,7 @@ function We(e, t) {
 	});
 	if (n) return [n.label, n.secondary].filter(Boolean).join(" · ");
 	if (t === "failed" || Y(e) === "partial_success") {
-		let t = e.error_info ? U(F(e.error_info)) : "", n = j(He(e).label);
+		let t = e.error_info ? W(F(e.error_info)) : "", n = j(He(e).label);
 		return t && t !== "执行异常" ? t : n && Array.from(n).length <= 10 ? n : t || "执行异常";
 	}
 	return t === "running" || t === "queued" ? j(F(F(e.progress).current).label) : "";
@@ -312,7 +312,7 @@ function Ke(e) {
 	return t;
 }
 function qe(e) {
-	let t = e.status_counts || {}, n = Number(t.running || 0) + Number(t.stopping || 0), r = Number(t.pending || 0), i = e.created_at ? W(e.created_at).replace(/:\d{2}$/, "") : String(e.batch_id), a = Number(t.partial_success || 0);
+	let t = e.status_counts || {}, n = Number(t.running || 0) + Number(t.stopping || 0), r = Number(t.pending || 0), i = e.created_at ? G(e.created_at).replace(/:\d{2}$/, "") : String(e.batch_id), a = Number(t.partial_success || 0);
 	return `${i} · ${n || r ? `运行 ${n} / 等待 ${r}` : [
 		`成功 ${t.success || 0}`,
 		...a ? [`部分 ${a}`] : [],
@@ -329,7 +329,7 @@ var Je = { class: "registration-batch-header" }, Ye = { class: "registration-bat
 }, $e = { key: 0 }, et = { key: 1 }, tt = {
 	key: 0,
 	class: "registration-batch-actions"
-}, nt = ["value"], rt = ["value"], it = ["disabled"], at = ["disabled"], ot = ["disabled"], st = /* @__PURE__ */ t({
+}, nt = ["value"], rt = ["value"], it = ["disabled"], at = ["disabled"], ot = ["disabled"], st = /* @__PURE__ */ e({
 	__name: "RegistrationBatchHeader",
 	props: {
 		batch: {},
@@ -342,48 +342,48 @@ var Je = { class: "registration-batch-header" }, Ye = { class: "registration-bat
 		mutating: { type: Boolean }
 	},
 	emits: ["select", "batchAction"],
-	setup(e, { emit: t }) {
-		let r = t;
-		return (t, i) => (n(), T("header", Je, [p("div", null, [p("div", Ye, [
-			i[4] ||= p("h2", { id: "registration-batch-title" }, "任务批次进度", -1),
-			e.batch ? (n(), T("span", {
+	setup(e, { emit: r }) {
+		let i = r;
+		return (r, a) => (t(), T("header", Je, [f("div", null, [f("div", Ye, [
+			a[4] ||= f("h2", { id: "registration-batch-title" }, "任务批次进度", -1),
+			e.batch ? (t(), T("span", {
 				key: 0,
 				class: "registration-state",
 				"data-tone": e.batchStatus.tone
-			}, y(e.batchStatus.label), 9, Xe)) : c("", !0),
-			e.batch?.projection_delayed ? (n(), T("span", Ze, "进度同步中")) : c("", !0)
-		]), e.batch ? (n(), T("p", Qe, [
-			p("span", null, y(_(Ve)(e.batch.total ?? e.counts.all)) + " 个任务", 1),
-			e.batch.workers ? (n(), T("span", $e, "并发 " + y(e.batch.workers), 1)) : c("", !0),
-			e.batchDuration ? (n(), T("span", et, "批次耗时 " + y(e.batchDuration), 1)) : c("", !0)
-		])) : c("", !0)]), e.batchOptions.length ? (n(), T("div", tt, [
-			p("select", {
+			}, p(e.batchStatus.label), 9, Xe)) : o("", !0),
+			e.batch?.projection_delayed ? (t(), T("span", Ze, "进度同步中")) : o("", !0)
+		]), e.batch ? (t(), T("p", Qe, [
+			f("span", null, p(w(Ve)(e.batch.total ?? e.counts.all)) + " 个任务", 1),
+			e.batch.workers ? (t(), T("span", $e, "并发 " + p(e.batch.workers), 1)) : o("", !0),
+			e.batchDuration ? (t(), T("span", et, "批次耗时 " + p(e.batchDuration), 1)) : o("", !0)
+		])) : o("", !0)]), e.batchOptions.length ? (t(), T("div", tt, [
+			f("select", {
 				value: e.batchId,
 				"aria-label": "选择任务批次",
-				onChange: i[0] ||= (e) => r("select", e.target.value)
-			}, [(n(!0), T(u, null, a(e.batchOptions, (e) => (n(), T("option", {
+				onChange: a[0] ||= (e) => i("select", e.target.value)
+			}, [(t(!0), T(c, null, n(e.batchOptions, (e) => (t(), T("option", {
 				key: String(e.batch_id),
 				value: String(e.batch_id)
-			}, y(_(qe)(e)), 9, rt))), 128))], 40, nt),
-			e.actions.stopBatch ? (n(), T("button", {
+			}, p(w(qe)(e)), 9, rt))), 128))], 40, nt),
+			e.actions.stopBatch ? (t(), T("button", {
 				key: 0,
 				type: "button",
 				disabled: e.mutating,
-				onClick: i[1] ||= (e) => r("batchAction", "stopBatch")
-			}, "停止运行", 8, it)) : c("", !0),
-			e.actions.cancelBatch ? (n(), T("button", {
+				onClick: a[1] ||= (e) => i("batchAction", "stopBatch")
+			}, "停止运行", 8, it)) : o("", !0),
+			e.actions.cancelBatch ? (t(), T("button", {
 				key: 1,
 				type: "button",
 				disabled: e.mutating,
-				onClick: i[2] ||= (e) => r("batchAction", "cancelBatch")
-			}, "取消排队", 8, at)) : c("", !0),
-			e.actions.retryBatch ? (n(), T("button", {
+				onClick: a[2] ||= (e) => i("batchAction", "cancelBatch")
+			}, "取消排队", 8, at)) : o("", !0),
+			e.actions.retryBatch ? (t(), T("button", {
 				key: 2,
 				type: "button",
 				disabled: e.mutating,
-				onClick: i[3] ||= (e) => r("batchAction", "retryBatch")
-			}, "重跑失败", 8, ot)) : c("", !0)
-		])) : c("", !0)]));
+				onClick: a[3] ||= (e) => i("batchAction", "retryBatch")
+			}, "重跑失败", 8, ot)) : o("", !0)
+		])) : o("", !0)]));
 	}
 }), ct = {
 	class: "registration-batch-meter",
@@ -396,7 +396,7 @@ var Je = { class: "registration-batch-header" }, Ye = { class: "registration-bat
 	"data-batch-filter",
 	"aria-pressed",
 	"onClick"
-], ft = ["data-tone"], pt = /* @__PURE__ */ t({
+], ft = ["data-tone"], pt = /* @__PURE__ */ e({
 	__name: "RegistrationBatchStats",
 	props: {
 		displayedFilters: {},
@@ -404,40 +404,40 @@ var Je = { class: "registration-batch-header" }, Ye = { class: "registration-bat
 		filter: {}
 	},
 	emits: ["filter"],
-	setup(e, { emit: t }) {
-		let r = t;
-		return (t, i) => (n(), T(u, null, [p("div", ct, [(n(!0), T(u, null, a(e.displayedFilters.slice(1), (t) => (n(), T("span", {
-			key: t.key,
-			"data-tone": t.key,
-			style: S({ flexGrow: e.counts[t.key] })
-		}, null, 12, lt))), 128))]), p("div", ut, [(n(!0), T(u, null, a(e.displayedFilters, (t) => (n(), T("button", {
-			key: t.key,
+	setup(e, { emit: r }) {
+		let i = r;
+		return (r, a) => (t(), T(c, null, [f("div", ct, [(t(!0), T(c, null, n(e.displayedFilters.slice(1), (n) => (t(), T("span", {
+			key: n.key,
+			"data-tone": n.key,
+			style: v({ flexGrow: e.counts[n.key] })
+		}, null, 12, lt))), 128))]), f("div", ut, [(t(!0), T(c, null, n(e.displayedFilters, (n) => (t(), T("button", {
+			key: n.key,
 			type: "button",
-			"data-batch-filter": t.key,
-			"aria-pressed": e.filter === t.key,
-			onClick: (e) => r("filter", t.key)
-		}, [t.key === "all" ? c("", !0) : (n(), T("span", {
+			"data-batch-filter": n.key,
+			"aria-pressed": e.filter === n.key,
+			onClick: (e) => i("filter", n.key)
+		}, [n.key === "all" ? o("", !0) : (t(), T("span", {
 			key: 0,
 			class: "registration-status-dot",
-			"data-tone": t.key,
+			"data-tone": n.key,
 			"aria-hidden": "true"
-		}, null, 8, ft)), D(y(t.label) + " " + y(_(Ve)(e.counts[t.key])), 1)], 8, dt))), 128))])], 64));
+		}, null, 8, ft)), D(p(n.label) + " " + p(w(Ve)(e.counts[n.key])), 1)], 8, dt))), 128))])], 64));
 	}
 });
 // src/features/registration/useRegistrationBatchPanel.ts
 function mt(e) {
-	let t = w("all"), n = w(null), i = w(!1), a = v(() => e.batch?.items || []), o = v(() => e.batch && !e.batches.some((t) => String(t.batch_id) === String(e.batch?.batch_id)) ? [e.batch, ...e.batches] : e.batches), s = v(() => {
+	let t = b("all"), n = b(null), r = b(!1), i = _(() => e.batch?.items || []), o = _(() => e.batch && !e.batches.some((t) => String(t.batch_id) === String(e.batch?.batch_id)) ? [e.batch, ...e.batches] : e.batches), s = _(() => {
 		let e = {
-			all: a.value.length,
+			all: i.value.length,
 			success: 0,
 			failed: 0,
 			running: 0,
 			queued: 0,
 			other: 0
 		};
-		for (let t of a.value) e[X(t)]++;
+		for (let t of i.value) e[X(t)]++;
 		return e;
-	}), c = v(() => ze.filter((e) => e.key !== "other" || s.value.other || t.value === "other")), l = v(() => t.value === "all" ? a.value : a.value.filter((e) => X(e) === t.value)), u = v(() => l.value.find((e) => String(e.id) === n.value)), d = w(), f = w(""), p, m = v(() => {
+	}), c = _(() => ze.filter((e) => e.key !== "other" || s.value.other || t.value === "other")), l = _(() => t.value === "all" ? i.value : i.value.filter((e) => X(e) === t.value)), u = _(() => l.value.find((e) => String(e.id) === n.value)), d = b(), f = b(""), p, m = _(() => {
 		let e = s.value;
 		return e.all ? e.running ? {
 			label: "运行中",
@@ -458,7 +458,7 @@ function mt(e) {
 			label: "暂无任务",
 			tone: "other"
 		};
-	}), g = v(() => Be(e.batch?.started_at, e.batch?.completed_at)), _ = v(() => {
+	}), g = _(() => Be(e.batch?.started_at, e.batch?.completed_at)), v = _(() => {
 		let t = Date.now();
 		return l.value.map((n) => {
 			let r = X(n), i = r === "running";
@@ -481,17 +481,17 @@ function mt(e) {
 	function y(t) {
 		return t.debug_state === "paused" ? "调试暂停" : e.statusLabel(t.display_status || Y(t));
 	}
-	function b(e) {
-		t.value = e, n.value = null, i.value = !1, e === "failed" && l.value.length === 1 && (n.value = String(l.value[0].id), i.value = !0);
-	}
 	function x(e) {
-		let t = String(e.id);
-		n.value = n.value === t ? null : t, i.value = n.value !== null && X(e) === "failed";
+		t.value = e, n.value = null, r.value = !1, e === "failed" && l.value.length === 1 && (n.value = String(l.value[0].id), r.value = !0);
 	}
-	function S() {
+	function S(e) {
+		let t = String(e.id);
+		n.value = n.value === t ? null : t, r.value = n.value !== null && X(e) === "failed";
+	}
+	function C() {
 		p?.abort(), p = void 0, d.value = void 0, f.value = "";
 	}
-	let C = (e) => String(e?.operation_run_id ?? "");
+	let w = (e) => String(e?.operation_run_id ?? "");
 	async function T(t) {
 		if (p || !e.active) return;
 		let n = new AbortController();
@@ -500,31 +500,31 @@ function mt(e) {
 			let r = await e.readProgress(t.id, n.signal);
 			if (n.signal.aborted) return;
 			if (!r.ok || !r.job || String(r.job.id) !== String(t.id) || !Array.isArray(F(r.job.progress).main_steps)) throw Error("阶段详情读取失败，请重试");
-			if (C(t) && C(t) !== C(r.job)) throw Error("当前执行已更新，请刷新批次后重试");
+			if (w(t) && w(t) !== w(r.job)) throw Error("当前执行已更新，请刷新批次后重试");
 			d.value = r.job;
 		} catch (e) {
-			!n.signal.aborted && !K(e) && (f.value = e instanceof Error ? e.message : "阶段详情读取失败，请重试");
+			!n.signal.aborted && !q(e) && (f.value = e instanceof Error ? e.message : "阶段详情读取失败，请重试");
 		} finally {
 			p === n && (p = void 0);
 		}
 	}
-	return r(() => e.batchId, () => b("all")), r([
+	return a(() => e.batchId, () => x("all")), a([
 		() => e.active,
 		() => e.batchId,
 		u,
 		() => e.refreshGeneration
-	], ([t, r, a, o], [, s, c, l]) => {
+	], ([t, i, a, o], [, s, c, l]) => {
 		if (!t || !a) {
-			S(), t && e.batch && n.value !== null && (n.value = null, i.value = !1);
+			C(), t && e.batch && n.value !== null && (n.value = null, r.value = !1);
 			return;
 		}
-		let u = r !== s || String(a.id) !== String(c?.id) || C(a) !== C(c) || Y(a) !== (c && Y(c)), p = o !== l;
-		(u || p) && S(), (u || p || !d.value && !f.value || X(a) === "running") && T(a);
-	}), h(S), {
+		let u = i !== s || String(a.id) !== String(c?.id) || w(a) !== w(c) || Y(a) !== (c && Y(c)), p = o !== l;
+		(u || p) && C(), (u || p || !d.value && !f.value || X(a) === "running") && T(a);
+	}), h(C), {
 		filter: t,
 		expandedId: n,
-		focusFailure: i,
-		rows: a,
+		focusFailure: r,
+		rows: i,
 		batchOptions: o,
 		counts: s,
 		displayedFilters: c,
@@ -533,10 +533,10 @@ function mt(e) {
 		progressError: f,
 		batchStatus: m,
 		batchDuration: g,
-		rowSummaries: _,
+		rowSummaries: v,
 		rowStatus: y,
-		setFilter: b,
-		toggleDetails: x,
+		setFilter: x,
+		toggleDetails: S,
 		loadProgress: T
 	};
 }
@@ -580,7 +580,7 @@ var ht = ["aria-busy"], gt = {
 }, Yt = {
 	class: "registration-batch-footer registration-hint",
 	"aria-live": "polite"
-}, Xt = /* @__PURE__ */ t({
+}, Xt = /* @__PURE__ */ e({
 	__name: "RegistrationBatchPanel",
 	props: {
 		batch: {},
@@ -605,24 +605,24 @@ var ht = ["aria-busy"], gt = {
 		"log",
 		"child"
 	],
-	setup(e, { emit: t }) {
-		let r = e, i = t, { filter: o, expandedId: l, focusFailure: d, rows: f, batchOptions: m, counts: h, displayedFilters: g, displayedRows: v, progressJob: b, progressError: x, batchStatus: S, batchDuration: C, rowSummaries: w, rowStatus: E, setFilter: O, toggleDetails: k, loadProgress: A } = mt(r);
-		return (t, r) => (n(), T("section", {
+	setup(e, { emit: r }) {
+		let a = e, s = r, { filter: l, expandedId: u, focusFailure: d, rows: m, batchOptions: h, counts: g, displayedFilters: _, displayedRows: v, progressJob: y, progressError: b, batchStatus: x, batchDuration: S, rowSummaries: C, rowStatus: E, setFilter: O, toggleDetails: k, loadProgress: A } = mt(a);
+		return (r, a) => (t(), T("section", {
 			class: "registration-batch",
 			"aria-labelledby": "registration-batch-title",
 			"aria-busy": e.loading
 		}, [
-			s(st, {
+			i(st, {
 				batch: e.batch,
 				"batch-id": e.batchId,
-				"batch-options": _(m),
-				"batch-status": _(S),
-				"batch-duration": _(C),
-				counts: _(h),
+				"batch-options": w(h),
+				"batch-status": w(x),
+				"batch-duration": w(S),
+				counts: w(g),
 				actions: e.actions,
 				mutating: e.mutating,
-				onSelect: r[0] ||= (e) => i("select", e),
-				onBatchAction: r[1] ||= (e) => i("batchAction", e)
+				onSelect: a[0] ||= (e) => s("select", e),
+				onBatchAction: a[1] ||= (e) => s("batchAction", e)
 			}, null, 8, [
 				"batch",
 				"batch-id",
@@ -633,104 +633,104 @@ var ht = ["aria-busy"], gt = {
 				"actions",
 				"mutating"
 			]),
-			e.error ? (n(), T("div", gt, [D(y(e.error) + " ", 1), p("button", {
+			e.error ? (t(), T("div", gt, [D(p(e.error) + " ", 1), f("button", {
 				type: "button",
-				onClick: r[2] ||= (e) => i("refresh")
-			}, "刷新批次")])) : !e.batch || !_(f).length ? (n(), T("p", _t, y(e.loading ? "正在读取任务批次…" : "暂无注册任务批次"), 1)) : c("", !0),
-			e.batch && _(h).all ? (n(), T(u, { key: 2 }, [
-				s(pt, {
-					"displayed-filters": _(g),
-					counts: _(h),
-					filter: _(o),
-					onFilter: _(O)
+				onClick: a[2] ||= (e) => s("refresh")
+			}, "刷新批次")])) : !e.batch || !w(m).length ? (t(), T("p", _t, p(e.loading ? "正在读取任务批次…" : "暂无注册任务批次"), 1)) : o("", !0),
+			e.batch && w(g).all ? (t(), T(c, { key: 2 }, [
+				i(pt, {
+					"displayed-filters": w(_),
+					counts: w(g),
+					filter: w(l),
+					onFilter: w(O)
 				}, null, 8, [
 					"displayed-filters",
 					"counts",
 					"filter",
 					"onFilter"
 				]),
-				(n(!0), T(u, null, a(_(w), ({ job: t, tone: o, result: f, identity: m, elapsed: h, started: g, completed: v }) => (n(), T("article", {
-					key: String(t.id),
+				(t(!0), T(c, null, n(w(C), ({ job: r, tone: l, result: m, identity: h, elapsed: g, started: _, completed: v }) => (t(), T("article", {
+					key: String(r.id),
 					class: "registration-batch-card",
-					"data-tone": o
-				}, [p("div", yt, [
-					p("div", bt, [p("strong", null, y(t.email || ([
+					"data-tone": l
+				}, [f("div", yt, [
+					f("div", bt, [f("strong", null, p(r.email || ([
 						"pending",
 						"queued",
 						"waiting"
-					].includes(_(Y)(t)) ? "等待执行…" : "准备邮箱中…")), 1), p("small", null, y(m), 1)]),
-					p("div", xt, [p("span", {
+					].includes(w(Y)(r)) ? "等待执行…" : "准备邮箱中…")), 1), f("small", null, p(h), 1)]),
+					f("div", xt, [f("span", {
 						class: "registration-state",
-						"data-tone": o
-					}, y(_(E)(t)), 9, St), f ? (n(), T("small", Ct, y(f), 1)) : c("", !0)]),
-					h || g || v ? (n(), T("div", wt, [h ? (n(), T("strong", Tt, "运行耗时 " + y(h), 1)) : c("", !0), p("div", Et, [g ? (n(), T("small", Dt, [r[4] ||= D("开始 ", -1), p("time", {
-						datetime: t.started_at || void 0,
-						title: g.full
-					}, y(g.label), 9, Ot)])) : c("", !0), v ? (n(), T("small", kt, [r[5] ||= D("结束 ", -1), p("time", {
-						datetime: t.completed_at || void 0,
+						"data-tone": l
+					}, p(w(E)(r)), 9, St), m ? (t(), T("small", Ct, p(m), 1)) : o("", !0)]),
+					g || _ || v ? (t(), T("div", wt, [g ? (t(), T("strong", Tt, "运行耗时 " + p(g), 1)) : o("", !0), f("div", Et, [_ ? (t(), T("small", Dt, [a[4] ||= D("开始 ", -1), f("time", {
+						datetime: r.started_at || void 0,
+						title: _.full
+					}, p(_.label), 9, Ot)])) : o("", !0), v ? (t(), T("small", kt, [a[5] ||= D("结束 ", -1), f("time", {
+						datetime: r.completed_at || void 0,
 						title: v.full
-					}, y(v.label), 9, At)])) : c("", !0)])])) : c("", !0),
-					p("div", jt, [
-						p("button", {
+					}, p(v.label), 9, At)])) : o("", !0)])])) : o("", !0),
+					f("div", jt, [
+						f("button", {
 							type: "button",
-							"aria-label": `查看阶段 · ${t.email || `任务 #${t.id}`}`,
-							"aria-expanded": _(l) === String(t.id),
-							"aria-controls": `registration-stages-${t.id}`,
-							onClick: (e) => _(k)(t)
+							"aria-label": `查看阶段 · ${r.email || `任务 #${r.id}`}`,
+							"aria-expanded": w(u) === String(r.id),
+							"aria-controls": `registration-stages-${r.id}`,
+							onClick: (e) => w(k)(r)
 						}, "阶段", 8, Mt),
-						p("button", {
+						f("button", {
 							type: "button",
-							"aria-label": `查看日志 · ${t.email || `任务 #${t.id}`}`,
-							onClick: (e) => i("log", t.id)
+							"aria-label": `查看日志 · ${r.email || `任务 #${r.id}`}`,
+							onClick: (e) => s("log", r.id)
 						}, "日志", 8, Nt),
-						t.retryable ? (n(), T("button", {
+						r.retryable ? (t(), T("button", {
 							key: 0,
 							type: "button",
 							disabled: e.mutating,
-							onClick: (e) => i("retry", t)
-						}, y(t.retry_label || "重试"), 9, Pt)) : c("", !0)
+							onClick: (e) => s("retry", r)
+						}, p(r.retry_label || "重试"), 9, Pt)) : o("", !0)
 					])
-				]), p("div", {
-					id: `registration-stages-${t.id}`,
+				]), f("div", {
+					id: `registration-stages-${r.id}`,
 					class: "registration-batch-evidence",
-					hidden: _(l) !== String(t.id),
-					"data-progress-state": _(l) === String(t.id) ? _(x) ? "error" : _(b) ? "ready" : "loading" : void 0
-				}, [_(l) === String(t.id) ? (n(), T(u, { key: 0 }, [_(x) ? (n(), T("p", It, [D(y(_(x)) + " ", 1), p("button", {
+					hidden: w(u) !== String(r.id),
+					"data-progress-state": w(u) === String(r.id) ? w(b) ? "error" : w(y) ? "ready" : "loading" : void 0
+				}, [w(u) === String(r.id) ? (t(), T(c, { key: 0 }, [w(b) ? (t(), T("p", It, [D(p(w(b)) + " ", 1), f("button", {
 					type: "button",
-					onClick: (e) => _(A)(t)
-				}, "重试读取", 8, Lt)])) : _(b) ? c("", !0) : (n(), T("p", Rt, "正在读取阶段详情…")), _(b) ? (n(), T(u, { key: 2 }, [
-					s(Re, {
-						job: _(b),
+					onClick: (e) => w(A)(r)
+				}, "重试读取", 8, Lt)])) : w(y) ? o("", !0) : (t(), T("p", Rt, "正在读取阶段详情…")), w(y) ? (t(), T(c, { key: 2 }, [
+					i(Re, {
+						job: w(y),
 						active: e.active,
 						inline: "",
-						"focus-failure": _(d),
-						onLog: (e) => i("log", t.id, e),
-						onChild: r[3] ||= (e, t) => i("child", e, t)
+						"focus-failure": w(d),
+						onLog: (e) => s("log", r.id, e),
+						onChild: a[3] ||= (e, t) => s("child", e, t)
 					}, null, 8, [
 						"job",
 						"active",
 						"focus-failure",
 						"onLog"
 					]),
-					_(b).error_message ? (n(), T("details", zt, [r[6] ||= p("summary", null, "原始错误摘要", -1), p("pre", Bt, y(_(Ke)(_(b).error_message)), 1)])) : c("", !0),
-					_(H)(_(b).attempts).length || _(H)(_(b).route_attempts).length ? (n(), T("details", Vt, [
-						r[7] ||= p("summary", null, "尝试与线路记录", -1),
-						(n(!0), T(u, null, a(_(H)(_(b).attempts), (t) => (n(), T("div", {
-							key: _(j)(t.id || t.attempt_id),
+					w(y).error_message ? (t(), T("details", zt, [a[6] ||= f("summary", null, "原始错误摘要", -1), f("pre", Bt, p(w(Ke)(w(y).error_message)), 1)])) : o("", !0),
+					w(H)(w(y).attempts).length || w(H)(w(y).route_attempts).length ? (t(), T("details", Vt, [
+						a[7] ||= f("summary", null, "尝试与线路记录", -1),
+						(t(!0), T(c, null, n(w(H)(w(y).attempts), (n) => (t(), T("div", {
+							key: w(j)(n.id || n.attempt_id),
 							class: "registration-attempt-item"
-						}, [p("span", Ht, y(e.statusLabel(t.status)), 1), _(Ge)(t.error_message) ? (n(), T("pre", Ut, y(_(Ke)(t.error_message)), 1)) : (n(), T("p", Wt, y(t.error_message || "已记录"), 1))]))), 128)),
-						(n(!0), T(u, null, a(_(H)(_(b).route_attempts), (t) => (n(), T("div", {
-							key: _(j)(t.route_attempt_no),
+						}, [f("span", Ht, p(e.statusLabel(n.status)), 1), w(Ge)(n.error_message) ? (t(), T("pre", Ut, p(w(Ke)(n.error_message)), 1)) : (t(), T("p", Wt, p(n.error_message || "已记录"), 1))]))), 128)),
+						(t(!0), T(c, null, n(w(H)(w(y).route_attempts), (n) => (t(), T("div", {
+							key: w(j)(n.route_attempt_no),
 							class: "registration-attempt-item"
-						}, [p("span", Gt, "线路尝试 " + y(t.route_attempt_no || 1), 1), _(Ge)(t.retry_reason) ? (n(), T("pre", Kt, y(_(Ke)(t.retry_reason)), 1)) : (n(), T("p", qt, y(t.retry_reason || e.statusLabel(t.status)), 1))]))), 128))
-					])) : c("", !0)
-				], 64)) : c("", !0)], 64)) : c("", !0)], 8, Ft)], 8, vt))), 128)),
-				_(v).length ? c("", !0) : (n(), T("p", Jt, "没有符合条件的任务")),
-				p("p", Yt, "显示 " + y(_(Ve)(_(v).length)) + " 条任务", 1)
-			], 64)) : c("", !0)
+						}, [f("span", Gt, "线路尝试 " + p(n.route_attempt_no || 1), 1), w(Ge)(n.retry_reason) ? (t(), T("pre", Kt, p(w(Ke)(n.retry_reason)), 1)) : (t(), T("p", qt, p(n.retry_reason || e.statusLabel(n.status)), 1))]))), 128))
+					])) : o("", !0)
+				], 64)) : o("", !0)], 64)) : o("", !0)], 8, Ft)], 8, vt))), 128)),
+				w(v).length ? o("", !0) : (t(), T("p", Jt, "没有符合条件的任务")),
+				f("p", Yt, "显示 " + p(w(Ve)(w(v).length)) + " 条任务", 1)
+			], 64)) : o("", !0)
 		], 8, ht));
 	}
-}), Z = (e, t = {}) => ne(e, t, J), Zt = (e) => ({
+}), Z = (e, t = {}) => te(e, t, re), Zt = (e) => ({
 	method: "POST",
 	headers: { "Content-Type": "application/json" },
 	body: JSON.stringify(e ?? {})
@@ -881,7 +881,7 @@ function sn({ api: e, state: t, active: n, mutations: r }) {
 					return;
 				}
 			} catch (e) {
-				y() && !K(e) && (t.error = Q(e));
+				y() && !q(e) && (t.error = Q(e));
 			} finally {
 				h === i && (t.loading = !1, s = void 0);
 			}
@@ -897,7 +897,7 @@ function sn({ api: e, state: t, active: n, mutations: r }) {
 		return p({ progress_batch_id: $(e) });
 	}
 	function h(t, n) {
-		return e.progress(q(t), n);
+		return e.progress(J(t), n);
 	}
 	function g(e) {
 		return p({
@@ -951,13 +951,13 @@ function cn({ api: e, deps: t, state: n, docVisible: r, isDisposed: i }) {
 			}
 			s = !0, n.detail.error = "";
 		} catch (e) {
-			m() && !K(e) && (n.detail.error = Q(e));
+			m() && !q(e) && (n.detail.error = Q(e));
 		} finally {
 			m() && (n.detail.loading = !1, nn.includes(String(n.detail.job?.status || "")) || (o = window.setTimeout(() => void p(), 2e3)));
 		}
 	}
 	function m(e, r) {
-		let i = q(e), a = [...n.jobs, ...n.batch?.items || []].find((e) => String(e.id) === String(i));
+		let i = J(e), a = [...n.jobs, ...n.batch?.items || []].find((e) => String(e.id) === String(i));
 		a?.operation_task_id && t.openTask ? t.openTask(a.operation_task_id, a.operation_run_id || null, r || null) : (f(), s = !1, n.detail = {
 			...on(),
 			id: i
@@ -967,7 +967,7 @@ function cn({ api: e, deps: t, state: n, docVisible: r, isDisposed: i }) {
 		f(), s = !1, n.detail = on();
 	}
 	async function g(t) {
-		let r = q(t);
+		let r = J(t);
 		if (!d(a, r)) return null;
 		l?.abort();
 		let i = new AbortController();
@@ -978,7 +978,7 @@ function cn({ api: e, deps: t, state: n, docVisible: r, isDisposed: i }) {
 			let t = await e.compare(r, i.signal);
 			return o() ? (n.detail.comparison = t, t) : null;
 		} catch (e) {
-			if (o() && !K(e)) throw n.detail.compareError = Q(e), e;
+			if (o() && !q(e)) throw n.detail.compareError = Q(e), e;
 			return null;
 		} finally {
 			o() && (n.detail.comparing = !1, l = void 0);
@@ -993,7 +993,7 @@ function cn({ api: e, deps: t, state: n, docVisible: r, isDisposed: i }) {
 	};
 }
 // src/features/registration/registrationActions.ts
-var ln = (e) => encodeURIComponent(String(q(e)));
+var ln = (e) => encodeURIComponent(String(J(e)));
 function un({ api: e, deps: t, state: n, registrationUnavailable: r, mutations: i, notify: a, invalidatePageReads: o, load: s, closeDetail: c, refreshDetail: l }) {
 	let u, d = /* @__PURE__ */ new Map();
 	function f(e, t = "已受理") {
@@ -1044,13 +1044,13 @@ function un({ api: e, deps: t, state: n, registrationUnavailable: r, mutations: 
 			return t === "cancelled" || t === "stopped" ? !1 : rn.includes(r(e)) && e.retryable;
 		});
 	}
-	let _ = v(() => ({
+	let v = _(() => ({
 		stopBatch: !!n.batchId && g("stopBatch").length > 0,
 		cancelBatch: !!n.batchId && g("cancelBatch").length > 0,
 		retryBatch: g("retryBatch").length > 0
 	}));
 	async function y(e, r, i = [], o = !1) {
-		let s = e === "stopBatch" || e === "cancelBatch" || e === "retryBatch" ? g(e) : [], c = e === "retryBulk" || e === "deleteBulk" ? i.map((e) => q(e)) : s.map((e) => q(e.id));
+		let s = e === "stopBatch" || e === "cancelBatch" || e === "retryBatch" ? g(e) : [], c = e === "retryBulk" || e === "deleteBulk" ? i.map((e) => J(e)) : s.map((e) => J(e.id));
 		if ([
 			"stopBatch",
 			"cancelBatch",
@@ -1098,20 +1098,20 @@ function un({ api: e, deps: t, state: n, registrationUnavailable: r, mutations: 
 		create: h,
 		action: m,
 		executeAction: y,
-		batchActions: _
+		batchActions: v
 	};
 }
 // src/features/registration/useRegistration.ts
 var dn = 1e4;
-function fn(t) {
-	let n = t.api || Qt(), r = w(!!t.visible), i = w(!document.hidden), a = !1, o = v(() => r.value && i.value && !a), s = e({
+function fn(e) {
+	let t = e.api || Qt(), n = b(!!e.visible), r = b(!document.hidden), i = !1, a = _(() => n.value && r.value && !i), o = l({
 		jobs: [],
 		total: 0,
 		batch: null,
 		batches: [],
 		meta: null,
 		summary: null,
-		view: t.view || "launch",
+		view: e.view || "launch",
 		loading: !1,
 		error: "",
 		query: an(),
@@ -1125,29 +1125,29 @@ function fn(t) {
 		lastAction: null,
 		detail: on(),
 		metaError: ""
-	}), c = v(() => s.creating), l = v(() => {
-		let e = s.meta?.capabilities?.features?.register;
-		return s.metaError ? s.metaError : s.meta ? e?.enabled === !0 ? "" : String(e?.reason || "注册资格未确认，请刷新后重试") : s.metaError || "注册资格未确认，请刷新后重试";
-	}), u = (e, n) => re(e, n, t.notify), d = 0, f = 0, p, m, g, _, y = 0, b = !0, x = {
+	}), s = _(() => o.creating), c = _(() => {
+		let e = o.meta?.capabilities?.features?.register;
+		return o.metaError ? o.metaError : o.meta ? e?.enabled === !0 ? "" : String(e?.reason || "注册资格未确认，请刷新后重试") : o.metaError || "注册资格未确认，请刷新后重试";
+	}), u = (t, n) => ne(t, n, e.notify), d = 0, f = 0, p, m, g, v, y = 0, x = !0, S = {
 		hold: 0,
 		refreshPending: !1
-	}, { invalidateJobs: S, shouldPollJobs: C, load: T, setBatch: D, readBatchProgress: O, updateQuery: k, setPage: A, setSize: j } = sn({
-		api: n,
-		state: s,
-		active: o,
-		mutations: x
+	}, { invalidateJobs: C, shouldPollJobs: w, load: T, setBatch: D, readBatchProgress: O, updateQuery: k, setPage: A, setSize: j } = sn({
+		api: t,
+		state: o,
+		active: a,
+		mutations: S
 	}), { invalidateDetail: M, refreshDetail: N, openLog: P, closeDetail: F, compare: I } = cn({
-		api: n,
-		deps: t,
-		state: s,
-		docVisible: i,
-		isDisposed: () => a
+		api: t,
+		deps: e,
+		state: o,
+		docVisible: r,
+		isDisposed: () => i
 	}), { create: L, action: R, executeAction: z, batchActions: ee } = un({
-		api: n,
-		deps: t,
-		state: s,
-		registrationUnavailable: l,
-		mutations: x,
+		api: t,
+		deps: e,
+		state: o,
+		registrationUnavailable: c,
+		mutations: S,
 		notify: u,
 		invalidatePageReads: B,
 		load: T,
@@ -1155,29 +1155,29 @@ function fn(t) {
 		refreshDetail: N
 	});
 	function B() {
-		S(), d++, g?.controller.abort(), g = void 0, f++, _?.controller.abort(), _ = void 0;
+		C(), d++, g?.controller.abort(), g = void 0, f++, v?.controller.abort(), v = void 0;
 	}
 	function V() {
 		window.clearInterval(p), window.clearInterval(m), p = m = void 0;
 	}
 	function H(e) {
-		s.summary = e;
+		o.summary = e;
 	}
-	function te(e) {
-		s.summary = {
-			...s.summary || {},
+	function U(e) {
+		o.summary = {
+			...o.summary || {},
 			email_supply: e || {}
 		};
 	}
-	function U() {
-		if (!o.value) return Promise.resolve();
+	function W() {
+		if (!a.value) return Promise.resolve();
 		g?.controller.abort();
-		let e = ++d, t = new AbortController(), r = (async () => {
+		let e = ++d, n = new AbortController(), r = (async () => {
 			try {
-				let r = await n.summary(t.signal);
-				e === d && o.value && H(r);
+				let r = await t.summary(n.signal);
+				e === d && a.value && H(r);
 			} catch (t) {
-				e === d && o.value && !K(t) && te({
+				e === d && a.value && !q(t) && U({
 					status: "error",
 					reason: "本地库存读取失败，请稍后重试"
 				});
@@ -1188,71 +1188,71 @@ function fn(t) {
 		return g = {
 			version: e,
 			promise: r,
-			controller: t
+			controller: n
 		}, r;
 	}
-	function W(e = !1) {
-		if (_) return _.promise;
-		if (e && (b = !0), !o.value || !b && s.meta && Date.now() - y < dn) return Promise.resolve();
-		let t = ++f, r = new AbortController(), i = (async () => {
+	function G(e = !1) {
+		if (v) return v.promise;
+		if (e && (x = !0), !a.value || !x && o.meta && Date.now() - y < dn) return Promise.resolve();
+		let n = ++f, r = new AbortController(), i = (async () => {
 			try {
-				let e = await n.metadata(r.signal);
-				if (t !== f || !o.value) return;
-				s.meta = {
+				let e = await t.metadata(r.signal);
+				if (n !== f || !a.value) return;
+				o.meta = {
 					...e,
 					sources: Array.isArray(e.sources) ? e.sources : []
-				}, s.metaError = "", y = Date.now(), b = !1;
+				}, o.metaError = "", y = Date.now(), x = !1;
 			} catch (e) {
-				if (t === f && o.value && !K(e)) {
+				if (n === f && a.value && !q(e)) {
 					let t = Q(e);
-					s.metaError = /[\u3400-\u9fff]/.test(t) ? t : `邮箱来源读取失败，请稍后重试${t ? `（${t}）` : ""}`;
+					o.metaError = /[\u3400-\u9fff]/.test(t) ? t : `邮箱来源读取失败，请稍后重试${t ? `（${t}）` : ""}`;
 				}
 			} finally {
-				t === f && (_ = void 0);
+				n === f && (v = void 0);
 			}
 		})();
-		return _ = {
-			version: t,
+		return v = {
+			version: n,
 			promise: i,
 			controller: r
 		}, i;
 	}
-	function G(e = !1) {
-		V(), o.value && (W(e), T({ coalesce: !0 }, !0), U(), p = window.setInterval(() => {
+	function K(e = !1) {
+		V(), a.value && (G(e), T({ coalesce: !0 }, !0), W(), p = window.setInterval(() => {
 			T({ automatic: !0 });
 		}, 5e3), m = window.setInterval(() => {
-			g || U(), W(!0);
+			g || W(), G(!0);
 		}, 1e4));
 	}
-	function ne(e) {
-		r.value !== e && (r.value = e, e ? G(!0) : (V(), B()));
+	function te(e) {
+		n.value !== e && (n.value = e, e ? K(!0) : (V(), B()));
 	}
-	function q(e) {
-		["launch", "tasks"].includes(e) && s.view !== e && (s.view = e, S(), T({ coalesce: !0 }));
+	function J(e) {
+		["launch", "tasks"].includes(e) && o.view !== e && (o.view = e, C(), T({ coalesce: !0 }));
 	}
-	function J() {
-		i.value = !document.hidden, i.value ? (G(!0), s.detail.id !== null && N()) : (V(), B(), M());
+	function re() {
+		r.value = !document.hidden, r.value ? (K(!0), o.detail.id !== null && N()) : (V(), B(), M());
 	}
 	function ie() {
-		a = !0, V(), B(), M(), document.removeEventListener("visibilitychange", J);
+		i = !0, V(), B(), M(), document.removeEventListener("visibilitychange", re);
 	}
-	return document.addEventListener("visibilitychange", J), E() && h(ie), {
-		state: s,
-		active: o,
-		creating: c,
-		registrationUnavailable: l,
-		ensureMeta: W,
+	return document.addEventListener("visibilitychange", re), E() && h(ie), {
+		state: o,
+		active: a,
+		creating: s,
+		registrationUnavailable: c,
+		ensureMeta: G,
 		load: T,
-		loadSummary: U,
-		renderEmailSupply: te,
+		loadSummary: W,
+		renderEmailSupply: U,
 		applySummary: H,
-		setVisible: ne,
-		setView: q,
+		setVisible: te,
+		setView: J,
 		setBatch: D,
 		updateQuery: k,
 		setPage: A,
 		setSize: j,
-		shouldPollJobs: C,
+		shouldPollJobs: w,
 		create: L,
 		action: R,
 		executeAction: z,
@@ -1295,24 +1295,24 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 }, Ln = {
 	key: 4,
 	class: "registration-dialog-section"
-}, Rn = ["href"], zn = { class: "registration-dialog-details" }, Bn = /* @__PURE__ */ t({
+}, Rn = ["href"], zn = { class: "registration-dialog-details" }, Bn = /* @__PURE__ */ e({
 	__name: "RegistrationPage",
 	props: { deps: {} },
-	setup(e, { expose: t }) {
-		let s = e, h = fn({
-			...s.deps,
+	setup(e, { expose: i }) {
+		let l = e, h = fn({
+			...l.deps,
 			view: "launch"
-		}), { state: b } = h, S = w();
-		te(S, () => b.detail.id !== null, () => h.active.value);
-		let E = w(1), O = w(3), k = w(""), A = w(!1), j = v(() => b.view === "launch"), M = v(() => b.statusCounts.active ?? [
+		}), { state: v } = h, y = b();
+		U(y, () => v.detail.id !== null, () => h.active.value);
+		let E = b(1), O = b(3), k = b(""), A = b(!1), j = _(() => v.view === "launch"), M = _(() => v.statusCounts.active ?? [
 			"pending",
 			"running",
 			"stopping"
-		].reduce((e, t) => e + Number((Object.keys(b.statusCounts).length ? b.statusCounts : b.batch?.status_counts || {})[t] || 0), 0)), N = v(() => !!b.meta?.manual_mode), P = w(!1), F = v(() => {
-			let e = new Map((b.meta?.sources || []).map((e) => [String(e.value), {
+		].reduce((e, t) => e + Number((Object.keys(v.statusCounts).length ? v.statusCounts : v.batch?.status_counts || {})[t] || 0), 0)), N = _(() => !!v.meta?.manual_mode), P = b(!1), F = _(() => {
+			let e = new Map((v.meta?.sources || []).map((e) => [String(e.value), {
 				value: String(e.value),
 				label: e.label || String(e.value)
-			}])), t = b.facets.email_source;
+			}])), t = v.facets.email_source;
 			for (let n of Array.isArray(t) ? t : []) {
 				let t = String(typeof n == "object" ? n.value : n);
 				e.has(t) || e.set(t, {
@@ -1321,16 +1321,16 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 				});
 			}
 			return [...e.values()];
-		}), I = v(() => N.value ? [{
+		}), I = _(() => N.value ? [{
 			value: "manual",
 			label: "手动配置邮箱"
-		}] : b.meta?.sources?.filter((e) => e.enabled === !0) || []), L = v(() => b.metaError || b.meta && (h.registrationUnavailable.value || (I.value.length ? "" : "没有可用的邮箱来源。请先导入本地邮箱，再重新选择。")) || ""), R = v(() => L.value || b.metaError || (b.meta ? N.value ? "使用手动配置的邮箱来源。" : k.value ? "" : "请选择本批使用的邮箱来源。" : "正在读取邮箱来源…")), z = v(() => b.summary?.email_supply || {}), B = (e) => {
+		}] : v.meta?.sources?.filter((e) => e.enabled === !0) || []), L = _(() => v.metaError || v.meta && (h.registrationUnavailable.value || (I.value.length ? "" : "没有可用的邮箱来源。请先导入本地邮箱，再重新选择。")) || ""), R = _(() => L.value || v.metaError || (v.meta ? N.value ? "使用手动配置的邮箱来源。" : k.value ? "" : "请选择本批使用的邮箱来源。" : "正在读取邮箱来源…")), z = _(() => v.summary?.email_supply || {}), B = (e) => {
 			let t = z.value[e];
 			return Number.isInteger(t) && Number(t) >= 0 ? t : z.value.status === "error" ? "读取失败" : "未知";
-		}, V = v(() => `仅统计本地库存；用完后请手动导入；邮箱由 Email Butler 等邮箱服务准备${z.value.reason ? `；${z.value.reason}` : ""}`), H = v(() => [
+		}, V = _(() => `仅统计本地库存；用完后请手动导入；邮箱由 Email Butler 等邮箱服务准备${z.value.reason ? `；${z.value.reason}` : ""}`), H = _(() => [
 			{
 				label: "已注册",
-				value: b.summary?.accounts ?? "—"
+				value: v.summary?.accounts ?? "—"
 			},
 			{
 				label: "本地邮箱总数",
@@ -1348,14 +1348,14 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 				label: "本地失败",
 				value: B("failed")
 			}
-		]), U = (e) => b.meta?.registration_drivers?.find((t) => String(t.value) === String(e))?.label || {
+		]), W = (e) => v.meta?.registration_drivers?.find((t) => String(t.value) === String(e))?.label || {
 			protocol: "本地优化 Protocol（历史）",
 			protocol_oss: "开源 Protocol（历史）",
 			protocol_oss_2: "开源protocol-2",
 			sentinel_rs: "Rust sentinel-rs",
 			roxy: "本地 Roxy",
 			roxy_oss: "开源 Roxy（历史）"
-		}[String(e || "")] || String(e || "未知"), W = (e) => F.value.find((t) => String(t.value) === String(e))?.label || String(e || "-"), G = (e) => ({
+		}[String(e || "")] || String(e || "未知"), G = (e) => F.value.find((t) => String(t.value) === String(e))?.label || String(e || "-"), K = (e) => ({
 			pending: "排队中",
 			queued: "排队中",
 			waiting: "等待中",
@@ -1375,7 +1375,7 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 			debug_paused: "调试暂停",
 			password_confirmation_pending: "失败·密码响应缺失"
 		})[String(e)] || String(e || "等待中");
-		function K(e) {
+		function q(e) {
 			let t = String(e?.debug_state === "paused" ? "debug_paused" : e?.display_status || e?.status || "");
 			return t === "success" ? "success" : [
 				"partial_success",
@@ -1397,21 +1397,21 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 				"password_confirmation_pending"
 			].includes(t) ? "danger" : "neutral";
 		}
-		let ne = async (e) => s.deps.confirm ? await s.deps.confirm(e) : window.confirm(e);
-		function re(e) {
+		let te = async (e) => l.deps.confirm ? await l.deps.confirm(e) : window.confirm(e);
+		function ne(e) {
 			h.setVisible(e);
 		}
-		function q(e) {
+		function J(e) {
 			h.setView(e === "tasks" ? "launch" : e);
 		}
-		function J(e) {
-			let t = S.value;
+		function re(e) {
+			let t = y.value;
 			if (!t || e.target !== t) return;
 			let n = t.getBoundingClientRect();
 			(e.clientX < n.left || e.clientX > n.right || e.clientY < n.top || e.clientY > n.bottom) && h.closeDetail();
 		}
 		async function ie() {
-			if (b.creating || P.value) return;
+			if (v.creating || P.value) return;
 			if (L.value) {
 				h.notify(L.value);
 				return;
@@ -1437,7 +1437,7 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 			};
 			P.value = !0;
 			try {
-				if (M.value > 0 && !await ne(`当前任务表里已有 ${M.value} 个任务在跑或排队，这次会再加 ${e} 个，确定继续？`)) return;
+				if (M.value > 0 && !await te(`当前任务表里已有 ${M.value} 个任务在跑或排队，这次会再加 ${e} 个，确定继续？`)) return;
 				let t = await h.create(n);
 				Number.isSafeInteger(t?.workers) && t.workers > 0 && (O.value = t.workers);
 			} catch {} finally {
@@ -1453,48 +1453,48 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 			h.setBatch(e);
 		}
 		async function se() {
-			if (b.detail.id != null) try {
-				await h.compare(b.detail.id);
+			if (v.detail.id != null) try {
+				await h.compare(v.detail.id);
 			} catch {}
 		}
-		return t({
+		return i({
 			create: h.create,
 			runAction: h.executeAction,
 			setBatch: h.setBatch,
 			loadSources: () => h.ensureMeta(!0),
 			load: h.load,
 			ensureMeta: h.ensureMeta,
-			setVisible: re,
-			setView: q,
+			setVisible: ne,
+			setView: J,
 			loadSummary: h.loadSummary,
 			renderEmailSupply: h.renderEmailSupply,
 			applySummary: h.applySummary,
 			action: h.action,
 			openLog: h.openLog,
 			closeDetail: h.closeDetail
-		}), r([N, I], () => {
+		}), a([N, I], () => {
 			N.value ? k.value = "manual" : I.value.some((e) => e.value === k.value) || (k.value = "");
-		}, { immediate: !0 }), o(() => {
+		}, { immediate: !0 }), r(() => {
 			h.ensureMeta();
-		}), (t, r) => (n(), T("div", {
+		}), (r, i) => (t(), T("div", {
 			class: "registration-vue-page",
-			"data-view": _(b).view
-		}, [i(p("section", mn, [
-			p("dl", hn, [(n(!0), T(u, null, a(H.value, (e) => (n(), T("div", { key: e.label }, [p("dt", null, y(e.label), 1), p("dd", null, y(typeof e.value == "number" ? e.value.toLocaleString("zh-CN") : e.value), 1)]))), 128))]),
-			p("section", gn, [r[19] ||= p("h2", { id: "registration-launch-title" }, "新建注册批次", -1), p("form", {
+			"data-view": w(v).view
+		}, [S(f("section", mn, [
+			f("dl", hn, [(t(!0), T(c, null, n(H.value, (e) => (t(), T("div", { key: e.label }, [f("dt", null, p(e.label), 1), f("dd", null, p(typeof e.value == "number" ? e.value.toLocaleString("zh-CN") : e.value), 1)]))), 128))]),
+			f("section", gn, [i[19] ||= f("h2", { id: "registration-launch-title" }, "新建注册批次", -1), f("form", {
 				novalidate: "",
 				onSubmit: g(ie, ["prevent"])
-			}, [p("div", _n, [
-				p("label", null, [r[15] ||= D("邮箱来源 ", -1), i(p("select", {
-					"onUpdate:modelValue": r[0] ||= (e) => k.value = e,
-					disabled: !_(b).meta || N.value || !I.value.length,
+			}, [f("div", _n, [
+				f("label", null, [i[15] ||= D("邮箱来源 ", -1), S(f("select", {
+					"onUpdate:modelValue": i[0] ||= (e) => k.value = e,
+					disabled: !w(v).meta || N.value || !I.value.length,
 					"aria-describedby": R.value ? "registration-launch-hint registrationEmailSupplyHint" : "registrationEmailSupplyHint"
-				}, [r[14] ||= p("option", { value: "" }, "请选择本次邮箱来源", -1), (n(!0), T(u, null, a(I.value, (e) => (n(), T("option", {
+				}, [i[14] ||= f("option", { value: "" }, "请选择本次邮箱来源", -1), (t(!0), T(c, null, n(I.value, (e) => (t(), T("option", {
 					key: String(e.value),
 					value: String(e.value)
-				}, y(e.label || e.value), 9, yn))), 128))], 8, vn), [[l, k.value]])]),
-				p("label", null, [r[16] ||= D("注册数量", -1), i(p("input", {
-					"onUpdate:modelValue": r[1] ||= (e) => E.value = e,
+				}, p(e.label || e.value), 9, yn))), 128))], 8, vn), [[s, k.value]])]),
+				f("label", null, [i[16] ||= D("注册数量", -1), S(f("input", {
+					"onUpdate:modelValue": i[1] ||= (e) => E.value = e,
 					min: "1",
 					type: "number",
 					inputmode: "numeric"
@@ -1504,8 +1504,8 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 					void 0,
 					{ number: !0 }
 				]])]),
-				p("label", null, [r[17] ||= D("并发线程", -1), i(p("input", {
-					"onUpdate:modelValue": r[2] ||= (e) => O.value = e,
+				f("label", null, [i[17] ||= D("并发线程", -1), S(f("input", {
+					"onUpdate:modelValue": i[2] ||= (e) => O.value = e,
 					min: "1",
 					step: "1",
 					type: "number",
@@ -1516,53 +1516,53 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 					void 0,
 					{ number: !0 }
 				]])]),
-				p("label", bn, [i(p("input", {
-					"onUpdate:modelValue": r[3] ||= (e) => A.value = e,
+				f("label", bn, [S(f("input", {
+					"onUpdate:modelValue": i[3] ||= (e) => A.value = e,
 					type: "checkbox"
-				}, null, 512), [[m, A.value]]), r[18] ||= D(" 调试模式", -1)]),
-				p("button", {
+				}, null, 512), [[m, A.value]]), i[18] ||= D(" 调试模式", -1)]),
+				f("button", {
 					type: "submit",
 					class: "registration-start",
-					disabled: _(b).creating || P.value || !k.value || !!L.value,
+					disabled: w(v).creating || P.value || !k.value || !!L.value,
 					title: L.value || void 0
-				}, y(_(b).creating ? "提交中…" : "开始注册"), 9, xn)
-			]), p("p", Sn, [
-				R.value ? (n(), T("span", {
+				}, p(w(v).creating ? "提交中…" : "开始注册"), 9, xn)
+			]), f("p", Sn, [
+				R.value ? (t(), T("span", {
 					key: 0,
 					id: "registration-launch-hint",
-					class: d(["registration-hint-badge", { "registration-warning": L.value }]),
+					class: u(["registration-hint-badge", { "registration-warning": L.value }]),
 					role: "status"
-				}, y(R.value), 3)) : c("", !0),
-				_(b).metaError ? (n(), T("button", {
+				}, p(R.value), 3)) : o("", !0),
+				w(v).metaError ? (t(), T("button", {
 					key: 1,
 					type: "button",
 					class: "ui-link",
 					"data-registration-source-retry": "",
-					onClick: r[4] ||= (e) => _(h).ensureMeta(!0)
-				}, "重试")) : c("", !0),
-				p("span", Cn, y(V.value), 1)
+					onClick: i[4] ||= (e) => w(h).ensureMeta(!0)
+				}, "重试")) : o("", !0),
+				f("span", Cn, p(V.value), 1)
 			])], 32)]),
-			j.value ? (n(), f(Xt, {
+			j.value ? (t(), d(Xt, {
 				key: 0,
-				batch: _(b).batch,
-				batches: _(b).batches,
-				"batch-id": _(b).batchId,
-				"refresh-generation": _(b).batchRefreshGeneration,
-				active: _(h).active.value,
-				loading: _(b).loading,
-				error: _(b).error,
-				actions: _(h).batchActions.value,
-				mutating: Object.keys(_(b).pendingActions).length > 0,
-				"status-label": G,
-				"source-label": W,
-				"driver-label": U,
-				"read-progress": _(h).readBatchProgress,
+				batch: w(v).batch,
+				batches: w(v).batches,
+				"batch-id": w(v).batchId,
+				"refresh-generation": w(v).batchRefreshGeneration,
+				active: w(h).active.value,
+				loading: w(v).loading,
+				error: w(v).error,
+				actions: w(h).batchActions.value,
+				mutating: Object.keys(w(v).pendingActions).length > 0,
+				"status-label": K,
+				"source-label": G,
+				"driver-label": W,
+				"read-progress": w(h).readBatchProgress,
 				onSelect: oe,
-				onRefresh: r[5] ||= (e) => _(h).load(),
-				onBatchAction: r[6] ||= (e) => ae(e),
-				onRetry: r[7] ||= (e) => ae("retry", e),
-				onLog: _(h).openLog,
-				onChild: r[8] ||= (t, n) => e.deps.openTask?.(t, n)
+				onRefresh: i[5] ||= (e) => w(h).load(),
+				onBatchAction: i[6] ||= (e) => ae(e),
+				onRetry: i[7] ||= (e) => ae("retry", e),
+				onLog: w(h).openLog,
+				onChild: i[8] ||= (t, n) => e.deps.openTask?.(t, n)
 			}, null, 8, [
 				"batch",
 				"batches",
@@ -1575,80 +1575,80 @@ var pn = ["data-view"], mn = { class: "registration-launch" }, hn = {
 				"mutating",
 				"read-progress",
 				"onLog"
-			])) : c("", !0)
-		], 512), [[C, j.value]]), p("dialog", {
+			])) : o("", !0)
+		], 512), [[C, j.value]]), f("dialog", {
 			ref_key: "logDialog",
-			ref: S,
+			ref: y,
 			class: "registration-dialog registration-log-dialog",
 			"aria-labelledby": "registration-log-title",
-			onCancel: r[12] ||= g((...e) => _(h).closeDetail && _(h).closeDetail(...e), ["prevent"]),
-			onClose: r[13] ||= (...e) => _(h).closeDetail && _(h).closeDetail(...e),
-			onClick: J
-		}, [p("header", null, [p("div", wn, [p("h2", Tn, "任务 #" + y(_(b).detail.id) + " 日志", 1), _(b).detail.job ? (n(), T(u, { key: 0 }, [_(b).detail.job.email ? (n(), T("span", {
+			onCancel: i[12] ||= g((...e) => w(h).closeDetail && w(h).closeDetail(...e), ["prevent"]),
+			onClose: i[13] ||= (...e) => w(h).closeDetail && w(h).closeDetail(...e),
+			onClick: re
+		}, [f("header", null, [f("div", wn, [f("h2", Tn, "任务 #" + p(w(v).detail.id) + " 日志", 1), w(v).detail.job ? (t(), T(c, { key: 0 }, [w(v).detail.job.email ? (t(), T("span", {
 			key: 0,
 			class: "registration-dialog-email",
-			title: String(_(b).detail.job.email)
-		}, y(_(b).detail.job.email), 9, En)) : c("", !0), p("span", { class: d(["ui-badge registration-status-badge", `ui-badge--${K(_(b).detail.job)}`]) }, y(G(_(b).detail.job.debug_state === "paused" ? "debug_paused" : _(b).detail.job.display_status || _(b).detail.job.status)), 3)], 64)) : c("", !0)]), p("button", {
+			title: String(w(v).detail.job.email)
+		}, p(w(v).detail.job.email), 9, En)) : o("", !0), f("span", { class: u(["ui-badge registration-status-badge", `ui-badge--${q(w(v).detail.job)}`]) }, p(K(w(v).detail.job.debug_state === "paused" ? "debug_paused" : w(v).detail.job.display_status || w(v).detail.job.status)), 3)], 64)) : o("", !0)]), f("button", {
 			type: "button",
 			class: "ui-button registration-dialog-close",
-			onClick: r[9] ||= (...e) => _(h).closeDetail && _(h).closeDetail(...e)
-		}, "关闭")]), p("div", Dn, [
-			_(b).detail.loading ? (n(), T("p", On, "加载中…")) : c("", !0),
-			_(b).detail.error ? (n(), T("p", kn, y(_(b).detail.error), 1)) : c("", !0),
-			["ready", "stale"].includes(_(b).detail.job?.diagnostic_state) ? (n(), f(ee, {
+			onClick: i[9] ||= (...e) => w(h).closeDetail && w(h).closeDetail(...e)
+		}, "关闭")]), f("div", Dn, [
+			w(v).detail.loading ? (t(), T("p", On, "加载中…")) : o("", !0),
+			w(v).detail.error ? (t(), T("p", kn, p(w(v).detail.error), 1)) : o("", !0),
+			["ready", "stale"].includes(w(v).detail.job?.diagnostic_state) ? (t(), d(ee, {
 				key: 2,
-				diagnostic: _(b).detail.job.diagnostic,
-				state: _(b).detail.job.diagnostic_state,
-				revision: _(b).detail.job.diagnostic_revision,
-				raw: _(b).detail.job.error_message,
-				onChild: r[10] ||= (t, n) => e.deps.openTask?.(t, n)
+				diagnostic: w(v).detail.job.diagnostic,
+				state: w(v).detail.job.diagnostic_state,
+				revision: w(v).detail.job.diagnostic_revision,
+				raw: w(v).detail.job.error_message,
+				onChild: i[10] ||= (t, n) => e.deps.openTask?.(t, n)
 			}, null, 8, [
 				"diagnostic",
 				"state",
 				"revision",
 				"raw"
-			])) : c("", !0),
-			p("pre", An, y(_(b).detail.log || "（暂无日志）"), 1),
-			_(b).detail.debug?.enabled ? (n(), T("div", jn, [
-				r[20] ||= p("strong", null, "网络调试", -1),
-				p("div", Mn, [
-					p("button", {
+			])) : o("", !0),
+			f("pre", An, p(w(v).detail.log || "（暂无日志）"), 1),
+			w(v).detail.debug?.enabled ? (t(), T("div", jn, [
+				i[20] ||= f("strong", null, "网络调试", -1),
+				f("div", Mn, [
+					f("button", {
 						type: "button",
 						class: "ui-button",
-						disabled: _(b).detail.comparing,
+						disabled: w(v).detail.comparing,
 						onClick: se
 					}, "与同批成功任务对比", 8, Nn),
-					p("a", {
+					f("a", {
 						class: "ui-link",
-						href: `/api/jobs/${_(b).detail.id}/debug/har`,
+						href: `/api/jobs/${w(v).detail.id}/debug/har`,
 						download: ""
 					}, "下载脱敏 HAR", 8, Pn),
-					p("button", {
+					f("button", {
 						type: "button",
 						class: "ui-button ui-button--primary",
-						onClick: r[11] ||= (e) => _(h).action(`/api/jobs/${_(b).detail.id}/debug/release`, { action: "finish" })
+						onClick: i[11] ||= (e) => w(h).action(`/api/jobs/${w(v).detail.id}/debug/release`, { action: "finish" })
 					}, "结束调试并收口")
 				]),
-				_(b).detail.comparison ? (n(), T("pre", Fn, y(typeof _(b).detail.comparison == "object" ? JSON.stringify(_(b).detail.comparison, null, 2) : _(b).detail.comparison), 1)) : c("", !0),
-				_(b).detail.compareError ? (n(), T("p", In, y(_(b).detail.compareError), 1)) : c("", !0)
-			])) : c("", !0),
-			_(b).detail.diagnostics?.captured ? (n(), T("div", Ln, [
-				r[22] ||= p("strong", null, "失败诊断", -1),
-				_(b).detail.diagnostics.screenshot_url ? (n(), T("a", {
+				w(v).detail.comparison ? (t(), T("pre", Fn, p(typeof w(v).detail.comparison == "object" ? JSON.stringify(w(v).detail.comparison, null, 2) : w(v).detail.comparison), 1)) : o("", !0),
+				w(v).detail.compareError ? (t(), T("p", In, p(w(v).detail.compareError), 1)) : o("", !0)
+			])) : o("", !0),
+			w(v).detail.diagnostics?.captured ? (t(), T("div", Ln, [
+				i[22] ||= f("strong", null, "失败诊断", -1),
+				w(v).detail.diagnostics.screenshot_url ? (t(), T("a", {
 					key: 0,
 					class: "ui-link",
-					href: String(_(b).detail.diagnostics.screenshot_url),
+					href: String(w(v).detail.diagnostics.screenshot_url),
 					target: "_blank",
 					rel: "noopener"
-				}, "打开失败截图", 8, Rn)) : c("", !0),
-				p("details", zn, [r[21] ||= p("summary", null, "完整诊断证据", -1), p("pre", null, y(typeof _(b).detail.diagnostics == "object" ? JSON.stringify(_(b).detail.diagnostics, null, 2) : _(b).detail.diagnostics), 1)])
-			])) : c("", !0)
+				}, "打开失败截图", 8, Rn)) : o("", !0),
+				f("details", zn, [i[21] ||= f("summary", null, "完整诊断证据", -1), f("pre", null, p(typeof w(v).detail.diagnostics == "object" ? JSON.stringify(w(v).detail.diagnostics, null, 2) : w(v).detail.diagnostics), 1)])
+			])) : o("", !0)
 		])], 544)], 8, pn));
 	}
 });
 // src/registration.ts
 function Vn(e, t = {}) {
-	let n = b(Bn, { deps: {
+	let n = y(Bn, { deps: {
 		...t,
 		api: t.api || Qt()
 	} }), r = n.mount(e);
