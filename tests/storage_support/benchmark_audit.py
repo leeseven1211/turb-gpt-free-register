@@ -10,3 +10,7 @@ def reads():
 
 def write():
     psycopg.Cursor.execute(None, 'UPDATE synthetic_fixture SET value=1')
+
+
+def timed_read():
+    psycopg.Cursor.execute(None, 'SELECT %s AS private_expression', ('synthetic-private',))

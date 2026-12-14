@@ -302,7 +302,6 @@
     ],
     "core.storage.benchmarks.team_preview": [
       "business_counts",
-      "explain_hotspot",
       "read_statement_audit",
       "seed_accounts"
     ],

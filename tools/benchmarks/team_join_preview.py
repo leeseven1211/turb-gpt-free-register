@@ -73,7 +73,7 @@ def _arguments():
     parser.add_argument("--samples", type=int, default=20, help="每个规模正式测量次数")
     parser.add_argument("--accounts", type=int, help="合成目标账号总数；默认使用最大测量规模")
     parser.add_argument("--output", type=Path, help="JSON 结果文件；不包含数据库凭据")
-    parser.add_argument("--profile", action="store_true", help="额外记录各 SQL 耗时并对最慢 SQL 执行 EXPLAIN ANALYZE")
+    parser.add_argument("--profile", action="store_true", help="输出语句指纹与耗时，并取得热点计划的节点计量")
     parser.add_argument("--with-email-snapshots", action="store_true", help="另测最大规模的完整邮箱快照路径")
     parser.add_argument("--isolated", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -167,12 +167,8 @@ def measure_preview(team_id, account_ids, *, expected_emails=None, warmups=2, sa
         "external_boundary_calls": audit["external_boundary_calls"],
     }
     if profile:
-        ranked = sorted(audit["statements"].values(),
-                        key=lambda item: statistics.median(item["samples_ms"]), reverse=True)
-        result["sql_profile"] = [{"sql": item["sql"], **_summary(item["samples_ms"])} for item in ranked]
-        hotspot = next(item for item in ranked if not item["sql"].strip().upper().startswith("SET "))
-        from core.storage.benchmarks.team_preview import explain_hotspot
-        result["hotspot_explain"] = explain_hotspot(hotspot)
+        result["sql_profile"] = audit["sql_profile"]
+        result["hotspot_explain"] = audit["hotspot_explain"]
     return result
 
 

@@ -1,5 +1,8 @@
 """Team 预览基准的隔离建数、行数核验和只读 SQL 审计。"""
+import hashlib
 import re
+import statistics
+from math import ceil
 import time
 from contextlib import contextmanager
 from unittest.mock import patch
@@ -67,7 +70,8 @@ def read_statement_audit(*, profile=False):
     import psycopg
 
     original = psycopg.Cursor.execute
-    state = {"queries": 0, "read_only_transactions": 0, "external_boundary_calls": 0, "statements": {}}
+    state = {"queries": 0, "read_only_transactions": 0, "external_boundary_calls": 0}
+    statements = {}
 
     def execute(cursor, query, params=None, **kwargs):
         text = " ".join(str(query).strip().split()).upper()
@@ -87,7 +91,7 @@ def read_statement_audit(*, profile=False):
             return original(cursor, query, params, **kwargs)
         finally:
             elapsed = (time.perf_counter() - started) * 1000
-            statement = state["statements"].setdefault(str(query), {"sql": str(query), "samples_ms": [], "params": params})
+            statement = statements.setdefault(str(query), {"sql": str(query), "samples_ms": [], "params": params})
             statement["samples_ms"].append(elapsed)
 
     from core.storage import records
@@ -98,16 +102,46 @@ def read_statement_audit(*, profile=False):
             patch.object(records, "init", unexpected_mutation), \
             patch.object(schema, "init", unexpected_mutation):
         yield state
+    if profile:
+        state.update(_profile(statements))
 
 
-def explain_hotspot(hotspot):
+def _explain_hotspot(hotspot):
     from core.storage import postgres
     require_isolated()
     with postgres.connect() as conn, conn.cursor() as cur:
         cur.execute("SET TRANSACTION READ ONLY")
         cur.execute("SET LOCAL statement_timeout='120s'")
         cur.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + hotspot["sql"], hotspot["params"])
-        return cur.fetchone()[0]
+        return _plan_metrics(cur.fetchone()[0])
+
+
+def _plan_metrics(value):
+    """只返回计划节点和计量，不把表达式、列名或查询文本交给工具。"""
+    if isinstance(value, list):
+        return [_plan_metrics(item) for item in value if isinstance(item, (dict, list, int, float, bool))]
+    if isinstance(value, dict):
+        labels = {"Node Type", "Join Type", "Strategy", "Parent Relationship"}
+        return {key: _plan_metrics(item) for key, item in value.items()
+                if isinstance(item, (dict, list, int, float, bool)) or key in labels}
+    return value
+
+
+def _profile(statements):
+    ranked = sorted(statements.values(), key=lambda item: statistics.median(item["samples_ms"]), reverse=True)
+    summaries = []
+    for item in ranked:
+        values = sorted(item["samples_ms"])
+        summaries.append({
+            "statement_id": hashlib.sha256(item["sql"].encode()).hexdigest(),
+            "command": item["sql"].strip().split(maxsplit=1)[0].upper(),
+            "p50_ms": round(statistics.median(values), 3),
+            "p95_ms": round(values[max(0, ceil(len(values) * .95) - 1)], 3),
+            "min_ms": round(min(values), 3), "max_ms": round(max(values), 3),
+        })
+    hotspot = next((item for item in ranked if not item["sql"].strip().upper().startswith("SET ")), None)
+    return {"sql_profile": summaries,
+            "hotspot_explain": _explain_hotspot(hotspot) if hotspot is not None else None}
 
 
 def seed_accounts(size):
