@@ -58,7 +58,9 @@ def test_non_json_values_are_rejected_before_any_submission(bad):
 
 def test_domain_and_intent_representations_do_not_print_connection_or_payload():
     domain = SettlementDomain("postgres://user:secret@host/db", "ops", "permits", "d1")
-    intent = seal_intent(kind="terminal", origin={**ORIGIN, "database_url": domain.database_url},
-                         payload={"private": "result-secret"})
+    with pytest.raises(TypeError):
+        seal_intent(kind="terminal", origin={**ORIGIN, "database_url": domain.database_url},
+                    payload={"private": "result-secret"})
+    intent = seal_intent(kind="terminal", origin=ORIGIN, payload={"private": "result-secret"})
     assert "secret" not in repr(domain)
     assert "secret" not in repr(intent)

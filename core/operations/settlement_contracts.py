@@ -15,12 +15,7 @@ from typing import Any
 import uuid
 
 
-@dataclass(frozen=True)
-class SettlementDomain:
-    database_url: str = field(repr=False)
-    operation_schema: str
-    permit_schema: str
-    domain_id: str
+from core.storage.operations.domain import SettlementDomain
 
 
 @dataclass(frozen=True)

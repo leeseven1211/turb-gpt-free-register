@@ -1,6 +1,8 @@
 """执行归属和资源的结算处置回执。"""
 from __future__ import annotations
 
+from core.storage.database_identity import resolve_database
+
 import hashlib
 import json
 import uuid
@@ -80,7 +82,7 @@ def read_disposition(ticket, *, domain, conn=None, deadline=None):
     from psycopg.rows import dict_row
     ticket = _thaw(ticket)
     canonical=hashlib.sha256(json.dumps(
-        [domain.database_url,domain.operation_schema,domain.permit_schema],
+        [resolve_database(domain.database_url),domain.operation_schema,domain.permit_schema],
         ensure_ascii=True,separators=(',',':')).encode()).hexdigest()
     if str(domain.domain_id)!=canonical:
         raise _protocol().OperationSettlementFenced('settlement domain identity mismatch')
@@ -111,7 +113,7 @@ def confirm_disposition_resources(ticket, *, domain, conn=None, deadline=None):
     from psycopg.rows import dict_row
     ticket=_thaw(ticket)
     canonical=hashlib.sha256(json.dumps(
-        [domain.database_url,domain.operation_schema,domain.permit_schema],
+        [resolve_database(domain.database_url),domain.operation_schema,domain.permit_schema],
         ensure_ascii=True,separators=(',',':')).encode()).hexdigest()
     if str(domain.domain_id)!=canonical:
         raise _protocol().OperationSettlementFenced('settlement domain identity mismatch')

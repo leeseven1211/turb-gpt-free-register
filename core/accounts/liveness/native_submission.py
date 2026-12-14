@@ -1,6 +1,8 @@
 """账号查活和刷新 AT 的单号任务受理。"""
 from __future__ import annotations
 
+from core.storage.operations.account_stage_work import account_stage_work
+
 from types import ModuleType
 
 
@@ -52,8 +54,8 @@ def _submit_native_live(
         idempotency_key=key,
         **({
             "account_request_key": account_request_key,
-            "claim_before_create": lambda conn: entry.db.claim_account_live_check(
-                acc_id=account_id, trigger=trigger, conn=conn,
+            "claim_before_create": lambda conn: account_stage_work(conn).claim_live_check(
+                acc_id=account_id, trigger=trigger, repository=entry.db,
             ),
         } if account_request_key else {}),
         batch_id=entry._numeric_batch_id(batch_id),

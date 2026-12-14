@@ -1,5 +1,6 @@
 """业务执行和历史扫描使用的域身份，不公开连接地址。"""
 from core.storage import postgres
+from core.storage.database_identity import capture_database, resolve_database
 from core.storage.operations import common
 
 
@@ -13,7 +14,7 @@ def execution_schema():
 
 def execution_database():
     """仅供旧 ExecutionContext 私有字段兼容，后续由域对象替代。"""
-    return postgres.database_url()
+    return capture_database(postgres.database_url())
 
 
 def enabled():

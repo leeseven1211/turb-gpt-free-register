@@ -1,6 +1,8 @@
 """结算记录的身份、序列化及启动检查。"""
 from __future__ import annotations
 
+from core.storage.database_identity import resolve_database
+
 import hashlib
 import json
 from core.storage.operations import common as _common
@@ -39,7 +41,7 @@ def _json(value) -> str:
 
 def _verify_domain_identity(domain):
     canonical=hashlib.sha256(json.dumps(
-        [domain.database_url,domain.operation_schema,domain.permit_schema],
+        [resolve_database(domain.database_url),domain.operation_schema,domain.permit_schema],
         ensure_ascii=True,separators=(',',':')).encode()).hexdigest()
     if str(domain.domain_id)!=canonical:
         raise _protocol().OperationSettlementFenced('settlement domain identity mismatch')
@@ -56,7 +58,7 @@ def _identity(intent, domain) -> dict:
     if str(origin['domain_id']) != str(domain.domain_id):
         raise _protocol().OperationSettlementFenced('settlement domain mismatch')
     canonical=hashlib.sha256(json.dumps(
-        [domain.database_url,domain.operation_schema,domain.permit_schema],
+        [resolve_database(domain.database_url),domain.operation_schema,domain.permit_schema],
         ensure_ascii=True,separators=(',',':')).encode()).hexdigest()
     if str(domain.domain_id)!=canonical:
         raise _protocol().OperationSettlementFenced('settlement domain identity mismatch')
@@ -169,7 +171,7 @@ def _verify_domain_cur(cur, domain):
 def verify_domain(domain, *, deadline=None):
     _verify_domain_identity(domain)
     canonical=hashlib.sha256(json.dumps(
-        [domain.database_url,domain.operation_schema,domain.permit_schema],
+        [resolve_database(domain.database_url),domain.operation_schema,domain.permit_schema],
         ensure_ascii=True,separators=(',',':')).encode()).hexdigest()
     if str(domain.domain_id)!=canonical:
         raise _protocol().OperationSettlementFenced('settlement domain identity mismatch')

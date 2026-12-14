@@ -37,7 +37,8 @@ _SCOPED_DEADLINE = ContextVar("postgres_settlement_deadline", default=None)
 def database_url() -> str:
     domain = _SCOPED_DOMAIN.get()
     if domain is not None:
-        return str(domain.database_url)
+        from core.storage.database_identity import resolve_database
+        return str(resolve_database(domain.database_url))
     # 在读取 env 的唯一入口收口加载 .env：`ensure_loaded()` 有 _LOADED 标记，重复
     # 调用几乎无成本。否则每个调用方都得记得"先 import config 再用存储层"。
     try:
@@ -143,7 +144,8 @@ def connect(url: str | None = None, *, deadline: float | None = None, **kwargs):
         import psycopg_pool  # noqa: F401
     except ImportError as exc:  # pragma: no cover - only possible in incomplete installs
         raise RuntimeError("已配置 DATABASE_URL，但缺少 psycopg/psycopg_pool；请重新安装 requirements.txt") from exc
-    target = str(url or database_url()).strip()
+    from core.storage.database_identity import resolve_database
+    target = str(resolve_database(url) or database_url()).strip()
     if not target:
         raise RuntimeError("DATABASE_URL 未配置")
     # 挂在唯一的连接出口上：任何代码路径都绕不过这道检查
@@ -161,7 +163,8 @@ def connect_dedicated(url: str | None = None):
     Preserve the ordinary database/environment guards and the test schema guard;
     the bounded statement/network settings complement the owner's watchdog.
     """
-    target = str(url or database_url()).strip()
+    from core.storage.database_identity import resolve_database
+    target = str(resolve_database(url) or database_url()).strip()
     if not target:
         raise RuntimeError("DATABASE_URL 未配置")
     _guard_production_database(target)

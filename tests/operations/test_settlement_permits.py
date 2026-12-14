@@ -50,7 +50,8 @@ class SettlementPermitTests(SettlementPermitFixture):
         self.assertEqual(1, len(insert_queries))
         self.assertIn('"permit_original"."operation_execution_permits"', insert_queries[0])
         self.assertEqual("permit_original", result["settlement_domain"].permit_schema)
-        self.assertEqual("postgresql://offline/original", result["settlement_domain"].database_url)
+        from core.storage.database_identity import resolve_database
+        self.assertEqual("postgresql://offline/original", resolve_database(result["settlement_domain"].database_url))
 
     def test_exhausted_responsibility_capacity_blocks_before_database_claim(self):
         claims = []
@@ -86,8 +87,12 @@ class SettlementPermitTests(SettlementPermitFixture):
                     patch.object(settlement, "reserve_admission", return_value=nullcontext(True)))
                 check = stack.enter_context(patch.object(settlement, "claim_allowed", return_value=False))
 
+                capabilities = []
                 def extra_scopes(conn):
-                    self.assertIs(database, conn)
+                    from core.storage.operations.admission_work import AdmissionWork
+                    self.assertIsInstance(conn, AdmissionWork)
+                    self.assertFalse(hasattr(conn, "cursor"))
+                    capabilities.append(conn)
                     return [account_scope]
 
                 result = concurrency.try_admit_and_claim(execution_key=key, task_type=kind,
@@ -100,7 +105,7 @@ class SettlementPermitTests(SettlementPermitFixture):
                 check.assert_called_once_with(key, [
                     {"kind": "global", "key": "deployment", "limit": 3},
                     {"kind": "type", "key": kind, "limit": 2}, account_scope,
-                ], conn=database)
+                ], conn=capabilities[0])
 
     def test_owner_probe_retry_detects_inflight_nonparticipating_claim(self):
         from core.runtime.context import AdmissionGate
@@ -186,7 +191,9 @@ class SettlementPermitTests(SettlementPermitFixture):
             except concurrency.ConcurrencyStoreUnavailable:
                 following = concurrency.AdmissionResult(blocked_by=("reentered_database_claim",))
         self.assertEqual("permit-original", context.permit_id)
-        self.assertEqual("postgresql://offline/original", context._domain_url)
+        from core.storage.database_identity import resolve_database
+        self.assertEqual("postgresql://offline/original", resolve_database(context._domain_url))
+        self.assertNotIn("postgresql://", str(context._domain_url))
         self.assertFalse(context.released)
         self.assertEqual(("settlement_registration",), following.blocked_by)
 

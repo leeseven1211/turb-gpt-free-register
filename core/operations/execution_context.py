@@ -22,11 +22,15 @@ class ExecutionContext:
     released: bool = False
     _stop: threading.Event = field(default_factory=threading.Event, repr=False)
     domain_schema: str = field(default_factory=identity.execution_schema)
-    _domain_url: str = field(default_factory=identity.execution_database, repr=False)
+    _domain_url: Any = field(default_factory=identity.execution_database, repr=False)
     settlement_ticket: Mapping | None = field(default=None, repr=False)
     settlement_domain: Any = field(default=None, repr=False)
     _release_lock: Any = field(default_factory=threading.RLock, repr=False, compare=False)
     admission_scopes: tuple[Mapping, ...] = field(default=(), repr=False)
+
+    def __post_init__(self):
+        from core.storage.database_identity import capture_database
+        self._domain_url = capture_database(self._domain_url)
 
 
 @dataclass(frozen=True)

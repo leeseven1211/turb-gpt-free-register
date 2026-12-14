@@ -77,7 +77,8 @@ def release(permit_id: str, execution_id: str, *, reason: str = "worker_exit",
             settlement_verified: bool = False, deadline: float | None = None) -> bool:
     from core.storage.operations import permits as repository
 
-    target_url = database_url if database_url is not None else repository.postgres.database_url()
+    from core.storage.database_identity import resolve_database
+    target_url = resolve_database(database_url) if database_url is not None else repository.postgres.database_url()
     target_schema = schema or repository.postgres.schema_name()
     checkout_options = {"deadline": deadline} if deadline is not None else {}
     with repository.postgres.connect(target_url, **checkout_options) as conn, conn.cursor(row_factory=dict_row) as cur:

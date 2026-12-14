@@ -1,6 +1,8 @@
 """套餐查询受理、入队材料、批量资格及账号占用。"""
 from __future__ import annotations
 
+from core.storage.operations.account_stage_work import account_stage_work
+
 from collections.abc import Mapping, Sequence
 
 from . import settings
@@ -141,8 +143,8 @@ def _submit_native_plan(
         idempotency_key=key,
         **({
             "account_request_key": account_request_key,
-            "claim_before_create": lambda conn: owner.db.claim_account_plan_check(
-                acc_id=account_id, trigger=trigger, conn=conn,
+            "claim_before_create": lambda conn: account_stage_work(conn).claim_plan_check(
+                acc_id=account_id, trigger=trigger, repository=owner.db,
             ),
         } if account_request_key else {}),
         batch_id=owner._numeric_batch_id(batch_id),

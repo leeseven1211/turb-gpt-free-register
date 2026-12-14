@@ -86,13 +86,18 @@ class _PermitRenewal:
         return True
 
 
+def _database_identity(value):
+    from core.storage.database_identity import capture_database
+    return capture_database(value)
+
+
 def local_renewal_pending(permit_id: str, execution_id: str, *, schema=None, database_url=None) -> bool:
     """判断本地心跳是否仍在使用连接池。"""
     with _RELEASE_LOCK:
         handles = [handle for identity, handle in _PERMIT_RENEWALS.items()
                    if identity[2:] == (str(permit_id), str(execution_id))
                    and (schema is None or identity[1] == str(schema))
-                   and (database_url is None or identity[0] == str(database_url))]
+                   and (database_url is None or identity[0] == str(_database_identity(database_url)))]
     # 观察到线程已退出时，仍通过一次不等待的 join 确认后移除。
     for handle in handles:
         if handle._start_complete and not handle.thread.is_alive():

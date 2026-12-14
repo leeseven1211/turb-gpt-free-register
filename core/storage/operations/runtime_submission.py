@@ -160,8 +160,12 @@ def create_runtime_task(
                 return result
         if account_request and account_value and _common._account_is_deactivated(account):
             raise OperationAccountDeactivated("账号已废号，禁止创建任务")
-        if claim_before_create is not None and not claim_before_create(conn):
-            return {"request_rejected": {"busy": True, "error": "该账号已有排队或运行中的账号操作"}}
+        if claim_before_create is not None:
+            from core.storage.operations.account_stage_work import account_stage_scope
+            with account_stage_scope(conn) as work:
+                claimed = claim_before_create(work)
+            if not claimed:
+                return {"request_rejected": {"busy": True, "error": "该账号已有排队或运行中的账号操作"}}
         cur.execute(
             f"""
             INSERT INTO {_common._table('operation_tasks')} (

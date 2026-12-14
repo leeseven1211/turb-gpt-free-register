@@ -24,6 +24,7 @@ def observe_waiting_many(requests: list[dict], *, prepare_scopes=None) -> list[A
         return []
     normalized = [{**item, "task_type": resolve_admission_class(item["task_type"]).key} for item in requests]
     def policies(conn):
+        conn = admission_work.admission_work(conn)
         values, revision, migration_required = concurrency_policy._policy(conn)
         prepared = prepare_scopes(conn) if prepare_scopes else {}
         result = []
@@ -127,7 +128,8 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
                 context.settlement_ticket = result["settlement_ticket"]
                 context.settlement_domain = result["settlement_domain"]
                 context.domain_schema = context.settlement_domain.permit_schema
-                context._domain_url = context.settlement_domain.database_url
+                from core.storage.database_identity import capture_database
+                context._domain_url = capture_database(context.settlement_domain.database_url)
                 try:
                     settlement.register_execution(context, context.settlement_ticket)
                 except Exception as exc:
