@@ -6,11 +6,13 @@ from core.storage.accounts import query as query_compiler
 from core import db
 from core.accounts import query
 from core.sales import store as sales
-from core.storage import admin_repository as admin, postgres, records
+from core.storage import admin_repository as admin, postgres
 from core.storage.accounts import cleanup
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
+from tests.storage_support import account_sales_visibility_observations1
 
 
 ACTIVE_SCOPE = {"archived": "0", "plus_scope": "non_plus", "team_scope": "non_team"}
@@ -18,7 +20,7 @@ ACTIVE_SCOPE = {"archived": "0", "plus_scope": "non_plus", "team_scope": "non_te
 
 class AccountSalesVisibilityTests(PostgresTestCase):
     def setUp(self):
-        records.init()
+        account_record_access.initialize_record_schema()
         sales.reset_ready()
         sales.init()
 
@@ -122,6 +124,5 @@ class AccountSalesUninitializedTests(PostgresTestCase):
         ])
         listed = admin.list_accounts(admin.PageRequest(), **ACTIVE_SCOPE)
         self.assertEqual([account_id], [row["id"] for row in listed["items"]])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT to_regclass(%s)", (postgres.qualified("sales_items"),))
-            self.assertIsNone(cur.fetchone()[0])
+        observed_1 = account_sales_visibility_observations1.active_query_does_not_initialize_sales_tables_observations_4()
+        self.assertIsNone(observed_1)

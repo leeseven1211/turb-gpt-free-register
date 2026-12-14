@@ -1,17 +1,17 @@
 """账号只读查询复用与缓存失效的 PostgreSQL 行为回归。"""
-from contextlib import contextmanager
 from datetime import timedelta
 from unittest.mock import patch
 
-from core.storage import admin_repository as repo, records
+from core.storage import admin_repository as repo
 from core.storage.accounts import listing, listing_facets, status_listing
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access, account_read_probe
 
 
 class AccountReadPerformanceTests(PostgresTestCase):
     def setUp(self):
-        records.init()
+        account_record_access.initialize_record_schema()
         repo.clear_account_facet_cache()
         self.ids = [record_fixtures.create_account({
             "email": f"read-performance-{index}@example.test",
@@ -59,76 +59,30 @@ class AccountReadPerformanceTests(PostgresTestCase):
 
     def test_token_natural_expiry_invalidates_facets_without_an_account_write(self):
         request = repo.PageRequest(filters={"token": "expired"})
-        connect = repo._connect
-        with connect() as earlier_transaction:
-            earlier_transaction.execute("SET TRANSACTION READ ONLY")
-            earlier_time = earlier_transaction.execute("SELECT CURRENT_TIMESTAMP AS now").fetchone()["now"]
+        with account_read_probe.read_only_snapshot() as earlier_transaction:
+            earlier_time = earlier_transaction.now()
             # 两次列表读取之间不写账号；旧事务固定在到期前，新事务自然处于到期后。
             record_fixtures.update_account(self.ids[0], {
                 "access_token": "fixture-expiring-token",
                 "token_expires_at": (earlier_time + timedelta(microseconds=1)).isoformat(),
             })
 
-            @contextmanager
-            def before_expiry():
-                yield earlier_transaction
-
-            with patch.object(listing, "_connect", side_effect=before_expiry):
+            with patch.object(listing, "_connect", side_effect=earlier_transaction.connection):
                 first = repo.list_accounts(request)
             self.assertEqual((first["total"], first["items"]), (0, []))
             self.assertIn({"value": "has", "count": 1}, first["facets"]["token"])
-            before_version = earlier_transaction.execute(
-                f"SELECT xmin::text AS version, updated_at FROM {repo._q(records.ACCOUNTS)} WHERE id=%s",
-                (self.ids[0],),
-            ).fetchone()
+            before_version = earlier_transaction.account_version(self.ids[0])
         after_expiry = repo.list_accounts(request)
         self.assertEqual(after_expiry["total"], 1)
         self.assertEqual([row["id"] for row in after_expiry["items"]], [self.ids[0]])
         self.assertEqual(after_expiry["facets"].get("source", []), [{"value": "outlook", "count": 1}])
         self.assertIn({"value": "expired", "count": 1}, after_expiry["facets"]["token"])
-        with connect() as connection:
-            after_version = connection.execute(
-                f"SELECT xmin::text AS version, updated_at FROM {repo._q(records.ACCOUNTS)} WHERE id=%s",
-                (self.ids[0],),
-            ).fetchone()
+        after_version = account_read_probe.account_version(self.ids[0])
         self.assertEqual(before_version, after_version)
 
     def test_password_count_and_page_evaluate_one_matching_query(self):
-        connect = repo._connect
-        statements = []
-
-        class Cursor:
-            def __init__(self, cursor):
-                self.cursor = cursor
-
-            def __enter__(self):
-                self.cursor.__enter__()
-                return self
-
-            def __exit__(self, *args):
-                return self.cursor.__exit__(*args)
-
-            def execute(self, query, params=()):
-                statements.append(str(query))
-                return self.cursor.execute(query, params)
-
-            def __getattr__(self, name):
-                return getattr(self.cursor, name)
-
-        class Connection:
-            def __init__(self, connection):
-                self.connection = connection
-
-            def cursor(self, *args, **kwargs):
-                return Cursor(self.connection.cursor(*args, **kwargs))
-
-            def __getattr__(self, name):
-                return getattr(self.connection, name)
-
-        @contextmanager
-        def capture():
-            with connect() as connection:
-                yield Connection(connection)
+        capture = account_read_probe.QueryCapture()
+        statements = capture.statements
 
         request = repo.PageRequest(page=2, page_size=2, filters={"password": "change_required"})
         for owner, reader, options in (
@@ -137,7 +91,7 @@ class AccountReadPerformanceTests(PostgresTestCase):
             (status_listing, repo.list_account_statuses, {"compact": True}),
         ):
             statements.clear()
-            with patch.object(owner, "_connect", side_effect=capture):
+            with patch.object(owner, "_connect", side_effect=capture.connection):
                 result = reader(request, **options)
             self.assertEqual(result["total"], 3)
             self.assertEqual([row["id"] for row in result["items"]], [self.ids[0]])
@@ -195,22 +149,14 @@ class AccountReadPerformanceTests(PostgresTestCase):
         self.assertEqual(repo.list_accounts(request), expected)
 
     def test_jit_setting_is_restored_after_the_read_transaction(self):
-        connect = repo._connect
-        observed = []
+        def verify_restore(before, after):
+            self.assertEqual(after, before)
 
-        @contextmanager
-        def observe():
-            with connect() as connection:
-                before = connection.execute("SHOW jit").fetchone()["jit"]
-                yield connection
-                observed.append(connection.execute("SHOW jit").fetchone()["jit"])
-                connection.commit()
-                self.assertEqual(connection.execute("SHOW jit").fetchone()["jit"], before)
-
+        observer = account_read_probe.JitObserver(verify_restore)
         with (
-            patch.object(listing, "_connect", side_effect=observe),
-            patch.object(status_listing, "_connect", side_effect=observe),
+            patch.object(listing, "_connect", side_effect=observer.connection),
+            patch.object(status_listing, "_connect", side_effect=observer.connection),
         ):
             repo.list_accounts(repo.PageRequest(), include_facets=False)
             repo.list_account_statuses(repo.PageRequest(), compact=True)
-        self.assertEqual(observed, ["off", "off"])
+        self.assertEqual(observer.observed, ["off", "off"])

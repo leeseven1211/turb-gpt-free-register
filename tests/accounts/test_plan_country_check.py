@@ -12,6 +12,7 @@ from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from tests.support_account_route_fixture import AccountRouteContext, account_route_resources
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_runtime_facts
 
 
 def offer_result(country, percentage=0):
@@ -247,8 +248,7 @@ class CountryPlanCheckTests(PostgresTestCase):
         token = operation.acquire_account_lease(account_id=self.account_id, run_id=run_id)
         fence = {"run_id": run_id, "execution_id": "old-worker", "lease_token": token}
         plan_countries.begin_country_checks(self.account_id, ["JP"], fence=fence)
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {operation._table('operation_runs')} SET execution_id=%s WHERE id=%s", ("new-worker", run_id))
+        account_runtime_facts.replace_execution(run_id, "new-worker")
         with self.assertRaises(plan_check_service.account_task_store.OperationLeaseLost):
             plan_countries.record_country_result(self.account_id, "JP", offer_result("JP", 100), fence=fence)
         with self.assertRaises(plan_check_service.account_task_store.OperationLeaseLost):

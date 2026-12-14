@@ -4,9 +4,10 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from core.storage import records as rs
-from core.storage.records import ACCOUNTS
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import account_record_access
+from tests.storage_support import account_auth_storage_scenario
+from tests.storage_support import account_auth_storage_observations1
 
 
 class AccountAuthProfileDerivationTests(unittest.TestCase):
@@ -62,10 +63,10 @@ class AccountAuthIdentityStorageTests(PostgresTestCase):
     def setUp(self):
         from core.storage.accounts import auth as account_auth
 
-        rs.reset_ready()
+        account_record_access.reset_record_schema_cache()
         account_auth.reset_ready()
-        rs.init()
-        self.account_id = rs.insert_row(ACCOUNTS, {"email": "identity@example.test"})
+        account_record_access.initialize_record_schema()
+        self.account_id = account_record_access.create_account({"email": "identity@example.test"})
 
     def test_identity_is_lazy_private_and_idempotent(self):
         from core.storage.accounts import auth as account_auth
@@ -77,21 +78,16 @@ class AccountAuthIdentityStorageTests(PostgresTestCase):
         self.assertEqual(identity, again)
         self.assertEqual(identity, fetched)
         self.assertNotIn("profile_key", dataclasses.asdict(identity))
-        self.assertEqual("identity@example.test", rs.get_row(ACCOUNTS, self.account_id)["email"])
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT profile_key FROM \"{self.schema}\".\"account_protocol_identities\" "
-                "WHERE id = %s",
-                (identity.identity_id,),
-            )
-            self.assertEqual(64, len(cur.fetchone()["profile_key"]))
+        self.assertEqual("identity@example.test", account_record_access.account_snapshot(self.account_id)["email"])
+        observed_1 = account_auth_storage_observations1.identity_is_lazy_private_and_idempotent_observations_9(self.schema, identity)
+        self.assertEqual(64, observed_1)
 
     def test_missing_account_fails_without_creating_identity(self):
         from core.storage.accounts import auth as account_auth
 
         with self.assertRaisesRegex(account_auth.AccountAuthStorageError, "account_not_found"):
             account_auth.ensure_account_protocol_identity(999999)
-        self.assertEqual(1, rs.count_rows("registered_accounts"))
+        self.assertEqual(1, account_record_access.account_count())
         self.assertEqual(0, self._identity_count())
 
     def test_concurrent_ensure_returns_one_same_identity(self):
@@ -122,9 +118,7 @@ class AccountAuthIdentityStorageTests(PostgresTestCase):
         self.assertEqual(1, self._identity_count())
 
     def _identity_count(self):
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(f'SELECT count(*) AS n FROM "{self.schema}"."account_protocol_identities"')
-            return int(cur.fetchone()["n"])
+        return account_auth_storage_scenario._identity_count_database_1(self.schema)
 
     def test_raw_context_is_disabled_without_creating_a_context_row(self):
         from core.storage.accounts import auth as account_auth
@@ -138,9 +132,5 @@ class AccountAuthIdentityStorageTests(PostgresTestCase):
                     driver="protocol_v2",
                 )
             )
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                "SELECT to_regclass(%s) AS name",
-                (f'"{self.schema}"."account_auth_run_contexts"',),
-            )
-            self.assertIsNone(cur.fetchone()["name"])
+        observed_1 = account_auth_storage_observations1.raw_context_is_disabled_without_creating_a_context_row_observations_3(self.schema)
+        self.assertIsNone(observed_1)

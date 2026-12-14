@@ -1,14 +1,13 @@
 """未派发的补密码候选只允许交给独立手动改密任务。"""
-import json
 from unittest.mock import patch
 
 from core.accounts.password_setup import reset
 from core.auth.browser.password_recovery import PasswordRecoverySession
-from core.storage import postgres as pg
 from core.storage.accounts import password_recovery as store
 from tests.accounts.test_password_setup_service import PasswordSetupFixture
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import password_reset_checkpoint_handoff_scenario
 
 
 class PasswordResetCheckpointHandoffTests(PasswordSetupFixture, PostgresTestCase):
@@ -17,12 +16,7 @@ class PasswordResetCheckpointHandoffTests(PasswordSetupFixture, PostgresTestCase
         self.owner = self.make_owner(task_type)
 
     def private_payload(self, recovery_id):
-        with pg.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT credential_ciphertext FROM {pg.qualified('account_password_recoveries')} WHERE id=%s",
-                (recovery_id,),
-            )
-            return json.loads(store._cipher()[0].decrypt(cur.fetchone()[0].encode()))
+        return password_reset_checkpoint_handoff_scenario.private_payload_database_1(recovery_id)
 
     def test_reset_reuses_unsubmitted_add_candidate_and_keeps_its_origin(self):
         original = self.prepare()
@@ -77,11 +71,7 @@ class PasswordResetCheckpointHandoffTests(PasswordSetupFixture, PostgresTestCase
         original = self.prepare()
         payload = self.private_payload(original.recovery_id)
         payload.pop("intent")
-        with pg.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {pg.qualified('account_password_recoveries')} SET credential_ciphertext=%s WHERE id=%s",
-                (store._cipher()[0].encrypt(json.dumps(payload).encode()).decode(), original.recovery_id),
-            )
+        password_reset_checkpoint_handoff_scenario.legacy_candidate_without_intent_can_be_adopted_without_replacing_password_database_4(original, payload)
         self.reset_owner()
         resumed = store.resume_password_recovery(
             **self.owner, intent="password_change", allow_prepared_password_add=True,
@@ -118,10 +108,7 @@ class PasswordResetCheckpointHandoffTests(PasswordSetupFixture, PostgresTestCase
 
     def test_active_old_run_prevents_takeover_without_changing_intent(self):
         original = self.prepare()
-        with pg.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"DELETE FROM {pg.qualified('account_operation_leases')} WHERE account_id=%s", (self.account_id,))
-            # 模拟旧执行仍存活但其租约丢失，独立资源族只用于越过建 Run 的防重约束。
-            cur.execute(f"UPDATE {pg.qualified('operation_runs')} SET resource_family='fixture_legacy_owner' WHERE id=%s", (self.owner["operation_run_id"],))
+        password_reset_checkpoint_handoff_scenario.active_old_run_prevents_takeover_without_changing_intent_database_2(self.account_id, self.owner)
         self.owner = self.make_owner("password_reset_required")
         with self.assertRaisesRegex(store.PasswordRecoveryError, "owner_active"):
             store.resume_password_recovery(
@@ -141,8 +128,7 @@ class PasswordResetCheckpointHandoffTests(PasswordSetupFixture, PostgresTestCase
     def test_expired_lease_prevents_takeover_and_preserves_candidate(self):
         original = self.prepare()
         self.reset_owner()
-        with pg.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {pg.qualified('account_operation_leases')} SET expires_at=now()-interval '1 second' WHERE account_id=%s", (self.account_id,))
+        password_reset_checkpoint_handoff_scenario.expired_lease_prevents_takeover_and_preserves_candidate_database_3(self.account_id)
         with self.assertRaisesRegex(store.PasswordRecoveryError, "operation_lease_invalid"):
             store.resume_password_recovery(
                 **self.owner, intent="password_change", allow_prepared_password_add=True,

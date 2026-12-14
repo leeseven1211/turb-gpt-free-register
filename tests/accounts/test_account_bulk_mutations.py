@@ -4,11 +4,11 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from core.operations.contracts import BulkItemResult
-from core.storage import postgres, records as rs
+from core.storage import records as rs
 from core.storage.accounts import bulk_mutations as mutations
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
-from tests.storage_support import record_fixtures
+from tests.storage_support import record_fixtures, account_mutation_probe
 
 
 class AccountBulkMutationTests(PostgresTestCase):
@@ -18,23 +18,10 @@ class AccountBulkMutationTests(PostgresTestCase):
             {"id": 2, "email": "second@example.test", "account_status": "deactivated"},
             {"id": 3, "email": "untouched@example.test"},
         ])
-        with rs.transaction() as conn, conn.cursor() as cur:
-            cur.execute(f"CREATE TABLE IF NOT EXISTS {postgres.qualified('mutation_statements')} (kind TEXT)")
-            cur.execute(
-                f"CREATE OR REPLACE FUNCTION {postgres.qualified('count_account_mutation')}() RETURNS trigger "
-                "LANGUAGE plpgsql AS $$ BEGIN INSERT INTO "
-                f"{postgres.qualified('mutation_statements')} VALUES (TG_OP); RETURN NULL; END $$"
-            )
-            cur.execute(
-                f"CREATE OR REPLACE TRIGGER account_mutation AFTER UPDATE OR DELETE ON {postgres.qualified(rs.ACCOUNTS.name)} "
-                f"FOR EACH STATEMENT EXECUTE FUNCTION {postgres.qualified('count_account_mutation')}()"
-            )
-            cur.execute(f"TRUNCATE {postgres.qualified('mutation_statements')}")
+        account_mutation_probe.install_statement_counter()
 
     def statement_count(self, kind):
-        with rs.transaction() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) AS n FROM {postgres.qualified('mutation_statements')} WHERE kind=%s", (kind,))
-            return cur.fetchone()["n"]
+        return account_mutation_probe.statement_count(kind)
 
     def test_archive_uses_one_set_update_and_preserves_input_order(self):
         items = mutations.archive_many([2, 1, 2, 99], True)
@@ -71,9 +58,9 @@ class AccountBulkMutationTests(PostgresTestCase):
 
     def test_caller_transaction_rolls_back_the_whole_chunk(self):
         with self.assertRaisesRegex(RuntimeError, "rollback"):
-            with rs.transaction() as conn:
-                mutations.update_note_many([1, 2], "not committed", conn=conn)
-                mutations.archive_many([1, 2], True, conn=conn)
+            with account_mutation_probe.transaction() as transaction:
+                transaction.update_notes([1, 2], "not committed")
+                transaction.archive_accounts([1, 2], True)
                 raise RuntimeError("rollback")
         self.assertFalse(record_fixtures.snapshot_account(1)["archived"])
         self.assertNotEqual(record_fixtures.snapshot_account(2).get("note"), "not committed")
@@ -129,10 +116,10 @@ class AccountBulkMutationTests(PostgresTestCase):
     def test_email_invalid_uses_caller_connection_for_all_related_tables(self):
         parent = record_fixtures.create_outlook_mailbox({"email": "first@example.test", "status": "used"})
         with self.assertRaisesRegex(RuntimeError, "rollback"):
-            with rs.transaction() as conn:
-                mutations.set_email_invalid_many([1], invalid=True, conn=conn)
-                self.assertTrue(rs.get_row(rs.ACCOUNTS, 1, conn=conn)["email_invalid"])
-                self.assertTrue(rs.get_row(rs.OUTLOOK_POOL, parent, conn=conn)["email_invalid"])
+            with account_mutation_probe.transaction() as transaction:
+                transaction.set_email_invalid([1], True)
+                self.assertTrue(transaction.account_snapshot(1)["email_invalid"])
+                self.assertTrue(transaction.outlook_snapshot(parent)["email_invalid"])
                 raise RuntimeError("rollback")
         self.assertFalse(record_fixtures.snapshot_account(1)["email_invalid"])
         self.assertFalse(record_fixtures.snapshot_outlook_mailbox(parent).get("email_invalid", False))
@@ -192,8 +179,7 @@ class AccountBulkMutationTests(PostgresTestCase):
             self.assertIsInstance(submitted["run_id"], str)
             command = commands.get_command(submitted["command_id"])
             self.assertEqual(command["input_targets"], [1, 1, "bad", True, None, {}, [], 99])
-            with rs.transaction() as conn, conn.cursor() as cur:
-                cur.execute(f"TRUNCATE {postgres.qualified('mutation_statements')}")
+            account_mutation_probe.reset_statement_counter()
             run = operation.claim_run(int(submitted["run_id"]), execution_id="synthetic-worker", worker_pid=123)
             bulk_mutation_worker._handle_claimed_bulk_mutation(
                 task_gateway.OperationHandlerContext(run, execution_id="synthetic-worker"),

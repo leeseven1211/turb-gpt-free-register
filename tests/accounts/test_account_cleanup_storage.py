@@ -1,16 +1,18 @@
 """清理已废账号沿用列表范围，并保留邮箱池和任务审计。"""
 from unittest.mock import patch
 
-from core.storage import postgres, records
+from core.storage import postgres
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
+from tests.storage_support import account_cleanup_storage_scenario
 
 
 class AccountCleanupStorageTests(PostgresTestCase):
     def setUp(self):
         self.enterContext(patch.dict("os.environ", {"OPERATION_TASK_DB_SCHEMA": self.schema}))
-        records.init()
+        account_record_access.initialize_record_schema()
 
     def account(self, index, **changes):
         return record_fixtures.create_account({
@@ -43,23 +45,14 @@ class AccountCleanupStorageTests(PostgresTestCase):
         plus = self.account(4, current_plan_type="plus", account_status="deactivated")
         manager = self.account(5, archived=True)
         schema.init()
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {postgres.qualified('team_workspaces')}
-                (workspace_id,name,manager_account_id) VALUES ('cleanup-team','清理范围测试',%s)
-                RETURNING id""", (manager,))
-            team_id = cur.fetchone()[0]
-            for index in (2, 3):
-                email = f"cleanup-{index}@example.test"
-                cur.execute(f"""INSERT INTO {postgres.qualified('team_members')}
-                    (team_id,identity_key,email,role,membership_state,last_verified_at)
-                    VALUES (%s,%s,%s,'member','joined',now())""", (team_id, f"email:{email}", email))
+        account_cleanup_storage_scenario.team_and_non_team_views_keep_email_matched_members_in_their_scope_database_9(manager)
         self.assertEqual(1, cleanup.delete_deactivated("0", plus_scope="non_plus", team_scope="non_team"))
         self.assertIsNone(record_fixtures.snapshot_account(free))
         for account_id in (member, archived_member, plus):
             self.assertIsNotNone(record_fixtures.snapshot_account(account_id))
         self.assertEqual(2, cleanup.delete_deactivated("all", team_scope="team"))
         self.assertEqual(1, cleanup.delete_deactivated("0"))
-        self.assertEqual([manager], [row["id"] for row in records.list_rows(records.ACCOUNTS)])
+        self.assertEqual([manager], [row["id"] for row in account_record_access.account_snapshots()])
 
     def test_cleanup_preserves_generic_task_history_and_ignores_healthy_accounts(self):
         from core.storage.accounts import cleanup

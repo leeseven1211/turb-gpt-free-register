@@ -9,10 +9,12 @@ from core import db
 from core.operations import task_gateway
 from core.operations.runtime import OperationAccountDeactivated, OperationCancelled
 from core.auth.browser.auth_context import CancellationRequested
-from core.storage import postgres, records
+from core.storage import records
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
+from tests.storage_support import email_invalid_result_scenario
 
 
 EMAIL = "invalid-mailbox@example.test"
@@ -106,7 +108,7 @@ class EmailInvalidResultTests(unittest.TestCase):
 
 class EmailInvalidResultStorageTests(PostgresTestCase):
     def setUp(self):
-        records.init()
+        account_record_access.initialize_record_schema()
         operation.init()
         self.account_id = record_fixtures.create_account({"email": EMAIL, "account_status": "active", "access_token": "fixture-at"})
         self.pool_id = record_fixtures.create_generic_api_mailbox({"email": EMAIL, "status": "used"})
@@ -150,9 +152,7 @@ class EmailInvalidResultStorageTests(PostgresTestCase):
         context = self.context()
 
         def replaced():
-            with postgres.connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {operation._table('operation_runs')} SET execution_id=%s WHERE id=%s",
-                            ("replacement-worker", context.execution_fence["run_id"]))
+            email_invalid_result_scenario.replaced_database_1(context)
 
         context.checkpoint.side_effect = replaced
         with self.assertRaises(task_gateway.OperationLeaseLost):
@@ -169,9 +169,7 @@ class EmailInvalidResultStorageTests(PostgresTestCase):
 
     def test_expired_lease_cannot_write(self):
         context = self.context()
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {operation._table('account_operation_leases')} SET expires_at=now()-interval '1 second' WHERE run_id=%s",
-                        (context.execution_fence["run_id"],))
+        email_invalid_result_scenario.expired_lease_cannot_write_database_2(context)
         with self.assertRaises(task_gateway.OperationLeaseLost):
             mark(self.account_id, EMAIL, {"error_code": "email_resource_invalid"}, operation_context=context)
         self.assertFalse(record_fixtures.snapshot_account(self.account_id)["email_invalid"])

@@ -4,8 +4,8 @@ from unittest import TestCase
 import json
 from decimal import Decimal
 from core import db
-from core.storage import records as rs
 from tests.accounts.promotion_offer_support import PromotionOfferFixture, _PLUS_OFFER
+from tests.storage_support import account_record_fixtures, promotion_records
 
 
 class PromotionOfferLabelTests(TestCase):
@@ -42,7 +42,7 @@ class PromotionOfferLabelTests(TestCase):
 class PromotionOfferProjectionTests(PromotionOfferFixture):
     def test_insert_projects_offers_and_deduplicates_same_country(self):
         offer = {**_PLUS_OFFER, "discount_percentage": 50.0, "duration_period": "months"}
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = account_record_fixtures.create_account({
             "email": "projection@example.test",
             "account_promotions": [
                 {**offer, "country": "JP", "campaign_id": "campaign-a", "stale": True},
@@ -64,7 +64,7 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
     def test_offer_key_and_label_preserve_fractional_and_missing_fields(self):
         from core.storage.accounts.promotion_offers import offer_key, offer_label
 
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = account_record_fixtures.create_account({
             "email": "precision@example.test", "registration_country": "JP",
             "account_promotions": [{
                 **_PLUS_OFFER, "plan": " PLUS ", "kind": "DISCOUNT",
@@ -91,7 +91,7 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
     def test_legacy_filter_values_follow_raw_activity_rules_after_normalized_deduplication(self):
         from core.storage.accounts.promotion_offers import offer_key
 
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = account_record_fixtures.create_account({
             "email": "legacy-code-parity@example.test",
             "account_promotions": [
                 {**_PLUS_OFFER, "country": "JP", "duration_num_periods": 1.0},
@@ -113,12 +113,12 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
         })
 
     def test_legacy_filter_tracks_numeric_text_change_on_update(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = account_record_fixtures.create_account({
             "email": "legacy-code-update@example.test", "account_promotions": [_PLUS_OFFER],
         })
         original = self._offers(account_id)[0]
         self.assertEqual(original["legacy_filter_values"], ["plus_50", "plus_50_1m"])
-        self.assertTrue(rs.patch_row(rs.ACCOUNTS, account_id, {
+        self.assertTrue(account_record_fixtures.update_account(account_id, {
             "account_promotions": [{**_PLUS_OFFER, "duration_num_periods": 1.0}],
         }))
         updated = self._offers(account_id)[0]
@@ -126,21 +126,21 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
         self.assertEqual(updated["legacy_filter_values"], ["plus_50"])
 
     def test_legacy_filter_fallback_uses_only_original_promoted_columns(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = account_record_fixtures.create_account({
             "email": "legacy-filter-promoted@example.test", "plus_discount_eligible": True,
             "plus_promo_discount_percentage": 50, "plus_promo_duration_num_periods": 2,
             "plus_promo_duration_period": "months",
         })
         self.assertEqual([r["legacy_filter_values"] for r in self._offers(account_id)], [["plus_50", "plus_50_2m"]])
 
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = account_record_fixtures.create_account({
             "email": "legacy-filter-json@example.test", "plus_trial_discount_percentage": 50,
             "plus_trial_duration_num_periods": 2, "plus_trial_duration_period": "months",
         })
         self.assertEqual([(r["discount_percentage"], r["legacy_filter_values"]) for r in self._offers(account_id)], [(50, [])])
 
     def test_legacy_filter_keeps_codes_when_normalized_kind_disagrees(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = account_record_fixtures.create_account({
             "email": "legacy-kind-whitespace@example.test", "plus_promo_kind": " none ",
             "plus_discount_eligible": True, "plus_promo_discount_percentage": 50,
             "plus_promo_duration_num_periods": 1, "plus_promo_duration_period": "month",
@@ -150,7 +150,7 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
         ], [("none", False, ["plus_50", "plus_50_1m"])])
 
     def test_failed_query_and_legacy_success_preserve_last_offers(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {"email": "success-snapshot@example.test"})
+        account_id = account_record_fixtures.create_account({"email": "success-snapshot@example.test"})
         self.assertTrue(db.update_account_plan_check(acc_id=account_id, result={
             "ok": True, "current_plan_type": "free", "account_promotions": [_PLUS_OFFER],
             "plus_promo_kind": "discount", "plus_promo_discount_percentage": 50,
@@ -167,7 +167,7 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
         self.assertEqual(self._offers(account_id), rows)
 
     def test_success_without_promotion_fields_preserves_legacy_promoted_offer(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = account_record_fixtures.create_account({
             "email": "legacy-success@example.test", "current_plan_type": "free",
             "plus_promo_kind": "discount", "plus_promo_discount_percentage": 50,
             "plus_promo_duration_num_periods": 2, "plus_promo_duration_period": "month",
@@ -177,7 +177,7 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
         self.assertTrue(db.update_account_plan_check(acc_id=account_id, result={
             "ok": True, "current_plan_type": "free",
         }))
-        row = rs.get_row(rs.ACCOUNTS, account_id)
+        row = account_record_fixtures.snapshot_account(account_id)
         self.assertEqual((row["plus_promo_kind"], row["plus_promo_discount_percentage"]), ("discount", 50))
         self.assertEqual(self._offers(account_id), rows)
         self.assertTrue(db.update_account_plan_check(acc_id=account_id, result={
@@ -188,14 +188,14 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
         self.assertEqual([(r["kind"], r["discount_percentage"]) for r in current], [("free_trial", 100)])
 
     def test_plan_success_without_promotion_fields_does_not_invent_none(self):
-        from core.storage.accounts.promotion_offers import LEGACY_OFFER_CHECKED_FIELD, TABLE_NAME, ensure_schema
+        from core.storage.accounts.promotion_offers import LEGACY_OFFER_CHECKED_FIELD
 
         for name, legacy_fields in [("empty", {}), ("old-default", {
             "plus_promo_kind": "none", "plus_promo_eligible": False,
             "plus_discount_eligible": False, "plus_trial_eligible": False,
         })]:
             with self.subTest(history=name):
-                account_id = rs.insert_row(rs.ACCOUNTS, {
+                account_id = account_record_fixtures.create_account({
                     "email": f"missing-first-offer-{name}@example.test", **legacy_fields,
                 })
                 self.assertEqual(self._offers(account_id), [])
@@ -203,8 +203,7 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
                     "ok": True, "current_plan_type": "free",
                 }))
                 self.assertEqual(self._offers(account_id), [])
-                with rs._connect() as conn:
-                    ensure_schema(conn)
+                promotion_records.rebuild_offers()
                 self.assertEqual(self._offers(account_id), [])
                 self.assertTrue(db.update_account_plan_check(acc_id=account_id, result={
                     "ok": True, "current_plan_type": "free", "plus_trial_eligible": False,
@@ -219,16 +218,14 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
                     "ok": False, "error": "HTTP 503", "checked_at": "2026-11-22T02:00:00+00:00",
                 }))
                 self.assertEqual(self._offers(account_id), confirmed)
-                account = rs.get_row(rs.ACCOUNTS, account_id)
+                account = account_record_fixtures.snapshot_account(account_id)
                 self.assertEqual(account[LEGACY_OFFER_CHECKED_FIELD], "2026-11-20T02:00:00+00:00")
-                with rs._connect() as conn, conn.cursor() as cur:
-                    # 移除投影来验证从保留下来的账号证据恢复，而非跳过已有行。
-                    cur.execute(f"DELETE FROM {rs.postgres_store.qualified(TABLE_NAME)} WHERE account_id = %s", (account_id,))
-                    ensure_schema(conn)
+                # 移除投影后，从账号保留的证据恢复。
+                promotion_records.rebuild_offers(account_id)
                 self.assertEqual([(r["kind"], r["eligible"]) for r in self._offers(account_id)], [("none", False)])
 
     def test_explicit_empty_snapshot_clears_offers_even_with_eligible_legacy_fields(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = account_record_fixtures.create_account({
             "email": "empty-snapshot@example.test", "account_promotions": [_PLUS_OFFER],
         })
         self.assertEqual(len(self._offers(account_id)), 1)
@@ -239,13 +236,13 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
         self.assertEqual(self._offers(account_id), [])
 
     def test_none_unknown_and_unqueried_remain_distinct(self):
-        checked = rs.insert_row(rs.ACCOUNTS, {
+        checked = account_record_fixtures.create_account({
             "email": "states@example.test", "account_promotions": [
                 {"plan": "go", "kind": "unknown", "eligible": False},
                 {"plan": "plus", "kind": "none", "eligible": False},
             ],
         })
-        unqueried = rs.insert_row(rs.ACCOUNTS, {
+        unqueried = account_record_fixtures.create_account({
             "email": "unqueried@example.test", "plus_promo_kind": "none",
         })
         self.assertEqual({(r["plan"], r["kind"], r["eligible"]) for r in self._offers(checked)}, {
@@ -258,29 +255,26 @@ class PromotionOfferProjectionTests(PromotionOfferFixture):
         self.assertEqual([(r["plan"], r["kind"]) for r in self._offers(unqueried)], [("plus", "none")])
 
     def test_direct_success_confirmation_projects_saved_legacy_none(self):
-        from core.storage.accounts.promotion_offers import TABLE_NAME, ensure_schema
 
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = account_record_fixtures.create_account({
             "email": "legacy-direct-confirmation@example.test", "plus_promo_kind": "none",
         })
         self.assertEqual(self._offers(account_id), [])
-        self.assertTrue(rs.patch_row(rs.ACCOUNTS, account_id, {"plan_check_status": "success"}))
+        self.assertTrue(account_record_fixtures.update_account(account_id, {"plan_check_status": "success"}))
         self.assertEqual([
             (r["plan"], r["kind"], r["eligible"]) for r in self._offers(account_id)
         ], [("plus", "none", False)])
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"DELETE FROM {rs.postgres_store.qualified(TABLE_NAME)} WHERE account_id = %s", (account_id,))
-            ensure_schema(conn)
+        promotion_records.rebuild_offers(account_id)
         self.assertEqual([(r["plan"], r["kind"]) for r in self._offers(account_id)], [("plus", "none")])
 
     def test_direct_write_of_legacy_offer_evidence_updates_projection(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {
+        account_id = account_record_fixtures.create_account({
             "email": "legacy-direct-offer-evidence@example.test", "plus_promo_kind": "none",
             "plan_check_status": "success",
             "plan_last_success_result_json": json.dumps({"ok": True, "current_plan_type": "free"}),
         })
         self.assertEqual(self._offers(account_id), [])
-        self.assertTrue(rs.patch_row(rs.ACCOUNTS, account_id, {
+        self.assertTrue(account_record_fixtures.update_account(account_id, {
             "plan_last_success_result_json": json.dumps({"ok": True, "plus_trial_eligible": False}),
         }))
         self.assertEqual([(r["plan"], r["kind"]) for r in self._offers(account_id)], [("plus", "none")])

@@ -3,15 +3,16 @@
 import json
 
 from core import db
-from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
+from tests.storage_support import account_promotion_storage_scenario
 
 
 class AccountPromotionStorageTests(PostgresTestCase):
     def setUp(self):
-        rs.reset_ready()
-        rs.init()
+        account_record_access.reset_record_schema_cache()
+        account_record_access.initialize_record_schema()
         self.account_id = record_fixtures.create_account({
             "email": "promotions@example.test", "current_plan_type": "free",
         })
@@ -55,12 +56,7 @@ class AccountPromotionStorageTests(PostgresTestCase):
         self.assertEqual(row["account_promotions"], self.promotions)
         self.assertEqual(row["promotion_query_snapshot"], self.snapshot)
         self.assertEqual(json.loads(row["plan_last_success_result_json"]), result)
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT data FROM {rs._qualified(rs.ACCOUNTS)} WHERE id=%s",
-                (self.account_id,),
-            )
-            stored = cur.fetchone()["data"]
+        stored = account_promotion_storage_scenario.success_saves_both_plans_in_data_and_plan_snapshot_database_6(self.account_id)
         self.assertEqual(stored["account_promotions"], self.promotions)
         self.assertEqual(stored["promotion_query_snapshot"], self.snapshot)
 

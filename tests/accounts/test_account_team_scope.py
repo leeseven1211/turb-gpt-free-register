@@ -7,9 +7,11 @@ import unittest
 import uuid
 
 from core.accounts import query
-from core.storage import admin_repository as admin, postgres, records
+from core.storage import admin_repository as admin
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
+from tests.storage_support import account_team_scope_scenario
 
 
 class AccountTeamScopeContractTests(unittest.TestCase):
@@ -38,7 +40,7 @@ class AccountTeamScopeContractTests(unittest.TestCase):
 class AccountTeamScopeStorageTests(PostgresTestCase):
     def setUp(self):
         from core.storage.teams import schema
-        records.init()
+        account_record_access.initialize_record_schema()
         schema.reset_ready()
         schema.init()
         self.ids = record_fixtures.seed_accounts([
@@ -49,20 +51,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
             {"email": "scope-left@example.test", "email_source": "outlook"},
             {"email": "scope-manager@example.test", "email_source": "outlook"},
         ])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {postgres.qualified('team_workspaces')}
-                (workspace_id,name,display_name,manager_account_id) VALUES
-                ('scope-workspace-a','远端名称','本地备注',%s),
-                ('scope-workspace-b','另一团队',NULL,%s) RETURNING id""", (self.ids[5], self.ids[5]))
-            self.teams = [row[0] for row in cur.fetchall()]
-            for team_id, account_id, state in (
-                (self.teams[0], self.ids[1], "joined"), (self.teams[1], self.ids[1], "joined"),
-                (self.teams[0], self.ids[2], "joined"), (self.teams[0], self.ids[3], "unconfirmed"),
-                (self.teams[0], self.ids[4], "left"),
-            ):
-                cur.execute(f"""INSERT INTO {postgres.qualified('team_members')}
-                    (team_id,account_id,identity_key,role,membership_state,last_verified_at)
-                    VALUES (%s,%s,%s,'member',%s,now())""", (team_id, account_id, str(account_id), state))
+        self.teams = account_team_scope_scenario.setUp_database_6(self.ids)
 
     def test_joined_scope_is_unique_and_shared_by_list_status_count_and_facets(self):
         for scope, archived, expected in (
@@ -88,9 +77,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
 
     def test_final_confirmed_membership_leaving_updates_scope_and_clears_status(self):
         before = admin.list_account_statuses(admin.PageRequest(page_size=100), archived="all")
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {postgres.qualified('team_members')} SET membership_state='left' WHERE account_id=%s",
-                        (self.ids[1],))
+        account_team_scope_scenario.final_confirmed_membership_leaving_updates_scope_and_clears_status_database_2(self.ids)
         after = admin.list_account_statuses(admin.PageRequest(page_size=100), archived="all")
         self.assertNotEqual(before["revision"], after["revision"])
         changed = next(item for item in after["items"] if item["id"] == self.ids[1])
@@ -99,12 +86,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
         self.assertEqual([self.ids[2]], [item["id"] for item in remaining["items"]])
 
     def test_later_imported_joined_member_is_in_every_team_query_without_writing_link(self):
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {postgres.qualified('team_members')}
-                (team_id,identity_key,email,role,membership_state,last_verified_at)
-                VALUES (%s,'remote:scope-later',' SCOPE-LATER@example.test ','owner','joined',now())
-                RETURNING id""", (self.teams[0],))
-            remote_member = cur.fetchone()[0]
+        remote_member = account_team_scope_scenario.create_later_joined_member(self.teams[0])
         imported = record_fixtures.seed_accounts([
             {"email": "scope-later@example.test", "email_source": "outlook"},
         ])[0]
@@ -122,28 +104,15 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
         self.assertEqual(3, admin.account_query_count(spec))
         self.assertEqual(3, sum(row["count"] for row in listed["facets"]["source"]))
         self.assertEqual(3, sum(row["count"] for row in admin.account_query_facets(spec)["source"]))
-        where, values = query_compiler.compile_query(spec)
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""SELECT a.id FROM {postgres.qualified('registered_accounts')} a
-                WHERE {where} ORDER BY a.id DESC""", values)
-            self.assertEqual(expected, [row[0] for row in cur.fetchall()])
-            cur.execute(f"SELECT account_id FROM {postgres.qualified('team_members')} WHERE id=%s",
-                        (remote_member,))
-            self.assertIsNone(cur.fetchone()[0])
+        queried_ids, member_link = account_team_scope_scenario.queried_accounts_and_member_link(spec, remote_member)
+        self.assertEqual(expected, queried_ids)
+        self.assertIsNone(member_link)
         non_team = admin.list_accounts(
             admin.PageRequest(page_size=100), team_scope="non_team", archived="all")
         self.assertNotIn(imported, [row["id"] for row in non_team["items"]])
 
     def test_later_imported_pending_identity_stays_non_team(self):
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {postgres.qualified('team_members')}
-                (team_id,identity_key,email,role,membership_state)
-                VALUES (%s,'remote:scope-pending',' SCOPE-PENDING@example.test ','member','unconfirmed')""",
-                        (self.teams[0],))
-            cur.execute(f"""INSERT INTO {postgres.qualified('team_invitations')}
-                (team_id,target_key,email_snapshot,invitation_state)
-                VALUES (%s,'remote:scope-pending','scope-pending@example.test','pending')""",
-                        (self.teams[0],))
+        account_team_scope_scenario.later_imported_pending_identity_stays_non_team_database_1(self.teams)
         imported = record_fixtures.seed_accounts([
             {"email": "scope-pending@example.test", "email_source": "outlook"},
         ])[0]
@@ -160,11 +129,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
             {"email": "scope-duplicate@example.test", "email_source": "outlook"},
             {"email": " SCOPE-DUPLICATE@example.test ", "email_source": "outlook", "archived": True},
         ])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {postgres.qualified('team_members')}
-                (team_id,identity_key,email,role,membership_state)
-                VALUES (%s,'remote:scope-duplicate','scope-duplicate@example.test','member','joined')""",
-                        (self.teams[0],))
+        account_team_scope_scenario.ambiguous_email_is_not_inferred_when_duplicate_is_archived_and_outside_query_database_2(self.teams)
         for account_id, archived in ((duplicates[0], "0"), (duplicates[1], "only")):
             with self.subTest(account_id=account_id):
                 request = admin.PageRequest(filters={"id": str(account_id)})
@@ -175,11 +140,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
                 self.assertEqual([], non_team["items"][0]["team_memberships"])
 
     def test_saved_account_link_wins_over_changed_remote_email(self):
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {postgres.qualified('team_members')}
-                (team_id,account_id,identity_key,email,role,membership_state)
-                VALUES (%s,%s,'remote:scope-linked','scope-unassigned@example.test','member','joined')""",
-                        (self.teams[0], self.ids[4]))
+        account_team_scope_scenario.saved_account_link_wins_over_changed_remote_email_database_1(self.ids, self.teams)
         team = admin.list_accounts(admin.PageRequest(page_size=100), team_scope="team", archived="all")
         self.assertEqual([self.ids[4], self.ids[2], self.ids[1]], [row["id"] for row in team["items"]])
         non_team = admin.list_accounts(admin.PageRequest(page_size=100), team_scope="non_team", archived="all")
@@ -210,8 +171,7 @@ class AccountTeamScopeStorageTests(PostgresTestCase):
         where, values = query_compiler.compile_query(spec)
         frozen = bulk.freeze_selection(selected["id"], where_sql=where, params=values)
         self.assertEqual(2, frozen["target_count"])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {postgres.qualified('team_members')} SET membership_state='left'")
+        account_team_scope_scenario.query_selection_keeps_joined_accounts_when_later_membership_changes_database_10()
         targets = read_team_selection(str(selected["id"]), 1, str(self.teams[0]))
         self.assertEqual([str(value) for value in self.ids[1:3][::-1]], targets["account_ids"])
         self.assertEqual(0, admin.account_query_count(spec))

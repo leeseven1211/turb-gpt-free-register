@@ -10,9 +10,9 @@ from unittest.mock import patch
 from core.proxy import account_routes as account_proxy
 from core.storage.proxy import leases as proxy_lease_store
 from core.proxy import provider as proxy_provider
-from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
 
 
 class PlanProxyReuseTests(PostgresTestCase):
@@ -64,7 +64,7 @@ class PlanProxyReuseTests(PostgresTestCase):
         self.assertEqual(3, len(proxy_lease_store.list_page(view="current")))
 
         proxy_provider.release_proxy(first)
-        rows = {row["lease_id"]: row["state"] for row in record_store.list_rows(record_store.PROXY_LEASES)}
+        rows = {row["lease_id"]: row["state"] for row in account_record_access.proxy_lease_snapshots()}
         self.assertEqual("released", rows[first.lease_id])
         self.assertEqual("shared_leased", rows[second.lease_id])
         self.assertEqual("leased", rows[strict.lease_id])
@@ -91,12 +91,12 @@ class PlanProxyReuseTests(PostgresTestCase):
         self.validate.return_value = ("203.0.113.20", "JP")
         with self.assertRaisesRegex(RuntimeError, "实际出口地区不匹配"):
             self._acquire(shared=True)
-        self.assertEqual([], record_store.list_rows(record_store.PROXY_LEASES))
+        self.assertEqual([], account_record_access.proxy_lease_snapshots())
         self.assertEqual({}, proxy_provider._SHARED_LEASES)
 
     def test_shared_lease_expiry_releases_abandoned_queries(self):
         lease = self._acquire(shared=True)
-        row = record_store.get_row_by(record_store.PROXY_LEASES, "lease_id", lease.lease_id)
+        row = account_record_access.proxy_lease_snapshot(lease.lease_id)
         record_fixtures.update_proxy_lease(row["id"], {
             "expires_at": (datetime.now() - timedelta(seconds=1)).isoformat(timespec="seconds"),
         })
@@ -112,7 +112,7 @@ class PlanProxyReuseTests(PostgresTestCase):
         with self.assertRaisesRegex(RuntimeError, "占用"):
             self._acquire(purpose="registration")
         proxy_provider.release_proxy(shared)
-        row = record_store.get_row_by(record_store.PROXY_LEASES, "lease_id", strict.lease_id)
+        row = account_record_access.proxy_lease_snapshot(strict.lease_id)
         self.assertEqual("leased", row["state"])
 
     def test_shared_activation_and_release_are_idempotent_and_do_not_resurrect(self):
@@ -127,7 +127,7 @@ class PlanProxyReuseTests(PostgresTestCase):
                 lease_id=shared.lease_id, reason="test",
                 recent_until=(datetime.now() + timedelta(minutes=30)).isoformat(timespec="seconds"),
             )
-        row = record_store.get_row_by(record_store.PROXY_LEASES, "lease_id", shared.lease_id)
+        row = account_record_access.proxy_lease_snapshot(shared.lease_id)
         self.assertEqual("released", row["state"])
         self.assertIsNone(row["recent_until"])
         with self.assertRaisesRegex(RuntimeError, "已结束"):

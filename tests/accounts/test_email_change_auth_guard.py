@@ -9,10 +9,10 @@ from unittest.mock import Mock, patch
 from core.auth import email_guard as guard
 from core.accounts.email_change import execution, followup
 from core.accounts.email_change import service as service
-from core.storage import records as record_store
 from core.storage.email import address_allocations as store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
 
 
 class EmailChangeFrozenCompatibilityTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class EmailChangeFrozenCompatibilityTests(unittest.TestCase):
 
 class EmailChangeAuthGuardTests(PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        account_record_access.initialize_record_schema()
         parent_id = record_fixtures.create_outlook_mailbox({
             "email": "mother@example.test", "status": "used",
             "client_id": "fixture-client", "refresh_token": "fixture-refresh",

@@ -22,6 +22,7 @@ from tests.accounts.test_plan_country_check import offer_result
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from tests.storage_support import record_fixtures
+from tests.storage_support import plan_at_recovery_scenario
 
 
 class PlanAtRecoveryTests(PostgresTestCase):
@@ -152,9 +153,7 @@ class PlanAtRecoveryTests(PostgresTestCase):
     def test_old_worker_cannot_start_refresh_or_write_new_at(self):
         context, _ = self.make_context()
         fence = dict(context.execution_fence)
-        with operation._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {operation._table('operation_runs')} SET execution_id=%s WHERE id=%s",
-                        ("replacement-worker", context.run_id))
+        plan_at_recovery_scenario.old_worker_cannot_start_refresh_or_write_new_at_database_3(context)
         with self.assertRaises(task_gateway.OperationLeaseLost):
             plan_refresh.begin(self.account_id, fence=fence, reason="token_http_401", budget_seconds=150)
         with self.assertRaises(task_gateway.OperationLeaseLost):

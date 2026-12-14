@@ -8,10 +8,10 @@ from unittest.mock import patch
 
 from psycopg import Cursor
 
-from core.storage import records
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access, account_runtime_facts
 
 
 class AccountBulkReadTests(PostgresTestCase):
@@ -71,9 +71,7 @@ class AccountBulkReadTests(PostgresTestCase):
         record_fixtures.create_account({"id": large, "email": "large@example.test",
                                               "chatgpt_session": '{"accessToken":"large-session"}'})
         # 显式ID由数据库identity的独立测试记录保存，不经JS浮点数转换。
-        with records.transaction() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {records._qualified(records.ACCOUNTS)} SET id=%s WHERE email=%s",
-                        (large, "large@example.test"))
+        account_runtime_facts.force_account_identity("large@example.test", large)
         response, queries = self.request_queries("/api/accounts/download-session-bulk",
             {"account_ids": [str(large), ids[0], str(large), 9999]})
         self.assertEqual(200, response.status_code)
@@ -109,7 +107,7 @@ class AccountBulkReadTests(PostgresTestCase):
             manifest = json.loads(archive.read("manifest.json"))
             self.assertEqual(1, manifest["count"])
             self.assertEqual(1, len(manifest["errors"]))
-        stored = records.list_rows(records.CODEX_CREDENTIALS, order_by="id")
+        stored = account_record_access.codex_snapshots_by_id()
         self.assertEqual([1, 0], [item["exported_count"] for item in stored])
 
     def test_local_codex_lookup_selects_latest_unarchived_match_only(self):

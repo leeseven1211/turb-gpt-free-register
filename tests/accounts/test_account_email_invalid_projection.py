@@ -3,11 +3,11 @@
 from unittest import TestCase
 
 from core.storage import admin_repository as repo
-from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 from webui.route_helpers import _compact_account_for_list
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
 
 
 class AccountEmailInvalidCompactTests(TestCase):
@@ -34,8 +34,8 @@ class AccountEmailInvalidCompactTests(TestCase):
 
 class AccountEmailInvalidProjectionTests(PostgresTestCase):
     def setUp(self):
-        rs.reset_ready()
-        rs.init()
+        account_record_access.reset_record_schema_cache()
+        account_record_access.initialize_record_schema()
         self.client = create_app(auth_code="email-status-test").test_client()
         self.headers = {"X-Auth-Code": "email-status-test"}
         self.invalid = record_fixtures.create_account({

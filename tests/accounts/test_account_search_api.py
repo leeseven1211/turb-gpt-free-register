@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
-from core.storage import records as rs
 from core.storage import registration
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
 
 
 class AccountSearchApiTests(PostgresTestCase):
     def setUp(self):
-        rs.reset_ready()
-        rs.init()
+        account_record_access.reset_record_schema_cache()
+        account_record_access.initialize_record_schema()
         registration.init()
         self.client = create_app(auth_code="test-auth").test_client()
         self.headers = {"X-Auth-Code": "test-auth"}

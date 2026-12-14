@@ -3,18 +3,18 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from unittest.mock import patch
 
 from core import db
 from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access, account_row_lock
 
 
 class AccountMetadataConcurrencyTests(PostgresTestCase):
     def setUp(self):
-        rs.init()
+        account_record_access.initialize_record_schema()
 
     def _run_behind_committed_metadata(self, update):
         email = "metadata-concurrency@example.test"
@@ -35,38 +35,20 @@ class AccountMetadataConcurrencyTests(PostgresTestCase):
         observed_wait = False
         try:
             with patch.object(db.compat_export, "schedule"):
-                with rs.transaction() as blocker, blocker.cursor() as cur:
-                    cur.execute("SELECT pg_backend_pid() AS pid")
-                    blocker_pid = cur.fetchone()["pid"]
-                    cur.execute(
-                        f"SELECT id FROM {rs._qualified(rs.ACCOUNTS)} WHERE id=%s FOR UPDATE",
-                        (account_id,),
-                    )
+                with account_row_lock.locked_account(account_id) as blocker:
                     thread.start()
                     # Both implementations eventually block on this row. The
                     # old implementation reads stale JSON before its UPDATE;
                     # the new one waits before reading any account metadata.
-                    with rs._connect() as observer, observer.cursor() as poll:
-                        deadline = time.monotonic() + 8
-                        while time.monotonic() < deadline:
-                            poll.execute(
-                                "SELECT count(*) AS n FROM pg_stat_activity "
-                                "WHERE datname=current_database() "
-                                "AND %s=ANY(pg_blocking_pids(pid))",
-                                (blocker_pid,),
-                            )
-                            if poll.fetchone()["n"]:
-                                observed_wait = True
-                                break
-                            time.sleep(0.01)
+                    observed_wait = blocker.wait_for_contender()
                     # A competing transaction commits a previously unknown
                     # checkpoint while the public business updater is waiting.
-                    rs.patch_row(rs.ACCOUNTS, account_id, {
+                    blocker.update_account({
                         "extra_json": json.dumps({
                             "totp_pending_secret": "synthetic-pending",
                             "concurrent_checkpoint": {"confirmed": True},
                         }),
-                    }, conn=blocker)
+                    })
                 thread.join(timeout=10)
         finally:
             if thread.ident is not None:
@@ -134,10 +116,10 @@ class AccountMetadataConcurrencyTests(PostgresTestCase):
     def test_upsert_does_not_reset_unrelated_derived_state(self):
         email = "derived-upsert@example.test"
         account_id = record_fixtures.create_account({"email": email, "account_status": "deactivated"})
-        self.assertEqual(rs.upsert_row_by(rs.ACCOUNTS, "email", {"email": email, "note": "new"}), account_id)
-        self.assertEqual(rs.count_rows(rs.ACCOUNTS, where="deactivated"), 1)
-        rs.upsert_row_by(rs.ACCOUNTS, "email", {"email": email, "account_status": "active"})
-        self.assertEqual(rs.count_rows(rs.ACCOUNTS, where="deactivated"), 0)
+        self.assertEqual(account_record_access.upsert_account_by_email({"email": email, "note": "new"}), account_id)
+        self.assertEqual(account_record_access.deactivated_account_count(), 1)
+        account_record_access.upsert_account_by_email({"email": email, "account_status": "active"})
+        self.assertEqual(account_record_access.deactivated_account_count(), 0)
 
     def test_top_level_generated_fields_are_never_persisted(self):
         account_id = record_fixtures.create_account({"email": "generated-input@example.test", "account_has_password": True})
@@ -169,19 +151,19 @@ class AccountMetadataConcurrencyTests(PostgresTestCase):
         metadata = json.loads(record_fixtures.snapshot_account(account_id)["extra_json"])
         self.assertEqual(metadata["account_password"], "synthetic-password")
         self.assertTrue(metadata["local_checkpoint"])
-        self.assertEqual(rs.count_rows(rs.ACCOUNTS, where="deactivated"), 1)
+        self.assertEqual(account_record_access.deactivated_account_count(), 1)
 
     def test_identity_repair_never_reuses_previously_allocated_ids(self):
         first = record_fixtures.create_registration_job({"job_uuid": "identity-first"})
         second = record_fixtures.create_registration_job({"job_uuid": "identity-second"})
-        rs.delete_rows(rs.JOBS, [second])
-        self.assertEqual(rs.sync_identity(rs.JOBS), first)
+        account_record_access.delete_registration_jobs([second])
+        self.assertEqual(account_record_access.synchronize_job_identity(), first)
         third = record_fixtures.create_registration_job({"job_uuid": "identity-third"})
         self.assertGreater(third, second)
 
     def test_for_update_requires_a_caller_owned_transaction(self):
         with self.assertRaisesRegex(ValueError, "事务连接"):
-            rs.get_row_by(rs.ACCOUNTS, "email", "synthetic@example.test", for_update=True)
+            account_record_access.locked_account_by_email("synthetic@example.test")
 
     def test_token_metadata_update_rechecks_current_token_at_write(self):
         from core.accounts.plans import client as chatgpt_plan

@@ -6,9 +6,10 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
-from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
+from tests.storage_support import protocol_session_storage_scenario
 
 
 class ProtocolSessionStorageTests(PostgresTestCase):
@@ -18,16 +19,14 @@ class ProtocolSessionStorageTests(PostgresTestCase):
         self.key = patch.dict(os.environ, {"TURB_CONFIG_ENCRYPTION_KEY": Fernet.generate_key().decode()})
         self.key.start()
         self.addCleanup(self.key.stop)
-        rs.init()
+        account_record_access.initialize_record_schema()
         self.account_id = record_fixtures.create_account({"email": "cache@example.test"})
         self.payload = {"cookies": [{"name": "session", "value": "sensitive-fixture", "domain": "chatgpt.com"}], "device_id": "fixture-device"}
 
     def test_roundtrip_is_encrypted_and_absent_from_public_account(self):
         self.store.save_session(self.account_id, "Cache@Example.Test", self.payload)
         self.assertEqual(self.payload, self.store.load_session(self.account_id, "cache@example.test"))
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(f'SELECT encrypted_payload FROM "{self.schema}"."account_protocol_sessions"')
-            encrypted = cur.fetchone()["encrypted_payload"]
+        encrypted = protocol_session_storage_scenario.roundtrip_is_encrypted_and_absent_from_public_account_database_3(self.schema)
         self.assertNotIn("sensitive-fixture", encrypted)
         self.assertNotIn("sensitive-fixture", json.dumps(record_fixtures.snapshot_account(self.account_id)))
 
@@ -46,14 +45,12 @@ class ProtocolSessionStorageTests(PostgresTestCase):
 
     def test_corrupt_ciphertext_is_ignored(self):
         self.store.save_session(self.account_id, "cache@example.test", self.payload)
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(f'UPDATE "{self.schema}"."account_protocol_sessions" SET encrypted_payload=%s', ("corrupted",))
+        protocol_session_storage_scenario.corrupt_ciphertext_is_ignored_database_2(self.schema)
         self.assertIsNone(self.store.load_session(self.account_id, "cache@example.test"))
 
     def test_swapped_ciphertext_cannot_cross_account_binding(self):
         other = record_fixtures.create_account({"email": "other@example.test"})
         self.store.save_session(self.account_id, "cache@example.test", self.payload)
         self.store.save_session(other, "other@example.test", self.payload)
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(f'UPDATE "{self.schema}"."account_protocol_sessions" SET encrypted_payload=(SELECT encrypted_payload FROM "{self.schema}"."account_protocol_sessions" WHERE account_id=%s) WHERE account_id=%s', (self.account_id, other))
+        protocol_session_storage_scenario.swapped_ciphertext_cannot_cross_account_binding_database_4(self.account_id, self.schema, other)
         self.assertIsNone(self.store.load_session(other, "other@example.test"))

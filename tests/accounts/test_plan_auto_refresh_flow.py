@@ -19,6 +19,7 @@ from tests.accounts.test_plan_country_check import offer_result
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from tests.storage_support import record_fixtures
+from tests.storage_support import plan_auto_refresh_flow_observations1
 
 
 class PlanAutoRefreshFlowTests(PostgresTestCase):
@@ -137,9 +138,8 @@ class PlanAutoRefreshFlowTests(PostgresTestCase):
         self.assertEqual(1, auth.call_count)
         self.assertTrue(all(route.release.call_count == 1 for route in self.routes))
         self.assertEqual(task["id"], run["task_id"])
-        with operation._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) AS n FROM {operation._table('operation_tasks')}")
-            self.assertEqual(1, cur.fetchone()["n"])
+        observed_1 = plan_auto_refresh_flow_observations1.multi_country_401_refreshes_once_and_keeps_successful_country_observations_14()
+        self.assertEqual(1, observed_1)
 
     def test_second_401_after_refresh_stays_retryable_without_an_automatic_loop(self):
         task = self.context(countries=["JP"])

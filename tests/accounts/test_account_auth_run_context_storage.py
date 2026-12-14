@@ -2,22 +2,22 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core.storage import records as rs
-from core.storage.records import ACCOUNTS
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import account_record_access
+from tests.storage_support import account_auth_run_context_storage_scenario
+from tests.storage_support import account_auth_run_context_storage_nested_scenario
 
 
 class AccountAuthRunContextStorageTests(PostgresTestCase):
     def setUp(self):
-        from core.storage import records as record_store
         from core.storage.accounts import auth as account_auth
         from core.storage.operations import store as operation
 
-        record_store.reset_ready()
+        account_record_access.reset_record_schema_cache()
         account_auth.reset_ready()
         operation.reset_ready()
-        record_store.init()
-        self.account_id = rs.insert_row(ACCOUNTS, {"email": "context@example.test"})
+        account_record_access.initialize_record_schema()
+        self.account_id = account_record_access.create_account({"email": "context@example.test"})
         self.run = operation.create_runtime_task(
             task_type="token_refresh",
             account_id=self.account_id,
@@ -62,7 +62,7 @@ class AccountAuthRunContextStorageTests(PostgresTestCase):
         self.assertEqual("socks5h://user:secret@proxy.example:1080", row["proxy_url"])
         self.assertNotIn("password", row["session_identifiers"])
         self.assertNotIn("proxy_password", row["proxy_context"])
-        self.assertNotIn("account_auth_run_contexts", rs.get_row(ACCOUNTS, self.account_id))
+        self.assertNotIn("account_auth_run_contexts", account_record_access.account_snapshot(self.account_id))
 
     def test_context_no_is_allocated_under_operation_run_lock_and_finish_is_idempotent(self):
         from config import account as account_config
@@ -101,12 +101,7 @@ class AccountAuthRunContextStorageTests(PostgresTestCase):
                 operation_run_id=self.run["id"], account_id=self.account_id,
                 action="token_refresh", driver="protocol_v2", session_no=2,
             )
-            with rs._connect() as conn, conn.cursor() as cur:
-                cur.execute(
-                    f"UPDATE \"{self.schema}\".\"account_auth_run_contexts\" "
-                    "SET expires_at = now() - interval '1 minute' WHERE id = %s",
-                    (expired,),
-                )
+            account_auth_run_context_storage_nested_scenario.expired_context_cleanup_is_bounded_and_keeps_live_context_database_13(expired, self.schema)
             self.assertEqual(1, account_auth.cleanup_expired_auth_contexts(limit=1))
             self.assertIsNone(account_auth.get_auth_run_context(expired))
             self.assertIsNotNone(account_auth.get_auth_run_context(live))
@@ -130,13 +125,7 @@ class AccountAuthRunContextStorageTests(PostgresTestCase):
 
         self.assertEqual("private-device-id", row["device_id"])
         self.assertEqual({"oai_session_id": "private-session-id"}, row["session_identifiers"])
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT actor, purpose, scope FROM \"{self.schema}\".\"account_auth_context_access_audits\" "
-                "WHERE context_id = %s",
-                (context_id,),
-            )
-            audit = cur.fetchone()
+        audit = account_auth_run_context_storage_scenario.context_read_requires_audit_and_audit_contains_no_raw_values_database_6(context_id, self.schema)
         self.assertEqual("local-admin", audit["actor"])
         self.assertEqual("incident-review", audit["purpose"])
         self.assertEqual("identifiers", audit["scope"])

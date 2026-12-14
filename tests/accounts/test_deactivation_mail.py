@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 from core import account_task_store as legacy_account_task_store
@@ -9,11 +7,10 @@ from core import db
 from core.accounts.deactivation import mail_scan as deactivation_mail_service
 from core.accounts.deactivation import hme_scan
 from core.accounts.deactivation import single_scan
-from core.storage import records as record_store
-from core.operations import task_gateway as account_task_store
-from core.storage.records import ACCOUNTS, CODEX_CREDENTIALS
+from core.storage.records import ACCOUNTS
 from webui.app import create_app
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import account_record_access
 
 
 class DeactivationMailTests(PostgresTestCase):
@@ -39,11 +36,7 @@ class DeactivationMailTests(PostgresTestCase):
         })
 
         account = db.get_account(5)
-        credential = record_store.get_row_by(
-            CODEX_CREDENTIALS,
-            "filename",
-            "codex-mail-dead@test.com-free.json",
-        )
+        credential = account_record_access.codex_snapshot_by_filename("codex-mail-dead@test.com-free.json")
         self.assertEqual("deactivated", account["account_status"])
         self.assertEqual("deactivated", credential["oauth_status"])
 

@@ -9,11 +9,12 @@ from core.storage import accounts
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
 
 
 class AccountReactivationStorageTests(PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        account_record_access.initialize_record_schema()
         operation.init()
 
     def _account(self, **overrides):
@@ -58,7 +59,7 @@ class AccountReactivationStorageTests(PostgresTestCase):
         self.assertTrue(self._restore(account_id))
         row = db.get_account(account_id)
         self.assertFalse(db.account_is_deactivated(row))
-        self.assertEqual(0, record_store.count_rows(record_store.ACCOUNTS, where="deactivated"))
+        self.assertEqual(0, account_record_access.deactivated_account_count())
         self.assertEqual("active", row["account_status"])
         self.assertEqual("failed", row["codex_status"])
         self.assertEqual("reauth_required", row["codex_credential_state"])

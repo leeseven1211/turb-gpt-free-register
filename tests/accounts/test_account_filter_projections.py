@@ -2,23 +2,23 @@
 from core.storage.accounts import query as query_compiler
 from unittest.mock import patch
 
-from psycopg.rows import dict_row
 
 from core.accounts import query
 from core.accounts.password_status import password_auth_status
 from core.storage import admin_repository as repo, postgres, records
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access, account_filter_probe
 
 
 class AccountFilterProjectionTests(PostgresTestCase):
     def setUp(self):
-        records.init()
+        account_record_access.initialize_record_schema()
         repo.clear_account_facet_cache()
 
     def assert_projection_columns(self):
-        self.assertIn("account_password_change_required", records.ACCOUNTS.generated)
-        self.assertIn("account_quota_value", records.ACCOUNTS.generated)
+        self.assertIn("account_password_change_required", account_filter_probe.generated_account_fields())
+        self.assertIn("account_quota_value", account_filter_probe.generated_account_fields())
 
     def test_password_projection_tracks_history_and_explicit_clear_on_write(self):
         self.assert_projection_columns()
@@ -31,15 +31,12 @@ class AccountFilterProjectionTests(PostgresTestCase):
             {"last_password_auth_status": "accepted", "last_auth_error_code": None,
              "live_check_error": "password_change_required"},
         ]
-        with postgres.connect() as conn:
+        with account_filter_probe.projection_probe() as probe:
             for index, sample in enumerate(samples):
                 account_id = record_fixtures.create_account({
                     "email": f"projection-{index}@example.test", **sample,
                 })
-                actual = conn.execute(
-                    f"SELECT account_password_change_required FROM {postgres.qualified(records.ACCOUNTS.name)} WHERE id=%s",
-                    (account_id,),
-                ).fetchone()[0]
+                actual = probe.password_required(account_id)
                 self.assertEqual(actual, password_auth_status(sample) == "change_required")
         record_fixtures.update_account(account_id, {
             "last_password_auth_status": "verified", "last_auth_error_code": "",
@@ -72,9 +69,7 @@ class AccountFilterProjectionTests(PostgresTestCase):
                 sql, params = query_compiler.compile_query(spec)
                 self.assertNotIn("jsonb_to_record", sql)
                 self.assertNotIn("a.data", sql)
-                with postgres.connect() as conn:
-                    selected = {row[0] for row in conn.execute(
-                        f"SELECT a.id FROM {postgres.qualified(records.ACCOUNTS.name)} a WHERE {sql}", params)}
+                selected = account_filter_probe.matching_account_ids(spec)
                 listed = repo.list_accounts(repo.PageRequest(filters=filters))
                 self.assertEqual(selected, expected)
                 self.assertEqual({row["id"] for row in listed["items"]}, expected)
@@ -86,14 +81,12 @@ class AccountFilterProjectionTests(PostgresTestCase):
             "email": "upgrade-projection@example.test", "last_auth_error_code": "password_change_required",
             "quota_windows": [{"kind": "daily"}], "note": "保留原业务资料",
         })
-        with postgres.connect(row_factory=dict_row) as conn:
-            table = postgres.qualified(records.ACCOUNTS.name)
-            before = conn.execute(f"SELECT data,updated_at FROM {table} WHERE id=%s", (account_id,)).fetchone()
-            conn.execute(f"ALTER TABLE {table} DROP COLUMN account_password_change_required, DROP COLUMN account_quota_value")
-            conn.execute(f"DELETE FROM {postgres.qualified(records._SCHEMA_MIGRATIONS)} WHERE version > 8")
+        with account_filter_probe.projection_probe(dictionaries=True) as probe:
+            before = probe.account_facts(account_id)
+            probe.remove_projection_columns()
             with patch.object(records, "_FORCE_SCHEMA_CHECK", False):
-                records.ensure_record_schema(conn)
-            after = conn.execute(f"SELECT data,updated_at,account_password_change_required,account_quota_value FROM {table} WHERE id=%s", (account_id,)).fetchone()
+                probe.ensure_schema()
+            after = probe.account_facts(account_id, include_projections=True)
             self.assertEqual((after["data"], after["updated_at"]), (before["data"], before["updated_at"]))
             self.assertEqual((after["account_password_change_required"], after["account_quota_value"]), (True, "daily"))
 
@@ -110,15 +103,9 @@ class AccountFilterProjectionTests(PostgresTestCase):
             "history": [{"index": index, "result": "合成历史资料" * 120} for index in range(30)],
         })
         request = repo.PageRequest(filters={"password": "change_required", "quota": "daily", "source": "outlook"})
-        where, params = repo._account_where("0", "", "", "", "", request.filters)
-        sql, values, _ = repo._list_account_facet_query(
-            postgres.qualified(records.ACCOUNTS.name), request, archived="0", plan="", q="",
-            date_from="", date_to="", clause=" WHERE " + " AND ".join(where), params=params,
-        )
+        sql, plan = account_filter_probe.facet_query_observation(request)
         self.assertNotIn("a.data", sql)
         self.assertNotIn("jsonb_to_record", sql)
-        with postgres.connect() as conn:
-            plan = conn.execute("EXPLAIN (VERBOSE, FORMAT JSON) " + sql, values).fetchone()[0]
         def nodes(node):
             yield node
             for child in node.get("Plans", []):
@@ -173,14 +160,13 @@ class AccountFilterProjectionTests(PostgresTestCase):
             self.assertIs(status.get("deactivation_mail_detected"), expected)
 
     def test_scope_probe_reuses_the_callers_connection_and_keeps_missing_tables_optional(self):
-        from core.storage.accounts.query_scope import resolve_query_scope
         spec = query.normalize_query({"team_scope": "team"})
-        for factory in (None, dict_row):
-            with postgres.connect(row_factory=factory) as conn:
+        for dictionaries in (False, True):
+            with account_filter_probe.projection_probe(dictionaries=dictionaries) as probe:
                 with patch.object(postgres, "connect", side_effect=AssertionError("重复创建能力探测连接")):
-                    scope = resolve_query_scope(spec, exclude_sales=True, conn=conn)
+                    scope = probe.resolve_scope(spec)
                     sql, _ = query_compiler.compile_query(spec, exclude_sales=True, scope=scope)
                 self.assertEqual("team_members" in sql, scope.team_available)
                 self.assertEqual("sales_items" in sql, scope.sales_available)
                 # 即使两个可选领域尚未建表，也能在现有账号表上执行查询。
-                conn.execute(f"SELECT a.id FROM {postgres.qualified(records.ACCOUNTS.name)} a WHERE {sql}").fetchall()
+                probe.probe_matching_accounts(spec, scope)

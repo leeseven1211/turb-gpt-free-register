@@ -5,11 +5,12 @@ from unittest.mock import patch
 
 from core.integrations.sub2api import manual_upload
 from core.operations import task_gateway
-from core.storage import codex, records
+from core.storage import codex
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
 
 
 class ManualSub2ApiUploadSettlementTests(PostgresTestCase):
@@ -63,7 +64,7 @@ class ManualSub2ApiUploadSettlementTests(PostgresTestCase):
         self.assertEqual("success", run["status"])
         self.assertEqual("remote_write", run["data"]["remote_intent"]["kind"])
         self.assertEqual("confirmed", run["data"]["remote_intent"]["receipt_state"])
-        saved = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        saved = account_record_access.codex_snapshot_by_filename(self.filename)
         self.assertEqual(1, saved["exported_count"])
         self.assertEqual(1, saved["sub2_uploaded_count"])
         self.assertEqual(71, saved["sub2api_account_id"])
@@ -79,7 +80,7 @@ class ManualSub2ApiUploadSettlementTests(PostgresTestCase):
         upload.assert_called_once()
         self.assertEqual("attention_required", run["status"])
         self.assertEqual("local_commit_required", run["data"]["remote_intent"]["receipt_state"])
-        saved = records.get_row_by(records.CODEX_CREDENTIALS, "filename", self.filename)
+        saved = account_record_access.codex_snapshot_by_filename(self.filename)
         self.assertFalse(saved.get("sub2_uploaded_count"))
         self.assertIsNone(saved.get("sub2api_account_id"))
 

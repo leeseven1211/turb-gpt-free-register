@@ -9,16 +9,18 @@ from flask import Flask
 
 from core.accounts.email_change import submission, worker
 from core.accounts.email_change import service
-from core.storage import records
 from core.storage.operations import common, store as operations
 from tests.email.test_email_collection_reads import CursorCounter
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
+from tests.storage_support import email_change_bulk_submission_scenario
+from tests.storage_support import email_change_bulk_submission_observations1
 
 
 class EmailChangeBulkSubmissionTests(PostgresTestCase):
     def setUp(self):
-        records.init()
+        account_record_access.initialize_record_schema()
         operations.reset_ready()
         operations.init()
         self.ready = patch('core.runtime.capabilities.require_email_source', return_value=(True, ''))
@@ -49,12 +51,7 @@ class EmailChangeBulkSubmissionTests(PostgresTestCase):
         self.assertLessEqual(len(queries), 18, '\n'.join(queries))
         self.assertEqual(capture.call_count, 1)
         self.assertEqual(notify.call_count, 1)
-        with operations._connect() as conn, conn.cursor() as cur:
-            cur.execute(f'SELECT t.account_id,i.ordinal,r.data FROM {operations._table("operation_tasks")} t '
-                f'JOIN {operations._table("operation_batch_items")} i ON i.task_id=t.id '
-                f'JOIN {operations._table("operation_runs")} r ON r.id=i.run_id '
-                'WHERE i.batch_id=%s ORDER BY ordinal', (result['batch_id'],))
-            rows = list(cur.fetchall())
+        rows = email_change_bulk_submission_scenario.bulk_creates_specs_collectively_with_one_snapshot_and_stable_ordinals_database_11(result)
         self.assertEqual([(row['account_id'], row['ordinal']) for row in rows], list(zip(ids, range(1,16))))
         self.assertTrue(all(row['data']['email_source'] == 'outlook' for row in rows))
         self.assertNotIn('fixture-at', str(result))
@@ -72,9 +69,8 @@ class EmailChangeBulkSubmissionTests(PostgresTestCase):
         self.assertEqual((first['started_count'], first['skipped_count']), (1, 4))
         self.assertEqual(first['batch_id'], second['batch_id'])
         self.assertEqual(first['started'][0]['run_id'], second['started'][0]['run_id'])
-        with operations._connect() as conn, conn.cursor() as cur:
-            cur.execute(f'SELECT count(*) AS n FROM {operations._table("operation_batches")} WHERE batch_type=%s', ('email_change',))
-            self.assertEqual(cur.fetchone()['n'], 1)
+        observed_1 = email_change_bulk_submission_observations1.mixed_qualification_and_replay_do_not_create_orphan_batches_observations_11()
+        self.assertEqual(observed_1, 1)
 
     def test_specs_failure_rolls_back_batch_and_all_tasks(self):
         ids = [self.row(number) for number in range(3)]
@@ -85,11 +81,9 @@ class EmailChangeBulkSubmissionTests(PostgresTestCase):
             raise RuntimeError('块提交前故障')
         with patch.object(bulk_submission, 'create_specs', side_effect=fail), self.assertRaisesRegex(RuntimeError, '块提交前故障'):
             service.submit_email_change_bulk(ids, source='outlook')
-        with operations._connect() as conn, conn.cursor() as cur:
-            cur.execute(f'SELECT count(*) AS n FROM {operations._table("operation_tasks")} WHERE task_type=%s', ('email_change',))
-            self.assertEqual(cur.fetchone()['n'], 0)
-            cur.execute(f'SELECT count(*) AS n FROM {operations._table("operation_batches")} WHERE batch_type=%s', ('email_change',))
-            self.assertEqual(cur.fetchone()['n'], 0)
+        observed_1, observed_2 = email_change_bulk_submission_observations1.specs_failure_rolls_back_batch_and_all_tasks_observations_6()
+        self.assertEqual(observed_1, 0)
+        self.assertEqual(observed_2, 0)
 
     def test_same_request_rejects_changed_targets_or_source_and_preserves_first_snapshot(self):
         first_id, second_id = self.row('first'), self.row('second')
@@ -108,9 +102,8 @@ class EmailChangeBulkSubmissionTests(PostgresTestCase):
             results = list(workers.map(lambda _: service.submit_email_change_bulk(ids,
                 source='outlook', idempotency_key='parallel-fixed'), range(2)))
         self.assertEqual(results[0], results[1])
-        with operations._connect() as conn, conn.cursor() as cur:
-            cur.execute(f'SELECT count(*) AS n FROM {operations._table("operation_batches")} WHERE batch_type=%s', ('email_change',))
-            self.assertEqual(cur.fetchone()['n'], 1)
+        observed_1 = email_change_bulk_submission_observations1.concurrent_identical_requests_commit_one_original_batch_observations_5()
+        self.assertEqual(observed_1, 1)
 
 
 class EmailChangeBulkRouteTests(unittest.TestCase):

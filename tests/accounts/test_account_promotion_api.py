@@ -1,17 +1,17 @@
 # -*- coding: utf-8 -*-
 """验证实际账号 API 的二次投影保留 Go / Plus / Team 优惠与查询证据。"""
 from core import db
-from core.storage import records as rs
 from core.accounts.plans.client import parse_accounts_check
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 from tests.storage_support import record_fixtures
+from tests.storage_support import account_record_access
 
 
 class AccountPromotionApiTests(PostgresTestCase):
     def setUp(self):
-        rs.reset_ready()
-        rs.init()
+        account_record_access.reset_record_schema_cache()
+        account_record_access.initialize_record_schema()
         self.app = create_app(auth_code="promotion-api-test")
         self.client = self.app.test_client()
         self.headers = {"X-Auth-Code": "promotion-api-test"}

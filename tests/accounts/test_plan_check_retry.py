@@ -18,6 +18,7 @@ from core.storage.operations import legacy_task_store
 from tests.support_pg import PostgresTestCase
 from tests.support_settlement import install_native_settlement_fixture
 from tests.storage_support import record_fixtures
+from tests.storage_support import plan_check_retry_observations1
 
 
 class PlanCheckRetryTests(PostgresTestCase):
@@ -78,17 +79,8 @@ class PlanCheckRetryTests(PostgresTestCase):
         return account_id, task
 
     def _assert_original_task_unchanged(self, task: dict) -> None:
-        with operation._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT status, last_run_id FROM {operation._table('operation_tasks')} WHERE id=%s",
-                (int(task["id"]),),
-            )
-            persisted_task = cur.fetchone()
-            cur.execute(
-                f"SELECT COUNT(*) AS total FROM {operation._table('operation_runs')} WHERE task_id=%s",
-                (int(task["id"]),),
-            )
-            self.assertEqual(1, int(cur.fetchone()["total"]))
+        observed_1, persisted_task = plan_check_retry_observations1._assert_original_task_unchanged_observations_1(task)
+        self.assertEqual(1, observed_1)
         self.assertEqual("failed", persisted_task["status"])
         self.assertEqual(int(task["run"]["id"]), persisted_task["last_run_id"])
 
