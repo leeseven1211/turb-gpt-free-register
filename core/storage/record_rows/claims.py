@@ -6,11 +6,12 @@ from typing import Any, Iterable
 
 from sqlalchemy import BigInteger, any_, bindparam, delete, update
 from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.sql.elements import Grouping, TextClause
 
 from core.storage import records
 from core.storage.record_tables.spec import TableSpec
 from core.storage.orm.record_entities import record_model
-from core.storage.orm.record_statements import patch_values, row_session, trusted_clause
+from core.storage.orm.record_statements import patch_values, row_session, mapped_clause
 from core.storage.record_rows.bulk import delete_rows_where_returning as delete_rows_where_returning
 from core.storage.record_rows.locked_claims import claim_next_row as claim_next_row
 
@@ -32,7 +33,10 @@ def claim_row(
     spec = records._resolve(table)
     records.init()
     model = record_model(spec)
-    statement = update(model).where(model.id == int(row_id), trusted_clause(f"({guard})", guard_params)).values(
+    condition = mapped_clause(model, guard, guard_params)
+    if isinstance(condition, TextClause):
+        condition = Grouping(condition)
+    statement = update(model).where(model.id == int(row_id), condition).values(
         **patch_values(spec, model, changes),
     ).returning(model.id).execution_options(synchronize_session=False)
     with row_session(conn) as session:

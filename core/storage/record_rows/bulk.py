@@ -6,13 +6,13 @@ from typing import Any, Iterable
 from sqlalchemy import delete, update
 
 from core.storage.orm.record_entities import entity_row, record_model
-from core.storage.orm.record_statements import patch_values, row_session, trusted_clause
+from core.storage.orm.record_statements import patch_values, row_session, mapped_clause
 from core.storage.record_tables.spec import TableSpec
 
 
 def _update(spec, changes, where, params):
     model = record_model(spec)
-    return update(model).where(trusted_clause(where, params)).values(
+    return update(model).where(mapped_clause(model, where, params)).values(
         **patch_values(spec, model, changes),
     ).execution_options(synchronize_session=False)
 
@@ -70,7 +70,7 @@ def delete_rows_where_returning(
     spec = records._resolve(table)
     records.init()
     model = record_model(spec)
-    statement = delete(model).where(trusted_clause(where, params)).returning(model)
+    statement = delete(model).where(mapped_clause(model, where, params)).returning(model)
     statement = statement.execution_options(synchronize_session=False)
     with row_session(conn) as session:
         return [records._merge(spec, entity_row(spec, entity)) for entity in session.scalars(statement)]

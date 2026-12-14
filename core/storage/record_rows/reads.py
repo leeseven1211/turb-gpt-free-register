@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 
 from core.storage import records
 from core.storage.orm.record_entities import entity_row, record_model
-from core.storage.orm.record_statements import ROW_VERSION, promoted_values, row_session, trusted_clause
+from core.storage.orm.record_statements import ROW_VERSION, promoted_values, row_session, mapped_clause, mapped_order
 from core.storage.record_tables.spec import TableSpec
 from core.storage.task_query_context import readonly_task_query
 
@@ -52,9 +52,9 @@ def list_rows(
         statement = select(model)
     if include_version:
         statement = statement.add_columns(ROW_VERSION.label("__record_version"))
-    if where:
-        statement = statement.where(trusted_clause(where, params))
-    statement = statement.order_by(trusted_clause(order_by))
+    if not isinstance(where, str) or where:
+        statement = statement.where(mapped_clause(model, where, params))
+    statement = statement.order_by(*mapped_order(model, order_by))
     if limit is not None:
         statement = statement.limit(int(limit))
     if offset:
@@ -126,8 +126,9 @@ def get_row_by(
 def count_rows(table: str | TableSpec, *, where: str = "", params: Iterable[Any] = (), conn=None) -> int:
     spec = records._resolve(table)
     records.init()
-    statement = select(func.count()).select_from(record_model(spec))
-    if where:
-        statement = statement.where(trusted_clause(where, params))
+    model = record_model(spec)
+    statement = select(func.count()).select_from(model)
+    if not isinstance(where, str) or where:
+        statement = statement.where(mapped_clause(model, where, params))
     with row_session(conn) as session:
         return int(session.scalar(statement))
