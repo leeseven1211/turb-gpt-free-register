@@ -1,6 +1,8 @@
 """批量终止的持久控制命令；每个 Run 沿原安全结算边界独立提交。"""
 from __future__ import annotations
 
+from core.storage.operations import policy as storage_policy
+
 from dataclasses import asdict
 import uuid
 
@@ -72,7 +74,7 @@ def _item(target, status, code=None, reason="", **data):
 def _terminate_codex(target, run, context, command_id):
     """保留原安全 finish/local token/账号三轴投影，提交缺口可重放。"""
     from core.codex import operation_service as codex
-    if run["status"] in common._ACTIVE_RUN_STATUSES:
+    if run["status"] in storage_policy.ACTIVE_RUN_STATUSES:
         _checkpoint(context, command_id)
         task_gateway._operation().terminate_run(target["run_id"], reason="用户手动终止 Codex 补跑")
     _checkpoint(context, command_id)
@@ -95,7 +97,7 @@ def _apply(target, context, command_id):
         return _item(target, "skipped", "target_run_changed", "任务执行实例已变化，保留后续执行")
     if run["task_type"] != target["task_type"] or run["task_source"] != target["source_system"]:
         return _item(target, "skipped", "target_identity_changed", "任务来源已变化")
-    if run["status"] not in common._ACTIVE_RUN_STATUSES:
+    if run["status"] not in storage_policy.ACTIVE_RUN_STATUSES:
         summary = run.get("result_summary") or {}
         if (summary.get("termination") == "manual" and summary.get("forced") is True
                 and target["task_type"] != "codex_retry"):

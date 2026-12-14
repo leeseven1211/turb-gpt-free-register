@@ -1,10 +1,11 @@
 """Sentinel 维护重跑按缓存身份集合互斥，不触碰执行期文件租约。"""
 from __future__ import annotations
 
+from core.storage.operations import policy as storage_policy
+
 from core.storage.operations.retry_work import retry_scope
 from core.maintenance import sentinel
 from core.operations import task_gateway
-from core.storage.operations import common, sentinel_checks
 
 
 def accept_retries(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
@@ -14,10 +15,10 @@ def accept_retries(tasks: dict[int, dict]) -> dict[int, tuple[dict, int]]:
             task.get("task_type") or "", "retry", source_system=task.get("source_system"))
         if handler is not sentinel._retry_check:
             continue
-        if task_gateway.operation_is_deactivated(task) or task.get("status") in common._ACTIVE_RUN_STATUSES:
+        if task_gateway.operation_is_deactivated(task) or task.get("status") in storage_policy.ACTIVE_RUN_STATUSES:
             continue
         try:
-            key = sentinel_checks._key(str((task.get("data") or {}).get("cache_key") or ""))
+            key = storage_policy.normalize_sentinel_key(str((task.get("data") or {}).get("cache_key") or ""))
         except ValueError as exc:
             output[task_id] = ({"accepted": False, "busy": False, "error": str(exc), "ok": False}, 409)
             continue

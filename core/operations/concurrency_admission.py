@@ -1,6 +1,8 @@
 """批量观察等待原因，以及在原事务中认领任务和执行许可。"""
 from __future__ import annotations
 
+from core.storage.operations import policy as storage_policy
+
 import uuid
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
@@ -100,7 +102,7 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
                 raise permits.ClaimUnavailable("account_busy")
             return claimed
 
-        participates = permits._participates_settlement(str(execution_key), classification.key, metadata or {})
+        participates = storage_policy.participates_settlement(str(execution_key), classification.key, metadata or {})
         reservation = settlement.reserve_admission() if participates else nullcontext(True)
         with reservation as reserved:
             if not reserved:

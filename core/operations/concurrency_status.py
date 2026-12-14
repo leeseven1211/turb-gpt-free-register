@@ -1,6 +1,8 @@
 """并发容量、事实队列和业务范围的状态展示。"""
 from __future__ import annotations
 
+from core.storage.operations import policy as storage_policy
+
 from datetime import datetime, timezone
 from typing import Any
 
@@ -34,7 +36,7 @@ def get_concurrency_status(*, include_details: bool = False) -> dict[str, Any]:
                     scope["limit"] = values["GLOBAL_TASK_WORKERS"]
                 elif scope["kind"] == "type" and scope["key"] in POLICIES:
                     scope["limit"] = values[POLICIES[scope["key"]].config_key]
-            actual = set(permits._capacity_reasons(current_scopes, counts))
+            actual = set(storage_policy.capacity_reasons(current_scopes, counts))
             request["blocked_by"] = [code for code in request["blocked_by"] if code not in capacity_codes or code in actual
                                      or (code == "account_busy" and not request["observed_only"])]
     except ConcurrencyPolicyError:

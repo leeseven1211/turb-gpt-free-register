@@ -77,10 +77,11 @@ def dispatch_candidates(jobs: list[dict], *, in_flight=(), limit: int) -> list[d
     if not jobs or limit <= 0:
         return []
     try:
-        from config.concurrency import POLICY_KEYS, policy_values
-        (raw, _revision), (counts, active_keys) = admission_work.dispatch_snapshot(POLICY_KEYS)
-        values = policy_values(raw if raw is not None else {})
-        if raw is not None and "CONCURRENCY_POLICY_REVISION" not in raw:
+        from config.concurrency import POLICY_KEYS
+        from core.operations.concurrency_policy import normalize_policy_snapshot
+        (values, _revision, migration_required), (counts, active_keys) = admission_work.dispatch_snapshot(
+            POLICY_KEYS, normalize=normalize_policy_snapshot)
+        if migration_required:
             return []
     except concurrency.ConcurrencyPolicyError:
         raise

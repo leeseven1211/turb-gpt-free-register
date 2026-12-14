@@ -1,6 +1,8 @@
 """批量命令的载荷校验、哈希与已提交回执的脱敏投影。"""
 from __future__ import annotations
 
+from core.storage.operations import policy as storage_policy
+
 import hashlib
 import json
 import math
@@ -106,14 +108,12 @@ def _chunk_items(chunk: tuple, raw: Any) -> list[dict]:
 
 def _receipt_value(value: Any) -> Any:
     """脱敏诊断文本及任意回执字段，但完整保留合法集合。"""
-    from core.storage.operations import common
     if isinstance(value, str):
         # 私钥整体先替换，不能只删 BEGIN 标头留下正文。
         value = re.sub(r'-----BEGIN [^\r\n]*PRIVATE KEY-----.*?(?:-----END [^\r\n]*PRIVATE KEY-----|$)',
             '[REDACTED_CREDENTIAL]',value,flags=re.I|re.S)
         value = _SECRET_VALUE.sub('[REDACTED_CREDENTIAL]',value)
-        return common._PROXY_RE.sub(r'\g<scheme>***@',
-            common._JWT_RE.sub('[REDACTED_TOKEN]',value))
+        return storage_policy.redact_credential_patterns(value)
     if isinstance(value, Mapping):
         return {key:_receipt_value(item) for key,item in value.items()
             if isinstance(key,str) and not _sensitive_name(key)}

@@ -1,6 +1,8 @@
 """任务中心普通原生重跑的集合预检和事务受理。"""
 from __future__ import annotations
 
+from core.storage.operations import policy as storage_policy
+
 import json
 from collections.abc import Mapping
 
@@ -11,7 +13,6 @@ from core.accounts.liveness import service as liveness
 from core.accounts.plans import service as plans
 from core.codex import operation_service as codex
 from core.operations import run_log, task_gateway
-from core.storage.operations import store
 
 
 def _data(task: Mapping) -> dict:
@@ -54,7 +55,7 @@ def select_retries(tasks: dict[int, dict], *, excluded=()) -> dict:
         if task_id in excluded or task.get("_managed_target_round_id"):
             continue
         if (task_gateway.operation_is_deactivated(task)
-                or str(task.get("status") or "").strip().lower() in store._ACTIVE_RUN_STATUSES):
+                or str(task.get("status") or "").strip().lower() in storage_policy.ACTIVE_RUN_STATUSES):
             continue
         handler = task_gateway.operation_action(
             str(task.get("task_type") or ""), "retry", source_system=str(task.get("source_system") or ""),
@@ -92,7 +93,7 @@ def prepare_retries(conn, selected: dict, *, operation_logger=None, accounts=Non
         shared["registration_sources"] = conn.retry_source_jobs(job_ids)
     for task_id, (task, kind) in selected.items():
         account = accounts.get(int(task.get("account_id") or 0))
-        if kind == "runtime" and store._account_is_deactivated(account):
+        if kind == "runtime" and storage_policy.account_is_deactivated(account):
             output[task_id] = _reply({"accepted": False, "deactivated": True, "error": "账号已废号，不能重跑"})
             continue
         try:
@@ -223,7 +224,7 @@ def _prepare(task, kind, account, active, shared):
         return {**updates, "force_refresh": True, "refresh_driver": liveness._refresh_driver_request(driver),
             "config_snapshot": snapshot, "proxy_source": snapshot.get("refresh_at_proxy_mode") or ""}, unavailable
     if kind == "codex":
-        if store._account_is_deactivated(account):
+        if storage_policy.account_is_deactivated(account):
             return {}, {"accepted": False, "deactivated": True, "error": "账号已废号，不能重跑 Codex"}
         blocker = active.get(int(task.get("account_id") or 0))
         if blocker:

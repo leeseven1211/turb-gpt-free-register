@@ -110,10 +110,15 @@ def order_dispatch_candidates(runs: list[dict]) -> list[dict]:
 
 
 def _policy(conn=None) -> tuple[dict[str, int], int, bool]:
-    from config.concurrency import POLICY_KEYS, policy_values
+    from config.concurrency import POLICY_KEYS
     from core.storage.operations.admission_work import policy_snapshot
 
     raw, revision = policy_snapshot(conn=conn, keys=POLICY_KEYS)
+    return normalize_policy_snapshot(raw, revision)
+
+
+def normalize_policy_snapshot(raw, revision):
+    from config.concurrency import policy_values
     try:
         values = policy_values(raw if raw is not None else {})
     except (TypeError, ValueError) as exc:
@@ -123,6 +128,8 @@ def _policy(conn=None) -> tuple[dict[str, int], int, bool]:
 
 def _scope_policy(classification, *, batch_key=None, batch_limit=None, extra_scopes=None):
     def policy(conn):
+        from core.storage.operations.admission_work import admission_work
+        conn = admission_work(conn)
         values, revision, migration_required = _policy(conn)
         scopes = [{"kind": "global", "key": "deployment", "limit": values["GLOBAL_TASK_WORKERS"]},
                   {"kind": "type", "key": classification.key, "limit": values[classification.config_key]}]

@@ -5,14 +5,26 @@ from core.storage import runtime_config
 
 class AdmissionWork:
     def __init__(self, connection):
-        self.__connection = connection
+        self.__handle = connection
+        self.__children = []
+
+    @property
+    def __connection(self):
+        if self.__handle is None:
+            raise RuntimeError("存储工作单元已退出")
+        return self.__handle
 
     def _invalidate(self):
-        self.__connection = None
+        for child in self.__children:
+            child.close()
+        self.__children.clear()
+        self.__handle = None
 
     def email_import_scope(self, batch_id):
         from core.storage.email.butler_import_work import EmailImportWork
-        return EmailImportWork(self.__connection, batch_id)
+        child = EmailImportWork(self.__connection, batch_id)
+        self.__children.append(child)
+        return child
 
     def active_execution_keys(self, *, prefix=None):
         return permits.active_execution_keys(prefix=prefix, conn=self.__connection)
@@ -85,12 +97,12 @@ def account_tail_isolated(ticket, *, conn=None, **kwargs):
     return admission_work(conn).account_tail_isolated(ticket, **kwargs)
 
 
-def dispatch_snapshot(keys):
+def dispatch_snapshot(keys, *, normalize):
     from core.storage import postgres
     permits.ensure_tables()
     with postgres.connect() as connection:
-        snapshot = AdmissionWork(connection).policy_snapshot(keys)
-        usage = permits.dispatch_usage(connection)
+        snapshot = normalize(*AdmissionWork(connection).policy_snapshot(keys))
+        usage = ({}, set()) if snapshot[2] else permits.dispatch_usage(connection)
         return snapshot, usage
 
 

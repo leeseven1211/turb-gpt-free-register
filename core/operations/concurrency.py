@@ -41,7 +41,7 @@ active_execution_ids = permits.active_execution_ids
 recover_execution_permits = permits.recover_execution_permits
 owner_liveness = permits.owner_liveness
 admission_lock = permits.admission_lock
-admission_transaction = permits.admission_transaction
+admission_transaction = admission_scope
 
 
 def has_active_execution(execution_key: str, *, conn=None) -> bool:

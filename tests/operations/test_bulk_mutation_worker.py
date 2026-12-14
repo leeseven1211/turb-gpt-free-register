@@ -87,7 +87,7 @@ class BulkMutationWorkerTests(PostgresTestCase):
 
     def _register(self, name="test_increment", *, handler=None, parameter_allowlist=()):
         def increment(chunk, parameters, *, conn):
-            from tests.support_bulk_counter import increment as increment_counter
+            from tests.storage_support.bulk_counter import increment as increment_counter
             increment_counter(conn, chunk)
             return [BulkItemResult(key=key, status="updated") for key in chunk]
         worker.register_bulk_mutation_handler(name, handler or increment,

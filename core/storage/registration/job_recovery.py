@@ -28,7 +28,7 @@ def recover_interrupted_registration_jobs(
     placeholders = ", ".join("%s" for _ in active_states)
     excluded_accounts = sorted({int(item) for item in (excluded_account_ids or ())})
     excluded_sources = sorted({str(item).strip() for item in (excluded_source_ids or ()) if str(item).strip()})
-    from core.operations.concurrency import active_execution_keys, admission_transaction
+    from core.storage.operations.permits import active_execution_keys, admission_transaction
     where_parts = [f'"status" IN ({placeholders})']
     where_params: list[Any] = list(active_states)
     if excluded_accounts:
