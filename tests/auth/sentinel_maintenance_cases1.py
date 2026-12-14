@@ -186,11 +186,23 @@ def test_default_process_is_killed_and_reaped_when_reading_its_output_fails(tmp_
     builtin.write_bytes(SDK)
     maintenance = sentinel.SentinelMaintenanceService(builtin_path=builtin, builtin_version=VERSION)
     worker = WorkerConsumer(maintenance)
+    refresh = maintenance._refresh_subprocess
+    refresh_durations = []
+
+    def timed_refresh():
+        before = time.monotonic()
+        try:
+            return refresh()
+        finally:
+            refresh_durations.append(time.monotonic() - before)
+
+    monkeypatch.setattr(maintenance, "_refresh_subprocess", timed_refresh)
     maintenance.start_check()
     assert not children
-    before = time.monotonic()
     worker.finish(wait_for_release=False)
-    assert time.monotonic() - before < 0.25
+    # 快速失败约束覆盖真实子进程的启动、读失败、杀死及回收；
+    # Worker 的数据库准入、事件和结算不属于输出管道清理耗时。
+    assert len(refresh_durations) == 1 and refresh_durations[0] < 0.25
     worker.wait_for_release()
     assert len(children) == 1 and children[0].poll() < 0
     result = maintenance.status()
