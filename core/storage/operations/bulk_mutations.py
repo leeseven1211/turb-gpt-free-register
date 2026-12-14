@@ -233,3 +233,9 @@ def queue_counts() -> dict:
               AND status IN ('queued', 'running', 'cancelling', 'settling', 'stopping')
         """)
         return dict(cur.fetchone())
+
+
+def create_inline_retry_command(**kwargs):
+    """固定 Team 重跑目标的独立提交入口。"""
+    with common._connect() as connection:
+        return create_command(**kwargs, conn=connection)

@@ -9,6 +9,7 @@ import json
 
 from core.operations.contracts import BulkItemResult
 from core.storage import postgres as pg, records as store
+from core.storage.operations.bulk_work import _connection as chunk_connection
 
 _TABLES = {'outlook': store.OUTLOOK_POOL, 'generic_api': store.GENERIC_API_POOL,
     'cloudflare_domain': store.DOMAIN_POOL, 'icloud_hide': store.ICLOUD_HIDE_POOL,
@@ -20,7 +21,7 @@ _DERIVATION_STATES = frozenset({'available', 'disabled', 'reserved', 'used', 're
 @contextmanager
 def _connection(conn):
     if conn is not None:
-        yield conn
+        yield chunk_connection(conn)
     else:
         with store.transaction() as own:
             yield own

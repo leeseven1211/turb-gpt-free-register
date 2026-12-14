@@ -10,7 +10,7 @@ from core.operations.contracts import BulkItemResult
 from core.operations.phase_reporting import report_phase
 from core.operations.diagnostics.adapters.aggregates import command_observation
 from core.operations.control_policy import TERMINATION_UNAVAILABLE_MESSAGE
-from core.storage.operations import bulk_mutations as commands, bulk_terminate as storage, common
+from core.storage.operations import bulk_mutations as commands, bulk_terminate as storage, common, bulk_work
 
 TASK_TYPE = "task_terminate_bulk"
 OPERATION = "operation_terminate"
@@ -38,20 +38,20 @@ def submit(task_ids, *, request_key=None):
     request_hash = worker._digest([OPERATION, key])
     payload_hash = worker._digest({"operation": OPERATION, "targets": sorted(targets), "parameters": {}})
     storage.init()
-    with common._connect() as conn:
-        command, reused = commands.create_command(
+    with bulk_work.mutation_scope() as work:
+        command, reused = work.create_command(
             operation=OPERATION, request_key_hash=request_hash, payload_hash=payload_hash,
             input_targets=task_ids, targets=targets, parameters={}, chunk_size=1,
-            duplicate_count=normalized.duplicate_count, conn=conn)
+            duplicate_count=normalized.duplicate_count)
         if not reused:
-            storage.freeze(int(command["id"]), targets, conn=conn)
-        submitted = task_gateway.submit_durable_operation(
+            work.freeze_termination(int(command["id"]), targets)
+        submitted = work.submit_operation(
             task_type=TASK_TYPE, account_id=None, email="", trigger="manual_bulk",
             source_id=f"bulk-terminate:{command['id']}", resource_family="bulk_control",
-            data={"command_id": int(command["id"]), "operation": OPERATION}, dispatch=False, conn=conn)
+            data={"command_id": int(command["id"]), "operation": OPERATION}, dispatch=False)
         if not submitted.get("accepted"):
             raise RuntimeError("bulk_durable_submission_failed")
-        commands.attach_task(int(command["id"]), int(submitted["task_id"]), conn=conn)
+        work.attach_task(int(command["id"]), int(submitted["task_id"]))
     if not reused:
         task_gateway.notify_dispatch()
     return {**submitted, "ok": True, "accepted": True, "busy": False,

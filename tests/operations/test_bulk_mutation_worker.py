@@ -87,10 +87,8 @@ class BulkMutationWorkerTests(PostgresTestCase):
 
     def _register(self, name="test_increment", *, handler=None, parameter_allowlist=()):
         def increment(chunk, parameters, *, conn):
-            with conn.cursor() as cur:
-                cur.execute(f"INSERT INTO {operation._table('test_bulk_counters')} (id,value) "
-                    "SELECT value,1 FROM unnest(%s::bigint[]) value "
-                    "ON CONFLICT(id) DO UPDATE SET value=test_bulk_counters.value+1", (list(chunk),))
+            from tests.support_bulk_counter import increment as increment_counter
+            increment_counter(conn, chunk)
             return [BulkItemResult(key=key, status="updated") for key in chunk]
         worker.register_bulk_mutation_handler(name, handler or increment,
             parameter_allowlist=parameter_allowlist)

@@ -6,7 +6,18 @@ from core.storage.operations import common
 
 class SubmissionWork:
     def __init__(self, connection=None):
-        self.__connection = connection
+        self.__handle = connection
+        self.__closed = False
+
+    @property
+    def __connection(self):
+        if self.__closed:
+            raise RuntimeError("任务受理工作单元已退出")
+        return self.__handle
+
+    def _invalidate(self):
+        self.__closed = True
+        self.__handle = None
 
     def create_runtime_task(self, *, repository, **kwargs):
         with self.__connection.transaction() if self.__connection is not None else nullcontext():
@@ -30,7 +41,11 @@ def submission_work(value):
 @contextmanager
 def submission_scope():
     with common._connect() as connection:
-        yield SubmissionWork(connection)
+        work = SubmissionWork(connection)
+        try:
+            yield work
+        finally:
+            work._invalidate()
 
 
 def submit_operation(*, conn, **kwargs):

@@ -9,6 +9,7 @@ import json
 from core.operations.contracts import BulkItemResult
 from core.storage import postgres, records as rs
 from core.storage.email import validity
+from core.storage.operations.bulk_work import _connection
 
 
 def _now():
@@ -66,7 +67,7 @@ def _write_many(account_ids, changes=None, *, delete=False, conn=None):
     if not ids:
         return tuple(invalid)
     rs.init()
-    with nullcontext(conn) if conn is not None else rs.transaction() as connection:
+    with nullcontext(_connection(conn)) if conn is not None else rs.transaction() as connection:
         rows = _account_rows(connection, ids)
         selected = [row["id"] for row in rows]
         if selected:
@@ -151,7 +152,7 @@ def set_email_invalid_many(
     expected = {int(key): validity._address(value) for key, value in (expected_emails or {}).items()}
     reason, source, at = reason.strip(), str(source or "manual").strip()[:80] or "manual", _now()
     rs.init()
-    with nullcontext(conn) if conn is not None else rs.transaction() as connection:
+    with nullcontext(_connection(conn)) if conn is not None else rs.transaction() as connection:
         validity.lock_email_validity(connection)
         pools, bindings = {}, []
         if group:

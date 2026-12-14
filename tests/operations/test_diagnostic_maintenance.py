@@ -21,7 +21,8 @@ class DiagnosticCommandTransactionTests(TestCase):
                 idempotency_key="manifest-test", trigger="test", conn=connection)
         self.assertEqual(result["command_id"], 12)
         self.assertIs(create.call_args.kwargs["conn"], connection)
-        self.assertIs(durable.call_args.kwargs["conn"], connection)
+        from core.storage.operations.submission import SubmissionWork
+        self.assertIsInstance(durable.call_args.kwargs["conn"], SubmissionWork)
         self.assertIs(attach.call_args.kwargs["conn"], connection)
         operation.return_value._connect.assert_not_called()
         dispatch.assert_not_called()

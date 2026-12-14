@@ -10,7 +10,16 @@ from core.storage.operations.diagnostic_history_sources import read_domain_event
 
 class DiagnosticWork:
     def __init__(self, connection):
-        self.__connection = connection
+        self.__handle = connection
+
+    @property
+    def __connection(self):
+        if self.__handle is None:
+            raise RuntimeError("存储工作单元已退出")
+        return self.__handle
+
+    def _invalidate(self):
+        self.__handle = None
 
     def rule_events(self, run):
         with self.__connection.cursor() as cur:
@@ -74,7 +83,8 @@ class DiagnosticWork:
 
     def submit_mutation(self, *args, **kwargs):
         from core.operations import bulk_mutation_worker
-        return bulk_mutation_worker.submit_bulk_mutation(*args, **kwargs, conn=self.__connection)
+        from core.storage.operations.bulk_work import MutationSubmission
+        return bulk_mutation_worker.submit_bulk_mutation(*args, **kwargs, conn=MutationSubmission(self.__connection))
 
 
 @contextmanager
@@ -83,11 +93,18 @@ def maintenance_scope(*, readonly=False):
         if readonly:
             with connection.cursor() as cur:
                 storage.set_readonly_cur(cur)
-        yield DiagnosticWork(connection)
+        work = DiagnosticWork(connection)
+        try:
+            yield work
+        finally:
+            work._invalidate()
 
 
 def diagnostic_work(value):
     """兼容旧块回调参数；只在存储内部识别原连接。"""
+    from core.storage.operations.bulk_work import BulkChunk
+    if isinstance(value, BulkChunk):
+        return value.diagnostics
     return value if isinstance(value, DiagnosticWork) else DiagnosticWork(value)
 
 

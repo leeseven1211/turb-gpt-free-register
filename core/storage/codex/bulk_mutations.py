@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+from core.storage.operations.bulk_work import _connection
 from dataclasses import replace
 from datetime import datetime
 import json
@@ -63,7 +64,7 @@ def _mutate_many(filenames, operation: str, *, archived: bool = True, conn=None)
                     "credential.archived, credential.exported_count, " \
                     "credential.data->>'archived_at' AS archived_at, " \
                     "credential.data->>'exported_at' AS exported_at"
-            with (nullcontext(conn) if conn is not None else postgres_store.connect()) as connection:
+            with (nullcontext(_connection(conn)) if conn is not None else postgres_store.connect()) as connection:
                 with connection.cursor(row_factory=dict_row) as cursor:
                     cursor.execute(sql, parameters)
                     changed.update({row["filename"]: dict(row) for row in cursor.fetchall()})

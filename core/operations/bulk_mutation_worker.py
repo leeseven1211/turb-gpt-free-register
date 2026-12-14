@@ -24,7 +24,8 @@ from .phase_reporting import report_phase
 from .runtime import OperationAccountDeactivated, OperationCancelled
 from .diagnostics.adapters.aggregates import command_observation, problem
 from .task_gateway import OperationResult
-from core.storage.operations import bulk_mutations as commands
+from core.storage.operations import bulk_mutations as commands, bulk_work
+from core.storage.operations.errors import retryable_mutation_error
 
 TASK_TYPE = 'bulk_mutation'
 _SOURCE_SYSTEM = 'native_operations'
@@ -88,7 +89,7 @@ def register_bulk_mutation_definition(operation: str, _handler=None, *,
 def register_bulk_mutation_handler(operation: str, handler: Callable[..., Any], *,
         parameter_allowlist: Iterable[str] = (), chunk_size: int = 500,
         after_commit: Callable[..., Any] | None = None) -> None:
-    """handler 固定接收 ``(chunk, parameters, *, conn)``，连接由块事务拥有。"""
+    """handler 固定接收 ``(chunk, parameters, *, conn)``，受限工作单元由块事务拥有。"""
     if not callable(handler):
         raise TypeError('bulk_handler_not_callable')
     if after_commit is not None and not callable(after_commit):
@@ -132,20 +133,20 @@ def submit_bulk_mutation(operation: str, targets: Iterable[object], parameters: 
     payload_hash = _digest({'operation':name,'targets':canonical_targets,'parameters':safe_parameters})
     commands.init()
     supplied_connection = conn is not None
-    with nullcontext(conn) if supplied_connection else task_gateway._operation()._connect() as conn:
-        command, reused = commands.create_command(operation=name, request_key_hash=request_hash,
+    with nullcontext(bulk_work.mutation_work(conn)) if supplied_connection else bulk_work.mutation_scope() as work:
+        command, reused = work.create_command(operation=name, request_key_hash=request_hash,
             payload_hash=payload_hash,input_targets=raw,targets=list(normalized.targets),
             parameters=safe_parameters,chunk_size=definition.chunk_size,
-            duplicate_count=normalized.duplicate_count,conn=conn)
+            duplicate_count=normalized.duplicate_count)
         command_id = int(command['id'])
-        submitted = task_gateway.submit_durable_operation(task_type=TASK_TYPE, account_id=None, email='',
+        submitted = work.submit_operation(task_type=TASK_TYPE, account_id=None, email='',
             trigger=str(trigger or 'manual'), source_system=_SOURCE_SYSTEM,
             source_id=f'bulk-command:{command_id}', idempotency_key=request_hash,
             resource_family='bulk_mutation', data={'bulk_mutation':True,'command_id':command_id,'operation':name},
-            dispatch=False, conn=conn)
+            dispatch=False)
         if not submitted.get('accepted') or not submitted.get('task_id'):
             raise RuntimeError('bulk_durable_submission_failed')
-        commands.attach_task(command_id, submitted['task_id'], conn=conn)
+        work.attach_task(command_id, submitted['task_id'])
     # 外层事务提交后由调用方通知，不能在清单尚未提交时提前唤醒 worker。
     if not reused and not supplied_connection:
         task_gateway.notify_dispatch()
@@ -166,15 +167,7 @@ def run_bulk_mutation(run_id: int) -> dict[str, Any]:
 
 def _retryable_storage_error(error: Exception) -> bool:
     """只将连接与事务竞争等明确基础设施错误延期；契约错误形成稳定回执。"""
-    import psycopg
-    from psycopg_pool import PoolTimeout
-    if isinstance(error,(psycopg.OperationalError,psycopg.InterfaceError,PoolTimeout,
-            ConnectionError,TimeoutError)):
-        return True
-    return getattr(error,'sqlstate',None) in {
-        '40001', '40P01', '55P03', '57014',  # 序列化、死锁、锁超时、语句超时
-    }
-
+    return retryable_mutation_error(error)
 
 def _checkpoint(context) -> None:
     context.checkpoint()
@@ -217,7 +210,7 @@ def _handle_claimed_bulk_mutation(context) -> OperationResult:
         def apply(chunk, parameters, *, conn):
             return _chunk_items(chunk, spec.callback(chunk, parameters, conn=conn))
         try:
-            items, reused, outcome = commands.execute_chunk(command_id,index,run_id=context.run_id,
+            items, reused, outcome = bulk_work.execute_chunk(command_id,index,run_id=context.run_id,
                 execution_id=context.execution_id,apply_chunk=apply,parameters=command['parameters'])
         except control_errors:
             raise
@@ -234,7 +227,7 @@ def _handle_claimed_bulk_mutation(context) -> OperationResult:
                 return [asdict(BulkItemResult(key, 'failed', reason, '当前分块执行失败',
                                               {'exception_type': error_type})) for key in chunk]
             try:
-                items, reused, outcome = commands.execute_chunk(command_id,index,run_id=context.run_id,
+                items, reused, outcome = bulk_work.execute_chunk(command_id,index,run_id=context.run_id,
                     execution_id=context.execution_id,apply_chunk=failure,parameters=command['parameters'],
                     outcome='failed' if reason=='bulk_chunk_failed' else 'handler_error')
             except control_errors:

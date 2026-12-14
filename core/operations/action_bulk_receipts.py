@@ -64,13 +64,12 @@ def accept_bulk_operation_action(
         commands.init()
         request_hash = hashlib.sha256(f"team-taskcenter-bulk:{request_key}".encode()).hexdigest()
         try:
-            with operation_task_store._connect() as conn:
-                command, _ = commands.create_command(
-                    operation="task_center_team_retry", request_key_hash=request_hash,
-                    payload_hash=action_service._team_bulk_payload_hash(action, task_ids),
-                    input_targets=task_ids, targets=task_ids, parameters={"action": action},
-                    chunk_size=1, duplicate_count=0, conn=conn,
-                )
+            command, _ = commands.create_inline_retry_command(
+                operation="task_center_team_retry", request_key_hash=request_hash,
+                payload_hash=action_service._team_bulk_payload_hash(action, task_ids),
+                input_targets=task_ids, targets=task_ids, parameters={"action": action},
+                chunk_size=1, duplicate_count=0,
+            )
         except ValueError as exc:
             if str(exc) != "idempotency_key_conflict":
                 raise
