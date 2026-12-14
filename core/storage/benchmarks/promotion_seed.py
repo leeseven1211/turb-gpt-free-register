@@ -5,6 +5,9 @@ import json
 from typing import Any, Sequence
 
 from .promotion_payload import OfferDefinition
+from sqlalchemy import func, insert, select
+from core.storage.orm.record_entities import AccountIdentity
+from core.storage.orm.session import orm_session
 
 _BENCHMARK_SCHEMA_PREFIX = "test_promotion_bench_"
 
@@ -90,15 +93,14 @@ def _seed_accounts(accounts: int, json_bytes: int, definitions: Sequence[OfferDe
                         data_json,
                     )
                 )
-            cur.executemany(
-                f"""INSERT INTO {table}
-                    (email,created_at,updated_at,archived,email_source,current_plan_type,
-                     plan_check_status,plan_check_ok,plus_promo_kind,plus_promo_eligible,
-                     plus_discount_eligible,plus_promo_discount_percentage,
-                     plus_promo_duration_num_periods,plus_promo_duration_period,data)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)""",
-                batch,
-            )
+            fields = ("email", "created_at", "updated_at", "archived", "email_source", "current_plan_type",
+                      "plan_check_status", "plan_check_ok", "plus_promo_kind", "plus_promo_eligible",
+                      "plus_discount_eligible", "plus_promo_discount_percentage",
+                      "plus_promo_duration_num_periods", "plus_promo_duration_period", "data")
+            values = [dict(zip(fields, (*row[:-1], json.loads(row[-1])))) for row in batch]
+            with orm_session(conn) as session:
+                session.execute(insert(AccountIdentity), values,
+                                execution_options={"render_nulls": True, "use_insertmanyvalues": False})
             rows_written += len(batch)
             if rows_written == accounts or rows_written % 10000 == 0:
                 print(json.dumps({"合成账号": rows_written}, ensure_ascii=False), flush=True)
@@ -106,13 +108,10 @@ def _seed_accounts(accounts: int, json_bytes: int, definitions: Sequence[OfferDe
         cur.execute(
             f"ANALYZE {postgres.qualified('account_promotion_offers')}"
         )
-        cur.execute(
-            f"SELECT COUNT(*) AS accounts, COUNT(*) FILTER (WHERE data ? 'account_promotions') AS with_json "
-            f"FROM {table}"
-        )
-        counts = cur.fetchone()
-        cur.execute(f"SELECT MIN(id), MAX(id) FROM {table}")
-        id_min, id_max = cur.fetchone()
+        with orm_session(conn) as session:
+            counts = session.execute(select(func.count(), func.count().filter(
+                AccountIdentity.data.has_key("account_promotions"))).select_from(AccountIdentity)).one()
+            id_min, id_max = session.execute(select(func.min(AccountIdentity.id), func.max(AccountIdentity.id))).one()
         if id_min != 1001 or id_max != 1000 + rows_written:
             raise RuntimeError(
                 f"合成账号 ID 未按 smoke 起点生成: min={id_min}, max={id_max}"

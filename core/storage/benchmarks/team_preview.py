@@ -14,37 +14,32 @@ def _seed(size):
     require_isolated()
     from core.storage import postgres, records
     from core.storage.teams import schema
+    from core.storage.orm.record_entities import AccountIdentity
+    from core.storage.orm.team_entities import TeamMember, TeamWorkspace
+    from core.storage.orm.session import orm_session
+    from sqlalchemy import Text, cast, column, func, insert, literal, select
+    from sqlalchemy.dialects.postgresql import JSONB
 
     records.init()
     print("合成基准：账号表初始化完成。", flush=True)
     schema.init()
     print("合成基准：Team 表初始化完成。", flush=True)
-    with postgres.connect() as conn, conn.cursor() as cur:
-        # 一次集合 INSERT 准备数据，不逐行初始化，也不放入认证材料。
-        cur.execute(
-            f"""INSERT INTO {postgres.qualified(records.ACCOUNTS.name)}
-                (id,email,created_at,updated_at,archived,email_source,data)
-                SELECT n,'team-preview-'||n||'@example.test',
-                       '2026-11-27T00:00:00','2026-11-27T00:00:00',false,'synthetic','{{}}'::jsonb
-                FROM generate_series(1,%s) n""",
-            (size + 1,),
-        )
-        cur.execute(
-            f"""INSERT INTO {postgres.qualified('team_workspaces')}
-                (id,workspace_id,manager_account_id,name,role,purchased_seats,
-                 confirmed_member_count,pending_invite_count,members_complete,invitations_complete,
-                 members_synced_at,invitations_synced_at,last_synced_at,last_sync_status,snapshot_sequence)
-                VALUES (1,'synthetic-preview-workspace',1,'合成基准 Team','owner',%s,
-                        1,0,true,true,now(),now(),now(),'success',1)""",
-            (size + 1,),
-        )
-        cur.execute(
-            f"""INSERT INTO {postgres.qualified('team_members')}
-                (team_id,identity_key,remote_user_id,email,account_id,role,membership_state,last_verified_at)
-                VALUES (1,'account:1','synthetic-manager','team-preview-1@example.test',1,'owner','joined',now())"""
-        )
-        for table in ("registered_accounts", "team_workspaces", "team_members", "team_invitations",
-                      "team_account_ownership"):
+    with postgres.connect() as conn, conn.cursor() as cur, orm_session(conn) as session:
+        series = func.generate_series(1, size + 1).table_valued(column("n")).render_derived()
+        fields = ("id", "email", "created_at", "updated_at", "archived", "email_source", "data")
+        source = select(series.c.n, literal("team-preview-") + cast(series.c.n, Text) + "@example.test",
+                        literal("2026-11-27T00:00:00"), literal("2026-11-27T00:00:00"),
+                        literal(False), literal("synthetic"), literal({}, type_=JSONB))
+        session.execute(insert(AccountIdentity).from_select(fields, source))
+        session.execute(insert(TeamWorkspace).values(id=1, workspace_id="synthetic-preview-workspace",
+            manager_account_id=1, name="合成基准 Team", role="owner", purchased_seats=size + 1,
+            confirmed_member_count=1, pending_invite_count=0, members_complete=True,
+            invitations_complete=True, last_sync_status="success", snapshot_sequence=1,
+            members_synced_at=func.now(), invitations_synced_at=func.now(), last_synced_at=func.now()))
+        session.execute(insert(TeamMember).values(team_id=1, identity_key="account:1",
+            remote_user_id="synthetic-manager", email="team-preview-1@example.test", account_id=1,
+            role="owner", membership_state="joined", last_verified_at=func.now()))
+        for table in ("registered_accounts", "team_workspaces", "team_members", "team_invitations", "team_account_ownership"):
             cur.execute("ANALYZE " + postgres.qualified(table))
     return [str(value) for value in range(2, size + 2)]
 
@@ -52,16 +47,22 @@ def _business_counts():
     require_isolated()
     from core.storage import postgres
 
-    tables = ("registered_accounts", "team_workspaces", "team_members", "team_invitations",
-              "team_join_requests", "team_join_request_items", "team_outbox", "team_account_ownership",
-              "team_auth_contexts", "team_request_receipts")
+    from core.storage.orm.session import orm_session
+    from core.storage.orm.record_entities import AccountIdentity
+    from core.storage.orm.team_entities import (TeamWorkspace, TeamMember, TeamInvitation, TeamJoinRequest, TeamJoinItem,
+                                                 TeamOutbox, TeamOwnership, TeamReceipt)
+    from core.storage.orm.domain_entities import TeamAuthContext
+    from sqlalchemy import func, select
+    models = {"registered_accounts": AccountIdentity, "team_workspaces": TeamWorkspace, "team_members": TeamMember,
+              "team_invitations": TeamInvitation, "team_join_requests": TeamJoinRequest,
+              "team_join_request_items": TeamJoinItem, "team_outbox": TeamOutbox, "team_account_ownership": TeamOwnership,
+              "team_auth_contexts": TeamAuthContext, "team_request_receipts": TeamReceipt}
     counts = {}
-    with postgres.connect() as conn, conn.cursor() as cur:
-        for name in tables:
-            cur.execute("SELECT to_regclass(%s)", (postgres.qualified(name),))
-            if cur.fetchone()[0] is not None:
-                cur.execute("SELECT count(*) FROM " + postgres.qualified(name))
-                counts[name] = cur.fetchone()[0]
+    with postgres.connect() as conn, orm_session(conn) as session:
+        for name, model in models.items():
+            # 目录探针继续兼容历史 schema 中尚未建立的可选表。
+            if session.execute(select(func.to_regclass(postgres.qualified(name)))).scalar() is not None:
+                counts[name] = int(session.scalar(select(func.count()).select_from(model)))
     return counts
 
 @contextmanager

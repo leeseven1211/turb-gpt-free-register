@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 from typing import Any, Sequence
+from sqlalchemy import Integer, cast, distinct, func, select
+from core.storage.orm.record_entities import AccountIdentity as Account
+from core.storage.orm.session import orm_session
+from .entities import PromotionOffer as Offer
 
 
 def _old_ids(values: Sequence[str]) -> list[int]:
@@ -85,19 +89,14 @@ def _actual_offer_truth() -> dict[str, set[int]]:
     require_isolated()
     from core.storage import postgres
 
-    accounts = postgres.qualified("registered_accounts")
-    offers = postgres.qualified("account_promotion_offers")
-    with postgres.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT p.offer_key, (a.data->>'account_ordinal')::integer
-                  FROM {offers} p
-                  JOIN {accounts} a ON a.id = p.account_id
-                 GROUP BY p.offer_key, a.data->>'account_ordinal'
-                 ORDER BY p.offer_key, 2"""
-        )
+    ordinal_text = Account.data["account_ordinal"].astext
+    ordinal = cast(ordinal_text, Integer)
+    statement = select(Offer.offer_key, ordinal).join(Account, Account.id == Offer.account_id).group_by(
+        Offer.offer_key, ordinal_text).order_by(Offer.offer_key, ordinal)
+    with postgres.connect() as conn, orm_session(conn) as session:
         truth: dict[str, set[int]] = {}
-        for key, ordinal in cur.fetchall():
-            truth.setdefault(str(key), set()).add(int(ordinal))
+        for key, value in session.execute(statement):
+            truth.setdefault(str(key), set()).add(int(value))
         return truth
 
 
@@ -106,14 +105,10 @@ def _account_ordinal_ids() -> dict[int, int]:
     require_isolated()
     from core.storage import postgres
 
-    accounts = postgres.qualified("registered_accounts")
-    with postgres.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT id, (data->>'account_ordinal')::integer
-                  FROM {accounts}
-                 WHERE data ? 'account_ordinal'"""
-        )
-        return {int(ordinal): int(account_id) for account_id, ordinal in cur.fetchall()}
+    statement = select(Account.id, cast(Account.data["account_ordinal"].astext, Integer)).where(
+        Account.data.has_key("account_ordinal"))
+    with postgres.connect() as conn, orm_session(conn) as session:
+        return {int(ordinal): int(account_id) for account_id, ordinal in session.execute(statement)}
 
 
 def _explain(sql: str, params: Sequence[Any]) -> Any:
@@ -143,11 +138,11 @@ def projection_summary():
 
     from .isolation import require_isolated
     require_isolated()
-    with postgres.connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT offer_key, COUNT(DISTINCT account_id), COUNT(*) "
-                    f"FROM {postgres.qualified('account_promotion_offers')} GROUP BY offer_key ORDER BY offer_key")
+    statement = select(Offer.offer_key, func.count(distinct(Offer.account_id)), func.count()).group_by(
+        Offer.offer_key).order_by(Offer.offer_key)
+    with postgres.connect() as conn, orm_session(conn) as session:
         return [{"offer_key": str(row[0]), "accounts": int(row[1]), "rows": int(row[2])}
-                for row in cur.fetchall()]
+                for row in session.execute(statement)]
 
 
 def old_ids(values: Sequence[str]):
