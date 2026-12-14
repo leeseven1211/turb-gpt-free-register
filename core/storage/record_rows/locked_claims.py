@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from core.storage import records
 from core.storage.record_tables.spec import TableSpec
 
 
@@ -17,6 +16,8 @@ def claim_next_row(
     conn=None,
 ) -> dict | None:
     """用 ``FOR UPDATE SKIP LOCKED`` 原子领取一个符合条件的最早记录。"""
+    from core.storage import records
+
     spec = records._resolve(table)
     records.init()
     sets, set_args = records._build_set_clause(spec, changes, partial=True)

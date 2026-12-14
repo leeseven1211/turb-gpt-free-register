@@ -5,7 +5,6 @@ from typing import Any, Iterable
 
 from sqlalchemy import delete, update
 
-from core.storage import records
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.record_statements import patch_values, row_session, trusted_clause
 from core.storage.record_tables.spec import TableSpec
@@ -27,6 +26,8 @@ def patch_rows_where(
     conn=None,
 ) -> int:
     """按既有可信谓词更新集合，返回准确命中数。"""
+    from core.storage import records
+
     spec = records._resolve(table)
     records.init()
     with row_session(conn) as session:
@@ -43,6 +44,8 @@ def patch_rows_where_returning(
     id_only: bool = False,
 ) -> list[dict]:
     """返回真正命中的业务行；ID 投影不加载 JSONB 或合并业务字段。"""
+    from core.storage import records
+
     spec = records._resolve(table)
     records.init()
     model = record_model(spec)
@@ -62,6 +65,8 @@ def delete_rows_where_returning(
     conn=None,
 ) -> list[dict]:
     """删除命中行并在同一条 SQL 中返回删除前内容。"""
+    from core.storage import records
+
     spec = records._resolve(table)
     records.init()
     model = record_model(spec)
