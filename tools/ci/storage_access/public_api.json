@@ -833,6 +833,7 @@
       "SettlementDomain"
     ],
     "core.storage.operations.errors": [
+      "RETRYABLE_ROLLBACKS",
       "classify_settlement_failure",
       "duplicate_active_account_error",
       "has_sqlstate",
@@ -934,6 +935,7 @@
       "enqueue"
     ],
     "core.storage.operations.retry_work": [
+      "RetryWaveConflict",
       "RetryWork",
       "legacy_refresh_scope",
       "retry_scope",
