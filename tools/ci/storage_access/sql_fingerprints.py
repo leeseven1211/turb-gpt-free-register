@@ -47,7 +47,7 @@ def owner_fingerprint(scope, tree, root: Path | None, module: str, sources=None,
             for candidate in other.body:
                 if symbol in _names(candidate) and not isinstance(candidate, ast.ClassDef):
                     queue.append((package, other, candidate, False))
-    normalized = sorted(dependencies, key=lambda node: ast.dump(node, include_attributes=False))
+    normalized = sorted(dependencies, key=fingerprint)
     return fingerprint(ast.Module(body=normalized, type_ignores=[]))
 
 
