@@ -74,3 +74,31 @@ def replace_child_identity_data(child_run, child_data):
     require_isolated()
     with common._connect() as conn:
         conn.execute(f"UPDATE {common._table('operation_runs')} SET data=%s WHERE id=%s", (Jsonb(child_data), child_run))
+
+
+def diagnostic_index_rows():
+    """提供诊断索引的离线元数据，用于逐键校验。"""
+    from core.storage.migrations.operation_diagnostic_indexes import INDEX_PATHS
+
+    return [
+        dict(
+            name=name, valid=True, index_ready=True, target_matches=True,
+            definition=f"CREATE INDEX {name} ON test.operation_runs USING btree "
+                       f"((diagnostic #>> '{{{path}}}'::text[]), task_id, run_no DESC, id DESC) WHERE diagnostic IS NOT NULL",
+            predicate='(diagnostic IS NOT NULL)', method='btree', key_count=4, attribute_count=4,
+            unique=False, exclusion=False,
+            keys=[f"(diagnostic #>> '{{{path}}}'::text[])", 'task_id', 'run_no', 'id'],
+            options=[0, 0, 3, 3],
+        )
+        for name, path in INDEX_PATHS.items()
+    ]
+
+
+def inspect_diagnostic_index_rows(rows):
+    """通过离线游标调用实际索引检查器，不建立数据库连接。"""
+    from unittest.mock import Mock
+    from core.storage.migrations.operation_diagnostic_indexes import inspect_indexes
+
+    cur = Mock()
+    cur.fetchall.return_value = rows
+    return inspect_indexes(cur)
