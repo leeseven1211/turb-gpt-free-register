@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import stat
 import tempfile
 from pathlib import Path
@@ -12,6 +11,7 @@ import pytest
 
 from core.kernels.rust import sentinel_rs
 from core.kernels.rust.sentinel_rs import bridge
+from tests.storage_support import native_device_facts
 
 
 def _snapshot():
@@ -33,14 +33,8 @@ def _bound_snapshot():
     }
 
 
-def _db(path):
-    with sqlite3.connect(path) as con:
-        con.execute("CREATE TABLE accounts(id INTEGER,email TEXT,password TEXT,access_token TEXT,totp_secret TEXT,cookies TEXT,status TEXT)")
-        con.execute("INSERT INTO accounts VALUES(1,'fixture@example.test','pw','at','','','registered')")
-
-
 def test_read_accounts_preserves_the_native_sidecar_on_failure_salvage(tmp_path):
-    _db(tmp_path / "accounts.db")
+    native_device_facts.create_native_accounts(tmp_path / "accounts.db")
     snapshot = _snapshot()
     (tmp_path / "device_snapshot.json").write_text(json.dumps(snapshot))
     account = bridge.read_accounts(tmp_path / "accounts.db")[0]
@@ -50,17 +44,7 @@ def test_read_accounts_preserves_the_native_sidecar_on_failure_salvage(tmp_path)
 def test_registration_consumes_jsonl_snapshot_before_sqlite_result(tmp_path, monkeypatch):
     snapshot = _snapshot()
     script = tmp_path / "native"
-    script.write_text(
-        "#!/usr/bin/env python3\nimport json,os,sys,sqlite3\n"
-        "print(json.dumps({'type':'ready','data':{}}),flush=True)\n"
-        "sys.stdin.readline()\n"
-        f"print(json.dumps({{'type':'device_snapshot','data':{snapshot!r}}}),flush=True)\n"
-        "db=sys.argv[sys.argv.index('--db')+1]\n"
-        "con=sqlite3.connect(db)\n"
-        "con.execute('CREATE TABLE accounts(id INTEGER,email TEXT,password TEXT,access_token TEXT,totp_secret TEXT,cookies TEXT,status TEXT)')\n"
-        "con.execute(\"INSERT INTO accounts VALUES(1,'fixture@example.test','pw','at','','','registered')\")\n"
-        "con.commit()\n",
-    )
+    native_device_facts.write_native_executable(script, snapshot)
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     request = bridge.BridgeRequest(
         email="fixture@example.test", proxy="proxy", code_url="http://mail.invalid",
@@ -165,7 +149,7 @@ def test_registration_cleanup_preserves_a_replaced_workdir(tmp_path):
 
 
 def test_salvage_rejects_python_placeholder_as_native_registration_evidence(tmp_path):
-    _db(tmp_path / "accounts.db")
+    native_device_facts.create_native_accounts(tmp_path / "accounts.db")
     placeholder = {
         "capture_kind": "registration", "operation": "registration",
         "profile_driver": "sentinel_rs", "profile_source": "local_placeholder",
@@ -215,7 +199,7 @@ def _strict_refresh(snapshot, *, persist_session=False, returned_device_id="sour
 
 
 def test_strict_private_session_keeps_raw_profile_and_loader_source_for_fenced_writeback():
-    from core.storage.accounts import device_snapshots, password_recovery
+    from core.storage.accounts import password_recovery
 
     snapshot = _bound_snapshot()
     result, _ = _strict_refresh(snapshot)
@@ -227,39 +211,22 @@ def test_strict_private_session_keeps_raw_profile_and_loader_source_for_fenced_w
         "device_id": snapshot["device_id"], "generator_version": snapshot["generator_version"],
         "emulation": snapshot["emulation"], "binding": snapshot["binding"],
     }
-    expected = password_recovery._normalize_device_replay_provenance(private["_registration_replay"], required=True)
-    owner = password_recovery._Owner(
-        email="fixture@example.test", account_id=7, purpose="manual",
-        operation_run_id=1, operation_execution_id="fixture-execution",
-    )
-    with mock.patch.object(device_snapshots, "load_registration_snapshot", return_value=snapshot), \
-        mock.patch.object(device_snapshots, "list_snapshot_metadata", return_value=[
-            {"id": snapshot["id"], "digest": snapshot["digest"]},
-        ]):
-        password_recovery._validate_protocol_session(private, result["session"], owner, expected)
+    expected = native_device_facts.expected_replay(private)
+    native_device_facts.validate_private_session(private, result["session"], snapshot, expected)
     private["browser_profile"]["user_agent"] = "changed-after-return"
     assert snapshot["raw_payload"]["user_agent"] == "raw-UA"
 
 
 def test_forged_strict_session_marker_cannot_replace_checkpoint_source():
-    from core.storage.accounts import device_snapshots, password_recovery
+    from core.storage.accounts import password_recovery
 
     snapshot = _bound_snapshot()
     result, _ = _strict_refresh(snapshot)
     private = result["_protocol_session"]
-    expected = password_recovery._normalize_device_replay_provenance(private.get("_registration_replay"), required=True)
+    expected = native_device_facts.expected_replay(private)
     private["_registration_replay"]["snapshot_digest"] = "b" * 64
-    owner = password_recovery._Owner(
-        email="fixture@example.test", account_id=7, purpose="manual",
-        operation_run_id=1, operation_execution_id="fixture-execution",
-    )
-    with mock.patch.object(device_snapshots, "load_registration_snapshot", return_value=snapshot), \
-        mock.patch.object(device_snapshots, "list_snapshot_metadata", return_value=[
-            {"id": snapshot["id"], "digest": snapshot["digest"]},
-        ]):
-        with pytest.raises(password_recovery.PasswordRecoveryError, match="protocol_session_invalid"):
-            password_recovery._validate_protocol_session(private, result["session"], owner, expected)
-
+    with pytest.raises(password_recovery.PasswordRecoveryError, match="protocol_session_invalid"):
+        native_device_facts.validate_private_session(private, result["session"], snapshot, expected)
 
 def test_strict_cache_write_preserves_loader_marker_and_raw_structure():
     snapshot = _bound_snapshot()

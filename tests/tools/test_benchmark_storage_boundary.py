@@ -2,7 +2,8 @@
 import os
 from unittest import TestCase
 from unittest.mock import patch
-from core.storage.benchmarks import isolation, performance_seed, promotion_reads
+from core.storage.benchmarks import isolation
+from tests.storage_support import benchmark_boundary_probes as boundary_probes
 from tools.benchmarks import benchmark_account_promotions as promotion
 from tools.benchmarks import test_performance as performance
 
@@ -24,17 +25,11 @@ class BenchmarkStorageBoundaryTests(TestCase):
                     patch.object(isolation.postgres, 'connect') as connection, \
                     patch.dict(os.environ, environment, clear=True):
                 with self.assertRaises(RuntimeError):
-                    performance_seed._seed_accounts(rows=1, record_store=None, postgres_store=None)
+                    boundary_probes.seed_target()
                 connection.assert_not_called()
 
     def test_direct_benchmark_reads_also_reject_business_targets(self):
-        calls = (
-            lambda: promotion_reads._old_ids(()), lambda: promotion_reads._new_ids(()),
-            lambda: promotion_reads._old_count(()), lambda: promotion_reads._new_count(()),
-            lambda: promotion_reads._old_facets(()), lambda: promotion_reads._new_facets(()),
-            promotion_reads._actual_offer_truth, promotion_reads._account_ordinal_ids,
-            lambda: promotion_reads._explain('synthetic', ()),
-        )
+        calls = boundary_probes.read_probes()
         with patch.object(isolation.postgres, 'database_url', return_value='host=127.0.0.1 dbname=turb_test'), \
                 patch.object(isolation.postgres, 'schema_name', return_value='public'), \
                 patch.object(isolation.postgres, 'connect') as connection:
@@ -44,12 +39,11 @@ class BenchmarkStorageBoundaryTests(TestCase):
             connection.assert_not_called()
 
     def test_team_sql_audit_and_business_fences_restore_all_hooks(self):
-        import psycopg
         from tools.benchmarks.team_join_preview import _read_audit
         from core.teams.remote import TeamRemoteAdapter
         from core.storage.teams import schema
         from tests.storage_support import benchmark_audit
-        with patch.object(psycopg.Cursor, 'execute') as original:
+        with boundary_probes.mock_cursor_execute() as original:
             with _read_audit() as state:
                 benchmark_audit.reads()
                 self.assertEqual(state['queries'], 2)
@@ -59,9 +53,9 @@ class BenchmarkStorageBoundaryTests(TestCase):
                 with self.assertRaises(AssertionError):
                     TeamRemoteAdapter._request(None)
                 with self.assertRaises(AssertionError):
-                    schema.init()
+                    boundary_probes.initialize_team_schema()
                 self.assertEqual(state['external_boundary_calls'], 1)
-            self.assertIs(psycopg.Cursor.execute, original)
+            self.assertIs(boundary_probes.cursor_hook(), original)
             self.assertEqual(original.call_count, 2)
 
     def test_safe_conninfo_and_schema_are_accepted(self):

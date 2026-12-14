@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from core.operations import concurrency, operation_run_dispatcher, settlement, task_gateway
 from core.operations.executor import AccountOperationExecutor, executor
-from core.storage.operations import common, permits, settlements
+from tests.storage_support.ancillary_task_facts import default_settlement_domain
 
 
 LIFECYCLE_DEFAULTS = (
@@ -24,11 +24,13 @@ LIFECYCLE_DEFAULTS = (
 _RETAINED_NATIVE_FIXTURES = {}
 
 
+from tests.storage_support.native_settlement_readback import NativeSettlementReadback
+
 class NativeSettlementAbort(KeyboardInterrupt):
     """Abort a native test stage while retaining its original dependencies."""
 
 
-class NativeSettlementFixture:
+class NativeSettlementFixture(NativeSettlementReadback):
     """Own one real carrier until callbacks, durable tails and permits close."""
 
     def __init__(self, *, domain=None, timeout=10.0):
@@ -59,7 +61,7 @@ class NativeSettlementFixture:
         assert not task_gateway.dependency_dispatcher_status()["alive"]
         self._assert_executor_idle()
         if self.domain is None:
-            self.domain = permits._settlement_domain()
+            self.domain = default_settlement_domain()
         self._isolated = True
         for name, value in LIFECYCLE_DEFAULTS:
             fresh = value.copy() if isinstance(value, (dict, set)) else value
@@ -251,142 +253,5 @@ class NativeSettlementFixture:
             with self._condition:
                 self._condition.wait(min(.01, max(0.0, deadline - time.monotonic())))
 
-    def _cleanup_counts(self, deadline, *, execution=None):
-        selector = "domain_id=%s"
-        params = (self.domain.domain_id,)
-        if execution is not None:
-            selector += " AND permit_id=%s AND execution_id=%s"
-            params += (execution.permit_id, execution.execution_id)
-        with common.settlement_scope(self.domain, deadline=deadline), common._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT state,count(*) AS n FROM {common._table('operation_settlement_cleanup')} "
-                f"WHERE {selector} AND state NOT IN ('done','superseded') GROUP BY state",
-                params,
-            )
-            counts = {row["state"]: int(row["n"]) for row in cur.fetchall()}
-        assert not counts.get("reconciliation_required"), "native fixture cleanup requires reconciliation"
-        return counts
 
-    def _readback(self, deadline, *, executions=None, whole_domain=True):
-        executions = tuple(self.contexts.values()) if executions is None else executions
-        with common.settlement_scope(self.domain, deadline=deadline), common._connect() as conn, conn.cursor() as cur:
-            for execution in executions:
-                item = settlement.responsibility(execution)
-                assert item is not None and item.released and execution.released
-                assert not item.callback_active and item.callback_exited
-                cur.execute(
-                    f"SELECT permit_id,execution_id,run_id,released_at,metadata "
-                    f"FROM {permits._permit_table(self.domain.permit_schema)} "
-                    "WHERE permit_id=%s AND execution_id=%s",
-                    (execution.permit_id, execution.execution_id),
-                )
-                permit = cur.fetchone()
-                assert permit and permit["released_at"] is not None
-                assert int(permit["run_id"]) == int(execution.claimed_run["id"])
-                ticket = common._decode(permit["metadata"])["settlement_ticket"]
-                assert ticket == dict(execution.settlement_ticket)
-                assert item.intent is not None
-                with common.settlement_scope(self.domain, deadline=deadline, conn=conn):
-                    receipt = settlements.read_receipt(item.intent, domain=self.domain, deadline=deadline)
-                if item.receipt is not None:
-                    assert receipt is not None and receipt["transition_id"] == item.intent.transition_id
-                else:
-                    assert receipt is None and item.disposition is not None
-                    disposition = settlements.read_disposition(
-                        item.ticket, domain=self.domain, conn=conn, deadline=deadline,
-                    )
-                    assert disposition and disposition["disposition_kind"] == "live_superseded"
-                    result = disposition["result"]
-                    assert disposition["original_intent_committed"] is result["original_intent_committed"] is False
-                    assert result["transition_id"] == item.intent.transition_id
-                    assert result["request_digest"] == item.intent.request_digest
-                    assert result["lease_disposition"] == "exact_original_token_absent"
-                    for key in ("domain_id", "permit_id", "execution_id", "ticket_id", "run_id", "run_uuid"):
-                        assert str(disposition[key]) == str(item.intent.origin[key])
-                assert not settlements.cleanup_blocks_permit(
-                    execution.permit_id, execution.execution_id,
-                    domain=self.domain, conn=conn, deadline=deadline,
-                )
-                renewal = getattr(execution, "_permit_renewal", None)
-                if renewal is not None:
-                    assert renewal.release_confirmed and not renewal.thread.is_alive()
-                leases = [lease for lease, _ in item._leases]
-                leases.extend(cleanup.handle for cleanup in item._cleanups
-                              if isinstance(cleanup.handle, task_gateway.OperationLease))
-                for lease in leases:
-                    assert lease.released
-                    assert lease.join(deadline=deadline)
-                    assert not lease._heartbeat_thread.is_alive()
-                    cur.execute(
-                        f"SELECT 1 FROM {common._table('account_operation_leases')} "
-                        "WHERE run_id=%s AND lease_token=%s",
-                        (lease.run_id, lease.token),
-                    )
-                    assert cur.fetchone() is None
-            if whole_domain:
-                cur.execute(
-                    f"SELECT count(*) AS n FROM {permits._permit_table(self.domain.permit_schema)} "
-                    "WHERE released_at IS NULL",
-                )
-                assert cur.fetchone()["n"] == 0
-        if whole_domain:
-            assert not self._cleanup_counts(deadline)
-
-
-def install_native_settlement_fixture(test_case, *, timeout=10.0):
-    """Call after native schema init; register cleanup after log/schema patches."""
-    fixture = NativeSettlementFixture(timeout=timeout)
-    fixture._test_case = test_case
-    test_case.settlement_fixture = fixture
-    test_class = type(test_case)
-    if "_native_settlement_owners" not in test_class.__dict__:
-        test_class._native_settlement_owners = []
-    test_class._native_settlement_owners.append(test_case)
-
-    def schema_guard():
-        for owner in test_class._native_settlement_owners:
-            owned_fixture = owner.settlement_fixture
-            if not owned_fixture._closed or owned_fixture._blocked_cleanups or id(owner) in _RETAINED_NATIVE_FIXTURES:
-                raise NativeSettlementAbort("native settlement remains owned; schema cleanup refused")
-
-    test_class._native_settlement_before_schema_use = staticmethod(schema_guard)
-
-    def after_run(stack, directory):
-        if fixture._closed and not fixture._blocked_cleanups:
-            return
-        # Strong module retention outlives unittest's instance references.
-        # Detach only tempfile's automatic finalizer; actual cleanup remains
-        # on the retained ExitStack for an explicitly proven later closure.
-        directory._finalizer.detach()
-        test_case._native_retained_export_scope = (stack, directory)
-        _RETAINED_NATIVE_FIXTURES[id(test_case)] = test_case
-        raise NativeSettlementAbort("native settlement remains owned; test stage aborted")
-
-    test_case._native_settlement_after_run = after_run
-    original_add_cleanup = test_case.addCleanup
-
-    def guarded_cleanup(function, *args, **kwargs):
-        def after_settlement():
-            try:
-                fixture.close()
-            except BaseException:
-                fixture._blocked_cleanups.append((function, args, kwargs))
-                raise
-            return function(*args, **kwargs)
-        return after_settlement
-
-    # unittest continues through every cleanup after one failure. Guard both
-    # already-registered dependencies and later test-body cleanups so none can
-    # restore schemas/logs/mocks while an original native actor remains.
-    test_case._cleanups[:] = [
-        (guarded_cleanup(function, *args, **kwargs), (), {})
-        for function, args, kwargs in test_case._cleanups
-    ]
-
-    def add_cleanup(function, *args, **kwargs):
-        original_add_cleanup(guarded_cleanup(function, *args, **kwargs))
-
-    test_case.addCleanup = add_cleanup
-    test_case.addCleanup(fixture.close)
-    fixture.start()
-    return fixture
+from tests.support_settlement_install import install_native_settlement_fixture

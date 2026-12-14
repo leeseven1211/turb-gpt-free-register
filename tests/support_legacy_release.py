@@ -7,18 +7,19 @@ import time
 from unittest.mock import patch
 
 from core.operations import concurrency, permit_lifecycle
-from core.storage import postgres, registration
-from core.storage.operations import permits
+from core.storage import registration
 
 
 _RETAINED_LEGACY_FIXTURES = {}
 
 
+from tests.storage_support.legacy_release_readback import LegacyReleaseReadback
+
 class LegacyReleaseAbort(KeyboardInterrupt):
     """Abort before a still-owned actor loses its schema or log dependencies."""
 
 
-class LegacyReleaseFixture:
+class LegacyReleaseFixture(LegacyReleaseReadback):
     def __init__(self, *, timeout=10.0):
         self.timeout = float(timeout)
         self.contexts = {}
@@ -128,29 +129,6 @@ class LegacyReleaseFixture:
             assert len(self.contexts) == 1, "exactly one original admission required"
             return next(iter(self.contexts.values()))
 
-    def _permit_row(self, context, deadline):
-        from psycopg.rows import dict_row
-        url, schema = self._domains[(context.permit_id, context.execution_id)]
-        assert (context._domain_url, context.domain_schema) == (url, schema), "legacy domain changed"
-        with postgres.connect(url, row_factory=dict_row, deadline=deadline) as conn:
-            conn.execute("SET TRANSACTION READ ONLY")
-            return conn.execute(
-                f"SELECT permit_id,execution_id,execution_key,run_id,released_at "
-                f"FROM {permits._permit_table(schema)} "
-                "WHERE permit_id=%s AND execution_id=%s",
-                (context.permit_id, context.execution_id),
-            ).fetchone()
-
-    def _run_row(self, record, deadline):
-        from psycopg.rows import dict_row
-        url, schema = self._domains[record["_context_key"]]
-        table = f"{postgres.quote_identifier(schema)}.registration_runs"
-        with postgres.connect(url, row_factory=dict_row, deadline=deadline) as conn:
-            conn.execute("SET TRANSACTION READ ONLY")
-            return conn.execute(
-                f"SELECT id,attempt_id,job_id,execution_id FROM {table} WHERE id=%s AND execution_id=%s",
-                (record["id"], record["execution_id"]),
-            ).fetchone()
 
     def _readback(self, context, deadline):
         key = (context.permit_id, context.execution_id)

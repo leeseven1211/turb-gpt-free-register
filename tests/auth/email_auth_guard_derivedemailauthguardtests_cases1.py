@@ -17,7 +17,7 @@ from core.storage.email import address_allocations as store
 from tests.support_pg import PostgresTestCase
 
 
-from tests.storage_support import ancillary_record_facts
+from tests.storage_support import ancillary_record_facts, ancillary_faults
 
 
 class DerivedEmailAuthGuardTestsCases1:
@@ -180,7 +180,7 @@ except OtpLeaseBusy:
 
     def test_heartbeat_loss_prevents_accepting_remote_result_and_cleans_context(self):
         sessions = []
-        with patch.object(guard, "HEARTBEAT_SECONDS", 0.01), patch.object(store, "renew_otp_lease", side_effect=store.StaleOtpFence("资格失效")):
+        with patch.object(guard, "HEARTBEAT_SECONDS", 0.01), ancillary_faults.stale_otp_heartbeat():
             with self.assertRaises(store.StaleOtpFence):
                 with guard.email_auth_session(self.email) as session:
                     sessions.append(session)

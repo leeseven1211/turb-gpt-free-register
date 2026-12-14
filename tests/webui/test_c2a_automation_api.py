@@ -3,10 +3,11 @@ import hashlib
 from unittest.mock import patch
 
 from config import c2a as c2a_config
-from core import operation_task_store
+from core.storage.operations import store as operation_task_store
 from core.integrations.c2a import client, monitor
 from core.operations import task_gateway
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import ancillary_operations
 from webui.app import create_app
 
 
@@ -39,7 +40,7 @@ class C2AAutomationApiTests(PostgresTestCase):
         self.assertTrue(response.json["ok"])
         self.assertTrue(response.json["accepted"])
         self.assertEqual("queued", response.json["status"])
-        run = operation_task_store.get_run(response.json["run_id"])
+        run = ancillary_operations.operation_run(response.json["run_id"])
         self.assertEqual(response.json["task_id"], run["task_id"])
         self.assertEqual("c2a_scan", run["task_type"])
         self.assertEqual(hashlib.sha256(base.encode()).hexdigest(), run["data"]["backend_identity"])

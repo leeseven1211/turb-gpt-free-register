@@ -7,6 +7,7 @@ from cryptography.fernet import Fernet
 from core.storage import postgres
 from core.storage.migrations import session_device_profiles as sessions
 from tests.storage_support import script_devices as fixture
+from tests.storage_support import ancillary_faults
 from tests.support_pg import PostgresTestCase
 from tools.migrations import backfill_account_device_profiles as tool
 from tools.migrations import backfill_legacy_device_profiles as legacy
@@ -39,12 +40,7 @@ class DeviceMigrationStorageTests(PostgresTestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             tool.run(self.config, root/'manifest', root/'preview')
-            apply_one = sessions._apply_one
-            def fail_second(conn, config, candidate, cipher):
-                if candidate['account_id'] == 2:
-                    raise RuntimeError('synthetic failure')
-                return apply_one(conn, config, candidate, cipher)
-            with patch.object(sessions, '_apply_one', side_effect=fail_second):
+            with ancillary_faults.fail_second_device_migration():
                 with self.assertRaisesRegex(tool.BackfillError, 'database_apply_failed'):
                     tool.run(self.config, root/'manifest', root/'failed', apply=True)
             self.assertEqual(fixture.profiles(), [])

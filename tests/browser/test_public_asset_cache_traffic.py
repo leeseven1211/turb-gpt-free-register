@@ -11,6 +11,8 @@ from core.browser.asset_cache import PublicAssetCache
 from core.registration.debug import _RoxyTargetCollector
 
 
+from core.browser import traffic_payload
+
 class PublicAssetCacheTrafficTests(unittest.TestCase):
     def test_late_fulfill_confirmation_corrects_only_its_bytes_and_resource_details_once(self):
         from config import browser as browser_cfg
@@ -128,7 +130,7 @@ class PublicAssetCacheTrafficTests(unittest.TestCase):
         }
         opened = SimpleNamespace(profile_id="test-profile", debugger_address="127.0.0.1:9222")
         with patch.object(browser_traffic, "_new_roxy_collector", return_value=Mock()), patch.object(
-            browser_traffic.record_store, "upsert_row_by", return_value=81,
+            traffic_payload, "upsert_summary", return_value=81,
         ) as save, self.assertLogs("core.browser_traffic", level="INFO") as logs:
             capture = browser_traffic.RoxyTrafficCapture(opened, {"purpose": "token_refresh"})
             capture.set_public_asset_cache(cache)
@@ -143,7 +145,7 @@ class PublicAssetCacheTrafficTests(unittest.TestCase):
             capture.stop()
             capture.stop()
         save.assert_called_once()
-        payload = save.call_args.args[2]
+        payload = save.call_args.args[0]
         self.assertEqual(payload["upload_bytes"], 7)
         self.assertEqual(payload["download_bytes"], 53)
         self.assertEqual(payload["total_bytes"], 60)
@@ -163,7 +165,7 @@ class PublicAssetCacheTrafficTests(unittest.TestCase):
         self.assertIn("公共缓存诊断", " ".join(logs.output))
 
     def test_persistence_rechecks_fixed_enums_counts_and_reason_allowlist(self):
-        with patch.object(browser_traffic.record_store, "upsert_row_by", return_value=82) as save:
+        with patch.object(traffic_payload, "upsert_summary", return_value=82) as save:
             result = browser_traffic.persist_summary(summary_key="cache-reasons", summary={
                 "upload_bytes": 3, "download_bytes": 5,
                 "public_asset_cache": {
@@ -179,7 +181,7 @@ class PublicAssetCacheTrafficTests(unittest.TestCase):
                 },
             })
         self.assertEqual(result, 82)
-        payload = save.call_args.args[2]
+        payload = save.call_args.args[0]
         self.assertEqual(payload["total_bytes"], 8)
         diagnostics = payload["public_asset_cache"]
         self.assertEqual(diagnostics["mode"], "unknown")
@@ -201,13 +203,13 @@ class PublicAssetCacheTrafficTests(unittest.TestCase):
         cache.snapshot.return_value = ["private-secret"]
         opened = SimpleNamespace(profile_id="test-profile", debugger_address="127.0.0.1:9222")
         with patch.object(browser_traffic, "_new_roxy_collector", return_value=Mock()), patch.object(
-            browser_traffic.record_store, "upsert_row_by", return_value=83,
+            traffic_payload, "upsert_summary", return_value=83,
         ) as save:
             capture = browser_traffic.RoxyTrafficCapture(opened)
             capture.set_public_asset_cache(cache)
             capture.record_network({"url": "https://example.test/api", "encoded_data_length": 30})
             capture.stop()
-        payload = save.call_args.args[2]
+        payload = save.call_args.args[0]
         self.assertEqual(payload["download_bytes"], 30)
         self.assertEqual(payload["unknown_count"], 1)
         self.assertNotIn("private-secret", json.dumps(payload))
@@ -215,12 +217,12 @@ class PublicAssetCacheTrafficTests(unittest.TestCase):
     def test_capture_without_public_cache_keeps_existing_summary_shape(self):
         opened = SimpleNamespace(profile_id="test-profile", debugger_address="127.0.0.1:9222")
         with patch.object(browser_traffic, "_new_roxy_collector", return_value=Mock()), patch.object(
-            browser_traffic.record_store, "upsert_row_by", return_value=84,
+            traffic_payload, "upsert_summary", return_value=84,
         ) as save:
             capture = browser_traffic.RoxyTrafficCapture(opened)
             capture.record_network({"url": "https://example.test/api", "encoded_data_length": 30})
             capture.stop()
-        payload = save.call_args.args[2]
+        payload = save.call_args.args[0]
         self.assertEqual(payload["download_bytes"], 30)
         self.assertNotIn("public_asset_cache", payload)
 

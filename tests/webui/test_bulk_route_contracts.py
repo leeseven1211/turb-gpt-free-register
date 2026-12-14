@@ -4,6 +4,7 @@ from core.operations import task_gateway
 from core.operations.contracts import BulkItemResult
 from core.storage.operations import store as operation_store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import ancillary_operations
 from webui.app import create_app
 
 
@@ -37,9 +38,9 @@ class BulkRouteContractsTests(PostgresTestCase):
         first = 2**53 + 1
         command = self._submit(list(range(first, first + 5001)))
         execution_id = "bulk-route-test-worker"
-        run = operation_store.claim_run(command["run_id"], execution_id=execution_id, worker_pid=123)
-        context = task_gateway.OperationHandlerContext(run, execution_id=execution_id)
-        result = worker._handle_claimed_bulk_mutation(context)
+        run = ancillary_operations.claim_operation_run(command["run_id"], execution_id)
+        context = ancillary_operations.claimed_operation_context(run, execution_id)
+        result = ancillary_operations.handle_claimed_bulk_mutation(context)
         operation_store.finish_run(context.run_id, status=result.status, execution_id=execution_id)
         url = f"/api/bulk-mutations/{command['command_id']}"
 

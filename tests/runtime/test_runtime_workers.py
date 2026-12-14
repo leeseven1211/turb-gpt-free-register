@@ -8,6 +8,8 @@ from core.storage import runtime_workers as store
 from tests.storage_support.orm_runtime import statement_session
 
 
+from tests.storage_support import ancillary_runtime_actions as runtime_actions
+
 class Cursor:
     def __init__(self, connection):
         self.connection = connection
@@ -265,12 +267,12 @@ class WorkerStoreTests(unittest.TestCase):
     def test_bootstrap_is_explicit_and_requires_transaction(self):
         conn = Connection()
         with patch.object(store.postgres_store, '_guard_production_schema'):
-            store.ensure_tables(conn)
+            runtime_actions.bootstrap_runtime_worker(conn)
         self.assertEqual(len(conn.calls), 2)
         self.assertTrue(all(sql.startswith('CREATE') for sql, _ in conn.calls))
         conn.autocommit = True
         with self.assertRaisesRegex(ValueError, '^runtime_worker_transaction_required$'):
-            store.ensure_tables(conn)
+            runtime_actions.bootstrap_runtime_worker(conn)
 
     def test_db_exception_is_fixed_and_has_no_sensitive_text(self):
         with self.assertRaisesRegex(store.RuntimeWorkerStoreError, '^runtime_worker_database_unavailable$') as result:

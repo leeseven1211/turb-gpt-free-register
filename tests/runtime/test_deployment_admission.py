@@ -19,6 +19,12 @@ from webui.app import create_app
 from tests.storage_support import record_fixtures, runtime_state
 
 
+from tests.storage_support import ancillary_task_facts
+
+from tests.storage_support import ancillary_runtime_actions as runtime_actions
+
+from tests.storage_support import ancillary_operations
+
 class DeploymentAdmissionTests(PostgresTestCase):
     def setUp(self):
         super().setUp()
@@ -26,14 +32,10 @@ class DeploymentAdmissionTests(PostgresTestCase):
         self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.dict(os.environ, {"TURB_BROWSER_ENABLED": "false"}))
         self.stack.enter_context(patch.object(task_gateway, "notify_dispatch"))
-        from core import account_task_store
-        self.stack.enter_context(patch.object(account_task_store, "_SCHEMA", self.schema))
-        self.stack.enter_context(patch.object(account_task_store, "_READY_KEY", ""))
-        account_task_store.init()
+        self.stack.enter_context(ancillary_task_facts.isolated_legacy_schema(self.schema))
         # PostgresTestCase truncates the capability marker between methods.
         # Re-run startup migration despite the same-schema readiness cache.
-        operation.reset_ready()
-        operation.init()
+        ancillary_task_facts.initialize_operations(reset=True)
         self.account_id = record_fixtures.create_account({
             "email": "deployment@example.test", "access_token": "test-access-token",
             "extra_json": {"account_password": "test-password", "account_password_state": "confirmed"},
@@ -86,14 +88,14 @@ class DeploymentAdmissionTests(PostgresTestCase):
         ))
 
     def test_native_runtime_retry_checks_historical_browser_snapshot(self):
-        created = operation.create_runtime_task(
+        created = ancillary_task_facts.create_runtime_task(
             task_type="twofa_setup", account_id=self.account_id, email="deployment@example.test",
             source_system="webui_runtime", source_id="deployment-browser-retry",
             data={"steps": ["twofa"], "config_snapshot": {"twofa_driver": "browser"}},
         )
         operation.finish_run(created["run"]["id"], status="failed")
         task = operation.get_task(created["id"])
-        self.assert_browser_rejected(runtime._retry_native_runtime_task(task))
+        self.assert_browser_rejected(runtime_actions.retry_native_runtime_task(task))
         self.assertEqual(1, len(operation.get_task(created["id"])["runs"]))
 
     def test_capabilities_keep_protocol_live_check_and_report_deployment(self):
@@ -116,13 +118,13 @@ class DeploymentAdmissionTests(PostgresTestCase):
     def test_native_live_retry_rejects_browser_but_keeps_protocol_attempts(self):
         for driver in ("browser_roxy", "protocol_current"):
             with self.subTest(driver=driver):
-                created = operation.create_runtime_task(
+                created = ancillary_task_facts.create_runtime_task(
                     task_type="live_check", account_id=self.account_id, email="deployment@example.test",
                     data={"driver": driver, "config_snapshot": {"live_check_driver": driver}},
                 )
                 operation.finish_run(created["run"]["id"], status="failed")
                 task = operation.get_task(created["id"])
-                result = live._retry_live_check_operation(task)
+                result = runtime_actions.retry_live_check_operation(task)
                 if driver == "browser_roxy":
                     self.assert_browser_rejected(result)
                     self.assertEqual(1, len(operation.get_task(created["id"])["runs"]))
@@ -131,17 +133,17 @@ class DeploymentAdmissionTests(PostgresTestCase):
                     self.assertEqual(2, len(operation.get_task(created["id"])["runs"]))
 
     def test_native_token_refresh_retry_rejects_current_browser_fallback(self):
-        created = operation.create_runtime_task(
+        created = ancillary_task_facts.create_runtime_task(
             task_type="token_refresh", account_id=self.account_id, email="deployment@example.test",
         )
         operation.finish_run(created["run"]["id"], status="failed")
         with patch("config.proxy.LIVE_CHECK_ROXY_FALLBACK_ENABLED", True):
-            result = live._retry_token_refresh_operation(operation.get_task(created["id"]))
+            result = runtime_actions.retry_token_refresh_operation(operation.get_task(created["id"]))
         self.assert_browser_rejected(result)
         self.assertEqual(1, len(operation.get_task(created["id"])["runs"]))
 
     def test_codex_retry_checks_override_before_creating_attempt(self):
-        created = operation.create_runtime_task(
+        created = ancillary_task_facts.create_runtime_task(
             task_type="codex_retry", account_id=self.account_id, email="deployment@example.test",
         )
         operation.finish_run(created["run"]["id"], status="failed")
@@ -243,29 +245,29 @@ class DeploymentAdmissionTests(PostgresTestCase):
 
     def test_existing_browser_setup_queue_stops_before_remote_worker(self):
         fixture = install_native_settlement_fixture(self)
-        created = operation.create_runtime_task(
+        created = ancillary_task_facts.create_runtime_task(
             task_type="twofa_setup", account_id=self.account_id, email="deployment@example.test",
             source_system="webui_runtime", source_id="browser-setup-before-deployment-change",
             data={"steps": ["twofa"], "config_snapshot": {"twofa_driver": "browser"}},
         )
-        runtime._register_runtime_handlers()
+        runtime_actions.register_runtime_handlers()
         with patch.object(runtime.codex_retry_service, "run_twofa_worker", side_effect=AssertionError("不应执行浏览器操作")):
-            result = task_gateway._execute_operation_handler("twofa_setup", created["run"]["id"])
+            result = runtime_actions.execute_operation_handler("twofa_setup", created["run"]["id"])
             fixture.wait_for_run_released(int(created["run"]["id"]))
         self.assertEqual("failed", result["status"])
-        stored = operation.get_run(created["run"]["id"])
+        stored = ancillary_operations.operation_run(created["run"]["id"])
         self.assertEqual("browser_unavailable_on_deployment", stored["result_summary"].get("error_code"))
 
     def test_existing_browser_live_queue_stops_before_remote_worker(self):
         fixture = install_native_settlement_fixture(self)
-        created = operation.create_runtime_task(
+        created = ancillary_task_facts.create_runtime_task(
             task_type="live_check", account_id=self.account_id, email="deployment@example.test",
             data={"driver": "browser_roxy", "config_snapshot": {"live_check_driver": "browser_roxy"}},
         )
         live.register_operation_handlers()
         with patch.object(live, "_run_live_check", side_effect=AssertionError("不应执行浏览器操作")):
-            result = task_gateway._execute_operation_handler("live_check", created["run"]["id"])
+            result = runtime_actions.execute_operation_handler("live_check", created["run"]["id"])
             fixture.wait_for_run_released(int(created["run"]["id"]))
         self.assertEqual("failed", result["status"])
-        stored = operation.get_run(created["run"]["id"])
+        stored = ancillary_operations.operation_run(created["run"]["id"])
         self.assertEqual("browser_unavailable_on_deployment", stored["result_summary"].get("error_code"))

@@ -15,9 +15,11 @@ from core.maintenance import sentinel
 from core.runtime import process
 from core.storage import postgres
 from core.storage.email import butler_manual_imports as store
+from core.storage.email import butler_import_work, local_imports, butler_identity_reads
 from core.storage.operations import runtime as operations
 from core.storage.operations import sentinel_checks as queue
 from core.operations.task_gateway import OperationResult
+from tests.storage_support.ancillary_faults import offline_import_admission
 
 
 class Records(types.ModuleType):
@@ -98,7 +100,6 @@ class Records(types.ModuleType):
         return True
 
 
-
 class HandoffFixture(unittest.TestCase):
     def setUp(self):
         self.records = Records()
@@ -112,6 +113,7 @@ class HandoffFixture(unittest.TestCase):
             ConcurrencyPolicyError=type("ConcurrencyPolicyError", (Exception,), {}),
             AdmissionResult=lambda **kw: types.SimpleNamespace(context=None, **kw),
             admission_transaction=self.records.transaction,
+            admission_scope=lambda: offline_import_admission(self.records),
             active_execution_keys=lambda **kw: (),
             try_admit_and_claim=Mock(side_effect=AssertionError("unexpected permit acquisition")),
             execution_scope=lambda ctx: nullcontext(),
@@ -147,7 +149,9 @@ class HandoffFixture(unittest.TestCase):
             patch.object(email_config, "EMAIL_BUTLER_API_KEY", "fixture"),
             patch("core.storage.email.collections.insert_many", self.records.insert_many),
             patch.object(store, "record_store", self.records),
-            patch.object(manual, "record_store", self.records),
+            patch.object(butler_import_work, "records", self.records),
+            patch.object(butler_import_work, "insert_many", self.records.insert_many),
+            patch.object(local_imports, "_fixed_butler_profile", self.imports._fixed_butler_profile),
             patch.object(manual, "concurrency", self.concurrency),
             patch.object(manual, "current_owner", return_value={"pid": 123, "process_start": "fixture"}),
             patch.object(manual, "_DISPATCH_STOP", threading.Event()),
@@ -157,10 +161,8 @@ class HandoffFixture(unittest.TestCase):
             patch.object(manual, "_FINISHED_BATCH_EXECUTIONS", set()),
             patch.object(manual, "_OWNER_RELEASE_PENDING", {}),
             patch.object(manual, "_DISPATCH_ERROR", None),
-            patch.object(manual_v2, "record_store", self.records),
             patch.object(manual_v2, "concurrency", self.concurrency),
             patch.object(manual_v2, "v2", self.api),
-            patch.object(manual_v2, "imports", self.imports),
             patch.object(sentinel, "task_gateway", self.gateway),
             patch.object(sentinel, "_SERVICE", None),
             patch.object(sentinel, "_SERVICE_INSTANCES", {}),

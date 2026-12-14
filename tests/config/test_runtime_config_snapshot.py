@@ -8,9 +8,10 @@ from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
-from core.operations import concurrency
 from core.storage import runtime_config as store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import runtime_config_offline as config_offline
+from tests.storage_support import runtime_config_transactions as config_transactions
 
 
 class SnapshotChecks(unittest.TestCase):
@@ -19,68 +20,10 @@ class SnapshotChecks(unittest.TestCase):
         self.addCleanup(self.stack.close)
         self.cipher = Fernet(Fernet.generate_key())
         self.stack.enter_context(patch.object(store, '_cipher', return_value=self.cipher))
-        self.stack.enter_context(patch.object(store.postgres_store, 'qualified', side_effect=lambda name: name))
+        self.stack.enter_context(config_offline.unqualified_tables())
 
-    def connection(self, *, exists=True, metadata=None, values=None, corrupt=()):
-        cipher = self.cipher
-        encrypted = {key: ('corrupt' if key in corrupt else cipher.encrypt(value.encode()).decode())
-                     for key, value in (values or {}).items()}
-
-        class Cursor:
-            rows = []
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_):
-                return False
-
-            def execute(self, query, params=None):
-                statements.append((query, params))
-                if query.startswith('SELECT to_regclass'):
-                    self.rows = [{'relation': 'runtime_config_meta' if exists else None}]
-                elif query.startswith('SELECT active, revision'):
-                    self.rows = [metadata] if metadata else []
-                elif query.startswith('SELECT m.active, m.revision, v.key, v.value_encrypted'):
-                    if not metadata:
-                        # The real LEFT JOIN has no rows when the singleton
-                        # metadata row is absent.
-                        self.rows = []
-                        return
-                    active = bool(metadata['active'])
-                    revision = metadata['revision']
-                    selected = None if params is None else params[0]
-                    if not active or selected == []:
-                        joined = [None]
-                    else:
-                        keys = encrypted if selected is None else {
-                            key: encrypted[key] for key in set(selected) & set(encrypted)
-                        }
-                        joined = sorted(keys) or [None]
-                    self.rows = [
-                        {
-                            'active': active,
-                            'revision': revision,
-                            'key': key,
-                            'value_encrypted': encrypted[key] if key is not None else None,
-                        }
-                        for key in joined
-                    ]
-                else:
-                    raise AssertionError('unexpected SQL in read-only snapshot')
-
-            def fetchone(self):
-                return self.rows[0] if self.rows else None
-
-            def fetchall(self):
-                return self.rows
-
-        class Connection:
-            def cursor(self, **_):
-                return Cursor()
-
-        statements = []
-        return Connection(), statements
+    def connection(self, **options):
+        return config_offline.connection(self.cipher, **options)
 
     def test_absent_empty_meta_and_inactive_preserve_revision_without_cipher(self):
         for kwargs, expected, count in (({'exists': False}, (None, 0), 1),
@@ -89,27 +32,27 @@ class SnapshotChecks(unittest.TestCase):
             with self.subTest(kwargs=kwargs):
                 conn, statements = self.connection(**kwargs)
                 with patch.object(store, '_cipher', side_effect=AssertionError('inactive must not decrypt')):
-                    self.assertEqual(expected, store.read_snapshot(conn=conn))
+                    self.assertEqual(expected, conn.read_snapshot())
                 self.assertEqual(count, len(statements))
 
     def test_active_empty_keys_returns_empty_without_cipher(self):
         conn, statements = self.connection(metadata={'active': True, 'revision': 9})
         with patch.object(store, '_cipher', side_effect=AssertionError('empty keys must not decrypt')):
-            self.assertEqual(({}, 9), store.read_snapshot(conn=conn, keys=()))
+            self.assertEqual(({}, 9), conn.read_snapshot(keys=()))
         self.assertEqual(2, len(statements))
 
     def test_selection_decrypts_only_requested_keys_and_reads_metadata_once(self):
         conn, statements = self.connection(metadata={'active': True, 'revision': 9},
             values={'A': ' 中文\n', 'B': 'corrupted unrelated'}, corrupt=('B',))
-        self.assertEqual(({'A': ' 中文\n'}, 9), store.read_snapshot(conn=conn, keys=('A', 'MISSING', 'A')))
+        self.assertEqual(({'A': ' 中文\n'}, 9), conn.read_snapshot(keys=('A', 'MISSING', 'A')))
         self.assertEqual(2, len(statements))
-        self.assertEqual(['A', 'MISSING'], statements[-1][1][0])
-        self.assertEqual(1, sum(query.startswith('SELECT m.active, m.revision') for query, _ in statements))
+        self.assertEqual(['A', 'MISSING'], statements.last_keys)
+        self.assertEqual(1, statements.snapshot_reads)
 
     def test_selected_corruption_keeps_sanitized_failure(self):
         conn, _ = self.connection(metadata={'active': True, 'revision': 9}, values={'A': 'private'}, corrupt=('A',))
         with self.assertRaises(store.RuntimeConfigStoreError) as caught:
-            store.read_snapshot(conn=conn, keys=('A',))
+            conn.read_snapshot(keys=('A',))
         self.assertEqual('decryption_failed', caught.exception.code)
         self.assertNotIn('private', str(caught.exception))
 
@@ -117,16 +60,13 @@ class SnapshotChecks(unittest.TestCase):
         for active, expected in ((False, None), (True, {'A': ''})):
             conn, _ = self.connection(metadata={'active': active, 'revision': 4}, values={'A': ''})
             with self.subTest(active=active):
-                self.assertEqual(expected, store.read_values(conn=conn))
-                self.assertEqual(4, store.current_revision(conn=conn))
+                self.assertEqual(expected, conn.read_values())
+                self.assertEqual(4, conn.current_revision())
 
     def test_context_connection_is_respected_without_opening_a_new_connection(self):
         conn, _ = self.connection(metadata={'active': True, 'revision': 3}, values={'A': 'transaction candidate'})
-        token = store._CURRENT_CONNECTION.set(conn)
-        try:
+        with conn.bound():
             self.assertEqual(({'A': 'transaction candidate'}, 3), store.read_snapshot())
-        finally:
-            store._CURRENT_CONNECTION.reset(token)
 
     def test_policy_keeps_default_and_migration_semantics_with_two_queries(self):
         cases = [(False, {}, False, 2), (True, {}, True, 2),
@@ -134,7 +74,7 @@ class SnapshotChecks(unittest.TestCase):
         for active, values, migration, sql_count in cases:
             with self.subTest(active=active, values=values):
                 conn, statements = self.connection(metadata={'active': active, 'revision': 5}, values=values)
-                parsed, revision, required = concurrency._policy(conn)
+                parsed, revision, required = conn.policy()
                 self.assertEqual(5, revision)
                 self.assertIs(required, migration)
                 self.assertGreater(parsed['GLOBAL_TASK_WORKERS'], 0)
@@ -159,9 +99,9 @@ class SnapshotPostgresTests(PostgresTestCase):
     def test_transaction_snapshot_keeps_rollback_and_current_revision_contract(self):
         store.write_values({'A': 'original'}, activate=True)
         with self.assertRaisesRegex(ValueError, 'rollback candidate'):
-            with store.transaction() as conn:
-                store.write_values({'A': 'candidate'}, conn=conn)
-                self.assertEqual(({'A': 'candidate'}, 2), store.read_snapshot(conn=conn))
+            with config_transactions.transaction() as conn:
+                conn.write_values({'A': 'candidate'})
+                self.assertEqual(({'A': 'candidate'}, 2), conn.read_snapshot())
                 self.assertEqual(({'A': 'candidate'}, 2), store.read_snapshot())
                 raise ValueError('rollback candidate')
         self.assertEqual(({'A': 'original'}, 1), store.read_snapshot())
