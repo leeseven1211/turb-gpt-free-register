@@ -9,6 +9,8 @@ import pytest
 @pytest.mark.parametrize("module", [
     "postgres_connections", "postgres_guards", "legacy_snapshots",
     "legacy_job_projection", "legacy_domain_exports", "accounts.manual_import_materials",
+    "registration.bulk_retry_commands", "registration.retry_followup_queries",
+    "registration.retry_followup_candidates", "registration.retry_followup_commands",
 ])
 def test_storage_helper_can_be_imported_first(module):
     result = subprocess.run(
