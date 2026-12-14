@@ -166,7 +166,7 @@ def _rollback_unstarted_job(job_id: int, execution_id: str) -> bool:
     """Only this generation's not-yet-invoked callback may return to pending."""
     changed = admission_store.rollback_unstarted_job(job_id, execution_id)
     if changed:
-        db._sync_operation_job(int(job_id))
+        admission_store.sync_job_projection(int(job_id))
     return changed
 
 
@@ -193,7 +193,7 @@ def run_job(job_id: int, execute: Callable[[], object]):
                 _rollback_unstarted_job(job_id, context.execution_id)
                 return None
             # 读模型同步必须在准入事务提交之后，不持有准入锁等待另一连接。
-            db._sync_operation_job(int(job_id))
+            admission_store.sync_job_projection(int(job_id))
             if not scoped_claim_allowed(context):
                 _rollback_unstarted_job(job_id, context.execution_id)
                 return None

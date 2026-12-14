@@ -108,3 +108,13 @@ def test_admission_lock_accepts_finite_work_and_never_opens_connection():
     with patch.object(admission_work.permits, "admission_lock") as lock:
         concurrency.admission_lock(work, schema="test_boundary")
         lock.assert_called_once_with(connection, schema="test_boundary")
+
+
+def test_registration_projection_preserves_dynamic_legacy_replacement():
+    from core.storage import db_legacy
+    from core.storage.registration import admission
+
+    for marker in ("first", "second"):
+        with patch.object(db_legacy, "_sync_operation_job", return_value=marker) as sync:
+            assert admission.sync_job_projection(17) == marker
+            sync.assert_called_once_with(17)
