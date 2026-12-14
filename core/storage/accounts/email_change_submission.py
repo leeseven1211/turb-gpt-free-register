@@ -1,11 +1,14 @@
 """换邮批次的幂等读写和活动账号查询，复用调用方事务。"""
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 import json
 
 from psycopg.rows import dict_row
 
 from core.storage import records
+from core.storage.accounts.bulk_submission import SubmissionBatch, _submission_transaction
 from core.storage.operations import common
 
 
@@ -49,3 +52,35 @@ def save_result(conn, *, identity: str | None, fingerprint: str, result: dict) -
                 result["batch_id"],
             ),
         )
+
+
+class EmailChangeBatch(SubmissionBatch):
+    """邮箱换绑受理的请求幂等、活动占用和回执写入。"""
+
+    __slots__ = ()
+
+    def lock_and_read_request(self, identity):
+        return lock_and_read_request(self._connection(), identity)
+
+    def active_account_ids(self, account_ids, family):
+        return active_account_ids(self._connection(), account_ids, family)
+
+    def save_result(self, *, identity, fingerprint, result):
+        return save_result(self._connection(), identity=identity, fingerprint=fingerprint, result=result)
+
+
+@contextmanager
+def submission_scope():
+    with _submission_transaction() as conn:
+        batch = EmailChangeBatch(conn)
+        try:
+            yield batch
+        finally:
+            batch._close()
+
+
+def is_local_source(source: str) -> bool:
+    """只暴露来源支持性，避免换绑服务持有本地库存行表定义。"""
+    from core.storage.email.local_inventory import TABLES
+
+    return source in TABLES

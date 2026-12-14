@@ -7,7 +7,6 @@ import json
 import logging
 import re
 import threading
-from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -212,11 +211,9 @@ def persist_captured_snapshot(account_id: int, email: str, snapshot: dict, *, co
     if not account_id or not isinstance(snapshot, dict):
         return {"ok": False, "diagnostic": "device_snapshot_not_available"}
     try:
-        from core.storage.accounts.device_snapshots import save_snapshot
+        from core.storage.accounts.device_snapshots import save_captured_snapshot
 
-        # A caught SQL error must not leave a caller's account transaction aborted.
-        with conn.transaction() if conn is not None else nullcontext():
-            metadata = save_snapshot(account_id, email, snapshot, conn=conn)
+        metadata = save_captured_snapshot(account_id, email, snapshot, conn=conn)
         return {"ok": True, **metadata}
     except Exception as exc:
         cause = str(exc)

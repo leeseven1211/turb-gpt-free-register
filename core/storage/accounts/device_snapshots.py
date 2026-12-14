@@ -133,3 +133,9 @@ def list_snapshot_metadata(account_id: int, email: str, *, conn=None) -> list[di
         if snapshot is not None:
             result.append(_metadata(row, snapshot))
     return result
+
+
+def save_captured_snapshot(account_id: int, email: str, snapshot: dict, *, conn=None) -> dict:
+    """保存尽力而为的设备证据；失败只回滚调用方事务内的保存点。"""
+    with conn.transaction() if conn is not None else nullcontext():
+        return save_snapshot(account_id, email, snapshot, conn=conn)

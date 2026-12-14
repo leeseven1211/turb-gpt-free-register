@@ -61,7 +61,7 @@ def _normalized_address(address) -> str:
 
 
 def _deleted_addresses(cur, addresses: list[str]) -> set[str]:
-    from core.email.inventory import TABLES
+    from core.storage.email.local_inventory import TABLES
 
     if not addresses:
         return set()

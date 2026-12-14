@@ -15,23 +15,20 @@ def close_jobs_for_completed_account_tasks(*, limit: int = 50) -> int:
     2FA/套餐重跑是入队式执行：事务内即时收口，同时由定期对账修复历史
     成功但未触发回调的子任务。
     """
-    from core.storage import postgres
-    from psycopg.rows import dict_row
+    from core.storage.registration.completed_account_tasks import candidate_read_scope, reconcile_candidate
 
     global _COMPLETED_ACCOUNT_TASKS_CURSOR
-    if not postgres.enabled():
-        return 0
-    from core.storage.registration.completed_account_tasks import read_candidates, reconcile_candidate
-
     try:
-        with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        with candidate_read_scope() as reader:
+            if reader is None:
+                return 0
             candidate_limit = max(1, int(limit))
             cursor = _COMPLETED_ACCOUNT_TASKS_CURSOR
-            candidates = read_candidates(cur, after=cursor, limit=candidate_limit)
+            candidates = reader.read_after(cursor, limit=candidate_limit)
             if not candidates and cursor != (0, 0):
                 # 到尾部后只回绕一次，每轮仍最多处理 limit 个候选。
                 _COMPLETED_ACCOUNT_TASKS_CURSOR = (0, 0)
-                candidates = read_candidates(cur, after=(0, 0), limit=candidate_limit)
+                candidates = reader.read_after((0, 0), limit=candidate_limit)
             _COMPLETED_ACCOUNT_TASKS_CURSOR = candidates[-1][:2] if candidates else (0, 0)
     except Exception:
         logger.exception("[Service] 读取账号配置对账候选失败")

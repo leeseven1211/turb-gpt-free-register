@@ -6,6 +6,12 @@ from core.storage.operations.account_stage_work import account_stage_work
 from collections.abc import Mapping, Sequence
 
 from . import settings
+from core.storage.accounts.plan_submission import (
+    claim_many as claim_many,
+    claim_retry_fallback as claim_retry_fallback,
+    queued_changes as queued_changes,
+    restore_retry_marker as restore_retry_marker,
+)
 
 
 STAGE_BUSY_REASON = "plan_check_busy"
@@ -57,32 +63,6 @@ def bulk_operation_data(*, parameters: Mapping, snapshot: Mapping) -> dict:
         timezone_offset_min=str(parameters.get("timezone_offset_min", "-")),
         proxy_source="pool",
     )
-
-
-def queued_changes(queued_at: str, *, retry: bool = False) -> dict:
-    from core.storage.accounts.plan_claims import queued_changes as changes
-
-    return changes(queued_at, retry=retry)
-
-
-def claim_many(conn, account_ids: Sequence[int], *, queued_at: str, retry: bool = False) -> tuple[set[int], str, dict]:
-    """沿用受理事务并返回实际占用的账号 ID。"""
-    from core.storage.accounts import plan_claims
-
-    return plan_claims.claim_many(account_ids, queued_at=queued_at, retry=retry, conn=conn), STAGE_BUSY_REASON, {}
-
-
-def claim_retry_fallback(conn, account_id: int, *, queued_at: str) -> tuple[bool, dict]:
-    from core.storage.accounts import plan_claims
-
-    return plan_claims.claim_retry_fallback(account_id, queued_at=queued_at, conn=conn), {}
-
-
-def restore_retry_marker(conn, account_id: int, *, queued_at: str, submitted_at: str) -> None:
-    """历史单项兼容重跑以成功提交时刻记录套餐排队。"""
-    from core.storage.accounts import plan_claims
-
-    plan_claims.restore_retry_marker(account_id, submitted_at=submitted_at, conn=conn)
 
 
 def _numeric_batch_id(value: str | int | None) -> int | None:

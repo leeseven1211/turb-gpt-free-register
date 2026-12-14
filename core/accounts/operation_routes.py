@@ -50,10 +50,10 @@ class AccountRouteCleanup:
     def record_cleanup_facts(self, facts: Mapping[str, Any]) -> None:
         """Capture only observed facts before an intermediate release boundary."""
         from core.operations.settlement_contracts import seal_intent, thaw
-        from core.storage.operations.common import _scrub
+        from core.storage.operations.policy import scrub_operation_data
 
         self._cleanup_facts = thaw(seal_intent(
-            kind="terminal", origin={}, payload=_scrub(dict(facts)),
+            kind="terminal", origin={}, payload=scrub_operation_data(dict(facts)),
         ).payload)
 
     def _read_original(self, *, deadline=None):

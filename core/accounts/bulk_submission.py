@@ -7,7 +7,7 @@ from core import db
 from core.operations import task_gateway
 from core.operations.account_receipts import source_prefix
 from core.storage.accounts import bulk_submission as submission_store
-from core.storage.operations import bulk_submission, common
+from core.storage.operations import policy
 
 _SETUP = {
     "setup": ("account_setup_retry", {"password", "plan_check", "twofa"}),
@@ -202,18 +202,18 @@ def submit_accounts(account_ids, *, operation, trigger="manual_bulk", parameters
             }
     started, ready, busy, failed = [], [], [], []
     batch = None
-    with submission_store.submission_transaction() as conn:
-        accounts = submission_store.lock_accounts(conn, ids)
+    with submission_store.submission_scope() as work:
+        accounts = work.lock_accounts(ids)
         sources = {value: _source(task_type, value, operation, request_key, trigger) for value in ids}
         prior = (
-            submission_store.first_runs_for_sources(conn, source_system, list(sources.values()))
+            work.first_runs_for_sources(source_system, list(sources.values()))
             if request_key else {}
         )
-        active = submission_store.active_runs_for_accounts(conn, ids, family)
+        active = work.active_runs_for_accounts(ids, family)
         registration_ids, registration_emails = set(), set()
         if operation == "complete":
-            registration_ids, registration_emails = submission_store.registration_conflicts(
-                conn, ids, [str(a.get("email") or "").strip().lower() for a in accounts.values()],
+            registration_ids, registration_emails = work.registration_conflicts(
+                ids, [str(a.get("email") or "").strip().lower() for a in accounts.values()],
             )
         specs, details = [], {}
         for account_id in ids:
@@ -235,7 +235,7 @@ def submit_accounts(account_ids, *, operation, trigger="manual_bulk", parameters
                 continue
             if account_id in prior:
                 owned = prior[account_id]
-                if common._task_is_user_deleted({"data": owned.get("data") or {}}):
+                if policy.task_is_user_deleted({"data": owned.get("data") or {}}):
                     skipped.append({"id": account_id, "reason": "原任务已从任务中心删除，请重新发起操作"})
                 else:
                     started.append({"id": account_id, "account_id": account_id, "email": owned["email"], "task_id": owned["task_id"],
@@ -257,8 +257,8 @@ def submit_accounts(account_ids, *, operation, trigger="manual_bulk", parameters
                           "resource_family": family, "data": data, "config_snapshot": raw_snapshot, "config_allowlist": allowlist})
         if operation in {"live", "token", "plan"} and specs:
             stage = "plan_check" if operation == "plan" else "live_check"
-            allowed = submission_store.claim_stages(
-                conn, [spec["account_id"] for spec in specs], stage=stage, trigger=trigger,
+            allowed = work.claim_stages(
+                [spec["account_id"] for spec in specs], stage=stage, trigger=trigger,
             )
             for spec in specs:
                 if spec["account_id"] not in allowed:
@@ -268,12 +268,12 @@ def submit_accounts(account_ids, *, operation, trigger="manual_bulk", parameters
                     busy.append(item)
             specs = [spec for spec in specs if spec["account_id"] in allowed]
         if specs:
-            batch = bulk_submission.create_batch(conn=conn, task_type=task_type, requested_count=len(ids), trigger=trigger, title=f"批量{task_type}")
+            batch = work.create_batch(task_type=task_type, requested_count=len(ids), trigger=trigger, title=f"批量{task_type}")
             for ordinal, spec in enumerate(specs, 1):
                 spec.update(batch_id=int(batch["id"]), batch_ordinal=ordinal)
-            created = bulk_submission.create_specs(specs, conn=conn)
+            created = work.create_specs(specs)
             started.extend({**item, "id": item["account_id"], "task_type": task_type, **details[item["account_id"]]} for item in created)
-            submission_store.finish_batch(conn, int(batch["id"]), skipped)
+            work.finish_batch(int(batch["id"]), skipped)
     if any(not item.get("reused") for item in started):
         task_gateway.notify_dispatch()
     order = {account_id: index for index, account_id in enumerate(ids)}

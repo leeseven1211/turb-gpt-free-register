@@ -137,8 +137,7 @@ def submit_email_change_bulk(
 
     from config import account as account_config
     from core.runtime.capabilities import require_email_source
-    from core.storage.accounts import bulk_submission as account_storage, email_change_submission as storage
-    from core.storage.operations import bulk_submission
+    from core.storage.accounts import email_change_submission as storage
 
     ids: list[int] = []
     for raw in account_ids or []:
@@ -158,22 +157,22 @@ def submit_email_change_bulk(
     fingerprint = hashlib.sha256(
         json.dumps([ids, selected_source, trigger], separators=(",", ":")).encode(),
     ).hexdigest()
-    with account_storage.submission_transaction() as conn:
+    with storage.submission_scope() as work:
         identity = hashlib.sha256(request_key.encode()).hexdigest() if request_key else None
         if identity:
-            previous = storage.lock_and_read_request(conn, identity)
+            previous = work.lock_and_read_request(identity)
             if previous is not None:
                 if previous["data"].get("request_fingerprint") != fingerprint:
                     raise ValueError("idempotency_key_conflict")
                 return previous["data"]["submission_result"]
-        accounts = account_storage.lock_accounts(conn, ids)
-        active = storage.active_account_ids(conn, ids, EMAIL_CHANGE_RESOURCE_FAMILY)
+        accounts = work.lock_accounts(ids)
+        active = work.active_account_ids(ids, EMAIL_CHANGE_RESOURCE_FAMILY)
         ready, source_reason = require_email_source(selected_source)
         enabled = bool(getattr(account_config, "ACCOUNT_EMAIL_CHANGE_ENABLED", True))
         snapshot = _config_snapshot()
         proxy_source = _captured_proxy_source(None)
-        batch = bulk_submission.create_batch(
-            conn=conn, task_type=EMAIL_CHANGE_TASK_TYPE, requested_count=len(ids),
+        batch = work.create_batch(
+            task_type=EMAIL_CHANGE_TASK_TYPE, requested_count=len(ids),
             trigger=trigger, title="批量协议邮箱换绑",
         )
         specs, skipped = [], []
@@ -223,7 +222,7 @@ def submit_email_change_bulk(
             })
         started = [
             {**item, "task_type": EMAIL_CHANGE_TASK_TYPE}
-            for item in bulk_submission.create_specs(specs, conn=conn)
+            for item in work.create_specs(specs)
         ]
         result = {
             "accepted": bool(started),
@@ -234,7 +233,7 @@ def submit_email_change_bulk(
             "skipped": skipped,
             "skipped_count": len(skipped),
         }
-        storage.save_result(conn, identity=identity, fingerprint=fingerprint, result=result)
+        work.save_result(identity=identity, fingerprint=fingerprint, result=result)
     if any(not item.get("reused") for item in started):
         task_gateway.notify_dispatch()
     return result

@@ -7,7 +7,7 @@ from core.storage import postgres, records
 def retained_sources(addresses: list[str]) -> dict[str, str]:
     """旧 Job 缺来源时一次读取各本地归属，再按原解析优先级纯内存选择。"""
     from core.email import provider
-    from core.email.inventory import TABLES
+    from core.storage.email.local_inventory import TABLES
     from core.storage.email import provider_orders
 
     emails = sorted({str(value or "").strip().lower() for value in addresses if str(value or "").strip()})

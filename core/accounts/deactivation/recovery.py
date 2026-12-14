@@ -6,8 +6,7 @@ from datetime import datetime, timezone
 from core.accounts.deactivation import settings
 from core.accounts.deactivation.hme_targets import _hme_entries_from_run_data
 from core.accounts.deactivation.reporting import logger
-from core.storage import records as record_store
-from core.storage.accounts import deactivation_mail as mail_store
+from core.storage.accounts import deactivation_work
 from core.storage.operations import runtime as operation_runtime_store
 
 
@@ -74,8 +73,8 @@ def reconcile_interrupted_scans(*, limit: int = 500) -> int:
             entries = []
         for offset in range(0, len(entries), settings._HME_PAYLOAD_CHUNK_SIZE):
             block = entries[offset:offset + settings._HME_PAYLOAD_CHUNK_SIZE]
-            with record_store.transaction() as conn:
-                accounts = mail_store.load_many([int(entry["account_id"]) for entry in block], conn=conn)
+            with deactivation_work.recovery_scope() as work:
+                accounts = work.load_many([int(entry["account_id"]) for entry in block])
                 changes = {}
                 for account_id, account in accounts.items():
                     if str(account.get("deactivation_mail_scan_status") or "") not in {"queued", "running"}:
@@ -84,7 +83,7 @@ def reconcile_interrupted_scans(*, limit: int = 500) -> int:
                         continue
                     changes[account_id] = {"status": "failed", "trigger": str(run.get("trigger") or "scheduled"),
                         "error": _INTERRUPTED_SCAN_ERROR, "preserve_checked_at": True}
-                count = len(mail_store.update_many(changes, conn=conn, accounts=accounts))
+                count = len(work.update_many(changes, accounts=accounts))
             repaired += count
             run_repaired += count
         operation_runtime_store.mark_runtime_run_projection_reconciled(

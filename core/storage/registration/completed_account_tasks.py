@@ -1,6 +1,8 @@
 """注册作业账号配置子任务对账的候选读取和单项提交。"""
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from psycopg.rows import dict_row
 
 from core.storage import postgres
@@ -52,3 +54,33 @@ def reconcile_candidate(child_task_id: int, *, child_run_id: int) -> bool:
         return registration_completion.reconcile_parent_registration_job_for_child(
             cur, child_task_id, child_run_id=child_run_id,
         )
+
+
+class CompletedTaskCandidates:
+    """在同一只读事务中提供分页查询，保留服务层轮转游标语义。"""
+
+    __slots__ = ("__cursor",)
+
+    def __init__(self, cursor):
+        self.__cursor = cursor
+
+    def read_after(self, after, *, limit):
+        if self.__cursor is None:
+            raise RuntimeError("账号配置候选读取已结束")
+        return read_candidates(self.__cursor, after=after, limit=limit)
+
+    def _close(self):
+        self.__cursor = None
+
+
+@contextmanager
+def candidate_read_scope():
+    if not postgres.enabled():
+        yield None
+        return
+    with postgres.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
+        candidates = CompletedTaskCandidates(cur)
+        try:
+            yield candidates
+        finally:
+            candidates._close()

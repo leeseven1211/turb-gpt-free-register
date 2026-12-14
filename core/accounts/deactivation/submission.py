@@ -8,9 +8,8 @@ from core.accounts.deactivation import settings
 from core.accounts.deactivation.hme_targets import _pack_hme_entries
 from core.operations import task_gateway as account_task_store
 from core.operations.account_receipts import source_prefix
-from core.storage import records as record_store
-from core.storage.accounts import deactivation_mail as mail_store
-from core.storage.operations import bulk_submission, common, schema
+from core.storage.accounts import deactivation_work
+from core.storage.operations import policy
 
 
 def _numeric_batch_id(value: str | int | None) -> int | None:
@@ -32,12 +31,10 @@ def _enqueue_native_bulk(
     trigger = str(trigger or "manual_bulk")
     request_key = str(idempotency_key or "").strip() or None
     snapshot = settings._config_snapshot_provider()
-    record_store.init()
-    schema.init_operation_schema()
     batch_value = _numeric_batch_id(batch_id)
     fresh_count = 0
-    with common._connect() as conn:
-        accounts, lock_ids, anchor = mail_store.lock_submission_targets(ids, conn=conn)
+    with deactivation_work.submission_scope() as work:
+        accounts, lock_ids, anchor = work.lock_submission_targets(ids)
         hme, ordinary, projections = [], [], {}
         for account_id in ids:
             account = accounts.get(account_id)
@@ -81,9 +78,9 @@ def _enqueue_native_bulk(
                     "scan_mode": settings._HME_SCAN_MODE, "lookback_days": settings._LOOKBACK_DAYS, "account_count": len(hme),
                     "account_batches": _pack_hme_entries(hme)}, "config_snapshot": snapshot,
                 "config_allowlist": settings.DEACTIVATION_CONFIG_ALLOWLIST}, hme))
-        prior, active = mail_store.submission_runs(
+        prior, active = work.submission_runs(
             lock_ids, [spec["source_id"] for spec, _ in groups],
-            first_run=bool(account_request_key), conn=conn,
+            first_run=bool(account_request_key),
         )
         fresh = []
         def append_receipts(submitted, entries, *, shared=False):
@@ -94,16 +91,16 @@ def _enqueue_native_bulk(
         for spec, entries in groups:
             shared = bool(spec["data"].get("bulk"))
             owned = prior.get(spec["source_id"])
-            if not account_request_key and common._account_is_deactivated(accounts.get(spec["account_id"])):
+            if not account_request_key and policy.account_is_deactivated(accounts.get(spec["account_id"])):
                 skipped.extend({"id": item["account_id"], "error": "账号已废号，禁止创建任务", "error_code": "account_deactivated"}
                     for item in entries)
             elif owned:
-                if account_request_key and common._task_is_user_deleted({"data": owned.get("data") or {}}):
+                if account_request_key and policy.task_is_user_deleted({"data": owned.get("data") or {}}):
                     skipped.extend({"id": item["account_id"], "error": "原任务已从任务中心删除，请重新发起操作"} for item in entries)
                 else:
                     append_receipts({**owned, "reused": True}, entries, shared=shared)
                     batch_value = batch_value or owned.get("batch_id")
-            elif common._account_is_deactivated(accounts.get(spec["account_id"])):
+            elif policy.account_is_deactivated(accounts.get(spec["account_id"])):
                 skipped.extend({"id": item["account_id"], "error": "账号已废号，禁止创建任务", "error_code": "account_deactivated"}
                     for item in entries)
             elif spec["account_id"] in active:
@@ -114,14 +111,14 @@ def _enqueue_native_bulk(
                 fresh.append((spec, entries))
         if fresh:
             if batch_value is None:
-                batch_value = int(bulk_submission.create_batch(conn=conn, task_type="deactivation_mail",
+                batch_value = int(work.create_batch(task_type="deactivation_mail",
                     requested_count=len(ids), trigger=trigger, title="批量封号邮件扫描")["id"])
             for ordinal, (spec, _) in enumerate(fresh, 1):
                 spec.update(batch_id=batch_value, batch_ordinal=ordinal)
             receipts = []
             for offset in range(0, len(fresh), settings._ACCEPTANCE_CHUNK_SIZE):
-                receipts.extend(bulk_submission.create_specs(
-                    [spec for spec, _ in fresh[offset:offset + settings._ACCEPTANCE_CHUNK_SIZE]], conn=conn,
+                receipts.extend(work.create_specs(
+                    [spec for spec, _ in fresh[offset:offset + settings._ACCEPTANCE_CHUNK_SIZE]],
                 ))
             for receipt, (spec, entries) in zip(receipts, fresh):
                 append_receipts(receipt, entries, shared=bool(spec["data"].get("bulk")))
@@ -130,9 +127,9 @@ def _enqueue_native_bulk(
                     projections.update({item["account_id"]: {"status": "queued", "trigger": trigger} for item in entries})
         projection_ids = list(projections)
         for offset in range(0, len(projection_ids), settings._ACCEPTANCE_CHUNK_SIZE):
-            mail_store.update_many(
+            work.update_many(
                 {value: projections[value] for value in projection_ids[offset:offset + settings._ACCEPTANCE_CHUNK_SIZE]},
-                conn=conn, accounts=accounts,
+                accounts=accounts,
             )
     if fresh_count:
         account_task_store.notify_dispatch()
