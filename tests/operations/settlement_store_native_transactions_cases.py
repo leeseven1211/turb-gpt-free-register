@@ -85,23 +85,9 @@ class NativeTransactionCases:
 
     def test_s06_two_native_consumers_and_twenty_duplicates_commit_one_transition(self):
         from concurrent.futures import ThreadPoolExecutor
-        import threading
         task,run,origin=self._leased_claim()
         intent=self._intent(origin,status='success',result_summary={'observed':'one'})
-        original_read=settlements._read_cur
-        barrier=threading.Barrier(2)
-        thread_seen=set()
-        lock=threading.Lock()
-        def synchronized_read(cur,*args,**kwargs):
-            with lock:
-                first=threading.get_ident() not in thread_seen
-                thread_seen.add(threading.get_ident())
-            if first:
-                # Both genuine native transactions start before either
-                # permit/business lock can serialize first persistence.
-                barrier.wait(timeout=5)
-            return original_read(cur,*args,**kwargs)
-        with patch.object(settlement_receipts,'_read_cur',side_effect=synchronized_read):
+        with isolated_facts.synchronize_first_receipt_read():
             with ThreadPoolExecutor(max_workers=2) as pool:
                 futures=[pool.submit(settlements.submit_intent,intent,domain=self.domain) for _ in range(2)]
                 receipts=[future.result(timeout=10) for future in futures]

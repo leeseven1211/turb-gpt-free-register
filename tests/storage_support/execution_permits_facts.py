@@ -1,7 +1,6 @@
 """有限数据库事实与原事务作用域；用例保留独立断言。"""
 from contextlib import contextmanager
 from contextvars import ContextVar
-from contextlib import contextmanager
 from core.storage import postgres
 from core.storage.operations import common as operation_common
 from tests.storage_support.isolation import require_isolated
@@ -53,3 +52,13 @@ def reject_after_probe_write(work, execution_id):
     with connection.cursor() as cur:
         cur.execute(f"INSERT INTO {postgres.qualified('permit_claim_probe')} VALUES (1)")
     return None
+
+
+@contextmanager
+def worker_policy_write():
+    """保留策略写入与放行前阻塞之间的同一个真实事务。"""
+    require_isolated()
+    from core.storage import runtime_config
+    with runtime_config.transaction() as connection:
+        runtime_config.write_values({"GLOBAL_TASK_WORKERS": "1"}, conn=connection, source="test")
+        yield

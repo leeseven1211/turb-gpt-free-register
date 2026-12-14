@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from tests.storage_support import execution_permits_facts as policy_facts
 import threading
 import time
 from contextlib import ExitStack
@@ -80,8 +81,7 @@ class ExecutionPermitTestsPart4:
         changed, commit = threading.Event(), threading.Event()
 
         def update():
-            with runtime_config.transaction() as conn:
-                runtime_config.write_values({"GLOBAL_TASK_WORKERS": "1"}, conn=conn, source="test")
+            with policy_facts.worker_policy_write():
                 changed.set()
                 self.assertTrue(commit.wait(5))
 

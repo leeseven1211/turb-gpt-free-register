@@ -42,3 +42,15 @@ def link_batch_item(connection, *, batch_id, task_id, run_id):
     from core.storage.orm.operation_runtime_entities import OperationBatchItem
     with operation_session(connection) as session:
         session.execute(insert(OperationBatchItem).values(batch_id=batch_id, task_id=task_id, run_id=run_id, ordinal=2))
+
+
+def attach_plan_failures(items):
+    """使用固定任务事务读取套餐证据，仅返回语句计数与映射事实。"""
+    from core.storage.operations import common, store
+    from tests.storage_support.isolation import require_isolated
+    require_isolated()
+    with common._connect() as connection:
+        prime_operation_session(connection)
+        with plan_event_read() as observed:
+            store._attach_plan_failure_summaries(items, conn=connection)
+    return observed

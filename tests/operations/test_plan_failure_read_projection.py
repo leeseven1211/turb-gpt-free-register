@@ -96,8 +96,7 @@ class PlanFailureReadProjectionTests(PostgresTestCase):
 
 
     def test_old_country_evidence_is_read_with_one_batch_query(self):
-        from core.storage.operations import common
-        from tests.storage_support.orm_operation_reads import plan_event_read, prime_operation_session
+        from tests.storage_support.orm_operation_reads import attach_plan_failures
 
         ids = []
         for index, country in enumerate(("JP", "VN", "US")):
@@ -106,10 +105,7 @@ class PlanFailureReadProjectionTests(PostgresTestCase):
             ids.append(int(task["run"]["id"]))
             self.record(ids[-1], country, status=401)
         items = [{"task_type": "plan_check", "status": "failed", "last_run_id": value} for value in ids]
-        with common._connect() as connection:
-            prime_operation_session(connection)
-            with plan_event_read() as observed:
-                store._attach_plan_failure_summaries(items, conn=connection)
+        observed = attach_plan_failures(items)
         self.assertEqual(observed.count, 1)
         self.assertEqual(observed.tables, ["operation_events"])
         self.assertTrue(any(ids == value for params in observed.parameter_sets for value in params.values() if isinstance(value, list)))

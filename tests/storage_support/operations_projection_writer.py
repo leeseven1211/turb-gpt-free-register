@@ -1,5 +1,6 @@
 """投影恢复回归的真实写者行锁与阻塞方诊断。"""
 from contextlib import contextmanager
+from unittest.mock import patch
 import time
 import uuid
 from threading import Event
@@ -66,3 +67,28 @@ def projection_writer_scope():
             yield writer
         finally:
             writer.close()
+
+
+@contextmanager
+def fail_after_projection_stage(stage):
+    """真实阶段 SQL 完成后抛错，保持原阶段事务回滚边界。"""
+    require_isolated()
+    name = {"events": "_project_registration_fact_events", "refresh": "_refresh_batches"}[stage]
+    original = getattr(projection, name)
+    def failed(*args, **kwargs):
+        original(*args, **kwargs)
+        raise RuntimeError(f"合成{stage}阶段故障")
+    with patch.object(projection, name, failed):
+        yield
+
+
+@contextmanager
+def before_projection_events(callback):
+    """回调只接收阶段通知；原游标始终留在本夹具。"""
+    require_isolated()
+    original = projection._project_registration_fact_events
+    def observed(cursor, batch_id):
+        callback()
+        return original(cursor, batch_id)
+    with patch.object(projection, "_project_registration_fact_events", observed):
+        yield

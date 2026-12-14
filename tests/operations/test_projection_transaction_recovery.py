@@ -102,15 +102,8 @@ class ProjectionTransactionRecoveryTests(PostgresTestCase):
         fixture = self.fixture()
         source_before = projection_records.source_run(fixture["source_run"])
         projection.enqueue_batch_projection(fixture["batch"], reason="合成阶段故障")
-        function_name = "_project_registration_fact_events" if stage == "events" else "_refresh_batches"
-        original = getattr(projection, function_name)
-
-        def fail_after_sql(*args, **kwargs):
-            original(*args, **kwargs)
-            raise RuntimeError(f"合成{stage}阶段故障")
-
         with self.assertLogs(projection.logger, level="ERROR"), \
-                patch.object(projection, function_name, side_effect=fail_after_sql):
+                projection_fixture.fail_after_projection_stage(stage):
             failed = projection.run_projection_once(worker_id="recovery-failure")
         self.assertEqual("failed", failed["status"])
         self.assertEqual(1, failed["attempts"])
@@ -154,7 +147,6 @@ class ProjectionTransactionRecoveryTests(PostgresTestCase):
     def test_late_run_and_enqueue_between_repair_and_refresh_force_dirty_replay(self):
         fixture = self.fixture()
         projection.enqueue_batch_projection(fixture["batch"], reason="合成迟到事实")
-        original_events = projection._project_registration_fact_events
         late = {}
 
         def write_late_run():
@@ -169,14 +161,13 @@ class ProjectionTransactionRecoveryTests(PostgresTestCase):
             self.assertEqual(("running", True), (queued["status"], queued["dirty"]))
             return result
 
-        def after_repair(cur, batch_id):
+        def after_repair():
             # 用独立连接确认先前阶段已经提交，再让另一个线程提交新事实及 dirty。
             late["old_diagnostic"] = self.assert_repair_committed(fixture)
             with ThreadPoolExecutor(max_workers=1) as executor:
                 late.update(executor.submit(write_late_run).result(timeout=5))
-            return original_events(cur, batch_id)
 
-        with patch.object(projection, "_project_registration_fact_events", side_effect=after_repair):
+        with projection_fixture.before_projection_events(after_repair):
             first = projection.run_projection_once(worker_id="late-run-first")
         self.assertEqual(("queued", False), (first["status"], first["dirty"]))
         task = projection_records.projection_task(fixture["task"])

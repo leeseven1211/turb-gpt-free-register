@@ -4,7 +4,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from core.storage.operations import store
-from core.storage.operations import runtime as operation_runtime
+from tests.storage_support import execution_permits_scenario as fixture
 
 
 class ExecutionPermitTestsPart5:
@@ -15,13 +15,7 @@ class ExecutionPermitTestsPart5:
         children = [store.create_runtime_task(task_type="token_refresh", account_id=None, email="", data={},
                                              parent_task_id=parent["id"]) for _ in range(2)]
         barrier = threading.Barrier(2)
-        original = operation_runtime._reconcile_parent_task_cur
-
-        def together(cur, parent_task_id, **kwargs):
-            barrier.wait(timeout=5)
-            return original(cur, parent_task_id, **kwargs)
-
-        with patch.object(operation_runtime, "_reconcile_parent_task_cur", side_effect=together), ThreadPoolExecutor(max_workers=2) as pool:
+        with fixture.synchronize_parent_reconciliation(barrier), ThreadPoolExecutor(max_workers=2) as pool:
             results = [pool.submit(store.finish_run, child["run"]["id"], status="success") for child in children]
             for result in results:
                 result.result(timeout=10)
