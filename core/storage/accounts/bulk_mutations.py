@@ -4,9 +4,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from contextlib import nullcontext
 from datetime import datetime, timezone
-from sqlalchemy import BigInteger, Boolean, bindparam, cast, column, delete as delete_statement, func, select, update
+from sqlalchemy import Text, BigInteger, Boolean, bindparam, cast, column, delete as delete_statement, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import aliased
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import record_model
 from core.storage.orm.record_statements import patch_values
 from core.storage.orm.session import orm_session
@@ -40,7 +41,7 @@ def _targets(account_ids):
 
 def _account_rows(conn, ids=None, *, addresses=None):
     model = record_model(rs.ACCOUNTS)
-    predicate = model.id.in_(ids) if addresses is None else func.lower(func.btrim(model.email)).in_(addresses)
+    predicate = array_member(model.id, ids) if addresses is None else array_member(func.lower(func.btrim(model.email)), addresses, Text())
     statement = select(model.id, model.email).where(predicate).order_by(model.id).with_for_update()
     with orm_session(conn) as session:
         return [dict(row) for row in session.execute(statement).mappings()]
@@ -74,7 +75,7 @@ def _write_many(account_ids, changes=None, *, delete=False, conn=None):
         if selected:
             model = record_model(rs.ACCOUNTS)
             statement = delete_statement(model) if delete else update(model).values(**patch_values(rs.ACCOUNTS, model, changes))
-            statement = statement.where(model.id.in_(selected)).returning(model.id, model.email).execution_options(
+            statement = statement.where(array_member(model.id, selected)).returning(model.id, model.email).execution_options(
                 synchronize_session=False)
             with orm_session(connection) as session:
                 rows = [dict(row) for row in session.execute(statement).mappings()]

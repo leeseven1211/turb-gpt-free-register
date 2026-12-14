@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import BigInteger, Boolean, Text, and_, cast, column, func, or_, select, update, bindparam, case
 from sqlalchemy.dialects.postgresql import JSONB
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import records
 from core.storage.operations import bulk_retry_projection, common
 from core.storage.orm.record_entities import entity_row, record_model
@@ -16,8 +17,8 @@ from core.storage.orm.session import orm_session
 def credentials(conn, *, filenames=(), emails=()):
     spec = records.CODEX_CREDENTIALS
     model = record_model(spec)
-    statement = select(model).where(or_(model.filename.in_(list(filenames)),
-        func.lower(func.btrim(model.email)).in_(list(emails)))).order_by(
+    statement = select(model).where(or_(array_member(model.filename, list(filenames)),
+        array_member(func.lower(func.btrim(model.email)), list(emails), Text()))).order_by(
             func.coalesce(model.mtime, model.updated_at).desc(), model.id.desc())
     with orm_session(conn) as session:
         return [records.merge_row(spec, entity_row(spec, row)) for row in session.scalars(statement)]
@@ -26,8 +27,8 @@ def credentials(conn, *, filenames=(), emails=()):
 def accounts(conn, *, account_ids=(), emails=(), for_update=True):
     spec = records.ACCOUNTS
     model = record_model(spec)
-    statement = select(model).where(or_(model.id.in_(list(account_ids)),
-        func.lower(func.btrim(model.email)).in_(list(emails)))).order_by(model.id)
+    statement = select(model).where(or_(array_member(model.id, list(account_ids)),
+        array_member(func.lower(func.btrim(model.email)), list(emails), Text()))).order_by(model.id)
     if for_update:
         statement = statement.with_for_update()
     with orm_session(conn) as session:
@@ -37,7 +38,7 @@ def accounts(conn, *, account_ids=(), emails=(), for_update=True):
 def active_runs(conn, account_ids):
     run = OperationRun
     statement = select(run.id, run.task_id, run.account_id, run.status).where(
-        run.account_id.in_(list(account_ids)), run.resource_family == 'openai_interactive',
+        array_member(run.account_id, list(account_ids)), run.resource_family == 'openai_interactive',
         run.status.in_(list(common._ACTIVE_RUN_STATUSES)),
     )
     with orm_session(conn) as session:
@@ -48,7 +49,7 @@ def reauthorization_runs(conn, account_ids):
     """停止仅选择原生 Codex 授权任务，不触及其他账号任务或历史来源。"""
     run, task = OperationRun, OperationTask
     statement = select(run.id, run.task_id, run.account_id, run.status).join(task, task.id == run.task_id).where(
-        run.account_id.in_(list(account_ids)), run.resource_family == 'openai_interactive',
+        array_member(run.account_id, list(account_ids)), run.resource_family == 'openai_interactive',
         run.status.in_(list(common._ACTIVE_RUN_STATUSES)), task.task_type == 'codex_retry',
         task.source_system == 'native_operations', run.source_system == 'native_operations',
     ).order_by(run.id)
@@ -82,7 +83,7 @@ def refresh_fences(conn, account_ids):
         func.coalesce(intent['receipt_state'].astext, intent['state'].astext, 'started').not_in(
             ('rejected', 'not_submitted')))
     statement = select(task.account_id).distinct().join(run, run.id == task.last_run_id).where(
-        task.account_id.in_(list(account_ids)), task.task_type == 'codex_token_refresh',
+        array_member(task.account_id, list(account_ids)), task.task_type == 'codex_token_refresh',
         task.source_system == 'native_operations', or_(task.status == 'attention_required',
             run.status == 'attention_required',
             func.coalesce(run.result_summary['outcome'].astext, '') == 'request_unknown',
@@ -122,7 +123,7 @@ def existing_refresh_tasks(conn, source_ids):
         run.id.label('run_id'), run.status, batch.batch_uuid).join(
             run, run.id == task.last_run_id).outerjoin(batch, batch.id == task.batch_id).where(
                 task.source_system == 'native_operations', task.task_type == 'codex_token_refresh',
-                task.source_id.in_(list(source_ids)))
+                array_member(task.source_id, list(source_ids)))
     with orm_session(conn) as session:
         return {row['source_id']: dict(row) for row in session.execute(statement).mappings()}
 

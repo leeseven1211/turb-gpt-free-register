@@ -1,6 +1,7 @@
 """任务中心历史来源的重试读写与阶段账号投影。"""
 from __future__ import annotations
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import records
 from core.storage.accounts import stage_claims
 from core.storage.operations import legacy_task_store
@@ -18,14 +19,14 @@ _CHUNK_SIZE = 500
 def read_sources(conn, selected):
     if not selected:
         return {}
-    selected_rows = legacy_orm.read(conn, legacy_orm.LegacyTask, legacy_orm.LegacyTask.id.in_(sorted(set(selected.values()))))
+    selected_rows = legacy_orm.read(conn, legacy_orm.LegacyTask, array_member(legacy_orm.LegacyTask.id, sorted(set(selected.values()))))
     sources = {int(row["id"]): legacy_task_store._decode_row(row) for row in selected_rows}
     return {task_id: sources.get(source_id) for task_id, source_id in selected.items()}
 
 
 def active_runs_by_resource(conn, account_ids: list[int]) -> dict[tuple[int, str], dict]:
     selected = rows(conn, select(Run.account_id, Run.resource_family, Run.task_id, Run.id.label("run_id"), Run.status).where(
-        Run.account_id.in_(account_ids), Run.status.in_(("queued", "running", "cancelling", "settling")),
+        array_member(Run.account_id, account_ids), Run.status.in_(("queued", "running", "cancelling", "settling")),
     ).order_by(Run.id.desc()))
     active = {}
     for row in selected:
@@ -37,7 +38,7 @@ def available_stage_accounts(conn, stage: str, account_ids: list[int]) -> set[in
     guard, params = stage_claims.stage_claim_guard(stage, require_alive=stage == "live_check")
     account = record_model(records.ACCOUNTS)
     with row_session(conn) as session:
-        return set(session.scalars(select(account.id).where(account.id.in_(account_ids), trusted_clause(guard, params))))
+        return set(session.scalars(select(account.id).where(array_member(account.id, account_ids), trusted_clause(guard, params))))
 
 
 def queue_stage(conn, stage: str, candidates) -> set[int]:
@@ -66,4 +67,4 @@ def queue_stage(conn, stage: str, candidates) -> set[int]:
 
 
 def run_log_paths(conn, run_ids: list[int]) -> list[dict]:
-    return rows(conn, select(Run.id, Run.task_id, Run.log_file).where(Run.id.in_(run_ids)))
+    return rows(conn, select(Run.id, Run.task_id, Run.log_file).where(array_member(Run.id, run_ids)))

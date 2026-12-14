@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime
-from sqlalchemy import bindparam, func, or_, select, true, update
+from sqlalchemy import Text, bindparam, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import JSONB
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.operation_entities import OperationBatch, OperationRun, OperationTask
 from core.storage.orm.session import orm_session
@@ -28,7 +29,7 @@ def _submission_transaction():
 def _lock_accounts(conn, account_ids):
     """按 ID 顺序锁定本批账号。"""
     model = record_model(records.ACCOUNTS)
-    statement = select(model).where(model.id.in_(account_ids)).order_by(model.id).with_for_update()
+    statement = select(model).where(array_member(model.id, account_ids)).order_by(model.id).with_for_update()
     with orm_session(conn) as session:
         return {int(row.id): records.merge_row(records.ACCOUNTS, entity_row(records.ACCOUNTS, row)) for row in session.scalars(statement)}
 
@@ -39,7 +40,7 @@ def _first_runs_for_sources(conn, source_system, source_ids):
     first = select(run.id, run.status).where(run.task_id == task.id).order_by(run.run_no, run.id).limit(1).lateral('r')
     statement = select(task.id.label('task_id'), task.account_id, task.source_id, task.source_system, task.trigger,
         task.email_snapshot.label('email'), task.data, task.status.label('task_status'), first.c.id.label('run_id'), first.c.status).join(
-            first, true()).where(task.source_system == source_system, task.source_id.in_(source_ids))
+            first, true()).where(task.source_system == source_system, array_member(task.source_id, source_ids))
     with orm_session(conn) as session:
         return {int(row['account_id']): dict(row) for row in session.execute(statement).mappings()}
 
@@ -47,7 +48,7 @@ def _first_runs_for_sources(conn, source_system, source_ids):
 def _active_runs_for_accounts(conn, account_ids, family):
     model = OperationRun
     statement = select(model.account_id, model.resource_family, model.task_id, model.id.label('run_id'), model.status).where(
-        model.account_id.in_(account_ids), model.resource_family == family,
+        array_member(model.account_id, account_ids), model.resource_family == family,
         model.status.in_(list(common._ACTIVE_RUN_STATUSES))).order_by(model.account_id, model.id)
     with orm_session(conn) as session:
         return {int(row['account_id']): dict(row) for row in session.execute(statement).mappings()}
@@ -61,7 +62,7 @@ def _registration_conflicts(conn, account_ids, emails):
     statement = select(model.account_id, normalized.label('email')).where(
         model.status.in_(['pending', 'queued', 'running', 'stopping', 'cancelling', 'settling', 'waiting', 'debug_paused']),
         func.coalesce(func.nullif(model.job_type, ''), 'registration').in_(('registration', 'registration_resume')),
-        or_(model.account_id.in_(account_ids), normalized.in_(emails)))
+        or_(array_member(model.account_id, account_ids), array_member(normalized, emails, Text())))
     with orm_session(conn) as session:
         for row in session.execute(statement).mappings():
             if row.get("account_id"):

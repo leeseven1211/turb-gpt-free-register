@@ -5,6 +5,7 @@ from contextlib import contextmanager
 
 from sqlalchemy import bindparam, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.operation_entities import OperationBatch, OperationRun
 from core.storage.orm.session import orm_session
 
@@ -27,7 +28,7 @@ def lock_and_read_request(conn, identity: str) -> dict | None:
 
 def active_account_ids(conn, account_ids, family: str) -> set[int]:
     model = OperationRun
-    statement = select(model.account_id, model.task_id, model.id.label('run_id')).where(model.account_id.in_(account_ids),
+    statement = select(model.account_id, model.task_id, model.id.label('run_id')).where(array_member(model.account_id, account_ids),
         model.resource_family == family, model.status.in_(list(common._ACTIVE_RUN_STATUSES)))
     with orm_session(conn) as session:
         return {int(row['account_id']) for row in session.execute(statement).mappings()}

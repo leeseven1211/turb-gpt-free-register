@@ -1,6 +1,7 @@
 """只在明确的复制或导出请求中集合读取账号素材。"""
 from __future__ import annotations
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import postgres, records
 from psycopg.rows import dict_row
 from sqlalchemy import Text, bindparam, func, select
@@ -40,7 +41,7 @@ def read_accounts(account_ids, *, include_session=False):
     columns = ["id", *(key for key in records.ACCOUNTS.promoted if key not in excluded)]
     model = record_model(records.ACCOUNTS)
     statement = select(*(getattr(model, key) for key in columns),
-        model.data.op('-')(bindparam('excluded', excluded, type_=ARRAY(Text))).label('data')).where(model.id.in_(ids))
+        model.data.op('-')(bindparam('excluded', excluded, type_=ARRAY(Text))).label('data')).where(array_member(model.id, ids))
     with postgres.connect() as conn, orm_session(conn) as session:
         result = {}
         for raw in session.execute(statement).mappings():
@@ -60,7 +61,7 @@ def local_codex_filenames(emails):
     records.init()
     model = record_model(records.CODEX_CREDENTIALS)
     statement = select(model.email, model.filename).where(model.archived.is_(False),
-        func.lower(func.btrim(func.coalesce(model.email, ''))).in_(selected)).order_by(
+        array_member(func.lower(func.btrim(func.coalesce(model.email, ''))), selected, Text())).order_by(
             func.coalesce(model.mtime, model.updated_at).desc(), model.id.desc())
     with postgres.connect() as conn, orm_session(conn) as session:
         result = {}

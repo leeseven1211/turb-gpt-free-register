@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select, case
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm import bulk_commands as orm
 from core.storage.orm.operation_entities import OperationRun as Run
 from core.storage.orm.record_entities import AccountIdentity as Account
@@ -26,7 +27,7 @@ def _read_account_projection(cur, ids: list[int], account_table: str) -> dict[in
             Account.codex_credential_state,
             Account.data["account_status"].astext.label("account_status"),
             case((Account.account_has_access_token, "present"), else_="").label("access_token"),
-        ).where(Account.id.in_(ids)),
+        ).where(array_member(Account.id, ids)),
     )
     return {int(row["id"]): dict(row) for row in orm_result.fetchall()}
 
@@ -42,7 +43,7 @@ def plan_check_facts(conn, ids: list[int]):
         orm_result = orm.execute(
             cur,
             select(Run.id, Run.account_id)
-            .where(Run.account_id.in_(ids), Run.status.in_(active_statuses))
+            .where(array_member(Run.account_id, ids), Run.status.in_(active_statuses))
             .order_by(Run.id),
         )
         active = {}
@@ -79,7 +80,7 @@ def execution_facts(conn, account_ids: list[int], *, narrow_accounts: bool, orde
         orm_result = orm.execute(
             cur,
             select(Run.id, Run.task_id, Run.account_id, Run.resource_family)
-            .where(Run.account_id.in_(account_ids), Run.status.in_(store._ACTIVE_RUN_STATUSES))
+            .where(array_member(Run.account_id, account_ids), Run.status.in_(store._ACTIVE_RUN_STATUSES))
             .order_by(*([Run.id] if ordered_runs else [])),
         )
         for row in orm_result.fetchall():

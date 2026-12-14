@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 
 from sqlalchemy import select
 
+from core.storage.orm.array_predicates import array_member
 from core.storage import postgres, records
 from core.storage.orm.record_entities import record_model
 from core.storage.orm.session import orm_session
@@ -33,7 +34,7 @@ def read_many(filenames: Iterable[object]) -> dict[str, object]:
     credential = record_model(records.CODEX_CREDENTIALS)
     with postgres.connect() as conn, orm_session(conn) as session:
         rows = session.execute(select(credential.filename, credential.data['content']).where(
-            credential.filename.in_(names),
+            array_member(credential.filename, names),
         ))
         return {name: content for name, content in rows}
 

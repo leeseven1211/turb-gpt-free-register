@@ -1,8 +1,9 @@
 """停用邮件扫描投影的集合 SQL，保持单条写入的证据与解封语义。"""
 from __future__ import annotations
 
-from sqlalchemy import bindparam, func, select, true, update
+from sqlalchemy import Text, bindparam, func, select, true, update
 from sqlalchemy.dialects.postgresql import JSONB
+from core.storage.orm.array_predicates import array_member
 from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.record_statements import promoted_values
 from core.storage.orm.session import orm_session
@@ -15,7 +16,7 @@ from core.storage.operations import common
 
 def load_many(account_ids, *, conn):
     model = record_model(store.ACCOUNTS)
-    statement = select(model).where(model.id.in_(sorted(set(account_ids)))).order_by(model.id).with_for_update()
+    statement = select(model).where(array_member(model.id, sorted(set(account_ids)))).order_by(model.id).with_for_update()
     with orm_session(conn) as session:
         return {int(row.id): store.merge_row(store.ACCOUNTS, entity_row(store.ACCOUNTS, row)) for row in session.scalars(statement)}
 
@@ -57,10 +58,10 @@ def submission_runs(lock_ids, source_ids, *, first_run, conn):
             selected = select(run.id, run.status).where(run.task_id == task.id).order_by(*order).limit(1).lateral('r')
             statement = select(task.source_id, task.data, task.batch_id, task.id.label('task_id'),
                 selected.c.id.label('run_id'), selected.c.status).outerjoin(selected, true()).where(
-                    task.source_system == 'native_operations', task.source_id.in_(source_ids))
+                    task.source_system == 'native_operations', array_member(task.source_id, source_ids))
             prior = {row['source_id']: dict(row) for row in session.execute(statement).mappings()}
         statement = select(run.account_id, run.task_id, run.id.label('run_id'), run.status).where(
-            run.account_id.in_(lock_ids), run.resource_family == 'mailbox_scan',
+            array_member(run.account_id, lock_ids), run.resource_family == 'mailbox_scan',
             run.status.in_(list(common._ACTIVE_RUN_STATUSES))).order_by(run.id)
         return prior, {int(row['account_id']): dict(row) for row in session.execute(statement).mappings()}
 
@@ -117,7 +118,7 @@ def update_many(results, *, conn=None, accounts=None):
                  'oauth_reauth_required': True, 'oauth_refresh_error': 'account_deactivated', 'updated_at': now}
         promoted, rest = store._split(store.CODEX_CREDENTIALS, patch, partial=True)
         model = record_model(store.CODEX_CREDENTIALS)
-        statement = update(model).where(func.lower(func.btrim(model.email)).in_(sorted(dead_emails))).values(
+        statement = update(model).where(array_member(func.lower(func.btrim(model.email)), sorted(dead_emails), Text())).values(
             **promoted_values(store.CODEX_CREDENTIALS, promoted),
             data=func.coalesce(model.data, bindparam('empty_data', {}, type_=JSONB)).op('||')(
                 bindparam('deactivation_changes', rest, type_=JSONB)),
