@@ -1,7 +1,6 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
-import core.email.provider as legacy
 
 
 def wait_for_otp(
@@ -23,6 +22,7 @@ def wait_for_otp(
     不再强制要求 Outlook clientId/refreshToken。
     page_request_timeout 仅控制显式页面协作检查的请求上限，不扩大供应商原超时或 budget。
     """
+    import core.email.provider as legacy
     if page_checkpoint is not None:
         from core.email.mailbox_wait import use_cooperative_wait
         with use_cooperative_wait(page_checkpoint, request_timeout=page_request_timeout):

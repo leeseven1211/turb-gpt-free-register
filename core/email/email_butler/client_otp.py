@@ -1,10 +1,10 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
-import core.email.email_butler.client as legacy
 
 
 def _message_otp(payload: dict) -> str | None:
+    import core.email.email_butler.client as legacy
     direct = str(payload.get("verification_code") or "").strip()
     if legacy._OTP_RE.fullmatch(direct):
         return direct
@@ -29,6 +29,7 @@ def _message_otp(payload: dict) -> str | None:
 
 
 def _is_transient_inbound_error(exc: Exception) -> bool:
+    import core.email.email_butler.client as legacy
     message = str(exc or "")
     return any(marker in message for marker in legacy._TRANSIENT_INBOUND_ERROR_MARKERS)
 
@@ -36,6 +37,7 @@ def _is_transient_inbound_error(exc: Exception) -> bool:
 
 def _require_recipient_capability(api_base: str, api_key: str) -> None:
     """能力只缓存一分钟，并按固定地址和密钥身份隔离，缓存不持有密钥值。"""
+    import core.email.email_butler.client as legacy
     identity = (api_base, legacy.hashlib.sha256(api_key.encode()).hexdigest())
     now = legacy.time.monotonic()
     if legacy._RECIPIENT_CAPABILITY_CACHE.get(identity, 0) > now:
@@ -55,6 +57,7 @@ def _require_recipient_capability(api_base: str, api_key: str) -> None:
 
 def _validate_recipient_match(payload: dict, target: str, strict_family: bool, mailbox: str) -> None:
     """正负查询回执都必须声明原完整地址、族隔离和最终收件箱。"""
+    import core.email.email_butler.client as legacy
     if payload.get("recipient_mode") != legacy._RECIPIENT_MODE or not isinstance(payload.get("recipient_match"), dict):
         raise legacy.EmailButlerClientError("recipient_contract_unsupported: Email Butler 缺少严格收件回执", error_code="recipient_contract_unsupported")
     match = payload["recipient_match"]
@@ -67,6 +70,7 @@ def _validate_recipient_match(payload: dict, target: str, strict_family: bool, m
 
 def _validate_recipient_receipt(payload: dict, target: str, strict_family: bool, mailbox: str) -> None:
     """候选邮件还必须有可唯一匹配完整原地址的投递证据。"""
+    import core.email.email_butler.client as legacy
     legacy._validate_recipient_match(payload, target, strict_family, mailbox)
     evidence = payload.get("recipient_evidence")
     address_fields = ("original_recipients", "displayed_recipients", "forwarding_destinations", "received_for",
@@ -101,6 +105,7 @@ def fetch_inbound_otp(email: str, after_ts: float | None = None, max_wait: int |
                       api_key: str | None = None, acquisition_id: str = '',
                       lease_id: str = '', client_id: str = '', credential_ref: str = '') -> str:
     """通过原 v2 租约取码，保留完整地址、服务及挑战时间边界。"""
+    import core.email.email_butler.client as legacy
     target = legacy._cache_key(email)
     cached = legacy.get_account_context(target)
     if (cached is not None and (api_base is None or cached.api_base == api_base)
@@ -124,12 +129,14 @@ def fetch_inbound_otp(email: str, after_ts: float | None = None, max_wait: int |
 def fetch_latest_otp(email: str, after_ts: float | None = None, max_wait: int | None = None,
                      poll_interval: int | None = None, settle_seconds: int | None = None) -> str:
     """所有 Butler Provider 均使用固定租约取码，不暴露物理收件箱。"""
+    import core.email.email_butler.client as legacy
     account = legacy.get_account_context(email) or legacy.restore_account_context(email)
     return legacy._fetch_v2_otp(account, after_ts=after_ts, max_wait=max_wait, poll_interval=poll_interval)
 
 
 
 def _v2_error(exc):
+    import core.email.email_butler.client as legacy
     error = legacy.EmailButlerClientError(str(exc), status_code=exc.status_code, error_code=exc.error_code)
     error.retryable = exc.retryable
     error.request_unknown = exc.request_unknown
@@ -139,6 +146,7 @@ def _v2_error(exc):
 
 
 def _fetch_v2_otp(account, *, after_ts=None, max_wait=None, poll_interval=None):
+    import core.email.email_butler.client as legacy
     from core.email.email_butler import v2, lease_bindings
     from core.auth.email_guard import observe_candidate, current_session
     connection = {'api_base': legacy._api_base(account.api_base), 'api_key': legacy._api_key(account.api_key)}

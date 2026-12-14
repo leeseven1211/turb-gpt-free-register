@@ -1,11 +1,11 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
-import core.email.email_butler.client as legacy
 
 
 def _mailbox_account(mailbox: dict, *, api_base: str | None = None, api_key: str | None = None) -> legacy.EmailButlerAccount:
     """统一核对 HME 租约的严格收件声明，不能用普通邮箱响应代替。"""
+    import core.email.email_butler.client as legacy
     account = legacy.EmailButlerAccount(
         email=str(mailbox.get("email") or "").strip(), mailbox_id=str(mailbox.get("id") or "").strip(),
         lease_id=str(mailbox.get("lease_id") or ""), leased_until=str(mailbox.get("leased_until") or ""),
@@ -33,6 +33,7 @@ def _mailbox_account(mailbox: dict, *, api_base: str | None = None, api_key: str
 
 def _account_from_legacy_intent(intent: dict) -> EmailButlerAccount:
     """只恢复已确认远端结果；不会重新提交旧领取请求。"""
+    import core.email.email_butler.client as legacy
     from core.email.derivation import _profile_credentials
 
     if intent.get("status") != "claimed" or not intent.get("mailbox"):
@@ -54,6 +55,7 @@ def _account_from_legacy_intent(intent: dict) -> EmailButlerAccount:
 
 def restore_local_account(email_or_row) -> legacy.EmailButlerAccount | None:
     """只恢复已导入库存及固定路由，网络映射在取码前精确核验。"""
+    import core.email.email_butler.client as legacy
     from core.storage.email import butler_identity_reads as identity_reads
     from core.email.derivation import _profile_credentials
     row = email_or_row if isinstance(email_or_row, dict) else identity_reads.local_butler_email(legacy._cache_key(email_or_row))
@@ -86,6 +88,7 @@ def restore_local_account(email_or_row) -> legacy.EmailButlerAccount | None:
 
 def original_handoff_acquisition(address: str, *, row=None, profile=None) -> str:
     """读取远端原归属，不把本地任务 acquisition 当作 Butler 的交接编号。"""
+    import core.email.email_butler.client as legacy
     if row and legacy._cache_key(row.get('email')) == legacy._cache_key(address):
         acquisition = (row.get('butler_handoff') or {}).get('acquisition_id')
         if acquisition:
@@ -99,6 +102,7 @@ def original_handoff_acquisition(address: str, *, row=None, profile=None) -> str
 
 def pick_local_account(*, owner_kind=None, owner_id=None, acquisition_id=None, batch_id=None, job_id=None) -> EmailButlerAccount:
     """只领取已手动导入的本地 Butler 邮箱。"""
+    import core.email.email_butler.client as legacy
     from core.email.inventory import claim
 
     row = claim("email_butler", owner_kind=owner_kind, owner_id=owner_id, acquisition_id=acquisition_id,
@@ -113,18 +117,21 @@ def pick_local_account(*, owner_kind=None, owner_id=None, acquisition_id=None, b
 
 def pick_account(*, owner_kind=None, owner_id=None, acquisition_id=None, batch_id=None, job_id=None) -> EmailButlerAccount:
     """兼容公共入口；新领取始终使用本地库存。"""
+    import core.email.email_butler.client as legacy
     return legacy.pick_local_account(owner_kind=owner_kind, owner_id=owner_id, acquisition_id=acquisition_id,
                               batch_id=batch_id, job_id=job_id)
 
 
 
 def get_account_context(email: str) -> EmailButlerAccount | None:
+    import core.email.email_butler.client as legacy
     return legacy._CONTEXT_CACHE.get(legacy._cache_key(email))
 
 
 
 def active_mailbox_leases() -> list[dict]:
     """返回当前 WebUI 进程持有的 Email Butler 租约，不包含 API Key。"""
+    import core.email.email_butler.client as legacy
     return [
         {
             "email": account.email,
@@ -143,6 +150,7 @@ def active_mailbox_leases() -> list[dict]:
 def restore_account_context(email: str, *, purpose: str = "live-check", api_base: str | None = None,
                             api_key: str | None = None) -> EmailButlerAccount:
     """HME 优先恢复原固定身份，其余邮箱沿用精确租约恢复。"""
+    import core.email.email_butler.client as legacy
     key = legacy._cache_key(email)
     local = legacy.restore_local_account(email)
     if local:

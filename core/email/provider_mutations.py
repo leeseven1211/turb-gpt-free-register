@@ -1,11 +1,11 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
-import core.email.provider as legacy
 
 
 def retain_email(email: str, *, source: str | None = None, note: str | None = None) -> str:
     """保留邮箱租约，不改变本地池或远端供应商状态。"""
+    import core.email.provider as legacy
     address = str(email or "").strip()
     if not address:
         raise ValueError("邮箱不能为空")
@@ -27,6 +27,7 @@ def mark_email_permanently_unusable(
     note: str | None = None,
 ) -> str:
     """仅在上游明确确认永久失效时标记 failed，绝不标记 disabled。"""
+    import core.email.provider as legacy
     address = str(email or "").strip()
     if not address:
         raise ValueError("邮箱不能为空")
@@ -55,6 +56,7 @@ def email_material_line(email: str, source: str | None = None) -> str:
     during the atomic account writeback and is never placed in task events or
     ordinary account responses.
     """
+    import core.email.provider as legacy
     address = str(email or "").strip()
     if not address:
         return ""
@@ -97,6 +99,7 @@ def release_email(
     source: str | None = None,
 ) -> str:
     """按已确认或解析出的邮箱来源回收状态，返回来源名。"""
+    import core.email.provider as legacy
     selected = legacy.remember_email_source(email, source) if source else legacy.resolve_email_source(email)
     from core.email.inventory import record_outcome
     if record_outcome(email, source=selected, status=status, note=note):
@@ -149,6 +152,7 @@ def release_email(
 
 def release_email_if_unconsumed(email: str, note: str | None = None) -> bool:
     """回收仍停留在 used 的任务领取，且绝不覆盖已注册/已判废状态。"""
+    import core.email.provider as legacy
     if not (email or "").strip():
         return False
 

@@ -47,3 +47,15 @@ class EmailStorageOwnershipTests(unittest.TestCase):
             work = kind(object())
             for name in ('connection', 'conn', 'cursor', 'execute', 'get_row', 'patch_row'):
                 self.assertFalse(hasattr(work, name), (kind, name))
+
+    def test_split_modules_support_first_import(self):
+        import subprocess
+        import sys
+        for name in ('core.storage.email.local_import_bindings',
+                     'core.storage.email.local_import_publication',
+                     'core.storage.email.local_butler_inventory',
+                     'core.email.email_butler.client_contexts',
+                     'core.email.email_butler.manual_import_execution'):
+            result = subprocess.run([sys.executable, '-B', '-c', 'import ' + name],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, name + ': ' + result.stderr)

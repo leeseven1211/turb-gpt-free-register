@@ -1,11 +1,11 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
-import core.email.email_butler.manual_import_v2 as legacy
 from core.storage.email.butler_import_work import request_scope
 
 
 def preview(data):
+    import core.email.email_butler.manual_import_v2 as legacy
     selected = legacy.filters(data)
     connection = legacy.configuration()
     who = legacy.v2.me(api_base=connection['api_base'], api_key=connection['api_key'])
@@ -41,6 +41,7 @@ def preview(data):
 
 
 def create(data):
+    import core.email.email_butler.manual_import_v2 as legacy
     from core.email.email_butler import manual_import as service
 
     if not isinstance(data, dict):

@@ -1,11 +1,11 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
-import core.email.provider as legacy
 
 
 def restore_existing_remail_order(intent: dict):
     """Restore delivered credentials or GET an existing order; never submit one."""
+    import core.email.provider as legacy
     from core.email.remail.order_coordinator import RemailOrderCoordinator
     from core.email.remail.client import RemailOrderUncertain
 
@@ -28,6 +28,7 @@ def restore_existing_remail_order(intent: dict):
 
 def require_email_resource_usable(email: str, *, source: str | None = None) -> None:
     """Check an imported receipt before starting an operation with its address."""
+    import core.email.provider as legacy
     from core.email.inventory import find_local_email
     from core.email.resource_lifetime import require_usable
 
@@ -48,6 +49,7 @@ def restore_email_context(
     legacy_remail_compatibility: bool = False,
 ) -> str:
     """恢复原邮箱的必要上下文；无法安全恢复时拒绝改领新邮箱。"""
+    import core.email.provider as legacy
     address = str(email or "").strip()
     if not address:
         raise RuntimeError("重跑任务缺少原注册邮箱，不能改用其他邮箱")
@@ -160,6 +162,7 @@ def _registered_email_source(email: str) -> str | None:
     not guess a different provider from process-local caches or the current
     ``EMAIL_SOURCE`` ordering after a restart.
     """
+    import core.email.provider as legacy
     try:
         from core import db
 

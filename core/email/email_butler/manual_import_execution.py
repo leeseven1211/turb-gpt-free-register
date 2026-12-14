@@ -1,12 +1,12 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
-import core.email.email_butler.manual_import as legacy
 from core.storage.email.butler_import_work import batch_scope
 
 
 def reconcile_interrupted():
     """启动时标记已中断批次，保留原地址供显式续跑，不发起远端交接。"""
+    import core.email.email_butler.manual_import as legacy
     recovered = 0
     rows = legacy.store.running_batches()
     for row in rows:
@@ -34,6 +34,7 @@ def reconcile_interrupted():
 
 
 def _batch_owner_active(batch):
+    import core.email.email_butler.manual_import as legacy
     execution_id = str(batch.get('worker_execution_id') or '')
     if execution_id in legacy._FINISHED_BATCH_EXECUTIONS:
         return False
@@ -44,6 +45,7 @@ def _batch_owner_active(batch):
 
 def _claim_batch_owner(batch_id):
     """短事务固定协调者身份，等待业务许可时不借用数据库连接。"""
+    import core.email.email_butler.manual_import as legacy
     if legacy._DISPATCH_STOP.is_set() or not legacy._execution_allowed():
         return None
     from core.runtime import process
@@ -71,12 +73,14 @@ def _claim_batch_owner(batch_id):
 
 
 def _release_batch_owner_record(batch):
+    import core.email.email_butler.manual_import as legacy
     with batch_scope(batch['batch_id']) as work:
         work.release_owner(batch)
 
 
 
 def _release_batch_owner(batch):
+    import core.email.email_butler.manual_import as legacy
     execution_id = str(batch['worker_execution_id'])
     with legacy._DISPATCH_LOCK:
         legacy._FINISHED_BATCH_EXECUTIONS.add(execution_id)
@@ -91,12 +95,14 @@ def _release_batch_owner(batch):
 
 
 def _patch_item(item_id, changes, *, conn=None):
+    import core.email.email_butler.manual_import as legacy
     conn.patch_item(item_id, changes) if conn is not None else legacy.store.patch_item(item_id, changes)
 
 
 
 def _batch_error_code(error):
     """区分数据库、本地任务和固定远端连接异常，不把任意异常误报为配置失效。"""
+    import core.email.email_butler.manual_import as legacy
     from core.storage.email.errors import DatabaseError as PostgresError
 
     if isinstance(error, PostgresError):
@@ -118,6 +124,7 @@ def _batch_error_code(error):
 
 def _record_item_error(item, error_code, *, rejected=False):
     # 旧交接结果尚未确认时，后续拒绝不能抹掉先前可能已成功的事实。
+    import core.email.email_butler.manual_import as legacy
     definite = rejected and item['status'] == 'pending'
     legacy._patch_item(item['id'], {'status': 'failed' if definite else 'unknown', 'error_code': error_code})
 
@@ -125,6 +132,7 @@ def _record_item_error(item, error_code, *, rejected=False):
 
 def _wait_import_execution(batch, suffix, claim):
     """容量不足仅等待，不提交远端、不改变重试计数或交接意图。"""
+    import core.email.email_butler.manual_import as legacy
     from core.storage.email.errors import DatabaseError as PostgresError
     from core.storage.email.errors import PoolTimeout
 
@@ -177,6 +185,7 @@ def _wait_import_execution(batch, suffix, claim):
 
 
 def _run_batch(batch_id):
+    import core.email.email_butler.manual_import as legacy
     from core.storage.email.errors import DatabaseError as PostgresError
     from core.storage.email.errors import PoolTimeout
 

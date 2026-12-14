@@ -1,10 +1,10 @@
 """按职责分离的邮箱业务能力；通过原入口保持历史替换点。"""
 from __future__ import annotations
 
-import core.email.email_butler.client as legacy
 
 
 def _outcome_for_status(status: str) -> str:
+    import core.email.email_butler.client as legacy
     normalized = str(status or "").strip().lower()
     if normalized in {"success", "succeeded", "registered", "used"}:
         return "succeeded"
@@ -15,12 +15,14 @@ def _outcome_for_status(status: str) -> str:
 
 
 def _hme_profile_key(email: str) -> str:
+    import core.email.email_butler.client as legacy
     return "butler-hme-identity:" + legacy.hashlib.sha256(legacy._cache_key(email).encode()).hexdigest()
 
 
 
 def _persist_hme_context(account: EmailButlerAccount) -> None:
     """完整 HME 身份使用独立固定 profile，密钥仅保存版本引用。"""
+    import core.email.email_butler.client as legacy
     from core.email.derivation import _save_profile_secret
     from core.storage.email import address_allocations as store
 
@@ -49,6 +51,7 @@ def _persist_hme_context(account: EmailButlerAccount) -> None:
 
 def _restore_hme_context(email: str) -> legacy.EmailButlerAccount | None:
     """无进程缓存时只查精确身份 profile，不按共享最终邮箱猜测 provider。"""
+    import core.email.email_butler.client as legacy
     from core.email.derivation import _profile_credentials
     from core.storage.email import address_allocations as store
 
@@ -73,6 +76,7 @@ def _restore_hme_context(email: str) -> legacy.EmailButlerAccount | None:
 
 def report_hme_identity(account: EmailButlerAccount, *, status: str, note: str | None = None) -> None:
     """先持久化结果；网络失败由后台队列重试，不阻塞注册完成。"""
+    import core.email.email_butler.client as legacy
     state = str(status or "").strip().lower()
     if state in {"request_unknown", "unknown", "running", "reserved", "available"}:
         return
@@ -89,6 +93,7 @@ def report_hme_identity(account: EmailButlerAccount, *, status: str, note: str |
 
 def _return_account_context(address: str) -> tuple[legacy.EmailButlerAccount | None, str]:
     """退号只读取原交接编号和固定连接，不申请或续租邮箱。"""
+    import core.email.email_butler.client as legacy
     from core.storage.email.local_imports import get_butler_email
     from core.storage.email import butler_identity_reads as identity_reads
     from core.email.derivation import _profile_credentials
@@ -119,6 +124,7 @@ def return_account(email: str, service: str = 'openai', *, api_base: str | None 
                    api_key: str | None = None, acquisition_id: str = '', lease_id: str = '',
                    client_id: str = '') -> dict:
     """只结束原操作对应租约；失败交给持久出站队列沿原意图恢复。"""
+    import core.email.email_butler.client as legacy
     from core.email.email_butler import v2, lease_bindings
     address = legacy._cache_key(email)
     if '@' not in address or service != 'openai':
@@ -153,6 +159,7 @@ def return_account(email: str, service: str = 'openai', *, api_base: str | None 
 
 def release_account(email: str, status: str = 'available', note: str | None = None) -> None:
     """任务结果只更新本地业务事实；远端读取权保留到显式删除退租。"""
+    import core.email.email_butler.client as legacy
     from core.email.inventory import record_outcome
     if str(status or '').lower() in {'request_unknown', 'unknown', 'running', 'reserved'}:
         return
