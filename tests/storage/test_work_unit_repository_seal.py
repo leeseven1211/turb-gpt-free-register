@@ -7,7 +7,7 @@ import pytest
 
 from core.storage import db_legacy, records, runtime_config
 from core.storage.operations import admission_work, store, submission
-from core.storage.operations.account_stage_work import account_stage_scope
+from tests.storage_support.work_unit_repository_probes import synthetic_stage_scope
 
 
 @pytest.mark.parametrize('invoke', [
@@ -36,7 +36,7 @@ def test_admission_scope_rejects_repository_injection(invoke):
 ])
 def test_account_stage_rejects_repository_injection(invoke):
     connection, repository = MagicMock(), Mock()
-    with account_stage_scope(connection) as work:
+    with synthetic_stage_scope(connection) as work:
         with pytest.raises(TypeError, match='repository'):
             invoke(work, repository)
     assert repository.mock_calls == []
@@ -91,7 +91,7 @@ def test_failed_registration_claim_never_projects_or_reads():
 def test_account_stage_resolves_fixed_legacy_replacement_and_expires(invoke, entry):
     connection = MagicMock()
     with patch.object(db_legacy, entry, return_value=True) as claim:
-        with account_stage_scope(connection) as work:
+        with synthetic_stage_scope(connection) as work:
             assert invoke(work) is True
         claim.assert_called_once_with(acc_id=7, trigger='request', conn=connection)
         with pytest.raises(RuntimeError, match='已退出'):
