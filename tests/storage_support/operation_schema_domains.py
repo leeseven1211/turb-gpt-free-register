@@ -37,7 +37,7 @@ def _table(name, operation=False):
     return common._table(name) if operation else postgres.qualified(name)
 
 
-def create_fact(name, fields, *, operation=False, conn=None):
+def _create_fact(name, fields, *, operation=False, conn=None):
     """表和字段只由固定的存储测试场景传入。"""
     from contextlib import nullcontext
     values = [Jsonb(value) if isinstance(value, (dict, list)) else value for value in fields.values()]
@@ -49,7 +49,7 @@ def create_fact(name, fields, *, operation=False, conn=None):
         ).fetchone()["id"]
 
 
-def fact(name, identity, *, operation=False, conn=None):
+def _fact(name, identity, *, operation=False, conn=None):
     from contextlib import nullcontext
     with nullcontext(conn) if conn is not None else postgres.connect(row_factory=dict_row) as current:
         return current.execute(f"SELECT * FROM {_table(name, operation)} WHERE id=%s", (identity,)).fetchone()
@@ -58,12 +58,12 @@ def fact(name, identity, *, operation=False, conn=None):
 def task_with_run(*, account_id=None, source="native_operations", source_id=None,
                   task_type="codex_retry", status="running", data=None, run_data=None, conn=None):
     token = uuid.uuid4().hex
-    task_id = create_fact("operation_tasks", {
+    task_id = _create_fact("operation_tasks", {
         "task_uuid": token, "source_system": source, "source_id": source_id or token,
         "task_type": task_type, "target_type": "account", "requested_action": task_type,
         "status": status, "account_id": account_id, "data": data or {},
     }, operation=True, conn=conn)
-    run_id = create_fact("operation_runs", {
+    run_id = _create_fact("operation_runs", {
         "run_uuid": token, "task_id": task_id, "run_no": 1, "source_system": source,
         "source_id": source_id or token, "status": status, "account_id": account_id,
         "resource_family": "openai_interactive", "data": run_data or {},
@@ -72,3 +72,16 @@ def task_with_run(*, account_id=None, source="native_operations", source_id=None
     with nullcontext(conn) if conn is not None else postgres.connect() as current:
         current.execute(f"UPDATE {_table('operation_tasks', True)} SET last_run_id=%s WHERE id=%s", (run_id, task_id))
     return task_id, run_id
+
+
+
+def account_snapshot(identity):
+    return _fact("registered_accounts", identity)
+
+
+def run_snapshot(identity):
+    return _fact("operation_runs", identity, operation=True)
+
+
+def batch_snapshot(identity):
+    return _fact("operation_batches", identity, operation=True)

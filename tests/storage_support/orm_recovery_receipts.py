@@ -19,3 +19,28 @@ def seed_exact_receipt(connection):
     with operation_session(connection) as session:
         identity = session.scalar(insert(SettlementReceipt).values(**ticket).returning(SettlementReceipt.id))
     return ticket, identity
+
+
+
+class _ReceiptWork:
+    def __init__(self, connection, cursor):
+        self._connection = connection
+        self._cursor = cursor
+
+    def seed(self):
+        return seed_exact_receipt(self._connection)
+
+    def exact(self, ticket):
+        from core.storage.operations import recovery_permits
+        return recovery_permits._exact_receipt(self._cursor, ticket)
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def receipt_transaction():
+    require_isolated()
+    from core.storage.operations import common
+    with common._connect() as connection, connection.cursor() as cursor:
+        yield _ReceiptWork(connection, cursor)
