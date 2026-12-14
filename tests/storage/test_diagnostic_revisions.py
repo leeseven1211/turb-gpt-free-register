@@ -13,6 +13,7 @@ from core.operations.diagnostics import normalize_diagnostic
 from core.operations import retention
 from core.storage.operations import common, schema, store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import diagnostic_revisions_scenario
 
 
 def observation(code="internal.storage"):
@@ -57,9 +58,7 @@ class DiagnosticRevisionStoreTests(PostgresTestCase):
         return run_id
 
     def revision_count(self):
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT count(*) AS n FROM {common._table('operation_diagnostic_revisions')}")
-            return cur.fetchone()["n"]
+        return diagnostic_revisions_scenario.revision_count_database_1()
 
     def proposal(self, run_id, *, value=None):
         from core.storage.operations import diagnostic_revisions as revisions
@@ -73,10 +72,8 @@ class DiagnosticRevisionStoreTests(PostgresTestCase):
             return revisions.apply_diagnostic_correction_cur(cur, proposal=proposal, change_key=key)
 
     def test_new_schema_has_audit_and_manifest_tables_before_any_revision(self):
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT to_regclass(%s) IS NOT NULL AS audit, to_regclass(%s) IS NOT NULL AS manifests",
-                (common._table("operation_diagnostic_revisions"), common._table("operation_diagnostic_manifests")))
-            self.assertEqual(dict(cur.fetchone()), {"audit": True, "manifests": True})
+        observed_1 = diagnostic_revisions_scenario.new_schema_has_audit_and_manifest_tables_before_any_revision_database_1()
+        self.assertEqual(observed_1, {'audit': True, 'manifests': True})
 
     def test_apply_replay_and_outer_rollback_preserve_all_business_fields(self):
         from core.storage.operations import diagnostic_revisions as revisions
@@ -115,9 +112,7 @@ class DiagnosticRevisionStoreTests(PostgresTestCase):
     def test_archive_keeps_complete_revision_and_legacy_delete_keeps_uuid(self):
         run_id = self.seed_run(old=True)
         self.apply(self.proposal(run_id))
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT * FROM {common._table('operation_diagnostic_revisions')}")
-            expected = common._row(dict(cur.fetchone()))
+        expected = diagnostic_revisions_scenario.archive_keeps_complete_revision_and_legacy_delete_keeps_uuid_database_3()
         with TemporaryDirectory() as folder:
             result = store.cleanup_terminal_history(retention_days=7,
                 archive_stream=lambda metadata, sections, **kw: retention.archive_snapshot_stream(
@@ -130,29 +125,22 @@ class DiagnosticRevisionStoreTests(PostgresTestCase):
         self.assertEqual(self.revision_count(), 0)
         run_id = self.seed_run()
         self.apply(self.proposal(run_id), "legacy-delete")
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"DELETE FROM {common._table('operation_runs')} WHERE id=%s", (run_id,))
-            cur.execute(f"SELECT run_id,run_uuid,after_diagnostic FROM {common._table('operation_diagnostic_revisions')}")
-            remaining = cur.fetchone()
-            self.assertIsNone(remaining["run_id"])
-            self.assertEqual(remaining["run_uuid"], remaining["after_diagnostic"]["scope"]["run_uuid"])
+        remaining = diagnostic_revisions_scenario.archive_keeps_complete_revision_and_legacy_delete_keeps_uuid_database_8(run_id)
+        self.assertIsNone(remaining["run_id"])
+        self.assertEqual(remaining["run_uuid"], remaining['after_diagnostic']['scope']['run_uuid'])
 
     def test_runtime_refuses_unmigrated_v5_and_explicit_migration_is_atomic(self):
         from core.storage.operations import permits
         from tools.migrations.migrate_operation_diagnostic_revisions import migrate
-        with common._connect() as conn, conn.cursor() as cur:
-            for name in ("operation_diagnostic_revisions", "operation_diagnostic_manifests"):
-                cur.execute(f"DROP TABLE {common._table(name)}")
-            cur.execute(f"DELETE FROM {common._table('operation_schema_migrations')} WHERE version=6")
+        diagnostic_revisions_scenario.runtime_refuses_unmigrated_v5_and_explicit_migration_is_atomic_database_3()
         with self.assertRaisesRegex(RuntimeError, "migrate_operation_diagnostic_revisions"):
             schema._ensure_operation_schema(permits._settlement_domain().domain_id)
         self.assertFalse(migrate("preview")["ready"])
         self.assertFalse(migrate("verify")["ready"])
         self.assertTrue(migrate("apply")["ready"])
         self.assertTrue(migrate("apply")["ready"])
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT version FROM {common._table('operation_schema_migrations')} ORDER BY version")
-            self.assertEqual([row["version"] for row in cur.fetchall()], [4, 5, 6])
+        observed_1 = diagnostic_revisions_scenario.runtime_refuses_unmigrated_v5_and_explicit_migration_is_atomic_database_9()
+        self.assertEqual(observed_1, [4, 5, 6])
 
     def test_revision_during_archive_forces_retry_and_partial_keeps_audit(self):
         run_id = self.seed_run(old=True)
@@ -164,11 +152,7 @@ class DiagnosticRevisionStoreTests(PostgresTestCase):
         self.assertEqual(result["deleted_tasks"], 0)
         self.assertEqual(self.revision_count(), 2)
         run = store.get_run(run_id)
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {common._table('operation_events')}
-                (event_uuid,task_id,run_id,source_system,source_id,event_type,stage,message)
-                SELECT 'extra-'||i,%s,%s,'test','extra-'||i,'note.info','network','合成事件'
-                FROM generate_series(1,4) i""", (run["task_id"], run_id))
+        diagnostic_revisions_scenario.revision_during_archive_forces_retry_and_partial_keeps_audit_database_8(run, run_id)
         from core.storage.operations import history
         snapshots = []
         with patch.object(history, "_EVENT_ROWS", 1):
@@ -181,17 +165,11 @@ class DiagnosticRevisionStoreTests(PostgresTestCase):
     def test_unchanged_run_with_modified_adopted_event_is_conflict(self):
         run_id = self.seed_run()
         run = store.get_run(run_id)
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""INSERT INTO {common._table('operation_events')}
-                (event_uuid,task_id,run_id,source_system,source_id,event_type,stage,message,error_code,detail)
-                VALUES ('evidence',%s,%s,'test','evidence','stage.failed','twofa','旧正文','internal.storage','{{}}')
-                RETURNING id""", (run["task_id"], run_id))
-            event_id = str(cur.fetchone()["id"])
+        event_id = diagnostic_revisions_scenario.unchanged_run_with_modified_adopted_event_is_conflict_database_3(run, run_id)
         value = observation()
         value["primary"]["evidence"] = {"source": "failure_event", "refs": [{"kind": "event", "event_id": event_id}]}
         proposal = self.proposal(run_id, value=value)
-        with common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {common._table('operation_events')} SET message='新正文' WHERE id=%s", (int(event_id),))
+        diagnostic_revisions_scenario.unchanged_run_with_modified_adopted_event_is_conflict_database_7(event_id)
         self.assertEqual(self.apply(proposal)["status"], "skipped_conflict")
         self.assertEqual(self.revision_count(), 0)
 

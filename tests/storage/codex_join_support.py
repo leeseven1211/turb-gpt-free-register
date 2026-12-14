@@ -5,6 +5,7 @@ from collections import Counter
 from core.storage import admin_repository as repo
 from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class CodexJoinFixture(PostgresTestCase):
@@ -13,14 +14,14 @@ class CodexJoinFixture(PostgresTestCase):
         rs.init()
 
     def account(self, email, extra_json=None, **fields):
-        return rs.insert_row(rs.ACCOUNTS, {
+        return record_fixtures.create_account({
             "email": email,
             "extra_json": {} if extra_json is None else extra_json,
             **fields,
         })
 
     def credential(self, filename, email, **fields):
-        return rs.insert_row(rs.CODEX_CREDENTIALS, {
+        return record_fixtures.create_codex_credential({
             "filename": filename,
             "email": email,
             "plan": "free",

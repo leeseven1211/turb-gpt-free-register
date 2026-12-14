@@ -5,8 +5,10 @@ import json
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from core.storage import postgres as pg, records, registration
+from core.storage import registration
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
+from tests.storage_support import pending_registration_provenance_scenario
 
 
 class PendingRegistrationProvenanceTests(PostgresTestCase):
@@ -14,7 +16,7 @@ class PendingRegistrationProvenanceTests(PostgresTestCase):
         registration.reset_ready()
         registration.init()
         self.email = "pending-provenance@example.test"
-        self.job_id = records.insert_row(records.JOBS, {
+        self.job_id = record_fixtures.create_registration_job({
             "job_uuid": "pending-provenance", "email": self.email,
             "job_type": "registration", "status": "running",
             "config_snapshot": {"registration_driver": "protocol_oss_2"},
@@ -44,10 +46,10 @@ class PendingRegistrationProvenanceTests(PostgresTestCase):
         )
 
     def test_fills_missing_driver_from_job_and_preserves_all_existing_account_values(self):
-        before = records.get_row(records.ACCOUNTS, self.account_id)
+        before = record_fixtures.snapshot_account(self.account_id)
         result = self.fill()
         self.assertEqual({"updated": True, "reason": "recorded"}, result)
-        after = records.get_row(records.ACCOUNTS, self.account_id)
+        after = record_fixtures.snapshot_account(self.account_id)
         self.assertEqual("protocol_oss_2", after.pop("registration_driver"))
         source = after.pop("registration_driver_source")
         self.assertEqual({
@@ -62,66 +64,56 @@ class PendingRegistrationProvenanceTests(PostgresTestCase):
     def test_existing_account_driver_conflict_is_never_overwritten(self):
         for field in ("top", "extra"):
             with self.subTest(field=field):
-                current = records.get_row(records.ACCOUNTS, self.account_id)
+                current = record_fixtures.snapshot_account(self.account_id)
                 extra = json.loads(current["extra_json"])
                 extra["registration_driver"] = "roxy" if field == "extra" else ""
-                records.patch_row(records.ACCOUNTS, self.account_id, {
+                record_fixtures.update_account(self.account_id, {
                     "registration_driver": "roxy" if field == "top" else "",
                     "extra_json": json.dumps(extra),
                 })
-                before = records.get_row(records.ACCOUNTS, self.account_id)
+                before = record_fixtures.snapshot_account(self.account_id)
                 self.assertEqual({"updated": False, "reason": "source_conflict"}, self.fill())
-                self.assertEqual(before, records.get_row(records.ACCOUNTS, self.account_id))
+                self.assertEqual(before, record_fixtures.snapshot_account(self.account_id))
 
     def test_resume_and_existing_completed_accounts_are_not_attributed(self):
-        with pg.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {pg.qualified('registration_runs')} SET action_type='registration_resume' WHERE id=%s",
-                        (self.run["id"],))
+        pending_registration_provenance_scenario.resume_and_existing_completed_accounts_are_not_attributed_database_1(self.run["id"])
         self.assertEqual({"updated": False, "reason": "not_new_registration"}, self.fill())
-        with pg.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {pg.qualified('registration_runs')} SET action_type='registration' WHERE id=%s",
-                        (self.run["id"],))
-        records.patch_row(records.ACCOUNTS, self.account_id, {"access_token": "fixture-existing-at"})
+        pending_registration_provenance_scenario.resume_and_existing_completed_accounts_are_not_attributed_database_3(self.run["id"])
+        record_fixtures.update_account(self.account_id, {"access_token": "fixture-existing-at"})
         self.assertEqual({"updated": False, "reason": "not_pending_account"}, self.fill())
-        self.assertNotIn("registration_driver", records.get_row(records.ACCOUNTS, self.account_id))
+        self.assertNotIn("registration_driver", record_fixtures.snapshot_account(self.account_id))
 
     def test_conflicting_or_missing_managed_driver_source_is_rejected(self):
-        records.patch_row(records.JOBS, self.job_id, {
+        record_fixtures.update_registration_job(self.job_id, {
             "config_snapshot": {"registration_driver": "sentinel_rs"},
         })
         self.assertEqual({"updated": False, "reason": "source_conflict"}, self.fill())
-        records.patch_row(records.JOBS, self.job_id, {"config_snapshot": {}})
+        record_fixtures.update_registration_job(self.job_id, {"config_snapshot": {}})
         self.assertEqual({"updated": False, "reason": "driver_source_missing"}, self.fill())
-        self.assertNotIn("registration_driver", records.get_row(records.ACCOUNTS, self.account_id))
+        self.assertNotIn("registration_driver", record_fixtures.snapshot_account(self.account_id))
 
     def test_conflicting_attempt_driver_is_not_hidden_by_matching_job_driver(self):
-        with pg.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {pg.qualified('registration_attempts')} SET driver='sentinel_rs' WHERE id=%s",
-                        (self.attempt["id"],))
+        pending_registration_provenance_scenario.conflicting_attempt_driver_is_not_hidden_by_matching_job_driver_database_1(self.attempt["id"])
         self.assertEqual({"updated": False, "reason": "source_conflict"}, self.fill())
-        self.assertNotIn("registration_driver", records.get_row(records.ACCOUNTS, self.account_id))
+        self.assertNotIn("registration_driver", record_fixtures.snapshot_account(self.account_id))
 
     def test_malformed_existing_driver_is_preserved_and_malformed_source_rejected(self):
-        records.patch_row(records.ACCOUNTS, self.account_id, {"registration_driver": 123})
-        before = records.get_row(records.ACCOUNTS, self.account_id)
+        record_fixtures.update_account(self.account_id, {"registration_driver": 123})
+        before = record_fixtures.snapshot_account(self.account_id)
         self.assertEqual({"updated": False, "reason": "source_conflict"}, self.fill())
-        self.assertEqual(before, records.get_row(records.ACCOUNTS, self.account_id))
-        records.patch_row(records.ACCOUNTS, self.account_id, {"registration_driver": ""})
-        records.patch_row(records.JOBS, self.job_id, {"config_snapshot": {"registration_driver": {"invalid": True}}})
-        with pg.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {pg.qualified('registration_attempts')} SET driver='protocol_oss_2' WHERE id=%s",
-                        (self.attempt["id"],))
+        self.assertEqual(before, record_fixtures.snapshot_account(self.account_id))
+        record_fixtures.update_account(self.account_id, {"registration_driver": ""})
+        record_fixtures.update_registration_job(self.job_id, {"config_snapshot": {"registration_driver": {"invalid": True}}})
+        pending_registration_provenance_scenario.malformed_existing_driver_is_preserved_and_malformed_source_rejected_database_7(self.attempt["id"])
         self.assertEqual({"updated": False, "reason": "source_conflict"}, self.fill())
-        self.assertEqual("", records.get_row(records.ACCOUNTS, self.account_id)["registration_driver"])
+        self.assertEqual("", record_fixtures.snapshot_account(self.account_id)["registration_driver"])
 
     def test_stale_execution_and_wrong_account_binding_are_rejected(self):
         self.assertEqual({"updated": False, "reason": "execution_mismatch"},
                          self.fill(execution_id="stale-execution"))
-        with pg.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {pg.qualified('registration_attempts')} SET account_id=NULL WHERE id=%s",
-                        (self.attempt["id"],))
+        pending_registration_provenance_scenario.stale_execution_and_wrong_account_binding_are_rejected_database_2(self.attempt["id"])
         self.assertEqual({"updated": False, "reason": "account_binding_mismatch"}, self.fill())
-        self.assertNotIn("registration_driver", records.get_row(records.ACCOUNTS, self.account_id))
+        self.assertNotIn("registration_driver", record_fixtures.snapshot_account(self.account_id))
 
     def test_lifecycle_records_pending_origin_after_otp_failure_from_real_managed_facts(self):
         from core.registration.protocol_oss_2.lifecycle import run_protocol_oss_2_lifecycle
@@ -138,7 +130,7 @@ class PendingRegistrationProvenanceTests(PostgresTestCase):
             "attempt_id": self.attempt["id"], "run_id": self.run["id"],
             "job_id": self.job_id, "execution_id": "fixture-execution",
         }
-        before = records.get_row(records.ACCOUNTS, self.account_id)
+        before = record_fixtures.snapshot_account(self.account_id)
         with (
             patch("core.email.provider.validate_email_source", return_value="generic_api"),
             patch("core.registration.service.report_job_progress"),
@@ -152,7 +144,7 @@ class PendingRegistrationProvenanceTests(PostgresTestCase):
                 _flow_runner=Mock(side_effect=TimeoutError("fixture email no mail")),
             )
         self.assertFalse(result["success"])
-        account = records.get_row(records.ACCOUNTS, self.account_id)
+        account = record_fixtures.snapshot_account(self.account_id)
         self.assertEqual("protocol_oss_2", account.pop("registration_driver"))
         self.assertEqual(facts, {
             key: value for key, value in account.pop("registration_driver_source").items()

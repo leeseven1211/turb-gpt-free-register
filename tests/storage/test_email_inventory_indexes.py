@@ -11,6 +11,7 @@ from unittest.mock import patch
 from core.storage import records as rs
 from core.storage.email import inventory_indexes
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import email_inventory_indexes_scenario
 
 
 class EmailInventoryIndexMigrationTests(PostgresTestCase):
@@ -47,27 +48,16 @@ class EmailInventoryIndexMigrationTests(PostgresTestCase):
 
     def test_existing_v1_marker_is_upgraded_without_reapplying_v1_schema(self):
         rs.init()
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"DELETE FROM {rs.postgres_store.qualified(rs._SCHEMA_MIGRATIONS)} WHERE version >= %s",
-                (rs._EMAIL_INVENTORY_SCHEMA_VERSION,),
-            )
-            for spec in inventory_indexes.INDEX_SPECS:
-                cur.execute(
-                    f"DROP INDEX {rs.postgres_store.qualified(spec.name)}"
-                )
+        email_inventory_indexes_scenario.existing_v1_marker_is_upgraded_without_reapplying_v1_schema_database_2()
 
         rs.reset_ready()
         with patch.object(rs, "_apply_record_schema", wraps=rs._apply_record_schema) as apply_v1:
             rs.init()
         apply_v1.assert_not_called()
 
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT 1 FROM {rs.postgres_store.qualified(rs._SCHEMA_MIGRATIONS)} WHERE version = %s",
-                (rs._EMAIL_INVENTORY_SCHEMA_VERSION,),
-            )
-            self.assertIsNotNone(cur.fetchone())
+        observed_1 = email_inventory_indexes_scenario.existing_v1_marker_is_upgraded_without_reapplying_v1_schema_database_6()
+
+        self.assertIsNotNone(observed_1)
 
     def test_wrong_existing_index_definition_is_rejected(self):
         rs.init()
@@ -92,13 +82,7 @@ class EmailInventoryIndexMigrationTests(PostgresTestCase):
 
     def test_maintenance_apply_uses_real_autocommit_online_path(self):
         rs.init()
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"DELETE FROM {rs.postgres_store.qualified(rs._SCHEMA_MIGRATIONS)} WHERE version >= %s",
-                (rs._EMAIL_INVENTORY_SCHEMA_VERSION,),
-            )
-            for spec in inventory_indexes.INDEX_SPECS:
-                cur.execute(f"DROP INDEX {rs.postgres_store.qualified(spec.name)}")
+        email_inventory_indexes_scenario.maintenance_apply_uses_real_autocommit_online_path_database_2()
 
         from tools.maintenance import prepare_email_inventory_indexes as tool
 
@@ -108,11 +92,8 @@ class EmailInventoryIndexMigrationTests(PostgresTestCase):
 
         self.assertTrue(result["ok"])
         self.assertEqual(set(result["created"]), {spec.name for spec in inventory_indexes.INDEX_SPECS})
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT 1 FROM {rs.postgres_store.qualified(rs._SCHEMA_MIGRATIONS)} WHERE version = 2"
-            )
-            self.assertIsNotNone(cur.fetchone())
+        observed_1 = email_inventory_indexes_scenario.maintenance_apply_uses_real_autocommit_online_path_database_7()
+        self.assertIsNotNone(observed_1)
 
     def test_maintenance_check_is_read_only_and_direct_cli_loads_repo(self):
         rs.init()
@@ -176,11 +157,9 @@ class EmailInventoryIndexMigrationTests(PostgresTestCase):
                     tool._unlock_online_gate(holder)
                     holder.close()
 
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT 1 FROM {rs.postgres_store.qualified(rs._SCHEMA_MIGRATIONS)} WHERE version = 2"
-            )
-            self.assertIsNone(cur.fetchone())
+        observed_1 = email_inventory_indexes_scenario.online_gate_makes_startup_and_second_tool_fail_fast_database_5()
+
+        self.assertIsNone(observed_1)
 
     def test_process_connection_values_override_bootstrap_file(self):
         rs.init()

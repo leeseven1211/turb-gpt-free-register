@@ -3,6 +3,7 @@
 from core import db
 from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class _QueryCounter:
@@ -35,7 +36,7 @@ class AdminRepositoryFixture(PostgresTestCase):
         rs.init()
         self.account_ids = []
         for index in range(30):
-            self.account_ids.append(rs.insert_row(rs.ACCOUNTS, {
+            self.account_ids.append(record_fixtures.create_account({
                 "email": f"user{index}@example.test",
                 "email_source": "icloud_hide" if index % 2 else "outlook",
                 "current_plan_type": "plus" if index % 3 == 0 else "free",
@@ -48,7 +49,7 @@ class AdminRepositoryFixture(PostgresTestCase):
                 "password": "password" if index % 2 else "",
             }))
         for index in range(45):
-            rs.insert_row(rs.JOBS, {
+            record_fixtures.create_registration_job({
                 "job_uuid": f"job-{index}",
                 "email": f"user{index % 30}@example.test",
                 "account_id": self.account_ids[index % 30] if index % 2 else None,
@@ -58,9 +59,9 @@ class AdminRepositoryFixture(PostgresTestCase):
                 "batch_id": "latest-batch" if index >= 40 else "older-batch",
                 "batch_index": index,
             })
-        rs.insert_row(rs.OUTLOOK_POOL, {"email": "pool1@example.test", "status": "available", "password": "secret"})
-        rs.insert_row(rs.DOMAIN_POOL, {"email": "pool2@example.test", "status": "used", "code_url": "https://secret.test"})
-        rs.insert_row(rs.ICLOUD_HIDE_POOL, {"email": "pool3@example.test", "status": "available", "account_id": "hme-1"})
+        record_fixtures.create_outlook_mailbox({"email": "pool1@example.test", "status": "available", "password": "secret"})
+        record_fixtures.create_domain_mailbox({"email": "pool2@example.test", "status": "used", "code_url": "https://secret.test"})
+        record_fixtures.create_icloud_mailbox({"email": "pool3@example.test", "status": "available", "account_id": "hme-1"})
         db.save_codex_credential_record(
             "codex-user1.json",
             {"email": "user1@example.test", "type": "codex", "access_token": "secret-token"},

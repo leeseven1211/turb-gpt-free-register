@@ -11,6 +11,7 @@ from tests.support_pg import PostgresTestCase
 from webui.route_helpers import _latest_progress_batch
 from webui.routes.jobs import create_jobs_blueprint
 from webui.runtime import WebUIContext
+from tests.storage_support import record_fixtures
 
 
 class JobPublicStatusTests(PostgresTestCase):
@@ -19,7 +20,7 @@ class JobPublicStatusTests(PostgresTestCase):
         records.init()
         self.ids = {}
         for status in ("failed", "request_unknown", "attention_required", "manual_reconcile", "success", "pending"):
-            self.ids[status] = records.insert_row(records.JOBS, {
+            self.ids[status] = record_fixtures.create_registration_job({
                 "job_uuid": f"public-job-{status}", "status": status, "batch_id": "public-jobs",
                 "cause_code": "email_otp_failed" if status != "success" else None,
                 "auth_diagnostics": {"operation": "email_otp", "failure_kind": "no_mail"},
@@ -47,7 +48,7 @@ class JobPublicStatusTests(PostgresTestCase):
         internal = repository.list_jobs(repository.PageRequest(filters={"status": "request_unknown"}), view="table")
         self.assertEqual([self.ids["request_unknown"]], [row["id"] for row in internal["items"]])
         self.assertEqual("request_unknown", internal["items"][0]["status"])
-        self.assertEqual("request_unknown", records.get_row(records.JOBS, self.ids["request_unknown"])["status"])
+        self.assertEqual("request_unknown", record_fixtures.snapshot_registration_job(self.ids["request_unknown"])["status"])
 
     def test_public_batch_and_dashboard_counts_match_the_job_rows(self):
         public = repository.list_jobs(repository.PageRequest(), progress_batch_id="public-jobs",
@@ -63,7 +64,7 @@ class JobPublicStatusTests(PostgresTestCase):
         self.assertIn("request_unknown", repository.dashboard_aggregates()["jobs"]["counts"])
 
     def test_saved_partial_result_is_preserved_in_every_public_query(self):
-        partial_id = records.insert_row(records.JOBS, {"job_uuid": "saved-partial", "status": "attention_required",
+        partial_id = record_fixtures.create_registration_job({"job_uuid": "saved-partial", "status": "attention_required",
                                                        "requested_status": "partial_success", "batch_id": "partial-batch"})
         listing = repository.list_jobs(repository.PageRequest(filters={"status": "partial_success"}),
                                        view="table", public_status=True)
@@ -75,10 +76,10 @@ class JobPublicStatusTests(PostgresTestCase):
         batch = next(item for item in batches["progress_batches"] if item["batch_id"] == "partial-batch")
         self.assertEqual(1, batch["status_counts"]["partial_success"])
         self.assertEqual(1, repository.dashboard_aggregates(public_status=True)["jobs"]["counts"]["partial_success"])
-        self.assertEqual("attention_required", records.get_row(records.JOBS, partial_id)["status"])
+        self.assertEqual("attention_required", record_fixtures.snapshot_registration_job(partial_id)["status"])
 
     def test_historical_twofa_failure_does_not_override_current_complete_account(self):
-        account_id = records.insert_row(records.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": "historical-twofa-failure@example.test",
             "access_token": "current-token",
             "extra_json": {
@@ -89,7 +90,7 @@ class JobPublicStatusTests(PostgresTestCase):
             "plan_check_status": "success",
             "codex_status": "success",
         })
-        job_id = records.insert_row(records.JOBS, {
+        job_id = record_fixtures.create_registration_job({
             "job_uuid": "historical-twofa-failure-job",
             "email": "historical-twofa-failure@example.test",
             "account_id": account_id,
@@ -107,7 +108,7 @@ class JobPublicStatusTests(PostgresTestCase):
             repository.PageRequest(filters={"id": str(job_id)}), view="table",
         )
         self.assertEqual("success", listing["items"][0]["display_status"])
-        self.assertEqual("partial_success", records.get_row(records.JOBS, job_id)["status"])
+        self.assertEqual("partial_success", record_fixtures.snapshot_registration_job(job_id)["status"])
 
     def test_jobs_api_enables_public_queries_and_classifies_empty_error_messages(self):
         app = Flask("public-jobs")
@@ -150,4 +151,4 @@ class JobPublicStatusTests(PostgresTestCase):
         job = response.get_json()["job"]
         self.assertEqual("failed", job["status"])
         self.assertEqual("MAIL-OTP-002", job["error_info"]["display_code"])
-        self.assertEqual("request_unknown", records.get_row(records.JOBS, job_id)["status"])
+        self.assertEqual("request_unknown", record_fixtures.snapshot_registration_job(job_id)["status"])

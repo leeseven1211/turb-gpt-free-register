@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from core import db
 from core.storage import records
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
+from tests.storage_support import record_reads
 
 
 def _jwt(plan):
@@ -54,15 +56,15 @@ class CodexMemberIdentityTests(PostgresTestCase):
             "account_id": "shared-workspace", "access_token": "synthetic-old",
         }
         db.save_codex_credential_record(filename, content)
-        old = records.get_row_by(records.CODEX_CREDENTIALS, "filename", filename)
-        records.patch_row(records.CODEX_CREDENTIALS, old["id"], {
+        old = record_reads.find_codex_credential_by_filename(filename)
+        record_fixtures.update_codex_credential(old["id"], {
             "sub2_uploaded_count": 2, "sub2api_account_id": 123,
         })
         new_filename = "codex-member@example.test-team.json"
         db.save_codex_credential_record(new_filename, {
             **content, "email": "  member@example.test  ", "access_token": "synthetic-new",
         })
-        rows = records.list_rows(records.CODEX_CREDENTIALS)
+        rows = record_reads.all_codex_credentials()
         self.assertEqual(1, len(rows))
         self.assertEqual(old["id"], rows[0]["id"])
         self.assertEqual(new_filename, rows[0]["filename"])
@@ -80,7 +82,7 @@ class CodexMemberIdentityTests(PostgresTestCase):
 
         with ThreadPoolExecutor(max_workers=4) as executor:
             list(executor.map(save, range(8)))
-        rows = records.list_rows(records.CODEX_CREDENTIALS)
+        rows = record_reads.all_codex_credentials()
         self.assertEqual(2, len(rows))
         self.assertEqual(
             {"first@example.test", "second@example.test"},
@@ -96,7 +98,7 @@ class CodexMemberIdentityTests(PostgresTestCase):
                     "email": f"old-{plan}@example.test", "account_id": account_id,
                     "access_token": "synthetic-old",
                 })
-                old = records.get_row_by(records.CODEX_CREDENTIALS, "filename", old_filename)
+                old = record_reads.find_codex_credential_by_filename(old_filename)
                 new_filename = f"codex-new-{plan}@example.test-{plan}.json"
                 db.save_codex_credential_record(new_filename, {
                     "email": f"new-{plan}@example.test", "account_id": account_id,

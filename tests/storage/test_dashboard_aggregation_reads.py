@@ -11,6 +11,7 @@ import psycopg
 from core.storage import admin_repository as repository, postgres, records
 from core.storage.registration import analytics
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class DashboardAggregationReadTests(PostgresTestCase):
@@ -18,7 +19,7 @@ class DashboardAggregationReadTests(PostgresTestCase):
         records.init()
 
     def _account(self, name, *, extra_json=None, **values):
-        return records.insert_row(records.ACCOUNTS, {
+        return record_fixtures.create_account({
             "email": f"{name}@example.test",
             "password": "synthetic-password",
             "totp_secret": "synthetic-totp",
@@ -29,7 +30,7 @@ class DashboardAggregationReadTests(PostgresTestCase):
         })
 
     def _job(self, name, account_id=None, *, status="success", created_at=None, **values):
-        return records.insert_row(records.JOBS, {
+        return record_fixtures.create_registration_job({
             "job_uuid": name,
             "email": f"{name.split('-job')[0]}@example.test",
             "account_id": account_id,

@@ -9,6 +9,7 @@ from core.accounts import query
 from core.storage import admin_repository as admin, postgres, records
 from core.storage.operations import bulk_selections
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class AccountCreationDateTests(PostgresTestCase):
@@ -40,7 +41,7 @@ class AccountCreationDateTests(PostgresTestCase):
             "relative": "now",
         }
         for name, created_at in fixtures.items():
-            self.ids[name] = records.insert_row(records.ACCOUNTS, {
+            self.ids[name] = record_fixtures.create_account({
                 "email": f"beijing-created-{name}@example.test",
                 "created_at": created_at,
             })

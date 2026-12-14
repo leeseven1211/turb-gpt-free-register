@@ -7,6 +7,7 @@ import pytest
 
 from core.storage.operations import diagnostics
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 @pytest.mark.parametrize("fields", [
@@ -192,7 +193,7 @@ class DomainSourceFreshnessTests(PostgresTestCase):
         from core.storage import records
         from core.storage.operations import common, store
         from psycopg.types.json import Jsonb
-        job_id = records.insert_row(records.JOBS, {
+        job_id = record_fixtures.create_registration_job({
             "job_uuid": "source-job-identity", "status": "failed", "job_type": "registration",
             "created_at": "2026-10-08T12:00:00Z", "updated_at": "2026-10-08T12:02:00Z",
             "completed_at": "2026-10-08T12:02:00Z", "error_message": "旧注册摘要",
@@ -226,13 +227,13 @@ class DomainSourceFreshnessTests(PostgresTestCase):
         registration.init()
         for marked in (False, True):
             with self.subTest(marked=marked):
-                job_id = records.insert_row(records.JOBS, {
+                job_id = record_fixtures.create_registration_job({
                     "job_uuid": f"source-registration-{marked}", "status": "failed", "job_type": "registration",
                     "created_at": "2026-10-08T12:00:00Z", "updated_at": "2026-10-08T12:02:00Z",
                     "completed_at": "2026-10-08T12:02:00Z", "error_message": "旧注册摘要",
                 })
                 store.sync_registration_job(job_id)
-                job = records.get_row(records.JOBS, job_id)
+                job = record_fixtures.snapshot_registration_job(job_id)
                 archived = registration.start_run(job["attempt_id"], job_id=job_id,
                     action_type="registration", execution_id=f"source-registration-execution-{marked}", initial_status="running")
                 summary = {"cause_code": "protocol_post_otp_transport_failed",

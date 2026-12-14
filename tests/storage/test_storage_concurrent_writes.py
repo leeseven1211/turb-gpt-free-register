@@ -8,6 +8,8 @@ from unittest.mock import patch
 from core import db
 from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
+from tests.storage_support import record_reads
 
 
 class ConcurrentWriteTests(PostgresTestCase):
@@ -45,10 +47,10 @@ class ConcurrentWriteTests(PostgresTestCase):
         self.assertTrue(all(not thread.is_alive() for thread in threads))
         self.assertEqual(len(ids), 8)
         self.assertEqual(len(set(ids)), 8)
-        self.assertEqual(rs.count_rows(rs.JOBS), 8)
+        self.assertEqual(record_reads.count_registration_jobs(), 8)
 
     def test_concurrent_distinct_field_updates_both_survive(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {"email": "distinct-fields@example.test"})
+        account_id = record_fixtures.create_account({"email": "distinct-fields@example.test"})
         barrier = threading.Barrier(3)
         errors: list[str] = []
 
@@ -91,7 +93,7 @@ class ConcurrentWriteTests(PostgresTestCase):
 
         self.assertEqual(errors, [])
         self.assertTrue(all(not thread.is_alive() for thread in threads))
-        row = rs.get_row(rs.ACCOUNTS, account_id)
+        row = record_fixtures.snapshot_account(account_id)
         self.assertEqual(row["note"], "并发备注")
         self.assertEqual(row["live_check_status"], "live")
         self.assertEqual(row["live_check_http_status"], 200)
@@ -99,7 +101,7 @@ class ConcurrentWriteTests(PostgresTestCase):
         self.assertEqual(row["registration_proxy_region"], "US")
 
     def test_hot_business_writes_do_not_call_snapshot_helpers(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {"email": "hot-path@example.test"})
+        account_id = record_fixtures.create_account({"email": "hot-path@example.test"})
 
         with (
             patch.object(db, "_load_accounts", side_effect=AssertionError("hot path loaded accounts")),
@@ -116,8 +118,8 @@ class ConcurrentWriteTests(PostgresTestCase):
                 account_id, provider="boundary-provider", region="ca",
             ))
 
-        self.assertIsNotNone(rs.get_row(rs.JOBS, job["id"]))
-        account = rs.get_row(rs.ACCOUNTS, account_id)
+        self.assertIsNotNone(record_fixtures.snapshot_registration_job(job["id"]))
+        account = record_fixtures.snapshot_account(account_id)
         self.assertEqual(account["note"], "boundary-note")
         self.assertEqual(account["live_check_status"], "success")
         self.assertEqual(account["registration_proxy_region"], "CA")
@@ -171,41 +173,41 @@ class ConcurrentWriteTests(PostgresTestCase):
 
         with patch("core.email.email_butler.client._request") as remote:
             self.assertEqual(db.import_registered_email_accounts([record, record], "outlook"), (1, 1))
-            self.assertIsNotNone(rs.get_row_by(rs.ACCOUNTS, "email", record["email"]))
+            self.assertIsNotNone(record_reads.find_account_by_email(record["email"]))
             self.assertEqual(db.import_registered_email_accounts([record], "outlook"), (0, 1))
         remote.assert_not_called()
-        account = rs.get_row_by(rs.ACCOUNTS, "email", record["email"], lower=True)
-        pool = rs.get_row_by(rs.OUTLOOK_POOL, "email", record["email"], lower=True)
+        account = record_reads.find_account_by_email(record["email"], lower=True)
+        pool = record_reads.find_outlook_mailbox_by_email(record["email"], lower=True)
         self.assertIsNotNone(account)
         self.assertEqual(pool["status"], "used")
         self.assertEqual(pool["registered_account_id"], account["id"])
         self.assertEqual(pool["service_sync_state"], "local_only")
         self.assertEqual(pool["service_fact_scope"], "local")
-        self.assertEqual(rs.count_rows(rs.ACCOUNTS), 1)
-        self.assertEqual(rs.count_rows(rs.OUTLOOK_POOL), 1)
+        self.assertEqual(record_reads.count_accounts(), 1)
+        self.assertEqual(record_reads.count_outlook_mailboxes(), 1)
 
     def test_startup_recovery_only_changes_rows_and_never_deletes(self):
         job_ids = [
-            rs.insert_row(rs.JOBS, {
+            record_fixtures.create_registration_job({
                 "job_uuid": f"recovery-{status}",
                 "status": status,
             })
             for status in ("success", "running", "queued")
         ]
         account_ids = [
-            rs.insert_row(rs.ACCOUNTS, {
+            record_fixtures.create_account({
                 "email": f"recovery-{index}@example.test",
                 "live_check_status": status,
             })
             for index, status in enumerate(("success", "running"))
         ]
-        before_jobs = rs.count_rows(rs.JOBS)
-        before_accounts = rs.count_rows(rs.ACCOUNTS)
+        before_jobs = record_reads.count_registration_jobs()
+        before_accounts = record_reads.count_accounts()
 
         db.recover_interrupted_registration_jobs()
         db.recover_interrupted_live_checks()
 
-        self.assertEqual(rs.count_rows(rs.JOBS), before_jobs)
-        self.assertEqual(rs.count_rows(rs.ACCOUNTS), before_accounts)
-        self.assertEqual(rs.get_row(rs.JOBS, job_ids[0])["status"], "success")
-        self.assertEqual(rs.get_row(rs.ACCOUNTS, account_ids[0])["live_check_status"], "success")
+        self.assertEqual(record_reads.count_registration_jobs(), before_jobs)
+        self.assertEqual(record_reads.count_accounts(), before_accounts)
+        self.assertEqual(record_fixtures.snapshot_registration_job(job_ids[0])["status"], "success")
+        self.assertEqual(record_fixtures.snapshot_account(account_ids[0])["live_check_status"], "success")

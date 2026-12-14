@@ -9,6 +9,8 @@ import psycopg
 from core.storage import postgres as pg
 from core.storage import records as rs
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
+from tests.storage_support import codex_account_email_index_scenario
 
 
 INDEX_NAME = "idx_registered_accounts_normalized_email"
@@ -37,22 +39,7 @@ def account_analyzes(statements):
 
 class AccountEmailIndexAssertions:
     def index_facts(self):
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                "SELECT c.oid, c.relkind, t.relname AS table_name, am.amname, "
-                "i.indisunique, i.indisvalid, i.indisready, i.indnkeyatts, i.indnatts, "
-                "i.indkey::text, i.indoption::text, "
-                "pg_get_expr(i.indexprs, i.indrelid) AS expression, "
-                "pg_get_expr(i.indpred, i.indrelid) AS predicate, "
-                "pg_get_indexdef(c.oid) AS definition "
-                "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "LEFT JOIN pg_index i ON i.indexrelid = c.oid "
-                "LEFT JOIN pg_class t ON t.oid = i.indrelid "
-                "LEFT JOIN pg_am am ON am.oid = c.relam "
-                "WHERE n.nspname = %s AND c.relname = %s",
-                (self.schema, INDEX_NAME),
-            )
-            return cur.fetchone()
+        return codex_account_email_index_scenario.index_facts_database_1(self.schema)
 
     def assert_expected_index(self):
         facts = self.index_facts()
@@ -78,21 +65,14 @@ class AccountEmailIndexAssertions:
             cur.execute(f"DROP INDEX IF EXISTS {pg.qualified(INDEX_NAME)}")
 
     def expression_stats(self):
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                "SELECT attname, null_frac, n_distinct FROM pg_stats "
-                "WHERE schemaname = %s AND tablename = %s",
-                (self.schema, INDEX_NAME),
-            )
-            return cur.fetchall()
+        return codex_account_email_index_scenario.expression_stats_database_1(self.schema)
 
 
 class NewAccountEmailIndexTests(AccountEmailIndexAssertions, PostgresTestCase):
     def test_new_schema_creates_nonunique_expression_index_and_analyzes_once(self):
         # Missing expression DDL or its initial ANALYZE must fail this test.
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT to_regclass(%s) AS relation", (rs._qualified(rs.ACCOUNTS),))
-            self.assertIsNone(cur.fetchone()["relation"])
+        observed_1 = codex_account_email_index_scenario.new_schema_creates_nonunique_expression_index_and_analyzes_once_database_1()
+        self.assertIsNone(observed_1)
         rs.reset_ready()
         with executed_sql() as statements:
             rs.init()
@@ -114,13 +94,12 @@ class LegacyAccountEmailIndexTests(AccountEmailIndexAssertions, PostgresTestCase
         rs.init()
         # Reproduce an existing table from before this index, preserving all data/schema.
         self.drop_test_index()
-        with rs._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"ALTER TABLE {rs._qualified(rs.ACCOUNTS)} ALTER COLUMN email SET NOT NULL")
+        codex_account_email_index_scenario.setUp_database_5()
         self.addCleanup(self.drop_test_index)
         self.addCleanup(rs.reset_ready)
 
     def test_legacy_rows_are_preserved_and_expression_statistics_are_created(self):
-        ids = [rs.insert_row(rs.ACCOUNTS, {"email": email}) for email in (
+        ids = [record_fixtures.create_account({"email": email}) for email in (
             " Alice@example.test ", "alice@example.test", "ALICE@EXAMPLE.TEST",
             "", "   ", "bob@example.test",
         )]
@@ -146,7 +125,7 @@ class LegacyAccountEmailIndexTests(AccountEmailIndexAssertions, PostgresTestCase
             ])
 
     def test_reinitialization_keeps_oid_and_does_not_reanalyze(self):
-        rs.insert_row(rs.ACCOUNTS, {"email": "one@example.test"})
+        record_fixtures.create_account({"email": "one@example.test"})
         rs.reset_ready()
         rs.init()
         before = self.assert_expected_index()
@@ -163,7 +142,7 @@ class LegacyAccountEmailIndexTests(AccountEmailIndexAssertions, PostgresTestCase
                              and INDEX_NAME in statement for statement in statements))
 
     def test_correct_precreated_index_is_reused_without_analyze(self):
-        rs.insert_row(rs.ACCOUNTS, {"email": "precreated@example.test"})
+        record_fixtures.create_account({"email": "precreated@example.test"})
         with pg.connect(autocommit=True) as conn, conn.cursor() as cur:
             cur.execute(f"CREATE INDEX CONCURRENTLY {pg.quote_identifier(INDEX_NAME)} ON {rs._qualified(rs.ACCOUNTS)} ({EXPRESSION})")
             cur.execute(f"ANALYZE {rs._qualified(rs.ACCOUNTS)}")
@@ -239,7 +218,7 @@ class LegacyAccountEmailIndexTests(AccountEmailIndexAssertions, PostgresTestCase
         self.assertTrue(after["indisunique"])
 
     def test_same_named_invalid_nonunique_index_is_rejected_without_replacement(self):
-        account_id = rs.insert_row(rs.ACCOUNTS, {"email": "blocked-build@example.test"})
+        account_id = record_fixtures.create_account({"email": "blocked-build@example.test"})
         # Concurrent build registers its index, then waits for this pre-existing writer.
         # Cancel the build through a local timeout, producing a real invalid index
         # without changing pg_index or requiring superuser permissions.

@@ -11,6 +11,8 @@ from core.storage.codex import listing
 from core.storage.sub2api import credential_generation
 from core.storage.teams import schema as team_schema
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
+from tests.storage_support import record_reads
 
 
 class CodexWorkspaceMetadataTests(PostgresTestCase):
@@ -24,7 +26,7 @@ class CodexWorkspaceMetadataTests(PostgresTestCase):
             "user": {"email": session_email if session_email is not None else email, "name": name},
             "accessToken": "synthetic-session-token",
         }
-        return records.insert_row(records.ACCOUNTS, {
+        return record_fixtures.create_account({
             "email": email, "chatgpt_session": json.dumps(session, ensure_ascii=False),
             "user_name": "本地姓名",
         })
@@ -36,7 +38,7 @@ class CodexWorkspaceMetadataTests(PostgresTestCase):
         }
 
     def row(self, filename):
-        return records.get_row_by(records.CODEX_CREDENTIALS, "filename", filename)
+        return record_reads.find_codex_credential_by_filename(filename)
 
     def test_personal_name_comes_from_exact_session_and_list_reads_only_safe_data(self):
         email = "personal@example.test"
@@ -123,7 +125,7 @@ class CodexWorkspaceMetadataTests(PostgresTestCase):
         account_id = self.account(email, "personal-workspace")
         filename, credential = self.credential(email, "personal-workspace", plan="free")
         db.save_codex_credential_record(filename, credential)
-        records.patch_row(records.ACCOUNTS, account_id, {"chatgpt_session": None})
+        record_fixtures.update_account(account_id, {"chatgpt_session": None})
         updated = {**credential, "access_token": "synthetic-new-access-token"}
         db.write_codex_credential(filename, updated)
         self.assertEqual("个人昵称", self.row(filename).get("workspace_name"))
@@ -147,13 +149,13 @@ class CodexWorkspaceMetadataTests(PostgresTestCase):
         email = "backfill@example.test"
         self.account(email, "personal-workspace", name="历史昵称")
         filename, credential = self.credential(email, "personal-workspace", plan="free")
-        row_id = records.insert_row(records.CODEX_CREDENTIALS, {
+        row_id = record_fixtures.create_codex_credential({
             "filename": filename, "email": email, "account_id": "personal-workspace",
             "plan": "free", "content": credential, "updated_at": "2026-12-01T00:00:00+00:00",
             "sub2api_account_id": 123,
         })
         other_filename, other = self.credential("missing@example.test", "missing-workspace", plan="free")
-        other_id = records.insert_row(records.CODEX_CREDENTIALS, {
+        other_id = record_fixtures.create_codex_credential({
             "filename": other_filename, "email": other["email"], "account_id": other["account_id"],
             "plan": "free", "content": other,
         })
@@ -177,13 +179,13 @@ class CodexWorkspaceMetadataTests(PostgresTestCase):
         email = "settlement@example.test"
         self.account(email, "personal-workspace")
         filename, credential = self.credential(email, "personal-workspace", plan="free")
-        row_id = records.insert_row(records.CODEX_CREDENTIALS, {
+        row_id = record_fixtures.create_codex_credential({
             "filename": filename, "email": email, "account_id": "personal-workspace", "plan": "free",
             "content": credential, "mtime": "2026-12-10T08:00:00Z", "oauth_refresh_error": REQUEST_PENDING,
             "oauth_refresh_settlement_state": "pending", "oauth_refresh_settlement_run_id": 42,
             "oauth_refresh_settlement_version": "synthetic-refresh-marker",
         })
-        stamped = records.get_row(records.CODEX_CREDENTIALS, row_id, include_version=True)
+        stamped = record_fixtures.snapshot_codex_credential(row_id, include_version=True)
         obligation = {
             "filename": filename, "credential_id": row_id, "run_id": 42,
             "marker_version": "synthetic-refresh-marker", "expected_record_version": stamped["__record_version"],
@@ -191,7 +193,7 @@ class CodexWorkspaceMetadataTests(PostgresTestCase):
         }
 
         skipped = refresh_codex_workspace_metadata()
-        self.assertEqual(stamped, records.get_row(records.CODEX_CREDENTIALS, row_id, include_version=True))
+        self.assertEqual(stamped, record_fixtures.snapshot_codex_credential(row_id, include_version=True))
         self.assertEqual(1, skipped["skipped_busy"])
         self.assertEqual(row_id, skipped["last_id"])
         self.assertTrue(apply_settlement_marker(obligation))

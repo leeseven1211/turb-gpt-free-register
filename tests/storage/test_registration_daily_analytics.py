@@ -10,6 +10,7 @@ from core.storage import records as rs
 from core.storage.accounts import promotion_offers, query
 from core.storage.registration import analytics
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 def _offer(plan="plus", kind="discount", *, eligible=True, percentage=50, periods=2,
@@ -34,12 +35,12 @@ class RegistrationDailyAnalyticsTests(PostgresTestCase):
         rs.init()
 
     def _account(self, email, **values):
-        return rs.insert_row(rs.ACCOUNTS, {
+        return record_fixtures.create_account({
             "email": email, "created_at": "2026-11-26T09:00:00", **values,
         })
 
     def _job(self, email, created_at, account_id):
-        return rs.insert_row(rs.JOBS, {
+        return record_fixtures.create_registration_job({
             "job_uuid": f"{email}-{created_at}", "email": email,
             "created_at": created_at, "status": "success", "job_type": "registration_resume",
             "account_id": account_id,

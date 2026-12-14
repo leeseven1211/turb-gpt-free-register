@@ -6,6 +6,8 @@ from core import db
 from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
+from tests.storage_support import record_fixtures
+from tests.storage_support import record_reads
 
 
 class AdminCrudTests(PostgresTestCase):
@@ -14,8 +16,8 @@ class AdminCrudTests(PostgresTestCase):
         record_store.init()
 
     def test_account_bulk_mutations_touch_only_selected_rows(self):
-        first = record_store.insert_row(record_store.ACCOUNTS, {"email": "a@example.test"})
-        second = record_store.insert_row(record_store.ACCOUNTS, {"email": "b@example.test"})
+        first = record_fixtures.create_account({"email": "a@example.test"})
+        second = record_fixtures.create_account({"email": "b@example.test"})
 
         updated, skipped = db.update_accounts_note([first, 99999], "reviewed")
         self.assertEqual([item["id"] for item in updated], [first])
@@ -32,7 +34,7 @@ class AdminCrudTests(PostgresTestCase):
         self.assertIsNotNone(db.get_account(second))
 
     def test_pool_claim_is_atomic_across_workers(self):
-        record_store.insert_row(record_store.OUTLOOK_POOL, {
+        record_fixtures.create_outlook_mailbox({
             "email": "only@example.test",
             "status": "available",
             "password": "secret",
@@ -44,7 +46,7 @@ class AdminCrudTests(PostgresTestCase):
         self.assertEqual(claimed[0]["email"], "only@example.test")
 
     def test_email_list_is_compact_and_secret_endpoint_is_explicit(self):
-        record_store.insert_row(record_store.OUTLOOK_POOL, {
+        record_fixtures.create_outlook_mailbox({
             "email": "pool@example.test",
             "status": "available",
             "password": "mail-password",
@@ -79,7 +81,7 @@ class AdminCrudTests(PostgresTestCase):
         )
 
     def test_replaced_email_cannot_be_restored_to_available(self):
-        record_store.insert_row(record_store.OUTLOOK_POOL, {
+        record_fixtures.create_outlook_mailbox({
             "email": "replaced@example.test",
             "status": "replaced",
             "note": "邮箱已换绑，原邮箱不再使用",
@@ -97,16 +99,15 @@ class AdminCrudTests(PostgresTestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(
             "replaced",
-            record_store.get_row_by(
-                record_store.OUTLOOK_POOL,
-                "email",
+            record_reads.find_outlook_mailbox_by_email(
+
                 "replaced@example.test",
                 lower=True,
             )["status"],
         )
 
     def test_email_import_preview_is_resource_only_and_reports_duplicates(self):
-        record_store.insert_row(record_store.OUTLOOK_POOL, {"email": "existing@example.test", "status": "available"})
+        record_fixtures.create_outlook_mailbox({"email": "existing@example.test", "status": "available"})
         app = create_app(auth_code="test-auth")
         text = "\n".join([
             "new@example.test----password----client-id----refresh-token",
@@ -137,8 +138,8 @@ class AdminCrudTests(PostgresTestCase):
         self.assertEqual(imported.get_json()["inserted"], 1)
         self.assertEqual(imported.get_json()["invalid"], 1)
         self.assertFalse(imported.get_json()["as_registered"])
-        self.assertIsNotNone(record_store.get_row_by(record_store.OUTLOOK_POOL, "email", "new@example.test"))
-        self.assertIsNone(record_store.get_row_by(record_store.ACCOUNTS, "email", "new@example.test"))
+        self.assertIsNotNone(record_reads.find_outlook_mailbox_by_email("new@example.test"))
+        self.assertIsNone(record_reads.find_account_by_email("new@example.test"))
 
     def test_codex_crud_uses_database_and_atomic_counters(self):
         filename = "codex-user@example.test-free.json"
@@ -159,7 +160,7 @@ class AdminCrudTests(PostgresTestCase):
 
         with ThreadPoolExecutor(max_workers=5) as executor:
             list(executor.map(lambda _index: db.mark_codex_exported(filename), range(5)))
-        stored = record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", filename)
+        stored = record_reads.find_codex_credential_by_filename(filename)
         self.assertEqual(stored["exported_count"], 5)
 
         raw, actual = db.read_codex_credential(filename)
@@ -167,7 +168,7 @@ class AdminCrudTests(PostgresTestCase):
         self.assertIn("access-secret", raw)
         self.assertTrue(db.archive_codex(filename, True)["archived"])
         self.assertTrue(db.delete_codex_credential(filename))
-        self.assertIsNone(record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", filename))
+        self.assertIsNone(record_reads.find_codex_credential_by_filename(filename))
 
     def test_codex_save_merges_email_case_variant_for_same_account(self):
         old_filename = "codex-User@example.test-free.json"
@@ -180,7 +181,7 @@ class AdminCrudTests(PostgresTestCase):
             "expired": "2026-09-08T00:00:00Z",
         }
         db.save_codex_credential_record(old_filename, old_content)
-        old_row = record_store.get_row_by(record_store.CODEX_CREDENTIALS, "filename", old_filename)
+        old_row = record_reads.find_codex_credential_by_filename(old_filename)
 
         new_filename = "codex-user@example.test-free.json"
         db.save_codex_credential_record(new_filename, {
@@ -204,11 +205,11 @@ class AdminCrudTests(PostgresTestCase):
         self.assertEqual("new-refresh", rows[0]["content"]["refresh_token"])
 
     def test_job_batch_delete_has_atomic_running_guard(self):
-        terminal = record_store.insert_row(record_store.JOBS, {
+        terminal = record_fixtures.create_registration_job({
             "job_uuid": "terminal-job",
             "status": "failed",
         })
-        running = record_store.insert_row(record_store.JOBS, {
+        running = record_fixtures.create_registration_job({
             "job_uuid": "running-job",
             "status": "running",
         })
