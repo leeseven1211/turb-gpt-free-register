@@ -25,7 +25,7 @@ from core.storage.accounts.listing_scope import (  # noqa: F401
     _attach_account_memberships,
     _read_account_memberships,
 )
-from core.storage.accounts.query_summary import account_query_count, account_query_facets  # noqa: F401
+from core.storage.accounts.query_summary import account_query_cache_identity, account_query_count, account_query_facets  # noqa: F401
 from core.storage.accounts.status_listing import list_account_statuses  # noqa: F401
 from core.storage.codex.listing import (  # noqa: F401
     _CODEX_EXPORTED_SQL,

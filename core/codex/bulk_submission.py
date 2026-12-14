@@ -4,9 +4,7 @@ from __future__ import annotations
 from core import db
 from core.codex import reauthorization_target
 from core.operations import task_gateway
-from core.storage import records
 from core.storage.codex import bulk_submission as storage
-from core.storage.operations import schema
 
 _REAUTH_CONFIG_FIELDS = (
     "oauth_driver", "auth_source", "phone_enabled", "sms_provider", "sms_country",
@@ -87,12 +85,10 @@ def _submit(kind, *, account_ids=(), filenames=(), trigger="manual_bulk", title=
                 "error_code": "sub2api_manual_queue_failed",
                 "error": "手动上传入队失败，请查看服务日志",
             }
-    records.init()
-    schema.init_operation_schema()
-    with records.transaction() as conn:
-        initial = storage.credentials(conn, filenames=valid_names) if valid_names else []
-        selected_accounts = storage.accounts(
-            conn, account_ids=ids,
+    with storage.submission_scope() as submission:
+        initial = submission.credentials(filenames=valid_names) if valid_names else []
+        selected_accounts = submission.accounts(
+            account_ids=ids,
             emails=list({
                 email.casefold() for row in initial
                 for email in (_credential_email(row), _credential_email(row, content_first=True))
@@ -103,12 +99,12 @@ def _submit(kind, *, account_ids=(), filenames=(), trigger="manual_bulk", title=
         by_id = {row["id"]: row for row in selected_accounts}
         by_email = {str(row.get("email") or "").strip().casefold(): row for row in selected_accounts}
         # 凭证内容只在内存用于预检；worker 按任务所保存的原身份或代际重新校验。
-        credential_rows = storage.credentials(
-            conn, filenames=valid_names,
+        credential_rows = submission.credentials(
+            filenames=valid_names,
             emails=[str(by_id[number].get("email") or "").strip().casefold() for number in ids if number in by_id],
         )
-        selected_accounts = storage.accounts(
-            conn, account_ids=ids,
+        selected_accounts = submission.accounts(
+            account_ids=ids,
             emails=list({
                 email.casefold() for row in credential_rows
                 for email in (_credential_email(row), _credential_email(row, content_first=True))
@@ -121,8 +117,8 @@ def _submit(kind, *, account_ids=(), filenames=(), trigger="manual_bulk", title=
         credential_by_email = {}
         for row in credential_rows:
             credential_by_email.setdefault(str(row.get("email") or "").strip().casefold(), row)
-        active = storage.active_runs(conn, by_id)
-        fences = storage.refresh_fences(conn, by_id) if kind == "codex_token_refresh" else set()
+        active = submission.active_runs(by_id)
+        fences = submission.refresh_fences(by_id) if kind == "codex_token_refresh" else set()
         targets = []
         for number in ids:
             account = by_id.get(number)
@@ -225,8 +221,8 @@ def _submit(kind, *, account_ids=(), filenames=(), trigger="manual_bulk", title=
                     "config_allowlist": _REFRESH_CONFIG_FIELDS if kind == "codex_token_refresh" else _REAUTH_CONFIG_FIELDS}
                    if snapshot is not None else {}),
             })
-        previous = storage.existing_refresh_tasks(
-            conn, [spec["source_id"] for spec in specs],
+        previous = submission.existing_refresh_tasks(
+            [spec["source_id"] for spec in specs],
         ) if kind == "codex_token_refresh" else {}
         for spec in specs:
             prior = previous.get(spec.get("source_id"))
@@ -243,12 +239,12 @@ def _submit(kind, *, account_ids=(), filenames=(), trigger="manual_bulk", title=
             created = [{**previous[spec["source_id"]], "accepted": True, "reused": True}
                        for spec in specs]
         else:
-            batch = storage.create_batch(conn, kind, requested_count, trigger, title)
-            created = storage.create_tasks(conn, specs, batch["id"])
+            batch = submission.create_batch(kind, requested_count, trigger, title)
+            created = submission.create_tasks(specs, batch["id"])
         if kind != "sub2api_manual_upload":
-            storage.project_queued(conn, created)
+            submission.project_queued(created)
         if batch is not None and not reused_only:
-            storage.finish_batch(conn, batch["id"], skipped, bool(created))
+            submission.finish_batch(batch["id"], skipped, bool(created))
         accepted = [{**identity, "accepted": True, "busy": False, "task_id": row["task_id"],
                      "run_id": row["run_id"], "account_id": row["account_id"], "email": row["email"],
                      "status": row["status"], "reused": row["reused"], "trigger": trigger}

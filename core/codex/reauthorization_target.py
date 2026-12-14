@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from core.codex.credential_identity import CredentialIdentity, parse_credential_identity
 from core.codex.workspace_policy import CodexWorkspaceError
-from core.storage import records
+from core.storage import codex as credentials
 
 
 TARGET_KEY = "selected_credential_target"
@@ -37,9 +37,7 @@ def _credential_identity(row: dict, expected_email: str) -> CredentialIdentity:
 
 
 def _workspace_kind(row: dict) -> str:
-    from core.storage.codex.repository import _codex_is_shared_workspace
-
-    return "team" if _codex_is_shared_workspace(row.get("plan") or "", row["content"]) else "personal"
+    return credentials.credential_workspace_kind(row)
 
 
 def selected_credential_targets(selections):
@@ -97,7 +95,7 @@ def resolve_reauthorization_target(data: dict, account: dict, email: str) -> dic
     if expected.email != _text(email).casefold() or expected.email != _text(account.get("email")).casefold():
         raise CodexWorkspaceError("codex_workspace_mismatch", "任务账号邮箱已变化，无法补跑所选 Codex 凭证")
 
-    row = records.get_row(records.CODEX_CREDENTIALS, credential_id)
+    row = credentials.read_credential_target(credential_id)
     if row is None:
         raise CodexWorkspaceError("codex_workspace_missing", "所选 Codex 凭证已不存在，请重新选择")
     if _credential_identity(row, expected.email) != expected or _workspace_kind(row) != kind:

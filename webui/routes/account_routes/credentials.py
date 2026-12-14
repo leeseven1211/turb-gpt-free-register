@@ -8,9 +8,7 @@ import time
 import zipfile
 from datetime import datetime
 import pyotp
-import psycopg
 from flask import Response, jsonify, request
-from psycopg_pool import PoolTimeout
 from core.storage.accounts import bulk_reads as account_bulk_reads
 from core.storage.accounts import manual_import
 from core.storage.runtime_config import RuntimeConfigStoreError
@@ -49,7 +47,9 @@ def register_credentials_routes(bp, context: WebUIContext):
             receipt = manual_import.import_accounts(data["text"])
         except RuntimeConfigStoreError as exc:
             return jsonify(ok=False, code=exc.code, error="无法加密导入资料，请检查运行配置密钥后重试。"), 503
-        except (psycopg.Error, PoolTimeout):
+        except Exception as exc:
+            if not manual_import.is_database_error(exc):
+                raise
             return jsonify(ok=False, code="account_import_database_error", error="数据库未能确认导入结果，可重新提交，已有账号会跳过。"), 503
         return jsonify(ok=True, **receipt)
 
@@ -65,7 +65,9 @@ def register_credentials_routes(bp, context: WebUIContext):
             return jsonify(ok=False, code=exc.code, error=str(exc)), exc.status
         except RuntimeConfigStoreError as exc:
             return jsonify(ok=False, code=exc.code, error="无法解密导入资料，请检查运行配置密钥后重试。"), 503
-        except (psycopg.Error, PoolTimeout):
+        except Exception as exc:
+            if not manual_import.is_database_error(exc):
+                raise
             return jsonify(ok=False, code="account_import_database_error", error="数据库未能确认凭据补齐结果，可重新提交。"), 503
         return jsonify(ok=True, **receipt)
 

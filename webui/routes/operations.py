@@ -3,7 +3,7 @@ from __future__ import annotations
 from flask import jsonify, request
 
 from core import operation_task_store
-from core.storage.task_query_context import TaskSchemaUnavailable
+from core.storage.task_queries import TaskSchemaUnavailable
 from core.operations.contracts import OperationQuery
 from core.operations import action_service, query_service
 from webui.blueprint import LegacyEndpointBlueprint

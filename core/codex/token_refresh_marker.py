@@ -13,10 +13,8 @@ from core.codex.token_refresh_contracts import (
     _safe_error,
     _safe_text,
 )
-from core.operations.settlement_contracts import OperationSettlementConflict
 from core.storage import codex as db
 from core.storage.codex import refresh_markers
-from core.storage.operations import runtime as operation_runtime_store
 
 logger = logging.getLogger("core.codex_token_refresh_service")
 
@@ -51,69 +49,18 @@ def _capture_settlement_marker(
     execution_id: str, lease_token: str,
 ) -> dict:
     """把读回核对后的凭证及行版本绑定到原 Run。"""
-    from core.storage import postgres
-    from psycopg.rows import dict_row
-
-    marker_version = uuid.uuid4().hex
-    with postgres.connect(row_factory=dict_row) as conn:
-        with conn.cursor() as cur:
-            operation_runtime_store.fence_execution(
-                cur, run_id, execution_id=execution_id, lease_token=lease_token,
-            )
-        row = refresh_markers.read_settlement_marker(conn, filename, for_update=True)
-        content = (row or {}).get("content") or {}
-        if not row or row.get("oauth_refresh_error") != _PENDING_MARKER or any(
-            str(content.get(name) or "") != str(updated.get(name) or "")
-            for name in ("access_token", "refresh_token")
-        ):
-            raise TokenRefreshRequestUnknownError(
-                "refresh marker credential generation changed", credential_persisted=True,
-            )
-        if not refresh_markers.patch_settlement_marker(
-            conn, row,
-            {"oauth_refresh_settlement_run_id": int(run_id),
-             "oauth_refresh_settlement_version": marker_version,
-             "oauth_refresh_settlement_state": "pending"},
-        ):
-            raise TokenRefreshRequestUnknownError(
-                "refresh marker generation changed", credential_persisted=True,
-            )
-        stamped = refresh_markers.read_settlement_marker(conn, filename)
-        return {
-            "filename": filename, "credential_id": int(row["id"]), "run_id": int(run_id),
-            "marker_version": marker_version,
-            "expected_record_version": str(stamped["__record_version"]),
-            "expected_mtime": str(stamped.get("mtime") or ""),
-        }
+    try:
+        return refresh_markers.capture_settlement_marker(
+            filename, run_id, updated, execution_id=execution_id, lease_token=lease_token,
+            marker_version=uuid.uuid4().hex, pending_marker=_PENDING_MARKER,
+        )
+    except refresh_markers.MarkerGenerationChanged as exc:
+        raise TokenRefreshRequestUnknownError(str(exc), credential_persisted=True) from None
 
 
 def apply_settlement_marker(payload: Mapping[str, Any], *, deadline: float | None = None) -> bool | dict:
     """按原凭证代际与行版本清除待结算标记。"""
-    from core.storage import postgres
-    from psycopg.rows import dict_row
-
-    with postgres.connect(row_factory=dict_row, deadline=deadline) as conn:
-        row = refresh_markers.read_settlement_marker(conn, str(payload["filename"]), for_update=True)
-        if not row:
-            return {"state": "superseded", "original_resource_disposition": "superseded"}
-        if (
-            int(row["id"]) != int(payload["credential_id"])
-            or int(row.get("oauth_refresh_settlement_run_id") or 0) != int(payload["run_id"])
-            or str(row.get("oauth_refresh_settlement_version") or "") != str(payload["marker_version"])
-        ):
-            return {"state": "superseded", "original_resource_disposition": "superseded"}
-        if row.get("oauth_refresh_settlement_state") == "cleared" and row.get("oauth_refresh_error") is None:
-            return True
-        if (
-            str(row["__record_version"]) != str(payload["expected_record_version"])
-            or str(row.get("mtime") or "") != str(payload["expected_mtime"])
-            or row.get("oauth_refresh_error") != _PENDING_MARKER
-        ):
-            raise OperationSettlementConflict("Codex original marker projection changed")
-        return refresh_markers.patch_settlement_marker(
-            conn, row,
-            {"oauth_refresh_error": None, "oauth_refresh_settlement_state": "cleared"},
-        )
+    return refresh_markers.apply_settlement_marker(payload, pending_marker=_PENDING_MARKER, deadline=deadline)
 
 
 def _mark_refresh_failure(filename: str, reason: str) -> None:

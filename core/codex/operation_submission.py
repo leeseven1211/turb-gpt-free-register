@@ -8,6 +8,7 @@ from typing import Any
 from core.operations import run_log as task_run_log, task_gateway
 from core.storage import accounts as db
 from core.storage.operations import runtime as operation_task_store
+from core.storage.operations.errors import duplicate_active_account_error
 
 logger = logging.getLogger("core.codex_operation_service")
 
@@ -79,7 +80,7 @@ def submit(
         )
     except Exception as exc:
         # 活跃 run 的部分唯一索引是跨进程防重事实；不再依赖进程内 email set。
-        if "uq_operation_runs_active_account_family" in str(exc) or "duplicate key" in str(exc).lower():
+        if duplicate_active_account_error(exc):
             return _duplicate_result(account_id)
         logger.exception("创建 Codex operation 失败：email=%s", email)
         return {"accepted": False, "error": f"创建任务失败：{type(exc).__name__}: {exc}"}

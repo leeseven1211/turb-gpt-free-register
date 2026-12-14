@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from flask import jsonify, request
 from core.storage import admin_repository
-from core.storage.task_query_context import task_query
+from core.storage.task_queries import task_query
 from core import db
 from core import operation_task_store
 from core.registration import service as svc

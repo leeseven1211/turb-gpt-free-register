@@ -1,10 +1,10 @@
-"""Codex 执行任务集合受理的 PostgreSQL 原语，调用方拥有事务。"""
+"""Codex 执行任务集合受理与受限事务，连接只在存储层流转。"""
 from __future__ import annotations
 
+from contextlib import AbstractContextManager, contextmanager
 import json
 import uuid
 
-from core.operations import run_log
 from core.storage import records
 from core.storage.operations import bulk_retry_projection, common
 
@@ -154,3 +154,80 @@ def finish_batch(conn, batch_id, skipped, accepted):
              accepted, batch_id))
         if accepted or skipped:
             bulk_retry_projection.refresh_batches_many(cur, [batch_id])
+
+
+class SubmissionBatch:
+    """只提供 Codex 集合受理与取消能力，同批操作复用原事务。"""
+
+    def __init__(self, connection):
+        self.__handle = connection
+
+    @property
+    def __connection(self):
+        if self.__handle is None:
+            raise RuntimeError("Codex 受理工作单元已退出")
+        return self.__handle
+
+    def _close(self):
+        self.__handle = None
+
+    def credentials(self, *, filenames=(), emails=()):
+        return credentials(self.__connection, filenames=filenames, emails=emails)
+
+    def accounts(self, *, account_ids=(), emails=(), for_update=True):
+        return accounts(self.__connection, account_ids=account_ids, emails=emails, for_update=for_update)
+
+    def active_runs(self, account_ids):
+        return active_runs(self.__connection, account_ids)
+
+    def refresh_fences(self, account_ids):
+        return refresh_fences(self.__connection, account_ids)
+
+    def existing_refresh_tasks(self, source_ids):
+        return existing_refresh_tasks(self.__connection, source_ids)
+
+    def create_batch(self, task_type, requested_count, trigger, title):
+        return create_batch(self.__connection, task_type, requested_count, trigger, title)
+
+    def create_tasks(self, specs, batch_id):
+        return create_tasks(self.__connection, specs, batch_id)
+
+    def project_queued(self, rows):
+        return project_queued(self.__connection, rows)
+
+    def finish_batch(self, batch_id, skipped, accepted):
+        return finish_batch(self.__connection, batch_id, skipped, accepted)
+
+    def reauthorization_runs(self, account_ids):
+        return reauthorization_runs(self.__connection, account_ids)
+
+    def cancel_runs(self, requests):
+        from core.storage.operations import cancellation
+        return cancellation.cancel_runs_many(self.__connection, requests)
+
+    def project_cancel_requested(self, stopped):
+        return project_cancel_requested(self.__connection, stopped)
+
+
+@contextmanager
+def _batch_scope(*, initialize_operations):
+    records.init()
+    if initialize_operations:
+        from core.storage.operations import schema
+        schema.init_operation_schema()
+    with records.transaction() as connection:
+        batch = SubmissionBatch(connection)
+        try:
+            yield batch
+        finally:
+            batch._close()
+
+
+def submission_scope() -> AbstractContextManager[SubmissionBatch]:
+    """成功退出后提交 Task、Run、批次与账号投影；异常全部回滚。"""
+    return _batch_scope(initialize_operations=True)
+
+
+def cancellation_scope() -> AbstractContextManager[SubmissionBatch]:
+    """沿用取消入口仅初始化账号存储的事务边界。"""
+    return _batch_scope(initialize_operations=False)

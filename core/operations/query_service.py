@@ -16,7 +16,7 @@ from core.operations.contracts import OperationQuery
 from core.operations.errors import classify_task_error
 from core.operations.presentation import diagnostic_failure, public_progress_snapshot, public_result_status
 from core.registration import service as svc
-from core.storage.task_query_context import task_query
+from core.storage.task_queries import task_query
 
 
 def public_operation_record(record: dict, *, task_type: str = "") -> dict:

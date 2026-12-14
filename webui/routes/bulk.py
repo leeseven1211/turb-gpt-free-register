@@ -192,12 +192,12 @@ def create_bulk_blueprint(_context):
     @_endpoint
     def query_facets():
         from core.accounts.query import normalize_query, query_hash
-        from core.storage import admin_repository, postgres
+        from core.storage import admin_repository
         try:
             spec = normalize_query(json.loads(request.args.get("query", "{}")))
         except json.JSONDecodeError:
             raise store.BulkError("query_invalid", "查询条件不是有效 JSON。", 422) from None
-        cache_key = (postgres.database_url(), postgres.schema_name(), query_hash(spec))
+        cache_key = (admin_repository.account_query_cache_identity(), query_hash(spec))
         with _FACET_LOCK:
             cached = _FACET_CACHE.get(cache_key)
         if cached and time.monotonic() - cached[0] < 30:

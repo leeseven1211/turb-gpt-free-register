@@ -66,6 +66,17 @@ def get_codex_account_by_email(email: str) -> dict | None:
     return codex_public_row(rows[0]) if rows else None
 
 
+def read_credential_target(credential_id: int) -> dict | None:
+    """按受理时保存的凭证 ID 读取完整身份，供持有账号租约的执行方复核。"""
+    return record_store.get_row(record_store.CODEX_CREDENTIALS, credential_id)
+
+
+def credential_workspace_kind(row: dict) -> str:
+    """沿用凭证写入时的共享工作区判据。"""
+    from core.storage.codex.repository import _codex_is_shared_workspace
+    return "team" if _codex_is_shared_workspace(row.get("plan") or "", row["content"]) else "personal"
+
+
 def _callback_filename(filename: str) -> str:
     name = str(filename or "").strip()
     if (
@@ -103,4 +114,5 @@ def read_codex_callback_receipt(filename: str) -> dict | None:
 __all__ = sorted(_NAMES | _CODEX_NAMES | {
     "save_codex_callback_receipt", "read_codex_callback_receipt",
     "get_codex_account", "get_codex_accounts_by_filenames", "get_codex_account_by_email",
+    "read_credential_target", "credential_workspace_kind",
 })

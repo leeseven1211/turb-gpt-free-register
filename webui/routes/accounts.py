@@ -6,7 +6,6 @@ from core.storage.accounts import manual_import
 from core.accounts import bulk_submission as account_bulk_submission
 from core import db
 from core.accounts.plans import service as plan_check_service
-from core.storage import records as record_store
 from core.operations import task_gateway
 from webui.blueprint import LegacyEndpointBlueprint
 from webui.runtime import WebUIContext

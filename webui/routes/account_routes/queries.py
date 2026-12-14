@@ -7,7 +7,7 @@ from core.accounts.query import PLUS_SCOPES
 from contracts.account_filters import ACCOUNT_FILTER_FIELDS
 from core.storage import admin_repository
 from core.storage.accounts import device_snapshots
-from core.storage.task_query_context import task_query
+from core.storage.task_queries import task_query
 from core import db
 from core.accounts.liveness import service as live_check_service
 from core.accounts.plans import service as plan_check_service

@@ -35,6 +35,13 @@ class ImportCredentialsError(ValueError):
         self.status = status
 
 
+def is_database_error(error: BaseException) -> bool:
+    """公开导入入口的存储错误分类，保持历史驱动和池超时捕获范围。"""
+    import psycopg
+    from psycopg_pool import PoolTimeout
+    return isinstance(error, (psycopg.Error, PoolTimeout))
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 

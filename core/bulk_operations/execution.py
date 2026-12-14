@@ -10,7 +10,7 @@ from core.storage.operations.bulk_execution import managed_identity
 
 def attach_context(conn, items, *, run_rows: bool = False) -> None:
     """当前页一次集合关联具体Run，旧列表无需逐条访问批次历史。"""
-    from core.storage.task_query_context import readonly_task_query
+    from core.storage.task_queries import readonly_task_query
 
     initialized = bulk_execution.schema_initialized()
     if not initialized and not readonly_task_query():

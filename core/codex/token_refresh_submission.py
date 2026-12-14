@@ -18,6 +18,7 @@ from core.codex.token_refresh_fence import _has_reconciliation_marker, _row_acco
 from core.operations import task_gateway
 from core.storage import codex as db
 from core.storage.operations import runtime as operation_runtime_store
+from core.storage.operations.errors import duplicate_active_account_error
 
 logger = logging.getLogger("core.codex_token_refresh_service")
 
@@ -267,7 +268,7 @@ def enqueue_refresh(
             idempotency_key=key,
         )
     except Exception as exc:
-        if "uq_operation_runs_active_account_family" in str(exc) or "duplicate key" in str(exc).lower():
+        if duplicate_active_account_error(exc):
             active = operation_runtime_store.active_run_for_account(
                 account_id,
                 resource_family=RESOURCE_FAMILY,

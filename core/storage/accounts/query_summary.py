@@ -99,3 +99,12 @@ def account_query_count(spec: dict, *, exclude_sales: bool = False) -> int:
             return 0
         value = row.get("count") if isinstance(row, dict) else row[0]
         return int(value or 0)
+
+
+def account_query_cache_identity() -> str:
+    """返回当前账号查询事实域的不可逆缓存标识，不向调用方返回连接配置。"""
+    import hashlib
+    import json
+    from core.storage import postgres
+    identity = json.dumps([postgres.database_url(), postgres.schema_name()], ensure_ascii=False)
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
