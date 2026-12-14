@@ -94,13 +94,13 @@ def invoke(root, *args):
 
 
 def test_cli_is_strict_without_historical_files(tmp_path):
-    registry = tmp_path / "tools/ci/storage_access"
-    registry.mkdir(parents=True)
-    for name in ("reviewed_api.json", "public_api.json"):
-        (registry / name).write_text(json.dumps({"version": 1, "modules": {}}))
-    assert invoke(tmp_path).returncode == 0
+    from tests.architecture.test_storage_access_ci import install
+    install(tmp_path)
+    entry = tmp_path / "tools/ci/check_storage_access.py"
+    command = [sys.executable, "-B", str(entry), "--root", str(tmp_path)]
+    assert subprocess.run(command, capture_output=True, text=True).returncode == 0
     write(tmp_path, "import psycopg\n")
-    result = invoke(tmp_path)
+    result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode == 1
     assert "psycopg" not in result.stdout
     assert "fingerprint" in result.stdout

@@ -111,7 +111,9 @@ def test_trusted_entry_ignores_inherited_pythonpath_scanner(tmp_path, monkeypatc
     (package / '__init__.py').write_text('def scan(*args, **kwargs):\n return []\n')
     monkeypatch.setenv('PYTHONPATH', str(poison))
     assert run(root, base).returncode == 0
+    assert strict(root).returncode == 0
     (root / 'service.py').write_text('import psycopg\n')
+    assert strict(root).returncode == 1
     result = run(root, base)
     assert result.returncode == 1
     assert 'database' in result.stdout

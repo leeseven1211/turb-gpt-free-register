@@ -2,13 +2,22 @@
 from __future__ import annotations
 
 import argparse
+import importlib
+import importlib.util
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tools.ci.storage_access import scan
-from tools.ci.storage_access.api_catalog import CatalogError
-from tools.ci.storage_access.model import diagnostic
+# 必须加载脚本相邻的完整检查器；namespace包不能被PYTHONPATH的同名tools包替换。
+_package = "_turb_storage_access_guard"
+_folder = Path(__file__).resolve().with_name("storage_access")
+_spec = importlib.util.spec_from_file_location(_package, _folder / "__init__.py",
+                                               submodule_search_locations=[str(_folder)])
+_module = importlib.util.module_from_spec(_spec)
+sys.modules[_package] = _module
+_spec.loader.exec_module(_module)
+scan = _module.scan
+CatalogError = importlib.import_module(_package + ".api_catalog").CatalogError
+diagnostic = sys.modules[_package + ".model"].diagnostic
 
 
 def main() -> int:
