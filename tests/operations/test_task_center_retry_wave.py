@@ -1,15 +1,15 @@
 """跨原生和注册后处理的账号资源准入保持用户选择顺序。"""
 from unittest.mock import patch
 
-from psycopg import Cursor
-
 from core import db
 from core.codex import operation_service as codex
 from core.operations import action_service, task_gateway
-from core.storage import records, registration
+from core.storage import registration
 from core.storage.operations import legacy_task_store, store
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
+from tests.storage_support import operations_legacy_retry_facts as fixture
+from tests.storage_support import operations_legacy_retry_probe as probe
 
 
 class TaskCenterRetryWaveTests(PostgresTestCase):
@@ -50,13 +50,7 @@ class TaskCenterRetryWaveTests(PostgresTestCase):
         return job, parent["id"]
 
     def native(self, account, *, family="openai_interactive", prior_status="failed"):
-        with store._connect() as conn, conn.cursor() as cur:
-            task = store.create_runtime_task(task_type="wave_native", account_id=account["id"],
-                email=account["email"], source_system="native_operations", resource_family=family, conn=conn)
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET status=%s WHERE id=%s",
-                (prior_status, task["run"]["id"]))
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='failed' WHERE id=%s", (task["id"],))
-        return task["id"]
+        return fixture.create_wave_native(account, family=family, prior_status=prior_status)
 
     def test_native_before_registration_followup_keeps_native_winner(self):
         source, parent = self.source()
@@ -83,23 +77,19 @@ class TaskCenterRetryWaveTests(PostgresTestCase):
             expected.append(native)
         reply = action_service.accept_bulk_operation_action("retry", ids)
         # 套餐补跑的旧响应会把已有操作作为复用成功，事实仍必须由 native 拥有。
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT task_id FROM {store._table('operation_runs')} WHERE status='queued' ORDER BY task_id")
-            self.assertEqual([row["task_id"] for row in cur.fetchall()], expected)
+        self.assertEqual(fixture.queued_task_ids(ordered=True), expected)
         self.assertIn(expected[0], [row["task_id"] for row in reply["accepted"]])
         self.notify.assert_called_once()
 
     def test_rejected_registration_stage_does_not_reserve_family(self):
         source, parent = self.source(action="plan_check")
         account = db.get_account(source["account_id"])
-        records.patch_row(records.ACCOUNTS, account["id"], changes={
+        fixture.update_account_fields( account["id"], changes={
             "plan_check_status": "running", "plan_check_started_at": "2099-01-01T00:00:00"})
         native = self.native(account)
         reply = action_service.accept_bulk_operation_action("retry", [parent, native])
         self.assertIn(native, [row["task_id"] for row in reply["accepted"]])
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT task_id FROM {store._table('operation_runs')} WHERE status='queued'")
-            self.assertEqual([row["task_id"] for row in cur.fetchall()], [native])
+        self.assertEqual(fixture.queued_task_ids(), [native])
 
     def test_native_latest_run_rejection_does_not_reserve_for_later_registration(self):
         source, parent = self.source()
@@ -107,9 +97,7 @@ class TaskCenterRetryWaveTests(PostgresTestCase):
         reply = action_service.accept_bulk_operation_action("retry", [native, parent])
         self.assertEqual([row["task_id"] for row in reply["accepted"]], [parent])
         self.assertEqual([row["task_id"] for row in reply["skipped"]], [native])
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT task_id FROM {store._table('operation_runs')} WHERE status='queued'")
-            queued = [row["task_id"] for row in cur.fetchall()]
+        queued = fixture.queued_task_ids()
         self.assertEqual(len(queued), 1)
         self.assertNotEqual(queued[0], native)
 
@@ -125,14 +113,7 @@ class TaskCenterRetryWaveTests(PostgresTestCase):
         parents = [self.source(index)[1] for index in range(1, 22)]
         counts = []
         for selected in (parents[:1], parents[1:]):
-            statements = []
-            execute = Cursor.execute
-
-            def measured(cursor, query, params=None, **kwargs):
-                statements.append(str(query))
-                return execute(cursor, query, params, **kwargs)
-
-            with patch.object(Cursor, "execute", measured):
+            with probe.count_statements() as statements:
                 reply = action_service.accept_bulk_operation_action("retry", selected)
             self.assertEqual(reply["accepted_count"], len(selected), reply)
             counts.append(len(statements))

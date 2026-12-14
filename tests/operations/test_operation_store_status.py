@@ -1,6 +1,6 @@
 """当前尝试、状态筛选和队列互斥。"""
 from core import account_task_store, operation_task_store
-from core.storage import postgres as postgres_store
+from tests.storage_support import operations_status_facts as fixture
 from tests.operations.support_operation_store import OperationStoreFixture
 
 
@@ -149,15 +149,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
 
         # Reproduce an older terminal write landing after the retry row was
         # created.  The active run is the authoritative read state.
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""
-                UPDATE {postgres_store.qualified("operation_tasks")}
-                SET status='failed', current_stage='complete', completed_at='2026-08-25T10:02:00Z'
-                WHERE id=%s
-                """,
-                (int(task["id"]),),
-            )
+        fixture.write_stale_task_terminal(task["id"], status="failed", completed_at="2026-08-25T10:02:00Z")
 
         listed = operation_task_store.list_tasks(page_size=10, q="active-attempt@example.com")
         current = listed["items"][0]
@@ -180,15 +172,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
         self.assertEqual(second_run_id, int(detail["last_run_id"]))
 
         operation_task_store.claim_run(second_run_id, execution_id="active-worker", worker_pid=123)
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""
-                UPDATE {postgres_store.qualified("operation_tasks")}
-                SET status='partial_success', current_stage='complete', completed_at='2026-08-25T10:03:00Z'
-                WHERE id=%s
-                """,
-                (int(task["id"]),),
-            )
+        fixture.write_stale_task_terminal(task["id"], status="partial_success", completed_at="2026-08-25T10:03:00Z")
         running = operation_task_store.list_tasks(page_size=10, q="active-attempt@example.com")["items"][0]
         self.assertEqual("running", running["status"])
         self.assertEqual("preflight", running["current_stage"])
@@ -212,25 +196,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
 
         # Reproduce a compatibility callback that left the unified projection
         # behind after the source task had already reached its terminal state.
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""
-                UPDATE {postgres_store.qualified('operation_runs')}
-                SET status='running', progress_stage='queued', completed_at=NULL,
-                    error_message='stale projection'
-                WHERE id=%s
-                """,
-                (run_id,),
-            )
-
-            cur.execute(
-                f"""
-                UPDATE {postgres_store.qualified('operation_tasks')}
-                SET status='running', current_stage='queued', completed_at=NULL
-                WHERE id=%s
-                """,
-                (int(projected["id"]),),
-            )
+        fixture.write_stale_compatibility_projection(projected["id"], run_id)
 
         listed = operation_task_store.list_tasks(
             page_size=10, q="compatibility-state@example.com",
@@ -251,9 +217,4 @@ class OperationTaskStoreTests(OperationStoreFixture):
         self.assertEqual("success", detail["runs"][0]["status"])
 
         self.assertEqual(1, operation_task_store.repair_stale_compatibility_projections())
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"SELECT status FROM {postgres_store.qualified('operation_runs')} WHERE id=%s",
-                (run_id,),
-            )
-            self.assertEqual("success", cur.fetchone()[0])
+        self.assertEqual("success", fixture.run_status(run_id))

@@ -2,9 +2,9 @@
 from unittest.mock import patch
 from psycopg.errors import DeadlockDetected
 from core import account_task_store, operation_task_store
-from core.storage import postgres as postgres_store
 from core.storage.operations import store as operation
 from core.storage.operations import projection as operation_projection
+from tests.storage_support import operations_status_facts as fixture
 from tests.operations.support_operation_store import OperationStoreFixture
 
 
@@ -212,12 +212,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
         )
         child_run_id = int(child["run"]["id"])
         operation_task_store.claim_run(child_run_id, execution_id="crashed-worker", worker_pid=987)
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_runs')} "
-                "SET heartbeat_at=now() - interval '1 hour' WHERE id=%s",
-                (child_run_id,),
-            )
+        fixture.expire_run_heartbeat(child_run_id)
 
         self.assertEqual(1, operation_task_store.recover_interrupted_runtime_runs())
         recovered_parent = operation_task_store.get_task(int(parent["id"]))

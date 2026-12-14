@@ -1,6 +1,7 @@
 """运行恢复、资源状态与任务归档。"""
 from core import operation_task_store
-from core.storage import postgres as postgres_store
+from tests.storage_support import operations_retention_facts as fixture
+from tests.storage_support import operations_status_facts as status_facts
 from tests.operations.support_operation_store import OperationStoreFixture
 
 
@@ -61,23 +62,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
         )
         # A valid lease belongs to another worker; only make this fixture an
         # orphan explicitly so startup recovery has an unambiguous target.
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""
-                UPDATE {postgres_store.qualified('operation_runs')}
-                SET heartbeat_at=now() - interval '1 hour'
-                WHERE id=%s
-                """,
-                (run_id,),
-            )
-            cur.execute(
-                f"""
-                UPDATE {postgres_store.qualified('account_operation_leases')}
-                SET expires_at=now() - interval '1 minute'
-                WHERE run_id=%s
-                """,
-                (run_id,),
-            )
+        fixture.orphan_runtime_run(run_id)
 
         self.assertEqual(1, operation_task_store.recover_interrupted_runtime_runs())
         detail = operation_task_store.get_task(int(task["id"]))
@@ -97,15 +82,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
         operation_task_store.claim_run(run_id, execution_id="other-worker", worker_pid=456)
         lease = operation_task_store.acquire_account_lease(account_id=account_id, run_id=run_id)
         self.assertTrue(lease)
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""
-                UPDATE {postgres_store.qualified('operation_runs')}
-                SET heartbeat_at=now() - interval '1 hour'
-                WHERE id=%s
-                """,
-                (run_id,),
-            )
+        status_facts.expire_run_heartbeat(run_id)
 
         self.assertEqual(0, operation_task_store.recover_interrupted_runtime_runs())
         self.assertEqual("running", operation_task_store.get_run(run_id)["status"])
@@ -130,21 +107,8 @@ class OperationTaskStoreTests(OperationStoreFixture):
             task_type="live_check", account_id=504,
             email="active-retention@example.test", trigger="test",
         )
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            tasks = postgres_store.qualified("operation_tasks")
-            runs = postgres_store.qualified("operation_runs")
-            cur.execute(
-                f"UPDATE {tasks} SET completed_at=now() - interval '8 days' WHERE id IN (%s, %s)",
-                (int(expired["id"]), int(uncertain["id"])),
-            )
-            cur.execute(
-                f"UPDATE {runs} SET completed_at=now() - interval '8 days' WHERE task_id IN (%s, %s)",
-                (int(expired["id"]), int(uncertain["id"])),
-            )
-            cur.execute(
-                f"UPDATE {tasks} SET status='request_unknown' WHERE id=%s",
-                (int(uncertain["id"]),),
-            )
+        fixture.age_terminal_tasks([expired["id"], uncertain["id"]], include_runs=True)
+        fixture.mark_task_request_unknown(uncertain["id"])
 
         archived = []
         result = operation_task_store.cleanup_terminal_history(
@@ -206,17 +170,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
             parent_task_id=int(parent["id"]),
         )
         operation_task_store.finish_run(child["run"]["id"], status="success")
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_tasks')} "
-                "SET completed_at=now() - interval '8 days' WHERE id IN (%s, %s)",
-                (int(parent["id"]), int(child["id"])),
-            )
-            cur.execute(
-                f"UPDATE {postgres_store.qualified('operation_runs')} "
-                "SET completed_at=now() - interval '8 days' WHERE task_id IN (%s, %s)",
-                (int(parent["id"]), int(child["id"])),
-            )
+        fixture.age_terminal_tasks([parent["id"], child["id"]], include_runs=True)
 
         first = operation_task_store.cleanup_terminal_history(
             retention_days=7, limit=100, archive=lambda snapshot: None,
