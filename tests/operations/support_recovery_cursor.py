@@ -1,6 +1,7 @@
 """结算恢复策略测试的离线事务和查询结果。"""
 from __future__ import annotations
 import json
+import re
 from core.operations.settlement_contracts import SettlementDomain
 from core.storage.operations import permits
 
@@ -66,6 +67,7 @@ class _RecoveryDatabase:
 class _RecoveryCursor:
     def __init__(self, db):
         self.db, self.rows, self.rowcount = db, [], 0
+        self.connection = db
 
     def __enter__(self):
         return self
@@ -75,6 +77,17 @@ class _RecoveryCursor:
 
     def execute(self, query, params=()):
         sql = " ".join(str(query).split())
+        named_parameters = params if isinstance(params, dict) else None
+        if isinstance(params, dict):
+            # 编译器的命名参数仍按原数据库假体的绑定顺序独立解释。
+            ordered = []
+            def parameter(match):
+                ordered.append(params[match[1]])
+                return "%s"
+            sql = re.sub(r"%\(([^)]+)\)s(?:::[A-Z0-9_\[\]]+)?", parameter, sql)
+            params = tuple(ordered)
+            sql = re.sub(r'"[^"]+"\.(operation_\w+|account_operation_leases)\.', "", sql)
+            sql = re.sub(r"\s*=\s*%s", "=%s", sql)
         self.db.queries.append((sql, params))
         self.rows, self.rowcount = [], 0
         if sql.startswith("SELECT") and "operation_execution_permits" in sql and "NOT EXISTS" not in sql:
@@ -91,10 +104,10 @@ class _RecoveryCursor:
             self.rows = [{"id": 55}]
         elif sql.startswith("SELECT") and "operation_resources" in sql:
             self.rows = self.db.resources[:]
-            if "state <> 'released'" in sql:
+            if "state <> 'released'" in sql or named_parameters and "released" in named_parameters.values() and "state !=" in sql:
                 self.rows = [row for row in self.rows if row["state"] != "released"]
-            elif "WHERE id=%s AND run_id=%s" in sql:
-                self.rows = [row for row in self.rows if row["id"] == params[0]]
+            elif "WHERE id=%s AND run_id=%s" in sql or named_parameters and "id_1" in named_parameters and "run_id_1" in named_parameters:
+                self.rows = [row for row in self.rows if row["id"] == (named_parameters["id_1"] if named_parameters else params[0])]
         elif sql.startswith("SELECT") and "account_operation_leases" in sql:
             self.rows = self.db.leases[:]
         elif sql.startswith("SELECT") and "operation_tasks" in sql and "FOR UPDATE" in sql:
@@ -107,10 +120,15 @@ class _RecoveryCursor:
                           "error_message": self.db.run.get("error_message")}]
         elif sql.startswith("SELECT account_id,task_id"):
             self.rows = [self.db.run]
-        elif sql.startswith("SELECT run_uuid,data"):
+        elif sql.startswith("SELECT") and "operation_runs" in sql:
             self.rows = [self.db.run]
         elif sql.startswith("INSERT INTO") and "operation_settlement_dispositions" in sql:
-            result = json.loads(params[-2])
+            result_value = named_parameters["result"] if named_parameters is not None else params[-2]
+            result = json.loads(result_value) if isinstance(result_value, str) else result_value
+            if named_parameters is not None:
+                self.db.disposition = {"id": 1, **named_parameters, "result": result}
+                self.rows = [self.db.disposition]
+                return
             self.db.disposition = {
                 "id": 1, "domain_id": params[0], "run_id": params[1], "run_uuid": params[2],
                 "execution_id": params[3], "permit_id": params[4], "ticket_id": params[5],
@@ -118,10 +136,13 @@ class _RecoveryCursor:
             }
             self.rows = [self.db.disposition]
         elif sql.startswith("INSERT INTO") and "operation_settlement_resource_confirmations" in sql:
+            if named_parameters is not None:
+                self.db.resource_confirmation = dict(named_parameters)
+                return
             self.db.resource_confirmation = {
                 "disposition_id": params[0], "domain_id": params[1], "run_uuid": params[2],
                 "execution_id": params[3], "permit_id": params[4], "ticket_id": params[5],
-                "confirmation_uuid": params[6], "resources": json.loads(params[7]),
+                "confirmation_uuid": params[6], "resources": json.loads(params[7]) if isinstance(params[7], str) else params[7],
                 "resources_digest": params[8],
             }
         elif sql.startswith("INSERT INTO") and "operation_events" in sql:

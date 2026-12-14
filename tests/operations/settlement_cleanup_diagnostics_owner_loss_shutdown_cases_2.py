@@ -13,11 +13,13 @@ from tests.operations.settlement_cleanup_diagnostics_support import (
     _Admission,
     domain_for,
 )
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
 class CleanupScannerDiagnosticTestsPart1:
     def setUp(self):
         self.stack = ExitStack()
+        self.stack.enter_context(offline_orm.compiled_boundary())
         self.addCleanup(self.stack.close)
         self.domain = domain_for()
         self.gate = _Admission()
@@ -90,6 +92,7 @@ class CleanupScannerDiagnosticTestsPart1:
         for boundary in ("checkout", "query"):
             with self.subTest(boundary=boundary):
                 cursor = MagicMock()
+                offline_orm.bind_cursor(cursor)
                 cursor.execute.side_effect = TimeoutError("private")
                 connect = MagicMock(side_effect=OperationalError("private") if boundary == "checkout" else None)
                 connect.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value = cursor
@@ -168,10 +171,12 @@ class CleanupScannerDiagnosticTestsPart1:
 
     def test_owner_loss_shutdown_still_blocks_on_claim_write_timeout(self):
         reader, writer = MagicMock(), MagicMock()
+        offline_orm.bind_connection(reader.__enter__.return_value)
         reader.__enter__.return_value.cursor.return_value.__enter__.return_value.fetchall.return_value = [
             {"id": 17, "handoff_receipt_id": 23},
         ]
         writer_cursor = writer.__enter__.return_value.cursor.return_value.__enter__.return_value
+        offline_orm.bind_connection(writer.__enter__.return_value)
         writer_cursor.execute.side_effect = TimeoutError("write result unknown")
         with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]), \
                 patch.object(settlements._common, "_connect", side_effect=[reader, writer]):
@@ -186,6 +191,7 @@ class CleanupScannerDiagnosticTestsPart1:
             settlement._scan_domains()
         connection = MagicMock()
         cursor = connection.__enter__.return_value.cursor.return_value.__enter__.return_value
+        offline_orm.bind_connection(connection.__enter__.return_value)
         with patch.object(settlement_cleanup_worker, "cleanup_diagnostics", return_value=[]), \
                 patch.object(settlement_cleanup_worker, "_claim_cleanup", return_value=None), \
                 patch.object(settlements._common, "_connect", return_value=connection):
@@ -195,11 +201,11 @@ class CleanupScannerDiagnosticTestsPart1:
             self.assertEqual(1, settlement.drain_counts()["unverified_scan_pending"])
             query, parameters = cursor.execute.call_args.args
             self.assertIn("blocks_permit", query)
-            self.assertIn("state <> 'done'", query)
-            self.assertIn("state <> 'superseded'", query)
+            self.assertIn("excludes_done", offline_orm.unfinished_cleanup_features(query, parameters))
+            self.assertIn("excludes_superseded", offline_orm.unfinished_cleanup_features(query, parameters))
             self.assertNotIn("claim_until", query)
             self.assertNotIn("next_attempt_at", query)
-            self.assertEqual((self.domain.domain_id,), parameters)
+            self.assertEqual(self.domain.domain_id, parameters["domain_id_1"])
             cursor.fetchone.return_value = None
             self.clock.value += 1
             settlement._scan_domains()

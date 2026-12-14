@@ -8,6 +8,7 @@ from tests.operations.settlement_cleanup_diagnostics_support import (
     domain_for,
     job_for,
 )
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
 class CleanupRetryRepositoryTestsPart1:
@@ -32,8 +33,12 @@ class CleanupRetryRepositoryTestsPart1:
         class Connection:
             def __enter__(self): return self
             def __exit__(self, *args): return False
-            def cursor(self): return Cursor()
-        with patch.object(postgres, "connect", side_effect=AssertionError("DB forbidden")), \
+            def cursor(self):
+                cur = Cursor()
+                cur.connection = self
+                cur.rowcount = 0
+                return cur
+        with offline_orm.compiled_boundary(), patch.object(postgres, "connect", side_effect=AssertionError("DB forbidden")), \
                 patch.object(postgres, "database_url", side_effect=AssertionError("config forbidden")), \
                 patch.object(settlements._common, "_connect", return_value=Connection()):
             for field in ("receipt_id", "run_uuid", "execution_id", "permit_id", "action_kind", "resource_identity"):

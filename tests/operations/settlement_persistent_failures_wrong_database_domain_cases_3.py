@@ -8,6 +8,7 @@ from unittest.mock import patch
 from core.operations.settlement_contracts import OperationSettlementFenced, SettlementDomain, seal_intent
 from core.storage import postgres
 from core.storage.operations import common, settlements
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
 class PersistentSettlementIdentityBoundaryTestsPart1:
@@ -49,6 +50,9 @@ class PersistentSettlementIdentityBoundaryTestsPart1:
                   "run_id": self.origin["run_id"], "released_at": None,
                   "metadata": {"settlement_ticket": {**self.origin, "ticket_id": "different-original-ticket"}}}
         class Connection:
+            @property
+            def connection(self):
+                return self
             def __enter__(self):
                 return self
             def __exit__(self, *_):
@@ -64,7 +68,7 @@ class PersistentSettlementIdentityBoundaryTestsPart1:
             def fetchone(self):
                 return permit
         intent = seal_intent(kind="terminal", origin=self.origin, payload={"status": "success"})
-        with patch.object(common, "_connect", return_value=Connection()):
+        with offline_orm.compiled_boundary(), patch.object(common, "_connect", return_value=Connection()):
             with self.assertRaisesRegex(OperationSettlementFenced, "original settlement ticket mismatch"):
                 settlements.submit_intent(intent, domain=self.domain)
         self.assertEqual(2, len(queries))

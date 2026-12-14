@@ -7,12 +7,14 @@ from unittest.mock import patch
 from core.storage.operations import common, permits, recovery, schema, settlements
 from core.storage.operations import bulk, bulk_schema
 from tests.operations.support_recovery_cursor import _RecoveryDatabase
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
 class SettlementRecoveryPolicyTests(unittest.TestCase):
     def setUp(self):
         self.db = _RecoveryDatabase()
         self.stack = ExitStack()
+        self.stack.enter_context(offline_orm.compiled_boundary())
         self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.object(schema, "init_operation_schema"))
         self.stack.enter_context(patch.object(recovery, "_SETTLEMENT_RECOVERY_CURSOR", {}))

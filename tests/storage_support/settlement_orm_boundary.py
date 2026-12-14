@@ -23,7 +23,7 @@ def _session(connection, **schemas):
     class Result:
         def __init__(self, cursor):
             self.__cursor = cursor
-            self.rowcount = cursor.rowcount
+            self.rowcount = getattr(cursor, "rowcount", 0)
 
         def mappings(self):
             return self
@@ -81,3 +81,10 @@ def cleanup_scan_cursor(call):
     if isinstance(parameters, dict):
         return next(value for key, value in parameters.items() if key.startswith("id_"))
     return parameters[1]
+
+
+def unfinished_cleanup_features(query, params):
+    features = set()
+    for match in re.finditer(r"\.state\s*(?:!=|<>)\s*%\(([^)]+)\)s", query):
+        features.add("excludes_" + str(params[match[1]]))
+    return features
