@@ -4,7 +4,7 @@
 class FinalEvidenceSourceTestsCases1:
     def test_only_events_retained_by_normalization_support_failure_event_sources(self):
         from unittest.mock import Mock
-        from core.storage.operations.diagnostics import prepare_diagnostic_cur
+        from tests.storage_support.storage_sql_observations import prepare_diagnostic
 
         run = {
             "id": 15,
@@ -59,7 +59,7 @@ class FinalEvidenceSourceTestsCases1:
                         }
                     ],
                 }
-                diagnostic = prepare_diagnostic_cur(cursor, run=run, observation=observation, legacy={})
+                diagnostic = prepare_diagnostic(cursor, run=run, observation=observation, legacy={})
                 for issue, code, source in (
                     (diagnostic["primary"], "internal.storage", primary_source),
                     (diagnostic["issues"][0], "twofa_prior_activation_unconfirmed", secondary_source),

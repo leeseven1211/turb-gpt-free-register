@@ -5,6 +5,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 from tests.storage_support import account_record_access as account_facts
 from tests.storage_support import record_fixtures as records
+from tests.storage_support import orm_account_setup as facts
 from core.storage.accounts import auth_identity, bulk_reads, device_profiles, protocol_sessions
 from tests.storage_support.orm_rows import mapped_operations, query_count
 from tests.support_pg import PostgresTestCase
@@ -20,15 +21,15 @@ class ORMAccountEntitiesTests(PostgresTestCase):
         self.account_id = records.create_account({'email': self.email, 'private': '中文'})
 
     def test_device_and_protocol_payloads_use_mapping_and_preserve_identity_binding(self):
-        device_profiles.init()
-        protocol_sessions.init()
+        facts.initialize_device_profiles()
+        facts.initialize_protocol_sessions()
         with mapped_operations() as mapped, query_count() as count:
             self.assertTrue(device_profiles.save_profile(self.account_id, self.email, {'device_id': 'synthetic'}))
             self.assertEqual(device_profiles.load_profile(self.account_id, self.email)['device_id'], 'synthetic')
             self.assertTrue(protocol_sessions.save_session(self.account_id, self.email, {'synthetic': True}))
             self.assertEqual(protocol_sessions.load_session(self.account_id, self.email), {'synthetic': True})
-            device_profiles.forget(self.account_id, self.email)
-            protocol_sessions.invalidate_session(self.account_id, self.email)
+            facts.forget_device_profile(self.account_id, self.email)
+            facts.invalidate_protocol_session(self.account_id, self.email)
         self.assertEqual(count.count, 8)
         self.assertEqual(mapped['write'], ['account_device_profiles', 'account_protocol_sessions',
             'account_device_profiles', 'account_protocol_sessions'])
@@ -37,7 +38,7 @@ class ORMAccountEntitiesTests(PostgresTestCase):
         self.assertFalse(device_profiles.save_profile(self.account_id, 'other@example.test', {'device_id': 'synthetic'}))
 
     def test_stable_identity_uses_locked_account_and_conflict_insert_without_extra_read(self):
-        auth_identity.init()
+        facts.initialize_protocol_identity()
         with mapped_operations() as mapped, query_count() as count:
             identity = auth_identity.ensure_account_protocol_identity(self.account_id)
             repeated = auth_identity.ensure_account_protocol_identity(self.account_id)

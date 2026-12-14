@@ -21,3 +21,34 @@ def collection_transaction():
     require_isolated()
     with records.transaction() as connection:
         yield _CollectionWork(connection)
+
+
+
+def initialize_remail_orders():
+    require_isolated()
+    from core.storage.email import remail_orders
+    return remail_orders.init()
+
+
+def create_remail_intent(**values):
+    require_isolated()
+    from core.storage.email import remail_orders
+    return remail_orders.create_intent(**values)
+
+
+def claim_remail_submitting(acquisition_id, execution_token):
+    require_isolated()
+    from core.storage.email import remail_orders
+    return remail_orders.claim_submitting(acquisition_id, execution_token)
+
+
+def mark_remail_status(acquisition_id, status, **fences):
+    require_isolated()
+    from core.storage.email import remail_orders
+    return remail_orders.mark_status(acquisition_id, status, **fences)
+
+
+def parent_allocation_counts():
+    require_isolated()
+    from core.storage.email import allocation_records
+    return allocation_records.parent_allocation_counts()

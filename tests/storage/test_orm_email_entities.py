@@ -2,7 +2,8 @@
 from tests.storage_support import account_record_access as account_facts
 from tests.storage_support import record_fixtures as records
 from tests.storage_support.orm_email_work import collection_transaction
-from core.storage.email import provider_orders, remail_orders, local_inventory, allocation_records
+from tests.storage_support import orm_email_work as facts
+from core.storage.email import provider_orders, remail_orders, local_inventory
 from core.storage.email import listing
 from core.storage.query_support import PageRequest
 from tests.storage_support.orm_rows import mapped_operations, query_count
@@ -46,15 +47,15 @@ class ORMEmailEntitiesTests(PostgresTestCase):
         self.assertEqual(mapped['write'], ['mail_provider_orders'] * 4)
 
     def test_remail_claim_and_status_fences_are_single_mapped_commands(self):
-        remail_orders.init()
-        intent = remail_orders.create_intent(acquisition_id='synthetic', owner_kind='synthetic', owner_id='one',
+        facts.initialize_remail_orders()
+        intent = facts.create_remail_intent(acquisition_id='synthetic', owner_kind='synthetic', owner_id='one',
             supplier_identity_ref='synthetic', project_id=1, email_suffix='example.test', service_mode='synthetic',
             supply_policy='synthetic', idempotency_key='synthetic', request_json={'中文': True})
         with mapped_operations() as mapped, query_count() as count:
-            claimed = remail_orders.claim_submitting('synthetic', 'owner')
-            rejected = remail_orders.claim_submitting('synthetic', 'other')
-            rejected_mark = remail_orders.mark_status('synthetic', 'delivered', execution_token='other')
-            delivered = remail_orders.mark_status('synthetic', 'delivered', execution_token='owner',
+            claimed = facts.claim_remail_submitting('synthetic', 'owner')
+            rejected = facts.claim_remail_submitting('synthetic', 'other')
+            rejected_mark = facts.mark_remail_status('synthetic', 'delivered', execution_token='other')
+            delivered = facts.mark_remail_status('synthetic', 'delivered', execution_token='owner',
                 expected_statuses=('submitting',), private_json={'email': 'synthetic@example.test'})
         self.assertEqual(count.count, 4)
         self.assertEqual(mapped['write'], ['remail_order_intents'] * 4)
@@ -68,7 +69,7 @@ class ORMEmailEntitiesTests(PostgresTestCase):
         with mapped_operations() as mapped, query_count() as count:
             self.assertFalse(local_inventory.availability('generic_api'))
             self.assertEqual(local_inventory.summary('generic_api')['total'], 0)
-            self.assertEqual(allocation_records.parent_allocation_counts(), [])
+            self.assertEqual(facts.parent_allocation_counts(), [])
         self.assertEqual(count.count, 3)
         self.assertIn('email_address_allocations', mapped['select'])
 

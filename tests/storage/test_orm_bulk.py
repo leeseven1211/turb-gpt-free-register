@@ -7,6 +7,7 @@ from core.storage.operations import bulk, bulk_mutations
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import bulk_lifecycle_facts, orm_bulk_support
 from tests.storage_support.orm_rows import mapped_operations, query_count
+from tests.storage_support.integration_private_facts import operations_bulk_freeze_selection
 
 
 class BulkOrmTests(PostgresTestCase):
@@ -66,7 +67,7 @@ class BulkOrmTests(PostgresTestCase):
         self.assertEqual(orm_bulk_support.command_count(key), 0)
 
     def test_batch_round_and_control_preserve_fixed_statements(self):
-        selected = bulk.freeze_selection(self.selection()["id"])
+        selected = operations_bulk_freeze_selection(self.selection()["id"])
         settings = {"config_revision": "test-v1", "effective_settings": {}}
         with patch("core.bulk_operations.catalog.capture_settings", return_value=settings):
             with mapped_operations() as mapped, query_count() as queries:

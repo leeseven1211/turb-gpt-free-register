@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from core.storage.operations import diagnostics
+from tests.storage_support import storage_sql_observations as sql_facts
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import diagnostic_domain_sources_database_facts1
@@ -25,7 +25,7 @@ from tests.storage_support import diagnostic_domain_sources_transaction_facts1_m
     ],
 )
 def test_basis_covers_each_domain_without_reading_secrets(fields):
-    sql = diagnostics.diagnostic_basis_sql(run_alias="r")
+    sql = sql_facts.diagnostic_basis()
     for field in fields:
         assert f'"{field}"' in sql or f"'{field}'" in sql
     for secret in ("totp_secret", "access_token", "refresh_token", "file_path", "private_context"):
@@ -33,10 +33,10 @@ def test_basis_covers_each_domain_without_reading_secrets(fields):
 
 
 def test_event_reader_and_token_use_the_same_domain_projection():
-    sql = diagnostics._event_detail_sql('"e"')
+    sql = sql_facts.diagnostic_event_detail()
     for field in ("ok", "error", "http_status", "token_expired", "submission", "local_result"):
         assert f"'{field}'" in sql
-    assert sql in diagnostics.diagnostic_event_token_sql(event_alias="e")
+    assert sql in sql_facts.diagnostic_event_token()
 
 
 class DomainSourceProjectionTests(PostgresTestCase):

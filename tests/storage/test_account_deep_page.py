@@ -8,6 +8,8 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.storage_support.storage_sql_observations import account_projection_table
+from tests.storage_support.account_deep_page_capture import compiled_deep_page_reads
 from core.accounts.query import FILTER_FIELDS
 from core.storage import admin_repository as repo
 from core.storage.accounts import listing, status_listing
@@ -34,7 +36,7 @@ class _ReadCursor:
         self.queries.append((sql, deepcopy(params)))
 
     def fetchone(self):
-        assert self.statement.startswith("SELECT COUNT(*) AS total, MAX(a.updated_at) AS latest")
+        assert self.statement.lower().startswith("select count(*) as total, max(a.updated_at) as latest")
         return {"total": self.total, "latest": LATEST, "version": 1}
 
     def fetchall(self):
@@ -63,7 +65,10 @@ def _read(entry, request, *, total=100000, rows=(), **kwargs):
         yield cursor
 
     owner = listing if entry == "list_accounts" else status_listing
-    with patch.object(owner, "_connect", connect), patch.object(listing, "_ACCOUNT_FACET_CACHE", {}):
+    with (
+        compiled_deep_page_reads(), patch.object(owner, "_connect", connect),
+        patch.object(listing, "_ACCOUNT_FACET_CACHE", {}),
+    ):
         response = getattr(repo, entry)(request, **kwargs)
     assert cursor.local_settings == ["SET LOCAL jit = off"]
     return response, cursor.queries
@@ -169,20 +174,20 @@ def test_deep_page_preserves_projection_parameters_count_and_facets(entry):
     _, optimized = _read(entry, request, total=100000)
     baseline_sql, baseline_params = original[1]
     optimized_sql, optimized_params = optimized[1]
-    table = repo._q(repo.record_store.ACCOUNTS)
-    projection = baseline_sql.removeprefix("SELECT ").rsplit(f" FROM {table} a", 1)[0]
+    table = account_projection_table()
+    projection = baseline_sql.removeprefix("SELECT ").rsplit(f" FROM {table} AS a", 1)[0]
 
     assert optimized_sql == (
-        f"WITH account_page_ids AS MATERIALIZED (SELECT a.id FROM {table} a"
+        f"WITH account_page_ids AS MATERIALIZED (SELECT a.id AS id FROM {table} AS a"
         " WHERE a.archived IS FALSE ORDER BY a.id DESC LIMIT %s OFFSET %s) "
-        f"SELECT {projection} FROM {table} a"
-        " JOIN account_page_ids AS page_ids ON page_ids.id = a.id ORDER BY a.id DESC"
+        f"SELECT {projection} FROM {table} AS a"
+        " JOIN account_page_ids ON account_page_ids.id = a.id ORDER BY a.id DESC"
     )
     assert optimized_params == baseline_params
     assert optimized[0] == original[0]
     assert optimized[2:] == original[2:]
     assert "a.data - ARRAY['access_token'" in projection
-    assert 'a."chatgpt_session"' not in projection
+    assert 'a.chatgpt_session' not in projection
 
 
 @pytest.mark.parametrize("entry", ENTRIES)

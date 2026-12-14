@@ -127,14 +127,11 @@ class EmailInventoryIndexMigrationTests(PostgresTestCase):
                 "TURB_DB_SCHEMA": self.schema,
             }
             with tool._target_environment(values) as effective:
-                holder = email_inventory_indexes_scenario.hold_online_gate(effective)
-                try:
+                with email_inventory_indexes_scenario.online_gate(effective):
                     with self.assertRaisesRegex(RuntimeError, "在线迁移进行中"):
                         email_inventory_indexes_scenario.ensure_startup_schema()
                     with self.assertRaisesRegex(tool.IndexPreparationError, "schema_migration_busy"):
                         tool.run(source_root, apply=True)
-                finally:
-                    email_inventory_indexes_scenario.release_online_gate(holder)
 
         observed_1 = email_inventory_indexes_scenario.online_gate_makes_startup_and_second_tool_fail_fast_database_5()
 

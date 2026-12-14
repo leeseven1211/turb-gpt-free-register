@@ -68,7 +68,7 @@ def assert_readonly_connection(values):
         return cur.fetchone()[0]
 
 
-def hold_online_gate(values):
+def _hold_online_gate(values):
     """持有在线迁移锁，供竞争窗口测试使用；生命周期由调用方关闭。"""
     require_isolated(values.get("TURB_DB_SCHEMA"))
     from core.storage.maintenance.email_inventory_indexes import _connect, _try_online_gate
@@ -79,7 +79,7 @@ def hold_online_gate(values):
     return conn
 
 
-def release_online_gate(conn):
+def _release_online_gate(conn):
     require_isolated()
     from core.storage.maintenance.email_inventory_indexes import _unlock_online_gate
     try:
@@ -160,3 +160,13 @@ def observe_index_creation():
 def reset_ready():
     require_isolated()
     rs.reset_ready()
+
+
+@contextmanager
+def online_gate(values):
+    """只暴露持锁生命周期；连接持有和释放始终留在支持层。"""
+    connection = _hold_online_gate(values)
+    try:
+        yield
+    finally:
+        _release_online_gate(connection)
