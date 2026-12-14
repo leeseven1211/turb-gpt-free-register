@@ -10,6 +10,9 @@ from urllib.parse import urlsplit
 from core.storage import records as record_store
 
 from core.storage import registration
+from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
+from core.storage.orm.record_entities import MODELS
+from core.storage.registration import orm_facts as orm
 
 
 def _require_current_execution(cur, attempt: dict, *, run_id, execution_id, email: str) -> None:
@@ -18,8 +21,7 @@ def _require_current_execution(cur, attempt: dict, *, run_id, execution_id, emai
     expected = str(attempt.get("email_snapshot") or attempt.get("email") or "").strip()
     if not execution or run_id is None or not expected or expected.casefold() != email.casefold():
         raise ValueError("注册凭据写入缺少原邮箱或当前执行实例")
-    cur.execute(f"SELECT * FROM {registration._table('registration_runs')} WHERE id=%s", (int(run_id),))
-    run = registration._row(cur.fetchone()) or {}
+    run = registration._row(orm.first(cur, Run, Run.id == int(run_id))) or {}
     if (run.get("attempt_id") != int(attempt["id"]) or run.get("status") != "running"
             or run.get("execution_id") != execution
             or (attempt.get("active_execution_id") and attempt["active_execution_id"] != execution)):
@@ -31,8 +33,8 @@ def get_private_resume_context(attempt_id: int, *, email: str) -> dict:
     """只向内部恢复入口返回同一邮箱的私有上下文。"""
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT email_snapshot, email, private_context FROM {registration._table('registration_attempts')} WHERE id=%s", (int(attempt_id),))
-        row = cur.fetchone() or {}
+        row = orm.first(cur, Attempt, Attempt.id == int(attempt_id),
+                        fields=[Attempt.email_snapshot, Attempt.email, Attempt.private_context]) or {}
         expected = str(row.get("email_snapshot") or row.get("email") or "").strip()
         if not expected or expected.casefold() != str(email).strip().casefold():
             raise ValueError("恢复凭据的原邮箱不匹配")
@@ -87,15 +89,13 @@ def save_browser_resume_context(
     )
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_attempts')} WHERE id=%s FOR UPDATE", (int(attempt_id),))
-        raw = cur.fetchone()
+        raw = orm.first(cur, Attempt, Attempt.id == int(attempt_id), lock=True)
         attempt = registration._row(raw)
         if attempt is None:
             raise LookupError("注册 Attempt 不存在")
         address = str(email or "").strip()
         registration._require_current_execution(cur, attempt, run_id=run_id, execution_id=execution_id, email=address)
-        cur.execute(f"SELECT job_id FROM {registration._table('registration_runs')} WHERE id=%s", (int(run_id),))
-        run = cur.fetchone() or {}
+        run = orm.first(cur, Run, Run.id == int(run_id), fields=[Run.job_id]) or {}
         if run.get("job_id") != int(job_id):
             raise ValueError("保留浏览器连接的执行任务不匹配")
         root_id = int(attempt.get("root_job_id") or attempt.get("source_root_job_id") or 0)
@@ -108,11 +108,9 @@ def save_browser_resume_context(
         visited = set()
         while current_id not in visited:
             visited.add(current_id)
-            cur.execute(
-                f"SELECT id, attempt_id, email, root_job_id, parent_job_id, job_type "
-                f"FROM {registration._table('registration_jobs')} WHERE id=%s", (current_id,),
-            )
-            job = cur.fetchone() or {}
+            Job = MODELS['registration_jobs']
+            job = orm.first(cur, Job, Job.id == current_id,
+                fields=[Job.id, Job.attempt_id, Job.email, Job.root_job_id, Job.parent_job_id, Job.job_type]) or {}
             if (job.get("attempt_id") != int(attempt_id)
                     or str(job.get("email") or "").strip().casefold() != address.casefold()
                     or str(job.get("job_type") or "") not in {"registration", "registration_resume"}
@@ -130,10 +128,7 @@ def save_browser_resume_context(
         connection.update({"job_id": int(job_id), "root_job_id": root_id, "run_id": int(run_id)})
         private = dict(registration._decode(raw.get("private_context")) or {})
         private["retained_browser"] = connection
-        cur.execute(
-            f"UPDATE {registration._table('registration_attempts')} SET private_context=%s::jsonb, updated_at=%s WHERE id=%s",
-            (json.dumps(private, ensure_ascii=False), registration._now(), int(attempt_id)),
-        )
+        orm.change(cur, Attempt, {"private_context": private, "updated_at": registration._now()}, Attempt.id == int(attempt_id))
         return connection
 
 
@@ -144,11 +139,7 @@ def has_unresolved_submission_facts(attempt_id: int) -> bool:
 
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT private_context FROM {registration._table('registration_attempts')} WHERE id=%s",
-            (int(attempt_id),),
-        )
-        row = cur.fetchone() or {}
+        row = orm.first(cur, Attempt, Attempt.id == int(attempt_id), fields=[Attempt.private_context]) or {}
     private = dict(registration._decode(row.get("private_context")) or {})
     return bool(unresolved_submission_ids(private.get("submission_facts") or []))
 
@@ -165,8 +156,7 @@ def save_password_checkpoint(attempt_id: int, *, email: str, password: str, stat
         from core.storage.email.validity import facts_for_address, lock_email_validity
 
         lock_email_validity(conn, shared=True)
-        cur.execute(f"SELECT * FROM {registration._table('registration_attempts')} WHERE id=%s FOR UPDATE", (int(attempt_id),))
-        raw = cur.fetchone()
+        raw = orm.first(cur, Attempt, Attempt.id == int(attempt_id), lock=True)
         attempt = registration._row(raw)
         if attempt is None:
             raise LookupError("注册 Attempt 不存在")
@@ -207,10 +197,10 @@ def save_password_checkpoint(attempt_id: int, *, email: str, password: str, stat
         data.update({"has_password": True, "password_state": state})
         # confirmed 兼容旧的请求回执名；没有 Token 时密码仍然只是恢复候选。
         data["account_password_state"] = "candidate"
-        cur.execute(f"UPDATE {registration._table('registration_attempts')} SET private_context=%s::jsonb, data=%s::jsonb, checkpoint=%s, account_id=%s, updated_at=%s WHERE id=%s",
-                    (json.dumps(private), json.dumps(data), checkpoint, account_id, registration._now(), int(attempt_id)))
+        orm.change(cur, Attempt, {"private_context": private, "data": data, "checkpoint": checkpoint,
+                                 "account_id": account_id, "updated_at": registration._now()}, Attempt.id == int(attempt_id))
         if state == "confirmed":
-            cur.execute(f"UPDATE {registration._table('registration_attempts')} SET remote_identity_state='confirmed' WHERE id=%s", (int(attempt_id),))
+            orm.change(cur, Attempt, {"remote_identity_state": "confirmed"}, Attempt.id == int(attempt_id))
         registration._insert_event(cur, attempt_id=int(attempt_id), run_id=run_id, job_id=job_id, checkpoint=checkpoint,
                       event_type=f"credential_{state}", level="INFO", message="原密码恢复检查点已保存",
                       detail={"phase": state}, execution_id=execution_id, event_uuid=None)
@@ -226,8 +216,7 @@ def save_totp_checkpoint(attempt_id: int, *, email: str, secret: str, confirmed:
     registration.init()
     record_store.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_attempts')} WHERE id=%s FOR UPDATE", (int(attempt_id),))
-        attempt = registration._row(cur.fetchone())
+        attempt = registration._row(orm.first(cur, Attempt, Attempt.id == int(attempt_id), lock=True))
         if not attempt:
             raise LookupError("注册 Attempt 不存在")
         registration._require_current_execution(cur, attempt, run_id=run_id, execution_id=execution_id, email=email)

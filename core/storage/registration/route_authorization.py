@@ -6,6 +6,8 @@ import json
 import hashlib
 
 from core.storage import registration
+from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
+from core.storage.registration import orm_facts as orm
 
 
 def _route_resume_authorized(private: dict, *, run_id: int | None, execution_id: str | None) -> bool:
@@ -95,14 +97,12 @@ def authorize_route_resume(
         raise ValueError("恢复授权必须绑定紧接原线路的新线路")
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_attempts')} WHERE id=%s FOR UPDATE", (int(attempt_id),))
-        raw = cur.fetchone()
+        raw = orm.first(cur, Attempt, Attempt.id == int(attempt_id), lock=True)
         attempt = registration._row(raw)
         if attempt is None:
             raise LookupError("注册 Attempt 不存在")
         registration._require_current_execution(cur, attempt, run_id=run_id, execution_id=execution_id, email=email)
-        cur.execute(f"SELECT action_type, status FROM {registration._table('registration_runs')} WHERE id=%s", (int(run_id),))
-        run = registration._row(cur.fetchone()) or {}
+        run = registration._row(orm.first(cur, Run, Run.id == int(run_id), fields=[Run.action_type, Run.status])) or {}
         if run.get("action_type") not in {"registration", "registration_resume"} or run.get("status") != "running":
             raise ValueError("换线恢复只允许当前运行的注册执行")
         private = dict(registration._decode(raw.get("private_context")) or {})
@@ -154,8 +154,7 @@ def authorize_route_resume(
             "candidate_digest": hashlib.sha256(password.encode()).hexdigest() if has_candidate else "",
             "prior_submission_ids": sorted(unresolved),
         }
-        cur.execute(f"UPDATE {registration._table('registration_attempts')} SET private_context=%s::jsonb, updated_at=%s WHERE id=%s",
-                    (json.dumps(private, ensure_ascii=False), registration._now(), int(attempt_id)))
+        orm.change(cur, Attempt, {"private_context": private, "updated_at": registration._now()}, Attempt.id == int(attempt_id))
         registration._insert_event(
             cur, attempt_id=int(attempt_id), run_id=int(run_id), job_id=attempt.get("job_id"),
             checkpoint=str(attempt.get("checkpoint") or "created"), event_type="route_resume_authorized",

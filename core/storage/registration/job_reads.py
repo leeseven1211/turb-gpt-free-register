@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.task_query_context import readonly_task_query
+from core.storage.orm.record_entities import MODELS
+from core.storage.registration import orm_facts as orm
 
 
 def list_jobs(limit: int = 100) -> list[dict]:
@@ -55,14 +57,10 @@ def get_successful_retries_for_jobs(jobs: list[dict]) -> dict[int, dict]:
     from psycopg.rows import dict_row
 
     roots = sorted({int(row.get("root_job_id") or row.get("id") or 0) for row in rows})
-    table = postgres_store.qualified(record_store.JOBS.name)
     with postgres_store.connect(row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            f'SELECT id, root_job_id, status, account_id, email, batch_id '
-            f'FROM {table} WHERE "root_job_id" = ANY(%s) AND "status" = %s ORDER BY id DESC',
-            (roots, "success"),
-        )
-        successes = [dict(row) for row in cur.fetchall()]
+        Job = MODELS['registration_jobs']
+        successes = orm.rows(cur, Job, Job.root_job_id.in_(roots), Job.status == 'success',
+            fields=[Job.id, Job.root_job_id, Job.status, Job.account_id, Job.email, Job.batch_id], order=(Job.id.desc(),))
     by_root: dict[int, list[dict]] = {}
     for success in successes:
         root_id = int(success.get("root_job_id") or success.get("id") or 0)

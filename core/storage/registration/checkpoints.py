@@ -5,6 +5,10 @@ from __future__ import annotations
 import uuid
 
 from core.storage import registration
+from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationEvent as Event
+from core.storage.registration import orm_facts as orm
+from sqlalchemy import case, func, or_
+from sqlalchemy.dialects.postgresql import insert
 
 
 def _validate_checkpoint(checkpoint: str) -> str:
@@ -43,19 +47,15 @@ def _insert_event(
         uuid.NAMESPACE_URL,
         f"turb-registration-event:{attempt_id}:{run_id or 0}:{checkpoint}:{event_type}:{execution_id or ''}",
     ))
-    cur.execute(
-        f"""
-        INSERT INTO {registration._table('registration_events')} (
-            event_uuid, attempt_id, run_id, job_id, created_at, execution_id,
-            checkpoint, event_type, level, message, detail
-        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-        ON CONFLICT (event_uuid) DO NOTHING
-        """,
-        (event_key, int(attempt_id), int(run_id) if run_id is not None else None,
-         int(job_id) if job_id is not None else None, registration._now(), str(execution_id or "").strip() or None,
-         checkpoint, str(event_type or "checkpoint"), str(level or "INFO").upper(),
-         str(message or "")[:2000] or None, registration._json(detail or {})),
-    )
+    statement = insert(Event).values(
+        event_uuid=event_key, attempt_id=int(attempt_id), run_id=int(run_id) if run_id is not None else None,
+        job_id=int(job_id) if job_id is not None else None, created_at=registration._now(),
+        execution_id=str(execution_id or '').strip() or None, checkpoint=checkpoint,
+        event_type=str(event_type or 'checkpoint'), level=str(level or 'INFO').upper(),
+        message=str(message or '')[:2000] or None, detail=registration._decode(registration._json(detail or {})),
+    ).on_conflict_do_nothing(index_elements=[Event.event_uuid])
+    with orm.orm_session(cur.connection) as session:
+        session.execute(statement)
 
 
 
@@ -82,8 +82,7 @@ def advance_checkpoint(
         raise ValueError(f"未知本地账号状态: {local_account_state!r}")
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_attempts')} WHERE id=%s FOR UPDATE", (int(attempt_id),))
-        current = registration._row(cur.fetchone())
+        current = registration._row(orm.first(cur, Attempt, Attempt.id == int(attempt_id), lock=True))
         if current is None:
             raise LookupError(f"注册 Attempt 不存在: {attempt_id}")
         current_checkpoint = str(current.get("checkpoint") or "created").lower()
@@ -95,14 +94,11 @@ def advance_checkpoint(
                 "attempt_checkpoint_preserved": current_checkpoint,
                 "run_checkpoint": target,
             })
-            cur.execute(
-                f"""
-                UPDATE {registration._table('registration_attempts')}
-                   SET updated_at=%s, active_execution_id=COALESCE(%s, active_execution_id), heartbeat_at=%s
-                 WHERE id=%s
-                """,
-                (registration._now(), str(execution_id or "").strip() or None, registration._now(), int(attempt_id)),
-            )
+            orm.change(cur, Attempt, {
+                'updated_at': registration._now(),
+                'active_execution_id': func.coalesce(str(execution_id or '').strip() or None, Attempt.active_execution_id),
+                'heartbeat_at': registration._now(),
+            }, Attempt.id == int(attempt_id))
             registration._insert_event(
                 cur, attempt_id=int(attempt_id), run_id=run_id, job_id=job_id, checkpoint=target,
                 event_type=event_type, level=level, message=message, detail=preserved_detail,
@@ -122,18 +118,13 @@ def advance_checkpoint(
         if status is None:
             status = "completed" if target == "completed" else ("manual_reconcile" if target == "manual_reconcile" else str(current.get("target_status") or "pending"))
         completed_at = registration._now() if target in {"completed", "failed", "manual_reconcile"} else current.get("completed_at")
-        cur.execute(
-            f"""
-            UPDATE {registration._table('registration_attempts')}
-            SET checkpoint=%s, remote_identity_state=%s, remote_account_state=%s,
-                local_account_state=%s, target_status=%s, updated_at=%s,
-                completed_at=%s, terminal_at=%s,
-                active_execution_id=COALESCE(%s, active_execution_id), heartbeat_at=%s
-            WHERE id=%s
-            """,
-            (target, remote_identity, remote_account, local_state, status, registration._now(), completed_at,
-             completed_at, str(execution_id or "").strip() or None, registration._now(), int(attempt_id)),
-        )
+        orm.change(cur, Attempt, {
+            'checkpoint': target, 'remote_identity_state': remote_identity, 'remote_account_state': remote_account,
+            'local_account_state': local_state, 'target_status': status, 'updated_at': registration._now(),
+            'completed_at': completed_at, 'terminal_at': completed_at,
+            'active_execution_id': func.coalesce(str(execution_id or '').strip() or None, Attempt.active_execution_id),
+            'heartbeat_at': registration._now(),
+        }, Attempt.id == int(attempt_id))
         registration._insert_event(
             cur, attempt_id=int(attempt_id), run_id=run_id, job_id=job_id, checkpoint=target,
             event_type=event_type, level=level, message=message, detail=detail,
@@ -160,8 +151,7 @@ def mark_request_unknown(
         raise ValueError("target 必须是 identity 或 account")
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT checkpoint FROM {registration._table('registration_attempts')} WHERE id=%s FOR UPDATE", (int(attempt_id),))
-        row = cur.fetchone()
+        row = orm.first(cur, Attempt, Attempt.id == int(attempt_id), fields=[Attempt.checkpoint], lock=True)
         if row is None:
             raise LookupError(f"注册 Attempt 不存在: {attempt_id}")
         checkpoint = str(row["checkpoint"] or "created")
@@ -171,25 +161,19 @@ def mark_request_unknown(
         if field == "remote_identity_state":
             # user/register 的明确成功响应是不可逆事实；后续邮箱验证未知
             # 只影响账号完成状态，不能把已确认的身份重新写成未知。
-            cur.execute(
-                f"""
-                UPDATE {registration._table('registration_attempts')}
-                   SET remote_identity_state=CASE
-                           WHEN remote_identity_state='confirmed' OR %s THEN 'confirmed'
-                           ELSE 'request_unknown' END,
-                       remote_account_state=CASE
-                           WHEN %s AND remote_account_state<>'confirmed' THEN 'request_unknown'
-                           ELSE remote_account_state END,
-                       target_status='request_unknown', updated_at=%s
-                 WHERE id=%s
-                """,
-                (identity_response_confirmed is True, identity_response_confirmed is True, registration._now(), int(attempt_id)),
-            )
+            orm.change(cur, Attempt, {
+                'remote_identity_state': case(
+                    (or_(Attempt.remote_identity_state == 'confirmed', identity_response_confirmed is True), 'confirmed'),
+                    else_='request_unknown'),
+                'remote_account_state': case(
+                    (Attempt.remote_account_state != 'confirmed',
+                     'request_unknown' if identity_response_confirmed is True else Attempt.remote_account_state),
+                    else_=Attempt.remote_account_state),
+                'target_status': 'request_unknown', 'updated_at': registration._now(),
+            }, Attempt.id == int(attempt_id))
         else:
-            cur.execute(
-                f"UPDATE {registration._table('registration_attempts')} SET {field}='request_unknown', target_status='request_unknown', updated_at=%s WHERE id=%s",
-                (registration._now(), int(attempt_id)),
-            )
+            orm.change(cur, Attempt, {field: 'request_unknown', 'target_status': 'request_unknown',
+                                     'updated_at': registration._now()}, Attempt.id == int(attempt_id))
         registration._insert_event(
             cur, attempt_id=int(attempt_id), run_id=run_id, job_id=job_id, checkpoint=checkpoint,
             event_type="request_unknown", level="WARNING", message=message or "远端请求结果未知",
@@ -219,8 +203,5 @@ def mark_manual_reconcile(
 def events(attempt_id: int, *, limit: int = 200) -> list[dict]:
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {registration._table('registration_events')} WHERE attempt_id=%s ORDER BY id LIMIT %s",
-            (int(attempt_id), max(1, int(limit))),
-        )
-        return [registration._row(item) for item in cur.fetchall()]
+        return [registration._row(item) for item in orm.rows(
+            cur, Event, Event.attempt_id == int(attempt_id), order=(Event.id,), limit=max(1, int(limit)))]

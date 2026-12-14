@@ -7,6 +7,8 @@ import hashlib
 import uuid
 
 from core.storage import registration
+from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
+from core.storage.registration import orm_facts as orm
 
 
 def record_submission_fact(
@@ -45,8 +47,7 @@ def record_submission_fact(
         raise ValueError("已保存密码重登录替代必须使用专用校验入口")
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_attempts')} WHERE id=%s FOR UPDATE", (int(attempt_id),))
-        raw = cur.fetchone()
+        raw = orm.first(cur, Attempt, Attempt.id == int(attempt_id), lock=True)
         attempt = registration._row(raw)
         if attempt is None:
             raise LookupError("注册 Attempt 不存在")
@@ -90,11 +91,8 @@ def record_submission_fact(
             ]
             explicit_resume_run = False
             if run_id is not None:
-                cur.execute(
-                    f"SELECT attempt_id, status, action_type, execution_id FROM {registration._table('registration_runs')} WHERE id=%s",
-                    (int(run_id),),
-                )
-                run_row = registration._row(cur.fetchone()) or {}
+                run_row = registration._row(orm.first(cur, Run, Run.id == int(run_id),
+                    fields=[Run.attempt_id, Run.status, Run.action_type, Run.execution_id])) or {}
                 explicit_resume_run = bool(
                     run_row.get("attempt_id") == int(attempt_id)
                     and str(run_row.get("action_type") or "") == "registration_resume"
@@ -203,10 +201,8 @@ def record_submission_fact(
         )
         data["last_submission_phase"] = effective["phase"]
         data["last_submission_kind"] = effective["kind"]
-        cur.execute(
-            f"UPDATE {registration._table('registration_attempts')} SET private_context=%s::jsonb, data=%s::jsonb, updated_at=%s WHERE id=%s",
-            (json.dumps(private, ensure_ascii=False), json.dumps(data, ensure_ascii=False), registration._now(), int(attempt_id)),
-        )
+        orm.change(cur, Attempt, {'private_context': private, 'data': data, 'updated_at': registration._now()},
+                   Attempt.id == int(attempt_id))
         registration._insert_event(
             cur, attempt_id=int(attempt_id), run_id=run_id, job_id=job_id,
             checkpoint=str(attempt.get("checkpoint") or "created"), event_type="auth_submission_fact",

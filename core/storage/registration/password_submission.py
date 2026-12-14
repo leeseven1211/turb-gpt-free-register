@@ -6,6 +6,8 @@ import json
 import uuid
 
 from core.storage import registration
+from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
+from core.storage.registration import orm_facts as orm
 
 
 def supersede_saved_password_login_submission(
@@ -17,8 +19,7 @@ def supersede_saved_password_login_submission(
         raise ValueError("已保存密码重登录必须关联两个不同提交")
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_attempts')} WHERE id=%s FOR UPDATE", (int(attempt_id),))
-        attempt = cur.fetchone()
+        attempt = orm.first(cur, Attempt, Attempt.id == int(attempt_id), lock=True)
         if attempt is None:
             raise LookupError("注册 Attempt 不存在")
         return registration._complete_saved_password_login_submission(
@@ -39,8 +40,7 @@ def _complete_saved_password_login_submission(
     if not replacement_submission_id or submission_id == replacement_submission_id:
         raise ValueError("已保存密码重登录必须关联两个不同提交")
     registration._require_current_execution(cur, attempt, run_id=run_id, execution_id=execution_id, email=email)
-    cur.execute(f"SELECT action_type, job_id FROM {registration._table('registration_runs')} WHERE id=%s", (int(run_id),))
-    run = registration._row(cur.fetchone()) or {}
+    run = registration._row(orm.first(cur, Run, Run.id == int(run_id), fields=[Run.action_type, Run.job_id])) or {}
     private = dict(registration._decode(attempt.get("private_context")) or {})
     if (run.get("action_type") != "registration_resume"
             and not registration._route_resume_authorized(private, run_id=run_id, execution_id=execution_id)) or run.get("job_id") != job_id:
@@ -88,8 +88,7 @@ def _complete_saved_password_login_submission(
                               "replacement_submission_id": replacement_submission_id})
     private["submission_facts"] = [*facts, {**fact, "run_id": int(run_id)}]
     attempt_id = int(attempt["id"])
-    cur.execute(f"UPDATE {registration._table('registration_attempts')} SET private_context=%s::jsonb, updated_at=%s WHERE id=%s",
-                (json.dumps(private, ensure_ascii=False), registration._now(), attempt_id))
+    orm.change(cur, Attempt, {"private_context": private, "updated_at": registration._now()}, Attempt.id == attempt_id)
     registration._insert_event(cur, attempt_id=attempt_id, run_id=run_id, job_id=job_id,
                   checkpoint=str(attempt.get("checkpoint") or "created"), event_type="auth_submission_fact",
                   level="INFO", message="已保存密码重登录已确认，原未知登录由新提交替代", detail=fact,

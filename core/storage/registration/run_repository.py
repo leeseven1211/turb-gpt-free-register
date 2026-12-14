@@ -9,6 +9,10 @@ from typing import Any
 from core.storage import records as record_store
 
 from core.storage import registration
+from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
+from core.storage.orm.record_entities import MODELS
+from core.storage.registration import orm_facts as orm
+from sqlalchemy import BigInteger, DateTime, case, cast, extract, func
 
 
 def start_run(
@@ -35,8 +39,8 @@ def start_run(
         completed_at = registration._now()
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT id,email,email_snapshot FROM {registration._table('registration_attempts')} WHERE id=%s FOR UPDATE", (int(attempt_id),))
-        identity = cur.fetchone()
+        identity = orm.first(cur, Attempt, Attempt.id == int(attempt_id),
+                             fields=[Attempt.id, Attempt.email, Attempt.email_snapshot], lock=True)
         if identity is None:
             raise LookupError(f"注册 Attempt 不存在: {attempt_id}")
         if not historical and status_value in registration.ACTIVE_RUN_STATUSES:
@@ -48,57 +52,39 @@ def start_run(
                 if pool_deleted(address, conn=conn):
                     raise ValueError('local_email_deleted: 原邮箱已删除，不能继续注册')
         if job_id is not None:
-            cur.execute(f"SELECT id, attempt_id FROM {registration._table('registration_jobs')} WHERE id=%s", (int(job_id),))
-            job = cur.fetchone()
+            Job = MODELS["registration_jobs"]
+            job = orm.first(cur, Job, Job.id == int(job_id), fields=[Job.id, Job.attempt_id])
             if job is None:
                 raise LookupError(f"注册任务不存在: {job_id}")
             if job["attempt_id"] is not None and int(job["attempt_id"]) != int(attempt_id):
                 raise ValueError("registration_job 已关联其他 Attempt")
-            cur.execute(f"UPDATE {registration._table('registration_jobs')} SET attempt_id=%s WHERE id=%s", (int(attempt_id), int(job_id)))
-            cur.execute(f"SELECT * FROM {registration._table('registration_runs')} WHERE job_id=%s", (int(job_id),))
-            existing_job_run = cur.fetchone()
+            orm.change(cur, Job, {"attempt_id": int(attempt_id)}, Job.id == int(job_id))
+            existing_job_run = orm.first(cur, Run, Run.job_id == int(job_id))
             if existing_job_run:
                 if historical and status_value in registration.TERMINAL_RUN_STATUSES:
                     # A previous backfill may have created a queued Run for a
                     # job that was already terminal.  Reconcile that one row
                     # in place so repeated --apply remains idempotent.
-                    cur.execute(
-                        f"""
-                        UPDATE {registration._table('registration_runs')}
-                        SET status=%s, started_at=COALESCE(started_at,%s), completed_at=COALESCE(%s,completed_at),
-                            heartbeat_at=NULL, error_code=COALESCE(%s,error_code),
-                            error_message=COALESCE(%s,error_message),
-                            data=data || %s::jsonb
-                        WHERE id=%s
-                        RETURNING *
-                        """,
-                        (
-                            status_value, started_at, completed_at, error_code, error_message,
-                            registration._json({"legacy_job_status": str(initial_status or "")}), int(existing_job_run["id"]),
-                        ),
-                    )
-                    return registration._row(cur.fetchone()) or {}
+                    updated = orm.change(cur, Run, {
+                        'status': status_value, 'started_at': func.coalesce(Run.started_at, cast(started_at, DateTime(timezone=True))),
+                        'completed_at': func.coalesce(cast(completed_at, DateTime(timezone=True)), Run.completed_at), 'heartbeat_at': None,
+                        'error_code': func.coalesce(error_code, Run.error_code),
+                        'error_message': func.coalesce(error_message, Run.error_message),
+                        'data': Run.data.op('||')(registration._decode(registration._json({'legacy_job_status': str(initial_status or '')}))),
+                    }, Run.id == int(existing_job_run['id']), returning=True)
+                    return registration._row(updated) or {}
                 if not historical and str(existing_job_run.get("status") or "") == "queued":
                     now = registration._now()
-                    cur.execute(
-                        f"""
-                        UPDATE {registration._table('registration_runs')}
-                           SET status='running', started_at=COALESCE(started_at,%s),
-                               execution_id=COALESCE(%s,execution_id), worker_pid=COALESCE(%s,worker_pid),
-                               heartbeat_at=%s
-                         WHERE id=%s
-                         RETURNING *
-                        """,
-                        (started_at or now, str(execution_id or "").strip() or None,
-                         int(worker_pid) if worker_pid is not None else None, now, int(existing_job_run["id"])),
-                    )
-                    return registration._row(cur.fetchone()) or {}
+                    updated = orm.change(cur, Run, {
+                        'status': 'running', 'started_at': func.coalesce(Run.started_at, cast(started_at or now, DateTime(timezone=True))),
+                        'execution_id': func.coalesce(str(execution_id or '').strip() or None, Run.execution_id),
+                        'worker_pid': func.coalesce(int(worker_pid) if worker_pid is not None else None, Run.worker_pid),
+                        'heartbeat_at': now,
+                    }, Run.id == int(existing_job_run['id']), returning=True)
+                    return registration._row(updated) or {}
                 return registration._row(existing_job_run) or {}
-        cur.execute(
-            f"SELECT * FROM {registration._table('registration_runs')} WHERE attempt_id=%s AND status IN ('queued','running') ORDER BY run_no DESC LIMIT 1",
-            (int(attempt_id),),
-        )
-        active = cur.fetchone()
+        active = orm.first(cur, Run, Run.attempt_id == int(attempt_id), Run.status.in_(['queued', 'running']),
+                           order=(Run.run_no.desc(),), limit=1)
         if active:
             if not historical:
                 return registration._row(active) or {}
@@ -113,26 +99,22 @@ def start_run(
                 error_message = error_message or "历史任务与同一 Attempt 的活动 Run 冲突"
             # A historical terminal row is a distinct execution.  Preserve its
             # terminal state and insert a new Run for this job.
-        cur.execute(f"SELECT COALESCE(MAX(run_no),0)+1 AS n FROM {registration._table('registration_runs')} WHERE attempt_id=%s", (int(attempt_id),))
-        run_no = int(cur.fetchone()["n"])
+        run_no = int(orm.first(cur, Run, Run.attempt_id == int(attempt_id),
+                               fields=[(func.coalesce(func.max(Run.run_no), 0) + 1).label('n')])['n'])
         now = registration._now()
-        cur.execute(
-            f"""
-            INSERT INTO {registration._table('registration_runs')} (
-                run_uuid, attempt_id, job_id, run_no, action_type, status,
-                execution_id, worker_pid, heartbeat_at, started_at, completed_at,
-                error_code, error_message, result_summary, created_at, data
-            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-            RETURNING *
-            """,
-            (str(uuid.uuid4()), int(attempt_id), int(job_id) if job_id is not None else None, run_no,
-             str(action_type or "registration"), status_value, str(execution_id or "").strip() or None,
-             int(worker_pid) if worker_pid is not None else None,
-             now if status_value in registration.ACTIVE_RUN_STATUSES else None, started_at, completed_at,
-             error_code, str(error_message or "")[:2000] or None, registration._json(result_summary or {}), now,
-             registration._json(data or {})),
-        )
-        return registration._row(cur.fetchone()) or {}
+        saved = orm.add(cur, Run, {
+            'run_uuid': str(uuid.uuid4()), 'attempt_id': int(attempt_id),
+            'job_id': int(job_id) if job_id is not None else None, 'run_no': run_no,
+            'action_type': str(action_type or 'registration'), 'status': status_value,
+            'execution_id': str(execution_id or '').strip() or None,
+            'worker_pid': int(worker_pid) if worker_pid is not None else None,
+            'heartbeat_at': now if status_value in registration.ACTIVE_RUN_STATUSES else None,
+            'started_at': started_at, 'completed_at': completed_at, 'error_code': error_code,
+            'error_message': str(error_message or '')[:2000] or None,
+            'result_summary': registration._decode(registration._json(result_summary or {})),
+            'created_at': now, 'data': registration._decode(registration._json(data or {})),
+        })
+        return registration._row(saved) or {}
 
 
 
@@ -144,19 +126,15 @@ def retry_run(attempt_id: int, **kwargs: Any) -> dict:
 def list_runs(attempt_id: int, *, limit: int = 100) -> list[dict]:
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {registration._table('registration_runs')} WHERE attempt_id=%s ORDER BY run_no DESC LIMIT %s",
-            (int(attempt_id), max(1, int(limit))),
-        )
-        return [registration._row(item) for item in cur.fetchall()]
+        return [registration._row(item) for item in orm.rows(
+            cur, Run, Run.attempt_id == int(attempt_id), order=(Run.run_no.desc(),), limit=max(1, int(limit)))]
 
 
 
 def get_run(run_id: int) -> dict | None:
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_runs')} WHERE id=%s", (int(run_id),))
-        return registration._row(cur.fetchone())
+        return registration._row(orm.first(cur, Run, Run.id == int(run_id)))
 
 
 
@@ -174,8 +152,7 @@ def finish_run(
         raise ValueError(f"未知 RegistrationRun 状态: {status!r}")
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_runs')} WHERE id=%s FOR UPDATE", (int(run_id),))
-        run = cur.fetchone()
+        run = orm.first(cur, Run, Run.id == int(run_id), lock=True)
         if run is None:
             raise LookupError(f"RegistrationRun 不存在: {run_id}")
         completed = registration._now() if value in registration.TERMINAL_RUN_STATUSES else None
@@ -196,31 +173,21 @@ def finish_run(
                 )
             except Exception as exc:
                 logging.getLogger(__name__).warning("独立注册终态诊断格式化失败：%s", type(exc).__name__)
-        cur.execute(
-            f"""
-            UPDATE {registration._table('registration_runs')}
-            SET status=%s, error_code=%s, error_message=%s, result_summary=%s::jsonb,
-                completed_at=%s, duration_ms=CASE WHEN started_at IS NULL OR %s IS NULL THEN duration_ms
-                    ELSE GREATEST(0, EXTRACT(EPOCH FROM (%s-started_at))*1000)::BIGINT END,
-                heartbeat_at=%s, data=data || %s::jsonb
-            WHERE id=%s
-            RETURNING *
-            """,
-            (value, error_code, str(error_message or "")[:2000] or None, registration._json(result_summary or {}),
-             completed, completed, completed, registration._now(), diagnostic_data, int(run_id)),
-        )
-        updated = registration._row(cur.fetchone()) or {}
+        # PostgreSQL 时间差取整保持原 duration_ms 的数据库舍入与空值规则。
+        duration = Run.duration_ms if completed is None else case(
+            (Run.started_at.is_(None), Run.duration_ms),
+            else_=cast(func.greatest(0, extract('epoch', completed - Run.started_at) * 1000), BigInteger))
+        updated = registration._row(orm.change(cur, Run, {
+            'status': value, 'error_code': error_code, 'error_message': str(error_message or '')[:2000] or None,
+            'result_summary': registration._decode(registration._json(result_summary or {})),
+            'completed_at': completed, 'duration_ms': duration, 'heartbeat_at': registration._now(),
+            'data': Run.data.op('||')(registration._decode(diagnostic_data)),
+        }, Run.id == int(run_id), returning=True)) or {}
         if value in registration.TERMINAL_RUN_STATUSES:
             execution_id = str(run.get("execution_id") or "").strip()
             if execution_id:
-                cur.execute(
-                    f"""
-                    UPDATE {registration._table('registration_attempts')}
-                       SET active_execution_id=NULL, updated_at=%s, heartbeat_at=%s
-                     WHERE id=%s AND active_execution_id=%s
-                    """,
-                    (completed, completed, int(run["attempt_id"]), execution_id),
-                )
+                orm.change(cur, Attempt, {'active_execution_id': None, 'updated_at': completed, 'heartbeat_at': completed},
+                           Attempt.id == int(run['attempt_id']), Attempt.active_execution_id == execution_id)
         if value in {"request_unknown", "manual_reconcile"}:
             registration._insert_event(
                 cur, attempt_id=int(run["attempt_id"]), run_id=int(run_id), job_id=run.get("job_id"),

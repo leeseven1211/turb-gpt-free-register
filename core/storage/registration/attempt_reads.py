@@ -6,11 +6,15 @@ from typing import Any
 from core.storage.task_query_context import readonly_task_query
 
 from core.storage import registration
+from core.storage.orm.registration_entities import RegistrationFact as Attempt
+from core.storage.orm.record_entities import MODELS
+from core.storage.registration import orm_facts as orm
+from sqlalchemy import or_, select
+from core.storage.orm.operation_commands import columns
 
 
 def _attempt_from_cursor(cur, attempt_id: int) -> dict | None:
-    cur.execute(f"SELECT * FROM {registration._table('registration_attempts')} WHERE id=%s", (int(attempt_id),))
-    return registration._row(cur.fetchone())
+    return registration._row(orm.first(cur, Attempt, Attempt.id == int(attempt_id)))
 
 
 
@@ -26,20 +30,18 @@ def get_attempts_by_ids(attempt_ids: list[int]) -> dict[int, dict]:
         return {}
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT * FROM {registration._table('registration_attempts')} WHERE id=ANY(%s)", (attempt_ids,))
-        return {row["id"]: registration._row(row) for row in cur.fetchall()}
+        return {row["id"]: registration._row(row)
+                for row in orm.rows(cur, Attempt, Attempt.id.in_(attempt_ids))}
 
 
 
 def get_attempt_by_job(job_id: int) -> dict | None:
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT a.* FROM {registration._table('registration_attempts')} a "
-            f"JOIN {registration._table('registration_jobs')} j ON j.attempt_id=a.id WHERE j.id=%s",
-            (int(job_id),),
-        )
-        return registration._row(cur.fetchone())
+        job = MODELS['registration_jobs']
+        statement = select(*columns(Attempt)).join(job, job.attempt_id == Attempt.id).where(job.id == int(job_id))
+        found = orm.execute_rows(cur, statement)
+        return registration._row(found[0] if found else None)
 
 
 
@@ -74,13 +76,9 @@ def get_attempts_for_root_jobs(root_job_ids: list[int], *, projection: str = "re
                 for item in cur.fetchall()
             ]
         else:
-            cur.execute(
-                f"SELECT * FROM {table} "
-                "WHERE root_job_id = ANY(%s) OR source_root_job_id = ANY(%s) "
-                "ORDER BY id DESC",
-                (roots, roots),
-            )
-            attempts = [registration._row(item) for item in cur.fetchall()]
+            attempts = [registration._row(item) for item in orm.rows(
+                cur, Attempt, or_(Attempt.root_job_id.in_(roots), Attempt.source_root_job_id.in_(roots)),
+                order=(Attempt.id.desc(),))]
     by_root: dict[int, dict] = {}
     for attempt in attempts:
         for raw_root_id in (attempt.get("root_job_id"), attempt.get("source_root_job_id")):
@@ -100,12 +98,8 @@ def get_latest_attempt_by_account(account_id: int) -> dict | None:
     """Return the newest durable registration attempt for one account."""
     registration.init()
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {registration._table('registration_attempts')} "
-            "WHERE account_id=%s ORDER BY updated_at DESC, id DESC LIMIT 1",
-            (int(account_id),),
-        )
-        return registration._row(cur.fetchone())
+        return registration._row(orm.first(cur, Attempt, Attempt.account_id == int(account_id),
+                                          order=(Attempt.updated_at.desc(), Attempt.id.desc()), limit=1))
 
 
 
@@ -125,16 +119,9 @@ def get_latest_attempts_by_accounts(account_ids: list[int]) -> dict[int, dict]:
 
 def list_attempts(*, limit: int = 100, checkpoint: str | None = None) -> list[dict]:
     registration.init()
-    params: list[Any] = []
-    where = ""
+    conditions = []
     if checkpoint is not None:
-        where = " WHERE checkpoint=%s"
-        params.append(registration._validate_checkpoint(checkpoint))
-    params.append(max(1, int(limit)))
+        conditions.append(Attempt.checkpoint == registration._validate_checkpoint(checkpoint))
     with registration._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"SELECT * FROM {registration._table('registration_attempts')}{where} "
-            "ORDER BY id DESC LIMIT %s",
-            params,
-        )
-        return [registration._row(item) for item in cur.fetchall()]
+        return [registration._row(item) for item in orm.rows(
+            cur, Attempt, *conditions, order=(Attempt.id.desc(),), limit=max(1, int(limit)))]
