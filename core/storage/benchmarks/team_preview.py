@@ -90,7 +90,13 @@ def read_statement_audit(*, profile=False):
             statement = state["statements"].setdefault(str(query), {"sql": str(query), "samples_ms": [], "params": params})
             statement["samples_ms"].append(elapsed)
 
-    with patch.object(psycopg.Cursor, "execute", execute):
+    from core.storage import records
+    from core.storage.teams import schema
+    def unexpected_mutation(*args, **kwargs):
+        raise AssertionError("本地预览不得初始化存储或创建任务。")
+    with patch.object(psycopg.Cursor, "execute", execute), \
+            patch.object(records, "init", unexpected_mutation), \
+            patch.object(schema, "init", unexpected_mutation):
         yield state
 
 
@@ -102,3 +108,11 @@ def explain_hotspot(hotspot):
         cur.execute("SET LOCAL statement_timeout='120s'")
         cur.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + hotspot["sql"], hotspot["params"])
         return cur.fetchone()[0]
+
+
+def seed_accounts(size):
+    return _seed(size)
+
+
+def business_counts():
+    return _business_counts()

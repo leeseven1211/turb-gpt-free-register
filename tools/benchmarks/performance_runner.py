@@ -15,7 +15,7 @@ def run_benchmark(
     history_rows: int = 2000,
 ) -> dict[str, Any]:
     """Seed and measure isolated list and durable dispatcher workloads."""
-    from core.storage.benchmarks.performance_seed import _seed_accounts, _seed_terminal_operation_history
+    from core.storage.benchmarks.performance import seed_accounts, seed_history, initialize_operations
     from tools.benchmarks.performance_dispatch import _run_dispatch_benchmark
     from tools.benchmarks.performance_reads import _measure_account_list, _measure_operation_list
     from tools.benchmarks.performance_wait import _restore_environment_value
@@ -56,7 +56,7 @@ def run_benchmark(
     # inherited caller schema.
     os.environ["ACCOUNT_TASK_DB_SCHEMA"] = schema
 
-    postgres_store = None
+    storage_initialized = False
     task_gateway = None
     executor = None
     try:
@@ -64,28 +64,21 @@ def run_benchmark(
         # worker setting are installed; config/database modules cache both.
         from core.operations import task_gateway as imported_task_gateway
         from core.operations.executor import executor as imported_executor
-        from core.storage import postgres as imported_postgres_store
-        from core.storage import records as record_store
+        from core.storage.lifecycle import close
         from core.storage.operations import store as operation
 
-        postgres_store = imported_postgres_store
+        storage_initialized = True
         task_gateway = imported_task_gateway
         executor = imported_executor
-        account_ids = _seed_accounts(
-            rows=rows,
-            record_store=record_store,
-            postgres_store=postgres_store,
-        )
-        operation.init()
+        account_ids = seed_accounts(rows)
+        initialize_operations()
         effective_workers = int(executor.status().get("budget") or workers)
         if effective_workers != workers:
             raise RuntimeError(
                 f"shared executor worker 配置未生效: requested={workers} effective={effective_workers}"
             )
-        history_report = _seed_terminal_operation_history(
+        history_report = seed_history(
             rows=history_rows,
-            operation=operation,
-            postgres_store=postgres_store,
             account_ids=account_ids,
         )
         account_list_report = _measure_account_list(rows=rows, samples=samples)
@@ -151,12 +144,12 @@ def run_benchmark(
                 if executor is not None:
                     executor.shutdown(wait=True)
             finally:
-                if postgres_store is not None:
+                if storage_initialized:
                     try:
                         from core.storage.benchmarks.isolation import cleanup_schema
                         cleanup_schema(schema)
                     finally:
-                        postgres_store.close_pools()
+                        close()
         finally:
             try:
                 _restore_environment_value("TURB_DB_SCHEMA", previous_schema)

@@ -26,29 +26,8 @@ from core.storage.maintenance.butler_source import ReconcileError
 
 def require_source_owner(args, cfg):
     """Fence apply against the source instance without loading this checkout's DB config."""
-    root = Path(args.source_root).resolve()
-    raw_directory = str(cfg.get('TURB_RUNTIME_DIR') or '').strip()
-    if str(cfg.get('TURB_RUNTIME_MODE') or 'combined').strip().lower() in {'web', 'worker'} and not raw_directory:
-        raise ReconcileError('runtime_directory_required')
-    directory = Path(raw_directory) if raw_directory else root / 'logs' / 'run'
-    if not directory.is_absolute():
-        raise ReconcileError('runtime_directory_absolute_required')
-    project = str(Path(__file__).resolve().parents[2])
-    if project not in sys.path:
-        sys.path.insert(0, project)
-    from core.runtime.bootstrap import RuntimeBootstrap
-    from core.runtime.standalone import require_standalone_owner
-    bootstrap = RuntimeBootstrap(mode='combined',
-        instance_id=str(cfg.get('TURB_INSTANCE_ID') or 'default').strip(),
-        runtime_dir=directory.resolve(), release='', legacy_paths=not raw_directory)
-    from core.storage.maintenance.butler_source import owner_connection
-    def connect():
-        return owner_connection(cfg)
-    require_standalone_owner(bootstrap=bootstrap, schema=cfg.get('TURB_DB_SCHEMA') or 'public',
-                             connect_dedicated=connect)
-    return require_standalone_owner
-
-
+    from core.storage.maintenance.butler_owner import bind_source_owner
+    return bind_source_owner(args.source_root, cfg)
 
 
 def address(value):

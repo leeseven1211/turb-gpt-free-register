@@ -25,10 +25,14 @@ from pathlib import Path
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_PROJECT_ROOT))
 
-from core.storage.migrations.legacy_collections import load_collection_readonly, normalise, do_apply, do_verify, existing_count, check_connection
-from core import db
-from core.storage import postgres as postgres_store, records as record_store  # noqa: E402
-from core.storage.records import ACCOUNTS, CODEX_CREDENTIALS, DOMAIN_POOL, GENERIC_API_POOL, ICLOUD_HIDE_POOL, JOBS, OUTLOOK_POOL
+from core.storage.migrations.legacy_collections import load_collection_readonly, apply_collection, verify_collection, migration_count, check_connection, prepare_rows, migration_schema, codex_payload
+ACCOUNTS = "registered_accounts"
+CODEX_CREDENTIALS = "codex_credentials"
+DOMAIN_POOL = "email_pool_domain"
+GENERIC_API_POOL = "email_pool_generic_api"
+ICLOUD_HIDE_POOL = "email_pool_icloud_hide"
+JOBS = "registration_jobs"
+OUTLOOK_POOL = "email_pool_outlook"
 
 # collection 名 -> (目标表, 兼容文件)
 MIGRATIONS = [
@@ -88,7 +92,7 @@ def load_codex_source() -> tuple[list[dict], str]:
         content = wrapped.get("content") if isinstance(wrapped.get("content"), dict) else wrapped
         if not isinstance(content, dict):
             continue
-        row = db._codex_payload(str(filename), content)
+        row = codex_payload(str(filename), content)
         mtime = wrapped.get("mtime")
         if mtime:
             row["mtime"] = str(mtime)
@@ -98,11 +102,11 @@ def load_codex_source() -> tuple[list[dict], str]:
 
 
 def report(collection: str, spec, rows: list[dict], origin: str) -> None:
-    existing = existing_count(spec.name)
+    existing = migration_count(spec)
     ids = [r.get("id") for r in rows if r.get("id") is not None]
     dupes = len(ids) - len(set(ids))
     no_id = sum(1 for r in rows if r.get("id") is None)
-    print(f"  {collection:28s} -> {spec.name:24s} 源={origin:16s} "
+    print(f"  {collection:28s} -> {spec:24s} 源={origin:16s} "
           f"{len(rows):5d} 条 | 表中已有 {existing:5d} | 重复 id {dupes} | 缺 id {no_id}")
 
 
@@ -118,9 +122,8 @@ def main() -> int:
         # 纯连接检查；不创建 schema/table，和命令帮助里的“只报告，不写库”一致。
         check_connection()
     else:
-        postgres_store.require_ready()
-        record_store.init()
-    print(f"schema = {postgres_store.schema_name()}\n")
+        prepare_rows()
+    print(f"schema = {migration_schema()}\n")
 
     total_problems: list[str] = []
     for collection, spec, filename in MIGRATIONS:
@@ -135,33 +138,29 @@ def main() -> int:
             continue
 
         if args.apply:
-            inserted, errors = do_apply(collection, spec, rows, origin)
-            print(f"  {spec.name:24s} 新增 {inserted:5d} 条"
+            inserted, errors = apply_collection(spec, rows, origin)
+            print(f"  {spec:24s} 新增 {inserted:5d} 条"
                   + (f"，{len(errors)} 条失败" if errors else ""))
             total_problems.extend(errors)
             continue
 
-        problems = do_verify(collection, spec, rows, origin)
+        problems = verify_collection(spec, rows, origin)
         status = "一致" if not problems else f"{len(problems)} 处不一致"
-        print(f"  {spec.name:24s} 源 {len(rows):5d} 条 -> {status}")
+        print(f"  {spec:24s} 源 {len(rows):5d} 条 -> {status}")
         total_problems.extend(problems)
 
     codex_rows, codex_origin = load_codex_source()
     if args.dry_run:
         report("codex_credentials", CODEX_CREDENTIALS, codex_rows, codex_origin)
     elif args.apply:
-        inserted, errors = do_apply(
-            "codex_credentials", CODEX_CREDENTIALS, codex_rows, codex_origin
-        )
-        print(f"  {CODEX_CREDENTIALS.name:24s} 新增 {inserted:5d} 条"
+        inserted, errors = apply_collection(CODEX_CREDENTIALS, codex_rows, codex_origin)
+        print(f"  {CODEX_CREDENTIALS:24s} 新增 {inserted:5d} 条"
               + (f"，{len(errors)} 条失败" if errors else ""))
         total_problems.extend(errors)
     else:
-        problems = do_verify(
-            "codex_credentials", CODEX_CREDENTIALS, codex_rows, codex_origin
-        )
+        problems = verify_collection(CODEX_CREDENTIALS, codex_rows, codex_origin)
         status = "一致" if not problems else f"{len(problems)} 处不一致"
-        print(f"  {CODEX_CREDENTIALS.name:24s} 源 {len(codex_rows):5d} 条 -> {status}")
+        print(f"  {CODEX_CREDENTIALS:24s} 源 {len(codex_rows):5d} 条 -> {status}")
         total_problems.extend(problems)
 
     if total_problems:

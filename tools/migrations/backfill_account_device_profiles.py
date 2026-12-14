@@ -7,6 +7,7 @@ import argparse
 from collections import Counter
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import sys
@@ -18,8 +19,13 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.storage.migrations.session_device_profiles import _device_payload, _scan, validate_manifest_scope, apply_candidates
-from core.storage.migrations.device_support import BackfillError, Config, _digest, _utc, _cipher, _REQUIRED_PROFILE_FIELDS, _SOURCE, _DIGEST
+from core.storage.migrations.session_device_profiles import scan_manifest as _scan, validate_manifest_scope, apply_candidates
+from core.storage.migrations.device_support import BackfillError, Config, manifest_digest as _digest, utc_timestamp as _utc, migration_cipher as _cipher, manifest_contract
+_CONTRACT = manifest_contract()
+_SOURCE = _CONTRACT["source"]
+_DIGEST = re.compile(_CONTRACT["digest_pattern"])
+_REQUIRED_PROFILE_FIELDS = frozenset(_CONTRACT["required_profile_fields"])
+
 
 
 # 与 core.accounts.password_setup.session._REQUIRED_PROFILE_FIELDS 一致。

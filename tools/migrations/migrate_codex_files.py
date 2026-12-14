@@ -15,15 +15,15 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-import psycopg
-from psycopg_pool import PoolTimeout
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_PROJECT_ROOT))
 
-from core.storage.migrations.codex_files import _existing_metadata, _identity, _identity_exists, apply_pending
-from core import db
-from core.storage import postgres as postgres_store, records as record_store  # noqa: E402
+from core.storage.migrations.codex_files import (
+    existing_snapshot, credential_identity as _identity, identity_present as _identity_exists,
+    credential_payload, database_error_category, apply_pending,
+)
+from core.storage.codex.repository import validate_codex_filename
 
 _RECEIPT_TYPES = {"codex_cpa_callback": "cpa", "codex_sub2_callback": "sub2"}
 _STATE_FIELDS = {
@@ -80,14 +80,14 @@ def inspect_files(source_root: Path) -> tuple[dict, set[str], Counter, Counter]:
             elif isinstance(raw_state, dict):
                 for filename, value in raw_state.items():
                     try:
-                        db._validate_codex_filename(filename)
+                        validate_codex_filename(filename)
                         state[filename] = _state_payload(value)
                         state_names.add(filename)
                     except (ValueError, TypeError):
                         errors["invalid_state"] += 1
         for path in sorted((base / "codex_accounts").glob("codex-*.json")):
             try:
-                filename = db._validate_codex_filename(path.name)
+                filename = validate_codex_filename(path.name)
             except ValueError:
                 errors["invalid_filename"] += 1
                 continue
@@ -133,10 +133,10 @@ def inspect_files(source_root: Path) -> tuple[dict, set[str], Counter, Counter]:
 def migrate(source_root: Path, *, apply: bool = False) -> dict:
     """返回无凭据的数量报告；有文件错误或新记录冲突时整次拒绝写入。"""
     candidates, state_names, counts, errors = inspect_files(source_root)
-    credential_rows = _existing_metadata("codex_credentials", ("filename", "email", "plan", "account_id"))
+    credential_rows, receipt_rows = existing_snapshot()
     existing = {
         "credentials": {row["filename"] for row in credential_rows},
-        "receipts": {row["filename"] for row in _existing_metadata("codex_callback_receipts")},
+        "receipts": {row["filename"] for row in receipt_rows},
     }
     report = {
         "credential_files": counts["credential_files"],
@@ -176,7 +176,7 @@ def migrate(source_root: Path, *, apply: bool = False) -> dict:
         stamp = first["mtime"]
         try:
             if kind == "credentials":
-                payload = db._codex_payload(filename, content)
+                payload = credential_payload(filename, content)
                 payload.update(first["state"])
                 payload.update({"created_at": stamp, "updated_at": stamp, "mtime": stamp})
             else:
@@ -211,11 +211,6 @@ def main(argv: list[str] | None = None) -> int:
         category = str(exc) if str(exc) == "source_root_not_directory" else "invalid_source"
         print(json.dumps({"errors": {category: 1}}, ensure_ascii=False))
         return 2
-    except (psycopg.Error, PoolTimeout) as exc:
-        # SQLSTATE 和异常类型能区分连接、权限、约束等原因，原始异常文本可能含连接信息。
-        category = f"database_{getattr(exc, 'sqlstate', None) or type(exc).__name__}"
-        print(json.dumps({"errors": {category: 1}}, ensure_ascii=False))
-        return 2
     except RuntimeError as exc:
         category = "database_not_configured" if str(exc) in {
             "DATABASE_URL 未配置", "record_store 需要配置可用的 DATABASE_URL",
@@ -223,7 +218,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"errors": {category: 1}}, ensure_ascii=False))
         return 2
     except Exception as exc:
-        print(json.dumps({"errors": {f"operation_{type(exc).__name__}": 1}}, ensure_ascii=False))
+        category = database_error_category(exc) or f"operation_{type(exc).__name__}"
+        print(json.dumps({"errors": {category: 1}}, ensure_ascii=False))
         return 2
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))
     return 1 if report["errors"] else 0

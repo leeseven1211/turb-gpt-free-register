@@ -19,7 +19,7 @@ def percentile(values: list[float], percentage: float) -> float:
 
 def _measure_account_list(*, rows: int, samples: int) -> dict[str, Any]:
     """Measure the actual authenticated HTTP route backed by admin_repository."""
-    from core.storage.benchmarks.instrumentation import _query_counter, _restore_query_counter
+    from core.storage.benchmarks.instrumentation import query_counter
     from webui.app import create_app
 
     path = "/api/accounts?paged=1&page_size=50"
@@ -38,8 +38,7 @@ def _measure_account_list(*, rows: int, samples: int) -> dict[str, Any]:
 
     latencies: list[float] = []
     query_counts: list[int] = []
-    original_execute, counter = _query_counter()
-    try:
+    with query_counter() as counter:
         for _ in range(samples):
             counter["count"] = 0
             started = time.perf_counter()
@@ -57,8 +56,7 @@ def _measure_account_list(*, rows: int, samples: int) -> dict[str, Any]:
                 raise RuntimeError("账号列表 HTTP 分页大小异常")
             latencies.append(elapsed_ms)
             query_counts.append(int(counter["count"]))
-    finally:
-        _restore_query_counter(original_execute)
+
 
     return {
         "path": path,
@@ -80,7 +78,7 @@ def _measure_account_list(*, rows: int, samples: int) -> dict[str, Any]:
 
 def _measure_operation_list(*, rows: int, samples: int) -> dict[str, Any]:
     """Measure the real task-center route over terminal task/run history."""
-    from core.storage.benchmarks.instrumentation import _query_counter, _restore_query_counter
+    from core.storage.benchmarks.instrumentation import query_counter
     from webui.app import create_app
 
     path = "/api/operations?page=1&page_size=50"
@@ -97,8 +95,7 @@ def _measure_operation_list(*, rows: int, samples: int) -> dict[str, Any]:
 
     latencies: list[float] = []
     query_counts: list[int] = []
-    original_execute, counter = _query_counter()
-    try:
+    with query_counter() as counter:
         for _ in range(samples):
             counter["count"] = 0
             started = time.perf_counter()
@@ -119,8 +116,7 @@ def _measure_operation_list(*, rows: int, samples: int) -> dict[str, Any]:
                 raise RuntimeError("任务中心 HTTP 未返回合成历史批次")
             latencies.append(elapsed_ms)
             query_counts.append(int(counter["count"]))
-    finally:
-        _restore_query_counter(original_execute)
+
 
     return {
         "path": path,

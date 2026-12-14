@@ -15,7 +15,7 @@ from dotenv.main import DotEnv
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from core.storage.maintenance.email_inventory_indexes import IndexPreparationError, _database_name, _connect, _validate_target, _migration_marker, _mark_v2, _session_lock, _session_unlock, _try_online_gate, _unlock_online_gate
+from core.storage.maintenance.email_inventory_indexes import IndexPreparationError
 
 
 

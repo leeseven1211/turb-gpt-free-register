@@ -27,8 +27,6 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from core.storage.benchmarks.performance_seed import _seed_accounts, _seed_terminal_operation_history
-from core.storage.benchmarks.instrumentation import _query_counter, _restore_query_counter
 from tools.benchmarks.performance_reads import percentile, _measure_account_list, _measure_operation_list
 from tools.benchmarks.performance_wait import _wait_until, _restore_environment_value, _create_native_runs, _durable_statuses, _wait_for_success
 from tools.benchmarks.performance_dispatch import _run_dispatch_benchmark

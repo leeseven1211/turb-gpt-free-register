@@ -28,15 +28,16 @@ def main():
         return subprocess.call([sys.executable, __file__, *sys.argv[1:], "--isolated"], env=environment, cwd=ROOT)
     if args.samples < 1 or args.accounts < 10000 or args.history < 2000:
         parser.error("至少需要 1 样本、10,000 合成账号、2,000 历史执行。")
-    from core.storage import postgres, records
+    from core.storage.lifecycle import domain_identity
     from core.storage.operations import store, bulk
     from core.bulk_operations import adapters, catalog
-    from core.accounts.query import compile_query
-    from tools.benchmarks.test_performance import _seed_terminal_operation_history, percentile, _query_counter, _restore_query_counter
+    from tools.benchmarks.test_performance import percentile
+    from core.storage.benchmarks.performance import seed_history
+    from core.storage.benchmarks.instrumentation import query_counter
     from tests.support_pg import drop_schema
-    if not postgres.schema_name().startswith("test_"):
+    if not domain_identity().startswith("test_"):
         raise RuntimeError("性能测量只允许 test_ schema")
-    schema = postgres.schema_name()
+    schema = domain_identity()
     result = {"samples": args.samples, "accounts": args.accounts, "history_task_run_rows_each": args.history,
               "external_requests": 0, "measurements": {}}
 
@@ -44,27 +45,24 @@ def main():
         values = []
         sql = []
         for _ in range(args.samples):
-            original, counter = _query_counter()
-            started = time.perf_counter()
-            try:
+            with query_counter() as counter:
+                started = time.perf_counter()
                 fn()
                 values.append((time.perf_counter() - started) * 1000)
                 sql.append(counter["count"])
-            finally:
-                _restore_query_counter(original)
+
         return {"p50_ms": round(percentile(values, 50), 3), "p95_ms": round(percentile(values, 95), 3),
                 "max_ms": round(max(values), 3), "sql_min": min(sql), "sql_max": max(sql)}
 
     try:
-        records.init()
-        bulk.init()
         from core.storage.benchmarks import bulk as fixture
+        fixture.initialize()
         ids = fixture.seed_accounts(args.accounts)
         # 分段提交合成历史，限制WAL/锁/回滚体积，避免单次百万行事务拖住共享测试实例。
         seeded = 0
         while seeded < args.history:
             chunk = min(20000, args.history - seeded)
-            _seed_terminal_operation_history(rows=chunk, operation=store, postgres_store=postgres, account_ids=ids[:1000])
+            seed_history(rows=chunk, account_ids=ids[:1000])
             seeded += chunk
             if seeded % 100000 == 0 or seeded == args.history:
                 print(json.dumps({"seeded_history": seeded}), flush=True)
@@ -77,11 +75,7 @@ def main():
                 spec = {"limit": size, "date_from": "2026-10-01", "date_to": "2026-10-31", "filters": {"promotion": ["none"]}}
                 row = bulk.create_selection(request_key=uuid.uuid4().hex, source={"kind": "query", "query": spec},
                     operation_key="plan_check", config_revision=settings["config_revision"], config_snapshot=settings["config_snapshot"])
-                where, params = compile_query(spec)
-                def preflight(targets, conn):
-                    return adapters.preflight_many(targets, operation_key="plan_check", settings=settings, conn=conn)
-                selected.append(bulk.freeze_selection(row["id"], where_sql=where, params=params, preflight=preflight,
-                                                     preflight_identity_only=True))
+                selected.append(fixture.freeze_query_selection(row["id"], spec, settings))
             result["measurements"][f"selection_{size}"] = measure(freeze)
             def accept():
                 row = selected.pop()
@@ -98,18 +92,16 @@ def main():
             next_group += 100
             row = bulk.create_selection(request_key=uuid.uuid4().hex, source={"kind": "ids", "ids": target_ids},
                 operation_key="plan_check", config_revision=settings["config_revision"], config_snapshot=settings["config_snapshot"])
-            frozen = bulk.freeze_selection(row["id"])
+            frozen = fixture.freeze_ids_selection(row["id"])
             batch = bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=frozen["id"], selection_revision=1,
                 operation_key="plan_check", parameters={}, config_revision=settings["config_revision"], max_concurrency=64)
-            bulk.materialize_targets(batch["id"], limit=100)
+            fixture.materialize_targets(batch["id"], limit=100)
             # 从这里另记展开热路径，选择与受理在独立测量项里。
-            original, counter = _query_counter()
-            started = time.perf_counter()
-            try:
+            with query_counter() as counter:
+                started = time.perf_counter()
                 bulk.process_batch(batch["id"], adapters.submit_chunk, limit=100)
                 submitted.append({"milliseconds": (time.perf_counter() - started) * 1000, "sql": counter["count"]})
-            finally:
-                _restore_query_counter(original)
+
             # 测量夹具只把合成队列转成终态以释放下一样本窗口；不运行 handler、不将此当业务验收。
             fixture.finish_batch(batch["id"])
         for _ in range(args.samples):

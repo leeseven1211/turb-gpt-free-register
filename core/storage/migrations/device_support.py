@@ -95,3 +95,20 @@ def _require_tables(conn, config: Config) -> None:
         qualified = sql.Identifier(config.schema, table).as_string(conn)
         if not conn.execute("SELECT to_regclass(%s) relation", (qualified,)).fetchone()["relation"]:
             raise BackfillError("required_table_missing")
+
+
+def manifest_digest(value):
+    return _digest(value)
+
+
+def utc_timestamp(value: datetime):
+    return _utc(value)
+
+
+def migration_cipher(config: Config):
+    return _cipher(config)
+
+
+def manifest_contract():
+    return {"source": _SOURCE, "digest_pattern": _DIGEST.pattern,
+            "required_profile_fields": sorted(_REQUIRED_PROFILE_FIELDS)}

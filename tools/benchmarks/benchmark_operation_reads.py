@@ -36,27 +36,18 @@ def main() -> None:
                       TURB_DB_SCHEMA=benchmark_schema, ACCOUNT_TASK_DB_SCHEMA=benchmark_schema)
     repo = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(repo))
-    from core.storage import postgres, records
-    from core.storage.operations import legacy_task_store, store
-    from tools.benchmarks.test_performance import _seed_terminal_operation_history
+    from core.storage.operations import store
+    from core.storage.benchmarks.performance import seed_history
 
-    old = types.ModuleType("benchmark_original_operation_store")
-    old.__file__ = str(repo / "core/storage/operations/store.py")
-    sys.modules[old.__name__] = old
-    source = subprocess.check_output(["git", "show", args.compare_ref + ":core/storage/operations/store.py"], cwd=repo, text=True)
     results = []
     def stop_benchmark(_signum, _frame):
         raise KeyboardInterrupt("基准已停止，正在清理隔离schema")
     signal.signal(signal.SIGTERM, stop_benchmark)
     try:
-        records.init()
-        legacy_task_store.init()
-        store.init()
-        exec(compile(source, old.__file__, "exec"), old.__dict__)
-        old.init()
         from core.storage.benchmarks import operation_reads as fixture
+        old = fixture.initialize_comparison(args.compare_ref, repo)
         ids = fixture.seed_accounts()
-        _seed_terminal_operation_history(rows=args.rows, operation=store, postgres_store=postgres, account_ids=ids)
+        seed_history(rows=args.rows, account_ids=ids)
         fixture.analyze()
         expected = {}
         for variant, method in (("before", old.list_tasks), ("after", store.list_tasks)):

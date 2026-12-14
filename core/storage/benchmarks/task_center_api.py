@@ -48,3 +48,8 @@ def seed_events(events):
         for table in ("registered_accounts", "operation_tasks", "operation_runs", "operation_events"):
             cursor.execute("ANALYZE " + postgres.qualified(table))
     return task_id
+
+
+def seed_legacy_history(*, rows, events, account_ids):
+    from core.storage import postgres
+    return _seed_legacy_history(rows=rows, events=events, account_ids=account_ids, postgres=postgres)

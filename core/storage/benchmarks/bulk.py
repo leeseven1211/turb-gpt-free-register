@@ -28,3 +28,36 @@ def finish_batch(batch_id):
     require_isolated()
     with postgres.connect() as conn, conn.cursor() as cur:
         cur.execute(f"UPDATE {postgres.qualified('operation_runs')} SET status='success' WHERE batch_id=%s", (batch_id,))
+
+
+def initialize():
+    require_isolated()
+    from core.storage import records
+    from core.storage.operations import bulk
+    records.init()
+    bulk.init()
+
+
+def freeze_query_selection(selection_id, query_spec, settings):
+    """基准仍编译同一账号查询和执行同一预检；SQL 与原始事务留在存储层。"""
+    require_isolated()
+    from core.accounts.query import compile_query
+    from core.bulk_operations import adapters
+    from core.storage.operations import bulk
+    where, params = compile_query(query_spec)
+    def preflight(targets, conn):
+        return adapters.preflight_many(targets, operation_key="plan_check", settings=settings, conn=conn)
+    return bulk.freeze_selection(selection_id, where_sql=where, params=params, preflight=preflight,
+                                 preflight_identity_only=True)
+
+
+def freeze_ids_selection(selection_id):
+    require_isolated()
+    from core.storage.operations import bulk
+    return bulk.freeze_selection(selection_id)
+
+
+def materialize_targets(batch_id, *, limit):
+    require_isolated()
+    from core.storage.operations import bulk
+    return bulk.materialize_targets(batch_id, limit=limit)

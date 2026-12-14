@@ -83,3 +83,30 @@ def apply_pending(pending, report):
                     continue
             if record_store.insert_row_if_absent(spec, "filename", payload, conn=conn) is not None:
                 report[f"inserted_{kind}"] += 1
+
+
+def existing_snapshot():
+    """历史补缺只允许读取既定凭据身份与回执文件名。"""
+    return (_existing_metadata("codex_credentials", ("filename", "email", "plan", "account_id")),
+            _existing_metadata("codex_callback_receipts"))
+
+
+def credential_identity(filename, content):
+    return _identity(filename, content)
+
+
+def identity_present(identity, rows):
+    return _identity_exists(identity, rows)
+
+
+def credential_payload(filename, content):
+    return db._codex_payload(filename, content)
+
+
+def database_error_category(error):
+    """数据库异常只对外提供分类，不泄露连接或原始异常文本。"""
+    import psycopg
+    from psycopg_pool import PoolTimeout
+    if isinstance(error, (psycopg.Error, PoolTimeout)):
+        return f"database_{getattr(error, 'sqlstate', None) or type(error).__name__}"
+    return None

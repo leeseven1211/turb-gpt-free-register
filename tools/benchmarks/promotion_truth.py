@@ -25,7 +25,7 @@ def synthetic_offer_truth(
     definitions: Sequence[OfferDefinition] | None = None,
 ) -> dict[str, set[int]]:
     """从合成输入本身计算每个动态优惠应命中的账号序号。"""
-    from core.storage.benchmarks.promotion_payload import _legacy_columns, _offer_records, synthetic_offer_definitions
+    from core.storage.benchmarks.promotion_payload import legacy_offer_columns as _legacy_columns, synthetic_offer_records as _offer_records, synthetic_offer_definitions
     if accounts < 1:
         raise ValueError("合成账号数必须为正整数")
     definitions = tuple(definitions or synthetic_offer_definitions())

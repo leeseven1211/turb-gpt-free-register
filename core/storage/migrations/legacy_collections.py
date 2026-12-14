@@ -24,6 +24,7 @@ def load_collection_readonly(name: str) -> tuple[bool, object]:
     return (False, None) if row is None else (True, row["payload"])
 
 def normalise(record: dict, spec) -> dict:
+    spec = _target_spec(spec)
     out = {k: v for k, v in record.items() if k not in DROP_FIELDS}
     # created_at / updated_at 在表里是 NOT NULL，历史记录偶有缺失
     stamp = out.get("created_at") or out.get("updated_at") or "1970-01-01T00:00:00"
@@ -34,6 +35,7 @@ def normalise(record: dict, spec) -> dict:
     return out
 
 def do_apply(collection: str, spec, rows: list[dict], origin: str) -> tuple[int, list[str]]:
+    spec = _target_spec(spec)
     inserted, errors = 0, []
     existing_rows = record_store.list_rows(spec, order_by="id")
     existing_ids = {r["id"] for r in existing_rows}
@@ -57,6 +59,7 @@ def do_apply(collection: str, spec, rows: list[dict], origin: str) -> tuple[int,
 
 def do_verify(collection: str, spec, rows: list[dict], origin: str) -> list[str]:
     """逐条比对：表里的记录必须能完整还原出源 blob 的每个字段。"""
+    spec = _target_spec(spec)
     problems = []
     ignored_fields = DROP_FIELDS | (CODEX_VOLATILE_FIELDS if spec is CODEX_CREDENTIALS else set())
     stored = record_store.list_rows(spec, order_by="id")
@@ -100,3 +103,47 @@ def existing_count(table_name):
 def check_connection():
     with postgres_store.connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT 1")
+
+
+def _target_spec(value):
+    if not isinstance(value, str):
+        return value
+    targets = {spec.name: spec for spec in (
+        record_store.ACCOUNTS, record_store.JOBS, record_store.OUTLOOK_POOL,
+        record_store.GENERIC_API_POOL, record_store.DOMAIN_POOL,
+        record_store.ICLOUD_HIDE_POOL, record_store.CODEX_CREDENTIALS,
+    )}
+    return targets[value]
+
+
+def migration_count(target):
+    if not isinstance(target, str):
+        raise ValueError("legacy_collection_target_invalid")
+    return existing_count(_target_spec(target).name)
+
+
+def prepare_rows():
+    postgres_store.require_ready()
+    record_store.init()
+
+
+def migration_schema():
+    return postgres_store.schema_name()
+
+
+def codex_payload(filename, content):
+    from core.storage.codex.credential_writes import _codex_payload
+    return _codex_payload(filename, content)
+
+
+def apply_collection(target, rows, origin):
+    """公开迁移只接受固定关系标签，不接受调用方构造的表定义。"""
+    if not isinstance(target, str):
+        raise ValueError("legacy_collection_target_invalid")
+    return do_apply(target, _target_spec(target), rows, origin)
+
+
+def verify_collection(target, rows, origin):
+    if not isinstance(target, str):
+        raise ValueError("legacy_collection_target_invalid")
+    return do_verify(target, _target_spec(target), rows, origin)

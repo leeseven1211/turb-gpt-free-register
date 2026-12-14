@@ -202,3 +202,15 @@ def _legacy_columns(
         "plus_promo_duration_num_periods": 2,
         "plus_promo_duration_period": "month",
     }
+
+
+def synthetic_offer_records(index: int, definitions: Sequence[OfferDefinition]):
+    return _offer_records(index, definitions)
+
+
+def legacy_offer_columns(index: int, records_for_account: Sequence[dict[str, Any]] | None):
+    return _legacy_columns(index, records_for_account)
+
+
+def percentage_code(value: Any):
+    return _percentage_code(value)

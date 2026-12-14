@@ -29,16 +29,15 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from core.storage.benchmarks.team_preview import _seed, _business_counts
+from core.storage.benchmarks.team_preview import seed_accounts as _seed, business_counts as _business_counts
 _PREFIX = "test_team_preview_"
 
 
 def _validate_database(database):
-    from psycopg.conninfo import conninfo_to_dict
-    from tools.test_isolated import validate_test_database_url
+    from tools.test_isolated import parse_conninfo, validate_test_database_url
 
     label = validate_test_database_url(database)
-    connection = conninfo_to_dict(database)
+    connection = parse_conninfo(database)
     if connection.get("dbname") != "turb_dev":
         raise RuntimeError("此基准只允许显式连接 turb_dev。")
     if connection.get("service") or connection.get("servicefile"):
@@ -94,8 +93,6 @@ def _arguments():
 @contextmanager
 def _read_audit(*, profile=False):
     """SQL 审计经数据层安装；工具负责阻断远端调用与业务提交。"""
-    from core.storage import records
-    from core.storage.teams import schema
     from core.storage.benchmarks.team_preview import read_statement_audit
     from core.teams import service
     from core.teams.auth import TeamAuthenticator
@@ -109,8 +106,6 @@ def _read_audit(*, profile=False):
         def unexpected_mutation(*args, **kwargs):
             raise AssertionError("本地预览不得初始化存储或创建任务。")
 
-        stack.enter_context(patch.object(records, "init", unexpected_mutation))
-        stack.enter_context(patch.object(schema, "init", unexpected_mutation))
         stack.enter_context(patch.object(service, "_enqueue", unexpected_mutation))
         stack.enter_context(patch.object(TeamRemoteAdapter, "_request", unexpected_remote))
         stack.enter_context(patch.object(TeamAuthenticator, "open", unexpected_remote))
@@ -122,12 +117,12 @@ def measure_preview(team_id, account_ids, *, expected_emails=None, warmups=2, sa
     if os.environ.get("PYTHON_DOTENV_DISABLED") != "1" or os.environ.get("TURB_ALLOW_PRODUCTION_DB") != "0":
         raise RuntimeError("复用采样必须先通过隔离环境构建器清洗。")
     from flask import Flask
-    from core.storage import postgres
+    from core.storage.lifecycle import domain_identity
     from core.teams import service
     from core.teams.validation import local_id, validate_payload
     from webui.routes.teams import _PREVIEW, _project
 
-    schema_name = postgres.schema_name()
+    schema_name = domain_identity()
     if not schema_name.startswith("test_") or schema_name == "public":
         raise RuntimeError("复用采样同样只接受独立 test_ schema。")
     _validate_database(str(os.environ.get("DATABASE_URL") or ""))

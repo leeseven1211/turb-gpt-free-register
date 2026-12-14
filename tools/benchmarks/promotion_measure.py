@@ -51,14 +51,7 @@ def _measure(
     variant: str,
     old_values: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    from core.storage.benchmarks.promotion_reads import (
-        _new_count,
-        _new_facets,
-        _new_ids,
-        _old_count,
-        _old_facets,
-        _old_ids,
-    )
+    from core.storage.benchmarks.promotion_reads import new_count as _new_count, new_facets as _new_facets, new_ids as _new_ids, old_count as _old_count, old_facets as _old_facets, old_ids as _old_ids
     started = time.perf_counter_ns()
     if operation == "list":
         result = (
@@ -102,14 +95,7 @@ def _compare_scenario(
     expected_truth: Mapping[str, set[int]],
     facet_samples: int | None = None,
 ) -> dict[str, Any]:
-    from core.storage.benchmarks.promotion_reads import (
-        _new_count,
-        _new_facets,
-        _new_ids,
-        _old_count,
-        _old_facets,
-        _old_ids,
-    )
+    from core.storage.benchmarks.promotion_reads import new_count as _new_count, new_facets as _new_facets, new_ids as _new_ids, old_count as _old_count, old_facets as _old_facets, old_ids as _old_ids
     from tools.benchmarks.promotion_truth import validate_dynamic_facet_truth
     old_values = scenario.old_values if scenario.old_values is not None else scenario.values
     old_ids = _old_ids(old_values)

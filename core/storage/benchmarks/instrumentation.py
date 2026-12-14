@@ -21,3 +21,16 @@ def _restore_query_counter(original) -> None:
     import psycopg
 
     psycopg.Cursor.execute = original
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def query_counter():
+    """采样窗口只对外提供计数，原始驱动替换点留在存储层并总会恢复。"""
+    original, state = _query_counter()
+    try:
+        yield state
+    finally:
+        _restore_query_counter(original)

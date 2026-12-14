@@ -161,3 +161,21 @@ def _relation_sizes(postgres: Any, relation: str) -> dict[str, Any]:
         "toast_relation": toast_name,
         "toast_total_bytes": toast_bytes,
     }
+
+
+def assert_fresh_schema(schema: str):
+    return _assert_fresh_schema(schema)
+
+
+def seed_accounts(accounts: int, json_bytes: int, definitions: Sequence[OfferDefinition]):
+    return _seed_accounts(accounts, json_bytes, definitions)
+
+
+def projection_sizes():
+    """只统计本基准的两张既定关系，不接受任意表名或存储模块。"""
+    from core.storage import postgres
+    from .isolation import require_isolated
+    require_isolated()
+    return {name: _relation_sizes(postgres, name) for name in (
+        "registered_accounts", "account_promotion_offers",
+    )}

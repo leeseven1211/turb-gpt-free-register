@@ -25,15 +25,10 @@ from typing import Any, Iterable, Mapping, Sequence
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from core.storage.benchmarks.promotion_payload import OfferDefinition, synthetic_offer_definitions, synthetic_expected_offer_names, _numeric, _percentage_code, _periods_int, legacy_offer_codes, _random_payload, _offer_records, _legacy_columns
-from core.storage.benchmarks.promotion_predicates import _qualified, _old_offer_sql, _expanded_promotion_values, _old_offer_filter_values, _promotion_filter_sql, _spec, _new_query_sql, _old_facets_query
-from core.storage.benchmarks.promotion_seed import _assert_fresh_schema, _seed_accounts, _relation_sizes
-from core.storage.benchmarks.promotion_reads import _old_ids, _new_ids, _old_count, _new_count, _old_facets, _new_facets, _actual_offer_truth, _account_ordinal_ids, _explain
-from core.storage.benchmarks.promotion_values import _normalize_facets, _normalize_all_facets
+from core.storage.benchmarks.promotion_payload import OfferDefinition, synthetic_offer_definitions, synthetic_expected_offer_names, legacy_offer_codes
 from tools.benchmarks.promotion_truth import _offer_key, synthetic_offer_truth, map_account_ids_to_ordinals, validate_dynamic_facet_truth, _expected_codes
 from tools.benchmarks.promotion_scenarios import Scenario, _make_scenarios
 from tools.benchmarks.promotion_measure import percentile, summarize_samples, _json_digest, _measure, _compare_scenario
-from core.storage.benchmarks.promotion_explain import _explain_plans
 from tools.benchmarks.promotion_run import _git, _host_metadata, _run_isolated
 
 _BENCHMARK_SCHEMA_PREFIX = "test_promotion_bench_"

@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config.env_loader import ensure_loaded  # noqa: E402
-from core.storage import postgres as postgres_store  # noqa: E402
+from core.storage.migrations.registration_attempts import database_configured  # noqa: E402
 from core.storage import registration  # noqa: E402
 
 
@@ -31,7 +31,7 @@ def main() -> int:
     args = parser.parse_args()
 
     ensure_loaded()
-    if not postgres_store.enabled():
+    if not database_configured():
         parser.error("请配置 DATABASE_URL")
     if args.apply:
         result = {"mode": "apply", "backfill": registration.backfill(apply=True), "verification": registration.verify()}

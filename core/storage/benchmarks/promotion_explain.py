@@ -55,3 +55,7 @@ def _explain_plans(scenarios: Sequence[Any]) -> dict[str, Any]:
             ),
         }
     return plans
+
+
+def explain_plans(scenarios: Sequence[Any]):
+    return _explain_plans(scenarios)

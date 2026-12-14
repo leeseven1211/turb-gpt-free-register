@@ -30,8 +30,8 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_PROJECT_ROOT))
 
 from core.codex import operation_service as codex_operation_service
-from core import operation_task_store
-from core.storage import postgres as postgres_store
+from core.storage.operations import runtime as operation_task_store
+from core.storage.lifecycle import require_ready
 
 logger = logging.getLogger("codex_test")
 
@@ -72,7 +72,7 @@ def main() -> int:
 
     if args.proxy:
         logger.warning("--proxy 已弃用；CLI 与 Web 统一使用账号代理策略，避免绕过租约")
-    postgres_store.require_ready()
+    require_ready()
     from core.runtime.standalone import require_standalone_owner
     require_standalone_owner()
     queued = codex_operation_service.submit(args.email, trigger="cli")

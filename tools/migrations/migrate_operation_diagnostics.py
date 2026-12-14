@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from config.env_loader import ensure_loaded
-from core.storage.migrations.operation_diagnostics import _report, migrate
+from core.storage.migrations.operation_diagnostics import migrate
 
 
 def main() -> int:

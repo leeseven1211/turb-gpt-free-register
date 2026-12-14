@@ -19,3 +19,10 @@ def execute(*, apply, api_base, mailbox_email, credential_ref,
             save_secret()
             save_receipt(apply_cutover(plan, conn=conn))
     return plan
+
+
+def rollback(receipt):
+    """恢复前仍执行原工具的行表初始化前提。"""
+    from core.storage.email.inbox_cutover import rollback_cutover
+    records.init()
+    return rollback_cutover(receipt)

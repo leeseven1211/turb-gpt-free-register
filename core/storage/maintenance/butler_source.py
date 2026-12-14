@@ -93,5 +93,5 @@ def owner_connection(cfg):
 def fact_snapshot(cfg, schema, *, include_connection=False):
     with readonly_connection(cfg) as conn:
         rows = collect(conn, schema)
-        connection = connection_values(conn, cfg, schema) if include_connection else None
-    return rows, connection
+        credentials = connection_values(conn, cfg, schema) if include_connection else None
+    return rows, credentials

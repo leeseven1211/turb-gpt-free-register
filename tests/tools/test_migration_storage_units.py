@@ -23,6 +23,21 @@ class MigrationStorageUnitTests(TestCase):
             self.assertEqual(len(missing), 1)
             self.assertIn('表里缺失', missing[0])
 
+    def test_collection_public_migration_rejects_external_table_definitions_before_access(self):
+        with patch.object(legacy_collections, 'do_apply') as apply, \
+                patch.object(legacy_collections, 'do_verify') as verify, \
+                patch.object(legacy_collections, 'existing_count') as count:
+            for target in (Mock(name='other_table'), 'other_table'):
+                with self.subTest(target_type=type(target).__name__):
+                    for action in (lambda: legacy_collections.apply_collection(target, [], 'fixture'),
+                                   lambda: legacy_collections.verify_collection(target, [], 'fixture'),
+                                   lambda: legacy_collections.migration_count(target)):
+                        with self.assertRaises((ValueError, KeyError)):
+                            action()
+            apply.assert_not_called()
+            verify.assert_not_called()
+            count.assert_not_called()
+
     def test_runtime_conflict_rolls_back_the_same_activation_transaction(self):
         state = {'committed': False}
         connection = object()

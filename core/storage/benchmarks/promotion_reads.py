@@ -148,3 +148,35 @@ def projection_summary():
                     f"FROM {postgres.qualified('account_promotion_offers')} GROUP BY offer_key ORDER BY offer_key")
         return [{"offer_key": str(row[0]), "accounts": int(row[1]), "rows": int(row[2])}
                 for row in cur.fetchall()]
+
+
+def old_ids(values: Sequence[str]):
+    return _old_ids(values)
+
+
+def new_ids(values: Sequence[str]):
+    return _new_ids(values)
+
+
+def old_count(values: Sequence[str]):
+    return _old_count(values)
+
+
+def new_count(values: Sequence[str]):
+    return _new_count(values)
+
+
+def old_facets(values: Sequence[str]=()):
+    return _old_facets(values)
+
+
+def new_facets(values: Sequence[str]):
+    return _new_facets(values)
+
+
+def actual_offer_truth():
+    return _actual_offer_truth()
+
+
+def account_ordinal_ids():
+    return _account_ordinal_ids()

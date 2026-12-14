@@ -101,3 +101,7 @@ def apply_candidates(config, manifest, cipher):
             outcome = _apply_one(conn, config, candidate, cipher, manifest["created_at"])
             items.append({"account_id": candidate["account_id"], "outcome": outcome})
     return items
+
+
+def scan_manifest(config: Config):
+    return _scan(config)

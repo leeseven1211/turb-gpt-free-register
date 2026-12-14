@@ -10,7 +10,7 @@ from pathlib import Path
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_PROJECT_ROOT))
 
-from core.storage import postgres as postgres_store  # noqa: E402
+from core.storage.lifecycle import require_ready  # noqa: E402
 from core.email.outlook.client import import_outlook_from_file  # noqa: E402
 
 
@@ -21,7 +21,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.verbose:
         logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-    postgres_store.require_ready()
+    require_ready()
     inserted, skipped = import_outlook_from_file(args.file)
     print(f"已接收待同步={inserted} 已跳过={skipped}；永久标签同步完成后才可领取，请在 WebUI 查看同步状态。")
     return 0

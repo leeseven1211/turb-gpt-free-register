@@ -17,8 +17,11 @@ try:
 except ModuleNotFoundError:
     import backfill_account_device_profiles as shared
 
-from core.storage.migrations.legacy_device_profiles import _scan, validate_manifest_scope, apply_candidates
-from core.storage.migrations.legacy_device_payload import _extract, _source_time, _SOURCE, _POLICY, _KINDS
+from core.storage.migrations.legacy_device_profiles import scan_manifest as _scan, validate_manifest_scope, apply_candidates
+from core.storage.migrations.legacy_device_payload import source_time as _source_time, manifest_contract
+
+_CONTRACT = manifest_contract()
+_SOURCE, _POLICY, _KINDS = _CONTRACT["source"], _CONTRACT["policy"], set(_CONTRACT["kinds"])
 
 Config = shared.Config
 BackfillError = shared.BackfillError

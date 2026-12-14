@@ -16,7 +16,7 @@ class Scenario:
 def _make_scenarios(
     expected_codes: Sequence[str], *, names: Sequence[str] | None = None
 ) -> tuple[Scenario, ...]:
-    from core.storage.benchmarks.promotion_payload import _percentage_code, synthetic_offer_definitions
+    from core.storage.benchmarks.promotion_payload import percentage_code as _percentage_code, synthetic_offer_definitions
     from tools.benchmarks.promotion_truth import _offer_key
     definitions = synthetic_offer_definitions()
     old_by_key = {

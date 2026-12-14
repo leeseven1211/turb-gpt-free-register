@@ -20,7 +20,6 @@ from dotenv import dotenv_values
 from tools.migrations import backfill_account_device_profiles as shared
 
 from core.storage.migrations.snapshot_evidence import scan
-from core.storage.migrations.snapshot_payload import _decode_source
 
 Config = shared.Config
 BackfillError = shared.BackfillError

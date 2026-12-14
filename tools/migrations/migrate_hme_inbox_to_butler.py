@@ -23,8 +23,7 @@ def main(argv=None):
     if args.apply and not args.rollback and not args.receipt:
         parser.error("迁移执行必须指定 --receipt，以便恢复原固定路由")
     from config import email as cfg
-    from core.storage import records as record_store
-    from core.storage.email.inbox_cutover import rollback_cutover
+    from core.storage.migrations.hme_inbox_cutover import rollback as rollback_cutover
     from core.storage.migrations.hme_inbox_cutover import execute
 
     if args.rollback:
@@ -32,7 +31,6 @@ def main(argv=None):
         if not args.apply:
             print(json.dumps({"dry_run": True, "rollback_allocations": receipt["allocation_count"], "rollback_parents": receipt["parent_count"]}))
             return 0
-        record_store.init()
         print(json.dumps(rollback_cutover(receipt), ensure_ascii=False))
         return 0
     base = str(cfg.EMAIL_BUTLER_API_BASE or "").strip().rstrip("/")

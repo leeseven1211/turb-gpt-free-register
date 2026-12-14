@@ -170,3 +170,11 @@ def _candidate(row: dict, observed_at: str) -> tuple[dict | None, str | None]:
     except (ValueError, TypeError, BackfillError):
         return None, "source_timestamp_or_payload_invalid"
     return result, None
+
+
+def source_time(value: str, observed_at: str):
+    return _source_time(value, observed_at)
+
+
+def manifest_contract():
+    return {"source": _SOURCE, "policy": _POLICY, "kinds": sorted(_KINDS)}

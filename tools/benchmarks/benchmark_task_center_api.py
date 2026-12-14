@@ -30,7 +30,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from core.storage.benchmarks.task_center_api import _seed_legacy_history
+from core.storage.benchmarks.task_center_api import seed_legacy_history as _seed_legacy_history
 
 
 def _git(*args: str) -> str:
@@ -75,16 +75,13 @@ def _summary(samples: list[dict]) -> dict:
 
 
 def _measure(client, path: str, query: dict, *, expected_status: int = 200) -> tuple[dict, dict]:
-    from tools.benchmarks.test_performance import _query_counter, _restore_query_counter
+    from core.storage.benchmarks.instrumentation import query_counter
 
-    original, counter = _query_counter()
-    started = time.perf_counter_ns()
-    try:
+    with query_counter() as counter:
+        started = time.perf_counter_ns()
         response = client.get(path, query_string=query)
         content = response.get_data()
         elapsed = (time.perf_counter_ns() - started) / 1_000_000
-    finally:
-        _restore_query_counter(original)
     if response.status_code != expected_status:
         raise RuntimeError(f"基准 GET 返回 HTTP {response.status_code}")
     payload = response.get_json()
@@ -106,10 +103,9 @@ def _run(args) -> dict:
     if os.environ.get("TURB_ALLOW_PRODUCTION_DB") != "0" or os.environ.get("PYTHON_DOTENV_DISABLED") != "1":
         raise RuntimeError("基准必须使用隔离环境")
 
-    from core.storage import postgres, records
-    from core.storage.operations import store, legacy_task_store
+    from core.storage.lifecycle import close
     from tests.support_pg import drop_schema
-    from tools.benchmarks.test_performance import _seed_accounts, _seed_terminal_operation_history
+    from core.storage.benchmarks.performance import seed_accounts, seed_history, initialize_legacy, initialize_operations
     from webui.routes import operations
 
     baseline_sha = _git("rev-parse", args.compare_ref)
@@ -155,12 +151,11 @@ def _run(args) -> dict:
     }
     clock_patch = None
     try:
-        records.init()
-        legacy_task_store.init()
-        account_ids = _seed_accounts(rows=args.accounts, record_store=records, postgres_store=postgres)
+        initialize_legacy()
+        account_ids = seed_accounts(args.accounts)
         if args.suite == "legacy-account":
             task_id = _seed_legacy_history(rows=args.rows, events=args.events,
-                                          account_ids=account_ids, postgres=postgres)
+                                          account_ids=account_ids)
             result["seeded_counts"] = {"account_action_tasks": args.rows, "account_action_events": args.events}
             # 旧列表的 schedule.next_run_at 会随墙钟变化；只固定这个展示时钟，
             # 保留真实 settings 调用、调度状态读取和 SQL，不删除/归一化响应字段。
@@ -187,9 +182,8 @@ def _run(args) -> dict:
                 "legacy_detail_missing": (f"/api/account-tasks/{args.rows + 1}", {}),
             }
         else:
-            store.init()
-            result["seeded_counts"] = _seed_terminal_operation_history(
-                rows=args.rows, operation=store, postgres_store=postgres, account_ids=account_ids)
+            initialize_operations()
+            result["seeded_counts"] = seed_history(rows=args.rows, account_ids=account_ids)
             from core.storage.benchmarks.task_center_api import seed_events
             task_id = seed_events(args.events)
             cases = {
@@ -253,7 +247,7 @@ def _run(args) -> dict:
             clock_patch.stop()
         drop_schema(schema)
         result["schema_cleaned"] = not schema_exists(schema)
-        postgres.close_pools()
+        close()
         print(json.dumps({"schema_cleaned": result["schema_cleaned"]}), flush=True)
     return result
 

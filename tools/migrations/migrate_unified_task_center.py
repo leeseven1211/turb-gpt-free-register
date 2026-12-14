@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 
 from config.env_loader import ensure_loaded  # noqa: E402
 from core.storage.migrations.unified_task_center import legacy_report
-from core.storage import postgres as postgres_store  # noqa: E402
+from core.storage.lifecycle import require_ready  # noqa: E402
 from core.storage.operations import projection as operation_projection  # noqa: E402
 
 
@@ -32,7 +32,7 @@ def main() -> int:
     args = parser.parse_args()
 
     ensure_loaded()
-    postgres_store.require_ready()
+    require_ready()
     if args.apply:
         migrated = operation_projection.reconcile_all()
         result = {"mode": "apply", "migrated": migrated, "verification": operation_projection.verify()}

@@ -23,10 +23,10 @@ def _git(*args: str) -> str:
 
 
 def _host_metadata(database_label: str, schema: str, args: argparse.Namespace) -> dict[str, Any]:
-    from core.storage import postgres
+    from core.storage.lifecycle import domain_identity
     from core.storage.benchmarks.isolation import metadata
     database, postgres_version = metadata()
-    configured_schema = postgres.schema_name()
+    configured_schema = domain_identity()
     if database != _DEFAULT_DATABASE or configured_schema != schema:
         raise RuntimeError(
             f"实际连接目标不符: database={database!r}, schema={configured_schema!r}"
@@ -53,16 +53,10 @@ def _host_metadata(database_label: str, schema: str, args: argparse.Namespace) -
 
 
 def _run_isolated(args: argparse.Namespace) -> dict[str, Any]:
-    from core.storage.benchmarks.promotion_explain import _explain_plans
+    from core.storage.benchmarks.promotion_explain import explain_plans as _explain_plans
     from core.storage.benchmarks.promotion_payload import synthetic_expected_offer_names, synthetic_offer_definitions
-    from core.storage.benchmarks.promotion_reads import (
-        _account_ordinal_ids,
-        _actual_offer_truth,
-        _new_count,
-        _new_facets,
-        _new_ids,
-    )
-    from core.storage.benchmarks.promotion_seed import _assert_fresh_schema, _relation_sizes, _seed_accounts
+    from core.storage.benchmarks.promotion_reads import account_ordinal_ids as _account_ordinal_ids, actual_offer_truth as _actual_offer_truth, new_count as _new_count, new_facets as _new_facets, new_ids as _new_ids
+    from core.storage.benchmarks.promotion_seed import assert_fresh_schema as _assert_fresh_schema, projection_sizes, seed_accounts as _seed_accounts
     from tools.benchmarks.benchmark_account_promotions import _parser, _require_isolated_environment
     from tools.benchmarks.promotion_measure import _compare_scenario, _json_digest
     from tools.benchmarks.promotion_scenarios import _make_scenarios
@@ -73,7 +67,7 @@ def _run_isolated(args: argparse.Namespace) -> dict[str, Any]:
         validate_dynamic_facet_truth,
     )
     database_label, schema = _require_isolated_environment()
-    from core.storage import postgres
+    from core.storage.lifecycle import domain_identity
     from tests.support_pg import drop_schema
     _assert_fresh_schema(schema)
 
@@ -120,10 +114,7 @@ def _run_isolated(args: argparse.Namespace) -> dict[str, Any]:
             raise RuntimeError(
                 f"建表后实际 schema 不符: accounts={actual_accounts!r}, offers={actual_offers!r}"
             )
-        result["sizes_after_seed"] = {
-            "registered_accounts": _relation_sizes(postgres, "registered_accounts"),
-            "account_promotion_offers": _relation_sizes(postgres, "account_promotion_offers"),
-        }
+        result["sizes_after_seed"] = projection_sizes()
         logical_total = int(result["seed"]["json_logical_bytes"]["total"])
         stored_total = int(result["sizes_after_seed"]["registered_accounts"]["total_bytes"])
         result["sizes_after_seed"]["registered_accounts"]["json_to_relation_ratio"] = (
