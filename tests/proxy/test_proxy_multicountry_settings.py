@@ -12,11 +12,12 @@ import config
 from config import account as account_cfg, env_loader, proxy as cfg, schema
 from config.countries import ISO_3166_ALPHA2
 from core.proxy import pool as proxy_pool, pool_v2
-from core.storage import records
 from core.storage.proxy import pool as store
 from tests.proxy.pool_fixtures import publish_anchor
 from tests.support_pg import PostgresTestCase
 
+
+from tests.storage_support import proxy_record_facts
 
 def test_country_pickers_use_the_same_catalog_as_configuration_validation():
     """国家选择目录与后端校验保持一致，且不改变其他字段的元数据。"""
@@ -118,7 +119,7 @@ class ProxyCountrySupplyTests(PostgresTestCase):
             states = {state.country: state for state in pool_v2._configured_states()}
             existing, _ = publish_anchor(states["JP"].key, 1, region="JP")
             old_check = store._stamp(-600)
-            records.patch_row(store.RESOURCES, existing["id"], {"checked_at": old_check})
+            proxy_record_facts.update_proxy_pool_resources(existing["id"], {"checked_at": old_check})
             state = states["VN"]
             proxy_pool._profiles[state.key].waiting = 1
             self.assertTrue(pool_v2._produce_once(state, pool_v2._policy()))
@@ -132,9 +133,9 @@ class ProxyCountrySupplyTests(PostgresTestCase):
         validate.assert_called_once()
         self.assertEqual(validate.call_args.args[0], "http://192.0.2.2:8080")
         self.assertEqual(store.counts(), {"ready": 2, "failed": 1})
-        failed = records.list_rows(store.RESOURCES, where="state = 'failed'")
+        failed = proxy_record_facts.list_proxy_pool_resources_failed()
         self.assertEqual(failed[0]["last_error_code"], "supply_unqueued")
-        self.assertEqual(records.get_row(store.RESOURCES, existing["id"])["checked_at"], old_check)
+        self.assertEqual(proxy_record_facts.snapshot_proxy_pool_resources(existing["id"])["checked_at"], old_check)
 
 
 def test_snapshot_applies_capacity_per_country_and_masks_supplier_api():

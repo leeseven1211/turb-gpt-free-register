@@ -6,15 +6,18 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from core import operation_task_store
+from core.storage.operations import store as operation_task_store
 from core.browser import traffic as browser_traffic
 from core.proxy import provider as proxy_provider
 from core.registration import service as registration_svc
-from core.storage import records as record_store
 from core.storage.proxy import leases as proxy_lease_store
 from tests.proxy.traffic_backend_support import ProxyTrafficCase
 from webui.app import create_app
 
+
+from tests.storage_support import proxy_record_facts
+
+from tests.storage_support import ancillary_task_facts
 
 class _FakeResponse:
     text = "10.20.30.40:8080\n"
@@ -23,19 +26,17 @@ class _FakeResponse:
         return None
 
 
-
 class _FakeSession:
     def get(self, *_args, **_kwargs):
         return _FakeResponse()
 
 
-
 class ProxyTrafficCorrelationTests(ProxyTrafficCase):
     def test_run_only_auth_traffic_recovers_visible_task_without_rewriting_history(self):
-        task = operation_task_store.create_runtime_task(
+        task = ancillary_task_facts.create_runtime_task(
             task_type="token_refresh", account_id=41, email="private@example.test",
         )
-        deleted = operation_task_store.create_runtime_task(
+        deleted = ancillary_task_facts.create_runtime_task(
             task_type="token_refresh", account_id=43, email="deleted@example.test",
             data={"deleted_by_user": True},
         )
@@ -52,8 +53,7 @@ class ProxyTrafficCorrelationTests(ProxyTrafficCase):
                 summary_key=key, started_at=now, total=12, purpose=purpose,
                 operation_run_id=run_id, registration_job_id=job_id, account_id=account_id,
             )
-        with patch.object(operation_task_store, "get_run_task_links", create=True,
-                          wraps=getattr(operation_task_store, "get_run_task_links", None)) as links:
+        with ancillary_task_facts.observed_run_task_links() as links:
             response = create_app(auth_code="proxy-page-auth").test_client().get(
                 "/api/proxy-traffic/traffic?limit=20",
                 headers={"X-Auth-Code": "proxy-page-auth"},
@@ -136,7 +136,7 @@ class ProxyTrafficCorrelationTests(ProxyTrafficCase):
                 route_attempt_no=4,
             )
         )
-        row = record_store.get_row_by(record_store.PROXY_LEASES, "lease_id", "lease-correlate-1")
+        row = proxy_record_facts.find_proxy_leases_by_lease_id("lease-correlate-1")
         self.assertEqual(row["account_id"], 41)
         self.assertEqual(row["purpose"], "registration")
         self.assertEqual(row["operation_task_id"], 501)

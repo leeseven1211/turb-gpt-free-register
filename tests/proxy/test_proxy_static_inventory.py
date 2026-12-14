@@ -7,9 +7,12 @@ from unittest.mock import patch
 from config import account as account_cfg, proxy as cfg
 from core.proxy import pool as proxy_pool, pool_v2
 from core.storage.proxy import pool as store, leases as proxy_lease_store
-from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
 
+
+from tests.storage_support import proxy_record_facts
+
+from tests.storage_support import proxy_transactions
 
 class ProxyStaticInventoryTests(PostgresTestCase):
     urls = ["http://192.0.2.70:8080"]
@@ -52,7 +55,7 @@ class ProxyStaticInventoryTests(PostgresTestCase):
             "core.proxy.provider._validate_proxy_with_retries", return_value=(exit_ip, observed),
         ):
             pool_v2._validate_and_publish(state, slot, url)
-        resource = record_store.get_row(store.RESOURCES, slot["id"])
+        resource = proxy_record_facts.snapshot_proxy_pool_resources(slot["id"])
         self.assertEqual(resource["state"], "ready")
         return slot, resource["anchor_lease_id"]
 
@@ -68,9 +71,7 @@ class ProxyStaticInventoryTests(PostgresTestCase):
             lease = proxy_pool.acquire_proxy(purpose="live-check", timeout=.5)
             self.assertEqual("JP", lease.region)
             self.assertEqual({"leased": 1}, store.counts())
-            with record_store.transaction() as conn:
-                self.assertEqual(1, record_store.count_rows(store.LEASES,
-                    where="state = 'leased' AND endpoint_owner", conn=conn))
+            self.assertEqual(1, proxy_transactions.count_leased_endpoint_owners())
 
     def test_generic_inventory_serves_matching_country_after_profile_restart(self):
         # 控制器内存profile清空后仍能推导同源generic键，不要求复制端点。
@@ -94,9 +95,9 @@ class ProxyStaticInventoryTests(PostgresTestCase):
                 self.acquire(region="VN")
             with self.assertRaises(proxy_pool.ProxyPoolTimeout):
                 self.acquire(urls=["http://192.0.2.71:8080"])
-            record_store.patch_row(store.RESOURCES, slot["id"], {"region": None})
-            row = record_store.get_row_by(store.LEASES, "lease_id", anchor_id)
-            record_store.patch_row(store.LEASES, row["id"], {"region": None})
+            proxy_record_facts.update_proxy_pool_resources(slot["id"], {"region": None})
+            row = proxy_record_facts.find_proxy_leases_by_lease_id(anchor_id)
+            proxy_record_facts.update_proxy_leases(row["id"], {"region": None})
             with self.assertRaises(proxy_pool.ProxyPoolTimeout):
                 self.acquire(region="JP")
 
@@ -124,8 +125,7 @@ class ProxyStaticInventoryTests(PostgresTestCase):
             store.release(second, reason="completed")
             with self.assertRaises(proxy_pool.ProxyPoolTimeout):
                 self.acquire(region="JP", shared=True, limit=2)
-            with record_store.transaction() as conn:
-                self.assertEqual(2, proxy_lease_store.plan_check_exit_ip_count(conn, "198.51.100.70"))
+            self.assertEqual(2, proxy_transactions.plan_usage("198.51.100.70"))
             self.assertEqual({"retired": 1}, store.counts())
 
     def test_borrowed_inventory_checks_ttl_fault_and_cooldown_without_rechecks(self):
@@ -136,9 +136,9 @@ class ProxyStaticInventoryTests(PostgresTestCase):
                 urls = [f"http://192.0.2.{number}:8080"]
                 slot, _ = self.seed(urls=urls, region="JP")
                 if reason == "ttl":
-                    record_store.patch_row(store.RESOURCES, slot["id"], {"expires_at": store._stamp(100)})
+                    proxy_record_facts.update_proxy_pool_resources(slot["id"], {"expires_at": store._stamp(100)})
                 elif reason == "old-check":
-                    record_store.patch_row(store.RESOURCES, slot["id"], {"checked_at": store._stamp(-120)})
+                    proxy_record_facts.update_proxy_pool_resources(slot["id"], {"checked_at": store._stamp(-120)})
                     self.assertEqual(self.acquire(urls=urls).region, "JP")
                     continue
                 else:
@@ -154,13 +154,13 @@ class ProxyStaticInventoryTests(PostgresTestCase):
                 number = {"provider": 90, "url": 91, "region": 92}[reason]
                 urls = [f"http://192.0.2.{number}:8080"]
                 slot, anchor_id = self.seed(urls=urls)
-                row = record_store.get_row_by(store.LEASES, "lease_id", anchor_id)
+                row = proxy_record_facts.find_proxy_leases_by_lease_id(anchor_id)
                 changes = {"provider": "1024proxy"} if reason == "provider" else (
                     {"proxy_url": "http://192.0.2.99:8080"} if reason == "url" else {"region": "VN"})
-                record_store.patch_row(store.LEASES, row["id"], changes)
+                proxy_record_facts.update_proxy_leases(row["id"], changes)
                 with self.assertRaises(proxy_pool.ProxyPoolTimeout):
                     self.acquire(urls=urls, region="JP")
-                self.assertEqual("ready", record_store.get_row(store.RESOURCES, slot["id"])["state"])
+                self.assertEqual("ready", proxy_record_facts.snapshot_proxy_pool_resources(slot["id"])["state"])
 
     def test_compatible_country_inventory_satisfies_single_slot_generic_target(self):
         with self.environment(), patch.multiple(cfg, PROXY_POOL_MAX_SIZE=1, PROXY_POOL_MIN_READY=1):
@@ -170,7 +170,7 @@ class ProxyStaticInventoryTests(PostgresTestCase):
             state = pool_v2.ProducerState(generic.key, generic.provider, generic.options, "")
             self.assertFalse(pool_v2._produce_once(state, pool_v2._policy()))
             self.assertEqual(state.queue.qsize(), 0)
-            self.assertEqual("ready", record_store.get_row(store.RESOURCES, slot["id"])["state"])
+            self.assertEqual("ready", proxy_record_facts.snapshot_proxy_pool_resources(slot["id"])["state"])
             self.assertEqual("JP", self.acquire().region)
 
     def test_refill_only_reserves_deficit_and_preserves_other_country_leases(self):
@@ -186,6 +186,6 @@ class ProxyStaticInventoryTests(PostgresTestCase):
             self.assertEqual(state.queue.qsize(), 1)
             self.assertEqual(store.availability(generic.key, min_ttl=300, **proxy_pool._static_claim_scope(generic.options)),
                              {"ready": 1, "fetching": 1})
-            self.assertEqual("ready", record_store.get_row(store.RESOURCES, jp["id"])["state"])
+            self.assertEqual("ready", proxy_record_facts.snapshot_proxy_pool_resources(jp["id"])["state"])
             self.assertEqual("JP", self.acquire(urls=urls).region)
-            self.assertEqual("pool_leased", record_store.get_row_by(store.LEASES, "lease_id", occupied.lease_id)["state"])
+            self.assertEqual("pool_leased", proxy_record_facts.find_proxy_leases_by_lease_id(occupied.lease_id)["state"])

@@ -7,40 +7,21 @@ from unittest.mock import patch
 
 from core.browser import traffic as browser_traffic
 from core.proxy import provider as proxy_provider
-from core.storage import postgres as postgres_store
-from core.storage import records as record_store
 from core.storage.proxy import leases as proxy_lease_store
 from tests.proxy.traffic_backend_support import ProxyTrafficCase
 from webui.app import create_app
 
 
+from tests.storage_support import proxy_transactions
+
+from tests.storage_support import proxy_sql_facts
+
 class ProxyTrafficBackendTests(ProxyTrafficCase):
     def test_proxy_lease_migration_adds_nullable_correlation_columns_idempotently(self):
-        record_store.init()
-        record_store.init()
+        proxy_transactions.initialize_records()
+        proxy_transactions.initialize_records()
 
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT column_name, is_nullable
-                  FROM information_schema.columns
-                 WHERE table_schema = %s
-                   AND table_name = 'proxy_leases'
-                   AND column_name = ANY(%s)
-                """,
-                (
-                    self.schema,
-                    [
-                        "account_id",
-                        "purpose",
-                        "operation_task_id",
-                        "operation_run_id",
-                        "registration_job_id",
-                        "route_attempt_no",
-                    ],
-                ),
-            )
-            columns = {row[0]: row[1] for row in cur.fetchall()}
+        columns = proxy_sql_facts.correlation_columns(self.schema)
 
         self.assertEqual(
             columns,
@@ -225,29 +206,18 @@ class ProxyTrafficBackendTests(ProxyTrafficCase):
 
 
     def test_summary_metrics_and_filter_values_cache_invalidate_on_writes(self):
-        import psycopg
         today_start = self._beijing_today_start_utc()
         self._seed_traffic(summary_key="cache-t-1", started_at=today_start + timedelta(hours=1), total=11)
         self._seed_lease(lease_id="cache-l-1")
 
-        queries = 0
-        execute = psycopg.Cursor.execute
-
-        def trace(cursor, statement, params=None, **kwargs):
-            nonlocal queries
-            text = str(statement)
-            if 'SUM("total_bytes")' in text or "SELECT DISTINCT" in text:
-                queries += 1
-            return execute(cursor, statement, params, **kwargs)
-
-        with patch.object(psycopg.Cursor, "execute", trace):
+        with proxy_sql_facts.capture_summary_queries() as queries:
             m1 = browser_traffic.summary_metrics()
             f1 = proxy_lease_store.distinct_filter_values()
-            self.assertEqual(queries, 3)
+            self.assertEqual(queries.count, 3)
 
             m2 = browser_traffic.summary_metrics()
             f2 = proxy_lease_store.distinct_filter_values()
-            self.assertEqual(queries, 3)
+            self.assertEqual(queries.count, 3)
             self.assertEqual(m1, m2)
             self.assertEqual(f1, f2)
 
@@ -255,7 +225,7 @@ class ProxyTrafficBackendTests(ProxyTrafficCase):
             self._seed_lease(lease_id="cache-l-2", endpoint="10.20.30.42:8080", exit_ip="203.0.113.42")
             m3 = browser_traffic.summary_metrics()
             f3 = proxy_lease_store.distinct_filter_values()
-            self.assertEqual(queries, 6)
+            self.assertEqual(queries.count, 6)
             self.assertEqual(m3["total_bytes"], 20)
             self.assertEqual(m3["today_route_count"], 2)
             self.assertIn("leased", f3["state"])

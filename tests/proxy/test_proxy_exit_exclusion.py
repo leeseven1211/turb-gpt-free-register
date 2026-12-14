@@ -9,10 +9,11 @@ from core.operations.runtime import OperationCancelled
 from core.proxy import pool as proxy_pool
 from core.proxy import account_routes
 from core.proxy.provider import ProxyLease, acquire_registration_proxy, release_proxy
-from core.storage import records as record_store
 from core.storage.proxy import leases as lease_store, pool as store
 from tests.support_pg import PostgresTestCase
 
+
+from tests.storage_support import proxy_record_facts
 
 class ProxyExitExclusionTests(PostgresTestCase):
     urls = [f"http://192.0.2.{number}:8080" for number in range(1, 5)]
@@ -63,7 +64,7 @@ class ProxyExitExclusionTests(PostgresTestCase):
                            excluded_exit_ip=excluded_exit_ip)
 
     def assert_ready(self, slot):
-        self.assertEqual("ready", record_store.get_row(store.RESOURCES, slot["id"])["state"])
+        self.assertEqual("ready", proxy_record_facts.snapshot_proxy_pool_resources(slot["id"])["state"])
 
     def test_manual_release_keeps_old_exit_ready_but_registration_gets_other_matching_country(self):
         with self.environment():
@@ -118,8 +119,8 @@ class ProxyExitExclusionTests(PostgresTestCase):
             first_slot, first = self.seed_ready(1)
             second_slot, second = self.seed_ready(2)
             unknown_slot, unknown = self.seed_ready(3)
-            unknown_row = record_store.get_row_by(store.LEASES, "lease_id", unknown.lease_id)
-            record_store.patch_row(store.LEASES, unknown_row["id"], {"exit_ip": None})
+            unknown_row = proxy_record_facts.find_proxy_leases_by_lease_id(unknown.lease_id)
+            proxy_record_facts.update_proxy_leases(unknown_row["id"], {"exit_ip": None})
             _, replacement = self.seed_ready(4)
             profile = proxy_pool._profile("proxy_pool", {"urls": self.urls})
 
@@ -147,7 +148,7 @@ class ProxyExitExclusionTests(PostgresTestCase):
     def test_exclusion_uses_locked_anchor_exit_instead_of_resource_snapshot(self):
         with self.environment():
             old_slot, old_anchor = self.seed_ready(1)
-            record_store.patch_row(store.RESOURCES, old_slot["id"], {"exit_ip": "203.0.113.99"})
+            proxy_record_facts.update_proxy_pool_resources(old_slot["id"], {"exit_ip": "203.0.113.99"})
             _, next_anchor = self.seed_ready(2)
 
             self.assertEqual(next_anchor.exit_ip, self.claim(old_anchor.exit_ip).exit_ip)
@@ -160,14 +161,14 @@ class ProxyExitExclusionTests(PostgresTestCase):
             self.assertEqual(anchor.exit_ip, lease.exit_ip)
             store.release(lease, reason="completed")
             self.assertEqual(anchor.exit_ip, self.claim(" ").exit_ip)
-            self.assertEqual("leased", record_store.get_row(store.RESOURCES, slot["id"])["state"])
+            self.assertEqual("leased", proxy_record_facts.snapshot_proxy_pool_resources(slot["id"])["state"])
 
     def test_missing_candidate_exit_is_skipped_only_when_replacement_must_prove_new_exit(self):
         with self.environment():
             slot, anchor = self.seed_ready()
-            anchor_row = record_store.get_row_by(store.LEASES, "lease_id", anchor.lease_id)
-            record_store.patch_row(store.LEASES, anchor_row["id"], {"exit_ip": None})
-            record_store.patch_row(store.RESOURCES, slot["id"], {"exit_ip": None})
+            anchor_row = proxy_record_facts.find_proxy_leases_by_lease_id(anchor.lease_id)
+            proxy_record_facts.update_proxy_leases(anchor_row["id"], {"exit_ip": None})
+            proxy_record_facts.update_proxy_pool_resources(slot["id"], {"exit_ip": None})
 
             self.assertIsNone(self.claim("198.51.100.99"))
             self.assert_ready(slot)

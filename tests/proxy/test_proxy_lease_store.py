@@ -4,9 +4,10 @@ from datetime import datetime, timedelta
 import unittest
 
 from core.storage.proxy import leases as proxy_lease_store
-from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
 
+
+from tests.storage_support import proxy_record_facts
 
 class ProxyLeaseStoreTests(PostgresTestCase):
     def _reserve(self, lease_id, endpoint, *, job_id=None):
@@ -68,10 +69,7 @@ class ProxyLeaseStoreTests(PostgresTestCase):
             )
         proxy_lease_store.abort("lease-2")
 
-        rows = record_store.list_rows(
-            record_store.PROXY_LEASES,
-            where='"state" IN (\'pending\', \'leased\', \'recent\')',
-        )
+        rows = proxy_record_facts.list_proxy_leases_active()
         self.assertEqual([row["lease_id"] for row in rows], ["lease-1"])
 
 

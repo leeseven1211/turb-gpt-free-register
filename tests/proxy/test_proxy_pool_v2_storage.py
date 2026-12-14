@@ -9,14 +9,17 @@ from unittest.mock import patch
 
 from core.proxy import pool, pool_v2
 from core.proxy.provider import ProxyLease
-from core.storage import records
 from core.storage.proxy import leases, pool as store
 from tests.support_pg import PostgresTestCase
 
 
+from tests.storage_support import proxy_record_facts
+
+from tests.storage_support import proxy_transactions
+
 class ProxyV2StorageTests(PostgresTestCase):
     def setUp(self):
-        records.init()
+        proxy_transactions.initialize_records()
         settings = patch.multiple(
             "config.proxy", PROXY_POOL_SOURCE="711proxy",
             PROXY_711_API_URL="https://supply.example.test/api", PROXY_711_PROTOCOL="http",
@@ -91,7 +94,7 @@ class ProxyV2StorageTests(PostgresTestCase):
         self.assertEqual(1, self.state.queue.qsize())
         self.assertEqual(2, len(self.state.pending))
         slot, pending = self.state.queue.get_nowait()
-        resource = records.get_row_by(store.RESOURCES, "resource_id", slot["resource_id"])
+        resource = proxy_record_facts.find_proxy_pool_resources_by_resource_id(slot["resource_id"])
         self.assertEqual("fetching", resource["state"])
         self.assertEqual(timedelta(minutes=30), pending.expires_at - pending.acquired_at)
         self.assertTrue(all(item.expires_at == pending.expires_at for item in self.state.pending))

@@ -6,10 +6,13 @@ from unittest.mock import patch
 
 from core.proxy import pool as proxy_pool, pool_v2
 from core.storage.proxy import pool as store
-from core.storage import records as record_store
 from tests.proxy.pool_fixtures import publish_anchor
 from tests.support_pg import PostgresTestCase
 
+
+from tests.storage_support import proxy_record_facts
+
+from tests.storage_support import proxy_transactions
 
 class ProxyMinReadyTests(PostgresTestCase):
     def setUp(self):
@@ -28,11 +31,11 @@ class ProxyMinReadyTests(PostgresTestCase):
         return publish_anchor(profile, self._number, seconds=seconds)
 
     def patch_anchor(self, anchor, fields):
-        row = record_store.get_row_by(store.LEASES, "lease_id", anchor.lease_id)
-        record_store.patch_row(store.LEASES, row["id"], fields)
+        row = proxy_record_facts.find_proxy_leases_by_lease_id(anchor.lease_id)
+        proxy_record_facts.update_proxy_leases(row["id"], fields)
 
     def add_child(self, anchor, *, state="pool_leased", seconds=600):
-        record_store.insert_row(store.LEASES, {
+        proxy_record_facts.create_proxy_leases({
             "lease_id": uuid.uuid4().hex, "provider": anchor.provider,
             "endpoint": anchor.endpoint, "proxy_url": anchor.proxy_url,
             "state": state, "acquired_at": store._stamp(), "expires_at": store._stamp(seconds),
@@ -63,7 +66,7 @@ class ProxyMinReadyTests(PostgresTestCase):
         store.reserve_slot("default", "1024proxy", max_size=20, timeout=60)
         for seconds in (120, 1800):
             slot, _ = self.seed_ready(seconds=seconds)
-            record_store.patch_row(store.RESOURCES, slot["id"], {"state": "checking"})
+            proxy_record_facts.update_proxy_pool_resources(slot["id"], {"state": "checking"})
 
         self.assertEqual(self.available(), {"ready": 0, "fetching": 1})
         self.assertEqual(len(self.reserve(target=5)), 4)
@@ -72,21 +75,21 @@ class ProxyMinReadyTests(PostgresTestCase):
     def test_ready_requires_long_lived_owned_anchor_and_no_live_children(self):
         self.seed_ready()
         slot, _ = self.seed_ready()
-        record_store.patch_row(store.RESOURCES, slot["id"], {"anchor_lease_id": "missing-anchor"})
+        proxy_record_facts.update_proxy_pool_resources(slot["id"], {"anchor_lease_id": "missing-anchor"})
         _, anchor = self.seed_ready()
         self.patch_anchor(anchor, {"state": "recent"})
         _, anchor = self.seed_ready()
         self.patch_anchor(anchor, {"expires_at": store._stamp(120)})
         self.seed_ready(seconds=120)
         slot, _ = self.seed_ready()
-        record_store.patch_row(store.RESOURCES, slot["id"], {"checked_at": store._stamp(-120)})
+        proxy_record_facts.update_proxy_pool_resources(slot["id"], {"checked_at": store._stamp(-120)})
         slot, _ = self.seed_ready()
-        record_store.patch_row(store.RESOURCES, slot["id"], {"checked_at": None})
+        proxy_record_facts.update_proxy_pool_resources(slot["id"], {"checked_at": None})
         _, anchor = self.seed_ready()
         self.add_child(anchor)
         slot, anchor = self.seed_ready()
         self.add_child(anchor, state="shared_leased")
-        record_store.patch_row(store.RESOURCES, slot["id"], {"state": "shared"})
+        proxy_record_facts.update_proxy_pool_resources(slot["id"], {"state": "shared"})
 
         self.assertEqual(self.available(), {"ready": 3, "fetching": 0})
         self.assertEqual(len(self.reserve(target=5)), 2)
@@ -111,7 +114,7 @@ class ProxyMinReadyTests(PostgresTestCase):
         self.assertEqual(self.available(), {"ready": 1, "fetching": 6})
 
     def test_concurrent_profiles_each_have_independent_capacity(self):
-        record_store.init()
+        proxy_transactions.initialize_records()
         barrier = threading.Barrier(8)
 
         def reserve(index):
@@ -128,16 +131,16 @@ class ProxyMinReadyTests(PostgresTestCase):
         usable, _ = self.seed_ready()
         expiring, _ = self.seed_ready(seconds=120)
         missing, _ = self.seed_ready()
-        record_store.patch_row(store.RESOURCES, missing["id"], {"anchor_lease_id": "missing-anchor"})
+        proxy_record_facts.update_proxy_pool_resources(missing["id"], {"anchor_lease_id": "missing-anchor"})
         unusable, anchor = self.seed_ready()
         self.patch_anchor(anchor, {"state": "recent"})
         for slot in (usable, expiring, missing, unusable):
-            record_store.patch_row(store.RESOURCES, slot["id"], {"last_used_at": store._stamp(-600)})
+            proxy_record_facts.update_proxy_pool_resources(slot["id"], {"last_used_at": store._stamp(-600)})
 
         store.maintenance(max_idle=300, min_ready=1, min_ttl=300,
                           max_size=20, warm_profiles={"default"})
-        self.assertEqual(record_store.get_row(store.RESOURCES, usable["id"])["state"], "ready")
-        self.assertEqual(record_store.get_row(store.RESOURCES, expiring["id"])["state"], "retired")
+        self.assertEqual(proxy_record_facts.snapshot_proxy_pool_resources(usable["id"])["state"], "ready")
+        self.assertEqual(proxy_record_facts.snapshot_proxy_pool_resources(expiring["id"])["state"], "retired")
         self.assertEqual(self.available()["ready"], 1)
 
     def supply_endpoints(self, options, *, count, candidate_count, cancelled, source):
@@ -231,14 +234,14 @@ class ProxyMinReadyTests(PostgresTestCase):
                 self.assertFalse(self.produce_and_validate(state))
         self.assertEqual(len(lease_ids), 100)
         self.assertEqual(store.counts(), {"ready": 5, "cooldown": 100, "failed": 10})
-        failed = record_store.list_rows(store.RESOURCES, where="state = 'failed'")
+        failed = proxy_record_facts.list_proxy_pool_resources_failed()
         self.assertEqual({row["last_error_code"] for row in failed}, {"supply_unqueued"})
 
     def test_supplier_failure_does_not_block_claiming_existing_inventory(self):
         profile, state, supply = self.producer_state()
         slot, anchor = self.seed_ready(profile=profile.key)
         old_check = store._stamp(-120)
-        record_store.patch_row(store.RESOURCES, slot["id"], {"checked_at": old_check})
+        proxy_record_facts.update_proxy_pool_resources(slot["id"], {"checked_at": old_check})
         supply.side_effect = TimeoutError("模拟供应商故障")
         with self.assertRaises(TimeoutError):
             self.produce_and_validate(state)
@@ -247,13 +250,13 @@ class ProxyMinReadyTests(PostgresTestCase):
             claim = self.claim(profile, 15)
         check.assert_not_called()
         self.assertEqual(claim.exit_ip, anchor.exit_ip)
-        self.assertEqual(record_store.get_row(store.RESOURCES, slot["id"])["checked_at"], old_check)
+        self.assertEqual(proxy_record_facts.snapshot_proxy_pool_resources(slot["id"])["checked_at"], old_check)
 
     def test_warm_idle_routes_with_old_check_still_satisfy_the_minimum(self):
         profile, state, supply = self.producer_state()
         for _ in range(5):
             slot, _ = self.seed_ready(profile=profile.key)
-            record_store.patch_row(store.RESOURCES, slot["id"], {
+            proxy_record_facts.update_proxy_pool_resources(slot["id"], {
                 "checked_at": store._stamp(-120), "last_used_at": store._stamp(-600),
             })
 

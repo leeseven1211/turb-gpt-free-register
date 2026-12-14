@@ -4,13 +4,16 @@ import threading
 from unittest.mock import patch
 
 from core.storage.proxy import pool as store
-from core.storage import records as record_store
 from tests.support_pg import PostgresTestCase
 
 
+from tests.storage_support import proxy_record_facts
+
+from tests.storage_support import proxy_transactions
+
 class ProxyMaintenanceTests(PostgresTestCase):
     def setUp(self):
-        record_store.init()
+        proxy_transactions.initialize_records()
 
     def maintain(self):
         return store.maintenance(max_idle=300, min_ready=0,
@@ -18,13 +21,13 @@ class ProxyMaintenanceTests(PostgresTestCase):
 
     def seed_ready(self, name, *, profile="default", anchor=None):
         anchor = anchor or name
-        if record_store.get_row_by(store.LEASES, "lease_id", anchor) is None:
-            record_store.insert_row(store.LEASES, {
+        if proxy_record_facts.find_proxy_leases_by_lease_id(anchor) is None:
+            proxy_record_facts.create_proxy_leases({
                 "lease_id": anchor, "provider": "1024proxy", "endpoint": f"{anchor}:80",
                 "proxy_url": f"http://{anchor}:80", "state": "leased", "expires_at": store._stamp(1800),
                 "acquired_at": store._stamp(),
             })
-        return record_store.insert_row(store.RESOURCES, {
+        return proxy_record_facts.create_proxy_pool_resources({
             "resource_id": name, "profile_key": profile, "provider": "1024proxy", "state": "ready",
             "anchor_lease_id": anchor, "expires_at": store._stamp(1800), "checked_at": store._stamp(),
             "last_used_at": store._stamp(-600),
@@ -32,8 +35,7 @@ class ProxyMaintenanceTests(PostgresTestCase):
 
     def test_busy_capacity_lock_skips_maintenance_instead_of_queueing_connection(self):
         with ThreadPoolExecutor(max_workers=1) as executor:
-            with record_store.transaction() as conn:
-                record_store.advisory_xact_lock(conn, "proxy-pool-capacity")
+            with proxy_transactions.capacity_locked():
                 future = executor.submit(self.maintain)
                 try:
                     result = future.result(timeout=0.5)
@@ -46,20 +48,13 @@ class ProxyMaintenanceTests(PostgresTestCase):
 
     def test_terminal_cleanup_does_not_hold_capacity_lock(self):
         old = store._stamp(-8 * 24 * 60 * 60)
-        record_store.insert_row(store.RESOURCES, {
+        proxy_record_facts.create_proxy_pool_resources({
             "resource_id": "old-terminal", "profile_key": "old", "provider": "1024proxy",
             "state": "retired", "expires_at": old, "last_used_at": old, "updated_at": old,
         })
         entered = threading.Event()
         release = threading.Event()
-        original = store._purge_old_terminal
-
-        def slow_cleanup(conn, resource):
-            entered.set()
-            self.assertTrue(release.wait(5))
-            return original(conn, resource)
-
-        with patch.object(store, "_purge_old_terminal", side_effect=slow_cleanup), \
+        with proxy_transactions.paused_terminal_cleanup(entered, release, self.assertTrue), \
              ThreadPoolExecutor(max_workers=2) as executor:
             maintenance = executor.submit(self.maintain)
             try:
@@ -80,7 +75,7 @@ class ProxyMaintenanceTests(PostgresTestCase):
 
     def test_cooldown_recovery_and_parallel_refill_share_atomic_capacity(self):
         for index in range(8):
-            record_store.insert_row(store.RESOURCES, {
+            proxy_record_facts.create_proxy_pool_resources({
                 "resource_id": f"cooldown-{index}", "profile_key": "cooldown", "provider": "1024proxy",
                 "state": "cooldown", "expires_at": store._stamp(1800), "last_used_at": store._stamp(),
                 "cooldown_until": store._stamp(-1),
@@ -110,14 +105,13 @@ class ProxyMaintenanceTests(PostgresTestCase):
 
     def test_locked_live_resource_is_counted_when_maintenance_recovers_cooldown(self):
         ready = self.seed_ready("busy")
-        record_store.insert_row(store.RESOURCES, {
+        proxy_record_facts.create_proxy_pool_resources({
             "resource_id": "cooldown", "profile_key": "cooldown", "provider": "1024proxy",
             "state": "cooldown", "expires_at": store._stamp(1800), "last_used_at": store._stamp(),
             "cooldown_until": store._stamp(-1),
         })
         with ThreadPoolExecutor(max_workers=1) as executor:
-            with record_store.transaction() as conn:
-                record_store.get_row(store.RESOURCES, ready, conn=conn, for_update=True)
+            with proxy_transactions.resource_locked(ready):
                 future = executor.submit(store.maintenance, max_idle=300, min_ready=1,
                                          min_ttl=300, max_size=1)
                 try:
@@ -133,8 +127,7 @@ class ProxyMaintenanceTests(PostgresTestCase):
         self.seed_ready("busy")
         self.seed_ready("spare")
         with ThreadPoolExecutor(max_workers=1) as executor:
-            with record_store.transaction() as conn:
-                record_store.get_row_by(store.LEASES, "lease_id", "busy", conn=conn, for_update=True)
+            with proxy_transactions.anchor_locked("busy"):
                 future = executor.submit(store.maintenance, max_idle=300, min_ready=1,
                                          min_ttl=300, max_size=5)
                 try:
@@ -152,27 +145,27 @@ class ProxyMaintenanceTests(PostgresTestCase):
         self.seed_ready("warm-alias", profile="warm", anchor="alias")
         store.maintenance(max_idle=300, min_ready=1, min_ttl=300, max_size=5,
                           warm_profiles={"warm"})
-        kept = record_store.get_row_by(store.RESOURCES, "resource_id", "kept")
+        kept = proxy_record_facts.find_proxy_pool_resources_by_resource_id("kept")
         self.assertEqual(kept["state"], "ready")
         self.assertEqual(store.availability("warm", min_ttl=300)["ready"], 1)
 
     def test_terminal_history_with_live_child_is_repaired_but_preserved(self):
         old = store._stamp(-8 * 24 * 60 * 60)
-        anchor_id = record_store.insert_row(store.LEASES, {
+        anchor_id = proxy_record_facts.create_proxy_leases({
             "lease_id": "anchor", "provider": "1024proxy", "endpoint": "192.0.2.1:80",
             "proxy_url": "http://192.0.2.1:80", "state": "leased", "expires_at": old, "acquired_at": old,
         })
-        child_id = record_store.insert_row(store.LEASES, {
+        child_id = proxy_record_facts.create_proxy_leases({
             "lease_id": "child", "provider": "1024proxy", "endpoint": "192.0.2.1:80",
             "proxy_url": "http://192.0.2.1:80", "state": "pool_leased", "pool_anchor_id": "anchor",
             "expires_at": store._stamp(600), "acquired_at": store._stamp(),
         })
-        resource_id = record_store.insert_row(store.RESOURCES, {
+        resource_id = proxy_record_facts.create_proxy_pool_resources({
             "resource_id": "terminal-with-child", "profile_key": "old", "provider": "1024proxy",
             "state": "retired", "anchor_lease_id": "anchor", "expires_at": old,
             "last_used_at": old, "updated_at": old,
         })
         self.maintain()
-        self.assertIsNotNone(record_store.get_row(store.RESOURCES, resource_id))
-        self.assertEqual(record_store.get_row(store.LEASES, anchor_id)["state"], "recent")
-        self.assertEqual(record_store.get_row(store.LEASES, child_id)["state"], "pool_leased")
+        self.assertIsNotNone(proxy_record_facts.snapshot_proxy_pool_resources(resource_id))
+        self.assertEqual(proxy_record_facts.snapshot_proxy_leases(anchor_id)["state"], "recent")
+        self.assertEqual(proxy_record_facts.snapshot_proxy_leases(child_id)["state"], "pool_leased")

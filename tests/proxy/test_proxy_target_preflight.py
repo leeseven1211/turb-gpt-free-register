@@ -11,10 +11,11 @@ import pytest
 
 from core.proxy import pool, pool_v2
 from core.proxy.preflight import TargetPreflightResult, registration_target_preflight
-from core.storage import records
 from core.storage.proxy import pool as store
 from tests.support_pg import PostgresTestCase
 
+
+from tests.storage_support import proxy_record_facts
 
 def _completed(returncode: int, stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(["sentinel-rs"], returncode, stdout, stderr)
@@ -67,10 +68,10 @@ class ProxyCandidatePreflightTests(PostgresTestCase):
             pool_v2._validate_and_publish(state, slot, url)
 
         preflight.assert_called_once_with(url, timeout=8)
-        resource = records.get_row_by(store.RESOURCES, "resource_id", slot["resource_id"])
+        resource = proxy_record_facts.find_proxy_pool_resources_by_resource_id(slot["resource_id"])
         self.assertEqual(resource["state"], "failed")
         self.assertEqual(resource["last_error_code"], "chatgpt_preflight_warmup_403")
-        self.assertEqual(records.count_rows(store.LEASES), 0)
+        self.assertEqual(proxy_record_facts.count_proxy_leases(), 0)
         self.assertIsNone(store.claim(profile, min_ttl=300, correlation={"purpose": "registration"}))
 
 

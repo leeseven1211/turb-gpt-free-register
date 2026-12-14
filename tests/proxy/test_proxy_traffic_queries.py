@@ -4,13 +4,17 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from core import operation_task_store
+from core.storage.operations import store as operation_task_store
 from core.browser import traffic as browser_traffic
 from core.storage.proxy import lease_listing
 from core.storage.proxy import leases as proxy_lease_store
 from tests.proxy.traffic_backend_support import ProxyTrafficCase
 from webui.app import create_app
 
+
+from tests.storage_support import proxy_transactions
+
+from tests.storage_support import ancillary_task_facts
 
 class ProxyTrafficQueryTests(ProxyTrafficCase):
     def test_proxy_traffic_summary_uses_full_database_and_beijing_day_boundaries(self):
@@ -191,19 +195,18 @@ class ProxyTrafficQueryTests(ProxyTrafficCase):
 
 
     def test_browser_traffic_page_includes_task_types_in_one_batch_without_private_data(self):
-        operation_task_store.reset_ready()
-        operation_task_store.init()
-        plan_task = operation_task_store.create_runtime_task(
+        proxy_transactions.initialize_operation_records()
+        plan_task = ancillary_task_facts.create_runtime_task(
             task_type="plan_check",
             account_id=None,
             email="plan-private@example.test",
         )
-        live_task = operation_task_store.create_runtime_task(
+        live_task = ancillary_task_facts.create_runtime_task(
             task_type="live_check",
             account_id=None,
             email="live-private@example.test",
         )
-        deleted_task = operation_task_store.create_runtime_task(
+        deleted_task = ancillary_task_facts.create_runtime_task(
             task_type="token_refresh",
             account_id=None,
             email="deleted-private@example.test",

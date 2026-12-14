@@ -9,10 +9,11 @@ import pytest
 from config import proxy as cfg
 from core.proxy import account_routes as account_proxy, pool as proxy_pool, pool_v2
 from core.storage.proxy import pool as store, leases as proxy_lease_store
-from core.storage import records as record_store
 from core.proxy.provider import ProxyLease, acquire_registration_proxy
 from tests.support_pg import PostgresTestCase
 
+
+from tests.storage_support import proxy_record_facts
 
 def test_711_profiles_follow_country_and_connection_changes():
     with patch.multiple(cfg, PROXY_POOL_SOURCE="711proxy", PROXY_711_API_URL="http://example.test:8089/gen",
@@ -97,5 +98,5 @@ class Proxy711InventoryTests(PostgresTestCase):
             proxy_pool.release(registration, reason="completed")
             proxy_pool.release(route.lease, reason="completed")
             self.assertEqual(store.counts(key), {"cooldown": 2})
-            row = record_store.get_row_by(record_store.PROXY_LEASES, "lease_id", route.lease.lease_id)
+            row = proxy_record_facts.find_proxy_leases_by_lease_id(route.lease.lease_id)
             self.assertEqual(row["state"], "released")

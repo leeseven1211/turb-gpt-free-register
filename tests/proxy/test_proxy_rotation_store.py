@@ -2,11 +2,16 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
-from core.storage import postgres as postgres_store, records
 from core.storage.proxy import leases, pool as store
 from tests.proxy.pool_fixtures import plan_claim, plan_usage, pool_resource, publish_anchor
 from tests.support_pg import PostgresTestCase
 
+
+from tests.storage_support import proxy_record_facts
+
+from tests.storage_support import proxy_transactions
+
+from tests.storage_support import proxy_sql_facts
 
 class ProxyPoolDeliveryTests(PostgresTestCase):
     def test_third_claim_marks_exhausted_until_all_children_finish(self):
@@ -20,13 +25,13 @@ class ProxyPoolDeliveryTests(PostgresTestCase):
             self.assertEqual(pool_resource(slot)["state"], "shared")
         store.release(children[-1], reason="completed")
         self.assertEqual(pool_resource(slot)["state"], "retired")
-        self.assertEqual(records.get_row_by(store.LEASES, "lease_id", anchor.lease_id)["state"], "recent")
+        self.assertEqual(proxy_record_facts.find_proxy_leases_by_lease_id(anchor.lease_id)["state"], "recent")
 
     def test_unhanded_cancel_refunds_only_reserved_lease(self):
         slot, _ = publish_anchor("default", 1)
         reserved = plan_claim(limit=1)
         store.release(reserved, reason="allocation_cancelled")
-        row = records.get_row_by(store.LEASES, "lease_id", reserved.lease_id)
+        row = proxy_record_facts.find_proxy_leases_by_lease_id(reserved.lease_id)
         self.assertEqual("not_delivered", row["delivery_state"])
         delivered = plan_claim(limit=1)
         self.assertTrue(store.mark_delivered(delivered))
@@ -41,7 +46,7 @@ class ProxyPoolDeliveryTests(PostgresTestCase):
         lease = plan_claim(limit=1)
         self.assertTrue(store.mark_delivered(lease))
         store.release(lease, reason="allocation_cancelled", before_delivery=True)
-        row = records.get_row_by(store.LEASES, "lease_id", lease.lease_id)
+        row = proxy_record_facts.find_proxy_leases_by_lease_id(lease.lease_id)
         self.assertEqual("not_delivered", row["delivery_state"])
         self.assertEqual("ready", pool_resource(slot)["state"])
         self.assertEqual(0, plan_usage(lease.exit_ip))
@@ -50,15 +55,15 @@ class ProxyPoolDeliveryTests(PostgresTestCase):
     def test_legacy_delivery_and_short_ttl_refund_never_restore_bad_inventory(self):
         slot, _ = publish_anchor("default", 1)
         lease = plan_claim(limit=1)
-        row = records.get_row_by(store.LEASES, "lease_id", lease.lease_id)
-        records.patch_row(store.LEASES, row["id"], {}, remove_data_keys=("delivery_state",))
+        row = proxy_record_facts.find_proxy_leases_by_lease_id(lease.lease_id)
+        proxy_transactions.remove_legacy_delivery_state(row["id"])
         store.release(lease, reason="allocation_cancelled")
         self.assertEqual("retired", pool_resource(slot)["state"])
         self.assertEqual(1, plan_usage(lease.exit_ip))
 
         second, _ = publish_anchor("default", 2)
         reserved = plan_claim(limit=1)
-        records.patch_row(store.RESOURCES, second["id"], {"expires_at": store._stamp(100)})
+        proxy_record_facts.update_proxy_pool_resources(second["id"], {"expires_at": store._stamp(100)})
         store.release(reserved, reason="allocation_cancelled")
         self.assertEqual("retired", pool_resource(second)["state"])
         self.assertEqual(0, plan_usage(reserved.exit_ip))
@@ -86,24 +91,15 @@ class ProxyPoolDeliveryTests(PostgresTestCase):
         child = plan_claim(limit=1)
         store.release(child, reason="completed")
         historical_expiry = pool_resource(slot)["expires_at"]
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            index = postgres_store.qualified("uq_proxy_leases_endpoint_partial")
-            table = postgres_store.qualified("proxy_leases")
-            cur.execute(f"DROP INDEX {index}")
-            cur.execute(f"CREATE UNIQUE INDEX uq_proxy_leases_endpoint_partial ON {table} (endpoint) "
-                        "WHERE state IN ('pending', 'leased', 'recent')")
+        proxy_sql_facts.install_legacy_endpoint_index()
         for _ in range(2):
-            records.reset_ready()
-            records.init()
-        old = records.get_row_by(store.LEASES, "lease_id", anchor.lease_id)
+            proxy_transactions.initialize_records(reset=True)
+        old = proxy_record_facts.find_proxy_leases_by_lease_id(anchor.lease_id)
         self.assertEqual(old["exit_ip"], "198.51.100.1")
         self.assertEqual(old["state"], "recent")
         self.assertEqual(old["recent_until"], historical_expiry)
         self.assertTrue(old["endpoint_owner"])
-        with postgres_store.connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT indexdef FROM pg_indexes WHERE schemaname = %s AND indexname = %s",
-                        (postgres_store.schema_name(), "uq_proxy_leases_endpoint_partial"))
-            self.assertIn("endpoint_owner", cur.fetchone()[0])
+        self.assertIn("endpoint_owner", proxy_sql_facts.endpoint_index_definition())
 
     def test_same_profile_refill_reserves_one_slot_for_concurrent_callers(self):
         slot, _ = publish_anchor("default", 1)
@@ -123,7 +119,7 @@ class ProxyPoolDeliveryTests(PostgresTestCase):
     def test_strict_plan_query_cannot_bypass_released_usage_of_same_exit(self):
         slot, anchor = publish_anchor("default", 1)
         now = datetime.now()
-        records.insert_row(store.LEASES, {
+        proxy_record_facts.create_proxy_leases({
             "lease_id": "old-usage", "provider": "711proxy", "endpoint": "192.0.2.2:80",
             "state": "released", "purpose": "plan-check", "acquired_at": now.isoformat(),
             "expires_at": (now + timedelta(minutes=10)).isoformat(), "exit_ip": anchor.exit_ip,

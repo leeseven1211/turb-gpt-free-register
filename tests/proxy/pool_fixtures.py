@@ -3,9 +3,12 @@ from datetime import datetime, timedelta
 import uuid
 
 from core.proxy.provider import ProxyLease
-from core.storage import records
 from core.storage.proxy import leases, pool as store
 
+
+from tests.storage_support import proxy_record_facts
+
+from tests.storage_support import proxy_transactions
 
 def publish_anchor(profile, number, *, provider="1024proxy", region="US", seconds=1800):
     slot = store.reserve_slot(profile, provider, max_size=30, timeout=60)
@@ -30,7 +33,7 @@ def publish_anchor(profile, number, *, provider="1024proxy", region="US", second
 
 
 def pool_resource(slot):
-    return records.get_row_by(store.RESOURCES, "resource_id", slot["resource_id"])
+    return proxy_record_facts.find_proxy_pool_resources_by_resource_id(slot["resource_id"])
 
 
 def plan_claim(profile="default", *, limit=3, shared=True):
@@ -39,5 +42,4 @@ def plan_claim(profile="default", *, limit=3, shared=True):
 
 
 def plan_usage(exit_ip):
-    with records.transaction() as conn:
-        return leases.plan_check_exit_ip_count(conn, exit_ip)
+    return proxy_transactions.plan_usage(exit_ip)
