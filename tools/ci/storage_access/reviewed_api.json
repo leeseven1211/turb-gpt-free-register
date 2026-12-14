@@ -1,6 +1,9 @@
 {
   "version": 1,
   "modules": {
+    "core.storage._common": [
+      "job_lock"
+    ],
     "core.storage.accounts": [
       "account_is_deactivated",
       "claim_account_email_change",
@@ -373,6 +376,9 @@
     ],
     "core.storage.database_identity": [
       "capture_database"
+    ],
+    "core.storage.db_legacy": [
+      "SnapshotConflictError"
     ],
     "core.storage.email.address_allocations": [
       "ALLOCATION_STATES",
@@ -1460,6 +1466,7 @@
       "find_member_remove_receipt",
       "get_account_memberships",
       "get_account_states",
+      "get_auth_context",
       "get_capacity",
       "get_invitation",
       "get_join_request",
@@ -1473,8 +1480,10 @@
       "patch_team",
       "put_auth_context",
       "release_outbox",
+      "request_receipt",
       "reserve_capacity",
       "save_execution_receipt",
+      "save_request_receipt",
       "start_invitation_execution",
       "update_invitation",
       "update_probe",
