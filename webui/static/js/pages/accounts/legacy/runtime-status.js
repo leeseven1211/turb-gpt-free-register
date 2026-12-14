@@ -74,24 +74,23 @@ function accountHealthDisplay(r) {
     const reason = String(r.account_status_reason || '').trim();
     return {label: '已废号', style: 'fail', title: reason, secondary: compactAccountStatus(reason, '账号已停用'), secondaryTitle: reason};
   }
-  const liveStatus = String(r.live_check_status || '').toLowerCase();
-  if (liveStatus === 'failed') {
-    const code = _liveCheckHttpStatus(r);
-    const http = code ? `HTTP ${code}` : '';
-    const reason = String(r.live_check_error || '').trim();
-    const title = [http, reason].filter(Boolean).join('；');
-    return {label: code === 401 || code === 403 ? 'Token 异常' : '查活失败', style: 'fail', title,
-      secondary: http || compactAccountStatus(reason, '执行异常'), secondaryTitle: title};
+  const token = _tokenDisplayState(r);
+  if (token.key === 'invalid') {
+    const code = _tokenVerificationHttpStatus(r);
+    const reason = String(r.token_verification_cause_code || '').trim();
+    return {label: 'Token 异常', style: 'fail', title: token.title,
+      secondary: code ? `HTTP ${code}` : compactAccountStatus(reason, '认证未通过'), secondaryTitle: reason || token.title};
   }
-  if (liveStatus === 'queued' || liveStatus === 'running') {
+  if (token.key === 'expired') return {label: 'Token 过期', style: 'fail', title: token.title};
+  if (['queued', 'running'].includes(String(r.live_check_status || '').toLowerCase())) {
     return {label: '查活中', style: 'mute'};
   }
-  if (liveStatus === 'live') {
-    const checkedAt = _fmtPlanTime(r.live_checked_at);
-    return {label: '查活通过', style: 'ok', title: `上次查活通过：${checkedAt || '时间未记录'}；AT 有效期见 Token 列`,
+  if (token.key === 'normal') {
+    const checkedAt = _fmtPlanTime(r.token_verification_checked_at);
+    return {label: 'Token 有效', style: 'ok', title: `当前 Token 验证通过：${checkedAt || '时间未记录'}`,
       secondary: checkedAt ? checkedAt.replace(/^\d{4}-/, '') : '时间未记录', secondaryTitle: checkedAt};
   }
-  return {label: '待查活', style: 'mute', title: '尚未完成查活，不能确认账号正常'};
+  return {label: token.key === 'missing' ? '无 Token' : '待验证', style: 'mute', title: token.title};
 }
 
 function accountStatusLines(display, className) {
@@ -117,30 +116,7 @@ function _codexCellV2(r) {
   return `<span class="acc-v2-muted">-</span>`;
 }
 function _accountStatusCellV2(r) {
-  const reason = String(r.account_status_reason || '').trim();
-  const lines = (status, summary = '', summaryTitle = summary) => `<div class="account-cell-lines"><div class="account-cell-line">${status}</div>${summary ? `<div class="account-cell-line account-cell-line--sub" title="${esc(summaryTitle)}">${esc(short(summary, 34))}</div>` : ''}</div>`;
-  if (accountIsDeactivated(r)) {
-    return lines(`<span class="acc-v2-account-status is-fail"${reason ? ` title="${esc(reason)}"` : ''}>已废号</span>`, reason);
-  }
-  const liveStatus = String(r.live_check_status || '').toLowerCase();
-  const liveHttp = _liveCheckHttpStatus(r);
-  const liveReason = String(r.live_check_error || '').trim();
-  if (liveStatus === 'failed') {
-    const tokenIssue = liveHttp === 401 || liveHttp === 403;
-    const label = tokenIssue ? `Token 异常 · HTTP ${liveHttp}` : '查活失败';
-    const detail = [liveHttp ? `HTTP ${liveHttp}` : '', liveReason].filter(Boolean).join('；');
-    return lines(`<span class="acc-v2-account-status is-fail"${detail ? ` title="${esc(detail)}"` : ''}>${label}</span>`, liveReason || (liveHttp ? `HTTP ${liveHttp}` : ''));
-  }
-  if (liveStatus === 'queued' || liveStatus === 'running') {
-    return '<span class="acc-v2-account-status is-mute">查活中</span>';
-  }
-  if (liveStatus === 'live') {
-    const checkedAt = _fmtPlanTime(r.live_checked_at);
-    const title = `上次查活通过：${checkedAt || '时间未记录'}；AT 有效期见 Token 列`;
-    const time = checkedAt ? checkedAt.replace(/^\d{4}-/, '') : '时间未记录';
-    return lines(`<span class="acc-v2-account-status is-ok" title="${esc(title)}">查活通过</span>`, time, checkedAt || time);
-  }
-  return '<span class="acc-v2-account-status is-mute" title="尚未完成查活，不能确认账号正常">待查活</span>';
+  return accountStatusLines(accountHealthDisplay(r), 'acc-v2-account-status');
 }
 function _fmtPlanTime(v, dateOnly = false) {
   if (!v) return '';

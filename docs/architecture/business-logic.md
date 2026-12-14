@@ -12,6 +12,20 @@
 
 移出使用销售条目 ID。`release_items` 核对活动销售任务、来源账号，有店铺绑定时还查原商品库存和成交记录。核验通过才将条目标为 `released`。原账号之后是否出现在活跃列表，仍取决于归档及其他范围条件。再次显式加入时，只有无销售历史的纯待售条目能由 `add_item` 直接恢复。[移出核验](../../core/sales/service.py) · [条目状态与事件](../../core/sales/store.py)
 
+### ChatGPT Token 保存与当前状态
+
+ChatGPT AT 的当前状态绑定 `token_revision`。Token 实际替换、清空或既有身份归属改变时，PostgreSQL 同步 hook 推进版本，使旧验证和旧 JWT 到期缓存失效；同 Token 重存保留原证据。原来没有凭据版本绑定的查活记录仍是历史操作结果，不迁改成当前 Token 有效证据。[数据库约束](../../core/storage/accounts/credential_schema.py) · [字段契约](../../core/storage/credential_fields.py)
+
+凭据只能通过[专用仓储](../../core/storage/accounts/credentials.py)保存。`save_session` 在调用方事务内保存 Token、匹配的 Session 和新版本到期信息；保存成功本身不表示远端可用。已有兼容入口 `update_account_session` 转到该仓储，并继续承担原注册检查点推进；需要单纯保存或导入会话的调用方直接使用专用仓储，不借此推进注册状态。
+
+发出在线请求前用 `current_reference` 固定账号、Token 版本和数据库观察序号，响应后用 `record_verification` 提交该引用的明确证据。版本、Token 或观察先后不匹配时拒绝更新当前结论；序号在不同 worker 之间排序，不使用机器时间猜测。引用包含私有凭据，只在执行内存传递，不进入任务回执、日志和 API。网络请求在事务外执行，状态提交复用原 Run、租约和业务事务；任一步失败整体回滚。
+
+查活、刷新 AT、协议重置和套餐查询复用本次已有在线证据。补密码、Roxy 和 2FA 等只取得新会话的分支先保存为待验证，不额外添加登录、重试或业务探测请求。401 认证拒绝可确认为当前 AT 失效，普通 403、代理故障、超时和密码登录失败不足以否定既有 AT；不确定尝试保留最近明确结论。账号停用、密码、2FA、Codex 凭据和邮箱状态分别维护，成功保存 AT 不自动恢复账号。
+
+列表、状态轮询、精确计数和批量范围共用[当前状态投影](../../core/storage/accounts/credential_state.py)：无 Token、本版 JWT 已到期、本版已验证、本版被拒绝、待验证。前端渲染后端 `token_state`，不再从任意历史 `live_check_status` 推断当前 Token 失效。`live_check_*` 继续展示最近查活尝试，套餐和 Codex 历史错误不随 Token 变更而清除。
+
+新增入口通过 `save_session` 保存凭据；有明确在线证据时再捕获、提交引用。禁止直接拼写当前验证或到期字段，也不能在请求结束后读取最新 Token 当成本次已验证对象。[架构门禁](../../tests/architecture/test_account_credential_boundaries.py)检查源码绕写，真实 PostgreSQL 用例验证原始 SQL、patch 和 upsert 的数据库兜底。发布时整套切换 Web 与 Worker，旧 worker 排空后再升级，避免新旧写入语义混用。[发布与回退](../deployment/operations.md)
+
 ## Codex 授权与远端同步
 
 凭证的个人空间显示同邮箱、同空间会话中的昵称，Team 显示精确工作区名称。Sub2API 上传以邮箱、工作区和成员身份共同匹配；新建导入禁止覆盖已有记录，并核对回执与回读身份。同邮箱不同空间不视为同一条远端账号。[名称读模型](../../core/storage/codex/workspace_metadata.py) · [身份与上传](../../core/integrations/sub2api/client.py)

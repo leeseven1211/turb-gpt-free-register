@@ -25,7 +25,8 @@ class CodexWorkspaceMetadataTests(PostgresTestCase):
             "accessToken": "synthetic-session-token",
         }
         return records.insert_row(records.ACCOUNTS, {
-            "email": email, "chatgpt_session": json.dumps(session, ensure_ascii=False),
+            "email": email, "access_token": "synthetic-session-token",
+            "chatgpt_session": json.dumps(session, ensure_ascii=False),
             "user_name": "本地姓名",
         })
 

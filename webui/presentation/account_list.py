@@ -4,6 +4,7 @@ from __future__ import annotations
 from core.auth.fingerprint import clean_safe_fingerprint_summary
 from core.accounts.plans.promotion import promotion_kind_from_record
 from core.accounts.password_status import password_auth_status
+from core.storage.accounts.credential_presentation import public_token_projection
 from webui.presentation.account_values import _account_password
 
 
@@ -116,7 +117,7 @@ def _compact_account_for_list(row: dict) -> dict:
         # 额度窗口快照（来自 ChatGPT /wham/usage，不返回原始响应）。
         "quota_status", "quota_checked_at", "quota_http_status", "quota_error",
         "quota_type", "quota_windows", "quota_last_success_at",
-        "token_expired", "token_expires_at", "account_status_reason", "account_status_at",
+        "account_status_reason", "account_status_at",
         # 查活状态。
         "live_check_status", "live_check_error", "live_check_http_status", "live_checked_at",
         # 最近一次认证的低敏状态；完整认证上下文不进入列表。
@@ -147,12 +148,7 @@ def _compact_account_for_list(row: dict) -> dict:
     out["plus_promo_eligible"] = promo_kind in {"free_trial", "discount", "other_promo"}
     out["plus_trial_eligible"] = promo_kind == "free_trial"
     out["plus_discount_eligible"] = promo_kind == "discount"
-    if out["has_access_token"] and not out.get("token_expires_at"):
-        from core.accounts.plans.client import token_claims
-        claims = token_claims(str(row.get("access_token") or ""))
-        if claims.get("token_expires_at"):
-            out["token_expires_at"] = claims.get("token_expires_at")
-            out["token_expired"] = claims.get("token_expired")
+    out.update(public_token_projection(row))
     plan = str(row.get("current_plan_type") or row.get("plan_type") or "").lower()
     if any(x in plan for x in ("plus", "pro", "team", "go")):
         expire = row.get("expires_at")

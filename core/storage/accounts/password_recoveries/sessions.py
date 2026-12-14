@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from psycopg.rows import dict_row
 
 from core.storage import postgres as pg, records
+from core.storage.accounts import credentials
 from core.storage.accounts.password_recoveries.checkpoints import _checkpoint, _confirm
 from core.storage.accounts.password_recoveries.ownership import _fence
 from core.storage.accounts.password_recoveries.provenance import (
@@ -38,7 +39,7 @@ def save_password_recovery_session(recovery_id: int, *, access_token: str, sessi
     identity = _owner(owner)
     if identity.purpose != "manual":
         raise PasswordRecoveryError("session_context_invalid")
-    claims = _session_context(identity, access_token, session_info)
+    _session_context(identity, access_token, session_info)
     if verified_password is not None and password_auth_status != "verified":
         raise PasswordRecoveryError("password_login_confirmation_unverified")
     cipher, key = _cipher() if verified_password is not None else (None, None)
@@ -67,11 +68,12 @@ def save_password_recovery_session(recovery_id: int, *, access_token: str, sessi
         extra = _json_object(account.get("extra_json"))
         extra["registration_checkpoint"] = "registered"
         extra.pop("registration_pending_reason", None)
+        if not credentials.save_session(
+            identity.account_id, access_token, session_info=session_info,
+            expires_at=session_info.get("expires") or account.get("expires_at"), conn=cur.connection,
+        ):
+            raise PasswordRecoveryError("database_update_failed")
         changes = {
-            "access_token": access_token,
-            "expires_at": session_info.get("expires") or account.get("expires_at"),
-            "token_expires_at": claims.get("token_expires_at"), "token_expired": claims.get("token_expired"),
-            "chatgpt_session": json.dumps(session_info, ensure_ascii=False),
             "extra_json": json.dumps(extra, ensure_ascii=False),
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -96,7 +98,7 @@ def save_manual_password_change_session(
     identity = _owner(owner)
     if identity.purpose != "manual":
         raise PasswordRecoveryError("session_context_invalid")
-    claims = _session_context(identity, access_token, session_info)
+    _session_context(identity, access_token, session_info)
     cipher, key = _cipher()
     init()
     from core.storage.accounts import device_snapshots, protocol_sessions
@@ -128,14 +130,12 @@ def save_manual_password_change_session(
             "WHERE id=%s",
             (encrypted, int(recovery_id)),
         )
-        changes = {
-            "access_token": access_token,
-            "expires_at": session_info.get("expires") or account.get("expires_at"),
-            "token_expires_at": claims.get("token_expires_at"),
-            "token_expired": claims.get("token_expired"),
-            "chatgpt_session": json.dumps(session_info, ensure_ascii=False),
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-        }
+        if not credentials.save_session(
+            identity.account_id, access_token, session_info=session_info,
+            expires_at=session_info.get("expires") or account.get("expires_at"), conn=cur.connection,
+        ):
+            raise PasswordRecoveryError("database_update_failed")
+        changes = {"updated_at": datetime.now(timezone.utc).isoformat()}
         if auth_method:
             changes["last_auth_method"] = auth_method
             # A successful reset/login verification clears the stale
@@ -149,9 +149,10 @@ def complete_manual_password_change(
     *,
     expected_version: int,
     access_token: str,
+    verification_reference: credentials.CredentialReference | None = None,
     **owner,
 ) -> PrivateCheckpoint:
-    """业务身份核验通过后，原子确认当前 Token 状态并清理待收尾标记。"""
+    """核验后原子收尾；生产传核验前引用，兼容仓储调用可在现有围栏内取得引用。"""
     identity = _owner(owner)
     if identity.purpose != "manual":
         raise PasswordRecoveryError("recovery_owner_mismatch")
@@ -185,6 +186,17 @@ def complete_manual_password_change(
         if payload.get("protocol_session_digest") != _protocol_session_digest(cached_protocol_session):
             raise PasswordRecoveryError("protocol_session_digest_mismatch")
         _validate_password(identity, account, attempts, payload, key, confirmed=True)
+        reference = verification_reference or credentials.current_reference(
+            identity.account_id, expected_token=access_token, conn=cur.connection,
+        )
+        if (reference is None or reference.account_id != identity.account_id
+                or reference.expected_token != str(access_token or "").strip()
+                or reference.revision != account.get("token_revision")):
+            raise PasswordRecoveryError("session_token_conflict")
+        if reference is None or not credentials.record_verification(
+            reference, outcome="verified", http_status=200, source="password_reset", conn=cur.connection,
+        ):
+            raise PasswordRecoveryError("session_token_conflict")
         payload["completion_pending"] = False
         encrypted = cipher.encrypt(json.dumps(payload, ensure_ascii=False).encode()).decode("ascii")
         cur.execute(

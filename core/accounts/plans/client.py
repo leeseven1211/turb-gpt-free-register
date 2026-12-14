@@ -17,6 +17,7 @@ import ssl
 from core.network.wreq_transport import is_wreq_transport_error
 
 from core.accounts.plans.promotion import DISCOUNT, FREE_TRIAL, parse_account_promotions, primary_plan_promotion
+from core.accounts.plans.auth_evidence import authentication_evidence, retain_authentication
 from core.auth.protocol.session import BrowserSession
 from core.operations.runtime import OperationAccountDeactivated, OperationCancelled
 from core.operations.task_gateway import OperationLeaseLost
@@ -389,10 +390,12 @@ def check_account_plan(
         }
 
     last_result: dict | None = None
+    last_authenticated = None
     for attempt in range(1, attempts + 1):
         env = None
         resp = None
         probe_result = None
+        authenticated = last_authenticated
         owns_session = session is None
         try:
             # 套餐查询只需要稳定的请求头，不需要额外访问 IP 地理信息接口。
@@ -446,6 +449,8 @@ def check_account_plan(
                     parsed["request_timeout"] = timeout_seconds
                     parsed["retryable"] = False
                     parsed.update(route_meta)
+                    authenticated = authentication_evidence(parsed) or last_authenticated
+                    last_authenticated = authenticated
                     # 额度接口失败不应让套餐查询失败；它有独立状态，便于列表
                     # 展示“套餐已查到、额度暂不可用”以及保留上次成功快照。
                     parsed.update(_query_account_quota(env, token, claims, timeout_seconds, deadline_at))
@@ -473,6 +478,7 @@ def check_account_plan(
             }
             if _is_proxy_transport_failure(exc, selected_proxy=route["proxy"], resp=resp):
                 last_result["proxy_transport_failure"] = True
+            last_result = retain_authentication(last_result, authenticated)
             probe_result = last_result
         finally:
             if context_recorder is not None and env is not None:
@@ -491,6 +497,7 @@ def check_account_plan(
                     pass
 
         last_result = last_result or {"ok": False, "checked_at": now_iso(), "error": "未知错误", "retryable": True}
+        last_result = retain_authentication(last_result, last_authenticated)
         last_result.update({
             "attempt_count": attempt,
             "max_attempts": attempts,

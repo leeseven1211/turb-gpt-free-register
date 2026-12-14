@@ -71,8 +71,8 @@ ACCOUNT_FILTER_FIELDS = {item.key: item for item in (
         "unknown": "未记录",
     }),
     AccountFilter("token", "Token", enum_source="static", group="account_token",
-                  order=("has", "expired", "invalid_401", "invalid_403", "invalid_other", "none"), labels={
-        "has": "正常", "none": "无 Token", "expired": "过期", "invalid_401": "失效 · 401",
+                  order=("has", "unverified", "expired", "invalid_401", "invalid_403", "invalid_other", "none"), labels={
+        "has": "正常", "unverified": "待验证", "none": "无 Token", "expired": "过期", "invalid_401": "失效 · 401",
         "invalid_403": "失效 · 403", "invalid_other": "失效 · 其他",
     }),
     AccountFilter("password", "密码", enum_source="static", order=("change_required", "has", "none"), labels={

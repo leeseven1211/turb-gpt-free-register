@@ -3204,9 +3204,10 @@ def _run_roxy_codex_oauth_once(
                 **login_kwargs,
             )
             from core.auth.browser.selenium_auth import fetch_chatgpt_session as _fetch_chatgpt_session
+            from core.codex.roxy.setup_callback import invoke_setup_callback
 
-            _fetch_chatgpt_session(driver, timeout=90, auto_jump_wait=10)
-            setup_changed = bool(before_oauth_setup(driver))
+            session_info = _fetch_chatgpt_session(driver, timeout=90, auto_jump_wait=10)
+            setup_changed = bool(invoke_setup_callback(before_oauth_setup, driver, session_info))
             if setup_changed:
                 logger.info("[Codex][Browser] 账号前置配置已补齐，重新打开授权地址继续 OAuth")
         login_kwargs = {}

@@ -7,39 +7,15 @@ from psycopg.sql import Literal
 
 from contracts.account_filters import ACCOUNT_FILTER_FIELDS
 from core.storage import records as record_store
+from core.storage.accounts.credential_state import token_state_sql
 from core.storage.query_support import _q, _text
 
 _ACCOUNT_ACCESS_TOKEN_PRESENT = "COALESCE(a.account_has_access_token, FALSE)"
 _ACCOUNT_STATUS = "COALESCE(a.account_status_text, 'active')"
 _ACCOUNT_EMAIL_STATUS = "CASE WHEN COALESCE(a.email_invalid, FALSE) THEN 'invalid' ELSE 'unmarked' END"
-_ACCOUNT_TOKEN_EXPIRED = f"""(
-    {_ACCOUNT_ACCESS_TOKEN_PRESENT}
-    AND (
-        COALESCE(a.account_token_expired, FALSE)
-        OR CASE
-            WHEN COALESCE(a.token_expires_at, '') ~
-                 '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}T[0-9]{{2}}:[0-9]{{2}}:[0-9]{{2}}'
-              THEN a.token_expires_at::TIMESTAMPTZ <= CURRENT_TIMESTAMP
-            ELSE FALSE
-        END
-    )
-)"""
-_ACCOUNT_TOKEN_LIVE_FAILED = f"""(
-    {_ACCOUNT_ACCESS_TOKEN_PRESENT}
-    AND LOWER(COALESCE(a.live_check_status, '')) = 'failed'
-)"""
-_ACCOUNT_TOKEN_STATE = f"""CASE
-    WHEN NOT ({_ACCOUNT_ACCESS_TOKEN_PRESENT}) THEN 'none'
-    WHEN {_ACCOUNT_TOKEN_LIVE_FAILED}
-         AND COALESCE(a.account_live_check_http_status, '') = '401'
-      THEN 'invalid_401'
-    WHEN {_ACCOUNT_TOKEN_LIVE_FAILED}
-         AND COALESCE(a.account_live_check_http_status, '') = '403'
-      THEN 'invalid_403'
-    WHEN {_ACCOUNT_TOKEN_LIVE_FAILED} THEN 'invalid_other'
-    WHEN {_ACCOUNT_TOKEN_EXPIRED} THEN 'expired'
-    ELSE 'has'
-END"""
+_ACCOUNT_TOKEN_STATE = token_state_sql()
+_ACCOUNT_TOKEN_EXPIRED = f"({_ACCOUNT_TOKEN_STATE}) = 'expired'"
+_ACCOUNT_TOKEN_LIVE_FAILED = f"({_ACCOUNT_TOKEN_STATE}) IN ('invalid_401', 'invalid_403', 'invalid_other')"
 _ACCOUNT_PASSWORD_PRESENT = "COALESCE(a.account_has_password, FALSE)"
 _ACCOUNT_TOTP_PRESENT = "COALESCE(a.account_totp_enabled, FALSE)"
 _ACCOUNT_PLAN_VALUE = """LOWER(COALESCE(

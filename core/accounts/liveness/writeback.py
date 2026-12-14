@@ -9,6 +9,9 @@ def _save_live_result(entry, account_id: int, result: dict, *, email: str, opera
     from core.accounts.email_invalid import mark_invalid_email_result
     from core.auth.browser.auth_context import CancellationRequested
 
+    from core.storage.accounts.credential_results import bind_fence
+
+    bind_fence(result, getattr(operation_context, "execution_fence", None))
     saved = result_writer(result) if callable(result_writer) else entry.db.update_account_liveness(account_id, result)
     if saved:
         try:

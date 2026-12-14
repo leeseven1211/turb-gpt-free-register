@@ -2,7 +2,7 @@ import { $ as e, A as t, C as n, D as r, F as i, K as a, L as o, M as s, N as c,
 import { n as H } from "./teams-BMq_f65f.js";
 import { n as U, r as W, t as G } from "./ListFilterSummary-8Ot7gR5M.js";
 import { t as ee } from "./ListPagination-BPrxmoJH.js";
-import { a as te, c as ne, i as re, l as ie, n as ae, o as oe, r as se, s as ce, t as le, u as ue } from "./queryAdapter-B0teyYV9.js";
+import { a as te, c as ne, i as re, l as ie, n as ae, o as oe, r as se, s as ce, t as le, u as ue } from "./queryAdapter-CzGfRIh3.js";
 import { a as de, i as fe, n as pe, r as me } from "./ChoiceSurface-B-5fEs9P.js";
 import { t as he } from "./MobileListTools-BoCZQrpr.js";
 import { n as ge, t as _e } from "./ColumnResizer-CQJ5BWt2.js";
@@ -852,10 +852,10 @@ function bt(e) {
 			"codex_status",
 			"codex_credential_state"
 		].some((e) => String(t[e] || "").toLowerCase() === "deactivated");
-		if (i || t.live_check_status === "failed") {
+		if (i || String(t.token_state || "").startsWith("invalid_")) {
 			let e = r.content.querySelector(".account-cell-line--sub");
 			if (e) {
-				let r = e.title || String(i ? t.account_status_reason || e.textContent || "" : t.live_check_error || e.textContent || "");
+				let r = e.title || String(i ? t.account_status_reason || e.textContent || "" : t.token_verification_cause_code || e.textContent || "");
 				e.title = r, e.textContent = n(r);
 			}
 			let a = r.content.querySelector(".account-cell-line > .is-fail");

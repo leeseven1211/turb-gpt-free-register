@@ -113,12 +113,13 @@ def _query_account_plan(
     include_checkout: bool = False,
     checkout_country: str | None = None,
     checkout_checkpoint=None,
+    account_id: int | None = None,
 ) -> dict:
     return query_execution._query_account_plan(
         _REPORTING_OWNER, email=email, access_token=access_token, trigger=trigger, proxy=proxy,
         timezone_offset_min=timezone_offset_min, session=session, config_snapshot=config_snapshot,
         include_checkout=include_checkout, checkout_country=checkout_country,
-        checkout_checkpoint=checkout_checkpoint,
+        checkout_checkpoint=checkout_checkpoint, account_id=account_id,
     )
 
 

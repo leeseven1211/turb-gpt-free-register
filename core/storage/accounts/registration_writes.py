@@ -11,6 +11,7 @@ from core.storage._common import (
     _patch_account,
 )
 from core.storage.accounts.credential_writes import _account_extra
+from core.storage.accounts import credentials
 
 
 def insert_account(
@@ -55,7 +56,6 @@ def insert_account(
             raise RuntimeError("拒绝用空 access_token 覆盖已有 access token")
         now = _now()
         changes: dict[str, Any] = {
-            "access_token": access_token,
             "updated_at": now,
         }
         optional = {
@@ -83,21 +83,8 @@ def insert_account(
             changes["extra_json"] = json.dumps(
                 merged_extra, ensure_ascii=False,
             )
-        if chatgpt_session is not None:
-            if not isinstance(chatgpt_session, dict):
-                raise TypeError("chatgpt_session 必须是 /api/auth/session 返回的对象")
-            changes["chatgpt_session"] = json.dumps(
-                chatgpt_session, ensure_ascii=False,
-            )
-
-        if access_token:
-            # expires_at 是 ChatGPT Session 到期时间；AT 自身到期时间来自 JWT exp，
-            # 两者分开保存，避免页面和刷新调度误判。
-            from core.accounts.plans.client import token_claims
-
-            claims = token_claims(access_token)
-            changes["token_expires_at"] = claims.get("token_expires_at")
-            changes["token_expired"] = claims.get("token_expired")
+        if chatgpt_session is not None and not isinstance(chatgpt_session, dict):
+            raise TypeError("chatgpt_session 必须是 /api/auth/session 返回的对象")
 
         if outlook_row is not None:
             changes.update({
@@ -118,6 +105,10 @@ def insert_account(
             record_store.patch_row(
                 record_store.ACCOUNTS, row_id, changes, conn=conn,
             )
+        if not credentials.save_session(
+            row_id, access_token, session_info=chatgpt_session, expires_at=expires_at, conn=conn,
+        ):
+            raise RuntimeError("注册账号凭据写回失败")
 
         from core.email.derivation import mark_registered
 

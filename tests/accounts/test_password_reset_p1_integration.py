@@ -35,9 +35,7 @@ class PasswordResetP1IntegrationTests(PostgresTestCase):
             "live_check_error": "credential_expired",
             "live_checked_at": "2026-01-01T00:00:00+00:00",
         }
-        records.patch_row(records.ACCOUNTS, self.account_id, {
-            **previous, "token_expired": True, "token_expires_at": "2000-01-01T00:00:00Z",
-        })
+        records.patch_row(records.ACCOUNTS, self.account_id, previous)
         return previous
 
     def token_filter_state(self):
@@ -127,7 +125,7 @@ class PasswordResetP1IntegrationTests(PostgresTestCase):
         self.assertNotEqual(previous["live_checked_at"], account["live_checked_at"])
         self.assertEqual("has", self.token_filter_state())
 
-    def test_failed_business_verification_preserves_previous_token_failure(self):
+    def test_failed_business_verification_keeps_history_without_rejecting_new_token(self):
         previous = self.seed_failed_liveness()
 
         result, _, _ = self.run_reset(business_ok=False)
@@ -137,7 +135,7 @@ class PasswordResetP1IntegrationTests(PostgresTestCase):
         self.assertTrue(result["completion_pending"])
         account = records.get_row(records.ACCOUNTS, self.account_id)
         self.assertEqual(previous, {key: account.get(key) for key in previous})
-        self.assertEqual("invalid_401", self.token_filter_state())
+        self.assertEqual("unverified", self.token_filter_state())
 
     def test_live_state_write_failure_keeps_password_completion_pending(self):
         self.assert_live_state_write_rolls_back(raises=True)

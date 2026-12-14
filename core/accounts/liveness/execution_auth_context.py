@@ -12,6 +12,7 @@ class AuthExecutionContext:
     auth_context_recorder: object
     saved_access_token: str
     saved_claims: dict
+    credential_reference: object = None
 
 
 def prepare_auth_context(
@@ -61,8 +62,11 @@ def prepare_auth_context(
                 )
     saved_access_token = str(account.get("access_token") or "").strip()
     saved_claims = entry.token_claims(saved_access_token) if saved_access_token else {}
+    from core.storage.accounts.credential_results import capture_reference
+
+    reference = capture_reference(account, account_id=account_id, expected_token=saved_access_token)
     return AuthExecutionContext(
-        selected_refresh_driver, protocol_identity, auth_context_recorder, saved_access_token, saved_claims,
+        selected_refresh_driver, protocol_identity, auth_context_recorder, saved_access_token, saved_claims, reference,
     )
 
 

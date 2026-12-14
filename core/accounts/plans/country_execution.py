@@ -71,6 +71,7 @@ def run_country_plan_checks(
             route = None
             answer = None
             plan_session = None
+            reference = None
             rows, progress = plan_countries.update_country_progress(
                 account_id, country, progress, action="wait_start", fence=fence, slice_seconds=5,
             )
@@ -137,6 +138,10 @@ def run_country_plan_checks(
                 plan_session = owner._plan_check_session(route, account_id, email)
                 plan_kwargs = ({"session": plan_session} if plan_session is not None
                                else {"proxy": route.proxy_url})
+                from core.storage.accounts.credential_results import bind_result, capture_reference
+
+                reference = capture_reference(owner.db.get_account(account_id), account_id=account_id,
+                                              expected_token=access_token)
                 answer = owner.check_account_plan(
                     access_token, **plan_kwargs, timezone_offset_min=timezone_offset_min,
                     timeout=min(timeout, remaining / 2), max_attempts=1, retry_delay=0,
@@ -144,6 +149,7 @@ def run_country_plan_checks(
                     include_checkout=include_checkout, checkout_country=country,
                     checkout_checkpoint=lambda message: owner._checkpoint(operation_context, message),
                 )
+                answer = bind_result(answer, reference)
                 answer.update({key: value for key, value in route_info.items() if key not in {"proxy_used", "proxy_url"}})
             except (owner.account_task_store.OperationLeaseLost, owner.OperationCancelled):
                 raise
@@ -154,7 +160,10 @@ def run_country_plan_checks(
             ):
                 raise
             except Exception as exc:
-                answer = {"ok": False, "checked_at": now_iso(), "error": owner.sanitize_promotion_text(f"{type(exc).__name__}: {exc}")}
+                from core.storage.accounts.credential_results import bind_result
+
+                answer = bind_result({"ok": False, "checked_at": now_iso(),
+                                      "error": owner.sanitize_promotion_text(f"{type(exc).__name__}: {exc}")}, reference)
             finally:
                 if plan_session is not None:
                     try:

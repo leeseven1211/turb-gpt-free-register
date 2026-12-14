@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from core.storage.account_filter_projections import password_change_expression
 from core.storage.record_tables.spec import TableSpec
+from core.storage.credential_fields import LIFECYCLE_COLUMNS
 
 
 def _is_deactivated(payload: dict) -> bool:
@@ -84,6 +85,7 @@ ACCOUNTS = TableSpec(
         "live_check_status": "TEXT",
         "deactivation_mail_scan_status": "TEXT",
         "token_expires_at": "TEXT",
+        **LIFECYCLE_COLUMNS,
         # /api/auth/session 的完整响应。与 access_token 分列，便于后续恢复
         # 浏览器登录态；普通账号列表和兼容导出不会返回该敏感字段。
         "chatgpt_session": "JSONB",

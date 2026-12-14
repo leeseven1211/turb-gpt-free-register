@@ -11,7 +11,7 @@ from core.storage.record_tables.spec import TableSpec
 
 
 # 只读派生字段允许返回给调用方，但不能写回业务表。
-_NEVER_PERSIST = {"copy_line", "account_copy_line", "__record_version"}
+_NEVER_PERSIST = {"copy_line", "account_copy_line", "__record_version", "token_state"}
 
 def _jsonb_fragment(value: Any, spec: TableSpec) -> dict[str, Any]:
     """规范化显式 ``data`` 片段，避免把系统/提升字段塞回 JSONB。

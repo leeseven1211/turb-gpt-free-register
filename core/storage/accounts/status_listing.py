@@ -16,6 +16,8 @@ from core.storage.accounts.listing_scope import (
     _read_account_memberships,
 )
 from core.storage.accounts.projection import decorate_account
+from core.storage.accounts.credential_presentation import TOKEN_PUBLIC_FIELDS, public_token_projection
+from core.storage.credential_fields import LIFECYCLE_COLUMNS
 from core.storage.accounts.query import _ACCOUNT_ACCESS_TOKEN_PRESENT, _ACCOUNT_PASSWORD_PRESENT
 from core.storage.query_support import PageRequest, _connect, _q, _revision, _text
 
@@ -52,7 +54,8 @@ def list_account_statuses(
         "plus_promo_promotion_type_label", "plan_check_ok", "plan_last_success_at",
         "codex_status", "codex_credential_state", "codex_execution_status",
         "codex_last_run_status", "codex_active_run_id",
-        "plan_check_status", "deactivation_mail_scan_status", "updated_at",
+        "plan_check_status", "deactivation_mail_scan_status", "updated_at", "token_expires_at", "live_check_status",
+        *LIFECYCLE_COLUMNS,
     )
     selected = ", ".join(f"a.{postgres_store.quote_identifier(name)}" for name in fields)
     selected += (
@@ -110,6 +113,7 @@ def list_account_statuses(
         "deactivation_mail_checked_at", "deactivation_mail_received_at", "deactivation_mail_subject",
         "deactivation_mail_sender", "deactivation_mail_error",
         "last_password_auth_status", "last_auth_method", "live_checked_at",
+        "live_check_status", "live_check_error", "live_check_http_status", *TOKEN_PUBLIC_FIELDS,
     }
     items = []
     for raw in raw_rows:
@@ -120,6 +124,7 @@ def list_account_statuses(
         item["has_account_password"] = row.get("has_account_password") is True
         item["last_password_auth_status"] = password_auth_status(row)
         item["email_invalid"] = row.get("email_invalid") is True
+        item.update(public_token_projection(row))
         # 状态读取同时提供封号扫描展示事实，显式空值清除上一轮标题和错误。
         for key in ("deactivation_mail_scan_status", "deactivation_mail_detected",
                     "deactivation_mail_checked_at", "deactivation_mail_received_at",

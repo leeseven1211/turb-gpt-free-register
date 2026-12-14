@@ -208,7 +208,8 @@ class CountryPlanCheckTests(PostgresTestCase):
         self.assertTrue(db.claim_account_plan_check(acc_id=self.account_id))
         self.execute({"JP": {"ok": False, "http_status": 401, "token_expired": True, "error": "AT已失效"}}, ["JP"])
         account = db.get_account(self.account_id)
-        self.assertTrue(account["token_expired"])
+        self.assertIsNot(True, account.get("token_expired"))
+        self.assertEqual("invalid_401", account["token_state"])
         self.assertEqual("free_trial", account["plan_check_country_results"][0]["result"]["plus_promo_kind"])
 
     def test_retry_without_response_does_not_reuse_previous_token_expiration_evidence(self):

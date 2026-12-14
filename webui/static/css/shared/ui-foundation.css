@@ -1448,6 +1448,12 @@ main:has(> #tab-accounts[data-module-view="tasks"]:not(.hidden)) {
   background: #eefbf8;
 }
 
+.accounts-table-v2 .acc-v2-token-state.is-unverified {
+  color: #6d6790;
+  border-color: #d8d2eb;
+  background: #f7f5fc;
+}
+
 .accounts-table-v2 .acc-v2-token-state.is-expired {
   color: #ad6800;
   border-color: #ffd591;

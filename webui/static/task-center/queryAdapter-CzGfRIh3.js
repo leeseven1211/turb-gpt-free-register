@@ -115,6 +115,7 @@ var o = { class: "list-filter-option" }, s = [
 			type: "multi",
 			values: [
 				"has",
+				"unverified",
 				"none",
 				"expired",
 				"invalid_401",
@@ -125,6 +126,7 @@ var o = { class: "list-filter-option" }, s = [
 			group: "account_token",
 			order: [
 				"has",
+				"unverified",
 				"expired",
 				"invalid_401",
 				"invalid_403",
@@ -133,6 +135,7 @@ var o = { class: "list-filter-option" }, s = [
 			],
 			labels: {
 				has: "正常",
+				unverified: "待验证",
 				none: "无 Token",
 				expired: "过期",
 				invalid_401: "失效 · 401",
