@@ -16,13 +16,20 @@ def raw_expression(node, aliases):
 
 
 def wrapper_error(node, tainted=None):
-    tainted = set() if tainted is None else tainted
+    if tainted is None:
+        from .contracts import RAW_NAMES
+        tainted = set(RAW_NAMES) | {"session"}
     fields = set()
     for member in node.body:
         if isinstance(member, ast.FunctionDef) and member.name == "__init__":
             for item in ast.walk(member):
-                if isinstance(item, ast.Assign) and isinstance(item.value, ast.Name) and item.value.id in tainted:
+                if isinstance(item, ast.Assign) and raw_expression(item.value, tainted):
                     fields.update(target.attr for target in item.targets if isinstance(target, ast.Attribute))
+    for _ in range(4):
+        for member in node.body:
+            if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(isinstance(decorator, ast.Name) and decorator.id == "property" for decorator in member.decorator_list):
+                if any(isinstance(item, ast.Return) and isinstance(item.value, ast.Attribute) and item.value.attr in fields for item in ast.walk(member)):
+                    fields.add(member.name)
     for member in node.body:
         if not isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -145,4 +152,65 @@ def finite_guard_names(root, module, declaration):
         for branch in node.body:
             for value in ast.walk(branch):
                 result.setdefault(id(value), set()).add(name)
+    return result
+
+
+@lru_cache(maxsize=4096)
+def finite_member(root, full, member):
+    from .symbols import canonical, declarations
+    if member.startswith('_'):
+        return False
+    target, function = canonical(root, full)
+    module = target.rpartition('.')[0]
+    bindings = declarations(root, module)
+    candidates = [function] if isinstance(function, ast.ClassDef) else []
+    if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        for value in ast.walk(function):
+            if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+                origin = bindings.get(value.func.id)
+                _, node = canonical(root, origin if isinstance(origin, str) else module + '.' + value.func.id)
+                if isinstance(node, ast.ClassDef):
+                    candidates.append(node)
+    return bool(candidates) and all(wrapper_error(node) is None for node in candidates) and any(
+        isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == member
+        for node in candidates for item in node.body)
+
+
+@lru_cache(maxsize=4096)
+def finite_type(root, full, visiting=()):
+    from .symbols import canonical, declarations
+    if full in visiting:
+        return False
+    target, node = canonical(root, full)
+    if not isinstance(node, ast.ClassDef) or wrapper_error(node):
+        return False
+    bindings = declarations(root, target.rpartition('.')[0])
+    for base in node.bases:
+        if isinstance(base, ast.Name) and base.id == 'object':
+            continue
+        if not isinstance(base, ast.Name):
+            return False
+        value = bindings.get(base.id)
+        reference = value if isinstance(value, str) else target.rpartition('.')[0] + '.' + base.id
+        if not finite_type(root, reference, (*visiting, full)):
+            return False
+    return True
+
+
+def finite_annotations(root, module, function):
+    from .symbols import assignment_reference
+    if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return set()
+    result = set()
+    for argument in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs):
+        annotation = argument.annotation
+        if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+            try:
+                annotation = ast.parse(annotation.value, mode='eval').body
+            except SyntaxError:
+                continue
+        if isinstance(annotation, (ast.Name, ast.Attribute)):
+            reference = assignment_reference(root, module, annotation)
+            if reference and finite_type(root, reference):
+                result.add(argument.arg)
     return result

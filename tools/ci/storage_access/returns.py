@@ -4,7 +4,7 @@ from __future__ import annotations
 import ast
 from functools import lru_cache
 
-from .catalog_flow import constructor_taint, finite_guard_names, raw_expression, wrapper_error
+from .catalog_flow import constructor_taint, finite_annotations, finite_guard_names, raw_expression, wrapper_error
 from .contracts import DRIVERS, RAW_NAMES
 from .symbols import canonical, declarations
 
@@ -27,7 +27,7 @@ def raw_result(root, full, depth=0):
             bindings.update({alias.asname or alias.name: origin + "." + alias.name for alias in item.names})
         elif isinstance(item, ast.Import):
             bindings.update({alias.asname or alias.name.split(".")[0]: alias.name if alias.asname else alias.name.split(".")[0] for alias in item.names})
-    raw = set(RAW_NAMES)
+    raw = set(RAW_NAMES) - finite_annotations(root, module, node)
     guarded = finite_guard_names(root, module, node)
 
     def reference(expression):

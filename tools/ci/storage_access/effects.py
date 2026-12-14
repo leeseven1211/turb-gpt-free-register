@@ -8,11 +8,15 @@ from .contracts import DRIVERS, RAW_METHODS, RAW_NAMES, SQL_NAMES
 from .symbols import canonical, declarations
 
 ERRORS = {"Error", "DatabaseError", "InterfaceError", "OperationalError", "IntegrityError", "ProgrammingError",
-          "InternalError", "DataError", "NotSupportedError", "Warning", "PoolTimeout", "TooManyRequests"}
+          "InternalError", "DataError", "NotSupportedError", "Warning", "PoolTimeout", "TooManyRequests",
+          "UniqueViolation", "SerializationFailure", "DeadlockDetected", "LockNotAvailable", "QueryCanceled",
+          "UndefinedTable", "UndefinedColumn", "DuplicateTable", "DuplicateColumn", "InvalidSchemaName",
+          "InsufficientPrivilege", "ConnectionException", "ConnectionFailure", "AdminShutdown",
+          "ForeignKeyViolation", "CheckViolation", "NotNullViolation", "InvalidTextRepresentation"}
 
 
 def exception_symbol(name):
-    return name.split(".")[0] in DRIVERS and (".errors." in name or name.rsplit(".", 1)[-1] in ERRORS)
+    return name.split(".")[0] in DRIVERS and name.rsplit(".", 1)[-1] in ERRORS
 
 
 @lru_cache(maxsize=8192)

@@ -9,7 +9,7 @@ from .contracts import COMPAT, DRIVERS, GENERIC, RAW_METHODS, RAW_NAMES, SQL_NAM
 from .flow import Flow
 from .effects import pure_storage_symbol
 from .choices import function_choices
-from .catalog_flow import finite_parameter, unit_adapter
+from .catalog_flow import finite_annotations, finite_member, finite_parameter, unit_adapter
 from .model import Finding, fingerprint
 from .offline import MOCKS, deferred_patches, mutation_target, offline_class, patch_target
 from .symbols import COMPAT_TARGETS, PublicSymbols, canonical, returned_module
@@ -149,6 +149,8 @@ class Scanner(Flow, ast.NodeVisitor):
         self.deferred = deferred_patches(self, node) if self.testing else {}
         positional = [*node.args.posonlyargs, *node.args.args]
         defaults = [None] * (len(positional) - len(node.args.defaults)) + list(node.args.defaults)
+        module = self.path.removesuffix(".py").replace("/", ".")
+        typed = finite_annotations(self.root, module, node)
         absent = {arg.arg for arg, default in [*zip(positional, defaults), *zip(node.args.kwonlyargs, node.args.kw_defaults)] if isinstance(default, ast.Constant) and default.value is None}
         for argument in (*positional, *node.args.kwonlyargs):
             self.aliases.pop(argument.arg, None)
@@ -156,6 +158,8 @@ class Scanner(Flow, ast.NodeVisitor):
                 self.kinds.pop(argument.arg, None)
             if argument.arg in absent:
                 self.kinds[argument.arg] = "value"
+            if argument.arg in typed:
+                self.kinds[argument.arg] = "unit"
             module = self.path.removesuffix(".py").replace("/", ".")
             if not self.testing and argument.arg in RAW_NAMES and finite_parameter(self.root, module + "." + node.name, argument.arg, self.public):
                 self.kinds[argument.arg] = "unit"
@@ -213,8 +217,10 @@ class Scanner(Flow, ast.NodeVisitor):
             self.check_symbol(node, name)
             if node.attr in RAW_METHODS and (kind == "raw" or kind == "unknown" and isinstance(node.value, ast.Name) and node.value.id in RAW_NAMES):
                 self.add(node, "raw-db-handle")
-            if kind == "unit" and node.attr in RAW_METHODS | {"_db", "_connection", "_conn", "connection", "raw", "session"}:
-                self.add(node, "raw-db-handle")
+            if kind == "unit" and (node.attr.startswith("_") or node.attr in RAW_METHODS | {"connection", "raw", "session"}):
+                base = self.resolve(node.value).removesuffix("()")
+                if node.attr.startswith("_") or not finite_member(self.root, base, node.attr):
+                    self.add(node, "raw-db-handle")
         self.generic_visit(node)
 
     def visit_Call(self, node):

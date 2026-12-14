@@ -111,3 +111,75 @@ def test_current_immutable_value_catalog_entries():
         'core.storage.registration': ['TERMINAL_RUN_STATUSES'],
     }
     assert generate(root, catalog)[1] == []
+
+
+def test_private_mangled_handle_on_public_unit_is_not_an_escape(tmp_path):
+    import json
+    from tools.ci.storage_access import scan
+    write(tmp_path, 'class Work:\n def read(self):\n  return {}\ndef scope():\n yield Work()\n', 'core/storage/sample.py')
+    folder = tmp_path / 'tools/ci/storage_access'
+    folder.mkdir(parents=True)
+    (folder / 'public_api.json').write_text(json.dumps({'modules': {'core.storage.sample': ['scope']}}))
+    write(tmp_path, 'from core.storage.sample import scope\nwith scope() as work:\n work._Work__connection.execute(statement)\n')
+    assert any(item.rule == 'raw-db-handle' for item in scan(tmp_path))
+
+
+def test_raw_property_chain_on_returned_wrapper_remains_forbidden(tmp_path):
+    source = 'class Wrapped:\n def __init__(self, connection):\n  self.__hidden = connection\n @property\n def _handle(self):\n  return self.__hidden\n def expose(self):\n  return self._handle\ndef scope():\n with pg.connect() as conn:\n  return Wrapped(conn)\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    with pytest.raises(CatalogError):
+        generate(tmp_path, {'core.storage.sample': ['scope']})
+
+
+def test_public_class_cannot_reexport_raw_cursor_property(tmp_path):
+    write(tmp_path, 'class Wrapped:\n def __init__(self, connection):\n  self._cursor = connection.cursor()\n @property\n def handle(self):\n  return self._cursor\n', 'core/storage/sample.py')
+    with pytest.raises(CatalogError):
+        generate(tmp_path, {'core.storage.sample': ['Wrapped']})
+
+
+def test_explicit_finite_business_commit_is_not_generic_commit(tmp_path):
+    import json
+    from tools.ci.storage_access import scan
+    source = 'class Archive:\n def commit(self, days):\n  return {"days": days}\ndef piece():\n return Archive()\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    folder = tmp_path / 'tools/ci/storage_access'
+    folder.mkdir(parents=True)
+    (folder / 'public_api.json').write_text(json.dumps({'modules': {'core.storage.sample': ['piece']}}))
+    write(tmp_path, 'from core.storage.sample import piece\nartifact = piece()\nartifact.commit(7)\n')
+    assert scan(tmp_path) == []
+
+
+def test_explicit_error_identity_and_error_tuple_are_values_not_driver_access(tmp_path):
+    source = 'from psycopg.errors import SerializationFailure as Conflict, DeadlockDetected\nRetryWaveConflict = Conflict\nRETRYABLE = (Conflict, DeadlockDetected)\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    catalog = {'core.storage.sample': ['RetryWaveConflict', 'RETRYABLE']}
+    assert generate(tmp_path, catalog)[1] == []
+    write(tmp_path, 'from psycopg.errors import lookup\nLOOKUP = lookup\n', 'core/storage/sample.py')
+    from tools.ci.storage_access.symbols import clear_caches
+    clear_caches()
+    with pytest.raises(CatalogError):
+        generate(tmp_path, {'core.storage.sample': ['LOOKUP']})
+
+
+def test_current_retry_error_aliases_are_values():
+    root = Path(__file__).resolve().parents[2]
+    assert generate(root, {'core.storage.operations.retry_work': ['RetryWaveConflict'],
+                           'core.storage.operations.errors': ['RETRYABLE_ROLLBACKS']})[1] == []
+
+
+def test_annotated_finite_work_is_distinct_from_raw_connection_parameter(tmp_path):
+    source = 'class Work:\n def __init__(self, connection):\n  self.__handle = connection\n def lock_admission(self, schema=None):\n  return None\ndef admission_lock(conn: Work, *, schema=None):\n conn.lock_admission(schema=schema)\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    assert generate(tmp_path, {'core.storage.sample': ['admission_lock']})[1] == []
+    write(tmp_path, source.replace('conn: Work', 'conn'), 'core/storage/sample.py')
+    from tools.ci.storage_access.symbols import clear_caches
+    clear_caches()
+    with pytest.raises(CatalogError):
+        generate(tmp_path, {'core.storage.sample': ['admission_lock']})
+
+
+def test_typed_work_with_generic_raw_base_does_not_gain_finite_annotation(tmp_path):
+    source = 'class Base:\n def execute(self, sql):\n  return sql\nclass Work(Base):\n pass\ndef admission_lock(conn: Work):\n conn.execute(statement)\n'
+    write(tmp_path, source, 'core/storage/sample.py')
+    with pytest.raises(CatalogError):
+        generate(tmp_path, {'core.storage.sample': ['admission_lock']})

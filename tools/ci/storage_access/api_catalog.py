@@ -5,8 +5,9 @@ import ast
 from pathlib import Path
 
 from .contracts import DRIVERS, GENERIC, RAW_NAMES, forbidden
-from .catalog_flow import constructor_taint, finite_guard_names, raw_expression, unit_adapter, unit_factory, wrapper_error
+from .catalog_flow import constructor_taint, finite_annotations, finite_guard_names, raw_expression, unit_adapter, unit_factory, wrapper_error
 from .returns import raw_result
+from .effects import exception_symbol
 
 
 class CatalogError(ValueError):
@@ -18,6 +19,8 @@ from .symbols import canonical, declarations, module_source, relative_module
 
 def check_symbol(root: Path, module: str, name: str, seen=None):
     full = module + "." + name
+    if seen and exception_symbol(full):
+        return
     declaration = declarations(root, module).get(name)
     metadata = isinstance(declaration, ast.ClassDef) and not any(part in {"orm", "models", "record_tables", "record_schema", "record_rows", "records", "postgres"} for part in module.split(".")) and any(
         isinstance(decorator, ast.Name) and decorator.id == "dataclass" or isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Name) and decorator.func.id == "dataclass"
@@ -37,6 +40,8 @@ def check_symbol(root: Path, module: str, name: str, seen=None):
             origin, _, symbol = target.rpartition(".")
             return check_symbol(root, origin, symbol, seen)
     if isinstance(declaration, str):
+        if exception_symbol(declaration):
+            return
         origin, _, symbol = declaration.rpartition(".")
         if not origin.startswith("core.storage."):
             raise CatalogError(f"公开 API 不是领域接口：{full}")
@@ -45,6 +50,8 @@ def check_symbol(root: Path, module: str, name: str, seen=None):
         if not constant_value(root, module, declaration):
             raise CatalogError(f"公开 API 常量含数据库能力：{full}")
         return
+    if isinstance(declaration, ast.ClassDef):
+        inspect_wrapper(root, full, declaration)
     if raw_result(root, full):
         raise CatalogError(f"公开 API 返回原始句柄：{full}")
     arguments = declaration.args if isinstance(declaration, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
@@ -52,10 +59,11 @@ def check_symbol(root: Path, module: str, name: str, seen=None):
         positional = [*arguments.posonlyargs, *arguments.args]
         defaults = [None] * (len(positional) - len(arguments.defaults)) + list(arguments.defaults)
         pairs = [*zip(positional, defaults), *zip(arguments.kwonlyargs, arguments.kw_defaults)]
-        if any(arg.arg in RAW_NAMES and not (isinstance(default, ast.Constant) and default.value is None)
+        typed = finite_annotations(root, module, declaration)
+        if any(arg.arg in RAW_NAMES - typed and not (isinstance(default, ast.Constant) and default.value is None)
                for arg, default in pairs) and not unit_adapter(root, full):
             raise CatalogError(f"公开 API 接收原始句柄：{full}")
-    aliases = set() if unit_adapter(root, full) else set(RAW_NAMES)
+    aliases = set() if unit_adapter(root, full) else set(RAW_NAMES) - finite_annotations(root, module, declaration)
     guarded = finite_guard_names(root, module, declaration)
     bindings = {name: value for name, value in declarations(root, module).items() if isinstance(value, str)}
     parameters = {arg.arg for arg in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)} if arguments else set()
@@ -155,9 +163,17 @@ def constant_value(root, module, value, seen=None):
         reference = assignment_reference(root, module, value)
         if reference in seen:
             return False
+        if exception_symbol(reference):
+            return True
         target, actual = canonical(root, reference)
+        if exception_symbol(target):
+            return True
         origin = target.rpartition(".")[0]
         return actual is not None and constant_value(root, origin, actual, seen | {reference})
+    if isinstance(value, (ast.Tuple, ast.List, ast.Set)):
+        return all(constant_value(root, module, item, seen) for item in value.elts)
+    if isinstance(value, ast.Dict):
+        return all(constant_value(root, module, item, seen) for item in [*value.keys, *value.values] if item is not None)
     if isinstance(value, ast.BinOp) and isinstance(value.op, (ast.Sub, ast.BitOr, ast.BitAnd, ast.BitXor)):
         return constant_value(root, module, value.left, seen) and constant_value(root, module, value.right, seen)
     if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in {"frozenset", "tuple", "list", "set"}:

@@ -42,9 +42,9 @@ def _scan(root: Path) -> list[Finding]:
     raw_result.cache_clear()
     from .choices import function_choices
     function_choices.cache_clear()
-    from .catalog_flow import finite_parameter, unit_adapter, unit_factory
+    from .catalog_flow import finite_member, finite_parameter, finite_type, unit_adapter, unit_factory
     from .offline import offline_class
-    for cached in (finite_parameter, unit_adapter, unit_factory, offline_class):
+    for cached in (finite_member, finite_parameter, finite_type, unit_adapter, unit_factory, offline_class):
         cached.cache_clear()
     apis = load_apis(root)
     public = PublicSymbols(root, apis)
