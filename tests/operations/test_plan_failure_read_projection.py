@@ -2,9 +2,9 @@
 from unittest.mock import MagicMock, patch
 
 from core import account_task_store
-from core.storage import postgres
 from core.storage.operations import store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import operations_result_facts as fixture
 
 
 class PlanFailureReadProjectionTests(PostgresTestCase):
@@ -44,9 +44,7 @@ class PlanFailureReadProjectionTests(PostgresTestCase):
         self.assertEqual("token_http_401", detail["runs"][0]["result_summary"]["country_failures"][0]["code"])
         progress = store.get_run_progress(int(task["id"]), second_id)
         self.assertEqual(current, progress["failure"]["country_failures"])
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT result_summary FROM {store._table('operation_runs')} WHERE id=%s", (second_id,))
-            self.assertNotIn("country_failures", cur.fetchone()[0] or {})
+        self.assertNotIn("country_failures", fixture.raw_run_summary(second_id) or {})
 
     def test_multiple_tasks_restore_their_own_latest_failure(self):
         expected = {}

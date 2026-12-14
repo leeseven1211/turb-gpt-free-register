@@ -1,8 +1,6 @@
 """多个历史批次的即时统计必须集合计算，保持原状态优先级。"""
-from unittest.mock import patch
-
-from core.storage.operations import projection, store
-from core.storage.operations.bulk_retry_projection import refresh_batches_many
+from core.storage.operations import store
+from tests.storage_support import bulk_batch_projection as fixture
 from tests.support_pg import PostgresTestCase
 
 
@@ -22,119 +20,76 @@ class RetryBatchProjectionTests(PostgresTestCase):
         return output
 
     def test_twenty_batches_have_bounded_sql(self):
-        from psycopg import Cursor
         fixtures = self.batches(20)
-        statements = []
-        execute = Cursor.execute
-
-        def measured(cursor, query, params=None, **kwargs):
-            statements.append(str(query))
-            return execute(cursor, query, params, **kwargs)
-
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='failed'")
-            with patch.object(Cursor, "execute", measured):
-                refresh_batches_many(cur, [batch_id for batch_id, _ in fixtures])
-            cur.execute(f"SELECT status,failed_count FROM {store._table('operation_batches')} ORDER BY id")
-            self.assertEqual([dict(row) for row in cur.fetchall()],
+        with fixture.batch_projection_scope():
+            fixture.set_task_statuses([(task_id, "failed") for _, task_id in fixtures])
+            measured = fixture.refresh_statistics([batch_id for batch_id, _ in fixtures])
+            self.assertEqual([{"status": row["status"], "failed_count": row["failed_count"]}
+                              for row in fixture.batch_statistics()],
                              [{"status": "failed", "failed_count": 1}] * 20)
-        self.assertLessEqual(len(statements), 5, f"{len(statements)} SQL")
+            self.assertLessEqual(measured["statement_count"], 5, f"{measured['statement_count']} SQL")
 
     def test_status_counts_root_child_and_completion_match_original(self):
         fixtures = self.batches(13)
         statuses = ["queued", "running", "success", "partial_success", "failed",
                     "deactivated", "unsupported", "attention_required", "interrupted",
                     "request_unknown", "manual_reconcile", "stopped", "cancelled"]
-        with store._connect() as conn, conn.cursor() as cur:
-            for (_, task_id), status in zip(fixtures, statuses, strict=True):
-                cur.execute(f"UPDATE {store._table('operation_tasks')} SET status=%s WHERE id=%s", (status, task_id))
-            projection._refresh_batches(cur, [batch_id for batch_id, _ in fixtures])
-            cur.execute(f"""SELECT id,status,queued_count,running_count,success_count,partial_count,
-                failed_count,attention_count,stopped_count,cancelled_count,
-                completed_at IS NOT NULL AS completed FROM {store._table('operation_batches')} ORDER BY id""")
-            expected = [dict(row) for row in cur.fetchall()]
-            cur.execute(f"UPDATE {store._table('operation_batches')} SET status='queued',completed_at=NULL")
-            refresh_batches_many(cur, [batch_id for batch_id, _ in fixtures])
-            cur.execute(f"""SELECT id,status,queued_count,running_count,success_count,partial_count,
-                failed_count,attention_count,stopped_count,cancelled_count,
-                completed_at IS NOT NULL AS completed FROM {store._table('operation_batches')} ORDER BY id""")
-            self.assertEqual([dict(row) for row in cur.fetchall()], expected)
+        with fixture.batch_projection_scope():
+            fixture.set_task_statuses([(task_id, status) for (_, task_id), status in zip(fixtures, statuses, strict=True)])
+            batch_ids = [batch_id for batch_id, _ in fixtures]
+            fixture.refresh_statistics(batch_ids, original=True)
+            expected = fixture.batch_statistics()
+            fixture.reset_batch_completions()
+            fixture.refresh_statistics(batch_ids)
+            self.assertEqual(fixture.batch_statistics(), expected)
 
     def test_latest_child_status_and_skipped_count_keep_original_precedence(self):
         fixtures = self.batches(4)
-        with store._connect() as conn, conn.cursor() as cur:
+        with fixture.batch_projection_scope():
+            fixture.set_task_statuses([(task_id, "success") for _, task_id in fixtures])
             for index, (batch_id, task_id) in enumerate(fixtures):
-                cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='success' WHERE id=%s", (task_id,))
                 if index < 3:
-                    child = store.create_runtime_task(task_type="twofa_setup", account_id=None,
-                        email=f"child-{index}@example.test", batch_id=batch_id, parent_task_id=task_id, conn=conn)
-                    cur.execute(f"""UPDATE {store._table('operation_tasks')}
-                        SET status=%s,root_task_id=%s WHERE id=%s""",
-                        (("failed", "queued", "waiting")[index], task_id, child["id"]))
-                    cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='success' WHERE id=%s", (task_id,))
+                    fixture.add_child_status(batch_id, task_id, child_status=("failed", "queued", "waiting")[index],
+                                             email=f"child-{index}@example.test")
                 else:
-                    cur.execute(f"UPDATE {store._table('operation_batches')} SET skipped_count=1 WHERE id=%s", (batch_id,))
-            refresh_batches_many(cur, [batch_id for batch_id, _ in fixtures])
-            cur.execute(f"SELECT status FROM {store._table('operation_batches')} ORDER BY id")
-            self.assertEqual([row["status"] for row in cur.fetchall()],
+                    fixture.set_skipped_count(batch_id, 1)
+            fixture.refresh_statistics([batch_id for batch_id, _ in fixtures])
+            self.assertEqual([row["status"] for row in fixture.batch_statistics()],
                              ["partial_success", "queued", "running", "partial_success"])
 
     def test_empty_and_missing_batches_keep_queued_without_completion(self):
         batch = store.create_runtime_batch(batch_type="twofa_setup", title="empty", requested_count=0)
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_batches')} SET status='failed',completed_at=now()")
-            refresh_batches_many(cur, [batch["id"], batch["id"], 999999])
-            cur.execute(f"""SELECT status,completed_at,queued_count,failed_count
-                FROM {store._table('operation_batches')} WHERE id=%s""", (batch["id"],))
-            self.assertEqual(dict(cur.fetchone()), {"status": "queued", "completed_at": None,
-                                                   "queued_count": 0, "failed_count": 0})
+        with fixture.batch_projection_scope():
+            fixture.reset_batch_completions(status="failed", completed=True)
+            fixture.refresh_statistics([batch["id"], batch["id"], 999999])
+            row = fixture.batch_state(batch["id"])
+            self.assertEqual({key: row[key] for key in ("status", "completed_at", "queued_count", "failed_count")},
+                             {"status": "queued", "completed_at": None, "queued_count": 0, "failed_count": 0})
 
     def test_managed_batch_counts_are_left_to_managed_outbox_projection(self):
         from core.storage.operations import bulk
         bulk.reset_ready()
         bulk.init()
         batch_id, task_id = self.batches(1)[0]
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='failed' WHERE id=%s", (task_id,))
-            # 控制表字段由真实批次契约要求；这里仅制造已存在控制记录的过滤条件。
-            cur.execute(f"""INSERT INTO {store._table('operation_selections')}
-                (selection_kind,request_key,request_hash,query_version,query_spec,action_key,
-                 action_version,parameters_hash,config_revision,status,total_count,selected_at,expires_at)
-                VALUES ('explicit_ids','test-managed-selection','hash',1,'{{}}'::jsonb,'plan_check',
-                    1,'hash','12','ready',0,now(),now()+interval '1 hour')
-                RETURNING id""")
-            selection_id = cur.fetchone()["id"]
-            cur.execute(f"""INSERT INTO {store._table('operation_batch_controls')}
-                (batch_id,manager_version,selection_id,action_key,action_version,result_version,
-                 parameters,config_snapshot,config_revision,request_key,request_hash,state,desired_workers,counts)
-                VALUES (%s,1,%s,'plan_check',1,1,'{{}}'::jsonb,'{{}}'::jsonb,'12',
-                    'test-managed-control','hash','active',1,'{{}}'::jsonb)""", (batch_id, selection_id))
-            refresh_batches_many(cur, [batch_id])
-            cur.execute(f"SELECT status,failed_count FROM {store._table('operation_batches')} WHERE id=%s", (batch_id,))
-            self.assertEqual(dict(cur.fetchone()), {"status": "queued", "failed_count": 0})
+        with fixture.batch_projection_scope():
+            fixture.set_task_statuses([(task_id, "failed")])
+            fixture.add_managed_control(batch_id)
+            fixture.refresh_statistics([batch_id])
+            row = fixture.batch_state(batch_id)
+            self.assertEqual({key: row[key] for key in ("status", "failed_count")},
+                             {"status": "queued", "failed_count": 0})
 
     def test_five_hundred_and_one_batch_ids_are_split_before_queries(self):
-        from psycopg import Cursor
         fixtures = self.batches(1)
-        observed = []
-        execute = Cursor.execute
-
-        def measured(cursor, query, params=None, **kwargs):
-            for parameter in params or ():
-                if isinstance(parameter, list):
-                    observed.append(len(parameter))
-            return execute(cursor, query, params, **kwargs)
-
-        with store._connect() as conn, conn.cursor() as cur, patch.object(Cursor, "execute", measured):
-            refresh_batches_many(cur, [fixtures[0][0], *range(10000, 10500)])
-        self.assertEqual(max(observed), 500)
-        self.assertIn(1, observed)
+        with fixture.batch_projection_scope():
+            measured = fixture.refresh_statistics([fixtures[0][0], *range(10000, 10500)])
+            self.assertEqual(max(measured["parameter_sizes"]), 500)
+            self.assertIn(1, measured["parameter_sizes"])
 
     def test_historical_negative_skipped_count_still_counts_as_nonzero(self):
         batch = store.create_runtime_batch(batch_type="twofa_setup", title="historical", requested_count=0)
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_batches')} SET skipped_count=-1 WHERE id=%s", (batch["id"],))
-            refresh_batches_many(cur, [batch["id"]])
-            cur.execute(f"SELECT status,completed_at IS NOT NULL AS completed FROM {store._table('operation_batches')} WHERE id=%s",
-                        (batch["id"],))
-            self.assertEqual(dict(cur.fetchone()), {"status": "failed", "completed": True})
+        with fixture.batch_projection_scope():
+            fixture.set_skipped_count(batch["id"], -1)
+            fixture.refresh_statistics([batch["id"]])
+            row = fixture.batch_state(batch["id"])
+            self.assertEqual({key: row[key] for key in ("status", "completed")}, {"status": "failed", "completed": True})

@@ -10,6 +10,7 @@ from psycopg import Cursor
 from core.storage import records
 from core.storage.operations import bulk, bulk_submission, cancellation, common, legacy_task_store, schema
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class CancellationChunkBoundsTests(PostgresTestCase):
@@ -198,7 +199,7 @@ class CancellationChunkBoundsTests(PostgresTestCase):
         for stage in ("cancel", "release", "managed"):
             with self.subTest(stage=stage):
                 runs, accounts, targets = self.managed_runs(501)
-                note_id = records.insert_row(records.ACCOUNTS, {"email": f"note-{uuid.uuid4().hex}@example.test"})
+                note_id = record_fixtures.create_account({"email": f"note-{uuid.uuid4().hex}@example.test"})
                 execute = Cursor.execute
                 writes = 0
 

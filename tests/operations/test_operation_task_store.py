@@ -9,6 +9,7 @@ from core.storage import registration
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 from tests.operations.support_operation_store import OperationStoreFixture
+from tests.storage_support import record_fixtures
 
 
 class OperationSchemaMigrationTests(PostgresTestCase):
@@ -19,15 +20,15 @@ class OperationSchemaMigrationTests(PostgresTestCase):
         operation_task_store.init()
 
     def test_new_process_reuses_migration_for_same_settlement_domain(self):
-        new_account_id = record_store.insert_row(record_store.ACCOUNTS, {"email": "new@example.test"})
-        self.assertIsNone(record_store.get_row(record_store.ACCOUNTS, new_account_id)["codex_execution_status"])
+        new_account_id = record_fixtures.create_account({"email": "new@example.test"})
+        self.assertIsNone(record_fixtures.snapshot_account(new_account_id)["codex_execution_status"])
         with (
             patch.object(operation_schema, "_READY_KEY", ""),
             patch.object(settlements, "initialize_schema", wraps=settlements.initialize_schema) as initialize,
         ):
             operation_task_store.init()
             initialize.assert_not_called()
-        account = record_store.get_row(record_store.ACCOUNTS, new_account_id)
+        account = record_fixtures.snapshot_account(new_account_id)
         self.assertEqual(account["codex_execution_status"], "empty")
         self.assertEqual(account["codex_credential_state"], "none")
 

@@ -6,6 +6,7 @@ from core.bulk_operations import adapters, service
 from core.storage import records
 from core.storage.operations import bulk
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class WorkerLifecycleTests(TestCase):
@@ -127,7 +128,7 @@ class SelectionWorkerRoutingTests(TestCase):
 
 class SelectionWorkerTests(PostgresTestCase):
     def test_selection_logs_correlate_admission_and_freeze(self):
-        account_id = self.seed(records.ACCOUNTS, [{"email": "worker-timing@example.test"}])[0]
+        account_id = record_fixtures.seed_accounts([{"email": "worker-timing@example.test"}])[0]
         request_key = "worker-timing-acceptance"
         with self.assertLogs("core", level="INFO") as logs:
             selected = service.create_selection({
@@ -149,7 +150,7 @@ class SelectionWorkerTests(PostgresTestCase):
     def test_token_refresh_keeps_identity_projection_and_persists_real_preflight(self):
         bulk.reset_ready()
         bulk.init()
-        account_id = self.seed(records.ACCOUNTS, [{"email": "worker-preflight@example.test"}])[0]
+        account_id = record_fixtures.seed_accounts([{"email": "worker-preflight@example.test"}])[0]
         selected = bulk.create_selection(
             request_key="worker-identity-preflight", source={"kind": "ids", "ids": [account_id]},
             operation_key="token_refresh", config_revision="test-v1",
@@ -175,7 +176,7 @@ class SelectionWorkerTests(PostgresTestCase):
     def test_plan_check_database_policy_persists_preflight_without_python_callback(self):
         bulk.reset_ready()
         bulk.init()
-        account_id = self.seed(records.ACCOUNTS, [{"email": "worker-plan-policy@example.test"}])[0]
+        account_id = record_fixtures.seed_accounts([{"email": "worker-plan-policy@example.test"}])[0]
         selected = bulk.create_selection(
             request_key="worker-plan-policy", source={"kind": "ids", "ids": [account_id]},
             operation_key="plan_check", config_revision="test-v1",

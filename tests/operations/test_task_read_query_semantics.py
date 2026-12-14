@@ -8,13 +8,13 @@ against saved-before code remains a separate benchmark responsibility.
 """
 from __future__ import annotations
 
-import json
 from unittest.mock import patch
 
 from core import account_task_store, operation_task_store
 from core.operations import query_service
 from core.operations.contracts import OperationQuery
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import operations_query_facts as fixture
 
 
 class TaskReadQuerySemanticsTests(PostgresTestCase):
@@ -28,51 +28,6 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
     def tearDown(self):
         self.schema_patch.stop()
 
-    def _seed_task(
-        self, label, *, task_type="read-facet-alpha", status="waiting",
-        target_status="success", stage="probe", runs=1, summary=None,
-        task_error=None, hidden=False, created_second=0,
-    ):
-        """Insert inert facts directly; do not invoke workers or mutate status.
-
-        When there are two Runs, the newest is success while the older remains
-        active. The task's last_run_id deliberately points at that terminal Run.
-        """
-        stamp = f"2026-10-15T00:00:{created_second:02d}+00:00"
-        with operation_task_store._connect() as conn, conn.cursor() as cur:
-            cur.execute(
-                f"""INSERT INTO {operation_task_store._table('operation_tasks')}
-                    (task_uuid,source_system,source_id,task_type,target_type,
-                     requested_action,status,target_status,current_stage,
-                     email_snapshot,error_message,created_at,updated_at,data)
-                    VALUES (%s,'native_operations',%s,%s,'account','read_test',
-                            %s,%s,%s,%s,%s,%s,%s,%s::jsonb) RETURNING id""",
-                (f"read-candidate-{label}", label, task_type, status, target_status,
-                 stage, f"{label}@example.test", task_error, stamp, stamp,
-                 json.dumps({"deleted_by_user": hidden, "synthetic": True})),
-            )
-            task_id = int(cur.fetchone()["id"])
-            run_ids = []
-            for run_no in range(1, runs + 1):
-                run_status = status if run_no == 1 else "success"
-                run_summary = summary if run_no == 1 else {"marker": "newest-terminal-only"}
-                cur.execute(
-                    f"""INSERT INTO {operation_task_store._table('operation_runs')}
-                        (run_uuid,task_id,run_no,source_system,source_id,status,
-                         progress_stage,result_summary,next_attempt_at,created_at)
-                        VALUES (%s,%s,%s,'native_operations',%s,%s,%s,%s::jsonb,
-                                '2099-01-01T00:00:00Z',%s) RETURNING id""",
-                    (f"read-candidate-{label}-{run_no}", task_id, run_no,
-                     f"{label}:{run_no}", run_status, stage,
-                     json.dumps(run_summary) if run_summary is not None else None, stamp),
-                )
-                run_ids.append(int(cur.fetchone()["id"]))
-            if run_ids:
-                cur.execute(
-                    f"UPDATE {operation_task_store._table('operation_tasks')} SET last_run_id=%s WHERE id=%s",
-                    (run_ids[-1], task_id),
-                )
-        return task_id, run_ids
 
     def _facets(self, response):
         # Stage labels are a separate presentation contract. Here the literal
@@ -82,26 +37,19 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
             for name, rows in response["facets"].items()
         }
 
-    def _facts(self):
-        with operation_task_store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT * FROM {operation_task_store._table('operation_tasks')} ORDER BY id")
-            tasks = [dict(row) for row in cur.fetchall()]
-            cur.execute(f"SELECT * FROM {operation_task_store._table('operation_runs')} ORDER BY id")
-            runs = [dict(row) for row in cur.fetchall()]
-        return tasks, runs
 
     def test_tasks_without_runs_keep_filtered_pages_public_status_and_zero_count(self):
-        ids = [self._seed_task(
+        ids = [fixture.create_query_task(
             f"norun-match-{n}", task_type="read-no-run", status="unknown",
             target_status="unknown", stage=None, runs=0,
             task_error="norun-result", created_second=n,
         )[0] for n in (1, 2, 3)]
-        self._seed_task(
+        fixture.create_query_task(
             "norun-match-hidden", task_type="read-no-run", status="unknown",
             target_status="unknown", stage=None, runs=0,
             task_error="norun-result", hidden=True, created_second=4,
         )
-        before = self._facts()
+        before = fixture.query_facts_snapshot()
         kwargs = dict(
             task_type="read-no-run", status="failed", target_status="failed",
             q="norun-match", result="norun-result", run_count="0", page_size=1,
@@ -127,19 +75,19 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
         self.assertEqual(3, beyond["total"])
         self.assertEqual([], beyond["items"])
         self.assertEqual(expected_facets, self._facets(beyond))
-        self.assertEqual(before, self._facts())
+        self.assertEqual(before, fixture.query_facts_snapshot())
 
     def test_public_target_and_result_search_use_current_run_summary(self):
-        partial_id, partial_runs = self._seed_task(
+        partial_id, partial_runs = fixture.create_query_task(
             "summary-partial", task_type="read-public-target", status="attention_required",
             target_status="unknown", stage="complete",
             summary={"marker": "summary-probe", "requested_status": " PARTIAL_SUCCESS "},
         )
-        failed_id, _ = self._seed_task(
+        failed_id, _ = fixture.create_query_task(
             "summary-failed", task_type="read-public-target", status="attention_required",
             target_status="unknown", stage="complete", summary={"marker": "summary-probe"},
         )
-        before = self._facts()
+        before = fixture.query_facts_snapshot()
         common = dict(q="summary-probe", result="summary-probe", include_batches=False)
         partial = query_service.list_operations(OperationQuery(
             status="partial_success", target_status="partial_success", **common,
@@ -162,18 +110,18 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
         self.assertEqual([], empty["items"])
         self.assertEqual({name: [] for name in ("task_type", "status", "target_status", "stage", "run_count")},
                          self._facets(empty))
-        self.assertEqual(before, self._facts())
+        self.assertEqual(before, fixture.query_facts_snapshot())
 
     def test_each_facet_excludes_only_its_dimension_under_simultaneous_filters(self):
         summary = {"marker": "facet-probe"}
-        base_id, base_runs = self._seed_task("facet-base", summary=summary)
-        self._seed_task("facet-type", task_type="read-facet-beta", summary=summary)
-        self._seed_task("facet-status", status="running", summary=summary)
-        self._seed_task("facet-target", target_status="failed", summary=summary)
-        self._seed_task("facet-stage", stage="other", summary=summary)
-        self._seed_task("facet-count", runs=2, summary=summary)
-        self._seed_task("facet-hidden", summary=summary, hidden=True)
-        before = self._facts()
+        base_id, base_runs = fixture.create_query_task("facet-base", summary=summary)
+        fixture.create_query_task("facet-type", task_type="read-facet-beta", summary=summary)
+        fixture.create_query_task("facet-status", status="running", summary=summary)
+        fixture.create_query_task("facet-target", target_status="failed", summary=summary)
+        fixture.create_query_task("facet-stage", stage="other", summary=summary)
+        fixture.create_query_task("facet-count", runs=2, summary=summary)
+        fixture.create_query_task("facet-hidden", summary=summary, hidden=True)
+        before = fixture.query_facts_snapshot()
         kwargs = dict(
             task_type="read-facet-alpha", status="waiting", target_status="success",
             stage="probe", q="facet-probe", result="facet-probe", include_batches=False,
@@ -192,13 +140,13 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
         multi = query_service.list_operations(OperationQuery(run_count="2", **kwargs))
         self.assertEqual(0, multi["total"])
         self.assertEqual([], multi["items"])
-        self.assertEqual(before, self._facts())
+        self.assertEqual(before, fixture.query_facts_snapshot())
 
     def test_long_type_selection_filters_rows_total_and_other_facets(self):
         selected = [f"read-type-{index}" for index in range(21)]
-        first, _ = self._seed_task("first", task_type=selected[0], status="success", runs=0)
-        last, _ = self._seed_task("last", task_type=selected[-1], status="failed", runs=0)
-        self._seed_task("outside", task_type="read-outside", status="queued", runs=0)
+        first, _ = fixture.create_query_task("first", task_type=selected[0], status="success", runs=0)
+        last, _ = fixture.create_query_task("last", task_type=selected[-1], status="failed", runs=0)
+        fixture.create_query_task("outside", task_type="read-outside", status="queued", runs=0)
 
         response = query_service.list_operations(OperationQuery(
             task_type=",".join(selected), include_batches=False,
@@ -210,28 +158,17 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
         self.assertCountEqual([("success", 1), ("failed", 1)], facets["status"])
 
     def test_public_running_fast_path_uses_latest_run_and_no_run_fallback(self):
-        excluded_id, excluded_runs = self._seed_task(
+        excluded_id, excluded_runs = fixture.create_query_task(
             "running-newer-queued", status="running", runs=2, created_second=1,
         )
-        active_id, _ = self._seed_task(
+        active_id, _ = fixture.create_query_task(
             "running-older-active", status="running", runs=2, created_second=2,
         )
-        no_run_id, _ = self._seed_task(
+        no_run_id, _ = fixture.create_query_task(
             "running-no-run", status="running", runs=0, created_second=3,
         )
-        with operation_task_store._connect() as conn, conn.cursor() as cur:
-            # Both active Runs participate in winner selection. Newer queued
-            # must exclude the older running Run from the running list.
-            cur.execute(
-                f"UPDATE {operation_task_store._table('operation_runs')} "
-                "SET status='queued' WHERE id=%s", (excluded_runs[1],),
-            )
-            # 最新 Run 已终态，即使旧 Run 仍在运行也不进入公开运行列表。
-            cur.execute(
-                f"UPDATE {operation_task_store._table('operation_tasks')} "
-                "SET status='failed' WHERE id=%s", (active_id,),
-            )
-        before = self._facts()
+        fixture.set_active_winner_states(excluded_runs[1], active_id)
+        before = fixture.query_facts_snapshot()
         expected = [(no_run_id, None, 0)]
         first = operation_task_store.list_tasks(
             status="running", public_status=True, include_facets=False,
@@ -258,4 +195,4 @@ class TaskReadQuerySemanticsTests(PostgresTestCase):
                     [(item["id"], item["last_run_id"], item["run_count"])
                      for item in result["items"]],
                 )
-        self.assertEqual(before, self._facts())
+        self.assertEqual(before, fixture.query_facts_snapshot())

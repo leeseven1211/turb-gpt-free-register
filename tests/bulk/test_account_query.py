@@ -3,6 +3,7 @@ from core.storage.accounts import query as query_compiler
 from core.accounts import query
 from core.storage import admin_repository as admin, records, postgres
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class AccountQueryTests(PostgresTestCase):
@@ -16,7 +17,7 @@ class AccountQueryTests(PostgresTestCase):
             ("2026-10-20T00:00:00", True, "none", "success"),
             ("2026-10-20T00:00:00", False, "free_trial", "success"),
         ]):
-            records.insert_row(records.ACCOUNTS, {"email": f"bulk-query-{n}@example.test", "created_at": created,
+            record_fixtures.create_account({"email": f"bulk-query-{n}@example.test", "created_at": created,
                 "updated_at": created, "archived": archived, "plus_promo_kind": promo,
                 "plan_check_status": status, "plan_check_ok": status == "success", "current_plan_type": "free",
                 "plan_last_success_at": created, "email_source": "outlook" if n % 2 else "generic_api"})
@@ -46,8 +47,8 @@ class AccountQueryTests(PostgresTestCase):
         self.assertEqual(query.query_hash(a), query.query_hash(b))
 
     def test_password_change_requirement_shares_list_and_bulk_scope_without_changing_saved_filter(self):
-        records.patch_row(records.ACCOUNTS, 1, {"last_password_auth_status": "change_required"})
-        records.patch_row(records.ACCOUNTS, 2, {"last_auth_error_code": "password_change_required", "password": "fixture-password"})
+        record_fixtures.update_account(1, {"last_password_auth_status": "change_required"})
+        record_fixtures.update_account(2, {"last_auth_error_code": "password_change_required", "password": "fixture-password"})
         self.assertEqual([2, 1], self._compare(filters={"password": "change_required"}))
         self.assertEqual([2], self._compare(filters={"password": "has"}))
         self.assertEqual([6, 4, 3, 1], self._compare(filters={"password": "none"}))
@@ -68,7 +69,7 @@ class AccountQueryTests(PostgresTestCase):
         ]
         ids = {}
         for name, source, promotion in fixtures:
-            ids[name] = records.insert_row(records.ACCOUNTS, {
+            ids[name] = record_fixtures.create_account({
                 "email": f"team-filter-{name}@example.test", "email_source": source,
                 "current_plan_type": "plus", "plus_promo_kind": "none",
                 "plan_check_status": "success", "account_promotions": [promotion],

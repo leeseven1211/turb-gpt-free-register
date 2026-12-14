@@ -9,6 +9,7 @@ from core.storage.operations import store
 from core.storage import postgres
 from psycopg.rows import dict_row
 from tests.operations.support_recovery_postgres import RecoveryPostgresFixture
+from tests.storage_support import record_fixtures
 
 
 if os.getenv("SETTLEMENT_DB_TESTS") == "1":
@@ -16,7 +17,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
         def test_deleted_stopped_task_releases_account_for_next_run_without_rewriting_result(self):
             from core.storage import records
 
-            account_id = self.seed(records.ACCOUNTS, [{"email": "stopped-lock@example.test"}])[0]
+            account_id = record_fixtures.seed_accounts([{"email": "stopped-lock@example.test"}])[0]
             old_task = store.create_runtime_task(
                 task_type="live_check", account_id=account_id,
                 email="stopped-lock@example.test", trigger="test")
@@ -154,7 +155,7 @@ if os.getenv("SETTLEMENT_DB_TESTS") == "1":
             from tests.bulk.test_bulk_storage import BulkStorageTests
             bulk.reset_ready()
             bulk.init()
-            account_id = records.insert_row(records.ACCOUNTS, {"email": "managed-recovery@example.test"})
+            account_id = record_fixtures.create_account({"email": "managed-recovery@example.test"})
             with patch("core.bulk_operations.catalog.capture_settings",
                        return_value={"config_revision": "test-v1", "effective_settings": {}}):
                 selection = bulk.create_selection(

@@ -1,7 +1,6 @@
 """套餐补查失败与已确认的 AT 刷新分别保留事实。"""
 from __future__ import annotations
 
-import json
 import tempfile
 import uuid
 from pathlib import Path
@@ -11,6 +10,8 @@ from core.operations import run_log
 from core.storage import records
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
+from tests.storage_support import operations_result_facts as fixture
 
 
 class PlanRefreshReceiptTests(PostgresTestCase):
@@ -25,7 +26,7 @@ class PlanRefreshReceiptTests(PostgresTestCase):
         operation.init()
 
     def make_run(self, *, task_type="plan_check", action="token_refresh", outcome="confirmed", old_run=False):
-        account_id = records.insert_row(records.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": f"receipt-{uuid.uuid4().hex}@example.test", "access_token": "synthetic-at",
         })
         task = operation.create_runtime_task(
@@ -109,8 +110,6 @@ class PlanRefreshReceiptTests(PostgresTestCase):
                 run_id, fence = self.make_run()
                 data = operation.get_run(run_id)["data"]
                 data["remote_receipt"]["detail"].pop(missing)
-                with operation._connect() as conn, conn.cursor() as cur:
-                    cur.execute(f"UPDATE {operation._table('operation_runs')} SET data=%s::jsonb WHERE id=%s",
-                                (json.dumps(data), run_id))
+                fixture.replace_run_receipt_data(run_id, data)
                 finished = self.finish(run_id, fence)
                 self.assertEqual("attention_required", finished["status"])

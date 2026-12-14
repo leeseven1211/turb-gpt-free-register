@@ -13,13 +13,14 @@ from core.bulk_operations import adapters
 from core.storage import records
 from core.storage.operations import bulk, bulk_control, bulk_runtime, store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class BulkControlCollectionTests(PostgresTestCase):
     def setUp(self):
         bulk.reset_ready()
         bulk.init()
-        self.seed(records.ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {"id": index, "email": f"control-{index}@example.test", "access_token": "isolated-value",
              "status": "success"} for index in range(1, 121)
         ])
@@ -86,12 +87,12 @@ class BulkControlCollectionTests(PostgresTestCase):
         records.patch_row(records.ACCOUNTS, 2, changes={"live_check_queued_at": "newer-queue"})
         records.patch_row(records.ACCOUNTS, 3, changes={"live_check_trigger": "auto"})
         self.measure(self.command(batch))
-        first = records.get_row(records.ACCOUNTS, 1)
+        first = record_fixtures.snapshot_account(1)
         self.assertEqual(first["live_check_status"], "cancelled")
         self.assertFalse(first["live_check_ok"])
         self.assertEqual(first["live_check_error"], "批量任务取消未开始")
-        self.assertEqual(records.get_row(records.ACCOUNTS, 2)["live_check_status"], "queued")
-        self.assertEqual(records.get_row(records.ACCOUNTS, 3)["live_check_status"], "queued")
+        self.assertEqual(record_fixtures.snapshot_account(2)["live_check_status"], "queued")
+        self.assertEqual(record_fixtures.snapshot_account(3)["live_check_status"], "queued")
 
     def test_replay_keeps_one_event_and_revision_per_target(self):
         batch = self.batch([1, 2, 3])
@@ -228,14 +229,14 @@ class BulkControlCollectionTests(PostgresTestCase):
         batch = self.batch([1, 2], key="token_refresh")
         command = self.command(batch)
         before = self.rows("operation_batch_target_rounds")
-        accounts = [records.get_row(records.ACCOUNTS, index) for index in (1, 2)]
+        accounts = [record_fixtures.snapshot_account(index) for index in (1, 2)]
         with patch.object(bulk_control, "record_managed_changes_many", side_effect=RuntimeError("outbox rollback")):
             with self.assertRaisesRegex(RuntimeError, "outbox rollback"):
                 bulk.settle_control(command["id"])
         self.assertEqual({row["status"] for row in self.rows("operation_runs")}, {"queued"})
         self.assertEqual(self.rows("operation_events", where="event_type='run.cancel_requested'"), [])
         self.assertEqual(self.rows("operation_batch_target_rounds"), before)
-        self.assertEqual([records.get_row(records.ACCOUNTS, index) for index in (1, 2)], accounts)
+        self.assertEqual([record_fixtures.snapshot_account(index) for index in (1, 2)], accounts)
         self.assertEqual(self.rows("operation_batch_control_commands")[0]["settlement_cursor"], 0)
         bulk.settle_control(command["id"])
         self.assertEqual({row["status"] for row in self.rows("operation_runs")}, {"cancelled"})

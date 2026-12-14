@@ -10,6 +10,7 @@ from core.storage import records
 from core.storage.operations import bulk, bulk_batches, bulk_common, bulk_schema, legacy_task_store, store
 from tests.support_pg import PostgresTestCase
 from webui.routes.bulk import create_bulk_blueprint
+from tests.storage_support import record_fixtures
 
 
 class BatchDateValidationTests(TestCase):
@@ -78,7 +79,7 @@ class BatchDatePostgresBoundaryTests(PostgresTestCase):
         }))
 
     def batch_at(self, timestamp):
-        account_id = self.seed(records.ACCOUNTS, [{"email": f"date-{uuid.uuid4().hex}@example.test"}])[0]
+        account_id = record_fixtures.seed_accounts([{"email": f"date-{uuid.uuid4().hex}@example.test"}])[0]
         selection = bulk.create_selection(request_key=uuid.uuid4().hex,
             source={"kind": "ids", "ids": [account_id]}, operation_key="plan_check",
             parameters={}, config_revision="test-v1")

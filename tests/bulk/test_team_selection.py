@@ -10,6 +10,7 @@ from core.bulk_operations import catalog, service
 from core.storage import records
 from core.storage.operations import bulk, bulk_common
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class TeamSelectionParameterTests(unittest.TestCase):
@@ -61,7 +62,7 @@ class TeamSelectionStorageTests(PostgresTestCase):
     def setUp(self):
         bulk.reset_ready()
         bulk.init()
-        self.ids = self.seed(records.ACCOUNTS, [
+        self.ids = record_fixtures.seed_accounts([
             {"email": "team-one@example.test", "password": "synthetic"},
             {"email": "team-two@example.test", "access_token": "synthetic"},
         ])
@@ -78,7 +79,7 @@ class TeamSelectionStorageTests(PostgresTestCase):
     def test_frozen_emails_survive_account_changes_and_preview_is_readonly(self):
         from core.teams.selection import read_team_selection
         selected = self.selection()
-        records.patch_row(records.ACCOUNTS, self.ids[0], {"email": "changed@example.test"})
+        record_fixtures.update_account(self.ids[0], {"email": "changed@example.test"})
         frozen = read_team_selection(str(selected["id"]), 1, "7")
         self.assertEqual([str(value) for value in self.ids], frozen["account_ids"])
         self.assertEqual("team-one@example.test", frozen["expected_emails"][str(self.ids[0])])
@@ -154,7 +155,7 @@ class TeamSelectionStorageTests(PostgresTestCase):
         self.assertEqual("ready", selected.get_json()["data"]["state"])
         frozen = read_team_selection(selection_id, 1, "7")
         self.assertEqual([str(value) for value in self.ids], frozen["account_ids"])
-        records.patch_row(records.ACCOUNTS, self.ids[0], {"email": "new-identity@example.test"})
+        record_fixtures.update_account(self.ids[0], {"email": "new-identity@example.test"})
         replay = client.post("/api/bulk/selections", json=payload, headers=headers)
         self.assertEqual(selection_id, replay.get_json()["data"]["id"])
         self.assertEqual("team-one@example.test", read_team_selection(selection_id, 1, "7")["expected_emails"][str(self.ids[0])])

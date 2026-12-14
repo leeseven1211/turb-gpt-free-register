@@ -9,6 +9,7 @@ from core.storage.operations import store
 from core.storage import postgres
 from psycopg.rows import dict_row
 import uuid
+from tests.storage_support import record_fixtures
 
 
 class NativeGenerationCases:
@@ -101,7 +102,7 @@ class NativeGenerationCases:
 
     def test_original_token_deleted_atomically_readback_preserves_successor_token(self):
         from core.storage import records
-        account_id = records.insert_row(records.ACCOUNTS,{'email':'exact-token@example.test'})
+        account_id = record_fixtures.create_account({'email':'exact-token@example.test'})
         task = store.create_runtime_task(task_type='plan_check',account_id=account_id,
             email='exact-token@example.test',trigger='test',resource_family='unit')
         task,run,origin = self._claim(task)

@@ -8,6 +8,7 @@ from core import account_task_store
 from core.operations import run_log
 from core.storage.operations import common, runtime, store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import operations_result_facts as fixture
 
 
 def test_manual_termination_passes_only_a_separate_control_observation():
@@ -61,9 +62,7 @@ class ControlDiagnosticTests(PostgresTestCase):
 
         task = self.create()
         run_id = task["run"]["id"]
-        with common._connect() as conn:
-            conn.execute(f"UPDATE {common._table('operation_runs')} SET status='running', "
-                         "heartbeat_at=now()-interval '1 hour' WHERE id=%s", (run_id,))
+        fixture.stale_running_run(run_id)
         recovery.recover_interrupted_runtime_runs(stale_after_seconds=60)
         row = store.get_run(run_id)
         self.assertEqual("interrupted", row["status"])

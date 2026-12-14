@@ -10,6 +10,7 @@ from core.storage.operations import store
 from core.storage import postgres
 from psycopg.rows import dict_row
 import uuid
+from tests.storage_support import record_fixtures
 
 
 class NativeDomainCases:
@@ -22,7 +23,7 @@ class NativeDomainCases:
             store.reset_ready()
             store.init()
             self.domain = self._domain(operation_schema, self.schema)
-            account_id = records.insert_row(records.ACCOUNTS, {'email':'split@example.test'})
+            account_id = record_fixtures.create_account({'email':'split@example.test'})
             task = store.create_runtime_task(task_type='plan_check', account_id=account_id,
                 email='split@example.test', trigger='test', resource_family='unit')
             task,run,origin = self._claim(task)
@@ -33,7 +34,7 @@ class NativeDomainCases:
                 with common.settlement_scope(self.domain):
                     self.assertEqual(operation_schema, common._schema_name())
                     self.assertEqual(self.schema, postgres.schema_name())
-                    self.assertIsNotNone(records.get_row(records.ACCOUNTS,account_id))
+                    self.assertIsNotNone(record_fixtures.snapshot_account(account_id))
                 with postgres.connect() as conn:
                     # Supplied tuple-row connection must be supported.
                     self.assertTrue(settlements.cleanup_blocks_permit(
@@ -47,7 +48,7 @@ class NativeDomainCases:
         from psycopg.errors import LockNotAvailable, QueryCanceled
         bulk.reset_ready()
         bulk.init()
-        account_id = records.insert_row(records.ACCOUNTS, {'email':'managed-origin@example.test'})
+        account_id = record_fixtures.create_account({'email':'managed-origin@example.test'})
         with patch('core.bulk_operations.catalog.capture_settings',
                    return_value={'config_revision':'test-v1','effective_settings':{}}):
             selection = bulk.create_selection(request_key=uuid.uuid4().hex,
@@ -93,7 +94,7 @@ class NativeDomainCases:
 
     def test_settlement_stale_record_ready_never_initializes_under_business_locks(self):
         from core.storage import records
-        account_id=records.insert_row(records.ACCOUNTS,{'email':'no-init-under-lock@example.test'})
+        account_id=record_fixtures.create_account({'email':'no-init-under-lock@example.test'})
         task=store.create_runtime_task(task_type='plan_check',account_id=account_id,
             email='no-init-under-lock@example.test',trigger='test',resource_family='unit')
         task,run,origin=self._claim(task)
@@ -162,7 +163,7 @@ class NativeDomainCases:
         from tests.support_pg import drop_schema
         operation_schema=self.schema+'_create'
         self.addCleanup(drop_schema,operation_schema)
-        account_id=records.insert_row(records.ACCOUNTS,{'email':'scoped-create@example.test',
+        account_id=record_fixtures.create_account({'email':'scoped-create@example.test',
             'access_token':'private-reference'})
         with patch.dict(os.environ,{'OPERATION_TASK_DB_SCHEMA':operation_schema}):
             store.reset_ready()

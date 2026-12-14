@@ -9,6 +9,7 @@ from core.operations import task_gateway
 from core.storage import records
 from core.storage.operations import bulk_submission, store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class TaskCenterCancelCollectionTests(PostgresTestCase):
@@ -27,7 +28,7 @@ class TaskCenterCancelCollectionTests(PostgresTestCase):
     def tasks(self, count, prefix='cancel'):
         accounts = []
         for number in range(count):
-            accounts.append(records.insert_row(records.ACCOUNTS, {
+            accounts.append(record_fixtures.create_account({
                 'email': f'{prefix}{number}@example.test',
                 'codex_credential_state': 'valid', 'codex_status': 'success'}))
         with store._connect() as conn:
@@ -86,13 +87,13 @@ class TaskCenterCancelCollectionTests(PostgresTestCase):
     def test_cancel_projection_preserves_single_email_lookup_scope_and_real_log_path(self):
         tasks = self.tasks(1, 'Case')
         task = next(iter(tasks.values()))
-        sibling = records.insert_row(records.ACCOUNTS, {
+        sibling = record_fixtures.create_account({
             'email': task['email_snapshot'].swapcase(), 'codex_execution_status': 'running',
             'codex_active_run_id': 999, 'codex_last_run_status': 'success'})
-        before = records.get_row(records.ACCOUNTS, sibling)
+        before = record_fixtures.snapshot_account(sibling)
         with patch('core.operations.task_center_cancel.run_log.append') as append:
             result, _ = self.cancel(tasks)
         self.assertEqual(result[task['id']][1], 200)
-        self.assertEqual(records.get_row(records.ACCOUNTS, sibling), before)
+        self.assertEqual(record_fixtures.snapshot_account(sibling), before)
         append.assert_called_once()
         self.assertEqual(append.call_args.args[0], store.get_run(task['last_run_id'])['log_file'])

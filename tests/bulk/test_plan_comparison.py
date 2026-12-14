@@ -8,6 +8,8 @@ from core.bulk_operations import adapters, results
 from core.storage import records
 from core.storage.operations import bulk, store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
+from tests.storage_support import operations_result_facts as fixture
 
 
 def history(kind="none"):
@@ -81,7 +83,7 @@ class PlanComparisonStorageTests(PostgresTestCase):
 
     def test_frozen_success_basis_and_late_round_metrics_remain_independent(self):
         evidence = history()
-        ids = self.seed(records.ACCOUNTS, [{
+        ids = record_fixtures.seed_accounts([{
             "email": "comparison@example.test", "created_at": "2026-10-15T10:00:00+00:00",
             "updated_at": "2026-10-15T10:00:00+00:00", "access_token": "isolated-test-value",
             "plan_check_status": "success", "plan_check_ok": True, "plus_promo_kind": "none",
@@ -100,9 +102,7 @@ class PlanComparisonStorageTests(PostgresTestCase):
         batch = bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=frozen["id"], selection_revision=1,
             operation_key="plan_check", parameters={}, config_revision="comparison-test")
         bulk.process_batch(batch["id"], adapters.submit_chunk)
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT id FROM {store._table('operation_runs')} ORDER BY id")
-            old_run_id = cur.fetchone()["id"]
+        old_run_id = fixture.earliest_run_id()
         store.finish_run(old_run_id, status="success", result_summary=summary())
         bulk.project_pending()
         self.assertEqual(bulk.get_batch(batch["id"])["metrics"]["account.comparison.new_offer"], 1)
@@ -113,9 +113,7 @@ class PlanComparisonStorageTests(PostgresTestCase):
         bulk.freeze_round(retry["id"])
         self.assertEqual(bulk.get_batch(batch["id"])["metrics"]["account.comparison.new_offer"], 0)
         bulk.process_batch(batch["id"], adapters.submit_chunk)
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT id FROM {store._table('operation_runs')} ORDER BY id DESC LIMIT 1")
-            new_run_id = cur.fetchone()["id"]
+        new_run_id = fixture.latest_run_id()
         store.finish_run(new_run_id, status="success", result_summary=summary("none"))
         bulk.project_pending()
         self.assertEqual(bulk.get_batch(batch["id"])["metrics"]["account.comparison.unchanged"], 1)

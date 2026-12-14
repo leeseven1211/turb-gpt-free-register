@@ -9,6 +9,7 @@ from core.bulk_operations.adapters import submit_chunk
 from core.storage import records
 from core.storage.operations import bulk, bulk_common as common, store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class DomainSubmissionTests(PostgresTestCase):
@@ -17,7 +18,7 @@ class DomainSubmissionTests(PostgresTestCase):
         bulk.init()
 
     def accounts(self, prefix, count=1, **extra):
-        return self.seed(records.ACCOUNTS, [
+        return record_fixtures.seed_accounts([
             {"email": f"{prefix}-{index}@example.test", "access_token": "synthetic-at",
              "created_at": "2026-10-15T10:00:00", "updated_at": "2026-10-15T10:00:00", **extra}
             for index in range(count)
@@ -47,7 +48,7 @@ class DomainSubmissionTests(PostgresTestCase):
         ):
             submitted, = submit_chunk(conn, self.targets([account_id]), context)
         self.assertEqual("created", submitted["disposition"])
-        row = records.get_row(records.ACCOUNTS, account_id)
+        row = record_fixtures.snapshot_account(account_id)
         data = store.get_run(submitted["run_id"])["data"]
         self.assertTrue(data["force_refresh"])
         self.assertEqual("rust", data["refresh_driver"])

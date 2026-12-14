@@ -11,6 +11,7 @@ from core.operations.settlement_contracts import SettlementDomain
 from core.storage import postgres, records
 from core.storage.operations import common, legacy_task_store, registration_completion, runtime, store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 def account_row():
@@ -150,10 +151,10 @@ class CapturedRecordReadPostgresTests(PostgresTestCase):
         store.init()
 
     def test_locked_account_and_registration_reconcile_survive_ready_cache_and_ambient_drift(self):
-        account_id = records.insert_row(records.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             **account_row(), "email": f"captured-{uuid.uuid4().hex}@example.test",
         })
-        job_id = records.insert_row(records.JOBS, {"job_type": "registration_resume", "status": "success"})
+        job_id = record_fixtures.create_registration_job({"job_type": "registration_resume", "status": "success"})
         child = store.create_runtime_task(
             task_type="password_setup", account_id=account_id, email="captured@example.test",
             trigger="test", source_system="webui_runtime", resource_family="registration_completion",

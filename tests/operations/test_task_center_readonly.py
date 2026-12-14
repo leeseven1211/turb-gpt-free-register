@@ -17,6 +17,7 @@ from webui.routes.accounts import create_accounts_blueprint
 from webui.routes.jobs import create_jobs_blueprint
 from webui.routes.operations import create_operations_blueprint
 from webui.runtime import WebUIContext
+from tests.storage_support import record_fixtures
 
 
 class TaskCenterReadonlyTests(PostgresTestCase):
@@ -81,11 +82,11 @@ class TaskCenterReadonlyTests(PostgresTestCase):
     def _linked_job(self):
         operation_task_store.init()
         email = "linked-reader@example.test"
-        account = records.insert_row(records.ACCOUNTS, {"email": email})
-        job = records.insert_row(records.JOBS, {"status": "failed", "job_type": "registration",
+        account = record_fixtures.create_account({"email": email})
+        job = record_fixtures.create_registration_job({"status": "failed", "job_type": "registration",
                                                 "email": email, "account_id": account})
         attempt = registration.create_attempt(email, root_job_id=job)
-        records.patch_row(records.JOBS, job, {"attempt_id": attempt["id"]})
+        record_fixtures.update_registration_job(job, {"attempt_id": attempt["id"]})
         operation_task_store.sync_registration_job(job)
         task = operation_task_store.find_task_by_source("registration_chains", f"{job}:registration")
         return account, job, task["id"]
@@ -114,8 +115,8 @@ class TaskCenterReadonlyTests(PostgresTestCase):
     def test_optional_registration_facts_and_progress_can_be_unavailable(self):
         _, job, _ = self._linked_job()
         email = "legacy@example.test"
-        account = records.insert_row(records.ACCOUNTS, {"email": email, "codex_status": "failed"})
-        other = records.insert_row(records.JOBS, {"status": "failed", "job_type": "registration",
+        account = record_fixtures.create_account({"email": email, "codex_status": "failed"})
+        other = record_fixtures.create_registration_job({"status": "failed", "job_type": "registration",
                                                   "email": email, "account_id": account})
         with postgres.connect() as conn:
             conn.execute(f"ALTER TABLE {postgres.qualified('registration_attempts')} RENAME COLUMN root_job_id TO old_root_job_id")
@@ -161,10 +162,10 @@ class TaskCenterReadonlyTests(PostgresTestCase):
         stamp = "2026-01-02T03:04:05"
         email = "task-reader@example.test"
         job = {"job_type": "registration", "created_at": stamp, "updated_at": stamp, "email": email}
-        job_id = records.insert_row(records.JOBS, dict(job, status="failed"))
+        job_id = record_fixtures.create_registration_job(dict(job, status="failed"))
         attempt = registration.create_attempt(email, root_job_id=job_id)
-        records.patch_row(records.JOBS, job_id, {"attempt_id": attempt["id"]})
-        retry_id = records.insert_row(records.JOBS, dict(job, status="success", root_job_id=job_id))
+        record_fixtures.update_registration_job(job_id, {"attempt_id": attempt["id"]})
+        retry_id = record_fixtures.create_registration_job(dict(job, status="success", root_job_id=job_id))
         operation_task_store.sync_registration_job(job_id)
         path = "/api/operations?type=registration"
         for dsn in (postgres.database_url(), self.reader):

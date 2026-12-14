@@ -9,6 +9,7 @@ from core.operations import action_service, task_gateway
 from core.storage import records, registration
 from core.storage.operations import legacy_task_store, store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class TaskCenterRetryWaveTests(PostgresTestCase):
@@ -32,7 +33,7 @@ class TaskCenterRetryWaveTests(PostgresTestCase):
 
     def source(self, index=1, *, action="codex"):
         email = f"retry-wave-{index}@example.test"
-        account_id = records.insert_row(records.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": email, "access_token": "isolated-private-at",
             "codex_status": "failed" if action == "codex" else "success",
             "plan_check_status": "failed" if action == "plan_check" else "success",

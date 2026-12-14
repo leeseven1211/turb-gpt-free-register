@@ -28,6 +28,7 @@ from tests.operations.maintenance_gateway_refresh_receipts_cases import RefreshR
 from tests.operations.maintenance_gateway_refresh_dispatch_cases import RefreshDispatchCases
 from tests.operations.maintenance_gateway_retry_cases import MaintenanceRetryCases
 from tests.operations.maintenance_gateway_hme_cases import HmeGatewayCases
+from tests.storage_support import record_fixtures
 
 
 class MaintenanceDurableGatewayTests(
@@ -69,7 +70,7 @@ class MaintenanceDurableGatewayTests(
             "updated_at": "2026-09-14T10:00:00",
         }
         values.update(extra)
-        return record_store.insert_row(record_store.ACCOUNTS, values)
+        return record_fixtures.create_account(values)
 
     def _run_native(self, task_type: str, run_id: int) -> dict:
         result = task_gateway._execute_operation_handler(task_type, int(run_id))

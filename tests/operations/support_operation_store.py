@@ -10,6 +10,7 @@ from core import account_task_store, db, operation_task_store
 from core.storage import records as record_store
 from core.operations import run_log as task_run_log
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 @contextmanager
@@ -46,7 +47,7 @@ class OperationStoreFixture(PostgresTestCase):
         self.task_log_tempdir.cleanup()
 
     def _seed_pending_registration(self):
-        account_id = record_store.insert_row(record_store.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": "pending@example.com",
             "access_token": "",
             "codex_status": "failed",
@@ -57,7 +58,7 @@ class OperationStoreFixture(PostgresTestCase):
                 "registration_checkpoint": "email_verification_pending",
             }),
         })
-        job_id = record_store.insert_row(record_store.JOBS, {
+        job_id = record_fixtures.create_registration_job({
             "job_uuid": "job-pending-1",
             "email": "pending@example.com",
             "status": "partial_success",
@@ -84,7 +85,7 @@ class OperationStoreFixture(PostgresTestCase):
         return job_id, int(task["id"]), int(task["last_run_id"])
 
     def _seed_runtime_account(self, email="runtime@example.com"):
-        return record_store.insert_row(record_store.ACCOUNTS, {
+        return record_fixtures.create_account({
             "email": email,
             "access_token": "registered-token",
             "codex_status": "failed",

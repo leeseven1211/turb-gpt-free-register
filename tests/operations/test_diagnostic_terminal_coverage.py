@@ -9,6 +9,7 @@ from core.operations import run_log
 from core.storage import records
 from core.storage.operations import common, registration_completion, runtime, store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class ParentTerminalDiagnosticTests(PostgresTestCase):
@@ -61,7 +62,7 @@ class ParentTerminalDiagnosticTests(PostgresTestCase):
             self.assertEqual([], diagnostic["related_causes"])
 
     def test_completion_handoff_different_child_generation_keeps_evidence_gap(self):
-        job_id = records.insert_row(records.JOBS, {"status": "partial_success"})
+        job_id = record_fixtures.create_registration_job({"status": "partial_success"})
         child = self.create("password_setup")
         parent = self.create("registration_resume", source_system="registration_chains",
                              data={"completion_handoff": {"task_id": child["id"], "run_id": 900000000}})
@@ -84,7 +85,7 @@ class ParentTerminalDiagnosticTests(PostgresTestCase):
     def test_bound_handoff_refreshes_saved_reason_when_child_result_changes(self):
         from core.storage.operations.diagnostic_reads import diagnostic_validity_sql, selected_diagnostic_source_cur
 
-        job_id = records.insert_row(records.JOBS, {"status": "partial_success"})
+        job_id = record_fixtures.create_registration_job({"status": "partial_success"})
         child = self.create("password_setup")
         parent = self.create("registration_resume", source_system="registration_chains",
                              data={"completion_handoff": {"task_id": child["id"], "run_id": child["run"]["id"]}})
@@ -132,9 +133,9 @@ class ParentTerminalDiagnosticTests(PostgresTestCase):
             self.assertEqual(corrected["diagnostic_revision"], self.row(cur, parent)["diagnostic_revision"])
 
     def test_confirmed_followup_first_write_keeps_original_job_and_bound_run(self):
-        account = records.insert_row(records.ACCOUNTS, {"email": "fixture@example.test", "access_token": "fixture"})
+        account = record_fixtures.create_account({"email": "fixture@example.test", "access_token": "fixture"})
         flags = dict.fromkeys(("password_enabled", "plan_check_enabled", "twofa_enabled", "codex_enabled"), False)
-        job_id = records.insert_row(records.JOBS, {"status": "partial_success", "account_id": account,
+        job_id = record_fixtures.create_registration_job({"status": "partial_success", "account_id": account,
                                                    "config_snapshot": flags})
         parent = self.create("registration_resume", source_system="registration_jobs")
         child = self.create("account_completion", parent_task_id=parent["id"], data={"source_job_id": job_id})
@@ -159,7 +160,7 @@ class ParentTerminalDiagnosticTests(PostgresTestCase):
                         (parent["run"]["id"],))
             self.assertEqual(before["diagnostic"], cur.fetchone()["before_diagnostic"])
             conn.rollback()
-        self.assertEqual("partial_success", records.get_row(records.JOBS, job_id)["status"])
+        self.assertEqual("partial_success", record_fixtures.snapshot_registration_job(job_id)["status"])
         self.assertEqual(0, store.get_run(parent["run"]["id"])["diagnostic_revision"])
 
 

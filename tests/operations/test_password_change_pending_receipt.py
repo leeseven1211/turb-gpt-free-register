@@ -6,6 +6,7 @@ import uuid
 from core.storage import records
 from core.storage.operations import store as operation
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class PasswordChangePendingReceiptTests(PostgresTestCase):
@@ -16,7 +17,7 @@ class PasswordChangePendingReceiptTests(PostgresTestCase):
 
     def make_run(self):
         email = f"p1-runtime-{uuid.uuid4().hex}@example.test"
-        account_id = records.insert_row(records.ACCOUNTS, {
+        account_id = record_fixtures.create_account({
             "email": email,
             "access_token": "fresh-at",
             "extra_json": {

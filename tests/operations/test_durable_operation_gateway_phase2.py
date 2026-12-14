@@ -23,6 +23,7 @@ from tests.operations.operation_gateway_receipts_cases import GatewayRemoteRecei
 from tests.operations.operation_gateway_account_fences_cases import GatewayAccountFenceCases
 from tests.operations.operation_gateway_reconciliation_cases import GatewayReconciliationCases
 from tests.operations.operation_gateway_deferred_dispatch_cases import GatewayDeferredDispatchCases
+from tests.storage_support import record_fixtures
 
 
 class DurableOperationGatewayPhase2Tests(
@@ -81,7 +82,7 @@ class DurableOperationGatewayPhase2Tests(
         self.handler_types.add(task_type)
 
     def _runtime_account(self, email: str) -> int:
-        return record_store.insert_row(record_store.ACCOUNTS, {
+        return record_fixtures.create_account({
             "email": email,
             "access_token": "synthetic-access-token",
             "codex_status": "failed",

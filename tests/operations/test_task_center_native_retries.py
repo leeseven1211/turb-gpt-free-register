@@ -14,13 +14,14 @@ from core.operations import action_service, task_gateway
 from core.storage import records
 from core.storage.operations import store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class TaskCenterNativeRetryTests(PostgresTestCase):
     def setUp(self):
         store.reset_ready()
         store.init()
-        self.seed(records.ACCOUNTS, [
+        record_fixtures.seed_accounts([
             {"id": index, "email": f"center-retry-{index}@example.test", "access_token": "isolated-value",
              "status": "success"} for index in range(1, 111)
         ])
@@ -150,7 +151,7 @@ class TaskCenterNativeRetryTests(PostgresTestCase):
         snapshot.assert_called_once_with(driver_override=None)
         self.dispatch.assert_called_once()
         for index in (1, 100):
-            account = records.get_row(records.ACCOUNTS, index)
+            account = record_fixtures.snapshot_account(index)
             self.assertEqual(account["codex_execution_status"], "queued")
             self.assertEqual(store.get_run(account["codex_active_run_id"])["data"]["config_snapshot"]["codex_driver"], "roxy")
 
@@ -170,7 +171,7 @@ class TaskCenterNativeRetryTests(PostgresTestCase):
 
     def test_registration_wrapper_preflight_reads_sources_in_one_collection(self):
         from core.registration import service as registration
-        source_id = records.insert_row(records.JOBS, {"email": "wrapper-source@example.test",
+        source_id = record_fixtures.create_registration_job({"email": "wrapper-source@example.test",
             "status": "failed", "config_snapshot": {"registration_mode": "recorded"}})
         original = self.tasks(3, kind="registration_resume", source="webui_runtime",
             data={"source_job_id": source_id})

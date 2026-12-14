@@ -5,6 +5,7 @@ from core.storage import postgres as postgres_store, records as record_store
 from core.storage.operations import store as operation
 from core.storage import registration
 from tests.operations.support_operation_store import OperationStoreFixture
+from tests.storage_support import record_fixtures
 
 
 class OperationTaskStoreTests(OperationStoreFixture):
@@ -154,7 +155,7 @@ class OperationTaskStoreTests(OperationStoreFixture):
             attempt_id, target="identity", identity_response_confirmed=True,
             detail={"cause_code": "email_otp_no_mail"},
         )
-        pending_account_id = record_store.insert_row(record_store.ACCOUNTS, {
+        pending_account_id = record_fixtures.create_account({
             "email": "pending-unknown@example.test",
             "access_token": "",
             "extra_json": json.dumps({"registration_checkpoint": "email_verification_pending"}),

@@ -19,6 +19,7 @@ from tests.operations.settlement_store_offline_support import _UNIT_DOMAIN_ID, m
 from tests.operations.settlement_store_offline_receipts_cases import OfflineReceiptCases
 from tests.operations.settlement_store_offline_cleanup_cases import OfflineCleanupCases
 from tests.operations.settlement_store_offline_context_cases import OfflineContextCases
+from tests.storage_support import record_fixtures
 
 
 class SettlementStoreOfflineTests(OfflineReceiptCases, OfflineCleanupCases, OfflineContextCases, unittest.TestCase):
@@ -86,7 +87,7 @@ if os.getenv('SETTLEMENT_DB_TESTS') == '1':
 
         def _leased_claim(self, *, task_type='plan_check', data=None):
             from core.storage import records
-            account_id=records.insert_row(records.ACCOUNTS,{'email':f'fault-{uuid.uuid4().hex}@example.test'})
+            account_id=record_fixtures.create_account({'email':f'fault-{uuid.uuid4().hex}@example.test'})
             task=store.create_runtime_task(task_type=task_type,account_id=account_id,
                 email=f'fault-{account_id}@example.test',trigger='test',resource_family='unit',data=data)
             task,run,origin=self._claim(task)

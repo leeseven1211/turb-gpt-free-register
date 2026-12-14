@@ -5,6 +5,7 @@ from unittest.mock import patch
 from core.storage import records
 from core.storage.operations import bulk, bulk_common as common
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class ImplicitRoundMembersTests(PostgresTestCase):
@@ -17,7 +18,7 @@ class ImplicitRoundMembersTests(PostgresTestCase):
         self.addCleanup(settings.stop)
 
     def batch(self):
-        ids = self.seed(records.ACCOUNTS, [
+        ids = record_fixtures.seed_accounts([
             {"email": f"implicit-{number}@example.test", "created_at": "2026-10-15T10:00:00"}
             for number in range(5)
         ])

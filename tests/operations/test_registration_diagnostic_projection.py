@@ -6,6 +6,7 @@ from core.operations.diagnostics.adapters.registration import registration_diagn
 from core.storage import records, registration
 from core.storage.operations import common, projection, store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
 
 
 class RegistrationDiagnosticProjectionTests(PostgresTestCase):
@@ -23,7 +24,7 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
         registration.init()
 
     def make_terminal(self, name, *, root_job_id=None, status="failed", batch_id=None):
-        job_id = records.insert_row(records.JOBS, {
+        job_id = record_fixtures.create_registration_job({
             "job_uuid": f"compat-{name}", "status": status, "job_type": "registration_resume",
             **({"batch_id": batch_id} if batch_id else {}),
             "created_at": "2026-10-08T12:00:00Z", "updated_at": "2026-10-08T12:02:00Z",
@@ -31,7 +32,7 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
             **({"root_job_id": root_job_id, "parent_job_id": root_job_id} if root_job_id else {}),
         })
         store.sync_registration_job(job_id)
-        job = records.get_row(records.JOBS, job_id)
+        job = record_fixtures.snapshot_registration_job(job_id)
         source_run = registration.start_run(
             job["attempt_id"], job_id=job_id, action_type="registration_resume",
             execution_id=f"driver-{name}", initial_status="running",
@@ -50,7 +51,7 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
     def test_current_and_historical_run_own_diagnostics_across_ordinary_sync(self):
         old_job, old_source, old_diagnostic = self.make_terminal("older")
         new_job, new_source, new_diagnostic = self.make_terminal("newer", root_job_id=old_job)
-        original_error = records.get_row(records.JOBS, old_job)["error_message"]
+        original_error = record_fixtures.snapshot_registration_job(old_job)["error_message"]
         with patch.object(projection, "_upsert_registration_job", side_effect=AssertionError("不允许全量投影")):
             self.assertEqual("source_changed", store.refresh_registration_diagnostic(
                 old_job, diagnostic=old_diagnostic,
@@ -107,7 +108,7 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
             historical = next(run for run in actual["runs"] if run["id"] == old["id"])
             self.assertEqual(old["diagnostic"], historical["diagnostic"])
             self.assertEqual(initial_revisions, saved_revisions())
-        self.assertEqual(original_error, records.get_row(records.JOBS, old_job)["error_message"])
+        self.assertEqual(original_error, record_fixtures.snapshot_registration_job(old_job)["error_message"])
         self.assertFalse(store.refresh_registration_diagnostic(
             old_job, diagnostic=old_diagnostic, expected_registration_run=old_source, expected_revision=1,
         )["updated"])
@@ -136,7 +137,7 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
         self.assertEqual(initial["diagnostic"], store.get_run(run_id)["diagnostic"])
         self.assertEqual(initial["diagnostic_updated_at"], store.get_run(run_id)["diagnostic_updated_at"])
 
-        records.patch_row(records.JOBS, job, {"status": "success", "error_message": ""})
+        record_fixtures.update_registration_job(job, {"status": "success", "error_message": ""})
         actual_observation = {"issues": [{"reason_code": "internal.storage"}]}
         actual_marker = registration_diagnostic_source(actual_observation, "protocol_oss_2")
         registration.finish_run(source["id"], status="success", result_summary={
@@ -203,7 +204,7 @@ class RegistrationDiagnosticProjectionTests(PostgresTestCase):
                 self.assertEqual(status, task["status"])
                 self.assertEqual("ready", task["diagnostic_state"])
                 self.assertEqual(status, task["diagnostic"]["basis"]["terminal_status"])
-                self.assertEqual(status, records.get_row(records.JOBS, job)["status"])
+                self.assertEqual(status, record_fixtures.snapshot_registration_job(job)["status"])
 
 
     def test_batch_repair_first_writes_only_for_compatible_terminal_source(self):

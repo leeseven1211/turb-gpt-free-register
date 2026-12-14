@@ -9,10 +9,10 @@ from flask import Flask
 
 from core import account_task_store
 from core.operations import query_service
-from core.storage.operations.result_projection import public_result_status_sql
 from core.operations.presentation import public_progress_snapshot, public_result_status
 from core.storage.operations import store
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import operations_result_facts as fixture
 from webui import runtime
 from webui.routes import operations
 
@@ -144,10 +144,7 @@ class PublicResultStoreTests(PostgresTestCase):
     def test_legacy_account_api_filters_public_failure_without_rewriting_legacy_task(self):
         task_id = account_task_store.create_task(task_type='live_check', account_id=None,
                                                  email='legacy-public@example.test', trigger='test')
-        with account_task_store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {account_task_store._table('account_action_tasks')} SET status='request_unknown', "
-                        "result_summary=%s::jsonb,error='邮箱取码超时' WHERE id=%s",
-                        (store._json({'cause_code': 'email_otp_failed'}), task_id))
+        fixture.set_legacy_unknown_result(task_id)
         result = account_task_store.list_tasks(status='failed', public_status=True)
         self.assertEqual(1, result['total'])
         self.assertEqual('failed', result['items'][0]['status'])
@@ -163,10 +160,5 @@ class PublicResultStoreTests(PostgresTestCase):
     def test_sql_projection_matches_python_for_legacy_terminal_values(self):
         values = ["attention_required", "request_unknown", "manual_reconcile", "unknown", "unconfirmed",
                   "password_confirmation_pending", "credential_pending_confirmation", "failed", "success", "queued"]
-        with store._connect() as conn, conn.cursor() as cur:
-            for partial in (False, True):
-                summary = {"requested_status": "partial_success"} if partial else {}
-                for value in values:
-                    cur.execute(f"SELECT {public_result_status_sql('%s', '%s::jsonb')} AS status",
-                                (value, store._json(summary), value))
-                    self.assertEqual(public_result_status(value, summary), cur.fetchone()["status"])
+        for value, summary, status in fixture.public_status_samples(values):
+            self.assertEqual(public_result_status(value, summary), status)
