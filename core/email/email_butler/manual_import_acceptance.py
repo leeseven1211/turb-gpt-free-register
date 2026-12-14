@@ -7,11 +7,11 @@ from core.storage.email.butler_import_work import request_scope
 def preview(data):
     import core.email.email_butler.manual_import_v2 as legacy
     selected = legacy.filters(data)
-    connection = legacy.configuration()
-    who = legacy.v2.me(api_base=connection['api_base'], api_key=connection['api_key'])
+    butler_config = legacy.configuration()
+    who = legacy.v2.me(api_base=butler_config['api_base'], api_key=butler_config['api_key'])
     client_id = legacy.verify_client(who)
     result = legacy.v2.availability(selected['provider'], service='openai',
-        api_base=connection['api_base'], api_key=connection['api_key'])
+        api_base=butler_config['api_base'], api_key=butler_config['api_key'])
     available = result.get('available')
     if type(available) is not int or available < 0 or result.get('service') != 'openai':
         raise ValueError('butler_availability_invalid: Butler 可用数量响应无效')
@@ -20,7 +20,7 @@ def preview(data):
     legacy.store.save_preview({
         'preview_token': token, 'expires_at': legacy.datetime.now(legacy.timezone.utc) + legacy.timedelta(minutes=15),
         'filters': selected, 'selected': amount, 'candidates': [], 'api_version': 2,
-        'config_fingerprint': connection['fingerprint'], 'client_id': client_id,
+        'config_fingerprint': butler_config['fingerprint'], 'client_id': client_id,
         'idempotency_retention_seconds': int((who.get('limits') or {}).get('idempotency_retention_seconds') or 604800),
     })
     # 仅公开计数，保留旧响应兼容，不把远端额外字段或地址带入浏览器。
@@ -62,13 +62,13 @@ def create(data):
             expires = legacy.datetime.fromisoformat(expires.replace('Z', '+00:00'))
         if expires <= legacy.datetime.now(legacy.timezone.utc):
             raise ValueError('import_preview_expired')
-        connection = legacy.configuration()
-        if snapshot.get('api_version') != 2 or snapshot['config_fingerprint'] != connection['fingerprint']:
+        butler_config = legacy.configuration()
+        if snapshot.get('api_version') != 2 or snapshot['config_fingerprint'] != butler_config['fingerprint']:
             raise ValueError('import_snapshot_conflict')
         amount = int(snapshot.get('selected') or 0)
         if amount < 1:
             raise ValueError('import_preview_empty')
-        profile = conn.fixed_profile(connection)
+        profile = conn.fixed_profile(butler_config)
         batch_id = str(legacy.uuid.uuid4())
         batch = conn.create_batch({
             'batch_id': batch_id, 'request_id': request_id, 'preview_token': token, 'status': 'running',

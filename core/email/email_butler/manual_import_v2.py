@@ -22,7 +22,7 @@ _AVAILABILITY_BUCKETS = (
 )
 
 
-def configuration():
+def configuration() -> dict[str, str | int]:
     from config import email as config
 
     try:
