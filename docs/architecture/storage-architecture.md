@@ -14,7 +14,7 @@ PostgreSQL 保存本实例的业务事实。Python 数据库实现只归 `core/s
 
 `orm_session` 只绑定调用仓储已持有的非 autocommit 连接。引擎使用 `NullPool`，creator 返回既有连接视图，不创建或保留第二份物理连接。Session 禁止 commit/rollback，关闭会话不提交、回滚或归还调用方连接。自动开始、自动 flush 与关系懒加载不参与业务流程，写入在仓储内显式执行或 flush，返回前复制为字典、列表、标量等独立值。DBAPI 错误恢复为原 Psycopg 异常，保留错误分类和 SQLSTATE。[会话适配](../../core/storage/orm/session.py)
 
-独立操作的事务由原仓储连接上下文持有；跨表操作由存储层的有限工作单元持有。业务服务只持有命名能力，不接收原始连接。历史 `conn=None`、`cur` 等签名仍供存储内部同事务组合及兼容，不能作为层外传句柄的许可。operation、permit 与注册 schema 分别按原事务域翻译，结算使用已捕获的域，不能重新解析当前配置替代原域。[运行实体与域翻译](../../core/storage/orm/runtime_access.py) · [Team 工作单元](../../core/storage/teams/work_unit.py)
+独立操作的事务由原仓储连接上下文持有；跨表操作由存储层的有限工作单元持有。业务服务只持有命名能力，不接收原始连接。有限能力不得接收可取得连接的仓储对象或 reader 注入；离线替身应 patch 固定存储模块的明确调用点，不能把可替换 reader/仓储当作公开工作单元参数。历史 `conn=None`、`cur` 等签名仍供存储内部同事务组合及兼容，不能作为层外传句柄的许可。operation、permit 与注册 schema 分别按原事务域翻译，结算使用已捕获的域，不能重新解析当前配置替代原域。[运行实体与域翻译](../../core/storage/orm/runtime_access.py) · [Team 工作单元](../../core/storage/teams/work_unit.py)
 
 旧 `core.db`、`core.operation_task_store`、`core.account_task_store` 绑定到对应存储模块；兼容名只允许访问与公开目录中同一函数对象对应的有限能力。私有导出、通用行表或原始 SQL 不因旧别名成为公开接口。原入口、动态替换点和结果形状继续保留，新调用优先使用所属领域入口。[兼容门面](../../core/storage/db_legacy.py) · [领域重导出](../../core/storage/legacy_domain_exports.py) · [公开目录契约](../../tools/ci/storage_access/README.md)
 
@@ -140,6 +140,8 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 
 保留原因须对应具体操作的原子性、数据库能力或已验证的读模型，不能仅因存在 `FOR UPDATE`、JSONB 或集合写就判为专用。普通锁读、JSONB 部分更新和集合 DML 已有映射实现。以下入口的 SQL 仍只在数据层；调整时应同时核对表、事务拥有者、历史输入和 SQL 预算。
 
+可执行登记见 [special_sql_operations.json](../../tools/ci/storage_access/special_sql_operations.json)。每一项绑定路径、限定函数、AST 调用位置、调用指纹与拥有函数及其模块内依赖指纹，并保存表/关系表达式、事务拥有者、理由和回归。门禁扫描 `core/storage/` 的 `conn/cur.execute`、别名执行、`executemany` 与 ORM `text/literal_column` 等文本构造；具有静态来源证明的映射表达式保留合法。固定 PostgreSQL 片段和少量连接/ORM 适配器按明确类别逐调用登记，不能因此将文件内新普通读写放行。新增、修改、复制调用或改变已登记函数/SQL 常量均须重新审阅；不自动生成历史宽限。严格入口和受信任入口共用本检查，后者读取可信检查器同版本的登记，待检工作树修改登记不能自行放行。
+
 | 入口/操作与表 | 专用理由、事务拥有者 | 关联回归 |
 | --- | --- | --- |
 | `record_rows.locked_claims.claim_next_row`；所选行表 | 排序候选 CTE、`FOR UPDATE SKIP LOCKED`、修改和 RETURNING 同句确定竞争胜者；原行表事务 | [行表映射](../../tests/storage/test_orm_record_rows.py)、[并发](../../tests/storage/test_storage_concurrent_writes.py) |
@@ -166,6 +168,9 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 | `operations.projection_*`、`registration_completion/followup` | queue→batch 锁序与脏标记、历史逻辑根聚合、不可逆 Attempt upsert、事件归属、当前代 CAS 与跨域收口；原投影分段或结算事务 | [投影映射](../../tests/storage/test_orm_registration_projection.py)及原投影/补全回归 |
 | `teams.candidates/selection`、`outbox_queue`、`join_snapshots/joins` 等复杂操作 | 容量 MATERIALIZED/LATERAL 身份去重、单句队列领取、递归父链锁、多表同步投影与缺项释放；Team 原工作单元 | [Team 映射](../../tests/storage/test_orm_team.py)、[只读](../../tests/teams/test_storage_reads.py)、[仓储](../../tests/teams/test_storage_repository.py) |
 | `sub2api_job_queue/associations/passive/repair_ownership/monitor*` 与 C2A 的 session/advisory 锁、事务门禁、generation 重排、取消/恢复围栏和诊断投影 | job/解除关联/repair、账号/Codex/Run 等实体；NOWAIT/SHARE SKIP LOCKED 候选、单句重排 CTE、跨独立 operation schema 的 UPDATE FROM 与诊断有效性投影；原上传/确认/巡检事务，跨域邮箱/订单素材读取仍归来源仓储 | [分块与回滚](../../tests/integrations/test_sub2api_monitor_storage_chunks.py)、[确认](../../tests/integrations/test_sub2api_confirmation_store.py)、[C2A 受理](../../tests/integrations/test_c2a_monitor_submission.py) |
+| `accounts.credential_schema.ensure_schema`、`credentials._credential_write/current_reference`；账号 Token 生命周期 | 凭据代次触发器、事务局部写许可、观察序列属于 PostgreSQL 约束/会话/序列能力；原账号仓储事务。`credential_guard.raw_credential_row` 的普通锁读仍需实体映射，不能纳入触发器豁免 | [凭据模块](../../core/storage/accounts/credentials.py)、[凭据约束](../../core/storage/accounts/credential_schema.py)、[账号映射](../../tests/storage/test_orm_account_entities.py) |
+| `runtime_config._lock/_metadata_table_exists`、`runtime_config_schema.ensure_tables`；配置元数据/值/历史 | schema 目录探针、显式初始化及 advisory 串行化；原配置写入/迁移事务，值与历史普通读写经 ORM，读取不补表 | [配置映射](../../core/storage/orm/runtime_config.py)、[配置初始化](../../core/storage/runtime_config_schema.py) |
+| `record_rows.transactions._sync_identity_cursor`；导入行表及其序列 | 表锁内按 `max(id)`、真实序列与 `last_value/is_called` 只前移序列；原导入事务，普通行 CRUD 不归此项 | [行表映射](../../tests/storage/test_orm_record_rows.py)、[序列同步](../../core/storage/record_rows/transactions.py) |
 | `instance_lock`、事务级 advisory、SAVEPOINT、SET LOCAL/TRANSACTION、目录探针 | 实例锁只验证原专用后端，失联不重新获取；超时、隔离、JIT 与锁归原事务；实体读写不能归入此项 | [期限](../../tests/storage/test_settlement_deadline.py)、[连接等待](../../tests/storage/test_postgres_wait_diagnostics.py)、[原后端所有权](../../tests/runtime/test_owner_connection.py) |
 | `record_schema`、各领域 `schema*`、迁移与维护 | DDL、触发器、索引、序列/catalog 与显式迁移；原迁移/运维入口，禁止 ORM 自动 DDL | [初始化顺序](../../tests/storage/test_schema_split_import_order.py)、[迁移及部署边界](../../tests/tools/test_deploy_storage_boundary.py) |
 

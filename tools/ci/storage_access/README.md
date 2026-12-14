@@ -28,3 +28,10 @@ python -B tools/ci/generate_storage_api.py --root .
 测试启动器唯一特例是 `tools/test_isolated.py` 调用 `tests.storage_support.isolated_probe.probe_database` 的准确符号。其他生产导入支撑层、经旧 `_probe_database` 绕行、支撑层把原始连接返回普通测试均被检查。纯URL/schema校验与启动编排可复用。
 
 静态检查不执行被扫描项目，也不能证明任意动态Python的运行语义。接口源变化仍需独立代码审阅和隔离集成回归；不能把扫描通过当作真实业务验收。
+
+
+## 数据层专用 SQL
+
+`special_sql_operations.json` 是逐操作审阅目录。每项明确 `category`、`path/function/site`、执行调用和拥有函数的 AST SHA-256，以及理由、表、原事务和回归。拥有函数指纹包含它使用的模块内常量/构造函数，修改外置 SQL 不能沿用原登记。新调用、同函数中的复制调用和改名/移位均重新审阅；无文件或次数豁免。不得批量把扫描命中变成历史登记。
+
+检查器独立扫描 `core/storage/` 中的原生执行和 ORM 文本构造，允许来源明确的映射表达式。固定 PG 表达式片段、显式迁移/维护以及有限连接/ORM 适配器仍逐调用固定；未证明专用的普通操作必须转 ORM。严格和受信任入口均检查，可信执行从可信提交同时提取此登记，不接受待检工作树自行追加的放行项。扫描只有标准库 AST 和文件读取，不导入生产模块或连接数据库。

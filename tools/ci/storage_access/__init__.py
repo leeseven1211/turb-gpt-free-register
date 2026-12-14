@@ -52,7 +52,8 @@ def _scan(root: Path, *, require_catalog: bool = False) -> list[Finding]:
         cached.cache_clear()
     apis = load_apis(root, require_catalog=require_catalog)
     public = PublicSymbols(root, apis)
-    findings = []
+    from .special_sql import scan_special_sql
+    findings = scan_special_sql(root)
     for directory, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = sorted(name for name in dirs if name not in EXCLUDED
                          and not (Path(directory) == root and name in RUNTIME_ROOTS)

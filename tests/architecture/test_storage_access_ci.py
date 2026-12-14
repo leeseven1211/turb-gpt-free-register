@@ -27,6 +27,7 @@ def install(root):
         target = root / path.relative_to(ROOT)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
+    (root / "tools/ci/storage_access/special_sql_operations.json").write_text(json.dumps({"version": 1, "operations": []}))
     for name in ("public_api.json", "reviewed_api.json"):
         (root / "tools/ci/storage_access" / name).write_text(json.dumps({"version": 1, "modules": {}}))
 

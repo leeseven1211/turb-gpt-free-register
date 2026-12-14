@@ -28,7 +28,7 @@ def main() -> int:
             trusted = Path(temporary)
             if ENTRY in paths:
                 for name in paths:
-                    if name != ENTRY and not (name.startswith(PREFIX) and (name.endswith(".py") or Path(name).name in {"public_api.json", "reviewed_api.json"})):
+                    if name != ENTRY and not (name.startswith(PREFIX) and (name.endswith(".py") or Path(name).name in {"public_api.json", "reviewed_api.json", "special_sql_operations.json"})):
                         continue
                     target = trusted / name
                     target.parent.mkdir(parents=True, exist_ok=True)
