@@ -1,0 +1,202 @@
+"""旧 db 门面的领域仓储重导出清单，包含历史私有入口。"""
+
+from core.storage.email.pool_repository import (  # noqa: F401, E402
+    _generic_api_email_line,
+    _outlook_line,
+)
+
+from core.storage.accounts.repository import (  # noqa: F401
+    _account_line,
+    _account_matches_plan_filter,
+    _account_password,
+    _decorate_account,
+    decorate_account,
+)
+
+from core.storage.email.pool_repository import _registered_email_line  # noqa: F401
+
+from core.storage.email.pool_repository import (  # noqa: F401, E402
+    _decorate_generic_api_email,
+    _decorate_outlook,
+)
+
+from core.storage.accounts.lifecycle import (  # noqa: F401
+    _deactivation_mail_precedes_restoration,
+    _locked_account_by_id,
+    account_is_deactivated,
+    claim_account_email_change,
+    finish_account_email_change,
+    mark_account_deactivated,
+    mark_account_email_change_running,
+    mark_codex_account_deactivated,
+    restore_account_after_deactivation,
+    update_account_deactivation_mail,
+    update_account_liveness,
+)
+
+from core.storage.accounts.repository import (  # noqa: F401
+    RegistrationProxyBackfillPage,
+    _account_extra,
+    _account_matches_query,
+    _backfill_account_registration_proxy_context,
+    _filtered_decorated_accounts,
+    _mutate_account_extra,
+    _parse_iso_dt,
+    archive_account,
+    archive_accounts,
+    backfill_account_registration_proxy_context,
+    backfill_account_registration_proxy_context_page,
+    clear_account_totp_pending,
+    count_accounts,
+    delete_account,
+    delete_accounts,
+    get_account,
+    get_account_by_email,
+    get_account_chatgpt_session,
+    insert_account,
+    list_account_plan_check_statuses,
+    list_accounts,
+    list_accounts_page,
+    mark_account_totp_disabled_for_rotation,
+    set_accounts_email_invalid,
+    stage_account_totp_secret,
+    sync_account_token_metadata,
+    update_account_codex_operation_state,
+    update_account_codex_status,
+    update_account_email_verification_checkpoint,
+    update_account_login_password,
+    update_account_note,
+    update_account_password_capability,
+    update_account_plan_check,
+    update_account_registration_proxy,
+    update_account_roxy_profile,
+    update_account_roxy_profile_window_name,
+    update_account_session,
+    update_account_token_metadata,
+    update_account_totp_secret,
+    update_account_twofa_status,
+    update_accounts_note,
+)
+
+from core.storage.accounts.stage_claims import (  # noqa: F401
+    _claim_account_stage,
+    _mark_account_stage_running,
+    _stage_claim_guard,
+    claim_account_live_check,
+    claim_account_plan_check,
+    mark_account_live_check_running,
+    mark_account_plan_check_running,
+    mark_account_plan_check_skipped,
+    recover_interrupted_live_checks,
+    recover_interrupted_plan_checks,
+)
+
+from core.storage.email.pool_repository import (  # noqa: F401
+    _POOL_EXPORT_KINDS,
+    _delete_pool_email,
+    _pool_row_by_email,
+    _pool_summary,
+    _release_pool_email,
+    claim_next_generic_api_email,
+    claim_next_outlook,
+    delete_generic_api_email,
+    delete_outlook,
+    delete_pool_emails,
+    email_pool_secret,
+    generic_api_email_pool_summary,
+    get_generic_api_email_by_email,
+    get_outlook_by_email,
+    import_generic_api_emails,
+    import_outlook_accounts,
+    import_registered_email_accounts,
+    list_generic_api_email_pool,
+    list_outlook_pool,
+    outlook_pool_summary,
+    release_generic_api_email,
+    release_outlook,
+    release_unconsumed_generic_api_email,
+    release_unconsumed_outlook,
+)
+
+from core.storage.codex.repository import (  # noqa: F401, E402
+    _CODEX_PLANS,
+    _CODEX_STATE_FIELDS,
+    _codex_identity,
+    _codex_identity_lock_key,
+    _codex_is_shared_workspace,
+    _codex_payload,
+    _codex_public_row,
+    _codex_row,
+    _increment_codex_state,
+    _load_codex_export_state,
+    _patch_codex,
+    _save_codex_export_state,
+    _sync_codex_credentials_collection,
+    _upsert_codex_credential_record,
+    _validate_codex_filename,
+    archive_codex,
+    codex_accounts_summary,
+    delete_codex_credential,
+    list_codex_accounts,
+    mark_codex_exported,
+    mark_codex_oauth_refresh,
+    mark_codex_sub2_sync_error,
+    mark_codex_sub2_uploaded,
+    read_codex_credential,
+    reset_codex_exported,
+    save_codex_credential_record,
+    write_codex_credential,
+)
+
+from core.storage.registration.jobs_repository import (  # noqa: F401, E402
+    _cancel_queued_registration_runs,
+    _new_job_row,
+    begin_job_route_attempt,
+    cancel_pending_jobs,
+    claim_job_for_execution,
+    claim_registration_batch_email,
+    count_registration_jobs_by_batch_email,
+    create_job,
+    create_retry_job,
+    delete_job,
+    delete_jobs,
+    finish_job_progress,
+    get_accounts_for_jobs,
+    get_job,
+    get_latest_registration_job_for_account,
+    get_successful_retries_for_jobs,
+    get_successful_retry_for_job,
+    list_jobs,
+    record_job_otp_evidence,
+    recover_interrupted_registration_jobs,
+    transition_job_status,
+    update_job,
+    update_job_progress,
+)
+
+from core.storage.email.pool_repository import (  # noqa: F401
+    _find_domain_email,
+    claim_next_domain_email,
+    delete_domain_email,
+    domain_email_pool_summary,
+    get_domain_email_by_email,
+    list_domain_email_pool,
+    release_domain_email,
+    release_unconsumed_domain_email,
+)
+
+from core.storage.email.pool_repository import (  # noqa: F401
+    _find_icloud_hide_email,
+    claim_next_icloud_hide_email,
+    delete_icloud_hide_email,
+    get_icloud_hide_email_by_email,
+    icloud_hide_email_pool_summary,
+    icloud_hide_email_pool_summary_by_account,
+    list_icloud_hide_email_pool,
+    release_icloud_hide_email,
+    release_unconsumed_icloud_hide_email,
+    sync_icloud_hide_aliases,
+)
+
+
+__all__ = [name for name in globals() if not name.startswith("__")]

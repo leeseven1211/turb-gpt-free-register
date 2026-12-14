@@ -62,25 +62,11 @@ def enabled() -> bool:
 _PRODUCTION_DATABASES = {"turb_console"}
 
 
-def _database_name(url: str) -> str:
-    from urllib.parse import urlparse
-    try:
-        return (urlparse(url).path or "").lstrip("/").strip()
-    except Exception:
-        return ""
-
-
-def _guard_production_database(url: str) -> None:
-    name = _database_name(url)
-    if name not in _PRODUCTION_DATABASES:
-        return
-    if os.getenv("TURB_ALLOW_PRODUCTION_DB") == "1":
-        return
-    raise SystemExit(
-        f"拒绝连接生产数据库 {name!r}：当前环境没有声明允许。\n"
-        "生产环境请在 .env 中加上：TURB_ALLOW_PRODUCTION_DB=1\n"
-        "开发/测试请指向独立库，例如：DATABASE_URL=...:55432/turb_dev"
-    )
+from core.storage.postgres_guards import (
+    _database_name,
+    _guard_production_database,
+    _guard_production_schema,
+)
 
 
 def schema_name() -> str:
@@ -89,22 +75,6 @@ def schema_name() -> str:
     if domain is not None:
         return str(domain.permit_schema)
     return str(os.getenv("TURB_DB_SCHEMA") or "public").strip() or "public"
-
-
-def _guard_production_schema() -> None:
-    """测试进程严禁碰生产 schema。
-
-    这不是"判断数据库是否可用"（那种嗅探会导致静默降级、两份副本分叉），
-    而是一道只会响亮报错的护栏：测试要么显式指向临时 schema，要么直接失败。
-    """
-    if "unittest" not in sys.modules:
-        return
-    if schema_name() == "public":
-        raise RuntimeError(
-            "测试进程不允许使用 public schema（会写坏真实账号数据）。\n"
-            "请让用到数据库的测试继承 tests.support_pg.PostgresTestCase，"
-            "或运行测试时设置 TURB_DB_SCHEMA=test_xxx。"
-        )
 
 
 def quote_identifier(name: str) -> str:
@@ -146,29 +116,16 @@ _SQL_WAIT_ERRORS = {
 }
 
 
-def _pool_for(target: str, kwargs: dict):
-    """按 (库, 连接参数) 复用连接池。
-
-    行级存储把"一次大写入"换成了"多次小查询"，建连接的成本因此成了大头：
-    实测建连接 38ms、真正查询只要 2.4ms。不做池化的话，列表页每渲染一行都要
-    重新握手一次 TCP + 认证。
-    """
-    from psycopg_pool import ConnectionPool
-    key = (target, tuple(sorted((k, repr(v)) for k, v in kwargs.items())))
-    with _POOL_LOCK:
-        pool = _POOLS.get(key)
-        if pool is None:
-            pool = ConnectionPool(
-                target,
-                min_size=1,
-                max_size=int(os.getenv("TURB_DB_POOL_MAX") or 24),
-                timeout=10.0,
-                max_idle=300.0,
-                kwargs={"connect_timeout": 5, **kwargs},
-                open=True,
-            )
-            _POOLS[key] = pool
-    return pool
+from core.storage.postgres_connections import (
+    _pool_for,
+    _log_connection_delay,
+    _observed_pool_connection,
+    _deadline_connection,
+    _DeadlineConnection,
+    _DeadlineCursor,
+    _apply_deadline,
+    close_pools,
+)
 
 
 def connect(url: str | None = None, *, deadline: float | None = None, **kwargs):
@@ -197,121 +154,6 @@ def connect(url: str | None = None, *, deadline: float | None = None, **kwargs):
     return _deadline_connection(pool, deadline)
 
 
-def _log_connection_delay(message: str, *args) -> None:
-    try:
-        logger.warning(message, *args)
-    except Exception:
-        # 日志处理失败不能替换调用方原本收到的数据库结果。
-        pass
-
-
-@contextmanager
-def _observed_pool_connection(pool, **kwargs):
-    from psycopg import Error
-    from psycopg_pool import PoolTimeout
-
-    started = time.monotonic()
-    request_timing = current_request_timing.get()
-    checked_out = None
-    try:
-        with pool.connection(**kwargs) as conn:
-            checked_out = time.monotonic()
-            if request_timing is not None:
-                request_timing.pool_seconds += checked_out - started
-            yield conn
-    except PoolTimeout:
-        if checked_out is None:
-            elapsed = time.monotonic() - started
-            if request_timing is not None:
-                request_timing.pool_seconds += elapsed
-            _log_connection_delay("数据库连接池等待超时：code=db_pool_checkout_timeout checkout_ms=%.1f",
-                                  elapsed * 1000)
-        raise
-    except Error as exc:
-        diagnostic = _SQL_WAIT_ERRORS.get(exc.sqlstate)
-        if checked_out is not None and diagnostic:
-            _log_connection_delay(
-                "数据库事务异常：code=%s sqlstate=%s checkout_ms=%.1f transaction_ms=%.1f",
-                diagnostic, exc.sqlstate, (checked_out - started) * 1000,
-                (time.monotonic() - checked_out) * 1000)
-        raise
-    finally:
-        if checked_out is not None and checked_out - started >= _SLOW_CHECKOUT_SECONDS:
-            _log_connection_delay("数据库连接池等待较长：code=db_pool_checkout_slow checkout_ms=%.1f",
-                                  (checked_out - started) * 1000)
-
-
-@contextmanager
-def _deadline_connection(pool, deadline: float):
-    """Bound pool checkout and SQL waits without changing pooled connection keys.
-
-    A driver call already in uninterruptible I/O is still owned by its caller.
-    This helper never spawns a detached thread or claims to cancel that call.
-    """
-    remaining = float(deadline) - time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError("数据库结算截止时间已到")
-    with _observed_pool_connection(pool, timeout=remaining) as conn:
-        with conn.cursor() as cur:
-            _apply_deadline(cur, deadline)
-        yield _DeadlineConnection(conn, deadline)
-
-
-class _DeadlineConnection:
-    """Transparent scope wrapper; each SQL command gets the remaining budget."""
-    def __init__(self, connection, deadline):
-        self._connection = connection
-        self._deadline = deadline
-
-    def __getattr__(self, name):
-        return getattr(self._connection, name)
-
-    def cursor(self, *args, **kwargs):
-        return _DeadlineCursor(self, self._connection.cursor(*args, **kwargs), self._deadline)
-
-
-class _DeadlineCursor:
-    def __init__(self, connection, cursor, deadline):
-        self.connection = connection
-        self._cursor = cursor
-        self._deadline = deadline
-
-    def __getattr__(self, name):
-        return getattr(self._cursor, name)
-
-    def __enter__(self):
-        self._cursor.__enter__()
-        return self
-
-    def __exit__(self, *args):
-        return self._cursor.__exit__(*args)
-
-    def __iter__(self):
-        return iter(self._cursor)
-
-    def execute(self, *args, **kwargs):
-        _apply_deadline(self._cursor, self._deadline)
-        self._cursor.execute(*args, **kwargs)
-        return self
-
-    def executemany(self, *args, **kwargs):
-        _apply_deadline(self._cursor, self._deadline)
-        self._cursor.executemany(*args, **kwargs)
-        return self
-
-
-def _apply_deadline(cur, deadline: float) -> None:
-    remaining = float(deadline) - time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError("数据库结算截止时间已到")
-    milliseconds = max(1, int(remaining * 1000))
-    cur.execute(
-        "SELECT set_config('statement_timeout', %s, true), "
-        "set_config('lock_timeout', %s, true)",
-        (str(milliseconds), str(milliseconds)),
-    )
-
-
 def connect_dedicated(url: str | None = None):
     """Open an owner-held session; caller closes it, never returns it to a pool.
 
@@ -335,18 +177,6 @@ def connect_dedicated(url: str | None = None):
         keepalives=1, keepalives_idle=5, keepalives_interval=1, keepalives_count=2,
         tcp_user_timeout=5000,
     )
-
-
-@atexit.register
-def close_pools() -> None:
-    """关闭所有连接池。测试销毁临时 schema、或进程退出前调用。"""
-    with _POOL_LOCK:
-        for pool in _POOLS.values():
-            try:
-                pool.close()
-            except Exception:
-                pass
-        _POOLS.clear()
 
 
 def _connect():
