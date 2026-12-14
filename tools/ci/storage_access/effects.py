@@ -9,7 +9,7 @@ from .symbols import canonical, declarations
 
 ERRORS = {"Error", "DatabaseError", "InterfaceError", "OperationalError", "IntegrityError", "ProgrammingError",
           "InternalError", "DataError", "NotSupportedError", "Warning", "PoolTimeout", "TooManyRequests",
-          "UniqueViolation", "SerializationFailure", "DeadlockDetected", "LockNotAvailable", "QueryCanceled",
+          "InvalidPassword", "DivisionByZero", "UndefinedObject", "UniqueViolation", "SerializationFailure", "DeadlockDetected", "LockNotAvailable", "QueryCanceled",
           "UndefinedTable", "UndefinedColumn", "DuplicateTable", "DuplicateColumn", "InvalidSchemaName",
           "InsufficientPrivilege", "ConnectionException", "ConnectionFailure", "AdminShutdown",
           "ForeignKeyViolation", "CheckViolation", "NotNullViolation", "InvalidTextRepresentation"}

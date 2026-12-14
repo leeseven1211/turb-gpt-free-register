@@ -5,7 +5,7 @@ import ast
 from functools import lru_cache
 
 from .contracts import DRIVERS, RAW_METHODS
-from .symbols import canonical, source_tree
+from .symbols import assignment_reference, canonical, source_tree
 from .effects import pure_storage_symbol
 
 MOCKS = {"unittest.mock.Mock", "unittest.mock.MagicMock", "unittest.mock.AsyncMock",
@@ -37,12 +37,21 @@ def offline_class(root, full: str) -> bool:
         return False
     if any(isinstance(item, ast.Name) and imports.get(item.id, "").startswith(("core.storage", "core.db", "psycopg", "sqlite3", "sqlalchemy")) for item in ast.walk(node)):
         return False
+    for base in node.bases:
+        if isinstance(base, ast.Name) and base.id == 'object':
+            continue
+        reference = assignment_reference(root, module, base)
+        if reference in {'types.ModuleType', 'unittest.TestCase'}:
+            continue
+        if not reference or not offline_class(root, reference):
+            return False
     methods = {item.name for item in node.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))}
     for item in ast.walk(node):
         if isinstance(item, ast.Call):
             if isinstance(item.func, ast.Attribute):
                 own = isinstance(item.func.value, ast.Name) and item.func.value.id == "self" and item.func.attr in methods
-                if item.func.attr in RAW_METHODS | {"connect", "list_rows", "patch_row", "insert_row"} and not own:
+                inherited = isinstance(item.func.value, ast.Call) and isinstance(item.func.value.func, ast.Name) and item.func.value.func.id == 'super' and bool(node.bases)
+                if item.func.attr in RAW_METHODS | {"connect", "list_rows", "patch_row", "insert_row"} and not own and not inherited:
                     return False
                 if isinstance(item.func.value, ast.Name) and imports.get(item.func.value.id, "").startswith(("core.storage", "core.db", "psycopg", "sqlite3", "sqlalchemy")):
                     return False

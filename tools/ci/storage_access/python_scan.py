@@ -7,6 +7,7 @@ import re
 
 from .contracts import COMPAT, DRIVERS, GENERIC, RAW_METHODS, RAW_NAMES, SQL_NAMES, forbidden
 from .flow import Flow
+from .observations import driver_observation, finite_observation
 from .callbacks import bound_callbacks
 from .test_effects import call_is_offline
 from .effects import pure_storage_symbol
@@ -240,6 +241,8 @@ class Scanner(Flow, ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Call(self, node):
+        if driver_observation(self, node):
+            self.add(node, "raw-db-handle")
         name = self.resolve(node.func)
         if name in MOCKS and any(keyword.arg in {"side_effect", "wraps"} and self.database(self.resolve(keyword.value)) and not pure_storage_symbol(self.root, self.resolve(keyword.value).removesuffix("()")) for keyword in node.keywords):
             self.add(node, "raw-db-handle")
@@ -277,7 +280,7 @@ class Scanner(Flow, ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Return(self, node):
-        if node.value and self.is_raw(node.value):
+        if node.value and self.is_raw(node.value) and not finite_observation(self, node.value):
             self.add(node, "raw-db-handle")
         self.generic_visit(node)
 

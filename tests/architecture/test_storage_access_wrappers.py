@@ -205,3 +205,17 @@ def test_callback_forwarding_through_fixed_consumer_keeps_finite_origin(tmp_path
     (folder / 'public_api.json').write_text(json.dumps({'modules': {'core.storage.sample': ['consume', 'Work']}}))
     write(tmp_path, 'from core.storage.sample import consume\ndef start():\n def apply(conn):\n  return service.run(conn=conn)\n return consume(apply=apply)\n')
     assert scan(tmp_path) == []
+
+
+def test_synthetic_database_observation_return_is_not_raw_connection(tmp_path):
+    write(tmp_path, 'class Memory:\n def execute(self, query):\n  return None\ndef observe():\n result = {"ok": True}\n database = Memory()\n return result, database\n', 'tests/storage_support/probe.py')
+    write(tmp_path, 'from tests.storage_support.probe import observe\ndef run():\n return observe()\n', 'tests/test_probe.py')
+    assert scan(tmp_path) == []
+    write(tmp_path, 'import psycopg\ndef observe():\n return {"database": psycopg.connect()}\n', 'tests/storage_support/probe.py')
+    assert scan(tmp_path)
+
+
+def test_synthetic_database_cannot_inherit_real_driver_connection(tmp_path):
+    write(tmp_path, 'import psycopg\nclass Memory(psycopg.Connection):\n pass\ndef observe():\n return Memory()\n', 'tests/storage_support/probe.py')
+    write(tmp_path, 'from tests.storage_support.probe import observe\ndef run():\n return observe()\n', 'tests/test_probe.py')
+    assert scan(tmp_path)
