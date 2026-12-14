@@ -4,7 +4,7 @@ from __future__ import annotations
 from core.bulk_operations import preflight_policy as policy
 from core.storage import records
 from core.storage.operations.bulk_common import table
-from core.storage.operations import store
+from core.storage.operations import store, bulk_preflight
 
 
 def extra_account_columns():
@@ -26,7 +26,7 @@ def freeze(cur, *, query, args, selection_id, basis_revision, settings, display,
         "registration_busy": "ba.account_id IS NOT NULL OR be.email IS NOT NULL",
         "token_missing": "NOT COALESCE(c.account_has_access_token,false) AND NOT p.auto_refresh",
     }
-    status, reason = policy.sql_result_cases(facts)
+    status, reason = bulk_preflight.sql_result_cases(facts, policy.RULES)
     cur.execute(f"""WITH candidates AS MATERIALIZED ({query}),
       policy_input AS MATERIALIZED (SELECT %s::text whitespace,%s::boolean auto_refresh,
         pg_get_serial_sequence(%s,'id')::regclass target_sequence),
@@ -96,7 +96,4 @@ def freeze(cur, *, query, args, selection_id, basis_revision, settings, display,
 
 
 def fallback_receipts(targets, conn, *, settings):
-    return policy.plan_check_receipts(
-        targets, settings=settings, conn=conn, account_table=records._qualified(records.ACCOUNTS),
-        run_table=table('operation_runs'), job_table=records._qualified(records.JOBS),
-        active_statuses=store._ACTIVE_RUN_STATUSES)
+    return bulk_preflight.plan_check_receipts(targets, settings=settings, conn=conn)

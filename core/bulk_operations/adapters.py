@@ -46,10 +46,7 @@ def prepare_many(targets: Sequence[Mapping], *, context: Mapping, conn, prefligh
         return [{"target": dict(target), "disposition": "not_executable", "reason_code": "account_missing"} for target in targets]
     key, snapshot = _key(context), _settings(context)
     if preflight_only and key == "plan_check":
-        return preflight_policy.prepare_plan_check(
-            targets, settings=snapshot, conn=conn, account_table=records._qualified(records.ACCOUNTS),
-            run_table=store._table('operation_runs'), job_table=records._qualified(records.JOBS),
-            active_statuses=store._ACTIVE_RUN_STATUSES)
+        return bulk_preflight.prepare_plan_check(targets, settings=snapshot, conn=conn)
     accounts, active, jobs = bulk_preflight.execution_facts(
         conn, account_ids, narrow_accounts=preflight_only and key in {"token_refresh", "codex_retry"},
         ordered_runs=key == "plan_check")
