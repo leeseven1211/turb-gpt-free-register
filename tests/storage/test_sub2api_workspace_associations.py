@@ -4,9 +4,11 @@ from unittest.mock import patch
 
 from core.integrations.sub2api import automatic_sync, monitor
 from core.operations import task_gateway
-from core.storage import postgres, records, sub2api as store, sub2api_monitor as monitor_store
+from core.storage import sub2api as store
 from core.storage.sub2api_passive import reconcile_inactive_target
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures
+from tests.storage_support import sub2api_bindings
 
 
 class Sub2ApiWorkspaceAssociationTests(PostgresTestCase):
@@ -14,7 +16,7 @@ class Sub2ApiWorkspaceAssociationTests(PostgresTestCase):
     email = "workspace-association@example.test"
 
     def setUp(self):
-        self.account = records.insert_row(records.ACCOUNTS, {"email": self.email})
+        self.account = record_fixtures.create_account({"email": self.email})
 
     def _credential(self, name, workspace=None, user=None):
         content = {"email": self.email, "access_token": f"fixture-{name}", "refresh_token": "fixture-rt"}
@@ -22,7 +24,7 @@ class Sub2ApiWorkspaceAssociationTests(PostgresTestCase):
             content["account_id"] = workspace
         if user:
             content["user_id"] = user
-        credential = records.insert_row(records.CODEX_CREDENTIALS, {
+        credential = record_fixtures.create_codex_credential({
             "filename": f"{name}.json", "email": self.email, "content": content,
         })
         return credential, store.credential_generation(content)
@@ -86,7 +88,7 @@ class Sub2ApiWorkspaceAssociationTests(PostgresTestCase):
     def test_remote_delete_cannot_attach_tombstone_through_other_workspace_repair(self):
         team, generation = self._credential("team", "fixture-team", "fixture-member")
         self._repair([1548], source_generation=generation)
-        records.patch_row(records.ACCOUNTS, self.account, {
+        record_fixtures.update_account(self.account, {
             "extra_json": {"sub2api_account_id": 1548, "sub2api_backend_identity": self.backend},
         })
         free, generation = self._credential("free", "fixture-free", "fixture-member")
@@ -153,8 +155,8 @@ class Sub2ApiWorkspaceAssociationTests(PostgresTestCase):
         self.assertEqual([1548], self._targets(team))
         self.assertEqual([], self._targets(free))
 
-        credential = records.get_row(records.CODEX_CREDENTIALS, team)
-        records.patch_row(records.CODEX_CREDENTIALS, team, {
+        credential = record_fixtures.snapshot_codex_credential(team)
+        record_fixtures.update_codex_credential(team, {
             "content": {**credential["content"], "access_token": "fixture-team-rotated"},
         })
         self.assertEqual([1548], self._targets(team))
@@ -194,8 +196,7 @@ class Sub2ApiWorkspaceAssociationTests(PostgresTestCase):
             "free.json", backend=self.backend, generation=generation, account_id=self.account,
             email=self.email, credential_id=free, remote_account_ids=[1548], trigger="sub2api_monitor",
         )[0]
-        with postgres.connect() as conn:
-            conn.execute(f"UPDATE {store._table()} SET status='blocked_credential_identity' WHERE id=%s", (job["id"],))
+        sub2api_bindings.mark_blocked_credential_identity(job["id"])
 
         self.assertEqual([1548], self._targets(team))
         self.assertEqual([], self._targets(free))
@@ -204,7 +205,7 @@ class Sub2ApiWorkspaceAssociationTests(PostgresTestCase):
     def test_fresh_scan_with_email_only_does_not_start_or_record_repair(self):
         self._credential("legacy")
         remote = [{"id": 1548, "email": self.email, "error_message": "401 unauthorized"}]
-        records.patch_row(records.ACCOUNTS, self.account, {"extra_json": {"account_password": "fixture-password"}})
+        record_fixtures.update_account(self.account, {"extra_json": {"account_password": "fixture-password"}})
         with (
             patch.object(monitor._cfg, "SUB2API_MONITOR_ENABLED", True),
             patch.object(monitor.client, "configured_backend_identity", return_value=self.backend),
@@ -227,8 +228,7 @@ class Sub2ApiWorkspaceAssociationTests(PostgresTestCase):
             "current.json", backend=self.backend, generation="old-team-generation", account_id=self.account,
             email=self.email, remote_account_ids=[1548], trigger="manual",
         )[0]
-        with postgres.connect() as conn:
-            conn.execute(f"UPDATE {store._table()} SET status='success' WHERE id=%s", (job["id"],))
+        sub2api_bindings.mark_legacy_filename_success(job["id"])
 
         self.assertEqual(set(), self._candidates())
         self.assertFalse(store.disconnect_target(free, self.backend, 1548, generation=generation))
@@ -237,9 +237,9 @@ class Sub2ApiWorkspaceAssociationTests(PostgresTestCase):
     def test_existing_primary_and_confirmed_job_do_not_follow_same_row_to_new_workspace(self):
         credential, generation = self._credential("current", "fixture-team", "fixture-member")
         self._link(credential, generation, 1560)
-        row = records.get_row(records.CODEX_CREDENTIALS, credential)
+        row = record_fixtures.snapshot_codex_credential(credential)
         new_content = {**row["content"], "account_id": "fixture-free", "access_token": "fixture-new"}
-        records.patch_row(records.CODEX_CREDENTIALS, credential, {"content": new_content})
+        record_fixtures.update_codex_credential(credential, {"content": new_content})
 
         self.assertEqual([], self._targets(credential))
         self.assertEqual(set(), self._candidates())
@@ -253,7 +253,7 @@ class Sub2ApiWorkspaceAssociationTests(PostgresTestCase):
         queue = automatic_sync.jobs.queue_sync
 
         def reuse_filename(*args, **kwargs):
-            records.patch_row(records.CODEX_CREDENTIALS, team, {"filename": "renamed-team.json"})
+            record_fixtures.update_codex_credential(team, {"filename": "renamed-team.json"})
             self._credential("team", "fixture-free", "fixture-member")
             return queue(*args, **kwargs)
 
@@ -271,14 +271,13 @@ class Sub2ApiWorkspaceAssociationTests(PostgresTestCase):
     def test_collection_rejects_intent_if_same_row_changed_workspace(self):
         store.init()
         credential, generation = self._credential("current", "fixture-team", "fixture-member")
-        row = records.get_row(records.CODEX_CREDENTIALS, credential)
-        records.patch_row(records.CODEX_CREDENTIALS, credential, {
+        row = record_fixtures.snapshot_codex_credential(credential)
+        record_fixtures.update_codex_credential(credential, {
             "content": {**row["content"], "account_id": "fixture-free", "access_token": "fixture-free"},
         })
-        with records.transaction() as conn:
-            monitor_store.queue_sync_many(conn, self.backend, [{
+        sub2api_bindings.queue_monitor_intent_in_record_transaction(self.backend, {
                 "account_id": self.account, "email": self.email, "filename": "current.json",
                 "credential_id": credential, "generation": generation, "remote_account_ids": [1560],
                 "credential_scope": {"email": self.email, "account_id": "fixture-team", "user_id": "fixture-member"},
-            }])
+        })
         self.assertEqual([], store.list_jobs(backend=self.backend))

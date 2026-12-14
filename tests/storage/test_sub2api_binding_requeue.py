@@ -5,10 +5,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.integrations.sub2api import jobs
-from core.storage import postgres, records, sub2api as store
+from core.storage import sub2api as store
 from core.storage import sub2api_schema
 from core.storage.sub2api_passive import reconcile_inactive_target
 from tests.support_pg import PostgresTestCase
+from tests.storage_support import record_fixtures, sub2api_bindings
 
 
 class Sub2ApiBindingRequeueTests(PostgresTestCase):
@@ -16,7 +17,7 @@ class Sub2ApiBindingRequeueTests(PostgresTestCase):
     email = "binding-requeue@example.test"
 
     def setUp(self):
-        self.account_id = records.insert_row(records.ACCOUNTS, {"email": self.email})
+        self.account_id = record_fixtures.create_account({"email": self.email})
         for name in ("update_and_enable_configured_account", "upload_and_enable_configured_codex_oauth_credential"):
             self.enterContext(patch.object(jobs.client, name, side_effect=AssertionError("测试不应调用远端")))
 
@@ -25,7 +26,7 @@ class Sub2ApiBindingRequeueTests(PostgresTestCase):
             "email": self.email, "account_id": workspace, "user_id": "fixture-member",
             "access_token": f"{name}-access", "refresh_token": "fixture-refresh",
         }
-        credential_id = records.insert_row(records.CODEX_CREDENTIALS, {
+        credential_id = record_fixtures.create_codex_credential({
             "filename": f"{name}.json", "email": self.email, "content": content,
         })
         return credential_id, content
@@ -38,13 +39,8 @@ class Sub2ApiBindingRequeueTests(PostgresTestCase):
 
     def _rotate(self, credential_id, content):
         rotated = {**content, "access_token": "rotated-access"}
-        records.patch_row(records.CODEX_CREDENTIALS, credential_id, {"content": rotated})
+        record_fixtures.update_codex_credential(credential_id, {"content": rotated})
         return rotated
-
-    def _set_job(self, credential_id, target, values):
-        with postgres.connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table()} SET {values} WHERE credential_id=%s AND target_key=%s",
-                        (credential_id, target))
 
     def _job(self, target):
         return next(row for row in store.list_jobs(backend=self.backend) if row["target_key"] == target)
@@ -61,27 +57,27 @@ class Sub2ApiBindingRequeueTests(PostgresTestCase):
     def test_legacy_success_does_not_backfill_same_row_with_a_different_workspace(self):
         credential_id, content = self._save("changed")
         self._confirmed(credential_id, content, 1560)
-        self._set_job(credential_id, 1560, "credential_scope=NULL")
-        records.patch_row(records.CODEX_CREDENTIALS, credential_id, {
+        sub2api_bindings.clear_credential_scope(credential_id, 1560)
+        record_fixtures.update_codex_credential(credential_id, {
             "content": {**content, "account_id": "fixture-free"}, "sub2api_account_id": None,
         })
 
         with patch.object(sub2api_schema, "_READY", set()):
             store.init()
 
-        row = records.get_row(records.CODEX_CREDENTIALS, credential_id)
+        row = record_fixtures.snapshot_codex_credential(credential_id)
         self.assertIsNone(row.get("sub2api_account_id"))
 
     def test_scoped_success_backfills_after_same_identity_token_rotation(self):
         credential_id, content = self._save("unchanged")
         self._confirmed(credential_id, content, 1560)
         self._rotate(credential_id, content)
-        records.patch_row(records.CODEX_CREDENTIALS, credential_id, {"sub2api_account_id": None})
+        record_fixtures.update_codex_credential(credential_id, {"sub2api_account_id": None})
 
         with patch.object(sub2api_schema, "_READY", set()):
             store.init()
 
-        row = records.get_row(records.CODEX_CREDENTIALS, credential_id)
+        row = record_fixtures.snapshot_codex_credential(credential_id)
         self.assertEqual(1560, row.get("sub2api_account_id"))
         self.assertEqual(self.backend, row.get("sub2api_backend_identity"))
 
@@ -91,7 +87,7 @@ class Sub2ApiBindingRequeueTests(PostgresTestCase):
         def reuse_filename(job, **kwargs):
             reference = checked_reference(job, **kwargs)
             if reference["content"] != content:
-                records.patch_row(records.CODEX_CREDENTIALS, credential_id, {"filename": f"{name}-moved.json"})
+                record_fixtures.update_codex_credential(credential_id, {"filename": f"{name}-moved.json"})
                 self._save(name, "fixture-free")
             return reference
 
@@ -100,7 +96,7 @@ class Sub2ApiBindingRequeueTests(PostgresTestCase):
     def test_rotation_at_checkpoint_uses_stable_row_even_when_original_filename_is_reused(self):
         credential_id, content = self._save("checkpoint")
         self._confirmed(credential_id, content, 1560)
-        self._set_job(credential_id, 1560, "status='queued',run_id=1")
+        sub2api_bindings.queue_binding_job_for_run(credential_id, 1560)
         row = self._job(1560)
         rotated = self._rotate(credential_id, content)
 
@@ -117,7 +113,7 @@ class Sub2ApiBindingRequeueTests(PostgresTestCase):
     def test_rotation_after_remote_failure_uses_stable_row_even_when_original_filename_is_reused(self):
         credential_id, content = self._save("failure")
         self._confirmed(credential_id, content, 1560)
-        self._set_job(credential_id, 1560, "status='queued',run_id=1")
+        sub2api_bindings.queue_binding_job_for_run(credential_id, 1560)
         row = self._job(1560)
         rotated = {**content, "access_token": "rotated-access"}
 
@@ -141,14 +137,14 @@ class Sub2ApiBindingRequeueTests(PostgresTestCase):
     def test_rotation_rechecks_workspace_inside_requeue_transaction(self):
         credential_id, content = self._save("late-workspace")
         self._confirmed(credential_id, content, 1560)
-        self._set_job(credential_id, 1560, "status='queued',run_id=1")
+        sub2api_bindings.queue_binding_job_for_run(credential_id, 1560)
         row = self._job(1560)
         self._rotate(credential_id, content)
         checked_reference = jobs._checked_reference
 
         def switch_workspace(job, **kwargs):
             reference = checked_reference(job, **kwargs)
-            records.patch_row(records.CODEX_CREDENTIALS, credential_id, {
+            record_fixtures.update_codex_credential(credential_id, {
                 "content": {**content, "account_id": "fixture-free"},
             })
             return reference
@@ -166,7 +162,7 @@ class Sub2ApiBindingRequeueTests(PostgresTestCase):
             "generic.json", backend=self.backend, generation=store.credential_generation(content),
             account_id=self.account_id, credential_id=credential_id, email=self.email,
         )
-        self._set_job(credential_id, 0, "status='queued',run_id=1")
+        sub2api_bindings.queue_binding_job_for_run(credential_id, 0)
         row = self._job(0)
         rotated = self._rotate(credential_id, content)
 
