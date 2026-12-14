@@ -1,7 +1,6 @@
 """在目标版本和服务环境内执行任务诊断发布迁移。"""
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -22,6 +21,11 @@ class MigrationError(RuntimeError):
     """仅包含允许进入部署回执的失败分类。"""
 
 
+def _storage_probe_source():
+    return (Path(__file__).resolve().parents[1] /
+            "core/storage/maintenance/deployment_probe.py").read_text(encoding="utf-8")
+
+
 def _execute(root, role, stage, action, expected_domain, deadline, *, helper=None):
     interpreter, environment = role
     remaining = deadline - time.monotonic()
@@ -30,8 +34,8 @@ def _execute(root, role, stage, action, expected_domain, deadline, *, helper=Non
         raise MigrationError(label + "_timeout")
     try:
         result = subprocess.run(
-            [str(interpreter), "-I", "-B", str(helper or root / "tools/deploy_diagnostics.py"),
-             stage, action, expected_domain],
+            [str(interpreter), "-I", "-B", str(helper or Path(__file__).resolve()),
+             stage, action, expected_domain, _storage_probe_source()],
             cwd=root, env=environment, capture_output=True, timeout=remaining,
         )
     except subprocess.TimeoutExpired:
@@ -61,29 +65,6 @@ def local_idle_facts(root: Path, roles: dict) -> dict:
     return _execute(root, roles["worker"], "idle", "worker", identity, deadline, helper=helper)
 
 
-def _local_idle(domain):
-    import os
-    from core.storage import postgres
-    from psycopg import sql
-    from psycopg.rows import dict_row
-
-    with postgres.connect_dedicated() as conn, conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("BEGIN READ ONLY")
-        cur.execute("SET LOCAL statement_timeout='4s'")
-        cur.execute(sql.SQL("SELECT pid,release,extract(epoch FROM clock_timestamp()-heartbeat_at)::float AS age,status "
-                            "FROM {} WHERE instance_id=%s").format(sql.Identifier(domain.permit_schema, "runtime_workers")),
-                    (os.environ.get("TURB_INSTANCE_ID"),))
-        worker = cur.fetchone()
-        counts = worker["status"].get("counts") if worker and isinstance(worker["status"], dict) else None
-        cur.execute(sql.SQL("SELECT count(*) AS n FROM {} WHERE released_at IS NULL")
-                    .format(sql.Identifier(domain.permit_schema, "operation_execution_permits")))
-        permits = cur.fetchone()["n"]
-        cur.execute(sql.SQL("SELECT count(*) AS n FROM {} WHERE expires_at>now()")
-                    .format(sql.Identifier(domain.operation_schema, "account_operation_leases")))
-        return {"worker": {key: worker[key] for key in ("pid", "release", "age")} if worker else None,
-                "counts": counts, "permits": permits, "leases": cur.fetchone()["n"]}
-
-
 def migrate_release(root: Path, roles: dict, *, timeout: float) -> dict:
     """比较双角色的实际存储域，随后在 worker 环境按序应用、核验。"""
     schema_deadline = time.monotonic() + timeout
@@ -108,24 +89,7 @@ def migrate_release(root: Path, roles: dict, *, timeout: float) -> dict:
     return verified
 
 
-def _connected_identity(domain):
-    """在只读连接上核实 libpq 实际选中的服务端、数据库和 Unix socket。"""
-    from core.storage import postgres
-
-    with postgres.connect_dedicated(domain.database_url) as conn:
-        row = conn.execute(
-            "SELECT current_database(), inet_server_addr()::text, inet_server_port(), "
-            "(SELECT oid FROM pg_database WHERE datname=current_database())"
-        ).fetchone()
-        # Unix socket 的 inet_server_addr() 为 NULL，目录和端口由 libpq 实际连接报告。
-        server = (row[1], row[2]) if row[1] else (conn.info.host, conn.info.port)
-        if not row[0] or not all(server):
-            raise MigrationError("diagnostic_migration_database_identity_missing")
-        facts = [domain.domain_id, row[0], row[3], server]
-        return hashlib.sha256(json.dumps(facts).encode()).hexdigest()
-
-
-def _run_in_service_environment(root, stage, action, expected):
+def _run_in_service_environment(root, stage, action, expected, probe_source=None):
     # -I 排除部署 shell 的 PYTHONPATH；业务模块只从已选定的目标代码载入。
     sys.path.insert(0, str(root))
     from config.env_loader import ensure_loaded
@@ -135,14 +99,16 @@ def _run_in_service_environment(root, stage, action, expected):
     domain = _settlement_domain()
     if not domain.database_url:
         raise MigrationError("diagnostic_migration_database_missing")
-    identity = _connected_identity(domain)
+    probe = {"__name__": "deployment_storage_probe"}
+    exec(compile(probe_source or _storage_probe_source(), "<deployment-storage-probe>", "exec"), probe)
+    identity = probe["connected_identity"](domain)
     if stage == "domain":
         print(json.dumps({"domain": identity}))
         return
     if identity != expected:
         raise SystemExit(3)
     if stage == "idle":
-        print(json.dumps(_local_idle(domain)))
+        print(json.dumps(probe["local_idle"](domain)))
         return
     if stage not in MIGRATIONS or action not in {"apply", "verify"}:
         raise MigrationError("diagnostic_migration_action_invalid")

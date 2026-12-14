@@ -27,16 +27,13 @@ def main(argv=None):
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
     from config.env_loader import ensure_loaded
     ensure_loaded()
-    from core.storage import postgres,runtime_workers,runtime_config
+    from core.storage import postgres
+    from core.storage.maintenance.runtime_probe import read_worker_status
     expected={'instance_id':args.instance_id,'release':args.release}
     if args.pid:expected['pid']=args.pid
     if args.process_start:expected['process_start']=args.process_start
     try:
-        # No ensure_tables / require_ready: a fresh empty schema remains absent.
-        with postgres.connect() as conn:
-            conn.execute('SET TRANSACTION READ ONLY')
-            revision=runtime_config.current_revision(conn=conn)
-            record=runtime_workers.read_worker(args.instance_id,conn=conn)
+        record, revision = read_worker_status(args.instance_id)
         result=evaluate_worker(record,expected,revision)
     except Exception:
         result={'ok':False,'status':'not_ready','error_code':'runtime_probe_unavailable'}
