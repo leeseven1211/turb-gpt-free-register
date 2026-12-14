@@ -107,7 +107,7 @@ class Scanner(Flow, ast.NodeVisitor):
         elif name.startswith("core.storage."):
             if call or not self.testing:
                 self.add(node, "storage-private-api")
-        elif call and any(name.startswith(item + ".") for item in COMPAT):
+        elif any(name.startswith(item + ".") for item in COMPAT):
             self.add(node, "compatibility-api")
 
     def visit_Import(self, node):
