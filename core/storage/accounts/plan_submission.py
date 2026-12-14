@@ -30,5 +30,3 @@ def restore_retry_marker(conn, account_id: int, *, queued_at: str, submitted_at:
     from core.storage.accounts import plan_claims
 
     plan_claims.restore_retry_marker(account_id, submitted_at=submitted_at, conn=conn)
-
-
