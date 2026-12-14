@@ -34,7 +34,8 @@ def list_batches(*, limit: int = 50, team_id: int | None = None) -> list[dict]:
         case((queue.status == "failed", queue.available_at), else_=None).label("projection_queue_next_retry_at"),
         queue.last_error.label("projection_queue_error"), lag.label("projection_lag_ms")).outerjoin(queue, queue.batch_id == batch.id)
     if team_id is not None:
-        linked = select(OperationBatchItem.id).where(OperationBatchItem.batch_id == batch.id, OperationBatchItem.task_id == task.id).exists()
+        linked = select(OperationBatchItem.id).where(OperationBatchItem.batch_id == batch.id,
+            OperationBatchItem.task_id == task.id).correlate(batch, task).exists()
         visible = select(task.id).where(task.team_id == int(team_id), literal_column("t.task_deleted_by_user").is_(False),
             or_(task.batch_id == batch.id, linked)).exists()
         statement = statement.where(visible)
