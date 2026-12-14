@@ -14,7 +14,9 @@ def observe_observed(parent, request_account):
     def observed(cursor, query, *args, **kwargs):
         text = str(query)
         query_parameters = args[0] if args else ()
-        selected_runs = query_parameters[0] if query_parameters else ()
+        parameters = (query_parameters.values() if isinstance(query_parameters, dict)
+                      else query_parameters)
+        selected_runs = next((value for value in parameters if isinstance(value, (list, tuple))), ())
         if (
             "operation_runs" in text
             and "FOR UPDATE" in text
