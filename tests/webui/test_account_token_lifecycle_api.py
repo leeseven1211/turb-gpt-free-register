@@ -2,8 +2,9 @@
 import base64
 import json
 
-from core.storage import admin_repository, records
-from core.storage.accounts import credentials
+from core.storage import admin_repository
+from tests.storage_support import credential_lifecycle_facts
+from tests.storage_support import record_fixtures
 from tests.support_pg import PostgresTestCase
 from tests.webui.dashboard_api_fixture import DashboardApiFixture
 
@@ -28,18 +29,19 @@ class AccountTokenLifecycleApiTests(DashboardApiFixture, PostgresTestCase):
             ("rejected", "rejected", 401, False),
             ("blocked", "inconclusive", 403, False),
         ):
-            account_id = records.insert_row(records.ACCOUNTS, {
+            account_id = record_fixtures.create_account({
                 "email": f"{name}@example.test", "live_check_status": "failed",
                 "live_check_error": "legacy_failure", "live_check_http_status": 401,
             })
-            credentials.save_session(account_id, token(name, expires=1 if expired else 4070908800))
+            credential_lifecycle_facts.seed_account_session(account_id, token(name, expires=1 if expired else 4070908800))
             if outcome:
-                credentials.record_verification(credentials.current_reference(account_id), outcome=outcome,
-                                                http_status=status, source="fixture")
+                credential_lifecycle_facts.seed_token_verification(
+                    account_id, outcome=outcome, http_status=status,
+                )
             expected[name] = account_id
-        records.insert_row(records.ACCOUNTS, {"email": "legacy@example.test", "access_token": token("legacy"),
-                                             "live_check_status": "live"})
-        records.insert_row(records.ACCOUNTS, {"email": "missing@example.test"})
+        record_fixtures.create_account({"email": "legacy@example.test", "access_token": token("legacy"),
+                                        "live_check_status": "live"})
+        record_fixtures.create_account({"email": "missing@example.test"})
 
         cases = {
             "has": {expected["verified"]}, "expired": {expected["expired"]},

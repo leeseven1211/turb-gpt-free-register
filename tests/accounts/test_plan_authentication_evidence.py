@@ -5,6 +5,8 @@ from unittest.mock import Mock, patch
 import pytest
 
 from core.accounts.plans import client
+from tests.storage_support import record_fixtures
+from tests.support_pg import PostgresTestCase
 
 
 def query(*, quota_error=None, body=None, later_response=None):
@@ -81,22 +83,19 @@ def test_auxiliary_failure_keeps_original_error_category(error):
     assert result['attempt_count'] == 1
 
 
-from tests.support_pg import PostgresTestCase
-
-
 class PlanAuthenticationWritebackTests(PostgresTestCase):
     def test_authenticated_token_stays_verified_when_quota_step_fails(self):
-        from core.storage import accounts, records
+        from core.storage import accounts
         from core.storage.accounts import credentials
         from core.storage.accounts.credential_results import bind_result
         from core.storage.accounts.credential_state import token_state
 
-        account_id = records.insert_row(records.ACCOUNTS, {'email': 'plan-evidence@example.test'})
+        account_id = record_fixtures.create_account({'email': 'plan-evidence@example.test'})
         credentials.save_session(account_id, 'fixture-token')
         reference = credentials.current_reference(account_id)
         result = query(quota_error=TimeoutError('fixture-quota-timeout'))
         self.assertTrue(accounts.update_account_plan_check(acc_id=account_id, result=bind_result(result, reference)))
-        account = records.get_row(records.ACCOUNTS, account_id)
+        account = record_fixtures.snapshot_account(account_id)
         self.assertEqual('failed', account['plan_check_status'])
         self.assertEqual('has', token_state(account))
         self.assertNotIn('fixture-token', account['plan_check_result_json'])

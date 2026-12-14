@@ -2,10 +2,11 @@
 import json
 from unittest.mock import patch
 
-from core.storage import accounts, records
+from core.storage import accounts
 from core.storage.accounts import password_recovery, protocol_sessions
 from core.storage.accounts import credentials
 from tests.accounts import test_password_change_completion_store as fixtures
+from tests.storage_support import record_fixtures, account_record_access, credential_lifecycle_facts
 from tests.support_pg import PostgresTestCase
 
 
@@ -14,15 +15,15 @@ CLAIMS = {"token_expires_at": "2099-01-01T00:00:00Z", "token_expired": False}
 
 class CredentialWritePathTests(PostgresTestCase):
     def setUp(self):
-        records.init()
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        account_record_access.initialize_record_schema()
+        self.account_id = record_fixtures.create_account({
             "email": "writer@example.test", "access_token": "old-token",
             "live_check_status": "failed", "live_check_error": "credential_expired",
             "token_expired": True, "token_expires_at": "2000-01-01T00:00:00Z",
         })
 
     def assert_current_metadata(self, account_id, token):
-        row = records.get_row(records.ACCOUNTS, account_id)
+        row = record_fixtures.snapshot_account(account_id)
         self.assertEqual(token, row["access_token"])
         self.assertGreater(row.get("token_revision", 0), 0)
         self.assertEqual(row["token_revision"], row.get("token_metadata_revision"))
@@ -48,18 +49,11 @@ class CredentialWritePathTests(PostgresTestCase):
                     self.assert_current_metadata(account_id, "registered-token")
 
     def test_compat_session_checkpoint_failure_rolls_back_token_replacement(self):
-        previous = records.get_row(records.ACCOUNTS, self.account_id)
-        original = records.patch_row
-
-        def reject_checkpoint(table, account_id, changes, **kwargs):
-            if "extra_json" in changes:
-                return False
-            return original(table, account_id, changes, **kwargs)
-
-        with patch.object(records, "patch_row", side_effect=reject_checkpoint):
+        previous = record_fixtures.snapshot_account(self.account_id)
+        with credential_lifecycle_facts.reject_registration_checkpoint():
             with self.assertRaisesRegex(RuntimeError, "检查点写回失败"):
                 accounts.update_account_session("writer@example.test", "new-token")
-        after = records.get_row(records.ACCOUNTS, self.account_id)
+        after = record_fixtures.snapshot_account(self.account_id)
         self.assertEqual(previous["access_token"], after["access_token"])
         self.assertEqual(previous["token_revision"], after["token_revision"])
 
@@ -76,7 +70,7 @@ class CredentialWritePathTests(PostgresTestCase):
         self.assertTrue(accounts.finish_account_email_change(
             self.account_id, ok=True, new_email="changed-writer@example.test", source="outlook",
         ))
-        row = records.get_row(records.ACCOUNTS, self.account_id)
+        row = record_fixtures.snapshot_account(self.account_id)
         self.assertFalse(row.get("access_token"))
         self.assertIsNone(row.get("token_expires_at"))
         self.assertIsNone(row.get("token_verification_revision"))
@@ -89,7 +83,7 @@ class CredentialWritePathTests(PostgresTestCase):
             self.account_id, ok=True, new_email="changed-writer@example.test",
             source="outlook", access_token="old-token",
         ))
-        row = records.get_row(records.ACCOUNTS, self.account_id)
+        row = record_fixtures.snapshot_account(self.account_id)
         self.assertIsNone(row.get("chatgpt_session"))
 
     def test_email_change_retains_recent_login_token_with_previous_email_claim(self):
@@ -118,7 +112,7 @@ class PasswordRecoveryCredentialWriteTests(PostgresTestCase):
                 checkpoint.recovery_id, **self.owner, access_token="fresh-token",
                 session_info=fixtures.matching_session(self.email),
             )
-        after = records.get_row(records.ACCOUNTS, self.account_id)
+        after = record_fixtures.snapshot_account(self.account_id)
         self.assertGreater(after["token_revision"], 0)
         self.assertEqual(after["token_revision"], after["token_metadata_revision"])
         self.assertIsNone(after.get("token_verification_revision"))
@@ -132,7 +126,7 @@ class PasswordRecoveryCredentialWriteTests(PostgresTestCase):
                 checkpoint.recovery_id, **self.owner, access_token="fresh-token",
                 session_info=session, protocol_session=fixtures.protocol_session(),
             )
-        before = records.get_row(records.ACCOUNTS, self.account_id)
+        before = record_fixtures.snapshot_account(self.account_id)
         self.assertGreater(before.get("token_revision", 0), 0)
         self.assertEqual(before.get("token_revision"), before.get("token_metadata_revision"))
         self.assertIsNone(before.get("token_verification_revision"))
@@ -141,7 +135,7 @@ class PasswordRecoveryCredentialWriteTests(PostgresTestCase):
             checkpoint.recovery_id, **self.owner, expected_version=checkpoint.version,
             access_token="fresh-token",
         )
-        after = records.get_row(records.ACCOUNTS, self.account_id)
+        after = record_fixtures.snapshot_account(self.account_id)
         self.assertEqual(after.get("token_revision"), after.get("token_verification_revision"))
         self.assertEqual("verified", after.get("token_verification_state"))
 

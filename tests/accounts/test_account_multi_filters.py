@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """账号枚举列的真实选项、多选组合及轻量轮询回归。"""
 import json
-from core.storage.accounts import credentials
+from tests.storage_support import credential_lifecycle_facts
 
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
@@ -29,8 +29,9 @@ class AccountMultiFilterTests(AccountMultiFilterTestsCases1, PostgresTestCase):
         }
         for name, values in samples.items():
             self.ids[name] = account_record_fixtures.create_account({"email": f"{name}@example.test", **values})
-        credentials.record_verification(credentials.current_reference(self.ids["free"]),
-                                        outcome="verified", http_status=200, source="fixture")
+        credential_lifecycle_facts.seed_token_verification(
+            self.ids["free"], outcome="verified", http_status=200,
+        )
 
     def get_pages(self, **filters):
         for endpoint in ("/api/accounts", "/api/accounts/plan-check-status"):

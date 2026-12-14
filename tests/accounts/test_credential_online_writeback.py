@@ -4,16 +4,17 @@ from unittest.mock import patch
 
 from core.accounts.plans import service as plans
 
-from core.storage import accounts, records
+from core.storage import accounts
 from core.storage.accounts import credentials
 from core.storage.accounts.credential_results import bind_result, capture_reference
 from core.storage.accounts.credential_state import token_state
+from tests.storage_support import record_fixtures
 from tests.support_pg import PostgresTestCase
 
 
 class CredentialOnlineWritebackTests(PostgresTestCase):
     def setUp(self):
-        self.account_id = records.insert_row(records.ACCOUNTS, {
+        self.account_id = record_fixtures.create_account({
             "email": "online-writeback@example.test", "access_token": "old-token",
         })
         credentials.save_session(self.account_id, "old-token")
@@ -22,7 +23,7 @@ class CredentialOnlineWritebackTests(PostgresTestCase):
         return credentials.current_reference(self.account_id)
 
     def account(self):
-        return records.get_row(records.ACCOUNTS, self.account_id)
+        return record_fixtures.snapshot_account(self.account_id)
 
     def test_successful_plan_query_confirms_current_token_without_serializing_reference(self):
         result = bind_result({"ok": True, "http_status": 200, "current_plan_type": "free"}, self.reference())

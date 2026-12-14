@@ -9,7 +9,7 @@ from core import db
 from tests.support_pg import PostgresTestCase
 from tests.storage_support import record_fixtures
 from tests.storage_support import account_record_access, account_row_lock
-from tests.storage_support import account_record_hooks
+from tests.storage_support import account_record_hooks, credential_lifecycle_facts
 
 
 class AccountMetadataConcurrencyTests(PostgresTestCase):
@@ -165,18 +165,12 @@ class AccountMetadataConcurrencyTests(PostgresTestCase):
 
     def test_token_metadata_update_rechecks_current_token_at_write(self):
         from core.accounts.plans import client as chatgpt_plan
-        from core.storage.accounts import credentials
 
         account_id = record_fixtures.create_account({"email": "metadata-token@example.test", "access_token": "synthetic-old"})
 
-        def read_then_rotate(_snapshot):
-            with patch("core.storage.records.get_row", interception._original), patch.object(
-                chatgpt_plan, "token_claims", return_value={"token_expires_at": "new-expiry", "token_expired": False},
-            ):
-                credentials.save_session(account_id, "synthetic-new")
-
-        interception = account_record_hooks.intercept_reads(read_then_rotate)
-        with patch("core.storage.records.get_row", side_effect=interception), patch.object(
+        with credential_lifecycle_facts.rotate_session_after_account_read(
+            account_id, "synthetic-new", {"token_expires_at": "new-expiry", "token_expired": False},
+        ), patch.object(
             chatgpt_plan, "token_claims", return_value={"token_expires_at": "old-expiry", "token_expired": True},
         ), patch.object(db.compat_export, "schedule") as export:
             self.assertFalse(db.update_account_token_metadata(account_id, "synthetic-old"))

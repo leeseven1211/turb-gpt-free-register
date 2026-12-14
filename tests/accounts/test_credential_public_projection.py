@@ -52,12 +52,11 @@ def test_stale_verification_and_metadata_are_explicitly_cleared_for_polling():
 
 
 def test_token_state_cannot_be_persisted_from_flat_or_nested_snapshot():
-    from core.storage.record_rows.codec import _split
-    from core.storage.record_tables import ACCOUNTS
+    from tests.storage_support.credential_lifecycle_facts import split_account_snapshot
 
-    promoted, data = _split(ACCOUNTS, {
+    promoted, data = split_account_snapshot({
         "token_state": "has", "data": {"token_state": "invalid_401", "note": "保留备注"},
-    }, partial=True)
+    })
 
     assert "token_state" not in promoted
     assert data == {"note": "保留备注"}

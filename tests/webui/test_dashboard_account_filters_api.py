@@ -4,7 +4,7 @@ import base64
 import json
 
 from core import db
-from core.storage.accounts import credentials
+from tests.storage_support import credential_lifecycle_facts
 from core.storage.accounts.promotion_offers import offer_key
 from tests.support_pg import PostgresTestCase
 from tests.webui.dashboard_api_fixture import DashboardApiFixture
@@ -67,8 +67,9 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
             {"email": "other@example.com", "email_source": "icloud_hide", "access_token": "", "totp_enabled": False, "codex_status": "failed", "plan_type": "plus", "current_plan_type": "plus"},
         ])
         target = db.get_account_by_email("target@example.com")
-        credentials.record_verification(credentials.current_reference(target["id"]), outcome="verified",
-                                        http_status=200, source="fixture")
+        credential_lifecycle_facts.seed_token_verification(
+            target["id"], outcome="verified", http_status=200,
+        )
         response = self.client.get(
             "/api/accounts?paged=1&page=1&page_size=20&email=target&source=outlook&token=has&password=has&promotion=free_trial&totp=enabled&codex=success",
             headers=self.headers,
@@ -174,10 +175,11 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
             account_id = record_fixtures.create_account({"email": f"{name}@example.com"})
             if expiry is not None:
                 payload = base64.urlsafe_b64encode(json.dumps({"exp": expiry, "fixture": name}).encode()).decode().rstrip("=")
-                credentials.save_session(account_id, f"e30.{payload}.fixture")
+                credential_lifecycle_facts.seed_account_session(account_id, f"e30.{payload}.fixture")
                 if outcome:
-                    credentials.record_verification(credentials.current_reference(account_id), outcome=outcome,
-                                                    http_status=status, source="fixture")
+                    credential_lifecycle_facts.seed_token_verification(
+                        account_id, outcome=outcome, http_status=status,
+                    )
             expected.setdefault(state, set()).add(f"{name}@example.com")
         for token_filter, emails in expected.items():
             with self.subTest(token_filter=token_filter):

@@ -6,16 +6,16 @@ from contracts.account_filters import ACCOUNT_FILTER_FIELDS
 from core.accounts import query as account_query
 from core.bulk_operations import service as bulk_service
 from core.storage import admin_repository as repo
-from core.storage import records as rs
 from core.storage.operations import bulk
+from tests.storage_support import record_fixtures, account_record_access
 from tests.support_pg import PostgresTestCase
 from webui.app import create_app
 
 
 class AccountRegistrationDriverFilterTests(PostgresTestCase):
     def setUp(self):
-        rs.reset_ready()
-        rs.init()
+        account_record_access.reset_record_schema_cache()
+        account_record_access.initialize_record_schema()
         self.app = create_app(auth_code="driver-filter-test")
         self.client = self.app.test_client()
         self.headers = {"X-Auth-Code": "driver-filter-test"}
@@ -35,17 +35,17 @@ class AccountRegistrationDriverFilterTests(PostgresTestCase):
             ("archived", {"archived": True, "registration_driver": "protocol_oss_2"}, []),
         )
         for name, metadata, drivers in samples:
-            account_id = rs.insert_row(rs.ACCOUNTS, {
+            account_id = record_fixtures.create_account({
                 "email": f"driver-{name}@example.test", "email_source": "icloud_hide", **metadata,
             })
             self.ids[name] = account_id
             for index, driver in enumerate(drivers):
-                rs.insert_row(rs.JOBS, {
+                record_fixtures.create_registration_job({
                     "job_uuid": f"driver-filter-{name}-{index}", "account_id": account_id,
                     "job_type": "registration_resume" if index else "registration",
                     "data": {"config_snapshot": {"registration_driver": driver}},
                 })
-            rs.insert_row(rs.JOBS, {
+            record_fixtures.create_registration_job({
                 "job_uuid": f"driver-filter-{name}-setup", "account_id": account_id,
                 "job_type": "account_setup", "data": {"config_snapshot": {"registration_driver": "roxy"}},
             })

@@ -5,10 +5,11 @@ import base64
 import json
 from unittest.mock import patch
 
-from core.storage import records, registration
+from core.storage import registration
 from core.storage.accounts import credentials
 from core.storage.accounts.credential_state import token_state
 from core.storage.email.pool_registered_imports import import_registered_email_accounts
+from tests.storage_support import record_fixtures, account_record_access, credential_lifecycle_facts
 from tests.support_pg import PostgresTestCase
 
 
@@ -47,7 +48,7 @@ class CredentialLegacyWritesTests(PostgresTestCase):
         account_id = original["account_id"]
         reference = credentials.current_reference(account_id)
         self.assertTrue(credentials.record_verification(reference, outcome="verified", http_status=200))
-        snapshot = records.get_row(records.ACCOUNTS, account_id)
+        snapshot = record_fixtures.snapshot_account(account_id)
 
         saved = registration.persist_core_account(attempt["id"], access_token=token("new"), account=snapshot)["account"]
 
@@ -66,11 +67,11 @@ class CredentialLegacyWritesTests(PostgresTestCase):
         ], "generic_api", _service_fact_confirmed=True)
 
         self.assertEqual((1, 0), result)
-        account = records.get_row_by(records.ACCOUNTS, "email", address)
+        account = credential_lifecycle_facts.imported_account_by_email(address)
         self.assertEqual(account["token_revision"], account["token_metadata_revision"])
         self.assertEqual("2099-01-01T00:00:00Z", account["token_expires_at"])
         self.assertEqual("unverified", token_state(account))
-        pool = records.get_row_by(records.GENERIC_API_POOL, "email", address)
+        pool = credential_lifecycle_facts.imported_generic_mailbox_by_email(address)
         self.assertEqual(account["id"], pool["registered_account_id"])
         self.assertEqual(access_token, pool["access_token"])
 
@@ -80,7 +81,7 @@ class CredentialLegacyWritesTests(PostgresTestCase):
             with self.assertRaisesRegex(RuntimeError, "fixture_credential_failure"):
                 registration.persist_core_account(attempt["id"], access_token=token())
 
-        self.assertEqual(0, records.count_rows(records.ACCOUNTS))
+        self.assertEqual(0, account_record_access.account_count())
         self.assertEqual("created", registration.get_attempt(attempt["id"])["checkpoint"])
 
     def test_registered_import_credential_write_failure_rolls_back_account_and_pool(self):
@@ -90,5 +91,5 @@ class CredentialLegacyWritesTests(PostgresTestCase):
                     {"email": "legacy-import-rollback@example.test", "code_url": "https://fixture.test/inbox", "access_token": token()},
                 ], "generic_api", _service_fact_confirmed=True)
 
-        self.assertEqual(0, records.count_rows(records.ACCOUNTS))
-        self.assertEqual(0, records.count_rows(records.GENERIC_API_POOL))
+        self.assertEqual(0, account_record_access.account_count())
+        self.assertEqual(0, credential_lifecycle_facts.generic_mailbox_count())
