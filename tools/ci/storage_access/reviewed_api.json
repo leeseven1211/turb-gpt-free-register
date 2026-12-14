@@ -799,6 +799,7 @@
       "enqueue_batch_projection",
       "projection_worker_status",
       "reconcile_all",
+      "repair_stale_compatibility_projections",
       "run_projection_once",
       "stop_projection_worker",
       "sync_account_task",
@@ -809,8 +810,14 @@
       "ProjectionQueue"
     ],
     "core.storage.operations.recovery": [
+      "has_active_runtime_operations",
+      "list_active_runtime_recovery_exclusions",
       "recover_interrupted_runtime_runs",
-      "recover_participating_executions"
+      "recover_participating_executions",
+      "recover_stale_task_dependencies"
+    ],
+    "core.storage.operations.recovery_reads": [
+      "list_reconciliation_accounts"
     ],
     "core.storage.operations.registration_completion": [
       "enqueue"
@@ -847,8 +854,13 @@
       "retry_runtime_task",
       "terminate_run"
     ],
+    "core.storage.operations.runtime_dependencies": [
+      "list_ready_task_dependencies",
+      "register_task_dependency"
+    ],
     "core.storage.operations.runtime_dispatch": [
-      "get_run"
+      "get_run",
+      "list_dispatchable_runs"
     ],
     "core.storage.operations.sales_queries": [
       "list_sales_job_rows"
@@ -1191,6 +1203,9 @@
       "requeue_generation",
       "save_repair"
     ],
+    "core.storage.sub2api_association_reads": [
+      "association_policy"
+    ],
     "core.storage.sub2api_import": [
       "AccountImportWork",
       "account_import_scope",
@@ -1235,6 +1250,11 @@
     "core.storage.teams.errors": [
       "execution_error_code",
       "is_active_account_conflict"
+    ],
+    "core.storage.teams.join_requests": [
+      "get_pending_join_items",
+      "summarize_join_execution",
+      "update_join_request"
     ],
     "core.storage.teams.notifications": [
       "TeamSubscription",
@@ -1298,6 +1318,9 @@
     ],
     "core.storage.teams.work_unit": [
       "unit"
+    ],
+    "core.storage.teams.workspace_writes": [
+      "update_team_runtime"
     ]
   }
 }
