@@ -1,5 +1,22 @@
 """受管 Run 延续归属、账号链状态与持久投影通知。"""
+
 from __future__ import annotations
+
+from sqlalchemy import select, update, func, case, and_, or_, cast, Text, literal
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationTargetRound as Target,
+    OperationRunLink as Link,
+    OperationProjectionOutbox as Outbox,
+)
+from core.storage.orm.operation_entities import OperationTask as Task, OperationRun as Run
+
+
+from core.storage.orm.operation_runtime_entities import OperationDependency as Dependency
+
+
+from core.storage.operations.bulk_run_inheritance import inherit_managed_run as inherit_managed_run
 
 
 def record_managed_change(conn, target_round_id: int, *, event_kind: str = "fact_changed") -> int:
@@ -8,35 +25,64 @@ def record_managed_change(conn, target_round_id: int, *, event_kind: str = "fact
 
     with conn.cursor() as cur:
         target = runtime.require_row(
-            cur, f"SELECT * FROM {runtime.table('operation_batch_target_rounds')} WHERE id=%s FOR UPDATE", (target_round_id,)
+            cur,
+            f"SELECT * FROM {runtime.table('operation_batch_target_rounds')} WHERE id=%s FOR UPDATE",
+            (target_round_id,),
         )
-        cur.execute(
-            f"""SELECT r.id,r.status,r.started_at,r.result_summary,l.relation,l.execution_generation
-          FROM {runtime.table("operation_batch_run_links")} l
-          JOIN {runtime.table("operation_runs")} r ON r.id=l.run_id WHERE l.target_round_id=%s AND l.relation=ANY(%s)""",
-            (target_round_id, list(runtime.OWNED)),
+        orm_result = orm.execute(
+            cur,
+            select(
+                Run.id,
+                Run.status,
+                Run.started_at,
+                Run.result_summary,
+                Link.relation,
+                Link.execution_generation,
+            )
+            .select_from(Link)
+            .join(Run, Run.id == Link.run_id)
+            .where(Link.target_round_id == target_round_id, Link.relation.in_(runtime.OWNED)),
         )
-        runs = list(cur.fetchall())
+        runs = list(orm_result.fetchall())
         started = target["chain_started_at"] is not None or any(
-            x["started_at"] is not None or x["status"] in ("running", "waiting", "cancelling", "settling", "stopping")
+            x["started_at"] is not None
+            or x["status"] in ("running", "waiting", "cancelling", "settling", "stopping")
             for x in runs
         )
         active = any(x["status"] in runtime.ACTIVE_RUNS for x in runs)
-        cur.execute(
-            f"""SELECT d.status,d.payload->>'parent_run_id' AS parent_run_id FROM {runtime.table("operation_task_dependencies")} d
-          JOIN {runtime.table("operation_tasks")} task ON task.source_system=d.parent_source_system AND (task.source_id=d.parent_source_id OR (d.parent_source_system='webui_runtime' AND task.id::text=d.parent_source_id))
-          JOIN {runtime.table("operation_batch_run_links")} l ON l.task_id=task.id AND l.target_round_id=%s
-          WHERE (d.payload->>'parent_run_id' IS NULL OR d.payload->>'parent_run_id'=l.run_id_snapshot::text)""",
-            (target_round_id,),
+        orm_result = orm.execute(
+            cur,
+            select(Dependency.status, Dependency.payload["parent_run_id"].astext.label("parent_run_id"))
+            .join(
+                Task,
+                and_(
+                    Task.source_system == Dependency.parent_source_system,
+                    or_(
+                        Task.source_id == Dependency.parent_source_id,
+                        and_(
+                            Dependency.parent_source_system == "webui_runtime",
+                            cast(Task.id, Text) == Dependency.parent_source_id,
+                        ),
+                    ),
+                ),
+            )
+            .join(Link, and_(Link.task_id == Task.id, Link.target_round_id == target_round_id))
+            .where(
+                or_(
+                    Dependency.payload["parent_run_id"].astext.is_(None),
+                    Dependency.payload["parent_run_id"].astext == cast(Link.run_id_snapshot, Text),
+                )
+            ),
         )
-        dependency_rows = list(cur.fetchall())
+        dependency_rows = list(orm_result.fetchall())
         dependencies = any(item["status"] in ("waiting", "ready", "running") for item in dependency_rows)
         roots = [item for item in runs if item["relation"] in ("owned_root", "owned_continuation")]
         latest = max(roots, key=lambda item: item["execution_generation"]) if roots else None
         if latest and (latest.get("result_summary") or {}).get("awaiting_steps"):
             # 父Run先落partial、再登记handoff，崩溃或快速子任务不得提前关闭账号链。
             completed = any(
-                item["status"] == "completed" and item["parent_run_id"] == str(latest["id"]) for item in dependency_rows
+                item["status"] == "completed" and item["parent_run_id"] == str(latest["id"])
+                for item in dependency_rows
             )
             dependencies = dependencies or not completed
         closed = (bool(runs) and not active and not dependencies) or target["admission_state"] in (
@@ -44,31 +90,44 @@ def record_managed_change(conn, target_round_id: int, *, event_kind: str = "fact
             "cancelled",
         )
         state = "closed" if closed else "started" if started else target["chain_state"]
-        cur.execute(
-            f"""UPDATE {runtime.table("operation_batch_target_rounds")}
-          SET source_revision=source_revision+1,chain_state=%s,
-            chain_started_at=CASE WHEN %s THEN COALESCE(chain_started_at,now()) ELSE chain_started_at END,
-            chain_closed_at=CASE WHEN %s THEN COALESCE(chain_closed_at,now()) ELSE NULL END
-          WHERE id=%s RETURNING source_revision""",
-            (state, started, closed, target_round_id),
+        orm_result = orm.execute(
+            cur,
+            update(Target)
+            .values(
+                source_revision=Target.source_revision + 1,
+                chain_state=state,
+                chain_started_at=case(
+                    (literal(started), func.coalesce(Target.chain_started_at, func.now())),
+                    else_=Target.chain_started_at,
+                ),
+                chain_closed_at=case(
+                    (literal(closed), func.coalesce(Target.chain_closed_at, func.now())), else_=None
+                ),
+            )
+            .where(Target.id == target_round_id)
+            .returning(Target.source_revision),
         )
-        revision = int(cur.fetchone()["source_revision"])
-        cur.execute(
-            f"""INSERT INTO {runtime.table("operation_projection_outbox")}
-          (event_key,consumer_kind,target_round_id,source_kind,source_id,source_revision,event_kind)
-          VALUES (%s,'bulk_target',%s,'target_round',%s,%s,%s) ON CONFLICT(event_key) DO NOTHING""",
-            (
-                f"bulk_target:target_round:{target_round_id}:{revision}:{event_kind}",
-                target_round_id,
-                target_round_id,
-                revision,
-                event_kind,
-            ),
+        revision = int(orm_result.fetchone()["source_revision"])
+        orm_result = orm.execute(
+            cur,
+            pg_insert(Outbox)
+            .values(
+                event_key=f"bulk_target:target_round:{target_round_id}:{revision}:{event_kind}",
+                consumer_kind="bulk_target",
+                target_round_id=target_round_id,
+                source_kind="target_round",
+                source_id=target_round_id,
+                source_revision=revision,
+                event_kind=event_kind,
+            )
+            .on_conflict_do_nothing(index_elements=[Outbox.event_key]),
         )
         return revision
 
 
-def record_managed_changes_many(conn, target_round_ids, *, event_kind: str = "fact_changed") -> dict[int, int]:
+def record_managed_changes_many(
+    conn, target_round_ids, *, event_kind: str = "fact_changed"
+) -> dict[int, int]:
     """调用方先持 controls/target 锁；集合写入同一事务的链事实及持久通知。"""
     from core.storage.operations import bulk_runtime as runtime
 
@@ -83,27 +142,54 @@ def record_managed_changes_many(conn, target_round_ids, *, event_kind: str = "fa
         targets = list(cur.fetchall())
         if len(targets) != len(ids):
             raise runtime.BulkError("managed_target_missing", "批量目标不存在", 404)
-        cur.execute(
-            f"""SELECT l.target_round_id,r.id,r.status,r.started_at,r.result_summary,l.relation,l.execution_generation
-            FROM {runtime.table('operation_batch_run_links')} l JOIN {runtime.table('operation_runs')} r ON r.id=l.run_id
-            WHERE l.target_round_id=ANY(%s) AND l.relation=ANY(%s)""",
-            (ids, list(runtime.OWNED)),
+        orm_result = orm.execute(
+            cur,
+            select(
+                Link.target_round_id,
+                Run.id,
+                Run.status,
+                Run.started_at,
+                Run.result_summary,
+                Link.relation,
+                Link.execution_generation,
+            )
+            .join(Run, Run.id == Link.run_id)
+            .where(Link.target_round_id.in_(ids), Link.relation.in_(runtime.OWNED)),
         )
         owned = runtime.defaultdict(list)
-        for row in cur.fetchall():
+        for row in orm_result.fetchall():
             owned[row["target_round_id"]].append(row)
-        cur.execute(
-            f"""SELECT l.target_round_id,d.status,d.payload->>'parent_run_id' AS parent_run_id
-            FROM {runtime.table('operation_task_dependencies')} d
-            JOIN {runtime.table('operation_tasks')} task ON task.source_system=d.parent_source_system
-              AND (task.source_id=d.parent_source_id
-                   OR (d.parent_source_system='webui_runtime' AND task.id::text=d.parent_source_id))
-            JOIN {runtime.table('operation_batch_run_links')} l ON l.task_id=task.id AND l.target_round_id=ANY(%s)
-            WHERE d.payload->>'parent_run_id' IS NULL OR d.payload->>'parent_run_id'=l.run_id_snapshot::text""",
-            (ids,),
+        orm_result = orm.execute(
+            cur,
+            select(
+                Link.target_round_id,
+                Dependency.status,
+                Dependency.payload["parent_run_id"].astext.label("parent_run_id"),
+            )
+            .select_from(Dependency)
+            .join(
+                Task,
+                and_(
+                    Task.source_system == Dependency.parent_source_system,
+                    or_(
+                        Task.source_id == Dependency.parent_source_id,
+                        and_(
+                            Dependency.parent_source_system == "webui_runtime",
+                            cast(Task.id, Text) == Dependency.parent_source_id,
+                        ),
+                    ),
+                ),
+            )
+            .join(Link, and_(Link.task_id == Task.id, Link.target_round_id.in_(ids)))
+            .where(
+                or_(
+                    Dependency.payload["parent_run_id"].astext.is_(None),
+                    Dependency.payload["parent_run_id"].astext == cast(Link.run_id_snapshot, Text),
+                )
+            ),
         )
         dependencies = runtime.defaultdict(list)
-        for row in cur.fetchall():
+        for row in orm_result.fetchall():
             dependencies[row["target_round_id"]].append(row)
         changes = []
         for target in targets:
@@ -125,13 +211,20 @@ def record_managed_changes_many(conn, target_round_ids, *, event_kind: str = "fa
                     for row in dependency_rows
                 )
             closed = (bool(runs) and not active and not pending) or target["admission_state"] in (
-                "not_executed", "cancelled",
+                "not_executed",
+                "cancelled",
             )
-            changes.append({"id": target["id"], "started": started, "closed": closed,
-                "state": "closed" if closed else "started" if started else target["chain_state"]})
+            changes.append(
+                {
+                    "id": target["id"],
+                    "started": started,
+                    "closed": closed,
+                    "state": "closed" if closed else "started" if started else target["chain_state"],
+                }
+            )
         cur.execute(
             f"""WITH changed AS (
-                UPDATE {runtime.table('operation_batch_target_rounds')} target SET
+                UPDATE {runtime.table("operation_batch_target_rounds")} target SET
                     source_revision=target.source_revision+1,chain_state=item.state,
                     chain_started_at=CASE WHEN item.started
                         THEN COALESCE(target.chain_started_at,now()) ELSE target.chain_started_at END,
@@ -140,7 +233,7 @@ def record_managed_changes_many(conn, target_round_ids, *, event_kind: str = "fa
                 FROM jsonb_to_recordset(%s::jsonb) AS item(id bigint,state text,started boolean,closed boolean)
                 WHERE target.id=item.id RETURNING target.id,target.source_revision
             ), events AS (
-                INSERT INTO {runtime.table('operation_projection_outbox')}
+                INSERT INTO {runtime.table("operation_projection_outbox")}
                     (event_key,consumer_kind,target_round_id,source_kind,source_id,source_revision,event_kind)
                 SELECT 'bulk_target:target_round:'||id||':'||source_revision||':'||%s,
                     'bulk_target',id,'target_round',id,source_revision,%s FROM changed
@@ -149,74 +242,3 @@ def record_managed_changes_many(conn, target_round_ids, *, event_kind: str = "fa
             (runtime.dumps(changes), event_kind, event_kind),
         )
         return {row["id"]: row["source_revision"] for row in cur.fetchall()}
-
-
-def inherit_managed_run(
-    conn,
-    run_id: int,
-    *,
-    source_run_id: int | None = None,
-    parent_task_id: int | None = None,
-    step_key: str | None = None,
-) -> dict | None:
-    from core.storage.operations import bulk_runtime as runtime
-
-    if not runtime._enabled():
-        return None
-    with conn.cursor() as cur:
-        if source_run_id is None:
-            # 只有来源Task仍只有一个活动归属时才接受；绝不按邮箱或时间猜测。
-            cur.execute(
-                f"""SELECT l.run_id FROM {runtime.table("operation_batch_run_links")} l
-              JOIN {runtime.table("operation_batch_target_rounds")} t ON t.id=l.target_round_id
-              WHERE l.task_id=%s AND l.relation=ANY(%s) AND t.chain_state<>'closed'
-              ORDER BY l.execution_generation DESC LIMIT 2""",
-                (parent_task_id, list(runtime.OWNED)),
-            )
-            refs = list(cur.fetchall())
-            if not refs:
-                return None
-            source_run_id = refs[0]["run_id"]
-        target = runtime.lock_managed_target(conn, source_run_id)
-        if not target:
-            return None
-        cur.execute(f"SELECT task_id FROM {runtime.table('operation_runs')} WHERE id=%s", (run_id,))
-        run = cur.fetchone()
-        if not run:
-            raise runtime.BulkError("managed_run_missing", "新执行不存在", 500)
-        cur.execute(
-            f"""SELECT * FROM {runtime.table("operation_batch_run_links")} WHERE run_id=%s AND relation=ANY(%s)""",
-            (run_id, list(runtime.OWNED)),
-        )
-        existing = cur.fetchone()
-        if existing:
-            if existing["target_round_id"] != target["id"]:
-                raise runtime.BulkError("managed_ownership_conflict", "执行已属于其他目标", 500)
-            return dict(existing)
-        if target["chain_state"] == "closed":
-            raise runtime.BulkError("bulk_chain_closed", "已关闭账号链不能追加自动执行")
-        generation = target["next_execution_generation"]
-        relation = "owned_child" if parent_task_id else "owned_continuation"
-        cur.execute(
-            f"""INSERT INTO {runtime.table("operation_batch_run_links")}
-          (target_round_id,task_id,run_id,task_id_snapshot,run_id_snapshot,step_key,execution_generation,relation)
-          VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
-            (
-                target["id"],
-                run["task_id"],
-                run_id,
-                run["task_id"],
-                run_id,
-                step_key or "continuation",
-                generation,
-                relation,
-            ),
-        )
-        result = dict(cur.fetchone())
-        cur.execute(
-            f"UPDATE {runtime.table('operation_batch_target_rounds')} SET next_execution_generation=next_execution_generation+1 WHERE id=%s",
-            (target["id"],),
-        )
-        cur.execute(f"UPDATE {runtime.table('operation_runs')} SET batch_id=%s WHERE id=%s", (target["batch_id"], run_id))
-        runtime.record_managed_change(conn, target["id"])
-        return result

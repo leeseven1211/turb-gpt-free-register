@@ -1,5 +1,12 @@
 """批量读取和变更任务中心的任务、执行实例及目标轮次。"""
+
 from __future__ import annotations
+
+from sqlalchemy import select, update, func, cast
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import OperationTargetRound as Target
+from core.storage.orm.operation_entities import OperationTask as Task
+from sqlalchemy.dialects.postgresql import JSONB
 
 import json
 import uuid
@@ -40,10 +47,10 @@ def delete_tasks_many(task_ids: Iterable[int]) -> dict[str, Any]:
                 f"""
                 SELECT task.id, task.status, task.data,
                        EXISTS (
-                           SELECT 1 FROM {common._table('operation_runs')} run
+                           SELECT 1 FROM {common._table("operation_runs")} run
                            WHERE run.task_id=task.id AND run.status IN ({common._ACTIVE_RUN_STATUS_SQL})
                        ) AS has_active_run
-                FROM {common._table('operation_tasks')} task
+                FROM {common._table("operation_tasks")} task
                 WHERE task.id = ANY(%s)
                 ORDER BY task.id FOR UPDATE OF task
                 """,
@@ -57,22 +64,26 @@ def delete_tasks_many(task_ids: Iterable[int]) -> dict[str, Any]:
                     error = "任务不存在"
                 elif common._task_is_user_deleted(row):
                     error = "任务已删除"
-                elif row["has_active_run"] or str(row["status"] or "").strip().lower() in common._ACTIVE_RUN_STATUSES:
+                elif (
+                    row["has_active_run"]
+                    or str(row["status"] or "").strip().lower() in common._ACTIVE_RUN_STATUSES
+                ):
                     error = "任务仍在执行，不能删除"
                 else:
                     eligible.append(task_id)
                     continue
                 skipped.append({"task_id": task_id, "error": error})
             if eligible:
-                cur.execute(
-                    f"""
-                    UPDATE {common._table('operation_tasks')}
-                    SET data=COALESCE(data, '{{}}'::jsonb)
-                             || jsonb_build_object('deleted_by_user', true, 'deleted_at', now()),
-                        updated_at=now()
-                    WHERE id = ANY(%s)
-                    """,
-                    (eligible,),
+                orm.execute(
+                    cur,
+                    update(Task)
+                    .values(
+                        data=func.coalesce(Task.data, cast({}, JSONB)).op("||")(
+                            func.jsonb_build_object("deleted_by_user", True, "deleted_at", func.now())
+                        ),
+                        updated_at=func.now(),
+                    )
+                    .where(Task.id.in_(eligible)),
                 )
                 deleted.extend(eligible)
     return {
@@ -106,8 +117,12 @@ def request_cancel_runs_many(run_reasons: dict[int, str]) -> dict[int, str | Non
             (sorted({row["task_id"] for row in selected.values()}),),
         )
         candidates = [
-            {"id": run_id, "reason": common._text(reason, 500),
-             "message": common._text(reason, 1400), "event_uuid": uuid.uuid4().hex}
+            {
+                "id": run_id,
+                "reason": common._text(reason, 500),
+                "message": common._text(reason, 1400),
+                "event_uuid": uuid.uuid4().hex,
+            }
             for run_id, reason in run_reasons.items()
             if run_id in selected and selected[run_id]["status"] == "queued"
         ]
@@ -135,10 +150,10 @@ def request_cancel_runs_many(run_reasons: dict[int, str]) -> dict[int, str | Non
                     SET status='cancelled',current_stage='complete',completed_at=now(),updated_at=now()
                     FROM cancelled WHERE task.id=cancelled.task_id
                 ), lease_updates AS (
-                    UPDATE {common._table('account_operation_leases')} lease SET cancel_requested_at=now()
+                    UPDATE {common._table("account_operation_leases")} lease SET cancel_requested_at=now()
                     FROM cancelled WHERE lease.run_id=cancelled.id
                 ), events AS (
-                    INSERT INTO {common._table('operation_events')}
+                    INSERT INTO {common._table("operation_events")}
                         (event_uuid,task_id,run_id,source_system,source_id,level,stage,event_type,message,detail)
                     SELECT event_uuid,task_id,id,source_system,event_uuid,'WARNING','complete',
                            'run.cancel_requested',message,'{{"previous_status":"queued","status":"cancelled"}}'::jsonb
@@ -154,9 +169,9 @@ def request_cancel_runs_many(run_reasons: dict[int, str]) -> dict[int, str | Non
             if batch_ids:
                 projection._refresh_batches(cur, batch_ids)
     return {
-        run_id: None if run_id in cancelled else (
-            "任务状态已变化，请刷新后重试" if run_id in selected else "执行实例不存在"
-        )
+        run_id: None
+        if run_id in cancelled
+        else ("任务状态已变化，请刷新后重试" if run_id in selected else "执行实例不存在")
         for run_id in ids
     }
 
@@ -175,8 +190,8 @@ def get_action_tasks_many(task_ids: list[int], *, conn) -> dict[int, dict]:
                    selected.runs,
                    COALESCE(NULLIF(linked.data->>'bulk_target_round_id', ''),
                             NULLIF(t.data->>'bulk_target_round_id', '')) AS _managed_target_round_id
-            FROM {common._table('operation_tasks')} t
-            LEFT JOIN {common._table('operation_batches')} b ON b.id=t.batch_id
+            FROM {common._table("operation_tasks")} t
+            LEFT JOIN {common._table("operation_batches")} b ON b.id=t.batch_id
             LEFT JOIN {runs} linked ON linked.id=t.last_run_id
             LEFT JOIN LATERAL (
                 SELECT jsonb_agg(to_jsonb(run) ORDER BY run.run_no, run.id) AS runs
@@ -212,9 +227,10 @@ def get_managed_retry_targets(target_round_ids: list[int], *, conn) -> dict[int,
     if not target_round_ids:
         return {}
     with conn.cursor() as cur:
-        cur.execute(
-            f"SELECT id,batch_id,canonical_target_id FROM {common._table('operation_batch_target_rounds')} "
-            "WHERE id = ANY(%s)",
-            (target_round_ids,),
+        orm_result = orm.execute(
+            cur,
+            select(Target.id, Target.batch_id, Target.canonical_target_id).where(
+                Target.id.in_(target_round_ids)
+            ),
         )
-        return {int(row["id"]): row for row in cur.fetchall()}
+        return {int(row["id"]): row for row in orm_result.fetchall()}

@@ -1,5 +1,11 @@
 """在控制结算原事务内集合取消精确归属的 Run。"""
+
 from __future__ import annotations
+
+from sqlalchemy import select
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import OperationRunLink as Link
+from core.storage.orm.operation_entities import OperationRun as Run
 
 import uuid
 
@@ -15,15 +21,14 @@ def cancel_owned_runs_many(conn, target_round_ids: list[int], *, reason: str) ->
     if not ids:
         return set()
     with conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT l.target_round_id,r.id,r.account_id,r.task_id
-            FROM {table('operation_batch_run_links')} l
-            JOIN {table('operation_runs')} r ON r.id=l.run_id
-            WHERE l.target_round_id=ANY(%s) AND l.relation=ANY(%s) AND r.status=ANY(%s)
-            ORDER BY r.task_id,r.id""",
-            (ids, list(OWNED), list(ACTIVE_RUNS)),
+        orm_result = orm.execute(
+            cur,
+            select(Link.target_round_id, Run.id, Run.account_id, Run.task_id)
+            .join(Run, Run.id == Link.run_id)
+            .where(Link.target_round_id.in_(ids), Link.relation.in_(OWNED), Run.status.in_(ACTIVE_RUNS))
+            .order_by(Run.task_id, Run.id),
         )
-        linked = list(cur.fetchall())
+        linked = list(orm_result.fetchall())
         if not linked:
             return set()
         account_ids = sorted({row["account_id"] for row in linked if row["account_id"]})
@@ -43,19 +48,16 @@ def cancel_owned_runs_many(conn, target_round_ids: list[int], *, reason: str) ->
         active = {row["id"] for row in cur.fetchall() if row["status"] in ACTIVE_RUNS}
         if not active:
             return {row["target_round_id"] for row in linked}
-        selected = [
-            {"run_id": run_id, "event_uuid": uuid.uuid4().hex}
-            for run_id in sorted(active)
-        ]
+        selected = [{"run_id": run_id, "event_uuid": uuid.uuid4().hex} for run_id in sorted(active)]
         # 一个 statement 写 Run/Task/lease/event，失败时由控制事务整体回滚。
         cur.execute(
             f"""WITH input AS (
                 SELECT * FROM jsonb_to_recordset(%s::jsonb) AS item(run_id bigint,event_uuid text)
             ), previous AS MATERIALIZED (
-                SELECT r.*,input.event_uuid FROM {table('operation_runs')} r
+                SELECT r.*,input.event_uuid FROM {table("operation_runs")} r
                 JOIN input ON input.run_id=r.id
             ), changed AS (
-                UPDATE {table('operation_runs')} r
+                UPDATE {table("operation_runs")} r
                 SET status=CASE WHEN p.status='queued' THEN 'cancelled' ELSE 'cancelling' END,
                     cancel_requested_at=COALESCE(r.cancel_requested_at,now()),cancel_reason=%s,
                     heartbeat_at=now(),completed_at=CASE WHEN p.status='queued' THEN now() ELSE r.completed_at END
@@ -65,17 +67,17 @@ def cancel_owned_runs_many(conn, target_round_ids: list[int], *, reason: str) ->
             ), task_changes AS (
                 SELECT DISTINCT ON (task_id) task_id,status FROM changed ORDER BY task_id,id DESC
             ), task_updates AS (
-                UPDATE {table('operation_tasks')} t SET
+                UPDATE {table("operation_tasks")} t SET
                     status=task_changes.status,
                     current_stage=CASE WHEN task_changes.status='cancelled' THEN 'complete' ELSE 'cancelling' END,
                     updated_at=now(),
                     completed_at=CASE WHEN task_changes.status='cancelled' THEN now() ELSE t.completed_at END
                 FROM task_changes WHERE t.id=task_changes.task_id
             ), lease_updates AS (
-                UPDATE {table('account_operation_leases')} lease SET cancel_requested_at=now()
+                UPDATE {table("account_operation_leases")} lease SET cancel_requested_at=now()
                 FROM changed WHERE lease.run_id=changed.id
             ), events AS (
-                INSERT INTO {table('operation_events')}
+                INSERT INTO {table("operation_events")}
                     (event_uuid,task_id,run_id,source_system,source_id,level,stage,event_type,message,detail)
                 SELECT event_uuid,task_id,id,COALESCE(NULLIF(source_system,''),'native_operations'),event_uuid,
                     'WARNING',CASE WHEN status='cancelled' THEN 'complete' ELSE 'cancelling' END,
@@ -91,14 +93,23 @@ def cancel_owned_runs_many(conn, target_round_ids: list[int], *, reason: str) ->
         if cancelled:
             observation = {"primary": problem("user.interrupted", component="operator")}
             diagnostic_bulk.write_terminal_run_diagnostics_cur(
-                cur, observations={run["id"]: observation for run in cancelled},
-                source_systems=tuple({run["source_system"] for run in cancelled}), include_legacy=False)
+                cur,
+                observations={run["id"]: observation for run in cancelled},
+                source_systems=tuple({run["source_system"] for run in cancelled}),
+                include_legacy=False,
+            )
         release = []
         for run in changed:
             data = run.get("data") or {}
             queued_at = data.get("live_check_queued_at")
-            if (data.get("bulk_target_round_id") and data.get("force_refresh") is True and queued_at
-                    and run["status"] == "cancelled" and not run["started_at"] and not data.get("remote_intent")):
+            if (
+                data.get("bulk_target_round_id")
+                and data.get("force_refresh") is True
+                and queued_at
+                and run["status"] == "cancelled"
+                and not run["started_at"]
+                and not data.get("remote_intent")
+            ):
                 release.append({"account_id": run["account_id"], "queued_at": str(queued_at)})
         if release:
             cur.execute(

@@ -1,5 +1,15 @@
 """批量协调工作的领取、续期和到期选择清理。"""
+
 from __future__ import annotations
+
+from sqlalchemy import update, delete, func
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationSelection as Selection,
+    OperationSelectionTarget as Member,
+    OperationBatchRound as Round,
+    OperationBatchControlCommand as ControlCommand,
+)
 
 from core.storage.operations import bulk_schema
 from core.storage.operations.bulk_common import BulkError, connect, table
@@ -41,12 +51,14 @@ def renew_work(kind: str, resource_id: int, owner_id: str, fence: int, *, lease_
     if kind not in names:
         raise BulkError("invalid_worker_kind", "不支持的协调任务类型", 422)
     with connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""UPDATE {table(names[kind])} SET lease_until=now()+(%s*interval '1 second')
-          WHERE id=%s AND owner_id=%s AND fence=%s""",
-            (lease_seconds, resource_id, owner_id, fence),
+        model = {"selection": Selection, "round": Round, "control": ControlCommand}[kind]
+        orm_result = orm.execute(
+            cur,
+            update(model)
+            .values(lease_until=func.now() + func.make_interval(0, 0, 0, 0, 0, 0, lease_seconds))
+            .where(model.id == resource_id, model.owner_id == owner_id, model.fence == fence)
         )
-        return bool(cur.rowcount)
+        return bool(orm_result.rowcount)
 
 
 def expire_selections(*, limit: int = 100) -> int:
@@ -62,5 +74,5 @@ def expire_selections(*, limit: int = 100) -> int:
         )
         ids = [x["id"] for x in cur.fetchall()]
         if ids:
-            cur.execute(f"DELETE FROM {table('operation_selection_targets')} WHERE selection_id=ANY(%s)", (ids,))
+            orm.execute(cur, delete(Member).where(Member.selection_id.in_(ids)))
         return len(ids)

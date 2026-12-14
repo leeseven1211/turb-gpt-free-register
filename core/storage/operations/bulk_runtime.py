@@ -3,6 +3,16 @@
 
 from __future__ import annotations
 
+from sqlalchemy import select
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationBatchRound as Round,
+    OperationTargetRound as Target,
+    OperationRunLink as Link,
+)
+from core.storage.orm.bulk_target_queries import earlier_chain
+
+
 from collections import defaultdict as defaultdict
 
 from core.storage import records as records
@@ -55,13 +65,14 @@ def ensure_managed_claim(conn, run_id: int) -> dict | None:
     if not _enabled():
         return None
     with conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT t.id,t.batch_id FROM {table("operation_batch_run_links")} l
-          JOIN {table("operation_batch_target_rounds")} t ON t.id=l.target_round_id
-          WHERE l.run_id=%s AND l.relation=ANY(%s)""",
-            (run_id, list(OWNED)),
+        orm_result = orm.execute(
+            cur,
+            select(Target.id, Target.batch_id)
+            .select_from(Link)
+            .join(Target, Target.id == Link.target_round_id)
+            .where(Link.run_id == run_id, Link.relation.in_(OWNED)),
         )
-        identity = cur.fetchone()
+        identity = orm_result.fetchone()
         if not identity:
             return None
         cur.execute(
@@ -74,9 +85,11 @@ def ensure_managed_claim(conn, run_id: int) -> dict | None:
             f"SELECT * FROM {table('operation_batch_target_rounds')} WHERE id=%s FOR UPDATE NOWAIT",
             (identity["id"],),
         )
-        cur.execute(f"SELECT control_action FROM {table('operation_batch_rounds')} WHERE id=%s", (target["round_id"],))
-        action = cur.fetchone()["control_action"]
-        if action == "request_stop" or (action == "cancel_not_started" and target["chain_started_at"] is None):
+        orm_result = orm.execute(cur, select(Round.control_action).where(Round.id == target["round_id"]))
+        action = orm_result.fetchone()["control_action"]
+        if action == "request_stop" or (
+            action == "cancel_not_started" and target["chain_started_at"] is None
+        ):
             raise BulkError("bulk_claim_cancelled", "该轮次已请求取消，不能开始新的执行")
         if controls["is_paused"] and target["chain_started_at"] is None:
             from core.storage.operations.permits import ClaimUnavailable
@@ -91,16 +104,5 @@ def ensure_managed_claim(conn, run_id: int) -> dict | None:
 
 
 def _earlier_chain_open(cur, target: dict) -> bool:
-    cur.execute(
-        f"""SELECT 1 FROM {table("operation_batch_rounds")} earlier
-      JOIN {table("operation_batch_rounds")} current ON current.id=%s
-      JOIN {table("operation_selection_targets")} member ON member.selection_id=earlier.member_selection_id
-      LEFT JOIN {table("operation_batch_target_rounds")} tr ON tr.round_id=earlier.id
-        AND tr.canonical_target_id=COALESCE(member.canonical_target_id,member.id)
-      WHERE earlier.batch_id=current.batch_id AND earlier.round_no<current.round_no
-        AND COALESCE(member.canonical_target_id,member.id)=%s
-        AND ((tr.id IS NULL AND earlier.unmaterialized_bucket<>'cancelled') OR (tr.id IS NOT NULL AND tr.chain_state<>'closed'))
-      LIMIT 1""",
-        (target["round_id"], target["canonical_target_id"]),
-    )
-    return bool(cur.fetchone())
+    orm_result = orm.execute(cur, earlier_chain(target))
+    return bool(orm_result.fetchone())

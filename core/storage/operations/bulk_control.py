@@ -3,6 +3,17 @@
 
 from __future__ import annotations
 
+from sqlalchemy import select, update, func, case
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationBatchControl as Control,
+    OperationBatchRound as Round,
+    OperationTargetRound as Target,
+    OperationRunLink as Link,
+    OperationBatchControlCommand as ControlCommand,
+)
+from core.storage.orm.operation_entities import OperationRun as Run
+
 from core.storage.operations import bulk_schema
 from core.storage.operations.bulk_common import (
     BulkError,
@@ -11,12 +22,7 @@ from core.storage.operations.bulk_common import (
     add_counts,
     connect,
     table,
-    dumps,
-    digest,
     guard,
-    request_guard,
-    receipt,
-    validate_key,
     require_row,
 )
 from core.storage.operations.bulk_batches import _cancel_preparing
@@ -30,109 +36,34 @@ from core.storage.operations.bulk_work_leases import (
 )
 
 
-def request_control(
-    batch_id: int, *, request_key: str, action: str, expected_control_revision: int, round_id: int | None = None
-) -> dict:
-    bulk_schema.init()
-    validate_key(request_key)
-    if action not in ("cancel_not_started", "request_stop", "pause", "resume"):
-        raise BulkError("invalid_control_action", "不支持的批次控制动作", 422)
-    if action in ("pause", "resume") and round_id is not None:
-        raise BulkError("invalid_control_scope", "暂停和继续仅支持整个批次", 422)
-    hashed = digest({"action": action, "expected_control_revision": expected_control_revision, "round_id": round_id})
-    with connect() as conn, conn.cursor() as cur:
-        request_guard(cur, f"control:{batch_id}", request_key)
-        cur.execute(
-            f"SELECT * FROM {table('operation_batch_control_commands')} WHERE batch_id=%s AND request_key=%s",
-            (batch_id, request_key),
-        )
-        previous = receipt(cur.fetchone(), hashed)
-        if previous:
-            return previous
-        controls = require_row(
-            cur, f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE", (batch_id,)
-        )
-        if controls["control_revision"] != expected_control_revision:
-            raise BulkError(
-                "control_revision_changed",
-                "批次控制状态已变化，请刷新",
-                detail={"control_revision": controls["control_revision"]},
-            )
-        if action in ("pause", "resume") and controls["state"] != "active":
-            raise BulkError("batch_not_active", "仅执行中的批次可以暂停或继续，请刷新批次状态")
-        if round_id:
-            require_row(
-                cur,
-                f"SELECT id FROM {table('operation_batch_rounds')} WHERE id=%s AND batch_id=%s",
-                (round_id, batch_id),
-            )
-        revision = controls["control_revision"] + 1
-        cur.execute(
-            f"""INSERT INTO {table("operation_batch_control_commands")}
-          (batch_id,request_key,request_hash,action,scope_kind,scope_round_id,through_round_no,
-           expected_control_revision,result_control_revision,state)
-          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'accepted') RETURNING *""",
-            (
-                batch_id,
-                request_key,
-                hashed,
-                action,
-                "round" if round_id else "batch",
-                round_id,
-                controls["next_round_no"] - 1,
-                expected_control_revision,
-                revision,
-            ),
-        )
-        command = dict(cur.fetchone(), reused=False)
-        if action in ("pause", "resume"):
-            # 暂停与派发共用 controls 行锁；返回后不能再开始新的账号链。
-            cur.execute(
-                f"""UPDATE {table('operation_batch_controls')} SET is_paused=%s,
-                control_revision=%s,updated_at=now() WHERE batch_id=%s""",
-                (action == "pause", revision, batch_id),
-            )
-            cur.execute(
-                f"""UPDATE {table('operation_batch_control_commands')} SET state='completed',completed_at=now()
-                WHERE id=%s RETURNING *""",
-                (command["id"],),
-            )
-            return dict(cur.fetchone(), reused=False)
-        cur.execute(
-            f"""UPDATE {table("operation_batch_rounds")} SET control_action=CASE WHEN control_action='request_stop'
-          THEN control_action ELSE %s END,control_command_id=%s,control_revision=control_revision+1
-          WHERE batch_id=%s AND round_no<=%s AND (%s::bigint IS NULL OR id=%s)
-            AND state IN ('preparing','active','settling')""",
-            (action, command["id"], batch_id, command["through_round_no"], round_id, round_id),
-        )
-        cur.execute(
-            f"""UPDATE {table("operation_batch_controls")} SET control_revision=%s,
-          state=CASE WHEN %s::bigint IS NOT NULL THEN state WHEN %s='request_stop' THEN 'stop_requested' ELSE 'cancel_requested' END,
-          is_paused=CASE WHEN %s::bigint IS NULL THEN FALSE ELSE is_paused END,
-          updated_at=now() WHERE batch_id=%s""",
-            (revision, round_id, action, round_id, batch_id),
-        )
-        return command
+from core.storage.operations.bulk_control_requests import request_control as request_control
 
 
 def settle_control(
-    command_id: int, *, cancel_run=None, limit: int = 100, owner_id: str | None = None, fence: int | None = None
+    command_id: int,
+    *,
+    cancel_run=None,
+    limit: int = 100,
+    owner_id: str | None = None,
+    fence: int | None = None,
 ) -> dict:
     bulk_schema.init()
     # 先结算隐式名单，释放投影锁后再进入真实执行取消，禁止反向取业务锁。
     with connect() as conn, conn.cursor() as cur:
-        command = require_row(
-            cur, f"SELECT * FROM {table('operation_batch_control_commands')} WHERE id=%s", (command_id,)
-        )
+        command = orm.required(cur, orm.all_columns(ControlCommand).where(ControlCommand.id == command_id))
         if command["state"] == "completed":
             return command
         batch_id = command["batch_id"]
         guard(cur, batch_id)
         controls = require_row(
-            cur, f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE", (batch_id,)
+            cur,
+            f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE",
+            (batch_id,),
         )
         command = require_row(
-            cur, f"SELECT * FROM {table('operation_batch_control_commands')} WHERE id=%s FOR UPDATE", (command_id,)
+            cur,
+            f"SELECT * FROM {table('operation_batch_control_commands')} WHERE id=%s FOR UPDATE",
+            (command_id,),
         )
         if owner_id is not None and (command["owner_id"] != owner_id or command["fence"] != fence):
             raise BulkError("lease_lost", "控制命令租约已失效")
@@ -173,20 +104,30 @@ def settle_control(
                 delta["pending_submit"] -= current
                 delta["cancelled"] += current
             revised = add_counts(row["counts"], {"pending_submit": -remaining, "cancelled": remaining})
-            cur.execute(
-                f"""UPDATE {table("operation_batch_rounds")} SET unmaterialized_bucket='cancelled',
-              counts=%s::jsonb,summary_revision=summary_revision+1,state=CASE WHEN state='active' THEN 'settling' ELSE state END
-              WHERE id=%s""",
-                (dumps(revised), row["id"]),
+            orm_result = orm.execute(
+                cur,
+                update(Round)
+                .values(
+                    unmaterialized_bucket="cancelled",
+                    counts=orm.payload(revised),
+                    summary_revision=Round.summary_revision + 1,
+                    state=case((Round.state == "active", "settling"), else_=Round.state),
+                )
+                .where(Round.id == row["id"]),
             )
         values = add_counts(controls["counts"], delta)
-        cur.execute(
-            f"""UPDATE {table("operation_batch_controls")} SET counts=%s::jsonb,summary_revision=summary_revision+1,
-          projected_at=now() WHERE batch_id=%s""",
-            (dumps(values), batch_id),
+        orm_result = orm.execute(
+            cur,
+            update(Control)
+            .values(
+                counts=orm.payload(values),
+                summary_revision=Control.summary_revision + 1,
+                projected_at=func.now(),
+            )
+            .where(Control.batch_id == batch_id),
         )
-        cur.execute(
-            f"""UPDATE {table("operation_batch_control_commands")} SET state='settling' WHERE id=%s""", (command_id,)
+        orm_result = orm.execute(
+            cur, update(ControlCommand).values(state="settling").where(ControlCommand.id == command_id)
         )
         _complete_rounds(cur, batch_id)
         _sync_legacy(cur, batch_id, values)
@@ -194,11 +135,15 @@ def settle_control(
     with connect() as conn, conn.cursor() as cur:
         # controls → target → 账号 → Task → Run，与准入和领域事实事务保持同一锁序。
         require_row(
-            cur, f"SELECT batch_id FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR SHARE", (batch_id,)
+            cur,
+            f"SELECT batch_id FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR SHARE",
+            (batch_id,),
         )
         # 两个阶段之间可能被新owner接管；必须重读命令和游标，旧worker不得继续执行取消。
         command = require_row(
-            cur, f"SELECT * FROM {table('operation_batch_control_commands')} WHERE id=%s FOR UPDATE", (command_id,)
+            cur,
+            f"SELECT * FROM {table('operation_batch_control_commands')} WHERE id=%s FOR UPDATE",
+            (command_id,),
         )
         if owner_id is not None and (command["owner_id"] != owner_id or command["fence"] != fence):
             raise BulkError("lease_lost", "控制命令租约已失效")
@@ -219,36 +164,47 @@ def settle_control(
                 active_targets = cancel_owned_runs_many(conn, target_ids, reason=reason)
             else:
                 # 保留显式回调扩展点；默认本地取消始终使用上面的集合事务。
-                cur.execute(
-                    f"""SELECT l.target_round_id,l.run_id FROM {table('operation_batch_run_links')} l
-                    JOIN {table('operation_runs')} r ON r.id=l.run_id WHERE l.target_round_id=ANY(%s)
-                    AND l.relation=ANY(%s) AND r.status=ANY(%s) ORDER BY l.task_id,l.run_id""",
-                    (target_ids, list(OWNED), list(ACTIVE_RUNS)),
+                orm_result = orm.execute(
+                    cur,
+                    select(Link.target_round_id, Link.run_id)
+                    .join(Run, Run.id == Link.run_id)
+                    .where(
+                        Link.target_round_id.in_(target_ids),
+                        Link.relation.in_(OWNED),
+                        Run.status.in_(ACTIVE_RUNS),
+                    )
+                    .order_by(Link.task_id, Link.run_id),
                 )
-                links = list(cur.fetchall())
+                links = list(orm_result.fetchall())
                 active_targets = {row["target_round_id"] for row in links}
                 from core.storage.operations.bulk_control_work import control_scope
+
                 with control_scope(conn) as work:
                     for link in links:
                         cancel_run(link["run_id"], reason=reason, conn=work)
             without_runs = [target_id for target_id in target_ids if target_id not in active_targets]
             if without_runs:
-                cur.execute(
-                    f"""UPDATE {table("operation_batch_target_rounds")} SET admission_state='cancelled',
-                  reason_code='batch_cancelled' WHERE id=ANY(%s)""",
-                    (without_runs,),
+                orm_result = orm.execute(
+                    cur,
+                    update(Target)
+                    .values(admission_state="cancelled", reason_code="batch_cancelled")
+                    .where(Target.id.in_(without_runs)),
                 )
             record_managed_changes_many(conn, target_ids)
         if targets:
-            cur.execute(
-                f"""UPDATE {table("operation_batch_control_commands")} SET settlement_cursor=%s,
-              owner_id=NULL,lease_until=NULL WHERE id=%s RETURNING *""",
-                (targets[-1]["id"], command_id),
+            orm_result = orm.execute(
+                cur,
+                update(ControlCommand)
+                .values(settlement_cursor=targets[-1]["id"], owner_id=None, lease_until=None)
+                .where(ControlCommand.id == command_id)
+                .returning(*orm.columns(ControlCommand)),
             )
         else:
-            cur.execute(
-                f"""UPDATE {table("operation_batch_control_commands")} SET state='completed',completed_at=now(),
-              owner_id=NULL,lease_until=NULL WHERE id=%s RETURNING *""",
-                (command_id,),
+            orm_result = orm.execute(
+                cur,
+                update(ControlCommand)
+                .values(state="completed", completed_at=func.now(), owner_id=None, lease_until=None)
+                .where(ControlCommand.id == command["id"])
+                .returning(*orm.columns(ControlCommand)),
             )
-        return dict(cur.fetchone())
+        return dict(orm_result.fetchone())

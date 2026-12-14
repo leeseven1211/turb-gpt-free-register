@@ -1,5 +1,16 @@
 """批量目标准备、展开与回执持久化。"""
+
 from __future__ import annotations
+
+from sqlalchemy import select, update, func
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationBatchControl as Control,
+    OperationTargetRound as Target,
+    OperationRunLink as Link,
+)
+from core.storage.orm.operation_entities import OperationRun as Run
+from core.storage.orm.bulk_target_queries import prepared_targets, blocked_targets
 
 
 def prepare_targets(batch_id: int, *, limit: int = 100) -> list[dict]:
@@ -7,22 +18,8 @@ def prepare_targets(batch_id: int, *, limit: int = 100) -> list[dict]:
 
     runtime.bulk_schema.init()
     with runtime.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""SELECT tr.*,tr.id AS target_round_id,m.target_id,m.target_id AS account_id,
-          m.display_snapshot,m.baseline,m.source_run_id_snapshot,source.task_id AS source_task_id,
-          root.ordinal AS root_ordinal
-          FROM {runtime.table("operation_batch_target_rounds")} tr
-          JOIN {runtime.table("operation_batch_rounds")} r ON r.id=tr.round_id
-          JOIN {runtime.table("operation_batch_controls")} c ON c.batch_id=tr.batch_id
-          JOIN {runtime.table("operation_selection_targets")} m ON m.id=tr.member_target_id
-          JOIN {runtime.table("operation_selection_targets")} root ON root.id=tr.canonical_target_id
-          LEFT JOIN {runtime.table("operation_runs")} source ON source.id=m.source_run_id_snapshot
-          WHERE tr.batch_id=%s AND tr.admission_state IN ('pending_submit','waiting_account')
-            AND tr.chain_state='not_started' AND tr.next_prepare_at<=now() AND r.control_action='none' AND NOT c.is_paused
-          ORDER BY tr.next_prepare_at,tr.id LIMIT %s""",
-            (batch_id, max(1, min(1000, limit))),
-        )
-        return [dict(x) for x in cur.fetchall()]
+        orm_result = orm.execute(cur, prepared_targets(batch_id, limit))
+        return [dict(x) for x in orm_result.fetchall()]
 
 
 def submit_targets(target_round_ids, submitter) -> list[dict]:
@@ -35,14 +32,17 @@ def submit_targets(target_round_ids, submitter) -> list[dict]:
     with runtime.connect() as conn, conn.cursor() as cur:
         # 只协调新批量根任务的准备窗口；不参与原业务准入或注册调度。
         cur.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (f"bulk_submit_window:{runtime.store._schema_name()}",)
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+            (f"bulk_submit_window:{runtime.store._schema_name()}",),
         )
-        cur.execute(f"SELECT DISTINCT batch_id FROM {runtime.table('operation_batch_target_rounds')} WHERE id=ANY(%s)", (ids,))
-        batches = [x["batch_id"] for x in cur.fetchall()]
+        orm_result = orm.execute(cur, select(Target.batch_id).distinct().where(Target.id.in_(ids)))
+        batches = [x["batch_id"] for x in orm_result.fetchall()]
         if len(batches) != 1:
             raise runtime.BulkError("mixed_submission_batch", "一个提交事务只能处理一个批次", 422)
         context = runtime.require_row(
-            cur, f"SELECT * FROM {runtime.table('operation_batch_controls')} WHERE batch_id=%s FOR SHARE", (batches[0],)
+            cur,
+            f"SELECT * FROM {runtime.table('operation_batch_controls')} WHERE batch_id=%s FOR SHARE",
+            (batches[0],),
         )
         if context["is_paused"]:
             return []
@@ -64,21 +64,15 @@ def submit_targets(target_round_ids, submitter) -> list[dict]:
         ]
         if not eligible:
             return []
-        cur.execute(
-            f"""SELECT DISTINCT current.id FROM {runtime.table("operation_batch_target_rounds")} current
-          JOIN {runtime.table("operation_batch_rounds")} own_round ON own_round.id=current.round_id
-          JOIN {runtime.table("operation_batch_rounds")} earlier ON earlier.batch_id=current.batch_id AND earlier.round_no<own_round.round_no
-          JOIN {runtime.table("operation_selection_targets")} member ON member.selection_id=earlier.member_selection_id
-            AND COALESCE(member.canonical_target_id,member.id)=current.canonical_target_id
-          LEFT JOIN {runtime.table("operation_batch_target_rounds")} old ON old.round_id=earlier.id AND old.canonical_target_id=current.canonical_target_id
-          WHERE current.id=ANY(%s) AND ((old.id IS NULL AND earlier.unmaterialized_bucket<>'cancelled')
-            OR (old.id IS NOT NULL AND old.chain_state<>'closed'))""",
-            ([x["id"] for x in eligible],),
-        )
-        blocked = {x["id"] for x in cur.fetchall()}
+        orm_result = orm.execute(cur, blocked_targets([value["id"] for value in eligible]))
+        blocked = {x["id"] for x in orm_result.fetchall()}
         ready = [x for x in eligible if x["id"] not in blocked][:capacity]
         blocked_receipts = [
-            {"target_round_id": x["id"], "disposition": "waiting_account", "reason_code": "earlier_round_pending"}
+            {
+                "target_round_id": x["id"],
+                "disposition": "waiting_account",
+                "reason_code": "earlier_round_pending",
+            }
             for x in eligible
             if x["id"] in blocked
         ]
@@ -91,11 +85,16 @@ def submit_targets(target_round_ids, submitter) -> list[dict]:
             cur.fetchall()
             context["operation_key"] = context["action_key"]
             from core.storage.operations.bulk_execution_work import execution_scope
+
             with execution_scope(conn) as work:
                 receipts = list(submitter(work, ready, context))
             expected = {x["id"]: x for x in ready}
-            if {int(x["target_round_id"]) for x in receipts} != set(expected) or len(receipts) != len(expected):
-                raise runtime.BulkError("invalid_submission_receipts", "领域提交未为每个固定目标返回唯一回执", 500)
+            if {int(x["target_round_id"]) for x in receipts} != set(expected) or len(receipts) != len(
+                expected
+            ):
+                raise runtime.BulkError(
+                    "invalid_submission_receipts", "领域提交未为每个固定目标返回唯一回执", 500
+                )
         receipts.extend(blocked_receipts)
         valid = {"created", "idempotent_owned", "waiting_account", "not_executed"}
         if any(item.get("disposition") not in valid for item in receipts):
@@ -108,15 +107,20 @@ def _submission_capacity(cur, batch_id: int, desired_workers: int) -> int:
     """在新批量窗口锁内重检；多进程不能各自读到相同空位后过量展开。"""
     from core.storage.operations import bulk_runtime as runtime
 
-    cur.execute(
-        f"""SELECT count(*) AS total,count(*) FILTER(WHERE tr.batch_id=%s) AS own_count
-      FROM {runtime.table("operation_batch_run_links")} l JOIN {runtime.table("operation_runs")} r ON r.id=l.run_id
-      JOIN {runtime.table("operation_batch_target_rounds")} tr ON tr.id=l.target_round_id
-      WHERE l.relation=ANY(%s) AND r.status=ANY(%s)""",
-        (batch_id, list(runtime.OWNED), list(runtime.ACTIVE_RUNS)),
+    orm_result = orm.execute(
+        cur,
+        select(
+            func.count().label("total"), func.count().filter(Target.batch_id == batch_id).label("own_count")
+        )
+        .select_from(Link)
+        .join(Run, Run.id == Link.run_id)
+        .join(Target, Target.id == Link.target_round_id)
+        .where(Link.relation.in_(runtime.OWNED), Run.status.in_(runtime.ACTIVE_RUNS)),
     )
-    usage = cur.fetchone()
-    return min(max(0, min(128, max(8, desired_workers * 2)) - usage["own_count"]), max(0, 384 - usage["total"]))
+    usage = orm_result.fetchone()
+    return min(
+        max(0, min(128, max(8, desired_workers * 2)) - usage["own_count"]), max(0, 384 - usage["total"])
+    )
 
 
 def _save_receipts(cur, receipts: list[dict], context: dict) -> None:
@@ -190,23 +194,25 @@ def process_batch(batch_id: int, submitter, *, limit: int = 100) -> dict:
     runtime.bulk_schema.init()
     # 仅此独立短事务touch公平游标；不能在target持锁事务升级controls SHARE锁。
     with runtime.connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"UPDATE {runtime.table('operation_batch_controls')} SET last_expand_at=clock_timestamp() WHERE batch_id=%s",
-            (batch_id,),
+        orm_result = orm.execute(
+            cur,
+            update(Control).values(last_expand_at=func.clock_timestamp()).where(Control.batch_id == batch_id),
         )
     materialized = runtime.materialize_targets(batch_id, limit=limit)
     with runtime.connect() as conn, conn.cursor() as cur:
-        controls = runtime.require_row(
-            cur, f"SELECT desired_workers FROM {runtime.table('operation_batch_controls')} WHERE batch_id=%s", (batch_id,)
+        controls = orm.required(cur, select(Control.desired_workers).where(Control.batch_id == batch_id))
+        orm_result = orm.execute(
+            cur,
+            select(
+                func.count().label("total"),
+                func.count().filter(Target.batch_id == batch_id).label("own_count"),
+            )
+            .select_from(Link)
+            .join(Run, Run.id == Link.run_id)
+            .join(Target, Target.id == Link.target_round_id)
+            .where(Link.relation.in_(runtime.OWNED), Run.status.in_(runtime.ACTIVE_RUNS)),
         )
-        cur.execute(
-            f"""SELECT count(*) AS total,count(*) FILTER(WHERE tr.batch_id=%s) AS own_count
-          FROM {runtime.table("operation_batch_run_links")} l JOIN {runtime.table("operation_runs")} r ON r.id=l.run_id
-          JOIN {runtime.table("operation_batch_target_rounds")} tr ON tr.id=l.target_round_id
-          WHERE l.relation=ANY(%s) AND r.status=ANY(%s)""",
-            (batch_id, list(runtime.OWNED), list(runtime.ACTIVE_RUNS)),
-        )
-        usage = cur.fetchone()
+        usage = orm_result.fetchone()
     capacity = min(
         max(0, min(128, max(8, controls["desired_workers"] * 2)) - usage["own_count"]),
         max(0, 384 - usage["total"]),

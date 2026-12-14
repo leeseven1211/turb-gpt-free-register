@@ -2,27 +2,47 @@
 
 from __future__ import annotations
 
-from core.storage.operations.bulk_common import BulkError, add_counts, dumps, table
+from sqlalchemy import select, update, func, case, or_, literal
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationBatchControl as Control,
+    OperationBatchRound as Round,
+    OperationTargetRound as Target,
+)
+from core.storage.orm.operation_entities import OperationBatch as Batch
+
+from core.storage.operations.bulk_common import BulkError, add_counts
 
 
 def update_round_summaries(cur, rounds: dict, count_deltas: dict, metric_deltas: dict) -> None:
     for round_id, delta in count_deltas.items():
         values = add_counts(rounds[round_id]["counts"], delta)
         metrics = _metric_delta(rounds[round_id]["metrics"], metric_deltas[round_id])
-        cur.execute(
-            f"""UPDATE {table("operation_batch_rounds")} SET counts=%s::jsonb,metrics=%s::jsonb,
-              summary_revision=summary_revision+1 WHERE id=%s""",
-            (dumps(values), dumps(metrics), round_id),
+        orm.execute(
+            cur,
+            update(Round)
+            .values(
+                counts=orm.payload(values),
+                metrics=orm.payload(metrics),
+                summary_revision=Round.summary_revision + 1,
+            )
+            .where(Round.id == round_id),
         )
 
 
 def update_batch_summary(cur, batch_id: int, controls: dict, count_delta: dict, metric_delta: dict) -> dict:
     values = add_counts(controls["counts"], count_delta)
     metrics = _metric_delta(controls["metrics"], metric_delta)
-    cur.execute(
-        f"""UPDATE {table("operation_batch_controls")} SET counts=%s::jsonb,metrics=%s::jsonb,
-              summary_revision=summary_revision+1,projected_at=now() WHERE batch_id=%s""",
-        (dumps(values), dumps(metrics), batch_id),
+    orm.execute(
+        cur,
+        update(Control)
+        .values(
+            counts=orm.payload(values),
+            metrics=orm.payload(metrics),
+            summary_revision=Control.summary_revision + 1,
+            projected_at=func.now(),
+        )
+        .where(Control.batch_id == batch_id),
     )
     return values
 
@@ -37,19 +57,32 @@ def _metric_delta(original: dict, delta: dict) -> dict:
 
 
 def _complete_rounds(cur, batch_id: int) -> None:
-    cur.execute(
-        f"""UPDATE {table("operation_batch_rounds")} r SET state='completed',completed_at=now(),completion_reason='finished'
-      WHERE r.batch_id=%s AND r.state IN ('active','settling')
-        AND (r.materialized_count=r.target_count OR r.unmaterialized_bucket='cancelled')
-        AND NOT EXISTS(SELECT 1 FROM {table("operation_batch_target_rounds")} t WHERE t.round_id=r.id
-          AND (t.chain_state<>'closed' OR t.source_revision<>t.applied_revision))""",
-        (batch_id,),
+    orm.execute(
+        cur,
+        update(Round)
+        .values(state="completed", completed_at=func.now(), completion_reason="finished")
+        .where(
+            Round.batch_id == batch_id,
+            Round.state.in_(["active", "settling"]),
+            or_(Round.materialized_count == Round.target_count, Round.unmaterialized_bucket == "cancelled"),
+            ~select(Target.id)
+            .where(
+                Target.round_id == Round.id,
+                or_(Target.chain_state != "closed", Target.source_revision != Target.applied_revision),
+            )
+            .exists(),
+        ),
     )
-    cur.execute(
-        f"""UPDATE {table("operation_batch_controls")} c SET state='ended',is_paused=FALSE
-      WHERE c.batch_id=%s AND NOT EXISTS(SELECT 1 FROM {table("operation_batch_rounds")} r
-        WHERE r.batch_id=c.batch_id AND r.state IN ('preparing','active','settling'))""",
-        (batch_id,),
+    orm.execute(
+        cur,
+        update(Control)
+        .values(state="ended", is_paused=False)
+        .where(
+            Control.batch_id == batch_id,
+            ~select(Round.id)
+            .where(Round.batch_id == Control.batch_id, Round.state.in_(["preparing", "active", "settling"]))
+            .exists(),
+        ),
     )
 
 
@@ -72,21 +105,22 @@ def _sync_legacy(cur, batch_id: int, values: dict) -> None:
         status = "cancelled"
     else:
         status = "unsupported"
-    cur.execute(
-        f"""UPDATE {table("operation_batches")} SET status=%s,queued_count=%s,running_count=%s,
-      success_count=%s,partial_count=%s,failed_count=%s,attention_count=%s,cancelled_count=%s,skipped_count=%s,
-      completed_at=CASE WHEN %s=0 THEN COALESCE(completed_at,now()) ELSE NULL END WHERE id=%s""",
-        (
-            status,
-            queued,
-            running,
-            values.get("success", 0),
-            values.get("partial_success", 0),
-            values.get("failed", 0),
-            values.get("attention_required", 0),
-            values.get("cancelled", 0),
-            values.get("not_executed", 0),
-            queued + running,
-            batch_id,
-        ),
+    orm.execute(
+        cur,
+        update(Batch)
+        .values(
+            status=status,
+            queued_count=queued,
+            running_count=running,
+            success_count=values.get("success", 0),
+            partial_count=values.get("partial_success", 0),
+            failed_count=values.get("failed", 0),
+            attention_count=values.get("attention_required", 0),
+            cancelled_count=values.get("cancelled", 0),
+            skipped_count=values.get("not_executed", 0),
+            completed_at=case(
+                (literal(queued + running) == 0, func.coalesce(Batch.completed_at, func.now())), else_=None
+            ),
+        )
+        .where(Batch.id == batch_id),
     )

@@ -3,17 +3,26 @@
 
 from __future__ import annotations
 
+from sqlalchemy import select, func
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_bulk_models import (
+    OperationTargetRound as Target,
+    OperationRunLink as Link,
+    OperationProjectionOutbox as Outbox,
+)
+from core.storage.orm.operation_entities import OperationRun as Run
+
 import hashlib
 import logging
 from collections import defaultdict
 from core.storage.operations import bulk_schema
+from core.storage.operations.bulk_projection_writes import _write_projection_changes
 from core.storage.operations.bulk_common import (
     BUCKETS,
     OWNED,
     BulkError,
     connect,
     table,
-    dumps,
     guard,
     require_row,
 )
@@ -28,80 +37,57 @@ from core.storage.operations.bulk_projection_summary import (
 logger = logging.getLogger(__name__)
 
 
-def project_pending(*, limit: int = 200) -> int:
-    bulk_schema.init()
-    with connect() as conn, conn.cursor() as cur:
-        cur.execute(f"""SELECT tr.batch_id FROM {table("operation_projection_outbox")} e
-          JOIN {table("operation_batch_target_rounds")} tr ON tr.id=e.target_round_id
-          WHERE e.consumer_kind='bulk_target' AND e.processed_at IS NULL AND e.available_at<=now()
-          GROUP BY tr.batch_id ORDER BY min(e.id),tr.batch_id LIMIT 20""")
-        batches = [x["batch_id"] for x in cur.fetchall()]
-    processed = 0
-    for batch_id in batches:
-        try:
-            processed += project_batch(batch_id, limit=max(1, min(200, limit - processed)))
-        except Exception as exc:
-            from psycopg import OperationalError, ProgrammingError
-
-            if isinstance(exc, OperationalError):
-                # 数据库整体不可用时不伪装成单批数据错误。
-                raise
-            code = (
-                exc.code
-                if isinstance(exc, BulkError)
-                else ("projection_query_failed" if isinstance(exc, ProgrammingError) else "projection_adapter_failed")
-            )
-            logger.exception("批次结果投影失败，其他批次继续：batch_id=%s code=%s", batch_id, code)
-            with connect() as conn, conn.cursor() as cur:
-                cur.execute(
-                    f"""UPDATE {table("operation_projection_outbox")} event
-                  SET attempts=event.attempts+1,error_code=%s,
-                    available_at=now()+LEAST(300,5*power(2,LEAST(event.attempts,6))) * interval '1 second'
-                  FROM {table("operation_batch_target_rounds")} target
-                  WHERE event.target_round_id=target.id AND target.batch_id=%s
-                    AND event.consumer_kind='bulk_target' AND event.processed_at IS NULL
-                    AND event.available_at<=now()""",
-                    (code, batch_id),
-                )
-        if processed >= limit:
-            break
-    return processed
+from core.storage.operations.bulk_projection_dispatch import project_pending as project_pending
 
 
 def project_batch(batch_id: int, *, limit: int = 200) -> int:
     from core.bulk_operations.results import project_many, selected_run
-    from core.storage.operations.diagnostic_reads import apply_read_state, diagnostic_validity_sql, selected_diagnostic_source_cur
+    from core.storage.operations.diagnostic_reads import (
+        apply_read_state,
+        diagnostic_validity_sql,
+        selected_diagnostic_source_cur,
+    )
 
     bulk_schema.init()
     with connect() as conn, conn.cursor() as cur:
         guard(cur, batch_id)
         controls = require_row(
-            cur, f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE", (batch_id,)
+            cur,
+            f"SELECT * FROM {table('operation_batch_controls')} WHERE batch_id=%s FOR UPDATE",
+            (batch_id,),
         )
-        cur.execute(
-            f"""SELECT e.id,e.target_round_id FROM {table("operation_projection_outbox")} e
-          JOIN {table("operation_batch_target_rounds")} tr ON tr.id=e.target_round_id
-          WHERE tr.batch_id=%s AND e.consumer_kind='bulk_target' AND e.processed_at IS NULL AND e.available_at<=now()
-          ORDER BY e.id LIMIT %s""",
-            (batch_id, max(1, min(200, limit))),
+        orm_result = orm.execute(
+            cur,
+            select(Outbox.id, Outbox.target_round_id)
+            .join(Target, Target.id == Outbox.target_round_id)
+            .where(
+                Target.batch_id == batch_id,
+                Outbox.consumer_kind == "bulk_target",
+                Outbox.processed_at.is_(None),
+                Outbox.available_at <= func.now(),
+            )
+            .order_by(Outbox.id)
+            .limit(max(1, min(200, limit))),
         )
-        events = list(cur.fetchall())
+        events = list(orm_result.fetchall())
         if not events:
             return 0
         target_ids = sorted({x["target_round_id"] for x in events})
-        cur.execute(
-            f"""SELECT DISTINCT round_id,canonical_target_id FROM {table("operation_batch_target_rounds")} WHERE id=ANY(%s)""",
-            (target_ids,),
+        orm_result = orm.execute(
+            cur,
+            select(Target.round_id, Target.canonical_target_id).distinct().where(Target.id.in_(target_ids)),
         )
-        pairs = list(cur.fetchall())
+        pairs = list(orm_result.fetchall())
         round_ids = sorted({x["round_id"] for x in pairs})
         root_ids = sorted({x["canonical_target_id"] for x in pairs})
         cur.execute(
-            f"SELECT * FROM {table('operation_batch_rounds')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE", (round_ids,)
+            f"SELECT * FROM {table('operation_batch_rounds')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
+            (round_ids,),
         )
         rounds = {x["id"]: dict(x) for x in cur.fetchall()}
         cur.execute(
-            f"SELECT * FROM {table('operation_selection_targets')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE", (root_ids,)
+            f"SELECT * FROM {table('operation_selection_targets')} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
+            (root_ids,),
         )
         roots = {x["id"]: dict(x) for x in cur.fetchall()}
         cur.execute(
@@ -109,25 +95,52 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
             (target_ids,),
         )
         targets = [dict(x) for x in cur.fetchall()]
-        cur.execute(
-            f"""SELECT l.target_round_id,l.relation,l.execution_generation AS generation,r.id,r.task_id,r.status,r.source_system,
-          r.started_at,r.cancel_requested_at,r.cancel_reason,r.progress_stage,r.error_code,r.result_summary,
-          jsonb_build_object('required_steps',r.data->'required_steps','configured_steps',r.data->'configured_steps',
-            'remote_intent',r.data->'remote_intent','force_refresh',r.data->'force_refresh','blocked',r.data->'blocked') AS data
-          FROM {table("operation_batch_run_links")} l JOIN {table("operation_runs")} r ON r.id=l.run_id
-          WHERE l.target_round_id=ANY(%s) AND l.relation=ANY(%s) ORDER BY l.target_round_id,l.execution_generation""",
-            (target_ids, list(OWNED)),
+        orm_result = orm.execute(
+            cur,
+            select(
+                Link.target_round_id,
+                Link.relation,
+                Link.execution_generation.label("generation"),
+                Run.id,
+                Run.task_id,
+                Run.status,
+                Run.source_system,
+                Run.started_at,
+                Run.cancel_requested_at,
+                Run.cancel_reason,
+                Run.progress_stage,
+                Run.error_code,
+                Run.result_summary,
+                func.jsonb_build_object(
+                    "required_steps",
+                    Run.data["required_steps"],
+                    "configured_steps",
+                    Run.data["configured_steps"],
+                    "remote_intent",
+                    Run.data["remote_intent"],
+                    "force_refresh",
+                    Run.data["force_refresh"],
+                    "blocked",
+                    Run.data["blocked"],
+                ).label("data"),
+            )
+            .join(Run, Run.id == Link.run_id)
+            .where(Link.target_round_id.in_(target_ids), Link.relation.in_(OWNED))
+            .order_by(Link.target_round_id, Link.execution_generation),
         )
         owned = defaultdict(list)
-        for row in cur.fetchall():
+        for row in orm_result.fetchall():
             owned[row["target_round_id"]].append(dict(row))
         winners = [selected_run(candidates) for candidates in owned.values()]
         if winners:
-            sources = selected_diagnostic_source_cur(cur, run_alias="r", source_systems={row["source_system"] for row in winners})
+            sources = selected_diagnostic_source_cur(
+                cur, run_alias="r", source_systems={row["source_system"] for row in winners}
+            )
             cur.execute(
                 f"""SELECT r.id,r.diagnostic,r.diagnostic_revision,{diagnostic_validity_sql(run_alias="r", sources=sources)} AS diagnostic_check
                     FROM {table("operation_runs")} r WHERE r.id=ANY(%s)""",
-                ([row["id"] for row in winners],))
+                ([row["id"] for row in winners],),
+            )
             diagnostics = {row["id"]: apply_read_state(dict(row)) for row in cur.fetchall()}
             for winner in winners:
                 winner.update(diagnostics.get(winner["id"], {}))
@@ -158,7 +171,8 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
             evidence, operation_key=controls["action_key"], schema_version=controls["result_version"]
         )
         if len(projections) != len(targets) or any(
-            int(value.get("target_round_id") or 0) != target["id"] for target, value in zip(targets, projections)
+            int(value.get("target_round_id") or 0) != target["id"]
+            for target, value in zip(targets, projections)
         ):
             raise BulkError("adapter_contract_violation", "结果适配未返回完整且对应的固定目标", 500)
         batch_delta = defaultdict(int)
@@ -181,10 +195,14 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
                 delta = int(new.get(bucket, 0)) - int(old.get(bucket, 0))
                 round_delta[target["round_id"]][bucket] += delta
             root = roots[target["canonical_target_id"]]
-            current = (root["latest_requested_round_id"] or controls["initial_round_id"]) == target["round_id"]
+            current = (root["latest_requested_round_id"] or controls["initial_round_id"]) == target[
+                "round_id"
+            ]
             if current:
                 for bucket in BUCKETS:
-                    batch_delta[bucket] += int(new.get(bucket, 0)) - int(root["current_contribution"].get(bucket, 0))
+                    batch_delta[bucket] += int(new.get(bucket, 0)) - int(
+                        root["current_contribution"].get(bucket, 0)
+                    )
             old_metrics = target["result"].get("_metrics") or {}
             new_metrics = projection.get("contribution", {}).get("dimensions", {})
             for key in set(old_metrics) | set(new_metrics):
@@ -215,7 +233,9 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
                 )
             ):
                 roots_owned = [
-                    item for item in owned[target["id"]] if item["relation"] in ("owned_root", "owned_continuation")
+                    item
+                    for item in owned[target["id"]]
+                    if item["relation"] in ("owned_root", "owned_continuation")
                 ]
                 if roots_owned:
                     source = max(roots_owned, key=lambda item: item["generation"])
@@ -237,41 +257,7 @@ def project_batch(batch_id: int, *, limit: int = 200) -> int:
                         }
                     )
             changed += 1
-        if target_updates:
-            cur.execute(
-                f"""UPDATE {table("operation_batch_target_rounds")} target SET outcome=x.outcome,result=x.result,
-              reason_code=x.reason_code,applied_contribution=x.applied_contribution,
-              applied_revision=target.source_revision,projected_at=now()
-              FROM jsonb_to_recordset(%s::jsonb) x(id bigint,outcome text,result jsonb,reason_code text,applied_contribution jsonb)
-              WHERE target.id=x.id""",
-                (dumps(target_updates),),
-            )
-        if root_updates:
-            cur.execute(
-                f"""UPDATE {table("operation_selection_targets")} root SET current_contribution=x.current_contribution,
-              current_projection_revision=root.current_projection_revision+1
-              FROM jsonb_to_recordset(%s::jsonb) x(id bigint,current_contribution jsonb) WHERE root.id=x.id""",
-                (dumps(root_updates),),
-            )
-        if audit_events:
-            cur.execute(
-                f"""INSERT INTO {table("operation_events")}
-              (event_uuid,task_id,run_id,source_system,source_id,level,stage,event_type,message,detail)
-              SELECT event_uuid,task_id,run_id,'bulk_projection',source_id,'INFO','complete','bulk.result_revised',
-                '批次历史结果已依据原执行回执修订',detail
-              FROM jsonb_to_recordset(%s::jsonb) x(event_uuid text,task_id bigint,run_id bigint,source_id text,detail jsonb)
-              ON CONFLICT(source_system,source_id) DO NOTHING""",
-                (dumps(audit_events),),
-            )
-        # 按目标版本确认，较小事件ID晚提交时仍能被下一轮发现。
-        cur.execute(
-            f"""UPDATE {table("operation_projection_outbox")} event SET processed_at=now()
-          FROM {table("operation_batch_target_rounds")} target
-          WHERE event.target_round_id=target.id AND target.id=ANY(%s)
-            AND event.consumer_kind='bulk_target' AND event.source_revision<=target.source_revision
-            AND event.processed_at IS NULL""",
-            (target_ids,),
-        )
+        _write_projection_changes(cur, target_updates, root_updates, audit_events, target_ids)
         update_round_summaries(cur, rounds, round_delta, round_metrics)
         if changed:
             values = update_batch_summary(cur, batch_id, controls, batch_delta, batch_metrics)

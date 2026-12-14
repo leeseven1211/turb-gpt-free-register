@@ -1,5 +1,11 @@
 """批量目标预检与同事务账号投影。"""
+
 from __future__ import annotations
+
+from sqlalchemy import select, case
+from core.storage.orm import bulk_commands as orm
+from core.storage.orm.operation_entities import OperationRun as Run
+from core.storage.orm.record_entities import AccountIdentity as Account
 
 from datetime import datetime, timezone
 
@@ -10,31 +16,49 @@ from core.storage.registration import operation_sources
 
 
 def _read_account_projection(cur, ids: list[int], account_table: str) -> dict[int, dict]:
-    cur.execute(f"""SELECT id,email,email_invalid,codex_status,codex_credential_state,
-        data->>'account_status' AS account_status,
-        CASE WHEN account_has_access_token THEN 'present' ELSE '' END AS access_token
-        FROM {account_table} WHERE id=ANY(%s)""", (ids,))
-    return {int(row["id"]): dict(row) for row in cur.fetchall()}
+    orm_result = orm.execute(
+        cur,
+        select(
+            Account.id,
+            Account.email,
+            Account.email_invalid,
+            Account.codex_status,
+            Account.codex_credential_state,
+            Account.data["account_status"].astext.label("account_status"),
+            case((Account.account_has_access_token, "present"), else_="").label("access_token"),
+        ).where(Account.id.in_(ids)),
+    )
+    return {int(row["id"]): dict(row) for row in orm_result.fetchall()}
 
 
 def plan_check_facts(conn, ids: list[int]):
     account_table = records._qualified(records.ACCOUNTS)
-    run_table = store._table("operation_runs")
     job_table = records._qualified(records.JOBS)
     active_statuses = store._ACTIVE_RUN_STATUSES
     registration_types = policy.REGISTRATION_TYPES
     registration_statuses = policy.REGISTRATION_STATUSES
     with conn.cursor() as cur:
         accounts = _read_account_projection(cur, ids, account_table)
-        cur.execute(f"SELECT id,account_id FROM {run_table} WHERE account_id=ANY(%s) AND status=ANY(%s) ORDER BY id",
-                    (ids, list(active_statuses)))
+        orm_result = orm.execute(
+            cur,
+            select(Run.id, Run.account_id)
+            .where(Run.account_id.in_(ids), Run.status.in_(active_statuses))
+            .order_by(Run.id),
+        )
         active = {}
-        for row in cur.fetchall():
+        for row in orm_result.fetchall():
             active.setdefault(int(row["account_id"]), int(row["id"]))
-        emails = [str(row.get("email") or "").strip().lower() for row in accounts.values() if row.get("email")]
+        emails = [
+            str(row.get("email") or "").strip().lower() for row in accounts.values() if row.get("email")
+        ]
         jobs = operation_sources.target_registrations(
-            cur, ids, emails, job_table=job_table, registration_types=registration_types,
-            registration_statuses=registration_statuses)
+            cur,
+            ids,
+            emails,
+            job_table=job_table,
+            registration_types=registration_types,
+            registration_statuses=registration_statuses,
+        )
     return accounts, active, jobs
 
 
@@ -44,14 +68,21 @@ def execution_facts(conn, account_ids: list[int], *, narrow_accounts: bool, orde
         with conn.cursor() as cur:
             accounts = _read_account_projection(cur, account_ids, records._qualified(records.ACCOUNTS))
     else:
-        accounts = {int(row["id"]): row for row in records.list_rows(
-            records.ACCOUNTS, where="id=ANY(%s)", params=(account_ids,), conn=conn)}
+        accounts = {
+            int(row["id"]): row
+            for row in records.list_rows(
+                records.ACCOUNTS, where="id=ANY(%s)", params=(account_ids,), conn=conn
+            )
+        }
     active = {}
     with conn.cursor() as cur:
-        order = " ORDER BY id" if ordered_runs else ""
-        cur.execute(f"SELECT id,task_id,account_id,resource_family FROM {store._table('operation_runs')} WHERE account_id=ANY(%s) AND status=ANY(%s){order}",
-                    (account_ids, list(store._ACTIVE_RUN_STATUSES)))
-        for row in cur.fetchall():
+        orm_result = orm.execute(
+            cur,
+            select(Run.id, Run.task_id, Run.account_id, Run.resource_family)
+            .where(Run.account_id.in_(account_ids), Run.status.in_(store._ACTIVE_RUN_STATUSES))
+            .order_by(*([Run.id] if ordered_runs else [])),
+        )
+        for row in orm_result.fetchall():
             active.setdefault(int(row["account_id"]), dict(row))
     emails = [str(row.get("email") or "").strip().lower() for row in accounts.values() if row.get("email")]
     with conn.cursor() as cur:
@@ -60,13 +91,17 @@ def execution_facts(conn, account_ids: list[int], *, narrow_accounts: bool, orde
 
 
 def sql_result_cases(facts, rules):
-    return tuple("CASE " + " ".join(f"WHEN {facts[name]} THEN '{rule[index]}'"
-                 for rule in rules for name in (rule[0],)) + f" ELSE {default} END"
-                 for index, default in ((1, "'ready'"), (2, "NULL::text")))
+    return tuple(
+        "CASE "
+        + " ".join(f"WHEN {facts[name]} THEN '{rule[index]}'" for rule in rules for name in (rule[0],))
+        + f" ELSE {default} END"
+        for index, default in ((1, "'ready'"), (2, "NULL::text"))
+    )
 
 
 def prepare_plan_check(targets, *, settings, conn):
     """旧分页回调的数据库资格材料，供显式回退和领域适配器共用。"""
+
     def identity(target):
         return int(target.get("account_id") or target.get("entity_id") or target.get("target_id") or 0)
 
@@ -78,15 +113,31 @@ def prepare_plan_check(targets, *, settings, conn):
     for target in targets:
         account_id = identity(target)
         account = accounts.get(account_id)
-        busy = account_id in busy_accounts or str((account or {}).get("email") or "").strip().lower() in busy_emails
-        result.append({"target": dict(target), "account": account,
-                       **policy.plan_check_result(account, blocker_run_id=active.get(account_id), registration_busy=busy, settings=settings)})
+        busy = (
+            account_id in busy_accounts
+            or str((account or {}).get("email") or "").strip().lower() in busy_emails
+        )
+        result.append(
+            {
+                "target": dict(target),
+                "account": account,
+                **policy.plan_check_result(
+                    account, blocker_run_id=active.get(account_id), registration_busy=busy, settings=settings
+                ),
+            }
+        )
     return result
 
 
 def plan_check_receipts(targets, **kwargs):
     checked_at = datetime.now(timezone.utc).isoformat()
-    return [{"target_id": item["target"].get("id") or item["target"].get("target_id"),
-             "status": item["disposition"], "reason_code": item["reason_code"],
-             "blocker_run_id": item["blocker_run_id"], "checked_at": checked_at}
-            for item in prepare_plan_check(targets, **kwargs)]
+    return [
+        {
+            "target_id": item["target"].get("id") or item["target"].get("target_id"),
+            "status": item["disposition"],
+            "reason_code": item["reason_code"],
+            "blocker_run_id": item["blocker_run_id"],
+            "checked_at": checked_at,
+        }
+        for item in prepare_plan_check(targets, **kwargs)
+    ]
