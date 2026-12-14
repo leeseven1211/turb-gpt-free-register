@@ -6,14 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from core.storage.orm.base import Base
 from core.storage.orm.session import orm_session
-
-
-class AccountIdentity(Base):
-    __tablename__ = 'registered_accounts'
-    __table_args__ = {'schema': 'turb'}
-
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    email: Mapped[str] = mapped_column(String)
+from core.storage.orm.record_entities import AccountIdentity
 
 
 class DeviceSnapshot(Base):

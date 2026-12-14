@@ -1,13 +1,27 @@
-"""按身份、筛选和分页条件读取基础行表。"""
-
+"""按映射实体读取基础行表，结果在会话内还原为业务字典。"""
 from __future__ import annotations
 
 from typing import Any, Iterable
 
-from core.storage import postgres as postgres_store
+from sqlalchemy import Text, bindparam, func, select
+from sqlalchemy.dialects.postgresql import ARRAY
+
 from core.storage import records
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.record_statements import ROW_VERSION, row_session, trusted_clause
 from core.storage.record_tables.spec import TableSpec
 from core.storage.task_query_context import readonly_task_query
+
+
+def _read_one(spec, statement, conn, include_version):
+    with row_session(conn) as session:
+        result = session.execute(statement).first()
+        if result is None:
+            return None
+        row = entity_row(spec, result[0])
+        if include_version:
+            row["__record_version"] = result[1]
+        return records._merge(spec, row)
 
 
 def list_rows(
@@ -26,36 +40,37 @@ def list_rows(
     spec = records._resolve(table)
     if not readonly_task_query():
         records.init()
+    model = record_model(spec)
     excluded_data = tuple(dict.fromkeys(str(key) for key in data_exclude if str(key)))
     excluded_columns = {str(key) for key in exclude_columns if str(key)}
-    if excluded_data or excluded_columns:
-        columns = ["id", *(col for col in spec.promoted if col not in excluded_columns)]
-        selected = ", ".join(postgres_store.quote_identifier(col) for col in columns)
-        selected += ", (data - %s::text[]) AS data"
-        if include_version:
-            selected += ", xmin::text AS __record_version"
-        select_args: list[Any] = [list(excluded_data)]
+    projection = bool(excluded_data or excluded_columns)
+    if projection:
+        columns = [model.id, *(getattr(model, key) for key in spec.promoted if key not in excluded_columns)]
+        data = model.data.op("-")(bindparam("record_excluded_data", list(excluded_data), type_=ARRAY(Text)))
+        statement = select(*columns, data.label("data"))
     else:
-        selected = "*, xmin::text AS __record_version" if include_version else "*"
-        select_args = []
-    sql = f"SELECT {selected} FROM {records._qualified(spec)}"
+        statement = select(model)
+    if include_version:
+        statement = statement.add_columns(ROW_VERSION.label("__record_version"))
     if where:
-        sql += f" WHERE {where}"
-    sql += f" ORDER BY {order_by}"
-    args = [*select_args, *params]
+        statement = statement.where(trusted_clause(where, params))
+    statement = statement.order_by(trusted_clause(order_by))
     if limit is not None:
-        sql += " LIMIT %s"
-        args.append(int(limit))
+        statement = statement.limit(int(limit))
     if offset:
-        sql += " OFFSET %s"
-        args.append(int(offset))
-    if conn is not None:
-        with conn.cursor() as cur:
-            cur.execute(sql, args)
-            return [records._merge(spec, row) for row in cur.fetchall()]
-    with records._connect() as own, own.cursor() as cur:
-        cur.execute(sql, args)
-        return [records._merge(spec, row) for row in cur.fetchall()]
+        statement = statement.offset(int(offset))
+    with row_session(conn) as session:
+        result = session.execute(statement)
+        if projection:
+            return [records._merge(spec, dict(row)) for row in result.mappings()]
+        rows = []
+        for result_row in result:
+            row = entity_row(spec, result_row[0])
+            if include_version:
+                row["__record_version"] = result_row[1]
+            rows.append(records._merge(spec, row))
+        return rows
+
 
 def get_row(
     table: str | TableSpec,
@@ -69,17 +84,14 @@ def get_row(
     if for_update and conn is None:
         raise ValueError("for_update 需要调用者提供事务连接")
     records.init()
-    selected = "*, xmin::text AS __record_version" if include_version else "*"
-    sql = f"SELECT {selected} FROM {records._qualified(spec)} WHERE id = %s"
+    model = record_model(spec)
+    statement = select(model).where(model.id == int(row_id))
+    if include_version:
+        statement = statement.add_columns(ROW_VERSION)
     if for_update:
-        sql += " FOR UPDATE"
-    if conn is not None:
-        with conn.cursor() as cur:
-            cur.execute(sql, (int(row_id),))
-            return records._merge(spec, cur.fetchone())
-    with records._connect() as own, own.cursor() as cur:
-        cur.execute(sql, (int(row_id),))
-        return records._merge(spec, cur.fetchone())
+        statement = statement.with_for_update()
+    return _read_one(spec, statement, conn, include_version)
+
 
 def get_row_by(
     table: str | TableSpec,
@@ -97,30 +109,23 @@ def get_row_by(
     if for_update and conn is None:
         raise ValueError("for_update 需要调用者提供事务连接")
     records.init()
-    col = postgres_store.quote_identifier(column)
-    clause = f"lower({col}) = lower(%s)" if lower else f"{col} = %s"
-    selected = "*, xmin::text AS __record_version" if include_version else "*"
-    sql = f"SELECT {selected} FROM {records._qualified(spec)} WHERE {clause} LIMIT 1"
+    model = record_model(spec)
+    field = getattr(model, column)
+    bound = bindparam("record_lookup", value, type_=field.type)
+    clause = func.lower(field) == func.lower(bound) if lower else field == bound
+    statement = select(model).where(clause).limit(1)
+    if include_version:
+        statement = statement.add_columns(ROW_VERSION)
     if for_update:
-        sql += " FOR UPDATE"
-    if conn is not None:
-        with conn.cursor() as cur:
-            cur.execute(sql, (value,))
-            return records._merge(spec, cur.fetchone())
-    with records._connect() as own, own.cursor() as cur:
-        cur.execute(sql, (value,))
-        return records._merge(spec, cur.fetchone())
+        statement = statement.with_for_update()
+    return _read_one(spec, statement, conn, include_version)
+
 
 def count_rows(table: str | TableSpec, *, where: str = "", params: Iterable[Any] = (), conn=None) -> int:
     spec = records._resolve(table)
     records.init()
-    sql = f"SELECT count(*) AS n FROM {records._qualified(spec)}"
+    statement = select(func.count()).select_from(record_model(spec))
     if where:
-        sql += f" WHERE {where}"
-    if conn is not None:
-        with conn.cursor() as cur:
-            cur.execute(sql, list(params))
-            return int(cur.fetchone()["n"])
-    with records._connect() as own, own.cursor() as cur:
-        cur.execute(sql, list(params))
-        return int(cur.fetchone()["n"])
+        statement = statement.where(trusted_clause(where, params))
+    with row_session(conn) as session:
+        return int(session.scalar(statement))

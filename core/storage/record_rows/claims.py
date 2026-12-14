@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
+from sqlalchemy import BigInteger, any_, bindparam, delete
+from sqlalchemy.dialects.postgresql import ARRAY
+
 from core.storage import records
 from core.storage.record_tables.spec import TableSpec
+from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_statements import row_session
 
 
 def claim_row(
@@ -76,17 +81,11 @@ def delete_rows(table: str | TableSpec, ids: Iterable[int], *, conn=None) -> int
     wanted = [int(i) for i in ids]
     if not wanted:
         return 0
-    sql = f"DELETE FROM {records._qualified(spec)} WHERE id = ANY(%s)"
-
-    def _run(cur):
-        cur.execute(sql, (wanted,))
-        return cur.rowcount
-
-    if conn is not None:
-        with conn.cursor() as cur:
-            return _run(cur)
-    with records._connect() as own, own.cursor() as cur:
-        return _run(cur)
+    model = record_model(spec)
+    wanted_ids = bindparam("record_delete_ids", wanted, type_=ARRAY(BigInteger))
+    statement = delete(model).where(model.id == any_(wanted_ids)).execution_options(synchronize_session=False)
+    with row_session(conn) as session:
+        return session.execute(statement).rowcount
 
 def delete_rows_where_returning(
     table: str | TableSpec,
