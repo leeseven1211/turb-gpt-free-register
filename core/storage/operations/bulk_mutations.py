@@ -131,7 +131,7 @@ def create_command(
                 payload_hash=payload_hash,
                 input_targets=json.loads(_json(input_targets)),
                 targets=json.loads(_json(targets)),
-                parameters=json.loads(_json(dict(parameters))),
+                parameters=json.loads(_json(parameters)),
                 chunk_size=chunk_size,
                 duplicate_count=duplicate_count,
             )
@@ -269,7 +269,7 @@ def save_result(command_id: int, result: Mapping[str, Any], *, run_id: int, exec
         orm.execute(
             cur,
             update(Command)
-            .values(result=json.loads(_json(dict(result))), completed_at=func.now())
+            .values(result=json.loads(_json(result)), completed_at=func.now())
             .where(Command.id == int(command_id)),
         )
 

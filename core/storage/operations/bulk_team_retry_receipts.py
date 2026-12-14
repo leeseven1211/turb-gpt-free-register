@@ -98,7 +98,7 @@ def finish_inline_task_retry(command_id: int, result: Mapping[str, Any]) -> dict
         orm_result = orm.execute(
             cur,
             update(Command)
-            .values(result=json.loads(commands._json(dict(result))), completed_at=func.now())
+            .values(result=json.loads(commands._json(result)), completed_at=func.now())
             .where(Command.id == int(command_id)),
         )
         return dict(result)

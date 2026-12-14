@@ -9,9 +9,6 @@ from datetime import datetime, timezone
 from core.operations.presentation import public_result_status
 from core.storage.operations.bulk_common import TERMINAL, public_metrics
 
-_REPORT_VERSION = 1
-_COMPLETED_SCOPES = frozenset({"completed", "ended", "failed"})
-
 
 def _timestamp(value):
     if isinstance(value, str):
@@ -26,12 +23,17 @@ def _timestamp(value):
 
 def _duration(runs: list[dict], state: str, *, has_execution: bool) -> tuple[float | None, bool]:
     """每账号链首个开始至最后结束；并行子任务不重复累加。"""
+    from core.storage.operations import bulk_report
+
     if state not in TERMINAL:
         return None, False
     started = [run for run in runs if run.get("started_at")]
     if not started:
         return None, has_execution
-    ranges = [(_timestamp(run.get("started_at")), _timestamp(run.get("completed_at"))) for run in started]
+    ranges = [
+        (bulk_report._timestamp(run.get("started_at")), bulk_report._timestamp(run.get("completed_at")))
+        for run in started
+    ]
     if any(start is None or end is None or end < start for start, end in ranges):
         return None, True
     if any(
@@ -45,6 +47,8 @@ def _duration(runs: list[dict], state: str, *, has_execution: bool) -> tuple[flo
 
 def aggregate_report(targets: list[dict], *, batch: dict, scope: dict, projection: dict) -> dict:
     """纯聚合入口，绝不读取账号表中的历史套餐或令牌。"""
+    from core.storage.operations import bulk_report
+
     operation_key = batch["action_key"]
     if operation_key == "plan_check":
         from core.bulk_operations.plan_report_evidence import normalize_plan_report_evidence
@@ -66,7 +70,7 @@ def aggregate_report(targets: list[dict], *, batch: dict, scope: dict, projectio
         summary = latest.get("result_summary") or {}
         state = public_result_status(target["outcome"], summary)
         buckets[state] += 1
-        duration, missing = _duration(
+        duration, missing = bulk_report._duration(
             runs,
             state,
             has_execution=bool(
@@ -105,11 +109,13 @@ def aggregate_report(targets: list[dict], *, batch: dict, scope: dict, projectio
     completed = sum(buckets.get(key, 0) for key in TERMINAL)
     total = len(targets)
     complete = (
-        scope.get("state") in _COMPLETED_SCOPES and completed == total and projection["state"] == "current"
+        scope.get("state") in bulk_report._COMPLETED_SCOPES
+        and completed == total
+        and projection["state"] == "current"
     )
     phase = "preparing" if scope.get("state") == "preparing" else "completed" if complete else "running"
     report = {
-        "schema_version": _REPORT_VERSION,
+        "schema_version": bulk_report._REPORT_VERSION,
         "batch_id": batch["batch_id"],
         "operation_key": operation_key,
         "view": {"kind": scope["kind"], "round_id": scope.get("round_id"), "round_no": scope.get("round_no")},

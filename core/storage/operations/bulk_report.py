@@ -73,6 +73,7 @@ def _load_historical_promotions(cur, targets: list[dict]) -> None:
         return
     # run_id 的索引限定本次候选；不扫描账号历史，不逐账号发起查询。
     # 每个国家只保留最后回执，后来的失败不能被先前成功覆盖。
+    country = func.coalesce(Event.detail["country"].astext, "")
     orm_result = orm.execute(
         cur,
         select(
@@ -99,10 +100,10 @@ def _load_historical_promotions(cur, targets: list[dict]) -> None:
             ).label("detail"),
         )
         .where(Event.run_id.in_(list(candidates)), Event.event_type == "promotion.query.recorded")
-        .distinct(Event.run_id, func.coalesce(Event.detail["country"].astext, ""))
+        .distinct(Event.run_id, country)
         .order_by(
             Event.run_id,
-            func.coalesce(Event.detail["country"].astext, ""),
+            country,
             Event.created_at.desc(),
             Event.id.desc(),
         ),
