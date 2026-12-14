@@ -1,7 +1,7 @@
 """设备快照显式映射，字段与既有迁移一致，不暴露会话对象。"""
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, String, func, select
+from sqlalchemy import BigInteger, DateTime, String, func, or_, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.storage.orm.base import Base
@@ -53,3 +53,21 @@ def registration_rows(connection, account_id, email, driver=None) -> list[dict]:
     )
     with orm_session(connection) as session:
         return [_row(entity) for entity in session.scalars(statement)]
+
+
+def find_existing(session, account_id, email, kind, digest) -> dict | None:
+    statement = select(DeviceSnapshot).where(
+        DeviceSnapshot.account_id == account_id,
+        DeviceSnapshot.normalized_email == email,
+        DeviceSnapshot.capture_kind == kind,
+        or_(DeviceSnapshot.snapshot_digest == digest, DeviceSnapshot.capture_kind == 'registration'),
+    )
+    entity = session.scalar(statement)
+    return _row(entity) if entity is not None else None
+
+
+def insert_snapshot(session, values: dict) -> dict:
+    entity = DeviceSnapshot(**values)
+    session.add(entity)
+    session.flush()
+    return _row(entity)

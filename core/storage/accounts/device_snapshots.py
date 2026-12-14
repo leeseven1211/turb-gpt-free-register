@@ -9,7 +9,8 @@ from psycopg.rows import dict_row
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.runtime_config import encrypt_private_text
-from core.storage.orm.device_snapshots import registration_rows
+from core.storage.orm.device_snapshots import find_existing, insert_snapshot, registration_rows
+from core.storage.orm.session import orm_session
 from core.storage.accounts.device_snapshot_codec import (
     DeviceSnapshotError, DeviceSnapshotConflict, _canonical, _capture_time,
     _decode, _digest, _metadata, _snapshot,
@@ -60,27 +61,21 @@ def save_snapshot(account_id: int, email: str, snapshot: dict, *, conn=None) -> 
             )
             if not cur.fetchone():
                 raise DeviceSnapshotError("device_snapshot_account_email_mismatch")
-            cur.execute(
-                f"SELECT * FROM {postgres_store.qualified(_TABLE)} "
-                "WHERE account_id=%s AND normalized_email=%s AND capture_kind=%s "
-                "AND (snapshot_digest=%s OR capture_kind='registration')",
-                (account_id, normalized, payload["capture_kind"], digest),
-            )
-            row = cur.fetchone()
+        with orm_session(connection) as session:
+            row = find_existing(session, account_id, normalized, payload["capture_kind"], digest)
             if row:
                 if row["snapshot_digest"] != digest:
                     raise DeviceSnapshotConflict("device_snapshot_registration_conflict")
                 if _decode(row, account_id, normalized) is None:
                     raise DeviceSnapshotError("device_snapshot_existing_evidence_unreadable")
                 return {**_metadata(row, payload), "created": False}
-            cur.execute(f"""
-                INSERT INTO {postgres_store.qualified(_TABLE)}
-                    (account_id, normalized_email, capture_kind, registration_driver,
-                     profile_driver, snapshot_digest, encrypted_payload, captured_at)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *
-            """, (account_id, normalized, payload["capture_kind"], payload["registration_driver"],
-                  payload["profile_driver"], digest, encrypted, _capture_time(payload["captured_at"])))
-            row = cur.fetchone()
+            row = insert_snapshot(session, {
+                "account_id": account_id, "normalized_email": normalized,
+                "capture_kind": payload["capture_kind"],
+                "registration_driver": payload["registration_driver"],
+                "profile_driver": payload["profile_driver"], "snapshot_digest": digest,
+                "encrypted_payload": encrypted, "captured_at": _capture_time(payload["captured_at"]),
+            })
             return {**_metadata(row, payload), "created": True}
 
 
