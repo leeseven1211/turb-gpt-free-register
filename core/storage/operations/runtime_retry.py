@@ -1,9 +1,13 @@
 """重建任务的下一执行代际。"""
 from __future__ import annotations
+from sqlalchemy import func, select, update
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
 
 from contextlib import nullcontext
 from core.storage import records as record_store
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
 from core.storage.operations import projection as _projection
@@ -17,21 +21,18 @@ def retry_runtime_task(task_id: int, *, trigger: str = "manual_retry", data: dic
     if conn is None:
         _schema.init_operation_schema()
     with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT account_id,last_run_id FROM {_common._table('operation_tasks')} WHERE id=%s", (int(task_id),))
-        identity = cur.fetchone() or {}
+        entity_row = entities.first(conn, select(Task.account_id, Task.last_run_id).where(Task.id == int(task_id)))
+        identity = entity_row or {}
         source_run_id = int(identity.get("last_run_id") or 0)
         # 新轮已有新target锁；依赖续接继续使用原轮target。
         managed = None
         new_target = (data or {}).get("bulk_target_round_id")
         if source_run_id and not new_target:
-            managed = bulk_execution.lock_run(conn, source_run_id)
+            managed = bulk_execution.lock_run(bulk_fact_work(conn), source_run_id)
         if (managed or new_target) and identity.get("account_id"):
             record_store.get_row(record_store.ACCOUNTS, int(identity["account_id"]), conn=conn, for_update=True)
-        cur.execute(
-            f"SELECT * FROM {_common._table('operation_tasks')} WHERE id=%s FOR UPDATE",
-            (int(task_id),),
-        )
-        task = cur.fetchone()
+        entity_row = entities.first(conn, select(*entities.columns(Task)).where(Task.id == int(task_id)).with_for_update())
+        task = entity_row
         if not task:
             raise LookupError("任务不存在")
         if expected_previous_run_id is not None and int(task.get("last_run_id") or 0) != int(expected_previous_run_id):
@@ -41,23 +42,15 @@ def retry_runtime_task(task_id: int, *, trigger: str = "manual_retry", data: dic
         task_status = str(task.get("status") or "").strip().lower()
         if task_status in _common._ACTIVE_RUN_STATUSES:
             raise ValueError("任务仍在执行")
-        cur.execute(
-            f"SELECT COALESCE(MAX(run_no), 0) + 1 AS n FROM {_common._table('operation_runs')} WHERE task_id=%s",
-            (int(task_id),),
-        )
-        run_no = int(cur.fetchone()["n"])
+        entity_row = entities.first(conn, select((func.coalesce(func.max(Run.run_no), 0) + 1).label('n')).where(
+            Run.task_id == int(task_id)))
+        run_no = int(entity_row["n"])
         merged_data = dict(_common._decode(task.get("data")) or {})
         merged_data.update(data or {})
         merged_data["retry_trigger"] = str(trigger or "manual_retry")
-        cur.execute(
-            f"""
-            SELECT id, status, resource_family, batch_id, data, result_summary
-            FROM {_common._table('operation_runs')}
-            WHERE task_id=%s ORDER BY run_no DESC, id DESC LIMIT 1
-            """,
-            (int(task_id),),
-        )
-        previous_run = cur.fetchone() or {}
+        entity_row = entities.first(conn, select(Run.id, Run.status, Run.resource_family, Run.batch_id, Run.data,
+            Run.result_summary).where(Run.task_id == int(task_id)).order_by(Run.run_no.desc(), Run.id.desc()).limit(1))
+        previous_run = entity_row or {}
         if str(previous_run.get("status") or "").strip().lower() in _common._ACTIVE_RUN_STATUSES:
             raise ValueError("任务仍在执行")
         summary = _common._decode(previous_run.get("result_summary")) or {}
@@ -145,18 +138,12 @@ def retry_runtime_task(task_id: int, *, trigger: str = "manual_retry", data: dic
             data=merged_data,
         )
         if managed:
-            bulk_execution.inherit(conn, int(run["id"]), source_run_id=source_run_id, step_key=task_type)
-            bulk_execution.changed(conn, managed)
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_tasks')}
-            SET status='queued', target_status='pending', current_stage='queued',
-                last_run_id=%s, error_category=NULL, error_code=NULL, error_message=NULL,
-                completed_at=NULL, next_actions='[]'::jsonb, updated_at=now(), trigger=%s
-            WHERE id=%s
-            """,
-            (int(run["id"]), str(trigger or "manual_retry"), int(task_id)),
-        )
+            bulk_execution.inherit(bulk_fact_work(conn), int(run["id"]), source_run_id=source_run_id, step_key=task_type)
+            bulk_execution.changed(bulk_fact_work(conn), managed)
+        entities.change(conn, update(Task).where(Task.id == int(task_id)).values(
+            status='queued', target_status='pending', current_stage='queued', last_run_id=int(run["id"]),
+            error_category=None, error_code=None, error_message=None, completed_at=None, next_actions=[],
+            updated_at=func.now(), trigger=str(trigger or "manual_retry")))
         refreshed_batch_ids = {
             int(value)
             for value in (task.get("batch_id"), previous_run.get("batch_id"))
@@ -169,11 +156,8 @@ def retry_runtime_task(task_id: int, *, trigger: str = "manual_retry", data: dic
                 parent_task_id,
                 child_task_id=int(task_id),
             )
-            cur.execute(
-                f"SELECT batch_id FROM {_common._table('operation_tasks')} WHERE id=%s",
-                (parent_task_id,),
-            )
-            parent_row = cur.fetchone() or {}
+            entity_row = entities.first(conn, select(Task.batch_id).where(Task.id == parent_task_id))
+            parent_row = entity_row or {}
             if parent_row.get("batch_id"):
                 refreshed_batch_ids.add(int(parent_row["batch_id"]))
         if refreshed_batch_ids:

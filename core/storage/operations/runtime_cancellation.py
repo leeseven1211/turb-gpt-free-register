@@ -1,10 +1,16 @@
 """运行中的停止、取消和取消状态。"""
 from __future__ import annotations
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task, OperationEvent as Event
+from core.storage.orm.operation_runtime_entities import AccountOperationLease as Lease
 
 import uuid
 from contextlib import nullcontext
-from typing import Any
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
+from core.storage.operations.bulk_control_work import cancel_connection
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
 from core.storage.operations import projection as _projection
@@ -18,14 +24,12 @@ def request_run_cancel(
     conn=None,
 ) -> dict:
     """协作式取消：排队任务立即取消；运行任务进入 cancelling 等待检查点收口。"""
+    conn = cancel_connection(conn)
     if conn is None:
         _schema.init_operation_schema()
-    with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur, bulk_execution.fact_update(conn, int(run_id)):
-        cur.execute(
-            f"SELECT * FROM {_common._table('operation_runs')} WHERE id=%s FOR UPDATE",
-            (int(run_id),),
-        )
-        run = cur.fetchone()
+    with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)):
+        entity_row = entities.first(conn, select(*entities.columns(Run)).where(Run.id == int(run_id)).with_for_update())
+        run = entity_row
         if not run:
             raise LookupError("执行实例不存在")
         status = str(run.get("status") or "")
@@ -41,48 +45,24 @@ def request_run_cancel(
         if status in _common._TERMINAL_STATUSES:
             return _common._row(dict(run)) or {}
         target = "cancelled" if status == "queued" else "cancelling"
-        completed_sql = ", completed_at=now()" if target == "cancelled" else ""
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_runs')}
-            SET status=%s, cancel_requested_at=COALESCE(cancel_requested_at, now()),
-                cancel_reason=%s, heartbeat_at=now(){completed_sql}
-            WHERE id=%s RETURNING *
-            """,
-            (target, _common._text(reason, 500), int(run_id)),
-        )
-        updated = dict(cur.fetchone())
+        values = {'status': target, 'cancel_requested_at': func.coalesce(Run.cancel_requested_at, func.now()),
+                  'cancel_reason': _common._text(reason, 500), 'heartbeat_at': func.now()}
+        if target == 'cancelled':
+            values['completed_at'] = func.now()
+        entity_row = entities.first(conn, update(Run).where(Run.id == int(run_id)).values(**values).returning(
+            *entities.columns(Run)))
+        updated = dict(entity_row)
         task_status = "cancelled" if target == "cancelled" else "cancelling"
         task_stage = "complete" if target == "cancelled" else "cancelling"
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_tasks')}
-            SET status=%s, current_stage=%s, updated_at=now(),
-                completed_at=CASE WHEN %s='cancelled' THEN now() ELSE completed_at END
-            WHERE id=%s
-            """,
-            (task_status, task_stage, task_status, int(run["task_id"])),
-        )
-        cur.execute(
-            f"UPDATE {_common._table('account_operation_leases')} SET cancel_requested_at=now() WHERE run_id=%s",
-            (int(run_id),),
-        )
+        entities.change(conn, update(Task).where(Task.id == int(run["task_id"])).values(
+            status=task_status, current_stage=task_stage, updated_at=func.now(),
+            completed_at=func.now() if task_status == 'cancelled' else Task.completed_at))
+        entities.change(conn, update(Lease).where(Lease.run_id == int(run_id)).values(cancel_requested_at=func.now()))
         event_uuid = uuid.uuid4().hex
-        cur.execute(
-            f"""
-            INSERT INTO {_common._table('operation_events')} (
-                event_uuid, task_id, run_id, source_system, source_id,
-                level, stage, event_type, message, detail
-            ) VALUES (%s, %s, %s, %s, %s,
-                      'WARNING', %s, 'run.cancel_requested', %s, %s::jsonb)
-            """,
-            (
-                event_uuid, int(run["task_id"]), int(run_id),
-                str(run.get("source_system") or "native_operations"), event_uuid,
-                task_stage, _common._text(reason, 1400),
-                _common._json({"previous_status": status, "status": target}),
-            ),
-        )
+        entities.change(conn, insert(Event).values(event_uuid=event_uuid, task_id=int(run["task_id"]),
+            run_id=int(run_id), source_system=str(run.get("source_system") or "native_operations"), source_id=event_uuid,
+            level='WARNING', stage=task_stage, event_type='run.cancel_requested', message=_common._text(reason, 1400),
+            detail=entities.payload({"previous_status": status, "status": target})))
         if run.get("batch_id"):
             _projection._refresh_batches(cur, [int(run["batch_id"])])
         if target == "cancelled":
@@ -92,7 +72,7 @@ def request_run_cancel(
             updated = write_terminal_diagnostic_cur(
                 cur, run=updated, observation=control_observation(), legacy={},
             )
-            bulk_execution.release_cancelled_refresh(conn, updated)
+            bulk_execution.release_cancelled_refresh(bulk_fact_work(conn), updated)
         return _common._row(updated) or {}
 
 
@@ -125,17 +105,10 @@ def terminate_run(run_id: int, *, reason: str = "用户手动终止任务") -> d
 def is_run_cancel_requested(run_id: int, cancellation_token: str = "") -> bool:
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        params: list[Any] = [int(run_id)]
-        token_clause = ""
+        statement = select(or_(Run.cancel_requested_at.is_not(None), Run.status.in_(['cancelling', 'cancelled'])).label(
+            'requested')).where(Run.id == int(run_id))
         if cancellation_token:
-            token_clause = " AND cancellation_token=%s"
-            params.append(str(cancellation_token))
-        cur.execute(
-            f"""
-            SELECT cancel_requested_at IS NOT NULL OR status IN ('cancelling','cancelled') AS requested
-            FROM {_common._table('operation_runs')} WHERE id=%s{token_clause}
-            """,
-            params,
-        )
-        row = cur.fetchone()
+            statement = statement.where(Run.cancellation_token == str(cancellation_token))
+        entity_row = entities.first(conn, statement)
+        row = entity_row
         return not row or bool(row["requested"])

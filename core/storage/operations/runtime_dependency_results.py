@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import uuid
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
 
@@ -62,7 +63,7 @@ def apply_task_dependency_result(
         observed_run_id = int(parent.get("last_run_id") or 0)
         if expected_parent_run_id is not None and observed_run_id != int(expected_parent_run_id):
             return {**(_common._row(parent) or {}), "dependency_stale": True}
-        with bulk_execution.fact_update(conn, observed_run_id):
+        with bulk_execution.fact_update(bulk_fact_work(conn), observed_run_id):
             # 与准入/终态写回保持 Run→Task 顺序；读取任务身份本身不先持任务行锁。
             cur.execute(
                 f"SELECT * FROM {_common._table('operation_runs')} WHERE id=%s FOR UPDATE",

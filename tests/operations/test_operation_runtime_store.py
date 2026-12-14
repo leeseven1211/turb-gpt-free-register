@@ -6,6 +6,8 @@ from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
 from core.storage.operations import common, runtime, schema
+from core.storage.orm import runtime_access
+from tests.storage_support.orm_runtime_boundary import boundary_session
 
 
 class OperationRuntimeStoreBoundaryTests(TestCase):
@@ -18,6 +20,7 @@ class OperationRuntimeStoreBoundaryTests(TestCase):
             patch.object(schema, "init_operation_schema"),
             patch.object(common, "_connect", return_value=nullcontext(self.connection)),
             patch.object(common, "_schema_name", return_value="test_runtime_boundary"),
+            patch.object(runtime_access, "runtime_session", boundary_session),
         ):
             replacement.start()
             self.addCleanup(replacement.stop)
@@ -38,16 +41,18 @@ class OperationRuntimeStoreBoundaryTests(TestCase):
         self.assertTrue(runtime.release_account_lease(46100, "lease-token"))
 
         query, params = self.cursor.execute.call_args.args
-        self.assertIn("WHERE run_id=%s AND lease_token=%s", query)
-        self.assertEqual((46100, "lease-token"), params)
+        self.assertIn("account_operation_leases.run_id =", query)
+        self.assertIn("AND turb.account_operation_leases.lease_token =", query)
+        self.assertEqual((46100, "lease-token"), tuple(params.values()))
 
     def test_missing_cancel_token_generation_is_treated_as_cancelled(self):
         self.cursor.fetchone.return_value = None
         self.assertTrue(runtime.is_run_cancel_requested(46101, "old-generation"))
 
         query, params = self.cursor.execute.call_args.args
-        self.assertIn("cancellation_token=%s", query)
-        self.assertEqual([46101, "old-generation"], params)
+        self.assertIn("operation_runs.cancellation_token =", query)
+        self.assertIn(46101, params.values())
+        self.assertIn("old-generation", params.values())
 
     def test_rejected_heartbeat_does_not_extend_the_lease(self):
         self.cursor.rowcount = 0
@@ -56,8 +61,9 @@ class OperationRuntimeStoreBoundaryTests(TestCase):
 
         self.assertEqual(1, len(self.cursor.execute.call_args_list))
         query, params = self.cursor.execute.call_args.args
-        self.assertIn("lease.expires_at > now()", query)
-        self.assertEqual((46101, "expired-lease"), params)
+        self.assertIn("account_operation_leases.expires_at > now()", query)
+        self.assertIn(46101, params.values())
+        self.assertIn("expired-lease", params.values())
 
 
 if __name__ == "__main__":

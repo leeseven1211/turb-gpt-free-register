@@ -1,10 +1,16 @@
 """原生执行的进度、资源和审计记录。"""
 from __future__ import annotations
+from sqlalchemy import Text, bindparam, case, func, or_, select, update
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task, OperationEvent as Event
+from core.storage.orm.operation_runtime_entities import OperationResource as Resource
 
 import uuid
 from contextlib import nullcontext
 from core.operations import run_log as task_run_log
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.operations.stages import normalize_stage, normalize_step_state
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
@@ -47,13 +53,10 @@ def append_runtime_event(
     clean_detail.setdefault("raw_stage", str(stage or "event"))
     if state_value is not None:
         clean_detail["step_state"] = state_value
-    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.fact_update(conn, int(run_id)):
-        cur.execute(
-            f"SELECT r.task_id, r.log_file, r.source_system, t.task_type "
-            f"FROM {_common._table('operation_runs')} r JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id WHERE r.id=%s",
-            (int(run_id),),
-        )
-        found = cur.fetchone()
+    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)):
+        entity_row = entities.first(conn, select(Run.task_id, Run.log_file, Run.source_system, Task.task_type).join(
+            Task, Task.id == Run.task_id).where(Run.id == int(run_id)))
+        found = entity_row
         if not found:
             raise LookupError("执行实例不存在")
         task_id = int(found["task_id"])
@@ -62,46 +65,24 @@ def append_runtime_event(
             stage=stage_value, task_type=str(found.get("task_type") or ""),
             result_summary=clean_detail,
         )
-        cur.execute(
-            f"""
-            INSERT INTO {_common._table('operation_events')} (
-                event_uuid, task_id, run_id, source_system, source_id,
-                level, stage, event_type, message, detail, error_category, error_code
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
-            RETURNING *
-            """,
-            (
-                event_uuid, task_id, int(run_id), str(found.get("source_system") or "native_operations"),
-                event_uuid, level_value,
-                stage_value, event_type_value, task_run_log.redact_text(message, 1400), _common._json(clean_detail),
-                category, code,
-            ),
-        )
-        event = dict(cur.fetchone())
+        entity_row = entities.first(conn, insert(Event).values(
+            event_uuid=event_uuid, task_id=task_id, run_id=int(run_id),
+            source_system=str(found.get("source_system") or "native_operations"), source_id=event_uuid,
+            level=level_value, stage=stage_value, event_type=event_type_value,
+            message=task_run_log.redact_text(message, 1400), detail=entities.payload(clean_detail),
+            error_category=category, error_code=code,
+        ).returning(*entities.columns(Event)))
+        event = dict(entity_row)
         if state_value is not None:
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_runs')}
-                SET progress_stage=%s,
-                    progress_steps=jsonb_set(progress_steps, %s, to_jsonb(%s::text), true),
-                    heartbeat_at=now()
-                WHERE id=%s
-                """,
-                (stage_value, [stage_value], state_value, int(run_id)),
-            )
-            cur.execute(
-                f"UPDATE {_common._table('operation_tasks')} SET current_stage=%s, updated_at=now() WHERE id=%s",
-                (stage_value, task_id),
-            )
+            entities.change(conn, update(Run).where(Run.id == int(run_id)).values(
+                progress_stage=stage_value, progress_steps=func.jsonb_set(Run.progress_steps,
+                    bindparam('path', [stage_value], type_=ARRAY(Text)),
+                    func.to_jsonb(bindparam('state', state_value, type_=Text)), True), heartbeat_at=func.now()))
+            entities.change(conn, update(Task).where(Task.id == task_id).values(
+                current_stage=stage_value, updated_at=func.now()))
         else:
-            cur.execute(
-                f"UPDATE {_common._table('operation_runs')} SET heartbeat_at=now() WHERE id=%s",
-                (int(run_id),),
-            )
-            cur.execute(
-                f"UPDATE {_common._table('operation_tasks')} SET updated_at=now() WHERE id=%s",
-                (task_id,),
-            )
+            entities.change(conn, update(Run).where(Run.id == int(run_id)).values(heartbeat_at=func.now()))
+            entities.change(conn, update(Task).where(Task.id == task_id).values(updated_at=func.now()))
         result = _common._row(event) or {}
         log_file = found.get("log_file")
     task_run_log.append(
@@ -116,28 +97,16 @@ def append_runtime_event(
 def mark_run_settling(run_id: int) -> bool:
     """Callback 已交给远端后进入有界对账阶段；保留 cancel_requested_at。"""
     _schema.init_operation_schema()
-    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.fact_update(conn, int(run_id)):
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_runs')}
-            SET status='settling', settling_at=COALESCE(settling_at, now()),
-                progress_stage='credential_confirm', heartbeat_at=now()
-            WHERE id=%s AND status IN ('running', 'cancelling')
-            RETURNING task_id
-            """,
-            (int(run_id),),
-        )
-        row = cur.fetchone()
+    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)):
+        entity_row = entities.first(conn, update(Run).where(Run.id == int(run_id),
+            Run.status.in_(['running', 'cancelling'])).values(status='settling',
+            settling_at=func.coalesce(Run.settling_at, func.now()), progress_stage='credential_confirm',
+            heartbeat_at=func.now()).returning(Run.task_id))
+        row = entity_row
         if not row:
             return False
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_tasks')}
-            SET status='settling', current_stage='credential_confirm', updated_at=now()
-            WHERE id=%s
-            """,
-            (int(row["task_id"]),),
-        )
+        entities.change(conn, update(Task).where(Task.id == int(row["task_id"])).values(
+            status='settling', current_stage='credential_confirm', updated_at=func.now()))
         return True
 
 
@@ -155,21 +124,14 @@ def register_resource(
     resource_uuid = uuid.uuid4().hex
     # 写入一开始就撤回旧的隔离证明，直至数据库提交或回滚。
     with _resource_change(run_id), _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            INSERT INTO {_common._table('operation_resources')} (
-                resource_uuid, run_id, resource_type, provider, external_id, detail
-            ) VALUES (%s, %s, %s, %s, %s, %s::jsonb)
-            ON CONFLICT (run_id, resource_type, external_id) DO UPDATE
-            SET state='acquired', released_at=NULL, detail=EXCLUDED.detail
-            RETURNING *
-            """,
-            (
-                resource_uuid, int(run_id), str(resource_type), str(provider),
-                _common._text(external_id, 300), _common._json(detail or {}),
-            ),
-        )
-        return _common._row(dict(cur.fetchone())) or {}
+        statement = insert(Resource).values(resource_uuid=resource_uuid, run_id=int(run_id),
+            resource_type=str(resource_type), provider=str(provider), external_id=_common._text(external_id, 300),
+            detail=entities.payload(detail or {}))
+        entity_row = entities.first(conn, statement.on_conflict_do_update(
+            index_elements=[Resource.run_id, Resource.resource_type, Resource.external_id],
+            set_={'state': 'acquired', 'released_at': None, 'detail': statement.excluded.detail},
+        ).returning(*entities.columns(Resource)))
+        return _common._row(dict(entity_row)) or {}
 
 
 def release_resource(resource_id: int, *, state: str = "released", detail: dict | None = None) -> bool:
@@ -179,23 +141,18 @@ def release_resource(resource_id: int, *, state: str = "released", detail: dict 
     if state != "released":
         # 其他状态可能让已归还的资源重新阻塞。先找到所属执行，再进入写事务。
         with _common._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT run_id FROM {_common._table('operation_resources')} WHERE id=%s", (int(resource_id),))
-            resource = cur.fetchone()
+            entity_row = entities.first(conn, select(Resource.run_id).where(Resource.id == int(resource_id)))
+            resource = entity_row
         if resource is None:
             return False
         change = _resource_change(resource["run_id"])
     with change, _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_resources')}
-            SET state=%s, released_at=now(),
-                detail=CASE WHEN %s::jsonb = '{{}}'::jsonb THEN detail ELSE detail || %s::jsonb END
-            WHERE id=%s
-              AND (%s <> 'cancel_pending' OR state NOT IN ('released', 'completed'))
-            """,
-            (str(state), _common._json(detail or {}), _common._json(detail or {}), int(resource_id), str(state)),
-        )
-        return cur.rowcount > 0
+        patch = bindparam('detail', entities.payload(detail or {}), type_=JSONB)
+        entity_count = entities.change(conn, update(Resource).where(Resource.id == int(resource_id),
+            or_(str(state) != 'cancel_pending', Resource.state.not_in(['released', 'completed']))).values(
+            state=str(state), released_at=func.now(), detail=case((patch == {}, Resource.detail),
+            else_=Resource.detail.op('||')(patch))))
+        return entity_count > 0
 
 
 def confirm_grizzly_sms_cancellation(activation_id: str, *, outcome: str) -> bool:
@@ -208,15 +165,10 @@ def confirm_grizzly_sms_cancellation(activation_id: str, *, outcome: str) -> boo
     if _common.current_settlement_domain() is None:
         _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT id, state FROM {_common._table('operation_resources')}
-            WHERE resource_type='sms_activation' AND provider='grizzly' AND external_id=%s
-            ORDER BY id LIMIT 2 FOR UPDATE
-            """,
-            (activation_id,),
-        )
-        resources = cur.fetchall()
+        entity_rows = entities.rows(conn, select(Resource.id, Resource.state).where(
+            Resource.resource_type == 'sms_activation', Resource.provider == 'grizzly',
+            Resource.external_id == activation_id).order_by(Resource.id).limit(2).with_for_update())
+        resources = entity_rows
         if not resources:
             return True
         if len(resources) != 1:
@@ -230,15 +182,10 @@ def confirm_grizzly_sms_cancellation(activation_id: str, *, outcome: str) -> boo
         ):
             return False
 
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_resources')}
-            SET state='released', released_at=now(), detail=detail || %s::jsonb
-            WHERE id=%s
-            """,
-            (_common._json({"sms_cancellation_outcome": outcome}), resource["id"]),
-        )
-        return cur.rowcount > 0
+        entity_count = entities.change(conn, update(Resource).where(Resource.id == resource["id"]).values(
+            state='released', released_at=func.now(),
+            detail=Resource.detail.op('||')(entities.payload({"sms_cancellation_outcome": outcome}))))
+        return entity_count > 0
 
 
 def _insert_terminal_event(cur, run, *, run_id, status_value, message, error_message, category, code):
@@ -250,22 +197,12 @@ def _insert_terminal_event(cur, run, *, run_id, status_value, message, error_mes
         "cancelled": "执行已在安全检查点取消",
         "deactivated": "账号已确认不可用",
     }.get(status_value, f"执行结束：{status_value}")
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('operation_events')} (
-            event_uuid, task_id, run_id, source_system, source_id,
-            level, stage, event_type, error_category, error_code, message, detail
-        ) VALUES (%s, %s, %s, %s, %s, %s, 'complete', %s,
-                  %s, %s, %s, %s::jsonb)
-        RETURNING id
-        """,
-        (
-            event_uuid, int(run["task_id"]), int(run_id),
-            str(run.get("source_system") or "native_operations"), event_uuid,
-            "INFO" if status_value == "success" else "WARNING",
-            f"run.{status_value}", category, code, _common._text(final_message, 1400),
-            _common._json({"status": status_value}),
-        ),
-    )
-    terminal_event_id = int(cur.fetchone()["id"])
+    entity_row = entities.first(cur.connection, insert(Event).values(
+        event_uuid=event_uuid, task_id=int(run["task_id"]), run_id=int(run_id),
+        source_system=str(run.get("source_system") or "native_operations"), source_id=event_uuid,
+        level="INFO" if status_value == "success" else "WARNING", stage='complete',
+        event_type=f"run.{status_value}", error_category=category, error_code=code,
+        message=_common._text(final_message, 1400), detail=entities.payload({"status": status_value}),
+    ).returning(Event.id))
+    terminal_event_id = int(entity_row["id"])
     return terminal_event_id, event_uuid

@@ -1,5 +1,9 @@
 """原生执行调度查询与下一执行代际的选择。"""
 from __future__ import annotations
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task, OperationEvent as Event
 
 import uuid
 from contextlib import nullcontext
@@ -13,16 +17,9 @@ from core.storage.operations.runtime_terminal_evidence import _finish_deactivate
 def get_run(run_id: int) -> dict | None:
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT r.*, t.task_type, t.email_snapshot, t.trigger, t.parent_task_id
-            FROM {_common._table('operation_runs')} r
-            JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-            WHERE r.id=%s
-            """,
-            (int(run_id),),
-        )
-        raw = cur.fetchone()
+        entity_row = entities.first(conn, select(*entities.columns(Run), Task.task_type, Task.email_snapshot,
+            Task.trigger, Task.parent_task_id).join(Task, Task.id == Run.task_id).where(Run.id == int(run_id)))
+        raw = entity_row
         result = _common._row(dict(raw)) if raw else None
         if result is not None:
             _common._attach_admission_wait([result], conn=conn, run_rows=True)
@@ -32,37 +29,21 @@ def get_run(run_id: int) -> dict | None:
 def active_run_for_account(account_id: int, resource_family: str = "openai_interactive", *, conn=None) -> dict | None:
     _schema.init_operation_schema()
     with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT r.*, t.email_snapshot, t.task_type
-            FROM {_common._table('operation_runs')} r
-            JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-            WHERE r.account_id=%s AND r.resource_family=%s
-              AND r.status IN ('queued', 'running', 'cancelling', 'settling', 'stopping')
-            ORDER BY r.id DESC LIMIT 1
-            """,
-            (int(account_id), str(resource_family)),
-        )
-        raw = cur.fetchone()
+        entity_row = entities.first(conn, select(*entities.columns(Run), Task.email_snapshot, Task.task_type).join(
+            Task, Task.id == Run.task_id).where(Run.account_id == int(account_id), Run.resource_family == str(resource_family),
+            Run.status.in_(['queued', 'running', 'cancelling', 'settling', 'stopping'])).order_by(Run.id.desc()).limit(1))
+        raw = entity_row
         return _common._row(dict(raw)) if raw else None
 
 
 def list_queued_runs(*, limit: int = 500) -> list[dict]:
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT r.*, t.email_snapshot, t.task_type
-            FROM {_common._table('operation_runs')} r
-            JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-            WHERE r.source_system='native_operations' AND r.status='queued'
-              AND r.cancel_requested_at IS NULL
-              AND (r.next_attempt_at IS NULL OR r.next_attempt_at <= now())
-            ORDER BY r.created_at, r.id LIMIT %s
-            """,
-            (max(1, min(5000, int(limit or 500))),),
-        )
-        return [_common._row(dict(row)) or {} for row in cur.fetchall()]
+        entity_rows = entities.rows(conn, select(*entities.columns(Run), Task.email_snapshot, Task.task_type).join(
+            Task, Task.id == Run.task_id).where(Run.source_system == 'native_operations', Run.status == 'queued',
+            Run.cancel_requested_at.is_(None), or_(Run.next_attempt_at.is_(None), Run.next_attempt_at <= func.now()),
+        ).order_by(Run.created_at, Run.id).limit(max(1, min(5000, int(limit or 500)))))
+        return [_common._row(dict(row)) or {} for row in entity_rows]
 
 
 def list_dispatchable_runs(
@@ -193,11 +174,8 @@ def claim_next_queued_run(
         if not selected:
             return None
         run_id = int(selected["id"])
-        cur.execute(
-            f"SELECT * FROM {_common._table('operation_runs')} WHERE id=%s FOR UPDATE",
-            (run_id,),
-        )
-        run_meta = cur.fetchone()
+        entity_row = entities.first(conn, select(*entities.columns(Run)).where(Run.id == run_id).with_for_update())
+        run_meta = entity_row
         if not run_meta:
             return None
         account = (
@@ -210,79 +188,34 @@ def claim_next_queued_run(
             if run_meta and run_meta.get("account_id") else None
         )
         if _common._account_is_deactivated(account):
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_runs')}
-                SET status='settling', execution_id=%s, worker_pid=%s,
-                    next_attempt_at=NULL,
-                    started_at=COALESCE(started_at, now()), heartbeat_at=now(),
-                    progress_stage='preflight'
-                WHERE id=%s AND status='queued'
-                """,
-                (str(execution_id), int(worker_pid), run_id),
-            )
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_tasks')}
-                SET status='settling', current_stage='preflight', updated_at=now()
-                WHERE id=%s
-                """,
-                (int(run_meta["task_id"]),),
-            )
+            entities.change(conn, update(Run).where(Run.id == run_id, Run.status == 'queued').values(
+                status='settling', execution_id=str(execution_id), worker_pid=int(worker_pid), next_attempt_at=None,
+                started_at=func.coalesce(Run.started_at, func.now()), heartbeat_at=func.now(), progress_stage='preflight'))
+            entities.change(conn, update(Task).where(Task.id == int(run_meta["task_id"])).values(
+                status='settling', current_stage='preflight', updated_at=func.now()))
             blocked_before_execution = True
         else:
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_runs')}
-                SET status='running', execution_id=%s, worker_pid=%s,
-                    next_attempt_at=NULL,
-                    started_at=COALESCE(started_at, now()), heartbeat_at=now(),
-                    progress_stage='preflight'
-                WHERE id=%s AND status='queued' AND cancel_requested_at IS NULL
-                  AND (next_attempt_at IS NULL OR next_attempt_at <= now())
-                RETURNING *
-                """,
-                (str(execution_id), int(worker_pid), run_id),
-            )
-            raw = cur.fetchone()
+            entity_row = entities.first(conn, update(Run).where(Run.id == run_id, Run.status == 'queued',
+                Run.cancel_requested_at.is_(None), or_(Run.next_attempt_at.is_(None), Run.next_attempt_at <= func.now()),
+            ).values(status='running', execution_id=str(execution_id), worker_pid=int(worker_pid), next_attempt_at=None,
+                started_at=func.coalesce(Run.started_at, func.now()), heartbeat_at=func.now(), progress_stage='preflight',
+            ).returning(*entities.columns(Run)))
+            raw = entity_row
             if not raw:
                 return None
             run = dict(raw)
         if blocked_before_execution:
             result = None
         else:
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_tasks')}
-                SET status='running', current_stage='preflight', updated_at=now()
-                WHERE id=%s
-                """,
-                (int(run["task_id"]),),
-            )
+            entities.change(conn, update(Task).where(Task.id == int(run["task_id"])).values(
+                status='running', current_stage='preflight', updated_at=func.now()))
             event_uuid = uuid.uuid4().hex
-            cur.execute(
-                f"""
-                INSERT INTO {_common._table('operation_events')} (
-                    event_uuid, task_id, run_id, source_system, source_id,
-                    level, stage, event_type, message, detail
-                ) VALUES (%s,%s,%s,%s,%s,'INFO','queued',
-                          'run.running','任务开始执行','{{}}'::jsonb)
-                """,
-                (
-                    event_uuid, int(run["task_id"]), run_id,
-                    str(run.get("source_system") or "native_operations"), event_uuid,
-                ),
-            )
-            cur.execute(
-                f"""
-                SELECT r.*, t.task_type, t.email_snapshot, t.trigger, t.parent_task_id
-                FROM {_common._table('operation_runs')} r
-                JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-                WHERE r.id=%s
-                """,
-                (run_id,),
-            )
-            result = _common._row(dict(cur.fetchone())) or {}
+            entities.change(conn, insert(Event).values(event_uuid=event_uuid, task_id=int(run["task_id"]), run_id=run_id,
+                source_system=str(run.get("source_system") or "native_operations"), source_id=event_uuid,
+                level='INFO', stage='queued', event_type='run.running', message='任务开始执行', detail={}))
+            entity_row = entities.first(conn, select(*entities.columns(Run), Task.task_type, Task.email_snapshot,
+                Task.trigger, Task.parent_task_id).join(Task, Task.id == Run.task_id).where(Run.id == run_id))
+            result = _common._row(dict(entity_row)) or {}
     if blocked_before_execution:
         _finish_deactivated_before_execution(run_id, execution_id=str(execution_id))
         return None

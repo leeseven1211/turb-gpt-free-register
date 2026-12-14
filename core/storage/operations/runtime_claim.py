@@ -8,6 +8,7 @@ from typing import Any
 from core.storage import records as record_store
 from core.operations import run_log as task_run_log
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
 from core.storage.operations.runtime_terminal_evidence import _finish_deactivated_before_execution
@@ -20,7 +21,7 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
     external_connection = conn is not None
     blocked_before_execution = False
     result: dict | None = None
-    with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur, bulk_execution.fact_update(conn, int(run_id), claim=True):
+    with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id), claim=True):
         cur.execute(
             f"""
             SELECT * FROM {_common._table('operation_runs')}
@@ -176,7 +177,7 @@ def requeue_claimed_run(
         raise ValueError("延期数据不能覆盖远端请求回执")
     patch.update({"last_requeue_reason": _common._text(reason, 500), "next_attempt_delay_seconds": delay})
     stage_value = _common._text(stage, 100).strip() or "queued"
-    with (_common._connect() if _settlement_conn is None else nullcontext(_settlement_conn)) as conn, conn.cursor() as cur, (bulk_execution.fact_update(conn, int(run_id)) if _settlement_conn is None else nullcontext(None)):
+    with (_common._connect() if _settlement_conn is None else nullcontext(_settlement_conn)) as conn, conn.cursor() as cur, (bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)) if _settlement_conn is None else nullcontext(None)):
         cur.execute(
             f"""
             SELECT r.*, t.task_type, t.email_snapshot, t.trigger

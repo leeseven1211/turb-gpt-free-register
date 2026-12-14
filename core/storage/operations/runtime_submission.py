@@ -1,5 +1,11 @@
 """创建任务和原生执行代际。"""
 from __future__ import annotations
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import aliased
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task, OperationEvent as Event
+from core.storage.orm.operation_runtime_entities import OperationBatchItem as BatchItem
 
 import uuid
 from collections.abc import Callable
@@ -8,6 +14,7 @@ from typing import Any
 from core.storage import records as record_store
 from core.operations import run_log as task_run_log
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.operations.runtime import OperationAccountDeactivated
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
@@ -30,44 +37,26 @@ def _insert_runtime_run(
     run_uuid = uuid.uuid4().hex
     cancellation_token = uuid.uuid4().hex
     if not task_uuid:
-        cur.execute(f"SELECT task_uuid FROM {_common._table('operation_tasks')} WHERE id=%s", (int(task_id),))
-        task_row = cur.fetchone()
+        entity_row = entities.first(cur.connection, select(Task.task_uuid).where(Task.id == int(task_id)))
+        task_row = entity_row
         if not task_row:
             raise LookupError("任务不存在")
         task_uuid = str(task_row["task_uuid"])
     log_file = task_run_log.build_path(
         task_uuid=str(task_uuid), run_no=int(run_no), run_uuid=run_uuid,
     )
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('operation_runs')} (
-            run_uuid, task_id, run_no, source_system, source_id, status,
-            batch_id, account_id, resource_family, cancellation_token, log_file, data
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
-        RETURNING *
-        """,
-        (
-            run_uuid, int(task_id), int(run_no), str(source_system), run_uuid, status_value,
-            batch_id, account_id,
-            str(resource_family or "openai_interactive"), cancellation_token, log_file, _common._json(data or {}),
-        ),
-    )
-    run = dict(cur.fetchone())
+    entity_row = entities.first(cur.connection, insert(Run).values(
+        run_uuid=run_uuid, task_id=int(task_id), run_no=int(run_no), source_system=str(source_system),
+        source_id=run_uuid, status=status_value, batch_id=batch_id, account_id=account_id,
+        resource_family=str(resource_family or "openai_interactive"), cancellation_token=cancellation_token,
+        log_file=log_file, data=entities.payload(data or {}),
+    ).returning(*entities.columns(Run)))
+    run = dict(entity_row)
     event_uuid = uuid.uuid4().hex
-    cur.execute(
-        f"""
-        INSERT INTO {_common._table('operation_events')} (
-            event_uuid, task_id, run_id, source_system, source_id,
-            level, stage, event_type, message, detail
-        ) VALUES (%s,%s,%s,%s,%s,'INFO',%s,%s,%s,'{{}}'::jsonb)
-        """,
-        (
-            event_uuid, int(task_id), int(run["id"]), str(source_system), event_uuid,
-            status_value,
-            "run.waiting" if status_value == "waiting" else "run.queued",
-            "任务等待子任务完成" if status_value == "waiting" else "任务已加入队列",
-        ),
-    )
+    entities.change(cur.connection, insert(Event).values(event_uuid=event_uuid, task_id=int(task_id),
+        run_id=int(run["id"]), source_system=str(source_system), source_id=event_uuid, level='INFO',
+        stage=status_value, event_type="run.waiting" if status_value == "waiting" else "run.queued",
+        message="任务等待子任务完成" if status_value == "waiting" else "任务已加入队列", detail={}))
     if not (data or {}).get("bulk_target_round_id"):
         task_run_log.append(
             log_file, level="INFO", message="任务等待子任务完成" if status_value == "waiting" else "任务已加入队列",
@@ -119,7 +108,7 @@ def create_runtime_task(
         if lock_account_request:
             # 共享邮箱的锚点可能改变，同一个目标集合仍共用一把事务锁。
             record_store.advisory_xact_lock(conn, source_value)
-        managed = bulk_execution.lock_run(conn, managed_source_run_id) if managed_source_run_id else None
+        managed = bulk_execution.lock_run(bulk_fact_work(conn), managed_source_run_id) if managed_source_run_id else None
         if managed:
             data = {**(data or {}), "bulk_target_round_id": int(managed["id"])}
         if account_value:
@@ -133,27 +122,17 @@ def create_runtime_task(
             if not account_request and _common._account_is_deactivated(account):
                 raise OperationAccountDeactivated("账号已废号，禁止创建任务")
         if source_id or idempotency_key:
-            cur.execute(
-                f"""
-                SELECT * FROM {_common._table('operation_tasks')}
-                WHERE source_system=%s AND source_id=%s
-                FOR UPDATE
-                """,
-                (source_system_value, source_value),
-            )
-            existing = cur.fetchone()
+            entity_row = entities.first(conn, select(*entities.columns(Task)).where(
+                Task.source_system == source_system_value, Task.source_id == source_value).with_for_update())
+            existing = entity_row
             if existing:
                 if account_request and _common._task_is_user_deleted(dict(existing)):
                     return {"request_rejected": {"error": "原任务已从任务中心删除，请重新发起操作"}}
                 order = "ASC" if account_request else "DESC"
-                cur.execute(
-                    f"""
-                    SELECT * FROM {_common._table('operation_runs')}
-                    WHERE task_id=%s ORDER BY run_no {order}, id {order} LIMIT 1
-                    """,
-                    (int(existing["id"]),),
-                )
-                current_run = cur.fetchone()
+                ordering = [Run.run_no.asc(), Run.id.asc()] if account_request else [Run.run_no.desc(), Run.id.desc()]
+                entity_row = entities.first(conn, select(*entities.columns(Run)).where(
+                    Run.task_id == int(existing["id"])).order_by(*ordering).limit(1))
+                current_run = entity_row
                 result = _common._row(dict(existing)) or {}
                 result["run"] = _common._row(dict(current_run)) if current_run else None
                 result["idempotent"] = True
@@ -166,42 +145,20 @@ def create_runtime_task(
                 claimed = claim_before_create(work)
             if not claimed:
                 return {"request_rejected": {"busy": True, "error": "该账号已有排队或运行中的账号操作"}}
-        cur.execute(
-            f"""
-            INSERT INTO {_common._table('operation_tasks')} (
-                task_uuid, source_system, source_id, batch_id, parent_task_id, team_id,
-                task_type, target_type, target_id, account_id, email_snapshot,
-                requested_action, status, target_status, current_stage,
-                next_actions, trigger, data
-            ) VALUES (
-                %s, %s, %s, %s, %s, %s,
-                %s, 'account', %s, %s, %s,
-                %s, 'queued', 'pending', 'queued',
-                '[]'::jsonb, %s, %s::jsonb
-            ) RETURNING *
-            """,
-            (
-                task_uuid, source_system_value, source_value, batch_id, parent_task_id, team_value, str(task_type),
-                account_value, account_value, str(email or "").strip(), str(task_type),
-                str(trigger or "manual"), _common._json(data or {}),
-            ),
-        )
-        task = dict(cur.fetchone())
+        entity_row = entities.first(conn, insert(Task).values(task_uuid=task_uuid,
+            source_system=source_system_value, source_id=source_value, batch_id=batch_id, parent_task_id=parent_task_id,
+            team_id=team_value, task_type=str(task_type), target_type='account', target_id=account_value,
+            account_id=account_value, email_snapshot=str(email or "").strip(), requested_action=str(task_type),
+            status='queued', target_status='pending', current_stage='queued', next_actions=[],
+            trigger=str(trigger or "manual"), data=entities.payload(data or {}),
+        ).returning(*entities.columns(Task)))
+        task = dict(entity_row)
         if not task.get("parent_task_id"):
-            cur.execute(
-                f"UPDATE {_common._table('operation_tasks')} SET root_task_id=id WHERE id=%s",
-                (int(task["id"]),),
-            )
+            entities.change(conn, update(Task).where(Task.id == int(task["id"])).values(root_task_id=Task.id))
         else:
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_tasks')} child
-                SET root_task_id=COALESCE(parent.root_task_id, parent.id)
-                FROM {_common._table('operation_tasks')} parent
-                WHERE child.id=%s AND parent.id=child.parent_task_id
-                """,
-                (int(task["id"]),),
-            )
+            parent = aliased(Task)
+            entities.change(conn, update(Task).where(Task.id == int(task["id"]), parent.id == Task.parent_task_id).values(
+                root_task_id=func.coalesce(parent.root_task_id, parent.id)))
         run = runtime._insert_runtime_run(
             cur,
             task_id=int(task["id"]),
@@ -214,27 +171,17 @@ def create_runtime_task(
             data=data,
         )
         if managed:
-            bulk_execution.inherit(conn, int(run["id"]), source_run_id=managed_source_run_id, step_key=str(task_type), parent_task_id=int(managed.get("task_id") or 0) or int(task["id"]))
-            bulk_execution.changed(conn, managed)
-        cur.execute(
-            f"UPDATE {_common._table('operation_tasks')} SET last_run_id=%s WHERE id=%s",
-            (int(run["id"]), int(task["id"])),
-        )
+            bulk_execution.inherit(bulk_fact_work(conn), int(run["id"]), source_run_id=managed_source_run_id, step_key=str(task_type), parent_task_id=int(managed.get("task_id") or 0) or int(task["id"]))
+            bulk_execution.changed(bulk_fact_work(conn), managed)
+        entities.change(conn, update(Task).where(Task.id == int(task["id"])).values(last_run_id=int(run["id"])))
         if batch_id:
             ordinal = int(batch_ordinal or 0)
             if ordinal <= 0:
-                cur.execute(
-                    f"SELECT COALESCE(MAX(ordinal), 0) + 1 AS n FROM {_common._table('operation_batch_items')} WHERE batch_id=%s",
-                    (int(batch_id),),
-                )
-                ordinal = int(cur.fetchone()["n"])
-            cur.execute(
-                f"""
-                INSERT INTO {_common._table('operation_batch_items')} (batch_id, task_id, run_id, ordinal)
-                VALUES (%s, %s, %s, %s)
-                """,
-                (int(batch_id), int(task["id"]), int(run["id"]), ordinal),
-            )
+                entity_row = entities.first(conn, select((func.coalesce(func.max(BatchItem.ordinal), 0) + 1).label('n')).where(
+                    BatchItem.batch_id == int(batch_id)))
+                ordinal = int(entity_row["n"])
+            entities.change(conn, insert(BatchItem).values(batch_id=int(batch_id), task_id=int(task["id"]),
+                run_id=int(run["id"]), ordinal=ordinal))
         task = _common._row(task) or {}
         task["run"] = _common._row(run) or {}
         task["idempotent"] = False

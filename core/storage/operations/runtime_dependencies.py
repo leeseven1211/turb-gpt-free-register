@@ -1,9 +1,17 @@
 """任务依赖登记、领取和回执。"""
 from __future__ import annotations
+from datetime import timedelta
+from sqlalchemy import Text, cast, exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
+from core.storage.orm.operation_runtime_entities import OperationDependency as Dependency
+from core.storage.orm.execution_entities import ExecutionPermit as Permit
 
 import logging
 from contextlib import nullcontext
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
 
@@ -35,37 +43,27 @@ def register_task_dependency(
     child_system = _common._text(child_source_system, 120)
     child_id = _common._text(child_source_id, 240)
     dependency = _common._text(dependency_type, 120)
-    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.dependency_update(conn, payload=payload):
+    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.dependency_update(bulk_fact_work(conn), payload=payload):
         if expected_parent_run_id is not None:
             # Existing source ids can be synthetic; the original Run is the
             # unambiguous native parent identity and same-transaction CAS.
-            cur.execute(f'''SELECT task.last_run_id,task.source_system,task.source_id,task.id
-                FROM {_common._table('operation_tasks')} task
-                JOIN {_common._table('operation_runs')} run ON run.task_id=task.id
-                WHERE run.id=%s FOR UPDATE OF task''',(int(expected_parent_run_id),))
-            parent=cur.fetchone()
+            entity_row = entities.first(conn, select(Task.last_run_id, Task.source_system, Task.source_id, Task.id).join(
+                Run, Run.task_id == Task.id).where(Run.id == int(expected_parent_run_id)).with_for_update(of=Task))
+            parent=entity_row
             matches_source=(parent and str(parent['source_system'])==parent_system
                 and (str(parent['source_id'])==parent_id or str(parent['id'])==parent_id))
             if (not matches_source or int(parent.get('last_run_id') or 0)!=int(expected_parent_run_id)):
                 return {'status':'superseded','dependency_stale':True,
                         'expected_parent_run_id':int(expected_parent_run_id)}
-        cur.execute(
-            f"""
-            INSERT INTO {_common._table('operation_task_dependencies')} (
-                parent_source_system, parent_source_id, child_source_system,
-                child_source_id, dependency_type, payload
-            ) VALUES (%s,%s,%s,%s,%s,%s::jsonb)
-            ON CONFLICT (
-                parent_source_system, parent_source_id, child_source_system,
-                child_source_id, dependency_type
-            ) DO UPDATE SET
-                payload=EXCLUDED.payload,
-                updated_at=now()
-            RETURNING *
-            """,
-            (parent_system, parent_id, child_system, child_id, dependency, _common._json(payload or {})),
-        )
-        row = dict(cur.fetchone())
+        statement = insert(Dependency).values(parent_source_system=parent_system, parent_source_id=parent_id,
+            child_source_system=child_system, child_source_id=child_id, dependency_type=dependency,
+            payload=entities.payload(payload or {}))
+        entity_row = entities.first(conn, statement.on_conflict_do_update(
+            index_elements=[Dependency.parent_source_system, Dependency.parent_source_id, Dependency.child_source_system,
+                            Dependency.child_source_id, Dependency.dependency_type],
+            set_={'payload': statement.excluded.payload, 'updated_at': func.now()},
+        ).returning(*entities.columns(Dependency)))
+        row = dict(entity_row)
         # A fast child can reach a terminal state before the parent finishes
         # recording this handoff. Resolve that race at registration time so a
         # completed child never leaves a permanent ``waiting`` dependency.
@@ -75,17 +73,10 @@ def register_task_dependency(
         except (TypeError, ValueError):
             child_number = None
         if child_system in {"native_operations", "webui_runtime"} and child_number is not None:
-            cur.execute(
-                f"""
-                SELECT t.status AS task_status, r.status AS run_status,
-                       r.result_summary
-                FROM {_common._table('operation_tasks')} t
-                LEFT JOIN {_common._table('operation_runs')} r ON r.id=t.last_run_id
-                WHERE t.id=%s AND t.source_system=%s
-                """,
-                (child_number, child_system),
-            )
-            child = cur.fetchone()
+            entity_row = entities.first(conn, select(Task.status.label('task_status'), Run.status.label('run_status'),
+                Run.result_summary).outerjoin(Run, Run.id == Task.last_run_id).where(
+                Task.id == child_number, Task.source_system == child_system))
+            child = entity_row
         elif child_system == "account_action_tasks" and child_number is not None:
             cur.execute(
                 f"SELECT status, result_summary FROM {_common._table('account_action_tasks')} WHERE id=%s",
@@ -93,35 +84,18 @@ def register_task_dependency(
             )
             child = cur.fetchone()
         else:
-            cur.execute(
-                f"""
-                SELECT t.status AS task_status, r.status AS run_status,
-                       r.result_summary
-                FROM {_common._table('operation_tasks')} t
-                LEFT JOIN {_common._table('operation_runs')} r ON r.id=t.last_run_id
-                WHERE t.source_system=%s AND t.source_id=%s
-                """,
-                (child_system, child_id),
-            )
-            child = cur.fetchone()
+            entity_row = entities.first(conn, select(Task.status.label('task_status'), Run.status.label('run_status'),
+                Run.result_summary).outerjoin(Run, Run.id == Task.last_run_id).where(
+                Task.source_system == child_system, Task.source_id == child_id))
+            child = entity_row
         if child:
             child_status = _common._status(child.get("run_status") or child.get("task_status") or child.get("status"))
             if child_status in _common._TERMINAL_STATUSES and str(row.get("status") or "") == "waiting":
-                cur.execute(
-                    f"""
-                    UPDATE {_common._table('operation_task_dependencies')}
-                    SET status='ready', child_status=%s, child_result=%s::jsonb,
-                        ready_at=now(), next_attempt_at=NULL, updated_at=now()
-                    WHERE id=%s AND status='waiting'
-                    RETURNING *
-                    """,
-                    (
-                        child_status,
-                        _common._json(_common._decode(child.get("result_summary")) or {}),
-                        int(row["id"]),
-                    ),
-                )
-                row = dict(cur.fetchone() or row)
+                entity_row = entities.first(conn, update(Dependency).where(Dependency.id == int(row["id"]),
+                    Dependency.status == 'waiting').values(status='ready', child_status=child_status,
+                    child_result=entities.payload(_common._decode(child.get("result_summary")) or {}),
+                    ready_at=func.now(), next_attempt_at=None, updated_at=func.now()).returning(*entities.columns(Dependency)))
+                row = dict(entity_row or row)
         return _common._row(row) or {}
 
 
@@ -140,20 +114,13 @@ def mark_task_dependency_ready(
     if status_value not in _common._TERMINAL_STATUSES:
         return []
     with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_task_dependencies')}
-            SET status='ready', child_status=%s, child_result=%s::jsonb,
-                ready_at=now(), next_attempt_at=NULL, last_error=NULL, updated_at=now()
-            WHERE status='waiting' AND child_source_system=%s AND child_source_id=%s
-            RETURNING *
-            """,
-            (
-                status_value, _common._json(child_result or {}), _common._text(child_source_system, 120),
-                _common._text(child_source_id, 240),
-            ),
-        )
-        return [_common._row(dict(row)) or {} for row in cur.fetchall()]
+        entity_rows = entities.rows(conn, update(Dependency).where(Dependency.status == 'waiting',
+            Dependency.child_source_system == _common._text(child_source_system, 120),
+            Dependency.child_source_id == _common._text(child_source_id, 240)).values(
+            status='ready', child_status=status_value, child_result=entities.payload(child_result or {}),
+            ready_at=func.now(), next_attempt_at=None, last_error=None, updated_at=func.now(),
+        ).returning(*entities.columns(Dependency)))
+        return [_common._row(dict(row)) or {} for row in entity_rows]
 
 
 def list_ready_task_dependencies(*, limit: int = 100, initialize: bool = True) -> list[dict]:
@@ -161,44 +128,28 @@ def list_ready_task_dependencies(*, limit: int = 100, initialize: bool = True) -
     if initialize:
         _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT * FROM {_common._table('operation_task_dependencies')}
-            WHERE status='ready'
-              AND (next_attempt_at IS NULL OR next_attempt_at <= now())
-            ORDER BY next_attempt_at NULLS FIRST, ready_at NULLS FIRST, id
-            LIMIT %s
-            """,
-            (max(1, min(5000, int(limit or 100))),),
-        )
-        return [_common._row(dict(row)) or {} for row in cur.fetchall()]
+        entity_rows = entities.rows(conn, select(*entities.columns(Dependency)).where(
+            Dependency.status == 'ready', or_(Dependency.next_attempt_at.is_(None), Dependency.next_attempt_at <= func.now()),
+        ).order_by(Dependency.next_attempt_at.nulls_first(), Dependency.ready_at.nulls_first(), Dependency.id).limit(
+            max(1, min(5000, int(limit or 100)))))
+        return [_common._row(dict(row)) or {} for row in entity_rows]
 
 
 def claim_task_dependency(dependency_id: int, *, initialize: bool = True, conn=None) -> dict | None:
     """Atomically claim one ready handoff so restart/reconcile cannot double-run it."""
     if initialize and conn is None:
         _schema.init_operation_schema()
-    with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur, bulk_execution.dependency_update(conn, dependency_id=dependency_id):
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_task_dependencies')}
-            SET status='ready', next_attempt_at=NULL, updated_at=now()
-            WHERE status='running' AND updated_at < now() - interval '15 minutes'
-              AND NOT EXISTS (SELECT 1 FROM {_common._permit_table()} p
-                WHERE p.execution_key='operation_dependency:' || id::text AND p.released_at IS NULL)
-            """
-        )
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_task_dependencies')}
-            SET status='running', attempts=attempts + 1, next_attempt_at=NULL, updated_at=now()
-            WHERE id=%s AND status='ready'
-              AND (next_attempt_at IS NULL OR next_attempt_at <= now())
-            RETURNING *
-            """,
-            (int(dependency_id),),
-        )
-        row = cur.fetchone()
+    with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur, bulk_execution.dependency_update(bulk_fact_work(conn), dependency_id=dependency_id):
+        occupied = exists(select(Permit.permit_id).where(
+            Permit.execution_key == 'operation_dependency:' + cast(Dependency.id, Text), Permit.released_at.is_(None)))
+        entities.change(conn, update(Dependency).where(Dependency.status == 'running',
+            Dependency.updated_at < func.now() - timedelta(minutes=15), ~occupied,
+        ).values(status='ready', next_attempt_at=None, updated_at=func.now()))
+        entity_row = entities.first(conn, update(Dependency).where(Dependency.id == int(dependency_id),
+            Dependency.status == 'ready', or_(Dependency.next_attempt_at.is_(None), Dependency.next_attempt_at <= func.now()),
+        ).values(status='running', attempts=Dependency.attempts + 1, next_attempt_at=None,
+            updated_at=func.now()).returning(*entities.columns(Dependency)))
+        row = entity_row
         return _common._row(dict(row)) if row else None
 
 
@@ -210,23 +161,14 @@ def complete_task_dependency(
 ) -> bool:
     """Ack a claimed handoff; failed continuation remains retryable as ``ready``."""
     _schema.init_operation_schema()
-    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.dependency_update(conn, dependency_id=dependency_id):
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_task_dependencies')}
-            SET status=%s, last_error=%s,
-                completed_at=CASE WHEN %s THEN now() ELSE NULL END,
-                next_attempt_at=CASE WHEN %s THEN NULL ELSE now() + interval '1 second' END,
-                ready_at=CASE WHEN %s THEN ready_at ELSE COALESCE(ready_at, now()) END,
-                updated_at=now()
-            WHERE id=%s AND status='running'
-            """,
-            (
-                "completed" if success else "ready", _common._text(error, 1200) or None,
-                bool(success), bool(success), bool(success), int(dependency_id),
-            ),
-        )
-        return cur.rowcount > 0
+    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.dependency_update(bulk_fact_work(conn), dependency_id=dependency_id):
+        entity_count = entities.change(conn, update(Dependency).where(Dependency.id == int(dependency_id),
+            Dependency.status == 'running').values(status="completed" if success else "ready",
+            last_error=_common._text(error, 1200) or None, completed_at=func.now() if success else None,
+            next_attempt_at=None if success else func.now() + timedelta(seconds=1),
+            ready_at=Dependency.ready_at if success else func.coalesce(Dependency.ready_at, func.now()),
+            updated_at=func.now()))
+        return entity_count > 0
 
 
 def _notify_parent_dependency_after_finish(result, status_value, dependency_result, run_id):

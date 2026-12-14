@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from contextlib import nullcontext
 from core.operations import run_log as task_run_log
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
 from core.storage.operations import projection as _projection
@@ -51,7 +52,7 @@ def finish_run(
         500,
     ).strip() or "任务被终止"
     idempotent = False
-    with (_common._connect() if _settlement_conn is None else nullcontext(_settlement_conn)) as conn, conn.cursor() as cur, (bulk_execution.fact_update(conn, int(run_id)) if _settlement_conn is None else nullcontext(None)):
+    with (_common._connect() if _settlement_conn is None else nullcontext(_settlement_conn)) as conn, conn.cursor() as cur, (bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)) if _settlement_conn is None else nullcontext(None)):
         cur.execute(
             f"""
             SELECT r.*, t.task_type, t.parent_task_id, t.email_snapshot, t.trigger

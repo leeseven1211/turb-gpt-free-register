@@ -2,55 +2,41 @@
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from typing import Any
+from sqlalchemy import delete, exists, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from core.storage import records as record_store
 from core.bulk_operations import execution as bulk_execution
+from core.storage.operations.bulk_fact_work import bulk_fact_work
 from core.operations.runtime import OperationAccountDeactivated
 from core.storage.operations import common as _common
 from core.storage.operations import schema as _schema
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.execution_entities import ExecutionPermit as Permit
+from core.storage.orm.operation_entities import OperationRun as Run
+from core.storage.orm.operation_runtime_entities import AccountOperationLease as Lease
 
 
 def heartbeat_run(run_id: int, lease_token: str = "", *, ttl_seconds: int = 600) -> bool:
     _schema.init_operation_schema()
     ttl = max(60, min(24 * 60 * 60, int(ttl_seconds or 600)))
-    with _common._connect() as conn, conn.cursor() as cur, bulk_execution.fact_update(conn, int(run_id), emit=False):
+    with _common._connect() as conn, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id), emit=False):
         token = str(lease_token or "").strip()
+        active = Run.status.in_(['running', 'cancelling', 'settling'])
         if token:
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_runs')} AS run
-                SET heartbeat_at=now()
-                WHERE run.id=%s AND run.status IN ('running','cancelling','settling')
-                  AND EXISTS (
-                      SELECT 1 FROM {_common._table('account_operation_leases')} lease
-                      WHERE lease.run_id=run.id AND lease.lease_token=%s
-                        AND lease.expires_at > now()
-                  )
-                """,
-                (int(run_id), token),
-            )
-            changed = cur.rowcount > 0
+            live = exists(select(Lease.run_id).where(
+                Lease.run_id == Run.id, Lease.lease_token == token, Lease.expires_at > func.now()))
+            changed = entities.change(conn, update(Run).where(Run.id == int(run_id), active, live).values(
+                heartbeat_at=func.now())) > 0
             if changed:
-                cur.execute(
-                    f"""
-                    UPDATE {_common._table('account_operation_leases')}
-                    SET heartbeat_at=now(), expires_at=now() + (%s * interval '1 second')
-                    WHERE run_id=%s AND lease_token=%s AND expires_at > now()
-                    """,
-                    (ttl, int(run_id), token),
-                )
-                changed = cur.rowcount > 0
+                changed = entities.change(conn, update(Lease).where(
+                    Lease.run_id == int(run_id), Lease.lease_token == token, Lease.expires_at > func.now(),
+                ).values(heartbeat_at=func.now(), expires_at=func.now() + timedelta(seconds=ttl))) > 0
             return changed
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_runs')}
-            SET heartbeat_at=now()
-            WHERE id=%s AND account_id IS NULL
-              AND status IN ('running','cancelling','settling')
-            """,
-            (int(run_id),),
-        )
-        return cur.rowcount > 0
+        return entities.change(conn, update(Run).where(
+            Run.id == int(run_id), Run.account_id.is_(None), active,
+        ).values(heartbeat_at=func.now())) > 0
 
 
 def _acquire_account_lease(
@@ -60,16 +46,8 @@ def _acquire_account_lease(
     _schema.init_operation_schema()
     lease_token = uuid.uuid4().hex
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT status, account_id, resource_family, data
-            FROM {_common._table('operation_runs')}
-            WHERE id=%s
-            FOR UPDATE
-            """,
-            (int(run_id),),
-        )
-        run = cur.fetchone()
+        run = entities.first(conn, select(Run.status, Run.account_id, Run.resource_family, Run.data).where(
+            Run.id == int(run_id)).with_for_update())
         if not run or str(run.get("status") or "") not in {"running", "cancelling", "settling"}:
             return None
         if int(run.get("account_id") or 0) != int(account_id):
@@ -85,45 +63,27 @@ def _acquire_account_lease(
         account = (
             _common._settlement_account(cur, int(account_id), for_update=True)
             if _common.current_settlement_domain() is not None
-            else record_store.get_row(
-                record_store.ACCOUNTS, int(account_id), conn=conn, for_update=True,
-            )
+            else record_store.get_row(record_store.ACCOUNTS, int(account_id), conn=conn, for_update=True)
         )
         if _common._account_is_deactivated(account):
             raise OperationAccountDeactivated("账号已确认停用，禁止申请任务 lease")
-        cur.execute(
-            f"""DELETE FROM {_common._table('account_operation_leases')} lease WHERE expires_at < now()
-                AND NOT EXISTS (SELECT 1 FROM {_common._permit_table()} p
-                    WHERE p.run_id=lease.run_id AND p.released_at IS NULL)""",
-        )
-        cur.execute(
-            f"""
-            INSERT INTO {_common._table('account_operation_leases')} (
-                account_id, resource_family, run_id, lease_token, expires_at
-            ) VALUES (%s, %s, %s, %s, now() + (%s * interval '1 second'))
-            ON CONFLICT (account_id, resource_family) DO NOTHING
-            RETURNING lease_token
-            """,
-            (int(account_id), str(resource_family), int(run_id), lease_token, max(60, int(ttl_seconds))),
-        )
-        row = cur.fetchone()
+        occupied = exists(select(Permit.permit_id).where(
+            Permit.run_id == Lease.run_id, Permit.released_at.is_(None)))
+        entities.change(conn, delete(Lease).where(Lease.expires_at < func.now(), ~occupied))
+        row = entities.first(conn, insert(Lease).values(
+            account_id=int(account_id), resource_family=str(resource_family), run_id=int(run_id),
+            lease_token=lease_token, expires_at=func.now() + timedelta(seconds=max(60, int(ttl_seconds))),
+        ).on_conflict_do_nothing(index_elements=[Lease.account_id, Lease.resource_family]).returning(Lease.lease_token))
         return str(row["lease_token"]) if row else None
 
 
 def release_account_lease(run_id: int, lease_token: str = "") -> bool:
     _schema.init_operation_schema()
-    with _common._connect() as conn, conn.cursor() as cur:
+    with _common._connect() as conn:
+        statement = delete(Lease).where(Lease.run_id == int(run_id))
         if lease_token:
-            cur.execute(
-                f"DELETE FROM {_common._table('account_operation_leases')} WHERE run_id=%s AND lease_token=%s",
-                (int(run_id), str(lease_token)),
-            )
-        else:
-            cur.execute(
-                f"DELETE FROM {_common._table('account_operation_leases')} WHERE run_id=%s",
-                (int(run_id),),
-            )
-        return cur.rowcount > 0
+            statement = statement.where(Lease.lease_token == str(lease_token))
+        return entities.change(conn, statement) > 0
 
 
 def acquire_account_lease(account_id: int, run_id: int, **kwargs: Any) -> str | None:
