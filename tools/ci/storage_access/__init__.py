@@ -52,13 +52,16 @@ def _scan(root: Path, *, require_catalog: bool = False) -> list[Finding]:
         cached.cache_clear()
     apis = load_apis(root, require_catalog=require_catalog)
     public = PublicSymbols(root, apis)
+    from .nested_checkouts import nested_checkouts
+    children = nested_checkouts(root)
     from .special_sql import scan_special_sql
-    findings = scan_special_sql(root, require_registry=require_catalog)
+    findings = scan_special_sql(root, require_registry=require_catalog, excluded_checkouts=children)
     for directory, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = sorted(name for name in dirs if name not in EXCLUDED
                          and not (Path(directory) == root and name in RUNTIME_ROOTS)
                          and (Path(directory) / name).relative_to(root).as_posix() not in GENERATED
-                         and not (Path(directory) / name).is_symlink())
+                         and not (Path(directory) / name).is_symlink()
+                         and Path(directory) / name not in children)
         for filename in sorted(files):
             file = Path(directory) / filename
             path = file.relative_to(root).as_posix()

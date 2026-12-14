@@ -1,6 +1,6 @@
 # 存储边界契约
 
-`core/storage/` 是 Python 数据库实现目录；`tests/storage_support/` 独占测试数据准备与独立数据库断言；原生交付 SQLite 仅归 `native/sentinel-rs/src/flow/store.rs`。普通业务、工具和测试没有文件或目录豁免。所有源码执行严格零命中检查，不保留历史基线、次数宽限、初始化或缩减模式。
+`core/storage/` 是 Python 数据库实现目录；`tests/storage_support/` 独占测试数据准备与独立数据库断言；原生交付 SQLite 仅归 `native/sentinel-rs/src/flow/store.rs`。普通业务、工具和测试没有文件或目录豁免。所有源码执行严格零命中检查，不保留历史基线、次数宽限、初始化或缩减模式。当前 Git 仓库通过 `worktree list --porcelain -z` 登记的真实子 checkout，只有根身份、共享 Git 目录与反向登记一致，且该目录未被当前仓库跟踪并被 Git 整体忽略时，才精确排除；同名目录、未登记目录或伪造 `.git` 均继续扫描。
 
 ```bash
 python -B tools/ci/check_storage_access.py --root . --strict

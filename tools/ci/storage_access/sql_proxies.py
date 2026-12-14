@@ -9,7 +9,8 @@ EXECUTE = {'execute', 'executemany', 'executescript', 'exec_driver_sql'}
 
 
 class ProxyIndex:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, excluded_checkouts: set[Path] | None = None):
+        children = excluded_checkouts or set()
         self.proxies = {}
         self.methods = defaultdict(set)
         self.families = defaultdict(set)
@@ -17,7 +18,7 @@ class ProxyIndex:
         self.mapped_parameters = {}
         self.expressions = {}
         for path in sorted((root / 'core/storage').rglob('*.py')):
-            if path.is_symlink():
+            if path.is_symlink() or any(child in path.parents for child in children):
                 continue
             try:
                 tree = ast.parse(path.read_text(encoding='utf-8'))

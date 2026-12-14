@@ -106,7 +106,8 @@ def _registry(path: Path | None = None) -> list[dict]:
     return data["operations"]
 
 
-def scan_special_sql(root: Path, *, registry: list[dict] | None = None, require_registry: bool = False) -> list[Finding]:
+def scan_special_sql(root: Path, *, registry: list[dict] | None = None, require_registry: bool = False,
+                     excluded_checkouts: set[Path] | None = None) -> list[Finding]:
     """每个登记绑定操作、调用和拥有函数；普通 SQL 不因文件位置放行。"""
     entries = _registry() if registry is None else registry
     local = root / "tools/ci/storage_access" / REGISTRY
@@ -139,11 +140,12 @@ def scan_special_sql(root: Path, *, registry: list[dict] | None = None, require_
     findings = []
     found = Counter()
     folder = root / "core/storage"
-    proxies = ProxyIndex(root)
+    children = excluded_checkouts or set()
+    proxies = ProxyIndex(root, excluded_checkouts=children)
     proxies.prove_parameters()
     sources = {}
     for file in sorted(folder.rglob("*.py")):
-        if file.is_symlink():
+        if file.is_symlink() or any(child in file.parents for child in children):
             continue
         path = file.relative_to(root).as_posix()
         try:
@@ -157,7 +159,8 @@ def scan_special_sql(root: Path, *, registry: list[dict] | None = None, require_
                 findings.append(Finding(path, row.line, row.function,
                                         "unregistered-special-sql", row.statement))
     # 已删除或改名操作的登记也须同步审阅，不能留下休眠的旧指纹。
-    existing = {file.relative_to(root).as_posix() for file in folder.rglob("*.py")}
+    existing = {file.relative_to(root).as_posix() for file in folder.rglob("*.py")
+                if not any(child in file.parents for child in children)}
     complete = require_registry or local.is_file()
     for key in approved:
         if (complete or key[0] in existing) and not found[key]:
