@@ -109,10 +109,10 @@ def _scope_is_proven(owner, item):
 
 
 def _scope_in_storage(owner, item, scope, *, conn=None):
-    from core.storage.operations import settlements
+    from core.storage.operations import admission_work
     with owner._operation_deadline() as deadline:
         try:
-            isolated = settlements.account_tail_isolated(
+            isolated = admission_work.account_tail_isolated(
                 item.ticket, domain=item.execution.settlement_domain, account_id=scope[0],
                 resource_family=scope[1], deadline=deadline, conn=conn)
             if owner.time.monotonic() >= deadline:

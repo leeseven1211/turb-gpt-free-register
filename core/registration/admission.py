@@ -11,9 +11,8 @@ from config.registration_drivers import get_registration_driver
 from core import db
 from core.operations import concurrency
 from core.registration.driver_selection import normalize_registration_driver
-from core.storage import records
-from core.storage import postgres
-from core.storage.operations import permits
+from core.storage.operations import admission_work
+from core.storage.registration import admission as admission_store
 
 logger = logging.getLogger(__name__)
 
@@ -78,12 +77,11 @@ def dispatch_candidates(jobs: list[dict], *, in_flight=(), limit: int) -> list[d
     if not jobs or limit <= 0:
         return []
     try:
-        permits.ensure_tables()
-        with postgres.connect() as conn:
-            values, _revision, migration_required = concurrency._policy(conn)
-            if migration_required:
-                return []
-            counts, active_keys = permits.dispatch_usage(conn)
+        from config.concurrency import POLICY_KEYS, policy_values
+        (raw, _revision), (counts, active_keys) = admission_work.dispatch_snapshot(POLICY_KEYS)
+        values = policy_values(raw if raw is not None else {})
+        if raw is not None and "CONCURRENCY_POLICY_REVISION" not in raw:
+            return []
     except concurrency.ConcurrencyPolicyError:
         raise
     except Exception as exc:
@@ -134,14 +132,11 @@ def dispatch_candidates(jobs: list[dict], *, in_flight=(), limit: int) -> list[d
 
 def try_admit_job(job: Mapping):
     """许可与 legacy pending→running 使用同一事务，worker 不再二次抢占。"""
-    records.init()
+    admission_store.initialize()
     job_id = int(job["id"])
 
     def claim(conn, execution_id):
-        if not db.claim_job_for_execution(job_id, execution_id=execution_id, conn=conn):
-            return None
-        records.patch_row(records.JOBS, job_id, {"concurrency_blocked_by": []}, conn=conn)
-        return records.get_row(records.JOBS, job_id, conn=conn)
+        return conn.claim_registration(job_id, execution_id=execution_id, repository=db)
 
     batch = str(job.get("batch_id") or job_id)
     result = concurrency.try_admit_and_claim(
@@ -153,7 +148,7 @@ def try_admit_job(job: Mapping):
     )
     reasons = list(result.blocked_by)
     if result.context is None and reasons != list(job.get("concurrency_blocked_by") or []):
-        db._patch_job(job_id, {"concurrency_blocked_by": reasons})
+        admission_store.record_blocked_reasons(job_id, reasons)
     return result
 
 
@@ -168,12 +163,7 @@ def verify_job_execution(job_id: int) -> bool:
 
 def _rollback_unstarted_job(job_id: int, execution_id: str) -> bool:
     """Only this generation's not-yet-invoked callback may return to pending."""
-    changed = records.claim_row(
-        records.JOBS, int(job_id),
-        changes={"status": "pending", "execution_id": None, "started_at": None},
-        guard='"status" = %s AND "execution_id" = %s',
-        guard_params=("running", str(execution_id)),
-    )
+    changed = admission_store.rollback_unstarted_job(job_id, execution_id)
     if changed:
         db._sync_operation_job(int(job_id))
     return changed

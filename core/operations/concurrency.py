@@ -33,6 +33,7 @@ from core.operations.permit_lifecycle import (
     validate_execution,
 )
 from core.storage.operations import permits
+from core.storage.operations.admission_work import admission_scope
 
 
 active_execution_keys = permits.active_execution_keys

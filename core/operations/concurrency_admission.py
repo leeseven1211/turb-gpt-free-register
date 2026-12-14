@@ -15,7 +15,7 @@ from core.operations.concurrency_policy import (
     resolve_admission_class,
 )
 from core.operations.execution_context import AdmissionResult, ExecutionContext
-from core.storage.operations import permits
+from core.storage.operations import permits, admission_work
 
 
 def observe_waiting_many(requests: list[dict], *, prepare_scopes=None) -> list[AdmissionResult]:
@@ -41,7 +41,7 @@ def observe_waiting_many(requests: list[dict], *, prepare_scopes=None) -> list[A
             result.append((scopes,revision,["concurrency_policy_migration_required"] if migration_required else []))
         return result
     try:
-        results = permits.observe_waiting_many(normalized, policy=policies)
+        results = admission_work.observe_waiting_many(normalized, policy=policies)
     except ConcurrencyPolicyError:
         raise
     except Exception as exc:
@@ -107,7 +107,7 @@ def try_admit_and_claim(*, execution_key: str, task_type: str,
             if not scoped_claim_allowed():
                 return AdmissionResult(blocked_by=("runtime_not_ready",))
             try:
-                result = permits.try_admit(execution_key=str(execution_key), task_type=classification.key,
+                result = admission_work.try_admit(execution_key=str(execution_key), task_type=classification.key,
                                            execution_id=execution_id, run_id=run_id, batch_key=str(batch_key or ""),
                                            owner=owner, metadata=dict(metadata or {}), policy=policy, claim=guarded_claim)
             except ConcurrencyPolicyError:

@@ -109,11 +109,11 @@ def order_dispatch_candidates(runs: list[dict]) -> list[dict]:
     return sorted(runs, key=rank)
 
 
-def _policy(conn) -> tuple[dict[str, int], int, bool]:
+def _policy(conn=None) -> tuple[dict[str, int], int, bool]:
     from config.concurrency import POLICY_KEYS, policy_values
-    from core.storage import runtime_config
+    from core.storage.operations.admission_work import policy_snapshot
 
-    raw, revision = runtime_config.read_snapshot(conn=conn, keys=POLICY_KEYS)
+    raw, revision = policy_snapshot(conn=conn, keys=POLICY_KEYS)
     try:
         values = policy_values(raw if raw is not None else {})
     except (TypeError, ValueError) as exc:

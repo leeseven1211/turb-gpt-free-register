@@ -1,0 +1,115 @@
+"""执行许可回调只获得明确领域能力，原始连接仅在此层持有。"""
+from core.storage.operations import permits, admission_reads, runtime
+from core.storage import runtime_config
+
+
+class AdmissionWork:
+    def __init__(self, connection):
+        self.__connection = connection
+
+    def _invalidate(self):
+        self.__connection = None
+
+    def email_import_scope(self, batch_id):
+        from core.storage.email.butler_import_work import EmailImportWork
+        return EmailImportWork(self.__connection, batch_id)
+
+    def active_execution_keys(self, *, prefix=None):
+        return permits.active_execution_keys(prefix=prefix, conn=self.__connection)
+
+    def policy_snapshot(self, keys):
+        return runtime_config.read_snapshot(conn=self.__connection, keys=keys)
+
+    def managed_batch_limit(self, run_id):
+        return admission_reads.read_managed_batch_limit(self.__connection, run_id)
+
+    def managed_batch_limits(self, run_ids):
+        return admission_reads.read_managed_batch_limits(self.__connection, run_ids)
+
+    def claim_operation(self, run_id, *, execution_id, worker_pid, repository=runtime):
+        return repository.claim_run(run_id, execution_id=execution_id, worker_pid=worker_pid,
+                                    conn=self.__connection)
+
+    def claim_dependency(self, dependency_id, *, initialize=False, repository=runtime):
+        return repository.claim_task_dependency(dependency_id, initialize=initialize, conn=self.__connection)
+
+    def claim_registration(self, job_id, *, execution_id, repository=None):
+        from core.storage import records
+        from core.storage.registration import job_status
+        claim = repository.claim_job_for_execution if repository is not None else job_status.claim_job_for_execution
+        if not claim(job_id, execution_id=execution_id, conn=self.__connection):
+            return None
+        records.patch_row(records.JOBS, job_id, {'concurrency_blocked_by': []}, conn=self.__connection)
+        return records.get_row(records.JOBS, job_id, conn=self.__connection)
+
+    def account_tail_isolated(self, ticket, **kwargs):
+        from core.storage.operations import settlements
+        return settlements.account_tail_isolated(ticket, **kwargs, conn=self.__connection)
+
+
+def admission_work(value):
+    return value if isinstance(value, AdmissionWork) else AdmissionWork(value)
+
+
+def observe_waiting_many(requests, *, policy):
+    return permits.observe_waiting_many(requests, policy=lambda connection: _callback(policy, connection))
+
+
+def try_admit(*, policy, claim, **kwargs):
+    return permits.try_admit(**kwargs, policy=lambda connection: _callback(policy, connection),
+        claim=lambda connection, execution_id: _callback(claim, connection, execution_id))
+
+
+def policy_snapshot(*, conn=None, keys):
+    if conn is not None:
+        return admission_work(conn).policy_snapshot(keys)
+    return runtime_config.read_snapshot(keys=keys)
+
+
+def read_policy_snapshot(keys):
+    from core.storage import postgres
+    with postgres.connect() as connection:
+        return AdmissionWork(connection).policy_snapshot(keys)
+
+
+def operation_batch_worker_limit(batch_id):
+    from core.storage import postgres
+    with postgres.connect() as connection:
+        return admission_reads.operation_batch_worker_limit(connection, batch_id)
+
+
+def account_tail_isolated(ticket, *, conn=None, **kwargs):
+    from core.storage.operations import settlements
+    if conn is None:
+        return settlements.account_tail_isolated(ticket, **kwargs)
+    return admission_work(conn).account_tail_isolated(ticket, **kwargs)
+
+
+def dispatch_snapshot(keys):
+    from core.storage import postgres
+    permits.ensure_tables()
+    with postgres.connect() as connection:
+        snapshot = AdmissionWork(connection).policy_snapshot(keys)
+        usage = permits.dispatch_usage(connection)
+        return snapshot, usage
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def admission_scope():
+    with permits.admission_transaction() as connection:
+        work = AdmissionWork(connection)
+        try:
+            yield work
+        finally:
+            work._invalidate()
+
+
+def _callback(callback, connection, *args):
+    work = AdmissionWork(connection)
+    try:
+        return callback(work, *args)
+    finally:
+        work._invalidate()

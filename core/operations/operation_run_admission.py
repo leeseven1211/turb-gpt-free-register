@@ -39,9 +39,7 @@ def _operation_admission_arguments(run: Mapping[str, Any], capacity_handler=None
         batch_limit = None
         fixed_scopes = tuple(extra_scopes)
         def managed_scopes(conn):
-            from core.storage.operations.admission_reads import read_managed_batch_limit
-
-            managed = read_managed_batch_limit(conn, int(run["id"]))
+            managed = conn.managed_batch_limit(int(run["id"]))
             if managed is None:
                 raise concurrency.ConcurrencyPolicyError("bulk_ownership_missing", "批量执行归属缺失，暂停新准入")
             return [*fixed_scopes, {"kind": "batch", "key": f"operation:{managed['batch_id']}", "limit": int(managed["desired_workers"])}]
@@ -62,8 +60,8 @@ def admit_operation_run(run: Mapping[str, Any], capacity_handler=None):
 
     return concurrency.try_admit_and_claim(
         **_operation_admission_arguments(run,capacity_handler),
-        claim=lambda conn,execution_id: task_gateway._operation().claim_run(
-            int(run["id"]),execution_id=execution_id,worker_pid=os.getpid(),conn=conn),
+        claim=lambda conn,execution_id: conn.claim_operation(
+            int(run["id"]),execution_id=execution_id,worker_pid=os.getpid(),repository=task_gateway._operation()),
     )
 
 
@@ -76,9 +74,7 @@ def observe_operation_runs(runs: list[Mapping[str, Any]], capacity_handlers=None
     def prepare_scopes(conn):
         if not managed_ids:
             return {}
-        from core.storage.operations.admission_reads import read_managed_batch_limits
-
-        limits = read_managed_batch_limits(conn, managed_ids)
+        limits = conn.managed_batch_limits(managed_ids)
         result = {}
         for item in requests:
             if item["run_id"] not in managed_ids:
