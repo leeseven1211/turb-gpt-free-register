@@ -1,12 +1,13 @@
 # sentinel-rs 本地 WebUI
 
-给 `sentinel-rs register` 套的一层**本地网页控制台**。单文件 `app.py`，只用 Python 标准库
+给 `sentinel-rs register` 套的一层**本地网页控制台**。入口 `app.py`，只用 Python 标准库
 （`http.server` / `sqlite3` / `subprocess` / `threading` / `json` / `urllib`），
 不引任何 pip 依赖、不引任何 CDN，断网也能用。
 
 ```
 webui/
-├─ app.py              # 全部后端 + 内嵌的 HTML/CSS/JS（单文件）
+├─ app.py              # 入口和兼容导出；其他 sentinel_ui_*.py 按职责实现后端
+├─ index.html          # 原页面 HTML/CSS/JS
 ├─ README.md           # 本文件
 └─ webui_config.json   # 首次启动自动生成，UI 的「保存配置」写这里
 ```
@@ -54,7 +55,7 @@ sentinel-rs 注册控制台（本地 WebUI）
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/` | 页面（单文件 HTML，内嵌 CSS/JS） |
+| GET | `/` | 页面（静态 HTML，内嵌 CSS/JS） |
 | GET | `/api/config` | 读配置 |
 | POST | `/api/config` | 写配置（非法值自动钳制：count≥1、proxy_mode 只认 none/single/file） |
 | POST | `/api/start` | 启动注册，返回 `{ok, pid}` 或 `{ok:false, error}`；body 可带配置（先存再启动） |
@@ -119,3 +120,12 @@ sentinel-rs 注册控制台（本地 WebUI）
 
 文件里只有**路径**默认值，没有任何邮箱内容、代理口令或 token —— 凭据始终留在
 你自己的清单文件和数据库里。
+
+## 独立交付
+
+在完整 Turb 仓库根目录执行 `python tools/maintenance/package_native_webui.py --output <新交付目录>`。
+命令只复制固定 WebUI 源码清单，以及唯一的 `core/storage/native_webui.py` 标准库只读实现；
+不复制配置、清单、数据库、日志或凭据。把导出目录的 `webui/` 与 `core/` 放在独立
+`sentinel-rs` 目录下，再按原方式执行 `python webui/app.py`。完整 checkout 可以直接执行，
+不需要先导出。SQLite 仍只用于原生内核的本地交付文件，所有读取保持 `mode=ro`，
+注册写入和内核调用参数不变。

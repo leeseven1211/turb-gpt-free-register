@@ -92,23 +92,11 @@ def migrate_release(root: Path, roles: dict, *, timeout: float) -> dict:
 def _run_in_service_environment(root, stage, action, expected, probe_source=None):
     # -I 排除部署 shell 的 PYTHONPATH；业务模块只从已选定的目标代码载入。
     sys.path.insert(0, str(root))
-    from config.env_loader import ensure_loaded
-    from core.storage.operations.permits import _settlement_domain
-
-    ensure_loaded()
-    domain = _settlement_domain()
-    if not domain.database_url:
-        raise MigrationError("diagnostic_migration_database_missing")
     probe = {"__name__": "deployment_storage_probe"}
     exec(compile(probe_source or _storage_probe_source(), "<deployment-storage-probe>", "exec"), probe)
-    identity = probe["connected_identity"](domain)
-    if stage == "domain":
-        print(json.dumps({"domain": identity}))
-        return
-    if identity != expected:
-        raise SystemExit(3)
-    if stage == "idle":
-        print(json.dumps(probe["local_idle"](domain)))
+    result = probe["service_facts"](stage, expected)
+    if stage in {"domain", "idle"}:
+        print(json.dumps(result))
         return
     if stage not in MIGRATIONS or action not in {"apply", "verify"}:
         raise MigrationError("diagnostic_migration_action_invalid")

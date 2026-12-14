@@ -27,7 +27,7 @@ def main(argv=None):
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
     from config.env_loader import ensure_loaded
     ensure_loaded()
-    from core.storage import postgres
+    from core.storage.lifecycle import close
     from core.storage.maintenance.runtime_probe import read_worker_status
     expected={'instance_id':args.instance_id,'release':args.release}
     if args.pid:expected['pid']=args.pid
@@ -37,6 +37,6 @@ def main(argv=None):
         result=evaluate_worker(record,expected,revision)
     except Exception:
         result={'ok':False,'status':'not_ready','error_code':'runtime_probe_unavailable'}
-    finally:postgres.close_pools()
+    finally:close()
     print(json.dumps(result,ensure_ascii=False));return 0 if result['ok'] else 1
 if __name__=='__main__':raise SystemExit(main())

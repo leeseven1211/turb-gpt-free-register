@@ -46,6 +46,24 @@ def local_idle(domain):
                 "counts": counts, "permits": permits, "leases": cur.fetchone()["n"]}
 
 
+def service_facts(stage, expected):
+    """兼容旧 checkout：仅从现役模块取得存储域，探针实现随载荷传递。"""
+    from config.env_loader import ensure_loaded
+    from core.storage.operations.permits import _settlement_domain
+    ensure_loaded()
+    domain = _settlement_domain()
+    if not domain.database_url:
+        raise RuntimeError("diagnostic_migration_database_missing")
+    identity = connected_identity(domain)
+    if stage == "domain":
+        return {"domain": identity}
+    if identity != expected:
+        raise SystemExit(3)
+    if stage == "idle":
+        return local_idle(domain)
+    return None
+
+
 def oracle_probe(expected):
     sys.path.insert(0, str(Path.cwd()))
     from config.env_loader import ensure_loaded

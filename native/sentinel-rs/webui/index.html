@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sentinel-rs 注册控制台</title>
+<style>
+:root{
+  --bg:#0e1014; --panel:#161a22; --panel2:#1c2230; --bd:#2a3140;
+  --fg:#e7eaf0; --muted:#8c95a8; --acc:#4c8dff; --acc2:#2f6fe0;
+  --ok:#3fbf7f; --bad:#ff6b6b; --warn:#ffcf5c;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);
+  font-family:-apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  font-size:14px;line-height:1.5}
+h1{font-size:18px;margin:0;letter-spacing:.5px}
+h2{font-size:13px;margin:0 0 10px;color:var(--muted);font-weight:600;
+  letter-spacing:1px;text-transform:uppercase}
+a{color:var(--acc)}
+header{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,#12151c,#0e1014);
+  border-bottom:1px solid var(--bd);padding:12px 16px 10px}
+.hrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{width:10px;height:10px;border-radius:50%;background:var(--acc);
+  box-shadow:0 0 10px var(--acc)}
+.badges{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.badge{display:flex;flex-direction:column;min-width:74px;padding:5px 10px;
+  background:var(--panel);border:1px solid var(--bd);border-radius:8px}
+.badge .k{font-size:11px;color:var(--muted)}
+.badge .v{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.v.ok{color:var(--ok)} .v.bad{color:var(--bad)} .v.acc{color:var(--acc)}
+main{padding:14px 16px 40px;display:grid;gap:14px;min-width:0;
+  grid-template-columns:minmax(330px,430px) minmax(0,1fr)}
+.panel{background:var(--panel);border:1px solid var(--bd);border-radius:12px;padding:14px;
+  min-width:0}
+.panel.span{grid-column:1/-1}
+label.field{display:block;margin-bottom:10px;min-width:0}
+label.field > span{display:block;font-size:12px;color:var(--muted);margin-bottom:4px;
+  overflow-wrap:anywhere}
+input[type=text],input[type=number],select{width:100%;min-width:0;padding:7px 9px;
+  border-radius:8px;background:var(--panel2);color:var(--fg);border:1px solid var(--bd);
+  font-family:inherit;font-size:13px}
+input[type=text]:focus,input[type=number]:focus,select:focus{
+  outline:none;border-color:var(--acc)}
+input[type=text]{font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:12px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.two > *{min-width:0}
+.radios{display:flex;flex-direction:column;gap:6px;margin:2px 0 10px}
+.radios label{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
+.checks{display:flex;flex-direction:column;gap:8px;margin:4px 0 12px}
+.checks label{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
+input[type=checkbox],input[type=radio]{accent-color:var(--acc);width:15px;height:15px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button{font-family:inherit;font-size:13px;padding:8px 14px;border-radius:8px;
+  border:1px solid var(--bd);background:var(--panel2);color:var(--fg);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--acc);border-color:var(--acc);color:#08111f;font-weight:600}
+button.primary:hover:not(:disabled){background:#6ba0ff}
+button.danger{background:#3a1d22;border-color:#5b2b33;color:#ffb3b3}
+button.danger:hover:not(:disabled){background:#571f28;color:#fff}
+.hint{font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.6}
+.banner{display:none;margin:0 0 12px;padding:9px 12px;border-radius:8px;font-size:13px;
+  border:1px solid #5b2b33;background:#2a1a1e;color:#ffb3b3;white-space:pre-wrap}
+.banner.show{display:block}
+.banner.info{border-color:#2b4a5b;background:#16222a;color:#a8d8ee}
+.logbox{height:420px;overflow:auto;background:#0a0c10;border:1px solid var(--bd);
+  border-radius:10px;padding:10px 12px;
+  font-family:ui-monospace,Consolas,"Courier New",monospace;font-size:12px;
+  line-height:1.45;white-space:pre-wrap;word-break:break-all}
+.logbox .ln{color:#c9d1de}
+.logbox .ln.ok{color:var(--ok)}
+.logbox .ln.bad{color:var(--bad)}
+.logbox .ln.warn{color:var(--warn)}
+.logbox .ln.sys{color:var(--acc)}
+.logbox .ln.mut{color:#5f6980}
+.statline{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);
+  margin-bottom:10px}
+.statline b{color:var(--fg);font-variant-numeric:tabular-nums}
+.tablewrap{overflow:auto;border:1px solid var(--bd);border-radius:10px;max-height:460px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:7px 10px;text-align:left;border-bottom:1px solid #222a36;
+  white-space:nowrap}
+th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-weight:600;
+  z-index:1}
+tbody tr:hover{background:#1a2130}
+td.mono{font-family:ui-monospace,Consolas,monospace}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11.5px;
+  border:1px solid var(--bd);background:#20293a}
+.pill.registered{color:var(--ok);border-color:#2b5b43;background:#15261d}
+.pill.pending_otp{color:var(--warn);border-color:#5b4c2b;background:#262013}
+.pill.other{color:var(--muted)}
+.at-yes{color:var(--ok)} .at-no{color:#5f6980}
+.chk{font-family:ui-monospace,Consolas,monospace}
+.chk.s200{color:var(--ok)} .chk.s-bad{color:var(--bad)} .chk.s-odd{color:var(--warn)}
+.empty{color:var(--muted);padding:14px;font-size:12.5px}
+@media (max-width:900px){
+  main{grid-template-columns:minmax(0,1fr);padding:10px 10px 40px}
+  .panel.span{grid-column:auto}
+  .logbox{height:300px}
+  .badges{margin-left:0;width:100%}
+  .badge{flex:1 1 30%;min-width:0}
+}
+@media (max-width:520px){
+  header{padding:10px 12px}
+  h1{font-size:16px}
+  .badge{padding:4px 8px;min-width:0}
+  .badge .v{font-size:14px}
+  .btns button{flex:1 1 auto}
+  .radios label,.checks label{font-size:12.5px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <span class="logo"></span>
+    <h1>sentinel-rs 注册控制台</h1>
+    <div class="badges">
+      <div class="badge"><span class="k">状态</span><span class="v" id="st-state">已停止</span></div>
+      <div class="badge"><span class="k">成功</span><span class="v ok" id="st-ok">0</span></div>
+      <div class="badge"><span class="k">失败</span><span class="v bad" id="st-fail">0</span></div>
+      <div class="badge"><span class="k">已跑时长</span><span class="v" id="st-elapsed">0s</span></div>
+      <div class="badge"><span class="k">当前并发</span><span class="v acc" id="st-conc">-</span></div>
+      <div class="badge"><span class="k">总数</span><span class="v" id="st-total">-</span></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>配置</h2>
+    <div class="banner" id="banner"></div>
+    <div class="two">
+      <label class="field"><span>数量 -n</span>
+        <input type="number" id="cfg-count" min="1" step="1"></label>
+      <label class="field"><span>并发 -c</span>
+        <input type="number" id="cfg-concurrency" min="1" step="1"></label>
+    </div>
+    <label class="field"><span>邮箱清单路径 --email-file</span>
+      <input type="text" id="cfg-email-file" spellcheck="false"></label>
+
+    <div class="radios" id="proxy-radios">
+      <label><input type="radio" name="proxymode" value="none"> 不用代理（直连）</label>
+      <label><input type="radio" name="proxymode" value="single"> 单个代理 --proxy</label>
+      <label><input type="radio" name="proxymode" value="file"> 代理清单 --proxy-file</label>
+    </div>
+    <label class="field" id="wrap-proxy"><span>代理地址（host:port 或 scheme://user:pass@host:port）</span>
+      <input type="text" id="cfg-proxy" spellcheck="false" placeholder="socks5h://127.0.0.1:1080"></label>
+    <label class="field" id="wrap-proxy-file"><span>代理清单路径（每行 host:port:user:pass）</span>
+      <input type="text" id="cfg-proxy-file" spellcheck="false"></label>
+
+    <div class="two">
+      <label class="field"><span>OTP_MAX_WAIT（秒）</span>
+        <input type="number" id="cfg-otp-wait" min="1" step="1"></label>
+      <label class="field"><span>OTP_POLL_INTERVAL（秒）</span>
+        <input type="number" id="cfg-otp-poll" min="1" step="1"></label>
+    </div>
+
+    <div class="checks">
+      <label><input type="checkbox" id="cfg-insecure"> REG_MAIL_ALLOW_INSECURE=1（放行明文 http 取码地址）</label>
+      <label><input type="checkbox" id="cfg-2fa"> SENTINEL_ENABLE_2FA（注册后绑 TOTP）</label>
+      <label><input type="checkbox" id="cfg-live"> SENTINEL_LIVE_REGISTER=1（真实联网注册，会消耗邮箱）</label>
+    </div>
+
+    <div class="btns">
+      <button id="btn-save">保存配置</button>
+      <button class="primary" id="btn-start">开始注册</button>
+      <button class="danger" id="btn-stop">停止</button>
+    </div>
+    <div class="hint">
+      默认 dry-run（不联网、不消耗邮箱）。勾选 LIVE 且点「开始注册」才会真实建号。<br>
+      配置写入 <code>webui/webui_config.json</code>，重启后自动读回。
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>实时日志（stdout + stderr）</h2>
+    <div class="statline">
+      <span>进程 pid：<b id="st-pid">-</b></span>
+      <span>模式：<b id="st-mode">-</b></span>
+      <span>退出码：<b id="st-exit">-</b></span>
+      <span>日志行：<b id="st-lines">0</b></span>
+    </div>
+    <div class="logbox" id="logbox"><div class="ln mut">（还没有日志。点「开始注册」后这里会实时滚动。）</div></div>
+  </section>
+
+  <section class="panel span">
+    <h2>账号列表（data/sentinel-rs.db · accounts）</h2>
+    <div class="statline">
+      <span>总数：<b id="acc-total">-</b></span>
+      <span>registered：<b id="acc-registered">-</b></span>
+      <span>pending_otp：<b id="acc-pending">-</b></span>
+      <span>有 AT：<b id="acc-withat">-</b></span>
+      <span id="acc-note"></span>
+    </div>
+    <div class="btns" style="margin-bottom:10px">
+      <button id="btn-refresh">刷新</button>
+      <button id="btn-check">查活（有 AT 的账号）</button>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr>
+          <th>id</th><th>email</th><th>status</th><th>AT</th><th>创建时间</th><th>查活</th>
+        </tr></thead>
+        <tbody id="acc-body">
+          <tr><td colspan="6" class="empty">点「刷新」加载账号。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let logOffset = 0;
+let logPollTimer = null;
+let lastRunning = null;
+let checkBusy = false;
+
+function fmtElapsed(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  if (h > 0) return h + "h" + String(m).padStart(2, "0") + "m" + String(s).padStart(2, "0") + "s";
+  if (m > 0) return m + "m" + String(s).padStart(2, "0") + "s";
+  return s + "s";
+}
+
+function fmtTime(ts) {
+  if (!ts) return "—";
+  try {
+    const d = new Date(ts * 1000);
+    if (isNaN(d.getTime())) return "—";
+    const p = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " +
+           p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  } catch (e) { return "—"; }
+}
+
+async function api(path, options) {
+  const resp = await fetch(path, options);
+  const text = await resp.text();
+  if (!text) return {};
+  try { return JSON.parse(text); }
+  catch (e) { return { ok: false, error: "响应不是 JSON：" + text.slice(0, 200) }; }
+}
+
+function showBanner(msg, isInfo) {
+  const el = $("banner");
+  if (!msg) { el.className = "banner"; el.textContent = ""; return; }
+  el.className = "banner show" + (isInfo ? " info" : "");
+  el.textContent = msg;
+}
+
+// ── 配置 ────────────────────────────────────────────────
+function proxyMode() {
+  const el = document.querySelector('input[name="proxymode"]:checked');
+  return el ? el.value : "none";
+}
+
+function syncProxyVisibility() {
+  const mode = proxyMode();
+  $("wrap-proxy").style.display = mode === "single" ? "block" : "none";
+  $("wrap-proxy-file").style.display = mode === "file" ? "block" : "none";
+}
+
+function readForm() {
+  return {
+    count: parseInt($("cfg-count").value || "1", 10),
+    concurrency: parseInt($("cfg-concurrency").value || "1", 10),
+    email_file: $("cfg-email-file").value.trim(),
+    proxy_mode: proxyMode(),
+    proxy: $("cfg-proxy").value.trim(),
+    proxy_file: $("cfg-proxy-file").value.trim(),
+    mail_allow_insecure: $("cfg-insecure").checked,
+    enable_2fa: $("cfg-2fa").checked,
+    otp_max_wait: parseInt($("cfg-otp-wait").value || "600", 10),
+    otp_poll_interval: parseInt($("cfg-otp-poll").value || "3", 10),
+    live: $("cfg-live").checked
+  };
+}
+
+function fillForm(cfg) {
+  $("cfg-count").value = cfg.count;
+  $("cfg-concurrency").value = cfg.concurrency;
+  $("cfg-email-file").value = cfg.email_file || "";
+  const mode = cfg.proxy_mode || "none";
+  document.querySelectorAll('input[name="proxymode"]').forEach((el) => {
+    el.checked = el.value === mode;
+  });
+  $("cfg-proxy").value = cfg.proxy || "";
+  $("cfg-proxy-file").value = cfg.proxy_file || "";
+  $("cfg-insecure").checked = !!cfg.mail_allow_insecure;
+  $("cfg-2fa").checked = !!cfg.enable_2fa;
+  $("cfg-live").checked = !!cfg.live;
+  $("cfg-otp-wait").value = cfg.otp_max_wait;
+  $("cfg-otp-poll").value = cfg.otp_poll_interval;
+  syncProxyVisibility();
+}
+
+async function loadConfig() {
+  const cfg = await api("/api/config");
+  if (cfg && cfg.error) { showBanner("读取配置失败：" + cfg.error); return; }
+  fillForm(cfg);
+}
+
+async function saveConfig(quiet) {
+  const cfg = await api("/api/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(readForm())
+  });
+  if (!cfg || cfg.error) {
+    showBanner("保存失败：" + ((cfg && cfg.error) || "未知错误"));
+    return null;
+  }
+  fillForm(cfg);
+  if (!quiet) { showBanner("配置已保存到 webui/webui_config.json", true); }
+  return cfg;
+}
+
+// ── 日志 ────────────────────────────────────────────────
+function classify(line) {
+  if (/明文\s*http|REG_MAIL_ALLOW_INSECURE|insecure/i.test(line)) return "warn";
+  if (/^\s*\[\d+\/\d+\]\s+OK\b|^注册完成:/.test(line)) return "ok";
+  if (/^\s*\[\d+\/\d+\]\s+(FAIL|JOIN-ERR)\b|^本次失败:/.test(line)) return "bad";
+  if (/^==|^--|^\$/.test(line)) return "sys";
+  return "";
+}
+
+function appendLines(lines) {
+  if (!lines || !lines.length) return;
+  const box = $("logbox");
+  const placeholder = box.querySelector(".mut");
+  if (placeholder && box.children.length === 1) box.textContent = "";
+  const frag = document.createDocumentFragment();
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  for (const line of lines) {
+    const div = document.createElement("div");
+    const cls = classify(line);
+    div.className = "ln" + (cls ? " " + cls : "");
+    div.textContent = line.length ? line : " ";
+    frag.appendChild(div);
+  }
+  box.appendChild(frag);
+  while (box.children.length > 2600) box.removeChild(box.firstChild);
+  $("st-lines").textContent = box.children.length;
+  if (atBottom || lastRunning) box.scrollTop = box.scrollHeight;
+}
+
+async function pollLog() {
+  const data = await api("/api/log?offset=" + logOffset);
+  if (!data || typeof data.lines === "undefined") return;
+  if (data.dropped) {
+    appendLines(["（太多日志，已丢弃 " + data.dropped + " 行）"]);
+  }
+  appendLines(data.lines);
+  logOffset = data.next || 0;
+}
+
+async function pollStatus() {
+  const st = await api("/api/status");
+  if (!st || typeof st.running === "undefined") return;
+  $("st-state").textContent = st.running ? "运行中" : "已停止";
+  $("st-state").className = "v " + (st.running ? "ok" : "");
+  $("st-ok").textContent = st.ok;
+  $("st-fail").textContent = st.fail;
+  $("st-elapsed").textContent = fmtElapsed(st.elapsed);
+  $("st-conc").textContent = st.running ? st.concurrency : (st.concurrency || "-");
+  $("st-total").textContent = st.total || "-";
+  $("st-pid").textContent = st.pid || "-";
+  $("st-mode").textContent = st.mode || "-";
+  $("st-exit").textContent = (st.exit_code === null || st.exit_code === undefined) ? "-" : st.exit_code;
+  $("btn-start").disabled = !!st.running;
+  $("btn-stop").disabled = !st.running;
+  if (lastRunning === true && st.running === false) { pollLog(); }
+  lastRunning = st.running;
+}
+
+function startPolling() {
+  if (logPollTimer) return;
+  logPollTimer = setInterval(async () => {
+    try { await pollLog(); await pollStatus(); } catch (e) { /* 网络抖动忽略 */ }
+  }, 1000);
+}
+
+async function refreshNow() {
+  try { await pollLog(); await pollStatus(); } catch (e) {}
+}
+
+// ── 开始 / 停止 ─────────────────────────────────────────
+async function startRun() {
+  showBanner("");
+  const cfg = await api("/api/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(readForm())
+  });
+  if (!cfg || cfg.error) { showBanner("启动前保存配置失败：" + ((cfg && cfg.error) || "未知")); return; }
+
+  const res = await api("/api/start", { method: "POST", body: "{}" });
+  if (!res || !res.ok) {
+    showBanner("启动失败：\n" + ((res && res.error) || "未知错误"));
+    return;
+  }
+  // 新进程：清空日志窗与游标
+  const box = $("logbox");
+  box.textContent = "";
+  logOffset = 0;
+  $("st-lines").textContent = "0";
+  showBanner("已启动（pid=" + res.pid + "），日志实时刷新中。", true);
+  startPolling();
+  await refreshNow();
+}
+
+async function stopRun() {
+  const res = await api("/api/stop", { method: "POST", body: "{}" });
+  if (!res || !res.ok) { showBanner("停止失败：" + ((res && res.error) || "未知错误")); return; }
+  showBanner("已发送终止（taskkill /T /F，pid=" + res.pid + "）。", true);
+  setTimeout(refreshNow, 400);
+}
+
+// ── 账号 ────────────────────────────────────────────────
+let accountsCache = [];
+
+function statusPill(status) {
+  const cls = (status === "registered" || status === "pending_otp") ? status : "other";
+  const span = document.createElement("span");
+  span.className = "pill " + cls;
+  span.textContent = status || "—";
+  return span;
+}
+
+function renderAccounts(list) {
+  accountsCache = list;
+  const body = $("acc-body");
+  body.textContent = "";
+  if (!list.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 6; td.className = "empty";
+    td.textContent = "库里还没有账号。";
+    tr.appendChild(td); body.appendChild(tr);
+  }
+  for (const acc of list) {
+    const tr = document.createElement("tr");
+    tr.dataset.email = acc.email;
+
+    const tdId = document.createElement("td");
+    tdId.className = "mono"; tdId.textContent = acc.id;
+    tr.appendChild(tdId);
+
+    const tdEmail = document.createElement("td");
+    tdEmail.className = "mono"; tdEmail.textContent = acc.email;
+    tr.appendChild(tdEmail);
+
+    const tdStatus = document.createElement("td");
+    tdStatus.appendChild(statusPill(acc.status));
+    tr.appendChild(tdStatus);
+
+    const tdAt = document.createElement("td");
+    tdAt.className = acc.has_at ? "at-yes" : "at-no";
+    tdAt.textContent = acc.has_at ? "有" : "—";
+    tr.appendChild(tdAt);
+
+    const tdTime = document.createElement("td");
+    tdTime.className = "mono"; tdTime.textContent = fmtTime(acc.created_at);
+    tr.appendChild(tdTime);
+
+    const tdChk = document.createElement("td");
+    tdChk.className = "chk"; tdChk.dataset.chk = acc.email; tdChk.textContent = "—";
+    tr.appendChild(tdChk);
+
+    body.appendChild(tr);
+  }
+  const registered = list.filter((a) => a.status === "registered").length;
+  const pending = list.filter((a) => a.status === "pending_otp").length;
+  const withAt = list.filter((a) => a.has_at).length;
+  $("acc-total").textContent = list.length;
+  $("acc-registered").textContent = registered;
+  $("acc-pending").textContent = pending;
+  $("acc-withat").textContent = withAt;
+}
+
+async function loadAccounts() {
+  const data = await api("/api/accounts");
+  $("acc-note").textContent = "";
+  if (Array.isArray(data)) { renderAccounts(data); return; }
+  if (data && data.error) {
+    $("acc-note").textContent = "读取失败：" + data.error;
+    renderAccounts([]);
+    return;
+  }
+  renderAccounts([]);
+}
+
+function paintCheck(results) {
+  document.querySelectorAll("td[data-chk]").forEach((td) => {
+    const email = td.getAttribute("data-chk");
+    if (!Object.prototype.hasOwnProperty.call(results, email)) return;
+    const value = String(results[email]);
+    let cls = "chk";
+    if (value === "200") cls += " s200";
+    else if (/^(401|403)$/.test(value)) cls += " s-bad";
+    else if (/^\d{3}$/.test(value)) cls += " s-odd";
+    else cls += " s-bad";
+    td.textContent = value;
+    td.className = cls;
+  });
+}
+
+async function checkAlive() {
+  if (checkBusy) return;
+  checkBusy = true;
+  const btn = $("btn-check");
+  btn.disabled = true;
+  const old = btn.textContent;
+  btn.textContent = "查活中…";
+  $("acc-note").textContent = "逐个请求 chatgpt.com/backend-api/me（经 socks5-hostname），可能需要几十秒…";
+  try {
+    const res = await api("/api/check", { method: "POST", body: "{}" });
+    if (res && res._error) {
+      showBanner("查活失败：" + res._error);
+      $("acc-note").textContent = res._error;
+    } else if (res) {
+      paintCheck(res);
+      $("acc-note").textContent = "查活完成（目标 " + (res._targets || 0) +
+        " 个，socks5 " + (res._socks5 || "?") + "）。";
+    }
+  } catch (e) {
+    showBanner("查活请求异常：" + e);
+  } finally {
+    checkBusy = false;
+    btn.disabled = false;
+    btn.textContent = old;
+    pollLog();
+  }
+}
+
+// ── 绑定 ────────────────────────────────────────────────
+document.querySelectorAll('input[name="proxymode"]').forEach((el) => {
+  el.addEventListener("change", syncProxyVisibility);
+});
+$("btn-save").addEventListener("click", () => saveConfig(false));
+$("btn-start").addEventListener("click", () => startRun().catch((e) => showBanner("异常：" + e)));
+$("btn-stop").addEventListener("click", () => stopRun().catch((e) => showBanner("异常：" + e)));
+$("btn-refresh").addEventListener("click", () => loadAccounts());
+$("btn-check").addEventListener("click", () => checkAlive());
+$("logbox").addEventListener("scroll", () => {});
+
+(async function boot() {
+  await loadConfig();
+  await pollStatus();
+  await loadAccounts();
+  try { await api("/api/log?offset=0").then((d) => {
+      if (d && d.lines) { logOffset = d.next || 0; appendLines(d.lines); }
+      if (d && d.running) startPolling();
+  }); } catch (e) {}
+  startPolling();
+})();
+</script>
+</body>
+</html>

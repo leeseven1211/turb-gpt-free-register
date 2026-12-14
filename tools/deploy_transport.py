@@ -41,6 +41,7 @@ files = {
     'tools/deploy.py': bundle['main'],
     'tools/deploy_oracle.py': bundle['oracle'],
     'core/storage/maintenance/deployment_probe.py': bundle['storage_probe'],
+    **bundle['storage_modules'],
     **bundle['tool_modules'],
 }
 written = []
@@ -148,6 +149,11 @@ def oracle_payload():
         "main": api.Path(api.__file__).read_text(encoding="utf-8"),
         "oracle": (api.ROOT / "tools/deploy_oracle.py").read_text(encoding="utf-8"),
         "storage_probe": (api.ROOT / "core/storage/maintenance/deployment_probe.py").read_text(encoding="utf-8"),
+        "storage_modules": {
+            "core/storage/maintenance/connection_target_probe.py": (
+                api.ROOT / "core/storage/maintenance/connection_target_probe.py"
+            ).read_text(encoding="utf-8"),
+        },
         "tool_modules": {
             f"tools/{name}.py": (api.ROOT / "tools" / f"{name}.py").read_text(encoding="utf-8")
             for name in tool_names
