@@ -2,38 +2,33 @@
 from __future__ import annotations
 from unittest.mock import patch
 from core.bulk_operations import adapters
-from core.storage import records
 from core.storage.operations import store
 from tests.storage_support import bulk_record_facts
 from tests.storage_support import native_retry_collection_scenario
 from tests.storage_support import native_retry_collection_facts as facts
 from tests.storage_support import native_retry_collection_work_facts as work_facts
 from tests.storage_support import bulk_lifecycle_facts as lifecycle
+from tests.storage_support import native_retry_transactions as tx, native_retry_mutations as mutations
+from tests.storage_support import native_retry_observation as observation
 
 
 class NativeRetryCollectionTestsPart2:
     def test_late_previous_run_update_does_not_reverse_the_existing_task_lock_order(self):
         from concurrent.futures import ThreadPoolExecutor
         import threading
-        from psycopg import Cursor
         originals, targets = self.ready_retries("twofa_setup", count=1)
         run_locked, task_locked = threading.Event(), threading.Event()
-        execute = Cursor.execute
 
         def late_previous_update():
             native_retry_collection_scenario.late_previous_update_database_1(originals, run_locked, task_locked)
 
-        def observed(cursor, query, params=None, **kwargs):
-            if "SELECT DISTINCT ON (task_id)" in str(query):
-                task_locked.set()
-            return execute(cursor, query, params, **kwargs)
 
         with ThreadPoolExecutor(max_workers=1) as pool:
             late = pool.submit(late_previous_update)
             self.assertTrue(run_locked.wait(10))
             try:
-                with store._connect() as conn, patch.object(Cursor, "execute", observed):
-                    receipts = adapters.submit_chunk(conn, targets, self.context("twofa_setup"))
+                with tx.scope(), observation.signal_latest_attempt_read(task_locked):
+                    receipts = tx.submit(targets, self.context("twofa_setup"))
             finally:
                 task_locked.set()
             late.result(timeout=10)
@@ -45,14 +40,9 @@ class NativeRetryCollectionTestsPart2:
         originals, targets = self.ready_retries("twofa_setup", count=1)
         parent = store.create_runtime_task(task_type="account_completion", account_id=None,
             email="parent@example.test", resource_family="completion_coordinator")
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"UPDATE {store._table('operation_runs')} SET status='partial_success' WHERE id=%s",
-                        (parent["run"]["id"],))
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='partial_success' WHERE id=%s",
-                        (parent["id"],))
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET parent_task_id=%s WHERE id=%s",
-                        (parent["id"], originals[0]["task_id"]))
-            receipt = adapters.submit_chunk(conn, targets, self.context("twofa_setup"))[0]
+        with tx.scope():
+            mutations.partial_parent(parent, original=originals[0])
+            receipt = tx.submit(targets, self.context("twofa_setup"))[0]
         self.assertEqual(receipt["disposition"], "created")
         current_parent = self.task_row(parent["id"])
         self.assertEqual(current_parent["status"], "waiting")
@@ -68,13 +58,9 @@ class NativeRetryCollectionTestsPart2:
             resource_family="registration_chain",
             data={"completion_handoff": {"task_id": originals[0]["task_id"],
                 "run_id": originals[0]["run_id"], "remaining_error": ""}})
-        with store._connect() as conn, conn.cursor() as cur:
-            cur.execute(f"""UPDATE {store._table('operation_runs')}
-                SET status='partial_success',source_id=%s WHERE id=%s""",
-                        (str(job_id), parent["run"]["id"]))
-            cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='partial_success' WHERE id=%s",
-                        (parent["id"],))
-            receipt = adapters.submit_chunk(conn, targets, self.context("password_setup"))[0]
+        with tx.scope():
+            mutations.partial_parent(parent, job_id=job_id)
+            receipt = tx.submit(targets, self.context("password_setup"))[0]
         self.assertEqual(receipt["disposition"], "created", receipt)
         current_parent = self.task_row(parent["id"])
         self.assertEqual(current_parent["status"], "waiting")
@@ -83,16 +69,11 @@ class NativeRetryCollectionTestsPart2:
 
     def test_retry_uses_latest_attempt_even_when_selected_source_is_older(self):
         originals, targets = self.ready_retries("twofa_setup", count=1)
-        with store._connect() as conn:
-            second = adapters.submit_chunk(conn, targets, self.context("twofa_setup"))[0]
-            with conn.cursor() as cur:
-                cur.execute(f"""UPDATE {store._table('operation_runs')}
-                    SET status='failed',run_no=9,resource_family='prior_special_family'
-                    WHERE id=%s""", (second["run_id"],))
-                cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='failed' WHERE id=%s",
-                            (originals[0]["task_id"],))
+        with tx.scope():
+            second = tx.submit(targets, self.context("twofa_setup"))[0]
+            mutations.ninth_attempt(originals[0]["task_id"], second["run_id"])
             latest_target = [{**targets[0], "target_round_id": 31001}]
-            third = adapters.submit_chunk(conn, latest_target, self.context("twofa_setup"))[0]
+            third = tx.submit(latest_target, self.context("twofa_setup"))[0]
         run = store.get_run(third["run_id"])
         self.assertEqual(third["task_id"], originals[0]["task_id"])
         self.assertEqual(third["disposition"], "created")
@@ -107,11 +88,7 @@ class NativeRetryCollectionTestsPart2:
 
         def submit():
             gate.wait(timeout=10)
-            with store._connect() as conn, conn.cursor() as cur:
-                # 与实际 submit_targets 相同：账号锁先于领域资格读取和 Task 锁。
-                cur.execute(f"SELECT id FROM {records._qualified(records.ACCOUNTS)} WHERE id=1 FOR UPDATE")
-                cur.fetchone()
-                return adapters.submit_chunk(conn, targets, self.context("twofa_setup"))[0]
+            return tx.locked_account_submit(targets, self.context("twofa_setup"))
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             left, right = pool.submit(submit), pool.submit(submit)
@@ -125,34 +102,23 @@ class NativeRetryCollectionTestsPart2:
             self.assertEqual([row["run_no"] for row in observed_1], [1, 2])
 
     def test_five_hundred_and_one_retries_split_all_recordset_writes(self):
-        import json
-        from psycopg import Cursor
         bulk_record_facts.seed_accounts( [
             {"id": index, "email": f"native-retry-{index}@example.test", "access_token": "isolated-at"}
             for index in range(101, 502)
         ])
         originals, targets = self.ready_retries("twofa_setup", count=501)
-        payload_sizes = []
-        execute = Cursor.execute
 
-        def measured(cursor, query, params=None, **kwargs):
-            if "jsonb_to_recordset" in str(query):
-                for parameter in params or ():
-                    if isinstance(parameter, str) and parameter.startswith("["):
-                        payload_sizes.append(len(json.loads(parameter)))
-            return execute(cursor, query, params, **kwargs)
 
-        with work_facts.transaction_1(), patch.object(Cursor, "execute", measured):
+        with work_facts.transaction_1(), observation.measure() as metrics:
             receipts = work_facts.five_hundred_and_one_retries_split_all_recordset_writes_work_1(targets, self.context("twofa_setup"))
         self.assertEqual(len(receipts), 501)
         self.assertEqual({row["disposition"] for row in receipts}, {"created"})
         self.assertEqual([row["task_id"] for row in receipts], [row["task_id"] for row in originals])
-        self.assertEqual(max(payload_sizes), 500)
-        self.assertIn(1, payload_sizes)
+        self.assertEqual(max(metrics.payload_sizes), 500)
+        self.assertIn(1, metrics.payload_sizes)
 
     def test_managed_retry_round_links_only_new_runs_and_emits_outbox_in_collection(self):
         import uuid
-        from psycopg import Cursor
         from core.storage.operations import bulk
         lifecycle.reset_bulk_readiness()
         lifecycle.initialize_bulk_store()
@@ -167,29 +133,19 @@ class NativeRetryCollectionTestsPart2:
                 selection_revision=1, operation_key="plan_check", parameters={}, config_revision="12",
                 max_concurrency=64)
             self.assertEqual(bulk.process_batch(batch["id"], adapters.submit_chunk, limit=100)["submitted"], 100)
-            with store._connect() as conn, conn.cursor() as cur:
-                cur.execute(f"UPDATE {store._table('operation_runs')} SET status='failed',completed_at=now()")
-                cur.execute(f"UPDATE {store._table('operation_tasks')} SET status='failed',completed_at=now()")
-                cur.execute(f"""UPDATE {store._table('operation_batch_target_rounds')}
-                    SET chain_state='closed',chain_closed_at=now() WHERE batch_id=%s""", (batch["id"],))
-                records.patch_rows_where_returning(records.ACCOUNTS, changes={"plan_check_status": "failed"},
-                    where="TRUE", params=(), conn=conn, id_only=True)
+            with tx.scope():
+                mutations.close_managed_round(batch["id"])
             bulk.project_pending()
             retry = bulk.create_round(batch["id"], request_key="collection-second-round",
                 source={"view": "current"}, selection={"kind": "result_filter", "outcomes": ["failed"]})
             bulk.freeze_round(retry["id"])
             bulk.materialize_targets(batch["id"], limit=100)
-            statements = []
-            execute = Cursor.execute
 
-            def measured(cursor, query, params=None, **kwargs):
-                statements.append(str(query))
-                return execute(cursor, query, params, **kwargs)
 
-            with patch.object(Cursor, "execute", measured):
+            with observation.measure() as metrics:
                 result = bulk.process_batch(batch["id"], adapters.submit_chunk, limit=100)
         self.assertEqual(result["submitted"], 100)
-        self.assertLessEqual(len(statements), 44, f"{len(statements)} SQL")
+        self.assertLessEqual(metrics.statement_count, 44, f"{metrics.statement_count} SQL")
         with facts.scope_1():
             observed_3 = facts.managed_retry_round_links_only_new_runs_and_emits_outbox_in_collection_facts_3()
             links = list(observed_3)

@@ -28,7 +28,7 @@ class SubmissionObservation:
             if re.match(rf'^update\s+{target}(?:\s|$)', statement) and re.search(r'\breturning\b', statement):
                 wildcard = bool(re.search(r'\breturning\s+(?:[\w.]+\.)?\*', statement))
                 self.claim_projections.append({
-                    "returns_all_columns": wildcard,
+                    "projection_features": ["all_columns"] if wildcard else [],
                     "returned_columns": [column.name for column in cursor.description],
                 })
             return result

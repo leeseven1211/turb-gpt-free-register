@@ -66,7 +66,7 @@ class BulkAdapterStoreTestsPart1:
                         self.assertEqual(row["data"]["live_check_queued_at"], account["live_check_queued_at"])
                     self.assertEqual(len(claim_queries), 1)
                     projection = claim_queries[0]
-                    self.assertFalse(projection["returns_all_columns"])
+                    self.assertNotIn("all_columns", projection["projection_features"])
                     self.assertEqual(projection["returned_columns"], ["id"])
                 if key == "plan_check":
                     self.assertEqual(row["data"]["timezone_offset_min"], "-")
