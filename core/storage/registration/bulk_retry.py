@@ -15,6 +15,7 @@ from core.storage.operations import common, schema
 from core.storage.operations import projection_orm as orm
 from core.storage.orm.operation_entities import OperationBatch as Batch
 from core.storage.registration.bulk_submission import _json
+from core.storage.registration import retry_history_reads
 
 
 @dataclass(frozen=True)
@@ -133,16 +134,8 @@ def admit(plans: list[RetryAdmission]) -> dict[int, tuple[dict, bool] | dict]:
             .with_for_update(key_share=True),
         )
         locked_jobs = {row["id"]: records.merge_row(records.JOBS, row) for row in _mapped_result.fetchall()}
-        cur.execute(f"""SELECT DISTINCT ON (root_job_id) * FROM {jobs}
-                       WHERE root_job_id=ANY(%s) AND status=ANY(%s) ORDER BY root_job_id,id""", (roots, list(_ACTIVE)))
-        active_children = {row['root_job_id']: records.merge_row(records.JOBS, row) for row in cur.fetchall()}
-        cur.execute(f"""SELECT COALESCE(root_job_id,id) AS root,
-                       MAX(CASE WHEN data->>'retry_attempt' ~ '^[0-9]{{1,9}}$'
-                                THEN (data->>'retry_attempt')::int ELSE 0 END) AS retry_no,
-                       array_agg(id) FILTER (WHERE status='success' AND root_job_id IS NOT NULL) AS succeeded
-                       FROM {jobs} WHERE id=ANY(%s) OR root_job_id=ANY(%s)
-                       GROUP BY COALESCE(root_job_id,id)""", (roots, roots))
-        history = {row['root']: row for row in cur.fetchall()}
+        active_children = retry_history_reads.active_children(cur, roots, _ACTIVE)
+        history = retry_history_reads.history(cur, roots)
         run_rows = _mapped.registration(
             cur,
             _mapped.select(

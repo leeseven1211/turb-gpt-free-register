@@ -5,7 +5,7 @@ from sqlalchemy import DateTime, cast, exists, literal
 from core.storage import postgres
 from core.storage.orm import closing_job_access as mapped
 from core.storage.orm.execution_entities import ExecutionPermit as Permit
-from core.storage.orm.runtime_access import runtime_session
+from core.storage.orm.runtime_access import change
 
 
 def ensure_queue_anchors(cur, batch_ids: list[int]) -> None:
@@ -35,6 +35,5 @@ def close_orphan_runs(cur, job_ids: list[int], now_iso: str) -> None:
                    mapped.and_(mapped.FactRun.status == 'running', ~permit)),
     )
     # 原许可表固定属于业务 schema；不随历史操作投影/结算领域切换。
-    with runtime_session(cur.connection, operation_schema=postgres.schema_name(),
-                         permit_schema=postgres.schema_name()) as session:
-        session.execute(statement, execution_options={'synchronize_session': False})
+    change(cur.connection, statement, operation_schema=postgres.schema_name(),
+           permit_schema=postgres.schema_name())

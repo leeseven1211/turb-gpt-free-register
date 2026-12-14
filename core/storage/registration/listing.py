@@ -12,11 +12,10 @@ from core.storage.registration.batch_listing import (
 )
 from core.storage.registration.list_projection import (
     _JOB_DISPLAY_STATUS,
-    _JOB_TABLE_DATA_SQL,
-    _PROGRESS_JOB_COLUMNS,
     _job_where,
 )
 from core.storage.registration.progress_reads import registration_log_bindings
+from core.storage.registration import listing_orm
 
 
 def _job_revision_fingerprint(rows: list[dict]) -> list[tuple]:
@@ -51,8 +50,6 @@ def list_jobs(request: PageRequest, *, progress_batch_id: str = "", view: str = 
         public_result_status_sql(_JOB_DISPLAY_STATUS, requested_status_expression="j.job_requested_status")
         if public_status else _JOB_DISPLAY_STATUS
     )
-    where, params = _job_where(request.filters, public_status=public_status)
-    clause = f" WHERE {' AND '.join(where)}" if where else ""
     from_sql = f" FROM {jobs} j LEFT JOIN {accounts} a ON a.id = j.account_id"
     raw_page = []
     facets = {}
@@ -62,32 +59,14 @@ def list_jobs(request: PageRequest, *, progress_batch_id: str = "", view: str = 
     with _connect() as conn, conn.cursor() as cur:
         if view == "batch":
             # 新建批次确认使用全局未完成数，不受表格筛选或所选批次影响。
-            cur.execute(
-                f"SELECT COUNT(*) AS total, MAX(updated_at) AS latest, "
-                f"COUNT(*) FILTER (WHERE status IN ('pending','running','stopping')) AS active, "
-                f"(SELECT to_regclass(%s)) AS operation_runs_relation FROM {jobs}",
-                (operation_runs_relation,),
+            aggregate = listing_orm.aggregate(
+                cur, filters=request.filters, public=public_status, batch=True, relation=operation_runs_relation,
             )
-            aggregate = cur.fetchone()
         else:
-            cur.execute(
-                f"SELECT COUNT(*) AS total, MAX(j.updated_at) AS latest, "
-                f"(SELECT to_regclass(%s)) AS operation_runs_relation{from_sql}{clause}",
-                (operation_runs_relation, *params),
+            aggregate = listing_orm.aggregate(
+                cur, filters=request.filters, public=public_status, batch=False, relation=operation_runs_relation,
             )
-            aggregate = cur.fetchone()
-            page_select = (
-                f"{_PROGRESS_JOB_COLUMNS}, ({_JOB_TABLE_DATA_SQL}) AS data, "
-                f"({display_status_sql}) AS projected_display_status"
-                if view == "table"
-                else f"j.*, ({display_status_sql}) AS projected_display_status"
-            )
-            cur.execute(
-                f"SELECT {page_select}{from_sql}{clause} "
-                "ORDER BY j.id DESC LIMIT %s OFFSET %s",
-                (*params, request.limit, request.offset),
-            )
-            raw_page = cur.fetchall()
+            raw_page = listing_orm.page(cur, request, public=public_status, table=view == 'table')
             if include_facets:
                 facet_where, facet_params = _job_where(
                     {key: value for key, value in request.filters.items() if key != "status"}, public_status=public_status)
