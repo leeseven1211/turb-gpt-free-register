@@ -3,6 +3,7 @@ from core import operation_task_store as store
 from core.storage.operations import permits
 from tests.operations.support_operation_store import OperationStoreFixture
 from tests.storage_support.orm_rows import mapped_operations, query_count
+from tests.storage_support import record_fixtures
 
 
 class OperationRuntimeOrmTests(OperationStoreFixture):
@@ -58,3 +59,36 @@ class OperationRuntimeOrmTests(OperationStoreFixture):
         self.assertIn('operation_runs', observed['write'])
         self.assertIn('operation_tasks', observed['write'])
         self.assertIn('account_operation_leases', observed['write'])
+
+    def test_claim_lease_heartbeat_and_terminal_share_mapped_entities(self):
+        account_id = record_fixtures.create_account({'email': 'lease@invalid.example'})
+        task = store.create_runtime_task(task_type='synthetic', account_id=account_id, email='lease@invalid.example')
+        permits.ensure_tables()
+        with mapped_operations() as observed:
+            run = store.claim_run(task['run']['id'], execution_id='synthetic-generation', worker_pid=123)
+            self.assertIsNotNone(run)
+            token = store.acquire_account_lease(account_id=account_id, run_id=run['id'])
+            self.assertTrue(token)
+            self.assertFalse(store.heartbeat_run(run['id'], 'stale-token'))
+            self.assertTrue(store.heartbeat_run(run['id'], token))
+            self.assertFalse(store.release_account_lease(run['id'], 'stale-token'))
+            result = store.finish_run(run['id'], status='success', execution_id='synthetic-generation', lease_token=token)
+            self.assertEqual(result['status'], 'success')
+            self.assertFalse(store.release_account_lease(run['id'], token))
+        for table in ('operation_runs', 'operation_tasks', 'operation_events', 'account_operation_leases'):
+            self.assertIn(table, observed['write'])
+
+    def test_batch_collection_submission_keeps_fixed_sql_and_idempotency(self):
+        from core.storage import postgres
+        specifications = [dict(task_type='synthetic', account_id=index + 100, email='bulk@invalid.example',
+            source_id=f'synthetic-source-{index}', data={'bulk_target_round_id': index + 1}) for index in range(4)]
+        with mapped_operations() as observed, query_count() as queries, postgres.connect() as connection:
+            first = store.create_runtime_tasks_many(specifications, conn=connection)
+            self.assertEqual(queries.count, 5)
+            again = store.create_runtime_tasks_many(specifications, conn=connection)
+            self.assertEqual(queries.count, 6)
+        self.assertEqual([row['task_id'] for row in first], [row['task_id'] for row in again])
+        self.assertTrue(all(row['reused'] for row in again))
+        self.assertEqual(observed['write'].count('operation_tasks'), 2)
+        self.assertEqual(observed['write'].count('operation_runs'), 1)
+        self.assertEqual(observed['write'].count('operation_events'), 1)

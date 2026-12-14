@@ -7,6 +7,7 @@ from core.storage.orm import runtime_access as entities
 from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
 from core.storage.orm.operation_runtime_entities import OperationDependency as Dependency
 from core.storage.orm.execution_entities import ExecutionPermit as Permit
+from core.storage.orm.legacy_task_entities import LegacyTask
 
 import logging
 from contextlib import nullcontext
@@ -78,11 +79,9 @@ def register_task_dependency(
                 Task.id == child_number, Task.source_system == child_system))
             child = entity_row
         elif child_system == "account_action_tasks" and child_number is not None:
-            cur.execute(
-                f"SELECT status, result_summary FROM {_common._table('account_action_tasks')} WHERE id=%s",
-                (child_number,),
-            )
-            child = cur.fetchone()
+            entity_row = entities.first(conn, select(LegacyTask.status, LegacyTask.result_summary).where(
+                LegacyTask.id == child_number))
+            child = entity_row
         else:
             entity_row = entities.first(conn, select(Task.status.label('task_status'), Run.status.label('run_status'),
                 Run.result_summary).outerjoin(Run, Run.id == Task.last_run_id).where(

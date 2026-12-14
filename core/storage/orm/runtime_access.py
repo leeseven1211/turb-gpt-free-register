@@ -45,3 +45,20 @@ def payload(value):
     """复用原事件/任务JSON脱敏规则；不把JSON文本作为字符串再编码。"""
     from core.storage.operations import common
     return json.loads(common._json(value))
+
+
+def recordset(values, *, text='', bigint='', json_fields=''):
+    """保留固定一份 JSONB 输入的集合操作，不膨胀为逐项 SQL 参数。"""
+    from sqlalchemy import BigInteger, Text, bindparam, column, func
+    from sqlalchemy.dialects.postgresql import JSONB
+    fields = [column(name, kind) for names, kind in
+              ((text, Text), (bigint, BigInteger), (json_fields, JSONB)) for name in names.split()]
+    return func.jsonb_to_recordset(bindparam('payload', values, type_=JSONB)).table_valued(
+        *fields).render_derived(name='s', with_types=True)
+
+
+def any_values(field, values):
+    """沿用数组绑定，集合大小不扩大 SQL 绑定参数数量。"""
+    from sqlalchemy import any_, bindparam
+    from sqlalchemy.dialects.postgresql import ARRAY
+    return field == any_(bindparam('keys', values, type_=ARRAY(field.type), unique=True))

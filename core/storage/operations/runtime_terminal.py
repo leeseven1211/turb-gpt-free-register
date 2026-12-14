@@ -1,5 +1,9 @@
 """写入原生任务终态及清理所属资源。"""
 from __future__ import annotations
+from sqlalchemy import BigInteger, cast, delete, extract, func, select, update
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task
+from core.storage.orm.operation_runtime_entities import AccountOperationLease as Lease, OperationResource as Resource
 
 from collections.abc import Mapping
 from contextlib import nullcontext
@@ -53,17 +57,10 @@ def finish_run(
     ).strip() or "任务被终止"
     idempotent = False
     with (_common._connect() if _settlement_conn is None else nullcontext(_settlement_conn)) as conn, conn.cursor() as cur, (bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)) if _settlement_conn is None else nullcontext(None)):
-        cur.execute(
-            f"""
-            SELECT r.*, t.task_type, t.parent_task_id, t.email_snapshot, t.trigger
-            FROM {_common._table('operation_runs')} r
-            JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-            WHERE r.id=%s
-            FOR UPDATE OF r
-            """,
-            (int(run_id),),
-        )
-        found = cur.fetchone()
+        entity_row = entities.first(conn, select(*entities.columns(Run), Task.task_type, Task.parent_task_id,
+            Task.email_snapshot, Task.trigger).join(Task, Task.id == Run.task_id).where(
+            Run.id == int(run_id)).with_for_update(of=Run))
+        found = entity_row
         if not found:
             raise LookupError("执行实例不存在")
         found = dict(found)
@@ -76,14 +73,9 @@ def finish_run(
         if execution_id and str(found.get("execution_id") or "") != str(execution_id):
             raise PermissionError("执行实例 fence 不匹配，拒绝覆盖其他 worker 的结果")
         if lease_token:
-            cur.execute(
-                f"""
-                SELECT 1 FROM {_common._table('account_operation_leases')}
-                WHERE run_id=%s AND lease_token=%s AND expires_at > now()
-                """,
-                (int(run_id), str(lease_token)),
-            )
-            if not cur.fetchone():
+            entity_row = entities.first(conn, select(Lease.run_id).where(Lease.run_id == int(run_id),
+                Lease.lease_token == str(lease_token), Lease.expires_at > func.now()))
+            if not entity_row:
                 raise PermissionError("账号 lease owner 不匹配，拒绝写入结果")
         if str(found.get("status") or "") in _common._TERMINAL_STATUSES:
             result = _common._row(found) or {}
@@ -162,27 +154,16 @@ def finish_run(
                 ).strip()
                 if specific_cause:
                     code = specific_cause
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_runs')}
-            SET status=%s,
-                cancel_requested_at=CASE WHEN %s IN ('cancelled', 'stopped')
-                    THEN COALESCE(cancel_requested_at, now()) ELSE cancel_requested_at END,
-                cancel_reason=CASE WHEN %s IN ('cancelled', 'stopped')
-                    THEN COALESCE(cancel_reason, %s) ELSE cancel_reason END,
-                completed_at=now(), heartbeat_at=now(), progress_stage='complete',
-                duration_ms=GREATEST(0, (EXTRACT(EPOCH FROM (now() - COALESCE(started_at, created_at))) * 1000)::BIGINT),
-                error_category=%s, error_code=%s, error_message=%s, result_summary=%s::jsonb,
-                data=data || %s::jsonb
-                WHERE id=%s RETURNING *
-                """,
-                (
-                    status_value, requested_terminal_status, requested_terminal_status,
-                    cancel_reason, category, code, error_message,
-                    _common._json(dependency_result), _common._json(failure_context), int(run_id),
-                ),
-            )
-            run = dict(cur.fetchone())
+            cancelled = requested_terminal_status in ('cancelled', 'stopped')
+            entity_row = entities.first(conn, update(Run).where(Run.id == int(run_id)).values(status=status_value,
+                cancel_requested_at=func.coalesce(Run.cancel_requested_at, func.now()) if cancelled else Run.cancel_requested_at,
+                cancel_reason=func.coalesce(Run.cancel_reason, cancel_reason) if cancelled else Run.cancel_reason,
+                completed_at=func.now(), heartbeat_at=func.now(), progress_stage='complete', duration_ms=func.greatest(
+                0, cast(extract('epoch', func.now() - func.coalesce(Run.started_at, Run.created_at)) * 1000, BigInteger)),
+                error_category=category, error_code=code, error_message=error_message,
+                result_summary=entities.payload(dependency_result), data=Run.data.op('||')(entities.payload(failure_context)),
+            ).returning(*entities.columns(Run)))
+            run = dict(entity_row)
             if diagnostic is not None:
                 from core.storage.operations.diagnostics import write_terminal_diagnostic_cur
 
@@ -195,41 +176,21 @@ def finish_run(
                 "cancelled": "cancelled",
                 "stopped": "cancelled",
             }.get(status_value, "failed")
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_tasks')}
-                SET status=%s, target_status=%s, current_stage='complete', updated_at=now(),
-                    completed_at=now(), error_category=%s, error_code=%s, error_message=%s,
-                    next_actions=%s::jsonb, data=data || %s::jsonb
-                WHERE id=%s AND last_run_id=%s
-                """,
-                (
-                    status_value, target_status, category, code, error_message,
-                    _common._json(
-                        [] if status_value in {"success", "deactivated"}
-                        else [{"action": "retry", "label": "重新执行"}]
-                    ),
-                    _common._json(failure_context),
-                    int(run["task_id"]), int(run_id),
-                ),
-            )
+            entities.change(conn, update(Task).where(Task.id == int(run["task_id"]), Task.last_run_id == int(run_id)).values(
+                status=status_value, target_status=target_status, current_stage='complete', updated_at=func.now(),
+                completed_at=func.now(), error_category=category, error_code=code, error_message=error_message,
+                next_actions=entities.payload([] if status_value in {"success", "deactivated"} else [{"action": "retry", "label": "重新执行"}]),
+                data=Task.data.op('||')(entities.payload(failure_context))))
             terminal_event_id, event_uuid = _insert_terminal_event(
                 cur, run, run_id=run_id, status_value=status_value, message=message,
                 error_message=error_message, category=category, code=code,
             )
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_resources')}
-                SET state='reconciliation_required',
-                    detail=detail || %s::jsonb
-                WHERE run_id=%s AND state='acquired'
-                """,
-                (_common._json({"terminal_run_status": status_value}), int(run_id)),
-            )
+            entities.change(conn, update(Resource).where(Resource.run_id == int(run_id), Resource.state == 'acquired').values(
+                state='reconciliation_required', detail=Resource.detail.op('||')(entities.payload({"terminal_run_status": status_value}))))
             if _settlement_conn is None:
-                cur.execute(f"DELETE FROM {_common._table('account_operation_leases')} WHERE run_id=%s", (int(run_id),))
+                entities.change(conn, delete(Lease).where(Lease.run_id == int(run_id)))
             elif lease_token:
-                cur.execute(f"DELETE FROM {_common._table('account_operation_leases')} WHERE run_id=%s AND lease_token=%s", (int(run_id), str(lease_token)))
+                entities.change(conn, delete(Lease).where(Lease.run_id == int(run_id), Lease.lease_token == str(lease_token)))
             if run.get("batch_id"):
                 _projection._refresh_batches(cur, [int(run["batch_id"])])
             result = _common._row(run) or {}

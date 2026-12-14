@@ -1,5 +1,10 @@
 """批次及集合任务提交和统计。"""
 from __future__ import annotations
+from sqlalchemy import and_, exists, func, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB, insert
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.operation_entities import OperationBatch as Batch, OperationRun as Run, OperationTask as Task, OperationEvent as Event
+from core.storage.orm.operation_runtime_entities import OperationBatchItem as BatchItem
 
 import json
 import uuid
@@ -19,20 +24,11 @@ def create_runtime_batch(
     _schema.init_operation_schema()
     batch_uuid = uuid.uuid4().hex
     with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            INSERT INTO {_common._table('operation_batches')} (
-                batch_uuid, source_system, source_id, batch_type, title, status,
-                requested_count, created_by, data
-            ) VALUES (%s, 'native_operations', %s, %s, %s, 'queued', %s, %s, %s::jsonb)
-            RETURNING *
-            """,
-            (
-                batch_uuid, batch_uuid, str(batch_type), _common._text(title, 240),
-                max(0, int(requested_count or 0)), str(trigger or "manual"), _common._json(data or {}),
-            ),
-        )
-        return _common._row(dict(cur.fetchone())) or {}
+        entity_row = entities.first(conn, insert(Batch).values(batch_uuid=batch_uuid, source_system='native_operations',
+            source_id=batch_uuid, batch_type=str(batch_type), title=_common._text(title, 240), status='queued',
+            requested_count=max(0, int(requested_count or 0)), created_by=str(trigger or "manual"),
+            data=entities.payload(data or {})).returning(*entities.columns(Batch)))
+        return _common._row(dict(entity_row)) or {}
 
 
 def create_runtime_tasks_many(specifications: list[dict], *, conn) -> list[dict]:
@@ -57,44 +53,49 @@ def create_runtime_tasks_many(specifications: list[dict], *, conn) -> list[dict]
             "event_uuid": uuid.uuid4().hex,
         })
     with conn.cursor() as cur:
-        cur.execute(f"""SELECT t.*,r.id AS owned_run_id FROM {_common._table('operation_tasks')} t
-          JOIN jsonb_to_recordset(%s::jsonb) AS s(source_system TEXT,source_id TEXT)
-            ON s.source_system=t.source_system AND s.source_id=t.source_id
-          LEFT JOIN {_common._table('operation_runs')} r ON r.id=t.last_run_id""", (json.dumps(rows, ensure_ascii=False),))
-        existing = {(row["source_system"], row["source_id"]): dict(row) for row in cur.fetchall()}
+        source = entities.recordset(rows, text='source_system source_id')
+        entity_rows = entities.rows(conn, select(*entities.columns(Task), Run.id.label('owned_run_id')).join(
+            source, and_(source.c.source_system == Task.source_system, source.c.source_id == Task.source_id)).outerjoin(
+            Run, Run.id == Task.last_run_id))
+        existing = {(row["source_system"], row["source_id"]): dict(row) for row in entity_rows}
         fresh = [row for row in rows if (row["source_system"], row["source_id"]) not in existing]
         created = {}
         if fresh:
             payload = json.dumps(fresh, ensure_ascii=False)
-            cur.execute(f"""INSERT INTO {_common._table('operation_tasks')}
-              (task_uuid,source_system,source_id,task_type,target_type,target_id,account_id,email_snapshot,
-               requested_action,status,target_status,current_stage,next_actions,trigger,data)
-              SELECT s.task_uuid,s.source_system,s.source_id,s.task_type,'account',s.account_id,s.account_id,s.email,
-                     s.task_type,'queued','pending','queued','[]'::jsonb,s.trigger,s.data
-              FROM jsonb_to_recordset(%s::jsonb) AS s(task_uuid TEXT,source_system TEXT,source_id TEXT,
-                task_type TEXT,account_id BIGINT,email TEXT,trigger TEXT,data JSONB)
-              RETURNING id,task_uuid,source_system,source_id""", (payload,))
-            tasks = {row["task_uuid"]: dict(row) for row in cur.fetchall()}
+            source = entities.recordset(json.loads(payload), text='task_uuid source_system source_id task_type email trigger',
+                bigint='account_id', json_fields='data')
+            entity_rows = entities.rows(conn, insert(Task).from_select([
+                'task_uuid', 'source_system', 'source_id', 'task_type', 'target_type', 'target_id', 'account_id',
+                'email_snapshot', 'requested_action', 'status', 'target_status', 'current_stage', 'next_actions', 'trigger', 'data',
+            ], select(source.c.task_uuid, source.c.source_system, source.c.source_id, source.c.task_type, literal('account'),
+                source.c.account_id, source.c.account_id, source.c.email, source.c.task_type, literal('queued'), literal('pending'),
+                literal('queued'), literal([], type_=JSONB), source.c.trigger, source.c.data), include_defaults=False,
+            ).returning(Task.id, Task.task_uuid, Task.source_system, Task.source_id))
+            tasks = {row["task_uuid"]: dict(row) for row in entity_rows}
             for row in fresh:
                 row["task_id"] = int(tasks[row["task_uuid"]]["id"])
             payload = json.dumps(fresh, ensure_ascii=False)
-            cur.execute(f"""INSERT INTO {_common._table('operation_runs')}
-              (run_uuid,task_id,run_no,source_system,source_id,status,account_id,resource_family,cancellation_token,log_file,data)
-              SELECT s.run_uuid,s.task_id,1,s.source_system,s.run_uuid,'queued',s.account_id,s.resource_family,s.cancellation_token,s.log_file,s.data
-              FROM jsonb_to_recordset(%s::jsonb) AS s(run_uuid TEXT,task_id BIGINT,source_system TEXT,
-                account_id BIGINT,resource_family TEXT,cancellation_token TEXT,log_file TEXT,data JSONB)
-              RETURNING id,task_id""", (payload,))
-            runs = {int(row["task_id"]): int(row["id"]) for row in cur.fetchall()}
+            source = entities.recordset(json.loads(payload), text='run_uuid source_system resource_family cancellation_token log_file',
+                bigint='task_id account_id', json_fields='data')
+            entity_rows = entities.rows(conn, insert(Run).from_select([
+                'run_uuid', 'task_id', 'run_no', 'source_system', 'source_id', 'status', 'account_id', 'resource_family',
+                'cancellation_token', 'log_file', 'data',
+            ], select(source.c.run_uuid, source.c.task_id, literal(1), source.c.source_system, source.c.run_uuid, literal('queued'),
+                source.c.account_id, source.c.resource_family, source.c.cancellation_token, source.c.log_file, source.c.data),
+                include_defaults=False).returning(Run.id, Run.task_id))
+            runs = {int(row["task_id"]): int(row["id"]) for row in entity_rows}
             for row in fresh:
                 row["run_id"] = runs[row["task_id"]]
                 created[(row["source_system"], row["source_id"])] = row
             payload = json.dumps(fresh, ensure_ascii=False)
-            cur.execute(f"""UPDATE {_common._table('operation_tasks')} t SET root_task_id=t.id,last_run_id=s.run_id
-              FROM jsonb_to_recordset(%s::jsonb) AS s(task_id BIGINT,run_id BIGINT) WHERE t.id=s.task_id""", (payload,))
-            cur.execute(f"""INSERT INTO {_common._table('operation_events')}
-              (event_uuid,task_id,run_id,source_system,source_id,level,stage,event_type,message,detail)
-              SELECT s.event_uuid,s.task_id,s.run_id,s.source_system,s.event_uuid,'INFO','queued','run.queued','任务已加入队列','{{}}'::jsonb
-              FROM jsonb_to_recordset(%s::jsonb) AS s(event_uuid TEXT,task_id BIGINT,run_id BIGINT,source_system TEXT)""", (payload,))
+            source = entities.recordset(json.loads(payload), bigint='task_id run_id')
+            entities.change(conn, update(Task).where(Task.id == source.c.task_id).values(root_task_id=Task.id, last_run_id=source.c.run_id))
+            source = entities.recordset(json.loads(payload), text='event_uuid source_system', bigint='task_id run_id')
+            entities.change(conn, insert(Event).from_select([
+                'event_uuid', 'task_id', 'run_id', 'source_system', 'source_id', 'level', 'stage', 'event_type', 'message', 'detail',
+            ], select(source.c.event_uuid, source.c.task_id, source.c.run_id, source.c.source_system, source.c.event_uuid,
+                literal('INFO'), literal('queued'), literal('run.queued'), literal('任务已加入队列'), literal({}, type_=JSONB)),
+                include_defaults=False))
         output = []
         for row in rows:
             identity = (row["source_system"], row["source_id"])
@@ -118,17 +119,9 @@ def refresh_runtime_batches(batch_ids: Iterable[int] | None = None) -> None:
 def mark_runtime_batch_empty(batch_id: int, *, status: str = "failed") -> None:
     _schema.init_operation_schema()
     with _common._connect() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_batches')}
-            SET status=%s, completed_at=now(),
-                skipped_count=GREATEST(skipped_count, requested_count)
-            WHERE id=%s AND NOT EXISTS (
-                SELECT 1 FROM {_common._table('operation_batch_items')} item WHERE item.batch_id=%s
-            )
-            """,
-            (str(status), int(batch_id), int(batch_id)),
-        )
+        occupied = exists(select(BatchItem.id).where(BatchItem.batch_id == int(batch_id)))
+        entities.change(conn, update(Batch).where(Batch.id == int(batch_id), ~occupied).values(
+            status=str(status), completed_at=func.now(), skipped_count=func.greatest(Batch.skipped_count, Batch.requested_count)))
 
 
 def set_runtime_batch_skipped(batch_id: int, skipped: list[dict]) -> None:
@@ -137,13 +130,6 @@ def set_runtime_batch_skipped(batch_id: int, skipped: list[dict]) -> None:
     safe_items = list(skipped or [])[:5000]
     with _common._connect() as conn, conn.cursor() as cur:
         _projection._lock_projection_batch(cur, int(batch_id))
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_batches')}
-            SET skipped_count=%s,
-                data=data || %s::jsonb
-            WHERE id=%s
-            """,
-            (len(safe_items), _common._json({"skipped": safe_items}), int(batch_id)),
-        )
+        entities.change(conn, update(Batch).where(Batch.id == int(batch_id)).values(skipped_count=len(safe_items),
+            data=Batch.data.op('||')(entities.payload({"skipped": safe_items}))))
         _projection._refresh_batches(cur, [int(batch_id)])

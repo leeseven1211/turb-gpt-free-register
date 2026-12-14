@@ -1,5 +1,11 @@
 """领取和延期已有执行代际。"""
 from __future__ import annotations
+from sqlalchemy import bindparam, delete, exists, func, literal_column, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from core.storage.orm import runtime_access as entities
+from core.storage.orm.execution_entities import ExecutionPermit as Permit
+from core.storage.orm.operation_entities import OperationRun as Run, OperationTask as Task, OperationEvent as Event
+from core.storage.orm.operation_runtime_entities import AccountOperationLease as Lease
 
 import uuid
 from collections.abc import Mapping
@@ -22,28 +28,20 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
     blocked_before_execution = False
     result: dict | None = None
     with (_common._connect() if conn is None else nullcontext(conn)) as conn, conn.cursor() as cur, bulk_execution.fact_update(bulk_fact_work(conn), int(run_id), claim=True):
-        cur.execute(
-            f"""
-            SELECT * FROM {_common._table('operation_runs')}
-            WHERE id=%s AND status='queued' AND cancel_requested_at IS NULL
-              AND (next_attempt_at IS NULL OR next_attempt_at <= now())
-            FOR UPDATE
-            """,
-            (int(run_id),),
-        )
-        run = cur.fetchone()
+        entity_row = entities.first(conn, select(*entities.columns(Run)).where(Run.id == int(run_id),
+            Run.status == 'queued', Run.cancel_requested_at.is_(None),
+            or_(Run.next_attempt_at.is_(None), Run.next_attempt_at <= func.now())).with_for_update())
+        run = entity_row
         if not run:
             return None
         account_id = int(run.get("account_id") or 0)
         if account_id:
             # 准入事务内核验账号互斥，不能认领后才在 worker 中等待账号资源。
-            cur.execute(f"""SELECT lease.run_id FROM {_common._table('account_operation_leases')} lease
-                WHERE lease.account_id=%s AND lease.resource_family=%s AND lease.run_id<>%s
-                  AND (lease.expires_at > now() OR EXISTS (
-                      SELECT 1 FROM {_common._permit_table()} p
-                      WHERE p.run_id=lease.run_id AND p.released_at IS NULL))""",
-                        (account_id, str(run.get("resource_family") or "openai_interactive"), int(run_id)))
-            if cur.fetchone():
+            occupied = exists(select(Permit.permit_id).where(Permit.run_id == Lease.run_id, Permit.released_at.is_(None)))
+            entity_row = entities.first(conn, select(Lease.run_id).where(Lease.account_id == account_id,
+                Lease.resource_family == str(run.get("resource_family") or "openai_interactive"), Lease.run_id != int(run_id),
+                or_(Lease.expires_at > func.now(), occupied)))
+            if entity_row:
                 from core.storage.operations.permits import ClaimUnavailable
 
                 raise ClaimUnavailable("account_busy")
@@ -57,77 +55,34 @@ def claim_run(run_id: int, *, execution_id: str, worker_pid: int, conn=None) -> 
             if account_id else None
         )
         if _common._account_is_deactivated(account):
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_runs')}
-                SET status='settling', execution_id=%s, worker_pid=%s,
-                    next_attempt_at=NULL,
-                    started_at=COALESCE(started_at, now()), heartbeat_at=now(), progress_stage='preflight'
-                WHERE id=%s AND status='queued'
-                """,
-                (str(execution_id), int(worker_pid), int(run_id)),
-            )
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_tasks')}
-                SET status='settling', current_stage='preflight', updated_at=now()
-                WHERE id=%s
-                """,
-                (int(run["task_id"]),),
-            )
+            entities.change(conn, update(Run).where(Run.id == int(run_id), Run.status == 'queued').values(
+                status='settling', execution_id=str(execution_id), worker_pid=int(worker_pid), next_attempt_at=None,
+                started_at=func.coalesce(Run.started_at, func.now()), heartbeat_at=func.now(), progress_stage='preflight'))
+            entities.change(conn, update(Task).where(Task.id == int(run["task_id"])).values(
+                status='settling', current_stage='preflight', updated_at=func.now()))
             blocked_before_execution = True
             if external_connection:
-                cur.execute(f"""SELECT r.*,t.task_type,t.email_snapshot,t.trigger,t.parent_task_id
-                    FROM {_common._table('operation_runs')} r JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-                    WHERE r.id=%s""", (int(run_id),))
-                result = _common._row(dict(cur.fetchone())) or {}
+                entity_row = entities.first(conn, select(*entities.columns(Run), Task.task_type, Task.email_snapshot,
+                    Task.trigger, Task.parent_task_id).join(Task, Task.id == Run.task_id).where(Run.id == int(run_id)))
+                result = _common._row(dict(entity_row)) or {}
                 result["_deactivated_before_execution"] = True
         else:
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_runs')}
-                SET status='running', execution_id=%s, worker_pid=%s,
-                    next_attempt_at=NULL,
-                    started_at=COALESCE(started_at, now()), heartbeat_at=now(), progress_stage='preflight'
-                WHERE id=%s AND status='queued' AND cancel_requested_at IS NULL
-                RETURNING *
-                """,
-                (str(execution_id), int(worker_pid), int(run_id)),
-            )
-            run = cur.fetchone()
+            entity_row = entities.first(conn, update(Run).where(Run.id == int(run_id), Run.status == 'queued',
+                Run.cancel_requested_at.is_(None)).values(status='running', execution_id=str(execution_id), worker_pid=int(worker_pid),
+                next_attempt_at=None, started_at=func.coalesce(Run.started_at, func.now()), heartbeat_at=func.now(),
+                progress_stage='preflight').returning(*entities.columns(Run)))
+            run = entity_row
             if not run:
                 return None
-            cur.execute(
-                f"""
-                UPDATE {_common._table('operation_tasks')}
-                SET status='running', current_stage='preflight', updated_at=now()
-                WHERE id=%s
-                """,
-                (int(run["task_id"]),),
-            )
+            entities.change(conn, update(Task).where(Task.id == int(run["task_id"])).values(
+                status='running', current_stage='preflight', updated_at=func.now()))
             event_uuid = uuid.uuid4().hex
-            cur.execute(
-                f"""
-                INSERT INTO {_common._table('operation_events')} (
-                    event_uuid, task_id, run_id, source_system, source_id,
-                    level, stage, event_type, message, detail
-                ) VALUES (%s,%s,%s,%s,%s,'INFO','queued','run.running','任务开始执行','{{}}'::jsonb)
-                """,
-                (
-                    event_uuid, int(run["task_id"]), int(run_id),
-                    str(run.get("source_system") or "native_operations"), event_uuid,
-                ),
-            )
-            cur.execute(
-                f"""
-                SELECT r.*, t.task_type, t.email_snapshot, t.trigger, t.parent_task_id
-                FROM {_common._table('operation_runs')} r
-                JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-                WHERE r.id=%s
-                """,
-                (int(run_id),),
-            )
-            result = _common._row(dict(cur.fetchone())) or {}
+            entities.change(conn, insert(Event).values(event_uuid=event_uuid, task_id=int(run["task_id"]), run_id=int(run_id),
+                source_system=str(run.get("source_system") or "native_operations"), source_id=event_uuid, level='INFO',
+                stage='queued', event_type='run.running', message='任务开始执行', detail={}))
+            entity_row = entities.first(conn, select(*entities.columns(Run), Task.task_type, Task.email_snapshot,
+                Task.trigger, Task.parent_task_id).join(Task, Task.id == Run.task_id).where(Run.id == int(run_id)))
+            result = _common._row(dict(entity_row)) or {}
     if external_connection:
         return result
     if blocked_before_execution:
@@ -178,17 +133,9 @@ def requeue_claimed_run(
     patch.update({"last_requeue_reason": _common._text(reason, 500), "next_attempt_delay_seconds": delay})
     stage_value = _common._text(stage, 100).strip() or "queued"
     with (_common._connect() if _settlement_conn is None else nullcontext(_settlement_conn)) as conn, conn.cursor() as cur, (bulk_execution.fact_update(bulk_fact_work(conn), int(run_id)) if _settlement_conn is None else nullcontext(None)):
-        cur.execute(
-            f"""
-            SELECT r.*, t.task_type, t.email_snapshot, t.trigger
-            FROM {_common._table('operation_runs')} r
-            JOIN {_common._table('operation_tasks')} t ON t.id=r.task_id
-            WHERE r.id=%s
-            FOR UPDATE OF r
-            """,
-            (int(run_id),),
-        )
-        found = cur.fetchone()
+        entity_row = entities.first(conn, select(*entities.columns(Run), Task.task_type, Task.email_snapshot, Task.trigger).join(
+            Task, Task.id == Run.task_id).where(Run.id == int(run_id)).with_for_update(of=Run))
+        found = entity_row
         if not found:
             raise LookupError("执行实例不存在")
         if found.get("cancel_requested_at") is not None:
@@ -197,70 +144,34 @@ def requeue_claimed_run(
             return None
         if str(found.get("execution_id") or "") != str(execution_id):
             raise PermissionError("延期执行的 execution fence 不匹配")
-        cur.execute(
-            f"SELECT lease_token FROM {_common._table('account_operation_leases')} WHERE run_id=%s",
-            (int(run_id),),
-        )
-        owned_lease = cur.fetchone()
+        entity_row = entities.first(conn, select(Lease.lease_token).where(Lease.run_id == int(run_id)))
+        owned_lease = entity_row
         if lease_token is not None or owned_lease or (found.get("account_id") is not None and data is not None):
             _remote_checkpoint_fence(
                 cur, int(run_id), execution_id=str(execution_id),
                 lease_token=lease_token, require_lease=True,
             )
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_runs')}
-            SET status='queued', execution_id=NULL, worker_pid=NULL,
-                heartbeat_at=now(), progress_stage=%s,
-                started_at=CASE WHEN %s THEN started_at ELSE NULL END,
-                next_attempt_at=now() + (%s * interval '1 second'),
-                data=data || %s::jsonb
-            WHERE id=%s AND status IN ('running','cancelling')
-              AND execution_id=%s AND cancel_requested_at IS NULL
-            RETURNING *
-            """,
-            (
-                stage_value, data is not None or stage_value != "queued",
-                delay,
-                _common._json(patch),
-                int(run_id), str(execution_id),
-            ),
-        )
-        row = cur.fetchone()
+        entity_row = entities.first(conn, update(Run).where(Run.id == int(run_id), Run.status.in_(['running', 'cancelling']),
+            Run.execution_id == str(execution_id), Run.cancel_requested_at.is_(None)).values(
+            status='queued', execution_id=None, worker_pid=None, heartbeat_at=func.now(), progress_stage=stage_value,
+            started_at=Run.started_at if data is not None or stage_value != 'queued' else None,
+            next_attempt_at=func.now() + bindparam('delay', delay) * literal_column("interval '1 second'"),
+            data=Run.data.op('||')(entities.payload(patch))).returning(*entities.columns(Run)))
+        row = entity_row
         if not row:
             return None
         run = dict(row)
-        cur.execute(
-            f"""
-            UPDATE {_common._table('operation_tasks')}
-            SET status='queued', current_stage=%s, updated_at=now(),
-                error_category=NULL, error_code=NULL, error_message=NULL
-            WHERE id=%s AND last_run_id=%s
-            """,
-            (stage_value, int(run["task_id"]), int(run_id)),
-        )
+        entities.change(conn, update(Task).where(Task.id == int(run["task_id"]), Task.last_run_id == int(run_id)).values(
+            status='queued', current_stage=stage_value, updated_at=func.now(),
+            error_category=None, error_code=None, error_message=None))
         if owned_lease:
-            cur.execute(
-                f"DELETE FROM {_common._table('account_operation_leases')} WHERE run_id=%s AND lease_token=%s",
-                (int(run_id), str(lease_token)),
-            )
+            entities.change(conn, delete(Lease).where(Lease.run_id == int(run_id), Lease.lease_token == str(lease_token)))
         event_uuid = uuid.uuid4().hex
-        cur.execute(
-            f"""
-            INSERT INTO {_common._table('operation_events')} (
-                event_uuid, task_id, run_id, source_system, source_id,
-                level, stage, event_type, message, detail
-            ) VALUES (%s,%s,%s,%s,%s,'INFO',%s,'run.requeued',%s,%s::jsonb) RETURNING id
-            """,
-            (
-                event_uuid, int(run["task_id"]), int(run_id),
-                str(run.get("source_system") or "native_operations"), event_uuid,
-                stage_value,
-                _common._text(f"任务暂回数据库队列：{reason}", 1400),
-                _common._json({"delay_seconds": delay}),
-            ),
-        )
-        event_id = int(cur.fetchone()["id"])
+        entity_row = entities.first(conn, insert(Event).values(event_uuid=event_uuid, task_id=int(run["task_id"]), run_id=int(run_id),
+            source_system=str(run.get("source_system") or "native_operations"), source_id=event_uuid, level='INFO',
+            stage=stage_value, event_type='run.requeued', message=_common._text(f"任务暂回数据库队列：{reason}", 1400),
+            detail=entities.payload({"delay_seconds": delay})).returning(Event.id))
+        event_id = int(entity_row["id"])
         result = _common._row(run) or {}
         result["transition_event_id"] = event_id
         result["transition_event_uuid"] = event_uuid
