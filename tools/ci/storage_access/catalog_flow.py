@@ -138,14 +138,25 @@ def unit_adapter(root, full):
 
 @lru_cache(maxsize=4096)
 def finite_parameter(root, full, parameter, public, depth=0):
-    from .symbols import canonical, declarations
+    from .symbols import assignment_reference, canonical, declarations, relative_module
     if depth > 4:
         return False
     target, function = canonical(root, full)
     if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
         return False
     module = target.rpartition(".")[0]
-    bindings = declarations(root, module)
+    bindings = dict(declarations(root, module))
+    for declaration in function.body:
+        if isinstance(declaration, ast.ImportFrom):
+            origin = relative_module(declaration.module or '', declaration.level, module.rpartition('.')[0])
+            bindings.update({alias.asname or alias.name: origin + '.' + alias.name for alias in declaration.names})
+    def reference(expression):
+        if isinstance(expression, ast.Name):
+            value = bindings.get(expression.id)
+            return value if isinstance(value, str) else assignment_reference(root, module, expression)
+        if isinstance(expression, ast.Attribute):
+            return reference(expression.value) + '.' + expression.attr
+        return ''
     for node in ast.walk(function):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and (
                 isinstance(node.func.value, ast.Name) and node.func.value.id == parameter or
@@ -155,17 +166,16 @@ def finite_parameter(root, full, parameter, public, depth=0):
         if not isinstance(node, ast.Call) or not isinstance(node.func, (ast.Name, ast.Attribute)):
             continue
         arguments = node.args
-        from .symbols import assignment_reference
-        reference = assignment_reference(root, module, node.func)
-        if public.public(reference) and unit_adapter(root, reference) and any(isinstance(arg, ast.Name) and arg.id == parameter for arg in arguments):
+        callee_reference = reference(node.func)
+        if public.public(callee_reference) and unit_adapter(root, callee_reference) and any(isinstance(arg, ast.Name) and arg.id == parameter for arg in arguments):
             return True
-        _, callee = canonical(root, reference)
+        _, callee = canonical(root, callee_reference)
         if isinstance(callee, (ast.FunctionDef, ast.AsyncFunctionDef)):
             positional = [*callee.args.posonlyargs, *callee.args.args]
             expected_keywords = {arg.arg: arg for arg in [*positional, *callee.args.kwonlyargs]}
             pairs = [*zip(arguments, positional), *((keyword.value, expected_keywords[keyword.arg]) for keyword in node.keywords if keyword.arg in expected_keywords)]
             for arg, expected in pairs:
-                if isinstance(arg, ast.Name) and arg.id == parameter and finite_parameter(root, reference, expected.arg, public, depth + 1):
+                if isinstance(arg, ast.Name) and arg.id == parameter and finite_parameter(root, callee_reference, expected.arg, public, depth + 1):
                     return True
     return False
 
