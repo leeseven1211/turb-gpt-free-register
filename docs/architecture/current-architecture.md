@@ -121,6 +121,6 @@ Team 工作区、成员和邀请读取时按相同筛选下的总数校正越界
 
 ## 5. 兼容入口
 
-`core.db`、`core.operation_task_store` 和 `core.account_task_store` 仍把旧模块名绑定到对应存储实现，供现有调用方使用。任务路由并行提供统一任务入口和历史账号任务入口。[业务存储别名](../../core/db.py) · [统一任务存储别名](../../core/operation_task_store.py) · [旧账号任务存储别名](../../core/account_task_store.py) · [路由](../../webui/routes/operations.py)
+`core.db`、`core.operation_task_store` 和 `core.account_task_store` 仍把旧模块名绑定到对应存储实现；层外调用只限公开目录中同一函数对象对应的领域能力。普通实体读写由存储仓储内部 ORM 完成，事务、兼容与专用 SQL 的归属见[存储架构](storage-architecture.md#orm兼容与事务)。任务路由并行提供统一任务入口和历史账号任务入口。[业务存储别名](../../core/db.py) · [统一任务存储别名](../../core/operation_task_store.py) · [旧账号任务存储别名](../../core/account_task_store.py) · [路由](../../webui/routes/operations.py)
 
 按功能查找代码和定向测试可用[功能地图](functional-map.md)，进程和服务健康核验见[发布与验证](../development/release-verification.md)。

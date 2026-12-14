@@ -10,13 +10,13 @@
 | Vue 组件测试 | `npm --prefix frontend test -- src/features/bulk/BulkPageShell.test.ts` |
 | 页面入口测试 | `npm --prefix frontend test -- src/features/bulk/bulkEntry.test.ts` |
 | 前端构建 | `npm --prefix frontend run build` |
-| 存储边界（无项目依赖） | `python tools/ci/check_storage_access.py --root .` |
+| 存储边界（无项目依赖） | `python -B tools/ci/check_storage_access.py --root . --strict` |
 | 文档标题、链接与锚点 | `python tools/ci/check_docs.py` |
 | 检查待提交内容 | `git status --short`、`git diff --check`、`git diff --cached --check` |
 
 Python 入口从进程环境读取独立测试库 `DATABASE_URL`，验证回环地址、库名与 `test_` schema，禁用项目 dotenv。未指定 schema 时自动生成。`default` 只选普通用例，`extended` 只选扩展用例，`all` 包含指定范围内的两类用例。路径、用例节点和 `-k` 继续生效。[隔离入口](../../tools/test_isolated.py) · [profile 定义](../../tools/test_profiles.py)
 
-数据库用例复用 `PostgresTestCase`：每个类使用临时 schema，逐用例清表时同步复位行表、注册迁移和任务进度缓存。创建后台许可释放器的 CLI 用例须在退出前通过已有 `LegacyReleaseFixture` 等待自己创建的许可与线程归零，不能依靠后续用例清理。拆分测试文件时保留原用例与 profile；继承 PostgreSQL 基类的用例自动归入 `extended`，按路径分类的离线用例须同步登记。
+数据库用例复用 `PostgresTestCase`：每个类使用临时 schema，逐用例清表时同步复位行表、注册迁移和任务进度缓存。真实建数、锁、SQL 观测及独立数据库断言归 `tests/storage_support/`，普通测试通过有限场景接口编排；详见[测试数据归属](../architecture/storage-architecture.md#工具ci-与测试数据归属)。创建后台许可释放器的 CLI 用例须在退出前通过已有 `LegacyReleaseFixture` 等待自己创建的许可与线程归零，不能依靠后续用例清理。拆分测试文件时保留原用例与 profile；继承 PostgreSQL 基类的用例自动归入 `extended`，按路径分类的离线用例须同步登记。
 
 正式前端产物在工作副本自身安装的 `frontend/node_modules` 下构建，依赖使用 `npm --prefix frontend ci` 准备。当前 library 构建会在源码注释中记录模块路径；跨工作副本复用的依赖软链接会使注释包含外部路径，并连带改变 chunk 哈希，导致 CI 重建校验失败。
 

@@ -1,12 +1,32 @@
 # 存储架构
 
-PostgreSQL 保存本实例的业务事实。按下表定位写入仓储、读取投影和迁移入口。具体字段以链接中的表定义为准。
+PostgreSQL 保存本实例的业务事实。Python 数据库实现只归 `core/storage/`；业务层通过已审阅的领域查询、命令或有限工作单元访问。访问约束见[数据库访问](../../AGENTS.md#数据库访问)，本文维护实际入口、事务与专用实现归属。具体字段以表定义和显式映射为准。
 
 ## 连接与启动保护
 
-- `core/storage/postgres.py` 解析数据库和 schema，管理普通连接池和专用连接。`require_ready()` 在缺少连接配置或数据库不可用时终止启动，生产库 `turb_console` 默认受连接保护。[连接与保护](../../core/storage/postgres.py)
+- `postgres.py` 保留连接门面，数据库与 schema 保护在 `postgres_guards.py`，普通连接池、借还、专用连接和截止时间包装在 `postgres_connections.py`。`require_ready()` 在缺少连接配置或数据库不可用时终止启动，生产库 `turb_console` 默认受连接保护。[连接门面](../../core/storage/postgres.py) · [连接实现](../../core/storage/postgres_connections.py) · [连接保护](../../core/storage/postgres_guards.py)
 - Web 与 Worker 在同一实例共用数据库与 schema。用于开发和测试的隔离库与临时 schema 由[验证入口](../development/release-verification.md)约束，同一实例的运行目录和数据库身份见[部署与运维](../deployment/operations.md)。
-- 账号、注册任务、邮箱池、凭证等基础行表由 `record_tables` 定义。读写和事务在 `record_rows`，版本由 `records.py` 调度。任务、Team、销售和运行配置另有领域表。旧 `core.db` 指向兼容门面，门面继续委托同一套仓储。[行表定义](../../core/storage/record_tables/) · [基础读写](../../core/storage/record_rows/) · [版本调度](../../core/storage/records.py) · [兼容门面](../../core/storage/db_legacy.py)
+- 账号、注册任务、邮箱池、凭证等基础行表由 `record_tables` 定义，`record_rows` 通过显式 ORM 映射读写，版本由 `records.py` 调度。任务、Team、销售和运行配置另有领域表及映射。[行表定义](../../core/storage/record_tables/) · [基础读写](../../core/storage/record_rows/) · [版本调度](../../core/storage/records.py)
+
+## ORM、兼容与事务
+
+`orm/base.py` 的 `Base` 和同一 registry 管理显式映射；结构升级仍归各领域 schema 初始化入口。共享行表从已有 `TableSpec` 声明列，不访问数据库反射；已有表上的历史自定义 `TableSpec` 同样不触发建表。完整注册事实与历史基础 Attempt 分开映射，基础任务库不必补齐事实扩展列。[映射基类](../../core/storage/orm/base.py) · [共享行表映射](../../core/storage/orm/record_entities.py) · [基础任务映射](../../core/storage/orm/operation_entities.py) · [注册事实映射](../../core/storage/orm/registration_entities.py)
+
+`orm_session` 只绑定调用仓储已持有的非 autocommit 连接。引擎使用 `NullPool`，creator 返回既有连接视图，不创建或保留第二份物理连接。Session 禁止 commit/rollback，关闭会话不提交、回滚或归还调用方连接。自动开始、自动 flush 与关系懒加载不参与业务流程，写入在仓储内显式执行或 flush，返回前复制为字典、列表、标量等独立值。DBAPI 错误恢复为原 Psycopg 异常，保留错误分类和 SQLSTATE。[会话适配](../../core/storage/orm/session.py)
+
+独立操作的事务由原仓储连接上下文持有；跨表操作由存储层的有限工作单元持有。业务服务只持有命名能力，不接收原始连接。历史 `conn=None`、`cur` 等签名仍供存储内部同事务组合及兼容，不能作为层外传句柄的许可。operation、permit 与注册 schema 分别按原事务域翻译，结算使用已捕获的域，不能重新解析当前配置替代原域。[运行实体与域翻译](../../core/storage/orm/runtime_access.py) · [Team 工作单元](../../core/storage/teams/work_unit.py)
+
+旧 `core.db`、`core.operation_task_store`、`core.account_task_store` 绑定到对应存储模块；兼容名只允许访问与公开目录中同一函数对象对应的有限能力。私有导出、通用行表或原始 SQL 不因旧别名成为公开接口。原入口、动态替换点和结果形状继续保留，新调用优先使用所属领域入口。[兼容门面](../../core/storage/db_legacy.py) · [领域重导出](../../core/storage/legacy_domain_exports.py) · [公开目录契约](../../tools/ci/storage_access/README.md)
+
+映射保留提升列与扩展 JSONB 的合并、SQL NULL 与 JSON null、历史文本/布尔转换、`xmin` 乐观版本和冲突不覆盖语义。集合写入使用映射 DML、数组或单份 JSONB 记录集，不先逐项回查。SQL 次数在 DBAPI 层观测，首次方言探测与业务热路径分开计数。映射执行、同连接、外层回滚、只读和 schema 隔离由下表关联用例核对；这些契约和用例不代表本版本全仓门禁、部署或真实业务已经验收。
+
+### 只读查询
+
+公开 `task_queries.task_query()` 使用同一 ContextVar 标记只读范围，将缺 schema、表或列映射为 `TaskSchemaUnavailable`，退出及异常恢复原上下文。存储读取在此范围跳过初始化，不以请求补建结构。它是查询范围协议；需要一致快照时仍由仓储显式设置 PostgreSQL 事务。[公开范围](../../core/storage/task_queries.py) · [内部连接适配](../../core/storage/task_query_context.py)
+
+Team 的 `read_snapshot()` 使用一条连接和 `REPEATABLE READ READ ONLY`，整个列表、详情或预览共用快照，工作单元拒绝写入。账号、任务、仪表盘等读取复用所属领域的已提交条件；读取缺失可选历史能力时沿用各自兼容结果，必需结构缺失则报错，不通过读取执行迁移。[Team 快照](../../core/storage/teams/snapshots.py) · [只读回归](../../tests/teams/test_storage_reads.py)
+
+内部 `orm_read_session` 兼容原 autocommit 读取，不切换连接选项或建立新的物理事务，只接受映射 SELECT，拒绝文本 SQL、DML、写入 CTE、行锁和 flush/事务控制能力。普通写会话继续禁止 autocommit；仅 Worker 的历史 `begin_generation`、`heartbeat` 两个私有单语句 CAS 入口保留原 autocommit 写契约。[只读契约测试](../../tests/storage/test_orm_read_sessions.py) · [Worker 适配](../../core/storage/orm/runtime_workers.py)
 
 ## 业务表与读写入口
 
@@ -42,7 +62,7 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 
 销售业务通过 [SalesWork](../../core/storage/sales/work_unit.py) 组合条目、店铺、来源与持久任务，业务层只持有命名能力。逐项操作仍使用保存点；异常只回滚当前项，外层失败回滚整批。执行写入仍先检查原 Run 围栏。Sub2API 的[上传与巡检工作单元](../../core/storage/sub2api_work.py)、[账号导入](../../core/storage/sub2api_import.py)和 [C2A 定向受理](../../core/storage/c2a_work.py)保留各自锁序、同事务回读与提交后派发。旧补传元数据回调参数仅作兼容，新业务调用传递上传或失败意图，由存储层执行元数据写入。
 
-跨表写入由当前业务操作持有事务。仓储按已有顺序加锁、读写，并使用调用方传来的连接。账号批量入队在同一次提交中完成阶段占用、批次和 Task/Run 写入，新增任务提交后才唤醒 worker。[账号批量受理](../../core/accounts/bulk_submission.py) · [账号受理仓储](../../core/storage/accounts/bulk_submission.py)
+跨表写入由存储层当前领域工作单元持有事务，内部仓储按已有顺序加锁、读写并复用同一连接。账号批量入队在同一次提交中完成阶段占用、批次和 Task/Run 写入，新增任务提交后才唤醒 worker。[账号批量受理](../../core/accounts/bulk_submission.py) · [账号受理仓储](../../core/storage/accounts/bulk_submission.py)
 
 批量投影在同一事务中读取变更证据、写入目标增量并更新轮次和批次汇总。批量重跑先读取候选并锁定需要收口的父任务，再通过原保存点创建 Run。注册补密码交接维护子任务投影，注册收口按当前账号事实核对父 Job、Run 和批次，沿用结算事务。[批量投影](../../core/storage/operations/bulk_projection.py) · [轮次与批次汇总](../../core/storage/operations/bulk_projection_summary.py) · [批量重跑](../../core/storage/operations/bulk_retry_tasks.py) · [重跑候选](../../core/storage/operations/bulk_retry_candidates.py) · [补密码交接](../../core/storage/operations/registration_completion.py) · [注册收口](../../core/storage/operations/registration_followup.py)
 
@@ -71,6 +91,91 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 启动参数清单在 `config/runtime.py`。数据库连接、实例的配置加密主密钥等从启动环境取得。数据库配置启用后，`runtime_config_values` 保存密文，`runtime_config_meta` 保存启用状态和版本，`runtime_config_history` 保存变更历史。进程配置观察器按版本应用变更。[配置门面](../../config/runtime.py) · [加密与事务](../../core/storage/runtime_config.py) · [配置观察](../../core/runtime/config_observer.py)
 
 启动文件的路径、写锁和加载状态由 `env_loader.py` 持有，物理写入使用同目录临时文件替换。配置字段、默认值与范围由 schema 的声明模块提供，解析保留历史别名和来源优先级。有效配置通过原 schema 入口发布快照，保存和观察流程读取同一份已发布状态。[启动加载](../../config/env_loader.py) · [文件读写](../../config/env_file.py) · [配置声明](../../config/schema_data/) · [快照发布](../../config/schema.py)
+
+## 操作、表与事务拥有者
+
+下表按可独立验证的操作定位实现。读写类型中的“锁读”会参与写事务，不能用只读会话替代。ORM 是普通实体路径；同一入口中的专用 SQL 逐项见下一节，不按目录推断全部覆盖。测试列是应复用的关联回归，不是本次执行回执。
+
+| 领域与操作 | 表、读写及实现 | 事务拥有者与关联回归 |
+| --- | --- | --- |
+| 共享行表 CRUD、乐观修改、冲突不覆盖、集合修改/删除 | 25 张 `record_tables` 行表；ORM `record_entities`、`record_commands`；提升列和 `data` 原子合并 | `records.transaction()` 或原存储调用方事务；[行表映射](../../tests/storage/test_orm_record_rows.py)、[并发](../../tests/storage/test_storage_concurrent_writes.py)、[次数](../../tests/storage/test_query_efficiency.py) |
+| 设备快照读取、查重、不可变保存 | `account_device_snapshots`、账号锁；ORM `device_snapshots` 与共享 `AccountIdentity` 映射，显式 schema 初始化仍归原仓储 | `accounts.device_snapshots` 独立事务或原外层事务/保存点；[快照映射](../../tests/storage/test_orm_device_snapshots.py)、[原快照](../../tests/storage/test_device_snapshots.py)、[期限](../../tests/storage/test_settlement_deadline.py) |
+| 账号列表/计数、集合素材、版本守卫、生命周期写回 | `registered_accounts`；`accounts.listing_entities`、`entities` 及共享行表 ORM；复杂分面另列 | 账号仓储连接或受理工作单元；[账号映射](../../tests/storage/test_orm_account_entities.py)、[列表预算](../../tests/accounts/test_account_read_performance.py) |
+| 私有设备/会话、认证身份/上下文/审计、恢复与导入资料 | `account_device_profiles`、`account_protocol_sessions/identities`、`account_auth_run_contexts`、`account_auth_context_access_audits`、`account_password_recoveries`、`account_manual_import_materials`；ORM 读写 | 各仓储原事务；恢复沿 Run→Attempt→账号→lease 锁序；同上账号映射测试，密文只在授权领域解封 |
+| 账号批量入队、换绑、查活、停用受理 | 账号、Task/Run、批次和阶段占用；`accounts.bulk_submission`、`email_change_submission`、`liveness_submission`、`deactivation_work` 的有限能力 | 受理工作单元一次提交，成功后通知；[账号批量](../../tests/accounts/test_account_bulk_submission.py)、[换绑](../../tests/accounts/test_email_change_bulk_submission.py) |
+| 邮箱库存/分配/配置、事实队列、供应商订单 | 五类 `email_pool_*`、`email_address_allocations`、`email_inbox_profiles`、`email_service_sync`、`email_usage_reports`、`mail_provider_orders`、`remail_order_intents` 等；领域映射及共享行表 ORM 读写 | 邮箱仓储或 generation/import/usage/service 工作单元；地址互斥先于事件锁；[邮箱映射](../../tests/storage/test_orm_email_entities.py) |
+| Codex 凭证读取、版本修改、计数、页内查询、批量受理/取消 | `codex_credentials`、回调回执、账号及 Task/Run；共享行表和 `codex` ORM；有序集合变更另列 | `codex.bulk_submission`/取消 scope 与 marker 仓储；[映射](../../tests/storage/test_orm_codex_entities.py)、[受理](../../tests/codex/test_codex_bulk_submission.py) |
+| 代理库存、关联、候选领取、列表/分面及精确释放 | `proxy_pool_resources`、`proxy_leases`；ORM 锁读、JSONB 条件合并、集合查询；busy 锚点另列 | 原 pool/lease 事务；列表和计数共用可重复读快照；[代理映射](../../tests/storage/test_orm_proxy_entities.py) |
+| 注册 Attempt/Run/Event、checkpoint、恢复、常规候选 | `registration_attempts/runs/events`、Job、Account；完整事实映射或基础映射，常规读写走 ORM | 注册独立入口、受理事务或结算已有连接；[事实映射](../../tests/storage/test_orm_registration.py) |
+| 注册 Job 创建/状态/进度/恢复/删除 | `registration_jobs`、批次邮箱、关联 Task/Run；共享行表及领域 ORM，批量删除/停止/重试另列 | `jobs_repository` 各原事务，状态投影共享连接；[作业状态](../../tests/storage/test_job_public_status.py)、[来源](../../tests/storage/test_pending_registration_provenance.py) |
+| 注册兼容投影、队列、补密码交接与父子收口 | Task/Run/Event、Attempt、`operation_projection_queue`、Batch；普通读写 ORM，来源聚合与不可逆事实另列 | 原投影分段事务，queue→batch 锁序；结算已有事务；[投影映射](../../tests/storage/test_orm_registration_projection.py) |
+| 历史账号任务、事件、批次；任务详情/进度/历史、恢复 | `account_action_tasks/events/batches`、Task/Run/Event；`legacy_task_*`、`task_details`、`run_*_reads`、`recovery*` ORM | 各原仓储连接或外层连接；[任务实体](../../tests/storage/test_orm_operation_entities.py)、[恢复回执](../../tests/storage/test_orm_recovery_receipt.py) |
+| 诊断审计与修订普通 CRUD | Run、修订、清单；`diagnostic_work`、`diagnostic_revisions` 等 ORM；JSON 证据投影与修订 CAS 另列 | `DiagnosticWork` 及各原诊断事务；同上任务实体测试与[修订回归](../../tests/storage/test_diagnostic_revisions.py) |
+| Task/Run 提交、领取后写入、进度/事件、资源、租约、依赖、取消/终态/重跑 | `operation_tasks/runs/events/resources`、`account_operation_leases`、`operation_task_dependencies`、Batch/Item；`runtime_*` 普通操作 ORM | 原运行事务/领域工作单元；Run→Task、代际和执行围栏不变；[运行实体](../../tests/storage/test_orm_operation_runtime.py) |
+| 许可、作用域、等待请求、公平游标 | `operation_execution_permits`、scope/request/cursor；`permit_admission/reads/release` 的 ORM 锁读、CAS 和集合操作 | 原准入保存点、释放互斥和捕获 permit 域；[许可映射](../../tests/storage/test_orm_execution_permits.py) |
+| 结算票据、回执、处置、handoff、清理队列、资源确认 | `operation_settlement_*` 等六张结算表及资源/Run/permit；`settlement_*` 普通持久化 ORM | 已捕获结算域的原事务，专用单快照证明另列；[期限](../../tests/storage/test_settlement_deadline.py)、[结算回归](../../tests/operations/test_settlement_store.py)；部分场景需显式启用条件测试 |
+| 固定名单、管理批次/轮次、命令/回执、执行归属、控制/投影/报告 | 11 张批量管理表，映射见 `operation_bulk_models`；`bulk_*` 普通查询/修改 ORM，物化与重跑集合事务另列 | `bulk_*_work` 有限工作单元或原冻结/投影/块事务；逐项失败回滚保存点；[批量映射](../../tests/storage/test_orm_bulk.py)、[共享提交](../../tests/operations/test_bulk_submission_shared.py) |
+| Team auth/probe、工作区、成员、邀请、请求/项目、出站写入与执行回执 | `team_*` 实体、关联账号和 Task/Run；`team_entities`、`domain_entities` 映射；容量/领取/复杂同步另列 | `TeamWorkUnit` 或各原事务；独立 operation schema 沿原来源翻译；[Team 映射](../../tests/storage/test_orm_team.py)、[仓储](../../tests/teams/test_storage_repository.py) |
+| 销售来源/店铺/商品/条目/事件、冻结/确认/释放/校正 | `sales_sources/shops/products/items/item_events`；`domain_entities` 映射和 `sales` 仓储 ORM | `SalesWork`/`sales_scope`；逐项保存点和整批外层回滚；[销售映射](../../tests/storage/test_orm_sales.py) |
+| C2A/Sub2API 上传、确认、远端关联、巡检/修复 | `sub2api_sync_jobs`、`sub2api_deleted_targets`、`sub2api_monitor_repairs`、`c2a_monitor_repairs`、账号/Codex/Task/Run；入口为 `sub2api_work/import`、`c2a_work`，普通队列/确认/关联/ownership/passive/monitor 读写经 `orm/integration_entities.py`、`domain_entities` 等映射 | 上传/巡检有限工作单元或原确认事务，500 行分块和整波回滚；[分块](../../tests/integrations/test_sub2api_monitor_storage_chunks.py)、[确认](../../tests/integrations/test_sub2api_confirmation_store.py)、[C2A 受理](../../tests/integrations/test_c2a_monitor_submission.py) |
+| 运行配置读写、Worker 代际/心跳、调度周期、兼容集合 | `runtime_config_meta/values/history`、`runtime_workers`、`app_collections`；`runtime_config`、`runtime_workers`、`scheduler_state` 和 ORM 映射 | 原配置双互斥事务、Worker 原连接、任务调度锁；[根实体](../../tests/storage/test_orm_runtime_entities.py)、[只读会话](../../tests/storage/test_orm_read_sessions.py) |
+
+### 热路径 SQL 预算
+
+以下是关联映射用例约束的热路径次数，保留原操作的粒度与提交边界。不要将 ORM 首次方言探测算成逐项业务读取，也不能跳过加密、锁或事实检查来满足次数。
+
+| 操作 | 固定预算与对应约束 |
+| --- | --- |
+| 共享行表单行读取/插入/条件修改/集合修改或删除 | 各 1 条；空 ID 集合删除为 0；[行表映射](../../tests/storage/test_orm_record_rows.py) |
+| 新设备快照 / 重复保存 / 读取 | 3 / 2 / 1 条，包含账号锁与查重；[快照映射](../../tests/storage/test_orm_device_snapshots.py) |
+| 注册 create_attempt / 无 Job 的 start_run / 单次 get/list/events | 2 / 4 / 1 条；[事实映射](../../tests/storage/test_orm_registration.py) |
+| 无账号运行任务创建 / 4 目标集合创建 / 重复集合提交 | 5 / 5 / 1 条；[运行映射](../../tests/storage/test_orm_operation_runtime.py) |
+| 名单创建 / 管理批次创建 / 变更命令创建 | 3 / 8 / 3 条；[批量映射](../../tests/storage/test_orm_bulk.py) |
+| Worker begin_generation / heartbeat / read_worker | 1 / 1 / 2 条，read 包含原目录探测；[根实体](../../tests/storage/test_orm_runtime_entities.py) |
+| Team probe create / update / get；auth 上下文写入 | 2 / 2 / 1；auth 写 2 条含 Team 读取；[Team 映射](../../tests/storage/test_orm_team.py) |
+| 销售来源 upsert/get、店铺 CRUD；商品替换 N 项 | 单次各 1 条；商品替换为店铺检查 1 + N 次 upsert + 状态更新 1 + 列表 1，无逐项回查；[销售映射](../../tests/storage/test_orm_sales.py) |
+| C2A repair 整批保存/list/exists；Sub2API repair 保存 | C2A 各 1 条；Sub2API 原锁读 + upsert 为 2；巡检 repair 集合读取后每 500 行一条 upsert，501 边界和第二块失败整波回滚保持；[分块约束](../../tests/integrations/test_sub2api_monitor_storage_chunks.py) |
+
+## 专用 SQL 与验证
+
+保留原因须对应具体操作的原子性、数据库能力或已验证的读模型，不能仅因存在 `FOR UPDATE`、JSONB 或集合写就判为专用。普通锁读、JSONB 部分更新和集合 DML 已有映射实现。以下入口的 SQL 仍只在数据层；调整时应同时核对表、事务拥有者、历史输入和 SQL 预算。
+
+| 入口/操作与表 | 专用理由、事务拥有者 | 关联回归 |
+| --- | --- | --- |
+| `record_rows.locked_claims.claim_next_row`；所选行表 | 排序候选 CTE、`FOR UPDATE SKIP LOCKED`、修改和 RETURNING 同句确定竞争胜者；原行表事务 | [行表映射](../../tests/storage/test_orm_record_rows.py)、[并发](../../tests/storage/test_storage_concurrent_writes.py) |
+| `accounts.listing/status_listing` 密码共享分页；账号 | MATERIALIZED 基集同句给精确总数和页，空页仍有摘要；原查询事务 | [深页](../../tests/storage/test_account_deep_page.py)、[账号预算](../../tests/accounts/test_account_read_performance.py) |
+| `accounts.listing_facets/query_summary`；账号、优惠、历史注册 | 自排除分面、优惠 LATERAL/UNION 与单次基集计划；原查询连接 | [状态查询](../../tests/storage/test_admin_account_status_queries.py)、[次数](../../tests/storage/test_query_efficiency.py) |
+| `accounts.registration_proxy_backfill`；账号、Job | 窄页预限额、两类最新候选 LATERAL/UNION 决胜，保留期限内条件回填；回填仓储事务 | [账号映射](../../tests/storage/test_orm_account_entities.py)及调用方回填回归 |
+| `codex.bulk_mutations._mutate_many`、`codex.listing` 全局统计 | 凭证有序 MATERIALIZED 锁定后同句变更；GROUPING SETS 保留历史连接计数与固定预算；各原批量/读取事务 | [Codex 映射](../../tests/storage/test_orm_codex_entities.py)、[统计](../../tests/storage/test_codex_statistics.py) |
+| `proxy.pool_maintenance._maintain_active`；租约锚点 | 同句区分存在集合、已锁集合与 busy，不能重新取锁假装旧锁存在；原维护事务 | [代理映射](../../tests/storage/test_orm_proxy_entities.py) |
+| `email.ownership_queries`、`email.listing` 使用状态分支 | 账号/原始地址/历史成功与可选旧表归属 CTE；计数和分页前统一筛选；原邮箱读取事务 | [邮箱映射](../../tests/storage/test_orm_email_entities.py)、[邮箱列表](../../tests/storage/test_admin_inventory_queries.py) |
+| `accounts.manual_import._normalized_emails` | PostgreSQL `unnest/lower/btrim` 输入集合归一，采用数据库大小写规则；原导入事务 | [手动导入](../../tests/storage/test_manual_import.py) |
+| `operations.task_listing/task_read_*`；Task/Run 等 | MATERIALIZED 当前 Run、LATERAL 窗口与多维分面共享精确基集；原任务只读范围 | [任务只读](../../tests/operations/test_task_center_readonly.py)、[公开查询](../../tests/storage/test_task_query_public.py) |
+| `operations.common_run_sql`、`orm.operation_compatibility` 派生列 | 历史来源状态、时间文本/时区、completion overlay 与安全 bigint 转换；由消费仓储原查询事务拥有 | [任务实体](../../tests/storage/test_orm_operation_entities.py) |
+| `operations.history_candidates/history_sections/history`；历史任务及附属表 | xmin+诊断修订快照、字节预算、证据绑定、有界游标及 NOWAIT 复核；原快照读取和最终短删除事务 | [任务实体](../../tests/storage/test_orm_operation_entities.py)、[历史归档](../../tests/operations/test_task_center_log_archive.py) |
+| `operations.cancellation.cancel_runs_many`；Run/Task/lease/event | previous MATERIALIZED 与多 DML CTE 同句保留原状态和跨块 winner；原取消事务 | [集合取消](../../tests/operations/test_task_center_cancel_collection.py)、[分块](../../tests/operations/test_cancellation_chunk_bounds.py) |
+| `operations.plan_preflight`；候选来源、队列、Run | 同句候选资格、远端未知与窗口统计；原冻结/准入事务 | [准入策略](../../tests/bulk/test_plan_check_preflight_policy.py)、[并发](../../tests/bulk/test_plan_check_preflight_concurrency.py) |
+| `operations.diagnostic_*`、`diagnostics`、`observations`、`completion_diagnostics`、`terminal_errors` | 可选旧 schema、JSON 证据指纹、修订 CAS、清单展开与有限证据投影；各诊断/运行原事务，普通审计 CRUD 已映射 | [诊断修订](../../tests/storage/test_diagnostic_revisions.py)、[任务实体](../../tests/storage/test_orm_operation_entities.py) |
+| `operations.task_details` 的 Attempt 详情 | `SELECT *` 保留基础/完整注册 schema 不同字段形状，不强选旧库缺列或丢弃新字段；原详情读取事务 | [任务实体](../../tests/storage/test_orm_operation_entities.py)、[注册投影](../../tests/storage/test_orm_registration_projection.py) |
+| `operations.runtime_dispatch` 派发与领取候选 | 单 CTE 双层排名依持久公平游标排序；有序 SKIP LOCKED 候选后状态写入已映射；原领取事务 | [运行映射](../../tests/storage/test_orm_operation_runtime.py) |
+| `operations.settlement_write_fences` 原目标锁、`settlement_reconciliation.account_tail_isolated` | 跨域 owned_root/child/continuation 锁；票据/permit/scope/资源/清理同一快照资格证明；捕获结算域原事务及保存点 | [期限](../../tests/storage/test_settlement_deadline.py)与条件结算回归 |
+| `operations.bulk_*` 冻结/目标物化、投影、重跑和结果读模型 | 原多 DML CTE、记录集块写、历史 LATERAL/JSONB 结果筛选、锁与一次快照；所属冻结/块/重跑工作单元，不拆逐项事务 | [批量映射](../../tests/storage/test_orm_bulk.py)、[共享提交](../../tests/operations/test_bulk_submission_shared.py)及 bulk 领域回归 |
+| `registration.bulk_submission/bulk_retry*`、`retry_followup_*`、`batch_stop*`、`job_deletion` | Job/Attempt/Task/Run 的有序集合锁、建单、停止/删除、历史身份补齐及阶段 CAS；所属受理/停止/删除原事务 | [事实映射](../../tests/storage/test_orm_registration.py)、[注册投影](../../tests/storage/test_orm_registration_projection.py)及注册批量回归 |
+| `registration.account_retry_sources/job_retry_accounts/progress_reads/batch_listing/analytics/completed_account_tasks` | 索引分支 UNION、历史 JSON 对象/字符串、窄证据 LATERAL、DISTINCT ON、按有数据日统计；各原读取事务 | [注册来源](../../tests/storage/test_pending_registration_provenance.py)、[日统计](../../tests/storage/test_registration_daily_analytics.py) |
+| `registration.run_recovery/fact_backfill/diagnostic_corrections` | 受许可排除的跨表候选、服务端 interval、历史 checkpoint 集合修复和精确 JSON 路径；原恢复/迁移/更正事务 | [事实映射](../../tests/storage/test_orm_registration.py)、[更正](../../tests/storage/test_registration_diagnostic_correction.py) |
+| `operations.projection_*`、`registration_completion/followup` | queue→batch 锁序与脏标记、历史逻辑根聚合、不可逆 Attempt upsert、事件归属、当前代 CAS 与跨域收口；原投影分段或结算事务 | [投影映射](../../tests/storage/test_orm_registration_projection.py)及原投影/补全回归 |
+| `teams.candidates/selection`、`outbox_queue`、`join_snapshots/joins` 等复杂操作 | 容量 MATERIALIZED/LATERAL 身份去重、单句队列领取、递归父链锁、多表同步投影与缺项释放；Team 原工作单元 | [Team 映射](../../tests/storage/test_orm_team.py)、[只读](../../tests/teams/test_storage_reads.py)、[仓储](../../tests/teams/test_storage_repository.py) |
+| `sub2api_job_queue/associations/passive/repair_ownership/monitor*` 与 C2A 的 session/advisory 锁、事务门禁、generation 重排、取消/恢复围栏和诊断投影 | job/解除关联/repair、账号/Codex/Run 等实体；NOWAIT/SHARE SKIP LOCKED 候选、单句重排 CTE、跨独立 operation schema 的 UPDATE FROM 与诊断有效性投影；原上传/确认/巡检事务，跨域邮箱/订单素材读取仍归来源仓储 | [分块与回滚](../../tests/integrations/test_sub2api_monitor_storage_chunks.py)、[确认](../../tests/integrations/test_sub2api_confirmation_store.py)、[C2A 受理](../../tests/integrations/test_c2a_monitor_submission.py) |
+| `instance_lock`、事务级 advisory、SAVEPOINT、SET LOCAL/TRANSACTION、目录探针 | 实例锁只验证原专用后端，失联不重新获取；超时、隔离、JIT 与锁归原事务；实体读写不能归入此项 | [期限](../../tests/storage/test_settlement_deadline.py)、[连接等待](../../tests/storage/test_postgres_wait_diagnostics.py)、[原后端所有权](../../tests/runtime/test_owner_connection.py) |
+| `record_schema`、各领域 `schema*`、迁移与维护 | DDL、触发器、索引、序列/catalog 与显式迁移；原迁移/运维入口，禁止 ORM 自动 DDL | [初始化顺序](../../tests/storage/test_schema_split_import_order.py)、[迁移及部署边界](../../tests/tools/test_deploy_storage_boundary.py) |
+
+## 工具、CI 与测试数据归属
+
+迁移、备份、部署探针和基准工具只编排命令及业务参数；数据库实现分别归 `core/storage/migrations/`、`maintenance/`、`benchmarks/`。部署探针必须兼容尚无新模块的旧 checkout，从受控载荷提供探针，在现役解释器与服务启动域读取，不能借目标 checkout 的新环境证明旧进程已空闲。备份目标固定性、超时和角色身份核对失败时仍失败闭合。[部署维护](../../core/storage/maintenance/deployment_probe.py) · [连接目标核验](../../core/storage/maintenance/connection_target_probe.py) · [部署边界测试](../../tests/tools/test_deploy_storage_boundary.py) · [备份测试](../../tests/tools/test_backup_oracle.py)
+
+真实测试建数、连接、SQL、并发锁、失败注入与独立数据库断言只归 `tests/storage_support/`。普通测试持有固定领域参数和有限场景能力，继续编排动作并保留独立 SQL 取证，不能用被测仓储自证替代全部数据库断言，也不能把整个测试主体搬入支撑层。生产代码禁止导入支撑层；隔离启动器只调用已核验的 `isolated_probe.probe_database`。原生本地交付数据库归 `native_delivery`、`native_webui` 和 Rust 专用 store；不作为 PostgreSQL 业务库回退。[隔离支撑](../../tests/storage_support/isolation.py) · [隔离探针](../../tests/storage_support/isolated_probe.py) · [原生交付存储](../../core/storage/native_delivery.py) · [原生离线读取](../../core/storage/native_webui.py)
+
+所有变更包含纯文档均先执行严格零命中边界检查，公开 API 目录按实际定义及有限返回能力维护；算法与目录变更独立复核。CI 从可信 Git 版本取检查器，不能用本次变更自行削弱检查。静态结果、隔离集成回归、条件进程/native 用例、部署健康和真实第三方流程分别验收，不互相替代。标准命令、安全测试库、`test_` schema 与按影响选测只维护于[发布与验证](../development/release-verification.md#存储边界检查)，检查器能力边界见[存储边界契约](../../tools/ci/storage_access/README.md)。
 
 ## 迁移与回滚
 
