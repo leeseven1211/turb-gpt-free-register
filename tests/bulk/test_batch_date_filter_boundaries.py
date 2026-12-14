@@ -1,4 +1,5 @@
 """批次创建日期的日历校验、HTTP 错误和真实 PostgreSQL 微秒边界。"""
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 from datetime import datetime, timezone
 from unittest import TestCase
 from unittest.mock import patch
@@ -84,7 +85,7 @@ class BatchDatePostgresBoundaryTests(PostgresTestCase):
         selection = bulk.create_selection(request_key=uuid.uuid4().hex,
             source={"kind": "ids", "ids": [account_id]}, operation_key="plan_check",
             parameters={}, config_revision="test-v1")
-        bulk.freeze_selection(selection["id"])
+        freeze_account_selection(selection["id"])
         batch = bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=selection["id"],
             selection_revision=1, operation_key="plan_check", parameters={}, config_revision="test-v1")
         batch_date_filter_boundaries_scenario.batch_at_database_5(batch, timestamp)

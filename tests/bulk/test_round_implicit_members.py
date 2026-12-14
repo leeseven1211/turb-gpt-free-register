@@ -1,4 +1,5 @@
 """历史轮次的结果筛选包含未展开成员，且不越过该轮固定范围。"""
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 import uuid
 from unittest.mock import patch
 
@@ -25,7 +26,7 @@ class ImplicitRoundMembersTests(PostgresTestCase):
         ])
         selection = bulk.create_selection(request_key=uuid.uuid4().hex,
             source={"kind": "ids", "ids": ids}, operation_key="plan_check", config_revision="implicit-test")
-        bulk.freeze_selection(selection["id"])
+        freeze_account_selection(selection["id"])
         return bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=selection["id"],
             selection_revision=1, operation_key="plan_check", parameters={}, config_revision="implicit-test")
 
@@ -48,7 +49,7 @@ class ImplicitRoundMembersTests(PostgresTestCase):
             source={"kind": "batch_targets", "batch_id": batch["id"], "view": "round",
                     "round_id": round_id, "selection": scope},
             operation_key="plan_check", config_revision="implicit-test")
-        return bulk.freeze_selection(selection["id"])
+        return freeze_account_selection(selection["id"])
 
     def test_initial_round_cancelled_filter_includes_materialized_and_implicit_members(self):
         batch = self.batch()

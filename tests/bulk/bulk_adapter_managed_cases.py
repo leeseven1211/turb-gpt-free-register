@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 from unittest.mock import patch
 from core.accounts import operation_settings
 from core.bulk_operations import adapters
@@ -31,7 +32,7 @@ class ManagedAdapterTestsPart1:
         import uuid
         selection = bulk.create_selection(request_key=uuid.uuid4().hex, source={"kind": "ids", "ids": list(range(1, count + 1))},
             operation_key=key, parameters={}, config_revision="12", config_snapshot=self.context(key)["config_snapshot"])
-        selection = bulk.freeze_selection(selection["id"])
+        selection = freeze_account_selection(selection["id"])
         return bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=selection["id"], selection_revision=1,
             operation_key=key, parameters={}, config_revision="12", max_concurrency=64)
 

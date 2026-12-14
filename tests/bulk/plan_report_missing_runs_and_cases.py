@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Event
@@ -30,7 +31,7 @@ class PlanReportTestsPart1:
             "current_plan_type": "plus", "plus_promo_kind": "free_trial"} for _ in range(count)])
         selection = bulk.create_selection(request_key=uuid.uuid4().hex, source={"kind": "ids", "ids": ids},
             operation_key=operation, config_revision="report-test")
-        bulk.freeze_selection(selection["id"])
+        freeze_account_selection(selection["id"])
         return bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=selection["id"],
             selection_revision=1, operation_key=operation, parameters={}, config_revision="report-test")
 

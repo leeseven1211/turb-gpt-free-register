@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 from datetime import datetime
 from core.storage.operations import bulk, bulk_common as common
 from tests.storage_support import bulk_record_facts
@@ -73,7 +74,7 @@ class BulkStorageTestsPart3:
                 receipts[item["id"]] = {"target_id": item["id"], "status": "ready"}
             return [receipts[item["id"]] for item in targets]
 
-        frozen = bulk.freeze_selection(selected["id"], preflight=check, preflight_identity_only=True)
+        frozen = freeze_account_selection(selected["id"], preflight=check, preflight_identity_only=True)
         self.assertEqual(5001, frozen["target_count"])
         self.assertEqual([5000, 1], sizes)
         self.assertEqual([(account_id, account_id, ordinal) for ordinal, account_id in enumerate(ids, 1)], seen)
@@ -109,7 +110,7 @@ class BulkStorageTestsPart3:
 
 
                 with self.assertRaises(common.BulkError) as error:
-                    bulk.freeze_selection(selected["id"], preflight=probes.invalid_second_preflight(account_id, sizes),
+                    freeze_account_selection(selected["id"], preflight=probes.invalid_second_preflight(account_id, sizes),
                                           preflight_identity_only=identity_only)
                 self.assertEqual("invalid_preflight_receipts", error.exception.code)
                 self.assertEqual([5000, 1], sizes)
@@ -141,7 +142,7 @@ class BulkStorageTestsPart3:
             snapshots.extend(targets)
             return [{"target_id": item["id"], "status": "ready", "reason_code": None} for item in targets]
 
-        frozen = bulk.freeze_selection(selected["id"], preflight=preflight)
+        frozen = freeze_account_selection(selected["id"], preflight=preflight)
         self.assertEqual(3, frozen["preflight_summary"]["ready"])
         for callback_target, persisted in zip(snapshots, bulk.get_selection(selected["id"])["targets"], strict=True):
             self.assertEqual(callback_target["display_snapshot"], persisted["display_snapshot"])
@@ -155,7 +156,7 @@ class BulkStorageTestsPart3:
             operation_key="plan_check",
             config_revision="test-v1",
         )
-        second = self.consume(bulk.freeze_selection(new["id"]))
+        second = self.consume(freeze_account_selection(new["id"]))
         self.assertNotEqual(first["id"], second["id"])
         self.assertEqual(3, second["target_count"])
         self.assertNotEqual(

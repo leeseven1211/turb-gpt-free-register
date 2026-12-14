@@ -1,5 +1,6 @@
 """真实 PostgreSQL 验证控制结算的集合写入与精确取消边界。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -41,7 +42,7 @@ class BulkControlCollectionTests(PostgresTestCase):
             config_revision="control-test", config_snapshot={
                 "auto_refresh_at_enabled": True, "countries": ["JP"], "config_snapshot_revision": 1,
             })
-        bulk.freeze_selection(selection["id"])
+        freeze_account_selection(selection["id"])
         batch = bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=selection["id"],
             selection_revision=1, operation_key=key, parameters={}, config_revision="control-test",
             max_concurrency=64)

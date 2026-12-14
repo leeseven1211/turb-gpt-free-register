@@ -1,4 +1,5 @@
 """套餐变化依据固定的同国家成功证据，统计与轮次归属保持一致。"""
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 from copy import deepcopy
 from unittest import TestCase
 from unittest.mock import patch
@@ -96,7 +97,7 @@ class PlanComparisonStorageTests(PostgresTestCase):
         }])
         selection = bulk.create_selection(request_key=uuid.uuid4().hex, source={"kind": "ids", "ids": ids},
             operation_key="plan_check", config_revision="comparison-test")
-        frozen = bulk.freeze_selection(selection["id"])
+        frozen = freeze_account_selection(selection["id"])
         target = bulk.get_selection(frozen["id"])["targets"][0]
         self.assertEqual(target["baseline"]["plan_check"]["countries"], ["JP", "US"])
         self.assertNotIn("access_token", target["baseline"]["plan_check"])

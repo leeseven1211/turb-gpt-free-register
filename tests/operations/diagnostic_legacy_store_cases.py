@@ -1,4 +1,5 @@
 """终态诊断保持原批量重试成员与历史事件语义。"""
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -50,7 +51,7 @@ class TerminalCompatibilityStoreTests(PostgresTestCase):
                    return_value={"config_revision": "test-v1", "effective_settings": {}}):
             selection = bulk.create_selection(request_key="source", source={"kind": "ids", "ids": ids},
                                               operation_key="codex_retry", parameters={}, config_revision="test-v1")
-            bulk.freeze_selection(selection["id"])
+            freeze_account_selection(selection["id"])
             batch = bulk.create_batch(request_key="batch", selection_id=selection["id"], selection_revision=1,
                                       operation_key="codex_retry", parameters={}, config_revision="test-v1", max_concurrency=16)
         bulk.process_batch(batch["id"], fixture.codex_target_submitter(case_by_account))

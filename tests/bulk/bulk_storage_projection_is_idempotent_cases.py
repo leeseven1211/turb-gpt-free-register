@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 import uuid
 from unittest.mock import patch
 from core.storage.operations import bulk, bulk_common as common
@@ -82,9 +83,9 @@ class BulkStorageTestsPart2:
         second = bulk.claim_work("selection", "two")[0]
         self.assertGreater(second["fence"], claimed["fence"])
         with self.assertRaises(common.BulkError):
-            bulk.freeze_selection(selection["id"], owner_id="one", fence=claimed["fence"])
+            freeze_account_selection(selection["id"], owner_id="one", fence=claimed["fence"])
         self.assertEqual(
-            "ready", bulk.freeze_selection(selection["id"], owner_id="two", fence=second["fence"])["state"]
+            "ready", freeze_account_selection(selection["id"], owner_id="two", fence=second["fence"])["state"]
         )
 
     def test_real_adapter_normal_block_uses_bounded_sql(self):

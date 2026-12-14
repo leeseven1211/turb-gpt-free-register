@@ -1,5 +1,6 @@
 """操作路由批量写入的真实事实与语句计数回归。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 import logging
 import uuid
 from unittest.mock import patch
@@ -81,7 +82,7 @@ class BulkOperationFactTests(PostgresTestCase):
                     request_key=uuid.uuid4().hex, source={"kind": "ids", "ids": ids},
                     operation_key="plan_check", parameters={}, config_revision="test",
                 )
-                selection = bulk.freeze_selection(selection["id"])
+                selection = freeze_account_selection(selection["id"])
                 batch = bulk.create_batch(
                     request_key=uuid.uuid4().hex, selection_id=selection["id"], selection_revision=1,
                     operation_key="plan_check", parameters={}, config_revision="test", max_concurrency=3,

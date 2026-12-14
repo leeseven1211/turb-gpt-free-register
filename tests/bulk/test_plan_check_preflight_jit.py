@@ -4,6 +4,7 @@ The observer reads the executing connection and then runs the original SQL.
 No assertion relies on the presence or spelling of a SET statement.
 """
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 
 from contextlib import contextmanager
 from unittest.mock import patch
@@ -75,7 +76,7 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
                         prepared_before = self.prepared_counts(conn)
                         conn.commit()
                         with self.observe_target_writes(conn) as observed:
-                            result = bulk.freeze_selection(selected["id"], preflight_policy="plan_check_db_v1")
+                            result = freeze_account_selection(selected["id"], preflight_policy="plan_check_db_v1")
                         self.assertEqual("ready", result["state"])
                         self.assertEqual(sessions.IDLE, conn.transaction_status)
                         self.assert_writes(observed, jit="off", pid=pid)
@@ -98,7 +99,7 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
                 with self.session(initial) as (conn, pid):
                     with self.observe_target_writes(conn, abort_after_write=True) as observed:
                         with self.assertRaises(sessions.DivisionByZero):
-                            bulk.freeze_selection(selected["id"], preflight_policy="plan_check_db_v1")
+                            freeze_account_selection(selected["id"], preflight_policy="plan_check_db_v1")
                     self.assertEqual(sessions.IDLE, conn.transaction_status)
                     self.assert_writes(observed, jit="off", pid=pid)
                     self.assertEqual({"jit": initial, "pid": pid}, self.state(conn))
@@ -115,7 +116,7 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
 
                     with self.session(initial) as (conn, pid):
                         with self.observe_target_writes(conn) as observed:
-                            bulk.freeze_selection(selected["id"], **({"preflight": conn.callback_receipts(callback_states)} if custom else {}))
+                            freeze_account_selection(selected["id"], **({"preflight": conn.callback_receipts(callback_states)} if custom else {}))
                         self.assert_writes(observed, jit=initial, pid=pid)
                         self.assertEqual({"jit": initial, "pid": pid}, self.state(conn))
                         self.assertEqual([{"jit": initial, "pid": pid}] if custom else [], callback_states)
@@ -126,7 +127,7 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
         selected = self.selection(ids)
         with self.session("on") as (conn, pid):
             with self.observe_target_writes(conn) as observed:
-                bulk.freeze_selection(selected["id"], preflight_policy="plan_check_db_v1")
+                freeze_account_selection(selected["id"], preflight_policy="plan_check_db_v1")
             # The unsupported fast path writes nothing, then the generic INSERT
             # and real Python receipts finish in this same opted-in transaction.
             self.assertEqual(2, len(observed))
@@ -139,7 +140,7 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
         before = self.rows(selected)
         with self.session("on") as (conn, pid):
             with self.assertRaises(common.BulkError) as error:
-                bulk.freeze_selection(selected["id"], preflight_policy="plan_check_db_v1")
+                freeze_account_selection(selected["id"], preflight_policy="plan_check_db_v1")
             self.assertEqual("preflight_policy_operation_mismatch", error.exception.code)
             self.assertEqual({"jit": "on", "pid": pid}, self.state(conn))
         self.assertEqual(before, self.rows(selected))
@@ -160,7 +161,7 @@ class PlanCheckPreflightJitTests(PostgresTestCase):
                     with conn.transaction():
                         with conn.freeze_savepoint():
                             with self.observe_target_writes(conn) as observed:
-                                bulk.freeze_selection(selected["id"], preflight_policy="plan_check_db_v1")
+                                freeze_account_selection(selected["id"], preflight_policy="plan_check_db_v1")
                         self.assert_writes(observed, jit="off", pid=pid)
                         self.assertEqual({"jit": "off", "pid": pid}, self.state(conn))
                         self.assertEqual(other_state, self.state(other))

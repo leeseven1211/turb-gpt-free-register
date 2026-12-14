@@ -1,5 +1,6 @@
 """真实执行承载满额时仍展示数据库容量原因，观察不能认领或改变调度。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 
 
 from types import SimpleNamespace
@@ -84,7 +85,7 @@ class ConcurrencyWaitObservationTests(ConcurrencyWaitFixture):
         settings = catalog.capture_settings("plan_check")
         selection = bulk.create_selection(request_key="managed-observe-selection", source={"kind": "ids", "ids": ids},
             operation_key="plan_check", parameters={}, config_revision=settings["config_revision"], config_snapshot=settings["config_snapshot"])
-        selected = bulk.freeze_selection(selection["id"])
+        selected = freeze_account_selection(selection["id"])
         batch = bulk.create_batch(request_key="managed-observe-batch", selection_id=selection["id"],
             selection_revision=selected["selection_revision"], operation_key="plan_check", parameters={},
             config_revision=settings["config_revision"], max_concurrency=1)

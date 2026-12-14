@@ -1,5 +1,6 @@
 """贩卖区与活跃账号共用查询范围的隔离回归。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 
 
 from core import db
@@ -106,7 +107,7 @@ class AccountSalesVisibilityTests(PostgresTestCase):
             query_spec=query.normalize_query({"archived": "0"}),
             operation_key="plan_check", config_revision="synthetic",
         )
-        frozen = bulk.freeze_selection(selection["id"])
+        frozen = freeze_account_selection(selection["id"])
         self.assertEqual(1, frozen["target_count"])
         self.assertEqual([active], [row["target_id"] for row in bulk.get_selection(selection["id"])["targets"]])
 

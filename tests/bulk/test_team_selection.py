@@ -1,5 +1,6 @@
 """Team 加入专用名单不接受其他操作、目标或修订。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 
 import unittest
 import uuid
@@ -76,7 +77,7 @@ class TeamSelectionStorageTests(PostgresTestCase):
             parameters={"team_id": team_id} if operation == "team_join" else {},
             config_revision="team_join.v1",
         )
-        return bulk.freeze_selection(selected["id"])
+        return freeze_account_selection(selected["id"])
 
     def test_frozen_emails_survive_account_changes_and_preview_is_readonly(self):
         from core.teams.selection import read_team_selection

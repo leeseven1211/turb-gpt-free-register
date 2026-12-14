@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -53,7 +54,7 @@ class TokenRefreshStoreTestsPart1:
     def make_batch(self, ids=None):
         selected = bulk.create_selection(request_key=uuid.uuid4().hex, source={"kind": "ids", "ids": ids or self.ids[:1]},
             operation_key="token_refresh", config_revision="71", config_snapshot=self.snapshot)
-        selected = bulk.freeze_selection(selected["id"])
+        selected = freeze_account_selection(selected["id"])
         return bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=selected["id"], selection_revision=1,
             operation_key="token_refresh", parameters={}, config_revision="71", max_concurrency=3)
 

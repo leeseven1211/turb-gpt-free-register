@@ -1,5 +1,6 @@
 """原生数据库域、批量投影、账号锁及启动保护用例。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 
 import os
 import time
@@ -52,7 +53,7 @@ class NativeDomainCases:
             selection = bulk.create_selection(request_key=uuid.uuid4().hex,
                 source={'kind':'ids','ids':[account_id]},operation_key='plan_check',
                 parameters={},config_revision='test-v1')
-            selection = bulk.freeze_selection(selection['id'])
+            selection = freeze_account_selection(selection['id'])
             batch = bulk.create_batch(request_key=uuid.uuid4().hex,selection_id=selection['id'],
                 selection_revision=1,operation_key='plan_check',parameters={},config_revision='test-v1',
                 max_concurrency=1)

@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 import uuid
 from unittest.mock import patch
 from core.storage.operations import bulk, bulk_common as common, store
@@ -44,7 +45,7 @@ class BulkStorageTestsPart1:
             parameters={},
             config_revision="test-v1",
         )
-        return bulk.freeze_selection(result["id"])
+        return freeze_account_selection(result["id"])
 
     def batch(self, count=3):
         selection = self.selection(self.accounts(count))
@@ -172,7 +173,7 @@ class BulkStorageTestsPart1:
         first = bulk.create_selection(**args)
         again = bulk.create_selection(**args)
         self.assertEqual(first["id"], again["id"])
-        frozen = bulk.freeze_selection(first["id"])
+        frozen = freeze_account_selection(first["id"])
         self.assertEqual(2, frozen["target_count"])
         targets = bulk.get_selection(first["id"])["targets"]
         self.assertEqual("account_missing", targets[1]["match_evidence"]["reason_code"])
@@ -189,4 +190,4 @@ class BulkStorageTestsPart1:
         selected = self.selection(query={"limit": 2})
         self.assertEqual(2, selected["target_count"])
         self.accounts(1)
-        self.assertEqual(2, bulk.freeze_selection(selected["id"])["target_count"])
+        self.assertEqual(2, freeze_account_selection(selected["id"])["target_count"])

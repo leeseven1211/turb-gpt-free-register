@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 from unittest.mock import patch
 import uuid
 from core.storage.operations import bulk
@@ -28,7 +29,7 @@ class PartialCountsTestsPart1:
         ])
         selected = bulk.create_selection(request_key=uuid.uuid4().hex,
             source={"kind": "ids", "ids": ids}, operation_key="plan_check", parameters={}, config_revision="test-v1")
-        bulk.freeze_selection(selected["id"])
+        freeze_account_selection(selected["id"])
         batch = bulk.create_batch(request_key=uuid.uuid4().hex, selection_id=selected["id"], selection_revision=1,
             operation_key="plan_check", parameters={}, config_revision="test-v1", name=name)
         bulk.materialize_targets(batch["id"])

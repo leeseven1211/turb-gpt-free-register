@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 from copy import deepcopy
 from datetime import datetime
 import uuid
@@ -32,7 +33,7 @@ class PlanCheckPreflightPolicyTestsPart1:
         )
 
     def freeze(self, selection, **kwargs):
-        return bulk.freeze_selection(selection["id"], preflight_policy="plan_check_db_v1", **kwargs)
+        return freeze_account_selection(selection["id"], preflight_policy="plan_check_db_v1", **kwargs)
 
     def rows(self, selection):
         return plan_check_preflight_policy_scenario.rows_database_1(selection)
@@ -62,7 +63,7 @@ class PlanCheckPreflightPolicyTestsPart1:
                 chunk_sizes.append(len(targets))
             return adapters.preflight_many(targets, operation_key="plan_check", settings=saved, conn=conn)
 
-        return bulk.freeze_selection(selection["id"], preflight=preflight, preflight_identity_only=True)
+        return freeze_account_selection(selection["id"], preflight=preflight, preflight_identity_only=True)
 
     def assert_complete_facts_equal(self, generic, selected):
         """Compare every persisted field, allowing only identity and clock changes."""
@@ -183,7 +184,7 @@ class PlanCheckPreflightPolicyTestsPart1:
                 selected = self.selection([account_id], operation=operation)
                 before = self.rows(selected)
                 with self.assertRaises(common.BulkError):
-                    bulk.freeze_selection(selected["id"], **kwargs)
+                    freeze_account_selection(selected["id"], **kwargs)
                 self.assertEqual(before, self.rows(selected))
         callback.assert_not_called()
 

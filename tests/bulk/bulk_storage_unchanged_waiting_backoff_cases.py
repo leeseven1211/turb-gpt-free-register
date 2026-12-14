@@ -1,5 +1,6 @@
 """按既有职责分组的回归场景；由原测试入口统一收集。"""
 from __future__ import annotations
+from core.storage.operations.bulk_selection_freeze import freeze_account_selection
 from unittest.mock import patch
 from core.storage.operations import bulk, bulk_common as common
 from tests.storage_support import bulk_storage_scenario
@@ -85,7 +86,7 @@ class BulkStorageTestsPart5:
             operation_key="plan_check",
             config_revision="test-v1",
         )
-        frozen = bulk.freeze_selection(copied["id"])
+        frozen = freeze_account_selection(copied["id"])
         self.assertEqual(2, frozen["target_count"])
         copied_ids = {item["target_id"] for item in bulk.get_selection(copied["id"])["items"]}
         self.assertEqual({item["account_id"] for item in roots[:2]}, copied_ids)
@@ -102,7 +103,7 @@ class BulkStorageTestsPart5:
             config_revision="test-v1",
         )
         with self.assertRaises(common.BulkError) as error:
-            bulk.freeze_selection(invalid["id"])
+            freeze_account_selection(invalid["id"])
         self.assertEqual("target_outside_round", error.exception.code)
         next_round = bulk.create_round(
             batch["id"],
