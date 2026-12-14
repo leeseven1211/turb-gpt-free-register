@@ -58,6 +58,22 @@
     "core.storage.accounts.codex_writes": [
       "update_account_codex_status"
     ],
+    "core.storage.accounts.credential_presentation": [
+      "public_token_projection"
+    ],
+    "core.storage.accounts.credential_results": [
+      "CredentialResult",
+      "bind_exception",
+      "bind_fence",
+      "bind_result",
+      "capture_reference",
+      "outcome_for_result",
+      "record_result",
+      "request_result"
+    ],
+    "core.storage.accounts.credential_state": [
+      "token_state"
+    ],
     "core.storage.accounts.credential_writes": [
       "clear_account_totp_pending",
       "mark_account_totp_disabled_for_rotation",
@@ -66,6 +82,13 @@
       "update_account_password_capability",
       "update_account_totp_secret",
       "update_account_twofa_status"
+    ],
+    "core.storage.accounts.credentials": [
+      "CredentialReference",
+      "current_reference",
+      "record_verification",
+      "save_session",
+      "sync_metadata"
     ],
     "core.storage.accounts.deactivation_mail": [
       "update_many"
