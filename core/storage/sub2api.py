@@ -39,3 +39,7 @@ association_policy = associations.association_policy
 disconnect_target = associations.disconnect_target
 list_association_targets = associations.list_association_targets
 restore_manual_association = associations.restore_manual_association
+
+# 业务层只使用命名的修复策略入口；旧内部名称供存储实现兼容。
+repair_fields = _REPAIR_FIELDS
+repair_targets = _repair_targets

@@ -13,8 +13,7 @@ from core.operations import task_gateway
 from core.storage import sub2api
 from core.storage import sub2api_monitor as storage
 from core.storage.sub2api_repair_ownership import credential_scope as binding_scope
-from core.storage.codex import bulk_submission as codex_storage
-from core.storage.operations import bulk_submission
+from core.storage.sub2api_work import monitor_scope
 
 
 def password(account):
@@ -50,11 +49,11 @@ class Scan:
         self.secrets = None
 
     def save(self, account_id, state, **changes):
-        fields = {key: value for key, value in state.items() if key in sub2api._REPAIR_FIELDS}
-        _, mapping = sub2api._repair_targets(fields, changes.get("superseded_targets"))
+        fields = {key: value for key, value in state.items() if key in sub2api.repair_fields}
+        _, mapping = sub2api.repair_targets(fields, changes.get("superseded_targets"))
         fields.update(changes)
         if "remote_account_ids" in fields:
-            fields["remote_account_ids"], _ = sub2api._repair_targets({
+            fields["remote_account_ids"], _ = sub2api.repair_targets({
                 **fields, "superseded_targets": mapping,
                 "disconnected_targets": state.get("disconnected_targets"),
             })
@@ -194,13 +193,13 @@ class Scan:
             ready, reason = operation_service._feature_ready(snapshot)
             if not unavailable and not ready:
                 unavailable = {"accepted": False, "error": reason}
-        with storage.submission_transaction() as conn:
+        with monitor_scope() as work:
             # 先保存补传意图并锁定所有待投递任务，再进入账号准入，沿用补传生产者锁序。
-            storage.queue_sync_many(conn, self.backend, self.sync)
-            storage.enqueue_due_many(self.backend, include_retries=include_retries, conn=conn,
+            work.queue_sync(self.backend, self.sync)
+            work.enqueue_due(self.backend, include_retries=include_retries,
                                      held_accounts={account["id"] for account, _ in self.oauth})
-            current_accounts, unavailable_accounts = storage.locked_accounts(conn, [account["id"] for account, _ in self.oauth])
-            busy = storage.active_runs(conn, [account["id"] for account, _ in self.oauth])
+            current_accounts, unavailable_accounts = work.locked_accounts([account["id"] for account, _ in self.oauth])
+            busy = work.active_runs([account["id"] for account, _ in self.oauth])
             specs, selected = [], []
             for account, state in self.oauth:
                 account_id = account["id"]
@@ -231,15 +230,15 @@ class Scan:
                               "config_allowlist": ("oauth_driver", "auth_source", "phone_enabled", "sms_provider", "sms_country",
                                                    "account_proxy_mode", "account_proxy_modes", "auto_upload_sub2api")})
                 selected.append((account, state))
-            receipts = bulk_submission.create_specs(specs, conn=conn)
-            codex_storage.project_queued(conn, [
+            receipts = work.submit_reauth(specs)
+            work.project_reauth([
                 {"account_id": account["id"], **result}
                 for (account, _), result in zip(selected, receipts, strict=True)
             ])
             for (account, state), result in zip(selected, receipts, strict=True):
                 self.save(account["id"], state, stage="reauth_wait", run_id=result["run_id"],
                           task_id=result["task_id"], last_code="reauth_pending")
-            storage.save_repairs(conn, self.backend, self.changed)
+            work.save_repairs(self.backend, self.changed)
         summary["reauth_queued"] += len(receipts)
         if receipts or self.sync:
             task_gateway.notify_dispatch()

@@ -228,7 +228,9 @@ def enqueue_due(backend, submit, *, include_retries=True):
                 )
                 pending += 1
                 continue
-            submitted = submit(row, conn)
+            from core.storage.sub2api_work import work_on
+            with work_on(conn) as work:
+                submitted = submit(row, work)
             if not submitted.get("accepted"):
                 blocked = submitted.get("blocked_status")
                 cur.execute(

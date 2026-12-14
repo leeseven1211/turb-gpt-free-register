@@ -108,6 +108,7 @@ def finish(
     remote_account_id=None,
     delay_seconds=0,
     write_metadata=None,
+    metadata=None,
     fence=None,
     credential_scope=None,
 ):
@@ -129,6 +130,15 @@ def finish(
         if associations.job_is_deleted(row, deleted) or remote_account_id in deleted:
             associations.mark_jobs_disconnected(cur, [job_id])
             return False
+        if metadata is not None:
+            from core.storage import codex
+            if metadata["kind"] == "uploaded":
+                codex.mark_codex_sub2_uploaded(metadata["filename"],
+                    sub2api_account_id=remote_account_id, backend_identity=row["backend"])
+            elif metadata["kind"] == "failed":
+                codex.mark_codex_sub2_sync_error(metadata["filename"], metadata["error"])
+            else:
+                raise ValueError("不支持的 Sub2API 元数据写入意图")
         if write_metadata is not None:
             write_metadata()
         cur.execute(

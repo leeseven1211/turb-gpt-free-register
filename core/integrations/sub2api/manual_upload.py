@@ -14,9 +14,9 @@ from core.integrations.sub2api import client
 from core.operations import concurrency, task_gateway
 from core.operations.diagnostics.adapters import codex as diagnostics
 from core.operations.runtime import OperationCancelled
-from core.storage import records, sub2api as sub2api_store
+from core.storage import sub2api as sub2api_store
+from core.storage import sub2api_work
 from core.storage import codex as credential_store
-from core.storage.operations import store as operation
 from core.storage.sub2api import credential_generation
 
 logger = logging.getLogger(__name__)
@@ -76,7 +76,7 @@ def queue_filename(filename: str) -> dict[str, Any]:
     register_handler()
     auth, name, account, _row = _read(str(filename or "").strip())
     backend = client.configured_backend_identity()
-    reference = records.get_row_by(records.CODEX_CREDENTIALS, "filename", name)
+    reference = sub2api_work.credential_reference(name)
     if not reference:
         raise ManualUploadError("sub2api_credential_missing", "原 Codex 凭证已不存在，手动上传未入队")
     if not isinstance(reference.get("content"), dict) or credential_generation(reference["content"]) != credential_generation(auth):
@@ -120,7 +120,8 @@ def queue_accounts(account_ids, *, trigger="manual_upload") -> dict[str, Any]:
 
 def _bound_reference(data: dict, *, expected_email: str, conn=None, for_update: bool = False) -> dict:
     credential_id = int(data.get("credential_id") or 0)
-    reference = records.get_row(records.CODEX_CREDENTIALS, credential_id, conn=conn, for_update=for_update) if credential_id else None
+    reference = (conn.credential_reference("", credential_id, for_update=for_update) if conn else
+                 sub2api_work.credential_reference("", credential_id, for_update=for_update)) if credential_id else None
     if reference is None:
         raise ManualUploadError("sub2api_credential_missing", "原 Codex 凭证已不存在，同名新凭证不会替代原上传目标")
     content = reference.get("content")
@@ -139,13 +140,8 @@ def _bound_reference(data: dict, *, expected_email: str, conn=None, for_update: 
 
 def _commit_upload(context, data: dict, result: dict) -> str:
     """在短事务中锁定原 ID/代际，合并两个计数并读回，避免标记同名新凭证。"""
-    fence = context.execution_fence if context.account_id else None
-    with records.transaction() as conn, conn.cursor() as cur:
-        if fence:
-            operation.fence_execution(cur, **fence)
-        else:
-            operation._remote_checkpoint_fence(cur, context.run_id, execution_id=context.execution_id,
-                                               lease_token=None, require_lease=False)
+    with sub2api_work.upload_scope() as conn:
+        conn.validate_upload_execution(context)
         reference = _bound_reference(data, expected_email=context.email, conn=conn, for_update=True)
         now = datetime.now().isoformat(timespec="seconds")
         changes = {"exported_count": int(reference.get("exported_count") or 0) + 1,
@@ -155,13 +151,13 @@ def _commit_upload(context, data: dict, result: dict) -> str:
         has_remote_id = type(remote_id) is int and remote_id > 0
         if has_remote_id:
             changes.update(sub2api_account_id=remote_id, sub2api_backend_identity=data["backend_identity"])
-        if not records.patch_row(records.CODEX_CREDENTIALS, int(reference["id"]), changes, conn=conn):
+        if not conn.record_manual_upload(int(reference["id"]), changes):
             raise ManualUploadError("sub2api_manual_local_writeback_failed", "原凭证上传状态未写回", stage="local_writeback")
         confirmed = _bound_reference(data, expected_email=context.email, conn=conn)
         if any(confirmed.get(key) != value for key, value in changes.items()):
             raise ManualUploadError("sub2api_manual_local_writeback_failed", "原凭证上传状态读回未确认", stage="local_writeback")
-        if has_remote_id and not sub2api_store.restore_manual_association(
-            conn, credential_id=int(reference["id"]), backend=data["backend_identity"],
+        if has_remote_id and not conn.restore_association(
+            credential_id=int(reference["id"]), backend=data["backend_identity"],
             generation=data["credential_generation"], remote_account_id=remote_id,
         ):
             raise ManualUploadError(

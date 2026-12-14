@@ -8,9 +8,8 @@ from datetime import datetime
 from typing import Any, Iterable
 
 from core import db
-from core.storage import records as record_store
+from core.storage import sub2api_import as import_store
 from core.accounts.credentials import get_account_login_credentials
-from core.storage.email.validity import facts_for_address, lock_email_validity
 
 DEFAULT_SYNC_PROXY_REGION = "US"
 _HTTP_STATUS_RE = re.compile(r"(?:HTTP\s*)?\(?\b([45]\d{2})\b\)?", re.IGNORECASE)
@@ -169,9 +168,7 @@ def sync_sub2api_records(
     """幂等同步账号和 Codex 凭证，绝不创建 OAuth 重授权任务。"""
     # 旧迁移可能保留了手工导入的高位 id，但没有同步 PostgreSQL identity
     # sequence；先校准，避免第一条新增账号因主键冲突被跳过。
-    record_store.sync_identity(record_store.ACCOUNTS)
-    if sync_codex:
-        record_store.sync_identity(record_store.CODEX_CREDENTIALS)
+    import_store.prepare_identity(include_codex=sync_codex)
     existing_codex = {
         str(row.get("email") or "").strip().lower(): row
         for row in db.list_codex_accounts(archived="all")
@@ -190,13 +187,8 @@ def sync_sub2api_records(
             credentials = _credential(raw)
             email = _email(raw, credentials)
             key = email.lower()
-            with record_store.transaction() as conn:
-                lock_email_validity(conn, shared=True)
-                record_store.advisory_xact_lock(conn, f"registered-account:{key}")
-                existing = record_store.get_row_by(
-                    record_store.ACCOUNTS, "email", email,
-                    lower=True, conn=conn, for_update=True,
-                )
+            with import_store.account_import_scope(email) as work:
+                existing = work.current_account()
                 # Build nested metadata only after locking the current row,
                 # not from a capped/stale list fetched before the import.
                 account_payload = build_account_sync_payload(
@@ -204,15 +196,7 @@ def sync_sub2api_records(
                 )
                 extra = account_payload.pop("extra")
                 account_payload["extra_json"] = json.dumps(extra, ensure_ascii=False)
-                if existing is None:
-                    account_payload.update(facts_for_address(
-                        email, source=account_payload["email_source"], conn=conn,
-                    ))
-                    account_id = record_store.insert_row(record_store.ACCOUNTS, account_payload, conn=conn)
-                else:
-                    account_id = int(existing["id"])
-                    record_store.patch_row(record_store.ACCOUNTS, account_id, account_payload, conn=conn)
-                account = {**(existing or {}), **account_payload, "id": account_id}
+                account = work.save_account(existing, account_payload)
             if existing is None:
                 summary["accounts_created"] += 1
             else:
@@ -226,15 +210,7 @@ def sync_sub2api_records(
                 if not codex_filename:
                     codex_filename = build_codex_filename(email, content.get("plan_type"))
                 db.save_codex_credential_record(codex_filename, content)
-                record_store.patch_row(
-                    record_store.CODEX_CREDENTIALS,
-                    int(record_store.get_row_by(
-                        record_store.CODEX_CREDENTIALS,
-                        "filename",
-                        codex_filename,
-                    )["id"]),
-                    build_sub2api_status(raw),
-                )
+                import_store.patch_codex_status(codex_filename, build_sub2api_status(raw))
                 if old_codex:
                     summary["codex_updated"] += 1
                 else:

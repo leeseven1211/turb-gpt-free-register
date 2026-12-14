@@ -89,7 +89,7 @@ def snapshot(backend, account_ids):
 
 def login_material(selected):
     """一次集合预取所有需 OTP 的本地收件资料；不领取地址或修改租约。"""
-    from core.email.inventory import TABLES
+    from core.storage.email.local_inventory import TABLES
 
     emails = sorted({str(row.get("email") or "").strip().lower() for row in selected})
     pools, profiles, bindings, orders = defaultdict(dict), {}, set(), []

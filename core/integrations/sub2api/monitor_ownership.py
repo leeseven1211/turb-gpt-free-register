@@ -31,7 +31,7 @@ def select_credential(backend, email, credentials, jobs, repair, targets, remote
     remote_identities = _remote_identities(remote, email)
     known = repair_owners(backend, repair, credentials, jobs, allow_legacy=True)
     direct = direct_owners(backend, credentials, jobs)
-    historical, _ = sub2api._repair_targets(repair)
+    historical, _ = sub2api.repair_targets(repair)
     available = {row["id"]: row for row in credentials if not row.get("archived")}
     identities = {row_id: credential_identity(row) for row_id, row in available.items()}
     selected = set()

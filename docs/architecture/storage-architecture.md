@@ -40,6 +40,8 @@ Team 执行围栏对账号使用 `FOR NO KEY UPDATE`，继续阻止并发账号�
 
 后台原有的 `admin_repository` 和 `PageRequest` 继续服务现有调用方。账号、注册、Codex 和邮箱列表由对应仓储读库，仪表盘共享各领域的统计条件。统一任务入口把列表、当前 Run 投影、详情、进度和历史记录交给各自的查询模块。[后台查询入口](../../core/storage/admin_repository.py) · [统一任务入口](../../core/storage/operations/store.py)
 
+销售业务通过 [SalesWork](../../core/storage/sales/work_unit.py) 组合条目、店铺、来源与持久任务，业务层只持有命名能力。逐项操作仍使用保存点；异常只回滚当前项，外层失败回滚整批。执行写入仍先检查原 Run 围栏。Sub2API 的[上传与巡检工作单元](../../core/storage/sub2api_work.py)、[账号导入](../../core/storage/sub2api_import.py)和 [C2A 定向受理](../../core/storage/c2a_work.py)保留各自锁序、同事务回读与提交后派发。旧补传元数据回调参数仅作兼容，新业务调用传递上传或失败意图，由存储层执行元数据写入。
+
 跨表写入由当前业务操作持有事务。仓储按已有顺序加锁、读写，并使用调用方传来的连接。账号批量入队在同一次提交中完成阶段占用、批次和 Task/Run 写入，新增任务提交后才唤醒 worker。[账号批量受理](../../core/accounts/bulk_submission.py) · [账号受理仓储](../../core/storage/accounts/bulk_submission.py)
 
 批量投影在同一事务中读取变更证据、写入目标增量并更新轮次和批次汇总。批量重跑先读取候选并锁定需要收口的父任务，再通过原保存点创建 Run。注册补密码交接维护子任务投影，注册收口按当前账号事实核对父 Job、Run 和批次，沿用结算事务。[批量投影](../../core/storage/operations/bulk_projection.py) · [轮次与批次汇总](../../core/storage/operations/bulk_projection_summary.py) · [批量重跑](../../core/storage/operations/bulk_retry_tasks.py) · [重跑候选](../../core/storage/operations/bulk_retry_candidates.py) · [补密码交接](../../core/storage/operations/registration_completion.py) · [注册收口](../../core/storage/operations/registration_followup.py)

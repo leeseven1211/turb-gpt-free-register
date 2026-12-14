@@ -5,8 +5,8 @@ import hashlib
 
 from core.integrations.c2a import client, manual_sync
 from core.operations import task_gateway
-from core.storage import c2a as storage
-from core.storage.operations import bulk_submission, common
+from core import db
+from core.storage.c2a_work import ACTIVE_RUN_STATUSES, repair_submission_scope
 
 
 def queue_targets(targets, *, expected_backend: str, trigger: str):
@@ -48,15 +48,15 @@ def queue_targets(targets, *, expected_backend: str, trigger: str):
     manual_sync.register_handler()
     account_ids = sorted({spec["account_id"] for _, spec in prepared})
     source_ids = [spec["source_id"] for _, spec in prepared]
-    with storage.upload_submission_transaction() as conn:
-        accounts, existing, active = storage.upload_submission_facts(
-            conn, account_ids, source_ids, resource_family=manual_sync.RESOURCE_FAMILY,
+    with repair_submission_scope() as work:
+        accounts, existing, active = work.submission_facts(
+            account_ids, source_ids, resource_family=manual_sync.RESOURCE_FAMILY,
         )
         fresh, indexes, scheduled = [], [], {}
         for index, spec in prepared:
             account_id = spec["account_id"]
             current = accounts.get(account_id)
-            if common._account_is_deactivated(current):
+            if db.account_is_deactivated(current):
                 results[index] = {
                     "accepted": False, "busy": False, "deactivated": True,
                     "error_code": "account_deactivated", "error": "账号已废号，禁止创建任务",
@@ -65,7 +65,7 @@ def queue_targets(targets, *, expected_backend: str, trigger: str):
             prior = existing.get(spec["source_id"])
             if prior is not None:
                 results[index] = {
-                    **prior, "accepted": True, "reused": True, "busy": prior["status"] in common._ACTIVE_RUN_STATUSES,
+                    **prior, "accepted": True, "reused": True, "busy": prior["status"] in ACTIVE_RUN_STATUSES,
                     "source_system": "native_operations", "trigger": trigger,
                 }
                 continue
@@ -79,7 +79,7 @@ def queue_targets(targets, *, expected_backend: str, trigger: str):
             scheduled[account_id] = spec["source_id"]
             fresh.append(spec)
             indexes.append(index)
-        queued = bulk_submission.create_specs(fresh, conn=conn)
+        queued = work.submit_repairs(fresh)
         for index, result in zip(indexes, queued):
             results[index] = result
     if any(not result["reused"] for result in queued):

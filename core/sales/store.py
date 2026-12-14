@@ -1,7 +1,7 @@
 """账号贩卖区仓储的兼容入口。"""
 from core.sales.errors import SalesError as SalesError
 from core.sales.item_policy import require_unreleased as require_unreleased, require_unsold as require_unsold
-from core.storage.sales.db import _table as _table, init as init, reset_ready as reset_ready
+from core.storage.sales.db import init as init, reset_ready as reset_ready
 from core.storage.sales.events import list_events as list_events
 from core.storage.sales.inventory import (
     confirm_inventory as confirm_inventory,
