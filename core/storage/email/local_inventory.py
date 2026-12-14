@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from decimal import Decimal
 
 from core.email.inventory_errors import LocalEmailInventoryError
 from core.storage.email.resource_lifetime import eligibility_sql
 from core.storage import postgres as postgres_store, records as record_store
-from sqlalchemy import func, literal_column, select
+from sqlalchemy import Float, Numeric, case, cast, extract, func, select
 from sqlalchemy.orm import aliased
 from core.storage.orm.record_entities import record_model
 from core.storage.orm.record_statements import trusted_clause
@@ -165,22 +166,21 @@ def summary(source: str | None = None, *, include_next_expiry: bool = False) -> 
         for item in selected:
             model = aliased(record_model(table_for_source(item)), name='p')
             eligible, params = inventory_eligibility(item)
-            expiry_column = ""
+            expiry_column = None
             if include_next_expiry:
                 # 展示缓存不能跨过可用库存的绝对有效期；畸形字段不参与数值转换。
-                epoch = "p.data->>'expires_at_epoch'"
-                expiry_column = (
-                    f"MIN(CASE WHEN p.status='available' AND {epoch} ~ '^[0-9]+([.][0-9]+)?$' "
-                    f"THEN CASE WHEN ({epoch})::numeric > EXTRACT(EPOCH FROM statement_timestamp()) "
-                    f"AND ({epoch})::numeric <= 253402300799.999999 THEN ({epoch})::double precision "
-                    "END END)"
-                )
+                epoch = model.data['expires_at_epoch'].astext
+                numeric = cast(epoch, Numeric)
+                future = case(((numeric > extract('epoch', func.statement_timestamp())) &
+                    (numeric <= Decimal('253402300799.999999')), cast(epoch, Float)))
+                expiry_column = func.min(case(((model.status == 'available') &
+                    epoch.op('~')('^[0-9]+([.][0-9]+)?$'), future)))
             columns = [func.count().label('total'), func.count().filter(trusted_clause(eligible, params)).label('available'),
                 func.count().filter(model.status.in_(('used', 'reserved', 'registered', 'request_unknown', 'unknown', 'replaced'))).label('used'),
                 func.count().filter(model.status == 'failed').label('failed'),
                 func.count().filter(model.status == 'disabled').label('disabled')]
-            if expiry_column:
-                columns.append(literal_column(expiry_column).label('next_expiry_epoch'))
+            if expiry_column is not None:
+                columns.append(expiry_column.label('next_expiry_epoch'))
             statement = select(*columns).select_from(model).where(func.coalesce(model.status, '') != 'tombstone',
                 func.coalesce(model.data['pool_deleted_at'].astext, '') == '')
             counts = session.execute(statement).mappings().one()

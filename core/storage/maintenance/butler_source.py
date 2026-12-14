@@ -4,8 +4,8 @@ import json
 from urllib.parse import urlsplit
 from cryptography.fernet import Fernet
 import psycopg
-from psycopg import sql
 from psycopg.rows import dict_row
+from . import butler_entities as entities
 POOL_TABLES = (
     'email_pool_butler', 'email_pool_icloud_hide', 'email_pool_outlook',
     'email_pool_generic_api', 'email_pool_domain',
@@ -27,14 +27,11 @@ def extra_json(value):
 def collect(conn, schema):
     """仅 SELECT，所有来源均为权威表；不加载应用生产写入保护开关。"""
     rows = []
-    qname = lambda name: sql.Identifier(schema, name)
     with conn.cursor() as cur:
         cur.execute('SELECT current_setting(\'transaction_read_only\') AS mode')
         if cur.fetchone()['mode'] != 'on':
             raise ReconcileError('readonly_transaction_required')
-        cur.execute(sql.SQL('SELECT id,email,created_at,account_has_access_token,data->>\'extra_json\' AS extra_json, '
-            'split_part(COALESCE(data->>\'original_email_line\',\'\'),\'----\',1) AS original_email FROM {}').format(qname('registered_accounts')))
-        accounts = list(cur.fetchall())
+        accounts = entities.accounts(conn, schema)
         for account in accounts:
             base = {'source_record': f"registered_accounts:{account['id']}", 'email': account['email'], 'observed_at': account['created_at']}
             rows.append({**base, 'fact_type': 'imported'})
@@ -44,15 +41,10 @@ def collect(conn, schema):
             if account['original_email'] and account['original_email'].strip().lower() != account['email'].strip().lower():
                 rows.append({**base, 'source_record': base['source_record'] + ':original', 'email': account['original_email'], 'fact_type': 'imported'})
         for table in POOL_TABLES:
-            cur.execute(sql.SQL('SELECT id,email,created_at FROM {}').format(qname(table)))
-            rows.extend({'source_record': f"{table}:{r['id']}", 'email': r['email'], 'observed_at': r['created_at'], 'fact_type': 'imported'} for r in cur.fetchall())
+            rows.extend({'source_record': f"{table}:{r['id']}", 'email': r['email'], 'observed_at': r['created_at'], 'fact_type': 'imported'} for r in entities.pool(conn, schema, table))
         for table in ('local_email_claims', 'email_address_allocations', 'email_butler_import_items'):
-            where = sql.SQL(" WHERE status='imported'") if table == 'email_butler_import_items' else sql.SQL('')
-            cur.execute(sql.SQL('SELECT id,address_norm AS email,created_at FROM {}{}').format(qname(table), where))
-            rows.extend({'source_record': f"{table}:{r['id']}", 'email': r['email'], 'observed_at': r['created_at'], 'fact_type': 'imported'} for r in cur.fetchall())
-        cur.execute(sql.SQL("SELECT id,COALESCE(NULLIF(email_snapshot,''),email) AS email,created_at "
-            "FROM {} WHERE local_account_state='persisted' AND remote_account_state='confirmed'").format(qname('registration_attempts')))
-        for row in cur.fetchall():
+            rows.extend({'source_record': f"{table}:{r['id']}", 'email': r['email'], 'observed_at': r['created_at'], 'fact_type': 'imported'} for r in entities.addresses(conn, schema, table))
+        for row in entities.persisted_attempts(conn, schema):
             base = {'source_record': f"registration_attempts:{row['id']}", 'email': row['email'], 'observed_at': row['created_at']}
             rows.extend({**base, 'fact_type': kind} for kind in ('imported', 'registered'))
     return rows
@@ -60,9 +52,7 @@ def collect(conn, schema):
 def connection_values(conn, cfg, schema):
     """只解密指定 Butler 连接，明文仅留在进程内。"""
     values = {key: cfg.get(key, '') for key in ('EMAIL_BUTLER_API_BASE', 'EMAIL_BUTLER_API_KEY')}
-    with conn.cursor() as cur:
-        cur.execute(sql.SQL('SELECT key,value_encrypted FROM {} WHERE key=ANY(%s)').format(sql.Identifier(schema, 'runtime_config_values')), (list(values),))
-        encrypted = cur.fetchall()
+    encrypted = entities.encrypted_values(conn, schema, list(values))
     if encrypted:
         try:
             cipher = Fernet(cfg['TURB_CONFIG_ENCRYPTION_KEY'].encode())

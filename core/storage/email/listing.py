@@ -157,7 +157,7 @@ def list_email_pool(request: PageRequest) -> dict:
         else:
             # 快路径：先对邮箱池分页，再仅按当页地址集合查账号与历史归属，避免全表扫描与 Nested Loop。
             selected_specs = {source: _POOL_SPECS[source]} if source in _POOL_SPECS else _POOL_SPECS
-            aggregate, raw_rows = listing_entities.page(conn, selected_specs, where, params, safe_pool_data, request)
+            aggregate, raw_rows = listing_entities.page(conn, selected_specs, where, params, request)
             if raw_rows:
                 ownership = lookup_address_ownership(
                     conn, [str(row.get("email") or "").strip().lower() for row in raw_rows],

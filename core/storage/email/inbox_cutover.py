@@ -5,10 +5,10 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.email import address_allocations as store
+from core.storage.email import cutover_entities as entities
 
 
 @contextmanager
@@ -27,10 +27,7 @@ def _tables():
 
 def _snapshot(conn, *, lock=False, include_unpinned_parents=False):
     ledger, profiles, parents = _tables()
-    suffix = " FOR UPDATE OF a" if lock else ""
-    allocations = conn.execute(f"""SELECT a.id, a.inbox_profile_id AS old_profile_id FROM {ledger} a
-        JOIN {profiles} p ON p.id=a.inbox_profile_id
-        WHERE a.source='icloud_hide' AND p.connector='forward_imap' ORDER BY a.id{suffix}""").fetchall()
+    allocations = entities.allocations(conn, lock=lock)
     suffix = " FOR UPDATE OF p" if lock else ""
     metadata = """, CASE WHEN NOT (p.data ? 'derivation_policy') THEN 'missing'
             WHEN jsonb_typeof(p.data->'derivation_policy') = 'null' THEN 'null'
@@ -104,7 +101,6 @@ def apply_cutover(plan: dict, *, conn=None) -> dict:
     if conn is None:
         # 自有事务同样先初始化，不能持有读锁/行锁后由另一连接尝试 DDL。
         record_store.init()
-    ledger, _profiles, parents_table = _tables()
     version = {"version": plan["version"], **({"include_unpinned_parents": True} if plan["version"] == 2 else {})}
     with _connection(conn) as current:
         current.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("hme-butler-route-cutover",))
@@ -119,12 +115,9 @@ def apply_cutover(plan: dict, *, conn=None) -> dict:
             data={"evidence_rules_version": 1, "require_recipient_evidence": True}, conn=current)
         new_id = int(profile["id"])
         for row in allocations:
-            current.execute(f"UPDATE {ledger} SET inbox_profile_id=%s WHERE id=%s AND inbox_profile_id=%s",
-                (new_id, row["id"], row["old_profile_id"]))
+            entities.set_allocation(current, row['id'], new_id, previous=row['old_profile_id'])
         for row in parents:
-            current.execute(f"""UPDATE {parents_table} SET data=jsonb_set(data,'{{derivation_policy}}',
-                COALESCE(NULLIF(data->'derivation_policy', 'null'::jsonb), '{{}}'::jsonb) || %s) WHERE id=%s""",
-                (Jsonb({"inbox_profile_id": new_id}), row["id"]))
+            entities.set_parent(current, row['id'], new_id, merge=True)
         return {**version, "new_profile_id": new_id, "allocations": allocations, "parents": parents,
             "allocation_count": len(allocations), "parent_count": len(parents)}
 
@@ -139,20 +132,18 @@ def rollback_cutover(receipt: dict, *, conn=None) -> dict:
         raise ValueError("email_cutover_target_invalid: 回执缺少目标 profile")
     if not new_id:
         return {"restored_allocations": 0, "restored_parents": 0}
-    ledger, _profiles, parents_table = _tables()
     restored = {"restored_allocations": 0, "restored_parents": 0}
     with _connection(conn) as current:
         current.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("hme-butler-route-cutover",))
         for row in receipt["allocations"]:
-            found = current.execute(f"SELECT inbox_profile_id FROM {ledger} WHERE id=%s AND source='icloud_hide' FOR UPDATE", (row["id"],)).fetchone()
+            found = entities.allocation_route(current, row['id'])
             if not found or found["inbox_profile_id"] not in {new_id, row["old_profile_id"]}:
                 raise RuntimeError("email_cutover_route_changed: 回滚目标的路由已被其他操作修改")
             if found["inbox_profile_id"] == new_id:
-                current.execute(f"UPDATE {ledger} SET inbox_profile_id=%s WHERE id=%s", (row["old_profile_id"], row["id"]))
+                entities.set_allocation(current, row['id'], row['old_profile_id'])
                 restored["restored_allocations"] += 1
         for row in receipt["parents"]:
-            found = current.execute(f"""SELECT data ? 'derivation_policy' AS policy_present,
-                data->'derivation_policy' AS policy FROM {parents_table} WHERE id=%s FOR UPDATE""", (row["id"],)).fetchone()
+            found = entities.parent_policy(current, row['id'])
             if not found:
                 raise RuntimeError("email_cutover_route_changed: 回滚母资源的路由已被其他操作修改")
             policy = found["policy"]
@@ -172,13 +163,7 @@ def rollback_cutover(receipt: dict, *, conn=None) -> dict:
             if old_state != "object":
                 if set(policy) != {"inbox_profile_id"}:
                     raise RuntimeError("email_cutover_route_changed: 回滚不能删除迁移后新增的母资源配置")
-                if old_state == "missing":
-                    current.execute(f"UPDATE {parents_table} SET data=data-'derivation_policy' WHERE id=%s", (row["id"],))
-                else:
-                    current.execute(f"UPDATE {parents_table} SET data=jsonb_set(data,'{{derivation_policy}}','null'::jsonb) WHERE id=%s", (row["id"],))
-            elif row.get("old_profile_present", True):
-                current.execute(f"UPDATE {parents_table} SET data=jsonb_set(data,'{{derivation_policy,inbox_profile_id}}',%s) WHERE id=%s", (Jsonb(row["old_profile_id"]), row["id"]))
-            else:
-                current.execute(f"UPDATE {parents_table} SET data=data#-'{{derivation_policy,inbox_profile_id}}' WHERE id=%s", (row["id"],))
+            entities.set_parent(current, row['id'], row['old_profile_id'], state=old_state,
+                present=row.get('old_profile_present', True))
             restored["restored_parents"] += 1
     return restored
