@@ -49,7 +49,9 @@ def check_complete_statements_and_write_subqueries_are_rejected(test):
     for source in (
         'SELECT id FROM registered_accounts', 'WITH t AS (SELECT 1) SELECT * FROM t',
         'id = 1; SELECT 1', 'id = 1 -- comment', 'id = 1 /* comment */',
-        'TRUE UNION (SELECT 1)', 'TRUE LIMIT 1',
+        'TRUE UNION (SELECT 1)', 'TRUE LIMIT 1', 'TRUE FROM registered_accounts',
+        'id IS DISTINCT FROM NULL FROM registered_accounts',
+        "id IS 'DISTINCT' FROM NULL", 'id IS NOT + DISTINCT FROM NULL',
         'EXISTS (DELETE FROM registered_accounts RETURNING id)',
         'id IN (WITH gone AS (UPDATE registered_accounts SET id=1 RETURNING id) SELECT id FROM gone)',
         '(id = 1', 'id = 1)',
@@ -57,6 +59,16 @@ def check_complete_statements_and_write_subqueries_are_rejected(test):
         with test.subTest(source=source), test.assertRaises(ValueError):
             trusted_clause(source)
     trusted_clause("data->>'note' = 'SELECT; -- UPDATE' AND \"set\" IS NULL")
+
+def check_null_safe_comparison_operators_keep_bindings(test):
+    for operator in ('IS DISTINCT FROM', 'IS NOT DISTINCT FROM', 'is\nnot distinct\nfrom'):
+        with test.subTest(operator=operator):
+            clause = trusted_clause(f"email {operator} %s", (None,))
+            compiled = select(Account.id).where(clause).compile(dialect=postgresql.dialect())
+            test.assertEqual(compiled.params, {'record_arg_0': None})
+            test.assertIn(operator, str(compiled))
+    trusted_clause("purpose IS DISTINCT FROM 'pool-reserve' AND id IS NOT DISTINCT FROM NULL")
+
 
 def check_parameter_arity_is_still_checked_before_execution(test):
     for source, parameters in (('id=%s', ()), ('id=%s', (1, 2))):

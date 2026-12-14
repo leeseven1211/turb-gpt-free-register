@@ -17,5 +17,8 @@ class RecordFragmentTests(unittest.TestCase):
     def test_complete_statements_and_write_subqueries_are_rejected(self):
         checks.check_complete_statements_and_write_subqueries_are_rejected(self)
 
+    def test_null_safe_comparison_operators_keep_bindings(self):
+        checks.check_null_safe_comparison_operators_keep_bindings(self)
+
     def test_parameter_arity_is_still_checked_before_execution(self):
         checks.check_parameter_arity_is_still_checked_before_execution(self)

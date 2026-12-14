@@ -19,15 +19,20 @@ def validate_fragment(source):
         raise ValueError('可信过滤片段必须为非空字符串')
     depth = 0
     previous = ''
+    recent = ()
     for match in _TOKEN.finditer(source):
         token = match[0]
         if token.startswith(("'", '"')):
             previous = ''
+            recent = ()
             continue
         upper = token.upper()
         if token == ';' or previous + token in {'--', '/*', '*/'}:
             raise ValueError('可信过滤片段禁止注释或多语句')
-        if upper in _FORBIDDEN or (depth == 0 and upper in _TOP_LEVEL):
+        # FROM 也属于空值安全比较运算符，只豁免完整且连续的操作符词组。
+        distinct_from = upper == 'FROM' and (
+            recent[-2:] == ('IS', 'DISTINCT') or recent == ('IS', 'NOT', 'DISTINCT'))
+        if upper in _FORBIDDEN or (depth == 0 and upper in _TOP_LEVEL and not distinct_from):
             raise ValueError('可信过滤片段禁止完整执行语句')
         if token == '(':
             depth += 1
@@ -36,5 +41,6 @@ def validate_fragment(source):
             if depth < 0:
                 raise ValueError('可信过滤片段括号不匹配')
         previous = token
+        recent = (*recent[-2:], upper)
     if depth:
         raise ValueError('可信过滤片段括号不匹配')

@@ -84,7 +84,8 @@ def capture_summary_queries():
 
     def trace(cursor, statement, params=None, **kwargs):
         text = str(statement)
-        if 'SUM("total_bytes")' in text or "SELECT DISTINCT" in text:
+        # ORM 聚合保留业务投影别名，避免只识别旧版手写 SQL 的大小写和引号。
+        if 'SUM("total_bytes")' in text or 'total_observed_bytes' in text or "SELECT DISTINCT" in text:
             queries.count += 1
         return execute(cursor, statement, params, **kwargs)
 

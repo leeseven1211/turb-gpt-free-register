@@ -1,4 +1,6 @@
 """代理仓储的实体投影、原子补写和 SQL 次数约束。"""
+from datetime import datetime, timedelta
+
 from tests.storage_support import account_record_access as account_facts
 from tests.storage_support import orm_proxy_entities as facts
 from core.storage.proxy import account_route_settlement, lease_correlation, lease_facets, lease_listing, pool, settlement_reads
@@ -11,7 +13,8 @@ class ORMProxyEntitiesTests(PostgresTestCase):
         account_facts.initialize_record_schema()
         self.row_id = facts.create_lease({
             'lease_id': 'synthetic-lease', 'state': 'leased',
-            'purpose': 'synthetic', 'browser_relay': {'open': True, 'profile_id': 'synthetic', 'listen_port': 12345},
+            'purpose': 'synthetic', 'acquired_at': '',
+            'browser_relay': {'open': True, 'profile_id': 'synthetic', 'listen_port': 12345},
         })
 
     def test_settlement_reads_and_release_are_one_mapped_statement_each(self):
@@ -54,3 +57,28 @@ class ORMProxyEntitiesTests(PostgresTestCase):
         self.assertEqual(rows[0]['lease_id'], 'synthetic-lease')
         self.assertNotIn('data', rows[0])
         self.assertNotIn('proxy_url', rows[0])
+
+    def test_pages_totals_and_acquired_counts_keep_null_purpose_and_exclude_pool_reservations(self):
+        start = datetime(2026, 1, 2)
+        end = start + timedelta(days=1)
+        for lease_id, state, purpose, acquired in (
+            ('current-null', 'leased', None, start),
+            ('history-null', 'released', None, start + timedelta(hours=1)),
+            ('history-at-end', 'released', 'registration', end),
+            ('current-reserve', 'leased', 'pool-reserve', start),
+            ('history-reserve', 'released', 'pool-reserve', start),
+        ):
+            facts.create_lease({'lease_id': lease_id, 'endpoint': lease_id, 'state': state, 'purpose': purpose,
+                                'acquired_at': acquired.isoformat()})
+        for view, expected in (
+            ('current', {'synthetic-lease', 'current-null'}),
+            ('history', {'history-null', 'history-at-end'}),
+        ):
+            with self.subTest(view=view):
+                rows, total = lease_listing.list_page_with_total(view=view, limit=1)
+                remaining, remaining_total = lease_listing.list_page_with_total(view=view, limit=1, offset=1)
+                self.assertEqual({row['lease_id'] for row in rows + remaining}, expected)
+                self.assertEqual((total, remaining_total, lease_listing.count_leases(view=view)), (2, 2, 2))
+        self.assertEqual(lease_listing.count_leases(acquired_since=start, acquired_before=end), 2)
+        self.assertEqual(lease_listing.count_leases(acquired_since=start), 3)
+        self.assertEqual(lease_listing.count_leases(acquired_before=end), 2)
