@@ -103,9 +103,9 @@ def _patch_item(item_id, changes, *, conn=None):
 def _batch_error_code(error):
     """区分数据库、本地任务和固定远端连接异常，不把任意异常误报为配置失效。"""
     import core.email.email_butler.manual_import as legacy
-    from core.storage.email.errors import DatabaseError as PostgresError
+    from core.storage.email.errors import is_database_error
 
-    if isinstance(error, PostgresError):
+    if is_database_error(error):
         return 'import_storage_unavailable'
     if isinstance(error, legacy.concurrency.ConcurrencyStoreUnavailable):
         return 'scheduler_store_unavailable'
@@ -133,8 +133,7 @@ def _record_item_error(item, error_code, *, rejected=False):
 def _wait_import_execution(batch, suffix, claim):
     """容量不足仅等待，不提交远端、不改变重试计数或交接意图。"""
     import core.email.email_butler.manual_import as legacy
-    from core.storage.email.errors import DatabaseError as PostgresError
-    from core.storage.email.errors import PoolTimeout
+    from core.storage.email.errors import is_storage_unavailable
 
     key = f"butler-import:{batch['batch_id']}:{suffix}"
     last_reasons = None
@@ -161,7 +160,9 @@ def _wait_import_execution(batch, suffix, claim):
             )
         except (legacy.concurrency.ConcurrencyStoreUnavailable, legacy.concurrency.ConcurrencyPolicyError) as error:
             admitted = legacy.concurrency.AdmissionResult(blocked_by=(error.code,))
-        except (PostgresError, PoolTimeout):
+        except Exception as error:
+            if not is_storage_unavailable(error):
+                raise
             admitted = legacy.concurrency.AdmissionResult(blocked_by=('scheduler_store_unavailable',))
         if admitted.context is not None:
             if last_reasons:
@@ -186,8 +187,7 @@ def _wait_import_execution(batch, suffix, claim):
 
 def _run_batch(batch_id):
     import core.email.email_butler.manual_import as legacy
-    from core.storage.email.errors import DatabaseError as PostgresError
-    from core.storage.email.errors import PoolTimeout
+    from core.storage.email.errors import is_storage_unavailable
 
     while True:
         if legacy._DISPATCH_STOP.is_set() or not legacy._execution_allowed():
@@ -195,7 +195,10 @@ def _run_batch(batch_id):
         try:
             batch = legacy._claim_batch_owner(batch_id)
             break
-        except (PostgresError, PoolTimeout, legacy.concurrency.ConcurrencyStoreUnavailable):
+        except Exception as error:
+            if not (is_storage_unavailable(error)
+                    or isinstance(error, legacy.concurrency.ConcurrencyStoreUnavailable)):
+                raise
             # 刚创建的持久批次不能因领取 owner 时短暂失联留下无人执行的 running。
             legacy.logger.warning('Butler 等待数据库恢复后领取原批次协调权')
             legacy.threading.Event().wait(1)
