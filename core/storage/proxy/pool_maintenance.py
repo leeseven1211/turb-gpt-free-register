@@ -1,5 +1,8 @@
 """代理池活动库存维护与终态历史回收。"""
 from __future__ import annotations
+from sqlalchemy import select
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.session import orm_session
 
 
 def _terminal_is_old(row: dict) -> bool:
@@ -73,13 +76,12 @@ def _maintain_active(*, max_idle: float, min_ready: int, min_ttl: float,
         if not pool.record_store.try_advisory_xact_lock(conn, "proxy-pool-capacity"):
             return retired
         locked = pool.time.monotonic()
+        model = record_model(pool.RESOURCES)
+        statement = select(model).where(model.state.in_(('fetching', 'checking', 'ready', 'leased', 'shared',
+            'rotation_wait', 'cooldown', 'quarantine'))).order_by(model.id.desc()).with_for_update(skip_locked=True)
+        with orm_session(conn) as session:
+            rows = [pool.record_store.merge_row(pool.RESOURCES, entity_row(pool.RESOURCES, entity)) for entity in session.scalars(statement)]
         with conn.cursor() as cur:
-            cur.execute(
-                f"SELECT * FROM {pool.postgres_store.qualified(pool.RESOURCES.name)} "
-                "WHERE state IN ('fetching','checking','ready','leased','shared','rotation_wait','cooldown','quarantine') "
-                "ORDER BY id DESC FOR UPDATE SKIP LOCKED",
-            )
-            rows = [pool.record_store.merge_row(pool.RESOURCES, row) for row in cur.fetchall()]
             anchor_ids = list({row["anchor_lease_id"] for row in rows if row.get("anchor_lease_id")})
             cur.execute(
                 "WITH locked AS MATERIALIZED (SELECT lease_id FROM "
@@ -207,11 +209,11 @@ def _maintain_terminal_history() -> None:
         ids = list({int(row["id"]) for row in (*terminal_repair, *terminal_cleanup)})
         if not ids:
             return
-        with conn.cursor() as cur:
-            cur.execute(f"SELECT * FROM {pool.postgres_store.qualified(pool.RESOURCES.name)} "
-                        "WHERE id = ANY(%s) AND state IN ('failed','retired','expired') "
-                        "ORDER BY id FOR UPDATE SKIP LOCKED", (ids,))
-            rows = [pool.record_store.merge_row(pool.RESOURCES, row) for row in cur.fetchall()]
+        model = record_model(pool.RESOURCES)
+        statement = select(model).where(model.id.in_(ids), model.state.in_(('failed', 'retired', 'expired'))).order_by(
+            model.id).with_for_update(skip_locked=True)
+        with orm_session(conn) as session:
+            rows = [pool.record_store.merge_row(pool.RESOURCES, entity_row(pool.RESOURCES, entity)) for entity in session.scalars(statement)]
         for row in rows:
             pool._close_anchor(conn, row, reason="pool_terminal_reconcile")
             if pool._terminal_is_old(row):

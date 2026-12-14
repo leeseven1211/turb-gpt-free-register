@@ -2,6 +2,11 @@
 from __future__ import annotations
 
 from core.storage.proxy import leases as proxy_lease_store
+from sqlalchemy import select
+from sqlalchemy.orm import aliased
+from core.storage.orm.record_entities import entity_row, record_model
+from core.storage.orm.record_statements import trusted_clause
+from core.storage.orm.session import orm_session
 
 
 def _children(conn, anchor_id: str) -> list[dict]:
@@ -106,11 +111,13 @@ def claim(profile_key: str, *, min_ttl: float, correlation: dict,
         seen_ids = []
         while True:
             # 每次只锁一个候选，其他并发领取仍可取得其余库存。
-            cur.execute(f"SELECT r.* FROM {pool.postgres_store.qualified(pool.RESOURCES.name)} r "
-                        f"WHERE {scope} AND r.state = ANY(%s) AND r.expires_at > %s "
-                        "AND NOT (r.id = ANY(%s)) ORDER BY r.expires_at, r.id FOR UPDATE OF r SKIP LOCKED LIMIT 1",
-                        (*scope_params, states, pool._stamp(min_ttl), seen_ids))
-            raw = cur.fetchone()
+            model = aliased(record_model(pool.RESOURCES), name='r')
+            statement = select(model).where(trusted_clause(scope, scope_params), model.state.in_(states),
+                model.expires_at > pool._stamp(min_ttl), model.id.not_in(seen_ids)).order_by(model.expires_at, model.id).limit(
+                    1).with_for_update(of=model, skip_locked=True)
+            with orm_session(conn) as session:
+                entity = session.scalar(statement)
+                raw = entity_row(pool.RESOURCES, entity) if entity is not None else None
             if raw is None:
                 break
             resource = pool.record_store.merge_row(pool.RESOURCES, raw)

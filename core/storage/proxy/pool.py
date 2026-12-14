@@ -6,12 +6,12 @@ import logging
 import threading
 import time
 import uuid
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, bindparam, func, or_, select
 from sqlalchemy.orm import aliased
 
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.proxy import leases as proxy_lease_store
-from core.storage.orm.record_entities import record_model
+from core.storage.orm.record_entities import entity_row, record_model
 from core.storage.orm.record_statements import trusted_clause
 from core.storage.orm.session import orm_session
 from core.storage.proxy.pool_leases import (
@@ -84,16 +84,16 @@ def _reserve_slot(conn, profile_key: str, provider: str, *, max_size: int, timeo
             return None
         # 有真实等待者时允许退役其他配置的空闲库存，避免旧地区占满全池。
         protected, protected_params = protected_scope or ("FALSE", [])
-        with conn.cursor() as cur:
-            cur.execute(f"SELECT r.* FROM {postgres_store.qualified(RESOURCES.name)} r "
-                        "WHERE %s AND r.state = 'ready' AND r.profile_key <> %s "
-                        f"AND NOT ({protected}) "
-                        "AND NOT EXISTS (SELECT 1 FROM " + postgres_store.qualified(LEASES.name) + " child "
-                        "WHERE child.data->>'pool_anchor_id' = r.anchor_lease_id "
-                        "AND child.state IN ('shared_leased', 'pool_leased') AND child.expires_at > %s) "
-                        "ORDER BY r.last_used_at "
-                        "FOR UPDATE OF r SKIP LOCKED LIMIT 1", (reclaim_idle, profile_key, *protected_params, _stamp()))
-            raw = cur.fetchone()
+        model = aliased(record_model(RESOURCES), name='r')
+        child = aliased(record_model(LEASES), name='child')
+        occupied = select(child.id).where(child.data['pool_anchor_id'].astext == model.anchor_lease_id,
+            child.state.in_(('shared_leased', 'pool_leased')), child.expires_at > _stamp()).exists()
+        statement = select(model).where(bindparam('reclaim_idle', reclaim_idle), model.state == 'ready', model.profile_key != profile_key,
+            trusted_clause(f'NOT ({protected})', protected_params), ~occupied).order_by(model.last_used_at).limit(1).with_for_update(
+                of=model, skip_locked=True)
+        with orm_session(conn) as session:
+            entity = session.scalar(statement)
+            raw = entity_row(RESOURCES, entity) if entity is not None else None
         if not raw or count > max_size:
             return None
         idle = record_store.merge_row(RESOURCES, raw)
