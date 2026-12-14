@@ -1,7 +1,8 @@
 """批量仓储的公开结果、筛选表达式及历史计数。"""
 from __future__ import annotations
 
-from core.operations.presentation import public_result_status, public_result_status_sql
+from core.storage.operations.result_projection import public_result_status_sql
+from core.operations.presentation import public_result_status
 
 
 def source_summary_sql(alias: str = "tr") -> str:

@@ -9,7 +9,8 @@ from flask import Flask
 
 from core import account_task_store
 from core.operations import query_service
-from core.operations.presentation import public_progress_snapshot, public_result_status, public_result_status_sql
+from core.storage.operations.result_projection import public_result_status_sql
+from core.operations.presentation import public_progress_snapshot, public_result_status
 from core.storage.operations import store
 from tests.support_pg import PostgresTestCase
 from webui import runtime

@@ -19,7 +19,7 @@ from typing import Iterable as Iterable
 
 from core.operations import run_log as task_run_log
 from core.operations.presentation import public_result_status as public_result_status
-from core.operations.presentation import public_result_status_sql as public_result_status_sql
+from core.storage.operations.result_projection import public_result_status_sql as public_result_status_sql
 from core.operations.stages import normalize_step_state as normalize_step_state
 from core.storage import postgres as postgres_store
 from core.storage.operations.legacy_task_reads import (  # noqa: F401

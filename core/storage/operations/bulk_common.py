@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from core.storage.operations.result_projection import public_result_status_sql as public_result_status_sql
+
 import hashlib
 import json
 import re
@@ -10,7 +12,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from core.operations.presentation import (
     public_result_status,
-    public_result_status_sql as public_result_status_sql,
 )
 from core.storage.operations.bulk_result_projection import (
     _apply_partial_counts as _apply_partial_counts,

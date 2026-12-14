@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Any
 from core.storage import postgres as postgres_store
-from core.operations.presentation import public_result_status_sql
+from core.storage.operations.result_projection import public_result_status_sql
 from core.storage.operations import common as _common
 from core.storage.operations.task_read_filters import (
     _operation_facet_label,

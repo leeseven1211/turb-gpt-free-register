@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 from core.email.inventory_errors import LocalEmailInventoryError
-from core.email.resource_lifetime import eligibility_sql
+from core.storage.email.resource_lifetime import eligibility_sql
 from core.storage import postgres as postgres_store, records as record_store
 
 TABLES = {

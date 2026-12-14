@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 from core.operations.diagnostics.catalog import REASONS
-from core.operations.presentation import UNCONFIRMED_RESULT_STATUSES, public_result_status, public_result_status_sql
+from core.storage.operations.result_projection import public_result_status_sql
+from core.operations.presentation import UNCONFIRMED_RESULT_STATUSES, public_result_status
 from core.operations.stages import stage_label
 from core.storage.operations import common as _common
 

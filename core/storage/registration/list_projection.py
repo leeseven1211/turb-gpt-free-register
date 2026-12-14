@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.operations.presentation import public_result_status, public_result_status_sql
+from core.storage.operations.result_projection import public_result_status_sql
+from core.operations.presentation import public_result_status
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.accounts.query import _ACCOUNT_PASSWORD_PRESENT, _ACCOUNT_TOTP_PRESENT
 from core.storage.query_support import _text

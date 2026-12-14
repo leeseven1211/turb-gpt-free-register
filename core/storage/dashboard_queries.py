@@ -1,7 +1,7 @@
 """仪表盘跨领域汇总查询。"""
 from __future__ import annotations
 
-from core.operations.presentation import public_result_status_sql
+from core.storage.operations.result_projection import public_result_status_sql
 from core.storage import records as record_store
 from core.storage.accounts.query import _ACCOUNT_PROMO_KIND
 from core.storage.codex.listing import _CODEX_EXPORTED_SQL, _codex_account_join_sql

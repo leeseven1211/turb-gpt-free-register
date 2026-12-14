@@ -5,7 +5,7 @@ import threading
 import time
 from copy import deepcopy
 
-from core.operations.presentation import public_result_status_sql
+from core.storage.operations.result_projection import public_result_status_sql
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.query_support import _text
 from core.storage.registration.list_projection import (

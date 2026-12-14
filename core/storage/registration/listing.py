@@ -1,7 +1,8 @@
 """注册作业表格及进度视图分页。"""
 from __future__ import annotations
 
-from core.operations.presentation import public_result_status, public_result_status_sql
+from core.storage.operations.result_projection import public_result_status_sql
+from core.operations.presentation import public_result_status
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage.query_support import PageRequest, _connect, _facet_dict, _q, _revision
 from core.storage.registration.batch_listing import (
