@@ -92,13 +92,6 @@ def sub2api_disconnect_target(*args, **kwargs):
     return sub2api.disconnect_target(*args, **kwargs)
 
 
-def sub2api_enqueue_due(*args, **kwargs):
-    require_isolated()
-    from core.storage import sub2api
-
-    return sub2api.enqueue_due(*args, **kwargs)
-
-
 def sub2api_list_association_targets(*args, **kwargs):
     require_isolated()
     from core.storage import sub2api

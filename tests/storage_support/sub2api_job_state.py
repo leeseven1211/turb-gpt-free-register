@@ -81,3 +81,12 @@ def fixed_admission(backend):
 def begin_fixed_run(job_id, generation):
     require_isolated()
     return sub2api.begin(job_id, generation=generation, run_id=79)
+
+
+def enqueue_without_admission(backend, failure_message):
+    require_isolated()
+
+    def reject_admission(row, conn):
+        raise AssertionError(failure_message)
+
+    return sub2api.enqueue_due(backend, reject_admission)

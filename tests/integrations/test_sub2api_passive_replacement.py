@@ -93,9 +93,7 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         self.assertEqual(before, integration_private_facts.operations_store_get_run(run_id))
         state = store.get_repair(self.backend, self.account_id)
         self.assertEqual(("waiting_manual", [320], "sub2api_sync_cancelled"), (state["stage"], state["remote_account_ids"], state["last_code"]))
-        self.assertEqual({"queued": 0, "pending": 0}, integration_private_facts.sub2api_enqueue_due(
-            self.backend, lambda row, conn: self.fail("取消后不应创建补传 Run"),
-        ))
+        self.assertEqual({"queued": 0, "pending": 0}, sub2api_job_state.enqueue_without_admission(self.backend, "取消后不应创建补传 Run"))
         self.assertEqual([320], [row["remote_account_id"] for row in integration_private_facts.sub2api_list_association_targets(self.backend)])
 
         new_content = {**self.content, "access_token": "new-generation"}
@@ -130,9 +128,7 @@ class Sub2ApiPassiveReplacementTests(PostgresTestCase):
         })
         self.assertIsNone(jobs[0]["remote_account_id"])
         self.assertFalse(jobs[0]["dispatch_requested"])
-        self.assertEqual({"queued": 0, "pending": 0}, integration_private_facts.sub2api_enqueue_due(
-            self.backend, lambda row, conn: self.fail("停止后的泛补传不应创建 Run"),
-        ))
+        self.assertEqual({"queued": 0, "pending": 0}, sub2api_job_state.enqueue_without_admission(self.backend, "停止后的泛补传不应创建 Run"))
 
     def test_concurrent_account_run_leaves_storage_untouched(self):
         self._set_job(self._queue(318), status="success")
