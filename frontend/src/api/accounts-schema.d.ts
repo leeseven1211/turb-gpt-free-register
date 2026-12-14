@@ -556,6 +556,11 @@ export interface components {
             updated_at?: string | null;
             user_name?: string | null;
             team_memberships?: components["schemas"]["AccountTeamMembership"][];
+            token_state?: components["schemas"]["AccountTokenState"];
+            token_verification_source?: string | null;
+            token_verification_cause_code?: string | null;
+            token_verification_checked_at?: string | null;
+            token_verification_http_status?: number | null;
         };
         AccountFacet: {
             value: string;
@@ -733,6 +738,16 @@ export interface components {
             renews_at?: string | null;
             team_memberships?: components["schemas"]["AccountTeamMembership"][];
             updated_at?: string | null;
+            token_state?: components["schemas"]["AccountTokenState"];
+            token_verification_source?: string | null;
+            token_verification_cause_code?: string | null;
+            token_verification_checked_at?: string | null;
+            token_verification_http_status?: number | null;
+            token_expired?: boolean | null;
+            token_expires_at?: string | null;
+            live_check_status?: string | null;
+            live_check_error?: string | null;
+            live_check_http_status?: number | null;
         };
         AccountQueueSettings: {
             workers: number;
@@ -808,6 +823,8 @@ export interface components {
                 reason: string;
             }[];
         };
+        /** @description 当前 ChatGPT Token 状态，只采用绑定本版凭据的到期及在线验证证据。历史未绑定凭据为待验证；客户端保留未来状态值。 */
+        AccountTokenState: ("none" | "expired" | "has" | "invalid_401" | "invalid_403" | "invalid_other" | "unverified") | string;
     };
     responses: never;
     parameters: {

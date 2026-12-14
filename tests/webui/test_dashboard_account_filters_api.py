@@ -1,12 +1,16 @@
 # -*- coding: utf-8 -*-
 
+import base64
+import json
+
 from core import db
+from core.storage.accounts import credentials
 from core.storage.accounts.promotion_offers import offer_key
 from tests.support_pg import PostgresTestCase
 from tests.webui.dashboard_api_fixture import DashboardApiFixture
 
 
-from tests.storage_support import ancillary_record_facts
+from tests.storage_support import ancillary_record_facts, record_fixtures
 
 class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
     def test_plan_details_are_read_on_demand_with_empty_state(self):
@@ -62,6 +66,9 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
             {"email": "target@example.com", "email_source": "outlook", "access_token": "token", "totp_secret": "JBSWY3DPEHPK3PXP", "codex_status": "success", "plan_type": "free", "current_plan_type": "free", "plan_check_status": "success", "plus_promo_kind": "free_trial", "plus_trial_eligible": True, "quota_status": "success", "quota_type": "月限额", "quota_windows": [{"kind": "monthly", "label": "月限额", "used_percent": 25, "remaining_percent": 75}], "extra_json": '{"account_password":"Account123!abcd"}'},
             {"email": "other@example.com", "email_source": "icloud_hide", "access_token": "", "totp_enabled": False, "codex_status": "failed", "plan_type": "plus", "current_plan_type": "plus"},
         ])
+        target = db.get_account_by_email("target@example.com")
+        credentials.record_verification(credentials.current_reference(target["id"]), outcome="verified",
+                                        http_status=200, source="fixture")
         response = self.client.get(
             "/api/accounts?paged=1&page=1&page_size=20&email=target&source=outlook&token=has&password=has&promotion=free_trial&totp=enabled&codex=success",
             headers=self.headers,
@@ -152,76 +159,34 @@ class DashboardAccountFiltersApiTests(DashboardApiFixture, PostgresTestCase):
         self.assertEqual(status["items"][0]["email"], "half-price@example.com")
 
     def test_accounts_token_filter_distinguishes_valid_expired_and_missing(self):
-        ancillary_record_facts.seed_accounts([
-            {
-                "email": "valid@example.com",
-                "access_token": "valid-token",
-                "token_expires_at": "2099-01-01T00:00:00Z",
-                "token_expired": False,
-            },
-            {
-                "email": "expired-by-time@example.com",
-                "access_token": "expired-token",
-                "token_expires_at": "2000-01-01T00:00:00Z",
-                "token_expired": False,
-            },
-            {
-                "email": "expired-by-flag@example.com",
-                "access_token": "rejected-token",
-                "token_expires_at": "2099-01-01T00:00:00Z",
-                "token_expired": True,
-            },
-            {
-                "email": "invalid-401@example.com",
-                "access_token": "rejected-401-token",
-                "token_expires_at": "2099-01-01T00:00:00Z",
-                "live_check_status": "failed",
-                "live_check_http_status": 401,
-            },
-            {
-                "email": "invalid-403@example.com",
-                "access_token": "rejected-403-token",
-                "token_expires_at": "2000-01-01T00:00:00Z",
-                "token_expired": True,
-                "live_check_status": "failed",
-                "live_check_http_status": 403,
-            },
-            {
-                "email": "invalid-other@example.com",
-                "access_token": "rejected-other-token",
-                "token_expires_at": "2099-01-01T00:00:00Z",
-                "live_check_status": "failed",
-                "live_check_http_status": 429,
-            },
-            {"email": "missing@example.com", "access_token": ""},
-        ])
-
-        expected = {
-            "has": {"valid@example.com"},
-            "expired": {"expired-by-time@example.com", "expired-by-flag@example.com"},
-            "invalid_401": {"invalid-401@example.com"},
-            "invalid_403": {"invalid-403@example.com"},
-            "invalid_other": {"invalid-other@example.com"},
-            "none": {"missing@example.com"},
+        states = {
+            "valid": ("has", "verified", 200, 4070908800),
+            "expired-by-time": ("expired", "verified", 200, 1),
+            "expired-without-verification": ("expired", None, None, 1),
+            "invalid-401": ("invalid_401", "rejected", 401, 4070908800),
+            "invalid-403": ("invalid_403", "rejected", 403, 4070908800),
+            "invalid-other": ("invalid_other", "rejected", 400, 4070908800),
+            "unverified": ("unverified", None, None, 4070908800),
+            "missing": ("none", None, None, None),
         }
+        expected = {}
+        for name, (state, outcome, status, expiry) in states.items():
+            account_id = record_fixtures.create_account({"email": f"{name}@example.com"})
+            if expiry is not None:
+                payload = base64.urlsafe_b64encode(json.dumps({"exp": expiry, "fixture": name}).encode()).decode().rstrip("=")
+                credentials.save_session(account_id, f"e30.{payload}.fixture")
+                if outcome:
+                    credentials.record_verification(credentials.current_reference(account_id), outcome=outcome,
+                                                    http_status=status, source="fixture")
+            expected.setdefault(state, set()).add(f"{name}@example.com")
         for token_filter, emails in expected.items():
             with self.subTest(token_filter=token_filter):
                 response = self.client.get(
-                    f"/api/accounts?paged=1&page=1&page_size=20&token={token_filter}",
-                    headers=self.headers,
-                )
+                    f"/api/accounts?paged=1&page=1&page_size=20&token={token_filter}", headers=self.headers)
                 self.assertEqual(response.status_code, 200)
                 payload = response.get_json()
                 self.assertEqual(payload["total"], len(emails))
                 self.assertEqual({item["email"] for item in payload["items"]}, emails)
-                self.assertEqual(
-                    {item["value"]: item["count"] for item in payload["facets"]["token"]},
-                    {
-                        "has": 1,
-                        "expired": 2,
-                        "invalid_401": 1,
-                        "invalid_403": 1,
-                        "invalid_other": 1,
-                        "none": 1,
-                    },
-                )
+                self.assertEqual({item["token_state"] for item in payload["items"]}, {token_filter})
+                self.assertEqual({item["value"]: item["count"] for item in payload["facets"]["token"]},
+                                 {state: len(rows) for state, rows in expected.items()})

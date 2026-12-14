@@ -9,6 +9,7 @@ from core.storage.orm.session import orm_session
 from core.storage import postgres as postgres_store, records as record_store
 from core.storage._common import _POOL_SOURCE_SPECS, _locked_row_by_email, _now
 from core.storage.accounts.stage_claims import _claim_account_stage, _mark_account_stage_running
+from core.storage.accounts import credentials
 
 
 def _locked_account_by_id(conn, account_id: int) -> dict | None:
@@ -135,23 +136,6 @@ def finish_account_email_change(
             "live_check_error": None,
             "live_checked_at": None,
         })
-        if normalized_token:
-            from core.accounts.plans.client import token_claims
-
-            claims = token_claims(normalized_token)
-            changes.update({
-                "access_token": normalized_token,
-                "token_expires_at": claims.get("token_expires_at"),
-                "token_expired": claims.get("token_expired"),
-            })
-        else:
-            # Preserve the historical API behavior for maintenance callers
-            # that intentionally omit a replacement token.
-            changes.update({
-                "access_token": None,
-                "token_expires_at": None,
-                "token_expired": None,
-            })
         if material_line is not None:
             changes["email_change_material_line"] = str(material_line or "")
         from core.storage.email.allocation_registration import mark_registered
@@ -162,6 +146,10 @@ def finish_account_email_change(
         if target.lower() != old_email.lower():
             changes.update(facts_for_address(target, source=str(source or ""), conn=conn))
         record_store.patch_row(record_store.ACCOUNTS, int(acc_id), changes, conn=conn)
+        if not credentials.save_session(
+            int(acc_id), normalized_token, previous_email=old_email, conn=conn,
+        ):
+            raise RuntimeError("邮箱换绑凭据写回失败")
         old_binding = email_address_allocations.find_allocation(address=old_email, conn=conn) if old_email else None
         if old_binding is not None and old_email.lower() != target.lower():
             email_address_allocations.mark_allocation_state(int(old_binding["id"]), "replaced", account_id=int(acc_id), conn=conn)

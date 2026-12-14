@@ -6,6 +6,8 @@ import json
 import uuid
 from contextlib import nullcontext
 from core.storage import postgres as postgres_store, records as record_store
+from core.storage.accounts import credentials
+from core.storage.credential_fields import LIFECYCLE_COLUMNS
 
 from core.storage import registration
 from core.storage.orm.registration_entities import RegistrationFact as Attempt, RegistrationRun as Run
@@ -146,13 +148,14 @@ def persist_core_account(
         raise ValueError("核心账号落库需要 access_token")
     registration.init()
     payload = dict(account or {})
+    session_info = registration._decode(payload.pop("chatgpt_session", None))
+    # 兼容完整旧账号快照：旧 AT 的缓存不能跟随本次新 AT 保存。
+    if not isinstance(session_info, dict) or str(session_info.get("accessToken") or "").strip() != token:
+        session_info = None
     for key in list(payload):
-        if key == "email_invalid" or key.startswith("email_invalid_"):
+        if (key == "email_invalid" or key.startswith("email_invalid_")
+                or key in LIFECYCLE_COLUMNS or key in {"access_token", "token_expired", "token_expires_at"}):
             payload.pop(key)
-    if isinstance(payload.get("chatgpt_session"), dict):
-        payload["chatgpt_session"] = json.dumps(
-            payload["chatgpt_session"], ensure_ascii=False,
-        )
     with registration._connect() as conn, conn.cursor() as cur:
         from core.storage.email.validity import facts_for_address, lock_email_validity
 
@@ -172,7 +175,6 @@ def persist_core_account(
         if execution_id is not None or run_id is not None:
             registration._require_current_execution(cur, attempt, run_id=run_id, execution_id=execution_id, email=email)
         payload["email"] = email
-        payload["access_token"] = token
         record_store.advisory_xact_lock(conn, f"registered-account:{email.lower()}")
         account_id = payload.get("id") or attempt.get("account_id")
         if recovering_terminal:
@@ -224,6 +226,10 @@ def persist_core_account(
             else:
                 account_id = int(existing["id"])
                 record_store.patch_row(record_store.ACCOUNTS, account_id, payload, conn=conn)
+        if not credentials.save_session(
+            int(account_id), token, session_info=session_info, expires_at=payload.get("expires_at"), conn=conn,
+        ):
+            raise RuntimeError("核心账号凭据保存失败")
         now = registration._now()
         orm.change(cur, Attempt, {
             'account_id': int(account_id), 'checkpoint': 'core_persisted', 'local_account_state': 'persisted',

@@ -179,7 +179,8 @@ def save_password_checkpoint(attempt_id: int, *, email: str, password: str, stat
             extra.update({"account_password": password, "account_password_state": "candidate",
                           "registration_checkpoint": "email_verification_pending",
                           "registration_pending_reason": "email_otp_pending"})
-            payload = {**dict(account), "email": email, "access_token": "", "extra_json": json.dumps(extra, ensure_ascii=False)}
+            payload = {**dict(account), "email": email, "extra_json": json.dumps(extra, ensure_ascii=False)}
+            payload.pop("access_token", None)
             for key in list(payload):
                 if key == "email_invalid" or key.startswith("email_invalid_"):
                     payload.pop(key)
@@ -189,6 +190,9 @@ def save_password_checkpoint(attempt_id: int, *, email: str, password: str, stat
             else:
                 payload.update(facts_for_address(email, source=str(payload.get("email_source") or ""), conn=conn))
                 account_id = record_store.upsert_row_by(record_store.ACCOUNTS, "email", payload, conn=conn)
+            from core.storage.accounts.credentials import save_session
+
+            save_session(account_id, "", conn=conn)
         checkpoint = {"prepared": "auth_started", "started": "password_request_started", "confirmed": "password_confirmed"}[state]
         current = str(attempt.get("checkpoint") or "created")
         if registration.CHECKPOINT_RANK.get(current, 0) > registration.CHECKPOINT_RANK[checkpoint]:

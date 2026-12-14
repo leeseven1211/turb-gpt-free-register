@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
+from core.storage.accounts.credential_state import token_state
+
 from core.storage._common import (
     _PLAN_CHECK_QUEUE_STALE_SECONDS,
     _PLAN_CHECK_STALE_SECONDS,
@@ -57,6 +59,7 @@ _account_line = account_line
 
 def _decorate_account(row: dict) -> dict:
     out = dict(row)
+    out["token_state"] = token_state(row)
     # 完整 ChatGPT session 只供存储层/恢复流程使用，不随普通账号读模型返回。
     out.pop("chatgpt_session", None)
     # New mailbox credentials are retained for worker-side recovery only; they

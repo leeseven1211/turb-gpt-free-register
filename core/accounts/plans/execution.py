@@ -126,7 +126,7 @@ def run_plan_check(
         reporter.stage("plan_check", "running", "请求 ChatGPT 套餐接口")
         owner._checkpoint(operation_context, "请求套餐接口前检查取消状态")
         result = owner._query_account_plan(
-            email=email,
+            account_id=account_id, email=email,
             access_token=access_token,
             trigger=trigger,
             proxy=account_route.proxy_url,
@@ -162,7 +162,7 @@ def run_plan_check(
                 reporter.stage("plan_check", "running", "使用新 AT 补查套餐")
                 previous_history = result.get("promotion_query_history", [])
                 result = owner._query_account_plan(
-                    email=email, access_token=refreshed, trigger=trigger, proxy=account_route.proxy_url,
+                    account_id=account_id, email=email, access_token=refreshed, trigger=trigger, proxy=account_route.proxy_url,
                     timezone_offset_min=timezone_offset_min, config_snapshot=config_snapshot,
                     include_checkout=owner._payment_methods_enabled(config_snapshot),
                     checkout_country=account_route.public_dict().get("proxy_region") or getattr(account_route, "region", None),
@@ -175,6 +175,9 @@ def run_plan_check(
             result["auto_refresh_at"] = at_recovery.summary
         if countries == [] and not str(trigger).startswith("registration"):
             result.update(plan_check_countries=[], plan_check_partial=False)
+        from core.storage.accounts.credential_results import bind_fence
+
+        bind_fence(result, getattr(operation_context, "execution_fence", None))
         owner._observe_plan_writeback(lambda: owner.db.update_account_plan_check(acc_id=account_id, result=result),
                                 result=result, diagnostic=writeback_diagnostic)
         owner._log_plan_result(email, trigger, result)
@@ -246,6 +249,9 @@ def run_plan_check(
             "checked_at": owner.datetime.now().isoformat(timespec="seconds"),
             "error": f"{type(exc).__name__}: {str(exc)[:180]}",
         }
+        from core.storage.accounts.credential_results import bind_exception, bind_fence
+
+        result = bind_fence(bind_exception(result, exc), getattr(operation_context, "execution_fence", None))
         if at_recovery is not None and at_recovery.summary:
             result["auto_refresh_at"] = at_recovery.summary
         if multi_country:

@@ -18,6 +18,7 @@ from core.storage.accounts.listing_scope import (
     _attach_account_memberships,
 )
 from core.storage.accounts.projection import decorate_account
+from core.storage.accounts.credential_presentation import public_token_projection
 from core.storage.accounts.query import (
     _ACCOUNT_ACCESS_TOKEN_PRESENT,
     _ACCOUNT_PASSWORD_PRESENT,
@@ -107,6 +108,8 @@ def list_accounts(
                 page_rows = listing_entities.page(conn, promoted, safe_data, where, params, request,
                     total=total, plan=plan, q=q, date_from=date_from, date_to=date_to)
         rows = [decorate_account(record_store.merge_row(record_store.ACCOUNTS, row)) for row in page_rows]
+        for row in rows:
+            row.update(public_token_projection(row))
         _attach_account_memberships(rows, conn=conn)
         if include_facets and not share_search_scope:
             facet_cache_key = (

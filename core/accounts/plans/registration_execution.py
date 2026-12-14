@@ -42,6 +42,7 @@ def check_registration_account_plan(
         reporter.stage("network", "success", "复用注册任务网络线路")
         reporter.stage("plan_check", "running", "复用注册线路请求套餐接口")
         query_kwargs = {
+            "account_id": account_id,
             "email": str(email or "").strip(),
             "access_token": str(access_token or "").strip(),
             "trigger": trigger,
@@ -90,6 +91,9 @@ def check_registration_account_plan(
             "checked_at": owner.datetime.now().isoformat(timespec="seconds"),
             "error": f"{type(exc).__name__}: {str(exc)[:180]}",
         }
+        from core.storage.accounts.credential_results import bind_exception
+
+        result = bind_exception(result, exc)
         try:
             owner.db.update_account_plan_check(acc_id=account_id, result=result)
         except Exception:

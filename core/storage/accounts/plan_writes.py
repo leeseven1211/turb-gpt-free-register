@@ -11,6 +11,7 @@ from core.storage._common import (
     _patch_account,
 )
 from core.storage.accounts.projection import _account_matches_plan_filter
+from core.storage.accounts.credential_results import fence_result, record_result
 
 
 def update_account_plan_check(
@@ -24,7 +25,9 @@ def update_account_plan_check(
     if conn is None:
         with record_store.transaction() as own:
             return update_account_plan_check(acc_id=acc_id, email=email, result=result, conn=own)
-    result = result or {}
+    result = result if result is not None else {}
+    if acc_id is not None:
+        fence_result(result, int(acc_id), conn=conn)
     row = (
         record_store.get_row(record_store.ACCOUNTS, int(acc_id), conn=conn, for_update=True)
         if acc_id is not None
@@ -154,9 +157,10 @@ def update_account_plan_check(
         "plan_check_network_route": result.get("network_route"),
         "plan_check_proxy_used": result.get("proxy_used"),
         "plan_check_proxy_fallback_reason": result.get("proxy_fallback_reason"),
-        "token_expired": result.get("token_expired"),
-        "token_expires_at": result.get("token_expires_at"),
         "plan_check_result_json": json.dumps(result, ensure_ascii=False),
         "updated_at": now,
     })
+    if not record_result(result, source="plan_check", account_id=int(row["id"]), conn=conn):
+        # 旧请求仍保留任务历史，但不得覆盖账号当前凭据及套餐快照。
+        return False
     return _patch_account(int(row["id"]), changes, conn=conn)

@@ -25,36 +25,37 @@ function _liveCheckHttpStatus(r) {
   const matched = String(r?.live_check_error || '').match(/\bHTTP\s*([1-5]\d{2})\b/i);
   return matched ? Number.parseInt(matched[1], 10) : null;
 }
-function _tokenRejectedByLiveCheck(r) {
-  return (r?.live_check_status || '') === 'failed';
+function _tokenVerificationHttpStatus(r) {
+  if (r?.token_state === 'invalid_401') return 401;
+  if (r?.token_state === 'invalid_403') return 403;
+  const code = Number.parseInt(r?.token_verification_http_status, 10);
+  return Number.isFinite(code) && code >= 100 && code <= 599 ? code : null;
 }
 function _tokenDisplayState(r) {
-  if (!r?.has_access_token) return {key: 'missing', label: '无 Token', title: '账号没有 Token'};
-  const expiresAt = r.token_expires_at || '';
-  const expires = expiresAt ? new Date(expiresAt) : null;
-  const expiredByTime = expires && !Number.isNaN(expires.getTime()) && expires.getTime() <= Date.now();
-  const expiryText = formatDateTime(expiresAt) || '未知';
-  const liveHttpStatus = _liveCheckHttpStatus(r);
-  if (_tokenRejectedByLiveCheck(r)) {
-    const codeText = liveHttpStatus ? `HTTP ${liveHttpStatus}` : '状态码未知';
-    const reason = String(r.live_check_error || '在线验证失败，未提供具体原因');
-    return {
-      key: 'invalid',
-      label: `失效 · ${liveHttpStatus || '未知'}`,
-      title: `${codeText}；${reason}；JWT 标称到期：${expiryText}；点击复制完整 Token`,
-    };
+  if (r?.token_state === 'none' || (!r?.token_state && !r?.has_access_token)) {
+    return {key: 'missing', label: '无 Token', title: '账号没有 Token'};
   }
-  if (r.token_expired === true || expiredByTime) {
+  const expiryText = formatDateTime(r.token_expires_at) || '未知';
+  if (['invalid_401', 'invalid_403', 'invalid_other'].includes(r.token_state)) {
+    const code = _tokenVerificationHttpStatus(r);
+    const reason = String(r.token_verification_cause_code || '当前 Token 未通过认证验证');
+    return {key: 'invalid', label: `失效 · ${code || '未知'}`,
+      title: `${code ? `HTTP ${code}` : '状态码未知'}；${reason}；JWT 标称到期：${expiryText}；点击复制完整 Token`};
+  }
+  if (r.token_state === 'expired') {
     return {key: 'expired', label: '过期', title: `Token 到期：${expiryText}；点击复制完整 Token`};
   }
-  return {key: 'normal', label: '正常', title: `Token 到期：${expiryText}；点击复制完整 Token`};
+  if (r.token_state === 'has') {
+    return {key: 'normal', label: '正常', title: `当前 Token 已验证；Token 到期：${expiryText}；点击复制完整 Token`};
+  }
+  return {key: 'unverified', label: '待验证', title: '当前 Token 已保存，尚无对应的有效核验结果；点击复制完整 Token'};
 }
 function _tokenCellV2(r) {
   const state = _tokenDisplayState(r);
   if (state.key === 'missing') return `<span class="acc-v2-muted">${esc(state.label)}</span>`;
   const label = state.key === 'invalid' ? '失效' : state.label;
   const button = `<button type="button" class="acc-v2-token-state is-${attrEsc(state.key)}" data-account-copy-secret="access_token" data-account-id="${esc(r.id)}" title="${esc(state.title)}">${esc(label)}</button>`;
-  const status = state.key === 'invalid' ? _liveCheckHttpStatus(r) : null;
+  const status = state.key === 'invalid' ? _tokenVerificationHttpStatus(r) : null;
   return `<div class="account-cell-lines"><div class="account-cell-line">${button}</div>${status ? `<div class="account-cell-line account-cell-line--sub">HTTP ${status}</div>` : ''}</div>`;
 }
 function _accountPasswordAuthDisplay(r) {

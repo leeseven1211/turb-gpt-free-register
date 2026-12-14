@@ -2685,6 +2685,35 @@
             "items": {
               "$ref": "#/components/schemas/AccountTeamMembership"
             }
+          },
+          "token_state": {
+            "$ref": "#/components/schemas/AccountTokenState"
+          },
+          "token_verification_source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_verification_cause_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_verification_checked_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_verification_http_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 100,
+            "maximum": 599
           }
         },
         "additionalProperties": false,
@@ -3566,6 +3595,65 @@
               "string",
               "null"
             ]
+          },
+          "token_state": {
+            "$ref": "#/components/schemas/AccountTokenState"
+          },
+          "token_verification_source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_verification_cause_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_verification_checked_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token_verification_http_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 100,
+            "maximum": 599
+          },
+          "token_expired": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "token_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "live_check_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "live_check_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "live_check_http_status": {
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "additionalProperties": false,
@@ -3903,6 +3991,26 @@
             }
           }
         }
+      },
+      "AccountTokenState": {
+        "description": "当前 ChatGPT Token 状态，只采用绑定本版凭据的到期及在线验证证据。历史未绑定凭据为待验证；客户端保留未来状态值。",
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "none",
+              "expired",
+              "has",
+              "invalid_401",
+              "invalid_403",
+              "invalid_other",
+              "unverified"
+            ]
+          },
+          {
+            "type": "string"
+          }
+        ]
       }
     }
   }

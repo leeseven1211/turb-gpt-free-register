@@ -29,7 +29,7 @@ from core.accounts.password_setup.reset_support import ProtocolPasswordResetErro
 from core.auth.state_machine import CancellationRequested
 from core.operations.runtime import OperationCancelled
 from core.operations.task_gateway import OperationLeaseLost
-from core.storage.accounts import protocol_sessions as protocol_sessions
+from core.storage.accounts import credentials, protocol_sessions as protocol_sessions
 from core.storage.accounts.password_recovery import (
     complete_manual_password_change,
     save_manual_password_change_session,
@@ -141,6 +141,12 @@ def complete_password_reset(
             return res
         _notify("credential_writeback", report=report, message="新会话凭据已保存", state="success")
 
+    try:
+        verification_reference = credentials.current_reference(int(account.get("id") or 0), expected_token=token)
+        if verification_reference is None:
+            raise _error("credential_readback_mismatch", stage="credential_readback")
+    except Exception as error:
+        return _failure(error, "credential_readback", "credential_readback_failed")
     failure = _verify_saved_credentials(
         account=account,
         email=email,
@@ -162,6 +168,7 @@ def complete_password_reset(
                 **dict(owner or {}),
                 expected_version=int(expected_version),
                 access_token=token,
+                verification_reference=verification_reference,
             )
         except Exception as error:
             res = _failure(error, "credential_completion", "credential_completion_failed")

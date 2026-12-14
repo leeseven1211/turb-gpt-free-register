@@ -31,6 +31,7 @@ class CodexWorkspaceMetadataTests(PostgresTestCase):
         return record_fixtures.create_account(
             {
                 "email": email,
+                "access_token": "synthetic-session-token",
                 "chatgpt_session": json.dumps(session, ensure_ascii=False),
                 "user_name": "本地姓名",
             }

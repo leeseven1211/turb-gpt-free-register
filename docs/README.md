@@ -7,7 +7,7 @@
 | 模块 | 查阅内容 |
 | --- | --- |
 | Web、Worker、CLI、WebUI | [运行入口与列表调用链](architecture/current-architecture.md) · [前端构建与本地预览](../frontend/README.md) |
-| 账号、Team 与贩卖区 | [账号与贩卖区范围](architecture/business-logic.md#账号与贩卖区) · [Codex 授权与同步](architecture/business-logic.md#codex-授权与远端同步) · [Team 成员与邀请](architecture/business-logic.md#team-成员与邀请) |
+| 账号、Team 与贩卖区 | [账号与贩卖区范围](architecture/business-logic.md#账号与贩卖区) · [ChatGPT Token 保存与状态](architecture/business-logic.md#chatgpt-token-保存与当前状态) · [Codex 授权与同步](architecture/business-logic.md#codex-授权与远端同步) · [Team 成员与邀请](architecture/business-logic.md#team-成员与邀请) |
 | 邮箱、批量任务与任务中心 | [邮箱库存与服务归属](architecture/business-logic.md#邮箱库存与服务归属) · [批量任务与报告](architecture/business-logic.md#批量任务与报告) · [任务观测与错误分类](architecture/business-logic.md#任务观测与错误分类) |
 | PostgreSQL 与功能入口 | [存储模型](architecture/storage-architecture.md) · [功能链路与测试地图](architecture/functional-map.md) · [结构化地图](architecture/functional-map.json) |
 

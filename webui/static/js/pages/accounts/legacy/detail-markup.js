@@ -104,9 +104,10 @@ function _accountDetailMarkup(r) {
   const liveHttpStatus = _liveCheckHttpStatus(r);
   const liveHttpLabel = liveHttpStatus ? ` (HTTP ${liveHttpStatus})` : '';
   const tokenDisplay = _tokenDisplayState(r);
-  const tokenStateLabels = {missing: '无 Token', normal: 'Token 正常', expired: 'Token 已过期', invalid: `Token 已失效${liveHttpLabel}`};
+  const tokenHttp = _tokenVerificationHttpStatus(r);
+  const tokenStateLabels = {missing: '无 Token', normal: 'Token 正常', unverified: 'Token 待验证', expired: 'Token 已过期', invalid: `Token 已失效${tokenHttp ? ` (HTTP ${tokenHttp})` : ''}`};
   const tokenState = tokenStateLabels[tokenDisplay.key] || tokenDisplay.label;
-  const tokenTone = tokenDisplay.key === 'normal' ? 'success' : 'danger';
+  const tokenTone = tokenDisplay.key === 'normal' ? 'success' : tokenDisplay.key === 'unverified' ? 'warning' : tokenDisplay.key === 'missing' ? 'neutral' : 'danger';
   const liveState = r.live_check_status === 'live' ? '上次查活通过' : (r.live_check_status === 'failed' ? `查活失败${liveHttpLabel}` : (r.live_check_status === 'running' ? '查活中' : '未查活'));
   const liveTone = r.live_check_status === 'live' ? 'success' : (r.live_check_status === 'failed' ? 'danger' : (r.live_check_status === 'running' ? 'warning' : 'neutral'));
   const manualImport = String(r.email_source || '').trim().toLowerCase() === 'manual_import';
@@ -140,7 +141,7 @@ function _accountDetailMarkup(r) {
     <p class="account-detail-section-copy">本地保存不代表远端已接受。远端密码结果是最近一次有记录的认证结果，不代表当前密码或登录态仍有效。</p>
     <div class="account-detail-grid">
       ${_accountDetailState('访问 Token', tokenState, tokenTone, r.token_expires_at ? `${tokenDisplay.key === 'invalid' ? 'JWT 标称到期' : '到期'} ${_fmtPlanTime(r.token_expires_at)}` : '')}
-      ${_accountDetailState('在线状态', liveState, liveTone, liveDetail)}
+      ${_accountDetailState('最近查活', liveState, liveTone, liveDetail)}
       ${accountIsDeactivated(r) ? _accountDetailState('账号状态', '已废号', 'danger', r.account_status_reason) : ''}
       ${_accountDetailState('邮箱状态', r.email_invalid === true ? '邮箱失效' : '未标记失效', r.email_invalid === true ? 'danger' : 'neutral', r.email_invalid === true ? [r.email_invalid_reason, r.email_invalid_at ? `标记于 ${_fmtPlanTime(r.email_invalid_at)}` : ''].filter(Boolean).join('；') : '未标记不代表已验证邮箱可用')}
       ${_accountDetailState('账号密码（本地）', manualImport ? '已导入密码' : (r.has_account_password ? '本地已保存' : '本地未保存'), manualImport || r.has_account_password ? 'info' : 'neutral')}

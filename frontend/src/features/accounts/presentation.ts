@@ -69,9 +69,9 @@ export function createAccountPresentation(legacy:LegacyAccountPresenters):Accoun
   function compactStatus(row:AccountRenderRow):string {
     const holder=document.createElement('template');holder.innerHTML=legacy.cells.account_status(row);
     const isDeactivated=['account_status','codex_status','codex_credential_state'].some(key=>String(row[key as keyof AccountRenderRow]||'').toLowerCase()==='deactivated');
-    if(isDeactivated||row.live_check_status==='failed'){
+    if(isDeactivated||String(row.token_state||'').startsWith('invalid_')){
       const secondary=holder.content.querySelector<HTMLElement>('.account-cell-line--sub');
-      if(secondary){const full=secondary.title||String(isDeactivated?row.account_status_reason||secondary.textContent||'':row.live_check_error||secondary.textContent||'');secondary.title=full;secondary.textContent=shortError(full);}
+      if(secondary){const full=secondary.title||String(isDeactivated?row.account_status_reason||secondary.textContent||'':row.token_verification_cause_code||secondary.textContent||'');secondary.title=full;secondary.textContent=shortError(full);}
       const primary=holder.content.querySelector<HTMLElement>('.account-cell-line > .is-fail');
       if(primary&&Array.from(primary.textContent||'').length>10){primary.title=[primary.title,primary.textContent].filter(Boolean).join('；');primary.textContent='Token 异常';}
     }

@@ -165,8 +165,13 @@ def update_country_progress(account_id: int, country: str, progress: dict, *, ac
             for key in ("token_expired", "token_expires_at"):
                 row.pop(key, None)
         elif action == "result":
+            from core.storage.accounts.credential_results import record_result
+            from core.operations.task_gateway import OperationLeaseLost
+
             _settle_slice(state, now)
-            result = result or {"ok": False, "error": "该国家查询失败"}
+            result = result if result is not None else {"ok": False, "error": "该国家查询失败"}
+            if not record_result(result, source="plan_country", account_id=account_id, conn=conn):
+                raise OperationLeaseLost("国家核验结果已不属于当前凭据，拒绝旧结果")
             state.update(success=bool(result.get("ok")), pending=retry, status="success" if result.get("ok") else "queued" if retry else "failed",
                          retry_not_before=now + max(0, retry_delay))
             stamp = result.get("checked_at") or now_iso()

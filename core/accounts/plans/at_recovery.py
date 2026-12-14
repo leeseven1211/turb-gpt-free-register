@@ -36,10 +36,16 @@ class PlanAtRecovery:
             self.summary.setdefault("error", "本次执行已使用自动刷新 AT 额度，请手动重跑")
             return None
         self.context.report(stage="refresh_token", state="running", message="套餐查询发现 AT 不可用，开始自动刷新")
+        from core.storage.accounts.credential_results import bind_result, capture_reference
+
+        reference = capture_reference(accounts.get_account(self.account_id), account_id=self.account_id,
+                                      expected_token=token)
         expected = {"token": token}
         saved_token = {"value": None}
 
         def write_result(result):
+            if getattr(result, "credential_reference", None) is None:
+                result = bind_result(result, reference, refresh=True)
             saved = plan_refresh.save_liveness(
                 self.account_id, result, fence=self.context.execution_fence,
                 expected_email=self.email, expected_token=expected["token"],

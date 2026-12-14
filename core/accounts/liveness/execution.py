@@ -37,7 +37,13 @@ def run_live_check(
     diagnostic_result: dict | None = None,
     reuse_session: bool | None = None,
 ) -> dict:
+    credential_reference = None
+
     def save_result(account_id, result):
+        from core.storage.accounts.credential_results import bind_result
+
+        if credential_reference is not None:
+            result = bind_result(result, credential_reference, refresh=force_refresh)
         return writeback._save_live_result(
             entry, account_id, result, email=email, operation_context=operation_context,
             result_writer=result_writer,
@@ -102,6 +108,7 @@ def run_live_check(
             config_snapshot=config_snapshot, operation_context=operation_context, reporter=reporter, routes=routes,
         )
         selected_refresh_driver = auth.selected_refresh_driver
+        credential_reference = auth.credential_reference
 
         def invoke_refresh_once(call, *, driver_name: str):
             def publish_boundary(boundary):

@@ -10,6 +10,7 @@ from core.storage import (
 from core.storage import (
     records as record_store,
 )
+from core.storage.accounts import credentials
 from core.storage._common import (
     _locked_row_by_email,
     _now,
@@ -122,7 +123,6 @@ def import_registered_email_accounts(
             account = {
                 "email": email,
                 "created_at": now,
-                "access_token": access_token,
                 "totp_secret": totp_secret,
                 "user_id": raw.get("user_id"),
                 "user_name": raw.get("user_name") or "Imported Account",
@@ -147,6 +147,8 @@ def import_registered_email_accounts(
             if email_facts["email_invalid"]:
                 account.update(email_facts)
             account_id = record_store.insert_row(record_store.ACCOUNTS, account, conn=conn)
+            if not credentials.save_session(account_id, access_token, expires_at=raw.get("expires_at"), conn=conn):
+                raise RuntimeError("导入账号凭据保存失败")
 
             pool_changes.update({
                 "registered_account_id": account_id,
