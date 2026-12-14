@@ -1183,7 +1183,8 @@
     "core.storage.registration.admission": [
       "initialize",
       "record_blocked_reasons",
-      "rollback_unstarted_job"
+      "rollback_unstarted_job",
+      "sync_job_projection"
     ],
     "core.storage.registration.analytics": [
       "RegistrationDailyAnalyticsError",
