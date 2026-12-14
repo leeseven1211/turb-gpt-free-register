@@ -313,7 +313,7 @@ def persist_account_core(
     stops after the account row is durable; callers can then
     run 2FA, Codex, or plan checks independently and record their outcomes.
     """
-    from core.db import insert_account
+    from core.storage.accounts.registration_checkpoint import persist_registration_account as insert_account
 
     extra = dict(extra or {})
     if str(email_source or "").strip().lower() == "remail":

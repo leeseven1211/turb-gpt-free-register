@@ -281,7 +281,7 @@ def get_account_context(email: str) -> OutlookAccount | None:
         return None
     if cache_key in _CONTEXT_CACHE:
         return _CONTEXT_CACHE[cache_key]
-    from core.db import get_account_by_email, get_outlook_by_email
+    from core.storage.email.provider_inventory import get_registered_account as get_account_by_email, get_outlook_by_email
 
     pool_row = get_outlook_by_email(email)
     registered = get_account_by_email(email)
@@ -327,14 +327,14 @@ def release_account(email: str, status: str = "available", note: str | None = No
     from core.email.inventory import record_outcome
     if record_outcome(email, source="outlook", status=status, note=note):
         return
-    from core.db import release_outlook
+    from core.storage.email.provider_inventory import release_outlook
     release_outlook(email, status=status, note=note)
     _CONTEXT_CACHE.pop(_cache_key(email), None)
 
 
 def import_outlook_from_file(path: str | Path) -> tuple[int, int]:
     """显式读取外部账号文本并导入 DB，返回 (新增, 已存在跳过)。"""
-    from core.db import import_outlook_accounts
+    from core.storage.email.provider_inventory import import_outlook_accounts
     if path is None:
         raise TypeError("import_outlook_from_file() requires an explicit path")
     p = Path(path).expanduser()
@@ -350,7 +350,7 @@ def import_outlook_from_file(path: str | Path) -> tuple[int, int]:
 
 def import_outlook_from_text(text: str) -> tuple[int, int]:
     """直接给一段多行文本（粘贴用），导入 DB。"""
-    from core.db import import_outlook_accounts
+    from core.storage.email.provider_inventory import import_outlook_accounts
     records = []
     for raw in text.splitlines():
         line = raw.strip()

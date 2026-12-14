@@ -1031,7 +1031,7 @@ def _save_roxy_account_checkpoint(
     password_confirmed: bool = False,
 ) -> int:
     """只落库、不做套餐查询的注册检查点。"""
-    from core.db import insert_account
+    from core.storage.accounts.registration_checkpoint import persist_registration_account as insert_account
 
     user = session_info.get("user") or {}
     account = session_info.get("account") or {}

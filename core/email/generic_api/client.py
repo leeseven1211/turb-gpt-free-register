@@ -546,7 +546,7 @@ def pick_account(*, owner_kind=None, owner_id=None, acquisition_id=None, batch_i
 
 def import_from_file(path: str | Path | None = None) -> tuple[int, int]:
     """从文本文件导入通用 API 邮箱，每行：email----code_url 或 email====code_url。"""
-    from core.db import import_generic_api_emails
+    from core.storage.email.provider_inventory import import_generic_api_emails
     p = Path(path) if path else _ACCOUNTS_FILE
     if not p.is_absolute():
         p = _PROJECT_ROOT / p
@@ -571,7 +571,7 @@ def get_account_context(email: str) -> GenericApiEmailAccount | None:
         account = _CONTEXT_CACHE[email]
         _require_account_usable(account)
         return account
-    from core.db import get_generic_api_email_by_email
+    from core.storage.email.provider_inventory import get_generic_api_email_by_email
     row = get_generic_api_email_by_email(email)
     if row is None:
         return None
@@ -586,7 +586,7 @@ def release_account(email: str, status: str = "available", note: str | None = No
     from core.email.inventory import record_outcome
     if record_outcome(email, source="generic_api", status=status, note=note):
         return
-    from core.db import release_generic_api_email
+    from core.storage.email.provider_inventory import release_generic_api_email
     release_generic_api_email(email, status=status, note=note)
     _CONTEXT_CACHE.pop(email, None)
 
