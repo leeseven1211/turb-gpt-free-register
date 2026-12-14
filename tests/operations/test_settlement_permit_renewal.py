@@ -8,6 +8,7 @@ from unittest.mock import patch
 from core.operations import concurrency, permit_lifecycle, settlement
 from core.storage.operations import permits
 from tests.operations.support_settlement_permits import _Database
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
 class PermitRenewalResponsibilityTests(unittest.TestCase):
@@ -105,7 +106,7 @@ class PermitRenewalResponsibilityTests(unittest.TestCase):
             try:
                 with concurrency.execution_scope(context):
                     self.assertTrue(entered.wait(1))
-                with patch.object(permits, "ensure_tables"), \
+                with offline_orm.compiled_boundary(), patch.object(permits, "ensure_tables"), \
                         patch.object(permits.postgres, "connect", return_value=database), \
                         patch.object(permits, "owner_liveness", return_value="exited"):
                     recovered = permits.recover_execution_permits()

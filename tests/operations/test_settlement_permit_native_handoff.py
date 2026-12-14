@@ -11,6 +11,7 @@ from unittest.mock import patch
 from core.operations import concurrency, permit_lifecycle, settlement
 from core.storage.operations import permits
 from tests.operations.support_settlement_permits import _Database
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
 class NativePermitHandoffFaultTests(unittest.TestCase):
@@ -21,6 +22,7 @@ class NativePermitHandoffFaultTests(unittest.TestCase):
         self.gateway = task_gateway
         self.stack = ExitStack()
         self.addCleanup(self.restore_original_scope)
+        self.stack.enter_context(offline_orm.compiled_boundary())
         self.stack.enter_context(patch.object(permits.postgres, "connect", side_effect=AssertionError("offline checkout forbidden")))
         self.stack.enter_context(patch.object(permits.postgres, "database_url", side_effect=AssertionError("offline config forbidden")))
         self.assertFalse(settlement._THREAD is not None and settlement._THREAD.is_alive())

@@ -48,7 +48,7 @@ class SettlementPermitTests(SettlementPermitFixture):
             )
         insert_queries = [query for query, _ in database.queries if "INSERT INTO" in query and "operation_execution_permits" in query]
         self.assertEqual(1, len(insert_queries))
-        self.assertIn('"permit_original"."operation_execution_permits"', insert_queries[0])
+        self.assertIn('permit_original.operation_execution_permits', insert_queries[0].replace('"', ''))
         self.assertEqual("permit_original", result["settlement_domain"].permit_schema)
         from core.storage.database_identity import resolve_database
         self.assertEqual("postgresql://offline/original", resolve_database(result["settlement_domain"].database_url))

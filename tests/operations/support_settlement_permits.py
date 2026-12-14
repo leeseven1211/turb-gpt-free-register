@@ -2,16 +2,19 @@
 from __future__ import annotations
 from contextlib import ExitStack
 import threading
+import re
 import unittest
 from unittest.mock import patch
 from core.operations import concurrency, permit_lifecycle, settlement
 from core.storage.operations import permits
+from tests.storage_support import settlement_orm_boundary as offline_orm
 
 
 class _Database:
     """Stateful SQL boundary for permit release/recovery, with no actual connection."""
     def __init__(self, rows):
         self.autocommit = False
+        self.connection = self
         self.rows = rows
         self.writes = []
         self.last = ""
@@ -29,11 +32,26 @@ class _Database:
         return self
 
     def execute(self, query, params=None):
-        self.last, self.params = str(query), params
+        self.named_parameters = params if isinstance(params, dict) else None
+        sql = " ".join(str(query).split())
+        if self.named_parameters is not None:
+            ordered = []
+            def parameter(match):
+                ordered.append(params[match[1]])
+                return "%s"
+            sql = re.sub(r"%\(([^)]+)\)s(?:::[A-Z0-9_\[\]]+)?", parameter, sql)
+            params = tuple(ordered)
+            sql = re.sub(r'"[^"]+"\.(operation_\w+)\.', "", sql)
+            sql = re.sub(r"\s*=\s*%s", "=%s", sql)
+        self.last, self.params = sql, params
         self.queries.append((self.last, params))
         self.rowcount = 0
-        if "SET released_at=now()" in self.last:
-            reason, permit_id, execution_id = params
+        if self.last.startswith("UPDATE") and "operation_execution_permits" in self.last and "released_at=now()" in self.last:
+            if self.named_parameters is None:
+                reason, permit_id, execution_id = params
+            else:
+                reason, permit_id, execution_id = (self.named_parameters[key]
+                    for key in ("release_reason", "permit_id_1", "execution_id_1"))
             for row in self.rows:
                 if row["permit_id"] == permit_id and row["execution_id"] == execution_id and not row.get("released_at"):
                     row.update(released_at=True, release_reason=reason)
@@ -69,7 +87,8 @@ class _AdmissionDatabase(_Database):
         super().execute(query, params)
         if "INSERT INTO" in self.last and "operation_execution_permits" in self.last:
             import json
-            self.ticket = json.loads(params[-1]).get("settlement_ticket")
+            payload = self.named_parameters["metadata"] if self.named_parameters is not None else params[-1]
+            self.ticket = (json.loads(payload) if isinstance(payload, str) else payload).get("settlement_ticket")
             self.claimed_before_insert = self.claimed
 
 
@@ -77,6 +96,7 @@ class SettlementPermitFixture(unittest.TestCase):
     def setUp(self):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
+        self.stack.enter_context(offline_orm.compiled_boundary())
         self.stack.enter_context(patch.object(permits.postgres, "database_url", return_value="postgresql://offline/settlement"))
         self.stack.enter_context(patch.object(permits.postgres, "schema_name", return_value="permit_original"))
         self.stack.enter_context(patch.object(permits.postgres, "connect", side_effect=AssertionError("offline: unexpected database checkout")))

@@ -5,7 +5,7 @@ import re
 from unittest.mock import patch
 from sqlalchemy.dialects.postgresql import psycopg
 from sqlalchemy.sql.elements import quoted_name
-from core.storage.orm import runtime_access, session as orm_sessions
+from core.storage.orm import operation_commands, runtime_access, session as orm_sessions
 from core.storage.operations import common
 
 
@@ -34,7 +34,14 @@ def _session(connection, **schemas):
         def __iter__(self):
             return iter(self.__cursor.fetchall())
 
+    class Bind:
+        def execution_options(self, *, schema_translate_map):
+            schemas["operation_schema"] = schema_translate_map["turb"]
+            return self
+
     class Session:
+        bind = Bind()
+
         def scalar(self, statement):
             row = self.execute(statement).first()
             if row is None:
@@ -60,7 +67,8 @@ def _session(connection, **schemas):
 @contextmanager
 def compiled_boundary():
     with patch.object(runtime_access, "runtime_session", _session), \
-            patch.object(orm_sessions, "orm_session", _session):
+            patch.object(orm_sessions, "orm_session", _session), \
+            patch.object(operation_commands, "orm_session", _session):
         yield
 
 

@@ -92,7 +92,8 @@ class _RecoveryCursor:
         self.rows, self.rowcount = [], 0
         if sql.startswith("SELECT") and "operation_execution_permits" in sql and "NOT EXISTS" not in sql:
             self.rows = [] if self.db.permit["released_at"] else [self.db.permit]
-            if "AND permit_id > %s" in sql and self.db.permit["permit_id"] <= params[0]:
+            if "AND permit_id > %s" in sql and self.db.permit["permit_id"] <= (
+                    named_parameters["permit_id_1"] if named_parameters else params[0]):
                 self.rows = []
         elif sql.startswith("SELECT") and "operation_settlement_receipts" in sql:
             self.rows = [self.db.receipt] if self.db.receipt else []
@@ -148,8 +149,10 @@ class _RecoveryCursor:
         elif sql.startswith("INSERT INTO") and "operation_events" in sql:
             self.db.events.append(params)
             self.rows = [{"id": len(self.db.events)}]
-        elif sql.startswith("UPDATE") and "SET diagnostic=" in sql:
-            self.db.run.update(diagnostic=json.loads(params[0]), diagnostic_revision=1)
+        elif sql.startswith("UPDATE") and "operation_runs" in sql and (
+                "SET diagnostic=" in sql or named_parameters and "diagnostic" in named_parameters):
+            value = named_parameters["diagnostic"] if named_parameters else params[0]
+            self.db.run.update(diagnostic=json.loads(value) if isinstance(value, str) else value, diagnostic_revision=1)
             self.rows = [self.db.run]
         elif sql.startswith("UPDATE") and "operation_runs" in sql and "WHERE id=%s" in sql:
             self.db.run["status"] = params[0]
