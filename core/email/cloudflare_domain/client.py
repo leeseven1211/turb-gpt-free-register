@@ -245,7 +245,7 @@ def release_domain_email(email: str, status: str = "available", note: str | None
     from core.email.inventory import record_outcome
     if record_outcome(email, source="cloudflare_domain", status=status, note=note):
         return
-    from core.storage.email.provider_inventory import release_domain_email as _release
+    from core.db import release_domain_email as _release
     _release(email, status=status, note=note)
 
 
